@@ -170,6 +170,87 @@ let skip : (bytes, u32) -> u32 =
     | 47 when (get (b, i + 1)) == 47 -> skip (b, comment (b, i + 2))
     | _ -> i
 
+// A directive owns one physical line. Only indentation may precede '#'.
+let pub_start :=
+  | (b : bytes, i : u32) : bool -> match i with
+    | 0 -> true
+    | _ -> match get (b, i - 1) with
+      | 10 -> true
+      | 32 -> pub_start (b, i - 1)
+      | 9  -> pub_start (b, i - 1)
+      | _  -> false
+
+let pub_indent :=
+  | (b : bytes, i : u32) : u32 -> match get (b, i) with
+    | 32 -> pub_indent (b, i + 1)
+    | 9  -> pub_indent (b, i + 1)
+    | _  -> i
+
+// Use the identifier hash without interning path names or registering main.
+let pub_name :=
+  | (b : bytes, start : u32, i : u32, hash : u32) : u32 -> (
+    let v := letter (get (b, i));
+    match true with
+      | _ when v < 37              -> pub_name (b, start, i + 1, (hash * 37) + v)
+      | _ when 5 < (i - start)     -> i
+      | _ when (keyword hash) == 0 -> i
+      | _                          -> reject (14, start)
+  )
+
+let pub_path :=
+  | (b : bytes, i : u32) : u32 -> (
+    let end := match (letter (get (b, i))) < 27 with
+      | true  -> pub_name (b, i, i, 1)
+      | false -> reject (14, i);
+    match get (b, end) with
+      | 46 -> pub_path (b, end + 1)
+      | _  -> end
+  )
+
+// Compare little-endian source bytes directly. No allocation per scope.
+let pub_super :=
+  | (b : bytes, i : u32) : u32 -> match word (b, i) with
+    // "supe" followed by 'r'
+    | 1701868915 when (get (b, i + 4)) == 114 -> match get (b, i + 5) with
+      | 46 -> pub_super (b, i + 6)
+      | _  -> i + 5
+    | _ -> reject (10, i)
+
+let pub_scope :=
+  | (b : bytes, i : u32) -> match word (b, i) with
+    // "pack" followed by "age"
+    | 1801675120 when ((word (b, i + 4)) % 16777216) == 6645601 -> i + 7
+    | 1701868915 -> pub_super (b, i)
+    | 779513445  -> pub_path (b, i + 4) // "env."
+    | _          -> i
+
+let pub_end :=
+  | (b : bytes, i : u32) -> match get (b, i) with
+    | 10                             -> i + 1
+    | 13 when (get (b, i + 1)) == 10 -> i + 2
+    | 47 when (get (b, i + 1)) == 47 -> comment (b, i + 2)
+    | _                              -> reject (10, i)
+
+// Emit the ordinary let at its own offset. Leave its payload available
+// for the parameter cursor, including zero for a non-function declaration.
+let pub_let :=
+  | (b : bytes, i : u32, p : u32) -> (
+    // "#pub" in little-endian order
+    let scope := match word (b, i) with
+      | 1651863587 when pub_start (b, i) -> pub_indent (b, i + 4)
+      | _ -> reject (10, i);
+    let end := match scope == (i + 4) with
+      | true  -> scope
+      | false -> pub_indent (b, pub_scope (b, scope));
+    let start := pub_indent (b, pub_end (b, end));
+    match identifier (b, start, start, 1) with
+      | 128 -> (
+        let _ := save (b, p + 8, start);
+        128
+      )
+      | _ -> reject (10, start)
+  )
+
 let hex_digit : (bytes, u32) -> u32 =
   | (b, i) -> (
     let x = get (b, i);
@@ -215,8 +296,10 @@ let quoted : (bytes, u32, u32) -> u32 =
       )
   )
 
-let lex : (bytes, u32, u32) -> u32 =
-  | (b, from, p) -> (
+// Only parentheses introduce local bindings. Count tokens so parentheses
+// inside strings and comments cannot affect directive placement.
+let lex : (bytes, u32, u32, u32) -> u32 =
+  | (b, from, p, depth) -> (
     let i = skip (b, from);
     let room = match p < 349908 with
       | true -> 0
@@ -238,6 +321,9 @@ let lex : (bytes, u32, u32) -> u32 =
         1
       )
       | _ when (letter x) < 37 -> identifier (b, i, i, 1)
+      | 35 -> match depth with
+        | 0 -> pub_let (b, i, p)
+        | _ -> reject (10, i)
       | _ -> (
         let duo = (x * 256) + (get (b, i + 1));
         let op = match duo with
@@ -252,7 +338,9 @@ let lex : (bytes, u32, u32) -> u32 =
         op
       );
     let done = save (b, p, kind);
-    match kind == 0 with
-      | true -> p
-      | false -> lex (b, word (b, 81948), p + 12)
+    match kind with
+      | 0  -> p
+      | 40 -> lex (b, i + 1, p + 12, depth + 1)
+      | 41 -> lex (b, i + 1, p + 12, depth - 1)
+      | _  -> lex (b, word (b, 81948), p + 12, depth)
   )
