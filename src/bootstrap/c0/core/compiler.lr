@@ -92,7 +92,9 @@ let keyword : u32 -> u32 =
                               | true -> 144
                               | false -> match h == 113374480 with
                                 | true -> 145
-                                | false -> 0
+                                | false -> match h == 3050331 with
+                                  | true -> 147
+                                  | false -> 0
 
 let same : (bytes, (u32, (u32, u32))) -> bool =
   | (b, (x, (y, n))) -> match n == 0 with
@@ -1228,16 +1230,87 @@ let arms : (bytes, (u32, (bool, (u32, (u32, (u32, (u32, u32))))))) -> u32 =
       arms (b, (depth, (tail, (subject, (left - 1, (marker, (unified, jump)))))))
     )
 
+// Literal bars link to earlier literal bars through their unused token data.
+let unique_number : (bytes, u32, u32) -> u32 =
+  | (b, prev, n) -> match prev == 0 with
+    | true -> 0
+    | false -> match (word (b, prev + 16)) == n with
+      | true -> fail (b, 25)
+      | false -> unique_number (b, word (b, prev + 4), n)
+
+let numeric_test : (bytes, u32, u32) -> u32 =
+  | (b, prev, bar) -> (
+    let n = word (b, bar + 16);
+    let unique = unique_number (b, prev, n);
+    let chain = save (b, bar + 4, prev);
+    let dup = ins (b, 3);
+    let value = lit (b, n);
+    let test = ins (b, 10);
+    ins (b, 13)
+  )
+
+let guard_test : (bytes, u32) -> u32 =
+  | (b, depth) -> match (peek b) == 147 with
+    | true -> (
+      let keyword_id = take b;
+      let condition = expr (b, depth, false);
+      let valid = equal_type (b, condition, 3);
+      ins (b, 13)
+    )
+    | false -> 0
+
+let ordered_arms : (bytes, u32, bool, u32, u32, u32, u32) -> u32 =
+  | (b, depth, tail, subject, prev, result, exits) -> (
+    let bar = word (b, 60004);
+    let start = expect (b, 124);
+    let k = take b;
+    let miss = match k == 136 with
+      | true -> guard_test (b, depth)
+      | false -> (
+        let numeric = equal_type (b, subject, 1);
+        match k == 1 with
+          | true -> numeric_test (b, prev, bar)
+          | false -> fail (b, 18)
+      );
+    let arrow = expect (b, 137);
+    let pop = ins (b, 2);
+    let t = body_expr (b, depth, tail);
+    let unified = match result == 0 with
+      | true -> t
+      | false -> equal_type (b, result, t);
+    match miss == 0 with
+      | true -> (let end = link (b, exits, pc b); unified)
+      | false -> (
+        let jump = emit (b, 12, exits);
+        let next = patch (b, miss, pc b);
+        let seen = match k == 1 with
+          | true -> bar
+          | false -> prev;
+        ordered_arms (b, depth, tail, subject, seen, unified, jump)
+      )
+  )
+
+let scalar_arms : (bytes, u32, bool, u32) -> u32 =
+  | (b, depth, tail, subject) -> (
+    let next = (word (b, 60004)) + 12;
+    let flat = match subject == 1 with
+      | true -> true
+      | false -> (
+        let guard = equal_type (b, subject, 3);
+        (word (b, next)) == 136
+      );
+    match flat with
+      | true -> ordered_arms (b, depth, tail, subject, 0, 0, 0)
+      | false -> boolean_arms (b, depth, tail)
+  )
+
 let branch : (bytes, (u32, bool)) -> u32 =
   | (b, (depth, tail)) -> (
     let start = take b;
     let subject = expr (b, (depth, false));
     let with_token = expect (b, 130);
     match nominal subject with
-      | false -> (
-        let guard = equal_type (b, (subject, 3));
-        boolean_arms (b, (depth, tail))
-      )
+      | false -> scalar_arms (b, depth, tail, subject)
       | true -> (
         let count = word (b, (subject - 2147483648) + 12);
         let swap = ins (b, 4);
