@@ -146,14 +146,15 @@ as Wasm. The native packager uses the same queue model to print a
 complete initial trace. It leaves the controls disabled until the first
 Wasm invocation succeeds.
 
-Combine [status.lr](../../../docs/examples/queue/status.lr) followed by
-`queue/control.lr`. Expand this pair as a single library. Concatenate
-these sources in order.
+Combine `lab/area.lr`, [status.lr](../../../docs/examples/queue/status.lr)
+and `queue/control.lr` in order. Expand the three files as a single
+library. Concatenate these sources in order.
 
 1. The expanded queue controls
 2. The four document library files and `lyren/std/doc/buffer.lr`
 3. `model.lr`, `input.lr` and `trace.lr` from `docs/examples/queue/`
-4. `module.lr`, `connection.lr`, `queue/connect.lr` and `queue/render.lr`
+4. `module.lr`, `connection.lr`, `lab/connect.lr` and `lab/render.lr`
+5. `queue/render.lr`
 
 Apply the document filter, then compile the whole unit with C0
 and link natively. Send the trusted event module alone on stdin (up to
@@ -172,6 +173,33 @@ the smaller exercise limits in Lyren. Each click sends the action and
 both textarea strings to a fresh instance. The generated connection
 decodes the whole reply before applying the value, class and output text.
 On a trap the controls are disabled and the last result stays visible.
+
+## Offline request lab
+
+Build the [Lab H handler](../../../docs/examples/request/) as Wasm.
+The page simulates a request in the browser. It opens no connection.
+Expand `lab/area.lr` followed by `request/control.lr` as a single library.
+Concatenate these sources in order.
+
+1. The expanded request controls
+2. The four document library files
+3. `scalars.lr` and `collections.lr` from `docs/examples/json/`
+4. `lyren/std/doc/buffer.lr`, then `route.lr` and `reply.lr` from
+   `docs/examples/request/`
+5. `module.lr`, `connection.lr`, `lab/connect.lr` and `lab/render.lr`
+6. `request/render.lr`
+
+Apply the document filter, compile with C0 and link natively. Feed
+the Lab H module on stdin. Save stdout as `request.html` next to the
+original draft only on success. This page uses four-byte field lengths
+so a body over the 65,536-byte limit can reach the exercise.
+
+The static result is `200 3`. Change the last line to `[1,[2,3]]` and
+choose 実行 to see `200 2`. Try `["あ",]` and look for a JSON error
+at byte 7. Choose 例に戻す to restore both the request and its result.
+The native tests check these actions at the handler boundary and
+inspect the fallback HTML. Keyboard and screen reader checks need
+a browser.
 
 ## Standard library directory
 
