@@ -198,3 +198,20 @@ The importer takes the first LF-terminated line starting with
 UTF-8 strings before writing the page. Tabs and line feeds are allowed
 in code. Rule titles and laws still reject both. The shared JSON reader
 has the same limits as for the rule index.
+
+## Table of contents
+
+Find a heading or a section number across all 394 pages, including the
+cover and the unnumbered headings. Open `contents.html` locally beside
+`language-design.html`. Each row leads to the original section.
+
+Concatenate the four document library files, `reader/input.lr`,
+`lyren/std/doc/buffer.lr`, `pages/input.lr` and `pages/render.lr`.
+Apply the document filter, compile and link natively. Read the draft on
+stdin and save stdout as `contents.html` on success.
+
+Only one section of up to 8,192 bytes is buffered at a time. The reader
+retains each alphanumeric ID, section number and title. Before emitting
+the index it checks ID uniqueness, page footers starting at 2 and the
+boundary after the final section. It reads only the first heading on
+each page. This is an importer for the current draft format.
