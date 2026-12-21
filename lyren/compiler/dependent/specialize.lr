@@ -1,3 +1,4 @@
+// lint: width=88
 // The checker has already reduced transparent calls, including applications
 // exposed by substitution. Keep the root's binders open. Its remaining
 // neutral applications are precisely the operations we must run at runtime.
@@ -65,15 +66,15 @@ let bound_parameter :=
     | _ -> bound_parameter (b, third (b, params), key)
 
 // Intern literals (41) by tag and word, and applications (42) by ordered
-// child identities. Hash matches are only candidates. Memo entries (43)
-// also avoid revisiting a shared semantic subtree before interning it.
-// Each half of the scratch table holds 512 four-byte bucket heads.
+// child identities. Hash matches are only candidates. The scratch table
+// holds 512 four-byte bucket heads.
 let same_pair :=
-  | (b : bytes, p : u32, kind : u32, x : u32, y : u32) : bool -> match (load32 (b, p)) == kind with
-    | false -> false
-    | true -> match (first (b, p)) == x with
+  | (b : bytes, p : u32, kind : u32, x : u32, y : u32) : bool ->
+    match (load32 (b, p)) == kind with
       | false -> false
-      | true -> (second (b, p)) == y
+      | true  -> match (first (b, p)) == x with
+        | false -> false
+        | true  -> (second (b, p)) == y
 
 let find_pair :=
   | (b : bytes, p : u32, kind : u32, x : u32, y : u32) : u32 -> match p with
@@ -92,6 +93,20 @@ let intern :=
       | _ -> found
   )
 
+// The root parameter list is fresh even when the body is an alias.
+// Reuse the checker's application cache for this walk alone.
+let residual_call :=
+  | (b : bytes, table : bytes, params : u32, term : u32) : u32 -> (
+    let cached := cached_application (b, term, params);
+    match cached with
+      | 0 -> (
+        let head := residual (b, table, params, first (b, term));
+        let arg := residual (b, table, params, second (b, term));
+        save_application (b, term, params, intern (b, table, 42, head, arg))
+      )
+      | _ -> cached
+  )
+
 let residual :=
   | (b : bytes, table : bytes, params : u32, term : u32) : u32 -> (
     let depth := enter b;
@@ -105,20 +120,7 @@ let residual :=
       )
       | 7 -> intern (b, table, 41, tag, 0)
       | 8 -> intern (b, table, 41, tag, 0)
-      | 10 -> (
-        let slot := 2048 + (((term / 20) % 512) * 4);
-        let cached := replacement (b, load32 (table, slot), term);
-        match cached with
-          | 0 -> (
-            let head := residual (b, table, params, first (b, term));
-            let arg := residual (b, table, params, second (b, term));
-            let call_id := intern (b, table, 42, head, arg);
-            let memo := node (b, 43, 0, term, call_id, load32 (table, slot));
-            let saved := store32 (table, slot, memo);
-            call_id
-          )
-          | _ -> cached
-      )
+      | 10 -> residual_call (b, table, params, term)
       | _ -> reject (b, 47, at_pos (b, term));
     leave (b, result)
   )
@@ -128,7 +130,8 @@ let residual :=
 // Nested arguments consume multiple C0 parser frames. Give every 12th
 // call a local even with one use, keeping each expression below its limit.
 let count_uses :=
-  | (b : bytes, term : u32, complete : bool, depth : u32, cost : u32) : u32 -> match load32 (b, term) with
+  | (b : bytes, term : u32, complete : bool, depth : u32, cost : u32)
+    : u32 -> match load32 (b, term) with
     | _ when failed b -> 0
     | _ when cost == 2048 -> reject (b, 39, here b)
     | 42 when 0 < (at_pos (b, term)) -> (
@@ -209,7 +212,8 @@ let output_local :=
   )
 
 let output_term :=
-  | (b : bytes, term : u32, as_arg : bool) : u32 -> match load32 (b, term) with
+  | (b : bytes, term : u32, as_arg : bool)
+    : u32 -> match load32 (b, term) with
     | 40 -> output_param (b, term)
     | 41 -> match first (b, term) with
       | 7 -> output (bytes "true")
@@ -249,7 +253,8 @@ let output_locals :=
     )
 
 let output_root :=
-  | (b : bytes, library : bool, params : u32, result : u32, body : u32, start : u32, locals : u32) : u32 -> (
+  | (b : bytes, library : bool, params : u32, result : u32, body : u32,
+     start : u32, locals : u32) : u32 -> (
     let title := match library with
       | true -> output (bytes "let specialized :=\n  |")
       | false -> output (bytes "let main :=\n  |");
@@ -272,9 +277,10 @@ let output_root :=
   )
 
 let lower_root :=
-  | (b : bytes, library : bool, params : u32, value : u32, inputs : u32, result : u32) : u32 -> (
+  | (b : bytes, library : bool, params : u32, value : u32,
+     inputs : u32, result : u32) : u32 -> (
     let start := load32 (b, 20);
-    let body := residual (b, alloc 4096, params, value);
+    let body := residual (b, alloc 2048, params, value);
     let cost := count_uses (b, body, true, 0, 0);
     let locals := name_calls (b, start, load32 (b, 20), inputs, 0);
     match failed b with
