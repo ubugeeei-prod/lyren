@@ -26,8 +26,9 @@ starts. Discard the output on any failure. Only run trusted programs.
 C0 reports a reason and zero-based byte offset. For example, `E11@36`
 means a type mismatch at byte 36 and `E22` means a missing entry point.
 See the [reason list](../bootstrap/c0/core/#scope). The driver switches
-to stdout only after successful compilation. Linux transfers one byte per
-syscall and SIGPIPE can terminate the process. Darwin buffers 16 KiB in
+to stdout only after successful compilation. Linux reads up to 128 bytes
+per file syscall and writes one byte at a time. SIGPIPE can terminate the
+Linux process. Darwin buffers 16 KiB in
 each direction and treats a broken pipe as a write error.
 The existing five-billion-instruction budget applies.
 
@@ -214,7 +215,10 @@ the image, redirects the imports and stream operations in memory and
 reuses the ordinary ELF emitter. Native routines use the C0 operand and
 return stacks, leaving the initial Linux stack available for argc and
 argv. The process opens one input read-only and relies on exit to close
-it. Only the driver is linked this way. Programs built by lr retain normal
+it. LRP1 uses the 128-byte SysV red zone below the initial stack pointer
+for input. Each successful open resets the cursor. Descriptor zero keeps
+single-byte reads. LRP2 uses the machine stack for process operations and
+keeps its original stream routines. Programs built by lr retain normal
 stdin/stdout and receive no process imports.
 
 The packed workspace CLI still handles manifests, package resolution,
