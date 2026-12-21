@@ -1,0 +1,113 @@
+// lint: width=88
+// Derive the expected trace from the round number, without a ring buffer.
+// Receive is bounded by elapsed rounds, available input and the free
+// capacity at the start of the round. Sends begin after the delay.
+let smaller :=
+  | (a b : u32) -> match a < b with
+    | true  -> a
+    | false -> b
+
+let after_delay :=
+  | (tick delay : u32) -> match delay < tick with
+    | true  -> tick - delay
+    | false -> 0
+
+let waiting :=
+  | (n delay tick : u32) -> match delay < tick with
+    | true  -> false
+    | false -> (smaller 8 (n + 1)) < tick
+
+let expect_count :=
+  | (actual expected : u32) -> match actual == expected with
+    | true  -> 0
+    | false -> write 256
+
+let flag :=
+  | true  -> 1
+  | false -> 0
+
+let check_trace :=
+  | (rows : history) (n delay tick end : u32) : u32 -> match rows with
+    | stopped -> expect_count tick end
+    | round (received, sent, idle, rest) -> (
+      let space := 8 + (after_delay (tick - 1) delay);
+      let accepted := smaller space (smaller n tick);
+      let emitted := smaller n (after_delay tick delay);
+      let blocked := waiting n delay tick;
+      let _ := expect_count received accepted;
+      let _ := expect_count sent emitted;
+      let _ := expect_count (flag idle) (flag blocked);
+      check_trace rest n delay (tick + 1) end
+    )
+
+let fill_input :=
+  | (buf : bytes) (i : u32) : u32 -> match i == (size buf) with
+    | true  -> 0
+    | false -> (
+      let _ := put (buf, i, 97 + (i % 26));
+      fill_input buf (i + 1)
+    )
+
+let check_output :=
+  | (buf : bytes) (i : u32) : u32 -> match true with
+    | _ when i == (size buf) -> 0
+    | _ when (get (buf, i)) == (65 + (i % 26)) -> check_output buf (i + 1)
+    | _ -> write 256
+
+let check_schedule :=
+  | (input : bytes) (delay : u32) -> match simulate input delay with
+    | invalid_input -> write 256
+    | completed (output, idle, end, rows) -> (
+      let n := size input;
+      let finish := match n with
+        | 0 -> 1
+        | _ -> (n + delay) + 1;
+      let pauses := match n with
+        | 0 -> 0
+        | _ -> after_delay delay (smaller 8 (n + 1));
+      let _ := check_output output 0;
+      let _ := check_trace rows n delay 1 finish;
+      let _ := expect_count (size output) n;
+      let _ := expect_count idle pauses;
+      expect_count end finish
+    )
+
+let check_delays :=
+  | (input : bytes) (delay : u32) : u32 -> match delay with
+    | 51 -> 0
+    | _  -> (
+      let _ := check_schedule input delay;
+      check_delays input (delay + 1)
+    )
+
+let invalid :=
+  | (input : bytes) (delay : u32) -> match simulate input delay with
+    | invalid_input -> 0
+    | completed _   -> write 256
+
+let punctuation :=
+  | (_ : u32) -> match simulate " AZ[az{~" 50 with
+    | invalid_input -> write 256
+    | completed (output, _, _, _) -> (
+      let _ := expect_count (get (output, 0)) 32;
+      let _ := expect_count (get (output, 1)) 65;
+      let _ := expect_count (get (output, 2)) 90;
+      let _ := expect_count (get (output, 3)) 91;
+      let _ := expect_count (get (output, 6)) 123;
+      expect_count (get (output, 7)) 126
+    )
+
+let main :=
+  | (_ : u32) -> (
+    let _ := invalid "a" 51;
+    let _ := invalid "\x1f" 0;
+    let _ := invalid "\x7f" 0;
+    let _ := invalid "\xff" 0;
+    let long := alloc 65;
+    let _ := fill_input long 0;
+    let _ := invalid long 0;
+    let _ := punctuation 0;
+    let input := alloc (read 0);
+    let _ := fill_input input 0;
+    check_delays input 0
+  )
