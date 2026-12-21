@@ -178,10 +178,10 @@ let slice :=
       result
     )
 
-let equal_chunk : (bytes, u32, u32) -> bool =
-  | (b, i, end) -> match true with
-    | _ when i == end -> true
-    | _ when (get (b, i)) == (get (b, i + 16384)) -> equal_chunk (b, i + 1, end)
+let equal_chunk :=
+  | (a : bytes, i : u32, b : bytes, j : u32, n : u32) : bool -> match n with
+    | 0 -> true
+    | _ when (get (a, i)) == (get (b, j)) -> equal_chunk (a, i + 1, b, j + 1, n - 1)
     | _ -> false
 
 let equal_data : (u32, u32, u32) -> bool =
@@ -195,18 +195,38 @@ let equal_data : (u32, u32, u32) -> bool =
       let _ = read_all (fd, buf, 16, k);
       let _ = position_fd (fd, b);
       let _ = read_all (fd, buf, 16400, k);
-      match equal_chunk (buf, 16, k + 16) with
+      match equal_chunk (buf, 16, buf, 16400, k) with
         | true  -> equal_data (a + k, b + k, n - k)
         | false -> false
     )
 
-let same : (u32, u32) -> bool =
-  | (a, b) -> match (length a) == (length b) with
-    | false -> false
-    | true  -> equal_data (a + 4, b + 4, length a)
+let same :=
+  | (a : u32, b : u32) -> (
+    let n := length a;
+    match n == (length b) with
+      | true  -> equal_data (a + 4, b + 4, n)
+      | false -> false
+  )
 
-let is : (u32, bytes) -> bool =
-  | (h, s) -> same (h, literal s)
+// Match a literal without appending a temporary record. Reading the
+// length leaves the cursor at the payload. Only reads may intervene
+// until the last chunk or the first mismatch.
+let equal_literal :=
+  | (text : bytes, i : u32) : bool -> match i == (size text) with
+    | true  -> true
+    | false -> (
+      let b := scratch 0;
+      let n := chunk ((size text) - i, 32768);
+      let _ := read_all (data_fd 0, b, 16, n);
+      match equal_chunk (b, 16, text, i, n) with
+        | true  -> equal_literal (text, i + n)
+        | false -> false
+    )
+
+let is :=
+  | (h : u32, text : bytes) -> match (length h) == (size text) with
+    | true  -> equal_literal (text, 0)
+    | false -> false
 
 let lf : u32 -> u32 =
   | _ -> literal "\n"
