@@ -1,6 +1,7 @@
 # B0 to WebAssembly
 
-Compile [lower.lr](lower.lr) with C0. It consumes one B0 v1 image from
+Compile [lower.lr](lower.lr) followed by LF and exactly one entry file
+([wasm1.lr](wasm1.lr) or [wasi1.lr](wasi1.lr)) with C0. The result consumes one B0 v1 image from
 standard input and writes a WebAssembly binary. Check the process status
 before using the output. The reader validates all records before emission,
 including unreachable instructions. The limit is 65,536 instructions.
@@ -9,12 +10,13 @@ With the Linux seed available at /tmp/b0, run the following commands in
 order from this directory. Check each command before continuing.
 
 ```
-/tmp/b0 ../c0/core/compiler.b0 5000000000 < lower.lr > /tmp/lower.b0
+{ cat lower.lr; echo; cat wasm1.lr; } > /tmp/lower.lr
+/tmp/b0 ../c0/core/compiler.b0 5000000000 < /tmp/lower.lr > /tmp/lower.b0
 /tmp/b0 ../c0/core/compiler.b0 5000000000 < ../c0/core/tree.lr > /tmp/tree.b0
 /tmp/b0 /tmp/lower.b0 5000000000 < /tmp/tree.b0 > /tmp/tree.wasm
 ```
 
-## Host contract
+## WebAssembly 1.0 host contract
 
 | Binding | Direction | Signature | Behavior |
 | --- | --- | --- | --- |
@@ -28,6 +30,24 @@ program never reads input. No WASI imports are used. A second invocation,
 reentry from an import, or invalid execution raises a WebAssembly trap.
 The module exposes only byte I/O. Halt discards any remaining operands.
 
+## WASI Preview 1 command
+
+Select `wasi1.lr` in the first command above. The core module exports
+`_start: () → ()` and `memory`. It imports only `fd_read` and `fd_write`
+from `wasi_snapshot_preview1`, both with four i32 parameters and one i32
+errno result. Run a fresh instance with a Preview 1 command host.
+
+B0 reads one byte from descriptor 0 and writes one byte to descriptor 1.
+A zero-length read yields the B0 EOF sentinel. Nonzero errno, invalid
+counts and short writes trap. Halt returns from `_start`. The host has
+access to exported memory and must be trusted. The last page stores
+the single-byte iovec at 0x108000, the count at 0x108008 and the byte
+at 0x10800c, above both stacks.
+
+For Preview 2 or 3, use this core command as input to a compatible
+component adapter and packager. This backend emits no component or WIT
+metadata. Component compatibility requires separate validation.
+
 ## Translation and checks
 
 Each B0 instruction becomes a Wasm function in a private table. The run
@@ -36,14 +56,14 @@ index and calls push return indices to a separate stack. There is no
 runtime B0 decoder. This design trades function count and indirect-call
 overhead for simple lowering of arbitrary control flow.
 
-A private fixed 17-page memory holds 1 MiB of user bytes followed by
+A fixed 17-page memory holds 1 MiB of user bytes followed by
 two stacks of 4,096 words. The budget is five billion B0 instructions.
 Host I/O wait time is outside the budget.
 
 The Rust bootstrap tests under compiler_tests::wasm exercise binary
-framing, LEB boundaries, the signed address bound and pre-emission
+framing, LEB boundaries, the Preview 1 bindings, the signed address bound and pre-emission
 rejection. Include ignored tests to cover the maximum table size.
 For an engine-level check, lower compiler.b0, run that module with
 compiler.lr, LF and b0_entry.lr as input, and compare the output bytes
-to compiler.b0. Use an engine supporting at least 65,545 defined and
+to compiler.b0. Use an engine supporting at least 65,547 defined and
 imported functions when testing the largest valid B0 image.

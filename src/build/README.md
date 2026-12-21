@@ -31,7 +31,7 @@ or package. Membership and package names must match.
 | --- | --- | --- | --- |
 | Root | workspace | extension, repository | |
 | Workspace | member | path | |
-| Workspace | profile | backend (backend.b0, backend.linux_x64, backend.wasm1 or backend.llvm_ir) | |
+| Workspace | profile | backend (backend.b0, backend.linux_x64, backend.wasm1, backend.wasip1, backend.wasip2, backend.wasip3 or backend.llvm_ir) | |
 | Package root | package | edition (edition.s0_3 or edition.s0_5) | |
 | Package | library, binary | source | deps |
 
@@ -166,3 +166,39 @@ export. The llvm_ir profile emits textual IR without invoking LLVM.
 Run lr new demo to create a new project, or lr init demo in an existing
 directory. Neither command replaces existing project files. Enter the
 project directory and run lr run check to exercise its example and tests.
+
+## WebAssembly profiles
+
+Run lr build //app:main --profile wasip1 in a new project. All four
+profiles use the .wasm suffix. Select by the profile binding in .config.lr.
+
+| Name | Output | Required host |
+| --- | --- | --- |
+| wasm1 | Core MVP module | env.read, env.write |
+| wasip1 | Command module, _start and memory | wasi_snapshot_preview1 |
+| wasip2 | Component exporting wasi:cli/run@0.2.x | Preview 2 adapter and WIT inspector |
+| wasip3 | Component exporting wasi:cli/run@0.3.x | Preview 3 adapter and WIT inspector |
+
+Component profiles require two explicit action.exec tasks without dependencies.
+For example, provide a compatible Preview 1 command adapter file for Preview 2
+and install wasm-tools on the build host, then add these declarations.
+
+~~~lr
+let adapt_wasip2 : task = (
+  action = action.exec,
+  argv = ["wasm-tools", "component", "new", "--adapt", "wasi_snapshot_preview1.command.wasm"],
+)
+
+let component_wit : task = (
+  action = action.exec,
+  argv = ["wasm-tools", "component", "wit"],
+)
+~~~
+
+For Preview 3 provide an adapt_wasip3 task that converts a Preview 1
+command on stdin to a Preview 3 component on stdout. No Preview 3 adapter
+is bundled. Both filters run in the workspace root with ordinary process
+permissions. Inspect declarations before building a third-party project.
+The inspector must validate the component and print its WIT world. lr checks
+the binary header and requested run export in that text before writing any
+output. External filters run each time because their inputs may change.

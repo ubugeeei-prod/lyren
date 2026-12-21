@@ -49,7 +49,7 @@ let valid : (bytes, u32) -> bool =
 
 // One internal function per instruction. Relative stack pointers index
 // the final memory page. Wasm memarg offsets keep both stacks private.
-// The table also stores seven shared function bodies. The first byte
+// The table also stores seven shared functions and two optional WASI adapters. The first byte
 // of each slot is its body size. A marker ff expands to a signed LEB.
 let slot : u32 -> u32 =
   | op -> op * 64
@@ -153,12 +153,20 @@ let repeat : (u32, u32) -> u32 =
     | 0 -> 0
     | _ -> (let one = write x; repeat (n - 1, x))
 
-let functions : u32 -> u32 =
-  | n -> (
-    let total = n + 7;
+let helper_count : bool -> u32 =
+  | wasi -> match wasi with
+    | true -> 9
+    | false -> 7
+
+let functions : (u32, bool) -> u32 =
+  | (n, wasi) -> (
+    let total = n + (helper_count wasi);
     let header = section (3, total + (leb_width total));
     let count = leb total;
     let helpers = emit (bytes "\x01\x00\x01\x00\x03\x03\x02", 0);
+    let io = match wasi with
+      | true -> emit (bytes "\x00\x01", 0)
+      | false -> 0;
     repeat (n, 2)
   )
 
@@ -172,29 +180,36 @@ let leb_growth : (u32, u32) -> u32 =
     | true -> end - limit
     | false -> 0
 
-let elements : u32 -> u32 =
-  | n -> (
-    let end = n + 9;
+let elements : (u32, bool) -> u32 =
+  | (n, wasi) -> (
+    let base = 2 + (helper_count wasi);
+    let end = n + base;
     let indices = (n + (leb_growth (end, 128))) + (leb_growth (end, 16384));
     let header = section (9, (5 + (leb_width n)) + indices);
     let active = emit (bytes "\x01\x00\x41\x00\x0b", 0);
     let count = leb n;
-    entries (9, end)
+    entries (base, end)
   )
 
-let module_header : u32 -> u32 =
-  | n -> (
+let module_header : (u32, bool) -> u32 =
+  | (n, wasi) -> (
     let magic = emit (bytes "\x00asm\x01\x00\x00\x00", 0);
-    let types = fixed (1, bytes "\x04\x60\x00\x01\x7f\x60\x01\x7f\x00\x60\x00\x00\x60\x01\x7f\x01\x7f");
-    let imports = fixed (2, bytes "\x02\x03env\x04read\x00\x00\x03env\x05write\x00\x01");
-    let defined = functions n;
+    let types = match wasi with
+      | true -> fixed (1, bytes "\x05\x60\x00\x01\x7f\x60\x01\x7f\x00\x60\x00\x00\x60\x01\x7f\x01\x7f\x60\x04\x7f\x7f\x7f\x7f\x01\x7f")
+      | false -> fixed (1, bytes "\x04\x60\x00\x01\x7f\x60\x01\x7f\x00\x60\x00\x00\x60\x01\x7f\x01\x7f");
+    let imports = match wasi with
+      | true -> fixed (2, bytes "\x02\x16wasi_snapshot_preview1\x07fd_read\x00\x04\x16wasi_snapshot_preview1\x08fd_write\x00\x04")
+      | false -> fixed (2, bytes "\x02\x03env\x04read\x00\x00\x03env\x05write\x00\x01");
+    let defined = functions (n, wasi);
     let table = section (4, 3 + (leb_width n));
     let reference = emit (bytes "\x01\x70\x00", 0);
     let minimum = leb n;
     let memory = fixed (5, bytes "\x01\x01\x11\x11");
     let globals = fixed (6, bytes "\x05\x7f\x01\x41\x00\x0b\x7f\x01\x41\x00\x0b\x7f\x01\x41\x00\x0b\x7f\x01\x41\x00\x0b\x7f\x01\x41\x00\x0b");
-    let export = fixed (7, bytes "\x01\x03run\x00\x08");
-    elements n
+    let export = match wasi with
+      | true -> fixed (7, bytes "\x02\x06_start\x00\x08\x06memory\x02\x00")
+      | false -> fixed (7, bytes "\x01\x03run\x00\x08");
+    elements (n, wasi)
   )
 
 let stream : (bytes, u32, u32, u32) -> u32 =
@@ -211,49 +226,68 @@ let stream : (bytes, u32, u32, u32) -> u32 =
 let size_of : (bytes, u32) -> u32 =
   | (table, op) -> get (table, slot op)
 
-let code_size : (bytes, bytes, u32, u32, u32) -> u32 =
-  | (image, table, i, count, total) -> match i == count with
+let code_size : (bytes, bytes, u32, u32, u32, u32) -> u32 =
+  | (image, table, shared, i, count, total) -> match i == count with
     | true -> total
     | false -> (
-      let op = match i < 7 with
+      let op = match i < shared with
         | true -> 20 + i
-        | false -> get (image, record (i - 7));
+        | false -> get (image, record (i - shared));
       let length = size_of (table, op);
-      code_size (image, table, i + 1, count, (total + 1) + length)
+      code_size (image, table, shared, i + 1, count, (total + 1) + length)
     )
 
-let lower : (bytes, bytes, u32, u32) -> u32 =
-  | (image, table, i, count) -> match i == count with
+let lower : (bytes, bytes, u32, u32, u32) -> u32 =
+  | (image, table, shared, i, count) -> match i == count with
     | true -> 0
     | false -> (
-      let op = match i < 7 with
+      let op = match i < shared with
         | true -> 20 + i
-        | false -> get (image, record (i - 7));
-      let arg = match i < 7 with
+        | false -> get (image, record (i - shared));
+      let arg = match i < shared with
         | true -> 0
-        | false -> read_word (image, (record (i - 7)) + 1);
+        | false -> read_word (image, (record (i - shared)) + 1);
       let length = size_of (table, op);
       let start = leb length;
       let code = stream (table, (slot op) + 1, length, arg);
-      lower (image, table, i + 1, count)
+      lower (image, table, shared, i + 1, count)
     )
 
-let main : u32 -> u32 =
-  | _ -> (
+let generate : bool -> u32 =
+  | wasi -> (
     let image = alloc 327684;
     let len = read_image (image, 0);
     match valid (image, len) with
       | false -> write 256
       | true -> (
-        let table = alloc 1728;
+        let table = alloc (slot 29);
+        let shared = helper_count wasi;
         let helpers = runtime table;
         let bodies = instructions table;
+        let adapters = match wasi with
+          | true -> wasi_io table
+          | false -> 0;
         let n = (len - 4) / 5;
-        let count = n + 7;
-        let length = code_size (image, table, 0, count, leb_width count);
-        let prefix = module_header n;
+        let count = n + shared;
+        let length = code_size (image, table, shared, 0, count, leb_width count);
+        let prefix = module_header (n, wasi);
         let code = section (10, length);
         let total = leb count;
-        lower (image, table, 0, count)
+        let emitted = lower (image, table, shared, 0, count);
+        match wasi with
+          | true -> fixed (11, bytes "\x01\x00\x41\x80\x80\xc2\x00\x0b\x08\x0c\x80\x10\x00\x01\x00\x00\x00")
+          | false -> 0
       )
+  )
+
+// WASI adapters 9 and 10 use scratch beyond both stacks. The active
+// data segment installs a single iovec at 0x108000 pointing at 0x10800c.
+// Both calls receive a count pointer at 0x108008. Trap on nonzero errno,
+// impossible read lengths and short writes. A zero-length read means EOF.
+let wasi_io : bytes -> u32 =
+  | t -> (
+    let input = body (t, 18, bytes "\x00\x23\x01\x41\x80\x80\x01\x4f\x04\x40\x00\x0b\x10\x09\x10\x02\x0b");
+    let output = body (t, 19, bytes "\x00\x10\x03\x10\x07\x10\x0a\x0b");
+    let reader = body (t, 27, bytes "\x01\x01\x7f\x41\x00\x41\x80\x80\xc2\x00\x41\x01\x41\x88\x80\xc2\x00\x10\x00\x04\x40\x00\x0b\x41\x00\x28\x02\x88\x80\x42\x22\x00\x41\x01\x4b\x04\x40\x00\x0b\x41\x00\x2d\x00\x8c\x80\x42\x41\x7f\x20\x00\x1b\x0b");
+    body (t, 28, bytes "\x00\x41\x00\x20\x00\x3a\x00\x8c\x80\x42\x41\x01\x41\x80\x80\xc2\x00\x41\x01\x41\x88\x80\xc2\x00\x10\x01\x04\x40\x00\x0b\x41\x00\x28\x02\x88\x80\x42\x41\x01\x47\x04\x40\x00\x0b\x0b")
   )
