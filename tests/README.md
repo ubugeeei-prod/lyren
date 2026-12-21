@@ -10,12 +10,11 @@ Verification uses rustc with std to run [the Lyren finite model](reference.lr) t
 
 ## Bootstrap and compiler checks
 
-[bootstrap/b0](bootstrap/b0/) contains the Rust reference executable and
-unit suite. See the [B0 test commands](../lyren/bootstrap/b0/#reference-and-replay-tests).
+The [native replay](compiler/native/) verifies ELF structure, standalone
+tools, exact output and native bootstrap fixed points on Linux x86-64.
 [bootstrap/c0](bootstrap/c0/) preserves the early hand-translated images.
-The [native](compiler/native_replay.rs) and [LLVM](compiler/llvm_replay.rs)
-replays build as separate Rust test executables. The B0 unit suite includes
-the [Wasm tests](compiler/wasm_tests.rs).
+The remaining [unit suite](bootstrap/b0/) includes the [Wasm tests](compiler/wasm_tests.rs).
+The [LLVM replay](compiler/llvm_replay.rs) is built separately.
 
 ## Process protocol
 
