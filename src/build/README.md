@@ -133,3 +133,22 @@ that order. Supply the task name, LF and the root manifest. An empty
 name lists tasks. A first pass detects cycles (C10) in the selected
 dependencies. A second pass emits each task once, dependencies first,
 as tab-separated name, action and arguments. Empty arguments are significant.
+
+## Run lr
+
+From the workspace root build the bootstrap host with Rust 2021.
+
+```
+rustc --edition=2021 -O -C strip=symbols src/build/lr.rs -o /tmp/lr
+/tmp/lr tasks
+/tmp/lr run check --dry-run
+/tmp/lr run check
+/tmp/lr build //tooling:layout --profile release
+```
+
+The temporary Rust adapter supplies filesystem and process operations.
+Lyren checks manifests, orders tasks and sources, and compiles each target.
+The nearest enclosing workspace owns the working directory. Inspect task
+plans before running unfamiliar projects. An explicit action.exec grants
+the program ordinary local process permissions. Failure stops the plan.
+The fmt command prints formatted text to standard output.
