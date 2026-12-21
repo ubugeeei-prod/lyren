@@ -1,0 +1,67 @@
+// lint: width=88
+let static_tool :=
+  | (dir buf base entry name : bytes) -> (
+    let unit := append_bytes (dir, "view.lr");
+    let _ := join (buf, unit, base, "", entry);
+    let ascii := append_bytes (dir, "view-ascii.lr");
+    let _ := run (dir, append_bytes (dir, "doc-filter"), unit, ascii, false, 0);
+    compile (dir, ascii, name)
+  )
+
+let repeated_inputs :=
+  | (n : u32) (s : bytes) : bytes -> match n with
+    | 0 -> append_bytes (s, "</section>")
+    | _ -> repeated_inputs (n - 1) (append_bytes (s, "<input>"))
+
+let check_markup :=
+  | (dir tool : bytes) -> (
+    let anchor := "<section><a href=\"#p1\">A</a>";
+    let button := "<button id=\"runA\">Run</button></section>";
+    let disabled := "<button disabled id=\"runA\">Run</button></section>";
+    let input := append_bytes (anchor, button);
+    let expected := append_bytes (anchor, disabled);
+    let _ := observe (dir, tool, input, 0, expected);
+    let excess := repeated_inputs 65 "<section>";
+    let _ := observe (dir, tool, excess, 1, "");
+    let _ := reject_change dir tool input (find_text input "button" 0) 66;
+    let _ := reject_change dir tool input (find_text input "#p1" 0) 120;
+    let _ := reject_change dir tool input (find_text input "p1" 0) 255;
+    let _ := reject_change dir tool input (find_text input "Run" 0) 0;
+    let event := "<section><p onclick=\"\">x</p></section>";
+    let _ := observe (dir, tool, event, 1, "");
+    let nested := "<section><script></script></section>";
+    let _ := observe (dir, tool, nested, 1, "");
+    let attr := "<section><pre class=\"<\">x</pre></section>";
+    let _ := observe (dir, tool, attr, 1, "");
+    let unknown := "<section><spanx></spanx></section>";
+    let _ := observe (dir, tool, unknown, 1, "");
+    let missing := "<section><a href=\"#\">x</a></section>";
+    let _ := observe (dir, tool, missing, 1, "");
+    let marker := "<section><path marker-end=\"url(x)\"></path></section>";
+    observe (dir, tool, marker, 1, "")
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let _ := select_output 2;
+    let dir := append_bytes (path_arg 2, "/");
+    let buf := alloc 49152;
+    let links := append_bytes (dir, "page-links.lr");
+    let core := append_bytes (dir, "static-core.lr");
+    let markup := "lyren/tooling/book/pages/markup.lr";
+    let section := "lyren/tooling/book/pages/section.lr";
+    let _ := join (buf, core, links, markup, section);
+    let sample := "tests/compiler/book/one_section.lr";
+    let one := static_tool dir buf core sample "one-section";
+    let _ := check_markup dir one;
+    let render := "lyren/tooling/book/pages/static.lr";
+    let tool := static_tool dir buf core render "static-book";
+    let readback := "tests/compiler/book/reindex.lr";
+    let index := static_tool dir buf links readback "reindex";
+    let draft := "docs/book/language-design.html";
+    let page := append_bytes (dir, "static.html");
+    let _ := run (dir, tool, draft, page, false, 0);
+    let result := append_bytes (dir, "reindex.html");
+    let _ := run (dir, index, page, result, false, 0);
+    identical (append_bytes (dir, "contents.html"), result)
+  )
