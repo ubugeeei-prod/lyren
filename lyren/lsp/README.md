@@ -43,8 +43,9 @@ records and 64 levels of nesting. A snapshot holds at most 128 KiB of
 UTF-8 text. An edit batch exceeding that bound leaves the snapshot
 unchanged. These limits keep the parser and two edit buffers in 1 MiB.
 
-Both S0 filters begin with `common.lr` and `response.lr`. Join files with
-newlines. They share UTF-16 coordinates, hover ranges and snapshot framing.
+Both S0 filters begin with `common.lr`, `../compiler/dependent/dialect.lr`
+and `response.lr`. Join files with newlines. They share grammar selection,
+UTF-16 coordinates, hover ranges and snapshot framing.
 
 * Append `json.lr`, `tool_reply.lr` and `server.lr` for the router.
   It handles JSON-RPC, lifecycle, document versions and incremental edits.
