@@ -234,8 +234,8 @@ describes the draft design. It includes experimental entries and
 unsafe operations. It does not describe installed packages.
 
 Concatenate `lyren/lsp/common.lr`, `lyren/lsp/json.lr`, `data.lr`,
-`docs/examples/imports/paths.lr`, `directory/input.lr` and
-`directory/render.lr`. Apply the document source filter,
+`docs/examples/imports/paths.lr`, `directory/input.lr`,
+`directory/render.lr` and `directory/standalone.lr`. Apply the document source filter,
 compile and link natively. Pass `docs/book/language-design.html` on stdin
 and save stdout as `directory.html` only on success.
 
@@ -349,6 +349,33 @@ On success, split the reply at NUL bytes into the new order, grouped
 statement, individual definitions and decimal count. The key grammar
 excludes NUL. Keep the order in an input value and assign the other
 three fields as text. A malformed frame traps before any output.
+
+### Build the offline picker
+
+Expand `directory/control.lr` alone with the [template filter](../../compiler/macros/).
+The two output regions use fixed labels and keyboard tab stops. Join
+the expanded library with the directory sources up to and including
+`directory/render.lr`. Append `module.lr`, `connection.lr` and
+`directory/picker.lr`. Filter the UTF-8 source and compile it natively.
+
+Pass the following bytes on stdin in order.
+
+1. The decimal byte count of the checkbox handler module and one LF
+2. The exact module bytes
+3. The unmodified HTML draft
+
+Keep stdout as `picker.html` beside the draft on success. The builder
+checks the module envelope, all 688 entries and the key width before
+writing HTML. The controls start disabled. A successful initial Wasm
+call enables them. If a later call fails, the list stays readable and
+the last successful statements stay on the page. Reload to start over.
+
+Select `std.iter.map` and then `std.option.map`. Follow 取り込み文を表示
+to see the grouped and individual forms. Check `env.std` to update
+both without changing selection order. The page runs one synchronous
+Wasm instance per change. Large selections can pause the page for
+several seconds. Use the original draft for presets, filtering and
+clipboard controls.
 
 ## Mini examples
 
