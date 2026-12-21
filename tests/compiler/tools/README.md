@@ -57,6 +57,3 @@ The target of each exec test passes through the driver's own launcher.
   artifact must remain byte-identical.
 - Search relative PATH entries from the task root. Remember permission
   errors, preserve bare argv[0], distinguish exit 127 and stop on ENOEXEC.
-
-A successful cross-link only verifies code generation. Run this suite
-on Linux before retiring the two Rust fixtures.

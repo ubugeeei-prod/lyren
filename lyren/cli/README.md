@@ -416,19 +416,16 @@ downloads, shell hooks, implicit project scripts or changes to the parent
 shell. Changing directories alone executes nothing. Only the next lr
 invocation reads the new workspace.
 
-### Replay on Darwin
+### Replay the native workspace
 
-After building the packed lr above, use the same image archive and binary
-for both test runs. The second run uses a native probe in temporary
-workspaces to exercise PATH selection and delegation.
+On Linux x86-64 the [workspace suite](tests/workspace.lr) builds the driver,
+then starts the [LSP client](../../tests/compiler/lsp/main.lr) and the
+[toolchain replay](../../tests/compiler/tools/). Both exercise the installed
+commands in fresh directories. The probe checks argument boundaries, selected
+versions, PATH order and the bytes a child receives on stdin.
 
-~~~
-LR_IMAGES=/tmp/lr.images rustc --edition=2021 -O --cfg lr_packed --test lyren/cli/lr.rs -o /tmp/lr-tests
-/tmp/lr-tests
-rustc --edition=2021 -O lyren/cli/tests/tool_probe.rs -o /tmp/lr-probe
-LR_BIN=/tmp/lr LR_PROBE=/tmp/lr-probe rustc --edition=2021 -O --test lyren/cli/tests/toolchain.rs -o /tmp/toolchain-tests
-/tmp/toolchain-tests
-~~~
+The full process replay uses the Linux host. On Darwin the
+[policy checks](../../tests/compiler/tools/#integration) run independently.
 
 ### Measure the workspace check
 
