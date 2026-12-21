@@ -36,6 +36,7 @@ attributes, overloads and any signature outside the table below.
 | Element, HTMLElement | hidden | boolean |
 | Element, HTMLElement | childElementCount | unsigned long |
 | Element, HTMLElement | remove, click, focus | undefined () or void () |
+| HTMLInputElement | value | DOMString |
 
 This is an explicit projection for UI clients. It does not infer the DOM
 inheritance graph or check availability in a particular browser. Attributes
@@ -56,7 +57,7 @@ The generator does not analyze the application's call graph.
 Use `begin_projection 0` to read and check all declarations, including
 unused ones. Request each binding with `select_binding`, choosing
 `operation`, `getter`, `setter` or `both` and the exact receiver and
-member names. A second 45-byte table accumulates the union. Asking
+member names. A second 60-byte table accumulates the union. Asking
 for a setter on a readonly attribute or an undeclared member fails
 with an `IDL selection` diagnostic before any binding is written.
 `emit_projection` emits just the selected wrappers and their types.
@@ -67,11 +68,16 @@ Concatenate the generated fragment, host definitions with explicit result
 types, then the application entry point. Supply only the hooks referenced
 by the fragment. The host owns handle lifetime, string conversion and
 exception handling. Handles are u32 with zero reserved for null. Wrap live
-handles in `dom_document`, `dom_element`, `dom_node` or `dom_html_element`.
+handles in `dom_document`, `dom_element`, `dom_node`, `dom_html_element`
+or `dom_input`.
 These are distinct nominal types. The caller supplies the initial document.
 
 * `dom_document_get_element_by_id (document, id)` returns `dom_lookup`,
   either `dom_missing` or `dom_found element`.
+* `dom_input_get_value input` returns bytes. The [search selection](search_bindings.lr)
+  reads the input and card text, writes the count and sets link visibility.
+  It omits the input setter and focus operation declared in the
+  [input projection](../../../tests/compiler/web/idl/search.webidl).
 * `dom_element_get_text_content element` returns bytes for DOMString.
   For DOMString? it returns `dom_string`, either `dom_null` or
   `dom_text buffer`. An empty buffer remains distinct from null.
@@ -100,7 +106,7 @@ failures before returning. A browser backend still needs to lower these
 Lyren types to its own import ABI. Treat the generated member names as
 data. Keep the host dispatch restricted to the projected operations.
 
-The reader allocates a 16,385-byte input buffer and a 45-byte table,
+The reader allocates a 16,385-byte input buffer and a 60-byte table,
 plus C0 storage for literals. Rows identify receivers and columns identify
 members. Each slot holds the checked signature and readonly flag. The
 emitter visits this table in order and has no access to source bytes.
