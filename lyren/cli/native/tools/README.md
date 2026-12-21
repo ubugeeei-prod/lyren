@@ -1,0 +1,97 @@
+# Native workspace tools on Linux x86-64
+
+[toolchain.lr](../../toolchain.lr) selects the version and establishes
+trust before activation. The driver reads the current manifest with the
+pins filter on every invocation. No binding survives the process. Only
+the trusted driver may call these operations. Never expose them to a
+workspace filter or compiled project.
+
+## Assemble the driver
+
+Use the current process binder. Check the first four bytes of each
+process table for `LRP4` before linking. The binder is the concatenation
+of `lyren/bootstrap/c0/core/compiler.lr` and
+`lyren/compiler/backends/native/process_entry.lr`. The linker uses
+`linux_x64.lr` followed by `linux_process.lr` from that backend.
+
+The common prefix for each LRP4 process is the following ordered list.
+
+1. `lyren/compiler/backends/native/process.lr`
+2. `lyren/compiler/backends/native/host_process.lr`
+3. `lyren/compiler/backends/native/report_process.lr`
+4. `lyren/cli/native/records.lr`
+
+For the driver append these sources in order, relative to `lyren/cli/`.
+
+1. `native/paths.lr`, `native/project.lr`
+2. `native/tools/argv.lr`, `native/tools/fields.lr`, `native/tools/bridge.lr`
+3. `native/workspace_host.lr`
+4. `tests/trace.lr` for the fixture driver or `native/quiet.lr` for packaging
+5. `component.lr`, `workspace.lr`, `packages.lr`, `toolchain.lr`, `cli.lr`
+
+The combined listing exceeds the C0 input limit. Before binding, run the
+concatenation through [bind_input.lr](../bind_input.lr). It drops leading
+spaces from the staged input. Diagnostics retain the same line numbers
+but byte offsets refer to that intermediate file.
+
+The driver stores its directory and kernel-reported executable path at
+scratch offsets 4 and 8. The bridge keeps the head of the child binding
+list at offset 32784, between the transfer buffer and the image cache.
+The workspace host delegates operations 12, 24, 26 through 33 and 36 to
+`tool_operation`. Unknown operations fail.
+
+## Stage trusted siblings
+
+The [workspace builder](../../../../.x/workspace.lr) runs `install_tool_host`
+once per package after staging C0 and the filter lowerer. It keeps the
+generator in the private work area and installs two siblings alongside lr.
+
+| Output | Ordered inputs and build |
+| --- | --- |
+| `lr-sys` | Compile the native backend's `linux_x64.lr` followed by `sys.lr` with C0. Lower the result with the filter lowerer. Run that generator with empty input and save its 771-byte stdout as mode 0700. |
+| `lr-tools` | Bind and link the common prefix, `lyren/std/utf8.lr`, then `argv.lr`, `policy.lr`, `query.lr`, `output.lr`, `command.lr` and `main.lr` in this directory. |
+
+The driver never searches PATH for these siblings. Treat the complete
+installation and its parent directories as trusted, just like the other
+native filters. The selected store still requires owned, non-shared-writable
+entries at every checked level. The metadata check and execution are
+separate system calls. They assume a stable store during a command.
+
+## Process contract
+
+The driver passes NUL-separated fields to the helper. Queries take an
+operation and one operand. Commands take an operation, working directory,
+PATH override or empty field, resolved program name and exact argument
+tail. The helper sends diagnostics to fd 3, keeping stdout and stderr
+available to the target. The driver returns errors through the ordinary
+high-bit handle so the CLI can render human or AI output.
+
+| Operation | Effect |
+| --- | --- |
+| 26 | Read only LR_HOME or PATH from procfs. A leading equals byte distinguishes an empty value from an absent variable. |
+| 27 | Read non-following metadata and effective uid. Only ENOENT yields the missing kind. |
+| 28, 33 | Compare a canonical path with the actual driver, or return its path. |
+| 29, 32 | Record the selected PATH or a bare-name binding. The parent environment stays unchanged. |
+| 31 | Return byte-sorted entries, skipping names with a newline. The CLI applies identifier and release rules. |
+| 12, 24 | Run a declared task with inherited streams, or supply binary stdin and collect stdout in anonymous files. |
+| 30 | Forward the original CLI argument tail and working directory. Preserve the driver's exit code. |
+| 36 | Run one explicit native suite path with empty stdin. Drain stdout up to 16 MiB and keep the last 4096 bytes on failure. |
+
+Only an explicitly requested, unbound bare task or adapter name searches
+PATH. Relative components resolve in the requested directory. A permission
+error is remembered while trying later candidates. An invalid executable
+format stops the search immediately. The shim calls chdir and execve
+directly. It marks the errno descriptor close-on-exec, so a real exit
+127 remains distinguishable from a failed launch.
+
+The host needs procfs, GNU `/usr/bin/readlink` and `/bin/ls --zero`.
+These fixed metadata commands run with empty environments. LRP4 limits
+each packed request to 32768 bytes including helper fields and NULs.
+Large inventories must fit the S0 arena. Supervised delegation preserves
+normal exit codes, mapping signals to 128 plus the signal number. Some
+uncommon system errors use a generic diagnostic. Closing a full suite
+pipe cannot force a child that ignores broken pipes to exit. There is no
+timeout or process isolation.
+
+See the [native test instructions](../../../../tests/compiler/tools/README.md)
+for staging and the Linux acceptance criteria.

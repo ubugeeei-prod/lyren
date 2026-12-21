@@ -218,6 +218,35 @@ let lsp_suite :=
     out reply
   )
 
+let tool_test :=
+  | (name : bytes) -> append (literal "tests/compiler/tools/", literal name)
+
+let runner_sources :=
+  | (_ : u32) -> (
+    let imports := literal ".x/native_host.lr\t";
+    let cases := cat (imports, tool_test "fixture.lr\t", tool_test "selection.lr\t");
+    let tests := cat (cases, tool_test "rejection.lr\t", tool_test "filter.lr\t");
+    append (tests, tool_test "main.lr")
+  )
+
+let tool_tests :=
+  | (work : u32, dir : u32) -> (
+    let fields := tool_module "fields.lr\t";
+    let source := cat (fields, tool_module "policy.lr\t", tool_test "policy.lr");
+    let policy := run_generator (work, dir, source, 0);
+    let _ := ensure (is (policy, "\n"), "Tool policy checks failed.\n");
+    let probe := stage_process (work, work, "tool-probe", tool_test "probe.lr");
+    let runner := stage_process (work, work, "toolchain", runner_sources 0);
+    let fixtures := under (work, "tool-fixtures");
+    let _ := system_call ("/bin/mkdir\t--\t", fixtures);
+    let first := cat (runner, literal "\t", dir);
+    let last := cat (probe, literal "\t", fixtures);
+    let reply := must_run (cat (first, literal "\t", last), 0, 0);
+    let ok := is (reply, "native toolchain passed\n");
+    let _ := ensure (ok, "Missing toolchain result.\n");
+    out reply
+  )
+
 let main : u32 -> u32 =
   | _ -> (
     let _ = initialize_driver 0;
@@ -226,6 +255,7 @@ let main : u32 -> u32 =
     let _ = driver_location (driver, work);
     let _ = checkout_check (driver, tools);
     let _ = lsp_suite (work, tools);
+    let _ = tool_tests (work, tools);
     let _ = profile_suite driver;
     let _ = path_suite (driver, work);
     let _ = project_suite (driver, work);

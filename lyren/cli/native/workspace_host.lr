@@ -1,7 +1,8 @@
 // lint: width=88
-// Private Linux workspace driver for controlled fixtures. Keep the
-// trusted tool directory and driver at offsets 4 and 8. Cache (name, B0, executable)
-// triples after the transfer buffer. Only named siblings can be filters.
+// Keep the trusted directory and driver at offsets 4 and 8. Cache
+// (name, B0, executable) triples after the child binding list head.
+let image_table := 32788
+
 let record_byte : (u32, u32) -> u32 =
   | (h, i) -> match i < (length h) with
     | false -> 256
@@ -120,7 +121,7 @@ let run_generated : (u32, u32) -> u32 =
 
 let run_image : (u32, u32) -> u32 =
   | (image, input) -> (
-    let path = image_path (image, 32784);
+    let path = image_path (image, image_table);
     match path with
       | 0 -> run_generated (image, input)
       | _ -> (
@@ -231,7 +232,6 @@ let cache_file :=
       | _                -> save (path, h)
   )
 
-// This stage has no external tool store. Unsupported effects fail closed.
 let exchange : (u32, u32, u32, u32) -> u32 =
   | (op, a, b, c) -> match op with
     | 6  -> run_image (a, b)
@@ -247,19 +247,15 @@ let exchange : (u32, u32, u32, u32) -> u32 =
     )
     | 17 -> match is (a, "test_runtime") with
       | true  -> file (sibling_path a)
-      | false -> named_image (a, 32784)
+      | false -> named_image (a, image_table)
     | 18 -> ingest_pipe (io_result (host_memfd "stdin\x00"), 0)
     | 21 -> 0
     | 22 -> record_byte (a, b)
     | 25 -> process_exit 1
-    | 26 -> 0
-    | 32 -> io_ensure (same (b, driver_path 0), "External tools are unavailable.\n")
-    | 33 -> driver_path 0
     | 34 -> literal "linux-x86_64"
-    | 36 -> filter_result (buffer b, 0)
     | 39 -> cache_file (a, b, c)
     | 42 -> 0
-    | _ -> io_fail "Unsupported workspace operation.\n"
+    | _ -> tool_operation (op, a, b, c)
 
 let driver_path :=
   | (_ : u32) : u32 -> load_word (scratch 0, 8)
@@ -268,7 +264,7 @@ let driver_path :=
 // with O_PATH before spawning readlink so /proc/self refers to the driver.
 let main :=
   | (_ : u32) -> (
-    let _ := initialize_driver 384;
+    let _ := initialize_driver 388;
     let exe := io_result (host_open (2097152, 0, "/proc/self/exe\x00"));
     let args := "/usr/bin/readlink\x00-n\x00/proc/self/fd/0\x00";
     let path := filter_output (filter_fd (args, exe));

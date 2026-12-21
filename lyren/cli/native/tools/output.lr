@@ -1,0 +1,45 @@
+// lint: width=88
+// Native suites receive empty stdin and a pipe for stdout. Drain before
+// waiting. The response memfd never grows beyond 16 MiB, including on a
+// failing run. Only the diagnostic tail escapes from a failed suite.
+let drain_suite :=
+  | (fd : u32, b : bytes, left : u32) : bool -> (
+    let n := io_result (host_read (fd, 0, size b, b));
+
+    match true with
+      | _ when n == 0   -> true
+      | _ when left < n -> false
+      | _ -> (
+        let _ := write_all (1, b, 0, n);
+
+        drain_suite (fd, b, left - n)
+      )
+  )
+
+let suite_output :=
+  | (reader : u32, writer : u32) -> match reader with
+    | 0 -> true
+    | _ -> (
+      let _ := io_result (host_close writer);
+
+      let fits := drain_suite (reader, alloc 32768, 16777216);
+
+      let _ := io_result (host_close reader);
+
+      fits
+    )
+
+let suite_detail :=
+  | (detail : u32) -> (
+    let n := extent 1;
+
+    let tail := chunk (n, 4096);
+
+    let _ := position_fd (1, n - tail);
+
+    let b := alloc tail;
+
+    let _ := read_all (1, b, 0, tail);
+
+    cat (detail, literal " ", literal b)
+  )

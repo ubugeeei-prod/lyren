@@ -109,17 +109,26 @@ let process_sources :=
     append (imports, literal "lyren/cli/native/records.lr\t")
   )
 
+let tool_module :=
+  | (name : bytes) -> append (literal "lyren/cli/native/tools/", literal name)
+
+let tool_bridge :=
+  | (_ : u32) -> (
+    let argv := tool_module "argv.lr\t";
+    cat (argv, tool_module "fields.lr\t", tool_module "bridge.lr\t")
+  )
+
 let driver_sources :=
   | (trace : bool) -> (
-    let paths = literal "lyren/cli/native/paths.lr\t";
-    let project = literal "lyren/cli/native/project.lr\t";
-    let host = cat (paths, project, literal "lyren/cli/native/workspace_host.lr\t");
-    let observer = match trace with
+    let paths := literal "lyren/cli/native/paths.lr\tlyren/cli/native/project.lr\t";
+    let effects := literal "lyren/cli/native/workspace_host.lr\t";
+    let host := cat (paths, tool_bridge 0, effects);
+    let observer := match trace with
       | true  -> literal "lyren/cli/tests/trace.lr\t"
       | false -> literal "lyren/cli/native/quiet.lr\t";
-    let entry = append (observer, literal "lyren/cli/component.lr\t");
-    let modules = literal "lyren/cli/workspace.lr\tlyren/cli/packages.lr\t";
-    let body = literal "lyren/cli/toolchain.lr\tlyren/cli/cli.lr";
+    let entry := append (observer, literal "lyren/cli/component.lr\t");
+    let modules := literal "lyren/cli/workspace.lr\tlyren/cli/packages.lr\t";
+    let body := literal "lyren/cli/toolchain.lr\tlyren/cli/cli.lr";
     cat (host, entry, append (modules, body))
   )
 
@@ -130,17 +139,60 @@ let lsp_sources :=
     cat (input, tools, literal "lyren/lsp/native/session.lr")
   )
 
+// Build-time generators share a scratch executable outside the package.
+let run_generator :=
+  | (work : u32, dir : u32, paths : u32, input : u32) -> (
+    let image := compile_sources (dir, paths);
+    let lower := under (dir, "filter");
+    let _ := install_image (work, "generator", image, lower);
+    must_run (under (work, "generator"), input, 0)
+  )
+
+let bind_unit :=
+  | (work : u32, dir : u32, source : u32) -> (
+    let unit := under (work, "unit.lr");
+    let _ := save (unit, source);
+    let _ := match 81919 < (length source) with
+      | false -> 0
+      | true -> (
+        let filter := literal "lyren/cli/native/bind_input.lr";
+        let input := run_generator (work, dir, filter, unit);
+        save (unit, input)
+      );
+    let table := must_run (under (work, "bind"), unit, 0);
+    let tag := slice (table, 0, 4);
+    let _ := ensure (is (tag, "LRP4"), "Expected a current LRP4 binder.\n");
+    table
+  )
+
 let stage_process :=
   | (work : u32, dir : u32, id : bytes, sources : u32) -> (
     let paths := append (process_sources 0, sources);
-    let unit := under (work, "unit.lr");
-    let _ := save (unit, system_call ("cat\t", paths));
+    let source := system_call ("cat\t", paths);
     let table := under (work, "unit.lrp");
-    let _ := save (table, must_run (under (work, "bind"), unit, 0));
+    let _ := save (table, bind_unit (work, dir, source));
     let exe := must_run (under (work, "link"), table, 0);
     let path := under (dir, id);
     let _ := save_mode (path, exe, 448);
     path
+  )
+
+let tool_sources :=
+  | (_ : u32) -> (
+    let args := append (literal "lyren/std/utf8.lr\t", tool_module "argv.lr\t");
+    let core := append (args, tool_module "policy.lr\t");
+    let host := cat (core, tool_module "query.lr\t", tool_module "output.lr\t");
+    cat (host, tool_module "command.lr\t", tool_module "main.lr")
+  )
+
+let install_tool_host :=
+  | (work : u32, dir : u32) -> (
+    let backend := literal "lyren/compiler/backends/native/linux_x64.lr\t";
+    let source := append (backend, tool_module "sys.lr");
+    let sys := run_generator (work, dir, source, 0);
+    let _ := ensure ((length sys) == 771, "Unexpected lr-sys size.\n");
+    let _ := save_mode (under (dir, "lr-sys"), sys, 448);
+    stage_process (work, dir, "lr-tools", tool_sources 0)
   )
 
 // Bootstrap the buffered emitter once. Each invocation consumes an entire
@@ -168,6 +220,7 @@ let build_tools :=
     let _ = compile_tools dir;
     let _ = portable_backends dir;
     let _ = workspace_tools dir;
+    let _ = install_tool_host (work, dir);
     let _ = stage_process (work, dir, "lsp", lsp_sources 0);
     let driver = stage_process (work, dir, "lr", driver_sources trace);
     (dir, driver)
