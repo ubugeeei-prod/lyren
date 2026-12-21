@@ -285,3 +285,18 @@ fn bad_input_does_not_poison_the_session() {
     }
     assert!(stream.is_empty());
 }
+
+#[test]
+fn hover_reports_inferred_clause_types() {
+    let replies = replay(&[
+        INIT,
+        r#"{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"x","version":1,"text":"let double :=\n  | (x : u32) -> x + x\n"}}}"#,
+        &hover(0, 5),
+        &hover(1, 5),
+        &hover(1, 17),
+    ]);
+    assert!(replies[1].contains(r#""diagnostics":[]"#), "{replies:?}");
+    assert_hover(&replies[2], "double : u32 -> u32", 0, 4, 10);
+    assert_hover(&replies[3], "x : u32", 1, 5, 6);
+    assert_hover(&replies[4], "x : u32", 1, 17, 18);
+}

@@ -201,6 +201,10 @@ fn identity_exports_still_enforce_visibility_and_entry_ownership() {
         );
         run(program("interfaces").unwrap(), request.as_bytes())
     };
+    let inferred = "let visible := // exported\n  | (n : u32) -> (let item := (n + 1); item)";
+    let entry = "let main := | (_ : u32) -> visible 0";
+    assert!(link(2, "visible", inferred, entry).is_ok());
+    assert!(link(1, "item", inferred, entry).is_err());
     let lib = "let visible : u32 -> u32 = | n -> n\nlet hidden : u32 -> u32 = | n -> n";
     let main = "let main : u32 -> u32 = | _ -> hidden 0";
     assert_eq!(

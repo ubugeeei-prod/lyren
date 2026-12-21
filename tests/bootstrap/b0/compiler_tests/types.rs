@@ -88,3 +88,17 @@ fn invalid_fragments_never_emit_partial_facts() {
         assert!(output.starts_with(b"E") && !output.contains(&b'\t'));
     }
 }
+
+#[test]
+fn inferred_clause_results_and_local_offsets() {
+    assert_facts(
+        "let twice :=\n  | (seed : u32) -> seed + seed\n\nlet even :=\n  | (arg : u32) -> (\n    let count := twice arg;\n    count == 0\n  )",
+        &[
+            ("twice", "u32 -> u32"),
+            ("seed", "u32"),
+            ("even", "u32 -> bool"),
+            ("arg", "u32"),
+            ("count", "u32"),
+        ],
+    );
+}
