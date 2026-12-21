@@ -346,3 +346,74 @@ fn layout_keeps_top_level_spacing_and_vertical_constructors() {
 }
 
 mod native;
+
+#[test]
+fn calls_evaluate_once_left_to_right_and_leave_other_arms_idle() {
+    let source = "
+        let pair : (u32, u32) -> (u32, u32) =
+          | (a, b) -> (b, a)
+
+        let total : (u32, u32) -> u32 =
+          | (a, b) -> a - b
+
+        let main : u32 -> u32 =
+          | _ -> (
+            let ordered = pair (write 65, write 66);
+            let diff = total ordered;
+            match diff == 1 with
+              | true -> write 67
+              | false -> write (1 / 0)
+          )
+    ";
+    assert_eq!(success(&compile(source), b""), b"ABC");
+}
+
+#[test]
+fn tail_arguments_are_simultaneous_and_frame_depth_is_bounded() {
+    let tail = compile(
+        "
+        let rotate : (u32, (u32, u32)) -> u32 =
+          | (n, (a, b)) -> match n == 0 with
+            | true -> a
+            | false -> rotate (n - 1, (b, a))
+
+        let main : u32 -> u32 =
+          | _ -> write (rotate (1001, (65, 66)))
+    ",
+    );
+    assert_eq!(success(&tail, b""), b"B");
+    for (depth, expected) in [(253, Ok(vec![])), (254, Err(Trap::Byte))] {
+        let program = compile(&format!(
+            "
+            let count : u32 -> u32 =
+              | n -> match n == 0 with
+                | true -> 0
+                | false -> 1 + (count (n - 1))
+
+            let main : u32 -> u32 =
+              | _ -> count {depth}
+        "
+        ));
+        assert_eq!(run(&program, b""), (expected, vec![]));
+    }
+}
+
+#[test]
+fn shared_bytes_survive_scope_and_only_accesses_are_checked() {
+    let program = compile(
+        "
+        let make : u32 -> bytes =
+          | n -> (let b = alloc 1; let changed = put (b, (0, n)); b)
+
+        let main : u32 -> u32 =
+          | _ -> (
+            let empty = alloc 0;
+            let a = make 65;
+            let alias = a;
+            let changed = put (alias, (0, 66));
+            write ((get (a, 0)) + (size empty))
+          )
+    ",
+    );
+    assert_eq!(success(&program, b""), b"B");
+}
