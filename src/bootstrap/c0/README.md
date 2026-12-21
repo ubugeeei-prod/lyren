@@ -34,8 +34,8 @@ Indices are zero-based.
 | 8–16 | Keep a copy of the digit in byte zero, reject an accumulator above 429496729 |
 | 17–25 | Multiply by ten and add. A result below the digit means unsigned carry. Reject at 25 before any write |
 | 26–31 | Read a byte. Branch to 2 for a tail call, otherwise pop EOF |
-| 32–42 | Emit the header and Const opcode |
-| 43–60 | Emit the value least significant byte first |
+| 32–41 | Emit the header and Const opcode |
+| 42–60 | Emit the value least significant byte first |
 | 61–71 | Emit Halt with zero operand and stop |
 
 For example, input 42 produces these 14 bytes. Executing that image leaves
@@ -48,3 +48,37 @@ For example, input 42 produces these 14 bytes. Executing that image leaves
 Only the produced constant image is generated automatically. Rebuilding
 the decimal compiler from its Lyren definition still requires a source
 compiler for S0.
+
+## Rebuilding the images
+
+[pack.lr](pack.lr) uses the same digit classifier. Its manually translated
+seed reads a decimal opcode line followed by a decimal operand line per
+instruction. Every line ends in LF. The first pair in digit.words is 18
+and 0 (Read). The packer emits a header and little-endian records.
+It checks u8 and u32 ranges, trapping on invalid text via an out-of-range
+byte write. Discard partial output on failure. The decoder separately
+rejects invalid opcodes, reserved operands, targets and empty programs.
+
+From this directory, with the standalone interpreter built as /tmp/b0,
+rebuild the packer and then use the rebuilt image to encode the compiler.
+
+```
+/tmp/b0 pack.b0 < pack.words > /tmp/pack.b0
+cmp pack.b0 /tmp/pack.b0
+/tmp/b0 /tmp/pack.b0 < decimal.words > /tmp/decimal.b0
+cmp decimal.b0 /tmp/decimal.b0
+```
+
+The initial listings were transcribed from the hand-built images.
+Re-encoding them checks the transport, not the correctness of that
+translation. The seed inlines the digit check, turns tail calls into
+branches and uses one scratch byte at address zero.
+
+| Index | pack.b0 |
+| --- | --- |
+| 0–7 | Emit the header |
+| 8–20 | Read pairs until EOF at a record boundary |
+| 21–45 | Accumulate a digit and check both overflow conditions |
+| 46–48 | Reject via a byte trap |
+| 49–55 | Continue until LF and return the word |
+| 56–75 | Write four little-endian bytes and return |
