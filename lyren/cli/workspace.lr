@@ -93,8 +93,7 @@ let find_root : (u32, bool) -> (u32, u32, u32, u32) =
           manifest (tool "config") slot path source (alloc 0)
         );
       let b = buffer config;
-      let kind = column (b, config, 0);
-      match is (kind, bytes "workspace") with
+      match column_is (b, 0, "workspace") with
         | true -> (dir, source, config, entry)
         | false -> find_root (parent_dir dir, allow_missing)
     )
@@ -112,9 +111,8 @@ let package :=
     let (records, entry) := manifest reader cache input source window;
     let b = buffer records;
     let first = (stop (b, 0)) + 1;
-    let key = column (b, records, 0);
-    let id = column (b, records, first);
-    let _ := match is (key, "package") with
+    let id = column (b, first);
+    let _ := match column_is (b, 0, "package") with
       | true  -> 0
       | false -> fail "Expected a package manifest.\n";
     let _ := match same (id, expected) with
@@ -127,28 +125,27 @@ let package :=
 // Append each package once, in declaration order. read_fd closes the
 // stream and materializes one immutable graph for all plans in this run.
 let members :=
-  | (b : bytes) (data i dir reader fd : u32) (pending window : bytes) : u32 ->
+  | (b : bytes) (i dir reader fd : u32) (pending window : bytes) : u32 ->
     match get (b, i) with
       | 0 -> read_fd fd
       | _ -> (
-        let tag := column (b, data, i);
-        let _ := match is (tag, "member") with
+        let _ := match column_is (b, i, "member") with
           | false -> 0
           | true  -> (
             let first := (stop (b, i)) + 1;
-            let id := column (b, data, first);
-            let path := column (b, data, (stop (b, first)) + 1);
+            let id := column (b, first);
+            let path := column (b, (stop (b, first)) + 1);
             emit_data (fd, package dir reader id path pending window)
           );
         let next := (line_end (b, i)) + 1;
-        members b data next dir reader fd pending window
+        members b next dir reader fd pending window
       )
 
 let workspace_graph :=
   | (dir : u32, data : u32, pending : bytes) -> (
     let fd := io_result (host_memfd "graph\x00");
     let _ := emit_data (fd, data);
-    members (buffer data) data 0 dir (tool "config") fd pending (alloc 4096)
+    members (buffer data) 0 dir (tool "config") fd pending (alloc 4096)
   )
 
 let profile_plan : (u32, u32, u32) -> u32 =
@@ -516,17 +513,15 @@ let lint_source : (u32, u32, u32) -> u32 =
       | _ -> (let shown = diagnostic (path, data, report); 1)
   )
 
-let member_dir : (bytes, u32, u32, u32) -> u32 =
-  | (b, graph, i, id) -> (
-    let tag = column (b, graph, i);
-    let first = (stop (b, i)) + 1;
-    let key = column (b, graph, first);
-    let found = match is (tag, bytes "member") with
-      | true -> same (key, id)
+let member_dir : (bytes, u32, u32) -> u32 =
+  | (b, i, id) -> (
+    let first := (stop (b, i)) + 1;
+    let found := match column_is (b, i, "member") with
+      | true  -> same (column (b, first), id)
       | false -> false;
     match found with
-      | true -> column (b, graph, (stop (b, first)) + 1)
-      | false -> member_dir (b, graph, (line_end (b, i)) + 1, id)
+      | true  -> column (b, (stop (b, first)) + 1)
+      | false -> member_dir (b, (line_end (b, i)) + 1, id)
   )
 
 // Only a fully clean task publishes keys. Always reopen every source,
@@ -539,7 +534,7 @@ let lint_workspace : (u32, u32, bool) -> u32 =
       | true -> cache_file (dir, stamp, 0)
       | false -> 0;
     let image = tool (bytes "lint");
-    let keys = lint_graph (buffer graph, graph, 0, dir, 0, 0, image, old, 0);
+    let keys = lint_graph (buffer graph, 0, dir, 0, 0, image, old, 0);
     match task with
       | false -> 0
       | true -> match same (old, keys) with
@@ -555,26 +550,25 @@ let lint_hit : (u32, u32, u32) -> bool =
       | false -> same (slice (old, start, end), key)
   )
 
-let lint_graph : (bytes, u32, u32, u32, u32, u32, u32, u32, u32) -> u32 =
-  | (b, graph, i, dir, base, errors, image, old, keys) -> match get (b, i) with
+let lint_graph : (bytes, u32, u32, u32, u32, u32, u32, u32) -> u32 =
+  | (b, i, dir, base, errors, image, old, keys) -> match get (b, i) with
     | 0 -> (let valid = lint_status errors; keys)
     | _ -> (
-      let tag = column (b, graph, i);
+      let tag = column (b, i);
       let first = (stop (b, i)) + 1;
-      let id = column (b, graph, first);
       let next = (line_end (b, i)) + 1;
       let here = match is (tag, bytes "package") with
-        | true -> join (dir, member_dir (b, graph, 0, id))
+        | true -> join (dir, member_dir (b, 0, column (b, first)))
         | false -> base;
       let path = match true with
         | _ when is (tag, bytes "workspace") -> config_path dir
         | _ when is (tag, bytes "package") -> config_path here
-        | _ when is (tag, bytes "binary") -> target_path (b, graph, first, here)
-        | _ when is (tag, bytes "suite") -> target_path (b, graph, first, here)
-        | _ when is (tag, bytes "library") -> target_path (b, graph, first, here)
+        | _ when is (tag, bytes "binary") -> target_path (b, first, here)
+        | _ when is (tag, bytes "suite") -> target_path (b, first, here)
+        | _ when is (tag, bytes "library") -> target_path (b, first, here)
         | _ -> 0;
       match path with
-        | 0 -> lint_graph (b, graph, next, dir, here, errors, image, old, keys)
+        | 0 -> lint_graph (b, next, dir, here, errors, image, old, keys)
         | _ -> (
           let data = file path;
           let key = cache_key (image, path, data);
@@ -582,14 +576,14 @@ let lint_graph : (bytes, u32, u32, u32, u32, u32, u32, u32, u32) -> u32 =
             | true -> errors
             | false -> errors + (lint_source (image, path, data));
           let updated = append (keys, key);
-          lint_graph (b, graph, next, dir, here, count, image, old, updated)
+          lint_graph (b, next, dir, here, count, image, old, updated)
         )
     )
 
-let target_path : (bytes, u32, u32, u32) -> u32 =
-  | (b, graph, first, dir) -> (
+let target_path : (bytes, u32, u32) -> u32 =
+  | (b, first, dir) -> (
     let start = (stop (b, first)) + 1;
-    join (dir, column (b, graph, start))
+    join (dir, column (b, start))
   )
 
 // API-aware plans carry a path and tab-separated metadata per target.

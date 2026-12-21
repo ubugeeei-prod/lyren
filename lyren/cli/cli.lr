@@ -22,8 +22,21 @@ let stop : (bytes, u32) -> u32 =
     | 10 -> i
     | _ -> stop (b, i + 1)
 
-let column : (bytes, u32, u32) -> u32 =
-  | (b, h, i) -> slice (h, i, stop (b, i))
+// The complete row is already in memory. Copy a field directly from
+// that buffer when a caller needs a handle. Compare tags in place.
+let column :=
+  | (b : bytes, i : u32) : u32 -> (
+    let n := (stop (b, i)) - i;
+    let h := reserve n;
+    let _ := write_all (data_fd 0, b, i, n);
+    h
+  )
+
+let column_is :=
+  | (b : bytes, i : u32, text : bytes) : bool ->
+    match ((stop (b, i)) - i) == (size text) with
+      | true  -> equal_chunk (b, i, text, 0, size text)
+      | false -> false
 
 let name_chars : (bytes, u32) -> bool =
   | (b, i) -> (
@@ -180,19 +193,19 @@ let steps : (bytes, u32, u32, u32, u32, u32, bool, bytes) -> u32 =
   | (b, list, i, dir, source, graph, dry, plans) -> match get (b, i) with
     | 0 -> 0
     | _ -> (
-      let id = column (b, list, i);
+      let id = column (b, i);
       let p = (stop (b, i)) + 1;
-      let op = column (b, list, p);
+      let op = column (b, p);
       let end = line_end (b, i);
       let q = stop (b, p);
       let args = match q < end with
         | true -> slice (list, q + 1, end)
         | false -> 0;
       let target = match q < end with
-        | true -> column (b, list, q + 1)
+        | true -> column (b, q + 1)
         | false -> 0;
       let mode = match is (op, bytes "build") with
-        | true -> column (b, list, (stop (b, q + 1)) + 1)
+        | true -> column (b, (stop (b, q + 1)) + 1)
         | false -> 0;
       let shown = match dry with
         | true -> 0
