@@ -435,12 +435,13 @@ and compile and link natively.
 4. One entry point, either `pages/standalone.lr` or `pages/companions.lr`
 
 Use `standalone.lr` when distributing only the reader, draft and PDF.
-Choose `companions.lr` when the four generated pages below are in the
+Choose `companions.lr` when the five generated pages below are in the
 same directory. Both editions keep the reader itself free of scripts.
 
 | Reader link | Companion file | Destination |
 | --- | --- | --- |
 | 規則名を検索 | `search.html` | Search field for 269 rules |
+| 定義を選ぶ in 14.1 | `picker.html` | Import picker for 688 entries |
 | 実習を開く in A.1 | `parser.html` | JSON parser |
 | 実習を開く in F.1 | `queue.html` | Queue trace |
 | 実習を開く in H.1 | `request.html` | Offline HTTP simulation |
