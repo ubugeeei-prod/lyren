@@ -1,0 +1,100 @@
+// Run as the declared driver. The normal native backend validates the B0
+// input. A trailer distinguishes this driver's output from the built-in ELF.
+let link_probe : u32 -> u32 =
+  | _ -> (
+    let space = ensure (is (arg 2, bytes "two words"), bytes "Split argument.");
+    let literal_arg = ensure (is (arg 3, bytes "$HOME;*"), bytes "Expanded argument.");
+    let empty = ensure (0 < (arg 4), bytes "Missing empty argument.");
+    let last = ensure ((length (arg 4)) == 0, bytes "Expected empty argument.");
+    let exact = ensure ((arg 5) == 0, bytes "Unexpected extra argument.");
+    let lower = execute (bytes "c0", file (literal (bytes "lower.lr")));
+    let elf = eval (lower, host (18, 0, 0, 0));
+    out (append (elf, literal (bytes "linked")))
+  )
+
+let link_config : (u32, u32, u32) -> u32 =
+  | (dir, root, args) -> (
+    let task = literal (bytes "\nlet driver : task = (\n  action = action.exec,\n  argv = [");
+    let body = cat (task, args, literal (bytes "],\n)\n"));
+    save (join (dir, literal (bytes ".config.lr")), append (root, body))
+  )
+
+let link_failure : (u32, bytes, u32) -> u32 =
+  | (dir, reason, previous) -> (
+    let args = lr (bytes "build\t//app:main\t--profile\tcustom");
+    let status = host (40, args, 0, dir);
+    let failed = ensure (0 < status, bytes "Unexpected linker success.");
+    let detail = stream 2;
+    let expected = match contains (buffer detail, 0, reason) with
+      | true -> 0
+      | false -> (let shown = log detail; fail (bytes "Unexpected linker diagnostic."));
+    let path = join (dir, literal (bytes ".work/custom/app/main"));
+    match previous with
+      | 0 -> (
+        let absent = ensure ((optional path) == 0, bytes "Published invalid output.");
+        let key = append (path, literal (bytes ".key"));
+        ensure ((optional key) == 0, bytes "Published invalid key.")
+      )
+      | _ -> ensure (same (file path, previous), bytes "Replaced last good executable.")
+  )
+
+let invalid_linkers : (u32, u32) -> u32 =
+  | (dir, root) -> (
+    let config = join (dir, literal (bytes ".config.lr"));
+    let missing = save (config, root);
+    let undeclared = link_failure (dir, bytes "Invalid linker", 0);
+    let group = literal (bytes "\nlet driver : task = (\n  action = action.group,\n)\n");
+    let not_exec = save (config, append (root, group));
+    let wrong_action = link_failure (dir, bytes "Invalid linker", 0);
+    let deps = literal (bytes "\nlet driver : task = (\n  action = action.exec,\n  argv = [\"cat\"],\n  deps = [make],\n)\n");
+    let invalid_task = save (config, append (root, deps));
+    let dependent = link_failure (dir, bytes "Invalid linker", 0);
+    let web = literal (bytes "\nlet web : profile = (\n  backend = backend.wasm1,\n  linker = driver,\n)\n");
+    let unsupported = link_config (dir, append (root, web), literal (bytes "\"cat\""));
+    link_failure (dir, bytes "Invalid linker", 0)
+  )
+
+let invalid_artifacts : (u32, u32, u32) -> u32 =
+  | (dir, root, elf) -> (
+    let echo = link_config (dir, root, literal (bytes "\"cat\""));
+    let b0 = link_failure (dir, bytes "Expected an x86-64 ELF", 0);
+    let object = cat (slice (elf, 0, 16), literal (bytes "\x01"), slice (elf, 17, length elf));
+    let fixture = join (dir, literal (bytes "object"));
+    let saved = save (fixture, object);
+    let wrong = link_config (dir, root, literal (bytes "\"cat\", \"object\", \"-\""));
+    let relocatable = link_failure (dir, bytes "Expected an x86-64 ELF", 0);
+    let arm = cat (slice (elf, 0, 18), literal (bytes "\xb7"), slice (elf, 19, length elf));
+    let other = save (fixture, arm);
+    let machine = link_failure (dir, bytes "Expected an x86-64 ELF", 0);
+    let short = save (fixture, slice (elf, 0, 256));
+    link_failure (dir, bytes "Expected an x86-64 ELF", 0)
+  )
+
+let linker_tests : u32 -> u32 =
+  | base -> (
+    let created = command (base, lr (bytes "new\tlinkcase"));
+    let dir = join (base, literal (bytes "linkcase"));
+    let root = file (literal (bytes "lyren/cli/tests/linker_config.lr"));
+    let checked = invalid_linkers (dir, root);
+    let invalid = host (8, join (dir, literal (bytes "invalid")), lf 0, 1);
+    let bad = link_config (dir, root, literal (bytes "\"./invalid\""));
+    let dry = command (dir, lr (bytes "run\tmake\t--dry-run"));
+    let built = command (dir, lr (bytes "build\t//app:main\t--profile\trelease"));
+    let elf = file (join (dir, literal (bytes ".work/release/app/main")));
+    let direct = link_failure (dir, bytes "./invalid:", 0);
+    let rejected = invalid_artifacts (dir, root, elf);
+    let backend = file (literal (bytes "lyren/bootstrap/native/linux_x64.lr"));
+    let entry = file (literal (bytes "lyren/bootstrap/native/lower_entry.lr"));
+    let lower = save (join (dir, literal (bytes "lower.lr")), cat (backend, lf 0, entry));
+    let args = literal (bytes "\", \"--link-probe\", \"two words\", \"$HOME;*\", \"\"");
+    let probe = cat (literal (bytes "\""), host (33, 0, 0, 0), args);
+    let ready = link_config (dir, root, probe);
+    let linked = command (dir, lr (bytes "run\tmake"));
+    let path = join (dir, literal (bytes ".work/custom/app/main"));
+    let actual = file path;
+    let executable = ensure ((host (27, path, 0, 0)) == 2, bytes "Missing execute permission.");
+    let expected = append (elf, literal (bytes "linked"));
+    let equal = ensure (same (actual, expected), bytes "Wrong linked bytes.");
+    let changed = link_config (dir, root, literal (bytes "\"lr\", \"exec\", \"absent.lr\""));
+    link_failure (dir, bytes "failed (", actual)
+  )

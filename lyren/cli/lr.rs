@@ -112,6 +112,8 @@ const CLI: &str = concat!(
     include_str!("host.lr"),
     "\nlet ai : u32 -> bool =\n  | _ -> false\n",
     "\n",
+    include_str!("tests/linker.lr"),
+    "\n",
     include_str!("../../.x/wasi_tests.lr")
 );
 #[cfg(not(any(lr_resources, lr_wasi_tests)))]
