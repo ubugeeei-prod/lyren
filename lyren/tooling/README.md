@@ -13,7 +13,7 @@ It changes spacing between top-level declarations and around sum constructors.
 A leading comment block stays with its declaration. Each inline match arm starts on a fresh line.
 Local bindings keep their layout. The pass preserves LF and CRLF inputs and skips
 unterminated quotes and non-ASCII input, unbalanced parentheses and sources
-larger than 59,999 bytes. It only checks lexical boundaries. Other invalid
+larger than 65,535 bytes. It only checks lexical boundaries. Other invalid
 S0 programs may still receive whitespace edits.
 
 The separate JavaScript prototype exercises editor versions and recovery.

@@ -102,3 +102,11 @@ fn inferred_clause_results_and_local_offsets() {
         ],
     );
 }
+
+#[test]
+fn wrapper_alias_preserves_the_original_type_name() {
+    assert_facts(
+        "let user_id := new u32\nlet uid := user_id\nlet identity := | (input : uid) -> input",
+        &[("identity", "user_id -> user_id"), ("input", "user_id")],
+    );
+}
