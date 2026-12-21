@@ -118,6 +118,9 @@ occurrences and every run must restore the original arena cursor.
 | 59 | Apply a function on `type (u + 1)` to `type u` | 0, K |
 | 60 | Use `type 0` before specializing `u` to zero | 1, E38@4 and LF |
 | 61 | Give the second call to the same lambda a boolean | 1, E38@30 and LF |
+| 62 | Hide a mistyped result by sharing the next call's entry | 1, E38@30 and LF |
+| 63 | Assign the inner result to the outer call | 1, E38@30 and LF |
+| 64 | Keep distinct entries for two identical results | 0, K |
 
 The kernel checks both arms before comparing their signatures. It opens
 the right prefix under the left binder identities, including named levels.
