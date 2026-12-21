@@ -1,41 +1,22 @@
 // lint: width=88
-// The suite starts each fixture with a small, isolated environment. Read
-// the kernel's copy independently of the driver's PATH lookup.
-let probe_key :=
-  | (b : bytes, i : u32, j : u32) : bool -> match j with
-    | 5 -> true
-    | _ when (get (b, i + j)) == (get ("PATH=", j)) -> probe_key (b, i, j + 1)
-    | _ -> false
-
-let value_end :=
-  | (b : bytes, i : u32) : u32 -> match get (b, i) with
-    | 0 -> i
-    | _ -> value_end (b, i + 1)
-
-let path_value :=
-  | (b : bytes, i : u32, n : u32) : u32 -> (
-    let _ := io_ensure ((i + 5) < n, "Missing PATH in probe.\n");
-
-    let end := value_end (b, i);
-
-    match probe_key (b, i, 0) with
-      | false -> path_value (b, end + 1, n)
-      | true  -> slice (literal b, i + 5, end)
-  )
-
+// Check the exact PATH inherited by a child. Only the named variable is
+// queried, and the validator's stdin stays available for the Wasm payload.
 let probe_path :=
   | (_ : u32) -> (
-    let fd := io_result (host_open (0, 0, "/proc/self/environ\x00"));
-
-    let b := alloc 32768;
-
-    let n := io_result (host_read (fd, 0, size b, b));
-
-    let _ := io_result (host_close fd);
-
-    let _ := io_ensure (n < (size b), "Oversized probe environment.\n");
-
-    path_value (b, 0, n)
+    let fd := io_result (host_memfd "path\x00");
+    let pid := io_result (host_fork 0);
+    match pid with
+      | 0 -> (
+        let _ := io_result (host_dup (fd, 1));
+        host_command "/usr/bin/printenv\x00PATH\x00"
+      )
+      | _ -> (
+        let _ := io_ensure ((host_wait pid) == 0, "Missing PATH in probe.\n");
+        let row := read_fd fd;
+        let n := length row;
+        let _ := io_ensure ((n - 1) < 32768, "Invalid PATH length.\n");
+        slice (row, 0, n - 1)
+      )
   )
 
 let consume_wasm :=

@@ -1,7 +1,8 @@
 # Native toolchain replay
 
-Run from the repository root on Linux x86-64. The suite uses the current
-[workspace host and tool package](../../../lyren/cli/native/tools/README.md).
+Run from the repository root with the native workspace package for
+[Linux x86-64](../../../lyren/cli/native/tools/README.md) or
+[Apple silicon](../../../lyren/cli/native_darwin.md#workspace-integration).
 It compares output, diagnostics, exit codes and filesystem effects with
 fixture expectations. It needs no legacy driver, interpreter or network.
 
@@ -34,9 +35,17 @@ For independent builds concatenate the following in order.
 Invoke the runner as `toolchain PACKAGE PROBE FRESH_DIRECTORY`. All
 three arguments must be absolute physical paths on the same filesystem.
 Use a directory outside the package. The fixtures hard-link the trusted
-package and probe to keep re-entry cheap. The test launcher uses GNU env
-to start the known driver in a controlled directory and environment.
+package and probe to keep re-entry cheap. The test launcher uses
+`/usr/bin/env -C` to start the known driver in a controlled directory.
+The probe asks `/usr/bin/printenv` for the inherited PATH and compares
+its bytes with the expected tool directories in order. The absence probe
+uses a nonblocking open without following a final symlink on either host.
 The target of each exec test passes through the driver's own launcher.
+
+On Apple silicon, bind the probe and runner with the same binder and
+linker as the [Darwin fixtures](../darwin/#bind-and-link). Use the
+package's physical `workspace-tools` directory as the first argument.
+The runner expects the probe and fixture paths to share that volume.
 
 ## Acceptance
 
