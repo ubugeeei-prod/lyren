@@ -22,7 +22,7 @@ def validate(rows):
     print('manifest',len(rows),'policy',len(read("compat.jsonl")))
     with tempfile.TemporaryDirectory() as out:
         runner = str(Path(out) / "models")
-        subprocess.run(["rustc", "--edition=2021", "--test", "-O", str(root.parent / "lyren/bootstrap/b0/main.rs"), "-o", runner], check=True)
+        subprocess.run(["rustc", "--edition=2021", "--test", "-O", str(root.parent / "tests/bootstrap/b0/main.rs"), "-o", runner], check=True)
         result = subprocess.run([runner, "--exact", "compiler_tests::finite_reference", "compiler_tests::compatibility_policy", "compiler_tests::build_policy"], stdout=subprocess.PIPE, check=True)
         assert b"3 passed" in result.stdout, result.stdout
     print("399 trees, 65536 sums, 10000 ranges, 36 usage matrices")

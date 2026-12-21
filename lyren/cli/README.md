@@ -2,7 +2,11 @@
 
 The root [.config.lr](../../.config.lr) declares the workspace, members
 and named build profiles. Each package has a .config.lr beside its sources.
-A package imports only its declared dependencies.
+A package imports only its declared dependencies. The [bootstrap
+package](../bootstrap/.config.lr) defines `//bootstrap:core` and
+`//bootstrap:compiler`. The [compiler package](../compiler/#current-compiler)
+imports the core for its checker, library entry point and native compiler.
+The [driver package](.config.lr) owns `//driver:pack`.
 
 ```lyren
 let env.workspace.schema.(package, edition, library, binary)
@@ -13,6 +17,7 @@ let bootstrap : package = (
 
 let core : library = (
   source = "c0/core/compiler.lr",
+  exports = [analyze, word, print_num, flush, nominal, compile_unit, reject, letter, identifier, save, shake],
 )
 
 let compiler : binary = (
@@ -47,13 +52,14 @@ access and external packages are unavailable in this subset.
 
 ## Inspect a manifest
 
-From the repository root with the Linux seed at /tmp/b0, run these commands
+From the repository root on Linux x86-64, run these commands
 in order. Substitute a member file on the last line to check one package.
 
 ```
+b0=lyren/bootstrap/b0/b0-linux-x86_64
 { cat lyren/cli/manifest.lr; echo; cat lyren/cli/config.lr; echo; cat lyren/cli/config_entry.lr; } > /tmp/config-source.lr
-/tmp/b0 lyren/bootstrap/c0/core/compiler.b0 5000000000 < /tmp/config-source.lr > /tmp/config.b0
-/tmp/b0 /tmp/config.b0 5000000000 < .config.lr
+"$b0" lyren/bootstrap/c0/core/compiler.b0 5000000000 < /tmp/config-source.lr > /tmp/config.b0
+"$b0" /tmp/config.b0 5000000000 < .config.lr
 ```
 
 The [schema](manifest.lr) and [reader](config.lr) validate all declarations
@@ -77,12 +83,12 @@ source byte offset after the at sign.
 
 Compile [plan.lr](plan.lr) with C0. Its input begins with a label and LF,
 then the records from the root and each member manifest in declaration
-order. For example, the source plan for //bootstrap:native is
+order. For example, the source plan for //compiler:native is
 
 ```
 lyren/bootstrap/c0/core/compiler.lr
-lyren/bootstrap/native/linux_x64.lr
-lyren/bootstrap/native/compile_entry.lr
+lyren/compiler/backends/native/linux_x64.lr
+lyren/compiler/backends/native/compile_entry.lr
 ```
 
 The planner resolves edges before walking the requested subgraph.
@@ -112,14 +118,14 @@ selects E for Linux x86-64 ELF. Neither implies optimization. New projects
 use N for host selection. The CLI resolves N to E or M (Darwin arm64)
 before a build or task runs.
 
-For B and E, build the driver by compiling c0/core/compiler.lr and native/linux_x64.lr
-from lyren/bootstrap followed by [build_entry.lr](build_entry.lr), with LF
-between files. Feed this driver the selector line and the contents of
+For B and E, compile [the C0 core](../bootstrap/c0/core/compiler.lr),
+[the Linux emitter](../compiler/backends/native/linux_x64.lr) and
+[build_entry.lr](build_entry.lr) in that order, with LF between files. Feed this driver the selector line and the contents of
 each planned source file separated by LF. Use only files from the member
 directories. The workspace test supplies these from a fixed source set.
 Use the workspace CLI below for library linkage and file access.
 
-Run the bootstrap test executable with the filter workspace::build_from_config
+Run the [B0 unit tests](../bootstrap/b0/#reference-and-replay-tests) with the filter `workspace::build_from_config`
 to rebuild the checked-in compiler, run the dev formatter and check the
 release formatter ELF header from the root and member configurations.
 
@@ -141,7 +147,10 @@ as tab-separated name, action and arguments. Empty arguments are significant.
 
 ## Run lr
 
-From the workspace root build the bootstrap host with Rust 2021.
+From the repository root, build the [Rust adapter](lr.rs) with Rust 2021.
+It uses the [B0 VM](../compiler/b0/machine.rs) to run the checked-in
+C0 compiler and prepare the [tool archive](#embedded-tool-archive).
+The [standalone Linux tools](../bootstrap/aot/) build separately.
 
 ```
 rustc --edition=2021 -O lyren/cli/lr.rs -o /tmp/boot-lr
@@ -150,9 +159,11 @@ LR_IMAGES=/tmp/lr.images rustc --edition=2021 -O --cfg lr_packed -C strip=symbol
 /tmp/lr tasks
 /tmp/lr run check --dry-run
 /tmp/lr run check
+/tmp/lr build //bootstrap:compiler
+cmp .work/dev/bootstrap/compiler.b0 lyren/bootstrap/c0/core/compiler.b0
 /tmp/lr build //tooling:layout --profile release
-/tmp/lr build //bootstrap:example --profile wasm1
-/tmp/lr build //bootstrap:example --profile llvm_ir
+/tmp/lr build //compiler:example --profile wasm1
+/tmp/lr build //compiler:example --profile llvm_ir
 ```
 
 The temporary Rust adapter supplies filesystem and process operations.
@@ -216,11 +227,11 @@ fail during planning. To request bytecode explicitly, run
 `lr build //app:main --profile b0`. With native dev, `lr test //app:main`
 builds and executes `.work/dev/app/main` from the workspace root with
 empty stdin and no arguments. A failed build stops before execution.
-The bootstrap workspace keeps its explicit `backend.b0` dev profile and
+The Lyren repository keeps its explicit `backend.b0` dev profile and
 runs binaries and suites in the VM. Use a B0 profile when building a library.
 
 On Darwin arm64, C0 emits B0 in memory. The standalone
-`lyren/bootstrap/native/darwin_arm64.lr` unit reads it and emits a
+`lyren/compiler/backends/native/darwin_arm64.lr` unit reads it and emits a
 relocatable arm64 Mach-O object defining `_main`. The CLI writes `main.o`,
 queries the active SDK with `/usr/bin/xcrun --sdk macosx --show-sdk-path`
 and runs `/usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 -syslibroot SDK -lSystem -o main.link main.o`.
@@ -354,8 +365,8 @@ let link_app : task = (
 )
 ~~~
 
-For this example, concatenate [linux_x64.lr](../bootstrap/native/linux_x64.lr)
-and [lower_entry.lr](../bootstrap/native/lower_entry.lr) with a newline
+For this example, concatenate [linux_x64.lr](../compiler/backends/native/linux_x64.lr)
+and [lower_entry.lr](../compiler/backends/native/lower_entry.lr) with a newline
 between them into `native driver.lr` at the workspace root. Run
 `lr build //app:main --profile custom` in a scaffolded project.
 
@@ -633,7 +644,51 @@ checks. B0 is the only standalone library profile. The .b0lib format is
 3. One decimal B0 instruction index per name in the same order, then an empty line.
 4. A B0 image with its normal header and an inert startup stub.
 
-The library entry driver checks the whole unit and keeps only the functions
+The [library entry driver](../compiler/library_entry.lr) (`//compiler:lib`) checks the whole unit and keeps only the functions
 reachable from those public roots. The executable path still starts at main.
 Consumers currently build from source. Loading a precompiled library as a
 dependency and exporting nominal types remain future work.
+
+## Embedded tool archive
+
+The [Rust adapter](lr.rs) uses a private archive while
+distributing regular B0 v1 files for compiled programs. The bootstrap
+runs [pack.lr](pack.lr) (`//driver:pack`) on each tool and checks the expanded bytes against
+the original before writing the archive. A packed CLI expands a requested
+tool once and caches the B0 bytes in its own OnceLock.
+
+The header is `4c 52 41 01`. For each tool in UNITS order, write the
+payload length and instruction count as little-endian u32 values, then
+two eight-byte checksums and the payload. The checksums cover the
+compiler, unit name and source together, then the original image. They
+detect stale builds and accidental corruption. Rebuild private archives
+with the same Rust toolchain as the CLI.
+
+Each instruction starts with one tag. Opcodes 0–19 use their B0 value,
+followed by a little-endian u32 for Const, a little-endian u16 for Jump,
+Zero and Call, and zero operand bytes otherwise. Tags 20–159 abbreviate
+Const(tag − 20). Tags 160–255 abbreviate Call(tag − 160). Each tag still
+represents one instruction, so absolute targets remain unchanged.
+
+### Measurements
+
+On M2 Max with rustc 1.98.1, using revision 7a77e84 tool inputs,
+the 17 decoded images matched all 950,163 original bytes. The archive
+shrank from 950,367 to 220,017 bytes and the stripped CLI from 1,870,352
+to 1,126,720 bytes. A single bootstrap preparation took 40.09 s before
+and 40.24 s after, with peak RSS of 6,864,896 and 7,503,872 bytes.
+The CI resource check caps the archive at 350 KiB.
+
+Fresh CLI processes were measured in alternating order after one warmup.
+Times are medians of 21 runs including process startup. Peak RSS is the
+median of 11 separate runs using macOS `/usr/bin/time -l`.
+
+| Command | Before (ms) | Packed (ms) | Before RSS (KiB) | Packed RSS (KiB) |
+| --- | ---: | ---: | ---: | ---: |
+| --help | 5.43 | 5.58 | 3040 | 3040 |
+| tasks | 151.03 | 154.68 | 6112 | 5056 |
+| check lyren/compiler/examples/example.lr | 22.71 | 23.48 | 4560 | 4544 |
+| run check --dry-run | 281.57 | 287.94 | 6416 | 5312 |
+
+The archive saves space at a small first-use cost. Timings on a shared
+worker can vary and are not CI thresholds.

@@ -6,7 +6,7 @@ order, checking that each succeeds.
 
 ```
 /tmp/b0 ../bootstrap/c0/core/compiler.b0 5000000000 < layout.lr > /tmp/layout.b0
-/tmp/b0 /tmp/layout.b0 5000000000 < ../bootstrap/c0/core/tree.lr
+/tmp/b0 /tmp/layout.b0 5000000000 < ../compiler/examples/tree.lr
 ```
 
 It changes spacing between top-level declarations and around sum constructors.

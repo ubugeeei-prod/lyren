@@ -8,6 +8,15 @@ python3 -B tests/run.py --prefix F --adapter node tests/literals.mjs
 
 Verification uses rustc with std to run [the Lyren finite model](reference.lr) through B0. It checks the manifest, input hashes, policy models and finite reference calculations. The second command runs the partial adapter across 1,077 boundary inputs. The third uses the process protocol for the 16 floating-point examples. No complete compiler adapter exists yet.
 
+## Bootstrap and compiler checks
+
+[bootstrap/b0](bootstrap/b0/) contains the Rust reference executable and
+unit suite. See the [B0 test commands](../lyren/bootstrap/b0/#reference-and-replay-tests).
+[bootstrap/c0](bootstrap/c0/) preserves the early hand-translated images.
+The [native](compiler/native_replay.rs) and [LLVM](compiler/llvm_replay.rs)
+replays build as separate Rust test executables. The B0 unit suite includes
+the [Wasm tests](compiler/wasm_tests.rs).
+
 ## Process protocol
 
 Place the adapter command last. The runner starts one process per input, with a JSON object on stdin containing id, form, context, observe and source_b64. Decode source_b64 as bytes. Some inputs deliberately contain invalid UTF-8. Forms are expr, module and scenario. The 175 scenarios need the setup in context. Use --portable to omit them.

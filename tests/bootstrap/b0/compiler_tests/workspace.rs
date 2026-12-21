@@ -2,13 +2,13 @@ use super::*;
 
 const ROOT: &str = include_str!("../../../../.config.lr");
 const MEMBERS: &[(&str, &str)] = &[
-    ("lyren/bootstrap", include_str!("../../.config.lr")),
-    ("lyren/compiler", include_str!("../../../compiler/.config.lr")),
-    ("lyren/tooling", include_str!("../../../tooling/.config.lr")),
+    ("lyren/bootstrap", include_str!("../../../../lyren/bootstrap/.config.lr")),
+    ("lyren/compiler", include_str!("../../../../lyren/compiler/.config.lr")),
+    ("lyren/tooling", include_str!("../../../../lyren/tooling/.config.lr")),
     ("plectra", include_str!("../../../../plectra/.config.lr")),
     ("lyren/cli", include_str!("../../../../lyren/cli/.config.lr")),
     ("lyren/lsp", include_str!("../../../../lyren/lsp/.config.lr")),
-    ("lyren/std", include_str!("../../../std/.config.lr")),
+    ("lyren/std", include_str!("../../../../lyren/std/.config.lr")),
     (".x/bench", include_str!("../../../../.x/bench/.config.lr")),
 ];
 
@@ -60,7 +60,7 @@ fn dependency_order() {
     let plan = compile(PLAN);
     let graph = workspace();
     let files = |target| success(&plan, format!("{target}\n{graph}").as_bytes());
-    assert_eq!(files("//bootstrap:native"), b"lyren/bootstrap/c0/core/compiler.lr\nlyren/bootstrap/native/linux_x64.lr\nlyren/bootstrap/native/compile_entry.lr\n");
+    assert_eq!(files("//compiler:native"), b"lyren/bootstrap/c0/core/compiler.lr\nlyren/compiler/backends/native/linux_x64.lr\nlyren/compiler/backends/native/compile_entry.lr\n");
     assert_eq!(
         files("//bootstrap:compiler"),
         b"lyren/bootstrap/c0/core/compiler.lr\nlyren/bootstrap/c0/core/b0_entry.lr\n"
@@ -120,9 +120,9 @@ fn diamond_and_invalid_graphs() {
 #[test]
 fn build_from_config() {
     let driver = compile(concat!(
-        include_str!("../../c0/core/compiler.lr"),
+        include_str!("../../../../lyren/bootstrap/c0/core/compiler.lr"),
         "\n",
-        include_str!("../../native/linux_x64.lr"),
+        include_str!("../../../../lyren/compiler/backends/native/linux_x64.lr"),
         "\n",
         include_str!("../../../../lyren/cli/build_entry.lr")
     ));
@@ -135,9 +135,9 @@ fn build_from_config() {
         let mut input = lines.next().unwrap().to_owned();
         for path in lines {
             let source = match path {
-                "lyren/bootstrap/c0/core/compiler.lr" => include_str!("../../c0/core/compiler.lr"),
-                "lyren/bootstrap/c0/core/b0_entry.lr" => include_str!("../../c0/core/b0_entry.lr"),
-                "lyren/tooling/layout.lr" => include_str!("../../../tooling/layout.lr"),
+                "lyren/bootstrap/c0/core/compiler.lr" => include_str!("../../../../lyren/bootstrap/c0/core/compiler.lr"),
+                "lyren/bootstrap/c0/core/b0_entry.lr" => include_str!("../../../../lyren/bootstrap/c0/core/b0_entry.lr"),
+                "lyren/tooling/layout.lr" => include_str!("../../../../lyren/tooling/layout.lr"),
                 _ => panic!("unplanned file {path}"),
             };
             input.push('\n');
@@ -280,7 +280,7 @@ const TASKS: &str = concat!(
 fn task_order_and_cycles() {
     let image = compile(TASKS);
     let plan = |task: &str, config: &str| success(&image, format!("{task}\n{config}").as_bytes());
-    let expected=b"lint\tlint\nbuild\tbuild\t//bootstrap:compiler\tdev\nsmoke\ttest\t//bootstrap:example\nassertions\ttest\ttests/example-suite.lr\nstd_tests\ttest\t//std:spec\ncheck\tgroup\n";
+    let expected=b"lint\tlint\nbuild\tbuild\t//bootstrap:compiler\tdev\nsmoke\ttest\t//compiler:example\nassertions\ttest\ttests/example-suite.lr\nstd_tests\ttest\t//std:spec\ncheck\tgroup\n";
     assert_eq!(plan("check", ROOT), expected);
     assert_eq!(plan("check", ROOT), expected);
     assert_eq!(plan("", ROOT), b"lint\nbuild\nsmoke\nassertions\nstd_tests\ncheck\n");
@@ -334,7 +334,7 @@ fn wasm_feature_profiles() {
     let plan = compile(PLAN);
     let out = success(
         &plan,
-        format!("//bootstrap:example\twasip1\n{graph}").as_bytes(),
+        format!("//compiler:example\twasip1\n{graph}").as_bytes(),
     );
     assert!(out.starts_with(b"1-simd,-relaxed-simd,-threads,"));
 }
@@ -351,7 +351,7 @@ fn suite_requires_an_explicit_import_and_resolves_dependency_order() {
     let wrong = request.replace("\tdev\n", "\twasm1\n");
     assert_eq!(run(&planner, wrong.as_bytes()).0, Err(Trap::Byte));
     let checker = compile(CHECK_CONFIG);
-    let config = include_str!("../../../std/.config.lr");
+    let config = include_str!("../../../../lyren/std/.config.lr");
     for invalid in [
         config.replace(", suite)", ", binary)"),
         config.replace(": suite =", ": binary ="),

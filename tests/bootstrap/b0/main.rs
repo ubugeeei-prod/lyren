@@ -1,6 +1,8 @@
 #![cfg_attr(not(test), no_std, no_main)]
 
+#[path = "../../../lyren/compiler/b0/image.rs"]
 pub mod image;
+#[path = "../../../lyren/compiler/b0/machine.rs"]
 pub mod machine;
 
 #[cfg(all(

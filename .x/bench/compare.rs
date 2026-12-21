@@ -1,7 +1,7 @@
 //! Standalone bootstrap test. Run from the repository root.
-#[path = "../../lyren/bootstrap/b0/image.rs"]
+#[path = "../../lyren/compiler/b0/image.rs"]
 mod image;
-#[path = "../../lyren/bootstrap/b0/machine.rs"]
+#[path = "../../lyren/compiler/b0/machine.rs"]
 mod machine;
 
 use std::{
@@ -17,9 +17,9 @@ const SOURCE: &[u8] = include_bytes!("mix.lr");
 const NATIVE: &[u8] = concat!(
     include_str!("../../lyren/bootstrap/c0/core/compiler.lr"),
     "\n",
-    include_str!("../../lyren/bootstrap/native/linux_x64.lr"),
+    include_str!("../../lyren/compiler/backends/native/linux_x64.lr"),
     "\n",
-    include_str!("../../lyren/bootstrap/native/compile_entry.lr")
+    include_str!("../../lyren/compiler/backends/native/compile_entry.lr")
 )
 .as_bytes();
 

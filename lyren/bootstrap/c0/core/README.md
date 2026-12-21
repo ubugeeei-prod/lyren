@@ -1,18 +1,19 @@
 # C0 core
 
-[compiler.lr](compiler.lr) with [b0_entry.lr](b0_entry.lr) translates a complete program in a subset of S0
+[compiler.lr](compiler.lr) with [b0_entry.lr](b0_entry.lr) translates a complete program in a subset of [S0](../../../../spec/s0/)
 to a B0 image. [compiler.b0](compiler.b0) runs that compiler on the seed.
-From this directory, with the [Linux x86-64 seed](../../b0/) at /tmp/b0,
+From this directory, with the checked-in [Linux x86-64 seed](../../b0/),
 run each command only if the previous one succeeds.
 
 ```
-cat compiler.lr b0_entry.lr > /tmp/c0.lr
-/tmp/b0 compiler.b0 5000000000 < /tmp/c0.lr > /tmp/c0.b0
+b0=../../b0/b0-linux-x86_64
+{ cat compiler.lr; echo; cat b0_entry.lr; } > /tmp/c0.lr
+"$b0" compiler.b0 5000000000 < /tmp/c0.lr > /tmp/c0.b0
 cmp compiler.b0 /tmp/c0.b0
-/tmp/b0 /tmp/c0.b0 5000000000 < /tmp/c0.lr > /tmp/c0-again.b0
+"$b0" /tmp/c0.b0 5000000000 < /tmp/c0.lr > /tmp/c0-again.b0
 cmp compiler.b0 /tmp/c0-again.b0
-/tmp/b0 /tmp/c0.b0 5000000000 < example.lr > /tmp/example.b0
-/tmp/b0 /tmp/example.b0
+"$b0" /tmp/c0.b0 5000000000 < ../../../compiler/examples/example.lr > /tmp/example.b0
+"$b0" /tmp/example.b0
 ```
 
 The example writes A followed by a newline. Do not execute an output file
@@ -31,7 +32,7 @@ remaining slots are scratch storage. Region bounds are checked before access.
 
 A sum can have up to 128 variants. Each sum value occupies two words
 for the tag and either an inline scalar or a pointer to its arena payload.
-Forward and mutual recursion are supported. [Tree traversal](tree.lr)
+Forward and mutual recursion are supported. [Tree traversal](../../../compiler/examples/tree.lr)
 demonstrates a shared subtree. Products are interned by their ordered
 fields (2,048 distinct shapes) and flattened into at most 62 words.
 Primitive names are reserved. Program input is limited to 59,999 source bytes,
@@ -64,12 +65,12 @@ requires this image or an independent implementation of the subset.
 
 Two identical builds check reproducibility. They cannot detect a mistake
 shared by the transcription and the image. An independent translation and
-review remain open under #8. The test harness also compiles the original
-digit, decimal and word-packing probes and checks their observable results.
+review remain open under #8. The test harness also compiles the [original
+digit, decimal and word-packing probes](../../../../tests/bootstrap/c0/) and checks their observable results.
 
 ## Extended arithmetic replay
 
-From lyren/bootstrap/b0, compile the test harness with the command below.
+From [tests/bootstrap/b0](../../../../tests/bootstrap/b0/), compile the test harness with the command below.
 Each seed checks one program against independently evaluated u32 operations
 and one malformed neighbor against a diagnostic class. The starting and
 rebuilt compiler must produce identical bytes for both inputs. The cases
@@ -97,8 +98,9 @@ See the [C0 calling convention](calling-convention.md) for argument order, layou
 
 ## Checking a fragment
 
-Build the checker by concatenating compiler.lr and check_entry.lr in that
-order, then passing the combined source to compiler.b0. It accepts one or
+For `//compiler:check`, join [compiler.lr](compiler.lr) and
+[check_entry.lr](../../../compiler/check_entry.lr) with LF and compile
+the result with `compiler.b0`. It accepts one or
 more complete declarations, including forward references, without requiring
 an entry point. It performs the same name resolution, type checks and layout
 checks as executable mode, but never emits an image or runs user code. An
@@ -126,8 +128,8 @@ and branch targets. It always retains the shared runtime. This works at
 function granularity. A call in an untaken arm still retains its callee.
 The instruction limit applies before compaction.
 
-To build the library driver, compile compiler.lr followed by LF and
-library_entry.lr. Supply one implementation identifier per line, a blank
+For `//compiler:lib`, compile [compiler.lr](compiler.lr) followed by LF and
+[library_entry.lr](../../../compiler/library_entry.lr). Supply one implementation identifier per line, a blank
 line, then the source. All lines use LF. Empty exports are allowed.
 At most 8192 entries and 32768 prefix bytes including the blank line fit.
 Unknown exports and non-functions produce E26 at a prefix byte offset.

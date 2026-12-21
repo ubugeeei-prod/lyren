@@ -7,9 +7,9 @@ fn field(file: &[u8], pos: usize) -> u64 {
 
 fn lowerer() -> Vec<u8> {
     compile(concat!(
-        include_str!("../../native/linux_x64.lr"),
+        include_str!("../../../../lyren/compiler/backends/native/linux_x64.lr"),
         "\n",
-        include_str!("../../native/lower_entry.lr")
+        include_str!("../../../../lyren/compiler/backends/native/lower_entry.lr")
     ))
 }
 
@@ -17,9 +17,9 @@ fn lowerer() -> Vec<u8> {
 fn slot_sequences_preserve_fuel_targets_and_stack_peaks() {
     let backend = lowerer();
     let cases = compile(concat!(
-        include_str!("../../c0/core/compiler.lr"),
+        include_str!("../../../../lyren/bootstrap/c0/core/compiler.lr"),
         "\n",
-        include_str!("../../native/slot_cases.lr")
+        include_str!("../../../../lyren/compiler/backends/native/slot_cases.lr")
     ));
     let program = success(&cases, &[0]);
     assert_eq!(success(&program, b""), b"X\x01");

@@ -75,32 +75,32 @@ fn inspect(path: &Path) {
     assert!(text.contains("GNU_STACK"));
 }
 
-const COMPILER: &[u8] = include_bytes!("../c0/core/compiler.b0");
-const LOWER: &[u8] = include_bytes!("aot/lower.b0");
+const COMPILER: &[u8] = include_bytes!("../../lyren/bootstrap/c0/core/compiler.b0");
+const REFERENCE_LOWER: &[u8] = include_bytes!("../bootstrap/lower.b0");
 const C0_SOURCE: &[u8] = concat!(
-    include_str!("../c0/core/compiler.lr"),
+    include_str!("../../lyren/bootstrap/c0/core/compiler.lr"),
     "\n",
-    include_str!("../c0/core/b0_entry.lr")
+    include_str!("../../lyren/bootstrap/c0/core/b0_entry.lr")
 )
 .as_bytes();
 const DIRECT_SOURCE: &[u8] = concat!(
-    include_str!("../c0/core/compiler.lr"),
+    include_str!("../../lyren/bootstrap/c0/core/compiler.lr"),
     "\n",
-    include_str!("linux_x64.lr"),
+    include_str!("../../lyren/compiler/backends/native/linux_x64.lr"),
     "\n",
-    include_str!("compile_entry.lr")
+    include_str!("../../lyren/compiler/backends/native/compile_entry.lr")
 )
 .as_bytes();
 const CHECK_SOURCE: &[u8] = concat!(
-    include_str!("../c0/core/compiler.lr"),
+    include_str!("../../lyren/bootstrap/c0/core/compiler.lr"),
     "\n",
-    include_str!("../c0/core/check_entry.lr")
+    include_str!("../../lyren/compiler/check_entry.lr")
 )
 .as_bytes();
 const BACKEND: &[u8] = concat!(
-    include_str!("linux_x64.lr"),
+    include_str!("../../lyren/compiler/backends/native/linux_x64.lr"),
     "\n",
-    include_str!("lower_entry.lr")
+    include_str!("../../lyren/compiler/backends/native/lower_entry.lr")
 )
 .as_bytes();
 
@@ -141,12 +141,12 @@ fn compare(
 #[test]
 fn examples() {
     let ws = Workspace::new("examples");
-    let reference = include_bytes!("../../../tests/reference.lr");
+    let reference = include_bytes!("../reference.lr");
     let backend = success(ws.interpret(COMPILER, BACKEND));
     for (src, out) in [
-        (&include_bytes!("../c0/core/tree.lr")[..], &b"A"[..]),
-        (include_bytes!("../s0/examples.lr"), b"A"),
-        (include_bytes!("../c0/core/example.lr"), b"A\n"),
+        (&include_bytes!("../../lyren/compiler/examples/tree.lr")[..], &b"A"[..]),
+        (include_bytes!("../../spec/s0/examples.lr"), b"A"),
+        (include_bytes!("../../lyren/compiler/examples/example.lr"), b"A\n"),
         (reference, b"62\n65536\n10000\n36\n"),
     ] {
         let program = success(ws.interpret(COMPILER, src));
@@ -218,9 +218,9 @@ fn slot_aliasing_and_stack_peak() {
     let ws = Workspace::new("slots");
     let backend = success(ws.interpret(COMPILER, BACKEND));
     let cases = concat!(
-        include_str!("../c0/core/compiler.lr"),
+        include_str!("../../lyren/bootstrap/c0/core/compiler.lr"),
         "\n",
-        include_str!("slot_cases.lr")
+        include_str!("../../lyren/compiler/backends/native/slot_cases.lr")
     );
     let generator = success(ws.interpret(COMPILER, cases.as_bytes()));
     for (mode, status, output) in [
@@ -288,7 +288,7 @@ fn identical(name: &str, a: &[u8], b: &[u8]) {
 fn native_compiler_fixed_point() {
     let ws = Workspace::new("self build");
     let backend = success(ws.interpret(COMPILER, BACKEND));
-    identical("seed-built lower.b0", LOWER, &backend);
+    identical("seed-built lower.b0", REFERENCE_LOWER, &backend);
     let compiler_exe = success(ws.interpret(&backend, COMPILER));
     let backend_exe = success(ws.interpret(&backend, &backend));
 
@@ -309,7 +309,7 @@ fn native_compiler_fixed_point() {
         lower = ws.executable(&format!("lower-{stage}"), &next_lower);
     }
 
-    let sample = include_bytes!("../c0/core/tree.lr");
+    let sample = include_bytes!("../../lyren/compiler/examples/tree.lr");
     let image = success(run(&mut Command::new(compiler), sample));
     identical("tree.b0", &success(ws.interpret(COMPILER, sample)), &image);
     let native = success(run(&mut Command::new(lower), &image));
@@ -335,7 +335,7 @@ fn direct_compiler_reproduces_its_own_elf() {
         identical("direct compiler ELF", &first, &next);
         compiler = ws.executable(&format!("direct-{generation}"), &next);
     }
-    let tree = include_bytes!("../c0/core/tree.lr");
+    let tree = include_bytes!("../../lyren/compiler/examples/tree.lr");
     let native = success(run(&mut Command::new(&compiler), tree));
     let b0 = success(ws.interpret(COMPILER, tree));
     identical(
@@ -368,17 +368,21 @@ fn standalone_aot() {
         )
     };
 
-    // The only interpreted step lowers the backend's own image.
-    let seed = ws.executable("seed", include_bytes!("../b0/b0-linux-x86_64"));
-    let path = ws.0.join("lower.b0");
-    fs::write(&path, LOWER).unwrap();
-    let backend = success(run(Command::new(seed).arg(path).arg("5000000000"), LOWER));
+    // Reconstruct the backend from Lyren source before entering native code.
+    let seed = ws.executable("seed", include_bytes!("../../lyren/bootstrap/b0/b0-linux-x86_64"));
+    let interpret = |name: &str, image: &[u8], input: &[u8]| {
+        let path = ws.0.join(name);
+        fs::write(&path, image).unwrap();
+        success(run(Command::new(&seed).arg(path).arg("5000000000"), input))
+    };
+    let image = interpret("compiler.b0", COMPILER, BACKEND);
+    let backend = interpret("lower.b0", &image, &image);
     let lower = ws.executable("lower", &backend);
     inspect(&lower);
     let c0 = ws.executable("c0", &success(invoke(&lower, COMPILER)));
     inspect(&c0);
     identical("compiler.b0", COMPILER, &success(invoke(&c0, C0_SOURCE)));
-    identical("lower.b0", LOWER, &success(invoke(&c0, BACKEND)));
+    identical("lower.b0", &image, &success(invoke(&c0, BACKEND)));
 
     let build = |name, source: &[u8]| {
         let unit = success(invoke(&c0, source));
@@ -397,15 +401,15 @@ fn standalone_aot() {
         );
     }
 
-    let example = include_bytes!("../c0/core/example.lr");
-    let fragment = include_bytes!("../c0/digit.lr");
+    let example = include_bytes!("../../lyren/compiler/examples/example.lr");
+    let fragment = include_bytes!("../bootstrap/c0/digit.lr");
     assert!(success(invoke(&checker, example)).is_empty());
     assert!(success(invoke(&checker, fragment)).is_empty());
     let program = ws.executable("example", &success(invoke(&compiler, example)));
     inspect(&program);
     assert_eq!(success(invoke(&program, b"")), b"A\n");
 
-    let probe = include_bytes!("aot/probe.lr");
+    let probe = include_bytes!("../bootstrap/probe.lr");
     assert!(success(invoke(&checker, probe)).is_empty());
     let echo = ws.executable("echo", &success(invoke(&compiler, probe)));
     assert_eq!(success(invoke(&echo, b"Z")), b"Z");

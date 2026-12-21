@@ -16,7 +16,7 @@ executables and a new process for every command.
 | Command | Baseline median | Candidate median |
 | --- | ---: | ---: |
 | `--help` | 7 | 6 |
-| `check lyren/bootstrap/c0/core/example.lr` | 25 | 17 |
+| `check lyren/compiler/examples/example.lr` | 25 | 17 |
 | `check lyren/bootstrap/c0/core/compiler.lr` | 3,228 | 2,145 |
 | `build //bootstrap:compiler` cold | 5,059 | 3,387 |
 | Same build unchanged | 420 | 281 |

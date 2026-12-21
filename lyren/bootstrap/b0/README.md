@@ -16,13 +16,6 @@ Decode the whole image before executing instruction zero. Validation covers
 framing, opcodes, reserved operands and targets, including unreachable bytes.
 Stack depth, memory addresses and fuel depend on execution.
 
-Run the decoder tests in this directory with Rust 2021 and no crates.
-
-```
-rustc --edition 2021 --test image.rs -o /tmp/b0-image-tests
-/tmp/b0-image-tests
-```
-
 ## Execution
 
 Start with empty operand and return stacks (4,096 entries each). Every
@@ -34,29 +27,25 @@ For a stack ending in a, b, binary operations evaluate a op b. Add, Sub and
 Mul wrap at 32 bits. Div, Rem and Lt are unsigned. Division by zero traps.
 Comparisons yield 0 or 1. Load reads a byte at the popped address. Store pops a byte then its address. Both check the supplied memory bounds. Read pushes a byte or 0xffffffff for EOF. Write pops a byte. Values above 255 and stream errors trap.
 
-Run all tests with `rustc --edition 2021 --test main.rs -o /tmp/b0-tests`
-and then `/tmp/b0-tests`.
-
 ## Standalone seed
 
-The [MLIR seed](mlir/) runs on Linux x86-64. The checked-in executable
-needs only the kernel. Regeneration is a separate maintainer task.
-The Rust VM remains a reference implementation and hosts the CLI during
-the migration. The replay harness uses rustc.
-
-Run the shipped seed from this directory.
+The checked-in [Linux x86-64 interpreter](b0-linux-x86_64) needs only
+the kernel. [Regenerating it from MLIR](mlir/) is a separate maintainer
+task. To try the seed from `lyren/bootstrap/b0`, compile and run the
+[example](../../compiler/examples/example.lr). Expect A followed by LF.
 
 ```sh
 cp b0-linux-x86_64 /tmp/b0
-rustc --edition 2021 --test cli_tests.rs -o /tmp/b0-replay
-/tmp/b0-replay
-printf 42 | /tmp/b0 ../c0/decimal.b0 > /tmp/42.b0
-/tmp/b0 /tmp/42.b0 10000000
+/tmp/b0 ../c0/core/compiler.b0 5000000000 < ../../compiler/examples/example.lr > /tmp/example.b0 &&
+  /tmp/b0 /tmp/example.b0
 ```
+
+See [C0](../c0/core/) for the two-generation comparison and [AOT](../aot/)
+for the handoff to native Linux executables.
 
 The loader, stacks and zeroed VM memory have fixed capacity in .bss. The
 kernel supplies zero-filled pages. File size and reserved address space are
-different measurements. See mlir/linux.mlir for the process boundary and linux.rs for the reference.
+different measurements. See [linux.mlir](mlir/linux.mlir) for the process boundary.
 It handles startup, argument access, blocking SIGPIPE, image loading, byte
 streams and exit via Linux system calls. The interpreter cannot issue
 arbitrary syscalls. This seed favors a small implementation over buffered I/O.
@@ -69,90 +58,36 @@ Do not substitute a hosted build when a target has no freestanding backend.
 [Linux x86-64 syscall table](https://github.com/torvalds/linux/blob/master/arch/x86/entry/syscalls/syscall_64.tbl)
 
 Pass an image path and an optional unsigned fuel budget (default 10 million).
-The CLI starts with 1 MiB of zeroed memory. Standard input and output carry
+The interpreter starts with 1 MiB of zeroed memory. Standard input and output carry
 bytes. A failure returns status 1 and writes a diagnostic to standard error.
 Earlier writes are observable even if a later instruction traps. Fuel counts
 instructions and does not impose a wall-clock limit on blocking I/O.
 
-## Embedded tool archive
+## Reference and replay tests
 
-The [CLI bootstrap](../../../lyren/cli/README.md) uses a private archive while
-distributing regular B0 v1 files for compiled programs. The bootstrap
-runs [pack.lr](pack.lr) on each tool and checks the expanded bytes against
-the original before writing the archive. A packed CLI expands a requested
-tool once and caches the B0 bytes in its own OnceLock.
+The Rust [decoder](../../compiler/b0/image.rs) and [interpreter](../../compiler/b0/machine.rs)
+are shared by the workspace CLI and the [reference executable](../../../tests/bootstrap/b0/main.rs).
+The latter has its own [Linux entry point](../../../tests/bootstrap/b0/linux.rs).
+From `lyren/bootstrap/b0` on Linux x86-64, use rustc and GNU ld to run
+the unit suite and replay both executables. The replay test looks for
+a file named `b0` beside the harness.
 
-The header is `4c 52 41 01`. For each tool in UNITS order, write the
-payload length and instruction count as little-endian u32 values, then
-two eight-byte checksums and the payload. The checksums cover the
-compiler, unit name and source together, then the original image. They
-detect stale builds and accidental corruption. Rebuild private archives
-with the same Rust toolchain as the CLI.
-
-Each instruction starts with one tag. Opcodes 0–19 use their B0 value,
-followed by a little-endian u32 for Const, a little-endian u16 for Jump,
-Zero and Call, and zero operand bytes otherwise. Tags 20–159 abbreviate
-Const(tag − 20). Tags 160–255 abbreviate Call(tag − 160). Each tag still
-represents one instruction, so absolute targets remain unchanged.
-
-### Measurements
-
-On M2 Max with rustc 1.98.1, using revision 7a77e84 tool inputs,
-the 17 decoded images matched all 950,163 original bytes. The archive
-shrank from 950,367 to 220,017 bytes and the stripped CLI from 1,870,352
-to 1,126,720 bytes. A single bootstrap preparation took 40.09 s before
-and 40.24 s after, with peak RSS of 6,864,896 and 7,503,872 bytes.
-The CI resource check caps the archive at 350 KiB.
-
-Fresh CLI processes were measured in alternating order after one warmup.
-Times are medians of 21 runs including process startup. Peak RSS is the
-median of 11 separate runs using macOS `/usr/bin/time -l`.
-
-| Command | Before (ms) | Packed (ms) | Before RSS (KiB) | Packed RSS (KiB) |
-| --- | ---: | ---: | ---: | ---: |
-| --help | 5.43 | 5.58 | 3040 | 3040 |
-| tasks | 151.03 | 154.68 | 6112 | 5056 |
-| check lyren/bootstrap/c0/core/example.lr | 22.71 | 23.48 | 4560 | 4544 |
-| run check --dry-run | 281.57 | 287.94 | 6416 | 5312 |
-
-The archive saves space at a small first-use cost. Timings on a shared
-worker can vary and are not CI thresholds.
-## Optional constant folding
-
-Compile `fold.lr` alone with C0. Its input and output are B0 v1 images.
-The pass validates all records before emitting a byte. Invalid images
-trap. It considers only contiguous trees of constants and binary operators.
-It starts a fresh tree at every Jump, Zero or Call target and stops at
-other instructions and at division or remainder by zero.
-
-Each folded tree starts with a Const of its result. The remaining records
-are balanced Dup and Drop instructions. Combining two trees replaces the
-second Const with Dup and the operator with Drop. This preserves absolute
-PCs, instruction fuel, stack peaks and the exact point of any overflow.
-No tree spans a side effect, a branch or a call.
-
-### Measurement
-
-Run from this directory on a quiet worker.
-
-```
-rustc --edition 2021 -O --test main.rs -o /tmp/b0-tests
-/tmp/b0-tests compiler_tests::fold::
-/tmp/b0-tests --ignored compiler_tests::fold:: --nocapture --test-threads=1
+```sh
+set -e
+work=$(mktemp -d)
+rustc --edition 2021 --test ../../compiler/b0/image.rs -o "$work/image-tests"
+"$work/image-tests"
+(
+  cd ../../../tests/bootstrap/b0 || exit 1
+  rustc --edition 2021 --test -O main.rs -o "$work/b0-tests"
+  "$work/b0-tests"
+  rustc --edition 2021 --test cli_tests.rs -o "$work/replay"
+  rustc @seed.flags main.rs -o "$work/b0"
+  "$work/replay"
+)
+cp b0-linux-x86_64 "$work/b0"
+"$work/replay"
 ```
 
-One M2 Max run with rustc 1.98.1 measured the following medians over
-21 alternating pairs. The harness checks output equality before timing.
-VM times exclude decoding and memory allocation. Pass costs include
-validation of the rewritten image and exclude compiling the pass itself.
-
-| Input | Folds | Bytes before / after | VM before / after | Pass cost |
-| --- | ---: | ---: | ---: | ---: |
-| 8,192 division and remainder trees | 16,384 | 245,769 / 245,769 | 96.5 / 82.8 µs | 2.94 s |
-| 20,000 countdown steps | 4 | 1,704 / 1,704 | 10.25 / 10.50 ms | 16.0 ms |
-| C0 compiling digit.lr + decimal.lr | 2 | 52,574 / 52,574 | 82.13 / 83.79 ms | 488 ms |
-
-The arithmetic workload benefits from removing divisions. The other two
-workloads show no speedup, and the pass adds substantial build time.
-Keep this pass opt-in. The measurements are observations on a shared
-worker and do not set CI thresholds.
+For tools that consume B0, see [constant folding](../../compiler/#optional-constant-folding)
+and the [private CLI archive](../../cli/#embedded-tool-archive).

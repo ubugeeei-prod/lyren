@@ -1,20 +1,20 @@
 # Darwin ARM64 object generation
 
-[darwin_arm64.lr](darwin_arm64.lr) is a standalone [S0 revision 6](../s0/)
-program. Its stdin is one raw [B0 v1 image](../b0/). Its stdout is a
+[darwin_arm64.lr](darwin_arm64.lr) is a standalone [S0 revision 6](../../../../spec/s0/)
+program. Its stdin is one raw [B0 v1 image](../../../bootstrap/b0/). Its stdout is a
 little-endian arm64 Mach-O relocatable object defining `_main`. Check the
 exit status before linking. Malformed input traps before the first output
 byte, including bad records after Halt.
 
 ## Build and run on Apple silicon
 
-Run from `lyren/bootstrap/native` with `lr` on PATH. Keep the object and
+Run from `lyren/compiler/backends/native` with `lr` on PATH. Keep the object and
 program in a private directory. Proceed only after each command succeeds.
 
 ```
 work=$(mktemp -d /private/tmp/lyren-arm64.XXXXXXXX)
 sdk=$(xcrun --show-sdk-path)
-lr exec darwin_arm64.lr < ../c0/digit.b0 > "$work/digit.o"
+lr exec darwin_arm64.lr < ../../../../tests/bootstrap/c0/digit.b0 > "$work/digit.o"
 otool -hrv "$work/digit.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 -syslibroot "$sdk" -lSystem -o "$work/digit" "$work/digit.o"
 printf 4 | "$work/digit" | od -An -tx1
@@ -90,8 +90,8 @@ lr exec darwin_arm64.lr < "$work/bad.b0" > "$work/bad.o"
 wc -c < "$work/bad.o"
 ```
 
-For a bootstrap check, lower and link `../c0/core/compiler.b0` as above.
-Feed `../c0/core/example.lr` to the resulting compiler, lower and link its
+For a bootstrap check, lower and link `../../../bootstrap/c0/core/compiler.b0` as above.
+Feed `../../examples/example.lr` to the resulting compiler, lower and link its
 B0 output and expect `41 0a`. Then compile `darwin_arm64.lr` with that same
 compiler. Lower its B0 with `lr exec darwin_arm64.lr`, link the object and
 run the resulting backend on the same B0. Compare the two objects with
