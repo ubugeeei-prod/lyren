@@ -215,6 +215,7 @@ let fields : (bytes, u32, u32) -> u32 =
           | _ -> parse_value (b, id, value)
         | 4 -> match id with
           | 6 -> settings (b, value)
+          | 10 -> next_name (b, value)
           | _ -> parse_value (b, id, value)
         | 9 -> task_value (b, id, value)
         | _ -> parse_value (b, id, value);
@@ -271,17 +272,40 @@ let emit_row : (bytes, u32) -> u32 =
       | false -> match t == 4 with
         | true -> name_out (b, value)
         | false -> text_out (b, value);
-    let features = match t with
+    let options = match t with
       | _ when has_policy (b, row) -> (
         let applied = feature_policy (b, row);
         emit_features (b, 1, 9)
       )
+      | 4 -> match load (b, row + 10) with
+        | 0 -> 0
+        | _ -> (let gap = write 9; name_out (b, load (b, row + 10)))
       | _ -> 0;
     let repo = match t == 1 with
       | true -> (let gap = write 9; text_out (b, load (b, row + 6)))
       | false -> 0;
     write 10
   )
+
+// Resolve forward references before emitting records or selecting tools.
+let validate_linker : (bytes, u32, u32) -> u32 =
+  | (b, row, end) -> match load (b, row + 10) with
+    | 0 -> 0
+    | _ -> (
+      let id = load (b, row + 10);
+      let native = check (is (b, load (b, row + 12), bytes "linux_x64"), 11, id);
+      let task = locate (b, 33018, end, id);
+      let declared_task = check ((get (b, task)) == 9, 11, id);
+      let action = task_action (b, load (b, task + 4));
+      let exec = check (action == 5, 11, id);
+      let deps = load (b, task + 16);
+      match deps with
+        | 0 -> 0
+        | _ -> (
+          let first = skip (b, deps + 1);
+          check ((get (b, first)) == 93, 11, id)
+        )
+    )
 
 let visit : (bytes, u32, u32, bool) -> u32 =
   | (b, row, end, emit) -> match row == end with
@@ -290,6 +314,9 @@ let visit : (bytes, u32, u32, bool) -> u32 =
       let checked = match get (b, row) with
         | 10 -> tool_version (b, (load (b, row + 10)) + 1, true)
         | 9 -> validate_task (b, row, end)
+        | 4 -> match emit with
+          | true -> emit_row (b, row)
+          | false -> validate_linker (b, row, end)
         | _ -> (
           let name = match emit with
             | true -> (let record = emit_row (b, row); load (b, row + 2))

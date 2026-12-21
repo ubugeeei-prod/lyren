@@ -48,8 +48,8 @@ let lint_args : (u32, u32) -> u32 =
       | _ -> lint_args (i + 1, errors + (lint_one path))
   )
 
-let action_step : (u32, u32, u32, u32, u32, u32, bool, u32) -> u32 =
-  | (dir, graph, op, target, profile, argv, dry, plan) -> (
+let action_step : (u32, u32, u32, u32, u32, u32, u32, bool, u32) -> u32 =
+  | (dir, source, graph, op, target, profile, argv, dry, plan) -> (
     let build_op = is (op, bytes "build");
     let test_op = is (op, bytes "test");
     match true with
@@ -59,8 +59,8 @@ let action_step : (u32, u32, u32, u32, u32, u32, bool, u32) -> u32 =
           | true -> target_plan (graph, target, literal (bytes "dev"))
           | false -> free (file (join (dir, target)))
         | _ -> 0
-      | _ when build_op -> build (dir, plan, target, profile)
-      | _ when test_op -> test (dir, plan, target)
+      | _ when build_op -> build (dir, source, plan, target, profile)
+      | _ when test_op -> test (dir, source, plan, target)
       | _ when is (op, bytes "group") -> 0
       | _ when is (op, bytes "lint") -> lint_workspace (dir, graph, true)
       | _ when is (op, bytes "exec") -> host (12, dir, argv, 0)
@@ -70,8 +70,8 @@ let action_step : (u32, u32, u32, u32, u32, u32, bool, u32) -> u32 =
 // The task list and graph are fixed for one invocation. Keep the plan
 // handle at each task row's byte offset (every row is at least four
 // bytes). Sources and artifacts are read only when the action runs.
-let steps : (bytes, u32, u32, u32, u32, bool, bytes) -> u32 =
-  | (b, list, i, dir, graph, dry, plans) -> match get (b, i) with
+let steps : (bytes, u32, u32, u32, u32, u32, bool, bytes) -> u32 =
+  | (b, list, i, dir, source, graph, dry, plans) -> match get (b, i) with
     | 0 -> 0
     | _ -> (
       let id = column (b, list, i);
@@ -92,11 +92,11 @@ let steps : (bytes, u32, u32, u32, u32, bool, bytes) -> u32 =
         | true -> 0
         | false -> task_note id;
       let plan = load_word (plans, i);
-      let done = action_step (dir, graph, op, target, mode, args, dry, plan);
+      let done = action_step (dir, source, graph, op, target, mode, args, dry, plan);
       let saved = match dry with
         | true -> store_word (plans, i, done)
         | false -> free plan;
-      steps (b, list, end + 1, dir, graph, dry, plans)
+      steps (b, list, end + 1, dir, source, graph, dry, plans)
     )
 
 let task_note : u32 -> u32 =
@@ -110,10 +110,10 @@ let tasks : (u32, u32, u32, u32, bool) -> u32 =
     let plan = invoke (bytes "tasks", request, config_path dir, source);
     let b = buffer plan;
     let plans = alloc (size b);
-    let valid = steps (b, plan, 0, dir, graph, true, plans);
+    let valid = steps (b, plan, 0, dir, source, graph, true, plans);
     match dry with
       | true -> out plan
-      | false -> steps (b, plan, 0, dir, graph, false, plans)
+      | false -> steps (b, plan, 0, dir, source, graph, false, plans)
   )
 
 let scaffold : (u32, u32) -> u32 =
@@ -182,12 +182,12 @@ let workspace : (u32, u32, u32) -> u32 =
         let mode = match flag with
           | 0 -> literal (bytes "dev")
           | _ -> profile_arg (flag, offset + 1);
-        build (dir, target_plan (graph, target, mode), target, mode)
+        build (dir, source, target_plan (graph, target, mode), target, mode)
       )
       | _ when is (cmd, bytes "test") -> (
         let valid = ensure (flag == 0, bytes "Expected only --frozen after test target.\n");
         match label target with
-          | true -> test (dir, target_plan (graph, target, literal (bytes "dev")), target)
+          | true -> test (dir, source, target_plan (graph, target, literal (bytes "dev")), target)
           | false -> suite target
       )
       | _ when is (cmd, bytes "lint") -> lint_workspace (dir, graph, false)

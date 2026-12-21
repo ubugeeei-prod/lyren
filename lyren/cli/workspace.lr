@@ -101,6 +101,7 @@ let output_mode : u32 -> u32 =
     | 84 -> literal (bytes ".b0")
     | 66 -> literal (bytes ".b0")
     | 76 -> literal (bytes ".b0lib")
+    | 68 -> 0
     | 69 -> 0
     | _ when (mode - 49) < 3 -> literal (bytes ".wasm")
     | 87 -> literal (bytes ".wasm")
@@ -111,6 +112,7 @@ let compile : (u32, u32, u32) -> u32 =
   | (mode, input, target) -> match mode with
     | 84 -> suite_image (target, input)
     | 66 -> analyze (bytes "c0", target, input)
+    | 68 -> analyze (bytes "c0", target, input)
     | 76 -> compile_library (input, target)
     | 69 -> invoke (bytes "build", append (literal (bytes "E"), input), target, input)
     | _ when (mode - 49) < 3 -> execute (bytes "wasi", analyze (bytes "c0", target, input))
@@ -118,8 +120,55 @@ let compile : (u32, u32, u32) -> u32 =
     | 73 -> execute (bytes "llvm", analyze (bytes "c0", target, input))
     | _ -> fail (bytes "No emitter for this profile.\n")
 
-let build : (u32, u32, u32, u32) -> u32 =
-  | (dir, plan, target, profile) -> (
+// Read individual fields by handle. An ELF can exceed the CLI arena.
+let elf_u32 : (u32, u32) -> u32 =
+  | (h, i) -> (
+    let lo = (host (22, h, i, 0)) + ((host (22, h, i + 1, 0)) * 256);
+    let hi = (host (22, h, i + 2, 0)) + ((host (22, h, i + 3, 0)) * 256);
+    lo + (hi * 65536)
+  )
+
+// Require file-backed code in an executable PT_LOAD. Offsets and sizes
+// must fit the host buffer, including the high half of each ELF64 field.
+let elf_code : (u32, u32, u32, u32) -> bool =
+  | (h, i, left, n) -> match left with
+    | 0 -> false
+    | _ when (elf_u32 (h, i)) == 1 -> match (host (22, h, i + 4, 0)) % 2 with
+      | 0 -> elf_code (h, i + 56, left - 1, n)
+      | _ -> (
+        let offset = elf_u32 (h, i + 8);
+        let size_file = elf_u32 (h, i + 32);
+        match true with
+          | _ when 0 < (elf_u32 (h, i + 12)) -> false
+          | _ when 0 < (elf_u32 (h, i + 36)) -> false
+          | _ when n < offset -> false
+          | _ -> (size_file - 1) < (n - offset)
+      )
+    | _ -> elf_code (h, i + 56, left - 1, n)
+
+let link_native : (u32, u32, u32, u32) -> u32 =
+  | (dir, source, id, image) -> (
+    let argv = filter_argv (source, id);
+    let result = host (24, dir, argv, image);
+    let n = length result;
+    let error = bytes "Expected an x86-64 ELF executable from the linker.\n";
+    let header = ensure (63 < n, error);
+    let magic = ensure (is (slice (result, 0, 7), bytes "\x7fELF\x02\x01\x01"), error);
+    let kind = ensure (is (slice (result, 16, 24), bytes "\x02\x00\x3e\x00\x01\x00\x00\x00"), error);
+    let sizes = ensure (is (slice (result, 52, 56), bytes "\x40\x00\x38\x00"), error);
+    let offset = elf_u32 (result, 32);
+    let count = (elf_u32 (result, 56)) % 65536;
+    let high = ensure ((elf_u32 (result, 36)) == 0, error);
+    let start = ensure (63 < offset, error);
+    let inside = ensure (offset < n, error);
+    let present = ensure (0 < count, error);
+    let table = ensure (((count * 56) - 1) < (n - offset), error);
+    let code = ensure (elf_code (result, offset, count, n), error);
+    result
+  )
+
+let build : (u32, u32, u32, u32, u32) -> u32 =
+  | (dir, source, plan, target, profile) -> (
     let b = buffer plan;
     let mode = get (b, 0);
     let path = artifact (dir, target, profile, output_mode mode);
@@ -150,15 +199,20 @@ let build : (u32, u32, u32, u32) -> u32 =
     let key = digest (driver, plan, data);
     let before = digest (key, old, 0);
     let external = (mode - 50) < 2;
-    let cached = match true with
+    let cached = match mode with
+      | 68 -> false
       | _ when external -> false
       | _ when old == 0 -> false
       | _ -> same (optional stamp, before);
+    let flags = match mode with
+      | 68 -> 0
+      | _ when end == 1 -> 0
+      | _ -> slice (plan, 1, end);
     let image = match cached with
       | true -> (
-        let verified = match end with
-          | 1 -> 0
-          | _ -> validate_wasm (dir, external, old, slice (plan, 1, end));
+        let verified = match flags with
+          | 0 -> 0
+          | _ -> validate_wasm (dir, external, old, flags);
         old
       )
       | false -> (
@@ -170,13 +224,15 @@ let build : (u32, u32, u32, u32) -> u32 =
         let linked = match linker with
           | 0 -> 0
           | _ -> free input;
-        let result = match external with
-          | true -> component (dir, mode, core)
-          | false -> core;
-        let validated = match end with
-          | 1 -> 0
-          | _ -> validate_wasm (dir, external, result, slice (plan, 1, end));
+        let result = match mode with
+          | 68 -> link_native (dir, source, slice (plan, 1, end), core)
+          | _ when external -> component (dir, mode, core)
+          | _ -> core;
+        let validated = match flags with
+          | 0 -> 0
+          | _ -> validate_wasm (dir, external, result, flags);
         let native = match mode with
+          | 68 -> 1
           | 69 -> 1
           | _ -> 0;
         let written = host (8, path, result, native);
@@ -203,10 +259,10 @@ let suite : u32 -> u32 =
 let label : u32 -> bool =
   | h -> (host (22, h, 0, 0)) == 47
 
-let test : (u32, u32, u32) -> u32 =
-  | (dir, plan, target) -> match label target with
+let test : (u32, u32, u32, u32) -> u32 =
+  | (dir, source, plan, target) -> match label target with
     | true -> (
-      let image = build (dir, plan, target, literal (bytes "dev"));
+      let image = build (dir, source, plan, target, literal (bytes "dev"));
       out (eval (image, 0))
     )
     | false -> suite (join (dir, target))
