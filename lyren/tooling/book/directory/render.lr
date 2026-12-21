@@ -58,14 +58,41 @@ let write_example :=
       emit "</a>"
     )
 
+let entry_style := (
+  | plain_names
+  | checkboxes
+)
+
+let directory_part := (
+  | group_index
+  | entry_list entry_style
+)
+
+// Validation limits paths to dotted ASCII identifiers. Use the same
+// bytes for the anchor, the checkbox value and its visible label.
+let entry_label :=
+  | (b : bytes) (path : u32) (style : entry_style) -> (
+    let _ := match style with
+      | plain_names -> 0
+      | checkboxes  -> (
+        let _ := emit "<label><input type=\"checkbox\" value=\"";
+        let _ := field_text b path;
+        emit "\"> "
+      );
+    let _ := emit "<code>";
+    let _ := field_text b path;
+    match style with
+      | plain_names -> emit "</code>"
+      | checkboxes  -> emit "</code></label>"
+  )
+
 let write_entry :=
-  | (b : bytes) (item : std_item) -> (
+  | (b : bytes) (item : std_item) (style : entry_style) -> (
     let std_item (path, label, experimental, unsafe, link, example) := item;
     let _ := emit "<li id=\"";
     let _ := field_text b path;
-    let _ := emit "\"><code>";
-    let _ := field_text b path;
-    let _ := emit "</code>";
+    let _ := emit "\">";
+    let _ := entry_label b path style;
     let _ := match experimental with
       | true  -> emit " ~"
       | false -> 0;
@@ -78,22 +105,25 @@ let write_entry :=
   )
 
 let write_rows :=
-  | (b : bytes) (row end previous : u32) (index : bool) : u32 -> match row == end with
-    | true -> match index with
-      | true  -> emit "</nav>\n"
-      | false -> emit "</ul>\n</section>\n"
-    | false -> (
-      let item := entry_at b row;
-      let std_item (path, _, _, _, _, _) := item;
-      let start := string_start b path;
-      let _ := write_group b previous start index;
-      let _ := match index with
-        | true  -> 0
-        | false -> write_entry b item;
-      write_rows b (following (b, row)) end start index
-    )
+  | (b : bytes) (row end previous : u32) (part : directory_part) : u32 ->
+    match row == end with
+      | true -> match part with
+        | group_index  -> emit "</nav>\n"
+        | entry_list _ -> emit "</ul>\n</section>\n"
+      | false -> (
+        let item := entry_at b row;
+        let std_item (path, _, _, _, _, _) := item;
+        let start := string_start b path;
+        let _ := match part with
+          | group_index -> write_group b previous start true
+          | entry_list style -> (
+            let _ := write_group b previous start false;
+            write_entry b item style
+          );
+        write_rows b (following (b, row)) end start part
+      )
 
-let directory_heading :=
+let directory_start :=
   | (_ : u32) -> (
     let _ := emit "<!doctype html>\n<html lang=\"ja\">\n<head>\n";
     let _ := emit "<meta charset=\"utf-8\">\n";
@@ -105,7 +135,11 @@ let directory_heading :=
     let _ := emit "nav{display:flex;gap:.25rem 1rem;flex-wrap:wrap}\n";
     let _ := emit "ul{padding:0;list-style:none;overflow-wrap:anywhere}\n";
     let _ := emit "li{border-top:1px solid #ccd4d4;padding:.5rem 0}\n";
-    let _ := emit "code{font-size:1rem}:target{background:#ffedc5}\n";
+    emit "code{font-size:1rem}:target{background:#ffedc5}\n"
+  )
+
+let directory_heading :=
+  | (_ : u32) -> (
     let _ := emit "</style>\n</head>\n<body>\n<main>\n";
     let _ := emit "<h1>標準ライブラリ索引</h1>\n";
     let _ := emit "<p>設計草案の一覧です。ページ内検索で名前や";
@@ -113,16 +147,11 @@ let directory_heading :=
     let _ := emit "<p>§ は実装例の節、~ は実験的、! は unsafe。";
     let _ := emit "トレイト名は外部の Rust 文書へ移動します。</p>\n";
     let _ := emit "<p><a href=\"language-design.html#picker\">";
-    emit "草案で取り込む定義を選ぶ</a></p>\n<nav>\n"
+    emit "草案で取り込む定義を選ぶ</a></p>\n"
   )
 
-let render_directory :=
+let directory_index :=
   | (directory (b, first, end) : directory) -> (
-    let _ := directory_heading 0;
-    let _ := write_rows b first end 0 true;
-    let _ := write_rows b first end 0 false;
-    emit "</main>\n</body>\n</html>\n"
+    let _ := emit "<nav>\n";
+    write_rows b first end 0 group_index
   )
-
-let main :=
-  | (_ : u32) -> render_directory (read_directory 688)
