@@ -52,6 +52,10 @@ printf '<>' | cmp - "$work/out"
 env -i "$work/clock"
 (ulimit -n 16 && env -i LYREN_MARK=ok "$work/report")
 (ulimit -n 16 && env -i "$work/report" pressure)
+physical=$(cd "$work" && pwd -P)
+ln -s "$work/report" "$run/report-alias"
+(cd "$run" && env -i ./report-alias location "$physical/report")
+(cd "$run" && env -i PATH="$run" report-alias location "$physical/report")
 ```
 
 The host launches itself by absolute path, checks empty and literal
@@ -63,6 +67,9 @@ The clock checks progress and subsecond bounds. The report verifies a
 environments and 64 create/close cycles.
 The pressure case leaves one free descriptor and checks cleanup on
 failed duplication and an exhausted pipe allocation.
+The location cases launch a symlink by relative name and through PATH.
+Both must recover the original executable and reject a short destination
+or a different out-of-range argument index.
 
 Each invocation below should exit 1 with both streams empty. Repeat
 with the listed arguments, one per run.
