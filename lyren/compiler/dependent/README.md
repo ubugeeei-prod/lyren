@@ -197,8 +197,9 @@ definitions in source order, including unused ones. It checks each
 signature and derives the value's type without looking up source names.
 For a source application that reduces a lambda, the root substitution
 retains the lambda, argument and result entry. The entry also holds the
-local context. Even if the body ignores the argument, the kernel checks
-it against the instantiated domain. It repeats the substitution and
+local context. The parameter must have a fresh identity in this context.
+Even if the body ignores the argument, the kernel checks the argument
+against the instantiated domain. It repeats the substitution and
 compares the result with the retained value. It checks that value against
 its recorded type even when a later call discards the result.
 Consecutive calls under the same binders share a reconstructed scope.

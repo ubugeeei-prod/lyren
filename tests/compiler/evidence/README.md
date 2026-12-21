@@ -109,6 +109,10 @@ occurrences and every run must restore the original arena cursor.
 | 48 | One more binder exhausts the depth budget | 1, E39@13 and LF |
 | 49 | The function type `u32 -> type 0` inhabits `type 1` | 0, K |
 | 50 | Claim that same function type inhabits `type 0` | 1, E38@4 and LF |
+| 51 | Replace the lambda's parameter by the literal zero | 1, E38@4 and LF |
+| 52–53 | Reuse an enclosing value or level identity | 1, E38@4 and LF |
+| 54 | Shadow a name with a distinct identity | 0, K |
+| 55 | Use a parsed name as the level parameter | 1, E38@4 and LF |
 
 The kernel checks both arms before comparing their signatures. It opens
 the right prefix under the left binder identities, including named levels.
