@@ -140,18 +140,47 @@ let subst :=
     leave (b, result)
   )
 
-// Reconstructed signatures often share the value's binder identity.
-// Open both bodies with a fresh neutral only when the identities differ.
+let opened :=
+  | (b : bytes) (env term : u32) -> match env with
+    | 0 -> term
+    | _ -> subst (b, env, term)
+
+// Open matching lambdas together. Carry both renamings down the
+// telescope so substitution visits the final body just once per side.
+let compare_open :=
+  | (b : bytes) (left x right y : u32) : bool -> match load32 (b, x) with
+    | 12 when (load32 (b, y)) == 12 -> (
+      let _ := enter b;
+      let same := match failed b with
+        | true  -> false
+        | false -> same_binder b left x right y;
+      let _ := leave (b, 0);
+      same
+    )
+    | _ -> convertible (b, opened b left x, opened b right y)
+
+// A reconstructed signature can already use the value's binder.
+// That identity only suffices outside pending substitutions.
+let shared_binder :=
+  | (b : bytes) (left x right y : u32) -> match left + right with
+    | 0 -> (first (b, x)) == (first (b, y))
+    | _ -> false
+
 let same_binder :=
-  | (b : bytes, x : u32, y : u32) : bool ->
-    match convertible (b, second (b, x), second (b, y)) with
+  | (b : bytes) (left x right y : u32) : bool -> (
+    let domain := opened b left (second (b, x));
+    let other := opened b right (second (b, y));
+    match convertible (b, domain, other) with
       | false -> false
-      | true  -> match (first (b, x)) == (first (b, y)) with
+      | true  -> match shared_binder b left x right y with
         | true  -> convertible (b, third (b, x), third (b, y))
         | false -> (
-          let key := parameter (b, fresh b, second (b, x));
-          convertible (b, instance (b, x, key), instance (b, y, key))
+          let key := parameter (b, fresh b, domain);
+          let lhs := node (b, 25, 0, first (b, x), key, left);
+          let rhs := node (b, 25, 0, first (b, y), key, right);
+          compare_open b lhs (third (b, x)) rhs (third (b, y))
         )
+  )
 
 // A normal form such as f x x can share both occurrences of x. Record
 // success only after both children agree. A deeper comparison has less
@@ -194,8 +223,8 @@ let convertible :=
             | false -> false
         )
         | 10 -> same_application b x y depth
-        | 11 -> same_binder (b, x, y)
-        | 12 -> same_binder (b, x, y)
+        | 11 -> same_binder b 0 x 0 y
+        | 12 -> same_binder b 0 x 0 y
         | _  -> (load32 (b, x)) < 9
       | _ -> false;
 
