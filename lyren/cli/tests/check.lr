@@ -64,7 +64,8 @@ let blank_excerpt :=
 
 let broken_package :=
   | (dir : u32, driver : u32, reason : bytes) -> (
-    let args := append (driver, literal "\t--ai\tcheck\tok.lr");
+    let env := cat (literal "/usr/bin/env\t-i\tPATH=", dir, literal "\t");
+    let args := cat (env, driver, literal "\t--ai\tcheck\tok.lr");
     let detail := buffer (check_result (dir, args, 1));
     let prefix := "{\"severity\":\"error\",\"code\":\"CLI\"";
     let _ := ensure (starts (detail, 0, prefix, 0), "Expected a CLI error.\n");
@@ -197,34 +198,60 @@ let source_checks :=
     check_case (dir, driver, ".config.lr", "let bad = nope", config)
   )
 
-let check_tests :=
-  | (dir : u32, driver : u32) -> (
-    let _ := dialect_checks (dir, driver);
-    let _ := suite_checks (dir, driver);
-    let _ := dialect_errors (dir, driver);
-    let _ := editor_checks (dir, driver);
-    source_checks (dir, driver)
+// A broken package must never fall back to the project or PATH. Copy
+// only the helpers needed for diagnostics, manifest and dependent checks.
+let copy_helper :=
+  | (src : u32, dir : u32, name : bytes, mode : u32) -> (
+    let source := append (src, literal name);
+    save_mode (join (dir, literal name), file source, mode)
   )
 
-// An optional legacy package pins a separate checker. Its absence must
-// affect S0 checks only. The local decoy must never rescue the package.
+let checker_fixture :=
+  | (src : u32, dir : u32) -> (
+    let _ := command (0, append (literal "/bin/mkdir\t-m\t700\t", dir));
+    let _ := copy_helper (src, dir, "lr", 448);
+    let _ := copy_helper (src, dir, "lr-tools", 448);
+    let _ := copy_helper (src, dir, "lr-sys", 448);
+    let _ := copy_helper (src, dir, "config", 448);
+    let _ := copy_helper (src, dir, "config.id", 384);
+    let _ := copy_helper (src, dir, "diagnostics", 448);
+    let _ := copy_helper (src, dir, "diagnostics.id", 384);
+    let _ := copy_helper (src, dir, "lsp_render", 448);
+    let _ := copy_helper (src, dir, "lsp_render.id", 384);
+    join (dir, literal "lr")
+  )
+
 let packaged_checks :=
-  | (dir : u32, native : u32) -> (
-    let _ := ensure ((arg 5) == 0, "Unexpected extra driver argument.\n");
-    let sibling := append (parent_path native, literal "lyren-check");
-    let decoy := join (dir, literal "lyren-check");
-    let _ := save_mode (decoy, file sibling, 448);
-    let _ := check_tests (dir, native);
-    let _ := command (dir, literal "mkdir\t-p\tbroken");
-    let copy := join (dir, literal "broken/lr");
-    let _ := save_mode (copy, file native, 448);
+  | (dir : u32, driver : u32) -> (
+    let real := command (0, append (literal "/usr/bin/readlink\t-fn\t", driver));
+    let src := parent_path real;
+    let broken := join (dir, literal "broken");
+    let copy := checker_fixture (src, broken);
+    let _ := copy_helper (src, dir, "lyren-check", 448);
     let _ := broken_package (dir, copy, "Missing or untrusted");
     let config := reports (dir, copy, literal "\tcheck\t.config.lr", 1);
     let expected := expected_report "config.txt";
     let _ := ensure (same (config, expected), "Manifest required a checker.\n");
     let proof := reports (dir, copy, literal "\tcheck\tproof.lr", 0);
     let _ := ensure ((length proof) == 0, "Proof required a checker.\n");
-    let wrong := join (dir, literal "broken/lyren-check");
-    let _ := save_mode (wrong, file (arg 1), 448);
-    broken_package (dir, copy, "does not match")
+    let path := join (broken, literal "lyren-check");
+    let _ := command (dir, literal "/bin/ln\t-s\t../lyren-check\tbroken/lyren-check");
+    let _ := broken_package (dir, copy, "Missing or untrusted");
+    let _ := command (dir, literal "/bin/mv\tbroken/lyren-check\tbroken/alias");
+    let _ := save_mode (path, file driver, 448);
+    let _ := broken_package (dir, copy, "does not match");
+    let _ := command (dir, literal "/bin/chmod\t770\tbroken/lyren-check");
+    let _ := broken_package (dir, copy, "Missing or untrusted");
+    let _ := command (dir, literal "/bin/chmod\t770\tbroken");
+    broken_package (dir, copy, "Untrusted lr package directory")
+  )
+
+let check_tests :=
+  | (dir : u32, driver : u32) -> (
+    let _ := dialect_checks (dir, driver);
+    let _ := suite_checks (dir, driver);
+    let _ := dialect_errors (dir, driver);
+    let _ := editor_checks (dir, driver);
+    let _ := source_checks (dir, driver);
+    packaged_checks (dir, driver)
   )

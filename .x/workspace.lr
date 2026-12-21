@@ -207,6 +207,11 @@ let stage_process :=
   | (work : u32, dir : u32, id : bytes, sources : u32) -> (
     let paths := append (process_sources 0, sources);
     let source := system_call ("cat\t", paths);
+    link_process (work, dir, id, source)
+  )
+
+let link_process :=
+  | (work : u32, dir : u32, id : bytes, source : u32) : u32 -> (
     let table := under (work, "unit.lrp");
     let _ := save (table, bind_unit (work, dir, source));
     let exe := must_run (under (work, "link"), table, 0);
@@ -215,12 +220,40 @@ let stage_process :=
     path
   )
 
-let tool_sources :=
-  | (_ : u32) -> (
-    let args := append (literal "lyren/std/utf8.lr\t", tool_module "argv.lr\t");
-    let core := append (args, tool_module "policy.lr\t");
-    let host := cat (core, tool_module "query.lr\t", tool_module "output.lr\t");
-    cat (host, tool_module "command.lr\t", tool_module "main.lr")
+let hex_digest :=
+  | (b : bytes, i : u32) : bool -> match i with
+    | 64 -> true
+    | _  -> (
+      let x := get (b, i);
+      match true with
+        | _ when (x - 48) < 10 -> hex_digest (b, i + 1)
+        | _ when (x - 97) < 6  -> hex_digest (b, i + 1)
+        | _                    -> false
+    )
+
+// Keep the standalone checker name without storing a second executable.
+// Only validated lowercase hexadecimal digits may enter the source unit.
+let checker_binding :=
+  | (dir : u32) -> (
+    let paths := cat (under (dir, "check"), literal "\t", under (dir, "lyren-check"));
+    let _ := system_call ("/bin/ln\t", paths);
+    let fingerprint := file (under (dir, "check.id"));
+    let _ := ensure ((length fingerprint) == 64, "Missing checker digest.\n");
+    let _ := ensure (hex_digest (buffer fingerprint, 0), "Invalid checker digest.\n");
+    let pin := literal "let expected_checker :=\n  | (_ : u32) ->\n    literal \"";
+    cat (pin, fingerprint, literal "\"\n\n")
+  )
+
+let tool_source :=
+  | (dir : u32, query : bytes) -> (
+    let binding := checker_binding dir;
+    let core := append (tool_module "argv.lr\t", tool_module "policy.lr\t");
+    let host := cat (core, tool_module query, tool_module "output.lr\t");
+    let tools := cat (host, tool_module "command.lr\t", tool_module "checker.lr\t");
+    let body := system_call ("cat\t", append (tools, tool_module "main.lr"));
+    let prefix := append (process_sources 0, literal "lyren/std/utf8.lr");
+    let imports := system_call ("cat\t", prefix);
+    cat (imports, binding, body)
   )
 
 let install_tool_host :=
@@ -230,7 +263,7 @@ let install_tool_host :=
     let sys := run_generator (work, dir, source, 0);
     let _ := ensure ((length sys) == 771, "Unexpected lr-sys size.\n");
     let _ := save_mode (under (dir, "lr-sys"), sys, 448);
-    stage_process (work, dir, "lr-tools", tool_sources 0)
+    link_process (work, dir, "lr-tools", tool_source (dir, "query.lr\t"))
   )
 
 // Bootstrap the buffered emitter once. Each invocation consumes an entire

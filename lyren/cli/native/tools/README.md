@@ -38,7 +38,8 @@ The driver stores its directory and kernel-reported executable path at
 scratch offsets 4 and 8. The bridge keeps the head of the child binding
 list at offset 32784, between the transfer buffer and the image cache.
 The workspace host delegates operations 12, 24, 26 through 33 and 36 to
-`tool_operation`. Unknown operations fail.
+`tool_operation`. Operation 42 supplies the package directory and 43
+asks the helper to verify and launch the pinned checker.
 
 ## Stage trusted siblings
 
@@ -49,7 +50,15 @@ generator in the private work area and installs two siblings alongside lr.
 | Output | Ordered inputs and build |
 | --- | --- |
 | `lr-sys` | Compile the native backend's `linux_x64.lr` followed by `sys.lr` with C0. Lower the result with the filter lowerer. Run that generator with empty input and save its 771-byte stdout as mode 0700. |
-| `lr-tools` | Bind and link the common prefix, `lyren/std/utf8.lr`, then `argv.lr`, `policy.lr`, `query.lr`, `output.lr`, `command.lr` and `main.lr` in this directory. |
+| `lr-tools` | Use `tool_source` to combine the common prefix, `lyren/std/utf8.lr`, the generated checker binding, `argv.lr`, `policy.lr`, `query.lr`, `output.lr`, `command.lr`, `checker.lr` and `main.lr`. |
+
+The builder hard-links `check` as `lyren-check` and embeds the final
+executable's SHA-256 digest in `lr-tools`. For an S0 check the driver
+validates the directory and file metadata, then the helper hashes the
+executable and checks its exit status and streams. The checker runs
+with an empty environment. A manifest or dependent check does not need
+that executable. On Darwin the builder selects `darwin.lr` in place
+of `query.lr` and builds the Mach-O shim from `darwin_sys.lr`.
 
 The driver never searches PATH for these siblings. Treat the complete
 installation and its parent directories as trusted, just like the other
