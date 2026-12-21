@@ -1,0 +1,116 @@
+// lint: width=88
+// The driver uses the same anonymous-file imports as the editor. Assemble
+// it in the directory containing the three checked native tools.
+let build_driver :=
+  | (dir : bytes) -> (
+    let buf := alloc 32768;
+    let imports := append_bytes (dir, "template-imports.lr");
+    let process := "lyren/compiler/backends/native/process.lr";
+    let host := "lyren/compiler/backends/native/host_process.lr";
+    let report := "lyren/compiler/backends/native/report_process.lr";
+    let _ := join (buf, imports, process, host, report);
+    let library := append_bytes (dir, "template-library.lr");
+    let records := "lyren/cli/native/records.lr";
+    let common := "lyren/lsp/common.lr";
+    let _ := join (buf, library, records, common, "lyren/cli/messages.lr");
+    let body := append_bytes (dir, "template-body.lr");
+    let driver := "lyren/cli/templates/driver.lr";
+    let detail := "lyren/cli/templates/diagnostic.lr";
+    let _ := join (buf, body, driver, "", detail);
+    let unit := append_bytes (dir, "template-driver.lr");
+    let _ := join (buf, unit, imports, library, body);
+    let image := append_bytes (dir, "template-driver.lrp");
+    let _ := run (dir, "./bind", unit, image, false, 0);
+    let exe := append_bytes (dir, "macro-check");
+    let _ := build (dir, "./link", image, exe);
+    exe
+  )
+
+let cli :=
+  | (dir tool flag input : bytes) (status : u32) (detail : bytes) -> (
+    let args := arg (tool, arg (flag, no_args));
+    let result := append_bytes (dir, "template-result");
+    let error := append_bytes (dir, "template-error");
+    let pid := spawn (args, input, result, error, false);
+    let _ := expect_exit (pid, status, tool);
+    let _ := expect (tool, error, detail);
+    result
+  )
+
+let check_cli :=
+  | (dir tool : bytes) -> (
+    let page := "tests/compiler/macros/page.lr";
+    let result := cli dir tool "--expand" page 0 "";
+    let _ := identical ("tests/compiler/macros/direct.lr", result);
+    let _ := expect (tool, cli dir tool "--check" page 0 "", "");
+    let plain := "let f := | (_ : u32) -> 1 + true";
+    let input := append_bytes (dir, "malformed.lr");
+    let _ := save (input, plain);
+    let hint := " Compare argument, branch and declared result types.\n";
+    let error := append_bytes ("E11@32 Type mismatch.", hint);
+    let _ := expect (tool, cli dir tool "--expand" input 1 error, "");
+    let _ := expect (tool, cli dir tool "--check" input 1 error, "");
+    observe (dir, tool, plain, 1, error)
+  )
+
+let check_locations :=
+  | (dir tool : bytes) -> (
+    let prefix := "let box! := | (x : bytes) : bytes -> (\"[\", x, \"]\")\n";
+    let head := append_bytes (prefix, "let f := | (_ : u32) -> ");
+    let _ := observe (dir, tool, append_bytes (head, "box!(\"x\")"), 0, "");
+    let names := " Declare the template or check its parameters.\n";
+    let missing := append_bytes ("E19@75 Unknown name.", names);
+    let _ := observe (dir, tool, append_bytes (head, "missing!(1)"), 1, missing);
+    let distinct := " Choose a distinct template or parameter name.\n";
+    let conflict := append_bytes ("E17@80 Name conflict.", distinct);
+    let shadow := append_bytes (head, "(let box := 1; box)");
+    let _ := observe (dir, tool, shadow, 1, conflict);
+    let types := " Check literal arguments and parameter types.\n";
+    let literal := append_bytes ("E11@80 Template type mismatch.", types);
+    let _ := observe (dir, tool, append_bytes (head, "box!(7)"), 1, literal);
+    let hint := " Compare argument, branch and declared result types.\n";
+    let mismatch := append_bytes ("E11@85 Type mismatch.", hint);
+    let copied := append_bytes (head, "box!(\"x\") + 1");
+    let _ := observe (dir, tool, copied, 1, mismatch);
+    let entry := "let main := | (_ : u32) -> box!(\"x\")";
+    let eof := append_bytes ("E11@87 Type mismatch.", hint);
+    let _ := observe (dir, tool, append_bytes (prefix, entry), 1, eof);
+    let generated := append_bytes (head, "box!(\"x\") box!(\"y\")");
+    let call := "E10@85 (template at byte 4) Unexpected token.";
+    let note := " Check the preceding expression and its delimiters.\n";
+    let error := append_bytes (call, note);
+    let _ := observe (dir, tool, generated, 1, error);
+    observe (dir, tool, generated, 1, error)
+  )
+
+let check_resource_offsets :=
+  | (dir tool : bytes) -> (
+    let unit := "let m! := | (x : u32) : bytes -> (x)\nlet n := 1 //";
+    let spaces := alloc 81920;
+    let _ := fill_spaces spaces 0;
+    let hint := " Reduce this unit to at most 81919 bytes.\n";
+    let full := append_bytes ("E1@81919 Source is too large.", hint);
+    let _ := observe (dir, tool, spaces, 1, full);
+    let long := alloc 32768;
+    let _ := fill_spaces long 0;
+    let expansion := "E1@0 Reduce the expansion to 32768 bytes.\n";
+    observe (dir, tool, append_bytes (unit, long), 1, expansion)
+  )
+
+let fill_spaces :=
+  | (buf : bytes) (i : u32) : u32 -> match i == (size buf) with
+    | true  -> 0
+    | false -> (
+      let _ := put (buf, i, 32);
+      fill_spaces buf (i + 1)
+    )
+
+let main :=
+  | (_ : u32) -> (
+    let _ := select_output 2;
+    let dir := append_bytes (path_arg 2, "/");
+    let tool := build_driver dir;
+    let _ := check_cli dir tool;
+    let _ := check_resource_offsets dir tool;
+    check_locations dir tool
+  )

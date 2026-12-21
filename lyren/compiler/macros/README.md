@@ -119,7 +119,8 @@ Queries take one to five decimal digits followed by LF.
 Use this tool only for positions known to refer to the expanded unit.
 The filter diagnostic alone does not identify the phase. Expansion errors
 already refer to the input and resource errors can use sentinel positions.
-The ordinary CLI and editor do not yet request this translation.
+The ordinary CLI and editor do not yet request this translation. The
+[opt-in checker](../../cli/templates/) performs it automatically.
 
 ## Native replay
 

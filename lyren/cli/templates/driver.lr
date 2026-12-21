@@ -1,0 +1,108 @@
+// lint: width=88
+// Run only fixed siblings of an absolute path in a trusted build directory.
+// Neither the source text nor a document URI can select an executable.
+let tool_dir :=
+  | (_ : u32) -> (
+    let path := arg 0;
+    let b := buffer path;
+    let _ := io_ensure ((get (b, 0)) == 47, "Use an absolute tool path.\n");
+    let end := leaf_start (b, length path);
+    let _ := io_ensure (end < 4080, "Tool directory too long.\n");
+    slice (path, 0, end)
+  )
+
+// Keep one snapshot, even for a pipe. Read through the first excess byte
+// so the filter can report the ordinary C0 source limit.
+let snapshot :=
+  | (buf : bytes) (i : u32) : u32 -> match i == (size buf) with
+    | true  -> literal buf
+    | false -> (
+      let n := io_result (host_read (0, i, (size buf) - i, buf));
+      match n with
+        | 0 -> (
+          let h := reserve i;
+          let _ := write_all (data_fd 0, buf, 0, i);
+          h
+        )
+        | _ -> snapshot buf (i + n)
+    )
+
+let launch :=
+  | (path : bytes) (src dst : u32) -> (
+    let _ := io_result (host_dup (src, 0));
+    let _ := io_result (host_dup (dst, 1));
+    let _ := host_exec path;
+    process_exit 127
+  )
+
+let run_stage :=
+  | (dir : u32) (name : bytes) (input : u32) -> (
+    let path := buffer (append (dir, literal name));
+    let src := io_result (host_memfd "source\x00");
+    let dst := io_result (host_memfd "reply\x00");
+    let _ := emit_data (src, input);
+    let _ := position_fd (src, 0);
+    let pid := io_result (host_fork 0);
+    match pid with
+      | 0 -> (false, launch path src dst)
+      | _ -> (
+        let _ := io_result (host_close src);
+        let status := io_result (host_wait pid);
+        let n := extent dst;
+        match status with
+          | 0 when n < 81920 -> (true, read_fd dst)
+          | 256 when (n - 1) < 16 -> (false, read_fd dst)
+          | _ -> (false, io_fail "Template tool failed.\n")
+      )
+  )
+
+let template_mode := (
+  | editor
+  | check
+  | expand
+)
+
+let report :=
+  | (command : template_mode) (detail : u32) -> (
+    let _ := match command with
+      | editor -> out detail
+      | check  -> log detail
+      | expand -> log detail;
+    process_exit 1
+  )
+
+// Even a plain unit that passes through the filter unchanged must pass the
+// packaged checker. No source reaches stdout on the command line until then.
+let verify :=
+  | (command : template_mode) (dir source expanded : u32) -> (
+    let (ok, result) := run_stage dir "lyren-check" expanded;
+    match ok with
+      | false -> report command (translate dir source result)
+      | true -> (
+        let _ := io_ensure ((length result) == 0, "Unexpected checker reply.\n");
+        match command with
+          | editor -> 0
+          | check  -> 0
+          | expand -> out expanded
+      )
+  )
+
+let run_command :=
+  | (command : template_mode) -> (
+    let dir := tool_dir 0;
+    let source := snapshot (alloc 81920) 0;
+    let (ok, result) := run_stage dir "macro-filter" source;
+    match ok with
+      | true  -> verify command dir source result
+      | false -> report command (translate dir source result)
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let _ := initialize_driver 0;
+    match argc 0 with
+      | 1 -> run_command editor
+      | 2 when arg_is (1, "--check") -> run_command check
+      | 2 when arg_is (1, "--expand") -> run_command expand
+      | _ -> io_fail "usage: macro-check [--check | --expand] < source.lr\n"
+  )
