@@ -1,0 +1,119 @@
+// lint: width=88
+// The first selection keeps its short name. On a clash, include one
+// more parent at a time, even if the resulting name is itself a member
+// selected earlier. Dots in the chosen suffix become underscores.
+let import_root := (
+  | standard
+  | environment
+)
+
+let import_binding := new (bytes, bytes)
+
+let qualified_path :=
+  | (root : import_root) (path : bytes) -> match root with
+    | standard -> path
+    | environment -> (
+      let out := alloc (4 + (size path));
+      let start := add_text out 0 "env.";
+      let _ := add_text out start path;
+      out
+    )
+
+// A path in the directory has at most 63 bytes, plus an optional
+// "env." prefix. Allow four decimal digits after the full path.
+// Each of 1,024 slots holds a length and up to 71 bytes of spelling.
+let import_names := new (bytes, bytes)
+
+let empty_names :=
+  | (_ : u32) -> import_names (alloc (1024 * 72), alloc 71)
+
+let previous_segment :=
+  | (path : bytes) (end : u32) : u32 -> match end with
+    | 0 -> 0
+    | _ when (get (path, end - 1)) == 46 -> end
+    | _ -> previous_segment path (end - 1)
+
+let spell_name :=
+  | (path out : bytes) (start i : u32) : u32 ->
+    match (start + i) == (size path) with
+      | true  -> i
+      | false -> (
+        let x := get (path, start + i);
+        let letter := match x with
+          | 46 -> 95
+          | _  -> x;
+        let _ := put (out, i, letter);
+        spell_name path out start (i + 1)
+      )
+
+let name_hash :=
+  | (buf : bytes) (i n h : u32) : u32 -> match i == n with
+    | true  -> h % 1024
+    | false -> name_hash buf (i + 1) n ((h * 31) + (get (buf, i)))
+
+let same_name :=
+  | (table buf : bytes) (pos n : u32) : bool -> match n with
+    | 0 -> true
+    | _ when (get (table, pos + n)) == (get (buf, n - 1)) ->
+      same_name table buf pos (n - 1)
+    | _ -> false
+
+// Hash collisions advance the probe. Only equal spellings need a
+// longer name. An empty slot has length zero.
+let reserve_name :=
+  | (table buf : bytes) (n slot left : u32) : bool -> (
+    let _ := match left with
+      | 0 -> write 256
+      | _ -> 0;
+    let pos := slot * 72;
+    let width := get (table, pos);
+    match width with
+      | 0 -> (
+        let _ := add_range table (pos + 1) buf 0 n;
+        let _ := put (table, pos, n);
+        true
+      )
+      | _ -> (
+        let taken := match width == n with
+          | true  -> same_name table buf pos n
+          | false -> false;
+        match taken with
+          | true  -> false
+          | false -> reserve_name table buf n ((slot + 1) % 1024) (left - 1)
+      )
+  )
+
+// After exhausting the parents, the picker appends the attempt number.
+// The first numeric suffix is the number of segments in the full path.
+let choose_name :=
+  | (names : import_names) (path : bytes) (start attempt : u32) (numbered : bool)
+    : bytes -> (
+    let import_names (table, buf) := names;
+    let end := spell_name path buf start 0;
+    let n := match numbered with
+      | true  -> add_number buf end attempt
+      | false -> end;
+    let slot := name_hash buf 0 n 0;
+    match reserve_name table buf n slot 1024 with
+      | true  -> copy_range buf 0 n
+      | false -> match start with
+        | 0 -> choose_name names path 0 (attempt + 1) true
+        | _ -> (
+          let parent := previous_segment path (start - 1);
+          choose_name names path parent (attempt + 1) false
+        )
+  )
+
+let bind_import :=
+  | (names : import_names) (root : import_root) (key : bytes) -> (
+    let _ := match ((size key) - 1) < 63 with
+      | true  -> 0
+      | false -> write 256;
+    let path := qualified_path root key;
+    let start := previous_segment path (size path);
+    let _ := match start == (size path) with
+      | true  -> write 256
+      | false -> 0;
+    let name := choose_name names path start 0 false;
+    import_binding (name, path)
+  )

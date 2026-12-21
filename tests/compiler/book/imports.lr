@@ -1,0 +1,73 @@
+// lint: width=88
+let import_tools :=
+  | (dir buf : bytes) -> (
+    let directory := append_bytes (dir, "directory-core.lr");
+    let shared := append_bytes (dir, "import-names.lr");
+    let buffer := "lyren/std/doc/buffer.lr";
+    let names := "docs/examples/imports/names.lr";
+    let _ := join (buf, shared, directory, buffer, names);
+    let unit := append_bytes (dir, "imports.lr");
+    let _ := join (buf, unit, shared, "", "tests/compiler/book/aliases.lr");
+    let aliases := compile (dir, unit, "aliases");
+    let selection := "lyren/tooling/book/directory/selection.lr";
+    let entry := "lyren/tooling/book/directory/definitions.lr";
+    let _ := join (buf, unit, shared, selection, entry);
+    (aliases, compile (dir, unit, "definitions"))
+  )
+
+// A whole draft exceeds the arena. Supply each request before its
+// original directory, without retaining a copy of the book in memory.
+let append_draft :=
+  | (buf : bytes) (src dst : u32) : u32 -> (
+    let n := checked (transfer (true, src, buf, 0), "read draft");
+    let _ := write_part (dst, buf, 0, n);
+    match n < (size buf) with
+      | true  -> 0
+      | false -> append_draft buf src dst
+  )
+
+let check_selection :=
+  | (dir tool buf request : bytes) (code : u32) (expected : bytes) -> (
+    let file := append_bytes (dir, "selection");
+    let dst := checked (open_file (file, 577, 384), file);
+    let _ := write_part (dst, request, 0, size request);
+    let draft := "docs/book/language-design.html";
+    let src := checked (open_file (draft, 0, 0), draft);
+    let _ := append_draft buf src dst;
+    let _ := checked (host_close src, draft);
+    let _ := checked (host_close dst, file);
+    observe_file (dir, tool, file, code, expected)
+  )
+
+let check_definitions :=
+  | (dir tool buf : bytes) -> (
+    let first := "std\nstd.iter.map\nstd.option.map\n\n";
+    let flat := "let map = std.iter.map\nlet option_map = std.option.map\n";
+    let _ := check_selection dir tool buf first 0 flat;
+    let reverse := "env\nstd.option.map\nstd.iter.map\n\n";
+    let full := "let map = env.std.option.map\nlet iter_map = env.std.iter.map\n";
+    let _ := check_selection dir tool buf reverse 0 full;
+    let ends := "std\nstd.vec.push\nstd.alloc.allocator.allocate\n\n";
+    let last := "let allocate = std.alloc.allocator.allocate\n";
+    let edges := append_bytes ("let push = std.vec.push\n", last);
+    let _ := check_selection dir tool buf ends 0 edges;
+    let _ := check_selection dir tool buf "std\n\n" 0 "";
+    let twice := "std\nstd.iter.map\nstd.iter.map\n\n";
+    let _ := check_selection dir tool buf twice 1 "";
+    let short := "std\nstd.iter.map\nstd.vec.pus\n\n";
+    let _ := check_selection dir tool buf short 1 "";
+    let _ := check_selection dir tool buf "env\nstd.vec.pushx\n\n" 1 "";
+    let _ := observe (dir, tool, "bad\n\n", 1, "");
+    let _ := observe (dir, tool, "std\nstd.io.read_exact\n", 1, "");
+    observe (dir, tool, append_bytes ("std\n", alloc 64), 1, "")
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let _ := select_output 2;
+    let dir := append_bytes (path_arg 2, "/");
+    let buf := alloc 65536;
+    let (aliases, tool) := import_tools dir buf;
+    let _ := observe (dir, aliases, "", 0, "K");
+    check_definitions dir tool buf
+  )

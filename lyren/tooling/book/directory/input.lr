@@ -3,6 +3,8 @@
 // the three strings, which borrow their bytes from the original arena.
 let std_item := new (u32, u32, bool, bool, u32, u32)
 
+let row_width := 84
+
 let flag :=
   | (b : bytes) (p : u32) -> match kind (b, p) with
     | 116 -> true
@@ -23,7 +25,7 @@ let section_number :=
 let entry_at :=
   | (b : bytes) (row : u32) -> (
     let _ := require ((kind (b, row)) == 91);
-    let _ := require ((following (b, row)) == (row + 84));
+    let _ := require ((following (b, row)) == (row + row_width));
     let experimental := flag b (row + 36);
     let unsafe := flag b (row + 48);
     let example := section_number b (row + 72);
@@ -106,12 +108,23 @@ let check_reference :=
       )
   )
 
-let before :=
-  | (b : bytes) (i end j stop : u32) : bool -> match true with
-    | _ when j == stop -> false
-    | _ when i == end -> true
-    | _ when (get (b, i)) == (get (b, j)) -> before b (i + 1) end (j + 1) stop
-    | _ -> (get (b, i)) < (get (b, j))
+// Binary search in the picker shares the validator's ordering, including
+// a shorter path that is a prefix of another.
+let path_order := (
+  | earlier
+  | same_path
+  | later
+)
+
+let compare_paths :=
+  | (a b : bytes) (i end j stop : u32) : path_order -> match true with
+    | _ when i == end -> match j == stop with
+      | true  -> same_path
+      | false -> earlier
+    | _ when j == stop -> later
+    | _ when (get (a, i)) < (get (b, j)) -> earlier
+    | _ when (get (b, j)) < (get (a, i)) -> later
+    | _ -> compare_paths a b (i + 1) end (j + 1) stop
 
 let check_entries :=
   | (b base : bytes) (row end previous : u32) : u32 -> match row == end with
@@ -127,7 +140,10 @@ let check_entries :=
           let j := string_start b path;
           let last := i + (length (b, previous));
           let stop := j + (length (b, path));
-          require (before b i last j stop)
+          match compare_paths b b i last j stop with
+            | earlier   -> 0
+            | same_path -> write 256
+            | later     -> write 256
         );
       check_entries b base (following (b, row)) end path
     )
@@ -142,7 +158,7 @@ let read_directory :=
     let _ := require ((kind (b, root)) == 91);
     let first := root + 12;
     let end := following (b, root);
-    let _ := require ((end - first) == (count * 84));
+    let _ := require ((end - first) == (count * row_width));
     let base := "https://doc.rust-lang.org/1.100.1/std/";
     let _ := check_entries b base first end 0;
     directory (b, first, end)
