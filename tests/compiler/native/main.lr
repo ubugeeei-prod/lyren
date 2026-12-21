@@ -1,0 +1,71 @@
+// Each child inherits the small parent arena. Reap it before reusing any
+// scratch file. Long byte comparisons get separate instruction budgets.
+let phase : (bytes, bytes, u32) -> u32 =
+  | (dir, seed, i) -> match i with
+    | 0 -> (
+      let _ = inspect (path_arg 0);
+      bootstrap (dir, seed)
+    )
+    | 1 -> generation (dir, bytes "1", bytes "2")
+    | 2 -> generation (dir, bytes "2", bytes "3")
+    | 3 -> direct_tools dir
+    | 4 -> direct_again dir
+    | 5 -> checker_again dir
+    | 6 -> examples dir
+    | 7 -> diagnostics dir
+    | 8 -> source_limit dir
+    | 9 -> raw_cases (dir, seed, 0)
+    | 10 -> decimal_cases (dir, seed, 0)
+    | 11 -> invalid_cases (dir, seed, 0)
+    | 12 -> (
+      let source = append_bytes (dir, bytes "slots.lr");
+      let generator = compile (dir, source, bytes "slots");
+      slot_cases (dir, seed, generator, 0)
+    )
+    | 13 -> (
+      let source = bytes "lyren/compiler/backends/native/darwin_cases.lr";
+      let generator = compile (dir, source, bytes "records");
+      record_cases (dir, seed, generator, 65)
+    )
+    | _ -> (
+      let source = append_bytes (dir, bytes "frames.lr");
+      let generator = compile (dir, source, bytes "frames");
+      frame_cases (dir, generator, bytes "SCNFPXYZ", 0)
+    )
+
+let phase_result : (process_result, u32) -> u32 =
+  | (result, i) -> match result with
+    | exited n -> match n with
+      | 0 -> 0
+      | _ -> unexpected (bytes "failed phase ", alloc 0, i)
+    | signaled sig -> unexpected (bytes "phase signal ", alloc 0, sig)
+    | failed n -> unexpected (bytes "phase errno ", alloc 0, n)
+
+let phases : (bytes, bytes, u32) -> u32 =
+  | (dir, seed, i) -> match i == 15 with
+    | true -> (
+      let success = bytes "native compiler replay passed\n";
+      let n = transfer (false, 1, success, 0);
+      require (n == (size success), bytes "stdout")
+    )
+    | false -> (
+      let pid = host_fork 0;
+      match pid with
+        | 0 -> (
+          let _ = phase (dir, seed, i);
+          process_exit 0
+        )
+        | _ -> (
+          let _ = phase_result (wait_process pid, i);
+          phases (dir, seed, i + 1)
+        )
+    )
+
+let main : u32 -> u32 =
+  | _ -> (
+    let _ = select_output 2;
+    let _ = require ((argc 0) == 3, bytes "usage: native-replay LOWER0 DIR");
+    let seed = path_arg 1;
+    let dir = append_bytes (path_arg 2, bytes "/");
+    phases (dir, seed, 0)
+  )
