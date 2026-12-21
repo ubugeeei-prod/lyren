@@ -88,6 +88,8 @@ occurrences and every run must restore the original arena cursor.
 | 29 | Replace a constant function by identity | 1, E38@4 and LF |
 | 30 | Substitute a function into the head of an application | 0, K |
 | 31 | Lose a level variable before applying its binder to zero | 1, E38@4 and LF |
+| 32 | Select the wrong remaining parameter | 1, E38@4 and LF |
+| 33 | Reuse a binder identity under a pending substitution | 0, K |
 
 The rechecker reconstructs types from binder identities and domains. It
 shares the arena representation, natural numbers, substitution and
