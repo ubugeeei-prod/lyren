@@ -1,0 +1,218 @@
+// This adapter recognizes source syntax. A case ID never selects a result.
+let unsupported : u32 -> u32 =
+  | _ -> emit "{\"status\":\"unsupported\"}\n"
+
+let answer :=
+  | true  : u32 -> emit "{\"status\":\"accepted\"}\n"
+  | false : u32 -> emit "{\"status\":\"rejected\"}\n"
+
+let invert :=
+  | true  : bool -> false
+  | false : bool -> true
+
+let value_start : u32 -> u32 =
+  | _ -> emit "{\"status\":\"accepted\",\"value\":\""
+
+let value_end : u32 -> u32 =
+  | _ -> emit "\"}\n"
+
+let hex_bytes : (bytes, u32, u32) -> u32 =
+  | (b, i, end) -> match i == end with
+    | true -> value_end 0
+    | false -> (
+      let x = get (b, i);
+      let _ = hex_out (x / 16);
+      let _ = hex_out (x % 16);
+      hex_bytes (b, i + 1, end)
+    )
+
+let hexadecimal : (bytes, u32) -> u32 =
+  | (b, n) -> (
+    let _ = emit "{\"status\":\"accepted\",\"hex\":\"";
+    hex_bytes (b, 0, n)
+  )
+
+let starts : (bytes, u32, bytes) -> bool =
+  | (s, i, pattern) -> match (size s) < (i + (size pattern)) with
+    | true  -> false
+    | false -> equal (s, i, pattern, 0, size pattern)
+
+let ends : (bytes, u32, bytes) -> bool =
+  | (s, i, pattern) -> match (i + (size pattern)) == ((size s) - 1) with
+    | true  -> starts (s, i, pattern)
+    | false -> false
+
+let hex_number : (bytes, u32, u32) -> (u32, u32) =
+  | (s, i, n) -> (
+    let x = get (s, i);
+    let digit = match true with
+      | _ when (x - 48) < 10 -> x - 48
+      | _ when (x - 97) < 6  -> x - 87
+      | _ -> 16;
+    match true with
+      | _ when digit == 16 -> (i, n)
+      | _ when 1114111 < n -> hex_number (s, i + 1, n)
+      | _ -> hex_number (s, i + 1, (16 * n) + digit)
+  )
+
+let byte_escape : (bytes, u32, bool) -> u32 =
+  | (s, i, text) -> (
+    let (end, x) = hex_number (s, i, 0);
+    match true with
+      | _ when (end - i) < 2 -> unsupported 0
+      | _ when 2 < (end - i) -> unsupported 0
+      | _ when ends (s, end, "\"") -> match text with
+        | true -> answer (x < 128)
+        | false -> (
+          let b = alloc 1;
+          let _ = put (b, 0, x);
+          hexadecimal (b, 1)
+        )
+      | _ -> unsupported 0
+  )
+
+let scalar_escape : (bytes, u32) -> u32 =
+  | (s, i) -> (
+    let (end, x) = hex_number (s, i, 0);
+    match true with
+      | _ when end == i -> unsupported 0
+      | _ when ends (s, end, "}\"") -> match true with
+        | _ when 1114111 < x -> answer false
+        | _ when (x - 55296) < 2048 -> answer false
+        | _ -> (
+          let b = alloc 4;
+          hexadecimal (b, encode (b, 0, x))
+        )
+      | _ -> unsupported 0
+  )
+
+let increment_byte : bytes -> u32 =
+  | s -> (
+    let end = scan_digits (s, 4);
+    let n = magnitude (s, 4, end, 0);
+    match true with
+      | _ when end == 4 -> unsupported 0
+      | _ when ends (s, end, ") + 1") -> match n < 256 with
+        | false -> answer false
+        | true -> (
+          let _ = value_start 0;
+          let _ = decimal ((n + 1) % 256);
+          value_end 0
+        )
+      | _ -> unsupported 0
+  )
+
+let int_width :=
+  | 8   -> true
+  | 16  -> true
+  | 32  -> true
+  | 64  -> true
+  | 128 -> true
+  | _   -> false
+
+let range_check : (bytes, u32, bool, u32) -> u32 =
+  | (s, i, signed, width) -> (
+    let first = skip_minus (s, i);
+    let end = scan_digits (s, first);
+    match true with
+      | _ when first == end -> unsupported 0
+      | _ when end == ((size s) - 1) -> (
+        let a = alloc ((end - first) + 40);
+        let _ = unpack_decimal (s, first, end, a, 40);
+        answer (in_range (a, signed, first == (i + 1), width))
+      )
+      | _ -> unsupported 0
+  )
+
+let integer_literal : bytes -> u32 =
+  | s -> (
+    let end = scan_digits (s, 9);
+    let width = magnitude (s, 9, end, 0);
+    match true with
+      | _ when (get (s, 9)) == 48 -> unsupported 0
+      | _ when int_width width -> match starts (s, end, " = ") with
+        | false -> unsupported 0
+        | true  -> range_check (s, end + 3, (get (s, 8)) == 105, width)
+      | _ -> unsupported 0
+  )
+
+let second_operand : (bytes, u32, u32, u32, u32) -> u32 =
+  | (s, op, base, first, end) -> (
+    let next = skip_minus (s, end + 3);
+    let last = scan_digits (s, next);
+    match true with
+      | _ when next == last -> unsupported 0
+      | _ when ends (s, last, ")") -> (
+        let n = size s;
+        let q = alloc n;
+        let d = alloc n;
+        let _ = unpack_decimal (s, first, end, q, n - (end - first));
+        let _ = unpack_decimal (s, next, last, d, n - (last - next));
+        signed_division (op, q, d, base < first, (end + 3) < next)
+      )
+      | _ -> unsupported 0
+  )
+
+let division : (bytes, u32, u32) -> u32 =
+  | (s, op, base) -> (
+    let first = skip_minus (s, base);
+    let end = scan_digits (s, first);
+    match true with
+      | _ when first == end -> unsupported 0
+      | _ when starts (s, end, ") (") -> second_operand (s, op, base, first, end)
+      | _ -> unsupported 0
+  )
+
+let scale_at : (bytes, u32) -> (u32, u32) =
+  | (s, i) -> match get (s, i) with
+    | 101 -> (
+      let first = skip_minus (s, i + 1);
+      let end = scan_digits (s, first);
+      let n = magnitude (s, first, end, 0);
+      let power = match 9000 < n with
+        | true  -> 9000
+        | false -> n;
+      match true with
+        | _ when first == end -> (i, 0)
+        | _ when first == (i + 1) -> (end, 10000 + power)
+        | _ -> (end, 10000 - power)
+    )
+    | _ -> (i, 10000)
+
+let float_literal : bytes -> u32 =
+  | s -> (
+    let start = skip_minus (s, 6);
+    let whole = scan_digits (s, start);
+    let fraction = match get (s, whole) with
+      | 46 -> whole + 1
+      | _  -> whole;
+    let end = scan_digits (s, fraction);
+    let (stop, scale) = scale_at (s, end);
+    let width = match true with
+      | _ when ends (s, stop, " : f32)") -> 32
+      | _ when ends (s, stop, " : f64)") -> 64
+      | _ -> 0;
+    match true with
+      | _ when start == whole -> unsupported 0
+      | _ when width == 0 -> unsupported 0
+      | _ when whole < fraction -> match fraction == end with
+        | true  -> unsupported 0
+        | false -> decimal_bits (s, start, whole, fraction, end, scale, width)
+      | _ -> decimal_bits (s, start, whole, fraction, end, scale, width)
+  )
+
+// A trailing zero is reserved for scanning. Embedded zeroes are still data.
+let observe : bytes -> u32 =
+  | s -> match true with
+    | _ when starts (s, 0, "(u8 ") -> increment_byte s
+    | _ when starts (s, 0, "bytes \"\\x") -> byte_escape (s, 9, false)
+    | _ when starts (s, 0, "let s : str = \"\\x") -> byte_escape (s, 17, true)
+    | _ when starts (s, 0, "bytes \"\\u{") -> scalar_escape (s, 10)
+    | _ when starts (s, 0, "let n : i") -> integer_literal s
+    | _ when starts (s, 0, "let n : u") -> integer_literal s
+    | _ when starts (s, 0, "quot (") -> division (s, 1, 6)
+    | _ when starts (s, 0, "rem (")  -> division (s, 2, 5)
+    | _ when starts (s, 0, "div (")  -> division (s, 3, 5)
+    | _ when starts (s, 0, "mod (")  -> division (s, 4, 5)
+    | _ when starts (s, 0, "bits (") -> float_literal s
+    | _ -> unsupported 0
