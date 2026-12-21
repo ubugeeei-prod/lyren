@@ -8,19 +8,25 @@ byte, including bad records after Halt.
 
 For a standalone Mac `lr` with argv, files and buffered streams, see the
 [Darwin process linker and replay](../../../cli/native_darwin.md).
-That entry accepts LRP1. The plain lowerer here accepts only B0.
+That entry accepts LRP1 through LRP4. The plain lowerer here accepts only B0.
 
 ## Build and run on Apple silicon
 
-Run from `lyren/compiler/backends/native` with `lr` on PATH. Keep the object and
-program in a private directory. Proceed only after each command succeeds.
+Run from `lyren/compiler/backends/native` with the native `compiler` and
+`lower` from the [Apple silicon handoff](../../../bootstrap/b0/mlir/#apple-silicon).
+Set `tools` to their absolute directory. Proceed only after each command succeeds.
 
 ```
 work=$(mktemp -d /private/tmp/lyren-arm64.XXXXXXXX)
-sdk=$(xcrun --show-sdk-path)
-lr exec darwin_arm64.lr < ../../../../tests/bootstrap/c0/digit.b0 > "$work/digit.o"
+sdk=$(xcrun --sdk macosx --show-sdk-path)
+"$tools/compiler" < darwin_arm64.lr > "$work/lower.b0"
+"$tools/lower" < "$work/lower.b0" > "$work/lower.o"
+/usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
+  -syslibroot "$sdk" -lSystem -o "$work/lower" "$work/lower.o"
+"$work/lower" < ../../../../tests/bootstrap/c0/digit.b0 > "$work/digit.o"
 otool -hrv "$work/digit.o"
-/usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 -syslibroot "$sdk" -lSystem -o "$work/digit" "$work/digit.o"
+/usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
+  -syslibroot "$sdk" -lSystem -o "$work/digit" "$work/digit.o"
 printf 4 | "$work/digit" | od -An -tx1
 ```
 
@@ -78,9 +84,14 @@ unaligned word read.
 B0. For example, run all 20 opcodes with one input byte.
 
 ```
-printf A | lr exec darwin_cases.lr > "$work/a.b0"
-lr exec darwin_arm64.lr < "$work/a.b0" > "$work/a.o"
-/usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 -syslibroot "$sdk" -lSystem -o "$work/a" "$work/a.o"
+"$tools/compiler" < darwin_cases.lr > "$work/cases.b0"
+"$work/lower" < "$work/cases.b0" > "$work/cases.o"
+/usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
+  -syslibroot "$sdk" -lSystem -o "$work/cases" "$work/cases.o"
+printf A | "$work/cases" > "$work/a.b0"
+"$work/lower" < "$work/a.b0" > "$work/a.o"
+/usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
+  -syslibroot "$sdk" -lSystem -o "$work/a" "$work/a.o"
 printf Z | "$work/a" | od -An -tx1
 ```
 
@@ -107,25 +118,26 @@ For S through W, the backend itself must fail and the output must be empty.
 For example, the second command below should fail and the third should print 0.
 
 ```
-printf T | lr exec darwin_cases.lr > "$work/bad.b0"
-lr exec darwin_arm64.lr < "$work/bad.b0" > "$work/bad.o"
+printf T | "$work/cases" > "$work/bad.b0"
+"$work/lower" < "$work/bad.b0" > "$work/bad.o"
 wc -c < "$work/bad.o"
 ```
 
 For a bootstrap check, lower and link `../../../bootstrap/c0/core/compiler.b0` as above.
 Feed `../../examples/example.lr` to the resulting compiler, lower and link its
 B0 output and expect `41 0a`. Then compile `darwin_arm64.lr` with that same
-compiler. Lower its B0 with `lr exec darwin_arm64.lr`, link the object and
+compiler. Lower its B0 with `"$work/lower"`, link the object and
 run the resulting backend on the same B0. Compare the two objects with
 `cmp`. They should be byte-identical.
 
 ### Frame fixtures and local comparison
 
 Append [darwin_frame_cases.lr](darwin_frame_cases.lr) to
-[the ordered core sources](../../../bootstrap/c0/core/) with a blank line between files. Compile the
-joined source with the native compiler above. Lower and link the resulting
-B0 as a generator. Feed the generator one ASCII selector, lower and link
-its stdout, then check the program's stdout and exit status separately.
+[the ordered core sources](../../../bootstrap/c0/core/) with a blank line
+between files. Compile the joined source with the native compiler above.
+Lower and link the resulting B0 as a generator. Feed the generator one
+ASCII selector, lower and link its stdout, then check the program's
+stdout and exit status separately.
 
 | Selector | Output | Exit | Probe |
 | --- | --- | --- | --- |
@@ -143,8 +155,8 @@ Use [slot_cases.lr](slot_cases.lr) the same way with **binary** selectors
 exit 0. The rest produce `58` and exit 1. These include frame and offset
 aliasing, stack peaks, wrapping addition and a Call into the load.
 
-For a comparison, keep the original emitter source and run both sources
-with `lr exec` on the same `compiler.b0`. Build the checker image by
+For a comparison, build each emitter as a native program as above.
+Run both on the same `compiler.b0`. Build the checker image by
 compiling the core sources concatenated with `check_entry.lr`. Lower that
 image and the X fixture with each emitter. Link all objects as above.
 Time only the linked programs with `/usr/bin/time -p`, alternating the

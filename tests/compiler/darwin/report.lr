@@ -1,0 +1,164 @@
+// lint: width=88
+// Link after the real workspace record store. Run with only LYREN_MARK=ok
+// in the environment. /usr/bin/printenv reads just this named variable.
+let environment :=
+  | (inherit : bool) -> (
+    let dst := io_result (host_memfd "capture\x00");
+
+    let pid := io_result (host_fork 0);
+
+    match pid with
+      | 0 -> (
+        let _ := io_result (host_dup (dst, 1));
+
+        let args := "/usr/bin/printenv\x00LYREN_MARK\x00";
+
+        let _ := match inherit with
+          | true  -> host_command args
+          | false -> host_exec args;
+
+        process_exit 127
+      )
+      | _ -> (
+        let status := io_result (host_wait pid);
+
+        let output := read_fd dst;
+
+        match inherit with
+          | true -> (
+            let _ := io_ensure (status == 0, "command failed\n");
+
+            io_ensure (is (output, "ok\n"), "lost environment\n")
+          )
+          | false -> (
+            let _ := io_ensure (status == 256, "unexpected exec status\n");
+
+            io_ensure ((length output) == 0, "leaked environment\n")
+          )
+      )
+  )
+
+// A report can span several transfer windows and outgrow the S0 arena.
+// Doubling retains all earlier records for comparison.
+let grow :=
+  | (h : u32, steps : u32) : u32 -> match steps with
+    | 0 -> h
+    | _ -> grow (append (h, h), steps - 1)
+
+let check_store :=
+  | (_ : u32) -> (
+    let _ := io_ensure ((size (scratch 0)) == 0, "initial scratch\n");
+
+    let _ := initialize_driver 388;
+
+    let unit := literal "A\x00\xffB";
+
+    let large := grow (unit, 19);
+
+    let _ := io_ensure ((length large) == 2097152, "record length\n");
+
+    let window := slice (large, 32767, 32771);
+
+    let _ := io_ensure (is (window, "BA\x00\xff"), "window boundary\n");
+
+    let tail := slice (large, 2097148, 2097152);
+
+    let _ := io_ensure (same (unit, tail), "record tail\n");
+
+    let _ := io_ensure ((size (scratch 0)) == 33172, "scratch length\n");
+
+    let fd := data_fd 0;
+
+    let _ := io_ensure ((host_seek (fd, 1, 0)) == 1, "absolute seek\n");
+
+    io_ensure ((host_seek (fd, 3, 1)) == 4, "relative seek\n")
+  )
+
+let check_cleanup :=
+  | (left : u32) : u32 -> match left with
+    | 0 -> 0
+    | _ -> (
+      let fd := io_result (host_memfd "cycle\x00");
+
+      let _ := io_result (host_close fd);
+
+      check_cleanup (left - 1)
+    )
+
+// With only the standard streams open, tmpfile takes fd 3 and the
+// duplicate becomes fd 4. The child must lose both across exec.
+let check_inheritance :=
+  | (_ : u32) -> (
+    let _ := io_ensure ((data_fd 0) == 4, "record descriptor\n");
+
+    let request := buffer (append (arg 0, literal "\x00child"));
+
+    let pid := io_result (host_fork 0);
+
+    match pid with
+      | 0 -> (
+        let _ := host_exec request;
+
+        process_exit 127
+      )
+      | _ -> io_ensure ((host_wait pid) == 0, "inherited record file\n")
+  )
+
+// With a soft descriptor limit of 16, leave exactly one slot. tmpfile
+// can open it, but fcntl cannot duplicate it. fclose must release it.
+let pressure :=
+  | (remaining : u32) : u32 -> match remaining with
+    | 0 -> (
+      let fd := host_memfd "full\x00";
+
+      let _ := io_ensure (fd == (0 - 24), "expected EMFILE\n");
+
+      let last := io_result (host_open (0, 0, "/dev/null\x00"));
+
+      let (reader, writer) := host_pipe 0;
+
+      let _ := io_ensure (reader == (0 - 24), "pipe failure\n");
+
+      let _ := io_ensure (writer == 0, "spurious writer\n");
+
+      io_result (host_close last)
+    )
+    | _ -> (
+      let fd := io_result (host_open (0, 0, "/dev/null\x00"));
+
+      let _ := pressure (remaining - 1);
+
+      io_result (host_close fd)
+    )
+
+let main :=
+  | (_ : u32) -> match argc 0 with
+    | 1 -> (
+      let _ := check_store 0;
+
+      let _ := check_inheritance 0;
+
+      let _ := environment false;
+
+      let _ := environment true;
+
+      let _ := check_cleanup 64;
+
+      io_result (host_close (data_fd 0))
+    )
+    | 2 when arg_is (1, "child") -> (
+      let _ := io_ensure ((host_close 3) == (0 - 9), "tmpfile leak\n");
+
+      io_ensure ((host_close 4) == (0 - 9), "record leak\n")
+    )
+    | 2 when arg_is (1, "pressure") -> pressure 12
+    | 2 when arg_is (1, "overflow") -> (
+      let fd := io_result (host_memfd "limit\x00");
+
+      let _ := host_seek (fd, 2147483648, 0);
+
+      process_exit 2
+    )
+    | 2 when arg_is (1, "command") -> host_command "/dev/null/absent\x00"
+    | 2 when arg_is (1, "name")    -> host_memfd "unterminated"
+    | _ -> process_exit 2
