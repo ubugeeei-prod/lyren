@@ -22,3 +22,34 @@ The server publishes up to 200 lint findings per snapshot.
 
 Run the stdio and document tests from src/build with
 `rustc --edition 2021 -O --test lr.rs -o /tmp/lr-tests && /tmp/lr-tests lsp::`.
+
+## Bootstrap interface
+
+Within a frame the B0 router accepts at most 256 KiB of JSON, 20,000
+records and 64 levels of nesting. A snapshot holds at most 128 KiB of
+UTF-8 text. An edit batch exceeding that bound leaves the snapshot
+unchanged. These limits keep the parser and two edit buffers in 1 MiB.
+
+The host compiles two S0 units, joining files with newlines.
+
+* common.lr + json.lr + server.lr handles JSON-RPC, lifecycle, document
+  versions and incremental edits.
+* common.lr + render.lr maps tool output to diagnostics or formatting edits.
+
+A packet is a little-endian u32 byte count followed by that many bytes.
+The router receives a state byte, phase byte and JSON packet. Phase 0
+starts a request. A reply of 5 plus a URI asks the host to replay the
+request with phase 1 and an extra snapshot packet. An absent snapshot
+is empty. A stored snapshot starts with the four-byte document version.
+Phase 255 asks for a parse-error response.
+
+Empty replies require no action. Replies starting with 0, 1 or 2 set
+the lifecycle state and carry a response. Operations 3 and 4 exit after
+or before shutdown. Operations 6–8 carry new snapshots and select the S0
+checker, config checker or lint alone. Operation 9 drops the snapshot.
+Operation 10 requests formatting and carries a JSON-encoded request ID.
+
+The renderer receives the operation byte and packets for URI or ID,
+snapshot and tool output. Operations 6–8 also carry a lint packet.
+Operation 11 reports formatter failure. The renderer returns JSON bytes
+ready for framing.

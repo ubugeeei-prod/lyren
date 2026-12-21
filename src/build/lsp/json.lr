@@ -1,0 +1,289 @@
+// Decode JSON strings in place. Each 12-byte record contains its source
+// offset, decoded size and a link past its entire subtree. Zero means absent.
+// Input [1,262145), records [270000,510000), snapshots [520000,782144).
+let spaces : (bytes, u32) -> u32 =
+  | (b, p) -> match get (b, p) with
+    | 9 -> spaces (b, p + 1)
+    | 10 -> spaces (b, p + 1)
+    | 13 -> spaces (b, p + 1)
+    | 32 -> spaces (b, p + 1)
+    | _ -> p
+
+let hex : (bytes, u32) -> u32 =
+  | (b, p) -> (
+    let x = get (b, p);
+    match x with
+      | _ when (x - 48) < 10 -> x - 48
+      | _ when (x - 65) < 6 -> x - 55
+      | _ when (x - 97) < 6 -> x - 87
+      | _ -> write 256
+  )
+
+let hex_word : (bytes, u32) -> u32 =
+  | (b, p) -> (
+    let hi = ((hex (b, p)) * 16) + (hex (b, p + 1));
+    let lo = ((hex (b, p + 2)) * 16) + (hex (b, p + 3));
+    (hi * 256) + lo
+  )
+
+let continuation : (bytes, u32, u32) -> u32 =
+  | (b, p, x) -> put (b, p, 128 + (x % 64))
+
+let encode : (bytes, u32, u32) -> u32 =
+  | (b, p, x) -> match true with
+    | _ when x < 128 -> (let a = put (b, p, x); p + 1)
+    | _ when x < 2048 -> (
+      let a = put (b, p, 192 + (x / 64));
+      let c = continuation (b, p + 1, x);
+      p + 2
+    )
+    | _ when x < 65536 -> (
+      let a = put (b, p, 224 + (x / 4096));
+      let c = continuation (b, p + 1, x / 64);
+      let d = continuation (b, p + 2, x);
+      p + 3
+    )
+    | _ -> (
+      let a = put (b, p, 240 + (x / 262144));
+      let c = continuation (b, p + 1, x / 4096);
+      let d = continuation (b, p + 2, x / 64);
+      let e = continuation (b, p + 3, x);
+      p + 4
+    )
+
+let escape_byte : u32 -> u32 =
+  | x -> match x with
+    | 34 -> x
+    | 47 -> x
+    | 92 -> x
+    | 98 -> 8
+    | 102 -> 12
+    | 110 -> 10
+    | 114 -> 13
+    | 116 -> 9
+    | _ -> write 256
+
+let unicode : (bytes, u32, u32) -> (u32, u32) =
+  | (b, p, dst) -> (
+    let hi = hex_word (b, p);
+    match (hi - 55296) < 2048 with
+      | false -> (p + 4, encode (b, dst, hi))
+      | true -> (
+        let leader = require (hi < 56320);
+        let slash = require ((get (b, p + 4)) == 92);
+        let u = require ((get (b, p + 5)) == 117);
+        let lo = hex_word (b, p + 6);
+        let valid = require ((lo - 56320) < 1024);
+        let scalar = (65536 + ((hi - 55296) * 1024)) + (lo - 56320);
+        (p + 10, encode (b, dst, scalar))
+      )
+  )
+
+let string_bytes : (bytes, u32, u32) -> (u32, u32) =
+  | (b, p, dst) -> (
+    let x = get (b, p);
+    match x with
+      | 34 -> (p + 1, dst)
+      | 92 -> match get (b, p + 1) with
+        | 117 -> string_bytes (b, unicode (b, p + 2, dst))
+        | _ -> (
+          let code = escape_byte (get (b, p + 1));
+          let saved = put (b, dst, code);
+          string_bytes (b, p + 2, dst + 1)
+        )
+      | _ -> (
+        let valid = require (31 < x);
+        let saved = put (b, dst, x);
+        string_bytes (b, p + 1, dst + 1)
+      )
+  )
+
+let end_digits : (bytes, u32) -> u32 =
+  | (b, p) -> match ((get (b, p)) - 48) < 10 with
+    | true -> end_digits (b, p + 1)
+    | false -> p
+
+let digits : (bytes, u32) -> u32 =
+  | (b, p) -> (
+    let end = end_digits (b, p);
+    let present = require (p < end);
+    end
+  )
+
+let exponent : (bytes, u32) -> u32 =
+  | (b, p) -> match get (b, p) with
+    | 43 -> digits (b, p + 1)
+    | 45 -> digits (b, p + 1)
+    | _ -> digits (b, p)
+
+let number : (bytes, u32) -> u32 =
+  | (b, p) -> (
+    let start = match get (b, p) with
+      | 45 -> p + 1
+      | _ -> p;
+    let whole = match get (b, start) with
+      | 48 -> start + 1
+      | _ -> digits (b, start);
+    let part = match get (b, whole) with
+      | 46 -> digits (b, whole + 1)
+      | _ -> whole;
+    match get (b, part) with
+      | 101 -> exponent (b, part + 1)
+      | 69 -> exponent (b, part + 1)
+      | _ -> part
+  )
+
+let literal : (bytes, u32, bytes) -> u32 =
+  | (b, p, s) -> (
+    let valid = require (equal (b, p, s, 0, size s));
+    p + (size s)
+  )
+
+let start_at : (bytes, u32) -> u32 =
+  | (b, item) -> word (b, item)
+
+let length : (bytes, u32) -> u32 =
+  | (b, item) -> word (b, item + 4)
+
+let following : (bytes, u32) -> u32 =
+  | (b, item) -> word (b, item + 8)
+
+let kind : (bytes, u32) -> u32 =
+  | (b, item) -> match item with
+    | 0 -> 0
+    | _ -> get (b, start_at (b, item))
+
+let register : (bytes, u32, u32) -> u32 =
+  | (b, item, p) -> (
+    let room = require (item < 510000);
+    save (b, item, p)
+  )
+
+let finish : (bytes, u32, u32, u32, u32) -> u32 =
+  | (b, item, next, end, n) -> (
+    let link = save (b, item + 8, next);
+    let stored = save (b, item + 4, n);
+    end
+  )
+
+let finish_string : (bytes, u32, u32, u32, u32) -> u32 =
+  | (b, item, p, end, dst) -> finish (b, item, item + 12, end, dst - (p + 1))
+
+let decode_string : (bytes, u32, u32) -> u32 =
+  | (b, item, p) -> finish_string (b, item, p, string_bytes (b, p + 1, p + 1))
+
+let same_key : (bytes, u32, u32) -> bool =
+  | (b, left, right) -> (
+    let n = length (b, left);
+    match n == (length (b, right)) with
+      | true -> equal (b, (start_at (b, left)) + 1, b, (start_at (b, right)) + 1, n)
+      | false -> false
+  )
+
+let unique : (bytes, u32, u32) -> u32 =
+  | (b, first, key) -> match first == key with
+    | true -> 0
+    | false -> match same_key (b, first, key) with
+      | true -> write 256
+      | false -> unique (b, following (b, first + 12), key)
+
+let member : (bytes, u32, u32, u32, u32) -> u32 =
+  | (b, group, item, p, depth) -> (
+    let quote_mark = require ((get (b, p)) == 34);
+    let key = register (b, item, p);
+    let end = decode_string (b, item, p);
+    let once = unique (b, group + 12, item);
+    let colon = spaces (b, end);
+    let colon_ok = require ((get (b, colon)) == 58);
+    parse (b, item + 12, spaces (b, colon + 1), depth)
+  )
+
+let children : (bytes, u32, u32, u32, u32, u32) -> u32 =
+  | (b, group, item, p, depth, closing) -> match (get (b, p)) == closing with
+    | true -> (
+      let empty = require ((group + 12) == item);
+      finish (b, group, item, p + 1, 0)
+    )
+    | false -> (
+      let end = match closing with
+        | 125 -> member (b, group, item, p, depth)
+        | _ -> parse (b, item, p, depth);
+      let last = match closing with
+        | 125 -> item + 12
+        | _ -> item;
+      let next = following (b, last);
+      let sep = spaces (b, end);
+      match (get (b, sep)) == closing with
+        | true -> finish (b, group, next, sep + 1, 0)
+        | false -> (
+          let comma = require ((get (b, sep)) == 44);
+          children (b, group, next, spaces (b, sep + 1), depth, closing)
+        )
+    )
+
+let parse : (bytes, u32, u32, u32) -> u32 =
+  | (b, item, p, depth) -> (
+    let limit = require (depth < 65);
+    let saved = register (b, item, p);
+    let x = get (b, p);
+    match x with
+      | 34 -> decode_string (b, item, p)
+      | 123 -> children (b, item, item + 12, spaces (b, p + 1), depth + 1, 125)
+      | 91 -> children (b, item, item + 12, spaces (b, p + 1), depth + 1, 93)
+      | _ -> (
+        let end = match x with
+          | 116 -> literal (b, p, bytes "true")
+          | 102 -> literal (b, p, bytes "false")
+          | 110 -> literal (b, p, bytes "null")
+          | _ -> number (b, p);
+        finish (b, item, item + 12, end, end - p)
+      )
+  )
+
+let json : (bytes, u32) -> u32 =
+  | (b, n) -> (
+    let end = parse (b, 270000, spaces (b, 1), 0);
+    let complete = require ((spaces (b, end)) == (n + 1));
+    270000
+  )
+
+let matches : (bytes, u32, bytes) -> bool =
+  | (b, item, s) -> match kind (b, item) with
+    | 34 -> match (length (b, item)) == (size s) with
+      | true -> equal (b, (start_at (b, item)) + 1, s, 0, size s)
+      | false -> false
+    | _ -> false
+
+let lookup : (bytes, u32, u32, bytes) -> u32 =
+  | (b, i, end, s) -> match i == end with
+    | true -> 0
+    | false -> match matches (b, i, s) with
+      | true -> i + 12
+      | false -> lookup (b, following (b, i + 12), end, s)
+
+let field : (bytes, u32, bytes) -> u32 =
+  | (b, item, s) -> match kind (b, item) with
+    | 123 -> lookup (b, item + 12, following (b, item), s)
+    | _ -> 0
+
+let integer_tail : (bytes, u32, u32, u32, u32) -> u32 =
+  | (b, p, end, n, limit) -> match p == end with
+    | true -> n
+    | false -> (
+      let d = (get (b, p)) - 48;
+      let digit = require (d < 10);
+      let valid = match n == 214748364 with
+        | true -> require (d < limit)
+        | false -> require (n < 214748364);
+      integer_tail (b, p + 1, end, (n * 10) + d, limit)
+    )
+
+let integer : (bytes, u32) -> u32 =
+  | (b, item) -> (
+    let p = start_at (b, item);
+    let end = p + (length (b, item));
+    match kind (b, item) with
+      | 45 -> 0 - (integer_tail (b, p + 1, end, 0, 9))
+      | _ when ((get (b, p)) - 48) < 10 -> integer_tail (b, p, end, 0, 8)
+      | _ -> write 256
+  )
