@@ -119,19 +119,20 @@ let compile : (u32, u32, u32) -> u32 =
     | _ -> fail (bytes "No emitter for this profile.\n")
 
 let build : (u32, u32, u32, u32) -> u32 =
-  | (dir, graph, target, profile) -> (
-    let plan = target_plan (graph, target, profile);
+  | (dir, plan, target, profile) -> (
     let b = buffer plan;
     let mode = get (b, 0);
     let path = artifact (dir, target, profile, output_mode mode);
     let end = line_end (b, 0);
     let first = end + 1;
-    let data = match get (b, first) with
-      | 0 -> (
-        let request = api_sources (b, plan, first + 1, dir, slice (plan, 0, 1));
-        execute (bytes "interfaces", request)
-      )
-      | _ -> sources (b, plan, first, dir, 0);
+    // Key the exact length-framed linker input, before aliases are erased.
+    // A hit therefore covers file boundaries, direct edges and visibility.
+    let linker = match get (b, first) with
+      | 0 -> tool (bytes "interfaces")
+      | _ -> 0;
+    let data = match linker with
+      | 0 -> sources (b, plan, first, dir, 0)
+      | _ -> api_sources (b, plan, first + 1, dir, slice (plan, 0, 1));
     let stamp = append (path, literal (bytes ".key"));
     let old = optional path;
     let emitter = match mode with
@@ -142,13 +143,17 @@ let build : (u32, u32, u32, u32) -> u32 =
       | 73 -> tool (bytes "llvm")
       | 69 -> tool (bytes "build")
       | _ -> 0;
-    let driver = digest (tool (bytes "c0"), emitter, 0);
+    let compiler = tool (bytes "c0");
+    let driver = digest (compiler, emitter, linker);
+    let drop_compiler = free compiler;
+    let drop_emitter = free emitter;
     let key = digest (driver, plan, data);
     let before = digest (key, old, 0);
     let external = (mode - 50) < 2;
-    let cached = match external with
-      | true -> false
-      | false -> same (optional stamp, before);
+    let cached = match true with
+      | _ when external -> false
+      | _ when old == 0 -> false
+      | _ -> same (optional stamp, before);
     let image = match cached with
       | true -> (
         let verified = match end with
@@ -157,7 +162,14 @@ let build : (u32, u32, u32, u32) -> u32 =
         old
       )
       | false -> (
-        let core = compile (mode, data, target);
+        let discarded = free old;
+        let input = match linker with
+          | 0 -> data
+          | _ -> eval (linker, data);
+        let core = compile (mode, input, target);
+        let linked = match linker with
+          | 0 -> 0
+          | _ -> free input;
         let result = match external with
           | true -> component (dir, mode, core)
           | false -> core;
@@ -172,6 +184,7 @@ let build : (u32, u32, u32, u32) -> u32 =
         result
       );
     let released = free data;
+    let drop_linker = free linker;
     let status = report_build (path, length image, cached);
     image
   )
@@ -191,17 +204,24 @@ let label : u32 -> bool =
   | h -> (host (22, h, 0, 0)) == 47
 
 let test : (u32, u32, u32) -> u32 =
-  | (dir, graph, target) -> match label target with
+  | (dir, plan, target) -> match label target with
     | true -> (
-      let image = build (dir, graph, target, literal (bytes "dev"));
+      let image = build (dir, plan, target, literal (bytes "dev"));
       out (eval (image, 0))
     )
     | false -> suite (join (dir, target))
 
 let lint_one : u32 -> u32 =
   | path -> (
-    let data = file path;
-    let report = execute (bytes "lint", data);
+    let image = tool (bytes "lint");
+    let count = lint_source (image, path, file path);
+    let released = free image;
+    count
+  )
+
+let lint_source : (u32, u32, u32) -> u32 =
+  | (image, path, data) -> (
+    let report = eval (image, data);
     let count = match length report with
       | 0 -> 0
       | _ -> (let shown = diagnostic (path, data, report); 1);
@@ -222,9 +242,36 @@ let member_dir : (bytes, u32, u32, u32) -> u32 =
       | false -> member_dir (b, graph, (line_end (b, i)) + 1, id)
   )
 
-let lint_graph : (bytes, u32, u32, u32, u32, u32) -> u32 =
-  | (b, graph, i, dir, base, errors) -> match get (b, i) with
-    | 0 -> lint_status errors
+// Only a fully clean task publishes keys. Always reopen every source,
+// including manifests, and check the bytes passed to the linter itself.
+// Direct lint commands remain independent of the workspace cache.
+let lint_workspace : (u32, u32, bool) -> u32 =
+  | (dir, graph, task) -> (
+    let stamp = literal (bytes ".work/lint.key");
+    let old = match task with
+      | true -> host (39, dir, stamp, 0)
+      | false -> 0;
+    let image = tool (bytes "lint");
+    let keys = lint_graph (buffer graph, graph, 0, dir, 0, 0, image, old, 0);
+    let released = free image;
+    match task with
+      | false -> 0
+      | true -> match same (old, keys) with
+        | true -> 0
+        | false -> host (39, dir, stamp, keys)
+  )
+
+let lint_hit : (u32, u32, u32) -> bool =
+  | (old, start, key) -> (
+    let end = start + (length key);
+    match (length old) < end with
+      | true -> false
+      | false -> same (slice (old, start, end), key)
+  )
+
+let lint_graph : (bytes, u32, u32, u32, u32, u32, u32, u32, u32) -> u32 =
+  | (b, graph, i, dir, base, errors, image, old, keys) -> match get (b, i) with
+    | 0 -> (let valid = lint_status errors; keys)
     | _ -> (
       let tag = column (b, graph, i);
       let first = (stop (b, i)) + 1;
@@ -240,10 +287,18 @@ let lint_graph : (bytes, u32, u32, u32, u32, u32) -> u32 =
         | _ when is (tag, bytes "suite") -> target_path (b, graph, first, here)
         | _ when is (tag, bytes "library") -> target_path (b, graph, first, here)
         | _ -> 0;
-      let count = match path with
-        | 0 -> errors
-        | _ -> errors + (lint_one path);
-      lint_graph (b, graph, next, dir, here, count)
+      match path with
+        | 0 -> lint_graph (b, graph, next, dir, here, errors, image, old, keys)
+        | _ -> (
+          let data = file path;
+          let key = digest (image, path, data);
+          let count = match lint_hit (old, length keys, key) with
+            | true -> (let done = free data; errors)
+            | false -> errors + (lint_source (image, path, data));
+          let updated = append (keys, key);
+          let released = free keys;
+          lint_graph (b, graph, next, dir, here, count, image, old, updated)
+        )
     )
 
 let target_path : (bytes, u32, u32, u32) -> u32 =

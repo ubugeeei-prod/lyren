@@ -163,6 +163,7 @@ let define : (bytes, u32, u32, u32) -> u32 =
   | (b, p, i, kind) -> (
     let slot = symbol (b, i);
     let unique = require ((load (b, slot)) == 0);
+    let count = store (b, 399993, (load (b, 399993)) + 1);
     let spelling = store (b, slot, i);
     let owner = store (b, slot + 3, p);
     let entry = match (finish (b, i)) - i with
@@ -296,7 +297,9 @@ let names : (bytes, u32, u32, u32) -> u32 =
 
 let render_name : (bytes, u32, u32, u32) -> u32 =
   | (b, public, impl, mode) -> match mode with
-    | 0 -> 0
+    | 0 -> match equal (b, public, impl) with
+      | true -> 0
+      | false -> put (b, 399996, 1)
     | _ -> (
       let rendered = match mode with
         | 1 -> emit_name (b, public)
@@ -329,14 +332,21 @@ let rewrite : (bytes, u32, u32, u32) -> u32 =
       | _ -> rewrite (b, p, i + 1, previous)
   )
 
-let units : (bytes, u32) -> u32 =
-  | (b, p) -> match p with
+let verbatim : (bytes, u32) -> u32 =
+  | (b, i) -> match get (b, i) with
+    | 0 -> 0
+    | _ -> (let x = write (get (b, i)); verbatim (b, i + 1))
+
+let units : (bytes, u32, bool) -> u32 =
+  | (b, p, plain) -> match p with
     | 0 -> 0
     | _ -> (
       let start = load (b, p + 9);
       let lf = write 10;
-      let source = rewrite (b, p, start, start);
-      units (b, load (b, p))
+      let source = match plain with
+        | true -> verbatim (b, start)
+        | false -> rewrite (b, p, start, start);
+      units (b, load (b, p), plain)
     )
 
 let main : u32 -> u32 =
@@ -346,7 +356,10 @@ let main : u32 -> u32 =
     let root = ingest (b, 12, 0);
     let valid = require (0 < root);
     let indexed = declarations (b, 12);
-    let checked = verify_units (b, 12);
+    let plain = check_exports (b, 12);
+    let checked = match plain with
+      | true -> 0
+      | false -> verify_units (b, 12);
     let entry = match mode with
       | 84 -> 0
       | 76 -> 0
@@ -358,7 +371,7 @@ let main : u32 -> u32 =
         names (b, root, fields, 2)
       )
       | _ -> 0;
-    units (b, 12)
+    units (b, 12, plain)
   )
 
 // Local aliases must name this target's own functions. Re-exports must
@@ -378,13 +391,30 @@ let mark_entry : (bytes, u32, u32) -> u32 =
       | false -> 0
     | _ -> 0
 
+// Within one package all definitions are visible and unique. If every
+// public spelling resolves to itself, no import can change or conflict
+// with a token. Still check all exports, and retain the probe limit when
+// the symbol table is full. Bytes 399993..399995 count definitions and
+// 399996 records any alias or package boundary.
+let check_exports : (bytes, u32) -> bool =
+  | (b, p) -> match p with
+    | 0 -> match get (b, 399996) with
+      | 0 -> (load (b, 399993)) < 8192
+      | _ -> false
+    | _ -> (
+      let valid = names (b, p, load (b, p + 6), 0);
+      let boundary = match (load (b, p + 3)) == (load (b, 15)) with
+        | true -> 0
+        | false -> put (b, 399996, 1);
+      check_exports (b, load (b, p))
+    )
+
 // Resolve everything before the first output byte so diagnostics cannot
 // include partial source. A zero previous offset suppresses emission.
 let verify_units : (bytes, u32) -> u32 =
   | (b, p) -> match p with
     | 0 -> 0
     | _ -> (
-      let valid = names (b, p, load (b, p + 6), 0);
       let checked = rewrite (b, p, load (b, p + 9), 0);
       verify_units (b, load (b, p))
     )

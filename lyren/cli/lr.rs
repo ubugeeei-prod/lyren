@@ -543,6 +543,24 @@ impl Host {
                 return Ok(0);
             }
             33 => env::current_exe()?.into_os_string().into_encoded_bytes(),
+            // Optional workspace data. An unreadable or read-only cache
+            // must not prevent a task from running in a clean checkout.
+            39 => {
+                let Ok(file) = safe_join(path(x)?, text(y)?) else {
+                    return Ok(0);
+                };
+                if file.exists() && !file.is_file() {
+                    return Ok(0);
+                }
+                if z != 0 {
+                    let _ = save(&file, get(z)?, false);
+                    return Ok(0);
+                }
+                match fs::read(file) {
+                    Ok(bytes) => bytes,
+                    Err(_) => return Ok(0),
+                }
+            }
             #[cfg(any(lr_resources, lr_wasi_tests))]
             40 => {
                 let output = resources::capture(text(x)?, text(y)?, text(z)?)?;
