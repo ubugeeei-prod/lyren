@@ -527,6 +527,7 @@ let standalone :=
     let verified := ensure (same (file ir, run (c0, unit)), bytes "Backend image changed.\n");
     let lr := stage_driver (dir, c0, lower, core, backend);
     let smoke_test := stage_smoke (dir, lr);
+    let specialization := replay_specialization (lr, dir);
     lr
   )
 
@@ -695,4 +696,51 @@ let compare_native :=
     let begin := extend (bytes "compare.log", header);
     let rows := csv_results (t, 0);
     out (file (probe_path (bytes "compare.log")))
+  )
+
+// Exercise the specializer and all of its outputs as native processes.
+let specialize_input :=
+  | (leaf : bytes) -> join (literal (bytes "tests/dependent/specialize"), literal leaf)
+
+let specialize_file :=
+  | (leaf : bytes) -> file (specialize_input leaf)
+
+let build_from :=
+  | (build : u32, dir : u32, leaf : bytes, src : u32) -> (
+    let path := stage_file (dir, bytes "specialize-input.lr", src);
+    probe_exe (dir, leaf, append (build, path))
+  )
+
+let replay_specialization :=
+  | (lr : u32, dir : u32) : u32 -> (
+    let build := append (lr, literal (bytes "\tbuild\t"));
+    let syntax := file (literal (bytes "lyren/compiler/dependent/syntax.lr"));
+    let check_src := file (literal (bytes "lyren/compiler/dependent/check.lr"));
+    let pass := file (literal (bytes "lyren/compiler/dependent/specialize.lr"));
+    let core := cat (syntax, check_src, pass);
+    let entry := file (literal (bytes "lyren/compiler/dependent/specialize_main.lr"));
+    let stage := build_from (build, dir, bytes "specialize", append (core, entry));
+    let test := append (core, specialize_file (bytes "rejections.lr"));
+    let rejects := build_from (build, dir, bytes "rejections", test);
+    let errors := run (rejects, 0);
+    let silent := ensure ((length errors) == 0, bytes "Rejection suite produced output.\n");
+    let generic := run (stage, specialize_input (bytes "overloaded.lr"));
+    let concrete := stage_file (dir, bytes "concrete.lr", generic);
+    let generated := run (append (build, concrete), 0);
+    let identity := run (append (build, specialize_input (bytes "identity_s0.lr")), 0);
+    let same_code := ensure (same (generated, identity), bytes "Overloaded identity changed machine code.\n");
+    let body := append (core, specialize_file (bytes "function_entry.lr"));
+    let fn := build_from (build, dir, bytes "function", body);
+    let lowered := run (fn, specialize_input (bytes "pipeline.lr"));
+    let ops := specialize_file (bytes "operations.lr");
+    let checks := specialize_file (bytes "exhaustive.lr");
+    let combined := cat (ops, lowered, checks);
+    let exe := build_from (build, dir, bytes "exhaustive", combined);
+    let manual := cat (ops, specialize_file (bytes "pipeline_s0.lr"), checks);
+    let other := build_from (build, dir, bytes "manual", manual);
+    let equal_code := ensure (same (file exe, file other), bytes "Specialized pipeline changed machine code.\n");
+    let result := run (exe, 0);
+    let ok := ensure ((length result) == 0, bytes "Unexpected pipeline output.\n");
+    let msg := literal (bytes "Native specialization matched both hand-written executables and all 65536 byte pairs.\n");
+    out msg
   )

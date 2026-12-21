@@ -1,0 +1,51 @@
+// Reuse one arena, just as the editor does between snapshots.
+let reset_case :=
+  | (b : bytes, src : bytes, i : u32) : u32 -> match true with
+    | _ when i < 64 -> (
+      let zero := put (b, i, 0);
+      reset_case (b, src, i + 1)
+    )
+    | _ when (i - 64) < (size src) -> (
+      let byte := put (b, i, get (src, i - 64));
+      reset_case (b, src, i + 1)
+    )
+    | _ -> size src
+
+let clear_globals :=
+  | (b : bytes, i : u32) : u32 -> match i with
+    | 964096 -> 0
+    | _ -> (
+      let zero := store32 (b, i, 0);
+      clear_globals (b, i + 4)
+    )
+
+let expect_error :=
+  | (b : bytes, src : bytes, library : bool, code : u32, offset : u32) : u32 -> (
+    let cleared := clear_globals (b, 960000);
+    let n := reset_case (b, src, 0);
+    let result := specialize (b, n, library);
+    let reason := load32 (b, 28);
+    let pos := load32 (b, 32);
+    match true with
+      | _ when reason == code -> match pos == offset with
+        | true -> 0
+        | false -> report_error (reason, pos)
+      | _ -> report_error (reason, pos)
+  )
+
+let main :=
+  | (_ : u32) : u32 -> (
+    let b := alloc 964096;
+    let missing := expect_error (b, bytes "let not_main := 0", false, 45, 17);
+    let partial := expect_error (b, bytes "let main := | (a : type 0) (x : a) -> x", false, 46, 4);
+    let result := expect_error (b, bytes "let main := | (x : u32) -> false", false, 46, 4);
+    let extra := expect_error (b, bytes "let main := | (x y : u32) -> y", false, 46, 4);
+    let unknown := expect_error (b, bytes "let main := | (x : u32) -> read x", false, 32, 27);
+    let effect := expect_error (b, bytes "let main := | (x : u32) -> write x", true, 32, 27);
+    let dead := expect_error (b, bytes "let main := | (x : u32) -> x let dead : u32 := false", false, 38, 47);
+    let order := expect_error (b, bytes "let f := | (a : type 0) (x : a) -> x let main := f 0 u32", false, 37, 51);
+    let rank := expect_error (b, bytes "let y := | (a : level) (t : type a) (x : t) -> x let main := y u32 0", false, 34, 63);
+    let overflow := expect_error (b, bytes "let main := | (x : u32) -> 4294967296", false, 30, 27);
+    let closed := expect_error (b, bytes "let main := 5", true, 46, 4);
+    expect_error (b, bytes "let main := | (f : (u32 -> u32) -> u32) (x : u32) -> x", true, 46, 4)
+  )

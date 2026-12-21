@@ -1,0 +1,324 @@
+// The checker has already reduced transparent calls, including applications
+// exposed by substitution. Keep the root's binders open. Its remaining
+// neutral applications are precisely the operations we must run at runtime.
+let main_binding :=
+  | (b : bytes, env : u32) : u32 -> match env with
+    | 0 -> reject (b, 45, here b)
+    | _ -> (
+      let id := first (b, env);
+      let start := 64 + (at_pos (b, id));
+      match first (b, id) with
+        // Little-endian "main".
+        | 4 when (load32 (b, start)) == 1852399981 -> env
+        | _ -> main_binding (b, third (b, env))
+    )
+
+let scalar :=
+  | (b : bytes, ty : u32) : bool -> match load32 (b, ty) with
+    | 5 -> true
+    | 6 -> true
+    | _ -> false
+
+// A wrapper can supply pure first-order operations. No free source names
+// are interpreted as primitives. Every input and result must be concrete.
+let operation_type :=
+  | (b : bytes, ty : u32, n : u32) : bool -> match load32 (b, ty) with
+    | 11 when n < 62 -> match scalar (b, second (b, ty)) with
+      | true -> operation_type (b, third (b, ty), n + 1)
+      | false -> false
+    | _ -> scalar (b, ty)
+
+// A returned operation can be a neutral prefix. Eta-expand only that
+// missing tail, keeping the original keys for explicit lambdas.
+let open_parameter :=
+  | (b : bytes, value : u32) : (u32, u32) -> match load32 (b, value) with
+    | 12 -> (first (b, value), third (b, value))
+    | _ -> (
+      let arg := fresh b;
+      (arg, apply (b, value, arg))
+    )
+
+// 40 = parameter (neutral key, domain, previous), position = ABI index.
+// Walk the checked Pi and value together. Zero inputs signals an invalid
+// signature, so the caller can diagnose it at the original declaration.
+let open_root :=
+  | (b : bytes, ty : u32, value : u32, params : u32, i : u32, inputs : u32)
+    : (u32, u32, u32, u32) -> match load32 (b, ty) with
+    | _ when failed b -> (0, 0, 0, 0)
+    | 11 when i == 62 -> (0, 0, 0, 0)
+    | 11 when operation_type (b, second (b, ty), 0) -> (
+      let domain := second (b, ty);
+      let (key, body) := open_parameter (b, value);
+      let next := node (b, 40, i, key, domain, params);
+      let count := match scalar (b, domain) with
+        | true -> inputs + 1
+        | false -> inputs;
+      open_root (b, third (b, ty), body, next, i + 1, count)
+    )
+    | _ when scalar (b, ty) -> (params, value, inputs, load32 (b, ty))
+    | _ -> (0, 0, 0, 0)
+
+let bound_parameter :=
+  | (b : bytes, params : u32, key : u32) : u32 -> match params with
+    | 0 -> reject (b, 47, here b)
+    | _ when (first (b, params)) == key -> params
+    | _ -> bound_parameter (b, third (b, params), key)
+
+// Intern literals (41) by tag and word, and applications (42) by ordered
+// child identities. Hash matches are only candidates. Memo entries (43)
+// also avoid revisiting a shared semantic subtree before interning it.
+// Each half of the scratch table holds 512 four-byte bucket heads.
+let same_pair :=
+  | (b : bytes, p : u32, kind : u32, x : u32, y : u32) : bool -> match (load32 (b, p)) == kind with
+    | false -> false
+    | true -> match (first (b, p)) == x with
+      | false -> false
+      | true -> (second (b, p)) == y
+
+let find_pair :=
+  | (b : bytes, p : u32, kind : u32, x : u32, y : u32) : u32 -> match p with
+    | 0 -> 0
+    | _ when same_pair (b, p, kind, x, y) -> p
+    | _ -> find_pair (b, third (b, p), kind, x, y)
+
+let intern :=
+  | (b : bytes, table : bytes, kind : u32, x : u32, y : u32) : u32 -> (
+    let hash := (x * 2654435761) + (y * 2246822519);
+    let slot := (hash / 8388608) * 4;
+    let chain := load32 (table, slot);
+    let found := find_pair (b, chain, kind, x, y);
+    match found with
+      | 0 -> store32 (table, slot, node (b, kind, 0, x, y, chain))
+      | _ -> found
+  )
+
+let residual :=
+  | (b : bytes, table : bytes, params : u32, term : u32) : u32 -> (
+    let depth := enter b;
+    let tag := load32 (b, term);
+    let result := match tag with
+      | _ when failed b -> 0
+      | 1 -> bound_parameter (b, params, term)
+      | 2 -> (
+        let (low, high) := split_nat (b, first (b, term));
+        intern (b, table, 41, tag, low + (high * 1000000000))
+      )
+      | 7 -> intern (b, table, 41, tag, 0)
+      | 8 -> intern (b, table, 41, tag, 0)
+      | 10 -> (
+        let slot := 2048 + (((term / 20) % 512) * 4);
+        let cached := replacement (b, load32 (table, slot), term);
+        match cached with
+          | 0 -> (
+            let head := residual (b, table, params, first (b, term));
+            let arg := residual (b, table, params, second (b, term));
+            let call_id := intern (b, table, 42, head, arg);
+            let memo := node (b, 43, 0, term, call_id, load32 (table, slot));
+            let saved := store32 (table, slot, memo);
+            call_id
+          )
+          | _ -> cached
+      )
+      | _ -> reject (b, 47, at_pos (b, term));
+    leave (b, result)
+  )
+
+// A curried prefix can feed several different calls. Count uses only at
+// complete calls, but visit the prefix arguments for every completion.
+// Nested arguments consume multiple C0 parser frames. Give every 12th
+// call a local even with one use, keeping each expression below its limit.
+let count_uses :=
+  | (b : bytes, term : u32, complete : bool, depth : u32, cost : u32) : u32 -> match load32 (b, term) with
+    | _ when failed b -> 0
+    | _ when cost == 2048 -> reject (b, 39, here b)
+    | 42 when 0 < (at_pos (b, term)) -> (
+      let shared := store32 (b, term + 4, 2);
+      cost + 1
+    )
+    | 42 -> (
+      let mark := match complete with
+        | false -> 0
+        | true -> store32 (b, term + 4, 1 + (depth / 12));
+      let left := count_uses (b, first (b, term), false, depth % 12, cost + 1);
+      count_uses (b, second (b, term), true, (depth % 12) + 1, left)
+    )
+    | _ -> cost + 1
+
+// Children were interned before parents, so arena order is dependency
+// order. Replace counts >= 2 by local indices biased by two.
+let name_calls :=
+  | (b : bytes, p : u32, end : u32, inputs : u32, locals : u32) : u32 -> match true with
+    | _ when failed b -> 0
+    | _ when 62 < (inputs + locals) -> reject (b, 39, here b)
+    | _ when p == end -> locals
+    | _ -> (
+      let next := match load32 (b, p) with
+        | 42 when 1 < (at_pos (b, p)) -> (
+          let index := store32 (b, p + 4, locals + 2);
+          locals + 1
+        )
+        | _ -> locals;
+      name_calls (b, p + 20, end, inputs, next)
+    )
+
+let output_bytes :=
+  | (s : bytes, i : u32) : u32 -> match i == (size s) with
+    | true -> 0
+    | false -> (
+      let byte := write (get (s, i));
+      output_bytes (s, i + 1)
+    )
+
+let output :=
+  | (s : bytes) : u32 -> output_bytes (s, 0)
+
+let output_type :=
+  | (tag : u32) : u32 -> match tag with
+    | 5 -> output (bytes "u32")
+    | _ -> output (bytes "bool")
+
+let output_param :=
+  | (b : bytes, param : u32) : u32 -> (
+    let prefix := match scalar (b, second (b, param)) with
+      | true -> write 120
+      | false -> output (bytes "op");
+    print_num (at_pos (b, param))
+  )
+
+let output_params :=
+  | (b : bytes, params : u32) : u32 -> match params with
+    | 0 -> 0
+    | _ -> (
+      let before := output_params (b, third (b, params));
+      let domain := second (b, params);
+      match scalar (b, domain) with
+        | false -> 0
+        | true -> (
+          let open := output (bytes " (");
+          let id := output_param (b, params);
+          let colon := output (bytes " : ");
+          let ty := output_type (load32 (b, domain));
+          write 41
+        )
+    )
+
+let output_local :=
+  | (index : u32) : u32 -> (
+    let prefix := write 118;
+    print_num (index - 2)
+  )
+
+let output_term :=
+  | (b : bytes, term : u32, as_arg : bool) : u32 -> match load32 (b, term) with
+    | 40 -> output_param (b, term)
+    | 41 -> match first (b, term) with
+      | 7 -> output (bytes "true")
+      | 8 -> output (bytes "false")
+      | _ -> print_num (second (b, term))
+    | _ -> match as_arg with
+      | false -> output_call (b, term)
+      | true -> match at_pos (b, term) with
+        | 1 -> (
+          let open := write 40;
+          let call_text := output_call (b, term);
+          write 41
+        )
+        | _ -> output_local (at_pos (b, term))
+
+let output_call :=
+  | (b : bytes, term : u32) : u32 -> (
+    let head := output_term (b, first (b, term), false);
+    let gap := write 32;
+    output_term (b, second (b, term), true)
+  )
+
+let output_locals :=
+  | (b : bytes, p : u32, end : u32) : u32 -> match p == end with
+    | true -> 0
+    | false -> (
+      let row := match load32 (b, p) with
+        | 42 when 1 < (at_pos (b, p)) -> (
+          let prefix := output (bytes "    let ");
+          let id := output_local (at_pos (b, p));
+          let assign := output (bytes " := ");
+          let body := output_call (b, p);
+          output (bytes ";\n")
+        )
+        | _ -> 0;
+      output_locals (b, p + 20, end)
+    )
+
+let output_root :=
+  | (b : bytes, library : bool, params : u32, result : u32, body : u32, start : u32, locals : u32) : u32 -> (
+    let title := match library with
+      | true -> output (bytes "let specialized :=\n  |")
+      | false -> output (bytes "let main :=\n  |");
+    let args := output_params (b, params);
+    let colon := output (bytes " : ");
+    let ty := output_type result;
+    let arrow := output (bytes " -> ");
+    match locals with
+      | 0 -> (
+        let expr := output_term (b, body, false);
+        write 10
+      )
+      | _ -> (
+        let open := output (bytes "(\n");
+        let rows := output_locals (b, start, load32 (b, 20));
+        let indent := output (bytes "    ");
+        let expr := output_term (b, body, false);
+        output (bytes "\n  )\n")
+      )
+  )
+
+let lower_root :=
+  | (b : bytes, library : bool, params : u32, value : u32, inputs : u32, result : u32) : u32 -> (
+    let start := load32 (b, 20);
+    let body := residual (b, alloc 4096, params, value);
+    let cost := count_uses (b, body, true, 0, 0);
+    let locals := name_calls (b, start, load32 (b, 20), inputs, 0);
+    match failed b with
+      | true -> 0
+      | false -> output_root (b, library, params, result, body, start, locals)
+  )
+
+let specialize_root :=
+  | (b : bytes, root : u32, library : bool) : u32 -> (
+    let entry := second (b, root);
+    let ty := second (b, entry);
+    let (params, value, inputs, result) := open_root (b, ty, first (b, entry), 0, 0, 0);
+    let valid := match true with
+      | _ when inputs == 0 -> false
+      | _ when library -> true
+      | _ when 0 < (at_pos (b, params)) -> false
+      | _ when result == 5 -> (load32 (b, second (b, params))) == 5
+      | _ -> false;
+    match valid with
+      | false -> reject (b, 46, at_pos (b, first (b, root)))
+      | true -> lower_root (b, library, params, value, inputs, result)
+  )
+
+let specialize :=
+  | (b : bytes, n : u32, library : bool) : u32 -> (
+    let checked_unit := check_declarations (b, n);
+    match failed b with
+      | true -> 0
+      | false -> (
+        // Base 37 with leading one, as in identifier. Check the exact spelling too.
+        let bucket_slot := globals 2534366;
+        let entry := main_binding (b, load32 (b, bucket_slot));
+        match failed b with
+          | true -> 0
+          | false -> specialize_root (b, entry, library)
+      )
+  )
+
+let run_specializer :=
+  | (library : bool) : u32 -> (
+    let b := alloc 964096;
+    let end := ingest (b, 0);
+    let result := specialize (b, end, library);
+    match failed b with
+      | true -> report_error (load32 (b, 28), load32 (b, 32))
+      | false -> 0
+  )
