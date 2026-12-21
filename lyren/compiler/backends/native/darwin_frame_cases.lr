@@ -7,34 +7,54 @@ let padding : (bytes, u32) -> u32 =
       padding (b, n - 1)
     )
 
+let helpers :=
+  | (b : bytes) -> (
+    let writer := pc b;
+    let _ := select_slot b;
+    let _ := store_bytes (b, 0, false);
+    let _ := ins (b, 15);
+    let reader := pc b;
+    let _ := address b;
+    let _ := load_bytes b;
+    (writer, reader)
+  )
+
 // Store and reload the counter at unaligned offset 5. Including their
 // Const, Call and Return, the helpers cost 63 and 33 records. Five more
 // records decrement and branch. The initial Const replaces the last Jump.
-let fuel_loop : (bytes, u32) -> u32 =
-  | (b, extra) -> (
-    let _ = lit (b, 49504950);
-    let loop = lit (b, 5);
-    let store = ins (b, 14);
-    let _ = lit (b, 5);
-    let load = ins (b, 14);
-    let _ = lit (b, 1);
-    let _ = ins (b, 6);
-    let _ = ins (b, 3);
-    let done = ins (b, 13);
-    let _ = emit (b, 12, loop);
-    let _ = patch (b, done, pc b);
+let fuel_loop :=
+  | (b : bytes, extra : u32, backward : bool) -> (
+    // Jump over the helpers for backward calls. Remove one Dup to keep
+    // the same budget as the forward calls.
+    let (targets, jumps) := match backward with
+      | false -> ((0, 0), 0)
+      | true  -> (
+        let entry := ins (b, 12);
+        let starts := helpers b;
+        let _ := patch (b, entry, pc b);
+        (starts, 1)
+      );
+    let _ := lit (b, 49504950);
+    let loop := lit (b, 5);
+    let store := ins (b, 14);
+    let _ := lit (b, 5);
+    let load := ins (b, 14);
+    let _ := lit (b, 1);
+    let _ := ins (b, 6);
+    let _ := ins (b, 3);
+    let done := ins (b, 13);
+    let _ := emit (b, 12, loop);
+    let _ := patch (b, done, pc b);
     // 101 * 49504950 leaves exactly 50 units for Dup(s), Const, Write, Halt.
-    let _ = padding (b, 47 + extra);
-    let _ = lit (b, 88);
-    let _ = ins (b, 19);
-    let _ = ins (b, 0);
-    let _ = patch (b, store, pc b);
-    let _ = select_slot b;
-    let _ = store_bytes (b, 0, false);
-    let _ = ins (b, 15);
-    let _ = patch (b, load, pc b);
-    let _ = address b;
-    load_bytes b
+    let _ := padding (b, (47 + extra) - jumps);
+    let _ := lit (b, 88);
+    let _ := ins (b, 19);
+    let _ := ins (b, 0);
+    let (writer, reader) := match backward with
+      | true  -> targets
+      | false -> helpers b;
+    let _ := patch (b, store, writer);
+    patch (b, load, reader)
   )
 
 // The backward Zero supplies the address itself, entering at Swap.
@@ -115,9 +135,8 @@ let main : u32 -> u32 =
       | 70 -> final_call b
       | 80 -> past_end b
       | 78 -> near_load b
-      | 88 -> fuel_loop (b, 0)
-      | 89 -> fuel_loop (b, 1)
-      | 90 -> fuel_loop (b, 2)
+      | _ when (mode - 85) < 3 -> fuel_loop (b, mode - 85, true)
+      | _ when (mode - 88) < 3 -> fuel_loop (b, mode - 88, false)
       | _ -> write 256;
     flush (b, 550380, 550384 + ((pc b) * 5))
   )

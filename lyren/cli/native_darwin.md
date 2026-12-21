@@ -40,7 +40,8 @@ sdk=$(xcrun --sdk macosx --show-sdk-path)
 cat "$core"/{lexer,image,signatures,expressions,variants,emit,clauses}.lr \
   > "$work/core.lr"
 cat "$work/core.lr" "$native/process_entry.lr" > "$work/bind.lr"
-sed '/^let main :/,$d' "$native/darwin_arm64.lr" > "$work/arm64.lr"
+cat "$native/darwin_macho.lr" > "$work/arm64.lr"
+sed '/^let main :/,$d' "$native/darwin_arm64.lr" >> "$work/arm64.lr"
 cat "$native/darwin_host.lr" >> "$work/arm64.lr"
 cat "$work/arm64.lr" "$native/darwin_process.lr" > "$work/link.lr"
 cat "$work/core.lr" "$native"/{linux_x64,process}.lr lyren/cli/native.lr \
@@ -100,7 +101,7 @@ lowerer's input format and the resulting program's I/O unchanged.
 ```
 cat "$native/process.lr" "$work/core.lr" "$core/b0_entry.lr" \
   > "$work/fast-c0.lr"
-cat "$native/process.lr" "$native/darwin_arm64.lr" > "$work/fast-lower.lr"
+cat "$native"/{process,darwin_macho,darwin_arm64}.lr > "$work/fast-lower.lr"
 "$work/bind" < "$work/fast-c0.lr" > "$work/fast-c0.link"
 "$work/link" < "$work/fast-c0.link" > "$work/fast-c0.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
