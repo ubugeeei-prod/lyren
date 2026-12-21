@@ -1,6 +1,9 @@
 # Specification and corpus report
 
-Run `"$work/runner" "$work" --verify` separately to check fixtures. Run the
+For a manual report, build the [native workspace driver](../README.md#run-the-checks)
+through `probes pack`. Build the [runner and adapter](../tests/corpus/README.md)
+in the same private directory. Run
+`"$work/runner" "$work" --verify` separately to check fixtures. Run the
 full adapter on the same checkout, without a prefix, portable filter or
 verification output. Exit 2 means unsupported cases remain. Preserve any
 other nonzero exit as a CI failure even if a report can be rendered.
@@ -13,7 +16,7 @@ other nonzero exit as a CI failure even if a report can be rendered.
   jq -r '[.id,.expect.status] | @tsv' tests/cases.jsonl
   echo
   cat adapter.log
-} | lr exec .x/coverage.lr > report.md
+} | "$work/lr" exec .x/coverage.lr > report.md
 ```
 
 The first two sections describe rule IDs and case expectations. Each R
@@ -34,9 +37,36 @@ holds 8,192 distinct IDs. Extend `family_id` and `label` for new families.
 ## CI report driver
 
 Follow the [Linux build steps](../README.md#run-the-checks) in a trusted checkout.
-The native LRP4 driver links [resources.lr](resources.lr) with
-[native_host.lr](native_host.lr). It starts processes with inherited environment
-variables and captures both streams to anonymous files. Handles are offsets into
+Build one LRP4 unit by concatenating the three process imports,
+[`records.lr`](../lyren/cli/native/records.lr), [`native_host.lr`](native_host.lr)
+and the following files in order. Use the raw bytes without extra separators.
+
+| Source | Responsibility |
+| --- | --- |
+| [report.lr](report.lr) | Capture commands, store reports and render the summary |
+| [corpus.lr](corpus.lr) | Audit fixtures, run models and check adapter responses |
+| [replay.lr](replay.lr) | Compare the UTC and Tokyo runs in separate trees |
+| [standalone.lr](standalone.lr) | Rebuild native tools and check specialization |
+| [compare.lr](compare.lr) | Verify native samples and report timings and RSS |
+| [resources.lr](resources.lr) | Check builds, storage, smoke tests and timing limits |
+| [probes.lr](probes.lr) | Dispatch commands and stage packages |
+
+If `api.lr` already contains the prefix through `native_host.lr`, use it once.
+
+```bash
+cat "$work/api.lr" .x/{report,corpus,replay,standalone,compare,resources,probes}.lr |
+  "$work/bind" > "$work/probes.lrp"
+"$work/link" < "$work/probes.lrp" > "$work/probes"
+chmod 700 "$work/probes"
+```
+
+Count the entire source against C0's 81,919-byte limit. The bound unit
+starts with `LRP4`, 20 little-endian import indices and the four-byte B0
+header. Each remaining instruction takes five bytes. C0's 65,536-instruction
+limit applies before it removes unreachable code.
+
+The driver starts processes with inherited environment variables and
+captures both streams to anonymous files. Handles are offsets into
 a separate file of length-prefixed byte strings, limited to less than 2 GiB.
 The driver uses 32 KiB of scratch space to copy and compare large artifacts.
 The standalone single-file CLI has no report imports.
@@ -56,11 +86,11 @@ those identities once per tool per invocation for its cache keys. Keep the
 trusted package together and rebuild it after changing any filter. The
 identities are cache inputs and provide no runtime integrity check.
 
-From the workspace root, run `/tmp/probes verify "$work"` for fixture and model
-checks. For the adapter report, pass a private temporary directory to
-`/tmp/probes corpus "$work"` on Linux x86-64. The driver uses the fixed
-Linux lowerer to compile and run the coverage renderer natively. It creates
-reports/ as needed. It preserves the adapter log even when checks fail.
+From the workspace root on Linux x86-64, create `reports/` with
+`mkdir -p reports`. Run `"$work/probes" verify "$work"` for fixture and model
+checks, then `"$work/probes" corpus "$work"` for the adapter report. The driver
+uses the fixed Linux lowerer to compile and run the coverage renderer natively.
+It preserves the adapter log even when checks fail.
 Use a clean Linux x86-64 checkout for the full Actions workflow. Its first
 compiler build expects a cache miss. The following build must reuse the
 same output. The timing step moves only that generated key between cold

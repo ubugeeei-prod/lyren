@@ -47,10 +47,11 @@ that switches the last consumer.
 | #27 | lyren/tooling/{document,test}.mjs | Incremental and fresh text, recovery, versions and formatting |
 | #34 | docs/book/language-design.html | Offline navigation, anchors and searchable rule index without embedded scripts |
 
-The [replay driver](../../.x/resources.lr) now owns the two working
-directories, distinct environments, subprocess status and output checks
-(#28). It still uses the existing Rust transport to launch processes.
-The build, compatibility and finite models are already Lyren programs.
+The [replay driver](../../.x/replay.lr) owns the two working directories,
+distinct environments, subprocess status and output checks (#28).
+It launches processes through the [native host](../../.x/native_host.lr).
+The [corpus checks](../../.x/corpus.lr) run the build, compatibility and
+finite models as native Lyren programs.
 
 Track the remaining host dependencies in #233. This includes Rust in the
 driver, editor, test harnesses and measurements, and executable code embedded
