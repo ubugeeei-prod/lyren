@@ -60,7 +60,11 @@ The executable runs without `lr`. Linux emits a standalone static ELF. On macOS 
 
 The [native replay](tests/compiler/native/) starts with the fixed Linux lowerer. For the remaining unit and prototype checks, use rustc with std, Node.js 24, and standard Unix utilities. No third-party packages are required.
 
-Build the native driver on Linux x86-64 in a trusted checkout with Bash.
+Build the native workspace driver on Linux x86-64 in a trusted checkout
+with Bash, procfs and GNU coreutils. Keep the private `workspace-tools`
+directory beside the `lr` symlink. The commands through `cmp` need no Rust
+or Node.js. This driver supports repository tasks and local builds.
+External tools and editor transport still use the distributed CLI.
 
 ```bash
 work=$(mktemp -d)
@@ -71,6 +75,9 @@ cat "$n"/{linux_x64,linux_process}.lr | "$work/c0" | "$seed" > "$work/link"
 chmod 700 "$work/bind" "$work/link"
 cat "$n"/{process,host_process,report_process}.lr lyren/cli/native/records.lr .x/{native_host,resources}.lr | "$work/bind" | "$work/link" > "$work/probes"
 chmod 700 "$work/probes"
+"$work/probes" pack "$work"
+"$work/lr" run check
+cmp .work/dev/bootstrap/compiler.b0 "$c/compiler.b0"
 "$work/probes" check
 "$work/probes" replay
 ```

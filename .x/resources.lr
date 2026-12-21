@@ -344,10 +344,12 @@ let resources : u32 -> u32 =
     let start = record (bytes "resources.md", header);
     let miss = measure_build (bytes "miss", bytes "Compiler build (miss), KiB RSS");
     let hit = measure_build (bytes "hit", bytes "Compiler build (hit), KiB RSS");
-    let packed = join (tmp, literal (bytes "lr"));
-    let lr = guard (bytes "Packed lr, bytes", bytes_at packed, 3145728);
-    let archive = join (tmp, literal (bytes "lr.images"));
-    let images = guard (bytes "Image archive, bytes", bytes_at archive, 358400);
+    let dir = join (tmp, literal "workspace-tools");
+    let driver = bytes_at (join (dir, literal "lr"));
+    let lr = guard ("Native lr driver, bytes", driver, 3145728);
+    let total_kib = run (append (literal "du\t-sk\t", dir), 0);
+    let staged = digits (number (buffer total_kib, 0, 0));
+    let _ = record ("native-tools-kib.txt", run (append (literal "du\t-ak\t", dir), 0));
     let compiler = bytes_at (literal (bytes ".work/dev/bootstrap/compiler.b0"));
     let image = guard (bytes "Compiler B0, bytes", compiler, 81920);
     let dev = example (bytes "dev", bytes "Example B0, bytes", bytes ".work/dev/compiler/example.b0", 4096);
@@ -361,9 +363,11 @@ let resources : u32 -> u32 =
     let tracked = digits (total (buffer sizes, 0, 0));
     let seed = bytes_at (native_seed 0);
     let label = literal (bytes " bytes. Tracked source and fixture bytes: ");
-    let note = cat (literal (bytes "\nSeed size: "), digits seed, label);
+    let prefix = cat (literal "\nNative tools including staging files: ", staged,
+      literal " KiB. Seed size: ");
+    let note = cat (prefix, digits seed, label);
     let footer = extend (bytes "resources.md", cat (note, tracked, literal (bytes ".\n")));
-    let tools = ((miss + hit) + (lr + images)) + image;
+    let tools = (miss + hit) + (lr + image);
     let samples = ((dev + elf) + (wasm + ir)) + disk;
     ensure ((tools + samples) == 0, bytes "Build resource regression. See resources.md.\n")
   )
@@ -515,6 +519,7 @@ let main : u32 -> u32 =
       | _ when is (cmd, bytes "replay") -> replay true
       | _ when is (cmd, bytes "host") -> machine_info 0
       | _ when is (cmd, bytes "pack") -> pack_cli (arg 2)
+      | _ when is (cmd, "wasi") -> pack_compatibility (arg 2)
       | _ when is (cmd, bytes "verify") -> verify (arg 2)
       | _ when is (cmd, bytes "corpus") -> corpus (arg 2)
       | _ when is (cmd, bytes "resources") -> resources (arg 2)
@@ -525,8 +530,33 @@ let main : u32 -> u32 =
       | _ -> fail (bytes "Expected a resource probe name.\n")
   )
 
-// Keep both the bootstrap and the packed executable outside the workspace.
-let pack_cli : u32 -> u32 =
+// Link the workspace builder separately to stay within C0's code limit.
+let pack_cli :=
+  | (tmp : u32) : u32 -> (
+    let api := native_source "process.lr";
+    let host := native_source "host_process.lr";
+    let imports := cat (api, host, native_source "report_process.lr");
+    let records := file (literal "lyren/cli/native/records.lr");
+    let entry := command "cat\t.x/native_host.lr\t.x/workspace.lr\t.x/pack.lr";
+    let unit := stage_file (tmp, "pack.lr", cat (imports, records, entry));
+    let bind := join (tmp, literal "bind");
+    let link := join (tmp, literal "link");
+    let table := stage_file (tmp, "pack.lrp", run (bind, unit));
+    let program := join (tmp, literal "pack");
+    let _ := save_mode (program, run (link, table), 448);
+    run (cat (program, literal "\t", tmp), 0)
+  )
+
+// The WASI and editor suite still exercises the distributed Rust package.
+// Keep its original byte limits until the native package replaces it.
+let package_limit :=
+  | (path : u32, limit : u32) -> (
+    let n := bytes_at path;
+    let _ := ensure (0 < n, "Empty package artifact.\n");
+    ensure (n < (limit + 1), "Package size regression.\n")
+  )
+
+let pack_compatibility : u32 -> u32 =
   | tmp -> (
     let compile = literal (bytes "rustc\t--edition=2021\t-O\t");
     let source = literal (bytes "lyren/cli/lr.rs\t-o\t");
@@ -536,13 +566,14 @@ let pack_cli : u32 -> u32 =
     let prepare = cat (boot, literal (bytes "\t--bootstrap-images\t"), images);
     let result = capture (prepare, 0);
     let data = append (stream 1, stream 2);
-    let raw = record (bytes "images.log", data);
     let shown = out data;
     let ready = ensure (result == 0, bytes "Tool image compilation failed.\n");
     let env = cat (literal (bytes "env\tLR_IMAGES="), images, literal (bytes "\t"));
     let flags = literal (bytes "--cfg\tlr_packed\t-C\tstrip=symbols\t");
     let target = join (tmp, literal (bytes "lr"));
-    run (append (cat (env, compile, flags), append (source, target)), 0)
+    let _ = run (append (cat (env, compile, flags), append (source, target)), 0);
+    let _ = package_limit (target, 3145728);
+    package_limit (images, 358400)
   )
 
 // The first pass runs in the checkout. Give each Plectra process its own

@@ -39,7 +39,14 @@ The native LRP4 driver links [resources.lr](resources.lr) with
 variables and captures both streams to anonymous files. Handles are offsets into
 a separate file of length-prefixed byte strings, limited to less than 2 GiB.
 The driver uses 32 KiB of scratch space to copy and compare large artifacts.
-The regular native CLI has no report imports.
+The standalone single-file CLI has no report imports.
+
+`probes pack` builds the [workspace tools](workspace.lr) through a separate
+[native entry point](pack.lr). The resource, smoke and timing steps run this
+driver with tracing disabled. The size guard covers the driver executable.
+The report also shows the full staging directory size, with a breakdown in
+`native-tools-kib.txt`. The checks workflow retains the distributed executable
+and archive size limits in its WASI compatibility step.
 
 From the workspace root, run `/tmp/probes verify "$work"` for fixture and model
 checks. For the adapter report, pass a private temporary directory to
