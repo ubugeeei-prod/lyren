@@ -1,0 +1,60 @@
+// Shared by both native entries. Compare through EOF, including the final LF.
+let send : (bytes, u32) -> u32 =
+  | (b, i) -> match i == (size b) with
+    | true -> 0
+    | false -> (
+      let out = write (get (b, i));
+      send (b, i + 1)
+    )
+
+// Construct diagnostics only on the failure path.
+let decimal : u32 -> bytes =
+  | n -> (
+    let digit = alloc 1;
+    let saved = put (digit, 0, 48 + (n % 10));
+    match n < 10 with
+      | true -> digit
+      | false -> append_bytes (decimal (n / 10), digit)
+  )
+
+let show_value : u32 -> bytes =
+  | n -> match n with
+    | 4294967295 -> bytes "EOF"
+    | _ -> decimal n
+
+let mismatch : (bytes, u32, u32) -> u32 =
+  | (label, expected, actual) -> (
+    let want = join (label, bytes " expected ", show_value expected);
+    let got = join (bytes ", got ", show_value actual, bytes "\n");
+    let shown = send (append_bytes (want, got), 0);
+    write 256
+  )
+
+let check_output : (bytes, u32) -> u32 =
+  | (b, i) -> (
+    let expected = match i == (size b) with
+      | true -> 4294967295
+      | false -> get (b, i);
+    let actual = read 0;
+    match actual == expected with
+      | true -> match actual with
+        | 4294967295 -> 0
+        | _ -> check_output (b, i + 1)
+      | false -> (
+        let label = append_bytes (bytes "stdout byte ", decimal i);
+        mismatch (label, expected, actual)
+      )
+  )
+
+let expected_result : expectation -> (u32, bytes) =
+  | test -> match test with
+    | facts rows -> (0, rows)
+    | rejection error -> (1, error)
+
+let verify : (expectation, u32) -> u32 =
+  | (test, status) -> (
+    let (expected, output) = expected_result test;
+    match status == expected with
+      | true -> check_output (output, 0)
+      | false -> mismatch (bytes "exit status", expected, status)
+  )

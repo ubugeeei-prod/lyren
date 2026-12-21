@@ -1,0 +1,151 @@
+# Native type facts
+
+Run `replay LOWER0 DIR` on Linux x86-64 from the repository root.
+Pass the path to the static B0-to-ELF seed and a fresh private directory
+on a writable filesystem that permits execution. Keep stdin, stdout and
+stderr open. LRP2 uses direct paths and an empty environment.
+
+The runner builds C0 from `lyren/bootstrap/c0/core/compiler.b0`, uses C0
+to compile the core source plus LF plus `lyren/compiler/types.lr`, and
+lowers that image to a native `types` executable. Both seed invocations
+read B0 on stdin and create an executable from stdout. Each fixture goes
+to `types` as source on stdin. No entry point is required in a fixture.
+
+Success prints `native type facts passed` and exits 0. Wrong argument
+count exits 2. Other failures exit 1. A worker runs one case at a time,
+so its stdin and arena are private. On failure, check the case number on
+stderr and inspect `DIR/fragment.lr`, `DIR/types.out` and `DIR/tool.err`.
+Build artifacts are `c0`, `types.lr`, `types.b0` and `types` under `DIR`.
+An exec error, signal or nonempty child stderr always fails the run.
+
+## Cases
+
+[Fixtures](cases.lr) specify the results independently of the compiler.
+[The shared checker](check.lr) compares the exit status and every output
+byte through EOF. Successful rows have a decimal zero-based source byte
+offset, name and type separated by tabs and terminated by LF. Rejection
+requires exit 1 and exactly one specified diagnostic including its offset
+and LF. This detects a silent trap and any facts before or after the error.
+
+| IDs | Coverage |
+| --- | --- |
+| 1 | Annotated and inferred locals, nested products and destructuring |
+| 2 | Nullary and payload constructors, functions and match bindings |
+| 3 | Inferred results of `twice` and `even`, repeated references and local offsets |
+| 4 | The alias `uid` resolves to the original wrapper name `user_id` |
+| 5–8 | Good declaration followed by `(`, unknown name, wrong result or unfinished local |
+| 9–12 | Reused names, CRLF, tabs, comments, escaped bytes, forward calls and flat products |
+| 13–14 | Remaining inputs after partial application and a valid alias-only fragment |
+| 15–16 | Final occurrence at byte 65,534 and the following newline |
+| 17–21 | Empty input, missing body, overflow, unterminated literal and NUL |
+| 22–23 | Local type error and unresolved forward result |
+| 24–27 | Wrong, missing and extra partial arguments, then a shadowed partial |
+| 28–30 | Invalid middle declaration, unknown name at the limit and a valid control for 5–8 |
+| 31–33 | Final occurrence and unknown name at the new 81,919 byte limit, plus rejection of one excess byte |
+
+Cases 1–8 cover all five tests in [types.rs](../../bootstrap/b0/compiler_tests/types.rs).
+Case 13 also checks all rows of the remaining-inputs example from
+[curry.rs](../../bootstrap/b0/compiler_tests/curry.rs).
+
+## Build and run on Linux
+
+Set `LOWER0` to the supplied executable path. Use these terminal commands
+from the repository root. Change `H` if the staged LRP2 files move.
+
+```sh
+set -e
+H=lyren/cli/native
+C=lyren/bootstrap/c0/core
+N=lyren/compiler/backends/native
+T=tests/compiler/typefacts
+mkdir -p .work/typefacts
+D=$(mktemp -d .work/typefacts/run.XXXXXX)
+cat "$C/compiler.lr" "$N/process_entry.lr" > "$D/bind.lr"
+cat "$N/linux_x64.lr" "$N/linux_process.lr" > "$D/link.lr"
+cat "$N/process.lr" "$N/host_process.lr" "$H/host.lr" \
+    "$T/cases.lr" "$T/check.lr" "$T/replay.lr" > "$D/replay.lr"
+```
+
+Only the runner needs the process binder and linker. The host library's
+own replay entry is a separate program.
+
+```sh
+"$LOWER0" < "$C/compiler.b0" > "$D/c0"
+chmod 700 "$D/c0"
+"$D/c0" < "$D/bind.lr" > "$D/bind.b0"
+"$D/c0" < "$D/link.lr" > "$D/link.b0"
+"$LOWER0" < "$D/bind.b0" > "$D/bind"
+"$LOWER0" < "$D/link.b0" > "$D/link"
+chmod 700 "$D/bind" "$D/link"
+"$D/bind" < "$D/replay.lr" > "$D/replay.lrp"
+"$D/link" < "$D/replay.lrp" > "$D/replay"
+chmod 700 "$D/replay"
+mkdir "$D/run"
+"$D/replay" "$LOWER0" "$D/run"
+```
+
+## Native Apple silicon checks
+
+Run the first command block above in a fresh terminal. Set `MAC_LOWER`
+to the supplied Darwin B0-to-object executable. These commands also
+build a native C0 from the repository image. The supplied native compiler
+can be used in its place.
+
+```sh
+SDK=$(/usr/bin/xcrun --sdk macosx --show-sdk-path)
+"$MAC_LOWER" < "$C/compiler.b0" > "$D/c0.o"
+/usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 -syslibroot "$SDK" \
+    -lSystem -o "$D/c0" "$D/c0.o"
+
+{ cat "$C/compiler.lr"; echo; cat lyren/compiler/types.lr; } > "$D/types.lr"
+cat "$N/process.lr" "$N/host_process.lr" "$H/host.lr" \
+    "$T/cases.lr" "$T/check.lr" "$T/probe.lr" > "$D/probe.lr"
+cat "$N/linux_x64.lr" "$N/lower_entry.lr" > "$D/lower0.lr"
+
+for P in types probe bind link lower0; do
+    "$D/c0" < "$D/$P.lr" > "$D/$P.b0"
+    "$MAC_LOWER" < "$D/$P.b0" > "$D/$P.o"
+    /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 -syslibroot "$SDK" \
+        -lSystem -o "$D/$P" "$D/$P.o"
+done
+```
+
+[The probe](probe.lr) uses ordinary C0 streams. Send `s<ID>` and LF to
+get the exact source. Send `c<ID>`, LF, the decimal exit code, LF and
+the complete stdout to verify it. A match exits 0 silently. A mismatch
+exits 1 and reports the status or first different output byte on stdout.
+In zsh or bash, run all 33 cases as follows.
+
+```sh
+for i in {1..33}; do
+    printf 's%s\n' "$i" | "$D/probe" > "$D/$i.lr"
+    rc=0
+    "$D/types" < "$D/$i.lr" > "$D/$i.out" 2> "$D/$i.err" || rc=$?
+    test ! -s "$D/$i.err"
+    { printf 'c%s\n%s\n' "$i" "$rc"; cat "$D/$i.out"; } | "$D/probe"
+done
+```
+
+For a negative control, append a leaked fact to a correct rejection.
+The checker should report an extra byte at output offset 7 and exit 1.
+
+```sh
+rc=0
+printf 'c5\n1\nE10@65\n4\tgood\tu32 -> u32\n' | "$D/probe" || rc=$?
+test "$rc" = 1
+```
+
+Cross-generate the Linux executables with the native Darwin tools.
+
+```sh
+"$D/bind" < "$D/replay.lr" > "$D/replay.lrp"
+"$D/link" < "$D/replay.lrp" > "$D/replay"
+"$D/lower0" < "$C/compiler.b0" > "$D/c0.elf"
+"$D/lower0" < "$D/types.b0" > "$D/types.elf"
+od -N 68 -tx1 "$D/replay.lrp"
+file "$D/replay" "$D/c0.elf" "$D/types.elf"
+```
+
+The process image starts with `LRP2`, 15 little-endian u32 import
+indices and `LB0\x01` at byte 64. All three outputs should be static
+x86-64 ELF executables. Running the LRP2 process path requires Linux.
