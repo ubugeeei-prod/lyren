@@ -37,7 +37,7 @@ H=lyren/cli/native
 T=tests/compiler/plectra
 D=.work/plectra
 mkdir -p "$D"
-cat "$C/compiler.lr" "$N/process_entry.lr" > "$D/bind.lr"
+cat "$C"/{lexer,image,signatures,expressions,variants,emit,clauses}.lr "$N/process_entry.lr" > "$D/bind.lr"
 cat "$N/linux_x64.lr" "$N/linux_process.lr" > "$D/link.lr"
 cat "$N/process.lr" "$N/host_process.lr" "$H/host.lr" \
     "$T/fixtures.lr" "$T/limits.lr" "$T/cases.lr" "$T/assertions.lr" > "$D/common.lr"

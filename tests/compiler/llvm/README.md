@@ -39,7 +39,7 @@ D=$(mktemp -d)
 
 "$LOWER0" < "$C/compiler.b0" > "$D/c0"
 chmod 700 "$D/c0"
-cat "$C/compiler.lr" "$N/process_entry.lr" > "$D/bind.lr"
+cat "$C"/{lexer,image,signatures,expressions,variants,emit,clauses}.lr "$N/process_entry.lr" > "$D/bind.lr"
 cat "$N/linux_x64.lr" "$N/linux_process.lr" > "$D/link.lr"
 "$D/c0" < "$D/bind.lr" > "$D/bind.b0"
 "$D/c0" < "$D/link.lr" > "$D/link.b0"
@@ -47,7 +47,7 @@ cat "$N/linux_x64.lr" "$N/linux_process.lr" > "$D/link.lr"
 "$LOWER0" < "$D/link.b0" > "$D/link"
 chmod 700 "$D/bind" "$D/link"
 
-cat "$N/process.lr" "$N/host_process.lr" "$H/host.lr" \
+cat "$N/process.lr" "$N/host_process.lr" "$H/host.lr" tests/compiler/core.lr \
     "$T/cases.lr" "$T/ir.lr" "$T/replay.lr" > "$D/replay.lr"
 "$D/bind" < "$D/replay.lr" > "$D/replay.lrp"
 "$D/link" < "$D/replay.lrp" > "$D/replay"
@@ -113,7 +113,7 @@ unreachable host imports from this ordinary program.
 set -e
 D=$(mktemp -d)
 SDK=$(xcrun --sdk macosx --show-sdk-path)
-cat "$N/process.lr" "$N/host_process.lr" "$H/host.lr" \
+cat "$N/process.lr" "$N/host_process.lr" "$H/host.lr" tests/compiler/core.lr \
     "$T/cases.lr" "$T/ir.lr" "$T/probe.lr" > "$D/probe.lr"
 "$MAC_C0" < "$D/probe.lr" > "$D/probe.b0"
 "$MAC_LOWER" < "$D/probe.b0" > "$D/probe.o"
@@ -139,7 +139,7 @@ case number. A selects case 17. Operations `i`, `o` and `s` return input,
 expected output and ASCII exit code. Operation `d` returns raw B0 for
 1–50, a source path for 51–56, profile text for 57–58, or a single
 binary mode for 59–75. For source cases, compile the named file. For
-slot cases, compile the concatenation of compiler.lr and slot_cases.lr
+slot cases, compile the concatenation of the C0 sources and slot_cases.lr
 and feed the mode to that generator. For profiles, concatenate
 lyren/cli/{manifest,config,config_entry}.lr in that order and run the
 compiled checker on the profile text. Operation `c` takes the decimal

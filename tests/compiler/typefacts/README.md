@@ -60,9 +60,9 @@ N=lyren/compiler/backends/native
 T=tests/compiler/typefacts
 mkdir -p .work/typefacts
 D=$(mktemp -d .work/typefacts/run.XXXXXX)
-cat "$C/compiler.lr" "$N/process_entry.lr" > "$D/bind.lr"
+cat "$C"/{lexer,image,signatures,expressions,variants,emit,clauses}.lr "$N/process_entry.lr" > "$D/bind.lr"
 cat "$N/linux_x64.lr" "$N/linux_process.lr" > "$D/link.lr"
-cat "$N/process.lr" "$N/host_process.lr" "$H/host.lr" \
+cat "$N/process.lr" "$N/host_process.lr" "$H/host.lr" tests/compiler/core.lr \
     "$T/cases.lr" "$T/check.lr" "$T/replay.lr" > "$D/replay.lr"
 ```
 
@@ -97,8 +97,8 @@ SDK=$(/usr/bin/xcrun --sdk macosx --show-sdk-path)
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 -syslibroot "$SDK" \
     -lSystem -o "$D/c0" "$D/c0.o"
 
-{ cat "$C/compiler.lr"; echo; cat lyren/compiler/types.lr; } > "$D/types.lr"
-cat "$N/process.lr" "$N/host_process.lr" "$H/host.lr" \
+{ cat "$C"/{lexer,image,signatures,expressions,variants,emit,clauses}.lr; echo; cat lyren/compiler/types.lr; } > "$D/types.lr"
+cat "$N/process.lr" "$N/host_process.lr" "$H/host.lr" tests/compiler/core.lr \
     "$T/cases.lr" "$T/check.lr" "$T/probe.lr" > "$D/probe.lr"
 cat "$N/linux_x64.lr" "$N/lower_entry.lr" > "$D/lower0.lr"
 

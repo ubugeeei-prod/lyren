@@ -77,13 +77,13 @@ chmod 700 "$work/c0"
 "$work/c0" < "$work/lower.lr" > "$work/seed-lower.b0"
 "$seed" < "$work/seed-lower.b0" > "$work/lower"
 chmod 700 "$work/lower"
-{ cat ../../bootstrap/c0/core/compiler.lr; echo; cat ../../bootstrap/c0/core/b0_entry.lr; } > "$work/c0.lr"
+{ cat ../../bootstrap/c0/core/{lexer,image,signatures,expressions,variants,emit,clauses}.lr; echo; cat ../../bootstrap/c0/core/b0_entry.lr; } > "$work/c0.lr"
 "$work/c0" < "$work/c0.lr" > "$work/compiler.b0"
 cmp ../../bootstrap/c0/core/compiler.b0 "$work/compiler.b0"
 "$work/c0" < "$work/lower.lr" > "$work/lower.b0"
 cmp "$work/seed-lower.b0" "$work/lower.b0"
 {
-  cat ../../bootstrap/c0/core/compiler.lr
+  cat ../../bootstrap/c0/core/{lexer,image,signatures,expressions,variants,emit,clauses}.lr
   echo
   cat "$native/linux_x64.lr"
   echo
@@ -95,7 +95,7 @@ mkdir "$work/bin"
 chmod 700 "$work/bin/lyrenc"
 "$work/bin/lyrenc" < "$work/lyrenc.lr" > "$work/rebuilt"
 cmp "$work/bin/lyrenc" "$work/rebuilt"
-{ cat ../../bootstrap/c0/core/compiler.lr; echo; cat ../check_entry.lr; } > "$work/check.lr"
+{ cat ../../bootstrap/c0/core/{lexer,image,signatures,expressions,variants,emit,clauses}.lr; echo; cat ../check_entry.lr; } > "$work/check.lr"
 "$work/c0" < "$work/check.lr" > "$work/check.b0"
 "$work/lower" < "$work/check.b0" > "$work/bin/lyren-check"
 chmod 700 "$work/bin/lyren-check"

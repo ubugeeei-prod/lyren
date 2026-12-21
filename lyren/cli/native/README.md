@@ -22,9 +22,9 @@ The self-test requires these files, with the exact names shown.
 
 | File | Contents in concatenation order |
 | --- | --- |
-| `bind.lr` | `compiler.lr`, `process_entry.lr` |
+| `bind.lr` | [C0 sources](../../bootstrap/c0/core/), `process_entry.lr` |
 | `link.lr` | `linux_x64.lr`, `linux_process.lr` |
-| `single file.lr` | `compiler.lr`, `linux_x64.lr`, `process.lr`, `lyren/cli/native.lr` |
+| `single file.lr` | [C0 sources](../../bootstrap/c0/core/), `linux_x64.lr`, `process.lr`, `lyren/cli/native.lr` |
 | `lr` | LRP1 executable built from `single file.lr` |
 | `replay.lr` | `process.lr`, `host_process.lr`, `lyren/cli/native/host.lr`, `lyren/cli/native/replay.lr` |
 | `replay` | LRP2 executable built from `replay.lr` |
@@ -55,9 +55,9 @@ dir=$(mktemp -d)
 n=lyren/compiler/backends/native
 c=lyren/bootstrap/c0/core
 h=lyren/cli/native
-cat "$c/compiler.lr" "$n/process_entry.lr" > "$dir/bind.lr"
+cat "$c"/{lexer,image,signatures,expressions,variants,emit,clauses}.lr "$n/process_entry.lr" > "$dir/bind.lr"
 cat "$n/linux_x64.lr" "$n/linux_process.lr" > "$dir/link.lr"
-cat "$c/compiler.lr" "$n/linux_x64.lr" "$n/process.lr" lyren/cli/native.lr > "$dir/single file.lr"
+cat "$c"/{lexer,image,signatures,expressions,variants,emit,clauses}.lr "$n/linux_x64.lr" "$n/process.lr" lyren/cli/native.lr > "$dir/single file.lr"
 cat "$n/process.lr" "$n/host_process.lr" "$h/host.lr" "$h/replay.lr" > "$dir/replay.lr"
 ```
 

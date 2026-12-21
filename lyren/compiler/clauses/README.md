@@ -2,7 +2,7 @@
 
 C0 checks these declarations in ordinary S0 programs. The checker,
 type queries, process binder and native compiler use the same implementation
-in [compiler.lr](../../bootstrap/c0/core/compiler.lr).
+in [clauses.lr](../../bootstrap/c0/core/clauses.lr).
 
 ~~~lr
 let describe :=

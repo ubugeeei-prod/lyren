@@ -59,7 +59,7 @@ exactly one entry point. The combined program takes Lyren source on stdin
 and emits an executable directly on stdout.
 
 ```
-cat ../../../bootstrap/c0/core/compiler.lr linux_x64.lr compile_entry.lr > "$work/native.lr"
+cat ../../../bootstrap/c0/core/{lexer,image,signatures,expressions,variants,emit,clauses}.lr linux_x64.lr compile_entry.lr > "$work/native.lr"
 "$work/c0" < "$work/native.lr" > "$work/native.b0"
 "$work/lower" < "$work/native.b0" > "$work/native"
 chmod 700 "$work/native"

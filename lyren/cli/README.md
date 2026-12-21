@@ -8,21 +8,23 @@ package](../bootstrap/.config.lr) defines `//bootstrap:core` and
 imports the core for its checker, library entry point and native compiler.
 The [driver package](.config.lr) owns `//driver:pack`.
 
+For example, a package can build a binary from a library and an entry point.
+
 ```lyren
 let env.workspace.schema.(package, edition, library, binary)
 
-let bootstrap : package = (
+let math : package = (
   edition = edition.s0_7,
 )
 
-let core : library = (
-  source = "c0/core/compiler.lr",
-  exports = [analyze, word, print_num, flush, nominal, compile_unit, reject, letter, identifier, save, shake],
+let arithmetic : library = (
+  source = "arithmetic.lr",
+  exports = [double],
 )
 
-let compiler : binary = (
-  source = "c0/core/b0_entry.lr",
-  deps = [core],
+let example : binary = (
+  source = "main.lr",
+  deps = [arithmetic],
 )
 ```
 
@@ -92,7 +94,13 @@ then the records from the root and each member manifest in declaration
 order. For example, the source plan for //compiler:native is
 
 ```
-lyren/bootstrap/c0/core/compiler.lr
+lyren/bootstrap/c0/core/lexer.lr
+lyren/bootstrap/c0/core/image.lr
+lyren/bootstrap/c0/core/signatures.lr
+lyren/bootstrap/c0/core/expressions.lr
+lyren/bootstrap/c0/core/variants.lr
+lyren/bootstrap/c0/core/emit.lr
+lyren/bootstrap/c0/core/clauses.lr
 lyren/compiler/backends/native/linux_x64.lr
 lyren/compiler/backends/native/compile_entry.lr
 ```
@@ -124,7 +132,7 @@ selects E for Linux x86-64 ELF. Neither implies optimization. New projects
 use N for host selection. The CLI resolves N to E or M (Darwin arm64)
 before a build or task runs.
 
-For B and E, compile [the C0 core](../bootstrap/c0/core/compiler.lr),
+For B and E, compile [the C0 core](../bootstrap/c0/core/),
 [the Linux emitter](../compiler/backends/native/linux_x64.lr) and
 [build_entry.lr](build_entry.lr) in that order, with LF between files. Feed this driver the selector line and the contents of
 each planned source file separated by LF. Use only files from the member
@@ -244,7 +252,7 @@ Build the checker on Apple silicon with those native tools.
 
 ```
 sdk=$(/usr/bin/xcrun --sdk macosx --show-sdk-path)
-cat lyren/bootstrap/c0/core/compiler.lr lyren/compiler/check_entry.lr > "$work/check.lr"
+cat lyren/bootstrap/c0/core/{lexer,image,signatures,expressions,variants,emit,clauses}.lr lyren/compiler/check_entry.lr > "$work/check.lr"
 "$tools/compiler" < "$work/check.lr" > "$work/check.b0"
 "$tools/lower" < "$work/check.b0" > "$work/check.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 -syslibroot "$sdk" \
@@ -260,7 +268,8 @@ Finish linking and signing the checker before this step.
 
 ```
 LR_IMAGES="$images" LR_CHECKER="$work/bin/lyren-check" rustc --edition=2021 -O --cfg lr_packed --cfg lr_native_check -C strip=symbols lyren/cli/lr.rs -o "$work/bin/lr"
-PATH=/nonexistent "$work/bin/lr" check lyren/bootstrap/c0/core/compiler.lr
+cat lyren/bootstrap/c0/core/{lexer,image,signatures,expressions,variants,emit,clauses}.lr > "$work/core.lr"
+PATH=/nonexistent "$work/bin/lr" check "$work/core.lr"
 ```
 
 Ship both files in `bin` together. The driver resolves its own real
@@ -429,7 +438,7 @@ CLI outside it and use the same executable for all three runs. Time
 stdout and all three B0 files between runs. The second run should report
 three hits and still execute the example and both suites.
 
-In `lyren/bootstrap/c0/core/compiler.lr`, change `hi * 65536` to
+In `lyren/bootstrap/c0/core/lexer.lr`, change `hi * 65536` to
 `65536 * hi` in `word`. Run the check again. This same-length edit should
 change the compiler image while preserving stdout and both other images.
 Only `//bootstrap:compiler` should rebuild.

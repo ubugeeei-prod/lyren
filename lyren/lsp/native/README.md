@@ -16,8 +16,8 @@ lowerer. All paths in this table are relative to `lyren/`.
 | --- | --- |
 | `lsp_server` | `lsp/common.lr`, `lsp/json.lr`, `lsp/server.lr` |
 | `lsp_render` | `lsp/common.lr`, `compiler/dependent/syntax.lr`, `compiler/dependent/check.lr`, `lsp/render.lr` |
-| `check` | `bootstrap/c0/core/compiler.lr`, `compiler/check_entry.lr` |
-| `types` | `bootstrap/c0/core/compiler.lr`, `compiler/types.lr` |
+| `check` | [C0 sources](../../bootstrap/c0/core/), `compiler/check_entry.lr` |
+| `types` | [C0 sources](../../bootstrap/c0/core/), `compiler/types.lr` |
 | `config` | `cli/manifest.lr`, `cli/config.lr`, `cli/config_entry.lr` |
 | `lint` | `tooling/lint.lr` |
 | `layout` | `tooling/layout.lr` |
@@ -56,7 +56,7 @@ tests/compiler/lsp/main.lr
 
 Check that each binding table starts with `LRP4`. Older binders can produce
 `LRP2` and leave the scratch and anonymous-file calls as traps. Build the
-binder from `lyren/bootstrap/c0/core/compiler.lr` followed by
+binder from [the core sources](../../bootstrap/c0/core/) followed by
 `lyren/compiler/backends/native/process_entry.lr`. Build the process linker
 from `linux_x64.lr` followed by `linux_process.lr` in the same backend.
 Both build tools are ordinary native C0 programs. For each concatenated

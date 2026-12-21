@@ -122,7 +122,7 @@ run the resulting backend on the same B0. Compare the two objects with
 ### Frame fixtures and local comparison
 
 Append [darwin_frame_cases.lr](darwin_frame_cases.lr) to
-`../../../bootstrap/c0/core/compiler.lr` with a blank line between files. Compile the
+[the ordered core sources](../../../bootstrap/c0/core/) with a blank line between files. Compile the
 joined source with the native compiler above. Lower and link the resulting
 B0 as a generator. Feed the generator one ASCII selector, lower and link
 its stdout, then check the program's stdout and exit status separately.
@@ -145,7 +145,7 @@ aliasing, stack peaks, wrapping addition and a Call into the load.
 
 For a comparison, keep the original emitter source and run both sources
 with `lr exec` on the same `compiler.b0`. Build the checker image by
-compiling `compiler.lr` concatenated with `check_entry.lr`. Lower that
+compiling the core sources concatenated with `check_entry.lr`. Lower that
 image and the X fixture with each emitter. Link all objects as above.
 Time only the linked programs with `/usr/bin/time -p`, alternating the
 original and updated versions and reversing order on alternate pairs.

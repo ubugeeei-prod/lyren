@@ -10,7 +10,7 @@ workspace filter or compiled project.
 
 Use the current process binder. Check the first four bytes of each
 process table for `LRP4` before linking. The binder is the concatenation
-of `lyren/bootstrap/c0/core/compiler.lr` and
+of [the ordered core sources](../../../bootstrap/c0/core/) and
 `lyren/compiler/backends/native/process_entry.lr`. The linker uses
 `linux_x64.lr` followed by `linux_process.lr` from that backend.
 
