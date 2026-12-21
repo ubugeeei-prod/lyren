@@ -11,3 +11,32 @@ The [B0 interpreter](b0/) runs hand-encoded images. No C0 compiler is included y
 The seed does not contain a Lyren parser, type checker or platform backend. Track the host Rust toolchain as a separate build dependency.
 
 [Related work on compiler bootstrapping](https://rustc-dev-guide.rust-lang.org/building/bootstrapping/intro.html)
+
+## Moving the toolchain to Lyren
+
+Use Lyren for new language tools. The temporary Rust boundary is the B0
+interpreter and its checks. Build it directly with rustc. Keep parsing,
+type checking, code generation and build policy in Lyren. The first compiler
+will read bytes on stdin and emit an image on stdout. The seed cannot invoke
+a shell or open arbitrary files from B0.
+
+Keep each original observation until its replacement reproduces it from a
+fresh path. Record disagreements, unsupported cases and negative controls.
+Remove the old implementation and its runtime dependency in the same change
+that switches the last consumer.
+
+| Work | Current files | Required comparison |
+| --- | --- | --- |
+| #24 | tools/audit.py, tests/{run.py,reference.py,literals.mjs} | Case identities, acceptance, diagnostics, malformed input and unsupported outcomes |
+| #25 | tests/{build_model,compat}.py | Edits, cold and warm results, eviction and compatibility decisions |
+| #26 | src/ir/{bench,cli,core,session,test,examples/rpn}.mjs | Standalone checks, exact poly.wasm, cache traces and benchmark inputs |
+| #27 | src/tooling/{document,test}.mjs | Incremental and fresh text, recovery, versions and formatting |
+| #28 | tools/{check,replay}.sh | Full suite from two paths with different environments and failure propagation |
+| #34 | docs/book/language-design.html | Offline navigation, anchors and searchable rule index without embedded scripts |
+
+The starting inventory is five Python files, nine JavaScript modules and
+two shell scripts, plus the book's embedded JavaScript. Count executable
+content as well as extensions. Once C0 can rebuild itself, port the seed to
+Lyren (#29). Publish the machine-level starting artifact, its provenance,
+and a reconstruction from independently checked sources. A successful
+self-build alone cannot vouch for that first artifact.
