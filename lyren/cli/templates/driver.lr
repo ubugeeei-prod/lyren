@@ -88,10 +88,8 @@ let specialize_unit :=
       | false -> report command (translate command dir source result)
   )
 
-let run_command :=
-  | (command : template_mode) -> (
-    let dir := tool_dir 0;
-    let source := snapshot (alloc 81920) 0;
+let check_source :=
+  | (command : template_mode) (dir source : u32) -> (
     let filter := match dependent_mode command with
       | true  -> "macro-stage"
       | false -> "macro-filter";
@@ -101,6 +99,12 @@ let run_command :=
         | true  -> specialize_unit command dir source result
         | false -> verify command dir source result
       | false -> report command (translate command dir source result)
+  )
+
+let run_command :=
+  | (command : template_mode) -> (
+    let dir := tool_dir 0;
+    check_source command dir (snapshot (alloc 81920) 0)
   )
 
 // The router also sends test suites to the dependent renderer. Preserve
@@ -116,18 +120,30 @@ let has_template :=
   )
 
 let check_fragment :=
-  | (dir source : u32) -> (
+  | (command : template_mode) (dir source : u32) -> (
     let (ok, staged) := run_stage dir "macro-stage" source;
     let _ := match ok with
       | true  -> 0
-      | false -> report editor (translate editor dir source staged);
+      | false -> report command (translate command dir source staged);
     let (valid, reply) := run_stage dir "dependent" staged;
     match valid with
-      | false -> report editor (translate editor dir source reply)
-      | true -> (
-        let _ := io_ensure ((length reply) == 0, "Unexpected checker reply.\n");
-        out (literal "C")
-      )
+      | false -> report command (translate command dir source reply)
+      | true  -> io_ensure ((length reply) == 0, "Unexpected checker reply.\n")
+  )
+
+// Facts describe the original tokens. Check the expansion and request
+// its signatures from the same immutable input, including on pipes.
+let signature_rows :=
+  | (command : template_mode) -> (
+    let dir := tool_dir 0;
+    let source := snapshot (alloc 81920) 0;
+    let _ := match dependent_source (buffer source, 0, length source) with
+      | true  -> check_fragment command dir source
+      | false -> check_source command dir source;
+    let (ok, rows) := run_stage dir "macro-facts" source;
+    match ok with
+      | true  -> out rows
+      | false -> report command (translate command dir source rows)
   )
 
 let editor_fragment :=
@@ -138,7 +154,10 @@ let editor_fragment :=
     match true with
       | _ when end == 131073 -> io_fail "Oversized editor snapshot.\n"
       | _ when has_template b 0 end -> match dependent_source (b, 0, end) with
-        | true  -> check_fragment (tool_dir 0) source
+        | true  -> (
+          let _ := check_fragment editor (tool_dir 0) source;
+          out (literal "C")
+        )
         | false -> out (literal "R")
       | _ -> out (literal "R")
   )
@@ -152,7 +171,10 @@ let main :=
       | 2 when arg_is (1, "--expand") -> run_command expand
       | 2 when arg_is (1, "--specialize") -> run_command specialize
       | 2 when arg_is (1, "--function") -> run_command function
+      | 2 when arg_is (1, "--template-types") -> signature_rows check
       | 2 when arg_is (1, "--editor-dependent") -> editor_fragment 0
-      | _ ->
-        io_fail "usage: macro-check [--check | --expand | --specialize | --function]\n"
+      | _ -> (
+        let _ := log (literal "usage: macro-check [--check | --expand | --specialize");
+        io_fail " | --function | --template-types]\n"
+      )
   )
