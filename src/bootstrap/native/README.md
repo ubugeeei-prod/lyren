@@ -23,7 +23,8 @@ Use the [seed](../b0/) at /tmp/b0 and run from this directory. Check every
 command before continuing.
 
 ```
-/tmp/b0 ../c0/core/compiler.b0 5000000000 < linux_x64.lr > /tmp/backend.b0
+cat linux_x64.lr lower_entry.lr > /tmp/lower.lr
+/tmp/b0 ../c0/core/compiler.b0 5000000000 < /tmp/lower.lr > /tmp/backend.b0
 /tmp/b0 ../c0/core/compiler.b0 5000000000 < ../c0/core/tree.lr > /tmp/tree.b0
 /tmp/b0 /tmp/backend.b0 5000000000 < /tmp/tree.b0 > /tmp/tree
 chmod +x /tmp/tree
@@ -50,3 +51,27 @@ rustc --edition 2021 --test ../native/replay.rs -o native-replay
 
 The test establishes repeatability from the supplied seed and starting
 image. Independent reconstruction of that starting image remains separate.
+
+## Direct source-to-ELF compiler
+
+The frontend and backend can share the instruction buffer in a single C0
+program. Source concatenation simply joins complete declarations, including
+exactly one entry point. The combined program takes Lyren source on stdin
+and emits an executable directly on stdout.
+
+```
+cat ../c0/core/compiler.lr linux_x64.lr compile_entry.lr > /tmp/native.lr
+/tmp/b0 ../c0/core/compiler.b0 5000000000 < /tmp/native.lr > /tmp/native.b0
+/tmp/b0 /tmp/native.b0 5000000000 < /tmp/native.lr > /tmp/native
+chmod +x /tmp/native
+/tmp/native < /tmp/native.lr > /tmp/native-again
+cmp /tmp/native /tmp/native-again
+/tmp/native < ../c0/core/tree.lr > /tmp/tree
+chmod +x /tmp/tree
+/tmp/tree
+```
+
+After the initial build the native compiler needs only the source and Linux.
+The executable is independent of a particular checkout path. Repeated builds
+are identical to the separate B0 compiler and lowering steps. Run only
+programs from trusted sources and check the exit status before using output.

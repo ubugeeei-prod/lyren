@@ -5,7 +5,12 @@ use crate::{
 };
 
 const COMPILER: &[u8] = include_bytes!("../c0/core/compiler.b0");
-const SOURCE: &[u8] = include_bytes!("../c0/core/compiler.lr");
+const SOURCE: &[u8] = concat!(
+    include_str!("../c0/core/compiler.lr"),
+    "\n",
+    include_str!("../c0/core/b0_entry.lr")
+)
+.as_bytes();
 const FUEL: u64 = 5_000_000_000;
 
 fn run(image: &[u8], input: &[u8]) -> (Result<Vec<u32>, Trap>, Vec<u8>) {

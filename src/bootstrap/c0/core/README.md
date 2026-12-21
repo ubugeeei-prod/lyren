@@ -1,14 +1,15 @@
 # C0 core
 
-[compiler.lr](compiler.lr) translates a complete program in a subset of S0
+[compiler.lr](compiler.lr) with [b0_entry.lr](b0_entry.lr) translates a complete program in a subset of S0
 to a B0 image. [compiler.b0](compiler.b0) runs that compiler on the seed.
 From this directory, with the [Linux x86-64 seed](../../b0/) at /tmp/b0,
 run each command only if the previous one succeeds.
 
 ```
-/tmp/b0 compiler.b0 5000000000 < compiler.lr > /tmp/c0.b0
+cat compiler.lr b0_entry.lr > /tmp/c0.lr
+/tmp/b0 compiler.b0 5000000000 < /tmp/c0.lr > /tmp/c0.b0
 cmp compiler.b0 /tmp/c0.b0
-/tmp/b0 /tmp/c0.b0 5000000000 < compiler.lr > /tmp/c0-again.b0
+/tmp/b0 /tmp/c0.b0 5000000000 < /tmp/c0.lr > /tmp/c0-again.b0
 cmp compiler.b0 /tmp/c0-again.b0
 /tmp/b0 /tmp/c0.b0 5000000000 < example.lr > /tmp/example.b0
 /tmp/b0 /tmp/example.b0
