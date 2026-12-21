@@ -4,8 +4,8 @@ The [letter preview](../../../docs/examples/letter_view.lr) selects a
 chapter from the same checked Japanese guide as the static page. It
 prefixes the first sample with the chapter title as a Lyren comment.
 The [adapter](text_target.lr) implements the two selected Web IDL hooks
-over the existing byte interface. This example exercises a Wasm client.
-It does not yet include the browser event connection.
+over the existing byte interface. The [book generator](../../tooling/book/preview.lr)
+adds a native selector and an offline browser connection.
 
 ## Build
 
@@ -19,6 +19,18 @@ It does not yet include the browser event connection.
    [constant folding](../../compiler/opt/fold.lr) and lower with
    [the WebAssembly 1.0 entry](../../compiler/backends/wasm/).
    Check each process status before using its output.
+4. To package the interactive edition, take a fresh copy of the expanded
+   library from step 2. Append `module.lr`, `connection.lr` and `preview.lr`
+   from [book tooling](../../tooling/book/), in that order. Build this
+   unit as a native program. Supply the trusted Wasm from step 3 on stdin
+   and save stdout as HTML. The packager checks the magic, version and
+   size (9 to 262,144 bytes). Browser instantiation validates the module.
+
+Open the HTML locally. The chapter links and both examples are available
+without scripting. With Wasm enabled, tab to the selector and choose a
+chapter using the arrow keys. The preview should announce the new code
+and show its Japanese chapter title in a comment. The panel stays hidden
+until the first successful render. No network request is needed.
 
 ## One selection per instance
 
