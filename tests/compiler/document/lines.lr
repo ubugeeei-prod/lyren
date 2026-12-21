@@ -1,0 +1,82 @@
+// lint: width=88
+// These independent records use the plain ASCII subset of model.lr.
+// Compare each token at its actual boundary, including whitespace.
+let string_at :=
+  | (b : bytes, p : u32) -> (
+    let _ := require ((get (b, p)) == 34);
+    let stop := (after (b, p)) - 1;
+    let text := alloc ((stop - p) - 1);
+    let _ := copy_span (b, text, p + 1, stop, 0);
+    text
+  )
+
+let array_start :=
+  | (b : bytes, obj : u32, key : bytes) -> (
+    let p := field (b, obj, key);
+    let _ := require ((get (b, p)) == 91);
+    child (b, p)
+  )
+
+let expect_token :=
+  | (doc : revision, b : bytes, p : u32, at : u32, end : u32) -> (
+    let _ := require (at < end);
+    let _ := require (0 < (get (marks doc, at)));
+    let stop := token_end (doc, at, end);
+    let want := string_at (b, p);
+    let _ := suite_eq ("token width", at, stop - at, size want);
+    let _ := verify ("token bytes", equal_span (source doc, want, at, stop, 0));
+    stop
+  )
+
+let check_tokens :=
+  | (doc : revision, b : bytes, p : u32, at : u32) : u32 -> (
+    let end := byte_count doc;
+    match get (b, p) with
+      | 93 -> suite_eq ("token coverage", p, at, end)
+      | _  -> (
+        let next := expect_token (doc, b, p, at, end);
+        check_tokens (doc, b, following (b, p), next)
+      )
+  )
+
+let check_holes :=
+  | (doc : revision, b : bytes, p : u32, i : u32, count : u32) : u32 ->
+    match get (b, p) with
+      | 93 -> suite_eq ("hole count", p, i, count)
+      | _  -> (
+        let _ := require (i < count);
+        let label := hole_label (get (holes doc, i));
+        let _ := verify ("expected hole", is_text (b, p, label));
+        check_holes (doc, b, following (b, p), i + 1, count)
+      )
+
+let check_line :=
+  | (doc : revision, b : bytes, obj : u32) -> (
+    let text := string_at (b, field (b, obj, "text"));
+    let want := string_at (b, field (b, obj, "format"));
+    let _ := check_format (doc, text, want);
+    let _ := suite_eq ("line count", obj, line_count doc, 1);
+    let (_, n, count) := facts (doc, 0);
+    let key := string_at (b, field (b, obj, "binding"));
+    let _ := suite_eq ("key length", obj, n, size key);
+    let _ := verify ("key bytes", equal_span (key, bindings doc, 0, n, 0));
+    let _ := check_tokens (doc, b, array_start (b, obj, "tokens"), 0);
+    check_holes (doc, b, array_start (b, obj, "holes"), 0, count)
+  )
+
+let records :=
+  | (doc : revision, b : bytes, count : u32) : u32 -> (
+    let obj := read_line (b, 1);
+    match obj with
+      | 0 -> suite_eq ("fixture count", 0, count, 16)
+      | _ -> (
+        let _ := check_line (doc, b, obj);
+        records (doc, b, count + 1)
+      )
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let _ := records (new_snapshot (256, 1), alloc 196608, 0);
+    suite_ok "16 independent token, binding, recovery and format records"
+  )

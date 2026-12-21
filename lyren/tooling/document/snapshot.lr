@@ -1,0 +1,208 @@
+// lint: width=88
+// A caller owns a slot for each live revision. The source and all offsets
+// are local to the slot. A line ID can survive a move to another slot.
+let revision := new (bytes, bytes, bytes, bytes, bytes, bytes)
+
+let accepted := 0
+
+let stale_version := 1
+
+let reversed_range := 2
+
+let outside_text := 3
+
+let split_scalar := 4
+
+let split_crlf := 5
+
+let invalid_utf8 := 6
+
+let full_snapshot := 7
+
+let exhausted_version := 8
+
+let exhausted_identity := 9
+
+let aliased_snapshot := 10
+
+let half :=
+  | (b : bytes, p : u32) -> (get (b, p)) + (256 * (get (b, p + 1)))
+
+let set_half :=
+  | (b : bytes, p : u32, n : u32) -> (
+    let _ := put (b, p, n % 256);
+    put (b, p + 1, n / 256)
+  )
+
+let wide :=
+  | (b : bytes, p : u32) -> (half (b, p)) + (65536 * (half (b, p + 2)))
+
+let set_wide :=
+  | (b : bytes, p : u32, n : u32) -> (
+    let _ := set_half (b, p, n % 65536);
+    set_half (b, p + 2, n / 65536)
+  )
+
+let copy_span :=
+  | (src : bytes, dst : bytes, i : u32, end : u32, at : u32) : u32 ->
+    match i == end with
+      | true  -> at
+      | false -> (
+        let _ := put (dst, at, get (src, i));
+        copy_span (src, dst, i + 1, end, at + 1)
+      )
+
+let equal_span :=
+  | (a : bytes, b : bytes, i : u32, end : u32, j : u32) : bool ->
+    match true with
+      | _ when i == end -> true
+      | _ when (get (a, i)) == (get (b, j)) -> equal_span (a, b, i + 1, end, j + 1)
+      | _ -> false
+
+// The header holds version, last allocated ID, line count and a private
+// alias probe. Rows begin with byte and UTF-16 offsets. The final pair
+// denotes EOF, even when the last line has no terminator.
+let alias_probe := 10
+
+let line_record :=
+  | (line : u32) -> 11 + (14 * line)
+
+let new_snapshot :=
+  | (capacity : u32, lines : u32) -> (
+    let text := alloc capacity;
+    let index := alloc ((line_record lines) + 4);
+    let buckets := alloc (2 * lines);
+    let tokens := alloc capacity;
+    let missing := alloc capacity;
+    let names := alloc capacity;
+    revision (text, index, buckets, tokens, missing, names)
+  )
+
+let source :=
+  | (revision (text, _, _, _, _, _) : revision) -> text
+
+let rows :=
+  | (revision (_, index, _, _, _, _) : revision) -> index
+
+let heads :=
+  | (revision (_, _, buckets, _, _, _) : revision) -> buckets
+
+let marks :=
+  | (revision (_, _, _, tokens, _, _) : revision) -> tokens
+
+let holes :=
+  | (revision (_, _, _, _, missing, _) : revision) -> missing
+
+let bindings :=
+  | (revision (_, _, _, _, _, names) : revision) -> names
+
+let version :=
+  | (doc : revision) -> wide (rows doc, 0)
+
+let line_count :=
+  | (doc : revision) -> half (rows doc, 8)
+
+let byte_start :=
+  | (doc : revision, line : u32) -> half (rows doc, line_record line)
+
+let unit_start :=
+  | (doc : revision, line : u32) -> half (rows doc, (line_record line) + 2)
+
+let byte_count :=
+  | (doc : revision) -> byte_start (doc, line_count doc)
+
+let unit_count :=
+  | (doc : revision) -> unit_start (doc, line_count doc)
+
+let line_id :=
+  | (doc : revision, line : u32) -> wide (rows doc, (line_record line) + 4)
+
+// The binding and recovery sequences both begin at the line's byte
+// offset in their respective buffers. Neither includes a terminator.
+let facts :=
+  | (doc : revision, line : u32) -> (
+    let index := rows doc;
+    let p := line_record line;
+    (half (index, p), half (index, p + 10), half (index, p + 12))
+  )
+
+let text_copy :=
+  | (doc : revision) -> (
+    let n := byte_count doc;
+    let out := alloc n;
+    let _ := copy_span (source doc, out, 0, n, 0);
+    out
+  )
+
+// Call only after UTF-8 validation. Continuations contribute no units.
+let unit_width :=
+  | (lead : u32) -> match true with
+    | _ when lead < 128 -> 1
+    | _ when lead < 192 -> 0
+    | _ when lead < 240 -> 1
+    | _                 -> 2
+
+let next_scalar :=
+  | (text : bytes, i : u32) -> (
+    let lead := get (text, i);
+    match true with
+      | _ when lead < 128 -> i + 1
+      | _ when lead < 224 -> i + 2
+      | _ when lead < 240 -> i + 3
+      | _                 -> i + 4
+  )
+
+let line_break :=
+  | 10 -> true
+  | 13 -> true
+  | _  -> false
+
+let between_crlf :=
+  | (text : bytes, i : u32, end : u32) -> match true with
+    | _ when i == 0 -> false
+    | _ when i == end -> false
+    | _ when (get (text, i - 1)) == 13 -> (get (text, i)) == 10
+    | _ -> false
+
+let containing_line :=
+  | (doc : revision, offset : u32, lo : u32, hi : u32) : u32 -> match lo == hi with
+    | true  -> lo
+    | false -> (
+      let mid := (lo + hi) / 2;
+      match offset < (unit_start (doc, mid + 1)) with
+        | true  -> containing_line (doc, offset, lo, mid)
+        | false -> containing_line (doc, offset, mid + 1, hi)
+    )
+
+let locate :=
+  | (text : bytes, i : u32, end : u32, remaining : u32) : (u32, u32) ->
+    match remaining with
+      | 0 -> match between_crlf (text, i, end) with
+        | true  -> (split_crlf, 0)
+        | false -> (accepted, i)
+      | _ -> (
+        let width := unit_width (get (text, i));
+        match remaining < width with
+          | true  -> (split_scalar, 0)
+          | false -> locate (text, next_scalar (text, i), end, remaining - width)
+      )
+
+// Only a terminating newline puts EOF on a new editor line.
+let position :=
+  | (doc : revision, offset : u32) -> (
+    let end := byte_count doc;
+    let count := line_count doc;
+    let text := source doc;
+    match true with
+      | _ when (unit_count doc) < offset -> (outside_text, 0, 0, 0)
+      | _ when end == 0 -> (accepted, 0, 0, 0)
+      | _ -> (
+        let last := match line_break (get (text, end - 1)) with
+          | true  -> count
+          | false -> count - 1;
+        let line := containing_line (doc, offset, 0, last);
+        let col := offset - (unit_start (doc, line));
+        let (status, at) := locate (text, byte_start (doc, line), end, col);
+        (status, line, col, at)
+      )
+  )

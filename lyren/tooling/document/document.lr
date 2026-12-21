@@ -1,0 +1,222 @@
+// lint: width=88
+// Fold the terminator into both the line hash and its UTF-16 length.
+// There is no synthetic line node after a trailing newline.
+let scan_line :=
+  | (
+    text : bytes, i : u32, end : u32, units : u32, hash : u32
+  ) : (u32, u32, u32) -> match i == end with
+    | true  -> (i, units, hash)
+    | false -> (
+      let x := get (text, i);
+      let next := i + 1;
+      let value := (hash * 16777619) + x;
+      let width := units + (unit_width x);
+      match x with
+        | 10 -> (next, width, value)
+        | 13 when between_crlf (text, next, end) ->
+          (i + 2, width + 1, (value * 16777619) + 10)
+        | 13 -> (next, width, value)
+        | _  -> scan_line (text, next, end, width, value)
+    )
+
+let bucket :=
+  | (doc : revision, hash : u32) -> (
+    let count := (size (heads doc)) / 2;
+    2 * (hash % count)
+  )
+
+// Bucket links are one-based. Prepending makes the last equal raw line
+// win, including when an edit introduces another copy of a previous line.
+let find_line :=
+  | (
+    old : revision, link : u32, text : bytes, start : u32, end : u32
+  ) : u32 -> match link with
+    | 0 -> 0
+    | _ -> (
+      let line := link - 1;
+      let at := byte_start (old, line);
+      let length := (byte_start (old, link)) - at;
+      let equal := match length == (end - start) with
+        | true  -> equal_span (text, source old, start, end, at)
+        | false -> false;
+      match equal with
+        | true  -> link
+        | false -> (
+          let next := half (rows old, (line_record line) + 8);
+          find_line (old, next, text, start, end)
+        )
+    )
+
+let lookup_line :=
+  | (old : revision, doc : revision, start : u32, end : u32, hash : u32) ->
+    match line_count old with
+      | 0 -> 0
+      | _ -> (
+        let link := half (heads old, bucket (old, hash));
+        find_line (old, link, source doc, start, end)
+      )
+
+let reuse_line :=
+  | (old : revision, doc : revision, line : u32, start : u32) -> (
+    let (at, length, count) := facts (old, line);
+    let end := byte_start (old, line + 1);
+    let _ := copy_span (marks old, marks doc, at, end, start);
+    let _ := copy_span (bindings old, bindings doc, at, at + length, start);
+    let _ := copy_span (holes old, holes doc, at, at + count, start);
+    (line_id (old, line), length, count)
+  )
+
+let fresh_line :=
+  | (doc : revision, start : u32, end : u32) -> (
+    let index := rows doc;
+    let id := (wide (index, 4)) + 1;
+    let _ := set_wide (index, 4, id);
+    let (length, count) := parse_line (doc, start, end);
+    (id, length, count)
+  )
+
+let save_line :=
+  | (
+    doc : revision, line : u32, hash : u32, id : u32, length : u32, count : u32
+  ) -> (
+    let index := rows doc;
+    let p := line_record line;
+    let slot := bucket (doc, hash);
+    let chain := heads doc;
+
+    let _ := set_wide (index, p + 4, id);
+    let _ := set_half (index, p + 8, half (chain, slot));
+    let _ := set_half (index, p + 10, length);
+    let _ := set_half (index, p + 12, count);
+    set_half (chain, slot, line + 1)
+  )
+
+let index_lines :=
+  | (
+    old : revision, doc : revision, reuse : bool,
+    line : u32, start : u32, end : u32, units : u32
+  ) : u32 -> (
+    let index := rows doc;
+    let p := line_record line;
+    let _ := set_half (index, p, start);
+    let _ := set_half (index, p + 2, units);
+    match true with
+      | _ when start == end -> (
+        let _ := set_half (index, 8, line);
+        accepted
+      )
+      | _ when (line * 2) == (size (heads doc)) -> full_snapshot
+      | _ -> (
+        let (stop, next, hash) := scan_line (source doc, start, end, units, 0);
+        let link := match reuse with
+          | true  -> lookup_line (old, doc, start, stop, hash)
+          | false -> 0;
+        let node := match link with
+          | 0 -> fresh_line (doc, start, stop)
+          | _ -> reuse_line (old, doc, link - 1, start);
+        let (id, _, _) := node;
+        match id with
+          | 0 -> exhausted_identity
+          | _ -> (
+            let _ := save_line (doc, line, hash, node);
+            index_lines (old, doc, reuse, line + 1, stop, end, next)
+          )
+      )
+  )
+
+let build_index :=
+  | (old : revision, doc : revision, reuse : bool, number : u32, end : u32) -> (
+    let last := match reuse with
+      | true  -> wide (rows old, 4)
+      | false -> 0;
+    let _ := clear_bytes (heads doc, 0, size (heads doc));
+    let _ := set_wide (rows doc, 0, number);
+    let _ := set_wide (rows doc, 4, last);
+    index_lines (old, doc, reuse, 0, 0, end, 0)
+  )
+
+let fits_snapshot :=
+  | (doc : revision, n : u32) -> match n < 65536 with
+    | true  -> n < ((size (source doc)) + 1)
+    | false -> false
+
+// S0 has no pointer equality. Probe one reserved byte, then restore it
+// before either slot can be observed. No snapshot content is touched.
+let same_slot :=
+  | (old : revision, doc : revision) -> (
+    let index := rows doc;
+    let _ := put (index, alias_probe, 1);
+    let shared := get (rows old, alias_probe);
+    let _ := put (index, alias_probe, 0);
+    shared == 1
+  )
+
+let load_text :=
+  | (old : revision, doc : revision, reuse : bool, text : bytes, number : u32) -> (
+    let end := size text;
+    match fits_snapshot (doc, end) with
+      | false -> full_snapshot
+      | true  -> match (utf8_valid_prefix text) == end with
+        | false -> invalid_utf8
+        | true  -> (
+          let _ := copy_span (text, source doc, 0, end, 0);
+          build_index (old, doc, reuse, number, end)
+        )
+  )
+
+let document :=
+  | (doc : revision, text : bytes, number : u32) ->
+    load_text (doc, doc, false, text, number)
+
+let reload :=
+  | (old : revision, doc : revision, text : bytes, number : u32) ->
+    match same_slot (old, doc) with
+      | true  -> aliased_snapshot
+      | false -> load_text (old, doc, true, text, number)
+
+// The destination is scratch until accepted. The caller keeps old live
+// throughout the edit and must supply a distinct slot for the result.
+let splice :=
+  | (old : revision, doc : revision, start : u32, end : u32, replacement : bytes) -> (
+    let n := byte_count old;
+    let length := (n - (end - start)) + (size replacement);
+    match true with
+      | _ when (utf8_valid_prefix replacement) < (size replacement) -> invalid_utf8
+      | _ when fits_snapshot (doc, length) -> (
+        let text := source old;
+        let out := source doc;
+        let _ := copy_span (text, out, 0, start, 0);
+        let at := copy_span (replacement, out, 0, size replacement, start);
+        let _ := copy_span (text, out, end, n, at);
+        build_index (old, doc, true, (version old) + 1, length)
+      )
+      | _ -> full_snapshot
+  )
+
+let edit_range :=
+  | (
+    old : revision, doc : revision, start : u32, end : u32, replacement : bytes
+  ) -> (
+    let (left, _, _, start_byte) := position (old, start);
+    match left with
+      | 0 when start == end -> splice (old, doc, start_byte, start_byte, replacement)
+      | 0 -> (
+        let (right, _, _, end_byte) := position (old, end);
+        match right with
+          | 0 -> splice (old, doc, start_byte, end_byte, replacement)
+          | _ -> right
+      )
+      | _ -> left
+  )
+
+let edit :=
+  | (
+    old : revision, doc : revision, number : u32,
+    start : u32, end : u32, replacement : bytes
+  ) -> match number == (version old) with
+    | true -> match true with
+      | _ when number == 4294967295 -> exhausted_version
+      | _ when end < start -> reversed_range
+      | _ when same_slot (old, doc) -> aliased_snapshot
+      | _ -> edit_range (old, doc, start, end, replacement)
+    | false -> stale_version
