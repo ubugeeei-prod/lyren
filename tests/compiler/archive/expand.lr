@@ -1,0 +1,79 @@
+// lint: width=88
+// The input is one little-endian instruction count and its packed payload.
+// Keep the whole image private until even the last branch and EOF are valid.
+let octet :=
+  | (_ : u32) -> (
+    let value := read 0;
+    match value < 256 with
+      | true  -> value
+      | false -> write 256
+  )
+
+let half :=
+  | (_ : u32) -> (
+    let low := octet 0;
+    let high := octet 0;
+    low + (high * 256)
+  )
+
+let word :=
+  | (_ : u32) -> (
+    let low := half 0;
+    let high := half 0;
+    low + (high * 65536)
+  )
+
+let instruction :=
+  | 1   -> (1, word 0)
+  | 12  -> (12, half 0)
+  | 13  -> (13, half 0)
+  | 14  -> (14, half 0)
+  | tag -> (
+    match true with
+      | _ when tag < 20  -> (tag, 0)
+      | _ when tag < 160 -> (1, tag - 20)
+      | _                -> (14, tag - 160)
+  )
+
+let decode :=
+  | (image : bytes, i : u32, count : u32) : u32 -> match i == count with
+    | true  -> 0
+    | false -> (
+      let (op, arg) := instruction (octet 0);
+      let _ := match (op - 12) < 3 with
+        | false -> 0
+        | true  -> match arg < count with
+          | true  -> 0
+          | false -> write 256;
+      let at := i * 5;
+      let _ := put (image, at, op);
+      let _ := put (image, at + 1, arg % 256);
+      let _ := put (image, at + 2, (arg / 256) % 256);
+      let _ := put (image, at + 3, (arg / 65536) % 256);
+      let _ := put (image, at + 4, arg / 16777216);
+      decode (image, i + 1, count)
+    )
+
+let emit :=
+  | (image : bytes, i : u32) : u32 -> match i == (size image) with
+    | true  -> 0
+    | false -> (
+      let _ := write (get (image, i));
+      emit (image, i + 1)
+    )
+
+let main :=
+  | (_ : u32) -> (
+    let count := word 0;
+    let _ := match (count - 1) < 65536 with
+      | true  -> 0
+      | false -> write 256;
+    let image := alloc (count * 5);
+    let _ := decode (image, 0, count);
+    match read 0 with
+      | 4294967295 -> (
+        let _ := emit ("LB0\x01", 0);
+        emit (image, 0)
+      )
+      | _ -> write 256
+  )
