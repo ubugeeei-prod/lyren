@@ -15,6 +15,9 @@ let specimen :=
   | 12 -> "let main := | (f : u32 -> u32) -> f 0"
   | 13 ->
     "let main := | (g : forall (p : u32 -> type 0) -> p 0) -> g (| (n : u32) -> bool)"
+  | 14 ->
+    "let main := | (g : u32 -> u32) -> g 0 let a := | (f : u32 -> u32) -> f 0"
+  | 15 -> "let main := | (x : u32) -> x\n"
   | _  -> "let main := | (x : u32) -> x"
 
 let tamper :=
@@ -42,15 +45,38 @@ let tamper :=
       | 10 -> store32 (b, value + 16, node (b, 27, 0, 0, 0, 0))
       | 11 -> store32 (b, value + 16, value)
       | 12 -> store32 (b, body + 8, body)
+      | 14 -> (
+        // Bucket 38 (a) precedes 990 (main). Reuse the checked application
+        // f 0 in the same scratch slot under g, where f is free.
+        let env := load32 (b, globals 38);
+        let other := first (b, second (b, env));
+        let borrowed := third (b, other);
+        match load32 (b, borrowed) with
+          | 10 -> store32 (b, value + 16, borrowed)
+          | _  -> write 256
+      )
       | _  -> 0
   )
 
 let copy_specimen :=
-  | (b src : bytes) (i : u32) : u32 -> match i == (size src) with
-    | true  -> i
+  | (b src : bytes) (at i : u32) : u32 -> match i == (size src) with
+    | true  -> at
     | false -> (
-      let _ := put (b, 64 + i, get (src, i));
-      copy_specimen b src (i + 1)
+      let _ := put (b, 64 + at, get (src, i));
+      copy_specimen b src (at + 1) (i + 1)
+    )
+
+// A sequence of small telescopes fits easily in the elaboration arena.
+// Keeping the reconstructed types of all 512 until the end exhausts it.
+let many_binders :=
+  | (b row : bytes) (at i : u32) : u32 -> match i with
+    | 512 -> at
+    | _ -> (
+      let _ := put (row, 5, 48 + (i / 100));
+      let _ := put (row, 6, 48 + ((i / 10) % 10));
+      let _ := put (row, 7, 48 + (i % 10));
+      let next := copy_specimen b row at 0;
+      many_binders b row next (i + 1)
     )
 
 let observe_evidence :=
@@ -69,7 +95,13 @@ let main :=
   | (_ : u32) -> (
     let id := read 0;
     let b := alloc 964096;
-    let n := copy_specimen b (specimen id) 0;
+    let end_main := copy_specimen b (specimen id) 0 0;
+    let n := match id with
+      | 15 -> (
+        let row := "let k000 := | (a b c d e f : u32) -> a\n";
+        many_binders b row end_main 0
+      )
+      | _  -> end_main;
     let _ := check_declarations (b, n);
     let env := load32 (b, globals 2534366);
     let _ := match true with

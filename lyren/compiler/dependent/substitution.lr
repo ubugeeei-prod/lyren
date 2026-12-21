@@ -20,21 +20,34 @@ let apply :=
     | _  -> node (b, 10, 0, head, arg, 0)
 
 // Semantic applications have two spare words. Cache one operation per
-// application, leaving parsed source positions untouched. Substitution
-// keys are fresh environments (tag 25), specialization keys are root
-// parameters (40) and conversion keys are the other application (10).
-// Their arena addresses never overlap or get reused.
+// application, leaving parsed source positions untouched. Outside the
+// kernel, keys are unique arena addresses for substitution environments
+// (25), root parameters (40) or the other application (10).
+//
+// The kernel reuses scratch addresses after each declaration. During
+// that walk, pair the declaration and key by record index. Each index
+// is in [3280, 48000), so the pair fits a word and exceeds every raw
+// address. Slot 52 holds the high half, or zero outside rechecking.
+let application_key :=
+  | (b : bytes) (key : u32) -> (
+    let prefix := load32 (b, 52);
+    match prefix with
+      | 0 -> key
+      | _ -> prefix + (key / 20)
+  )
+
 let cached_application :=
-  | (b : bytes, term : u32, key : u32) : u32 -> match (third (b, term)) == key with
-    | true  -> load32 (b, term + 4)
-    | false -> 0
+  | (b : bytes, term : u32, key : u32) : u32 ->
+    match (third (b, term)) == (application_key b key) with
+      | true  -> load32 (b, term + 4)
+      | false -> 0
 
 let save_application :=
   | (b : bytes, term : u32, key : u32, result : u32) : u32 -> match result with
     | 0 -> 0
     | _ -> (
       let _ := store32 (b, term + 4, result);
-      let _ := store32 (b, term + 16, key);
+      let _ := store32 (b, term + 16, application_key b key);
       result
     )
 
@@ -103,15 +116,18 @@ let subst :=
     leave (b, result)
   )
 
-// Compare two binders by opening both bodies with the same fresh neutral.
+// Reconstructed signatures often share the value's binder identity.
+// Open both bodies with a fresh neutral only when the identities differ.
 let same_binder :=
   | (b : bytes, x : u32, y : u32) : bool ->
     match convertible (b, second (b, x), second (b, y)) with
       | false -> false
-      | true  -> (
-        let key := fresh b;
-        convertible (b, instance (b, x, key), instance (b, y, key))
-      )
+      | true  -> match (first (b, x)) == (first (b, y)) with
+        | true  -> convertible (b, third (b, x), third (b, y))
+        | false -> (
+          let key := fresh b;
+          convertible (b, instance (b, x, key), instance (b, y, key))
+        )
 
 // A normal form such as f x x can share both occurrences of x. Record
 // success only after both children agree. A deeper comparison has less

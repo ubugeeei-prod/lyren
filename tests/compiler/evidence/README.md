@@ -71,6 +71,8 @@ occurrences and every run must restore the original arena cursor.
 | 10–11 | Syntax node or cyclic binder | 1, E38@4 and LF |
 | 12 | Application with itself as head | 1, E39@37 and LF |
 | 13 | Substitution exposes a type family redex | 0, K |
+| 14 | Application reused outside the scope of its head | 1, E38@4 and LF |
+| 15 | Recheck 512 unused six-parameter functions twice | 0, K |
 
 The rechecker reconstructs types from binder identities and domains. It
 shares the arena representation, natural numbers, substitution and
