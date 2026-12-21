@@ -23,21 +23,49 @@ let bind_import : (bytes, bytes, u32, bytes, u32, u32) -> u32 =
       | _ -> reject (11, word (b, id))
   )
 
+// host_arg opts the unit into the complete LRP2 signature set. Products
+// are right associated. Compare interned types, including field order.
+let bind_host : (bytes, bytes) -> u32 =
+  | (b, roots) -> (
+    let buffer = pair (b, 1, 2);
+    let file = pair (b, 1, buffer);
+    let slice = pair (b, 1, file);
+    let arg = bind_import (b, roots, 6, bytes "host_arg", buffer, 1);
+    let open = bind_import (b, roots, 7, bytes "host_open", file, 1);
+    let input = bind_import (b, roots, 8, bytes "host_read", slice, 1);
+    let output = bind_import (b, roots, 9, bytes "host_write", slice, 1);
+    let close = bind_import (b, roots, 10, bytes "host_close", 1, 1);
+    let pipe = bind_import (b, roots, 11, bytes "host_pipe", 1, pair (b, 1, 1));
+    let fork = bind_import (b, roots, 12, bytes "host_fork", 1, 1);
+    let dup = bind_import (b, roots, 13, bytes "host_dup", pair (b, 1, 1), 1);
+    let exec = bind_import (b, roots, 14, bytes "host_exec", 2, 1);
+    bind_import (b, roots, 15, bytes "host_wait", 1, 1)
+  )
+
 // Prefix a normal executable image with the relocated import indices.
 // Root zero is main and already has a call in the C0 runtime.
 let main : u32 -> u32 =
   | _ -> (
     let b = alloc 900000;
     let count = analyze (b, true);
-    let roots = alloc 24;
+    let marker = import_symbol (b, bytes "host_arg", 0, 69600);
+    let host = 0 < (word (b, marker + 8));
+    let roots = match host with
+      | true -> alloc 64
+      | false -> alloc 24;
     let entry = save (roots, 0, word (b, (entry_point b) + 16));
     let args = bind_import (b, roots, 1, bytes "argc", 1, 1);
     let test = bind_import (b, roots, 2, bytes "arg_is", pair (b, 1, 2), 3);
     let open = bind_import (b, roots, 3, bytes "open_arg", 1, 1);
     let dest = bind_import (b, roots, 4, bytes "select_output", 1, 1);
     let stop = bind_import (b, roots, 5, bytes "process_exit", 1, 1);
-    let n = shake (b, count, roots, 6);
-    let tag = flush (bytes "LRP1", 0, 4);
+    let extra = match host with
+      | true -> bind_host (b, roots)
+      | false -> 0;
+    let n = shake (b, count, roots, (size roots) / 4);
+    let tag = match host with
+      | true -> flush (bytes "LRP2", 0, 4)
+      | false -> flush (bytes "LRP1", 0, 4);
     let table = import_table (b, roots, 4);
     flush (b, 509996, 510000 + (5 * n))
   )

@@ -1,0 +1,191 @@
+// Run in the private staging directory produced by stage_driver.
+let report : (bytes, u32) -> u32 =
+  | (message, status) -> (
+    let shown = transfer (false, 2, message, 0);
+    let newline = write 10;
+    process_exit status
+  )
+
+let require : (bool, bytes) -> u32 =
+  | (ok, message) -> match ok with
+    | true -> 0
+    | false -> report (message, 1)
+
+let checked_arg : u32 -> bytes =
+  | i -> (
+    let (n, s) = argument i;
+    let valid = require (n == (size s), bytes "cannot read argv");
+    s
+  )
+
+let expect_file : (bytes, bytes) -> u32 =
+  | (path, expected) -> (
+    let n = size expected;
+    let buf = alloc n;
+    let length = require ((read_file (path, buf)) == n, path);
+    require (equal_prefix (buf, expected, n), path)
+  )
+
+let decimal : u32 -> u32 =
+  | n -> (
+    let prefix = match n < 10 with
+      | true -> 0
+      | false -> decimal (n / 10);
+    write (48 + (n % 10))
+  )
+
+let unexpected : (bytes, bytes, u32) -> u32 =
+  | (step, kind, value) -> (
+    let name = transfer (false, 2, step, 0);
+    let reason = transfer (false, 2, kind, 0);
+    let number = decimal value;
+    let newline = write 10;
+    process_exit 1
+  )
+
+let expect_exit : (u32, u32, bytes) -> u32 =
+  | (pid, code, step) -> match wait_process pid with
+    | exited actual -> match actual == code with
+      | true -> 0
+      | false -> unexpected (step, bytes " exited ", actual)
+    | signaled sig -> unexpected (step, bytes " signal ", sig)
+    | failed errno -> unexpected (step, bytes " errno ", errno)
+
+let expect_missing : u32 -> u32 =
+  | pid -> match wait_process pid with
+    | failed errno -> require (errno == 2, bytes "expected ENOENT")
+    | exited _ -> report (bytes "missing path gave an exit code", 1)
+    | signaled _ -> report (bytes "missing path gave a signal", 1)
+
+let command : (bytes, bytes, bytes) -> argv =
+  | (exe, verb, file) -> (
+    let tail = arg (file, no_args);
+    arg (exe, arg (verb, tail))
+  )
+
+let check_io : (bytes, bytes, bytes, bytes) -> u32 =
+  | (dir, input, output, error) -> (
+    let data = bytes "A\x00\xff\n";
+    let saved = require ((write_file (input, data)) == 4, input);
+    let small = read_file (input, alloc 3);
+    let bounded = require (small == (0 - 27), bytes "short read buffer");
+    let cat = arg (bytes "/bin/cat", no_args);
+    let pid = spawn (cat, input, output, error, false);
+    let done = expect_exit (pid, 0, bytes "cat");
+    let copied = expect_file (output, data);
+    let quiet = expect_file (error, alloc 0);
+    let same = require ((compare_files (input, output)) == 0, bytes "cat copy");
+    let different = require ((compare_files (input, error)) == 1, bytes "cat length");
+    let changed = require ((write_file (output, bytes "A\x00\xfe\n")) == 4, output);
+    let mismatch = require ((compare_files (input, output)) == 1, bytes "cat content");
+    let missing = append_bytes (dir, bytes "/replay-missing");
+    let absent = expect_missing (spawn (cat, missing, output, error, false));
+    let unknown = arg (missing, no_args);
+    let unstarted = expect_missing (spawn (unknown, input, output, error, false));
+    let bad = arg (bytes "/bin/cat\x00ignored", no_args);
+    let rejected = spawn (bad, input, output, error, false);
+    require (rejected == (0 - 22), bytes "embedded NUL in argv")
+  )
+
+// Exercise argv with shell metacharacters and a trailing empty argument.
+// The child exits 127 deliberately after writing to both descriptors.
+let check_child : (bytes, bytes, bytes) -> u32 =
+  | (input, output, error) -> (
+    let tail = arg (bytes "a * $b", arg (alloc 0, no_args));
+    let args = arg (checked_arg 0, arg (bytes "--child", tail));
+    let child = spawn (args, input, output, error, false);
+    let done = expect_exit (child, 127, bytes "explicit argv");
+    let out = expect_file (output, bytes "a * $b");
+    expect_file (error, bytes "child\n")
+  )
+
+let child_probe : u32 -> u32 =
+  | _ -> (
+    let empty = require (arg_is (3, alloc 0), bytes "lost empty argument");
+    let echoed = transfer (false, 1, checked_arg 2, 0);
+    report (bytes "child", 127)
+  )
+
+let check_driver : (bytes, bytes, bytes, bytes) -> u32 =
+  | (lr, source, output, error) -> (
+    let check = command (lr, bytes "check", source);
+    let good = bytes "let main : u32 -> u32 = | _ -> write 256";
+    let saved = require ((write_file (source, good)) == (size good), source);
+    let accepted = spawn (check, source, output, error, false);
+    let ok = expect_exit (accepted, 0, bytes "lr check");
+    let silent = expect_file (output, alloc 0);
+    let clean = expect_file (error, alloc 0);
+    let bad = bytes "let main : u32 -> u32 = | _ -> false";
+    let replaced = require ((write_file (source, bad)) == (size bad), source);
+    let rejected = spawn (check, source, output, error, false);
+    let status = expect_exit (rejected, 1, bytes "invalid check");
+    let empty = expect_file (output, alloc 0);
+    expect_file (error, bytes "E11@36\n")
+  )
+
+let build_tool : (bytes, bytes, bytes, bytes) -> u32 =
+  | (lr, source, exe, error) -> (
+    let args = command (lr, bytes "build", source);
+    let child = spawn (args, bytes "/dev/null", exe, error, true);
+    let done = expect_exit (child, 0, exe);
+    expect_file (error, alloc 0)
+  )
+
+let reproduce : (bytes, bytes, bytes, bytes, bytes, bytes, bytes) -> u32 =
+  | (bind, link, source, table, error, original, rebuilt) -> (
+    let first = spawn (arg (bind, no_args), source, table, error, false);
+    let bound = expect_exit (first, 0, bind);
+    let quiet = expect_file (error, alloc 0);
+    let second = spawn (arg (link, no_args), table, rebuilt, error, true);
+    let linked = expect_exit (second, 0, link);
+    let clean = expect_file (error, alloc 0);
+    require ((compare_files (original, rebuilt)) == 0, rebuilt)
+  )
+
+// lr builds its own binder and linker. Reproduce both the LRP1 driver
+// and this LRP2 host byte for byte, including their ELF headers.
+let fixed_point : (bytes, bytes, bytes) -> bytes =
+  | (dir, lr, error) -> (
+    let bind = append_bytes (dir, bytes "/replay-bind");
+    let link = append_bytes (dir, bytes "/replay-link");
+    let source = append_bytes (dir, bytes "/single file.lr");
+    let table = append_bytes (dir, bytes "/replay-scratch.lrp");
+    let rebuilt = append_bytes (dir, bytes "/replay-lr");
+    let host = append_bytes (dir, bytes "/replay.lr");
+    let again = append_bytes (dir, bytes "/replay-again");
+    let binder = build_tool (lr, append_bytes (dir, bytes "/bind.lr"), bind, error);
+    let linker = build_tool (lr, append_bytes (dir, bytes "/link.lr"), link, error);
+    let driver = reproduce (bind, link, source, table, error, lr, rebuilt);
+    let replay = reproduce (bind, link, host, table, error, checked_arg 0, again);
+    rebuilt
+  )
+
+let self_test : bytes -> u32 =
+  | dir -> (
+    let input = append_bytes (dir, bytes "/replay input.lr");
+    let output = append_bytes (dir, bytes "/replay.out");
+    let error = append_bytes (dir, bytes "/replay.err");
+    let lr = append_bytes (dir, bytes "/lr");
+    let io = check_io (dir, input, output, error);
+    let child = check_child (input, output, error);
+    let rebuilt = fixed_point (dir, lr, error);
+    let checked = check_driver (rebuilt, input, output, error);
+    let success = bytes "native replay passed\n";
+    let shown = transfer (false, 1, success, 0);
+    require (shown == (size success), bytes "stdout")
+  )
+
+let main : u32 -> u32 =
+  | _ -> (
+    let stderr = select_output 2;
+    match argc 0 with
+      | 3 when arg_is (1, bytes "self-test") -> self_test (checked_arg 2)
+      | 4 when arg_is (1, bytes "--child") -> child_probe 0
+      | 4 when arg_is (1, bytes "compare") -> (
+        let result = compare_files (checked_arg 2, checked_arg 3);
+        match host_error result with
+          | true -> report (bytes "comparison I/O error", 2)
+          | false -> process_exit result
+      )
+      | _ -> report (bytes "usage: replay self-test DIR | replay compare LEFT RIGHT", 2)
+  )
