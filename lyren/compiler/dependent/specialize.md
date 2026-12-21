@@ -18,7 +18,8 @@ let main :=
 [The pass](specialize.lr) uses the checked environment recorded by
 `check_declarations`. The checker validates **all** declarations, including
 unused ones, and substitutes each argument into the next domain and body
-in order. It already reduces transparent definitions to normal forms. The
+in order. It reduces transparent definitions to normal forms. The
+[kernel](kernel.lr) rechecks these before selection of the runtime root. The
 pass starts at the resulting value of `main`, walks the checked Pi type and
 lambda together, and identifies variables by their neutral keys. A returned
 function with missing arguments gets fresh inputs. This also handles a
@@ -102,7 +103,7 @@ work=$(mktemp -d /private/tmp/lyren-specialize.XXXXXXXX)
 sdk=$(/usr/bin/xcrun --sdk macosx --show-sdk-path)
 d=lyren/compiler/dependent
 t=tests/dependent/specialize
-cat "$d/syntax.lr" "$d/terms.lr" "$d/substitution.lr" \
+cat "$d/syntax.lr" "$d/terms.lr" "$d/substitution.lr" "$d/kernel.lr" \
     "$d/check.lr" "$d/facts.lr" "$d/specialize.lr" > "$work/core.lr"
 cat "$work/core.lr" "$d/specialize_main.lr" > "$work/stage.lr"
 cat "$work/core.lr" "$t/function_entry.lr" > "$work/function.lr"

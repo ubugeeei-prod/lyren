@@ -30,8 +30,8 @@ The [suite registry](../suites.lr) runs [replay.lr](replay.lr) under `--all`
 with the third-generation compiler and lowerer. The editor tests share the
 [same assembly](../native/dependent.lr) of the dependent checker and renderer.
 Each join adds one LF between files. Under `lyren/compiler/dependent/`, core
-consists of `syntax.lr`, `terms.lr`, `substitution.lr`, `check.lr` and `facts.lr`
-in that order. The pass adds `specialize.lr`.
+consists of `syntax.lr`, `terms.lr`, `substitution.lr`, `kernel.lr`, `check.lr`
+and `facts.lr` in that order. The pass adds `specialize.lr`.
 
 | Filter | Files in order |
 | --- | --- |
@@ -57,9 +57,9 @@ checker. Supplied operations must be pure.
 ## Rechecking closed evidence
 
 [The kernel probe](kernel.lr) takes a single raw byte. Compile the core
-followed by [the rechecker](../../../lyren/compiler/dependent/kernel.lr)
-and the probe. First the source must elaborate. Then the probe can change
-the resulting graph before rechecking it. Each rejection must hide all
+followed by the probe. First the source must elaborate and pass
+[the rechecker](../../../lyren/compiler/dependent/kernel.lr). Then the probe
+can change the resulting graph before checking it again. Each rejection hides all
 occurrences and every run must restore the original arena cursor.
 
 | Byte | Evidence | Exit and stdout |
