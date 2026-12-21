@@ -11,7 +11,9 @@ const MEMBERS: &[(&str, &str)] = &[
 const CHECK_CONFIG: &str = concat!(
     include_str!("../../../build/manifest.lr"),
     "\n",
-    include_str!("../../../build/config.lr")
+    include_str!("../../../build/config.lr"),
+    "\n",
+    include_str!("../../../build/config_entry.lr")
 );
 
 fn records(config: &str) -> String {
@@ -203,5 +205,33 @@ fn undeclared_source_names_fail() {
             format!("let main : u32 -> u32 = | _ -> {name}").as_bytes(),
             19,
         );
+    }
+}
+
+#[test]
+fn task_types() {
+    let image = compile(CHECK_CONFIG);
+    let external = r#"
+let inspect : task = (
+  action = action.exec,
+  argv = ["printf", "%s", "hello world"],
+)
+"#;
+    let full = format!("{ROOT}\n{external}");
+    assert_eq!(
+        success(&image, full.as_bytes()),
+        success(&image, ROOT.as_bytes())
+    );
+    for bad in [
+        full.replace("action.exec", "exec"),
+        full.replace("action.exec", "action.shell"),
+        full.replace("action.exec", "action.group"),
+        full.replace("profile = dev", "profile = unknown"),
+        full.replace("deps = [build]", "deps = [dev]"),
+        full.replace("deps = [build]", "deps = [missing]"),
+        full.replace("\"printf\"", "\"\""),
+        full.replace("task, action", "task"),
+    ] {
+        assert_eq!(run(&image, bad.as_bytes()).0, Err(Trap::Byte));
     }
 }
