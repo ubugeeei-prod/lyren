@@ -27,8 +27,8 @@ rustc --edition=2021 --cfg lr_resources -O lyren/cli/lr.rs -o "$work/probes"
 The fixture reads a one-byte seed. For n from one million down to one,
 update h to the low 32 bits of 1664525 times h plus n plus floor(h / 65536).
 Write the final value as four little-endian bytes. The oracle computes the
-low and high halves separately with carry. A separate B0 execution verifies
-seed zero. The timed Lyren process is native.
+low and high halves separately with carry. Each of its eight answers must
+match the fixed little-endian bytes before measuring the native programs.
 
 One warmup (42) precedes seven seeds (0, 1, 17, 98, 128, 203, 255).
 The starting slot rotates each round. Each timed run uses Hyperfine
