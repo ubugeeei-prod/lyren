@@ -1,4 +1,4 @@
-# S0 revision 5
+# S0 revision 6
 
 This is the input contract for C0, a strict subset for writing the next
 compiler. The [current compiler](../c0/core/) implements a subset. Changes need a
@@ -21,7 +21,7 @@ type    = "u32" | "bool" | "bytes" | name | "(" type ("," type)+ ")"
 pat     = "_" | name | "(" pat ("," pat)+ ")"
 body    = expr | "match" expr "with" arm+
 expr    = atom | name atom | atom op atom
-        | "(" ("let" name "=" body ";")+ body ")"
+        | "(" ("let" pat [":" type] "=" body ";")+ body ")"
         | "(" "match" expr "with" arm+ ")"
 atom    = "bytes" quoted | decimal | "true" | "false" | name
         | "(" expr ")" | "(" expr ("," expr)+ ")"
@@ -130,3 +130,23 @@ End the list with an unguarded wildcard. A bool may also use a sequence
 of guarded wildcards followed by the fallback. The word when is reserved.
 Evaluate the subject once, then guards in source order until a match.
 All branch results must have the same type.
+
+## Local patterns in revision 6
+
+Local bindings accept the same product patterns as function arguments.
+The annotation applies to the complete initializer, including wildcard
+positions. The compiler checks nominal identity and product structure
+before introducing any of the names.
+
+~~~lr
+let example : (u32, bool) -> u32 =
+  | input -> (
+    let (n, ready) : (u32, bool) = input;
+    match ready with
+      | true -> n
+      | false -> 0
+  )
+~~~
+
+The initializer evaluates once. Reusing an existing name, naming a
+field twice, and referring to a new name from its initializer are errors.

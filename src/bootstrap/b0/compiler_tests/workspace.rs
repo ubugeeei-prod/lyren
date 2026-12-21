@@ -34,7 +34,7 @@ fn workspace() -> String {
     for (name, path) in members {
         let (_, source) = MEMBERS.iter().find(|(dir, _)| dir == &path).unwrap();
         let package = records(source);
-        assert!(package.starts_with(&format!("package\t{name}\ts0_5\n")));
+        assert!(package.starts_with(&format!("package\t{name}\ts0_6\n")));
         data.push_str(&package);
     }
     data
