@@ -167,37 +167,37 @@ standalone [Linux x86-64](native.md) or [Apple silicon](native_darwin.md)
 replay. Both use native Lyren after the seed and emit Linux x86-64 ELF.
 The Mac replay includes a separate native path to arm64 Mach-O objects.
 
-### Packed workspace driver
+### Native workspace driver
 
-From the repository root, build the [Rust adapter](lr.rs) with Rust 2021.
-It uses the [B0 VM](../compiler/b0/machine.rs) to run the checked-in
-C0 compiler and prepare the [tool archive](#embedded-tool-archive).
-The [standalone Linux tools](../compiler/standalone/) build separately.
+Build the package on [Linux x86-64](../../README.md#run-the-checks) or
+[Apple silicon](native_darwin.md#workspace-integration). Add the directory
+containing the `lr` symlink to PATH and keep its `workspace-tools` directory
+beside it. The driver links the platform process imports and CLI sources
+together. It cannot be built as an ordinary S0 binary target.
+
+From the repository root, try these commands in order.
 
 ```
-rustc --edition=2021 -O lyren/cli/lr.rs -o /tmp/boot-lr
-/tmp/boot-lr --bootstrap-images /tmp/lr.images
-LR_IMAGES=/tmp/lr.images rustc --edition=2021 -O --cfg lr_packed -C strip=symbols lyren/cli/lr.rs -o /tmp/lr
-/tmp/lr tasks
-/tmp/lr run check --dry-run
-/tmp/lr run check
-/tmp/lr build //bootstrap:compiler
+lr tasks
+lr run check --dry-run
+lr run check
+lr build //bootstrap:compiler
 cmp .work/dev/bootstrap/compiler.b0 lyren/bootstrap/c0/core/compiler.b0
-/tmp/lr build //tooling:layout --profile release
-/tmp/lr build //compiler:example --profile wasm1
-/tmp/lr build //compiler:example --profile llvm_ir
+lr build //tooling:layout --profile release
+lr build //compiler:example --profile wasm1
+lr build //compiler:example --profile llvm_ir
 ```
 
-The temporary Rust adapter supplies filesystem and process operations.
-Lyren checks manifests, orders tasks and sources, and compiles each target.
 The nearest enclosing workspace owns the working directory. Inspect task
 plans before running unfamiliar projects. An explicit action.exec grants
 the program ordinary local process permissions. Failure stops the plan.
 The fmt command prints formatted text to standard output.
 
-The packed executable carries precompiled tool images. Rebuild the archive
-when editing the tools. Each profile writes under .work/PROFILE. The local
-cache compares the plan, emitter, source and output contents before reuse.
+The driver launches native tools from its own directory. Rebuild the
+package after editing the tools. Keep the executables and their `.id`
+files together in a trusted location. Each profile writes under
+`.work/PROFILE`. The local cache compares the plan, emitter, source and
+output contents before reuse.
 For workspace builds it also includes the interface
 linker and its complete input, with metadata and a byte count per source.
 The task runner keeps the validated plans for one invocation. It reads
@@ -228,67 +228,19 @@ Neither source checker executes the file. Build and execution still use S0.
 
 ## Package lr with a native checker
 
-On Darwin arm64 or Linux x86-64, a packager can opt into a native child
-process for `lr check FILE` and `lr --ai check FILE`. Only S0 source
-checks use it. Dependent checks stay in the packed Lyren filter. The CLI, diagnostic renderer, `.config.lr` checks, `types`,
-LSP and workspace commands keep their existing execution paths. The
-ordinary bootstrap and packed builds require no companion executable.
+Both builders install `lyren-check` beside the driver and pin its SHA-256
+digest in [lr-tools](native/tools/). For an S0 source check, lr verifies
+the directory and file metadata before asking the helper to verify and
+launch the checker. Keep the installation and its ancestors trusted and
+stable throughout use. Neither the project nor PATH can supply a missing
+checker. Manifest and dependent checks use separate filters.
 
-Start in the repository root. On **Darwin arm64**, complete the
-[Apple silicon bootstrap](../bootstrap/b0/mlir/#apple-silicon) in a
-separate directory. Set `tools` to its absolute path. Keep the compiler
-and lowerer together. Prepare the workspace archive on either host.
-
-```
-set -e
-work=$(mktemp -d)
-images="$work/images"
-mkdir "$work/bin"
-rustc --edition=2021 -O lyren/cli/lr.rs -o "$work/boot"
-"$work/boot" --bootstrap-images "$images"
-```
-
-Build the checker on Apple silicon with those native tools.
-
-```
-sdk=$(/usr/bin/xcrun --sdk macosx --show-sdk-path)
-cat lyren/bootstrap/c0/core/{lexer,image,signatures,expressions,variants,emit,clauses}.lr lyren/compiler/check_entry.lr > "$work/check.lr"
-"$tools/compiler" < "$work/check.lr" > "$work/check.b0"
-"$tools/lower" < "$work/check.b0" > "$work/check.o"
-/usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 -syslibroot "$sdk" \
-  -lSystem -o "$work/bin/lyren-check" "$work/check.o"
-```
-
-On **Linux x86-64**, use the verified `lyren-check` from the
-[standalone build](../compiler/standalone/) of this same revision.
-Place it at `$work/bin/lyren-check`.
-
-For either target, select the exact trusted executable at compile time.
-Finish linking and signing the checker before this step.
-
-```
-LR_IMAGES="$images" LR_CHECKER="$work/bin/lyren-check" rustc --edition=2021 -O --cfg lr_packed --cfg lr_native_check -C strip=symbols lyren/cli/lr.rs -o "$work/bin/lr"
-cat lyren/bootstrap/c0/core/{lexer,image,signatures,expressions,variants,emit,clauses}.lr > "$work/core.lr"
-PATH=/nonexistent "$work/bin/lr" check "$work/core.lr"
-```
-
-Ship both files in `bin` together. The driver resolves its own real
-directory, requires user ownership and no group or other write access
-on the directory and executable, and rejects a symlinked checker. It
-compares the sibling with the embedded bytes before launching it by
-absolute path with an empty environment. This costs an extra copy in
-`lr` and a file read per check. Keep the package and its ancestors under
-trusted control. The comparison and launch are separate operations.
-Neither the project nor PATH nor a runtime `LR_CHECKER` selects a tool.
-
-Success requires exit 0 and empty output. Exit 1 with one C0 rejection
-record goes through the shared diagnostic renderer using the original
-source and path. A missing or changed binary, execution failure, bare
-trap or malformed reply fails the command without a VM retry. Native
-traps lack VM trap names. The [offline replay](tests/check.lr) compares
-both output streams and exit codes in both display modes and exercises
-broken packages with a working checker in the project and on PATH.
-See [Mac process measurements](../../docs/latency.md#native-checker).
+The checker receives the source on stdin in an empty environment. Success
+means exit 0 and empty output. A rejection is exit 1 with a single
+`E<code>@<offset>` line on stdout. A mismatch, unexpected stderr, trap
+or malformed reply fails the command. The [offline checks](tests/check.lr)
+verify human and JSON diagnostics against fixed expectations and repeat
+the failure cases with a decoy on PATH.
 
 ## Native binaries in new projects
 
@@ -320,7 +272,7 @@ let dev : profile = (
 | `dev`, `release` | `main` for the build host, selected on each invocation |
 | `darwin_arm64` | `main` as arm64 Mach-O on Darwin arm64 |
 | `linux_x64` | `main` as standalone Linux x86-64 ELF, also available as an explicit cross-build |
-| `b0` | `main.b0` for the B0 VM |
+| `b0` | `main.b0` for native lowering |
 | `wasm1`, `wasip1`, `wasip2`, `wasip3` | `main.wasm` with the selected [WebAssembly profile](wasm.md#webassembly-profiles) |
 
 `backend.native` supports Darwin arm64 and Linux x86-64. Other hosts
@@ -329,7 +281,8 @@ fail during planning. To request bytecode explicitly, run
 builds and executes `.work/dev/app/main` from the workspace root with
 empty stdin and no arguments. A failed build stops before execution.
 The Lyren repository keeps its explicit `backend.b0` dev profile and
-runs binaries and suites in the VM. Use a B0 profile when building a library.
+lowers binaries and suites to native code before execution. Use a B0
+profile when building a library.
 
 On Darwin arm64, C0 emits B0 in memory. The standalone
 `lyren/compiler/backends/native/darwin_arm64.lr` unit reads it and emits a
@@ -424,12 +377,11 @@ then starts the [LSP client](../../tests/compiler/lsp/main.lr) and the
 commands in fresh directories. The probe checks argument boundaries, selected
 versions, PATH order and the bytes a child receives on stdin.
 
-The full process replay uses the Linux host. On Darwin the
-[policy checks](../../tests/compiler/tools/#integration) run independently.
+The [toolchain replay](../../tests/compiler/tools/) also runs on Apple silicon.
 
 ### Measure the workspace check
 
-Use a disposable copy of the repository without `.work`. Keep the packed
+Use a disposable copy of the repository without `.work`. Keep the native
 CLI outside it and use the same executable for all three runs. Time
 `lr run check` twice, recording elapsed time and maximum RSS. Compare
 stdout and all three B0 files between runs. The second run should report
@@ -545,7 +497,8 @@ runtime, suite translator, resolved dependencies and source all contribute
 to the cache key. A binary cannot depend on a suite. With native dev,
 label suites use the same output paths as binaries. File suites such as
 `lr test tests/example.lr` and the generated test task compile under
-`.work/dev/.suites/`. Outside a workspace, file suites run in the B0 VM.
+`.work/dev/.suites/`. Outside a workspace, lr lowers the file suite to a
+temporary native program.
 
 ## Library exports and aliases
 
@@ -554,65 +507,28 @@ and [inspect the resulting library](packages.md#inspect-a-standalone-artifact).
 
 ## Embedded tool archive
 
-The [Rust adapter](lr.rs) uses a private archive while
-distributing regular B0 v1 files for compiled programs. The bootstrap
-runs [pack.lr](pack.lr) (`//driver:pack`) on each tool and checks the expanded bytes against
-the original before writing the archive. A packed CLI expands a requested
-tool once and caches the B0 bytes in its own OnceLock.
+The [archive replay](../../tests/compiler/archive/runner.lr) tests the
+[encoder](pack.lr) and an independent [decoder](../../tests/compiler/archive/expand.lr).
+The installed driver reads no archive. Its filters are already native.
 
-The header is `4c 52 41 01`. For each tool in UNITS order, write the
-payload length and instruction count as little-endian u32 values, then
-two eight-byte checksums and the payload. The checksums cover the
-compiler, unit name and source together, then the original image. They
-detect stale builds and accidental corruption. Rebuild private archives
-with the same Rust toolchain as the CLI.
-
-Each instruction starts with one tag. Opcodes 0–19 use their B0 value,
-followed by a little-endian u32 for Const, a little-endian u16 for Jump,
-Zero and Call, and zero operand bytes otherwise. Tags 20–159 abbreviate
-Const(tag − 20). Tags 160–255 abbreviate Call(tag − 160). Each tag still
-represents one instruction, so absolute targets remain unchanged.
-
-### Measurements
-
-On M2 Max with rustc 1.98.1, using revision 7a77e84 tool inputs,
-the 17 decoded images matched all 950,163 original bytes. The archive
-shrank from 950,367 to 220,017 bytes and the stripped CLI from 1,870,352
-to 1,126,720 bytes. A single bootstrap preparation took 40.09 s before
-and 40.24 s after, with peak RSS of 6,864,896 and 7,503,872 bytes.
-The CI resource check caps the archive at 350 KiB.
-
-Fresh CLI processes were measured in alternating order after one warmup.
-Times are medians of 21 runs including process startup. Peak RSS is the
-median of 11 separate runs using macOS `/usr/bin/time -l`.
-
-| Command | Before (ms) | Packed (ms) | Before RSS (KiB) | Packed RSS (KiB) |
-| --- | ---: | ---: | ---: | ---: |
-| --help | 5.43 | 5.58 | 3040 | 3040 |
-| tasks | 151.03 | 154.68 | 6112 | 5056 |
-| check lyren/compiler/examples/example.lr | 22.71 | 23.48 | 4560 | 4544 |
-| run check --dry-run | 281.57 | 287.94 | 6416 | 5312 |
-
-The archive saves space at a small first-use cost. Timings on a shared
-worker can vary and are not CI thresholds.
+The [test catalog](../../tests/compiler/archive/catalog.lr) starts with
+`4c 52 41 02`. It covers the shared filters, Darwin lowerer and Linux
+driver. Each entry contains two little-endian u32 values for payload
+length and instruction count, two 32-byte SHA-256 digests for the source
+key and expanded image, then the payload. Only the driver has an 84-byte
+LRP4 prefix. The replay verifies the expanded bytes and cached handles,
+rejects malformed input and enforces a 350 KiB limit on the catalog.
 
 ## Native workspace regression driver
 
-The Linux [fixture builder](../../.x/workspace.lr) uses the same C0, binder
-and linker as the [report driver](../../README.md#run-the-checks). In a fresh
-private directory it builds native tools, then links the common CLI command
-modules with [workspace_host.lr](native/workspace_host.lr). Tool lookup
-keeps the B0 bytes for cache keys while executing the corresponding ELF.
-Generated programs go through the fixed lowerer and run from anonymous files.
-The [test trace](tests/trace.lr) observes actual planner, interface and lint
-calls. Use [quiet.lr](native/quiet.lr) in its place to omit tracing.
-
-Use only trusted fixtures with this experimental host. It requires an
-absolute driver path, Linux x86-64, executable memfds and procfs. It has no
-external tool store, task subprocess adapter, scaffolding or LSP transport.
-Its local cache uses two rolling checksums and must stay separate from
-packed CLI caches. It does not enforce the packed CLI's path and ownership
-checks. The normal packaged CLI is unchanged.
+The Linux [fixture builder](../../.x/workspace.lr) uses the same compiler,
+binder and linker as the [report driver](../../README.md#run-the-checks).
+It replaces [quiet.lr](native/quiet.lr) with [trace.lr](tests/trace.lr)
+to observe actual planner, interface and lint calls. Both builds use
+[workspace_host.lr](native/workspace_host.lr) for tool lookup and cache
+keys. Linux executes generated programs from anonymous files using procfs.
+On Darwin the [builder](../../.x/darwin_pack.lr) links Mach-O objects
+with the system linker.
 
 ### What the fixture checks
 
@@ -626,5 +542,5 @@ checks. The normal packaged CLI is unchanged.
 
 The [check job](../../.github/workflows/check.yml) builds the fixture
 executable before running the packaged CLI. Each invocation gets a fresh
-directory. The trace records execution separately from reading an image
+directory. The trace records execution separately from reading a tool identity
 for a cache key, so a warm build can assert which work it skipped.

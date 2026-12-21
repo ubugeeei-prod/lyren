@@ -221,9 +221,7 @@ single-byte reads. LRP2 uses the machine stack for process operations and
 keeps its original stream routines. Programs built by lr retain normal
 stdin/stdout and receive no process imports.
 
-The packed workspace CLI still handles manifests, package resolution,
-caching and tasks. Its host protocol depends on Rust-managed handles.
-This driver shares C0 and the ELF emitter directly. The combined unit
-is close to C0's 65,535-byte source limit. Further workspace support
-needs separate compilation or a larger frontend before adding more
-commands to this unit.
+For manifests, package resolution, caching and tasks, build the
+[native workspace CLI](../../README.md#run-the-checks). Its driver uses
+LRP4 process bindings and stores records in a private seekable file.
+The standalone driver here keeps C0 and the ELF emitter in one unit.

@@ -27,10 +27,10 @@ The [native replay](backends/native/#native-bootstrap-check) compares successive
 compiler and backend generations. The [standalone build](standalone/) first
 compiles the Linux backend from source, then runs the resulting B0 image
 on itself to produce a native backend. The [saved image](../../tests/bootstrap/lower.b0)
-serves as a comparison fixture. The [Rust decoder](b0/image.rs)
-and [VM](b0/machine.rs) run B0 in the [CLI adapter](../cli/lr.rs). The compiler tests use
-[native suites](../../tests/compiler/suites.lr). The CLI owns [tool packaging](../cli/#embedded-tool-archive)
-under `//driver:pack`.
+serves as a comparison fixture. The compiler tests use
+[native suites](../../tests/compiler/suites.lr). The [workspace driver](../cli/#run-lr)
+runs native filters. The [archive tests](../cli/#embedded-tool-archive)
+exercise `//driver:pack` independently.
 
 ## Checked S0 occurrences
 

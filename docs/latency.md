@@ -1,4 +1,8 @@
-# Packed CLI latency on macOS
+# Historical packed CLI latency on macOS
+
+These measurements predate the [native workspace package](../lyren/cli/#run-lr).
+They describe retired executables. Use the [workspace probe](../.x/bench/workspace.md)
+for new measurements.
 
 On 2026-12-21, the C0 slot helpers accounted for 94.3% of the B0
 instructions that checked the compiler. Computing each load address once,
