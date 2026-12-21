@@ -38,7 +38,7 @@ fn workspace_contract() {
     assert!(graph.starts_with("workspace\tlyren\tlr\tubugeeei-prod/lyren\n"));
     assert!(graph.contains("depends\tcompiler\t//bootstrap:core\n"));
     assert!(graph.contains("binary\tlayout\tlayout.lr\n"));
-    assert!(graph.contains("profile\tdev\nprofile\trelease\n"));
+    assert!(graph.contains("profile\tdev\tb0\nprofile\trelease\tlinux_x64\n"));
     let bad = ROOT.replace("bytes \"lyren\"", "true");
     assert_eq!(
         run(COMPILER, format!("{SCHEMA}\n{bad}").as_bytes()).0,
@@ -82,5 +82,52 @@ fn diamond_and_invalid_graphs() {
         let (status, output) = run(&plan, bad.as_bytes());
         assert_eq!(status, Err(Trap::Byte));
         assert_eq!(output, format!("E{code}\n").as_bytes());
+    }
+}
+
+#[test]
+fn build_from_config() {
+    let driver = compile(concat!(
+        include_str!("../../c0/core/compiler.lr"),
+        "\n",
+        include_str!("../../native/linux_x64.lr"),
+        "\n",
+        include_str!("../../../build/build_entry.lr")
+    ));
+    let graph = workspace();
+    let planner = compile(PLAN);
+    let build = |target: &str, profile: &str| {
+        let request = format!("{target}\t{profile}\n{graph}");
+        let plan = String::from_utf8(success(&planner, request.as_bytes())).unwrap();
+        let mut lines = plan.lines();
+        let mut input = lines.next().unwrap().to_owned();
+        for path in lines {
+            let source = match path {
+                "src/bootstrap/c0/core/compiler.lr" => include_str!("../../c0/core/compiler.lr"),
+                "src/bootstrap/c0/core/b0_entry.lr" => include_str!("../../c0/core/b0_entry.lr"),
+                "src/tooling/layout.lr" => include_str!("../../../tooling/layout.lr"),
+                _ => panic!("unplanned file {path}"),
+            };
+            input.push('\n');
+            input.push_str(source);
+        }
+        success(&driver, input.as_bytes())
+    };
+    assert!(build("//bootstrap:compiler", "dev") == COMPILER);
+    let layout = build("//tooling:layout", "dev");
+    assert_eq!(
+        success(&layout, b"let f = match x with | a -> 0 | b -> 1"),
+        b"let f = match x with\n  | a -> 0\n  | b -> 1"
+    );
+    let native = build("//tooling:layout", "release");
+    assert_eq!(&native[..7], b"\x7fELF\x02\x01\x01");
+    for (target, code) in [
+        ("//tooling:layout\tunknown", 6),
+        ("//bootstrap:core\tdev", 5),
+    ] {
+        let input = format!("{target}\n{graph}");
+        let (status, error) = run(&planner, input.as_bytes());
+        assert_eq!(status, Err(Trap::Byte));
+        assert_eq!(error, format!("E{code}\n").as_bytes());
     }
 }

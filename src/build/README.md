@@ -10,8 +10,8 @@ A manifest defines a function named config from u32 to manifest. The loader
 passes zero. Combine declarations with both in source order. Libraries
 contribute source files and binaries supply an entry point. Paths are
 relative to the owning package. An explicit depends declaration names a
-local consumer and a fully qualified input. Profiles currently supply names
-only. This stage has no external registry or dependency solver.
+local consumer and a fully qualified input. Profiles select the output format
+at build time. This stage has no external registry or dependency solver.
 
 ## Inspect a manifest
 
@@ -54,6 +54,25 @@ backslashes, absolute paths and dot segments are invalid.
 | E2 | Missing member or target |
 | E3 | Duplicate member name or target within a package |
 | E4 | Cycle reachable from the requested target |
-| E5 | Dependency names a binary |
+| E5 | Dependency names a binary or build requests a library |
+| E6 | Unknown profile or output format |
 
 Discard output on any trap. The planner has no filesystem access.
+
+## Build a binary
+
+Append a tab and a profile name to the requested label before LF.
+The planner then emits one line selecting a backend followed by its
+ordinary source plan. The dev profile selects B for B0. The release
+profile selects E for Linux x86-64 ELF. Neither implies optimization.
+
+Build the driver by compiling c0/core/compiler.lr and native/linux_x64.lr
+from src/bootstrap followed by [build_entry.lr](build_entry.lr), with LF
+between files. Feed this driver the selector line and the contents of
+each planned source file separated by LF. Use only files from the member
+directories. The workspace test supplies these from a fixed source set.
+A filesystem CLI and external package loading remain future work.
+
+Run the bootstrap test executable with the filter workspace::build_from_config
+to rebuild the checked-in compiler, run the dev formatter and check the
+release formatter ELF header from the root and member configurations.
