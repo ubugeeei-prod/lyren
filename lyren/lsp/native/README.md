@@ -100,17 +100,26 @@ input shares one instruction budget. Use the Linux process tests for the
 
 ## Opt in to template diagnostics
 
-In a private build, stage the [template checker](../../cli/templates/)
-and its three helpers alongside the ordinary tools. Start the host
-directly with its absolute path and one argument, `--template-diagnostics`.
-This selects `macro-check` for C0 diagnostics throughout that session.
-The standard workspace launcher continues to select `check`.
+In a private build, stage the [template checker](../../cli/templates/),
+its three S0 helpers, `macro-stage` and the standalone
+[dependent checker][checker] named `dependent`. Start the host directly
+with its absolute path and one argument, `--template-diagnostics`.
+The standard workspace launcher keeps its ordinary checkers.
+
+In this mode `macro-check` handles S0 diagnostics. For a dependent
+fragment or test suite the host starts it with `--editor-dependent`.
+The shared dialect scanner skips comments and strings. With a bang
+token in a dependent snapshot, the checker expands the templates and
+checks every declaration without requiring a main or specializing.
+On success the reply is C. A rejection carries a mapped diagnostic.
+All other snapshots on this route return R for the ordinary renderer,
+which preserves type details on unexpanded dependent declarations.
 
 The editor retains the original document. The checker maps generated
 positions to calls before the renderer computes the UTF-16 range.
 Lint, formatting and hover still use the original source. Hover does
 not infer types through expansions. The feature applies to the ASCII
-literal template subset. It does not enable macros in dependent terms.
+literal template subset. Use scalar results in dependent terms.
 
 For the [session test](../../../tests/compiler/lsp/templates.lr), use
 the four-file prefix followed by `tests/compiler/lsp/client.lr`,
