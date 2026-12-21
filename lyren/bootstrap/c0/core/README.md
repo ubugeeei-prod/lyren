@@ -77,26 +77,40 @@ digit, decimal and word-packing probes](../../../../tests/bootstrap/c0/) and che
 
 ## Extended arithmetic replay
 
-From [tests/bootstrap/b0](../../../../tests/bootstrap/b0/), compile the test harness with the command below.
-Each seed checks one program against independently evaluated u32 operations
-and one malformed neighbor against a diagnostic class. The starting and
-rebuilt compiler must produce identical bytes for both inputs. The cases
-cover expression depth 1–4, both line endings and all four output bytes.
+The [native differential runner](../../../../tests/compiler/differential/)
+checks each generated program against an arithmetic observation and a
+malformed neighbor against a diagnostic class and byte offset. The first
+and rebuilt compiler must produce identical bytes for both inputs. The
+cases cover depth 1–4, both line endings and all four result bytes.
+
+Build the binder, linker and C0 using the [native replay steps](../../../../tests/compiler/native/#build).
+From the root with the same variables, build the differential runner.
 
 ```
-rustc --edition 2021 --test -Copt-level=2 -Cdebug-assertions=yes -Coverflow-checks=yes main.rs -o /tmp/b0-tests
-LYREN_START=0 LYREN_CASES=64 /tmp/b0-tests --ignored --nocapture generated_programs
+cat "$N/process.lr" "$N/host_process.lr" "$H/host.lr" \
+  "$T/run.lr" "$T/elf.lr" tests/compiler/differential/generate.lr \
+  tests/compiler/differential/replay.lr > "$BUILD/differential.lr"
+"$BUILD/bind" < "$BUILD/differential.lr" > "$BUILD/differential.lrp"
+"$BUILD/link" < "$BUILD/differential.lrp" > "$BUILD/differential"
+chmod 700 "$BUILD/differential"
+work=$(mktemp -d)
+cat "$C/compiler.lr" "$C/b0_entry.lr" > "$work/compiler.lr"
+"$BUILD/differential" "$work" "$BUILD/c0" "$LOWER0" 0 64 1
 ```
 
-Use the reported seed as LYREN_START with LYREN_CASES=1 to replay a failure.
+The last three arguments are the first seed, case count and maximum
+workers. To reproduce a failure pass the reported seed followed by
+`1 1`. The generator uses the high word after multiplying the unsigned
+64-bit state by 6364136223846793005 and adding one modulo 2^64.
+The upper half includes the carry from the lower 32-bit product.
 
 For the recursive payload extension, the product compiler first built
 the extended compiler with the old runtime. That image rebuilt the same
 source with the new payload helpers. The next two generations agree.
 The change in the embedded runtime is expected at the first rebuild.
 
-LYREN_JOBS selects up to 64 workers. Worker i checks offsets i, i+jobs,
-i+2*jobs and so on, sharing one immutable rebuilt compiler. The main
+LYREN_JOBS selects up to 64 workers. The runner forks a batch at a time,
+sharing one immutable rebuilt compiler. The main
 workflow runs 512 pairs on 16 cores when bootstrap or Lyren tooling changes.
 Dispatch S0 differential replay with a starting seed for 8,192 pairs on
 32 cores. A failing seed replays unchanged with a single worker.

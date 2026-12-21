@@ -2,35 +2,35 @@ name: S0 differential replay
 on:
   push:
     branches: [main]
-    paths:
-      - 'lyren/**'
-      - 'tests/**'
-      - '.github/workflows/differential.yml'
+    paths: ['lyren/**', 'tests/**', '.github/workflows/differential.yml']
   workflow_dispatch:
     inputs:
-      start:
-        description: First seed
-        type: string
-        required: true
-        default: '0'
-permissions:
-  contents: read
+      start: {description: First seed, type: string, required: true, default: '0'}
+permissions: {contents: read}
 jobs:
   compare:
     runs-on: ${{ github.event_name == 'workflow_dispatch' && 'blacksmith-32vcpu-ubuntu-2404' || 'blacksmith-16vcpu-ubuntu-2404' }}
     timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: tests/bootstrap/b0
     steps:
       - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - name: Compile the test driver
-        run: rustc --edition 2021 --test -Copt-level=2 -Cdebug-assertions=yes -Coverflow-checks=yes main.rs -o b0-tests
-      - name: Compare both compiler generations with independent observations
+        with: {persist-credentials: false}
+      - name: Compare native compiler generations with independent observations
         env:
           LYREN_START: ${{ inputs.start || '0' }}
           LYREN_CASES: ${{ github.event_name == 'workflow_dispatch' && '8192' || '512' }}
           LYREN_JOBS: ${{ github.event_name == 'workflow_dispatch' && '32' || '16' }}
-        run: ./b0-tests --ignored --nocapture generated_programs
+        shell: bash
+        run: |
+          n=lyren/compiler/backends/native c=lyren/bootstrap/c0/core
+          seed=lyren/bootstrap/b0/mlir/linux0.static
+          (cd lyren/bootstrap/b0/mlir && sha256sum -c native.sha256)
+          "$seed" < "$c/compiler.b0" > c0 && chmod 700 c0
+          cat "$c/compiler.lr" "$n/process_entry.lr" | ./c0 | "$seed" > bind
+          cat "$n/linux_x64.lr" "$n/linux_process.lr" | ./c0 | "$seed" > link
+          chmod 700 bind link
+          cat "$n/process.lr" "$n/host_process.lr" lyren/cli/native/host.lr \
+            tests/compiler/native/{run,elf}.lr tests/compiler/differential/{generate,replay}.lr |
+            ./bind | ./link > differential
+          chmod 700 differential
+          cat "$c/compiler.lr" "$c/b0_entry.lr" > "$RUNNER_TEMP/compiler.lr"
+          ./differential "$RUNNER_TEMP" ./c0 "$seed" "$LYREN_START" "$LYREN_CASES" "$LYREN_JOBS"
