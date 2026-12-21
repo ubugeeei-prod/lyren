@@ -42,8 +42,7 @@ and `facts.lr` in that order. The pass adds `specialize.lr`.
 | cli | `dialect.lr`, pass, `executable.lr` |
 | render | editor prefix, core, `lyren/lsp/render.lr` |
 
-The editor prefix joins `lyren/lsp/common.lr`,
-`lyren/compiler/dependent/dialect.lr` and `lyren/lsp/response.lr`.
+The editor prefix joins `lyren/lsp/common.lr` and `lyren/lsp/response.lr`.
 
 For a stream probe, compile the host, native run and ELF helpers followed by
 `corpus.lr`, `editor.lr`, `observations.lr` and `probe.lr` with C0.

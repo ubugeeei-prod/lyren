@@ -18,16 +18,15 @@ let diagnostic :=
     result
   )
 
-// R keeps the ordinary dependent renderer (8). C means that the template
-// tool has already checked the expansion. Use the external diagnostic
-// envelope (6) so the renderer never parses the original bang as a term.
+// R keeps the router's decision. C means the expansion already passed,
+// so the renderer must not parse the original bang as a term.
 let fragment_result :=
-  | (result : u32) -> (
+  | (mode result : u32) -> (
     let _ := match length result with
       | 1 -> 0
       | _ -> io_fail "Invalid template reply.\n";
     match first_byte result with
-      | 82 -> 8
+      | 82 -> mode
       | 67 -> 6
       | _  -> io_fail "Unknown template reply.\n"
   )
@@ -35,19 +34,23 @@ let fragment_result :=
 let check_snapshot :=
   | (op : u32, label : bytes, snapshot : u32, tools : analyzers) -> (
     let analyzers (check, config, _, _, _, prefix, fragment, _) := tools;
-    match op with
-      | 8 when (size fragment) == 0 -> (8, 0)
+    // Standalone suites (14) still get lint and optional template checks.
+    // They have no enclosing program to check in the renderer.
+    let (path, mode) := match op with
+      | 6  -> (check, 6)
+      | 7  -> (config, 7)
+      | 14 -> (fragment, 6)
+      | _  -> (fragment, 8);
+    match size path with
+      | 0 -> (mode, 0)
       | _ -> (
-        let path := match op with
-          | 6 -> check
-          | 7 -> config
-          | _ -> fragment;
         let (ok, result) := analyze_source (path, label, snapshot);
         match ok with
+          | false -> (mode, diagnostic (prefix, result))
           | true -> match op with
-            | 8 -> (fragment_result result, 0)
-            | _ -> (op, 0)
-          | false -> (op, diagnostic (prefix, result))
+            | 6 -> (mode, 0)
+            | 7 -> (mode, 0)
+            | _ -> (fragment_result mode result, 0)
       )
   )
 
