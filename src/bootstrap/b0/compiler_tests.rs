@@ -876,3 +876,35 @@ let main : u32 -> u32 =
         rejected(unit.as_bytes(), code);
     }
 }
+
+#[test]
+fn guarded_literals_fall_through_without_repeating_effects() {
+    let src = r#"let main : u32 -> u32 =
+  | _ -> match read 0 with
+    | 7 when (write 65) == 0 -> write 88
+    | 7 when (read 0) == 2 -> write 66
+    | 7 -> write 67
+    | 9 when true -> write 68
+    | _ -> write (read 0)"#;
+    let image = compile(src);
+    for (input, expected) in [
+        ([7, 2], "AB"),
+        ([7, 3], "AC"),
+        ([9, 0], "D"),
+        ([1, 69], "E"),
+    ] {
+        assert_eq!(success(&image, &input), expected.as_bytes());
+    }
+    for (arms, code) in [
+        ("| 0 -> 0 | 0 when true -> 2 | _ -> 3", 25),
+        ("| 1 when 4 -> 2 | _ -> 3", 11),
+        ("| 2 when absent -> 0 | _ -> 3", 19),
+        ("| 1 when true -> 0", 10),
+        ("| 0 when true -> false | _ -> 0", 11),
+    ] {
+        rejected(
+            format!("let main : u32 -> u32 = | x -> match x with {arms}").as_bytes(),
+            code,
+        );
+    }
+}

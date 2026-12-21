@@ -25,7 +25,7 @@ expr    = atom | name atom | atom op atom
         | "(" "match" expr "with" arm+ ")"
 atom    = "bytes" quoted | decimal | "true" | "false" | name
         | "(" expr ")" | "(" expr ("," expr)+ ")"
-arm     = "|" (decimal | "_" ["when" expr]) "->" body
+arm     = "|" (decimal | "_") ["when" expr] "->" body
         | "|" (name [pat] | "true" | "false") "->" body
 op      = "+" | "-" | "*" | "/" | "%" | "<" | "=="
 ```
@@ -150,3 +150,19 @@ let example : (u32, bool) -> u32 =
 
 The initializer evaluates once. Reusing an existing name, naming a
 field twice, and referring to a new name from its initializer are errors.
+
+## Guarded literals in revision 6
+
+A numeric pattern may have a boolean guard. Only a matching literal
+evaluates its guard. A false result continues with the next arm, keeping
+the original subject. A later arm may match the same literal unless a
+previous unguarded arm has already handled it. A final unguarded wildcard
+is still mandatory.
+
+~~~lr
+let classify : (u32, bool) -> u32 =
+  | (status, ready) -> match status with
+    | 0 when ready -> 1
+    | 0 -> 2
+    | _ -> 3
+~~~
