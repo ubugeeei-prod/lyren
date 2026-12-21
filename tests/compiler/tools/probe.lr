@@ -1,0 +1,119 @@
+// lint: width=88
+// The suite starts each fixture with a small, isolated environment. Read
+// the kernel's copy independently of the driver's PATH lookup.
+let probe_key :=
+  | (b : bytes, i : u32, j : u32) : bool -> match j with
+    | 5 -> true
+    | _ when (get (b, i + j)) == (get ("PATH=", j)) -> probe_key (b, i, j + 1)
+    | _ -> false
+
+let value_end :=
+  | (b : bytes, i : u32) : u32 -> match get (b, i) with
+    | 0 -> i
+    | _ -> value_end (b, i + 1)
+
+let path_value :=
+  | (b : bytes, i : u32, n : u32) : u32 -> (
+    let _ := io_ensure ((i + 5) < n, "Missing PATH in probe.\n");
+
+    let end := value_end (b, i);
+
+    match probe_key (b, i, 0) with
+      | false -> path_value (b, end + 1, n)
+      | true  -> slice (literal b, i + 5, end)
+  )
+
+let probe_path :=
+  | (_ : u32) -> (
+    let fd := io_result (host_open (0, 0, "/proc/self/environ\x00"));
+
+    let b := alloc 32768;
+
+    let n := io_result (host_read (fd, 0, size b, b));
+
+    let _ := io_result (host_close fd);
+
+    let _ := io_ensure (n < (size b), "Oversized probe environment.\n");
+
+    path_value (b, 0, n)
+  )
+
+let consume_wasm :=
+  | (b : bytes) : u32 -> match io_result (host_read (0, 0, size b, b)) with
+    | 0 -> log (literal "validated wasm\n")
+    | _ -> consume_wasm b
+
+let validate_input :=
+  | (_ : u32) -> (
+    let _ := io_ensure ((argc 0) == 3, "Wrong validator argc.\n");
+
+    let flags := arg_is (2, "--features=-simd,-relaxed-simd");
+
+    let _ := io_ensure (flags, "Wrong validator flags.\n");
+
+    let exe := arg 0;
+
+    let suffix := "/validator/1/bin/validator";
+
+    let n := length exe;
+
+    let location := slice (exe, n - (size suffix), n);
+
+    let _ := io_ensure (is (location, suffix), "Wrong validator executable.\n");
+
+    let end := (leaf_start (buffer exe, n)) - 1;
+
+    let bin := slice (exe, 0, end);
+
+    let path := append (bin, literal ":/usr/bin:/bin");
+
+    let _ := io_ensure (same (probe_path 0, path), "Wrong validator PATH.\n");
+
+    let magic := alloc 4;
+
+    let _ := read_all (0, magic, 0, 4);
+
+    let _ := io_ensure (is (literal magic, "\x00asm"), "Expected wasm stdin.\n");
+
+    consume_wasm (alloc 8192)
+  )
+
+let echo_args :=
+  | (i : u32, quoted : bool) : u32 -> match i == (argc 0) with
+    | true -> match quoted with
+      | true  -> out (literal "\"]\n")
+      | false -> out (lf 0)
+    | false -> (
+      let sep := match i with
+        | 1 when quoted -> "[\""
+        | 1             -> ""
+        | _ when quoted -> "\", \""
+        | _             -> " ";
+
+      let _ := out (literal sep);
+
+      let _ := out (arg i);
+
+      echo_args (i + 1, quoted)
+    )
+
+let main :=
+  | (_ : u32) -> (
+    let _ := initialize_driver 0;
+
+    let last := (argc 0) - 1;
+
+    match true with
+      | _ when last == 0                -> out (lf 0)
+      | _ when arg_is (1, "validate")   -> validate_input 0
+      | _ when arg_is (last, "PATH")    -> out (append (probe_path 0, lf 0))
+      | _ when arg_is (last, "fail")    -> process_exit 23
+      | _ when arg_is (last, "fail127") -> process_exit 127
+      | _ when arg_is (last, "argv0")   -> out (append (arg 0, lf 0))
+      | _ when arg_is (last, "cwd")     -> (
+        let _ := host_exec "/bin/pwd\x00-P\x00";
+
+        process_exit 127
+      )
+      | _ -> echo_args (1, arg_is (last, ""))
+  )

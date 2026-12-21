@@ -1,0 +1,205 @@
+// lint: width=88
+let failure :=
+  | (detail : u32) -> (
+    let _ := emit_data (3, detail);
+
+    process_exit 1
+  )
+
+let invalid :=
+  | (path : u32, reason : bytes) ->
+    failure (cat (path, literal ": ", literal reason))
+
+let read_value :=
+  | (fd : u32, b : bytes, i : u32, n : u32, dst : u32) : u32 -> (
+    let end := scan_value (b, i, n);
+
+    let _ := write_all (dst, b, i, end - i);
+
+    match end < n with
+      | true -> read_fd dst
+      | false -> (
+        let count := io_result (host_read (fd, 0, size b, b));
+
+        let _ := io_ensure (0 < count, "Incomplete environment.\n");
+
+        read_value (fd, b, 0, count, dst)
+      )
+  )
+
+// Only the requested value enters the record store. Absent is handle 0,
+// distinct from a present empty value. Never log the environment.
+let find_key :=
+  | (fd : u32, key : bytes, b : bytes, j : u32) : u32 -> (
+    let n := io_result (host_read (fd, 0, size b, b));
+
+    match n with
+      | 0 -> 0
+      | _ -> (
+        let (i, matched) := scan_key (key, b, 0, n, j);
+
+        match matched == (size key) with
+          | false -> find_key (fd, key, b, matched)
+          | true  -> read_value (fd, b, i, n, io_result (host_memfd "value\x00"))
+      )
+  )
+
+let inherited :=
+  | (key : bytes) -> (
+    let fd := io_result (host_open (0, 0, "/proc/self/environ\x00"));
+
+    let h := find_key (fd, key, alloc 8192, 0);
+
+    let _ := io_result (host_close fd);
+
+    h
+  )
+
+let query_env :=
+  | (key : u32) -> (
+    let h := match true with
+      | _ when is (key, "PATH")    -> inherited "PATH="
+      | _ when is (key, "LR_HOME") -> inherited "LR_HOME="
+      | _ -> failure (literal "Unknown tool variable.");
+
+    match h with
+      | 0 -> 0
+      | _ -> (
+        let value := buffer h;
+
+        match (utf8_valid_prefix value) == (size value) with
+          | true  -> out (append (literal "=", h))
+          | false -> invalid (key, "environment variable was not valid unicode")
+      )
+  )
+
+let sys_path :=
+  | (_ : u32) -> (
+    let path := arg 0;
+
+    let end := leaf_start (buffer path, length path);
+
+    append (slice (path, 0, end), literal "lr-sys")
+  )
+
+// Metadata commands are fixed absolute paths, run with an empty envp.
+let capture :=
+  | (args : bytes) -> (
+    let dst := io_result (host_memfd "metadata\x00");
+
+    let pid := io_result (host_fork 0);
+
+    match pid with
+      | 0 -> (
+        let _ := io_result (host_dup (dst, 1));
+
+        let _ := io_result (host_close 3);
+
+        let _ := host_exec args;
+
+        (process_exit 127, 0)
+      )
+      | _ -> (
+        let status := io_result (host_wait pid);
+
+        (status, read_fd dst)
+      )
+  )
+
+let classify :=
+  | (data : u32) -> (
+    let _ := io_ensure ((length data) == 148, "Incomplete tool metadata.\n");
+
+    let b := buffer data;
+
+    let mode := load_word (b, 24);
+
+    let owner := load_word (b, 28);
+
+    let user := load_word (b, 144);
+
+    let empty := match load_word (b, 52) with
+      | 0 -> (load_word (b, 48)) == 0
+      | _ -> false;
+
+    file_kind (owner, user, mode, empty)
+  )
+
+let without_slash :=
+  | (b : bytes, i : u32) : u32 -> match true with
+    | _ when i < 2 -> i
+    | _ when (get (b, i - 1)) == 47 -> without_slash (b, i - 1)
+    | _ -> i
+
+let metadata_kind :=
+  | (path : u32, status : u32, data : u32) -> match status % 128 with
+    | 0 -> match status / 256 with
+      | 0  -> classify data
+      | 2  -> 0
+      | 13 -> invalid (path, "Permission denied (os error 13)")
+      | _  -> invalid (path, os_message (status / 256))
+    | _ -> invalid (path, "Tool metadata reader terminated.")
+
+let query_kind :=
+  | (path : u32) -> (
+    let end := without_slash (buffer path, length path);
+
+    let request := separate (sys_path 0, slice (path, 0, end));
+
+    let (status, data) := capture (buffer request);
+
+    let kind := metadata_kind (path, status, data);
+
+    let b := alloc 1;
+
+    let _ := put (b, 0, kind);
+
+    write_all (1, b, 0, 1)
+  )
+
+// ls --zero in the C locale sorts names by byte. Skip the entire
+// entry if it contains a newline, even when the suffix is a valid pin.
+let inventory_rows :=
+  | (b : bytes, i : u32, start : u32, clean : bool) : u32 ->
+    match i == (size b) with
+      | true -> 0
+      | false -> match get (b, i) with
+        | 10 -> inventory_rows (b, i + 1, start, false)
+        | 0 -> (
+          let _ := put (b, i, 10);
+
+          let _ := match clean with
+            | false -> 0
+            | true  -> write_all (1, b, start, (i + 1) - start);
+
+          inventory_rows (b, i + 1, i + 1, true)
+        )
+        | _ -> inventory_rows (b, i + 1, start, clean)
+
+let query_names :=
+  | (path : u32) -> (
+    let cmd := literal "/bin/ls\x00-1A\x00--zero\x00--\x00";
+
+    let (status, data) := capture (buffer (append (cmd, path)));
+
+    match status with
+      | 0 -> (
+        let b := alloc (length data);
+
+        let _ := read_all (data_fd 0, b, 0, size b);
+
+        inventory_rows (b, 0, 0, true)
+      )
+      | _ -> invalid (path, "Cannot list tool directory.")
+  )
+
+let query_realpath :=
+  | (path : u32) -> (
+    let cmd := literal "/usr/bin/readlink\x00-en\x00--\x00";
+
+    let (status, data) := capture (buffer (append (cmd, path)));
+
+    match status with
+      | 0 -> out data
+      | _ -> invalid (path, "Cannot resolve tool path.")
+  )
