@@ -32,7 +32,7 @@ fn workspace() -> String {
     for (name, path) in members {
         let (_, source) = MEMBERS.iter().find(|(dir, _)| dir == &path).unwrap();
         let package = records(source);
-        assert!(package.starts_with(&format!("package\t{name}\ts0_3\n")));
+        assert!(package.starts_with(&format!("package\t{name}\ts0_4\n")));
         data.push_str(&package);
     }
     data
@@ -133,7 +133,9 @@ fn build_from_config() {
 #[test]
 fn config_type_checks() {
     let checker = compile(CHECK_CONFIG);
-    let valid = r#"let bootstrap : package = (edition = s0_3,)
+    let valid = r#"let env.workspace.schema.(package, edition, library, binary)
+
+let bootstrap : package = (edition = edition.s0_3,)
 
 // A forward reference, with fields intentionally reversed.
 let compiler : binary = (
@@ -146,23 +148,41 @@ let core : library = (
 )
 "#;
     assert_eq!(success(&checker, valid.as_bytes()), b"package\tbootstrap\ts0_3\nbinary\tcompiler\tc0/core/b0_entry.lr\ndepends\tcompiler\t//bootstrap:core\ndepends\tcompiler\t//common:shared\nlibrary\tcore\tc0/core/compiler.lr\n");
-    let root = "let lyren : workspace = (repository = \"org/lyren\", extension = \"lr\")\n\nlet dev : profile = (backend = b0,)";
+    let root = "let env.workspace.schema.(workspace, profile, backend)\n\nlet lyren : workspace = (repository = \"org/lyren\", extension = \"lr\")\n\nlet dev : profile = (backend = backend.b0,)";
     assert_eq!(
         success(&checker, root.as_bytes()),
         b"workspace\tlyren\tlr\torg/lyren\nprofile\tdev\tb0\n"
     );
     for (bad, code) in [
+        (root.replace("backend.b0", "b0"), 9),
+        (root.replace("backend.b0", "edition.b0"), 9),
+        (root.replace(", backend)", ")"), 9),
+        (
+            root.replace("profile, backend", "profile, profile, backend"),
+            6,
+        ),
+        (root.replace("let dev", "let backend"), 6),
+        (valid.replace("edition.s0_3", "s0_3"), 9),
+        (
+            valid.replace("env.workspace.schema", "env.somewhere.schema"),
+            9,
+        ),
+        (valid.replace("package, edition", "package"), 9),
+        (valid.replace("library, binary", "library"), 9),
         (valid.replace("package", "workspace"), 4),
         (valid.replace("binary", "member"), 3),
         (valid.replace("source =", "path ="), 4),
         (valid.replace("s0_3", "\"s0_3\""), 5),
-        (valid.replace("library", "binary"), 8),
+        (valid.replace(": library", ": binary"), 8),
         (valid.replace("[core,", "[absent,"), 8),
         (valid.replace("deps =", "deps = [], deps ="), 6),
         (valid.replace("let core", "let compiler"), 6),
         (valid.replace("source = \"c0/core/compiler.lr\",", ""), 7),
-        (root.replace("backend = b0", "backend = wasm"), 5),
-        (root.replace("backend = b0", "backend = \"b0\""), 5),
+        (
+            root.replace("backend = backend.b0", "backend = backend.wasm"),
+            5,
+        ),
+        (root.replace("backend = backend.b0", "backend = \"b0\""), 9),
         (root.replace("profile", "binary"), 3),
     ] {
         let (status, diagnostic) = run(&checker, bad.as_bytes());
@@ -173,5 +193,15 @@ let core : library = (
             .strip_prefix(&format!("C{code}@"))
             .unwrap_or_else(|| panic!("{message} for {bad}"));
         assert!(offset.parse::<usize>().unwrap() <= bad.len());
+    }
+}
+
+#[test]
+fn undeclared_source_names_fail() {
+    for name in ["missing", "missing 1", "(let x = absent; x)"] {
+        rejected(
+            format!("let main : u32 -> u32 = | _ -> {name}").as_bytes(),
+            19,
+        );
     }
 }
