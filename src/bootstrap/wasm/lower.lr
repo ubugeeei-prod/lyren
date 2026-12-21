@@ -1,0 +1,259 @@
+// Direct B0 v1 to WebAssembly. Validate every record before emission.
+let read_word : (bytes, u32) -> u32 =
+  | (image, i) -> (
+    let lo = (get (image, i)) + ((get (image, i + 1)) * 256);
+    let hi = (get (image, i + 2)) + ((get (image, i + 3)) * 256);
+    lo + (hi * 65536)
+  )
+
+let read_image : (bytes, u32) -> u32 =
+  | (image, i) -> (
+    let x = read 0;
+    match x == 4294967295 with
+      | true -> i
+      | false -> (
+        let saved = put (image, i, x);
+        read_image (image, i + 1)
+      )
+  )
+
+let record : u32 -> u32 =
+  | i -> 4 + (5 * i)
+
+let valid_records : (bytes, u32, u32) -> bool =
+  | (image, i, n) -> match i == n with
+    | true -> true
+    | false -> (
+      let p = record i;
+      let op = get (image, p);
+      let arg = read_word (image, p + 1);
+      let ok = match op with
+        | 1 -> true
+        | _ when (op - 12) < 3 -> arg < n
+        | _ when op < 20 -> arg == 0
+        | _ -> false;
+      match ok with
+        | true -> valid_records (image, i + 1, n)
+        | false -> false
+    )
+
+let valid : (bytes, u32) -> bool =
+  | (image, len) -> match (read_word (image, 0)) == 19939916 with
+    | false -> false
+    | true -> match len < 9 with
+      | true -> false
+      | false -> match ((len - 4) % 5) == 0 with
+        | false -> false
+        | true -> valid_records (image, 0, (len - 4) / 5)
+
+
+// One internal function per instruction. Relative stack pointers index
+// the final memory page. Wasm memarg offsets keep both stacks private.
+// The table also stores seven shared function bodies. The first byte
+// of each slot is its body size. A marker ff expands to a signed LEB.
+let slot : u32 -> u32 =
+  | op -> op * 64
+
+let install : (bytes, u32, bytes, u32, u32) -> u32 =
+  | (table, start, code, i, extra) -> match i == (size code) with
+    | true -> put (table, start, i + extra)
+    | false -> (
+      let x = get (code, i);
+      let written = put (table, (start + 1) + i, x);
+      let growth = match x with
+        | 255 -> extra + 4
+        | _ -> extra;
+      install (table, start, code, i + 1, growth)
+    )
+
+let body : (bytes, u32, bytes) -> u32 =
+  | (table, op, code) -> install (table, slot op, code, 0, 0)
+
+let runtime : bytes -> u32 =
+  | t -> (
+    // Functions 2..5 push and pop the operand and return stacks.
+    // The cursors advance in bytes, capped at 4096 i32 words.
+    let push = body (t, 20, bytes "\x00\x23\x01\x41\x80\x80\x01\x4f\x04\x40\x00\x0b\x23\x01\x20\x00\x36\x02\x80\x80\x40\x23\x01\x41\x04\x6a\x24\x01\x0b");
+    let pop = body (t, 21, bytes "\x00\x23\x01\x45\x04\x40\x00\x0b\x23\x01\x41\x04\x6b\x24\x01\x23\x01\x28\x02\x80\x80\x40\x0b");
+    let rpush = body (t, 22, bytes "\x00\x23\x02\x41\x80\x80\x01\x4f\x04\x40\x00\x0b\x23\x02\x20\x00\x36\x02\x80\x80\x41\x23\x02\x41\x04\x6a\x24\x02\x0b");
+    let rpop = body (t, 23, bytes "\x00\x23\x02\x45\x04\x40\x00\x0b\x23\x02\x41\x04\x6b\x24\x02\x23\x02\x28\x02\x80\x80\x41\x0b");
+    // Functions 6 and 7 validate user addresses and unsigned bytes.
+    let address = body (t, 24, bytes "\x00\x20\x00\x41\x80\x80\xc0\x00\x4f\x04\x40\x00\x0b\x20\x00\x0b");
+    let octet = body (t, 25, bytes "\x00\x20\x00\x41\x80\x02\x4f\x04\x40\x00\x0b\x20\x00\x0b");
+    // Function 8 guards against reentry and spends one of five billion
+    // fuel units per iteration. Advance PC before calling the current
+    // function so a Call saves the return address directly.
+    body (t, 26, bytes "\x01\x01\x7e\x23\x04\x04\x40\x00\x0b\x41\x01\x24\x04\x42\x80\xe4\x97\xd0\x12\x21\x00\x03\x40\x20\x00\x50\x04\x40\x00\x0b\x20\x00\x42\x01\x7d\x21\x00\x23\x00\x23\x00\x41\x01\x6a\x24\x00\x11\x02\x00\x23\x03\x45\x0d\x00\x0b\x0b")
+  )
+
+// Save the right operand in local 0 and pop the left operand second.
+let arithmetic : (bytes, u32, u32) -> u32 =
+  | (t, op, instruction) -> (
+    let code = bytes "\x01\x01\x7f\x10\x03\x21\x00\x10\x03\x20\x00\x00\x10\x02\x0b";
+    let patched = put (code, 11, instruction);
+    body (t, op, code)
+  )
+
+let instructions : bytes -> u32 =
+  | t -> (
+    let halt = body (t, 0, bytes "\x00\x41\x01\x24\x03\x0b");
+    let constant = body (t, 1, bytes "\x00\x41\xff\x10\x02\x0b");
+    let drop = body (t, 2, bytes "\x00\x10\x03\x1a\x0b");
+    let dup = body (t, 3, bytes "\x01\x01\x7f\x10\x03\x22\x00\x10\x02\x20\x00\x10\x02\x0b");
+    let swap = body (t, 4, bytes "\x01\x02\x7f\x10\x03\x21\x00\x10\x03\x21\x01\x20\x00\x10\x02\x20\x01\x10\x02\x0b");
+    let add = arithmetic (t, 5, 106);
+    let sub = arithmetic (t, 6, 107);
+    let mul = arithmetic (t, 7, 108);
+    let div = arithmetic (t, 8, 110);
+    let rem = arithmetic (t, 9, 112);
+    let eq = arithmetic (t, 10, 70);
+    let lt = arithmetic (t, 11, 73);
+    let jump = body (t, 12, bytes "\x00\x41\xff\x24\x00\x0b");
+    let zero = body (t, 13, bytes "\x00\x10\x03\x45\x04\x40\x41\xff\x24\x00\x0b\x0b");
+    let call = body (t, 14, bytes "\x00\x23\x00\x10\x04\x41\xff\x24\x00\x0b");
+    let ret = body (t, 15, bytes "\x00\x10\x05\x24\x00\x0b");
+    let load = body (t, 16, bytes "\x00\x10\x03\x10\x06\x2d\x00\x00\x10\x02\x0b");
+    let store = body (t, 17, bytes "\x01\x01\x7f\x10\x03\x10\x07\x21\x00\x10\x03\x10\x06\x20\x00\x3a\x00\x00\x0b");
+    // Check capacity before the imported read can consume input.
+    let input = body (t, 18, bytes "\x00\x23\x01\x41\x80\x80\x01\x4f\x04\x40\x00\x0b\x10\x00\x10\x02\x0b");
+    body (t, 19, bytes "\x00\x10\x03\x10\x07\x10\x01\x0b")
+  )
+
+let leb : u32 -> u32 =
+  | n -> match n < 128 with
+    | true -> write n
+    | false -> (let lo = write (128 + (n % 128)); leb (n / 128))
+
+let leb_width : u32 -> u32 =
+  | n -> match true with
+    | _ when n < 128 -> 1
+    | _ when n < 16384 -> 2
+    | _ -> 3
+
+let signed : (u32, u32) -> u32 =
+  | (n, left) -> match left with
+    | 1 -> match n < 8 with
+      | true -> write n
+      | false -> write (112 + n)
+    | _ -> (let lo = write (128 + (n % 128)); signed (n / 128, left - 1))
+
+let emit : (bytes, u32) -> u32 =
+  | (b, i) -> match i == (size b) with
+    | true -> 0
+    | false -> (let x = write (get (b, i)); emit (b, i + 1))
+
+let section : (u32, u32) -> u32 =
+  | (id, n) -> (let tag = write id; leb n)
+
+let fixed : (u32, bytes) -> u32 =
+  | (id, data) -> (let start = section (id, size data); emit (data, 0))
+
+let repeat : (u32, u32) -> u32 =
+  | (n, x) -> match n with
+    | 0 -> 0
+    | _ -> (let one = write x; repeat (n - 1, x))
+
+let functions : u32 -> u32 =
+  | n -> (
+    let total = n + 7;
+    let header = section (3, total + (leb_width total));
+    let count = leb total;
+    let helpers = emit (bytes "\x01\x00\x01\x00\x03\x03\x02", 0);
+    repeat (n, 2)
+  )
+
+let entries : (u32, u32) -> u32 =
+  | (i, end) -> match i == end with
+    | true -> 0
+    | false -> (let index = leb i; entries (i + 1, end))
+
+let leb_growth : (u32, u32) -> u32 =
+  | (end, limit) -> match limit < end with
+    | true -> end - limit
+    | false -> 0
+
+let elements : u32 -> u32 =
+  | n -> (
+    let end = n + 9;
+    let indices = (n + (leb_growth (end, 128))) + (leb_growth (end, 16384));
+    let header = section (9, (5 + (leb_width n)) + indices);
+    let active = emit (bytes "\x01\x00\x41\x00\x0b", 0);
+    let count = leb n;
+    entries (9, end)
+  )
+
+let module_header : u32 -> u32 =
+  | n -> (
+    let magic = emit (bytes "\x00asm\x01\x00\x00\x00", 0);
+    let types = fixed (1, bytes "\x04\x60\x00\x01\x7f\x60\x01\x7f\x00\x60\x00\x00\x60\x01\x7f\x01\x7f");
+    let imports = fixed (2, bytes "\x02\x03env\x04read\x00\x00\x03env\x05write\x00\x01");
+    let defined = functions n;
+    let table = section (4, 3 + (leb_width n));
+    let reference = emit (bytes "\x01\x70\x00", 0);
+    let minimum = leb n;
+    let memory = fixed (5, bytes "\x01\x01\x11\x11");
+    let globals = fixed (6, bytes "\x05\x7f\x01\x41\x00\x0b\x7f\x01\x41\x00\x0b\x7f\x01\x41\x00\x0b\x7f\x01\x41\x00\x0b\x7f\x01\x41\x00\x0b");
+    let export = fixed (7, bytes "\x01\x03run\x00\x08");
+    elements n
+  )
+
+let stream : (bytes, u32, u32, u32) -> u32 =
+  | (table, i, count, arg) -> match count with
+    | 0 -> 0
+    | _ -> (
+      let byte = get (table, i);
+      let remaining = match byte with
+        | 255 -> (let value = signed (arg, 5); count - 5)
+        | _ -> (let value = write byte; count - 1);
+      stream (table, i + 1, remaining, arg)
+    )
+
+let size_of : (bytes, u32) -> u32 =
+  | (table, op) -> get (table, slot op)
+
+let code_size : (bytes, bytes, u32, u32, u32) -> u32 =
+  | (image, table, i, count, total) -> match i == count with
+    | true -> total
+    | false -> (
+      let op = match i < 7 with
+        | true -> 20 + i
+        | false -> get (image, record (i - 7));
+      let length = size_of (table, op);
+      code_size (image, table, i + 1, count, (total + 1) + length)
+    )
+
+let lower : (bytes, bytes, u32, u32) -> u32 =
+  | (image, table, i, count) -> match i == count with
+    | true -> 0
+    | false -> (
+      let op = match i < 7 with
+        | true -> 20 + i
+        | false -> get (image, record (i - 7));
+      let arg = match i < 7 with
+        | true -> 0
+        | false -> read_word (image, (record (i - 7)) + 1);
+      let length = size_of (table, op);
+      let start = leb length;
+      let code = stream (table, (slot op) + 1, length, arg);
+      lower (image, table, i + 1, count)
+    )
+
+let main : u32 -> u32 =
+  | _ -> (
+    let image = alloc 327684;
+    let len = read_image (image, 0);
+    match valid (image, len) with
+      | false -> write 256
+      | true -> (
+        let table = alloc 1728;
+        let helpers = runtime table;
+        let bodies = instructions table;
+        let n = (len - 4) / 5;
+        let count = n + 7;
+        let length = code_size (image, table, 0, count, leb_width count);
+        let prefix = module_header n;
+        let code = section (10, length);
+        let total = leb count;
+        lower (image, table, 0, count)
+      )
+  )

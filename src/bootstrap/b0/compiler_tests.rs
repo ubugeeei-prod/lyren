@@ -843,3 +843,6 @@ let right : u32 -> u32 = | x -> write (shared (shared x))";
 }
 
 mod suite;
+
+#[path = "../wasm/tests.rs"]
+mod wasm;

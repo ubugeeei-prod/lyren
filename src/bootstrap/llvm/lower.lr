@@ -1,0 +1,289 @@
+// B0 to standalone text IR. Validate the complete image before emitting.
+// Instruction numbers are block names. Every block consumes one fuel unit.
+let word : (bytes, u32) -> u32 =
+  | (b, i) -> (
+    let low = (get (b, i)) + (256 * (get (b, i + 1)));
+    let high = (get (b, i + 2)) + (256 * (get (b, i + 3)));
+    low + (65536 * high)
+  )
+
+let ingest : (bytes, u32) -> u32 =
+  | (b, i) -> (
+    let x = read 0;
+    match x with
+      | 4294967295 -> i
+      | _ when i < (size b) -> (
+        let stored = put (b, i, x);
+        ingest (b, i + 1)
+      )
+      | _ -> write 256
+  )
+
+let validate : (bytes, u32, u32) -> u32 =
+  | (b, i, n) -> match i == n with
+    | true -> n
+    | false -> (
+      let p = 4 + (i * 5);
+      let op = get (b, p);
+      let arg = word (b, p + 1);
+      let ok = match op with
+        | 1 -> true
+        | _ when (op - 12) < 3 -> arg < n
+        | _ when op < 20 -> arg == 0
+        | _ -> false;
+      match ok with
+        | true -> validate (b, i + 1, n)
+        | false -> write 256
+    )
+
+let load_image : bytes -> u32 =
+  | b -> (
+    let n = ingest (b, 0);
+    match word (b, 0) with
+      | 19939916 -> match (n - 4) % 5 with
+        | 0 -> match n < 9 with
+          | true -> write 256
+          | false -> validate (b, 0, (n - 4) / 5)
+        | _ -> write 256
+      | _ -> write 256
+  )
+
+let decimal : u32 -> u32 =
+  | n -> (
+    let high = match n < 10 with
+      | true -> 0
+      | false -> decimal (n / 10);
+    write (48 + (n % 10))
+  )
+
+// Placeholders #, $ and ~ stand for the current PC, operand and next PC.
+// A vertical bar terminates a template. Cache offsets once per invocation.
+let render : (bytes, u32, u32, u32) -> u32 =
+  | (s, p, i, arg) -> match p == (size s) with
+    | true -> 0
+    | false -> (
+      let x = get (s, p);
+      match x with
+        | 124 -> 0
+        | _ -> (
+          let out = match x with
+            | 35 -> decimal i
+            | 36 -> decimal arg
+            | 126 -> decimal (i + 1)
+            | _ -> write x;
+          render (s, p + 1, i, arg)
+        )
+    )
+
+let text : bytes -> u32 =
+  | s -> render (s, 0, 0, 0)
+
+let ir_globals : u32 -> u32 =
+  | _ -> (
+    let line0 = text (bytes "declare i64 @read(i32, ptr, i64)\ndeclare i64 @write(i32, ptr, i64)\n");
+    let line1 = text (bytes "declare void @exit(i32) noreturn\n");
+    let line2 = text (bytes "@mem = internal global [1048576 x i8] zeroinitializer\n");
+    let line3 = text (bytes "@data = internal global [4096 x i32] zeroinitializer\n");
+    let line4 = text (bytes "@calls = internal global [4096 x i32] zeroinitializer\n");
+    let line5 = text (bytes "@sp = internal global i32 0\n@rp = internal global i32 0\n");
+    let line6 = text (bytes "@io = internal global i8 0\n@fuel = internal global i64 5000000000\n\n");
+    0
+  )
+
+let ir_check : u32 -> u32 =
+  | _ -> (
+    let line0 = text (bytes "define internal void @check(i1 %valid) {\n");
+    let line1 = text (bytes "  br i1 %valid, label %ok, label %bad\nbad:\n  call void @exit(i32 1)\n");
+    let line2 = text (bytes "  unreachable\nok:\n  ret void\n}\n\n");
+    0
+  )
+
+let ir_tick : u32 -> u32 =
+  | _ -> (
+    let line0 = text (bytes "define internal void @tick() {\n  %v = load i64, ptr @fuel\n");
+    let line1 = text (bytes "  %ok = icmp ne i64 %v, 0\n  call void @check(i1 %ok)\n  %n = sub i64 %v, 1\n");
+    let line2 = text (bytes "  store i64 %n, ptr @fuel\n  ret void\n}\n\n");
+    0
+  )
+
+let ir_push : u32 -> u32 =
+  | _ -> (
+    let line0 = text (bytes "define internal void @push(ptr %buf, ptr %sp, i32 %v) {\n");
+    let line1 = text (bytes "  %n = load i32, ptr %sp\n  %ok = icmp ult i32 %n, 4096\n");
+    let line2 = text (bytes "  call void @check(i1 %ok)\n  %p = getelementptr i32, ptr %buf, i32 %n\n");
+    let line3 = text (bytes "  store i32 %v, ptr %p\n  %next = add i32 %n, 1\n  store i32 %next, ptr %sp\n");
+    let line4 = text (bytes "  ret void\n}\n\n");
+    0
+  )
+
+let ir_pop : u32 -> u32 =
+  | _ -> (
+    let line0 = text (bytes "define internal i32 @pop(ptr %buf, ptr %sp) {\n  %n = load i32, ptr %sp\n");
+    let line1 = text (bytes "  %ok = icmp ne i32 %n, 0\n  call void @check(i1 %ok)\n  %i = sub i32 %n, 1\n");
+    let line2 = text (bytes "  store i32 %i, ptr %sp\n  %p = getelementptr i32, ptr %buf, i32 %i\n");
+    let line3 = text (bytes "  %v = load i32, ptr %p\n  ret i32 %v\n}\n\n");
+    0
+  )
+
+let ir_put : u32 -> u32 =
+  | _ -> (
+    let line0 = text (bytes "define internal void @put(i32 %v) {\n");
+    let line1 = text (bytes "  call void @push(ptr @data, ptr @sp, i32 %v)\n  ret void\n}\n\n");
+    0
+  )
+
+let ir_take : u32 -> u32 =
+  | _ -> (
+    let line0 = text (bytes "define internal i32 @take() {\n  %v = call i32 @pop(ptr @data, ptr @sp)\n");
+    let line1 = text (bytes "  ret i32 %v\n}\n\n");
+    0
+  )
+
+let ir_address : u32 -> u32 =
+  | _ -> (
+    let line0 = text (bytes "define internal ptr @address() {\n  %v = call i32 @take()\n");
+    let line1 = text (bytes "  %ok = icmp ult i32 %v, 1048576\n  call void @check(i1 %ok)\n");
+    let line2 = text (bytes "  %p = getelementptr i8, ptr @mem, i32 %v\n  ret ptr %p\n}\n\n");
+    0
+  )
+
+let ir_byte : u32 -> u32 =
+  | _ -> (
+    let line0 = text (bytes "define internal i8 @byte() {\n  %v = call i32 @take()\n");
+    let line1 = text (bytes "  %ok = icmp ult i32 %v, 256\n  call void @check(i1 %ok)\n");
+    let line2 = text (bytes "  %x = trunc i32 %v to i8\n  ret i8 %x\n}\n\n");
+    0
+  )
+
+let ir_input : u32 -> u32 =
+  | _ -> (
+    let line0 = text (bytes "define internal void @input() {\n  %n = load i32, ptr @sp\n");
+    let line1 = text (bytes "  %room = icmp ult i32 %n, 4096\n  call void @check(i1 %room)\n");
+    let line2 = text (bytes "  %r = call i64 @read(i32 0, ptr @io, i64 1)\n  %valid = icmp sge i64 %r, 0\n");
+    let line3 = text (bytes "  call void @check(i1 %valid)\n  %eof = icmp eq i64 %r, 0\n");
+    let line4 = text (bytes "  %b = load i8, ptr @io\n  %x = zext i8 %b to i32\n");
+    let line5 = text (bytes "  %result = select i1 %eof, i32 -1, i32 %x\n  call void @put(i32 %result)\n");
+    let line6 = text (bytes "  ret void\n}\n\n");
+    0
+  )
+
+let ir_output : u32 -> u32 =
+  | _ -> (
+    let line0 = text (bytes "define internal void @output() {\n  %b = call i8 @byte()\n");
+    let line1 = text (bytes "  store i8 %b, ptr @io\n  %r = call i64 @write(i32 1, ptr @io, i64 1)\n");
+    let line2 = text (bytes "  %ok = icmp eq i64 %r, 1\n  call void @check(i1 %ok)\n  ret void\n}\n\n");
+    0
+  )
+
+let ir_entry : u32 -> u32 =
+  | _ -> (
+    let line0 = text (bytes "define i32 @main() {\nentry:\n  br label %b0\n\n\n");
+    0
+  )
+
+let runtime : u32 -> u32 =
+  | _ -> (
+    let globals_ir = ir_globals 0;
+    let check_ir = ir_check 0;
+    let tick_ir = ir_tick 0;
+    let push_ir = ir_push 0;
+    let pop_ir = ir_pop 0;
+    let put_ir = ir_put 0;
+    let take_ir = ir_take 0;
+    let address_ir = ir_address 0;
+    let byte_ir = ir_byte 0;
+    let input_ir = ir_input 0;
+    let output_ir = ir_output 0;
+    let entry_ir = ir_entry 0;
+    0
+  )
+
+let append : (bytes, u32, bytes, u32) -> u32 =
+  | (dest, start, src, i) -> match i == (size src) with
+    | true -> (
+      let end = start + i;
+      let separator = put (dest, end, 124);
+      end + 1
+    )
+    | false -> (
+      let x = put (dest, start + i, get (src, i));
+      append (dest, start, src, i + 1)
+    )
+
+let templates : bytes -> u32 =
+  | s -> (
+    let prefix = append (s, 0, bytes "b#:\n  call void @tick()\n", 0);
+    let op0 = append (s, prefix, bytes "  ret i32 0\n", 0);
+    let op1 = append (s, op0, bytes "  call void @put(i32 $)\n", 0);
+    let op2 = append (s, op1, bytes "  %a# = call i32 @take()\n", 0);
+    let op3 = append (s, op2, bytes "  %a# = call i32 @take()\n  call void @put(i32 %a#)\n  call void @put(i32 %a#)\n", 0);
+    let op4 = append (s, op3, bytes "  %b_# = call i32 @take()\n  %a# = call i32 @take()\n  call void @put(i32 %b_#)\n  call void @put(i32 %a#)\n", 0);
+    let op5 = append (s, op4, bytes "  %b_# = call i32 @take()\n  %a# = call i32 @take()\n  %v# = add i32 %a#, %b_#\n  call void @put(i32 %v#)\n", 0);
+    let op6 = append (s, op5, bytes "  %b_# = call i32 @take()\n  %a# = call i32 @take()\n  %v# = sub i32 %a#, %b_#\n  call void @put(i32 %v#)\n", 0);
+    let op7 = append (s, op6, bytes "  %b_# = call i32 @take()\n  %a# = call i32 @take()\n  %v# = mul i32 %a#, %b_#\n  call void @put(i32 %v#)\n", 0);
+    let op8 = append (s, op7, bytes "  %b_# = call i32 @take()\n  %a# = call i32 @take()\n  %ok# = icmp ne i32 %b_#, 0\n  call void @check(i1 %ok#)\n  %v# = udiv i32 %a#, %b_#\n  call void @put(i32 %v#)\n", 0);
+    let op9 = append (s, op8, bytes "  %b_# = call i32 @take()\n  %a# = call i32 @take()\n  %ok# = icmp ne i32 %b_#, 0\n  call void @check(i1 %ok#)\n  %v# = urem i32 %a#, %b_#\n  call void @put(i32 %v#)\n", 0);
+    let op10 = append (s, op9, bytes "  %b_# = call i32 @take()\n  %a# = call i32 @take()\n  %c# = icmp eq i32 %a#, %b_#\n  %v# = zext i1 %c# to i32\n  call void @put(i32 %v#)\n", 0);
+    let op11 = append (s, op10, bytes "  %b_# = call i32 @take()\n  %a# = call i32 @take()\n  %c# = icmp ult i32 %a#, %b_#\n  %v# = zext i1 %c# to i32\n  call void @put(i32 %v#)\n", 0);
+    let op12 = append (s, op11, bytes "  br label %b$\n", 0);
+    let op13 = append (s, op12, bytes "  %a# = call i32 @take()\n  %z# = icmp eq i32 %a#, 0\n  br i1 %z#, label %b$, label %b~\n", 0);
+    let op14 = append (s, op13, bytes "  call void @push(ptr @calls, ptr @rp, i32 ~)\n  br label %b$\n", 0);
+    let op15 = append (s, op14, bytes "  br label %resume\n", 0);
+    let op16 = append (s, op15, bytes "  %p# = call ptr @address()\n  %x# = load i8, ptr %p#\n  %v# = zext i8 %x# to i32\n  call void @put(i32 %v#)\n", 0);
+    let op17 = append (s, op16, bytes "  %x# = call i8 @byte()\n  %p# = call ptr @address()\n  store i8 %x#, ptr %p#\n", 0);
+    let op18 = append (s, op17, bytes "  call void @input()\n", 0);
+    let op19 = append (s, op18, bytes "  call void @output()\n", 0);
+    let end = append (s, op19, bytes "  br label %b~\n", 0);
+    end
+  )
+
+let index_ops : (bytes, bytes, u32, u32) -> u32 =
+  | (s, offsets, p, op) -> match p == (size s) with
+    | true -> op
+    | false -> match get (s, p) with
+      | 124 -> (
+        let lo = put (offsets, op * 2, (p + 1) % 256);
+        let hi = put (offsets, (op * 2) + 1, (p + 1) / 256);
+        index_ops (s, offsets, p + 1, op + 1)
+      )
+      | _ -> index_ops (s, offsets, p + 1, op)
+
+let blocks : (bytes, bytes, bytes, u32, u32) -> u32 =
+  | (b, s, offsets, i, n) -> match i == n with
+    | true -> 0
+    | false -> (
+      let p = 4 + (i * 5);
+      let op = get (b, p);
+      let start = (word (offsets, op * 2)) % 65536;
+      let header = render (s, 0, i, 0);
+      let body = render (s, start, i, word (b, p + 1));
+      let branch = match op with
+        | 0 -> 0
+        | _ when (op - 12) < 4 -> 0
+        | _ -> render (s, (word (offsets, 40)) % 65536, i, 0);
+      blocks (b, s, offsets, i + 1, n)
+    )
+
+let returns : (bytes, bytes, u32, u32) -> u32 =
+  | (b, row, i, n) -> match i == n with
+    | true -> text (bytes "  ]\n}\n")
+    | false -> (
+      let entry = match get (b, 4 + (i * 5)) with
+        | 14 -> render (row, 0, i, 0)
+        | _ -> 0;
+      returns (b, row, i + 1, n)
+    )
+
+let main : u32 -> u32 =
+  | _ -> (
+    let b = alloc 327684;
+    let n = load_image b;
+    let prefix = runtime 0;
+    let s = alloc 4096;
+    let length = templates s;
+    let offsets = alloc 46;
+    let indexed = index_ops (s, offsets, 0, 0);
+    let code = blocks (b, s, offsets, 0, n);
+    let end = render (bytes "b#:\n  ret i32 1\nresume:\n  %r = call i32 @pop(ptr @calls, ptr @rp)\n  switch i32 %r, label %b# [\n", 0, n, 0);
+    returns (b, bytes "    i32 ~, label %b~\n", 0, n)
+  )
