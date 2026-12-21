@@ -45,8 +45,9 @@ The standalone single-file CLI has no report imports.
 [native entry point](pack.lr). The resource, smoke and timing steps run this
 driver with tracing disabled. The size guard covers the driver executable.
 The report also shows the full staging directory size, with a breakdown in
-`native-tools-kib.txt`. The checks workflow retains the distributed executable
-and archive size limits in its WASI compatibility step.
+`native-tools-kib.txt`. The checks workflow runs the manifest, linker, native
+test and WASI suites with this same package. A separate compatibility build
+retains the distributed executable and archive size limits and Rust unit tests.
 
 From the workspace root, run `/tmp/probes verify "$work"` for fixture and model
 checks. For the adapter report, pass a private temporary directory to

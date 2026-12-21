@@ -481,18 +481,17 @@ The driver runs on every build. A launch error, nonzero status or rejected
 output stops publication before the CLI writes the executable or cache key.
 The [focused replay](tests/linker.lr) runs in the native Linux x86-64 WASI
 test driver. First [build the report driver](../../README.md#run-the-checks)
-from the repository root. In that same Bash session, supply an absolute
-packed lr path and a fresh private directory.
+from the repository root through the `probes pack` step. In that same Bash
+session, use the staged driver and a fresh private directory.
 
 ~~~bash
-cat "$n"/{linux_x64,lower_entry}.lr | "$work/c0" | "$seed" > "$work/lower"
 cat "$n"/{process,host_process,report_process}.lr lyren/cli/native/records.lr .x/native_host.lr lyren/cli/tests/{linker,check}.lr .x/wasi_tests.lr | "$work/bind" | "$work/link" > "$work/wasi"
-chmod 700 "$work/lower" "$work/wasi"
-"$work/wasi" /tmp/lr "$(mktemp -d)" --linker-only
+chmod 700 "$work/wasi"
+"$work/wasi" "$work/lr" "$(mktemp -d)" --linker-only
 ~~~
 
-Keep the lowerer next to the driver. The probe passes the linker input
-straight to the native lowerer and appends a marker to its output.
+The probe passes the linker input straight to `workspace-tools/lower`
+and appends a marker to its output.
 Use `--native-only` with a fresh directory to exercise a new project's
 executable, task, native tests, explicit profile, B0 and Wasm builds.
 Both focused modes run offline. This LRP4 test driver currently requires
