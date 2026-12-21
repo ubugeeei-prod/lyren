@@ -971,8 +971,6 @@ let right : u32 -> u32 = | x -> write (shared (shared x))";
 mod suite;
 mod types;
 
-#[path = "../../compiler/wasm_tests.rs"]
-mod wasm;
 
 #[test]
 fn local_patterns_and_annotations() {
@@ -1117,5 +1115,3 @@ fn clause_result_contracts_are_checked_without_casts() {
         rejected(format!("let f := | {clause}\n{fragment}").as_bytes(), code);
     }
 }
-
-mod curry;

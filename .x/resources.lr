@@ -85,6 +85,7 @@ let verify : u32 -> u32 =
     let audit = audit_corpus (tmp, 0, 0);
     let _ = record (bytes "audit.log", audit);
     let _ = out audit;
+    let _ = literal_edges tmp;
     let models = logged (bytes "models.log", bytes "python3\t-B\ttests/run.py\t--verify");
     logged (bytes "literals.log", bytes "node\ttests/literals.mjs\t--check")
   )
@@ -109,10 +110,41 @@ let render_coverage : (u32, u32) -> u32 =
     record (bytes "coverage.md", run (program, input))
   )
 
+let corpus_tool : (u32, u32, bytes, u32) -> u32 =
+  | (tmp, dir, leaf, contents) -> (
+    let seed = native_seed 0;
+    let image = literal "lyren/bootstrap/c0/core/compiler.b0";
+    let c0 = stage_exe (tmp, "corpus-c0", run (seed, image));
+    let common = "cat\tlyren/lsp/common.lr\tlyren/lsp/json.lr";
+    let base = from_tree (dir, 0, common);
+    let src = append (base, contents);
+    let unit = stage_file (tmp, "corpus.lr", src);
+    let ir = stage_file (tmp, "corpus.b0", run (c0, unit));
+    stage_exe (tmp, leaf, run (seed, ir))
+  )
+
+let literal_program : (u32, u32, bytes, bytes) -> u32 =
+  | (tmp, dir, leaf, entry) -> (
+    let numbers = "cat\ttests/corpus/numbers.lr\ttests/corpus/float.lr";
+    let core = from_tree (dir, 0, numbers);
+    let grammar = from_tree (dir, 0, "cat\ttests/corpus/literals.lr");
+    let unit = cat (core, grammar, from_tree (dir, 0, entry));
+    corpus_tool (tmp, dir, leaf, unit)
+  )
+
+let literal_edges : u32 -> u32 =
+  | tmp -> (
+    let src = "cat\ttests/corpus/edges.lr";
+    let exe = literal_program (tmp, 0, "edges", src);
+    let expected = file (literal "tests/corpus/edges.jsonl");
+    ensure (same (run (exe, 0), expected), "Literal boundary mismatch.\n")
+  )
+
 let corpus : u32 -> u32 =
   | dir -> (
     let runner = literal (bytes "python3\t-B\ttests/run.py\t--adapter\t");
-    let adapter = literal (bytes "node\ttests/literals.mjs");
+    let src = "cat\ttests/corpus/adapter.lr";
+    let adapter = literal_program (dir, 0, "literals", src);
     let status = capture (append (runner, adapter), 0);
     let err = log (stream 2);
     let data = stream 1;
@@ -455,13 +487,8 @@ let corruptions : (u32, u32, u32, u32, u32) -> u32 =
 
 let audit_corpus : (u32, u32, u32) -> u32 =
   | (tmp, dir, env) -> (
-    let seed = native_seed 0;
-    let image = literal "lyren/bootstrap/c0/core/compiler.b0";
-    let c0 = stage_exe (tmp, "audit-c0", run (seed, image));
-    let parts = "cat\tlyren/lsp/common.lr\tlyren/lsp/json.lr\t.x/audit.lr";
-    let unit = stage_file (tmp, "audit.lr", from_tree (dir, env, parts));
-    let ir = stage_file (tmp, "audit.b0", run (c0, unit));
-    let exe = stage_exe (tmp, "audit", run (seed, ir));
+    let body = from_tree (dir, env, "cat\t.x/audit.lr");
+    let exe = corpus_tool (tmp, dir, "audit", body);
     let laws = from_tree (dir, env, "jq\t-c\t.[]\tspec/index.json");
     let find = "find\ttests/cases\t-mindepth\t1\t-maxdepth\t1\t-print";
     let paths = cat (lf 0, from_tree (dir, env, find), lf 0);
