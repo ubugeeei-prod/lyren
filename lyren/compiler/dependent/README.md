@@ -196,8 +196,10 @@ Rechecking begins only after source checks succeed. The kernel visits
 definitions in source order, including unused ones. It checks each
 signature and derives the value's type without looking up source names.
 For a source application that reduces a lambda, the root substitution
-retains the lambda, argument and result entry. The entry also holds the
-local context. The kernel checks the body with a fresh parameter before
+retains the lambda, argument and result entry. Each result entry holds
+the local context and identifies the call that produced it. Even two
+calls returning the same value must keep their own evidence.
+The kernel checks the body with a fresh parameter before
 substituting the argument. For example, a constant function could erase
 an invalid application. Consecutive calls under the same binders share
 a reconstructed scope. If they also apply the same lambda, the kernel
