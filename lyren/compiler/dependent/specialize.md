@@ -46,10 +46,11 @@ applies the head. It still checks each source argument in order, including
 arguments the function ignores.
 
 The two cache words belong to the semantic node created by `apply`.
-Parsed applications keep their source offsets. Lowering uses the fresh
-root parameter list as its key and can reuse the same two words. Both
-kinds of key are nonzero and unique within the arena. A later walk can
-replace an earlier answer. Separate instantiations still check independently.
+Parsed applications keep their source offsets. During rechecking the
+kernel pairs each key with the declaration's record index. That lets it
+release temporary records after every definition. An address reused under
+a different binder cannot retrieve the old answer. Lowering uses the fresh
+root parameter list as its key and can reuse the same two words.
 
 ## Executing on real inputs
 
