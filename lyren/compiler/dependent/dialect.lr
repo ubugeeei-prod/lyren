@@ -14,16 +14,18 @@ let dialect_skip :=
         | _ -> dialect_skip (b, i + 1, end, mode)
     )
 
+let dialect_digit :=
+  | (c : u32) -> match true with
+    | _ when (c - 97) < 26 -> c - 96
+    | _ when (c - 48) < 10 -> c - 21
+    | _ when c == 95 -> 0
+    | _ -> 37
+
 let dialect_word :=
   | (b : bytes, i : u32, end : u32, hash : u32) : (u32, u32) -> match i == end with
     | true -> (i, hash)
     | false -> (
-      let c := get (b, i);
-      let digit := match true with
-        | _ when (c - 97) < 26 -> c - 96
-        | _ when (c - 48) < 10 -> c - 21
-        | _ when c == 95 -> 0
-        | _ -> 37;
+      let digit := dialect_digit (get (b, i));
       match digit with
         | 37 -> (i, hash)
         | _ -> dialect_word (b, i + 1, end, (hash * 37) + digit)
@@ -137,8 +139,9 @@ let clause_kind :=
     )
     | _ -> state
 
+// 0 selects S0, 1 selects dependent checking and 2 needs a name scan.
 let dialect_scan :=
-  | (b : bytes) (i end prev types levels pis previous_rows : u32) : bool -> (
+  | (b : bytes) (i end prev types levels pis previous_rows : u32) : u32 -> (
     let (k, next) := dialect_token (b, i, end);
     let rows := match previous_rows with
       | 2 -> 2
@@ -150,10 +153,11 @@ let dialect_scan :=
       | _ -> false;
     match k with
       | 0 -> match true with
-        | _ when uses == 1 -> true
-        | _ when levels == 1 -> true
-        | _ when pis == 1 -> true
-        | _ -> rows == 1
+        | _ when uses == 1 -> 1
+        | _ when levels == 1 -> 1
+        | _ when pis == 1 -> 1
+        | _ when rows == 1 -> 2
+        | _ -> 0
       | 3 when prev == 58 -> dialect_scan b next end 8 uses levels pis rows
       | 3 when binding -> dialect_scan b next end k 2 levels pis rows
       | 4 when binding -> dialect_scan b next end k uses 2 pis rows
@@ -161,7 +165,7 @@ let dialect_scan :=
       | 4 when prev == 58 -> dialect_scan b next end k uses (seen levels) pis rows
       | 40 when prev == 5 -> dialect_scan b next end k uses levels (seen pis) rows
       | _ when prev == 8 -> match rank_start k with
-        | true -> true
+        | true -> 1
         | false -> dialect_scan b next end k uses levels pis rows
       | _ -> dialect_scan b next end k uses levels pis rows
   )
@@ -176,6 +180,94 @@ let rank_start :=
   | 40       -> true
   | _        -> false
 
+let spelling_start :=
+  | (b : bytes) (i floor : u32) : u32 -> match true with
+    | _ when i == floor -> i
+    | _ when (dialect_digit (get (b, i - 1))) == 37 -> i
+    | _ -> spelling_start b (i - 1) floor
+
+let same_spelling :=
+  | (b : bytes) (i stop j end : u32) : bool -> match true with
+    | _ when i == stop -> match j == end with
+      | true  -> true
+      | false -> (dialect_digit (get (b, j))) == 37
+    | _ when j == end -> false
+    | _ when (get (b, i)) == (get (b, j)) -> same_spelling b (i + 1) stop (j + 1) end
+    | _ -> false
+
+// Keep the first occurrence, including binders. Three bytes hold any
+// editor offset plus one. An exhausted probe leaves the name undecided.
+let first_spelling :=
+  | (b slots : bytes) (start stop end hash left : u32) : u32 -> match left with
+    | 0 -> end
+    | _ -> (
+      let p := 3 * (hash % ((size slots) / 3));
+      let high := (get (slots, p + 1)) + (256 * (get (slots, p + 2)));
+      let saved := (get (slots, p)) + (256 * high);
+      match saved with
+        | 0 -> (
+          let value := start + 1;
+          let _ := put (slots, p, value % 256);
+          let _ := put (slots, p + 1, (value / 256) % 256);
+          let _ := put (slots, p + 2, value / 65536);
+          start
+        )
+        | _ when same_spelling b start stop (saved - 1) end -> saved - 1
+        | _ -> first_spelling b slots start stop end (hash + 1) (left - 1)
+    )
+
+// A first use as a function cannot refer to a dependent declaration
+// that follows it. Exclude grouped binders such as (next x : u32).
+let applied_name :=
+  | (b : bytes) (stop end : u32) -> (
+    let (operand, _) := dialect_token (b, stop, end);
+    match operand with
+      | 1 -> match grouped_names (b, stop, end) with
+        | true  -> false
+        | false -> true
+      | 2 -> true
+      | 40 -> true
+      | _ -> false
+  )
+
+let primitive_width :=
+  | 71842940 -> 5 // alloc
+  | 2849856  -> 4 // size
+  | _        -> 0
+
+let ordinary_call :=
+  | (b slots : bytes) (i stop end prev : u32) -> (
+    let start := spelling_start b stop i;
+    let (_, hash) := dialect_word (b, start, stop, 1);
+    let earliest := first_spelling b slots start stop end hash 16;
+    let width := stop - start;
+    match true with
+      | _ when earliest == end -> false
+      | _ when prev == 6 -> applied_name b (earliest + width) end
+      | _ when earliest < start -> false
+      | _ when width == (primitive_width hash) -> applied_name b stop end
+      | _ -> false
+  )
+
+let ordinary_calls :=
+  | (b slots : bytes) (i end prev : u32) : bool -> (
+    let (k, next) := dialect_token (b, i, end);
+    match k with
+      | 0 -> false
+      | 1 when ordinary_call b slots i next end prev -> true
+      | _ -> ordinary_calls b slots next end k
+  )
+
 let dependent_source :=
   | (b : bytes, start : u32, end : u32) ->
-    dialect_scan b start end 0 0 0 0 0
+    match dialect_scan b start end 0 0 0 0 0 with
+      | 0 -> false
+      | 1 -> true
+      | _ -> (
+        let slots := match (end - start) < 512 with
+          | true  -> alloc 384
+          | false -> alloc 6144;
+        match ordinary_calls b slots start end 0 with
+          | true  -> false
+          | false -> true
+      )
