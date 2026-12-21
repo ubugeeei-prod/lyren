@@ -1,0 +1,197 @@
+// lint: width=88
+// Input is a mode byte and consecutive metadata LF, byte count LF, source.
+// Record pointers and symbol names refer to stable offsets in the arena.
+let require :=
+  | true  : u32 -> 0
+  | false : u32 -> (
+    let _ := write 69;
+
+    let _ := write 50;
+
+    let _ := write 54;
+
+    let _ := write 10;
+
+    write 256
+  )
+
+let load :=
+  | (b : bytes, p : u32) : u32 -> (
+    let high := (get (b, p + 2)) * 65536;
+
+    let mid := (get (b, p + 1)) * 256;
+
+    high + ((get (b, p)) + mid)
+  )
+
+let store :=
+  | (b : bytes, p : u32, n : u32) : u32 -> (
+    let _ := put (b, p, n % 256);
+
+    let _ := put (b, p + 1, (n / 256) % 256);
+
+    put (b, p + 2, n / 65536)
+  )
+
+let line :=
+  | (b : bytes, i : u32, x : u32) : u32 -> (
+    let _ := require (i < 199999);
+
+    let _ := require (x < 128);
+
+    let _ := put (b, i, x);
+
+    match x with
+      | 10 -> i + 1
+      | _  -> line (b, i + 1, read 0)
+  )
+
+let copy :=
+  | (b : bytes, i : u32, end : u32) : u32 -> match i == end with
+    | true  -> i
+    | false -> (
+      let x := read 0;
+
+      let _ := require ((x - 1) < 127);
+
+      let _ := put (b, i, x);
+
+      copy (b, i + 1, end)
+    )
+
+let number :=
+  | (b : bytes, i : u32, n : u32) : u32 -> match get (b, i) with
+    | 9  -> n
+    | 10 -> n
+    | _  -> (
+      let _ := require (n < 200000);
+
+      let digit := (get (b, i)) - 48;
+
+      let _ := require (digit < 10);
+
+      number (b, i + 1, (n * 10) + digit)
+    )
+
+let stop :=
+  | (b : bytes, i : u32) : u32 -> match (get (b, i)) < 32 with
+    | true  -> i
+    | false -> stop (b, i + 1)
+
+// Directory lengths include the last slash. A prefix comparison then
+// distinguishes core/ from core_extra/ without copying. The package root
+// has length zero, also the default for plans without a path field.
+let directory :=
+  | (b : bytes, start : u32, i : u32) : u32 -> match get (b, i) with
+    | 10 -> start
+    | 47 -> directory (b, i + 1, i + 1)
+    | _  -> directory (b, start, i + 1)
+
+let dependency :=
+  | (b : bytes, id : u32) -> (
+    let _ := require (id < 65536);
+
+    let record := load (b, 200000 + (id * 3));
+
+    let _ := require (0 < record);
+
+    record
+  )
+
+// The planner validates path segments. Detach the final TAB %path from
+// its export and edge list without moving any source bytes.
+let save_path :=
+  | (b : bytes, p : u32, tab : u32) -> (
+    let path := tab + 2;
+
+    let end := stop (b, path);
+
+    let _ := require ((get (b, end)) == 10);
+
+    let dir := directory (b, path, path);
+
+    let _ := require (dir < end);
+
+    let _ := store (b, p + 12, path);
+
+    let _ := store (b, p + 15, dir - path);
+
+    put (b, tab, 10)
+  )
+
+// Register the unit after this walk. Every dependency must lead to an
+// earlier unit, including edges used only by re-exports.
+let module_path :=
+  | (b : bytes, p : u32, i : u32) : u32 -> match get (b, i) with
+    | 10 -> 0
+    | 9 when (get (b, i + 1)) == 37 -> save_path (b, p, i)
+    | 9 -> (
+      let _ := match get (b, i + 1) with
+        | 64 -> dependency (b, number (b, i + 2, 0))
+        | _  -> 0;
+
+      module_path (b, p, stop (b, i + 1))
+    )
+    | _ -> require false
+
+// Eight three-byte fields per source. Next, package, export/edge list,
+// source, path, directory length, first and last bare public function.
+let register_unit :=
+  | (b : bytes, p : u32, meta : u32) -> (
+    let id := number (b, meta, 0);
+
+    let _ := require (id < 65536);
+
+    let node := 200000 + (id * 3);
+
+    let _ := require ((load (b, node)) == 0);
+
+    let tab := stop (b, meta);
+
+    let _ := require ((get (b, tab)) == 9);
+
+    let owner := tab + 1;
+
+    let pkg := number (b, owner, 0);
+
+    let _ := require (pkg < 65536);
+
+    let _ := store (b, p + 3, pkg);
+
+    let fields := stop (b, owner);
+
+    let _ := store (b, p + 6, fields);
+
+    let _ := module_path (b, p, fields);
+
+    store (b, node, p)
+  )
+
+let ingest :=
+  | (b : bytes, p : u32, prev : u32) : u32 -> (
+    let x := read 0;
+
+    match x with
+      | 4294967295 -> prev
+      | _ -> (
+        let meta := p + 24;
+
+        let length_at := line (b, meta, x);
+
+        let start := line (b, length_at, read 0);
+
+        let end := start + (number (b, length_at, 0));
+
+        let _ := require (end < 200000);
+
+        let _ := copy (b, start, end);
+
+        let _ := register_unit (b, p, meta);
+
+        let _ := store (b, p + 9, start);
+
+        let _ := store (b, prev, p);
+
+        ingest (b, end + 1, p)
+      )
+  )

@@ -274,7 +274,10 @@ pub(super) const UNITS: &[(&str, &str)] = &[
         ),
     ),
     ("library", LIBRARY),
-    ("interfaces", include_str!("interfaces.lr")),
+    (
+        "interfaces",
+        concat!(include_str!("interface_input.lr"), include_str!("interfaces.lr")),
+    ),
     ("plan", include_str!("plan.lr")),
     ("lint", include_str!("../tooling/lint.lr")),
     ("layout", include_str!("../tooling/layout.lr")),

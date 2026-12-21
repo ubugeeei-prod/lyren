@@ -1,0 +1,68 @@
+# Workspace visibility fixtures
+
+Build the interface filter from `lyren/cli/interface_input.lr`, a blank
+line, then `lyren/cli/interfaces.lr`. The input helper can also be a library
+dependency of the interfaces binary. Build `fixtures.lr` on its own.
+
+Keep the mode byte and pass the plan rows in dependency order. After
+removing the workspace filename, each row starts with the unit ID and
+package ID. Direct edges and explicit exports come next. The final field
+is a TAB and a percent sign followed by the validated package-relative
+source path, for example `%c0/core/image.lr`. Keep the metadata LF, decimal
+source byte count, LF and source bytes. Older rows without a path use the
+package root. Use the metadata plan for all workspace
+builds, including single-file binaries with no manifest exports.
+
+A directive activates module privacy for its whole package in the plan.
+A local manifest alias in that package must refer to a bare public
+function. Explicit re-exports follow a direct dependency's public names.
+Library output lists manifest names first and adds remaining bare names
+in declaration order. The implementation list uses the same order.
+The source still contains the directives for C0.
+
+## Native replay
+
+From the repository root, set `T` to the native tool directory and `D` to
+a private temporary directory. Prepare the two inputs.
+
+```sh
+{ cat lyren/cli/interface_input.lr; printf '\n'; cat lyren/cli/interfaces.lr; } \
+  > "$D/interfaces.lr"
+cat tests/compiler/visibility/link/fixtures.lr > "$D/fixtures.lr"
+```
+
+On arm64 macOS run these commands with `name=interfaces` and again with
+`name=fixtures`. Check that lint emits nothing.
+
+```sh
+"$T/readability/lint" < "$D/$name.lr"
+"$T/clauses/c0" < "$D/$name.lr" > "$D/$name.b0"
+"$T/seed/lower" < "$D/$name.b0" > "$D/$name.o"
+/usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
+  -syslibroot "$(/usr/bin/xcrun --sdk macosx --show-sdk-path)" \
+  -lSystem -o "$D/$name" "$D/$name.o"
+```
+
+Use each letter A through S and a through z as `id`. The fixture generator
+takes two bytes. I selects the request and O selects expected stdout.
+Check the filter exit code independently, even when stdout matches.
+Uppercase cases require 0. Lowercase cases require 1 and only `E26` plus LF.
+
+```sh
+printf 'I%s' "$id" | "$D/fixtures" > "$D/in"
+printf 'O%s' "$id" | "$D/fixtures" > "$D/expected"
+"$D/interfaces" < "$D/in" > "$D/actual"
+printf 'filter exit %d\n' "$?"
+cmp "$D/expected" "$D/actual"
+```
+
+| Cases | Contract |
+| --- | --- |
+| A–B | Source-only discovery, aliases, deduplication and implementation roots |
+| C–J | Direct import, sibling privacy, each scope and legacy visibility |
+| K–O | Re-exports, alias rewriting, pathless plans, strings and comments |
+| P–S | Restricted library, root order, ordinary names, CRLF and same package |
+| a–h | Module and package boundaries, absent and transitive edges |
+| i–l | Restricted exports, alias collisions and root underflow |
+| m–w | Invalid scopes, token boundaries, placement and duplicate marks |
+| x–z | Missing declaration, constant and local binding |

@@ -64,8 +64,45 @@ lr pkg verify
 
 ## Library exports and aliases
 
-A library exposes no names outside its package until its manifest declares
-them. An empty list has the same effect as omitting the field.
+Put `#pub` immediately above a top-level function. Keep the declaration
+aligned with private bindings. Put documentation above the directive.
+
+```lyren
+#pub
+let double :=
+  | (x : u32) -> x + x
+
+#pub super
+let quadruple :=
+  | (x : u32) -> double (double x)
+```
+
+Source files in the same package directory form a module. For a function
+in `compiler/check/terms.lr` the following scopes apply.
+
+| Directive | Who can use the name |
+| --- | --- |
+| None | Files in `compiler/check/` itself |
+| `#pub super` | The `compiler/` module and its descendants |
+| `#pub super.super` or `#pub package` | The entire package |
+| `#pub env.package.compiler` | The named ancestor and its descendants |
+| `#pub` | The package and consumers with a direct dependency |
+
+Each `super` moves up one directory. Crossing the package root or naming
+a sibling as an ancestor is an error. A consumer in another package must
+depend directly on the exporting target or on a target that re-exports
+the name. The library header includes bare public functions in source order
+after explicit aliases, without duplicates. Scoped functions stay internal.
+
+A package with no directives in the build plan keeps the legacy sharing
+rules below. Once a directive is present, the linker enforces module scope
+throughout that package in the plan. An alias cannot widen visibility.
+Standalone C0 checks syntax only. Use a workspace build for access checks.
+
+### Explicit aliases and re-exports
+
+The manifest can name aliases or forward names from direct dependencies.
+For a package without directives, it is the only source of public names.
 
 ```lyren
 let constant : library = (
@@ -85,7 +122,7 @@ the right. A bare name uses the same spelling for both. Here constant
 exports answer under the name value. Facade re-exports that binding as
 result and publishes its own identity function. An application declaring
 `deps = ["//shared:facade"]` can call result and identity. It must add a
-direct dependency on constant to use value. Within a package, source
+direct dependency on constant to use value. Within a legacy package, source
 dependencies continue to share private implementation names.
 
 The configuration reader rejects duplicate public names and reserved
@@ -118,8 +155,8 @@ in app/main.lr with answer, value or unused. Each unguarded build of
 fail while reading the manifest.
 
 The CLI requests a metadata-bearing plan with a leading exclamation mark.
-When package boundaries or exports need checking, a NUL after the backend
-line signals extra fields on the source rows. The plain planner protocol
+A NUL after the backend selector signals extra fields on each source row.
+The plain planner protocol
 continues to produce paths for bootstrap tools. Use lr build for visibility
 checks. B0 is the only standalone library profile. The .b0lib format is
 

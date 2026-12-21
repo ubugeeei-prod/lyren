@@ -1,96 +1,9 @@
+// lint: width=88
 // The planner supplies dependency order and direct edges. This pass links
 // public spellings to implementation names before the ordinary C0 checks.
-// Input is a mode byte and consecutive metadata LF, byte count LF, source.
-// Record pointers and symbol names refer to stable offsets in the arena.
-let require : bool -> u32 =
-  | ok -> match ok with
-    | true -> 0
-    | false -> (
-      let e = write 69;
-      let a = write 50;
-      let b = write 54;
-      let end = write 10;
-      write 256
-    )
-
-let load : (bytes, u32) -> u32 =
-  | (b, p) -> (
-    let high = (get (b, p + 2)) * 65536;
-    let mid = (get (b, p + 1)) * 256;
-    high + ((get (b, p)) + mid)
-  )
-
-let store : (bytes, u32, u32) -> u32 =
-  | (b, p, n) -> (
-    let first = put (b, p, n % 256);
-    let second = put (b, p + 1, (n / 256) % 256);
-    put (b, p + 2, n / 65536)
-  )
-
-let line : (bytes, u32, u32) -> u32 =
-  | (b, i, x) -> (
-    let room = require (i < 199999);
-    let saved = put (b, i, x);
-    match x with
-      | 10 -> i + 1
-      | _ -> line (b, i + 1, read 0)
-  )
-
-let copy : (bytes, u32, u32) -> u32 =
-  | (b, i, end) -> match i == end with
-    | true -> i
-    | false -> (
-      let x = read 0;
-      let valid = require ((x - 1) < 127);
-      let saved = put (b, i, x);
-      copy (b, i + 1, end)
-    )
-
-let number : (bytes, u32, u32) -> u32 =
-  | (b, i, n) -> match get (b, i) with
-    | 9 -> n
-    | 10 -> n
-    | _ -> (
-      let valid = require (n < 200000);
-      let digit = (get (b, i)) - 48;
-      let decimal = require (digit < 10);
-      number (b, i + 1, (n * 10) + digit)
-    )
-
-let stop : (bytes, u32) -> u32 =
-  | (b, i) -> match (get (b, i)) < 32 with
-    | true -> i
-    | false -> stop (b, i + 1)
-
-// Per source record: next, package, export/edge list, source offset.
-let ingest : (bytes, u32, u32) -> u32 =
-  | (b, p, prev) -> (
-    let x = read 0;
-    match x with
-      | 4294967295 -> prev
-      | _ -> (
-        let meta = p + 12;
-        let length_at = line (b, meta, x);
-        let start = line (b, length_at, read 0);
-        let end = start + (number (b, length_at, 0));
-        let room = require (end < 200000);
-        let source = copy (b, start, end);
-        let id = number (b, meta, 0);
-        let known = require (id < 65536);
-        let indexed_node = store (b, 200000 + (id * 3), p);
-        let owner = (stop (b, meta)) + 1;
-        let pkg = store (b, p + 3, number (b, owner, 0));
-        let fields = store (b, p + 6, stop (b, owner));
-        let body = store (b, p + 9, start);
-        let linked = store (b, prev, p);
-        ingest (b, end + 1, p)
-      )
-  )
-
-let initial : u32 -> bool =
-  | x -> match x with
-    | 95 -> true
-    | _ -> (x - 97) < 26
+let initial :=
+  | 95 : bool -> true
+  | x  : bool -> (x - 97) < 26
 
 let part : u32 -> bool =
   | x -> match initial x with
@@ -139,16 +52,168 @@ let skip : (bytes, u32) -> u32 =
     | _ when (get (b, i)) < 33 -> skip (b, i + 1)
     | _ -> i
 
+let package_flag :=
+  | (b : bytes, p : u32) -> 515000 + (load (b, p + 3))
+
+let common_prefix :=
+  | (b : bytes, i : u32, j : u32, n : u32) : bool -> match n with
+    | 0 -> true
+    | _ when (get (b, i)) == (get (b, j)) ->
+      common_prefix (b, i + 1, j + 1, n - 1)
+    | _ -> false
+
+// Visibility is zero for unmarked declarations, one for bare #pub,
+// or two plus the directory prefix length for a restricted declaration.
+// The caller has already established that both records share a package.
+let visible :=
+  | (b : bytes, owner : u32, client : u32, scope : u32) -> match scope with
+    | _ when owner == client -> true
+    | 1 -> true
+    | 0 when (get (b, package_flag (b, owner))) == 0 -> true
+    | _ -> (
+      let length := load (b, client + 15);
+
+      let from := load (b, owner + 12);
+
+      let to := load (b, client + 12);
+
+      match scope with
+        | 0 when length == (load (b, owner + 15)) ->
+          common_prefix (b, from, to, length)
+        | 0 -> false
+        | _ when length < (scope - 2) -> false
+        | _ -> common_prefix (b, from, to, scope - 2)
+    )
+
+let horizontal_space :=
+  | 9  -> true
+  | 13 -> true
+  | 32 -> true
+  | _  -> false
+
+let horizontal :=
+  | (b : bytes, i : u32) : u32 -> match horizontal_space (get (b, i)) with
+    | true  -> horizontal (b, i + 1)
+    | false -> i
+
+let line_start :=
+  | (b : bytes, start : u32, i : u32) : bool -> match i == start with
+    | true  -> true
+    | false -> match get (b, i - 1) with
+      | 10 -> true
+      | _ when horizontal_space (get (b, i - 1)) -> line_start (b, start, i - 1)
+      | _ -> false
+
+let starts :=
+  | (b : bytes, i : u32, text : bytes, j : u32) : bool -> match true with
+    | _ when j == (size text) -> true
+    | _ when (get (b, i)) == (get (text, j)) ->
+      starts (b, i + 1, text, j + 1)
+    | _ -> false
+
+let parent_length :=
+  | (b : bytes, path : u32, n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ when (get (b, (path + n) - 1)) == 47 -> n
+    | _ -> parent_length (b, path, n - 1)
+
+// Consume one directory per super, stopping at the package boundary.
+let relative_scope :=
+  | (b : bytes, i : u32, path : u32, n : u32) : (u32, u32) -> (
+    let _ := require (starts (b, i, "super", 0));
+
+    let _ := require (0 < n);
+
+    let length := parent_length (b, path, n - 1);
+
+    match get (b, i + 5) with
+      | 46 -> relative_scope (b, i + 6, path, length)
+      | _  -> (length + 2, i + 5)
+  )
+
+// Match env.package components directly against directory segments.
+// A partial segment or a sibling directory cannot be an ancestor.
+let ancestor_scope :=
+  | (b : bytes, i : u32, path : u32, n : u32) : (u32, u32) -> match get (b, i) with
+    | 46 -> (
+      let start := i + 1;
+
+      let _ := require (initial (get (b, start)));
+
+      let end := finish (b, start);
+
+      let length := end - start;
+
+      let _ := require (common_prefix (b, start, path + n, length));
+
+      let boundary := n + length;
+
+      let _ := require ((get (b, path + boundary)) == 47);
+
+      ancestor_scope (b, end, path, boundary + 1)
+    )
+    | _ -> (n + 2, i)
+
+let end_of_mark :=
+  | (b : bytes, i : u32) -> match get (b, i) with
+    | 10 -> true
+    | 47 -> (get (b, i + 1)) == 47
+    | _  -> false
+
+let visibility_scope :=
+  | (b : bytes, p : u32, i : u32) -> (
+    let path := load (b, p + 12);
+
+    match true with
+      | _ when end_of_mark (b, i) -> (1, i)
+      | _ when starts (b, i, "package", 0) -> (2, i + 7)
+      | _ when starts (b, i, "env.package", 0) ->
+        ancestor_scope (b, i + 11, path, 0)
+      | _ -> relative_scope (b, i, path, load (b, p + 15))
+  )
+
+let directive :=
+  | (b : bytes, p : u32, i : u32, depth : u32) -> (
+    let _ := require (depth == 0);
+
+    let _ := require (line_start (b, load (b, p + 9), i));
+
+    let _ := require (starts (b, i, "#pub", 0));
+
+    let start := horizontal (b, i + 4);
+
+    let _ := match start == (i + 4) with
+      | true  -> require (end_of_mark (b, start))
+      | false -> 0;
+
+    let (scope, end) := visibility_scope (b, p, start);
+
+    let last := horizontal (b, end);
+
+    let _ := require (end_of_mark (b, last));
+
+    let decl := horizontal (b, comment (b, last));
+
+    let next := finish (b, decl);
+
+    let _ := require (is_let (b, decl, next));
+
+    let _ := put (b, package_flag (b, p), 1);
+
+    (scope, next)
+  )
+
 let hash : (bytes, u32, u32) -> u32 =
   | (b, i, h) -> match part (get (b, i)) with
     | true -> hash (b, i + 1, (h * 31) + (get (b, i)))
     | false -> h
 
-// Symbol slots hold source spelling, defining record and function flag.
+// Each symbol stores spelling, defining record, function flag, visibility,
+// next bare export and a flag for names already listed in the manifest.
 let probe : (bytes, u32, u32, u32) -> u32 =
   | (b, i, h, n) -> (
     let room = require (n < 8192);
-    let p = 400000 + ((h % 8192) * 7);
+    let p = 400000 + ((h % 8192) * 14);
     let spelling = load (b, p);
     match spelling with
       | 0 -> p
@@ -183,6 +248,39 @@ let binding : (bytes, u32, u32) -> u32 =
       | _ -> 0
   )
 
+// Only ordinary functions can be marked. Link bare names in declaration
+// order so library headers and entry roots never depend on hash order.
+let marked_binding :=
+  | (b : bytes, p : u32, i : u32, scope : u32) -> (
+    let name := skip (b, i);
+
+    let _ := require (initial (get (b, name)));
+
+    let _ := binding (b, p, name);
+
+    let slot := symbol (b, name);
+
+    let _ := require ((load (b, slot)) == name);
+
+    let _ := require ((get (b, slot + 6)) == 1);
+
+    let _ := store (b, slot + 7, scope);
+
+    match scope with
+      | 1 -> (
+        let last := load (b, p + 21);
+
+        let link := match last with
+          | 0 -> p + 18
+          | _ -> last + 10;
+
+        let _ := store (b, link, slot);
+
+        store (b, p + 21, slot)
+      )
+      | _ -> 0
+  )
+
 // ASCII "let" encoded in the same little-endian order used by load.
 let is_let : (bytes, u32, u32) -> bool =
   | (b, i, end) -> match true with
@@ -198,6 +296,13 @@ let index : (bytes, u32, u32, u32, u32) -> u32 =
       | 40 -> index (b, p, i + 1, nominal, depth + 1)
       | 41 -> index (b, p, i + 1, nominal, depth - 1)
       | 34 -> index (b, p, quoted (b, i + 1), nominal, depth)
+      | 35 -> (
+        let (scope, next) := directive (b, p, i, depth);
+
+        let _ := marked_binding (b, p, next, scope);
+
+        index (b, p, next, 0, depth)
+      )
       | 124 -> (
         let arm = match nominal with
           | 0 -> 0
@@ -224,11 +329,26 @@ let declarations : (bytes, u32) -> u32 =
       declarations (b, load (b, p))
     )
 
+let bare_export :=
+  | (b : bytes, p : u32, name : u32) -> (
+    let slot := symbol (b, name);
+
+    match load (b, slot + 7) with
+      | 1 when (load (b, slot + 3)) == p -> slot
+      | _ -> 0
+  )
+
 // Resolve an imported spelling through direct edges only. Re-exports
 // follow the exporting module's own scope. The planner rejected cycles.
 let exported : (bytes, u32, u32, u32) -> u32 =
   | (b, p, i, name) -> match get (b, i) with
-    | 10 -> 0
+    | 10 -> (
+      let slot := bare_export (b, p, name);
+
+      match slot with
+        | 0 -> 0
+        | _ -> load (b, slot)
+    )
     | _ when equal (b, i + 1, name) -> (
       let impl = (finish (b, i + 1)) + 1;
       export_ref (b, p, impl)
@@ -242,7 +362,7 @@ let imported : (bytes, u32, u32, u32) -> u32 =
       let candidate = match get (b, i + 1) with
         | 64 -> (
           let id = number (b, i + 2, 0);
-          let p = load (b, 200000 + (id * 3));
+          let p = dependency (b, id);
           exported (b, p, load (b, p + 6), name)
         )
         | _ -> 0;
@@ -253,18 +373,38 @@ let imported : (bytes, u32, u32, u32) -> u32 =
       imported (b, stop (b, i + 1), name, next)
     )
 
-let resolve : (bytes, u32, u32) -> u32 =
-  | (b, p, name) -> (
-    let slot = symbol (b, name);
-    let owner = load (b, slot + 3);
-    let belongs = match owner with
+let resolve :=
+  | (b : bytes, p : u32, name : u32) -> (
+    let slot := symbol (b, name);
+
+    let owner := load (b, slot + 3);
+
+    let belongs := match owner with
       | 0 -> false
       | _ -> (load (b, owner + 3)) == (load (b, p + 3));
-    let direct = imported (b, load (b, p + 6), name, 0);
+
+    // Without aliases, only a foreign definition needs an edge lookup.
+    let direct := match get (b, 399996) with
+      | 0 when belongs    -> 0
+      | 0 when owner == 0 -> 0
+      | _ -> imported (b, load (b, p + 6), name, 0);
+
     match direct with
       | _ when (owner + direct) == 0 -> 0
-      | 0 -> (let local = require belongs; load (b, slot))
-      | _ when belongs -> (let unique = require ((load (b, slot)) == direct); direct)
+      | 0 -> (
+        let _ := require belongs;
+
+        let scope := load (b, slot + 7);
+
+        let _ := require (visible (b, owner, p, scope));
+
+        load (b, slot)
+      )
+      | _ when belongs -> (
+        let _ := require ((load (b, slot)) == direct);
+
+        direct
+      )
       | _ -> direct
   )
 
@@ -279,23 +419,63 @@ let emit : (bytes, u32, u32) -> u32 =
 let emit_name : (bytes, u32) -> u32 =
   | (b, i) -> emit (b, i, finish (b, i))
 
+// Check collisions before emitting either list. A manifest identity
+// export keeps its original position and suppresses the discovered copy.
+let manifest_name :=
+  | (b : bytes, p : u32, public : u32, mode : u32) -> (
+    let end := finish (b, public);
+
+    let _ := require ((get (b, end)) == 61);
+
+    let impl := export_ref (b, p, end + 1);
+
+    let _ := require (0 < impl);
+
+    let slot := symbol (b, impl);
+
+    let _ := require ((get (b, slot + 6)) == 1);
+
+    let entry := match mode with
+      | 0 -> bare_export (b, p, public)
+      | _ -> 0;
+
+    let _ := match entry with
+      | 0 -> 0
+      | _ -> (
+        let _ := require (entry == slot);
+
+        let _ := require ((get (b, entry + 13)) == 0);
+
+        put (b, entry + 13, 1)
+      );
+
+    render_name (b, public, impl, mode)
+  )
+
+let discovered :=
+  | (b : bytes, slot : u32) : u32 -> match slot with
+    | 0 -> write 10
+    | _ -> (
+      let _ := match get (b, slot + 13) with
+        | 0 -> (
+          let _ := emit_name (b, load (b, slot));
+
+          write 10
+        )
+        | _ -> 0;
+
+      discovered (b, load (b, slot + 10))
+    )
+
 let names : (bytes, u32, u32, u32) -> u32 =
   | (b, p, i, mode) -> match get (b, i) with
     | 10 -> match mode with
       | 0 -> 0
-      | _ -> write 10
+      | _ -> discovered (b, load (b, p + 18))
     | _ -> (
       let item = match get (b, i + 1) with
         | 64 -> 0
-        | _ -> (
-          let public = i + 1;
-          let local = (finish (b, public)) + 1;
-          let impl = export_ref (b, p, local);
-          let known = require (0 < impl);
-          let slot = symbol (b, impl);
-          let function = require ((get (b, slot + 6)) == 1);
-          render_name (b, public, impl, mode)
-        );
+        | _  -> manifest_name (b, p, i + 1, mode);
       names (b, p, stop (b, i + 1), mode)
     )
 
@@ -320,6 +500,7 @@ let rewrite : (bytes, u32, u32, u32) -> u32 =
         | 0 -> 0
         | _ -> emit (b, previous, i)
       | 34 -> rewrite (b, p, quoted (b, i + 1), previous)
+      | 35 -> rewrite (b, p, comment (b, i + 1), previous)
       | _ when initial x -> (
         let end = finish (b, i);
         let impl = resolve (b, p, i);
@@ -353,29 +534,40 @@ let units : (bytes, u32, bool) -> u32 =
       units (b, load (b, p), plain)
     )
 
-let main : u32 -> u32 =
-  | _ -> (
-    let b = alloc 458000;
-    let mode = read 0;
-    let root = ingest (b, 12, 0);
-    let valid = require (0 < root);
-    let indexed = declarations (b, 12);
-    let plain = check_exports (b, 12);
-    let checked = match plain with
-      | true -> 0
+// Source records below 200000, unit IDs up to 396607, flags below
+// 400000, 8192 fourteen-byte symbols, then package flags from 515000.
+let main :=
+  | (_ : u32) -> (
+    let b := alloc 581000;
+
+    let mode := read 0;
+
+    let root := ingest (b, 12, 0);
+
+    let _ := require (0 < root);
+
+    let _ := declarations (b, 12);
+
+    let _ := match check_exports (b, 12) with
+      | true  -> 0
       | false -> verify_units (b, 12);
-    let entry = match mode with
+
+    let _ := match mode with
       | 84 -> 0
       | 76 -> 0
-      | _ -> require ((load (b, 399990)) == root);
-    let header = match mode with
+      | _  -> require ((load (b, 399990)) == root);
+
+    let _ := match mode with
       | 76 -> (
-        let fields = load (b, root + 6);
-        let public = names (b, root, fields, 1);
+        let fields := load (b, root + 6);
+
+        let _ := names (b, root, fields, 1);
+
         names (b, root, fields, 2)
       )
       | _ -> 0;
-    units (b, 12, plain)
+
+    units (b, 12, (get (b, 399996)) == 0)
   )
 
 // Local aliases must name this target's own functions. Re-exports must
@@ -384,7 +576,16 @@ let export_ref : (bytes, u32, u32) -> u32 =
   | (b, p, name) -> (
     let slot = symbol (b, name);
     match (load (b, slot + 3)) == p with
-      | true -> load (b, slot)
+      | true -> (
+        let allowed := match load (b, slot + 7) with
+          | 0 -> (get (b, package_flag (b, p))) == 0
+          | 1 -> true
+          | _ -> false;
+
+        let _ := require allowed;
+
+        load (b, slot)
+      )
       | false -> imported (b, load (b, p + 6), name, 0)
   )
 
@@ -395,21 +596,20 @@ let mark_entry : (bytes, u32, u32) -> u32 =
       | false -> 0
     | _ -> 0
 
-// Within one package all definitions are visible and unique. If every
-// public spelling resolves to itself, no import can change or conflict
-// with a token. Still check all exports, and retain the probe limit when
-// the symbol table is full. Bytes 399993..399995 count definitions and
-// 399996 records any alias or package boundary.
+// Only a single legacy package with identity exports can skip resolution.
+// Bytes 399993..399995 count definitions. Aliases (399996) need both
+// validation and rewriting. Boundaries (399997) require validation only.
 let check_exports : (bytes, u32) -> bool =
   | (b, p) -> match p with
-    | 0 -> match get (b, 399996) with
+    | 0 -> match (get (b, 399996)) + (get (b, 399997)) with
       | 0 -> (load (b, 399993)) < 8192
       | _ -> false
     | _ -> (
       let valid = names (b, p, load (b, p + 6), 0);
-      let boundary = match (load (b, p + 3)) == (load (b, 15)) with
-        | true -> 0
-        | false -> put (b, 399996, 1);
+      let same = (load (b, p + 3)) == (load (b, 15));
+      let boundary = match get (b, package_flag (b, p)) with
+        | 0 when same -> 0
+        | _ -> put (b, 399997, 1);
       check_exports (b, load (b, p))
     )
 
