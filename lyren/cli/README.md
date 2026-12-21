@@ -162,6 +162,16 @@ The fmt command prints formatted text to standard output.
 The packed executable carries precompiled tool images. Rebuild the archive
 when editing the tools. Each profile writes under .work/PROFILE. The local
 cache compares the plan, emitter, source and output contents before reuse.
+For plans with exports or package boundaries it also includes the interface
+linker and its complete input, with metadata and a byte count per source.
+The task runner keeps the validated plans for one invocation. It reads
+sources and outputs when each action runs, including after an exec task.
+
+A successful lint task records one digest per input in `.work/lint.key`.
+Each digest covers the lint tool, path and file contents. The next run
+reads every file and checks changed entries again. Missing or unwritable
+cache files are harmless. Standalone `lr lint` always runs the linter.
+
 Use wasm1 for a core module with env.read and env.write imports and a run
 export. The llvm_ir profile emits textual IR without invoking LLVM.
 
@@ -257,6 +267,19 @@ rustc --edition=2021 -O lyren/cli/tests/tool_probe.rs -o /tmp/lr-probe
 LR_BIN=/tmp/lr LR_PROBE=/tmp/lr-probe rustc --edition=2021 -O --test lyren/cli/tests/toolchain.rs -o /tmp/toolchain-tests
 /tmp/toolchain-tests
 ~~~
+
+### Measure the workspace check
+
+Use a disposable copy of the repository without `.work`. Keep the packed
+CLI outside it and use the same executable for all three runs. Time
+`lr run check` twice, recording elapsed time and maximum RSS. Compare
+stdout and all three B0 files between runs. The second run should report
+three hits and still execute the example and both suites.
+
+In `lyren/bootstrap/c0/core/compiler.lr`, change `hi * 65536` to
+`65536 * hi` in `word`. Run the check again. This same-length edit should
+change the compiler image while preserving stdout and both other images.
+Only `//bootstrap:compiler` should rebuild.
 
 ## WebAssembly profiles
 

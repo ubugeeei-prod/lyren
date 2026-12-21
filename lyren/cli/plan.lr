@@ -92,27 +92,21 @@ let tag : (bytes, u32) -> u32 =
     | _ when matches (b, p, bytes "export", 0) -> 8
     | _ -> check (false, 1)
 
-let find : (bytes, u32, u32, u32, u32) -> u32 =
-  | (b, i, limit, scope, name) -> match i == limit with
-    | true -> 0
-    | false -> (
-      let t = kind (b, i);
-      let candidate = match scope == 0 with
-        | true -> t == 2
-        | false -> match (t - 5) < 2 with
-          | true -> (owner (b, i)) == scope
-          | false -> false;
-      let hit = match candidate with
-        | true -> identical (b, field (b, i), name)
-        | false -> false;
-      match hit with
-        | true -> i
-        | false -> find (b, line (b, i), limit, scope, name)
-    )
+// Name lookup ends before DFS starts, so borrow the result table.
+// A named row links to its predecessor at slot i. Slot i + 1 inside a
+// member row heads its targets. Slot 1 in the request heads the members.
+let find : (bytes, u32, u32) -> u32 =
+  | (b, i, name) -> match i with
+    | 0 -> 0
+    | _ when identical (b, field (b, i), name) -> i
+    | _ -> find (b, load (b, 327680 + (i * 2)), name)
+
+let head : (bytes, u32) -> u32 =
+  | (b, scope) -> load (b, 327682 + (scope * 2))
 
 let locate : (bytes, u32, u32) -> u32 =
   | (b, scope, name) -> (
-    let found = find (b, line (b, 1), load (b, 458752), scope, name);
+    let found = find (b, head (b, scope), name);
     let known = check (0 < found, 2);
     found
   )
@@ -147,7 +141,7 @@ let path : (bytes, u32, u32) -> u32 =
 
 let index_rows : (bytes, u32, u32) -> u32 =
   | (b, i, scope) -> match (get (b, i)) == 0 with
-    | true -> store (b, 458752, i)
+    | true -> i
     | false -> (
       let t = tag (b, i);
       let name = field (b, i);
@@ -163,7 +157,7 @@ let index_rows : (bytes, u32, u32) -> u32 =
         | _ -> after;
       let count = check ((get (b, delimiter)) == 10, 1);
       let active = match t == 4 with
-        | true -> find (b, line (b, 1), i, 0, name)
+        | true -> find (b, head (b, 0), name)
         | false -> scope;
       let known = match t < 4 with
         | true -> check (active == 0, 1)
@@ -174,8 +168,10 @@ let index_rows : (bytes, u32, u32) -> u32 =
       let unique = match named with
         | true -> (
           let clean = path (b, last, last);
-          let begin = line (b, 1);
-          check ((find (b, begin, i, active, name)) == 0, 3)
+          let previous = head (b, active);
+          let fresh = check ((find (b, previous, name)) == 0, 3);
+          let linked = store (b, 327680 + (i * 2), previous);
+          store (b, 327682 + (active * 2), i)
         )
         | false -> 0;
       let saved = put (b, 196608 + i, t);
@@ -201,6 +197,24 @@ let resolve : (bytes, u32) -> u32 =
     locate (b, member, (stop (b, p + 2)) + 1)
   )
 
+// Four bytes per row. Targets store the first and last metadata row.
+// Each depends/export row stores its successor and destination (0 for
+// an export). Append in input order, including forward references.
+let fields : (bytes, u32) -> u32 =
+  | (b, i) -> load (b, 458754 + (i * 4))
+
+let link_field : (bytes, u32, u32, u32) -> u32 =
+  | (b, node, i, dest) -> (
+    let tail = 458756 + (node * 4);
+    let last = load (b, tail);
+    let previous = match last with
+      | 0 -> node
+      | _ -> last;
+    let next = store (b, 458754 + (previous * 4), i);
+    let end = store (b, tail, i);
+    store (b, 458756 + (i * 4), dest)
+  )
+
 let link : (bytes, u32) -> u32 =
   | (b, i) -> match (get (b, i)) == 0 with
     | true -> 0
@@ -209,36 +223,31 @@ let link : (bytes, u32) -> u32 =
         | 8 -> (
           let api = locate (b, owner (b, i), field (b, i));
           let valid = check ((kind (b, api)) == 5, 5);
-          store (b, 458754 + (i * 4), api)
+          link_field (b, api, i, 0)
         )
         | 7 -> (
           let source = locate (b, owner (b, i), field (b, i));
           let dest = resolve (b, value (b, i));
           let library = check ((kind (b, dest)) == 5, 5);
-          let a = store (b, 458754 + (i * 4), source);
-          store (b, 458756 + (i * 4), dest)
+          link_field (b, source, i, dest)
         )
         | _ -> 0;
       link (b, line (b, i))
     )
 
 let dependencies : (bytes, u32, u32, u32) -> u32 =
-  | (b, i, node, n) -> match (get (b, i)) == 0 with
-    | true -> n
-    | false -> (
-      let at = 458754 + (i * 4);
-      let target = load (b, at + 2);
-      let visible = match (load (b, at)) == node with
-        | false -> 0
-        | true -> match (owner (b, target)) == (owner (b, node)) with
-          | true -> 0
-          | false -> put (b, 720980, 1);
-      let count = match (load (b, at)) == node with
-        | false -> n
-        | true -> match target with
-          | 0 -> n
-          | _ -> visit (b, target, n);
-      dependencies (b, line (b, i), node, count)
+  | (b, i, node, n) -> match i with
+    | 0 -> n
+    | _ -> (
+      let target = load (b, 458756 + (i * 4));
+      let visible = match target with
+        | 0 -> put (b, 720980, 1)
+        | _ when (owner (b, target)) == (owner (b, node)) -> 0
+        | _ -> put (b, 720980, 1);
+      let count = match target with
+        | 0 -> n
+        | _ -> visit (b, target, n);
+      dependencies (b, fields (b, i), node, count)
     )
 
 let visit : (bytes, u32, u32) -> u32 =
@@ -250,7 +259,7 @@ let visit : (bytes, u32, u32) -> u32 =
       | false -> (
         let acyclic = check (state == 0, 4);
         let visiting = put (b, slot, 1);
-        let count = dependencies (b, line (b, 1), node, n);
+        let count = dependencies (b, fields (b, node), node, n);
         let done = put (b, slot, 2);
         let saved = store (b, 327680 + (count * 2), node);
         count + 1
@@ -270,7 +279,7 @@ let render : (bytes, u32, u32) -> u32 =
       let dir = output (b, value (b, owner (b, node)));
       let slash = write 47;
       let file = output (b, value (b, node));
-      let fields = match get (b, 720981) with
+      let extra = match get (b, 720981) with
         | 1 -> metadata (b, node)
         | _ -> 0;
       let lf = write 10;
@@ -398,18 +407,13 @@ let decimal : u32 -> u32 =
     write (48 + (n % 10))
   )
 
-let api_fields : (bytes, u32, u32) -> u32 =
-  | (b, i, node) -> match get (b, i) with
+let api_fields : (bytes, u32) -> u32 =
+  | (b, i) -> match i with
     | 0 -> 0
     | _ -> (
-      let at = 458754 + (i * 4);
-      let field_out = match (load (b, at)) == node with
-        | false -> 0
-        | true -> (
-          let tab = write 9;
-          api_item (b, i, load (b, at + 2))
-        );
-      api_fields (b, line (b, i), node)
+      let tab = write 9;
+      let item = api_item (b, i, load (b, 458756 + (i * 4)));
+      api_fields (b, fields (b, i))
     )
 
 let api_item : (bytes, u32, u32) -> u32 =
@@ -428,7 +432,7 @@ let metadata : (bytes, u32) -> u32 =
     let id = decimal node;
     let tab = write 9;
     let pkg = decimal (owner (b, node));
-    api_fields (b, line (b, 1), node)
+    api_fields (b, fields (b, node))
   )
 
 let mark_api : (bytes, u32) -> u32 =
