@@ -17,6 +17,7 @@ Lyren aims to bring low-latency systems programming, functional programming, and
 | --- | --- |
 | [B0](src/bootstrap/b0/) | Static Linux x86-64 Rust seed with no_std, no libc and no external libraries |
 | [C0 core](src/bootstrap/c0/core/) | A Lyren compiler for a subset of S0 that reproduces its B0 image |
+| [Native C0](src/bootstrap/native/) | Direct Linux x86-64 ELF output and native self-rebuilds for the S0 subset |
 | [Plectra](src/ir/) | Standalone, single-block i32 IR, verifier, incremental function cache, and WebAssembly emitter |
 | [Document model](src/tooling/) | Versioned edits, recovery, and conservative formatting for a line-oriented subset |
 | [Language rules](spec/index.json) | 269 draft rules linked to examples, with [two](spec/core.lr) [fragments](spec/contracts.lr) of a formal specification in Lyren |

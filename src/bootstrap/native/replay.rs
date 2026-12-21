@@ -76,7 +76,12 @@ fn inspect(path: &Path) {
 }
 
 const COMPILER: &[u8] = include_bytes!("../c0/core/compiler.b0");
-const BACKEND: &[u8] = include_bytes!("linux_x64.lr");
+const BACKEND: &[u8] = concat!(
+    include_str!("linux_x64.lr"),
+    "\n",
+    include_str!("lower_entry.lr")
+)
+.as_bytes();
 
 fn image(ops: &[(u8, u32)]) -> Vec<u8> {
     let mut code = b"LB0\x01".to_vec();
@@ -225,7 +230,12 @@ fn identical(name: &str, a: &[u8], b: &[u8]) {
 #[test]
 fn native_compiler_fixed_point() {
     let ws = Workspace::new("self build");
-    let compiler_src = include_bytes!("../c0/core/compiler.lr");
+    let compiler_src = concat!(
+        include_str!("../c0/core/compiler.lr"),
+        "\n",
+        include_str!("../c0/core/b0_entry.lr")
+    )
+    .as_bytes();
     let backend = success(ws.interpret(COMPILER, BACKEND));
     let compiler_exe = success(ws.interpret(&backend, COMPILER));
     let backend_exe = success(ws.interpret(&backend, &backend));
@@ -258,4 +268,43 @@ fn native_compiler_fixed_point() {
     );
     let program = ws.executable("tree", &native);
     assert_eq!(success(run(&mut Command::new(program), b"")), b"A");
+}
+
+#[test]
+fn direct_compiler_reproduces_its_own_elf() {
+    let ws = Workspace::new("direct compiler");
+    let source = concat!(
+        include_str!("../c0/core/compiler.lr"),
+        "\n",
+        include_str!("linux_x64.lr"),
+        "\n",
+        include_str!("compile_entry.lr"),
+    )
+    .as_bytes();
+    let intermediate = success(ws.interpret(COMPILER, source));
+    let backend = success(ws.interpret(COMPILER, BACKEND));
+    let first = success(ws.interpret(&backend, &intermediate));
+    let mut compiler = ws.executable("direct-1", &first);
+    for generation in 2..=3 {
+        inspect(&compiler);
+        let next = success(run(&mut Command::new(&compiler), source));
+        identical("direct compiler ELF", &first, &next);
+        compiler = ws.executable(&format!("direct-{generation}"), &next);
+    }
+    let tree = include_bytes!("../c0/core/tree.lr");
+    let native = success(run(&mut Command::new(&compiler), tree));
+    let b0 = success(ws.interpret(COMPILER, tree));
+    identical(
+        "direct tree ELF",
+        &success(ws.interpret(&backend, &b0)),
+        &native,
+    );
+    let program = ws.executable("direct tree", &native);
+    assert_eq!(success(run(&mut Command::new(program), b"")), b"A");
+    let invalid = run(
+        &mut Command::new(compiler),
+        b"let main : u32 -> u32 = | _ -> false",
+    );
+    assert_eq!(invalid.status.code(), Some(1));
+    assert_eq!(invalid.stdout, b"E11@36\n");
 }

@@ -121,7 +121,12 @@ fn native_self_build() {
         result.stdout
     };
     let seed = include_bytes!("../c0/core/compiler.b0");
-    let source = include_bytes!("../c0/core/compiler.lr");
+    let source = concat!(
+        include_str!("../c0/core/compiler.lr"),
+        "\n",
+        include_str!("../c0/core/b0_entry.lr")
+    )
+    .as_bytes();
     let second = success(seed, source);
     assert!(second == seed);
     let third = success(&second, source);

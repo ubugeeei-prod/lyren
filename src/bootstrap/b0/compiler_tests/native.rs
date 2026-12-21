@@ -7,7 +7,11 @@ fn field(file: &[u8], pos: usize) -> u64 {
 
 #[test]
 fn static_elf_layout_and_record_validation() {
-    let backend = compile(include_str!("../../native/linux_x64.lr"));
+    let backend = compile(concat!(
+        include_str!("../../native/linux_x64.lr"),
+        "\n",
+        include_str!("../../native/lower_entry.lr")
+    ));
     let mut image = b"LB0\x01".to_vec();
     for op in 0..20 {
         image.extend([op, 0, 0, 0, 0]);

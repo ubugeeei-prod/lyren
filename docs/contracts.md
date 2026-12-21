@@ -17,7 +17,7 @@ The first implemented target is [Linux x86-64 B0](../src/bootstrap/b0/).
 Its build checks the linker's inputs, program headers, dynamic dependencies
 and unresolved symbols. Keep these checks when C0 emits its own ELF.
 The host compiler, linker, CI, test harnesses and temporary models have
-separate dependencies. No equivalent native release exists yet for C0 or
+separate dependencies. The [native C0 prototype](../src/bootstrap/native/) reproduces itself. No stable release exists for C0 or
 later stages. A Wasm module has its own import contract.
 
 ## Where to look before changing semantics
