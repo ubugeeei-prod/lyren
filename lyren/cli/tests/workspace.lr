@@ -88,6 +88,38 @@ let path_suite :=
     expect_text (assert_cli (driver, dir, "run\tcheck", 1, ""), "without symlinks")
   )
 
+let project_created :=
+  | (driver : u32, dir : u32, args : bytes, project : u32) -> (
+    let path := must_run (cli_args (driver, args), 0, dir);
+    let _ := ensure (same (path, append (project, lf 0)), "Wrong project path.\n");
+    let _ := assert_cli (driver, project, "run\tcheck", 0, "ok adds two numbers\n");
+    let ignore := file (under (project, ".gitignore"));
+    ensure (is (ignore, ".work/\n"), "Missing build directory exclusion.\n")
+  )
+
+let project_suite :=
+  | (driver : u32, work : u32) -> (
+    let dir := under (work, "scaffold tests");
+    let _ := system_call ("mkdir\t", dir);
+    let project := under (dir, "first-app");
+    let _ := project_created (driver, dir, "new\tfirst-app", project);
+    let _ := assert_cli (driver, project, "test\t//app:main", 0, "Hello, first-app!\n");
+    let again := assert_cli (driver, dir, "--ai\tnew\tfirst-app", 1, "");
+    let _ := one_row (again, "already exists");
+    let invalid := assert_cli (driver, dir, "new\t../bad", 1, "");
+    let _ := expect_text (invalid, "lowercase");
+    let empty := under (dir, "second");
+    let _ := system_call ("mkdir\t", empty);
+    let _ := project_created (driver, empty, "init", empty);
+    let readme := under (dir, "README.md");
+    let _ := save (readme, literal "original");
+    let conflict := assert_cli (driver, dir, "init\tdemo", 1, "");
+    let _ := expect_text (conflict, "overwrite");
+    let _ := ensure (is (file readme, "original"), "Replaced the README.\n");
+    let root := optional (under (dir, ".config.lr"));
+    ensure (root == 0, "Created a partial project before checking conflicts.\n")
+  )
+
 // Check the actual checkout before any other command can populate its cache.
 let checkout_check :=
   | (driver : u32, tools : u32) : u32 -> (
@@ -128,6 +160,7 @@ let main : u32 -> u32 =
     let (tools, driver) = build_tools work;
     let _ = checkout_check (driver, tools);
     let _ = path_suite (driver, work);
+    let _ = project_suite (driver, work);
     let _ = filter_suite tools;
     let dir = under (work, "cli-fixtures");
     let _ = system_call ("cp\t-R\tlyren/cli/tests/packages\t", dir);
