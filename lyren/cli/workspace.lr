@@ -5,27 +5,32 @@ let config_path : u32 -> u32 =
 // Bind rows to the reader image, absolute path and current source.
 let manifest :=
   | (image slot path source : u32) (window : bytes) -> (
-    let key = cache_key (image, path, source);
+    let key := key_bytes (hash_start image, path, source);
     let old := match slot with
       | 0 -> 0
       | _ -> read_slot (path_bytes (slot, window), 16 + 65535);
-    let rows = cached_rows (old, key, length key, length old);
+    let rows := cached_rows (old, key, size key, length old);
     match rows with
       | 0 -> (
         let data := invoke_image image source path source;
-        (data, append (cache_key (key, data, 0), data))
+        let stamp := key_bytes (hash_start key, data, 0);
+        (data, append (literal stamp, data))
       )
       | _ -> (rows, 0)
   )
 
-let cached_rows : (u32, u32, u32, u32) -> u32 =
+// Compare directly at the start of the cached payload. No record for
+// either key or the stored prefix is needed on a hit.
+let cached_rows : (u32, bytes, u32, u32) -> u32 =
   | (old, key, start, n) -> match true with
     | _ when n < (start + 1) -> 0
     | _ when 65535 < (n - start) -> 0
     | _ -> (
-      let rows = slice (old, start, n);
-      match same (slice (old, 0, start), cache_key (key, rows, 0)) with
-        | true -> rows
+      let rows := slice (old, start, n);
+      let stamp := key_bytes (hash_start key, rows, 0);
+      let _ := position_fd (data_fd 0, old + 4);
+      match equal_literal (stamp, 0) with
+        | true  -> rows
         | false -> 0
     )
 
