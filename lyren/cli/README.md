@@ -30,8 +30,8 @@ let example : binary = (
 
 Use one binding per declaration, one field per line, a trailing comma,
 and one blank line between bindings. The binding supplies the name.
-Fields may appear in either order. Explicitly project each type and namespace from env.workspace.schema.
-Then declare exactly one workspace
+Fields may appear in either order. Explicitly project each type and
+namespace from `env.workspace.schema`. Then declare exactly one workspace
 or package. Membership and package names must match.
 
 | Scope | Type | Required fields | Optional fields |
@@ -39,10 +39,14 @@ or package. Membership and package names must match.
 | Root | workspace | extension, repository | |
 | Workspace | member | path | |
 | Workspace | tool | version | |
-| Workspace | profile | backend (backend.native, backend.darwin_arm64, backend.linux_x64, backend.b0, backend.wasm1, backend.wasip1, backend.wasip2, backend.wasip3 or backend.llvm_ir) | features (Wasm), linker (linux_x64 binaries) |
+| Workspace | profile | backend | features (Wasm), linker (linux_x64 binaries) |
 | Package root | package | edition (edition.s0_3 through edition.s0_7) | |
 | Package | binary, suite | source | deps |
 | Package | library | source | deps, exports |
+
+Choose a profile backend from `backend.native`, `backend.darwin_arm64`,
+`backend.linux_x64`, `backend.b0`, `backend.wasm1`, `backend.wasip1`,
+`backend.wasip2`, `backend.wasip3` or `backend.llvm_ir`.
 
 Source paths are relative to the package directory. A dependency is a
 local library binding or a quoted "//package:target" label. Local
@@ -63,7 +67,8 @@ work=$(mktemp -d)
 seed=lyren/bootstrap/b0/mlir/linux0.static
 "$seed" < lyren/bootstrap/c0/core/compiler.b0 > "$work/c0"
 chmod 700 "$work/c0"
-cat lyren/cli/manifest.lr lyren/cli/config.lr lyren/cli/config_entry.lr > "$work/config.lr"
+cat lyren/cli/manifest.lr lyren/cli/config.lr lyren/cli/config_entry.lr \
+  > "$work/config.lr"
 "$work/c0" < "$work/config.lr" > "$work/config.b0"
 "$seed" < "$work/config.b0" > "$work/config"
 chmod 700 "$work/config"
@@ -118,7 +123,7 @@ backslashes, absolute paths and dot segments are invalid.
 | E2 | Missing member or target |
 | E3 | Duplicate member name or target within a package |
 | E4 | Cycle reachable from the requested target |
-| E5 | Dependency is not a library, or a library was requested with an unsupported build protocol or profile |
+| E5 | Non-library dependency or unsupported library build protocol or profile |
 | E6 | Unknown profile or output format |
 
 Discard output on any trap. The planner has no filesystem access.
@@ -134,7 +139,8 @@ before a build or task runs.
 
 For B and E, compile [the C0 core](../bootstrap/c0/core/),
 [the Linux emitter](../compiler/backends/native/linux_x64.lr) and
-[build_entry.lr](build_entry.lr) in that order, with LF between files. Feed this driver the selector line and the contents of
+[build_entry.lr](build_entry.lr) in that order, with LF between files.
+Feed this driver the selector line and the contents of
 each planned source file separated by LF. Use only files from the member
 directories. The workspace test supplies these from a fixed source set.
 Use the workspace CLI below for library linkage and file access.
@@ -271,9 +277,11 @@ let dev : profile = (
 | --- | --- |
 | `dev`, `release` | `main` for the build host, selected on each invocation |
 | `darwin_arm64` | `main` as arm64 Mach-O on Darwin arm64 |
-| `linux_x64` | `main` as standalone Linux x86-64 ELF, also available as an explicit cross-build |
+| `linux_x64` | Standalone Linux x86-64 ELF `main`, including cross-builds |
 | `b0` | `main.b0` for native lowering |
-| `wasm1`, `wasip1`, `wasip2`, `wasip3` | `main.wasm` with the selected [WebAssembly profile](wasm.md#webassembly-profiles) |
+| `wasm1`, `wasip1`, `wasip2`, `wasip3` | `main.wasm` with the selected profile |
+
+See [WebAssembly profiles](wasm.md#webassembly-profiles) for adapter selection.
 
 `backend.native` supports Darwin arm64 and Linux x86-64. Other hosts
 fail during planning. To request bytecode explicitly, run
@@ -288,7 +296,8 @@ On Darwin arm64, C0 emits B0 in memory. The standalone
 `lyren/compiler/backends/native/darwin_arm64.lr` unit reads it and emits a
 relocatable arm64 Mach-O object defining `_main`. The CLI writes `main.o`,
 queries the active SDK with `/usr/bin/xcrun --sdk macosx --show-sdk-path`
-and runs `/usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 -syslibroot SDK -lSystem -o main.link main.o`.
+and runs `/usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0`
+with `-syslibroot SDK -lSystem -o main.link main.o`.
 This requires Apple's command line tools and links against libSystem.
 The CLI checks the Mach-O type and architecture before publishing `main`.
 It reruns the linker on each build so changes to the active SDK take effect.
@@ -338,11 +347,13 @@ a range or a wildcard is invalid. No tag is expanded. A tool name is a
 manifest identifier. Duplicate names, missing fields, undeclared schema
 types and tool declarations in member packages fail manifest validation.
 
-| Command | Behavior |
-| --- | --- |
-| `lr toolchain list` | List the bundled image and usable local executables in name and version order, even outside a workspace. |
-| `lr toolchain show` | Print the nearest workspace manifest path and one tab-separated name, version and location or status per declaration. Missing and unusable tools are visible. |
-| `lr toolchain verify` | Check every pin without executing any tool. Success is silent. An unavailable pin gives a nonzero status. |
+* `lr toolchain list` lists the bundled image and usable local executables
+  in name and version order, even outside a workspace.
+* `lr toolchain show` prints the nearest workspace manifest path and one
+  tab-separated name, version and location or status per declaration.
+  Missing and unusable tools are visible.
+* `lr toolchain verify` checks every pin without executing any tool.
+  Success is silent. An unavailable pin gives a nonzero status.
 
 The bundled compiler provides exactly `lr s0_7`. A matching local
 executable takes precedence. If its version directory exists but is
@@ -443,7 +454,9 @@ from the repository root through the `probes pack` step. In that same Bash
 session, use the staged driver and a fresh private directory.
 
 ~~~bash
-cat "$n"/{process,host_process,report_process}.lr lyren/cli/native/records.lr .x/native_host.lr lyren/cli/tests/{linker,check}.lr .x/wasi_tests.lr | "$work/bind" | "$work/link" > "$work/wasi"
+cat "$n"/{process,host_process,report_process}.lr lyren/cli/native/records.lr \
+  .x/native_host.lr lyren/cli/tests/{linker,check}.lr .x/wasi_tests.lr |
+  "$work/bind" | "$work/link" > "$work/wasi"
 chmod 700 "$work/wasi"
 "$work/wasi" "$work/lr" "$(mktemp -d)" --linker-only
 ~~~
@@ -520,8 +533,12 @@ The [archive replay](../../tests/compiler/archive/runner.lr) tests the
 The installed driver reads no archive. Its filters are already native.
 
 The [test catalog](../../tests/compiler/archive/catalog.lr) starts with
-`4c 52 41 03`. Tags 160 through 225 encode calls to records 0 through
-65. The next 15 tags encode forward jumps of 1 through 15 records
+`4c 52 41 04`. Tags 160 through 191 encode a constant followed by a
+call to record 4. Tags 192 through 223 do the same for record 65.
+The low five bits select a byte offset in steps of four from 0 to 124.
+The pair still counts as two instructions and either can be a branch
+target. Tags 224 and 225 encode the respective calls alone.
+The next 15 tags encode forward jumps of 1 through 15 records
 relative to the current instruction. The last 15 do the same for
 conditional jumps. All other branches keep their 16-bit absolute target.
 
@@ -545,13 +562,16 @@ with the system linker.
 
 ### What the fixture checks
 
-| Source | Observable behavior |
-| --- | --- |
-| [diagnostics.lr](tests/diagnostics.lr) | Source spans, escaped paths, one JSON object per diagnostic, malformed input, usage and dependent checks |
-| [workspace.lr](tests/workspace.lr) | Binary stdin and stdout, frozen builds and reuse |
-| [cache.lr](tests/cache.lr) | Ordered tool calls, damaged artifacts, changed sources and exports, lint cache and library inspection |
-| [contracts.lr](tests/contracts.lr) | Entry ownership, private names, version pins and package graph isolation |
-| [filter_io.lr](tests/filter_io.lr) | Copy boundaries, EOF, exit status and partial output before a trap |
+* [diagnostics.lr](tests/diagnostics.lr) checks source spans, escaped paths,
+  one JSON object per diagnostic, malformed input, usage and dependent checks.
+* [workspace.lr](tests/workspace.lr) checks binary stdin and stdout,
+  frozen builds and reuse.
+* [cache.lr](tests/cache.lr) checks ordered tool calls, damaged artifacts,
+  changed sources and exports, lint cache and library inspection.
+* [contracts.lr](tests/contracts.lr) checks entry ownership, private names,
+  version pins and package graph isolation.
+* [filter_io.lr](tests/filter_io.lr) checks copy boundaries, EOF, exit
+  status and partial output before a trap.
 
 The [check job](../../.github/workflows/check.yml) builds the fixture
 executable before running the packaged CLI. Each invocation gets a fresh

@@ -1,25 +1,28 @@
-// Internal tool archive only. The public B0 image format is unchanged.
-// Use spare tags for small constants and calls into the runtime prefix.
-let word : u32 -> u32 =
-  | _ -> (
-    let a = read 0;
-    let b = read 0;
-    let c = read 0;
-    let d = read 0;
+// lint: width=88
+// Private replay format only. B0 instruction numbers never change.
+let word :=
+  | (_ : u32) -> (
+    let a := read 0;
+    let b := read 0;
+    let c := read 0;
+    let d := read 0;
     match d < 256 with
       | false -> write 256
-      | true -> (a + (b * 256)) + ((c + (d * 256)) * 65536)
+      | true  -> (a + (b * 256)) + ((c + (d * 256)) * 65536)
   )
 
-let pair : u32 -> u32 =
-  | n -> (let low = write (n % 256); write ((n / 256) % 256))
+let pair :=
+  | (n : u32) -> (
+    let _ := write (n % 256);
+    write ((n / 256) % 256)
+  )
 
-let constant : u32 -> u32 =
-  | n -> match n < 140 with
-    | true -> write (20 + n)
+let constant :=
+  | (n : u32) -> match n < 140 with
+    | true  -> write (20 + n)
     | false -> (
-      let tag = write 1;
-      let low = pair n;
+      let _ := write 1;
+      let _ := pair n;
       pair (n / 65536)
     )
 
@@ -29,21 +32,41 @@ let long_branch :=
     pair target
   )
 
-// Calls 4 and 65 are the common C0 frame helpers. Reserve the last
-// thirty tags for forward jumps of one to fifteen records each.
+let call :=
+  | 4      -> write 224
+  | 65     -> write 225
+  | target -> long_branch (14, target)
+
 let branch :=
   | (op target pc : u32) -> (
     let ahead := target - pc;
     match true with
       | _ when 65535 < target   -> write 256
-      | _ when op == 14         -> match target < 66 with
-        | true  -> write (160 + target)
-        | false -> long_branch (op, target)
+      | _ when op == 14         -> call target
       | _ when (ahead - 1) < 15 -> match op with
         | 12 -> write (225 + ahead)
         | _  -> write (240 + ahead)
       | _ -> long_branch (op, target)
   )
+
+// Delay just one aligned constant. Its ordinary tag (20..144) is
+// also the pending state, leaving zero to mean no buffered instruction.
+let flush :=
+  | 0   -> 0
+  | tag -> write tag
+
+let frame_offset :=
+  | (arg : u32) -> match arg < 128 with
+    | true  -> (arg % 4) == 0
+    | false -> false
+
+let frame_tag :=
+  | (pending op arg : u32) -> match op with
+    | 14 when 0 < pending -> match arg with
+      | 4  -> 160 + ((pending - 20) / 4)
+      | 65 -> 192 + ((pending - 20) / 4)
+      | _  -> 0
+    | _ -> 0
 
 let encode :=
   | (op arg pc : u32) -> match op with
@@ -53,29 +76,48 @@ let encode :=
     | _ when arg == 0      -> write op
     | _                    -> write 256
 
-// Remember the minimum instruction count required by all branch targets.
-// The caller discards the entire stream on any trap.
-let records : (u32, u32) -> u32 =
-  | (count, required) -> (
-    let op = read 0;
-    match op with
-      | 4294967295 -> match count < required with
-        | true -> write 256
-        | false -> 0
-      | _ when count == 65536 -> write 256
+let pack :=
+  | (pending op arg pc : u32) -> (
+    let tag := frame_tag pending op arg;
+    match tag with
+      | 0 -> (
+        let _ := flush pending;
+        match op with
+          | 1 when frame_offset arg -> 20 + arg
+          | _ -> (
+            let _ := encode op arg pc;
+            0
+          )
+      )
       | _ -> (
-        let arg = word 0;
-        let _ := encode op arg count;
-        let next = match (op - 12) < 3 with
-          | false -> required
-          | true -> match arg < required with
-            | true -> required
-            | false -> arg + 1;
-        records (count + 1, next)
+        let _ := write tag;
+        0
       )
   )
 
-let main : u32 -> u32 =
-  | _ -> match word 0 with
-    | 19939916 -> records (0, 1)
-    | _ -> write 256
+// Validate targets in original instruction units even for a paired call.
+// The caller discards the entire stream on any trap.
+let records :=
+  | (count required pending : u32) : u32 -> (
+    let op := read 0;
+    match op with
+      | 4294967295 -> match count < required with
+        | true  -> write 256
+        | false -> flush pending
+      | _ when count == 65536 -> write 256
+      | _ -> (
+        let arg := word 0;
+        let next := pack pending op arg count;
+        let limit := match (op - 12) < 3 with
+          | false -> required
+          | true  -> match arg < required with
+            | true  -> required
+            | false -> arg + 1;
+        records (count + 1) limit next
+      )
+  )
+
+let main :=
+  | (_ : u32) -> match word 0 with
+    | 19939916 -> records 0 1 0
+    | _        -> write 256
