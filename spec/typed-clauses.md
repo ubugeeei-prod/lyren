@@ -1,7 +1,8 @@
 # Typed clauses and uniform definitions
 
 Design and remaining implementation work for [#223](https://github.com/ubugeeei-prod/lyren/issues/223).
-The examples below are acceptance criteria for a future dialect. The
+The [checked subset](#checked-subset) implements typed variable clauses.
+The remaining examples are acceptance criteria for a future dialect. The
 [current draft](language.md), S0 and C0 retain their existing meanings.
 See [S0 revision 7](s0/#uniform-definitions-in-revision-7) for the executable subset.
 
@@ -153,6 +154,45 @@ universe, path, proof, erased index or memory layout to decide which body
 to run. In particular, univalence does not provide an operation that
 converts an arbitrary type to a dispatch key. A generic function cannot
 change behavior when later specialized by the optimizer.
+
+## Checked subset
+
+```lr
+let convert :=
+  | (x : u32) : u32  -> x
+  | (b : bool) : u32 -> 1
+
+let id :=
+  | (u : level) (a : type u) (x : a) : a -> x
+
+let number := convert (u32 42)
+
+let selected := id 0 (bool -> u32) convert
+
+let flag := selected false
+```
+
+The [shared checker](../lyren/compiler/dependent/) checks both clauses,
+including unused bodies. The explicit argument `bool -> u32` makes the
+next domain of `id` a function type. Its input selects the second clause.
+Ordinary application then reduces `number` to 42 and `flag` to 1. Changing
+the function type to `bool -> bool` still selects the second clause and
+reports a type mismatch. A bare `let copy := convert` has no such context.
+
+Two variable clauses may share a prefix of convertible domains, including
+explicit level and type parameters. The first differing domains must
+normalize to `u32` and `bool`, in either order. Grouped names count as
+successive inputs. A partial application that stops before the split
+needs an expected function type with a known domain at that position.
+An argument with opaque type `a` cannot select either clause. Numerals
+have only one value type, `u32`, in this fragment.
+
+Ordinary `lr check`, `lr types` and LSP snapshots recognize a second typed
+clause or an anonymous typed lambda. A single S0 clause and ordinary
+match arms keep their existing grammar. See the [fixture](../tests/dependent/overloads.lr)
+and run `lr test //editor:overloads` for positive and negative checks.
+Constructor matrices, nominal heads, guards, wider numeric types, export
+of overload sets and executable lowering remain open.
 
 ## Boundary cases for the implementation
 

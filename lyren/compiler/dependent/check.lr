@@ -15,6 +15,15 @@ let remember :=
 let typed :=
   | (b : bytes, value : u32, ty : u32) : u32 -> node (b, 19, 0, value, ty, 0)
 
+// Keep the normal value next to the type on each parsed occurrence.
+let remember_entry :=
+  | (b : bytes, id : u32, entry : u32) : u32 -> match id with
+    | 0 -> 0
+    | _ -> (
+      let ty := remember (b, id, second (b, entry));
+      store32 (b, id + 16, first (b, entry))
+    )
+
 let lookup :=
   | (b : bytes, env : u32, stop : u32, id : u32) : u32 -> match true with
     | _ when env == stop -> 0
@@ -43,7 +52,7 @@ let resolve :=
     match entry with
       | 0 -> reject (b, 32, at_pos (b, id))
       | _ -> (
-        let fact := remember (b, id, second (b, entry));
+        let fact := remember_entry (b, id, entry);
         entry
       )
   )
@@ -227,9 +236,126 @@ let annotation :=
     entry
   )
 
+// Count only declared inputs. An arrow in a result cannot supply a split.
+let arity :=
+  | (b : bytes, arm : u32, n : u32) : u32 -> match load32 (b, arm) with
+    | 12 -> arity (b, third (b, arm), n + 1)
+    | _ -> n
+
+let distinct_heads :=
+  | (b : bytes, x : u32, y : u32) : bool -> match load32 (b, x) with
+    | 5 -> (load32 (b, y)) == 6
+    | 6 -> (load32 (b, y)) == 5
+    | _ -> false
+
+// Open equal prefixes under the same neutral. The first difference must
+// already be disjoint here, before any caller specializes a parameter.
+let split_input :=
+  | (b : bytes, x : u32, y : u32, arm : u32, n : u32) : u32 -> (
+    let a := second (b, x);
+    let c := second (b, y);
+    match true with
+      | _ when failed b -> 0
+      | _ when distinct_heads (b, a, c) -> n
+      | _ when convertible (b, a, c) -> (
+        let tail := third (b, arm);
+        match load32 (b, tail) with
+          | 12 -> (
+            let key := parameter (b, fresh b, a);
+            split_input (b, instance (b, x, key), instance (b, y, key), tail, n + 1)
+          )
+          | _ -> reject (b, 40, at_pos (b, arm))
+      )
+      | _ -> reject (b, 41, at_pos (b, second (b, arm)))
+  )
+
+// 28 holds two checked entries, 29 their signatures and the number of
+// common inputs still to consume. Neither enters a normal lambda body.
+let alternatives :=
+  | (b : bytes, x : u32, y : u32, n : u32) : u32 -> (
+    let arms := node (b, 28, 0, x, y, 0);
+    let signatures := node (b, 29, 0, second (b, x), second (b, y), n);
+    typed (b, arms, signatures)
+  )
+
+let check_clauses :=
+  | (b : bytes, env : u32, term : u32, expected : u32) : u32 -> (
+    let left := first (b, term);
+    let right := second (b, term);
+    match right with
+      | 0 -> telescope (b, env, env, left, true, 0, 0, expected)
+      | _ when (arity (b, left, 0)) == (arity (b, right, 0)) -> (
+        let x := telescope (b, env, env, left, true, 0, 0, 0);
+        let y := telescope (b, env, env, right, true, 0, 0, 0);
+        let n := split_input (b, second (b, x), second (b, y), right, 0);
+        alternatives (b, x, y, n)
+      )
+      | _ -> reject (b, 44, at_pos (b, right))
+  )
+
+let domain_at :=
+  | (b : bytes, ty : u32, n : u32) : u32 -> match load32 (b, ty) with
+    | 11 -> match n with
+      | 0 -> second (b, ty)
+      | _ -> domain_at (b, third (b, ty), n - 1)
+    | 17 when 0 < n -> domain_at (b, third (b, ty), n - 1)
+    | _ -> 0
+
+let candidate :=
+  | (b : bytes, arms : u32, left : bool) : u32 -> match left with
+    | true -> first (b, arms)
+    | false -> second (b, arms)
+
+// Preserve the original full signature on the use, even when selection
+// happens several applications later.
+let mark_choice :=
+  | (b : bytes, term : u32, left : bool) : u32 -> match load32 (b, term) with
+    | 10 -> mark_choice (b, first (b, term), left)
+    | 1 -> remember_entry (b, term, candidate (b, third (b, term), left))
+    | _ -> 0
+
+let choose :=
+  | (b : bytes, term : u32, entry : u32, input : u32, pos : u32) : u32 -> (
+    let signatures := second (b, entry);
+    let n := third (b, signatures);
+    let left := domain_at (b, first (b, signatures), n);
+    let right := domain_at (b, second (b, signatures), n);
+    let use_left := (load32 (b, input)) == (load32 (b, left));
+    let matches := match use_left with
+      | true -> true
+      | false -> (load32 (b, input)) == (load32 (b, right));
+    match true with
+      | _ when failed b -> 0
+      | _ when matches -> (
+        let fact := mark_choice (b, term, use_left);
+        candidate (b, first (b, entry), use_left)
+      )
+      | _ -> (
+        let options := store32 (b, 36, signatures);
+        let actual := store32 (b, 40, input);
+        match input with
+          | 0 -> reject (b, 42, pos)
+          | _ -> reject (b, 43, pos)
+      )
+  )
+
+// Only a call head may carry both alternatives into the next application.
+// Every other use must select now, including a body that is never called.
+let contextual :=
+  | (b : bytes, env : u32, term : u32, expected : u32) : u32 -> (
+    let entry := synthesize (b, env, term, expected);
+    let ty := second (b, entry);
+    match load32 (b, ty) with
+      | 29 -> choose (b, term, entry, domain_at (b, expected, third (b, ty)), at_pos (b, term))
+      | _ -> entry
+  )
+
+let infer :=
+  | (b : bytes, env : u32, term : u32) : u32 -> contextual (b, env, term, 0)
+
 let checked :=
   | (b : bytes, env : u32, term : u32, expected : u32, code : u32) : u32 -> (
-    let entry := infer (b, env, term);
+    let entry := contextual (b, env, term, expected);
     let actual := second (b, entry);
     match true with
       | _ when convertible (b, actual, expected) -> first (b, entry)
@@ -241,23 +367,52 @@ let checked :=
       )
   )
 
-let call :=
-  | (b : bytes, env : u32, head : u32, arg : u32) : u32 -> (
-    let fn := infer (b, env, head);
+let applied :=
+  | (b : bytes, fn : u32, value : u32) : u32 -> (
+    let result := instance (b, second (b, fn), value);
+    typed (b, apply (b, first (b, fn), value), result)
+  )
+
+let argument :=
+  | (b : bytes, env : u32, fn : u32, arg : u32) : u32 -> (
     let ty := second (b, fn);
-    let value := match load32 (b, ty) with
+    match load32 (b, ty) with
       | 17 -> rank_of (b, env, arg)
       | 11 -> checked (b, env, arg, second (b, ty), 37)
-      | _ -> reject (b, 36, at_pos (b, arg));
-    let result := instance (b, ty, value);
-    typed (b, apply (b, first (b, fn), value), result)
+      | _ -> reject (b, 36, at_pos (b, arg))
+  )
+
+let call :=
+  | (b : bytes, env : u32, head : u32, arg : u32) : u32 -> (
+    let fn := synthesize (b, env, head, 0);
+    let ty := second (b, fn);
+    match load32 (b, ty) with
+      // Explicit u32 literals have the same normal form as bare numerals.
+      | 3 when (load32 (b, head)) == 5 -> match load32 (b, arg) with
+        | 2 -> infer (b, env, arg)
+        | _ -> reject (b, 36, at_pos (b, arg))
+      | 29 -> match third (b, ty) with
+        | 0 -> (
+          let actual := infer (b, env, arg);
+          let selected := choose (b, head, fn, second (b, actual), at_pos (b, arg));
+          applied (b, selected, first (b, actual))
+        )
+        | _ -> (
+          let arms := first (b, fn);
+          let x := first (b, arms);
+          let value := argument (b, env, x, arg);
+          let left := applied (b, x, value);
+          let right := applied (b, second (b, arms), value);
+          alternatives (b, left, right, (third (b, ty)) - 1)
+        )
+      | _ -> applied (b, fn, argument (b, env, fn, arg))
   )
 
 // A telescope shares its outer environment for duplicate detection.
 // Adjacent grouped parameters reuse the original checked domain even if
 // one of the names shadows a top-level definition used in that domain.
 let telescope :=
-  | (b : bytes, outer : u32, env : u32, term : u32, prefix : bool, previous : u32, cached : u32) : u32 -> (
+  | (b : bytes, outer : u32, env : u32, term : u32, prefix : bool, previous : u32, cached : u32, expected : u32) : u32 -> (
     let depth := enter b;
     let kind := load32 (b, term);
     let id := first (b, term);
@@ -282,10 +437,15 @@ let telescope :=
     let inner := match id with
       | 0 -> env
       | _ -> node (b, 18, 0, id, local, env);
+    // A lambda may return an overload when the caller supplies a function
+    // domain for that result. Open the expected Pi with this same binder.
+    let target := match load32 (b, expected) with
+      | 11 when convertible (b, domain, second (b, expected)) -> instance (b, expected, key)
+      | _ -> 0;
     let body := match true with
       | _ when failed b -> 0
-      | _ when (load32 (b, tail)) == kind -> telescope (b, outer, inner, tail, schema, input, entry)
-      | _ -> infer (b, inner, tail);
+      | _ when (load32 (b, tail)) == kind -> telescope (b, outer, inner, tail, schema, input, entry, target)
+      | _ -> contextual (b, inner, tail, target);
     let value := node (b, kind, 0, key, domain, first (b, body));
     let ty := match kind with
       | 11 -> (
@@ -308,8 +468,8 @@ let telescope :=
     leave (b, typed (b, value, ty))
   )
 
-let infer :=
-  | (b : bytes, env : u32, term : u32) : u32 -> (
+let synthesize :=
+  | (b : bytes, env : u32, term : u32, expected : u32) : u32 -> (
     let depth := enter b;
     let pos := at_pos (b, term);
     let result := match load32 (b, term) with
@@ -332,8 +492,8 @@ let infer :=
       | 7 -> typed (b, term, node (b, 6, pos, 0, 0, 0))
       | 8 -> typed (b, term, node (b, 6, pos, 0, 0, 0))
       | 10 -> call (b, env, first (b, term), second (b, term))
-      | 11 -> telescope (b, env, env, term, false, 0, 0)
-      | 12 -> telescope (b, env, env, term, true, 0, 0)
+      | 11 -> telescope (b, env, env, term, false, 0, 0, 0)
+      | 27 -> check_clauses (b, env, term, expected)
       | 13 -> (
         let ty := first (b, annotation (b, env, first (b, term)));
         typed (b, checked (b, env, second (b, term), ty, 38), ty)
@@ -344,6 +504,7 @@ let infer :=
 
 let definition :=
   | (b : bytes, env : u32, signature : u32, term : u32) : u32 -> match signature with
+    | 0 when (load32 (b, term)) == 27 -> check_clauses (b, env, term, 0)
     | 0 -> infer (b, env, term)
     | _ -> match load32 (b, signature) with
       | 4 -> typed (b, rank_of (b, env, term), signature)
@@ -514,6 +675,11 @@ let show_term :=
           let comma := print_slice (pool, 55, 2);
           let c := show_term (b, pool, y);
           write 41
+        )
+        | 29 -> (
+          let option := show_term (b, pool, x);
+          let gap := print_slice (pool, 5, 3);
+          show_term (b, pool, y)
         )
         | _ -> show_binder (b, pool, p, kind)
     )

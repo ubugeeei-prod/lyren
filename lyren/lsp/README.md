@@ -10,6 +10,8 @@ document version or malformed range discards the entire notification.
 Closing a document releases the buffer and clears published diagnostics.
 An invalid Lyren program remains editable.
 
+Hover shows both signatures at an overload declaration and the selected
+signature at each use.
 The server lints each snapshot. It checks a file named `.config.lr` as
 a manifest. Ordinary source uses the [same grammar selection as the CLI](../compiler/dependent/#selecting-a-grammar).
 Standalone S0 env.test files are linted only. No task, test, or user program is executed.
