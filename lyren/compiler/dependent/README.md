@@ -160,7 +160,8 @@ an overload set or generating a type test.
 
 ## Diagnostics and tests
 
-Rechecking begins only after source checks succeed. The kernel checks the
+Rechecking begins only after source checks succeed. The kernel visits
+definitions in source order, including unused ones. It checks each
 signature and derives the value's type without looking up source names.
 It uses the remaining arena as scratch and releases those records before
 the editor or specializer reads the result. Invalid evidence reports E38

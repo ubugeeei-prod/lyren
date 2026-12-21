@@ -207,35 +207,34 @@ let verify_chain :=
       let _ := store32 (b, 52, (env / 20) * 65536);
       let _ := verify_entry b (second (b, env));
       let _ := store32 (b, 20, end);
-      verify_chain b (third (b, env))
+      verify_chain b (at_pos (b, env))
     )
 
-let verify_globals :=
-  | (b : bytes) (i : u32) : u32 -> match i with
-    | 1024 -> 0
-    | _ when failed b -> 0
+// Discard every cached answer before checking, including on a second
+// invocation with changed evidence. In the same traversal link globals
+// in source order. Their position word is spare because each name carries
+// its own span. The third field still links the name lookup bucket.
+let prepare_evidence :=
+  | (b : bytes) (end next : u32) : u32 -> match end with
+    | 65600 -> next
     | _ -> (
-      let _ := verify_chain b (load32 (b, globals i));
-      verify_globals b (i + 1)
-    )
-
-// Discard any cached answer before checking, even on a second invocation
-// with the same declaration addresses and different evidence.
-// Only the key is cleared. Parsed applications retain their byte offsets.
-let forget_answers :=
-  | (b : bytes) (at end : u32) : u32 -> match at == end with
-    | true  -> 0
-    | false -> (
-      let _ := match load32 (b, at) with
-        | 10 -> store32 (b, at + 16, 0)
-        | _  -> 0;
-      forget_answers b (at + 20) end
+      let at := end - 20;
+      let head := match get (b, at) with
+        | 10 -> (
+          let _ := store32 (b, at + 16, 0);
+          next
+        )
+        | 31 -> (
+          let _ := store32 (b, at + 4, next);
+          at
+        )
+        | _ -> next;
+      prepare_evidence b at head
     )
 
 let recheck :=
   | (b : bytes) -> (
-    let end := load32 (b, 20);
-    let _ := forget_answers b 65600 end;
-    let _ := verify_globals b 0;
+    let head := prepare_evidence b (load32 (b, 20)) 0;
+    let _ := verify_chain b head;
     store32 (b, 52, 0)
   )
