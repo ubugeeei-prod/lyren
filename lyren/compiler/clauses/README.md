@@ -1,0 +1,98 @@
+# Static unary clauses
+
+C0 checks these declarations in ordinary S0 programs. The checker,
+type queries, process binder and native compiler use the same implementation
+in [compiler.lr](../../bootstrap/c0/core/compiler.lr).
+
+~~~lr
+let describe :=
+  | (0 : u32) -> "zero"
+  | (n : u32) -> "positive"
+  | true      -> "yes"
+  | false     -> "no"
+
+let main :=
+  | (_ : u32) -> write (get (describe (read 0), 0))
+~~~
+[report.lr](report.lr) is a separate executable consumer. It translates
+a C0 or clause diagnostic and the original input into a one-based byte
+location, explanation, source line and caret. Its reason table uses
+one-domain clauses. Its output routine selects text, decimal or EOF
+rendering from the static argument type. The location scan, reason lookup
+and byte display rules are separate from ordered reads and writes.
+
+## Checking and lowering
+
+Each name owns a list of ordinary function symbols, one per primitive
+input type, ordered by first appearance. Each symbol links rows in source
+order, even across interleaved domains. Row cursors point into the original
+C0 tokens. A fresh binding scope maps only the selected arm's binder to
+the argument slot. C0 prohibits shadowing globals. Its numeric duplicate
+chain retains the original literal values.
+
+The callee marker lives in the compiler's symbol table. The ordinary atom
+checker consumes and emits the argument once. Its returned type selects
+the exact symbol before C0 dispatch, forward linking and tail-call
+lowering. This handles inferred locals, aliases, calls, builtins, grouped
+operations and grouped matches. No type tag, dictionary or dispatch code
+enters the program. A multi-row group uses S0 scalar match lowering,
+including the retained word comparison or Boolean branch. A single binder
+needs no comparison. All bodies are checked before reachability pruning.
+
+* Use one unary input per row. Typed binders, typed literals and typed
+  wildcards accept u32, bool, bytes and their transparent aliases. Boolean
+  literals can stand alone. A bare decimal is u32 in a single group.
+  A bare name or underscore can close one already determined group.
+  None of these inferred heads can participate in a split.
+* A numeric group needs a final binder or wildcard. A Boolean group needs
+  both values or a covering binder. Bytes supports a binder or wildcard.
+  Each result annotation constrains every body in that group. Otherwise
+  its first checked body supplies the result. Annotate forward references
+  and recursive calls that precede inference. The entry contract selects
+  main's u32 group and requires a u32 result.
+* Parenthesize a match used as a matrix body. Ordinary single S0 functions
+  retain ungrouped matches, products, currying and their existing syntax.
+  A quoted atom abbreviates the S0 bytes literal. The u32 prefix checks
+  its operand without conversion.
+* No split on multiple inputs, nominal heads, guards, byte contents,
+  dependent patterns, unsaturated references, higher-order selection or
+  exported overload sets. The matrix pass does not add top-level computed
+  initializers. It lowers directly inside C0 without printing S0 text.
+## Diagnostics and negative replay
+
+As in C0, a rejection writes one Ecode@offset line and traps with status
+1 before publishing an image. Offsets count bytes from zero in the original
+source. Ordinary errors retain C0's lookahead convention. E11 covers
+incompatible patterns, results and annotations. E25 covers duplicates.
+E28 requests an unavailable result type.
+
+| Code | Meaning |
+| --- | --- |
+| E30 | Unsupported input head or no type for a default |
+| E31 | An inferred pattern would have to select an overload |
+| E32 | Group the match expression in this row |
+| E33 | Incomplete group, pointing at its last pattern |
+| E34 | Pattern follows complete coverage |
+| E35 | No function for the argument's static type |
+| E36 | Clause arena exhausted |
+| E37 | Missing argument at a clause reference |
+
+## Reproduction
+
+Build C0 using the [bootstrap instructions](../../bootstrap/c0/core/).
+Compile [report.lr](report.lr) with C0, lower it with the native backend
+and feed it one diagnostic followed by the source. See the
+[expected display](../../../tests/compiler/clauses/unused.txt).
+
+Native replay checks [dispatch](../../../tests/compiler/clauses/dispatch.lr)
+against the [explicit implementation](../../../tests/compiler/clauses/direct.lr)
+byte for byte in B0 and ELF. The [checked program](../../../tests/compiler/clauses/checked.lr)
+covers all 256 inputs, forward references, aliasing and 50,000 tail calls.
+The [negative manifest](../../../tests/compiler/clauses/rejections.txt)
+pins status 1 and the exact diagnostic for each invalid source.
+
+The compiler reserves 28 bytes per domain and 16 per row after byte
+934,999. Executable compilation has 43,000 bytes for this table. Library
+compilation has 14,000 and reuses the export name buffer for root indices.
+Each call stores the selected symbol in its identifier token for type
+queries. An overloaded declaration has no single function type.

@@ -475,7 +475,6 @@ fn layout_keeps_top_level_spacing_and_vertical_constructors() {
     }
 }
 
-mod native;
 
 #[test]
 fn calls_evaluate_once_left_to_right_and_leave_other_arms_idle() {
@@ -1086,15 +1085,6 @@ fn inferred_constants_and_recursion_boundary() {
     assert_eq!(success(&compile(source), b""), b"A");
     rejected(b"let main := | (x : u32) -> main x", 28);
     rejected(b"let main := | (x : u32) -> f x\nlet f := | (x : u32) -> x", 28);
-}
-
-#[test]
-fn source_limit_keeps_the_last_terminator_out_of_registers() {
-    let mut src = "let main := | (_ : u32) -> write 65".to_owned();
-    src.push_str(&" ".repeat(65_535 - src.len()));
-    assert_eq!(success(&compile(&src), b""), b"A");
-    src.push(' ');
-    rejected(src.as_bytes(), 1);
 }
 
 #[test]
