@@ -156,3 +156,27 @@ the smaller exercise limits in Lyren. Each click sends the action and
 both textarea strings to a fresh instance. The generated connection
 decodes the whole reply before applying the value, class and output text.
 On a trap the controls are disabled and the last result stays visible.
+
+## Standard library directory
+
+Generate a script-free companion to the picker in chapter 14. The list
+describes the draft design. It includes experimental entries and
+unsafe operations. It does not describe installed packages.
+
+Concatenate `lyren/lsp/common.lr`, `lyren/lsp/json.lr`, `directory/input.lr`
+and `directory/render.lr` in order. Apply the document source filter,
+compile and link natively. Pass `docs/book/language-design.html` on stdin
+and save stdout as `directory.html` only on success.
+
+Open the page offline, choose `std.io` or use Find for `read_exact`.
+Follow §14.32 to the example in the adjacent draft. Each group and
+entry also has its full dotted name as an anchor. Trait names link
+to external Rust documentation and need a connection only if followed.
+Use the link to the original picker for interactive selection and imports.
+
+The importer reads the first LF-terminated line starting with
+`const items=` and decodes only the JSON after the prefix. It requires
+688 ordered rows of six fields each. Validation covers the path grammar,
+flag types, reference labels, the draft's pinned documentation URL prefix
+and section range 1–44. Validation finishes before the first tag.
+The JSON value may occupy up to 262,144 bytes.
