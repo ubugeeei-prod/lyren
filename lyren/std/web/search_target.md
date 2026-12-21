@@ -10,6 +10,9 @@ UTF-8 bytes exactly. It performs no Unicode normalization. A query of
 length Q takes O(Q) preparation time and two Q-byte tables. The fallback
 table stores a proper prefix length, at most 255 even for a 256-byte query.
 Another 256-byte table gives the first transition for each possible byte.
+When no prefix is pending, the scanner skips directly to the next
+possible start using that table. A one-byte query needs only this scan.
+Longer queries resume prefix matching at the byte after the hit.
 Searching a label takes linear time in its byte length.
 
 ## Compile the handler
