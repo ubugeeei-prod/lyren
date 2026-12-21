@@ -38,13 +38,13 @@ Abnormal exits, timeouts or invalid JSON produce ERROR. Runner exit codes are 0 
 
 The partial adapter reads a restricted set of expression shapes and uses BigInt, UTF-8 decoding and host floating-point conversions. The selected float examples do not establish correct rounding for arbitrary literals. Compatibility and incremental scenarios model policies separately from the source corpus.
 
-To replay public contracts, compile src/tooling/model.lr followed by
+To replay public contracts, compile lyren/tooling/model.lr followed by
 tests/compat.lr with a separating newline. Feed contract.jsonl followed by
 compat.jsonl. A disagreement traps. Each checked row writes one digit
 from 0 through 5 in order of severity (compatible, rebuild, review, major,
 ABI break, block). A later change cannot hide a higher severity.
 
-Compile src/tooling/model.lr and tests/build_model.lr together. Feed
+Compile lyren/tooling/model.lr and tests/build_model.lr together. Feed
 build-defaults.jsonl then edits.jsonl. Each line in build-trace.txt was
 captured from the prior Python model. It lists misses in execution order
 for a cache large enough for both builds, then 0, 64, 256 and 1024 bytes.

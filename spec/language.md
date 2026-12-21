@@ -2,7 +2,7 @@
 
 [Specification](README.md) · Book chapters 0–5 and 15 · [Rules](index.json) R001–R012, R035–R060, R139–R188, R226–R269
 
-This chapter specifies the full language draft. [S0](../src/bootstrap/s0/) has its own smaller grammar. Examples are independent fragments unless explicitly linked. The grammar below describes forms, not a parser generator input.
+This chapter specifies the full language draft. [S0](../lyren/bootstrap/s0/) has its own smaller grammar. Examples are independent fragments unless explicitly linked. The grammar below describes forms, not a parser generator input.
 
 ## Source and formatting
 

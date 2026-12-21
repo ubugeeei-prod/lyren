@@ -1,0 +1,142 @@
+# C0 core
+
+[compiler.lr](compiler.lr) with [b0_entry.lr](b0_entry.lr) translates a complete program in a subset of S0
+to a B0 image. [compiler.b0](compiler.b0) runs that compiler on the seed.
+From this directory, with the [Linux x86-64 seed](../../b0/) at /tmp/b0,
+run each command only if the previous one succeeds.
+
+```
+cat compiler.lr b0_entry.lr > /tmp/c0.lr
+/tmp/b0 compiler.b0 5000000000 < /tmp/c0.lr > /tmp/c0.b0
+cmp compiler.b0 /tmp/c0.b0
+/tmp/b0 /tmp/c0.b0 5000000000 < /tmp/c0.lr > /tmp/c0-again.b0
+cmp compiler.b0 /tmp/c0-again.b0
+/tmp/b0 /tmp/c0.b0 5000000000 < example.lr > /tmp/example.b0
+/tmp/b0 /tmp/example.b0
+```
+
+The example writes A followed by a newline. Do not execute an output file
+from a failed command. The ordinary seed budget is too small for self-builds.
+
+## Scope
+
+Functions have explicit signatures. Calls can be forward or recursive.
+The compiler checks u32, bool, bytes, nested products with
+scalar or nominal fields, local bindings, unsigned operations and exhaustive
+boolean and nominal matches. All arms must produce the same type. After an arrow the
+two arms delimit a boolean match, so grouping is optional there. The
+compiler optimizes direct self calls in tail position. Each call has a
+frame with 62 usable word slots. A byte region occupies two slots. The
+remaining slots are scratch storage. Region bounds are checked before access.
+
+A sum can have up to 128 variants. Each sum value occupies two words
+for the tag and either an inline scalar or a pointer to its arena payload.
+Forward and mutual recursion are supported. [Tree traversal](tree.lr)
+demonstrates a shared subtree. Products are interned by their ordered
+fields (2,048 distinct shapes) and flattened into at most 62 words.
+Primitive names are reserved. Program input is limited to 59,999 source bytes,
+19,998 nonterminal tokens, 8,192 interned names, bounded expression depth
+and 65,536 output instructions. Resource exhaustion can still trap.
+The runtime reserves 64 KiB for its frames and the rest of the seed's
+1 MiB for an invocation arena. Frames do not escape a call.
+
+The compiler buffers code before writing an image. A recognized rejection
+writes E followed by a decimal reason, @, a byte offset and LF to stdout,
+then intentionally stops via a byte trap. B0 has no separate exit instruction
+with a status argument. A trap without the diagnostic is a compiler failure.
+The harness checks the diagnostic separately from the status. Reasons 1–6
+cover source size, invalid bytes, symbols, literal overflow, tokens and image
+size. Reasons 10–22 cover expected token, type mismatch, product shape,
+type name, identifier, duplicate declaration, frame size, shadowing, arm,
+unknown name, depth, expression and missing entry. Parser positions refer
+to the current lookahead. Reasons 23–25 cover variant count, arm name and duplicate arm. A size error may report offset zero.
+
+## Origin of the starting image
+
+The first 29,284-byte image came from a temporary Rust transcription of
+the grouped Lyren compiler, evaluated with wrapping u32 arithmetic. That
+one-time host tool is not part of this checkout. The resulting image
+compiled a version accepting bare matches. That version compiled its own
+rewritten source, followed by the input validation and binding changes.
+The resulting 29,774-byte image compiled the nominal sum extension. That
+35,519-byte compiler compiled structural products. Each generation is checked against its own source. Rebuilding
+requires this image or an independent implementation of the subset.
+
+Two identical builds check reproducibility. They cannot detect a mistake
+shared by the transcription and the image. An independent translation and
+review remain open under #8. The test harness also compiles the original
+digit, decimal and word-packing probes and checks their observable results.
+
+## Extended arithmetic replay
+
+From lyren/bootstrap/b0, compile the test harness with the command below.
+Each seed checks one program against independently evaluated u32 operations
+and one malformed neighbor against a diagnostic class. The starting and
+rebuilt compiler must produce identical bytes for both inputs. The cases
+cover expression depth 1–4, both line endings and all four output bytes.
+
+```
+rustc --edition 2021 --test -Copt-level=2 -Cdebug-assertions=yes -Coverflow-checks=yes main.rs -o /tmp/b0-tests
+LYREN_START=0 LYREN_CASES=64 /tmp/b0-tests --ignored --nocapture generated_programs
+```
+
+Use the reported seed as LYREN_START with LYREN_CASES=1 to replay a failure.
+
+For the recursive payload extension, the product compiler first built
+the extended compiler with the old runtime. That image rebuilt the same
+source with the new payload helpers. The next two generations agree.
+The change in the embedded runtime is expected at the first rebuild.
+
+LYREN_JOBS selects up to 64 workers. Worker i checks offsets i, i+jobs,
+i+2*jobs and so on, sharing one immutable rebuilt compiler. The main
+workflow runs 512 pairs on 16 cores when bootstrap or Lyren tooling changes.
+Dispatch S0 differential replay with a starting seed for 8,192 pairs on
+32 cores. A failing seed replays unchanged with a single worker.
+
+See the [C0 calling convention](calling-convention.md) for argument order, layouts, tail calls and frame limits.
+
+## Checking a fragment
+
+Build the checker by concatenating compiler.lr and check_entry.lr in that
+order, then passing the combined source to compiler.b0. It accepts one or
+more complete declarations, including forward references, without requiring
+an entry point. It performs the same name resolution, type checks and layout
+checks as executable mode, but never emits an image or runs user code. An
+accepted input produces no output. The same error protocol applies.
+An extra closing parenthesis is diagnosed during delimiter scanning (E10)
+before expression parsing. Nesting over 64 parentheses reports E20.
+
+Revision 3 decodes byte literals in the consumed part of the input buffer.
+Token positions still refer to the original source. E7 denotes a bad escape,
+nonprintable literal byte or missing closing quote. Literal expansion counts
+against the ordinary instruction and allocation limits. The revision 2
+image compiled the updated sources unchanged and the next rebuild produced
+the same image.
+
+The revision 3 image built revision 4 using only the earlier syntax.
+The next generation produced identical bytes. Flat products have the
+same right-associated representation and calling convention.
+
+## Reachability and library images
+
+C0 checks every definition before removing code. Executables retain main
+and all functions reachable through direct calls, including recursive
+groups. The pass preserves declaration order and rewrites absolute call
+and branch targets. It always retains the shared runtime. This works at
+function granularity. A call in an untaken arm still retains its callee.
+The instruction limit applies before compaction.
+
+To build the library driver, compile compiler.lr followed by LF and
+library_entry.lr. Supply one implementation identifier per line, a blank
+line, then the source. All lines use LF. Empty exports are allowed.
+At most 8192 entries and 32768 prefix bytes including the blank line fit.
+Unknown exports and non-functions produce E26 at a prefix byte offset.
+Source diagnostics remain relative to the start of the source.
+
+The driver writes a decimal instruction index and LF for each requested
+name in input order, then a blank line and a B0 image. The consumer
+retains names, aliases and signatures separately. Only requested names
+have table entries. Their private callees remain internal. The image
+initializes the runtime and halts when launched alone. It never invokes
+main implicitly. Tests call each relocated entry via the B0 calling
+convention and compare images with and without dead recursive functions.

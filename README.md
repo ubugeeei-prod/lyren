@@ -13,19 +13,19 @@ Lyren aims to bring low-latency systems programming, functional programming, and
 
 ## What works today
 
-[.config.lr](.config.lr) declares the workspace. See the [build guide](src/build/) for package configuration and target labels.
+[.config.lr](.config.lr) declares the workspace. See the [build guide](lyren/cli/) for package configuration and target labels.
 
 | Component | Current scope |
 | --- | --- |
-| [B0](src/bootstrap/b0/) | Static Linux x86-64 Rust seed with no_std, no libc and no external libraries |
-| [C0 core](src/bootstrap/c0/core/) | A Lyren compiler for a subset of S0 that reproduces its B0 image |
-| [Standard library](src/std/) | Checked unsigned arithmetic and UTF-8 validation with a package-local test suite |
-| [Workspace driver](src/build/) | Typed manifests, task plans, local package locks, scaffolding and profile selection |
-| [Editor](src/build/lsp/) | Document synchronization, diagnostics and formatting over stdio |
-| [Benchmarks](src/bench/) | Native comparisons and synthetic incremental graphs |
-| [Native C0](src/bootstrap/native/) | Direct Linux x86-64 ELF output and native self-rebuilds for the S0 subset |
-| [Plectra](src/ir/) | Standalone, single-block i32 IR, verifier, incremental function cache, and WebAssembly emitter |
-| [Document model](src/tooling/) | Versioned edits, recovery, and conservative formatting for a line-oriented subset |
+| [B0](lyren/bootstrap/b0/) | Static Linux x86-64 Rust seed with no_std, no libc and no external libraries |
+| [C0 core](lyren/bootstrap/c0/core/) | A Lyren compiler for a subset of S0 that reproduces its B0 image |
+| [Standard library](lyren/std/) | Checked unsigned arithmetic and UTF-8 validation with a package-local test suite |
+| [Workspace driver](lyren/cli/) | Typed manifests, task plans, local package locks, scaffolding and profile selection |
+| [Editor](lyren/lsp/) | Document synchronization, diagnostics and formatting over stdio |
+| [Benchmarks](.x/bench/) | Native comparisons and synthetic incremental graphs |
+| [Native C0](lyren/bootstrap/native/) | Direct Linux x86-64 ELF output and native self-rebuilds for the S0 subset |
+| [Plectra](plectra/) | Standalone, single-block i32 IR, verifier, incremental function cache, and WebAssembly emitter |
+| [Document model](lyren/tooling/) | Versioned edits, recovery, and conservative formatting for a line-oriented subset |
 | [Language rules](spec/index.json) | 269 draft rules linked to examples, with [two](spec/core.lr) [fragments](spec/contracts.lr) of a formal specification in Lyren |
 | [Test corpus](tests/) | 1,386 inputs, a partial reference adapter, and separate build and compatibility models |
 
@@ -33,11 +33,11 @@ The native distribution contract starts at B0. Static linking alone is insuffici
 
 ## Run the checks
 
-For the [B0 build and tests](src/bootstrap/b0/), use rustc, GNU ld and binutils on Linux x86-64. The test harness uses std. For the separate prototype checks, use rustc with std, Node.js 24, Python 3.10 or later, and a POSIX shell. No third-party packages are required.
+For the [B0 build and tests](lyren/bootstrap/b0/), use rustc, GNU ld and binutils on Linux x86-64. The test harness uses std. For the separate prototype checks, use rustc with std, Node.js 24, Python 3.10 or later, and a POSIX shell. No third-party packages are required.
 
 ```sh
-sh tools/check.sh
-sh tools/replay.sh
+sh .x/check.sh
+sh .x/replay.sh
 ```
 
 The second command repeats the checks in a different working directory with a different time zone and Python hash seed. It compares the logs. These checks exercise the prototypes and validate the corpus. Passing them does not establish language conformance or prove the theorems.
@@ -47,7 +47,7 @@ The second command repeats the checks in a different working directory with a di
 - [English specification](spec/README.md) · [Design decisions](spec/decisions.md) · [Rule concordance](spec/rules.md) · [Open questions](spec/open.md)
 - [Architecture and implementation plan](docs/design.md)
 - [Language design book, Japanese edition, draft 0.15](docs/book/language-design.pdf) · [Interactive HTML](docs/book/language-design.html) — download the HTML and open it locally.
-- [Bootstrap plan](src/bootstrap/) · [Compiler boundaries](src/compiler/) · [Test protocol](tests/)
-- [Coverage and resources](https://github.com/ubugeeei-prod/lyren/actions/workflows/resources.yml) · [How to interpret coverage](tools/coverage.md) · [Native measurements](src/bench/README.md) · [Scale probes](src/bench/scale.md)
+- [Bootstrap plan](lyren/bootstrap/) · [Compiler boundaries](lyren/compiler/) · [Test protocol](tests/)
+- [Coverage and resources](https://github.com/ubugeeei-prod/lyren/actions/workflows/resources.yml) · [How to interpret coverage](.x/coverage.md) · [Native measurements](.x/bench/README.md) · [Scale probes](.x/bench/scale.md)
 
 The name Lyren (リレン) combines *lyre* with the end of *seven*. Its seven starting points were Rust, OCaml, Lean, Cubical Agda, Haskell, MoonBit, and Go. Lyren source files use `.lr`.
