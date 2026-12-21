@@ -34,8 +34,20 @@ let prepare_match :=
 
 let search_term := (
   | no_query
-  | substring (bytes, bytes)
+  | substring (bytes, bytes, bytes)
 )
+
+// Most positions have no pending match. A direct lookup advances that
+// state for either spelling of an ASCII letter or the exact UTF-8 byte.
+let first_steps :=
+  | (first : u32) -> (
+    let table := alloc 256;
+    let _ := put (table, first, 1);
+    let _ := match (first - 97) < 26 with
+      | true  -> put (table, first - 32, 1)
+      | false -> 0;
+    table
+  )
 
 let search_for :=
   | (source : bytes) -> match size source with
@@ -48,20 +60,23 @@ let search_for :=
       let needle := alloc n;
       let fallback := alloc n;
       let _ := prepare_match source needle fallback 0 0;
-      substring (needle, fallback)
+      substring (needle, fallback, first_steps (get (needle, 0)))
     )
 
 let scan_label :=
-  | (needle fallback label : bytes) (i matched : u32) : bool -> match true with
+  | (needle fallback first label : bytes) (i matched : u32) : bool -> match true with
     | _ when matched == (size needle) -> true
     | _ when i == (size label) -> false
     | _ -> (
-      let byte := search_byte (get (label, i));
-      let next := advance_match needle fallback matched byte;
-      scan_label needle fallback label (i + 1) next
+      let byte := get (label, i);
+      let next := match matched with
+        | 0 -> get (first, byte)
+        | _ -> advance_match needle fallback matched (search_byte byte);
+      scan_label needle fallback first label (i + 1) next
     )
 
 let matches_label :=
   | (term : search_term) (label : bytes) -> match term with
     | no_query -> false
-    | substring (needle, fallback) -> scan_label needle fallback label 0 0
+    | substring (needle, fallback, first) ->
+      scan_label needle fallback first label 0 0
