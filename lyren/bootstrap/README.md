@@ -1,23 +1,50 @@
-# Bootstrap plan
+# Self-hosting C0
 
-The [B0 interpreter](b0/) runs hand-encoded images. Its Linux x86-64 executable uses no_std and links statically without libc, CRT objects or an allocator. Future native stages inherit the [distribution contract](../../docs/contracts.md). The [C0 core](c0/core/) rebuilds its own B0 image from Lyren source. The prototype tests use Node and Python. Neither is a planned dependency of the bootstrap chain.
+On Linux x86-64 the checked-in images support two builds. Both compile
+the subset of [S0 revision 6](../../spec/s0/) that C0 uses to write itself.
 
-1. Maintain a small [MLIR interpreter](b0/mlir/) for an auditable instruction stream B0. Limit the seed to integer operations, checked byte storage, control flow, calls and standard I/O. Require no external crates. Fail on invalid instructions, out-of-bounds accesses and exhausted instruction budgets.
-2. Write C0 in the [S0 revision 5 subset](s0/). Hand-translate C0 into B0 once. S0 includes first-order functions, explicit types, integers, byte sequences, sums, products, match and local bindings. Use one compilation arena.
-3. Run the checked-in B0 image on C0 source. Regenerate B0 and compare it with the checked-in translation. Have C0 emit a static Linux x86-64 ELF directly. Rebuild both outputs using native C0.
-4. Build C1 in S0 to introduce polymorphism, borrowing and modules. Use that subset for C2, adding effects, dependent types and a small checking kernel. Extend C3 to paths, universes and the remaining language. Each stage must compile with its predecessor.
-5. Build the same sources with two successive compiler generations under pinned inputs. Compare binary output, public types and test results. Audit the original translation independently. A fixed point alone cannot establish trust.
+1. **Rebuild the compiler image.** The [B0 seed](b0/) interprets
+   [compiler.b0](c0/core/compiler.b0). Feed it the [C0 core](c0/core/)
+   and its B0 entry point. Use the output to compile the same sources
+   again and compare both images with the original.
+2. **Build standalone tools.** For the [native handoff](aot/), the seed
+   first compiles the Linux backend from source using `compiler.b0`.
+   It then runs this fresh backend image on itself. The resulting Linux executable
+   lowers `compiler.b0` to native C0. Together they rebuild both images
+   and produce `lyrenc` and `lyren-check`. The direct compiler then
+   reproduces both executables from source.
 
-The seed does not contain a Lyren parser, type checker or platform backend. Track the host Rust toolchain as a separate build dependency.
+The [MLIR interpreter](b0/mlir/) handles bounded B0 execution and byte I/O.
+C0 reads source on stdin and writes an image on stdout. The [compiler
+package](../compiler/) owns the other entry points and target backends.
+The [bootstrap manifest](.config.lr) exposes only `//bootstrap:core` and
+`//bootstrap:compiler`.
+
+The [workspace CLI](../cli/#run-lr) still uses a Rust adapter and the
+[shared B0 implementation](../compiler/b0/). Rust also builds the
+[reference interpreter](../../tests/bootstrap/b0/) and [replay
+harnesses](../../tests/compiler/). The [early hand translations](../../tests/bootstrap/c0/)
+are test fixtures. Neither build above requires those fixtures or a Rust
+toolchain when run directly.
+
+## Longer-term goals
+
+The [first compiler image](c0/core/#origin-of-the-starting-image) traces
+back to a temporary Rust transcription. Byte equality demonstrates
+repeatability. Independent reconstruction and review remain open.
+
+The [planned stages](../../spec/toolchain.md) introduce modules, polymorphism
+and borrowing in C1, effects and dependent checking in C2, then paths and
+universes in C3. Each stage should build with its predecessor and meet the
+[distribution contract](../../docs/contracts.md). Compare binaries, public
+types and test results across successive generations under pinned inputs.
 
 [Related work on compiler bootstrapping](https://rustc-dev-guide.rust-lang.org/building/bootstrapping/intro.html)
 
 ## Moving the toolchain to Lyren
 
-Use Lyren for new language tools. Rust still hosts the reference VM, CLI process adapter and tests. Build it directly with rustc. Keep parsing,
-type checking, code generation and build policy in Lyren. The first compiler
-will read bytes on stdin and emit an image on stdout. The seed cannot invoke
-a shell or open arbitrary files from B0.
+Use Lyren for new language tools. Keep parsing, type checking, code
+generation and build policy in Lyren.
 
 Keep each original observation until its replacement reproduces it from a
 fresh path. Record disagreements, unsupported cases and negative controls.
@@ -35,7 +62,7 @@ that switches the last consumer.
 
 The starting inventory is five Python files, nine JavaScript modules and
 two shell scripts, plus the book's embedded JavaScript. Count executable
-content as well as extensions. Once C0 can rebuild itself, port the seed to
-Lyren (#29). Publish the machine-level starting artifact, its provenance,
+content as well as extensions. Porting the seed to Lyren remains a goal
+(#29). Publish the machine-level starting artifact, its provenance,
 and a reconstruction from independently checked sources. A successful
 self-build alone cannot vouch for that first artifact.

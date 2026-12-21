@@ -1,6 +1,7 @@
 # Native lowering
 
-For Apple silicon, see [Darwin ARM64 object generation](darwin_arm64.md).
+For the one-step handoff from the seed to native tools, see the
+[standalone build](../../../bootstrap/aot/). For Apple silicon, see [Darwin ARM64 object generation](darwin_arm64.md).
 
 ## Linux x86-64 lowering
 
@@ -23,14 +24,14 @@ seed, native executables do not print trap names or accept a fuel argument.
 The budget limits instructions and does not bound blocking system calls.
 The first implementation prioritizes simple address calculations over size.
 
-Use the [seed](../b0/) at /tmp/b0 and run from this directory. Check every
+Run both examples from `lyren/compiler/backends/native` on Linux x86-64. Check every
 command before continuing.
 
 ```
-cat linux_x64.lr lower_entry.lr > /tmp/lower.lr
-/tmp/b0 ../c0/core/compiler.b0 5000000000 < /tmp/lower.lr > /tmp/backend.b0
-/tmp/b0 ../c0/core/compiler.b0 5000000000 < ../c0/core/tree.lr > /tmp/tree.b0
-/tmp/b0 /tmp/backend.b0 5000000000 < /tmp/tree.b0 > /tmp/tree
+{ cat linux_x64.lr; echo; cat lower_entry.lr; } > /tmp/lower.lr
+../../../bootstrap/b0/b0-linux-x86_64 ../../../bootstrap/c0/core/compiler.b0 5000000000 < /tmp/lower.lr > /tmp/backend.b0
+../../../bootstrap/b0/b0-linux-x86_64 ../../../bootstrap/c0/core/compiler.b0 5000000000 < ../../examples/tree.lr > /tmp/tree.b0
+../../../bootstrap/b0/b0-linux-x86_64 /tmp/backend.b0 5000000000 < /tmp/tree.b0 > /tmp/tree
 chmod +x /tmp/tree
 /tmp/tree
 ```
@@ -45,12 +46,15 @@ lower both the compiler and backend. From then on, each native compiler
 reads the two Lyren sources, and each native backend reads the resulting
 B0 streams. After each of two generations the test compares both streams
 and both ELF executables byte for byte with the first generation. The final
-pair builds and runs the tree example. Reproduce it from lyren/bootstrap/b0
-with the seed built there.
+pair builds and runs the tree example. Run the [harness](../../../../tests/compiler/native_replay.rs)
+from this directory with rustc and GNU readelf. It looks for the
+[seed](../../../bootstrap/b0/) beside the test executable.
 
-```
-rustc --edition 2021 --test ../native/replay.rs -o native-replay
-./native-replay --nocapture native_compiler_fixed_point
+```sh
+work=$(mktemp -d)
+cp ../../../bootstrap/b0/b0-linux-x86_64 "$work/b0"
+rustc --edition 2021 --test ../../../../tests/compiler/native_replay.rs -o "$work/native-replay"
+"$work/native-replay" --exact native_compiler_fixed_point --nocapture
 ```
 
 The test establishes repeatability from the supplied seed and starting
@@ -64,13 +68,13 @@ exactly one entry point. The combined program takes Lyren source on stdin
 and emits an executable directly on stdout.
 
 ```
-cat ../c0/core/compiler.lr linux_x64.lr compile_entry.lr > /tmp/native.lr
-/tmp/b0 ../c0/core/compiler.b0 5000000000 < /tmp/native.lr > /tmp/native.b0
-/tmp/b0 /tmp/native.b0 5000000000 < /tmp/native.lr > /tmp/native
+{ cat ../../../bootstrap/c0/core/compiler.lr; echo; cat linux_x64.lr; echo; cat compile_entry.lr; } > /tmp/native.lr
+../../../bootstrap/b0/b0-linux-x86_64 ../../../bootstrap/c0/core/compiler.b0 5000000000 < /tmp/native.lr > /tmp/native.b0
+../../../bootstrap/b0/b0-linux-x86_64 /tmp/native.b0 5000000000 < /tmp/native.lr > /tmp/native
 chmod +x /tmp/native
 /tmp/native < /tmp/native.lr > /tmp/native-again
 cmp /tmp/native /tmp/native-again
-/tmp/native < ../c0/core/tree.lr > /tmp/tree
+/tmp/native < ../../examples/tree.lr > /tmp/tree
 chmod +x /tmp/tree
 /tmp/tree
 ```

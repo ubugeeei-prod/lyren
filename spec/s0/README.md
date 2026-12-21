@@ -1,7 +1,7 @@
 # S0 revision 6
 
 This is the input contract for C0, a strict subset for writing the next
-compiler. The [current compiler](../c0/core/) implements a subset. Changes need a
+compiler. The [current compiler](../../lyren/bootstrap/c0/core/) implements a subset. Changes need a
 new revision and a translation of the previous compiler.
 
 ## Source

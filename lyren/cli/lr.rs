@@ -1,9 +1,9 @@
 //! Bootstrap filesystem and process adapter. Language decisions live in Lyren.
-#[path = "../bootstrap/b0/image.rs"]
+#[path = "../compiler/b0/image.rs"]
 mod image;
 #[path = "../lsp/mod.rs"]
 mod lsp;
-#[path = "../bootstrap/b0/machine.rs"]
+#[path = "../compiler/b0/machine.rs"]
 mod machine;
 mod process;
 
@@ -33,14 +33,14 @@ const TASKS: &str = concat!(
 const DRIVER: &str = concat!(
     include_str!("../bootstrap/c0/core/compiler.lr"),
     "\n",
-    include_str!("../bootstrap/native/linux_x64.lr"),
+    include_str!("../compiler/backends/native/linux_x64.lr"),
     "\n",
     include_str!("build_entry.lr")
 );
 const CHECK: &str = concat!(
     include_str!("../bootstrap/c0/core/compiler.lr"),
     "\n",
-    include_str!("../bootstrap/c0/core/check_entry.lr")
+    include_str!("../compiler/check_entry.lr")
 );
 
 fn run(image: &[u8], input: &[u8]) -> Result<Vec<u8>> {
@@ -98,7 +98,7 @@ use std::{
 const LIBRARY: &str = concat!(
     include_str!("../bootstrap/c0/core/compiler.lr"),
     "\n",
-    include_str!("../bootstrap/c0/core/library_entry.lr")
+    include_str!("../compiler/library_entry.lr")
 );
 #[cfg(any(lr_resources, lr_wasi_tests))]
 mod resources;
@@ -159,7 +159,7 @@ const UNITS: &[(&str, &str)] = &[
     ("build", DRIVER),
     (
         "darwin_arm64",
-        include_str!("../bootstrap/native/darwin_arm64.lr"),
+        include_str!("../compiler/backends/native/darwin_arm64.lr"),
     ),
     ("check", CHECK),
     (
@@ -180,20 +180,20 @@ const UNITS: &[(&str, &str)] = &[
     (
         "wasm",
         concat!(
-            include_str!("../bootstrap/wasm/lower.lr"),
+            include_str!("../compiler/backends/wasm/lower.lr"),
             "\n",
-            include_str!("../bootstrap/wasm/wasm1.lr")
+            include_str!("../compiler/backends/wasm/wasm1.lr")
         ),
     ),
     (
         "wasi",
         concat!(
-            include_str!("../bootstrap/wasm/lower.lr"),
+            include_str!("../compiler/backends/wasm/lower.lr"),
             "\n",
-            include_str!("../bootstrap/wasm/wasi1.lr")
+            include_str!("../compiler/backends/wasm/wasi1.lr")
         ),
     ),
-    ("llvm", include_str!("../bootstrap/llvm/lower.lr")),
+    ("llvm", include_str!("../compiler/backends/llvm/lower.lr")),
 ];
 
 fn checksum(value: impl Hash) -> [u8; 8] {
@@ -202,7 +202,6 @@ fn checksum(value: impl Hash) -> [u8; 8] {
     h.finish().to_le_bytes()
 }
 
-#[path = "../bootstrap/b0/archive.rs"]
 mod archive;
 
 #[cfg(lr_packed)]
@@ -239,7 +238,7 @@ fn program(name: &str) -> Result<&'static [u8]> {
 }
 
 fn prepare(path: &str) -> Result<()> {
-    let encoder = run(C0, include_bytes!("../bootstrap/b0/pack.lr"))?;
+    let encoder = run(C0, include_bytes!("pack.lr"))?;
     let mut out = archive::MAGIC.to_vec();
     for (index, &(id, source)) in UNITS.iter().enumerate() {
         let image = load_tool(index)?;

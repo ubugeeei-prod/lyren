@@ -1,8 +1,14 @@
-# C0 lexer fragments
+# Historical C0 fixtures
+
+These hand translations exercise the [B0 interpreter](../../../lyren/bootstrap/b0/).
+The [self-build](../../../lyren/bootstrap/c0/core/) starts from `compiler.b0`.
+The word packer here predates the [CLI archive encoder](../../../lyren/cli/pack.lr).
+
+## C0 lexer fragments
 
 [digit.lr](digit.lr) is a Lyren definition, paired with a single-byte
 [probe](probe.lr). [digit.b0](digit.b0) is a hand translation of both,
-not compiler output. The [C0 core](core/) also compiles the Lyren source directly.
+not compiler output. The [C0 core](../../../lyren/bootstrap/c0/core/) also compiles the Lyren source directly.
 
 | Index | Instruction | Correspondence |
 | --- | --- | --- |
@@ -58,13 +64,13 @@ It checks u8 and u32 ranges, trapping on invalid text via an out-of-range
 byte write. Discard partial output on failure. The decoder separately
 rejects invalid opcodes, reserved operands, targets and empty programs.
 
-From this directory, with the standalone interpreter built as /tmp/b0,
+From this directory, using the shipped Linux x86-64 interpreter,
 rebuild the packer and then use the rebuilt image to encode the compiler.
 
 ```
-/tmp/b0 pack.b0 < pack.words > /tmp/pack.b0
+../../../lyren/bootstrap/b0/b0-linux-x86_64 pack.b0 < pack.words > /tmp/pack.b0
 cmp pack.b0 /tmp/pack.b0
-/tmp/b0 /tmp/pack.b0 < decimal.words > /tmp/decimal.b0
+../../../lyren/bootstrap/b0/b0-linux-x86_64 /tmp/pack.b0 < decimal.words > /tmp/decimal.b0
 cmp decimal.b0 /tmp/decimal.b0
 ```
 

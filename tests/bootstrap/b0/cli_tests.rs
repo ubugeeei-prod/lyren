@@ -120,11 +120,11 @@ fn native_self_build() {
         assert!(result.stderr.is_empty());
         result.stdout
     };
-    let seed = include_bytes!("../c0/core/compiler.b0");
+    let seed = include_bytes!("../../../lyren/bootstrap/c0/core/compiler.b0");
     let source = concat!(
-        include_str!("../c0/core/compiler.lr"),
+        include_str!("../../../lyren/bootstrap/c0/core/compiler.lr"),
         "\n",
-        include_str!("../c0/core/b0_entry.lr")
+        include_str!("../../../lyren/bootstrap/c0/core/b0_entry.lr")
     )
     .as_bytes();
     let second = success(seed, source);
@@ -132,7 +132,7 @@ fn native_self_build() {
     let third = success(&second, source);
     assert!(third == seed);
 
-    let example = success(&third, include_bytes!("../c0/core/example.lr"));
+    let example = success(&third, include_bytes!("../../../lyren/compiler/examples/example.lr"));
     assert_eq!(success(&example, b""), b"A\n");
 
     let invalid = invoke(&third, b"let main : u32 -> u32 = | _ -> false");

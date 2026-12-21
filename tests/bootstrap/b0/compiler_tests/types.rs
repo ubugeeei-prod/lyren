@@ -5,9 +5,9 @@ fn types() -> &'static [u8] {
     static IMAGE: OnceLock<Vec<u8>> = OnceLock::new();
     IMAGE.get_or_init(|| {
         compile(concat!(
-            include_str!("../../c0/core/compiler.lr"),
+            include_str!("../../../../lyren/bootstrap/c0/core/compiler.lr"),
             "\n",
-            include_str!("../../../compiler/types.lr")
+            include_str!("../../../../lyren/compiler/types.lr")
         ))
     })
 }

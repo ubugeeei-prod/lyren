@@ -24,7 +24,7 @@ remains independently selectable.
 Run the following from the repository root.
 
 ```
-rustc --edition=2021 --test -O lyren/bootstrap/llvm/replay.rs -o /tmp/llvm-replay
+rustc --edition=2021 --test -O tests/compiler/llvm_replay.rs -o /tmp/llvm-replay
 /tmp/llvm-replay --exact compare --nocapture
 ```
 

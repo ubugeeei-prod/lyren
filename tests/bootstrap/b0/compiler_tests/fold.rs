@@ -3,7 +3,7 @@ use std::sync::OnceLock;
 
 fn optimizer() -> &'static [u8] {
     static PASS: OnceLock<Vec<u8>> = OnceLock::new();
-    PASS.get_or_init(|| compile(include_str!("../fold.lr")))
+    PASS.get_or_init(|| compile(include_str!("../../../../lyren/compiler/opt/fold.lr")))
 }
 
 fn image(records: &[(u8, u32)]) -> Vec<u8> {

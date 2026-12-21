@@ -16,7 +16,7 @@ Solve constraints before defaulting. Unconstrained whole numbers default to arbi
 | `div (-7) 3` and `mod (-7) 3` | −3 and 2. Round the quotient down. |
 | `quot (-7) 3` and `rem (-7) 3` | −2 and −1. Truncate toward zero. |
 | Minimum `i8` divided by −1 | −128 at that width. |
-| `/` on resolved integers | Reject in full Lyren. S0 revision 2 has a distinct unsigned instruction [#64](https://github.com/ubugeeei-prod/lyren/issues/64). |
+| `/` on resolved integers | Reject in full Lyren. [S0 revision 6](s0/) has a distinct unsigned instruction [#64](https://github.com/ubugeeei-prod/lyren/issues/64). |
 | `0.1 + 0.2` | 3/10 at `rational` and 0.30000000000000004 at `f64`. |
 | Fixed-width shift by the width | Reject a known invalid count. Require a bound or a check for dynamic input. |
 

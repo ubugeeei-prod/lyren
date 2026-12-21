@@ -4,9 +4,9 @@ fn backend() -> &'static [u8] {
     static IMAGE: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
     IMAGE.get_or_init(|| {
         compile(concat!(
-            include_str!("lower.lr"),
+            include_str!("../../lyren/compiler/backends/wasm/lower.lr"),
             "\n",
-            include_str!("wasm1.lr")
+            include_str!("../../lyren/compiler/backends/wasm/wasm1.lr")
         ))
     })
 }
@@ -15,9 +15,9 @@ fn wasi_backend() -> &'static [u8] {
     static IMAGE: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
     IMAGE.get_or_init(|| {
         compile(concat!(
-            include_str!("lower.lr"),
+            include_str!("../../lyren/compiler/backends/wasm/lower.lr"),
             "\n",
-            include_str!("wasi1.lr")
+            include_str!("../../lyren/compiler/backends/wasm/wasi1.lr")
         ))
     })
 }
@@ -118,7 +118,7 @@ fn all_instructions_and_leb_boundaries() {
         check_module(&module, n, false);
         check_module(&success(wasi_backend(), &image_for(&ops)), n, true);
     }
-    let tree = compile(include_str!("../c0/core/tree.lr"));
+    let tree = compile(include_str!("../../lyren/compiler/examples/tree.lr"));
     let first = success(backend(), &tree);
     assert_eq!(first, success(backend(), &tree));
     check_module(&first, (tree.len() - 4) / 5, false);

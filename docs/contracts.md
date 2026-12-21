@@ -15,18 +15,20 @@ also violates this contract. The Rust reference must use no_std, without an
 allocator or third-party crates. A kernel ABI is still required on hosted
 targets. Explicit application FFI is a separate opt-in boundary.
 
-The first implemented target is [Linux x86-64 B0](../lyren/bootstrap/b0/).
-Its build checks the linker's inputs, program headers, dynamic dependencies
-and unresolved symbols. Apply the same checks to the [native ELF prototype](../lyren/bootstrap/native/), which lowers validated B0 images directly.
-The host compiler, linker, CI, test harnesses and temporary models have
-separate dependencies. The [native C0 prototype](../lyren/bootstrap/native/) reproduces itself. No stable release exists for C0 or
-later stages. A Wasm module has its own import contract.
+CI checks the link map of the [Rust reference](../tests/bootstrap/b0/) and
+inspects the shipped [Linux x86-64 seed](../lyren/bootstrap/b0/) for
+dynamic dependencies and unresolved symbols. The [native handoff](../lyren/bootstrap/aot/)
+rebuilds the standalone compiler and checker as static ELF executables.
+The [workspace CLI](../lyren/cli/#run-lr) still uses a Rust host, and
+[Darwin binaries](../lyren/compiler/backends/native/darwin_arm64.md)
+link libSystem. [Wasm](../lyren/compiler/backends/wasm/) has its own
+import contract. No stable compiler release exists.
 
 ## Where to look before changing semantics
 
 | Area | Source | Status and boundary |
 | --- | --- | --- |
-| Bootstrap | [Stages](../lyren/bootstrap/), [B0](../lyren/bootstrap/b0/), [S0](../lyren/bootstrap/s0/), [C0](../lyren/bootstrap/c0/) | B0 executes images. S0 revision 2 is the compiler-writing dialect. Check which examples are hand translations. |
+| Bootstrap | [Stages](../lyren/bootstrap/), [B0](../lyren/bootstrap/b0/), [S0](../spec/s0/), [C0](../lyren/bootstrap/c0/core/) | B0 executes images. S0 revision 6 is the compiler-writing dialect. The [early probes](../tests/bootstrap/c0/) preserve hand translations. |
 | Binding, application, grouping and formatting | pp. 7–13, 25–31, 285; R139–R188 | Shared syntax is a design goal. S0 has one argument per call, explicit types and restricted patterns. |
 | Ownership, allocation, destruction and concurrency | pp. 50–94, 286–289; R001–R025, R061, R069–R095 | No required tracing collector. The S0 invocation arena cannot establish full-language borrow safety. |
 | Inference, effects and proofs | pp. 32–49, 95–101, 117–125; R026–R068; [core](../spec/core.lr), [contracts](../spec/contracts.lr) | Draft fragments. Proof checking, higher-dimensional composition and resource-preserving transport remain incomplete. |
@@ -36,8 +38,8 @@ later stages. A Wasm module has its own import contract.
 
 ## Differences to keep visible
 
-- S0 revision 2 accepts unsigned integer slash and traps on division by
-  zero. [decimal.lr](../lyren/bootstrap/c0/decimal.lr) uses this operation.
+- S0 revision 6 accepts unsigned integer slash and traps on division by
+  zero. [decimal.lr](../tests/bootstrap/c0/decimal.lr) uses this operation.
   Full-language [R127](../spec/index.json) rejects slash on resolved
   integers. Treat S0 slash as an explicit dialect exception until a versioned
   migration to an integer quotient is specified. Do not infer general

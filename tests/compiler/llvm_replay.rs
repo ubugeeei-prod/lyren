@@ -1,7 +1,7 @@
 //! Run from the repository root. Clang is an optional external consumer.
-#[path = "../b0/image.rs"]
+#[path = "../../lyren/compiler/b0/image.rs"]
 mod image;
-#[path = "../b0/machine.rs"]
+#[path = "../../lyren/compiler/b0/machine.rs"]
 mod machine;
 
 use std::{
@@ -11,8 +11,8 @@ use std::{
     process::{Command, Stdio},
 };
 
-const C0: &[u8] = include_bytes!("../c0/core/compiler.b0");
-const LOWER: &[u8] = include_bytes!("lower.lr");
+const C0: &[u8] = include_bytes!("../../lyren/bootstrap/c0/core/compiler.b0");
+const LOWER: &[u8] = include_bytes!("../../lyren/compiler/backends/llvm/lower.lr");
 const FUEL: u64 = 5_000_000_000;
 
 fn image(records: &[(u8, u32)]) -> Vec<u8> {
@@ -58,7 +58,7 @@ impl Consumer {
             }
             Err(e) => panic!("{e}"),
         }
-        let parent = PathBuf::from("lyren/bootstrap/llvm/.out");
+        let parent = PathBuf::from("lyren/compiler/backends/llvm/.out");
         fs::create_dir_all(&parent).unwrap();
         let dir = parent.join(format!(
             "run-{}-{}",
@@ -197,7 +197,7 @@ fn compare() {
     ] {
         check(&image(&trap), b"", None);
     }
-    let example = success(C0, include_bytes!("../c0/core/example.lr"));
+    let example = success(C0, include_bytes!("../../lyren/compiler/examples/example.lr"));
     check(&example, b"", Some(b"A\n"));
     assert!(success(&lower, &example) == success(&lower, &example));
 }

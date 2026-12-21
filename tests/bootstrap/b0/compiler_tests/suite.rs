@@ -1,13 +1,13 @@
 use super::*;
-const EXAMPLE: &str = include_str!("../../../../tests/example-suite.lr");
+const EXAMPLE: &str = include_str!("../../../example-suite.lr");
 
 #[test]
 fn suite_contract() {
-    let reader = compile(include_str!("../../../tooling/suite.lr"));
+    let reader = compile(include_str!("../../../../lyren/tooling/suite.lr"));
     let lower = |text: &str| {
         format!(
             "{}\n{}",
-            include_str!("../../../tooling/test_runtime.lr"),
+            include_str!("../../../../lyren/tooling/test_runtime.lr"),
             String::from_utf8(success(&reader, text.as_bytes())).unwrap()
         )
     };

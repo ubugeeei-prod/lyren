@@ -6,14 +6,13 @@ standard input and writes a WebAssembly binary. Check the process status
 before using the output. The reader validates all records before emission,
 including unreachable instructions. The limit is 65,536 instructions.
 
-With the Linux seed available at /tmp/b0, run the following commands in
-order from this directory. Check each command before continuing.
+On Linux x86-64, run these commands from `lyren/compiler/backends/wasm`. Check each command before continuing.
 
 ```
 { cat lower.lr; echo; cat wasm1.lr; } > /tmp/lower.lr
-/tmp/b0 ../c0/core/compiler.b0 5000000000 < /tmp/lower.lr > /tmp/lower.b0
-/tmp/b0 ../c0/core/compiler.b0 5000000000 < ../c0/core/tree.lr > /tmp/tree.b0
-/tmp/b0 /tmp/lower.b0 5000000000 < /tmp/tree.b0 > /tmp/tree.wasm
+../../../bootstrap/b0/b0-linux-x86_64 ../../../bootstrap/c0/core/compiler.b0 5000000000 < /tmp/lower.lr > /tmp/lower.b0
+../../../bootstrap/b0/b0-linux-x86_64 ../../../bootstrap/c0/core/compiler.b0 5000000000 < ../../examples/tree.lr > /tmp/tree.b0
+../../../bootstrap/b0/b0-linux-x86_64 /tmp/lower.b0 5000000000 < /tmp/tree.b0 > /tmp/tree.wasm
 ```
 
 ## WebAssembly 1.0 host contract
@@ -60,10 +59,10 @@ The initial 17-page memory holds 1 MiB of user bytes followed by
 two stacks of 4,096 words. WASI commands permit growth up to 32 pages for the component adapter. B0 access remains bounded to the first MiB. The budget is five billion B0 instructions.
 Host I/O wait time is outside the budget.
 
-The Rust bootstrap tests under compiler_tests::wasm exercise binary
+The [Wasm tests](../../../../tests/compiler/wasm_tests.rs) under `compiler_tests::wasm` exercise binary
 framing, LEB boundaries, the Preview 1 bindings, the signed address bound and pre-emission
 rejection. Include ignored tests to cover the maximum table size.
-For an engine-level check, lower compiler.b0, run that module with
-compiler.lr, LF and b0_entry.lr as input, and compare the output bytes
-to compiler.b0. Use an engine supporting at least 65,547 defined and
+For an engine-level check, use the [C0 core](../../../bootstrap/c0/core/) files.
+Lower `compiler.b0`, run that module with `compiler.lr`, LF and `b0_entry.lr`
+as input, and compare the output bytes to `compiler.b0`. Use an engine supporting at least 65,547 defined and
 imported functions when testing the largest valid B0 image.

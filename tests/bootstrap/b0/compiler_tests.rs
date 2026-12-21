@@ -4,11 +4,11 @@ use crate::{
     machine::{execute, Trap},
 };
 
-const COMPILER: &[u8] = include_bytes!("../c0/core/compiler.b0");
+const COMPILER: &[u8] = include_bytes!("../../../lyren/bootstrap/c0/core/compiler.b0");
 const SOURCE: &[u8] = concat!(
-    include_str!("../c0/core/compiler.lr"),
+    include_str!("../../../lyren/bootstrap/c0/core/compiler.lr"),
     "\n",
-    include_str!("../c0/core/b0_entry.lr")
+    include_str!("../../../lyren/bootstrap/c0/core/b0_entry.lr")
 )
 .as_bytes();
 const FUEL: u64 = 5_000_000_000;
@@ -151,7 +151,7 @@ fn compile_the_original_lyren_probes() {
 
 #[test]
 fn named_sums_and_nested_arms() {
-    let examples = compile(include_str!("../s0/examples.lr"));
+    let examples = compile(include_str!("../../../spec/s0/examples.lr"));
     assert_eq!(success(&examples, b""), b"A");
     let program = compile(
         "
@@ -265,7 +265,7 @@ fn layouts_do_not_establish_type_equality() {
 
 #[test]
 fn recursive_payloads_preserve_siblings_and_aliases() {
-    let tree = compile(include_str!("../c0/core/tree.lr"));
+    let tree = compile(include_str!("../../../lyren/compiler/examples/tree.lr"));
     assert_eq!(success(&tree, b""), b"A");
     let mutually_recursive = compile(
         "
@@ -316,7 +316,7 @@ fn payload_arena_exact_boundary() {
 
 #[test]
 fn layout_keeps_top_level_spacing_and_vertical_constructors() {
-    let formatter = compile(include_str!("../../tooling/layout.lr"));
+    let formatter = compile(include_str!("../../../lyren/tooling/layout.lr"));
     let apply = |src: &[u8]| success(&formatter, src);
     let short = "// author's match with | stays\nlet main : u32 -> u32 =\n  | _ -> match true with | true -> size (bytes \"with | \\\"x\") | false -> match false with | true -> 1 | false -> 2\n";
     let vertical = "// author's match with | stays\nlet main : u32 -> u32 =\n  | _ -> match true with\n    | true -> size (bytes \"with | \\\"x\")\n    | false -> match false with\n      | true -> 1\n      | false -> 2\n";
@@ -347,8 +347,8 @@ fn layout_keeps_top_level_spacing_and_vertical_constructors() {
     }
     for example in [
         SOURCE,
-        include_bytes!("../c0/core/tree.lr"),
-        include_bytes!("../../tooling/layout.lr"),
+        include_bytes!("../../../lyren/compiler/examples/tree.lr"),
+        include_bytes!("../../../lyren/tooling/layout.lr"),
     ] {
         assert!(apply(example) == example);
     }
@@ -430,9 +430,9 @@ fn shared_bytes_survive_scope_and_only_accesses_are_checked() {
 #[test]
 fn fragments_check_without_executing_an_entry_point() {
     let checker = compile(concat!(
-        include_str!("../c0/core/compiler.lr"),
+        include_str!("../../../lyren/bootstrap/c0/core/compiler.lr"),
         "\n",
-        include_str!("../c0/core/check_entry.lr"),
+        include_str!("../../../lyren/compiler/check_entry.lr"),
     ));
     for valid in [
         include_str!("../c0/digit.lr"),
@@ -474,7 +474,7 @@ fn diagnostics_use_source_byte_offsets_even_at_eof() {
 
 #[test]
 fn finite_reference() {
-    let source = include_str!("../../../tests/reference.lr");
+    let source = include_str!("../../reference.lr");
     let reference = compile(source);
     assert_eq!(success(&reference, b""), b"62\n65536\n10000\n36\n");
     // The exhaustive addition check must detect a change outside the leaf set.
@@ -516,7 +516,7 @@ let main : u32 -> u32 =
     }
 }
 
-const MODEL: &str = include_str!("../../tooling/model.lr");
+const MODEL: &str = include_str!("../../../lyren/tooling/model.lr");
 
 #[test]
 fn model_reader() {
@@ -534,11 +534,11 @@ let main : u32 -> u32 =
 "#
     ));
     assert_eq!(
-        success(&image, include_bytes!("../../../tests/compat.jsonl")),
+        success(&image, include_bytes!("../../compat.jsonl")),
         [46; 40]
     );
     assert_eq!(
-        success(&image, include_bytes!("../../../tests/edits.jsonl")),
+        success(&image, include_bytes!("../../edits.jsonl")),
         [46; 37]
     );
     assert_eq!(
@@ -574,10 +574,10 @@ let main : u32 -> u32 =
 fn compatibility_policy() {
     let image = compile(&format!(
         "{MODEL}\n{}",
-        include_str!("../../../tests/compat.lr")
+        include_str!("../../compat.lr")
     ));
-    let baseline = include_str!("../../../tests/contract.jsonl");
-    let cases = include_str!("../../../tests/compat.jsonl");
+    let baseline = include_str!("../../contract.jsonl");
+    let cases = include_str!("../../compat.jsonl");
     let input = format!("{baseline}{cases}");
     assert_eq!(
         success(&image, input.as_bytes()),
@@ -602,11 +602,11 @@ mod workspace;
 fn build_policy() {
     let image = compile(&format!(
         "{MODEL}\n{}",
-        include_str!("../../../tests/build_model.lr")
+        include_str!("../../build_model.lr")
     ));
-    let defaults = include_str!("../../../tests/build-defaults.jsonl");
-    let rows = include_str!("../../../tests/edits.jsonl");
-    let expected = include_bytes!("../../../tests/build-trace.txt");
+    let defaults = include_str!("../../build-defaults.jsonl");
+    let rows = include_str!("../../edits.jsonl");
+    let expected = include_bytes!("../../build-trace.txt");
     let actual = success(&image, format!("{defaults}{rows}").as_bytes());
     assert_eq!(
         std::str::from_utf8(&actual).unwrap(),
@@ -701,7 +701,7 @@ let main : u32 -> u32 =
 
 #[test]
 fn lint_positions_and_boundaries() {
-    let src = include_str!("../../tooling/lint.lr");
+    let src = include_str!("../../../lyren/tooling/lint.lr");
     let image = compile(src);
     let lint = |text: &str| String::from_utf8(success(&image, text.as_bytes())).unwrap();
     assert_eq!(lint(src), "");
@@ -749,7 +749,7 @@ fn maintained_sources_pass_lyren_lint() {
         .ancestors()
         .find(|p| p.join("lyren/tooling/lint.lr").is_file())
         .unwrap();
-    let image = compile(include_str!("../../tooling/lint.lr"));
+    let image = compile(include_str!("../../../lyren/tooling/lint.lr"));
     visit(root, &image, false);
     for dir in ["lyren", "plectra", ".x"] {
         visit(&root.join(dir), &image, true);
@@ -793,9 +793,9 @@ let hidden : u32 -> u32 =
 #[test]
 fn library_shakes_from_exported_functions_only() {
     let driver = compile(concat!(
-        include_str!("../c0/core/compiler.lr"),
+        include_str!("../../../lyren/bootstrap/c0/core/compiler.lr"),
         "\n",
-        include_str!("../c0/core/library_entry.lr")
+        include_str!("../../../lyren/compiler/library_entry.lr")
     ));
     let source = "
 let main : u32 -> u32 = | _ -> write 99
@@ -847,7 +847,7 @@ let right : u32 -> u32 = | x -> write (shared (shared x))";
 mod suite;
 mod types;
 
-#[path = "../wasm/tests.rs"]
+#[path = "../../compiler/wasm_tests.rs"]
 mod wasm;
 
 #[test]
