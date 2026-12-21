@@ -172,10 +172,33 @@ let check_unit : (u32, u32, u32) -> u32 =
       check_reply (path, source, host (43, exe, source, 0))
     )
 
-let check_source : u32 -> u32 =
-  | path -> match is (basename path, bytes ".config.lr") with
-    | true -> analyze (bytes "config", path, file path)
-    | false -> check_unit (host (42, 0, 0, 0), path, file path)
+// The shared Lyren filter returns S only before any checking. A failed
+// dependent check is terminal, including in a native S0 package.
+let check_source :=
+  | (path : u32, mode : bytes) : u32 -> (
+    let source := file path;
+    match is (basename path, bytes ".config.lr") with
+      | true -> analyze (bytes "config", path, source)
+      | false -> (
+        let request := append (literal mode, source);
+        let reply := invoke (bytes "lsp_render", request, path, source);
+        match true with
+          | _ when is (reply, bytes "D") -> 0
+          | _ when is (reply, bytes "S") -> check_unit (host (42, 0, 0, 0), path, source)
+          | _ -> fail (bytes "Invalid checker response.")
+      )
+  )
+
+let source_types :=
+  | (path : u32) : u32 -> (
+    let source := file path;
+    let request := append (literal (bytes "T"), source);
+    let reply := invoke (bytes "lsp_render", request, path, source);
+    match true with
+      | _ when is (reply, bytes "S") -> out (analyze (bytes "types", path, source))
+      | _ when (host (22, reply, 0, 0)) == 68 -> out (slice (reply, 1, length reply))
+      | _ -> fail (bytes "Invalid type query response.")
+  )
 
 let workspace : (u32, u32, u32) -> u32 =
   | (cmd, target, first) -> (
@@ -285,9 +308,9 @@ let dispatch : (u32, u32) -> u32 =
       | true -> check_dependent (option 3)
       | false -> (
         let valid = ensure ((option 3) == 0, bytes "Expected lr check [--dependent] FILE.");
-        check_source path
+        check_source (path, bytes "A")
       )
-    | _ when is (cmd, bytes "types") -> out (analyze (bytes "types", path, file path))
+    | _ when is (cmd, bytes "types") -> source_types path
     | _ when is (cmd, bytes "exec") -> (
       let program = analyze (bytes "c0", path, file path);
       out (eval (program, host (18, 0, 0, 0)))
@@ -325,5 +348,8 @@ let check_dependent : u32 -> u32 =
   | path -> (
     let present = ensure (0 < path, bytes "Expected a source file after --dependent.");
     let complete = ensure ((option 4) == 0, bytes "Expected lr check --dependent FILE.");
-    analyze (bytes "dependent", path, file path)
+    let ordinary = match is (basename path, bytes ".config.lr") with
+      | true -> fail (bytes "Use lr check .config.lr for a workspace manifest.")
+      | false -> 0;
+    check_source (path, bytes "D")
   )

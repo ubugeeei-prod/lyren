@@ -28,16 +28,7 @@ let compiler : u32 -> (bytes, bytes) =
     | 26 -> (bytes "Unknown export", bytes "Export an explicitly declared function.")
     | 27 -> (bytes "Unsupported definition", bytes "Use a literal, a type or a typed clause such as | (x : u32) -> x.")
     | 28 -> (bytes "Result type unavailable", bytes "Move the callee earlier or declare its result, for example | (n : u32) : u32 -> n.")
-    | 30 -> (bytes "Invalid token", bytes "Check the source bytes and decimal literals.")
-    | 31 -> (bytes "Expected a dependent declaration or expression", bytes "Use let id := | (a : type 0) (x : a) -> x.")
-    | 32 -> (bytes "Unknown name", bytes "Check the spelling and declare the name before using it.")
-    | 33 -> (bytes "Duplicate name", bytes "Give each binder in this group a unique name.")
-    | 34 -> (bytes "Invalid universe level", bytes "Use a level literal or a declared level parameter before the ordinary inputs.")
-    | 35 -> (bytes "Expected a type", bytes "Use a term whose type is a universe, for example u32 or type 0.")
-    | 36 -> (bytes "Too many arguments", bytes "Check which inputs remain after partial application.")
-    | 37 -> (bytes "Argument type mismatch", bytes "Check the argument against the domain after substituting earlier inputs.")
-    | 38 -> (bytes "Declared result mismatch", bytes "Check the body against its result type. The universe of type u is type (u + 1).")
-    | 39 -> (bytes "Dependent checker capacity exceeded", bytes "Reduce nesting or input size. This is a checker limit.")
+    | _ when (n - 30) < 10 -> dependent_advice n
     | _ -> (bytes "Compilation failed", bytes "Check this declaration.")
 
 let config : u32 -> (bytes, bytes) =
@@ -151,6 +142,22 @@ let severity : u32 -> bytes =
     | 76 -> bytes "warning"
     | _ -> bytes "error"
 
+// Only E37/E38 can carry an expected/actual suffix. Keep all other
+// diagnostics and their JSON schema unchanged.
+let extra :=
+  | (b : bytes, i : u32, at : u32) : (u32, u32) -> (
+    let n := number (b, i + 1, 0);
+    let end := word (b, 9);
+    match true with
+      | _ when (get (b, i)) == 69 -> match (n - 37) < 2 with
+        | true -> (
+          let start := find (b, at + 1, end, 32);
+          (start, end - start)
+        )
+        | false -> (end, 0)
+      | _ -> (end, 0)
+  )
+
 let human : (bytes, u32, u32, u32, u32, u32, u32, u32, bytes, bytes) -> u32 =
   | (b, i, at, line, col, first, end, caret, title, hint) -> (
     let path = terminal (b, 16, word (b, 1));
@@ -164,6 +171,8 @@ let human : (bytes, u32, u32, u32, u32, u32, u32, u32, bytes, bytes) -> u32 =
     let code = send (b, i, at - i);
     let close = emit (bytes "] ");
     let msg = emit title;
+    let (pos, n) = extra (b, i, at);
+    let more = terminal (b, pos, n);
     let gutter = emit (bytes "\n  | ");
     let src = snippet (b, first, end, false);
     let guide = emit (bytes "\n  | ");
@@ -188,7 +197,17 @@ let json_line : (bytes, u32, u32, u32, u32, u32, u32, u32, bytes, bytes) -> u32 
     let g = emit (bytes ",\"offset\":");
     let offset = decimal ((first + caret) - 132000);
     let h = emit (bytes ",\"message\":");
-    let msg = quote (title, 0, size title);
+    let open = write 34;
+    let msg = escaped (title, 0, size title);
+    let (pos, n) = extra (b, i, at);
+    let more = escaped (b, pos, n);
+    let close = write 34;
+    let detail = match ((number (b, i + 1, 0)) - 30) < 10 with
+      | true -> (
+        let label = emit (bytes ",\"hint\":");
+        quote (hint, 0, size hint)
+      )
+      | false -> 0;
     emit (bytes "}\n")
   )
 
@@ -313,6 +332,7 @@ let main : u32 -> u32 =
     let src = save (b, 5, n);
     let m = packet (b, 200000, 32768);
     let end = 200000 + m;
+    let limit = save (b, 9, end);
     let start = last_line (b, end);
     let pos = match start == 200000 with
       | true -> start + 5

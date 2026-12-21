@@ -4,24 +4,49 @@ From the repository root, use the checker directly or build its standalone
 entry point. These commands require a driver packed from this revision.
 
 ```
-lr check --dependent tests/dependent/identity.lr
+lr check tests/dependent/identity.lr
 lr --ai check --dependent tests/dependent/substitution.lr
 lr build //compiler:dependent
 ```
 
 The first two commands check a file without executing it. The third builds
-the checker itself. It reads source bytes on stdin. The CLI and the build
-target use the same three sources in the same order.
+a standalone checker reading stdin. The CLI and LSP share its first two
+sources through the [editor filter](../../lsp/render.lr).
 
 1. [syntax.lr](syntax.lr) contains the lexer, parser, arena and natural numbers.
 2. [check.lr](check.lr) handles binding, conversion, substitution and checking.
-3. [main.lr](main.lr) provides the entry point.
+3. [main.lr](main.lr) provides the standalone entry point.
 
 The checker accepts a source fragment without an entry point. It checks all
 declarations in order and never runs the input. Success is silent. On the
-first error it writes `E<code>@<offset>\n` and calls `write 256` to trap.
+first error the standalone entry writes `E<code>@<offset>\n` and calls `write 256` to trap.
 Offsets count bytes from zero in the original input. The CLI renders the diagnostic with a source location on stderr.
 Add `--ai` before `check` for one JSON object per diagnostic.
+
+## Selecting a grammar
+
+Ordinary `lr check`, `lr types` and editor snapshots use the same
+[token scan](../../lsp/common.lr). The scan skips line comments, escaped
+quoted bytes and whitespace. It recognizes a ranked `type`, a `: level`
+annotation or `forall (`. S0 declarations can bind these names, including
+forward references. For example, `let level := u32` keeps `: level` an
+S0 annotation and a function called `type` can still take a number.
+A ranked annotation such as `: type 0` selects dependent checking even in
+mixed input. See [S0 names](../../../tests/dependent/s0_names.lr).
+
+Unmarked fragments keep S0 semantics. Use `--dependent` to check one
+explicitly as a dependent fragment. The choice applies to the entire
+unit and a rejection ends the check. The two fragments do not combine
+S0 arithmetic or execution with dependent terms. A file named
+`.config.lr` uses the manifest reader.
+
+`lr types` and hover publish occurrences only after every declaration
+checks. The [proof example](../../../tests/dependent/proof.lr) instantiates
+a polymorphic identity at `p n`. Changing the index of the witness
+[breaks the result](../../../tests/dependent/reject/proof.lr). A separate
+[negative example](../../../tests/dependent/reject/result.lr) checks the
+outer signature even when the body satisfies its local annotation.
+These are ordinary terms. There is no tactic engine or path primitive.
 
 ## Grammar
 
@@ -109,13 +134,17 @@ for an arbitrary `p`, even though this call specializes `p` to `family`.
 | 38 | Declared type or result mismatch |
 | 39 | Source, arena or recursion depth limit |
 
-The [examples](../../../tests/dependent/) run through the [CLI tests](../../cli/diagnostics_tests.rs)
-in CI. They cover specialization, variable capture, types returned by
+The [CLI tests](../../cli/diagnostics_tests.rs) cover the original
+[examples](../../../tests/dependent/). The [packed replay](../../cli/tests/check.lr)
+also drives ordinary checks, native packages and incremental LSP edits. They cover specialization, variable capture, types returned by
 functions, symbolic universes and numeric levels beyond a machine word.
 The tests also reject the same invalid terms in human and JSON modes.
 
-The maximum source size is 65,535 bytes. The 960,000-byte arena holds
-up to 44,720 records after the header and source buffer. Parsing,
+The maximum source size is 65,535 bytes. The 964,096-byte arena holds
+up to 44,720 records after the header and source buffer, followed by
+1,024 buckets for global names. Hash collisions compare the full spelling.
+Display uses ellipses for large terms, long names and long numerals.
+Conversion retains the full values. Parsing,
 checking and conversion share a depth guard of 40 nested operations.
 Value literals must fit u32. Universe levels have no fixed numerical
 ceiling. Offsets below one billion are immediate. Larger offsets use

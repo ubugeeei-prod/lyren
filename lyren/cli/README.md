@@ -198,20 +198,22 @@ export. The llvm_ir profile emits textual IR without invoking LLVM.
 ## Check type families
 
 ```
-lr check --dependent tests/dependent/identity.lr
-lr --ai check --dependent tests/dependent/levels.lr
+lr check tests/dependent/identity.lr
+lr types tests/dependent/proof.lr
+lr --ai check tests/dependent/reject/argument.lr
 ```
 
-This opt-in [Lyren checker](../compiler/dependent/) checks explicit
-binders, dependent applications and non-cumulative universes. It has its
-own input fragment and does not run user programs. Plain `lr check`
-continues to check S0 programs or workspace manifests.
+The last command reports E37 at the argument `false`. The CLI and LSP
+[select a grammar](../compiler/dependent/#selecting-a-grammar) before
+checking. Use `lr check --dependent FILE` to force dependent checking of a
+fragment without a marker. Use plain `lr check .config.lr` for manifests.
+Neither source checker executes the file. Build and execution still use S0.
 
 ## Package lr with a native checker
 
 On Darwin arm64 or Linux x86-64, a packager can opt into a native child
-process for `lr check FILE` and `lr --ai check FILE`. Only regular source
-checks use it. The CLI, diagnostic renderer, `.config.lr` checks, `types`,
+process for `lr check FILE` and `lr --ai check FILE`. Only S0 source
+checks use it. Dependent checks stay in the packed Lyren filter. The CLI, diagnostic renderer, `.config.lr` checks, `types`,
 LSP and workspace commands keep their existing execution paths. The
 ordinary bootstrap and packed builds require no companion executable.
 
@@ -650,7 +652,8 @@ diagnostic on stderr. The exit status records failure in both modes.
 Program bytes, formatted source, task plans and help stay on stdout.
 
 Located records carry severity, code, path, line, column, offset and message.
-The byte offset is zero-based. Excerpts
+Dependent diagnostics also carry a hint. E37 and E38 include the expected
+and inferred types in the message. The byte offset is zero-based. Excerpts
 show up to 144 bytes and use a question mark for non-ASCII input.
 For E19 the caret points at the unresolved identifier, even when the
 compiler reports the next token. Lint displays up to 200 findings per file

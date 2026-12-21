@@ -33,12 +33,100 @@ let broken_package : (u32, u32, bytes) -> u32 =
     ensure (contains (detail, 0, reason), bytes "Wrong package error.")
   )
 
+let frame_digits :=
+  | (n : u32) : u32 -> (
+    let prefix := match n < 10 with
+      | true -> 0
+      | false -> frame_digits (n / 10);
+    let digit := alloc 1;
+    let stored := put (digit, 0, 48 + (n % 10));
+    append (prefix, literal digit)
+  )
+
+let lsp_frame :=
+  | (body : bytes) : u32 -> (
+    let prefix := literal (bytes "Content-Length: ");
+    let separator := literal (bytes "\r\n\r\n");
+    let header := cat (prefix, frame_digits (size body), separator);
+    append (header, literal body)
+  )
+
+let editor_checks :=
+  | (dir : u32, driver : u32) : u32 -> (
+    let init := lsp_frame (bytes "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}");
+    let open := lsp_frame (bytes "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"x.lr\",\"version\":1,\"text\":\"let id := | (a : type 0) (x : a) -> x\\n\\nlet result := id u32 1\"}}}");
+    let hover := lsp_frame (bytes "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":\"x.lr\"},\"position\":{\"line\":2,\"character\":4}}}");
+    let edit := lsp_frame (bytes "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didChange\",\"params\":{\"textDocument\":{\"uri\":\"x.lr\",\"version\":2},\"contentChanges\":[{\"range\":{\"start\":{\"line\":2,\"character\":21},\"end\":{\"line\":2,\"character\":22}},\"text\":\"true\"}]}}");
+    let recover := lsp_frame (bytes "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didChange\",\"params\":{\"textDocument\":{\"uri\":\"x.lr\",\"version\":3},\"contentChanges\":[{\"text\":\"let type := | (level : u32) -> level + 1\"}]}}");
+    let start := cat (init, open, hover);
+    let input := join (dir, literal (bytes "editor.in"));
+    let saved := save (input, append (start, cat (edit, hover, recover)));
+    let status := host (40, append (driver, literal (bytes "\tlsp")), input, dir);
+    let ok := ensure (status == 0, bytes "Editor session failed.");
+    let data := buffer (stream 1);
+    let clean := ensure (contains (data, 0, bytes "\"version\":1,\"diagnostics\":[]"), bytes "Rejected dependent source.");
+    let fact := ensure (contains (data, 0, bytes "\"value\":\"result : u32\""), bytes "Missing dependent hover.");
+    let error := ensure (contains (data, 0, bytes "\"code\":\"E37\""), bytes "Missing dependent diagnostic.");
+    let detail := ensure (contains (data, 0, bytes "Expected u32, found bool."), bytes "Missing mismatch detail.");
+    let stale := ensure (contains (data, 0, bytes "\"id\":2,\"result\":null"), bytes "Stale hover.");
+    ensure (contains (data, 0, bytes "\"version\":3,\"diagnostics\":[]"), bytes "Did not recover to S0.")
+  )
+
+let expect_error :=
+  | (dir : u32, args : bytes, code : bytes, detail : bytes) : u32 -> (
+    let status := host (40, lr args, 0, dir);
+    let failed := ensure (status == 1, bytes "Invalid input was accepted.");
+    let empty := ensure ((length (stream 1)) == 0, bytes "Partial output from failed analysis.");
+    let data := buffer (stream 2);
+    let reason := ensure (contains (data, 0, code), bytes "Wrong diagnostic code.");
+    ensure (contains (data, 0, detail), bytes "Missing diagnostic detail.")
+  )
+
+let dialect_errors :=
+  | (dir : u32) : u32 -> (
+    let suite := expect_error (dir, bytes "--ai\ttest\tsuite.lr", bytes "\"code\":\"T1\"", bytes "Invalid test suite");
+    let human := expect_error (dir, bytes "check\tbad-proof.lr", bytes "error[E38]", bytes "Expected (p 1), found (p 0).");
+    let json := expect_error (dir, bytes "--ai\tcheck\tbad-proof.lr", bytes "\"code\":\"E38\"", bytes "\"hint\":");
+    let facts := expect_error (dir, bytes "types\tbad-proof.lr", bytes "error[E38]", bytes "Expected (p 1), found (p 0).");
+    let mixed := literal (bytes "let id := | (a : type 0) (x : a) -> x\n\nlet n := id u32 true\n\nlet main := | (_ : u32) -> write 65");
+    let saved := save (join (dir, literal (bytes "mixed.lr")), mixed);
+    expect_error (dir, bytes "--ai\tcheck\tmixed.lr", bytes "\"code\":\"E37\"", bytes "Expected u32, found bool.")
+  )
+
+let dialect_checks :=
+  | (dir : u32, native : u32) : u32 -> (
+    let proof := bytes "let id : forall (a : type 0) -> a -> a := | (t : type 0) (x : t) : t -> x";
+    let yes := check_case (dir, native, bytes "proof.lr", proof, 0);
+    let bad := bytes "let f := | (p : u32 -> type 0) (x : p 0) : p 1 -> x";
+    let no := check_case (dir, native, bytes "bad-proof.lr", bad, 1);
+    let names := bytes "let level := u32\n\nlet type := | (x : level) -> x + 1\n\nlet f := | (_ : level) -> type 0";
+    let old := check_case (dir, native, bytes "names.lr", names, 0);
+    let comment := bytes "// (a : type 0)\nlet f := | (type x : u32) -> type + x";
+    let arg_name := bytes "let add := | (a b : u32) -> a + b\n\nlet f := | (type : u32) (x : u32) -> add type x";
+    let arg_case := check_case (dir, native, bytes "arg.lr", arg_name, 0);
+    let group := check_case (dir, native, bytes "group.lr", comment, 0);
+    let literal_case := bytes "let f := | (_ : u32) -> bytes \"\\\" : level type 0 forall (\"";
+    let quoted := check_case (dir, native, bytes "quoted.lr", literal_case, 0);
+    let strict := check_pair (dir, native, literal (bytes "\tcheck\t--dependent\tnames.lr"), 1);
+    let forced := check_pair (dir, native, literal (bytes "\tcheck\t--dependent\tproof.lr"), 0);
+    let suite := save (join (dir, literal (bytes "suite.lr")), literal (bytes "env.test (\n"));
+    let absolute := join (dir, literal (bytes "suite.lr"));
+    let args := append (literal (bytes "\t--ai\ttest\t"), absolute);
+    let invalid := check_pair (dir, native, args, 1);
+    let status := host (40, append (native, args), 0, dir);
+    let diagnostic_text := buffer (stream 2);
+    let located := ensure (contains (diagnostic_text, 0, bytes "\"code\":\"T1\""), bytes "Absolute path lost its suite error.");
+    let errors := dialect_errors dir;
+    editor_checks (dir, native)
+  )
+
 let check_tests : (u32, u32) -> u32 =
   | (dir, native) -> (
     let supplied = ensure (0 < native, bytes "Expected a packaged native lr.");
     let exact = ensure ((arg 5) == 0, bytes "Unexpected extra driver argument.");
     let sibling = join (host (10, native, 0, 0), literal (bytes "lyren-check"));
     let decoy = host (8, join (dir, literal (bytes "lyren-check")), file sibling, 1);
+    let dialects = dialect_checks (dir, native);
     let ok = check_case (dir, native, bytes "ok.lr", bytes "let main : u32 -> u32 = | _ -> write 256", 0);
     let fragment = check_case (dir, native, bytes "fragment.lr", bytes "let id : u32 -> u32 = | x -> x", 0);
     let bad = check_case (dir, native, bytes "bad.lr", bytes "let main : u32 -> u32 = | _ -> false", 1);
@@ -52,6 +140,7 @@ let check_tests : (u32, u32) -> u32 =
     let driver = host (8, copy, file native, 1);
     let missing = broken_package (dir, copy, bytes "Missing or untrusted");
     let bypass = check_pair (dir, copy, literal (bytes "\tcheck\t.config.lr"), 1);
+    let independent = check_pair (dir, copy, literal (bytes "\tcheck\tproof.lr"), 0);
     let wrong = host (8, join (dir, literal (bytes "broken/lyren-check")), file (arg 1), 1);
     broken_package (dir, copy, bytes "does not match")
   )

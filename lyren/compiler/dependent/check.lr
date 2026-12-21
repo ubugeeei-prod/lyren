@@ -5,6 +5,13 @@
 let fresh :=
   | (b : bytes) : u32 -> node (b, 1, 0, 0, 0, 0)
 
+// Attach a type only to a parsed name. Neutral identities retain the
+// original binder spelling in their third field through substitution.
+let remember :=
+  | (b : bytes, id : u32, ty : u32) : u32 -> match id with
+    | 0 -> 0
+    | _ -> store32 (b, id + 12, ty)
+
 let typed :=
   | (b : bytes, value : u32, ty : u32) : u32 -> node (b, 19, 0, value, ty, 0)
 
@@ -14,12 +21,31 @@ let lookup :=
     | _ when same_name (b, first (b, env), id) -> second (b, env)
     | _ -> lookup (b, third (b, env), stop, id)
 
+// Locals form a short lexical chain. Globals never leave scope and can
+// share a bucket without losing declaration order or spelling checks.
+let bucket :=
+  | (b : bytes, id : u32) : u32 -> (
+    let index := (third (b, id)) % 1024;
+    960000 + (index * 4)
+  )
+
+let binding_of :=
+  | (b : bytes, env : u32, id : u32) : u32 -> (
+    let local := lookup (b, env, 0, id);
+    match local with
+      | 0 -> lookup (b, load32 (b, bucket (b, id)), 0, id)
+      | _ -> local
+  )
+
 let resolve :=
   | (b : bytes, env : u32, id : u32) : u32 -> (
-    let entry := lookup (b, env, 0, id);
+    let entry := binding_of (b, env, id);
     match entry with
-      | 0 -> reject (32, at_pos (b, id))
-      | _ -> entry
+      | 0 -> reject (b, 32, at_pos (b, id))
+      | _ -> (
+        let fact := remember (b, id, second (b, entry));
+        entry
+      )
   )
 
 let level :=
@@ -43,16 +69,17 @@ let rank_of :=
   | (b : bytes, env : u32, term : u32) : u32 -> (
     let depth := enter b;
     let pos := at_pos (b, term);
-    let result := match word (b, term) with
+    let result := match load32 (b, term) with
+      | _ when failed b -> 0
       | 1 -> (
         let entry := resolve (b, env, term);
-        match word (b, second (b, entry)) with
+        match load32 (b, second (b, entry)) with
           | 4 -> first (b, entry)
-          | _ -> reject (34, pos)
+          | _ -> reject (b, 34, pos)
       )
       | 2 -> level (b, 0, first (b, term))
       | 9 -> shift (b, rank_of (b, env, first (b, term)), second (b, term))
-      | _ -> reject (34, pos);
+      | _ -> reject (b, 34, pos);
     leave (b, result)
   )
 
@@ -62,11 +89,12 @@ let below :=
   | (b : bytes, x : u32, y : u32) : bool -> (
     let depth := enter b;
     let answer := match true with
+      | _ when failed b -> false
       | _ when x == y -> true
-      | _ when (word (b, x)) == 16 -> match below (b, first (b, x), y) with
+      | _ when (load32 (b, x)) == 16 -> match below (b, first (b, x), y) with
         | false -> false
         | true -> below (b, second (b, x), y)
-      | _ when (word (b, y)) == 16 -> match below (b, x, first (b, y)) with
+      | _ when (load32 (b, y)) == 16 -> match below (b, x, first (b, y)) with
         | true -> true
         | false -> below (b, x, second (b, y))
       | _ when (compare_nat (b, second (b, x), second (b, y), 0)) == 2 -> false
@@ -98,12 +126,12 @@ let instance :=
   )
 
 let apply :=
-  | (b : bytes, head : u32, arg : u32) : u32 -> match word (b, head) with
+  | (b : bytes, head : u32, arg : u32) : u32 -> match load32 (b, head) with
     | 12 -> instance (b, head, arg)
     | _ -> node (b, 10, 0, head, arg, 0)
 
 let parameter :=
-  | (b : bytes, key : u32, domain : u32) : u32 -> match word (b, domain) with
+  | (b : bytes, key : u32, domain : u32) : u32 -> match load32 (b, domain) with
     | 4 -> level (b, key, 0)
     | _ -> key
 
@@ -113,15 +141,16 @@ let rebind :=
   | (b : bytes, env : u32, term : u32) : u32 -> (
     let domain := subst (b, env, second (b, term));
     let old := first (b, term);
-    let key := fresh b;
+    let key := node (b, 1, 0, 0, 0, third (b, old));
     let inner := node (b, 25, 0, old, parameter (b, key, domain), env);
-    node (b, word (b, term), 0, key, domain, subst (b, inner, third (b, term)))
+    node (b, load32 (b, term), 0, key, domain, subst (b, inner, third (b, term)))
   )
 
 let subst :=
   | (b : bytes, env : u32, term : u32) : u32 -> (
     let depth := enter b;
-    let result := match word (b, term) with
+    let result := match load32 (b, term) with
+      | _ when failed b -> 0
       | 1 -> (
         let value := replacement (b, env, term);
         match value with
@@ -148,19 +177,20 @@ let subst :=
 
 // Compare two binders by opening both bodies with the same fresh neutral.
 let same_binder :=
-  | (b : bytes, x : u32, y : u32) : bool -> match equal (b, second (b, x), second (b, y)) with
+  | (b : bytes, x : u32, y : u32) : bool -> match convertible (b, second (b, x), second (b, y)) with
     | false -> false
     | true -> (
       let key := fresh b;
-      equal (b, instance (b, x, key), instance (b, y, key))
+      convertible (b, instance (b, x, key), instance (b, y, key))
     )
 
-let equal :=
+let convertible :=
   | (b : bytes, x : u32, y : u32) : bool -> (
     let depth := enter b;
     let answer := match true with
+      | _ when failed b -> false
       | _ when x == y -> true
-      | _ when (word (b, x)) == (word (b, y)) -> match word (b, x) with
+      | _ when (load32 (b, x)) == (load32 (b, y)) -> match load32 (b, x) with
         | 1 -> false
         | 2 -> (compare_nat (b, first (b, x), first (b, y), 0)) == 0
         | 3 -> (
@@ -170,12 +200,12 @@ let equal :=
             | true -> below (b, right, left)
             | false -> false
         )
-        | 10 -> match equal (b, first (b, x), first (b, y)) with
-          | true -> equal (b, second (b, x), second (b, y))
+        | 10 -> match convertible (b, first (b, x), first (b, y)) with
+          | true -> convertible (b, second (b, x), second (b, y))
           | false -> false
         | 11 -> same_binder (b, x, y)
         | 12 -> same_binder (b, x, y)
-        | _ -> (word (b, x)) < 9
+        | _ -> (load32 (b, x)) < 9
       | _ -> false;
     let done := leave (b, 0);
     answer
@@ -185,9 +215,9 @@ let equal :=
 let sort :=
   | (b : bytes, entry : u32, pos : u32) : u32 -> (
     let ty := second (b, entry);
-    match word (b, ty) with
+    match load32 (b, ty) with
       | 3 -> first (b, ty)
-      | _ -> reject (35, pos)
+      | _ -> reject (b, 35, pos)
   )
 
 let annotation :=
@@ -200,19 +230,25 @@ let annotation :=
 let checked :=
   | (b : bytes, env : u32, term : u32, expected : u32, code : u32) : u32 -> (
     let entry := infer (b, env, term);
-    match equal (b, second (b, entry), expected) with
-      | true -> first (b, entry)
-      | false -> reject (code, at_pos (b, term))
+    let actual := second (b, entry);
+    match true with
+      | _ when convertible (b, actual, expected) -> first (b, entry)
+      | _ when failed b -> 0
+      | _ -> (
+        let want := store32 (b, 36, expected);
+        let got := store32 (b, 40, actual);
+        reject (b, code, at_pos (b, term))
+      )
   )
 
 let call :=
   | (b : bytes, env : u32, head : u32, arg : u32) : u32 -> (
     let fn := infer (b, env, head);
     let ty := second (b, fn);
-    let value := match word (b, ty) with
+    let value := match load32 (b, ty) with
       | 17 -> rank_of (b, env, arg)
       | 11 -> checked (b, env, arg, second (b, ty), 37)
-      | _ -> reject (36, at_pos (b, arg));
+      | _ -> reject (b, 36, at_pos (b, arg));
     let result := instance (b, ty, value);
     typed (b, apply (b, first (b, fn), value), result)
   )
@@ -223,7 +259,7 @@ let call :=
 let telescope :=
   | (b : bytes, outer : u32, env : u32, term : u32, prefix : bool, previous : u32, cached : u32) : u32 -> (
     let depth := enter b;
-    let kind := word (b, term);
+    let kind := load32 (b, term);
     let id := first (b, term);
     let input := second (b, term);
     let tail := third (b, term);
@@ -231,23 +267,25 @@ let telescope :=
       | 0 -> 0
       | _ -> match lookup (b, env, outer, id) with
         | 0 -> 0
-        | _ -> reject (33, at_pos (b, id));
-    let schema := (word (b, input)) == 4;
+        | _ -> reject (b, 33, at_pos (b, id));
+    let schema := (load32 (b, input)) == 4;
     let entry := match true with
       | _ when previous == input -> cached
       | _ when schema -> match prefix with
-        | false -> reject (34, at_pos (b, input))
+        | false -> reject (b, 34, at_pos (b, input))
         | true -> typed (b, input, 0)
       | _ -> annotation (b, env, input);
     let domain := first (b, entry);
-    let key := fresh b;
+    let key := node (b, 1, 0, 0, 0, id);
+    let fact := remember (b, id, domain);
     let local := typed (b, parameter (b, key, domain), domain);
     let inner := match id with
       | 0 -> env
       | _ -> node (b, 18, 0, id, local, env);
-    let body := match (word (b, tail)) == kind with
-      | true -> telescope (b, outer, inner, tail, schema, input, entry)
-      | false -> infer (b, inner, tail);
+    let body := match true with
+      | _ when failed b -> 0
+      | _ when (load32 (b, tail)) == kind -> telescope (b, outer, inner, tail, schema, input, entry)
+      | _ -> infer (b, inner, tail);
     let value := node (b, kind, 0, key, domain, first (b, body));
     let ty := match kind with
       | 11 -> (
@@ -260,10 +298,10 @@ let telescope :=
           | true -> 17
           | false -> 11;
         let codomain := second (b, body);
-        let valid := match word (b, codomain) with
+        let valid := match load32 (b, codomain) with
           | 17 -> match schema with
             | true -> 0
-            | false -> reject (34, at_pos (b, tail))
+            | false -> reject (b, 34, at_pos (b, tail))
           | _ -> 0;
         node (b, form, 0, key, domain, codomain)
       );
@@ -274,16 +312,17 @@ let infer :=
   | (b : bytes, env : u32, term : u32) : u32 -> (
     let depth := enter b;
     let pos := at_pos (b, term);
-    let result := match word (b, term) with
+    let result := match load32 (b, term) with
+      | _ when failed b -> 0
       | 1 -> (
         let entry := resolve (b, env, term);
-        match word (b, second (b, entry)) with
-          | 4 -> reject (34, pos)
+        match load32 (b, second (b, entry)) with
+          | 4 -> reject (b, 34, pos)
           | _ -> entry
       )
       | 2 -> match fits_word (b, first (b, term)) with
         | true -> typed (b, term, node (b, 5, pos, 0, 0, 0))
-        | false -> reject (30, pos)
+        | false -> reject (b, 30, pos)
       | 3 -> (
         let rank := rank_of (b, env, first (b, term));
         typed (b, universe (b, rank), universe (b, shift (b, rank, 1)))
@@ -299,14 +338,14 @@ let infer :=
         let ty := first (b, annotation (b, env, first (b, term)));
         typed (b, checked (b, env, second (b, term), ty, 38), ty)
       )
-      | _ -> reject (34, pos);
+      | _ -> reject (b, 34, pos);
     leave (b, result)
   )
 
 let definition :=
   | (b : bytes, env : u32, signature : u32, term : u32) : u32 -> match signature with
     | 0 -> infer (b, env, term)
-    | _ -> match word (b, signature) with
+    | _ -> match load32 (b, signature) with
       | 4 -> typed (b, rank_of (b, env, term), signature)
       | _ -> (
         let ty := first (b, annotation (b, env, signature));
@@ -314,14 +353,16 @@ let definition :=
       )
 
 let declarations :=
-  | (b : bytes, env : u32) : u32 -> match token b with
+  | (b : bytes) : u32 -> match token b with
     | 0 -> 0
     | _ -> (
       let start := expect (b, 20);
       let id := name b;
-      let unique := match lookup (b, env, 0, id) with
+      let slot := bucket (b, id);
+      let chain := load32 (b, slot);
+      let unique := match lookup (b, chain, 0, id) with
         | 0 -> 0
-        | _ -> reject (33, at_pos (b, id));
+        | _ -> reject (b, 33, at_pos (b, id));
       let signature := match token b with
         | 58 -> (
           let colon := advance b;
@@ -332,6 +373,172 @@ let declarations :=
         | 61 -> advance b
         | _ -> expect (b, 22);
       let term := initializer b;
-      let entry := definition (b, env, signature, term);
-      declarations (b, node (b, 18, 0, id, entry, env))
+      let entry := definition (b, 0, signature, term);
+      let fact := remember (b, id, second (b, entry));
+      let bound := store32 (b, slot, node (b, 18, 0, id, entry, chain));
+      declarations b
     )
+
+let check_declarations :=
+  | (b : bytes, n : u32) : u32 -> (
+    let valid := validate_source (b, 0, n);
+    let cursor := store32 (b, 20, 65600);
+    match failed b with
+      | true -> 0
+      | false -> (
+        let next := advance b;
+        declarations b
+      )
+  )
+
+// The editor and CLI share this read-only view of the checked arena.
+// Zero starts iteration. An error or end of input yields no occurrence.
+let next_fact :=
+  | (b : bytes, last : u32) : (u32, u32, u32, u32) -> (
+    let p := match last with
+      | 0 -> 65600
+      | _ -> last + 20;
+    match true with
+      | _ when failed b -> (0, 0, 0, 0)
+      | _ when p == (load32 (b, 20)) -> (0, 0, 0, 0)
+      | _ when (load32 (b, p)) == 1 -> match first (b, p) with
+        | 0 -> next_fact (b, p)
+        | _ -> (p, at_pos (b, p), first (b, p), second (b, p))
+      | _ -> next_fact (b, p)
+  )
+
+// Allocate the vocabulary once per query. Byte literals consume arena
+// space on each evaluation, even when the same type occurs many times.
+let type_symbols :=
+  | (_ : u32) : bytes -> bytes "... + | (forall ( : ) -> type levelu32booltruefalsemax(, "
+
+let print_slice :=
+  | (s : bytes, i : u32, n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (
+      let c := write (get (s, i));
+      print_slice (s, i + 1, n - 1)
+    )
+
+// Render normal forms, never unchecked source annotations. A budget
+// bounds expansion of shared terms. Identifier bytes are plain ASCII.
+let show_id :=
+  | (b : bytes, pool : bytes, id : u32) : u32 -> (
+    let n := first (b, id);
+    let start := 64 + (at_pos (b, id));
+    match true with
+      | _ when id == 0 -> write 95
+      | _ when 96 < n -> print_slice (pool, 0, 3)
+      | _ -> print_slice (b, start, n)
+  )
+
+let padded :=
+  | (n : u32, place : u32) : u32 -> match place with
+    | 0 -> 0
+    | _ -> (
+      let digit := write (48 + (n / place));
+      padded (n % place, place / 10)
+    )
+
+let show_nat :=
+  | (b : bytes, pool : bytes, n : u32, left : u32) : u32 -> match true with
+    | _ when n < 1000000000 -> print_num n
+    | _ when left == 0 -> print_slice (pool, 0, 3)
+    | _ -> (
+      let (low, high) := split_nat (b, n);
+      let prefix := show_nat (b, pool, high, left - 1);
+      padded (low, 100000000)
+    )
+
+let show_rank :=
+  | (b : bytes, pool : bytes, base : u32, n : u32) : u32 -> match true with
+    | _ when base == 0 -> show_nat (b, pool, n, 12)
+    | _ when n == 0 -> show_id (b, pool, third (b, base))
+    | _ -> (
+      let open := write 40;
+      let variable := show_id (b, pool, third (b, base));
+      let plus := print_slice (pool, 3, 3);
+      let amount := show_nat (b, pool, n, 12);
+      write 41
+    )
+
+let show_binder :=
+  | (b : bytes, pool : bytes, p : u32, kind : u32) : u32 -> (
+    let id := third (b, first (b, p));
+    let prefix := match kind with
+      | 12 -> print_slice (pool, 6, 3)
+      | _ when id == 0 -> write 40
+      | _ -> print_slice (pool, 9, 8);
+    let param := match id with
+      | 0 -> 0
+      | _ -> (
+        let label := show_id (b, pool, id);
+        print_slice (pool, 17, 3)
+      );
+    let domain := show_term (b, pool, second (b, p));
+    let arrow := print_slice (pool, 20, 5);
+    show_term (b, pool, third (b, p))
+  )
+
+let show_term :=
+  | (b : bytes, pool : bytes, p : u32) : u32 -> match load32 (b, 44) with
+    | 0 -> print_slice (pool, 0, 3)
+    | _ -> (
+      let left := store32 (b, 44, (load32 (b, 44)) - 1);
+      let kind := load32 (b, p);
+      let x := first (b, p);
+      let y := second (b, p);
+      match kind with
+        | 1 -> show_id (b, pool, third (b, p))
+        | 2 -> show_nat (b, pool, x, 12)
+        | 3 -> (
+          let prefix := print_slice (pool, 25, 5);
+          show_term (b, pool, x)
+        )
+        | 4 -> print_slice (pool, 30, 5)
+        | 5 -> print_slice (pool, 35, 3)
+        | 6 -> print_slice (pool, 38, 4)
+        | 7 -> print_slice (pool, 42, 4)
+        | 8 -> print_slice (pool, 46, 5)
+        | 10 -> (
+          let open := write 40;
+          let fn := show_term (b, pool, x);
+          let space := write 32;
+          let arg := show_term (b, pool, y);
+          write 41
+        )
+        | 15 -> show_rank (b, pool, x, y)
+        | 16 -> (
+          let open := print_slice (pool, 51, 4);
+          let a := show_term (b, pool, x);
+          let comma := print_slice (pool, 55, 2);
+          let c := show_term (b, pool, y);
+          write 41
+        )
+        | _ -> show_binder (b, pool, p, kind)
+    )
+
+let display_type :=
+  | (b : bytes, pool : bytes, p : u32) : u32 -> (
+    let budget := store32 (b, 44, 32);
+    show_term (b, pool, p)
+  )
+
+let type_rows :=
+  | (b : bytes, pool : bytes, last : u32) : u32 -> (
+    let (p, start, n, ty) := next_fact (b, last);
+    match p with
+      | 0 -> 0
+      | _ -> (
+        let offset := print_num start;
+        let tab := write 9;
+        let label := print_slice (b, 64 + start, n);
+        let sep := write 9;
+        let value := display_type (b, pool, ty);
+        let lf := write 10;
+        type_rows (b, pool, p)
+      )
+  )
+
+let write_facts :=
+  | (b : bytes) : u32 -> type_rows (b, type_symbols 0, 0)
