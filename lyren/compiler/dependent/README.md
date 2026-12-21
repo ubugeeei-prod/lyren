@@ -57,6 +57,12 @@ S0 annotation and a function called `type` can still take a number.
 A ranked annotation such as `: type 0` selects dependent checking even in
 mixed input. See [S0 names](../../../tests/dependent/s0_names.lr).
 
+A later typed clause can belong to either grammar. The scan keeps that
+choice open until it has seen the rest of the unit. Literal patterns,
+untyped arms, strings, commas, semicolons and arithmetic select S0 in the
+absence of a stronger marker. With only typed binders and no such syntax,
+the dependent checker resolves the overload or reports ambiguity.
+
 Unmarked fragments keep S0 semantics. Use `--dependent` to check one
 explicitly as a dependent fragment. The choice applies to the entire
 unit and a rejection ends the check. The two fragments do not combine
