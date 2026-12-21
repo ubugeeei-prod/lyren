@@ -1,0 +1,81 @@
+// lint: width=88
+// The first lex decodes strings in place. Preserve spelling and trivia
+// outside calls in the unused C0 image area until checking begins.
+let original := 550384
+
+// C0 literal tokens map to the primitive type tokens in the signature.
+let actual_type :=
+  | 1   -> 131
+  | 146 -> 132
+  | 134 -> 133
+  | 135 -> 133
+  | _   -> 0
+
+// Each validated formal occupies name, colon, type and a delimiter.
+// Consume exactly the same sequence of commas and final right parenthesis.
+let actuals :=
+  | (b : bytes, param : u32) : u32 -> (
+    let expected := word (b, param + 24);
+    let _ := match (actual_type (peek b)) == expected with
+      | true  -> save (b, param + 4, position b)
+      | false -> fail (b, 11);
+    let _ := take b;
+    let delimiter := position b;
+    match expect (b, word (b, param + 36)) with
+      | 41 -> (word (b, delimiter + 8)) + 1
+      | _  -> actuals (b, param + 48)
+  )
+
+let expand_call :=
+  | (b : bytes, out : bytes, start : u32, at : u32) -> (
+    let p := position b;
+    let id := take b;
+    let params := word (b, id + 8);
+    let _ := match params with
+      | 0 -> at_token (b, p, 19)
+      | _ -> expect (b, 33);
+    let _ := expect (b, 40);
+    let end := actuals (b, params);
+    let before := original + (word (b, p + 8));
+    let prefix := copy_span (out, at, b, original + start, before);
+    let open := stage (out, prefix, 34);
+    let next := render_body (out, open, b, word (b, id + 12));
+    (end, next)
+  )
+
+// A template has no runtime binding. Reject a bare use, including a
+// declaration or local pattern which would give that name a second role.
+let ordinary_token :=
+  | (b : bytes, id : u32) -> match true with
+    | _ when id < first_name         -> take b
+    | _ when (word (b, id + 8)) == 0 -> take b
+    | _                              -> fail (b, 17)
+
+let expand_calls :=
+  | (b : bytes, out : bytes, start : u32, at : u32) : u32 -> (
+    let p := position b;
+    let id := peek b;
+    match id with
+      | 0                               -> (
+        let end := original + (word (b, p + 8));
+        copy_span (out, at, b, original + start, end)
+      )
+      | 33                              -> fail (b, 10)
+      | _ when (word (b, p + 12)) == 33 -> (
+        let _ := match id < first_name with
+          | true  -> fail (b, 14)
+          | false -> 0;
+        let (end, next) := expand_call (b, out, start, at);
+        expand_calls (b, out, end, next)
+      )
+      | _                               -> (
+        let _ := ordinary_token (b, id);
+        expand_calls (b, out, start, at)
+      )
+  )
+
+let ordinary :=
+  | (b : bytes, p : u32) : u32 -> match word (b, p) with
+    | 0  -> 0
+    | 33 -> at_token (b, p, 19)
+    | _  -> ordinary (b, p + 12)
