@@ -8,7 +8,7 @@ Default standalone native programs and the compiler distribution must be statica
 
 Keep one repository. Keep the seed, self-hosting C0 core and Linux handoff in [bootstrap](../lyren/bootstrap/), the [S0 dialect](s0/) here, compiler passes and target backends in [compiler](../lyren/compiler/), the standalone IR in [Plectra](../plectra/), document services in [tooling](../lyren/tooling/), rules and Lyren models in this directory, fixtures in [tests](../tests/) and reproducible checks in [.x](../.x/). The [CLI](../lyren/cli/) and [language server](../lyren/lsp/) are separate applications. Keep shared semantics out of individual CLI and editor adapters. Use Lyren for new tool implementations. Preserve observations while retiring temporary host programs, including scripts embedded in documentation.
 
-The [Linux handoff](../lyren/bootstrap/aot/) already produces standalone
+The [Linux handoff](../lyren/compiler/standalone/) already produces standalone
 C0 tools. The [workspace CLI](../lyren/cli/#run-lr) still runs B0 tools
 through a Rust adapter. C1 through C3 are planned stages.
 

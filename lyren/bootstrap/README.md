@@ -10,7 +10,7 @@ the subset of [S0 revision 7](../../spec/s0/) that C0 uses to write itself.
    [compiler.b0](c0/core/compiler.b0). Feed it the [C0 core](c0/core/)
    and its B0 entry point. Use the output to compile the same sources
    again and compare both images with the original.
-2. **Build standalone tools.** For the [native handoff](aot/), the seed
+2. **Build standalone tools.** For the [native handoff](../compiler/standalone/), the seed
    first compiles the Linux backend from source using `compiler.b0`.
    It then runs this fresh backend image on itself. The resulting Linux executable
    lowers `compiler.b0` to native C0. Together they rebuild both images

@@ -156,7 +156,7 @@ starts from the MLIR seed and needs no Rust toolchain.
 From the repository root, build the [Rust adapter](lr.rs) with Rust 2021.
 It uses the [B0 VM](../compiler/b0/machine.rs) to run the checked-in
 C0 compiler and prepare the [tool archive](#embedded-tool-archive).
-The [standalone Linux tools](../bootstrap/aot/) build separately.
+The [standalone Linux tools](../compiler/standalone/) build separately.
 
 ```
 rustc --edition=2021 -O lyren/cli/lr.rs -o /tmp/boot-lr
@@ -252,7 +252,7 @@ cat "$core/compiler.lr" lyren/compiler/check_entry.lr > "$work/check.lr"
 ```
 
 On **Linux x86-64**, use the verified `lyren-check` from the
-[standalone build](../bootstrap/aot/) of this same revision.
+[standalone build](../compiler/standalone/) of this same revision.
 Place it at `$work/bin/lyren-check`.
 
 For either target, select the exact trusted executable at compile time.

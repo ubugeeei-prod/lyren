@@ -17,7 +17,7 @@ targets. Explicit application FFI is a separate opt-in boundary.
 
 CI checks the link map of the [Rust reference](../tests/bootstrap/b0/) and
 inspects the shipped [Linux x86-64 seed](../lyren/bootstrap/b0/) for
-dynamic dependencies and unresolved symbols. The [native handoff](../lyren/bootstrap/aot/)
+dynamic dependencies and unresolved symbols. The [native handoff](../lyren/compiler/standalone/)
 rebuilds the standalone compiler and checker as static ELF executables.
 The [workspace CLI](../lyren/cli/#run-lr) still uses a Rust host, and
 [Darwin binaries](../lyren/compiler/backends/native/darwin_arm64.md)

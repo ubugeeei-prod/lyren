@@ -40,7 +40,7 @@ cp b0-linux-x86_64 /tmp/b0
   /tmp/b0 /tmp/example.b0
 ```
 
-See [C0](../c0/core/) for the two-generation comparison and [AOT](../aot/)
+See [C0](../c0/core/) for the two-generation comparison and [standalone compiler](../../compiler/standalone/)
 for the handoff to native Linux executables.
 
 The loader, stacks and zeroed VM memory have fixed capacity in .bss. The
