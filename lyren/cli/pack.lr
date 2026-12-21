@@ -23,20 +23,35 @@ let constant : u32 -> u32 =
       pair (n / 65536)
     )
 
-let branch : (u32, u32) -> u32 =
-  | (op, target) -> match true with
-    | _ when 65535 < target -> write 256
-    | _ when op < 14 -> (let tag = write op; pair target)
-    | _ when target < 96 -> write (160 + target)
-    | _ -> (let tag = write op; pair target)
+let long_branch :=
+  | (op : u32, target : u32) -> (
+    let _ := write op;
+    pair target
+  )
 
-let encode : (u32, u32) -> u32 =
-  | (op, arg) -> match op with
-    | 1 -> constant arg
-    | _ when (op - 12) < 3 -> branch (op, arg)
-    | _ when 19 < op -> write 256
-    | _ when arg == 0 -> write op
-    | _ -> write 256
+// Calls 4 and 65 are the common C0 frame helpers. Reserve the last
+// thirty tags for forward jumps of one to fifteen records each.
+let branch :=
+  | (op target pc : u32) -> (
+    let ahead := target - pc;
+    match true with
+      | _ when 65535 < target   -> write 256
+      | _ when op == 14         -> match target < 66 with
+        | true  -> write (160 + target)
+        | false -> long_branch (op, target)
+      | _ when (ahead - 1) < 15 -> match op with
+        | 12 -> write (225 + ahead)
+        | _  -> write (240 + ahead)
+      | _ -> long_branch (op, target)
+  )
+
+let encode :=
+  | (op arg pc : u32) -> match op with
+    | 1                    -> constant arg
+    | _ when (op - 12) < 3 -> branch op arg pc
+    | _ when 19 < op       -> write 256
+    | _ when arg == 0      -> write op
+    | _                    -> write 256
 
 // Remember the minimum instruction count required by all branch targets.
 // The caller discards the entire stream on any trap.
@@ -50,7 +65,7 @@ let records : (u32, u32) -> u32 =
       | _ when count == 65536 -> write 256
       | _ -> (
         let arg = word 0;
-        let emitted = encode (op, arg);
+        let _ := encode op arg count;
         let next = match (op - 12) < 3 with
           | false -> required
           | true -> match arg < required with
