@@ -1,0 +1,65 @@
+// lint: width=88
+let queue_packager :=
+  | (dir : bytes) -> (
+    let buf := alloc 32768;
+    let control := "lyren/tooling/book/queue/control.lr";
+    let library := append_bytes (dir, "doc-library.lr");
+    let view := append_bytes (dir, "queue-view.lr");
+    let prefix := append_bytes (dir, "queue-prefix.lr");
+    let _ := join (buf, prefix, control, library, view);
+    let module := "lyren/tooling/book/module.lr";
+    let connection := "lyren/tooling/book/connection.lr";
+    let connect := "lyren/tooling/book/queue/connect.lr";
+    let driver := append_bytes (dir, "queue-driver.lr");
+    let _ := join (buf, driver, module, connection, connect);
+    let unit := append_bytes (dir, "queue-page.lr");
+    let _ := join (buf, unit, prefix, driver, "lyren/tooling/book/queue/render.lr");
+    let ascii := append_bytes (dir, "queue-page-ascii.lr");
+    let _ := run (dir, append_bytes (dir, "doc-filter"), unit, ascii, false, 0);
+    let source := append_bytes (dir, "queue-expanded.lr");
+    let _ := run (dir, append_bytes (dir, "macro-filter"), ascii, source, false, 0);
+    compile (dir, source, "queue-page")
+  )
+
+// The disabled controls and complete initial trace must precede startup.
+// Compare the fallback with the separately compiled command line example.
+let check_fallback :=
+  | (html trace : bytes) -> (
+    let start := find_text html "<fieldset id=\"controls\" disabled>" 0;
+    let label := find_text html "<label for=\"srcF\">" start;
+    let area := "<textarea id=\"srcF\" rows=\"2\" maxlength=\"1024\"";
+    let field := find_text html area label;
+    let sample := find_text html ">abcdefghijk\n10</textarea>" field;
+    let button := find_text html "<button id=\"runF\"" sample;
+    let reset := find_text html "<button id=\"resetF\"" button;
+    let panel := find_text html "<output id=\"outF\"" reset;
+    let live := find_text html "aria-live=\"polite\"" panel;
+    let first := (find_text html ">" live) + 1;
+    let _ := require (prefix_at html trace first 0, "Queue fallback");
+    let end := first + (size trace);
+    let _ := require (prefix_at html "</output>" end 0, "Queue trace length");
+    find_text html "<script type=\"module\">" end
+  )
+
+let check_queue_page :=
+  | (dir : bytes) : u32 -> (
+    let program := queue_packager dir;
+    let _ := observe (dir, program, "", 1, "");
+    let _ := observe (dir, program, "\x00asm\x02\x00\x00\x00x", 1, "");
+    let wasm := append_bytes (dir, "queue.wasm");
+    let page := append_bytes (dir, "queue.html");
+    let copy := append_bytes (dir, "queue-copy.html");
+    let _ := run (dir, program, wasm, page, false, 0);
+    let _ := run (dir, program, wasm, copy, false, 0);
+    let _ := identical (page, copy);
+    let input := append_bytes (dir, "queue-default");
+    let _ := save (input, "abcdefghijk\n10");
+    let text := append_bytes (dir, "queue-trace");
+    let _ := run (dir, append_bytes (dir, "queue-print"), input, text, false, 0);
+    let trace := alloc 551;
+    let _ := require ((read_file (text, trace)) == (size trace), text);
+    let html := alloc 262144;
+    let _ := checked (read_file (page, html), page);
+    let _ := check_fallback html trace;
+    0
+  )

@@ -124,3 +124,35 @@ numbers, save buttons and implementation block counts before printing.
 Only headings and implementation text enter the files. It skips prose,
 samples and playgrounds and expects the current highlighting tags and
 three entities. Keep the full interactive draft and PDF alongside it.
+
+## Interactive queue lab
+
+Build the [event handler](../../../docs/examples/queue/#run-a-single-ui-event)
+as Wasm. The native packager uses the same queue model to print a
+complete initial trace. It leaves the controls disabled until the first
+Wasm invocation succeeds.
+
+Concatenate these sources in order.
+
+1. `queue/control.lr`, followed by the four document library files
+2. `lyren/std/doc/buffer.lr`
+3. `model.lr`, `input.lr` and `trace.lr` from `docs/examples/queue/`
+4. `module.lr`, `connection.lr`, `queue/connect.lr` and `queue/render.lr`
+
+Apply the document filter and template expander, then compile with C0
+and link natively. Send the trusted event module alone on stdin (up to
+262,144 bytes). Save stdout as `queue.html` only on success. Put it next
+to the original draft to follow the 設計草案へ link.
+
+Open the page offline. Look for two idle rounds and a finish on round 22.
+Change the first line to `a` and the second to `3`. Choose 実行 and expect
+`A` and one idle round. Replace `3` with `51` to see the Japanese input
+error. Choose 例に戻す to restore both lines and the initial trace.
+Without scripting the example stays readable. Keyboard focus, scrolling
+and announcements still need browser verification.
+
+The textarea has a limit of 1024 UTF-16 code units. The handler checks
+the smaller exercise limits in Lyren. Each click sends the action and
+both textarea strings to a fresh instance. The generated connection
+decodes the whole reply before applying the value, class and output text.
+On a trap the controls are disabled and the last result stays visible.
