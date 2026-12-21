@@ -110,17 +110,59 @@ let render_coverage : (u32, u32) -> u32 =
     record (bytes "coverage.md", run (program, input))
   )
 
+let corpus_c0 : u32 -> u32 =
+  | tmp -> (
+    let image = literal "lyren/bootstrap/c0/core/compiler.b0";
+    stage_exe (tmp, "corpus-c0", run (native_seed 0, image))
+  )
+
+let seed_program : (u32, u32, bytes, u32) -> u32 =
+  | (tmp, c0, leaf, contents) -> (
+    let unit = stage_file (tmp, "corpus.lr", contents);
+    let ir = stage_file (tmp, "corpus.b0", run (c0, unit));
+    stage_exe (tmp, leaf, run (native_seed 0, ir))
+  )
+
+let with_json : (u32, u32) -> u32 =
+  | (dir, contents) -> (
+    let common = "cat\tlyren/lsp/common.lr\tlyren/lsp/json.lr";
+    append (from_tree (dir, 0, common), contents)
+  )
+
 let corpus_tool : (u32, u32, bytes, u32) -> u32 =
   | (tmp, dir, leaf, contents) -> (
-    let seed = native_seed 0;
-    let image = literal "lyren/bootstrap/c0/core/compiler.b0";
-    let c0 = stage_exe (tmp, "corpus-c0", run (seed, image));
-    let common = "cat\tlyren/lsp/common.lr\tlyren/lsp/json.lr";
-    let base = from_tree (dir, 0, common);
-    let src = append (base, contents);
-    let unit = stage_file (tmp, "corpus.lr", src);
-    let ir = stage_file (tmp, "corpus.b0", run (c0, unit));
-    stage_exe (tmp, leaf, run (seed, ir))
+    let c0 = corpus_c0 tmp;
+    seed_program (tmp, c0, leaf, with_json (dir, contents))
+  )
+
+let runner_source : u32 -> u32 =
+  | dir -> (
+    let process = "cat\tlyren/compiler/backends/native/process.lr";
+    let extra = "cat\tlyren/compiler/backends/native/host_process.lr";
+    let api = "cat\tlyren/cli/native/host.lr";
+    let imports = append (from_tree (dir, 0, process), from_tree (dir, 0, extra));
+    let host_src = append (imports, from_tree (dir, 0, api));
+    let compare = "cat\t.x/audit.lr\ttests/corpus/compare.lr";
+    let request = "cat\ttests/corpus/request.lr\ttests/corpus/verify.lr";
+    let entry = "cat\ttests/corpus/run.lr";
+    let lib = append (from_tree (dir, 0, compare), from_tree (dir, 0, request));
+    let body = append (lib, from_tree (dir, 0, entry));
+    append (host_src, with_json (dir, body))
+  )
+
+let corpus_runner : (u32, u32) -> u32 =
+  | (tmp, dir) -> (
+    let c0 = corpus_c0 tmp;
+    let core = file (literal "lyren/bootstrap/c0/core/compiler.lr");
+    let backend = native_source "linux_x64.lr";
+    let binder = append (core, native_source "process_entry.lr");
+    let linker = append (backend, native_source "linux_process.lr");
+    let bind = seed_program (tmp, c0, "bind", binder);
+    let link = seed_program (tmp, c0, "link", linker);
+    let src = stage_file (tmp, "runner.lr", runner_source dir);
+    let table = stage_file (tmp, "runner.lrp", run (bind, src));
+    let runner = stage_exe (tmp, "runner", run (link, table));
+    cat (runner, literal "\t", tmp)
   )
 
 let literal_program : (u32, u32, bytes, bytes) -> u32 =
@@ -142,10 +184,14 @@ let literal_edges : u32 -> u32 =
 
 let corpus : u32 -> u32 =
   | dir -> (
-    let runner = literal (bytes "python3\t-B\ttests/run.py\t--adapter\t");
+    let runner = corpus_runner (dir, 0);
     let src = "cat\ttests/corpus/adapter.lr";
-    let adapter = literal_program (dir, 0, "literals", src);
-    let status = capture (append (runner, adapter), 0);
+    let _ = literal_program (dir, 0, "literals", src);
+    let path = join (dir, literal "literals");
+    let limit_cases = literal "\t--verify\t--boundaries\t--adapter\t";
+    let _ = out (run (cat (runner, limit_cases, path), 0));
+    let argv = cat (runner, literal "\t--adapter\t", path);
+    let status = capture (argv, 0);
     let err = log (stream 2);
     let data = stream 1;
     let saved = record (bytes "adapter.log", data);
@@ -487,7 +533,7 @@ let corruptions : (u32, u32, u32, u32, u32) -> u32 =
 
 let audit_corpus : (u32, u32, u32) -> u32 =
   | (tmp, dir, env) -> (
-    let body = from_tree (dir, env, "cat\t.x/audit.lr");
+    let body = from_tree (dir, env, "cat\t.x/audit.lr\t.x/audit_entry.lr");
     let exe = corpus_tool (tmp, dir, "audit", body);
     let laws = from_tree (dir, env, "jq\t-c\t.[]\tspec/index.json");
     let find = "find\ttests/cases\t-mindepth\t1\t-maxdepth\t1\t-print";
@@ -566,7 +612,7 @@ let stage_exe :=
   )
 
 let native_source :=
-  | (path : bytes) -> file (join (literal (bytes "lyren/compiler/backends/native"), literal path))
+  | (path : bytes) : u32 -> file (join (literal (bytes "lyren/compiler/backends/native"), literal path))
 
 let stage_replay :=
   | (dir : u32, imports : u32, bind : u32, link : u32) -> (

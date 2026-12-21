@@ -1,0 +1,130 @@
+// Keep one manifest row and one response in the shared JSON arena.
+// String equality uses decoded bytes. Trace order and element types matter.
+let same_trace : (bytes, u32, u32, u32, u32) -> bool =
+  | (b, i, stop, j, end) -> match true with
+    | _ when i == stop -> j == end
+    | _ when j == end -> false
+    | _ when (kind (b, i)) == 34 -> match agrees (b, i, j) with
+      | false -> false
+      | true  -> same_trace (b, following (b, i), stop, following (b, j), end)
+    | _ -> false
+
+let agrees : (bytes, u32, u32) -> bool =
+  | (b, want, actual) -> match kind (b, want) with
+    | 34 when (kind (b, actual)) == 34 -> same_key (b, want, actual)
+    | 91 when (kind (b, actual)) == 91 -> (
+      let stop = following (b, want);
+      let end = following (b, actual);
+      same_trace (b, want + 12, stop, actual + 12, end)
+    )
+    | _ -> false
+
+let find_key : (bytes, u32, u32, u32) -> u32 =
+  | (b, key, i, end) -> match true with
+    | _ when i == end -> 0
+    | _ when same_key (b, key, i) -> i + 12
+    | _ -> find_key (b, key, following (b, i + 12), end)
+
+let required_fields : (bytes, u32, u32, u32) -> bool =
+  | (b, i, end, actual) -> match i == end with
+    | true -> true
+    | false -> (
+      let value = find_key (b, i, actual + 12, following (b, actual));
+      match agrees (b, i + 12, value) with
+        | true  -> required_fields (b, following (b, i + 12), end, actual)
+        | false -> false
+    )
+
+// The transport treats traps and signals separately from these four codes.
+let classify : (bytes, u32, u32) -> u32 =
+  | (b, expected, actual) -> match kind (b, actual) with
+    | 123 -> (
+      let status = field (b, actual, "status");
+      let end = following (b, expected);
+      match true with
+        | _ when matches (b, status, "unsupported") -> 11
+        | _ when required_fields (b, expected + 12, end, actual) -> 10
+        | _ -> 12
+    )
+    | _ -> 13
+
+let response_code : (bytes, u32, u32) -> u32 =
+  | (b, obj, n) -> (
+    let _ = put (b, 8192 + n, 0);
+    let end = parse (b, 280000, spaces (b, 8192), 0);
+    let _ = require ((spaces (b, end)) == (8192 + n));
+    let expected = field (b, obj, "expect");
+    classify (b, expected, 280000)
+  )
+
+// Change one required value at a time in an independently parsed response.
+let check_fields : (bytes, u32, u32, u32) -> u32 =
+  | (b, expected, actual, i) -> match i == (following (b, expected)) with
+    | true -> 0
+    | false -> (
+      let value = find_key (b, i, actual + 12, following (b, actual));
+      let p = start_at (b, value);
+      let old = get (b, p);
+      let _ = put (b, p, 110);
+      let _ = require ((classify (b, expected, actual)) == 12);
+      let _ = put (b, p, old);
+      check_fields (b, expected, actual, following (b, i + 12))
+    )
+
+let variants : (bytes, u32, u32, (bytes, bytes, bytes, bytes)) -> u32 =
+  | (b, n, row, parts) -> (
+    let (extra, crash, ok, bad) = parts;
+    let expected = field (b, row, "expect");
+    let source = 16384 + (start_at (b, expected));
+    let stop = parse (b, 280000, source, 0);
+    let _ = require (stop < (16386 + n));
+    let _ = require ((classify (b, expected, 280000)) == 10);
+    let _ = check_fields (b, expected, 280000, expected + 12);
+    let _ = move (b, 24577, 16385, n);
+    let end = copy_into (b, stop - 1, extra, 0);
+    let changed = parse (b, 280000, source, 0);
+    let _ = require (changed == end);
+    let _ = require ((classify (b, expected, 280000)) == 10);
+    let status = field (b, expected, "status");
+    let _ = copy_into (b, 8192, crash, 0);
+    let _ = require ((response_code (b, row, size crash)) == 12);
+    let _ = copy_into (b, 8192, ok, 0);
+    let result = response_code (b, row, size ok);
+    let alone = (following (b, expected)) == (expected + 36);
+    let _ = match matches (b, status, "accepted") with
+      | false -> require (result == 12)
+      | true -> match alone with
+        | true  -> require (result == 10)
+        | false -> require (result == 12);
+    match matches (b, status, "accepted") with
+      | false -> 0
+      | true -> (
+        let _ = copy_into (b, 8192, bad, 0);
+        require ((response_code (b, row, size bad)) == 12)
+      )
+  )
+
+let probe_rows : (bytes, (bytes, bytes, bytes, bytes), u32) -> u32 =
+  | (b, probes, count) -> (
+    let n = next_line (b, 0);
+    match n with
+      | 4294967295 -> require (count == 1386)
+      | _ -> (
+        // The string decoder mutates its input. Preserve the unescaped
+        // response and a second copy for the added diagnostics variant.
+        let _ = move (b, 1, 16385, n);
+        let _ = move (b, 1, 24577, n);
+        let _ = variants (b, n, json (b, n), probes);
+        probe_rows (b, probes, count + 1)
+      )
+  )
+
+let probe_policy : u32 -> u32 =
+  | _ -> (
+    let extra = ",\"diagnostics\":[{\"line\":999,\"code\":\"NEW\"}]}";
+    let crash = "{\"status\":\"crash\"}";
+    let ok = "{\"status\":\"accepted\"}";
+    let bad = "{\"status\":\"rejected\"}";
+    let probes = (extra, crash, ok, bad);
+    probe_rows (alloc 305000, probes, 0)
+  )
