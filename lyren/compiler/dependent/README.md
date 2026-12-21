@@ -26,8 +26,9 @@ in this order. Each file shares the same arena.
 3. [substitution.lr](substitution.lr) instantiates binders, reduces applications
    and checks conversion. Substitution keys are neutral identities. Opening a
    binder creates a fresh identity even for repeated partial applications.
-4. [kernel.lr](kernel.lr) derives types from closed normal values under
-   their own binders. It shares substitution and conversion with the checker.
+4. [kernel.lr](kernel.lr) derives types from closed normal values and
+   rechecks arguments of transparent calls in their lexical scopes.
+   It shares substitution and conversion with the checker.
 5. [check.lr](check.lr) selects clauses, checks arguments and declarations,
    then submits every definition to the kernel, including both overload arms.
 6. [facts.lr](facts.lr) iterates checked occurrences and prints normal forms.
@@ -163,6 +164,11 @@ an overload set or generating a type test.
 Rechecking begins only after source checks succeed. The kernel visits
 definitions in source order, including unused ones. It checks each
 signature and derives the value's type without looking up source names.
+For a source application that reduces a lambda, the root substitution
+retains the lambda, argument and local context. Even if the body ignores
+the argument, the kernel checks it against the instantiated domain.
+Consecutive calls under the same binders share a reconstructed scope.
+
 It uses the remaining arena as scratch and releases those records before
 the editor or specializer reads the result. Invalid evidence reports E38
 at the definition name. Exhausting the arena or depth budget reports E39.

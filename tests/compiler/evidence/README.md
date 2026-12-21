@@ -75,11 +75,22 @@ occurrences and every run must restore the original arena cursor.
 | 15 | Recheck 512 unused six-parameter functions twice | 0, K |
 | 16 | Both main and a later unused declaration are invalid | 1, E38@4 and LF |
 | 17 | Only the unused declaration is invalid | 1, E38@18 and LF |
+| 18–19 | Ignored argument has the wrong type or a free level | 1, E38@4 and LF |
+| 20 | Ignored argument has a locally bound type | 0, K |
+| 21 | Free variable in place of the ignored parameter | 1, E38@4 and LF |
+| 22 | Wrong input after specializing the domain to u32 | 1, E38@4 and LF |
+| 23 | Level argument refers to an enclosing binder | 0, K |
+| 24 | Invalid input in a later unused declaration | 1, E38@18 and LF |
 
 The rechecker reconstructs types from binder identities and domains. It
 shares the arena representation, natural numbers, substitution and
 conversion with the elaborator. It discards previous application caches
 and checks the signature separately before comparing it with the derived
-type. The input is an internal graph with valid record references and
+type. Cases 18–24 all reduce the call to `true`. They exercise argument
+checks that cannot be recovered from that result alone. The kernel checks
+the supplied context and argument against the retained lambda domain.
+It does not replay the reduction or reconstruct the list of source calls.
+
+The input is an internal graph with valid record references and
 natural encodings. This check does not validate serialized bytes, prove
 that normalization preserved the source, or check effects or ownership.
