@@ -17,7 +17,7 @@ plectra-replay LOWER0 DIR
   the zero-based case ID and DIR/input.json, DIR/stdout and DIR/stderr.
 
 The runner lowers lyren/bootstrap/c0/core/compiler.b0 to DIR/c0, joins
-plectra/wire.lr and plectra/verify.lr with an extra LF in DIR/verify.lr,
+wire.lr, verify.lr and verify_entry.lr from plectra in DIR/verify.lr,
 compiles DIR/verify.b0, then lowers it to DIR/verify. Each case sends the
 original JSON bytes to a fresh verifier process. All builds and cases
 require empty stderr. Acceptance requires exit 0 and empty stdout.
@@ -72,8 +72,8 @@ the native Mac compiler and lowerer. Create the two portable programs
 and the optional plain Linux lowerer.
 
 ```sh
-cat "$D/common.lr" "$T/probe.lr" > "$D/probe.lr"
-{ cat plectra/wire.lr; printf '\n'; cat plectra/verify.lr; } > "$D/verify.lr"
+cat "$D/common.lr" "$T/probe_io.lr" "$T/probe.lr" > "$D/probe.lr"
+cat plectra/{wire,verify,verify_entry}.lr > "$D/verify.lr"
 cat "$N/linux_x64.lr" "$N/lower_entry.lr" > "$D/linux.lr"
 ```
 
