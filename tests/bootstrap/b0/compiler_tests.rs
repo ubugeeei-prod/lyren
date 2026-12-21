@@ -31,18 +31,4 @@ fn compile(src: &str) -> Vec<u8> {
     image
 }
 
-fn rejected(src: &[u8], code: u8) {
-    let (status, text) = run(COMPILER, src);
-    assert_eq!(status, Err(Trap::Byte));
-    let diag = std::str::from_utf8(&text).unwrap();
-    let pos = diag
-        .strip_prefix(&format!("E{code}@"))
-        .unwrap()
-        .strip_suffix('\n')
-        .unwrap();
-    assert!(pos.parse::<usize>().unwrap() <= src.len());
-}
-
-mod workspace;
-
 mod fold;
