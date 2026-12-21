@@ -171,15 +171,24 @@ let verify_value :=
     leave (b, result)
   )
 
-let verify_closed :=
-  | (b : bytes) (value claim : u32) -> (
-    let _ := verify_signature b 0 claim;
-    verify_value b 0 value claim
+// Scalar types inhabit type 0 in every context. Avoid allocating a
+// universe witness for every argument and result in a long call chain.
+let scalar_type :=
+  | 5 -> true
+  | 6 -> true
+  | _ -> false
+
+let verify_typed :=
+  | (b : bytes) (scope value claim : u32) -> (
+    let _ := match scalar_type (load32 (b, claim)) with
+      | true  -> 0
+      | false -> verify_signature b scope claim;
+    verify_value b scope value claim
   )
 
 let verify_arm :=
   | (b : bytes) (entry claim : u32) -> match (second (b, entry)) == claim with
-    | true  -> verify_closed b (first (b, entry)) claim
+    | true  -> verify_typed b 0 (first (b, entry)) claim
     | false -> invalid_evidence b
 
 let distinct_heads :=
@@ -235,7 +244,7 @@ let verify_entry :=
           verify_split b (first (b, claim)) (second (b, claim)) 0 (third (b, claim))
         )
         | _ -> invalid_evidence b
-      | _ -> verify_closed b value claim
+      | _ -> verify_typed b 0 value claim
   )
 
 let scope_parameter :=
@@ -278,7 +287,9 @@ let verify_input :=
     match load32 (b, head) with
       | 12 when (load32 (b, domain)) == 4 -> verify_rank b scope arg
       | 12 -> (
-        let _ := evidence_sort b scope domain;
+        let _ := match scalar_type (load32 (b, domain)) with
+          | true  -> 0
+          | false -> evidence_sort b scope domain;
         verify_value b scope arg domain
       )
       | _ -> invalid_evidence b
@@ -287,17 +298,19 @@ let verify_input :=
 let call_environment :=
   | (b : bytes) (redex : u32) -> third (b, third (b, redex))
 
-// Replay substitution in scratch. Each copy can have fresh binders,
-// so use conversion to compare the results.
+// Substitution can freshen binders, so compare by conversion. Check the
+// recorded type here too. A later call can discard this result entirely.
 let replay_reduction :=
-  | (b : bytes) (redex : u32) -> (
+  | (b : bytes) (scope redex : u32) -> (
     let entry := third (b, redex);
     match load32 (b, entry) with
       | _ when failed b -> 0
       | 19 -> (
         let body := third (b, first (b, redex));
-        match compare_open b redex body 0 (first (b, entry)) with
-          | true  -> 0
+        let normal := first (b, entry);
+        let claim := second (b, entry);
+        match compare_open b redex body 0 normal with
+          | true  -> verify_typed b scope normal claim
           | false -> invalid_evidence b
       )
       | _ -> invalid_evidence b
@@ -312,7 +325,7 @@ let verify_inputs :=
       let end := load32 (b, 20);
       let _ := store32 (b, 52, (item / 20) * 65536);
       let _ := verify_input b scope item;
-      let _ := replay_reduction b item;
+      let _ := replay_reduction b scope item;
       let _ := store32 (b, 20, end);
       verify_inputs b env scope (at_pos (b, item))
     )
