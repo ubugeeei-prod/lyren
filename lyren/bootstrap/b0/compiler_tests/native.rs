@@ -65,6 +65,45 @@ fn slot_sequences_preserve_fuel_targets_and_stack_peaks() {
 }
 
 #[test]
+fn current_slots_in_mix() {
+    let backend = lowerer();
+    let program = compile(include_str!("../../../../.x/bench/mix.lr"));
+    let file = success(&backend, &program);
+    let fused: Vec<_> = file[320..]
+        .chunks_exact(64)
+        .enumerate()
+        .filter_map(|(pc, block)| (block[3] != 1).then_some((pc, block[3] as usize)))
+        .collect();
+    assert_eq!(fused, [(7, 14), (21, 16), (37, 16), (53, 11), (65, 30)]);
+    for (pc, span) in fused {
+        let start = 320 + pc * 64;
+        let block = &file[start..start + 64];
+        assert_eq!(&block[..4], &[0x49, 0x83, 0xe8, span as u8]);
+        let jump = block.iter().rposition(|&x| x == 0xe9).unwrap();
+        let rel = u32::from_le_bytes(block[jump + 1..jump + 5].try_into().unwrap());
+        assert_eq!(jump + 5 + rel as usize, span * 64);
+
+        // Isolate the span so truncating it cannot invalidate unrelated calls.
+        let mut fragment = program[..4].to_vec();
+        fragment.extend(&program[4 + pc * 5..4 + (pc + span) * 5]);
+        assert_eq!(success(&backend, &fragment)[323] as usize, span);
+        assert_eq!(success(&backend, &fragment[..fragment.len() - 5])[323], 1);
+        let last = fragment.len() - 5;
+        let opcode = fragment[last];
+        fragment[last] = 6;
+        assert_eq!(success(&backend, &fragment)[323], 1);
+        fragment[last] = opcode;
+        let literal = fragment[4..]
+            .chunks_exact_mut(5)
+            .rev()
+            .find(|r| r[0] == 1)
+            .unwrap();
+        literal[4] = 1;
+        assert_eq!(success(&backend, &fragment)[323], 1);
+    }
+}
+
+#[test]
 fn static_elf_layout_and_record_validation() {
     let backend = lowerer();
     let mut image = b"LB0\x01".to_vec();
