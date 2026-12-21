@@ -32,3 +32,21 @@ chmod +x /tmp/tree
 
 The tree program writes A. The checked B0 intermediate remains available
 for comparing behavior under the interpreter.
+
+## Native bootstrap check
+
+The Linux replay harness first uses the seed to compile the backend and
+lower both the compiler and backend. From then on, each native compiler
+reads the two Lyren sources, and each native backend reads the resulting
+B0 streams. After each of two generations the test compares both streams
+and both ELF executables byte for byte with the first generation. The final
+pair builds and runs the tree example. Reproduce it from src/bootstrap/b0
+with the seed built there.
+
+```
+rustc --edition 2021 --test ../native/replay.rs -o native-replay
+./native-replay --nocapture native_compiler_fixed_point
+```
+
+The test establishes repeatability from the supplied seed and starting
+image. Independent reconstruction of that starting image remains separate.
