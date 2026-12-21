@@ -1,0 +1,90 @@
+// lint: width=88
+// The draft uses thousands of highlighting spans. Allocate the spellings
+// once. A type hint contains another span whose text also belongs to the
+// download, even when the reader has hidden the hint.
+let highlights := (
+  | tag (bytes, highlights)
+  | end_tags
+)
+
+let highlight_tags :=
+  | (_ : u32) -> (
+    let hint := "<span class=\"query\" title=\"型の表示を切り替える\">";
+    let nested := tag ("<span>", end_tags);
+    let query := tag (hint, nested);
+    let types := tag ("<span class=\"typ\">", query);
+    let literals := tag ("<span class=\"lit\">", types);
+    let keywords := tag ("<span class=\"kw\">", literals);
+    let functions := tag ("<span class=\"fn\">", keywords);
+    tag ("<span class=\"op\">", functions)
+  )
+
+let after_highlight :=
+  | (buf : bytes) (i : u32) (tags : highlights) : u32 -> match tags with
+    | end_tags -> write 256
+    | tag (opening, rest) -> match matches_at buf opening i 0 with
+      | true  -> i + (size opening)
+      | false -> after_highlight buf i rest
+
+let add_byte :=
+  | (out : bytes) (n byte : u32) -> match n == (size out) with
+    | true  -> write 256
+    | false -> (
+      let _ := put (out, n, byte);
+      n + 1
+    )
+
+let add_range :=
+  | (out : bytes) (n : u32) (buf : bytes) (i end : u32) : u32 ->
+    match i == end with
+      | true  -> n
+      | false -> (
+        let next := add_byte out n (get (buf, i));
+        add_range out next buf (i + 1) end
+      )
+
+let add_text :=
+  | (out : bytes) (n : u32) (text_bytes : bytes) ->
+    add_range out n text_bytes 0 (size text_bytes)
+
+let plain_end :=
+  | (buf : bytes) (i : u32) : u32 -> (
+    let byte := get (buf, i);
+    match byte with
+      | 38  -> i
+      | 60  -> i
+      | 9   -> plain_end buf (i + 1)
+      | 10  -> plain_end buf (i + 1)
+      | 127 -> write 256
+      | _ when byte < 32 -> write 256
+      | _ when byte < 128 -> plain_end buf (i + 1)
+      | _ -> match utf8_next (buf, i) with
+        | malformed _ -> write 256
+        | scalar next -> plain_end buf next
+  )
+
+// Stop at the first closing tag outside a span. The caller checks which
+// field ended. Passing end_tags for a title forbids all inline markup.
+let collect_text :=
+  | (buf out : bytes) (i n : u32) (tags : highlights) (depth : u32)
+    : (u32, u32) -> match get (buf, i) with
+    | 38 -> (
+      let (byte, next) := read_entity buf i;
+      let count := add_byte out n byte;
+      collect_text buf out next count tags depth
+    )
+    | 60 when (get (buf, i + 1)) == 47 -> match depth with
+      | 0 -> (i, n)
+      | _ -> (
+        let next := consume buf i "</span>";
+        collect_text buf out next n tags (depth - 1)
+      )
+    | 60 -> (
+      let next := after_highlight buf i tags;
+      collect_text buf out next n tags (depth + 1)
+    )
+    | _ -> (
+      let next := plain_end buf i;
+      let count := add_range out n buf i next;
+      collect_text buf out next count tags depth
+    )

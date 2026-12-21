@@ -1,7 +1,7 @@
 // lint: width=88
-// The draft is larger than the bootstrap arena. Retain just the 73 rule
-// pages, starting after the first opening tag. Neither marker contains a
-// second '<', so a mismatch can only restart at a fresh '<'.
+// The draft is larger than the bootstrap arena. Retain a run of sections
+// starting after the opening marker. Neither marker contains a second '<',
+// so a mismatch can only restart at a fresh '<'.
 let marker_step :=
   | (marker : bytes) (i byte : u32) -> match byte == (get (marker, i)) with
     | true  -> i + 1
@@ -9,14 +9,14 @@ let marker_step :=
       | 60 -> 1
       | _  -> 0
 
-let seek_rules :=
+let seek_marker :=
   | (marker : bytes) (i : u32) : u32 -> match i == (size marker) with
     | true  -> 0
     | false -> (
       let byte := read 0;
       match byte with
         | 4294967295 -> write 256
-        | _ -> seek_rules marker (marker_step marker i byte)
+        | _ -> seek_marker marker (marker_step marker i byte)
     )
 
 let read_pages :=
@@ -39,7 +39,7 @@ let read_pages :=
 
 let read_rules :=
   | (buf : bytes) -> (
-    let _ := seek_rules "<section id=\"lr322\">" 0;
+    let _ := seek_marker "<section id=\"lr322\">" 0;
     let end := read_pages buf "</section>" 0 0 73;
     let _ := put (buf, end, 0);
     end
@@ -58,14 +58,14 @@ let consume :=
       | true  -> pos + (size token)
       | false -> write 256
 
+let read_entity :=
+  | (buf : bytes) (pos : u32) -> match true with
+    | _ when matches_at buf "&lt;" pos 0 -> (60, pos + 4)
+    | _ when matches_at buf "&gt;" pos 0 -> (62, pos + 4)
+    | _ -> (38, consume buf pos "&amp;")
+
 // Keep original entity spellings and keyword emphasis in code. The only
 // accepted markup inside a field is a balanced, non-nesting pair of b tags.
-let entity_end :=
-  | (buf : bytes) (pos : u32) -> match true with
-    | _ when matches_at buf "&lt;" pos 0 -> pos + 4
-    | _ when matches_at buf "&gt;" pos 0 -> pos + 4
-    | _ -> consume buf pos "&amp;"
-
 let field_end :=
   | (buf : bytes) (pos : u32) (sample bold : bool) : u32 -> (
     let byte := get (buf, pos);
@@ -75,7 +75,10 @@ let field_end :=
         | true  -> field_end buf (pos + 3) sample true
         | false -> pos
       | 60 -> pos
-      | 38 -> field_end buf (entity_end buf pos) sample bold
+      | 38 -> (
+        let (_, next) := read_entity buf pos;
+        field_end buf next sample bold
+      )
       | 10 -> field_end buf (pos + 1) sample bold
       | 9 when sample -> field_end buf (pos + 1) sample bold
       | 127 -> write 256

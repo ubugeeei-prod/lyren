@@ -1,0 +1,104 @@
+// lint: width=88
+let build_labs :=
+  | (dir : bytes) -> (
+    let buf := alloc 32768;
+    let prefix := append_bytes (dir, "reader-prefix.lr");
+    let module := "lyren/tooling/book/module.lr";
+    let common := append_bytes (dir, "labs-common.lr");
+    let _ := join (buf, common, prefix, module, "lyren/tooling/book/labs/text.lr");
+    let unit := append_bytes (dir, "labs-unit.lr");
+    let parser := "lyren/tooling/book/labs/parse.lr";
+    let ascii := append_bytes (dir, "labs-ascii.lr");
+    let filter := append_bytes (dir, "doc-filter");
+    let _ := join (buf, unit, common, parser, "tests/compiler/book/lab_case.lr");
+    let _ := run (dir, filter, unit, ascii, false, 0);
+    let sample := compile (dir, ascii, "lab-case");
+    let _ := join (buf, unit, common, parser, "lyren/tooling/book/labs/render.lr");
+    let _ := run (dir, filter, unit, ascii, false, 0);
+    (sample, compile (dir, ascii, "labs"))
+  )
+
+let change_lab :=
+  | (dir tool buf token : bytes) (byte : u32) -> (
+    let i := find_text buf token 0;
+    let original := get (buf, i);
+    let _ := put (buf, i, byte);
+    let _ := observe (dir, tool, buf, 1, "");
+    put (buf, i, original)
+  )
+
+let check_lab_case :=
+  | (dir tool : bytes) -> (
+    let header := " data-ch=\"A\"><header></header><article><h2><em>A.2</em>";
+    let title := "a &amp; b</h2><pre class=\"sample\">ignore</pre>";
+    let first := "<pre class=\"impl\"><span><span>one</span></span></pre>";
+    let last := "<pre class=\"impl\">x &lt; y &gt; z</pre></article></section>";
+    let buf := append_bytes (append_bytes (header, title), append_bytes (first, last));
+    let expected := "\n\n// A.2  a & b\none\n\nx < y > z";
+    let _ := observe (dir, tool, buf, 0, expected);
+    let _ := change_lab dir tool buf "2</em>" 51;
+    let _ := change_lab dir tool buf "one" 255;
+    let _ := change_lab dir tool buf "amp;" 120;
+    let _ := change_lab dir tool buf "span>" 112;
+    let _ := change_lab dir tool buf "lt;" 120;
+    let _ := change_lab dir tool buf "z</pre>" 0;
+    change_lab dir tool buf "section>" 120
+  )
+
+// The byte counts come from the draft DOM text, including the final LF.
+// Check both the group count and the padding on the final group.
+let check_file :=
+  | (html : bytes) (i : u32) (name : bytes) (length : u32) -> (
+    let link := find_text html "<a download=\"" i;
+    let file := link + (size "<a download=\"");
+    let _ := require (prefix_at html name file 0, name);
+    let data := "\"\n href=\"data:text/plain;charset=utf-8;base64,";
+    let start := file + (size name);
+    let _ := require (prefix_at html data start 0, "Download format");
+    let payload := start + (size data);
+    let end := find_text html "\">" payload;
+    let groups := (length + 2) / 3;
+    let _ := require ((end - payload) == (4 * groups), name);
+    let padding := match length % 3 with
+      | 0 -> 0
+      | 1 -> 2
+      | _ -> 1;
+    let last := end - padding;
+    let _ := match get (html, last - 1) with
+      | 61 -> fail name
+      | _  -> 0;
+    let _ := require (prefix_at html "==\"" last (2 - padding), name);
+    find_text html "</pre>\n</details>\n</section>" end
+  )
+
+let check_files :=
+  | (output : bytes) -> (
+    let html := alloc 131072;
+    let _ := checked (read_file (output, html), output);
+    let a := check_file html 0 "json.lr" 6533;
+    let b := check_file html a "json_fast.lr" 2078;
+    let c := check_file html b "mini.lr" 19215;
+    let d := check_file html c "js_vm.lr" 3639;
+    let e := check_file html d "jit.lr" 2433;
+    let f := check_file html e "kernel.lr" 2231;
+    let g := check_file html f "fft.lr" 3374;
+    let _ := check_file html g "server.lr" 3049;
+    let _ := find_text html "<pre>// C.1  " b;
+    let _ := find_text html "\n\n// C.33  " b;
+    find_text html "\n\n// H.6  " g
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let _ := select_output 2;
+    let dir := append_bytes (path_arg 2, "/");
+    let (sample, tool) := build_labs dir;
+    let _ := check_lab_case dir sample;
+    let book := "docs/book/language-design.html";
+    let output := append_bytes (dir, "labs.html");
+    let _ := run (dir, tool, book, output, false, 0);
+    let _ := check_files output;
+    let copy := append_bytes (dir, "labs-copy.html");
+    let _ := run (dir, tool, book, copy, false, 0);
+    identical (output, copy)
+  )
