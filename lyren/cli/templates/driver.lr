@@ -60,14 +60,23 @@ let template_mode := (
   | editor
   | check
   | expand
+  | specialize
 )
+
+let dependent_mode :=
+  | (command : template_mode) -> match command with
+    | editor     -> false
+    | check      -> false
+    | expand     -> false
+    | specialize -> true
 
 let report :=
   | (command : template_mode) (detail : u32) -> (
     let _ := match command with
-      | editor -> out detail
-      | check  -> log detail
-      | expand -> log detail;
+      | editor     -> out detail
+      | check      -> log detail
+      | expand     -> log detail
+      | specialize -> log detail;
     process_exit 1
   )
 
@@ -77,23 +86,42 @@ let verify :=
   | (command : template_mode) (dir source expanded : u32) -> (
     let (ok, result) := run_stage dir "lyren-check" expanded;
     match ok with
-      | false -> report command (translate dir source result)
+      | false -> match dependent_mode command with
+        | true  -> report command (residual_error result)
+        | false -> report command (translate dir source result)
       | true -> (
         let _ := io_ensure ((length result) == 0, "Unexpected checker reply.\n");
         match command with
-          | editor -> 0
-          | check  -> 0
-          | expand -> out expanded
+          | editor     -> 0
+          | check      -> 0
+          | expand     -> out expanded
+          | specialize -> out expanded
       )
+  )
+
+// The specializer checks all declarations before reducing main. Map
+// its failures through the template origins. Only the resulting S0
+// program has new positions independent of the original source.
+let specialize_unit :=
+  | (dir source staged : u32) -> (
+    let (ok, result) := run_stage dir "specialize" staged;
+    match ok with
+      | true  -> verify specialize dir source result
+      | false -> report specialize (translate dir source result)
   )
 
 let run_command :=
   | (command : template_mode) -> (
     let dir := tool_dir 0;
     let source := snapshot (alloc 81920) 0;
-    let (ok, result) := run_stage dir "macro-filter" source;
+    let filter := match dependent_mode command with
+      | true  -> "macro-stage"
+      | false -> "macro-filter";
+    let (ok, result) := run_stage dir filter source;
     match ok with
-      | true  -> verify command dir source result
+      | true -> match dependent_mode command with
+        | true  -> specialize_unit dir source result
+        | false -> verify command dir source result
       | false -> report command (translate dir source result)
   )
 
@@ -104,5 +132,6 @@ let main :=
       | 1 -> run_command editor
       | 2 when arg_is (1, "--check") -> run_command check
       | 2 when arg_is (1, "--expand") -> run_command expand
-      | _ -> io_fail "usage: macro-check [--check | --expand] < source.lr\n"
+      | 2 when arg_is (1, "--specialize") -> run_command specialize
+      | _ -> io_fail "usage: macro-check [--check | --expand | --specialize]\n"
   )

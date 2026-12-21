@@ -60,5 +60,45 @@ and byte offset. The lookup replays expansion without checking the result.
 An identical rejection locates an input error. A successful lookup maps a
 checker error. Unexpected replies fail the command.
 
-This covers the literal template subset and C0 checks. The driver does
-not establish dependent proofs, effect safety or ownership.
+These modes cover the literal template subset and C0 checks.
+
+## Specialize a dependent unit
+
+The optional `--specialize` mode accepts one complete
+[dependent unit](../../compiler/dependent/) with a `u32 -> u32` main.
+Install two more native siblings beside the three tools above.
+
+* Build `macro-stage` like `macro-filter`, replacing its last file with
+  [stage.lr](../../compiler/macros/stage.lr). Its private output has
+  checked templates but still needs dependent checking.
+* Build [specialize](../../compiler/dependent/specialize.md) with
+  `specialize_main.lr` as the final file.
+
+~~~text
+/absolute/path/macro-check --specialize < tests/compiler/macros/witness.lr
+~~~
+
+The [example](../../../tests/compiler/macros/witness.lr) uses a template
+in a type and a value. The function takes a witness of `p 1` and returns
+it at `p (1)`. After checking every declaration the specializer reduces
+the call with a constant type family. The driver passes the result to
+the ordinary S0 checker before publishing this program.
+
+~~~lr
+let main :=
+  | (x0 : u32) : u32 -> 1
+~~~
+
+Change just the first call to `index!(false)`. The witness of `p 1`
+cannot supply `p (0)` for an arbitrary family. Expect E38 at the original
+witness use and empty stdout. This check also applies to unused definitions.
+The driver maps dependent diagnostics back through expansion. An error
+from the final S0 check uses a position in the generated program and
+carries the prefix `Specialized S0`.
+
+This mode shares the C0 lexer with the template filter. Its token and
+u32 literal limits also apply to universe numerals. Expanded units with
+templates have a 32,768-byte limit. The dependent checker accepts no
+byte strings, I/O or mutable storage. This path does not establish
+general ownership or effect safety. The default editor mode still
+checks S0 templates.
