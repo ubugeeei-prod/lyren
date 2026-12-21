@@ -78,3 +78,25 @@
 `A` から `F` までの一文字を一回ずつ、
 別々のプロセスで標準入力に渡します。
 成功すると毎回 `A` が出ます。
+
+## 実行とリセット
+
+[実習 H と同じ通信形式](../request/#実行とリセット) を使います。
+上の 1〜3 を前置きにし、
+[入力欄と結果欄](../../../tests/compiler/web/idl/lab.webidl) を
+[Web IDL の手順](../../../lyren/std/web/idl.md#generate-from-the-live-names)
+でつなぎます。クライアントは次の順に連結し、
+[文書フィルター](../../../lyren/std/doc/) を通します。
+
+1. `lyren/std/web/` の `text.lr`、`frame.lr`、`lab_target.lr`
+2. `lyren/std/doc/buffer.lr` と [エラーの表示](diagnostic.lr)
+3. [文字列](quoted.lr)、[木の表示](display.lr)、[応答](reply.lr)
+4. [入力の選択と結果の反映](event.lr)
+
+最終結果を C0 でコンパイルし、定数畳み込みを行ってから
+ネイティブまたは Wasm に変換します。
+`["あ",]` を実行すると、クラス名は `invalid`、
+結果は `byte 7  value` です。初期値が `-0` なら、
+リセットで `valid` に戻り、元の符号も表示されます。
+上限付近の大きな入力では、Wasm の実行に十数秒かかる
+場合があります。まず短い例で試してください。

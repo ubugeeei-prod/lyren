@@ -184,8 +184,8 @@ Concatenate these sources in order.
 1. The expanded request controls
 2. The four document library files
 3. `scalars.lr` and `collections.lr` from `docs/examples/json/`
-4. `lyren/std/doc/buffer.lr`, then `route.lr` and `reply.lr` from
-   `docs/examples/request/`
+4. `lyren/std/doc/buffer.lr` and `docs/examples/json/diagnostic.lr`,
+   then `route.lr` and `reply.lr` from `docs/examples/request/`
 5. `module.lr`, `connection.lr`, `lab/connect.lr` and `lab/render.lr`
 6. `request/render.lr`
 
