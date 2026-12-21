@@ -101,3 +101,25 @@ the field to hide all the result links. The section index and full
 text stay available even if Wasm cannot start. Use Find to search
 code and outcomes. The native tests exercise the event bytes and link
 destinations. Keyboard navigation and announcements need a browser check.
+
+## Offline lab downloads
+
+The script-free companion offers a preview and a download for each
+of the eight labs. It preserves the Japanese section comments and the
+draft code, including type hints. These are language design examples.
+Some use features outside the bootstrap compiler.
+
+Start with the four document library files. Append `reader/input.lr`,
+`module.lr`, `labs/text.lr`, `labs/parse.lr` and `labs/render.lr` in order.
+Use the same source filter and native build as the static reader.
+Pass the full draft HTML on stdin. Save stdout as `labs.html` only
+on success. Open the result offline and expand ソースを読む to inspect
+a file before selecting 実装を保存.
+
+The importer expects the 76 consecutive sections starting at
+`partA1`. It retains up to 327,680 bytes after the first ID and up to
+65,536 bytes of decoded source. It checks the chapter letters, visible
+numbers, save buttons and implementation block counts before printing.
+Only headings and implementation text enter the files. It skips prose,
+samples and playgrounds and expects the current highlighting tags and
+three entities. Keep the full interactive draft and PDF alongside it.
