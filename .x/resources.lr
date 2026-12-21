@@ -81,8 +81,10 @@ let machine_info : u32 -> u32 =
   )
 
 let verify : u32 -> u32 =
-  | _ -> (
-    let audit = logged (bytes "audit.log", bytes "python3\t-B\t.x/audit.py");
+  | tmp -> (
+    let audit = audit_corpus (tmp, 0, 0);
+    let _ = record (bytes "audit.log", audit);
+    let _ = out audit;
     let models = logged (bytes "models.log", bytes "python3\t-B\ttests/run.py\t--verify");
     logged (bytes "literals.log", bytes "node\ttests/literals.mjs\t--check")
   )
@@ -366,7 +368,7 @@ let main : u32 -> u32 =
       | _ when is (cmd, bytes "replay") -> replay true
       | _ when is (cmd, bytes "host") -> machine_info 0
       | _ when is (cmd, bytes "pack") -> pack_cli (arg 2)
-      | _ when is (cmd, bytes "verify") -> verify 0
+      | _ when is (cmd, bytes "verify") -> verify (arg 2)
       | _ when is (cmd, bytes "corpus") -> corpus (arg 2)
       | _ when is (cmd, bytes "resources") -> resources (arg 2)
       | _ when is (cmd, bytes "native") -> native (arg 2)
@@ -417,9 +419,66 @@ let replay_command :=
       )
   )
 
+let from_tree : (u32, u32, bytes) -> u32 =
+  | (dir, env, args) -> (
+    let argv = append (env, literal args);
+    let status = host (40, argv, 0, dir);
+    let _ = log (stream 2);
+    let _ = ensure (status == 0, args);
+    stream 1
+  )
+
+let reject_manifest : (u32, u32, u32, u32) -> u32 =
+  | (tmp, exe, laws, rest) -> (
+    let src = stage_file (tmp, "broken.in", append (laws, rest));
+    let status = capture (exe, src);
+    ensure (status == 1, "Expected the native audit to reject a broken manifest.\n")
+  )
+
+let corruptions : (u32, u32, u32, u32, u32) -> u32 =
+  | (tmp, exe, laws, paths, rows) -> (
+    let law_lines = buffer laws;
+    let first = (line_end (law_lines, 0)) + 1;
+    let second = (line_end (law_lines, first)) + 1;
+    let missing = slice (laws, first, length laws);
+    let duplicate = append (slice (laws, first, second), missing);
+    let empty = literal ("{\"id\":\"R001\",\"title\":\"t\",\"group\":\"g\",\"law\":\"\"}\n");
+    let rest = append (paths, rows);
+    let _ = reject_manifest (tmp, exe, missing, rest);
+    let _ = reject_manifest (tmp, exe, duplicate, rest);
+    let _ = reject_manifest (tmp, exe, append (empty, missing), rest);
+    let prefix = buffer (slice (rows, 0, 4096));
+    let skip = (line_end (prefix, 0)) + 1;
+    let short = slice (rows, skip, length rows);
+    reject_manifest (tmp, exe, laws, append (paths, short))
+  )
+
+let audit_corpus : (u32, u32, u32) -> u32 =
+  | (tmp, dir, env) -> (
+    let seed = native_seed 0;
+    let image = literal "lyren/bootstrap/c0/core/compiler.b0";
+    let c0 = stage_exe (tmp, "audit-c0", run (seed, image));
+    let parts = "cat\tlyren/lsp/common.lr\tlyren/lsp/json.lr\t.x/audit.lr";
+    let unit = stage_file (tmp, "audit.lr", from_tree (dir, env, parts));
+    let ir = stage_file (tmp, "audit.b0", run (c0, unit));
+    let exe = stage_exe (tmp, "audit", run (seed, ir));
+    let laws = from_tree (dir, env, "jq\t-c\t.[]\tspec/index.json");
+    let find = "find\ttests/cases\t-mindepth\t1\t-maxdepth\t1\t-print";
+    let paths = cat (lf 0, from_tree (dir, env, find), lf 0);
+    let rows = from_tree (dir, env, "cat\ttests/cases.jsonl");
+    let src = stage_file (tmp, "audit.in", cat (laws, paths, rows));
+    let sums = stage_file (tmp, "cases.sha256", run (exe, src));
+    let check = literal "sha256sum\t--check\t--strict\t--quiet\t";
+    let status = host (40, cat (env, check, sums), 0, dir);
+    let _ = log (stream 2);
+    let _ = ensure (status == 0, "Corpus digest mismatch.\n");
+    let _ = corruptions (tmp, exe, laws, paths, rows);
+    literal "269 rules, 1386 files, 20 pairs and four corruptions verified.\n"
+  )
+
 let trial :=
   | (tmp : u32, dir : u32, env : u32, dest : u32) : u32 -> (
-    let audit := replay_command (tmp, dir, env, literal (bytes "python3\t-B\t.x/audit.py"));
+    let audit := audit_corpus (tmp, dir, env);
     let models := replay_command (tmp, dir, env, literal (bytes "python3\t-B\ttests/run.py\t--verify"));
     let literals := replay_command (tmp, dir, env, literal (bytes "node\ttests/literals.mjs\t--check"));
     let edits := replay_command (tmp, dir, env, literal (bytes "node\tlyren/tooling/test.mjs"));

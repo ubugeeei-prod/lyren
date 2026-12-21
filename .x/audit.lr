@@ -1,0 +1,267 @@
+// Link after lsp/common.lr and lsp/json.lr. Input sections are JSONL laws,
+// case paths and JSONL cases. Separate sections with one empty line.
+// Emit a strict sha256sum list only for checked file names and digests.
+let next_line : (bytes, u32) -> u32 =
+  | (b, n) -> (
+    let x = read 0;
+    match x with
+      | 4294967295 -> (
+        let _ = require (n == 0);
+        4294967295
+      )
+      | 10 -> (
+        let _ = put (b, n + 1, 0);
+        n
+      )
+      | _ -> (
+        let _ = require (n < 4096);
+        let _ = require (0 < x);
+        let _ = put (b, n + 1, x);
+        next_line (b, n + 1)
+      )
+  )
+
+let text_field : (bytes, u32, bytes) -> u32 =
+  | (b, obj, name) -> (
+    let value = field (b, obj, name);
+    let _ = require ((kind (b, value)) == 34);
+    value
+  )
+
+let nonempty : (bytes, u32, bytes) -> u32 =
+  | (b, obj, name) -> (
+    let value = text_field (b, obj, name);
+    let _ = require (0 < (length (b, value)));
+    value
+  )
+
+let safe_char : u32 -> bool =
+  | x -> match true with
+    | _ when (x - 48) < 10 -> true
+    | _ when (x - 65) < 26 -> true
+    | _ when x == 95 -> true
+    | _ -> (x - 97) < 26
+
+let hash_id : (bytes, u32, u32, u32) -> u32 =
+  | (b, p, n, h) -> match n with
+    | 0 -> h
+    | _ -> (
+      let x = get (b, p);
+      let _ = require (safe_char x);
+      hash_id (b, p + 1, n - 1, (h * 31) + x)
+    )
+
+// Up to ten bytes of ID, its length and the last completed audit stage.
+// Compare full bytes on collisions. The table holds at most 4,158 keys.
+let intern_id : (bytes, bytes, u32, u32, u32) -> u32 =
+  | (ids, b, p, n, h) -> (
+    let slot = (h % 8192) * 12;
+    let len = get (ids, slot + 1);
+    match len with
+      | 0 -> (
+        let _ = put (ids, slot + 1, n);
+        let _ = copy_id (ids, slot + 2, b, p, n);
+        slot
+      )
+      | _ when len == n -> match equal (ids, slot + 2, b, p, n) with
+        | true  -> slot
+        | false -> intern_id (ids, b, p, n, h + 1)
+      | _ -> intern_id (ids, b, p, n, h + 1)
+  )
+
+let copy_id : (bytes, u32, bytes, u32, u32) -> u32 =
+  | (dst, out, b, p, n) -> match n with
+    | 0 -> out
+    | _ -> (
+      let _ = put (dst, out, get (b, p));
+      copy_id (dst, out + 1, b, p + 1, n - 1)
+    )
+
+let transition : (bytes, bytes, u32, u32, u32, u32) -> u32 =
+  | (ids, b, p, n, before, next) -> (
+    let _ = require (0 < n);
+    let _ = require (n < 11);
+    let slot = intern_id (ids, b, p, n, hash_id (b, p, n, 0));
+    let _ = require ((get (ids, slot)) == before);
+    put (ids, slot, next)
+  )
+
+let digit_at : (bytes, u32) -> u32 =
+  | (b, p) -> (
+    let d = (get (b, p)) - 48;
+    let _ = require (d < 10);
+    d
+  )
+
+let two_digits : (bytes, u32) -> u32 =
+  | (b, p) -> ((digit_at (b, p)) * 10) + (digit_at (b, p + 1))
+
+let law : (bytes, bytes, u32) -> u32 =
+  | (ids, b, obj) -> (
+    let id = nonempty (b, obj, "id");
+    let p = (start_at (b, id)) + 1;
+    let _ = require ((length (b, id)) == 4);
+    let _ = require ((get (b, p)) == 82);
+    let code = ((digit_at (b, p + 1)) * 100) + (two_digits (b, p + 2));
+    let _ = require ((code - 1) < 269);
+    let _ = nonempty (b, obj, "title");
+    let _ = nonempty (b, obj, "group");
+    let _ = nonempty (b, obj, "law");
+    transition (ids, b, p, 4, 0, 1)
+  )
+
+let laws : (bytes, bytes, u32) -> u32 =
+  | (ids, b, count) -> (
+    let n = next_line (b, 0);
+    match n with
+      | 0 -> require (count == 269)
+      | _ -> (
+        let _ = require (count < 269);
+        let _ = require (n < 4097);
+        let _ = law (ids, b, json (b, n));
+        laws (ids, b, count + 1)
+      )
+  )
+
+let case_suffix : (bytes, u32) -> u32 =
+  | (b, p) -> require (equal (b, p, ".lr", 0, 3))
+
+let files : (bytes, bytes, u32) -> u32 =
+  | (ids, b, count) -> (
+    let n = next_line (b, 0);
+    match n with
+      | 0 -> require (count == 1386)
+      | _ -> (
+        let _ = require (count < 1386);
+        let _ = require ((n - 16) < 10);
+        let _ = require (equal (b, 1, "tests/cases/", 0, 12));
+        let _ = case_suffix (b, n - 2);
+        let previous = match get (b, 13) with
+          | 82 -> 1
+          | _  -> 0;
+        let _ = transition (ids, b, 13, n - 15, previous, 2);
+        files (ids, b, count + 1)
+      )
+  )
+
+let form_check : (bytes, u32) -> u32 =
+  | (b, obj) -> (
+    let form = text_field (b, obj, "form");
+    let context = text_field (b, obj, "context");
+    match length (b, context) with
+      | 0 when matches (b, form, "module") -> 0
+      | 0 -> require (matches (b, form, "expr"))
+      | _ -> require (matches (b, form, "scenario"))
+  )
+
+let observations : (bytes, u32, u32, u32, u32) -> u32 =
+  | (b, observe, key, end, count) -> match key == end with
+    | true -> count
+    | false -> (
+      let value = key + 12;
+      let _ = match matches (b, key, "status") with
+        | true -> 0
+        | false -> (
+          let _ = require (same_key (b, key, observe));
+          match kind (b, value) with
+            | 34 -> 0
+            | 91 -> 0
+            | _  -> write 256
+        );
+      observations (b, observe, following (b, value), end, count + 1)
+    )
+
+let expectation : (bytes, u32) -> bool =
+  | (b, obj) -> (
+    let observe = nonempty (b, obj, "observe");
+    let expected = field (b, obj, "expect");
+    let status = text_field (b, expected, "status");
+    let n = observations (b, observe, expected + 12, following (b, expected), 0);
+    let _ = match matches (b, observe, "check") with
+      | true  -> require (n == 1)
+      | false -> require (n == 2);
+    match matches (b, status, "accepted") with
+      | true -> true
+      | false -> (
+        let _ = require (matches (b, status, "rejected"));
+        false
+      )
+  )
+
+let digest_chars : (bytes, u32, u32) -> u32 =
+  | (b, p, n) -> match n with
+    | 0 -> 0
+    | _ -> (
+      let x = get (b, p);
+      let _ = match (x - 48) < 10 with
+        | true  -> 0
+        | false -> require ((x - 97) < 6);
+      digest_chars (b, p + 1, n - 1)
+    )
+
+let checksum : (bytes, u32, u32) -> u32 =
+  | (b, obj, file) -> (
+    let digest = text_field (b, obj, "sha256");
+    let _ = require ((length (b, digest)) == 64);
+    let start = (start_at (b, digest)) + 1;
+    let _ = digest_chars (b, start, 64);
+    let empty = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+    let _ = match matches (b, digest, empty) with
+      | true  -> write 256
+      | false -> 0;
+    let _ = send (b, start, 64);
+    let _ = emit "  tests/";
+    let _ = send (b, (start_at (b, file)) + 1, length (b, file));
+    write 10
+  )
+
+let audit_case : (bytes, bytes, u32) -> u32 =
+  | (ids, b, obj) -> (
+    let id = nonempty (b, obj, "id");
+    let file = nonempty (b, obj, "file");
+    let p = (start_at (b, id)) + 1;
+    let n = length (b, id);
+    let _ = transition (ids, b, p, n, 2, 3);
+    let start = (start_at (b, file)) + 1;
+    let _ = require ((length (b, file)) == (n + 9));
+    let _ = require (equal (b, start, "cases/", 0, 6));
+    let _ = require (equal (b, start + 6, b, p, n));
+    let _ = case_suffix (b, (start + 6) + n);
+    let _ = form_check (b, obj);
+    let accepted = expectation (b, obj);
+    let _ = checksum (b, obj, file);
+    match get (b, p) with
+      | 80 -> (
+        let _ = require (n == 4);
+        let _ = require ((two_digits (b, p + 1)) < 20);
+        let _ = match accepted with
+          | true  -> require ((get (b, p + 3)) == 97)
+          | false -> require ((get (b, p + 3)) == 98);
+        1
+      )
+      | _ -> 0
+  )
+
+let cases : (bytes, bytes, u32, u32) -> u32 =
+  | (ids, b, count, pairs) -> (
+    let n = next_line (b, 0);
+    match n with
+      | 4294967295 -> (
+        let _ = require (count == 1386);
+        require (pairs == 40)
+      )
+      | _ -> (
+        let _ = require (count < 1386);
+        let paired = audit_case (ids, b, json (b, n));
+        cases (ids, b, count + 1, pairs + paired)
+      )
+  )
+
+let main : u32 -> u32 =
+  | _ -> (
+    let b = alloc 272000;
+    let ids = alloc 98304;
+    let _ = laws (ids, b, 0);
+    let _ = files (ids, b, 0);
+    cases (ids, b, 0, 0)
+  )
