@@ -248,10 +248,10 @@ const TASKS: &str = concat!(
 fn task_order_and_cycles() {
     let image = compile(TASKS);
     let plan = |task: &str, config: &str| success(&image, format!("{task}\n{config}").as_bytes());
-    let expected=b"lint\tlint\nbuild\tbuild\t//bootstrap:compiler\tdev\nsmoke\ttest\t//bootstrap:example\ncheck\tgroup\n";
+    let expected=b"lint\tlint\nbuild\tbuild\t//bootstrap:compiler\tdev\nsmoke\ttest\t//bootstrap:example\nassertions\ttest\ttests/example-suite.lr\ncheck\tgroup\n";
     assert_eq!(plan("check", ROOT), expected);
     assert_eq!(plan("check", ROOT), expected);
-    assert_eq!(plan("", ROOT), b"lint\nbuild\nsmoke\ncheck\n");
+    assert_eq!(plan("", ROOT), b"lint\nbuild\nsmoke\nassertions\ncheck\n");
     let cycle = ROOT.replace("deps = [build]", "deps = [check]");
     let (status, out) = run(&image, format!("check\n{cycle}").as_bytes());
     assert_eq!(status, Err(Trap::Byte));

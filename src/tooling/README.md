@@ -50,3 +50,35 @@ number, an at sign, a one-based line and a one-based byte column.
 The scanner skips quoted text and line comments. A parenthesis introducing
 a let sequence begins a fresh expression context. Match alignment uses
 the indentation of the source. This is a style check independent of C0.
+
+## Tests
+
+[example-suite.lr](../../tests/example-suite.lr) shows a complete suite.
+Put ordinary S0 helpers before one env.test block. Keep the explicit
+comparison import immediately after the opening line. Start each case
+with a nonempty quoted ASCII title without escapes. Give it one or more
+assertion lines. Blank lines and whole-line comments between cases and
+assertions are allowed.
+
+```lr
+env.test (
+  let env.test.eq;
+
+  | it "should add"
+    | 1 + 2 eq 3
+    | 2 + 2 eq 4
+)
+```
+
+The bootstrap accepts u32 expressions separated by a space, eq and a
+space. Evaluation is left to right and each expression runs once.
+The comparison helper prints the first mismatch with the case title,
+one-based source line and observed values before trapping. A complete
+case prints one ok line. Names beginning with suite_ and main are
+reserved for generated code.
+
+Compile suite.lr and feed it the test source. On failure discard partial
+output and read the last T1 diagnostic for the source line. On success
+prepend test_runtime.lr and LF to the generated S0, then compile and
+run with empty input. The normal C0 source and frame limits apply to the
+expanded program. Type errors refer to the expanded source.

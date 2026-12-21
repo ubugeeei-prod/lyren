@@ -1,0 +1,217 @@
+// One suite per file. Preserve ordinary S0 helpers before the suite.
+let copy : (bytes, u32, u32) -> u32 =
+  | (b, i, end) -> match i == end with
+    | true -> 0
+    | false -> (let out = write (get (b, i)); copy (b, i + 1, end))
+
+let emit : bytes -> u32 =
+  | s -> copy (s, 0, size s)
+
+let decimal : u32 -> u32 =
+  | n -> (
+    let high = match n < 10 with
+      | true -> 0
+      | false -> decimal (n / 10);
+    write (48 + (n % 10))
+  )
+
+let invalid : u32 -> u32 =
+  | line -> (
+    let marker = emit (bytes "\nT1@");
+    let location = decimal line;
+    let lf = write 10;
+    write 256
+  )
+
+let require : (bool, u32) -> u32 =
+  | (ok, line) -> match ok with
+    | true -> 0
+    | false -> invalid line
+
+let ingest : (bytes, u32, u32) -> u32 =
+  | (b, i, line) -> (
+    let x = read 0;
+    let room = require (i < 60000, line);
+    match x with
+      | 4294967295 -> i
+      | 0 -> invalid line
+      | _ -> (
+        let stored = put (b, i, x);
+        let next = match x with
+          | 10 -> line + 1
+          | _ -> line;
+        ingest (b, i + 1, next)
+      )
+  )
+
+let stop : (bytes, u32) -> u32 =
+  | (b, i) -> match get (b, i) with
+    | 0 -> i
+    | 10 -> i
+    | _ -> stop (b, i + 1)
+
+let skip : (bytes, u32) -> u32 =
+  | (b, i) -> match get (b, i) with
+    | 32 -> skip (b, i + 1)
+    | 9 -> skip (b, i + 1)
+    | 13 -> skip (b, i + 1)
+    | _ -> i
+
+let trim : (bytes, u32, u32) -> u32 =
+  | (b, p, end) -> match end == p with
+    | true -> p
+    | false -> match get (b, end - 1) with
+      | 32 -> trim (b, p, end - 1)
+      | 9 -> trim (b, p, end - 1)
+      | 13 -> trim (b, p, end - 1)
+      | _ -> end
+
+let prefix : (bytes, u32, bytes, u32) -> bool =
+  | (b, i, s, j) -> match j == (size s) with
+    | true -> true
+    | false -> match (get (b, i)) == (get (s, j)) with
+      | true -> prefix (b, i + 1, s, j + 1)
+      | false -> false
+
+let exact : (bytes, u32, u32, bytes) -> bool =
+  | (b, p, end, s) -> match (end - p) == (size s) with
+    | true -> prefix (b, p, s, 0)
+    | false -> false
+
+let title_end : (bytes, u32, u32) -> u32 =
+  | (b, i, line) -> match get (b, i) with
+    | 34 -> i + 1
+    | 92 -> invalid line
+    | _ when (get (b, i)) < 32 -> invalid line
+    | _ -> title_end (b, i + 1, line)
+
+let title : (bytes, u32, u32) -> u32 =
+  | (b, name, line) -> (
+    let tag = emit (bytes "bytes ");
+    copy (b, name, title_end (b, name + 1, line))
+  )
+
+// Find the infix token outside quoted literals and nested expressions.
+let separator : (bytes, u32, u32, u32, u32, bool) -> u32 =
+  | (b, i, end, line, depth, quoted) -> (
+    let room = require (i < end, line);
+    let x = get (b, i);
+    match x with
+      | 34 -> match quoted with
+        | true -> separator (b, i + 1, end, line, depth, false)
+        | false -> separator (b, i + 1, end, line, depth, true)
+      | _ when quoted -> match x with
+        | 92 -> separator (b, i + 2, end, line, depth, true)
+        | _ -> separator (b, i + 1, end, line, depth, true)
+      | 40 -> separator (b, i + 1, end, line, depth + 1, false)
+      | 41 -> separator (b, i + 1, end, line, depth - 1, false)
+      | _ when 0 < depth -> separator (b, i + 1, end, line, depth, false)
+      | _ when prefix (b, i, bytes " eq ", 0) -> i
+      | _ -> separator (b, i + 1, end, line, depth, false)
+  )
+
+let step : u32 -> u32 =
+  | line -> (let id = emit (bytes "suite_step_"); decimal line)
+
+let open_step : u32 -> u32 =
+  | line -> (
+    let chain = step line;
+    let declaration = emit (bytes " 0\n  )\n\nlet ");
+    let id = step line;
+    emit (bytes " : u32 -> u32 =\n  | _ -> (\n    let _ = ")
+  )
+
+let assertion : (bytes, u32, u32, u32, u32) -> u32 =
+  | (b, p, end, name, line) -> (
+    let bar = require ((get (b, p)) == 124, line);
+    let left = skip (b, p + 1);
+    let eq = separator (b, left, end, line, 0, false);
+    let right = skip (b, eq + 4);
+    let present = require (right < end, line);
+    let call = open_step line;
+    let fn = emit (bytes "suite_eq (");
+    let label = title (b, name, line);
+    let comma = emit (bytes ", ");
+    let row = decimal line;
+    let first = emit (bytes ", (");
+    let a = copy (b, left, eq);
+    let second = emit (bytes "), (");
+    let c = copy (b, right, end);
+    emit (bytes "));\n    ")
+  )
+
+let finish_case : (bytes, u32, u32, bool) -> u32 =
+  | (b, name, line, seen) -> (
+    let nonempty = require (seen, line);
+    let call = open_step line;
+    let ok = emit (bytes "suite_ok (");
+    let label = title (b, name, line);
+    emit (bytes ");\n    ")
+  )
+
+let body : (bytes, u32, u32, u32, bool) -> u32 =
+  | (b, pos, line, name, seen) -> (
+    let p = skip (b, pos);
+    let raw = stop (b, p);
+    let end = trim (b, p, raw);
+    let next = raw + 1;
+    let more = require (0 < (get (b, p)), line);
+    match true with
+      | _ when p == end -> body (b, next, line + 1, name, seen)
+      | _ when prefix (b, p, bytes "//", 0) -> body (b, next, line + 1, name, seen)
+      | _ when exact (b, p, end, bytes ")") -> (
+        let ok = finish_case (b, name, line, seen);
+        let clean = trailing (b, next, line + 1);
+        emit (bytes "0\n  )\n")
+      )
+      | _ when prefix (b, p, bytes "| it \"", 0) -> (
+        let before = match name with
+          | 0 -> 0
+          | _ -> finish_case (b, name, line, seen);
+        let enough = require ((p + 7) < end, line);
+        let closed = require ((title_end (b, p + 6, line)) == end, line);
+        body (b, next, line + 1, p + 5, false)
+      )
+      | _ -> (
+        let active = require (0 < name, line);
+        let test = assertion (b, p, end, name, line);
+        body (b, next, line + 1, name, true)
+      )
+  )
+
+let trailing : (bytes, u32, u32) -> u32 =
+  | (b, pos, line) -> (
+    let p = skip (b, pos);
+    match get (b, p) with
+      | 0 -> 0
+      | 10 -> trailing (b, p + 1, line + 1)
+      | _ when prefix (b, p, bytes "//", 0) -> trailing (b, stop (b, p), line)
+      | _ -> invalid line
+  )
+
+let suite : (bytes, u32, u32) -> u32 =
+  | (b, pos, line) -> (
+    let p = skip (b, pos);
+    let raw = stop (b, p);
+    let end = trim (b, p, raw);
+    let more = require (0 < (get (b, p)), line);
+    match exact (b, p, end, bytes "env.test (") with
+      | false -> suite (b, raw + 1, line + 1)
+      | true -> (
+        let start = skip (b, raw + 1);
+        let last = stop (b, start);
+        let limit = trim (b, start, last);
+        let imported = exact (b, start, limit, bytes "let env.test.eq;");
+        let valid = require (imported, line + 1);
+        let functions = copy (b, 0, pos);
+        let entry = emit (bytes "\nlet main : u32 -> u32 =\n  | _ -> (\n    let _ = 0;\n    ");
+        body (b, last + 1, line + 2, 0, false)
+      )
+  )
+
+let main : u32 -> u32 =
+  | _ -> (
+    let b = alloc 60016;
+    let length = ingest (b, 0, 1);
+    suite (b, 0, 1)
+  )
