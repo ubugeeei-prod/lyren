@@ -305,8 +305,11 @@ the assignment refers to the correct member.
 The layout follows the picker’s 68-column wrapping rule, including the
 extra wrap when only the leading `let ` pushes a group over the limit.
 It never breaks a name. The tree and output each have a 65,536-byte
-buffer. A member cannot also be a namespace. On failure the renderer
-discards the unfinished statement.
+buffer. A separate 58,232-byte index tracks child names and the last
+child of each namespace. Hash collisions compare the parent and the
+exact segment. Only the sibling links decide display order. A member
+cannot also be a namespace. On failure the renderer discards the
+unfinished statement.
 
 ### Update the picker
 
