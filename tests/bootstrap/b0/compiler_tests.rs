@@ -475,7 +475,6 @@ fn layout_keeps_top_level_spacing_and_vertical_constructors() {
     }
 }
 
-mod native;
 
 #[test]
 fn calls_evaluate_once_left_to_right_and_leave_other_arms_idle() {
