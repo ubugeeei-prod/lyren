@@ -1,0 +1,198 @@
+// lint: width=88
+// Rows are receivers, columns are members. Column zero records a primary
+// or partial declaration. Row zero records the result types in use.
+let document := 1
+
+let element := 2
+
+let node := 3
+
+let html_element := 4
+
+let receiver_names :=
+  | 1 -> ("Document", "dom_document")
+  | 2 -> ("Element", "dom_element")
+  | 3 -> ("Node", "dom_node")
+  | _ -> ("HTMLElement", "dom_html_element")
+
+// Each occupied slot holds a checked signature and an optional readonly flag.
+let string_type := 1
+
+let nullable_string := 2
+
+let boolean_type := 3
+
+let unsigned_long := 4
+
+let lookup := 5
+
+let void_call := 6
+
+let readonly_flag := 8
+
+// The only bridge between JS and Lyren names. A nullable textContent
+// keeps the same name and changes the value type at both ends.
+let last_member := 8
+
+let member_spec :=
+  | 1 -> ("getElementById", "get_element_by_id", lookup)
+  | 2 -> ("textContent", "text_content", string_type)
+  | 3 -> ("id", "id", string_type)
+  | 4 -> ("hidden", "hidden", boolean_type)
+  | 5 -> ("childElementCount", "child_element_count", unsigned_long)
+  | 6 -> ("remove", "remove", void_call)
+  | 7 -> ("click", "click", void_call)
+  | _ -> ("focus", "focus", void_call)
+
+let slot :=
+  | (owner member : u32) -> (owner * (last_member + 1)) + member
+
+let receiver_at :=
+  | (s : bytes) (at owner : u32) : u32 -> match html_element < owner with
+    | true  -> reject at "unsupported interface"
+    | false -> (
+      let (name, _) := receiver_names owner;
+      match token s at name with
+        | true  -> owner
+        | false -> receiver_at s at (owner + 1)
+    )
+
+let member_at :=
+  | (s : bytes) (at member : u32) : u32 -> match last_member < member with
+    | true  -> reject at "unsupported member name"
+    | false -> (
+      let (name, _, _) := member_spec member;
+      match token s at name with
+        | true  -> member
+        | false -> member_at s at (member + 1)
+    )
+
+let allowed :=
+  | (owner member : u32) -> match true with
+    | _ when owner == document -> member == 1
+    | _ when owner == node     -> member == 2
+    | _                        -> 1 < member
+
+let compatible :=
+  | (member kind : u32) -> match kind == nullable_string with
+    | true  -> member == 2
+    | false -> (
+      let (_, _, expected) := member_spec member;
+      kind == expected
+    )
+
+let attribute_type :=
+  | (s : bytes) (at : u32) -> match true with
+    | _ when token s at "DOMString" -> (
+      let next := after_word s at;
+      match get (s, next) with
+        | 63 -> (nullable_string, skip s (next + 1))
+        | _  -> (string_type, next)
+    )
+    | _ when token s at "boolean"   -> (boolean_type, after_word s at)
+    | _ when token s at "unsigned"  -> (
+      let next := after_word s at;
+      let name := expect_word s next "long" "expected long after unsigned";
+      (unsigned_long, name)
+    )
+    | _                             -> (reject at "unsupported attribute type", at)
+
+let signature :=
+  | (s : bytes) (at : u32) -> match true with
+    | _ when token s at "attribute" -> attribute_type s (after_word s at)
+    | _ when token s at "readonly"  -> (
+      let next := after_word s at;
+      let start := expect_word s next "attribute" "expected attribute after readonly";
+      let (kind, name) := attribute_type s start;
+      (kind + readonly_flag, name)
+    )
+    | _ when token s at "Element"   -> (
+      let next := after_word s at;
+      let name := expect_byte s next 63 "expected nullable Element? result";
+      (lookup, name)
+    )
+    | _ when token s at "undefined" -> (void_call, after_word s at)
+    | _ when token s at "void"      -> (void_call, after_word s at)
+    | _                             -> (reject at "unsupported member declaration", at)
+
+let arguments :=
+  | (s : bytes) (at kind : u32) -> match kind < lookup with
+    | true  -> at
+    | false -> (
+      let start := expect_byte s at 40 "expected '(' after operation name";
+      let close := match kind == lookup with
+        | false -> start
+        | true  -> (
+          let id := expect_word s start "DOMString" "expected DOMString argument";
+          expect_word s id "id" "expected argument name id"
+        );
+      expect_byte s close 41 "expected ')' after operation arguments"
+    )
+
+let require :=
+  | (valid : bool) (at : u32) (reason : bytes) -> match valid with
+    | true  -> 0
+    | false -> reject at reason
+
+let checked_member :=
+  | (s : bytes) (name : u32) -> match get (s, name) with
+    | 63 -> reject name "unsupported nullable type"
+    | _  -> member_at s name 1
+
+let read_member :=
+  | (s table : bytes) (owner at : u32) -> (
+    let (entry, name) := signature s at;
+    let kind := entry % readonly_flag;
+    let member := checked_member s name;
+    let index := slot owner member;
+    let free := (get (table, index)) == 0;
+    let _ := require free name "duplicate member";
+    let _ := require (allowed owner member) name "member unavailable on this interface";
+    let _ := require (compatible member kind) at "incompatible member signature";
+    let next := after_word s name;
+    let end := arguments s next kind;
+    let after := expect_byte s end 59 "expected ';' after member";
+    let _ := put (table, index, entry);
+    let _ := put (table, kind, 1);
+    // A writable attribute also contributes a void setter.
+    let _ := match entry < lookup with
+      | true  -> put (table, void_call, 1)
+      | false -> 0;
+    after
+  )
+
+let members :=
+  | (s table : bytes) (owner at : u32) : u32 -> match get (s, at) with
+    | 0   -> reject at "expected '}' to close interface"
+    | 125 -> expect_byte s (skip s (at + 1)) 59 "expected ';' after interface"
+    | _   -> members s table owner (read_member s table owner at)
+
+let declare :=
+  | (table : bytes) (owner at : u32) (partial : bool) -> (
+    let index := slot owner 0;
+    let previous := get (table, index);
+    match partial with
+      | true  -> match previous with
+        | 0 -> put (table, index, 1)
+        | _ -> 0
+      | false -> match previous with
+        | 2 -> reject at "duplicate interface"
+        | _ -> put (table, index, 2)
+  )
+
+let interfaces :=
+  | (s table : bytes) (at : u32) : u32 -> (
+    let partial := token s at "partial";
+    let start := match partial with
+      | true  -> after_word s at
+      | false -> at;
+    let name := expect_word s start "interface" "expected interface";
+    let owner := receiver_at s name document;
+    let _ := declare table owner name partial;
+    let next := after_word s name;
+    let body := expect_byte s next 123 "expected '{' after interface name";
+    let after := members s table owner body;
+    match get (s, after) with
+      | 0 -> 0
+      | _ -> interfaces s table after
+  )

@@ -1,0 +1,136 @@
+// lint: width=88
+// Linux process replay. All generated sources and programs stay in dir.
+let fixture :=
+  | (name : bytes) -> append_bytes ("tests/compiler/web/idl/", name)
+
+let implementation :=
+  | (name : bytes) -> append_bytes ("lyren/std/web/", name)
+
+let build_filter :=
+  | (dir compiler lower source name : bytes) -> (
+    let image := append_bytes (dir, "unit.b0");
+    let program := append_bytes (dir, name);
+    let _ := run (dir, compiler, source, image, false, 0);
+    let _ := build (dir, lower, image, program);
+    program
+  )
+
+let build_generator :=
+  | (dir compiler lower : bytes) -> (
+    let core := append_bytes (dir, "reader.lr");
+    let source := append_bytes (dir, "idl.lr");
+    let buf := alloc 16384;
+    let scanner := implementation "idl_scan.lr";
+    let reader := implementation "idl_read.lr";
+    let emitter := implementation "idl_emit.lr";
+    let _ := join (buf, core, scanner, reader, emitter);
+    let _ := join (buf, source, core, "", implementation "idl.lr");
+    build_filter dir compiler lower source "idl"
+  )
+
+let generate :=
+  | (dir generator name : bytes) -> (
+    let input := fixture name;
+    let output := append_bytes (dir, append_bytes (name, ".lr"));
+    let _ := run (dir, generator, input, output, false, 0);
+    output
+  )
+
+// Each odd line is an input without LF. Keep the LF on its diagnostic.
+let end_line :=
+  | (buf : bytes) (i end : u32) : u32 -> match true with
+    | _ when i == end             -> fail "truncated Web IDL test pair"
+    | _ when (get (buf, i)) == 10 -> i
+    | _                           -> end_line buf (i + 1) end
+
+let copy_field :=
+  | (buf dst : bytes) (start i : u32) : bytes -> match i == (size dst) with
+    | true  -> dst
+    | false -> (
+      let _ := put (dst, i, get (buf, start + i));
+      copy_field buf dst start (i + 1)
+    )
+
+let reject_pairs :=
+  | (dir generator buf : bytes) (at end count : u32) : u32 ->
+    match at == end with
+      | true  -> require (count == 32, "Web IDL rejection count")
+      | false -> (
+        let stop := end_line buf at end;
+        let start := stop + 1;
+        let next := (end_line buf start end) + 1;
+        let input := copy_field buf (alloc (stop - at)) at 0;
+        let want := copy_field buf (alloc (next - start)) start 0;
+        let _ := observe (dir, generator, input, 1, want);
+        reject_pairs dir generator buf next end (count + 1)
+      )
+
+let pad_spaces :=
+  | (buf : bytes) (at : u32) : bytes -> match at == (size buf) with
+    | true  -> buf
+    | false -> (
+      let _ := put (buf, at, 32);
+      pad_spaces buf (at + 1)
+    )
+
+let boundaries :=
+  | (dir generator ui : bytes) -> (
+    let input := alloc 16384;
+    let n := checked (read_file (fixture "ui.webidl", input), "ui.webidl");
+    let full := pad_spaces input n;
+    let path := append_bytes (dir, "full.webidl");
+    let output := append_bytes (dir, "full.lr");
+    let _ := save (path, full);
+    let _ := run (dir, generator, path, output, false, 0);
+    let _ := identical (ui, output);
+    let large := append_bytes (full, " ");
+    let limit := "IDL@16384: input exceeds 16384 bytes\n";
+    let _ := observe (dir, generator, large, 1, limit);
+    let _ := observe (dir, generator, "", 1, "IDL@0: expected interface\n");
+    let nul := "interface Node {};\x00";
+    observe (dir, generator, nul, 1, "IDL@18: invalid source byte\n")
+  )
+
+let reject_consumer :=
+  | (dir compiler ui name diagnostic : bytes) -> (
+    let unit := append_bytes (dir, name);
+    let host := fixture "host.lr";
+    let _ := join (alloc 4096, unit, ui, host, fixture name);
+    observe_file (dir, compiler, unit, 1, diagnostic)
+  )
+
+let consumers :=
+  | (dir compiler lower ui plain : bytes) -> (
+    let source := append_bytes (dir, "app.lr");
+    let host := fixture "host.lr";
+    let _ := join (alloc 4096, source, ui, host, fixture "app.lr");
+    let app := build_filter dir compiler lower source "ui";
+    let _ := observe (dir, app, "", 0, "MENTBU\n");
+    let _ := join (alloc 4096, source, plain, "", fixture "plain_app.lr");
+    let simple := build_filter dir compiler lower source "plain";
+    let _ := observe (dir, simple, "", 0, "tC!\n");
+    let _ := reject_consumer dir compiler ui "wrong_receiver.lr" "E11@3504\n";
+    let _ := reject_consumer dir compiler ui "unhandled_null.lr" "E11@3566\n";
+    let _ := reject_consumer dir compiler ui "bare_string.lr" "E11@3518\n";
+    reject_consumer dir compiler ui "readonly.lr" "E19@3501\n"
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let _ := select_output 2;
+    let root := append_bytes (path_arg 2, "/");
+    let dir := append_bytes (root, "web-idl-");
+    let compiler := append_bytes (root, "c3");
+    let lower := append_bytes (root, "lower3");
+    let generator := build_generator dir compiler lower;
+    let ui := generate dir generator "ui.webidl";
+    let _ := identical (fixture "ui.expected.lr", ui);
+    let _ := identical (ui, generate dir generator "reordered.webidl");
+    let plain := generate dir generator "plain.webidl";
+    let _ := consumers dir compiler lower ui plain;
+    let _ := boundaries dir generator ui;
+    let cases := fixture "rejections.txt";
+    let buf := alloc 4096;
+    let end := checked (read_file (cases, buf), cases);
+    reject_pairs dir generator buf 0 end 0
+  )

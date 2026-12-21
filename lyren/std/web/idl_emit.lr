@@ -1,0 +1,123 @@
+// lint: width=88
+// Only the checked table reaches this phase. No source buffer is in scope.
+let receiver_type :=
+  | (owner : u32) -> (
+    let (_, receiver) := receiver_names owner;
+    receiver
+  )
+
+let attribute_binding :=
+  | 1 -> ("bytes", "string")
+  | 2 -> ("dom_string", "nullable_string")
+  | 3 -> ("bool", "boolean")
+  | _ -> ("u32", "unsigned_long")
+
+let surround :=
+  | (before text after : bytes) -> (
+    let _ := emit before;
+    let _ := emit text;
+    emit after
+  )
+
+let emit_handles :=
+  | (table : bytes) (owner : u32) : u32 -> match html_element < owner with
+    | true  -> 0
+    | false -> (
+      let declared := get (table, slot owner 0);
+      let needed := match owner == element with
+        | true  -> declared + (get (table, lookup))
+        | false -> declared;
+      let _ := match needed with
+        | 0 -> 0
+        | _ -> surround "\nlet " (receiver_type owner) " := new u32\n";
+      emit_handles table (owner + 1)
+    )
+
+let emit_types :=
+  | (table : bytes) -> (
+    let _ := emit "// lint: width=88\n";
+    let _ := emit_handles table document;
+    let _ := match get (table, lookup) with
+      | 0 -> 0
+      | _ -> (
+        let _ := emit "\nlet dom_lookup := (\n  | dom_missing\n";
+        emit "  | dom_found dom_element\n)\n"
+      );
+    let _ := match get (table, nullable_string) with
+      | 0 -> 0
+      | _ -> emit "\nlet dom_string := (\n  | dom_null\n  | dom_text bytes\n)\n";
+    match get (table, void_call) with
+      | 0 -> 0
+      | _ -> emit "\nlet dom_void := (\n  | dom_done\n)\n"
+  )
+
+let emit_header :=
+  | (owner : u32) (action field : bytes) -> (
+    let receiver := receiver_type owner;
+    let _ := surround "\nlet " receiver action;
+    let _ := emit field;
+    let _ := surround " :=\n  | (" receiver " handle : ";
+    emit receiver
+  )
+
+let emit_lookup :=
+  | (owner : u32) (js field : bytes) -> (
+    let _ := emit_header owner "_" field;
+    let _ := emit ", id : bytes) : dom_lookup -> (\n";
+    let _ := surround "    let result := js_lookup (handle, \"" js "\", id);\n";
+    let _ := emit "    match result with\n";
+    let _ := emit "      | 0 -> dom_missing\n";
+    emit "      | _ -> dom_found (dom_element result)\n  )\n"
+  )
+
+let emit_void :=
+  | (owner : u32) (js field : bytes) -> (
+    let _ := emit_header owner "_" field;
+    let _ := emit ") : dom_void -> (\n";
+    let _ := surround "    let _ := js_call_void (handle, \"" js "\");\n";
+    emit "    dom_done\n  )\n"
+  )
+
+let emit_getter :=
+  | (owner : u32) (js field value suffix : bytes) -> (
+    let _ := emit_header owner "_get_" field;
+    let _ := surround ") : " value " ->\n";
+    let _ := surround "    js_get_" suffix " (handle, ";
+    surround "\"" js "\")\n"
+  )
+
+let emit_setter :=
+  | (owner : u32) (js field value suffix : bytes) -> (
+    let _ := emit_header owner "_set_" field;
+    let _ := surround ", value : " value ") : dom_void -> (\n";
+    let _ := surround "    let _ := js_set_" suffix " (handle, ";
+    let _ := surround "\"" js "\", value);\n";
+    emit "    dom_done\n  )\n"
+  )
+
+let emit_member :=
+  | (owner member entry : u32) -> (
+    let (js, field, _) := member_spec member;
+    match true with
+      | _ when entry == lookup    -> emit_lookup owner js field
+      | _ when entry == void_call -> emit_void owner js field
+      | _                         -> (
+        let (value, suffix) := attribute_binding (entry % readonly_flag);
+        let _ := emit_getter owner js field value suffix;
+        match entry < readonly_flag with
+          | true  -> emit_setter owner js field value suffix
+          | false -> 0
+      )
+  )
+
+let emit_members :=
+  | (table : bytes) (owner member : u32) : u32 -> match true with
+    | _ when html_element < owner -> 0
+    | _ when last_member < member -> emit_members table (owner + 1) 1
+    | _                           -> (
+      let entry := get (table, slot owner member);
+      let _ := match entry with
+        | 0 -> 0
+        | _ -> emit_member owner member entry;
+      emit_members table owner (member + 1)
+    )
