@@ -116,3 +116,27 @@ the same image.
 The revision 3 image built revision 4 using only the earlier syntax.
 The next generation produced identical bytes. Flat products have the
 same right-associated representation and calling convention.
+
+## Reachability and library images
+
+C0 checks every definition before removing code. Executables retain main
+and all functions reachable through direct calls, including recursive
+groups. The pass preserves declaration order and rewrites absolute call
+and branch targets. It always retains the shared runtime. This works at
+function granularity. A call in an untaken arm still retains its callee.
+The instruction limit applies before compaction.
+
+To build the library driver, compile compiler.lr followed by LF and
+library_entry.lr. Supply one implementation identifier per line, a blank
+line, then the source. All lines use LF. Empty exports are allowed.
+At most 8192 entries and 32768 prefix bytes including the blank line fit.
+Unknown exports and non-functions produce E26 at a prefix byte offset.
+Source diagnostics remain relative to the start of the source.
+
+The driver writes a decimal instruction index and LF for each requested
+name in input order, then a blank line and a B0 image. The consumer
+retains names, aliases and signatures separately. Only requested names
+have table entries. Their private callees remain internal. The image
+initializes the runtime and halts when launched alone. It never invokes
+main implicitly. Tests call each relocated entry via the B0 calling
+convention and compare images with and without dead recursive functions.

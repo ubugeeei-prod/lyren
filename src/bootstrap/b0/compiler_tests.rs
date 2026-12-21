@@ -755,3 +755,89 @@ fn maintained_sources_pass_lyren_lint() {
     visit(&root.join("spec"), &image, false);
     visit(&root.join("tests"), &image, false);
 }
+
+#[test]
+fn executable_shakes_dead_recursion_but_checks_it() {
+    let head = "let main : u32 -> u32 = | _ -> write (loop 3)";
+    let tail = "
+let loop : u32 -> u32 =
+  | x -> match x with
+    | 0 -> write 42
+    | _ -> again (x - 1)
+
+let again : u32 -> u32 =
+  | x -> loop x";
+    let dead = "
+let unused : u32 -> u32 =
+  | x -> hidden x
+
+let hidden : u32 -> u32 =
+  | x -> unused x";
+    let compact = compile(&format!("{head}\n{tail}"));
+    assert!(compact == compile(&format!("{dead}\n{head}\n{tail}")));
+    assert!(compact == compile(&format!("{head}\n{dead}\n{tail}")));
+    assert_eq!(success(&compact, b""), [42, 42]);
+    let live = compile(&format!(
+        "{head}\n{dead}\n{}",
+        tail.replace("write 42", "unused 42")
+    ));
+    assert!(live.len() > compact.len());
+    rejected(
+        format!("{head}\n{tail}\nlet dead : u32 -> u32 = | _ -> true").as_bytes(),
+        11,
+    );
+}
+
+#[test]
+fn library_shakes_from_exported_functions_only() {
+    let driver = compile(concat!(
+        include_str!("../c0/core/compiler.lr"),
+        "\n",
+        include_str!("../c0/core/library_entry.lr")
+    ));
+    let source = "
+let main : u32 -> u32 = | _ -> write 99
+
+let shared : u32 -> u32 = | x -> x + 1
+
+let left : u32 -> u32 = | x -> write (shared x)
+
+let right : u32 -> u32 = | x -> write (shared (shared x))";
+    let library = |names: &str| success(&driver, format!("{names}\n{source}").as_bytes());
+    let blank = library("");
+    let one = library("right\n");
+    let both = library("right\nleft\n");
+    assert!(blank.len() < one.len() && one.len() < both.len());
+    assert_eq!(blank[0], b'\n');
+    assert!(success(&blank[1..], b"").is_empty());
+    let end = both.windows(2).position(|x| x == b"\n\n").unwrap();
+    let pcs: Vec<usize> = std::str::from_utf8(&both[..end])
+        .unwrap()
+        .lines()
+        .map(|x| x.parse().unwrap())
+        .collect();
+    assert_eq!(pcs.len(), 2);
+    let image = &both[end + 2..];
+    assert!(success(image, b"").is_empty());
+    for (pc, expected) in pcs.into_iter().zip([2, 1]) {
+        let mut ops = image::decode(image).unwrap();
+        let image::Op::Jump(entry) = ops[0] else {
+            panic!()
+        };
+        let stub = entry + 4;
+        assert_eq!(ops[stub], image::Op::Drop);
+        ops[stub] = image::Op::Call(pc);
+        ops[stub + 1] = image::Op::Drop;
+        let mut out = Vec::new();
+        assert_eq!(
+            execute(&ops, FUEL, &mut vec![0; 1 << 20], &b""[..], &mut out),
+            Ok(vec![])
+        );
+        assert_eq!(out, [expected]);
+    }
+    for name in ["absent", "123", "left right", "let"] {
+        let (status, diag) = run(&driver, format!("{name}\n\n{source}").as_bytes());
+        assert_eq!(status, Err(Trap::Byte));
+        assert!(diag.starts_with(b"E26@"));
+    }
+}
