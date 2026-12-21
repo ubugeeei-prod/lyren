@@ -14,16 +14,20 @@ Searching a label takes linear time in its byte length.
 
 ## Compile the handler
 
-Build the [Web IDL selector](idl.md) with [search_bindings.lr](search_bindings.lr)
-as its entry. Give it [search.webidl](../../../tests/compiler/web/idl/search.webidl)
-and keep the generated Lyren. Concatenate these sources in order.
+Use [search.webidl](../../../tests/compiler/web/idl/search.webidl) with
+the [two passes](idl.md#generate-from-the-live-names). Assemble these
+sources in order for both passes.
 
 1. `lyren/std/utf8.lr` and `lyren/std/doc/find.lr`
-2. The generated bindings
+2. The probe on the first pass, the selected direct bindings on the second
 3. `lyren/std/web/text.lr`, `frame.lr` and `search_target.lr` in that directory
 4. `docs/examples/rule_search.lr`
 
-Compile with C0, pass B0 through [folding](../../compiler/opt/fold.lr)
+The [replay](../../../tests/compiler/book/hooks.lr) compares the discovered
+bindings with [the explicit selection](search_bindings.lr). An input
+setter or a focus call would change that comparison.
+
+Compile the second unit with C0, pass B0 through [folding](../../compiler/opt/fold.lr)
 and lower with the [WebAssembly 1.0 entry](../../compiler/backends/wasm/).
 Discard output on any failure.
 
