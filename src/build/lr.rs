@@ -97,6 +97,23 @@ const LIBRARY: &str = concat!(
     "\n",
     include_str!("../bootstrap/c0/core/library_entry.lr")
 );
+#[cfg(any(lr_resources, lr_wasi_tests))]
+mod resources;
+#[cfg(lr_resources)]
+const CLI: &str = concat!(
+    include_str!("host.lr"),
+    "\nlet ai : u32 -> bool =\n  | _ -> false\n",
+    "\n",
+    include_str!("../../tools/resources.lr")
+);
+#[cfg(lr_wasi_tests)]
+const CLI: &str = concat!(
+    include_str!("host.lr"),
+    "\nlet ai : u32 -> bool =\n  | _ -> false\n",
+    "\n",
+    include_str!("../../tools/wasi_tests.lr")
+);
+#[cfg(not(any(lr_resources, lr_wasi_tests)))]
 const CLI: &str = concat!(
     include_str!("host.lr"),
     "\n",
@@ -283,6 +300,8 @@ fn unpack(dir: &Path, entries: &[u8], new: bool) -> Result<()> {
 // run with ordinary byte input/output and no access to these primitives.
 #[derive(Default)]
 struct Host {
+    #[cfg(any(lr_resources, lr_wasi_tests))]
+    captured: Option<std::process::Output>,
     buffers: Vec<Vec<u8>>,
     request: Vec<u8>,
     reply: std::vec::IntoIter<u8>,
@@ -422,6 +441,15 @@ impl Host {
                 self.reported = true;
                 return Ok(0);
             }
+            #[cfg(any(lr_resources, lr_wasi_tests))]
+            40 => {
+                let output = resources::capture(text(x)?, text(y)?, text(z)?)?;
+                let code = output.status.code().unwrap_or(255) as u32;
+                self.captured = Some(output);
+                return Ok(code);
+            }
+            #[cfg(any(lr_resources, lr_wasi_tests))]
+            41 => resources::stream(self.captured.as_mut(), x)?,
             _ => return Err("invalid bootstrap operation".into()),
         };
         Ok(self.keep(data))
