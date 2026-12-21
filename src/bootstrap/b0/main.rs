@@ -45,3 +45,15 @@ fn main() -> ExitCode {
         }
     }
 }
+
+#[test]
+fn hand_translated_digit_probe() {
+    let code = image::decode(include_bytes!("../c0/digit.b0")).unwrap();
+    for input in (0..=u8::MAX).map(Some).chain([None]) {
+        let mut output = Vec::new();
+        let bytes: Vec<u8> = input.into_iter().collect();
+        machine::execute(&code, 7, &mut [], bytes.as_slice(), &mut output).unwrap();
+        let expected = input.is_some_and(|byte| byte.is_ascii_digit());
+        assert_eq!(output, [u8::from(expected)], "input {input:?}");
+    }
+}
