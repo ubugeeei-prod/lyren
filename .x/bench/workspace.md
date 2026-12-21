@@ -1,0 +1,155 @@
+# Real workspace scale probe
+
+[workspace.lr](workspace.lr) emits a deterministic portable ASCII cpio
+archive on stdout. It accepts one decimal member count from 10 through
+1000 with LF and EOF. Intermediate sizes support bisection. Leading zeros,
+extra bytes and out-of-range counts trap before any archive bytes are sent.
+
+Each package has its own manifest and one source. The application depends
+on left and right, which both import the same exported function from
+shared. The remaining N − 4 libraries (a00 through j95 at 1000) are
+unrelated. The CLI reads their manifests, but only four source files are
+in the build plan. This exercises workspace discovery, planning and reuse
+of one output. The [synthetic DAG](scale.md) measures a different workload.
+
+## Reproduce on macOS
+
+Start at the repository root in zsh with a packed lr on PATH. Use a fresh
+temporary directory for each size. Apple's tar reads cpio and creates the
+member directories. Keep the archive and checksums outside the workspace.
+
+```
+lr check .x/bench/workspace.lr
+lr lint .x/bench/workspace.lr
+n=10
+d=$(mktemp -d)
+mkdir "$d/tree"
+printf '%s\n' "$n" | lr exec .x/bench/workspace.lr > "$d/input.cpio"
+printf '%s\n' "$n" | lr exec .x/bench/workspace.lr | cmp - "$d/input.cpio"
+/usr/bin/tar -xf "$d/input.cpio" -C "$d/tree"
+cd "$d/tree"
+grep -c ':member=' .config.lr
+find . -type f | wc -l
+du -sk .
+TIMEFMT='%*E real %M peak'
+time lr build //app:main
+```
+
+Expect N bindings and 2N + 1 files. Repeat with 100 and 1000. Stop at a
+failed cold build and record its exit status and diagnostic. For a
+successful cold build, expect `Built`, then `Reused` on the next build
+and the single byte `A` on stdout from the untimed test.
+
+```
+du -sk .work
+wc -c .work/dev/app/*
+time lr build //app:main
+lr test //app:main
+shasum -a 256 .work/dev/app/* > ../cold
+```
+
+Change only a00. Expect `Reused` and both checksums unchanged.
+
+```
+printf 'let leaf : u32 -> u32 =\n  | n -> n + 1\n' > a00/lib.lr
+time lr build //app:main
+shasum -a 256 -c ../cold
+```
+
+Change only shared. Expect `Built` and `C` because both calls now return
+one more. Save the new artifact and key digests.
+
+```
+printf 'let base : u32 -> u32 =\n  | _ -> 33\n' > shared/lib.lr
+time lr build //app:main
+lr test //app:main
+shasum -a 256 .work/dev/app/* > ../edited
+```
+
+Introduce a type error in shared. Require exit 1 and E11. Both previous
+files should survive unchanged. Restore the good input and expect `Reused`.
+
+```
+printf 'let base : u32 -> u32 =\n  | _ -> true\n' > shared/lib.lr
+time lr build //app:main
+echo $?
+shasum -a 256 -c ../edited
+printf 'let base : u32 -> u32 =\n  | _ -> 33\n' > shared/lib.lr
+time lr build //app:main
+```
+
+## Local observations
+
+One run per case on Darwin 25.6.0 arm64, macOS 26.6.2, zsh 5.9.2,
+checkout `86bf2da665e7`. The supplied packed lr208c had SHA-256
+`7e136c8f2ddb98480b27bf8884a4cd71a9e0d13a77ce30d365a17c2614ce07b2`.
+The generated dev profile uses B0 so the CLI can report a real cache hit.
+[Darwin native builds](../../lyren/cli/workspace.lr) always relink.
+
+Each cell gives wall seconds / peak RSS in KiB from zsh time for one
+`lr build //app:main` process. Cold means an absent .work directory.
+Filesystem caches were left alone. Generation, extraction, test runs and
+checksum checks were outside the timer. Other local probes overlapped
+some runs. These are functional observations, too few for speedup claims.
+
+| Members | Cold | Unchanged | Leaf edit | Shared edit | E11 | Restored |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 10 | 0.126 / 6576 | 0.088 / 6448 | 0.088 / 6416 | 0.127 / 6656 | 0.116 / 6784 | 0.087 / 5168 |
+| 100 | 1.246 / 7072 | 1.207 / 6848 | 1.208 / 6784 | 1.243 / 7040 | 1.235 / 6992 | 1.206 / 6800 |
+| 1000 | Fuel, 47.247 / 9904 | — | — | — | — | — |
+
+| Members | Archive bytes | Root bytes | Extracted KiB | .work KiB |
+| ---: | ---: | ---: | ---: | ---: |
+| 10 | 4643 | 503 | 84 | 8 |
+| 100 | 40733 | 3203 | 804 | 8 |
+| 1000 | 401633 | 30203 | 8032 | absent |
+
+Allocated storage uses `du -sk` before building and on .work separately.
+Each successful build left a 1479-byte main.b0 and a 16-byte key.
+
+## Locating the first limit
+
+**821 members built, 822 exhausted fuel.** To reproduce, use those two
+values for `n` above. Bisection reused the extracted 1000-member tree
+and changed only the root's declared prefix of members. Both roots
+matched fresh generator output byte for byte. The existing .work was
+retained during bisection, so these are separate from the cold samples.
+
+| Members | Root bytes | Build result | Seconds | Peak KiB |
+| ---: | ---: | --- | ---: | ---: |
+| 821 | 24833 | Built | 35.839 | 7424 |
+| 822 | 24863 | Fuel, exit 1 | 35.832 | 8576 |
+
+This boundary depends on the graph, spellings and packed tools. In a
+preliminary variant with leaves named p000, p001 and so on, even
+`lr check .config.lr` exhausted fuel at 925 members and passed at 924.
+The shorter names keep the root readable at all three requested sizes.
+
+At 1000, the native Darwin build of the configuration reader accepted
+the root and all 1000 package manifests. The native checker accepted
+each of the 996 unrelated libraries and the four reachable sources
+concatenated in dependency order. These checks were separate from the
+timed packed CLI builds.
+
+The 1000-member cold build exited 1 with `lr: Fuel` before producing an
+artifact. Replaying the 51,269-byte input through
+[plan.lr](../../lyren/cli/plan.lr) alone reproduced Fuel. The packed
+[VM host](../../lyren/cli/lr.rs) allows 5 billion instructions per
+invocation. The request fits the planner's 65,534-byte input limit.
+For that replay, prefix the root records and each package's records in
+member order with `!//app:main\tdev\n` (literal tab and LF). Use the
+[manifest reader](../../lyren/cli/README.md#inspect-a-manifest) for each
+file and feed the result to `lr exec lyren/cli/plan.lr` at the repo root.
+At 10 members the records also matched `lr pkg list` byte for byte.
+
+Two independent boundary checks help distinguish bad inputs from fuel
+exhaustion.
+
+* Try 9, 10, 1000 and 1001 as generator inputs. Only the two middle
+  values should produce archives. Also try `010`, a missing LF and a
+  second line. Each must exit nonzero with empty stdout.
+* In a fresh 10-member tree, append spaces with
+  `printf '%32264s' '' >> .config.lr`. Verify 32767 bytes with
+  `wc -c .config.lr` and run `lr build //app:main`. This succeeded.
+  Append one LF with `printf '\n' >> .config.lr` and repeat. At 32768
+  bytes the build exited 1 with C1.

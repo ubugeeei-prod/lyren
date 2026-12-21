@@ -1,4 +1,10 @@
-# Native process probe
+# Benchmarks
+
+For incremental builds, see the [synthetic DAG](scale.md) and the
+[real workspace probe](workspace.md). The latter runs the packed CLI
+against generated packages and checks cache reuse and failure behavior.
+
+## Native process probe
 
 The Lyren package lives here. Cross-language inputs live in [tests/bench](../../tests/bench/).
 
