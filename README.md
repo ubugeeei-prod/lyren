@@ -27,7 +27,7 @@ The native distribution contract starts at B0. Static linking alone is insuffici
 
 ## Run the checks
 
-For the [B0 build and tests](src/bootstrap/b0/), use rustc, GNU ld and binutils on Linux x86-64. The test harness uses std. For the separate prototype checks, use Node.js 24, Python 3.10 or later, and a POSIX shell. No third-party packages are required.
+For the [B0 build and tests](src/bootstrap/b0/), use rustc, GNU ld and binutils on Linux x86-64. The test harness uses std. For the separate prototype checks, use rustc with std, Node.js 24, Python 3.10 or later, and a POSIX shell. No third-party packages are required.
 
 ```sh
 sh tools/check.sh

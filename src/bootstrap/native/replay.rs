@@ -120,11 +120,13 @@ fn compare(
 #[test]
 fn examples() {
     let ws = Workspace::new("examples");
+    let reference = include_bytes!("../../../tests/reference.lr");
     let backend = success(ws.interpret(COMPILER, BACKEND));
     for (src, out) in [
         (&include_bytes!("../c0/core/tree.lr")[..], &b"A"[..]),
         (include_bytes!("../s0/examples.lr"), b"A"),
         (include_bytes!("../c0/core/example.lr"), b"A\n"),
+        (reference, b"62\n65536\n10000\n36\n"),
     ] {
         let program = success(ws.interpret(COMPILER, src));
         compare(&ws, &backend, &program, b"", 0, out);
