@@ -60,9 +60,11 @@ mixed input. See [S0 names](../../../tests/dependent/s0_names.lr).
 
 A later typed clause can belong to either grammar. The scan keeps that
 choice open until it has seen the rest of the unit. Literal patterns,
-untyped arms, strings, commas, semicolons and arithmetic select S0 in the
-absence of a stronger marker. With only typed binders and no such syntax,
-the dependent checker resolves the overload or reports ambiguity.
+wildcards, untyped arms, strings, commas, semicolons and arithmetic select
+S0 in the absence of a stronger marker. A lone `_` is a wildcard even in
+`(_ : u32)`. A name such as `_input` is a binder. With only typed binders
+and no such syntax, the dependent checker resolves the overload or
+reports ambiguity.
 
 Unmarked fragments keep S0 semantics. Use `--dependent` to check one
 explicitly as a dependent fragment. The choice applies to the entire
