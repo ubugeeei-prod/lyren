@@ -243,6 +243,22 @@ per page. This assumes the original nesting and quoted attributes.
 It is specific to this book and unsuitable for sanitizing arbitrary HTML.
 
 The native test rebuilds the table of contents from the generated pages
-and compares it byte for byte with the one from the original. When the
-draft changes, check the full section text, diagrams and link destinations
-as well. Keep both editions until the interactive features have migrated.
+and compares it byte for byte with the one from the original. It also
+checks every local destination in the emitted book. Keep both editions
+until the interactive features have migrated.
+
+### Check local destinations
+
+Start with the table of contents sources through `pages/links.lr`.
+Append `pages/anchors.lr` and `pages/references.lr`, apply the document
+filter and compile as above. Pass the generated `static.html` on stdin.
+Success is silent. Duplicate IDs and missing targets report the name
+on stdout and exit with status 1.
+
+The checker accepts forward references. It follows fragment links, form
+labels, single diagram caption IDs and SVG marker ends. It ignores links
+to other files. Use it on the static renderer's double-quoted markup
+only. It allows 2,048 distinct names of 1 to 32 ASCII letters, digits or
+hyphens. Each tag can hold 1,024 bytes between its angle brackets.
+Exceeding a bound traps. A successful check covers references only,
+so also compare section text and diagrams when changing the importer.
