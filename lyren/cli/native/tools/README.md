@@ -25,7 +25,7 @@ For the driver append these sources in order, relative to `lyren/cli/`.
 
 1. `native/paths.lr`, `native/project.lr`
 2. `native/tools/argv.lr`, `native/tools/fields.lr`, `native/tools/bridge.lr`
-3. `native/workspace_host.lr`
+3. `native/linux.lr`, `native/workspace_host.lr`
 4. `tests/trace.lr` for the fixture driver or `native/quiet.lr` for packaging
 5. `component.lr`, `workspace.lr`, `packages.lr`, `toolchain.lr`, `cli.lr`
 

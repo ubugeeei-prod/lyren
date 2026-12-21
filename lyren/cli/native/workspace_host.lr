@@ -107,19 +107,6 @@ let filter_output :=
       io_fail "Workspace filter failed.\n"
     )
 
-// Directly lower generated B0 into an anonymous executable. No user file
-// is opened as a running program and no executable persists after close.
-let run_generated : (u32, u32) -> u32 =
-  | (image, input) -> (
-    let lower = sibling_path (literal "lower");
-    let elf = require_filter (buffer lower, image);
-    let fd = input_fd elf;
-    let path = append (literal "/proc/self/fd/", digits fd);
-    let result = filter_result (buffer path, input);
-    let _ = io_result (host_close fd);
-    result
-  )
-
 let run_image : (u32, u32) -> u32 =
   | (image, input) -> (
     let path = image_path (image, image_table);
@@ -253,7 +240,8 @@ let exchange : (u32, u32, u32, u32) -> u32 =
     | 21 -> 0
     | 22 -> record_byte (a, b)
     | 25 -> process_exit 1
-    | 34 -> literal "linux-x86_64"
+    | 34 -> native_target 0
+    | 35 -> publish_link (a, b)
     | 39 -> cache_file (a, b, c)
     | 42 -> 0
     | _ -> tool_operation (op, a, b, c)
@@ -261,14 +249,10 @@ let exchange : (u32, u32, u32, u32) -> u32 =
 let driver_path :=
   | (_ : u32) : u32 -> load_word (scratch 0, 8)
 
-// argv[0] can be a bare name or an unrelated path. Open our own executable
-// with O_PATH before spawning readlink so /proc/self refers to the driver.
 let main :=
   | (_ : u32) -> (
     let _ := initialize_driver 388;
-    let exe := io_result (host_open (2097152, 0, "/proc/self/exe\x00"));
-    let args := "/usr/bin/readlink\x00-n\x00/proc/self/fd/0\x00";
-    let path := filter_output (filter_fd (args, exe));
+    let path := executable_path 0;
     let _ := io_ensure ((record_byte (path, 0)) == 47, "Missing driver path.\n");
     let _ := store_word (scratch 0, 4, parent_dir path);
     let _ := store_word (scratch 0, 8, path);
