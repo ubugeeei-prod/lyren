@@ -2,7 +2,24 @@ use super::*;
 
 fn backend() -> &'static [u8] {
     static IMAGE: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
-    IMAGE.get_or_init(|| compile(include_str!("lower.lr")))
+    IMAGE.get_or_init(|| {
+        compile(concat!(
+            include_str!("lower.lr"),
+            "\n",
+            include_str!("wasm1.lr")
+        ))
+    })
+}
+
+fn wasi_backend() -> &'static [u8] {
+    static IMAGE: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    IMAGE.get_or_init(|| {
+        compile(concat!(
+            include_str!("lower.lr"),
+            "\n",
+            include_str!("wasi1.lr")
+        ))
+    })
 }
 
 fn image_for(ops: &[(u8, u32)]) -> Vec<u8> {
@@ -29,7 +46,8 @@ fn leb(input: &mut &[u8]) -> usize {
 
 // Read framing independently of the lowerer. Element indices and section
 // lengths can cross a LEB boundary at different instruction counts.
-fn check_module(module: &[u8], count: usize) {
+fn check_module(module: &[u8], count: usize, wasi: bool) {
+    let helpers = if wasi { 9 } else { 7 };
     let mut buf = module.strip_prefix(b"\0asm\x01\0\0\0").unwrap();
     for id in [1, 2, 3, 4, 5, 6, 7, 9, 10] {
         assert_eq!(buf[0], id);
@@ -38,11 +56,13 @@ fn check_module(module: &[u8], count: usize) {
         let (mut section, rest) = buf.split_at(len);
         buf = rest;
         match id {
+            2 if wasi => assert_eq!(section, b"\x02\x16wasi_snapshot_preview1\x07fd_read\x00\x04\x16wasi_snapshot_preview1\x08fd_write\x00\x04"),
             3 => {
-                assert_eq!(leb(&mut section), count + 7);
+                assert_eq!(leb(&mut section), count + helpers);
                 assert_eq!(&section[..7], &[1, 0, 1, 0, 3, 3, 2]);
-                assert_eq!(section.len(), count + 7);
-                assert!(section[7..].iter().all(|&n| n == 2));
+                if wasi {assert_eq!(&section[7..9], &[0,1]);}
+                assert_eq!(section.len(), count + helpers);
+                assert!(section[helpers..].iter().all(|&n| n == 2));
             }
             4 => {
                 assert_eq!(&section[..3], &[1, 0x70, 0]);
@@ -50,19 +70,20 @@ fn check_module(module: &[u8], count: usize) {
                 assert_eq!(leb(&mut section), count);
                 assert!(section.is_empty());
             }
+            7 if wasi => assert_eq!(section, b"\x02\x06_start\x00\x08\x06memory\x02\x00"),
             7 => assert_eq!(section, b"\x01\x03run\x00\x08"),
             9 => {
                 assert_eq!(&section[..5], &[1, 0, 0x41, 0, 0x0b]);
                 section = &section[5..];
                 assert_eq!(leb(&mut section), count);
                 for pc in 0..count {
-                    assert_eq!(leb(&mut section), pc + 9)
+                    assert_eq!(leb(&mut section), pc + 2 + helpers)
                 }
                 assert!(section.is_empty());
             }
             10 => {
-                assert_eq!(leb(&mut section), count + 7);
-                for _ in 0..count + 7 {
+                assert_eq!(leb(&mut section), count + helpers);
+                for _ in 0..count + helpers {
                     let len = leb(&mut section);
                     let (body, tail) = section.split_at(len);
                     assert_eq!(body.last(), Some(&0x0b));
@@ -73,6 +94,13 @@ fn check_module(module: &[u8], count: usize) {
             _ => {}
         }
     }
+    if wasi {
+        assert_eq!(
+            buf,
+            b"\x0b\x11\x01\x00\x41\x80\x80\xc2\x00\x0b\x08\x0c\x80\x10\x00\x01\x00\x00\x00"
+        );
+        return;
+    }
     assert!(buf.is_empty());
 }
 
@@ -82,15 +110,16 @@ fn all_instructions_and_leb_boundaries() {
     for k in [0, 63, 64, 127, 128, 0x7fff_ffff, 0x8000_0000, u32::MAX] {
         ops.push((1, k));
     }
-    for n in [ops.len(), 119, 120, 121, 127, 128] {
+    for n in [ops.len(), 117, 118, 119, 120, 121, 127, 128] {
         ops.resize(n, (0, 0));
         let module = success(backend(), &image_for(&ops));
-        check_module(&module, n);
+        check_module(&module, n, false);
+        check_module(&success(wasi_backend(), &image_for(&ops)), n, true);
     }
     let tree = compile(include_str!("../c0/core/tree.lr"));
     let first = success(backend(), &tree);
     assert_eq!(first, success(backend(), &tree));
-    check_module(&first, (tree.len() - 4) / 5);
+    check_module(&first, (tree.len() - 4) / 5, false);
 }
 
 #[test]
@@ -115,9 +144,11 @@ fn reject_before_emitting_even_unreachable_code() {
     cases.push(image_for(&vec![(0, 0); 65537]));
     for case in cases {
         assert!(image::decode(&case).is_err());
-        let (status, out) = run(backend(), &case);
-        assert!(status.is_err());
-        assert!(out.is_empty());
+        for target in [backend(), wasi_backend()] {
+            let (status, out) = run(target, &case);
+            assert!(status.is_err());
+            assert!(out.is_empty());
+        }
     }
 }
 
@@ -125,7 +156,8 @@ fn reject_before_emitting_even_unreachable_code() {
 #[ignore = "full B0 size limit"]
 fn maximum_table() {
     let ops = vec![(0, 0); 65536];
-    check_module(&success(backend(), &image_for(&ops)), ops.len());
+    check_module(&success(backend(), &image_for(&ops)), ops.len(), false);
+    check_module(&success(wasi_backend(), &image_for(&ops)), ops.len(), true);
 }
 
 #[test]
