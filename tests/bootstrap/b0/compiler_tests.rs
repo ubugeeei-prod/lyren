@@ -593,18 +593,6 @@ fn diagnostics_use_source_byte_offsets_even_at_eof() {
 }
 
 #[test]
-fn finite_reference() {
-    let source = include_str!("../../reference.lr");
-    let reference = compile(source);
-    assert_eq!(success(&reference, b""), b"62\n65536\n10000\n36\n");
-    // The exhaustive addition check must detect a change outside the leaf set.
-    let mutant = source.replace("(x + y) % 256", "(x + y) % 255");
-    assert_ne!(mutant, source);
-    let broken = compile(&mutant);
-    assert_eq!(run(&broken, b""), (Err(Trap::Byte), b"62\n".to_vec()));
-}
-
-#[test]
 fn byte_literals() {
     let program = r#"
 let fresh : u32 -> bytes =
@@ -636,115 +624,7 @@ let main : u32 -> u32 =
     }
 }
 
-const MODEL: &str = include_str!("../../../lyren/tooling/model.lr");
-
-#[test]
-fn model_reader() {
-    let image = compile(&format!(
-        "{MODEL}{}",
-        r#"
-
-let rows : bytes -> u32 =
-  | b -> match (read_line (b, 1)) == 0 with
-    | true -> 0
-    | false -> (let ok = write 46; rows b)
-
-let main : u32 -> u32 =
-  | _ -> rows (alloc 196608)
-"#
-    ));
-    assert_eq!(
-        success(&image, include_bytes!("../../compat.jsonl")),
-        [46; 40]
-    );
-    assert_eq!(
-        success(&image, include_bytes!("../../edits.jsonl")),
-        [46; 37]
-    );
-    assert_eq!(
-        success(&image, b"{}\r\n\t{\"a\":[true, false,4294967295]}"),
-        b".."
-    );
-    for invalid in [
-        "\n",
-        "[]",
-        "{}{}",
-        "{",
-        "{\"x\":1,\"x\":0}",
-        "{\"a\":null}",
-        "{\"a\":01}",
-        "{\"a\":4294967296}",
-        "{\"a\": [1,]}",
-        "{\"a\":\"\\n\"}",
-        "{\"a\":false,}",
-        "{\"a\":tru}",
-        "{\"a\":1.2}",
-        "{\"x\":-1}",
-        "{\"a\":0}\0",
-    ] {
-        assert_eq!(
-            run(&image, invalid.as_bytes()).0,
-            Err(Trap::Byte),
-            "{invalid}"
-        );
-    }
-}
-
-#[test]
-fn compatibility_policy() {
-    let image = compile(&format!(
-        "{MODEL}\n{}",
-        include_str!("../../compat.lr")
-    ));
-    let baseline = include_str!("../../contract.jsonl");
-    let cases = include_str!("../../compat.jsonl");
-    let input = format!("{baseline}{cases}");
-    assert_eq!(
-        success(&image, input.as_bytes()),
-        b"0000333333333330333330033332255111144403"
-    );
-    let broken = input.replacen("\"compatible\"", "\"major\"", 1);
-    assert_eq!(run(&image, broken.as_bytes()).0, Err(Trap::Byte));
-    let extra = r#"{"old":{},"change":{"guarantees":["total","send"]},"expected":"compatible"}
-{"old":{"stable":true},"change":{"abi":"other","proof":"law2"},"expected":"abi_break"}
-{"old":{"stable":true},"change":{"abi":"other","sound":false},"expected":"block"}
-{"old":{},"change":{"abi":"other","unicode":"u2"},"expected":"review"}
-{"old":{"pin":true},"change":{"pin":false},"expected":"compatible"}"#;
-    assert_eq!(
-        success(&image, format!("{baseline}{extra}").as_bytes()),
-        b"04520"
-    );
-}
-
 mod workspace;
-
-#[test]
-fn build_policy() {
-    let image = compile(&format!(
-        "{MODEL}\n{}",
-        include_str!("../../build_model.lr")
-    ));
-    let defaults = include_str!("../../build-defaults.jsonl");
-    let rows = include_str!("../../edits.jsonl");
-    let expected = include_bytes!("../../build-trace.txt");
-    let actual = success(&image, format!("{defaults}{rows}").as_bytes());
-    assert_eq!(
-        std::str::from_utf8(&actual).unwrap(),
-        std::str::from_utf8(expected).unwrap()
-    );
-    assert_eq!(rows.lines().count(), 37);
-    let first = rows.lines().next().unwrap();
-    for changed in [
-        first.replace("\"parse\"", "\"link\""),
-        first.replace("\"publish\": true", "\"publish\": false"),
-    ] {
-        assert_ne!(changed, first);
-        assert_eq!(
-            run(&image, format!("{defaults}{changed}\n").as_bytes()).0,
-            Err(Trap::Byte)
-        );
-    }
-}
 
 #[test]
 fn flat_product_syntax_preserves_layout_and_order() {

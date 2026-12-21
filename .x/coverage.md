@@ -1,12 +1,12 @@
 # Specification and corpus report
 
-Run `python3 -B tests/run.py --verify` separately to check fixtures. Run the
+Run `"$work/runner" "$work" --verify` separately to check fixtures. Run the
 full adapter on the same checkout, without a prefix, portable filter or
 verification output. Exit 2 means unsupported cases remain. Preserve any
 other nonzero exit as a CI failure even if a report can be rendered.
 
 ```sh
-python3 -B tests/run.py --adapter node tests/literals.mjs > adapter.log
+"$work/runner" "$work" --adapter "$work/literals" > adapter.log
 {
   jq -r '.[] | [.id,.group] | @tsv' spec/index.json
   echo
@@ -39,7 +39,7 @@ This embeds [resources.lr](resources.lr) with the bootstrap host. It can
 execute commands and write reports. Only use it in a trusted checkout.
 The normal lr executable has no CI capture channel.
 
-From the workspace root, run `/tmp/probes verify` for fixture and model
+From the workspace root, run `/tmp/probes verify "$work"` for fixture and model
 checks. For the adapter report, pass a private temporary directory to
 `/tmp/probes corpus "$work"` on Linux x86-64. The driver uses the fixed
 Linux lowerer to compile and run the coverage renderer natively. It creates

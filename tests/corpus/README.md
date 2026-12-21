@@ -28,3 +28,39 @@ two conversions of the initial adapter. [Boundary tests](edges.lr)
 include normal and subnormal numbers, ties, overflow, signed zero and
 division errors. Replace adapter.lr with edges.lr and compare the
 program output with [edges.jsonl](edges.jsonl) to run them separately.
+
+## Native conformance runner
+
+Use Linux x86-64 and a fresh private directory. The runner uses the
+repository root as its working directory. The commands below use Bash
+brace expansion to list the source files in compilation order.
+
+```
+work=$(mktemp -d)
+seed=lyren/bootstrap/b0/mlir/linux0.static
+c=lyren/bootstrap/c0/core
+n=lyren/compiler/backends/native
+"$seed" < "$c/compiler.b0" > "$work/c0"
+chmod 700 "$work/c0"
+cat "$c/compiler.lr" "$n/process_entry.lr" | "$work/c0" | "$seed" > "$work/bind"
+cat "$n"/{linux_x64,linux_process}.lr | "$work/c0" | "$seed" > "$work/link"
+chmod 700 "$work/bind" "$work/link"
+cat "$n"/{process,host_process}.lr lyren/cli/native/host.lr \
+  lyren/lsp/{common,json}.lr .x/audit.lr tests/corpus/{compare,request,verify,run}.lr |
+  "$work/bind" | "$work/link" > "$work/runner"
+chmod 700 "$work/runner"
+"$work/runner" "$work" --verify
+```
+
+Build the adapter above in the same directory. Pass its absolute path
+after `--adapter`. The runner uses GNU find, sha256sum and timeout in
+/usr/bin. Each child receives an empty environment. Use a trusted adapter
+and protect the scratch directory, which holds the latest request,
+response and stderr. The time limit defaults to ten seconds per case.
+Set `--timeout SECONDS` before the adapter command to override it.
+
+Manifest records may use up to 4,096 bytes. The runner bounds each source
+and response at 65,536 bytes. The [JSON reader](../../lyren/lsp/json.lr)
+checks nesting, duplicate keys, UTF-8 and trailing input. Each reply is
+decoded in a separate process so a malformed reply counts as a single
+error. The [protocol](../README.md) describes filtering and exit codes.

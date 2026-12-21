@@ -56,7 +56,7 @@ The executable runs without `lr`. Linux emits a standalone static ELF. On macOS 
 
 ## Run the checks
 
-The [native replay](tests/compiler/native/) starts with the fixed Linux lowerer. For the remaining unit and prototype checks, use rustc with std, Node.js 24, Python 3.10 or later, and standard Unix utilities. No third-party packages are required.
+The [native replay](tests/compiler/native/) starts with the fixed Linux lowerer. For the remaining unit and prototype checks, use rustc with std, Node.js 24, and standard Unix utilities. No third-party packages are required.
 
 ```sh
 work=$(mktemp -d)
@@ -65,7 +65,7 @@ rustc --edition=2021 -O --cfg lr_resources lyren/cli/lr.rs -o "$work/probes"
 "$work/probes" replay
 ```
 
-The replay command repeats the checks in a different working directory with a different time zone and Python hash seed. It compares the logs. These checks exercise the prototypes and validate the corpus. Passing them does not establish language conformance or prove the theorems.
+The replay command repeats the checks in a different working directory with a different time zone. It compares the logs. These checks exercise the prototypes and validate the corpus. Passing them does not establish language conformance or prove the theorems.
 
 ## Read the design
 

@@ -54,7 +54,7 @@ import contract. No stable compiler release exists.
 ## Coverage
 
 The [rule index](../spec/index.json) links to a finite [test corpus](../tests/).
-The [audit](../.x/audit.py) checks identities and data shape, not semantic
+The [audit](../.x/audit.lr) checks identities and data shape, not semantic
 equivalence between prose and tests. [Issue 22](https://github.com/ubugeeei-prod/lyren/issues/22)
 tracks independent positive and negative evidence. The book contains proposals
 that have no rule ID. No artifact claims to reconstruct every historical vote.
