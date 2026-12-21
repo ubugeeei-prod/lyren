@@ -1,4 +1,96 @@
-// Append to compiler.lr. Build a B0 probe with a chosen operand stack depth.
+// Append to compiler.lr. Freeze the pre-byte-offset helpers for modes 0..3.
+let old_address : (bytes, u32) -> u32 =
+  | (b, byte) -> (
+    let top = lit (b, 0);
+    let frame_id = ins (b, 16);
+    let page = lit (b, 256);
+    let base = ins (b, 7);
+    let slot = lit (b, 1);
+    let index = ins (b, 16);
+    let four = lit (b, 4);
+    let scaled = ins (b, 7);
+    let start = ins (b, 5);
+    let delta = lit (b, byte);
+    ins (b, 5)
+  )
+
+let old_store : (bytes, u32) -> u32 =
+  | (b, i) -> match i == 4 with
+    | true -> ins (b, 2)
+    | false -> (
+      let dup = ins (b, 3);
+      let ptr = old_address (b, i);
+      let swap = ins (b, 4);
+      let radix = lit (b, 256);
+      let low = ins (b, 9);
+      let store = ins (b, 17);
+      let divisor = lit (b, 256);
+      let high = ins (b, 8);
+      old_store (b, i + 1)
+    )
+
+let old_load : (bytes, u32) -> u32 =
+  | (b, i) -> match i == 0 with
+    | true -> ins (b, 15)
+    | false -> (
+      let radix = lit (b, 256);
+      let scale = ins (b, 7);
+      let ptr = old_address (b, i - 1);
+      let load = ins (b, 16);
+      let add = ins (b, 5);
+      old_load (b, i - 1)
+    )
+
+// Modes 4..7 repeat the legacy frame alias and stack probes on current C0.
+// Mode 8 overwrites the offset itself. Later stores must use the new offset.
+let probe_store : (bytes, u32) -> u32 =
+  | (b, mode) -> (
+    let setup = match mode with
+      | 8 -> (let slot = lit (b, 1); select_slot b)
+      | 9 -> frame (b, 5)
+      | 14 -> frame (b, 5)
+      | _ -> 0;
+    let value = match mode with
+      | 3 -> 0
+      | 7 -> 0
+      | 8 -> lit (b, 1128415492)
+      | 12 -> lit (b, 256)
+      | _ when 8 < mode -> 0
+      | _ -> lit (b, 1128415489);
+    match mode with
+      | _ when mode < 4 -> old_store (b, 0)
+      | 12 -> store_bytes (b, 3, false)
+      | _ when 8 < mode -> 0
+      | _ -> store_bytes (b, 0, false)
+  )
+
+let probe_load : (bytes, u32) -> u32 =
+  | (b, mode) -> (
+    let arg = match mode with
+      | 8 -> lit (b, 4)
+      | 9 -> lit (b, 4294967040)
+      | 10 -> lit (b, 1048572)
+      | 11 -> lit (b, 1048573)
+      | 13 -> 0
+      | _ -> lit (b, 0);
+    let call = ins (b, 14);
+    let expected = match mode with
+      | 9 -> lit (b, 1)
+      | 14 -> lit (b, 1)
+      | _ when 9 < mode -> lit (b, 0)
+      | _ -> lit (b, 1128415488);
+    let equal = ins (b, 10);
+    let out = ins (b, 19);
+    let halt = ins (b, 0);
+    let target = patch (b, call, pc b);
+    let base = address b;
+    // Call the interior of a fused block with an already computed address.
+    let interior = match mode with
+      | 14 -> patch (b, call, pc b)
+      | _ -> 0;
+    load_bytes b
+  )
+
 // The first store changes frame zero to frame one. Only the remaining bytes
 // land there, so loading the word from frame one must give 0x43424100.
 let main : u32 -> u32 =
@@ -7,12 +99,15 @@ let main : u32 -> u32 =
     let magic = save (b, 509996, 19939916);
     let marker = lit (b, 88);
     let sent = ins (b, 19);
-    let depth = read 0;
-    // Modes 1 and 2 leave 4091 and 4092 words before pushing the value.
-    // Mode 3 enters the store without a value.
+    let mode = read 0;
+    let depth = match mode with
+      | 15 -> 2
+      | 16 -> 3
+      | _ when mode < 8 -> mode % 4
+      | _ -> 0;
     let space = match depth with
       | 0 -> 0
-      | 3 -> 0
+      | 3 when mode < 8 -> 0
       | _ -> (
         let initial = lit (b, 4089 + depth);
         let loop = ins (b, 3);
@@ -23,17 +118,18 @@ let main : u32 -> u32 =
         let again = emit (b, 12, loop);
         patch (b, done, pc b)
       );
-    let value = match depth with
-      | 3 -> 0
-      | _ -> lit (b, 1128415489);
-    let stored = store_bytes (b, 0, false);
-    let call = ins (b, 14);
-    let expected = lit (b, 1128415488);
-    let equal = ins (b, 10);
-    let out = ins (b, 19);
-    let halt = ins (b, 0);
-    let target = patch (b, call, pc b);
-    let zero = lit (b, 0);
-    let loaded = load_bytes (b, 4, false);
+    let stored = probe_store (b, mode);
+    let loaded = match mode < 4 with
+      | false -> probe_load (b, mode)
+      | true -> (
+        let call = ins (b, 14);
+        let expected = lit (b, 1128415488);
+        let equal = ins (b, 10);
+        let out = ins (b, 19);
+        let halt = ins (b, 0);
+        let target = patch (b, call, pc b);
+        let zero = lit (b, 0);
+        old_load (b, 4)
+      );
     flush (b, 509996, 510000 + ((pc b) * 5))
   )

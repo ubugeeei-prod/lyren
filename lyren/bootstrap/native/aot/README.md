@@ -80,7 +80,7 @@ chmod 700 "$work/bin/lyren-check"
 
 ## Reconstruct the starting backend
 
-`lower.b0` is the 15,864-byte C0 output for the existing
+`lower.b0` is the C0 output for the existing
 [backend](../linux_x64.lr) and [entry](../lower_entry.lr). To verify it
 independently of the packaged tools, start with the shipped compiler
 image and seed in a separate run.

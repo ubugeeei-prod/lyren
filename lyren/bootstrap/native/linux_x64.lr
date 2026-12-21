@@ -1,5 +1,4 @@
-// B0 to static ELF64 for Linux x86-64. All file fields are little endian.
-// Validate the full input before emitting anything, even unreachable code.
+// Static Linux x86-64 ELF. Validate even unreachable B0 records.
 let elf_read_word : (bytes, u32) -> u32 =
   | (image, i) -> (
     let lo = (get (image, i)) + ((get (image, i + 1)) * 256);
@@ -47,8 +46,7 @@ let elf_valid : (bytes, u32) -> bool =
         | false -> false
         | true -> elf_valid_records (image, 0, (len - 4) / 5)
 
-// Emitters return the number of bytes written. A block must fit exactly
-// after padding. All direct branch targets are computed from checked indices.
+// Emitters return byte counts for fixed-size blocks.
 let elf_one : u32 -> u32 =
   | x -> (let out = write x; 1)
 
@@ -124,8 +122,7 @@ let elf_exit_code : u32 -> u32 =
     elf_pad ((arg + syscall_number) + exit, 16)
   )
 
-// ebx and ebp point one past the operand and return stacks. r10 holds the
-// common failure target. r8 is the unsigned instruction budget (5 billion).
+// ebx, ebp: stack cursors. r10: trap. r8: fuel.
 let elf_prologue : u32 -> u32 =
   | _ -> (
     let failure = elf_exit_code 1;
@@ -143,7 +140,6 @@ let elf_jump : u32 -> u32 =
 let elf_fail : u32 -> u32 =
   | _ -> elf_three (65, 255, 226)
 
-// A short branch skips the three-byte indirect jump on success.
 let elf_guard : u32 -> u32 =
   | condition -> (elf_two (condition, 3)) + (elf_fail 0)
 
@@ -175,18 +171,16 @@ let elf_replace : u32 -> u32 =
   | _ -> elf_three (137, 67, 252)
 
 let elf_stack_op : (u32, u32) -> u32 =
-  | (op, arg) -> match op == 1 with
-    | true -> ((elf_room 0) + (elf_immediate (184, arg))) + (elf_push 0)
-    | false -> match op == 2 with
-      | true -> (elf_require 1) + (elf_pop 0)
-      | false -> match op == 3 with
-        | true -> (((elf_require 1) + (elf_room 0)) + (elf_top 0)) + (elf_push 0)
-        | false -> (
-          let check = elf_require 2;
-          let load = elf_top 0;
-          let exchange = elf_three (135, 67, 248);
-          ((check + load) + exchange) + (elf_replace 0)
-        )
+  | (op, arg) -> match op with
+    | 1 -> ((elf_room 0) + (elf_immediate (184, arg))) + (elf_push 0)
+    | 2 -> (elf_require 1) + (elf_pop 0)
+    | 3 -> (((elf_require 1) + (elf_room 0)) + (elf_top 0)) + (elf_push 0)
+    | _ -> (
+      let check = elf_require 2;
+      let load = elf_top 0;
+      let exchange = elf_three (135, 67, 248);
+      ((check + load) + exchange) + (elf_replace 0)
+    )
 
 // Binary operands arrive in eax (left) and ecx (right).
 let elf_divide : u32 -> u32 =
@@ -227,30 +221,28 @@ let elf_binary : u32 -> u32 =
   )
 
 let elf_control : (u32, u32, u32) -> u32 =
-  | (op, arg, i) -> match op == 12 with
-    | true -> elf_jump (elf_block arg)
-    | false -> match op == 13 with
-      | true -> (
-        let check = elf_require 1;
-        let load = elf_top 0;
-        let drop = elf_pop 0;
-        let test = elf_two (133, 192);
-        let skip_jump = elf_two (117, 7);
-        ((check + load) + (drop + test)) + (skip_jump + (elf_jump (elf_block arg)))
-      )
-      | false -> match op == 14 with
-        | true -> (
-          let check = elf_stack_check (253, 17858560, 114);
-          let save_return = (elf_three (199, 69, 0)) + (elf_word (elf_block (i + 1)));
-          let advance = elf_three (131, 197, 4);
-          ((check + save_return) + advance) + (elf_jump (elf_block arg))
-        )
-        | false -> (
-          let check = elf_stack_check (253, 17842180, 115);
-          let rewind = elf_three (131, 237, 4);
-          let resume = elf_three (139, 69, 0);
-          ((check + rewind) + resume) + (elf_two (255, 224))
-        )
+  | (op, arg, i) -> match op with
+    | 12 -> elf_jump (elf_block arg)
+    | 13 -> (
+      let check = elf_require 1;
+      let load = elf_top 0;
+      let drop = elf_pop 0;
+      let test = elf_two (133, 192);
+      let skip_jump = elf_two (117, 7);
+      ((check + load) + (drop + test)) + (skip_jump + (elf_jump (elf_block arg)))
+    )
+    | 14 -> (
+      let check = elf_stack_check (253, 17858560, 114);
+      let save_return = (elf_three (199, 69, 0)) + (elf_word (elf_block (i + 1)));
+      let advance = elf_three (131, 197, 4);
+      ((check + save_return) + advance) + (elf_jump (elf_block arg))
+    )
+    | _ -> (
+      let check = elf_stack_check (253, 17842180, 115);
+      let rewind = elf_three (131, 237, 4);
+      let resume = elf_three (139, 69, 0);
+      ((check + rewind) + resume) + (elf_two (255, 224))
+    )
 
 let elf_address_check : u32 -> u32 =
   | _ -> (elf_immediate (61, 1048576)) + (elf_guard 114)
@@ -275,8 +267,7 @@ let elf_memory : u32 -> u32 =
       ((check + value) + (byte + ptr)) + ((bounds + store) + drop)
     )
 
-// One-byte syscalls. Linux preserves r8, r10, rbx and rbp across syscall.
-// Read returns zero at EOF. B0 represents it as the distinct word 0xffffffff.
+// Linux preserves r8, r10, rbx and rbp. EOF becomes 0xffffffff.
 let elf_transfer : u32 -> u32 =
   | _ -> (
     let buffer = elf_two (137, 222);
@@ -322,107 +313,122 @@ let elf_instruction : (u32, u32, u32) -> u32 =
     | 18 -> elf_input 0
     | _ -> elf_output 0
 
-let elf_literal : (bytes, u32, u32) -> bool =
-  | (b, p, n) -> match get (b, p) with
-    | 1 -> (elf_read_word (b, p + 1)) == n
-    | _ -> false
+// b = 256, w = 65536, ? = legacy displacement 0..3.
+let elf_digit : (u32, u32) -> u32 =
+  | (x, want) -> match x with
+    | 256 -> 98
+    | 65536 -> 119
+    | 4 -> 52
+    | _ when 3 < x -> 0
+    | _ when want == 63 -> 63
+    | _ -> 48 + x
 
-// Match C0 load_bytes or one store_bytes step. Both use address(byte) at
-// steps 2..12. Reads start at step 0, stores enter after Dup at step 2.
-let elf_slot_match : (bytes, u32, u32, u32, bool) -> bool =
-  | (b, p, j, byte, store) -> (
-    let op = get (b, p);
-    let ok = match j with
-      | 0 -> elf_literal (b, p, 256)
-      | 1 -> op == 7
-      | 2 -> elf_literal (b, p, 0)
-      | 3 -> op == 16
-      | 4 -> elf_literal (b, p, 256)
-      | 5 -> op == 7
-      | 6 -> elf_literal (b, p, 1)
-      | 7 -> op == 16
-      | 8 -> elf_literal (b, p, 4)
-      | 9 -> op == 7
-      | 10 -> op == 5
-      | 11 -> elf_literal (b, p, byte)
-      | 12 -> op == 5
-      | 13 when store -> op == 4
-      | 13 -> op == 16
-      | 14 when store -> elf_literal (b, p, 256)
-      | 14 -> op == 5
-      | 15 -> op == 9
-      | 16 -> op == 17
-      | 17 -> elf_literal (b, p, 256)
-      | _ -> op == 8;
-    match ok with
-      | false -> false
-      | true -> match j with
-        | 18 -> true
-        | 14 when store -> elf_slot_match (b, p + 5, 15, byte, true)
-        | 14 -> match byte == 0 with
-          | true -> true
-          | false -> elf_slot_match (b, p + 5, 0, byte - 1, false)
-        | _ -> elf_slot_match (b, p + 5, j + 1, byte, store)
-  )
-
-let elf_span : (bytes, u32, u32, u32, u32) -> u32 =
-  | (b, p, op, arg, left) -> match op with
-    | 3 when 17 < left -> (
-      let byte = elf_read_word (b, p + 51);
-      match byte < 4 with
-        | false -> 1
-        | true -> match elf_slot_match (b, p + 5, 2, byte, true) with
-          | true -> 18
-          | false -> 1
+let elf_match : (bytes, u32, u32, bytes, bytes, u32, u32) -> bool =
+  | (b, p, left, ops, pat, i, n) -> match n with
+    | 0 -> true
+    | _ when left < n -> false
+    | _ -> (
+      let want = get (pat, i);
+      let op = get (b, p);
+      let code = match op with
+        | 1 -> elf_digit (elf_read_word (b, p + 1), want)
+        | _ -> get (ops, op);
+      match code == want with
+        | true -> elf_match (b, p + 5, left - 1, ops, pat, i + 1, n - 1)
+        | false -> false
     )
-    | 1 when arg == 0 -> match left < 61 with
-      | true -> 1
-      | false -> match elf_slot_match (b, p + 5, 0, 3, false) with
-        | true -> 61
-        | false -> 1
+
+let elf_span : (bytes, u32, u32, u32, bytes, bytes, bytes) -> u32 =
+  | (b, p, op, left, ops, cur, old) -> match op with
+    | 3 when elf_match (b, p, left, ops, cur, 0, 14) -> 14
+    | 3 when elf_match (b, p, left, ops, cur, 15, 16) -> 16
+    | 3 when elf_match (b, p, left, ops, cur, 32, 16) -> 16
+    | 3 when elf_match (b, p, left, ops, old, 0, 18) -> 18
+    | 1 when elf_match (b, p, left, ops, cur, 49, 11) -> 11
+    | 1 when elf_match (b, p, left, ops, cur, 61, 30) -> 30
+    | 1 when elf_match (b, p, left, ops, old, 19, 61) -> 61
     | _ -> 1
 
-// No I/O inside either span, so charge its full fuel before any access.
-// Both peak four words above entry. Address <= 255*256+255*4+3.
-// Recompute per store: writing bytes 0 or 1 can change the next address.
+// Check 1 <= depth <= 4096 - peak/4 with one unsigned comparison.
+let elf_depth : u32 -> u32 =
+  | peak -> (
+    let offset = (elf_two (141, 131)) + (elf_word (0 - 17825796));
+    let cmp = elf_immediate (61, 16380 - peak);
+    (offset + cmp) + (elf_guard 118)
+  )
+
 let elf_slot : (bytes, u32, u32, u32) -> u32 =
   | (b, p, span, fuel) -> (
-    let need = match span with
-      | 18 -> elf_require 1
-      | _ -> 0;
-    let room = elf_stack_check (251, 17842176 - 16, 118);
-    // eax = memory + (memory[0] << 8), ecx = memory[1].
+    let check = match span with
+      | 61 -> elf_stack_check (251, 17842160, 118)
+      | 18 -> (elf_require 1) + (elf_stack_check (251, 17842160, 118))
+      | 11 -> elf_depth 12
+      | 30 -> elf_depth 12
+      | _ -> elf_depth 16;
     let base = elf_immediate (191, 16777216);
-    let frame_id = elf_three (15, 182, 7);
-    let scale = elf_three (193, 224, 8);
-    let slot = (elf_three (15, 182, 79)) + (elf_one 1);
-    let page = elf_two (1, 248);
+    let addr = match span with
+      // Reload AH = frame and AL = offset on every store to allow aliasing.
+      | _ when span < 18 -> ((elf_three (15, 182, 71)) + (elf_one 1)) + (elf_two (138, 39))
+      | _ -> (elf_three (15, 182, 7)) + (elf_three (193, 224, 8));
+    let index = match span with
+      | 30 -> (
+        // Add wraps before checking all four bytes.
+        let add = elf_three (3, 67, 252);
+        let cmp = elf_immediate (61, 1048572);
+        (add + cmp) + (elf_guard 118)
+      )
+      | _ when span < 18 -> 0
+      | _ -> ((elf_three (15, 182, 79)) + (elf_one 1)) + (elf_two (1, 248));
     let access = match span with
+      | 61 -> (elf_three (139, 4, 136)) + (elf_push 0)
+      | 30 -> (elf_three (139, 4, 7)) + (elf_replace 0)
       | 18 -> (
+        // Keep the legacy scaled slot in ecx.
         let low = elf_three (138, 83, 252);
         let store = (elf_three (136, 84, 136)) + (elf_one (get (b, p + 51)));
-        let shift = (elf_three (193, 107, 252)) + (elf_one 8);
-        (low + store) + shift
+        (low + store) + ((elf_three (193, 107, 252)) + (elf_one 8))
       )
-      | _ -> (elf_three (139, 4, 136)) + (elf_push 0);
-    let used = ((need + room) + (base + frame_id)) + ((scale + slot) + (page + access));
+      | _ -> (
+        let value = elf_three (139, 75, 252);
+        let byte = match span with
+          | 11 -> elf_stack_check (249, 256, 114)
+          | _ -> 0;
+        let store = match span with
+          | 14 -> elf_three (136, 12, 7)
+          | 16 -> (elf_three (136, 76, 7)) + (elf_one (get (b, p + 41)))
+          | _ -> (elf_three (136, 76, 7)) + (elf_one 3);
+        let shift = match span with
+          | 11 -> elf_pop 0
+          | _ -> (elf_three (193, 107, 252)) + (elf_one 8);
+        (value + byte) + (store + shift)
+      );
+    let used = ((check + base) + (addr + index)) + access;
     let next = (fuel + used) + 5;
     used + (elf_immediate (233, (span * 64) - next))
   )
 
-// Keep every interior block available for independent branch and return targets.
-let elf_lower : (bytes, u32, u32, u32) -> u32 =
-  | (image, origin, i, count) -> match i == count with
+// No I/O in spans. Charge full fuel and keep every interior entry.
+let elf_blocks : (bytes, u32, u32, u32, bytes, bytes, bytes) -> u32 =
+  | (b, origin, i, count, ops, cur, old) -> match i == count with
     | true -> elf_fail 0
     | false -> (
       let p = origin + (elf_record i);
-      let op = get (image, p);
-      let arg = elf_read_word (image, p + 1);
-      let span = elf_span (image, p, op, arg, count - i);
+      let op = get (b, p);
+      let span = elf_span (b, p, op, count - i, ops, cur, old);
       let fuel = elf_tick span;
       let code = match span with
-        | 1 -> elf_instruction (op, arg, i)
-        | _ -> elf_slot (image, p, span, fuel);
+        | 1 -> elf_instruction (op, elf_read_word (b, p + 1), i)
+        | _ -> elf_slot (b, p, span, fuel);
       let padding = elf_pad (fuel + code, 64);
-      elf_lower (image, origin, i + 1, count)
+      elf_blocks (b, origin, i + 1, count, ops, cur, old)
     )
+
+let elf_lower : (bytes, u32, u32, u32) -> u32 =
+  | (b, origin, i, count) -> (
+    // Opcode table and exact patterns, allocated once per image.
+    // Dup Swap Add Mul Quotient Remainder Load Write-memory.
+    let ops = bytes "...DSA.MQR......LW..";
+    let cur = bytes "D1L0LbMASbRWbQ D1L0LbMA1ASbRWbQ D1L0LbMA2ASbRWbQ 1L0LbMA3ASW 0LbMAD2ADLS1ALbMAwMSDLS1ALbMAA";
+    let old = bytes "D0LbM1L4MA?ASbRWbQ 0bM0LbM1L4MA3ALAbM0LbM1L4MA2ALAbM0LbM1L4MA1ALAbM0LbM1L4MA0ALA";
+    elf_blocks (b, origin, i, count, ops, cur, old)
+  )

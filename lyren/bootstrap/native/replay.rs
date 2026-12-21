@@ -228,6 +228,19 @@ fn slot_aliasing_and_stack_peak() {
         (1, 0, b"X\x01"),
         (2, 1, b"X"),
         (3, 1, b"X"),
+        (4, 0, b"X\x01"),
+        (5, 0, b"X\x01"),
+        (6, 1, b"X"),
+        (7, 1, b"X"),
+        (8, 0, b"X\x01"),  // offset alias
+        (9, 0, b"X\x01"),  // wrapping address
+        (10, 0, b"X\x01"), // last valid word
+        (11, 1, b"X"),     // word crosses memory limit
+        (12, 1, b"X"),     // final store entered with 256
+        (13, 1, b"X"),     // missing load operand
+        (14, 0, b"X\x01"), // call into load
+        (15, 0, b"X\x01"), // exact load peak
+        (16, 1, b"X"),     // load overflow
     ] {
         let program = success(ws.interpret(&generator, &[mode]));
         compare(&ws, &backend, &program, b"", status, output);

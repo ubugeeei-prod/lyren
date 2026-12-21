@@ -293,7 +293,8 @@ let lit : (bytes, u32) -> u32 =
 let patch : (bytes, u32, u32) -> u32 =
   | (b, i, target) -> save (b, 510001 + (i * 5), target)
 
-// Byte zero holds the frame number. Byte one selects a four-byte slot.
+// Byte zero holds the frame number. Byte one holds the slot's byte
+// offset for stores. Even slot 63 starts at 252, so it fits in a byte.
 // Frame zero is reserved. A frame increment past 255 traps before aliasing.
 let frame : (bytes, u32) -> u32 =
   | (b, op) -> (
@@ -305,18 +306,13 @@ let frame : (bytes, u32) -> u32 =
     ins (b, 17)
   )
 
-let address : (bytes, u32) -> u32 =
-  | (b, byte) -> (
+// Consume the byte offset on the stack and leave the absolute address.
+let address : bytes -> u32 =
+  | b -> (
     let top = lit (b, 0);
     let frame_id = ins (b, 16);
     let page = lit (b, 256);
     let base = ins (b, 7);
-    let slot = lit (b, 1);
-    let index = ins (b, 16);
-    let four = lit (b, 4);
-    let scaled = ins (b, 7);
-    let start = ins (b, 5);
-    let delta = lit (b, byte);
     ins (b, 5)
   )
 
@@ -328,8 +324,13 @@ let select_slot : bytes -> u32 =
   )
 
 let store_bytes : (bytes, u32, bool) -> u32 =
-  | (b, i, heap) -> match i == 4 with
-    | true -> ins (b, 2)
+  | (b, i, heap) -> match i == 3 with
+    | true -> (
+      // Three divisions by 256 leave only the high byte.
+      let ptr = byte_address (b, i, heap);
+      let swap = ins (b, 4);
+      ins (b, 17)
+    )
     | false -> (
       let dup = ins (b, 3);
       let ptr = byte_address (b, i, heap);
@@ -342,27 +343,45 @@ let store_bytes : (bytes, u32, bool) -> u32 =
       store_bytes (b, i + 1, heap)
     )
 
-let load_bytes : (bytes, u32, bool) -> u32 =
-  | (b, i, heap) -> match i == 0 with
-    | true -> ins (b, 15)
-    | false -> (
-      let radix = lit (b, 256);
-      let scale = ins (b, 7);
-      let ptr = byte_address (b, i - 1, heap);
-      let load = ins (b, 16);
-      let add = ins (b, 5);
-      load_bytes (b, i - 1, heap)
-    )
+// Replace an address with the little-endian halfword at that address.
+let load_half : bytes -> u32 =
+  | b -> (
+    let copy = ins (b, 3);
+    let low = ins (b, 16);
+    let swap = ins (b, 4);
+    let one = lit (b, 1);
+    let next = ins (b, 5);
+    let high = ins (b, 16);
+    let radix = lit (b, 256);
+    let scale = ins (b, 7);
+    ins (b, 5)
+  )
+
+// Keep the base under the high half, then reuse it for the low half.
+// Reading in pairs keeps the peak at four operands including the base.
+let load_bytes : bytes -> u32 =
+  | b -> (
+    let copy = ins (b, 3);
+    let two = lit (b, 2);
+    let upper = ins (b, 5);
+    let high = load_half b;
+    let radix = lit (b, 65536);
+    let scale = ins (b, 7);
+    let swap = ins (b, 4);
+    let low = load_half b;
+    let add = ins (b, 5);
+    ins (b, 15)
+  )
 
 let store_slot : (bytes, u32) -> u32 =
   | (b, i) -> (
-    let index = lit (b, i);
+    let index = lit (b, i * 4);
     emit (b, 14, word (b, 60032))
   )
 
 let load_slot : (bytes, u32) -> u32 =
   | (b, i) -> (
-    let index = lit (b, i);
+    let index = lit (b, i * 4);
     emit (b, 14, word (b, 60036))
   )
 
@@ -431,9 +450,8 @@ let runtime : bytes -> u32 =
     let body = store_bytes (b, 0, false);
     let ret = ins (b, 15);
     let reader = save (b, 60036, pc b);
-    let from = select_slot b;
-    let initial = lit (b, 0);
-    let result = load_bytes (b, 4, false);
+    let from = address b;
+    let result = load_bytes b;
     let allocator = save (b, 60044, pc b);
     let heap = allocate b;
     let address_fn = save (b, 60048, pc b);
@@ -943,11 +961,13 @@ let group : (bytes, u32, bool) -> u32 =
     result
   )
 
+// Keep length and base on the stack. Each store consumes only a copy
+// of the base, so no scratch slot is needed between literal bytes.
 let fill_literal : (bytes, u32, u32, u32) -> u32 =
   | (b, start, i, n) -> match i == n with
     | true -> 0
     | false -> (
-      let base = load_slot (b, 62);
+      let base = ins (b, 3);
       let index = lit (b, i);
       let at_byte = ins (b, 5);
       let value = lit (b, get (b, start + i));
@@ -963,9 +983,7 @@ let byte_literal : bytes -> u32 =
     let length = lit (b, n);
     let region = emit (b, 14, word (b, 60044));
     let swap = ins (b, 4);
-    let base = store_slot (b, 62);
     let filled = fill_literal (b, word (b, p + 8), 0, n);
-    let restored_base = load_slot (b, 62);
     let order = ins (b, 4);
     2
   )
@@ -1345,13 +1363,18 @@ let predeclare : bytes -> u32 =
 // go through checked_address. Scratch slots 62 and 63 are private to the
 // current frame; no user code runs between storing and reloading them.
 let byte_address : (bytes, u32, bool) -> u32 =
-  | (b, i, heap) -> match heap with
-    | false -> address (b, i)
-    | true -> (
-      let base = load_slot (b, 63);
-      let delta = lit (b, i);
-      ins (b, 5)
-    )
+  | (b, i, heap) -> (
+    let base = match heap with
+      | true -> load_slot (b, 63)
+      | false -> (
+        let slot = lit (b, 1);
+        let offset = ins (b, 16);
+        address b
+      );
+    match i with
+      | 0 -> base
+      | _ -> (let delta = lit (b, i); ins (b, 5))
+  )
 
 let payload_runtime : bytes -> u32 =
   | b -> (
@@ -1360,9 +1383,7 @@ let payload_runtime : bytes -> u32 =
     let store = store_bytes (b, 0, true);
     let ret = ins (b, 15);
     let reader = save (b, 60064, pc b);
-    let from = store_slot (b, 63);
-    let initial = lit (b, 0);
-    load_bytes (b, 4, true)
+    load_bytes b
   )
 
 let field_addr : (bytes, u32) -> u32 =
