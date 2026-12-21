@@ -1,0 +1,356 @@
+// B0 to static ELF64 for Linux x86-64. All file fields are little endian.
+// Validate the full input before emitting anything, even unreachable code.
+let read_word : (bytes, u32) -> u32 =
+  | (image, i) -> (
+    let lo = (get (image, i)) + ((get (image, i + 1)) * 256);
+    let hi = (get (image, i + 2)) + ((get (image, i + 3)) * 256);
+    lo + (hi * 65536)
+  )
+
+let read_image : (bytes, u32) -> u32 =
+  | (image, i) -> (
+    let x = read 0;
+    match x == 4294967295 with
+      | true -> i
+      | false -> (
+        let saved = put (image, (i, x));
+        read_image (image, i + 1)
+      )
+  )
+
+let record : u32 -> u32 =
+  | i -> 4 + (5 * i)
+
+let valid_records : (bytes, (u32, u32)) -> bool =
+  | (image, (i, n)) -> match i == n with
+    | true -> true
+    | false -> (
+      let p = record i;
+      let op = get (image, p);
+      let arg = read_word (image, p + 1);
+      let ok = match op < 20 with
+        | false -> false
+        | true -> match op == 1 with
+          | true -> true
+          | false -> match (op - 12) < 3 with
+            | true -> arg < n
+            | false -> arg == 0;
+      match ok with
+        | true -> valid_records (image, (i + 1, n))
+        | false -> false
+    )
+
+let valid : (bytes, u32) -> bool =
+  | (image, len) -> match (read_word (image, 0)) == 19939916 with
+    | false -> false
+    | true -> match len < 9 with
+      | true -> false
+      | false -> match ((len - 4) % 5) == 0 with
+        | false -> false
+        | true -> valid_records (image, (0, (len - 4) / 5))
+
+// Emitters return the number of bytes written. A block must fit exactly
+// after padding. All direct branch targets are computed from checked indices.
+let one : u32 -> u32 =
+  | x -> (let out = write x; 1)
+
+let two : (u32, u32) -> u32 =
+  | (a, b) -> (one a) + (one b)
+
+let three : (u32, (u32, u32)) -> u32 =
+  | (a, (b, c)) -> (one a) + (two (b, c))
+
+let half : u32 -> u32 =
+  | n -> two (n % 256, n / 256)
+
+let word : u32 -> u32 =
+  | n -> (half (n % 65536)) + (half (n / 65536))
+
+let quad : u32 -> u32 =
+  | n -> (word n) + (word 0)
+
+let repeat : (u32, u32) -> u32 =
+  | (n, byte) -> match n == 0 with
+    | true -> 0
+    | false -> (let out = write byte; repeat (n - 1, byte))
+
+let pad : (u32, u32) -> u32 =
+  | (used, limit) -> match limit < used with
+    | true -> write 256
+    | false -> repeat (limit - used, 144)
+
+let block : u32 -> u32 =
+  | index -> 4194624 + (64 * index)
+
+let segment : (u32, (u32, (u32, (u32, u32)))) -> u32 =
+  | (kind, (flags, (base, (file_len, mem_len)))) -> (
+    let tag = word kind;
+    let permissions = word flags;
+    let offset = quad 0;
+    let virtual = quad base;
+    let physical = quad base;
+    let file_size = quad file_len;
+    let memory_size = quad mem_len;
+    quad 4096
+  )
+
+let header : u32 -> u32 =
+  | count -> (
+    let magic = word 1179403647;
+    let ident = word 65794;
+    let reserved = quad 0;
+    let executable = word 4063234;
+    let version = word 1;
+    let entry = quad 4194592;
+    let program_headers = quad 64;
+    let section_headers = quad 0;
+    let flags = word 0;
+    let sizes = word 3670080;
+    let phnum = half 3;
+    let unused = repeat (6, 0);
+    let total = 323 + (count * 64);
+    let text = segment (1, (5, (4194304, (total, total))));
+    let data = segment (1, (6, (16777216, (0, 1081344))));
+    let stack = segment (1685382481, (6, (0, (0, 0))));
+    repeat (24, 0)
+  )
+
+let immediate : (u32, u32) -> u32 =
+  | (opcode, n) -> (one opcode) + (word n)
+
+let exit_code : u32 -> u32 =
+  | status -> (
+    let arg = immediate (191, status);
+    let syscall_number = immediate (184, 60);
+    let exit = two (15, 5);
+    pad ((arg + syscall_number) + exit, 16)
+  )
+
+// ebx and ebp point one past the operand and return stacks. r10 holds the
+// common failure target. r8 is the unsigned instruction budget (5 billion).
+let prologue : u32 -> u32 =
+  | _ -> (
+    let failure = exit_code 1;
+    let done = exit_code 0;
+    let data = immediate (187, 17825792);
+    let calls = immediate (189, 17842176);
+    let trap = (one 65) + (immediate (186, 4194560));
+    let counter = (two (73, 184)) + ((word 705032704) + (word 1));
+    pad (((data + calls) + trap) + counter, 32)
+  )
+
+let jump : u32 -> u32 =
+  | addr -> (immediate (184, addr)) + (two (255, 224))
+
+let fail : u32 -> u32 =
+  | _ -> three (65, (255, 226))
+
+// A short branch skips the three-byte indirect jump on success.
+let guard : u32 -> u32 =
+  | condition -> (two (condition, 3)) + (fail 0)
+
+let tick : u32 -> u32 =
+  | _ -> ((three (73, (131, 232))) + (one 1)) + (guard 115)
+
+let stack_check : (u32, (u32, u32)) -> u32 =
+  | (reg, (limit, condition)) -> (
+    let cmp = (one 129) + (immediate (reg, limit));
+    cmp + (guard condition)
+  )
+
+let require : u32 -> u32 =
+  | n -> stack_check (251, (17825792 + (n * 4), 115))
+
+let room : u32 -> u32 =
+  | _ -> stack_check (251, (17842176, 114))
+
+let push : u32 -> u32 =
+  | _ -> (two (137, 3)) + (three (131, (195, 4)))
+
+let pop : u32 -> u32 =
+  | _ -> three (131, (235, 4))
+
+let top : u32 -> u32 =
+  | _ -> three (139, (67, 252))
+
+let replace : u32 -> u32 =
+  | _ -> three (137, (67, 252))
+
+let stack_op : (u32, u32) -> u32 =
+  | (op, arg) -> match op == 1 with
+    | true -> ((room 0) + (immediate (184, arg))) + (push 0)
+    | false -> match op == 2 with
+      | true -> (require 1) + (pop 0)
+      | false -> match op == 3 with
+        | true -> (((require 1) + (room 0)) + (top 0)) + (push 0)
+        | false -> (
+          let check = require 2;
+          let load = top 0;
+          let exchange = three (135, (67, 248));
+          ((check + load) + exchange) + (replace 0)
+        )
+
+// Binary operands arrive in eax (left) and ecx (right).
+let divide : u32 -> u32 =
+  | op -> (
+    let test = two (133, 201);
+    let nonzero = guard 117;
+    let clear = two (49, 210);
+    let div = two (247, 241);
+    let rem = match op == 9 with | true -> two (137, 208) | false -> 0;
+    ((test + nonzero) + (clear + div)) + rem
+  )
+
+let arithmetic : u32 -> u32 =
+  | op -> match op == 5 with
+    | true -> two (1, 200)
+    | false -> match op == 6 with
+      | true -> two (41, 200)
+      | false -> match op == 7 with
+        | true -> three (15, (175, 193))
+        | false -> match op < 10 with
+          | true -> divide op
+          | false -> (
+            let cmp = two (57, 200);
+            let condition = match op == 10 with | true -> 148 | false -> 146;
+            let set = three (15, (condition, 192));
+            (cmp + set) + (three (15, (182, 192)))
+          )
+
+let binary : u32 -> u32 =
+  | op -> (
+    let check = require 2;
+    let right = three (139, (75, 252));
+    let drop = pop 0;
+    let left = top 0;
+    let compute = arithmetic op;
+    ((check + right) + (drop + left)) + (compute + (replace 0))
+  )
+
+let control : (u32, (u32, u32)) -> u32 =
+  | (op, (arg, i)) -> match op == 12 with
+    | true -> jump (block arg)
+    | false -> match op == 13 with
+      | true -> (
+        let check = require 1;
+        let load = top 0;
+        let drop = pop 0;
+        let test = two (133, 192);
+        let skip = two (117, 7);
+        ((check + load) + (drop + test)) + (skip + (jump (block arg)))
+      )
+      | false -> match op == 14 with
+        | true -> (
+          let check = stack_check (253, (17858560, 114));
+          let save = (three (199, (69, 0))) + (word (block (i + 1)));
+          let advance = three (131, (197, 4));
+          ((check + save) + advance) + (jump (block arg))
+        )
+        | false -> (
+          let check = stack_check (253, (17842180, 115));
+          let rewind = three (131, (237, 4));
+          let resume = three (139, (69, 0));
+          ((check + rewind) + resume) + (two (255, 224))
+        )
+
+let address_check : u32 -> u32 =
+  | _ -> (immediate (61, 1048576)) + (guard 114)
+
+let memory : u32 -> u32 =
+  | op -> match op == 16 with
+    | true -> (
+      let check = require 1;
+      let ptr = top 0;
+      let bounds = address_check 0;
+      let load = (three (15, (182, 128))) + (word 16777216);
+      (check + ptr) + ((bounds + load) + (replace 0))
+    )
+    | false -> (
+      let check = require 2;
+      let value = three (139, (75, 252));
+      let byte = stack_check (249, (256, 114));
+      let ptr = three (139, (67, 248));
+      let bounds = address_check 0;
+      let store = (two (136, 136)) + (word 16777216);
+      let drop = three (131, (235, 8));
+      ((check + value) + (byte + ptr)) + ((bounds + store) + drop)
+    )
+
+// One-byte syscalls. Linux preserves r8, r10, rbx and rbp across syscall.
+// Read returns zero at EOF. B0 represents it as the distinct word 0xffffffff.
+let transfer : u32 -> u32 =
+  | _ -> (
+    let buffer = two (137, 222);
+    let length = immediate (186, 1);
+    (buffer + length) + (two (15, 5))
+  )
+
+let input : u32 -> u32 =
+  | _ -> (
+    let check = room 0;
+    let zero = two (49, 192);
+    let clear = two (137, 3);
+    let fd = two (49, 255);
+    let call = transfer 0;
+    let test = two (133, 192);
+    let ok = guard 121;
+    let skip_eof = two (117, 6);
+    let eof = (two (199, 3)) + (word 4294967295);
+    let advance = three (131, (195, 4));
+    (((check + zero) + (clear + fd)) + ((call + test) + ok)) + ((skip_eof + eof) + advance)
+  )
+
+let output : u32 -> u32 =
+  | _ -> (
+    let check = require 1;
+    let drop = pop 0;
+    let byte = stack_check (59, (256, 114));
+    let syscall_number = immediate (184, 1);
+    let fd = two (137, 199);
+    let call = transfer 0;
+    let test = three (131, (248, 1));
+    let ok = guard 116;
+    ((check + drop) + (byte + syscall_number)) + ((fd + call) + (test + ok))
+  )
+
+let instruction : (u32, (u32, u32)) -> u32 =
+  | (op, (arg, i)) -> match op == 0 with
+    | true -> jump 4194576
+    | false -> match op < 5 with
+      | true -> stack_op (op, arg)
+      | false -> match op < 12 with
+        | true -> binary op
+        | false -> match op < 16 with
+          | true -> control (op, (arg, i))
+          | false -> match op < 18 with
+            | true -> memory op
+            | false -> match op == 18 with
+              | true -> input 0
+              | false -> output 0
+
+let lower : (bytes, (u32, u32)) -> u32 =
+  | (image, (i, count)) -> match i == count with
+    | true -> fail 0
+    | false -> (
+      let p = record i;
+      let op = get (image, p);
+      let arg = read_word (image, p + 1);
+      let fuel = tick 0;
+      let code = instruction (op, (arg, i));
+      let padding = pad (fuel + code, 64);
+      lower (image, (i + 1, count))
+    )
+
+let main : u32 -> u32 =
+  | _ -> (
+    let image = alloc 327684;
+    let len = read_image (image, 0);
+    match valid (image, len) with
+      | false -> write 256
+      | true -> (
+        let count = (len - 4) / 5;
+        let file = header count;
+        let start = prologue 0;
+        lower (image, (0, count))
+      )
+  )

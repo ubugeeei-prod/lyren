@@ -1,0 +1,34 @@
+# Linux x86-64 lowering
+
+[linux_x64.lr](linux_x64.lr) translates validated B0 v1 records to machine
+code. Pass a B0 image on standard input. A malformed image stops before
+the first output byte. Always check the process result before using output.
+This is a Linux x86-64 prototype with the same input limits as the seed.
+
+The ELF has three program headers. The first maps the file read/execute at
+0x400000. The second reserves zeroed read/write memory at 0x1000000 for
+1 MiB of byte storage and two 4,096-word stacks. GNU_STACK is writable and
+non-executable. No interpreter, dynamic loader, runtime library, libc, CRT
+or host linker is needed by the output.
+
+Each instruction receives 64 bytes. Targets are absolute indices mapped
+to 0x400140 + 64 * index, including forward calls. The entry sets up the
+stack cursors, trap destination and a fixed budget of five billion source
+instructions. Exit 0 means Halt. Invalid execution exits 1. Unlike the
+seed, native executables do not print trap names or accept a fuel argument.
+The budget limits instructions and does not bound blocking system calls.
+The first implementation prioritizes simple address calculations over size.
+
+Use the [seed](../b0/) at /tmp/b0 and run from this directory. Check every
+command before continuing.
+
+```
+/tmp/b0 ../c0/core/compiler.b0 5000000000 < linux_x64.lr > /tmp/backend.b0
+/tmp/b0 ../c0/core/compiler.b0 5000000000 < ../c0/core/tree.lr > /tmp/tree.b0
+/tmp/b0 /tmp/backend.b0 5000000000 < /tmp/tree.b0 > /tmp/tree
+chmod +x /tmp/tree
+/tmp/tree
+```
+
+The tree program writes A. The checked B0 intermediate remains available
+for comparing behavior under the interpreter.
