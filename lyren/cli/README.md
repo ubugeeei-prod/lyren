@@ -195,11 +195,12 @@ cache files are harmless. Standalone `lr lint` always runs the linter.
 Use wasm1 for a core module with env.read and env.write imports and a run
 export. The llvm_ir profile emits textual IR without invoking LLVM.
 
-## Check type families
+## Check type families and overloaded clauses
 
 ```
 lr check tests/dependent/identity.lr
 lr types tests/dependent/proof.lr
+lr check tests/dependent/overloads.lr
 lr --ai check tests/dependent/reject/argument.lr
 ```
 

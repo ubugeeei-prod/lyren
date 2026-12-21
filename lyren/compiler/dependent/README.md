@@ -6,12 +6,15 @@ entry point. These commands require a driver packed from this revision.
 ```
 lr check tests/dependent/identity.lr
 lr --ai check --dependent tests/dependent/substitution.lr
+lr check tests/dependent/overloads.lr
+lr test //editor:overloads
 lr build //compiler:dependent
 ```
 
-The first two commands check a file without executing it. The third builds
-a standalone checker reading stdin. The CLI and LSP share its first two
-sources through the [editor filter](../../lsp/render.lr).
+The first three commands check files without executing them. The fourth
+runs the Lyren tests for selection and routing. The last builds the
+standalone checker, which reads source bytes on stdin. The CLI and LSP
+share the parser and checker with the standalone entry point.
 
 1. [syntax.lr](syntax.lr) contains the lexer, parser, arena and natural numbers.
 2. [check.lr](check.lr) handles binding, conversion, substitution and checking.
@@ -53,10 +56,10 @@ These are ordinary terms. There is no tactic engine or path primitive.
 ```text
 unit        = declaration*
 declaration = "let" name [":" (expr | "level")] (":=" | "=") initializer
-initializer = expr | clause
+initializer = expr
 clause      = "|" group+ [":" result] "->" expr
 group       = "(" name+ ":" (expr | "level") ")"
-expr        = "forall" group+ "->" expr | application ["->" expr]
+expr        = clause [clause] | "forall" group+ "->" expr | application ["->" expr]
 result      = "forall" group+ "->" result | application
 application = atom+
 atom        = name | decimal | "true" | "false" | "u32" | "bool"
@@ -119,6 +122,23 @@ let result : bool := use family 3 flag
 Replacing the body of `use` with `true` fails. Its declaration must hold
 for an arbitrary `p`, even though this call specializes `p` to `family`.
 
+## Static selection
+
+See the [typed clauses example](../../../spec/typed-clauses.md#checked-subset).
+Parenthesize an anonymous clause expression used as an argument. Both
+arms have fresh scopes. The checker can carry alternatives through a
+common prefix of a call, but every value use must resolve uniquely.
+Only input types participate. The result is checked after selection.
+
+Syntax tag 27 groups one or two clauses. A checked set pairs a value
+(tag 28, two checked entries) with its type (tag 29, two signatures and
+the number of shared inputs remaining). On a parsed name, the second
+field holds the type. The third holds the name hash on a declaration and the normal value on a
+use. The global table keeps both alternatives. A selected occurrence
+keeps the full ordinary function and its signature. Application uses
+`apply` and `instance` as usual. Specialization can consume the resulting
+normal term without inspecting an overload set or generating a type test.
+
 ## Diagnostics and tests
 
 | Code | Meaning |
@@ -133,6 +153,11 @@ for an arbitrary `p`, even though this call specializes `p` to `family`.
 | 37 | Argument type mismatch |
 | 38 | Declared type or result mismatch |
 | 39 | Source, arena or recursion depth limit |
+| 40 | Overlapping variable clauses |
+| 41 | First unequal domains lack disjoint primitive heads |
+| 42 | Missing input or expected function domain for selection |
+| 43 | Input type matches neither candidate |
+| 44 | Different numbers of declared inputs |
 
 The [CLI tests](../../cli/diagnostics_tests.rs) cover the original
 [examples](../../../tests/dependent/). The [packed replay](../../cli/tests/check.lr)
