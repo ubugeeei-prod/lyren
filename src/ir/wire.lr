@@ -1,0 +1,195 @@
+// Wire v0 has only ASCII names, fixed keys, operators and i32 numbers.
+// Read JSON bytes into [0, 819200) with room for lookahead and the symbol
+// table. A rejected module emits P<reason>@<zero-based byte offset>.
+let decimal : u32 -> u32 =
+  | n -> (
+    let high = match n < 10 with
+      | true -> 0
+      | false -> decimal (n / 10);
+    write (48 + (n % 10))
+  )
+
+let reject : (u32, u32) -> u32 =
+  | (code, p) -> (
+    let mark = write 80;
+    let reason = decimal code;
+    let at = write 64;
+    let pos = decimal p;
+    let lf = write 10;
+    write 256
+  )
+
+let check : (bool, u32, u32) -> u32 =
+  | (ok, code, p) -> match ok with
+    | true -> 0
+    | false -> reject (code, p)
+
+let ingest : (bytes, u32) -> u32 =
+  | (b, i) -> (
+    let x = read 0;
+    match x with
+      | 4294967295 -> i
+      | _ when i == 819200 -> reject (1, i)
+      | _ -> (let saved = put (b, i, x); ingest (b, i + 1))
+  )
+
+let spaces : (bytes, u32) -> u32 =
+  | (b, p) -> match get (b, p) with
+    | 9 -> spaces (b, p + 1)
+    | 10 -> spaces (b, p + 1)
+    | 13 -> spaces (b, p + 1)
+    | 32 -> spaces (b, p + 1)
+    | _ -> p
+
+let expect : (bytes, u32, u32) -> u32 =
+  | (b, p, token) -> (
+    let valid = check ((get (b, p)) == token, 1, p);
+    spaces (b, p + 1)
+  )
+
+let hex : (bytes, u32) -> u32 =
+  | (b, p) -> (
+    let x = get (b, p);
+    match x with
+      | _ when (x - 48) < 10 -> x - 48
+      | _ when (x - 65) < 6 -> x - 55
+      | _ when (x - 97) < 6 -> x - 87
+      | _ -> reject (1, p)
+  )
+
+let escaped : (bytes, u32) -> u32 =
+  | (b, p) -> (
+    let u = check ((get (b, p + 1)) == 117, 1, p);
+    let high = ((hex (b, p + 2)) * 16) + (hex (b, p + 3));
+    let ascii = check (high == 0, 2, p);
+    ((hex (b, p + 4)) * 16) + (hex (b, p + 5))
+  )
+
+let valid_name : (u32, u32) -> bool =
+  | (x, n) -> match true with
+    | _ when (x - 97) < 26 -> true
+    | _ when n == 0 -> false
+    | _ when x == 95 -> true
+    | _ -> (x - 48) < 10
+
+// Decode names in place, terminate them with NUL and return a bucket hint.
+// A hash match always needs an exact byte comparison.
+let letters : (bytes, u32, u32, u32, u32) -> (u32, u32) =
+  | (b, p, start, n, hash) -> (
+    let x = get (b, p);
+    match x with
+      | 34 -> (
+        let present = check (0 < n, 2, p);
+        let end = put (b, start + n, 0);
+        (spaces (b, p + 1), hash % 16384)
+      )
+      | _ -> (
+        let room = check (n < 96, 2, p);
+        let (c, width) = match x with
+          | 92 -> (escaped (b, p), 6)
+          | _ -> (x, 1);
+        let valid = check (valid_name (c, n), 2, p);
+        let saved = put (b, start + n, c);
+        letters (b, p + width, start, n + 1, (hash * 37) + c)
+      )
+  )
+
+let identifier : (bytes, u32) -> (u32, u32) =
+  | (b, p) -> (
+    let open = check ((get (b, p)) == 34, 1, p);
+    letters (b, p + 1, p + 1, 0, 0)
+  )
+
+let same : (bytes, u32, u32) -> bool =
+  | (b, p, q) -> (
+    let x = get (b, p);
+    match x == (get (b, q)) with
+      | false -> false
+      | true -> match x with
+        | 0 -> true
+        | _ -> same (b, p + 1, q + 1)
+  )
+
+// Accumulate the significant digits without rounding. Defer trailing
+// zeros until the decimal exponent is known, so 120e-1 is exactly 12.
+let scale : (u32, u32, u32) -> u32 =
+  | (value, zeros, p) -> match zeros with
+    | 0 -> value
+    | _ when 214748364 < value -> reject (3, p)
+    | _ -> scale (value * 10, zeros - 1, p)
+
+let digits : (bytes, u32, u32, u32) -> (u32, u32, u32) =
+  | (b, p, value, zeros) -> (
+    let d = (get (b, p)) - 48;
+    match d with
+      | 0 -> digits (b, p + 1, value, zeros + 1)
+      | _ when 9 < d -> (p, value, zeros)
+      | _ -> (
+        let next = match value with
+          | 0 -> d
+          | _ -> (scale (value, zeros + 1, p)) + d;
+        let fits = check (next < 2147483649, 3, p);
+        digits (b, p + 1, next, 0)
+      )
+  )
+
+let magnitude : (bytes, u32, u32) -> (u32, u32) =
+  | (b, p, n) -> (
+    let d = (get (b, p)) - 48;
+    match true with
+      | _ when 9 < d -> (p, n)
+      | _ when n < 1000000 -> magnitude (b, p + 1, (n * 10) + d)
+      | _ -> magnitude (b, p + 1, n)
+  )
+
+let exponent : (bytes, u32) -> (u32, u32, u32) =
+  | (b, p) -> (
+    let sign = get (b, p);
+    let start = match sign with
+      | 43 -> p + 1
+      | 45 -> p + 1
+      | _ -> p;
+    let (end, amount) = magnitude (b, start, 0);
+    let valid = check (start < end, 1, start);
+    match sign with
+      | 45 -> (end, 0, amount)
+      | _ -> (end, amount, 0)
+  )
+
+let number : (bytes, u32) -> (u32, u32) =
+  | (b, p) -> (
+    let negative = (get (b, p)) == 45;
+    let start = match negative with
+      | true -> p + 1
+      | false -> p;
+    let (i, whole, trailing) = match get (b, start) with
+      | 48 -> (start + 1, 0, 0)
+      | _ -> digits (b, start, 0, 0);
+    let present = check (start < i, 1, start);
+    let (j, value, zeros, fraction) = match get (b, i) with
+      | 46 -> (
+        let (end, mantissa, pad) = digits (b, i + 1, whole, trailing);
+        let nonempty = check ((i + 1) < end, 1, i);
+        (end, mantissa, pad, (end - i) - 1)
+      )
+      | _ -> (i, whole, trailing, 0);
+    let (k, plus, minus) = match get (b, j) with
+      | 101 -> exponent (b, j + 1)
+      | 69 -> exponent (b, j + 1)
+      | _ -> (j, 0, 0);
+    let scaled = match value with
+      | 0 -> 0
+      | _ -> (
+        let exact = check ((minus + fraction) < ((plus + zeros) + 1), 3, p);
+        scale (value, (plus + zeros) - (minus + fraction), p)
+      );
+    let result = match negative with
+      | true -> 0 - scaled
+      | false -> (let fits = check (scaled < 2147483648, 3, p); scaled);
+    (spaces (b, k), result)
+  )
+
+let absent : (bool, u32) -> u32 =
+  | (seen, p) -> match seen with
+    | true -> reject (4, p)
+    | false -> 0

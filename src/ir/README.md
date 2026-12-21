@@ -1,6 +1,53 @@
 # Plectra
 
-An experimental IR and WebAssembly emitter. This directory runs independently with Node.js 24 and no third-party packages.
+The Wire v0 verifier runs independently of the JavaScript compiler. Build
+it from the repository root. With the [B0 seed](../bootstrap/b0/README.md)
+at /tmp/b0 on Linux x86-64, run the checked-in polynomial example.
+
+```
+lr build //plectra:verify
+/tmp/b0 .work/dev/plectra/verify.b0 5000000000 < src/ir/examples/poly.json
+```
+
+For a standalone Linux x86-64 executable, build with `--profile release`
+and run `.work/release/plectra/verify` with the same input.
+
+The verifier reads one complete JSON module from stdin. Success produces
+no bytes. Rejection writes `P<reason>@<byte offset>` followed by LF and
+traps. The zero-based offset is where the failure was established. A
+forward reference may only fail when its declaration or the end of the
+module is reached.
+
+| Code | Reason |
+| --- | --- |
+| P1 | Malformed input or input above 819,200 bytes |
+| P2 | Invalid name |
+| P3 | Number outside the signed i32 domain |
+| P4 | Invalid schema, duplicate field or unsupported version |
+| P5 | Duplicate declaration, duplicate export or unresolved name |
+| P6 | Invalid or inconsistent arity |
+| P7 | Invalid operand or return index |
+| P8 | Unknown instruction |
+| P9 | Too many functions, names or instructions |
+
+[wire.lr](wire.lr) decodes the restricted JSON scalar forms. It accepts
+escaped ASCII names and exactly integral decimal or exponent forms. It
+rejects duplicate fields and never rounds fractions to integers. These
+checks take place before any JavaScript object conversion, which can
+silently merge keys or round numbers. The B0 arena imposes the input
+size cap in addition to the Wire v0 limits below.
+
+[verify.lr](verify.lr) checks even unexported functions. Each symbol
+records one arity shared by all calls and its declaration. The number
+of distinct names must equal the number of unique declarations. When
+a body precedes its argument count, the verifier records the minimum
+arity needed by its operands and checks it when the object closes.
+This supports arbitrary field order and mutually recursive declarations.
+
+## JavaScript reference
+
+The reference compiler, session and benchmark use Node.js 24 without
+third-party packages. Run these commands from src/ir.
 
 ```sh
 node test.mjs
