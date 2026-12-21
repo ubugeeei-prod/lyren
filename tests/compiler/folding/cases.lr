@@ -1,0 +1,204 @@
+// lint: width=88
+// Share the native suite's B0 encoder. Each expected image fixes every
+// operand, including the discarded literal that preserves the stack peak.
+let two_steps :=
+  | (first x second y : u32) -> (
+    let b := blank_image 39;
+    let _ := record (b, 0, 18, 0);
+    let _ := record (b, 1, 1, x);
+    let _ := record (b, 2, first, 0);
+    let _ := record (b, 3, 1, y);
+    let _ := record (b, 4, second, 0);
+    let _ := record (b, 5, 19, 0);
+    b
+  )
+
+let chain_case :=
+  | (first x second y combined : u32) (input output : bytes) -> (
+    let src := two_steps first x second y;
+    let expected := two_steps first combined 2 y;
+    (src, expected, input, 0, output)
+  )
+
+let unchanged :=
+  | (src input : bytes) (status : u32) (output : bytes) ->
+    (src, src, input, status, output)
+
+// The first operation still needs two words even when both factors
+// multiply to zero. Halt makes a lost underflow observable.
+let missing_operand :=
+  | (factor last : u32) -> (
+    let b := blank_image 29;
+    let _ := record (b, 0, 1, factor);
+    let _ := record (b, 1, 7, 0);
+    let _ := record (b, 2, 1, 0);
+    let _ := record (b, 3, last, 0);
+    b
+  )
+
+// C0 retains the subject of a numeric match below a copy used by Eq.
+let retained_subject :=
+  | (folded_copy : bool) -> (
+    let b := blank_image 39;
+    let _ := record (b, 0, 1, 42);
+    let _ := match folded_copy with
+      | false -> (
+        let _ := record (b, 1, 3, 0);
+        let _ := record (b, 2, 1, 42);
+        record (b, 3, 10, 0)
+      )
+      | true -> (
+        let _ := record (b, 1, 1, 1);
+        let _ := record (b, 2, 3, 0);
+        record (b, 3, 2, 0)
+      );
+    let _ := record (b, 4, 19, 0);
+    let _ := record (b, 5, 19, 0);
+    b
+  )
+
+// The branch skips the first addition. Folding across PC 6 would discard
+// the only addition executed. Call returns to the Halt at PC 3.
+let alternate_entry :=
+  | (branch : u32) -> (
+    let b := blank_image 54;
+    let _ := record (b, 0, 1, 65);
+    let _ := record (b, 1, 18, 0);
+    let _ := record (b, 2, branch, 6);
+    let _ := record (b, 4, 1, 1);
+    let _ := record (b, 5, 5, 0);
+    let _ := record (b, 6, 1, 2);
+    let _ := record (b, 7, 5, 0);
+    let _ := record (b, 8, 19, 0);
+    let _ := match branch with
+      | 14 -> record (b, 9, 15, 0)
+      | _  -> 0;
+    b
+  )
+
+// A division fault after an observable write cannot be absorbed by * 0.
+let strict_zero :=
+  | (op : u32) -> (
+    let b := blank_image 49;
+    let _ := record (b, 0, 1, 33);
+    let _ := record (b, 1, 19, 0);
+    let _ := record (b, 2, 1, 0);
+    let _ := record (b, 3, 3, 0);
+    let _ := record (b, 4, op, 0);
+    let _ := record (b, 5, 1, 0);
+    let _ := record (b, 6, 7, 0);
+    let _ := record (b, 7, 19, 0);
+    b
+  )
+
+// The two Add instructions operate on different input bytes.
+let separate_reads :=
+  | (_ : u32) -> (
+    let b := blank_image 49;
+    let _ := record (b, 0, 18, 0);
+    let _ := record (b, 1, 1, 1);
+    let _ := record (b, 2, 5, 0);
+    let _ := record (b, 3, 18, 0);
+    let _ := record (b, 4, 1, 2);
+    let _ := record (b, 5, 5, 0);
+    let _ := record (b, 6, 19, 0);
+    let _ := record (b, 7, 19, 0);
+    b
+  )
+
+// (x - 8) + (4 * 4) - 1. The inner fold must keep the outer chain alive.
+let nested_steps :=
+  | (offset factor product add subtract : u32) -> (
+    let b := blank_image 59;
+    let _ := record (b, 0, 18, 0);
+    let _ := record (b, 1, 1, offset);
+    let _ := record (b, 2, 6, 0);
+    let _ := record (b, 3, 1, factor);
+    let _ := record (b, 4, 3, 0);
+    let _ := record (b, 5, product, 0);
+    let _ := record (b, 6, add, 0);
+    let _ := record (b, 7, 1, 1);
+    let _ := record (b, 8, subtract, 0);
+    let _ := record (b, 9, 19, 0);
+    b
+  )
+
+let pad_stack :=
+  | (b : bytes) (depth : u32) : u32 -> match depth with
+    | 0 -> 0
+    | _ -> (
+      let _ := record (b, depth - 1, 1, 0);
+      pad_stack b (depth - 1)
+    )
+
+// The first Dup becomes 12, then serves as the right operand of 6 * 12.
+// With 4093 words already live the second Dup fills the last slot.
+let copies :=
+  | (depth initial add multiply : u32) -> (
+    let b := blank_image (39 + (5 * depth));
+    let _ := pad_stack b depth;
+    let _ := record (b, depth, 1, initial);
+    let _ := record (b, depth + 1, 3, 0);
+    let _ := record (b, depth + 2, 3, 0);
+    let _ := record (b, depth + 3, add, 0);
+    let _ := record (b, depth + 4, multiply, 0);
+    let _ := record (b, depth + 5, 19, 0);
+    b
+  )
+
+// Enter the comparison with the input byte instead of the skipped literal.
+let targeted_copy :=
+  | (_ : u32) -> (
+    let b := blank_image 49;
+    let _ := record (b, 0, 18, 0);
+    let _ := record (b, 1, 12, 3);
+    let _ := record (b, 2, 1, 42);
+    let _ := record (b, 3, 3, 0);
+    let _ := record (b, 4, 1, 42);
+    let _ := record (b, 5, 10, 0);
+    let _ := record (b, 6, 19, 0);
+    let _ := record (b, 7, 19, 0);
+    b
+  )
+
+// Multiplication by zero still consumes the first byte. Echo the second.
+let strict_read :=
+  | (factor last : u32) -> (
+    let b := blank_image 49;
+    let _ := record (b, 0, 18, 0);
+    let _ := record (b, 1, 1, factor);
+    let _ := record (b, 2, 7, 0);
+    let _ := record (b, 3, 1, 0);
+    let _ := record (b, 4, last, 0);
+    let _ := record (b, 5, 19, 0);
+    let _ := record (b, 6, 18, 0);
+    let _ := record (b, 7, 19, 0);
+    b
+  )
+
+let scalar_count := 22
+
+// Source, exact folded image, stdin, exit status, stdout.
+let scalar_case :=
+  | 0  -> chain_case 6 48 5 65 4294967279 "7" "H"
+  | 1  -> chain_case 5 4294967295 5 2 1 "A" "B"
+  | 2  -> chain_case 6 4294967295 6 2 1 "A" "@"
+  | 3  -> chain_case 5 5 6 3 2 "A" "C"
+  | 4  -> chain_case 7 2147483649 7 2 2 "!" "B"
+  | 5  -> (missing_operand 9 7, missing_operand 0 2, "", 1, "")
+  | 6  -> (retained_subject false, retained_subject true, "", 0, "\x01*")
+  | 7  -> unchanged (alternate_entry 12) "A" 0 "C"
+  | 8  -> unchanged (alternate_entry 13) "\x00" 0 "C"
+  | 9  -> unchanged (alternate_entry 14) "A" 0 "C"
+  | 10 -> unchanged (strict_zero 8) "" 1 "!"
+  | 11 -> unchanged (strict_zero 9) "" 1 "!"
+  | 12 -> unchanged (separate_reads 0) "AB" 0 "DB"
+  | 13 -> unchanged (two_steps 7 2 5 1) "!" 0 "C"
+  | 14 -> unchanged (two_steps 8 2 8 3) "B" 0 "\x0b"
+  | 15 -> unchanged (two_steps 5 1 11 2) "\xff" 0 "\x00"
+  | 16 -> (nested_steps 8 4 7 5 6, nested_steps 4294967289 16 2 2 2, "A", 0, "H")
+  | 17 -> (copies 0 6 5 7, copies 0 72 2 2, "", 0, "H")
+  | 18 -> unchanged (targeted_copy 0) "A" 0 "\x00A"
+  | 19 -> (copies 4093 6 5 7, copies 4093 72 2 2, "", 0, "H")
+  | 20 -> (copies 4094 6 5 7, copies 4094 72 2 2, "", 1, "")
+  | _  -> (strict_read 7 7, strict_read 0 2, "AB", 0, "\x00B")
