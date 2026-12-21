@@ -99,6 +99,7 @@ let output_mode : u32 -> u32 =
   | mode -> match mode with
     | 66 -> literal (bytes ".b0")
     | 69 -> 0
+    | _ when (mode - 49) < 3 -> literal (bytes ".wasm")
     | 87 -> literal (bytes ".wasm")
     | 73 -> literal (bytes ".ll")
     | _ -> fail (bytes "Unknown output format.\n")
@@ -107,6 +108,7 @@ let compile : (u32, u32) -> u32 =
   | (mode, input) -> match mode with
     | 66 -> execute (bytes "c0", input)
     | 69 -> execute (bytes "build", append (literal (bytes "E"), input))
+    | _ when (mode - 49) < 3 -> execute (bytes "wasi", execute (bytes "c0", input))
     | 87 -> execute (bytes "wasm", execute (bytes "c0", input))
     | 73 -> execute (bytes "llvm", execute (bytes "c0", input))
     | _ -> fail (bytes "No emitter for this profile.\n")
@@ -121,6 +123,7 @@ let build : (u32, u32, u32, u32) -> u32 =
     let stamp = append (path, literal (bytes ".key"));
     let old = optional path;
     let emitter = match mode with
+      | _ when (mode - 49) < 3 -> tool (bytes "wasi")
       | 87 -> tool (bytes "wasm")
       | 73 -> tool (bytes "llvm")
       | 69 -> tool (bytes "build")
@@ -128,11 +131,17 @@ let build : (u32, u32, u32, u32) -> u32 =
     let driver = digest (tool (bytes "c0"), emitter, 0);
     let key = digest (driver, plan, data);
     let before = digest (key, old, 0);
-    let cached = same (optional stamp, before);
+    let external = (mode - 50) < 2;
+    let cached = match external with
+      | true -> false
+      | false -> same (optional stamp, before);
     let image = match cached with
       | true -> old
       | false -> (
-        let result = compile (mode, data);
+        let core = compile (mode, data);
+        let result = match external with
+          | true -> component (dir, mode, core)
+          | false -> core;
         let native = match mode with
           | 69 -> 1
           | _ -> 0;

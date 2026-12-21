@@ -91,6 +91,8 @@ const LIBRARY: &str = concat!(
 const CLI: &str = concat!(
     include_str!("host.lr"),
     "\n",
+    include_str!("component.lr"),
+    "\n",
     include_str!("workspace.lr"),
     "\n",
     include_str!("cli.lr")
@@ -109,7 +111,22 @@ const UNITS: &[(&str, &str)] = &[
     ("layout", include_str!("../tooling/layout.lr")),
     ("suite", include_str!("../tooling/suite.lr")),
     ("scaffold", include_str!("scaffold.lr")),
-    ("wasm", include_str!("../bootstrap/wasm/lower.lr")),
+    (
+        "wasm",
+        concat!(
+            include_str!("../bootstrap/wasm/lower.lr"),
+            "\n",
+            include_str!("../bootstrap/wasm/wasm1.lr")
+        ),
+    ),
+    (
+        "wasi",
+        concat!(
+            include_str!("../bootstrap/wasm/lower.lr"),
+            "\n",
+            include_str!("../bootstrap/wasm/wasi1.lr")
+        ),
+    ),
     ("llvm", include_str!("../bootstrap/llvm/lower.lr")),
 ];
 
@@ -346,6 +363,29 @@ impl Host {
                 let mut data = Vec::new();
                 io::stdin().read_to_end(&mut data)?;
                 data
+            }
+            24 => {
+                use std::process::Stdio;
+                let mut args = text(y)?.split("\t");
+                let exe = args.next().ok_or("empty filter")?;
+                let input = get(z)?;
+                let mut child = Command::new(exe)
+                    .args(args)
+                    .current_dir(path(x)?)
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::piped())
+                    .spawn()
+                    .map_err(|e| format!("{exe}: {e}"))?;
+                let mut stdin = child.stdin.take().unwrap();
+                std::thread::scope(|scope| -> Result<Vec<u8>> {
+                    let writer = scope.spawn(move || stdin.write_all(input));
+                    let result = child.wait_with_output()?;
+                    if !result.status.success() {
+                        return Err(format!("{exe} failed ({})", result.status).into());
+                    }
+                    writer.join().map_err(|_| "input writer failed")??;
+                    Ok(result.stdout)
+                })?
             }
             19 => return Ok((get(x)? == get(y)?) as u32),
             20 => return Ok(get(x)?.len() as u32),
