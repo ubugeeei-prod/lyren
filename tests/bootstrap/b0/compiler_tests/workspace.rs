@@ -73,7 +73,7 @@ fn dependency_order() {
     );
     assert_eq!(
         files("//editor:render"),
-        b"lyren/lsp/common.lr\nlyren/lsp/render.lr\n"
+        b"lyren/lsp/common.lr\nlyren/compiler/dependent/syntax.lr\nlyren/compiler/dependent/check.lr\nlyren/lsp/render.lr\n"
     );
     assert_eq!(files("//bench:scale"), b".x/bench/scale.lr\n");
 }
