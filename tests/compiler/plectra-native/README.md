@@ -1,0 +1,125 @@
+# Native Plectra checks
+
+The Linux bootstrap job builds both release targets with the workspace
+CLI, then checks the example and all 47 cases below. The expectations
+use literal diagnostics, hand-encoded sections and the checked-in
+polynomial. They share no instruction encoders with the compiler.
+
+## Test sources
+
+Start with the [compiler build](../../../plectra/native/) and its private
+directory D. Assemble these units from the repository root.
+
+```
+N=lyren/compiler/backends/native
+V=tests/compiler/plectra
+Q=tests/compiler/plectra-native
+cat "$N"/{process,host_process}.lr lyren/cli/native/host.lr \
+  "$V"/{fixtures,limits,cases}.lr "$Q/cases.lr" > "$D/common.lr"
+cat "$D/common.lr" "$V/probe_io.lr" "$Q/probe.lr" > "$D/checker.lr"
+cat "$D/common.lr" tests/compiler/native/{run,elf}.lr \
+  "$Q/replay.lr" > "$D/replay.lr"
+cat "$Q/polynomial.lr" > "$D/polynomial.lr"
+cat plectra/wire.lr "$Q/stress.lr" > "$D/stress.lr"
+```
+
+Build checker, polynomial and stress as ordinary native units. Only
+the Linux replay needs the process binder.
+
+| Case | Expected behavior |
+| --- | --- |
+| 00 | Reordered, escaped, exact decimal input matches poly.wasm |
+| 01 | Two arguments in reverse order and a zero-argument call |
+| 02–03 | Hash collision, canonical exports and mutual recursion |
+| 04 | Inline polynomial with three locals |
+| 05–08 | Bad return, arity, duplicate export and invalid dead function |
+| 09–20 | Existing malformed instruction and number diagnostics |
+| 21–33 | Signed LEB boundaries, negative zero and exact exponents |
+| 34–37 | Postfix polynomial, identity, leading zeros and subtraction |
+| 38–44 | Stack, token and integer errors in postfix input |
+| 45–46 | Renumbered calls after adding an export, earlier return value |
+
+## Portable probe
+
+For each two-digit ID, `Gnn` produces the input. Run rpn for 34 through
+44 and unit otherwise. Require empty stderr. Supply `Cnn`, the decimal
+exit code, LF and all stdout to the checker. For C00 alone, insert the
+72 bytes of `plectra/examples/poly.wasm` immediately after C00. Both
+checker invocations must exit zero. A successful check is silent.
+
+```
+printf G01 | "$D/checker" > "$D/input"
+"$D/unit" < "$D/input" > "$D/out" 2> "$D/err"
+result=$?
+test ! -s "$D/err"
+printf 'C01%s\n' "$result" > "$D/transcript"
+cat "$D/out" >> "$D/transcript"
+"$D/checker" < "$D/transcript"
+```
+
+Also run the [94 Wire cases](../plectra/) with the compiler. On success,
+validate the module separately and give that verifier probe an empty
+stdout field. On failure, pass the full diagnostic unchanged.
+
+## Linux replay
+
+Build the current binder and process linker as ordinary native units
+from these sources. This runner uses exactly the LRP2 host imports.
+Check the first four bytes before linking. No report imports are needed.
+
+```
+cat lyren/bootstrap/c0/core/compiler.lr "$N/process_entry.lr" > "$D/bind.lr"
+cat "$N"/{linux_x64,linux_process}.lr > "$D/link.lr"
+```
+
+```
+"$D/bind" < "$D/replay.lr" > "$D/replay.lrp"
+test "$(head -c 4 "$D/replay.lrp")" = LRP2
+"$D/link" < "$D/replay.lrp" > "$D/replay"
+```
+
+On Linux x86-64 run `replay COMPILER RPN DIR` from the repository root,
+with executable paths and a fresh private directory. The runner checks
+the repository example and all 47 cases. Success is silent. Inspect
+DIR/stdin, DIR/stdout and DIR/stderr after a failed generated case.
+
+## Execute the generated Wasm
+
+Set W to the local Wasmtime executable. The independent caller checks
+every input from -32768 through 32767. Repeat the preload command with
+rpn.wasm and with the module from case 45. A deliberately wrong result
+must trap. For example, use `x x + 2 +` in place of `x x * 2 +`.
+
+```
+"$D/polynomial" > "$D/check.wasm"
+"$W" run -C cache=n --preload "subject=$D/poly.wasm" --invoke check "$D/check.wasm"
+"$W" run -C cache=n --invoke main "$D/poly.wasm" 65536
+```
+
+The last result is 2 after i32 wraparound. For case 01 invoke main
+with 10 and 3 and expect -72. Case 03 is recursive without a base
+case. Validate its bytes without calling it.
+
+## Resource boundaries
+
+With empty stdin, stress emits 10,000 exported functions, all 129
+signatures, reversed exports and a forward call to index 9999.
+Expect 157,592 bytes of Wasm and return value 41.
+
+```
+"$D/stress" < /dev/null > "$D/full.json"
+"$D/unit" < "$D/full.json" > "$D/full.wasm"
+"$W" run -C cache=n,parallel-compilation=n --invoke f0 "$D/full.wasm"
+```
+
+With P, stress emits 10,001 operands and 10,000 additions. Expect
+20,002 for input 2. With N, the extra addition must fail with status 1
+and exactly `P9@40004` followed by LF. No partial JSON may precede it.
+
+```
+printf P | "$D/stress" > "$D/large.rpn"
+"$D/rpn" < "$D/large.rpn" > "$D/large.json"
+"$D/unit" < "$D/large.json" > "$D/large.wasm"
+"$W" run -C cache=n --invoke main "$D/large.wasm" 2
+printf N | "$D/stress" | "$D/rpn"
+```

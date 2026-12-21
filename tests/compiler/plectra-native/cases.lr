@@ -1,0 +1,200 @@
+// lint: width=88
+// These fixtures share only the host and existing Wire test helpers.
+// Spell out binary sections so a shared encoding bug cannot pass both sides.
+let wasm :=
+  | (sections : bytes) -> append_bytes ("\x00asm\x01\x00\x00\x00", sections)
+
+let unary_main :=
+  | (code : bytes) -> (
+    let types = "\x01\x06\x01\x60\x01\x7f\x01\x7f";
+    let functions = "\x03\x02\x01\x00";
+    let export = "\x07\x08\x01\x04main\x00\x00";
+    let header = wrap (types, functions, export);
+    wasm (append_bytes (header, code))
+  )
+
+let inline_polynomial :=
+  | (_ : u32) -> (
+    let multiply = "\x20\x00\x20\x00\x6c\x21\x01";
+    let two = "\x41\x02\x21\x02";
+    let add = "\x20\x01\x20\x02\x6a\x21\x03";
+    let ops = wrap (multiply, two, add);
+    let code = wrap ("\x0a\x1a\x01\x18\x01\x03\x7f", ops, "\x20\x03\x0b");
+    unary_main code
+  )
+
+// Declaration order, escaped keys, opcode, target and decimal spellings
+// all change. The resulting module must still equal examples/poly.wasm.
+let reordered :=
+  | (_ : u32) -> (
+    let start = "{\"functions\":[{\"body\":[[\"c\\u0061ll\",\"squ\\u0061re\",0],";
+    let ops = "[\"const\",200e-2],[\"add\",1,2]],\"ret\":3.0,\"args\":1,";
+    let name = "\"n\\u0061me\":\"main\"},";
+    let square = "{\"ret\":1,\"args\":1,\"name\":\"square\",\"body\":[[\"mul\",0,0]]}";
+    let end = "],\"exports\":[\"main\"],\"version\":0}";
+    let first = wrap (start, ops, name);
+    wrap (first, square, end)
+  )
+
+// Adding an earlier export shifts both main and its call to square.
+let shifted :=
+  | (_ : u32) -> (
+    let exports = edit (reordered 0, "[\"main\"]", "[\"main\",\"aaa\"]");
+    let extra = "{\"name\":\"aaa\",\"args\":1,\"body\":[],\"ret\":0}";
+    let tail = wrap (",", extra, "],\"exports\"");
+    edit (exports, "],\"exports\"", tail)
+  )
+
+let shifted_binary :=
+  | (_ : u32) -> (
+    let types = "\x01\x06\x01\x60\x01\x7f\x01\x7f";
+    let functions = "\x03\x04\x03\x00\x00\x00";
+    let exports = "\x07\x0e\x02\x03aaa\x00\x00\x04main\x00\x01";
+    let header = wrap (types, functions, exports);
+    let identity = "\x0a\x2c\x03\x04\x00\x20\x00\x0b";
+    let call = "\x17\x01\x03\x7f\x20\x00\x10\x02\x21\x01";
+    let two = "\x41\x02\x21\x02";
+    let add = "\x20\x01\x20\x02\x6a\x21\x03\x20\x03\x0b";
+    let entry = wrap (call, two, add);
+    let square = "\x0d\x01\x01\x7f\x20\x00\x20\x00\x6c\x21\x01\x20\x01\x0b";
+    let code = wrap (identity, entry, square);
+    wasm (append_bytes (header, code))
+  )
+
+// main(x,y) = (y - x) + (-65). Signatures sort by arity, functions
+// by name. In particular c has index 0 and sub has index 2.
+let mixed_calls :=
+  | (_ : u32) -> (
+    let start = "{\"version\":0,\"exports\":[\"main\"],\"functions\":[";
+    let entry = "{\"name\":\"main\",\"args\":2,\"body\":[[\"call\",\"sub\",1,0],";
+    let rest = "[\"call\",\"c\"],[\"add\",2,3]],\"ret\":4},";
+    let c = "{\"name\":\"c\",\"args\":0,\"body\":[[\"const\",-65]],\"ret\":0},";
+    let sub = "{\"name\":\"sub\",\"args\":2,\"body\":[[\"sub\",0,1]],\"ret\":2}]}";
+    let first = wrap (start, entry, rest);
+    wrap (first, c, sub)
+  )
+
+let mixed_binary :=
+  | (_ : u32) -> (
+    let types = "\x01\x0b\x02\x60\x00\x01\x7f\x60\x02\x7f\x7f\x01\x7f";
+    let functions = "\x03\x04\x03\x00\x01\x01";
+    let export = "\x07\x08\x01\x04main\x00\x01";
+    let header = wrap (types, functions, export);
+    let c = "\x0b\x01\x01\x7f\x41\xbf\x7f\x21\x00\x20\x00\x0b";
+    let first = "\x19\x01\x03\x7f\x20\x01\x20\x00\x10\x02\x21\x02";
+    let second = "\x10\x00\x21\x03";
+    let add = "\x20\x02\x20\x03\x6a\x21\x04\x20\x04\x0b";
+    let entry = wrap (first, second, add);
+    let sub = "\x0d\x01\x01\x7f\x20\x00\x20\x01\x6b\x21\x02\x20\x02\x0b";
+    let bodies = wrap (c, entry, sub);
+    wasm (wrap (header, "\x0a\x35\x03", bodies))
+  )
+
+let collision_binary :=
+  | (_ : u32) -> (
+    let types = "\x01\x06\x01\x60\x01\x7f\x01\x7f";
+    let functions = "\x03\x03\x02\x00\x00";
+    let exports = "\x07\x0d\x02\x03abh\x00\x00\x03maa\x00\x01";
+    let header = wrap (types, functions, exports);
+    let identity = "\x04\x00\x20\x00\x0b";
+    let bodies = wrap ("\x0a\x0b\x02", identity, identity);
+    wasm (append_bytes (header, bodies))
+  )
+
+let mutual_binary :=
+  | (_ : u32) -> (
+    let header = "\x01\x05\x01\x60\x00\x01\x7f\x03\x03\x02\x00\x00";
+    let export = "\x07\x05\x01\x01a\x00\x00";
+    let a = "\x0a\x01\x01\x7f\x10\x01\x21\x00\x20\x00\x0b";
+    let b = "\x0a\x01\x01\x7f\x10\x00\x21\x00\x20\x00\x0b";
+    let code = wrap ("\x0a\x17\x02", a, b);
+    wasm (wrap (header, export, code))
+  )
+
+let signed_bytes :=
+  | 21 -> "\x80\x80\x80\x80\x78"
+  | 22 -> "\xff\xbf\x7f"
+  | 23 -> "\xbf\x7f"
+  | 24 -> "\x40"
+  | 25 -> "\x7f"
+  | 26 -> "\x00"
+  | 27 -> "\x3f"
+  | 28 -> "\xc0\x00"
+  | 29 -> "\x80\xc0\x00"
+  | 30 -> "\xff\xff\xff\xff\x07"
+  | 31 -> "\x00"
+  | 32 -> "\x01"
+  | _  -> "\xff\xff\xff\xff\x07"
+
+let literal_binary :=
+  | (id : u32) -> (
+    let value = signed_bytes id;
+    let sizes = match size value with
+      | 1 -> "\x0a\x0c\x01\x0a"
+      | 2 -> "\x0a\x0d\x01\x0b"
+      | 3 -> "\x0a\x0e\x01\x0c"
+      | _ -> "\x0a\x10\x01\x0e";
+    let code = wrap ("\x01\x01\x7f\x41", value, "\x21\x01\x20\x01\x0b");
+    unary_main (append_bytes (sizes, code))
+  )
+
+let rpn_result :=
+  | (ops : bytes) (result : bytes) -> (
+    let start = "{\"version\":0,\"exports\":[\"main\"],\"functions\":[";
+    let entry = "{\"name\":\"main\",\"args\":1,\"body\":[";
+    let end = wrap ("],\"ret\":", result, "}]}\n");
+    wrap (append_bytes (start, entry), ops, end)
+  )
+
+let rpn_case :=
+  | 34 -> (
+    let ops = "[\"mul\",0,0],[\"const\",2],[\"add\",1,2]";
+    ("x x * 2 +", 0, rpn_result ops "3")
+  )
+  | 35 -> ("\tx  \n", 0, rpn_result "" "0")
+  | 36 -> ("-00042", 0, rpn_result "[\"const\",-42]" "1")
+  | 37 -> ("x 7 -", 0, rpn_result "[\"const\",7],[\"sub\",0,1]" "2")
+  | 38 -> ("", 1, "P7@0\n")
+  | 39 -> ("x x", 1, "P7@3\n")
+  | 40 -> ("x -", 1, "P7@2\n")
+  | 41 -> ("x pow", 1, "P1@2\n")
+  | 42 -> ("x 1.0 +", 1, "P1@3\n")
+  | 43 -> ("2147483648", 1, "P3@0\n")
+  | 44 -> ("-2147483649", 1, "P3@10\n")
+  | _  -> ("", write 256, "")
+
+let uses_rpn :=
+  | (id : u32) -> (id - 34) < 11
+
+let native_case :=
+  | (id : u32) (poly : bytes) -> match id with
+    | 0 -> (reordered 0, 0, poly)
+    | 1 -> (mixed_calls 0, 0, mixed_binary 0)
+    | 2 -> (collision 0, 0, collision_binary 0)
+    | 3 -> (mutual 0, 0, mutual_binary 0)
+    | 4 -> (
+      let (input, _) = examples (8, "");
+      (input, 0, inline_polynomial 0)
+    )
+    | 5 -> (edit (reordered 0, "\"ret\":1", "\"ret\":2"), 1, "P7@176\n")
+    | 6 -> (edit (mixed_calls 0, "\"sub\",1,0", "\"sub\",1"), 1, "P6@233\n")
+    | 7 -> (edit (collision 0, "\"maa\"", "\"abh\""), 1, "P5@30\n")
+    | 8 -> (
+      // Dropping maa from the export list must not hide its bad return.
+      let hidden = edit (collision 0, "\"maa\",", "");
+      (edit (hidden, "\"ret\":0", "\"ret\":1"), 1, "P7@84\n")
+    )
+    | _ when id < 21 -> (
+      let (input, report) = malformed id;
+      (input, 1, report)
+    )
+    | _ when id < 34 -> (constant (literal id), 0, literal_binary id)
+    | _ when uses_rpn id -> rpn_case id
+    | 45 -> (shifted 0, 0, shifted_binary 0)
+    | 46 -> (
+      // Computing a value does not make it the function's result.
+      let input = edit (constant "1", "\"ret\":1", "\"ret\":0");
+      let code = "\x0a\x0c\x01\x0a\x01\x01\x7f\x41\x01\x21\x01\x20\x00\x0b";
+      (input, 0, unary_main code)
+    )
+    | _ -> ("", write 256, "")

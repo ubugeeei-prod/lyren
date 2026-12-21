@@ -1,16 +1,18 @@
 # Plectra
 
-The Wire v0 verifier runs independently of the JavaScript compiler. Build
-it from the repository root. With the [B0 seed](../lyren/bootstrap/b0/README.md)
-at /tmp/b0 on Linux x86-64, run the checked-in polynomial example.
+Build the verifier, [Wasm compiler and RPN front end](native/) with
+the [native workspace driver](../lyren/cli/). From the repository root
+on Linux x86-64 run the following commands.
 
 ```
-lr build //plectra:verify
-/tmp/b0 .work/dev/plectra/verify.b0 5000000000 < plectra/examples/poly.json
+lr build //plectra:verify --profile release
+lr build //plectra:compile --profile release
+lr build //plectra:rpn --profile release
+P=.work/release/plectra
+"$P/verify" < plectra/examples/poly.json
+"$P/compile" < plectra/examples/poly.json > "$P/poly.wasm"
+cmp "$P/poly.wasm" plectra/examples/poly.wasm
 ```
-
-For a standalone Linux x86-64 executable, build with `--profile release`
-and run `.work/release/plectra/verify` with the same input.
 
 The verifier reads one complete JSON module from stdin. Success produces
 no bytes. Rejection writes `P<reason>@<byte offset>` followed by LF and

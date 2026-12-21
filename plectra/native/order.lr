@@ -1,0 +1,128 @@
+// lint: width=88
+// Counts and section sizes are bounded by the Wire input limit.
+let leb_width :=
+  | (n : u32) -> match true with
+    | _ when n < 128   -> 1
+    | _ when n < 16384 -> 2
+    | _                -> 3
+
+// Sort by successive bytes from right to left. Shorter names join
+// just before their last byte is processed, ahead of longer names.
+// This visits each letter once even for very uneven name lengths.
+//
+// Temporarily use the two cells before each declaration spelling for
+// its slot and the next spelling in a list. Keep list heads in the
+// gap between the maximum input and the verifier's vocabulary.
+let length_head :=
+  | (length : u32) -> 819210 + (3 * length)
+
+let letter_head :=
+  | (letter : u32) -> 819510 + (3 * letter)
+
+// Tails fit between the signature cells and the verifier's symbols.
+let letter_tail :=
+  | (letter : u32) -> 820500 + (3 * letter)
+
+let group_lengths :=
+  | (b : bytes) (n longest : u32) : u32 -> match n with
+    | 0 -> longest
+    | _ -> (
+      let slot = live_slot b (n - 1);
+      let name = spelling b slot;
+      let length = (seek b name 0) - name;
+      let head = length_head length;
+      let _ = store (b, name - 6, slot);
+      let _ = store (b, name - 3, value_at (b, head));
+      let _ = store (b, head, name);
+      let limit = match longest < length with
+        | true  -> length
+        | false -> longest;
+      group_lengths b (n - 1) limit
+    )
+
+// Append in encounter order to preserve the already sorted suffix.
+// Save the old link before changing lists. Only join_letters needs
+// to terminate the new tail.
+let distribute :=
+  | (b : bytes) (name column : u32) : u32 -> match name with
+    | 0 -> 0
+    | _ -> (
+      let next = value_at (b, name - 3);
+      let letter = get (b, name + column);
+      let head = letter_head letter;
+      let tail = letter_tail letter;
+      let link = match value_at (b, head) with
+        | 0 -> head
+        | _ -> (value_at (b, tail)) - 3;
+      let _ = store (b, link, name);
+      let _ = store (b, tail, name);
+      distribute b next column
+    )
+
+// Only digits, underscore and lowercase ASCII can occur.
+let join_letters :=
+  | (b : bytes) (letter rest : u32) : u32 -> match letter with
+    | 47 -> rest
+    | 94 -> join_letters b 57 rest
+    | _  -> (
+      let head = letter_head letter;
+      let first = value_at (b, head);
+      match first with
+        | 0 -> join_letters b (letter - 1) rest
+        | _ -> (
+          let last = value_at (b, letter_tail letter);
+          let _ = store (b, last - 3, rest);
+          let _ = store (b, head, 0);
+          join_letters b (letter - 1) first
+        )
+    )
+
+let sort_names :=
+  | (b : bytes) (length longer : u32) : u32 -> match length with
+    | 0 -> longer
+    | _ -> (
+      let short = value_at (b, length_head length);
+      let column = length - 1;
+      let _ = distribute b short column;
+      let _ = distribute b longer column;
+      let sorted = join_letters b 122 0;
+      sort_names b column sorted
+    )
+
+let signature_cell :=
+  | (args : u32) -> 820300 + args
+
+// Rebuild the queue in canonical order and replace the links with
+// final Wasm indices. Mark the signatures needed by live functions.
+let number_functions :=
+  | (b : bytes) (name i : u32) : u32 -> match name with
+    | 0 -> i
+    | _ -> (
+      let slot = value_at (b, name - 6);
+      let next = value_at (b, name - 3);
+      let _ = set_live_slot b i slot;
+      let _ = store (b, name - 3, i);
+      let cell = signature_cell (parameters b slot);
+      let _ = put (b, cell, 1);
+      number_functions b next (i + 1)
+    )
+
+let number_types :=
+  | (b : bytes) (args count length : u32) : (u32, u32) -> match args with
+    | 129 -> (count, length)
+    | _   -> (
+      let cell = signature_cell args;
+      match get (b, cell) with
+        | 0 -> number_types b (args + 1) count length
+        | _ -> (
+          let _ = put (b, cell, count + 1);
+          let width = (3 + args) + (leb_width args);
+          number_types b (args + 1) (count + 1) (length + width)
+        )
+    )
+
+let type_index :=
+  | (b : bytes) (slot : u32) -> (
+    let cell = signature_cell (parameters b slot);
+    (get (b, cell)) - 1
+  )
