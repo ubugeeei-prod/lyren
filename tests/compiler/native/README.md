@@ -48,7 +48,7 @@ cat "$C/compiler.lr" "$N/process_entry.lr" > "$BUILD/bind.lr"
 cat "$N/linux_x64.lr" "$N/linux_process.lr" > "$BUILD/link.lr"
 cat "$N/process.lr" "$N/host_process.lr" "$H/host.lr" \
     "$T/run.lr" "$T/elf.lr" "$T/bootstrap.lr" "$T/cases.lr" \
-    "$T/replay.lr" "$T/compiler.lr" "$T/hand.lr" "$T/layout.lr" "$T/clauses.lr" "$T/tooling.lr" "$T/main.lr" > "$BUILD/native.lr"
+    "$T/replay.lr" "$T/compiler.lr" "$T/hand.lr" "$T/layout.lr" "$T/clauses.lr" "$T/tooling.lr" "$T/models.lr" "$T/main.lr" > "$BUILD/native.lr"
 
 "$LOWER0" < "$C/compiler.b0" > "$BUILD/c0"
 chmod 700 "$BUILD/c0"
@@ -97,6 +97,7 @@ Inspect the reported phase in main.lr and the retained files in DIR.
 | 25–28 | Inspect slot fuel, interior targets, stack checks, branch displacements, every opcode block, fallback after mutations, and exactly 4,091 live operands. |
 | 29–31 | Compare unary overloads with explicit calls, run the full byte domain and deep tail recursion, check 24 rejections on three paths and verify type facts and diagnostic output. |
 | 32–33 | Verify lint opt-in, recovery, stable layout, L6 text and JSON and the E55 overload hint. |
+| 34–37 | Read policy JSON, reject 15 invalid objects, compare the compatibility and build models, and trap on a modified finite reference. |
 
 The existing darwin_cases.lr and darwin_frame_cases.lr are portable B0
 fixture generators. On Linux the runner builds and runs them as Linux

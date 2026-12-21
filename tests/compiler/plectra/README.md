@@ -133,7 +133,7 @@ result=$?
 | 80–89 | Closed records, duplicate decoded keys, exports and value references |
 | 90–93 | Per-function instruction and index limits, colliding symbol hashes |
 
-Cases 00–48 cover tests/bootstrap/b0/compiler_tests/plectra.rs. Positions
+Cases 00–48 preserve the original verifier checks. Positions
 are zero-based bytes in the original input. For example, the first
 instruction starts at 54 and every additional constant takes 12 bytes,
 so instruction 10,001 is rejected at 120054. The first 10,000 function
