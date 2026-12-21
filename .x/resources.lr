@@ -87,18 +87,35 @@ let verify : u32 -> u32 =
     logged (bytes "literals.log", bytes "node\ttests/literals.mjs\t--check")
   )
 
-let corpus : u32 -> u32 =
-  | _ -> (
-    let status = capture (literal (bytes "python3\t-B\ttests/run.py\t--adapter\tnode\ttests/literals.mjs"), 0);
-    let err = log (stream 2);
-    let data = stream 1;
-    let saved = record (bytes "adapter.log", data);
+let coverage_input : u32 -> u32 =
+  | data -> (
     let rules = command (bytes "jq\t-r\t.[] | [.id,.group] | @tsv\tspec/index.json");
     let cases = command (bytes "jq\t-r\t[.id,.expect.status] | @tsv\ttests/cases.jsonl");
     let rows = cat (rules, lf 0, cases);
-    let program = execute (bytes "c0", file (literal (bytes ".x/coverage.lr")));
-    let md = eval (program, cat (rows, lf 0, data));
-    let rendered = record (bytes "coverage.md", md);
+    cat (rows, lf 0, data)
+  )
+
+let render_coverage : (u32, u32) -> u32 =
+  | (dir, data) -> (
+    let seed = native_seed 0;
+    let image = literal (bytes "lyren/bootstrap/c0/core/compiler.b0");
+    let c0 = stage_exe (dir, bytes "coverage-c0", run (seed, image));
+    let ir = run (c0, literal (bytes ".x/coverage.lr"));
+    let path = stage_file (dir, bytes "coverage.b0", ir);
+    let program = stage_exe (dir, bytes "coverage", run (seed, path));
+    let input = stage_file (dir, bytes "coverage.in", coverage_input data);
+    record (bytes "coverage.md", run (program, input))
+  )
+
+let corpus : u32 -> u32 =
+  | dir -> (
+    let runner = literal (bytes "python3\t-B\ttests/run.py\t--adapter\t");
+    let adapter = literal (bytes "node\ttests/literals.mjs");
+    let status = capture (append (runner, adapter), 0);
+    let err = log (stream 2);
+    let data = stream 1;
+    let saved = record (bytes "adapter.log", data);
+    let rendered = render_coverage (dir, data);
     match status with
       | 0 -> 0
       | 2 -> 0
@@ -285,36 +302,60 @@ let timing : u32 -> u32 =
   )
 
 let section : bytes -> u32 =
-  | path -> match optional (probe_path path) with
-    | 0 -> 0
-    | _ -> extend (bytes "index.md", append (lf 0, file (probe_path path)))
+  | path -> (
+    let data = optional (probe_path path);
+    match data with
+      | 0 -> 0
+      | _ -> append (lf 0, data)
+  )
 
-let outcome : (bytes, u32) -> u32 =
-  | (title, i) -> (
-    let name_field = append (literal title, separator 0);
-    extend (bytes "index.md", cat (name_field, arg i, lf 0))
+let check_name : u32 -> bytes =
+  | i -> match i with
+    | 3 -> bytes "Packed CLI"
+    | 4 -> bytes "Reference models"
+    | 5 -> bytes "Corpus matches"
+    | 6 -> bytes "Build resources"
+    | 7 -> bytes "Native probes"
+    | 8 -> bytes "Compiler and assertion probes"
+    | _ -> bytes "Hyperfine"
+
+let outcomes : u32 -> u32 =
+  | i -> match i with
+    | 10 -> 0
+    | _ -> (
+      let title = literal (check_name i);
+      let row = cat (title, separator 0, arg i);
+      cat (row, lf 0, outcomes (i + 1))
+    )
+
+let report_note : u32 -> u32 =
+  | _ -> (
+    let a = literal (bytes "\nSmoke checks cover one accepted source, ");
+    let b = literal (bytes "one undeclared name, a passing suite and a ");
+    let c = literal (bytes "deliberately failing assertion. ");
+    let d = literal (bytes "They are separate from corpus coverage. ");
+    let e = literal (bytes "Hyperfine runs nightly and on manual dispatch.\n");
+    cat (cat (a, b, c), d, e)
+  )
+
+let report_sections : u32 -> u32 =
+  | _ -> (
+    let rules = section (bytes "coverage.md");
+    let sizes = section (bytes "resources.md");
+    let measurements = section (bytes "native.md");
+    let graph = section (bytes "dag.md");
+    let times = section (bytes "timing.md");
+    cat (cat (rules, sizes, measurements), graph, times)
   )
 
 let summary : u32 -> u32 =
   | revision -> (
     let header = literal (bytes "\n\nCheck | Outcome\n---|---\n");
     let title = cat (literal (bytes "# Lyren / "), revision, header);
-    let start = record (bytes "index.md", title);
-    let pack = outcome (bytes "Packed CLI", 3);
-    let models = outcome (bytes "Reference models", 4);
-    let matches = outcome (bytes "Corpus matches", 5);
-    let builds = outcome (bytes "Build resources", 6);
-    let mix = outcome (bytes "Native probes", 7);
-    let compiler = outcome (bytes "Compiler and assertion probes", 8);
-    let perf = outcome (bytes "Hyperfine", 9);
-    let note = literal (bytes "\nSmoke checks cover one accepted source, one undeclared name, a passing suite and a deliberately failing assertion. They are separate from corpus coverage. Hyperfine runs nightly and on manual dispatch.\n");
-    let context = extend (bytes "index.md", note);
-    let rules = section (bytes "coverage.md");
-    let size_table = section (bytes "resources.md");
-    let measurements = section (bytes "native.md");
-    let graph = section (bytes "dag.md");
-    let times = section (bytes "timing.md");
-    out (file (probe_path (bytes "index.md")))
+    let intro = cat (title, outcomes 3, report_note 0);
+    let report = append (intro, report_sections 0);
+    let saved = record (bytes "index.md", report);
+    out report
   )
 
 let main : u32 -> u32 =
@@ -326,7 +367,7 @@ let main : u32 -> u32 =
       | _ when is (cmd, bytes "host") -> machine_info 0
       | _ when is (cmd, bytes "pack") -> pack_cli (arg 2)
       | _ when is (cmd, bytes "verify") -> verify 0
-      | _ when is (cmd, bytes "corpus") -> corpus 0
+      | _ when is (cmd, bytes "corpus") -> corpus (arg 2)
       | _ when is (cmd, bytes "resources") -> resources (arg 2)
       | _ when is (cmd, bytes "native") -> native (arg 2)
       | _ when is (cmd, bytes "smoke") -> smoke 0
@@ -425,14 +466,14 @@ let native_seed : u32 -> u32 =
   | _ -> literal (bytes "lyren/bootstrap/b0/mlir/linux0.static")
 
 let stage_file :=
-  | (dir : u32, leaf : bytes, contents : u32) -> (
+  | (dir : u32, leaf : bytes, contents : u32) : u32 -> (
     let path := join (dir, literal leaf);
     let saved := save (path, contents);
     path
   )
 
 let stage_exe :=
-  | (dir : u32, leaf : bytes, image : u32) -> (
+  | (dir : u32, leaf : bytes, image : u32) : u32 -> (
     let path := join (dir, literal leaf);
     let saved := host (8, path, image, 1);
     cat (literal (bytes "env\t-i\tPATH=\t"), path, 0)

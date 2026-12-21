@@ -40,7 +40,9 @@ execute commands and write reports. Only use it in a trusted checkout.
 The normal lr executable has no CI capture channel.
 
 From the workspace root, run `/tmp/probes verify` for fixture and model
-checks and `/tmp/probes corpus` for the adapter report. The driver creates
+checks. For the adapter report, pass a private temporary directory to
+`/tmp/probes corpus "$work"` on Linux x86-64. The driver uses the fixed
+Linux lowerer to compile and run the coverage renderer natively. It creates
 reports/ as needed. It preserves the adapter log even when checks fail.
 Use a clean Linux x86-64 checkout for the full Actions workflow. Its first
 compiler build expects a cache miss. The following build must reuse the
