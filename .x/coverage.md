@@ -76,8 +76,16 @@ The standalone single-file CLI has no report imports.
 driver with tracing disabled. The size guard covers the driver executable.
 The report also shows the full staging directory size, with a breakdown in
 `native-tools-kib.txt`. The checks workflow runs the manifest, linker, native
-test and WASI suites with this same package. A separate compatibility build
-retains the distributed executable and archive size limits and Rust unit tests.
+test and WASI suites with this same package.
+
+The bootstrap job runs the [native archive tests](../tests/compiler/archive/).
+They check malformed images and truncated records, then pack and restore
+all 20 shared filters, the Darwin lowerer and the Linux driver. The tests
+reject stale source keys and modified images, check reuse and relink the
+driver. The catalog must fit in 350 KiB and the driver in 3 MiB. The
+catalog exists only during the test. The installed filters are separate
+native executables. The optional Rust benchmark records the compiler
+version in `compare.log` when available.
 
 The builder feeds each B0 tool image directly to the lowerer through an
 anonymous file. It runs GNU `sha256sum` on the resulting executable and saves

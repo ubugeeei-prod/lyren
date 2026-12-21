@@ -74,7 +74,9 @@ The executable runs without `lr`. Linux emits a standalone static ELF. On macOS 
 
 ## Run the checks
 
-The [native replay](tests/compiler/native/) starts with the fixed Linux lowerer. For the remaining unit and prototype checks, use rustc with std, Node.js 24, and standard Unix utilities. No third-party packages are required.
+The [native replay](tests/compiler/native/) starts with the fixed Linux lowerer.
+The Plectra prototype checks use Node.js 24. Rust is optional for the
+[benchmark comparison](.x/compare.lr).
 
 Build the native workspace driver on Linux x86-64 in a trusted checkout
 with Bash, procfs and GNU coreutils. Keep the private `workspace-tools`
