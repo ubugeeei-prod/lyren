@@ -13,6 +13,22 @@ Every change must meet [Lyren’s code quality standard](CONTRIBUTING.md).
 - **A toolchain built for editing.** The compiler, formatter, and editor should share versioned queries and retain incomplete input, including comments and malformed syntax.
 - **Sustainable AI-assisted development.** Every change should be reviewable against an explicit rule, a reproducible input, and an observable result. We aim for complete coverage within stated bounds. Unchecked behavior must remain visible.
 
+## Source languages
+
+[Each main build](https://github.com/ubugeeei-prod/lyren/actions/workflows/resources.yml)
+counts tracked source bytes, including `.lr` and `.config.lr`. The summary and
+the attached `languages.md` contain the totals for that commit.
+[Counting rules](.x/languages.md) exclude the three external comparison files.
+
+Snapshot at [350239a](https://github.com/ubugeeei-prod/lyren/tree/350239a)
+
+| Language | Files | Bytes | Share |
+| --- | ---: | ---: | ---: |
+| Lyren | 1773 | 1318670 | 94.63% |
+| MLIR | 3 | 20671 | 1.48% |
+| Rust | 6 | 45653 | 3.28% |
+| JavaScript | 6 | 8579 | 0.62% |
+
 ## What works today
 
 [.config.lr](.config.lr) declares the workspace. See the [build guide](lyren/cli/) for package configuration and target labels.
