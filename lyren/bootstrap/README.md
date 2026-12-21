@@ -1,34 +1,21 @@
 # Self-hosting C0
 
-On Apple silicon, [start from the MLIR seed](b0/mlir/darwin.md) to build
-native C0 and the Mach-O backend without Rust or a previous lr.
+On Apple silicon, [start from MLIR](b0/mlir/#apple-silicon) to build
+native C0 and the Mach-O backend. On Linux x86-64 the checked-in
+[static lowerer](b0/mlir/#first-boot-with-the-fixed-linux-seed)
+translates [compiler.b0](c0/core/compiler.b0) into a native compiler.
+That compiler reads Lyren from stdin and writes B0 records on stdout.
 
-On Linux x86-64 the checked-in images support two builds. Both compile
-the subset of [S0 revision 7](../../spec/s0/) that C0 uses to write itself.
+1. [Rebuild C0](c0/core/) twice and compare each image with the original.
+2. Compile the Linux backend and use it to reproduce both executables.
+3. [Build standalone tools](../compiler/standalone/) and reproduce
+   `lyrenc` and `lyren-check` from source with the direct compiler.
 
-1. **Rebuild the compiler image.** The [B0 seed](b0/) interprets
-   [compiler.b0](c0/core/compiler.b0). Feed it the [C0 core](c0/core/)
-   and its B0 entry point. Use the output to compile the same sources
-   again and compare both images with the original.
-2. **Build standalone tools.** For the [native handoff](../compiler/standalone/), the seed
-   first compiles the Linux backend from source using `compiler.b0`.
-   It then runs this fresh backend image on itself. The resulting Linux executable
-   lowers `compiler.b0` to native C0. Together they rebuild both images
-   and produce `lyrenc` and `lyren-check`. The direct compiler then
-   reproduces both executables from source.
-
-The [MLIR interpreter](b0/mlir/) handles bounded B0 execution and byte I/O.
-C0 reads source on stdin and writes an image on stdout. The [compiler
-package](../compiler/) owns the other entry points and target backends.
-The [bootstrap manifest](.config.lr) exposes only `//bootstrap:core` and
-`//bootstrap:compiler`.
-
-The [workspace CLI](../cli/#run-lr) still uses a Rust adapter and the
-[shared B0 implementation](../compiler/b0/). Rust also builds the
-[reference interpreter](../../tests/bootstrap/b0/) and [replay
-harnesses](../../tests/compiler/). The [early hand translations](../../tests/bootstrap/c0/)
-are test fixtures. Neither build above requires those fixtures or a Rust
-toolchain when run directly.
+The [bootstrap manifest](.config.lr) exposes `//bootstrap:core` and
+`//bootstrap:compiler`. The [compiler package](../compiler/) owns the
+other entry points and backends. The [workspace adapter](../cli/#run-lr)
+and remaining Rust tests are separate from the native bootstrap.
+The [early hand translations](../../tests/bootstrap/c0/) are fixtures.
 
 ## Longer-term goals
 

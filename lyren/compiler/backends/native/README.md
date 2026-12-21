@@ -19,43 +19,34 @@ or host linker is needed by the output.
 Each instruction receives 64 bytes. Targets are absolute indices mapped
 to 0x400140 + 64 * index, including forward calls. The entry sets up the
 stack cursors, trap destination and a fixed budget of five billion source
-instructions. Exit 0 means Halt. Invalid execution exits 1. Unlike the
-seed, native executables do not print trap names or accept a fuel argument.
-The budget limits instructions and does not bound blocking system calls.
-The first implementation prioritizes simple address calculations over size.
+instructions. Exit 0 means Halt. Invalid execution exits 1. Native
+executables have a fixed budget and do not print trap names. The budget
+limits instructions and does not bound blocking system calls.
 
-Run both examples from `lyren/compiler/backends/native` on Linux x86-64. Check every
-command before continuing.
+Run from `lyren/compiler/backends/native` on Linux x86-64. The tree
+program writes A.
 
 ```
-{ cat linux_x64.lr; echo; cat lower_entry.lr; } > /tmp/lower.lr
-../../../bootstrap/b0/b0-linux-x86_64 ../../../bootstrap/c0/core/compiler.b0 5000000000 < /tmp/lower.lr > /tmp/backend.b0
-../../../bootstrap/b0/b0-linux-x86_64 ../../../bootstrap/c0/core/compiler.b0 5000000000 < ../../examples/tree.lr > /tmp/tree.b0
-../../../bootstrap/b0/b0-linux-x86_64 /tmp/backend.b0 5000000000 < /tmp/tree.b0 > /tmp/tree
-chmod +x /tmp/tree
-/tmp/tree
+set -e
+work=$(mktemp -d)
+seed=../../../bootstrap/b0/mlir/linux0.static
+"$seed" < ../../../bootstrap/c0/core/compiler.b0 > "$work/c0"
+chmod 700 "$work/c0"
+cat linux_x64.lr lower_entry.lr > "$work/lower.lr"
+"$work/c0" < "$work/lower.lr" > "$work/backend.b0"
+"$seed" < "$work/backend.b0" > "$work/lower"
+chmod 700 "$work/lower"
+"$work/c0" < ../../examples/tree.lr > "$work/tree.b0"
+"$work/lower" < "$work/tree.b0" > "$work/tree"
+chmod 700 "$work/tree"
+"$work/tree"
 ```
-
-The tree program writes A. The checked B0 intermediate remains available
-for comparing behavior under the interpreter.
 
 ### Native bootstrap check
 
-The Linux replay harness first uses the seed to compile the backend and
-lower both the compiler and backend. From then on, each native compiler
-reads the two Lyren sources, and each native backend reads the resulting
-B0 streams. After each of two generations the test compares both streams
-and both ELF executables byte for byte with the first generation. The final
-pair builds and runs the tree example. Run the [harness](../../../../tests/compiler/native_replay.rs)
-from this directory with rustc and GNU readelf. It looks for the
-[seed](../../../bootstrap/b0/) beside the test executable.
-
-```sh
-work=$(mktemp -d)
-cp ../../../bootstrap/b0/b0-linux-x86_64 "$work/b0"
-rustc --edition 2021 --test ../../../../tests/compiler/native_replay.rs -o "$work/native-replay"
-"$work/native-replay" --exact native_compiler_fixed_point --nocapture
-```
+The [Linux bootstrap](../../../bootstrap/b0/mlir/#first-boot-with-the-fixed-linux-seed)
+rebuilds both the compiler and backend and compares their B0 images
+and ELF executables with the initial versions.
 
 The test establishes repeatability from the supplied seed and starting
 image. Independent reconstruction of that starting image remains separate.
@@ -68,15 +59,14 @@ exactly one entry point. The combined program takes Lyren source on stdin
 and emits an executable directly on stdout.
 
 ```
-{ cat ../../../bootstrap/c0/core/compiler.lr; echo; cat linux_x64.lr; echo; cat compile_entry.lr; } > /tmp/native.lr
-../../../bootstrap/b0/b0-linux-x86_64 ../../../bootstrap/c0/core/compiler.b0 5000000000 < /tmp/native.lr > /tmp/native.b0
-../../../bootstrap/b0/b0-linux-x86_64 /tmp/native.b0 5000000000 < /tmp/native.lr > /tmp/native
-chmod +x /tmp/native
-/tmp/native < /tmp/native.lr > /tmp/native-again
-cmp /tmp/native /tmp/native-again
-/tmp/native < ../../examples/tree.lr > /tmp/tree
-chmod +x /tmp/tree
-/tmp/tree
+cat ../../../bootstrap/c0/core/compiler.lr linux_x64.lr compile_entry.lr > "$work/native.lr"
+"$work/c0" < "$work/native.lr" > "$work/native.b0"
+"$work/lower" < "$work/native.b0" > "$work/native"
+chmod 700 "$work/native"
+"$work/native" < "$work/native.lr" > "$work/native-again"
+cmp "$work/native" "$work/native-again"
+"$work/native" < ../../examples/tree.lr > "$work/tree-again"
+cmp "$work/tree" "$work/tree-again"
 ```
 
 After the initial build the native compiler needs only the source and Linux.

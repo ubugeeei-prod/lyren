@@ -64,14 +64,21 @@ It checks u8 and u32 ranges, trapping on invalid text via an out-of-range
 byte write. Discard partial output on failure. The decoder separately
 rejects invalid opcodes, reserved operands, targets and empty programs.
 
-From this directory, using the shipped Linux x86-64 interpreter,
-rebuild the packer and then use the rebuilt image to encode the compiler.
+From this directory on Linux x86-64, lower the packer and then
+use its rebuilt executable to encode the decimal compiler.
 
 ```
-../../../lyren/bootstrap/b0/b0-linux-x86_64 pack.b0 < pack.words > /tmp/pack.b0
-cmp pack.b0 /tmp/pack.b0
-../../../lyren/bootstrap/b0/b0-linux-x86_64 /tmp/pack.b0 < decimal.words > /tmp/decimal.b0
-cmp decimal.b0 /tmp/decimal.b0
+set -e
+work=$(mktemp -d)
+seed=../../../lyren/bootstrap/b0/mlir/linux0.static
+"$seed" < pack.b0 > "$work/pack"
+chmod 700 "$work/pack"
+"$work/pack" < pack.words > "$work/pack.b0"
+cmp pack.b0 "$work/pack.b0"
+"$seed" < "$work/pack.b0" > "$work/again"
+chmod 700 "$work/again"
+"$work/again" < decimal.words > "$work/decimal.b0"
+cmp decimal.b0 "$work/decimal.b0"
 ```
 
 The initial listings were transcribed from the hand-built images.
