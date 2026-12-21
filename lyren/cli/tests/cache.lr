@@ -1,0 +1,134 @@
+// lint: width=88
+// Preserve the order and multiplicity of actual tool calls, independent
+// of normal CLI progress messages in the same stderr stream.
+let trace_rows : (u32, bytes, u32, u32) -> u32 =
+  | (h, b, i, rows) -> match get (b, i) with
+    | 0 -> rows
+    | _ -> (
+      let end = line_end (b, i);
+      let _ = ensure ((get (b, end)) == 10, "Incomplete trace line.\n");
+      let next = match get (b, i) with
+        | 35 -> append (rows, slice (h, i, end + 1))
+        | _ -> rows;
+      trace_rows (h, b, end + 1, next)
+    )
+
+let trace_is : (u32, bytes) -> u32 =
+  | (err, expected) -> match is (trace_rows (err, buffer err, 0, 0), expected) with
+    | true  -> 0
+    | false -> (
+      let _ = log err;
+      fail "Unexpected native tool calls.\n"
+    )
+
+// Keep the original handle for slicing and a single in-memory copy for
+// matching. All replacements in these short, textual fixtures are disjoint.
+let replace_at : (u32, bytes, bytes, bytes, u32, u32) -> u32 =
+  | (h, b, old, new, i, start) -> match true with
+    | _ when i == ((size b) - 1) -> slice (h, start, i)
+    | _ when matches_bytes (b, i, old, 0) -> (
+      let next = i + (size old);
+      let rest = replace_at (h, b, old, new, next, next);
+      cat (slice (h, start, i), literal new, rest)
+    )
+    | _ -> replace_at (h, b, old, new, i + 1, start)
+
+let replace_text : (u32, bytes, bytes) -> u32 =
+  | (h, old, new) -> (
+    let _ = ensure (0 < (size old), "Empty replacement pattern.\n");
+    let _ = expect_text (h, old);
+    replace_at (h, buffer h, old, new, 0, 0)
+  )
+
+let private_name : (u32, u32, u32, bytes, bytes) -> u32 =
+  | (driver, dir, original, id, code) -> (
+    let update = replace_text (original, "result", id);
+    let _ = save (under (dir, "app/main.lr"), update);
+    expect_text (assert_cli (driver, dir, "run\tcheck", 1, ""), code)
+  )
+
+let changed_sources : (u32, u32) -> u32 =
+  | (driver, dir) -> (
+    let path = under (dir, "app/main.lr");
+    let src = file path;
+    let _ = private_name (driver, dir, src, "answer", "E26");
+    let _ = private_name (driver, dir, src, "value", "E19");
+    let _ = private_name (driver, dir, src, "unused", "E26");
+    let args = "run\tcheck\t--frozen";
+    let _ = expect_text (assert_cli (driver, dir, args, 1, ""), "Stale");
+    save (path, src)
+  )
+
+let changed_exports : (u32, u32, u32, u32) -> u32 =
+  | (driver, dir, artifact, original) -> (
+    let path = under (dir, "shared/.config.lr");
+    let src = file path;
+    let _ = save (path, replace_text (src, "value = answer", "value = absent"));
+    let _ = expect_text (assert_cli (driver, dir, "run\tcheck", 1, ""), "E26");
+    let _ = ensure (same (file artifact, original), "Failure published a build.\n");
+    let _ = save (path, replace_text (src, "value = answer", "value = unused"));
+    let args = "build\t//app:run";
+    let _ = expect_text (assert_cli (driver, dir, args, 0, ""), "Built");
+    let _ = match same (file artifact, original) with
+      | true -> fail "Export change did not affect the artifact.\n"
+      | false -> 0;
+    save (path, src)
+  )
+
+let library_cache : (u32, u32, u32) -> u32 =
+  | (driver, dir, tools) -> (
+    let args = "build\t//shared:facade";
+    let built = assert_cli (driver, dir, args, 0, "");
+    let _ = expect_text (built, "Built");
+    let _ = trace_is (built, "#plan\n#interfaces\n");
+    let hit = assert_cli (driver, dir, args, 0, "");
+    let _ = expect_text (hit, "Reused");
+    let _ = trace_is (hit, "#plan\n");
+    let _ = cli_unit (tools, "inspector", "tests/packages/check.lr");
+    let input = under (dir, ".work/dev/shared/facade.b0lib");
+    must_run (under (tools, "inspector"), input, 0)
+  )
+
+let cache_suite : (u32, u32, u32) -> u32 =
+  | (driver, dir, tools) -> (
+    let artifact = under (dir, ".work/dev/app/run.b0");
+    let original = file artifact;
+    let damaged = append (literal "\x00", slice (original, 1, length original));
+    let _ = save (artifact, damaged);
+    let repaired = assert_cli (driver, dir, "run\tcheck", 0, "A");
+    let _ = expect_text (repaired, "Built");
+    let _ = trace_is (repaired, "#plan\n#interfaces\n");
+    let _ = ensure (same (file artifact, original), "Artifact not restored.\n");
+    let _ = changed_sources (driver, dir);
+    let _ = changed_exports (driver, dir, artifact, original);
+    library_cache (driver, dir, tools)
+  )
+
+let lint_failure : (u32, u32, u32, u32) -> u32 =
+  | (driver, dir, stamp, before) -> (
+    let failed = assert_cli (driver, dir, "run\tstyle", 1, "");
+    let _ = expect_text (failed, "L4");
+    let _ = trace_is (failed, "#lint\n");
+    ensure (same (file stamp, before), "Failed lint changed the cache.\n")
+  )
+
+let lint_cache : (u32, u32) -> u32 =
+  | (driver, dir) -> (
+    let root = under (dir, ".config.lr");
+    let style = literal "\nlet style : task = (\n  action = action.lint,\n)\n";
+    let _ = save (root, append (file root, style));
+    let all_inputs = "#lint\n#lint\n#lint\n#lint\n#lint\n#lint\n";
+    let built = assert_cli (driver, dir, "run\tstyle", 0, "");
+    let _ = expect_text (built, "Run");
+    let _ = trace_is (built, all_inputs);
+    let hit = assert_cli (driver, dir, "run\tstyle", 0, "");
+    let _ = expect_text (hit, "Run");
+    let _ = trace_is (hit, "");
+    let _ = trace_is (assert_cli (driver, dir, "lint", 0, ""), all_inputs);
+    let stamp = under (dir, ".work/lint.key");
+    let before = file stamp;
+    let path = under (dir, "shared/constant.lr");
+    let _ = save (path, replace_text (file path, "\n\nlet", " \nlet"));
+    let _ = lint_failure (driver, dir, stamp, before);
+    lint_failure (driver, dir, stamp, before)
+  )
