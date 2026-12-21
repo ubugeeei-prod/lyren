@@ -90,6 +90,16 @@ occurrences and every run must restore the original arena cursor.
 | 31 | Lose a level variable before applying its binder to zero | 1, E38@4 and LF |
 | 32 | Select the wrong remaining parameter | 1, E38@4 and LF |
 | 33 | Reuse a binder identity under a pending substitution | 0, K |
+| 34 | Replace both fields of the second arm with the first | 1, E38@4 and LF |
+| 35–36 | Move the split before or after the first difference | 1, E38@4 and LF |
+| 37–38 | Rename type and level binders in common prefixes | 0, K |
+| 39 | Supply the largest u32 as the split index | 1, E38@4 and LF |
+
+The kernel checks both arms before comparing their signatures. It opens
+the right prefix under the left binder identities, including named levels.
+The recorded split must distinguish `u32` from `bool`. The normal signatures
+alone cannot distinguish a declared input from a function in a result.
+The elaborator still checks the declared arities.
 
 The rechecker reconstructs types from binder identities and domains. It
 shares the arena representation, natural numbers, substitution and

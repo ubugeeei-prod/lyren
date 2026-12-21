@@ -182,6 +182,46 @@ let verify_arm :=
     | true  -> verify_closed b (first (b, entry)) claim
     | false -> invalid_evidence b
 
+let distinct_heads :=
+  | (b : bytes, x : u32, y : u32) : bool -> match load32 (b, x) with
+    | 5 -> (load32 (b, y)) == 6
+    | 6 -> (load32 (b, y)) == 5
+    | _ -> false
+
+let input_binder :=
+  | 11 -> true
+  | 17 -> true
+  | _  -> false
+
+// Each signature has already checked in isolation. Rename the right
+// prefix to the left identities so dependent domains compare in one
+// scope. Only the first differing input can distinguish the arms.
+let verify_split :=
+  | (b : bytes) (x y renaming index : u32) : u32 -> (
+    let kind := load32 (b, x);
+    match true with
+      | _ when failed b -> 0
+      | _ when kind == (load32 (b, y)) -> match input_binder kind with
+        | true  -> verify_domains b x y renaming index
+        | false -> invalid_evidence b
+      | _ -> invalid_evidence b
+  )
+
+let verify_domains :=
+  | (b : bytes) (x y renaming index : u32) : u32 -> (
+    let left := second (b, x);
+    let right := opened b renaming (second (b, y));
+    match index with
+      | 0 when distinct_heads (b, left, right) -> 0
+      | 0 -> invalid_evidence b
+      | _ when convertible (b, left, right) -> (
+        let key := parameter (b, first (b, x), left);
+        let next := node (b, 25, 0, first (b, y), key, renaming);
+        verify_split b (third (b, x)) (third (b, y)) next (index - 1)
+      )
+      | _ -> invalid_evidence b
+  )
+
 let verify_entry :=
   | (b : bytes) (entry : u32) -> (
     let value := first (b, entry);
@@ -191,7 +231,8 @@ let verify_entry :=
       | 29 -> match load32 (b, value) with
         | 28 -> (
           let _ := verify_arm b (first (b, value)) (first (b, claim));
-          verify_arm b (second (b, value)) (second (b, claim))
+          let _ := verify_arm b (second (b, value)) (second (b, claim));
+          verify_split b (first (b, claim)) (second (b, claim)) 0 (third (b, claim))
         )
         | _ -> invalid_evidence b
       | _ -> verify_closed b value claim
