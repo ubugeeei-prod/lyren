@@ -73,3 +73,25 @@ After the initial build the native compiler needs only the source and Linux.
 The executable is independent of a particular checkout path. Repeated builds
 are identical to the separate B0 compiler and lowering steps. Run only
 programs from trusted sources and check the exit status before using output.
+
+## File filters on Linux x86-64
+
+[filter_entry.lr](filter_entry.lr) is an opt-in entry point for tools that
+receive a complete input file and write a separate output file. The
+[workspace fixture builder](../../../../.x/workspace.lr) uses it for its
+private tool directory. The ordinary lowerer still performs one operation
+per byte. Use that lowerer when another process observes read progress,
+shares a file offset or needs output before providing more input.
+
+The filter reserves two 4096-byte pages on the machine stack and adds
+448 bytes to the executable. A read refills the first page when empty.
+Writes drain the other page when full and on either normal or trapping
+exit. A failed drain exits directly to avoid repeating a partial write.
+The continuation address lives in R9 so buffering leaves the B0 return
+stack and fuel counts intact.
+
+[The copy fixture](../../../cli/tests/filter_io.lr) checks empty, partial,
+exact and multi-page output, including failure after the final byte.
+Its timings include startup, input and output. Each of seven alternating
+pairs runs the same 64 KiB payload, then checks the bytes outside the
+timed interval. CI reports the median without imposing a timing threshold.
