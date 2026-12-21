@@ -88,6 +88,11 @@ DIR/stdin, DIR/stdout and DIR/stderr after a failed generated case.
 
 ## Execute the generated Wasm
 
+The [WASI runner](../../../.x/wasi_tests.lr) builds both front ends in a
+clean workspace. It validates their outputs with wasm-tools and runs the
+caller on Wasmtime. The negative control compiles a different polynomial
+and must trap at the comparison.
+
 Set W to the local Wasmtime executable. The independent caller checks
 every input from -32768 through 32767. Repeat the preload command with
 rpn.wasm and with the module from case 45. A deliberately wrong result

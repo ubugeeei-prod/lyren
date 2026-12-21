@@ -129,6 +129,58 @@ let example : (u32, bytes, bool) -> u32 =
     output
   )
 
+// Execute both front ends against an independently encoded Wasm caller.
+// Each checks every signed 16-bit input. The incorrect program must trap.
+let polynomial_filter :=
+  | (dir : u32, name : bytes, input : bytes, output : bytes) -> (
+    let path := join (dir, literal input);
+    let exe := append (literal ".work/release/plectra/", literal name);
+    let status := capture_in (exe, path, dir);
+    let _ := log (stream 2);
+    let _ := ensure (status == 0, "Plectra compilation failed.\n");
+    save (join (dir, literal output), stream 1)
+  )
+
+let polynomial_run :=
+  | (dir : u32, module : bytes, valid : bool) -> (
+    let prefix := literal "wasmtime\trun\t-C\tcache=n\t--preload\tsubject=";
+    let args := literal "\t--invoke\tcheck\tpolynomial.wasm";
+    let cmd := cat (prefix, literal module, args);
+    let _ := command (dir, append (literal "wasm-tools\tvalidate\t", literal module));
+    let status := capture_in (cmd, 0, dir);
+    let err := stream 2;
+    match valid with
+      | true -> (
+        let _ := log err;
+        ensure (status == 0, "Polynomial replay failed.\n")
+      )
+      | false -> (
+        let _ := ensure (0 < status, "Wrong polynomial accepted.\n");
+        ensure (contains (buffer err, 0, "unreachable"), "Expected a Wasm trap.\n")
+      )
+  )
+
+let postfix_polynomial :=
+  | (dir : u32, expr : bytes, valid : bool) -> (
+    let _ := save (join (dir, literal "formula.rpn"), literal expr);
+    let _ := polynomial_filter (dir, "rpn", "formula.rpn", "formula.json");
+    let _ := polynomial_filter (dir, "compile", "formula.json", "postfix.wasm");
+    polynomial_run (dir, "postfix.wasm", valid)
+  )
+
+let polynomial_suite :=
+  | (dir : u32) -> (
+    let _ := command (dir, lr "build\t//plectra:compile\t--profile\trelease");
+    let _ := command (dir, lr "build\t//plectra:rpn\t--profile\trelease");
+    let caller := command (dir, lr "exec\ttests/compiler/plectra-native/polynomial.lr");
+    let _ := save (join (dir, literal "polynomial.wasm"), caller);
+    let sample := "plectra/examples/poly.json";
+    let _ := polynomial_filter (dir, "compile", sample, "poly.wasm");
+    let _ := polynomial_run (dir, "poly.wasm", true);
+    let _ := postfix_polynomial (dir, "x x * 2 +", true);
+    postfix_polynomial (dir, "x x + 2 +", false)
+  )
+
 let main : u32 -> u32 =
   | _ -> (
     let _ = initialize_driver 0;
@@ -161,6 +213,7 @@ let replay : u32 -> u32 =
     let sample = scaffold dir;
     let tools = install_tools dir;
     let setup = workspace dir;
+    let _ := polynomial_suite dir;
     let core = build (dir, bytes "wasm1", true);
     let first = example (dir, bytes "wasip1", true);
     let second = example (dir, bytes "wasip2", false);
