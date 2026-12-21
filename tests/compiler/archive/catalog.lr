@@ -1,16 +1,32 @@
 // lint: width=88
 // Exercise the complete private package apart from the installed ELF files.
-// An entry contains payload size, instruction count, two 64-byte SHA-256
-// strings (source key and expanded image) and packed instructions. Only the
+// An entry contains payload size, instruction count, two 32-byte SHA-256
+// digests (source key and expanded image) and packed instructions. Only the
 // driver carries an LRP4 prefix, included in the payload and image digest.
+let hex_digit :=
+  | (x : u32) -> match true with
+    | _ when (x - 48) < 10 -> x - 48
+    | _ when (x - 97) < 6  -> x - 87
+    | _                    -> fail "Invalid SHA-256 digit.\n"
+
+let digest_bytes :=
+  | (row : bytes, result : bytes, i : u32) : bytes -> match i with
+    | 32 -> result
+    | _  -> (
+      let high := hex_digit (get (row, i * 2));
+      let low := hex_digit (get (row, (i * 2) + 1));
+      let _ := put (result, i, (high * 16) + low);
+      digest_bytes (row, result, i + 1)
+    )
+
 let digest :=
   | (data : u32) -> (
     let row := run_filter (literal "/usr/bin/sha256sum", data);
     let _ := ensure ((length row) == 68, "Invalid SHA-256 row.\n");
-    slice (row, 0, 64)
+    literal (digest_bytes (buffer row, alloc 32, 0))
   )
 
-let entry_header := 136
+let entry_header := 72
 
 let pack_entry :=
   | (pack : u32, key : u32, image : u32, prefix : u32) -> (
@@ -34,7 +50,7 @@ let unpack_entry :=
       | _ -> (
         let header := buffer (slice (entry, 0, 8));
         let size_ok := (load_word (header, 0)) == (end - entry_header);
-        let source := slice (entry, 8, 72);
+        let source := slice (entry, 8, 40);
         match size_ok with
           | false -> 0
           | true  -> restore_entry (expand, entry, prefix, same (source, key))
@@ -52,7 +68,7 @@ let restore_entry :=
         let payload := slice (entry, start, length entry);
         let code := run_filter (expand, append (count, payload));
         let image := append (table, code);
-        let expected := slice (entry, 72, entry_header);
+        let expected := slice (entry, 40, entry_header);
         match same (expected, digest image) with
           | true  -> image
           | false -> 0
