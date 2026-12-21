@@ -1,0 +1,107 @@
+# Native compiler replay
+
+Run from the repository root on Linux x86-64 with two arguments.
+
+```text
+native-replay LOWER0 DIR
+```
+
+* Supply real paths for the runner and LOWER0. The runner opens its own
+  argv[0] to inspect the linked ELF. Children use execve with an empty
+  environment. There is no PATH lookup or shell.
+* LOWER0 is the executable B0-to-ELF seed. It receives one image on stdin
+  with no arguments and writes the executable to stdout. The tests expect
+  status 0 on success, status 1 with no stdout for malformed images, and
+  empty stderr. Its machine code can differ from the Lyren backend's.
+* DIR must be an existing empty private directory on an executable,
+  writable filesystem. Allow creation of owner-executable files. Paths may
+  contain spaces. The caller owns cleanup. Use a fresh directory per run.
+* Success exits 0 and writes `native compiler replay passed` plus LF to
+  stdout. Failure exits 1. Diagnostics go to stderr. A signal or spawn
+  failure cannot satisfy an expected program trap.
+
+The runner builds all its own tools and fixtures using the repository
+inputs. It needs no prebuilt compiler executable, interpreter, external
+comparison utility, ELF reader or system linker. The process bindings
+provide no chdir. Children inherit the repository working directory and
+use redirected files inside DIR. The verified `lyrenc` and `lyren-check`
+are left there for the caller. Nothing is installed or published.
+
+## Build
+
+Use the [native process bindings](../../../lyren/cli/native/). The
+standalone host self-test has its own entry point and is excluded here.
+
+Set LOWER0 to the supplied seed path and BUILD and DIR to distinct, fresh
+directories. Check each command before using its output.
+
+```sh
+LOWER0=lyren/bootstrap/b0/mlir/linux0.static
+BUILD=$(mktemp -d)
+DIR=$(mktemp -d)
+C=lyren/bootstrap/c0/core
+N=lyren/compiler/backends/native
+H=lyren/cli/native
+T=tests/compiler/native
+
+cat "$C/compiler.lr" "$N/process_entry.lr" > "$BUILD/bind.lr"
+cat "$N/linux_x64.lr" "$N/linux_process.lr" > "$BUILD/link.lr"
+cat "$N/process.lr" "$N/host_process.lr" "$H/host.lr" \
+    "$T/run.lr" "$T/elf.lr" "$T/bootstrap.lr" "$T/cases.lr" \
+    "$T/replay.lr" "$T/compiler.lr" "$T/main.lr" > "$BUILD/native.lr"
+
+"$LOWER0" < "$C/compiler.b0" > "$BUILD/c0"
+chmod 700 "$BUILD/c0"
+"$BUILD/c0" < "$BUILD/bind.lr" > "$BUILD/bind.b0"
+"$BUILD/c0" < "$BUILD/link.lr" > "$BUILD/link.b0"
+"$LOWER0" < "$BUILD/bind.b0" > "$BUILD/bind"
+"$LOWER0" < "$BUILD/link.b0" > "$BUILD/link"
+chmod 700 "$BUILD/bind" "$BUILD/link"
+"$BUILD/bind" < "$BUILD/native.lr" > "$BUILD/native.lrp"
+"$BUILD/link" < "$BUILD/native.lrp" > "$BUILD/native-replay"
+chmod 700 "$BUILD/native-replay"
+"$BUILD/native-replay" "$LOWER0" "$DIR"
+```
+
+All inputs to cat above end in LF. The binder emits LRP2, fifteen
+little-endian import indices and the B0 image. The matching linker
+resolves those imports. Compiling native.lr as an ordinary program leaves
+the host traps in place.
+
+On Apple silicon, use the native Mac compiler to build bind.b0 and link.b0
+from the same sources. Lower each to a Mach-O object with the Mac lowerer
+and link it with the platform linker. The resulting Mac bind and link can
+perform the last two translations unchanged, producing the Linux test
+ELF. Executing that ELF and testing LRP2 process behavior requires Linux.
+
+## Coverage and failure diagnosis
+
+The parent forks and waits for one phase at a time. Each child starts
+from the small parent arena. This keeps large image construction and
+byte comparisons within the per-process arena and instruction limits.
+Inspect the reported phase in main.lr and the retained files in DIR.
+
+| Phase | Checks |
+| --- | --- |
+| 0 | Inspect the runner. Lower compiler.b0, reconstruct both reference B0 images from source, then build the first pair with the Lyren backend. |
+| 1–2 | Rebuild both B0 images and both ELFs twice. Compare each generation with the original bytes. |
+| 3–5 | Build the direct compiler and checker, reproduce the compiler twice and the checker with the final compiler. |
+| 6 | Compare the initial and final tree builds. Check examples, compare staged and direct ELFs, run exact output, EOF and division traps. |
+| 7–8 | Accept a fragment in check mode, reject it in executable mode, verify exact diagnostics, and test 65,535 and 65,536 source bytes. |
+| 9–11 | Run raw B0, an 8,193-byte binary stream and decimal probes through both lowerers. Reject invalid headers, records, targets and lengths before any ELF bytes. See the case index in DIR/case. |
+| 12 | Exercise all 17 binary slot selectors, including aliasing, stack peaks and interior entry. |
+| 13 | Exercise all opcodes, both stacks at 4,096 entries and beyond, long branches at 65,536 records, observable writes before traps and malformed tails. |
+| 14 | Check fused frame paths and the fixed native budget exactly at Halt, one instruction short and two short. |
+
+The existing darwin_cases.lr and darwin_frame_cases.lr are portable B0
+fixture generators. On Linux the runner builds and runs them as Linux
+executables. The selector file records the last generated case. The
+fixed-budget fixtures X, Y and Z replace a self-jump and command-line
+fuel tests. They distinguish output before a trap from a trap before
+output. Executable failures must have exactly the expected prefix and
+empty stderr. Invalid source must emit only its diagnostic on stdout.
+
+The ELF inspector checks the actual file length, ELF64 encoding, machine,
+entry, program header count, two LOAD mappings and non-executable GNU_STACK
+for the runner and all executables built by the Lyren backend. The exact
+table rules out an interpreter, dynamic dependencies and writable code.

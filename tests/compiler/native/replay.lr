@@ -1,0 +1,138 @@
+// Exercise both lowering paths against the same independent oracle. The seed
+// reads the image on stdin with no extra arguments. Only the Lyren backend's
+// ELF layout is part of the fixed point contract.
+let cross : (bytes, bytes, bytes, bytes, u32, bytes) -> u32 =
+  | (dir, seed, image, input, code, expected) -> (
+    let first = append_bytes (dir, bytes "first");
+    let second = append_bytes (dir, bytes "fresh path");
+    let lower = append_bytes (dir, bytes "lower3");
+    let _ = run (dir, seed, image, first, true, 0);
+    let _ = observe (dir, first, input, code, expected);
+    let _ = build (dir, lower, image, second);
+    observe (dir, second, input, code, expected)
+  )
+
+let raw_cases : (bytes, bytes, u32) -> u32 =
+  | (dir, seed, i) -> match i == 19 with
+    | true -> 0
+    | false -> (
+      let _ = save (append_bytes (dir, bytes "case"), digits i);
+      let (b, input, code, expected) = raw_case i;
+      let path = append_bytes (dir, bytes "raw.b0");
+      let _ = save (path, b);
+      let _ = cross (dir, seed, path, input, code, expected);
+      raw_cases (dir, seed, i + 1)
+    )
+
+let decimal_cases : (bytes, bytes, u32) -> u32 =
+  | (dir, seed, i) -> match i == 8 with
+    | true -> 0
+    | false -> (
+      let _ = save (append_bytes (dir, bytes "case"), digits i);
+      let (input, expected) = decimal_case i;
+      let path = bytes "tests/bootstrap/c0/decimal.b0";
+      let _ = cross (dir, seed, path, input, 0, expected);
+      decimal_cases (dir, seed, i + 1)
+    )
+
+let reject_image : (bytes, bytes, bytes) -> u32 =
+  | (dir, seed, path) -> (
+    let lower = append_bytes (dir, bytes "lower3");
+    let _ = observe_file (dir, lower, path, 1, alloc 0);
+    observe_file (dir, seed, path, 1, alloc 0)
+  )
+
+let invalid_cases : (bytes, bytes, u32) -> u32 =
+  | (dir, seed, i) -> match i == 15 with
+    | true -> 0
+    | false -> (
+      let _ = save (append_bytes (dir, bytes "case"), digits i);
+      let path = append_bytes (dir, bytes "bad.b0");
+      let _ = save (path, malformed i);
+      let _ = reject_image (dir, seed, path);
+      invalid_cases (dir, seed, i + 1)
+    )
+
+let generate : (bytes, bytes, u32) -> bytes =
+  | (dir, generator, mode) -> (
+    let input = append_bytes (dir, bytes "selector");
+    let output = append_bytes (dir, bytes "generated.b0");
+    let selector = alloc 1;
+    let _ = put (selector, 0, mode);
+    let _ = save (input, selector);
+    let _ = run (dir, generator, input, output, false, 0);
+    output
+  )
+
+// slot_cases.lr uses binary selectors. Modes 0..7 cover both generations
+// of store helpers. Later modes probe offset aliasing and fused loads.
+let slot_cases : (bytes, bytes, bytes, u32) -> u32 =
+  | (dir, seed, generator, i) -> match i == 17 with
+    | true -> 0
+    | false -> (
+      let image = generate (dir, generator, i);
+      let code = match i with
+        | _ when i < 8 -> (i % 4) / 2
+        | _ when i < 11 -> 0
+        | 14 -> 0
+        | 15 -> 0
+        | _ -> 1;
+      let expected = match code with
+        | 0 -> bytes "X\x01"
+        | _ -> bytes "X";
+      let _ = cross (dir, seed, image, alloc 0, code, expected);
+      slot_cases (dir, seed, generator, i + 1)
+    )
+
+// These are portable B0 producers. Their names reflect where the fixtures
+// originated. Both the generators and their results run as Linux ELFs.
+let record_cases : (bytes, bytes, bytes, u32) -> u32 =
+  | (dir, seed, generator, mode) -> match mode with
+    | 88 -> 0
+    // The exact budget probes below also test exhaustion, without a self-loop.
+    | 70 -> record_cases (dir, seed, generator, 71)
+    | _ -> (
+      let image = generate (dir, generator, mode);
+      let empty = alloc 0;
+      let _ = match mode with
+        // A exercises all opcodes, both Zero edges, Store of EOF.
+        | 65 -> (
+          let want = bytes "Z\x00AB\x01\xff\x00C";
+          let _ = cross (dir, seed, image, bytes "Z", 0, want);
+          let _ = cross (dir, seed, image, bytes "YZ", 0, bytes "Y");
+          cross (dir, seed, image, empty, 1, empty)
+        )
+        // B jumps across 65,536 records. C and D fill each stack exactly.
+        | _ when mode < 69 -> cross (dir, seed, image, empty, 0, empty)
+        // P writes before underflow. Q and R fall off the end.
+        | 80 -> cross (dir, seed, image, empty, 1, bytes "X")
+        | _ when mode < 83 -> cross (dir, seed, image, empty, 1, empty)
+        // S..W include a partial record and a complete 65,537th record.
+        | _ -> reject_image (dir, seed, image);
+      record_cases (dir, seed, generator, mode + 1)
+    )
+
+let frame_cases : (bytes, bytes, bytes, u32) -> u32 =
+  | (dir, generator, modes, i) -> match i == (size modes) with
+    | true -> 0
+    | false -> (
+      let mode = get (modes, i);
+      let image = generate (dir, generator, mode);
+      let lower = append_bytes (dir, bytes "lower3");
+      let exe = append_bytes (dir, bytes "frame");
+      let _ = build (dir, lower, image, exe);
+      // S C N enter interior blocks or nearly match a fused pattern.
+      // F returns past the end. P loads across the memory boundary.
+      // X Y Z exhaust the fixed budget after Halt, Write, Const respectively.
+      let code = match mode with
+        | 70 -> 1
+        | 80 -> 1
+        | _ when 88 < mode -> 1
+        | _ -> 0;
+      let expected = match mode with
+        | 80 -> alloc 0
+        | 90 -> alloc 0
+        | _ -> bytes "X";
+      let _ = observe (dir, exe, alloc 0, code, expected);
+      frame_cases (dir, generator, modes, i + 1)
+    )

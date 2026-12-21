@@ -1,0 +1,135 @@
+// select_output routes the final newline to the same descriptor.
+let show : bytes -> u32 =
+  | s -> transfer (false, 2, s, 0)
+
+let fail : bytes -> u32 =
+  | message -> (
+    let _ = show message;
+    let _ = write 10;
+    process_exit 1
+  )
+
+let require : (bool, bytes) -> u32 =
+  | (ok, message) -> match ok with
+    | true -> 0
+    | false -> fail message
+
+let digits : u32 -> bytes =
+  | n -> (
+    let last = alloc 1;
+    let _ = put (last, 0, 48 + (n % 10));
+    match n < 10 with
+      | true -> last
+      | false -> append_bytes (digits (n / 10), last)
+  )
+
+let unexpected : (bytes, bytes, u32) -> u32 =
+  | (name, reason, value) -> (
+    let _ = show name;
+    let _ = show reason;
+    fail (digits value)
+  )
+
+let checked : (u32, bytes) -> u32 =
+  | (n, name) -> match host_error n with
+    | true -> unexpected (name, bytes " errno ", 0 - n)
+    | false -> n
+
+let path_arg : u32 -> bytes =
+  | index -> (
+    let (n, s) = argument index;
+    let _ = require (n == (size s), bytes "argv");
+    let _ = require (0 < n, bytes "empty path");
+    s
+  )
+
+let save : (bytes, bytes) -> u32 =
+  | (path, buf) -> (
+    let n = checked (write_file (path, buf), path);
+    require (n == (size buf), path)
+  )
+
+// read_file checks EOF even for a zero-length expectation.
+let expect : (bytes, bytes, bytes) -> u32 =
+  | (exe, path, expected) -> (
+    let n = size expected;
+    let buf = alloc n;
+    let actual = read_file (path, buf);
+    match true with
+      | _ when actual == (0 - 27) -> unexpected (path, bytes " longer than ", n)
+      | _ when host_error actual -> unexpected (path, bytes " errno ", 0 - actual)
+      | _ when actual < n -> unexpected (path, bytes " shorter than ", n)
+      | _ when equal_prefix (buf, expected, n) -> 0
+      | _ -> fail (append_bytes (bytes "unexpected bytes from ", exe))
+  )
+
+let identical : (bytes, bytes) -> u32 =
+  | (reference, actual) -> (
+    let diff = checked (compare_files (reference, actual), actual);
+    match diff with
+      | 0 -> 0
+      | _ -> (
+        let _ = show actual;
+        let _ = show (bytes " differs from ");
+        fail reference
+      )
+  )
+
+let expect_exit : (u32, u32, bytes) -> u32 =
+  | (pid, wanted, step) -> match wait_process pid with
+    | failed n -> unexpected (step, bytes " errno ", n)
+    | signaled n -> unexpected (step, bytes " signal ", n)
+    | exited n -> match n == wanted with
+      | true -> 0
+      | false -> unexpected (step, bytes " exit ", n)
+
+// Count the actual bytes after the program table without storing the ELF.
+// The largest image produces more than four times the invocation arena.
+let measure : (u32, bytes, u32) -> u32 =
+  | (fd, chunk, total) -> (
+    let n = checked (transfer (true, fd, chunk, 0), bytes "measure ELF");
+    match true with
+      | _ when 8388608 < (total + n) -> fail (bytes "oversized ELF")
+      | _ when n < (size chunk) -> total + n
+      | _ -> measure (fd, chunk, total + n)
+  )
+
+let inspect : bytes -> u32 =
+  | path -> (
+    let fd = checked (open_file (path, 0, 0), path);
+    let b = alloc 232;
+    let n = transfer (true, fd, b, 0);
+    let _ = require (n == (size b), path);
+    let length = measure (fd, alloc 8192, n);
+    let _ = checked (host_close fd, path);
+    inspect_header (b, length)
+  )
+
+// Keep executable and data paths distinct. The mode applies on creation.
+let run : (bytes, bytes, bytes, bytes, bool, u32) -> u32 =
+  | (dir, exe, input, output, executable, code) -> (
+    let error = append_bytes (dir, bytes "stderr");
+    let pid = spawn (arg (exe, no_args), input, output, error, executable);
+    let _ = expect_exit (pid, code, exe);
+    expect (exe, error, alloc 0)
+  )
+
+let build : (bytes, bytes, bytes, bytes) -> u32 =
+  | (dir, compiler, input, exe) -> (
+    let _ = run (dir, compiler, input, exe, true, 0);
+    inspect exe
+  )
+
+let observe_file : (bytes, bytes, bytes, u32, bytes) -> u32 =
+  | (dir, exe, input, code, expected) -> (
+    let output = append_bytes (dir, bytes "stdout");
+    let _ = run (dir, exe, input, output, false, code);
+    expect (exe, output, expected)
+  )
+
+let observe : (bytes, bytes, bytes, u32, bytes) -> u32 =
+  | (dir, exe, data, code, expected) -> (
+    let input = append_bytes (dir, bytes "stdin");
+    let _ = save (input, data);
+    observe_file (dir, exe, input, code, expected)
+  )
