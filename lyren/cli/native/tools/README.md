@@ -27,7 +27,8 @@ For the driver append these sources in order, relative to `lyren/cli/`.
 2. `native/tools/argv.lr`, `native/tools/fields.lr`, `native/tools/bridge.lr`
 3. `native/linux.lr`, `native/workspace_host.lr`
 4. `tests/trace.lr` for the fixture driver or `native/quiet.lr` for packaging
-5. `component.lr`, `workspace.lr`, `packages.lr`, `toolchain.lr`, `cli.lr`
+5. `component.lr`, `workspace_graph.lr`, `workspace.lr`
+6. `packages.lr`, `toolchain.lr`, `cli.lr`
 
 The combined listing exceeds the C0 input limit. Before binding, run the
 concatenation through [bind_input.lr](../bind_input.lr). It drops leading
@@ -47,10 +48,13 @@ The [workspace builder](../../../../.x/workspace.lr) runs `install_tool_host`
 once per package after staging C0 and the filter lowerer. It keeps the
 generator in the private work area and installs two siblings alongside lr.
 
-| Output | Ordered inputs and build |
-| --- | --- |
-| `lr-sys` | Compile the native backend's `linux_x64.lr` followed by `sys.lr` with C0. Lower the result with the filter lowerer. Run that generator with empty input and save its 771-byte stdout as mode 0700. |
-| `lr-tools` | Use `tool_source` to combine the common prefix, `lyren/std/utf8.lr`, the generated checker binding, `argv.lr`, `policy.lr`, `query.lr`, `output.lr`, `command.lr`, `checker.lr` and `main.lr`. |
+For `lr-sys`, compile the native backend's `linux_x64.lr` followed by
+`sys.lr` with C0. Lower the result with the filter lowerer. Run that
+generator with empty input and save its 771-byte stdout as mode 0700.
+
+For `lr-tools`, use `tool_source` to combine the common prefix,
+`lyren/std/utf8.lr`, the generated checker binding, `argv.lr`, `policy.lr`,
+`query.lr`, `output.lr`, `command.lr`, `checker.lr` and `main.lr` in order.
 
 The builder hard-links `check` as `lyren-check` and embeds the final
 executable's SHA-256 digest in `lr-tools`. For an S0 check the driver
@@ -77,14 +81,21 @@ the CLI diagnostic renderer for human or JSON output.
 
 | Operation | Effect |
 | --- | --- |
-| 26 | Read only LR_HOME or PATH from procfs. A leading equals byte distinguishes an empty value from an absent variable. |
-| 27 | Read non-following metadata and effective uid. Only ENOENT yields the missing kind. |
+| 26 | Read only LR_HOME or PATH from procfs. |
+| 27 | Read metadata without following links and get the effective uid. |
 | 28 | Compare a canonical path with the actual driver. |
-| 31 | Return byte-sorted entries, skipping names with a newline. The CLI applies identifier and release rules. |
-| 12, 24 | Run a declared task with inherited streams, or supply binary stdin and collect stdout in anonymous files. |
-| 30 | Forward the original CLI argument tail and working directory. Preserve the driver's exit code. |
-| 36 | Run one explicit native suite path with empty stdin. Drain stdout up to 16 MiB and keep the last 4096 bytes on failure. |
+| 31 | Return byte-sorted entries, skipping names with a newline. |
+| 12 | Run a declared task with inherited streams. |
+| 24 | Supply binary stdin and collect stdout in anonymous files. |
+| 30 | Forward the original CLI argument tail and working directory. |
+| 36 | Run one explicit native suite path with empty stdin. |
 | 43 | Verify the pinned checker and capture its status and diagnostics. |
+
+For operation 26 a leading equals byte distinguishes an empty value from
+an absent variable. Only ENOENT yields the missing kind for operation 27.
+The CLI applies identifier and release rules to the entries returned by
+operation 31. Operation 30 preserves the driver's exit code. Operation 36
+drains stdout up to 16 MiB and keeps the last 4096 bytes on failure.
 
 Only an explicitly requested, unbound bare task or adapter name searches
 PATH. Relative components resolve in the requested directory. A permission

@@ -1,0 +1,164 @@
+// lint: width=88
+let config_path :=
+  | (dir : u32) : u32 -> join (dir, literal ".config.lr")
+
+// Every member uses the same config tool. Keep its handle together with
+// the key prefix so a cache miss always runs the reader that was stamped.
+let manifest_reader := new (u32, (u32, u32))
+
+let config_reader :=
+  | (_ : u32) -> (
+    let image := tool "config";
+    manifest_reader (image, hash_start image)
+  )
+
+let manifest :=
+  | (reader : manifest_reader) (slot path source : u32) (window : bytes) -> (
+    let manifest_reader (image, prefix) := reader;
+    let key := key_bytes (prefix, path, source);
+    let old := match slot with
+      | 0 -> 0
+      | _ -> read_slot (path_bytes (slot, window), 16 + 65535);
+    let rows := cached_rows (old, key, size key, length old);
+    match rows with
+      | 0 -> (
+        let data := invoke_image image source path source;
+        let stamp := key_bytes (hash_start key, data, 0);
+        (data, append (literal stamp, data))
+      )
+      | _ -> (rows, 0)
+  )
+
+// Compare directly at the start of the cached payload. No record for
+// either key or the stored prefix is needed on a hit.
+let cached_rows :=
+  | (old : u32, key : bytes, start : u32, n : u32) : u32 -> match true with
+    | _ when n < (start + 1) -> 0
+    | _ when 65535 < (n - start) -> 0
+    | _ -> (
+      let rows := slice (old, start, n);
+      let stamp := key_bytes (hash_start key, rows, 0);
+      let _ := position_fd (data_fd 0, old + 4);
+      match equal_literal (stamp, 0) with
+        | true  -> rows
+        | false -> 0
+    )
+
+// Stage one pair of handles per miss. Each workspace or member row is
+// longer than eight bytes. Publish only after the command succeeds.
+let stage :=
+  | (pending : bytes, slot : u32, entry : u32) : u32 -> match entry with
+    | 0 -> 0
+    | _ -> (
+      let i := load_word (pending, 0);
+      let _ := store_word (pending, i + 4, slot);
+      let _ := store_word (pending, i + 8, entry);
+      store_word (pending, 0, i + 8)
+    )
+
+// A task may have changed the workspace. Check the directory again
+// before creating it once. Validate each cache slot at publication time.
+let publish :=
+  | (dir : u32, pending : bytes, count : u32) -> match count with
+    | 0 -> 0
+    | _ -> (
+      let cache := relative_path (dir, literal ".work/.config");
+      match cache_directory cache with
+        | false -> 0
+        | true  -> publish_slots (dir, pending, count, alloc 4096)
+    )
+
+let publish_slots :=
+  | (dir : u32, pending : bytes, i : u32, window : bytes) : u32 -> match i with
+    | 0 -> 0
+    | _ -> (
+      let slot := load_word (pending, i - 4);
+      let path := resolve_path (dir, slot, window);
+      let _ := match path with
+        | 0 -> 0
+        | _ -> save_slot (path_bytes (path, window), load_word (pending, i));
+      publish_slots (dir, pending, i - 8, window)
+    )
+
+let root_slot :=
+  | (_ : u32) -> literal ".work/.config/root.key"
+
+let find_root :=
+  | (dir : u32, allow_missing : bool) : (u32, u32, u32, u32) -> match dir with
+    | 0 -> (
+      let hint := "No workspace found. Run lr init or change directory.\n";
+      let _ := ensure (allow_missing, hint);
+      (0, 0, 0, 0)
+    )
+    | _ -> (
+      let path := config_path dir;
+      let source := optional path;
+      let (config, entry) := match source with
+        | 0 -> (0, 0)
+        | _ -> (
+          let slot := relative_path (dir, root_slot 0);
+          manifest (config_reader 0) slot path source (alloc 0)
+        );
+      let b := buffer config;
+      match column_is (b, 0, "workspace") with
+        | true -> (dir, source, config, entry)
+        | false -> find_root (parent_dir dir, allow_missing)
+    )
+
+// Keep the two constant path records for the whole walk. Each member
+// still resolves the complete paths and checks every component.
+let member_inputs := new (manifest_reader, u32, u32, u32)
+
+let package :=
+  | (inputs : member_inputs) (expected path : u32) (pending window : bytes) -> (
+    let member_inputs (reader, dir, filename, folder) := inputs;
+    let member := workspace_path (dir, path, window);
+    let input := workspace_path (member, filename, window);
+    let slot := append (folder, expected);
+    let source := optional (path_bytes (input, window));
+    let _ := match source with
+      | 0 -> fatal (0, 0, append (literal "Missing package manifest: ", input))
+      | _ -> 0;
+    let cache := resolve_path (dir, slot, window);
+    let (records, entry) := manifest reader cache input source window;
+    let b := buffer records;
+    let first := (stop (b, 0)) + 1;
+    let id := column (b, first);
+    let _ := match column_is (b, 0, "package") with
+      | true  -> 0
+      | false -> fail "Expected a package manifest.\n";
+    let _ := match same (id, expected) with
+      | true  -> 0
+      | false -> fail "Package name differs from its workspace binding.\n";
+    let _ := stage (pending, slot, entry);
+    records
+  )
+
+// Append each package once, in declaration order. read_fd closes the
+// stream and materializes one immutable graph for all plans in this run.
+let members :=
+  | (inputs : member_inputs) (b : bytes) (i fd : u32) (pending window : bytes) : u32 ->
+    match get (b, i) with
+      | 0 -> read_fd fd
+      | _ -> (
+        let _ := match column_is (b, i, "member") with
+          | false -> 0
+          | true  -> (
+            let first := (stop (b, i)) + 1;
+            let id := column (b, first);
+            let path := column (b, (stop (b, first)) + 1);
+            emit_data (fd, package inputs id path pending window)
+          );
+        let next := (line_end (b, i)) + 1;
+        members inputs b next fd pending window
+      )
+
+let workspace_graph :=
+  | (dir : u32, data : u32, pending : bytes) -> (
+    let fd := io_result (host_memfd "graph\x00");
+    let _ := emit_data (fd, data);
+    let filename := literal ".config.lr";
+    let folder := literal ".work/.config/";
+    let inputs := member_inputs (config_reader 0, dir, filename, folder);
+    members inputs (buffer data) 0 fd pending (alloc 4096)
+  )
