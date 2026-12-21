@@ -219,9 +219,46 @@ let literal_edges : u32 -> u32 =
     ensure (same (run (exe, 0), expected), "Literal boundary mismatch.\n")
   )
 
+let exchange_test : (u32, bytes, u32, bytes) -> u32 =
+  | (runner, flags, exit, expected) -> (
+    let argv = append (runner, literal flags);
+    let status = capture (argv, 0);
+    let data = stream 1;
+    let _ = ensure (status == exit, "Unexpected transport exit.\n");
+    match is (data, expected) with
+      | true -> 0
+      | false -> (
+        let _ = log (append (argv, lf 0));
+        let _ = log data;
+        fail "Adapter transport or result mismatch.\n"
+      )
+  )
+
+let transport_tests : u32 -> u32 =
+  | runner -> (
+    let one = append (runner, literal "\t--prefix\tR001");
+    let printf = append (one, literal "\t--adapter\t/usr/bin/printf\t");
+    let fields = "\"status\":\"accepted\",\"infer\":\"requires(copy x)\"";
+    let ok = cat (literal "{", literal fields, literal ",\"diagnostics\":[]}");
+    let _ = exchange_test (append (printf, ok), "", 0, "{'PASS': 1}\n");
+    let wrong = "R001 FAIL observation mismatch\n{'FAIL': 1}\n";
+    let _ = exchange_test (printf, "{\"status\":\"accepted\"}", 1, wrong);
+    let skip = "R001 SKIP unsupported\n{'SKIP': 1}\n";
+    let _ = exchange_test (printf, "{\"status\":\"unsupported\"}", 2, skip);
+    let bad = "R001 ERROR adapter or invalid response\n{'ERROR': 1}\n";
+    let _ = exchange_test (printf, "[]", 1, bad);
+    let _ = exchange_test (printf, "{}{}", 1, bad);
+    let _ = exchange_test (one, "\t--adapter\t/usr/bin/false", 1, bad);
+    let late = "\t--timeout\t0.02\t--adapter\t/usr/bin/sleep\t2";
+    let _ = exchange_test (one, late, 1, bad);
+    let omitted = "\t--prefix\tR003\t--portable\t--adapter\t/usr/bin/false";
+    exchange_test (runner, omitted, 2, "{}\n")
+  )
+
 let corpus : u32 -> u32 =
   | dir -> (
     let runner = corpus_runner (dir, 0);
+    let _ = transport_tests runner;
     let src = "cat\ttests/corpus/adapter.lr";
     let _ = literal_program (dir, 0, "literals", src);
     let path = join (dir, literal "literals");

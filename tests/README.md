@@ -1,12 +1,21 @@
 # Conformance corpus
 
-```sh
-python3 -B tests/run.py --verify
-node tests/literals.mjs --check
-python3 -B tests/run.py --prefix F --adapter node tests/literals.mjs
+Build the [native runner and partial adapter](corpus/) on Linux x86-64.
+Run the following commands in the repository root with a private, executable
+temporary directory in `work`.
+
+```
+"$work/runner" "$work" --verify
+"$work/runner" "$work" --boundaries --adapter "$work/literals"
+"$work/runner" "$work" --prefix F --adapter "$work/literals"
 ```
 
-Verification uses rustc with std to run [the Lyren finite model](reference.lr) through B0. It checks the manifest, input hashes, policy models and finite reference calculations. The second command runs the partial adapter across 1,077 boundary inputs. The third uses the process protocol for the 16 floating-point examples. No complete compiler adapter exists yet.
+Every invocation checks rule identities, paths and SHA-256 digests.
+Verification also probes response handling for all 1,386 cases. The second
+command requires exact matches on the 1,077 boundary inputs. The third
+selects 16 floating-point examples. The [report driver](../.x/coverage.md)
+also checks the [finite model](reference.lr), compatibility and build traces.
+A complete compiler adapter is still pending.
 
 ## Bootstrap and compiler checks
 
@@ -44,7 +53,7 @@ Abnormal exits, timeouts or invalid JSON produce ERROR. Runner exit codes are 0 
 | I, N | Signed division and integer representation boundaries |
 | F, C | Selected floating-point bit patterns and Unicode scalars |
 
-The partial adapter reads a restricted set of expression shapes and uses BigInt, UTF-8 decoding and host floating-point conversions. The selected float examples do not establish correct rounding for arbitrary literals. Compatibility and incremental scenarios model policies separately from the source corpus.
+The partial adapter reads a restricted set of expression shapes and uses decimal digit arrays, UTF-8 decoding and binary rounding in Lyren. The selected float examples do not establish correct rounding for arbitrary literals. Compatibility and incremental scenarios model policies separately from the source corpus.
 
 To replay public contracts, compile lyren/tooling/model.lr followed by
 tests/compat.lr with a separating newline. Feed contract.jsonl followed by
