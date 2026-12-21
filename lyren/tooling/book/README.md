@@ -163,8 +163,8 @@ Generate a script-free companion to the picker in chapter 14. The list
 describes the draft design. It includes experimental entries and
 unsafe operations. It does not describe installed packages.
 
-Concatenate `lyren/lsp/common.lr`, `lyren/lsp/json.lr`, `directory/input.lr`
-and `directory/render.lr` in order. Apply the document source filter,
+Concatenate `lyren/lsp/common.lr`, `lyren/lsp/json.lr`, `data.lr`,
+`directory/input.lr` and `directory/render.lr`. Apply the document source filter,
 compile and link natively. Pass `docs/book/language-design.html` on stdin
 and save stdout as `directory.html` only on success.
 
@@ -180,3 +180,21 @@ The importer reads the first LF-terminated line starting with
 flag types, reference labels, the draft's pinned documentation URL prefix
 and section range 1–44. Validation finishes before the first tag.
 The JSON value may occupy up to 262,144 bytes.
+
+## Mini examples
+
+Read all eight C.2 examples on one page without running the editor.
+The Japanese labels follow the selector order. Each key is an anchor,
+such as `mini.html#closure`. Follow the link to C.2 to change
+the input, infer types and evaluate in the adjacent original draft.
+
+Concatenate `lyren/lsp/common.lr`, `lyren/lsp/json.lr`, `data.lr`,
+`lyren/std/utf8.lr`, `catalog.lr` and `mini.lr`. Apply the document source
+filter, compile and link natively. Feed the draft on stdin and save
+stdout as `mini.html` only on success.
+
+The importer takes the first LF-terminated line starting with
+`const samples=`. It checks for exactly eight known keys and nonempty
+UTF-8 strings before writing the page. Tabs and line feeds are allowed
+in code. Rule titles and laws still reject both. The shared JSON reader
+has the same limits as for the rule index.
