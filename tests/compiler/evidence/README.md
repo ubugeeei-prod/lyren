@@ -103,6 +103,12 @@ occurrences and every run must restore the original arena cursor.
 | 42 | Record a partially applied level schema as a number | 1, E38@4 and LF |
 | 43 | Return a witness of a locally bound family at zero | 0, K |
 | 44 | Change only the recorded result index to one | 1, E38@4 and LF |
+| 45 | Put a boolean value in a function domain | 1, E38@4 and LF |
+| 46 | Use the bound number as the result type | 1, E38@4 and LF |
+| 47 | A signature of depth 40 disagrees with the number | 1, E38@4 and LF |
+| 48 | One more binder exhausts the depth budget | 1, E39@13 and LF |
+| 49 | The function type `u32 -> type 0` inhabits `type 1` | 0, K |
+| 50 | Claim that same function type inhabits `type 0` | 1, E38@4 and LF |
 
 The kernel checks both arms before comparing their signatures. It opens
 the right prefix under the left binder identities, including named levels.
@@ -124,6 +130,12 @@ level with zero would make the changed function appear correct.
 Cases 41–44 keep both the argument and the normal value intact. The
 kernel must validate the recorded result type in the call's own scope
 and compare it with the type derived from that value.
+
+Checking that a function type is well formed requires a domain and
+a codomain that each inhabit a universe. Check the codomain under
+the new binder. When the function type is itself a value, the kernel
+also needs the maximum of those two universe levels. Cases 49 and 50
+exercise that distinction.
 
 The input is an internal graph with valid record references and
 natural encodings. This check does not validate serialized bytes, prove

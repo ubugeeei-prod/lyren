@@ -37,13 +37,11 @@ let verify_rank :=
     leave (b, result)
   )
 
-let evidence_sort :=
-  | (b : bytes) (scope term : u32) : u32 -> (
-    let ty := derive b scope term;
+let sort_rank :=
+  | (b : bytes) (ty : u32) ->
     match load32 (b, ty) with
       | 3 -> first (b, ty)
       | _ -> invalid_evidence b
-  )
 
 // Normal applications have neutral heads. Only a Pi can consume a
 // value, and its result may depend on the actual argument.
@@ -80,25 +78,55 @@ let derive_neutral :=
       | _ -> prior
   )
 
-let derive_binder :=
+let scalar_type :=
+  | 5 -> true
+  | 6 -> true
+  | _ -> false
+
+// A domain or signature only needs to inhabit some universe. Check both
+// sides of a Pi without computing their maximum. Like derive, charge one
+// depth step here, including when we delegate to derive_step.
+let verify_formation :=
   | (b : bytes) (scope term : u32) : u32 -> (
-    let key := first (b, term);
+    let _ := enter b;
+    let kind := load32 (b, term);
+    let result := match kind with
+      | _ when failed b -> 0
+      | _ when scalar_type kind -> 0
+      | 11 -> (
+        let inner := binder_scope b scope term;
+        verify_formation b inner (third (b, term))
+      )
+      | _ -> sort_rank b (derive_step b scope term);
+    leave (b, result)
+  )
+
+let binder_scope :=
+  | (b : bytes) (scope term : u32) : u32 -> (
+    let domain := second (b, term);
+    let _ := verify_formation b scope domain;
+    extend_scope b scope (first (b, term)) domain
+  )
+
+let derive_pi :=
+  | (b : bytes) (scope term : u32) : u32 -> (
     let domain := second (b, term);
     let body := third (b, term);
-    let left := evidence_sort b scope domain;
-    let inner := extend_scope b scope key domain;
-    match load32 (b, term) with
-      | 11 -> (
-        let right := evidence_sort b inner body;
-        universe (b, maximum (b, left, right))
-      )
-      | _ -> node (b, 11, 0, key, domain, derive b inner body)
+    let left := sort_rank b (derive b scope domain);
+    let inner := extend_scope b scope (first (b, term)) domain;
+    let right := sort_rank b (derive b inner body);
+    universe (b, maximum (b, left, right))
   )
 
 let derive :=
   | (b : bytes) (scope term : u32) : u32 -> (
     let _ := enter b;
-    let ty := match load32 (b, term) with
+    leave (b, derive_step b scope term)
+  )
+
+let derive_step :=
+  | (b : bytes) (scope term : u32) : u32 ->
+    match load32 (b, term) with
       | _ when failed b -> 0
       | 1 -> (
         let domain := assumption b scope term;
@@ -117,11 +145,13 @@ let derive :=
       | 7  -> node (b, 6, 0, 0, 0, 0)
       | 8  -> node (b, 6, 0, 0, 0, 0)
       | 10 -> derive_shared b scope term
-      | 11 -> derive_binder b scope term
-      | 12 -> derive_binder b scope term
-      | _  -> invalid_evidence b;
-    leave (b, ty)
-  )
+      | 11 -> derive_pi b scope term
+      | 12 -> (
+        let inner := binder_scope b scope term;
+        let body := derive b inner (third (b, term));
+        node (b, 11, 0, first (b, term), second (b, term), body)
+      )
+      | _  -> invalid_evidence b
 
 // Check the signature in its own scope first. A free level in the
 // signature must not become bound when we open the corresponding value.
@@ -137,7 +167,7 @@ let verify_signature :=
           verify_signature b inner (third (b, claim))
         )
         | _ -> invalid_evidence b
-      | _ -> evidence_sort b scope claim;
+      | _ -> verify_formation b scope claim;
     leave (b, result)
   )
 
@@ -170,13 +200,6 @@ let verify_value :=
       );
     leave (b, result)
   )
-
-// Scalar types inhabit type 0 in every context. Avoid allocating a
-// universe witness for every argument and result in a long call chain.
-let scalar_type :=
-  | 5 -> true
-  | 6 -> true
-  | _ -> false
 
 let verify_typed :=
   | (b : bytes) (scope value claim : u32) -> (
@@ -256,10 +279,7 @@ let scope_parameter :=
         | 15 when (second (b, value)) == 0 ->
           extend_scope b scope (first (b, value)) domain
         | _ -> invalid_evidence b
-      | _ -> (
-        let _ := evidence_sort b scope domain;
-        extend_scope b scope value domain
-      )
+      | _ -> binder_scope b scope entry
   )
 
 // Recover the call site's binders from outside in. A level parameter is
@@ -289,7 +309,7 @@ let verify_input :=
       | 12 -> (
         let _ := match scalar_type (load32 (b, domain)) with
           | true  -> 0
-          | false -> evidence_sort b scope domain;
+          | false -> verify_formation b scope domain;
         verify_value b scope arg domain
       )
       | _ -> invalid_evidence b
