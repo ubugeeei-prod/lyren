@@ -30,6 +30,23 @@ let void_call := 6
 
 let readonly_flag := 8
 
+// A projection may keep a setter without requiring its getter.
+let setter_only := 16
+
+let access := (
+  | getter
+  | setter
+  | both
+  | operation
+)
+
+let binding_access :=
+  | (entry : u32) -> match true with
+    | _ when entry < lookup        -> both
+    | _ when entry < readonly_flag -> operation
+    | _ when entry < setter_only   -> getter
+    | _                            -> setter
+
 // The only bridge between JS and Lyren names. A nullable textContent
 // keeps the same name and changes the value type at both ends.
 let last_member := 8
@@ -139,6 +156,18 @@ let checked_member :=
     | 63 -> reject name "unsupported nullable type"
     | _  -> member_at s name 1
 
+let record_binding :=
+  | (table : bytes) (index entry : u32) -> (
+    let _ := put (table, index, entry);
+    let kind := entry % readonly_flag;
+    let _ := put (table, kind, 1);
+    match binding_access entry with
+      | operation -> 0
+      | getter    -> 0
+      | setter    -> put (table, void_call, 1)
+      | both      -> put (table, void_call, 1)
+  )
+
 let read_member :=
   | (s table : bytes) (owner at : u32) -> (
     let (entry, name) := signature s at;
@@ -152,12 +181,7 @@ let read_member :=
     let next := after_word s name;
     let end := arguments s next kind;
     let after := expect_byte s end 59 "expected ';' after member";
-    let _ := put (table, index, entry);
-    let _ := put (table, kind, 1);
-    // A writable attribute also contributes a void setter.
-    let _ := match entry < lookup with
-      | true  -> put (table, void_call, 1)
-      | false -> 0;
+    let _ := record_binding table index entry;
     after
   )
 
@@ -195,4 +219,13 @@ let interfaces :=
     match get (s, after) with
       | 0 -> 0
       | _ -> interfaces s table after
+  )
+
+let read_interfaces :=
+  | (_ : u32) -> (
+    let s := alloc (source_limit + 1);
+    let _ := read_source s 0;
+    let table := alloc (slot (html_element + 1) 0);
+    let _ := interfaces s table (skip s 0);
+    table
   )

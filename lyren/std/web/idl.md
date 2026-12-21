@@ -45,6 +45,22 @@ copied into generated source. Output order follows the generator's tables,
 independent of whitespace, comments, block order or member order.
 The two spellings of a no-result operation produce identical bindings.
 
+## Select individual accesses
+
+For a client that only writes a label, replace the final `idl.lr` with
+[idl_select.lr](idl_select.lr) and the
+[client's selection](../../../tests/compiler/web/idl/select.lr).
+Compile it and feed it the same Web IDL. Selection is explicit.
+The generator does not analyze the application's call graph.
+
+Use `begin_projection 0` to read and check all declarations, including
+unused ones. Request each binding with `select_binding`, choosing
+`operation`, `getter`, `setter` or `both` and the exact receiver and
+member names. A second 45-byte table accumulates the union. Asking
+for a setter on a readonly attribute or an undeclared member fails
+with an `IDL selection` diagnostic before any binding is written.
+`emit_projection` emits just the selected wrappers and their types.
+
 ## Consumer contract
 
 Concatenate the generated fragment, host definitions with explicit result
@@ -120,6 +136,7 @@ tests/compiler/native/run.lr
 tests/compiler/native/elf.lr
 tests/compiler/native/bootstrap.lr
 tests/compiler/web/idl/replay.lr
+tests/compiler/web/idl/selection.lr
 ~~~
 
 Use the [native binder and linker](../../../tests/compiler/native/#build)
