@@ -147,9 +147,10 @@ as tab-separated name, action and arguments. Empty arguments are significant.
 
 ## Run lr
 
-For single-file `lr check FILE` and `lr build FILE > ELF` on Linux x86-64,
-follow the [standalone Lyren driver build and replay](native.md). It
-starts from the MLIR seed and needs no Rust toolchain.
+For single-file `lr check FILE` and `lr build FILE > ELF`, follow the
+standalone [Linux x86-64](native.md) or [Apple silicon](native_darwin.md)
+replay. Both use native Lyren after the seed and emit Linux x86-64 ELF.
+The Mac replay includes a separate native path to arm64 Mach-O objects.
 
 ### Packed workspace driver
 

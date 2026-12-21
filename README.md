@@ -37,8 +37,9 @@ the shipped seed or follow the [native handoff](lyren/compiler/standalone/#boots
 to build standalone `lyrenc` and `lyren-check`. Both routes work without
 Rust or LLVM. The [compiler package](lyren/compiler/) contains the other
 entry points, optimizations and backends. The [standalone Lyren driver](lyren/cli/native.md)
-builds from the same seed and supports `lr check FILE` and
-`lr build FILE > ELF` on Linux x86-64 without Rust.
+runs `lr check FILE` and `lr build FILE > ELF` on Linux x86-64 and
+[Apple silicon](lyren/cli/native_darwin.md) without Rust. Both hosts
+target Linux x86-64. The Mac replay also builds and runs Mach-O programs.
 
 The [workspace CLI](lyren/cli/#run-lr) still uses a Rust adapter to run
 embedded B0 tools and access files and processes.

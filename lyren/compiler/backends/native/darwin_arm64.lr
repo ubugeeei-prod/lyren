@@ -66,8 +66,8 @@ let zeros : u32 -> u32 =
 
 // mach_header_64 followed by LC_SEGMENT_64 with one executable section,
 // LC_BUILD_VERSION (macOS 13), LC_SYMTAB and LC_DYSYMTAB.
-let header : u32 -> u32 =
-  | length -> (
+let header : (u32, u32, u32, u32) -> u32 =
+  | (length, calls, imports, strings) -> (
     let relocs = 312 + length;
     let _ = word 4277009103;
     let _ = word 16777228;
@@ -96,14 +96,14 @@ let header : u32 -> u32 =
     let _ = word 312;
     let _ = word 2;
     let _ = word relocs;
-    let _ = word 5;
+    let _ = word calls;
     let _ = word 2147484672;
     let _ = zeros 12;
-    commands (relocs + 40)
+    commands (relocs + (8 * calls), imports, strings)
   )
 
-let commands : u32 -> u32 =
-  | symbols -> (
+let commands : (u32, u32, u32) -> u32 =
+  | (symbols, imports, strings) -> (
     let _ = word 50;
     let _ = word 24;
     let _ = word 1;
@@ -112,15 +112,15 @@ let commands : u32 -> u32 =
     let _ = word 2;
     let _ = word 24;
     let _ = word symbols;
-    let _ = word 6;
-    let _ = word (symbols + 96);
-    let _ = word 48;
+    let _ = word (imports + 1);
+    let _ = word (symbols + (16 * (imports + 1)));
+    let _ = word strings;
     let _ = word 11;
     let _ = word 80;
     let _ = zeros 12;
     let _ = word 1;
     let _ = word 1;
-    let _ = word 5;
+    let _ = word imports;
     zeros 48
   )
 
@@ -135,6 +135,19 @@ let symbol : (u32, u32) -> u32 =
     quad 0
   )
 
+let base_symbols : u32 -> u32 =
+  | _ -> (
+    let _ = symbol (1, 271);
+    let _ = symbol (7, 1);
+    let _ = symbol (15, 1);
+    let _ = symbol (21, 1);
+    let _ = symbol (27, 1);
+    symbol (35, 1)
+  )
+
+let base_names : u32 -> u32 =
+  | _ -> raw bytes "\x00_main\x00_calloc\x00_free\x00_read\x00_signal\x00_write\x00"
+
 let link_edit : u32 -> u32 =
   | _ -> (
     let _ = relocation (224, 5);
@@ -142,13 +155,8 @@ let link_edit : u32 -> u32 =
     let _ = relocation (124, 2);
     let _ = relocation (60, 4);
     let _ = relocation (36, 1);
-    let _ = symbol (1, 271);
-    let _ = symbol (7, 1);
-    let _ = symbol (15, 1);
-    let _ = symbol (21, 1);
-    let _ = symbol (27, 1);
-    let _ = symbol (35, 1);
-    let _ = raw bytes "\x00_main\x00_calloc\x00_free\x00_read\x00_signal\x00_write\x00";
+    let _ = base_symbols 0;
+    let _ = base_names 0;
     zeros 6
   )
 
@@ -564,21 +572,31 @@ let lower : (bytes, bytes, bytes, u32, u32, u32) -> u32 =
       lower (image, t, offsets, pc + (span op), n, next + tail)
     )
 
+let prepare_image : (bytes, bytes, bytes, bytes) -> u32 =
+  | (image, t, offsets, codes) -> (
+    let _ = prepare (t, 0);
+    let ops = bytes "...DSA.MQR....C.LW..";
+    validate (image, offsets, codes, ops, 0, size codes)
+  )
+
+let plan_image : (bytes, bytes, bytes, bytes, u32) -> u32 =
+  | (image, t, offsets, codes, start) -> (
+    // Dup Swap Add Mul Quotient Remainder Call Load Store. b=256, w=65536.
+    let pat = bytes "D1L0LbMASbRWbQ D1L0LbMA1ASbRWbQ D1L0LbMA2ASbRWbQ 1L0LbMA3ASW 0LbMAD2ADLS1ALbMAwMSDLS1ALbMAA C";
+    layout (image, t, offsets, codes, pat, 0, start)
+  )
+
 let main : u32 -> u32 =
   | _ -> (
     let image = alloc 327684;
     let n = count (image, ingest (image, 0));
     let t = alloc (80 * 26);
-    let _ = prepare (t, 0);
     let offsets = alloc (4 * n);
     let codes = alloc n;
-    let ops = bytes "...DSA.MQR....C.LW..";
-    let _ = validate (image, offsets, codes, ops, 0, n);
-    // Dup Swap Add Mul Quotient Remainder Call Load Store. b=256, w=65536.
-    let pat = bytes "D1L0LbMASbRWbQ D1L0LbMA1ASbRWbQ D1L0LbMA2ASbRWbQ 1L0LbMA3ASW 0LbMAD2ADLS1ALbMAwMSDLS1ALbMAA C";
-    let length = layout (image, t, offsets, codes, pat, 0, 248);
+    let _ = prepare_image (image, t, offsets, codes);
+    let length = plan_image (image, t, offsets, codes, 248);
     let padding = length % 8;
-    let _ = header (length + padding);
+    let _ = header (length + padding, 5, 5, 48);
     let _ = runtime 0;
     let _ = lower (image, t, offsets, 0, n, 248);
     let _ = zeros padding;

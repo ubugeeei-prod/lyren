@@ -1,6 +1,7 @@
-# Standalone lr for Linux x86-64
+# Standalone lr for Linux x86-64 and Apple silicon
 
-This single-file driver runs from a static ELF with an empty PATH. It
+This single-file driver runs from a static ELF on Linux or a native
+[Mach-O on Apple silicon](native_darwin.md) with an empty PATH. It
 needs no Rust adapter, VM, adjacent tools, source tree or linker. It
 accepts one [C0 source unit](../bootstrap/c0/core/) per process.
 
@@ -10,7 +11,7 @@ lr build example.lr > example && chmod 700 example
 ```
 
 Check accepts fragments and never calls the user's main. Build requires
-`main : u32 -> u32`. It writes the same executable as the
+`main : u32 -> u32`. Both hosts write the same Linux x86-64 executable as the
 [direct compiler](../compiler/backends/native/#direct-source-to-elf-compiler).
 Use a fresh output path. Redirection truncates an existing file before lr
 starts. Discard the output on any failure. Only run trusted programs.
@@ -20,13 +21,14 @@ starts. Discard the output on any failure. Only run trusted programs.
 | 0 | Silent check or complete ELF on stdout |
 | 1 | C0 rejection on stderr, or a runtime trap that can be silent |
 | 2 | Wrong argument count or unknown command, with usage on stderr |
-| 3 | Open failure with Linux errno, or a read/write error |
+| 3 | Open failure with host errno, or a read/write error |
 
 C0 reports a reason and zero-based byte offset. For example, `E11@36`
 means a type mismatch at byte 36 and `E22` means a missing entry point.
 See the [reason list](../bootstrap/c0/core/#scope). The driver switches
-to stdout only after successful compilation. Signals such as SIGPIPE can
-still terminate the process. Reads and writes transfer one byte per syscall.
+to stdout only after successful compilation. Linux transfers one byte per
+syscall and SIGPIPE can terminate the process. Darwin buffers 16 KiB in
+each direction and treats a broken pipe as a write error.
 The existing five-billion-instruction budget applies.
 
 ## Build from the seed on Linux
@@ -157,7 +159,11 @@ test "$rc" = 1
 test ! -s "$work/out"
 ```
 
-## Cross-checks on Apple silicon
+## Stream test double
+
+Use the [Darwin replay](native_darwin.md) to exercise real argv,
+descriptors and process status. The older stream fixture below is an
+independent check of command dispatch.
 
 With a native C0 and [Darwin lowerer](../compiler/backends/native/darwin_arm64.md),
 use the same source concatenations. Compile bind and link with C0, lower
@@ -171,8 +177,7 @@ Darwin as `$work/stream`. Use native Mac builds of C0 and the Linux
 lowerer as `$work/c0` and `$work/lower`. The test double consumes one byte
 per argument comparison and marks descriptor selections and explicit
 exits on stdout.
-It exercises the actual command branches, checker and emitter. Only the
-Linux replay tests real argv, descriptors and process status.
+It exercises the actual command branches, checker and emitter.
 
 ```
 set -e
