@@ -1,0 +1,128 @@
+// lint: width=88
+// Every path has a second dot. Adjacent equal prefixes form a single
+// group because validation requires strict byte order.
+let group_end :=
+  | (b : bytes) (i : u32) : u32 -> match get (b, i) with
+    | 46 -> i
+    | _  -> group_end b (i + 1)
+
+let group_link :=
+  | (b : bytes) (start n : u32) (index : bool) -> (
+    let _ := match index with
+      | true  -> emit "<a href=\"#"
+      | false -> emit "<section>\n<h2 id=\"";
+    let _ := send (b, start, n);
+    let _ := emit "\">";
+    let _ := send (b, start, n);
+    match index with
+      | true  -> emit "</a>\n"
+      | false -> emit "</h2>\n<ul>\n"
+  )
+
+let write_group :=
+  | (b : bytes) (previous start : u32) (index : bool) -> (
+    let n := (group_end b (start + 4)) - start;
+    match true with
+      | _ when previous == 0 -> group_link b start n index
+      | _ when equal (b, previous, b, start, n + 1) -> 0
+      | _ -> (
+        let _ := match index with
+          | true  -> 0
+          | false -> emit "</ul>\n</section>\n";
+        group_link b start n index
+      )
+  )
+
+let field_text :=
+  | (b : bytes) (p : u32) -> send (b, string_start b p, length (b, p))
+
+let write_reference :=
+  | (b : bytes) (label link : u32) -> match length (b, link) with
+    | 0 -> 0
+    | _ -> (
+      let _ := emit " <a href=\"";
+      let _ := field_text b link;
+      let _ := emit "\">";
+      let _ := field_text b label;
+      emit "</a>"
+    )
+
+let write_example :=
+  | (section : u32) -> match section with
+    | 0 -> 0
+    | _ -> (
+      let _ := emit " <a href=\"language-design.html#std";
+      let _ := decimal section;
+      let _ := emit "\">§14.";
+      let _ := decimal section;
+      emit "</a>"
+    )
+
+let write_entry :=
+  | (b : bytes) (item : std_item) -> (
+    let std_item (path, label, experimental, unsafe, link, example) := item;
+    let _ := emit "<li id=\"";
+    let _ := field_text b path;
+    let _ := emit "\"><code>";
+    let _ := field_text b path;
+    let _ := emit "</code>";
+    let _ := match experimental with
+      | true  -> emit " ~"
+      | false -> 0;
+    let _ := match unsafe with
+      | true  -> emit " !"
+      | false -> 0;
+    let _ := write_example example;
+    let _ := write_reference b label link;
+    emit "</li>\n"
+  )
+
+let write_rows :=
+  | (b : bytes) (row end previous : u32) (index : bool) : u32 -> match row == end with
+    | true -> match index with
+      | true  -> emit "</nav>\n"
+      | false -> emit "</ul>\n</section>\n"
+    | false -> (
+      let item := entry_at b row;
+      let std_item (path, _, _, _, _, _) := item;
+      let start := string_start b path;
+      let _ := write_group b previous start index;
+      let _ := match index with
+        | true  -> 0
+        | false -> write_entry b item;
+      write_rows b (following (b, row)) end start index
+    )
+
+let directory_heading :=
+  | (_ : u32) -> (
+    let _ := emit "<!doctype html>\n<html lang=\"ja\">\n<head>\n";
+    let _ := emit "<meta charset=\"utf-8\">\n";
+    let _ := emit "<meta name=\"viewport\" content=\"width=device-width\">\n";
+    let _ := emit "<title>Lyren　標準ライブラリ索引</title>\n<style>\n";
+    let _ := emit "body{max-width:58rem;margin:auto;padding:1rem;color:#20323f;\n";
+    let _ := emit "background:#fcfbf6;font:1rem/1.7 system-ui,sans-serif}\n";
+    let _ := emit "a{color:#075b63;text-underline-offset:.2em}\n";
+    let _ := emit "nav{display:flex;gap:.25rem 1rem;flex-wrap:wrap}\n";
+    let _ := emit "ul{padding:0;list-style:none;overflow-wrap:anywhere}\n";
+    let _ := emit "li{border-top:1px solid #ccd4d4;padding:.5rem 0}\n";
+    let _ := emit "code{font-size:1rem}:target{background:#ffedc5}\n";
+    let _ := emit "</style>\n</head>\n<body>\n<main>\n";
+    let _ := emit "<h1>標準ライブラリ索引</h1>\n";
+    let _ := emit "<p>設計草案の一覧です。ページ内検索で名前や";
+    let _ := emit "トレイトを探せます。</p>\n";
+    let _ := emit "<p>§ は実装例の節、~ は実験的、! は unsafe。";
+    let _ := emit "トレイト名は外部の Rust 文書へ移動します。</p>\n";
+    let _ := emit "<p><a href=\"language-design.html#picker\">";
+    emit "草案で取り込む定義を選ぶ</a></p>\n<nav>\n"
+  )
+
+let render_directory :=
+  | (directory (b, first, end) : directory) -> (
+    let _ := directory_heading 0;
+    let _ := write_rows b first end 0 true;
+    let _ := write_rows b first end 0 false;
+    emit "</main>\n</body>\n</html>\n"
+  )
+
+let main :=
+  | (_ : u32) -> render_directory (read_directory 688)
