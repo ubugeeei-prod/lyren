@@ -35,8 +35,9 @@ TIMEFMT='%*E real %M peak'
 time lr build //app:main
 ```
 
-Expect N bindings and 2N + 1 files. Repeat with 100 and 1000. Stop at a
-failed cold build and record its exit status and diagnostic. For a
+Expect N bindings and 2N + 1 files. Repeat with 100, 821, 822, 924, 925
+and 1000. If a cold build fails, record its exit status and diagnostic
+before continuing with the next size. For a
 successful cold build, expect `Built`, then `Reused` on the next build
 and the single byte `A` on stdout from the untimed test.
 
@@ -78,7 +79,43 @@ printf 'let base : u32 -> u32 =\n  | _ -> 33\n' > shared/lib.lr
 time lr build //app:main
 ```
 
-## Local observations
+## Indexed lookup results for #221
+
+One run per size on Darwin 25.6.0 arm64 with the packed CLI rebuilt
+locally. Each cell reports elapsed seconds / peak RSS in KiB from zsh
+time. Cold builds used fresh extractions. The next build used the same
+tree. Both used the generator's original member names.
+
+The last column isolates the configuration reader. In a separate copy
+of the root `.config.lr`, rename both the binding and path of each
+unrelated library in order, from `a00`, `a01`, … to `p000`, `p001`, …
+through `p995` at 1000. Leave the other four members unchanged. Run
+`lr check .config.lr` on that copy. This keeps the shared prefix that
+triggered the independent failure at 925.
+
+| Members | Cold build | Unchanged | Config check with longer names |
+| ---: | ---: | ---: | ---: |
+| 10 | 0.116 / 6672 | 0.036 / 5232 | 0.014 / 4560 |
+| 100 | 0.609 / 7120 | 0.219 / 5520 | 0.076 / 4608 |
+| 821 | 4.611 / 10176 | 1.860 / 7744 | 0.572 / 4944 |
+| 822 | 4.799 / 11136 | 1.700 / 7984 | 0.567 / 4960 |
+| 924 | 5.387 / 11280 | 2.059 / 9104 | 0.641 / 4992 |
+| 925 | 5.088 / 9456 | 1.877 / 7952 | 0.638 / 5008 |
+| 1000 | 5.788 / 11632 | 2.047 / 8240 | 0.691 / 5072 |
+
+Every size produced the same 1479-byte B0 artifact, reported `Reused`
+on the second build and printed `A` under test. At 1000 the unrelated
+edit reused both files, the shared edit rebuilt and printed `C`, and
+the E11 failure preserved the artifact and key. Restoring the shared
+source reused both. The 51,269-byte planner replay produced identical
+output twice with the original five-billion-instruction budget.
+
+Before the change, the local packed lr229final built 821 members in
+29.732 s and exhausted fuel at 822 after 29.546 s. The longer-name check
+passed at 924 in 14.395 s and exhausted fuel at 925 after 14.577 s.
+These single observations establish pass/fail boundaries for this input.
+
+## Earlier observations with lr208c
 
 One run per case on Darwin 25.6.0 arm64, macOS 26.6.2, zsh 5.9.2,
 checkout `86bf2da665e7`. The supplied packed lr208c had SHA-256
@@ -107,7 +144,7 @@ some runs. These are functional observations, too few for speedup claims.
 Allocated storage uses `du -sk` before building and on .work separately.
 Each successful build left a 1479-byte main.b0 and a 16-byte key.
 
-## Locating the first limit
+### Locating the first limit in lr208c
 
 **821 members built, 822 exhausted fuel.** To reproduce, use those two
 values for `n` above. Bisection reused the extracted 1000-member tree
