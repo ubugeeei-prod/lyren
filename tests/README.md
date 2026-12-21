@@ -1,0 +1,39 @@
+# Conformance corpus
+
+```sh
+python3 -B tests/run.py --verify
+node tests/literals.mjs --check
+python3 -B tests/run.py --prefix F --adapter node tests/literals.mjs
+```
+
+Verification checks the manifest, input hashes, policy models and finite reference calculations. The second command runs the partial adapter across 1,077 boundary inputs. The third uses the process protocol for the 16 floating-point examples. No complete compiler adapter exists yet.
+
+## Process protocol
+
+Place the adapter command last. The runner starts one process per input, with a JSON object on stdin containing id, form, context, observe and source_b64. Decode source_b64 as bytes. Some inputs deliberately contain invalid UTF-8. Forms are expr, module and scenario. The 175 scenarios need the setup in context. Use --portable to omit them.
+
+Write one JSON object to stdout and exit with code zero on a completed exchange. Examples of separate responses follow.
+
+```jsonl
+{"status":"accepted","infer":"requires(copy x)"}
+{"status":"accepted","value":"42"}
+{"status":"accepted","trace":["a","b"]}
+{"status":"rejected"}
+{"status":"unsupported"}
+```
+
+The runner checks the fields in expect with their exact types. Extra diagnostics are ignored. For check, only status matters. Other accepted observations use the field named by observe. A trace is an ordered list of strings. Other observed values use canonical strings. Return unsupported for unimplemented observations.
+
+Abnormal exits, timeouts or invalid JSON produce ERROR. Runner exit codes are 0 for all passed, 1 for failures or errors and 2 for incomplete coverage or an empty selection without failures.
+
+## Coverage
+
+| Family | Subject |
+| --- | --- |
+| R | One example per [draft rule](../spec/index.json) |
+| P | 20 acceptance and rejection pairs |
+| U, X, T | All 256 byte values for addition, byte escapes and single-byte string validity |
+| I, N | Signed division and integer representation boundaries |
+| F, C | Selected floating-point bit patterns and Unicode scalars |
+
+The partial adapter reads a restricted set of expression shapes and uses BigInt, UTF-8 decoding and host floating-point conversions. The selected float examples do not establish correct rounding for arbitrary literals. Compatibility and incremental scenarios model policies separately from the source corpus.
