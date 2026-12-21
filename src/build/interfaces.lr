@@ -1,0 +1,390 @@
+// The planner supplies dependency order and direct edges. This pass links
+// public spellings to implementation names before the ordinary C0 checks.
+// Input is a mode byte and consecutive metadata LF, byte count LF, source.
+// Record pointers and symbol names refer to stable offsets in the arena.
+let require : bool -> u32 =
+  | ok -> match ok with
+    | true -> 0
+    | false -> (
+      let e = write 69;
+      let a = write 50;
+      let b = write 54;
+      let end = write 10;
+      write 256
+    )
+
+let load : (bytes, u32) -> u32 =
+  | (b, p) -> (
+    let high = (get (b, p + 2)) * 65536;
+    let mid = (get (b, p + 1)) * 256;
+    high + ((get (b, p)) + mid)
+  )
+
+let store : (bytes, u32, u32) -> u32 =
+  | (b, p, n) -> (
+    let first = put (b, p, n % 256);
+    let second = put (b, p + 1, (n / 256) % 256);
+    put (b, p + 2, n / 65536)
+  )
+
+let line : (bytes, u32, u32) -> u32 =
+  | (b, i, x) -> (
+    let room = require (i < 199999);
+    let saved = put (b, i, x);
+    match x with
+      | 10 -> i + 1
+      | _ -> line (b, i + 1, read 0)
+  )
+
+let copy : (bytes, u32, u32) -> u32 =
+  | (b, i, end) -> match i == end with
+    | true -> i
+    | false -> (
+      let x = read 0;
+      let valid = require ((x - 1) < 127);
+      let saved = put (b, i, x);
+      copy (b, i + 1, end)
+    )
+
+let number : (bytes, u32, u32) -> u32 =
+  | (b, i, n) -> match get (b, i) with
+    | 9 -> n
+    | 10 -> n
+    | _ -> (
+      let valid = require (n < 200000);
+      let digit = (get (b, i)) - 48;
+      let decimal = require (digit < 10);
+      number (b, i + 1, (n * 10) + digit)
+    )
+
+let stop : (bytes, u32) -> u32 =
+  | (b, i) -> match (get (b, i)) < 32 with
+    | true -> i
+    | false -> stop (b, i + 1)
+
+// Per source record: next, package, export/edge list, source offset.
+let ingest : (bytes, u32, u32) -> u32 =
+  | (b, p, prev) -> (
+    let x = read 0;
+    match x with
+      | 4294967295 -> prev
+      | _ -> (
+        let meta = p + 12;
+        let length_at = line (b, meta, x);
+        let start = line (b, length_at, read 0);
+        let end = start + (number (b, length_at, 0));
+        let room = require (end < 200000);
+        let source = copy (b, start, end);
+        let id = number (b, meta, 0);
+        let known = require (id < 65536);
+        let indexed_node = store (b, 200000 + (id * 3), p);
+        let owner = (stop (b, meta)) + 1;
+        let pkg = store (b, p + 3, number (b, owner, 0));
+        let fields = store (b, p + 6, stop (b, owner));
+        let body = store (b, p + 9, start);
+        let linked = store (b, prev, p);
+        ingest (b, end + 1, p)
+      )
+  )
+
+let initial : u32 -> bool =
+  | x -> match x with
+    | 95 -> true
+    | _ -> (x - 97) < 26
+
+let part : u32 -> bool =
+  | x -> match initial x with
+    | true -> true
+    | false -> (x - 48) < 10
+
+let finish : (bytes, u32) -> u32 =
+  | (b, i) -> match part (get (b, i)) with
+    | false -> i
+    | true -> finish (b, i + 1)
+
+let equal : (bytes, u32, u32) -> bool =
+  | (b, i, j) -> (
+    let x = get (b, i);
+    let y = get (b, j);
+    match part x with
+      | false -> match part y with
+        | true -> false
+        | false -> true
+      | true -> match x == y with
+        | true -> equal (b, i + 1, j + 1)
+        | false -> false
+  )
+
+let comment : (bytes, u32) -> u32 =
+  | (b, i) -> match get (b, i) with
+    | 0 -> i
+    | 10 -> i + 1
+    | _ -> comment (b, i + 1)
+
+let quoted : (bytes, u32) -> u32 =
+  | (b, i) -> match get (b, i) with
+    | 0 -> i
+    | 34 -> i + 1
+    | 92 -> match get (b, i + 1) with
+      | 0 -> i + 1
+      | _ -> quoted (b, i + 2)
+    | _ -> quoted (b, i + 1)
+
+let skip : (bytes, u32) -> u32 =
+  | (b, i) -> match get (b, i) with
+    | 0 -> i
+    | 47 -> match get (b, i + 1) with
+      | 47 -> skip (b, comment (b, i + 2))
+      | _ -> i
+    | _ when (get (b, i)) < 33 -> skip (b, i + 1)
+    | _ -> i
+
+let hash : (bytes, u32, u32) -> u32 =
+  | (b, i, h) -> match part (get (b, i)) with
+    | true -> hash (b, i + 1, (h * 31) + (get (b, i)))
+    | false -> h
+
+// Symbol slots hold source spelling, defining record and function flag.
+let probe : (bytes, u32, u32, u32) -> u32 =
+  | (b, i, h, n) -> (
+    let room = require (n < 8192);
+    let p = 400000 + ((h % 8192) * 7);
+    let spelling = load (b, p);
+    match spelling with
+      | 0 -> p
+      | _ when equal (b, i, spelling) -> p
+      | _ -> probe (b, i, h + 1, n + 1)
+  )
+
+let symbol : (bytes, u32) -> u32 =
+  | (b, i) -> probe (b, i, hash (b, i, 0), 0)
+
+let define : (bytes, u32, u32, u32) -> u32 =
+  | (b, p, i, kind) -> (
+    let slot = symbol (b, i);
+    let unique = require ((load (b, slot)) == 0);
+    let spelling = store (b, slot, i);
+    let owner = store (b, slot + 3, p);
+    let entry = match (finish (b, i)) - i with
+      | 4 -> mark_entry (b, i, p)
+      | _ -> 0;
+    put (b, slot + 6, kind)
+  )
+
+let binding : (bytes, u32, u32) -> u32 =
+  | (b, p, i) -> (
+    let name = skip (b, i);
+    let colon = skip (b, finish (b, name));
+    match get (b, colon) with
+      | 58 -> match get (b, colon + 1) with
+        | 61 -> (let nominal = define (b, p, name, 0); 1)
+        | _ -> (let fn = define (b, p, name, 1); 0)
+      | _ -> 0
+  )
+
+// ASCII "let" encoded in the same little-endian order used by load.
+let is_let : (bytes, u32, u32) -> bool =
+  | (b, i, end) -> match true with
+    | _ when (end - i) == 3 -> (load (b, i)) == 7628140
+    | _ -> false
+
+let index : (bytes, u32, u32, u32) -> u32 =
+  | (b, p, start, nominal) -> (
+    let i = skip (b, start);
+    let x = get (b, i);
+    match x with
+      | 0 -> 0
+      | 34 -> index (b, p, quoted (b, i + 1), nominal)
+      | 124 -> (
+        let arm = match nominal with
+          | 0 -> 0
+          | _ -> define (b, p, skip (b, i + 1), 0);
+        index (b, p, i + 1, nominal)
+      )
+      | _ when initial x -> (
+        let end = finish (b, i);
+        let next = match is_let (b, i, end) with
+          | true -> binding (b, p, end)
+          | false -> nominal;
+        index (b, p, end, next)
+      )
+      | _ -> index (b, p, i + 1, nominal)
+  )
+
+let declarations : (bytes, u32) -> u32 =
+  | (b, p) -> match p with
+    | 0 -> 0
+    | _ -> (
+      let symbols = index (b, p, load (b, p + 9), 0);
+      declarations (b, load (b, p))
+    )
+
+// Resolve an imported spelling through direct edges only. Re-exports
+// follow the exporting module's own scope. The planner rejected cycles.
+let exported : (bytes, u32, u32, u32) -> u32 =
+  | (b, p, i, name) -> match get (b, i) with
+    | 10 -> 0
+    | _ when equal (b, i + 1, name) -> (
+      let impl = (finish (b, i + 1)) + 1;
+      export_ref (b, p, impl)
+    )
+    | _ -> exported (b, p, stop (b, i + 1), name)
+
+let imported : (bytes, u32, u32, u32) -> u32 =
+  | (b, i, name, found) -> match get (b, i) with
+    | 10 -> found
+    | _ -> (
+      let candidate = match get (b, i + 1) with
+        | 64 -> (
+          let id = number (b, i + 2, 0);
+          let p = load (b, 200000 + (id * 3));
+          exported (b, p, load (b, p + 6), name)
+        )
+        | _ -> 0;
+      let next = match candidate with
+        | 0 -> found
+        | _ when found == 0 -> candidate
+        | _ -> (let unique = require (found == candidate); found);
+      imported (b, stop (b, i + 1), name, next)
+    )
+
+let resolve : (bytes, u32, u32) -> u32 =
+  | (b, p, name) -> (
+    let slot = symbol (b, name);
+    let owner = load (b, slot + 3);
+    let belongs = match owner with
+      | 0 -> false
+      | _ -> (load (b, owner + 3)) == (load (b, p + 3));
+    let direct = imported (b, load (b, p + 6), name, 0);
+    match direct with
+      | _ when (owner + direct) == 0 -> 0
+      | 0 -> (let local = require belongs; load (b, slot))
+      | _ when belongs -> (let unique = require ((load (b, slot)) == direct); direct)
+      | _ -> direct
+  )
+
+let emit : (bytes, u32, u32) -> u32 =
+  | (b, i, end) -> match i == end with
+    | true -> 0
+    | false -> (
+      let x = write (get (b, i));
+      emit (b, i + 1, end)
+    )
+
+let emit_name : (bytes, u32) -> u32 =
+  | (b, i) -> emit (b, i, finish (b, i))
+
+let names : (bytes, u32, u32, u32) -> u32 =
+  | (b, p, i, mode) -> match get (b, i) with
+    | 10 -> match mode with
+      | 0 -> 0
+      | _ -> write 10
+    | _ -> (
+      let item = match get (b, i + 1) with
+        | 64 -> 0
+        | _ -> (
+          let public = i + 1;
+          let local = (finish (b, public)) + 1;
+          let impl = export_ref (b, p, local);
+          let known = require (0 < impl);
+          let slot = symbol (b, impl);
+          let function = require ((get (b, slot + 6)) == 1);
+          render_name (b, public, impl, mode)
+        );
+      names (b, p, stop (b, i + 1), mode)
+    )
+
+let render_name : (bytes, u32, u32, u32) -> u32 =
+  | (b, public, impl, mode) -> match mode with
+    | 0 -> 0
+    | _ -> (
+      let rendered = match mode with
+        | 1 -> emit_name (b, public)
+        | _ -> emit_name (b, impl);
+      write 10
+    )
+
+let rewrite : (bytes, u32, u32, u32) -> u32 =
+  | (b, p, start, previous) -> (
+    let i = skip (b, start);
+    let x = get (b, i);
+    match x with
+      | 0 -> match previous with
+        | 0 -> 0
+        | _ -> emit (b, previous, i)
+      | 34 -> rewrite (b, p, quoted (b, i + 1), previous)
+      | _ when initial x -> (
+        let end = finish (b, i);
+        let impl = resolve (b, p, i);
+        let next = match impl with
+          | _ when previous == 0 -> 0
+          | 0 -> previous
+          | _ -> (
+            let prefix = emit (b, previous, i);
+            let rendered = emit_name (b, impl);
+            end
+          );
+        rewrite (b, p, end, next)
+      )
+      | _ -> rewrite (b, p, i + 1, previous)
+  )
+
+let units : (bytes, u32) -> u32 =
+  | (b, p) -> match p with
+    | 0 -> 0
+    | _ -> (
+      let start = load (b, p + 9);
+      let lf = write 10;
+      let source = rewrite (b, p, start, start);
+      units (b, load (b, p))
+    )
+
+let main : u32 -> u32 =
+  | _ -> (
+    let b = alloc 458000;
+    let mode = read 0;
+    let root = ingest (b, 12, 0);
+    let valid = require (0 < root);
+    let indexed = declarations (b, 12);
+    let checked = verify_units (b, 12);
+    let entry = match mode with
+      | 84 -> 0
+      | 76 -> 0
+      | _ -> require ((load (b, 399990)) == root);
+    let header = match mode with
+      | 76 -> (
+        let fields = load (b, root + 6);
+        let public = names (b, root, fields, 1);
+        names (b, root, fields, 2)
+      )
+      | _ -> 0;
+    units (b, 12)
+  )
+
+// Local aliases must name this target's own functions. Re-exports must
+// refer to the public spelling supplied by a direct dependency.
+let export_ref : (bytes, u32, u32) -> u32 =
+  | (b, p, name) -> (
+    let slot = symbol (b, name);
+    match (load (b, slot + 3)) == p with
+      | true -> load (b, slot)
+      | false -> imported (b, load (b, p + 6), name, 0)
+  )
+
+let mark_entry : (bytes, u32, u32) -> u32 =
+  | (b, i, p) -> match true with
+    | _ when (get (b, i)) == 109 -> match (load (b, i + 1)) == 7235937 with
+      | true -> store (b, 399990, p)
+      | false -> 0
+    | _ -> 0
+
+// Resolve everything before the first output byte so diagnostics cannot
+// include partial source. A zero previous offset suppresses emission.
+let verify_units : (bytes, u32) -> u32 =
+  | (b, p) -> match p with
+    | 0 -> 0
+    | _ -> (
+      let valid = names (b, p, load (b, p + 6), 0);
+      let checked = rewrite (b, p, load (b, p + 9), 0);
+      verify_units (b, load (b, p))
+    )

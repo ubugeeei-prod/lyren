@@ -62,7 +62,8 @@ let graph_for : (u32, u32) -> u32 =
 
 let target_plan : (u32, u32, u32) -> u32 =
   | (graph, target, profile) -> (
-    let row = cat (target, literal (bytes "\t"), name profile);
+    let rich = append (literal (bytes "!"), target);
+    let row = cat (rich, literal (bytes "\t"), name profile);
     execute (bytes "plan", cat (row, lf 0, graph))
   )
 
@@ -99,6 +100,7 @@ let output_mode : u32 -> u32 =
   | mode -> match mode with
     | 84 -> literal (bytes ".b0")
     | 66 -> literal (bytes ".b0")
+    | 76 -> literal (bytes ".b0lib")
     | 69 -> 0
     | _ when (mode - 49) < 3 -> literal (bytes ".wasm")
     | 87 -> literal (bytes ".wasm")
@@ -109,6 +111,7 @@ let compile : (u32, u32, u32) -> u32 =
   | (mode, input, target) -> match mode with
     | 84 -> suite_image (target, input)
     | 66 -> analyze (bytes "c0", target, input)
+    | 76 -> compile_library (input, target)
     | 69 -> invoke (bytes "build", append (literal (bytes "E"), input), target, input)
     | _ when (mode - 49) < 3 -> execute (bytes "wasi", analyze (bytes "c0", target, input))
     | 87 -> execute (bytes "wasm", analyze (bytes "c0", target, input))
@@ -122,13 +125,20 @@ let build : (u32, u32, u32, u32) -> u32 =
     let mode = get (b, 0);
     let path = artifact (dir, target, profile, output_mode mode);
     let end = line_end (b, 0);
-    let data = sources (b, plan, end + 1, dir, 0);
+    let first = end + 1;
+    let data = match get (b, first) with
+      | 0 -> (
+        let request = api_sources (b, plan, first + 1, dir, slice (plan, 0, 1));
+        execute (bytes "interfaces", request)
+      )
+      | _ -> sources (b, plan, first, dir, 0);
     let stamp = append (path, literal (bytes ".key"));
     let old = optional path;
     let emitter = match mode with
       | 84 -> digest (tool (bytes "suite"), tool (bytes "test_runtime"), 0)
       | _ when (mode - 49) < 3 -> tool (bytes "wasi")
       | 87 -> tool (bytes "wasm")
+      | 76 -> tool (bytes "library")
       | 73 -> tool (bytes "llvm")
       | 69 -> tool (bytes "build")
       | _ -> 0;
@@ -240,4 +250,35 @@ let target_path : (bytes, u32, u32, u32) -> u32 =
   | (b, graph, first, dir) -> (
     let start = (stop (b, first)) + 1;
     join (dir, column (b, graph, start))
+  )
+
+// API-aware plans carry a path and tab-separated metadata per target.
+// Length prefixes keep source bytes separate from planner metadata.
+let api_sources : (bytes, u32, u32, u32, u32) -> u32 =
+  | (b, plan, i, dir, data) -> match get (b, i) with
+    | 0 -> data
+    | _ -> (
+      let end = (line_end (b, i)) + 1;
+      let cut = stop (b, i);
+      let src = file (join (dir, slice (plan, i, cut)));
+      let meta = slice (plan, cut + 1, end);
+      let header = cat (meta, digits (length src), lf 0);
+      let next = cat (data, header, src);
+      let old = free data;
+      let done = free src;
+      api_sources (b, plan, end, dir, next)
+    )
+
+let public_end : (bytes, u32) -> u32 =
+  | (b, i) -> match get (b, i) with
+    | 10 -> i + 1
+    | _ -> public_end (b, (line_end (b, i)) + 1)
+
+let compile_library : (u32, u32) -> u32 =
+  | (input, target) -> (
+    let end = public_end (buffer input, 0);
+    let public = slice (input, 0, end);
+    let unit = slice (input, end, length input);
+    let image = analyze (bytes "library", target, unit);
+    cat (literal (bytes "lyren-library\t1\n"), public, image)
   )
