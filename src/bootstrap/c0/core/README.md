@@ -92,3 +92,5 @@ i+2*jobs and so on, sharing one immutable rebuilt compiler. The main
 workflow runs 512 pairs on 16 cores when bootstrap or Lyren tooling changes.
 Dispatch S0 differential replay with a starting seed for 8,192 pairs on
 32 cores. A failing seed replays unchanged with a single worker.
+
+See the [C0 calling convention](calling-convention.md) for argument order, layouts, tail calls and frame limits.
