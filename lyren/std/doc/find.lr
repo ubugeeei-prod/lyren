@@ -1,0 +1,67 @@
+// lint: width=88
+// Fold ASCII for IDs and technical names. Valid UTF-8 is self-synchronizing,
+// so matching the remaining bytes exactly cannot start inside a scalar.
+let search_byte :=
+  | (byte : u32) -> match (byte - 65) < 26 with
+    | true  -> byte + 32
+    | false -> byte
+
+// Keep the length of the longest proper prefix that is also a suffix at
+// each position. The input limit lets one byte hold every fallback length.
+let max_query_bytes := 256
+
+let advance_match :=
+  | (needle fallback : bytes) (matched byte : u32) : u32 ->
+    match (get (needle, matched)) == byte with
+      | true  -> matched + 1
+      | false -> match matched with
+        | 0 -> 0
+        | _ -> advance_match needle fallback (get (fallback, matched - 1)) byte
+
+let prepare_match :=
+  | (source needle fallback : bytes) (i matched : u32) : u32 ->
+    match i == (size source) with
+      | true  -> 0
+      | false -> (
+        let byte := search_byte (get (source, i));
+        let _ := put (needle, i, byte);
+        let next := match i with
+          | 0 -> 0
+          | _ -> advance_match needle fallback matched byte;
+        let _ := put (fallback, i, next);
+        prepare_match source needle fallback (i + 1) next
+      )
+
+let search_term := (
+  | no_query
+  | substring (bytes, bytes)
+)
+
+let search_for :=
+  | (source : bytes) -> match size source with
+    | 0 -> no_query
+    | _ -> (
+      let n := size source;
+      let _ := match max_query_bytes < n with
+        | true  -> write 256
+        | false -> 0;
+      let needle := alloc n;
+      let fallback := alloc n;
+      let _ := prepare_match source needle fallback 0 0;
+      substring (needle, fallback)
+    )
+
+let scan_label :=
+  | (needle fallback label : bytes) (i matched : u32) : bool -> match true with
+    | _ when matched == (size needle) -> true
+    | _ when i == (size label) -> false
+    | _ -> (
+      let byte := search_byte (get (label, i));
+      let next := advance_match needle fallback matched byte;
+      scan_label needle fallback label (i + 1) next
+    )
+
+let matches_label :=
+  | (term : search_term) (label : bytes) -> match term with
+    | no_query -> false
+    | substring (needle, fallback) -> scan_label needle fallback label 0 0

@@ -1,0 +1,65 @@
+// lint: width=88
+// Plan all changes before writing. Even a malformed last label cannot
+// expose a partial result set. Null labels never match a query.
+let plan_results :=
+  | (term : search_term) (hits : bytes) (i count : u32) : u32 ->
+    match i == (size hits) with
+      | true  -> count
+      | false -> (
+        let label := dom_node_get_text_content (dom_node (3 + i));
+        let found := match label with
+          | dom_null -> false
+          | dom_text title -> matches_label term title;
+        let hit := match found with
+          | true  -> 1
+          | false -> 0;
+        let _ := put (hits, i, hit);
+        plan_results term hits (i + 1) (count + hit)
+      )
+
+let show_results :=
+  | (hits : bytes) (i : u32) : u32 -> match i == (size hits) with
+    | true  -> 0
+    | false -> (
+      let row := dom_html_element (3 + i);
+      let hidden := (get (hits, i)) == 0;
+      let _ := dom_html_element_set_hidden (row, hidden);
+      show_results hits (i + 1)
+    )
+
+let count_digits :=
+  | (buf : bytes) (end n : u32) : u32 -> (
+    let _ := put (buf, end - 1, 48 + (n % 10));
+    match n < 10 with
+      | true  -> 0
+      | false -> count_digits buf (end - 1) (n / 10)
+  )
+
+let count_text :=
+  | (n : u32) -> (
+    let width := match true with
+      | _ when n < 10  -> 1
+      | _ when n < 100 -> 2
+      | _              -> 3;
+    let digits := alloc width;
+    let _ := count_digits digits width n;
+    dom_text digits
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let query := dom_input_get_value (dom_input 1);
+    let term := search_for query;
+    let rows := read_length 0;
+    let _ := match max_rows < rows with
+      | true  -> write 256
+      | false -> 0;
+    let hits := alloc rows;
+    let count := plan_results term hits 0 0;
+    let _ := match read 0 with
+      | 4294967295 -> 0
+      | _          -> write 256;
+    let _ := show_results hits 0;
+    let _ := dom_node_set_text_content (dom_node 2, count_text count);
+    0
+  )

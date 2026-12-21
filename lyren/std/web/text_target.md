@@ -14,7 +14,8 @@ adds a native selector and an offline browser connection.
    Supply [ui.webidl](../../../tests/compiler/web/idl/ui.webidl) on stdin.
 2. Follow the [guide instructions](../doc/README.md#run-the-examples-readers-see)
    through template expansion. Keep the checked guide as a library.
-3. Append the generated bindings, the letter preview and `text_target.lr`
+3. Append the generated bindings, the letter preview, [text.lr](text.lr)
+   and `text_target.lr`
    in order. Compile with C0. Pass the B0 through
    [constant folding](../../compiler/opt/fold.lr) and lower with
    [the WebAssembly 1.0 entry](../../compiler/backends/wasm/).
