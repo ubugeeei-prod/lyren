@@ -28,8 +28,8 @@ compiler and backend generations. The [standalone build](standalone/) first
 compiles the Linux backend from source, then runs the resulting B0 image
 on itself to produce a native backend. The [saved image](../../tests/bootstrap/lower.b0)
 serves as a comparison fixture. The [Rust decoder](b0/image.rs)
-and [VM](b0/machine.rs) run B0 in the [CLI adapter](../cli/lr.rs) and
-[reference tests](../../tests/bootstrap/b0/). The CLI owns [tool packaging](../cli/#embedded-tool-archive)
+and [VM](b0/machine.rs) run B0 in the [CLI adapter](../cli/lr.rs). The compiler tests use
+[native suites](../../tests/compiler/suites.lr). The CLI owns [tool packaging](../cli/#embedded-tool-archive)
 under `//driver:pack`.
 
 ## Checked S0 occurrences
@@ -75,29 +75,25 @@ No tree spans a side effect, a branch or a call.
 
 ### Measurement
 
-Run from [tests/bootstrap/b0](../../tests/bootstrap/b0/) on a quiet worker.
+The [native fold suite](../../tests/compiler/fold/) runs under the
+[Blacksmith replay](../../.github/workflows/check.yml). It checks the
+65,536-record limit and compares the output, four memory bytes and unread
+input at every fuel budget from 0 through 14 using a test-only lowerer.
 
-```
-rustc --edition 2021 -O --test main.rs -o /tmp/b0-tests
-/tmp/b0-tests compiler_tests::fold::
-/tmp/b0-tests --ignored compiler_tests::fold:: --nocapture --test-threads=1
-```
+The [measurement](../../tests/compiler/fold/measure.lr) alternates 21
+process pairs and checks each output. It includes process launch and file
+I/O. Pass time covers folding and image transfer. It excludes compiling the
+optimizer and lowering the two programs. One [Linux x86-64 run](https://github.com/ubugeeei-prod/lyren/actions/runs/50804467910/job/156786583172)
+on a shared worker reported the following values in microseconds.
 
-One M2 Max run with rustc 1.98.1 measured the following medians over
-21 alternating pairs. The harness checks output equality before timing.
-VM times exclude decoding and memory allocation. Pass costs include
-validation of the rewritten image and exclude compiling the pass itself.
+| Input | Folds | Image bytes | Median before | Median after | Pass |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 8,192 division and remainder trees | 16,384 | 245,769 | 1,026 | 1,007 | 218,791 |
+| 20,000 countdown steps | 2 | 1,364 | 649 | 638 | 1,429 |
+| C0 compiling digit.lr and decimal.lr | 0 | 75,919 | 5,437 | 5,472 | 55,794 |
 
-| Input | Folds | Bytes before / after | VM before / after | Pass cost |
-| --- | ---: | ---: | ---: | ---: |
-| 8,192 division and remainder trees | 16,384 | 245,769 / 245,769 | 96.5 / 82.8 µs | 2.94 s |
-| 20,000 countdown steps | 4 | 1,704 / 1,704 | 10.25 / 10.50 ms | 16.0 ms |
-| C0 compiling [digit.lr + decimal.lr](../../tests/bootstrap/c0/) | 2 | 52,574 / 52,574 | 82.13 / 83.79 ms | 488 ms |
-
-The arithmetic workload benefits from removing divisions. The other two
-workloads show no speedup, and the pass adds substantial build time.
-Keep this pass opt-in. The measurements are observations on a shared
-worker and do not set CI thresholds.
+The differences are small relative to the cost of the pass. Keep folding
+opt-in. Shared-worker measurements set no performance thresholds.
 
 ## Longer-term compiler boundary
 
