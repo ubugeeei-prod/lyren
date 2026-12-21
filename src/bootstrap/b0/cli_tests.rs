@@ -87,3 +87,59 @@ fn freestanding_streams_and_limits() {
     fs::remove_file(path).unwrap();
     fs::remove_dir(dir).unwrap();
 }
+
+#[test]
+fn native_self_build() {
+    use std::io::Write;
+    use std::process::Stdio;
+    let exe = env::current_exe().unwrap().with_file_name("b0");
+    let dir = env::temp_dir().join(format!("c0 build {}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let path = dir.join("stage.b0");
+    let invoke = |image: &[u8], source: &[u8]| {
+        fs::write(&path, image).unwrap();
+        let mut child = Command::new(&exe)
+            .arg(&path)
+            .arg("5000000000")
+            .current_dir(&dir)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(source).unwrap();
+        child.wait_with_output().unwrap()
+    };
+    let success = |image: &[u8], source: &[u8]| {
+        let result = invoke(image, source);
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert!(result.stderr.is_empty());
+        result.stdout
+    };
+    let seed = include_bytes!("../c0/core/compiler.b0");
+    let source = include_bytes!("../c0/core/compiler.lr");
+    let second = success(seed, source);
+    assert!(second == seed);
+    let third = success(&second, source);
+    assert!(third == seed);
+
+    let example = success(&third, include_bytes!("../c0/core/example.lr"));
+    assert_eq!(success(&example, b""), b"A\n");
+
+    let invalid = invoke(&third, b"let main : u32 -> u32 = | _ -> false");
+    assert_eq!(invalid.status.code(), Some(1));
+    assert_eq!(invalid.stdout, b"E11@36\n");
+    assert!(String::from_utf8_lossy(&invalid.stderr).contains("trap: Byte"));
+
+    let division = success(&third, b"let main : u32 -> u32 = | _ -> 1 / 0");
+    let trapped = invoke(&division, b"");
+    assert_eq!(trapped.status.code(), Some(1));
+    assert!(trapped.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&trapped.stderr).contains("trap: DivideByZero"));
+    fs::remove_file(path).unwrap();
+    fs::remove_dir(dir).unwrap();
+}
