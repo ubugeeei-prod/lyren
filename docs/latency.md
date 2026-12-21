@@ -72,3 +72,97 @@ then triggered E19 for an unknown identifier. Both CLIs returned the
 same JSON diagnostic. An additional probe reached slot 61 and rejected
 one more binding with E16. A boxed product containing a byte literal
 and full-width words produced identical output on both CLIs.
+
+## Native checker
+
+On 2026-12-21 the [opt-in package](../lyren/cli/README.md#package-lr-with-a-native-checker)
+roughly halved the time for `lr check compiler.lr` on macOS 26.6.2 arm64.
+Both drivers used the same 270,823-byte archive built from the change on
+top of `86bf2da`, rustc 1.98.1, edition 2021, `-O --cfg lr_packed -C strip=symbols`.
+The native package added `--cfg lr_native_check` and pinned the linked
+checker. The native compiler reproduced `compiler.b0` byte for byte.
+
+| Arguments | Status | VM median (ms) | Native median (ms) |
+| --- | ---: | ---: | ---: |
+| `check compiler.lr` | 0 | 2,047 | 1,010 |
+| `check example.lr` | 0 | 16 | 13 |
+| `check bad.lr` | 1 | 12 | 11 |
+| `--ai check bad.lr` | 1 | 12 | 11 |
+| `--ai check late.lr` | 1 | 2,380 | 1,346 |
+
+Use copies of the [C0 sources](../lyren/bootstrap/c0/core/) in a private
+directory. `bad.lr` contains exactly `let main : u32 -> u32 = | _ -> false`
+without a newline. Append LF, `let late : u32 -> u32 = | _ -> false` and LF
+to the 44,800-byte compiler source for `late.lr`. The two E11 diagnostics
+report offsets 36 and 44,838 respectively.
+
+Each row used two warmup pairs followed by nine measured pairs, starting
+with VM first and alternating order. zsh 5.9.2 `time` with `%*E` measured
+fresh processes with `PATH=/nonexistent` and warm OS caches. Timing includes
+file reads, checker verification, child launch, pipes and diagnostic
+rendering where applicable. For all 110 launches, status and full stdout
+and stderr matched the first VM run of that row byte for byte. Comparisons
+ran outside the timer. The 1 ms differences are at timer resolution.
+
+The stripped VM driver occupied 1,392,976 bytes. The native package
+occupied 2,202,696 bytes (1,805,840 for `lr` plus 396,856 for the checker).
+The CLI still interprets its driver and renderer. These results cover
+single-file checking on this Mac only.
+
+## Unchanged workspace manifests
+
+The earlier trace put ten config invocations at 159 ms per unchanged
+build. Discovery and graph assembly each read the root, then assembly
+read eight members. On the later packed baseline `lr208c`, three initial
+runs gave medians of 44 ms for `check .config.lr`, 77 ms for
+`toolchain verify` and 271 ms for the unchanged compiler build. These
+are separate process timings and include startup.
+
+The CLI now passes the root source and records from discovery to the
+workspace command. Successful builds, workspace tests and non-dry runs
+save missing records under `.work/.config/`. Each entry starts with a
+checksum of the records and an input key covering the config reader
+image, absolute manifest path and current file bytes. This detects
+accidental damage and assumes a trusted local cache. The CLI still opens
+each manifest, checks member identities, assembles the graph in order,
+resolves pins from the root source and plans targets on every build.
+
+### Warm process wall time in milliseconds
+
+| Command | lr208c median (range) | With manifest cache median (range) |
+| --- | ---: | ---: |
+| `build //bootstrap:compiler` | 269.5 (269–272) | 111 (111–112) |
+| `run check` | 613.5 (612–614) | 456 (455–458) |
+
+Both packed CLIs ran in the same disposable copy of `86bf2da` on macOS
+26.6.2 arm64 with live OS caches. The candidate used the checked-in seed,
+a freshly packed archive and rustc 1.98.1 with the flags above. Prime
+both commands with each executable. Then repeat baseline, candidate,
+candidate, baseline three times, running both rows in order each time.
+Each sample starts a fresh process timed with zsh 5.9.2 `time` and
+`%*E`. The timer resolves whole milliseconds. The half milliseconds
+come from averaging the middle two of six observations.
+
+Every measured build reported Reused. Each check reused three artifacts
+and ran the tests. Task stdout and all three B0 files matched byte for
+byte. These figures cover warm hits in this workspace only.
+
+For an offline regression replay, use the [CLI test driver](../lyren/cli/README.md#explicit-linux-x86-64-linker)
+with `--manifest-only` and a fresh scratch directory. It exercises a
+same-length source-path edit, missing and malformed manifests, changed
+bindings and pins, failed frozen verification, damaged or absent entries
+and relocation. In a separate packed build, changing the config reader's
+allocation from 120000 to 120001 bytes refreshed all nine entries.
+Switching back reproduced the original entries exactly.
+
+## Darwin integration after frame fusion
+
+The integrated driver with manifest caching and a separate help unit used
+the arm64 emitter from [#220](https://github.com/ubugeeei-prod/lyren/pull/220).
+On the same M2 Max, five successive fresh invocations of the optional
+native package checking `lyren/bootstrap/c0/core/compiler.lr` took 551,
+192, 192, 193 and 191 ms in wall time. This includes the first process
+after linking. The stripped driver and checker occupied 1,739,792 and
+330,808 bytes respectively, compared with 1,409,488 for the VM package.
+The focused checker replay compared successful checks and diagnostics in
+both modes. These numbers describe file checks, not whole builds.

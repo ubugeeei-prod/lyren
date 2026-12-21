@@ -1,0 +1,57 @@
+// Run two packaged drivers on the same path, including the diagnostic path
+// bytes. Capture stdout and stderr separately before starting the next child.
+let check_pair : (u32, u32, u32, u32) -> u32 =
+  | (dir, native, args, expected) -> (
+    let reference = host (40, append (arg 1, args), 0, dir);
+    let status = ensure (reference == expected, bytes "Unexpected VM check status.");
+    let output = stream 1;
+    let detail = stream 2;
+    let silent = ensure ((length output) == 0, bytes "Unexpected VM check output.");
+    let result = host (40, append (native, args), 0, dir);
+    let same_status = ensure (result == reference, bytes "Different check status.");
+    let same_out = ensure (same (stream 1, output), bytes "Different check stdout.");
+    ensure (same (stream 2, detail), bytes "Different check stderr.")
+  )
+
+let check_case : (u32, u32, bytes, bytes, u32) -> u32 =
+  | (dir, native, filename, source, status) -> (
+    let path = literal filename;
+    let saved = save (join (dir, path), literal source);
+    let args = append (literal (bytes "\tcheck\t"), path);
+    let human = check_pair (dir, native, args, status);
+    check_pair (dir, native, append (literal (bytes "\t--ai"), args), status)
+  )
+
+let broken_package : (u32, u32, bytes) -> u32 =
+  | (dir, driver, reason) -> (
+    let args = append (driver, literal (bytes "\t--ai\tcheck\tok.lr"));
+    let status = host (40, args, 0, dir);
+    let failed = ensure (status == 1, bytes "Broken package accepted a source file.");
+    let silent = ensure ((length (stream 1)) == 0, bytes "Unexpected checker output.");
+    let detail = buffer (stream 2);
+    let json = ensure (starts (detail, 0, bytes "{\"severity\":\"error\",\"code\":\"CLI\"", 0), bytes "Expected a CLI error.");
+    ensure (contains (detail, 0, reason), bytes "Wrong package error.")
+  )
+
+let check_tests : (u32, u32) -> u32 =
+  | (dir, native) -> (
+    let supplied = ensure (0 < native, bytes "Expected a packaged native lr.");
+    let exact = ensure ((arg 5) == 0, bytes "Unexpected extra driver argument.");
+    let sibling = join (host (10, native, 0, 0), literal (bytes "lyren-check"));
+    let decoy = host (8, join (dir, literal (bytes "lyren-check")), file sibling, 1);
+    let ok = check_case (dir, native, bytes "ok.lr", bytes "let main : u32 -> u32 = | _ -> write 256", 0);
+    let fragment = check_case (dir, native, bytes "fragment.lr", bytes "let id : u32 -> u32 = | x -> x", 0);
+    let bad = check_case (dir, native, bytes "bad.lr", bytes "let main : u32 -> u32 = | _ -> false", 1);
+    let unknown = check_case (dir, native, bytes "a\"b.lr", bytes "// first\r\nlet main : u32 -> u32 = | _ -> bad // name\n", 1);
+    let invalid = check_case (dir, native, bytes "byte.lr", bytes "\xff\x00", 1);
+    // The first NUL rejects the file before the writer can drain a large pipe.
+    let early = check_case (dir, native, bytes "early.lr", alloc 262144, 1);
+    let syntax = check_case (dir, native, bytes "syntax.lr", bytes "let id : u32 ->", 1);
+    let config = check_case (dir, native, bytes ".config.lr", bytes "let bad = nope", 1);
+    let copy = join (dir, literal (bytes "broken/lr"));
+    let driver = host (8, copy, file native, 1);
+    let missing = broken_package (dir, copy, bytes "Missing or untrusted");
+    let bypass = check_pair (dir, copy, literal (bytes "\tcheck\t.config.lr"), 1);
+    let wrong = host (8, join (dir, literal (bytes "broken/lyren-check")), file (arg 1), 1);
+    broken_package (dir, copy, bytes "does not match")
+  )

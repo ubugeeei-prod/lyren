@@ -1,0 +1,80 @@
+// Read one mode byte followed by the command. Unknown commands have no output.
+let emit : (bytes, u32) -> u32 =
+  | (s, i) -> match i == (size s) with
+    | true -> 0
+    | false -> (
+      let sent = write (get (s, i));
+      emit (s, i + 1)
+    )
+
+let text : bytes -> u32 =
+  | s -> emit (s, 0)
+
+let usage : (bool, bytes, bytes) -> u32 =
+  | (ai, syntax, summary) -> match ai with
+    | true -> (
+      let head = text (bytes "{\"usage\":\"lr ");
+      let title = text syntax;
+      let gap = text (bytes "\",\"description\":\"");
+      let message = text summary;
+      text (bytes "\"}\n")
+    )
+    | false -> (
+      let head = text (bytes "Usage: lr ");
+      let title = text syntax;
+      let gap = write 10;
+      let message = text summary;
+      write 10
+    )
+
+let collect : (bytes, u32) -> u32 =
+  | (b, i) -> (
+    let c = read 0;
+    match c with
+      | 4294967295 -> i
+      | _ when i == (size b) -> i + 1
+      | _ -> (
+        let saved = put (b, i, c);
+        collect (b, i + 1)
+      )
+  )
+
+let equal : (bytes, bytes, u32) -> bool =
+  | (a, b, i) -> match true with
+    | _ when i == (size b) -> true
+    | _ when (get (a, i)) == (get (b, i)) -> equal (a, b, i + 1)
+    | _ -> false
+
+let is : (bytes, u32, bytes) -> bool =
+  | (cmd, n, s) -> match n == (size s) with
+    | true -> equal (cmd, s, 0)
+    | false -> false
+
+let help : bool -> u32 =
+  | ai -> match ai with
+    | true -> text (bytes "{\"lr\":[\"new\",\"init\",\"check\",\"types\",\"lint\",\"fmt\",\"build\",\"test\",\"run\",\"tasks\",\"pkg\",\"toolchain\",\"exec\",\"lsp\"]}\n")
+    | false -> text (bytes "Lyren   /   lr [--ai] <command>\n\nStart\n  new NAME        Create a project in a new directory\n  init [NAME]     Add a project here without replacing files\n\nDevelop\n  check FILE      Check a source or .config.lr\n  types FILE      Show checked identifier types and offsets\n  fmt FILE        Print formatted source\n  lint [FILES]    Show style warnings with line and column\n  test FILE|LABEL Run a suite or workspace binary\n  exec FILE       Run Lyren with standard input\n  lsp             Serve editor requests over stdio\n\nWorkspace\n  toolchain ACTION Inspect local tools (show, list, verify)\n  pkg ACTION      List, lock or verify local packages (list, lock, verify)\n  --frozen        Require lyren.lock on build, run, test or pkg\n  tasks           List declared tasks\n  run NAME        Run dependencies first. Use --dry-run to inspect\n  build LABEL     Build //package:target with --profile NAME\n\nHelp  lr help COMMAND\n      lr --ai COMMAND writes JSON Lines diagnostics to stderr\n\nTry   lr run check --dry-run\n")
+
+let main : u32 -> u32 =
+  | _ -> (
+    let ai = (read 0) == 49;
+    let cmd = alloc 32;
+    let n = collect (cmd, 0);
+    match true with
+      | _ when n == 0 -> help ai
+      | _ when is (cmd, n, bytes "check") -> usage (ai, bytes "check FILE", bytes "Validate declarations or .config.lr without running them.")
+      | _ when is (cmd, n, bytes "types") -> usage (ai, bytes "types FILE", bytes "Print byte offset, identifier and checked type for each occurrence.")
+      | _ when is (cmd, n, bytes "exec") -> usage (ai, bytes "exec FILE", bytes "Compile and run main with stdin. Program output goes to stdout.")
+      | _ when is (cmd, n, bytes "fmt") -> usage (ai, bytes "fmt FILE", bytes "Write the formatted source to stdout without changing the file.")
+      | _ when is (cmd, n, bytes "lint") -> usage (ai, bytes "lint [FILES...]", bytes "Report style warnings on stderr. Omit files to lint the workspace.")
+      | _ when is (cmd, n, bytes "test") -> usage (ai, bytes "test FILE|LABEL [--frozen]", bytes "Run a suite or binary with the workspace dev backend. Standalone suites use B0.")
+      | _ when is (cmd, n, bytes "lsp") -> usage (ai, bytes "lsp", bytes "Serve JSON-RPC over stdin and stdout.")
+      | _ when is (cmd, n, bytes "new") -> usage (ai, bytes "new NAME", bytes "Create a project in a new directory.")
+      | _ when is (cmd, n, bytes "init") -> usage (ai, bytes "init [NAME]", bytes "Create a project here without replacing existing files.")
+      | _ when is (cmd, n, bytes "toolchain") -> usage (ai, bytes "toolchain show|list|verify", bytes "Show workspace pins, list local tools or verify availability without running tools.")
+      | _ when is (cmd, n, bytes "pkg") -> usage (ai, bytes "pkg list|lock|verify [--frozen]", bytes "Inspect local packages and check their lockfile.")
+      | _ when is (cmd, n, bytes "tasks") -> usage (ai, bytes "tasks", bytes "List the tasks declared in .config.lr.")
+      | _ when is (cmd, n, bytes "run") -> usage (ai, bytes "run NAME [--dry-run]", bytes "Run dependencies first. Use --dry-run to inspect the plan.")
+      | _ when is (cmd, n, bytes "build") -> usage (ai, bytes "build LABEL [--profile NAME]", bytes "Build //package:target using the selected workspace profile.")
+      | _ -> 0
+  )

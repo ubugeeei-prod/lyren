@@ -1,46 +1,94 @@
-// Discover a root, read each package once, and pass the ordered records
-// to the same planner used by the bootstrap checks.
 let config_path : u32 -> u32 =
   | dir -> join (dir, literal (bytes ".config.lr"))
 
-let root : u32 -> u32 =
-  | dir -> (
-    let found = find_root dir;
-    let valid = ensure (0 < found, bytes "No workspace found. Run lr init or change directory.\n");
-    found
+// Bind rows to the reader image, absolute path and current source.
+let manifest : (u32, u32, u32, u32) -> (u32, u32) =
+  | (dir, slot, path, source) -> (
+    let image = tool (bytes "config");
+    let key = digest (image, path, source);
+    let released = free image;
+    let old = host (39, dir, slot, 0);
+    let rows = cached_rows (old, key, length key, length old);
+    let dropped = free old;
+    match rows with
+      | 0 -> (
+        let data = analyze (bytes "config", path, source);
+        (data, append (digest (key, data, 0), data))
+      )
+      | _ -> (rows, 0)
   )
 
-let find_root : u32 -> u32 =
-  | dir -> match dir with
+let cached_rows : (u32, u32, u32, u32) -> u32 =
+  | (old, key, start, n) -> match true with
+    | _ when n < (start + 1) -> 0
+    | _ when 65535 < (n - start) -> 0
+    | _ -> (
+      let rows = slice (old, start, n);
+      match same (slice (old, 0, start), digest (key, rows, 0)) with
+        | true -> rows
+        | false -> 0
+    )
+
+// Stage one pair of handles per miss. Each workspace or member row is
+// longer than eight bytes. Publish only after the command succeeds.
+let stage : (bytes, u32, u32) -> u32 =
+  | (pending, slot, entry) -> match entry with
     | 0 -> 0
     | _ -> (
-      let source = optional (config_path dir);
-      let config = match source with
-        | 0 -> 0
-        | _ -> analyze (bytes "config", config_path dir, source);
+      let i = load_word (pending, 0);
+      let path = store_word (pending, i + 4, slot);
+      let data = store_word (pending, i + 8, entry);
+      store_word (pending, 0, i + 8)
+    )
+
+let publish : (u32, bytes, u32) -> u32 =
+  | (dir, pending, i) -> match i with
+    | 0 -> 0
+    | _ -> (
+      let slot = load_word (pending, i - 4);
+      let saved = host (39, dir, slot, load_word (pending, i));
+      publish (dir, pending, i - 8)
+    )
+
+let root_slot : u32 -> u32 =
+  | _ -> literal (bytes ".work/.config/root.key")
+
+let find_root : (u32, bool) -> (u32, u32, u32, u32) =
+  | (dir, allow_missing) -> match dir with
+    | 0 -> (
+      let valid = ensure (allow_missing, bytes "No workspace found. Run lr init or change directory.\n");
+      (0, 0, 0, 0)
+    )
+    | _ -> (
+      let path = config_path dir;
+      let source = optional path;
+      let (config, entry) = match source with
+        | 0 -> (0, 0)
+        | _ -> manifest (dir, root_slot 0, path, source);
       let b = buffer config;
       let kind = column (b, config, 0);
       match is (kind, bytes "workspace") with
-        | true -> dir
-        | false -> find_root (host (10, dir, 0, 0))
+        | true -> (dir, source, config, entry)
+        | false -> find_root (host (10, dir, 0, 0), allow_missing)
     )
 
-let package : (u32, u32, u32) -> u32 =
-  | (dir, expected, path) -> (
-    let base = join (dir, path);
-    let src = file (config_path base);
-    let records = analyze (bytes "config", config_path base, src);
+let package : (u32, u32, u32, bytes) -> u32 =
+  | (dir, expected, path, pending) -> (
+    let input = config_path (join (dir, path));
+    let slot = append (literal (bytes ".work/.config/"), expected);
+    let (records, entry) = manifest (dir, slot, input, file input);
     let b = buffer records;
     let first = (stop (b, 0)) + 1;
     let key = column (b, records, 0);
     let id = column (b, records, first);
     let kind = ensure (is (key, bytes "package"), bytes "Expected a package manifest.\n");
     let valid = ensure (same (id, expected), bytes "Package name differs from its workspace binding.\n");
+    let staged = stage (pending, slot, entry);
     records
   )
 
-let members : (bytes, u32, u32, u32, u32) -> u32 =
-  | (b, data, i, dir, graph) -> match get (b, i) with
+let members : (bytes, u32, u32, u32, u32, bytes) -> u32 =
+  | (b, data, i, dir, graph, pending) -> match get (b, i) with
     | 0 -> graph
     | _ -> (
       let tag = column (b, data, i);
@@ -51,21 +99,15 @@ let members : (bytes, u32, u32, u32, u32) -> u32 =
           let first = (stop (b, i)) + 1;
           let id = column (b, data, first);
           let path = column (b, data, (stop (b, first)) + 1);
-          let part = package (dir, id, path);
+          let part = package (dir, id, path, pending);
           let updated = append (graph, part);
           let released = match same (graph, data) with
             | true -> 0
             | false -> free graph;
           updated
         );
-      members (b, data, end + 1, dir, next)
+      members (b, data, end + 1, dir, next, pending)
     )
-
-let graph_for : (u32, u32) -> u32 =
-  | (dir, src) -> (
-    let data = analyze (bytes "config", config_path dir, src);
-    members (buffer data, data, 0, dir, data)
-  )
 
 let profile_plan : (u32, u32, u32) -> u32 =
   | (graph, target, profile) -> (
@@ -387,13 +429,9 @@ let suite : (u32, u32, u32) -> u32 =
   | (base, records, path) -> (
     let unit = suite_unit (path, file path);
     let expanded = literal (bytes "<expanded suite>");
-    let dir = match base with
-      | 0 -> find_root (cwd 0)
-      | _ -> base;
-    let graph = match dir with
-      | 0 -> 0
-      | _ when records == 0 -> analyze (bytes "config", config_path dir, file (config_path dir))
-      | _ -> records;
+    let (dir, _, graph, _) = match base with
+      | 0 -> find_root (cwd 0, true)
+      | _ -> (base, 0, records, 0);
     match native_dev (buffer graph, graph, 0) with
       | false -> out (eval (analyze (bytes "c0", expanded, unit), 0))
       | true -> (

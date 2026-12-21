@@ -116,6 +116,8 @@ const CLI: &str = concat!(
     "\n",
     include_str!("tests/linker.lr"),
     "\n",
+    include_str!("tests/check.lr"),
+    "\n",
     include_str!("../../.x/wasi_tests.lr")
 );
 #[cfg(not(any(lr_resources, lr_wasi_tests)))]
@@ -177,6 +179,7 @@ const UNITS: &[(&str, &str)] = &[
     ("layout", include_str!("../tooling/layout.lr")),
     ("suite", include_str!("../tooling/suite.lr")),
     ("scaffold", include_str!("scaffold.lr")),
+    ("help", include_str!("help.lr")),
     (
         "wasm",
         concat!(
@@ -208,6 +211,46 @@ mod archive;
 const ARCHIVE: Option<&[u8]> = Some(include_bytes!(env!("LR_IMAGES")));
 #[cfg(not(lr_packed))]
 const ARCHIVE: Option<&[u8]> = None;
+
+#[cfg(all(lr_native_check, not(lr_packed)))]
+compile_error!("lr_native_check requires a packed CLI");
+
+#[cfg(lr_native_check)]
+fn packaged_filter(exe: &Path, input: &[u8]) -> Result<Vec<u8>> {
+    use std::process::Stdio;
+
+    // Bind the sibling to the exact executable selected by the packager.
+    let expected = include_bytes!(env!("LR_CHECKER"));
+    if !exe.is_absolute() || fs::read(exe)? != expected.as_slice() {
+        return Err("packaged lyren-check does not match this lr".into());
+    }
+    let mut child = Command::new(exe)
+        .env_clear()
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let mut stdin = child.stdin.take().unwrap();
+    std::thread::scope(|scope| {
+        let writer = scope.spawn(move || stdin.write_all(input));
+        let mut output = child.wait_with_output()?;
+        if let Err(e) = writer.join().map_err(|_| "input writer failed")? {
+            // A rejection may stop reading before the end of the file.
+            if output.status.success() || e.kind() != io::ErrorKind::BrokenPipe {
+                return Err(e.into());
+            }
+        }
+        if !output.stderr.is_empty() {
+            return Err("unexpected stderr from packaged lyren-check".into());
+        }
+        let code = output
+            .status
+            .code()
+            .ok_or("packaged lyren-check terminated")?;
+        output.stdout.insert(0, u8::try_from(code)?);
+        Ok(output.stdout)
+    })
+}
 
 fn load_tool(index: usize) -> std::result::Result<Vec<u8>, String> {
     let (id, source) = UNITS[index];
@@ -613,6 +656,18 @@ impl Host {
             }
             #[cfg(any(lr_resources, lr_wasi_tests))]
             41 => resources::stream(self.captured.as_mut(), x)?,
+            #[cfg(not(lr_native_check))]
+            42 => return Ok(0),
+            #[cfg(lr_native_check)]
+            42 => env::current_exe()?
+                .canonicalize()?
+                .parent()
+                .ok_or("missing lr package directory")?
+                .as_os_str()
+                .as_encoded_bytes()
+                .to_vec(),
+            #[cfg(lr_native_check)]
+            43 => packaged_filter(path(x)?, get(y)?)?,
             _ => return Err("invalid bootstrap operation".into()),
         };
         Ok(self.keep(data))
