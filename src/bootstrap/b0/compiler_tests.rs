@@ -660,3 +660,41 @@ let main : u32 -> u32 =
         16,
     );
 }
+
+#[test]
+fn scalar_cases_preserve_order_and_short_circuit() {
+    let source = "
+let classify : u32 -> u32 =
+  | n -> match n with
+    | 0 -> 10
+    | 4294967295 -> 20
+    | _ when n < 10 -> 30
+    | _ when n < 20 -> 40
+    | _ -> 50
+
+let main : u32 -> u32 =
+  | _ -> (
+    let a = write (classify 0);
+    let b = write (classify 4294967295);
+    let c = write (classify 4);
+    let d = write (classify 11);
+    let e = write (classify 20);
+    match true with
+      | _ when (write 60) == 60 -> write 70
+      | _ when (write 80) == 80 -> write 90
+      | _ -> write 256
+  )
+";
+    assert_eq!(success(&compile(source), b""), [10, 20, 30, 40, 50, 60, 70]);
+    for (arms, code) in [
+        ("| 1 -> 0 | 1 -> 2 | _ -> 3", 25),
+        ("| 1 -> 0", 10),
+        ("| _ when 0 -> 1 | _ -> 2", 11),
+        ("| 1 -> false | _ -> 2", 11),
+    ] {
+        rejected(
+            format!("let main : u32 -> u32 = | x -> match x with {arms}").as_bytes(),
+            code,
+        );
+    }
+}

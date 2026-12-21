@@ -1,4 +1,4 @@
-# S0 revision 4
+# S0 revision 5
 
 This is the input contract for C0, a strict subset for writing the next
 compiler. The [current compiler](../c0/core/) implements a subset. Changes need a
@@ -25,7 +25,8 @@ expr    = atom | name atom | atom op atom
         | "(" "match" expr "with" arm+ ")"
 atom    = "bytes" quoted | decimal | "true" | "false" | name
         | "(" expr ")" | "(" expr ("," expr)+ ")"
-arm     = "|" (name [pat] | "true" | "false") "->" body
+arm     = "|" (decimal | "_" ["when" expr]) "->" body
+        | "|" (name [pat] | "true" | "false") "->" body
 op      = "+" | "-" | "*" | "/" | "%" | "<" | "=="
 ```
 
@@ -121,3 +122,11 @@ In types, patterns and expressions, (a, b, c) abbreviates (a, (b, c)).
 An explicit pair on the left stays grouped. Evaluation proceeds left to
 right. A final binding can capture the entire remaining product. The
 62-word frame limit still applies. Revision 3 source remains accepted.
+
+## Ordered scalar matches in revision 5
+
+Match a u32 against distinct decimal literals or guarded wildcards.
+End the list with an unguarded wildcard. A bool may also use a sequence
+of guarded wildcards followed by the fallback. The word when is reserved.
+Evaluate the subject once, then guards in source order until a match.
+All branch results must have the same type.
