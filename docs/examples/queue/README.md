@@ -53,3 +53,27 @@ The output keeps the draft's column widths, waiting markers and Japanese
 error text. The first line contains the transmitted characters. The final
 row has no trailing LF. An empty first line produces only the summary
 and headings.
+
+## Run a single UI event
+
+Build the [selector](../../../lyren/std/web/idl.md) with
+[lab_bindings.lr](../../../lyren/std/web/lab_bindings.lr) as its entry.
+Feed it [lab.webidl](../../../tests/compiler/web/idl/lab.webidl).
+Combine the following sources, apply the same document filter, compile
+with C0 and fold the B0 image before native or Wasm lowering.
+
+1. `lyren/std/utf8.lr` and the generated bindings
+2. `text.lr`, `frame.lr` and `lab_target.lr` from `lyren/std/web/`
+3. `lyren/std/doc/buffer.lr`, then `model.lr`, `input.lr` and `trace.lr`
+4. [event.lr](event.lr)
+
+Send one action byte (0 for Run, 1 for Reset) and two UTF-8 strings,
+the live textarea value followed by its default. Prefix each with its
+byte length as two bytes, low byte first. Each may contain up to 4096
+bytes. Run uses the live text. Reset restores and runs the default.
+
+On success read two length-prefixed strings, the chosen text and the
+output class (`valid` or `invalid`). All remaining bytes give the output
+text. Invalid exercise input produces a Japanese message. Malformed
+frames, including extra bytes, trap before output. Buffer all writes
+until the instance returns and discard the buffer on failure.
