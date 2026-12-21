@@ -160,11 +160,12 @@ normal term without inspecting an overload set or generating a type test.
 | 43 | Input type matches neither candidate |
 | 44 | Different numbers of declared inputs |
 
-The [CLI tests](../../cli/diagnostics_tests.rs) cover the original
-[examples](../../../tests/dependent/). The [packed replay](../../cli/tests/check.lr)
-also drives ordinary checks, native packages and incremental LSP edits. They cover specialization, variable capture, types returned by
-functions, symbolic universes and numeric levels beyond a machine word.
-The tests also reject the same invalid terms in human and JSON modes.
+The [native CLI tests](../../cli/tests/diagnostics.lr) check the four
+[examples](../../../tests/dependent/) and reject 17 invalid terms in
+both human and JSON modes. They cover specialization, variable capture,
+types returned by functions, symbolic universes and numeric levels beyond
+a machine word. The [packaged checker tests](../../cli/tests/check.lr)
+also exercise ordinary checks, native packages and incremental LSP edits.
 
 The maximum source size is 65,535 bytes. The 964,096-byte arena holds
 up to 44,720 records after the header and source buffer, followed by
