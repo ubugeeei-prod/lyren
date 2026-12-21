@@ -1,4 +1,5 @@
 //! Bootstrap filesystem and process adapter. Language decisions live in Lyren.
+mod lsp;
 #[path = "../bootstrap/b0/image.rs"]
 mod image;
 #[path = "../bootstrap/b0/machine.rs"]
@@ -319,11 +320,12 @@ fn lint(files: &[PathBuf]) -> Result<()> {
 const HELP: &str = "lr tasks | run NAME [--dry-run]
 lr build //pkg:target [--profile NAME]
 lr test FILE.lr | test //pkg:target
-lr check FILE | lint [FILE...] | fmt FILE";
+lr lsp | check FILE | lint [FILE...] | fmt FILE";
 
 fn cli(args: &[&str]) -> Result<()> {
     match args {
         [] | ["help" | "--help" | "-h"] => println!("{HELP}"),
+        ["lsp"] => lsp::serve()?,
         ["tasks"] => Workspace::load()?.tasks("", false)?,
         ["run", task] => Workspace::load()?.tasks(task, false)?,
         ["run", task, "--dry-run"] => Workspace::load()?.tasks(task, true)?,
