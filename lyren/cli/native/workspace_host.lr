@@ -1,6 +1,6 @@
 // lint: width=88
 // Private Linux workspace driver for controlled fixtures. Keep the
-// directory of trusted tools at word 4. Cache (name, B0, executable)
+// trusted tool directory and driver at offsets 4 and 8. Cache (name, B0, executable)
 // triples after the transfer buffer. Only named siblings can be filters.
 let record_byte : (u32, u32) -> u32 =
   | (h, i) -> match i < (length h) with
@@ -74,9 +74,12 @@ let input_fd : u32 -> u32 =
     fd
   )
 
-let filter_result : (bytes, u32) -> u32 =
-  | (args, h) -> (
-    let src = input_fd h;
+let filter_result :=
+  | (args : bytes, h : u32) : u32 -> filter_fd (args, input_fd h)
+
+// Takes ownership of src. Only its duplicate on stdin survives exec.
+let filter_fd :=
+  | (args : bytes, src : u32) : u32 -> (
     let dst = io_result (host_memfd "output\x00");
     let pid = io_result (host_fork 0);
     match pid with
@@ -91,16 +94,16 @@ let filter_result : (bytes, u32) -> u32 =
       )
   )
 
-let require_filter : (bytes, u32) -> u32 =
-  | (args, h) -> (
-    let result = filter_result (args, h);
-    match result < 2147483648 with
-      | true -> result
-      | false -> (
-        let _ = log (result - 2147483648);
-        io_fail "Workspace filter failed.\n"
-      )
-  )
+let require_filter :=
+  | (args : bytes, h : u32) : u32 -> filter_output (filter_result (args, h))
+
+let filter_output :=
+  | (result : u32) : u32 -> match result < 2147483648 with
+    | true  -> result
+    | false -> (
+      let _ := log (result - 2147483648);
+      io_fail "Workspace filter failed.\n"
+    )
 
 // Directly lower generated B0 into an anonymous executable. No user file
 // is opened as a running program and no executable persists after close.
@@ -245,19 +248,27 @@ let exchange : (u32, u32, u32, u32) -> u32 =
     | 22 -> record_byte (a, b)
     | 25 -> process_exit 1
     | 26 -> 0
-    | 32 -> io_ensure (same (b, arg 0), "External tool bindings are unavailable.\n")
-    | 33 -> arg 0
+    | 32 -> io_ensure (same (b, driver_path 0), "External tools are unavailable.\n")
+    | 33 -> driver_path 0
     | 34 -> literal "linux-x86_64"
     | 36 -> filter_result (buffer b, 0)
     | 39 -> cache_file (a, b, c)
     | 42 -> 0
     | _ -> io_fail "Unsupported workspace operation.\n"
 
-let main : u32 -> u32 =
-  | _ -> (
-    let _ = initialize_driver 384;
-    let path = arg 0;
-    let _ = io_ensure ((record_byte (path, 0)) == 47, "Use an absolute driver path.\n");
-    let _ = store_word (scratch 0, 4, parent_dir path);
+let driver_path :=
+  | (_ : u32) : u32 -> load_word (scratch 0, 8)
+
+// argv[0] can be a bare name or an unrelated path. Open our own executable
+// with O_PATH before spawning readlink so /proc/self refers to the driver.
+let main :=
+  | (_ : u32) -> (
+    let _ := initialize_driver 384;
+    let exe := io_result (host_open (2097152, 0, "/proc/self/exe\x00"));
+    let args := "/usr/bin/readlink\x00-n\x00/proc/self/fd/0\x00";
+    let path := filter_output (filter_fd (args, exe));
+    let _ := io_ensure ((record_byte (path, 0)) == 47, "Missing driver path.\n");
+    let _ := store_word (scratch 0, 4, parent_dir path);
+    let _ := store_word (scratch 0, 8, path);
     cli_main 0
   )
