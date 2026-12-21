@@ -188,3 +188,40 @@ fn named_sum_errors() {
 }
 
 mod differential;
+
+#[test]
+fn products_preserve_shape_order_and_aliases() {
+    let program = compile(
+        "
+        let choice := ( | number u32 | empty )
+        let retain : ((bytes, bool), (choice, u32)) -> ((bytes, bool), (choice, u32)) =
+          | pair -> (let copy = pair; copy)
+        let output : ((bytes, bool), (choice, u32)) -> u32 =
+          | ((buf, show), (item, _)) -> match show with
+            | true -> match item with
+              | empty -> 0
+              | number n -> (get (buf, 0)) + n
+            | false -> 0
+        let main : u32 -> u32 =
+          | _ -> (
+            let a = alloc 1;
+            let held = retain ((a, true), (number 1, 2));
+            let changed = put (a, (0, 64));
+            write (output held)
+          )
+    ",
+    );
+    assert_eq!(success(&program, b""), b"A");
+}
+
+#[test]
+fn layouts_do_not_establish_type_equality() {
+    for src in [
+        "let f : ((u32, u32), u32) -> u32 = | _ -> 1 let main : u32 -> u32 = | _ -> f (1, (2, 3))",
+        "let f : (u32, u32) -> u32 = | _ -> 1 let main : u32 -> u32 = | _ -> f (alloc 1)",
+        "let f : bytes -> u32 = | (a, b) -> a let main : u32 -> u32 = | _ -> 1",
+        "let main : u32 -> u32 = | _ -> match true with | true -> (1, false) | false -> (true, 2)",
+    ] {
+        rejected(src.as_bytes(), 11);
+    }
+}

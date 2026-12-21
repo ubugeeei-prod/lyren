@@ -20,8 +20,8 @@ from a failed command. The ordinary seed budget is too small for self-builds.
 ## Scope
 
 Functions have explicit signatures. Calls can be forward or recursive.
-The compiler checks u32, bool, bytes, right-nested argument products with
-scalar leaves, local scalar bindings, unsigned operations and exhaustive
+The compiler checks u32, bool, bytes, nested products with
+scalar or nominal fields, local bindings, unsigned operations and exhaustive
 boolean and nominal matches. All arms must produce the same type. After an arrow the
 two arms delimit a boolean match, so grouping is optional there. The
 compiler optimizes direct self calls in tail position. Each call has a
@@ -30,8 +30,8 @@ remaining slots are scratch storage. Region bounds are checked before access.
 
 Declare a sum before its first signature. Up to 128 variants can carry
 one u32, one bool or no payload. Each sum value occupies two slots.
-Recursive payloads, sums in products, general product bindings, nested
-left products, and the rest of Lyren are outside this subset. Primitive
+Products are interned by their ordered fields (2,048 distinct shapes) and
+flattened into at most 62 words. Recursive payloads remain unsupported. Primitive
 names are reserved. Program input is limited to 59,999 source bytes,
 19,998 nonterminal tokens, 8,192 interned names, bounded expression depth
 and 65,536 output instructions. Resource exhaustion can still trap.
@@ -57,7 +57,7 @@ one-time host tool is not part of this checkout. The resulting image
 compiled a version accepting bare matches. That version compiled its own
 rewritten source, followed by the input validation and binding changes.
 The resulting 29,774-byte image compiled the nominal sum extension. That
-35,519-byte compiler now reproduces itself. Rebuilding
+35,519-byte compiler compiled structural products. Each generation is checked against its own source. Rebuilding
 requires this image or an independent implementation of the subset.
 
 Two identical builds check reproducibility. They cannot detect a mistake
