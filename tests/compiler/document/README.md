@@ -20,8 +20,8 @@ and model means [model.lr](../../../lyren/tooling/model.lr).
 | Formatter | filter.lr | UTF-8 document |
 
 Each invocation must exit zero. A suite comparison failure prints a diagnostic
-and traps. The matrix uses the exact input and insertion order from
-[test.mjs](../../../lyren/tooling/test.mjs). The counts are pinned per input.
+and traps. The matrix uses the five inputs and eight insertions in
+[matrix.lr](matrix.lr). The counts are pinned per input.
 
 | Fixture | UTF-16 units | Valid boundaries | Edits |
 | --- | ---: | ---: | ---: |
