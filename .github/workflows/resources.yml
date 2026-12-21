@@ -22,132 +22,42 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - name: Prepare measurements
+      - name: Build the embedded Lyren report driver
+        id: driver
         run: |
           mkdir reports
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
-          {
-            git rev-parse HEAD
-            uname -a
-            lscpu
-            rustc -Vv
-            node --version
-            python3 --version
-          } > reports/host.txt
+          rustc --edition=2021 -O --cfg lr_resources src/build/lr.rs -o "$RUNNER_TEMP/probes"
           if ! test -x /usr/bin/time || ! command -v jq; then
             sudo apt-get update
             sudo apt-get install -y time jq
           fi
+          "$RUNNER_TEMP/probes" host
       - name: Pack fresh Lyren images
         id: pack
-        run: |
-          (cd src/bootstrap/b0 && rustc @seed.flags main.rs -o "$RUNNER_TEMP/b0")
-          rustc --edition=2021 -O src/build/lr.rs -o "$RUNNER_TEMP/boot-lr"
-          export LR_IMAGES="$RUNNER_TEMP/lr.images"
-          boot-lr --bootstrap-images "$LR_IMAGES" 2>&1 | tee reports/images.log
-          rustc --edition=2021 -O --cfg lr_packed -C strip=symbols src/build/lr.rs -o "$RUNNER_TEMP/lr"
+        run: probes pack "$RUNNER_TEMP"
 
       - name: Verify rules, fixtures and reference models
         id: verify
-        run: |
-          python3 -B tools/audit.py | tee reports/audit.log
-          python3 -B tests/run.py --verify | tee reports/models.log
-          node tests/literals.mjs --check | tee reports/literals.log
-      - name: Measure matches and skips across the entire corpus
+        if: "!cancelled() && steps.driver.outcome == 'success'"
+        run: probes verify
+      - name: Measure corpus matches and skips
         id: corpus
-        if: "!cancelled() && steps.pack.outcome == 'success'"
-        run: |
-          status=0
-          python3 -B tests/run.py --adapter node tests/literals.mjs > reports/adapter.log || status=$?
-          {
-            jq -r '.[] | [.id,.group] | @tsv' spec/index.json
-            echo
-            jq -r '[.id,.expect.status] | @tsv' tests/cases.jsonl
-            echo
-            cat reports/adapter.log
-          } | lr exec tools/coverage.lr > reports/coverage.md
-          # Exit 2 denotes incomplete support. Fail on errors and incorrect results.
-          test "$status" = 0 || test "$status" = 2
-
-      - name: Check compiler cache, peak RSS, output bytes and workspace storage
+        if: "!cancelled() && steps.driver.outcome == 'success'"
+        run: probes corpus
+      - name: Check compiler cache and resource budgets
         id: resources
         if: "!cancelled() && steps.pack.outcome == 'success'"
-        run: |
-          {
-            echo '## Build resources'
-            echo
-            echo 'Initial regression guards with headroom. RSS is a process peak. Workspace storage includes build keys and all four example profiles.'
-            echo
-            echo 'Measurement | Value | Ceiling | Result'
-            echo '---|---:|---:|---'
-          } > reports/resources.md
-          failed=0
-          guard() {
-            local result=Pass
-            if (( $2 > $3 || $2 <= 0 )); then
-              result=Fail
-              failed=1
-            fi
-            printf '%s | %s | %s | %s\n' "$1" "$2" "$3" "$result" >> reports/resources.md
-          }
-          for state in miss hit; do
-            /usr/bin/time -f '%M' -o "reports/$state.rss" lr --ai build //bootstrap:compiler 2> "reports/$state.json"
-            jq -e --arg expected "$state" '.build == $expected' "reports/$state.json"
-            cmp .work/dev/bootstrap/compiler.b0 src/bootstrap/c0/core/compiler.b0
-            guard "Compiler build ($state), KiB RSS" "$(cat "reports/$state.rss")" 32768
-          done
-          for profile in dev release wasm1 llvm_ir; do
-            lr build //bootstrap:example --profile "$profile"
-          done
-          # #168 baseline in bytes on Darwin: 1,472,256 / 645,900 / 52,574.
-          # The Linux host binary can differ. Compiled images are portable.
-          guard 'Packed lr, bytes' "$(stat -c %s "$RUNNER_TEMP/lr")" 3145728
-          guard 'Image archive, bytes' "$(stat -c %s "$RUNNER_TEMP/lr.images")" 1048576
-          guard 'Compiler B0, bytes' "$(stat -c %s .work/dev/bootstrap/compiler.b0)" 81920
-          guard 'Example B0, bytes' "$(stat -c %s .work/dev/bootstrap/example.b0)" 4096
-          guard 'Example ELF, bytes' "$(stat -c %s .work/release/bootstrap/example)" 49152
-          guard 'Example Wasm, bytes' "$(stat -c %s .work/wasm1/bootstrap/example.wasm)" 12288
-          guard 'Example IR, bytes' "$(stat -c %s .work/llvm_ir/bootstrap/example.ll)" 98304
-          guard 'Allocated .work, KiB' "$(du -sk .work | cut -f1)" 512
-          du -ak .work > reports/workspace-kib.txt
-          printf '\nSeed size: %s bytes. Tracked source and fixture bytes: %s.\n' \
-            "$(stat -c %s "$RUNNER_TEMP/b0")" "$(git ls-files -z | du --files0-from=- -bc | tail -1 | cut -f1)" >> reports/resources.md
-          exit "$failed"
-
-      - name: Compare checked native processes
+        run: probes resources "$RUNNER_TEMP"
+      - name: Compare native processes
         id: native
-        if: "!cancelled() && steps.pack.outcome == 'success'"
-        run: |
-          rustc --edition=2021 --test -O src/bench/compare.rs -o "$RUNNER_TEMP/lr-compare"
-          lr-compare --exact compare --nocapture | tee reports/compare.log
-          grep -E '^(language|lyren|rust|go|zig),' reports/compare.log > reports/native.csv
-          grep -q '^lyren,' reports/native.csv
-          {
-            echo '## Native process probe'
-            echo
-            echo 'One verified recurrence, seven launches per tool. Includes process startup and pipe I/O. NA means the OS returned no measurable RSS.'
-            echo
-            echo 'Language | Bytes | Median ns | Min ns | Max ns | Peak KiB | Runs'
-            echo '---|---:|---:|---:|---:|---:|---:'
-            tail -n +2 reports/native.csv | tr ',' '|'
-            echo
-            grep '^SKIP ' reports/compare.log || true
-          } > reports/native.md
-
-      - name: Exercise compiler acceptance, rejection and failed assertions
+        if: "!cancelled() && steps.driver.outcome == 'success'"
+        run: probes native "$RUNNER_TEMP"
+      - name: Check acceptance, rejection and failed assertions
         id: smoke
         if: "!cancelled() && steps.pack.outcome == 'success'"
-        run: |
-          lr check src/bootstrap/c0/core/example.lr
-          printf 'let main : u32 -> u32 =\n  | _ -> undeclared\n' > "$RUNNER_TEMP/bad.lr"
-          if lr check "$RUNNER_TEMP/bad.lr" > reports/reject.log 2>&1; then exit 1; fi
-          grep -F 'E19' reports/reject.log
-          lr test tests/example-suite.lr 2>&1 | tee reports/test.log
-          sed 's/(double 2) to_be 4/(double 2) to_be 5/' tests/example-suite.lr > "$RUNNER_TEMP/wrong.lr"
-          if lr test "$RUNNER_TEMP/wrong.lr" > reports/assertion.log 2>&1; then exit 1; fi
-          grep -F 'E1' reports/assertion.log
-
-      - name: Time cache misses, hits and synthetic DAGs
+        run: probes smoke
+      - name: Time compiler builds and synthetic DAGs
         id: timing
         if: "!cancelled() && steps.pack.outcome == 'success' && github.event_name != 'push'"
         run: |
@@ -155,71 +65,18 @@ jobs:
             sudo apt-get update
             sudo apt-get install -y hyperfine
           fi
-          hyperfine --version >> reports/host.txt
-          lr build //bootstrap:compiler
-          # Move only the generated key. Each miss must still emit identical bytes.
-          hyperfine --warmup 1 --runs 5 --export-json reports/miss-time.json \
-            --prepare 'mv .work/dev/bootstrap/compiler.b0.key "$RUNNER_TEMP/previous.key"' \
-            'lr build //bootstrap:compiler'
-          cmp .work/dev/bootstrap/compiler.b0 src/bootstrap/c0/core/compiler.b0
-          hyperfine --warmup 2 --runs 10 --export-json reports/hit-time.json \
-            'lr build //bootstrap:compiler'
-          {
-            echo '## Synthetic invalidation'
-            echo
-            echo 'Recomputed nodes per edit in one synthetic graph. Each timed lr exec includes compilation, setup, all scans and reference checks.'
-            echo
-            echo 'Nodes | Unchanged | Leaf edit | Shared edit | Peak KiB'
-            echo '---:|---:|---:|---:|---:'
-          } > reports/dag.md
-          for n in 1000 10000 100000; do
-            printf '%s\n' "$n" > "$RUNNER_TEMP/nodes"
-            /usr/bin/time -f '%M' -o "reports/$n.rss" lr exec src/bench/scale.lr \
-              < "$RUNNER_TEMP/nodes" > "reports/$n.log"
-            grep -Fx "nodes=$n unchanged=0 leaf=1 shared=$n" "reports/$n.log"
-            printf '%s | 0 | 1 | %s | %s\n' "$n" "$n" "$(cat "reports/$n.rss")" >> reports/dag.md
-            hyperfine --warmup 1 --runs 5 --export-json "reports/${n}-time.json" \
-              'lr exec src/bench/scale.lr < "$RUNNER_TEMP/nodes"'
-          done
-          {
-            echo '## Hyperfine wall time'
-            echo
-            echo 'Probe | Runs | Median ms | Min ms | Max ms'
-            echo '---|---:|---:|---:|---:'
-            for probe in miss hit 1000 10000 100000; do
-              jq -r --arg name "$probe" '.results[] |
-                [$name, (.times | length), ((.median, .min, .max) | . * 100000 | round / 100)] |
-                join(" | ")' "reports/${probe}-time.json"
-            done
-            echo
-            echo 'Initial median guards allow 30 s for the compiler miss and 90 s for 100k nodes. The first Darwin observations were 4.15 s and 13.90 s for single runs.'
-          } > reports/timing.md
-          jq -e '.results[0].median | . > 0 and . <= 30' reports/miss-time.json
-          jq -e '.results[0].median | . > 0 and . <= 90' reports/100000-time.json
-
+          probes timing
       - name: Publish measurements and step outcomes
         if: always()
-        env:
-          OUTCOMES: ${{ toJSON(steps) }}
         run: |
-          mkdir -p reports
-          {
-            echo "# Lyren · $GITHUB_SHA"
-            echo
-            echo 'Check | Outcome'
-            echo '---|---'
-            jq -r 'to_entries[] | select(.key | startswith("__") | not) |
-              "\(.key) | \(.value.outcome)"' <<< "$OUTCOMES"
-            echo
-            echo 'Smoke checks cover one accepted source, one undeclared name, a passing suite and a deliberately failing assertion. They are separate from corpus coverage. Hyperfine runs nightly and on manual dispatch.'
-            for section in coverage resources native dag timing; do
-              if test -s "reports/$section.md"; then
-                echo
-                cat "reports/$section.md"
-              fi
-            done
-          } > reports/index.md
-          cat reports/index.md >> "$GITHUB_STEP_SUMMARY"
+          if test -x "$RUNNER_TEMP/probes"; then
+            "$RUNNER_TEMP/probes" summary "$GITHUB_SHA" \
+              ${{ steps.pack.outcome }} ${{ steps.verify.outcome }} ${{ steps.corpus.outcome }} \
+              ${{ steps.resources.outcome }} ${{ steps.native.outcome }} ${{ steps.smoke.outcome }} \
+              ${{ steps.timing.outcome }} >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'Report driver build failed. See the job log.' | tee reports/index.md >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Archive reports, raw samples and diagnostics
         uses: actions/upload-artifact@v4
         if: always()

@@ -30,3 +30,22 @@ corpus by this adapter. The denominator includes unsupported cases.
 The reader accepts LF lines up to 1,023 bytes, IDs up to 12 bytes, and
 246 groups with Markdown-safe names up to 111 bytes. Its fixed table
 holds 8,192 distinct IDs. Extend `family_id` and `label` for new families.
+
+## CI report driver
+
+Build the dedicated driver with
+`rustc --edition=2021 -O --cfg lr_resources src/build/lr.rs -o /tmp/probes`.
+This embeds [resources.lr](resources.lr) with the bootstrap host. It can
+execute commands and write reports. Only use it in a trusted checkout.
+The normal lr executable has no CI capture channel.
+
+From the workspace root, run `/tmp/probes verify` for fixture and model
+checks and `/tmp/probes corpus` for the adapter report. The driver creates
+reports/ as needed. It preserves the adapter log even when checks fail.
+Use a clean Linux x86-64 checkout for the full Actions workflow. Its first
+compiler build expects a cache miss. The following build must reuse the
+same output. The timing step moves only that generated key between cold
+builds. Raw RSS measurements, native CSV, Hyperfine JSON and step outcomes
+are archived alongside index.md. Initial thresholds have headroom above
+the first observations on Darwin and should be reviewed against Linux
+measurements before tightening them.
