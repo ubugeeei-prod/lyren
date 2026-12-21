@@ -55,7 +55,10 @@ fn run(image: &[u8], input: &[u8]) -> Result<Vec<u8>> {
         || Ok(bytes.next().copied().map_or(u32::MAX, u32::from)),
         |x| {
             if out.len() >= 16 << 20 {
-                return Err(Default::default());
+                #[cfg(test)]
+                return Err(std::io::ErrorKind::Other);
+                #[cfg(not(test))]
+                return Err(1);
             }
             out.push(x);
             Ok(())
@@ -219,6 +222,9 @@ impl Workspace {
     }
 
     fn test(&self, target: &str) -> Result<()> {
+        if target.ends_with(".lr") {
+            return suite(&inside(&self.dir, target)?);
+        }
         let file = self.build(target, "dev")?;
         io::stdout().write_all(&run(&fs::read(file)?, b"")?)?;
         Ok(())
@@ -242,6 +248,9 @@ impl Workspace {
             match row.as_slice() {
                 [_, "build", label, profile] => {
                     self.plan(label, profile)?;
+                }
+                [_, "test", label] if label.ends_with(".lr") => {
+                    inside(&self.dir, label)?;
                 }
                 [_, "test", label] => {
                     self.plan(label, "dev")?;
@@ -309,7 +318,7 @@ fn lint(files: &[PathBuf]) -> Result<()> {
 
 const HELP: &str = "lr tasks | run NAME [--dry-run]
 lr build //pkg:target [--profile NAME]
-lr test //pkg:target
+lr test FILE.lr | test //pkg:target
 lr check FILE | lint [FILE...] | fmt FILE";
 
 fn cli(args: &[&str]) -> Result<()> {
@@ -326,6 +335,7 @@ fn cli(args: &[&str]) -> Result<()> {
         ["build", target, "--profile", profile] => {
             Workspace::load()?.build(target, profile)?;
         }
+        ["test", file] if file.ends_with(".lr") => suite(Path::new(file))?,
         ["test", target] => Workspace::load()?.test(target)?,
         ["fmt", path] => io::stdout().write_all(&format_text(&fs::read(path)?)?)?,
         ["check", path] => {
@@ -352,4 +362,23 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+fn suite(path: &Path) -> Result<()> {
+    let source = fs::read(path)?;
+    let generated =
+        run(tool!("suite", include_str!("../tooling/suite.lr")), &source).map_err(|e| {
+            format!(
+                "{}: {}",
+                path.display(),
+                e.to_string().lines().last().unwrap_or("invalid suite")
+            )
+        })?;
+    let mut program = include_bytes!("../tooling/test_runtime.lr").to_vec();
+    program.push(b'\n');
+    program.extend(generated);
+    let image = run(C0, &program)?;
+    let output = run(&image, b"").map_err(|e| format!("{}: {e}", path.display()))?;
+    io::stdout().write_all(&output)?;
+    Ok(())
 }
