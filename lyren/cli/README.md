@@ -484,8 +484,16 @@ and reports truncation. Workspace build positions refer to the concatenated
 target source. Type errors in generated test code refer to the expanded
 suite. Host failures without a source location carry the CLI code.
 
-The renderer combines [common.lr](../lsp/common.lr) and diagnostics.lr with a newline.
-It reads H or J followed by path, source and diagnostic packets. Each
+Build the renderer in this order.
+
+1. [common.lr](../lsp/common.lr) reads packets, escapes JSON and supplies
+   the dependent messages shared with the editor.
+2. [messages.lr](messages.lr) maps compiler, configuration, lint and test
+   codes to titles and hints.
+3. [diagnostics.lr](diagnostics.lr) locates the source span and renders
+   the message and any type details as text or JSON.
+
+The renderer reads H or J followed by path, source and diagnostic packets. Each
 packet begins with its byte count as a little-endian u32.
 
 ## Workspace suites

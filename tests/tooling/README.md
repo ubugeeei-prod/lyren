@@ -7,7 +7,8 @@ the repository root with the two executables on PATH as `compiler` and
 ```console
 mkdir -p .work/width
 cp lyren/tooling/lint.lr lyren/tooling/layout.lr tests/tooling/width.lr .work/width/
-{ cat lyren/lsp/common.lr; echo; cat lyren/cli/diagnostics.lr; } > .work/width/diag.lr
+cat lyren/lsp/common.lr lyren/cli/messages.lr lyren/cli/diagnostics.lr \
+  > .work/width/diag.lr
 { cat lyren/lsp/common.lr; echo; cat tests/tooling/packet.lr; } > .work/width/packet.lr
 cd .work/width
 sdk=$(/usr/bin/xcrun --sdk macosx --show-sdk-path)
@@ -54,4 +55,16 @@ for mode in H J; do
 done
 cmp render.H "$fixtures/width.human"
 cmp render.J "$fixtures/width.json"
+```
+
+The dependent checker ends its mismatch detail with LF. The human
+renderer escapes that byte before writing the source excerpt.
+
+```console
+{
+  printf H
+  printf argument.lr | ./packet
+  ./packet < ../../tests/dependent/reject/argument.lr
+  printf 'E37@78 Expected u32, found bool.\n' | ./packet
+} | ./diag | cmp - "$fixtures/argument.human"
 ```
