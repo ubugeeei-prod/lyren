@@ -1,0 +1,22 @@
+# Native S0 language checks
+
+The [suite runner](../suites.lr) starts these checks in the bootstrap
+directory after verifying the third-generation compiler and lowerer.
+The runner forks for every case to isolate the arena and fuel budget.
+
+- Cases 0–31 check the exact standard output of [programs](programs/),
+  the bytes of equivalent B0 images and the identity of staged and
+  direct ELF files. The repeated inputs exercise match order and effects.
+- Cases 32–37 require a clean compilation and exit 1 with empty output.
+  [A second run](traps.lr) distinguishes division by zero, address and
+  byte violations. Only the expected class of x86-64 guards targets the
+  success stub in the scratch copy. The initial run uses the original ELF.
+- Cases 38–105 compare both compilers with the expected diagnostic and
+  source byte offset. Malformed [inputs](reject/) preserve significant
+  whitespace, including some files without a final newline.
+- Cases 106–113 use check mode on fragments with no execution.
+- Case 114 checks that making a recursive component live increases image
+  size. Unreachable recursion and invalid unused bodies are covered above.
+
+The earlier [bootstrap suite](../native/) covers compiler fixed points,
+the example tree, spec examples and the hand-assembled images.
