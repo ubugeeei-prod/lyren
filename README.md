@@ -53,14 +53,16 @@ The executable runs without `lr`. Linux emits a standalone static ELF. On macOS 
 
 ## Run the checks
 
-The [B0 tests](lyren/bootstrap/b0/#reference-and-replay-tests) use rustc with std. Building the separate Rust reference executable also requires GNU ld on Linux x86-64. For the separate prototype checks, use rustc with std, Node.js 24, Python 3.10 or later, and a POSIX shell. No third-party packages are required.
+The [B0 tests](lyren/bootstrap/b0/#reference-and-replay-tests) use rustc with std. Building the separate Rust reference executable also requires GNU ld on Linux x86-64. For the separate prototype checks, use rustc with std, Node.js 24, Python 3.10 or later, and standard Unix utilities. No third-party packages are required.
 
 ```sh
-sh .x/check.sh
-sh .x/replay.sh
+work=$(mktemp -d)
+rustc --edition=2021 -O --cfg lr_resources lyren/cli/lr.rs -o "$work/probes"
+"$work/probes" check
+"$work/probes" replay
 ```
 
-The second command repeats the checks in a different working directory with a different time zone and Python hash seed. It compares the logs. These checks exercise the prototypes and validate the corpus. Passing them does not establish language conformance or prove the theorems.
+The replay command repeats the checks in a different working directory with a different time zone and Python hash seed. It compares the logs. These checks exercise the prototypes and validate the corpus. Passing them does not establish language conformance or prove the theorems.
 
 ## Read the design
 

@@ -56,16 +56,23 @@ that switches the last consumer.
 
 | Work | Current files | Required comparison |
 | --- | --- | --- |
-| #24 | .x/audit.py, tests/{run.py,reference.py,literals.mjs} | Case identities, acceptance, diagnostics, malformed input and unsupported outcomes |
-| #25 | tests/{build_model,compat}.py | Edits, cold and warm results, eviction and compatibility decisions |
+| #24 | .x/audit.py, tests/{run.py,literals.mjs} | Case identities, acceptance, diagnostics, malformed input and unsupported outcomes |
 | #26 | plectra/{bench,cli,core,session,test,examples/rpn}.mjs | Standalone checks, exact poly.wasm, cache traces and benchmark inputs |
 | #27 | lyren/tooling/{document,test}.mjs | Incremental and fresh text, recovery, versions and formatting |
-| #28 | .x/{check,replay}.sh | Full suite from two paths with different environments and failure propagation |
 | #34 | docs/book/language-design.html | Offline navigation, anchors and searchable rule index without embedded scripts |
 
-The starting inventory is five Python files, nine JavaScript modules and
-two shell scripts, plus the book's embedded JavaScript. Count executable
-content as well as extensions. Porting the seed to Lyren remains a goal
-(#29). Publish the machine-level starting artifact, its provenance,
-and a reconstruction from independently checked sources. A successful
+The [replay driver](../../.x/resources.lr) now owns the two working
+directories, distinct environments, subprocess status and output checks
+(#28). It still uses the existing Rust transport to launch processes.
+The build, compatibility and finite models are already Lyren programs.
+
+Track the remaining host dependencies in #233. This includes Rust in the
+driver, editor, test harnesses and measurements, and executable code embedded
+in documentation. The only source exceptions are the three small comparison
+inputs in [tests/bench](../../tests/bench/). Keep their orchestration and
+result checking in Lyren. MLIR belongs only in the initial seed. Retain
+workflow metadata for the CI provider and keep its logic in Lyren.
+
+Publish the machine-level starting artifact, its provenance and a
+reconstruction from independently checked sources (#29). A successful
 self-build alone cannot vouch for that first artifact.

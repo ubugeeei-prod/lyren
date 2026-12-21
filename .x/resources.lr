@@ -327,6 +327,8 @@ let main : u32 -> u32 =
   | _ -> (
     let cmd = arg 1;
     match true with
+      | _ when is (cmd, bytes "check") -> replay false
+      | _ when is (cmd, bytes "replay") -> replay true
       | _ when is (cmd, bytes "host") -> machine_info 0
       | _ when is (cmd, bytes "pack") -> pack_cli (arg 2)
       | _ when is (cmd, bytes "verify") -> verify 0
@@ -362,4 +364,69 @@ let pack_cli : u32 -> u32 =
     let flags = literal (bytes "--cfg\tlr_packed\t-C\tstrip=symbols\t");
     let target = join (tmp, literal (bytes "lr"));
     run (append (cat (env, compile, flags), append (source, target)), 0)
+  )
+
+// The first pass runs in the checkout. Give each Plectra process its own
+// copy so even a failing test cannot overwrite the checked-in fixture.
+let cleanup :=
+  | (tmp : u32) -> run (append (literal (bytes "/bin/rm\t-rf\t"), tmp), 0)
+
+let replay_command :=
+  | (tmp : u32, dir : u32, env : u32, args : u32) : u32 -> (
+    let argv := append (env, args);
+    let status := host (40, argv, 0, dir);
+    let errors := log (stream 2);
+    let data := stream 1;
+    match status with
+      | 0 -> data
+      | _ -> (
+        let failed := log (append (argv, lf 0));
+        let details := log data;
+        let done := cleanup tmp;
+        fail (bytes "Replay command failed.\n")
+      )
+  )
+
+let trial :=
+  | (tmp : u32, dir : u32, env : u32, dest : u32) : u32 -> (
+    let audit := replay_command (tmp, dir, env, literal (bytes "python3\t-B\t.x/audit.py"));
+    let models := replay_command (tmp, dir, env, literal (bytes "python3\t-B\ttests/run.py\t--verify"));
+    let literals := replay_command (tmp, dir, env, literal (bytes "node\ttests/literals.mjs\t--check"));
+    let edits := replay_command (tmp, dir, env, literal (bytes "node\tlyren/tooling/test.mjs"));
+    let copy := append (literal (bytes "cp\t-R\tplectra\t"), dest);
+    let copied := replay_command (tmp, dir, 0, copy);
+    let tests := replay_command (tmp, dest, env, literal (bytes "node\ttest.mjs"));
+    let build := replay_command (tmp, dest, env, literal (bytes "node\tcli.mjs\texamples/poly.json\ttest.wasm"));
+    let same_wasm := replay_command (tmp, dest, env, literal (bytes "cmp\ttest.wasm\texamples/poly.wasm"));
+    append (cat (audit, models, literals), cat (edits, tests, build))
+  )
+
+let replay_again :=
+  | (tmp : u32, original : u32) : u32 -> (
+    let dir := join (tmp, literal (bytes "work tree"));
+    let created := replay_command (tmp, 0, 0, append (literal (bytes "mkdir\t"), dir));
+    let files := literal (bytes "cp\t-R\t.config.lr\t.x\ttests\tspec\tlyren\tplectra\t");
+    let copied := replay_command (tmp, 0, 0, append (files, dir));
+    let env := literal (bytes "env\tPYTHONHASHSEED=714\tTZ=Asia/Tokyo\t");
+    let other := trial (tmp, dir, env, join (tmp, literal (bytes "second")));
+    match same (original, other) with
+      | true -> 0
+      | false -> (
+        let changed := log other;
+        let done := cleanup tmp;
+        fail (bytes "Replay output changed in the second directory.\n")
+      )
+  )
+
+let replay :=
+  | (twice : bool) : u32 -> (
+    let row := command (bytes "/usr/bin/mktemp\t-d\t/tmp/lyren-replay.XXXXXXXX");
+    let tmp := slice (row, 0, (length row) - 1);
+    let env := literal (bytes "env\tPYTHONHASHSEED=0\tTZ=UTC\t");
+    let original := trial (tmp, 0, env, join (tmp, literal (bytes "first")));
+    let shown := out original;
+    let compared := match twice with
+      | true -> replay_again (tmp, original)
+      | false -> 0;
+    cleanup tmp
   )
