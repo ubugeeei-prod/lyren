@@ -1,0 +1,46 @@
+// lint: width=88
+// B0 has a four-byte header and up to 65,536 five-byte instructions.
+// Keep binary records in the file store, outside the source arena.
+let image_stage :=
+  | (dir : u32) (tool : bytes) (input : u32) ->
+    capture_bounded dir tool input 327685 16 "Program tool failed.\n"
+
+let starts_with :=
+  | (record : u32) (prefix : bytes) -> match (length record) < (size prefix) with
+    | true  -> false
+    | false -> is (slice (record, 0, size prefix), prefix)
+
+// The existing fold pass validates every input instruction and preserves
+// the instruction count. Publish only after the complete pass succeeds.
+let emit_folded :=
+  | (dir image : u32) -> (
+    let (ok, result) := image_stage dir "fold" image;
+    let _ := io_ensure (ok, "Folding failed.\n");
+    let n := length result;
+    let _ := io_ensure (n == (length image), "Unexpected folded length.\n");
+    let _ := io_ensure (starts_with result "LB0\x01", "Invalid B0 header.\n");
+    let _ := io_ensure (4 < n, "Empty program.\n");
+    let _ := io_ensure (((n - 4) % 5) == 0, "Incomplete B0 instruction.\n");
+    out result
+  )
+
+// LF asks the packaged compiler to select the executable grammar.
+// A delegated S0 unit still has expansion origins. Specialization emits
+// a new main, whose offsets belong to the generated S0 program.
+let emit_program :=
+  | (dir source : u32) : u32 -> (
+    let (staged, reply) := packaged_request specialize dir source "\n";
+    let delegated := is (reply, "S");
+    let unit := match delegated with
+      | true  -> staged
+      | false -> (
+        let _ := io_ensure (starts_with reply "let main :=", "Invalid program.\n");
+        reply
+      );
+    let (ok, image) := image_stage dir "c0" unit;
+    match ok with
+      | true  -> emit_folded dir image
+      | false -> match delegated with
+        | true  -> report check (translate check dir source image)
+        | false -> report specialize (residual_error specialize image)
+  )

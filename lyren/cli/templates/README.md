@@ -60,7 +60,7 @@ Concatenate the following files in order, relative to `lyren/`.
 1. `compiler/backends/native/{process,host_process,report_process}.lr`
 2. `cli/native/records.lr`
 3. `lsp/common.lr`, `compiler/dependent/dialect.lr` and `cli/messages.lr`
-4. `cli/templates/{stage,driver,diagnostic}.lr`
+4. `cli/templates/{stage,driver,diagnostic,program}.lr`
 
 Use the [process binder and linker](../native_darwin.md) for your host.
 Expect LRP4. Name the executable `macro-check`. The driver trusts the
@@ -113,6 +113,35 @@ Both rows end in `(bool) -> bytes (template at byte 22)`. Only declarations
 and calls produce rows. Comments, strings and ordinary bindings do not.
 An accepted unit without templates produces no rows. The driver accepts
 up to 81,919 bytes of facts. Discard stdout on failure.
+
+## Emit a folded program
+
+Use `--emit-b0` for a complete unit with a `u32 -> u32` entry point.
+In addition to the check tools above, install the native C0 compiler
+as `c0` and the [constant folder](../../compiler/opt/fold.lr) as `fold`.
+For the compiler, use the seven C0 sources followed by
+[b0_entry.lr](../../bootstrap/c0/core/b0_entry.lr).
+
+~~~text
+/absolute/path/macro-check --emit-b0 < tests/compiler/macros/labels.lr > labels.b0
+~~~
+
+Keep the binary output only on success. Lower it with the
+[native or Wasm backend](../../compiler/). Running this example writes
+`YN`. The [witness example](../../../tests/compiler/macros/witness.lr)
+works with the same command and runs silently.
+
+The driver expands the templates and sends the executable request to
+`dependent-cli`. An S reply sends the expansion directly to C0. For
+a dependent unit the kernel rechecks evidence before specialization,
+then C0 checks the generated main. A dependent failure stops the build.
+This path does not prove general ownership or effect safety.
+
+Both routes require an entry point. The fold pass validates the complete
+[B0 image](../../bootstrap/b0/) before rewriting constants. The driver
+keeps both images in private file records and checks the header and
+unchanged instruction count before copying the result to stdout.
+The 327,684-byte image limit is independent of the source limit.
 
 ## Specialize a dependent unit
 
