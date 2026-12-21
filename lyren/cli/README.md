@@ -230,7 +230,21 @@ The last command reports E37 at the argument `false`. The CLI and LSP
 [select a grammar](../compiler/dependent/#selecting-a-grammar) before
 checking. Use `lr check --dependent FILE` to force dependent checking of a
 fragment without a marker. Use plain `lr check .config.lr` for manifests.
-Neither source checker executes the file. Build and execution still use S0.
+Neither source checker executes the file.
+
+For an executable, the workspace driver selects the same grammar after
+linking the sources. On a cache miss it checks every dependent declaration,
+then [specializes main](../compiler/dependent/specialize.md) to S0 before
+invoking the selected backend. The executable cache key covers the scanner
+and specializer together. Library exports and test suites retain their
+own input formats.
+
+Try `lr exec tests/dependent/specialize/partial.lr` for a silent identity
+program. Its entry point has type `u32 -> u32`. A checked fragment without
+an entry point gives E45 on execution. Workspace interface validation
+can reject a missing root earlier with E26. E46 reports an unsupported
+entry type. Build offsets refer to the linked unit, with one newline
+between files. A failed check leaves the last successful build intact.
 
 ## Package lr with a native checker
 
@@ -533,7 +547,7 @@ The [archive replay](../../tests/compiler/archive/runner.lr) tests the
 The installed driver reads no archive. Its filters are already native.
 
 The [test catalog](../../tests/compiler/archive/catalog.lr) starts with
-`4c 52 41 04`. Tags 160 through 191 encode a constant followed by a
+`4c 52 41 05`. Tags 160 through 191 encode a constant followed by a
 call to record 4. Tags 192 through 223 do the same for record 65.
 The low five bits select a byte offset in steps of four from 0 to 124.
 The pair still counts as two instructions and either can be a branch
