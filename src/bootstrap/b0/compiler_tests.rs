@@ -474,3 +474,35 @@ fn finite_reference() {
     let broken = compile(&mutant);
     assert_eq!(run(&broken, b""), (Err(Trap::Byte), b"62\n".to_vec()));
 }
+
+#[test]
+fn byte_literals() {
+    let program = r#"
+let fresh : u32 -> bytes =
+  | _ -> bytes "A//\"\n\r\t\\\x00\xFf"
+
+let main : u32 -> u32 =
+  | _ -> (
+    let a = fresh 0;
+    let b = fresh 0;
+    let changed = put (a, (0, 33));
+    let empty = write (size (bytes ""));
+    let count = write (size b);
+    let first = write (get (b, 0));
+    let quote = write (get (b, 3));
+    let lf = write (get (b, 4));
+    let cr = write (get (b, 5));
+    let tab = write (get (b, 6));
+    let slash = write (get (b, 7));
+    let zero = write (get (b, 8));
+    write (get (b, 9))
+  )
+"#;
+    assert_eq!(success(&compile(program), b""), b"\0\x0aA\"\n\r\t\\\0\xff");
+    for bad in [r#""\q""#, r#""\x0z""#, "\"ab\n\"", "\"", "\"\\", "\"\\x"] {
+        rejected(
+            format!("let main : u32 -> u32 = | _ -> size (bytes {bad})").as_bytes(),
+            7,
+        );
+    }
+}

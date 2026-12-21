@@ -105,3 +105,10 @@ checks as executable mode, but never emits an image or runs user code. An
 accepted input produces no output. The same error protocol applies.
 An extra closing parenthesis is diagnosed during delimiter scanning (E10)
 before expression parsing. Nesting over 64 parentheses reports E20.
+
+Revision 3 decodes byte literals in the consumed part of the input buffer.
+Token positions still refer to the original source. E7 denotes a bad escape,
+nonprintable literal byte or missing closing quote. Literal expansion counts
+against the ordinary instruction and allocation limits. The revision 2
+image compiled the updated sources unchanged and the next rebuild produced
+the same image.

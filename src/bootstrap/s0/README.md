@@ -1,4 +1,4 @@
-# S0 revision 2
+# S0 revision 3
 
 This is the input contract for C0, a strict subset for writing the next
 compiler. The [current compiler](../c0/core/) implements a subset. Changes need a
@@ -23,7 +23,7 @@ body    = expr | "match" expr "with" arm+
 expr    = atom | name atom | atom op atom
         | "(" ("let" name "=" body ";")+ body ")"
         | "(" "match" expr "with" arm+ ")"
-atom    = decimal | "true" | "false" | name
+atom    = "bytes" quoted | decimal | "true" | "false" | name
         | "(" expr ")" | "(" expr "," expr ")"
 arm     = "|" (name [pat] | "true" | "false") "->" body
 op      = "+" | "-" | "*" | "/" | "%" | "<" | "=="
@@ -105,3 +105,12 @@ let choose : bool -> u32 =
     | true -> 65
     | false -> 66
 ```
+
+## Byte literals in revision 3
+
+The expression `bytes "abc"` produces a fresh mutable three-byte region on
+each evaluation. Empty regions are allowed. Between double quotes use
+printable ASCII, escaping double quotes and backslashes with a backslash.
+The escapes \n, \r and \t denote LF, CR and tab. The escape \xHH accepts
+exactly two hexadecimal digits of either case and can represent any byte.
+Comment markers inside the quotes are data. Raw line breaks are invalid.
