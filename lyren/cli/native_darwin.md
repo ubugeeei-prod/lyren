@@ -253,6 +253,10 @@ file and process permissions and no timeout. Bind only trusted sources.
   during creation. It provides seekable data storage without Linux memfd
   execution semantics. `host_seek` traps on results at or above 2 GiB.
   `host_scratch` stores one checked arena slice. Zero length retrieves it.
+- In Darwin LRP4 only, `host_arg (4294967295, buffer)` with a 4096-byte
+  buffer asks `proc_pidpath` for the current executable. Check for a
+  positive byte count below 4096 and a leading slash before using it.
+  Other buffer sizes at that index still return negative EINVAL.
 
 ## Workspace integration
 
