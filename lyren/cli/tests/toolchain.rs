@@ -98,7 +98,7 @@ let literal : task = (
     // A sibling executable must not shadow the declared say tool.
     fs::copy(LR, p.bin("inspect", "2.1").join("say")).unwrap();
     let list = p.ok(&["toolchain", "list"]);
-    assert!(list.contains("lr\ts0_6\tbundled\n"));
+    assert!(list.contains("lr\ts0_7\tbundled\n"));
     assert!(!list.contains("bad..version"));
     assert!(list.find("inspect\t2.0\t").unwrap() < list.find("inspect\t2.1\t").unwrap());
     let show = p.ok(&["toolchain", "show"]);
@@ -181,9 +181,9 @@ let nested : task = (
   argv = ["lr", "toolchain", "show"],
 )
 "#;
-    let p = Project::new("nested", &(pin("lr", "s0_6") + tasks));
+    let p = Project::new("nested", &(pin("lr", "s0_7") + tasks));
     let selected = p.ok(&["toolchain", "show"]);
-    assert!(selected.ends_with("lr\ts0_6\tbundled\n"));
+    assert!(selected.ends_with("lr\ts0_7\tbundled\n"));
     assert_eq!(p.ok(&["run", "nested"]), selected);
     let inner = p.dir.join("member/sub/.config.lr");
     fs::write(&inner, format!("{ROOT}{}", pin("lr", "absent"))).unwrap();

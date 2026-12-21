@@ -1,4 +1,4 @@
-# S0 revision 6
+# S0 revision 7
 
 This is the input contract for C0, a strict subset for writing the next
 compiler. The [current compiler](../../lyren/bootstrap/c0/core/) implements a subset. Changes need a
@@ -16,12 +16,16 @@ Decimal numerals have one or more digits and no sign.
 ```text
 unit    = decl+
 decl    = "let" name ":=" "(" ("|" name [type])+ ")"
+        | "let" name ":=" ("true" | "false" | decimal | name | "u32" | "bytes" | "bool")
+        | "let" name ":=" "new" type
+        | "let" name ":=" "|" "(" pat ":" type ("," pat ":" type)* ")" "->" body
         | "let" name ":" type "->" type "=" "|" pat "->" body
 type    = "u32" | "bool" | "bytes" | name | "(" type ("," type)+ ")"
-pat     = "_" | name | "(" pat ("," pat)+ ")"
+pat     = "_" | name | wrapper pat | "(" pat ("," pat)+ ")"
+wrapper = name
 body    = expr | "match" expr "with" arm+
 expr    = atom | name atom | atom op atom
-        | "(" ("let" pat [":" type] "=" body ";")+ body ")"
+        | "(" ("let" pat [":" type] ("=" | ":=") body ";")+ body ")"
         | "(" "match" expr "with" arm+ ")"
 atom    = "bytes" quoted | decimal | "true" | "false" | name
         | "(" expr ")" | "(" expr ("," expr)+ ")"
@@ -31,7 +35,7 @@ op      = "+" | "-" | "*" | "/" | "%" | "<" | "=="
 ```
 
 One argument per call. Use products for multiple inputs. Parenthesize nested
-operations explicitly. Resolve global signatures first, allowing recursion.
+operations explicitly. Resolve explicit signatures first, allowing recursion.
 Types are nominal and constructors are globally unique. Constructors without
 payloads are values, others take one argument. Bind each local once in its
 scope, with no shadowing. The initializer is outside the new binding.
@@ -166,3 +170,55 @@ let classify : (u32, bool) -> u32 =
     | 0 -> 2
     | _ -> 3
 ~~~
+
+## Uniform definitions in revision 7
+
+~~~lr
+let base := 33
+
+let double :=
+  | (x : u32) -> x + x
+
+let main :=
+  | (_ : u32) -> (
+    let result := double base;
+    write result
+  )
+~~~
+
+This program writes B. Each clause has one typed input. Comma-separated
+annotations form one product input. The compiler infers the result from
+the body and exposes it to later definitions. Calling a function before
+its result is available reports E28. Keep an explicit signature for
+recursion and forward calls. Top-level value inference currently covers
+decimal and Boolean literals. Local bindings evaluate once.
+
+~~~lr
+let user_id := new u32
+
+let post_id := new u32
+
+let uid := user_id
+
+let raw :=
+  | (user_id n : uid) -> n
+
+let main :=
+  | (_ : u32) -> write (raw (uid 65))
+~~~
+
+The program writes A. Each new declaration has its own identity. The
+alias uid shares the identity of user_id. Construction checks the exact
+representation and a wrapper pattern explicitly exposes it. Substituting
+post_id for uid at the call or passing a bare 65 fails with E11. Neither
+operation emits instructions beyond those for the representation itself.
+In other positions new remains an ordinary identifier.
+
+A name on the right of a top-level alias must denote a type. Define the
+type before the alias. The existing parenthesized sum declaration retains
+its meaning. Declare only functions in a package export list.
+
+Revision 6 compiler sources translate unchanged. Revision 7 adds forms
+that revision 6 rejected. C0 accepts this common superset for standalone
+files and supported package editions. Edition metadata does not select a
+separate legacy parser. Exact tool pins still require the named version.

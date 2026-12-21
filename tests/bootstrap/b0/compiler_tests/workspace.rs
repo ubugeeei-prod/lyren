@@ -91,7 +91,9 @@ fn scaffold_app_layout() {
     let plan = compile(PLAN);
     let request = format!("//app:main\n{root}{package}");
     assert_eq!(success(&plan, request.as_bytes()), b"app/main.lr\n");
-    assert!(!files["app/main.lr"].is_empty());
+    assert!(package.starts_with("package\tapp\ts0_7\n"));
+    assert!(files["app/main.lr"].contains("let main :=\n  | (_ : u32) ->"));
+    assert_eq!(success(&compile(files["app/main.lr"]), b""), b"Hello, demo!\n");
 }
 
 #[test]

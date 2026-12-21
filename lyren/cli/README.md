@@ -12,7 +12,7 @@ The [driver package](.config.lr) owns `//driver:pack`.
 let env.workspace.schema.(package, edition, library, binary)
 
 let bootstrap : package = (
-  edition = edition.s0_6,
+  edition = edition.s0_7,
 )
 
 let core : library = (
@@ -38,7 +38,7 @@ or package. Membership and package names must match.
 | Workspace | member | path | |
 | Workspace | tool | version | |
 | Workspace | profile | backend (backend.native, backend.darwin_arm64, backend.linux_x64, backend.b0, backend.wasm1, backend.wasip1, backend.wasip2, backend.wasip3 or backend.llvm_ir) | features (Wasm), linker (linux_x64 binaries) |
-| Package root | package | edition (edition.s0_3 through edition.s0_6) | |
+| Package root | package | edition (edition.s0_3 through edition.s0_7) | |
 | Package | binary, suite | source | deps |
 | Package | library | source | deps, exports |
 
@@ -332,7 +332,7 @@ let demo : workspace = (
 )
 
 let lr : tool = (
-  version = "s0_6",
+  version = "s0_7",
 )
 
 let cc : tool = (
@@ -348,7 +348,7 @@ let report : task = (
 Use an absolute `LR_HOME` pointing to a trusted, user-owned directory
 outside the project. The layout for the example is
 `LR_HOME/tools/cc/2.1-rc3/bin/cc` and, for an external driver,
-`LR_HOME/tools/lr/s0_6/bin/lr`. Directory names can contain spaces.
+`LR_HOME/tools/lr/s0_7/bin/lr`. Directory names can contain spaces.
 Colons and control characters in `LR_HOME` are invalid. On Unix, the
 store directories and named programs must belong to the current user
 and must not be group- or world-writable. Use real directories and
@@ -367,7 +367,7 @@ types and tool declarations in member packages fail manifest validation.
 | `lr toolchain show` | Print the nearest workspace manifest path and one tab-separated name, version and location or status per declaration. Missing and unusable tools are visible. |
 | `lr toolchain verify` | Check every pin without executing any tool. Success is silent. An unavailable pin gives a nonzero status. |
 
-The bundled compiler provides exactly `lr s0_6`. A matching local
+The bundled compiler provides exactly `lr s0_7`. A matching local
 executable takes precedence. If its version directory exists but is
 incomplete or unsafe, selection stops. With no `LR_HOME` only the bundled
 image is available. Other versions always require the exact local
@@ -428,7 +428,7 @@ bindings. Reuse an existing lr pin if present.
 
 ~~~lr
 let lr : tool = (
-  version = "s0_6",
+  version = "s0_7",
 )
 
 let custom : profile = (

@@ -21,7 +21,7 @@ from a failed command. The ordinary seed budget is too small for self-builds.
 
 ## Scope
 
-Functions have explicit signatures. Calls can be forward or recursive.
+Typed clauses infer results in declaration order. Explicit signatures allow forward and recursive calls. See [revision 7](../../../../spec/s0/#uniform-definitions-in-revision-7) for nominal wrappers, aliases and examples.
 The compiler checks u32, bool, bytes, nested products with
 scalar or nominal fields, local bindings, unsigned operations and exhaustive
 boolean and nominal matches. All arms must produce the same type. After an arrow the
@@ -35,7 +35,7 @@ for the tag and either an inline scalar or a pointer to its arena payload.
 Forward and mutual recursion are supported. [Tree traversal](../../../compiler/examples/tree.lr)
 demonstrates a shared subtree. Products are interned by their ordered
 fields (2,048 distinct shapes) and flattened into at most 62 words.
-Primitive names are reserved. Program input is limited to 59,999 source bytes,
+Primitive names are reserved. Program input is limited to 65,535 source bytes,
 19,998 nonterminal tokens, 8,192 interned names, bounded expression depth
 and 65,536 output instructions. Resource exhaustion can still trap.
 The runtime reserves 64 KiB for its frames and the rest of the seed's

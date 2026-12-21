@@ -57,6 +57,113 @@ fn core_rebuilds_twice() {
 }
 
 #[test]
+fn typed_clauses_match_legacy_function_images() {
+    let legacy = compile(
+        "let double : u32 -> u32 = | x -> x + x
+
+let main : u32 -> u32 = | _ -> write (double 33)",
+    );
+    assert_eq!(success(&legacy, b""), b"B");
+    let typed = compile(
+        "let double := | (x : u32) -> x + x
+
+let main := | (_ : u32) -> write (double 33)",
+    );
+    assert_eq!(typed, legacy);
+}
+
+#[test]
+fn typed_clauses_infer_results_from_prior_calls() {
+    let program = compile(
+        r#"let is_zero := | (x : u32) -> x == 0
+
+let empty_input := | (buf : bytes) -> is_zero (size buf)
+
+let label := | (empty : bool) -> match empty with
+  | true -> bytes "Y"
+  | false -> bytes "N"
+
+let describe := | (buf : bytes) -> label (empty_input buf)
+
+let main := | (_ : u32) -> (
+  let a = write (get (describe (bytes ""), 0));
+  write (get (describe (bytes "x"), 0))
+)"#,
+    );
+    assert_eq!(success(&program, b""), b"YN");
+}
+
+#[test]
+fn typed_clauses_pass_named_products_to_legacy_functions() {
+    let program = compile(
+        "let choice := (
+  | none
+  | some u32
+)
+
+let pick : (choice, u32) -> u32 = | (item, fallback) -> match item with
+  | none -> fallback
+  | some x -> x
+
+let select := | (pair : (choice, u32)) -> pick pair
+
+let main : u32 -> u32 = | _ -> (
+  let a = write (select (some 65, 0));
+  write (select (none, 66))
+)",
+    );
+    assert_eq!(success(&program, b""), b"AB");
+}
+
+#[test]
+fn typed_clauses_local_definition_matches_legacy_binding() {
+    let legacy = "let main : u32 -> u32 = | _ -> (let n = 33; write (n + n))";
+    let program = compile(legacy);
+    assert_eq!(success(&program, b""), b"B");
+    let local = "let main : u32 -> u32 = | _ -> (let n := 33; write (n + n))";
+    assert_eq!(compile(local), program);
+}
+
+#[test]
+fn typed_clauses_reject_wrong_argument_type() {
+    rejected(
+        b"let double := | (x : u32) -> x + x
+
+let main := | (_ : u32) -> write (double true)",
+        11,
+    );
+}
+
+#[test]
+fn typed_clauses_reject_redeclared_functions() {
+    rejected(
+        b"let double := | (x : u32) -> x + x
+
+let double := | (x : u32) -> x
+
+let main := | (_ : u32) -> double 1",
+        15,
+    );
+}
+
+#[test]
+fn typed_clauses_reject_redeclared_locals() {
+    rejected(
+        b"let main : u32 -> u32 = | _ -> (let n := 33; let n := 0; n)",
+        17,
+    );
+}
+
+#[test]
+fn typed_clauses_require_annotated_inputs_and_an_arrow() {
+    for clause in ["x -> x", "(x) -> x", "(x u32) -> x", "(x : u32) x"] {
+        let src = format!("let id := | {clause}\n\nlet main : u32 -> u32 = | _ -> id 1");
+        rejected(src.as_bytes(), 10);
+    }
+    rejected(b"let main := | _ -> 0", 10);
+}
+
+#[test]
 fn arrow_match_binds_exactly_two_arms() {
     let prefix = "let main : u32 -> u32 = | _ -> ";
     let bare = "match read 0 == 65 with | true -> match read 0 == 66 with | false -> write 1 | true -> write 2 | false -> write 3";
@@ -336,7 +443,18 @@ fn layout_keeps_top_level_spacing_and_vertical_constructors() {
         apply(src.replace('\n', "\r\n").as_bytes()),
         expected.replace('\n', "\r\n").as_bytes()
     );
-    let large = format!("let t := (| a | b)\n{}", " ".repeat(60000));
+    let double = "let double := | (x : u32) -> x + x";
+    for main in [
+        "let main := | (_ : u32) -> write (double 33)",
+        "let main := | (_ : u32) -> (let n := 33; write (double n))",
+    ] {
+        let input = format!("let t := // sum\n( // cases\n  | a | b)\n{double}\n{main}\n");
+        let expected =
+            format!("let t := // sum\n( // cases\n  | a\n  | b\n)\n\n{double}\n\n{main}\n");
+        assert_eq!(apply(input.as_bytes()), expected.as_bytes());
+        assert_eq!(apply(expected.as_bytes()), expected.as_bytes());
+    }
+    let large = format!("let t := (| a | b)\n{}", " ".repeat(65536));
     assert_eq!(apply(large.as_bytes()), large.as_bytes());
     for malformed in [
         "let t := (| a | b",
@@ -714,6 +832,10 @@ fn lint_positions_and_boundaries() {
         "L4@3:1\n"
     );
     assert_eq!(lint("let t := (| a | b)"), "L3@1:11\nL3@1:15\n");
+    let double = "let double := | (x : u32) -> x + x";
+    let main = "let main := | (_ : u32) -> (let n := 33; write (double n))";
+    assert_eq!(lint(&format!("{double}\n\n{main}")), "");
+    assert_eq!(lint(&format!("{double}\n{main}")), "L4@2:1\n");
     assert_eq!(
         lint("let f = match x with | a -> 1 | b -> 0"),
         "L3@1:22\nL3@1:31\n"
@@ -914,3 +1036,60 @@ fn guarded_literals_fall_through_without_repeating_effects() {
 
 mod plectra;
 mod fold;
+
+#[test]
+fn fresh_types_erase_but_preserve_identity() {
+    let typed = r#"let user_id := new u32
+
+let post_id := new u32
+
+let uid := user_id
+
+let raw :=
+  | (user_id n : uid) -> n
+
+let main :=
+  | (_ : u32) -> write (raw (uid 65))"#;
+    let plain = "let raw := | (n : u32) -> n\n\nlet main := | (_ : u32) -> write (raw 65)";
+    let image = compile(typed);
+    assert_eq!(image, compile(plain));
+    assert_eq!(success(&image, b""), b"A");
+    for bad in [
+        typed.replace("uid 65", "post_id 65"),
+        typed.replace("uid 65", "65"),
+        typed.replace("uid 65", "uid true"),
+        typed.replace("user_id n", "post_id n"),
+        typed.replace("raw (uid 65)", "uid 65"),
+    ] {
+        rejected(bad.as_bytes(), 11);
+    }
+}
+
+#[test]
+fn new_is_contextual_and_keeps_product_width() {
+    let program = compile(r#"let payload := new (bytes, u32)
+
+let show :=
+  | (payload (s, new) : payload) -> write (get (s, new))
+
+let main :=
+  | (_ : u32) -> show (payload (bytes "AB", 1))"#);
+    assert_eq!(success(&program, b""), b"B");
+}
+
+#[test]
+fn inferred_constants_and_recursion_boundary() {
+    let source = "let n := 65\nlet flag := true\nlet main := | (_ : u32) -> match flag with | true -> write n | false -> 0";
+    assert_eq!(success(&compile(source), b""), b"A");
+    rejected(b"let main := | (x : u32) -> main x", 28);
+    rejected(b"let main := | (x : u32) -> f x\nlet f := | (x : u32) -> x", 28);
+}
+
+#[test]
+fn source_limit_keeps_the_last_terminator_out_of_registers() {
+    let mut src = "let main := | (_ : u32) -> write 65".to_owned();
+    src.push_str(&" ".repeat(65_535 - src.len()));
+    assert_eq!(success(&compile(&src), b""), b"A");
+    src.push(' ');
+    rejected(src.as_bytes(), 1);
+}

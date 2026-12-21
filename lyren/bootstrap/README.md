@@ -1,7 +1,7 @@
 # Self-hosting C0
 
 On Linux x86-64 the checked-in images support two builds. Both compile
-the subset of [S0 revision 6](../../spec/s0/) that C0 uses to write itself.
+the subset of [S0 revision 7](../../spec/s0/) that C0 uses to write itself.
 
 1. **Rebuild the compiler image.** The [B0 seed](b0/) interprets
    [compiler.b0](c0/core/compiler.b0). Feed it the [C0 core](c0/core/)
