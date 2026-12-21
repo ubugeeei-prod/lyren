@@ -230,8 +230,13 @@ On each page with controls, 設計草案で操作する opens the same page in
 the interactive draft. External references still need a connection.
 
 Build from the table of contents sources through `pages/links.lr`.
-Append `pages/markup.lr`, `pages/section.lr` and `pages/static.lr`, then
-apply the document source filter and compile and link natively.
+Append these files in order, then apply the document source filter
+and compile and link natively.
+
+1. `pages/markup.lr` and `pages/section.lr`
+2. `docs/book/chapters/references.lr` from the repository root
+3. `pages/bibliography.lr` and `pages/static.lr`
+
 Pass the trusted draft on stdin. Write to a temporary file and keep it
 as `static.html` only on success. Later failures can leave earlier pages
 in the stream.
@@ -246,6 +251,14 @@ The native test rebuilds the table of contents from the generated pages
 and compares it byte for byte with the one from the original. It also
 checks every local destination in the emitted book. Keep both editions
 until the interactive features have migrated.
+
+Pages 202 through 208 come from 70 numbered citations in Lyren.
+Supply a plain text label, a host and a path without a leading slash.
+The layout adds HTTPS and prints the same address below each label.
+Keep separate anchors when several numbers cite the same work.
+During migration the reader compares each generated section byte for
+byte with the draft before emitting it. A mismatch stops the build.
+This check needs no network and does not establish that a URL is live.
 
 For chapter 19, the test builds the rule index from `spec/index.json`
 and compares all 269 destinations with the anchors and visible rule IDs
