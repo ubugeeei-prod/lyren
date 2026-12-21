@@ -1,0 +1,111 @@
+// lint: width=88
+// Reserve one extra byte for EOF. Only look past a nonzero prefix.
+let source_limit := 16384
+
+let write_bytes :=
+  | (s : bytes) (i : u32) : u32 -> match i == (size s) with
+    | true  -> 0
+    | false -> (
+      let _ := write (get (s, i));
+      write_bytes s (i + 1)
+    )
+
+let emit :=
+  | (s : bytes) : u32 -> write_bytes s 0
+  | (n : u32)   : u32 -> (
+    let _ := match n < 10 with
+      | true  -> 0
+      | false -> emit (n / 10);
+    write (48 + (n % 10))
+  )
+
+// Like C0, fail with a diagnostic and a byte trap before publishing code.
+let reject :=
+  | (at : u32) (reason : bytes) -> (
+    let _ := emit "IDL@";
+    let _ := emit at;
+    let _ := emit ": ";
+    let _ := emit reason;
+    let _ := write 10;
+    write 256
+  )
+
+let space :=
+  | 9  -> true
+  | 10 -> true
+  | 13 -> true
+  | 32 -> true
+  | _  -> false
+
+let read_source :=
+  | (s : bytes) (i : u32) : u32 -> (
+    let x := read 0;
+    match x with
+      | 4294967295               -> put (s, i, 0)
+      | _ when i == source_limit -> reject i "input exceeds 16384 bytes"
+      | _                        -> (
+        let _ := match true with
+          | _ when (x - 32) < 95 -> put (s, i, x)
+          | _ when space x       -> put (s, i, x)
+          | _                    -> reject i "invalid source byte";
+        read_source s (i + 1)
+      )
+  )
+
+let line_end :=
+  | (s : bytes) (i : u32) : u32 -> match get (s, i) with
+    | 0  -> i
+    | 10 -> i + 1
+    | 13 -> i + 1
+    | _  -> line_end s (i + 1)
+
+let comment_end :=
+  | (s : bytes) (start i : u32) : u32 -> match get (s, i) with
+    | 0                              -> reject start "unterminated block comment"
+    | 42 when (get (s, i + 1)) == 47 -> i + 2
+    | _                              -> comment_end s start (i + 1)
+
+let skip :=
+  | (s : bytes) (i : u32) : u32 -> match get (s, i) with
+    | _ when space (get (s, i))      -> skip s (i + 1)
+    | 47 when (get (s, i + 1)) == 47 -> skip s (line_end s (i + 2))
+    | 47 when (get (s, i + 1)) == 42 -> skip s (comment_end s i (i + 2))
+    | _                              -> i
+
+// A prefix such as "interface" in "interfaceElement" is never a token.
+let word_boundary :=
+  | 45 -> false
+  | 95 -> false
+  | x  -> (match true with
+    | _ when (x - 65) < 26 -> false
+    | _ when (x - 97) < 26 -> false
+    | _                    -> 9 < (x - 48)
+  )
+
+// Advance only over a recognized keyword or name. Its spelling determines
+// the length, so the grammar does not need a separate table of byte counts.
+let after_word :=
+  | (s : bytes) (i : u32) : u32 -> match word_boundary (get (s, i)) with
+    | true  -> skip s i
+    | false -> after_word s (i + 1)
+
+let spelled :=
+  | (s word : bytes) (at i : u32) : bool -> match i == (size word) with
+    | true  -> word_boundary (get (s, at + i))
+    | false -> match (get (s, at + i)) == (get (word, i)) with
+      | true  -> spelled s word at (i + 1)
+      | false -> false
+
+let token :=
+  | (s : bytes) (at : u32) (word : bytes) -> spelled s word at 0
+
+let expect_word :=
+  | (s : bytes) (at : u32) (word reason : bytes) -> match token s at word with
+    | true  -> skip s (at + (size word))
+    | false -> reject at reason
+
+let expect_byte :=
+  | (s : bytes) (at byte : u32) (reason : bytes) ->
+    match (get (s, at)) == byte with
+      | true  -> skip s (at + 1)
+      | false -> reject at reason

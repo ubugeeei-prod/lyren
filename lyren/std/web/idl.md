@@ -1,0 +1,131 @@
+# Web IDL bindings for a small DOM client
+
+Concatenate `idl_scan.lr`, `idl_read.lr`, `idl_emit.lr`, then `idl.lr`.
+Insert one extra LF between files to separate top-level declarations.
+Compile once with standalone C0. The executable reads one ASCII Web IDL
+unit from stdin (up to 16,384 bytes). On success it writes a Lyren source
+fragment to stdout and exits 0. On rejection it writes only
+`IDL@<zero-based byte offset>: <reason>` and LF to stdout and traps
+(status 1). Discard stdout on any failure. No member is emitted until the
+entire unit passes. No arguments, filesystem, JavaScript or Node required.
+
+~~~webidl
+partial interface Document {
+  Element? getElementById(DOMString id);
+};
+partial interface Element {
+  attribute DOMString? textContent;
+  readonly attribute unsigned long childElementCount;
+  attribute boolean hidden;
+  void remove();
+};
+~~~
+
+A unit contains one or more `interface` or `partial interface` blocks.
+Partial blocks may stand alone. Require braces, member semicolons and a
+final semicolon on every block. Spaces, tabs, LF, CR, line comments and
+non-nested block comments separate tokens. Reject duplicate primary
+interfaces, duplicate members across blocks, inheritance, extended
+attributes, overloads and any signature outside the table below.
+
+| Receiver | Member | Type or signature |
+| --- | --- | --- |
+| Document | getElementById | Element? (DOMString id) |
+| Element, Node, HTMLElement | textContent | DOMString or DOMString? |
+| Element, HTMLElement | id | DOMString |
+| Element, HTMLElement | hidden | boolean |
+| Element, HTMLElement | childElementCount | unsigned long |
+| Element, HTMLElement | remove, click, focus | undefined () or void () |
+
+This is an explicit projection for UI clients. It does not infer the DOM
+inheritance graph or check availability in a particular browser. Attributes
+may be `readonly`. Only the fixed, case-sensitive names above can cross the
+host boundary. Argument spelling is fixed to `id`. Input bytes are never
+copied into generated source. Output order follows the generator's tables,
+independent of whitespace, comments, block order or member order.
+The two spellings of a no-result operation produce identical bindings.
+
+## Consumer contract
+
+Concatenate the generated fragment, host definitions with explicit result
+types, then the application entry point. Supply only the hooks referenced
+by the fragment. The host owns handle lifetime, string conversion and
+exception handling. Handles are u32 with zero reserved for null. Wrap live
+handles in `dom_document`, `dom_element`, `dom_node` or `dom_html_element`.
+These are distinct nominal types. The caller supplies the initial document.
+
+* `dom_document_get_element_by_id (document, id)` returns `dom_lookup`,
+  either `dom_missing` or `dom_found element`.
+* `dom_element_get_text_content element` returns bytes for DOMString.
+  For DOMString? it returns `dom_string`, either `dom_null` or
+  `dom_text buffer`. An empty buffer remains distinct from null.
+* `dom_element_set_text_content (element, value)` takes the same type.
+  Readonly attributes have no setter. Other attribute suffixes are
+  `id`, `hidden` and `child_element_count`.
+* Setters and operations such as `dom_element_remove element` return
+  `dom_done` of type `dom_void`. Substitute the receiver prefix as needed.
+
+The first two host arguments are always the raw receiver handle and the
+exact Web IDL name as bytes. A setter takes the value as a third argument.
+Use `js_get_<suffix> (handle, name)` returning the indicated type and
+`js_set_<suffix> (handle, name, value)` returning u32.
+
+| Suffix | Lyren type |
+| --- | --- |
+| string | bytes |
+| nullable_string | dom_string |
+| boolean | bool |
+| unsigned_long | u32 |
+
+`js_lookup (handle, name, id)` takes a bytes id and returns a u32 handle
+or zero. `js_call_void (handle, name)` returns u32. The bindings discard
+the u32 acknowledgement of setters and void calls. A host must handle
+failures before returning. A browser backend still needs to lower these
+Lyren types to its own import ABI. Treat the generated member names as
+data. Keep the host dispatch restricted to the projected operations.
+
+The reader allocates a 16,385-byte input buffer and a 45-byte table,
+plus C0 storage for literals. Rows identify receivers and columns identify
+members. Each slot holds the checked signature and readonly flag. The
+emitter visits this table in order and has no access to source bytes.
+There is no generated-source buffer. As with other stdin filters, a
+transport failure while writing can truncate a successful translation.
+
+## Native replay
+
+Fixtures live in [tests/compiler/web/idl](../../../tests/compiler/web/idl/).
+From the repository root, pass `ui.webidl` and `reordered.webidl` separately
+through the generator. Compare both results byte for byte to
+`ui.expected.lr`. Join the fresh output, `host.lr` and `app.lr` with an
+extra LF between files. Compile the result with C0 and the native lowerer.
+The executable takes empty stdin and prints `MENTBU` followed by LF.
+For `plain.webidl`, join the result with just `plain_app.lr` and expect
+`tC!` followed by LF.
+
+In `rejections.txt` each odd line is one complete stdin without the LF.
+The next line, including LF, is the entire expected stdout with status 1.
+This checks late errors after valid declarations as well as syntax errors,
+unsafe names and unsupported features. Replace `app.lr` with the negative
+consumers named in `replay.lr` to check the generated API at compile time.
+
+For automated Linux x86-64 replay, concatenate these sources in order.
+Paths are relative to the repository root.
+
+~~~text
+lyren/compiler/backends/native/process.lr
+lyren/compiler/backends/native/host_process.lr
+lyren/cli/native/host.lr
+tests/compiler/core.lr
+tests/compiler/native/run.lr
+tests/compiler/native/elf.lr
+tests/compiler/native/bootstrap.lr
+tests/compiler/web/idl/replay.lr
+~~~
+
+Use the [native binder and linker](../../../tests/compiler/native/#build)
+on the replay unit. The generator and consumers use plain B0.
+The native test suite runs this unit after bootstrapping `c3` and `lower3`
+in its scratch directory. To repeat it there, run `replay LOWER0 DIR`
+from the repository root. The runner builds the generator, compares
+output, compiles and executes both consumers, checks the rejection cases
+and probes the size limit. Success is silent with status 0.
