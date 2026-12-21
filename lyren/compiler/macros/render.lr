@@ -1,6 +1,6 @@
 // lint: width=88
-// Render into a private buffer. The only generated syntax is a pair of
-// quotes. Neither the literal values nor template names can introduce code.
+// Render into a private buffer. Quotes or parentheses keep each expansion
+// separate from its neighbours, including an immediately following name.
 let stage :=
   | (out : bytes, at : u32, x : u32) -> match at < (size out) with
     | false -> reject (1, at)
@@ -76,16 +76,33 @@ let render_value :=
 
 // Each hole links to one parameter token. Its payload holds the current
 // argument token, populated in full before any part of this call is rendered.
+let value_token :=
+  | (b : bytes) (p : u32) -> match actual_type (word (b, p)) with
+    | 0 -> (
+      let param := word (b, p + 4);
+      word (b, param + 4)
+    )
+    | _ -> p
+
 let render_body :=
   | (out : bytes, at : u32, b : bytes, p : u32) : u32 -> (
-    let value := match word (b, p) with
-      | 146 -> p
-      | _   -> (
-        let param := word (b, p + 4);
-        word (b, param + 4)
-      );
-    let next := render_value (out, at, b, value);
+    let next := render_value (out, at, b, value_token b p);
     match word (b, p + 12) with
       | 41 -> stage (out, next, 34)
       | _  -> render_body (out, next, b, p + 24)
   )
+
+// Within a selection the test follows match. Each arm occupies exactly
+// four tokens (bar, Boolean, arrow, value) with a stride of 12 bytes.
+let render_atom :=
+  | (out : bytes, at : u32, b : bytes, p : u32) -> match word (b, p) with
+    | 129 -> (
+      let test := word (b, value_token b (p + 12));
+      let arm := match test == (word (b, p + 48)) with
+        | true  -> p + 72
+        | false -> p + 120;
+      let open := stage (out, at, 40);
+      let end := render_value (out, open, b, value_token b arm);
+      stage (out, end, 41)
+    )
+    | _ -> render_body (out, stage (out, at, 34), b, p)
