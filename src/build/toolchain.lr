@@ -1,0 +1,304 @@
+// The packed compiler image provides exactly this release.
+let bundled_version : u32 -> u32 =
+  | _ -> literal (bytes "s0_6")
+
+let availability := (
+  | bundled
+  | installed (u32, u32)
+  | missing
+  | unusable
+)
+
+let selection_mode := (
+  | show_pins
+  | verify_only
+  | activate
+)
+
+let clean_path : (bytes, u32) -> bool =
+  | (b, i) -> match get (b, i) with
+    | 0 -> true
+    | 58 -> false
+    | _ when (get (b, i)) < 32 -> false
+    | _ -> clean_path (b, i + 1)
+
+// Operation 27 checks each component without following links. A missing
+// store is fine until a workspace needs a tool outside the packed image.
+let directory : u32 -> u32 =
+  | path -> match host (27, path, 0, 0) with
+    | 0 -> 0
+    | 1 -> path
+    | _ -> fatal (0, 0, append (literal (bytes "Expected a user-owned directory without shared write access: "), path))
+
+let tool_store : u32 -> u32 =
+  | _ -> (
+    let home = host (26, literal (bytes "LR_HOME"), 0, 0);
+    match home with
+      | 0 -> 0
+      | _ -> (
+        let b = buffer home;
+        let absolute = ensure ((get (b, 0)) == 47, bytes "LR_HOME must be an absolute directory.");
+        let clean = ensure (clean_path (b, 0), bytes "Invalid PATH separator or control character in LR_HOME.");
+        match directory home with
+          | 0 -> 0
+          | _ -> directory (join (home, literal (bytes "tools")))
+      )
+  )
+
+// These components come from validated declarations or inventory names.
+// Let the non-following stat classify a link as unusable during inspection.
+let entry_path : (u32, u32) -> u32 =
+  | (dir, part) -> cat (dir, literal (bytes "/"), part)
+
+let local_release : (u32, u32) -> availability =
+  | (dir, id) -> match host (27, dir, 0, 0) with
+    | 0 -> missing
+    | 1 -> (
+      let bin = entry_path (dir, literal (bytes "bin"));
+      match host (27, bin, 0, 0) with
+        | 1 -> executable (bin, id)
+        | _ -> unusable
+    )
+    | _ -> unusable
+
+let executable : (u32, u32) -> availability =
+  | (bin, id) -> (
+    let exe = entry_path (bin, id);
+    match host (27, exe, 0, 0) with
+      | 2 -> installed (bin, exe)
+      | _ -> unusable
+  )
+
+let local_tool : (u32, u32, u32) -> availability =
+  | (store, id, release) -> match store with
+    | 0 -> missing
+    | _ -> (
+      let dir = entry_path (store, id);
+      match host (27, dir, 0, 0) with
+        | 0 -> missing
+        | 1 -> local_release (entry_path (dir, release), id)
+        | _ -> unusable
+    )
+
+let resolve_tool : (u32, u32, u32) -> availability =
+  | (store, id, release) -> (
+    let found = local_tool (store, id, release);
+    match found with
+      | missing -> bundled_tool (id, release)
+      | installed _ -> found
+      | unusable -> found
+      | bundled -> found
+  )
+
+let bundled_tool : (u32, u32) -> availability =
+  | (id, release) -> match is (id, bytes "lr") with
+    | false -> missing
+    | true -> match same (release, bundled_version 0) with
+      | true -> bundled
+      | false -> missing
+
+let tool_row : (u32, u32, u32) -> u32 =
+  | (id, release, status) -> (
+    let tab = literal (bytes "\t");
+    let row = cat (id, tab, release);
+    out (append (cat (row, tab, status), lf 0))
+  )
+
+let describe_tool : (u32, u32, availability) -> u32 =
+  | (id, release, found) -> match found with
+    | bundled -> tool_row (id, release, literal (bytes "bundled"))
+    | installed (_, exe) -> tool_row (id, release, exe)
+    | missing -> tool_row (id, release, literal (bytes "missing"))
+    | unusable -> tool_row (id, release, literal (bytes "unusable"))
+
+let unavailable : (bytes, u32, u32) -> u32 =
+  | (reason, id, release) -> (
+    let prefix = cat (literal reason, id, literal (bytes " "));
+    let path = cat (literal (bytes " at LR_HOME/tools/"), id, literal (bytes "/"));
+    let suffix = cat (release, literal (bytes "/bin/"), id);
+    fatal (0, 0, cat (prefix, release, append (path, suffix)))
+  )
+
+// Bind bare argv[0] to the exact executable as well as extending PATH.
+// This keeps an unrelated bin directory from shadowing another pin.
+let bind_tool : (u32, availability, (u32, u32)) -> (u32, u32) =
+  | (id, found, (prefix, driver)) -> match found with
+    | installed (bin, exe) -> (
+      let bound = host (32, id, exe, 0);
+      let next = match is (id, bytes "lr") with
+        | true -> exe
+        | false -> driver;
+      (add_bin (prefix, bin), next)
+    )
+    | bundled -> (
+      let bound = host (32, id, host (33, 0, 0, 0), 0);
+      (prefix, driver)
+    )
+    | missing -> (prefix, driver)
+    | unusable -> (prefix, driver)
+
+let select_one : (selection_mode, u32, u32, availability, (u32, u32)) -> (u32, u32) =
+  | (mode, id, release, found, state) -> (
+    let checked = match mode with
+      | show_pins -> describe_tool (id, release, found)
+      | verify_only -> require_tool (id, release, found)
+      | activate -> require_tool (id, release, found);
+    match mode with
+      | activate -> bind_tool (id, found, state)
+      | show_pins -> state
+      | verify_only -> state
+  )
+
+let require_tool : (u32, u32, availability) -> u32 =
+  | (id, release, found) -> match found with
+    | missing -> unavailable (bytes "Missing pinned tool ", id, release)
+    | unusable -> unavailable (bytes "Unusable pinned tool ", id, release)
+    | installed _ -> 0
+    | bundled -> 0
+
+let add_bin : (u32, u32) -> u32 =
+  | (prefix, bin) -> match true with
+    | _ when prefix == 0 -> bin
+    | _ when (length bin) == 0 -> prefix
+    | _ -> cat (prefix, literal (bytes ":"), bin)
+
+// Keep the inherited search path after all selected directories. Re-entry
+// through a pinned lr must not prepend the same directories twice.
+let child_path : u32 -> u32 =
+  | prefix -> match prefix with
+    | 0 -> 0
+    | _ -> (
+      let key = literal (bytes "PATH");
+      let old = host (26, key, 0, 0);
+      let n = length prefix;
+      let start = clipped (old, n);
+      match true with
+        | _ when same (prefix, old) -> 0
+        | _ when same (prefix, start) -> match host (22, old, n, 0) with
+          | 58 -> 0
+          | _ -> host (29, key, add_bin (prefix, old), 0)
+        | _ -> host (29, key, add_bin (prefix, old), 0)
+    )
+
+let launch : (u32, u32) -> u32 =
+  | (prefix, driver) -> (
+    let prepared = child_path prefix;
+    match driver with
+      | 0 -> 0
+      | _ when (host (28, driver, 0, 0)) == 1 -> 0
+      | _ -> host (30, driver, 0, 0)
+  )
+
+// pins.lr emits only validated tool, name, version rows in source order.
+// Do not change the child environment or delegate until every pin passes.
+let select_tools : (bytes, u32, u32, u32, selection_mode, (u32, u32)) -> u32 =
+  | (b, rows, i, store, mode, state) -> match get (b, i) with
+    | 0 -> match mode with
+      | activate -> launch state
+      | show_pins -> 0
+      | verify_only -> 0
+    | _ -> (
+      let first = (stop (b, i)) + 1;
+      let id = column (b, rows, first);
+      let release = column (b, rows, (stop (b, first)) + 1);
+      let found = resolve_tool (store, id, release);
+      let next = select_one (mode, id, release, found, state);
+      select_tools (b, rows, (line_end (b, i)) + 1, store, mode, next)
+    )
+
+let workspace_tools : (u32, u32, selection_mode) -> u32 =
+  | (dir, source, mode) -> (
+    let path = config_path dir;
+    let rows = analyze (bytes "pins", path, source);
+    let shown = match mode with
+      | show_pins -> out (append (path, lf 0))
+      | activate -> 0
+      | verify_only -> 0;
+    match length rows with
+      | 0 -> 0
+      | _ -> select_tools (buffer rows, rows, 0, tool_store 0, mode, (0, 0))
+  )
+
+// Inventory is independent of the current workspace. Ignore unrelated
+// directory entries and only report executable, addressable releases.
+let release_name : (bytes, u32, bool) -> bool =
+  | (b, i, first) -> (
+    let c = get (b, i);
+    match true with
+      | _ when (c - 48) < 10 -> release_name (b, i + 1, false)
+      | _ when (c - 97) < 26 -> release_name (b, i + 1, false)
+      | _ when first -> false
+      | _ when c == 10 -> true
+      | _ when c == 46 -> release_name (b, i + 1, true)
+      | _ when c == 45 -> release_name (b, i + 1, true)
+      | _ when c == 95 -> release_name (b, i + 1, true)
+      | _ -> false
+  )
+
+let list_releases : (bytes, u32, u32, u32, u32) -> u32 =
+  | (b, data, i, dir, id) -> match get (b, i) with
+    | 0 -> 0
+    | _ -> (
+      let end = line_end (b, i);
+      let shown = match release_name (b, i, true) with
+        | false -> 0
+        | true -> (
+          let release = slice (data, i, end);
+          let found = local_release (entry_path (dir, release), id);
+          match found with
+            | installed (_, exe) -> tool_row (id, release, exe)
+            | missing -> 0
+            | unusable -> 0
+            | bundled -> 0
+        );
+      list_releases (b, data, end + 1, dir, id)
+    )
+
+let list_tool : (u32, u32) -> u32 =
+  | (store, id) -> (
+    let dir = entry_path (store, id);
+    match host (27, dir, 0, 0) with
+      | 1 -> (
+        let data = host (31, dir, 0, 0);
+        list_releases (buffer data, data, 0, dir, id)
+      )
+      | _ -> 0
+  )
+
+let list_store : (bytes, u32, u32, u32) -> u32 =
+  | (b, data, i, store) -> match get (b, i) with
+    | 0 -> 0
+    | _ -> (
+      let end = line_end (b, i);
+      let id = slice (data, i, end);
+      let digit = ((get (b, i)) - 48) < 10;
+      let shown = match true with
+        | _ when digit -> 0
+        | _ when name_chars (buffer id, 0) -> list_tool (store, id)
+        | _ -> 0;
+      list_store (b, data, end + 1, store)
+    )
+
+let inventory : u32 -> u32 =
+  | store -> (
+    let driver = describe_tool (literal (bytes "lr"), bundled_version 0, bundled);
+    match store with
+      | 0 -> 0
+      | _ -> (
+        let data = host (31, store, 0, 0);
+        list_store (buffer data, data, 0, store)
+      )
+  )
+
+let inspect_workspace : selection_mode -> u32 =
+  | mode -> (
+    let dir = root (cwd 0);
+    workspace_tools (dir, file (config_path dir), mode)
+  )
+
+let toolchain : u32 -> u32 =
+  | action -> match true with
+    | _ when is (action, bytes "list") -> inventory (tool_store 0)
+    | _ when is (action, bytes "show") -> inspect_workspace show_pins
+    | _ when is (action, bytes "verify") -> inspect_workspace verify_only
+    | _ -> fail (bytes "Expected lr toolchain show, list or verify.")

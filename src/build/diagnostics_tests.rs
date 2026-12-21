@@ -112,3 +112,40 @@ fn program_output_and_help_stay_on_stdout() {
     assert_eq!(msg.lines().count(), 1);
     assert!(msg.contains(r#""code":"CLI""#));
 }
+
+#[test]
+fn tools_are_explicit_workspace_pins_and_stay_out_of_the_package_graph() {
+    let root = "let env.workspace.schema.(workspace, tool)\n\nlet demo : workspace = (extension = \"lr\", repository = \"demo/test\",)\n";
+    let src = format!("{root}\nlet lr : tool = (version = \"s0_6\",)\n\nlet cc : tool = (version = \"1.2-rc3\",)\n");
+    let pins = program("pins").unwrap();
+    assert_eq!(
+        run(pins, src.as_bytes()).unwrap(),
+        b"tool\tlr\ts0_6\ntool\tcc\t1.2-rc3\n"
+    );
+    assert_eq!(records(&src).unwrap(), records(root).unwrap());
+    for (bad, code) in [
+        (src.replace(", tool)", ")"), "C9"),
+        (src.replace("let cc", "let lr"), "C6"),
+        (src.replace("version = \"s0_6\",", ""), "C7"),
+        (src.replace("version", "path"), "C4"),
+        (src.replace("\"s0_6\"", "s0_6"), "C5"),
+        (
+            src.replace("workspace, tool", "package, edition, tool")
+                .replace(
+                    "workspace = (extension = \"lr\", repository = \"demo/test\",)",
+                    "package = (edition = edition.s0_6,)",
+                ),
+            "C3",
+        ),
+    ] {
+        let error = run(pins, bad.as_bytes()).unwrap_err().to_string();
+        assert!(error.contains(code), "{error} for {bad}");
+    }
+    for invalid in [
+        "", ".", "..", "../bin", "a/b", "a:b", "_a", "v1.", "1--2", "A", "*", "$HOME",
+    ] {
+        let bad = src.replace("s0_6", invalid);
+        let error = run(pins, bad.as_bytes()).unwrap_err().to_string();
+        assert!(error.contains("C5@"), "{error} for {bad}");
+    }
+}

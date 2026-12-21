@@ -31,6 +31,7 @@ or package. Membership and package names must match.
 | --- | --- | --- | --- |
 | Root | workspace | extension, repository | |
 | Workspace | member | path | |
+| Workspace | tool | version | |
 | Workspace | profile | backend (backend.b0, backend.linux_x64, backend.wasm1, backend.wasip1, backend.wasip2, backend.wasip3 or backend.llvm_ir) | |
 | Package root | package | edition (edition.s0_3 through edition.s0_6) | |
 | Package | library, binary | source | deps |
@@ -166,6 +167,94 @@ export. The llvm_ir profile emits textual IR without invoking LLVM.
 Run lr new demo to create a new project, or lr init demo in an existing
 directory. Neither command replaces existing project files. Enter the
 project directory and run lr run check to exercise its example and tests.
+
+## Local toolchains
+
+Import `tool` explicitly in the workspace root. Each binding names a
+program and pins one exact version. Package editions remain independent.
+
+~~~lr
+let env.workspace.schema.(workspace, tool, task, action)
+
+let demo : workspace = (
+  extension = "lr",
+  repository = "local/demo",
+)
+
+let lr : tool = (
+  version = "s0_6",
+)
+
+let cc : tool = (
+  version = "2.1-rc3",
+)
+
+let report : task = (
+  action = action.exec,
+  argv = ["cc", "--version"],
+)
+~~~
+
+Use an absolute `LR_HOME` pointing to a trusted, user-owned directory
+outside the project. The layout for the example is
+`LR_HOME/tools/cc/2.1-rc3/bin/cc` and, for an external driver,
+`LR_HOME/tools/lr/s0_6/bin/lr`. Directory names can contain spaces.
+Colons and control characters in `LR_HOME` are invalid. On Unix, the
+store directories and named programs must belong to the current user
+and must not be group- or world-writable. Use real directories and
+nonempty, executable regular files. Symlinks in the store are refused.
+Trust the entire contents of each selected bin directory.
+
+Use lowercase ASCII letters and digits in a version, with single dots,
+hyphens or underscores between nonempty parts. An empty value, a path,
+a range or a wildcard is invalid. No tag is expanded. A tool name is a
+manifest identifier. Duplicate names, missing fields, undeclared schema
+types and tool declarations in member packages fail manifest validation.
+
+| Command | Behavior |
+| --- | --- |
+| `lr toolchain list` | List the bundled image and usable local executables in name and version order, even outside a workspace. |
+| `lr toolchain show` | Print the nearest workspace manifest path and one tab-separated name, version and location or status per declaration. Missing and unusable tools are visible. |
+| `lr toolchain verify` | Check every pin without executing any tool. Success is silent. An unavailable pin gives a nonzero status. |
+
+The bundled compiler provides exactly `lr s0_6`. A matching local
+executable takes precedence. If its version directory exists but is
+incomplete or unsafe, selection stops. With no `LR_HOME` only the bundled
+image is available. Other versions always require the exact local
+executable. An unpinned workspace keeps its current driver and PATH.
+Verification checks the layout and file permissions. It cannot attest to
+the contents of a local executable or guarantee that the OS can run it.
+
+Run `lr run report` from the example workspace or a subdirectory.
+Each invocation discovers the nearest enclosing workspace, walking past
+package manifests. Selection runs before `tasks`, `run` (including dry
+runs), `build`, workspace `test`, workspace `lint` and `pkg`. A missing
+pin stops the command before any task, build or lockfile write. A selected
+external lr receives the original arguments, working directory, streams
+and child PATH. Its exit status is preserved. File-only commands,
+help and toolchain inspection remain available for troubleshooting.
+
+Selected bin directories precede the inherited PATH in declaration order
+for task and adapter processes. Bare program names that match a binding
+use the selected executable directly, including the bundled lr. Explicit
+paths remain explicit. Arguments are passed literally. There are no
+downloads, shell hooks, implicit project scripts or changes to the parent
+shell. Changing directories alone executes nothing. Only the next lr
+invocation reads the new workspace.
+
+### Replay on Darwin
+
+After building the packed lr above, use the same image archive and binary
+for both test runs. The second run uses a native probe in temporary
+workspaces to exercise PATH selection and delegation.
+
+~~~
+LR_IMAGES=/tmp/lr.images rustc --edition=2021 -O --cfg lr_packed --test src/build/lr.rs -o /tmp/lr-tests
+/tmp/lr-tests
+rustc --edition=2021 -O src/build/tests/tool_probe.rs -o /tmp/lr-probe
+LR_BIN=/tmp/lr LR_PROBE=/tmp/lr-probe rustc --edition=2021 -O --test src/build/tests/toolchain.rs -o /tmp/toolchain-tests
+/tmp/toolchain-tests
+~~~
 
 ## WebAssembly profiles
 

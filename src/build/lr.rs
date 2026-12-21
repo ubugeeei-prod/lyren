@@ -4,6 +4,7 @@ mod image;
 mod lsp;
 #[path = "../bootstrap/b0/machine.rs"]
 mod machine;
+mod process;
 
 use std::{
     env, fs,
@@ -122,6 +123,8 @@ const CLI: &str = concat!(
     "\n",
     include_str!("packages.lr"),
     "\n",
+    include_str!("toolchain.lr"),
+    "\n",
     include_str!("cli.lr")
 );
 const UNITS: &[(&str, &str)] = &[
@@ -137,6 +140,16 @@ const UNITS: &[(&str, &str)] = &[
     ("lsp_server", lsp::SERVER),
     ("lsp_render", lsp::RENDER),
     ("config", CONFIG),
+    (
+        "pins",
+        concat!(
+            include_str!("manifest.lr"),
+            "\n",
+            include_str!("config.lr"),
+            "\n",
+            include_str!("pins.lr")
+        ),
+    ),
     ("tasks", TASKS),
     ("build", DRIVER),
     ("check", CHECK),
@@ -300,10 +313,40 @@ fn unpack(dir: &Path, entries: &[u8], new: bool) -> Result<()> {
     Ok(())
 }
 
+// Non-following stat. Distinguish absence, owned directories, owned
+// executables and all other entries (including symbolic links).
+fn file_kind(path: &Path) -> Result<u32> {
+    let meta = match fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(0),
+        Err(e) => return Err(format!("{}: {e}", path.display()).into()),
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        extern "C" {
+            fn geteuid() -> u32;
+        }
+        // SAFETY: geteuid takes no arguments and has no preconditions.
+        if meta.uid() != unsafe { geteuid() } || meta.mode() & 0o022 != 0 {
+            return Ok(3);
+        }
+        if meta.is_dir() {
+            return Ok(1);
+        }
+        if meta.is_file() && meta.len() != 0 && meta.mode() & 0o100 != 0 {
+            return Ok(2);
+        }
+    }
+    Ok(3)
+}
+
 // Only the embedded CLI uses the host channel. Compiled user programs
 // run with ordinary byte input/output and no access to these primitives.
 #[derive(Default)]
 struct Host {
+    child_env: std::collections::BTreeMap<String, String>,
+    executables: std::collections::BTreeMap<String, String>,
     #[cfg(any(lr_resources, lr_wasi_tests))]
     captured: Option<std::process::Output>,
     buffers: Vec<Vec<u8>>,
@@ -313,6 +356,13 @@ struct Host {
     reported: bool,
 }
 impl Host {
+    fn command(&self, argv: &str) -> Result<Command> {
+        let mut args = argv.split('\t');
+        let name = args.next().ok_or("empty argv")?;
+        let exe = self.executables.get(name).map_or(name, String::as_str);
+        process::command(exe, args, &self.child_env)
+    }
+
     fn exchange(&mut self, packet: &[u8]) -> Result<u32> {
         if packet[0] == 0 {
             return Ok(self.keep(packet[1..].to_vec()));
@@ -373,12 +423,12 @@ impl Host {
             },
             11 => get(x)?.get(y..z).ok_or("invalid slice")?.to_vec(),
             12 => {
-                let mut args = text(y)?.split('\t');
-                let exe = args.next().ok_or("empty argv")?;
-                let status = Command::new(exe)
-                    .args(args)
+                let mut command = self.command(text(y)?)?;
+                let exe = command.get_program().to_string_lossy().into_owned();
+                let status = command
                     .current_dir(path(x)?)
-                    .status()?;
+                    .status()
+                    .map_err(|e| format!("{exe}: {e}"))?;
                 if !status.success() {
                     return Err(format!("{exe} failed ({status})").into());
                 }
@@ -409,11 +459,10 @@ impl Host {
             }
             24 => {
                 use std::process::Stdio;
-                let mut args = text(y)?.split("\t");
-                let exe = args.next().ok_or("empty filter")?;
+                let mut command = self.command(text(y)?)?;
+                let exe = command.get_program().to_string_lossy().into_owned();
                 let input = get(z)?;
-                let mut child = Command::new(exe)
-                    .args(args)
+                let mut child = command
                     .current_dir(path(x)?)
                     .stdin(Stdio::piped())
                     .stdout(Stdio::piped())
@@ -445,6 +494,45 @@ impl Host {
                 self.reported = true;
                 return Ok(0);
             }
+            26 => match env::var(text(x)?) {
+                Ok(value) => value.into_bytes(),
+                Err(env::VarError::NotPresent) => return Ok(0),
+                Err(e) => return Err(e.into()),
+            },
+            27 => return file_kind(path(x)?),
+            28 => {
+                return Ok((path(x)?.canonicalize()? == env::current_exe()?.canonicalize()?) as u32)
+            }
+            29 => {
+                self.child_env.insert(text(x)?.into(), text(y)?.into());
+                return Ok(0);
+            }
+            30 => {
+                let mut command = process::command(text(x)?, env::args().skip(1), &self.child_env)?;
+                #[cfg(unix)]
+                {
+                    use std::os::unix::process::CommandExt;
+                    return Err(format!("{}: {}", text(x)?, command.exec()).into());
+                }
+                #[cfg(not(unix))]
+                std::process::exit(command.status()?.code().unwrap_or(1));
+            }
+            31 => {
+                let mut names = Vec::new();
+                for entry in fs::read_dir(path(x)?)? {
+                    let name = entry?.file_name();
+                    if let Some(s) = name.to_str().filter(|s| !s.contains('\n')) {
+                        names.push(format!("{s}\n"));
+                    }
+                }
+                names.sort_unstable();
+                names.concat().into_bytes()
+            }
+            32 => {
+                self.executables.insert(text(x)?.into(), text(y)?.into());
+                return Ok(0);
+            }
+            33 => env::current_exe()?.into_os_string().into_encoded_bytes(),
             #[cfg(any(lr_resources, lr_wasi_tests))]
             40 => {
                 let output = resources::capture(text(x)?, text(y)?, text(z)?)?;

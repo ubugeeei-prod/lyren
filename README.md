@@ -14,6 +14,7 @@ Lyren aims to bring low-latency systems programming, functional programming, and
 ## What works today
 
 [.config.lr](.config.lr) declares the workspace. See the [build guide](src/build/) for package configuration and target labels.
+Run `lr toolchain show` to inspect the [local tool versions](src/build/README.md#local-toolchains) selected for this directory.
 
 | Component | Current scope |
 | --- | --- |
