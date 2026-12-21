@@ -66,7 +66,7 @@ The initial 17-page memory holds 1 MiB of user bytes followed by
 two stacks of 4,096 words. WASI commands permit growth up to 32 pages for the component adapter. B0 access remains bounded to the first MiB. The budget is five billion B0 instructions.
 Host I/O wait time is outside the budget.
 
-The [Wasm tests](../../../../tests/compiler/wasm_tests.rs) under `compiler_tests::wasm` exercise binary
+The [Wasm tests](../../../../tests/compiler/wasm/) exercise binary
 framing, LEB boundaries, the Preview 1 bindings, the signed address bound and pre-emission
 rejection. Include ignored tests to cover the maximum table size.
 For an engine-level check, use the [C0 core](../../../bootstrap/c0/core/) files.
