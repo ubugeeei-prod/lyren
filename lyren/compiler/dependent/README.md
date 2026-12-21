@@ -26,9 +26,11 @@ in this order. Each file shares the same arena.
 3. [substitution.lr](substitution.lr) instantiates binders, reduces applications
    and checks conversion. Substitution keys are neutral identities. Opening a
    binder creates a fresh identity even for repeated partial applications.
-4. [check.lr](check.lr) selects clauses, checks arguments and declarations
-   and records the first mismatch.
-5. [facts.lr](facts.lr) iterates checked occurrences and prints normal forms.
+4. [kernel.lr](kernel.lr) derives types from closed normal values under
+   their own binders. It shares substitution and conversion with the checker.
+5. [check.lr](check.lr) selects clauses, checks arguments and declarations,
+   then submits every definition to the kernel, including both overload arms.
+6. [facts.lr](facts.lr) iterates checked occurrences and prints normal forms.
 
 Append [main.lr](main.lr) for the standalone checker. For
 [specialization](specialize.md), append `specialize.lr` and `specialize_main.lr`.
@@ -37,8 +39,9 @@ and `render.lr` or `overload_tests.lr` after it.
 
 The checker accepts a source fragment without an entry point. It checks all
 declarations in order and never runs the input. Success is silent. On the
-first error the standalone entry writes `E<code>@<offset>\n` and calls `write 256` to trap.
-Offsets count bytes from zero in the original input. The CLI renders the diagnostic with a source location on stderr.
+first error the standalone entry writes `E<code>@<offset>\n` and calls
+`write 256` to trap. Offsets count bytes from zero in the original input.
+The CLI renders the diagnostic with a source location on stderr.
 Add `--ai` before `check` for one JSON object per diagnostic.
 
 ## Selecting a grammar
@@ -148,13 +151,23 @@ Only input types participate. The result is checked after selection.
 Syntax tag 27 groups one or two clauses. A checked set pairs a value
 (tag 28, two checked entries) with its type (tag 29, two signatures and
 the number of shared inputs remaining). On a parsed name, the second
-field holds the type. The third holds the name hash on a declaration and the normal value on a
-use. The global table keeps both alternatives. A selected occurrence
-keeps the full ordinary function and its signature. Application uses
-`apply` and `instance` as usual. Specialization can consume the resulting
-normal term without inspecting an overload set or generating a type test.
+field holds the type. The third holds the name hash on a declaration and
+the normal value on a use. The global table keeps both alternatives.
+A selected occurrence keeps the full ordinary function and its signature.
+Application uses `apply` and `instance` as usual.
+Specialization can consume the resulting normal term without inspecting
+an overload set or generating a type test.
 
 ## Diagnostics and tests
+
+Rechecking begins only after source checks succeed. The kernel checks the
+signature and derives the value's type without looking up source names.
+It uses the remaining arena as scratch and releases those records before
+the editor or specializer reads the result. Invalid evidence reports E38
+at the definition name. Exhausting the arena or depth budget reports E39.
+Either failure suppresses all occurrences and generated code. See the
+[mutation tests](../../../tests/compiler/evidence/#rechecking-closed-evidence)
+for the limits of this check.
 
 | Code | Meaning |
 | --- | --- |
