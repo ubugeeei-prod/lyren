@@ -336,6 +336,29 @@ let run_suite :=
     out (must_run (cat (runner, literal "\t", tools), 0, 0))
   )
 
+// Change just the directive after a warm build. A restricted name must
+// invalidate the successful result, including through an explicit alias.
+let source_exports :=
+  | (driver : u32, work : u32) -> (
+    let dir := under (work, "source-exports");
+    let _ := system_call ("cp\t-R\tlyren/cli/tests/packages\t", dir);
+    let path := under (dir, "shared/.config.lr");
+    let source := under (dir, "shared/facade.lr");
+    let manifest := replace_text (file path, "  exports = [value = answer],\n", "");
+    let local := replace_text (manifest, "  exports = [result = value, identity],", "");
+    let _ := save (path, local);
+    let result := literal "let result :=\n  | (_ : u32) -> 42\n";
+    let _ := save (source, append (literal "#pub\n", result));
+    let args := "run\tcheck";
+    let _ := assert_cli (driver, dir, args, 0, "A");
+    let _ := expect_text (assert_cli (driver, dir, args, 0, "A"), "Reused");
+    let _ := save (source, append (literal "#pub package\n", result));
+    let _ := expect_text (assert_cli (driver, dir, args, 1, ""), "E26");
+    let alias := replace_text (local, "  deps = [constant],", "  exports = [result],");
+    let _ := save (path, alias);
+    expect_text (assert_cli (driver, dir, args, 1, ""), "E26")
+  )
+
 let main : u32 -> u32 =
   | _ -> (
     let _ = initialize_driver 0;
@@ -356,6 +379,8 @@ let main : u32 -> u32 =
     let _ = system_call ("cp\t-R\tlyren/cli/tests/packages\t", dir);
     let _ = smoke_driver (driver, dir);
     let _ = export_suite tools;
+    let _ := visibility_suite tools;
+    let _ := source_exports (driver, work);
     let _ = pin_suite tools;
     let _ = cache_suite (driver, dir, tools);
     let _ = lint_cache (driver, dir);

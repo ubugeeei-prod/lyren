@@ -198,7 +198,7 @@ The fmt command prints formatted text to standard output.
 The packed executable carries precompiled tool images. Rebuild the archive
 when editing the tools. Each profile writes under .work/PROFILE. The local
 cache compares the plan, emitter, source and output contents before reuse.
-For plans with exports or package boundaries it also includes the interface
+For workspace builds it also includes the interface
 linker and its complete input, with metadata and a byte count per source.
 The task runner keeps the validated plans for one invocation. It reads
 sources and outputs when each action runs, including after an exec task.
