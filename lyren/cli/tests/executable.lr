@@ -1,0 +1,112 @@
+// lint: width=88
+// Compare complete images against a hand-written S0 entry. Failed builds
+// must leave both the last good program and its cache stamp untouched.
+let executable_diagnostic :=
+  | (dir cmd : u32) -> (
+    let status := capture_in (cmd, 0, dir);
+    let _ := ensure (status == 1, "Expected rejection.\n");
+    let _ := ensure ((length (stream 1)) == 0, "Failed command leaked output.\n");
+    buffer (stream 2)
+  )
+
+let contains_field :=
+  | (b key : bytes) (i j : u32) : bool -> match true with
+    | _ when j == (size key) -> true
+    | _ when (size b) < (i + (size key)) -> false
+    | _ when (get (b, i + j)) == (get (key, j)) -> contains_field b key i (j + 1)
+    | _ -> contains_field b key (i + 1) 0
+
+let require_field :=
+  | (data : bytes, text : bytes) -> match contains_field data text 0 0 with
+    | true  -> 0
+    | false -> (
+      let _ := log (literal data);
+      fail "Missing diagnostic field.\n"
+    )
+
+let effectful_clauses :=
+  | (root driver : u32) -> (
+    let f := literal "let f := | (n : u32) -> write n | (b : bool) -> write 66\n";
+    let entry := literal "let main := | (_ : u32) -> f true\n";
+    let _ := save (under (root, "effect.lr"), append (f, entry));
+    let check := append (driver, literal "\t--ai\tcheck\teffect.lr");
+    let _ := must_run (check, 0, root);
+    let exec := append (driver, literal "\t--ai\texec\teffect.lr");
+    ensure (is (must_run (exec, 0, root), "B"), "Lost S0 write in overload.\n")
+  )
+
+let scalar_program :=
+  | (name : bytes) -> file (under (literal "tests/dependent/specialize", name))
+
+let equivalent_images :=
+  | (root driver : u32) (profile artifact : bytes) -> (
+    let source := under (root, "app/main.lr");
+    let output := under (root, artifact);
+    let args := literal "\t--ai\tbuild\t//app:main\t--profile\t";
+    let build := cat (driver, args, literal profile);
+    let _ := save (source, scalar_program "identity_s0.lr");
+    let _ := build_image (build, root);
+    let expected := file output;
+    let _ := ensure (0 < (length expected), "Missing reference image.\n");
+
+    let _ := save (source, scalar_program "partial.lr");
+    let _ := build_image (build, root);
+    let _ := ensure (same (file output, expected), "Partial application changed.\n");
+    let _ := save (source, scalar_program "overloaded.lr");
+    let _ := build_image (build, root);
+    ensure (same (file output, expected), "Wrong overload selected.\n")
+  )
+
+let build_image :=
+  | (cmd : u32, root : u32) : u32 -> (
+    let status := capture_in (cmd, 0, root);
+    let _ := ensure (status == 0, "Executable build failed.\n");
+    let _ := ensure ((length (stream 1)) == 0, "Build leaked output.\n");
+    require_field (buffer (stream 2), "\"build\":\"miss\"")
+  )
+
+let failed_builds :=
+  | (root driver : u32) -> (
+    let source := under (root, "app/main.lr");
+    let output := under (root, ".work/b0/app/main.b0");
+    let key := append (output, literal ".key");
+    let expected := file output;
+    let stamp := file key;
+    let build := append (driver, literal "\t--ai\tbuild\t//app:main\t--profile\tb0");
+    let exec := append (driver, literal "\t--ai\texec\tapp/main.lr");
+    let result := must_run (exec, 0, root);
+    let _ := ensure ((length result) == 0, "Unexpected output.\n");
+
+    let invalid := file (literal "tests/dependent/reject/proof.lr");
+    let _ := save (source, append (invalid, scalar_program "identity_s0.lr"));
+    let error := executable_diagnostic root build;
+    let _ := require_field (error, "\"code\":\"E38\"");
+    let _ := require_field (error, "\"line\":2,\"column\":50,\"offset\":62");
+    let _ := require_field (error, "Expected (p 1), found (p 0).");
+
+    let _ := save (source, literal "let main := | (t : type 0) -> t\n");
+    let bad := executable_diagnostic root build;
+    let _ := require_field (bad, "\"code\":\"E46\"");
+    let _ := require_field (bad, "\"offset\":4,");
+    let _ := save (source, literal "let t := type 0\n");
+    let missing := executable_diagnostic root exec;
+    let _ := require_field (missing, "\"code\":\"E45\"");
+    let _ := ensure (same (file output, expected), "Failure changed the image.\n");
+    ensure (same (file key, stamp), "Failure changed the key.\n")
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let _ := initialize_driver 0;
+    let driver := under (arg 1, "lr");
+    let dir := arg 2;
+    let create := append (driver, literal "\t--ai\tnew\tchecked");
+    let _ := must_run (create, 0, dir);
+    let root := under (dir, "checked");
+    let _ := effectful_clauses root driver;
+    let _ := equivalent_images root driver "linux_x64" ".work/linux_x64/app/main";
+    let _ := equivalent_images root driver "wasm1" ".work/wasm1/app/main.wasm";
+    let _ := equivalent_images root driver "b0" ".work/b0/app/main.b0";
+    let _ := failed_builds root driver;
+    out (literal "Checked executable builds passed.\n")
+  )

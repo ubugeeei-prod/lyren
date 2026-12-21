@@ -312,6 +312,36 @@ let source_types :=
       | _ -> fail (bytes "Invalid type query response.")
   )
 
+// Libraries carry an export table and test suites need their own expansion.
+let executable_filter :=
+  | (mode : u32, native_suite : bool) : u32 -> match mode with
+    | 76 -> 0
+    | 84 -> 0
+    | _ when native_suite -> 0
+    | _ -> tool "specialize"
+
+// Both workspace linkers prefix each file with LF. Drop the first separator
+// for dependent offsets. Keep the original frame for ordinary compilation.
+let workspace_source :=
+  | (image : u32, target : u32, input : u32) : u32 -> match image with
+    | 0 -> input
+    | _ -> (
+      let source := slice (input, 1, length input);
+      let reply := invoke_image image source target source;
+      checked_source (reply, input)
+    )
+
+// Only S delegates to C0. A failed dependent check is terminal.
+let checked_source :=
+  | (reply : u32, input : u32) : u32 -> (
+    let prefix := "let main :=";
+    match true with
+      | _ when is (reply, "S") -> input
+      | _ when (length reply) < (size prefix) -> fail "Short specialization response."
+      | _ when equal_literal (prefix, 0) -> reply
+      | _ -> fail "Invalid specialization response."
+  )
+
 let workspace : (u32, u32, u32) -> u32 =
   | (cmd, target, first) -> (
     let (dir, source, data, entry) = find_root (current_path 0, false);
@@ -428,7 +458,9 @@ let dispatch : (u32, u32) -> u32 =
       )
     | _ when is (cmd, bytes "types") -> source_types path
     | _ when is (cmd, bytes "exec") -> (
-      let program = analyze (bytes "c0", path, file path);
+      let source := file path;
+      let reply := analyze ("specialize", path, source);
+      let program := analyze ("c0", path, checked_source (reply, source));
       out (execute_image (program, read_stdin 0))
     )
     | _ when is (cmd, bytes "test") -> match option 3 with
