@@ -14,26 +14,31 @@ fn suite_contract() {
     let image = |text: &str| compile(&lower(text));
     let good = b"ok should double\nok wraps\n";
     assert_eq!(success(&image(&EXAMPLE.replace('\n', "\r\n")), b""), good);
-    let wrong = EXAMPLE.replace("double 0 eq 0", "double 0 eq 1");
+    let wrong = EXAMPLE.replace("(double 0) to_be 0", "(double 0) to_be 1");
     assert_eq!(
         run(&image(&wrong), b""),
         (Err(Trap::Byte), b"FAIL should double @9 0 != 1\n".to_vec())
     );
-    let effects = EXAMPLE.replace("double 2 eq 4", "write 65 eq write 65");
+    let effects = EXAMPLE.replace("(double 2) to_be 4", "write 65 to_be write 65");
     assert_eq!(
         success(&image(&effects), b""),
         b"AAok should double\nok wraps\n"
     );
-    let quoted = EXAMPLE.replace("double 2 eq 4", r#"size (bytes " eq ") eq 4"#);
+    let quoted = EXAMPLE.replace("(double 2) to_be 4", r#"size (bytes " to_be ") to_be 7"#);
     assert_eq!(success(&image(&quoted), b""), good);
     rejected(
-        lower(&EXAMPLE.replace("double 2 eq 4", "true eq 4")).as_bytes(),
+        lower(&EXAMPLE.replace("(double 2) to_be 4", "true to_be 4")).as_bytes(),
         11,
     );
     for (bad, line) in [
-        (EXAMPLE.replace("let env.test.eq;", ""), 5),
-        (EXAMPLE.replace("double 2 eq 4", "double 2 == 4"), 8),
-        (EXAMPLE.replace("double 2 eq 4", "double 2 eq "), 8),
+        (EXAMPLE.replace("expect (double 2)", "(double 2)"), 8),
+        (EXAMPLE.replace("(expect, to_be)", "(expect, missing)"), 5),
+        (EXAMPLE.replace("let env.test.(expect, to_be);", ""), 5),
+        (EXAMPLE.replace("(double 2) to_be 4", "double 2 == 4"), 8),
+        (
+            EXAMPLE.replace("(double 2) to_be 4", "(double 2) to_be "),
+            8,
+        ),
         (EXAMPLE.replace("  | it \"should double\"", ""), 8),
         (
             EXAMPLE.replace("  | it \"wraps\"", "  | it \"empty\"\n  | it \"wraps\""),
