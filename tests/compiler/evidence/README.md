@@ -130,6 +130,10 @@ occurrences and every run must restore the original arena cursor.
 | 72 | Clear the registration of a nested call | 1, E38@30 and LF |
 | 73 | Clear the registration of a global | 1, E38@4 and LF |
 | 74 | Append a call with no enclosing declaration | 1, E38@0 and LF |
+| 75 | Recheck 4,294,967,295 with a full arena | 0, K |
+| 76 | Raise that number to 4,294,967,296 | 1, E38@4 and LF |
+| 77–78 | Recheck each boolean literal with a full arena | 0, K |
+| 79 | Replace true with the successor syntax tag | 1, E38@4 and LF |
 
 The kernel checks both arms before comparing their signatures. It opens
 the right prefix under the left binder identities, including named levels.

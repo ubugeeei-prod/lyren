@@ -14,20 +14,17 @@ let main_binding :=
         | _ -> main_binding (b, third (b, env))
     )
 
-let scalar :=
-  | (b : bytes, ty : u32) : bool -> match get (b, ty) with
-    | 5 -> true
-    | 6 -> true
-    | _ -> false
-
 // A wrapper can supply pure first-order operations. No free source names
 // are interpreted as primitives. Every input and result must be concrete.
 let operation_type :=
-  | (b : bytes, ty : u32, n : u32) : bool -> match get (b, ty) with
-    | 11 when n < 62 -> match scalar (b, second (b, ty)) with
-      | true -> operation_type (b, third (b, ty), n + 1)
-      | false -> false
-    | _ -> scalar (b, ty)
+  | (b : bytes) (ty n : u32) : bool -> (
+    let kind := get (b, ty);
+    match kind with
+      | 11 when n < 62 -> match scalar_type (get (b, second (b, ty))) with
+        | true  -> operation_type b (third (b, ty)) (n + 1)
+        | false -> false
+      | _ -> scalar_type kind
+  )
 
 // A returned operation can be a neutral prefix. Eta-expand only that
 // missing tail, keeping the original keys for explicit lambdas.
@@ -43,21 +40,24 @@ let open_parameter :=
 // Walk the checked Pi and value together. Zero inputs signals an invalid
 // signature, so the caller can diagnose it at the original declaration.
 let open_root :=
-  | (b : bytes, ty : u32, value : u32, params : u32, i : u32, inputs : u32)
-    : (u32, u32, u32, u32) -> match get (b, ty) with
-    | _ when failed b -> (0, 0, 0, 0)
-    | 11 when i == 62 -> (0, 0, 0, 0)
-    | 11 when operation_type (b, second (b, ty), 0) -> (
-      let domain := second (b, ty);
-      let (key, body) := open_parameter (b, value);
-      let next := node (b, 40, i, key, domain, params);
-      let count := match scalar (b, domain) with
-        | true -> inputs + 1
-        | false -> inputs;
-      open_root (b, third (b, ty), body, next, i + 1, count)
-    )
-    | _ when scalar (b, ty) -> (params, value, inputs, get (b, ty))
-    | _ -> (0, 0, 0, 0)
+  | (b : bytes) (ty value params i inputs : u32)
+    : (u32, u32, u32, u32) -> (
+    let kind := get (b, ty);
+    let domain := second (b, ty);
+    match kind with
+      | _ when failed b -> (0, 0, 0, 0)
+      | _ when scalar_type kind -> (params, value, inputs, kind)
+      | 11 when i == 62 -> (0, 0, 0, 0)
+      | 11 when operation_type b domain 0 -> (
+        let (key, body) := open_parameter (b, value);
+        let next := node (b, 40, i, key, domain, params);
+        let count := match scalar_type (get (b, domain)) with
+          | true  -> inputs + 1
+          | false -> inputs;
+        open_root b (third (b, ty)) body next (i + 1) count
+      )
+      | _ -> (0, 0, 0, 0)
+  )
 
 let bound_parameter :=
   | (b : bytes, params : u32, key : u32) : u32 -> match params with
@@ -170,7 +170,7 @@ let output_type :=
 
 let output_param :=
   | (b : bytes) (param : u32) -> (
-    let _ := match scalar (b, second (b, param)) with
+    let _ := match scalar_type (get (b, second (b, param))) with
       | true  -> write 120
       | false -> print_text "op";
     print_num (at_pos (b, param))
@@ -181,14 +181,14 @@ let output_params :=
     | 0 -> 0
     | _ -> (
       let _ := output_params b (third (b, params));
-      let domain := second (b, params);
-      match scalar (b, domain) with
+      let kind := get (b, second (b, params));
+      match scalar_type kind with
         | false -> 0
         | true  -> (
           let _ := print_text " (";
           let _ := output_param b params;
           let _ := print_text " : ";
-          let _ := output_type (get (b, domain));
+          let _ := output_type kind;
           write 41
         )
     )
@@ -278,7 +278,7 @@ let specialize_root :=
   | (b : bytes, root : u32, library : bool) : u32 -> (
     let entry := second (b, root);
     let ty := second (b, entry);
-    let (params, value, inputs, result) := open_root (b, ty, first (b, entry), 0, 0, 0);
+    let (params, value, inputs, result) := open_root b ty (first (b, entry)) 0 0 0;
     let valid := match true with
       | _ when inputs == 0 -> false
       | _ when library -> true
