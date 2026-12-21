@@ -5,13 +5,68 @@ fn field(file: &[u8], pos: usize) -> u64 {
     u64::from_le_bytes(file[pos..pos + 8].try_into().unwrap())
 }
 
-#[test]
-fn static_elf_layout_and_record_validation() {
-    let backend = compile(concat!(
+fn lowerer() -> Vec<u8> {
+    compile(concat!(
         include_str!("../../native/linux_x64.lr"),
         "\n",
         include_str!("../../native/lower_entry.lr")
+    ))
+}
+
+#[test]
+fn slot_sequences_preserve_fuel_targets_and_stack_peaks() {
+    let backend = lowerer();
+    let cases = compile(concat!(
+        include_str!("../../c0/core/compiler.lr"),
+        "\n",
+        include_str!("../../native/slot_cases.lr")
     ));
+    let program = success(&cases, &[0]);
+    assert_eq!(success(&program, b""), b"X\x01");
+    let file = success(&backend, &program);
+    assert_eq!(file, success(&backend, &program));
+    for (pc, span) in [(3, 18), (21, 18), (39, 18), (57, 18), (81, 61)] {
+        let start = 320 + pc * 64;
+        let block = &file[start..start + 64];
+        assert_eq!(&block[..4], &[0x49, 0x83, 0xe8, span as u8]);
+        let room = if span == 18 { 20 } else { 9 };
+        assert_eq!(
+            &block[room..room + 7],
+            &[0x81, 0xfb, 0xf0, 0x3f, 0x10, 1, 0x76]
+        );
+        let jump = block.iter().rposition(|&x| x == 0xe9).unwrap();
+        let rel = u32::from_le_bytes(block[jump + 1..jump + 5].try_into().unwrap());
+        assert_eq!(jump + 5 + rel as usize, span * 64);
+        for i in 1..span {
+            let entry = start + 64 * i;
+            assert_eq!(&file[entry..entry + 4], &[0x49, 0x83, 0xe8, 1]);
+        }
+    }
+    // Truncating either span must keep its first instruction generic.
+    for (pc, end) in [(3, 20), (81, 141)] {
+        let short = success(&backend, &program[..4 + end * 5]);
+        assert_eq!(short[320 + pc * 64 + 3], 1);
+    }
+    // A high byte in the offset or a changed final Add invalidates the match.
+    let mut changed = program;
+    changed[4 + 13 * 5 + 4] = 1;
+    changed[4 + 141 * 5] = 6;
+    let generic = success(&backend, &changed);
+    for pc in [3, 81] {
+        assert_eq!(generic[320 + pc * 64 + 3], 1);
+    }
+    let (result, output) = run(&success(&cases, &[1]), b"");
+    assert_eq!(result.unwrap().len(), 4091);
+    assert_eq!(output, b"X\x01");
+    for (mode, trap) in [(2, Trap::Overflow), (3, Trap::Underflow)] {
+        let probe = success(&cases, &[mode]);
+        assert_eq!(run(&probe, b""), (Err(trap), b"X".to_vec()));
+    }
+}
+
+#[test]
+fn static_elf_layout_and_record_validation() {
+    let backend = lowerer();
     let mut image = b"LB0\x01".to_vec();
     for op in 0..20 {
         image.extend([op, 0, 0, 0, 0]);

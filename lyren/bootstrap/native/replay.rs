@@ -193,6 +193,27 @@ fn operations() {
 }
 
 #[test]
+fn slot_aliasing_and_stack_peak() {
+    let ws = Workspace::new("slots");
+    let backend = success(ws.interpret(COMPILER, BACKEND));
+    let cases = concat!(
+        include_str!("../c0/core/compiler.lr"),
+        "\n",
+        include_str!("slot_cases.lr")
+    );
+    let generator = success(ws.interpret(COMPILER, cases.as_bytes()));
+    for (mode, status, output) in [
+        (0, 0, &b"X\x01"[..]),
+        (1, 0, b"X\x01"),
+        (2, 1, b"X"),
+        (3, 1, b"X"),
+    ] {
+        let program = success(ws.interpret(&generator, &[mode]));
+        compare(&ws, &backend, &program, b"", status, output);
+    }
+}
+
+#[test]
 fn traps() {
     let ws = Workspace::new("traps");
     let backend = success(ws.interpret(COMPILER, BACKEND));

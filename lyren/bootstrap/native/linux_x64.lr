@@ -148,7 +148,7 @@ let elf_guard : u32 -> u32 =
   | condition -> (elf_two (condition, 3)) + (elf_fail 0)
 
 let elf_tick : u32 -> u32 =
-  | _ -> ((elf_three (73, 131, 232)) + (elf_one 1)) + (elf_guard 115)
+  | n -> ((elf_three (73, 131, 232)) + (elf_one n)) + (elf_guard 115)
 
 let elf_stack_check : (u32, u32, u32) -> u32 =
   | (reg, limit, condition) -> (
@@ -322,6 +322,94 @@ let elf_instruction : (u32, u32, u32) -> u32 =
     | 18 -> elf_input 0
     | _ -> elf_output 0
 
+let elf_literal : (bytes, u32, u32) -> bool =
+  | (b, p, n) -> match get (b, p) with
+    | 1 -> (elf_read_word (b, p + 1)) == n
+    | _ -> false
+
+// Match C0 load_bytes or one store_bytes step. Both use address(byte) at
+// steps 2..12. Reads start at step 0, stores enter after Dup at step 2.
+let elf_slot_match : (bytes, u32, u32, u32, bool) -> bool =
+  | (b, p, j, byte, store) -> (
+    let op = get (b, p);
+    let ok = match j with
+      | 0 -> elf_literal (b, p, 256)
+      | 1 -> op == 7
+      | 2 -> elf_literal (b, p, 0)
+      | 3 -> op == 16
+      | 4 -> elf_literal (b, p, 256)
+      | 5 -> op == 7
+      | 6 -> elf_literal (b, p, 1)
+      | 7 -> op == 16
+      | 8 -> elf_literal (b, p, 4)
+      | 9 -> op == 7
+      | 10 -> op == 5
+      | 11 -> elf_literal (b, p, byte)
+      | 12 -> op == 5
+      | 13 when store -> op == 4
+      | 13 -> op == 16
+      | 14 when store -> elf_literal (b, p, 256)
+      | 14 -> op == 5
+      | 15 -> op == 9
+      | 16 -> op == 17
+      | 17 -> elf_literal (b, p, 256)
+      | _ -> op == 8;
+    match ok with
+      | false -> false
+      | true -> match j with
+        | 18 -> true
+        | 14 when store -> elf_slot_match (b, p + 5, 15, byte, true)
+        | 14 -> match byte == 0 with
+          | true -> true
+          | false -> elf_slot_match (b, p + 5, 0, byte - 1, false)
+        | _ -> elf_slot_match (b, p + 5, j + 1, byte, store)
+  )
+
+let elf_span : (bytes, u32, u32, u32, u32) -> u32 =
+  | (b, p, op, arg, left) -> match op with
+    | 3 when 17 < left -> (
+      let byte = elf_read_word (b, p + 51);
+      match byte < 4 with
+        | false -> 1
+        | true -> match elf_slot_match (b, p + 5, 2, byte, true) with
+          | true -> 18
+          | false -> 1
+    )
+    | 1 when arg == 0 -> match left < 61 with
+      | true -> 1
+      | false -> match elf_slot_match (b, p + 5, 0, 3, false) with
+        | true -> 61
+        | false -> 1
+    | _ -> 1
+
+// No I/O inside either span, so charge its full fuel before any access.
+// Both peak four words above entry. Address <= 255*256+255*4+3.
+// Recompute per store: writing bytes 0 or 1 can change the next address.
+let elf_slot : (bytes, u32, u32, u32) -> u32 =
+  | (b, p, span, fuel) -> (
+    let need = match span with
+      | 18 -> elf_require 1
+      | _ -> 0;
+    let room = elf_stack_check (251, 17842176 - 16, 118);
+    // eax = memory + (memory[0] << 8), ecx = memory[1].
+    let base = elf_immediate (191, 16777216);
+    let frame_id = elf_three (15, 182, 7);
+    let scale = elf_three (193, 224, 8);
+    let slot = (elf_three (15, 182, 79)) + (elf_one 1);
+    let page = elf_two (1, 248);
+    let access = match span with
+      | 18 -> (
+        let low = elf_three (138, 83, 252);
+        let store = (elf_three (136, 84, 136)) + (elf_one (get (b, p + 51)));
+        let shift = (elf_three (193, 107, 252)) + (elf_one 8);
+        (low + store) + shift
+      )
+      | _ -> (elf_three (139, 4, 136)) + (elf_push 0);
+    let used = ((need + room) + (base + frame_id)) + ((scale + slot) + (page + access));
+    used + (elf_immediate (233, (span * 64) - ((fuel + used) + 5)))
+  )
+
+// Keep every interior block available for independent branch and return targets.
 let elf_lower : (bytes, u32, u32, u32) -> u32 =
   | (image, origin, i, count) -> match i == count with
     | true -> elf_fail 0
@@ -329,8 +417,11 @@ let elf_lower : (bytes, u32, u32, u32) -> u32 =
       let p = origin + (elf_record i);
       let op = get (image, p);
       let arg = elf_read_word (image, p + 1);
-      let fuel = elf_tick 0;
-      let code = elf_instruction (op, arg, i);
+      let span = elf_span (image, p, op, arg, count - i);
+      let fuel = elf_tick span;
+      let code = match span with
+        | 1 -> elf_instruction (op, arg, i)
+        | _ -> elf_slot (image, p, span, fuel);
       let padding = elf_pad (fuel + code, 64);
       elf_lower (image, origin, i + 1, count)
     )
