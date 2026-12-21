@@ -136,3 +136,14 @@ little-endian u32 instruction indices in declaration order across those
 two files, then executable B0. The linker validates records and import
 indices before output. Types live in the binder only. LRP1 keeps its
 original five indices and native routines.
+
+### Timed native suites
+
+The Linux binder accepts an additional declaration
+`host_monotonic : u32 -> (u32, u32)` after the complete host imports.
+Its presence selects LRP3 with one more index after host_wait.
+Pass zero. The implementation calls clock_gettime with CLOCK_MONOTONIC,
+returning seconds modulo 2^32 and nanoseconds. A failed read traps.
+The [fold benchmark](../../../tests/compiler/fold/measure.lr) measures
+intervals shorter than an hour. Units without this declaration retain
+the LRP1 or LRP2 format and original routine layout.

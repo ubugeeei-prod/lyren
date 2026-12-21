@@ -353,6 +353,26 @@ let linux_wait : u32 -> u32 =
     (args + wait) + (ok + (elf_replace 0))
   )
 
+// LRP3 only. clock_gettime(CLOCK_MONOTONIC, rsp) fills a Linux timespec.
+// Return low seconds and nanoseconds as two words. Reject a failed read.
+let linux_monotonic : u32 -> u32 =
+  | _ -> (
+    let check = elf_require 1;
+    let room = elf_room 0;
+    let reserve = (elf_three (72, 131, 236)) + (elf_one 16);
+    let id = elf_immediate (191, 1);
+    let ptr = elf_three (72, 137, 230);
+    let call = linux_syscall 228;
+    let ok = (elf_two (133, 192)) + (elf_guard 116);
+    let pop = elf_two (88, 90);
+    let secs = elf_replace 0;
+    let nanos = elf_two (137, 19);
+    let advance = elf_three (131, 195, 4);
+    let input = (check + room) + (reserve + id);
+    let clock = (ptr + call) + (ok + pop);
+    (input + clock) + ((secs + nanos) + advance)
+  )
+
 // One block for the fallthrough trap, then two blocks per routine.
 // Slots 0..4 implement process.lr, 5 and 6 replace stream operations,
 // slot 7 is the I/O error path, and 8..17 implement host_process.lr.
@@ -386,7 +406,8 @@ let linux_routines : (u32, u32, u32) -> u32 =
         | 14 -> ((elf_require 1) + (linux_syscall 57)) + (elf_replace 0)
         | 15 -> linux_dup 0
         | 16 -> linux_exec 0
-        | _ -> linux_wait 0;
+        | 17 -> linux_wait 0
+        | _ -> linux_monotonic 0;
       let ret = elf_control (15, 0, 0);
       let padding = elf_pad (code + ret, 128);
       linux_routines (slot + 1, failure, end)
@@ -449,10 +470,11 @@ let linux_table : (bytes, u32) -> u32 =
 let main : u32 -> u32 =
   | _ -> (
     let tag = linux_table (alloc 4, 0);
-    // LRP1 has five little-endian indices. LRP2 appends ten more.
+    // LRP1 has five little-endian indices. LRP2 adds ten. LRP3 adds one.
     let table = match tag with
       | 827347532 -> alloc 20
       | 844124748 -> alloc 60
+      | 860901964 -> alloc 64
       | _ -> (let bad = write 256; alloc 0);
     let indices = linux_table (table, 0);
     let image = alloc 327684;
