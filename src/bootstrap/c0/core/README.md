@@ -64,3 +64,18 @@ Two identical builds check reproducibility. They cannot detect a mistake
 shared by the transcription and the image. An independent translation and
 review remain open under #8. The test harness also compiles the original
 digit, decimal and word-packing probes and checks their observable results.
+
+## Extended arithmetic replay
+
+From src/bootstrap/b0, compile the test harness with the command below.
+Each seed checks one program against independently evaluated u32 operations
+and one malformed neighbor against a diagnostic class. The starting and
+rebuilt compiler must produce identical bytes for both inputs. The cases
+cover expression depth 1–4, both line endings and all four output bytes.
+
+```
+rustc --edition 2021 --test -Copt-level=2 -Cdebug-assertions=yes -Coverflow-checks=yes main.rs -o /tmp/b0-tests
+LYREN_START=0 LYREN_CASES=64 /tmp/b0-tests --ignored --nocapture generated_programs
+```
+
+Use the reported seed as LYREN_START with LYREN_CASES=1 to replay a failure.
