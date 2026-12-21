@@ -1,0 +1,431 @@
+// Standalone B0 v1 -> Mach-O MH_OBJECT. All addresses inside __text are
+// byte offsets. Only the five calls into libSystem need relocations.
+let load_word : (bytes, u32) -> u32 =
+  | (b, i) -> (
+    let lo = (get (b, i)) + ((get (b, i + 1)) * 256);
+    let hi = (get (b, i + 2)) + ((get (b, i + 3)) * 256);
+    lo + (hi * 65536)
+  )
+
+let save_word : (bytes, u32, u32) -> u32 =
+  | (b, i, x) -> (
+    let _ = put (b, i, x % 256);
+    let _ = put (b, i + 1, (x / 256) % 256);
+    let _ = put (b, i + 2, (x / 65536) % 256);
+    put (b, i + 3, x / 16777216)
+  )
+
+let word : u32 -> u32 =
+  | x -> (
+    let _ = write (x % 256);
+    let _ = write ((x / 256) % 256);
+    let _ = write ((x / 65536) % 256);
+    let _ = write (x / 16777216);
+    4
+  )
+
+let quad : u32 -> u32 =
+  | x -> (word x) + (word 0)
+
+// Batch writes to stay inside the host B0 fuel budget on maximal images.
+let emit : (bytes, u32, u32) -> u32 =
+  | (b, i, end) -> match end - i with
+    | 0 -> end
+    | _ when (end - i) < 4 -> (
+      let _ = write (get (b, i));
+      emit (b, i + 1, end)
+    )
+    | _ when (end - i) < 12 -> (
+      let _ = write (get (b, i));
+      let _ = write (get (b, i + 1));
+      let _ = write (get (b, i + 2));
+      let _ = write (get (b, i + 3));
+      emit (b, i + 4, end)
+    )
+    | _ -> (
+      let _ = write (get (b, i));
+      let _ = write (get (b, i + 1));
+      let _ = write (get (b, i + 2));
+      let _ = write (get (b, i + 3));
+      let _ = write (get (b, i + 4));
+      let _ = write (get (b, i + 5));
+      let _ = write (get (b, i + 6));
+      let _ = write (get (b, i + 7));
+      let _ = write (get (b, i + 8));
+      let _ = write (get (b, i + 9));
+      let _ = write (get (b, i + 10));
+      let _ = write (get (b, i + 11));
+      emit (b, i + 12, end)
+    )
+
+let raw : bytes -> u32 =
+  | b -> emit (b, 0, size b)
+
+let zeros : u32 -> u32 =
+  | n -> raw (alloc n)
+
+// mach_header_64 followed by LC_SEGMENT_64 with one executable section,
+// LC_BUILD_VERSION (macOS 13), LC_SYMTAB and LC_DYSYMTAB.
+let header : u32 -> u32 =
+  | length -> (
+    let relocs = 312 + length;
+    let _ = word 4277009103;
+    let _ = word 16777228;
+    let _ = word 0;
+    let _ = word 1;
+    let _ = word 4;
+    let _ = word 280;
+    let _ = quad 0;
+    let _ = word 25;
+    let _ = word 152;
+    let _ = zeros 16;
+    let _ = quad 0;
+    let _ = quad length;
+    let _ = quad 312;
+    let _ = quad length;
+    let _ = word 7;
+    let _ = word 7;
+    let _ = word 1;
+    let _ = word 0;
+    let _ = raw bytes "__text";
+    let _ = zeros 10;
+    let _ = raw bytes "__TEXT";
+    let _ = zeros 10;
+    let _ = quad 0;
+    let _ = quad length;
+    let _ = word 312;
+    let _ = word 2;
+    let _ = word relocs;
+    let _ = word 5;
+    let _ = word 2147484672;
+    let _ = zeros 12;
+    commands (relocs + 40)
+  )
+
+let commands : u32 -> u32 =
+  | symbols -> (
+    let _ = word 50;
+    let _ = word 24;
+    let _ = word 1;
+    let _ = word 851968;
+    let _ = quad 0;
+    let _ = word 2;
+    let _ = word 24;
+    let _ = word symbols;
+    let _ = word 6;
+    let _ = word (symbols + 96);
+    let _ = word 48;
+    let _ = word 11;
+    let _ = word 80;
+    let _ = zeros 12;
+    let _ = word 1;
+    let _ = word 1;
+    let _ = word 5;
+    zeros 48
+  )
+
+// ARM64_RELOC_BRANCH26, external, PC relative, four-byte instruction.
+let relocation : (u32, u32) -> u32 =
+  | (offset, index) -> (word offset) + (word (754974720 + index))
+
+let symbol : (u32, u32) -> u32 =
+  | (name, kind) -> (
+    let _ = word name;
+    let _ = word kind;
+    quad 0
+  )
+
+let link_edit : u32 -> u32 =
+  | _ -> (
+    let _ = relocation (224, 5);
+    let _ = relocation (172, 3);
+    let _ = relocation (124, 2);
+    let _ = relocation (60, 4);
+    let _ = relocation (36, 1);
+    let _ = symbol (1, 271);
+    let _ = symbol (7, 1);
+    let _ = symbol (15, 1);
+    let _ = symbol (21, 1);
+    let _ = symbol (27, 1);
+    let _ = symbol (35, 1);
+    let _ = raw bytes "\x00_main\x00_calloc\x00_free\x00_read\x00_signal\x00_write\x00";
+    zeros 6
+  )
+
+// x19 memory, x20/x21 next operand/return slots, x22 fuel,
+// x23/x24/x25 start of operands, start of returns and end of returns.
+// x26 points at the common trap. Keep SP aligned across all library calls.
+let runtime : u32 -> u32 =
+  | _ -> (
+    // 0: save FP/LR and x19..x26 in a 96-byte frame.
+    let _ = raw bytes "\xfd\x7b\xba\xa9\xfd\x03\x00\x91";
+    let _ = raw bytes "\xf3\x53\x01\xa9\xf5\x5b\x02\xa9\xf7\x63\x03\xa9\xf9\x6b\x04\xa9";
+    // 24: calloc(1, 0x10c000), adr x26, trap, cbz x19, trap.
+    let _ = raw bytes "\x20\x00\x80\xd2\x01\x02\xa0\xd2\x21\x30\x40\x91\x00\x00\x00\x94";
+    let _ = raw bytes "\xf3\x03\x00\xaa\x1a\x02\x00\x10\xf3\x01\x00\xb4";
+    // 52: ignore SIGPIPE so write reports EPIPE. Trap on SIG_ERR.
+    let _ = raw bytes "\xa0\x01\x80\x52\x21\x00\x80\xd2\x00\x00\x00\x94\x1f\x04\x00\xb1\x40\x01\x00\x54";
+    // 72: split into 1 MiB, 4096 words and 4096 native pointers.
+    let _ = raw bytes "\x77\x02\x44\x91\xf8\x12\x40\x91\x19\x23\x40\x91\xf4\x03\x17\xaa\xf5\x03\x18\xaa";
+    // 92: movz/movk/movk x22, 5000000000. Branch to offset 248.
+    let _ = raw bytes "\x16\x40\x9e\xd2\xb6\x40\xa5\xf2\x36\x00\xc0\xf2\x24\x00\x00\x14";
+    // 108: trap sets status 1. 116: Halt sets status 0.
+    let _ = raw bytes "\x34\x00\x80\x52\x02\x00\x00\x14\x14\x00\x80\x52";
+    // 120: free(x19), return w20 in w0 and restore the caller's frame.
+    let _ = raw bytes "\xe0\x03\x13\xaa\x00\x00\x00\x94\xe0\x03\x14\x2a";
+    let _ = raw bytes "\xf3\x53\x41\xa9\xf5\x5b\x42\xa9\xf7\x63\x43\xa9\xf9\x6b\x44\xa9";
+    let _ = raw bytes "\xfd\x7b\xc6\xa8\xc0\x03\x5f\xd6";
+    // 156: save LR, read(0, x20, 1). Unsigned result > 1 is an error.
+    let _ = raw bytes "\xfe\x2b\x00\xf9\x00\x00\x80\x52\xe1\x03\x14\xaa\x22\x00\x80\xd2\x00\x00\x00\x94";
+    let _ = raw bytes "\x1f\x04\x00\xf1\x49\x00\x00\x54\x40\x03\x1f\xd6";
+    // ldrb, csinv w9,w9,wzr,eq (EOF -> -1), push and return.
+    let _ = raw bytes "\x89\x02\x40\x39\x29\x01\x9f\x5a\x89\x46\x00\xb8\xfe\x2b\x40\xf9\xc0\x03\x5f\xd6";
+    // 208: write(1, x20, 1) from the popped slot. Require exactly one.
+    let _ = raw bytes "\xfe\x2b\x00\xf9\x20\x00\x80\x52\xe1\x03\x14\xaa\x22\x00\x80\xd2\x00\x00\x00\x94";
+    raw bytes "\x1f\x04\x00\xf1\x40\x00\x00\x54\x40\x03\x1f\xd6\xfe\x2b\x40\xf9\xc0\x03\x5f\xd6"
+  )
+
+// Build the fixed part of each opcode once. A 64-byte slot contains
+// a byte length followed by instructions in little-endian order. Immediates
+// and direct branches are appended at emission time, never copied as data.
+let copy : (bytes, u32, bytes, u32) -> u32 =
+  | (dst, start, src, i) -> match i == (size src) with
+    | true -> i
+    | false -> (
+      let _ = put (dst, start + i, get (src, i));
+      copy (dst, start, src, i + 1)
+    )
+
+let append : (bytes, u32, bytes) -> u32 =
+  | (table, op, code) -> (
+    let base = 64 * op;
+    let used = get (table, base);
+    let end = used + (size code);
+    match end < 64 with
+      | false -> write 256
+      | true -> (
+        let _ = copy (table, (base + 1) + used, code, 0);
+        put (table, base, end)
+      )
+  )
+
+// Each guard skips br x26 on success. Check available space before Read.
+let room : (bytes, u32) -> u32 =
+  | (t, op) -> append (t, op, bytes "\x9f\x02\x18\xeb\x43\x00\x00\x54\x40\x03\x1f\xd6")
+
+let nonempty : (bytes, u32) -> u32 =
+  | (t, op) -> append (t, op, bytes "\x9f\x02\x17\xeb\x48\x00\x00\x54\x40\x03\x1f\xd6")
+
+let pop : (bytes, u32) -> u32 =
+  | (t, op) -> (
+    let _ = nonempty (t, op);
+    // ldr w9,[x20,#-4]!
+    append (t, op, bytes "\x89\xce\x5f\xb8")
+  )
+
+let pair : (bytes, u32) -> u32 =
+  | (t, op) -> (
+    // sub x11,x20,x23 / cmp x11,#8 / b.hs / trap / ldp w9,w10,[x20,#-8]!
+    let _ = append (t, op, bytes "\x8b\x02\x17\xcb\x7f\x21\x00\xf1\x42\x00\x00\x54");
+    append (t, op, bytes "\x40\x03\x1f\xd6\x89\x2a\xff\x29")
+  )
+
+let push : (bytes, u32) -> u32 =
+  | (t, op) -> append (t, op, bytes "\x89\x46\x00\xb8")
+
+let arithmetic : (bytes, u32) -> u32 =
+  | (t, op) -> (
+    let _ = pair (t, op);
+    // cbnz w10,+8 before udiv. AArch64 division by zero would yield zero.
+    let _ = match (op - 8) < 2 with
+      | true -> append (t, op, bytes "\x4a\x00\x00\x35\x40\x03\x1f\xd6")
+      | false -> 0;
+    let _ = match op with
+      | 5 -> append (t, op, bytes "\x29\x01\x0a\x0b")
+      | 6 -> append (t, op, bytes "\x29\x01\x0a\x4b")
+      | 7 -> append (t, op, bytes "\x29\x7d\x0a\x1b")
+      | 8 -> append (t, op, bytes "\x29\x09\xca\x1a")
+      // udiv w11,w9,w10 / msub w9,w11,w10,w9
+      | 9 -> append (t, op, bytes "\x2b\x09\xca\x1a\x69\xa5\x0a\x1b")
+      // cmp w9,w10 / cset w9,eq or lo
+      | 10 -> append (t, op, bytes "\x3f\x01\x0a\x6b\xe9\x17\x9f\x1a")
+      | 11 -> append (t, op, bytes "\x3f\x01\x0a\x6b\xe9\x27\x9f\x1a")
+      | _ -> write 256;
+    push (t, op)
+  )
+
+// cmp w9,#256,lsl #12. Only zero-extended addresses below 1 MiB
+// reach the byte load or store, keeping both stacks private.
+let address : (bytes, u32) -> u32 =
+  | (t, op) -> append (t, op, bytes "\x3f\x01\x44\x71\x43\x00\x00\x54\x40\x03\x1f\xd6")
+
+let template : (bytes, u32) -> u32 =
+  | (t, op) -> match op with
+    | 0 -> 0
+    | 1 -> room (t, op)
+    | 2 -> pop (t, op)
+    | 3 -> (
+      let _ = room (t, op);
+      let _ = nonempty (t, op);
+      let _ = append (t, op, bytes "\x89\xc2\x5f\xb8");
+      push (t, op)
+    )
+    | 4 -> (
+      let _ = pair (t, op);
+      append (t, op, bytes "\x8a\x26\x81\x28")
+    )
+    | _ when op < 12 -> arithmetic (t, op)
+    | 12 -> 0
+    | 13 -> (
+      let _ = pop (t, op);
+      // cbnz w9,+8 skips the full-range B to the Zero target.
+      append (t, op, bytes "\x49\x00\x00\x35")
+    )
+    | 14 -> (
+      // cmp x21,x25 / b.lo / trap / adr x9,+12 / str x9,[x21],#8
+      // The saved address follows the final B, even on a last-record Call.
+      let _ = append (t, op, bytes "\xbf\x02\x19\xeb\x43\x00\x00\x54\x40\x03\x1f\xd6");
+      append (t, op, bytes "\x69\x00\x00\x10\xa9\x86\x00\xf8")
+    )
+    | 15 -> (
+      // cmp x21,x24 / b.hi / trap / ldr x9,[x21,#-8]! / br x9
+      let _ = append (t, op, bytes "\xbf\x02\x18\xeb\x48\x00\x00\x54\x40\x03\x1f\xd6");
+      append (t, op, bytes "\xa9\x8e\x5f\xf8\x20\x01\x1f\xd6")
+    )
+    | 16 -> (
+      let _ = pop (t, op);
+      let _ = address (t, op);
+      let _ = append (t, op, bytes "\x69\x6a\x69\x38");
+      push (t, op)
+    )
+    | 17 -> (
+      let _ = pair (t, op);
+      let _ = append (t, op, bytes "\x5f\x01\x04\x71\x43\x00\x00\x54\x40\x03\x1f\xd6");
+      let _ = address (t, op);
+      append (t, op, bytes "\x6a\x6a\x29\x38")
+    )
+    | 18 -> room (t, op)
+    | 19 -> (
+      let _ = pop (t, op);
+      append (t, op, bytes "\x3f\x01\x04\x71\x43\x00\x00\x54\x40\x03\x1f\xd6")
+    )
+    | _ -> write 256
+
+let prepare : (bytes, u32) -> u32 =
+  | (t, op) -> match op == 20 with
+    | true -> 0
+    | false -> (
+      // subs x22,x22,#1 / b.hs +8 / br x26. Charge even Halt.
+      let _ = append (t, op, bytes "\xd6\x06\x00\xf1\x42\x00\x00\x54\x40\x03\x1f\xd6");
+      let _ = template (t, op);
+      prepare (t, op + 1)
+    )
+
+let ingest : (bytes, u32) -> u32 =
+  | (b, i) -> (
+    let x = read 0;
+    match x with
+      | 4294967295 -> i
+      | _ when i == (size b) -> write 256
+      | _ -> (
+        let _ = put (b, i, x);
+        ingest (b, i + 1)
+      )
+  )
+
+let count : (bytes, u32) -> u32 =
+  | (image, length) -> match length with
+    | _ when length < 9 -> write 256
+    | _ when (load_word (image, 0)) == 19939916 -> match (length - 4) % 5 with
+      | 0 -> (length - 4) / 5
+      | _ -> write 256
+    | _ -> write 256
+
+let valid : (u32, u32, u32) -> bool =
+  | (op, arg, n) -> match op with
+    | 1 -> true
+    | _ when (op - 12) < 3 -> arg < n
+    | _ when op < 20 -> arg == 0
+    | _ -> false
+
+let extra : u32 -> u32 =
+  | op -> match op with
+    | 1 -> 12
+    | 0 -> 4
+    | _ when (op - 12) < 3 -> 4
+    | _ when 17 < op -> 4
+    | _ -> 0
+
+// Pass one validates the entire image and computes a native byte offset
+// for every B0 PC. Only the final length includes the fallthrough trap.
+let layout : (bytes, bytes, bytes, u32, u32, u32) -> u32 =
+  | (image, t, offsets, pc, n, pos) -> match pc == n with
+    | true -> pos + 4
+    | false -> (
+      let p = 4 + (pc * 5);
+      let op = get (image, p);
+      let arg = load_word (image, p + 1);
+      match valid (op, arg, n) with
+        | false -> write 256
+        | true -> (
+          let _ = save_word (offsets, pc * 4, pos);
+          let length = (get (t, op * 64)) + (extra op);
+          layout (image, t, offsets, pc + 1, n, pos + length)
+        )
+    )
+
+// The wrapping difference in bytes, divided by four and reduced to
+// imm26, encodes both directions. Even 65536 maximal blocks fit easily.
+let branch : (u32, u32, u32) -> u32 =
+  | (opcode, from, to) -> (
+    let distance = (to - from) / 4;
+    word (opcode + (distance % 67108864))
+  )
+
+let suffix : (bytes, bytes, u32, u32, u32) -> u32 =
+  | (image, offsets, op, p, pos) -> match op with
+    | 0 -> branch (335544320, pos, 116)
+    | 1 -> (
+      // movz w9,lo / movk w9,hi,lsl #16 / str w9,[x20],#4
+      let arg = load_word (image, p + 1);
+      let lo = word (1384120329 + ((arg % 65536) * 32));
+      let hi = word (1923088393 + ((arg / 65536) * 32));
+      (lo + hi) + (word 3087025801)
+    )
+    | _ when (op - 12) < 3 -> (
+      let target = load_word (image, p + 1);
+      branch (335544320, pos, load_word (offsets, target * 4))
+    )
+    | 18 -> branch (2483027968, pos, 156)
+    | 19 -> branch (2483027968, pos, 208)
+    | _ -> 0
+
+let lower : (bytes, bytes, bytes, u32, u32, u32) -> u32 =
+  | (image, t, offsets, pc, n, pos) -> match pc == n with
+    | true -> word 3592356672
+    | false -> (
+      let p = 4 + (pc * 5);
+      let op = get (image, p);
+      let base = op * 64;
+      let length = get (t, base);
+      let _ = emit (t, base + 1, (base + 1) + length);
+      let next = pos + length;
+      let tail = suffix (image, offsets, op, p, next);
+      lower (image, t, offsets, pc + 1, n, next + tail)
+    )
+
+let main : u32 -> u32 =
+  | _ -> (
+    let image = alloc 327684;
+    let n = count (image, ingest (image, 0));
+    let t = alloc (64 * 20);
+    let _ = prepare (t, 0);
+    let offsets = alloc (4 * n);
+    let length = layout (image, t, offsets, 0, n, 248);
+    let padding = length % 8;
+    let _ = header (length + padding);
+    let _ = runtime 0;
+    let _ = lower (image, t, offsets, 0, n, 248);
+    let _ = zeros padding;
+    link_edit 0
+  )

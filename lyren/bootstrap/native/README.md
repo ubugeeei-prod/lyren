@@ -1,4 +1,8 @@
-# Linux x86-64 lowering
+# Native lowering
+
+For Apple silicon, see [Darwin ARM64 object generation](darwin_arm64.md).
+
+## Linux x86-64 lowering
 
 [linux_x64.lr](linux_x64.lr) translates validated B0 v1 records to machine
 code. Pass a B0 image on standard input. A malformed image stops before
@@ -34,7 +38,7 @@ chmod +x /tmp/tree
 The tree program writes A. The checked B0 intermediate remains available
 for comparing behavior under the interpreter.
 
-## Native bootstrap check
+### Native bootstrap check
 
 The Linux replay harness first uses the seed to compile the backend and
 lower both the compiler and backend. From then on, each native compiler
@@ -52,7 +56,7 @@ rustc --edition 2021 --test ../native/replay.rs -o native-replay
 The test establishes repeatability from the supplied seed and starting
 image. Independent reconstruction of that starting image remains separate.
 
-## Direct source-to-ELF compiler
+### Direct source-to-ELF compiler
 
 The frontend and backend can share the instruction buffer in a single C0
 program. Source concatenation simply joins complete declarations, including
