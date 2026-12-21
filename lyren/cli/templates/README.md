@@ -100,5 +100,5 @@ This mode shares the C0 lexer with the template filter. Its token and
 u32 literal limits also apply to universe numerals. Expanded units with
 templates have a 32,768-byte limit. The dependent checker accepts no
 byte strings, I/O or mutable storage. This path does not establish
-general ownership or effect safety. The default editor mode still
-checks S0 templates.
+general ownership or effect safety. The [native editor](../../lsp/native/)
+can check dependent fragments with templates without specializing.

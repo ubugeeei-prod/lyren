@@ -18,29 +18,46 @@ let diagnostic :=
     result
   )
 
+// R keeps the ordinary dependent renderer (8). C means that the template
+// tool has already checked the expansion. Use the external diagnostic
+// envelope (6) so the renderer never parses the original bang as a term.
+let fragment_result :=
+  | (result : u32) -> (
+    let _ := match length result with
+      | 1 -> 0
+      | _ -> io_fail "Invalid template reply.\n";
+    match first_byte result with
+      | 82 -> 8
+      | 67 -> 6
+      | _  -> io_fail "Unknown template reply.\n"
+  )
+
 let check_snapshot :=
   | (op : u32, label : bytes, snapshot : u32, tools : analyzers) -> (
-    let analyzers (check, config, _, _, _, prefix) := tools;
+    let analyzers (check, config, _, _, _, prefix, fragment) := tools;
     match op with
-      | 8 -> 0
+      | 8 when (size fragment) == 0 -> (8, 0)
       | _ -> (
         let path := match op with
           | 6 -> check
-          | _ -> config;
+          | 7 -> config
+          | _ -> fragment;
         let (ok, result) := analyze_source (path, label, snapshot);
         match ok with
-          | true  -> 0
-          | false -> diagnostic (prefix, result)
+          | true -> match op with
+            | 8 -> (fragment_result result, 0)
+            | _ -> (op, 0)
+          | false -> (op, diagnostic (prefix, result))
       )
   )
 
 let diagnostics :=
   | (op : u32, uri : u32, snapshot : u32, label : bytes, tools : analyzers) -> (
-    let analyzers (_, _, lint, _, _, _) := tools;
-    let error := check_snapshot (op, label, snapshot, tools);
+    let analyzers (_, _, lint, _, _, _, _) := tools;
+    let (mode, error) := check_snapshot (op, label, snapshot, tools);
     let warnings := required (analyze_source (lint, label, snapshot));
     let fd := io_result (host_memfd label);
-    let _ := send_byte (fd, op);
+    let _ := send_byte (fd, mode);
     let _ := packet (fd, uri);
     let _ := packet (fd, snapshot);
     let _ := packet (fd, error);
@@ -60,7 +77,7 @@ let clear_diagnostics :=
 
 let formatting :=
   | (id : u32, snapshot : u32, label : bytes, tools : analyzers) -> (
-    let analyzers (_, _, _, layout, _, prefix) := tools;
+    let analyzers (_, _, _, layout, _, prefix, _) := tools;
     let (ok, text) := analyze_source (layout, label, snapshot);
     let (op, result) := match ok with
       | true  -> (10, text)
@@ -75,7 +92,7 @@ let formatting :=
 
 let hover :=
   | (data : u32, snapshot : u32, label : bytes, tools : analyzers) -> (
-    let analyzers (_, _, _, _, types, _) := tools;
+    let analyzers (_, _, _, _, types, _, _) := tools;
     let (checked, rows) := analyze_source (types, label, snapshot);
     let facts := match checked with
       | true  -> rows

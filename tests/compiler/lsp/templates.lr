@@ -11,6 +11,8 @@ let ordinary_session :=
     let c := initialized (tool (dir, "lsp"));
     let _ := open_document (c, "ordinary.lr", "1", template_source 0);
     let _ := contains (receive c, "\"severity\":1");
+    let _ := open_document (c, "proof.lr", "1", proof_source 0);
+    let _ := contains (receive c, "\"code\":\"E30\"");
     finish (c, 0)
   )
 
@@ -67,6 +69,58 @@ let captured_name :=
     contains (receive c, "\"version\":9,\"diagnostics\":[]")
   )
 
+let proof_source :=
+  | (_ : u32) : u32 -> (
+    let head := literal "let m! :=\\n  | (a : bool) : u32 -> (\\n    match a with\\n";
+    let arms := literal "      | true  -> 1\\n      | false -> 0\\n  )\\n\\n";
+    let signature := literal "let proof :=\\n  | (p : u32 -> type 0) (w : p 1) ";
+    let result := literal ": p m!(true) -> w";
+    append (append (head, arms), append (signature, result))
+  )
+
+// The result is indexed by the selected scalar. First change the index,
+// then use that scalar as a type. The first error points at the witness,
+// the next at the call itself. A fragment has no main to specialize.
+let proof_edits :=
+  | (c : client) -> (
+    let uri := "file:///proof.lr";
+    let _ := open_document (c, uri, "1", proof_source 0);
+    let _ := contains (receive c, "\"version\":1,\"diagnostics\":[]");
+    let wrong := patch (point (8, 41), point (8, 45), "false");
+    let _ := change (c, uri, 2, wrong);
+    let mismatch := receive c;
+    let _ := contains (mismatch, "\"start\":{\"line\":8,\"character\":51}");
+    let _ := contains (mismatch, "Byte E38@160 Declared result mismatch.");
+    let repair := patch (point (8, 41), point (8, 46), "true");
+    let _ := change (c, uri, 3, repair);
+    let _ := contains (receive c, "\"version\":3,\"diagnostics\":[]");
+    let remove := patch (point (8, 36), point (8, 38), "");
+    let _ := change (c, uri, 4, remove);
+    let call := receive c;
+    let _ := contains (call, "\"start\":{\"line\":8,\"character\":36}");
+    let _ := contains (call, "Byte E35@145 (template at byte 4)");
+    let at := point (8, 36);
+    let _ := change (c, uri, 5, patch (at, at, "p "));
+    let _ := contains (receive c, "\"version\":5,\"diagnostics\":[]");
+    close_document (c, uri)
+  )
+
+let ordinary_fragments :=
+  | (c : client) -> (
+    let uri := "file:///ordinary.lr";
+    let plain := literal "// m!(false)\\nlet t : type 0 := u32";
+    let _ := open_document (c, uri, "1", plain);
+    let _ := contains (receive c, "\"version\":1,\"diagnostics\":[]");
+    let bad := replacement "// m!(false)\\nlet t : type 0 := true";
+    let _ := change (c, uri, 2, bad);
+    let mismatch := receive c;
+    let _ := contains (mismatch, "\"code\":\"E38\"");
+    let _ := contains (mismatch, "Expected type 0, found bool.");
+    let _ := change (c, uri, 3, replacement "env.test (\\n)");
+    let _ := contains (receive c, "\"version\":3,\"diagnostics\":[]");
+    close_document (c, uri)
+  )
+
 let main :=
   | (_ : u32) -> (
     let _ := initialize_driver 0;
@@ -82,5 +136,7 @@ let main :=
     let _ := missing_template c uri;
     let _ := captured_name c uri;
     let _ := close_document (c, uri);
+    let _ := proof_edits c;
+    let _ := ordinary_fragments c;
     finish (c, 0)
   )
