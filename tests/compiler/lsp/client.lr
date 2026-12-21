@@ -1,0 +1,162 @@
+// lint: width=88
+// Exercise the installed binary through two pipes. Read each response
+// before sending the next request so output buffered until EOF cannot pass.
+let client := new (u32, u32, u32, u32)
+
+let tool :=
+  | (dir : u32, name : bytes) -> buffer (cat (dir, literal "/", literal name))
+
+let launch :=
+  | (path : bytes) -> (
+    let (src, writer) := host_pipe 0;
+    let _ := io_result src;
+    let (reader, dst) := host_pipe 0;
+    let _ := io_result reader;
+    let err := io_result (host_memfd "stderr\x00");
+    let pid := io_result (host_fork 0);
+    let _ := match pid with
+      | 0 -> (
+        let _ := io_result (host_dup (src, 0));
+        let _ := io_result (host_dup (dst, 1));
+        let _ := io_result (host_dup (err, 2));
+        let _ := host_exec path;
+        process_exit 127
+      )
+      | _ -> 0;
+    let _ := io_result (host_close src);
+    let _ := io_result (host_close dst);
+    client (pid, writer, reader, err)
+  )
+
+let await_exit :=
+  | (client (pid, _, reader, err) : client, status : u32) -> (
+    let extra := io_result (host_read (reader, 0, 1, alloc 1));
+    let _ := io_result (host_close reader);
+    let code := io_result (host_wait pid);
+    let _ := io_ensure (extra == 0, "Unexpected trailing output.\n");
+    let _ := io_ensure (code == (status * 256), "Wrong LSP exit status.\n");
+    read_fd err
+  )
+
+let finish :=
+  | (c : client, status : u32) -> (
+    let client (_, writer, _, _) := c;
+    let _ := io_result (host_close writer);
+    let message := await_exit (c, status);
+    match status with
+      | 0 -> io_ensure ((length message) == 0, "Unexpected LSP stderr.\n")
+      | _ -> io_ensure (0 < (length message), "Missing failure diagnostic.\n")
+  )
+
+let raw :=
+  | (client (_, fd, _, _) : client, b : bytes) -> write_all (fd, b, 0, size b)
+
+let number :=
+  | (n : u32) : u32 -> (
+    let b := alloc 1;
+    let _ := put (b, 0, 48 + (n % 10));
+    match n < 10 with
+      | true  -> literal b
+      | false -> append (number (n / 10), literal b)
+  )
+
+let submit :=
+  | (c : client, body : u32) -> (
+    let client (_, fd, _, _) := c;
+    let _ := raw (c, "Content-Length: ");
+    let _ := emit_data (fd, number (length body));
+    let _ := raw (c, "\r\n\r\n");
+    emit_data (fd, body)
+  )
+
+let next_byte :=
+  | (fd : u32) -> (
+    let b := scratch 0;
+    let _ := read_all (fd, b, 12, 1);
+    get (b, 12)
+  )
+
+let exact_bytes :=
+  | (fd : u32, b : bytes, i : u32) : u32 -> match i == (size b) with
+    | true -> 0
+    | false -> match (next_byte fd) == (get (b, i)) with
+      | true  -> exact_bytes (fd, b, i + 1)
+      | false -> io_fail "Wrong LSP response header.\n"
+
+let response_size :=
+  | (fd : u32, n : u32) : u32 -> (
+    let x := next_byte fd;
+    match true with
+      | _ when 65536 < n -> io_fail "Unexpectedly large test response.\n"
+      | _ when x == 13   -> n
+      | _ when (x - 48) < 10 -> response_size (fd, (n * 10) + (x - 48))
+      | _ -> io_fail "Invalid response length.\n"
+  )
+
+let receive :=
+  | (client (_, _, fd, _) : client) -> (
+    let _ := exact_bytes (fd, "Content-Length: ", 0);
+    let n := response_size (fd, 0);
+    let _ := exact_bytes (fd, "\n\r\n", 0);
+    let b := alloc n;
+    let _ := read_all (fd, b, 0, n);
+    literal b
+  )
+
+let exact :=
+  | (actual : u32, expected : u32) -> match same (actual, expected) with
+    | true  -> 0
+    | false -> (
+      let _ := log (append (actual, lf 0));
+      let _ := log (append (expected, lf 0));
+      io_fail "Response mismatch.\n"
+    )
+
+let located :=
+  | (b : bytes, key : bytes, i : u32, j : u32) : bool -> match true with
+    | _ when j == (size key) -> true
+    | _ when (size b) < (i + (size key)) -> false
+    | _ when (get (b, i + j)) == (get (key, j)) -> located (b, key, i, j + 1)
+    | _ -> located (b, key, i + 1, 0)
+
+let contains :=
+  | (h : u32, key : bytes) -> match located (buffer h, key, 0, 0) with
+    | true  -> 0
+    | false -> (
+      let _ := log (append (h, lf 0));
+      let _ := log (append (literal key, lf 0));
+      io_fail "Missing expected response field.\n"
+    )
+
+// Waiting before closing stdin distinguishes an exit notification from EOF.
+let notify_exit :=
+  | (c : client, status : u32) -> (
+    let client (_, writer, _, _) := c;
+    let _ := submit (c, literal "{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}");
+    let message := await_exit (c, status);
+    let _ := io_result (host_close writer);
+    match status with
+      | 0 -> exact (message, 0)
+      | _ -> exact (message, literal "exit before shutdown\n")
+  )
+
+let request :=
+  | (c : client, json : bytes) -> (
+    let _ := submit (c, literal json);
+    receive c
+  )
+
+let initialize :=
+  | (c : client) -> (
+    let init := "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}";
+    let response := request (c, init);
+    let _ := contains (response, "\"positionEncoding\":\"utf-16\"");
+    contains (response, "\"hoverProvider\":true")
+  )
+
+let initialized :=
+  | (path : bytes) -> (
+    let c := launch path;
+    let _ := initialize c;
+    c
+  )

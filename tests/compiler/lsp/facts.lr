@@ -1,0 +1,61 @@
+// lint: width=88
+// C0 rejects non-ASCII input. Inject a checked row into the real renderer
+// to test byte offsets and UTF-16 ranges independently of that restriction.
+let send_packet :=
+  | (client (_, fd, _, _) : client, record : u32) -> (
+    let b := alloc 4;
+    let _ := store_word (b, 0, length record);
+    let _ := write_all (fd, b, 0, 4);
+    emit_data (fd, record)
+  )
+
+let expect_raw :=
+  | (c : client, expected : u32) -> (
+    let client (_, writer, fd, _) := c;
+    let _ := io_result (host_close writer);
+    let b := alloc (length expected);
+    let _ := read_all (fd, b, 0, size b);
+    let _ := exact (literal b, expected);
+    exact (await_exit (c, 0), 0)
+  )
+
+let unicode_route :=
+  | (server : bytes, snapshot : u32, col : u32, expected : u32) -> (
+    let c := launch server;
+    let _ := raw (c, "\x01\x01");
+    let _ := send_packet (c, hover_json (point (1, col)));
+    let _ := send_packet (c, snapshot);
+    expect_raw (c, expected)
+  )
+
+let fact_row :=
+  | (render : bytes, snapshot : u32, facts : bytes, expected : u32) -> (
+    let c := launch render;
+    let _ := raw (c, "\x0c\x0c\x00\x00\x00");
+    let _ := send_packet (c, literal "\"h\\\"\"");
+    let _ := send_packet (c, snapshot);
+    let _ := send_packet (c, literal facts);
+    expect_raw (c, expected)
+  )
+
+let fact_boundaries :=
+  | (dir : u32) -> (
+    let server := tool (dir, "lsp_server");
+    let render := tool (dir, "lsp_render");
+    let snapshot := literal "\x01\x00\x00\x00a\r\n\xf0\x9f\x98\x83\xe5\xad\x97 item";
+    let split := append (literal "\x01", no_hover 0);
+    let cursor := literal "\x0c\x0c\x00\x00\x00\"h\\\"\"";
+    let _ := unicode_route (server, snapshot, 1, split);
+    let _ := unicode_route (server, snapshot, 5, cursor);
+    let hit := hover_value ("item : bool", 1, 4, 8);
+    let _ := fact_row (render, snapshot, "11\titem\tbool\n", hit);
+    let miss := no_hover 0;
+    let _ := fact_row (render, snapshot, "broken\n", miss);
+    let _ := fact_row (render, snapshot, "11x\titem\tbool\n", miss);
+    let _ := fact_row (render, snapshot, "11\titem\t\n", miss);
+    let _ := fact_row (render, snapshot, "11\titem\tbool\textra\n", miss);
+    let _ := fact_row (render, snapshot, "11\tname\tbool\n", miss);
+    let _ := fact_row (render, snapshot, "11\tother\tbool\n", miss);
+    let _ := fact_row (render, snapshot, "11\titem\tbool", miss);
+    fact_row (render, snapshot, "4294967307\titem\tbool\n", miss)
+  )

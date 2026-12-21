@@ -93,18 +93,24 @@ let workspace_tools : u32 -> u32 =
     let common = literal "lyren/lsp/common.lr\t";
     let diagnostics = append (common, literal "lyren/cli/diagnostics.lr");
     let _ = assemble (dir, "diagnostics", diagnostics);
+    let router = literal "lyren/lsp/json.lr\tlyren/lsp/server.lr";
+    let _ = assemble (dir, "lsp_server", append (common, router));
     let syntax = literal "lyren/compiler/dependent/syntax.lr\t";
     let render = literal "lyren/compiler/dependent/check.lr\tlyren/lsp/render.lr";
     assemble (dir, "lsp_render", cat (common, syntax, render))
   )
 
+let process_sources :=
+  | (_ : u32) -> (
+    let base := literal "lyren/compiler/backends/native/";
+    let api := cat (base, literal "process.lr\t", base);
+    let host_src := cat (api, literal "host_process.lr\t", base);
+    let imports := append (host_src, literal "report_process.lr\t");
+    append (imports, literal "lyren/cli/native/records.lr\t")
+  )
+
 let driver_sources :=
   | (trace : bool) -> (
-    let base = literal "lyren/compiler/backends/native/";
-    let api = cat (base, literal "process.lr\t", base);
-    let host_src = cat (api, literal "host_process.lr\t", base);
-    let imports = append (host_src, literal "report_process.lr\t");
-    let records = literal "lyren/cli/native/records.lr\t";
     let paths = literal "lyren/cli/native/paths.lr\t";
     let project = literal "lyren/cli/native/project.lr\t";
     let host = cat (paths, project, literal "lyren/cli/native/workspace_host.lr\t");
@@ -114,20 +120,26 @@ let driver_sources :=
     let entry = append (observer, literal "lyren/cli/component.lr\t");
     let modules = literal "lyren/cli/workspace.lr\tlyren/cli/packages.lr\t";
     let body = literal "lyren/cli/toolchain.lr\tlyren/cli/cli.lr";
-    let transport = cat (imports, records, host);
-    append (transport, cat (entry, modules, body))
+    cat (host, entry, append (modules, body))
   )
 
-let native_driver :=
-  | (work : u32, dir : u32, trace : bool) -> (
-    let paths = driver_sources trace;
-    let unit = under (dir, "driver.lr");
-    let _ = save (unit, system_call ("cat\t", paths));
-    let table = under (dir, "driver.lrp");
-    let _ = save (table, must_run (under (work, "bind"), unit, 0));
-    let exe = must_run (under (work, "link"), table, 0);
-    let path = under (dir, "lr");
-    let _ = save_mode (path, exe, 448);
+let lsp_sources :=
+  | (_ : u32) -> (
+    let input := literal "lyren/lsp/native/framing.lr\tlyren/lsp/native/documents.lr\t";
+    let tools := literal "lyren/lsp/native/filters.lr\tlyren/lsp/native/render.lr\t";
+    cat (input, tools, literal "lyren/lsp/native/session.lr")
+  )
+
+let stage_process :=
+  | (work : u32, dir : u32, id : bytes, sources : u32) -> (
+    let paths := append (process_sources 0, sources);
+    let unit := under (work, "unit.lr");
+    let _ := save (unit, system_call ("cat\t", paths));
+    let table := under (work, "unit.lrp");
+    let _ := save (table, must_run (under (work, "bind"), unit, 0));
+    let exe := must_run (under (work, "link"), table, 0);
+    let path := under (dir, id);
+    let _ := save_mode (path, exe, 448);
     path
   )
 
@@ -156,6 +168,7 @@ let build_tools :=
     let _ = compile_tools dir;
     let _ = portable_backends dir;
     let _ = workspace_tools dir;
-    let driver = native_driver (work, dir, trace);
+    let _ = stage_process (work, dir, "lsp", lsp_sources 0);
+    let driver = stage_process (work, dir, "lr", driver_sources trace);
     (dir, driver)
   )
