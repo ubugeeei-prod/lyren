@@ -4,6 +4,8 @@
 
 Lyren aims to bring low-latency systems programming, functional programming, and machine-checked proofs into one language. A parser should be able to borrow a buffer, express why a read is in bounds, and compile to a tight loop without requiring a tracing garbage collector.
 
+Every change must meet [Lyren’s code quality standard](CONTRIBUTING.md).
+
 ## Why Lyren?
 
 - **Shorter builds on a smaller disk.** Large Rust projects motivated the project. We want to measure both the time saved by reusing work and the storage cost of keeping it.
