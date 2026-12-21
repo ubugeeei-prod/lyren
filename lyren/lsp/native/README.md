@@ -2,9 +2,9 @@
 
 `lsp` is a standalone x86-64 process. It reads standard input and writes
 framed replies directly to standard output. Diagnostics about the transport
-go to standard error. Start it by absolute path with no arguments. The
-directory must be a trusted, private workspace tool directory. Only the seven
-fixed sibling executables below are needed at runtime.
+go to standard error. Start it by absolute path with no arguments for
+ordinary checks. Use a trusted, private workspace tool directory. The
+default session needs only the seven fixed sibling executables below.
 
 ## Stage the tools
 
@@ -15,12 +15,14 @@ lowerer. All paths in this table are relative to `lyren/`.
 | Executable | Concatenation order |
 | --- | --- |
 | `lsp_server` | `lsp/common.lr`, `lsp/json.lr`, `lsp/server.lr` |
-| `lsp_render` | `lsp/common.lr`, [checker sources](../../compiler/dependent/README.md#checker-source-order), `lsp/render.lr` |
+| `lsp_render` | `lsp/common.lr`, [checker sources][checker], `lsp/render.lr` |
 | `check` | [C0 sources](../../bootstrap/c0/core/), `compiler/check_entry.lr` |
 | `types` | [C0 sources](../../bootstrap/c0/core/), `compiler/types.lr` |
 | `config` | `cli/manifest.lr`, `cli/config.lr`, `cli/config_entry.lr` |
 | `lint` | `tooling/lint.lr` |
 | `layout` | `tooling/layout.lr` |
+
+[checker]: ../../compiler/dependent/README.md#checker-source-order
 
 The host and [test client](../../../tests/compiler/lsp/) are independent
 process units. Both use `stage_process` to bind, link and install the
@@ -83,7 +85,8 @@ two filters to test UTF-16 locations and malformed rows. For a standalone
 smoke test, pipe the following bytes to the installed host.
 
 ```
-printf 'Content-Length: 46\r\n\r\n{"jsonrpc":"2.0","id":1,"method":"initialize"}' | "$dir/lsp"
+printf 'Content-Length: 46\r\n\r\n{"jsonrpc":"2.0","id":1,"method":"initialize"}' |
+  "$dir/lsp"
 ```
 
 Expect one framed capabilities response and exit zero at EOF.
@@ -94,6 +97,27 @@ native lowerer. The probe prints one decimal size and LF per valid frame,
 `?` for malformed UTF-8 and exits 1 on malformed framing. Its byte-at-a-time
 input shares one instruction budget. Use the Linux process tests for the
 8 MiB boundary.
+
+## Opt in to template diagnostics
+
+In a private build, stage the [template checker](../../cli/templates/)
+and its three helpers alongside the ordinary tools. Start the host
+directly with its absolute path and one argument, `--template-diagnostics`.
+This selects `macro-check` for C0 diagnostics throughout that session.
+The standard workspace launcher continues to select `check`.
+
+The editor retains the original document. The checker maps generated
+positions to calls before the renderer computes the UTF-16 range.
+Lint, formatting and hover still use the original source. Hover does
+not infer types through expansions. The feature applies to the ASCII
+literal template subset. It does not enable macros in dependent terms.
+
+For the [session test](../../../tests/compiler/lsp/templates.lr), use
+the four-file prefix followed by `tests/compiler/lsp/client.lr`,
+`tests/compiler/lsp/documents.lr` and `tests/compiler/lsp/templates.lr`.
+Pass the absolute tool directory as the only argument. The client
+checks the default and opt-in sessions over pipes, including diagnostics
+and recovery after incremental edits.
 
 ## Resource and failure behavior
 
