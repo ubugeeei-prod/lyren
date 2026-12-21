@@ -1,4 +1,4 @@
-# Typed literal templates
+# Typed templates for literals and labels
 
 This is a provisional, opt-in source filter for #336. Its syntax applies
 only to the filter. The ordinary C0 grammar and language specification
@@ -48,22 +48,47 @@ declared type, even if one is never selected. The parentheses around
 the generated value prevent it from joining a following identifier.
 Use the call where the residual language admits a parenthesized atom.
 
+## Choose a label at runtime
+
+The [label example](../../../tests/compiler/macros/labels.lr) prints
+`YN`. A label takes one Boolean parameter and matches that parameter
+against true and false, in either order. Both arms must be quoted bytes.
+
+~~~lr
+let status! :=
+  | (enabled : bool) : bytes -> (
+    match enabled with
+      | false -> "N"
+      | true  -> "\x59"
+  )
+
+let message :=
+  | (ready : bool) (enabled : u32) -> status!(ready)
+~~~
+
+Pass a Boolean literal or one name from the caller. The result is a
+parenthesized match in the caller's scope. The unrelated integer
+`enabled` cannot capture the argument. The generated test reads
+`ready` once and introduces no binder. C0 checks its type at the use
+site. Only the selected byte literal is evaluated. This form belongs
+to the ordinary C0 path. The dependent checker does not accept bytes.
+
 ## What the filter checks
 
 * Put private templates first, followed by at least one ordinary declaration.
   Use one typed clause per template with a nonempty parameter list and
   explicit result type. The exclamation mark distinguishes both the
   declaration and the call. No identifier acquires a special spelling.
-* Supply exactly one literal per parameter, in order. A quoted literal
+* Except for a label test, supply one literal per parameter. A quoted literal
   supplies bytes, an unsigned decimal supplies u32, and true or false
-  supplies bool. Calls cannot evaluate expressions, read caller variables,
-  nest or recurse. A `bytes` body lists 1 to 64 quoted literals or
-  parameters. Every body is checked, including unused templates.
+  supplies bool. Calls cannot take arbitrary expressions, nest or recurse.
+  A `bytes` body can be a label or a list of 1 to 64 quoted literals
+  or parameters. Every body is checked, including unused templates.
 * Each hole resolves to its declaration token. Separate templates can reuse
   a parameter spelling. A parameter cannot hide a template, global or
   constructor. Template names cannot double as ordinary bindings or bare
   references. The entry name main is unavailable to templates and parameters.
-* Each call produces one atom. Numbers use canonical decimal,
+* Each ordinary literal call produces one atom. Numbers use canonical decimal,
   Booleans use their Lyren spelling and byte values use Lyren escaping.
   Markup is literal. Callers are responsible for HTML or other target
   escaping. No generated binding, dispatch or concatenation survives.
@@ -85,8 +110,8 @@ Concatenate the [C0 core](../../bootstrap/c0/core/) in this order.
 Append these files in order, with LF between files.
 
 1. [templates.lr](templates.lr) parses the prefix and resolves holes.
-2. [render.lr](render.lr) writes a single escaped atom into staging storage.
-3. [expand.lr](expand.lr) checks arguments and splices atoms at token boundaries.
+2. [render.lr](render.lr) stages an escaped atom or parenthesized match.
+3. [expand.lr](expand.lr) checks arguments and expands at token boundaries.
 4. [filter.lr](filter.lr) checks the staged unit and owns main.
 
 Compile with the current C0 and lower as an ordinary native program.
