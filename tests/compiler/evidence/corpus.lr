@@ -1,0 +1,345 @@
+// lint: width=88
+let surround :=
+  | (before : bytes, body : bytes, after : bytes) ->
+    append_bytes (before, append_bytes (body, after))
+
+let instantiate :=
+  | (tail : bytes) -> surround (
+    "let id :=\n",
+    "  | (u : level) (a : type u) (x : a) : a -> x\n\n",
+    tail
+  )
+
+// Check the body for arbitrary p before instantiating p at a constant family.
+let witness :=
+  | (tail : bytes) -> (
+    let parameters := "  | (p : u32 -> type 0) (n : u32) (w : p n) : p n ->\n";
+
+    let proof := surround ("let proof :=\n", parameters, "    id 0 (p n) w\n\n");
+
+    let family := "let word :=\n  | (n : u32) -> u32\n\n";
+
+    instantiate (surround (proof, family, tail))
+  )
+
+let unused_proof :=
+  | (index : bytes) -> (
+    let root := "let main := proof word 7\n\n";
+
+    let binder := "let unused :=\n  | (p : u32 -> type 0) (w : p 0) : p ";
+
+    let unused := surround (binder, index, " -> w\n");
+
+    witness (append_bytes (root, unused))
+  )
+
+let choose :=
+  | (tail : bytes) -> (
+    let alias := "let word : type 0 := u32\n\n";
+
+    let first := "let pick :=\n  | (x : word) (y : word) -> x\n";
+
+    let second := "  | (x : word) (b : bool) -> 0\n\n";
+
+    append_bytes (surround (alias, first, second), tail)
+  )
+
+let composition :=
+  | (_ : u32) -> (
+    let operation := "let main :=\n  | (mix : u32 -> u32 -> u32) (x y : u32) ->\n";
+
+    let body := "    mix (mix x y) (proof word 7 x)\n";
+
+    witness (append_bytes (operation, body))
+  )
+
+let entry := (
+  | scalar (bytes, bytes)
+  | binary
+  | missing
+  | polymorphic
+)
+
+let occurrence := new (u32, bytes, bytes)
+
+let verdict := (
+  | accepted (entry, bytes, occurrence)
+  | rejected (u32, u32, bytes)
+)
+
+// The scalar driver supplies 0, 0x01020304, 0x80000000 and 0xffffffff.
+let identity_entry :=
+  | (_ : u32) -> (
+    let low := "\x00\x00\x00\x00\x04\x03\x02\x01";
+
+    let high := "\x00\x00\x00\x80\xff\xff\xff\xff";
+
+    scalar ("x0", append_bytes (low, high))
+  )
+
+let maximum_entry :=
+  | (_ : u32) -> (
+    let pair := "\xff\xff\xff\xff\xff\xff\xff\xff";
+
+    scalar ("4294967295", append_bytes (pair, pair))
+  )
+
+// The selected hover is also one of the complete, ordered TSV rows.
+let row :=
+  | (occurrence (offset, name, ty) : occurrence) -> (
+    let fields := surround (name, "\t", ty);
+
+    surround (digits offset, "\t", append_bytes (fields, "\n"))
+  )
+
+let id_row :=
+  | (offset : u32) -> (
+    let ty := "forall (u : level) -> forall (a : type u) -> forall (x : a) -> a";
+
+    row (occurrence (offset, "id", ty))
+  )
+
+let identity_rows :=
+  | (_ : u32) -> surround (
+    id_row 4,
+    "15\tu\tlevel\n27\ta\ttype u\n36\tu\tlevel\n",
+    "40\tx\ta\n44\ta\ttype u\n49\ta\ttype u\n54\tx\ta\n"
+  )
+
+let proof_row :=
+  | (offset : u32) -> (
+    let family := "forall (p : (u32) -> type 0) -> ";
+
+    let arguments := "forall (n : u32) -> forall (w : (p n)) -> (p n)";
+
+    row (occurrence (offset, "proof", append_bytes (family, arguments)))
+  )
+
+let word_row :=
+  | (offset : u32) -> row (occurrence (offset, "word", "forall (n : u32) -> type 0"))
+
+let witness_rows :=
+  | (_ : u32) -> (
+    let domains := surround (
+      "75\tp\t(u32) -> type 0\n95\tn\tu32\n105\tw\t(p n)\n",
+      "109\tp\t(u32) -> type 0\n111\tn\tu32\n",
+      "116\tp\t(u32) -> type 0\n118\tn\tu32\n"
+    );
+
+    let body := "133\tp\t(u32) -> type 0\n135\tn\tu32\n138\tw\t(p n)\n";
+
+    let proof := surround (proof_row 61, domains, id_row 127);
+
+    let family := surround (body, word_row 145, "158\tn\tu32\n");
+
+    surround (identity_rows 0, proof, family)
+  )
+
+let checked_proof :=
+  | (_ : u32) -> (
+    let hover := occurrence (179, "main", "forall (w : u32) -> u32");
+
+    let root := surround (row hover, proof_row 187, word_row 193);
+
+    let ty := "forall (p : (u32) -> type 0) -> forall (w : (p 0)) -> (p 0)";
+
+    let unused := surround (
+      row (occurrence (205, "unused", ty)),
+      "220\tp\t(u32) -> type 0\n240\tw\t(p 0)\n244\tp\t(u32) -> type 0\n",
+      "251\tp\t(u32) -> type 0\n258\tw\t(p 0)\n"
+    );
+
+    let facts := surround (witness_rows 0, root, unused);
+
+    (unused_proof "0", accepted (identity_entry 0, facts, hover))
+  )
+
+let checked_levels :=
+  | (_ : u32) -> (
+    let body := "let word := id 1 (type 0) u32\n\nlet main := id 0 word\n";
+
+    let hover := occurrence (92, "main", "forall (x : u32) -> u32");
+
+    let alias := surround (identity_rows 0, "61\tword\ttype 0\n", id_row 69);
+
+    let root := surround (row hover, id_row 100, "105\tword\ttype 0\n");
+
+    (instantiate body, accepted (identity_entry 0, append_bytes (alias, root), hover))
+  )
+
+let spaces_after :=
+  | (source : bytes, i : u32) : bytes -> match i == (size source) with
+    | true -> source
+    | false -> (
+      let _ := put (source, i, 32);
+
+      spaces_after (source, i + 1)
+    )
+
+// The only difference at the source limit is one trailing space.
+let at_limit :=
+  | (_ : u32) -> (
+    let (prefix, result) := checked_levels 0;
+
+    let source := alloc 65535;
+
+    let end := copy_into (source, 0, prefix, 0);
+
+    (spaces_after (source, end), result)
+  )
+
+let checked_composition :=
+  | (_ : u32) -> (
+    let operation := "(u32) -> (u32) -> u32";
+
+    let params := ") -> forall (x : u32) -> forall (y : u32) -> u32";
+
+    let ty := surround ("forall (mix : ", operation, params);
+
+    let root := row (occurrence (179, "main", ty));
+
+    let inputs := append_bytes ("192\tmix\t", operation);
+
+    let hover := occurrence (236, "mix", operation);
+
+    let calls := surround (
+      row hover,
+      row (occurrence (241, "mix", operation)),
+      "245\tx\tu32\n247\ty\tu32\n"
+    );
+
+    let body := surround (proof_row 251, word_row 257, "264\tx\tu32\n");
+
+    let header := surround (root, inputs, "\n218\tx\tu32\n220\ty\tu32\n");
+
+    let facts := append_bytes (witness_rows 0, surround (header, calls, body));
+
+    (composition 0, accepted (binary, facts, hover))
+  )
+
+let choices :=
+  | (_ : u32) -> (
+    let left := "forall (x : u32) -> forall (y : u32) -> u32";
+
+    let right := "forall (x : u32) -> forall (b : bool) -> u32";
+
+    let both := occurrence (30, "pick", surround (left, " | ", right));
+
+    let names := append_bytes (
+      "43\tx\tu32\n47\tword\ttype 0\n54\ty\tu32\n58\tword\ttype 0\n",
+      "67\tx\tu32\n74\tx\tu32\n78\tword\ttype 0\n85\tb\tbool\n"
+    );
+
+    (surround ("4\tword\ttype 0\n", row both, names), left, right)
+  )
+
+let selected_prefix :=
+  | (_ : u32) -> (
+    let source := choose "let main : u32 -> u32 := pick 4294967295\n";
+
+    let (prefix, left, _) := choices 0;
+
+    let hover := occurrence (126, "pick", left);
+
+    let facts := surround (prefix, "105\tmain\t(u32) -> u32\n", row hover);
+
+    (source, accepted (maximum_entry 0, facts, hover))
+  )
+
+let selected_argument :=
+  | (_ : u32) -> (
+    let source := choose "let main :=\n  | (x : word) -> pick x false\n";
+
+    let (prefix, _, right) := choices 0;
+
+    let hover := occurrence (131, "pick", right);
+
+    let root := "105\tmain\tforall (x : u32) -> u32\n";
+
+    let header := append_bytes (root, "118\tx\tu32\n122\tword\ttype 0\n");
+
+    let body := append_bytes (row hover, "136\tx\tu32\n");
+
+    let facts := surround (prefix, header, body);
+
+    (source, accepted (scalar ("0", alloc 16), facts, hover))
+  )
+
+let open_entry :=
+  | (_ : u32) -> (
+    let source := "let main :=\n  | (a : type 0) (x : a) -> x\n";
+
+    let ty := "forall (a : type 0) -> forall (x : a) -> a";
+
+    let hover := occurrence (4, "main", ty);
+
+    let names := "17\ta\ttype 0\n30\tx\ta\n34\ta\ttype 0\n40\tx\ta\n";
+
+    (source, accepted (polymorphic, append_bytes (row hover, names), hover))
+  )
+
+let candidates :=
+  | (_ : u32) -> append_bytes (
+    " at input 1. Candidates are forall (y : u32) -> u32",
+    " | forall (b : bool) -> u32."
+  )
+
+let wrong_argument :=
+  | (source : bytes, offset : u32) ->
+    (source, rejected (37, offset, " Expected u32, found bool."))
+
+let case_count :=
+  | (_ : u32) -> 20
+
+let fixture :=
+  | 0  -> checked_proof 0
+  | 1  -> (unused_proof "1", rejected (38, 258, " Expected (p 1), found (p 0)."))
+  | 2  -> wrong_argument (witness "let main := proof word 7 true\n", 200)
+  | 3  -> checked_levels 0
+  | 4  -> (
+    let source := instantiate "let main := id 0 (type 0)\n";
+
+    (source, rejected (37, 75, " Expected type 0, found type 1."))
+  )
+  | 5  -> (
+    let source := instantiate "let main := id 1 u32\n";
+
+    (source, rejected (37, 74, " Expected type 1, found type 0."))
+  )
+  | 6  -> (instantiate "let main := id u32 0\n", rejected (34, 72, ""))
+  | 7  -> (
+    let partial_call := instantiate "let part := id 0 u32\n\nlet main := part false\n";
+
+    wrong_argument (partial_call, 96)
+  )
+  | 8  -> (instantiate "let main := id 0 u32 7 8\n", rejected (36, 80, ""))
+  | 9  -> selected_prefix 0
+  | 10 -> selected_argument 0
+  | 11 -> (choose "let main := pick 4294967295\n", rejected (42, 113, candidates 0))
+  | 12 -> (
+    let detail := append_bytes (candidates 0, " Found type 0.");
+
+    (choose "let main := pick 3 u32\n", rejected (43, 120, detail))
+  )
+  | 13 -> (
+    let prefix := "let word : type 0 := u32\n\nlet pick :=\n";
+
+    let clauses := "  | (x : word) -> x\n  | (x : u32)  -> false\n";
+
+    (append_bytes (prefix, clauses), rejected (40, 60, ""))
+  )
+  | 14 -> checked_composition 0
+  | 15 -> (
+    let hover := occurrence (4, "zero", "level");
+
+    ("let zero : level := 0\n", accepted (missing, row hover, hover))
+  )
+  | 16 -> open_entry 0
+  | 17 -> (instantiate "let main :=\n  | (x : u32) -> write x\n", rejected (32, 86, ""))
+  | 18 -> at_limit 0
+  | 19 -> (
+    let (source, _) := at_limit 0;
+
+    (append_bytes (source, " "), rejected (39, 65535, ""))
+  )
+  | _  -> (alloc (write 256), rejected (0, 0, ""))

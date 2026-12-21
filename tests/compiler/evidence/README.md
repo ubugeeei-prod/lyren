@@ -1,0 +1,55 @@
+# Dependent checking through native execution
+
+[One corpus](corpus.lr) supplies 20 sources and independent expectations.
+Each case runs nine observations in order. The native harness checks the exit
+status, empty stderr and exact stdout through EOF. A trap alone cannot pass.
+
+| Cases | What changes |
+| --- | --- |
+| 0–2 | Wrong index in an unused proof after main, or a mistyped witness |
+| 3–8 | Level instantiation, non-cumulativity, a wrong level and partial calls |
+| 9–13 | Expected domain or argument selects a clause, ambiguity, no match, overlap |
+| 14 | Two runtime calls use a value checked against an indexed family |
+| 15–17 | Missing main, open type parameter, unavailable implicit I/O |
+| 18–19 | One trailing space takes the same valid unit from 65,535 to 65,536 bytes |
+
+The checker accepts 8 sources. The scalar stage accepts 5 and the function
+stage accepts 6. Missing main (E45) and unsupported signatures (E46) are
+stage errors. All 12 checker failures keep the same code and byte offset.
+[The embedded entry](rejection.lr) requires a recorded failure, no first fact
+and empty stdout for all 14 function rejections.
+
+For each successful function the runner joins [scalar.lr](scalar.lr) or
+[binary.lr](binary.lr) with the actual emitted S0, then compiles and runs it.
+The scalar driver exposes four full words. The binary driver checks
+`8*x - 3*y` on all 65,536 byte pairs and two full-width pairs.
+
+## Native replay
+
+The [suite registry](../suites.lr) runs [replay.lr](replay.lr) under `--all`
+with the third-generation compiler and lowerer. The editor tests share the
+[same assembly](../native/dependent.lr) of the dependent checker and renderer.
+Each join adds one LF between files. Under `lyren/compiler/dependent/`, core
+consists of `syntax.lr`, `terms.lr`, `substitution.lr`, `check.lr` and `facts.lr`
+in that order. The pass adds `specialize.lr`.
+
+| Filter | Files in order |
+| --- | --- |
+| check | core, `main.lr` |
+| stage | pass, `specialize_main.lr` |
+| function | pass, `tests/dependent/specialize/function_entry.lr` |
+| rejection | pass, `tests/compiler/evidence/rejection.lr` |
+| render | `lyren/lsp/common.lr`, core, `lyren/lsp/render.lr` |
+
+For a stream probe, compile the host, native run and ELF helpers followed by
+`corpus.lr`, `editor.lr`, `observations.lr` and `probe.lr` with C0.
+Send three raw bytes for case (0–19), observation and direction. Direction 0
+returns stdin, or the driver filename for execution. Direction 1 returns
+the expected decimal exit status, LF and all expected stdout bytes.
+
+Observations 0–8 are checker, scalar stage, auto check, forced check, types,
+hover, diagnostics, function stage and execution or silent rejection.
+The CLI and editor checks use the real renderer without transport or a
+packaged CLI. They cover explicit arguments, inferred results and ordinary
+proof terms. Ownership, implicit insertion and tactics remain outside this
+checker. Supplied operations must be pure.
