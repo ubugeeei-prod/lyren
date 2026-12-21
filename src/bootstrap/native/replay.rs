@@ -213,3 +213,49 @@ fn traps() {
         b"A",
     );
 }
+
+fn identical(name: &str, a: &[u8], b: &[u8]) {
+    assert_eq!(a.len(), b.len(), "{name} size");
+    if let Some(pos) = a.iter().zip(b).position(|(x, y)| x != y) {
+        panic!("{name} differs at byte {pos}: {} vs {}", a[pos], b[pos]);
+    }
+    println!("{name} verified ({} bytes)", a.len());
+}
+
+#[test]
+fn native_compiler_fixed_point() {
+    let ws = Workspace::new("self build");
+    let compiler_src = include_bytes!("../c0/core/compiler.lr");
+    let backend = success(ws.interpret(COMPILER, BACKEND));
+    let compiler_exe = success(ws.interpret(&backend, COMPILER));
+    let backend_exe = success(ws.interpret(&backend, &backend));
+
+    let mut compiler = ws.executable("compiler-1", &compiler_exe);
+    let mut lower = ws.executable("lower-1", &backend_exe);
+    for stage in 2..=3 {
+        inspect(&compiler);
+        inspect(&lower);
+        let compiler_image = success(run(&mut Command::new(&compiler), compiler_src));
+        let backend_image = success(run(&mut Command::new(&compiler), BACKEND));
+        identical("compiler.b0", COMPILER, &compiler_image);
+        identical("linux_x64.b0", &backend, &backend_image);
+        let next_compiler = success(run(&mut Command::new(&lower), &compiler_image));
+        let next_lower = success(run(&mut Command::new(&lower), &backend_image));
+        identical("C0 ELF", &compiler_exe, &next_compiler);
+        identical("backend ELF", &backend_exe, &next_lower);
+        compiler = ws.executable(&format!("compiler-{stage}"), &next_compiler);
+        lower = ws.executable(&format!("lower-{stage}"), &next_lower);
+    }
+
+    let sample = include_bytes!("../c0/core/tree.lr");
+    let image = success(run(&mut Command::new(compiler), sample));
+    identical("tree.b0", &success(ws.interpret(COMPILER, sample)), &image);
+    let native = success(run(&mut Command::new(lower), &image));
+    identical(
+        "tree ELF",
+        &success(ws.interpret(&backend, &image)),
+        &native,
+    );
+    let program = ws.executable("tree", &native);
+    assert_eq!(success(run(&mut Command::new(program), b"")), b"A");
+}
