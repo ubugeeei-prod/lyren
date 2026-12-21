@@ -6,7 +6,9 @@
 file on stdin and writes the formatted bytes to stdout.
 
 It changes spacing between top-level declarations and around sum constructors.
-A typed clause starts on its own line with a two-space indent. A leading comment block stays with its declaration. Each inline match arm starts on a fresh line.
+A typed clause starts on its own line with a two-space indent. A leading
+comment block stays with its declaration. Each inline match arm starts on
+a fresh line.
 Local bindings keep their layout. The pass preserves LF and CRLF inputs and skips
 unterminated quotes and non-ASCII input, unbalanced parentheses and sources
 larger than 65,535 bytes. It only checks lexical boundaries. Other invalid
@@ -45,10 +47,26 @@ number, an at sign, a one-based line and a one-based byte column.
 | L4 | Missing blank line between top-level declarations |
 | L5 | Source larger than 65535 bytes |
 | L6 | Code past byte column 88 (opt in per file) |
+| L7 | File exceeds 666 physical lines |
 
-The scanner skips quoted text and line comments. A parenthesis introducing
+The token scanner skips quoted text and line comments. A parenthesis introducing
 a let sequence begins a fresh expression context. Match alignment uses
 the indentation of the source. This is a style check independent of C0.
+
+### File length
+
+`lr lint FILE` always checks L7. Each LF ends one line, including in CRLF.
+Blank lines and comments count. A nonempty suffix without LF counts once.
+An empty file has zero lines. After 666 LF-terminated lines the next byte
+triggers a single `L7@667:1`. Split the file by responsibility and keep the
+whitespace that makes it readable.
+
+The [native tooling suite](../../tests/compiler/tooling/layout.lr) checks
+every tracked file, including fixtures and the suite itself. The temporary
+`migration` table pins exact paths and counts in `git ls-files` order.
+Lower the count when a file shrinks. Remove its row when it reaches 666
+lines or leaves the tree, and renumber subsequent rows. Growth fails CI.
+These ceilings never suppress other lint rules or change CLI output.
 
 ### Width feedback
 
