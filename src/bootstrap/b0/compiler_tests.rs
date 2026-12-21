@@ -698,3 +698,27 @@ let main : u32 -> u32 =
         );
     }
 }
+
+#[test]
+fn lint_positions_and_boundaries() {
+    let src = include_str!("../../tooling/lint.lr");
+    let image = compile(src);
+    let lint = |text: &str| String::from_utf8(success(&image, text.as_bytes())).unwrap();
+    assert_eq!(lint(src), "");
+    assert_eq!(
+        lint("let f =\n  | _ -> (\n    let x = (((1)));\n    ((((2))))\n  )"),
+        "L1@4:8\n"
+    );
+    assert_eq!(
+        lint("// ((((match with |\r\nlet s = bytes \"\\\"(((( |\"\r\nlet x = 1"),
+        "L4@3:1\n"
+    );
+    assert_eq!(lint("let t := (| a | b)"), "L3@1:11\nL3@1:15\n");
+    assert_eq!(
+        lint("let f = match x with | a -> 1 | b -> 0"),
+        "L3@1:22\nL3@1:31\n"
+    );
+    assert_eq!(lint("match a with\n  | a -> match b with\n    | b -> match c with\n      | c -> match d with\n  | x -> match e with\n    | y -> match f with\n"),"L2@4:14\n");
+    assert_eq!(lint("let a = 1\n\n// comment\nlet b = 2"), "");
+    assert_eq!(lint(&" ".repeat(65536)), "L5@1:1\n");
+}
