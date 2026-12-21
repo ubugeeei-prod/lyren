@@ -107,9 +107,8 @@ let run_command :=
     check_source command dir (snapshot (alloc 81920) 0)
   )
 
-// The router also sends test suites to the dependent renderer. Preserve
-// its ordinary diagnostics unless a dependent source contains a real bang
-// token. The shared scanner skips quoted bytes and line comments.
+// A bang in a quoted byte string or line comment leaves the ordinary
+// route untouched, including for standalone test suites.
 let has_template :=
   | (b : bytes) (i end : u32) : bool -> (
     let (kind, next) := dialect_token (b, i, end);
@@ -119,16 +118,41 @@ let has_template :=
       | _  -> has_template b next end
   )
 
-let check_fragment :=
+// A template's own match arms can look like S0 patterns. Select the
+// grammar on the expanded declarations, keeping the original for spans.
+let stage_fragment :=
   | (command : template_mode) (dir source : u32) -> (
     let (ok, staged) := run_stage dir "macro-stage" source;
-    let _ := match ok with
-      | true  -> 0
-      | false -> report command (translate command dir source staged);
-    let (valid, reply) := run_stage dir "dependent" staged;
-    match valid with
-      | false -> report command (translate command dir source reply)
-      | true  -> io_ensure ((length reply) == 0, "Unexpected checker reply.\n")
+    match ok with
+      | true  -> staged
+      | false -> report command (translate command dir source staged)
+  )
+
+let check_fragment :=
+  | (command : template_mode) (dir source : u32) -> (
+    // Stage even a plain unit before classifying it. A snapshot can
+    // include the first excess byte, which must never reach a checker
+    // that accepts larger units as if the input were complete.
+    let staged := stage_fragment command dir source;
+    // Replay the original through the S0 filter. It also checks a
+    // declared main, which the ordinary library checker does not.
+    match dependent_source (buffer staged, 0, length staged) with
+      | false -> check_source command dir source
+      | true -> (
+        let (valid, reply) := run_stage dir "dependent" staged;
+        match valid with
+          | false -> report command (translate command dir source reply)
+          | true  -> io_ensure ((length reply) == 0, "Unexpected checker reply.\n")
+      )
+  )
+
+let editor_check :=
+  | (_ : u32) -> (
+    let source := snapshot (alloc 81920) 0;
+    let dir := tool_dir 0;
+    match has_template (buffer source) 0 (length source) with
+      | true  -> check_fragment editor dir source
+      | false -> check_source editor dir source
   )
 
 // Facts describe the original tokens. Check the expansion and request
@@ -136,9 +160,7 @@ let check_fragment :=
 let signature_rows :=
   | (command : template_mode) (source : u32) -> (
     let dir := tool_dir 0;
-    let _ := match dependent_source (buffer source, 0, length source) with
-      | true  -> check_fragment command dir source
-      | false -> check_source command dir source;
+    let _ := check_fragment command dir source;
     let (ok, rows) := run_stage dir "macro-facts" source;
     match ok with
       | true  -> out rows
@@ -164,12 +186,10 @@ let editor_fragment :=
     let end := length source;
     match true with
       | _ when end == 131073 -> io_fail "Oversized editor snapshot.\n"
-      | _ when has_template b 0 end -> match dependent_source (b, 0, end) with
-        | true  -> (
-          let _ := check_fragment editor (tool_dir 0) source;
-          out (literal "C")
-        )
-        | false -> out (literal "R")
+      | _ when has_template b 0 end -> (
+        let _ := check_fragment editor (tool_dir 0) source;
+        out (literal "C")
+      )
       | _ -> out (literal "R")
   )
 
@@ -177,8 +197,9 @@ let main :=
   | (_ : u32) -> (
     let _ := initialize_driver 0;
     match argc 0 with
-      | 1 -> run_command editor
-      | 2 when arg_is (1, "--check") -> run_command check
+      | 1 -> editor_check 0
+      | 2 when arg_is (1, "--check") ->
+        check_fragment check (tool_dir 0) (snapshot (alloc 81920) 0)
       | 2 when arg_is (1, "--expand") -> run_command expand
       | 2 when arg_is (1, "--specialize") -> run_command specialize
       | 2 when arg_is (1, "--function") -> run_command function

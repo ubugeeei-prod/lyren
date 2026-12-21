@@ -5,12 +5,14 @@ complete ASCII unit on stdin. Always start it by its absolute path.
 
 ~~~text
 /absolute/path/macro-check --check < tests/compiler/macros/page.lr
+/absolute/path/macro-check --check < tests/compiler/macros/overload.lr
 /absolute/path/macro-check --expand < tests/compiler/macros/page.lr
 /absolute/path/macro-check --expand < tests/compiler/macros/labels.lr
 ~~~
 
-Checking succeeds silently. Expansion prints ordinary checked source
-that can go to C0. Both modes report errors on stderr and exit nonzero.
+Checking succeeds silently for S0 and dependent declarations. Use
+`--expand` only for S0. It prints checked source that can go to C0.
+Both modes report errors on stderr and exit nonzero.
 Discard stdout on any failure. The driver never executes the input.
 
 For example, the second call below begins at byte 85.
@@ -39,12 +41,16 @@ server and compiler grammar remain unchanged.
 
 ## Build
 
-Stage three ordinary native executables in the same trusted directory.
+Stage these native executables in the same trusted directory.
 
 * Build `macro-filter` and `macro-origin` as described in
   [Typed templates for literals and labels](../../compiler/macros/).
 * For `lyren-check`, append `lyren/compiler/check_entry.lr` to the same
   seven C0 source files and compile and lower that unit.
+* For `--check`, signatures and editor diagnostics, build `macro-stage`
+  like `macro-filter`, replacing its last file with
+  [stage.lr](../../compiler/macros/stage.lr). Also install the ordinary
+  [dependent checker](../../compiler/dependent/) named `dependent`.
 
 Concatenate the following files in order, relative to `lyren/`.
 
@@ -59,21 +65,28 @@ launcher's path and the fixed tools next to it. Keep them stable.
 
 ## How locations survive checking
 
-The driver takes one bounded snapshot, expands it, then passes the result
-to the ordinary declaration checker. Even template-free input must pass
-that checker. On rejection it queries the origin tool with the same input
-and byte offset. The lookup replays expansion without checking the result.
+The driver takes one bounded snapshot. For `--check` and signatures it
+runs `macro-stage` before the dialect scanner. The C0 input limit of
+81,919 bytes applies even to a plain dependent unit. The private stage
+checks templates but cannot establish that their output is well typed.
+
+In [overload.lr](../../../tests/compiler/macros/overload.lr) the literal
+patterns belong to the template. After expansion only typed overloads
+remain. The shared scanner selects the dependent checker for those rows.
+Change the type of `answer` to `bool` to see E38 at byte 202.
+
+On the S0 route the driver replays the same snapshot through
+`macro-filter` to check a declared entry point. It checks the output
+again with `lyren-check`. On rejection the driver queries the origin
+tool with the original input and byte offset. The lookup replays
+expansion without checking the result.
 An identical rejection locates an input error. A successful lookup maps a
 checker error. Unexpected replies fail the command.
-
-These modes cover literal and label templates and C0 checks.
 
 ## Inspect template signatures
 
 Build `macro-facts` like `macro-filter`, replacing its entry file with
-[facts.lr](../../compiler/macros/facts.lr). For dependent sources also
-install `macro-stage` as described below and the ordinary
-[dependent checker](../../compiler/dependent/) named `dependent`.
+[facts.lr](../../compiler/macros/facts.lr).
 
 ~~~text
 /absolute/path/macro-check --template-types < tests/compiler/macros/labels.lr
@@ -95,13 +108,8 @@ up to 81,919 bytes of facts. Discard stdout on failure.
 
 The optional `--specialize` mode accepts one complete
 [dependent unit](../../compiler/dependent/) with a `u32 -> u32` main.
-Install two more native siblings beside the three tools above.
-
-* Build `macro-stage` like `macro-filter`, replacing its last file with
-  [stage.lr](../../compiler/macros/stage.lr). Its private output has
-  checked templates but still needs dependent checking.
-* Build [specialize](../../compiler/dependent/specialize.md) with
-  `specialize_main.lr` as the final file.
+Install [specialize](../../compiler/dependent/specialize.md) beside
+the tools above with `specialize_main.lr` as the final file.
 
 ~~~text
 /absolute/path/macro-check --specialize < tests/compiler/macros/witness.lr
