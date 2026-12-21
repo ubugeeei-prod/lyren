@@ -94,6 +94,7 @@ occurrences and every run must restore the original arena cursor.
 | 35–36 | Move the split before or after the first difference | 1, E38@4 and LF |
 | 37–38 | Rename type and level binders in common prefixes | 0, K |
 | 39 | Supply the largest u32 as the split index | 1, E38@4 and LF |
+| 40 | Recheck 200 overloads with five common inputs | 0, K |
 
 The kernel checks both arms before comparing their signatures. It opens
 the right prefix under the left binder identities, including named levels.
