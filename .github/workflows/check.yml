@@ -53,69 +53,16 @@ jobs:
           export LR_IMAGES=/tmp/lr.images
           rustc --edition=2021 -O --cfg lr_packed -C strip=symbols src/build/lr.rs -o /tmp/lr
           rustc --edition=2021 -O --cfg lr_packed --test src/build/lr.rs -o /tmp/lr-tests
-          /tmp/lr-tests lsp::
+          /tmp/lr-tests
           /tmp/lr run check
           cmp .work/dev/bootstrap/compiler.b0 src/bootstrap/c0/core/compiler.b0
-          /tmp/lr build //bootstrap:example --profile wasm1
           /tmp/lr build //bootstrap:example --profile llvm_ir
-          /tmp/lr new sample
-          cd sample
-          /tmp/lr build //app:main --profile wasip1
-          for profile in wasip2 wasip3; do
-            if /tmp/lr build //app:main --profile "$profile" 2>error; then exit 1; fi
-            grep "adapt_$profile" error
-            test ! -e ".work/$profile/app/main.wasm"
-          done
-      - name: Execute the same command as WASI Preview 1 and Preview 2
+      - name: Replay WebAssembly and WASI profiles through Lyren
         working-directory: .
         run: |
-          set -eu
-          tools=$(mktemp -d)
-          export PATH="$tools:$PATH"
-          cd "$tools"
-          curl --retry 3 -fsSL https://github.com/bytecodealliance/wasm-tools/releases/download/v1.264.0/wasm-tools-1.264.0-x86_64-linux.tar.gz -o tools.tar.gz
-          base=https://github.com/bytecodealliance/wasmtime/releases/download/v52.0.0
-          curl --retry 3 -fsSL "$base/wasmtime-v52.0.0-x86_64-linux.tar.xz" -o runtime.tar.xz
-          curl --retry 3 -fsSLO "$base/wasi_snapshot_preview1.command.wasm"
-          sha256sum -c <<'SUMS'
-          cd8f0476b2cf39b5ea938b1617cfd26b288323049ba623db111b49da718fd4a1  tools.tar.gz
-          40b9eea23f28010d0de957433dd90bb55e00f985a130b96eb4c4255c8328dab7  runtime.tar.xz
-          9ad5c014dc205f806f3102866d44836bd3547f704b257f850089c63fa9c9e646  wasi_snapshot_preview1.command.wasm
-          SUMS
-          tar -xzf tools.tar.gz --strip-components=1 wasm-tools-1.264.0-x86_64-linux/wasm-tools
-          tar -xJf runtime.tar.xz --strip-components=1 wasmtime-v52.0.0-x86_64-linux/wasmtime
-          cd "$GITHUB_WORKSPACE"
-          cp "$tools/wasi_snapshot_preview1.command.wasm" .
-          cat >>.config.lr <<'LR'
-
-          let adapt_wasip2 : task = (
-            action = action.exec,
-            argv = ["wasm-tools", "component", "new", "--adapt", "wasi_snapshot_preview1.command.wasm"],
-          )
-
-          let adapt_wasip3 : task = (
-            action = action.exec,
-            argv = ["wasm-tools", "component", "new", "--adapt", "wasi_snapshot_preview1.command.wasm"],
-          )
-
-          let component_wit : task = (
-            action = action.exec,
-            argv = ["wasm-tools", "component", "wit"],
-          )
-          LR
-          for profile in wasip1 wasip2; do
-            /tmp/lr build //bootstrap:example --profile "$profile"
-            file=".work/$profile/bootstrap/example.wasm"
-            wasm-tools validate "$file"
-            wasmtime run "$file" > "$tools/$profile"
-            test "$(cat "$tools/$profile")" = A
-          done
-          cmp "$tools/wasip1" "$tools/wasip2"
-          if /tmp/lr build //bootstrap:example --profile wasip3 2>error; then exit 1; fi
-          grep 'Wrong or missing wasi:cli/run export' error
-          test ! -e .work/wasip3/bootstrap/example.wasm
-          /tmp/lr run check
-          if /tmp/lr init sample; then exit 1; fi
+          rustc --edition=2021 -O --cfg lr_wasi_tests src/build/lr.rs -o /tmp/lr-wasi-tests
+          work=$(mktemp -d)
+          PATH="$work:$PATH" /tmp/lr-wasi-tests /tmp/lr "$work"
       - name: Compare optional textual IR with B0
         working-directory: .
         run: |
