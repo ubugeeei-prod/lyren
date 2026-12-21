@@ -50,6 +50,51 @@ let executable_clauses :=
     ensure (is (must_run (exec, 0, root), "B"), "Lost S0 write in overload.\n")
   )
 
+let check_and_run :=
+  | (root driver source : u32) -> (
+    let _ := save (under (root, "calls.lr"), source);
+    let check := append (driver, literal "\t--ai\tcheck\tcalls.lr");
+    let _ := must_run (check, 0, root);
+    let exec := append (driver, literal "\t--ai\texec\tcalls.lr");
+    let result := must_run (exec, 0, root);
+    ensure ((length result) == 0, "Unexpected call output.\n")
+  )
+
+let clause_calls :=
+  | (root driver : u32) -> (
+    let head := literal "let f :=\n  | (n : u32) -> ";
+    let tail := literal "\n  | (b : bool) -> 1\n\nlet main := | (x : u32) -> f 0\n";
+    let later := literal "\nlet next := | (n : u32) : u32 -> n\n";
+    let body := cat (head, literal "next n", tail);
+    let _ := check_and_run root driver (append (body, later));
+    let force := append (driver, literal "\t--ai\tcheck\t--dependent\tcalls.lr");
+    let error := executable_diagnostic root force;
+    let _ := require_field (error, "\"code\":\"E32\"");
+    let _ := require_field (error, "\"offset\":26,");
+
+    let allocation := cat (head, literal "size (alloc n)", tail);
+    let _ := check_and_run root driver allocation;
+    let _ := require_field (executable_diagnostic root force, "\"code\":\"E32\"");
+
+    // The parameter is in scope before the later declaration. C0 rejects
+    // these spellings, so an accidental grammar switch fails the test.
+    let local := literal "let f :=\n  | (next x : u32) -> next";
+    let second := literal "\n  | (b : bool) (x : u32) -> 1\n";
+    let main_call := literal "\nlet main := | (x : u32) -> f 0 1\n";
+    let scoped := cat (local, second, main_call);
+    let _ := check_and_run root driver (append (scoped, later));
+    let shadow := literal "let f :=\n  | (alloc : u32) -> alloc";
+    let _ := check_and_run root driver (append (shadow, tail));
+
+    // next and other52 share a starting slot in the short input table.
+    let other := literal "\nlet other52 := | (n : u32) : u32 -> n\n";
+    let _ := save (under (root, "calls.lr"), append (body, other));
+    let exec := append (driver, literal "\t--ai\texec\tcalls.lr");
+    let missing := executable_diagnostic root exec;
+    let _ := require_field (missing, "\"code\":\"E32\"");
+    require_field (missing, "\"offset\":26,")
+  )
+
 let scalar_program :=
   | (name : bytes) -> file (under (literal "tests/dependent/specialize", name))
 
@@ -119,6 +164,7 @@ let main :=
     let _ := must_run (create, 0, dir);
     let root := under (dir, "checked");
     let _ := executable_clauses root driver;
+    let _ := clause_calls root driver;
     let _ := equivalent_images root driver "linux_x64" ".work/linux_x64/app/main";
     let _ := equivalent_images root driver "wasm1" ".work/wasm1/app/main.wasm";
     let _ := equivalent_images root driver "b0" ".work/b0/app/main.b0";

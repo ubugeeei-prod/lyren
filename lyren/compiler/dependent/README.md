@@ -74,9 +74,17 @@ A later typed clause can belong to either grammar. The scan keeps that
 choice open until it has seen the rest of the unit. Literal patterns,
 wildcards, untyped arms, strings, commas, semicolons and arithmetic select
 S0 in the absence of a stronger marker. A lone `_` is a wildcard even in
-`(_ : u32)`. A name such as `_input` is a binder. With only typed binders
-and no such syntax, the dependent checker resolves the overload or
-reports ambiguity.
+`(_ : u32)`. A name such as `_input` is a binder.
+
+For otherwise ambiguous rows, the scanner remembers the first occurrence
+of each name. An application before a later declaration selects S0, as
+does a first use of `size` or `alloc` as a function. A parameter with that
+spelling takes precedence, including in a group like `(next x : u32)`.
+The scan compares exact spellings and probes at most 16 slots per name.
+It reserves 384 bytes below 512 source bytes and 6,144 bytes otherwise.
+It does not resolve scopes. An earlier unrelated binder or a full probe
+can hide a forward call. Without a positive S0 marker the dependent
+checker resolves the overload or reports an error.
 
 Unmarked fragments keep S0 semantics. Use `--dependent` to check one
 explicitly as a dependent fragment. The choice applies to the entire
