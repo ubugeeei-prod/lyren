@@ -25,8 +25,9 @@ CLI, follow [the seed sequence](#bootstrap-without-the-harness).
 ## Independent replay
 
 
-The [replay harness](../../../tests/compiler/native_replay.rs) inspects program headers with readelf. It runs each native
-stage in an empty directory with a cleared environment and empty PATH.
+The [native replay](../../../tests/compiler/native/) parses program headers
+in Lyren. Child processes run with an empty environment. CI also runs the
+rebuilt checker from an empty directory.
 Native C0 must reproduce both starting images. The direct compiler must
 then reproduce its own ELF and the checker's ELF byte for byte. The test
 also checks a fragment, a type error, the example and [a byte stream

@@ -56,7 +56,7 @@ The executable runs without `lr`. Linux emits a standalone static ELF. On macOS 
 
 ## Run the checks
 
-The [B0 tests](lyren/bootstrap/b0/#reference-and-replay-tests) use rustc with std. Building the separate Rust reference executable also requires GNU ld on Linux x86-64. For the separate prototype checks, use rustc with std, Node.js 24, Python 3.10 or later, and standard Unix utilities. No third-party packages are required.
+The [native replay](tests/compiler/native/) starts with the fixed Linux lowerer. For the remaining unit and prototype checks, use rustc with std, Node.js 24, Python 3.10 or later, and standard Unix utilities. No third-party packages are required.
 
 ```sh
 work=$(mktemp -d)

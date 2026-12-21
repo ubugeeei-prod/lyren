@@ -35,7 +35,7 @@ the [C0 image](../c0/core/compiler.b0) into a native compiler and check
 the regenerated images and native output. See the [standalone tools](../../compiler/standalone/)
 for packaging and the [driver](../../cli/native.md) for real file input.
 
-The older interpreter remains for legacy replay tests while their
-native replacements are being verified. The workspace adapter still
-uses the Rust decoder and execution engine. Neither is needed to start
-the native compiler.
+The [native replay](../../../tests/compiler/native/) builds its own
+compiler generations and checks exact output, malformed images and
+the fixed budget. The workspace adapter and remaining Rust unit tests
+still use the Rust decoder and execution engine.
