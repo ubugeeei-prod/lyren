@@ -10,10 +10,10 @@ let check : (bool, u32) -> u32 =
       write 256
     )
 
-let store : (bytes, (u32, u32)) -> u32 =
-  | (b, (p, n)) -> (
-    let a = put (b, (p, n % 256));
-    let c = put (b, (p + 1, n / 256));
+let store : (bytes, u32, u32) -> u32 =
+  | (b, p, n) -> (
+    let a = put (b, p, n % 256);
+    let c = put (b, p + 1, n / 256);
     n
   )
 
@@ -33,7 +33,7 @@ let ingest : (bytes, u32) -> u32 =
             | true -> true
             | false -> (x - 33) < 94;
         let printable = check (valid, 1);
-        let saved = put (b, (i, x));
+        let saved = put (b, i, x);
         ingest (b, i + 1)
       )
   )
@@ -59,18 +59,18 @@ let line : (bytes, u32) -> u32 =
     | true -> i + 1
     | false -> line (b, i + 1)
 
-let identical : (bytes, (u32, u32)) -> bool =
-  | (b, (i, j)) -> match (get (b, i)) < 32 with
+let identical : (bytes, u32, u32) -> bool =
+  | (b, i, j) -> match (get (b, i)) < 32 with
     | true -> (get (b, j)) < 32
     | false -> match (get (b, i)) == (get (b, j)) with
-      | true -> identical (b, (i + 1, j + 1))
+      | true -> identical (b, i + 1, j + 1)
       | false -> false
 
-let matches : (bytes, (u32, (bytes, u32))) -> bool =
-  | (b, (i, (s, j))) -> match j == (size s) with
+let matches : (bytes, u32, bytes, u32) -> bool =
+  | (b, i, s, j) -> match j == (size s) with
     | true -> (get (b, i)) < 32
     | false -> match (get (b, i)) == (get (s, j)) with
-      | true -> matches (b, (i + 1, (s, j + 1)))
+      | true -> matches (b, i + 1, s, j + 1)
       | false -> false
 
 let kind : (bytes, u32) -> u32 =
@@ -80,24 +80,24 @@ let owner : (bytes, u32) -> u32 =
   | (b, p) -> load (b, 65536 + (p * 2))
 
 let tag : (bytes, u32) -> u32 =
-  | (b, p) -> match matches (b, (p, (bytes "workspace", 0))) with
+  | (b, p) -> match matches (b, p, bytes "workspace", 0) with
     | true -> 1
-    | false -> match matches (b, (p, (bytes "member", 0))) with
+    | false -> match matches (b, p, bytes "member", 0) with
       | true -> 2
-      | false -> match matches (b, (p, (bytes "profile", 0))) with
+      | false -> match matches (b, p, bytes "profile", 0) with
         | true -> 3
-        | false -> match matches (b, (p, (bytes "package", 0))) with
+        | false -> match matches (b, p, bytes "package", 0) with
           | true -> 4
-          | false -> match matches (b, (p, (bytes "library", 0))) with
+          | false -> match matches (b, p, bytes "library", 0) with
             | true -> 5
-            | false -> match matches (b, (p, (bytes "binary", 0))) with
+            | false -> match matches (b, p, bytes "binary", 0) with
               | true -> 6
-              | false -> match matches (b, (p, (bytes "depends", 0))) with
+              | false -> match matches (b, p, bytes "depends", 0) with
                 | true -> 7
                 | false -> check (false, 1)
 
-let find : (bytes, (u32, (u32, (u32, u32)))) -> u32 =
-  | (b, (i, (limit, (scope, name)))) -> match i == limit with
+let find : (bytes, u32, u32, u32, u32) -> u32 =
+  | (b, i, limit, scope, name) -> match i == limit with
     | true -> 0
     | false -> (
       let t = kind (b, i);
@@ -107,22 +107,22 @@ let find : (bytes, (u32, (u32, (u32, u32)))) -> u32 =
           | true -> (owner (b, i)) == scope
           | false -> false;
       let hit = match candidate with
-        | true -> identical (b, (field (b, i), name))
+        | true -> identical (b, field (b, i), name)
         | false -> false;
       match hit with
         | true -> i
-        | false -> find (b, (line (b, i), (limit, (scope, name))))
+        | false -> find (b, line (b, i), limit, scope, name)
     )
 
-let locate : (bytes, (u32, u32)) -> u32 =
-  | (b, (scope, name)) -> (
-    let found = find (b, (line (b, 1), (load (b, 458752), (scope, name))));
+let locate : (bytes, u32, u32) -> u32 =
+  | (b, scope, name) -> (
+    let found = find (b, line (b, 1), load (b, 458752), scope, name);
     let known = check (0 < found, 2);
     found
   )
 
-let path : (bytes, (u32, u32)) -> u32 =
-  | (b, (i, start)) -> (
+let path : (bytes, u32, u32) -> u32 =
+  | (b, i, start) -> (
     let x = get (b, i);
     let boundary = match x == 47 with
       | true -> true
@@ -132,7 +132,7 @@ let path : (bytes, (u32, u32)) -> u32 =
         let slash = check ((match x == 92 with
           | true -> false
           | false -> true), 1);
-        path (b, (i + 1, start))
+        path (b, i + 1, start)
       )
       | true -> (
         let segment = check (start < i, 1);
@@ -147,23 +147,24 @@ let path : (bytes, (u32, u32)) -> u32 =
                 | false -> true;
         let local = check (safe, 1);
         match x == 47 with
-          | true -> path (b, (i + 1, i + 1))
+          | true -> path (b, i + 1, i + 1)
           | false -> 0
       )
   )
 
-let index_rows : (bytes, (u32, u32)) -> u32 =
-  | (b, (i, scope)) -> match (get (b, i)) == 0 with
-    | true -> store (b, (458752, i))
+let index_rows : (bytes, u32, u32) -> u32 =
+  | (b, i, scope) -> match (get (b, i)) == 0 with
+    | true -> store (b, 458752, i)
     | false -> (
       let t = tag (b, i);
       let name = field (b, i);
       let last = match t == 1 with
         | true -> field (b, value (b, i))
         | false -> value (b, i);
-      let count = check ((get (b, stop (b, last))) == 10, 1);
+      let delimiter = stop (b, last);
+      let count = check ((get (b, delimiter)) == 10, 1);
       let active = match t == 4 with
-        | true -> find (b, (line (b, 1), (i, (0, name))))
+        | true -> find (b, line (b, 1), i, 0, name)
         | false -> scope;
       let known = match t < 4 with
         | true -> check (active == 0, 1)
@@ -173,13 +174,14 @@ let index_rows : (bytes, (u32, u32)) -> u32 =
         | false -> (t - 5) < 2;
       let unique = match named with
         | true -> (
-          let clean = path (b, (last, last));
-          check ((find (b, (line (b, 1), (i, (active, name))))) == 0, 3)
+          let clean = path (b, last, last);
+          let begin = line (b, 1);
+          check ((find (b, begin, i, active, name)) == 0, 3)
         )
         | false -> 0;
-      let saved = put (b, (196608 + i, t));
-      let linked = store (b, (65536 + (i * 2), active));
-      index_rows (b, (line (b, i), active))
+      let saved = put (b, 196608 + i, t);
+      let linked = store (b, 65536 + (i * 2), active);
+      index_rows (b, line (b, i), active)
     )
 
 let split : (bytes, u32) -> u32 =
@@ -187,7 +189,7 @@ let split : (bytes, u32) -> u32 =
     let x = get (b, i);
     let valid = check (32 < x, 1);
     match x == 58 with
-      | true -> put (b, (i, 0))
+      | true -> put (b, i, 0)
       | false -> split (b, i + 1)
   )
 
@@ -196,8 +198,8 @@ let resolve : (bytes, u32) -> u32 =
     let slash = check ((get (b, p)) == 47, 1);
     let prefix = check ((get (b, p + 1)) == 47, 1);
     let colon = split (b, p + 2);
-    let member = locate (b, (0, p + 2));
-    locate (b, (member, (stop (b, p + 2)) + 1))
+    let member = locate (b, 0, p + 2);
+    locate (b, member, (stop (b, p + 2)) + 1)
   )
 
 let link : (bytes, u32) -> u32 =
@@ -207,38 +209,38 @@ let link : (bytes, u32) -> u32 =
       let edge = match (kind (b, i)) == 7 with
         | false -> 0
         | true -> (
-          let source = locate (b, (owner (b, i), field (b, i)));
+          let source = locate (b, owner (b, i), field (b, i));
           let dest = resolve (b, value (b, i));
           let library = check ((kind (b, dest)) == 5, 5);
-          let a = store (b, (458754 + (i * 4), source));
-          store (b, (458756 + (i * 4), dest))
+          let a = store (b, 458754 + (i * 4), source);
+          store (b, 458756 + (i * 4), dest)
         );
       link (b, line (b, i))
     )
 
-let dependencies : (bytes, (u32, (u32, u32))) -> u32 =
-  | (b, (i, (node, n))) -> match (get (b, i)) == 0 with
+let dependencies : (bytes, u32, u32, u32) -> u32 =
+  | (b, i, node, n) -> match (get (b, i)) == 0 with
     | true -> n
     | false -> (
       let at = 458754 + (i * 4);
       let count = match (load (b, at)) == node with
         | false -> n
-        | true -> visit (b, (load (b, at + 2), n));
-      dependencies (b, (line (b, i), (node, count)))
+        | true -> visit (b, load (b, at + 2), n);
+      dependencies (b, line (b, i), node, count)
     )
 
-let visit : (bytes, (u32, u32)) -> u32 =
-  | (b, (node, n)) -> (
+let visit : (bytes, u32, u32) -> u32 =
+  | (b, node, n) -> (
     let slot = 262144 + node;
     let state = get (b, slot);
     match state == 2 with
       | true -> n
       | false -> (
         let acyclic = check (state == 0, 4);
-        let visiting = put (b, (slot, 1));
-        let count = dependencies (b, (line (b, 1), (node, n)));
-        let done = put (b, (slot, 2));
-        let saved = store (b, (327680 + (count * 2), node));
+        let visiting = put (b, slot, 1);
+        let count = dependencies (b, line (b, 1), node, n);
+        let done = put (b, slot, 2);
+        let saved = store (b, 327680 + (count * 2), node);
         count + 1
       )
   )
@@ -248,8 +250,8 @@ let output : (bytes, u32) -> u32 =
     | true -> 0
     | false -> (let x = write (get (b, i)); output (b, i + 1))
 
-let render : (bytes, (u32, u32)) -> u32 =
-  | (b, (i, n)) -> match i == n with
+let render : (bytes, u32, u32) -> u32 =
+  | (b, i, n) -> match i == n with
     | true -> 0
     | false -> (
       let node = load (b, 327680 + (i * 2));
@@ -257,31 +259,31 @@ let render : (bytes, (u32, u32)) -> u32 =
       let slash = write 47;
       let file = output (b, value (b, node));
       let lf = write 10;
-      render (b, (i + 1, n))
+      render (b, i + 1, n)
     )
 
-let select_profile : (bytes, (u32, (u32, u32))) -> u32 =
-  | (b, (i, (name, found))) -> match (get (b, i)) == 0 with
+let select_profile : (bytes, u32, u32, u32) -> u32 =
+  | (b, i, name, found) -> match (get (b, i)) == 0 with
     | true -> (
       let known = check (0 < found, 6);
       found
     )
     | false -> (
       let hit = match (kind (b, i)) == 3 with
-        | true -> identical (b, (field (b, i), name))
+        | true -> identical (b, field (b, i), name)
         | false -> false;
       let next = match hit with
         | false -> found
         | true -> (
           let unique = check (found == 0, 3);
           let mode = value (b, i);
-          match matches (b, (mode, (bytes "b0", 0))) with
+          match matches (b, mode, bytes "b0", 0) with
             | true -> 66
-            | false -> match matches (b, (mode, (bytes "linux_x64", 0))) with
+            | false -> match matches (b, mode, bytes "linux_x64", 0) with
               | true -> 69
               | false -> check (false, 6)
         );
-      select_profile (b, (line (b, i), (name, next)))
+      select_profile (b, line (b, i), name, next)
     )
 
 let request : (bytes, u32) -> u32 =
@@ -291,8 +293,9 @@ let request : (bytes, u32) -> u32 =
       | false -> 0
       | true -> (
         let name = field (b, 1);
-        let valid = check ((get (b, stop (b, name))) == 10, 1);
-        select_profile (b, (start, (name, 0)))
+        let end = stop (b, name);
+        let valid = check ((get (b, end)) == 10, 1);
+        select_profile (b, start, name, 0)
       )
   )
 
@@ -301,11 +304,11 @@ let main : u32 -> u32 =
     let b = alloc 721000;
     let input = ingest (b, 1);
     let start = line (b, 1);
-    let end = index_rows (b, (start, 0));
+    let end = index_rows (b, start, 0);
     let mode = request (b, start);
     let root = resolve (b, 1);
     let graph = link (b, start);
-    let count = visit (b, (root, 0));
+    let count = visit (b, root, 0);
     let header = match mode == 0 with
       | true -> 0
       | false -> (
@@ -313,5 +316,5 @@ let main : u32 -> u32 =
         let selector = write mode;
         write 10
       );
-    render (b, (0, count))
+    render (b, 0, count)
   )
