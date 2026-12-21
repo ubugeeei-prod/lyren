@@ -102,7 +102,7 @@ input shares one instruction budget. Use the Linux process tests for the
 ## Opt in to template diagnostics
 
 In a private build, stage the [template checker](../../cli/templates/),
-its three S0 helpers, `macro-stage` and the standalone
+its three S0 helpers, `macro-facts`, `macro-stage` and the standalone
 [dependent checker][checker] named `dependent`. Start the host directly
 with its absolute path and one argument, `--template-diagnostics`.
 The standard workspace launcher keeps its ordinary checkers.
@@ -118,16 +118,27 @@ which preserves type details on unexpanded dependent declarations.
 
 The editor retains the original document. The checker maps generated
 positions to calls before the renderer computes the UTF-16 range.
-Lint, formatting and hover still use the original source. Hover does
-not infer types through expansions. For ASCII label templates, the
+Lint and formatting still use the original source. For label templates, the
 generated Boolean test checks the supplied name in the caller's scope.
 Passing an integer reports E18 at the call. Replacing the argument with
 a valid Boolean clears the error on the next document version. Use
 scalar results in dependent terms.
 
+Hover over the identifier in a template declaration or call. For example,
+`status!(ready)` in [labels.lr](../../../tests/compiler/macros/labels.lr)
+shows `status : (bool) -> bytes (template at byte 22)`. The highlight
+ends before the bang. The host checks the current snapshot on every
+request. A rejected expansion has no hover until the error is fixed.
+
+This option adds one helper invocation per hover to look for templates.
+For a template unit the helper runs the full checker and returns only
+the template signatures. Ordinary bindings in that unit have no hover.
+Documents without templates keep their usual S0 or dependent hover,
+even with a bang in a comment or string.
+
 For the [session test](../../../tests/compiler/lsp/templates.lr), use
-the four-file prefix followed by `tests/compiler/lsp/client.lr`,
-`tests/compiler/lsp/documents.lr` and `tests/compiler/lsp/templates.lr`.
+the four-file prefix followed by `client.lr`, `documents.lr`, `hover.lr`
+and `templates.lr` from `tests/compiler/lsp/`.
 Pass the absolute tool directory as the only argument. The client
 checks the default and opt-in sessions over pipes, including diagnostics
 and recovery after incremental edits.
