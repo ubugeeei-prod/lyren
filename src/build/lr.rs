@@ -140,6 +140,14 @@ const UNITS: &[(&str, &str)] = &[
     ("tasks", TASKS),
     ("build", DRIVER),
     ("check", CHECK),
+    (
+        "types",
+        concat!(
+            include_str!("../bootstrap/c0/core/compiler.lr"),
+            "\n",
+            include_str!("../compiler/types.lr")
+        ),
+    ),
     ("library", LIBRARY),
     ("plan", include_str!("plan.lr")),
     ("lint", include_str!("../tooling/lint.lr")),

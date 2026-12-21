@@ -134,6 +134,16 @@ fn session(mut input: impl BufRead, mut out: impl Write) -> Result<()> {
                     }
                 }
             }
+            12 => {
+                let snapshot = &docs[uri];
+                let (offset, id) = data.split_at(4);
+                render.extend_from_slice(offset);
+                packet(&mut render, id);
+                packet(&mut render, snapshot);
+                // A rejected fragment has no checked occurrences.
+                let facts = run(super::program("types")?, &snapshot[4..]).unwrap_or_default();
+                packet(&mut render, &facts);
+            }
             _ => return Err("invalid LSP host operation".into()),
         }
         send(&mut out, &run(renderer, &render)?)?;
