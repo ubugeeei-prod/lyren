@@ -204,17 +204,7 @@ let resources : u32 -> u32 =
 
 let native : u32 -> u32 =
   | tmp -> (
-    let replayed = match is (command (bytes "uname\t-s"), bytes "Linux\n") with
-      | true -> standalone tmp
-      | false -> 0;
-    let exe = join (tmp, literal (bytes "lr-compare"));
-    let build = literal (bytes "rustc\t--edition=2021\t--test\t-O\t.x/bench/compare.rs\t-o\t");
-    let compile = run (append (build, exe), 0);
-    let status = capture (append (exe, literal (bytes "\t--exact\tcompare\t--nocapture")), 0);
-    let bench = append (stream 1, stream 2);
-    let saved = record (bytes "compare.log", bench);
-    let echoed = out bench;
-    let valid = ensure (status == 0, bytes "Native comparison failed.\n");
+    let measured = compare_native tmp;
     let csv = command (bytes "grep\t-E\t^(language|lyren|rust|go|zig),\treports/compare.log");
     let raw = record (bytes "native.csv", csv);
     let required = match is (command (bytes "uname\t-s"), bytes "Linux\n") with
@@ -226,7 +216,7 @@ let native : u32 -> u32 =
     let skip = capture (literal (bytes "grep\t^SKIP \treports/compare.log"), 0);
     let checked = ensure (skip < 2, bytes "Could not inspect comparison log.\n");
     let notes = append (lf 0, stream 1);
-    let header = literal (bytes "## Native process probe\n\nOne verified recurrence, seven launches per tool. Includes process startup and pipe I/O. NA means the OS returned no measurable RSS.\n\nLanguage | Bytes | Median ns | Min ns | Max ns | Peak KiB | Runs\n---|---:|---:|---:|---:|---:|---:\n");
+    let header = literal (bytes "## Native process probe\n\nOne verified recurrence, seven launches per tool. Includes process startup and file I/O. RSS is measured on separate verified launches. NA means the OS returned no measurable RSS.\n\nLanguage | Bytes | Median ns | Min ns | Max ns | Peak KiB | Runs\n---|---:|---:|---:|---:|---:|---:\n");
     record (bytes "native.md", cat (header, values, notes))
   )
 
@@ -536,5 +526,173 @@ let standalone :=
     let fixed := ensure (same (file image, rebuilt), bytes "C0 image changed.\n");
     let verified := ensure (same (file ir, run (c0, unit)), bytes "Backend image changed.\n");
     let lr := stage_driver (dir, c0, lower, core, backend);
-    stage_smoke (dir, lr)
+    let smoke_test := stage_smoke (dir, lr);
+    lr
+  )
+
+// Each slot in the table holds a program path, its peak RSS and seven
+// ascending times. Index zero is the untimed warmup.
+let probe_exe :=
+  | (dir : u32, leaf : bytes, cmd : u32) -> (
+    let path := join (dir, literal leaf);
+    let exe := run (cmd, 0);
+    let saved := host (8, path, exe, 1);
+    path
+  )
+
+let baseline :=
+  | (dir : u32, id : bytes, version : bytes, prefix : bytes, suffix : bytes) -> (
+    let status := capture (literal version, 0);
+    match status with
+      | 127 -> (
+        let msg := cat (literal (bytes "SKIP "), literal id, literal (bytes " unavailable\n"));
+        let saved := extend (bytes "compare.log", msg);
+        0
+      )
+      | _ -> (
+        let ok := ensure (status == 0, bytes "Baseline version check failed.\n");
+        let version_line := extend (bytes "compare.log", stream 1);
+        let path := join (dir, literal id);
+        let built := run (cat (literal prefix, path, literal suffix), 0);
+        path
+      )
+  )
+
+let probes :=
+  | (dir : u32, lr : u32) -> (
+    let t := alloc 144;
+    let build := append (lr, literal (bytes "\tbuild\t.x/bench/mix.lr"));
+    let own := store_word (t, 0, probe_exe (dir, bytes "lyren", build));
+    let rust := baseline (dir, bytes "rust", bytes "env\trustc\t--version",
+      bytes "rustc\t--edition=2021\t-O\t-Cstrip=symbols\ttests/bench/mix.rs\t-o\t", bytes "");
+    let go := baseline (dir, bytes "go", bytes "env\tGOTOOLCHAIN=local\tgo\tversion",
+      bytes "env\tGOTOOLCHAIN=local\tGOPROXY=off\tgo\tbuild\t-trimpath\t-ldflags=-s -w\t-o\t", bytes "\ttests/bench/mix.go");
+    let zig := baseline (dir, bytes "zig", bytes "env\tzig\tversion",
+      bytes "zig\tbuild-exe\t-O\tReleaseFast\t-fstrip\t-lc\ttests/bench/mix.zig\t-femit-bin=", bytes "");
+    let a := store_word (t, 36, rust);
+    let b := store_word (t, 72, go);
+    let c := store_word (t, 108, zig);
+    t
+  )
+
+let insert_time :=
+  | (t : bytes, start : u32, i : u32, ns : u32) : u32 -> match true with
+    | _ when start == i -> store_word (t, i, ns)
+    | _ when (load_word (t, i - 4)) < ns -> store_word (t, i, ns)
+    | _ -> (
+      let shift := store_word (t, i, load_word (t, i - 4));
+      insert_time (t, start, i - 4, ns)
+    )
+
+let record_peak :=
+  | (t : bytes, offset : u32, exe : u32, input : u32, want : u32) -> (
+    let path := probe_path (bytes "peak.txt");
+    let prefix := literal (bytes "/usr/bin/time\t-f\t%M\t-o\t");
+    let last := append (literal (bytes "\t"), exe);
+    let result := run (cat (prefix, path, last), input);
+    let valid := ensure (same (result, want), bytes "Unexpected RSS probe output.\n");
+    let peak := number (buffer (file path), 0, 0);
+    match (load_word (t, offset + 4)) < peak with
+      | true -> store_word (t, offset + 4, peak)
+      | false -> 0
+  )
+
+let timed_run :=
+  | (exe : u32, input : u32, want : u32, index : u32) -> (
+    let output := probe_path (bytes "result.bin");
+    let clear := save (output, 0);
+    let leaf := cat (basename exe, literal (bytes "-"), digits index);
+    let dest := append (join (literal (bytes "reports"), leaf), literal (bytes ".json"));
+    let prefix := literal (bytes "hyperfine\t-N\t--runs\t1\t--style\tnone\t--input\t");
+    let files := cat (input, literal (bytes "\t--output\t"), output);
+    let args := cat (prefix, files, literal (bytes "\t--export-json\t"));
+    let last := cat (dest, literal (bytes "\t"), exe);
+    let result := run (append (args, last), 0);
+    let valid := ensure (same (file output, want), bytes "Unexpected timed probe output.\n");
+    let query := literal (bytes "jq\t-er\t.results[0].times | select(length == 1) | .[0] * 1000000000 | round\t");
+    let value := run (append (query, dest), 0);
+    let ns := number (buffer value, 0, 0);
+    let nonzero := ensure (0 < ns, bytes "Missing wall time.\n");
+    ns
+  )
+
+let measure_one :=
+  | (t : bytes, slot : u32, input : u32, want : u32, i : u32) -> (
+    let exe := load_word (t, slot);
+    match true with
+      | _ when exe == 0 -> 0
+      | _ when i == 0 -> ensure (same (run (exe, input), want), bytes "Incorrect warmup.\n")
+      | _ -> (
+        let ns := timed_run (exe, input, want, i);
+        let saved := insert_time (t, slot + 8, (slot + 4) + (i * 4), ns);
+        record_peak (t, slot, exe, input, want)
+      )
+  )
+
+let round_robin :=
+  | (t : bytes, input : u32, want : u32, i : u32, j : u32) : u32 -> match j with
+    | 4 -> 0
+    | _ -> (
+      let slot := 36 * ((i + j) % 4);
+      let done := measure_one (t, slot, input, want, i);
+      round_robin (t, input, want, i, j + 1)
+    )
+
+let measure_samples :=
+  | (t : bytes, oracle : u32, seeds : bytes, i : u32) : u32 -> match i == (size seeds) with
+    | true -> 0
+    | false -> (
+      let seed := slice (literal seeds, i, i + 1);
+      let input := stage_file (literal (bytes "reports"), bytes "seed", seed);
+      let want := run (oracle, input);
+      let valid := ensure ((length want) == 4, bytes "Invalid reference size.\n");
+      let check := match i with
+        | 1 -> (
+          let src := file (literal (bytes ".x/bench/mix.lr"));
+          let image := execute (bytes "c0", src);
+          let reference := eval (image, seed);
+          ensure (same (reference, want), bytes "B0 result differs.\n")
+        )
+        | _ -> 0;
+      let done := round_robin (t, input, want, i, 0);
+      measure_samples (t, oracle, seeds, i + 1)
+    )
+
+let csv_cell :=
+  | (value : u32) -> append (literal (bytes ","), digits value)
+
+let csv_results :=
+  | (t : bytes, slot : u32) : u32 -> match slot with
+    | 144 -> 0
+    | _ -> (
+      let exe := load_word (t, slot);
+      let saved := match exe with
+        | 0 -> 0
+        | _ -> (
+          let start := append (basename exe, csv_cell (bytes_at exe));
+          let med := csv_cell (load_word (t, slot + 20));
+          let low := csv_cell (load_word (t, slot + 8));
+          let high := csv_cell (load_word (t, slot + 32));
+          let peak := match load_word (t, slot + 4) with
+            | 0 -> literal (bytes ",NA")
+            | _ -> csv_cell (load_word (t, slot + 4));
+          let tail := append (peak, literal (bytes ",7\n"));
+          extend (bytes "compare.log", cat (start, cat (med, low, high), tail))
+        );
+      csv_results (t, slot + 36)
+    )
+
+let compare_native :=
+  | (tmp : u32) : u32 -> (
+    let lr := standalone tmp;
+    let dir := join (tmp, literal (bytes "native-lr"));
+    let build := append (lr, literal (bytes "\tbuild\t.x/bench/reference.lr"));
+    let oracle := probe_exe (dir, bytes "reference", build);
+    let version := record (bytes "compare.log", command (bytes "hyperfine\t--version"));
+    let t := probes (dir, lr);
+    let run_all := measure_samples (t, oracle, bytes "*\x00\x01\x11\x62\x80\xcb\xff", 0);
+    let header := literal (bytes "language,bytes,median_wall_ns,min_wall_ns,max_wall_ns,peak_rss_kib,samples\n");
+    let begin := extend (bytes "compare.log", header);
+    let rows := csv_results (t, 0);
+    out (file (probe_path (bytes "compare.log")))
   )

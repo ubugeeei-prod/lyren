@@ -6,38 +6,39 @@ against generated packages and checks cache reuse and failure behavior.
 
 ## Native process probe
 
-The Lyren package lives here. Cross-language inputs live in [tests/bench](../../tests/bench/).
+The [Lyren driver](../resources.lr) builds a standalone Linux lr first.
+That compiler builds [mix.lr](mix.lr) and its independent
+[reference](reference.lr). The only external-language sources in this
+probe are three short [comparison inputs](../../tests/bench/).
+An unavailable tool is listed as skipped. A present tool that fails
+to compile or produces the wrong bytes fails the probe.
 
-Run from the workspace root on a Linux x86-64 worker with rustc on PATH.
+Run from the workspace root on Linux x86-64 with GNU time, Hyperfine
+1.18 or later, jq and the existing CI transport. Use a fresh absolute
+temporary directory without spaces for the Hyperfine command.
 
 ```
-rustc --edition=2021 --test -O .x/bench/compare.rs -o /tmp/lr-compare
-/tmp/lr-compare --exact compare --nocapture
+work=$(mktemp -d)
+mkdir -p reports
+rustc --edition=2021 --cfg lr_resources -O lyren/cli/lr.rs -o "$work/probes"
+"$work/probes" native "$work"
 ```
 
 The fixture reads a one-byte seed. For n from one million down to one,
 update h to the low 32 bits of 1664525 times h plus n plus floor(h / 65536).
-Write the final value as four little-endian bytes. The harness checks every
-run against a separate 64-bit recurrence. A mismatched result, failed build
-or unsuccessful process fails the test. Missing optional tools are reported.
-No toolchain is installed. Go uses the local toolchain with its proxy off.
+Write the final value as four little-endian bytes. The oracle computes the
+low and high halves separately with carry. A separate B0 execution verifies
+seed zero. The timed Lyren process is native.
 
-The test compiles the fixture to B0 and verifies seed zero in the VM.
-It also compiles the native Lyren driver using the pinned B0 image and
-produces a Linux x86-64 ELF. Rust uses optimized stripped code, Go uses
-its default optimizer with stripped symbols, and Zig uses stripped
-ReleaseFast with libc. Other Unix hosts can exercise available baselines
-and check ELF generation, but skip measuring the incompatible Lyren executable.
+One warmup (42) precedes seven seeds (0, 1, 17, 98, 128, 203, 255).
+The starting slot rotates each round. Each timed run uses Hyperfine
+without a shell, with a file for stdin and a fresh empty output file.
+The driver checks the four bytes after every run. A separate checked
+launch under GNU time records peak RSS for each seed. NA means that the
+OS reported zero for every sample. Compilation is outside the timer.
 
-One warmup (42) precedes seven recorded seeds (0, 1, 17, 98, 128, 203, 255).
-The process order rotates between seeds. The CSV columns report the file
-length in bytes, median and range of wall times in nanoseconds, maximum
-nonzero Linux x86-64 child RSS in KiB and the number of timed launches.
-NA means unavailable. Launch, pipe I/O and waiting for exit are timed.
-Compilation and correctness checks are outside the timer. RSS comes from
-wait4 for each child and may be coarse for short runs.
-
-Keep logs with host and compiler versions. Runtimes, linking policies
-and the cost of Lyren's checked instruction budget differ. A single
-small workload does not establish a language-wide ranking. Retain
-artifacts under the ignored .out directory for inspection.
+See reports/native.md for the table, native.csv for machine-readable
+results and the per-language JSON files for the individual measurements.
+compare.log lists baseline versions and skips. The earlier Rust harness
+timed pipes and measured memory in the same launch. Avoid combining
+samples collected by the two methods into one time series.
