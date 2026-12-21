@@ -1,0 +1,260 @@
+// Immutable byte handles are file offsets. Keep the length at the offset
+// and the payload immediately after it. Offset zero is the empty handle.
+// Only small paths, argv and parsed fields enter the fixed S0 arena.
+let load_word : (bytes, u32) -> u32 =
+  | (b, i) -> (
+    let lo = (get (b, i)) + ((get (b, i + 1)) * 256);
+    let hi = (get (b, i + 2)) + ((get (b, i + 3)) * 256);
+    lo + (hi * 65536)
+  )
+
+let store_word : (bytes, u32, u32) -> u32 =
+  | (b, i, n) -> (
+    let a = put (b, i, n % 256);
+    let mid = put (b, i + 1, (n / 256) % 256);
+    let c = put (b, i + 2, (n / 65536) % 256);
+    put (b, i + 3, n / 16777216)
+  )
+
+let line_end : (bytes, u32) -> u32 =
+  | (b, i) -> match get (b, i) with
+    | 0 -> i
+    | 10 -> i
+    | _ -> line_end (b, i + 1)
+
+let io_fail : bytes -> u32 =
+  | message -> (
+    let _ = host_write (2, 0, size message, message);
+    process_exit 1
+  )
+
+let io_ensure : (bool, bytes) -> u32 =
+  | (ok, message) -> match ok with
+    | true  -> 0
+    | false -> io_fail message
+
+let io_result : u32 -> u32 =
+  | n -> match n < 2147483648 with
+    | true  -> n
+    | false -> io_fail "Report driver I/O failed.\n"
+
+let read_all : (u32, bytes, u32, u32) -> u32 =
+  | (fd, b, i, n) -> match n with
+    | 0 -> 0
+    | _ -> (
+      let k = io_result (host_read (fd, i, n, b));
+      match k with
+        | 0 -> io_fail "Short report input.\n"
+        | _ -> read_all (fd, b, i + k, n - k)
+    )
+
+let write_all : (u32, bytes, u32, u32) -> u32 =
+  | (fd, b, i, n) -> match n with
+    | 0 -> 0
+    | _ -> (
+      let k = io_result (host_write (fd, i, n, b));
+      match k with
+        | 0 -> io_fail "Short report output.\n"
+        | _ -> write_all (fd, b, i + k, n - k)
+    )
+
+// The first four words hold the data fd, the two captured fds and a
+// temporary record header. The remaining 32 KiB are shared by transfers.
+let scratch : u32 -> bytes =
+  | _ -> host_scratch (alloc 0)
+
+let data_fd : u32 -> u32 =
+  | _ -> load_word (scratch 0, 0)
+
+let initialize_driver : u32 -> u32 =
+  | _ -> (
+    let _ = select_output 2;
+    let b = host_scratch (alloc 32784);
+    let fd = io_result (host_memfd "records\x00");
+    let _ = store_word (b, 0, fd);
+    write_all (fd, b, 12, 4)
+  )
+
+let position_fd : (u32, u32) -> u32 =
+  | (fd, pos) -> io_result (host_seek (fd, pos, 0))
+
+let extent : u32 -> u32 =
+  | fd -> io_result (host_seek (fd, 0, 2))
+
+let length :=
+  | 0 -> 0
+  | h -> (
+    let fd = data_fd 0;
+    let b = scratch 0;
+    let _ = position_fd (fd, h);
+    let _ = read_all (fd, b, 12, 4);
+    load_word (b, 12)
+  )
+
+let reserve : u32 -> u32 =
+  | n -> (
+    let fd = data_fd 0;
+    let b = scratch 0;
+    let h = extent fd;
+    let _ = io_result (io_result (h + 4) + n);
+    let _ = store_word (b, 12, n);
+    let _ = write_all (fd, b, 12, 4);
+    h
+  )
+
+let literal : bytes -> u32 =
+  | s -> (
+    let h = reserve (size s);
+    let _ = write_all (data_fd 0, s, 0, size s);
+    h
+  )
+
+let buffer : u32 -> bytes =
+  | h -> (
+    let n = length h;
+    let b = alloc (n + 1);
+    let _ = read_all (data_fd 0, b, 0, n);
+    b
+  )
+
+let arg : u32 -> u32 =
+  | i -> match i < (argc 0) with
+    | false -> 0
+    | true -> (
+      let b = alloc (io_result (host_arg (i, alloc 0)));
+      let _ = io_result (host_arg (i, b));
+      literal b
+    )
+
+let chunk : (u32, u32) -> u32 =
+  | (n, cap) -> match n < cap with
+    | true  -> n
+    | false -> cap
+
+// Both ends can be the same file. Seek again after reading in that case.
+// Sequential destinations include pipes, which cannot seek.
+let transfer : (u32, u32, u32, u32, u32) -> u32 =
+  | (src, i, dst, j, n) -> match n with
+    | 0 -> j
+    | _ -> (
+      let b = scratch 0;
+      let k = chunk (n, 32768);
+      let _ = position_fd (src, i);
+      let _ = read_all (src, b, 16, k);
+      let _ = match src == dst with
+        | true  -> position_fd (dst, j)
+        | false -> 0;
+      let _ = write_all (dst, b, 16, k);
+      transfer (src, i + k, dst, j + k, n - k)
+    )
+
+let cat : (u32, u32, u32) -> u32 =
+  | (a, b, c) -> (
+    let fd = data_fd 0;
+    let x = length a;
+    let y = length b;
+    let z = length c;
+    let h = reserve (io_result (io_result (x + y) + z));
+    let i = transfer (fd, a + 4, fd, h + 4, x);
+    let j = transfer (fd, b + 4, fd, i, y);
+    let _ = transfer (fd, c + 4, fd, j, z);
+    h
+  )
+
+let append : (u32, u32) -> u32 =
+  | (a, b) -> cat (a, b, 0)
+
+let slice : (u32, u32, u32) -> u32 =
+  | (h, i, end) -> (
+    let _ = io_ensure (i < (end + 1), "Reversed slice.\n");
+    let _ = io_ensure (end < ((length h) + 1), "Invalid slice.\n");
+    let fd = data_fd 0;
+    let result = reserve (end - i);
+    let _ = transfer (fd, (h + 4) + i, fd, result + 4, end - i);
+    result
+  )
+
+let equal_chunk : (bytes, u32, u32) -> bool =
+  | (b, i, end) -> match true with
+    | _ when i == end -> true
+    | _ when (get (b, i)) == (get (b, i + 16384)) -> equal_chunk (b, i + 1, end)
+    | _ -> false
+
+let equal_data : (u32, u32, u32) -> bool =
+  | (a, b, n) -> match n with
+    | 0 -> true
+    | _ -> (
+      let fd = data_fd 0;
+      let buf = scratch 0;
+      let k = chunk (n, 16384);
+      let _ = position_fd (fd, a);
+      let _ = read_all (fd, buf, 16, k);
+      let _ = position_fd (fd, b);
+      let _ = read_all (fd, buf, 16400, k);
+      match equal_chunk (buf, 16, k + 16) with
+        | true  -> equal_data (a + k, b + k, n - k)
+        | false -> false
+    )
+
+let same : (u32, u32) -> bool =
+  | (a, b) -> match (length a) == (length b) with
+    | false -> false
+    | true  -> equal_data (a + 4, b + 4, length a)
+
+let is : (u32, bytes) -> bool =
+  | (h, s) -> same (h, literal s)
+
+let lf : u32 -> u32 =
+  | _ -> literal "\n"
+
+let join : (u32, u32) -> u32 =
+  | (dir, path) -> cat (dir, literal "/", path)
+
+let leaf_start : (bytes, u32) -> u32 =
+  | (b, i) -> match i with
+    | 0 -> 0
+    | _ -> match get (b, i - 1) with
+      | 47 -> i
+      | _  -> leaf_start (b, i - 1)
+
+let basename : u32 -> u32 =
+  | h -> slice (h, leaf_start (buffer h, length h), length h)
+
+let emit_data : (u32, u32) -> u32 =
+  | (fd, h) -> transfer (data_fd 0, h + 4, fd, 0, length h)
+
+let out : u32 -> u32 =
+  | h -> emit_data (1, h)
+
+let log : u32 -> u32 =
+  | h -> emit_data (2, h)
+
+let read_fd : u32 -> u32 =
+  | fd -> (
+    let n = extent fd;
+    let h = reserve n;
+    let _ = transfer (fd, 0, data_fd 0, h + 4, n);
+    let _ = io_result (host_close fd);
+    h
+  )
+
+let file : u32 -> u32 =
+  | path -> read_fd (io_result (host_open (0, 0, buffer path)))
+
+let optional : u32 -> u32 =
+  | path -> (
+    let fd = host_open (0, 0, buffer path);
+    match fd with
+      | 4294967294 -> 0
+      | _ -> read_fd (io_result fd)
+  )
+
+let save_mode : (u32, u32, u32) -> u32 =
+  | (path, h, mode) -> (
+    let fd = io_result (host_open (577, mode, buffer path));
+    let _ = emit_data (fd, h);
+    io_result (host_close fd)
+  )
+
+let write_file : (u32, u32) -> u32 =
+  | (path, h) -> save_mode (path, h, 384)
