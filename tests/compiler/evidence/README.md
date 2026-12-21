@@ -121,6 +121,15 @@ occurrences and every run must restore the original arena cursor.
 | 62 | Hide a mistyped result by sharing the next call's entry | 1, E38@30 and LF |
 | 63 | Assign the inner result to the outer call | 1, E38@30 and LF |
 | 64 | Keep distinct entries for two identical results | 0, K |
+| 65 | Hide the only call as an ordinary substitution | 1, E38@4 and LF |
+| 66 | Hide a call inside an unused declaration | 1, E38@18 and LF |
+| 67 | Hide a call before another declaration | 1, E38@4 and LF |
+| 68 | Clear the result link and hide the call | 1, E38@4 and LF |
+| 69–70 | Change a global to a local, without and with a call | 1, E38@4 and LF |
+| 71 | Change a call into a declaration | 1, E38@4 and LF |
+| 72 | Clear the registration of a nested call | 1, E38@30 and LF |
+| 73 | Clear the registration of a global | 1, E38@4 and LF |
+| 74 | Append a call with no enclosing declaration | 1, E38@0 and LF |
 
 The kernel checks both arms before comparing their signatures. It opens
 the right prefix under the left binder identities, including named levels.
@@ -157,6 +166,12 @@ In cases 56–58 the supplied function ignores its argument and returns
 `true`. After substitution the normal result hides both mutations.
 In case 60 the two levels coincide only after substitution. Checking the
 open body catches each error while the parameter is still symbolic.
+
+Cases 65–74 change the records used to discover obligations. Each
+declaration or reducing call reserves a second byte beside its tag.
+The kernel checks their agreement while rebuilding the list. It cannot
+detect coordinated changes that erase both bytes. An orphan has no
+declaration name, so the diagnostic uses offset zero.
 
 The input is an internal graph with valid record references and
 natural encodings. This check does not validate serialized bytes, prove
