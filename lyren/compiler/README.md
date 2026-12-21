@@ -2,7 +2,7 @@
 
 ## Current compiler
 
-The [C0 core](../bootstrap/c0/core/) implements a subset of [S0 revision 6](../../spec/s0/).
+The [C0 core](../bootstrap/c0/core/) implements a subset of [S0 revision 7](../../spec/s0/).
 Its library (`//bootstrap:core`) and self-build entry (`//bootstrap:compiler`)
 stay in [bootstrap](../bootstrap/). The [compiler manifest](.config.lr)
 defines the following tools. From the repository root, `lr build //compiler:lower`

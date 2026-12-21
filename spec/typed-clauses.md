@@ -1,9 +1,9 @@
 # Typed clauses and uniform definitions
 
-Design proposal for [#223](https://github.com/ubugeeei-prod/lyren/issues/223).
+Design and remaining implementation work for [#223](https://github.com/ubugeeei-prod/lyren/issues/223).
 The examples below are acceptance criteria for a future dialect. The
 [current draft](language.md), S0 and C0 retain their existing meanings.
-These examples have not been accepted by an implementation.
+See [S0 revision 7](s0/#uniform-definitions-in-revision-7) for the executable subset.
 
 ## One name, one expression
 
@@ -52,10 +52,9 @@ let first :=
 
 let rebuild :=
   | (n : nat) (xs : ilist u8 n) ->
-    (match xs with
+    match xs with
       | nil          -> nil
       | cons (x, ys) -> cons (x, ys)
-    : ilist u8 n)
 ```
 
 An implicit binder such as `{n : nat}` declares a name explicitly and lets
@@ -63,15 +62,16 @@ the caller omit a uniquely reconstructible argument. The coverage checker
 can exclude `nil` in `first` by the disjointness of zero and successor.
 Changing the input to `ilist u8 n` makes the missing case an error.
 
-In `rebuild` the annotation applies to the whole match. Its expected result
-is available **before** checking either branch. The nil branch refines
+Check `rebuild` in a context expecting the result `ilist u8 n`.
+This expected result is available **before** checking either branch. The nil branch refines
 `n` to zero, the cons branch to the successor of its tail length. Neither
 refinement escapes the branch. A cons branch returning just `ys` fails.
 
 Use a shared expected function type from context when available. Otherwise
 infer a common result in the shared binder scope. If this would require
-guessing a dependent result family, request an annotation on the entire
-match as above. Never promote a branch-local witness to an outer variable.
+guessing a dependent result family, request an expected type from an
+enclosing typed binding. The spelling for a local result annotation on
+a dependent match remains open. Never promote a branch-local witness to an outer variable.
 Check recursive groups against declared contracts when inference cannot
 determine them. Recursion in proofs still needs a termination argument.
 
@@ -145,9 +145,9 @@ Keep unsupported cases visible in the conformance report.
 ## Edition boundary
 
 The earlier draft uses `let user_id := u64` for a fresh nominal identity.
-In this proposal that spelling would create a transparent alias. Reserve
-an explicit nominal introduction, provisionally `let user_id := distinct u64`,
-before enabling the new dialect. A migration must use the old parsed
+In this proposal that spelling would create a transparent alias. Introduce a fresh
+identity explicitly with `let user_id := new u64`. In S0 the available
+integer type is u32. Opacity controls unfolding separately. A migration must use the old parsed
 declaration kind, preserve constructor defaults and public identity, and
 stop on ambiguous input. Never reinterpret legacy files by guessing the
 dialect from the right-hand side. Keep assignment, labeled fields and

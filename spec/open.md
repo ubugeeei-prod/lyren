@@ -6,7 +6,7 @@ Use the linked issue for current status. Each design question has a concrete acc
 
 ## [#223](https://github.com/ubugeeei-prod/lyren/issues/223) Typed clauses and uniform definitions
 
-The [proposal and acceptance cases](typed-clauses.md) cover dependent results, proof checking, static overloads and the existing nominal declaration conflict. No stage grammar changes until the dialect boundary is explicit.
+The [proposal and acceptance cases](typed-clauses.md) cover dependent results, proof checking, static overloads and the existing nominal declaration conflict. [S0 revision 7](s0/#uniform-definitions-in-revision-7) implements a restricted, backwards-compatible subset.
 
 ## [#64](https://github.com/ubugeeei-prod/lyren/issues/64) Define the S0 to full Lyren integer-division migration
 

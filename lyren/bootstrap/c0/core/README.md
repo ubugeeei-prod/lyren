@@ -21,7 +21,7 @@ from a failed command. The ordinary seed budget is too small for self-builds.
 
 ## Scope
 
-Functions have explicit signatures. Calls can be forward or recursive.
+Typed clauses infer results in declaration order. Explicit signatures allow forward and recursive calls. See [revision 7](../../../../spec/s0/#uniform-definitions-in-revision-7) for nominal wrappers, aliases and examples.
 The compiler checks u32, bool, bytes, nested products with
 scalar or nominal fields, local bindings, unsigned operations and exhaustive
 boolean and nominal matches. All arms must produce the same type. After an arrow the
