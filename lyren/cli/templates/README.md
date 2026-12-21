@@ -1,4 +1,4 @@
-# Check a unit with typed literal templates
+# Check a unit with typed templates
 
 Build this optional CLI in a private native tool directory. Pass one
 complete ASCII unit on stdin. Always start it by its absolute path.
@@ -6,6 +6,7 @@ complete ASCII unit on stdin. Always start it by its absolute path.
 ~~~text
 /absolute/path/macro-check --check < tests/compiler/macros/page.lr
 /absolute/path/macro-check --expand < tests/compiler/macros/page.lr
+/absolute/path/macro-check --expand < tests/compiler/macros/labels.lr
 ~~~
 
 Checking succeeds silently. Expansion prints ordinary checked source
@@ -21,10 +22,15 @@ let f := | (_ : u32) -> box!("x") box!("y")
 
 The diagnostic starts with `E10@85 (template at byte 4)`. Check the
 delimiter between the calls. Locations count from byte zero. The checker
-often reports the next token or EOF. A location inside a generated literal
+often reports the next token or EOF. A location inside generated code
 points to its call and includes the definition offset. A copied location
 points directly to its original byte. An expansion size error and the C0
 instruction limit use byte zero because neither identifies a source token.
+
+In the label example, change `status!(ready)` to `status!(enabled)`.
+The caller's `enabled` is an integer. The generated Boolean patterns
+fail with E18, pointing to the call. Restore `ready` to use the Boolean
+in the same scope.
 
 With no arguments, the checker uses the native editor filter convention.
 It writes a single diagnostic line to stdout on rejection. Tool failures
@@ -36,7 +42,7 @@ server and compiler grammar remain unchanged.
 Stage three ordinary native executables in the same trusted directory.
 
 * Build `macro-filter` and `macro-origin` as described in
-  [Typed literal templates](../../compiler/macros/).
+  [Typed templates for literals and labels](../../compiler/macros/).
 * For `lyren-check`, append `lyren/compiler/check_entry.lr` to the same
   seven C0 source files and compile and lower that unit.
 
@@ -60,7 +66,7 @@ and byte offset. The lookup replays expansion without checking the result.
 An identical rejection locates an input error. A successful lookup maps a
 checker error. Unexpected replies fail the command.
 
-These modes cover the literal template subset and C0 checks.
+These modes cover literal and label templates and C0 checks.
 
 ## Specialize a dependent unit
 

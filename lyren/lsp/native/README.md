@@ -118,8 +118,11 @@ which preserves type details on unexpanded dependent declarations.
 The editor retains the original document. The checker maps generated
 positions to calls before the renderer computes the UTF-16 range.
 Lint, formatting and hover still use the original source. Hover does
-not infer types through expansions. The feature applies to the ASCII
-literal template subset. Use scalar results in dependent terms.
+not infer types through expansions. For ASCII label templates, the
+generated Boolean test checks the supplied name in the caller's scope.
+Passing an integer reports E18 at the call. Replacing the argument with
+a valid Boolean clears the error on the next document version. Use
+scalar results in dependent terms.
 
 For the [session test](../../../tests/compiler/lsp/templates.lr), use
 the four-file prefix followed by `tests/compiler/lsp/client.lr`,
