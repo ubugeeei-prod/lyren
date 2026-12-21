@@ -506,3 +506,57 @@ let main : u32 -> u32 =
         );
     }
 }
+
+const MODEL: &str = include_str!("../../tooling/model.lr");
+
+#[test]
+fn model_reader() {
+    let image = compile(&format!(
+        "{MODEL}{}",
+        r#"
+
+let rows : bytes -> u32 =
+  | b -> match (read_line (b, 1)) == 0 with
+    | true -> 0
+    | false -> (let ok = write 46; rows b)
+
+let main : u32 -> u32 =
+  | _ -> rows (alloc 196608)
+"#
+    ));
+    assert_eq!(
+        success(&image, include_bytes!("../../../tests/compat.jsonl")),
+        [46; 40]
+    );
+    assert_eq!(
+        success(&image, include_bytes!("../../../tests/edits.jsonl")),
+        [46; 37]
+    );
+    assert_eq!(
+        success(&image, b"{}\r\n\t{\"a\":[true, false,4294967295]}"),
+        b".."
+    );
+    for invalid in [
+        "\n",
+        "[]",
+        "{}{}",
+        "{",
+        "{\"x\":1,\"x\":0}",
+        "{\"a\":null}",
+        "{\"a\":01}",
+        "{\"a\":4294967296}",
+        "{\"a\": [1,]}",
+        "{\"a\":\"\\n\"}",
+        "{\"a\":false,}",
+        "{\"a\":tru}",
+        "{\"a\":1.2}",
+        "{\"x\":-1}",
+        "{\"a\":0}\0",
+    ] {
+        assert_eq!(
+            run(&image, invalid.as_bytes()).0,
+            Err(Trap::Byte),
+            "{invalid}"
+        );
+    }
+}

@@ -1,0 +1,165 @@
+// Model fixture reader. Offset zero means absent. Each value starts at
+// its first non-space byte and has an exclusive end in the side table.
+let require : bool -> u32 =
+  | ok -> match ok with | true -> 0 | false -> write 256
+
+let finish : (bytes, (u32, u32)) -> u32 =
+  | (b, (p, end)) -> (
+    let slot = 65536 + (p * 2);
+    let lo = put (b, (slot, end % 256));
+    let hi = put (b, (slot + 1, end / 256));
+    end
+  )
+
+let after : (bytes, u32) -> u32 =
+  | (b, p) -> (
+    let slot = 65536 + (p * 2);
+    (get (b, slot)) + ((get (b, slot + 1)) * 256)
+  )
+
+let spaces : (bytes, u32) -> u32 =
+  | (b, p) -> (
+    let x = get (b, p);
+    let skip = match x == 32 with | true -> true | false -> match x == 9 with | true -> true | false -> x == 13;
+    match skip with | true -> spaces (b, p + 1) | false -> p
+  )
+
+let deny : bool -> u32 =
+  | bad -> match bad with | true -> write 256 | false -> 0
+
+let same : (bytes, (u32, (bytes, u32))) -> bool =
+  | (b, (p, (s, i))) -> match i == (size s) with
+    | true -> true
+    | false -> match (get (b, p)) == (get (s, i)) with
+      | false -> false
+      | true -> same (b, (p + 1, (s, i + 1)))
+
+let is_text : (bytes, (u32, bytes)) -> bool =
+  | (b, (p, s)) -> match (get (b, p)) == 34 with
+    | false -> false
+    | true -> match (after (b, p)) == ((p + 2) + (size s)) with
+      | false -> false
+      | true -> same (b, (p + 1, (s, 0)))
+
+let identical : (bytes, (u32, (u32, u32))) -> bool =
+  | (b, (p, (q, stop))) -> match p == stop with
+    | true -> true
+    | false -> match (get (b, p)) == (get (b, q)) with
+      | false -> false
+      | true -> identical (b, (p + 1, (q + 1, stop)))
+
+let equal_value : (bytes, (u32, u32)) -> bool =
+  | (b, (p, q)) -> match ((after (b, p)) - p) == ((after (b, q)) - q) with
+    | false -> false
+    | true -> identical (b, (p, (q, after (b, p))))
+
+let end_string : (bytes, u32) -> u32 =
+  | (b, p) -> (
+    let x = get (b, p);
+    let ascii = require ((x - 32) < 95);
+    let plain = deny (x == 92);
+    match x == 34 with | true -> p + 1 | false -> end_string (b, p + 1)
+  )
+
+let digits : (bytes, (u32, u32)) -> (u32, u32) =
+  | (b, (p, n)) -> (
+    let d = (get (b, p)) - 48;
+    match d < 10 with
+      | false -> (p, n)
+      | true -> (
+        let fits = require (match n == 429496729 with | true -> d < 6 | false -> n < 429496729);
+        digits (b, (p + 1, (n * 10) + d))
+      )
+  )
+
+let number_end : (bytes, u32) -> u32 =
+  | (b, p) -> (
+    let x = get (b, p);
+    let numeric = require ((x - 48) < 10);
+    match x == 48 with | true -> p + 1 | false -> first (digits (b, (p, 0)))
+  )
+
+let first : (u32, u32) -> u32 =
+  | (p, _) -> p
+
+let child : (bytes, u32) -> u32 =
+  | (b, p) -> spaces (b, p + 1)
+
+let field_value : (bytes, u32) -> u32 =
+  | (b, key) -> child (b, spaces (b, after (b, key)))
+
+let following : (bytes, u32) -> u32 =
+  | (b, p) -> (
+    let end = spaces (b, after (b, p));
+    match (get (b, end)) == 44 with | true -> child (b, end) | false -> end
+  )
+
+let unique_key : (bytes, (u32, u32)) -> u32 =
+  | (b, (k, p)) -> match k == p with
+    | true -> 0
+    | false -> (
+      let fresh = deny (equal_value (b, (k, p)));
+      unique_key (b, (following (b, field_value (b, k)), p))
+    )
+
+let members : (bytes, (u32, (u32, u32))) -> u32 =
+  | (b, (start, (p, depth))) -> (
+    let object = (get (b, start)) == 123;
+    let close = match object with | true -> 125 | false -> 93;
+    let initial = child (b, start);
+    match (get (b, p)) == close with
+      | true -> (let empty = require (p == initial); p + 1)
+      | false -> (
+        let value = match object with
+          | false -> p
+          | true -> (
+            let quote = require ((get (b, p)) == 34);
+            let key = finish (b, (p, end_string (b, p + 1)));
+            let unique = unique_key (b, (initial, p));
+            let colon = require ((get (b, spaces (b, key))) == 58);
+            field_value (b, p)
+          );
+        let end = spaces (b, parse_value (b, (value, depth)));
+        match (get (b, end)) == close with
+          | true -> end + 1
+          | false -> (
+            let comma = require ((get (b, end)) == 44);
+            members (b, (start, (child (b, end), depth)))
+          )
+      )
+  )
+
+let parse_value : (bytes, (u32, u32)) -> u32 =
+  | (b, (p, depth)) -> (
+    let bounded = require (depth < 17);
+    let x = get (b, p);
+    let group = match x == 123 with | true -> true | false -> x == 91;
+    let end = match group with
+      | true -> members (b, (p, (child (b, p), depth + 1)))
+      | false -> match x == 34 with | true -> end_string (b, p + 1)
+      | false -> match x == 116 with | true -> (let yes = require (same (b, (p, (bytes "true", 0)))); p + 4)
+      | false -> match x == 102 with | true -> (let no = require (same (b, (p, (bytes "false", 0)))); p + 5)
+      | false -> number_end (b, p);
+    finish (b, (p, end))
+  )
+
+let read_line : (bytes, u32) -> u32 =
+  | (b, i) -> (
+    let room = require (i < 65535);
+    let x = read 0;
+    let end = match x == 10 with | true -> true | false -> x == 4294967295;
+    match end with
+      | false -> (let nonzero = require (0 < x); let saved = put (b, (i, x)); read_line (b, i + 1))
+      | true -> (
+        let sentinel = put (b, (i, 0));
+        match i == 1 with
+          | true -> require (x == 4294967295)
+          | false -> (
+            let p = spaces (b, 1);
+            let object = require ((get (b, p)) == 123);
+            let stop = spaces (b, parse_value (b, (p, 0)));
+            let complete = require (stop == i);
+            p
+          )
+      )
+  )
