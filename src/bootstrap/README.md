@@ -1,6 +1,6 @@
 # Bootstrap plan
 
-The [B0 interpreter](b0/) runs hand-encoded images. No C0 compiler is included yet. The prototype tests use Node and Python. Neither is a planned dependency of the bootstrap chain.
+The [B0 interpreter](b0/) runs hand-encoded images. Its Linux x86-64 executable uses no_std and links statically without libc, CRT objects or an allocator. Future native stages inherit the [distribution contract](../../docs/contracts.md). No C0 compiler is included yet. The prototype tests use Node and Python. Neither is a planned dependency of the bootstrap chain.
 
 1. Maintain a small Rust interpreter for an auditable instruction stream B0. Limit the seed to integer operations, checked byte storage, control flow, calls and standard I/O. Require no external crates. Fail on invalid instructions, out-of-bounds accesses and exhausted instruction budgets.
 2. Write C0 in the [S0 revision 1 subset](s0/). Hand-translate C0 into B0 once. S0 includes first-order functions, explicit types, integers, byte sequences, sums, products, match and local bindings. Use one compilation arena.

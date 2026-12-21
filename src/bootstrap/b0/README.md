@@ -39,15 +39,35 @@ and then `/tmp/b0-tests`.
 
 ## Standalone seed
 
-Use a Rust toolchain with the 2021 edition and standard library. No Cargo
-dependencies, language parser or external runtime are needed.
+The shipped B0 executable targets Linux x86-64. It is a static, freestanding
+ELF with its own entry point. Rust core and compiler builtins are allowed.
+There is no std, heap allocator, C runtime, libc (including static musl),
+dynamic loader, Cargo dependency, or external runtime. The host build needs
+rustc and GNU ld. Only the test harnesses use std.
 
-```
-rustc --edition 2021 main.rs -o /tmp/b0
+From this directory, build and run the same executable used in CI.
+
+```sh
+rustc @seed.flags -Clink-arg=-Map=/tmp/b0.map main.rs -o /tmp/b0
 rustc --edition 2021 --test cli_tests.rs -o /tmp/b0-replay
 /tmp/b0-replay
-/tmp/b0 program.b0 10000000
+printf 42 | /tmp/b0 ../c0/decimal.b0 > /tmp/42.b0
+/tmp/b0 /tmp/42.b0 10000000
 ```
+
+The loader, stacks and zeroed VM memory have fixed capacity in .bss. The
+kernel supplies zero-filled pages. File size and reserved address space are
+different measurements. The only host-specific Rust code is in linux.rs.
+It handles startup, argument access, blocking SIGPIPE, image loading, byte
+streams and exit via Linux system calls. The interpreter cannot issue
+arbitrary syscalls. This seed favors a small implementation over buffered I/O.
+
+CI checks the link map as well as undefined symbols, the interpreter segment
+and dynamic dependencies. A statically linked libc would have no NEEDED entry.
+Do not substitute a hosted build when a target has no freestanding backend.
+
+[The Rust core library](https://doc.rust-lang.org/core/) ·
+[Linux x86-64 syscall table](https://github.com/torvalds/linux/blob/master/arch/x86/entry/syscalls/syscall_64.tbl)
 
 Pass an image path and an optional unsigned fuel budget (default 10 million).
 The CLI starts with 1 MiB of zeroed memory. Standard input and output carry

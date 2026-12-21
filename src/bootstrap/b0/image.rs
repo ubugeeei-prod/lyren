@@ -37,18 +37,26 @@ pub enum Invalid {
     Target(usize),
 }
 
+#[cfg(test)]
 pub fn decode(bytes: &[u8]) -> Result<Vec<Op>, Invalid> {
+    let mut ops = vec![Op::Halt; LIMIT];
+    let len = decode_into(bytes, &mut ops)?.len();
+    ops.truncate(len);
+    Ok(ops)
+}
+
+pub fn decode_into<'a>(bytes: &[u8], ops: &'a mut [Op]) -> Result<&'a [Op], Invalid> {
     use Op::*;
     let code = bytes.strip_prefix(HEADER).ok_or(Invalid::Header)?;
     let count = code.len() / WIDTH;
     if !(1..=LIMIT).contains(&count) || code.len() % WIDTH != 0 {
         return Err(Invalid::Size);
     }
-    let mut ops = Vec::with_capacity(count);
+    let ops = ops.get_mut(..count).ok_or(Invalid::Size)?;
     for (pc, record) in code.chunks_exact(WIDTH).enumerate() {
         let arg = u32::from_le_bytes([record[1], record[2], record[3], record[4]]);
         let target = arg as usize;
-        ops.push(match record[0] {
+        ops[pc] = match record[0] {
             1 => Const(arg),
             12..=14 if target >= count => return Err(Invalid::Target(pc)),
             12 => Jump(target),
@@ -72,7 +80,7 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<Op>, Invalid> {
             17 => Store,
             18 => Read,
             19 => Write,
-        });
+        };
     }
     Ok(ops)
 }

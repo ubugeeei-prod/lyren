@@ -1,7 +1,31 @@
 use crate::image::Op;
+#[cfg(test)]
 use std::io::{self, Read as Input, Write as Output};
 
-const DEPTH: usize = 4096;
+pub const DEPTH: usize = 4096;
+
+#[cfg(test)]
+type IoError = io::ErrorKind;
+#[cfg(not(test))]
+type IoError = i32;
+
+struct Stack<'a, T> {
+    slots: &'a mut [T; DEPTH],
+    len: usize,
+}
+
+impl<T: Copy> Stack<'_, T> {
+    fn push(&mut self, value: T) {
+        // Growing instructions check capacity before any side effects.
+        self.slots[self.len] = value;
+        self.len += 1;
+    }
+
+    fn pop(&mut self) -> Option<T> {
+        self.len = self.len.checked_sub(1)?;
+        Some(self.slots[self.len])
+    }
+}
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Trap {
@@ -13,9 +37,10 @@ pub enum Trap {
     MissingReturn,
     Address,
     Byte,
-    Io(io::ErrorKind),
+    Io(IoError),
 }
 
+#[cfg(test)]
 pub fn execute(
     code: &[Op],
     fuel: u64,
@@ -23,31 +48,66 @@ pub fn execute(
     mut input: impl Input,
     mut output: impl Output,
 ) -> Result<Vec<u32>, Trap> {
+    let mut operands = [0; DEPTH];
+    run_vm(
+        code,
+        fuel,
+        memory,
+        &mut operands,
+        &mut [0; DEPTH],
+        || {
+            let mut byte = [0];
+            match input.read(&mut byte) {
+                Ok(0) => Ok(u32::MAX),
+                Ok(_) => Ok(u32::from(byte[0])),
+                Err(e) => Err(e.kind()),
+            }
+        },
+        |byte| output.write_all(&[byte]).map_err(|e| e.kind()),
+    )
+    .map(|words| words.to_vec())
+}
+
+pub fn run_vm<'a>(
+    code: &[Op],
+    fuel: u64,
+    memory: &mut [u8],
+    operands: &'a mut [u32; DEPTH],
+    returns: &mut [usize; DEPTH],
+    mut read: impl FnMut() -> Result<u32, IoError>,
+    mut write: impl FnMut(u8) -> Result<(), IoError>,
+) -> Result<&'a [u32], Trap> {
     use Op::*;
-    let mut data = Vec::new();
-    let mut calls = Vec::new();
+    let mut data = Stack {
+        slots: operands,
+        len: 0,
+    };
+    let mut calls = Stack {
+        slots: returns,
+        len: 0,
+    };
     let mut pc = 0;
     for _ in 0..fuel {
         let op = *code.get(pc).ok_or(Trap::End)?;
         pc += 1;
-        if (matches!(op, Const(_) | Dup | Read) && data.len() == DEPTH)
-            || (matches!(op, Call(_)) && calls.len() == DEPTH)
+        if (matches!(op, Const(_) | Dup | Read) && data.len == DEPTH)
+            || (matches!(op, Call(_)) && calls.len == DEPTH)
         {
             return Err(Trap::Overflow);
         }
         match op {
-            Halt => return Ok(data),
+            Halt => return Ok(&data.slots[..data.len]),
             Const(n) => data.push(n),
             Drop => {
                 data.pop().ok_or(Trap::Underflow)?;
             }
-            Dup => data.push(*data.last().ok_or(Trap::Underflow)?),
+            Dup => data.push(*data.slots[..data.len].last().ok_or(Trap::Underflow)?),
             Swap => {
-                let n = data.len();
+                let n = data.len;
                 if n < 2 {
                     return Err(Trap::Underflow);
                 }
-                data.swap(n - 1, n - 2);
+                data.slots.swap(n - 1, n - 2);
             }
             Add | Sub | Mul | Div | Rem | Eq | Lt => {
                 let b = data.pop().ok_or(Trap::Underflow)?;
@@ -84,19 +144,11 @@ pub fn execute(
                 let address = data.pop().ok_or(Trap::Underflow)? as usize;
                 *memory.get_mut(address).ok_or(Trap::Address)? = value;
             }
-            Read => {
-                let mut byte = [0];
-                let value = match input.read(&mut byte) {
-                    Ok(0) => u32::MAX,
-                    Ok(_) => u32::from(byte[0]),
-                    Err(e) => return Err(Trap::Io(e.kind())),
-                };
-                data.push(value);
-            }
+            Read => data.push(read().map_err(Trap::Io)?),
             Write => {
                 let value =
                     u8::try_from(data.pop().ok_or(Trap::Underflow)?).map_err(|_| Trap::Byte)?;
-                output.write_all(&[value]).map_err(|e| Trap::Io(e.kind()))?;
+                write(value).map_err(Trap::Io)?;
             }
         }
     }

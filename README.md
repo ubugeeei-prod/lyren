@@ -15,15 +15,17 @@ Lyren aims to bring low-latency systems programming, functional programming, and
 
 | Component | Current scope |
 | --- | --- |
-| [B0](src/bootstrap/b0/) | Standalone Rust seed for bounded bytecode execution |
+| [B0](src/bootstrap/b0/) | Static Linux x86-64 Rust seed with no_std, no libc and no external libraries |
 | [Plectra](src/ir/) | Standalone, single-block i32 IR, verifier, incremental function cache, and WebAssembly emitter |
 | [Document model](src/tooling/) | Versioned edits, recovery, and conservative formatting for a line-oriented subset |
 | [Language rules](spec/index.json) | 269 draft rules linked to examples, with [two](spec/core.lr) [fragments](spec/contracts.lr) of a formal specification in Lyren |
 | [Test corpus](tests/) | 1,386 inputs, a partial reference adapter, and separate build and compatibility models |
 
+The native distribution contract starts at B0. Static linking alone is insufficient: the binary must also exclude static libc and CRT objects. See [contracts and open decisions](docs/contracts.md) for the scope and the differences between S0 and full Lyren.
+
 ## Run the checks
 
-Use Node.js 24, Python 3.10 or later, and a POSIX shell. No third-party packages are required.
+For the [B0 build and tests](src/bootstrap/b0/), use rustc, GNU ld and binutils on Linux x86-64. The test harness uses std. For the separate prototype checks, use Node.js 24, Python 3.10 or later, and a POSIX shell. No third-party packages are required.
 
 ```sh
 sh tools/check.sh
