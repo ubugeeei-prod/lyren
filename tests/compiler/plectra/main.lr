@@ -1,0 +1,119 @@
+// Linux x86-64 LRP2 entry. All paths are relative to the caller's
+// working directory unless the caller supplies absolute paths.
+let fail : bytes -> u32 =
+  | message -> (
+    let _ = transfer (false, 2, message, 0);
+    let _ = write 10;
+    process_exit 1
+  )
+
+let checked : (u32, bytes) -> u32 =
+  | (value, path) -> match host_error value with
+    | true -> fail (wrap (path, bytes " errno ", decimal (0 - value)))
+    | false -> value
+
+let path_arg : u32 -> bytes =
+  | index -> (
+    let (n, path) = argument index;
+    let _ = match checked (n, bytes "argv") with
+      | 0 -> fail (bytes "empty path")
+      | _ when n == (size path) -> 0
+      | _ -> fail (bytes "short argv");
+    path
+  )
+
+let save : (bytes, bytes) -> u32 =
+  | (path, data) -> match (checked (write_file (path, data), path)) == (size data) with
+    | true -> 0
+    | false -> fail (append_bytes (bytes "short write ", path))
+
+// read_file also checks EOF when the buffer fills, even at capacity zero.
+let load : (bytes, u32) -> bytes =
+  | (path, capacity) -> (
+    let buf = alloc capacity;
+    prefix_of (buf, checked (read_file (path, buf), path))
+  )
+
+let run : (bytes, bytes, bytes, bytes, bool, u32) -> u32 =
+  | (dir, exe, input, output, executable, code) -> (
+    let error = append_bytes (dir, bytes "stderr");
+    let pid = spawn (arg (exe, no_args), input, output, error, executable);
+    let _ = expect_exit (exe, wait_process pid, code);
+    let n = read_file (error, alloc 0);
+    match n == (0 - 27) with
+      | true -> fail (append_bytes (exe, bytes " wrote to stderr"))
+      | false -> checked (n, error)
+  )
+
+// Compile the actual verifier once. Only lower0 consumes B0 images.
+let prepare : (bytes, bytes, bytes) -> u32 =
+  | (dir, seed, verifier) -> (
+    let compiler = append_bytes (dir, bytes "c0");
+    let source = append_bytes (dir, bytes "verify.lr");
+    let image = append_bytes (dir, bytes "verify.b0");
+    let wire = load (bytes "plectra/wire.lr", 65535);
+    let verify = load (bytes "plectra/verify.lr", 65535);
+    let _ = save (source, wrap (wire, bytes "\n", verify));
+    let core = bytes "lyren/bootstrap/c0/core/compiler.b0";
+    let _ = run (dir, seed, core, compiler, true, 0);
+    let _ = run (dir, compiler, source, image, false, 0);
+    run (dir, seed, image, verifier, true, 0)
+  )
+
+let exercise : (bytes, bytes, bytes, u32) -> u32 =
+  | (dir, verifier, poly, id) -> (
+    let input = append_bytes (dir, bytes "input.json");
+    let output = append_bytes (dir, bytes "stdout");
+    let (text, report) = sample (id, poly);
+    let _ = save (input, text);
+    let _ = run (dir, verifier, input, output, false, expected_exit report);
+    expect_stdout (load (output, 64), report)
+  )
+
+let step_name : u32 -> bytes =
+  | step -> match step with
+    | 0 -> bytes "build verifier"
+    | _ -> append_bytes (bytes "plectra case ", decimal (step - 1))
+
+let success : u32 -> u32 =
+  | _ -> (
+    let message = bytes "plectra replay passed\n";
+    match (transfer (false, 1, message, 0)) == (size message) with
+      | true -> 0
+      | false -> fail (bytes "cannot write stdout")
+  )
+
+// One worker per stage keeps the entire arena available to large inputs.
+// Wait before reusing the same files. The last input and both streams
+// remain in the caller's directory on failure.
+let stages : (bytes, bytes, bytes, bytes, u32) -> u32 =
+  | (dir, seed, verifier, poly, step) -> match (case_count 0) < step with
+    | true -> success 0
+    | false -> (
+      let pid = host_fork 0;
+      match pid with
+        | 0 -> (
+          let _ = match step with
+            | 0 -> prepare (dir, seed, verifier)
+            | _ -> exercise (dir, verifier, poly, step - 1);
+          process_exit 0
+        )
+        | _ -> (
+          let _ = expect_exit (step_name step, wait_process pid, 0);
+          stages (dir, seed, verifier, poly, step + 1)
+        )
+    )
+
+let main : u32 -> u32 =
+  | _ -> (
+    let _ = select_output 2;
+    match argc 0 with
+      | 3 -> (
+        let seed = path_arg 1;
+        let dir = append_bytes (path_arg 2, bytes "/");
+        let verifier = append_bytes (dir, bytes "verify");
+        let poly = load (bytes "plectra/examples/poly.json", 4096);
+        stages (dir, seed, verifier, poly, 0)
+      )
+      | _ -> fail (bytes "usage: plectra-replay LOWER0 DIR")
+  )
