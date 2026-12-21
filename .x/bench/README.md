@@ -1,5 +1,7 @@
 # Native process probe
 
+The Lyren package lives here. Cross-language inputs live in [tests/bench](../../tests/bench/).
+
 Run from the workspace root on a Linux x86-64 worker with rustc on PATH.
 
 ```
