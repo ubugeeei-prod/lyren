@@ -33,11 +33,13 @@ holds 8,192 distinct IDs. Extend `family_id` and `label` for new families.
 
 ## CI report driver
 
-Build the dedicated driver with
-`rustc --edition=2021 -O --cfg lr_resources lyren/cli/lr.rs -o /tmp/probes`.
-This embeds [resources.lr](resources.lr) with the bootstrap host. It can
-execute commands and write reports. Only use it in a trusted checkout.
-The normal lr executable has no CI capture channel.
+Follow the [Linux build steps](../README.md#run-the-checks) in a trusted checkout.
+The native LRP4 driver links [resources.lr](resources.lr) with
+[native_host.lr](native_host.lr). It starts processes with inherited environment
+variables and captures both streams to anonymous files. Handles are offsets into
+a separate file of length-prefixed byte strings, limited to less than 2 GiB.
+The driver uses 32 KiB of scratch space to copy and compare large artifacts.
+The regular native CLI has no report imports.
 
 From the workspace root, run `/tmp/probes verify "$work"` for fixture and model
 checks. For the adapter report, pass a private temporary directory to

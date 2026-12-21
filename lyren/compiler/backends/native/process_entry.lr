@@ -42,6 +42,17 @@ let bind_host : (bytes, bytes) -> u32 =
     bind_import (b, roots, 15, bytes "host_wait", 1, 1)
   )
 
+// Private report processes use files for data larger than the S0 arena.
+// The explicit marker selects the complete set of signatures.
+let bind_report : (bytes, bytes) -> u32 =
+  | (b, roots) -> (
+    let triple = pair (b, 1, pair (b, 1, 1));
+    let _ = bind_import (b, roots, 17, "host_memfd", 2, 1);
+    let _ = bind_import (b, roots, 18, "host_seek", triple, 1);
+    let _ = bind_import (b, roots, 19, "host_scratch", 2, 2);
+    bind_import (b, roots, 20, "host_command", 2, 1)
+  )
+
 // Prefix a normal executable image with the relocated import indices.
 // Root zero is main and already has a call in the C0 runtime.
 let main : u32 -> u32 =
@@ -52,9 +63,13 @@ let main : u32 -> u32 =
     let host = 0 < (word (b, marker + 8));
     let tick = import_symbol (b, "host_monotonic", 0, 86048);
     let timing = 0 < (word (b, tick + 8));
+    let report_id = import_symbol (b, "host_memfd", 0, 86112);
+    let report = 0 < (word (b, report_id + 8));
     let roots = match host with
       | true -> match timing with
-        | true  -> alloc 68
+        | true -> match report with
+          | true  -> alloc 84
+          | false -> alloc 68
         | false -> alloc 64
       | false -> alloc 24;
     let entry = save (roots, 0, word (b, (entry_point b) + 16));
@@ -71,8 +86,14 @@ let main : u32 -> u32 =
       | true -> match host with
         | false -> reject (26, 16)
         | true -> bind_import (b, roots, 16, "host_monotonic", 1, pair (b, 1, 1));
+    let _ = match report with
+      | false -> 0
+      | true -> match size roots with
+        | 84 -> bind_report (b, roots)
+        | _ -> reject (26, 16);
     let n = shake (b, count, roots, (size roots) / 4);
     let tag = match size roots with
+      | 84 -> flush ("LRP4", 0, 4)
       | 68 -> flush ("LRP3", 0, 4)
       | 64 -> flush ("LRP2", 0, 4)
       | _  -> flush ("LRP1", 0, 4);

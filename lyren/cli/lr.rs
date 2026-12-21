@@ -100,15 +100,8 @@ const LIBRARY: &str = concat!(
     "\n",
     include_str!("../compiler/library_entry.lr")
 );
-#[cfg(any(lr_resources, lr_wasi_tests))]
+#[cfg(lr_wasi_tests)]
 mod resources;
-#[cfg(lr_resources)]
-const CLI: &str = concat!(
-    include_str!("host.lr"),
-    "\nlet ai : u32 -> bool =\n  | _ -> false\n",
-    "\n",
-    include_str!("../../.x/resources.lr")
-);
 #[cfg(lr_wasi_tests)]
 const CLI: &str = concat!(
     include_str!("host.lr"),
@@ -120,7 +113,7 @@ const CLI: &str = concat!(
     "\n",
     include_str!("../../.x/wasi_tests.lr")
 );
-#[cfg(not(any(lr_resources, lr_wasi_tests)))]
+#[cfg(not(lr_wasi_tests))]
 const CLI: &str = concat!(
     include_str!("host.lr"),
     "\n",
@@ -407,7 +400,7 @@ fn file_kind(path: &Path) -> Result<u32> {
 struct Host {
     child_env: std::collections::BTreeMap<String, String>,
     executables: std::collections::BTreeMap<String, String>,
-    #[cfg(any(lr_resources, lr_wasi_tests))]
+    #[cfg(lr_wasi_tests)]
     captured: Option<std::process::Output>,
     buffers: Vec<Vec<u8>>,
     request: Vec<u8>,
@@ -647,14 +640,14 @@ impl Host {
                     Err(_) => return Ok(0),
                 }
             }
-            #[cfg(any(lr_resources, lr_wasi_tests))]
+            #[cfg(lr_wasi_tests)]
             40 => {
                 let output = resources::capture(text(x)?, text(y)?, text(z)?)?;
                 let code = output.status.code().unwrap_or(255) as u32;
                 self.captured = Some(output);
                 return Ok(code);
             }
-            #[cfg(any(lr_resources, lr_wasi_tests))]
+            #[cfg(lr_wasi_tests)]
             41 => resources::stream(self.captured.as_mut(), x)?,
             #[cfg(not(lr_native_check))]
             42 => return Ok(0),
