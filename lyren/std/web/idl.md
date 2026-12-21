@@ -86,10 +86,11 @@ final binding. Each access traps. No host function is needed at this
 stage. Combine these declarations with the client and run the reachability
 filter on that source. Supply any other helpers the client uses.
 
-Use [idl_live.lr](idl_live.lr) in place of the client's explicit selection
-after `idl_select.lr`. Give the resulting executable the filter output,
-one extra LF, then the original Web IDL. An empty selection starts with
-just LF. The input accepts up to 64 names, each up to 63 bytes before LF.
+After `idl_select.lr`, append [idl_manifest.lr](idl_manifest.lr) and
+[idl_live.lr](idl_live.lr) in place of the client's explicit selection.
+Give the resulting executable the filter output, one extra LF, then the
+original Web IDL. An empty selection starts with just LF. The input
+accepts up to 64 names, each up to 63 bytes before LF.
 The separate 16,384-byte limit still applies to the declarations.
 
 The generator checks all the IDL, resolves the names through the same
@@ -99,10 +100,28 @@ The first line of the manifest is line 1. IDL byte offsets start at the
 first byte after the separator.
 
 Replace the probe with the new fragment and compile the client with the
-matching host. Never include probe bodies in the final build. C0 checks
-even unused function bodies, so a dead helper that still names a dropped
-wrapper will fail this final check. Keep an explicit selection when the
-same source also serves other entry points.
+matching host. C0 checks even unused function bodies, so a dead helper
+that still names a dropped wrapper will fail this final check.
+
+### Keep signatures for unused helpers
+
+When two entry points share a library, build the same generator with
+[idl_client.lr](idl_client.lr) in place of `idl_live.lr`. Keep the input
+unchanged. The output retains every declared signature. Only selected
+accesses name host hooks. Each other access has a trapping body, including
+the unused half of a writable attribute.
+
+Run the reachability filter again on the **final assembled source**.
+Require exactly the same name list as on the probe pass, in order.
+Discard the unit on a mismatch. Repeat both passes when changing the
+client, host or IDL. Compile only the source that passed this check.
+The generator alone cannot establish that a manifest is current.
+
+The [search fixture](../../../tests/compiler/web/idl/unused.lr) adds a
+helper for editing the input and focusing the row. The test checks that
+C0 emits identical B0 with and without that helper. It also omits the
+live input getter from a stale manifest and checks that the final list
+still contains it.
 
 ## Choose the host interface
 

@@ -148,16 +148,42 @@ let emit_member :=
       )
   )
 
+// A client may have unreachable helpers that still need type checking.
+// In that case keep all signatures in declaration order, but attach a
+// host only to the accesses selected by the reachability pass.
+let link_plan := (
+  | uniform host_link
+  | reachable bytes
+)
+
+let emit_accesses :=
+  | (plan : link_plan) (owner member entry : u32) -> match plan with
+    | uniform link -> emit_member link owner member entry
+    | reachable selected -> (
+      let live := get (selected, slot owner member);
+      match true with
+        | _ when live == 0 -> emit_member probe_only owner member entry
+        | _ when live == entry -> emit_member direct_hooks owner member entry
+        | _ -> (
+          // Only a writable attribute can have a proper nonempty subset.
+          let (read_link, write_link) := match live < setter_only with
+            | true  -> (direct_hooks, probe_only)
+            | false -> (probe_only, direct_hooks);
+          let _ := emit_member read_link owner member (entry + readonly_flag);
+          emit_member write_link owner member (entry + setter_only)
+        )
+    )
+
 let emit_members :=
-  | (table : bytes) (link : host_link) (owner member : u32) : u32 -> match true with
+  | (table : bytes) (plan : link_plan) (owner member : u32) : u32 -> match true with
     | _ when last_receiver < owner -> 0
-    | _ when last_member < member -> emit_members table link (owner + 1) 1
+    | _ when last_member < member -> emit_members table plan (owner + 1) 1
     | _                           -> (
       let entry := get (table, slot owner member);
       let _ := match entry with
         | 0 -> 0
-        | _ -> emit_member link owner member entry;
-      emit_members table link owner (member + 1)
+        | _ -> emit_accesses plan owner member entry;
+      emit_members table plan owner (member + 1)
     )
 
 let emit_linked :=
@@ -169,7 +195,7 @@ let emit_linked :=
       | direct_hooks -> 0
       | shared_hooks -> 0;
     let _ := emit_types table;
-    emit_members table link document 1
+    emit_members table (uniform link) document 1
   )
 
 let emit_bindings :=
