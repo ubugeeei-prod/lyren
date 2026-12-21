@@ -1,23 +1,30 @@
 # C0 core
 
 [compiler.lr](compiler.lr) with [b0_entry.lr](b0_entry.lr) translates a complete program in a subset of [S0](../../../../spec/s0/)
-to a B0 image. [compiler.b0](compiler.b0) runs that compiler on the seed.
-From this directory, with the checked-in [Linux x86-64 seed](../../b0/),
-run each command only if the previous one succeeds.
+to a B0 image. From this directory on Linux x86-64, translate the
+[initial image](compiler.b0) with the [fixed lowerer](../../b0/mlir/).
+Compare two successive generations and execute the example.
 
 ```
-b0=../../b0/b0-linux-x86_64
-{ cat compiler.lr; echo; cat b0_entry.lr; } > /tmp/c0.lr
-"$b0" compiler.b0 5000000000 < /tmp/c0.lr > /tmp/c0.b0
-cmp compiler.b0 /tmp/c0.b0
-"$b0" /tmp/c0.b0 5000000000 < /tmp/c0.lr > /tmp/c0-again.b0
-cmp compiler.b0 /tmp/c0-again.b0
-"$b0" /tmp/c0.b0 5000000000 < ../../../compiler/examples/example.lr > /tmp/example.b0
-"$b0" /tmp/example.b0
+set -e
+work=$(mktemp -d)
+seed=../../b0/mlir/linux0.static
+cat compiler.lr b0_entry.lr > "$work/c0.lr"
+"$seed" < compiler.b0 > "$work/c0"
+chmod 700 "$work/c0"
+"$work/c0" < "$work/c0.lr" > "$work/c0.b0"
+cmp compiler.b0 "$work/c0.b0"
+"$seed" < "$work/c0.b0" > "$work/next"
+chmod 700 "$work/next"
+"$work/next" < "$work/c0.lr" > "$work/next.b0"
+cmp compiler.b0 "$work/next.b0"
+"$work/next" < ../../../compiler/examples/example.lr > "$work/example.b0"
+"$seed" < "$work/example.b0" > "$work/example"
+chmod 700 "$work/example"
+"$work/example"
 ```
 
-The example writes A followed by a newline. Do not execute an output file
-from a failed command. The ordinary seed budget is too small for self-builds.
+Expect A followed by a newline. Discard partial output on failure.
 
 ## Scope
 

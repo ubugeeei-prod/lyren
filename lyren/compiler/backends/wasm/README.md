@@ -9,10 +9,17 @@ including unreachable instructions. The limit is 65,536 instructions.
 On Linux x86-64, run these commands from `lyren/compiler/backends/wasm`. Check each command before continuing.
 
 ```
-{ cat lower.lr; echo; cat wasm1.lr; } > /tmp/lower.lr
-../../../bootstrap/b0/b0-linux-x86_64 ../../../bootstrap/c0/core/compiler.b0 5000000000 < /tmp/lower.lr > /tmp/lower.b0
-../../../bootstrap/b0/b0-linux-x86_64 ../../../bootstrap/c0/core/compiler.b0 5000000000 < ../../examples/tree.lr > /tmp/tree.b0
-../../../bootstrap/b0/b0-linux-x86_64 /tmp/lower.b0 5000000000 < /tmp/tree.b0 > /tmp/tree.wasm
+set -e
+work=$(mktemp -d)
+seed=../../../bootstrap/b0/mlir/linux0.static
+"$seed" < ../../../bootstrap/c0/core/compiler.b0 > "$work/c0"
+chmod 700 "$work/c0"
+{ cat lower.lr; echo; cat wasm1.lr; } > "$work/lower.lr"
+"$work/c0" < "$work/lower.lr" > "$work/lower.b0"
+"$seed" < "$work/lower.b0" > "$work/lower"
+chmod 700 "$work/lower"
+"$work/c0" < ../../examples/tree.lr > "$work/tree.b0"
+"$work/lower" < "$work/tree.b0" > "$work/tree.wasm"
 ```
 
 ## WebAssembly 1.0 host contract

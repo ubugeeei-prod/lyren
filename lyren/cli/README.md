@@ -56,10 +56,16 @@ From the repository root on Linux x86-64, run these commands
 in order. Substitute a member file on the last line to check one package.
 
 ```
-b0=lyren/bootstrap/b0/b0-linux-x86_64
-{ cat lyren/cli/manifest.lr; echo; cat lyren/cli/config.lr; echo; cat lyren/cli/config_entry.lr; } > /tmp/config-source.lr
-"$b0" lyren/bootstrap/c0/core/compiler.b0 5000000000 < /tmp/config-source.lr > /tmp/config.b0
-"$b0" /tmp/config.b0 5000000000 < .config.lr
+set -e
+work=$(mktemp -d)
+seed=lyren/bootstrap/b0/mlir/linux0.static
+"$seed" < lyren/bootstrap/c0/core/compiler.b0 > "$work/c0"
+chmod 700 "$work/c0"
+cat lyren/cli/manifest.lr lyren/cli/config.lr lyren/cli/config_entry.lr > "$work/config.lr"
+"$work/c0" < "$work/config.lr" > "$work/config.b0"
+"$seed" < "$work/config.b0" > "$work/config"
+chmod 700 "$work/config"
+"$work/config" < .config.lr
 ```
 
 The [schema](manifest.lr) and [reader](config.lr) validate all declarations
@@ -125,7 +131,7 @@ each planned source file separated by LF. Use only files from the member
 directories. The workspace test supplies these from a fixed source set.
 Use the workspace CLI below for library linkage and file access.
 
-Run the [B0 unit tests](../bootstrap/b0/#reference-and-replay-tests) with the filter `workspace::build_from_config`
+Run the [B0 unit tests](../../tests/bootstrap/b0/) with the filter `workspace::build_from_config`
 to rebuild the checked-in compiler, run the dev formatter and check the
 release formatter ELF header from the root and member configurations.
 
@@ -219,40 +225,29 @@ checks use it. Dependent checks stay in the packed Lyren filter. The CLI, diagno
 LSP and workspace commands keep their existing execution paths. The
 ordinary bootstrap and packed builds require no companion executable.
 
-Start in the repository root. Build the VM driver and its matching archive
-in a fresh private directory. Use absolute paths and check each command
-before proceeding.
+Start in the repository root. On **Darwin arm64**, complete the
+[Apple silicon bootstrap](../bootstrap/b0/mlir/#apple-silicon) in a
+separate directory. Set `tools` to its absolute path. Keep the compiler
+and lowerer together. Prepare the workspace archive on either host.
 
 ```
-work=$(mktemp -d /tmp/lyren-check.XXXXXXXX)
-vm="$work/vm"
+set -e
+work=$(mktemp -d)
 images="$work/images"
 mkdir "$work/bin"
 rustc --edition=2021 -O lyren/cli/lr.rs -o "$work/boot"
 "$work/boot" --bootstrap-images "$images"
-LR_IMAGES="$images" rustc --edition=2021 -O --cfg lr_packed -C strip=symbols lyren/cli/lr.rs -o "$vm"
 ```
 
-On **Darwin arm64**, build the native compiler from the checked-in C0
-image. Require it to reproduce that image, then use it to build the
-[backend](../compiler/backends/native/darwin_arm64.md) and checker.
+Build the checker on Apple silicon with those native tools.
 
 ```
-core=lyren/bootstrap/c0/core
-backend=lyren/compiler/backends/native/darwin_arm64.lr
 sdk=$(/usr/bin/xcrun --sdk macosx --show-sdk-path)
-"$vm" exec "$backend" < "$core/compiler.b0" > "$work/compiler.o"
-/usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 -syslibroot "$sdk" -lSystem -o "$work/compiler" "$work/compiler.o"
-cat "$core/compiler.lr" "$core/b0_entry.lr" > "$work/self.lr"
-"$work/compiler" < "$work/self.lr" > "$work/self.b0"
-cmp "$work/self.b0" "$core/compiler.b0"
-"$work/compiler" < "$backend" > "$work/lower.b0"
-"$vm" exec "$backend" < "$work/lower.b0" > "$work/lower.o"
-/usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 -syslibroot "$sdk" -lSystem -o "$work/lower" "$work/lower.o"
-cat "$core/compiler.lr" lyren/compiler/check_entry.lr > "$work/check.lr"
-"$work/compiler" < "$work/check.lr" > "$work/check.b0"
-"$work/lower" < "$work/check.b0" > "$work/check.o"
-/usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 -syslibroot "$sdk" -lSystem -o "$work/bin/lyren-check" "$work/check.o"
+cat lyren/bootstrap/c0/core/compiler.lr lyren/compiler/check_entry.lr > "$work/check.lr"
+"$tools/compiler" < "$work/check.lr" > "$work/check.b0"
+"$tools/lower" < "$work/check.b0" > "$work/check.o"
+/usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 -syslibroot "$sdk" \
+  -lSystem -o "$work/bin/lyren-check" "$work/check.o"
 ```
 
 On **Linux x86-64**, use the verified `lyren-check` from the
@@ -265,9 +260,6 @@ Finish linking and signing the checker before this step.
 ```
 LR_IMAGES="$images" LR_CHECKER="$work/bin/lyren-check" rustc --edition=2021 -O --cfg lr_packed --cfg lr_native_check -C strip=symbols lyren/cli/lr.rs -o "$work/bin/lr"
 PATH=/nonexistent "$work/bin/lr" check lyren/bootstrap/c0/core/compiler.lr
-rustc --edition=2021 -O --cfg lr_wasi_tests lyren/cli/lr.rs -o "$work/replay"
-scratch=$(mktemp -d "$work/tests.XXXXXXXX")
-PATH="$scratch" "$work/replay" "$vm" "$scratch" --check-only "$work/bin/lr"
 ```
 
 Ship both files in `bin` together. The driver resolves its own real
