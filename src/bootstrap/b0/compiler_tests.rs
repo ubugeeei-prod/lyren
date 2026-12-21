@@ -318,6 +318,15 @@ fn payload_arena_exact_boundary() {
 fn layout_keeps_top_level_spacing_and_vertical_constructors() {
     let formatter = compile(include_str!("../../tooling/layout.lr"));
     let apply = |src: &[u8]| success(&formatter, src);
+    let short = "// author's match with | stays\nlet main : u32 -> u32 =\n  | _ -> match true with | true -> size (bytes \"with | \\\"x\") | false -> match false with | true -> 1 | false -> 2\n";
+    let vertical = "// author's match with | stays\nlet main : u32 -> u32 =\n  | _ -> match true with\n    | true -> size (bytes \"with | \\\"x\")\n    | false -> match false with\n      | true -> 1\n      | false -> 2\n";
+    assert_eq!(apply(short.as_bytes()), vertical.as_bytes());
+    assert_eq!(apply(vertical.as_bytes()), vertical.as_bytes());
+    assert_eq!(compile(short), compile(vertical));
+    assert_eq!(
+        apply(short.replace('\n', "\r\n").as_bytes()),
+        vertical.replace('\n', "\r\n").as_bytes()
+    );
     let src = "// choice\nlet choice := (| a | b (u32, u32))\nlet pick : choice -> u32 =\n  | v -> match v with\n    | a -> 1\n    | b (x, _) -> x\n\n\n// main\nlet main : u32 -> u32 = | _ -> (let x = 1; let y = 2; write (pick (b (x, y))))\n";
     let expected = "// choice\nlet choice := (\n  | a\n  | b (u32, u32)\n)\n\nlet pick : choice -> u32 =\n  | v -> match v with\n    | a -> 1\n    | b (x, _) -> x\n\n// main\nlet main : u32 -> u32 = | _ -> (let x = 1; let y = 2; write (pick (b (x, y))))\n";
     assert_eq!(apply(src.as_bytes()), expected.as_bytes());
@@ -332,7 +341,7 @@ fn layout_keeps_top_level_spacing_and_vertical_constructors() {
     for malformed in [
         "let t := (| a | b",
         "let a = 1\nlet = 2",
-        "let a = 1\nlet x = \"hi\"",
+        "let a = 1\nlet x = \"hi",
     ] {
         assert_eq!(apply(malformed.as_bytes()), malformed.as_bytes());
     }
