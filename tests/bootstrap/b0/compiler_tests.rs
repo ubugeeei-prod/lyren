@@ -1088,15 +1088,6 @@ fn inferred_constants_and_recursion_boundary() {
 }
 
 #[test]
-fn source_limit_keeps_the_last_terminator_out_of_registers() {
-    let mut src = "let main := | (_ : u32) -> write 65".to_owned();
-    src.push_str(&" ".repeat(65_535 - src.len()));
-    assert_eq!(success(&compile(&src), b""), b"A");
-    src.push(' ');
-    rejected(src.as_bytes(), 1);
-}
-
-#[test]
 fn clause_result_covers_every_arm_and_preserves_tail_calls() {
     let source = r#"let main :=
   | (_ : u32) -> countdown (10000, 65)

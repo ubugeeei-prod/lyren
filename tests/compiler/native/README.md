@@ -48,7 +48,7 @@ cat "$C/compiler.lr" "$N/process_entry.lr" > "$BUILD/bind.lr"
 cat "$N/linux_x64.lr" "$N/linux_process.lr" > "$BUILD/link.lr"
 cat "$N/process.lr" "$N/host_process.lr" "$H/host.lr" \
     "$T/run.lr" "$T/elf.lr" "$T/bootstrap.lr" "$T/cases.lr" \
-    "$T/replay.lr" "$T/compiler.lr" "$T/hand.lr" "$T/layout.lr" "$T/main.lr" > "$BUILD/native.lr"
+    "$T/replay.lr" "$T/compiler.lr" "$T/hand.lr" "$T/layout.lr" "$T/clauses.lr" "$T/main.lr" > "$BUILD/native.lr"
 
 "$LOWER0" < "$C/compiler.b0" > "$BUILD/c0"
 chmod 700 "$BUILD/c0"
@@ -87,7 +87,7 @@ Inspect the reported phase in main.lr and the retained files in DIR.
 | 1–2 | Rebuild both B0 images and both ELFs twice. Compare each generation with the original bytes. |
 | 3–5 | Build the direct compiler and checker, reproduce the compiler twice and the checker with the final compiler. |
 | 6 | Compare the initial and final tree builds. Check examples, compare staged and direct ELFs, run exact output, EOF and division traps. |
-| 7–8 | Accept a fragment in check mode, reject it in executable mode, verify exact diagnostics, and test 65,535 and 65,536 source bytes. |
+| 7–8 | Accept a fragment in check mode, reject it in executable mode, verify exact diagnostics, and test 65,535, 65,536, 81,919 and 81,920 source bytes. |
 | 9–11 | Run raw B0, an 8,193-byte binary stream and decimal probes through both lowerers. Reject invalid headers, records, targets and lengths before any ELF bytes. See the case index in DIR/case. |
 | 12 | Exercise all 17 binary slot selectors, including aliasing, stack peaks and interior entry. |
 | 13 | Exercise all opcodes, both stacks at 4,096 entries and beyond, long branches at 65,536 records, observable writes before traps and malformed tails. |
@@ -95,6 +95,7 @@ Inspect the reported phase in main.lr and the retained files in DIR.
 | 15 | Rebuild the packer, digit and decimal images, verify the decimal listing and reject malformed word pairs with exact output prefixes. |
 | 16–24 | Check all 256 input bytes, EOF, non-digit suffixes, integer limits and leading zeroes. Compare emitted records and observe the native value with Eq and Write. |
 | 25–28 | Inspect slot fuel, interior targets, stack checks, branch displacements, every opcode block, fallback after mutations, and exactly 4,091 live operands. |
+| 29–31 | Compare unary overloads with explicit calls, run the full byte domain and deep tail recursion, check 24 rejections on three paths and verify type facts and diagnostic output. |
 
 The existing darwin_cases.lr and darwin_frame_cases.lr are portable B0
 fixture generators. On Linux the runner builds and runs them as Linux
