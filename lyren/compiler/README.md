@@ -2,7 +2,8 @@
 
 ## Current compiler
 
-The [C0 core](../bootstrap/c0/core/) implements a subset of [S0 revision 7](../../spec/s0/).
+The [C0 core](../bootstrap/c0/core/) implements a subset of
+[S0 revision 7](../../spec/s0/).
 Its library (`//bootstrap:core`) and self-build entry (`//bootstrap:compiler`)
 stay in [bootstrap](../bootstrap/). The [compiler manifest](.config.lr)
 defines the following tools. From the repository root, `lr build //compiler:lower`
@@ -13,15 +14,20 @@ to ELF, use `lr build //compiler:example --profile release`.
 | --- | --- |
 | `//compiler:example` | [Example program](examples/example.lr) that writes A and LF |
 | `//compiler:check` | [Check declarations](check_entry.lr) without requiring `main` |
-| `//compiler:lib` | [Compile exported roots](library_entry.lr) to entry indices and B0 |
-| `//compiler:dependent` | [Check dependent declarations and universe levels](dependent/) |
+| `//compiler:lib` | [Compile exports](library_entry.lr) to entry indices and B0 |
+| `//compiler:dependent` | [Check dependent terms and universe levels](dependent/) |
 | `//compiler:types` | [Report checked occurrences](types.lr) in a source fragment |
 | `//compiler:fold` | [Fold constant expressions](opt/fold.lr) in B0 |
-| `//compiler:lower` | [Lower B0](backends/native/lower_entry.lr) to static Linux x86-64 ELF |
-| `//compiler:native` | [Compile source directly](backends/native/compile_entry.lr) to the same ELF format |
-| `//compiler:darwin_arm64` | [Lower B0 to a Mach-O object](backends/native/darwin_arm64.md) for the macOS linker |
-| `//compiler:wasm1`, `//compiler:wasi` | [Lower B0](backends/wasm/) to a core module or a WASI Preview 1 command |
+| `//compiler:lower` | [Lower B0][lower] to static Linux x86-64 ELF |
+| `//compiler:native` | [Compile source][native] to the same ELF format |
+| `//compiler:darwin_arm64` | [Lower B0][darwin] to Mach-O for the macOS linker |
+| `//compiler:wasm1` | [Lower B0](backends/wasm/) to a core module |
+| `//compiler:wasi` | [Lower B0](backends/wasm/) to a WASI Preview 1 command |
 | `//compiler:llvm` | [Emit textual LLVM IR](backends/llvm/) from B0 |
+
+[lower]: backends/native/lower_entry.lr
+[native]: backends/native/compile_entry.lr
+[darwin]: backends/native/darwin_arm64.md
 
 The [native replay](backends/native/#native-bootstrap-check) compares successive
 compiler and backend generations. The [standalone build](standalone/) first
@@ -63,15 +69,21 @@ converts byte offsets to UTF-16 positions. C0 currently accepts at most
 
 Compile [opt/fold.lr](opt/fold.lr) alone with C0. Its input and output are B0 v1 images.
 The pass validates all records before emitting a byte. Invalid images
-trap. It considers only contiguous trees of constants and binary operators.
-It starts a fresh tree at every Jump, Zero or Call target and stops at
-other instructions and at division or remainder by zero.
+trap. The pass tracks known words at the top of the stack through Const,
+Dup and Drop. Combining two known operands writes the result at the first
+push, replaces the second push with Dup and replaces the operator with Drop.
 
-Each folded tree starts with a Const of its result. The remaining records
-are balanced Dup and Drop instructions. Combining two trees replaces the
-second Const with Dup and the operator with Drop. This preserves absolute
-PCs, instruction fuel, stack peaks and the exact point of any overflow.
-No tree spans a side effect, a branch or a call.
+For an unknown word `x`, the pass can combine a chain of additions and
+subtractions or a chain of multiplications. For example, `(x - 48) + 65`
+becomes `x - 4294967279` in wrapping 32-bit arithmetic. Keeping the first
+operator preserves underflow if `x` is missing. The second constant stays
+in place and Drop consumes it.
+
+Both rewrites preserve PCs, fuel and the stack depth at every instruction.
+Tracking stops at control transfers, their targets, side effects, untracked
+stack operations and division or remainder by zero. The
+[scalar cases](../../tests/compiler/folding/cases.lr) specify exact images,
+input, exit status and output for the native replay.
 
 ### Measurement
 
@@ -83,8 +95,11 @@ input at every fuel budget from 0 through 14 using a test-only lowerer.
 The [measurement](../../tests/compiler/fold/measure.lr) alternates 21
 process pairs and checks each output. It includes process launch and file
 I/O. Pass time covers folding and image transfer. It excludes compiling the
-optimizer and lowering the two programs. One [Linux x86-64 run](https://github.com/ubugeeei-prod/lyren/actions/runs/50804467910/job/156786583172)
-on a shared worker reported the following values in microseconds.
+optimizer and lowering the two programs. Before scalar chain folding, one
+[Linux x86-64 run][baseline] on a shared worker reported these times in
+microseconds.
+
+[baseline]: https://github.com/ubugeeei-prod/lyren/actions/runs/50804467910
 
 | Input | Folds | Image bytes | Median before | Median after | Pass |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -100,9 +115,14 @@ opt-in. Shared-worker measurements set no performance thresholds.
 The full compiler remains unimplemented. Its intended responsibilities include
 
 - Consume versioned syntax and resolve names, scoped grammars and overloads.
-- Elaborate into explicit terms. Track effects, borrows, linear use and outstanding proof obligations.
-- Recheck generated evidence in a small kernel. Exclude unfinished terms from executable output.
-- Erase only information proved irrelevant at runtime. Compute layouts and lower to [Plectra](../../plectra/) through one translation layer.
-- Publish interface summaries separately from private bodies. Preserve original source locations for tooling.
+- Elaborate into explicit terms. Track effects, borrows, linear use and
+  outstanding proof obligations.
+- Recheck generated evidence in a small kernel. Exclude unfinished terms
+  from executable output.
+- Erase only information proved irrelevant at runtime. Compute layouts and
+  lower to [Plectra](../../plectra/) through one translation layer.
+- Publish interface summaries separately from private bodies. Preserve
+  original source locations for tooling.
 
-Plectra must remain usable without any compiler, editor or Lyren standard library import. See the [architecture notes](../../docs/design.md).
+Plectra must remain usable without any compiler, editor or Lyren standard
+library import. See the [architecture notes](../../docs/design.md).
