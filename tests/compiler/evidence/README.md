@@ -99,6 +99,10 @@ occurrences and every run must restore the original arena cursor.
 | 37–38 | Rename type and level binders in common prefixes | 0, K |
 | 39 | Supply the largest u32 as the split index | 1, E38@4 and LF |
 | 40 | Recheck 200 overloads with five common inputs | 0, K |
+| 41 | Record a discarded number as a boolean | 1, E38@4 and LF |
+| 42 | Record a partially applied level schema as a number | 1, E38@4 and LF |
+| 43 | Return a witness of a locally bound family at zero | 0, K |
+| 44 | Change only the recorded result index to one | 1, E38@4 and LF |
 
 The kernel checks both arms before comparing their signatures. It opens
 the right prefix under the left binder identities, including named levels.
@@ -116,6 +120,10 @@ the supplied context and argument against the retained lambda domain.
 It then repeats substitution and compares the result by conversion.
 Case 31 needs a fresh symbolic level during comparison. Replacing that
 level with zero would make the changed function appear correct.
+
+Cases 41–44 keep both the argument and the normal value intact. The
+kernel must validate the recorded result type in the call's own scope
+and compare it with the type derived from that value.
 
 The input is an internal graph with valid record references and
 natural encodings. This check does not validate serialized bytes, prove

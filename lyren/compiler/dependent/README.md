@@ -27,7 +27,7 @@ in this order. Each file shares the same arena.
    and checks conversion. Substitution keys are neutral identities. Opening a
    binder creates a fresh identity even for repeated partial applications.
 4. [kernel.lr](kernel.lr) derives types from closed normal values and
-   rechecks arguments of transparent calls in their lexical scopes.
+   rechecks arguments and results of transparent calls in their lexical scopes.
    It shares substitution and conversion with the checker.
 5. [check.lr](check.lr) selects clauses, checks arguments and declarations,
    then submits every definition to the kernel, including both overload arms.
@@ -199,8 +199,8 @@ For a source application that reduces a lambda, the root substitution
 retains the lambda, argument and result entry. The entry also holds the
 local context. Even if the body ignores the argument, the kernel checks
 it against the instantiated domain. It repeats the substitution and
-compares the result with the retained value, including intermediate
-results discarded by later calls.
+compares the result with the retained value. It checks that value against
+its recorded type even when a later call discards the result.
 Consecutive calls under the same binders share a reconstructed scope.
 
 It uses the remaining arena as scratch and releases those records before
