@@ -24,8 +24,9 @@ adds a native selector and an offline browser connection.
    library from step 2. Append `module.lr`, `connection.lr` and `preview.lr`
    from [book tooling](../../tooling/book/), in that order. Build this
    unit as a native program. Supply the trusted Wasm from step 3 on stdin
-   and save stdout as HTML. The packager checks the magic, version and
-   size (9 to 262,144 bytes). Browser instantiation validates the module.
+   and save stdout as HTML. The packager checks the
+   [browser interface](../../tooling/book/#browser-module-checks) and
+   size limit of 262,144 bytes. The browser validates the instructions.
 
 Open the HTML locally. The chapter links and both examples are available
 without scripting. With Wasm enabled, tab to the selector and choose a
