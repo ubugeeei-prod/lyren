@@ -45,10 +45,12 @@ reported step and `replay.err` before discarding the directory.
 equal, 1 for different and 2 for usage or I/O error. It reads two 8 KiB
 chunks at a time. As with lr, runtime traps can also exit 1.
 
-## Prepare the four source units
+## Prepare the source units
 
 Start from the repository root. Run each command only after the previous
-one succeeds.
+one succeeds. The [input filter](bind_input.lr) removes indentation and
+whole-line comments from the driver before binding. Replay uses the same
+filtered file to reproduce the executable.
 
 ```
 dir=$(mktemp -d)
@@ -57,19 +59,22 @@ c=lyren/bootstrap/c0/core
 h=lyren/cli/native
 cat "$c"/{lexer,image,signatures,expressions,variants,emit,clauses}.lr "$n/process_entry.lr" > "$dir/bind.lr"
 cat "$n/linux_x64.lr" "$n/linux_process.lr" > "$dir/link.lr"
-cat "$c"/{lexer,image,signatures,expressions,variants,emit,clauses}.lr "$n/linux_x64.lr" "$n/process.lr" lyren/cli/native.lr > "$dir/single file.lr"
+cat "$c"/{lexer,image,signatures,expressions,variants,emit,clauses}.lr \
+  "$n"/{linux_x64,process}.lr lyren/cli/native.lr > "$dir/driver.lr"
+cp "$h/bind_input.lr" "$dir/trim.lr"
 cat "$n/process.lr" "$n/host_process.lr" "$h/host.lr" "$h/replay.lr" > "$dir/replay.lr"
 ```
 
 ### Build the tools on Linux
 
 With `lr` set to the path of an existing native single-file driver, build
-both tools directly. This also works with the original LRP1 driver.
+the binder, linker and private input filter directly.
 
 ```
 "$lr" build "$dir/bind.lr" > "$dir/bind"
 "$lr" build "$dir/link.lr" > "$dir/link"
-chmod 700 "$dir/bind" "$dir/link"
+"$lr" build "$dir/trim.lr" > "$dir/trim"
+chmod 700 "$dir/bind" "$dir/link" "$dir/trim"
 ```
 
 ### Build the tools on Apple silicon
@@ -77,7 +82,7 @@ chmod 700 "$dir/bind" "$dir/link"
 Use the native Mac C0 compiler and Darwin lowerer described in
 [Darwin ARM64](../../compiler/backends/native/darwin_arm64.md).
 Set `mac` to their directory, containing `compiler` and `lower`.
-Run the following once with `tool=bind` and once with `tool=link`.
+Run the following for `tool=bind`, `tool=link` and `tool=trim`.
 
 ```
 "$mac/compiler" < "$dir/$tool.lr" > "$dir/$tool.b0"
@@ -92,6 +97,7 @@ after these commands, preserving execute permission on lr and replay.
 The final header inspection is optional.
 
 ```
+"$dir/trim" < "$dir/driver.lr" > "$dir/single file.lr"
 "$dir/bind" < "$dir/single file.lr" > "$dir/driver.lrp"
 "$dir/link" < "$dir/driver.lrp" > "$dir/lr"
 "$dir/bind" < "$dir/replay.lr" > "$dir/host.lrp"

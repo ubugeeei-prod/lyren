@@ -28,6 +28,8 @@ Use a shell which stops on errors and discard any output of a failed tool.
 Keep the standalone Darwin lowerer's declarations up to its plain B0
 entry. Append the host module and process entry in that order. The binder
 and driver use the same seven core files as Linux.
+Use the [binder input filter](native/bind_input.lr) only on the private
+driver unit. It keeps the source within C0's 81,919-byte limit.
 
 ```
 set -e
@@ -42,7 +44,13 @@ sed '/^let main :/,$d' "$native/darwin_arm64.lr" > "$work/arm64.lr"
 cat "$native/darwin_host.lr" >> "$work/arm64.lr"
 cat "$work/arm64.lr" "$native/darwin_process.lr" > "$work/link.lr"
 cat "$work/core.lr" "$native"/{linux_x64,process}.lr lyren/cli/native.lr \
-  > "$work/lr.lr"
+  > "$work/driver.lr"
+
+PATH= "$tools/compiler" < lyren/cli/native/bind_input.lr > "$work/trim.b0"
+PATH= "$tools/lower" < "$work/trim.b0" > "$work/trim.o"
+/usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
+  -syslibroot "$sdk" -lSystem -o "$work/trim" "$work/trim.o"
+PATH= "$work/trim" < "$work/driver.lr" > "$work/lr.lr"
 
 PATH= "$tools/compiler" < "$work/bind.lr" > "$work/bind.b0"
 PATH= "$tools/lower" < "$work/bind.b0" > "$work/bind.o"
