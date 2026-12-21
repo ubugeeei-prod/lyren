@@ -81,7 +81,8 @@ work=$(mktemp -d /private/tmp/lyren-specialize.XXXXXXXX)
 sdk=$(/usr/bin/xcrun --sdk macosx --show-sdk-path)
 d=lyren/compiler/dependent
 t=tests/dependent/specialize
-cat "$d/syntax.lr" "$d/check.lr" "$d/specialize.lr" > "$work/core.lr"
+cat "$d/syntax.lr" "$d/terms.lr" "$d/substitution.lr" \
+    "$d/check.lr" "$d/facts.lr" "$d/specialize.lr" > "$work/core.lr"
 cat "$work/core.lr" "$d/specialize_main.lr" > "$work/stage.lr"
 cat "$work/core.lr" "$t/function_entry.lr" > "$work/function.lr"
 cat "$work/core.lr" "$t/rejections.lr" > "$work/rejections.lr"

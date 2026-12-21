@@ -1,0 +1,117 @@
+// lint: width=88
+// Substitution maps neutral identities to normal forms. The replacement
+// itself is returned verbatim. Rebuild neutral applications through apply
+// because substituting a function can expose a new beta redex.
+let replacement :=
+  | (b : bytes, env : u32, key : u32) : u32 -> match env with
+    | 0 -> 0
+    | _ when (first (b, env)) == key -> second (b, env)
+    | _ -> replacement (b, third (b, env), key)
+
+let instance :=
+  | (b : bytes, binder : u32, arg : u32) : u32 -> (
+    let key := first (b, binder);
+    subst (b, node (b, 25, 0, key, arg, 0), third (b, binder))
+  )
+
+let apply :=
+  | (b : bytes, head : u32, arg : u32) : u32 -> match load32 (b, head) with
+    | 12 -> instance (b, head, arg)
+    | _  -> node (b, 10, 0, head, arg, 0)
+
+let parameter :=
+  | (b : bytes, key : u32, domain : u32) : u32 -> match load32 (b, domain) with
+    | 4 -> level (b, key, 0)
+    | _ -> key
+
+// Freshen under every binder, including remaining level parameters.
+// Even two uses of the same partially applied definition stay independent.
+let rebind :=
+  | (b : bytes, env : u32, term : u32) : u32 -> (
+    let domain := subst (b, env, second (b, term));
+
+    let old := first (b, term);
+
+    let key := node (b, 1, 0, 0, 0, third (b, old));
+
+    let inner := node (b, 25, 0, old, parameter (b, key, domain), env);
+    node (b, load32 (b, term), 0, key, domain, subst (b, inner, third (b, term)))
+  )
+
+let subst :=
+  | (b : bytes, env : u32, term : u32) : u32 -> (
+    let depth := enter b;
+
+    let result := match load32 (b, term) with
+      | _ when failed b -> 0
+      | 1  -> (
+        let value := replacement (b, env, term);
+        match value with
+          | 0 -> term
+          | _ -> value
+      )
+      | 3  -> universe (b, subst (b, env, first (b, term)))
+      | 10 -> apply (
+        b,
+        subst (b, env, first (b, term)),
+        subst (b, env, second (b, term))
+      )
+      | 11 -> rebind (b, env, term)
+      | 12 -> rebind (b, env, term)
+      | 15 -> match first (b, term) with
+        | 0 -> term
+        | _ -> (
+          let value := replacement (b, env, first (b, term));
+          match value with
+            | 0 -> term
+            | _ -> shift (b, value, second (b, term))
+        )
+      | 16 -> maximum (
+        b,
+        subst (b, env, first (b, term)),
+        subst (b, env, second (b, term))
+      )
+      | 17 -> rebind (b, env, term)
+      | _  -> term;
+    leave (b, result)
+  )
+
+// Compare two binders by opening both bodies with the same fresh neutral.
+let same_binder :=
+  | (b : bytes, x : u32, y : u32) : bool ->
+    match convertible (b, second (b, x), second (b, y)) with
+      | false -> false
+      | true  -> (
+        let key := fresh b;
+        convertible (b, instance (b, x, key), instance (b, y, key))
+      )
+
+let convertible :=
+  | (b : bytes, x : u32, y : u32) : bool -> (
+    let depth := enter b;
+
+    let answer := match true with
+      | _ when failed b -> false
+      | _ when x == y -> true
+      | _ when (load32 (b, x)) == (load32 (b, y)) -> match load32 (b, x) with
+        | 1  -> false
+        | 2  -> (compare_nat (b, first (b, x), first (b, y), 0)) == 0
+        | 3  -> (
+          let left := first (b, x);
+
+          let right := first (b, y);
+          match below (b, left, right) with
+            | true  -> below (b, right, left)
+            | false -> false
+        )
+        | 10 -> match convertible (b, first (b, x), first (b, y)) with
+          | true  -> convertible (b, second (b, x), second (b, y))
+          | false -> false
+        | 11 -> same_binder (b, x, y)
+        | 12 -> same_binder (b, x, y)
+        | _  -> (load32 (b, x)) < 9
+      | _ -> false;
+
+    let done := leave (b, 0);
+    answer
+  )
