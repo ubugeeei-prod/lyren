@@ -95,6 +95,8 @@ const CLI: &str = concat!(
     "\n",
     include_str!("workspace.lr"),
     "\n",
+    include_str!("packages.lr"),
+    "\n",
     include_str!("cli.lr")
 );
 const UNITS: &[(&str, &str)] = &[

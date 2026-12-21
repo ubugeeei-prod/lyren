@@ -1,0 +1,73 @@
+// Each local input is identified by its relative path, byte length and
+// two wrapping polynomial checksums. Stream bytes through the host so
+// freezing a large workspace does not retain source data in the CLI.
+let package_stamp : (u32, u32, u32) -> u32 =
+  | (left, a, b) -> match left with
+    | 0 -> cat (digits a, literal (bytes "."), digits b)
+    | _ -> (
+      let x = read 0;
+      package_stamp (left - 1, (a * 257) + x, (b * 65599) + x)
+    )
+
+let package_file : (u32, u32, u32) -> u32 =
+  | (dir, rel, data) -> (
+    let src = file (join (dir, rel));
+    let n = host (1, src, 0, 0);
+    let stamp = package_stamp (n, 1, 1);
+    let released = free src;
+    let tab = literal (bytes "\t");
+    let title = cat (literal (bytes "input\t"), rel, tab);
+    let values = cat (digits n, tab, stamp);
+    let row = cat (title, values, lf 0);
+    let next = append (data, row);
+    let old = free data;
+    next
+  )
+
+let package_inputs : (bytes, u32, u32, u32, u32) -> u32 =
+  | (b, paths, i, dir, data) -> match get (b, i) with
+    | 0 -> data
+    | _ -> (
+      let end = line_end (b, i);
+      let rel = slice (paths, i, end);
+      let next = package_file (dir, rel, data);
+      package_inputs (b, paths, end + 1, dir, next)
+    )
+
+let package_paths : u32 -> u32 =
+  | graph -> execute (bytes "plan", append (literal (bytes "@packages\n"), graph))
+
+let package_lock : (u32, u32, u32) -> u32 =
+  | (dir, graph, paths) -> (
+    let records = append (literal (bytes "lyren-lock\t1\n"), graph);
+    let base = package_file (dir, literal (bytes ".config.lr"), records);
+    package_inputs (buffer paths, paths, 0, dir, base)
+  )
+
+let verify_packages : (u32, u32) -> u32 =
+  | (dir, graph) -> (
+    let path = join (dir, literal (bytes "lyren.lock"));
+    let saved = optional path;
+    let present = ensure (0 < saved, bytes "Missing lyren.lock. Run lr pkg lock.\n");
+    let current = package_lock (dir, graph, package_paths graph);
+    ensure (same (saved, current), bytes "Stale lyren.lock. Review changes and run lr pkg lock.\n")
+  )
+
+let packages : (u32, u32, u32, bool) -> u32 =
+  | (dir, graph, action, frozen) -> match true with
+    | _ when is (action, bytes "list") -> (
+      let valid = package_paths graph;
+      out graph
+    )
+    | _ when is (action, bytes "verify") -> match frozen with
+      | true -> 0
+      | false -> verify_packages (dir, graph)
+    | _ when is (action, bytes "lock") -> match frozen with
+      | true -> 0
+      | false -> (
+        let path = join (dir, literal (bytes "lyren.lock"));
+        let data = package_lock (dir, graph, package_paths graph);
+        let written = save (path, data);
+        out (append (path, lf 0))
+      )
+    | _ -> fail (bytes "Expected lr pkg list, lock or verify.\n")
