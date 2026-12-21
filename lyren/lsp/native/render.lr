@@ -34,7 +34,7 @@ let fragment_result :=
 
 let check_snapshot :=
   | (op : u32, label : bytes, snapshot : u32, tools : analyzers) -> (
-    let analyzers (check, config, _, _, _, prefix, fragment) := tools;
+    let analyzers (check, config, _, _, _, prefix, fragment, _) := tools;
     match op with
       | 8 when (size fragment) == 0 -> (8, 0)
       | _ -> (
@@ -53,7 +53,7 @@ let check_snapshot :=
 
 let diagnostics :=
   | (op : u32, uri : u32, snapshot : u32, label : bytes, tools : analyzers) -> (
-    let analyzers (_, _, lint, _, _, _, _) := tools;
+    let analyzers (_, _, lint, _, _, _, _, _) := tools;
     let (mode, error) := check_snapshot (op, label, snapshot, tools);
     let warnings := required (analyze_source (lint, label, snapshot));
     let fd := io_result (host_memfd label);
@@ -77,7 +77,7 @@ let clear_diagnostics :=
 
 let formatting :=
   | (id : u32, snapshot : u32, label : bytes, tools : analyzers) -> (
-    let analyzers (_, _, _, layout, _, prefix, _) := tools;
+    let analyzers (_, _, _, layout, _, prefix, _, _) := tools;
     let (ok, text) := analyze_source (layout, label, snapshot);
     let (op, result) := match ok with
       | true  -> (10, text)
@@ -90,25 +90,44 @@ let formatting :=
     fd
   )
 
-let send_facts :=
-  | (fd : u32, snapshot : u32, label : bytes, tools : analyzers) -> (
-    let analyzers (_, _, _, _, types, _, _) := tools;
-    let (checked, rows) := analyze_source (types, label, snapshot);
-    match checked with
-      | true  -> packet (fd, rows)
-      | false -> packet (fd, 0)
+let ordinary_hover :=
+  | (op snapshot : u32) (label types : bytes) -> match op with
+    | 13 -> (13, 0)
+    | _ -> (
+      let (checked, rows) := analyze_source (types, label, snapshot);
+      match checked with
+        | true  -> (12, rows)
+        | false -> (12, 0)
+    )
+
+// A signature row names an original token. Use the ordinary fact renderer
+// even when the declaration surrounding that token is dependent.
+let hover_source :=
+  | (op snapshot : u32) (label : bytes) (tools : analyzers) -> (
+    let analyzers (_, _, _, _, types, _, _, signatures) := tools;
+    match size signatures with
+      | 0 -> ordinary_hover op snapshot label types
+      | _ -> (
+        let (ok, rows) := analyze_source (signatures, label, snapshot);
+        match ok with
+          | false -> (12, 0)
+          | true -> match length rows with
+            | 0 -> ordinary_hover op snapshot label types
+            | _ -> (12, rows)
+      )
   )
 
 let hover :=
   | (op : u32, data : u32, snapshot : u32, label : bytes, tools : analyzers) -> (
+    let (mode, rows) := hover_source op snapshot label tools;
     let fd := io_result (host_memfd label);
-    let _ := send_byte (fd, op);
+    let _ := send_byte (fd, mode);
     let _ := transfer (data_fd 0, data + 4, fd, 0, 4);
     let id := consume (data, 4);
     let _ := packet (fd, id);
     let _ := packet (fd, snapshot);
-    let _ := match op with
+    let _ := match mode with
       | 13 -> 0
-      | _  -> send_facts (fd, snapshot, label, tools);
-    fd
+      | _  -> packet (fd, rows);
+    (mode, fd)
   )
