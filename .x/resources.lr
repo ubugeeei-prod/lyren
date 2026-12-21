@@ -194,8 +194,9 @@ let resources : u32 -> u32 =
     let detail = record (bytes "workspace-kib.txt", command (bytes "du\t-ak\t.work"));
     let sizes = command (bytes "git\tls-files\t--format=%(objectsize)");
     let tracked = digits (total (buffer sizes, 0, 0));
-    let seed = bytes_at (join (tmp, literal (bytes "b0")));
-    let note = cat (literal (bytes "\nSeed size: "), digits seed, literal (bytes " bytes. Tracked source and fixture bytes: "));
+    let seed = bytes_at (native_seed 0);
+    let label = literal (bytes " bytes. Tracked source and fixture bytes: ");
+    let note = cat (literal (bytes "\nSeed size: "), digits seed, label);
     let footer = extend (bytes "resources.md", cat (note, tracked, literal (bytes ".\n")));
     let tools = ((miss + hit) + (lr + images)) + image;
     let samples = ((dev + elf) + (wasm + ir)) + disk;
@@ -337,11 +338,6 @@ let main : u32 -> u32 =
 // Keep both the bootstrap and the packed executable outside the workspace.
 let pack_cli : u32 -> u32 =
   | tmp -> (
-    let seed = join (tmp, literal (bytes "b0"));
-    let argv = append (literal (bytes "cp\tb0-linux-x86_64\t"), seed);
-    let status = host (40, argv, 0, literal (bytes "lyren/bootstrap/b0"));
-    let messages = log (stream 2);
-    let valid = ensure (status == 0, bytes "Seed copy failed.\n");
     let compile = literal (bytes "rustc\t--edition=2021\t-O\t");
     let source = literal (bytes "lyren/cli/lr.rs\t-o\t");
     let boot = join (tmp, literal (bytes "boot-lr"));
@@ -424,8 +420,10 @@ let replay :=
     cleanup tmp
   )
 
-// Compile the single-file CLI from the MLIR seed. All tools after the
-// first two calls are standalone ELF files. None can look up a compiler.
+// The only fixed executable is a native B0-to-ELF lowerer.
+let native_seed : u32 -> u32 =
+  | _ -> literal (bytes "lyren/bootstrap/b0/mlir/linux0.static")
+
 let stage_file :=
   | (dir : u32, leaf : bytes, contents : u32) -> (
     let path := join (dir, literal leaf);
@@ -438,12 +436,6 @@ let stage_exe :=
     let path := join (dir, literal leaf);
     let saved := host (8, path, image, 1);
     cat (literal (bytes "env\t-i\tPATH=\t"), path, 0)
-  )
-
-let stage_image :=
-  | (seed : u32, image : u32, input : u32) -> (
-    let argv := cat (seed, literal (bytes "\t"), image);
-    run (append (argv, literal (bytes "\t5000000000")), input)
   )
 
 let native_source :=
@@ -522,24 +514,35 @@ let stage_smoke :=
     stage_failure (append (lr, literal (bytes "\tbuild")), 2, bytes "usage: lr check FILE | lr build FILE > ELF\n")
   )
 
+let rebuild_tool :=
+  | (lower : u32, image : u32, original : u32) -> (
+    let rebuilt := run (lower, image);
+    ensure (same (original, rebuilt), bytes "Native rebuild differs.\n")
+  )
+
 let standalone :=
   | (tmp : u32) : u32 -> (
     let dir := join (tmp, literal (bytes "native-lr"));
     let fresh := run (append (literal (bytes "mkdir\t"), dir), 0);
-    let seed := literal (bytes "lyren/bootstrap/b0/b0-linux-x86_64");
+    let seed := native_seed 0;
     let image := literal (bytes "lyren/bootstrap/c0/core/compiler.b0");
     let core := file (literal (bytes "lyren/bootstrap/c0/core/compiler.lr"));
     let entry := file (literal (bytes "lyren/bootstrap/c0/core/b0_entry.lr"));
     let backend := native_source (bytes "linux_x64.lr");
     let src := append (backend, native_source (bytes "lower_entry.lr"));
     let unit := stage_file (dir, bytes "lower.lr", src);
-    let ir := stage_file (dir, bytes "lower.b0", stage_image (seed, image, unit));
-    let lower := stage_exe (dir, bytes "lower", stage_image (seed, ir, ir));
-    let c0 := stage_exe (dir, bytes "c0", run (lower, image));
+    let compiler := run (seed, image);
+    let c0 := stage_exe (dir, bytes "c0", compiler);
+    let ir := stage_file (dir, bytes "lower.b0", run (c0, unit));
+    let emitter := run (seed, ir);
+    let lower := stage_exe (dir, bytes "lower", emitter);
+    let same_c0 := rebuild_tool (lower, image, compiler);
+    let same_lower := rebuild_tool (lower, ir, emitter);
     let self := stage_file (dir, bytes "c0.lr", append (core, entry));
     let rebuilt := run (c0, self);
     let fixed := ensure (same (file image, rebuilt), bytes "C0 image changed.\n");
-    let verified := ensure (same (file ir, run (c0, unit)), bytes "Backend image changed.\n");
+    let expected := file (literal (bytes "tests/bootstrap/lower.b0"));
+    let verified := ensure (same (expected, file ir), bytes "Backend image changed.\n");
     let lr := stage_driver (dir, c0, lower, core, backend);
     let smoke_test := stage_smoke (dir, lr);
     let specialization := replay_specialization (lr, dir);
@@ -654,6 +657,19 @@ let round_robin :=
       round_robin (t, input, want, i, j + 1)
     )
 
+// Little-endian answers for the warmup and seven timed inputs.
+let mix_answer : u32 -> bytes =
+  | seed -> match seed with
+    | 42 -> bytes "\x3d\x3c\x0b\x46"
+    | 0 -> bytes "\x48\x51\xfe\x73"
+    | 1 -> bytes "\x67\xe0\x2d\x23"
+    | 17 -> bytes "\x8b\x1b\xaa\xf5"
+    | 98 -> bytes "\xdb\xbb\x4f\x6c"
+    | 128 -> bytes "\xf0\xab\x67\x83"
+    | 203 -> bytes "\xee\x39\x54\x57"
+    | 255 -> bytes "\xab\x72\x34\xd7"
+    | _ -> alloc 0
+
 let measure_samples :=
   | (t : bytes, oracle : u32, seeds : bytes, i : u32) : u32 -> match i == (size seeds) with
     | true -> 0
@@ -661,15 +677,9 @@ let measure_samples :=
       let seed := slice (literal seeds, i, i + 1);
       let input := stage_file (literal (bytes "reports"), bytes "seed", seed);
       let want := run (oracle, input);
-      let valid := ensure ((length want) == 4, bytes "Invalid reference size.\n");
-      let check := match i with
-        | 1 -> (
-          let src := file (literal (bytes ".x/bench/mix.lr"));
-          let image := execute (bytes "c0", src);
-          let reference := eval (image, seed);
-          ensure (same (reference, want), bytes "B0 result differs.\n")
-        )
-        | _ -> 0;
+      let expected := mix_answer (get (seeds, i));
+      let valid := ensure ((size expected) == 4, bytes "Unknown benchmark input.\n");
+      let check := ensure (is (want, expected), bytes "Native reference differs.\n");
       let done := round_robin (t, input, want, i, 0);
       measure_samples (t, oracle, seeds, i + 1)
     )

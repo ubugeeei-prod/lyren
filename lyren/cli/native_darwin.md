@@ -17,7 +17,7 @@ native tool avoids enlarging the seed or shipping a second backend in lr.
 
 ## Build lr
 
-Follow the [MLIR seed and native handoff](../bootstrap/b0/mlir/darwin.md)
+Follow the [MLIR seed and native handoff](../bootstrap/b0/mlir/#apple-silicon)
 through the native compiler and lowerer. Keep the absolute `work` directory
 from that build and return to the repository root. With an existing native
 pair, use a fresh private `work` directory and replace `tools=$work` below

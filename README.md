@@ -18,7 +18,7 @@ Run `lr toolchain show` to inspect the [local tool versions](lyren/cli/README.md
 
 | Component | Current scope |
 | --- | --- |
-| [B0](lyren/bootstrap/b0/) | Static Linux x86-64 seed written in [MLIR](lyren/bootstrap/b0/mlir/). No LLVM or libc needed to run it. |
+| [B0](lyren/bootstrap/b0/) | Static Linux x86-64 lowerer generated with [MLIR](lyren/bootstrap/b0/mlir/). No LLVM or libc needed to run it. |
 | [C0 core](lyren/bootstrap/c0/core/) | A Lyren compiler for a subset of [S0](spec/s0/) that reproduces its B0 image |
 | [Standard library](lyren/std/) | Checked unsigned arithmetic and UTF-8 validation with a package-local test suite |
 | [Workspace driver](lyren/cli/) | Typed manifests, task plans, local package locks, scaffolding and profile selection |
@@ -32,7 +32,7 @@ Run `lr toolchain show` to inspect the [local tool versions](lyren/cli/README.md
 
 ## Rebuild C0 or run a project
 
-On Linux x86-64, [rebuild the C0 image](lyren/bootstrap/c0/core/) with
+On Linux x86-64, [rebuild the C0 image](lyren/bootstrap/b0/mlir/#first-boot-with-the-fixed-linux-seed) with
 the shipped seed or follow the [native handoff](lyren/compiler/standalone/#bootstrap-without-the-harness)
 to build standalone `lyrenc` and `lyren-check`. Both routes work without
 Rust or LLVM. The [compiler package](lyren/compiler/) contains the other

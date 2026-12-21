@@ -1,47 +1,182 @@
-# Regenerating B0
+# Direct AOT first boot
 
-For Apple silicon, see the [hosted Darwin seed and native handoff](darwin.md).
-The steps below reproduce the Linux seed.
+Start with [compiler.b0](../../c0/core/compiler.b0) as build input.
+[seed.mlir](seed.mlir) translates it to functions in the LLVM dialect of
+MLIR. Appending those functions to [runtime.mlir](runtime.mlir) gives a
+standalone compiler, `c0`. Use the same translation once more for the
+backend that `c0` compiles. Both programs take stdin and write stdout.
+There is no image argument, interpreter, fallback or installed Lyren
+dependency. After the first boot, keep only `compiler` and `lower`.
 
-The checked-in [Linux x86-64 seed](../b0-linux-x86_64) needs only the kernel.
-Use it to [rebuild C0](../../c0/core/README.md). No LLVM tools are invoked
-when running the seed or rebuilding the compiler from that image.
+## Apple silicon
 
-## Maintainer build
-
-Run from this directory. Pin all four LLVM tools and LLD to 17.0.6.
-The first artifact was cross-compiled on macOS arm64 with Homebrew LLVM.
-The [task manifest](.config.lr) records the argument vectors. With an
-existing lr, run `lr run verify` to regenerate under .work and compare
-the result to the shipped bytes. A fresh bootstrap can also start without
-lr by running these commands in order.
+Run from this directory in a fresh shell. Use MLIR 17, Apple clang and
+the macOS command line tools. Stop on failure and discard partial output.
 
 ```
-mkdir -p .work
-mlir-translate --mlir-to-llvmir vm.mlir -o .work/vm.ll
-mlir-translate --mlir-to-llvmir linux.mlir -o .work/linux.ll
-llvm-link .work/vm.ll .work/linux.ll -o .work/b0.bc
-opt -mtriple=x86_64-unknown-linux-gnu '-passes=default<O2>' .work/b0.bc -o .work/seed.bc
-llc -mtriple=x86_64-unknown-linux-gnu -filetype=obj .work/seed.bc -o .work/b0.o
-ld.lld -m elf_x86_64 -static --no-undefined -s -e _start .work/b0.o -o .work/b0
-cmp .work/b0 ../b0-linux-x86_64
+set -e
+work=$(mktemp -d)
+core=../../c0/core
+native=../../../compiler/backends/native
+llvm=/opt/homebrew/opt/llvm@17/bin
+sdk=$(/usr/bin/xcrun --sdk macosx --show-sdk-path)
+"$llvm/mlir-translate" --mlir-to-llvmir seed.mlir -o "$work/seed.ll"
+/usr/bin/clang -Wno-override-module -O2 "$work/seed.ll" -o "$work/seed"
+
+cat runtime.mlir > "$work/c0.mlir"
+"$work/seed" < "$core/compiler.b0" >> "$work/c0.mlir"
+"$llvm/mlir-translate" --mlir-to-llvmir "$work/c0.mlir" -o "$work/c0.ll"
+/usr/bin/clang -Wno-override-module -O1 "$work/c0.ll" -o "$work/c0"
+
+PATH= "$work/c0" < "$native/darwin_arm64.lr" > "$work/lower.b0"
+cat runtime.mlir > "$work/lower0.mlir"
+"$work/seed" < "$work/lower.b0" >> "$work/lower0.mlir"
+"$llvm/mlir-translate" --mlir-to-llvmir "$work/lower0.mlir" -o "$work/lower0.ll"
+/usr/bin/clang -Wno-override-module -O1 "$work/lower0.ll" -o "$work/lower0"
 ```
 
-The linker receives exactly one object. Check its undefined references
-with `llvm-nm -u .work/b0.o` before stripping. Review any difference
-before updating the seed and [checksum](seed.sha256) together. The checksum
-checks file integrity. Independent regeneration checks the source mapping.
+That completes the use of MLIR and clang. The first backend lowers its
+own image. The resulting Lyren backend lowers the compiler. Darwin still
+needs the system linker and libSystem.
 
-## Process boundary
+```
+PATH= "$work/lower0" < "$work/lower.b0" > "$work/lower.o"
+/usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 -syslibroot "$sdk" -lSystem -o "$work/lower" "$work/lower.o"
+PATH= "$work/lower" < "$core/compiler.b0" > "$work/compiler.o"
+/usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 -syslibroot "$sdk" -lSystem -o "$work/compiler" "$work/compiler.o"
+```
 
-[vm.mlir](vm.mlir) validates the entire image before executing it and
-uses zero-initialized static storage once per process. The low 32 bits
-of its result hold the status. The high half carries an instruction index
-for malformed instructions or a positive errno for I/O errors.
-[linux.mlir](linux.mlir) owns process startup, arguments, file access,
-the two byte callbacks and diagnostics. It uses direct Linux system calls.
-The reference VM and packed CLI host still use Rust.
+### Fixed point and controls
 
-CI runs the same process tests against both implementations, including
-two generations of the compiler, malformed images, traps and interrupted
-output. The native replay and size measurements use the shipped seed.
+Recompile both sources and lower both fresh images. Compare the relocatable
+objects before linking because linker metadata can vary.
+
+```
+{ cat "$core/compiler.lr"; cat "$core/b0_entry.lr"; } > "$work/compiler.lr"
+PATH= "$work/compiler" < "$work/compiler.lr" > "$work/rebuilt.b0"
+PATH= "$work/compiler" < "$native/darwin_arm64.lr" > "$work/rebuilt-lower.b0"
+cmp "$core/compiler.b0" "$work/rebuilt.b0"
+cmp "$work/lower.b0" "$work/rebuilt-lower.b0"
+PATH= "$work/lower" < "$work/rebuilt.b0" > "$work/rebuilt.o"
+PATH= "$work/lower" < "$work/rebuilt-lower.b0" > "$work/rebuilt-lower.o"
+cmp "$work/compiler.o" "$work/rebuilt.o"
+cmp "$work/lower.o" "$work/rebuilt-lower.o"
+
+PATH= "$work/compiler" < ../../../compiler/examples/example.lr > "$work/example.b0"
+PATH= "$work/lower" < "$work/example.b0" > "$work/example.o"
+/usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 -syslibroot "$sdk" -lSystem -o "$work/example" "$work/example.o"
+printf 'A\n' > "$work/expected"
+PATH= "$work/example" > "$work/actual"
+cmp "$work/expected" "$work/actual"
+
+printf 'let main : u32 -> u32 = | _ -> false' > "$work/error.lr"
+printf 'E11@36\n' > "$work/expected"
+for tool in c0 compiler; do
+  if PATH= "$work/$tool" < "$work/error.lr" > "$work/detail"; then exit 1; else test "$?" = 1; fi
+  cmp "$work/expected" "$work/detail"
+done
+
+cp "$core/compiler.b0" "$work/bad.b0"
+printf '\024\000\000\000\000' >> "$work/bad.b0"
+for tool in seed lower0 lower; do
+  if PATH= "$work/$tool" < "$work/bad.b0" > "$work/bad.out"; then exit 1; else test "$?" = 1; fi
+  test ! -s "$work/bad.out"
+done
+```
+
+The final test appends an unknown opcode after the last return. Each tool
+must reject the whole input before writing anything.
+
+## Translation boundary
+
+* The generator accepts the [C0 layout](../../c0/core/calling-convention.md)
+  on little-endian 64-bit POSIX hosts. It checks framing, the entry jump,
+  the shared trap at records 1–3, and all remaining records before emission.
+  Halt and Return end functions. Calls must target a function start. Branches
+  must stay in the same function or reach the shared trap. This deliberately
+  excludes arbitrary B0 programs.
+* One linear emission pass writes a named block per body record. The entry
+  jump becomes a direct call. Jump and Zero become `llvm.br` and
+  `llvm.cond_br`, including tail recursion. Each function has its own
+  copy of the shared trap. Native calls and returns handle continuations.
+  The generator's opcode switches, input buffer and function index stay in
+  the generator. The output has no instruction buffer, program counter,
+  return-address table or dispatch loop.
+* The runtime provides checked operations on 4,096 shared operand words and
+  1 MiB of zero-filled byte storage. Arithmetic wraps at 32 bits. Division,
+  remainder and ordering are unsigned. A failed check or stream error exits
+  with status 1. EOF yields 0xffffffff. A signal can terminate the process.
+* Only translate trusted bootstrap images. Structural checks do not prove
+  termination or bound native recursion. The two temporary programs use
+  the host call stack and have no instruction budget. The ordinary Lyren
+  backends retain their own execution limits. Reproduction still trusts the
+  starting image and does not establish its independent origin.
+
+## Linux x86-64
+
+The hosted generator and runtime also use the Linux C ABI. On Linux use
+the first two build steps above with the local LLVM 17 bin directory and
+clang, skipping the SDK lookup. For a cross build on Mac, reuse the same
+`seed`, `c0` and generated IR. Build the Linux backend from its two source files.
+
+```
+{ cat "$native/linux_x64.lr"; cat "$native/lower_entry.lr"; } > "$work/linux.lr"
+PATH= "$work/c0" < "$work/linux.lr" > "$work/linux.b0"
+cat runtime.mlir > "$work/linux0.mlir"
+"$work/seed" < "$work/linux.b0" >> "$work/linux0.mlir"
+"$llvm/mlir-translate" --mlir-to-llvmir "$work/linux0.mlir" -o "$work/linux0.ll"
+```
+
+[linux_x64.mlir](linux_x64.mlir) supplies the entry point and three
+system calls. Only the backend is cross-linked. No target sysroot is
+required. The checked-in [linux0.static](linux0.static) was built on
+Apple silicon with MLIR and LLD 17.0.6 and Apple clang 21.0.0
+(clang-2100.3.34.2). It is a 32,104 byte x86-64 Linux ELF.
+The [digest manifest](native.sha256) pins both the executable and
+compiler input. The intermediate Linux backend image must also match
+[the fixture](../../../../tests/bootstrap/lower.b0).
+
+```
+cmp "$work/linux.b0" ../../../../tests/bootstrap/lower.b0
+"$llvm/mlir-translate" --mlir-to-llvmir linux_x64.mlir -o "$work/host.ll"
+for unit in host linux0; do
+  /usr/bin/clang -target x86_64-unknown-linux-gnu -Wno-override-module -Oz \
+    -c "$work/$unit.ll" -o "$work/$unit.x64.o"
+done
+"$llvm/ld.lld" -m elf_x86_64 -static --no-undefined -s -e _start \
+  "$work/host.x64.o" "$work/linux0.x64.o" -o "$work/linux0.static"
+cmp linux0.static "$work/linux0.static"
+shasum -a 256 -c native.sha256
+```
+
+### First boot with the fixed Linux seed
+
+Run from this directory on x86-64 Linux. The seed translates B0 records
+to ELF. It takes no path argument. Compile the backend with native C0,
+then reproduce both tools with the freshly built backend. Neither MLIR
+nor clang is needed for this path.
+
+```
+set -e
+sha256sum -c native.sha256
+work=$(mktemp -d)
+core=../../c0/core
+native=../../../compiler/backends/native
+./linux0.static < "$core/compiler.b0" > "$work/c0"
+chmod 700 "$work/c0"
+cat "$native/linux_x64.lr" "$native/lower_entry.lr" > "$work/linux.lr"
+"$work/c0" < "$work/linux.lr" > "$work/linux.b0"
+cmp ../../../../tests/bootstrap/lower.b0 "$work/linux.b0"
+./linux0.static < "$work/linux.b0" > "$work/lower"
+chmod 700 "$work/lower"
+cat "$core/compiler.lr" "$core/b0_entry.lr" > "$work/compiler.lr"
+"$work/c0" < "$work/compiler.lr" > "$work/rebuilt.b0"
+cmp "$core/compiler.b0" "$work/rebuilt.b0"
+"$work/lower" < "$work/rebuilt.b0" > "$work/c0.next"
+"$work/lower" < "$work/linux.b0" > "$work/lower.next"
+cmp "$work/c0" "$work/c0.next"
+cmp "$work/lower" "$work/lower.next"
+```
+
+The [resource driver](../../../../.x/resources.lr) checks the same
+fixed point before building the single-file driver and process replay.
