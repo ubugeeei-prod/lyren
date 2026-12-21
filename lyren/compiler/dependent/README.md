@@ -19,6 +19,7 @@ share the parser and checker with the standalone entry point.
 1. [syntax.lr](syntax.lr) contains the lexer, parser, arena and natural numbers.
 2. [check.lr](check.lr) handles binding, conversion, substitution and checking.
 3. [main.lr](main.lr) provides the standalone entry point.
+4. [Specialization](specialize.md) lowers a checked scalar entry to S0.
 
 The checker accepts a source fragment without an entry point. It checks all
 declarations in order and never runs the input. Success is silent. On the

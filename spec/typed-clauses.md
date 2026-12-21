@@ -192,7 +192,9 @@ clause or an anonymous typed lambda. A single S0 clause and ordinary
 match arms keep their existing grammar. See the [fixture](../tests/dependent/overloads.lr)
 and run `lr test //editor:overloads` for positive and negative checks.
 Constructor matrices, nominal heads, guards, wider numeric types, export
-of overload sets and executable lowering remain open.
+of overload sets and general executable lowering remain open. The
+[standalone specializer](../lyren/compiler/dependent/specialize.md) can
+already lower resolved overloads in scalar programs to S0.
 
 ## Boundary cases for the implementation
 
