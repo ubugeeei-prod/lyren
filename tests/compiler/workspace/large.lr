@@ -1,0 +1,151 @@
+// lint: width=88
+// Exercise the real benchmark with no cpio dependency. Only accept the
+// generated order and names. Never take an output path from the archive.
+let member_name :=
+  | 0 -> literal "app"
+  | 1 -> literal "left"
+  | 2 -> literal "right"
+  | 3 -> literal "shared"
+  | i -> (
+    let n := i - 4;
+    let id := alloc 3;
+    let _ := put (id, 0, 97 + (n / 100));
+    let _ := put (id, 1, 48 + ((n / 10) % 10));
+    let _ := put (id, 2, 48 + (n % 10));
+    literal id
+  )
+
+let directories :=
+  | (dir i args : u32) : u32 -> (
+    let next := cat (args, literal "\t", member_name i);
+    match (i + 1) % 50 with
+      | 0 -> (
+        let _ := must_run (next, 0, dir);
+        match i with
+          | 999 -> 0
+          | _   -> directories dir (i + 1) (literal "/bin/mkdir")
+      )
+      | _ -> directories dir (i + 1) next
+  )
+
+// Portable ASCII headers have a six-digit name length including NUL
+// and an eleven-digit content length. Both are octal. No padding follows
+// the name or contents. No fixture field exceeds 32767 bytes.
+let field :=
+  | (b : bytes) (i end n : u32) : u32 -> match i == end with
+    | true  -> n
+    | false -> (
+      let digit := (get (b, i)) - 48;
+      match true with
+        | _ when 4095 < n  -> fail "Oversized workspace entry.\n"
+        | _ when digit < 8 -> field b (i + 1) end ((n * 8) + digit)
+        | _ -> fail "Bad workspace header.\n"
+    )
+
+let unpack_file :=
+  | (b : bytes) (archive pos dir name : u32) -> (
+    let start := pos + 76;
+    let count := field b (pos + 59) (pos + 65) 0;
+    let n := field b (pos + 65) start 0;
+    let data := start + count;
+    let found := slice (archive, start, data - 1);
+    let _ := ensure (same (found, name), "Unexpected workspace member.\n");
+    let _ := ensure ((get (b, data - 1)) == 0, "Unterminated path.\n");
+    let _ := save (join (dir, name), slice (archive, data, data + n));
+    data + n
+  )
+
+let unpack_members :=
+  | (b : bytes) (archive pos dir i : u32) : u32 -> match i with
+    | 1000 -> (
+      let trailer := slice (archive, pos + 76, length archive);
+      ensure (is (trailer, "TRAILER!!!\x00"), "Missing workspace trailer.\n")
+    )
+    | _ -> (
+      let id := member_name i;
+      let config := under (id, ".config.lr");
+      let next := unpack_file b archive pos dir config;
+      let source := match i with
+        | 0 -> under (id, "main.lr")
+        | _ -> under (id, "lib.lr");
+      let end := unpack_file b archive next dir source;
+      unpack_members b archive end dir (i + 1)
+    )
+
+let large_workspace :=
+  | (driver : u32, work : u32) -> (
+    let count := under (work, "member-count");
+    let _ := save (count, literal "1000\n");
+    let args := append (driver, literal "\texec\t.x/bench/workspace.lr");
+    let archive := must_run (args, count, 0);
+    let dir := under (work, "large workspace");
+    let _ := system_call ("/bin/mkdir\t", dir);
+    let _ := directories dir 0 (literal "/bin/mkdir");
+    let b := buffer archive;
+    let next := unpack_file b archive 0 dir (literal ".config.lr");
+    let _ := unpack_members b archive next dir 0;
+    dir
+  )
+
+let contains_message :=
+  | (b : bytes, i : u32, text : bytes, j : u32) : bool -> match true with
+    | _ when j == (size text) -> true
+    | _ when (size b) < ((i + j) + 1) -> false
+    | _ when (get (b, i + j)) == (get (text, j)) -> contains_message (b, i, text, j + 1)
+    | _ -> contains_message (b, i + 1, text, 0)
+
+let run_case :=
+  | (dir argv code : u32) (expected detail : bytes) -> (
+    let status := capture_in (argv, 0, dir);
+    let err := stream 2;
+    let _ := match status == code with
+      | true  -> 0
+      | false -> (
+        let _ := log err;
+        fail "Unexpected large workspace status.\n"
+      );
+    let _ := ensure (is (stream 1, expected), "Wrong program output.\n");
+    let found := contains_message (buffer err, 0, detail, 0);
+    ensure (found, "Unexpected large workspace diagnostic.\n")
+  )
+
+let unrelated_edit :=
+  | (dir build test artifact : u32) -> (
+    let _ := run_case dir build 0 "" "Built";
+    let _ := run_case dir test 0 "A" "Reused";
+    let first := file artifact;
+    let leaf := literal "let leaf :=\n  | (n : u32) -> n + 1\n";
+    let _ := save (under (dir, "a00/lib.lr"), leaf);
+    let _ := run_case dir build 0 "" "Reused";
+    ensure (same (file artifact, first), "Unrelated edit changed output.\n")
+  )
+
+let shared_edit :=
+  | (dir build test artifact : u32) -> (
+    let key := append (artifact, literal ".key");
+    let shared := under (dir, "shared/lib.lr");
+    let edited := literal "let base : u32 -> u32 =\n  | _ -> 33\n";
+    let _ := save (shared, edited);
+    let _ := run_case dir test 0 "C" "Built";
+    let good := file artifact;
+    let stamp := file key;
+    let _ := save (shared, literal "let base : u32 -> u32 =\n  | _ -> true\n");
+    let _ := run_case dir build 1 "" "E11";
+    let _ := ensure (same (file artifact, good), "E11 replaced the artifact.\n");
+    let _ := ensure (same (file key, stamp), "E11 replaced the key.\n");
+    let _ := save (shared, edited);
+    run_case dir test 0 "C" "Reused"
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let _ := initialize_driver 0;
+    let driver := under (arg 1, "lr");
+    let dir := large_workspace (driver, arg 2);
+    let build := append (driver, literal "\tbuild\t//app:main");
+    let test := append (driver, literal "\ttest\t//app:main");
+    let artifact := under (dir, ".work/dev/app/main.b0");
+    let _ := unrelated_edit dir build test artifact;
+    let _ := shared_edit dir build test artifact;
+    out (literal "1000-member workspace passed.\n")
+  )
