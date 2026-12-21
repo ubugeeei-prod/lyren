@@ -1,0 +1,332 @@
+// One LF-terminated line at a time. The three sections are separated by empty lines.
+let line : (bytes, u32) -> u32 =
+  | (s, i) -> (
+    let x = read 0;
+    match x with
+      | 10 -> put (s, i, 0)
+      | 0 -> write 256
+      | _ -> (
+        let a = put (s, i, x);
+        line (s, i + 1)
+      )
+  )
+
+let same : (bytes, u32, bytes, u32) -> bool =
+  | (a, i, b, j) -> match get (a, i) with
+    | _ when (get (a, i)) == (get (b, j)) -> match get (a, i) with
+      | 0 -> true
+      | _ -> same (a, i + 1, b, j + 1)
+    | _ -> false
+
+let copy : (bytes, u32, bytes, u32, u32) -> u32 =
+  | (a, i, b, j, limit) -> match limit with
+    | 0 -> write 256
+    | _ -> (
+      let x = get (a, i);
+      let store = put (b, j, x);
+      match x with
+        | 0 -> 0
+        | _ -> copy (a, i + 1, b, j + 1, limit - 1)
+    )
+
+let count : (bytes, u32) -> u32 =
+  | (b, i) -> (get (b, i)) + (256 * (get (b, i + 1)))
+
+let save : (bytes, u32, u32) -> u32 =
+  | (b, i, x) -> (
+    let lo = put (b, i, x % 256);
+    put (b, i + 1, x / 256)
+  )
+
+let bump : (bytes, u32) -> u32 =
+  | (b, i) -> save (b, i, (count (b, i)) + 1)
+
+// Each group stores rules, accept/reject totals, matched accept/reject,
+// skipped, failed, errors, then a NUL-terminated name. Slot 0 is overall.
+let group : (bytes, bytes, u32, u32) -> u32 =
+  | (b, s, i, n) -> (
+    let p = (i * 128) + 16;
+    match i with
+      | 256 -> write 256
+      | _ when i == n -> (
+        let name = copy (s, 0, b, p, 112);
+        i
+      )
+      | _ when same (s, 0, b, p) -> i
+      | _ -> group (b, s, i + 1, n)
+  )
+
+// Intern keys in 8192 slots, each with group, expectation, result and ID.
+let slot : (bytes, bytes, u32, u32) -> u32 =
+  | (b, s, h, left) -> (
+    let p = 32768 + (16 * (h % 8192));
+    match left with
+      | 0 -> write 256
+      | _ when (get (b, p + 3)) == 0 -> (
+        let id = copy (s, 0, b, p + 3, 13);
+        p
+      )
+      | _ when same (s, 0, b, p + 3) -> p
+      | _ -> slot (b, s, h + 1, left - 1)
+  )
+
+let key : (bytes, bytes, u32, u32, u32) -> u32 =
+  | (b, s, i, h, separator) -> match get (s, i) with
+    | 0 -> write 256
+    | _ when i == 0 -> match get (s, i) with
+      | _ when (get (s, i)) == separator -> write 256
+      | _ -> key (b, s, 1, get (s, i), separator)
+    | _ when (get (s, i)) == separator -> (
+      let end = put (s, i, 0);
+      slot (b, s, h, 8192)
+    )
+    | _ -> key (b, s, i + 1, (h * 31) + (get (s, i)), separator)
+
+let after : (bytes, u32) -> u32 =
+  | (s, i) -> match get (s, i) with
+    | 0 -> i + 1
+    | _ -> after (s, i + 1)
+
+let rules : (bytes, bytes, u32) -> u32 =
+  | (b, s, n) -> (
+    let next = line (s, 0);
+    match get (s, 0) with
+      | 0 -> n
+      | 82 -> (
+        let p = key (b, s, 0, 0, 9);
+        let unique = match get (b, p) with
+          | 0 -> 0
+          | _ -> write 256;
+        let name = copy (s, after (s, 0), s, 0, 112);
+        let g = group (b, s, 10, n);
+        let link = put (b, p, g);
+        let total = bump (b, 0);
+        let family = bump (b, 128);
+        let member = bump (b, g * 128);
+        let top = match g == n with
+          | true -> n + 1
+          | false -> n;
+        rules (b, s, top)
+      )
+      | _ -> write 256
+  )
+
+let family_id : u32 -> u32 =
+  | x -> match x with
+    | 82 -> 1
+    | 80 -> 2
+    | 85 -> 3
+    | 88 -> 4
+    | 84 -> 5
+    | 67 -> 6
+    | 78 -> 7
+    | 73 -> 8
+    | 70 -> 9
+    | _ -> write 256
+
+let record : (bytes, u32, u32) -> u32 =
+  | (b, p, field) -> (
+    let all = bump (b, field);
+    let f = family_id (get (b, p + 3));
+    let bucket = bump (b, (128 * f) + field);
+    let g = get (b, p);
+    match g with
+      | 0 -> match f with
+        | 1 -> write 256
+        | _ -> 0
+      | _ -> bump (b, (128 * g) + field)
+  )
+
+let manifest : (bytes, bytes) -> u32 =
+  | (b, s) -> (
+    let next = line (s, 0);
+    match get (s, 0) with
+      | 0 -> 0
+      | _ -> (
+        let p = key (b, s, 0, 0, 9);
+        let start = after (s, 0);
+        let expected = match get (b, p + 1) with
+          | _ when 0 < (get (b, p + 1)) -> write 256
+          | _ when same (s, start, bytes "accepted\x00", 0) -> 2
+          | _ when same (s, start, bytes "rejected\x00", 0) -> 4
+          | _ -> write 256;
+        let mark = put (b, p + 1, expected);
+        let add = record (b, p, expected);
+        manifest (b, s)
+      )
+  )
+
+let prefix : (bytes, u32, bytes, u32) -> bool =
+  | (s, i, word, j) -> match j == (size word) with
+    | true -> true
+    | false -> match get (s, i) == (get (word, j)) with
+      | true -> prefix (s, i + 1, word, j + 1)
+      | false -> false
+
+let number : (bytes, bytes, u32, u32, u32) -> u32 =
+  | (b, s, i, field, n) -> (
+    let digit = (get (s, i)) - 48;
+    match true with
+      | _ when 8192 < n -> write 256
+      | _ when digit < 10 -> number (b, s, i + 1, field, (10 * n) + digit)
+      | _ when n == 0 -> write 256
+      | _ -> (
+        let stored = save (b, field, n);
+        i
+      )
+  )
+
+let footer : (bytes, bytes, u32) -> u32 =
+  | (b, s, i) -> (
+    let field = match true with
+      | _ when prefix (s, i, bytes "'PASS': ", 0) -> 32
+      | _ when prefix (s, i, bytes "'SKIP': ", 0) -> 34
+      | _ when prefix (s, i, bytes "'FAIL': ", 0) -> 36
+      | _ when prefix (s, i, bytes "'ERROR': ", 0) -> 38
+      | _ -> write 256;
+    let start = match field with
+      | 38 -> i + 9
+      | _ -> i + 8;
+    let end = match count (b, field) with
+      | 0 -> number (b, s, start, field, 0)
+      | _ -> write 256;
+    match count (s, end) with
+    // Read the closing brace plus NUL, or comma plus space (44 + 32 * 256).
+      | 8236 -> footer (b, s, end + 2)
+      | 125 -> match read 0 with
+        | 4294967295 -> 0
+        | _ -> write 256
+      | _ -> write 256
+  )
+
+let results : (bytes, bytes) -> u32 =
+  | (b, s) -> (
+    let next = line (s, 0);
+    match get (s, 0) with
+      | 123 -> footer (b, s, 1)
+      | _ -> (
+        let p = key (b, s, 0, 0, 32);
+        let start = after (s, 0);
+        let field = match get (b, p + 2) with
+          | _ when 0 < (get (b, p + 2)) -> write 256
+          | _ when prefix (s, start, bytes "SKIP ", 0) -> 10
+          | _ when prefix (s, start, bytes "FAIL ", 0) -> 12
+          | _ when prefix (s, start, bytes "ERROR ", 0) -> 14
+          | _ -> write 256;
+        let mark = put (b, p + 2, field);
+        results (b, s)
+      )
+  )
+
+// run.py only prints non-passes. Reconcile every count before rendering.
+let tally : (bytes, u32) -> u32 =
+  | (b, p) -> match p == (size b) with
+    | true -> 0
+    | false -> (
+      let expected = get (b, p + 1);
+      let added = match get (b, p + 2) with
+        | 0 -> match expected with
+          | 0 -> 0
+          | _ -> record (b, p, expected + 4)
+        | _ when expected == 0 -> write 256
+        | _ -> record (b, p, get (b, p + 2));
+      tally (b, p + 16)
+    )
+
+let check : (bytes, u32, u32) -> u32 =
+  | (b, field, actual) -> match count (b, field) == actual with
+    | true -> 0
+    | false -> write 256
+
+let decimal : u32 -> u32 =
+  | n -> (
+    let high = match n < 10 with
+      | true -> 0
+      | false -> decimal (n / 10);
+    write (48 + (n % 10))
+  )
+
+let emit : (bytes, u32) -> u32 =
+  | (s, i) -> match i == (size s) with
+    | true -> 0
+    | false -> match get (s, i) with
+      | 0 -> 0
+      | _ -> (
+        let out = write (get (s, i));
+        emit (s, i + 1)
+      )
+
+let text : bytes -> u32 =
+  | s -> emit (s, 0)
+
+let ratio : (u32, u32) -> u32 =
+  | (n, total) -> (
+    let part = decimal n;
+    let slash = write 47;
+    decimal total
+  )
+
+let label : (bytes, u32) -> u32 =
+  | (b, i) -> match i with
+    | 0 -> text (bytes "**All cases**")
+    | 1 -> text (bytes "R - Rule examples")
+    | 2 -> text (bytes "P - Pairs")
+    | 3 -> text (bytes "U - u8 addition")
+    | 4 -> text (bytes "X - Byte escapes")
+    | 5 -> text (bytes "T - UTF-8")
+    | 6 -> text (bytes "C - Unicode")
+    | 7 -> text (bytes "N - Integer ranges")
+    | 8 -> text (bytes "I - Division")
+    | 9 -> text (bytes "F - Float bits")
+    | _ -> emit (b, (i * 128) + 16)
+
+let rows : (bytes, u32, u32) -> u32 =
+  | (b, i, end) -> match i == end with
+    | true -> 0
+    | false -> (
+      let p = i * 128;
+      let title = label (b, i);
+      let a = count (b, p + 2);
+      let r = count (b, p + 4);
+      let sep = write 124;
+      let cases = match i < 10 with
+        | true -> decimal (a + r)
+        | false -> ratio (a + r, count (b, p));
+      let col1 = write 124;
+      let yes = ratio (count (b, p + 6), a);
+      let col2 = write 124;
+      let no = ratio (count (b, p + 8), r);
+      let col3 = write 124;
+      let skipped = decimal (count (b, p + 10));
+      let col4 = write 124;
+      let failed = decimal (count (b, p + 12));
+      let col5 = write 124;
+      let errors = decimal (count (b, p + 14));
+      let newline = write 10;
+      rows (b, i + 1, end)
+    )
+
+let main : u32 -> u32 =
+  | _ -> (
+    let b = alloc 163840;
+    let s = alloc 1024;
+    let groups = rules (b, s, 10);
+    let examples = manifest (b, s);
+    let log = results (b, s);
+    let add = tally (b, 32768);
+    let passed = (count (b, 6)) + (count (b, 8));
+    let ok = check (b, 32, passed);
+    let skip = check (b, 34, count (b, 10));
+    let fail = check (b, 36, count (b, 12));
+    let error = check (b, 38, count (b, 14));
+    let total = (count (b, 2)) + (count (b, 4));
+    let title = text (bytes "## Specification and corpus\n\n**");
+    let authored = ratio ((count (b, 130)) + (count (b, 132)), count (b, 0));
+    let heading = text (bytes "** rules have examples. The literal adapter passed **");
+    let matched = ratio (passed, total);
+    let detail = text (bytes "** cases.\n\nAccept and reject show matches / expected cases. Skipped cases are unsupported. The adapter checks literal and arithmetic behavior only. Compiler coverage is unmeasured.\n\nFamily|Cases|Accept|Reject|Skip|Fail|Error\n---|---:|---:|---:|---:|---:|---:\n");
+    let families = rows (b, 0, 10);
+    let more = text (bytes "\n<details>\n<summary>Rule examples by specification group</summary>\n\nGroup|Examples / rules|Accept|Reject|Skip|Fail|Error\n---|---:|---:|---:|---:|---:|---:\n");
+    let body = rows (b, 10, groups);
+    text (bytes "\n</details>\n")
+  )
