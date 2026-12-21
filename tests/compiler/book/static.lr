@@ -69,15 +69,15 @@ let check_references :=
     observe (dir, tool, "<p id=\"incomplete", 1, "")
   )
 
-let verify_links :=
-  | (dir buf links page : bytes) -> (
+let reference_checker :=
+  | (dir buf links : bytes) -> (
     let names := "lyren/tooling/book/pages/anchors.lr";
     let base := append_bytes (dir, "anchor-base.lr");
     let _ := join (buf, base, links, "", names);
     let entry := "lyren/tooling/book/pages/references.lr";
     let tool := static_tool dir buf base entry "check-links";
     let _ := check_references dir tool;
-    observe_file (dir, tool, page, 0, "")
+    tool
   )
 
 let check_bibliography :=
@@ -99,11 +99,30 @@ let check_bibliography :=
     observe (dir, tool, "\x08", 1, "")
   )
 
+let check_edition :=
+  | (dir tool refs index name : bytes) -> (
+    let page := append_bytes (dir, name);
+    let _ := run (dir, tool, "docs/book/language-design.html", page, false, 0);
+    let _ := observe_file (dir, refs, page, 0, "");
+    let result := append_bytes (dir, "reindex.html");
+    let _ := run (dir, index, page, result, false, 0);
+    let _ := identical (append_bytes (dir, "contents.html"), result);
+    page
+  )
+
+let check_companions :=
+  | (dir buf links single bundle : bytes) -> (
+    let cases := "tests/compiler/book/companion_links.lr";
+    let verify := static_tool dir buf links cases "check-companions";
+    let _ := observe_file (dir, verify, bundle, 0, "");
+    observe_file (dir, verify, single, 1, "")
+  )
+
 let main :=
   | (_ : u32) -> (
     let _ := select_output 2;
     let dir := append_bytes (path_arg 2, "/");
-    let buf := alloc 49152;
+    let buf := alloc 65536;
     let links := append_bytes (dir, "page-links.lr");
     let core := append_bytes (dir, "static-core.lr");
     let markup := "lyren/tooling/book/pages/markup.lr";
@@ -118,15 +137,17 @@ let main :=
     let _ := join (buf, base, core, references, layout);
     let _ := check_bibliography dir buf base;
     let render := "lyren/tooling/book/pages/static.lr";
-    let tool := static_tool dir buf base render "static-book";
+    let book := append_bytes (dir, "static-layout.lr");
+    let _ := join (buf, book, base, "", render);
+    let refs := reference_checker dir buf links;
     let readback := "tests/compiler/book/reindex.lr";
     let index := static_tool dir buf links readback "reindex";
-    let draft := "docs/book/language-design.html";
-    let page := append_bytes (dir, "static.html");
-    let _ := run (dir, tool, draft, page, false, 0);
-    let _ := verify_links dir buf links page;
-    let _ := verify_rule_page dir buf draft page;
-    let result := append_bytes (dir, "reindex.html");
-    let _ := run (dir, index, page, result, false, 0);
-    identical (append_bytes (dir, "contents.html"), result)
+    let first := "lyren/tooling/book/pages/standalone.lr";
+    let reader := static_tool dir buf book first "static-book";
+    let single := check_edition dir reader refs index "static.html";
+    let _ := verify_rule_page dir buf "docs/book/language-design.html" single;
+    let second := "lyren/tooling/book/pages/companions.lr";
+    let linked := static_tool dir buf book second "companion-book";
+    let bundle := check_edition dir linked refs index "companions.html";
+    check_companions dir buf links single bundle
   )

@@ -306,6 +306,22 @@ and compile and link natively.
 1. `pages/markup.lr` and `pages/section.lr`
 2. `docs/book/chapters/references.lr` from the repository root
 3. `pages/bibliography.lr` and `pages/static.lr`
+4. One entry point, either `pages/standalone.lr` or `pages/companions.lr`
+
+Use `standalone.lr` when distributing only the reader, draft and PDF.
+Choose `companions.lr` when the four generated pages below are in the
+same directory. Both editions keep the reader itself free of scripts.
+
+| Reader link | Companion file | Destination |
+| --- | --- | --- |
+| 規則名を検索 | `search.html` | Search field for 269 rules |
+| 実習を開く in A.1 | `parser.html` | JSON parser |
+| 実習を開く in F.1 | `queue.html` | Queue trace |
+| 実習を開く in H.1 | `request.html` | Offline HTTP simulation |
+
+The renderer emits relative links. It cannot check files on disk.
+Build each companion as described above and keep the filenames intact.
+The adjacent draft links remain available for the original exercises.
 
 Pass the trusted draft on stdin. Write to a temporary file and keep it
 as `static.html` only on success. Later failures can leave earlier pages
