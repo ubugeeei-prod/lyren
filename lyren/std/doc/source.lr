@@ -1,0 +1,75 @@
+// lint: width=88
+// Build-time adapter for ASCII-only C0. Leave ASCII (including existing
+// escapes) alone. Outside strings, a generated escape is either comment
+// text or invalid syntax. It can never introduce a Lyren identifier.
+let source_digit :=
+  | (n : u32) -> match n < 10 with
+    | true  -> 48 + n
+    | false -> 87 + n
+
+let source_byte :=
+  | (byte : u32) -> match byte < 128 with
+    | true  -> write byte
+    | false -> (
+      let _ := write 92;
+      let _ := write 120;
+      let _ := write (source_digit (byte / 16));
+      write (source_digit (byte % 16))
+    )
+
+let source_emit :=
+  | (s : bytes) (i end : u32) : u32 -> match i == end with
+    | true  -> 0
+    | false -> (
+      let _ := source_byte (get (s, i));
+      source_emit s (i + 1) end
+    )
+
+// A pending backslash would consume the backslash of the first generated
+// escape. Reject that ambiguous spelling even in a comment. Runs are
+// disjoint because we only look back on a non-ASCII byte.
+let source_pending :=
+  | (s : bytes) (i : u32) : bool -> match i with
+    | 0 -> false
+    | _ -> match get (s, i - 1) with
+      | 92 when i == 1 -> true
+      | 92 -> match get (s, i - 2) with
+        | 92 -> source_pending s (i - 2)
+        | _  -> true
+      | _ -> false
+
+let source_width :=
+  | (s : bytes) (i byte : u32) -> match byte < 128 with
+    | true  -> 1
+    | false -> match source_pending s i with
+      | true  -> write 256
+      | false -> 4
+
+// Count the expanded bytes before publishing any source. Reserve the
+// last byte for a terminator outside the UTF-8 alphabet.
+let source_read :=
+  | (s : bytes) (i expanded : u32) : u32 -> (
+    let byte := read 0;
+    match byte with
+      | 4294967295 -> i
+      | 0          -> write 256
+      | _          -> (
+        let next := expanded + (source_width s i byte);
+        match next < (size s) with
+          | false -> write 256
+          | true  -> (
+            let _ := put (s, i, byte);
+            source_read s (i + 1) next
+          )
+      )
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let s := alloc 81920;
+    let end := source_read s 0 0;
+    let _ := put (s, end, 255);
+    match (utf8_valid_prefix s) == end with
+      | false -> write 256
+      | true  -> source_emit s 0 end
+  )
