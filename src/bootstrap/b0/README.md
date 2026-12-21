@@ -34,5 +34,23 @@ For a stack ending in a, b, binary operations evaluate a op b. Add, Sub and
 Mul wrap at 32 bits. Div, Rem and Lt are unsigned. Division by zero traps.
 Comparisons yield 0 or 1. Load reads a byte at the popped address. Store pops a byte then its address. Both check the supplied memory bounds. Read pushes a byte or 0xffffffff for EOF. Write pops a byte. Values above 255 and stream errors trap.
 
-Run all tests with `rustc --edition 2021 --test lib.rs -o /tmp/b0-tests`
+Run all tests with `rustc --edition 2021 --test main.rs -o /tmp/b0-tests`
 and then `/tmp/b0-tests`.
+
+## Standalone seed
+
+Use a Rust toolchain with the 2021 edition and standard library. No Cargo
+dependencies, language parser or external runtime are needed.
+
+```
+rustc --edition 2021 main.rs -o /tmp/b0
+rustc --edition 2021 --test cli_tests.rs -o /tmp/b0-replay
+/tmp/b0-replay
+/tmp/b0 program.b0 10000000
+```
+
+Pass an image path and an optional unsigned fuel budget (default 10 million).
+The CLI starts with 1 MiB of zeroed memory. Standard input and output carry
+bytes. A failure returns status 1 and writes a diagnostic to standard error.
+Earlier writes are observable even if a later instruction traps. Fuel counts
+instructions and does not impose a wall-clock limit on blocking I/O.

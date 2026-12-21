@@ -15,6 +15,7 @@ Lyren aims to bring low-latency systems programming, functional programming, and
 
 | Component | Current scope |
 | --- | --- |
+| [B0](src/bootstrap/b0/) | Standalone Rust seed for bounded bytecode execution |
 | [Plectra](src/ir/) | Standalone, single-block i32 IR, verifier, incremental function cache, and WebAssembly emitter |
 | [Document model](src/tooling/) | Versioned edits, recovery, and conservative formatting for a line-oriented subset |
 | [Language rules](spec/index.json) | 269 draft rules linked to examples, with [two](spec/core.lr) [fragments](spec/contracts.lr) of a formal specification in Lyren |
