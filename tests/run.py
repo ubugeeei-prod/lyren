@@ -1,7 +1,7 @@
 """Run from any directory. Python 3.10+ and rustc. No third party packages."""
 from pathlib import Path
 import json,sys,base64,hashlib,subprocess,argparse,collections
-import compat,build_model,tempfile
+import build_model,tempfile
 root=Path(__file__).resolve().parent
 def read(name):return [json.loads(l) for l in (root/name).read_text().splitlines()]
 def check(expected,actual):
@@ -20,14 +20,12 @@ def validate(rows):
         assert not check(r['expect'],dict(status='accepted' if r['expect']['status']=='rejected' else 'rejected'))
         if r['observe']!='check':assert not check(r['expect'],{'status':'accepted'})
     assert read('edits.jsonl')==list(build_model.scenarios())
-    assert read('compat.jsonl')==list(compat.cases())
-    for c in compat.cases():assert compat.compare(c['old'],c['change'])==c['expected']
-    print('manifest',len(rows),'policy',len(list(compat.cases())))
+    print('manifest',len(rows),'policy',len(read("compat.jsonl")))
     with tempfile.TemporaryDirectory() as out:
         runner = str(Path(out) / "models")
         subprocess.run(["rustc", "--edition=2021", "--test", "-O", str(root.parent / "src/bootstrap/b0/main.rs"), "-o", runner], check=True)
-        result = subprocess.run([runner, "--exact", "compiler_tests::finite_reference"], stdout=subprocess.PIPE, check=True)
-        assert b"1 passed" in result.stdout, result.stdout
+        result = subprocess.run([runner, "--exact", "compiler_tests::finite_reference", "compiler_tests::compatibility_policy"], stdout=subprocess.PIPE, check=True)
+        assert b"2 passed" in result.stdout, result.stdout
     print("399 trees, 65536 sums, 10000 ranges, 36 usage matrices")
     build_model.test()
 def main():

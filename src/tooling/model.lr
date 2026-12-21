@@ -168,25 +168,81 @@ let parse_value : (bytes, (u32, u32)) -> u32 =
     finish (b, (p, end))
   )
 
-let read_line : (bytes, u32) -> u32 =
-  | (b, i) -> (
+let read_from : (bytes, (u32, u32)) -> u32 =
+  | (b, (start, i)) -> (
     let room = require (i < 65535);
     let x = read 0;
     let end = match x == 10 with
       | true -> true
       | false -> x == 4294967295;
     match end with
-      | false -> (let nonzero = require (0 < x); let saved = put (b, (i, x)); read_line (b, i + 1))
+      | false -> (let nonzero = require (0 < x); let saved = put (b, (i, x)); read_from (b, (start, i + 1)))
       | true -> (
         let sentinel = put (b, (i, 0));
-        match i == 1 with
+        match i == start with
           | true -> require (x == 4294967295)
           | false -> (
-            let p = spaces (b, 1);
+            let p = spaces (b, start);
             let object = require ((get (b, p)) == 123);
             let stop = spaces (b, parse_value (b, (p, 0)));
             let complete = require (stop == i);
             p
           )
       )
+  )
+
+let read_line : (bytes, u32) -> u32 =
+  | (b, start) -> read_from (b, (start, start))
+
+let lookup : (bytes, (u32, bytes)) -> u32 =
+  | (b, (k, name)) -> match (get (b, k)) == 125 with
+    | true -> 0
+    | false -> match is_text (b, (k, name)) with
+      | true -> field_value (b, k)
+      | false -> lookup (b, (following (b, field_value (b, k)), name))
+
+let field : (bytes, (u32, bytes)) -> u32 =
+  | (b, (obj, name)) -> (
+    let valid = require ((get (b, obj)) == 123);
+    lookup (b, (child (b, obj), name))
+  )
+
+let fallback : (u32, u32) -> u32 =
+  | (p, other) -> match p == 0 with
+    | true -> other
+    | false -> p
+
+let truth : (bytes, u32) -> bool =
+  | (b, p) -> match (get (b, p)) == 116 with
+    | true -> true
+    | false -> (let valid = require ((get (b, p)) == 102); false)
+
+let numeric_value : (u32, u32) -> u32 =
+  | (_, n) -> n
+
+let integer : (bytes, u32) -> u32 =
+  | (b, p) -> (
+    let numeric = require (((get (b, p)) - 48) < 10);
+    numeric_value (digits (b, (p, 0)))
+  )
+
+let contains : (bytes, (u32, u32)) -> bool =
+  | (b, (i, item)) -> match (get (b, i)) == 93 with
+    | true -> false
+    | false -> match equal_value (b, (i, item)) with
+      | true -> true
+      | false -> contains (b, (following (b, i), item))
+
+let subset : (bytes, (u32, u32)) -> bool =
+  | (b, (i, j)) -> match (get (b, i)) == 93 with
+    | true -> true
+    | false -> match contains (b, (j, i)) with
+      | false -> false
+      | true -> subset (b, (following (b, i), j))
+
+let extends : (bytes, (u32, u32)) -> bool =
+  | (b, (a, c)) -> (
+    let left = require ((get (b, a)) == 91);
+    let right = require ((get (b, c)) == 91);
+    subset (b, (child (b, a), child (b, c)))
   )
