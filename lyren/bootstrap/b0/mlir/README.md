@@ -1,5 +1,8 @@
 # Regenerating B0
 
+For Apple silicon, see the [hosted Darwin seed and native handoff](darwin.md).
+The steps below reproduce the Linux seed.
+
 The checked-in [Linux x86-64 seed](../b0-linux-x86_64) needs only the kernel.
 Use it to [rebuild C0](../../c0/core/README.md). No LLVM tools are invoked
 when running the seed or rebuilding the compiler from that image.
