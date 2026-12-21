@@ -189,6 +189,83 @@ cache files are harmless. Standalone `lr lint` always runs the linter.
 Use wasm1 for a core module with env.read and env.write imports and a run
 export. The llvm_ir profile emits textual IR without invoking LLVM.
 
+## Package lr with a native checker
+
+On Darwin arm64 or Linux x86-64, a packager can opt into a native child
+process for `lr check FILE` and `lr --ai check FILE`. Only regular source
+checks use it. The CLI, diagnostic renderer, `.config.lr` checks, `types`,
+LSP and workspace commands keep their existing execution paths. The
+ordinary bootstrap and packed builds require no companion executable.
+
+Start in the repository root. Build the VM driver and its matching archive
+in a fresh private directory. Use absolute paths and check each command
+before proceeding.
+
+```
+work=$(mktemp -d /tmp/lyren-check.XXXXXXXX)
+vm="$work/vm"
+images="$work/images"
+mkdir "$work/bin"
+rustc --edition=2021 -O lyren/cli/lr.rs -o "$work/boot"
+"$work/boot" --bootstrap-images "$images"
+LR_IMAGES="$images" rustc --edition=2021 -O --cfg lr_packed -C strip=symbols lyren/cli/lr.rs -o "$vm"
+```
+
+On **Darwin arm64**, build the native compiler from the checked-in C0
+image. Require it to reproduce that image, then use it to build the
+[backend](../compiler/backends/native/darwin_arm64.md) and checker.
+
+```
+core=lyren/bootstrap/c0/core
+backend=lyren/compiler/backends/native/darwin_arm64.lr
+sdk=$(/usr/bin/xcrun --sdk macosx --show-sdk-path)
+"$vm" exec "$backend" < "$core/compiler.b0" > "$work/compiler.o"
+/usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 -syslibroot "$sdk" -lSystem -o "$work/compiler" "$work/compiler.o"
+cat "$core/compiler.lr" "$core/b0_entry.lr" > "$work/self.lr"
+"$work/compiler" < "$work/self.lr" > "$work/self.b0"
+cmp "$work/self.b0" "$core/compiler.b0"
+"$work/compiler" < "$backend" > "$work/lower.b0"
+"$vm" exec "$backend" < "$work/lower.b0" > "$work/lower.o"
+/usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 -syslibroot "$sdk" -lSystem -o "$work/lower" "$work/lower.o"
+cat "$core/compiler.lr" lyren/compiler/check_entry.lr > "$work/check.lr"
+"$work/compiler" < "$work/check.lr" > "$work/check.b0"
+"$work/lower" < "$work/check.b0" > "$work/check.o"
+/usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 -syslibroot "$sdk" -lSystem -o "$work/bin/lyren-check" "$work/check.o"
+```
+
+On **Linux x86-64**, use the verified `lyren-check` from the
+[standalone build](../bootstrap/aot/) of this same revision.
+Place it at `$work/bin/lyren-check`.
+
+For either target, select the exact trusted executable at compile time.
+Finish linking and signing the checker before this step.
+
+```
+LR_IMAGES="$images" LR_CHECKER="$work/bin/lyren-check" rustc --edition=2021 -O --cfg lr_packed --cfg lr_native_check -C strip=symbols lyren/cli/lr.rs -o "$work/bin/lr"
+PATH=/nonexistent "$work/bin/lr" check lyren/bootstrap/c0/core/compiler.lr
+rustc --edition=2021 -O --cfg lr_wasi_tests lyren/cli/lr.rs -o "$work/replay"
+scratch=$(mktemp -d "$work/tests.XXXXXXXX")
+PATH="$scratch" "$work/replay" "$vm" "$scratch" --check-only "$work/bin/lr"
+```
+
+Ship both files in `bin` together. The driver resolves its own real
+directory, requires user ownership and no group or other write access
+on the directory and executable, and rejects a symlinked checker. It
+compares the sibling with the embedded bytes before launching it by
+absolute path with an empty environment. This costs an extra copy in
+`lr` and a file read per check. Keep the package and its ancestors under
+trusted control. The comparison and launch are separate operations.
+Neither the project nor PATH nor a runtime `LR_CHECKER` selects a tool.
+
+Success requires exit 0 and empty output. Exit 1 with one C0 rejection
+record goes through the shared diagnostic renderer using the original
+source and path. A missing or changed binary, execution failure, bare
+trap or malformed reply fails the command without a VM retry. Native
+traps lack VM trap names. The [offline replay](tests/check.lr) compares
+both output streams and exit codes in both display modes and exercises
+broken packages with a working checker in the project and on PATH.
+See [Mac process measurements](../../docs/latency.md#native-checker).
+
 ## Native binaries in new projects
 
 Use `lr new demo` to create a project or `lr init demo` in an existing

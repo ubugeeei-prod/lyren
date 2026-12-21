@@ -136,10 +136,51 @@ let help : u32 -> u32 =
     | true -> out (literal (bytes "{\"lr\":[\"new\",\"init\",\"check\",\"types\",\"lint\",\"fmt\",\"build\",\"test\",\"run\",\"tasks\",\"pkg\",\"toolchain\",\"exec\",\"lsp\"]}\n"))
     | false -> out (literal (bytes "Lyren   /   lr [--ai] <command>\n\nStart\n  new NAME        Create a project in a new directory\n  init [NAME]     Add a project here without replacing files\n\nDevelop\n  check FILE      Check a source or .config.lr\n  types FILE      Show checked identifier types and offsets\n  fmt FILE        Print formatted source\n  lint [FILES]    Show style warnings with line and column\n  test FILE|LABEL Run a suite or workspace binary\n  exec FILE       Run Lyren with standard input\n  lsp             Serve editor requests over stdio\n\nWorkspace\n  toolchain ACTION Inspect local tools (show, list, verify)\n  pkg ACTION      List, lock or verify local packages (list, lock, verify)\n  --frozen        Require lyren.lock on build, run, test or pkg\n  tasks           List declared tasks\n  run NAME        Run dependencies first. Use --dry-run to inspect\n  build LABEL     Build //package:target with --profile NAME\n\nHelp  lr help COMMAND\n      lr --ai COMMAND writes JSON Lines diagnostics to stderr\n\nTry   lr run check --dry-run\n"))
 
+// A native rejection is E<code>@<offset> LF. Restore the VM's Byte
+// prefix and let the same renderer locate the error in the original file.
+let check_digits : (u32, u32) -> u32 =
+  | (h, i) -> match ((host (22, h, i, 0)) - 48) < 10 with
+    | true -> check_digits (h, i + 1)
+    | false -> i
+
+let check_reply : (u32, u32, u32) -> u32 =
+  | (path, source, reply) -> (
+    let n = length reply;
+    let error = bytes "Invalid response from packaged lyren-check.";
+    match host (22, reply, 0, 0) with
+      | 0 -> ensure (n == 1, error)
+      | 1 -> (
+        // Status, E, @, LF and two decimal u32 values.
+        let size_ok = ensure (n < 25, error);
+        let start = ensure ((host (22, reply, 1, 0)) == 69, error);
+        let at = check_digits (reply, 2);
+        let code = ensure (2 < at, error);
+        let sep = ensure ((host (22, reply, at, 0)) == 64, error);
+        let end = check_digits (reply, at + 1);
+        let offset = ensure ((at + 1) < end, error);
+        let line = ensure ((host (22, reply, end, 0)) == 10, error);
+        let done = ensure ((end + 1) == n, error);
+        fatal (path, source, append (literal (bytes "Byte "), slice (reply, 1, end)))
+      )
+      | _ -> fail error
+  )
+
+// Only a VM build returns handle zero. Never probe the project or PATH.
+let check_unit : (u32, u32, u32) -> u32 =
+  | (dir, path, source) -> match dir with
+    | 0 -> analyze (bytes "check", path, source)
+    | _ -> (
+      let platform = native_selector 0;
+      let trusted = ensure ((host (27, dir, 0, 0)) == 1, bytes "Untrusted lr package directory.");
+      let exe = entry_path (dir, literal (bytes "lyren-check"));
+      let valid = ensure ((host (27, exe, 0, 0)) == 2, bytes "Missing or untrusted packaged lyren-check.");
+      check_reply (path, source, host (43, exe, source, 0))
+    )
+
 let check_source : u32 -> u32 =
   | path -> match is (basename path, bytes ".config.lr") with
     | true -> analyze (bytes "config", path, file path)
-    | false -> analyze (bytes "check", path, file path)
+    | false -> check_unit (host (42, 0, 0, 0), path, file path)
 
 let workspace : (u32, u32, u32) -> u32 =
   | (cmd, target, first) -> (

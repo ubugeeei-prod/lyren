@@ -72,3 +72,39 @@ then triggered E19 for an unknown identifier. Both CLIs returned the
 same JSON diagnostic. An additional probe reached slot 61 and rejected
 one more binding with E16. A boxed product containing a byte literal
 and full-width words produced identical output on both CLIs.
+
+## Native checker
+
+On 2026-12-21 the [opt-in package](../lyren/cli/README.md#package-lr-with-a-native-checker)
+roughly halved the time for `lr check compiler.lr` on macOS 26.6.2 arm64.
+Both drivers used the same 270,823-byte archive built from the change on
+top of `86bf2da`, rustc 1.98.1, edition 2021, `-O --cfg lr_packed -C strip=symbols`.
+The native package added `--cfg lr_native_check` and pinned the linked
+checker. The native compiler reproduced `compiler.b0` byte for byte.
+
+| Arguments | Status | VM median (ms) | Native median (ms) |
+| --- | ---: | ---: | ---: |
+| `check compiler.lr` | 0 | 2,047 | 1,010 |
+| `check example.lr` | 0 | 16 | 13 |
+| `check bad.lr` | 1 | 12 | 11 |
+| `--ai check bad.lr` | 1 | 12 | 11 |
+| `--ai check late.lr` | 1 | 2,380 | 1,346 |
+
+Use copies of the [C0 sources](../lyren/bootstrap/c0/core/) in a private
+directory. `bad.lr` contains exactly `let main : u32 -> u32 = | _ -> false`
+without a newline. Append LF, `let late : u32 -> u32 = | _ -> false` and LF
+to the 44,800-byte compiler source for `late.lr`. The two E11 diagnostics
+report offsets 36 and 44,838 respectively.
+
+Each row used two warmup pairs followed by nine measured pairs, starting
+with VM first and alternating order. zsh 5.9.2 `time` with `%*E` measured
+fresh processes with `PATH=/nonexistent` and warm OS caches. Timing includes
+file reads, checker verification, child launch, pipes and diagnostic
+rendering where applicable. For all 110 launches, status and full stdout
+and stderr matched the first VM run of that row byte for byte. Comparisons
+ran outside the timer. The 1 ms differences are at timer resolution.
+
+The stripped VM driver occupied 1,392,976 bytes. The native package
+occupied 2,202,696 bytes (1,805,840 for `lr` plus 396,856 for the checker).
+The CLI still interprets its driver and renderer. These results cover
+single-file checking on this Mac only.
