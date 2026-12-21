@@ -54,19 +54,47 @@ let link_client :=
     let unit := expand_client dir prefix bindings client;
     let final := web_stage dir "web-idl-reach" unit;
     let _ := io_ensure (same (names, final), "Reachable DOM calls changed.\n");
-    out unit
+    unit
   )
+
+// Both tools consume the preceding immutable record. Neither executes
+// the client. Reject oversized images before reading them into memory.
+let emit_web_module :=
+  | (dir unit : u32) -> (
+    let compiler := "macro-check\x00--emit-b0";
+    let (_, image) := capture_bounded dir compiler unit 327685 0
+      "Web compilation failed.\n";
+    let (_, module) := capture_bounded dir "wasm/wasm1" image 262145 0
+      "WebAssembly emission failed or exceeded 262144 bytes.\n";
+    let _ := checked_module (buffer module) (length module);
+    out module
+  )
+
+let usage :=
+  | (_ : u32) ->
+    io_fail "usage: web-link [--wasm] PREFIX IDL CLIENT [REVIEWED]\n"
 
 let main :=
   | (_ : u32) -> (
     let _ := initialize_driver 0;
     let dir := tool_dir 0;
-    let expected := match argc 0 with
-      | 4 -> 0
-      | 5 -> source_file 4 81920
-      | _ -> io_fail "usage: web-link PREFIX IDL CLIENT [REVIEWED]\n";
-    let prefix := source_file 1 81920;
-    let idl := source_file 2 16385;
-    let client := source_file 3 81920;
-    link_client dir prefix idl client expected
+    let count := argc 0;
+    let _ := match count < 4 with
+      | true  -> usage 0
+      | false -> 0;
+    let wasm := arg_is (1, "--wasm");
+    let first := match wasm with
+      | true  -> 2
+      | false -> 1;
+    let expected := match count - first with
+      | 3 -> 0
+      | 4 -> source_file (first + 3) 81920
+      | _ -> usage 0;
+    let prefix := source_file first 81920;
+    let idl := source_file (first + 1) 16385;
+    let client := source_file (first + 2) 81920;
+    let unit := link_client dir prefix idl client expected;
+    match wasm with
+      | true  -> emit_web_module dir unit
+      | false -> out unit
   )

@@ -2,7 +2,8 @@
 
 `web-link` expands typed templates, discovers reachable Web IDL calls,
 links the selected host hooks and checks the assembled source again.
-It writes checked ASCII Lyren on stdout for C0. It never runs the client.
+By default it writes checked ASCII Lyren on stdout for C0. Pass
+`--wasm` to emit a folded WebAssembly module. Neither mode runs the client.
 
 ## Build the native driver
 
@@ -11,7 +12,8 @@ Concatenate the following paths relative to `lyren/` in order.
 1. `compiler/backends/native/{process,host_process,report_process}.lr`
 2. `cli/native/records.lr`
 3. `cli/templates/stage.lr`
-4. `cli/web/link.lr`
+4. `tooling/book/module.lr`
+5. `cli/web/link.lr`
 
 Use the [process binder and linker](../native_darwin.md) for your host.
 Link the LRP4 image and install `web-link` in a private tool
@@ -61,7 +63,25 @@ A host that introduces an extra wrapper call during linking fails this
 check. Keep host adapters independent of the generated wrappers.
 
 Errors go to stderr. A filter diagnostic names the stage and uses
-offsets in its own input. Discard stdout on failure. Use the exact
-successful output for [folding and Wasm emission](../../std/web/search_target.md).
-This checks static call reachability. Handle lifetime, DOM availability
-and browser exceptions remain responsibilities of the host adapter.
+offsets in its own input. Discard stdout on failure.
+
+## Emit WebAssembly
+
+In the same directory install [macro-check](../templates/#emit-a-folded-program)
+with its `--emit-b0` tools. Build the
+[WebAssembly backend](../../compiler/backends/wasm/) from `lower.lr`
+followed by `wasm1.lr`. Install it as `wasm/wasm1`.
+
+For the [rule search handler](../../std/web/search_target.md), pass
+the assembled prefix and client with the reviewed direct bindings.
+
+~~~text
+/absolute/path/web-link --wasm base.lr search.webidl client.lr reviewed.lr > search.wasm
+~~~
+
+After both reachability checks, the driver sends the same S0 unit to
+`macro-check --emit-b0` and lowers its folded image with `wasm1`.
+It checks the book module layout, including byte I/O imports and the
+`run` export, before writing up to 262,144 bytes. The engine still
+validates instructions. Handle lifetime, DOM availability and browser
+exceptions remain responsibilities of the host adapter.
