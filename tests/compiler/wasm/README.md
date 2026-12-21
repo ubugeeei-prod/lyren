@@ -1,0 +1,161 @@
+# Native Wasm replay
+
+Run `replay LOWER0 DIR` from the repository root on Linux x86-64.
+`LOWER0` is the path to the static seed executable. It reads a valid
+B0 v1 image on stdin and writes an ELF executable on stdout. LRP2 uses
+direct executable paths and an empty environment. Supply an empty, private,
+writable directory on a filesystem that permits execution. Keep the
+standard descriptors open. Use a fresh directory for each run.
+
+The runner builds C0, both Wasm emitters, the config checker and the
+planner once. It forks one worker at a time to isolate the arena and stdin.
+All child tools execute natively. Only the runner needs LRP2 imports.
+A successful run exits 0 and prints `native Wasm replay passed`. Wrong
+argument count exits 2. Failures exit 1. Case 0 is tool preparation.
+Inspect the reported case, `DIR/tool.err`, and the last relevant files in
+`DIR` such as `data.b0`, `core.wasm`, `command.wasm`, `native.out`,
+`repeat.wasm`, `request` and `response`. Paths are reused between cases.
+
+## Build and run on Linux
+
+Set `LOWER0` to the supplied executable. The following terminal commands
+use the native process bindings and the Lyren host library.
+
+```sh
+set -e
+test -x "$LOWER0"
+H=lyren/cli/native
+C=lyren/bootstrap/c0/core
+N=lyren/compiler/backends/native
+T=tests/compiler/wasm
+mkdir -p .work/wasm
+D=$(mktemp -d .work/wasm/run.XXXXXX)
+
+"$LOWER0" < "$C/compiler.b0" > "$D/c0"
+chmod 700 "$D/c0"
+cat "$C/compiler.lr" "$N/process_entry.lr" > "$D/bind.lr"
+cat "$N/linux_x64.lr" "$N/linux_process.lr" > "$D/link.lr"
+"$D/c0" < "$D/bind.lr" > "$D/bind.b0"
+"$D/c0" < "$D/link.lr" > "$D/link.b0"
+"$LOWER0" < "$D/bind.b0" > "$D/bind"
+"$LOWER0" < "$D/link.b0" > "$D/link"
+chmod 700 "$D/bind" "$D/link"
+
+cat "$N/process.lr" "$N/host_process.lr" "$H/host.lr" \
+    "$T/cases.lr" "$T/module.lr" "$T/profiles.lr" "$T/replay.lr" > "$D/replay.lr"
+"$D/bind" < "$D/replay.lr" > "$D/replay.lrp"
+"$D/link" < "$D/replay.lrp" > "$D/replay"
+chmod 700 "$D/replay"
+mkdir "$D/run"
+"$D/replay" "$LOWER0" "$D/run"
+```
+
+The binder produces LRP2 with 15 import indices followed by B0. The
+process linker resolves those imports. Ordinary C0 compilation of
+`replay.lr` would leave traps in the host entry points. No other test
+harness or host self-test entry belongs in this translation unit.
+
+## Cases
+
+| IDs | Assertions |
+| --- | --- |
+| 1–8 | All 20 opcodes, eight constant boundaries, 28, 117–121, 127 and 128 records |
+| 9–15 | Element indices and vector counts around 16,384 |
+| 16–17 | One Halt and 65,536 Halts, both enabled by default |
+| 18–19 | Signed 1 MiB guard and Load at 1,048,576 and 1,048,575. Native exits 1 and 0 respectively with empty output |
+| 20 | Jump, Zero and Call to PC 65,535 in a full table |
+| 21 | Compile tree.lr, run natively for byte 0x41 and compare two full emissions per target |
+| 22–33 | All original malformed inputs including dead instructions and 65,537 records |
+| 34–43 | Short and corrupt magic, partial records, high operands, bad final target and one excess byte |
+| 44–47 | Exact policy rows for wasm1, wasip1, wasip2 and wasip3 |
+| 48–65 | Exact diagnostic codes and offsets for duplicate, invalid, conflicting and unsupported options |
+| 66–71 | Thread aliases, GC dependencies, all 24 feature names and state reset between profiles |
+| 72–75 | Real root, bootstrap and compiler records. Exact planner selectors W, 1, 2 and 3, flags and example path |
+
+[Cases](cases.lr) independently classify B0 before either emitter sees it.
+Malformed B0 must cause exit 1 with empty stdout and stderr on both
+targets. Signals and launch errors fail the test. Malformed fixtures never
+reach the seed.
+
+[The streaming reader](module.lr) checks the module header, section
+order and lengths, canonical unsigned LEBs, types, imports, function
+signatures, table, memory, globals, exports, every element index, every
+body length and instruction sequence, WASI iovec data and exact EOF. It
+decodes the emitter's padded five-byte signed immediates against the B0
+operands. The guard check belongs to the address helper itself. These
+assertions deliberately pin this emitter's encoding. A change to another
+valid encoding may require updating expectations.
+
+[Profile tests](profiles.lr) cover all four selectors. Preview 2 and 3
+use the same Preview 1 core before external adaptation. This suite checks
+the two core binaries and planning. It does not package components or
+execute Wasm in an engine.
+
+## Native Apple silicon checks
+
+Use `H`, `C`, `N` and `T` as above, a new scratch directory and the supplied
+`MAC_C0` and `MAC_LOWER` executables. [probe.lr](probe.lr) replaces the
+Linux entry and uses ordinary stdin/stdout. C0 drops unreachable imports.
+
+```sh
+set -e
+mkdir -p .work/wasm
+D=$(mktemp -d .work/wasm/mac.XXXXXX)
+W=lyren/compiler/backends/wasm
+SDK=$(/usr/bin/xcrun --sdk macosx --show-sdk-path)
+cat "$N/process.lr" "$N/host_process.lr" "$H/host.lr" \
+    "$T/cases.lr" "$T/module.lr" "$T/profiles.lr" "$T/probe.lr" > "$D/probe.lr"
+{ cat "$W/lower.lr"; echo; cat "$W/wasm1.lr"; } > "$D/wasm1.lr"
+{ cat "$W/lower.lr"; echo; cat "$W/wasi1.lr"; } > "$D/wasi1.lr"
+cat lyren/cli/manifest.lr lyren/cli/config.lr lyren/cli/config_entry.lr > "$D/config.lr"
+cat lyren/cli/plan.lr > "$D/plan.lr"
+cat "$C/compiler.lr" "$N/process_entry.lr" > "$D/bind.lr"
+cat "$N/linux_x64.lr" "$N/linux_process.lr" > "$D/link.lr"
+```
+
+Run this build command sequence for each of `probe`, `wasm1`, `wasi1`,
+`config`, `plan`, `bind` and `link` by setting `P` to the unit name.
+
+```sh
+P=probe
+"$MAC_C0" < "$D/$P.lr" > "$D/$P.b0"
+"$MAC_LOWER" < "$D/$P.b0" > "$D/$P.o"
+/usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 -syslibroot "$SDK" \
+    -lSystem -o "$D/$P" "$D/$P.o"
+```
+
+The probe takes a letter followed by a decimal number and LF.
+
+| Input | Result |
+| --- | --- |
+| `dID` | Raw B0 for 1–43 except 21, which gives a source path. Config input for 44–71. Planner request line for 72–75. |
+| `wLENGTH` or `iLENGTH` | After LF supply exactly LENGTH bytes of B0 followed by the complete Wasm or WASI module. Leading spaces from wc are accepted. |
+| `eID` | After LF supply the ASCII exit digit and immediately the full config or planner output. |
+
+Checks succeed silently with status 0. Rejection exits 1. For example,
+run both emitters on the full table and test an invalid profile.
+
+```sh
+printf 'd17\n' | "$D/probe" > "$D/data.b0"
+"$D/wasm1" < "$D/data.b0" > "$D/core.wasm"
+"$D/wasi1" < "$D/data.b0" > "$D/command.wasm"
+{ printf w; wc -c < "$D/data.b0"; cat "$D/data.b0" "$D/core.wasm"; } | "$D/probe"
+{ printf i; wc -c < "$D/data.b0"; cat "$D/data.b0" "$D/command.wasm"; } | "$D/probe"
+
+printf 'd48\n' | "$D/probe" > "$D/request"
+rc=0
+"$D/config" < "$D/request" > "$D/response" 2> "$D/tool.err" || rc=$?
+test ! -s "$D/tool.err"
+{ printf 'e48\n%s' "$rc"; cat "$D/response"; } | "$D/probe"
+```
+
+For case 21 compile the returned path with `MAC_C0`. For 18, 19 and 21,
+use the Darwin lower and link commands on the fixture B0 and run with
+empty stdin. For 22–43 check exit 1 and both empty streams directly.
+For 72–75 append the output of `config` on `.config.lr`,
+`lyren/bootstrap/.config.lr` and `lyren/compiler/.config.lr` in that order
+to the request line, then substitute `plan` for `config` in the check.
+
+For cross-generation use the Linux concatenation command for `replay.lr`
+and the Darwin builds of `bind` and `link` above. Verify the LRP2 prefix
+and the static x86-64 ELF with `file`. Run the result only on Linux.
