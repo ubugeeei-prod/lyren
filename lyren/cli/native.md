@@ -34,22 +34,22 @@ The existing five-billion-instruction budget applies.
 ## Build from the seed on Linux
 
 Run these commands in order from the repository root in a fresh shell.
-The first two seed invocations follow the [native handoff](../compiler/standalone/#bootstrap-without-the-harness).
+Follow the [native handoff](../compiler/standalone/#bootstrap-without-the-harness).
 All subsequent compiler and linker invocations run native code.
 
 ```
 set -e
 work=$(mktemp -d)
-seed=lyren/bootstrap/b0/b0-linux-x86_64
+seed=lyren/bootstrap/b0/mlir/linux0.static
 core=lyren/bootstrap/c0/core
 native=lyren/compiler/backends/native
 cat "$native/linux_x64.lr" "$native/lower_entry.lr" > "$work/lower.lr"
-"$seed" "$core/compiler.b0" 5000000000 < "$work/lower.lr" > "$work/lower.b0"
-cmp tests/bootstrap/lower.b0 "$work/lower.b0"
-"$seed" "$work/lower.b0" 5000000000 < "$work/lower.b0" > "$work/lower"
-chmod 700 "$work/lower"
-"$work/lower" < "$core/compiler.b0" > "$work/c0"
+"$seed" < "$core/compiler.b0" > "$work/c0"
 chmod 700 "$work/c0"
+"$work/c0" < "$work/lower.lr" > "$work/lower.b0"
+cmp tests/bootstrap/lower.b0 "$work/lower.b0"
+"$seed" < "$work/lower.b0" > "$work/lower"
+chmod 700 "$work/lower"
 cat "$core/compiler.lr" "$core/b0_entry.lr" > "$work/core.lr"
 "$work/c0" < "$work/core.lr" > "$work/rebuilt.b0"
 cmp "$core/compiler.b0" "$work/rebuilt.b0"

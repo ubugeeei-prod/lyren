@@ -1,27 +1,7 @@
-#![cfg_attr(not(test), no_std, no_main)]
-
 #[path = "../../../lyren/compiler/b0/image.rs"]
 pub mod image;
 #[path = "../../../lyren/compiler/b0/machine.rs"]
 pub mod machine;
-
-#[cfg(all(
-    not(test),
-    target_os = "linux",
-    target_arch = "x86_64",
-    target_pointer_width = "64"
-))]
-mod linux;
-
-#[cfg(not(any(
-    test,
-    all(
-        target_os = "linux",
-        target_arch = "x86_64",
-        target_pointer_width = "64"
-    )
-)))]
-compile_error!("B0 currently requires Linux x86-64");
 
 #[test]
 fn hand_translated_digit_probe() {
