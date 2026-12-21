@@ -1,0 +1,106 @@
+// lint: width=88
+let reader_tools :=
+  | (dir : bytes) -> (
+    let buf := alloc 32768;
+    let library := append_bytes (dir, "doc-library.lr");
+    let input := "lyren/tooling/book/reader/input.lr";
+    let prefix := append_bytes (dir, "reader-prefix.lr");
+    let _ := join (buf, prefix, library, "", input);
+    let unit := append_bytes (dir, "reader.lr");
+    let _ := join (buf, unit, prefix, "", "tests/compiler/book/pages.lr");
+    let pages := compile (dir, unit, "page-range");
+    let parser := "lyren/tooling/book/reader/parse.lr";
+    let renderer := "lyren/tooling/book/reader/render.lr";
+    let _ := join (buf, unit, prefix, parser, renderer);
+    let source := append_bytes (dir, "reader-ascii.lr");
+    let filter := append_bytes (dir, "doc-filter");
+    let _ := run (dir, filter, unit, source, false, 0);
+    (pages, compile (dir, source, "rule-reader"))
+  )
+
+let prefix_at :=
+  | (buf token : bytes) (i j : u32) : bool -> match true with
+    | _ when j == (size token) -> true
+    | _ when i == (size buf) -> false
+    | _ when (get (buf, i)) == (get (token, j)) ->
+      prefix_at buf token (i + 1) (j + 1)
+    | _ -> false
+
+let tag_break :=
+  | (buf : bytes) (pos : u32) -> match pos with
+    | 0 -> false
+    | _ when (get (buf, pos)) == 10 -> prefix_at buf ">\n<" (pos - 1) 0
+    | _ -> false
+
+let empty_class :=
+  | (buf : bytes) (pos : u32) -> match get (buf, pos) with
+    | 60 -> prefix_at buf "<article class=\"\">" pos 0
+    | _  -> false
+
+// Compare every byte including whitespace in code and multiline outcomes.
+// The renderer drops an empty article class and adds LF between block tags.
+let compare_pages :=
+  | (draft result : bytes) (i j : u32) : u32 -> match true with
+    | _ when i == (size draft) -> require (j == (size result), "Trailing data")
+    | _ when j == (size result) -> fail "Incomplete pages"
+    | _ when tag_break result j ->
+      compare_pages draft result i (j + 1)
+    | _ when empty_class draft i -> (
+      let _ := require (prefix_at result "<article>" j 0, "Article tag");
+      let next := i + (size "<article class=\"\">");
+      compare_pages draft result next (j + (size "<article>"))
+    )
+    | _ when (get (draft, i)) == (get (result, j)) ->
+      compare_pages draft result (i + 1) (j + 1)
+    | _ -> unexpected ("Rule reader", " differs from draft at ", i)
+
+let retained_pages :=
+  | (dir pages input : bytes) -> (
+    let output := append_bytes (dir, "chapter");
+    let _ := run (dir, pages, input, output, false, 0);
+    let fd := checked (open_file (output, 0, 0), output);
+    let n := measure (fd, alloc 4096, 0);
+    let _ := checked (host_close fd, output);
+    let buf := alloc n;
+    let actual := checked (read_file (output, buf), output);
+    let _ := require (n == actual, "Short chapter");
+    buf
+  )
+
+let find_text :=
+  | (buf token : bytes) (i : u32) : u32 -> match true with
+    | _ when i == (size buf) -> fail token
+    | _ when prefix_at buf token i 0 -> i
+    | _ -> find_text buf token (i + 1)
+
+let reject_change :=
+  | (dir reader draft : bytes) (i byte : u32) -> (
+    let original := get (draft, i);
+    let _ := put (draft, i, byte);
+    let _ := observe (dir, reader, draft, 1, "");
+    put (draft, i, original)
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let _ := select_output 2;
+    let dir := append_bytes (path_arg 2, "/");
+    let (pages, reader) := reader_tools dir;
+    let book := "docs/book/language-design.html";
+    let draft := retained_pages dir pages book;
+    let output := append_bytes (dir, "reader.html");
+    let _ := run (dir, reader, book, output, false, 0);
+    let result := retained_pages dir pages output;
+    let _ := compare_pages draft result 0 0;
+    let second := append_bytes (dir, "repeat.html");
+    let _ := run (dir, reader, book, second, false, 0);
+    let _ := identical (output, second);
+    let last := find_text draft "R269" 0;
+    let _ := reject_change dir reader draft (last + 3) 56;
+    let law := (find_text draft "<p>" last) + 3;
+    let _ := reject_change dir reader draft law 255;
+    let sample := (find_text draft "<pre>" last) + 5;
+    let _ := reject_change dir reader draft sample 60;
+    let _ := reject_change dir reader draft sample 38;
+    reject_change dir reader draft ((size draft) - 1) 0
+  )
