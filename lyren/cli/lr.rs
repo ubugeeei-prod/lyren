@@ -47,6 +47,8 @@ fn run(image: &[u8], input: &[u8]) -> Result<Vec<u8>> {
     run_vm(image, input, false)
 }
 
+const OUTPUT_LIMIT: usize = 16 << 20;
+
 fn run_vm(image: &[u8], input: &[u8], tail: bool) -> Result<Vec<u8>> {
     let mut code = vec![image::Op::Halt; image::LIMIT];
     let code = image::decode_into(image, &mut code).map_err(|e| format!("bad B0 image {e:?}"))?;
@@ -61,7 +63,7 @@ fn run_vm(image: &[u8], input: &[u8], tail: bool) -> Result<Vec<u8>> {
         &mut [0; machine::DEPTH],
         || Ok(bytes.next().copied().map_or(u32::MAX, u32::from)),
         |x| {
-            if out.len() >= 16 << 20 {
+            if out.len() >= OUTPUT_LIMIT {
                 #[cfg(test)]
                 return Err(std::io::ErrorKind::Other);
                 #[cfg(not(test))]
@@ -553,6 +555,37 @@ impl Host {
             35 => {
                 fs::rename(path(x)?, path(y)?)?;
                 return Ok(0);
+            }
+            // A single executable path, never a tab-delimited command or a
+            // tool name. Keep the empty stdin and diagnostic tail of VM runs.
+            36 => {
+                use std::process::Stdio;
+                let exe = text(y)?;
+                let mut child = process::command(exe, std::iter::empty::<&str>(), &self.child_env)?
+                    .current_dir(path(x)?)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::piped())
+                    .spawn()
+                    .map_err(|e| format!("{exe}: {e}"))?;
+                let mut bytes = Vec::new();
+                let read = child
+                    .stdout
+                    .take()
+                    .unwrap()
+                    .take(OUTPUT_LIMIT as u64 + 1)
+                    .read_to_end(&mut bytes);
+                if read.is_err() || bytes.len() > OUTPUT_LIMIT {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    read?;
+                    return Err(format!("{exe}: output exceeds 16 MiB").into());
+                }
+                let status = child.wait()?;
+                if !status.success() {
+                    let tail = String::from_utf8_lossy(&bytes[bytes.len().saturating_sub(4096)..]);
+                    return Err(format!("{exe} failed ({status}) {}", tail.trim_end()).into());
+                }
+                bytes
             }
             // Optional workspace data. An unreadable or read-only cache
             // must not prevent a task from running in a clean checkout.
