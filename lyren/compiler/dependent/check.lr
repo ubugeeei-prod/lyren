@@ -22,12 +22,12 @@ let arity :=
     | 12 -> arity (b, third (b, arm), n + 1)
     | _  -> n
 
-// Open just the next two domains. Rebuilding both remaining signatures
-// at every step would copy the same binders once for each earlier input.
+// Both arms have fresh binders. Keep the left identities and rename
+// only the next right domain into that scope.
 let split_input :=
-  | (b : bytes) (lhs x rhs y arm n : u32) : u32 -> (
-    let left := opened b lhs (second (b, x));
-    let right := opened b rhs (second (b, y));
+  | (b : bytes) (x y renaming arm n : u32) : u32 -> (
+    let left := second (b, x);
+    let right := opened b renaming (second (b, y));
     match true with
       | _ when failed b -> 0
       | _ when distinct_heads (b, left, right) -> n
@@ -35,11 +35,9 @@ let split_input :=
         let tail := third (b, arm);
         match get (b, tail) with
           | 12 -> (
-            let key := parameter (b, fresh b, left);
-            let next_left := node (b, 25, 0, first (b, x), key, lhs);
-            let next_right := node (b, 25, 0, first (b, y), key, rhs);
-            split_input b next_left (third (b, x)) next_right (third (b, y))
-              tail (n + 1)
+            let key := parameter (b, first (b, x), left);
+            let next := node (b, 25, 0, first (b, y), key, renaming);
+            split_input b (third (b, x)) (third (b, y)) next tail (n + 1)
           )
           | _ -> reject (b, 40, at_pos (b, arm))
       )
@@ -68,7 +66,7 @@ let check_clauses :=
 
         let y := telescope (b, env, env, right, true, 0, 0, 0);
 
-        let n := split_input b 0 (second (b, x)) 0 (second (b, y)) right 0;
+        let n := split_input b (second (b, x)) (second (b, y)) 0 right 0;
         alternatives (b, x, y, n)
       )
       | _ -> reject (b, 44, at_pos (b, right))
@@ -87,32 +85,26 @@ let candidate :=
     | true  -> first (b, arms)
     | false -> second (b, arms)
 
-// Preserve the original full signature on the use, even when selection
-// happens several applications later.
+// Preserve the full signature even when selection happens several
+// applications later.
 let mark_choice :=
   | (b : bytes, term : u32, left : bool) : u32 -> match get (b, term) with
     | 10 -> mark_choice (b, first (b, term), left)
     | 1  -> remember_entry (b, term, candidate (b, third (b, term), left))
     | _  -> 0
 
+// The split guarantees one u32 and one bool arm. For a scalar input
+// the left signature alone determines which arm to select.
 let choose :=
   | (b : bytes, term : u32, entry : u32, input : u32, pos : u32) : u32 -> (
     let signatures := second (b, entry);
 
-    let n := third (b, signatures);
-
-    let left := domain_at (b, first (b, signatures), n);
-
-    let right := domain_at (b, second (b, signatures), n);
-
-    let use_left := (get (b, input)) == (get (b, left));
-
-    let matches := match use_left with
-      | true  -> true
-      | false -> (get (b, input)) == (get (b, right));
+    let kind := get (b, input);
     match true with
       | _ when failed b -> 0
-      | _ when matches -> (
+      | _ when scalar_type kind -> (
+        let left := domain_at (b, first (b, signatures), third (b, signatures));
+        let use_left := kind == (get (b, left));
         let fact := mark_choice (b, term, use_left);
         candidate (b, first (b, entry), use_left)
       )
