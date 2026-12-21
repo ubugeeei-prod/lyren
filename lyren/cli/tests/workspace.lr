@@ -65,11 +65,45 @@ let smoke_driver : (u32, u32) -> u32 =
     trace_is (hit, "#plan\n#plan\n")
   )
 
+// Check the actual checkout before any other command can populate its cache.
+let checkout_check :=
+  | (driver : u32, tools : u32) : u32 -> (
+    let output := file (literal "lyren/cli/tests/checkout.stdout");
+    let args := cli_args (driver, "run\tcheck");
+    let image := literal ".work/dev/bootstrap/compiler.b0";
+    let seed := file (literal "lyren/bootstrap/c0/core/compiler.b0");
+    let _ := ensure ((optional image) == 0, "Expected a clean checkout.\n");
+    let _ := check_tasks (args, output, "Built  ");
+    let _ := ensure (same (file image, seed), "Checkout compiler differs.\n");
+    let warm := check_tasks (args, output, "Reused  ");
+    let _ := no_text (warm, "Built  ");
+    let compiler := under (tools, "rebuilt");
+    let _ := save_mode (compiler, must_run (seed_file 0, image, 0), 448);
+    let core := file (literal "lyren/bootstrap/c0/core/compiler.lr");
+    let entry := file (literal "lyren/bootstrap/c0/core/b0_entry.lr");
+    let source := under (tools, "compiler.lr");
+    let _ := save (source, append (core, entry));
+    let next := must_run (compiler, source, 0);
+    ensure (same (next, seed), "Rebuilt compiler failed to reproduce itself.\n")
+  )
+
+let check_tasks :=
+  | (args : u32, output : u32, build : bytes) : u32 -> (
+    let status := capture_in (args, 0, 0);
+    let err := stream 2;
+    let _ := log err;
+    let _ := ensure (status == 0, "Checkout task failed.\n");
+    let _ := ensure (same (stream 1, output), "Unexpected checkout stdout.\n");
+    let _ := expect_text (err, build);
+    err
+  )
+
 let main : u32 -> u32 =
   | _ -> (
     let _ = initialize_driver 0;
     let work = arg 1;
     let (tools, driver) = build_tools work;
+    let _ = checkout_check (driver, tools);
     let _ = filter_suite tools;
     let dir = under (work, "cli-fixtures");
     let _ = system_call ("cp\t-R\tlyren/cli/tests/packages\t", dir);
