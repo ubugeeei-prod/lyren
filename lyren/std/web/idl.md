@@ -52,8 +52,7 @@ The two spellings of a no-result operation produce identical bindings.
 For a client that only writes a label, replace the final `idl.lr` with
 [idl_select.lr](idl_select.lr) and the
 [client's selection](text_bindings.lr).
-Compile it and feed it the same Web IDL. Selection is explicit.
-The generator does not analyze the application's call graph.
+Compile it and feed it the same Web IDL. This selection is explicit.
 
 Use `begin_projection 0` to read and check all declarations, including
 unused ones. Request each binding with `select_binding`, choosing
@@ -62,6 +61,21 @@ member names. A second 84-byte table accumulates the union. Asking
 for a setter on a readonly attribute or an undeclared member fails
 with an `IDL selection` diagnostic before any binding is written.
 `emit_projection` emits just the selected wrappers and their types.
+
+## Inspect the live wrappers
+
+Append [idl_reach.lr](idl_reach.lr) to the seven C0 core sources in
+[compiler order](../../../tests/compiler/core.lr). Compile this filter
+with C0. Feed it an assembled executable source including bindings, host
+and client. Reserve the `dom_` function prefix for generated wrappers.
+
+The filter checks the entire unit and follows C0 calls from `main`.
+It prints each reachable wrapper once in declaration order, one name
+per line. A call in an unused helper does not count. A runtime choice
+can keep both branches live. An overloaded name appears if any of its
+domains is live. A type error even in dead code produces the ordinary
+C0 diagnostic and no names. The filter neither runs the client nor
+proves handle lifetime or browser support.
 
 ## Choose the host interface
 
@@ -165,6 +179,7 @@ tests/compiler/native/elf.lr
 tests/compiler/native/bootstrap.lr
 tests/compiler/web/idl/replay.lr
 tests/compiler/web/idl/selection.lr
+tests/compiler/web/idl/reach.lr
 ~~~
 
 Use the [native binder and linker](../../../tests/compiler/native/#build)

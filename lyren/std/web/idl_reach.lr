@@ -1,0 +1,97 @@
+// lint: width=88
+// Append to C0. Analyze the whole client, then stop its tree shaker
+// after marking live functions. Relocation would overwrite source text.
+let manifest_start := 85920
+
+let live_map := 262144
+
+let first_symbol := 349920
+
+let clause_kind := 4294967292
+
+// The work queue can overlap the symbol table. Save the source range,
+// entry PC and clause list in consumed token space before marking.
+// One row is 16 bytes. Each requires at least two 12-byte tokens.
+let keep_function :=
+  | (b : bytes) (id prefix dst : u32) -> match true with
+    | _ when id < first_symbol -> dst
+    | _ -> (
+      let kind := word (b, id + 8);
+      let start := word (b, id);
+      let n := word (b, id + 4);
+      match true with
+        | _ when kind == 0 -> dst
+        | _ when clause_kind < kind -> dst
+        | _ when n < 5 -> dst
+        | _ when (word (b, start)) == prefix -> (
+          let groups := match kind == clause_kind with
+            | true  -> word (b, id + 12)
+            | false -> 0;
+          let _ := save (b, dst, start);
+          let _ := save (b, dst + 4, start + n);
+          let _ := save (b, dst + 8, word (b, id + 16));
+          let _ := save (b, dst + 12, groups);
+          dst + 16
+        )
+        | _ -> dst
+    )
+
+let collect_functions :=
+  | (b : bytes) (prefix p dst : u32) : u32 -> match word (b, p) with
+    | 0 -> dst
+    | 128 -> (
+      let id := word (b, p + 12);
+      let next := keep_function b id prefix dst;
+      collect_functions b prefix (p + 24) next
+    )
+    | _ -> collect_functions b prefix (p + 12) dst
+
+// A clause name can have several domains. Report the name once if
+// any selected domain survives the same traversal as compile_unit.
+let live_group :=
+  | (b : bytes) (domain_id : u32) : bool -> match domain_id with
+    | 0 -> false
+    | _ -> (
+      let entry := word (b, domain_id + 16);
+      match get (b, live_map + entry) with
+        | 0 -> live_group b (word (b, domain_id))
+        | _ -> true
+    )
+
+let live_function :=
+  | (b : bytes) (row : u32) -> (
+    let groups := word (b, row + 12);
+    match groups with
+      | 0 -> (
+        let entry := word (b, row + 8);
+        (get (b, live_map + entry)) == 1
+      )
+      | _ -> live_group b groups
+  )
+
+let emit_manifest :=
+  | (b : bytes) (row end : u32) : u32 -> match row == end with
+    | true  -> 0
+    | false -> (
+      let _ := match live_function b row with
+        | true -> (
+          let _ := flush (b, word (b, row), word (b, row + 4));
+          write 10
+        )
+        | false -> 0;
+      emit_manifest b (row + 16) end
+    )
+
+let main :=
+  | (_ : u32) -> (
+    let b := alloc 978000;
+    let count := analyze (b, true);
+    let prefix := word ("dom_", 0);
+    let end := collect_functions b prefix manifest_start manifest_start;
+    let entry := word (b, 81944);
+    let base := word (b, 81988);
+    let _ := shake_clear (b, count);
+    let queued := shake_add (b, word (b, entry + 16), base, 0);
+    let _ := shake_visit (b, base, queued);
+    emit_manifest b manifest_start end
+  )
