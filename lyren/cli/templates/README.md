@@ -68,6 +68,29 @@ checker error. Unexpected replies fail the command.
 
 These modes cover literal and label templates and C0 checks.
 
+## Inspect template signatures
+
+Build `macro-facts` like `macro-filter`, replacing its entry file with
+[facts.lr](../../compiler/macros/facts.lr). For dependent sources also
+install `macro-stage` as described below and the ordinary
+[dependent checker](../../compiler/dependent/) named `dependent`.
+
+~~~text
+/absolute/path/macro-check --template-types < tests/compiler/macros/labels.lr
+~~~
+
+The driver uses the editor dialect scanner, checks the complete expansion
+and then asks for signatures from the original snapshot. The private
+facts filter alone does not check the surrounding program. Each row has
+three tab-separated fields followed by LF. They give the original byte
+offset, the identifier without its bang and the template signature.
+
+In this example `status` is declared at byte 22 and called at byte 267.
+Both rows end in `(bool) -> bytes (template at byte 22)`. Only declarations
+and calls produce rows. Comments, strings and ordinary bindings do not.
+An accepted unit without templates produces no rows. The driver accepts
+up to 81,919 bytes of facts. Discard stdout on failure.
+
 ## Specialize a dependent unit
 
 The optional `--specialize` mode accepts one complete
