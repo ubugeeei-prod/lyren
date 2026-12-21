@@ -251,10 +251,10 @@ for both test runs. The second run uses a native probe in temporary
 workspaces to exercise PATH selection and delegation.
 
 ~~~
-LR_IMAGES=/tmp/lr.images rustc --edition=2021 -O --cfg lr_packed --test src/build/lr.rs -o /tmp/lr-tests
+LR_IMAGES=/tmp/lr.images rustc --edition=2021 -O --cfg lr_packed --test lyren/cli/lr.rs -o /tmp/lr-tests
 /tmp/lr-tests
-rustc --edition=2021 -O src/build/tests/tool_probe.rs -o /tmp/lr-probe
-LR_BIN=/tmp/lr LR_PROBE=/tmp/lr-probe rustc --edition=2021 -O --test src/build/tests/toolchain.rs -o /tmp/toolchain-tests
+rustc --edition=2021 -O lyren/cli/tests/tool_probe.rs -o /tmp/lr-probe
+LR_BIN=/tmp/lr LR_PROBE=/tmp/lr-probe rustc --edition=2021 -O --test lyren/cli/tests/toolchain.rs -o /tmp/toolchain-tests
 /tmp/toolchain-tests
 ~~~
 
