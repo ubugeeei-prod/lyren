@@ -20,7 +20,7 @@ and keep the generated Lyren. Concatenate these sources in order.
 
 1. `lyren/std/utf8.lr` and `lyren/std/doc/find.lr`
 2. The generated bindings
-3. `lyren/std/web/text.lr` and `lyren/std/web/search_target.lr`
+3. `lyren/std/web/text.lr`, `frame.lr` and `search_target.lr` in that directory
 4. `docs/examples/rule_search.lr`
 
 Compile with C0, pass B0 through [folding](../../compiler/opt/fold.lr)
