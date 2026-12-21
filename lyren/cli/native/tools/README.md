@@ -37,9 +37,9 @@ but byte offsets refer to that intermediate file.
 The driver stores its directory and kernel-reported executable path at
 scratch offsets 4 and 8. The bridge keeps the head of the child binding
 list at offset 32784, between the transfer buffer and the image cache.
-The workspace host delegates operations 12, 24, 26 through 33 and 36 to
-`tool_operation`. Operation 42 supplies the package directory and 43
-asks the helper to verify and launch the pinned checker.
+The CLI calls the workspace routines directly. Only requests that cross
+the process boundary carry operation numbers. The driver keeps its own
+path and the selected child bindings locally.
 
 ## Stage trusted siblings
 
@@ -72,19 +72,19 @@ The driver passes NUL-separated fields to the helper. Queries take an
 operation and one operand. Commands take an operation, working directory,
 PATH override or empty field, resolved program name and exact argument
 tail. The helper sends diagnostics to fd 3, keeping stdout and stderr
-available to the target. The driver returns errors through the ordinary
-high-bit handle so the CLI can render human or AI output.
+available to the target. The bridge sends helper failures directly to
+the CLI diagnostic renderer for human or JSON output.
 
 | Operation | Effect |
 | --- | --- |
 | 26 | Read only LR_HOME or PATH from procfs. A leading equals byte distinguishes an empty value from an absent variable. |
 | 27 | Read non-following metadata and effective uid. Only ENOENT yields the missing kind. |
-| 28, 33 | Compare a canonical path with the actual driver, or return its path. |
-| 29, 32 | Record the selected PATH or a bare-name binding. The parent environment stays unchanged. |
+| 28 | Compare a canonical path with the actual driver. |
 | 31 | Return byte-sorted entries, skipping names with a newline. The CLI applies identifier and release rules. |
 | 12, 24 | Run a declared task with inherited streams, or supply binary stdin and collect stdout in anonymous files. |
 | 30 | Forward the original CLI argument tail and working directory. Preserve the driver's exit code. |
 | 36 | Run one explicit native suite path with empty stdin. Drain stdout up to 16 MiB and keep the last 4096 bytes on failure. |
+| 43 | Verify the pinned checker and capture its status and diagnostics. |
 
 Only an explicitly requested, unbound bare task or adapter name searches
 PATH. Relative components resolve in the requested directory. A permission
