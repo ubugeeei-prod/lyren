@@ -1,7 +1,7 @@
-# S0 revision 1
+# S0 revision 2
 
 This is the input contract for C0, a strict subset for writing the next
-compiler. It is not a claim that a parser already exists. Changes need a
+compiler. The [current compiler](../c0/core/) implements a subset. Changes need a
 new revision and a translation of the previous compiler.
 
 ## Source
@@ -16,15 +16,16 @@ Decimal numerals have one or more digits and no sign.
 ```text
 unit    = decl+
 decl    = "let" name ":=" "(" ("|" name [type])+ ")"
-        | "let" name ":" type "->" type "=" "|" pat "->" expr
+        | "let" name ":" type "->" type "=" "|" pat "->" body
 type    = "u32" | "bool" | "bytes" | name | "(" type "," type ")"
 pat     = "_" | name | "(" pat "," pat ")"
+body    = expr | "match" expr "with" arm+
 expr    = atom | name atom | atom op atom
-        | "(" "let" name "=" expr ";" expr ")"
+        | "(" ("let" name "=" body ";")+ body ")"
         | "(" "match" expr "with" arm+ ")"
 atom    = decimal | "true" | "false" | name
         | "(" expr ")" | "(" expr "," expr ")"
-arm     = "|" (name [pat] | "true" | "false") "->" expr
+arm     = "|" (name [pat] | "true" | "false") "->" body
 op      = "+" | "-" | "*" | "/" | "%" | "<" | "=="
 ```
 
@@ -63,7 +64,7 @@ values above 255 on output or store, overflowing allocation sizes and arena
 exhaustion before modifying storage. Propagate I/O failures. There is no
 pointer arithmetic, resizing, explicit free or persistent state.
 
-## Examples to check when C0 lands
+## Examples for the complete S0 compiler
 
 Each row adds a function body or expression to the definitions in
 [examples.lr](examples.lr). The rejection column names the exact boundary.
@@ -79,3 +80,21 @@ Each row adds a function body or expression to the definitions in
 | roundtrip 255 | 255 | roundtrip 256 (byte trap) |
 | size (alloc 0) | 0 | get (alloc 0, 0) (bounds trap) |
 | (match true with \| true -> 1 \| false -> (1 / 0)) | 1 | 1 / 0 (division trap) |
+
+## Revision 1 to 2
+
+All grouped matches remain valid. In a function body, an arm, a local
+initializer or the final expression of a binding block, the outer match
+parentheses may be omitted. The current compiler consumes exactly two
+distinct boolean arms before returning to the enclosing expression.
+Keep grouping for a match used as an operand or argument. For nominal
+matches with ambiguous nested arm boundaries, retain explicit grouping
+until their parser is specified. Binding blocks admit a sequence of local
+declarations, as used in the revision 1 examples.
+
+```text
+let choose : bool -> u32 =
+  | enabled -> match enabled with
+    | true -> 65
+    | false -> 66
+```

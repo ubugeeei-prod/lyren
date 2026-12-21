@@ -145,3 +145,6 @@ mod pack_probe {
         }
     }
 }
+
+#[cfg(test)]
+mod compiler_tests;

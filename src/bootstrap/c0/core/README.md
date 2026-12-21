@@ -1,0 +1,63 @@
+# C0 core
+
+[compiler.lr](compiler.lr) translates a complete program in a subset of S0
+to a B0 image. [compiler.b0](compiler.b0) runs that compiler on the seed.
+From this directory, with the [Linux x86-64 seed](../../b0/) at /tmp/b0,
+run each command only if the previous one succeeds.
+
+```
+/tmp/b0 compiler.b0 5000000000 < compiler.lr > /tmp/c0.b0
+cmp compiler.b0 /tmp/c0.b0
+/tmp/b0 /tmp/c0.b0 5000000000 < compiler.lr > /tmp/c0-again.b0
+cmp compiler.b0 /tmp/c0-again.b0
+/tmp/b0 /tmp/c0.b0 5000000000 < example.lr > /tmp/example.b0
+/tmp/b0 /tmp/example.b0
+```
+
+The example writes A followed by a newline. Do not execute an output file
+from a failed command. The ordinary seed budget is too small for self-builds.
+
+## Scope
+
+Functions have explicit signatures. Calls can be forward or recursive.
+The compiler checks u32, bool, bytes, right-nested argument products with
+scalar leaves, local scalar bindings, unsigned operations and exhaustive
+boolean matches. Both arms must produce the same type. After an arrow the
+two arms delimit a boolean match, so grouping is optional there. The
+compiler optimizes direct self calls in tail position. Each call has a
+frame with 62 usable word slots. A byte region occupies two slots. The
+remaining slots are scratch storage. Region bounds are checked before access.
+
+Nominal sums and corresponding patterns, general product bindings, nested
+left products, and the rest of Lyren are outside this subset. Primitive
+names are reserved. Program input is limited to 59,999 source bytes,
+19,998 nonterminal tokens, 8,192 interned names, bounded expression depth
+and 65,536 output instructions. Resource exhaustion can still trap.
+The runtime reserves 64 KiB for its frames and the rest of the seed's
+1 MiB for an invocation arena. Frames do not escape a call.
+
+The compiler buffers code before writing an image. A recognized rejection
+writes E followed by a decimal reason, @, a byte offset and LF to stdout,
+then intentionally stops via a byte trap. B0 has no separate exit instruction
+with a status argument. A trap without the diagnostic is a compiler failure.
+The harness checks the diagnostic separately from the status. Reasons 1–6
+cover source size, invalid bytes, symbols, literal overflow, tokens and image
+size. Reasons 10–22 cover expected token, type mismatch, product shape,
+type name, identifier, duplicate declaration, frame size, shadowing, arm,
+unknown name, depth, expression and missing entry. Parser positions refer
+to the current lookahead. A size error may report offset zero.
+
+## Origin of the starting image
+
+The first 29,284-byte image came from a temporary Rust transcription of
+the grouped Lyren compiler, evaluated with wrapping u32 arithmetic. That
+one-time host tool is not part of this checkout. The resulting image
+compiled a version accepting bare matches. That version compiled its own
+rewritten source, followed by the input validation and binding changes.
+The checked-in 29,774-byte image is the resulting fixed point. Rebuilding
+requires this image or an independent implementation of the subset.
+
+Two identical builds check reproducibility. They cannot detect a mistake
+shared by the transcription and the image. An independent translation and
+review remain open under #8. The test harness also compiles the original
+digit, decimal and word-packing probes and checks their observable results.

@@ -2,7 +2,7 @@
 
 [digit.lr](digit.lr) is a Lyren definition, paired with a single-byte
 [probe](probe.lr). [digit.b0](digit.b0) is a hand translation of both,
-not compiler output. No source parser is involved in its execution.
+not compiler output. The [C0 core](core/) also compiles the Lyren source directly.
 
 | Index | Instruction | Correspondence |
 | --- | --- | --- |
@@ -13,9 +13,8 @@ not compiler output. No source parser is involved in its execution.
 | 6 | Halt | main result discarded |
 
 The B0 unit suite checks the image against the independent ASCII digit
-predicate for every octet and EOF. It cannot detect source drift until C0
-itself can compile these definitions. At that point repeat the same checks
-against the generated image.
+predicate for every octet and EOF. The core compiler tests repeat these
+checks against the generated image.
 
 ## Compiling one decimal expression
 
@@ -45,9 +44,9 @@ For example, input 42 produces these 14 bytes. Executing that image leaves
 4c 42 30 01  01 2a 00 00 00  00 00 00 00 00
 ```
 
-Only the produced constant image is generated automatically. Rebuilding
-the decimal compiler from its Lyren definition still requires a source
-compiler for S0.
+The original images remain hand translations. Rebuilding
+the decimal compiler from its Lyren definition is tested with the core
+compiler.
 
 ## Rebuilding the images
 

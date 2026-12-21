@@ -1,0 +1,144 @@
+//! Only the test harness uses std. Every compile and execution runs in B0.
+use crate::{
+    image,
+    machine::{execute, Trap},
+};
+
+const COMPILER: &[u8] = include_bytes!("../c0/core/compiler.b0");
+const SOURCE: &[u8] = include_bytes!("../c0/core/compiler.lr");
+const FUEL: u64 = 5_000_000_000;
+
+fn run(image: &[u8], input: &[u8]) -> (Result<Vec<u32>, Trap>, Vec<u8>) {
+    let mut out = Vec::new();
+    let ops = image::decode(image).unwrap();
+    let result = execute(&ops, FUEL, &mut vec![0; 1 << 20], input, &mut out);
+    (result, out)
+}
+
+fn success(image: &[u8], input: &[u8]) -> Vec<u8> {
+    let (result, out) = run(image, input);
+    assert_eq!(
+        result,
+        Ok(vec![]),
+        "output prefix {:?}",
+        &out[..out.len().min(24)]
+    );
+    out
+}
+
+fn compile(src: &str) -> Vec<u8> {
+    let image = success(COMPILER, src.as_bytes());
+    image::decode(&image).unwrap();
+    image
+}
+
+fn rejected(src: &[u8], code: u8) {
+    let (status, text) = run(COMPILER, src);
+    assert_eq!(status, Err(Trap::Byte));
+    let diag = std::str::from_utf8(&text).unwrap();
+    let pos = diag
+        .strip_prefix(&format!("E{code}@"))
+        .unwrap()
+        .strip_suffix('\n')
+        .unwrap();
+    assert!(pos.parse::<usize>().unwrap() <= src.len());
+}
+
+#[test]
+fn core_rebuilds_twice() {
+    let second = success(COMPILER, SOURCE);
+    assert!(second == COMPILER);
+    assert!(success(&second, SOURCE) == COMPILER);
+}
+
+#[test]
+fn arrow_match_binds_exactly_two_arms() {
+    let prefix = "let main : u32 -> u32 = | _ -> ";
+    let bare = "match read 0 == 65 with | true -> match read 0 == 66 with | false -> write 1 | true -> write 2 | false -> write 3";
+    let grouped = "(match read 0 == 65 with | true -> (match read 0 == 66 with | false -> write 1 | true -> write 2) | false -> write 3)";
+    let program = compile(&format!("{prefix}{bare}"));
+    assert_eq!(program, compile(&format!("{prefix}{grouped}")));
+    for (input, expected) in [("AA", 1), ("AB", 2), ("C", 3)] {
+        assert_eq!(success(&program, input.as_bytes()), [expected]);
+    }
+    rejected(
+        format!("{prefix}match true with | true -> 1").as_bytes(),
+        10,
+    );
+    rejected(
+        format!("{prefix}match true with | true -> 1 | true -> 2").as_bytes(),
+        10,
+    );
+    rejected(
+        format!("{prefix}match true with | true -> 1 | false -> false").as_bytes(),
+        11,
+    );
+}
+
+#[test]
+fn calls_bindings_and_live_regions() {
+    let program = compile(
+        "
+        let main : u32 -> u32 = | _ -> (
+          let a = alloc 2;
+          let b = alloc 1;
+          let n = put (a, (1, sum 10));
+          let m = put (b, (0, 1));
+          let result = match (size a) == 2 with
+            | true -> (get (a, 1)) + (get (b, 0))
+            | false -> 0;
+          write result
+        )
+        let sum : u32 -> u32 = | n -> match n == 0 with
+          | true -> 0
+          | false -> n + (sum (n - 1))
+    ",
+    );
+    assert_eq!(success(&program, b""), [56]);
+}
+
+#[test]
+fn source_rejections_are_distinct_from_generated_traps() {
+    for (src, reason) in [
+        ("4294967296", 4),
+        ("unknown", 19),
+        ("false", 11),
+        ("(let x = 0; let x = 1; x)", 17),
+        ("1\x01", 2),
+    ] {
+        rejected(
+            format!("let main : u32 -> u32 = | _ -> {src}").as_bytes(),
+            reason,
+        );
+    }
+    for (src, trap) in [
+        ("1 / 0", Trap::DivideByZero),
+        ("get (alloc 0, 0)", Trap::Address),
+        ("put (alloc 1, (0, 256))", Trap::Byte),
+        ("get (alloc 4294967295, 0)", Trap::Address),
+    ] {
+        let program = compile(&format!("let main : u32 -> u32 = | _ -> {src}"));
+        assert_eq!(run(&program, b""), (Err(trap), vec![]));
+    }
+}
+
+#[test]
+fn compile_the_original_lyren_probes() {
+    let digit = include_str!("../c0/digit.lr");
+    let probe = compile(&format!("{digit}\n{}", include_str!("../c0/probe.lr")));
+    for n in 0..=u8::MAX {
+        assert_eq!(success(&probe, &[n]), [u8::from(n.is_ascii_digit())]);
+    }
+    assert_eq!(success(&probe, b""), [0]);
+    let decimal = compile(&format!("{digit}\n{}", include_str!("../c0/decimal.lr")));
+    assert_eq!(
+        success(&decimal, b"4294967295"),
+        b"LB0\x01\x01\xff\xff\xff\xff\0\0\0\0\0"
+    );
+    assert!(success(&decimal, b"4294967296").is_empty());
+    let pack = compile(&format!("{digit}\n{}", include_str!("../c0/pack.lr")));
+    assert_eq!(
+        success(&pack, include_bytes!("../c0/pack.words")),
+        include_bytes!("../c0/pack.b0")
+    );
+}
