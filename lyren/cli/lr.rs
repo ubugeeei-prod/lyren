@@ -64,9 +64,6 @@ fn run_vm(image: &[u8], input: &[u8], tail: bool) -> Result<Vec<u8>> {
         || Ok(bytes.next().copied().map_or(u32::MAX, u32::from)),
         |x| {
             if out.len() >= OUTPUT_LIMIT {
-                #[cfg(test)]
-                return Err(std::io::ErrorKind::Other);
-                #[cfg(not(test))]
                 return Err(1);
             }
             out.push(x);
