@@ -1035,6 +1035,7 @@ let analyze : (bytes, bool) -> u32 =
       | true -> entry_point b
       | false -> 0;
     let call = runtime b;
+    let boundary = save (b, 60068, pc b);
     let reset = save (b, 60004, 64000);
     let phase = save (b, 60056, 1);
     let functions = definitions b;
@@ -1388,4 +1389,109 @@ let entry_point : bytes -> u32 =
   )
 
 let compile_unit : bytes -> u32 =
-  | b -> analyze (b, true)
+  | b -> (
+    let count = analyze (b, true);
+    let roots = alloc 4;
+    let entry = word (b, 60024);
+    let root = save (roots, 0, word (b, entry + 16));
+    shake (b, count, roots, 1)
+  )
+
+// After all definitions type-check the input and symbol tables are free.
+// Reuse them for relocation words, live bytes and a worklist of at most
+// 8192 function starts. Every function ends in its sole Return.
+let shake_clear : (bytes, u32) -> u32 =
+  | (b, n) -> match n with
+    | 0 -> 0
+    | _ -> (
+      let cleared = put (b, 262143 + n, 0);
+      shake_clear (b, n - 1)
+    )
+
+let shake_add : (bytes, u32, u32, u32) -> u32 =
+  | (b, start, base, n) -> match true with
+    | _ when start < base -> n
+    | _ when 0 < (get (b, 262144 + start)) -> n
+    | _ -> (
+      let queued = put (b, 262144 + start, 1);
+      let entry = save (b, 327680 + (n * 4), start);
+      n + 1
+    )
+
+let shake_roots : (bytes, bytes, u32, u32, u32) -> u32 =
+  | (b, roots, left, base, n) -> match left with
+    | 0 -> n
+    | _ -> (
+      let first = word (roots, (left - 1) * 4);
+      let next = shake_add (b, first, base, n);
+      shake_roots (b, roots, left - 1, base, next)
+    )
+
+let shake_body : (bytes, u32, u32, u32) -> u32 =
+  | (b, i, base, n) -> (
+    let p = 510000 + (i * 5);
+    let live = put (b, 262144 + i, 1);
+    match get (b, p) with
+      | 15 -> n
+      | 14 -> (
+        let next = shake_add (b, word (b, p + 1), base, n);
+        shake_body (b, i + 1, base, next)
+      )
+      | _ -> shake_body (b, i + 1, base, n)
+  )
+
+let shake_visit : (bytes, u32, u32) -> u32 =
+  | (b, base, n) -> match n with
+    | 0 -> 0
+    | _ -> (
+      let first = word (b, 327680 + ((n - 1) * 4));
+      let next = shake_body (b, first, base, n - 1);
+      shake_visit (b, base, next)
+    )
+
+let shake_index : (bytes, u32, u32, u32) -> u32 =
+  | (b, i, count, dst) -> match i == count with
+    | true -> dst
+    | false -> (
+      let mapped = save (b, i * 4, dst);
+      let next = dst + (get (b, 262144 + i));
+      shake_index (b, i + 1, count, next)
+    )
+
+let shake_copy : (bytes, u32, u32, u32) -> u32 =
+  | (b, i, count, base) -> match i == count with
+    | true -> 0
+    | false -> (
+      let live = match i < base with
+        | true -> 1
+        | false -> get (b, 262144 + i);
+      let moved = match live with
+        | 0 -> 0
+        | _ -> (
+          let p = 510000 + (i * 5);
+          let op = get (b, p);
+          let arg = word (b, p + 1);
+          let control = (op - 12) < 3;
+          let value = match true with
+            | _ when arg < base -> arg
+            | _ when control -> word (b, arg * 4)
+            | _ -> arg;
+          let dst = match i < base with
+            | true -> i
+            | false -> word (b, i * 4);
+          let tag = put (b, 510000 + (dst * 5), op);
+          patch (b, dst, value)
+        );
+      shake_copy (b, i + 1, count, base)
+    )
+
+let shake : (bytes, u32, bytes, u32) -> u32 =
+  | (b, count, roots, n) -> (
+    let base = word (b, 60068);
+    let cleared = shake_clear (b, count);
+    let queued = shake_roots (b, roots, n, base, 0);
+    let marked = shake_visit (b, base, queued);
+    let size_out = shake_index (b, base, count, base);
+    let copied = shake_copy (b, 0, count, base);
+    size_out
+  )

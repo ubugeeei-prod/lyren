@@ -1,0 +1,77 @@
+// One implementation name per line, a blank line, then the whole unit.
+// The prefix is separate from the source so diagnostics keep their offsets.
+let export_names : (bytes, u32, bool) -> u32 =
+  | (names, i, first) -> (
+    let x = read 0;
+    let valid = match i < 32768 with
+      | true -> 0
+      | false -> reject (26, i);
+    let saved = match x < 128 with
+      | true -> put (names, i, x)
+      | false -> reject (26, i);
+    match x with
+      | 10 -> match first with
+        | true -> i
+        | false -> export_names (names, i + 1, true)
+      | _ when (letter x) == 37 -> reject (26, i)
+      | _ when first -> match (letter x) < 27 with
+        | true -> export_names (names, i + 1, false)
+        | false -> reject (26, i)
+      | _ -> export_names (names, i + 1, false)
+  )
+
+let export_copy : (bytes, bytes, u32) -> u32 =
+  | (b, names, n) -> match n with
+    | 0 -> 0
+    | _ -> (
+      let x = put (b, 63999 + n, get (names, n - 1));
+      export_copy (b, names, n - 1)
+    )
+
+let export_roots : (bytes, bytes, u32, u32) -> u32 =
+  | (b, roots, i, n) -> match get (b, i) with
+    | 10 -> n
+    | _ -> (
+      let id = identifier (b, i, i, 1);
+      let t = match id < 304000 with
+        | true -> reject (26, i - 64000)
+        | false -> word (b, id + 8);
+      let valid = match t with
+        | 0 -> reject (26, i - 64000)
+        | _ when 4294967293 < t -> reject (26, i - 64000)
+        | _ -> 0;
+      let bound = match n < 8192 with
+        | true -> 0
+        | false -> reject (26, i - 64000);
+      let saved = save (roots, n * 4, word (b, id + 16));
+      let next = word (b, 60028);
+      export_roots (b, roots, next + 1, n + 1)
+    )
+
+let export_table : (bytes, bytes, u32, u32) -> u32 =
+  | (b, roots, i, n) -> match i == n with
+    | true -> write 10
+    | false -> (
+      let old = word (roots, i * 4);
+      let row = print_num (word (b, old * 4));
+      let lf = write 10;
+      export_table (b, roots, i + 1, n)
+    )
+
+let main : u32 -> u32 =
+  | _ -> (
+    let names = alloc 32768;
+    let length = export_names (names, 0, true);
+    let b = alloc 900000;
+    let count = analyze (b, false);
+    let copied = export_copy (b, names, length + 1);
+    let roots = alloc 32768;
+    let n = export_roots (b, roots, 64000, 0);
+    let base = word (b, 60068);
+    let stub = 510000 + ((base - 3) * 5);
+    let drop_arg = put (b, stub, 2);
+    let halt = put (b, stub + 5, 0);
+    let size_out = shake (b, count, roots, n);
+    let table = export_table (b, roots, 0, n);
+    flush (b, 509996, 510000 + (size_out * 5))
+  )
