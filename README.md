@@ -63,8 +63,8 @@ The [native replay](tests/compiler/native/) starts with the fixed Linux lowerer.
 Build the native workspace driver on Linux x86-64 in a trusted checkout
 with Bash, procfs and GNU coreutils. Keep the private `workspace-tools`
 directory beside the `lr` symlink. The commands through `cmp` need no Rust
-or Node.js. This driver supports repository tasks and local builds.
-External tools and editor transport still use the distributed CLI.
+or Node.js. This driver supports repository tasks, local builds,
+[pinned tools](lyren/cli/native/tools/) and [editor sessions](lyren/lsp/native/).
 
 ```bash
 work=$(mktemp -d)
