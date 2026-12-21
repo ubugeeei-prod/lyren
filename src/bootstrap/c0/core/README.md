@@ -94,3 +94,14 @@ Dispatch S0 differential replay with a starting seed for 8,192 pairs on
 32 cores. A failing seed replays unchanged with a single worker.
 
 See the [C0 calling convention](calling-convention.md) for argument order, layouts, tail calls and frame limits.
+
+## Checking a fragment
+
+Build the checker by concatenating compiler.lr and check_entry.lr in that
+order, then passing the combined source to compiler.b0. It accepts one or
+more complete declarations, including forward references, without requiring
+an entry point. It performs the same name resolution, type checks and layout
+checks as executable mode, but never emits an image or runs user code. An
+accepted input produces no output. The same error protocol applies.
+An extra closing parenthesis is diagnosed during delimiter scanning (E10)
+before expression parsing. Nesting over 64 parentheses reports E20.

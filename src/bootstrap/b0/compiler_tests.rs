@@ -417,3 +417,48 @@ fn shared_bytes_survive_scope_and_only_accesses_are_checked() {
     );
     assert_eq!(success(&program, b""), b"B");
 }
+
+#[test]
+fn fragments_check_without_executing_an_entry_point() {
+    let checker = compile(concat!(
+        include_str!("../c0/core/compiler.lr"),
+        "\n",
+        include_str!("../c0/core/check_entry.lr"),
+    ));
+    for valid in [
+        include_str!("../c0/digit.lr"),
+        "let uncalled : u32 -> u32 = | _ -> 1 / 0",
+        "let main : u32 -> u32 = | _ -> write 65",
+        "let only := (\n  | tag\n)",
+    ] {
+        assert!(success(&checker, valid.as_bytes()).is_empty());
+    }
+    rejected(include_bytes!("../c0/digit.lr"), 22);
+    for (bad, reason) in [
+        ("", 10),
+        ("let f : u32 -> u32 = | _ -> false", 11),
+        ("let f : u32 -> u32 = | _ -> unknown", 19),
+        ("let opt := (\n  | none\n) extra", 10),
+        ("let f : u32 -> u32 = | _ -> (1", 10),
+    ] {
+        let (result, text) = run(&checker, bad.as_bytes());
+        assert_eq!(result, Err(Trap::Byte));
+        assert!(
+            text.starts_with(format!("E{reason}@").as_bytes()),
+            "{bad}: {text:?}"
+        );
+    }
+}
+
+#[test]
+fn diagnostics_use_source_byte_offsets_even_at_eof() {
+    for (src, expected) in [
+        ("let main : u32 -> u32 = | _ -> ", "E21@31\n"),
+        ("//\r\nlet main : u32 -> u32 = | _ -> 4294967296", "E4@44\n"),
+        ("let main : u32 -> u32 = | _ -> 0)", "E10@33\n"),
+    ] {
+        let (result, text) = run(COMPILER, src.as_bytes());
+        assert_eq!(result, Err(Trap::Byte));
+        assert_eq!(text, expected.as_bytes(), "{src}");
+    }
+}
