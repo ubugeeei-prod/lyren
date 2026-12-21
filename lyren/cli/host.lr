@@ -58,22 +58,11 @@ let out : u32 -> u32 =
 let log : u32 -> u32 =
   | h -> host (4, h, 0, 0)
 
-let fail : bytes -> u32 =
-  | s -> fatal (0, 0, literal s)
-
-let ensure : (bool, bytes) -> u32 =
-  | (ok, s) -> match ok with
-    | true -> 0
-    | false -> fail s
-
 let cat : (u32, u32, u32) -> u32 =
   | (a, b, c) -> host (5, a, b, c)
 
 let append : (u32, u32) -> u32 =
   | (a, b) -> cat (a, b, 0)
-
-let eval : (u32, u32) -> u32 =
-  | (program, input) -> host (6, program, input, 0)
 
 let file : u32 -> u32 =
   | path -> host (7, path, 0, 0)
@@ -84,28 +73,11 @@ let optional : u32 -> u32 =
 let save : (u32, u32) -> u32 =
   | (path, data) -> host (8, path, data, 0)
 
-let cwd : u32 -> u32 =
-  | _ -> host (9, 0, 0, 0)
-
 let slice : (u32, u32, u32) -> u32 =
   | (h, from, end) -> host (11, h, from, end)
 
 let join : (u32, u32) -> u32 =
   | (dir, path) -> host (13, dir, path, 0)
-
-let digest : (u32, u32, u32) -> u32 =
-  | (a, b, c) -> host (14, a, b, c)
-
-let tool : bytes -> u32 =
-  | unit -> host (17, literal unit, 0, 0)
-
-let execute : (bytes, u32) -> u32 =
-  | (unit, input) -> (
-    let image = tool unit;
-    let result = eval (image, input);
-    let released = free image;
-    result
-  )
 
 let same : (u32, u32) -> bool =
   | (a, b) -> (host (19, a, b, 0)) == 1
@@ -116,66 +88,17 @@ let is : (u32, bytes) -> bool =
 let length : u32 -> u32 =
   | h -> host (20, h, 0, 0)
 
-let free : u32 -> u32 =
-  | h -> host (21, h, 0, 0)
-
 let basename : u32 -> u32 =
   | h -> host (23, h, 0, 0)
 
 let lf : u32 -> u32 =
   | _ -> literal (bytes "\n")
 
-let stop : (bytes, u32) -> u32 =
-  | (b, i) -> match get (b, i) with
-    | 0 -> i
-    | 9 -> i
-    | 10 -> i
-    | _ -> stop (b, i + 1)
-
 let line_end : (bytes, u32) -> u32 =
   | (b, i) -> match get (b, i) with
     | 0 -> i
     | 10 -> i
     | _ -> line_end (b, i + 1)
-
-let column : (bytes, u32, u32) -> u32 =
-  | (b, h, i) -> slice (h, i, stop (b, i))
-
-let name_chars : (bytes, u32) -> bool =
-  | (b, i) -> (
-    let x = get (b, i);
-    match x with
-      | 0 -> (i + 1) == (size b)
-      | 95 -> name_chars (b, i + 1)
-      | _ when (x - 97) < 26 -> name_chars (b, i + 1)
-      | _ when (x - 48) < 10 -> name_chars (b, i + 1)
-      | _ -> false
-  )
-
-let name : u32 -> u32 =
-  | h -> (
-    let nonempty = ensure (0 < (length h), bytes "empty name\n");
-    let valid = ensure (name_chars (buffer h, 0), bytes "invalid name\n");
-    h
-  )
-
-// The host returns failed operations as handles with the high bit set.
-// Convert failures here so the CLI owns the output mode and exit status.
-let host : (u32, u32, u32, u32) -> u32 =
-  | (op, a, b, c) -> (
-    let result = exchange (op, a, b, c);
-    match result < 2147483648 with
-      | true -> result
-      | false -> fatal (0, 0, result - 2147483648)
-  )
-
-let finish_error : u32 -> u32 =
-  | _ -> (let reported = host (25, 0, 0, 0); write 256)
-
-let clipped : (u32, u32) -> u32 =
-  | (h, n) -> match n < (length h) with
-    | true -> slice (h, 0, n)
-    | false -> h
 
 let load_word : (bytes, u32) -> u32 =
   | (b, i) -> (
@@ -192,51 +115,19 @@ let store_word : (bytes, u32, u32) -> u32 =
     put (b, i + 3, n / 16777216)
   )
 
-let packet : u32 -> u32 =
-  | h -> (
-    let header = alloc 4;
-    let saved = store_word (header, 0, length h);
-    append (literal header, h)
-  )
+// Each local input is identified by its relative path, byte length and
+// two wrapping polynomial checksums. Stream bytes through the host so
+// freezing a large workspace does not retain source data in the CLI.
+let package_stamp : (u32, u32, u32) -> u32 =
+  | (left, a, b) -> match left with
+    | 0 -> cat (digits a, literal (bytes "."), digits b)
+    | _ -> (
+      let x = read 0;
+      package_stamp (left - 1, (a * 257) + x, (b * 65599) + x)
+    )
 
-let diagnostic : (u32, u32, u32) -> u32 =
-  | (path, source, detail) -> (
-    let mode = match ai 0 with
-      | true -> literal (bytes "J")
-      | false -> literal (bytes "H");
-    let text = packet (clipped (source, 65536));
-    let limit = boundary (detail, 32768);
-    let body = cat (packet path, text, packet (clipped (detail, limit)));
-    let report = execute (bytes "diagnostics", append (mode, body));
-    log report
-  )
+let stamp_data : u32 -> u32 =
+  | src -> package_stamp (host (1, src, 0, 0), 1, 1)
 
-let fatal : (u32, u32, u32) -> u32 =
-  | (path, source, detail) -> (
-    let shown = diagnostic (path, source, detail);
-    finish_error 0
-  )
-
-let invoke : (bytes, u32, u32, u32) -> u32 =
-  | (unit, input, path, source) -> (
-    let image = tool unit;
-    let result = exchange (6, image, input, 0);
-    match result < 2147483648 with
-      | true -> (let released = free image; result)
-      | false -> fatal (path, source, result - 2147483648)
-  )
-
-let analyze : (bytes, u32, u32) -> u32 =
-  | (unit, path, source) -> invoke (unit, source, path, source)
-
-let lint_status : u32 -> u32 =
-  | errors -> match errors with
-    | 0 -> 0
-    | _ -> finish_error 0
-
-// When clipping an exceptionally long host error, keep valid UTF-8.
-let boundary : (u32, u32) -> u32 =
-  | (h, n) -> match n with
-    | 0 -> 0
-    | _ when ((host (22, h, n, 0)) - 128) < 64 -> boundary (h, n - 1)
-    | _ -> n
+let main : u32 -> u32 =
+  | _ -> cli_main 0

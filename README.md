@@ -67,7 +67,7 @@ n=lyren/compiler/backends/native c=lyren/bootstrap/c0/core seed=lyren/bootstrap/
 cat "$c/compiler.lr" "$n/process_entry.lr" | "$work/c0" | "$seed" > "$work/bind"
 cat "$n"/{linux_x64,linux_process}.lr | "$work/c0" | "$seed" > "$work/link"
 chmod 700 "$work/bind" "$work/link"
-cat "$n"/{process,host_process,report_process}.lr .x/{native_host,resources}.lr | "$work/bind" | "$work/link" > "$work/probes"
+cat "$n"/{process,host_process,report_process}.lr lyren/cli/native/records.lr .x/{native_host,resources}.lr | "$work/bind" | "$work/link" > "$work/probes"
 chmod 700 "$work/probes"
 "$work/probes" check
 "$work/probes" replay

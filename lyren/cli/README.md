@@ -486,7 +486,7 @@ packed lr path and a fresh private directory.
 
 ~~~bash
 cat "$n"/{linux_x64,lower_entry}.lr | "$work/c0" | "$seed" > "$work/lower"
-cat "$n"/{process,host_process,report_process}.lr .x/native_host.lr lyren/cli/tests/{linker,check}.lr .x/wasi_tests.lr | "$work/bind" | "$work/link" > "$work/wasi"
+cat "$n"/{process,host_process,report_process}.lr lyren/cli/native/records.lr .x/native_host.lr lyren/cli/tests/{linker,check}.lr .x/wasi_tests.lr | "$work/bind" | "$work/link" > "$work/wasi"
 chmod 700 "$work/lower" "$work/wasi"
 "$work/wasi" /tmp/lr "$(mktemp -d)" --linker-only
 ~~~
