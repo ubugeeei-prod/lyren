@@ -1,3 +1,4 @@
+// lint: width=88
 let load32 :=
   | (b : bytes, p : u32) : u32 -> (
     let lo := (get (b, p)) + ((get (b, p + 1)) * 256);
@@ -33,19 +34,21 @@ let report_error :=
     write 256
   )
 
-// Keep the first error in the invocation, so editors can publish it and
-// continue the session. Clear lookahead and unwind through the null record.
-// Its fields must stay zero even when a caller projects a failed result.
+// Tokens, depth and diagnostic codes fit in one byte. Keep their word
+// offsets so the editor and standalone filters can read the same header.
 let failed :=
-  | (b : bytes) : bool -> 0 < (load32 (b, 28))
+  | (b : bytes) : bool -> 0 < (get (b, 28))
 
+// Preserve the first error and clear lookahead. Failed projections
+// unwind through the null record, whose fields must stay zero.
 let reject :=
   | (b : bytes, reason : u32, pos : u32) : u32 -> match failed b with
     | true -> 0
     | false -> (
-      let code := store32 (b, 28, reason);
-      let offset := store32 (b, 32, pos);
-      store32 (b, 4, 0)
+      let _ := put (b, 28, reason);
+      let _ := store32 (b, 32, pos);
+      let _ := put (b, 4, 0);
+      0
     )
 
 // One invocation arena. Word zero is the null tag. Registers hold the
@@ -76,25 +79,29 @@ let validate_source :=
     | _ -> reject (b, 30, i)
 
 let token :=
-  | (b : bytes) : u32 -> load32 (b, 4)
+  | (b : bytes) : u32 -> get (b, 4)
 
 let here :=
   | (b : bytes) : u32 -> load32 (b, 8)
 
 let enter :=
   | (b : bytes) : u32 -> (
-    let depth := load32 (b, 24);
+    let depth := get (b, 24);
     match depth < 40 with
-      | true -> store32 (b, 24, depth + 1)
+      | true  -> (
+        let next := depth + 1;
+        let _ := put (b, 24, next);
+        next
+      )
       | false -> reject (b, 39, here b)
   )
 
 let leave :=
   | (b : bytes, result : u32) : u32 -> (
     match failed b with
-      | true -> 0
+      | true  -> 0
       | false -> (
-        let depth := store32 (b, 24, (load32 (b, 24)) - 1);
+        let _ := put (b, 24, (get (b, 24)) - 1);
         result
       )
   )
@@ -304,8 +311,11 @@ let advance :=
     let end := store32 (b, 12, start + 1);
     let kind := scan (b, start, source (b, start));
     match failed b with
-      | true -> 0
-      | false -> store32 (b, 4, kind)
+      | true  -> 0
+      | false -> (
+        let _ := put (b, 4, kind);
+        kind
+      )
   )
 
 let expect :=
@@ -376,11 +386,18 @@ let atom :=
     leave (b, result)
   )
 
+let starts_atom :=
+  | 40   -> true
+  | kind -> (kind - 1) < 9
+
 let application :=
-  | (b : bytes, head : u32) : u32 -> match token b with
-    | 40 -> application (b, node (b, 10, at_pos (b, head), head, atom b, 0))
-    | _ when ((token b) - 1) < 9 -> application (b, node (b, 10, at_pos (b, head), head, atom b, 0))
-    | _ -> head
+  | (b : bytes, head : u32) : u32 -> match starts_atom (token b) with
+    | false -> head
+    | true  -> (
+      let arg := atom b;
+      let applied_term := node (b, 10, at_pos (b, head), head, arg, 0);
+      application (b, applied_term)
+    )
 
 let arrow_allowed :=
   | (b : bytes, allowed : bool) : bool -> match allowed with
@@ -436,12 +453,13 @@ let group :=
   )
 
 let bind_group :=
-  | (b : bytes, kind : u32, names : u32, domain : u32, tail : u32) : u32 -> match names with
-    | 0 -> tail
-    | _ -> (
-      let binder := node (b, kind, at_pos (b, names), first (b, names), domain, tail);
-      bind_group (b, kind, second (b, names), domain, binder)
-    )
+  | (b : bytes, kind : u32, names : u32, domain : u32, tail : u32) : u32 ->
+    match names with
+      | 0 -> tail
+      | _ -> (
+        let binder := node (b, kind, at_pos (b, names), first (b, names), domain, tail);
+        bind_group (b, kind, second (b, names), domain, binder)
+      )
 
 // 11 = Pi, 12 = clause, 13 = result ascription.
 let more_groups :=
