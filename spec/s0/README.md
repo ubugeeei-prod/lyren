@@ -18,13 +18,14 @@ unit    = decl+
 decl    = "let" name ":=" "(" ("|" name [type])+ ")"
         | "let" name ":=" ("true" | "false" | decimal | name | "u32" | "bytes" | "bool")
         | "let" name ":=" "new" type
-        | "let" name ":=" "|" "(" pat ":" type ("," pat ":" type)* ")" [":" type] "->" body
+        | "let" name ":=" "|" group+ [":" type] "->" body
         | "let" name ":" type "->" type "=" "|" pat "->" body
+group   = "(" pat ":" type ("," pat ":" type)* ")" | "(" name name+ ":" type ")"
 type    = "u32" | "bool" | "bytes" | name | "(" type ("," type)+ ")"
 pat     = "_" | name | wrapper pat | "(" pat ("," pat)+ ")"
 wrapper = name
 body    = expr | "match" expr "with" arm+
-expr    = atom | name atom | atom op atom
+expr    = atom | name atom+ | atom op atom
         | "(" ("let" pat [":" type] ("=" | ":=") body ";")+ body ")"
         | "(" "match" expr "with" arm+ ")"
 atom    = "bytes" quoted | decimal | "true" | "false" | name
@@ -34,7 +35,7 @@ arm     = "|" (decimal | "_") ["when" expr] "->" body
 op      = "+" | "-" | "*" | "/" | "%" | "<" | "=="
 ```
 
-One argument per call. Use products for multiple inputs. Parenthesize nested
+Each application supplies one argument. A product is one argument. Parenthesize nested
 operations explicitly. Resolve explicit signatures first, allowing recursion.
 Types are nominal and constructors are globally unique. Constructors without
 payloads are values, others take one argument. Bind each local once in its
@@ -186,7 +187,7 @@ let main :=
   )
 ~~~
 
-This program writes B. Each clause has one typed input. Comma-separated
+This program writes B. Each clause has one or more input groups. Comma-separated
 annotations form one product input. The compiler infers the result from
 the body and exposes it to later definitions. Calling a function before
 its result is available reports E28. Keep an explicit signature for
@@ -237,3 +238,28 @@ Every branch must agree. This check performs no conversion. The compiler
 collects annotated results before checking bodies, so the same spelling
 supports forward calls and mutual recursion. Omit the annotation when the
 body determines the result before its first use.
+
+### Currying and products
+
+~~~lr
+let add :=
+  | (x y : u32) : u32 -> x + y
+
+let main :=
+  | (_ : u32) -> (
+    let inc := add 1;
+    write (inc 64)
+  )
+~~~
+
+The grouped names mean the same as `(x : u32) (y : u32)`.
+The type of add is `u32 -> u32 -> u32` and inc has type `u32 -> u32`.
+In contrast, `(x : u32, y : u32)` accepts one product, as in `add (1, 64)`.
+No automatic packing changes one form into the other.
+
+S0 accepts direct calls and partially applied prefixes held in a local
+binding. It evaluates the supplied arguments once, left to right, and
+keeps them in the frame. A later application can bind another prefix.
+A fully applied call needs no intermediate closure. Returning a prefix,
+storing it in a data structure or passing it as an argument is outside
+this executable subset.

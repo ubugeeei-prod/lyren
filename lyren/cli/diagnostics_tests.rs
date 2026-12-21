@@ -303,7 +303,7 @@ fn program_output_and_help_stay_on_stdout() {
     assert_eq!(out, [255]);
     let (failed, out, msg) = replay(&["--ai", "check", "--help"], b"", b"");
     assert!(!failed && msg.is_empty());
-    assert!(out.starts_with(br#"{"usage":"lr check FILE""#));
+    assert!(out.starts_with(br#"{"usage":"lr check [--dependent] FILE""#));
     let (failed, out, msg) = replay(&["--ai", "check"], b"", b"");
     assert!(failed && out.is_empty());
     assert_eq!(msg.lines().count(), 1);
@@ -344,5 +344,79 @@ fn tools_are_explicit_workspace_pins_and_stay_out_of_the_package_graph() {
         let bad = src.replace("s0_6", invalid);
         let error = run(pins, bad.as_bytes()).unwrap_err().to_string();
         assert!(error.contains("C5@"), "{error} for {bad}");
+    }
+}
+
+#[test]
+fn dependent_checker_requires_exactly_one_input() {
+    for args in [
+        &["--ai", "check", "--dependent"][..],
+        &["--ai", "check", "--dependent", "a.lr", "b.lr"],
+    ] {
+        let (failed, out, msg) = replay(args, b"", b"");
+        assert!(failed && out.is_empty());
+        assert!(msg.contains(r#""code":"CLI""#), "{msg}");
+        assert_eq!(msg.lines().count(), 1);
+    }
+}
+
+#[test]
+fn dependent_check_preserves_binders_across_partial_applications() {
+    for source in [
+        include_str!("../../tests/dependent/identity.lr"),
+        include_str!("../../tests/dependent/family.lr"),
+        include_str!("../../tests/dependent/levels.lr"),
+        include_str!("../../tests/dependent/substitution.lr"),
+    ] {
+        let (failed, out, msg) = replay(
+            &["check", "--dependent", "family.lr"],
+            source.as_bytes(),
+            b"",
+        );
+        assert!(
+            !failed && out.is_empty() && msg.is_empty(),
+            "{source}\n{msg}"
+        );
+    }
+}
+
+#[test]
+fn dependent_check_rejects_mismatches_in_both_output_modes() {
+    for source in [
+        "let bad := | (u : level) : type u -> type u",
+        "let n : u32 := 4294967296",
+        "let x : type 18446744073709551616 := type 18446744073709551616",
+        "let dup := | (a a : type 0) -> a",
+        "let f := | (u v : level) (a : type u) : type v -> a",
+        "let f := | (p : u32 -> type 0) (x : p 0) : p 1 -> x",
+        "let x : type 0 := forall (a : type 0) -> a -> a",
+        "let x := | (u : level) -> u",
+        "let f := | (a : true) -> a",
+        "let bad := | (x : u32",
+        "let bad := | (x : u32) (u : level) -> x",
+        "let bad := | (a : type 0) (x : a) : bool -> x",
+        "let bad := | (x : undeclared) -> x",
+        "let bad := | (x : u32) -> x true",
+        "let id := | (a : type 0) (x : a) -> x\nlet bad := id u32 true",
+        "let id := | (a : type 0) (x : a) -> x\nlet bad := id (type 0)",
+        "let family := | (a b : type 0) -> a -> b\nlet bad := family bool 1",
+    ] {
+        let (failed, out, msg) =
+            replay(&["check", "--dependent", "fail.lr"], source.as_bytes(), b"");
+        assert!(
+            failed && out.is_empty() && msg.contains("fail.lr:"),
+            "{source}\n{msg}"
+        );
+        let (failed, out, msg) = replay(
+            &["--ai", "check", "--dependent", "fail.lr"],
+            source.as_bytes(),
+            b"",
+        );
+        assert!(failed && out.is_empty(), "{source}\n{msg}");
+        assert_eq!(msg.lines().count(), 1);
+        assert!(
+            msg.contains(r#""code":"E3"#) && msg.contains(r#""path":"fail.lr""#),
+            "{msg}"
+        );
     }
 }

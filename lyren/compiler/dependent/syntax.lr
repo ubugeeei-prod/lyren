@@ -1,0 +1,431 @@
+let word :=
+  | (b : bytes, p : u32) : u32 -> (
+    let lo := (get (b, p)) + ((get (b, p + 1)) * 256);
+    let hi := (get (b, p + 2)) + ((get (b, p + 3)) * 256);
+    lo + (hi * 65536)
+  )
+
+let save :=
+  | (b : bytes, p : u32, n : u32) : u32 -> (
+    let a := put (b, p, n % 256);
+    let c := put (b, p + 1, (n / 256) % 256);
+    let d := put (b, p + 2, (n / 65536) % 256);
+    let e := put (b, p + 3, n / 16777216);
+    n
+  )
+
+// Write one diagnostic before stopping via the B0 byte trap.
+let print_num :=
+  | (n : u32) : u32 -> (
+    let prefix := match n < 10 with
+      | true -> 0
+      | false -> print_num (n / 10);
+    write (48 + (n % 10))
+  )
+
+let reject :=
+  | (reason : u32, pos : u32) : u32 -> (
+    let mark := write 69;
+    let code := print_num reason;
+    let sep := write 64;
+    let offset := print_num pos;
+    let lf := write 10;
+    write 256
+  )
+
+// One invocation arena. Word zero is the null tag. Registers hold the
+// lookahead kind, start, end, decimal value, allocation cursor and depth.
+// Source starts at 64, with a zero sentinel. All positions are byte offsets.
+let source :=
+  | (b : bytes, i : u32) : u32 -> get (b, 64 + i)
+
+let ingest :=
+  | (b : bytes, i : u32) : u32 -> (
+    let c := read 0;
+    match c with
+      | 4294967295 -> put (b, 64 + i, 0)
+      | 0 -> reject (30, i)
+      | _ when 127 < c -> reject (30, i)
+      | _ when 65535 == i -> reject (39, i)
+      | _ -> (
+        let saved := put (b, 64 + i, c);
+        ingest (b, i + 1)
+      )
+  )
+
+let token :=
+  | (b : bytes) : u32 -> word (b, 4)
+
+let here :=
+  | (b : bytes) : u32 -> word (b, 8)
+
+let enter :=
+  | (b : bytes) : u32 -> (
+    let depth := word (b, 24);
+    match depth < 40 with
+      | true -> save (b, 24, depth + 1)
+      | false -> reject (39, here b)
+  )
+
+let leave :=
+  | (b : bytes, result : u32) : u32 -> (
+    let depth := save (b, 24, (word (b, 24)) - 1);
+    result
+  )
+
+// Uniform immutable records with a tag, position and up to three fields.
+let node :=
+  | (b : bytes, kind : u32, pos : u32, x : u32, y : u32, z : u32) : u32 -> (
+    let p := word (b, 20);
+    let next := match (size b) < (p + 20) with
+      | true -> reject (39, here b)
+      | false -> save (b, 20, p + 20);
+    let tag := save (b, p, kind);
+    let at := save (b, p + 4, pos);
+    let field_x := save (b, p + 8, x);
+    let field_y := save (b, p + 12, y);
+    let field_z := save (b, p + 16, z);
+    p
+  )
+
+let at_pos :=
+  | (b : bytes, p : u32) : u32 -> word (b, p + 4)
+
+let first :=
+  | (b : bytes, p : u32) : u32 -> word (b, p + 8)
+
+let second :=
+  | (b : bytes, p : u32) : u32 -> word (b, p + 12)
+
+let third :=
+  | (b : bytes, p : u32) : u32 -> word (b, p + 16)
+
+let comment :=
+  | (b : bytes, i : u32) : u32 -> match source (b, i) with
+    | 0 -> i
+    | 10 -> i + 1
+    | _ -> comment (b, i + 1)
+
+let skip :=
+  | (b : bytes, i : u32) : u32 -> match source (b, i) with
+    | 9 -> skip (b, i + 1)
+    | 10 -> skip (b, i + 1)
+    | 13 -> skip (b, i + 1)
+    | 32 -> skip (b, i + 1)
+    | 47 -> match source (b, i + 1) with
+      | 47 -> skip (b, comment (b, i + 2))
+      | _ -> reject (30, i)
+    | _ -> i
+
+let letter :=
+  | (c : u32) : u32 -> match true with
+    | _ when (c - 97) < 26 -> c - 96
+    | _ when (c - 48) < 10 -> c - 21
+    | _ when c == 95 -> 0
+    | _ -> 37
+
+// Base 37 with leading 1. Match the six-letter keyword separately.
+// Other names retain their spans and compare by spelling.
+let keyword :=
+  | (n : u32, h : u32) : u32 -> match n with
+    | 6 -> match h with
+      | 3010816145 -> 21
+      | _ -> 1
+    | _ when 6 < n -> 1
+    | _ -> match h with
+      | 2922043 -> 3
+      | 92117469 -> 4
+      | 80541 -> 5
+      | 1996569 -> 6
+      | 2912645 -> 7
+      | 80656712 -> 8
+      | 2865431 -> 9
+      | 67286 -> 20
+      | 37 -> 24
+      | _ -> 1
+
+let identifier :=
+  | (b : bytes, i : u32, h : u32) : u32 -> (
+    let v := letter (source (b, i));
+    match v with
+      | 37 -> (
+        let end := save (b, 12, i);
+        keyword (i - (here b), h)
+      )
+      | _ -> identifier (b, i + 1, (h * 37) + v)
+  )
+
+// Natural offsets use base 10^9. Small offsets are immediate. Larger
+// offsets point to a low limb and a nonzero high part in the syntax arena.
+// No individual sum can exceed 1,999,999,999, including a carry.
+let limb :=
+  | (b : bytes, low : u32, high : u32) : u32 -> match high with
+    | 0 -> low
+    | _ -> 1000000000 + (node (b, 26, 0, low, high, 0))
+
+let split_nat :=
+  | (b : bytes, n : u32) : (u32, u32) -> match n < 1000000000 with
+    | true -> (n, 0)
+    | false -> (
+      let address := n - 1000000000;
+      (first (b, address), second (b, address))
+    )
+
+// Consume groups from the most significant end. The first group can be
+// short. All subsequent groups have exactly nine decimal digits.
+let read_nat :=
+  | (b : bytes, i : u32, end : u32, low : u32, high : u32) : u32 -> (
+    let value := (low * 10) + ((source (b, i)) - 48);
+    let left := end - (i + 1);
+    match left with
+      | 0 -> limb (b, value, high)
+      | _ when (left % 9) == 0 -> read_nat (b, i + 1, end, 0, limb (b, value, high))
+      | _ -> read_nat (b, i + 1, end, value, high)
+  )
+
+// The most significant differing limb decides the order.
+let compare_nat :=
+  | (b : bytes, x : u32, y : u32, order : u32) : u32 -> match x == y with
+    | true -> order
+    | false -> (
+      let (a, xs) := split_nat (b, x);
+      let (c, ys) := split_nat (b, y);
+      let next := match true with
+        | _ when a == c -> order
+        | _ when a < c -> 1
+        | _ -> 2;
+      compare_nat (b, xs, ys, next)
+    )
+
+// Reverse the private list of new limbs. Never change shared offsets.
+let finish_nat :=
+  | (b : bytes, pending : u32, high : u32) : u32 -> match pending with
+    | 0 -> high
+    | _ -> (
+      let next := second (b, pending);
+      let link := save (b, pending + 12, high);
+      finish_nat (b, next, 1000000000 + pending)
+    )
+
+let add_nat :=
+  | (b : bytes, x : u32, y : u32, carry : u32, pending : u32) : u32 -> (
+    let (a, xs) := split_nat (b, x);
+    let (c, ys) := split_nat (b, y);
+    let sum := (a + c) + carry;
+    let next := sum / 1000000000;
+    match (xs + ys) + next with
+      | 0 -> finish_nat (b, pending, sum)
+      | _ -> (
+        let cell := node (b, 26, 0, sum % 1000000000, pending, 0);
+        add_nat (b, xs, ys, next, cell)
+      )
+  )
+
+let fits_word :=
+  | (b : bytes, n : u32) : bool -> (
+    let (low, high) := split_nat (b, n);
+    match high with
+      | 4 -> low < 294967296
+      | _ -> high < 4
+  )
+
+let decimal :=
+  | (b : bytes, start : u32, i : u32) : u32 -> match ((source (b, i)) - 48) < 10 with
+    | true -> decimal (b, start, i + 1)
+    | false -> (
+      let end := save (b, 12, i);
+      let value := save (b, 16, read_nat (b, start, i, 0, 0));
+      2
+    )
+
+// Punctuation uses ASCII except := (22) and -> (23).
+let scan :=
+  | (b : bytes, i : u32, c : u32) : u32 -> match c with
+    | 0 -> 0
+    | 40 -> c
+    | 41 -> c
+    | 43 -> c
+    | 58 -> match source (b, i + 1) with
+      | 61 -> (let end := save (b, 12, i + 2); 22)
+      | _ -> c
+    | 45 -> match source (b, i + 1) with
+      | 62 -> (let end := save (b, 12, i + 2); 23)
+      | _ -> reject (30, i)
+    | 61 -> c
+    | 124 -> c
+    | _ when (c - 48) < 10 -> decimal (b, i, i)
+    | _ when (letter c) < 37 -> identifier (b, i, 1)
+    | _ -> reject (30, i)
+
+let advance :=
+  | (b : bytes) : u32 -> (
+    let start := save (b, 8, skip (b, word (b, 12)));
+    let end := save (b, 12, start + 1);
+    save (b, 4, scan (b, start, source (b, start)))
+  )
+
+let expect :=
+  | (b : bytes, kind : u32) : u32 -> match (token b) == kind with
+    | true -> advance b
+    | false -> reject (31, here b)
+
+let name :=
+  | (b : bytes) : u32 -> (
+    let start := here b;
+    let length := (word (b, 12)) - start;
+    let next := expect (b, 1);
+    node (b, 1, start, length, 0, 0)
+  )
+
+let same_bytes :=
+  | (b : bytes, i : u32, j : u32, n : u32) : bool -> match n with
+    | 0 -> true
+    | _ when (source (b, i)) == (source (b, j)) -> same_bytes (b, i + 1, j + 1, n - 1)
+    | _ -> false
+
+let same_name :=
+  | (b : bytes, x : u32, y : u32) : bool -> (
+    let n := first (b, x);
+    match n == (first (b, y)) with
+      | true -> same_bytes (b, at_pos (b, x), at_pos (b, y), n)
+      | false -> false
+  )
+
+// Token and leaf tags 1..9 are name, numeral, type, level, u32, bool,
+// true, false and successor. Application (10) associates left.
+// Parentheses delimit a full expression even inside a result annotation.
+let atom :=
+  | (b : bytes) : u32 -> (
+    let start := here b;
+    let kind := token b;
+    let depth := enter b;
+    let result := match kind with
+      | 1 -> name b
+      | 2 -> (
+        let n := word (b, 16);
+        let next := advance b;
+        node (b, 2, start, n, 0, 0)
+      )
+      | 3 -> (
+        let next := advance b;
+        node (b, 3, start, atom b, 0, 0)
+      )
+      | 9 -> (
+        let next := advance b;
+        node (b, 9, start, atom b, 1, 0)
+      )
+      | 40 -> (
+        let next := advance b;
+        let value := expression (b, true);
+        let close := expect (b, 41);
+        value
+      )
+      | _ when (kind - 4) < 5 -> (
+        let next := advance b;
+        node (b, kind, start, 0, 0, 0)
+      )
+      | _ -> reject (31, start);
+    leave (b, result)
+  )
+
+let application :=
+  | (b : bytes, head : u32) : u32 -> match token b with
+    | 40 -> application (b, node (b, 10, at_pos (b, head), head, atom b, 0))
+    | _ when ((token b) - 1) < 9 -> application (b, node (b, 10, at_pos (b, head), head, atom b, 0))
+    | _ -> head
+
+let arrow_allowed :=
+  | (b : bytes, allowed : bool) : bool -> match allowed with
+    | true -> (token b) == 23
+    | false -> false
+
+let expression :=
+  | (b : bytes, arrows : bool) : u32 -> (
+    let depth := enter b;
+    let result := match token b with
+      | 21 -> (
+        let start := here b;
+        let next := advance b;
+        let open := expect (b, 40);
+        let pi := group (b, 11, arrows, 0);
+        node (b, 11, start, first (b, pi), second (b, pi), third (b, pi))
+      )
+      | _ -> (
+        let head := application (b, atom b);
+        match token b with
+          | 43 -> (
+            let next := advance b;
+            let amount := word (b, 16);
+            let end := expect (b, 2);
+            node (b, 9, at_pos (b, head), head, amount, 0)
+          )
+          | _ when arrow_allowed (b, arrows) -> (
+            let next := advance b;
+            node (b, 11, at_pos (b, head), 0, head, expression (b, true))
+          )
+          | _ -> head
+      );
+    leave (b, result)
+  )
+
+// Collect a group in reverse order. Every binder shares the same domain
+// syntax node so the checker can elaborate it once in the outer scope.
+let group :=
+  | (b : bytes, kind : u32, arrows : bool, names : u32) : u32 -> (
+    let id := name b;
+    let chain := node (b, 14, at_pos (b, id), id, names, 0);
+    match token b with
+      | 1 -> group (b, kind, arrows, chain)
+      | _ -> (
+        let colon := expect (b, 58);
+        let domain := expression (b, true);
+        let close := expect (b, 41);
+        let tail := more_groups (b, kind, arrows);
+        bind_group (b, kind, chain, domain, tail)
+      )
+  )
+
+let bind_group :=
+  | (b : bytes, kind : u32, names : u32, domain : u32, tail : u32) : u32 -> match names with
+    | 0 -> tail
+    | _ -> (
+      let binder := node (b, kind, at_pos (b, names), first (b, names), domain, tail);
+      bind_group (b, kind, second (b, names), domain, binder)
+    )
+
+// 11 = Pi, 12 = clause, 13 = result ascription.
+let more_groups :=
+  | (b : bytes, kind : u32, arrows : bool) : u32 -> (
+    let depth := enter b;
+    let tail := match token b with
+      | 40 -> (
+        let open := advance b;
+        group (b, kind, arrows, 0)
+      )
+      | _ when kind == 11 -> (
+        let arrow := expect (b, 23);
+        expression (b, arrows)
+      )
+      | 58 -> (
+        let colon := advance b;
+        let result_type := expression (b, false);
+        let arrow := expect (b, 23);
+        node (b, 13, at_pos (b, result_type), result_type, expression (b, true), 0)
+      )
+      | _ -> (
+        let arrow := expect (b, 23);
+        expression (b, true)
+      );
+    leave (b, tail)
+  )
+
+let initializer :=
+  | (b : bytes) : u32 -> match token b with
+    | 124 -> (
+      let start := here b;
+      let bar := advance b;
+      let open := expect (b, 40);
+      let clause := group (b, 12, true, 0);
+      node (b, 12, start, first (b, clause), second (b, clause), third (b, clause))
+    )
+    | _ -> expression (b, true)

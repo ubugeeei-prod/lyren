@@ -489,13 +489,26 @@ let equal_type : (bytes, u32, u32) -> u32 =
     | false -> fail (b, 11)
 
 // 1 u32, 2 bytes, 3 bool. Products intern ordered children, not widths.
+// Add 1000000 to a pair offset for successive inputs with that layout.
+let curried : u32 -> bool =
+  | t -> (t - 1000000) < 1000000
+
+// A partial points at the local let token. Its slots hold the prefix.
+let partial : u32 -> bool =
+  | t -> (t - 69536) < 240000
+
 let width : (bytes, u32) -> u32 =
   | (b, t) -> match true with
     | _ when nominal t -> 2
     | _ when wrapped t -> word (b, (t - 1073741824) + 20)
     | _ when t == 2 -> 2
     | _ when t < 4 -> 1
-    | _ -> word (b, t + 8)
+    | _ when partial t -> (
+      let id = word (b, t + 4);
+      let full = word (b, id + 8);
+      (width (b, full)) - (width (b, word (b, t + 28)))
+    )
+    | _ -> word (b, (t % 1000000) + 8)
 
 let find_pair : (bytes, u32, u32, u32) -> u32 =
   | (b, a, c, step) -> (
@@ -765,33 +778,72 @@ let binding_end : bytes -> u32 =
     | 59 -> fail (b, 10)
     | _ -> (let token = take b; binding_end b)
 
-let bind_pattern : (bytes, u32, u32, u32) -> u32 =
-  | (b, names, end, t) -> (
+let more_names : (bytes, u32, u32) -> u32 =
+  | (b, end, t) -> match (position b) == end with
+    | true -> 0
+    | false -> (
+      let name = bind (b, take b, t);
+      1 + (more_names (b, end, t))
+    )
+
+// Resolve a wrapper or product pattern before considering shared names.
+let bind_pattern : (bytes, u32, u32, u32, bool) -> u32 =
+  | (b, names, end, t, shared) -> (
     let resume = position b;
     let rewind = save (b, 65540, names);
     let bound = pattern (b, t);
-    match (position b) == end with
-      | true -> save (b, 65540, resume)
-      | false -> fail (b, 10)
+    let extra = match true with
+      | _ when (position b) == end -> 0
+      | _ when shared -> match (position b) == (names + 12) with
+        | true -> more_names (b, end, t)
+        | false -> fail (b, 10)
+      | _ -> fail (b, 10);
+    let back = save (b, 65540, resume);
+    extra
   )
 
-let parameters : bytes -> u32 =
-  | b -> (
+let parameters : (bytes, bool) -> (u32, u32) =
+  | (b, first) -> (
     let names = position b;
     let end = binding_end b;
     let colon = expect (b, 58);
     let t = ty b;
-    let bound = bind_pattern (b, names, end, t);
+    let single = match first with
+      | true -> (peek b) == 41
+      | false -> false;
+    let extra = bind_pattern (b, names, end, t, single);
     match peek b with
-      | 44 -> (let comma = take b; pair (b, t, parameters b))
-      | _ -> (let close = expect (b, 41); t)
+      | 44 -> (
+        let comma = take b;
+        let (rest, _) = parameters (b, false);
+        (pair (b, t, rest), 0)
+      )
+      | _ -> (let close = expect (b, 41); (t, extra))
   )
 
-// The colon after the closing parenthesis belongs to the whole clause.
-let clause_types : bytes -> (u32, u32) =
+let inputs : bytes -> u32 =
   | b -> (
     let open = expect (b, 40);
-    let input = parameters b;
+    let (t, extra) = parameters (b, true);
+    let rest = match peek b with
+      | 40 -> inputs b
+      | _ -> 0;
+    prepend (b, t, extra, rest)
+  )
+
+let prepend : (bytes, u32, u32, u32) -> u32 =
+  | (b, t, n, rest) -> (
+    let input = match rest with
+      | 0 -> t
+      | _ -> 1000000 + (pair (b, t, rest));
+    match n with
+      | 0 -> input
+      | _ -> prepend (b, t, n - 1, input)
+  )
+
+let clause_types : bytes -> (u32, u32) =
+  | b -> (
+    let input = inputs b;
     let result = match peek b with
       | 58 -> (let colon = take b; ty b)
       | _ -> 0;
@@ -816,7 +868,7 @@ let local : (bytes, u32, bool) -> u32 =
     let semi = expect (b, 59);
     let before = word (b, 65544);
     let slot = word (b, 65548);
-    let bound = bind_pattern (b, names, end, checked);
+    let bound = bind_pattern (b, names, end, checked, false);
     let store = store_range (b, slot, word (b, 65548));
     let result = block (b, depth + 1, tail);
     let reset = restore (b, before, slot);
@@ -900,15 +952,43 @@ let ending : (bytes, u32) -> bool =
       | _ -> false
   )
 
-let invoke : (bytes, u32, u32, bool) -> u32 =
-  | (b, id, depth, tail) -> (
-    let arg = word (b, id + 8);
-    // E28: forward or recursive call before the result is known.
+let arguments : (bytes, u32, u32) -> u32 =
+  | (b, t, depth) -> (
+    let (arg, rest) = match curried t with
+      | true -> (
+        let node = t - 1000000;
+        (word (b, node), word (b, node + 4))
+      )
+      | false -> (t, 0);
+    let check = equal_type (b, atom (b, depth, false), arg);
+    match rest with
+      | 0 -> 0
+      | _ when (peek b) == 59 -> rest
+      | _ -> arguments (b, rest, depth)
+  )
+
+let invoke : (bytes, u32, u32, u32, bool) -> u32 =
+  | (b, id, arg, depth, tail) -> (
     let defined = match arg with
       | 0 -> fail (b, 19)
       | _ when (word (b, id + 12)) == 0 -> fail (b, 28)
       | _ -> arg;
-    let check = equal_type (b, atom (b, depth, false), defined);
+    let p = (position b) - 48;
+    let rest = arguments (b, defined, depth);
+    match rest with
+      | 0 -> dispatch (b, id, tail)
+      // Only let name := f ... ; can retain a prefix. Save the static
+      // target and remaining inputs in the let and assignment tokens.
+      | _ when (word (b, p)) == 128 -> (
+        let target = save (b, p + 4, id);
+        let pending = save (b, p + 28, rest);
+        p
+      )
+      | _ -> fail (b, 11)
+  )
+
+let dispatch : (bytes, u32, bool) -> u32 =
+  | (b, id, tail) -> (
     let recur = match tail with
       | false -> false
       | true -> match id == (word (b, 65552)) with
@@ -936,13 +1016,15 @@ let variable : (bytes, u32, u32, bool) -> u32 =
           let checked = equal_type (b, atom (b, depth, false), repr);
           t
         )
-        | _ -> invoke (b, id, depth, tail)
+        | _ -> invoke (b, id, word (b, id + 8), depth, tail)
       | false -> (
         let slot = word (b, found + 4);
         let kind = word (b, found + 8);
         let fact = save (b, (position b) - 8, kind);
         let load = load_range (b, slot, slot + (width (b, kind)));
-        kind
+        match partial kind with
+          | true -> invoke (b, word (b, kind + 4), word (b, kind + 28), depth, tail)
+          | false -> kind
       )
   )
 

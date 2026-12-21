@@ -17,7 +17,7 @@ let copy :=
   | (n : nat) (xs : array u8 n) -> xs
 
 let id_path :=
-  | (n : nat) -> (refl : path (id n) n)
+  | (n : nat) : path (id n) n -> refl
 ```
 
 A definition binds one expression. A clause expression is a value, including
@@ -25,10 +25,9 @@ when passed anonymously. A plain binding evaluates once. A nullary clause
 `| -> e` delays evaluation until each call. Preserve the value restriction
 and the usage and effect checks in [elaboration](types.md).
 
-A colon inside a pattern checks the matched input. A colon inside an
-expression checks the result against an expected type. Both use parentheses
-to delimit the annotation, so a function type can contain arrows. A product
-pattern takes one argument. Adjacent patterns take successive arguments.
+A colon inside a binder checks the input. A colon after the last
+binder checks the result of **every** branch. A result type that is
+itself an arrow needs grouping to separate it from the body arrow.
 Resolve identifiers lexically. Only declared binders introduce type names.
 
 Each clause opens a fresh scope. Check binders left to right. In `copy`,
@@ -42,6 +41,44 @@ short group of sibling clauses. Never pad unrelated bindings. Whitespace
 does not select a parse. The general bar boundary remains tracked in
 [#65](https://github.com/ubugeeei-prod/lyren/issues/65).
 
+## One application rule
+
+```text
+let add :=
+  | (x y : u32) : u32 -> x + y
+
+let id :=
+  | (u : level) (a : type u) (x : a) : a -> x
+
+let family :=
+  | (u : level) (a b : type u) : type u -> a -> b
+```
+
+Successive inputs form a sequence of binders. Grouping names with one
+domain is shorthand for consecutive binders, with the domain resolved
+before any of those names enter scope. Commas form a single product.
+The distinction survives formatting, partial application and type queries.
+
+Ordinary application consumes one binder and substitutes the argument
+in the remaining type. When the codomain ignores its input, this gives
+an ordinary arrow. Applying a type argument works the same way. A
+polymorphic definition needs no special declaration syntax. Implicit
+arguments, when available, describe how an application is filled in.
+They do not imply erasure or change its meaning.
+
+The [dependent checker](../lyren/compiler/dependent/) accepts `id 0 u32 42`
+and `id 1 (type 0) u32`. Each space applies the next input. A leading
+level argument specializes a universe schema. It uses the same surface
+application with a separate level judgment, so there is no small type
+of all universes. The hierarchy has no last numerical level. Each
+universe has a strictly higher classifier. Whether an expression runs
+or can be erased depends on computational relevance and usage.
+
+The [executable subset](s0/#currying-and-products) currently lowers
+saturated calls and locally held prefixes. The dependent checker
+validates type-level examples without generating executable code for
+them. Neither stage yet implements the full declaration model.
+
 ## When the result depends on the pattern
 
 Assume the indexed list constructors from [the language chapter](language.md#products-sums-and-nominal-identity).
@@ -51,7 +88,7 @@ let first :=
   | {n : nat} (cons (x, _) : ilist u8 (succ n)) -> x
 
 let rebuild :=
-  | (n : nat) (xs : ilist u8 n) ->
+  | (n : nat) (xs : ilist u8 n) : ilist u8 n ->
     match xs with
       | nil          -> nil
       | cons (x, ys) -> cons (x, ys)
@@ -62,16 +99,15 @@ the caller omit a uniquely reconstructible argument. The coverage checker
 can exclude `nil` in `first` by the disjointness of zero and successor.
 Changing the input to `ilist u8 n` makes the missing case an error.
 
-Check `rebuild` in a context expecting the result `ilist u8 n`.
-This expected result is available **before** checking either branch. The nil branch refines
+The clause of `rebuild` gives the expected result `ilist u8 n`
+before either branch is checked. The nil branch refines
 `n` to zero, the cons branch to the successor of its tail length. Neither
 refinement escapes the branch. A cons branch returning just `ys` fails.
 
 Use a shared expected function type from context when available. Otherwise
 infer a common result in the shared binder scope. If this would require
-guessing a dependent result family, request an expected type from an
-enclosing typed binding. The spelling for a local result annotation on
-a dependent match remains open. Never promote a branch-local witness to an outer variable.
+guessing a dependent result family, request a result annotation on the
+clause or an expected type from an enclosing binding. Never promote a branch-local witness to an outer variable.
 Check recursive groups against declared contracts when inference cannot
 determine them. Recursion in proofs still needs a termination argument.
 
