@@ -19,15 +19,24 @@ let utf8_tail : (bytes, u32, u32) -> u32 =
     | _ when 63 < ((get (s, start + 3)) - 128) -> start
     | _ -> start + 4
 
-let utf8_multibyte : (bytes, u32, u32, u32) -> u32 =
-  | (s, start, lead, second) -> match lead with
-    | _ when 63 < (second - 128) -> start
-    | _ when lead < 224 -> start + 2
-    | 224 when second < 160 -> start
-    | 237 when 159 < second -> start
-    | 240 when second < 144 -> start
-    | 244 when 143 < second -> start
-    | _ -> utf8_tail (s, start, lead)
+// A legal lead is in 0xc2..0xf4. Four boundary leads restrict the
+// second byte to exclude overlong forms, surrogates and values above
+// U+10FFFF. No later byte can repair a bad prefix.
+let utf8_non_ascii : (bytes, u32, u32) -> u32 =
+  | (s, start, lead) -> match true with
+    | _ when 50 < (lead - 194) -> start
+    | _ when (start + 1) == (size s) -> start
+    | _ -> (
+      let second : u32 = get (s, start + 1);
+      match lead with
+        | _ when 63 < (second - 128) -> start
+        | _ when lead < 224 -> start + 2
+        | 224 when second < 160 -> start
+        | 237 when 159 < second -> start
+        | 240 when second < 144 -> start
+        | 244 when 143 < second -> start
+        | _ -> utf8_tail (s, start, lead)
+    )
 
 // At end of input and on malformed text the longest valid prefix ends
 // at i. A caller asking for one scalar can distinguish these by length.
@@ -36,12 +45,9 @@ let utf8_advance : (bytes, u32) -> u32 =
     | false -> i
     | true -> (
       let lead : u32 = get (s, i);
-      match true with
-        | _ when lead < 128 -> i + 1
-        | _ when lead < 194 -> i
-        | _ when 244 < lead -> i
-        | _ when (i + 1) == (size s) -> i
-        | _ -> utf8_multibyte (s, i, lead, get (s, i + 1))
+      match lead < 128 with
+        | true  -> i + 1
+        | false -> utf8_non_ascii (s, i, lead)
     )
 
 let utf8_next : (bytes, u32) -> utf8_step =
@@ -52,13 +58,22 @@ let utf8_next : (bytes, u32) -> utf8_step =
       | false -> scalar next
   )
 
+// Keep ASCII in the scan loop. Only the non-ASCII path can fail, and
+// it uses the same leading byte and continuation checks as utf8_next.
 let utf8_scan : (bytes, u32) -> u32 =
-  | (s, i) -> (
-    let next : u32 = utf8_advance (s, i);
-    match next == i with
-      | true  -> i
-      | false -> utf8_scan (s, next)
-  )
+  | (s, i) -> match i < (size s) with
+    | false -> i
+    | true -> (
+      let lead : u32 = get (s, i);
+      match lead < 128 with
+        | true -> utf8_scan (s, i + 1)
+        | false -> (
+          let next : u32 = utf8_non_ascii (s, i, lead);
+          match next == i with
+            | true  -> i
+            | false -> utf8_scan (s, next)
+        )
+    )
 
 let utf8_valid_prefix : bytes -> u32 =
   | s -> utf8_scan (s, 0)
