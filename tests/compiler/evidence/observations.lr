@@ -1,0 +1,94 @@
+// lint: width=88
+// The stream probe and native replay share tool names, requests and responses.
+let observation := (
+  | invoke (bytes, bytes, u32, bytes)
+  | execute_with (bytes, bytes)
+)
+
+let error_answer :=
+  | (code : u32, offset : u32, detail : bytes) -> (
+    let position := surround (digits code, "@", digits offset);
+
+    (1, surround ("E", position, append_bytes (detail, "\n")))
+  )
+
+let residual :=
+  | (target : entry, library : bool) -> match target with
+    | missing                -> (1, "E45@22\n")
+    | polymorphic            -> (1, "E46@4\n")
+    | binary                 -> match library with
+      | false -> (1, "E46@179\n")
+      | true  -> (
+        let head := "let specialized :=\n  | (x1 : u32) (x2 : u32) : u32 -> ";
+
+        (0, append_bytes (head, "op0 (op0 x1 x2) x1\n"))
+      )
+    | scalar (expression, _) -> (
+      let name := match library with
+        | true  -> "specialized"
+        | false -> "main";
+
+      let header := surround ("let ", name, " :=\n  | (x0 : u32) : u32 -> ");
+
+      (0, surround (header, expression, "\n"))
+    )
+
+let checker_answer :=
+  | (result : verdict) -> match result with
+    | accepted _                 -> (0, "")
+    | rejected (code, offset, _) -> error_answer (code, offset, "")
+
+let stage_answer :=
+  | (result : verdict, library : bool) -> match result with
+    | accepted (target, _, _)    -> residual (target, library)
+    | rejected (code, offset, _) -> error_answer (code, offset, "")
+
+let cli_answer :=
+  | (result : verdict, with_types : bool) -> match result with
+    | rejected (code, offset, detail) -> error_answer (code, offset, detail)
+    | accepted (_, facts, _) -> match with_types with
+      | true  -> (0, append_bytes ("D", facts))
+      | false -> (0, "D")
+
+let cli_query :=
+  | (prefix : bytes, source : bytes, result : verdict, with_types : bool) -> (
+    let (code, output) := cli_answer (result, with_types);
+
+    invoke ("render", append_bytes (prefix, source), code, output)
+  )
+
+// Only a checked function has a driver. Every other case must reach
+// the embedded rejection test with its original input.
+let after_specialization :=
+  | (source : bytes, result : verdict) -> (
+    let silent := invoke ("rejection", source, 0, "");
+
+    match result with
+      | rejected _ -> silent
+      | accepted (target, _, _) -> match target with
+        | missing            -> silent
+        | polymorphic        -> silent
+        | binary             -> execute_with ("binary.lr", "!")
+        | scalar (_, output) -> execute_with ("scalar.lr", output)
+  )
+
+let observation_for :=
+  | (index : u32, source : bytes, result : verdict) -> match index with
+    | 0 -> invoke ("check", source, checker_answer result)
+    | 1 -> invoke ("stage", source, stage_answer (result, false))
+    | 2 -> cli_query ("A", source, result, false)
+    | 3 -> cli_query ("D", source, result, false)
+    | 4 -> cli_query ("T", source, result, true)
+    | 5 -> (
+      let request := hover_request (source, result);
+
+      invoke ("render", request, 0, hover_response (source, result))
+    )
+    | 6 -> (
+      let request := diagnostic_request source;
+
+      invoke ("render", request, 0, publication (source, result))
+    )
+    | 7 -> invoke ("function", source, stage_answer (result, true))
+    | 8 -> after_specialization (source, result)
+    | _ -> invoke ("", "", write 256, "")
