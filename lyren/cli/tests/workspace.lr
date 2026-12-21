@@ -88,6 +88,34 @@ let path_suite :=
     expect_text (assert_cli (driver, dir, "run\tcheck", 1, ""), "without symlinks")
   )
 
+let example_profile :=
+  | (driver : u32, profile : bytes, suffix : bytes) -> (
+    let args := cli_args (driver, "build\t//compiler:example\t--profile\t");
+    let cmd := append (args, literal profile);
+    let _ := ensure ((capture_in (cmd, 0, 0)) == 0, "Profile build failed.\n");
+    let _ := ensure ((length (stream 1)) == 0, "Unexpected build stdout.\n");
+    let _ := expect_text (stream 2, "Built  ");
+    let dir := under (literal ".work", profile);
+    file (append (under (dir, "compiler/example"), literal suffix))
+  )
+
+let profile_suite :=
+  | (driver : u32) -> (
+    let core := example_profile (driver, "wasm1", ".wasm");
+    let wasi := example_profile (driver, "wasip1", ".wasm");
+    let header := "\x00asm\x01\x00\x00\x00";
+    let _ := require_prefix (core, header);
+    let _ := require_prefix (wasi, header);
+    let _ := expect_text (core, "env\x05write");
+    let _ := expect_text (wasi, "wasi_snapshot_preview1\x08fd_write");
+    let ir := example_profile (driver, "llvm_ir", ".ll");
+    let _ := expect_text (ir, "define i32 @main() {\nentry:");
+    let args := "build\t//compiler:example\t--profile\twasip2";
+    let _ := expect_text (assert_cli (driver, 0, args, 1, ""), "adapt_wasip2");
+    let output := optional (literal ".work/wasip2/compiler/example.wasm");
+    ensure (output == 0, "Missing adapter left a component.\n")
+  )
+
 let project_created :=
   | (driver : u32, dir : u32, args : bytes, project : u32) -> (
     let path := must_run (cli_args (driver, args), 0, dir);
@@ -159,6 +187,7 @@ let main : u32 -> u32 =
     let work = arg 1;
     let (tools, driver) = build_tools work;
     let _ = checkout_check (driver, tools);
+    let _ = profile_suite driver;
     let _ = path_suite (driver, work);
     let _ = project_suite (driver, work);
     let _ = filter_suite tools;
