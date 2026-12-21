@@ -285,6 +285,28 @@ It accepts up to 688 distinct keys, each at most 63 ASCII bytes.
 A duplicate, unknown name or incomplete request fails the build.
 Keep stdout only on success.
 
+### Group selected imports
+
+Use the same sources through `directory/selection.lr`. Append
+`docs/examples/imports/tree.lr`, `docs/examples/imports/layout.lr`
+and `directory/grouped.lr`. Compile and supply the same input as above.
+The two map operations now share one statement.
+
+~~~text
+let std.(iter.map, option.(option_map = map))
+~~~
+
+The first choice in each group fixes its position. Selecting another
+iterator operation later adds it to the existing iterator group.
+Single paths use dots. An alias stays inside its parent group so that
+the assignment refers to the correct member.
+
+The layout follows the picker’s 68-column wrapping rule, including the
+extra wrap when only the leading `let ` pushes a group over the limit.
+It never breaks a name. The tree and output each have a 65,536-byte
+buffer. A member cannot also be a namespace. On failure the renderer
+discards the unfinished statement.
+
 ## Mini examples
 
 Read all eight C.2 examples on one page without running the editor.
