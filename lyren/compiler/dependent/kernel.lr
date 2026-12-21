@@ -197,23 +197,92 @@ let verify_entry :=
       | _ -> verify_closed b value claim
   )
 
-let verify_chain :=
+let scope_parameter :=
+  | (b : bytes) (scope entry : u32) -> (
+    let value := first (b, entry);
+    let domain := second (b, entry);
+    match load32 (b, domain) with
+      | 4 -> match load32 (b, value) with
+        | 15 when (second (b, value)) == 0 ->
+          extend_scope b scope (first (b, value)) domain
+        | _ -> invalid_evidence b
+      | _ -> (
+        let _ := evidence_sort b scope domain;
+        extend_scope b scope value domain
+      )
+  )
+
+// Recover the call site's binders from outside in. A level parameter is
+// represented by its rank, an ordinary parameter by its neutral identity.
+let call_scope :=
   | (b : bytes) (env : u32) : u32 -> match env with
+    | 0 -> 0
+    | _ -> (
+      let _ := enter b;
+      let inner := match load32 (b, env) with
+        | _ when failed b -> 0
+        | 18 -> (
+          let scope := call_scope b (third (b, env));
+          scope_parameter b scope (second (b, env))
+        )
+        | _ -> invalid_evidence b;
+      leave (b, inner)
+    )
+
+let verify_input :=
+  | (b : bytes) (scope redex : u32) -> (
+    let head := first (b, redex);
+    let domain := second (b, head);
+    let arg := second (b, redex);
+    match load32 (b, head) with
+      | 12 when (load32 (b, domain)) == 4 -> verify_rank b scope arg
+      | 12 -> (
+        let _ := evidence_sort b scope domain;
+        verify_value b scope arg domain
+      )
+      | _ -> invalid_evidence b
+  )
+
+// Adjacent calls often share the entire telescope. Keep its checked
+// scope alive across the group, but release each argument's scratch.
+let verify_inputs :=
+  | (b : bytes) (env scope item : u32) : u32 -> match load32 (b, item) with
+    | _ when failed b -> 0
+    | 32 when (third (b, item)) == env -> (
+      let end := load32 (b, 20);
+      let _ := store32 (b, 52, (item / 20) * 65536);
+      let _ := verify_input b scope item;
+      let _ := store32 (b, 20, end);
+      verify_inputs b env scope (at_pos (b, item))
+    )
+    | _ -> item
+
+let verify_chain :=
+  | (b : bytes) (item : u32) : u32 -> match item with
     | 0 -> 0
     | _ when failed b -> 0
     | _ -> (
       let end := load32 (b, 20);
-      let _ := store32 (b, 48, at_pos (b, first (b, env)));
-      let _ := store32 (b, 52, (env / 20) * 65536);
-      let _ := verify_entry b (second (b, env));
+      let _ := store32 (b, 52, (item / 20) * 65536);
+      let next := match load32 (b, item) with
+        | 31 -> (
+          let _ := store32 (b, 48, at_pos (b, first (b, item)));
+          let _ := verify_entry b (second (b, item));
+          at_pos (b, item)
+        )
+        | 32 -> (
+          let env := third (b, item);
+          verify_inputs b env (call_scope b env) item
+        )
+        | _ -> invalid_evidence b;
       let _ := store32 (b, 20, end);
-      verify_chain b (at_pos (b, env))
+      verify_chain b next
     )
 
 // Discard every cached answer before checking, including on a second
 // invocation with changed evidence. In the same traversal link globals
-// in source order. Their position word is spare because each name carries
-// its own span. The third field still links the name lookup bucket.
+// in source order. Insert each call after its enclosing declaration so
+// that both checks report the same name. Only the position words change.
 let prepare_evidence :=
   | (b : bytes) (end next : u32) : u32 -> match end with
     | 65600 -> next
@@ -227,6 +296,11 @@ let prepare_evidence :=
         | 31 -> (
           let _ := store32 (b, at + 4, next);
           at
+        )
+        | 32 -> (
+          let _ := store32 (b, at + 4, at_pos (b, next));
+          let _ := store32 (b, next + 4, at);
+          next
         )
         | _ -> next;
       prepare_evidence b at head
