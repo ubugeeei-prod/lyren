@@ -22,9 +22,10 @@ let field : (bytes, u32, u32) -> u32 =
     | 3 -> match is (b, p, bytes "path") with
       | true -> 10
       | false -> error (4, p)
-    | 4 -> match is (b, p, bytes "backend") with
-      | true -> 12
-      | false -> error (4, p)
+    | 4 -> match true with
+      | _ when is (b, p, bytes "backend") -> 12
+      | _ when is (b, p, bytes "features") -> 6
+      | _ -> error (4, p)
     | _ -> match true with
       | _ when is (b, p, bytes "source") -> 14
       | _ when is (b, p, bytes "deps") -> 16
@@ -138,3 +139,167 @@ let task_action : (bytes, u32) -> u32 =
     | _ when is (b, p, bytes "test") -> 4
     | _ when is (b, p, bytes "exec") -> 5
     | _ -> error (5, p)
+
+// Per-profile feature state is rebuilt before emission. Values are
+// 0 for inherited, 1 for forbidden and 2 for permitted.
+let feature_id : (bytes, u32) -> u32 =
+  | (b, p) -> match true with
+    | _ when is (b, p, bytes "simd") -> 1
+    | _ when is (b, p, bytes "relaxed_simd") -> 2
+    | _ when is (b, p, bytes "threads") -> 3
+    | _ when is (b, p, bytes "shared_memory") -> 4
+    | _ when is (b, p, bytes "atomics") -> 5
+    | _ when is (b, p, bytes "bulk_memory") -> 6
+    | _ when is (b, p, bytes "reference_types") -> 7
+    | _ when is (b, p, bytes "multi_value") -> 8
+    | _ when is (b, p, bytes "exceptions") -> 9
+    | _ when is (b, p, bytes "gc") -> 10
+    | _ when is (b, p, bytes "tail_call") -> 11
+    | _ when is (b, p, bytes "function_references") -> 12
+    | _ when is (b, p, bytes "multi_memory") -> 13
+    | _ when is (b, p, bytes "memory64") -> 14
+    | _ when is (b, p, bytes "sign_extension") -> 15
+    | _ when is (b, p, bytes "saturating_float_to_int") -> 16
+    | _ when is (b, p, bytes "extended_const") -> 17
+    | _ when is (b, p, bytes "floats") -> 18
+    | _ when is (b, p, bytes "legacy_exceptions") -> 19
+    | _ when is (b, p, bytes "stack_switching") -> 20
+    | _ when is (b, p, bytes "shared_everything_threads") -> 21
+    | _ when is (b, p, bytes "acquire_release_atomics") -> 22
+    | _ when is (b, p, bytes "memory_control") -> 23
+    | _ when is (b, p, bytes "gc_types") -> 24
+    | _ -> error (4, p)
+
+let clear_features : (bytes, u32) -> u32 =
+  | (b, i) -> match i == 25 with
+    | true -> 0
+    | false -> (
+      let reset = put (b, 32900 + i, 0);
+      clear_features (b, i + 1)
+    )
+
+let feature_fields : (bytes, u32) -> u32 =
+  | (b, p) -> match get (b, p) with
+    | 41 -> skip (b, p + 1)
+    | _ -> (
+      let slot = 32900 + (feature_id (b, p));
+      let unique = check ((get (b, slot)) == 0, 6, p);
+      let start = expect (b, next_name (b, p), 61);
+      let state = match true with
+        | _ when is (b, start, bytes "true") -> 2
+        | _ when is (b, start, bytes "false") -> 1
+        | _ -> error (5, start);
+      let saved = put (b, slot, state);
+      let end = next_name (b, start);
+      match get (b, end) with
+        | 41 -> skip (b, end + 1)
+        | _ -> feature_fields (b, expect (b, end, 44))
+    )
+
+let settings : (bytes, u32) -> u32 =
+  | (b, p) -> (
+    let cleared = clear_features (b, 1);
+    let start = expect (b, p, 40);
+    let some = check (0 < (feature_id (b, start)), 4, start);
+    feature_fields (b, start)
+  )
+
+let implies : (bytes, u32, u32, u32) -> u32 =
+  | (b, p, child, parent) -> match get (b, 32900 + parent) with
+    | 1 -> (
+      let slot = 32900 + child;
+      let ok = check ((get (b, slot)) < 2, 5, p);
+      put (b, slot, 1)
+    )
+    | _ -> 0
+
+let feature_policy : (bytes, u32) -> u32 =
+  | (b, row) -> (
+    let p = load (b, row + 6);
+    let mode = load (b, row + 12);
+    let supported = match true with
+      | _ when is (b, mode, bytes "wasm1") -> true
+      | _ when is (b, mode, bytes "wasip1") -> true
+      | _ when is (b, mode, bytes "wasip2") -> true
+      | _ -> is (b, mode, bytes "wasip3");
+    let valid = check (supported, 4, p);
+    let end = settings (b, p);
+    let relaxed = implies (b, p, 2, 1);
+    let shared = implies (b, p, 3, 4);
+    let atomic = implies (b, p, 3, 5);
+    let memory = implies (b, p, 4, 3);
+    let ops = implies (b, p, 5, 3);
+    let everything = implies (b, p, 21, 3);
+    let ordering = implies (b, p, 22, 3);
+    let a = merge_threads (b, p, 4);
+    let c = merge_threads (b, p, 5);
+    let refs = implies (b, p, 12, 7);
+    let garbage = implies (b, p, 10, 12);
+    implies (b, p, 10, 24)
+  )
+
+let proposal : u32 -> bytes =
+  | id -> match id with
+    | 1 -> bytes "simd"
+    | 2 -> bytes "relaxed-simd"
+    | 3 -> bytes "threads"
+    | 4 -> bytes "threads"
+    | 5 -> bytes "threads"
+    | 6 -> bytes "bulk-memory"
+    | 7 -> bytes "reference-types"
+    | 8 -> bytes "multi-value"
+    | 9 -> bytes "exceptions"
+    | 10 -> bytes "gc"
+    | 11 -> bytes "tail-call"
+    | 12 -> bytes "function-references"
+    | 13 -> bytes "multi-memory"
+    | 14 -> bytes "memory64"
+    | 15 -> bytes "sign-extension"
+    | 16 -> bytes "saturating-float-to-int"
+    | 17 -> bytes "extended-const"
+    | 18 -> bytes "floats"
+    | 19 -> bytes "legacy-exceptions"
+    | 20 -> bytes "stack-switching"
+    | 21 -> bytes "shared-everything-threads"
+    | 22 -> bytes "acquire-release-atomics"
+    | 23 -> bytes "memory-control"
+    | 24 -> bytes "gc-types"
+    | _ -> bytes ""
+
+let proposal_name : (bytes, u32) -> u32 =
+  | (s, i) -> match i == (size s) with
+    | true -> 0
+    | false -> (let c = write (get (s, i)); proposal_name (s, i + 1))
+
+let emit_features : (bytes, u32, u32) -> u32 =
+  | (b, i, sep) -> match i == 25 with
+    | true -> 0
+    | false -> match get (b, 32900 + i) with
+      | 0 -> emit_features (b, i + 1, sep)
+      | _ -> (
+        let state = get (b, 32900 + i);
+        let gap = write sep;
+        let sign = match state with
+          | 1 -> write 45
+          | _ -> 0;
+        let spelled = proposal_name (proposal i, 0);
+        emit_features (b, i + 1, 44)
+      )
+
+let has_policy : (bytes, u32) -> bool =
+  | (b, row) -> match get (b, row) with
+    | 4 -> 0 < (load (b, row + 6))
+    | _ -> false
+
+// wasm-tools groups shared memories and atomic operations under threads.
+let merge_threads : (bytes, u32, u32) -> u32 =
+  | (b, p, id) -> (
+    let slot = 32900 + id;
+    let state = get (b, slot);
+    let thread = get (b, 32903);
+    let reset = put (b, slot, 0);
+    match state with
+      | 0 -> 0
+      | _ when thread == 0 -> put (b, 32903, state)
+      | _ -> check (state == thread, 5, p)
+  )

@@ -265,3 +265,44 @@ fn task_order_and_cycles() {
         b"show\texec\tprintf\t%s\tone argument\t$HOME\t\n"
     );
 }
+
+#[test]
+fn wasm_feature_profiles() {
+    let checker = compile(CHECK_CONFIG);
+    let profile = |target: &str, flags: &str| {
+        format!(
+        "let env.workspace.schema.(workspace, profile, backend)\n\nlet demo : workspace = (repository = \"me/demo\", extension = \"lr\")\n\nlet safe : profile = (features = ({flags}), backend = backend.{target},)"
+    )
+    };
+    for target in ["wasm1", "wasip1", "wasip2", "wasip3"] {
+        let config = profile(target, "threads = false, simd = false, tail_call = true,");
+        let output = success(&checker, config.as_bytes());
+        assert!(output.ends_with(b"\t-simd,-relaxed-simd,-threads,tail-call,-shared-everything-threads,-acquire-release-atomics\n"));
+    }
+    for (target, flags) in [
+        ("wasip1", "simd = true, simd = false"),
+        ("wasip2", "simd = false, relaxed_simd = true"),
+        ("wasip3", "threads = false, atomics = true"),
+        ("wasm1", "reference_types = false, gc = true"),
+        ("wasip1", "threads = false, shared_memory = true"),
+        ("wasip1", "simd = unknown"),
+        ("wasip1", "typo = true"),
+        ("wasip1", ""),
+        ("b0", "simd = false"),
+        ("llvm_ir", "simd = false"),
+    ] {
+        let input = profile(target, flags);
+        assert_eq!(
+            run(&checker, input.as_bytes()).0,
+            Err(Trap::Byte),
+            "{input}"
+        );
+    }
+    let graph = workspace();
+    let plan = compile(PLAN);
+    let out = success(
+        &plan,
+        format!("//bootstrap:example\twasip1\n{graph}").as_bytes(),
+    );
+    assert!(out.starts_with(b"1-simd,-relaxed-simd,-threads,"));
+}

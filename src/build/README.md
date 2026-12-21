@@ -262,3 +262,53 @@ cmp lyren.lock "$OLDPWD/src/build/tests/packages/lyren.lock"
 lr pkg lock
 lr pkg verify
 ```
+
+### Target features
+
+A profile may constrain the WebAssembly proposals available to its emitter
+and adapters. The generated wasip1 profile starts with scalar, single-threaded
+code. For example, declare a second profile for a host with SIMD support.
+
+~~~lr
+let vector_host : profile = (
+  backend = backend.wasip1,
+  features = (
+    simd = true,
+    relaxed_simd = false,
+    threads = false,
+    bulk_memory = true,
+    tail_call = false,
+  ),
+)
+~~~
+
+True permits a feature. False forbids it. An omitted flag inherits the
+backend or validator default. Current core emitters only generate MVP
+instructions, so permitting SIMD alone cannot vectorize a program.
+Restrictions are part of the build plan and cache identity.
+
+| Area | Boolean fields |
+| --- | --- |
+| Arithmetic | simd, relaxed_simd, floats, saturating_float_to_int, sign_extension |
+| Memory | bulk_memory, multi_memory, memory64, memory_control |
+| Concurrency | threads, shared_memory, atomics, shared_everything_threads, acquire_release_atomics |
+| Calls | multi_value, tail_call, stack_switching, exceptions, legacy_exceptions |
+| Types | reference_types, function_references, gc, gc_types |
+| Initialization | extended_const |
+
+Shared memory and atomics use the same validator switch as threads.
+Conflicting settings fail during configuration. Disabling SIMD disables
+relaxed SIMD. Disabling reference types disables typed function references
+and GC. Unknown keys, non-booleans and duplicate fields are errors.
+
+For a component with explicit restrictions, declare the following task.
+It is optional for MVP and Preview 1. The driver appends a single
+--features argument and sends the final binary to the validator on stdin.
+A failed validation prevents publication.
+
+~~~lr
+let validate_wasm : task = (
+  action = action.exec,
+  argv = ["wasm-tools", "validate"],
+)
+~~~
