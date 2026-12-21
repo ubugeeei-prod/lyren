@@ -33,7 +33,8 @@ or package. Membership and package names must match.
 | Workspace | member | path | |
 | Workspace | profile | backend (backend.b0, backend.linux_x64, backend.wasm1, backend.wasip1, backend.wasip2, backend.wasip3 or backend.llvm_ir) | |
 | Package root | package | edition (edition.s0_3 through edition.s0_6) | |
-| Package | library, binary | source | deps |
+| Package | binary, suite | source | deps |
+| Package | library | source | deps, exports |
 
 Source paths are relative to the package directory. A dependency is a
 local library binding or a quoted "//package:target" label. Local
@@ -95,7 +96,7 @@ backslashes, absolute paths and dot segments are invalid.
 | E2 | Missing member or target |
 | E3 | Duplicate member name or target within a package |
 | E4 | Cycle reachable from the requested target |
-| E5 | Dependency names a binary or build requests a library |
+| E5 | Dependency is not a library, or a library was requested with an unsupported build protocol or profile |
 | E6 | Unknown profile or output format |
 
 Discard output on any trap. The planner has no filesystem access.
@@ -112,7 +113,7 @@ from src/bootstrap followed by [build_entry.lr](build_entry.lr), with LF
 between files. Feed this driver the selector line and the contents of
 each planned source file separated by LF. Use only files from the member
 directories. The workspace test supplies these from a fixed source set.
-A filesystem CLI and external package loading remain future work.
+Use the workspace CLI below for library linkage and file access.
 
 Run the bootstrap test executable with the filter workspace::build_from_config
 to rebuild the checked-in compiler, run the dev formatter and check the
@@ -342,3 +343,74 @@ dependencies. Run lr test //std:spec for a working example. The test
 runtime, suite translator, resolved dependencies and source all contribute
 to the cache key. Test executables use the B0 profile. A binary cannot
 depend on a suite. File-only suites continue to work without a manifest.
+
+## Library exports and aliases
+
+A library exposes no names outside its package until its manifest declares
+them. An empty list has the same effect as omitting the field.
+
+```lyren
+let constant : library = (
+  source = "constant.lr",
+  exports = [value = answer],
+)
+
+let facade : library = (
+  source = "facade.lr",
+  deps = [constant],
+  exports = [result = value, identity],
+)
+```
+
+An alias puts the public spelling on the left and its implementation on
+the right. A bare name uses the same spelling for both. Here constant
+exports answer under the name value. Facade re-exports that binding as
+result and publishes its own identity function. An application declaring
+`deps = ["//shared:facade"]` can call result and identity. It must add a
+direct dependency on constant to use value. Within a package, source
+dependencies continue to share private implementation names.
+
+The configuration reader rejects duplicate public names and reserved
+words. It records each name and implementation in the package graph and
+lock. Building validates each export against its own target or the public
+names of direct dependencies. It rejects unknown implementations, private
+cross-package references and ambiguous uses. The current linker only
+publishes functions. It rewrites identifier tokens and preserves comments
+and quoted bytes. All sources still share C0's global namespace, including
+private implementation names. Avoid collisions across the entire closure.
+A library must type-check with its declared dependencies alone. A binary
+can still assemble mutually dependent source fragments in one package.
+
+### Inspect a standalone artifact
+
+Run from [tests/packages](tests/packages) with the packed lr on PATH.
+
+```
+lr build //shared:facade --frozen
+lr exec check.lr < .work/dev/shared/facade.b0lib
+lr run check --frozen
+```
+
+The first command builds a standalone B0 library. The second checks the
+public names, distinct in-range entry points, a live constant and removal
+of an unused function's sentinel. The last command exercises the alias
+from another package and writes A. In a disposable copy, replace result
+in app/main.lr with answer, value or unused. Each unguarded build of
+//app:run must fail. Duplicating result in the facade export list must
+fail while reading the manifest.
+
+The CLI requests a metadata-bearing plan with a leading exclamation mark.
+When package boundaries or exports need checking, a NUL after the backend
+line signals extra fields on the source rows. The plain planner protocol
+continues to produce paths for bootstrap tools. Use lr build for visibility
+checks. B0 is the only standalone library profile. The .b0lib format is
+
+1. ASCII `lyren-library`, a tab, `1` and LF.
+2. Exactly one public name per line in declaration order, then an empty line.
+3. One decimal B0 instruction index per name in the same order, then an empty line.
+4. A B0 image with its normal header and an inert startup stub.
+
+The library entry driver checks the whole unit and keeps only the functions
+reachable from those public roots. The executable path still starts at main.
+Consumers currently build from source. Loading a precompiled library as a
+dependency and exporting nominal types remain future work.
