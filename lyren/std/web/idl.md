@@ -77,6 +77,25 @@ domains is live. A type error even in dead code produces the ordinary
 C0 diagnostic and no names. The filter neither runs the client nor
 proves handle lifetime or browser support.
 
+## Generate from the live names
+
+Use [idl_live.lr](idl_live.lr) in place of the client's explicit selection
+after `idl_select.lr`. Give the resulting executable the filter output,
+one extra LF, then the original Web IDL. An empty selection starts with
+just LF. The input accepts up to 64 names, each up to 63 bytes before LF.
+The separate 16,384-byte limit still applies to the declarations.
+
+The generator checks all the IDL, resolves the names through the same
+receiver and member tables and emits direct hooks. Extra suffixes, absent
+members and readonly writes fail before emission. Duplicates are harmless.
+The first line of the manifest is line 1. IDL byte offsets start at the
+first byte after the separator.
+
+Recompile the client with the new fragment and matching host. C0 checks
+even unused function bodies, so a dead helper that still names a dropped
+wrapper will fail this final check. Keep an explicit selection when the
+same source also serves other entry points.
+
 ## Choose the host interface
 
 Finish a selection with `emit_projection api` for shared hooks or
