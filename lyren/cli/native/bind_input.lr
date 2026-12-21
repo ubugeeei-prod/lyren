@@ -1,18 +1,55 @@
 // lint: width=88
-// C0 reads at most 81919 source bytes. For a large private process unit
-// omit indentation on the way into the binder. A C0 string cannot span
-// lines, so a run of spaces immediately after LF is always trivia.
+// C0 reads at most 81919 bytes. A string cannot span lines, so only
+// look for comments before the first token. Retain every line break.
+let line_state := (
+  | leading
+  | slash
+  | comment
+  | body
+)
+
+let keep :=
+  | (x : u32) -> (
+    let _ := write x;
+    match x with
+      | 10 -> leading
+      | _  -> body
+  )
+
+let step :=
+  | (state : line_state, x : u32) -> match state with
+    | leading -> match x with
+      | 32 -> leading
+      | 9  -> leading
+      | 47 -> slash
+      | _  -> keep x
+    | slash -> match x with
+      | 47 -> comment
+      | _  -> (
+        let _ := write 47;
+        keep x
+      )
+    | comment -> match x with
+      | 10 -> keep x
+      | _  -> comment
+    | body -> keep x
+
+let finish :=
+  | (state : line_state) -> match state with
+    | leading -> 0
+    | slash   -> write 47
+    | comment -> 0
+    | body    -> 0
+
 let emit_source :=
-  | (leading : bool) : u32 -> (
+  | (state : line_state) : u32 -> (
     let x := read 0;
     match x with
-      | 4294967295      -> 0
-      | 32 when leading -> emit_source true
-      | _ -> (
-        let _ := write x;
-        emit_source (x == 10)
-      )
+      | 4294967295           -> finish state
+      // C0 also rejects NUL and non-ASCII bytes inside comments.
+      | _ when 126 < (x - 1) -> write 256
+      | _                    -> emit_source (step (state, x))
   )
 
 let main :=
-  | (_ : u32) -> emit_source true
+  | (_ : u32) -> emit_source leading
