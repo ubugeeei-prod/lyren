@@ -76,6 +76,27 @@ fn inspect(path: &Path) {
 }
 
 const COMPILER: &[u8] = include_bytes!("../c0/core/compiler.b0");
+const LOWER: &[u8] = include_bytes!("aot/lower.b0");
+const C0_SOURCE: &[u8] = concat!(
+    include_str!("../c0/core/compiler.lr"),
+    "\n",
+    include_str!("../c0/core/b0_entry.lr")
+)
+.as_bytes();
+const DIRECT_SOURCE: &[u8] = concat!(
+    include_str!("../c0/core/compiler.lr"),
+    "\n",
+    include_str!("linux_x64.lr"),
+    "\n",
+    include_str!("compile_entry.lr")
+)
+.as_bytes();
+const CHECK_SOURCE: &[u8] = concat!(
+    include_str!("../c0/core/compiler.lr"),
+    "\n",
+    include_str!("../c0/core/check_entry.lr")
+)
+.as_bytes();
 const BACKEND: &[u8] = concat!(
     include_str!("linux_x64.lr"),
     "\n",
@@ -253,13 +274,8 @@ fn identical(name: &str, a: &[u8], b: &[u8]) {
 #[test]
 fn native_compiler_fixed_point() {
     let ws = Workspace::new("self build");
-    let compiler_src = concat!(
-        include_str!("../c0/core/compiler.lr"),
-        "\n",
-        include_str!("../c0/core/b0_entry.lr")
-    )
-    .as_bytes();
     let backend = success(ws.interpret(COMPILER, BACKEND));
+    identical("seed-built lower.b0", LOWER, &backend);
     let compiler_exe = success(ws.interpret(&backend, COMPILER));
     let backend_exe = success(ws.interpret(&backend, &backend));
 
@@ -268,7 +284,7 @@ fn native_compiler_fixed_point() {
     for stage in 2..=3 {
         inspect(&compiler);
         inspect(&lower);
-        let compiler_image = success(run(&mut Command::new(&compiler), compiler_src));
+        let compiler_image = success(run(&mut Command::new(&compiler), C0_SOURCE));
         let backend_image = success(run(&mut Command::new(&compiler), BACKEND));
         identical("compiler.b0", COMPILER, &compiler_image);
         identical("linux_x64.b0", &backend, &backend_image);
@@ -296,21 +312,13 @@ fn native_compiler_fixed_point() {
 #[test]
 fn direct_compiler_reproduces_its_own_elf() {
     let ws = Workspace::new("direct compiler");
-    let source = concat!(
-        include_str!("../c0/core/compiler.lr"),
-        "\n",
-        include_str!("linux_x64.lr"),
-        "\n",
-        include_str!("compile_entry.lr"),
-    )
-    .as_bytes();
-    let intermediate = success(ws.interpret(COMPILER, source));
+    let intermediate = success(ws.interpret(COMPILER, DIRECT_SOURCE));
     let backend = success(ws.interpret(COMPILER, BACKEND));
     let first = success(ws.interpret(&backend, &intermediate));
     let mut compiler = ws.executable("direct-1", &first);
     for generation in 2..=3 {
         inspect(&compiler);
-        let next = success(run(&mut Command::new(&compiler), source));
+        let next = success(run(&mut Command::new(&compiler), DIRECT_SOURCE));
         identical("direct compiler ELF", &first, &next);
         compiler = ws.executable(&format!("direct-{generation}"), &next);
     }
@@ -330,4 +338,87 @@ fn direct_compiler_reproduces_its_own_elf() {
     );
     assert_eq!(invalid.status.code(), Some(1));
     assert_eq!(invalid.stdout, b"E11@36\n");
+}
+
+#[test]
+fn standalone_aot() {
+    let ws = Workspace::new("standalone");
+    let empty = ws.0.join("empty");
+    fs::create_dir(&empty).unwrap();
+    let invoke = |exe: &Path, input: &[u8]| {
+        run(
+            Command::new(exe)
+                .current_dir(&empty)
+                .env_clear()
+                .env("PATH", ""),
+            input,
+        )
+    };
+
+    // The only interpreted step lowers the backend's own image.
+    let seed = ws.executable("seed", include_bytes!("../b0/b0-linux-x86_64"));
+    let path = ws.0.join("lower.b0");
+    fs::write(&path, LOWER).unwrap();
+    let backend = success(run(Command::new(seed).arg(path).arg("5000000000"), LOWER));
+    let lower = ws.executable("lower", &backend);
+    inspect(&lower);
+    let c0 = ws.executable("c0", &success(invoke(&lower, COMPILER)));
+    inspect(&c0);
+    identical("compiler.b0", COMPILER, &success(invoke(&c0, C0_SOURCE)));
+    identical("lower.b0", LOWER, &success(invoke(&c0, BACKEND)));
+
+    let build = |name, source: &[u8]| {
+        let unit = success(invoke(&c0, source));
+        let elf = success(invoke(&lower, &unit));
+        let path = ws.executable(name, &elf);
+        inspect(&path);
+        path
+    };
+    let compiler = build("lyrenc", DIRECT_SOURCE);
+    let checker = build("lyren-check", CHECK_SOURCE);
+    for (exe, source) in [(&compiler, DIRECT_SOURCE), (&checker, CHECK_SOURCE)] {
+        identical(
+            exe.file_name().unwrap().to_str().unwrap(),
+            &fs::read(exe).unwrap(),
+            &success(invoke(&compiler, source)),
+        );
+    }
+
+    let example = include_bytes!("../c0/core/example.lr");
+    let fragment = include_bytes!("../c0/digit.lr");
+    assert!(success(invoke(&checker, example)).is_empty());
+    assert!(success(invoke(&checker, fragment)).is_empty());
+    let program = ws.executable("example", &success(invoke(&compiler, example)));
+    inspect(&program);
+    assert_eq!(success(invoke(&program, b"")), b"A\n");
+
+    let probe = include_bytes!("aot/probe.lr");
+    assert!(success(invoke(&checker, probe)).is_empty());
+    let echo = ws.executable("echo", &success(invoke(&compiler, probe)));
+    assert_eq!(success(invoke(&echo, b"Z")), b"Z");
+    let eof = invoke(&echo, b"");
+    assert_eq!(eof.status.code(), Some(1));
+    assert!(eof.stdout.is_empty() && eof.stderr.is_empty());
+
+    let missing = invoke(&compiler, fragment);
+    assert_eq!(missing.status.code(), Some(1));
+    assert_eq!(
+        missing.stdout,
+        format!("E22@{}\n", fragment.len()).as_bytes()
+    );
+    assert!(missing.stderr.is_empty());
+    for exe in [&compiler, &checker] {
+        let bad = invoke(exe, b"let main : u32 -> u32 = | _ -> false");
+        assert_eq!(bad.status.code(), Some(1));
+        assert_eq!(bad.stdout, b"E11@36\n");
+        assert!(bad.stderr.is_empty());
+    }
+
+    // Only an explicit packaging run retains the two verified tools.
+    if let Some(dir) = env::var_os("LYREN_AOT_OUT").map(PathBuf::from) {
+        fs::create_dir(&dir).unwrap();
+        for exe in [&compiler, &checker] {
+            fs::copy(exe, dir.join(exe.file_name().unwrap())).unwrap();
+        }
+    }
 }
