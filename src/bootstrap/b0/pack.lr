@@ -1,0 +1,66 @@
+// Internal tool archive only. The public B0 image format is unchanged.
+// Use spare tags for small constants and calls into the runtime prefix.
+let word : u32 -> u32 =
+  | _ -> (
+    let a = read 0;
+    let b = read 0;
+    let c = read 0;
+    let d = read 0;
+    match d < 256 with
+      | false -> write 256
+      | true -> (a + (b * 256)) + ((c + (d * 256)) * 65536)
+  )
+
+let pair : u32 -> u32 =
+  | n -> (let low = write (n % 256); write ((n / 256) % 256))
+
+let constant : u32 -> u32 =
+  | n -> match n < 140 with
+    | true -> write (20 + n)
+    | false -> (
+      let tag = write 1;
+      let low = pair n;
+      pair (n / 65536)
+    )
+
+let branch : (u32, u32) -> u32 =
+  | (op, target) -> match true with
+    | _ when 65535 < target -> write 256
+    | _ when op < 14 -> (let tag = write op; pair target)
+    | _ when target < 96 -> write (160 + target)
+    | _ -> (let tag = write op; pair target)
+
+let encode : (u32, u32) -> u32 =
+  | (op, arg) -> match op with
+    | 1 -> constant arg
+    | _ when (op - 12) < 3 -> branch (op, arg)
+    | _ when 19 < op -> write 256
+    | _ when arg == 0 -> write op
+    | _ -> write 256
+
+// Remember the minimum instruction count required by all branch targets.
+// The caller discards the entire stream on any trap.
+let records : (u32, u32) -> u32 =
+  | (count, required) -> (
+    let op = read 0;
+    match op with
+      | 4294967295 -> match count < required with
+        | true -> write 256
+        | false -> 0
+      | _ when count == 65536 -> write 256
+      | _ -> (
+        let arg = word 0;
+        let emitted = encode (op, arg);
+        let next = match (op - 12) < 3 with
+          | false -> required
+          | true -> match arg < required with
+            | true -> required
+            | false -> arg + 1;
+        records (count + 1, next)
+      )
+  )
+
+let main : u32 -> u32 =
+  | _ -> match word 0 with
+    | 19939916 -> records (0, 1)
+    | _ -> write 256

@@ -87,7 +87,6 @@ fn run_vm(image: &[u8], input: &[u8], tail: bool) -> Result<Vec<u8>> {
 
 use std::{
     cell::RefCell,
-    collections::HashMap,
     hash::{DefaultHasher, Hash, Hasher},
     io::Read,
 };
@@ -172,10 +171,22 @@ fn checksum(value: impl Hash) -> [u8; 8] {
     h.finish().to_le_bytes()
 }
 
+#[path = "../bootstrap/b0/archive.rs"]
+mod archive;
+
 #[cfg(lr_packed)]
-const ARCHIVE: &[u8] = include_bytes!(env!("LR_IMAGES"));
+const ARCHIVE: Option<&[u8]> = Some(include_bytes!(env!("LR_IMAGES")));
 #[cfg(not(lr_packed))]
-const ARCHIVE: &[u8] = &[];
+const ARCHIVE: Option<&[u8]> = None;
+
+fn load_tool(index: usize) -> std::result::Result<Vec<u8>, String> {
+    let (id, source) = UNITS[index];
+    match ARCHIVE {
+        Some(data) => archive::load(data, index, checksum((C0, id, source)))
+            .map_err(|e| format!("loading {id}: {e}")),
+        None => run(C0, source.as_bytes()).map_err(|e| format!("compiling {id}: {e}")),
+    }
+}
 
 fn program(name: &str) -> Result<&'static [u8]> {
     if name == "c0" {
@@ -184,42 +195,35 @@ fn program(name: &str) -> Result<&'static [u8]> {
     if name == "test_runtime" {
         return Ok(include_bytes!("../tooling/test_runtime.lr"));
     }
-    let mut archive = ARCHIVE;
-    for &(id, source) in UNITS {
-        if !archive.is_empty() {
-            let len = u32::from_le_bytes(archive[..4].try_into()?) as usize;
-            let (entry, rest) = archive[4..].split_at(len);
-            if id == name {
-                if entry[..8] != checksum((C0, id, source)) {
-                    return Err(format!("stale tool {name}").into());
-                }
-                return Ok(&entry[8..]);
-            }
-            archive = rest;
-        } else if id == name {
-            static IMAGES: OnceLock<std::sync::Mutex<HashMap<&str, &[u8]>>> = OnceLock::new();
-            let mut images = IMAGES.get_or_init(Default::default).lock().unwrap();
-            if let Some(image) = images.get(id) {
-                return Ok(*image);
-            }
-            let image = run(C0, source.as_bytes())
-                .map_err(|e| format!("compiling {id}: {e}"))?
-                .leak();
-            images.insert(id, image);
-            return Ok(image);
-        }
+    type Cached = OnceLock<std::result::Result<Vec<u8>, String>>;
+    static IMAGES: [Cached; UNITS.len()] = [const { OnceLock::new() }; UNITS.len()];
+    let index = UNITS
+        .iter()
+        .position(|&(id, _)| id == name)
+        .ok_or_else(|| format!("unknown bootstrap unit {name}"))?;
+    match IMAGES[index].get_or_init(|| load_tool(index)) {
+        Ok(bytes) => Ok(bytes),
+        Err(msg) => Err(msg.clone().into()),
     }
-    Err(format!("unknown bootstrap unit {name}").into())
 }
 
 fn prepare(path: &str) -> Result<()> {
-    let mut out = Vec::new();
-    for &(id, source) in UNITS {
-        let image = program(id)?;
-        out.extend(((image.len() + 8) as u32).to_le_bytes());
-        out.extend(checksum((C0, id, source)));
-        out.extend(image);
-        eprintln!("{id} {}", image.len());
+    let encoder = run(C0, include_bytes!("../bootstrap/b0/pack.lr"))?;
+    let mut out = archive::MAGIC.to_vec();
+    for (index, &(id, source)) in UNITS.iter().enumerate() {
+        let image = load_tool(index)?;
+        let data = run(&encoder, &image)?;
+        let key = checksum((C0, id, source));
+        let count = (image.len() - image::HEADER.len()) / image::WIDTH;
+        out.extend((data.len() as u32).to_le_bytes());
+        out.extend((count as u32).to_le_bytes());
+        out.extend(key);
+        out.extend(checksum(&image));
+        out.extend_from_slice(&data);
+        if archive::load(&out, index, key)? != image {
+            return Err(format!("tool round trip failed: {id}").into());
+        }
+        eprintln!("{id} {} -> {}", image.len(), data.len());
     }
     fs::write(path, out)?;
     Ok(())
