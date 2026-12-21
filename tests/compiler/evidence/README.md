@@ -98,7 +98,7 @@ occurrences and every run must restore the original arena cursor.
 | 35–36 | Move the split before or after the first difference | 1, E38@4 and LF |
 | 37–38 | Rename type and level binders in common prefixes | 0, K |
 | 39 | Supply the largest u32 as the split index | 1, E38@4 and LF |
-| 40 | Recheck 200 overloads with five common inputs | 0, K |
+| 40 | Recheck 320 overloads with five common inputs | 0, K |
 | 41 | Record a discarded number as a boolean | 1, E38@4 and LF |
 | 42 | Record a partially applied level schema as a number | 1, E38@4 and LF |
 | 43 | Return a witness of a locally bound family at zero | 0, K |
@@ -124,6 +124,10 @@ the right prefix under the left binder identities, including named levels.
 The recorded split must distinguish `u32` from `bool`. The normal signatures
 alone cannot distinguish a declared input from a function in a result.
 The elaborator still checks the declared arities.
+
+Case 40 keeps all 320 overloads live. Renaming both prefixes to fresh
+variables would cost two extra records per shared input, or 64,000
+bytes across the unit. That would exceed the arena before rechecking.
 
 The rechecker reconstructs types from binder identities and domains. It
 shares the arena representation, natural numbers, substitution and
