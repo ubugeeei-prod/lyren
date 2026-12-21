@@ -32,7 +32,7 @@ or package. Membership and package names must match.
 | Root | workspace | extension, repository | |
 | Workspace | member | path | |
 | Workspace | tool | version | |
-| Workspace | profile | backend (backend.b0, backend.linux_x64, backend.wasm1, backend.wasip1, backend.wasip2, backend.wasip3 or backend.llvm_ir) | features (Wasm), linker (linux_x64 binaries) |
+| Workspace | profile | backend (backend.native, backend.darwin_arm64, backend.linux_x64, backend.b0, backend.wasm1, backend.wasip1, backend.wasip2, backend.wasip3 or backend.llvm_ir) | features (Wasm), linker (linux_x64 binaries) |
 | Package root | package | edition (edition.s0_3 through edition.s0_6) | |
 | Package | binary, suite | source | deps |
 | Package | library | source | deps, exports |
@@ -107,10 +107,12 @@ Discard output on any trap. The planner has no filesystem access.
 
 Append a tab and a profile name to the requested label before LF.
 The planner then emits one line selecting a backend followed by its
-ordinary source plan. The dev profile selects B for B0. The release
-profile selects E for Linux x86-64 ELF. Neither implies optimization.
+ordinary source plan. In this repository, dev selects B for B0 and release
+selects E for Linux x86-64 ELF. Neither implies optimization. New projects
+use N for host selection. The CLI resolves N to E or M (Darwin arm64)
+before a build or task runs.
 
-Build the driver by compiling c0/core/compiler.lr and native/linux_x64.lr
+For B and E, build the driver by compiling c0/core/compiler.lr and native/linux_x64.lr
 from lyren/bootstrap followed by [build_entry.lr](build_entry.lr), with LF
 between files. Feed this driver the selector line and the contents of
 each planned source file separated by LF. Use only files from the member
@@ -176,10 +178,53 @@ cache files are harmless. Standalone `lr lint` always runs the linter.
 Use wasm1 for a core module with env.read and env.write imports and a run
 export. The llvm_ir profile emits textual IR without invoking LLVM.
 
-Run lr new demo to create a new project, or lr init demo in an existing
-directory. Both commands create the package in `app/` with `app/main.lr` as
-the source for `//app:main`. Neither command replaces existing project files.
-Enter the project directory and run lr run check to exercise its example and tests.
+## Native binaries in new projects
+
+Use `lr new demo` to create a project or `lr init demo` in an existing
+directory. Both commands create `app/main.lr` for `//app:main` and refuse
+to overwrite existing files. From the project directory, run
+
+~~~
+lr build //app:main
+.work/dev/app/main
+lr run check
+~~~
+
+The program prints `Hello, demo!`. A build without `--profile` uses the
+workspace's `dev` binding. Existing manifests retain their declared
+backends. New manifests use the following binding for both direct builds
+and the generated build task.
+
+~~~lr
+let dev : profile = (
+  backend = backend.native,
+)
+~~~
+
+| Generated profile | Binary output under `.work/PROFILE/app/` |
+| --- | --- |
+| `dev`, `release` | `main` for the build host, selected on each invocation |
+| `darwin_arm64` | `main` as arm64 Mach-O on Darwin arm64 |
+| `linux_x64` | `main` as standalone Linux x86-64 ELF, also available as an explicit cross-build |
+| `b0` | `main.b0` for the B0 VM |
+| `wasm1`, `wasip1`, `wasip2`, `wasip3` | `main.wasm` with the selected [WebAssembly profile](#webassembly-profiles) |
+
+`backend.native` supports Darwin arm64 and Linux x86-64. Other hosts
+fail during planning. To request bytecode explicitly, run
+`lr build //app:main --profile b0`. Label tests such as `lr test //app:main`
+use the VM and keep their `.b0` image separate from the executable. Suites
+also run in the VM. Use a B0 profile when building a library.
+
+On Darwin arm64, C0 emits B0 in memory. The standalone
+`lyren/bootstrap/native/darwin_arm64.lr` unit reads it and emits a
+relocatable arm64 Mach-O object defining `_main`. The CLI writes `main.o`,
+queries the active SDK with `/usr/bin/xcrun --sdk macosx --show-sdk-path`
+and runs `/usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 -syslibroot SDK -lSystem -o main.link main.o`.
+This requires Apple's command line tools and links against libSystem.
+The CLI checks the Mach-O type and architecture before publishing `main`.
+It reruns the linker on each build so changes to the active SDK take effect.
+An incompatible Darwin host, missing SDK, compiler error or link failure
+stops the build without substituting bytecode.
 
 ## Local toolchains
 
@@ -335,6 +380,10 @@ packed lr path and a fresh private scratch directory.
 rustc --edition=2021 -O --cfg lr_wasi_tests lyren/cli/lr.rs -o /tmp/lr-driver-tests
 /tmp/lr-driver-tests /tmp/lr /path/to/scratch --linker-only
 ~~~
+
+Use `--native-only` with a fresh scratch directory on Darwin arm64 or
+Linux x86-64 to exercise a new project's executable, task, VM tests,
+explicit native profile, B0 and Wasm builds. Both focused modes run offline.
 
 ## WebAssembly profiles
 

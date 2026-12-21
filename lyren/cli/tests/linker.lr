@@ -51,6 +51,9 @@ let invalid_linkers : (u32, u32) -> u32 =
     let dependent = link_failure (dir, bytes "Invalid linker", 0);
     let web = literal (bytes "\nlet web : profile = (\n  backend = backend.wasm1,\n  linker = driver,\n)\n");
     let unsupported = link_config (dir, append (root, web), literal (bytes "\"cat\""));
+    let wasm = link_failure (dir, bytes "Invalid linker", 0);
+    let mac = literal (bytes "\nlet mac : profile = (\n  backend = backend.darwin_arm64,\n  linker = driver,\n)\n");
+    let fixed = link_config (dir, append (root, mac), literal (bytes "\"cat\""));
     link_failure (dir, bytes "Invalid linker", 0)
   )
 
@@ -97,4 +100,42 @@ let linker_tests : u32 -> u32 =
     let equal = ensure (same (actual, expected), bytes "Wrong linked bytes.");
     let changed = link_config (dir, root, literal (bytes "\"lr\", \"exec\", \"absent.lr\""));
     link_failure (dir, bytes "failed (", actual)
+  )
+
+let greeting : (u32, bytes) -> u32 =
+  | (dir, program) -> (
+    let output = command (dir, literal program);
+    ensure (is (output, bytes "Hello, demo!\n"), bytes "Wrong greeting from native binary.")
+  )
+
+let native_tests : u32 -> u32 =
+  | base -> (
+    let created = command (base, lr (bytes "new\tdemo"));
+    let dir = join (base, literal (bytes "demo"));
+    let built = command (dir, lr (bytes "build\t//app:main"));
+    let direct = greeting (dir, bytes ".work/dev/app/main");
+    let checked = command (dir, lr (bytes "run\tcheck"));
+    let task = greeting (dir, bytes ".work/dev/app/main");
+    let fallback = optional (join (dir, literal (bytes ".work/dev/app/main.b0")));
+    let absent = ensure (fallback == 0, bytes "Default build produced bytecode.");
+    let tested = command (dir, lr (bytes "test\t//app:main"));
+    let vm = ensure (is (tested, bytes "Hello, demo!\n"), bytes "Wrong greeting from VM.");
+    let portable = command (dir, lr (bytes "build\t//app:main\t--profile\tb0"));
+    let image = file (join (dir, literal (bytes ".work/b0/app/main.b0")));
+    let header = ensure (is (slice (image, 0, 4), bytes "LB0\x01"), bytes "Expected B0 v1.");
+    let web = command (dir, lr (bytes "build\t//app:main\t--profile\twasm1"));
+    let wasm = file (join (dir, literal (bytes ".work/wasm1/app/main.wasm")));
+    let magic = ensure (is (slice (wasm, 0, 4), bytes "\x00asm"), bytes "Expected Wasm.");
+    let linux = command (dir, lr (bytes "build\t//app:main\t--profile\tlinux_x64"));
+    let binary = file (join (dir, literal (bytes ".work/linux_x64/app/main")));
+    let format = ensure (is (slice (binary, 0, 4), bytes "\x7fELF"), bytes "Expected Linux ELF.");
+    match is (host (34, 0, 0, 0), bytes "macos-aarch64") with
+      | true -> (
+        let explicit = command (dir, lr (bytes "build\t//app:main\t--profile\tdarwin_arm64"));
+        greeting (dir, bytes ".work/darwin_arm64/app/main")
+      )
+      | false -> (
+        let elf = greeting (dir, bytes ".work/linux_x64/app/main");
+        reject (dir, bytes "build\t//app:main\t--profile\tdarwin_arm64", bytes "requires a Darwin arm64 host", bytes ".work/darwin_arm64/app/main")
+      )
   )

@@ -60,11 +60,44 @@ let graph_for : (u32, u32) -> u32 =
     members (buffer data, data, 0, dir, data)
   )
 
-let target_plan : (u32, u32, u32) -> u32 =
+let profile_plan : (u32, u32, u32) -> u32 =
   | (graph, target, profile) -> (
     let rich = append (literal (bytes "!"), target);
     let row = cat (rich, literal (bytes "\t"), name profile);
     execute (bytes "plan", cat (row, lf 0, graph))
+  )
+
+// Resolve N before task execution or cache lookup. M requires the local
+// Apple toolchain. Explicit Linux ELF output remains cross-compilable.
+let target_plan : (u32, u32, u32) -> u32 =
+  | (graph, target, profile) -> (
+    let plan = profile_plan (graph, target, profile);
+    match host (22, plan, 0, 0) with
+      | 78 -> (
+        let platform = host (34, 0, 0, 0);
+        let selector = match true with
+          | _ when is (platform, bytes "macos-aarch64") -> literal (bytes "M")
+          | _ when is (platform, bytes "linux-x86_64") -> literal (bytes "E")
+          | _ -> fail (bytes "Native binaries require Darwin arm64 or Linux x86-64. Select a backend.b0 profile for bytecode.");
+        append (selector, slice (plan, 1, length plan))
+      )
+      | 77 -> (
+        let mac = is (host (34, 0, 0, 0), bytes "macos-aarch64");
+        let valid = ensure (mac, bytes "backend.darwin_arm64 requires a Darwin arm64 host.");
+        plan
+      )
+      | _ -> plan
+  )
+
+// Label tests run in the VM. Keep their image separate from the binary.
+let test_plan : (u32, u32) -> u32 =
+  | (graph, target) -> (
+    let plan = profile_plan (graph, target, literal (bytes "dev"));
+    match host (22, plan, 0, 0) with
+      | 66 -> plan
+      | 84 -> plan
+      | 78 -> append (literal (bytes "B"), slice (plan, 1, length plan))
+      | _ -> fail (bytes "Label tests require a binary or suite with a native or B0 dev profile.")
   )
 
 let sources : (bytes, u32, u32, u32, u32) -> u32 =
@@ -103,6 +136,7 @@ let output_mode : u32 -> u32 =
     | 76 -> literal (bytes ".b0lib")
     | 68 -> 0
     | 69 -> 0
+    | 77 -> 0
     | _ when (mode - 49) < 3 -> literal (bytes ".wasm")
     | 87 -> literal (bytes ".wasm")
     | 73 -> literal (bytes ".ll")
@@ -115,13 +149,14 @@ let compile : (u32, u32, u32) -> u32 =
     | 68 -> analyze (bytes "c0", target, input)
     | 76 -> compile_library (input, target)
     | 69 -> invoke (bytes "build", append (literal (bytes "E"), input), target, input)
+    | 77 -> execute (bytes "darwin_arm64", analyze (bytes "c0", target, input))
     | _ when (mode - 49) < 3 -> execute (bytes "wasi", analyze (bytes "c0", target, input))
     | 87 -> execute (bytes "wasm", analyze (bytes "c0", target, input))
     | 73 -> execute (bytes "llvm", analyze (bytes "c0", target, input))
     | _ -> fail (bytes "No emitter for this profile.\n")
 
-// Read individual fields by handle. An ELF can exceed the CLI arena.
-let elf_u32 : (u32, u32) -> u32 =
+// Read little-endian fields by handle. A binary can exceed the CLI arena.
+let binary_u32 : (u32, u32) -> u32 =
   | (h, i) -> (
     let lo = (host (22, h, i, 0)) + ((host (22, h, i + 1, 0)) * 256);
     let hi = (host (22, h, i + 2, 0)) + ((host (22, h, i + 3, 0)) * 256);
@@ -133,14 +168,14 @@ let elf_u32 : (u32, u32) -> u32 =
 let elf_code : (u32, u32, u32, u32) -> bool =
   | (h, i, left, n) -> match left with
     | 0 -> false
-    | _ when (elf_u32 (h, i)) == 1 -> match (host (22, h, i + 4, 0)) % 2 with
+    | _ when (binary_u32 (h, i)) == 1 -> match (host (22, h, i + 4, 0)) % 2 with
       | 0 -> elf_code (h, i + 56, left - 1, n)
       | _ -> (
-        let offset = elf_u32 (h, i + 8);
-        let size_file = elf_u32 (h, i + 32);
+        let offset = binary_u32 (h, i + 8);
+        let size_file = binary_u32 (h, i + 32);
         match true with
-          | _ when 0 < (elf_u32 (h, i + 12)) -> false
-          | _ when 0 < (elf_u32 (h, i + 36)) -> false
+          | _ when 0 < (binary_u32 (h, i + 12)) -> false
+          | _ when 0 < (binary_u32 (h, i + 36)) -> false
           | _ when n < offset -> false
           | _ -> (size_file - 1) < (n - offset)
       )
@@ -156,14 +191,67 @@ let link_native : (u32, u32, u32, u32) -> u32 =
     let magic = ensure (is (slice (result, 0, 7), bytes "\x7fELF\x02\x01\x01"), error);
     let kind = ensure (is (slice (result, 16, 24), bytes "\x02\x00\x3e\x00\x01\x00\x00\x00"), error);
     let sizes = ensure (is (slice (result, 52, 56), bytes "\x40\x00\x38\x00"), error);
-    let offset = elf_u32 (result, 32);
-    let count = (elf_u32 (result, 56)) % 65536;
-    let high = ensure ((elf_u32 (result, 36)) == 0, error);
+    let offset = binary_u32 (result, 32);
+    let count = (binary_u32 (result, 56)) % 65536;
+    let high = ensure ((binary_u32 (result, 36)) == 0, error);
     let start = ensure (63 < offset, error);
     let inside = ensure (offset < n, error);
     let present = ensure (0 < count, error);
     let table = ensure (((count * 56) - 1) < (n - offset), error);
     let code = ensure (elf_code (result, offset, count, n), error);
+    result
+  )
+
+// xcrun prints a single absolute path. Keep spaces intact and reject
+// embedded control bytes before constructing the tab-delimited argv.
+let sdk_end : (bytes, u32) -> u32 =
+  | (b, i) -> match get (b, i) with
+    | 0 -> i
+    | 10 -> i
+    | _ when (get (b, i)) < 32 -> fail (bytes "Invalid macOS SDK path.")
+    | _ -> sdk_end (b, i + 1)
+
+let mac_sdk : u32 -> u32 =
+  | dir -> (
+    let query = literal (bytes "/usr/bin/xcrun\t--sdk\tmacosx\t--show-sdk-path");
+    let reply = host (24, dir, query, 0);
+    let b = buffer reply;
+    let absolute = ensure ((get (b, 0)) == 47, bytes "Expected an absolute macOS SDK path from xcrun.");
+    let end = sdk_end (b, 1);
+    let count = match get (b, end) with
+      | 10 -> end + 1
+      | _ -> end;
+    let single = ensure (count == (length reply), bytes "Invalid macOS SDK path.");
+    slice (reply, 0, end)
+  )
+
+let check_macho : (u32, u32) -> u32 =
+  | (file_data, kind) -> (
+    let error = bytes "Expected an arm64 Mach-O file with the requested file type.";
+    let header = ensure (32 < (length file_data), error);
+    let cpu = ensure (is (slice (file_data, 0, 8), bytes "\xcf\xfa\xed\xfe\x0c\x00\x00\x01"), error);
+    ensure ((binary_u32 (file_data, 12)) == kind, error)
+  )
+
+// Only validated target names enter argv. The workspace path (which can
+// include whitespace) is passed separately as the working directory.
+let link_darwin : (u32, u32) -> u32 =
+  | (path, object) -> (
+    let relocatable = check_macho (object, 1);
+    let dir = host (10, path, 0, 0);
+    let id = basename path;
+    let input = append (id, literal (bytes ".o"));
+    let output = append (id, literal (bytes ".link"));
+    let staged = join (dir, output);
+    let stored = save (join (dir, input), object);
+    let sdk = mac_sdk dir;
+    let flags = literal (bytes "/usr/bin/ld\t-arch\tarm64\t-platform_version\tmacos\t13.0\t13.0\t-syslibroot\t");
+    let args = cat (flags, sdk, literal (bytes "\t-lSystem\t-o\t"));
+    let files = cat (output, literal (bytes "\t"), input);
+    let linked = host (12, dir, append (args, files), 0);
+    let result = file staged;
+    let checked = check_macho (result, 2);
+    let published = host (35, staged, path, 0);
     result
   )
 
@@ -191,6 +279,7 @@ let build : (u32, u32, u32, u32, u32) -> u32 =
       | 76 -> tool (bytes "library")
       | 73 -> tool (bytes "llvm")
       | 69 -> tool (bytes "build")
+      | 77 -> tool (bytes "darwin_arm64")
       | _ -> 0;
     let compiler = tool (bytes "c0");
     let driver = digest (compiler, emitter, linker);
@@ -201,6 +290,7 @@ let build : (u32, u32, u32, u32, u32) -> u32 =
     let external = (mode - 50) < 2;
     let cached = match mode with
       | 68 -> false
+      | 77 -> false
       | _ when external -> false
       | _ when old == 0 -> false
       | _ -> same (optional stamp, before);
@@ -226,16 +316,17 @@ let build : (u32, u32, u32, u32, u32) -> u32 =
           | _ -> free input;
         let result = match mode with
           | 68 -> link_native (dir, source, slice (plan, 1, end), core)
+          | 77 -> link_darwin (path, core)
           | _ when external -> component (dir, mode, core)
           | _ -> core;
         let validated = match flags with
           | 0 -> 0
           | _ -> validate_wasm (dir, external, result, flags);
-        let native = match mode with
-          | 68 -> 1
-          | 69 -> 1
-          | _ -> 0;
-        let written = host (8, path, result, native);
+        let written = match mode with
+          | 77 -> 0
+          | 68 -> host (8, path, result, 1)
+          | 69 -> host (8, path, result, 1)
+          | _ -> save (path, result);
         let marked = save (stamp, digest (key, result, 0));
         result
       );
