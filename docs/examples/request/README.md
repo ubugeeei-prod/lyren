@@ -29,7 +29,7 @@ JSON に誤りがある場合、[応答](reply.lr) に表示する位置は
 1. `lyren/std/utf8.lr`
 2. `docs/examples/json/scalars.lr` と `collections.lr`
 3. `tests/compiler/json/expect.lr`
-4. `lyren/std/doc/buffer.lr`
+4. `lyren/std/doc/buffer.lr` と [エラーの表示](../json/diagnostic.lr)
 5. `docs/examples/request/route.lr` と `reply.lr`
 6. [検査用の入力と期待値](../../../tests/compiler/json/request.lr)
 
@@ -41,7 +41,7 @@ JSON に誤りがある場合、[応答](reply.lr) に表示する位置は
 クライアントは次の順に連結します。
 
 1. `lyren/std/web/` の `text.lr`、`frame.lr`、`lab_target.lr`
-2. `lyren/std/doc/buffer.lr`
+2. `lyren/std/doc/buffer.lr` と [エラーの表示](../json/diagnostic.lr)
 3. [route.lr](route.lr)、[reply.lr](reply.lr)、[event.lr](event.lr)
 
 最終結果を C0 でコンパイルし、定数畳み込みを行ってから
