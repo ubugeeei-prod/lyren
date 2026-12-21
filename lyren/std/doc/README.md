@@ -60,3 +60,26 @@ arena failures can interrupt a stream. Publish only on process success.
 
 See the [native checks](../../../tests/compiler/doc/README.md) for the
 exact positive, negative and resource expectations.
+
+## Run the examples readers see
+
+The [letters guide](../../../docs/examples/letters.lr) uses a
+[typed template](../../../docs/examples/letter_template.lr) to vary the
+number in a short program. Its two chapters share one source of code
+for the page and the native test.
+
+1. Put the template first, then the same four library files as above,
+   [samples.lr](samples.lr) and the letters guide.
+2. Pass the unit through the UTF-8 filter and then the
+   [template expander](../../compiler/macros/). Stop on either failure.
+3. Append [page.lr](page.lr) to the checked output. Compile and run it
+   to get the [offline page](../../../tests/compiler/doc/letters.html).
+
+The [test entry](../../../tests/compiler/doc/extract.lr) replaces the page
+entry during replay. After validation, `sample_at` selects a code block
+by zero-based position across chapters. It returns the original bytes
+before HTML escaping, or the remaining index if the block is absent.
+The native suite explicitly selects the two complete programs, compiles
+them and compares their output before and after constant folding. Ordinary
+code blocks can also contain incomplete snippets or intentional errors.
+Opening the page never runs a code block.
