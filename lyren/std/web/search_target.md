@@ -1,0 +1,45 @@
+# Search the rule titles
+
+The [event handler](../../../docs/examples/rule_search.lr) filters links
+to the Japanese examples. Each label contains a rule ID, an ideographic
+space and the corresponding title. Empty queries hide all result links.
+The full text and the ordinary section index stay visible.
+
+The [matcher](../doc/find.lr) folds ASCII letters and compares all other
+UTF-8 bytes exactly. It performs no Unicode normalization. A query of
+length Q takes O(Q) preparation time and two Q-byte tables. The fallback
+table stores a proper prefix length, at most 255 even for a 256-byte query.
+Searching a label takes linear time in its byte length.
+
+## Compile the handler
+
+Build the [Web IDL selector](idl.md) with [search_bindings.lr](search_bindings.lr)
+as its entry. Give it [search.webidl](../../../tests/compiler/web/idl/search.webidl)
+and keep the generated Lyren. Concatenate these sources in order.
+
+1. `lyren/std/utf8.lr` and `lyren/std/doc/find.lr`
+2. The generated bindings
+3. `lyren/std/web/text.lr` and `lyren/std/web/search_target.lr`
+4. `docs/examples/rule_search.lr`
+
+Compile with C0, pass B0 through [folding](../../compiler/opt/fold.lr)
+and lower with the [WebAssembly 1.0 entry](../../compiler/backends/wasm/).
+Discard output on any failure.
+
+## One event per instance
+
+A fresh instance receives an input value, a row count and one label per
+row in DOM order. Each count or length is an unsigned two-byte integer,
+low byte first. Each string is a byte length followed by that many UTF-8
+bytes. Length 65535 denotes a null label. An empty string has length zero.
+
+The query may contain up to 256 bytes. Supply at most 269 labels, each
+at most 1024 bytes. One-based handles refer to the input, the result count
+and then the rows, in that order. Row getters consume one label each.
+A handle is valid only for this invocation.
+
+Success produces one hidden flag per row (0 visible, 1 hidden) followed
+by the decimal ASCII match count without a line feed. The host buffers
+writes until successful return. Malformed UTF-8, truncated or excess
+input and out-of-range sizes trap before any flags are written. On host
+failure discard the buffer and keep the static reader available.
