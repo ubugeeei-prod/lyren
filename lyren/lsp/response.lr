@@ -1,0 +1,65 @@
+// lint: width=88
+// Both filters read a context packet (URI or encoded request ID) and
+// a versioned snapshot. Return only the length of the source after the stamp.
+let response_input :=
+  | (b : bytes, op : u32) -> (
+    let context := packet (b, 1, 262144);
+    let count := packet (b, 270000, 131076);
+    match op with
+      | 9 -> (context, 0)
+      | _ -> (
+        let _ := require (3 < count);
+        (context, count - 4)
+      )
+  )
+
+let point :=
+  | (line : u32, col : u32) -> (
+    let _ := emit "{\"line\":";
+    let _ := decimal line;
+    let _ := emit ",\"character\":";
+    let _ := decimal col;
+    write 125
+  )
+
+let coordinate :=
+  | (b : bytes, i : u32, end : u32, line : u32, col : u32) : u32 ->
+    match i < end with
+      | false -> point (line, col)
+      | true  -> (
+        let newline := line_break (b, i, end);
+        let x := get (b, i);
+        let next := i + (stride x);
+        match true with
+          | _ when 0 < newline -> coordinate (b, i + newline, end, line + 1, 0)
+          | _ when end < next  -> point (line, col)
+          | _ -> coordinate (b, next, end, line, col + (units x))
+      )
+
+let response :=
+  | (b : bytes, id_size : u32) -> (
+    let _ := emit "{\"jsonrpc\":\"2.0\",\"id\":";
+    send (b, 1, id_size)
+  )
+
+let find :=
+  | (b : bytes, p : u32, end : u32, x : u32) : u32 ->
+    match p < end with
+      | false -> end
+      | true  -> match (get (b, p)) == x with
+        | true  -> p
+        | false -> find (b, p + 1, end, x)
+
+let hover_header :=
+  | (_ : u32) ->
+    emit ",\"result\":{\"contents\":{\"kind\":\"plaintext\",\"value\":\""
+
+// The checker relocates source to 64. S0 keeps the original snapshot.
+let hover_range :=
+  | (b : bytes, base : u32, start : u32, width : u32) -> (
+    let _ := emit "\"},\"range\":{\"start\":";
+    let _ := coordinate (b, base, base + start, 0, 0);
+    let _ := emit ",\"end\":";
+    let _ := coordinate (b, base, (base + start) + width, 0, 0);
+    emit "}}}"
+  )

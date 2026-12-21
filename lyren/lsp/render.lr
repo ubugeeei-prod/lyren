@@ -1,58 +1,4 @@
 // lint: width=88
-// Serialize JSON-RPC responses. Context is either an unquoted URI or an
-// already encoded request id. Snapshots start with the signed version.
-let point : (u32, u32) -> u32 =
-  | (line, col) -> (
-    let a = emit (bytes "{\"line\":");
-    let x = decimal line;
-    let c = emit (bytes ",\"character\":");
-    let y = decimal col;
-    write 125
-  )
-
-let coordinate : (bytes, u32, u32, u32, u32) -> u32 =
-  | (b, i, end, line, col) -> match i < end with
-    | false -> point (line, col)
-    | true -> (
-      let newline = line_break (b, i, end);
-      let x = get (b, i);
-      let next = i + (stride x);
-      match newline with
-        | _ when 0 < newline -> coordinate (b, i + newline, end, line + 1, 0)
-        | _ when end < next -> point (line, col)
-        | _ -> coordinate (b, next, end, line, col + (units x))
-    )
-
-let response : (bytes, u32) -> u32 =
-  | (b, id_size) -> (
-    let header = emit (bytes "{\"jsonrpc\":\"2.0\",\"id\":");
-    send (b, 1, id_size)
-  )
-
-let format_result : (bytes, u32, u32, u32, u32) -> u32 =
-  | (b, op, id_size, n, m) -> (
-    let id = response (b, id_size);
-    let same = match n == m with
-      | true -> equal (b, 270004, b, 410000, n)
-      | false -> false;
-    match op with
-      | 11 -> (
-        let code = emit (bytes ",\"error\":{\"code\":-32603,\"message\":");
-        let message = quote (b, 410000, m);
-        emit (bytes "}}")
-      )
-      | _ when same -> emit (bytes ",\"result\":[]}")
-      | _ -> (
-        let head = emit (bytes ",\"result\":[{\"range\":{\"start\":");
-        let start = point (0, 0);
-        let sep = emit (bytes ",\"end\":");
-        let end = coordinate (b, 270004, 270004 + n, 0, 0);
-        let field = emit (bytes "},\"newText\":");
-        let formatted = quote (b, 410000, m);
-        emit (bytes "}]}")
-      )
-  )
-
 // Allocate JSON field names once per batch. The arena retains every
 // evaluated byte literal until the complete response has been sent.
 let range_fields :=
@@ -76,73 +22,6 @@ let severity : (bytes, u32, u32, u32, u32, u32, (bytes, bytes, bytes, bytes)) ->
     let info = emit info_key;
     let number = decimal priority;
     emit code_key
-  )
-
-let find : (bytes, u32, u32, u32) -> u32 =
-  | (b, p, end, x) -> match p < end with
-    | false -> end
-    | true -> match (get (b, p)) == x with
-      | true -> p
-      | false -> find (b, p + 1, end, x)
-
-// Reuse the tool buffer for each fact. The complete occurrence list can
-// be much larger than the source when a long type is used repeatedly.
-let fact_line : (bytes, u32, u32) -> u32 =
-  | (b, p, left) -> match left with
-    | 0 -> 0
-    | _ when p == (410000 + 262144) -> 0
-    | _ -> (
-      let x = byte 0;
-      match x with
-        | 10 -> p
-        | _ -> (
-          let stored = put (b, p, x);
-          fact_line (b, p + 1, left - 1)
-        )
-    )
-
-let hover_header :=
-  | (_ : u32) ->
-    emit ",\"result\":{\"contents\":{\"kind\":\"plaintext\",\"value\":\""
-
-let hover_result : (bytes, u32, u32, u32, u32) -> u32 =
-  | (b, start, symbol_start, tab, end) -> (
-    let length = tab - symbol_start;
-    let head := hover_header 0;
-    let symbol = escaped (b, symbol_start, length);
-    let colon = emit (bytes " : ");
-    let ty = escaped (b, tab + 1, end - (tab + 1));
-    let range = emit (bytes "\"},\"range\":{\"start\":");
-    let initial = coordinate (b, 270004, 270004 + start, 0, 0);
-    let sep = emit (bytes ",\"end\":");
-    let last = coordinate (b, 270004, (270004 + start) + length, 0, 0);
-    emit (bytes "}}}")
-  )
-
-let hover_rows : (bytes, u32, u32, u32) -> u32 =
-  | (b, cursor, n, left) -> (
-    let end = fact_line (b, 410000, left);
-    match end with
-      | 0 -> emit (bytes ",\"result\":null}")
-      | _ -> (
-        let initial = find (b, 410000, end, 9);
-        let start = magnitude (b, 410000, initial, 0);
-        let symbol_start = initial + 1;
-        let tab = find (b, symbol_start, end, 9);
-        let length = tab - symbol_start;
-        let hit = match true with
-          | _ when end < (tab + 2) -> false
-          | _ when cursor < start -> false
-          | _ when n < (start + length) -> false
-          | _ when cursor < (start + length) ->
-            match find (b, tab + 1, end, 9) == end with
-              | true  -> equal (b, 270004 + start, b, symbol_start, length)
-              | false -> false
-          | _ -> false;
-        match hit with
-          | true -> hover_result (b, start, symbol_start, tab, end)
-          | false -> hover_rows (b, cursor, n, left - ((end - 410000) + 1))
-      )
   )
 
 let positive : (bytes, u32, u32, u32) -> u32 =
@@ -368,11 +247,7 @@ let hover_term :=
         let label := send (b, 64 + start, n);
         let colon := emit (bytes " : ");
         let value := display_type (b, type_symbols 0, ty);
-        let range := emit (bytes "\"},\"range\":{\"start\":");
-        let begin := coordinate (b, 64, 64 + start, 0, 0);
-        let sep := emit (bytes ",\"end\":");
-        let stop := coordinate (b, 64, (64 + start) + n, 0, 0);
-        emit (bytes "}}}")
+        hover_range (b, 64, start, n)
       )
       | _ -> hover_term (b, cursor, p)
   )
@@ -408,28 +283,17 @@ let main : u32 -> u32 =
       | _ -> render (b, op)
   )
 
-let render : (bytes, u32) -> u32 =
-  | (b, op) -> (
-    let cursor = match op with
-      | 12 -> read_word 0
-      | 13 -> read_word 0
-      | _ -> 0;
-    let context = packet (b, 1, 262144);
-    let doc_size = packet (b, 270000, 131076);
-    match op with
-      | 12 -> (
-        let id = response (b, context);
-        hover_rows (b, cursor, doc_size - 4, read_word 0)
-      )
-      | 13 -> (
-        let _ := response (b, context);
-        let _ := check_snapshot (b, doc_size - 4);
-        hover_term (b, cursor, 0)
-      )
-      | _ -> (
-        let m = packet (b, 410000, 262144);
-        match op < 10 with
-          | true -> publish (b, op, context, doc_size - 4, m)
-          | false -> format_result (b, op, context, doc_size - 4, m)
-      )
-  )
+let render :=
+  | (b : bytes, op : u32) : u32 -> match op with
+    | 13 -> (
+      let cursor := read_word 0;
+      let (id, n) := response_input (b, op);
+      let _ := response (b, id);
+      let _ := check_snapshot (b, n);
+      hover_term (b, cursor, 0)
+    )
+    | _ -> (
+      let (uri, n) := response_input (b, op);
+      let m := packet (b, 410000, 262144);
+      publish (b, op, uri, n, m)
+    )

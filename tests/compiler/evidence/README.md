@@ -39,7 +39,7 @@ and `facts.lr` in that order. The pass adds `specialize.lr`.
 | stage | pass, `specialize_main.lr` |
 | function | pass, `tests/dependent/specialize/function_entry.lr` |
 | rejection | pass, `tests/compiler/evidence/rejection.lr` |
-| render | `lyren/lsp/common.lr`, core, `lyren/lsp/render.lr` |
+| render | `lyren/lsp/common.lr`, `lyren/lsp/response.lr`, core, `lyren/lsp/render.lr` |
 
 For a stream probe, compile the host, native run and ELF helpers followed by
 `corpus.lr`, `editor.lr`, `observations.lr` and `probe.lr` with C0.

@@ -35,8 +35,9 @@ in this order. Each file shares the same arena.
 
 Append [main.lr](main.lr) for the standalone checker. For
 [specialization](specialize.md), append `specialize.lr` and `specialize_main.lr`.
-The [editor](../../lsp/README.md) places `common.lr` before the checker
-and `render.lr` or `overload_tests.lr` after it.
+The [editor](../../lsp/README.md) assembles `common.lr`, `response.lr`,
+the checker and `render.lr`. Its overload test uses `common.lr`, the
+checker and `overload_tests.lr`.
 
 The checker accepts a source fragment without an entry point. It checks all
 declarations in order and never runs the input. Success is silent. On the

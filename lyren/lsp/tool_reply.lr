@@ -1,0 +1,109 @@
+// lint: width=88
+// Formatting and S0 hover consume external tool output. Neither needs
+// to allocate a checker arena or link the dependent language.
+let format_result :=
+  | (b : bytes, op : u32, n : u32, m : u32) -> match op with
+    | 11 -> (
+      let _ := emit ",\"error\":{\"code\":-32603,\"message\":";
+      let _ := quote (b, 410000, m);
+      emit "}}"
+    )
+    | _ -> (
+      let same := match n == m with
+        | true  -> equal (b, 270004, b, 410000, n)
+        | false -> false;
+      match same with
+        | true  -> emit ",\"result\":[]}"
+        | false -> (
+          let _ := emit ",\"result\":[{\"range\":{\"start\":";
+          let _ := point (0, 0);
+          let _ := emit ",\"end\":";
+          let _ := coordinate (b, 270004, 270004 + n, 0, 0);
+          let _ := emit "},\"newText\":";
+          let _ := quote (b, 410000, m);
+          emit "}]}"
+        )
+    )
+
+// Reuse the tool buffer for each fact. The complete occurrence list can
+// be much larger than the source when a long type is used repeatedly.
+let fact_line :=
+  | (b : bytes, p : u32, left : u32) : u32 ->
+    match left with
+      | 0 -> 0
+      | _ when p == (410000 + 262144) -> 0
+      | _ -> (
+        let x := byte 0;
+        match x with
+          | 10 -> p
+          | _  -> (
+            let _ := put (b, p, x);
+            fact_line (b, p + 1, left - 1)
+          )
+      )
+
+let hover_result :=
+  | (b : bytes, start : u32, name : u32, tab : u32, end : u32) -> (
+    let width := tab - name;
+    let _ := hover_header 0;
+    let _ := escaped (b, name, width);
+    let _ := emit " : ";
+    let _ := escaped (b, tab + 1, end - (tab + 1));
+    hover_range (b, 270004, start, width)
+  )
+
+// The offset must be inside this snapshot before we add the name width.
+// Invalid decimal magnitudes use the largest u32 as a sentinel.
+let fact_matches :=
+  | (
+    b : bytes, cursor : u32, n : u32, start : u32,
+    name : u32, tab : u32, end : u32
+  ) -> match true with
+    | _ when end < (tab + 2) -> false
+    | _ when cursor < start  -> false
+    | _ when n < start       -> false
+    | _ -> (
+      let width := tab - name;
+      match true with
+        | _ when (n - start) < width -> false
+        | _ when (cursor - start) < width ->
+          match (find (b, tab + 1, end, 9)) == end with
+            | true  -> equal (b, 270004 + start, b, name, width)
+            | false -> false
+        | _ -> false
+    )
+
+let hover_rows :=
+  | (b : bytes, cursor : u32, n : u32, left : u32) : u32 -> (
+    let end := fact_line (b, 410000, left);
+    match end with
+      | 0 -> emit ",\"result\":null}"
+      | _ -> (
+        let initial := find (b, 410000, end, 9);
+        let start := magnitude (b, 410000, initial, 0);
+        let name := initial + 1;
+        let tab := find (b, name, end, 9);
+        match fact_matches (b, cursor, n, start, name, tab, end) with
+          | true  -> hover_result (b, start, name, tab, end)
+          | false -> hover_rows (b, cursor, n, left - ((end - 410000) + 1))
+      )
+  )
+
+let tool_reply :=
+  | (b : bytes, op : u32) -> (
+    let cursor := match op with
+      | 12 -> read_word 0
+      | _  -> 0;
+    let (id, n) := response_input (b, op);
+    match op with
+      | 12 -> (
+        let left := read_word 0;
+        let _ := response (b, id);
+        hover_rows (b, cursor, n, left)
+      )
+      | _ -> (
+        let m := packet (b, 410000, 262144);
+        let _ := response (b, id);
+        format_result (b, op, n, m)
+      )
+  )
