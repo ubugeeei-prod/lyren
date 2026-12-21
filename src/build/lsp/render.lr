@@ -73,6 +73,61 @@ let find : (bytes, u32, u32, u32) -> u32 =
       | true -> p
       | false -> find (b, p + 1, end, x)
 
+// Reuse the tool buffer for each fact. The complete occurrence list can
+// be much larger than the source when a long type is used repeatedly.
+let fact_line : (bytes, u32, u32) -> u32 =
+  | (b, p, left) -> match left with
+    | 0 -> 0
+    | _ when p == (410000 + 262144) -> 0
+    | _ -> (
+      let x = byte 0;
+      match x with
+        | 10 -> p
+        | _ -> (
+          let stored = put (b, p, x);
+          fact_line (b, p + 1, left - 1)
+        )
+    )
+
+let hover_result : (bytes, u32, u32, u32, u32) -> u32 =
+  | (b, start, name, tab, end) -> (
+    let length = tab - name;
+    let head = emit (bytes ",\"result\":{\"contents\":{\"kind\":\"plaintext\",\"value\":\"");
+    let symbol = escaped (b, name, length);
+    let colon = emit (bytes " : ");
+    let ty = escaped (b, tab + 1, end - (tab + 1));
+    let range = emit (bytes "\"},\"range\":{\"start\":");
+    let first = coordinate (b, 270004, 270004 + start, 0, 0);
+    let sep = emit (bytes ",\"end\":");
+    let last = coordinate (b, 270004, (270004 + start) + length, 0, 0);
+    emit (bytes "}}}")
+  )
+
+let hover_rows : (bytes, u32, u32, u32) -> u32 =
+  | (b, cursor, n, left) -> (
+    let end = fact_line (b, 410000, left);
+    match end with
+      | 0 -> emit (bytes ",\"result\":null}")
+      | _ -> (
+        let first = find (b, 410000, end, 9);
+        let start = magnitude (b, 410000, first, 0);
+        let name = first + 1;
+        let tab = find (b, name, end, 9);
+        let length = tab - name;
+        let hit = match true with
+          | _ when end < (tab + 2) -> false
+          | _ when cursor < start -> false
+          | _ when n < (start + length) -> false
+          | _ when cursor < (start + length) -> match find (b, tab + 1, end, 9) == end with
+            | true -> equal (b, 270004 + start, b, name, length)
+            | false -> false
+          | _ -> false;
+        match hit with
+          | true -> hover_result (b, start, name, tab, end)
+          | false -> hover_rows (b, cursor, n, left - ((end - 410000) + 1))
+      )
+  )
+
 let positive : (bytes, u32, u32, u32) -> u32 =
   | (b, i, end, n) -> match i < end with
     | false -> n
@@ -173,10 +228,20 @@ let main : u32 -> u32 =
   | _ -> (
     let b = alloc 700000;
     let op = byte 0;
+    let cursor = match op with
+      | 12 -> read_word 0
+      | _ -> 0;
     let context = packet (b, 1, 262144);
     let doc_size = packet (b, 270000, 131076);
-    let m = packet (b, 410000, 262144);
-    match op < 10 with
-      | true -> publish (b, op, context, doc_size - 4, m)
-      | false -> format_result (b, op, context, doc_size - 4, m)
+    match op with
+      | 12 -> (
+        let id = response (b, context);
+        hover_rows (b, cursor, doc_size - 4, read_word 0)
+      )
+      | _ -> (
+        let m = packet (b, 410000, 262144);
+        match op < 10 with
+          | true -> publish (b, op, context, doc_size - 4, m)
+          | false -> format_result (b, op, context, doc_size - 4, m)
+      )
   )
