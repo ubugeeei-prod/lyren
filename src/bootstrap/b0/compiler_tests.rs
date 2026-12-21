@@ -595,3 +595,5 @@ fn compatibility_policy() {
         b"04520"
     );
 }
+
+mod workspace;

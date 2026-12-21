@@ -13,6 +13,8 @@ Lyren aims to bring low-latency systems programming, functional programming, and
 
 ## What works today
 
+[.config.lr](.config.lr) declares the workspace. See the [build guide](src/build/) for package configuration and target labels.
+
 | Component | Current scope |
 | --- | --- |
 | [B0](src/bootstrap/b0/) | Static Linux x86-64 Rust seed with no_std, no libc and no external libraries |
