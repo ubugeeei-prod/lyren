@@ -38,6 +38,13 @@ Functions are never values. A complete program exports main of type
 u32 -> u32, called with zero. Its result is discarded. Check fragments
 without requiring main.
 
+## Layout
+
+Separate top-level declarations with one blank line. Keep leading comments
+with the declaration they describe. Local bindings can stay together. In a
+sum declaration, put each constructor on its own line below the opening
+parenthesis and align the bars. A match after an arrow needs no grouping.
+
 ## Evaluation
 
 Evaluate strictly left to right. Match a bool or sum exactly once per
