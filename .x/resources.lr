@@ -76,18 +76,55 @@ let machine_info : u32 -> u32 =
     let cpu = command (bytes "lscpu");
     let rust = command (bytes "rustc\t-Vv");
     let node = command (bytes "node\t--version");
-    let python = command (bytes "python3\t--version");
-    record (bytes "host.txt", append (cat (rev, os, cpu), cat (rust, node, python)))
+    record ("host.txt", append (cat (rev, os, cpu), append (rust, node)))
+  )
+
+let model_fixture : (u32, u32, u32, bytes, bytes, u32) -> u32 =
+  | (tmp, dir, c0, src, input, expected) -> (
+    let lib = from_tree (dir, 0, "cat\tlyren/tooling/model.lr");
+    let body = append (lib, from_tree (dir, 0, src));
+    let model_exe = seed_program (tmp, c0, "model", body);
+    let data = stage_file (tmp, "model.in", from_tree (dir, 0, input));
+    ensure (same (run (model_exe, data), expected), "Reference model mismatch.\n")
+  )
+
+let verify_models : (u32, u32) -> u32 =
+  | (tmp, dir) -> (
+    let c0 = corpus_c0 tmp;
+    let src = from_tree (dir, 0, "cat\ttests/reference.lr");
+    let exe = seed_program (tmp, c0, "finite", src);
+    let want = "62\n65536\n10000\n36\n";
+    let _ = ensure (is (run (exe, 0), want), "Finite model mismatch.\n");
+    let compat = "cat\ttests/contract.jsonl\ttests/compat.jsonl";
+    let answers = literal "0000333333333330333330033332255111144403";
+    let policy = "cat\ttests/compat.lr";
+    let _ = model_fixture (tmp, dir, c0, policy, compat, answers);
+    let edits = "cat\ttests/build-defaults.jsonl\ttests/edits.jsonl";
+    let trace = from_tree (dir, 0, "cat\ttests/build-trace.txt");
+    let build = "cat\ttests/build_model.lr";
+    let _ = model_fixture (tmp, dir, c0, build, edits, trace);
+    literal "399 trees, 65536 sums, 10000 ranges, 36 matrices, 40 policies, 37 edits.\n"
+  )
+
+let verify_adapter : (u32, u32, u32) -> u32 =
+  | (tmp, dir, env) -> (
+    let runner = corpus_runner (tmp, dir);
+    let _ = literal_program (tmp, dir, "literals", "cat\ttests/corpus/adapter.lr");
+    let path = join (tmp, literal "literals");
+    let flags = literal "\t--verify\t--boundaries\t--adapter\t";
+    replay_command (tmp, dir, env, cat (runner, flags, path))
   )
 
 let verify : u32 -> u32 =
   | tmp -> (
     let audit = audit_corpus (tmp, 0, 0);
-    let _ = record (bytes "audit.log", audit);
-    let _ = out audit;
+    let _ = record ("audit.log", audit);
     let _ = literal_edges tmp;
-    let models = logged (bytes "models.log", bytes "python3\t-B\ttests/run.py\t--verify");
-    logged (bytes "literals.log", bytes "node\ttests/literals.mjs\t--check")
+    let models = verify_models (tmp, 0);
+    let _ = record ("models.log", models);
+    let literals = verify_adapter (tmp, 0, 0);
+    let _ = record ("literals.log", literals);
+    out (cat (audit, models, literals))
   )
 
 let coverage_input : u32 -> u32 =
@@ -188,8 +225,6 @@ let corpus : u32 -> u32 =
     let src = "cat\ttests/corpus/adapter.lr";
     let _ = literal_program (dir, 0, "literals", src);
     let path = join (dir, literal "literals");
-    let limit_cases = literal "\t--verify\t--boundaries\t--adapter\t";
-    let _ = out (run (cat (runner, limit_cases, path), 0));
     let argv = cat (runner, literal "\t--adapter\t", path);
     let status = capture (argv, 0);
     let err = log (stream 2);
@@ -552,8 +587,8 @@ let audit_corpus : (u32, u32, u32) -> u32 =
 let trial :=
   | (tmp : u32, dir : u32, env : u32, dest : u32) : u32 -> (
     let audit := audit_corpus (tmp, dir, env);
-    let models := replay_command (tmp, dir, env, literal (bytes "python3\t-B\ttests/run.py\t--verify"));
-    let literals := replay_command (tmp, dir, env, literal (bytes "node\ttests/literals.mjs\t--check"));
+    let models := verify_models (tmp, dir);
+    let literals := verify_adapter (tmp, dir, env);
     let edits := replay_command (tmp, dir, env, literal (bytes "node\tlyren/tooling/test.mjs"));
     let copy := append (literal (bytes "cp\t-R\tplectra\t"), dest);
     let copied := replay_command (tmp, dir, 0, copy);
@@ -569,7 +604,7 @@ let replay_again :=
     let created := replay_command (tmp, 0, 0, append (literal (bytes "mkdir\t"), dir));
     let files := literal (bytes "cp\t-R\t.config.lr\t.x\ttests\tspec\tlyren\tplectra\t");
     let copied := replay_command (tmp, 0, 0, append (files, dir));
-    let env := literal (bytes "env\tPYTHONHASHSEED=714\tTZ=Asia/Tokyo\t");
+    let env := literal (bytes "env\tTZ=Asia/Tokyo\t");
     let other := trial (tmp, dir, env, join (tmp, literal (bytes "second")));
     match same (original, other) with
       | true -> 0
@@ -584,7 +619,7 @@ let replay :=
   | (twice : bool) : u32 -> (
     let row := command (bytes "/usr/bin/mktemp\t-d\t/tmp/lyren-replay.XXXXXXXX");
     let tmp := slice (row, 0, (length row) - 1);
-    let env := literal (bytes "env\tPYTHONHASHSEED=0\tTZ=UTC\t");
+    let env := literal (bytes "env\tTZ=UTC\t");
     let original := trial (tmp, 0, env, join (tmp, literal (bytes "first")));
     let shown := out original;
     let compared := match twice with
