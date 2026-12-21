@@ -131,3 +131,51 @@ fn build_from_config() {
         assert_eq!(error, format!("E{code}\n").as_bytes());
     }
 }
+
+const CHECK_CONFIG: &str = include_str!("../../../build/config.lr");
+
+#[test]
+fn config_type_checks() {
+    let checker = compile(CHECK_CONFIG);
+    let valid = r#"let bootstrap : package = (edition = s0_3,)
+
+// A forward reference, with fields intentionally reversed.
+let compiler : binary = (
+  deps = [core, "//common:shared"],
+  source = "c0/core/b0_entry.lr",
+)
+
+let core : library = (
+  source = "c0/core/compiler.lr",
+)
+"#;
+    assert_eq!(success(&checker, valid.as_bytes()), b"package\tbootstrap\ts0_3\nbinary\tcompiler\tc0/core/b0_entry.lr\ndepends\tcompiler\t//bootstrap:core\ndepends\tcompiler\t//common:shared\nlibrary\tcore\tc0/core/compiler.lr\n");
+    let root = "let lyren : workspace = (repository = \"org/lyren\", extension = \"lr\")\n\nlet dev : profile = (backend = b0,)";
+    assert_eq!(
+        success(&checker, root.as_bytes()),
+        b"workspace\tlyren\tlr\torg/lyren\nprofile\tdev\tb0\n"
+    );
+    for (bad, code) in [
+        (valid.replace("package", "workspace"), 4),
+        (valid.replace("binary", "member"), 3),
+        (valid.replace("source =", "path ="), 4),
+        (valid.replace("s0_3", "\"s0_3\""), 5),
+        (valid.replace("library", "binary"), 8),
+        (valid.replace("[core,", "[absent,"), 8),
+        (valid.replace("deps =", "deps = [], deps ="), 6),
+        (valid.replace("let core", "let compiler"), 6),
+        (valid.replace("source = \"c0/core/compiler.lr\",", ""), 7),
+        (root.replace("backend = b0", "backend = wasm"), 5),
+        (root.replace("backend = b0", "backend = \"b0\""), 5),
+        (root.replace("profile", "binary"), 3),
+    ] {
+        let (status, diagnostic) = run(&checker, bad.as_bytes());
+        assert_eq!(status, Err(Trap::Byte), "{bad}");
+        let message = std::str::from_utf8(&diagnostic).unwrap();
+        let offset = message
+            .trim_end()
+            .strip_prefix(&format!("C{code}@"))
+            .unwrap_or_else(|| panic!("{message} for {bad}"));
+        assert!(offset.parse::<usize>().unwrap() <= bad.len());
+    }
+}
