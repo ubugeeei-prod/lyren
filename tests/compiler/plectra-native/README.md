@@ -68,7 +68,9 @@ from these sources. This runner uses exactly the LRP2 host imports.
 Check the first four bytes before linking. No report imports are needed.
 
 ```
-cat lyren/bootstrap/c0/core/compiler.lr "$N/process_entry.lr" > "$D/bind.lr"
+C=lyren/bootstrap/c0/core
+cat "$C"/{lexer,image,signatures,expressions,variants,emit,clauses}.lr \
+  "$N/process_entry.lr" > "$D/bind.lr"
 cat "$N"/{linux_x64,linux_process}.lr > "$D/link.lr"
 ```
 
@@ -76,6 +78,7 @@ cat "$N"/{linux_x64,linux_process}.lr > "$D/link.lr"
 "$D/bind" < "$D/replay.lr" > "$D/replay.lrp"
 test "$(head -c 4 "$D/replay.lrp")" = LRP2
 "$D/link" < "$D/replay.lrp" > "$D/replay"
+chmod 700 "$D/replay"
 ```
 
 On Linux x86-64 run `replay COMPILER RPN DIR` from the repository root,
