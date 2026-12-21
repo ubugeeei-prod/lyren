@@ -31,6 +31,11 @@ Specialize known dictionaries and remove unused evidence. Preserve methods that 
 
 ## Levels and dependent terms
 
+The [typed clause design](typed-clauses.md#one-application-rule)
+uses the same binder and application syntax across values and types.
+The [experimental checker](../lyren/compiler/dependent/) covers explicit
+arguments, level schemas and substitution without a fixed universe ceiling.
+
 - `type u : type (u + 1)`. Bare `type` asks the checker to solve its level. `nat : type 0` and `type 0 : type 1`. There is no self-typed universe.
 - Product and ordinary dependent function formation constrain the enclosing level by the maximum of the contributing levels. Quantifying over `type u` accounts for its successor. Universes are non-cumulative. Where an actual lift is needed, make it explicit.
 - A declaration polymorphic in levels is a schema at admissible levels. This does not assert that the hierarchy is itself quantifiable in one small type. See [#67](https://github.com/ubugeeei-prod/lyren/issues/67).

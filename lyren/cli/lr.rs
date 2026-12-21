@@ -137,6 +137,16 @@ const CLI: &str = concat!(
 const UNITS: &[(&str, &str)] = &[
     ("cli", CLI),
     (
+        "dependent",
+        concat!(
+            include_str!("../compiler/dependent/syntax.lr"),
+            "\n",
+            include_str!("../compiler/dependent/check.lr"),
+            "\n",
+            include_str!("../compiler/dependent/main.lr")
+        ),
+    ),
+    (
         "diagnostics",
         concat!(
             include_str!("../lsp/common.lr"),

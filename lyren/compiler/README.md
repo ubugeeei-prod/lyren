@@ -14,6 +14,7 @@ to ELF, use `lr build //compiler:example --profile release`.
 | `//compiler:example` | [Example program](examples/example.lr) that writes A and LF |
 | `//compiler:check` | [Check declarations](check_entry.lr) without requiring `main` |
 | `//compiler:lib` | [Compile exported roots](library_entry.lr) to entry indices and B0 |
+| `//compiler:dependent` | [Check dependent declarations and universe levels](dependent/) |
 | `//compiler:types` | [Report checked occurrences](types.lr) in a source fragment |
 | `//compiler:fold` | [Fold constant expressions](opt/fold.lr) in B0 |
 | `//compiler:lower` | [Lower B0](backends/native/lower_entry.lr) to static Linux x86-64 ELF |

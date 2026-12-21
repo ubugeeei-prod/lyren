@@ -189,6 +189,18 @@ cache files are harmless. Standalone `lr lint` always runs the linter.
 Use wasm1 for a core module with env.read and env.write imports and a run
 export. The llvm_ir profile emits textual IR without invoking LLVM.
 
+## Check type families
+
+```
+lr check --dependent tests/dependent/identity.lr
+lr --ai check --dependent tests/dependent/levels.lr
+```
+
+This opt-in [Lyren checker](../compiler/dependent/) checks explicit
+binders, dependent applications and non-cumulative universes. It has its
+own input fragment and does not run user programs. Plain `lr check`
+continues to check S0 programs or workspace manifests.
+
 ## Package lr with a native checker
 
 On Darwin arm64 or Linux x86-64, a packager can opt into a native child
