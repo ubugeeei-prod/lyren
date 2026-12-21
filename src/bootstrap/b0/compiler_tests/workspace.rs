@@ -235,3 +235,33 @@ let inspect : task = (
         assert_eq!(run(&image, bad.as_bytes()).0, Err(Trap::Byte));
     }
 }
+
+const TASKS: &str = concat!(
+    include_str!("../../../build/manifest.lr"),
+    "\n",
+    include_str!("../../../build/config.lr"),
+    "\n",
+    include_str!("../../../build/tasks.lr")
+);
+
+#[test]
+fn task_order_and_cycles() {
+    let image = compile(TASKS);
+    let plan = |task: &str, config: &str| success(&image, format!("{task}\n{config}").as_bytes());
+    let expected=b"lint\tlint\nbuild\tbuild\t//bootstrap:compiler\tdev\nsmoke\ttest\t//bootstrap:example\ncheck\tgroup\n";
+    assert_eq!(plan("check", ROOT), expected);
+    assert_eq!(plan("check", ROOT), expected);
+    assert_eq!(plan("", ROOT), b"lint\nbuild\nsmoke\ncheck\n");
+    let cycle = ROOT.replace("deps = [build]", "deps = [check]");
+    let (status, out) = run(&image, format!("check\n{cycle}").as_bytes());
+    assert_eq!(status, Err(Trap::Byte));
+    assert!(out.starts_with(b"C10@"));
+    let argv = r#"let show : task = (
+  action = action.exec,
+  argv = ["printf", "%s", "one argument", "$HOME", ""],
+)"#;
+    assert_eq!(
+        plan("show", &format!("{ROOT}\n{argv}")),
+        b"show\texec\tprintf\t%s\tone argument\t$HOME\t\n"
+    );
+}

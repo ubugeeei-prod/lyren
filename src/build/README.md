@@ -127,3 +127,9 @@ and profile), action.test (target), and action.exec (argv).
 Only action.exec accepts an external argument vector. Its first item
 names a program. Each subsequent quoted string is a single argument,
 including embedded spaces. There is no interpolation or implicit shell.
+
+For an execution plan compile manifest.lr, config.lr and tasks.lr in
+that order. Supply the task name, LF and the root manifest. An empty
+name lists tasks. A first pass detects cycles (C10) in the selected
+dependencies. A second pass emits each task once, dependencies first,
+as tab-separated name, action and arguments. Empty arguments are significant.
