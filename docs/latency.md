@@ -108,3 +108,49 @@ The stripped VM driver occupied 1,392,976 bytes. The native package
 occupied 2,202,696 bytes (1,805,840 for `lr` plus 396,856 for the checker).
 The CLI still interprets its driver and renderer. These results cover
 single-file checking on this Mac only.
+
+## Unchanged workspace manifests
+
+The earlier trace put ten config invocations at 159 ms per unchanged
+build. Discovery and graph assembly each read the root, then assembly
+read eight members. On the later packed baseline `lr208c`, three initial
+runs gave medians of 44 ms for `check .config.lr`, 77 ms for
+`toolchain verify` and 271 ms for the unchanged compiler build. These
+are separate process timings and include startup.
+
+The CLI now passes the root source and records from discovery to the
+workspace command. Successful builds, workspace tests and non-dry runs
+save missing records under `.work/.config/`. Each entry starts with a
+checksum of the records and an input key covering the config reader
+image, absolute manifest path and current file bytes. This detects
+accidental damage and assumes a trusted local cache. The CLI still opens
+each manifest, checks member identities, assembles the graph in order,
+resolves pins from the root source and plans targets on every build.
+
+### Warm process wall time in milliseconds
+
+| Command | lr208c median (range) | With manifest cache median (range) |
+| --- | ---: | ---: |
+| `build //bootstrap:compiler` | 269.5 (269–272) | 111 (111–112) |
+| `run check` | 613.5 (612–614) | 456 (455–458) |
+
+Both packed CLIs ran in the same disposable copy of `86bf2da` on macOS
+26.6.2 arm64 with live OS caches. The candidate used the checked-in seed,
+a freshly packed archive and rustc 1.98.1 with the flags above. Prime
+both commands with each executable. Then repeat baseline, candidate,
+candidate, baseline three times, running both rows in order each time.
+Each sample starts a fresh process timed with zsh 5.9.2 `time` and
+`%*E`. The timer resolves whole milliseconds. The half milliseconds
+come from averaging the middle two of six observations.
+
+Every measured build reported Reused. Each check reused three artifacts
+and ran the tests. Task stdout and all three B0 files matched byte for
+byte. These figures cover warm hits in this workspace only.
+
+For an offline regression replay, use the [CLI test driver](../lyren/cli/README.md#explicit-linux-x86-64-linker)
+with `--manifest-only` and a fresh scratch directory. It exercises a
+same-length source-path edit, missing and malformed manifests, changed
+bindings and pins, failed frozen verification, damaged or absent entries
+and relocation. In a separate packed build, changing the config reader's
+allocation from 120000 to 120001 bytes refreshed all nine entries.
+Switching back reproduced the original entries exactly.
