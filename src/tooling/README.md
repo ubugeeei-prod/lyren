@@ -62,15 +62,15 @@ assertions are allowed.
 
 ```lr
 env.test (
-  let env.test.eq;
+  let env.test.(expect, to_be);
 
   | it "should add"
-    | 1 + 2 eq 3
-    | 2 + 2 eq 4
+    | expect (1 + 2) to_be 3
+    | expect (2 + 2) to_be 4
 )
 ```
 
-The bootstrap accepts u32 expressions separated by a space, eq and a
+The bootstrap accepts u32 expressions separated by a space, to_be and a
 space. Evaluation is left to right and each expression runs once.
 The comparison helper prints the first mismatch with the case title,
 one-based source line and observed values before trapping. A complete
