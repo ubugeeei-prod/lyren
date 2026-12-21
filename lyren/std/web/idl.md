@@ -79,6 +79,13 @@ proves handle lifetime or browser support.
 
 ## Generate from the live names
 
+For a first build without a selection, replace `idl.lr` with
+[idl_probe.lr](idl_probe.lr). Feed it the complete projected IDL.
+The probe emits every declared wrapper with the same signature as the
+final binding. Each access traps. No host function is needed at this
+stage. Combine these declarations with the client and run the reachability
+filter on that source. Supply any other helpers the client uses.
+
 Use [idl_live.lr](idl_live.lr) in place of the client's explicit selection
 after `idl_select.lr`. Give the resulting executable the filter output,
 one extra LF, then the original Web IDL. An empty selection starts with
@@ -91,7 +98,8 @@ members and readonly writes fail before emission. Duplicates are harmless.
 The first line of the manifest is line 1. IDL byte offsets start at the
 first byte after the separator.
 
-Recompile the client with the new fragment and matching host. C0 checks
+Replace the probe with the new fragment and compile the client with the
+matching host. Never include probe bodies in the final build. C0 checks
 even unused function bodies, so a dead helper that still names a dropped
 wrapper will fail this final check. Keep an explicit selection when the
 same source also serves other entry points.

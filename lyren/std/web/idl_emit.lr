@@ -6,11 +6,12 @@ let receiver_type :=
     receiver
   )
 
+// Value type, shared hook suffix and an unreachable result for probes.
 let attribute_binding :=
-  | 1 -> ("bytes", "string")
-  | 2 -> ("dom_string", "nullable_string")
-  | 3 -> ("bool", "boolean")
-  | _ -> ("u32", "unsigned_long")
+  | 1 -> ("bytes", "string", "\"\"")
+  | 2 -> ("dom_string", "nullable_string", "dom_null")
+  | 3 -> ("bool", "boolean", "false")
+  | _ -> ("u32", "unsigned_long", "0")
 
 let surround :=
   | (before text after : bytes) -> (
@@ -35,7 +36,6 @@ let emit_handles :=
 
 let emit_types :=
   | (table : bytes) -> (
-    let _ := emit "// lint: width=88\n";
     let _ := emit_handles table document;
     let _ := match get (table, lookup) with
       | 0 -> 0
@@ -62,9 +62,12 @@ let emit_header :=
 
 // A shared host dispatches on the Web IDL spelling. A direct host links
 // a distinct function per projected member, so no name crosses at runtime.
+// A probe has the same signatures but traps on every access. It lets C0
+// discover the required hooks before those hooks have been supplied.
 let host_link := (
   | shared_hooks
   | direct_hooks
+  | probe_only
 )
 
 let direct_call :=
@@ -80,6 +83,7 @@ let emit_lookup :=
     let _ := emit ", id : bytes) : dom_lookup -> (\n";
     let _ := emit "    let result := ";
     let _ := match link with
+      | probe_only   -> emit "write 256;\n"
       | shared_hooks -> surround "js_lookup (handle, \"" js "\", id);\n"
       | direct_hooks -> direct_call owner "_" field " (handle, id);\n";
     let _ := emit "    match result with\n";
@@ -93,17 +97,19 @@ let emit_void :=
     let _ := emit ") : dom_void -> (\n";
     let _ := emit "    let _ := ";
     let _ := match link with
+      | probe_only   -> emit "write 256;\n"
       | shared_hooks -> surround "js_call_void (handle, \"" js "\");\n"
       | direct_hooks -> direct_call owner "_" field " handle;\n";
     emit "    dom_done\n  )\n"
   )
 
 let emit_getter :=
-  | (link : host_link) (owner : u32) (js field value suffix : bytes) -> (
+  | (link : host_link) (owner : u32) (js field value suffix result : bytes) -> (
     let _ := emit_header owner "_get_" field;
     let _ := surround ") : " value " ->\n";
     let _ := emit "    ";
     match link with
+      | probe_only   -> surround "(let _ := write 256; " result ")\n"
       | direct_hooks -> direct_call owner "_get_" field " handle\n"
       | shared_hooks -> (
         let _ := surround "js_get_" suffix " (handle, ";
@@ -117,6 +123,7 @@ let emit_setter :=
     let _ := surround ", value : " value ") : dom_void -> (\n";
     let _ := emit "    let _ := ";
     let _ := match link with
+      | probe_only   -> emit "write 256;\n"
       | direct_hooks -> direct_call owner "_set_" field " (handle, value);\n"
       | shared_hooks -> (
         let _ := surround "js_set_" suffix " (handle, ";
@@ -128,15 +135,15 @@ let emit_setter :=
 let emit_member :=
   | (link : host_link) (owner member entry : u32) -> (
     let (js, field, _) := member_spec member;
-    let (value, suffix) := attribute_binding (entry % readonly_flag);
+    let (value, suffix, result) := attribute_binding (entry % readonly_flag);
     match binding_access entry with
       | operation -> match entry == lookup with
         | true  -> emit_lookup link owner js field
         | false -> emit_void link owner js field
-      | getter -> emit_getter link owner js field value suffix
+      | getter -> emit_getter link owner js field value suffix result
       | setter -> emit_setter link owner js field value suffix
       | both   -> (
-        let _ := emit_getter link owner js field value suffix;
+        let _ := emit_getter link owner js field value suffix result;
         emit_setter link owner js field value suffix
       )
   )
@@ -155,6 +162,12 @@ let emit_members :=
 
 let emit_linked :=
   | (table : bytes) (link : host_link) -> (
+    let _ := emit "// lint: width=88\n";
+    let _ := match link with
+      | probe_only ->
+        emit "// Analysis only. Regenerate with live hooks before running.\n"
+      | direct_hooks -> 0
+      | shared_hooks -> 0;
     let _ := emit_types table;
     emit_members table link document 1
   )

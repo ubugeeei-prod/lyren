@@ -35,18 +35,44 @@ let live_bindings :=
     observe (dir, tool, bad, 1, "E11@114\n")
   )
 
-// Link the same accesses through both selectors. The clients exercise
-// getters, setters, both directions on one field and two operations.
+// Discover from the full declarations. No explicit selection or host
+// calls are needed to decide which accesses to include.
 let project_client :=
   | (dir tool client idl expected : bytes) -> (
+    let buf := alloc 4096;
+    let probe := append_bytes (dir, "probe");
+    let signatures := append_bytes (dir, "signatures.lr");
+    let _ := run (dir, probe, fixture idl, signatures, false, 0);
+    let source := append_bytes (dir, "probe-client.lr");
+    let _ := join (buf, source, signatures, "", fixture client);
     let reach := append_bytes (dir, "reach");
     let manifest := append_bytes (dir, "live.names");
     let input := append_bytes (dir, "live.input");
     let actual := append_bytes (dir, "live.lr");
-    let _ := run (dir, reach, append_bytes (dir, client), manifest, false, 0);
-    let _ := join (alloc 4096, input, manifest, "", fixture idl);
+    let _ := run (dir, reach, source, manifest, false, 0);
+    let _ := join (buf, input, manifest, "", fixture idl);
     let _ := run (dir, tool, input, actual, false, 0);
     identical (append_bytes (dir, expected), actual)
+  )
+
+let build_probe :=
+  | (dir compiler lower : bytes) -> (
+    let core := append_bytes (dir, "reader.lr");
+    let unit := append_bytes (dir, "probe.lr");
+    let entry := implementation "idl_probe.lr";
+    let _ := join (alloc 32768, unit, core, "", entry);
+    let probe := build_filter dir compiler lower unit "probe";
+    let signatures := append_bytes (dir, "signatures.lr");
+    let _ := run (dir, probe, fixture "ui.webidl", signatures, false, 0);
+    let buf := alloc 4096;
+    let invalid := append_bytes (dir, "wrong-probe.lr");
+    let _ := join (buf, invalid, signatures, "", fixture "wrong_receiver.lr");
+    let reach := append_bytes (dir, "reach");
+    let _ := observe_file (dir, reach, invalid, 1, "E11@1402\n");
+    let client := append_bytes (dir, "trap.lr");
+    let _ := join (buf, client, signatures, "", fixture "operations_app.lr");
+    let trap := build_filter dir compiler lower client "trap";
+    observe (dir, trap, "", 1, "")
   )
 
 let reject_manifest :=
@@ -96,9 +122,10 @@ let project_live :=
   | (dir compiler lower : bytes) : u32 -> (
     let entry := implementation "idl_live.lr";
     let tool := build_selector dir compiler lower entry "live";
-    let _ := project_client dir tool "search-unit.lr" "search.webidl" "search.lr";
-    let _ := project_client dir tool "lab-unit.lr" "lab.webidl" "lab.lr";
-    let _ := project_client dir tool "operation-unit.lr" "ui.webidl" "operations.lr";
+    let _ := build_probe dir compiler lower;
+    let _ := project_client dir tool "search_app.lr" "search.webidl" "search.lr";
+    let _ := project_client dir tool "lab_app.lr" "lab.webidl" "lab.lr";
+    let _ := project_client dir tool "operations_app.lr" "ui.webidl" "operations.lr";
     let _ := reject_manifest dir tool;
     repeated_access dir tool
   )
