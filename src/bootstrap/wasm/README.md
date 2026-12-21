@@ -56,8 +56,8 @@ index and calls push return indices to a separate stack. There is no
 runtime B0 decoder. This design trades function count and indirect-call
 overhead for simple lowering of arbitrary control flow.
 
-A fixed 17-page memory holds 1 MiB of user bytes followed by
-two stacks of 4,096 words. The budget is five billion B0 instructions.
+The initial 17-page memory holds 1 MiB of user bytes followed by
+two stacks of 4,096 words. WASI commands permit growth up to 32 pages for the component adapter. B0 access remains bounded to the first MiB. The budget is five billion B0 instructions.
 Host I/O wait time is outside the budget.
 
 The Rust bootstrap tests under compiler_tests::wasm exercise binary
