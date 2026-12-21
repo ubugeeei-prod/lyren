@@ -32,3 +32,28 @@ JSON に誤りがある場合、[応答](reply.lr) に表示する位置は
 4. `lyren/std/doc/buffer.lr`
 5. `docs/examples/request/route.lr` と `reply.lr`
 6. [検査用の入力と期待値](../../../tests/compiler/json/request.lr)
+
+## 実行とリセット
+
+[Web IDL の手順](../../../lyren/std/web/idl.md#generate-from-the-live-names)
+に従い、[入力欄と結果欄](../../../tests/compiler/web/idl/lab.webidl)
+から操作を選びます。共通の前置きには上の 1 と 2 を使います。
+クライアントは次の順に連結します。
+
+1. `lyren/std/web/` の `text.lr`、`frame.lr`、`lab_target.lr`
+2. `lyren/std/doc/buffer.lr`
+3. [route.lr](route.lr)、[reply.lr](reply.lr)、[event.lr](event.lr)
+
+最終結果を C0 でコンパイルし、定数畳み込みを行ってから
+ネイティブまたは Wasm に変換します。
+
+最初の 1 バイトは実行なら 0、リセットなら 1 です。
+続いて現在の入力と初期値を UTF-8 で送ります。
+各文字列の前に、バイト数をリトルエンディアンの
+符号なし 32 ビット整数で置きます。
+入力は 208,896 バイト、初期値は 4,096 バイトが上限です。
+本文だけに適用する 65,536 バイトの制限とは区別します。
+
+応答は同じ長さ形式で選んだ入力、クラス名の順に返し、
+その後に結果を続けます。`400` などの応答も実習の結果です。
+通信形式が不正な場合は、何も書かずに停止します。

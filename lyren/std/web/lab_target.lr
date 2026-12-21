@@ -1,28 +1,54 @@
 // lint: width=88
-// The two getters consume the live value and default value in order.
-// Handle 1 is the textarea. Handle 2 is the output element.
-let read_area :=
-  | (handle : u32) -> (
-    let _ := match handle with
-      | 1 -> 0
-      | _ -> write 256;
-    bounded_text (read_length 0) 4096
+// Each handler chooses one format for both directions. Lab H needs room
+// for a 65,536-byte body plus the method, path and media type.
+let lab_format := (
+  | short_fields
+  | wide_fields
+)
+
+let field_length :=
+  | (format : lab_format) -> (
+    let low := read_length 0;
+    match format with
+      | short_fields -> low
+      | wide_fields  -> low + ((read_length 0) * 65536)
   )
 
+// The live value can use three UTF-8 bytes per UTF-16 code unit.
+// The page supplies a short, fixed default for both formats.
+let live_limit :=
+  | (format : lab_format) -> match format with
+    | short_fields -> 4096
+    | wide_fields  -> 69632 * 3
+
+let read_area :=
+  | (handle limit : u32) -> match handle with
+    | 1 -> bounded_text (field_length (lab_frames 0)) limit
+    | _ -> alloc (write 256)
+
 let host_dom_text_area_get_value :=
-  | (handle : u32) : bytes -> read_area handle
+  | (handle : u32) : bytes -> read_area handle (live_limit (lab_frames 0))
 
 let host_dom_text_area_get_default_value :=
-  | (handle : u32) : bytes -> read_area handle
+  | (handle : u32) : bytes -> read_area handle 4096
+
+let send_word :=
+  | (n : u32) -> match n < 65536 with
+    | true  -> (
+      let _ := write (n % 256);
+      write (n / 256)
+    )
+    | false -> write 256
 
 let send_field :=
   | (data : bytes) -> (
     let n := size data;
-    let _ := match n < 65536 with
-      | true  -> 0
-      | false -> write 256;
-    let _ := write (n % 256);
-    let _ := write (n / 256);
+    let _ := match lab_frames 0 with
+      | short_fields -> send_word n
+      | wide_fields  -> (
+        let _ := send_word (n % 65536);
+        send_word (n / 65536)
+      );
     assign_text (dom_text data)
   )
 
@@ -40,3 +66,30 @@ let host_dom_element_set_text_content :=
   | (handle : u32, value : dom_string) : u32 -> match handle with
     | 2 -> assign_text value
     | _ -> write 256
+
+// Both snapshots must decode before the first write, even on Reset.
+let selected_input :=
+  | (_ : u32) -> (
+    let area := dom_text_area 1;
+    let action := read_octet 0;
+    let _ := match action < 2 with
+      | true  -> 0
+      | false -> write 256;
+    let current := dom_text_area_get_value area;
+    let original := dom_text_area_get_default_value area;
+    let _ := match read 0 with
+      | 4294967295 -> 0
+      | _          -> write 256;
+    match action == 0 with
+      | true  -> current
+      | false -> original
+  )
+
+let present_lab :=
+  | (source status value : bytes) -> (
+    let panel := dom_element 2;
+    let _ := dom_text_area_set_value (dom_text_area 1, source);
+    let _ := dom_element_set_class_name (panel, status);
+    let _ := dom_element_set_text_content (panel, dom_text value);
+    0
+  )
