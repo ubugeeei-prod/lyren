@@ -1,4 +1,4 @@
-# Check a unit with typed byte templates
+# Check a unit with typed literal templates
 
 Build this optional CLI in a private native tool directory. Pass one
 complete ASCII unit on stdin. Always start it by its absolute path.
@@ -36,7 +36,7 @@ server and compiler grammar remain unchanged.
 Stage three ordinary native executables in the same trusted directory.
 
 * Build `macro-filter` and `macro-origin` as described in
-  [Typed byte templates](../../compiler/macros/).
+  [Typed literal templates](../../compiler/macros/).
 * For `lyren-check`, append `lyren/compiler/check_entry.lr` to the same
   seven C0 source files and compile and lower that unit.
 
