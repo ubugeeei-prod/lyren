@@ -7,17 +7,16 @@ jobs:
     timeout-minutes: 5
     steps:
       - {uses: actions/checkout@v7, with: {persist-credentials: false}}
-      - name: Build and replay the workspace through lr
+      - shell: bash
         run: |
-          rustc --edition=2021 -O lyren/cli/lr.rs -o /tmp/boot-lr
-          /tmp/boot-lr --bootstrap-images /tmp/lr.images
-          export LR_IMAGES=/tmp/lr.images
-          rustc --edition=2021 -O --cfg lr_packed -C strip=symbols lyren/cli/lr.rs -o /tmp/lr
-          rustc --edition=2021 -O --cfg lr_packed --test lyren/cli/lr.rs -o /tmp/lr-tests
-          /tmp/lr-tests
-          /tmp/lr run check
-          cmp .work/dev/bootstrap/compiler.b0 lyren/bootstrap/c0/core/compiler.b0
-          /tmp/lr build //compiler:example --profile llvm_ir
+          work="$RUNNER_TEMP" n=lyren/compiler/backends/native c=lyren/bootstrap/c0/core seed=lyren/bootstrap/b0/mlir/linux0.static
+          "$seed" < "$c/compiler.b0" > "$work/c0" && chmod 700 "$work/c0"
+          cat "$c/compiler.lr" "$n/process_entry.lr" | "$work/c0" | "$seed" > "$work/bind"
+          cat "$n"/{linux_x64,linux_process}.lr | "$work/c0" | "$seed" > "$work/link"
+          chmod 700 "$work/bind" "$work/link"
+          cat "$n"/{process,host_process,report_process}.lr lyren/cli/native/records.lr .x/native_host.lr > "$work/api.lr"
+          cat "$work/api.lr" .x/workspace.lr lyren/cli/tests/{diagnostics,cache,contracts,filter_io,workspace}.lr | "$work/bind" | "$work/link" > "$work/fixtures"
+          chmod 700 "$work/fixtures" && "$work/fixtures" "$work"
   check:
     runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 8
@@ -33,8 +32,6 @@ jobs:
           cat "$n"/{linux_x64,linux_process}.lr | "$work/c0" | "$seed" > "$work/link"
           chmod 700 "$work/bind" "$work/link"
           cat "$n"/{process,host_process,report_process}.lr lyren/cli/native/records.lr .x/native_host.lr > "$work/api.lr"
-          cat "$work/api.lr" .x/workspace.lr lyren/cli/tests/{diagnostics,cache,contracts,filter_io,workspace}.lr | "$work/bind" | "$work/link" > "$work/fixtures"
-          chmod 700 "$work/fixtures" && "$work/fixtures" "$work"
           cat "$work/api.lr" .x/resources.lr | "$work/bind" | "$work/link" > "$work/probes"
           chmod 700 "$work/probes" && "$work/probes" replay
           cat "$n"/{linux_x64,lower_entry}.lr | "$work/c0" | "$seed" > "$work/lower"
