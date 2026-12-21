@@ -1,3 +1,4 @@
+// lint: width=88
 // Build a private directory of native tools for Linux CLI regression tests.
 // The only inputs outside the checkout are c0, bind and link from this run.
 let under : (u32, bytes) -> u32 =
@@ -27,27 +28,26 @@ let system_call : (bytes, u32) -> u32 =
 let seed_file : u32 -> u32 =
   | _ -> literal "lyren/bootstrap/b0/mlir/linux0.static"
 
-let install_image : (u32, bytes, u32) -> u32 =
-  | (dir, id, image) -> (
+let install_image : (u32, bytes, u32, u32) -> u32 =
+  | (dir, id, image, lower) -> (
     let path = under (dir, id);
     let ir = append (path, literal ".b0");
     let _ = save (ir, image);
-    // The seed builds the first compiler and the buffered lowerer.
-    // All other tools read complete files and may batch their I/O.
-    let lower = match true with
-      | _ when same (path, under (dir, "c0")) -> seed_file 0
-      | _ when same (path, under (dir, "filter")) -> seed_file 0
-      | _ -> under (dir, "filter");
     let elf = must_run (lower, ir, 0);
     save_mode (path, elf, 448)
   )
 
-let assemble : (u32, bytes, u32) -> u32 =
-  | (dir, id, paths) -> (
+let compile_sources : (u32, u32) -> u32 =
+  | (dir, paths) -> (
     let unit = under (dir, "unit.lr");
     let _ = save (unit, system_call ("cat\t", paths));
-    let image = must_run (under (dir, "c0"), unit, 0);
-    install_image (dir, id, image)
+    must_run (under (dir, "c0"), unit, 0)
+  )
+
+let assemble : (u32, bytes, u32) -> u32 =
+  | (dir, id, paths) -> (
+    let image = compile_sources (dir, paths);
+    install_image (dir, id, image, under (dir, "filter"))
   )
 
 let cli_unit : (u32, bytes, bytes) -> u32 =
@@ -59,7 +59,8 @@ let compile_tools : u32 -> u32 =
     let backend = literal "lyren/compiler/backends/native/linux_x64.lr\t";
     let driver = cat (base, backend, literal "lyren/cli/build_entry.lr");
     let _ = assemble (dir, "build", driver);
-    let _ = assemble (dir, "check", append (base, literal "lyren/compiler/check_entry.lr"));
+    let checker = append (base, literal "lyren/compiler/check_entry.lr");
+    let _ = assemble (dir, "check", checker);
     let lib = literal "lyren/compiler/library_entry.lr";
     let _ = assemble (dir, "library", append (base, lib));
     let _ = assemble (dir, "types", append (base, literal "lyren/compiler/types.lr"));
@@ -87,17 +88,24 @@ let workspace_tools : u32 -> u32 =
     assemble (dir, "lsp_render", cat (common, syntax, render))
   )
 
-let native_driver : (u32, u32) -> u32 =
-  | (work, dir) -> (
+let driver_sources : u32 -> u32 =
+  | _ -> (
     let base = literal "lyren/compiler/backends/native/";
     let api = cat (base, literal "process.lr\t", base);
     let host_src = cat (api, literal "host_process.lr\t", base);
     let imports = append (host_src, literal "report_process.lr\t");
-    let records = literal "lyren/cli/native/records.lr\tlyren/cli/native/workspace_host.lr\t";
+    let records = literal "lyren/cli/native/records.lr\t";
+    let host = literal "lyren/cli/native/workspace_host.lr\t";
     let entry = literal "lyren/cli/tests/trace.lr\tlyren/cli/component.lr\t";
     let modules = literal "lyren/cli/workspace.lr\tlyren/cli/packages.lr\t";
     let body = literal "lyren/cli/toolchain.lr\tlyren/cli/cli.lr";
-    let paths = cat (imports, records, cat (entry, modules, body));
+    let transport = cat (imports, records, host);
+    append (transport, cat (entry, modules, body))
+  )
+
+let native_driver : (u32, u32) -> u32 =
+  | (work, dir) -> (
+    let paths = driver_sources 0;
     let unit = under (dir, "driver.lr");
     let _ = save (unit, system_call ("cat\t", paths));
     let table = under (dir, "driver.lrp");
@@ -114,10 +122,14 @@ let build_tools : u32 -> (u32, u32) =
     let _ = system_call ("mkdir\t", dir);
     let _ = save_mode (under (dir, "linux0"), file (seed_file 0), 448);
     let c0 = file (literal "lyren/bootstrap/c0/core/compiler.b0");
-    let _ = install_image (dir, "c0", c0);
+    // Only C0 and the filter lowerer need the seed. From here on,
+    // assemble builds tools for complete, independent input files.
+    let seed = seed_file 0;
+    let _ = install_image (dir, "c0", c0, seed);
     let backend = literal "lyren/compiler/backends/native/linux_x64.lr\t";
     let entry = literal "lyren/compiler/backends/native/filter_entry.lr";
-    let _ = assemble (dir, "filter", append (backend, entry));
+    let filter_image = compile_sources (dir, append (backend, entry));
+    let _ = install_image (dir, "filter", filter_image, seed);
     let _ = compile_tools dir;
     let _ = workspace_tools dir;
     let driver = native_driver (work, dir);
