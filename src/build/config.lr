@@ -18,7 +18,7 @@ let error : (u32, u32) -> u32 =
     write 256
   )
 
-let check : (bool, (u32, u32)) -> u32 =
+let check : (bool, u32, u32) -> u32 =
   | (ok, why) -> match ok with
     | true -> 0
     | false -> error why
@@ -29,14 +29,14 @@ let ingest : (bytes, u32) -> u32 =
     match x == 4294967295 with
       | true -> 0
       | false -> (
-        let room = check (i < 32768, (1, i));
+        let room = check (i < 32768, 1, i);
         let printable = match (x - 32) < 95 with
           | true -> true
           | false -> match x == 13 with
             | true -> true
             | false -> (x - 9) < 2;
-        let valid = check (printable, (1, i));
-        let saved = put (b, (i, x));
+        let valid = check (printable, 1, i);
+        let saved = put (b, i, x);
         ingest (b, i + 1)
       )
   )
@@ -62,9 +62,9 @@ let skip : (bytes, u32) -> u32 =
           | false -> i
   )
 
-let expect : (bytes, (u32, u32)) -> u32 =
-  | (b, (p, code)) -> (
-    let ok = check ((get (b, p)) == code, (2, p));
+let expect : (bytes, u32, u32) -> u32 =
+  | (b, p, code) -> (
+    let ok = check ((get (b, p)) == code, 2, p);
     skip (b, p + 1)
   )
 
@@ -86,31 +86,31 @@ let end_name : (bytes, u32) -> u32 =
 
 let next_name : (bytes, u32) -> u32 =
   | (b, i) -> (
-    let ok = check (initial (get (b, i)), (2, i));
+    let ok = check (initial (get (b, i)), 2, i);
     skip (b, end_name (b, i))
   )
 
-let equal : (bytes, (u32, (bytes, u32))) -> bool =
-  | (b, (i, (s, j))) -> match j == (size s) with
+let equal : (bytes, u32, bytes, u32) -> bool =
+  | (b, i, s, j) -> match j == (size s) with
     | true -> (end_name (b, i)) == i
     | false -> match (get (b, i)) == (get (s, j)) with
-      | true -> equal (b, (i + 1, (s, j + 1)))
+      | true -> equal (b, i + 1, s, j + 1)
       | false -> false
 
-let is : (bytes, (u32, bytes)) -> bool =
-  | (b, (i, s)) -> equal (b, (i, (s, 0)))
+let is : (bytes, u32, bytes) -> bool =
+  | (b, i, s) -> equal (b, i, s, 0)
 
-let same : (bytes, (u32, u32)) -> bool =
-  | (b, (p, q)) -> match (end_name (b, p)) == p with
+let same : (bytes, u32, u32) -> bool =
+  | (b, p, q) -> match (end_name (b, p)) == p with
     | true -> (end_name (b, q)) == q
     | false -> match (get (b, p)) == (get (b, q)) with
-      | true -> same (b, (p + 1, q + 1))
+      | true -> same (b, p + 1, q + 1)
       | false -> false
 
-let save : (bytes, (u32, u32)) -> u32 =
-  | (b, (slot, n)) -> (
-    let lo = put (b, (slot, n % 256));
-    let hi = put (b, (slot + 1, n / 256));
+let save : (bytes, u32, u32) -> u32 =
+  | (b, slot, n) -> (
+    let lo = put (b, slot, n % 256);
+    let hi = put (b, slot + 1, n / 256);
     n
   )
 
@@ -120,7 +120,7 @@ let load : (bytes, u32) -> u32 =
 let end_text : (bytes, u32) -> u32 =
   | (b, i) -> (
     let x = get (b, i);
-    let valid = check ((x - 33) < 94, (5, i));
+    let valid = check ((x - 33) < 94, 5, i);
     match x == 34 with
       | true -> i
       | false -> match x == 92 with
@@ -130,33 +130,33 @@ let end_text : (bytes, u32) -> u32 =
 
 let text : (bytes, u32) -> u32 =
   | (b, p) -> (
-    let quote = check ((get (b, p)) == 34, (5, p));
+    let quote = check ((get (b, p)) == 34, 5, p);
     let end = end_text (b, p + 1);
-    let nonempty = check ((p + 1) < end, (5, p));
+    let nonempty = check ((p + 1) < end, 5, p);
     skip (b, end + 1)
   )
 
-let locate : (bytes, (u32, (u32, u32))) -> u32 =
-  | (b, (i, (end, name))) -> match i == end with
+let locate : (bytes, u32, u32, u32) -> u32 =
+  | (b, i, end, name) -> match i == end with
     | true -> 0
-    | false -> match same (b, (load (b, i + 2), name)) with
+    | false -> match same (b, load (b, i + 2), name) with
       | true -> i
-      | false -> locate (b, (i + 18, (end, name)))
+      | false -> locate (b, i + 18, end, name)
 
-let copy : (bytes, (u32, u32)) -> u32 =
-  | (b, (i, end)) -> match i == end with
+let copy : (bytes, u32, u32) -> u32 =
+  | (b, i, end) -> match i == end with
     | true -> 0
-    | false -> (let x = write (get (b, i)); copy (b, (i + 1, end)))
+    | false -> (let x = write (get (b, i)); copy (b, i + 1, end))
 
 let name_out : (bytes, u32) -> u32 =
-  | (b, i) -> copy (b, (i, end_name (b, i)))
+  | (b, i) -> copy (b, i, end_name (b, i))
 
 let text_out : (bytes, u32) -> u32 =
-  | (b, i) -> copy (b, (i + 1, end_text (b, i + 1)))
+  | (b, i) -> copy (b, i + 1, end_text (b, i + 1))
 
-let edge : (bytes, (u32, u32)) -> u32 =
-  | (b, (node, p)) -> (
-    let tag = copy (bytes "depends\t", (0, 8));
+let edge : (bytes, u32, u32) -> u32 =
+  | (b, node, p) -> (
+    let tag = copy (bytes "depends\t", 0, 8);
     let from = name_out (b, node);
     let tab = write 9;
     let target = match (get (b, p)) == 34 with
@@ -171,16 +171,16 @@ let edge : (bytes, (u32, u32)) -> u32 =
     write 10
   )
 
-let references : (bytes, (u32, (u32, u32))) -> u32 =
-  | (b, (p, (end, node))) -> match (get (b, p)) == 93 with
+let references : (bytes, u32, u32, u32) -> u32 =
+  | (b, p, end, node) -> match (get (b, p)) == 93 with
     | true -> skip (b, p + 1)
     | false -> (
       let label = (get (b, p)) == 34;
       let next = match label with
         | true -> (
           let stop = text (b, p);
-          let a = check ((get (b, p + 1)) == 47, (5, p));
-          let c = check ((get (b, p + 2)) == 47, (5, p));
+          let a = check ((get (b, p + 1)) == 47, 5, p);
+          let c = check ((get (b, p + 2)) == 47, 5, p);
           stop
         )
         | false -> next_name (b, p);
@@ -189,58 +189,60 @@ let references : (bytes, (u32, (u32, u32))) -> u32 =
         | false -> match label with
           | true -> 0
           | false -> (
-            let item = locate (b, (33018, (end, p)));
-            check ((get (b, item)) == 5, (8, p))
+            let item = locate (b, 33018, end, p);
+            check ((get (b, item)) == 5, 8, p)
           );
       let emitted = match node == 0 with
         | true -> 0
-        | false -> edge (b, (node, p));
+        | false -> edge (b, node, p);
       match (get (b, next)) == 93 with
         | true -> skip (b, next + 1)
-        | false -> references (b, (expect (b, (next, 44)), (end, node)))
+        | false -> references (b, expect (b, next, 44), end, node)
     )
 
-let fields : (bytes, (u32, u32)) -> u32 =
-  | (b, (row, p)) -> match (get (b, p)) == 41 with
+let fields : (bytes, u32, u32) -> u32 =
+  | (b, row, p) -> match (get (b, p)) == 41 with
     | true -> skip (b, p + 1)
     | false -> (
-      let id = field (b, (get (b, row), p));
-      let once = check ((load (b, row + id)) == 0, (6, p));
+      let id = field (b, get (b, row), p);
+      let once = check ((load (b, row + id)) == 0, 6, p);
       let start = expect (b, next_name (b, p), 61);
       let value = qualify (b, id, start);
-      let next = parse_value (b, (id, value));
-      let saved = save (b, (row + id, value));
+      let next = parse_value (b, id, value);
+      let saved = save (b, row + id, value);
       match (get (b, next)) == 41 with
         | true -> skip (b, next + 1)
-        | false -> fields (b, (row, expect (b, (next, 44))))
+        | false -> fields (b, row, expect (b, next, 44))
     )
 
-let declarations : (bytes, (u32, u32)) -> u32 =
-  | (b, (row, p)) -> match (get (b, p)) == 0 with
-    | true -> (let present = check (33000 < row, (3, p)); row)
+let declarations : (bytes, u32, u32) -> u32 =
+  | (b, row, p) -> match (get (b, p)) == 0 with
+    | true -> (let present = check (33000 < row, 3, p); row)
     | false -> (
-      let start = check (is (b, (p, bytes "let")), (2, p));
+      let start = check (is (b, p, bytes "let"), 2, p);
       let name = next_name (b, p);
-      let unbound = check ((get (b, 32800 + (schema_name (b, name)))) == 0, 6, name);
-      let unique = check ((locate (b, (33000, (row, name)))) == 0, (6, name));
-      let ty = expect (b, (next_name (b, name), 58));
+      let imported = schema_name (b, name);
+      let unbound = check ((get (b, 32800 + imported)) == 0, 6, name);
+      let unique = check ((locate (b, 33000, row, name)) == 0, 6, name);
+      let ty = expect (b, next_name (b, name), 58);
       let t = declared (b, ty);
       let allowed = match row == 33000 with
         | true -> t < 3
         | false -> match (get (b, 33000)) == 1 with
           | true -> (t - 3) < 2
           | false -> (t - 5) < 2;
-      let scope = check (allowed, (3, ty));
-      let body = expect (b, (next_name (b, ty), 61));
-      let tag = put (b, (row, t));
-      let spelling = save (b, (70000 + (row - 33000), ty));
-      let binding = save (b, (row + 2, name));
-      let next = fields (b, (row, expect (b, (body, 40))));
-      let primary = check (0 < (load (b, row + (required t))), (7, name));
+      let scope = check (allowed, 3, ty);
+      let body = expect (b, next_name (b, ty), 61);
+      let tag = put (b, row, t);
+      let spelling = save (b, 70000 + (row - 33000), ty);
+      let binding = save (b, row + 2, name);
+      let next = fields (b, row, expect (b, body, 40));
+      let slot = row + (required t);
+      let primary = check (0 < (load (b, slot)), 7, name);
       let repo = match t == 1 with
-        | true -> check (0 < (load (b, row + 6)), (7, name))
+        | true -> check (0 < (load (b, row + 6)), 7, name)
         | false -> 0;
-      declarations (b, (row + 18, next))
+      declarations (b, row + 18, next)
     )
 
 let emit_row : (bytes, u32) -> u32 =
@@ -262,8 +264,8 @@ let emit_row : (bytes, u32) -> u32 =
     write 10
   )
 
-let visit : (bytes, (u32, (u32, bool))) -> u32 =
-  | (b, (row, (end, emit))) -> match row == end with
+let visit : (bytes, u32, u32, bool) -> u32 =
+  | (b, row, end, emit) -> match row == end with
     | true -> 0
     | false -> (
       let name = match emit with
@@ -272,8 +274,8 @@ let visit : (bytes, (u32, (u32, bool))) -> u32 =
       let deps = load (b, row + 16);
       let edges = match deps == 0 with
         | true -> 0
-        | false -> references (b, (skip (b, deps + 1), (end, name)));
-      visit (b, (row + 18, (end, emit)))
+        | false -> references (b, skip (b, deps + 1), end, name);
+      visit (b, row + 18, end, emit)
     )
 
 let main : u32 -> u32 =
@@ -282,6 +284,6 @@ let main : u32 -> u32 =
     let input = ingest (b, 1);
     let start = imports (b, skip (b, 1));
     let end = declarations (b, 33000, start);
-    let validated = visit (b, (33000, (end, false)));
-    visit (b, (33000, (end, true)))
+    let validated = visit (b, 33000, end, false);
+    visit (b, 33000, end, true)
   )

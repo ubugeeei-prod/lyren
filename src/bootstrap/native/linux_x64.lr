@@ -13,7 +13,7 @@ let elf_read_image : (bytes, u32) -> u32 =
     match x == 4294967295 with
       | true -> i
       | false -> (
-        let saved = put (image, (i, x));
+        let saved = put (image, i, x);
         elf_read_image (image, i + 1)
       )
   )
@@ -21,8 +21,8 @@ let elf_read_image : (bytes, u32) -> u32 =
 let elf_record : u32 -> u32 =
   | i -> 4 + (5 * i)
 
-let elf_valid_records : (bytes, (u32, u32)) -> bool =
-  | (image, (i, n)) -> match i == n with
+let elf_valid_records : (bytes, u32, u32) -> bool =
+  | (image, i, n) -> match i == n with
     | true -> true
     | false -> (
       let p = elf_record i;
@@ -36,7 +36,7 @@ let elf_valid_records : (bytes, (u32, u32)) -> bool =
             | true -> arg < n
             | false -> arg == 0;
       match ok with
-        | true -> elf_valid_records (image, (i + 1, n))
+        | true -> elf_valid_records (image, i + 1, n)
         | false -> false
     )
 
@@ -47,7 +47,7 @@ let elf_valid : (bytes, u32) -> bool =
       | true -> false
       | false -> match ((len - 4) % 5) == 0 with
         | false -> false
-        | true -> elf_valid_records (image, (0, (len - 4) / 5))
+        | true -> elf_valid_records (image, 0, (len - 4) / 5)
 
 // Emitters return the number of bytes written. A block must fit exactly
 // after padding. All direct branch targets are computed from checked indices.
@@ -57,8 +57,8 @@ let elf_one : u32 -> u32 =
 let elf_two : (u32, u32) -> u32 =
   | (a, b) -> (elf_one a) + (elf_one b)
 
-let elf_three : (u32, (u32, u32)) -> u32 =
-  | (a, (b, c)) -> (elf_one a) + (elf_two (b, c))
+let elf_three : (u32, u32, u32) -> u32 =
+  | (a, b, c) -> (elf_one a) + (elf_two (b, c))
 
 let elf_half : u32 -> u32 =
   | n -> elf_two (n % 256, n / 256)
@@ -82,8 +82,8 @@ let elf_pad : (u32, u32) -> u32 =
 let elf_block : u32 -> u32 =
   | index -> 4194624 + (64 * index)
 
-let elf_segment : (u32, (u32, (u32, (u32, u32)))) -> u32 =
-  | (kind, (flags, (base, (file_len, mem_len)))) -> (
+let elf_segment : (u32, u32, u32, u32, u32) -> u32 =
+  | (kind, flags, base, file_len, mem_len) -> (
     let tag = elf_word kind;
     let permissions = elf_word flags;
     let offset = elf_quad 0;
@@ -109,9 +109,9 @@ let elf_header : u32 -> u32 =
     let phnum = elf_half 3;
     let unused = elf_repeat (6, 0);
     let total = 323 + (count * 64);
-    let text = elf_segment (1, (5, (4194304, (total, total))));
-    let data = elf_segment (1, (6, (16777216, (0, 1081344))));
-    let stack = elf_segment (1685382481, (6, (0, (0, 0))));
+    let text = elf_segment (1, 5, 4194304, total, total);
+    let data = elf_segment (1, 6, 16777216, 0, 1081344);
+    let stack = elf_segment (1685382481, 6, 0, 0, 0);
     elf_repeat (24, 0)
   )
 
@@ -143,38 +143,38 @@ let elf_jump : u32 -> u32 =
   | addr -> (elf_immediate (184, addr)) + (elf_two (255, 224))
 
 let elf_fail : u32 -> u32 =
-  | _ -> elf_three (65, (255, 226))
+  | _ -> elf_three (65, 255, 226)
 
 // A short branch skips the three-byte indirect jump on success.
 let elf_guard : u32 -> u32 =
   | condition -> (elf_two (condition, 3)) + (elf_fail 0)
 
 let elf_tick : u32 -> u32 =
-  | _ -> ((elf_three (73, (131, 232))) + (elf_one 1)) + (elf_guard 115)
+  | _ -> ((elf_three (73, 131, 232)) + (elf_one 1)) + (elf_guard 115)
 
-let elf_stack_check : (u32, (u32, u32)) -> u32 =
-  | (reg, (limit, condition)) -> (
+let elf_stack_check : (u32, u32, u32) -> u32 =
+  | (reg, limit, condition) -> (
     let cmp = (elf_one 129) + (elf_immediate (reg, limit));
     cmp + (elf_guard condition)
   )
 
 let elf_require : u32 -> u32 =
-  | n -> elf_stack_check (251, (17825792 + (n * 4), 115))
+  | n -> elf_stack_check (251, 17825792 + (n * 4), 115)
 
 let elf_room : u32 -> u32 =
-  | _ -> elf_stack_check (251, (17842176, 114))
+  | _ -> elf_stack_check (251, 17842176, 114)
 
 let elf_push : u32 -> u32 =
-  | _ -> (elf_two (137, 3)) + (elf_three (131, (195, 4)))
+  | _ -> (elf_two (137, 3)) + (elf_three (131, 195, 4))
 
 let elf_pop : u32 -> u32 =
-  | _ -> elf_three (131, (235, 4))
+  | _ -> elf_three (131, 235, 4)
 
 let elf_top : u32 -> u32 =
-  | _ -> elf_three (139, (67, 252))
+  | _ -> elf_three (139, 67, 252)
 
 let elf_replace : u32 -> u32 =
-  | _ -> elf_three (137, (67, 252))
+  | _ -> elf_three (137, 67, 252)
 
 let elf_stack_op : (u32, u32) -> u32 =
   | (op, arg) -> match op == 1 with
@@ -186,7 +186,7 @@ let elf_stack_op : (u32, u32) -> u32 =
         | false -> (
           let check = elf_require 2;
           let load = elf_top 0;
-          let exchange = elf_three (135, (67, 248));
+          let exchange = elf_three (135, 67, 248);
           ((check + load) + exchange) + (elf_replace 0)
         )
 
@@ -209,7 +209,7 @@ let elf_arithmetic : u32 -> u32 =
     | false -> match op == 6 with
       | true -> elf_two (41, 200)
       | false -> match op == 7 with
-        | true -> elf_three (15, (175, 193))
+        | true -> elf_three (15, 175, 193)
         | false -> match op < 10 with
           | true -> elf_divide op
           | false -> (
@@ -217,22 +217,22 @@ let elf_arithmetic : u32 -> u32 =
             let condition = match op == 10 with
               | true -> 148
               | false -> 146;
-            let set = elf_three (15, (condition, 192));
-            (cmp + set) + (elf_three (15, (182, 192)))
+            let set = elf_three (15, condition, 192);
+            (cmp + set) + (elf_three (15, 182, 192))
           )
 
 let elf_binary : u32 -> u32 =
   | op -> (
     let check = elf_require 2;
-    let right = elf_three (139, (75, 252));
+    let right = elf_three (139, 75, 252);
     let drop = elf_pop 0;
     let left = elf_top 0;
     let compute = elf_arithmetic op;
     ((check + right) + (drop + left)) + (compute + (elf_replace 0))
   )
 
-let elf_control : (u32, (u32, u32)) -> u32 =
-  | (op, (arg, i)) -> match op == 12 with
+let elf_control : (u32, u32, u32) -> u32 =
+  | (op, arg, i) -> match op == 12 with
     | true -> elf_jump (elf_block arg)
     | false -> match op == 13 with
       | true -> (
@@ -245,15 +245,15 @@ let elf_control : (u32, (u32, u32)) -> u32 =
       )
       | false -> match op == 14 with
         | true -> (
-          let check = elf_stack_check (253, (17858560, 114));
-          let save_return = (elf_three (199, (69, 0))) + (elf_word (elf_block (i + 1)));
-          let advance = elf_three (131, (197, 4));
+          let check = elf_stack_check (253, 17858560, 114);
+          let save_return = (elf_three (199, 69, 0)) + (elf_word (elf_block (i + 1)));
+          let advance = elf_three (131, 197, 4);
           ((check + save_return) + advance) + (elf_jump (elf_block arg))
         )
         | false -> (
-          let check = elf_stack_check (253, (17842180, 115));
-          let rewind = elf_three (131, (237, 4));
-          let resume = elf_three (139, (69, 0));
+          let check = elf_stack_check (253, 17842180, 115);
+          let rewind = elf_three (131, 237, 4);
+          let resume = elf_three (139, 69, 0);
           ((check + rewind) + resume) + (elf_two (255, 224))
         )
 
@@ -266,17 +266,17 @@ let elf_memory : u32 -> u32 =
       let check = elf_require 1;
       let ptr = elf_top 0;
       let bounds = elf_address_check 0;
-      let load = (elf_three (15, (182, 128))) + (elf_word 16777216);
+      let load = (elf_three (15, 182, 128)) + (elf_word 16777216);
       (check + ptr) + ((bounds + load) + (elf_replace 0))
     )
     | false -> (
       let check = elf_require 2;
-      let value = elf_three (139, (75, 252));
-      let byte = elf_stack_check (249, (256, 114));
-      let ptr = elf_three (139, (67, 248));
+      let value = elf_three (139, 75, 252);
+      let byte = elf_stack_check (249, 256, 114);
+      let ptr = elf_three (139, 67, 248);
       let bounds = elf_address_check 0;
       let store = (elf_two (136, 136)) + (elf_word 16777216);
-      let drop = elf_three (131, (235, 8));
+      let drop = elf_three (131, 235, 8);
       ((check + value) + (byte + ptr)) + ((bounds + store) + drop)
     )
 
@@ -300,7 +300,7 @@ let elf_input : u32 -> u32 =
     let ok = elf_guard 121;
     let skip_eof = elf_two (117, 6);
     let eof = (elf_two (199, 3)) + (elf_word 4294967295);
-    let advance = elf_three (131, (195, 4));
+    let advance = elf_three (131, 195, 4);
     (((check + zero) + (clear + fd)) + ((call + test) + ok)) + ((skip_eof + eof) + advance)
   )
 
@@ -308,39 +308,39 @@ let elf_output : u32 -> u32 =
   | _ -> (
     let check = elf_require 1;
     let drop = elf_pop 0;
-    let byte = elf_stack_check (59, (256, 114));
+    let byte = elf_stack_check (59, 256, 114);
     let syscall_number = elf_immediate (184, 1);
     let fd = elf_two (137, 199);
     let call = elf_transfer 0;
-    let test = elf_three (131, (248, 1));
+    let test = elf_three (131, 248, 1);
     let ok = elf_guard 116;
     ((check + drop) + (byte + syscall_number)) + ((fd + call) + (test + ok))
   )
 
-let elf_instruction : (u32, (u32, u32)) -> u32 =
-  | (op, (arg, i)) -> match op == 0 with
+let elf_instruction : (u32, u32, u32) -> u32 =
+  | (op, arg, i) -> match op == 0 with
     | true -> elf_jump 4194576
     | false -> match op < 5 with
       | true -> elf_stack_op (op, arg)
       | false -> match op < 12 with
         | true -> elf_binary op
         | false -> match op < 16 with
-          | true -> elf_control (op, (arg, i))
+          | true -> elf_control (op, arg, i)
           | false -> match op < 18 with
             | true -> elf_memory op
             | false -> match op == 18 with
               | true -> elf_input 0
               | false -> elf_output 0
 
-let elf_lower : (bytes, (u32, (u32, u32))) -> u32 =
-  | (image, (origin, (i, count))) -> match i == count with
+let elf_lower : (bytes, u32, u32, u32) -> u32 =
+  | (image, origin, i, count) -> match i == count with
     | true -> elf_fail 0
     | false -> (
       let p = origin + (elf_record i);
       let op = get (image, p);
       let arg = elf_read_word (image, p + 1);
       let fuel = elf_tick 0;
-      let code = elf_instruction (op, (arg, i));
+      let code = elf_instruction (op, arg, i);
       let padding = elf_pad (fuel + code, 64);
-      elf_lower (image, (origin, (i + 1, count)))
+      elf_lower (image, origin, i + 1, count)
     )
