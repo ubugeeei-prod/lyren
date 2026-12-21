@@ -1,0 +1,88 @@
+// The first line selects one task. An empty line lists names without running.
+let request : (bytes, u32) -> u32 =
+  | (b, i) -> (
+    let x = read 0;
+    let room = check (i < 119999, 1, 1);
+    match x with
+      | 10 -> 0
+      | _ when initial x -> (let saved = put (b, i, x); request (b, i + 1))
+      | _ when (x - 48) < 10 -> (let saved = put (b, i, x); request (b, i + 1))
+      | _ -> error (9, 1)
+  )
+
+let list_tasks : (bytes, u32, u32) -> u32 =
+  | (b, row, end) -> match row == end with
+    | true -> 0
+    | false -> (
+      let entry = match get (b, row) with
+        | 9 -> (let name = name_out (b, load (b, row + 2)); write 10)
+        | _ -> 0;
+      list_tasks (b, row + 18, end)
+    )
+
+let emit_task : (bytes, u32) -> u32 =
+  | (b, row) -> (
+    let name = name_out (b, load (b, row + 2));
+    let tab = write 9;
+    let action = load (b, row + 4);
+    let op = name_out (b, action);
+    let target = load (b, row + 6);
+    let profile = load (b, row + 8);
+    let args = load (b, row + 10);
+    let file = match target with
+      | 0 -> 0
+      | _ -> (let gap = write 9; text_out (b, target));
+    let mode = match profile with
+      | 0 -> 0
+      | _ -> (let gap = write 9; name_out (b, profile));
+    let argv = match args with
+      | 0 -> 0
+      | _ -> arguments (b, skip (b, args + 1), true);
+    write 10
+  )
+
+let prerequisites : (bytes, u32, u32, u32) -> u32 =
+  | (b, p, end, pass) -> match get (b, p) with
+    | 93 -> 0
+    | _ -> (
+      let row = locate (b, 33018, end, p);
+      let ordered = schedule (b, row, end, pass);
+      let next = next_name (b, p);
+      match get (b, next) with
+        | 93 -> 0
+        | _ -> prerequisites (b, expect (b, next, 44), end, pass)
+    )
+
+let schedule : (bytes, u32, u32, u32) -> u32 =
+  | (b, row, end, pass) -> (
+    let slot = row + pass;
+    match get (b, slot) with
+      | 1 -> error (10, load (b, row + 2))
+      | 2 -> 0
+      | _ -> (
+        let visiting = put (b, slot, 1);
+        let deps = load (b, row + 16);
+        let ready = match deps with
+          | 0 -> 0
+          | _ -> prerequisites (b, skip (b, deps + 1), end, pass);
+        let done = put (b, slot, 2);
+        match pass with
+          | 120000 -> 0
+          | _ -> emit_task (b, row)
+      )
+  )
+
+let main : u32 -> u32 =
+  | _ -> (
+    let b = alloc 300000;
+    let name = request (b, 110000);
+    let end = read_config b;
+    match get (b, 110000) with
+      | 0 -> list_tasks (b, 33018, end)
+      | _ -> (
+        let row = locate (b, 33018, end, 110000);
+        let task = check ((get (b, row)) == 9, 8, 1);
+        let valid = schedule (b, row, end, 120000);
+        schedule (b, row, end, 200000)
+      )
+  )
