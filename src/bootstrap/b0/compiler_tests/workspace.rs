@@ -48,3 +48,39 @@ fn workspace_contract() {
     let image = compile(&format!("{SCHEMA}\n{invalid}"));
     assert_eq!(run(&image, b"").0, Err(Trap::Byte));
 }
+
+const PLAN: &str = include_str!("../../../build/plan.lr");
+
+#[test]
+fn dependency_order() {
+    let plan = compile(PLAN);
+    let graph = workspace();
+    let files = |target| success(&plan, format!("{target}\n{graph}").as_bytes());
+    assert_eq!(files("//bootstrap:native"), b"src/bootstrap/c0/core/compiler.lr\nsrc/bootstrap/native/linux_x64.lr\nsrc/bootstrap/native/compile_entry.lr\n");
+    assert_eq!(
+        files("//bootstrap:compiler"),
+        b"src/bootstrap/c0/core/compiler.lr\nsrc/bootstrap/c0/core/b0_entry.lr\n"
+    );
+    assert_eq!(files("//tooling:layout"), b"src/tooling/layout.lr\n");
+}
+
+#[test]
+fn diamond_and_invalid_graphs() {
+    let plan = compile(PLAN);
+    let graph = "//app:run\nworkspace\tw\tlr\torg/repo\nmember\tapp\tsrc/app\nmember\tshared\tlib\npackage\tapp\ts0_3\nbinary\trun\tmain.lr\nlibrary\tleft\tleft.lr\nlibrary\tright\tright.lr\nlibrary\tunused\tunused.lr\ndepends\trun\t//app:left\ndepends\trun\t//app:right\ndepends\tleft\t//shared:base\ndepends\tright\t//shared:base\npackage\tshared\ts0_3\nlibrary\tbase\tbase.lr\n";
+    let expected = b"lib/base.lr\nsrc/app/left.lr\nsrc/app/right.lr\nsrc/app/main.lr\n";
+    assert_eq!(success(&plan, graph.as_bytes()), expected);
+    for (bad, code) in [
+        (graph.replace("main.lr", "../main.lr"), 1),
+        (graph.replace("main.lr", "/main.lr"), 1),
+        (graph.replace("//app:run", "//app:missing"), 2),
+        (graph.replace("//shared:base", "//missing:base"), 2),
+        (graph.replace("unused\tunused.lr", "right\tunused.lr"), 3),
+        (format!("{graph}depends\tbase\t//app:left\n"), 4),
+        (graph.replace("//app:left", "//app:run"), 5),
+    ] {
+        let (status, output) = run(&plan, bad.as_bytes());
+        assert_eq!(status, Err(Trap::Byte));
+        assert_eq!(output, format!("E{code}\n").as_bytes());
+    }
+}

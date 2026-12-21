@@ -28,3 +28,32 @@ The S0 compiler checks the configuration against [manifest.lr](manifest.lr).
 The evaluator runs with empty input and produces tab-separated records.
 Columns must be nonempty printable ASCII without spaces. Treat configurations
 as executable Lyren code. This prototype does not statically enforce purity.
+
+## Plan one target
+
+Compile [plan.lr](plan.lr) with C0. Its input begins with a label and LF,
+then the records from the root and each member manifest in declaration
+order. For example, the source plan for //bootstrap:native is
+
+```
+src/bootstrap/c0/core/compiler.lr
+src/bootstrap/native/linux_x64.lr
+src/bootstrap/native/compile_entry.lr
+```
+
+The planner resolves edges before walking the requested subgraph.
+Dependencies appear before their consumers in declaration order.
+A shared target appears once. A library can be planned independently.
+Only libraries can be imported. The prototype accepts up to 65534 input
+bytes including the label. Names are case sensitive. Empty path segments,
+backslashes, absolute paths and dot segments are invalid.
+
+| Diagnostic | Meaning |
+| --- | --- |
+| E1 | Malformed record, label, path or input length |
+| E2 | Missing member or target |
+| E3 | Duplicate member name or target within a package |
+| E4 | Cycle reachable from the requested target |
+| E5 | Dependency names a binary |
+
+Discard output on any trap. The planner has no filesystem access.
