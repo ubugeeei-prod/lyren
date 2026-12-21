@@ -32,3 +32,21 @@ plain printable ASCII strings without escapes, booleans and unsigned
 decimal u32 integers. It rejects duplicate keys, unsupported JSON,
 more than 16 container levels with scalar leaves, and lines longer
 than 65533 bytes excluding LF. Invalid records trap before delivery.
+
+## Source lint
+
+Compile lint.lr with S0 revision 5 and pass one source on stdin.
+An empty output means no warnings. Diagnostics use L followed by a rule
+number, an at sign, a one-based line and a one-based byte column.
+
+| Rule | Meaning |
+| --- | --- |
+| L1 | Fourth nested parenthesis in an expression |
+| L2 | Fourth nested match at increasing indentation |
+| L3 | Inline match arm or sum constructor |
+| L4 | Missing blank line between top-level declarations |
+| L5 | Source larger than 65535 bytes |
+
+The scanner skips quoted text and line comments. A parenthesis introducing
+a let sequence begins a fresh expression context. Match alignment uses
+the indentation of the source. This is a style check independent of C0.
