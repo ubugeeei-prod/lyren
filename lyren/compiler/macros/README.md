@@ -123,7 +123,10 @@ may omit main. The filter never runs the supplied program.
 
 On failure discard stdout as source. Recognized errors use the C0 diagnostic
 line and exit 1. E60 means too many pieces and E61 means a template has
-a visibility directive. Template errors use original byte offsets. Final
+a visibility directive. E63 points at the name in a call such as
+`missing!(1)` when no private template declares it. This applies even
+if the declaration prefix is empty. A bare bang and a late declaration
+still use E19. Template errors use original byte offsets. Final
 C0 errors refer to the expanded source. A trap
 without a diagnostic is a tool failure. No source bytes are flushed before
 the checks finish.
