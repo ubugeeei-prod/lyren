@@ -1,0 +1,107 @@
+// Small fixtures use append_bytes. Large ones fill their final buffer once.
+let wrap : (bytes, bytes, bytes) -> bytes =
+  | (prefix, value, suffix) -> append_bytes (prefix, append_bytes (value, suffix))
+
+let copy_prefix : (bytes, bytes, u32) -> u32 =
+  | (dest, source, n) -> match n with
+    | 0 -> 0
+    | _ -> (
+      let _ = put (dest, n - 1, get (source, n - 1));
+      copy_prefix (dest, source, n - 1)
+    )
+
+let prefix_of : (bytes, u32) -> bytes =
+  | (buf, n) -> match n == (size buf) with
+    | true -> buf
+    | false -> (
+      let data = alloc n;
+      let _ = copy_prefix (data, buf, n);
+      data
+    )
+
+let decimal_into : (bytes, u32, u32) -> u32 =
+  | (out, at, n) -> (
+    let pos = match n < 10 with
+      | true -> at
+      | false -> decimal_into (out, at, n / 10);
+    let _ = put (out, pos, 48 + (n % 10));
+    pos + 1
+  )
+
+let decimal : u32 -> bytes =
+  | n -> (
+    let buf = alloc 10;
+    prefix_of (buf, decimal_into (buf, 0, n))
+  )
+
+let starts_at : (bytes, u32, bytes, u32) -> bool =
+  | (text, at, key, i) -> match true with
+    | _ when i == (size key) -> true
+    | _ when (get (text, at + i)) == (get (key, i)) ->
+      starts_at (text, at, key, i + 1)
+    | _ -> false
+
+// An edit must apply. In particular a missing "mul" must not let the
+// edited polynomial pass by replaying the unmodified example.
+let locate : (bytes, bytes, u32) -> u32 =
+  | (text, key, at) -> match true with
+    | _ when (size text) < (at + (size key)) -> write 256
+    | _ when starts_at (text, at, key, 0) -> at
+    | _ -> locate (text, key, at + 1)
+
+let edit : (bytes, bytes, bytes) -> bytes =
+  | (text, old, replacement) -> (
+    let at = locate (text, old, 0);
+    let out = alloc (((size text) - (size old)) + (size replacement));
+    let _ = copy_prefix (out, text, at);
+    let next = copy_into (out, at, replacement, 0);
+    let _ = copy_into (out, next, text, at + (size old));
+    out
+  )
+
+let fill : (bytes, u32, u32, u32) -> bytes =
+  | (out, i, end, x) -> match i == end with
+    | true -> out
+    | false -> (
+      let _ = put (out, i, x);
+      fill (out, i + 1, end, x)
+    )
+
+let module_start : u32 -> bytes =
+  | _ -> bytes "{\"version\":0,\"exports\":[\"main\"],\"functions\":[{\"body\":["
+
+let module_end : u32 -> bytes =
+  | _ -> bytes "],\"name\":\"main\",\"ret\":1,\"args\":1}]}"
+
+let single : bytes -> bytes =
+  | body -> wrap (module_start 0, body, module_end 0)
+
+let constant : bytes -> bytes =
+  | n -> single (wrap (bytes "[\"const\",", n, bytes "]"))
+
+let recursive : bytes -> bytes =
+  | name -> (
+    let start = wrap (bytes "{\"version\":0,\"exports\":[\"", name, bytes "\"],");
+    let call = wrap (
+      bytes "\"functions\":[{\"body\":[[\"call\",\"",
+      name,
+      bytes "\",0]],"
+    );
+    let end = wrap (bytes "\"name\":\"", name, bytes "\",\"ret\":1,\"args\":1}]}");
+    wrap (start, call, end)
+  )
+
+let mutual : u32 -> bytes =
+  | _ -> wrap (
+    bytes "{\"functions\":[{\"name\":\"a\",\"args\":0,\"ret\":0,\"body\":[[\"call\",\"b\"]]},",
+    bytes "\n        {\"name\":\"b\",\"args\":0,\"ret\":0,\"body\":[[\"call\",\"a\"]]}],",
+    bytes "\"exports\":[\"\\u0061\"],\"version\":0}"
+  )
+
+let accept : bytes -> (bytes, bytes) =
+  | text -> (text, bytes "")
+
+let expected_exit : bytes -> u32 =
+  | report -> match size report with
+    | 0 -> 0
+    | _ -> 1
