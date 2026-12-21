@@ -1,0 +1,167 @@
+// Profile and plan expectations are protocol bytes, including all tabs,
+// diagnostics and final line breaks. The config checker reports on stdout.
+let target_name : u32 -> bytes =
+  | i -> match i with
+    | 0 -> bytes "wasm1"
+    | 1 -> bytes "wasip1"
+    | 2 -> bytes "wasip2"
+    | 3 -> bytes "wasip3"
+    | _ -> alloc (write 256)
+
+let config_input : (bytes, bytes) -> bytes =
+  | (target, flags) -> (
+    let schema = bytes "let env.workspace.schema.(workspace, profile, backend)\n\n";
+    let demo = bytes "let demo : workspace = (repository = \"me/demo\", ";
+    let root = append_bytes (demo, bytes "extension = \"lr\")");
+    let start = bytes "\n\nlet safe : profile = (features = (";
+    let mode = append_bytes (bytes "), backend = backend.", target);
+    let end = append_bytes (mode, bytes ",)");
+    let profile = append_bytes (start, append_bytes (flags, end));
+    append_bytes (append_bytes (schema, root), profile)
+  )
+
+let positive : (bytes, bytes, bytes) -> (bytes, u32, bytes) =
+  | (target, flags, policy) -> (
+    let records = bytes "workspace\tdemo\tlr\tme/demo\nprofile\tsafe\t";
+    let prefix = append_bytes (records, target);
+    let suffix = append_bytes (bytes "\t", append_bytes (policy, bytes "\n"));
+    (config_input (target, flags), 0, append_bytes (prefix, suffix))
+  )
+
+let negative : (bytes, bytes, bytes) -> (bytes, u32, bytes) =
+  | (target, flags, error) -> (config_input (target, flags), 1, error)
+
+let thread_limits : u32 -> bytes =
+  | _ -> bytes "-shared-everything-threads,-acquire-release-atomics"
+
+let policy_case : u32 -> (bytes, u32, bytes) =
+  | i -> (
+    let flags = bytes "threads = false, simd = false, tail_call = true,";
+    let prefix = bytes "-simd,-relaxed-simd,-threads,tail-call,";
+    positive (target_name i, flags, append_bytes (prefix, thread_limits 0))
+  )
+
+let conflict : (u32, bytes) -> (bytes, u32, bytes) =
+  | (i, flags) -> negative (target_name i, flags, bytes "C5@156\n")
+
+let unavailable : bytes -> (bytes, u32, bytes) =
+  | target -> negative (target, bytes "simd = false", bytes "C4@156\n")
+
+let no_threads : bytes -> (bytes, u32, bytes) =
+  | flags -> (
+    let policy = append_bytes (bytes "-threads,", thread_limits 0);
+    positive (target_name 2, flags, policy)
+  )
+
+let join_three : (bytes, bytes, bytes) -> bytes =
+  | (first, second, third) -> append_bytes (first, append_bytes (second, third))
+
+// Exercise all 24 spellings. Two aliases collapse into threads.
+let enabled_flags : u32 -> bytes =
+  | _ -> (
+    let memory = join_three (
+      bytes "simd = true, relaxed_simd = true, threads = true, ",
+      bytes "shared_memory = true, atomics = true, bulk_memory = true, ",
+      bytes "reference_types = true, multi_value = true, exceptions = true, "
+    );
+    let values = join_three (
+      bytes "gc = true, tail_call = true, function_references = true, ",
+      bytes "multi_memory = true, memory64 = true, sign_extension = true, ",
+      bytes "saturating_float_to_int = true, extended_const = true, floats = true, "
+    );
+    let other = join_three (
+      bytes "legacy_exceptions = true, stack_switching = true, ",
+      bytes "shared_everything_threads = true, acquire_release_atomics = true, ",
+      bytes "memory_control = true, gc_types = true"
+    );
+    join_three (memory, values, other)
+  )
+
+let enabled_policy : u32 -> bytes =
+  | _ -> (
+    let first = join_three (
+      bytes "simd,relaxed-simd,threads,bulk-memory,reference-types,multi-value,",
+      bytes "exceptions,gc,tail-call,function-references,multi-memory,memory64,",
+      bytes "sign-extension,saturating-float-to-int,extended-const,floats,"
+    );
+    join_three (
+      first,
+      bytes "legacy-exceptions,stack-switching,shared-everything-threads,",
+      bytes "acquire-release-atomics,memory-control,gc-types"
+    )
+  )
+
+// The second profile must start fresh despite sharing the workspace.
+let all_features : u32 -> (bytes, u32, bytes) =
+  | _ -> (
+    let (config, status, output) = positive (
+      target_name 3,
+      enabled_flags 0,
+      enabled_policy 0
+    );
+    let next = bytes "\n\nlet small : profile = (backend = backend.wasm1, ";
+    let reset = append_bytes (next, bytes "features = (simd = false),)");
+    let row = bytes "profile\tsmall\twasm1\t-simd,-relaxed-simd\n";
+    (append_bytes (config, reset), status, append_bytes (output, row))
+  )
+
+let feature_case : u32 -> (bytes, u32, bytes) =
+  | id -> match id with
+    | _ when id < 48 -> policy_case (id - 44)
+    | 48 -> (
+      let duplicate = bytes "simd = true, simd = false";
+      negative (target_name 1, duplicate, bytes "C6@170\n")
+    )
+    | 49 -> conflict (2, bytes "simd = false, relaxed_simd = true")
+    | 50 -> conflict (3, bytes "threads = false, atomics = true")
+    | 51 -> conflict (0, bytes "reference_types = false, gc = true")
+    | 52 -> conflict (1, bytes "threads = false, shared_memory = true")
+    | 53 -> negative (target_name 1, bytes "simd = unknown", bytes "C5@164\n")
+    | 54 -> negative (target_name 1, bytes "typo = true", bytes "C4@157\n")
+    | 55 -> negative (target_name 1, alloc 0, bytes "C4@157\n")
+    | 56 -> unavailable (bytes "b0")
+    | 57 -> unavailable (bytes "llvm_ir")
+    | 58 -> unavailable (bytes "linux_x64")
+    | 59 -> unavailable (bytes "darwin_arm64")
+    | 60 -> unavailable (bytes "native")
+    | 61 -> negative (bytes "wasip4", bytes "simd = false", bytes "C5@190\n")
+    | 62 -> conflict (3, bytes "threads = false, shared_everything_threads = true")
+    | 63 -> conflict (1, bytes "threads = false, acquire_release_atomics = true")
+    | 64 -> conflict (2, bytes "function_references = false, gc = true")
+    | 65 -> conflict (0, bytes "gc_types = false, gc = true")
+    | 66 -> no_threads (bytes "atomics = false")
+    | 67 -> no_threads (bytes "shared_memory = false")
+    | 68 -> (
+      let flags = bytes "shared_memory = true, atomics = true";
+      positive (target_name 1, flags, bytes "threads")
+    )
+    | 69 -> (
+      let policy = bytes "-reference-types,-gc,-function-references";
+      positive (target_name 3, bytes "reference_types = false", policy)
+    )
+    | 70 -> positive (target_name 0, bytes "gc_types = false", bytes "-gc,-gc-types")
+    | 71 -> all_features 0
+    | _ -> (alloc 0, write 256, alloc 0)
+
+// Plan against actual root, bootstrap and compiler records. Preview 2/3
+// select distinct adaptation paths after core WASI lowering.
+let selector : u32 -> bytes =
+  | i -> match i with
+    | 0 -> bytes "W"
+    | 1 -> append_bytes (bytes "1-simd,-relaxed-simd,-threads,", thread_limits 0)
+    | 2 -> bytes "2"
+    | 3 -> bytes "3"
+    | _ -> alloc (write 256)
+
+let plan_case : u32 -> (bytes, u32, bytes) =
+  | id -> (
+    let i = id - 72;
+    let request = append_bytes (bytes "//compiler:example\t", target_name i);
+    let paths = bytes "\nlyren/compiler/examples/example.lr\n";
+    (append_bytes (request, bytes "\n"), 0, append_bytes (selector i, paths))
+  )
+
+let cli_case : u32 -> (bytes, u32, bytes) =
+  | id -> match id < 72 with
+    | true -> feature_case id
+    | false -> plan_case id

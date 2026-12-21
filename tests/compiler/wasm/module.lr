@@ -1,0 +1,398 @@
+// Read once from stdin. Measure the expected structure independently of
+// the lengths in the stream. Even the largest table needs no module buffer.
+let send : (bytes, u32) -> u32 =
+  | (b, i) -> match i == (size b) with
+    | true -> i
+    | false -> (
+      let sent = write (get (b, i));
+      send (b, i + 1)
+    )
+
+let decimal : u32 -> u32 =
+  | n -> (
+    let prefix = match n < 10 with
+      | true -> 0
+      | false -> decimal (n / 10);
+    write (48 + (n % 10))
+  )
+
+let verify : (u32, u32) -> u32 =
+  | (wanted, actual) -> match wanted == actual with
+    | true -> actual
+    | false -> (
+      let label = send (bytes "expected ", 0);
+      let expected = decimal wanted;
+      let gap = send (bytes ", got ", 0);
+      let found = decimal actual;
+      let newline = write 10;
+      write 256
+    )
+
+let octet : u32 -> u32 =
+  | value -> (
+    let checked = verify (value, read 0);
+    1
+  )
+
+let consume : (bytes, u32) -> u32 =
+  | (data, i) -> match i == (size data) with
+    | true -> i
+    | false -> (
+      let used = octet (get (data, i));
+      consume (data, i + used)
+    )
+
+let exact : bytes -> u32 =
+  | data -> consume (data, 0)
+
+let malformed_leb : u32 -> u32 =
+  | _ -> (
+    let message = send (bytes "invalid LEB encoding\n", 0);
+    write 256
+  )
+
+// Unsigned fields must be minimal. The fifth byte only has four usable
+// bits. Reject missing terminators, overflow and EOF before accumulating.
+let unsigned : (u32, u32, u32) -> (u32, u32) =
+  | (value, scale, width) -> (
+    let x = read 0;
+    match width with
+      | 5 when 15 < x -> (malformed_leb 0, 0)
+      | _ when 255 < x -> (malformed_leb 0, 0)
+      | 1 when x == 0 -> (0, 1)
+      | _ when x == 0 -> (malformed_leb 0, 0)
+      | _ when x < 128 -> (value + (x * scale), width)
+      | _ -> unsigned (value + ((x - 128) * scale), scale * 128, width + 1)
+  )
+
+let field : u32 -> u32 =
+  | expected -> (
+    let (value, width) = unsigned (0, 1, 1);
+    let checked = verify (expected, value);
+    width
+  )
+
+let section : u32 -> u32 =
+  | id -> (
+    let tag = octet id;
+    let (length, _) = unsigned (0, 1, 1);
+    length
+  )
+
+let fixed : (u32, bytes) -> u32 =
+  | (id, data) -> (
+    let length = section id;
+    verify (exact data, length)
+  )
+
+let signatures : bool -> bytes =
+  | wasi -> (
+    let io = bytes "\x60\x00\x01\x7f\x60\x01\x7f\x00";
+    let run_guard = bytes "\x60\x00\x00\x60\x01\x7f\x01\x7f";
+    let shared = append_bytes (io, run_guard);
+    match wasi with
+      | false -> append_bytes (bytes "\x04", shared)
+      | true -> (
+        let fd = bytes "\x60\x04\x7f\x7f\x7f\x7f\x01\x7f";
+        append_bytes (bytes "\x05", append_bytes (shared, fd))
+      )
+  )
+
+let imports : bool -> bytes =
+  | wasi -> match wasi with
+    | false -> bytes "\x02\x03env\x04read\x00\x00\x03env\x05write\x00\x01"
+    | true -> (
+      let input = bytes "\x02\x16wasi_snapshot_preview1\x07fd_read\x00\x04";
+      let output = bytes "\x16wasi_snapshot_preview1\x08fd_write\x00\x04";
+      append_bytes (input, output)
+    )
+
+let helper_count : bool -> u32 =
+  | wasi -> match wasi with
+    | false -> 7
+    | true -> 9
+
+let operation_types : (u32, u32) -> u32 =
+  | (n, used) -> match used == n with
+    | true -> used
+    | false -> operation_types (n, used + (octet 2))
+
+let functions : (u32, bool) -> u32 =
+  | (n, wasi) -> (
+    let length = section 3;
+    let count = field (n + (helper_count wasi));
+    let common = exact (bytes "\x01\x00\x01\x00\x03\x03\x02");
+    let adapters = match wasi with
+      | true -> exact (bytes "\x00\x01")
+      | false -> 0;
+    let ops = operation_types (n, 0);
+    verify ((count + common) + (adapters + ops), length)
+  )
+
+let table : u32 -> u32 =
+  | n -> (
+    let length = section 4;
+    let prefix = exact (bytes "\x01\x70\x00");
+    verify (prefix + (field n), length)
+  )
+
+let pages : bool -> bytes =
+  | wasi -> match wasi with
+    | false -> bytes "\x01\x01\x11\x11"
+    | true -> bytes "\x01\x01\x11\x20"
+
+let globals : u32 -> bytes =
+  | _ -> (
+    let cell = bytes "\x7f\x01\x41\x00\x0b";
+    let two = append_bytes (cell, cell);
+    let five = append_bytes (cell, append_bytes (two, two));
+    append_bytes (bytes "\x05", five)
+  )
+
+let exports : bool -> bytes =
+  | wasi -> match wasi with
+    | false -> bytes "\x01\x03run\x00\x08"
+    | true -> bytes "\x02\x06_start\x00\x08\x06memory\x02\x00"
+
+// Index widths and vector lengths change at different PCs.
+let indices : (u32, u32, u32) -> u32 =
+  | (index, left, used) -> match left with
+    | 0 -> used
+    | _ -> indices (index + 1, left - 1, used + (field index))
+
+let elements : (u32, bool) -> u32 =
+  | (n, wasi) -> (
+    let length = section 9;
+    let active = exact (bytes "\x01\x00\x41\x00\x0b");
+    let count = field n;
+    let start = 2 + (helper_count wasi);
+    verify (indices (start, n, active + count), length)
+  )
+
+// Check the fixed runtime in function order. Group the assertions by
+// operation so an address guard in an unrelated body cannot satisfy it.
+let stack_body : u32 -> bytes =
+  | index -> match index with
+    // Operand stack uses global 1 and memarg offset 0x100000.
+    | 0 -> (
+      let guard = bytes "\x00\x23\x01\x41\x80\x80\x01\x4f\x04\x40\x00\x0b";
+      let store = bytes "\x23\x01\x20\x00\x36\x02\x80\x80\x40";
+      let advance = bytes "\x23\x01\x41\x04\x6a\x24\x01\x0b";
+      append_bytes (guard, append_bytes (store, advance))
+    )
+    | 1 -> (
+      let guard = bytes "\x00\x23\x01\x45\x04\x40\x00\x0b";
+      let rewind = bytes "\x23\x01\x41\x04\x6b\x24\x01";
+      let load = bytes "\x23\x01\x28\x02\x80\x80\x40\x0b";
+      append_bytes (guard, append_bytes (rewind, load))
+    )
+    // Return stack uses global 2 and memarg offset 0x104000.
+    | 2 -> (
+      let guard = bytes "\x00\x23\x02\x41\x80\x80\x01\x4f\x04\x40\x00\x0b";
+      let store = bytes "\x23\x02\x20\x00\x36\x02\x80\x80\x41";
+      let advance = bytes "\x23\x02\x41\x04\x6a\x24\x02\x0b";
+      append_bytes (guard, append_bytes (store, advance))
+    )
+    | _ -> (
+      let guard = bytes "\x00\x23\x02\x45\x04\x40\x00\x0b";
+      let rewind = bytes "\x23\x02\x41\x04\x6b\x24\x02";
+      let load = bytes "\x23\x02\x28\x02\x80\x80\x41\x0b";
+      append_bytes (guard, append_bytes (rewind, load))
+    )
+
+let run_body : u32 -> u32 =
+  | _ -> (
+    let enter = exact (bytes "\x01\x01\x7e\x23\x04\x04\x40\x00\x0b\x41\x01\x24\x04");
+    let fuel = exact (bytes "\x42\x80\xe4\x97\xd0\x12\x21\x00\x03\x40");
+    let guard = exact (bytes "\x20\x00\x50\x04\x40\x00\x0b");
+    let tick = exact (bytes "\x20\x00\x42\x01\x7d\x21\x00");
+    let advance = exact (bytes "\x23\x00\x23\x00\x41\x01\x6a\x24\x00");
+    let dispatch = exact (bytes "\x11\x02\x00\x23\x03\x45\x0d\x00\x0b\x0b");
+    (enter + fuel) + ((guard + tick) + (advance + dispatch))
+  )
+
+let fd_call : u32 -> u32 =
+  | fd -> (
+    let descriptor = (octet 65) + (octet fd);
+    let vector = exact (bytes "\x41\x80\x80\xc2\x00\x41\x01");
+    let result = exact (bytes "\x41\x88\x80\xc2\x00\x10");
+    let callee = octet fd;
+    let errno = exact (bytes "\x04\x40\x00\x0b");
+    let count = exact (bytes "\x41\x00\x28\x02\x88\x80\x42");
+    (descriptor + vector) + ((result + callee) + (errno + count))
+  )
+
+let reader_body : u32 -> u32 =
+  | _ -> (
+    let local = exact (bytes "\x01\x01\x7f");
+    let call = fd_call 0;
+    let short = exact (bytes "\x22\x00\x41\x01\x4b\x04\x40\x00\x0b");
+    let load = exact (bytes "\x41\x00\x2d\x00\x8c\x80\x42");
+    let eof = exact (bytes "\x41\x7f\x20\x00\x1b\x0b");
+    (local + call) + (short + (load + eof))
+  )
+
+let writer_body : u32 -> u32 =
+  | _ -> (
+    let store = exact (bytes "\x00\x41\x00\x20\x00\x3a\x00\x8c\x80\x42");
+    let call = fd_call 1;
+    let short = exact (bytes "\x41\x01\x47\x04\x40\x00\x0b\x0b");
+    store + (call + short)
+  )
+
+let helper : u32 -> u32 =
+  | index -> match index with
+    | _ when index < 4 -> exact (stack_body index)
+    // Signed +1 MiB must end in c0 00, not 40 (negative).
+    | 4 -> (
+      let limit = exact (bytes "\x00\x20\x00\x41\x80\x80\xc0\x00");
+      limit + (exact (bytes "\x4f\x04\x40\x00\x0b\x20\x00\x0b"))
+    )
+    | 5 -> exact (bytes "\x00\x20\x00\x41\x80\x02\x4f\x04\x40\x00\x0b\x20\x00\x0b")
+    | 6 -> run_body 0
+    | 7 -> reader_body 0
+    | 8 -> writer_body 0
+    | _ -> write 256
+
+// B0 constants and branch destinations use padded signed i32 LEBs.
+// Decode the bits independently, requiring sign extension in byte five.
+let continued : u32 -> u32 =
+  | x -> match (x - 128) < 128 with
+    | true -> x - 128
+    | false -> malformed_leb 0
+
+let immediate : u32 -> u32 =
+  | wanted -> (
+    let a = continued (read 0);
+    let b = continued (read 0);
+    let c = continued (read 0);
+    let d = continued (read 0);
+    let last = read 0;
+    let sign = match true with
+      | _ when last < 8 -> last
+      | _ when (last - 120) < 8 -> last % 16
+      | _ -> malformed_leb 0;
+    let low = a + (b * 128);
+    let high = c + (d * 128);
+    let bits = (low + (high * 16384)) + (sign * 268435456);
+    let value = verify (wanted, bits);
+    5
+  )
+
+let with_value : (bytes, u32, bytes) -> u32 =
+  | (prefix, n, suffix) -> (
+    let start = exact prefix;
+    let value = immediate n;
+    (start + value) + (exact suffix)
+  )
+
+let binary_op : u32 -> u32 =
+  | op -> (
+    let pop = exact (bytes "\x01\x01\x7f\x10\x03\x21\x00\x10\x03\x20\x00");
+    let codes = bytes "\x6a\x6b\x6c\x6e\x70\x46\x49";
+    let opcode = octet (get (codes, op - 5));
+    (pop + opcode) + (exact (bytes "\x10\x02\x0b"))
+  )
+
+let io_body : (u32, bool) -> u32 =
+  | (op, wasi) -> (
+    let base = match wasi with
+      | true -> 9
+      | false -> 0;
+    match op with
+      | 18 -> (
+        let guard = exact (bytes "\x00\x23\x01\x41\x80\x80\x01\x4f\x04\x40\x00\x0b");
+        let input = (octet 16) + (octet base);
+        (guard + input) + (exact (bytes "\x10\x02\x0b"))
+      )
+      | _ -> (
+        let pop = exact (bytes "\x00\x10\x03\x10\x07\x10");
+        let output = octet (base + 1);
+        (pop + output) + (octet 11)
+      )
+  )
+
+// The Halt loop allocates nothing, even at 65,536 records.
+let operation : (u32, u32, bool, bytes) -> u32 =
+  | (op, n, wasi, halt) -> match op with
+    | 0 -> exact halt
+    | 1 -> with_value (bytes "\x00\x41", n, bytes "\x10\x02\x0b")
+    | 2 -> exact (bytes "\x00\x10\x03\x1a\x0b")
+    | 3 -> exact (bytes "\x01\x01\x7f\x10\x03\x22\x00\x10\x02\x20\x00\x10\x02\x0b")
+    | 4 -> (
+      let pop = exact (bytes "\x01\x02\x7f\x10\x03\x21\x00\x10\x03\x21\x01");
+      pop + (exact (bytes "\x20\x00\x10\x02\x20\x01\x10\x02\x0b"))
+    )
+    | _ when op < 12 -> binary_op op
+    | 12 -> with_value (bytes "\x00\x41", n, bytes "\x24\x00\x0b")
+    | 13 -> (
+      let branch = bytes "\x00\x10\x03\x45\x04\x40\x41";
+      with_value (branch, n, bytes "\x24\x00\x0b\x0b")
+    )
+    | 14 -> with_value (bytes "\x00\x23\x00\x10\x04\x41", n, bytes "\x24\x00\x0b")
+    | 15 -> exact (bytes "\x00\x10\x05\x24\x00\x0b")
+    | 16 -> exact (bytes "\x00\x10\x03\x10\x06\x2d\x00\x00\x10\x02\x0b")
+    | 17 -> (
+      let value = exact (bytes "\x01\x01\x7f\x10\x03\x10\x07\x21\x00");
+      value + (exact (bytes "\x10\x03\x10\x06\x20\x00\x3a\x00\x00\x0b"))
+    )
+    | _ -> io_body (op, wasi)
+
+let helpers : (u32, u32, u32) -> u32 =
+  | (i, count, used) -> match i == count with
+    | true -> used
+    | false -> (
+      let (length, width) = unsigned (0, 1, 1);
+      let body = verify (helper i, length);
+      helpers (i + 1, count, (used + width) + body)
+    )
+
+let bodies : (bytes, u32, bool, bytes, u32) -> u32 =
+  | (b, p, wasi, halt, used) -> match p == (size b) with
+    | true -> used
+    | false -> (
+      let (length, width) = unsigned (0, 1, 1);
+      let bytes_read = operation (get (b, p), operand (b, p), wasi, halt);
+      let body = verify (bytes_read, length);
+      bodies (b, p + 5, wasi, halt, (used + width) + body)
+    )
+
+let code : (bytes, u32, bool) -> u32 =
+  | (b, n, wasi) -> (
+    let length = section 10;
+    let shared = helper_count wasi;
+    let count = field (n + shared);
+    let prefix = helpers (0, shared, count);
+    let halt = bytes "\x00\x41\x01\x24\x03\x0b";
+    verify (bodies (b, 4, wasi, halt, prefix), length)
+  )
+
+let finish : bool -> u32 =
+  | wasi -> (
+    let data = match wasi with
+      | false -> 0
+      | true -> (
+        let active = bytes "\x01\x00\x41\x80\x80\xc2\x00\x0b\x08";
+        let iovec = bytes "\x0c\x80\x10\x00\x01\x00\x00\x00";
+        fixed (11, append_bytes (active, iovec))
+      );
+    verify (4294967295, read 0)
+  )
+
+// Call only with independently decoded B0. Each parser consumes a whole
+// section in wire order, including the code vector and the optional data.
+let inspect : (bytes, bool) -> u32 =
+  | (b, wasi) -> (
+    let n = ((size b) - 4) / 5;
+    let magic = exact (bytes "\x00asm\x01\x00\x00\x00");
+    let types = fixed (1, signatures wasi);
+    let bindings = fixed (2, imports wasi);
+    let defined = functions (n, wasi);
+    let dispatch = table n;
+    let memory = fixed (5, pages wasi);
+    let state = fixed (6, globals 0);
+    let visible = fixed (7, exports wasi);
+    let entries = elements (n, wasi);
+    let text = code (b, n, wasi);
+    finish wasi
+  )

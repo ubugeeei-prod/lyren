@@ -1,0 +1,129 @@
+// first + 60 wildcards + last fills the callee. The caller stores its
+// own argument and a 61-word prefix. One more local must fail there.
+let wide := | (extra : bytes) -> (
+  let head = join
+    bytes "let add := | (first "
+    (repeat (bytes "_ ", 60))
+    bytes "last : u32) -> first + last\n";
+  let start = join bytes "let main := | (_ : u32) -> (" extra bytes "let f := add 64 ";
+  let finish = append_bytes (repeat (bytes "0 ", 60), bytes "; write (f 1))");
+  join head start finish
+)
+
+// The byte regions each occupy two words. A shared argument list can
+// fit 30 of them and two scalars, but 31 leave no room for a scalar.
+let regions := | (count : u32) -> (
+  let head = join
+    bytes "let sum := | (buf "
+    (repeat (bytes "_ ", count - 1))
+    bytes ": bytes) (x y : u32) -> (get (buf, 0)) + (x + y)\n";
+  let call = join
+    bytes "let main := | (_ : u32) -> (let f := sum bytes \"A\" "
+    (repeat (bytes "bytes \"\" ", count - 1))
+    bytes "; write (f 1 2))";
+  append_bytes (head, call)
+)
+
+let widths : u32 -> (bytes, action, bytes) =
+  | id -> match id with
+    | 28 -> program (wide bytes "") bytes "A"
+    | 29 -> (wide bytes "let spare := 0; ", reject, bytes "E16@218\n")
+    | 30 -> program (regions 30) bytes "D"
+    | _ -> (regions 31, reject, bytes "E16@90\n")
+
+// Writes A, B and C happen at capture time, before D. Each final
+// argument is evaluated before the body writes its three stored bytes.
+let branches := | (_ : u32) -> (
+  let head = join
+    bytes "let show := | (x y z : u32) -> (\n"
+    bytes "  let a := write x;\n  let b := write y;\n  write z\n)\n"
+    bytes "let main := | (_ : u32) -> (\n";
+  let capture = join
+    bytes "  let start := show (write 65);\n"
+    bytes "  let left := start (write 66);\n"
+    bytes "  let right := start (write 67);\n";
+  let calls_in_order = join
+    bytes "  let mark := write 68;\n  let one := left (write 69);\n"
+    bytes "  let two := right (write 70);\n"
+    bytes "  left 71\n)";
+  join head capture calls_in_order
+)
+
+let unused := | (_ : u32) -> join
+  bytes "let add := | (x y : u32) -> write (x + y)\n"
+  bytes "let main := | (_ : u32) -> (let f := add (read 0);\n"
+  bytes "  let byte := write (read 0); write ((read 0) % 256))"
+
+let mutation := | (_ : u32) -> (
+  let head = join
+    bytes "let at := | (buf : bytes) (i : u32) -> get (buf, i)\n"
+    bytes "let main := | (_ : u32) -> (\n"
+    bytes "  let buf := bytes \"AB\";\n  let f := at buf;\n";
+  join head
+    bytes "  let before := write (f 1);\n  let changed := put (buf, 1, 67);\n"
+    bytes "  let after := write (f 1);\n  write (f 0)\n)"
+)
+
+// At EOF the second argument traps before the third argument or the body.
+let failing := | (_ : u32) -> join
+  bytes "let send := | (x y z : u32) -> write z\n"
+  bytes "let main := | (_ : u32) -> (let f := send (write 65);\n"
+  bytes "  f (write (read 0)) (write 66))"
+
+let tail := | (_ : u32) -> (
+  let head = join
+    bytes "let swap := | (n x y : u32) : u32 ->\n"
+    bytes "  match n == 0 with\n"
+    bytes "    | true -> x\n";
+  join head
+    bytes "    | false -> (let next := swap (n - 1) y; next x)\n"
+    bytes "let main := | (_ : u32) -> write (swap 10001 65 66)"
+)
+
+let effects : u32 -> (bytes, action, bytes) =
+  | id -> match id with
+    | 32 -> program (branches 0) bytes "ABCDEABEFACFABG"
+    | 33 -> run_with (unused 0) bytes "A\x00" bytes "\x00\xff"
+    | 34 -> program (mutation 0) bytes "BCA"
+    | 35 -> (failing 0, execute (bytes "", 1), bytes "A")
+    | 36 -> run_with (failing 0) bytes "C" bytes "ACBB"
+    | _ -> program (tail 0) bytes "B"
+
+// Same width is insufficient. Keep both nominal identities and the
+// grouping and order of fields when the last argument is supplied.
+let wrapped := | (value : bytes) -> (
+  let head = join
+    bytes "let a := new u32\nlet b := new u32\n"
+    bytes "let add := | (a x : a) (a y : a) -> x + y\n"
+    bytes "let main := | (_ : u32) -> (let f := add (a 64); write (f ";
+  join head value bytes "))"
+)
+
+let grouped := | (value : bytes) -> join
+  bytes "let pick := | (x : u32) (ok : bool, y : u32) -> x + y\n"
+  bytes "let main := | (_ : u32) -> (let f := pick 64; write (f "
+  (append_bytes (value, bytes "))"))
+
+let types : u32 -> (bytes, action, bytes) =
+  | id -> match id with
+    | 38 -> program (wrapped bytes "(a 1)") bytes "A"
+    | 39 -> (wrapped bytes "(b 1)", reject, bytes "E11@139\n")
+    | 40 -> (wrapped bytes "1", reject, bytes "E11@135\n")
+    | 41 -> program (grouped bytes "(true, 1)") bytes "A"
+    | 42 -> (grouped bytes "(1, true)", reject, bytes "E11@118\n")
+    | 43 -> (grouped bytes "true 1", reject, bytes "E11@114\n")
+    | 44 -> (grouped bytes "(true, false)", reject, bytes "E11@122\n")
+    | _ -> (grouped bytes "(1, true)", query 1, bytes "E11@118\n")
+
+let case_count := 46
+
+let sample : u32 -> (bytes, action, bytes) =
+  | id -> match true with
+    | _ when id < 5 -> calls id
+    | _ when id < 14 -> prefixes id
+    | _ when id < 23 -> locals id
+    | _ when id < 27 -> entries id
+    | _ when id == 27 -> facts 0
+    | _ when id < 32 -> widths id
+    | _ when id < 38 -> effects id
+    | _ -> types id
