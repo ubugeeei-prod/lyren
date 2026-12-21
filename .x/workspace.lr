@@ -1,0 +1,113 @@
+// Build a private directory of native tools for Linux CLI regression tests.
+// The only inputs outside the checkout are c0, bind and link from this run.
+let under : (u32, bytes) -> u32 =
+  | (dir, leaf) -> join (dir, literal leaf)
+
+let must_run : (u32, u32, u32) -> u32 =
+  | (argv, input, dir) -> (
+    let code = capture_in (argv, input, dir);
+    let err = stream 2;
+    let data = stream 1;
+    match code with
+      | 0 -> data
+      | _ -> (
+        let _ = log (append (argv, lf 0));
+        let _ = log err;
+        let _ = log data;
+        fail "Native workspace command failed.\n"
+      )
+  )
+
+let system_call : (bytes, u32) -> u32 =
+  | (prefix, path) -> must_run (append (literal prefix, path), 0, 0)
+
+let seed_file : u32 -> u32 =
+  | _ -> literal "lyren/bootstrap/b0/mlir/linux0.static"
+
+let install_image : (u32, bytes, u32) -> u32 =
+  | (dir, id, image) -> (
+    let path = under (dir, id);
+    let ir = append (path, literal ".b0");
+    let _ = save (ir, image);
+    let elf = must_run (seed_file 0, ir, 0);
+    save_mode (path, elf, 448)
+  )
+
+let assemble : (u32, bytes, u32) -> u32 =
+  | (dir, id, paths) -> (
+    let unit = under (dir, "unit.lr");
+    let _ = save (unit, system_call ("cat\t", paths));
+    let image = must_run (under (dir, "c0"), unit, 0);
+    install_image (dir, id, image)
+  )
+
+let cli_unit : (u32, bytes, bytes) -> u32 =
+  | (dir, id, path) -> assemble (dir, id, append (literal "lyren/cli/", literal path))
+
+let compile_tools : u32 -> u32 =
+  | dir -> (
+    let base = literal "lyren/bootstrap/c0/core/compiler.lr\t";
+    let backend = literal "lyren/compiler/backends/native/linux_x64.lr\t";
+    let driver = cat (base, backend, literal "lyren/cli/build_entry.lr");
+    let _ = assemble (dir, "build", driver);
+    let _ = assemble (dir, "check", append (base, literal "lyren/compiler/check_entry.lr"));
+    let lib = literal "lyren/compiler/library_entry.lr";
+    let _ = assemble (dir, "library", append (base, lib));
+    let _ = assemble (dir, "types", append (base, literal "lyren/compiler/types.lr"));
+    let _ = assemble (dir, "lint", literal "lyren/tooling/lint.lr");
+    let _ = assemble (dir, "layout", literal "lyren/tooling/layout.lr");
+    let _ = assemble (dir, "suite", literal "lyren/tooling/suite.lr");
+    let runtime = file (literal "lyren/tooling/test_runtime.lr");
+    save (under (dir, "test_runtime"), runtime)
+  )
+
+let workspace_tools : u32 -> u32 =
+  | dir -> (
+    let config = literal "lyren/cli/manifest.lr\tlyren/cli/config.lr\tlyren/cli/";
+    let _ = assemble (dir, "config", append (config, literal "config_entry.lr"));
+    let _ = assemble (dir, "pins", append (config, literal "pins.lr"));
+    let _ = assemble (dir, "tasks", append (config, literal "tasks.lr"));
+    let _ = cli_unit (dir, "interfaces", "interfaces.lr");
+    let _ = cli_unit (dir, "plan", "plan.lr");
+    let _ = cli_unit (dir, "help", "help.lr");
+    let common = literal "lyren/lsp/common.lr\t";
+    let diagnostics = append (common, literal "lyren/cli/diagnostics.lr");
+    let _ = assemble (dir, "diagnostics", diagnostics);
+    let syntax = literal "lyren/compiler/dependent/syntax.lr\t";
+    let render = literal "lyren/compiler/dependent/check.lr\tlyren/lsp/render.lr";
+    assemble (dir, "lsp_render", cat (common, syntax, render))
+  )
+
+let native_driver : (u32, u32) -> u32 =
+  | (work, dir) -> (
+    let base = literal "lyren/compiler/backends/native/";
+    let api = cat (base, literal "process.lr\t", base);
+    let host_src = cat (api, literal "host_process.lr\t", base);
+    let imports = append (host_src, literal "report_process.lr\t");
+    let records = literal "lyren/cli/native/records.lr\tlyren/cli/native/workspace_host.lr\t";
+    let entry = literal "lyren/cli/tests/trace.lr\tlyren/cli/component.lr\t";
+    let modules = literal "lyren/cli/workspace.lr\tlyren/cli/packages.lr\t";
+    let body = literal "lyren/cli/toolchain.lr\tlyren/cli/cli.lr";
+    let paths = cat (imports, records, cat (entry, modules, body));
+    let unit = under (dir, "driver.lr");
+    let _ = save (unit, system_call ("cat\t", paths));
+    let table = under (dir, "driver.lrp");
+    let _ = save (table, must_run (under (work, "bind"), unit, 0));
+    let exe = must_run (under (work, "link"), table, 0);
+    let path = under (dir, "lr");
+    let _ = save_mode (path, exe, 448);
+    path
+  )
+
+let build_tools : u32 -> (u32, u32) =
+  | work -> (
+    let dir = under (work, "workspace-tools");
+    let _ = system_call ("mkdir\t", dir);
+    let _ = save_mode (under (dir, "linux0"), file (seed_file 0), 448);
+    let c0 = file (literal "lyren/bootstrap/c0/core/compiler.b0");
+    let _ = install_image (dir, "c0", c0);
+    let _ = compile_tools dir;
+    let _ = workspace_tools dir;
+    let driver = native_driver (work, dir);
+    (dir, driver)
+  )

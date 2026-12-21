@@ -1,0 +1,252 @@
+// Private Linux workspace driver for controlled fixtures. Keep the
+// directory of trusted tools at word 4. Cache (name, B0, executable)
+// triples after the transfer buffer. Only named siblings can be filters.
+let record_byte : (u32, u32) -> u32 =
+  | (h, i) -> match i < (length h) with
+    | false -> 256
+    | true -> (
+      let fd = data_fd 0;
+      let b = scratch 0;
+      let _ = position_fd (fd, (h + 4) + i);
+      let _ = read_all (fd, b, 12, 1);
+      get (b, 12)
+    )
+
+let parent_dir : u32 -> u32 =
+  | path -> match length path with
+    | 0 -> 0
+    | 1 -> 0
+    | _ -> (
+      let i = leaf_start (buffer path, length path);
+      match i with
+        | 0 -> 0
+        | 1 -> slice (path, 0, 1)
+        | _ -> slice (path, 0, i - 1)
+    )
+
+let sibling_path : u32 -> u32 =
+  | id -> join (load_word (scratch 0, 4), id)
+
+let named_image : (u32, u32) -> u32 =
+  | (id, i) -> (
+    let b = scratch 0;
+    let _ = io_ensure ((i + 11) < (size b), "Too many workspace tools.\n");
+    let prev = load_word (b, i);
+    match true with
+      | _ when prev == 0 -> (
+        let path = sibling_path id;
+        let h = file (append (path, literal ".b0"));
+        let _ = store_word (b, i, id);
+        let _ = store_word (b, i + 4, h);
+        let _ = store_word (b, i + 8, path);
+        h
+      )
+      | _ when same (prev, id) -> load_word (b, i + 4)
+      | _ -> named_image (id, i + 12)
+  )
+
+let image_path : (u32, u32) -> u32 =
+  | (h, i) -> (
+    let b = scratch 0;
+    match true with
+      | _ when i == (size b) -> 0
+      | _ when (load_word (b, i)) == 0 -> 0
+      | _ when (load_word (b, i + 4)) == h -> load_word (b, i + 8)
+      | _ -> image_path (h, i + 12)
+  )
+
+// A filter receives exactly the supplied input. The child inherits no
+// environment and has no live store fd after exec. Stderr stays separate.
+let exec_filter : (bytes, u32, u32) -> u32 =
+  | (args, src, dst) -> (
+    let _ = io_result (host_dup (src, 0));
+    let _ = io_result (host_dup (dst, 1));
+    let _ = host_exec args;
+    process_exit 127
+  )
+
+let input_fd : u32 -> u32 =
+  | h -> (
+    let fd = io_result (host_memfd "input\x00");
+    let _ = emit_data (fd, h);
+    let _ = position_fd (fd, 0);
+    fd
+  )
+
+let filter_result : (bytes, u32) -> u32 =
+  | (args, h) -> (
+    let src = input_fd h;
+    let dst = io_result (host_memfd "output\x00");
+    let pid = io_result (host_fork 0);
+    match pid with
+      | 0 -> exec_filter (args, src, dst)
+      | _ -> (
+        let _ = io_result (host_close src);
+        let status = io_result (host_wait pid);
+        let data = read_fd dst;
+        match status with
+          | 0 -> data
+          | _ -> 2147483648 + data
+      )
+  )
+
+let require_filter : (bytes, u32) -> u32 =
+  | (args, h) -> (
+    let result = filter_result (args, h);
+    match result < 2147483648 with
+      | true -> result
+      | false -> (
+        let _ = log (result - 2147483648);
+        io_fail "Workspace filter failed.\n"
+      )
+  )
+
+// Directly lower generated B0 into an anonymous executable. No user file
+// is opened as a running program and no executable persists after close.
+let run_image : (u32, u32) -> u32 =
+  | (h, input) -> match image_path (h, 32784) with
+    | 0 -> (
+      let seed = sibling_path (literal "linux0");
+      let elf = require_filter (buffer seed, h);
+      let fd = input_fd elf;
+      let path = append (literal "/proc/self/fd/", digits fd);
+      let result = filter_result (buffer path, input);
+      let _ = io_result (host_close fd);
+      result
+    )
+    | _ -> (
+      let path = image_path (h, 32784);
+      let _ = trace_tool path;
+      filter_result (buffer path, input)
+    )
+
+let ingest_pipe : (u32, u32) -> u32 =
+  | (fd, n) -> (
+    let b = scratch 0;
+    let k = io_result (host_read (0, 16, 32768, b));
+    match k with
+      | 0 -> read_fd fd
+      | _ -> (
+        let _ = write_all (fd, b, 16, k);
+        ingest_pipe (fd, io_result (n + k))
+      )
+  )
+
+let ensure_parent : u32 -> u32 =
+  | path -> (
+    let dir = parent_dir path;
+    match dir with
+      | 0 -> 0
+      | _ -> (
+        let cmd = literal "/bin/mkdir\x00-p\x00--\x00";
+        require_filter (buffer (append (cmd, dir)), 0)
+      )
+  )
+
+let publish_file : (u32, u32, u32) -> u32 =
+  | (path, h, mode) -> (
+    let _ = ensure_parent path;
+    save_mode (path, h, mode)
+  )
+
+let save : (u32, u32) -> u32 =
+  | (path, h) -> publish_file (path, h, 384)
+
+let current_path : u32 -> u32 =
+  | _ -> (
+    let path = require_filter ("/bin/pwd\x00-P\x00", 0);
+    slice (path, 0, (length path) - 1)
+  )
+
+// Use the existing package-lock polynomials over successive 32 KiB
+// windows. Cache records additionally include all three field lengths.
+let stamp_chunk : (bytes, u32, u32, u32, u32) -> (u32, u32) =
+  | (buf, i, end, a, b) -> match i == end with
+    | true -> (a, b)
+    | false -> (
+      let x = get (buf, i);
+      stamp_chunk (buf, i + 1, end, (a * 257) + x, (b * 65599) + x)
+    )
+
+let stamp_window : (u32, u32, u32) -> (u32, u32) =
+  | (n, a, b) -> match n with
+    | 0 -> (a, b)
+    | _ -> (
+      let buf = scratch 0;
+      let k = chunk (n, 32768);
+      let _ = read_all (data_fd 0, buf, 16, k);
+      let (x, y) = stamp_chunk (buf, 16, 16 + k, a, b);
+      stamp_window (n - k, x, y)
+    )
+
+let stamp_data : u32 -> u32 =
+  | src -> (
+    let (a, b) = stamp_window (length src, 1, 1);
+    cat (digits a, literal ".", digits b)
+  )
+
+let hash_field : (u32, (u32, u32)) -> (u32, u32) =
+  | (h, (a, b)) -> (
+    let n = length h;
+    stamp_window (n, (a * 257) + n, (b * 65599) + n)
+  )
+
+let hex_word : (bytes, u32, u32, u32) -> u32 =
+  | (b, i, end, n) -> match i == end with
+    | true -> 0
+    | false -> (
+      let x = n % 16;
+      let digit = match x < 10 with
+        | true  -> x + 48
+        | false -> x + 87;
+      let _ = put (b, i - 1, digit);
+      hex_word (b, i - 1, end, n / 16)
+    )
+
+let cache_key : (u32, u32, u32) -> u32 =
+  | (x, y, z) -> (
+    let first = hash_field (x, (1, 1));
+    let (a, b) = hash_field (z, hash_field (y, first));
+    let buf = alloc 16;
+    let _ = hex_word (buf, 8, 0, a);
+    let _ = hex_word (buf, 16, 8, b);
+    literal buf
+  )
+
+let cache_file : (u32, u32, u32) -> u32 =
+  | (dir, rel, h) -> match h with
+    | 0 -> optional (join (dir, rel))
+    | _ -> save (join (dir, rel), h)
+
+// This stage has no external tool store. Unsupported effects fail closed.
+let exchange : (u32, u32, u32, u32) -> u32 =
+  | (op, a, b, c) -> match op with
+    | 6  -> run_image (a, b)
+    | 8  -> publish_file (a, b, 448)
+    | 9  -> current_path 0
+    | 10 -> parent_dir a
+    | 14 -> cache_key (a, b, c)
+    | 17 -> match is (a, "test_runtime") with
+      | true  -> file (sibling_path a)
+      | false -> named_image (a, 32784)
+    | 18 -> ingest_pipe (io_result (host_memfd "stdin\x00"), 0)
+    | 21 -> 0
+    | 22 -> record_byte (a, b)
+    | 25 -> process_exit 1
+    | 26 -> 0
+    | 32 -> io_ensure (same (b, arg 0), "External tool bindings are unavailable.\n")
+    | 33 -> arg 0
+    | 34 -> literal "linux-x86_64"
+    | 36 -> filter_result (buffer b, 0)
+    | 39 -> cache_file (a, b, c)
+    | 42 -> 0
+    | _ -> io_fail "Unsupported workspace operation.\n"
+
+let main : u32 -> u32 =
+  | _ -> (
+    let _ = initialize_driver 384;
+    let path = arg 0;
+    let _ = io_ensure ((record_byte (path, 0)) == 47, "Use an absolute driver path.\n");
+    let _ = store_word (scratch 0, 4, parent_dir path);
+    cli_main 0
+  )
