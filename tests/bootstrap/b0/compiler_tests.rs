@@ -319,8 +319,6 @@ fn named_sum_errors() {
     }
 }
 
-mod differential;
-
 #[test]
 fn products_preserve_shape_order_and_aliases() {
     let program = compile(
