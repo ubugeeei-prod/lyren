@@ -71,20 +71,34 @@ line breaks between tags and omission of empty article classes. It also
 checks deterministic output and late malformed input. The introductory
 material and interactive labs remain in the full book.
 
+## Browser module checks
+
+Use the trusted [wasm1 backend](../../compiler/backends/wasm/) for every
+interactive page. The [packager](module.lr) checks up to 262,144 bytes
+before writing any HTML. It expects the backend's section order, type
+signatures, `env.read` and `env.write` imports, fixed 17-page memory,
+globals and sole `run` export. It checks the dispatch table against the
+function count and requires a complete code vector with no trailing data.
+A WASI command, truncated module or different layout fails the build.
+
+These checks cover the interface and framing. The engine still validates
+instructions. Use the right handler for the page. The binary interface
+alone cannot distinguish the search protocol from the queue protocol.
+
 ## Optional offline title search
 
 Build the [search handler](../../std/web/search_target.md) as Wasm.
-Use only the module you built. The packager checks its size and header,
-then the browser validates the module at startup.
+Run the [template expander](../../compiler/macros/) on `reader/control.lr`
+alone. This keeps the control library within the 32,768-byte expansion
+limit even when the full reader grows.
 
 Build another native reader from the following sources in order.
 
-1. `reader/control.lr`
+1. The expanded control library
 2. The four document library files and the first three reader files above
 3. `module.lr`, `connection.lr` and `reader/search.lr`
 
-Run the document source filter, then the
-[template expander](../../compiler/macros/) before compiling with C0.
+Run the document source filter before compiling the whole unit with C0.
 The template inserts a numeric input limit. The renderer generates
 the Japanese label, status area and 269 ordinary links from the same
 records as the static pages.
@@ -132,14 +146,16 @@ as Wasm. The native packager uses the same queue model to print a
 complete initial trace. It leaves the controls disabled until the first
 Wasm invocation succeeds.
 
-Concatenate these sources in order.
+Combine [status.lr](../../../docs/examples/queue/status.lr) followed by
+`queue/control.lr`. Expand this pair as a single library. Concatenate
+these sources in order.
 
-1. `queue/control.lr` and [status.lr](../../../docs/examples/queue/status.lr)
+1. The expanded queue controls
 2. The four document library files and `lyren/std/doc/buffer.lr`
 3. `model.lr`, `input.lr` and `trace.lr` from `docs/examples/queue/`
 4. `module.lr`, `connection.lr`, `queue/connect.lr` and `queue/render.lr`
 
-Apply the document filter and template expander, then compile with C0
+Apply the document filter, then compile the whole unit with C0
 and link natively. Send the trusted event module alone on stdin (up to
 262,144 bytes). Save stdout as `queue.html` only on success. Put it next
 to the original draft to follow the 設計草案へ link.
