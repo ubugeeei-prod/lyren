@@ -1,0 +1,52 @@
+// Resolve the native imports while C0 still has types and symbols. Tokens
+// are dead after analyze. Use their space to look up each name as in lib.
+let import_symbol : (bytes, bytes, u32, u32) -> u32 =
+  | (b, name, i, start) -> match i == (size name) with
+    | true -> (
+      let stop = put (b, start + i, 0);
+      identifier (b, start, start, 1)
+    )
+    | false -> (
+      let x = put (b, start + i, get (name, i));
+      import_symbol (b, name, i + 1, start)
+    )
+
+let bind_import : (bytes, bytes, u32, bytes, u32, u32) -> u32 =
+  | (b, roots, slot, name, input, result) -> (
+    let id = import_symbol (b, name, 0, 69536);
+    let start = word (b, id + 16);
+    match true with
+      | _ when start < (word (b, 65604)) -> reject (26, slot)
+      | _ when (word (b, id + 8)) == input -> match (word (b, id + 12)) == result with
+        | true -> save (roots, slot * 4, start)
+        | false -> reject (11, word (b, id))
+      | _ -> reject (11, word (b, id))
+  )
+
+// Prefix a normal executable image with the relocated import indices.
+// Root zero is main and already has a call in the C0 runtime.
+let main : u32 -> u32 =
+  | _ -> (
+    let b = alloc 900000;
+    let count = analyze (b, true);
+    let roots = alloc 24;
+    let entry = save (roots, 0, word (b, (entry_point b) + 16));
+    let args = bind_import (b, roots, 1, bytes "argc", 1, 1);
+    let test = bind_import (b, roots, 2, bytes "arg_is", pair (b, 1, 2), 3);
+    let open = bind_import (b, roots, 3, bytes "open_arg", 1, 1);
+    let dest = bind_import (b, roots, 4, bytes "select_output", 1, 1);
+    let stop = bind_import (b, roots, 5, bytes "process_exit", 1, 1);
+    let n = shake (b, count, roots, 6);
+    let tag = flush (bytes "LRP1", 0, 4);
+    let table = import_table (b, roots, 4);
+    flush (b, 509996, 510000 + (5 * n))
+  )
+
+let import_table : (bytes, bytes, u32) -> u32 =
+  | (b, roots, i) -> match i == (size roots) with
+    | true -> 0
+    | false -> (
+      let from = 4 * (word (roots, i));
+      let row = flush (b, from, from + 4);
+      import_table (b, roots, i + 4)
+    )

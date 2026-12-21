@@ -36,7 +36,9 @@ On Linux x86-64, [rebuild the C0 image](lyren/bootstrap/c0/core/) with
 the shipped seed or follow the [native handoff](lyren/bootstrap/aot/#bootstrap-without-the-harness)
 to build standalone `lyrenc` and `lyren-check`. Both routes work without
 Rust or LLVM. The [compiler package](lyren/compiler/) contains the other
-entry points, optimizations and backends.
+entry points, optimizations and backends. The [standalone Lyren driver](lyren/cli/native.md)
+builds from the same seed and supports `lr check FILE` and
+`lr build FILE > ELF` on Linux x86-64 without Rust.
 
 The [workspace CLI](lyren/cli/#run-lr) still uses a Rust adapter to run
 embedded B0 tools and access files and processes.

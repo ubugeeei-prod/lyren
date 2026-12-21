@@ -147,6 +147,12 @@ as tab-separated name, action and arguments. Empty arguments are significant.
 
 ## Run lr
 
+For single-file `lr check FILE` and `lr build FILE > ELF` on Linux x86-64,
+follow the [standalone Lyren driver build and replay](native.md). It
+starts from the MLIR seed and needs no Rust toolchain.
+
+### Packed workspace driver
+
 From the repository root, build the [Rust adapter](lr.rs) with Rust 2021.
 It uses the [B0 VM](../compiler/b0/machine.rs) to run the checked-in
 C0 compiler and prepare the [tool archive](#embedded-tool-archive).

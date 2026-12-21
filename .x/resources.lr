@@ -204,6 +204,9 @@ let resources : u32 -> u32 =
 
 let native : u32 -> u32 =
   | tmp -> (
+    let replayed = match is (command (bytes "uname\t-s"), bytes "Linux\n") with
+      | true -> standalone tmp
+      | false -> 0;
     let exe = join (tmp, literal (bytes "lr-compare"));
     let build = literal (bytes "rustc\t--edition=2021\t--test\t-O\t.x/bench/compare.rs\t-o\t");
     let compile = run (append (build, exe), 0);
@@ -429,4 +432,109 @@ let replay :=
       | true -> replay_again (tmp, original)
       | false -> 0;
     cleanup tmp
+  )
+
+// Compile the single-file CLI from the MLIR seed. All tools after the
+// first two calls are standalone ELF files. None can look up a compiler.
+let stage_file :=
+  | (dir : u32, leaf : bytes, contents : u32) -> (
+    let path := join (dir, literal leaf);
+    let saved := save (path, contents);
+    path
+  )
+
+let stage_exe :=
+  | (dir : u32, leaf : bytes, image : u32) -> (
+    let path := join (dir, literal leaf);
+    let saved := host (8, path, image, 1);
+    cat (literal (bytes "env\t-i\tPATH=\t"), path, 0)
+  )
+
+let stage_image :=
+  | (seed : u32, image : u32, input : u32) -> (
+    let argv := cat (seed, literal (bytes "\t"), image);
+    run (append (argv, literal (bytes "\t5000000000")), input)
+  )
+
+let native_source :=
+  | (path : bytes) -> file (join (literal (bytes "lyren/compiler/backends/native"), literal path))
+
+let stage_driver :=
+  | (dir : u32, c0 : u32, lower : u32, core : u32, backend : u32) -> (
+    let bind_src := append (core, native_source (bytes "process_entry.lr"));
+    let link_src := append (backend, native_source (bytes "linux_process.lr"));
+    let bind_file := stage_file (dir, bytes "bind.lr", bind_src);
+    let link_file := stage_file (dir, bytes "link.lr", link_src);
+    let bind_ir := stage_file (dir, bytes "bind.b0", run (c0, bind_file));
+    let link_ir := stage_file (dir, bytes "link.b0", run (c0, link_file));
+    let bind_elf := run (lower, bind_ir);
+    let link_elf := run (lower, link_ir);
+    let bind := stage_exe (dir, bytes "bind", bind_elf);
+    let link := stage_exe (dir, bytes "link", link_elf);
+    let imports := native_source (bytes "process.lr");
+    let cli := file (literal (bytes "lyren/cli/native.lr"));
+    let src := append (cat (core, backend, imports), cli);
+    let unit := stage_file (dir, bytes "single file.lr", src);
+    let table := stage_file (dir, bytes "lr.link", run (bind, unit));
+    let exe := run (link, table);
+    let lr := stage_exe (dir, bytes "lr", exe);
+    let build := append (lr, literal (bytes "\tbuild\t"));
+    let new_bind := run (append (build, bind_file), 0);
+    let new_link := run (append (build, link_file), 0);
+    let same_bind := ensure (same (bind_elf, new_bind), bytes "Native binder changed.\n");
+    let same_link := ensure (same (link_elf, new_link), bytes "Native linker changed.\n");
+    let shown := out (cat (literal (bytes "Native lr bytes: "), digits (length exe), lf 0));
+    lr
+  )
+
+let stage_failure :=
+  | (args : u32, status : u32, expected : bytes) -> (
+    let actual := capture (args, 0);
+    let data := stream 1;
+    let error := stream 2;
+    let code := ensure (status == actual, bytes "Unexpected native lr exit status.\n");
+    let empty := ensure ((length data) == 0, bytes "Invalid input produced output.\n");
+    ensure (is (error, expected), bytes "Unexpected native lr diagnostic.\n")
+  )
+
+let stage_smoke :=
+  | (dir : u32, lr : u32) -> (
+    let check := append (lr, literal (bytes "\tcheck\t"));
+    let build := append (lr, literal (bytes "\tbuild\t"));
+    let src := file (literal (bytes "lyren/compiler/examples/example.lr"));
+    let sample := stage_file (dir, bytes "example test.lr", src);
+    let result := run (append (check, sample), sample);
+    let silent := ensure ((length result) == 0, bytes "Check executed the example.\n");
+    let exe := stage_exe (dir, bytes "example", run (append (build, sample), 0));
+    let output := run (exe, 0);
+    let passed := ensure (is (output, bytes "A\n"), bytes "Invalid native lr example.\n");
+    let bad := literal (bytes "let main : u32 -> u32 = | _ -> false");
+    let invalid := stage_file (dir, bytes "bad.lr", bad);
+    let checked := stage_failure (append (check, invalid), 1, bytes "E11@36\n");
+    let compiled := stage_failure (append (build, invalid), 1, bytes "E11@36\n");
+    let missing := join (dir, literal (bytes "missing.lr"));
+    let failed := stage_failure (append (check, missing), 3, bytes "lr: cannot open input, errno 2\n");
+    stage_failure (append (lr, literal (bytes "\tbuild")), 2, bytes "usage: lr check FILE | lr build FILE > ELF\n")
+  )
+
+let standalone :=
+  | (tmp : u32) : u32 -> (
+    let dir := join (tmp, literal (bytes "native-lr"));
+    let fresh := run (append (literal (bytes "mkdir\t"), dir), 0);
+    let seed := literal (bytes "lyren/bootstrap/b0/b0-linux-x86_64");
+    let image := literal (bytes "lyren/bootstrap/c0/core/compiler.b0");
+    let core := file (literal (bytes "lyren/bootstrap/c0/core/compiler.lr"));
+    let entry := file (literal (bytes "lyren/bootstrap/c0/core/b0_entry.lr"));
+    let backend := native_source (bytes "linux_x64.lr");
+    let src := append (backend, native_source (bytes "lower_entry.lr"));
+    let unit := stage_file (dir, bytes "lower.lr", src);
+    let ir := stage_file (dir, bytes "lower.b0", stage_image (seed, image, unit));
+    let lower := stage_exe (dir, bytes "lower", stage_image (seed, ir, ir));
+    let c0 := stage_exe (dir, bytes "c0", run (lower, image));
+    let self := stage_file (dir, bytes "c0.lr", append (core, entry));
+    let rebuilt := run (c0, self);
+    let fixed := ensure (same (file image, rebuilt), bytes "C0 image changed.\n");
+    let verified := ensure (same (file ir, run (c0, unit)), bytes "Backend image changed.\n");
+    let lr := stage_driver (dir, c0, lower, core, backend);
+    stage_smoke (dir, lr)
   )
