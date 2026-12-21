@@ -93,7 +93,7 @@ fn build(dir: &Path, name: &'static str) -> Probe {
                     "--edition=2021",
                     "-O",
                     "-Cstrip=symbols",
-                    ".x/bench/mix.rs",
+                    "tests/bench/mix.rs",
                     "-o",
                 ])
                 .arg(&exe)
@@ -103,7 +103,7 @@ fn build(dir: &Path, name: &'static str) -> Probe {
                 .env("GOPROXY", "off")
                 .args(["build", "-trimpath", "-ldflags=-s -w", "-o"])
                 .arg(&exe)
-                .arg(".x/bench/mix.go")
+                .arg("tests/bench/mix.go")
                 .status(),
             "zig" => Command::new("zig")
                 .args([
@@ -112,7 +112,7 @@ fn build(dir: &Path, name: &'static str) -> Probe {
                     "ReleaseFast",
                     "-fstrip",
                     "-lc",
-                    ".x/bench/mix.zig",
+                    "tests/bench/mix.zig",
                 ])
                 .arg(format!("-femit-bin={}", exe.display()))
                 .status(),
