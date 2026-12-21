@@ -1,0 +1,40 @@
+# Lyren
+
+**Extremely early development · pre-alpha.** Lyren is a language design and a set of research prototypes. There is no working Lyren compiler, proof kernel, or stable language release yet. Syntax, semantics, file formats, and APIs can change without notice.
+
+Lyren aims to bring low-latency systems programming, functional programming, and machine-checked proofs into one language. A parser should be able to borrow a buffer, express why a read is in bounds, and compile to a tight loop without requiring a tracing garbage collector.
+
+## Why Lyren?
+
+- **Shorter builds on a smaller disk.** Large Rust projects motivated the project. We want to measure both the time saved by reusing work and the storage cost of keeping it.
+- **One implementation to run and reason about.** We want ownership, pattern matching, dependent types, and proofs to work on the same definitions.
+- **A toolchain built for editing.** The compiler, formatter, and editor should share versioned queries and retain incomplete input, including comments and malformed syntax.
+- **Sustainable AI-assisted development.** Every change should be reviewable against an explicit rule, a reproducible input, and an observable result. We aim for complete coverage within stated bounds. Unchecked behavior must remain visible.
+
+## What works today
+
+| Component | Current scope |
+| --- | --- |
+| [Plectra](src/ir/) | Standalone, single-block i32 IR, verifier, incremental function cache, and WebAssembly emitter |
+| [Document model](src/tooling/) | Versioned edits, recovery, and conservative formatting for a line-oriented subset |
+| [Language rules](spec/index.json) | 269 draft rules linked to examples, with [two](spec/core.lr) [fragments](spec/contracts.lr) of a formal specification in Lyren |
+| [Test corpus](tests/) | 1,386 inputs, a partial reference adapter, and separate build and compatibility models |
+
+## Run the checks
+
+Use Node.js 24, Python 3.10 or later, and a POSIX shell. No third-party packages are required.
+
+```sh
+sh tools/check.sh
+sh tools/replay.sh
+```
+
+The second command repeats the checks in a different working directory with a different time zone and Python hash seed. It compares the logs. These checks exercise the prototypes and validate the corpus. Passing them does not establish language conformance or prove the theorems.
+
+## Read the design
+
+- [Architecture and implementation plan](docs/design.md)
+- [Language design book, Japanese edition, draft 0.15](docs/book/language-design.pdf) · [Interactive HTML](docs/book/language-design.html) — download the HTML and open it locally.
+- [Bootstrap plan](src/bootstrap/) · [Compiler boundaries](src/compiler/) · [Test protocol](tests/)
+
+The name Lyren (リレン) combines *lyre* with the end of *seven*. Its seven starting points were Rust, OCaml, Lean, Cubical Agda, Haskell, MoonBit, and Go. Lyren source files use `.lr`.
