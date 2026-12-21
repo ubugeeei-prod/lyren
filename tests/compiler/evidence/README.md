@@ -39,6 +39,7 @@ and `facts.lr` in that order. The pass adds `specialize.lr`.
 | stage | pass, `specialize_main.lr` |
 | function | pass, `tests/dependent/specialize/function_entry.lr` |
 | rejection | pass, `tests/compiler/evidence/rejection.lr` |
+| cli | `dialect.lr`, pass, `executable.lr` |
 | render | editor prefix, core, `lyren/lsp/render.lr` |
 
 The editor prefix joins `lyren/lsp/common.lr`,
@@ -52,10 +53,11 @@ the expected decimal exit status, LF and all expected stdout bytes.
 
 Observations 0–8 are checker, scalar stage, auto check, forced check, types,
 hover, diagnostics, function stage and execution or silent rejection.
-The CLI and editor checks use the real renderer without transport or a
-packaged CLI. They cover explicit arguments, inferred results and ordinary
-proof terms. Ownership, implicit insertion and tactics remain outside this
-checker. Supplied operations must be pure.
+Observations 2–4 invoke the CLI filter. The next two invoke the editor
+renderer. Both run without transport or a packaged driver. They cover
+explicit arguments, inferred results and ordinary proof terms. Ownership,
+implicit insertion and tactics remain outside this checker. Supplied
+operations must be pure.
 
 ## Rechecking closed evidence
 

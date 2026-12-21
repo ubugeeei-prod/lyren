@@ -40,6 +40,17 @@ in [dialect.lr](dialect.lr), `response.lr`, the checker and `render.lr`.
 Its overload test uses `common.lr`, `dialect.lr`, the checker and
 `overload_tests.lr`.
 
+The packaged [CLI entry](executable.lr) links `dialect.lr`, the checker
+sources above and `specialize.lr`. It reads a single request byte followed
+by raw source. A selects the grammar automatically, D forces dependent
+checking and T requests checked occurrences. An LF requests executable
+specialization. For workspace builds the first file separator supplies
+that LF, so the first source byte is at offset zero.
+
+S delegates the original source to S0 before checking. Successful checks
+return D, followed by TSV for T. Successful specialization returns an S0
+program. A dependent error ends the request without a success marker.
+
 The checker accepts a source fragment without an entry point. It checks all
 declarations in order and never runs the input. Success is silent. On the
 first error the standalone entry writes `E<code>@<offset>\n` and calls
