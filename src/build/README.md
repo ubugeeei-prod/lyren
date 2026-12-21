@@ -312,3 +312,24 @@ let validate_wasm : task = (
   argv = ["wasm-tools", "validate"],
 )
 ~~~
+## CLI diagnostics
+
+Run `lr help check` or `lr check --help` for command usage.
+By default a source diagnostic includes a path, a one-based line and
+byte column, a code, a source excerpt, a caret and a suggested fix.
+Use `lr --ai check FILE` or `lr --ai lint FILE` for one JSON object per
+diagnostic on stderr. The exit status records failure in both modes.
+Program bytes, formatted source, task plans and help stay on stdout.
+
+Located records carry severity, code, path, line, column, offset, message,
+snippet, snippetColumn and hint. The byte offset is zero-based. Excerpts
+show up to 144 bytes and use a question mark for non-ASCII input.
+For E19 the caret points at the unresolved identifier, even when the
+compiler reports the next token. Lint displays up to 200 findings per file
+and reports truncation. Workspace build positions refer to the concatenated
+target source. Type errors in generated test code refer to the expanded
+suite. Host failures without a source location carry the CLI code.
+
+The renderer combines lsp/common.lr and diagnostics.lr with a newline.
+It reads H or J followed by path, source and diagnostic packets. Each
+packet begins with its byte count as a little-endian u32.

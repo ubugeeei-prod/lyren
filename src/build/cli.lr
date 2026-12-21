@@ -40,18 +40,11 @@ let report_build : (u32, u32, bool) -> u32 =
       )
   )
 
-let diagnostic : (u32, u32) -> u32 =
-  | (path, detail) -> (
-    let title = log path;
-    let gap = note (bytes "\n");
-    log detail
-  )
-
 let lint_args : (u32, u32) -> u32 =
   | (i, errors) -> (
     let path = option i;
     match path with
-      | 0 -> ensure (errors == 0, bytes "Lint failed.\n")
+      | 0 -> lint_status errors
       | _ -> lint_args (i + 1, errors + (lint_one path))
   )
 
@@ -107,7 +100,7 @@ let task_note : u32 -> u32 =
 let tasks : (u32, u32, u32, u32, bool) -> u32 =
   | (dir, source, graph, id, dry) -> (
     let request = cat (id, lf 0, source);
-    let plan = execute (bytes "tasks", request);
+    let plan = invoke (bytes "tasks", request, config_path dir, source);
     let b = buffer plan;
     let valid = steps (b, plan, 0, dir, graph, true);
     match dry with
@@ -117,7 +110,10 @@ let tasks : (u32, u32, u32, u32, bool) -> u32 =
 
 let scaffold : (u32, u32) -> u32 =
   | (id, new) -> (
-    let data = execute (bytes "scaffold", append (id, lf 0));
+    let reply = exchange (6, tool (bytes "scaffold"), append (id, lf 0), 0);
+    let data = match reply < 2147483648 with
+      | true -> reply
+      | false -> fail (bytes "Start the project name with a lowercase letter and use lowercase letters, digits, underscores or hyphens.");
     let dir = match new with
       | 1 -> join (cwd 0, id)
       | _ -> cwd 0;
@@ -128,12 +124,12 @@ let scaffold : (u32, u32) -> u32 =
 let help : u32 -> u32 =
   | _ -> match ai 0 with
     | true -> out (literal (bytes "{\"lr\":[\"new\",\"init\",\"check\",\"lint\",\"fmt\",\"build\",\"test\",\"run\",\"tasks\",\"pkg\",\"exec\",\"lsp\"]}\n"))
-    | false -> out (literal (bytes "Lyren   /   lr [--ai] <command>\n\nStart\n  new NAME        Create a project in a new directory\n  init [NAME]     Add a project here without replacing files\n\nDevelop\n  check FILE      Check a source or .config.lr\n  fmt FILE        Print formatted source\n  lint [FILES]    Show style warnings with line and column\n  test FILE       Run an env.test suite\n  exec FILE       Run Lyren with standard input\n  lsp             Serve editor requests over stdio\n\nWorkspace\n  pkg ACTION      List, lock or verify local packages (list, lock, verify)\n  --frozen        Require lyren.lock on build, run, test or pkg\n  tasks           List declared tasks\n  run NAME        Run dependencies first. Use --dry-run to inspect\n  build LABEL     Build //package:target with --profile NAME\n\nTry   lr run check --dry-run\n"))
+    | false -> out (literal (bytes "Lyren   /   lr [--ai] <command>\n\nStart\n  new NAME        Create a project in a new directory\n  init [NAME]     Add a project here without replacing files\n\nDevelop\n  check FILE      Check a source or .config.lr\n  fmt FILE        Print formatted source\n  lint [FILES]    Show style warnings with line and column\n  test FILE       Run an env.test suite\n  exec FILE       Run Lyren with standard input\n  lsp             Serve editor requests over stdio\n\nWorkspace\n  pkg ACTION      List, lock or verify local packages (list, lock, verify)\n  --frozen        Require lyren.lock on build, run, test or pkg\n  tasks           List declared tasks\n  run NAME        Run dependencies first. Use --dry-run to inspect\n  build LABEL     Build //package:target with --profile NAME\n\nHelp  lr help COMMAND\n      lr --ai COMMAND writes JSON Lines diagnostics to stderr\n\nTry   lr run check --dry-run\n"))
 
 let check_source : u32 -> u32 =
   | path -> match is (basename path, bytes ".config.lr") with
-    | true -> execute (bytes "config", file path)
-    | false -> execute (bytes "check", file path)
+    | true -> analyze (bytes "config", path, file path)
+    | false -> analyze (bytes "check", path, file path)
 
 let workspace : (u32, u32, u32) -> u32 =
   | (cmd, target, first) -> (
@@ -165,7 +161,7 @@ let workspace : (u32, u32, u32) -> u32 =
         let valid = ensure (flag == 0, bytes "Expected only --frozen after pkg action.\n");
         packages (dir, graph, target, frozen)
       )
-      | _ when is (cmd, bytes "tasks") -> out (execute (bytes "tasks", append (lf 0, source)))
+      | _ when is (cmd, bytes "tasks") -> out (invoke (bytes "tasks", append (lf 0, source), config_path dir, source))
       | _ when is (cmd, bytes "run") -> (
         let dry = is (flag, bytes "--dry-run");
         let valid = match flag with
@@ -195,33 +191,85 @@ let profile_arg : (u32, u32) -> u32 =
     name (option index)
   )
 
+let usage : (bytes, bytes) -> u32 =
+  | (syntax, summary) -> (
+    let text = literal syntax;
+    let detail = literal summary;
+    match ai 0 with
+      | true -> (
+        let head = out (literal (bytes "{\"usage\":\"lr "));
+        let title = out text;
+        let gap = out (literal (bytes "\",\"description\":\""));
+        let message = out detail;
+        out (literal (bytes "\"}\n"))
+      )
+      | false -> (
+        let title = out (cat (literal (bytes "Usage: lr "), text, lf 0));
+        out (append (detail, lf 0))
+      )
+  )
+
+let command_help : u32 -> u32 =
+  | cmd -> match true with
+    | _ when cmd == 0 -> help 0
+    | _ when is (cmd, bytes "check") -> usage (bytes "check FILE", bytes "Validate declarations or .config.lr without running them.")
+    | _ when is (cmd, bytes "exec") -> usage (bytes "exec FILE", bytes "Compile and run main with stdin. Program output goes to stdout.")
+    | _ when is (cmd, bytes "fmt") -> usage (bytes "fmt FILE", bytes "Write the formatted source to stdout without changing the file.")
+    | _ when is (cmd, bytes "lint") -> usage (bytes "lint [FILES...]", bytes "Report style warnings on stderr. Omit files to lint the workspace.")
+    | _ when is (cmd, bytes "test") -> usage (bytes "test FILE|LABEL", bytes "Run an env.test suite or a workspace test binary.")
+    | _ when is (cmd, bytes "lsp") -> usage (bytes "lsp", bytes "Serve JSON-RPC over stdin and stdout.")
+    | _ when is (cmd, bytes "new") -> usage (bytes "new NAME", bytes "Create a project in a new directory.")
+    | _ when is (cmd, bytes "init") -> usage (bytes "init [NAME]", bytes "Create a project here without replacing existing files.")
+    | _ when is (cmd, bytes "pkg") -> usage (bytes "pkg list|lock|verify [--frozen]", bytes "Inspect local packages and check their lockfile.")
+    | _ when is (cmd, bytes "tasks") -> usage (bytes "tasks", bytes "List the tasks declared in .config.lr.")
+    | _ when is (cmd, bytes "run") -> usage (bytes "run NAME [--dry-run]", bytes "Run dependencies first. Use --dry-run to inspect the plan.")
+    | _ when is (cmd, bytes "build") -> usage (bytes "build LABEL [--profile NAME]", bytes "Build //package:target using the selected workspace profile.")
+    | _ -> fail (bytes "Unknown command. Try lr --help.")
+
+let validate : (u32, u32) -> u32 =
+  | (cmd, path) -> match true with
+    | _ when is (cmd, bytes "lint") -> path
+    | _ when is (cmd, bytes "init") -> path
+    | _ when is (cmd, bytes "tasks") -> path
+    | _ when is (cmd, bytes "lsp") -> path
+    | _ when path == 0 -> fail (bytes "Missing argument or unknown command. Try lr help COMMAND.")
+    | _ -> path
+
+let usage_request : u32 -> bool =
+  | h -> match is (h, bytes "--help") with
+    | true -> true
+    | false -> is (h, bytes "-h")
+
 let main : u32 -> u32 =
   | _ -> (
     let cmd = option 1;
     let path = option 2;
     match true with
       | _ when cmd == 0 -> help 0
-      | _ when is (cmd, bytes "help") -> help 0
-      | _ when is (cmd, bytes "--help") -> help 0
-      | _ when is (cmd, bytes "-h") -> help 0
-      | _ when is (cmd, bytes "lsp") -> host (16, 0, 0, 0)
-      | _ when is (cmd, bytes "new") -> scaffold (path, 1)
-      | _ when is (cmd, bytes "init") -> match path with
-        | 0 -> scaffold (basename (cwd 0), 0)
-        | _ -> scaffold (path, 0)
-      | _ when is (cmd, bytes "fmt") -> out (execute (bytes "layout", file path))
-      | _ when is (cmd, bytes "check") -> check_source path
-      | _ when is (cmd, bytes "exec") -> (
-        let program = execute (bytes "c0", file path);
-        out (eval (program, host (18, 0, 0, 0)))
-      )
-      | _ when is (cmd, bytes "test") -> match option 3 with
-        | 0 -> match label path with
-          | false -> suite path
-          | true -> workspace (cmd, path, 0)
-        | _ -> workspace (cmd, path, option 3)
-      | _ when is (cmd, bytes "lint") -> match path with
-        | 0 -> workspace (cmd, path, 0)
-        | _ -> lint_args (2, 0)
-      | _ -> workspace (cmd, path, option 3)
+      | _ when is (cmd, bytes "help") -> command_help path
+      | _ when usage_request cmd -> command_help path
+      | _ when usage_request path -> command_help cmd
+      | _ -> dispatch (cmd, validate (cmd, path))
   )
+
+let dispatch : (u32, u32) -> u32 =
+  | (cmd, path) -> match true with
+    | _ when is (cmd, bytes "lsp") -> host (16, 0, 0, 0)
+    | _ when is (cmd, bytes "new") -> scaffold (path, 1)
+    | _ when is (cmd, bytes "init") -> match path with
+      | 0 -> scaffold (basename (cwd 0), 0)
+      | _ -> scaffold (path, 0)
+    | _ when is (cmd, bytes "fmt") -> out (execute (bytes "layout", file path))
+    | _ when is (cmd, bytes "check") -> check_source path
+    | _ when is (cmd, bytes "exec") -> (
+      let program = analyze (bytes "c0", path, file path);
+      out (eval (program, host (18, 0, 0, 0)))
+    )
+    | _ when is (cmd, bytes "lint") -> match path with
+      | 0 -> workspace (cmd, path, 0)
+      | _ -> lint_args (2, 0)
+    | _ when is (cmd, bytes "pkg") -> workspace (cmd, path, option 3)
+    | _ when is (cmd, bytes "tasks") -> workspace (cmd, path, option 3)
+    | _ when is (cmd, bytes "run") -> workspace (cmd, path, option 3)
+    | _ when is (cmd, bytes "build") -> workspace (cmd, path, option 3)
+    | _ -> fail (bytes "Unknown command. Try lr --help.")

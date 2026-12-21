@@ -1,0 +1,326 @@
+// Reuse the LSP packet reader and JSON encoder. Header slots in the arena
+// store mode, path length and source length. Source positions are byte based.
+let compiler : u32 -> (bytes, bytes) =
+  | n -> match n with
+    | 1 -> (bytes "Source is too large", bytes "Reduce this unit to at most 59999 bytes.")
+    | 2 -> (bytes "Invalid source byte", bytes "Use ASCII source without NUL bytes.")
+    | 3 -> (bytes "Symbol limit reached", bytes "Split up this compilation unit.")
+    | 4 -> (bytes "Integer exceeds u32", bytes "Use a value from 0 to 4294967295.")
+    | 5 -> (bytes "Too many tokens", bytes "Reduce the number of tokens in this unit.")
+    | 6 -> (bytes "Generated program is too large", bytes "Reduce generated code or byte literals.")
+    | 7 -> (bytes "Invalid byte literal", bytes "Check escapes, printable bytes and the closing quote.")
+    | 10 -> (bytes "Unexpected token", bytes "Check the preceding expression and its delimiters.")
+    | 11 -> (bytes "Type mismatch", bytes "Compare argument, branch and declared result types.")
+    | 12 -> (bytes "Product shape mismatch", bytes "Check tuple arity and field order.")
+    | 13 -> (bytes "Unknown type", bytes "Declare this type or check its spelling.")
+    | 14 -> (bytes "Expected an identifier", bytes "Provide a name for this declaration.")
+    | 15 -> (bytes "Duplicate declaration", bytes "Remove or rename the duplicate binding.")
+    | 16 -> (bytes "Frame limit exceeded", bytes "Extract a helper with fewer live bindings.")
+    | 17 -> (bytes "Name shadows an existing binding", bytes "Choose a distinct local name.")
+    | 18 -> (bytes "Invalid match arm", bytes "Check the pattern and arm order.")
+    | 19 -> (bytes "Unknown identifier", bytes "Declare the name explicitly or check its spelling.")
+    | 20 -> (bytes "Nesting limit exceeded", bytes "Extract a subexpression into a let binding.")
+    | 21 -> (bytes "Expected an expression", bytes "Check the expression after the preceding operator.")
+    | 22 -> (bytes "Missing entry point", bytes "Declare main with type u32 -> u32 or use lr check.")
+    | 23 -> (bytes "Invalid variant count", bytes "Check the sum declaration.")
+    | 24 -> (bytes "Unknown arm name", bytes "Use a constructor from the matched type.")
+    | 25 -> (bytes "Duplicate match arm", bytes "Keep one arm for each constructor.")
+    | 26 -> (bytes "Unknown export", bytes "Export an explicitly declared function.")
+    | _ -> (bytes "Compilation failed", bytes "Check this declaration.")
+
+let config : u32 -> (bytes, bytes) =
+  | n -> match n with
+    | 1 -> (bytes "Invalid configuration input", bytes "Use ASCII and at most 32767 bytes.")
+    | 2 -> (bytes "Invalid declaration", bytes "Check delimiters and field syntax.")
+    | 3 -> (bytes "Unexpected declaration type", bytes "Check whether this belongs in a workspace or package.")
+    | 4 -> (bytes "Unknown field", bytes "Check the field name against the declaration type.")
+    | 5 -> (bytes "Invalid value", bytes "Check the field type and supported enum values.")
+    | 6 -> (bytes "Duplicate binding or field", bytes "Keep one declaration per name.")
+    | 7 -> (bytes "Missing required field", bytes "Complete this declaration before closing it.")
+    | 8 -> (bytes "Unresolved dependency", bytes "Declare a library with this name.")
+    | 9 -> (bytes "Unknown schema projection", bytes "Import the schema and qualify values such as backend.b0.")
+    | 10 -> (bytes "Cyclic tasks", bytes "Remove a dependency in the cycle.")
+    | _ -> (bytes "Invalid configuration", bytes "Check task names and declarations.")
+
+let warning : u32 -> (bytes, bytes) =
+  | n -> match n with
+    | 1 -> (bytes "Deeply nested parentheses", bytes "Name an inner expression with let.")
+    | 2 -> (bytes "Deeply nested match", bytes "Move an inner match into a helper.")
+    | 3 -> (bytes "Inline arm or constructor", bytes "Start each arm on a new line.")
+    | 4 -> (bytes "Missing blank line", bytes "Separate top-level declarations with a blank line.")
+    | _ -> (bytes "Lint input is too large", bytes "Split this file into units of at most 65535 bytes.")
+
+let advice : (u32, u32) -> (bytes, bytes) =
+  | (kind, n) -> match kind with
+    | 69 -> compiler n
+    | 67 -> config n
+    | 76 -> warning n
+    | _ -> (bytes "Invalid test suite", bytes "Check env.test, the explicit eq binding and it blocks.")
+
+let find : (bytes, u32, u32, u32) -> u32 =
+  | (b, i, end, x) -> match i < end with
+    | false -> end
+    | true -> match (get (b, i)) == x with
+      | true -> i
+      | false -> find (b, i + 1, end, x)
+
+let number : (bytes, u32, u32) -> u32 =
+  | (b, i, n) -> (
+    let d = (get (b, i)) - 48;
+    match d < 10 with
+      | true -> number (b, i + 1, (n * 10) + d)
+      | false -> n
+  )
+
+let line_at : (bytes, u32, u32, u32, u32, u32) -> (u32, u32) =
+  | (b, i, end, start, line, target) -> match true with
+    | _ when line == target -> (start, line)
+    | _ when i == end -> (start, line)
+    | _ -> (
+      let width = line_break (b, i, end);
+      match width with
+        | 0 -> line_at (b, i + 1, end, start, line, target)
+        | _ -> line_at (b, i + width, end, i + width, line + 1, target)
+    )
+
+let min : (u32, u32) -> u32 =
+  | (a, c) -> match a < c with
+    | true -> a
+    | false -> c
+
+let window : (u32, u32) -> u32 =
+  | (start, point) -> match (point - start) < 72 with
+    | true -> start
+    | false -> point - 72
+
+let excerpt_end : (bytes, u32, u32) -> u32 =
+  | (b, i, end) -> match i < end with
+    | false -> end
+    | true -> match get (b, i) with
+      | 10 -> i
+      | 13 -> i
+      | _ -> excerpt_end (b, i + 1, end)
+
+// Invalid source bytes must not produce invalid JSON or terminal escapes.
+// S0 is ASCII. Keep one display cell per byte for the caret.
+let snippet : (bytes, u32, u32, bool) -> u32 =
+  | (b, i, end, json) -> match i < end with
+    | false -> 0
+    | true -> (
+      let x = get (b, i);
+      let shown = match true with
+        | _ when 126 < x -> write 63
+        | _ when json -> escape x
+        | _ when x < 32 -> write 32
+        | _ -> write x;
+      snippet (b, i + 1, end, json)
+    )
+
+let spaces : u32 -> u32 =
+  | n -> match n with
+    | 0 -> write 94
+    | _ -> (let gap = write 32; spaces (n - 1))
+
+let terminal : (bytes, u32, u32) -> u32 =
+  | (b, i, n) -> match n with
+    | 0 -> 0
+    | _ -> (
+      let x = get (b, i);
+      let shown = match x with
+        | _ when x < 32 -> escape x
+        | 127 -> write 63
+        | _ -> write x;
+      terminal (b, i + 1, n - 1)
+    )
+
+let severity : u32 -> bytes =
+  | kind -> match kind with
+    | 76 -> bytes "warning"
+    | _ -> bytes "error"
+
+let human : (bytes, u32, u32, u32, u32, u32, u32, u32, bytes, bytes) -> u32 =
+  | (b, i, at, line, col, first, end, caret, title, hint) -> (
+    let path = terminal (b, 16, word (b, 1));
+    let a = write 58;
+    let row = decimal line;
+    let c = write 58;
+    let column = decimal col;
+    let gap = emit (bytes "  ");
+    let level = emit (severity (get (b, i)));
+    let open = write 91;
+    let code = send (b, i, at - i);
+    let close = emit (bytes "] ");
+    let msg = emit title;
+    let gutter = emit (bytes "\n  | ");
+    let src = snippet (b, first, end, false);
+    let guide = emit (bytes "\n  | ");
+    let pointer = spaces caret;
+    let label = emit (bytes "\n  = help: ");
+    let suggestion = emit hint;
+    write 10
+  )
+
+let json_line : (bytes, u32, u32, u32, u32, u32, u32, u32, bytes, bytes) -> u32 =
+  | (b, i, at, line, col, first, end, caret, title, hint) -> (
+    let a = emit (bytes "{\"severity\":\"");
+    let level = emit (severity (get (b, i)));
+    let c = emit (bytes "\",\"code\":");
+    let code = quote (b, i, at - i);
+    let d = emit (bytes ",\"path\":");
+    let path = quote (b, 16, word (b, 1));
+    let e = emit (bytes ",\"line\":");
+    let row = decimal line;
+    let f = emit (bytes ",\"column\":");
+    let column = decimal col;
+    let g = emit (bytes ",\"offset\":");
+    let offset = decimal ((first + caret) - 132000);
+    let h = emit (bytes ",\"message\":");
+    let msg = quote (title, 0, size title);
+    let j = emit (bytes ",\"snippet\":\"");
+    let src = snippet (b, first, end, true);
+    let k = emit (bytes "\",\"snippetColumn\":");
+    let cursor = decimal (caret + 1);
+    let l = emit (bytes ",\"hint\":");
+    let suggestion = quote (hint, 0, size hint);
+    emit (bytes "}\n")
+  )
+
+let show : (bytes, u32, u32, u32, u32, u32) -> u32 =
+  | (b, i, at, point, start, line) -> (
+    let first = window (start, point);
+    let limit = 132000 + (word (b, 5));
+    let end = excerpt_end (b, first, min (limit, first + 144));
+    let kind = get (b, i);
+    let n = number (b, i + 1, 0);
+    let col = (point - start) + 1;
+    match get (b, 0) with
+      | 74 -> json_line (b, i, at, line, col, first, end, point - first, advice (kind, n))
+      | _ -> human (b, i, at, line, col, first, end, point - first, advice (kind, n))
+  )
+
+let by_line : (bytes, u32, u32, u32, u32, u32) -> u32 =
+  | (b, i, at, col, start, line) -> (
+    let end = 132000 + (word (b, 5));
+    let point = min ((start + col) - 1, end);
+    let shown = show (b, i, at, point, start, line);
+    start
+  )
+
+let plain : (bytes, u32, u32) -> u32 =
+  | (b, i, n) -> match get (b, 0) with
+    | 74 -> (
+      let head = emit (bytes "{\"severity\":\"error\",\"code\":\"CLI\",\"message\":");
+      let msg = quote (b, i, n);
+      emit (bytes ",\"hint\":\"Run lr --help for command usage.\"}\n")
+    )
+    | _ -> (
+      let prefix = emit (bytes "lr: ");
+      let msg = terminal (b, i, n);
+      write 10
+    )
+
+// Sorted linter records use one-based line and byte column. Resume the
+// scan at the last line so successive warnings do not rescan the file.
+let lint_rows : (bytes, u32, u32, u32, u32, u32) -> u32 =
+  | (b, i, end, previous, row, count) -> match true with
+    | _ when i == end -> 0
+    | _ when count == 200 -> match get (b, 0) with
+      | 74 -> emit (bytes "{\"severity\":\"warning\",\"code\":\"CLI\",\"message\":\"Showing the first 200 warnings.\"}\n")
+      | _ -> emit (bytes "Showing the first 200 warnings.\n")
+    | _ -> (
+      let at = find (b, i, end, 64);
+      let colon = find (b, at + 1, end, 58);
+      let next = (find (b, colon + 1, end, 10)) + 1;
+      let line = number (b, at + 1, 0);
+      let col = number (b, colon + 1, 0);
+      let limit = 132000 + (word (b, 5));
+      let start = by_line (b, i, at, col, line_at (b, previous, limit, previous, row, line));
+      lint_rows (b, next, end, start, line, count + 1)
+    )
+
+let last_line : (bytes, u32) -> u32 =
+  | (b, i) -> match i == 200000 with
+    | true -> i
+    | false -> match get (b, i - 1) with
+      | 10 -> i
+      | _ -> last_line (b, i - 1)
+
+// E19 points to the token after the unresolved identifier. Skip strings
+// and comments to underline the name even at EOF after a trailing comment.
+let quoted_end : (bytes, u32, u32) -> u32 =
+  | (b, i, end) -> match i < end with
+    | false -> end
+    | true -> match get (b, i) with
+      | 34 -> i + 1
+      | 92 -> quoted_end (b, i + 2, end)
+      | _ -> quoted_end (b, i + 1, end)
+
+let name_byte : u32 -> bool =
+  | x -> match true with
+    | _ when (x - 97) < 26 -> true
+    | _ when (x - 48) < 10 -> true
+    | _ -> x == 95
+
+let last_name : (bytes, u32, u32, u32, bool) -> u32 =
+  | (b, i, end, latest, inside) -> match i < end with
+    | false -> latest
+    | true -> (
+      let x = get (b, i);
+      let pair = (x * 256) + (get (b, i + 1));
+      match pair with
+        | 12079 -> last_name (b, excerpt_end (b, i, end), end, latest, false)
+        | _ when x == 34 -> last_name (b, quoted_end (b, i + 1, end), end, latest, false)
+        | _ when name_byte x -> match inside with
+          | true -> last_name (b, i + 1, end, latest, true)
+          | false -> last_name (b, i + 1, end, i, true)
+        | _ -> last_name (b, i + 1, end, latest, false)
+    )
+
+let anchor : (bytes, u32, u32) -> u32 =
+  | (b, i, point) -> match get (b, i) with
+    | 69 -> match number (b, i + 1, 0) with
+      | 19 -> last_name (b, 132000, point, point, false)
+      | _ -> point
+    | _ -> point
+
+let located : (bytes, u32, u32, u32) -> u32 =
+  | (b, i, end, limit) -> (
+    let at = find (b, i, end, 64);
+    let n = number (b, at + 1, 0);
+    let point = anchor (b, i, min (132000 + n, limit));
+    match get (b, i) with
+      | _ when at == end -> plain (b, 200000, end - 200000)
+      | 84 -> by_line (b, i, at, 1, line_at (b, 132000, limit, 132000, 1, n))
+      | 67 -> show (b, i, at, point, line_at (b, 132000, point, 132000, 1, 0))
+      | 69 -> show (b, i, at, point, line_at (b, 132000, point, 132000, 1, 0))
+      | _ -> plain (b, 200000, end - 200000)
+  )
+
+let main : u32 -> u32 =
+  | _ -> (
+    let b = alloc 232800;
+    let mode = put (b, 0, byte 0);
+    let path = packet (b, 16, 131072);
+    let length = save (b, 1, path);
+    let n = packet (b, 132000, 65536);
+    let src = save (b, 5, n);
+    let m = packet (b, 200000, 32768);
+    let end = 200000 + m;
+    let start = last_line (b, end);
+    let pos = match start == 200000 with
+      | true -> start + 5
+      | false -> start;
+    match path with
+      | 0 -> plain (b, 200000, trimmed (b, m))
+      | _ when (get (b, 200000)) == 76 -> lint_rows (b, 200000, end, 132000, 1, 0)
+      | _ -> located (b, pos, end, 132000 + n)
+  )
+
+let trimmed : (bytes, u32) -> u32 =
+  | (b, n) -> match n with
+    | 0 -> 0
+    | _ -> match get (b, 199999 + n) with
+      | 10 -> trimmed (b, n - 1)
+      | 13 -> trimmed (b, n - 1)
+      | 32 -> trimmed (b, n - 1)
+      | _ -> n

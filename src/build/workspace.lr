@@ -10,7 +10,7 @@ let root : u32 -> u32 =
       let source = optional (config_path dir);
       let config = match source with
         | 0 -> 0
-        | _ -> execute (bytes "config", source);
+        | _ -> analyze (bytes "config", config_path dir, source);
       let b = buffer config;
       let kind = column (b, config, 0);
       match is (kind, bytes "workspace") with
@@ -22,7 +22,7 @@ let package : (u32, u32, u32) -> u32 =
   | (dir, expected, path) -> (
     let base = join (dir, path);
     let src = file (config_path base);
-    let records = execute (bytes "config", src);
+    let records = analyze (bytes "config", config_path base, src);
     let b = buffer records;
     let first = (stop (b, 0)) + 1;
     let key = column (b, records, 0);
@@ -56,7 +56,7 @@ let members : (bytes, u32, u32, u32, u32) -> u32 =
 
 let graph_for : (u32, u32) -> u32 =
   | (dir, src) -> (
-    let data = execute (bytes "config", src);
+    let data = analyze (bytes "config", config_path dir, src);
     members (buffer data, data, 0, dir, data)
   )
 
@@ -104,13 +104,13 @@ let output_mode : u32 -> u32 =
     | 73 -> literal (bytes ".ll")
     | _ -> fail (bytes "Unknown output format.\n")
 
-let compile : (u32, u32) -> u32 =
-  | (mode, input) -> match mode with
-    | 66 -> execute (bytes "c0", input)
-    | 69 -> execute (bytes "build", append (literal (bytes "E"), input))
-    | _ when (mode - 49) < 3 -> execute (bytes "wasi", execute (bytes "c0", input))
-    | 87 -> execute (bytes "wasm", execute (bytes "c0", input))
-    | 73 -> execute (bytes "llvm", execute (bytes "c0", input))
+let compile : (u32, u32, u32) -> u32 =
+  | (mode, input, target) -> match mode with
+    | 66 -> analyze (bytes "c0", target, input)
+    | 69 -> invoke (bytes "build", append (literal (bytes "E"), input), target, input)
+    | _ when (mode - 49) < 3 -> execute (bytes "wasi", analyze (bytes "c0", target, input))
+    | 87 -> execute (bytes "wasm", analyze (bytes "c0", target, input))
+    | 73 -> execute (bytes "llvm", analyze (bytes "c0", target, input))
     | _ -> fail (bytes "No emitter for this profile.\n")
 
 let build : (u32, u32, u32, u32) -> u32 =
@@ -144,7 +144,7 @@ let build : (u32, u32, u32, u32) -> u32 =
         old
       )
       | false -> (
-        let core = compile (mode, data);
+        let core = compile (mode, data, target);
         let result = match external with
           | true -> component (dir, mode, core)
           | false -> core;
@@ -165,10 +165,10 @@ let build : (u32, u32, u32, u32) -> u32 =
 
 let suite : u32 -> u32 =
   | path -> (
-    let lowered = execute (bytes "suite", file path);
+    let lowered = analyze (bytes "suite", path, file path);
     let runtime = tool (bytes "test_runtime");
     let unit = cat (runtime, lf 0, lowered);
-    let image = execute (bytes "c0", unit);
+    let image = analyze (bytes "c0", literal (bytes "<expanded suite>"), unit);
     out (eval (image, 0))
   )
 
@@ -187,10 +187,11 @@ let lint_one : u32 -> u32 =
   | path -> (
     let data = file path;
     let report = execute (bytes "lint", data);
-    let done = free data;
-    match length report with
+    let count = match length report with
       | 0 -> 0
-      | _ -> (let shown = diagnostic (path, report); 1)
+      | _ -> (let shown = diagnostic (path, data, report); 1);
+    let done = free data;
+    count
   )
 
 let member_dir : (bytes, u32, u32, u32) -> u32 =
@@ -208,7 +209,7 @@ let member_dir : (bytes, u32, u32, u32) -> u32 =
 
 let lint_graph : (bytes, u32, u32, u32, u32, u32) -> u32 =
   | (b, graph, i, dir, base, errors) -> match get (b, i) with
-    | 0 -> ensure (errors == 0, bytes "Resolve the reported warnings before continuing.\n")
+    | 0 -> lint_status errors
     | _ -> (
       let tag = column (b, graph, i);
       let first = (stop (b, i)) + 1;
