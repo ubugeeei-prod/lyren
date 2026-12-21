@@ -58,6 +58,7 @@ needs no comparison. All bodies are checked before reachability pruning.
   dependent patterns, unsaturated references, higher-order selection or
   exported overload sets. The matrix pass does not add top-level computed
   initializers. It lowers directly inside C0 without printing S0 text.
+
 ## Diagnostics and negative replay
 
 As in C0, a rejection writes one Ecode@offset line and traps with status
@@ -68,14 +69,14 @@ E28 requests an unavailable result type.
 
 | Code | Meaning |
 | --- | --- |
-| E30 | Unsupported input head or no type for a default |
-| E31 | An inferred pattern would have to select an overload |
-| E32 | Group the match expression in this row |
-| E33 | Incomplete group, pointing at its last pattern |
-| E34 | Pattern follows complete coverage |
-| E35 | No function for the argument's static type |
-| E36 | Clause arena exhausted |
-| E37 | Missing argument at a clause reference |
+| E50 | Unsupported input head or no type for a default |
+| E51 | An inferred pattern would have to select an overload |
+| E52 | Group the match expression in this row |
+| E53 | Incomplete group, pointing at its last pattern |
+| E54 | Pattern follows complete coverage |
+| E55 | No function for the argument's static type |
+| E56 | Clause arena exhausted |
+| E57 | Missing argument at a clause reference |
 
 ## Reproduction
 
