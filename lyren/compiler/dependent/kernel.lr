@@ -243,15 +243,35 @@ let verify_input :=
       | _ -> invalid_evidence b
   )
 
+let call_environment :=
+  | (b : bytes) (redex : u32) -> third (b, third (b, redex))
+
+// Replay substitution in scratch. Each copy can have fresh binders,
+// so use conversion to compare the results.
+let replay_reduction :=
+  | (b : bytes) (redex : u32) -> (
+    let entry := third (b, redex);
+    match load32 (b, entry) with
+      | _ when failed b -> 0
+      | 19 -> (
+        let normal := instance (b, first (b, redex), second (b, redex));
+        match convertible (b, normal, first (b, entry)) with
+          | true  -> 0
+          | false -> invalid_evidence b
+      )
+      | _ -> invalid_evidence b
+  )
+
 // Adjacent calls often share the entire telescope. Keep its checked
 // scope alive across the group, but release each argument's scratch.
 let verify_inputs :=
   | (b : bytes) (env scope item : u32) : u32 -> match load32 (b, item) with
     | _ when failed b -> 0
-    | 32 when (third (b, item)) == env -> (
+    | 32 when (call_environment b item) == env -> (
       let end := load32 (b, 20);
       let _ := store32 (b, 52, (item / 20) * 65536);
       let _ := verify_input b scope item;
+      let _ := replay_reduction b item;
       let _ := store32 (b, 20, end);
       verify_inputs b env scope (at_pos (b, item))
     )
@@ -271,7 +291,7 @@ let verify_chain :=
           at_pos (b, item)
         )
         | 32 -> (
-          let env := third (b, item);
+          let env := call_environment b item;
           verify_inputs b env (call_scope b env) item
         )
         | _ -> invalid_evidence b;

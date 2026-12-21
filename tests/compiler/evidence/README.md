@@ -82,6 +82,12 @@ occurrences and every run must restore the original arena cursor.
 | 23 | Level argument refers to an enclosing binder | 0, K |
 | 24 | Invalid input in a later unused declaration | 1, E38@18 and LF |
 | 25 | Recheck 6,000 calls with a constant u32 result type | 0, K |
+| 26 | Change the argument of identity from zero to one | 1, E38@4 and LF |
+| 27 | Change an intermediate result discarded by its caller | 1, E38@4 and LF |
+| 28 | Partially apply two level binders | 0, K |
+| 29 | Replace a constant function by identity | 1, E38@4 and LF |
+| 30 | Substitute a function into the head of an application | 0, K |
+| 31 | Lose a level variable before applying its binder to zero | 1, E38@4 and LF |
 
 The rechecker reconstructs types from binder identities and domains. It
 shares the arena representation, natural numbers, substitution and
@@ -90,8 +96,10 @@ and checks the signature separately before comparing it with the derived
 type. Cases 18–24 all reduce the call to `true`. They exercise argument
 checks that cannot be recovered from that result alone. The kernel checks
 the supplied context and argument against the retained lambda domain.
-It does not replay the reduction or reconstruct the list of source calls.
+It then repeats substitution and compares the result by conversion.
+Case 31 needs a fresh symbolic level during comparison. Replacing that
+level with zero would make the changed function appear correct.
 
 The input is an internal graph with valid record references and
 natural encodings. This check does not validate serialized bytes, prove
-that normalization preserved the source, or check effects or ownership.
+that every source call was recorded, or check effects or ownership.
