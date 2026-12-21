@@ -569,3 +569,29 @@ let main : u32 -> u32 =
         );
     }
 }
+
+#[test]
+fn compatibility_policy() {
+    let image = compile(&format!(
+        "{MODEL}\n{}",
+        include_str!("../../../tests/compat.lr")
+    ));
+    let baseline = include_str!("../../../tests/contract.jsonl");
+    let cases = include_str!("../../../tests/compat.jsonl");
+    let input = format!("{baseline}{cases}");
+    assert_eq!(
+        success(&image, input.as_bytes()),
+        b"0000333333333330333330033332255111144403"
+    );
+    let broken = input.replacen("\"compatible\"", "\"major\"", 1);
+    assert_eq!(run(&image, broken.as_bytes()).0, Err(Trap::Byte));
+    let extra = r#"{"old":{},"change":{"guarantees":["total","send"]},"expected":"compatible"}
+{"old":{"stable":true},"change":{"abi":"other","proof":"law2"},"expected":"abi_break"}
+{"old":{"stable":true},"change":{"abi":"other","sound":false},"expected":"block"}
+{"old":{},"change":{"abi":"other","unicode":"u2"},"expected":"review"}
+{"old":{"pin":true},"change":{"pin":false},"expected":"compatible"}"#;
+    assert_eq!(
+        success(&image, format!("{baseline}{extra}").as_bytes()),
+        b"04520"
+    );
+}
