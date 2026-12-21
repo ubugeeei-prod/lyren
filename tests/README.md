@@ -6,7 +6,7 @@ node tests/literals.mjs --check
 python3 -B tests/run.py --prefix F --adapter node tests/literals.mjs
 ```
 
-Verification checks the manifest, input hashes, policy models and finite reference calculations. The second command runs the partial adapter across 1,077 boundary inputs. The third uses the process protocol for the 16 floating-point examples. No complete compiler adapter exists yet.
+Verification uses rustc with std to run [the Lyren finite model](reference.lr) through B0. It checks the manifest, input hashes, policy models and finite reference calculations. The second command runs the partial adapter across 1,077 boundary inputs. The third uses the process protocol for the 16 floating-point examples. No complete compiler adapter exists yet.
 
 ## Process protocol
 

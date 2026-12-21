@@ -462,3 +462,15 @@ fn diagnostics_use_source_byte_offsets_even_at_eof() {
         assert_eq!(text, expected.as_bytes(), "{src}");
     }
 }
+
+#[test]
+fn finite_reference() {
+    let source = include_str!("../../../tests/reference.lr");
+    let reference = compile(source);
+    assert_eq!(success(&reference, b""), b"62\n65536\n10000\n36\n");
+    // The exhaustive addition check must detect a change outside the leaf set.
+    let mutant = source.replace("(x + y) % 256", "(x + y) % 255");
+    assert_ne!(mutant, source);
+    let broken = compile(&mutant);
+    assert_eq!(run(&broken, b""), (Err(Trap::Byte), b"62\n".to_vec()));
+}
