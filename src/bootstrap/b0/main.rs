@@ -118,3 +118,55 @@ mod decimal_probe {
         }
     }
 }
+
+#[cfg(test)]
+mod pack_probe {
+    use super::{image, machine};
+    const PACK: &[u8] = include_bytes!("../c0/pack.b0");
+
+    fn pack(seed: &[u8], listing: &[u8]) -> Result<Vec<u8>, machine::Trap> {
+        let mut output = Vec::new();
+        let program = image::decode(seed).unwrap();
+        machine::execute(&program, 100_000, &mut [0], listing, &mut output)?;
+        Ok(output)
+    }
+
+    #[test]
+    fn rebuild_from_words() {
+        let rebuilt = pack(PACK, include_bytes!("../c0/pack.words")).unwrap();
+        assert_eq!(rebuilt, PACK);
+        assert_eq!(
+            pack(&rebuilt, include_bytes!("../c0/digit.words")).unwrap(),
+            include_bytes!("../c0/digit.b0")
+        );
+        assert_eq!(
+            pack(&rebuilt, include_bytes!("../c0/decimal.words")).unwrap(),
+            include_bytes!("../c0/decimal.b0")
+        );
+        assert_eq!(
+            pack(PACK, b"1\n4294967295\n").unwrap(),
+            b"LB0\x01\x01\xff\xff\xff\xff"
+        );
+    }
+
+    #[test]
+    fn reject_partial_and_out_of_range_pairs() {
+        for bad in [
+            "\n",
+            "0",
+            "0\n",
+            "0\n0",
+            "256\n0\n",
+            "1\n4294967296\n",
+            "1\n-1\n",
+            "1\n+1\n",
+            "1\n1\r\n",
+        ] {
+            assert_eq!(
+                pack(PACK, bad.as_bytes()),
+                Err(machine::Trap::Byte),
+                "{bad:?}"
+            );
+        }
+    }
+}
