@@ -1,33 +1,66 @@
 # Workspace configuration
 
-The root [.config.lr](../../.config.lr) lists workspace metadata, member
-directories and profiles. Each member has its own .config.lr declaring a
-package, its edition and its targets. Directory membership gives no implicit
-dependency. Use //package:target for a workspace label, independent of the
-directory name. For example, //bootstrap:compiler uses //bootstrap:core.
+The root [.config.lr](../../.config.lr) declares the workspace, members
+and named build profiles. Each package has a .config.lr beside its sources.
+A package imports only its declared dependencies.
 
-A manifest defines a function named config from u32 to manifest. The loader
-passes zero. Combine declarations with both in source order. Libraries
-contribute source files and binaries supply an entry point. Paths are
-relative to the owning package. An explicit depends declaration names a
-local consumer and a fully qualified input. Profiles select the output format
-at build time. This stage has no external registry or dependency solver.
+```lyren
+let core : library = (
+  source = "c0/core/compiler.lr",
+)
+
+let compiler : binary = (
+  source = "c0/core/b0_entry.lr",
+  deps = [core],
+)
+```
+
+Use one binding per declaration, one field per line, a trailing comma,
+and one blank line between bindings. The binding supplies the name.
+Fields may appear in either order. A file starts with exactly one workspace
+or package. Membership and package names must match.
+
+| Scope | Type | Required fields | Optional fields |
+| --- | --- | --- | --- |
+| Root | workspace | extension, repository | |
+| Workspace | member | path | |
+| Workspace | profile | backend (b0 or linux_x64) | |
+| Package root | package | edition (s0_3) | |
+| Package | library, binary | source | deps |
+
+Source paths are relative to the package directory. A dependency is a
+local library binding or a quoted "//package:target" label. Local
+references may point forward. The planner resolves cross-package labels.
+The configuration reader implements a declarative subset of Lyren with
+labeled products and dependency lists. It accepts up to 32767 ASCII bytes
+and plain strings without spaces or escapes. General expressions, filesystem
+access and external packages are unavailable in this subset.
 
 ## Inspect a manifest
 
 From the repository root with the Linux seed at /tmp/b0, run these commands
-in order. Substitute a member file for .config.lr to inspect one package.
+in order. Substitute a member file on the last line to check one package.
 
 ```
-{ cat src/build/manifest.lr; echo; cat .config.lr; } > /tmp/config-source.lr
+{ cat src/build/manifest.lr; echo; cat src/build/config.lr; } > /tmp/config-source.lr
 /tmp/b0 src/bootstrap/c0/core/compiler.b0 5000000000 < /tmp/config-source.lr > /tmp/config.b0
-/tmp/b0 /tmp/config.b0 5000000000 < /dev/null
+/tmp/b0 /tmp/config.b0 5000000000 < .config.lr
 ```
 
-The S0 compiler checks the configuration against [manifest.lr](manifest.lr).
-The evaluator runs with empty input and produces tab-separated records.
-Columns must be nonempty printable ASCII without spaces. Treat configurations
-as executable Lyren code. This prototype does not statically enforce purity.
+The [schema](manifest.lr) and [reader](config.lr) validate all declarations
+before emitting tab-separated records. Diagnostics include a zero-based
+source byte offset after the at sign.
+
+| Diagnostic | Meaning |
+| --- | --- |
+| C1 | Unsupported input byte or file too large |
+| C2 | Invalid syntax |
+| C3 | Unknown type or declaration in the wrong scope |
+| C4 | Unknown field for this declaration type |
+| C5 | Invalid field value or unknown edition or backend |
+| C6 | Duplicate binding or field |
+| C7 | Missing required field |
+| C8 | Local dependency is missing or is not a library |
 
 ## Plan one target
 

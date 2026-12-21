@@ -1,6 +1,5 @@
 use super::*;
 
-const SCHEMA: &str = include_str!("../../../build/manifest.lr");
 const ROOT: &str = include_str!("../../../../.config.lr");
 const MEMBERS: &[(&str, &str)] = &[
     ("src/bootstrap", include_str!("../../.config.lr")),
@@ -9,9 +8,16 @@ const MEMBERS: &[(&str, &str)] = &[
     ("src/ir", include_str!("../../../ir/.config.lr")),
 ];
 
+const CHECK_CONFIG: &str = concat!(
+    include_str!("../../../build/manifest.lr"),
+    "\n",
+    include_str!("../../../build/config.lr")
+);
+
 fn records(config: &str) -> String {
-    let image = compile(&format!("{SCHEMA}\n{config}"));
-    String::from_utf8(success(&image, b"")).unwrap()
+    static IMAGE: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    let image = IMAGE.get_or_init(|| compile(CHECK_CONFIG));
+    String::from_utf8(success(image, config.as_bytes())).unwrap()
 }
 
 fn workspace() -> String {
@@ -39,14 +45,6 @@ fn workspace_contract() {
     assert!(graph.contains("depends\tcompiler\t//bootstrap:core\n"));
     assert!(graph.contains("binary\tlayout\tlayout.lr\n"));
     assert!(graph.contains("profile\tdev\tb0\nprofile\trelease\tlinux_x64\n"));
-    let bad = ROOT.replace("bytes \"lyren\"", "true");
-    assert_eq!(
-        run(COMPILER, format!("{SCHEMA}\n{bad}").as_bytes()).0,
-        Err(Trap::Byte)
-    );
-    let invalid = ROOT.replace("bytes \"lyren\"", "bytes \"ly\\nren\"");
-    let image = compile(&format!("{SCHEMA}\n{invalid}"));
-    assert_eq!(run(&image, b"").0, Err(Trap::Byte));
 }
 
 const PLAN: &str = include_str!("../../../build/plan.lr");
@@ -131,8 +129,6 @@ fn build_from_config() {
         assert_eq!(error, format!("E{code}\n").as_bytes());
     }
 }
-
-const CHECK_CONFIG: &str = include_str!("../../../build/config.lr");
 
 #[test]
 fn config_type_checks() {
