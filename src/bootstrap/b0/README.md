@@ -22,3 +22,17 @@ Run the decoder tests in this directory with Rust 2021 and no crates.
 rustc --edition 2021 --test image.rs -o /tmp/b0-image-tests
 /tmp/b0-image-tests
 ```
+
+## Execution
+
+Start with empty operand and return stacks (4,096 entries each). Every
+instruction costs one unit of fuel, including Halt. Halt returns the operand
+stack. Falling off the image is an error. Call saves the next index, Return
+pops it and Zero pops its condition, branching only on zero.
+
+For a stack ending in a, b, binary operations evaluate a op b. Add, Sub and
+Mul wrap at 32 bits. Div, Rem and Lt are unsigned. Division by zero traps.
+Comparisons yield 0 or 1. Memory and stream operations currently trap.
+
+Run all tests with `rustc --edition 2021 --test lib.rs -o /tmp/b0-tests`
+and then `/tmp/b0-tests`.
