@@ -37,6 +37,9 @@ The existing five-billion-instruction budget applies.
 Run these commands in order from the repository root in a fresh shell.
 Follow the [native handoff](../compiler/standalone/#bootstrap-without-the-harness).
 All subsequent compiler and linker invocations run native code.
+The [binder input filter](native/bind_input.lr) removes indentation and
+whole-line comments from the private driver unit to stay within C0's
+81,919-byte limit. Save that unit for the second bind during replay.
 
 ```
 set -e
@@ -57,7 +60,12 @@ cmp "$core/compiler.b0" "$work/rebuilt.b0"
 
 cat "$core"/{lexer,image,signatures,expressions,variants,emit,clauses}.lr "$native/process_entry.lr" > "$work/bind.lr"
 cat "$native/linux_x64.lr" "$native/linux_process.lr" > "$work/link.lr"
-cat "$core"/{lexer,image,signatures,expressions,variants,emit,clauses}.lr "$native/linux_x64.lr" "$native/process.lr" lyren/cli/native.lr > "$work/lr.lr"
+cat "$core"/{lexer,image,signatures,expressions,variants,emit,clauses}.lr \
+  "$native"/{linux_x64,process}.lr lyren/cli/native.lr > "$work/driver.lr"
+"$work/c0" < lyren/cli/native/bind_input.lr > "$work/trim.b0"
+"$work/lower" < "$work/trim.b0" > "$work/trim"
+chmod 700 "$work/trim"
+"$work/trim" < "$work/driver.lr" > "$work/lr.lr"
 "$work/c0" < "$work/bind.lr" > "$work/bind.b0"
 "$work/c0" < "$work/link.lr" > "$work/link.b0"
 "$work/lower" < "$work/bind.b0" > "$work/bind"
