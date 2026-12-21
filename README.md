@@ -19,6 +19,10 @@ Lyren aims to bring low-latency systems programming, functional programming, and
 | --- | --- |
 | [B0](src/bootstrap/b0/) | Static Linux x86-64 Rust seed with no_std, no libc and no external libraries |
 | [C0 core](src/bootstrap/c0/core/) | A Lyren compiler for a subset of S0 that reproduces its B0 image |
+| [Standard library](src/std/) | Checked unsigned arithmetic and UTF-8 validation with a package-local test suite |
+| [Workspace driver](src/build/) | Typed manifests, task plans, local package locks, scaffolding and profile selection |
+| [Editor](src/build/lsp/) | Document synchronization, diagnostics and formatting over stdio |
+| [Benchmarks](src/bench/) | Native comparisons and synthetic incremental graphs |
 | [Native C0](src/bootstrap/native/) | Direct Linux x86-64 ELF output and native self-rebuilds for the S0 subset |
 | [Plectra](src/ir/) | Standalone, single-block i32 IR, verifier, incremental function cache, and WebAssembly emitter |
 | [Document model](src/tooling/) | Versioned edits, recovery, and conservative formatting for a line-oriented subset |

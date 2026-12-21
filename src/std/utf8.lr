@@ -1,0 +1,47 @@
+// A valid step returns the next byte offset. Invalid sequences report their
+// leading byte, including overlong encodings and incomplete tails.
+let utf8_step :=
+  (
+    | scalar u32
+    | malformed u32
+  )
+
+let utf8_tail : (bytes, u32, u32, u32) -> utf8_step =
+  | (s, start, i, remaining) -> match remaining with
+    | 0 -> scalar i
+    | _ when i == (size s) -> malformed start
+    | _ when ((get (s, i)) - 128) < 64 -> utf8_tail (s, start, i + 1, remaining - 1)
+    | _ -> malformed start
+
+let utf8_multibyte : (bytes, u32, u32, u32) -> utf8_step =
+  | (s, start, lead, second) -> match lead with
+    | 224 when second < 160 -> malformed start
+    | 237 when 159 < second -> malformed start
+    | 240 when second < 144 -> malformed start
+    | 244 when 143 < second -> malformed start
+    | _ when lead < 224 -> utf8_tail (s, start, start + 1, 1)
+    | _ when lead < 240 -> utf8_tail (s, start, start + 1, 2)
+    | _ -> utf8_tail (s, start, start + 1, 3)
+
+let utf8_next : (bytes, u32) -> utf8_step =
+  | (s, i) -> match i < (size s) with
+    | false -> malformed i
+    | true -> (
+      let lead : u32 = get (s, i);
+      match true with
+        | _ when lead < 128 -> scalar (i + 1)
+        | _ when lead < 194 -> malformed i
+        | _ when 244 < lead -> malformed i
+        | _ when (i + 1) == (size s) -> malformed i
+        | _ -> utf8_multibyte (s, i, lead, get (s, i + 1))
+    )
+
+let utf8_scan : (bytes, u32) -> u32 =
+  | (s, i) -> match i == (size s) with
+    | true -> i
+    | false -> match utf8_next (s, i) with
+      | scalar next -> utf8_scan (s, next)
+      | malformed offset -> offset
+
+let utf8_valid_prefix : bytes -> u32 =
+  | s -> utf8_scan (s, 0)

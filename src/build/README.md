@@ -333,3 +333,12 @@ suite. Host failures without a source location carry the CLI code.
 The renderer combines lsp/common.lr and diagnostics.lr with a newline.
 It reads H or J followed by path, source and diagnostic packets. Each
 packet begins with its byte count as a little-endian u32.
+
+## Workspace suites
+
+Import suite from env.workspace.schema in a package manifest. Give the
+suite a source file containing an env.test block and ordinary library
+dependencies. Run lr test //std:spec for a working example. The test
+runtime, suite translator, resolved dependencies and source all contribute
+to the cache key. Test executables use the B0 profile. A binary cannot
+depend on a suite. File-only suites continue to work without a manifest.

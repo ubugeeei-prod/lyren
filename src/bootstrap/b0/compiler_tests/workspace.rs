@@ -6,6 +6,10 @@ const MEMBERS: &[(&str, &str)] = &[
     ("src/compiler", include_str!("../../../compiler/.config.lr")),
     ("src/tooling", include_str!("../../../tooling/.config.lr")),
     ("src/ir", include_str!("../../../ir/.config.lr")),
+    ("src/build", include_str!("../../../build/.config.lr")),
+    ("src/build/lsp", include_str!("../../../build/lsp/.config.lr")),
+    ("src/std", include_str!("../../../std/.config.lr")),
+    ("src/bench", include_str!("../../../bench/.config.lr")),
 ];
 
 const CHECK_CONFIG: &str = concat!(
@@ -248,10 +252,10 @@ const TASKS: &str = concat!(
 fn task_order_and_cycles() {
     let image = compile(TASKS);
     let plan = |task: &str, config: &str| success(&image, format!("{task}\n{config}").as_bytes());
-    let expected=b"lint\tlint\nbuild\tbuild\t//bootstrap:compiler\tdev\nsmoke\ttest\t//bootstrap:example\nassertions\ttest\ttests/example-suite.lr\ncheck\tgroup\n";
+    let expected=b"lint\tlint\nbuild\tbuild\t//bootstrap:compiler\tdev\nsmoke\ttest\t//bootstrap:example\nassertions\ttest\ttests/example-suite.lr\nstd_tests\ttest\t//std:spec\ncheck\tgroup\n";
     assert_eq!(plan("check", ROOT), expected);
     assert_eq!(plan("check", ROOT), expected);
-    assert_eq!(plan("", ROOT), b"lint\nbuild\nsmoke\nassertions\ncheck\n");
+    assert_eq!(plan("", ROOT), b"lint\nbuild\nsmoke\nassertions\nstd_tests\ncheck\n");
     let cycle = ROOT.replace("deps = [build]", "deps = [check]");
     let (status, out) = run(&image, format!("check\n{cycle}").as_bytes());
     assert_eq!(status, Err(Trap::Byte));
@@ -305,4 +309,25 @@ fn wasm_feature_profiles() {
         format!("//bootstrap:example\twasip1\n{graph}").as_bytes(),
     );
     assert!(out.starts_with(b"1-simd,-relaxed-simd,-threads,"));
+}
+
+#[test]
+fn suite_requires_an_explicit_import_and_resolves_dependency_order() {
+    let graph = workspace();
+    let planner = compile(PLAN);
+    let request = format!("//std:spec\tdev\n{graph}");
+    assert_eq!(
+        success(&planner, request.as_bytes()),
+        b"T\nsrc/std/utf8.lr\nsrc/std/arithmetic.lr\nsrc/std/spec.lr\n"
+    );
+    let wrong = request.replace("\tdev\n", "\twasm1\n");
+    assert_eq!(run(&planner, wrong.as_bytes()).0, Err(Trap::Byte));
+    let checker = compile(CHECK_CONFIG);
+    let config = include_str!("../../../std/.config.lr");
+    for invalid in [
+        config.replace(", suite)", ", binary)"),
+        config.replace(": suite =", ": binary ="),
+    ] {
+        assert_eq!(run(&checker, invalid.as_bytes()).0, Err(Trap::Byte));
+    }
 }
