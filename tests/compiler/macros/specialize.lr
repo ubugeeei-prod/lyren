@@ -1,0 +1,77 @@
+// lint: width=88
+// Reuse the expansion library from the macro suite and the same
+// dependent checker and specializer used for ordinary units.
+let build_specializer :=
+  | (dir : bytes) : bytes -> (
+    let buf := alloc 65536;
+    let compiler := append_bytes (dir, "compiler.lr");
+    let pieces := append_bytes (dir, "macro-parts.lr");
+    let unit := append_bytes (dir, "macro-stage.lr");
+    let stage := "lyren/compiler/macros/stage.lr";
+    let _ := join (buf, unit, compiler, pieces, stage);
+    let _ := compile (dir, unit, "macro-stage");
+    let core := dependent_core dir buf;
+    let pass := dependent_file "specialize.lr";
+    let entry := dependent_file "specialize_main.lr";
+    let source := append_bytes (dir, "macro-specialize.lr");
+    let _ := join (buf, source, core, pass, entry);
+    compile (dir, source, "specialize")
+  )
+
+let reject_unit :=
+  | (dir tool source detail : bytes) -> (
+    let input := append_bytes (dir, "macro-invalid.lr");
+    let _ := save (input, source);
+    let result := cli dir tool "--specialize" input 1 detail;
+    expect (tool, result, "")
+  )
+
+// Every inserted declaration is unused. All must check before main can
+// become a residual program. Errors must refer to the original snapshot.
+let reject_declaration :=
+  | (dir tool body detail : bytes) -> (
+    let head := "let m! := | (a : bool) : u32 -> (match a with ";
+    let arms := "| true -> 1 | false -> 0)\n";
+    let prefix := append_bytes (head, arms);
+    let tail := "\nlet main := | (x : u32) -> x\n";
+    let source := append_bytes (prefix, append_bytes (body, tail));
+    reject_unit dir tool source detail
+  )
+
+let check_dependent_errors :=
+  | (dir tool : bytes) -> (
+    let mismatch := " Declared result mismatch. Check the body against its ";
+    let hint := "result type. The universe of type u is type (u + 1).\n";
+    let detail := append_bytes (mismatch, hint);
+    let witness := "let proof := | (p : u32 -> type 0) (w : p 1) : p m!(false) -> w";
+    let copied := append_bytes ("E38@134", detail);
+    let _ := reject_declaration dir tool witness copied;
+    let call := append_bytes ("E38@90 (template at byte 4)", detail);
+    let _ := reject_declaration dir tool "let bad : bool := m!(true)" call;
+    let wrong := "E11@102 Template type mismatch. Check literal arguments ";
+    let type_error := append_bytes (wrong, "and parameter types.\n");
+    let unit := "let test := | (x : u32) -> m!(1)";
+    let _ := reject_declaration dir tool unit type_error;
+    let missing := "E45@0 Missing main. Declare main in the dependent unit.\n";
+    let _ := reject_unit dir tool "" missing;
+    let entry := "let main := | (x : bool) -> x";
+    let signature := "E46@4 Unsupported main. Give main the type u32 -> u32.\n";
+    reject_unit dir tool entry signature
+  )
+
+let check_specialization :=
+  | (dir tool : bytes) : u32 -> (
+    let flag := "--specialize";
+    let plain := "tests/dependent/specialize/partial.lr";
+    let identity := cli dir tool flag plain 0 "";
+    let _ := expect (tool, identity, "let main :=\n  | (x0 : u32) : u32 -> x0\n");
+    let example := "tests/compiler/macros/witness.lr";
+    let selected := cli dir tool flag example 0 "";
+    let expected := "let main :=\n  | (x0 : u32) : u32 -> 1\n";
+    let _ := expect (tool, selected, expected);
+    let program := compile (dir, selected, "selected-main");
+    let _ := observe (dir, program, "", 0, "");
+    let again := cli dir tool flag example 0 "";
+    let _ := expect (tool, again, expected);
+    check_dependent_errors dir tool
+  )
