@@ -1,0 +1,105 @@
+// lint: width=88
+// Check each complete section before writing it. Copy unchanged runs,
+// including whitespace, syntax highlighting and SVG coordinates.
+let page_format := new (lexicon, lexicon, bytes)
+
+let print_format :=
+  | (_ : u32) -> (
+    let query := "<span class=\"query\" title=\"型の表示を切り替える\">";
+    page_format (prepare (elements 0), prepare (attributes 0), query)
+  )
+
+let edits := (
+  | unchanged
+  | disable_at (u32, edits)
+  | reveal_at (u32, u32, edits)
+)
+
+let is_control :=
+  | (kind : role) -> match kind with
+    | ordinary      -> false
+    | control       -> true
+    | hyperlink     -> false
+    | paint         -> false
+    | arrow         -> false
+    | readonly_flag -> false
+
+let next_tag :=
+  | (buf : bytes) (i : u32) : u32 -> match get (buf, i) with
+    | 0  -> i
+    | 60 -> i
+    | 9  -> next_tag buf (i + 1)
+    | 10 -> next_tag buf (i + 1)
+    | _ when (get (buf, i)) < 32 -> write 256
+    | _ when (get (buf, i)) < 128 -> next_tag buf (i + 1)
+    | _ -> match utf8_next (buf, i) with
+      | malformed _ -> write 256
+      | scalar next -> next_tag buf next
+
+let closing_tag :=
+  | (names : lexicon) (buf : bytes) (start : u32) -> (
+    let (end, _) := classify names buf start;
+    match get (buf, end) with
+      | 62 -> end + 1
+      | _  -> write 256
+  )
+
+// Keep only the edits in reverse order. The page itself stays in buf.
+let static_section :=
+  | (format : page_format) (buf : bytes) (i : u32) (changes : edits) : edits -> (
+    let page_format (names, keys, query) := format;
+    let pos := next_tag buf i;
+    match true with
+      | _ when (get (buf, pos)) == 0 -> changes
+      | _ when (get (buf, pos + 1)) == 47 -> (
+        let next := closing_tag names buf (pos + 2);
+        static_section format buf next changes
+      )
+      | _ when matches_at buf query pos 0 -> (
+        let next := pos + (size query);
+        static_section format buf next (reveal_at (pos, next, changes))
+      )
+      | _ -> (
+        let (end, kind) := classify names buf (pos + 1);
+        let next := after_attributes keys buf end;
+        match is_control kind with
+          | false -> static_section format buf next changes
+          | true  -> static_section format buf next (disable_at (end, changes))
+      )
+  )
+
+let write_range :=
+  | (buf : bytes) (i end : u32) : u32 -> match i == end with
+    | true  -> end
+    | false -> (
+      let _ := write (get (buf, i));
+      write_range buf (i + 1) end
+    )
+
+// Bound the non-tail traversal before the first write to this page.
+let has_controls :=
+  | (changes : edits) (count : u32) (found : bool) : bool -> (
+    let _ := match 64 < count with
+      | true  -> write 256
+      | false -> 0;
+    match changes with
+      | unchanged -> found
+      | disable_at (_, rest) -> has_controls rest (count + 1) true
+      | reveal_at (_, _, rest) -> has_controls rest (count + 1) found
+  )
+
+let apply_edits :=
+  | (buf : bytes) (changes : edits) (start : u32) : u32 -> match changes with
+    | unchanged -> start
+    | disable_at (pos, earlier) -> (
+      let i := apply_edits buf earlier start;
+      let _ := write_range buf i pos;
+      let _ := markup " disabled";
+      pos
+    )
+    | reveal_at (pos, next, earlier) -> (
+      let i := apply_edits buf earlier start;
+      let _ := write_range buf i pos;
+      let _ := markup "<span class=\"query\">";
+      next
+    )

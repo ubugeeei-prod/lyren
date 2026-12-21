@@ -206,7 +206,8 @@ cover and the unnumbered headings. Open `contents.html` locally beside
 `language-design.html`. Each row leads to the original section.
 
 Concatenate the four document library files, `reader/input.lr`,
-`lyren/std/doc/buffer.lr`, `pages/input.lr` and `pages/render.lr`.
+`lyren/std/doc/buffer.lr`, `pages/input.lr`, `pages/links.lr` and
+`pages/render.lr`.
 Apply the document filter, compile and link natively. Read the draft on
 stdin and save stdout as `contents.html` on success.
 
@@ -215,3 +216,33 @@ retains each alphanumeric ID, section number and title. Before emitting
 the index it checks ID uniqueness, page footers starting at 2 and the
 boundary after the final section. It reads only the first heading on
 each page. This is an importer for the current draft format.
+
+## Read the whole book without scripts
+
+Open `static.html` locally. Use 全ページの見出し for the full list or
+規則索引 for the rules. Find works on the Japanese prose, code, examples
+and outcomes. Type hints stay visible and diagrams remain inline SVG.
+The original table of contents and section links stay in the same file.
+
+Keep `language-design.pdf` and `language-design.html` beside it. The PDF
+link opens the print edition. The controls are disabled in this view.
+On each page with controls, 設計草案で操作する opens the same page in
+the interactive draft. External references still need a connection.
+
+Build from the table of contents sources through `pages/links.lr`.
+Append `pages/markup.lr`, `pages/section.lr` and `pages/static.lr`, then
+apply the document source filter and compile and link natively.
+Pass the trusted draft on stdin. Write to a temporary file and keep it
+as `static.html` only on success. Later failures can leave earlier pages
+in the stream.
+
+The importer supplies its own header and stops at the script boundary.
+It checks tag and attribute names against the draft vocabulary, accepts
+fragment and HTTPS links and records up to 64 control and hint edits
+per page. This assumes the original nesting and quoted attributes.
+It is specific to this book and unsuitable for sanitizing arbitrary HTML.
+
+The native test rebuilds the table of contents from the generated pages
+and compares it byte for byte with the one from the original. When the
+draft changes, check the full section text, diagrams and link destinations
+as well. Keep both editions until the interactive features have migrated.

@@ -1,0 +1,201 @@
+// lint: width=88
+// This is the vocabulary of the checked-in draft, including its diagrams.
+// Allocate the word lists once so that each of the thousands of spans
+// in highlighted listings can reuse the same name table.
+let role := (
+  | ordinary
+  | control
+  | hyperlink
+  | paint
+  | arrow
+  | readonly_flag
+)
+
+let vocabulary := (
+  | words (bytes, role, vocabulary)
+  | no_words
+)
+
+let elements :=
+  | (_ : u32) -> (
+    let form := words ("button input select textarea", control, no_words);
+    let diagrams := "svg circle defs marker path rect text";
+    let svg := words (diagrams, ordinary, form);
+    let labels := "label nav option output small summary";
+    let fields := words (labels, ordinary, svg);
+    let prose := "aside code details figure figcaption h1 i";
+    let paragraphs := words (prose, ordinary, fields);
+    let pages := "article em footer h2 h3 header section table th";
+    let layout := words (pages, ordinary, paragraphs);
+    words ("span a p pre div b td tr", ordinary, layout)
+  )
+
+let attributes :=
+  | (_ : u32) -> (
+    let flag := words ("readonly", readonly_flag, no_words);
+    let marker := words ("marker-end", arrow, flag);
+    let colors := words ("fill stroke", paint, marker);
+    let size_names := "markerheight markerwidth orient refx refy stroke-width";
+    let geometry := words (size_names, ordinary, colors);
+    let shapes := "x y cx cy d r height width font-size text-anchor viewbox";
+    let svg := words (shapes, ordinary, geometry);
+    let names := "autocapitalize autocorrect for placeholder rows spellcheck";
+    let controls := words (names, ordinary, svg);
+    let aria := "aria-hidden aria-label aria-labelledby aria-live role";
+    let labels := words (aria, ordinary, controls);
+    let props := "data-ch data-file data-save type value wrap";
+    let data := words (props, ordinary, labels);
+    let links := words ("href", hyperlink, data);
+    words ("class id", ordinary, links)
+  )
+
+// Each row of the prefix tree holds ASCII transitions and a group
+// number in column zero. Row zero is the root and never a destination.
+// Look up a complete tag or attribute in one pass over its spelling.
+let lexicon := new (bytes, vocabulary)
+
+let insert_words :=
+  | (table names : bytes) (group i row free : u32) : u32 ->
+    match i == (size names) with
+      | true -> (
+        let _ := put (table, row * 128, group);
+        free
+      )
+      | false -> (
+        let x := get (names, i);
+        let cell := (row * 128) + x;
+        let next := get (table, cell);
+        match true with
+          | _ when x == 32 -> (
+            let _ := put (table, row * 128, group);
+            insert_words table names group (i + 1) 0 free
+          )
+          | _ when next == 0 -> (
+            let _ := match free < 256 with
+              | true  -> 0
+              | false -> write 256;
+            let _ := put (table, cell, free);
+            insert_words table names group (i + 1) free (free + 1)
+          )
+          | _ -> insert_words table names group (i + 1) next free
+      )
+
+let fill_table :=
+  | (table : bytes) (choices : vocabulary) (group free : u32) : u32 ->
+    match choices with
+      | no_words -> free
+      | words (names, _, rest) -> (
+        let next := insert_words table names group 0 0 free;
+        fill_table table rest (group + 1) next
+      )
+
+let prepare :=
+  | (choices : vocabulary) -> (
+    let table := alloc (256 * 128);
+    let _ := fill_table table choices 1 1;
+    lexicon (table, choices)
+  )
+
+let group_role :=
+  | (choices : vocabulary) (group : u32) : role -> match choices with
+    | no_words -> (
+      let _ := write 256;
+      ordinary
+    )
+    | words (_, kind, rest) -> match group with
+      | 1 -> kind
+      | _ -> group_role rest (group - 1)
+
+let lookup_name :=
+  | (table buf : bytes) (i row : u32) : (u32, u32) -> (
+    let x := get (buf, i);
+    let base := row * 128;
+    match true with
+      | _ when 127 < x -> (i, write 256)
+      | _ when x == 0 -> (i, write 256)
+      | _ -> (
+        let next := get (table, base + x);
+        match next with
+          | 0 -> (i, get (table, base))
+          | _ -> lookup_name table buf (i + 1) next
+      )
+  )
+
+let classify :=
+  | (lexicon (table, choices) : lexicon) (buf : bytes) (i : u32) -> (
+    let (end, group) := lookup_name table buf i 0;
+    (end, group_role choices group)
+  )
+
+let value_end :=
+  | (buf : bytes) (i : u32) : u32 -> (
+    let x := get (buf, i);
+    match x with
+      | 34 -> i
+      | 38 -> write 256
+      | 60 -> write 256
+      | 62 -> write 256
+      | _ when x < 32 -> write 256
+      | _ when x < 128 -> value_end buf (i + 1)
+      | _ -> match utf8_next (buf, i) with
+        | malformed _ -> write 256
+        | scalar next -> value_end buf next
+  )
+
+let local_id :=
+  | (buf : bytes) (i end : u32) -> match true with
+    | _ when i == end -> write 256
+    | _ when (anchor_end buf i) == end -> end
+    | _ -> write 256
+
+let check_value :=
+  | (kind : role) (buf : bytes) (i end : u32) -> match kind with
+    | ordinary -> end
+    | hyperlink -> match get (buf, i) with
+      | 35 -> local_id buf (i + 1) end
+      | _  -> consume buf i "https://"
+    | paint -> match get (buf, i) with
+      | 35 -> local_id buf (i + 1) end
+      | _ when (i + 4) == end -> consume buf i "none"
+      | _ -> write 256
+    | arrow -> (
+      let start := consume buf i "url(#";
+      let close := local_id buf start (end - 1);
+      consume buf close ")"
+    )
+    | control -> write 256
+    | readonly_flag -> write 256
+
+let has_value :=
+  | (kind : role) -> match kind with
+    | readonly_flag -> false
+    | ordinary      -> true
+    | hyperlink     -> true
+    | paint         -> true
+    | arrow         -> true
+    | control       -> true
+
+let after_attribute :=
+  | (keys : lexicon) (buf : bytes) (start : u32) -> (
+    let (end, kind) := classify keys buf start;
+    match has_value kind with
+      | false -> end
+      | true -> (
+        let _ := match get (buf, end) with
+          | 61 -> 0
+          | _  -> write 256;
+        let _ := match get (buf, end + 1) with
+          | 34 -> 0
+          | _  -> write 256;
+        let i := end + 2;
+        let stop := value_end buf i;
+        let _ := check_value kind buf i stop;
+        stop + 1
+      )
+  )
+
+let after_attributes :=
+  | (keys : lexicon) (buf : bytes) (i : u32) : u32 -> match get (buf, i) with
+    | 62 -> i + 1
+    | 32 -> after_attributes keys buf (after_attribute keys buf (i + 1))
+    | _  -> write 256
