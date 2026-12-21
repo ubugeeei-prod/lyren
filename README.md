@@ -1,6 +1,6 @@
 # Lyren
 
-**Extremely early development · pre-alpha.** Lyren is a language design and a set of research prototypes. There is no working Lyren compiler, proof kernel, or stable language release yet. Syntax, semantics, file formats, and APIs can change without notice.
+**Extremely early development · pre-alpha.** Lyren is a language design and a set of research prototypes. The bootstrap compiler rebuilds itself for a restricted dialect. The full language, proof kernel and stable release remain in development. Syntax, semantics, file formats, and APIs can change without notice.
 
 Lyren aims to bring low-latency systems programming, functional programming, and machine-checked proofs into one language. A parser should be able to borrow a buffer, express why a read is in bounds, and compile to a tight loop without requiring a tracing garbage collector.
 
@@ -16,6 +16,7 @@ Lyren aims to bring low-latency systems programming, functional programming, and
 | Component | Current scope |
 | --- | --- |
 | [B0](src/bootstrap/b0/) | Static Linux x86-64 Rust seed with no_std, no libc and no external libraries |
+| [C0 core](src/bootstrap/c0/core/) | A Lyren compiler for a subset of S0 that reproduces its B0 image |
 | [Plectra](src/ir/) | Standalone, single-block i32 IR, verifier, incremental function cache, and WebAssembly emitter |
 | [Document model](src/tooling/) | Versioned edits, recovery, and conservative formatting for a line-oriented subset |
 | [Language rules](spec/index.json) | 269 draft rules linked to examples, with [two](spec/core.lr) [fragments](spec/contracts.lr) of a formal specification in Lyren |
