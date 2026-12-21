@@ -85,3 +85,9 @@ For the recursive payload extension, the product compiler first built
 the extended compiler with the old runtime. That image rebuilt the same
 source with the new payload helpers. The next two generations agree.
 The change in the embedded runtime is expected at the first rebuild.
+
+LYREN_JOBS selects up to 64 workers. Worker i checks offsets i, i+jobs,
+i+2*jobs and so on, sharing one immutable rebuilt compiler. The main
+workflow runs 512 pairs on 16 cores when bootstrap or Lyren tooling changes.
+Dispatch S0 differential replay with a starting seed for 8,192 pairs on
+32 cores. A failing seed replays unchanged with a single worker.

@@ -92,16 +92,31 @@ fn generated_programs() {
     let begin = Instant::now();
     let next = success(COMPILER, SOURCE);
     assert!(next == COMPILER);
-    for i in 0..count {
-        let seed = start.checked_add(i).unwrap();
-        check(seed, &next);
-        if i % 100 == 99 || i + 1 == count {
-            eprintln!(
-                "{} pairs passed, last seed {}, {:.1}s",
-                i + 1,
-                seed,
-                begin.elapsed().as_secs_f64()
-            );
+    let workers = number("LYREN_JOBS", 1).min(count);
+    assert!((1..=64).contains(&workers));
+    let last = start.checked_add(count - 1).expect("seed range overflow");
+    eprintln!("checking {start}..={last} on {workers} workers");
+    std::thread::scope(|scope| {
+        for worker in 0..workers {
+            let compiler = &next;
+            scope.spawn(move || {
+                for index in (worker..count).step_by(workers as usize) {
+                    let seed = start + index;
+                    check(seed, compiler);
+                    if workers == 1 && index % 100 == 99 {
+                        eprintln!(
+                            "{} pairs passed, last seed {}, {:.1}s",
+                            index + 1,
+                            seed,
+                            begin.elapsed().as_secs_f64()
+                        );
+                    }
+                }
+            });
         }
-    }
+    });
+    eprintln!(
+        "{count} pairs passed, last seed {last}, {:.1}s",
+        begin.elapsed().as_secs_f64()
+    );
 }
