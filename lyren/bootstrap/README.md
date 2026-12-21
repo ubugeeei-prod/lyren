@@ -44,7 +44,6 @@ that switches the last consumer.
 | Work | Current files | Required comparison |
 | --- | --- | --- |
 | #26 | plectra/{bench,cli,core,session,test,examples/rpn}.mjs | Standalone checks, exact poly.wasm, cache traces and benchmark inputs |
-| #27 | lyren/tooling/{document,test}.mjs | Incremental and fresh text, recovery, versions and formatting |
 | #34 | docs/book/language-design.html | Offline navigation, anchors and searchable rule index without embedded scripts |
 
 The [replay driver](../../.x/replay.lr) owns the two working directories,
