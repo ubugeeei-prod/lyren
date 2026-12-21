@@ -66,52 +66,74 @@ let assemble : (u32, bytes, u32) -> u32 =
 let cli_unit : (u32, bytes, bytes) -> u32 =
   | (dir, id, path) -> assemble (dir, id, append (literal "lyren/cli/", literal path))
 
-let portable_backends :=
-  | (dir : u32) -> (
+let compiler_unit :=
+  | (entry : bytes) -> cat (core_inputs 0, literal "\t", literal entry)
+
+let wasm_unit :=
+  | (entry : bytes) -> (
     let base := literal "lyren/compiler/backends/wasm/";
-    let lower := cat (base, literal "lower.lr\t", base);
-    let _ := assemble (dir, "wasm", append (lower, literal "wasm1.lr"));
-    let _ := assemble (dir, "wasi", append (lower, literal "wasi1.lr"));
-    assemble (dir, "llvm", literal "lyren/compiler/backends/llvm/lower.lr")
+    let inputs := cat (base, literal "lower.lr\t", base);
+    append (inputs, literal entry)
   )
 
-let compile_tools : u32 -> u32 =
-  | dir -> (
-    let base = append (core_inputs 0, literal "\t");
-    let backend = literal "lyren/compiler/backends/native/linux_x64.lr\t";
-    let driver = cat (base, backend, literal "lyren/cli/build_entry.lr");
-    let _ = assemble (dir, "build", driver);
-    let checker = append (base, literal "lyren/compiler/check_entry.lr");
-    let _ = assemble (dir, "check", checker);
-    let lib = literal "lyren/compiler/library_entry.lr";
-    let _ = assemble (dir, "library", append (base, lib));
-    let _ = assemble (dir, "types", append (base, literal "lyren/compiler/types.lr"));
-    let _ = assemble (dir, "lint", literal "lyren/tooling/lint.lr");
-    let _ = assemble (dir, "layout", literal "lyren/tooling/layout.lr");
-    let _ = assemble (dir, "suite", literal "lyren/tooling/suite.lr");
-    let runtime = file (literal "lyren/tooling/test_runtime.lr");
-    save (under (dir, "test_runtime"), runtime)
+let manifest_unit :=
+  | (entry : bytes) -> (
+    let inputs := literal "lyren/cli/manifest.lr\tlyren/cli/config.lr\tlyren/cli/";
+    append (inputs, literal entry)
   )
 
-let workspace_tools : u32 -> u32 =
-  | dir -> (
-    let config = literal "lyren/cli/manifest.lr\tlyren/cli/config.lr\tlyren/cli/";
-    let _ = assemble (dir, "config", append (config, literal "config_entry.lr"));
-    let _ = assemble (dir, "pins", append (config, literal "pins.lr"));
-    let _ = assemble (dir, "tasks", append (config, literal "tasks.lr"));
-    let _ = cli_unit (dir, "interfaces", "interface_input.lr\tlyren/cli/interfaces.lr");
-    let _ = cli_unit (dir, "plan", "plan.lr");
-    let _ = cli_unit (dir, "scaffold", "scaffold.lr");
-    let _ = cli_unit (dir, "help", "help.lr");
-    let common = literal "lyren/lsp/common.lr\t";
-    let diagnostics = append (common, literal "lyren/cli/diagnostics.lr");
-    let _ = assemble (dir, "diagnostics", diagnostics);
-    let router = literal "lyren/lsp/json.lr\tlyren/lsp/server.lr";
-    let _ = assemble (dir, "lsp_server", append (common, router));
-    let syntax = literal "lyren/compiler/dependent/syntax.lr\t";
-    let render = literal "lyren/compiler/dependent/check.lr\tlyren/lsp/render.lr";
-    assemble (dir, "lsp_render", cat (common, syntax, render))
+let render_unit :=
+  | (_ : u32) -> (
+    let common := literal "lyren/lsp/common.lr\t";
+    let syntax := literal "lyren/compiler/dependent/syntax.lr\t";
+    let render := literal "lyren/compiler/dependent/check.lr\tlyren/lsp/render.lr";
+    cat (common, syntax, render)
   )
+
+// Keep the build order and archive coverage in one place. Each row names
+// a file installed next to lr and its source inputs in dependency order.
+let filter_count := 20
+
+let filter_spec :=
+  | 0  -> (
+    let backend := "lyren/compiler/backends/native/linux_x64.lr\t";
+    ("build", append (compiler_unit backend, literal "lyren/cli/build_entry.lr"))
+  )
+  | 1  -> ("check", compiler_unit "lyren/compiler/check_entry.lr")
+  | 2  -> ("library", compiler_unit "lyren/compiler/library_entry.lr")
+  | 3  -> ("types", compiler_unit "lyren/compiler/types.lr")
+  | 4  -> ("lint", literal "lyren/tooling/lint.lr")
+  | 5  -> ("layout", literal "lyren/tooling/layout.lr")
+  | 6  -> ("suite", literal "lyren/tooling/suite.lr")
+  | 7  -> ("wasm", wasm_unit "wasm1.lr")
+  | 8  -> ("wasi", wasm_unit "wasi1.lr")
+  | 9  -> ("llvm", literal "lyren/compiler/backends/llvm/lower.lr")
+  | 10 -> ("config", manifest_unit "config_entry.lr")
+  | 11 -> ("pins", manifest_unit "pins.lr")
+  | 12 -> ("tasks", manifest_unit "tasks.lr")
+  | 13 -> (
+    let inputs := literal "lyren/cli/interface_input.lr\tlyren/cli/interfaces.lr";
+    ("interfaces", inputs)
+  )
+  | 14 -> ("plan", literal "lyren/cli/plan.lr")
+  | 15 -> ("scaffold", literal "lyren/cli/scaffold.lr")
+  | 16 -> ("help", literal "lyren/cli/help.lr")
+  | 17 -> ("diagnostics", literal "lyren/lsp/common.lr\tlyren/cli/diagnostics.lr")
+  | 18 -> (
+    let router := literal "lyren/lsp/json.lr\tlyren/lsp/server.lr";
+    ("lsp_server", append (literal "lyren/lsp/common.lr\t", router))
+  )
+  | 19 -> ("lsp_render", render_unit 0)
+  | _  -> ("", fail "Unknown workspace filter.\n")
+
+let install_filters :=
+  | (dir : u32, i : u32) : u32 -> match i == filter_count with
+    | true  -> 0
+    | false -> (
+      let (name, sources) := filter_spec i;
+      let _ := assemble (dir, name, sources);
+      install_filters (dir, i + 1)
+    )
 
 let process_sources :=
   | (_ : u32) -> (
@@ -230,9 +252,9 @@ let build_tools :=
     let dir = under (work, "workspace-tools");
     let _ = system_call ("mkdir\t", dir);
     let _ = bootstrap_filters (work, dir);
-    let _ = compile_tools dir;
-    let _ = portable_backends dir;
-    let _ = workspace_tools dir;
+    let _ := install_filters (dir, 0);
+    let runtime := file (literal "lyren/tooling/test_runtime.lr");
+    let _ := save (under (dir, "test_runtime"), runtime);
     let _ = install_tool_host (work, dir);
     let _ = stage_process (work, dir, "lsp", lsp_sources 0);
     let driver = stage_process (work, dir, "lr", driver_sources trace);
