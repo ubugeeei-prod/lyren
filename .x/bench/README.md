@@ -6,7 +6,8 @@ against generated packages and checks cache reuse and failure behavior.
 
 ## Native process probe
 
-The [comparison driver](../compare.lr) first
+The [native report](native.lr) uses the [comparison driver](../compare.lr)
+in the same child process as the specialization benchmarks. That process first
 [builds and checks a standalone Linux lr](../standalone.lr).
 That compiler builds [mix.lr](mix.lr) and its independent
 [reference](reference.lr). The only external-language sources in this
