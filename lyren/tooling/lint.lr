@@ -1,78 +1,82 @@
+// lint: width=88
 // Read a single source. Diagnostics use one-based line and byte columns.
-let number : u32 -> u32 =
-  | n -> (
-    let high = match n < 10 with
+let number :=
+  | (n : u32) : u32 -> (
+    let high := match n < 10 with
       | true -> 0
       | false -> number (n / 10);
+
     write (48 + (n % 10))
   )
 
-let warn : (u32, u32, u32) -> u32 =
-  | (id, line, col) -> (
-    let mark = write 76;
-    let code = number id;
-    let at = write 64;
-    let row = number line;
-    let colon = write 58;
-    let offset = number col;
+let field :=
+  | (prefix : u32, value : u32) -> (
+    let mark := write prefix;
+
+    number value
+  )
+
+let warn :=
+  | (id : u32, line : u32, col : u32) -> (
+    let code := field (76, id);
+
+    let row := field (64, line);
+
+    let offset := field (58, col);
+
     write 10
   )
 
-let name_part : u32 -> bool =
-  | x -> match x with
+let name_part :=
+  | (x : u32) -> match x with
     | 95 -> true
     | _ when (x - 97) < 26 -> true
     | _ when (x - 65) < 26 -> true
     | _ -> (x - 48) < 10
 
-let end_name : (bytes, u32) -> u32 =
-  | (b, i) -> match name_part (get (b, i)) with
+let end_name :=
+  | (b : bytes, i : u32) : u32 -> match name_part (get (b, i)) with
     | true -> end_name (b, i + 1)
     | false -> i
 
-let token : (bytes, u32, u32) -> u32 =
-  | (b, i, end) -> match end - i with
-    | 3 -> match get (b, i) with
-      | 108 -> match get (b, i + 1) with
-        | 101 -> get (b, i + 2)
-        | _ -> 0
+let pair :=
+  | (b : bytes, i : u32) -> ((get (b, i)) * 256) + (get (b, i + 1))
+
+// Check the prefixes "le" and "ma" + "tc". The last byte selects let or match.
+let token :=
+  | (b : bytes, i : u32, end : u32) -> match end - i with
+    | 3 when (pair (b, i)) == 27749 -> get (b, i + 2)
+    | 5 when (pair (b, i)) == 28001 -> match pair (b, i + 2) with
+      | 29795 -> get (b, i + 4)
       | _ -> 0
-    | 5 -> (
-      let a = ((get (b, i)) * 256) + (get (b, i + 1));
-      let c = ((get (b, i + 2)) * 256) + (get (b, i + 3));
-      match a with
-        | 28001 -> match c with
-          | 29795 -> get (b, i + 4)
-          | _ -> 0
-        | _ -> 0
-    )
     | _ -> 0
 
-let space : (bytes, u32) -> u32 =
-  | (b, i) -> match get (b, i) with
+let space :=
+  | (b : bytes, i : u32) : u32 -> match get (b, i) with
     | 9 -> space (b, i + 1)
     | 32 -> space (b, i + 1)
     | _ -> i
 
-let newline : (bytes, u32) -> u32 =
-  | (b, i) -> match get (b, i) with
+let newline :=
+  | (b : bytes, i : u32) : u32 -> match get (b, i) with
     | 0 -> i
     | 10 -> i
     | 13 -> i
     | _ -> newline (b, i + 1)
 
-let quoted : (bytes, u32, u32, bool) -> u32 =
-  | (b, i, quote, escaped) -> match get (b, i) with
-    | 0 -> i
-    | 10 -> i
-    | 13 -> i
-    | _ when escaped -> quoted (b, i + 1, quote, false)
-    | 92 -> quoted (b, i + 1, quote, true)
-    | _ when (get (b, i)) == quote -> i + 1
-    | _ -> quoted (b, i + 1, quote, false)
+let quoted :=
+  | (b : bytes, i : u32, quote : u32, escaped : bool) : u32 ->
+    match get (b, i) with
+      | 0 -> i
+      | 10 -> i
+      | 13 -> i
+      | _ when escaped -> quoted (b, i + 1, quote, false)
+      | 92 -> quoted (b, i + 1, quote, true)
+      | _ when (get (b, i)) == quote -> i + 1
+      | _ -> quoted (b, i + 1, quote, false)
 
-let next_code : (bytes, u32) -> u32 =
-  | (b, i) -> match get (b, i) with
+let next_code :=
+  | (b : bytes, i : u32) : u32 -> match get (b, i) with
     | 0 -> i
     | 47 -> match get (b, i + 1) with
       | 47 -> next_code (b, newline (b, i))
@@ -80,121 +84,233 @@ let next_code : (bytes, u32) -> u32 =
     | _ when (get (b, i)) < 33 -> next_code (b, i + 1)
     | _ -> i
 
-let block : (bytes, u32) -> bool =
-  | (b, p) -> (
-    let i = next_code (b, p);
+let block :=
+  | (b : bytes, p : u32) -> (
+    let i := next_code (b, p);
+
     token (b, i, end_name (b, i)) == 116
   )
 
+// Only an exact first-line directive opts in. No new host protocol.
+let width_mode := (
+  | disabled
+  | checking
+  | reported
+)
+
+let directive :=
+  | (b : bytes, marker : bytes, i : u32) : width_mode -> match true with
+    | _ when i == (size marker) -> match get (b, i) with
+      | 0 -> checking
+      | 10 -> checking
+      | 13 -> checking
+      | _ -> disabled
+    | _ when (get (b, i)) == (get (marker, i)) -> directive (b, marker, i + 1)
+    | _ -> disabled
+
+let next_width :=
+  | (mode : width_mode) -> match mode with
+    | disabled -> disabled
+    | checking -> checking
+    | reported -> checking
+
+// Only code contributes a warning. A name may straddle the limit.
+// For a token after whitespace or a literal, point at the token itself.
+let width :=
+  | (x : u32, line : u32, col : u32) -> match x with
+    | 34 -> checking
+    | 39 -> checking
+    | _ when 127 < x -> checking
+    | _ -> (
+      let at := match col < 89 with
+        | true -> 89
+        | false -> col;
+
+      let finding := warn (6, line, at);
+
+      reported
+    )
+
+let margin := new (u32, u32, u32, width_mode)
+
+let nesting := new (u32, u32, u32)
+
+let location := new (u32, u32)
+
 // Each let sequence starts new expressions. Restore the enclosing
 // expression depth at the matching close.
-let open_group : (bytes, u32, u32, u32, u32, u32) -> u32 =
-  | (b, i, raw, depth, line, col) -> (
-    let saved = put (b, 65536 + raw, depth % 256);
+let open_group :=
+  | (b : bytes, i : u32, raw : u32, depth : u32, loc : location) -> (
+    let location (line, col) := loc;
+
+    let saved := put (b, 65536 + raw, depth % 256);
+
     match block (b, i + 1) with
       | true -> 0
       | false -> (
-        let warning = match depth with
+        let warning := match depth with
           | 3 -> warn (1, line, col)
           | _ -> 0;
+
         depth + 1
       )
   )
 
-let pop_matches : (bytes, u32, u32) -> u32 =
-  | (b, active, indent) -> match active with
+let pop_matches :=
+  | (b : bytes, active : u32, indent : u32) : u32 -> match active with
     | 0 -> 0
     | _ when (get (b, 131072 + active)) < indent -> active
     | _ -> pop_matches (b, active - 1, indent)
 
-let enter_match : (bytes, u32, u32, u32, u32) -> u32 =
-  | (b, active, indent, line, col) -> (
-    let level = match indent < 255 with
+let enter_match :=
+  | (b : bytes, active : u32, indent : u32, loc : location) -> (
+    let location (line, col) := loc;
+
+    let level := match indent < 255 with
       | true -> indent
       | false -> 255;
-    let saved = put (b, 131073 + active, level);
-    let diagnostic = match active with
+
+    let saved := put (b, 131073 + active, level);
+
+    let diagnostic := match active with
       | 3 -> warn (2, line, col)
       | _ -> 0;
+
     active + 1
   )
 
-let scan : (bytes, u32, u32, u32, u32, u32, u32, u32, u32, u32) -> u32 =
-  | (b, pos, line, base, first, raw, depth, active, gap, prev) -> (
-    let i = space (b, pos);
-    let x = get (b, i);
-    let col = (i - base) + 1;
-    let indent = first - base;
-    let comment = match x with
-      | 47 -> (get (b, i + 1)) == 47
-      | _ -> false;
+let line_start :=
+  | (b : bytes, i : u32, x : u32) -> match x with
+    | 13 when (get (b, i + 1)) == 10 -> i + 2
+    | _ -> i + 1
+
+let check_bar :=
+  | (b : bytes, i : u32, first : u32, prev : u32, loc : location) -> (
+    let location (line, col) := loc;
+
+    match prev with
+      | 124 -> 0
+      | 61 -> 0
+      | _ when i == first -> 0
+      | _ when (get (b, i + 1)) == 124 -> 0
+      | _ -> warn (3, line, col)
+  )
+
+// Enter at the next token or line ending. Skip indentation only once.
+let scan :=
+  | (
+    b : bytes,
+    i : u32,
+    margin (line, base, first, mode) : margin,
+    nesting (raw, depth, active) : nesting,
+    gap : u32,
+    prev : u32
+  ) : u32 -> (
+    let x := get (b, i);
+
     match x with
       | 0 -> 0
-      | _ when comment -> scan (b, newline (b, i), line, base, first, raw, depth, active, gap, prev)
+      | 47 when (get (b, i + 1)) == 47 -> (
+        let here := margin (line, base, first, mode);
+
+        let groups := nesting (raw, depth, active);
+
+        scan (b, newline (b, i), here, groups, gap, prev)
+      )
       | _ when (x - 10) < 4 -> (
-        let paired = match x with
-          | 13 -> (get (b, i + 1)) == 10
-          | _ -> false;
-        let start = match paired with
-          | true -> i + 2
-          | false -> i + 1;
-        let margin = space (b, start);
-        let count = match first == i with
+        let start := line_start (b, i, x);
+
+        let left := space (b, start);
+
+        let next := margin (line + 1, start, left, next_width mode);
+
+        let count := match first == i with
           | true -> 0
           | false -> gap;
-        scan (b, start, line + 1, start, margin, raw, depth, active, count, prev)
+
+        scan (b, left, next, nesting (raw, depth, active), count, prev)
       )
       | _ -> (
-        let parents = match i == first with
+        let col := (i - base) + 1;
+
+        let indent := first - base;
+
+        let parents := match i == first with
           | true -> pop_matches (b, active, indent)
           | false -> active;
-        let end = match x with
+
+        let end := match x with
           | 34 -> quoted (b, i + 1, x, false)
           | 39 -> quoted (b, i + 1, x, false)
-          | _ when name_part x -> end_name (b, i)
+          | _ when name_part x -> end_name (b, i + 1)
           | _ -> i + 1;
-        let k = token (b, i, end);
-        let spacing = match gap with
-          | 0 -> 0
-          | _ when (raw + indent) == 0 -> match k with
-            | 116 -> warn (4, line, col)
-            | _ -> 0
+
+        let k := match x with
+          | 108 -> token (b, i, end)
+          | 109 -> token (b, i, end)
           | _ -> 0;
-        let nested = match k with
-          | 104 -> enter_match (b, parents, indent, line, col)
+
+        let spacing := match k with
+          | 116 when (raw + indent) == 0 -> match gap with
+            | 0 -> 0
+            | _ -> warn (4, line, col)
+          | _ -> 0;
+
+        let nested := match k with
+          | 104 -> enter_match (b, parents, indent, location (line, col))
           | _ -> parents;
-        let bar = match x with
-          | 124 -> match prev with
-            | 124 -> 0
-            | _ when (get (b, i + 1)) == 124 -> 0
-            | 61 -> 0
-            | _ when i == first -> 0
-            | _ -> warn (3, line, col)
+
+        let bar := match x with
+          | 124 -> check_bar (b, i, first, prev, location (line, col))
           | _ -> 0;
-        let level = match x with
-          | 40 -> open_group (b, i, raw, depth, line, col)
-          | 41 -> match raw with
-            | 0 -> 0
-            | _ -> get (b, 65535 + raw)
-          | _ -> depth;
-        let stack = match x with
-          | 40 -> raw + 1
-          | 41 -> match raw with
-            | 0 -> 0
-            | _ -> raw - 1
-          | _ -> raw;
-        scan (b, end, line, base, first, stack, level, nested, 1, x)
+
+        let next := match x with
+          | 40 -> (
+            let level := open_group (b, i, raw, depth, location (line, col));
+
+            nesting (raw + 1, level, nested)
+          )
+          | 41 when raw == 0 -> nesting (0, 0, nested)
+          | 41 -> nesting (raw - 1, get (b, 65535 + raw), nested)
+          | _ -> nesting (raw, depth, nested);
+
+        let checked := match mode with
+          | disabled -> disabled
+          | reported -> reported
+          | checking -> match (base + 88) < end with
+            | true -> width (x, line, col)
+            | false -> checking;
+
+        let current := margin (line, base, first, checked);
+
+        scan (b, space (b, end), current, next, 1, x)
       )
   )
 
-let ingest : (bytes, u32) -> u32 =
-  | (b, i) -> (
-    let x = read 0;
-    match x with
-      | 4294967295 -> scan (b, 0, 1, 0, space (b, 0), 0, 0, 0, 0, 0)
-      | _ when i == 65535 -> warn (5, 1, 1)
-      | _ -> (let stored = put (b, i, x); ingest (b, i + 1))
+let lint :=
+  | (b : bytes) -> (
+    let mode := directive (b, bytes "// lint: width=88", 0);
+
+    let left := space (b, 0);
+
+    let first := margin (1, 0, left, mode);
+
+    scan (b, left, first, nesting (0, 0, 0), 0, 0)
   )
 
-let main : u32 -> u32 =
-  | _ -> ingest (alloc 196610, 0)
+let ingest :=
+  | (b : bytes, i : u32) : u32 -> (
+    let x := read 0;
+
+    match x with
+      | 4294967295 -> lint b
+      | _ when i == 65535 -> warn (5, 1, 1)
+      | _ -> (
+        let stored := put (b, i, x);
+
+        ingest (b, i + 1)
+      )
+  )
+
+let main :=
+  | (_ : u32) -> ingest (alloc 196610, 0)

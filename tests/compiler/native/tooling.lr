@@ -1,0 +1,69 @@
+// Width and CLI diagnostics share one native packet protocol.
+let fixture : bytes -> bytes =
+  | path -> (
+    let buffer = alloc 4096;
+    let n = checked (read_file (path, buffer), path);
+    field (alloc n, buffer, 0, 0)
+  )
+
+let text_tool : (bytes, bytes, bytes) -> bytes =
+  | (dir, path, name) -> (
+    let unit = append_bytes (dir, bytes "text.lr");
+    let common = bytes "lyren/lsp/common.lr";
+    let _ = join (alloc 32768, unit, common, alloc 0, path);
+    compile (dir, unit, name)
+  )
+
+let framed : (bytes, bytes, bytes) -> bytes =
+  | (dir, tool, data) -> (
+    let input = append_bytes (dir, bytes "frame.in");
+    let output = append_bytes (dir, bytes "frame.out");
+    let _ = save (input, data);
+    let _ = run (dir, tool, input, output, false, 0);
+    fixture output
+  )
+
+let diagnostic_packet : (bytes, bytes, bytes, bytes, bytes) -> bytes =
+  | (dir, tool, path, src, message) -> (
+    let name = framed (dir, tool, path);
+    let source = framed (dir, tool, src);
+    let reason = framed (dir, tool, message);
+    append_bytes (name, append_bytes (source, reason))
+  )
+
+let width_checks : bytes -> u32 =
+  | dir -> (
+    let lint = compile (dir, bytes "lyren/tooling/lint.lr", bytes "lint");
+    let fmt = compile (dir, bytes "lyren/tooling/layout.lr", bytes "fmt");
+    let source = fixture (bytes "tests/tooling/width.lr");
+    let expected = fixture (bytes "tests/tooling/width.expected");
+    let bad = fixture (bytes "tests/tooling/width-recovery.input");
+    let warnings = fixture (bytes "tests/tooling/width-recovery.expected");
+    let _ = observe (dir, lint, source, 0, expected);
+    let _ = observe (dir, lint, bad, 0, warnings);
+    let _ = observe (dir, fmt, source, 0, source);
+    let _ = observe (dir, fmt, bad, 0, bad);
+    let first = (delimiter (source, 0, size source, 10)) + 1;
+    let rest = alloc ((size source) - first);
+    let _ = observe (dir, lint, field (rest, source, first, 0), 0, alloc 0);
+    example (dir, bytes "tests/tooling/width.lr", alloc 0, 0, bytes "A")
+  )
+
+let diagnostic_checks : bytes -> u32 =
+  | dir -> (
+    let tool = text_tool (dir, bytes "tests/tooling/packet.lr", bytes "packet");
+    let diag = text_tool (dir, bytes "lyren/cli/diagnostics.lr", bytes "diag");
+    let src = fixture (bytes "tests/tooling/width.lr");
+    let findings = fixture (bytes "tests/tooling/width.expected");
+    let data = diagnostic_packet (dir, tool, bytes "width.lr", src, findings);
+    let human = fixture (bytes "tests/tooling/width.human");
+    let json = fixture (bytes "tests/tooling/width.json");
+    let _ = observe (dir, diag, append_bytes (bytes "H", data), 0, human);
+    let _ = observe (dir, diag, append_bytes (bytes "J", data), 0, json);
+    let path = bytes "tests/compiler/clauses/reject/argument.lr";
+    let name = bytes "argument.lr";
+    let msg = bytes "Byte E55@81";
+    let bad = diagnostic_packet (dir, tool, name, fixture path, msg);
+    let error = fixture (bytes "tests/tooling/overload.json");
+    observe (dir, diag, append_bytes (bytes "J", bad), 0, error)
+  )

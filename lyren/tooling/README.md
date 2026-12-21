@@ -35,7 +35,7 @@ than 65533 bytes excluding LF. Invalid records trap before delivery.
 
 ## Source lint
 
-Compile lint.lr with S0 revision 5 and pass one source on stdin.
+Compile lint.lr with the revision 7 compiler and pass one source on stdin.
 An empty output means no warnings. Diagnostics use L followed by a rule
 number, an at sign, a one-based line and a one-based byte column.
 
@@ -46,10 +46,42 @@ number, an at sign, a one-based line and a one-based byte column.
 | L3 | Inline match arm or sum constructor |
 | L4 | Missing blank line between top-level declarations |
 | L5 | Source larger than 65535 bytes |
+| L6 | Code past byte column 88 (opt in per file) |
 
 The scanner skips quoted text and line comments. A parenthesis introducing
 a let sequence begins a fresh expression context. Match alignment uses
 the indentation of the source. This is a style check independent of C0.
+
+### Width feedback
+
+Put `// lint: width=88` exactly on the first line of a source file to enable
+L6. Use the usual `lr lint FILE` command. The directive is an ordinary comment
+to the compiler. Leaving it out keeps L1 through L5 unchanged.
+
+L6 points to the first code byte beyond column 88 on each line. A name
+crossing the boundary gets a warning at 89. If whitespace or a quoted
+literal crosses it, the next code token gets the warning. Comments,
+quoted text and trailing whitespace alone never trigger L6. Columns are
+one-based byte positions, including one byte per tab. They do not measure
+Unicode display cells. CRLF counts as one line break.
+
+Try moving long arguments onto aligned lines. For a repeated group of
+arguments, give the group a type or extract a helper with a clear purpose.
+
+```lr
+let choose :=
+  | (
+    enabled : bool,
+    when_enabled : u32,
+    when_disabled : u32
+  ) : u32 -> match enabled with
+    | true -> when_enabled
+    | false -> when_disabled
+```
+
+The lint pass emits diagnostics only. Layout does not reflow long lines
+or split literals. See the [native fixtures](../../tests/tooling/README.md)
+for boundary cases and the rendered L6 warning.
 
 ## Tests
 
