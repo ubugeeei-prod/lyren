@@ -102,3 +102,40 @@ templates have a 32,768-byte limit. The dependent checker accepts no
 byte strings, I/O or mutable storage. This path does not establish
 general ownership or effect safety. The [native editor](../../lsp/native/)
 can check dependent fragments with templates without specializing.
+
+## Call a checked scalar function
+
+Use `--function` when the caller supplies runtime inputs. Build a sibling
+named `specialize-function` using the same dependent core and pass as
+`specialize`. Replace only the entry with the existing
+[function entry](../../../tests/dependent/specialize/function_entry.lr).
+Both routes check all declarations after expansion. The
+[kernel](../../compiler/dependent/kernel.lr) rechecks the resulting normal
+values before the specializer selects the root.
+
+~~~text
+/absolute/path/macro-check --function < tests/compiler/macros/lanes.lr
+~~~
+
+In [lanes.lr](../../../tests/compiler/macros/lanes.lr), `lane!(true)`
+selects the index 1. The two inputs to `select_lane` have types `p 0`
+and `p 1`. Only the second input supplies the declared result for every
+family `p`. Changing the call to `lane!(false)` leaves the body returning
+the wrong witness. Expect E38 at that use of `second` and no output.
+
+The original example specializes to this S0 declaration.
+
+~~~lr
+let specialized :=
+  | (x0 : u32) (x1 : u32) : u32 -> x1
+~~~
+
+Append the [two-byte caller](../../../tests/dependent/specialize/wrapper.lr)
+and compile the combined source with C0. With input `AB` it writes `B`.
+The caller owns both reads and the write. Reserve `specialized` and the
+generated parameter names when composing the source.
+
+Use at least one scalar input and a scalar result (`u32` or `bool`).
+The command checks the emitted function on its own. A remaining call
+to an external operation fails that check with a location in the S0
+declaration. The driver cannot check the purity of a later caller.

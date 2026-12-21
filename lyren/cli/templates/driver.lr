@@ -61,6 +61,7 @@ let template_mode := (
   | check
   | expand
   | specialize
+  | function
 )
 
 let dependent_mode :=
@@ -69,6 +70,15 @@ let dependent_mode :=
     | check      -> false
     | expand     -> false
     | specialize -> true
+    | function   -> true
+
+let function_mode :=
+  | (command : template_mode) -> match command with
+    | editor     -> false
+    | check      -> false
+    | expand     -> false
+    | specialize -> false
+    | function   -> true
 
 let report :=
   | (command : template_mode) (detail : u32) -> (
@@ -76,7 +86,8 @@ let report :=
       | editor     -> out detail
       | check      -> log detail
       | expand     -> log detail
-      | specialize -> log detail;
+      | specialize -> log detail
+      | function   -> log detail;
     process_exit 1
   )
 
@@ -87,8 +98,8 @@ let verify :=
     let (ok, result) := run_stage dir "lyren-check" expanded;
     match ok with
       | false -> match dependent_mode command with
-        | true  -> report command (residual_error result)
-        | false -> report command (translate dir source result)
+        | true  -> report command (residual_error command result)
+        | false -> report command (translate command dir source result)
       | true -> (
         let _ := io_ensure ((length result) == 0, "Unexpected checker reply.\n");
         match command with
@@ -96,6 +107,7 @@ let verify :=
           | check      -> 0
           | expand     -> out expanded
           | specialize -> out expanded
+          | function   -> out expanded
       )
   )
 
@@ -103,11 +115,14 @@ let verify :=
 // its failures through the template origins. Only the resulting S0
 // program has new positions independent of the original source.
 let specialize_unit :=
-  | (dir source staged : u32) -> (
-    let (ok, result) := run_stage dir "specialize" staged;
+  | (command : template_mode) (dir source staged : u32) -> (
+    let target := match function_mode command with
+      | true  -> "specialize-function"
+      | false -> "specialize";
+    let (ok, result) := run_stage dir target staged;
     match ok with
-      | true  -> verify specialize dir source result
-      | false -> report specialize (translate dir source result)
+      | true  -> verify command dir source result
+      | false -> report command (translate command dir source result)
   )
 
 let run_command :=
@@ -120,9 +135,9 @@ let run_command :=
     let (ok, result) := run_stage dir filter source;
     match ok with
       | true -> match dependent_mode command with
-        | true  -> specialize_unit dir source result
+        | true  -> specialize_unit command dir source result
         | false -> verify command dir source result
-      | false -> report command (translate dir source result)
+      | false -> report command (translate command dir source result)
   )
 
 // The router also sends test suites to the dependent renderer. Preserve
@@ -142,10 +157,10 @@ let check_fragment :=
     let (ok, staged) := run_stage dir "macro-stage" source;
     let _ := match ok with
       | true  -> 0
-      | false -> report editor (translate dir source staged);
+      | false -> report editor (translate editor dir source staged);
     let (valid, reply) := run_stage dir "dependent" staged;
     match valid with
-      | false -> report editor (translate dir source reply)
+      | false -> report editor (translate editor dir source reply)
       | true -> (
         let _ := io_ensure ((length reply) == 0, "Unexpected checker reply.\n");
         out (literal "C")
@@ -173,6 +188,8 @@ let main :=
       | 2 when arg_is (1, "--check") -> run_command check
       | 2 when arg_is (1, "--expand") -> run_command expand
       | 2 when arg_is (1, "--specialize") -> run_command specialize
+      | 2 when arg_is (1, "--function") -> run_command function
       | 2 when arg_is (1, "--editor-dependent") -> editor_fragment 0
-      | _ -> io_fail "usage: macro-check [--check | --expand | --specialize]\n"
+      | _ ->
+        io_fail "usage: macro-check [--check | --expand | --specialize | --function]\n"
   )
