@@ -1,0 +1,121 @@
+// lint: width=88
+// These links use a narrow subset of HTTPS. In particular the author
+// cannot supply credentials, a port, a query or a quoted attribute.
+let reference_char :=
+  | (byte : u32) (path : bool) -> match byte with
+    | 45  -> true
+    | 46  -> true
+    | 35  -> path
+    | 47  -> path
+    | 95  -> path
+    | 126 -> path
+    | _   -> anchor_char byte
+
+let check_reference_part :=
+  | (s : bytes) (path : bool) (i : u32) : u32 -> match i == (size s) with
+    | true -> match i with
+      | 0 -> write 256
+      | _ -> 0
+    | false -> match reference_char (get (s, i)) path with
+      | false -> write 256
+      | true  -> check_reference_part s path (i + 1)
+
+let reference_url :=
+  | (out : bytes) (n : u32) (host path : bytes) -> (
+    let scheme := add_text out n "https://";
+    let domain := add_text out scheme host;
+    let slash := add_byte out domain 47;
+    add_text out slash path
+  )
+
+// Match the printed draft's spelling of entities in text context.
+let reference_label :=
+  | (out : bytes) (n : u32) (s : bytes) (i : u32) : u32 ->
+    match i == (size s) with
+      | true  -> n
+      | false -> (
+        let byte := get (s, i);
+        let next := match byte with
+          | 38 -> add_text out n "&amp;"
+          | 60 -> add_text out n "&lt;"
+          | 62 -> add_text out n "&gt;"
+          | _  -> add_byte out n byte;
+        reference_label out next s (i + 1)
+      )
+
+let decimal :=
+  | (out : bytes) (n value : u32) : u32 -> (
+    let pos := match value < 10 with
+      | true  -> n
+      | false -> decimal out n (value / 10);
+    add_byte out pos (48 + (value % 10))
+  )
+
+let reference_number :=
+  | (out : bytes) (n value : u32) -> match value < 10 with
+    | false -> decimal out n value
+    | true  -> decimal out (add_byte out n 48) value
+
+let reference_row :=
+  | (out : bytes) (n number : u32) (citation (label, host, path) : citation) -> (
+    let _ := match doc_content label with
+      | false -> write 256
+      | true  -> 0;
+    let _ := check_reference_part host false 0;
+    let _ := check_reference_part path true 0;
+    let anchor := add_text out n "<a class=\"ref\" id=\"r";
+    let id := decimal out anchor number;
+    let href := add_text out id "\" href=\"";
+    let url := reference_url out href host path;
+    let tag := add_text out url "\"><i>";
+    let visible := reference_number out tag number;
+    let start := add_text out visible "</i>";
+    let caption := reference_label out start label 0;
+    let small := add_text out caption "<small>";
+    let address := reference_url out small host path;
+    add_text out address "</small></a>"
+  )
+
+let reference_rows :=
+  | (out : bytes) (n number last : u32) : u32 -> match last < number with
+    | true  -> n
+    | false -> (
+      let next := reference_row out n number (book_reference number);
+      reference_rows out next (number + 1) last
+    )
+
+// The seven paginated sections have stable IDs p90 through p96.
+let bibliography_page :=
+  | (out : bytes) (page : u32) -> (
+    let offset := page - 202;
+    let first := (offset * 10) + 1;
+    let last := first + 9;
+    let section := add_text out 0 "<section id=\"p";
+    let id := decimal out section (90 + offset);
+    let top := add_text out id "\"><header><a href=\"#top\">目次</a>";
+    let title := add_text out top "<span>巻末　参考文献</span>";
+    let index := add_text out title "<a href=\"#p80\">事項索引</a></header>";
+    let range := add_text out index "<article><h2><em></em>参考文献　";
+    let low := reference_number out range first;
+    let dash := add_text out low "–";
+    let high := reference_number out dash last;
+    let start := add_text out high "</h2>";
+    let rows := reference_rows out start first last;
+    let footer := add_text out rows "</article><footer>";
+    let number := decimal out footer page;
+    add_text out number "</footer></section>"
+  )
+
+// During migration a disagreement must stop the import before that page
+// reaches stdout. Preserve a sentinel byte for the common page parser.
+let authored_page :=
+  | (original : bytes) (page end : u32) -> match (page - 202) < 7 with
+    | false -> original
+    | true  -> (
+      let out := alloc 8193;
+      let length := bibliography_page out page;
+      let _ := match length == end with
+        | false -> write 256
+        | true  -> consume original 0 (copy_range out 0 length);
+      out
+    )
