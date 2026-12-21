@@ -239,21 +239,27 @@ let cache_directory :=
       | absent_path  -> create_cache dir
   )
 
-// Cache I/O can fail. I/O on our private record store must still succeed.
-// A short read leaves an unreferenced record. Never return its handle.
-let read_chunks :=
-  | (fd n : u32) : bool -> match n with
-    | 0 -> true
-    | _ -> (
-      let b := scratch 0;
-      let k := chunk (n, 32768);
-      match (host_read (fd, 16, k, b)) == k with
-        | false -> false
-        | true  -> (
-          let _ := write_all (data_fd 0, b, 16, k);
-          read_chunks fd (n - k)
-        )
-    )
+// The cache may be a directory or a file larger than the host seek
+// range. Only seek on the private store. A failed or oversized read
+// leaves an unreferenced record. Publish its length only at EOF.
+let read_entry :=
+  | (fd limit h n : u32) : u32 -> (
+    let b := scratch 0;
+    let request := chunk ((limit - n) + 1, 32768);
+    let k := host_read (fd, 16, request, b);
+    match k with
+      | 0 -> (
+        let _ := store_word (b, 12, n);
+        let _ := position_fd (data_fd 0, h);
+        let _ := write_all (data_fd 0, b, 12, 4);
+        h
+      )
+      | _ when (limit - n) < k -> 0
+      | _ -> (
+        let _ := write_all (data_fd 0, b, 16, k);
+        read_entry fd limit h (n + k)
+      )
+  )
 
 let write_chunks :=
   | (fd n : u32) : u32 -> match n with
@@ -267,27 +273,13 @@ let write_chunks :=
         | true  -> write_chunks fd (n - k)
     )
 
-let read_entry :=
-  | (fd limit : u32) -> (
-    let n := host_seek (fd, 0, 2);
-    match true with
-      | _ when limit < n -> 0
-      | _ when (host_seek (fd, 0, 0)) == 0 -> (
-        let h := reserve n;
-        match read_chunks fd n with
-          | true  -> h
-          | false -> 0
-      )
-      | _ -> 0
-  )
-
 let read_slot :=
   | (path : bytes, limit : u32) -> (
     let fd := host_open (133120, 0, path);
     match fd < 2147483648 with
       | false -> 0
       | true  -> (
-        let result := read_entry fd limit;
+        let result := read_entry fd limit (reserve 0) 0;
         let _ := host_close fd;
         result
       )
