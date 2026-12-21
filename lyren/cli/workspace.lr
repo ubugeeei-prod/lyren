@@ -1,3 +1,4 @@
+// lint: width=88
 let config_path : u32 -> u32 =
   | dir -> join (dir, literal (bytes ".config.lr"))
 
@@ -70,7 +71,8 @@ let root_slot : u32 -> u32 =
 let find_root : (u32, bool) -> (u32, u32, u32, u32) =
   | (dir, allow_missing) -> match dir with
     | 0 -> (
-      let valid = ensure (allow_missing, bytes "No workspace found. Run lr init or change directory.\n");
+      let hint := "No workspace found. Run lr init or change directory.\n";
+      let _ := ensure (allow_missing, hint);
       (0, 0, 0, 0)
     )
     | _ -> (
@@ -151,7 +153,11 @@ let native_selector : u32 -> u32 =
     match true with
       | _ when is (platform, bytes "macos-aarch64") -> literal (bytes "M")
       | _ when is (platform, bytes "linux-x86_64") -> literal (bytes "E")
-      | _ -> fail (bytes "Native binaries require Darwin arm64 or Linux x86-64. Select a backend.b0 profile for bytecode.")
+      | _ -> (
+        let hosts := literal "Native binaries require Darwin arm64 or Linux x86-64.";
+        let hint := literal " Select a backend.b0 profile for bytecode.";
+        fatal (0, 0, append (hosts, hint))
+      )
   )
 
 let native_plan : u32 -> u32 =
@@ -166,7 +172,7 @@ let target_plan : (u32, u32, u32) -> u32 =
       | 78 -> native_plan plan
       | 77 -> (
         let mac = is (native_target 0, bytes "macos-aarch64");
-        let valid = ensure (mac, bytes "backend.darwin_arm64 requires a Darwin arm64 host.");
+        let _ := ensure (mac, "backend.darwin_arm64 requires a Darwin arm64 host.");
         plan
       )
       | _ -> plan
@@ -180,19 +186,50 @@ let test_plan : (u32, u32) -> u32 =
       | 66 -> plan
       | 84 -> plan
       | 78 -> native_plan plan
-      | _ -> fail (bytes "Label tests require a binary or suite with a native or B0 dev profile.")
+      | _ -> fail (
+        "Label tests require a binary or suite with a native or B0 dev profile."
+      )
   )
 
-let sources : (bytes, u32, u32, u32, u32) -> u32 =
-  | (b, plan, i, dir, data) -> match get (b, i) with
-    | 0 -> data
-    | _ -> (
-      let end = line_end (b, i);
-      let path = join (dir, slice (plan, i, end));
-      let src = file path;
-      let next = cat (data, lf 0, src);
-      sources (b, plan, end + 1, dir, next)
-    )
+// A plain unit has one LF before every source. Interface units put the
+// planner's metadata row and the decimal byte length before that same LF.
+let source_rows :=
+  | (b : bytes) (i dir fd : u32) (api : bool) (window : bytes) : u32 ->
+    match get (b, i) with
+      | 0 -> read_fd fd
+      | _ -> (
+        let end := (line_end (b, i)) + 1;
+        let path := workspace_path (dir, column (b, i), window);
+        let src := io_result (host_open (0, 0, path_bytes (path, window)));
+        let n := extent src;
+        let _ := match api with
+          | false -> 0
+          | true  -> (
+            let start := (stop (b, i)) + 1;
+            let _ := write_all (fd, b, start, end - start);
+            emit_data (fd, digits n)
+          );
+        let _ := write_all (fd, "\n", 0, 1);
+        let _ := transfer (src, 0, fd, 0, n);
+        let _ := io_result (host_close src);
+        source_rows b end dir fd api window
+      )
+
+// Materialize the cache input only once, after the last file succeeds.
+let sources :=
+  | (b : bytes) (first dir selector : u32) -> (
+    let fd := io_result (host_memfd "sources\x00");
+    let api := (get (b, first)) == 0;
+    let start := match api with
+      | false -> first
+      | true  -> (
+        let _ := emit_data (fd, selector);
+        first + 1
+      );
+    let capacity := (length dir) + (size b);
+    let window := alloc (chunk (capacity, 4096));
+    source_rows b start dir fd api window
+  )
 
 let label_end : (bytes, u32) -> u32 =
   | (b, i) -> match get (b, i) with
@@ -225,13 +262,13 @@ let output_mode : u32 -> u32 =
 
 let compile : (u32, u32, u32) -> u32 =
   | (mode, input, target) -> match mode with
-    | 84 -> analyze (bytes "c0", literal (bytes "<expanded suite>"), suite_unit (target, input))
+    | 84 -> analyze ("c0", literal "<expanded suite>", suite_unit (target, input))
     | 66 -> analyze (bytes "c0", target, input)
     | 68 -> analyze (bytes "c0", target, input)
     | 76 -> compile_library (input, target)
     | 69 -> invoke (bytes "build", append (literal (bytes "E"), input), target, input)
     | 77 -> execute (bytes "darwin_arm64", analyze (bytes "c0", target, input))
-    | _ when (mode - 49) < 3 -> execute (bytes "wasi", analyze (bytes "c0", target, input))
+    | _ when (mode - 49) < 3 -> execute ("wasi", analyze ("c0", target, input))
     | 87 -> execute (bytes "wasm", analyze (bytes "c0", target, input))
     | 73 -> execute (bytes "llvm", analyze (bytes "c0", target, input))
     | _ -> fail (bytes "No emitter for this profile.\n")
@@ -270,7 +307,8 @@ let link_native : (u32, u32, u32, u32) -> u32 =
     let error = bytes "Expected an x86-64 ELF executable from the linker.\n";
     let header = ensure (63 < n, error);
     let magic = ensure (is (slice (result, 0, 7), bytes "\x7fELF\x02\x01\x01"), error);
-    let kind = ensure (is (slice (result, 16, 24), bytes "\x02\x00\x3e\x00\x01\x00\x00\x00"), error);
+    let elf_type := "\x02\x00\x3e\x00\x01\x00\x00\x00";
+    let _ := ensure (is (slice (result, 16, 24), elf_type), error);
     let sizes = ensure (is (slice (result, 52, 56), bytes "\x40\x00\x38\x00"), error);
     let offset = binary_u32 (result, 32);
     let count = (binary_u32 (result, 56)) % 65536;
@@ -297,7 +335,8 @@ let mac_sdk : u32 -> u32 =
     let query = literal (bytes "/usr/bin/xcrun\t--sdk\tmacosx\t--show-sdk-path");
     let reply = filter_task (dir, query, 0);
     let b = buffer reply;
-    let absolute = ensure ((get (b, 0)) == 47, bytes "Expected an absolute macOS SDK path from xcrun.");
+    let message := "Expected an absolute macOS SDK path from xcrun.";
+    let _ := ensure ((get (b, 0)) == 47, message);
     let end = sdk_end (b, 1);
     let count = match get (b, end) with
       | 10 -> end + 1
@@ -310,7 +349,8 @@ let check_macho : (u32, u32) -> u32 =
   | (file_data, kind) -> (
     let error = bytes "Expected an arm64 Mach-O file with the requested file type.";
     let header = ensure (32 < (length file_data), error);
-    let cpu = ensure (is (slice (file_data, 0, 8), bytes "\xcf\xfa\xed\xfe\x0c\x00\x00\x01"), error);
+    let arm64 := "\xcf\xfa\xed\xfe\x0c\x00\x00\x01";
+    let _ := ensure (is (slice (file_data, 0, 8), arm64), error);
     ensure ((binary_u32 (file_data, 12)) == kind, error)
   )
 
@@ -326,7 +366,9 @@ let link_darwin : (u32, u32) -> u32 =
     let staged = join (dir, output);
     let stored = save (join (dir, input), object);
     let sdk = mac_sdk dir;
-    let flags = literal (bytes "/usr/bin/ld\t-arch\tarm64\t-platform_version\tmacos\t13.0\t13.0\t-syslibroot\t");
+    let linker := literal "/usr/bin/ld\t-arch\tarm64\t";
+    let platform := literal "-platform_version\tmacos\t13.0\t13.0\t-syslibroot\t";
+    let flags := append (linker, platform);
     let args = cat (flags, sdk, literal (bytes "\t-lSystem\t-o\t"));
     let files = cat (output, literal (bytes "\t"), input);
     let linked = run_task (dir, append (args, files));
@@ -361,9 +403,7 @@ let build : (u32, u32, u32, u32, u32) -> u32 =
     let linker = match get (b, first) with
       | 0 -> tool (bytes "interfaces")
       | _ -> 0;
-    let data = match linker with
-      | 0 -> sources (b, plan, first, dir, 0)
-      | _ -> api_sources (b, plan, first + 1, dir, selector);
+    let data := sources b first dir selector;
     let stamp = append (path, literal (bytes ".key"));
     let old = optional path;
     let emitter = match mode with
@@ -406,7 +446,10 @@ let build : (u32, u32, u32, u32, u32) -> u32 =
           | 0 -> data
           | _ -> execute_image (linker, data);
         let core = match native_suite with
-          | true -> compile (mode, suite_unit (target, input), literal (bytes "<expanded suite>"))
+          | true -> (
+            let expanded := suite_unit (target, input);
+            compile (mode, expanded, literal "<expanded suite>")
+          )
           | false -> compile (mode, input, target);
         let result = match mode with
           | 68 -> link_native (dir, source, slice (plan, 1, end), core)
@@ -598,21 +641,6 @@ let target_path :=
     let start := (stop (b, first)) + 1;
     workspace_path (dir, column (b, start), window)
   )
-
-// API-aware plans carry a path and tab-separated metadata per target.
-// Length prefixes keep source bytes separate from planner metadata.
-let api_sources : (bytes, u32, u32, u32, u32) -> u32 =
-  | (b, plan, i, dir, data) -> match get (b, i) with
-    | 0 -> data
-    | _ -> (
-      let end = (line_end (b, i)) + 1;
-      let cut = stop (b, i);
-      let src = file (join (dir, slice (plan, i, cut)));
-      let meta = slice (plan, cut + 1, end);
-      let header = cat (meta, digits (length src), lf 0);
-      let next = cat (data, header, src);
-      api_sources (b, plan, end, dir, next)
-    )
 
 let public_end : (bytes, u32) -> u32 =
   | (b, i) -> match get (b, i) with
