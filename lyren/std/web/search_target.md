@@ -30,7 +30,12 @@ The [replay](../../../tests/compiler/book/hooks.lr) compares the discovered
 bindings with [the explicit selection](search_bindings.lr). An input
 setter or a focus call would change that comparison.
 
-Compile the second unit with C0, pass B0 through [folding](../../compiler/opt/fold.lr)
+For [web-link --wasm](../../cli/web/#emit-webassembly), use step 1 as
+the prefix and join steps 3 and 4 for the client. The driver supplies
+step 2 on both passes.
+
+To replay emission separately, compile the second unit with C0,
+pass B0 through [folding](../../compiler/opt/fold.lr)
 and lower with the [WebAssembly 1.0 entry](../../compiler/backends/wasm/).
 Discard output on any failure.
 
