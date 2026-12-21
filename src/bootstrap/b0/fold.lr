@@ -1,0 +1,129 @@
+// Fold pure B0 expression trees in place. Keep PCs, fuel and stack peaks.
+let word : (bytes, u32) -> u32 =
+  | (b, i) -> (
+    let lo = (get (b, i)) + ((get (b, i + 1)) * 256);
+    let hi = (get (b, i + 2)) + ((get (b, i + 3)) * 256);
+    lo + (hi * 65536)
+  )
+
+let save : (bytes, u32, u32) -> u32 =
+  | (b, i, x) -> (
+    let a = put (b, i, x % 256);
+    let c = put (b, i + 1, (x / 256) % 256);
+    let d = put (b, i + 2, (x / 65536) % 256);
+    put (b, i + 3, x / 16777216)
+  )
+
+let ingest : (bytes, u32) -> u32 =
+  | (b, i) -> (
+    let x = read 0;
+    match x with
+      | 4294967295 -> i
+      | _ when i == 327684 -> write 256
+      | _ -> (let saved = put (b, i, x); ingest (b, i + 1))
+  )
+
+let emit : (bytes, u32, u32) -> u32 =
+  | (b, i, end) -> match i == end with
+    | true -> 0
+    | false -> (let sent = write (get (b, i)); emit (b, i + 1, end))
+
+let record : u32 -> u32 =
+  | pc -> 4 + (pc * 5)
+
+// Check even unreachable records before emitting any bytes. The instruction
+// after a Call is reached by Return, but Call already clears the candidates.
+let inspect : (bytes, bytes, u32, u32) -> u32 =
+  | (b, targets, pc, count) -> match pc == count with
+    | true -> 0
+    | false -> (
+      let p = record pc;
+      let op = get (b, p);
+      let arg = word (b, p + 1);
+      let checked = match op with
+        | 1 -> 0
+        | _ when (op - 12) < 3 -> match arg < count with
+          | true -> put (targets, arg, 1)
+          | false -> write 256
+        | _ when 19 < op -> write 256
+        | _ when arg == 0 -> 0
+        | _ -> write 256;
+      inspect (b, targets, pc + 1, count)
+    )
+
+let bit : bool -> u32 =
+  | x -> match x with
+    | true -> 1
+    | false -> 0
+
+let evaluate : (u32, u32, u32) -> u32 =
+  | (op, x, y) -> match op with
+    | 5 -> x + y
+    | 6 -> x - y
+    | 7 -> x * y
+    | 8 -> x / y
+    | 9 -> x % y
+    | 10 -> bit (x == y)
+    | 11 -> bit (x < y)
+    | _ -> write 256
+
+let zero_divisor : (u32, u32) -> bool =
+  | (op, y) -> match y == 0 with
+    | true -> (op - 8) < 2
+    | false -> false
+
+// Each stack entry points at the leading Const of a folded subtree.
+// Its remaining records form balanced Dup/Drop pairs. Replacing the
+// second Const with Dup and the operator with Drop preserves this invariant.
+let combine : (bytes, bytes, u32, u32, u32) -> u32 =
+  | (b, stack, top, p, op) -> (
+    let left = word (stack, top - 8);
+    let right = word (stack, top - 4);
+    let x = word (b, left + 1);
+    let y = word (b, right + 1);
+    match zero_divisor (op, y) with
+      | true -> 0
+      | false -> (
+        let result = save (b, left + 1, evaluate (op, x, y));
+        let dup = put (b, right, 3);
+        let cleared = save (b, right + 1, 0);
+        let drop = put (b, p, 2);
+        top - 4
+      )
+  )
+
+let fold : (bytes, bytes, bytes, u32, u32, u32) -> u32 =
+  | (b, targets, stack, pc, count, previous) -> match pc == count with
+    | true -> emit (b, 0, record count)
+    | false -> (
+      let p = record pc;
+      let op = get (b, p);
+      let top = match get (targets, pc) with
+        | 0 -> previous
+        | _ -> 0;
+      let next = match op with
+        | 1 -> (let saved = save (stack, top, p); top + 4)
+        | _ when top < 8 -> 0
+        | _ when (op - 5) < 7 -> combine (b, stack, top, p, op)
+        | _ -> 0;
+      fold (b, targets, stack, pc + 1, count, next)
+    )
+
+let main : u32 -> u32 =
+  | _ -> (
+    let b = alloc 327684;
+    let n = ingest (b, 0);
+    match true with
+      | _ when n < 9 -> write 256
+      | _ when (word (b, 0)) == 19939916 -> (
+        let count = (n - 4) / 5;
+        match (record count) == n with
+          | false -> write 256
+          | true -> (
+            let targets = alloc count;
+            let checked = inspect (b, targets, 0, count);
+            fold (b, targets, alloc (4 * count), 0, count, 0)
+          )
+      )
+      | _ -> write 256
+  )

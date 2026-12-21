@@ -843,6 +843,7 @@ let right : u32 -> u32 = | x -> write (shared (shared x))";
 }
 
 mod suite;
+mod types;
 
 #[path = "../wasm/tests.rs"]
 mod wasm;
@@ -908,3 +909,6 @@ fn guarded_literals_fall_through_without_repeating_effects() {
         );
     }
 }
+
+mod plectra;
+mod fold;

@@ -15,6 +15,15 @@ workspace reader for .config.lr or the S0 fragment checker. Standalone
 env.test files are linted only. No task, test, or user program is executed.
 Whole-document formatting returns edits without writing files.
 
+`textDocument/hover` runs the [type query](../../compiler/) on the latest
+accepted snapshot for the requested URI. It returns plaintext
+`name : type` and a UTF-16 range covering that occurrence, excluding its
+end. Moving off an identifier, splitting a surrogate pair, or hovering
+outside the buffer returns `null`. Malformed positions and requests for
+closed documents return InvalidParams. If the fragment fails analysis,
+including for incomplete or non-ASCII input, hover returns `null` and
+does not reuse facts from earlier versions.
+
 The current server handles one request at a time. It has no indexing,
 cross-file resolution, completion or rename. Frames are limited to 8 MiB
 and headers to 8 KiB. The individual Lyren tools have smaller source limits.
@@ -34,7 +43,8 @@ The host compiles two S0 units, joining files with newlines.
 
 * common.lr + json.lr + server.lr handles JSON-RPC, lifecycle, document
   versions and incremental edits.
-* common.lr + render.lr maps tool output to diagnostics or formatting edits.
+* common.lr + render.lr maps tool output to diagnostics, formatting edits
+  or hover results.
 
 A packet is a little-endian u32 byte count followed by that many bytes.
 The router receives a state byte, phase byte and JSON packet. Phase 0
@@ -48,8 +58,13 @@ the lifecycle state and carry a response. Operations 3 and 4 exit after
 or before shutdown. Operations 6–8 carry new snapshots and select the S0
 checker, config checker or lint alone. Operation 9 drops the snapshot.
 Operation 10 requests formatting and carries a JSON-encoded request ID.
+Operation 12 requests type facts and carries the zero-based cursor byte
+offset as a little-endian u32 followed by the JSON-encoded request ID.
 
 The renderer receives the operation byte and packets for URI or ID,
 snapshot and tool output. Operations 6–8 also carry a lint packet.
-Operation 11 reports formatter failure. The renderer returns JSON bytes
-ready for framing.
+Operation 11 reports formatter failure. For operation 12 the cursor word
+precedes the packets. The host sends an empty facts packet on analysis
+failure. The renderer reads one TSV row at a time, with a 256 KiB limit
+per row including LF, and checks the spelling against the source. It
+returns JSON bytes ready for framing.

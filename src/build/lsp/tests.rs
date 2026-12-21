@@ -41,6 +41,156 @@ fn wire_protocol() {
 
 const INIT: &str = r#"{"jsonrpc":"2.0","id":1,"method":"initialize"}"#;
 
+fn hover(line: u32, character: u32) -> String {
+    format!(
+        r#"{{"jsonrpc":"2.0","method":"textDocument/hover","id":"h\"","params":{{"textDocument":{{"uri":"x"}},"position":{{"line":{line},"character":{character}}}}}}}"#
+    )
+}
+
+fn assert_hover(reply: &str, value: &str, line: u32, start: u32, end: u32) {
+    assert_eq!(
+        reply,
+        format!(
+            r#"{{"jsonrpc":"2.0","id":"h\"","result":{{"contents":{{"kind":"plaintext","value":"{value}"}},"range":{{"start":{{"line":{line},"character":{start}}},"end":{{"line":{line},"character":{end}}}}}}}}}"#
+        )
+    );
+}
+
+const NO_HOVER: &str = r#"{"jsonrpc":"2.0","id":"h\"","result":null}"#;
+
+#[test]
+fn hover_uses_latest_accepted_snapshot() {
+    let messages = replay(&[
+        INIT,
+        r#"{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"x","version":1,"text":"let pick : u32 -> u32 =\r\n  | seed -> (\r\n    let pair : (u32, bool) = (seed, true);\r\n    let copy = (pair, true);\r\n    seed\r\n  )"}}}"#,
+        &hover(0, 4),
+        &hover(2, 10),
+        &hover(3, 19),
+        &hover(3, 20),
+        &hover(3, 9),
+        r#"{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"x","version":2},"contentChanges":[{"range":{"start":{"line":3,"character":22},"end":{"line":3,"character":26}},"text":"42"}]}}"#,
+        r#"{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"x","version":1},"contentChanges":[{"text":"stale"}]}}"#,
+        &hover(3, 9),
+        &hover(4, 7),
+        r#"{"jsonrpc":"2.0","method":"textDocument/didClose","params":{"textDocument":{"uri":"x"}}}"#,
+        &hover(3, 9),
+    ]);
+    assert_eq!(messages.len(), 12, "{messages:?}");
+    assert!(messages[0].contains(r#""hoverProvider":true"#));
+    assert_hover(&messages[2], "pick : u32 -> u32", 0, 4, 8);
+    assert_hover(&messages[3], "pair : (u32, bool)", 2, 8, 12);
+    assert_hover(&messages[4], "pair : (u32, bool)", 3, 16, 20);
+    assert_eq!(messages[5], NO_HOVER);
+    assert_hover(&messages[6], "copy : ((u32, bool), bool)", 3, 8, 12);
+    assert_hover(&messages[8], "copy : ((u32, bool), u32)", 3, 8, 12);
+    assert_hover(&messages[9], "seed : u32", 4, 4, 8);
+    assert!(messages[11].contains("-32602"));
+}
+
+#[test]
+fn hover_drops_old_facts_and_recovers_after_incomplete_input() {
+    let messages = replay(&[
+        INIT,
+        r#"{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"x","version":1,"text":"let wrap : u32 -> u32 = | x -> x"}}}"#,
+        &hover(0, 5),
+        r#"{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"x","version":2},"contentChanges":[{"text":"let wrap : u32 -> u32 = | x -> ("}]}}"#,
+        &hover(0, 5),
+        r#"{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"x","version":3},"contentChanges":[{"text":"let wrap : u32 -> u32 = | x -> true"}]}}"#,
+        &hover(0, 5),
+        r#"{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"x","version":4},"contentChanges":[{"text":"let maybe := (\n  | none\n  | some u32\n)\n\nlet wrap : u32 -> maybe =\n  | x -> some x\n\nlet call : u32 -> maybe =\n  | x -> wrap x"}]}}"#,
+        &hover(1, 4),
+        &hover(6, 11),
+        &hover(9, 10),
+    ]);
+    assert_eq!(messages.len(), 11, "{messages:?}");
+    assert_hover(&messages[2], "wrap : u32 -> u32", 0, 4, 8);
+    for i in [3, 5] {
+        assert!(messages[i].contains(r#""severity":1"#));
+        assert_eq!(messages[i + 1], NO_HOVER);
+    }
+    assert_hover(&messages[8], "none : maybe", 1, 4, 8);
+    assert_hover(&messages[9], "some : u32 -> maybe", 6, 9, 13);
+    assert_hover(&messages[10], "wrap : u32 -> maybe", 9, 9, 13);
+}
+
+#[test]
+fn hover_distinguishes_identical_spellings() {
+    let messages = replay(&[
+        INIT,
+        r#"{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"x","version":1,"text":"let first : u32 -> u32 =\n  | item -> item\n\nlet second : bool -> bool =\n  | item -> item // item"}}}"#,
+        &hover(1, 13),
+        &hover(4, 13),
+        &hover(4, 20),
+    ]);
+    assert_hover(&messages[2], "item : u32", 1, 12, 16);
+    assert_hover(&messages[3], "item : bool", 4, 12, 16);
+    assert_eq!(messages[4], NO_HOVER);
+}
+
+#[test]
+fn hover_translates_utf16_and_checks_fact_boundaries() {
+    // C0 accepts ASCII only. Inject a fact to exercise both directions
+    // of the LSP conversion independently of that restriction.
+    let mut snapshot = 1u32.to_le_bytes().to_vec();
+    snapshot.extend_from_slice("a\r\n😃字 item".as_bytes());
+    let route = |col| {
+        let mut input = vec![1, 1];
+        packet(&mut input, hover(1, col).as_bytes());
+        packet(&mut input, &snapshot);
+        run(super::super::program("lsp_server").unwrap(), &input).unwrap()
+    };
+    let split = route(1);
+    assert_eq!(&split[1..], NO_HOVER.as_bytes());
+    let action = route(5);
+    assert_eq!(&action[..5], &[12, 12, 0, 0, 0]);
+    let render = |facts: &[u8]| {
+        let mut input = action[..5].to_vec();
+        packet(&mut input, &action[5..]);
+        packet(&mut input, &snapshot);
+        packet(&mut input, facts);
+        let reply = run(super::super::program("lsp_render").unwrap(), &input).unwrap();
+        String::from_utf8(reply).unwrap()
+    };
+    assert_hover(&render(b"11\titem\tbool\n"), "item : bool", 1, 4, 8);
+    for bad in [
+        "broken\n",
+        "11x\titem\tbool\n",
+        "11\titem\t\n",
+        "11\titem\tbool\textra\n",
+        "11\tname\tbool\n",
+        "11\tother\tbool\n",
+        "11\titem\tbool",
+        "4294967307\titem\tbool\n",
+    ] {
+        assert_eq!(render(bad.as_bytes()), NO_HOVER, "{bad}");
+    }
+}
+
+#[test]
+fn malformed_hover_positions_always_get_a_reply() {
+    let messages = replay(&[
+        INIT,
+        r#"{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"x","version":1,"text":"let id : u32 -> u32 = | x -> x"}}}"#,
+        r#"{"jsonrpc":"2.0","method":"textDocument/hover","id":2,"params":{"textDocument":{"uri":"x"}}}"#,
+        &hover(0, 4).replace("\"line\":0", "\"line\":-1"),
+        &hover(0, 4).replace(":4", ":4.2"),
+        &hover(0, 4).replace(":4", ":\"4\""),
+        &hover(0, u32::MAX),
+        &hover(1, 0),
+        &hover(0, 80),
+        &hover(0, 0),
+        &hover(0, 4),
+    ]);
+    assert_eq!(messages.len(), 11, "{messages:?}");
+    for msg in &messages[2..7] {
+        assert!(msg.contains("-32602"), "{msg}");
+    }
+    for msg in &messages[7..10] {
+        assert_eq!(msg, NO_HOVER);
+    }
+    assert_hover(&messages[10], "id : u32 -> u32", 0, 4, 6);
+}
+
 #[test]
 fn escaped_json_and_protocol_errors() {
     let messages = replay(&[
