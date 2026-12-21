@@ -6,10 +6,8 @@ let manifest : (u32, u32, u32, u32) -> (u32, u32) =
   | (dir, slot, path, source) -> (
     let image = tool (bytes "config");
     let key = digest (image, path, source);
-    let released = free image;
     let old = host (39, dir, slot, 0);
     let rows = cached_rows (old, key, length key, length old);
-    let dropped = free old;
     match rows with
       | 0 -> (
         let data = analyze (bytes "config", path, source);
@@ -91,27 +89,31 @@ let package : (u32, u32, u32, bytes) -> u32 =
     records
   )
 
-let members : (bytes, u32, u32, u32, u32, bytes) -> u32 =
-  | (b, data, i, dir, graph, pending) -> match get (b, i) with
-    | 0 -> graph
-    | _ -> (
-      let tag = column (b, data, i);
-      let end = line_end (b, i);
-      let next = match is (tag, bytes "member") with
-        | false -> graph
-        | true -> (
-          let first = (stop (b, i)) + 1;
-          let id = column (b, data, first);
-          let path = column (b, data, (stop (b, first)) + 1);
-          let part = package (dir, id, path, pending);
-          let updated = append (graph, part);
-          let released = match same (graph, data) with
-            | true -> 0
-            | false -> free graph;
-          updated
-        );
-      members (b, data, end + 1, dir, next, pending)
-    )
+// Append each package once, in declaration order. read_fd closes the
+// stream and materializes one immutable graph for all plans in this run.
+let members :=
+  | (b : bytes, data : u32, i : u32, dir : u32, fd : u32, pending : bytes) : u32 ->
+    match get (b, i) with
+      | 0 -> read_fd fd
+      | _ -> (
+        let tag := column (b, data, i);
+        let _ := match is (tag, "member") with
+          | false -> 0
+          | true  -> (
+            let first := (stop (b, i)) + 1;
+            let id := column (b, data, first);
+            let path := column (b, data, (stop (b, first)) + 1);
+            emit_data (fd, package (dir, id, path, pending))
+          );
+        members (b, data, (line_end (b, i)) + 1, dir, fd, pending)
+      )
+
+let workspace_graph :=
+  | (dir : u32, data : u32, pending : bytes) -> (
+    let fd := io_result (host_memfd "graph\x00");
+    let _ := emit_data (fd, data);
+    members (buffer data, data, 0, dir, fd, pending)
+  )
 
 let profile_plan : (u32, u32, u32) -> u32 =
   | (graph, target, profile) -> (
@@ -166,8 +168,6 @@ let sources : (bytes, u32, u32, u32, u32) -> u32 =
       let path = join (dir, slice (plan, i, end));
       let src = file path;
       let next = cat (data, lf 0, src);
-      let old = free data;
-      let done = free src;
       sources (b, plan, end + 1, dir, next)
     )
 
@@ -352,8 +352,6 @@ let build : (u32, u32, u32, u32, u32) -> u32 =
       | true -> digest (tool (bytes "suite"), tool (bytes "test_runtime"), emitter)
       | false -> emitter;
     let driver = digest (compiler, backend, linker);
-    let drop_compiler = free compiler;
-    let drop_emitter = free emitter;
     let key = digest (driver, plan, data);
     let before = digest (key, old, 0);
     let external = (mode - 50) < 2;
@@ -376,16 +374,12 @@ let build : (u32, u32, u32, u32, u32) -> u32 =
         old
       )
       | false -> (
-        let discarded = free old;
         let input = match linker with
           | 0 -> data
           | _ -> eval (linker, data);
         let core = match native_suite with
           | true -> compile (mode, suite_unit (target, input), literal (bytes "<expanded suite>"))
           | false -> compile (mode, input, target);
-        let linked = match linker with
-          | 0 -> 0
-          | _ -> free input;
         let result = match mode with
           | 68 -> link_native (dir, source, slice (plan, 1, end), core)
           | 77 -> link_darwin (path, core)
@@ -402,8 +396,6 @@ let build : (u32, u32, u32, u32, u32) -> u32 =
         let marked = save (stamp, digest (key, result, 0));
         result
       );
-    let released = free data;
-    let drop_linker = free linker;
     let status = report_build (path, length image, cached);
     image
   )
@@ -472,19 +464,15 @@ let test : (u32, u32, u32, u32) -> u32 =
 let lint_one : u32 -> u32 =
   | path -> (
     let image = tool (bytes "lint");
-    let count = lint_source (image, path, file path);
-    let released = free image;
-    count
+    lint_source (image, path, file path)
   )
 
 let lint_source : (u32, u32, u32) -> u32 =
   | (image, path, data) -> (
     let report = eval (image, data);
-    let count = match length report with
+    match length report with
       | 0 -> 0
-      | _ -> (let shown = diagnostic (path, data, report); 1);
-    let done = free data;
-    count
+      | _ -> (let shown = diagnostic (path, data, report); 1)
   )
 
 let member_dir : (bytes, u32, u32, u32) -> u32 =
@@ -511,7 +499,6 @@ let lint_workspace : (u32, u32, bool) -> u32 =
       | false -> 0;
     let image = tool (bytes "lint");
     let keys = lint_graph (buffer graph, graph, 0, dir, 0, 0, image, old, 0);
-    let released = free image;
     match task with
       | false -> 0
       | true -> match same (old, keys) with
@@ -551,10 +538,9 @@ let lint_graph : (bytes, u32, u32, u32, u32, u32, u32, u32, u32) -> u32 =
           let data = file path;
           let key = digest (image, path, data);
           let count = match lint_hit (old, length keys, key) with
-            | true -> (let done = free data; errors)
+            | true -> errors
             | false -> errors + (lint_source (image, path, data));
           let updated = append (keys, key);
-          let released = free keys;
           lint_graph (b, graph, next, dir, here, count, image, old, updated)
         )
     )
@@ -577,8 +563,6 @@ let api_sources : (bytes, u32, u32, u32, u32) -> u32 =
       let meta = slice (plan, cut + 1, end);
       let header = cat (meta, digits (length src), lf 0);
       let next = cat (data, header, src);
-      let old = free data;
-      let done = free src;
       api_sources (b, plan, end, dir, next)
     )
 
