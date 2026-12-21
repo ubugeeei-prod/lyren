@@ -1,0 +1,107 @@
+// lint: width=88
+// The module length and LF precede the module and the unmodified draft.
+// Stop reading after exactly that many bytes, even if the binary happens
+// to contain a section marker.
+let module_length :=
+  | (n digits : u32) : u32 -> (
+    let byte := read 0;
+    let digit := byte - 48;
+    match true with
+      | _ when 262144 < n -> write 256
+      | _ when byte == 10 -> n
+      | _ when digits == 6 -> write 256
+      | _ when digit < 10 -> module_length ((n * 10) + digit) (digits + 1)
+      | _ -> write 256
+  )
+
+let read_module :=
+  | (buf : bytes) (i n : u32) : u32 -> match i == n with
+    | true  -> checked_module buf n
+    | false -> (
+      let byte := read 0;
+      let _ := match byte with
+        | 4294967295 -> write 256
+        | _ -> put (buf, i, byte);
+      read_module buf (i + 1) n
+    )
+
+let result_link :=
+  | (buf digits : bytes) (rule_example (name, _, _, _, _) : rule_example) -> (
+    let _ := html_element "<li hidden><a href=\"#R" digits "\">";
+    let _ := html_element "R" digits "　";
+    field_markup buf "" name "</a></li>\n"
+  )
+
+let result_rows :=
+  | (buf : bytes) (items : examples) : u32 -> match items with
+    | no_examples -> 0
+    | example (digits, body, rest) -> (
+      let _ := result_link buf digits body;
+      result_rows buf rest
+    )
+
+let result_pages :=
+  | (buf : bytes) (items : pages) : u32 -> match items with
+    | last_page -> 0
+    | rule_section (_, _, _, cards, rest) -> (
+      let _ := result_rows buf cards;
+      result_pages buf rest
+    )
+
+let search_panel :=
+  | (buf : bytes) (items : pages) -> (
+    let _ := markup "<div role=\"search\" hidden>\n";
+    let label := "規則番号・見出しを検索";
+    let _ := html_element "<label for=\"query\">" label "</label>\n";
+    let _ := markup (search_field!(64));
+    let _ := markup "<p role=\"status\" aria-atomic=\"true\">";
+    let _ := markup "検索結果　<span id=\"count\">0</span> 件</p>\n";
+    let _ := markup "<ul id=\"results\">\n";
+    let _ := result_pages buf items;
+    markup "</ul>\n</div>\n"
+  )
+
+// Cache only the immutable DOM input bytes. Wasm supplies every hidden
+// flag and the complete count. A failed invocation leaves the book usable.
+let connect_search :=
+  | (buf : bytes) (n : u32) -> (
+    let _ := browser_module buf n;
+    let _ := markup "const panel = document.querySelector('[role=search]')\n";
+    let _ := markup "const query = document.getElementById('query')\n";
+    let _ := markup "const count = document.getElementById('count')\n";
+    let _ := markup "const rows = document.querySelectorAll('#results li')\n";
+    let _ := markup "const encoder = new TextEncoder()\n";
+    let _ := markup "const lengthBytes = n => [n & 255, n >> 8]\n";
+    let _ := markup "function field(text) {\n";
+    let _ := markup "  const data = encoder.encode(text)\n";
+    let _ := markup "  return [...lengthBytes(data.length), ...data]\n}\n";
+    let _ := markup "const labels = lengthBytes(rows.length)\n";
+    let _ := markup "for (const row of rows) labels.push(...field(row.textContent))\n";
+    let _ := markup "function invoke() {\n";
+    let _ := markup "  try {\n";
+    let _ := markup "    const output = run(field(query.value).concat(labels))\n";
+    let _ := markup "    const text = decoder.decode(output.subarray(rows.length))\n";
+    let _ := markup "    rows.forEach((row, i) => { row.hidden = !!output[i] })\n";
+    let _ := markup "    count.textContent = text\n";
+    let _ := markup "    panel.hidden = false\n";
+    let _ := markup "  } catch (error) {\n";
+    let _ := markup "    panel.hidden = true\n";
+    let _ := markup "    throw error\n";
+    let _ := markup "  }\n}\n";
+    let _ := markup "query.addEventListener('input', invoke)\n";
+    markup "invoke()\n</script>\n"
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let wasm := alloc 262144;
+    let n := read_module wasm 0 (module_length 0 0);
+    let buf := alloc 131073;
+    let end := read_rules buf;
+    let items := read_sections buf 0 end 322 1;
+    let _ := reader_heading true;
+    let _ := search_panel buf items;
+    let _ := reader_body buf items;
+    let _ := connect_search wasm n;
+    markup "</body>\n</html>\n"
+  )

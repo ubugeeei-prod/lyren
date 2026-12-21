@@ -53,6 +53,7 @@ example entry with these files in order.
 1. `reader/input.lr`
 2. `reader/parse.lr`
 3. `reader/render.lr`
+4. `reader/static.lr`
 
 Apply the filter, compile and link as above. Run the resulting program
 with `docs/book/language-design.html` on stdin and capture stdout as
@@ -69,3 +70,34 @@ The compiler suite compares those pages with the source, allowing only
 line breaks between tags and omission of empty article classes. It also
 checks deterministic output and late malformed input. The introductory
 material and interactive labs remain in the full book.
+
+## Optional offline title search
+
+Build the [search handler](../../std/web/search_target.md) as Wasm.
+Use only the module you built. The packager checks its size and header,
+then the browser validates the module at startup.
+
+Build another native reader from the following sources in order.
+
+1. `reader/control.lr`
+2. The four document library files and the first three reader files above
+3. `module.lr`, `connection.lr` and `reader/search.lr`
+
+Run the document source filter, then the
+[template expander](../../compiler/macros/) before compiling with C0.
+The template inserts a numeric input limit. The renderer generates
+the Japanese label, status area and 269 ordinary links from the same
+records as the static pages.
+
+Supply three consecutive inputs on stdin. Start with the Wasm byte
+length in decimal (one to six digits, no padding spaces, then LF).
+Append the exact module bytes and then the complete draft HTML. Save
+stdout as `search.html` only on success. The maximum module size is
+262,144 bytes. Keep the file local. It needs no network or storage.
+
+Tab to the search field and type `衛生`. Expect three results, R039,
+R245 and R263. Tab to a link and press Enter to reach its rule. Clear
+the field to hide all the result links. The section index and full
+text stay available even if Wasm cannot start. Use Find to search
+code and outcomes. The native tests exercise the event bytes and link
+destinations. Keyboard navigation and announcements need a browser check.
