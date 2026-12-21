@@ -21,7 +21,7 @@ let response : u32 -> u32 =
       )
   )
 
-let host : (u32, u32, u32, u32) -> u32 =
+let exchange : (u32, u32, u32, u32) -> u32 =
   | (op, a, b, c) -> (
     let code = write op;
     let x = send_word a;
@@ -59,7 +59,7 @@ let log : u32 -> u32 =
   | h -> host (4, h, 0, 0)
 
 let fail : bytes -> u32 =
-  | s -> (let msg = log (literal s); write 256)
+  | s -> fatal (0, 0, literal s)
 
 let ensure : (bool, bytes) -> u32 =
   | (ok, s) -> match ok with
@@ -153,3 +153,73 @@ let name : u32 -> u32 =
     let valid = ensure (name_chars (buffer h, 0), bytes "invalid name\n");
     h
   )
+
+// The host returns failed operations as handles with the high bit set.
+// Convert failures here so the CLI owns the output mode and exit status.
+let host : (u32, u32, u32, u32) -> u32 =
+  | (op, a, b, c) -> (
+    let result = exchange (op, a, b, c);
+    match result < 2147483648 with
+      | true -> result
+      | false -> fatal (0, 0, result - 2147483648)
+  )
+
+let finish_error : u32 -> u32 =
+  | _ -> (let reported = host (25, 0, 0, 0); write 256)
+
+let clipped : (u32, u32) -> u32 =
+  | (h, n) -> match n < (length h) with
+    | true -> slice (h, 0, n)
+    | false -> h
+
+let packet : u32 -> u32 =
+  | h -> (
+    let n = length h;
+    let header = alloc 4;
+    let a = put (header, 0, n % 256);
+    let b = put (header, 1, (n / 256) % 256);
+    let c = put (header, 2, (n / 65536) % 256);
+    let d = put (header, 3, n / 16777216);
+    append (literal header, h)
+  )
+
+let diagnostic : (u32, u32, u32) -> u32 =
+  | (path, source, detail) -> (
+    let mode = match ai 0 with
+      | true -> literal (bytes "J")
+      | false -> literal (bytes "H");
+    let text = packet (clipped (source, 65536));
+    let limit = boundary (detail, 32768);
+    let body = cat (packet path, text, packet (clipped (detail, limit)));
+    let report = execute (bytes "diagnostics", append (mode, body));
+    log report
+  )
+
+let fatal : (u32, u32, u32) -> u32 =
+  | (path, source, detail) -> (
+    let shown = diagnostic (path, source, detail);
+    finish_error 0
+  )
+
+let invoke : (bytes, u32, u32, u32) -> u32 =
+  | (unit, input, path, source) -> (
+    let result = exchange (6, tool unit, input, 0);
+    match result < 2147483648 with
+      | true -> result
+      | false -> fatal (path, source, result - 2147483648)
+  )
+
+let analyze : (bytes, u32, u32) -> u32 =
+  | (unit, path, source) -> invoke (unit, source, path, source)
+
+let lint_status : u32 -> u32 =
+  | errors -> match errors with
+    | 0 -> 0
+    | _ -> finish_error 0
+
+// When clipping an exceptionally long host error, keep valid UTF-8.
+let boundary : (u32, u32) -> u32 =
+  | (h, n) -> match n with
+    | 0 -> 0
+    | _ when ((host (22, h, n, 0)) - 128) < 64 -> boundary (h, n - 1)
+    | _ -> n

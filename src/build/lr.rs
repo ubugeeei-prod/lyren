@@ -42,6 +42,10 @@ const CHECK: &str = concat!(
 );
 
 fn run(image: &[u8], input: &[u8]) -> Result<Vec<u8>> {
+    run_vm(image, input, false)
+}
+
+fn run_vm(image: &[u8], input: &[u8], tail: bool) -> Result<Vec<u8>> {
     let mut code = vec![image::Op::Halt; image::LIMIT];
     let code = image::decode_into(image, &mut code).map_err(|e| format!("bad B0 image {e:?}"))?;
     let mut bytes = input.iter();
@@ -70,7 +74,12 @@ fn run(image: &[u8], input: &[u8]) -> Result<Vec<u8>> {
         Ok(_) => Err("unconsumed B0 operands".into()),
         Err(e) => Err(format!(
             "{e:?} {}",
-            String::from_utf8_lossy(&out[..out.len().min(4096)]).trim_end()
+            String::from_utf8_lossy(if tail {
+                &out[out.len().saturating_sub(4096)..]
+            } else {
+                &out[..out.len().min(4096)]
+            })
+            .trim_end()
         )
         .into()),
     }
@@ -88,6 +97,23 @@ const LIBRARY: &str = concat!(
     "\n",
     include_str!("../bootstrap/c0/core/library_entry.lr")
 );
+#[cfg(any(lr_resources, lr_wasi_tests))]
+mod resources;
+#[cfg(lr_resources)]
+const CLI: &str = concat!(
+    include_str!("host.lr"),
+    "\nlet ai : u32 -> bool =\n  | _ -> false\n",
+    "\n",
+    include_str!("../../tools/resources.lr")
+);
+#[cfg(lr_wasi_tests)]
+const CLI: &str = concat!(
+    include_str!("host.lr"),
+    "\nlet ai : u32 -> bool =\n  | _ -> false\n",
+    "\n",
+    include_str!("../../tools/wasi_tests.lr")
+);
+#[cfg(not(any(lr_resources, lr_wasi_tests)))]
 const CLI: &str = concat!(
     include_str!("host.lr"),
     "\n",
@@ -101,6 +127,14 @@ const CLI: &str = concat!(
 );
 const UNITS: &[(&str, &str)] = &[
     ("cli", CLI),
+    (
+        "diagnostics",
+        concat!(
+            include_str!("lsp/common.lr"),
+            "\n",
+            include_str!("diagnostics.lr")
+        ),
+    ),
     ("lsp_server", lsp::SERVER),
     ("lsp_render", lsp::RENDER),
     ("config", CONFIG),
@@ -266,10 +300,13 @@ fn unpack(dir: &Path, entries: &[u8], new: bool) -> Result<()> {
 // run with ordinary byte input/output and no access to these primitives.
 #[derive(Default)]
 struct Host {
+    #[cfg(any(lr_resources, lr_wasi_tests))]
+    captured: Option<std::process::Output>,
     buffers: Vec<Vec<u8>>,
     request: Vec<u8>,
     reply: std::vec::IntoIter<u8>,
     error: Option<String>,
+    reported: bool,
 }
 impl Host {
     fn exchange(&mut self, packet: &[u8]) -> Result<u32> {
@@ -312,7 +349,7 @@ impl Host {
                 return Ok(0);
             }
             5 => [get(x)?, get(y)?, get(z)?].concat(),
-            6 => run(get(x)?, get(y)?)?,
+            6 => run_vm(get(x)?, get(y)?, true)?,
             7 => match fs::read(path(x)?) {
                 Ok(data) => data,
                 Err(e) if e.kind() == io::ErrorKind::NotFound && y != 0 => return Ok(0),
@@ -400,6 +437,19 @@ impl Host {
                 Some(n) => n.to_string_lossy().into_owned().into_bytes(),
                 None => return Ok(0),
             },
+            25 => {
+                self.reported = true;
+                return Ok(0);
+            }
+            #[cfg(any(lr_resources, lr_wasi_tests))]
+            40 => {
+                let output = resources::capture(text(x)?, text(y)?, text(z)?)?;
+                let code = output.status.code().unwrap_or(255) as u32;
+                self.captured = Some(output);
+                return Ok(code);
+            }
+            #[cfg(any(lr_resources, lr_wasi_tests))]
+            41 => resources::stream(self.captured.as_mut(), x)?,
             _ => return Err("invalid bootstrap operation".into()),
         };
         Ok(self.keep(data))
@@ -411,30 +461,31 @@ impl Host {
     fn read(&mut self) -> u32 {
         if !self.request.is_empty() {
             let request = std::mem::take(&mut self.request);
-            match self.exchange(&request) {
-                Ok(n) => {
-                    self.reply = n
-                        .to_le_bytes()
-                        .into_iter()
-                        .chain(std::mem::take(&mut self.reply))
-                        .collect::<Vec<_>>()
-                        .into_iter()
+            let n = match self.exchange(&request) {
+                Ok(n) => n,
+                Err(e) if self.error.is_none() => {
+                    let message = e.to_string();
+                    self.error = Some(message.clone());
+                    self.keep(message.into_bytes()) | 0x8000_0000
                 }
-                Err(e) => {
-                    self.error = Some(e.to_string());
-                    return u32::MAX;
-                }
-            }
+                Err(_) => return u32::MAX,
+            };
+            self.reply = n
+                .to_le_bytes()
+                .into_iter()
+                .chain(std::mem::take(&mut self.reply))
+                .collect::<Vec<_>>()
+                .into_iter();
         }
         self.reply.next().map_or(u32::MAX, u32::from)
     }
 }
 
-fn cli() -> Result<()> {
+fn cli() -> Result<ExitCode> {
     let args = env::args().skip(1).collect::<Vec<_>>();
     if let [flag, path] = args.as_slice() {
         if flag == "--bootstrap-images" {
-            return prepare(path);
+            return prepare(path).map(|_| ExitCode::SUCCESS);
         }
     }
     let mut ops = vec![image::Op::Halt; image::LIMIT];
@@ -454,20 +505,27 @@ fn cli() -> Result<()> {
             Ok(())
         },
     );
-    if let Some(e) = host.into_inner().error {
+    let host = host.into_inner();
+    if host.reported {
+        return Ok(ExitCode::FAILURE);
+    }
+    if let Some(e) = host.error {
         return Err(e.into());
     }
     if let Err(e) = result {
         return Err(format!("command stopped ({e:?})").into());
     }
-    Ok(())
+    Ok(ExitCode::SUCCESS)
 }
 fn main() -> ExitCode {
     match cli() {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(code) => code,
         Err(e) => {
             eprintln!("lr: {e}");
             ExitCode::FAILURE
         }
     }
 }
+
+#[cfg(test)]
+mod diagnostics_tests;
