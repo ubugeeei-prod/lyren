@@ -969,7 +969,6 @@ let right : u32 -> u32 = | x -> write (shared (shared x))";
 }
 
 mod suite;
-mod types;
 
 
 #[test]
