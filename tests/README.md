@@ -14,7 +14,7 @@ The [native replay](compiler/native/) verifies ELF structure, standalone
 tools, exact output and native bootstrap fixed points on Linux x86-64.
 [bootstrap/c0](bootstrap/c0/) preserves the early hand-translated images.
 The remaining [unit suite](bootstrap/b0/) includes the [Wasm tests](compiler/wasm_tests.rs).
-The [LLVM replay](compiler/llvm_replay.rs) is built separately.
+The [LLVM replay](compiler/llvm/) shares the native process bindings.
 
 ## Process protocol
 

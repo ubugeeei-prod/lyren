@@ -21,14 +21,8 @@ into one template pool. Large inputs can require a higher emitter fuel
 budget and significant memory in a downstream optimizer. Each backend
 remains independently selectable.
 
-Run the following from the repository root.
-
-```
-rustc --edition=2021 --test -O tests/compiler/llvm_replay.rs -o /tmp/llvm-replay
-/tmp/llvm-replay --exact compare --nocapture
-```
-
-The test always checks emission, validation, reproducibility and B0
-observations. If clang is on PATH, it consumes the emitted text and the
-test compares status and bytes across all twenty opcodes, including a
-compiled Lyren example and trap cases. Test outputs stay in .out.
+Use the [native LLVM replay](../../../../tests/compiler/llvm/) to verify
+validation, reproducibility and observable behavior. The Lyren runner
+checks the emitted text and executes independent Linux binaries. When
+given clang it also compiles the emitted IR and compares process status
+and output against the same expected bytes.
