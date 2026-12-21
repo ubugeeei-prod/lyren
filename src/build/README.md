@@ -5,6 +5,12 @@ and named build profiles. Each package has a .config.lr beside its sources.
 A package imports only its declared dependencies.
 
 ```lyren
+let env.workspace.schema.(package, edition, library, binary)
+
+let bootstrap : package = (
+  edition = edition.s0_4,
+)
+
 let core : library = (
   source = "c0/core/compiler.lr",
 )
@@ -17,15 +23,16 @@ let compiler : binary = (
 
 Use one binding per declaration, one field per line, a trailing comma,
 and one blank line between bindings. The binding supplies the name.
-Fields may appear in either order. A file starts with exactly one workspace
+Fields may appear in either order. Explicitly project each type and namespace from env.workspace.schema.
+Then declare exactly one workspace
 or package. Membership and package names must match.
 
 | Scope | Type | Required fields | Optional fields |
 | --- | --- | --- | --- |
 | Root | workspace | extension, repository | |
 | Workspace | member | path | |
-| Workspace | profile | backend (b0 or linux_x64) | |
-| Package root | package | edition (s0_3) | |
+| Workspace | profile | backend (backend.b0 or backend.linux_x64) | |
+| Package root | package | edition (edition.s0_3 or edition.s0_4) | |
 | Package | library, binary | source | deps |
 
 Source paths are relative to the package directory. A dependency is a
@@ -61,6 +68,7 @@ source byte offset after the at sign.
 | C6 | Duplicate binding or field |
 | C7 | Missing required field |
 | C8 | Local dependency is missing or is not a library |
+| C9 | Missing schema projection or incorrect namespace |
 
 ## Plan one target
 

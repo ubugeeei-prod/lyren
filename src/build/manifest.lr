@@ -11,7 +11,7 @@ let kind : (bytes, u32) -> u32 =
             | true -> 5
             | false -> match is (b, (p, bytes "binary")) with
               | true -> 6
-              | false -> error (3, p)
+              | false -> 0
 
 let field : (bytes, (u32, u32)) -> u32 =
   | (b, (t, p)) -> match t == 1 with
@@ -41,7 +41,10 @@ let field : (bytes, (u32, u32)) -> u32 =
 let parse_value : (bytes, (u32, u32)) -> u32 =
   | (b, (id, p)) -> match id == 8 with
     | true -> (
-      let known = check (is (b, (p, bytes "s0_3")), (5, p));
+      let version = match is (b, p, bytes "s0_4") with
+        | true -> true
+        | false -> is (b, p, bytes "s0_3");
+      let known = check (version, 5, p);
       next_name (b, p)
     )
     | false -> match id == 12 with
@@ -62,3 +65,65 @@ let required : u32 -> u32 =
     | false -> match t == 6 with
       | true -> 14
       | false -> (t * 2) + 4
+
+let schema_name : (bytes, u32) -> u32 =
+  | (b, p) -> (
+    let decl = kind (b, p);
+    match decl == 0 with
+      | false -> decl
+      | true -> match is (b, p, bytes "edition") with
+        | true -> 7
+        | false -> match is (b, p, bytes "backend") with
+          | true -> 8
+          | false -> 0
+  )
+
+let import_names : (bytes, u32) -> u32 =
+  | (b, p) -> match (get (b, p)) == 41 with
+    | true -> skip (b, p + 1)
+    | false -> (
+      let id = schema_name (b, p);
+      let known = check (0 < id, 9, p);
+      let free = check ((get (b, 32800 + id)) == 0, 6, p);
+      let mark = put (b, 32800 + id, 1);
+      let next = next_name (b, p);
+      match (get (b, next)) == 41 with
+        | true -> skip (b, next + 1)
+        | false -> import_names (b, expect (b, next, 44))
+    )
+
+let path_step : (bytes, u32, bytes) -> u32 =
+  | (b, p, name) -> (
+    let known = check (is (b, p, name), 9, p);
+    expect (b, next_name (b, p), 46)
+  )
+
+let imports : (bytes, u32) -> u32 =
+  | (b, p) -> (
+    let binding = check (is (b, p, bytes "let"), 9, p);
+    let env = path_step (b, next_name (b, p), bytes "env");
+    let workspace = path_step (b, env, bytes "workspace");
+    let schema = path_step (b, workspace, bytes "schema");
+    import_names (b, expect (b, schema, 40))
+  )
+
+let declared : (bytes, u32) -> u32 =
+  | (b, p) -> (
+    let t = kind (b, p);
+    let known = check (0 < t, 3, p);
+    let visible = check ((get (b, 32800 + t)) == 1, 9, p);
+    t
+  )
+
+let qualify : (bytes, u32, u32) -> u32 =
+  | (b, id, p) -> match id == 8 with
+    | true -> (
+      let visible = check ((get (b, 32807)) == 1, 9, p);
+      path_step (b, p, bytes "edition")
+    )
+    | false -> match id == 12 with
+      | true -> (
+        let visible = check ((get (b, 32808)) == 1, 9, p);
+        path_step (b, p, bytes "backend")
+      )
+      | false -> p
