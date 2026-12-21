@@ -1,0 +1,154 @@
+# Typed clauses and uniform definitions
+
+Design proposal for [#223](https://github.com/ubugeeei-prod/lyren/issues/223).
+The examples below are acceptance criteria for a future dialect. The
+[current draft](language.md), S0 and C0 retain their existing meanings.
+These examples have not been accepted by an implementation.
+
+## One name, one expression
+
+```text
+let answer := u32 42
+
+let id :=
+  | x -> x
+
+let copy :=
+  | (n : nat) (xs : array u8 n) -> xs
+
+let id_path :=
+  | (n : nat) -> (refl : path (id n) n)
+```
+
+A definition binds one expression. A clause expression is a value, including
+when passed anonymously. A plain binding evaluates once. A nullary clause
+`| -> e` delays evaluation until each call. Preserve the value restriction
+and the usage and effect checks in [elaboration](types.md).
+
+A colon inside a pattern checks the matched input. A colon inside an
+expression checks the result against an expected type. Both use parentheses
+to delimit the annotation, so a function type can contain arrows. A product
+pattern takes one argument. Adjacent patterns take successive arguments.
+Resolve identifiers lexically. Only declared binders introduce type names.
+
+Each clause opens a fresh scope. Check binders left to right. In `copy`,
+`n` is in scope in the type of `xs` and the inferred result `array u8 n`.
+The type of `id_path` is `(n : nat) -> path (id n) n`. Conversion reduces
+`id n` to `n` in the total fragment. The kernel must check the resulting
+term. Running an equality test would provide no such evidence.
+
+Keep bars one indentation level below the binding. Align arrows within a
+short group of sibling clauses. Never pad unrelated bindings. Whitespace
+does not select a parse. The general bar boundary remains tracked in
+[#65](https://github.com/ubugeeei-prod/lyren/issues/65).
+
+## When the result depends on the pattern
+
+Assume the indexed list constructors from [the language chapter](language.md#products-sums-and-nominal-identity).
+
+```text
+let first :=
+  | {n : nat} (cons (x, _) : ilist u8 (succ n)) -> x
+
+let rebuild :=
+  | (n : nat) (xs : ilist u8 n) ->
+    (match xs with
+      | nil          -> nil
+      | cons (x, ys) -> cons (x, ys)
+    : ilist u8 n)
+```
+
+An implicit binder such as `{n : nat}` declares a name explicitly and lets
+the caller omit a uniquely reconstructible argument. The coverage checker
+can exclude `nil` in `first` by the disjointness of zero and successor.
+Changing the input to `ilist u8 n` makes the missing case an error.
+
+In `rebuild` the annotation applies to the whole match. Its expected result
+is available **before** checking either branch. The nil branch refines
+`n` to zero, the cons branch to the successor of its tail length. Neither
+refinement escapes the branch. A cons branch returning just `ys` fails.
+
+Use a shared expected function type from context when available. Otherwise
+infer a common result in the shared binder scope. If this would require
+guessing a dependent result family, request an annotation on the entire
+match as above. Never promote a branch-local witness to an outer variable.
+Check recursive groups against declared contracts when inference cannot
+determine them. Recursion in proofs still needs a termination argument.
+
+## One lexical overload set
+
+```text
+let describe :=
+  | (0 : u32) -> "zero"
+  | (n : u32) -> "positive"
+  | true      -> "yes"
+  | false     -> "no"
+```
+
+This definition elaborates to two ordinary functions, one exhaustive
+matrix for u32 and another for bool. A call on an unknown u32 still needs
+the zero test. A call on a known bool input type never tests a type tag.
+
+1. Collect clauses from this expression only. Require the same argument
+   structure. Prefer one ordinary function when the input patterns admit
+   one common type. A mismatch in bodies cannot create an overload.
+2. Permit a split only at an explicit argument position whose patterns
+   determine closed, disjoint primitive or nominal data type heads in every
+   clause. Use the leftmost such position. Start with a single position.
+   Typed patterns and unambiguous constructors supply heads. Untyped numeric
+   literals, wildcards and guards cannot supply them. Unfold transparent
+   aliases. Reject any remaining incompatible inputs within a group.
+3. Preserve source order within each group. Check coverage, guards,
+   effects, ownership, results and termination separately. An unreachable
+   repeated variable arm is an error. No ordered generic fallback.
+4. Select by the static input type. An expected function type can constrain
+   an unsupplied input. Require a unique choice before producing a function
+   value, including partial application. Do not use output types, trial
+   execution, dictionary priority, proof search or numeric defaulting to
+   break ties. Offer the candidate input types and an explicit annotation.
+5. Record the selected binding in the elaborated term. Code generation
+   sees a direct reference. Export the complete input signatures for
+   separate compilation. Imports cannot extend the original expression.
+   Adding a candidate may make a previously inferred call ambiguous.
+
+A type parameter is opaque to the body of a polymorphic function. Use a
+dictionary for an operation required on arbitrary types. Never inspect a
+universe, path, proof, erased index or memory layout to decide which body
+to run. In particular, univalence does not provide an operation that
+converts an arbitrary type to a dispatch key. A generic function cannot
+change behavior when later specialized by the optimizer.
+
+## Boundary cases for the implementation
+
+| Input or change | Required observation |
+| --- | --- |
+| `copy 3` applied to an array of length 4 | Reject the length mismatch. |
+| Refer to `n` before its binder in `copy` | Reject the unknown name. |
+| Replace the endpoint `n` with `succ n` in `id_path` | Reject `refl`. Boolean equality and proof search cannot repair it. |
+| An equality holds by a supplied path alone | Require explicit transport where needed. Preserve computationally relevant evidence. |
+| Index is erased and the body branches on it | Reject unless the branch can be justified using retained data. |
+| Omit `false` in `describe` | Report a missing bool case even though u32 is covered. |
+| `describe (u32 0)`, `describe (u32 2)`, `describe false` | Return "zero", "positive", "no" respectively. |
+| Two variable clauses on u32 and its transparent alias | Reject the shadowed clause. A distinct nominal type can have its own group. |
+| Split solely on `array u8 0` versus `array u8 (succ n)` | Reject as overloads. Match a retained length or indexed constructor within one function. |
+| Split solely on an implicit proof or two return annotations | Reject. Increasing the proof budget must preserve the decision. |
+| u32 and u64 overloads applied to bare `1` | Require an annotated input such as `u32 1`. |
+| Pass `describe` to a consumer expecting `bool -> string` | Select its bool function. Reject an unconstrained escape. |
+| Pass a generic `x : a` to `describe` | Reject even when all current call sites happen to use bool. |
+
+Run both accepted and rejected cases through parsing, formatting and
+reparsing. Compare the elaborated results and independently check proof
+terms. Compare generated code with separately named direct functions,
+including retained value tests, allocations and reachable code size.
+Keep unsupported cases visible in the conformance report.
+
+## Edition boundary
+
+The earlier draft uses `let user_id := u64` for a fresh nominal identity.
+In this proposal that spelling would create a transparent alias. Reserve
+an explicit nominal introduction, provisionally `let user_id := distinct u64`,
+before enabling the new dialect. A migration must use the old parsed
+declaration kind, preserve constructor defaults and public identity, and
+stop on ambiguous input. Never reinterpret legacy files by guessing the
+dialect from the right-hand side. Keep assignment, labeled fields and
+explicit arguments separate from definition syntax.
