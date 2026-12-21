@@ -51,19 +51,20 @@ let dialect_token :=
     | false -> (
       let c := get (b, i);
       let next := i + 1;
-      let after := match next == end with
-        | true -> 0
-        | false -> get (b, next);
       match c with
         | _ when c < 9 -> (255, next)
         | 9 -> dialect_token (b, next, end)
         | 10 -> dialect_token (b, next, end)
         | 13 -> dialect_token (b, next, end)
         | 32 -> dialect_token (b, next, end)
-        | 47 when after == 47 -> dialect_token (b, dialect_skip (b, next, end, 47), end)
+        | 47 when follows b next end 47 -> (
+          let stop := dialect_skip (b, next, end, 47);
+          dialect_token (b, stop, end)
+        )
         | 34 -> (34, dialect_skip (b, next, end, 34))
-        | 58 when after == 61 -> (7, next + 1)
+        | 58 when follows b next end 61 -> (7, next + 1)
         | _ when (c - 48) < 10 -> (2, next)
+        | _ when c < 95 -> (c, next)
         | _ -> (
           let (stop, h) := dialect_word (b, i, end, 1);
           match stop == i with
@@ -71,6 +72,11 @@ let dialect_token :=
             | false -> (dialect_key (stop - i, h), stop)
         )
     )
+
+let follows :=
+  | (b : bytes) (i end expected : u32) : bool -> match i == end with
+    | true  -> false
+    | false -> (get (b, i)) == expected
 
 // Status per contextual keyword: 0 unseen, 1 marker, 2 S0 binding.
 // Type followed by names is pending (3) until the end of that name
@@ -119,7 +125,7 @@ let clause_kind :=
     | 61 when prev == 61 -> 2
     | 62 when prev == 45 -> state
     | _ when prev == 45 -> 2
-    | 124 when state < 2 -> (
+    | 124 -> (
       let (head_kind, next) := dialect_token (b, i, end);
       match head_kind with
         | 40 when grouped_names (b, next, end) -> match prev with
@@ -133,7 +139,9 @@ let clause_kind :=
 let dialect_scan :=
   | (b : bytes) (i end prev types levels pis previous_rows : u32) : bool -> (
     let (k, next) := dialect_token (b, i, end);
-    let rows := clause_kind b next end prev k previous_rows;
+    let rows := match previous_rows with
+      | 2 -> 2
+      | _ -> clause_kind b next end prev k previous_rows;
     let uses := type_status (types, prev, k);
     let binding := match prev with
       | 6 -> true
@@ -158,16 +166,14 @@ let dialect_scan :=
   )
 
 let seen :=
-  | (status : u32) : u32 -> match status with
-    | 2 -> 2
-    | _ -> 1
+  | 2 : u32 -> 2
+  | _       -> 1
 
 let rank_start :=
-  | (k : u32) : bool -> match k with
-    | 1 -> true
-    | 2 -> true
-    | 40 -> true
-    | _ -> false
+  | 1 : bool -> true
+  | 2        -> true
+  | 40       -> true
+  | _        -> false
 
 let dependent_source :=
   | (b : bytes, start : u32, end : u32) ->
