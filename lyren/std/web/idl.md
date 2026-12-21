@@ -37,6 +37,7 @@ attributes, overloads and any signature outside the table below.
 | Element, HTMLElement | childElementCount | unsigned long |
 | Element, HTMLElement | remove, click, focus | undefined () or void () |
 | HTMLInputElement | value | DOMString |
+| HTMLInputElement | checked | boolean |
 | HTMLTextAreaElement | value, defaultValue | DOMString |
 
 This is an explicit projection for UI clients. It does not infer the DOM
@@ -57,7 +58,7 @@ Compile it and feed it the same Web IDL. This selection is explicit.
 Use `begin_projection 0` to read and check all declarations, including
 unused ones. Request each binding with `select_binding`, choosing
 `operation`, `getter`, `setter` or `both` and the exact receiver and
-member names. A second 84-byte table accumulates the union. Asking
+member names. A second 91-byte table accumulates the union. Asking
 for a setter on a readonly attribute or an undeclared member fails
 with an `IDL selection` diagnostic before any binding is written.
 `emit_projection` emits just the selected wrappers and their types.
@@ -159,6 +160,11 @@ These are distinct nominal types. The caller supplies the initial document.
   reads the input and card text, writes the count and sets link visibility.
   It omits the input setter and focus operation declared in the
   [input projection](../../../tests/compiler/web/idl/search.webidl).
+* `dom_input_get_checked input` reads a Boolean. A writable checkbox
+  accepts `dom_input_set_checked (input, true)`. The
+  [toggle example](../../../tests/compiler/web/idl/toggle_app.lr)
+  needs no text hook. The host must supply a live checkbox handle.
+  The input type alone does not identify the control’s HTML subtype.
 * The [lab selection](lab_bindings.lr) uses
   `dom_text_area_get_value` for edits and `dom_text_area_get_default_value`
   for the original example. Both return bytes. Reset can write the live
@@ -192,7 +198,7 @@ failures before returning. A browser backend still needs to lower these
 Lyren types to its own import ABI. Treat the generated member names as
 data. Keep the host dispatch restricted to the projected operations.
 
-The reader allocates a 16,385-byte input buffer and an 84-byte table,
+The reader allocates a 16,385-byte input buffer and a 91-byte table,
 plus C0 storage for literals. Rows identify receivers and columns identify
 members. Each slot holds the checked signature and readonly flag. The
 emitter visits this table in order and has no access to source bytes.
