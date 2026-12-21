@@ -18,7 +18,7 @@ unit    = decl+
 decl    = "let" name ":=" "(" ("|" name [type])+ ")"
         | "let" name ":=" ("true" | "false" | decimal | name | "u32" | "bytes" | "bool")
         | "let" name ":=" "new" type
-        | "let" name ":=" "|" "("," pat ":" type)* ")" [":" type] "->" body
+        | "let" name ":=" "|" "(" pat ":" type ("," pat ":" type)* ")" [":" type] "->" body
         | "let" name ":" type "->" type "=" "|" pat "->" body
 type    = "u32" | "bool" | "bytes" | name | "(" type ("," type)+ ")"
 pat     = "_" | name | wrapper pat | "(" pat ("," pat)+ ")"
