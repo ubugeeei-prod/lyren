@@ -2,12 +2,12 @@
 // bytes. Capture stdout and stderr separately before starting the next child.
 let check_pair : (u32, u32, u32, u32) -> u32 =
   | (dir, native, args, expected) -> (
-    let reference = host (40, append (arg 1, args), 0, dir);
-    let status = ensure (reference == expected, bytes "Unexpected VM check status.");
+    let reference = capture_in (append (arg 1, args), 0, dir);
+    let status = ensure (reference == expected, bytes "Unexpected reference check status.");
     let output = stream 1;
     let detail = stream 2;
-    let silent = ensure ((length output) == 0, bytes "Unexpected VM check output.");
-    let result = host (40, append (native, args), 0, dir);
+    let silent = ensure ((length output) == 0, bytes "Unexpected reference check output.");
+    let result = capture_in (append (native, args), 0, dir);
     let same_status = ensure (result == reference, bytes "Different check status.");
     let same_out = ensure (same (stream 1, output), bytes "Different check stdout.");
     ensure (same (stream 2, detail), bytes "Different check stderr.")
@@ -25,7 +25,7 @@ let check_case : (u32, u32, bytes, bytes, u32) -> u32 =
 let broken_package : (u32, u32, bytes) -> u32 =
   | (dir, driver, reason) -> (
     let args = append (driver, literal (bytes "\t--ai\tcheck\tok.lr"));
-    let status = host (40, args, 0, dir);
+    let status = capture_in (args, 0, dir);
     let failed = ensure (status == 1, bytes "Broken package accepted a source file.");
     let silent = ensure ((length (stream 1)) == 0, bytes "Unexpected checker output.");
     let detail = buffer (stream 2);
@@ -61,7 +61,7 @@ let editor_checks :=
     let start := cat (init, open, hover);
     let input := join (dir, literal (bytes "editor.in"));
     let saved := save (input, append (start, cat (edit, hover, recover)));
-    let status := host (40, append (driver, literal (bytes "\tlsp")), input, dir);
+    let status := capture_in (append (driver, literal (bytes "\tlsp")), input, dir);
     let ok := ensure (status == 0, bytes "Editor session failed.");
     let data := buffer (stream 1);
     let clean := ensure (contains (data, 0, bytes "\"version\":1,\"diagnostics\":[]"), bytes "Rejected dependent source.");
@@ -74,7 +74,7 @@ let editor_checks :=
 
 let expect_error :=
   | (dir : u32, args : bytes, code : bytes, detail : bytes) : u32 -> (
-    let status := host (40, lr args, 0, dir);
+    let status := capture_in (lr args, 0, dir);
     let failed := ensure (status == 1, bytes "Invalid input was accepted.");
     let empty := ensure ((length (stream 1)) == 0, bytes "Partial output from failed analysis.");
     let data := buffer (stream 2);
@@ -113,7 +113,7 @@ let dialect_checks :=
     let absolute := join (dir, literal (bytes "suite.lr"));
     let args := append (literal (bytes "\t--ai\ttest\t"), absolute);
     let invalid := check_pair (dir, native, args, 1);
-    let status := host (40, append (native, args), 0, dir);
+    let status := capture_in (append (native, args), 0, dir);
     let diagnostic_text := buffer (stream 2);
     let located := ensure (contains (diagnostic_text, 0, bytes "\"code\":\"T1\""), bytes "Absolute path lost its suite error.");
     let errors := dialect_errors dir;
@@ -124,8 +124,8 @@ let check_tests : (u32, u32) -> u32 =
   | (dir, native) -> (
     let supplied = ensure (0 < native, bytes "Expected a packaged native lr.");
     let exact = ensure ((arg 5) == 0, bytes "Unexpected extra driver argument.");
-    let sibling = join (host (10, native, 0, 0), literal (bytes "lyren-check"));
-    let decoy = host (8, join (dir, literal (bytes "lyren-check")), file sibling, 1);
+    let sibling = append (parent_path native, literal "lyren-check");
+    let decoy = save_mode (join (dir, literal (bytes "lyren-check")), file sibling, 448);
     let dialects = dialect_checks (dir, native);
     let ok = check_case (dir, native, bytes "ok.lr", bytes "let main : u32 -> u32 = | _ -> write 256", 0);
     let fragment = check_case (dir, native, bytes "fragment.lr", bytes "let id : u32 -> u32 = | x -> x", 0);
@@ -136,11 +136,12 @@ let check_tests : (u32, u32) -> u32 =
     let early = check_case (dir, native, bytes "early.lr", alloc 262144, 1);
     let syntax = check_case (dir, native, bytes "syntax.lr", bytes "let id : u32 ->", 1);
     let config = check_case (dir, native, bytes ".config.lr", bytes "let bad = nope", 1);
+    let _ = command (dir, literal "mkdir\t-p\tbroken");
     let copy = join (dir, literal (bytes "broken/lr"));
-    let driver = host (8, copy, file native, 1);
+    let driver = save_mode (copy, file native, 448);
     let missing = broken_package (dir, copy, bytes "Missing or untrusted");
     let bypass = check_pair (dir, copy, literal (bytes "\tcheck\t.config.lr"), 1);
     let independent = check_pair (dir, copy, literal (bytes "\tcheck\tproof.lr"), 0);
-    let wrong = host (8, join (dir, literal (bytes "broken/lyren-check")), file (arg 1), 1);
+    let wrong = save_mode (join (dir, literal (bytes "broken/lyren-check")), file (arg 1), 448);
     broken_package (dir, copy, bytes "does not match")
   )
