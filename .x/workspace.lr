@@ -131,20 +131,28 @@ let native_driver :=
     path
   )
 
+// Bootstrap the buffered emitter once. Each invocation consumes an entire
+// file. Wait for the child to exit before replacing its executable.
+let bootstrap_filters :=
+  | (work : u32, dir : u32) -> (
+    let backend := literal "lyren/compiler/backends/native/linux_x64.lr\t";
+    let entry := literal "lyren/compiler/backends/native/filter_entry.lr";
+    let image := compile_sources (work, append (backend, entry));
+    let _ := install_image (dir, "filter", image, seed_file 0);
+    let filter := under (dir, "filter");
+    let _ := install_image (dir, "filter", image, filter);
+    let compiler := file (literal "lyren/bootstrap/c0/core/compiler.b0");
+    let _ := install_image (dir, "c0", compiler, filter);
+    // Generated user programs retain ordinary, unbuffered stream semantics.
+    let lower := literal "lyren/compiler/backends/native/lower_entry.lr";
+    assemble (dir, "lower", append (backend, lower))
+  )
+
 let build_tools :=
   | (work : u32, trace : bool) -> (
     let dir = under (work, "workspace-tools");
     let _ = system_call ("mkdir\t", dir);
-    let _ = save_mode (under (dir, "linux0"), file (seed_file 0), 448);
-    let c0 = file (literal "lyren/bootstrap/c0/core/compiler.b0");
-    // Only C0 and the filter lowerer need the seed. From here on,
-    // assemble builds tools for complete, independent input files.
-    let seed = seed_file 0;
-    let _ = install_image (dir, "c0", c0, seed);
-    let backend = literal "lyren/compiler/backends/native/linux_x64.lr\t";
-    let entry = literal "lyren/compiler/backends/native/filter_entry.lr";
-    let filter_image = compile_sources (dir, append (backend, entry));
-    let _ = install_image (dir, "filter", filter_image, seed);
+    let _ = bootstrap_filters (work, dir);
     let _ = compile_tools dir;
     let _ = portable_backends dir;
     let _ = workspace_tools dir;
