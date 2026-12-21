@@ -597,3 +597,31 @@ fn compatibility_policy() {
 }
 
 mod workspace;
+
+#[test]
+fn build_policy() {
+    let image = compile(&format!(
+        "{MODEL}\n{}",
+        include_str!("../../../tests/build_model.lr")
+    ));
+    let defaults = include_str!("../../../tests/build-defaults.jsonl");
+    let rows = include_str!("../../../tests/edits.jsonl");
+    let expected = include_bytes!("../../../tests/build-trace.txt");
+    let actual = success(&image, format!("{defaults}{rows}").as_bytes());
+    assert_eq!(
+        std::str::from_utf8(&actual).unwrap(),
+        std::str::from_utf8(expected).unwrap()
+    );
+    assert_eq!(rows.lines().count(), 37);
+    let first = rows.lines().next().unwrap();
+    for changed in [
+        first.replace("\"parse\"", "\"link\""),
+        first.replace("\"publish\": true", "\"publish\": false"),
+    ] {
+        assert_ne!(changed, first);
+        assert_eq!(
+            run(&image, format!("{defaults}{changed}\n").as_bytes()).0,
+            Err(Trap::Byte)
+        );
+    }
+}
