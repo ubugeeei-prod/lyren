@@ -791,3 +791,21 @@ median of 11 separate runs using macOS `/usr/bin/time -l`.
 
 The archive saves space at a small first-use cost. Timings on a shared
 worker can vary and are not CI thresholds.
+
+## Native workspace regression driver
+
+The Linux [fixture builder](../../.x/workspace.lr) uses the same C0, binder
+and linker as the [report driver](../../README.md#run-the-checks). In a fresh
+private directory it builds native tools, then links the common CLI command
+modules with [workspace_host.lr](native/workspace_host.lr). Tool lookup
+keeps the B0 bytes for cache keys while executing the corresponding ELF.
+Generated programs go through the fixed lowerer and run from anonymous files.
+The [test trace](tests/trace.lr) observes actual planner, interface and lint
+calls. Use [quiet.lr](native/quiet.lr) in its place to omit tracing.
+
+Use only trusted fixtures with this experimental host. It requires an
+absolute driver path, Linux x86-64, executable memfds and procfs. It has no
+external tool store, task subprocess adapter, scaffolding or LSP transport.
+Its local cache uses two rolling checksums and must stay separate from
+packed CLI caches. It does not enforce the packed CLI's path and ownership
+checks. The normal packaged CLI is unchanged.

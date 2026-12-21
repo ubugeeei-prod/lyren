@@ -1,0 +1,74 @@
+// Exercise native tools and freshly generated programs in a clean tree.
+let cli_args : (u32, bytes) -> u32 =
+  | (driver, args) -> cat (driver, literal "\t", literal args)
+
+let matches_bytes : (bytes, u32, bytes, u32) -> bool =
+  | (b, i, s, j) -> match true with
+    | _ when j == (size s) -> true
+    | _ when (size b) == i -> false
+    | _ when (get (b, i)) == (get (s, j)) -> matches_bytes (b, i + 1, s, j + 1)
+    | _ -> false
+
+let has_bytes : (bytes, bytes, u32) -> bool =
+  | (b, s, i) -> match true with
+    | _ when i == (size b) -> false
+    | _ when matches_bytes (b, i, s, 0) -> true
+    | _ -> has_bytes (b, s, i + 1)
+
+let expect_text : (u32, bytes) -> u32 =
+  | (h, s) -> match has_bytes (buffer h, s, 0) with
+    | true -> 0
+    | false -> (
+      let _ = log h;
+      let _ = log (append (literal "Expected: ", literal s));
+      fail "\nUnexpected workspace result.\n"
+    )
+
+let assert_cli : (u32, u32, bytes, u32, bytes) -> u32 =
+  | (driver, dir, args, expected, stdout) -> (
+    let argv = cli_args (driver, args);
+    let status = capture_in (argv, 0, dir);
+    let data = stream 1;
+    let err = stream 2;
+    match true with
+      | _ when status == expected -> match is (data, stdout) with
+        | true -> err
+        | false -> (
+          let _ = log data;
+          fail "Unexpected workspace stdout.\n"
+        )
+      | _ -> (
+        let _ = log (append (argv, lf 0));
+        let _ = log err;
+        fail "Unexpected workspace status.\n"
+      )
+  )
+
+let smoke_driver : (u32, u32) -> u32 =
+  | (driver, dir) -> (
+    let check = "check\t--dependent\ttests/dependent/family.lr";
+    let err = assert_cli (driver, 0, check, 0, "");
+    let _ = ensure ((length err) == 0, "Unexpected dependent check output.\n");
+    let program = literal "let main : u32 -> u32 = | _ -> write (read 0)";
+    let _ = save (under (dir, "echo.lr"), program);
+    let input = under (dir, "input");
+    let _ = save (input, literal "\xff");
+    let reply = must_run (cli_args (driver, "--ai\texec\techo.lr"), input, dir);
+    let _ = ensure (is (reply, "\xff"), "Native exec changed stdout.\n");
+    let args = "run\tcheck\t--frozen";
+    let cold = assert_cli (driver, dir, args, 0, "A");
+    let _ = expect_text (cold, "Built");
+    let hit = assert_cli (driver, dir, args, 0, "A");
+    expect_text (hit, "Reused")
+  )
+
+let main : u32 -> u32 =
+  | _ -> (
+    let _ = initialize_driver 0;
+    let work = arg 1;
+    let (tools, driver) = build_tools work;
+    let dir = under (work, "cli-fixtures");
+    let _ = system_call ("cp\t-R\tlyren/cli/tests/packages\t", dir);
+    let _ = smoke_driver (driver, dir);
+    out (literal "Native workspace CLI passed.\n")
+  )
