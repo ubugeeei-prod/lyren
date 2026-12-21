@@ -1,0 +1,220 @@
+# Standalone lr for Linux x86-64
+
+This single-file driver runs from a static ELF with an empty PATH. It
+needs no Rust adapter, VM, adjacent tools, source tree or linker. It
+accepts one [C0 source unit](../bootstrap/c0/core/) per process.
+
+```
+lr check example.lr
+lr build example.lr > example && chmod 700 example
+```
+
+Check accepts fragments and never calls the user's main. Build requires
+`main : u32 -> u32`. It writes the same executable as the
+[direct compiler](../compiler/backends/native/#direct-source-to-elf-compiler).
+Use a fresh output path. Redirection truncates an existing file before lr
+starts. Discard the output on any failure. Only run trusted programs.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | Silent check or complete ELF on stdout |
+| 1 | C0 rejection on stderr, or a runtime trap that can be silent |
+| 2 | Wrong argument count or unknown command, with usage on stderr |
+| 3 | Open failure with Linux errno, or a read/write error |
+
+C0 reports a reason and zero-based byte offset. For example, `E11@36`
+means a type mismatch at byte 36 and `E22` means a missing entry point.
+See the [reason list](../bootstrap/c0/core/#scope). The driver switches
+to stdout only after successful compilation. Signals such as SIGPIPE can
+still terminate the process. Reads and writes transfer one byte per syscall.
+The existing five-billion-instruction budget applies.
+
+## Build from the seed on Linux
+
+Run these commands in order from the repository root in a fresh shell.
+The first two seed invocations follow the [native handoff](../bootstrap/aot/#bootstrap-without-the-harness).
+All subsequent compiler and linker invocations run native code.
+
+```
+set -e
+work=$(mktemp -d)
+seed=lyren/bootstrap/b0/b0-linux-x86_64
+core=lyren/bootstrap/c0/core
+native=lyren/compiler/backends/native
+cat "$native/linux_x64.lr" "$native/lower_entry.lr" > "$work/lower.lr"
+"$seed" "$core/compiler.b0" 5000000000 < "$work/lower.lr" > "$work/lower.b0"
+cmp tests/bootstrap/lower.b0 "$work/lower.b0"
+"$seed" "$work/lower.b0" 5000000000 < "$work/lower.b0" > "$work/lower"
+chmod 700 "$work/lower"
+"$work/lower" < "$core/compiler.b0" > "$work/c0"
+chmod 700 "$work/c0"
+cat "$core/compiler.lr" "$core/b0_entry.lr" > "$work/core.lr"
+"$work/c0" < "$work/core.lr" > "$work/rebuilt.b0"
+cmp "$core/compiler.b0" "$work/rebuilt.b0"
+
+cat "$core/compiler.lr" "$native/process_entry.lr" > "$work/bind.lr"
+cat "$native/linux_x64.lr" "$native/linux_process.lr" > "$work/link.lr"
+cat "$core/compiler.lr" "$native/linux_x64.lr" "$native/process.lr" lyren/cli/native.lr > "$work/lr.lr"
+"$work/c0" < "$work/bind.lr" > "$work/bind.b0"
+"$work/c0" < "$work/link.lr" > "$work/link.b0"
+"$work/lower" < "$work/bind.b0" > "$work/bind"
+"$work/lower" < "$work/link.b0" > "$work/link"
+chmod 700 "$work/bind" "$work/link"
+"$work/bind" < "$work/lr.lr" > "$work/lr.link"
+"$work/link" < "$work/lr.link" > "$work/lr"
+chmod 700 "$work/lr"
+```
+
+## Linux acceptance replay
+
+Keep `work` from the build. Compare the two build tools against copies
+built by lr, then reproduce lr itself. The input path contains a space
+and check receives unrelated stdin. The probe exercises ordinary stdin
+in a child program compiled by lr.
+
+```
+lr="$work/lr"
+readelf -lW "$lr" > "$work/headers"
+grep GNU_STACK "$work/headers"
+if grep -E 'INTERP|DYNAMIC|RWE' "$work/headers"; then exit 1; fi
+test "$(grep -c LOAD "$work/headers")" = 2
+env -i PATH= "$lr" build "$work/bind.lr" > "$work/bind2"
+env -i PATH= "$lr" build "$work/link.lr" > "$work/link2"
+cmp "$work/bind" "$work/bind2"
+cmp "$work/link" "$work/link2"
+chmod 700 "$work/bind2" "$work/link2"
+"$work/bind2" < "$work/lr.lr" > "$work/again.link"
+"$work/link2" < "$work/again.link" > "$work/again"
+cmp "$lr" "$work/again"
+
+cp lyren/compiler/examples/example.lr "$work/a file.lr"
+env -i PATH= "$lr" check "$work/a file.lr" < "$lr" > "$work/out" 2> "$work/err"
+test ! -s "$work/out"
+test ! -s "$work/err"
+env -i PATH= "$lr" build "$work/a file.lr" > "$work/example" 2> "$work/err"
+test ! -s "$work/err"
+"$work/c0" < "$work/a file.lr" > "$work/example.b0"
+"$work/lower" < "$work/example.b0" > "$work/reference"
+cmp "$work/reference" "$work/example"
+"$lr" build tests/bootstrap/probe.lr > "$work/probe"
+chmod 700 "$work/example" "$work/probe"
+"$work/example" > "$work/out"
+printf 'A\n' | cmp - "$work/out"
+printf Z | "$work/probe" > "$work/out"
+printf Z | cmp - "$work/out"
+printf 'let id : u32 -> u32 = | x -> x' > "$work/fragment.lr"
+"$lr" check "$work/fragment.lr"
+printf 'let main : u32 -> u32 = | _ -> write 256' > "$work/trap.lr"
+"$lr" check "$work/trap.lr"
+```
+
+Run the negative cases with `set -e` still active. Check the status even
+when a command unexpectedly succeeds.
+
+```
+printf 'let main : u32 -> u32 = | _ -> false' > "$work/bad.lr"
+rc=0
+"$lr" build "$work/bad.lr" > "$work/out" 2> "$work/err" || rc=$?
+test "$rc" = 1
+test ! -s "$work/out"
+printf 'E11@36\n' | cmp - "$work/err"
+rc=0
+"$lr" check "$work/bad.lr" > "$work/out" 2> "$work/err" || rc=$?
+test "$rc" = 1
+test ! -s "$work/out"
+printf 'E11@36\n' | cmp - "$work/err"
+rc=0
+"$lr" build "$work/fragment.lr" > "$work/out" 2> "$work/err" || rc=$?
+test "$rc" = 1
+test ! -s "$work/out"
+grep '^E22@' "$work/err"
+rc=0
+"$lr" checkx "$work/bad.lr" > "$work/out" 2> "$work/err" || rc=$?
+test "$rc" = 2
+test ! -s "$work/out"
+grep '^usage:' "$work/err"
+rc=0
+"$lr" build > "$work/out" 2> "$work/err" || rc=$?
+test "$rc" = 2
+test ! -s "$work/out"
+rc=0
+"$lr" check "$work/missing" > "$work/out" 2> "$work/err" || rc=$?
+test "$rc" = 3
+test ! -s "$work/out"
+grep 'errno 2$' "$work/err"
+rc=0
+"$lr" check "$work" > "$work/out" 2> "$work/err" || rc=$?
+test "$rc" = 3
+test ! -s "$work/out"
+grep 'I/O error' "$work/err"
+rc=0
+"$lr" build "$work/a file.lr" > /dev/full 2> "$work/err" || rc=$?
+test "$rc" = 3
+grep 'I/O error' "$work/err"
+rc=0
+"$work/link" < "$work/example.b0" > "$work/out" || rc=$?
+test "$rc" = 1
+test ! -s "$work/out"
+```
+
+## Cross-checks on Apple silicon
+
+With a native C0 and [Darwin lowerer](../compiler/backends/native/darwin_arm64.md),
+use the same source concatenations. Compile bind and link with C0, lower
+each B0 image to a Mach-O object and link each with the documented SDK
+command. Run bind and link unchanged to produce the Linux ELF. Inspect
+it with `objdump -p`. The ELF still requires Linux for execution.
+
+For a local comparison, replace only `process.lr` in the concatenation
+with [native_stream.lr](tests/native_stream.lr) and build that tool for
+Darwin as `$work/stream`. Use native Mac builds of C0 and the Linux
+lowerer as `$work/c0` and `$work/lower`. The test double consumes one byte
+per argument comparison and marks descriptor selections and explicit
+exits on stdout.
+It exercises the actual command branches, checker and emitter. Only the
+Linux replay tests real argv, descriptors and process status.
+
+```
+set -e
+"$work/c0" < lyren/compiler/examples/tree.lr > "$work/tree.b0"
+"$work/lower" < "$work/tree.b0" > "$work/tree.elf"
+printf '\002' > "$work/stderr"
+printf '\002\001' > "$work/stdout"
+printf '\003c\000' > "$work/check.in"
+printf '\003bb\000' > "$work/build.in"
+cat "$work/check.in" lyren/compiler/examples/tree.lr | "$work/stream" > "$work/out"
+cmp "$work/stderr" "$work/out"
+cat "$work/build.in" lyren/compiler/examples/tree.lr | "$work/stream" > "$work/out"
+cat "$work/stdout" "$work/tree.elf" | cmp - "$work/out"
+printf 'let main : u32 -> u32 = | _ -> false' > "$work/bad.lr"
+cat "$work/build.in" "$work/bad.lr" > "$work/bad.in"
+rc=0
+"$work/stream" < "$work/bad.in" > "$work/out" || rc=$?
+test "$rc" = 1
+printf '\002E11@36\n' | cmp - "$work/out"
+```
+
+## Process boundary
+
+[process.lr](../compiler/backends/native/process.lr) declares five trapping
+stand-ins. [process_entry.lr](../compiler/backends/native/process_entry.lr)
+uses the existing C0 analysis, checks each signature and keeps the five
+functions and main live through tree shaking. The private link input
+starts with `LRP1` and five relocated little-endian u32 indices in the
+order shown in process.lr, followed by normal executable B0. Bind and link are for
+trusted tool sources. The table carries no type information.
+
+[linux_process.lr](../compiler/backends/native/linux_process.lr) validates
+the image, redirects the imports and stream operations in memory and
+reuses the ordinary ELF emitter. Native routines use the C0 operand and
+return stacks, leaving the initial Linux stack available for argc and
+argv. The process opens one input read-only and relies on exit to close
+it. Only the driver is linked this way. Programs built by lr retain normal
+stdin/stdout and receive no process imports.
+
+The packed workspace CLI still handles manifests, package resolution,
+caching and tasks. Its host protocol depends on Rust-managed handles.
+This driver shares C0 and the ELF emitter directly. The combined unit
+is close to C0's 65,535-byte source limit. Further workspace support
+needs separate compilation or a larger frontend before adding more
+commands to this unit.

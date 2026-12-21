@@ -1,0 +1,259 @@
+// Linux process calls use the C0 operand and return stacks. Nothing uses
+// the hardware stack, so rsp still points to argc followed by argv.
+// r12d holds the opened input and r13d the selected output.
+let linux_argc : u32 -> u32 =
+  | _ -> (
+    let check = elf_require 1;
+    let count = elf_three (139, 4, 36);
+    (check + count) + (elf_replace 0)
+  )
+
+let linux_arg : (u32, u32) -> u32 =
+  | (words, reg) -> (
+    let check = elf_require words;
+    let index = (elf_two (139, 67)) + (elf_one (256 - (4 * words)));
+    let cmp = elf_three (59, 4, 36);
+    let valid = elf_guard 114;
+    // mov rsi/rdi, [rsp + rax*8 + 8]
+    let ptr = (elf_three (72, 139, reg)) + (elf_two (196, 8));
+    ((check + index) + (cmp + valid)) + ptr
+  )
+
+// The caller supplies an arena offset and length. Check the subtraction
+// before comparing length so a wrapped end cannot escape the arena.
+let linux_literal : u32 -> u32 =
+  | _ -> (
+    let base = elf_three (139, 123, 248);
+    let len = elf_three (139, 75, 252);
+    let limit = elf_immediate (184, 1048576);
+    let remaining = (elf_two (41, 248)) + (elf_guard 115);
+    let fits = (elf_two (57, 200)) + (elf_guard 115);
+    let ptr = (elf_two (129, 199)) + (elf_word 16777216);
+    ((base + len) + limit) + ((remaining + fits) + ptr)
+  )
+
+let linux_arg_is : u32 -> u32 =
+  | _ -> (
+    let arg = linux_arg (3, 116);
+    let literal = linux_literal 0;
+    // Stop before advancing past the argv terminator, even for a literal
+    // containing NUL. Only simultaneous exhaustion counts as a match.
+    let zero = elf_two (49, 192);
+    let test = elf_two (133, 201);
+    let empty = elf_two (116, 12);
+    let nul = elf_three (128, 62, 0);
+    let short = elf_two (116, 13);
+    let compare = elf_one 166;
+    let different = elf_two (117, 10);
+    let dec = elf_two (255, 201);
+    let again = elf_two (235, 240);
+    let end = elf_three (128, 62, 0);
+    let same = elf_three (15, 148, 192);
+    let pop = elf_three (131, 235, 8);
+    let result = elf_replace 0;
+    let head = (arg + literal) + ((zero + test) + empty);
+    let body = ((nul + short) + compare) + ((different + dec) + again);
+    (head + body) + ((end + same) + (pop + result))
+  )
+
+// Retry only EINTR. Linux returns negative errno in rax.
+let linux_syscall : u32 -> u32 =
+  | number -> (
+    let op = elf_immediate (184, number);
+    let call = elf_two (15, 5);
+    let interrupted = elf_three (131, 248, 252);
+    let retry = elf_two (116, 244);
+    (op + call) + (interrupted + retry)
+  )
+
+let linux_open_arg : u32 -> u32 =
+  | _ -> (
+    let path = linux_arg (1, 124);
+    let flags = elf_two (49, 246);
+    let mode = elf_two (49, 210);
+    let call = linux_syscall 2;
+    let test = elf_two (133, 192);
+    let failed = elf_two (120, 5);
+    let fd = elf_three (65, 137, 196);
+    let success = elf_two (49, 192);
+    let errno = elf_two (247, 216);
+    let open = (path + flags) + (mode + call);
+    let status = (test + failed) + (fd + success);
+    (open + status) + (errno + (elf_replace 0))
+  )
+
+let linux_select_output : u32 -> u32 =
+  | _ -> (
+    let check = elf_require 1;
+    let fd = elf_top 0;
+    let lower = (elf_three (131, 248, 1)) + (elf_guard 115);
+    let upper = (elf_three (131, 248, 2)) + (elf_guard 118);
+    let select = elf_three (65, 137, 197);
+    ((check + fd) + (lower + upper)) + select
+  )
+
+let linux_exit : u32 -> u32 =
+  | _ -> (
+    let check = elf_require 1;
+    let status = elf_three (139, 123, 252);
+    let op = elf_immediate (184, 60);
+    (check + status) + (op + (elf_two (15, 5)))
+  )
+
+let linux_transfer : (u32, u32) -> u32 =
+  | (fd, op) -> (
+    let select = elf_three (68, 137, fd);
+    let buffer = elf_two (137, 222);
+    let length = elf_immediate (186, 1);
+    (select + buffer) + (length + (linux_syscall op))
+  )
+
+let linux_read : u32 -> u32 =
+  | failure -> (
+    let room = elf_room 0;
+    let zero = (elf_two (49, 192)) + (elf_two (137, 3));
+    let call = linux_transfer (231, 0);
+    let test = elf_two (133, 192);
+    let ok = (elf_two (121, 7)) + (elf_jump failure);
+    let byte = elf_two (117, 6);
+    let eof = (elf_two (199, 3)) + (elf_word 4294967295);
+    let advance = elf_three (131, 195, 4);
+    let input = (room + zero) + (call + test);
+    input + ((ok + byte) + (eof + advance))
+  )
+
+let linux_write : u32 -> u32 =
+  | failure -> (
+    let check = elf_require 1;
+    let drop = elf_pop 0;
+    // Keep C0's byte trap (including reject's write 256) on status 1.
+    let byte = elf_stack_check (59, 256, 114);
+    let call = linux_transfer (239, 1);
+    let test = elf_three (131, 248, 1);
+    let ok = (elf_two (116, 7)) + (elf_jump failure);
+    ((check + drop) + (byte + call)) + (test + ok)
+  )
+
+let linux_io_error : u32 -> u32 =
+  | addr -> (
+    let message = bytes "lr: I/O error\n";
+    let fd = elf_immediate (191, 2);
+    let ptr = elf_immediate (190, addr + 64);
+    let len = elf_immediate (186, size message);
+    let op = elf_immediate (184, 1);
+    let call = elf_two (15, 5);
+    let status = elf_immediate (191, 3);
+    let stop = elf_immediate (184, 60);
+    let exit = elf_two (15, 5);
+    let report = (fd + ptr) + ((len + op) + call);
+    let used = report + ((status + stop) + exit);
+    let padding = elf_pad (used, 64);
+    64 + (linux_text (message, 0))
+  )
+
+let linux_text : (bytes, u32) -> u32 =
+  | (s, i) -> match i == (size s) with
+    | true -> i
+    | false -> (
+      let x = write (get (s, i));
+      linux_text (s, i + 1)
+    )
+
+// One block for the fallthrough trap, then two blocks per routine.
+// Slots 0..4 implement process.lr, 5 and 6 replace stream operations,
+// and slot 7 is the I/O error path.
+let linux_target : (u32, u32) -> u32 =
+  | (count, slot) -> (count + 1) + (slot * 2)
+
+let linux_routines : (u32, u32) -> u32 =
+  | (slot, failure) -> match slot with
+    | 7 -> (
+      let error = linux_io_error failure;
+      let padding = elf_pad (error, 128);
+      elf_fail 0
+    )
+    | _ -> (
+      let code = match slot with
+        | 0 -> linux_argc 0
+        | 1 -> linux_arg_is 0
+        | 2 -> linux_open_arg 0
+        | 3 -> linux_select_output 0
+        | 4 -> linux_exit 0
+        | 5 -> linux_read failure
+        | _ -> linux_write failure;
+      let ret = elf_control (15, 0, 0);
+      let padding = elf_pad (code + ret, 128);
+      linux_routines (slot + 1, failure)
+    )
+
+// Only rewrite the private copy after elf_valid. Jump from each bound
+// function entry with its arguments intact. Read/Write have no existing
+// return address of their own, so use Call for those two operations.
+let linux_redirect : (bytes, u32, u32, u32) -> u32 =
+  | (image, p, op, target) -> (
+    let tag = put (image, p, op);
+    let low = put (image, p + 1, target % 256);
+    let high = put (image, p + 2, (target / 256) % 256);
+    let carry = put (image, p + 3, target / 65536);
+    put (image, p + 4, 0)
+  )
+
+let linux_bind : (bytes, bytes, u32, u32) -> u32 =
+  | (image, table, count, slot) -> match slot with
+    | 5 -> 0
+    | _ -> (
+      let index = elf_read_word (table, 4 + (4 * slot));
+      let p = elf_record index;
+      // C0 enters each function with Const 0. A repeated import index
+      // now points to Jump and fails this check as well.
+      match true with
+        | _ when (count - 1) < index -> write 256
+        | _ when 0 < (elf_read_word (image, p + 1)) -> write 256
+        | _ when (get (image, p)) == 1 -> (
+          let bound = linux_redirect (image, p, 12, linux_target (count, slot));
+          linux_bind (image, table, count, slot + 1)
+        )
+        | _ -> write 256
+    )
+
+let linux_streams : (bytes, u32, u32) -> u32 =
+  | (image, count, i) -> match i == count with
+    | true -> 0
+    | false -> (
+      let p = elf_record i;
+      let op = get (image, p);
+      let bound = match op with
+        | 18 -> linux_redirect (image, p, 14, linux_target (count, 5))
+        | 19 -> linux_redirect (image, p, 14, linux_target (count, 6))
+        | _ -> 0;
+      linux_streams (image, count, i + 1)
+    )
+
+let linux_table : (bytes, u32) -> u32 =
+  | (table, i) -> match i == (size table) with
+    | true -> elf_read_word (table, 0)
+    | false -> (
+      let x = put (table, i, read 0);
+      linux_table (table, i + 1)
+    )
+
+let main : u32 -> u32 =
+  | _ -> (
+    let table = alloc 24;
+    let tag = linux_table (table, 0);
+    let image = alloc 327684;
+    let len = elf_read_image (image, 0);
+    // LRP1 followed by five little-endian instruction indices.
+    match tag with
+      | 827347532 when elf_valid (image, len) -> (
+        let count = (len - 4) / 5;
+        let imports = linux_bind (image, table, count, 0);
+        let streams = linux_streams (image, count, 0);
+        let file = elf_header (linux_target (count, 8));
+        let start = elf_prologue 0;
+        let trap = elf_lower (image, 0, 0, count);
+        let padding = elf_pad (trap, 64);
+        linux_routines (0, elf_block (linux_target (count, 7)))
+      )
+      | _ -> write 256
+  )
