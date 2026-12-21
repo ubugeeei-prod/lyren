@@ -66,19 +66,25 @@ let linux_syscall : u32 -> u32 =
     (op + call) + (interrupted + retry)
   )
 
-let linux_open_arg : u32 -> u32 =
-  | _ -> (
+let linux_open_arg : bool -> u32 =
+  | buffered -> (
     let path = linux_arg (1, 124);
     let flags = elf_two (49, 246);
     let mode = elf_two (49, 210);
     let call = linux_syscall 2;
     let test = elf_two (133, 192);
-    let failed = elf_two (120, 5);
+    let extra = match buffered with
+      | true -> 3
+      | false -> 0;
+    let failed = elf_two (120, 5 + extra);
     let fd = elf_three (65, 137, 196);
+    let reset = match buffered with
+      | true -> elf_three (69, 49, 246)
+      | false -> 0;
     let success = elf_two (49, 192);
     let errno = elf_two (247, 216);
     let open = (path + flags) + (mode + call);
-    let status = (test + failed) + (fd + success);
+    let status = (test + failed) + ((fd + reset) + success);
     (open + status) + (errno + (elf_replace 0))
   )
 
@@ -120,6 +126,48 @@ let linux_read : u32 -> u32 =
     let advance = elf_three (131, 195, 4);
     let input = (room + zero) + (call + test);
     input + ((ok + byte) + (eof + advance))
+  )
+
+// LRP1 never pushes onto the machine stack. Its 128-byte SysV red zone
+// holds file input across B0 calls. LRP2 uses the stack for host imports
+// and keeps the original unbuffered routine. Never read ahead on stdin.
+let linux_refill : u32 -> u32 =
+  | failure -> (
+    let fd = elf_three (68, 137, 231);
+    let base = (elf_three (72, 141, 116)) + (elf_two (36, 128));
+    let one = elf_immediate (186, 1);
+    let stdin = (elf_two (133, 255)) + (elf_two (116, 2));
+    let full = elf_two (178, 128);
+    let call = linux_syscall 0;
+    let test = elf_two (133, 192);
+    let ok = (elf_two (121, 7)) + (elf_jump failure);
+    // MOV preserves ZF. At EOF leave -1 and skip the cursor and byte.
+    let eof = (elf_two (199, 3)) + (elf_word 4294967295);
+    let empty = elf_two (116, 18);
+    let remaining = elf_three (65, 137, 198);
+    let cursor = elf_three (73, 137, 247);
+    let args = (fd + base) + (one + (stdin + full));
+    let result = (call + test) + (ok + eof);
+    (args + result) + (empty + (remaining + cursor))
+  )
+
+let linux_file_read : u32 -> u32 =
+  | failure -> (
+    let room = elf_room 0;
+    let stdin = (elf_three (69, 133, 228)) + (elf_two (116, 5));
+    let pending = (elf_three (69, 133, 246)) + (elf_two (117, 56));
+    let refill = linux_refill failure;
+    // movzx eax, byte [r15]. Advance r15 and decrement r14d.
+    let byte = (elf_three (65, 15, 182)) + (elf_one 7);
+    let store = elf_two (137, 3);
+    let next = elf_three (73, 255, 199);
+    let dec = elf_three (65, 255, 206);
+    let advance = elf_three (131, 195, 4);
+    let fetched = (room + stdin) + (pending + refill);
+    let copy = (byte + store) + (next + dec);
+    match refill with
+      | 56 -> fetched + (copy + advance)
+      | _ -> write 256
   )
 
 let linux_write : u32 -> u32 =
@@ -323,9 +371,10 @@ let linux_routines : (u32, u32, u32) -> u32 =
       let code = match slot with
         | 0 -> linux_argc 0
         | 1 -> linux_arg_is 0
-        | 2 -> linux_open_arg 0
+        | 2 -> linux_open_arg (end == 8)
         | 3 -> linux_select_output 0
         | 4 -> linux_exit 0
+        | 5 when end == 8 -> linux_file_read failure
         | 5 -> linux_read failure
         | 6 -> linux_write failure
         | 8 -> linux_copy_arg 0
