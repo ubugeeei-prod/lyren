@@ -211,13 +211,108 @@ let cache_key : (u32, u32, u32) -> u32 =
     literal buf
   )
 
+// A missing or inaccessible cache cannot invalidate a successful task.
+// Run mkdir only for an absent directory. Keep diagnostics for required
+// outputs on the separate ensure_directory path.
+let create_cache :=
+  | (dir : u32) -> (
+    let cmd := literal "/bin/mkdir\x00-p\x00--\x00";
+    let argv := buffer (append (cmd, dir));
+    let pid := host_fork 0;
+    match pid with
+      | 0 -> (
+        let _ := host_close 2;
+        let _ := host_exec argv;
+        let _ := process_exit 1;
+        false
+      )
+      | _ when pid < 2147483648 -> (host_wait pid) == 0
+      | _ -> false
+  )
+
+let cache_directory :=
+  | (0 : u32) -> false
+  | (dir : u32) -> (
+    match path_status dir with
+      | blocked_path -> false
+      | present_path -> true
+      | absent_path  -> create_cache dir
+  )
+
+// Cache I/O can fail. I/O on our private record store must still succeed.
+// A short read leaves an unreferenced record. Never return its handle.
+let read_chunks :=
+  | (fd n : u32) : bool -> match n with
+    | 0 -> true
+    | _ -> (
+      let b := scratch 0;
+      let k := chunk (n, 32768);
+      match (host_read (fd, 16, k, b)) == k with
+        | false -> false
+        | true  -> (
+          let _ := write_all (data_fd 0, b, 16, k);
+          read_chunks fd (n - k)
+        )
+    )
+
+let write_chunks :=
+  | (fd n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (
+      let b := scratch 0;
+      let k := chunk (n, 32768);
+      let _ := read_all (data_fd 0, b, 16, k);
+      match (host_write (fd, 16, k, b)) == k with
+        | false -> 0
+        | true  -> write_chunks fd (n - k)
+    )
+
+let read_entry :=
+  | (fd limit : u32) -> (
+    let n := host_seek (fd, 0, 2);
+    match true with
+      | _ when limit < n -> 0
+      | _ when (host_seek (fd, 0, 0)) == 0 -> (
+        let h := reserve n;
+        match read_chunks fd n with
+          | true  -> h
+          | false -> 0
+      )
+      | _ -> 0
+  )
+
+let read_slot :=
+  | (path : bytes, limit : u32) -> (
+    let fd := host_open (133120, 0, path);
+    match fd < 2147483648 with
+      | false -> 0
+      | true  -> (
+        let result := read_entry fd limit;
+        let _ := host_close fd;
+        result
+      )
+  )
+
+let save_slot :=
+  | (path : bytes, data : u32) -> (
+    let fd := host_open (133697, 384, path);
+    match fd < 2147483648 with
+      | false -> 0
+      | true  -> (
+        let _ := write_chunks fd (length data);
+        host_close fd
+      )
+  )
+
 let cache_file :=
   | (dir : u32, rel : u32, h : u32) -> (
     let path := relative_path (dir, rel);
     match true with
       | _ when path == 0 -> 0
-      | _ when h == 0    -> optional path
-      | _                -> save (path, h)
+      // Every input has a nonempty graph row and a 16-byte key.
+      | _ when h == 0 -> read_slot (buffer path, 16 * 1048576)
+      | _ when cache_directory (parent_dir path) -> save_slot (buffer path, h)
+      | _ -> 0
   )
 
 let driver_directory :=
