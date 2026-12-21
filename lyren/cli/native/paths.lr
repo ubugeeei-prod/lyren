@@ -43,26 +43,51 @@ let component_end :=
     | 47 -> i
     | _  -> component_end (b, i + 1)
 
+// Reuse the validated prefix in memory. Only the completed path becomes
+// a record. Terminate each prefix with a zero byte for the host ABI.
+let extend_path :=
+  | (path : bytes) (n : u32) (b : bytes) (i end : u32) : u32 -> match i == end with
+    | false -> (
+      let _ := put (path, n, get (b, i));
+      extend_path path (n + 1) b (i + 1) end
+    )
+    | true -> (
+      let _ := put (path, n, 0);
+      match path_status path with
+        | blocked_path -> 0
+        | absent_path  -> n
+        | present_path -> n
+    )
+
+let two_dots :=
+  | (b : bytes, i : u32) -> match get (b, i) with
+    | 46 -> (get (b, i + 1)) == 46
+    | _  -> false
+
+let add_component :=
+  | (path : bytes) (n : u32) (b : bytes) (i end : u32) -> match end - i with
+    | 0                         -> n
+    | 1 when (get (b, i)) == 46 -> n
+    | 2 when two_dots (b, i)    -> 0
+    | _ when (size path) < ((n + 2) + (end - i)) -> 0
+    | _ -> (
+      let _ := put (path, n, 47);
+      extend_path path (n + 1) b i end
+    )
+
 let resolve_parts :=
-  | (dir : u32, rel : u32, b : bytes, i : u32, window : bytes) : u32 -> (
+  | (path : bytes) (n : u32) (b : bytes) (i : u32) : u32 -> (
     let end := component_end (b, i);
-    let part := slice (rel, i, end);
-    let path := match true with
-      | _ when i == end        -> dir
-      | _ when is (part, ".")  -> dir
-      | _ when is (part, "..") -> 0
-      | _ -> (
-        let child := cat (dir, literal "/", part);
-        match path_status (path_bytes (child, window)) with
-          | blocked_path -> 0
-          | absent_path  -> child
-          | present_path -> child
-      );
+    let next := add_component path n b i end;
     match true with
-      | _ when path == 0           -> 0
-      | _ when end == (length rel) -> path
+      | _ when next == 0 -> 0
+      | _ when (end + 1) == (size b) -> (
+        let result := reserve next;
+        let _ := write_all (data_fd 0, path, 0, next);
+        result
+      )
       | _ when (get (b, end)) == 0 -> 0
-      | _ -> resolve_parts (path, rel, b, end + 1, window)
+      | _ -> resolve_parts path next b (end + 1)
   )
 
 // Zero means a rejected path. Optional caches treat rejection as a miss.
@@ -72,7 +97,20 @@ let resolve_path :=
     match get (b, 0) with
       | 0  -> 0
       | 47 -> 0
-      | _  -> resolve_parts (dir, rel, b, 0, window)
+      | _  -> (
+        let n := length dir;
+        // Only the normalized name has to fit the host string limit.
+        let capacity := chunk ((n + 1) + (size b), 32768);
+        let path := match (size window) < capacity with
+          | true  -> alloc capacity
+          | false -> window;
+        match n < capacity with
+          | false -> 0
+          | true  -> (
+            let _ := read_all (data_fd 0, path, 0, n);
+            resolve_parts path n b 0
+          )
+      )
   )
 
 let relative_path :=
