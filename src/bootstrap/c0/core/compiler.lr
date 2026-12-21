@@ -243,31 +243,31 @@ let select_slot : bytes -> u32 =
     ins (b, 17)
   )
 
-let store_bytes : (bytes, u32) -> u32 =
-  | (b, i) -> match i == 4 with
+let store_bytes : (bytes, (u32, bool)) -> u32 =
+  | (b, (i, heap)) -> match i == 4 with
     | true -> ins (b, 2)
     | false -> (
       let dup = ins (b, 3);
-      let ptr = address (b, i);
+      let ptr = byte_address (b, (i, heap));
       let swap = ins (b, 4);
       let radix = lit (b, 256);
       let low = ins (b, 9);
       let store = ins (b, 17);
       let divisor = lit (b, 256);
       let high = ins (b, 8);
-      store_bytes (b, i + 1)
+      store_bytes (b, (i + 1, heap))
     )
 
-let load_bytes : (bytes, u32) -> u32 =
-  | (b, i) -> match i == 0 with
+let load_bytes : (bytes, (u32, bool)) -> u32 =
+  | (b, (i, heap)) -> match i == 0 with
     | true -> ins (b, 15)
     | false -> (
       let radix = lit (b, 256);
       let scale = ins (b, 7);
-      let ptr = address (b, i - 1);
+      let ptr = byte_address (b, (i - 1, heap));
       let load = ins (b, 16);
       let add = ins (b, 5);
-      load_bytes (b, i - 1)
+      load_bytes (b, (i - 1, heap))
     )
 
 let store_slot : (bytes, u32) -> u32 =
@@ -344,17 +344,18 @@ let runtime : bytes -> u32 =
     let stop = ins (b, 0);
     let writer = save (b, (60032, pc b));
     let to = select_slot b;
-    let body = store_bytes (b, 0);
+    let body = store_bytes (b, (0, false));
     let ret = ins (b, 15);
     let reader = save (b, (60036, pc b));
     let from = select_slot b;
     let initial = lit (b, 0);
-    let result = load_bytes (b, 4);
+    let result = load_bytes (b, (4, false));
     let allocator = save (b, (60044, pc b));
     let heap = allocate b;
     let address_fn = save (b, (60048, pc b));
     let bounded = checked_address b;
     let end = ins (b, 15);
+    let fields = payload_runtime b;
     let entry = patch (b, (start, pc b));
     let arena = lit (b, 65536);
     let bump = store_slot (b, 2);
@@ -798,6 +799,8 @@ let main : u32 -> u32 =
     let length = ingest (b, 0);
     let tokens = lex (b, (0, 64000));
     let initial = save (b, (60004, 64000));
+    let names = predeclare b;
+    let rewind = save (b, (60004, 64000));
     let declarations = signatures b;
     let entry = word (b, 60024);
     let has_main = match entry == 0 with | true -> fail (b, 22) | false -> entry;
@@ -850,8 +853,8 @@ let variants : (bytes, (u32, u32)) -> u32 =
       let check = match id < 304000 with | true -> fail (b, 14) | false -> 0;
       let fresh = match (word (b, id + 8)) == 0 with | true -> 0 | false -> fail (b, 15);
       let room = match tag < 128 with | true -> 0 | false -> fail (b, 23);
-      let payload = match (peek b) == 131 with | true -> ty b
-        | false -> match (peek b) == 133 with | true -> ty b | false -> 0;
+      let payload = match (peek b) == 124 with | true -> 0
+        | false -> match (peek b) == 41 with | true -> 0 | false -> ty b;
       let kind = save (b, (id + 8, 4294967295));
       let result = save (b, (id + 12, parent + 2147483648));
       let number = save (b, (id + 16, tag));
@@ -864,8 +867,6 @@ let sum_decl : bytes -> u32 =
     let start = take b;
     let parent = take b;
     let check = match parent < 304000 with | true -> fail (b, 14) | false -> 0;
-    let fresh = match (word (b, parent + 8)) == 0 with | true -> 0 | false -> fail (b, 15);
-    let mark = save (b, (parent + 8, 4294967294));
     let assign = expect (b, 139);
     let open = expect (b, 40);
     variants (b, (parent, 0))
@@ -882,7 +883,10 @@ let construct : (bytes, (u32, u32)) -> u32 =
     let payload = word (b, id + 20);
     let value = match payload == 0 with
       | true -> lit (b, 0)
-      | false -> equal_type (b, (payload, atom (b, (depth, false))));
+      | false -> (
+        let field = equal_type (b, (payload, atom (b, (depth, false))));
+        box_field (b, width (b, field))
+      );
     word (b, id + 12)
   )
 
@@ -920,7 +924,11 @@ let arms : (bytes, (u32, (bool, (u32, (u32, (u32, (u32, u32))))))) -> u32 =
       let field = word (b, id + 20);
       let capture = match field == 0 with
         | true -> ins (b, 2)
-        | false -> store_slot (b, bind (b, (take b, field)));
+        | false -> (
+          let bindings = pattern (b, field);
+          let unpack = unbox_field (b, width (b, field));
+          store_range (b, (slot, word (b, 60012)))
+        );
       let arrow = expect (b, 137);
       let t = body_expr (b, (depth, tail));
       let reset = restore (b, (before, slot));
@@ -946,3 +954,94 @@ let branch : (bytes, (u32, bool)) -> u32 =
         arms (b, (depth, (tail, (subject, (count, (swap, (0, 0)))))))
       )
   )
+
+// Collect nominal names before reading any signatures or variant payloads.
+// This permits forward references and mutually recursive sums.
+let predeclare : bytes -> u32 =
+  | b -> match (peek b) == 0 with
+    | true -> 0
+    | false -> (
+      let sum = is_sum_decl b;
+      let decl = expect (b, 128);
+      let marked = match sum with
+        | false -> 0
+        | true -> (
+          let id = take b;
+          let valid = match id < 304000 with | true -> fail (b, 14) | false -> 0;
+          match (word (b, id + 8)) == 0 with
+            | true -> save (b, (id + 8, 4294967294))
+            | false -> fail (b, 15)
+        );
+      let end = skip_body (b, 0);
+      predeclare b
+    )
+
+// Whole-word access to compiler-owned payloads. User-visible bytes still
+// go through checked_address. Scratch slots 62 and 63 are private to the
+// current frame; no user code runs between storing and reloading them.
+let byte_address : (bytes, (u32, bool)) -> u32 =
+  | (b, (i, heap)) -> match heap with
+    | false -> address (b, i)
+    | true -> (
+      let base = load_slot (b, 63);
+      let delta = lit (b, i);
+      ins (b, 5)
+    )
+
+let payload_runtime : bytes -> u32 =
+  | b -> (
+    let writer = save (b, (60060, pc b));
+    let to = store_slot (b, 63);
+    let store = store_bytes (b, (0, true));
+    let ret = ins (b, 15);
+    let reader = save (b, (60064, pc b));
+    let from = store_slot (b, 63);
+    let initial = lit (b, 0);
+    load_bytes (b, (4, true))
+  )
+
+let field_addr : (bytes, u32) -> u32 =
+  | (b, i) -> (
+    let base = load_slot (b, 62);
+    let delta = lit (b, i * 4);
+    ins (b, 5)
+  )
+
+let pack_words : (bytes, u32) -> u32 =
+  | (b, n) -> match n == 0 with
+    | true -> load_slot (b, 62)
+    | false -> (
+      let ptr = field_addr (b, n - 1);
+      let store = emit (b, (14, word (b, 60060)));
+      pack_words (b, n - 1)
+    )
+
+let unpack_words : (bytes, (u32, u32)) -> u32 =
+  | (b, (i, n)) -> match i == n with
+    | true -> 0
+    | false -> (
+      let ptr = field_addr (b, i);
+      let load = emit (b, (14, word (b, 60064)));
+      unpack_words (b, (i + 1, n))
+    )
+
+// Store one-word payloads inline. Larger payloads use a fixed-size arena
+// record. Recursive values therefore occupy two slots at every depth.
+let box_field : (bytes, u32) -> u32 =
+  | (b, n) -> match n == 1 with
+    | true -> 0
+    | false -> (
+      let bytes_needed = lit (b, n * 4);
+      let region = emit (b, (14, word (b, 60044)));
+      let discard_len = ins (b, 2);
+      let base = store_slot (b, 62);
+      pack_words (b, n)
+    )
+
+let unbox_field : (bytes, u32) -> u32 =
+  | (b, n) -> match n == 1 with
+    | true -> 0
+    | false -> (
+      let base = store_slot (b, 62);
+      unpack_words (b, (0, n))
+    )

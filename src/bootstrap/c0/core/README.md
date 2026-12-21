@@ -28,11 +28,12 @@ compiler optimizes direct self calls in tail position. Each call has a
 frame with 62 usable word slots. A byte region occupies two slots. The
 remaining slots are scratch storage. Region bounds are checked before access.
 
-Declare a sum before its first signature. Up to 128 variants can carry
-one u32, one bool or no payload. Each sum value occupies two slots.
-Products are interned by their ordered fields (2,048 distinct shapes) and
-flattened into at most 62 words. Recursive payloads remain unsupported. Primitive
-names are reserved. Program input is limited to 59,999 source bytes,
+A sum can have up to 128 variants. Each sum value occupies two words
+for the tag and either an inline scalar or a pointer to its arena payload.
+Forward and mutual recursion are supported. [Tree traversal](tree.lr)
+demonstrates a shared subtree. Products are interned by their ordered
+fields (2,048 distinct shapes) and flattened into at most 62 words.
+Primitive names are reserved. Program input is limited to 59,999 source bytes,
 19,998 nonterminal tokens, 8,192 interned names, bounded expression depth
 and 65,536 output instructions. Resource exhaustion can still trap.
 The runtime reserves 64 KiB for its frames and the rest of the seed's
@@ -79,3 +80,8 @@ LYREN_START=0 LYREN_CASES=64 /tmp/b0-tests --ignored --nocapture generated_progr
 ```
 
 Use the reported seed as LYREN_START with LYREN_CASES=1 to replay a failure.
+
+For the recursive payload extension, the product compiler first built
+the extended compiler with the old runtime. That image rebuilt the same
+source with the new payload helpers. The next two generations agree.
+The change in the embedded runtime is expected at the first rebuild.
