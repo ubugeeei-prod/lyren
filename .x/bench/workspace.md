@@ -79,6 +79,36 @@ printf 'let base : u32 -> u32 =\n  | _ -> 33\n' > shared/lib.lr
 time lr build //app:main
 ```
 
+## Native workspace results for #248
+
+The [Darwin package](../../lyren/cli/native_darwin.md#workspace-integration)
+at [b37d3c3](https://github.com/ubugeeei-prod/lyren/tree/b37d3c3) built
+the 1,000-member workspace in 4.418 seconds. Two unchanged builds took
+0.692 and 0.695 seconds. The graph contains 1,000 members, but only four
+source files contribute to this target.
+
+These are consecutive observations on Darwin 25.6.0 arm64. Each row
+times one `lr build //app:main` with zsh 5.9.2. Cold means a fresh
+extraction without `.work`. Filesystem caches were left alone. Generation,
+extraction, tests and checksum checks were outside the timed intervals.
+
+| Input | Result | Seconds | Peak RSS (KiB) |
+| --- | --- | ---: | ---: |
+| Cold | Built | 4.418 | 2688 |
+| Unchanged | Reused | 0.692 | 2480 |
+| Unchanged again | Reused | 0.695 | 2480 |
+| Edit a00 | Reused | 0.715 | 2480 |
+| Edit shared | Built | 0.710 | 2544 |
+| Type error in shared | Exit 1, E11 | 0.730 | 2448 |
+| Restore shared | Reused | 0.695 | 2480 |
+
+Two generator runs produced the same 401,633-byte archive. The 2,001
+extracted files occupied 8,032 KiB. After the cold build, `.work` occupied
+4,024 KiB including 1,001 cached manifests, a 1,479-byte B0 artifact and
+a 16-byte key. The unrelated edit preserved both checksums. Updating the
+shared library changed the test output from `A` to `C`. The failed build
+preserved the updated artifact and key, and the restored test printed `C`.
+
 ## Indexed lookup results for #221
 
 One run per size on Darwin 25.6.0 arm64 with the packed CLI rebuilt
