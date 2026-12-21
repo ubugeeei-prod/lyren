@@ -236,8 +236,9 @@ file and process permissions and no timeout. Bind only trusted sources.
   negative EINVAL for a bad index. Region and slice violations trap.
 - Host imports return negative **Darwin** errno encoded in u32.
   LRP1 `open_arg` still returns positive errno. `host_open` accepts 0, 1,
-  2, 193 (exclusive create), 577 (create or truncate) and 133120
-  (nonblocking, no final symlink). Other flags return negative EINVAL.
+  2, 193 (exclusive create) and 577 (create or truncate). Use 133120 to
+  read or 133697 to create or truncate with nonblocking I/O and no final
+  symlink. Other flags return negative EINVAL.
   Paths and packed argument vectors require a final NUL within 1–32768
   bytes. The caller must exclude interior NULs from individual fields.
 - Files opened by `host_open` and both pipe ends close across exec.
