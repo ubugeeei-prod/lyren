@@ -1,13 +1,9 @@
 # S0 layout
 
-[layout.lr](layout.lr) runs as a standalone Lyren program. From this
-directory, with the Linux seed at /tmp/b0, run the following commands in
-order, checking that each succeeds.
-
-```
-/tmp/b0 ../bootstrap/c0/core/compiler.b0 5000000000 < layout.lr > /tmp/layout.b0
-/tmp/b0 /tmp/layout.b0 5000000000 < ../compiler/examples/tree.lr
-```
+[layout.lr](layout.lr) runs as a standalone Lyren program. Follow the
+[native build instructions](../../README.md#run-the-checks) through
+`probes pack`. The resulting `workspace-tools/layout` filter takes a source
+file on stdin and writes the formatted bytes to stdout.
 
 It changes spacing between top-level declarations and around sum constructors.
 A typed clause starts on its own line with a two-space indent. A leading comment block stays with its declaration. Each inline match arm starts on a fresh line.
@@ -16,8 +12,10 @@ unterminated quotes and non-ASCII input, unbalanced parentheses and sources
 larger than 65,535 bytes. It only checks lexical boundaries. Other invalid
 S0 programs may still receive whitespace edits.
 
-The separate JavaScript prototype exercises editor versions and recovery.
-Those features are not yet available in this standalone formatter.
+The [line document library](document/) maintains versioned snapshots,
+maps UTF-16 edit ranges and reuses parsed lines. Its conservative formatter
+handles plain bindings while preserving incomplete lines. The
+[native edit matrix](../../tests/compiler/document/) covers 936 edits.
 
 ## Model fixtures
 

@@ -1,0 +1,214 @@
+// lint: width=88
+// Normalize only the lookup key. Latin-1 decompositions share the same
+// UTF-8 lead byte. Zero means preserve the original spelling.
+let latin_accent :=
+  | (base : u32, accent : u32) -> match base with
+    | 65 -> match accent with
+      | 768 -> 128
+      | 769 -> 129
+      | 770 -> 130
+      | 771 -> 131
+      | 776 -> 132
+      | 778 -> 133
+      | _   -> 0
+    | 67 when accent == 807 -> 135
+    | 69 -> match accent with
+      | 768 -> 136
+      | 769 -> 137
+      | 770 -> 138
+      | 776 -> 139
+      | _   -> 0
+    | 73 -> match accent with
+      | 768 -> 140
+      | 769 -> 141
+      | 770 -> 142
+      | 776 -> 143
+      | _   -> 0
+    | 78 when accent == 771 -> 145
+    | 79 -> match accent with
+      | 768 -> 146
+      | 769 -> 147
+      | 770 -> 148
+      | 771 -> 149
+      | 776 -> 150
+      | _   -> 0
+    | 85 -> match accent with
+      | 768 -> 153
+      | 769 -> 154
+      | 770 -> 155
+      | 776 -> 156
+      | _   -> 0
+    | 89 when accent == 769 -> 157
+    | _ -> 0
+
+let composition :=
+  | (text : bytes, i : u32, end : u32) -> match (i + 2) < end with
+    | false -> 0
+    | true  -> (
+      let base := get (text, i);
+      let mark := get (text, i + 1);
+      match true with
+        | _ when 127 < base -> 0
+        | _ when (mark - 204) < 2 -> (
+          let accent := codepoint (text, i + 1);
+          let upper := latin_accent (base - 32, accent);
+          match base with
+            | 121 when accent == 776 -> 191
+            | _ when 0 < upper -> upper + 32
+            | _ -> latin_accent (base, accent)
+        )
+        | _ -> 0
+    )
+
+let store_name :=
+  | (text : bytes, names : bytes, i : u32, end : u32, at : u32) : u32 ->
+    match i == end with
+      | true  -> at
+      | false -> (
+        let trail := composition (text, i, end);
+        match trail with
+          | 0 -> (
+            let _ := put (names, at, get (text, i));
+            store_name (text, names, i + 1, end, at + 1)
+          )
+          | _ -> (
+            let _ := put (names, at, 195);
+            let _ := put (names, at + 1, trail);
+            store_name (text, names, i + 3, end, at + 2)
+          )
+      )
+
+let next_part :=
+  | (doc : revision, i : u32, end : u32) : u32 -> match true with
+    | _ when i == end -> end
+    | _ when (get (marks doc, i)) == whitespace ->
+      next_part (doc, token_end (doc, i, end), end)
+    | _ when (get (marks doc, i)) == comment -> end
+    | _ -> i
+
+let part_is :=
+  | (doc : revision, i : u32, end : u32, kind : u32) -> match i == end with
+    | true  -> false
+    | false -> (get (marks doc, i)) == kind
+
+let binding_facts :=
+  | (doc : revision, start : u32, end : u32, name : u32) -> match name == end with
+    | true  -> (0, true)
+    | false -> (
+      let after_name := token_end (doc, name, end);
+      let length := match part_is (doc, name, end, identifier) with
+        | false -> 0
+        | true  -> (
+          let stop := store_name (source doc, bindings doc, name, after_name, start);
+          stop - start
+        );
+      let op := next_part (doc, after_name, end);
+      let missing := match part_is (doc, op, end, 61) with
+        | false -> true
+        | true  -> (next_part (doc, op + 1, end)) == end;
+      (length, missing)
+    )
+
+let declaration :=
+  | (doc : revision, start : u32, end : u32) -> (
+    let initial := next_part (doc, start, end);
+    match initial == end with
+      | true  -> (0, false)
+      | false -> (
+        let stop := token_end (doc, initial, end);
+        match keyword_let (source doc, initial, stop) with
+          | false -> (0, false)
+          | true  -> binding_facts (doc, start, end, next_part (doc, stop, end))
+      )
+  )
+
+let need_open := 1
+
+let need_quote := 2
+
+let need_binding := 3
+
+let need_rhs := 4
+
+let hole_label :=
+  | 1   -> "open"
+  | 2   -> "quote"
+  | 3   -> "binding"
+  | 4   -> "rhs"
+  | 41  -> ")"
+  | 93  -> "]"
+  | 125 -> "}"
+  | _   -> ""
+
+let closer :=
+  | 40  -> 41
+  | 91  -> 93
+  | 123 -> 125
+  | _   -> 0
+
+let closing :=
+  | 41  -> true
+  | 93  -> true
+  | 125 -> true
+  | _   -> false
+
+let wants_rhs :=
+  | 61 -> true
+  | 43 -> true
+  | 45 -> true
+  | 42 -> true
+  | n  -> n == arrow
+
+let record_hole :=
+  | (missing : bytes, at : u32, kind : u32) -> (
+    let _ := put (missing, at, kind);
+    at + 1
+  )
+
+// Grow errors from the left and expected closers from the right. Each
+// pending delimiter accounts for one source byte. A mismatched close
+// consumes the top entry just as a matching close would.
+let recover_token :=
+  | (missing : bytes, at : u32, top : u32, end : u32, kind : u32) ->
+    match true with
+      | _ when 0 < (closer kind) -> (
+        let _ := put (missing, top - 1, closer kind);
+        (at, top - 1)
+      )
+      | _ when closing kind -> match true with
+        | _ when top == end -> (record_hole (missing, at, need_open), top)
+        | _ when (get (missing, top)) == kind -> (at, top + 1)
+        | _ -> (record_hole (missing, at, need_open), top + 1)
+      | _ when kind == open_quote -> (record_hole (missing, at, need_quote), top)
+      | _ -> (at, top)
+
+let recover :=
+  | (
+    doc : revision, i : u32, end : u32, at : u32, top : u32, last : u32
+  ) : (u32, u32, u32) -> (
+    let p := next_part (doc, i, end);
+    match p == end with
+      | true  -> (at, top, last)
+      | false -> (
+        let kind := get (marks doc, p);
+        let (next, stack) := recover_token (holes doc, at, top, end, kind);
+        recover (doc, token_end (doc, p, end), end, next, stack, kind)
+      )
+  )
+
+let parse_line :=
+  | (doc : revision, start : u32, end : u32) -> (
+    let _ := tokenize (doc, start, end);
+    let (length, incomplete) := declaration (doc, start, end);
+    let (at, top, last) := recover (doc, start, end, start, end, 0);
+    let missing := holes doc;
+
+    let after_binding := match incomplete with
+      | true  -> record_hole (missing, at, need_binding)
+      | false -> at;
+    let after_rhs := match wants_rhs last with
+      | true  -> record_hole (missing, after_binding, need_rhs)
+      | false -> after_binding;
+    let stop := copy_span (missing, missing, top, end, after_rhs);
+    (length, stop - start)
+  )

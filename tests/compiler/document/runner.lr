@@ -1,0 +1,81 @@
+// lint: width=88
+let document_file :=
+  | (name : bytes) -> (
+    let base := literal "lyren/tooling/document/";
+    cat (base, literal name, literal "\t")
+  )
+
+let document_sources :=
+  | (_ : u32) -> (
+    let utf8 := literal "lyren/std/utf8.lr\t";
+    let lexer := cat (utf8, document_file "snapshot.lr", document_file "tokens.lr");
+    let parser := append (document_file "recovery.lr", document_file "document.lr");
+    cat (lexer, parser, document_file "format.lr")
+  )
+
+// Reuse a single executable slot. Each invocation gets a fresh arena.
+let program :=
+  | (tools : u32, core : u32, tests : bytes) -> (
+    let files := append (core, literal tests);
+    let _ := assemble (tools, "document-test", files);
+    under (tools, "document-test")
+  )
+
+let check_layout :=
+  | (filter : u32, fixture : bytes) -> (
+    let dir := literal "tests/compiler/tooling/layout/";
+    let path := append (dir, literal fixture);
+    let expected := file path;
+    let actual := must_run (filter, path, 0);
+    ensure (same (actual, expected), "Document formatter changed S0 layout.\n")
+  )
+
+let reject_document :=
+  | (tools : u32, filter : u32, data : u32) -> (
+    let input := under (tools, "invalid-document");
+    let _ := save (input, data);
+    let code := capture_in (filter, input, 0);
+    let _ := ensure (code == 1, "Invalid document accepted.\n");
+    ensure ((length (stream 1)) == 0, "Partial document escaped.\n")
+  )
+
+let format_examples :=
+  | (filter : u32) -> (
+    let _ := check_layout (filter, "0.out");
+    let _ := check_layout (filter, "1.out");
+    let _ := check_layout (filter, "2.out");
+    let _ := check_layout (filter, "3.out");
+    let _ := check_layout (filter, "4.out");
+    let input := literal "let a=1\nlet b = (a +\nlet c=3 // kept\n";
+    let want := "let a = 1\nlet b = (a +\nlet c = 3 // kept\n";
+    let actual := run_filter (filter, input);
+    ensure (is (actual, want), "Recovery changed adjacent lines.\n")
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let _ := initialize_driver 0;
+    let tools := arg 1;
+    let core := document_sources 0;
+    let runtime := literal "lyren/tooling/test_runtime.lr\t";
+    let tests := append (core, runtime);
+    let matrix := program (tools, tests, "tests/compiler/document/matrix.lr");
+    let _ := out (must_run (matrix, 0, 0));
+    let checks := literal "tests/compiler/document/checks.lr\t";
+    let direct := append (tests, checks);
+    let cases := program (tools, direct, "tests/compiler/document/cases.lr");
+    let _ := out (must_run (cases, 0, 0));
+    let model := cat (core, literal "lyren/tooling/model.lr\t", runtime);
+    let fixtures := append (model, checks);
+    let lines := program (tools, fixtures, "tests/compiler/document/lines.lr");
+    let records := literal "tests/compiler/document/lines.jsonl";
+    let _ := out (must_run (lines, records, 0));
+    let limits := program (tools, direct, "tests/compiler/document/limits.lr");
+    let _ := out (run_filter (limits, literal "d"));
+    let _ := out (run_filter (limits, literal "l"));
+    let _ := out (run_filter (limits, literal "s"));
+    let filter := program (tools, core, "tests/compiler/document/filter.lr");
+    let _ := reject_document (tools, filter, literal "let a=1\n\xff");
+    let _ := reject_document (tools, filter, literal (alloc 65536));
+    format_examples filter
+  )
