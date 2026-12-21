@@ -6,20 +6,14 @@ let ensure : (bool, bytes) -> u32 =
     | true -> 0
     | false -> fail s
 
-let eval : (u32, u32) -> u32 =
-  | (program, input) -> host (6, program, input, 0)
+let tool :=
+  | (unit : bytes) : u32 -> named_image (literal unit, image_table)
 
-let cwd : u32 -> u32 =
-  | _ -> host (9, 0, 0, 0)
-
-let digest : (u32, u32, u32) -> u32 =
-  | (a, b, c) -> host (14, a, b, c)
-
-let tool : bytes -> u32 =
-  | unit -> host (17, literal unit, 0, 0)
+let execute_image :=
+  | (image : u32, input : u32) : u32 -> invoke_image image input 0 0
 
 let execute :=
-  | (unit : bytes, input : u32) : u32 -> eval (tool unit, input)
+  | (unit : bytes, input : u32) : u32 -> execute_image (tool unit, input)
 
 let stop : (bytes, u32) -> u32 =
   | (b, i) -> match get (b, i) with
@@ -49,19 +43,6 @@ let name : u32 -> u32 =
     h
   )
 
-// The host returns failed operations as handles with the high bit set.
-// Convert failures here so the CLI owns the output mode and exit status.
-let host : (u32, u32, u32, u32) -> u32 =
-  | (op, a, b, c) -> (
-    let result = exchange (op, a, b, c);
-    match result < 2147483648 with
-      | true -> result
-      | false -> fatal (0, 0, result - 2147483648)
-  )
-
-let finish_error : u32 -> u32 =
-  | _ -> (let reported = host (25, 0, 0, 0); write 256)
-
 let clipped : (u32, u32) -> u32 =
   | (h, n) -> match n < (length h) with
     | true -> slice (h, 0, n)
@@ -89,17 +70,22 @@ let diagnostic : (u32, u32, u32) -> u32 =
 let fatal : (u32, u32, u32) -> u32 =
   | (path, source, detail) -> (
     let shown = diagnostic (path, source, detail);
-    finish_error 0
+    process_exit 1
   )
 
-let invoke : (bytes, u32, u32, u32) -> u32 =
-  | (unit, input, path, source) -> (
-    let image = tool unit;
-    let result = exchange (6, image, input, 0);
+// Native filters can fail after producing diagnostic bytes. Preserve the
+// original path and source when a command supplied them.
+let invoke_image :=
+  | (image input path source : u32) : u32 -> (
+    let result := run_image (image, input);
     match result < 2147483648 with
-      | true -> result
+      | true  -> result
       | false -> fatal (path, source, result - 2147483648)
   )
+
+let invoke :=
+  | (unit : bytes, input : u32, path : u32, source : u32) : u32 ->
+    invoke_image (tool unit) input path source
 
 let analyze : (bytes, u32, u32) -> u32 =
   | (unit, path, source) -> invoke (unit, source, path, source)
@@ -107,13 +93,13 @@ let analyze : (bytes, u32, u32) -> u32 =
 let lint_status : u32 -> u32 =
   | errors -> match errors with
     | 0 -> 0
-    | _ -> finish_error 0
+    | _ -> process_exit 1
 
 // When clipping an exceptionally long host error, keep valid UTF-8.
 let boundary : (u32, u32) -> u32 =
   | (h, n) -> match n with
     | 0 -> 0
-    | _ when ((host (22, h, n, 0)) - 128) < 64 -> boundary (h, n - 1)
+    | _ when ((record_byte (h, n)) - 128) < 64 -> boundary (h, n - 1)
     | _ -> n
 
 let ai : u32 -> bool =
@@ -183,7 +169,7 @@ let action_step : (u32, u32, u32, u32, u32, u32, u32, bool, u32) -> u32 =
         | false -> suite (dir, graph, join (dir, target))
       | _ when is (op, bytes "group") -> 0
       | _ when is (op, bytes "lint") -> lint_workspace (dir, graph, true)
-      | _ when is (op, bytes "exec") -> host (12, dir, argv, 0)
+      | _ when is (op, bytes "exec") -> run_task (dir, argv)
       | _ -> fail (bytes "Unknown task action.\n")
   )
 
@@ -238,21 +224,21 @@ let tasks : (u32, u32, u32, u32, bool) -> u32 =
 
 let scaffold : (u32, u32) -> u32 =
   | (id, new) -> (
-    let reply = exchange (6, tool (bytes "scaffold"), append (id, lf 0), 0);
+    let reply = run_image (tool "scaffold", append (id, lf 0));
     let data = match reply < 2147483648 with
       | true -> reply
       | false -> fail (bytes "Start the project name with a lowercase letter and use lowercase letters, digits, underscores or hyphens.");
     let dir = match new with
-      | 1 -> join (cwd 0, id)
-      | _ -> cwd 0;
-    let created = host (15, dir, data, new);
+      | 1 -> join (current_path 0, id)
+      | _ -> current_path 0;
+    let created = create_project (dir, data, new);
     out (append (dir, lf 0))
   )
 
 // A rejection is E<code>@<offset> LF. Add the Byte prefix expected by
 // the diagnostic renderer so it can locate the error in the source.
 let check_digits : (u32, u32) -> u32 =
-  | (h, i) -> match ((host (22, h, i, 0)) - 48) < 10 with
+  | (h, i) -> match ((record_byte (h, i)) - 48) < 10 with
     | true -> check_digits (h, i + 1)
     | false -> i
 
@@ -260,18 +246,18 @@ let check_reply : (u32, u32, u32) -> u32 =
   | (path, source, reply) -> (
     let n = length reply;
     let error = bytes "Invalid response from packaged lyren-check.";
-    match host (22, reply, 0, 0) with
+    match record_byte (reply, 0) with
       | 0 -> ensure (n == 1, error)
       | 1 -> (
         // Status, E, @, LF and two decimal u32 values.
         let size_ok = ensure (n < 25, error);
-        let start = ensure ((host (22, reply, 1, 0)) == 69, error);
+        let start = ensure ((record_byte (reply, 1)) == 69, error);
         let at = check_digits (reply, 2);
         let code = ensure (2 < at, error);
-        let sep = ensure ((host (22, reply, at, 0)) == 64, error);
+        let sep = ensure ((record_byte (reply, at)) == 64, error);
         let end = check_digits (reply, at + 1);
         let offset = ensure ((at + 1) < end, error);
-        let line = ensure ((host (22, reply, end, 0)) == 10, error);
+        let line = ensure ((record_byte (reply, end)) == 10, error);
         let done = ensure ((end + 1) == n, error);
         fatal (path, source, append (literal (bytes "Byte "), slice (reply, 1, end)))
       )
@@ -282,12 +268,12 @@ let check_reply : (u32, u32, u32) -> u32 =
 // PATH may supply a missing checker.
 let check_unit :=
   | (path : u32, source : u32) -> (
-    let dir := host (42, 0, 0, 0);
-    let _ := ensure ((host (27, dir, 0, 0)) == 1, "Untrusted lr package directory.");
+    let dir := driver_directory 0;
+    let _ := ensure ((entry_kind dir) == 1, "Untrusted lr package directory.");
     let exe := entry_path (dir, literal "lyren-check");
-    let valid := (host (27, exe, 0, 0)) == 2;
+    let valid := (entry_kind exe) == 2;
     let _ := ensure (valid, "Missing or untrusted packaged lyren-check.");
-    check_reply (path, source, host (43, exe, source, 0))
+    check_reply (path, source, check_program (exe, source))
   )
 
 // The shared Lyren filter returns S only before any checking. A failed
@@ -314,13 +300,13 @@ let source_types :=
     let reply := invoke (bytes "lsp_render", request, path, source);
     match true with
       | _ when is (reply, bytes "S") -> out (analyze (bytes "types", path, source))
-      | _ when (host (22, reply, 0, 0)) == 68 -> out (slice (reply, 1, length reply))
+      | _ when (record_byte (reply, 0)) == 68 -> out (slice (reply, 1, length reply))
       | _ -> fail (bytes "Invalid type query response.")
   )
 
 let workspace : (u32, u32, u32) -> u32 =
   | (cmd, target, first) -> (
-    let (dir, source, data, entry) = find_root (cwd 0, false);
+    let (dir, source, data, entry) = find_root (current_path 0, false);
     let selected = workspace_tools (dir, source, activate);
     let pending = alloc ((length data) + 4);
     let staged = stage (pending, root_slot 0, entry);
@@ -416,10 +402,10 @@ let cli_main : u32 -> u32 =
 
 let dispatch : (u32, u32) -> u32 =
   | (cmd, path) -> match true with
-    | _ when is (cmd, bytes "lsp") -> host (16, 0, 0, 0)
+    | _ when is (cmd, bytes "lsp") -> serve_editor 0
     | _ when is (cmd, bytes "new") -> scaffold (path, 1)
     | _ when is (cmd, bytes "init") -> match path with
-      | 0 -> scaffold (basename (cwd 0), 0)
+      | 0 -> scaffold (basename (current_path 0), 0)
       | _ -> scaffold (path, 0)
     | _ when is (cmd, bytes "fmt") -> out (execute (bytes "layout", file path))
     | _ when is (cmd, bytes "check") -> match is (path, bytes "--dependent") with
@@ -431,7 +417,7 @@ let dispatch : (u32, u32) -> u32 =
     | _ when is (cmd, bytes "types") -> source_types path
     | _ when is (cmd, bytes "exec") -> (
       let program = analyze (bytes "c0", path, file path);
-      out (eval (program, host (18, 0, 0, 0)))
+      out (execute_image (program, read_stdin 0))
     )
     | _ when is (cmd, bytes "test") -> match option 3 with
       | 0 -> match label path with

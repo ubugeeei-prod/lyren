@@ -25,14 +25,14 @@ let clean_path : (bytes, u32) -> bool =
 // Operation 27 checks each component without following links. A missing
 // store is fine until a workspace needs a tool outside the packed image.
 let directory : u32 -> u32 =
-  | path -> match host (27, path, 0, 0) with
+  | path -> match entry_kind path with
     | 0 -> 0
     | 1 -> path
     | _ -> fatal (0, 0, append (literal (bytes "Expected a user-owned directory without shared write access: "), path))
 
 let tool_store : u32 -> u32 =
   | _ -> (
-    let home = host (26, literal (bytes "LR_HOME"), 0, 0);
+    let home = read_env (literal "LR_HOME");
     match home with
       | 0 -> 0
       | _ -> (
@@ -51,11 +51,11 @@ let entry_path : (u32, u32) -> u32 =
   | (dir, part) -> cat (dir, literal (bytes "/"), part)
 
 let local_release : (u32, u32) -> availability =
-  | (dir, id) -> match host (27, dir, 0, 0) with
+  | (dir, id) -> match entry_kind dir with
     | 0 -> missing
     | 1 -> (
       let bin = entry_path (dir, literal (bytes "bin"));
-      match host (27, bin, 0, 0) with
+      match entry_kind bin with
         | 1 -> executable (bin, id)
         | _ -> unusable
     )
@@ -64,7 +64,7 @@ let local_release : (u32, u32) -> availability =
 let executable : (u32, u32) -> availability =
   | (bin, id) -> (
     let exe = entry_path (bin, id);
-    match host (27, exe, 0, 0) with
+    match entry_kind exe with
       | 2 -> installed (bin, exe)
       | _ -> unusable
   )
@@ -74,7 +74,7 @@ let local_tool : (u32, u32, u32) -> availability =
     | 0 -> missing
     | _ -> (
       let dir = entry_path (store, id);
-      match host (27, dir, 0, 0) with
+      match entry_kind dir with
         | 0 -> missing
         | 1 -> local_release (entry_path (dir, release), id)
         | _ -> unusable
@@ -124,14 +124,14 @@ let unavailable : (bytes, u32, u32) -> u32 =
 let bind_tool : (u32, availability, (u32, u32)) -> (u32, u32) =
   | (id, found, (prefix, driver)) -> match found with
     | installed (bin, exe) -> (
-      let bound = host (32, id, exe, 0);
+      let bound = bind_child (id, exe);
       let next = match is (id, bytes "lr") with
         | true -> exe
         | false -> driver;
       (add_bin (prefix, bin), next)
     )
     | bundled -> (
-      let bound = host (32, id, host (33, 0, 0, 0), 0);
+      let bound = bind_child (id, driver_path 0);
       (prefix, driver)
     )
     | missing -> (prefix, driver)
@@ -169,15 +169,15 @@ let child_path : u32 -> u32 =
     | 0 -> 0
     | _ -> (
       let key = literal (bytes "PATH");
-      let old = host (26, key, 0, 0);
+      let old = read_env key;
       let n = length prefix;
       let start = clipped (old, n);
       match true with
         | _ when same (prefix, old) -> 0
-        | _ when same (prefix, start) -> match host (22, old, n, 0) with
+        | _ when same (prefix, start) -> match record_byte (old, n) with
           | 58 -> 0
-          | _ -> host (29, key, add_bin (prefix, old), 0)
-        | _ -> host (29, key, add_bin (prefix, old), 0)
+          | _ -> bind_child (key, add_bin (prefix, old))
+        | _ -> bind_child (key, add_bin (prefix, old))
     )
 
 let launch : (u32, u32) -> u32 =
@@ -185,8 +185,8 @@ let launch : (u32, u32) -> u32 =
     let prepared = child_path prefix;
     match driver with
       | 0 -> 0
-      | _ when (host (28, driver, 0, 0)) == 1 -> 0
-      | _ -> host (30, driver, 0, 0)
+      | _ when current_driver driver -> 0
+      | _ -> delegate driver
   )
 
 // pins.lr emits only validated tool, name, version rows in source order.
@@ -257,9 +257,9 @@ let list_releases : (bytes, u32, u32, u32, u32) -> u32 =
 let list_tool : (u32, u32) -> u32 =
   | (store, id) -> (
     let dir = entry_path (store, id);
-    match host (27, dir, 0, 0) with
+    match entry_kind dir with
       | 1 -> (
-        let data = host (31, dir, 0, 0);
+        let data = list_entries dir;
         list_releases (buffer data, data, 0, dir, id)
       )
       | _ -> 0
@@ -285,14 +285,14 @@ let inventory : u32 -> u32 =
     match store with
       | 0 -> 0
       | _ -> (
-        let data = host (31, store, 0, 0);
+        let data = list_entries store;
         list_store (buffer data, data, 0, store)
       )
   )
 
 let inspect_workspace : selection_mode -> u32 =
   | mode -> (
-    let (dir, source, _) = find_root (cwd 0, false);
+    let (dir, source, _) = find_root (current_path 0, false);
     workspace_tools (dir, source, mode)
   )
 
