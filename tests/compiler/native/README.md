@@ -48,7 +48,7 @@ cat "$C/compiler.lr" "$N/process_entry.lr" > "$BUILD/bind.lr"
 cat "$N/linux_x64.lr" "$N/linux_process.lr" > "$BUILD/link.lr"
 cat "$N/process.lr" "$N/host_process.lr" "$H/host.lr" \
     "$T/run.lr" "$T/elf.lr" "$T/bootstrap.lr" "$T/cases.lr" \
-    "$T/replay.lr" "$T/compiler.lr" "$T/hand.lr" "$T/main.lr" > "$BUILD/native.lr"
+    "$T/replay.lr" "$T/compiler.lr" "$T/hand.lr" "$T/layout.lr" "$T/main.lr" > "$BUILD/native.lr"
 
 "$LOWER0" < "$C/compiler.b0" > "$BUILD/c0"
 chmod 700 "$BUILD/c0"
@@ -94,6 +94,7 @@ Inspect the reported phase in main.lr and the retained files in DIR.
 | 14 | Check fused frame paths and the fixed native budget exactly at Halt, one instruction short and two short. |
 | 15 | Rebuild the packer, digit and decimal images, verify the decimal listing and reject malformed word pairs with exact output prefixes. |
 | 16–24 | Check all 256 input bytes, EOF, non-digit suffixes, integer limits and leading zeroes. Compare emitted records and observe the native value with Eq and Write. |
+| 25–28 | Inspect slot fuel, interior targets, stack checks, branch displacements, every opcode block, fallback after mutations, and exactly 4,091 live operands. |
 
 The existing darwin_cases.lr and darwin_frame_cases.lr are portable B0
 fixture generators. On Linux the runner builds and runs them as Linux

@@ -1,0 +1,239 @@
+// Machine code assertions complement the execution cases. Every interior
+// record must remain a possible jump target with its own one-tick charge.
+let block_start : u32 -> u32 =
+  | pc -> 320 + (pc * 64)
+
+let fuel_cost : (bytes, u32, u32) -> u32 =
+  | (elf, pc, cost) -> (
+    let at = block_start pc;
+    let sub = require ((half (elf, at)) == 33609, bytes "sub r8");
+    let imm = require ((get (elf, at + 2)) == 232, bytes "tick opcode");
+    require ((get (elf, at + 3)) == cost, bytes "tick cost")
+  )
+
+let generic_range : (bytes, u32, u32) -> u32 =
+  | (elf, pc, end) -> match pc == end with
+    | true -> 0
+    | false -> (
+      let tick = fuel_cost (elf, pc, 1);
+      generic_range (elf, pc + 1, end)
+    )
+
+let skip_target : (bytes, u32, u32) -> u32 =
+  | (elf, start, pos) -> match true with
+    | _ when pos == start -> fail (bytes "no fused jump")
+    | _ when (get (elf, pos)) == 233 -> (
+      let valid = require (pos < (start + 60), bytes "partial jump");
+      let delta = word (elf, pos + 1);
+      let fits = require (delta < 4096, bytes "jump displacement");
+      (pos + 5) + delta
+    )
+    | _ -> skip_target (elf, start, pos - 1)
+
+let fused_block : (bytes, u32, u32) -> u32 =
+  | (elf, pc, span) -> (
+    let tick = fuel_cost (elf, pc, span);
+    let start = block_start pc;
+    let target = skip_target (elf, start, start + 63);
+    let end = pc + span;
+    require (target == (block_start end), bytes "jump target")
+  )
+
+let old_block : (bytes, u32, u32) -> u32 =
+  | (elf, pc, span) -> (
+    let fused = fused_block (elf, pc, span);
+    let room = match span with
+      | 18 -> 20
+      | _ -> 9;
+    let at = (block_start pc) + room;
+    let cmp = require ((half (elf, at)) == 64385, bytes "cmp ebx");
+    let peak = require ((word (elf, at + 2)) == 17842160, bytes "slot peak");
+    let guard = require ((get (elf, at + 6)) == 118, bytes "jbe");
+    generic_range (elf, pc + 1, pc + span)
+  )
+
+let old_layout : bytes -> u32 =
+  | elf -> (
+    let first = old_block (elf, 3, 18);
+    let second = old_block (elf, 21, 18);
+    let third = old_block (elf, 39, 18);
+    let fourth = old_block (elf, 57, 18);
+    old_block (elf, 81, 61)
+  )
+
+let mix_span : u32 -> u32 =
+  | pc -> match pc with
+    | 7 -> 14
+    | 21 -> 16
+    | 37 -> 16
+    | 53 -> 11
+    | 65 -> 30
+    | _ -> 1
+
+let mix_layout : (bytes, u32, u32) -> u32 =
+  | (elf, pc, end) -> match pc == end with
+    | true -> require (94 < end, bytes "short mix")
+    | false -> (
+      let span = mix_span pc;
+      let verified = match span with
+        | 1 -> fuel_cost (elf, pc, 1)
+        | _ -> fused_block (elf, pc, span);
+      mix_layout (elf, pc + 1, end)
+    )
+
+let image_part : (bytes, u32, bytes, u32, u32) -> bytes =
+  | (src, start, dst, at, end) -> match at == end with
+    | true -> dst
+    | false -> (
+      let byte = put (dst, at, get (src, start + at));
+      image_part (src, start, dst, at + 1, end)
+    )
+
+let block_image : (bytes, u32, u32) -> bytes =
+  | (image, pc, span) -> (
+    let n = 4 + (5 * span);
+    image_part (image, 5 * pc, blank_image n, 4, n)
+  )
+
+let lower_fragment : (bytes, bytes, bytes) -> u32 =
+  | (dir, image, elf) -> (
+    let src = append_bytes (dir, bytes "fragment.b0");
+    let dest = append_bytes (dir, bytes "fragment.elf");
+    let lower = append_bytes (dir, bytes "lower3");
+    let saved = save (src, image);
+    let emitted = run (dir, lower, src, dest, false, 0);
+    let length = checked (read_file (dest, elf), dest);
+    let n = ((size image) - 4) / 5;
+    require (length == (323 + (64 * n)), bytes "ELF length")
+  )
+
+let change_literal : (bytes, u32) -> u32 =
+  | (image, at) -> match true with
+    | _ when at < 4 -> fail (bytes "missing Const")
+    | _ when (get (image, at)) == 1 -> put (image, at + 4, 1)
+    | _ -> change_literal (image, at - 5)
+
+let mix_changes : (bytes, bytes, bytes, u32) -> u32 =
+  | (dir, image, elf, pc) -> match pc with
+    | 66 -> 0
+    | _ when (mix_span pc) == 1 -> mix_changes (dir, image, elf, pc + 1)
+    | _ -> (
+      let span = mix_span pc;
+      let piece = block_image (image, pc, span);
+      let whole = lower_fragment (dir, piece, elf);
+      let full = fuel_cost (elf, 0, span);
+      let cut = block_image (image, pc, span - 1);
+      let short = lower_fragment (dir, cut, elf);
+      let unfused = fuel_cost (elf, 0, 1);
+      let last = (size piece) - 5;
+      let op = get (piece, last);
+      let changed = put (piece, last, 6);
+      let other = lower_fragment (dir, piece, elf);
+      let generic = fuel_cost (elf, 0, 1);
+      let restore = put (piece, last, op);
+      let literal = change_literal (piece, last);
+      let high = lower_fragment (dir, piece, elf);
+      let cost = fuel_cost (elf, 0, 1);
+      mix_changes (dir, image, elf, pc + 1)
+    )
+
+let mix_checks : bytes -> u32 =
+  | dir -> (
+    let compiler = append_bytes (dir, bytes "c3");
+    let input = bytes ".x/bench/mix.lr";
+    let output = append_bytes (dir, bytes "mix.b0");
+    let compiled = run (dir, compiler, input, output, false, 0);
+    let buf = alloc 65536;
+    let n = checked (read_file (output, buf), output);
+    let image = block_image (buf, 0, (n - 4) / 5);
+    let elf = alloc 262144;
+    let emitted = lower_fragment (dir, image, elf);
+    let layout = mix_layout (elf, 0, (n - 4) / 5);
+    mix_changes (dir, image, elf, 0)
+  )
+
+let legacy_checks : bytes -> u32 =
+  | dir -> (
+    let slots = append_bytes (dir, bytes "slots");
+    let path = generate (dir, slots, 0);
+    let buf = alloc 8192;
+    let n = checked (read_file (path, buf), path);
+    let image = block_image (buf, 0, (n - 4) / 5);
+    let elf = alloc 131072;
+    let emitted = lower_fragment (dir, image, elf);
+    let layout = old_layout elf;
+    let copy = append_bytes (dir, bytes "fragment.elf");
+    let repeat = append_bytes (dir, bytes "repeat.elf");
+    let lower = append_bytes (dir, bytes "lower3");
+    let again = run (dir, lower, path, repeat, false, 0);
+    let identical_bytes = identical (copy, repeat);
+    let early = lower_fragment (dir, block_image (image, 0, 20), elf);
+    let a = fuel_cost (elf, 3, 1);
+    let short = lower_fragment (dir, block_image (image, 0, 141), elf);
+    let b = fuel_cost (elf, 81, 1);
+    let offset = put (image, 8 + (13 * 5), 1);
+    let sub = put (image, 4 + (141 * 5), 6);
+    let changed = lower_fragment (dir, image, elf);
+    let c = fuel_cost (elf, 3, 1);
+    fuel_cost (elf, 81, 1)
+  )
+
+let all_ops : (bytes, u32) -> bytes =
+  | (image, op) -> match op with
+    | 20 -> image
+    | _ -> (
+      let inserted = record (image, op, op, 0);
+      all_ops (image, op + 1)
+    )
+
+let opcode_layout : bytes -> u32 =
+  | dir -> (
+    let image = all_ops (blank_image 104, 0);
+    let elf = alloc 1603;
+    let lowered = lower_fragment (dir, image, elf);
+    let path = append_bytes (dir, bytes "fragment.elf");
+    let headers = inspect path;
+    let sections = require (quad_is (elf, 40, 0), bytes "unexpected sections");
+    generic_range (elf, 0, 20)
+  )
+
+// Replace the first Halt with a jump past the load helper. Observe the
+// exact live depth. Too few values trap before Z, too many reach Halt.
+let first_halt : (bytes, u32, u32) -> u32 =
+  | (image, pc, n) -> match true with
+    | _ when pc == n -> fail (bytes "missing Halt")
+    | _ when (get (image, 4 + (5 * pc))) == 0 -> pc
+    | _ -> first_halt (image, pc + 1, n)
+
+let drop_values : (bytes, u32, u32) -> u32 =
+  | (image, pc, left) -> match left with
+    | 0 -> pc
+    | _ -> (
+      let dropped = record (image, pc, 2, 0);
+      drop_values (image, pc + 1, left - 1)
+    )
+
+let depth_image : (bytes, u32) -> bytes =
+  | (src, len) -> (
+    let n = (len - 4) / 5;
+    let halt = first_halt (src, 0, n);
+    let image = image_part (src, 0, alloc (len + (4095 * 5)), 0, len);
+    let jump = record (image, halt, 12, n);
+    let pc = drop_values (image, n, 4091);
+    let marker = record (image, pc, 1, 90);
+    let shown = record (image, pc + 1, 19, 0);
+    let trap = record (image, pc + 2, 2, 0);
+    image
+  )
+
+let slot_depth : bytes -> u32 =
+  | dir -> (
+    let path = generate (dir, append_bytes (dir, bytes "slots"), 1);
+    let src = alloc 8192;
+    let len = checked (read_file (path, src), path);
+    let saved = save (path, depth_image (src, len));
+    let lower = append_bytes (dir, bytes "lower3");
+    let exe = append_bytes (dir, bytes "depth");
+    let built = build (dir, lower, path, exe);
+    observe (dir, exe, alloc 0, 1, bytes "X\x01Z")
+  )
