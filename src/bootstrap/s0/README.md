@@ -87,9 +87,9 @@ All grouped matches remain valid. In a function body, an arm, a local
 initializer or the final expression of a binding block, the outer match
 parentheses may be omitted. The current compiler consumes exactly two
 distinct boolean arms before returning to the enclosing expression.
-Keep grouping for a match used as an operand or argument. For nominal
-matches with ambiguous nested arm boundaries, retain explicit grouping
-until their parser is specified. Binding blocks admit a sequence of local
+A nominal match consumes one arm per declared variant. Each constructor
+must occur exactly once. This also determines where an inner match ends.
+Keep grouping for a match used as an operand or argument. Binding blocks admit a sequence of local
 declarations, as used in the revision 1 examples.
 
 ```text

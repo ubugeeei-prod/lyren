@@ -176,7 +176,7 @@ let lex : (bytes, (u32, u32)) -> u32 =
         | true -> identifier (b, (i, (i, 1)))
         | false -> (
           let duo = (x * 256) + (get (b, i + 1));
-          let op = match duo == 11582 with | true -> 137 | false -> match duo == 15677 with | true -> 138 | false -> x;
+          let op = match duo == 11582 with | true -> 137 | false -> match duo == 15677 with | true -> 138 | false -> match duo == 14909 with | true -> 139 | false -> x;
           let next = save (b, (60028, (match op < 128 with | true -> i + 1 | false -> i + 2)));
           op
         )
@@ -391,7 +391,7 @@ let equal_type : (bytes, (u32, u32)) -> u32 =
 let pair : (bytes, (u32, u32)) -> u32 =
   | (b, (a, c)) -> match (a - 1) < 3 with
     | false -> fail (b, 12)
-    | true -> match c < 1073741824 with
+    | true -> match c < 536870912 with
       | true -> a + (c * 4)
       | false -> fail (b, 12)
 
@@ -409,7 +409,7 @@ let ty : bytes -> u32 =
       )
       | false -> match (k - 131) < 3 with
         | true -> (take b) - 130
-        | false -> fail (b, 13)
+        | false -> type_name b
   )
 
 let header : bytes -> u32 =
@@ -454,7 +454,8 @@ let signatures : bytes -> u32 =
   | b -> match (peek b) == 0 with
     | true -> 0
     | false -> (
-      let id = header b;
+      let sum = match is_sum_decl b with | true -> sum_decl b | false -> 0;
+      let id = match sum == 0 with | true -> header b | false -> 0;
       let end = skip_body (b, 0);
       signatures b
     )
@@ -467,7 +468,7 @@ let lookup : (bytes, (u32, u32)) -> u32 =
       | false -> lookup (b, (id, p - 12))
 
 let width : u32 -> u32 =
-  | t -> match t == 2 with | true -> 2 | false -> 1
+  | t -> match nominal t with | true -> 2 | false -> match t == 2 with | true -> 2 | false -> 1
 
 let bind : (bytes, (u32, u32)) -> u32 =
   | (b, (id, t)) -> (
@@ -475,7 +476,7 @@ let bind : (bytes, (u32, u32)) -> u32 =
     let slot = word (b, 60012);
     let next = slot + (width t);
     let valid = match next < 63 with | true -> 0 | false -> fail (b, 16);
-    let scalar = match t < 4 with | true -> 0 | false -> fail (b, 12);
+    let scalar = match simple_type t with | true -> 0 | false -> fail (b, 12);
     let name = match id == 136 with
       | true -> 0
       | false -> match id < 304000 with
@@ -493,7 +494,7 @@ let bind : (bytes, (u32, u32)) -> u32 =
   )
 
 let pattern : (bytes, u32) -> u32 =
-  | (b, t) -> match t < 4 with
+  | (b, t) -> match simple_type t with
     | true -> bind (b, (take b, t))
     | false -> (
       let open = expect (b, 40);
@@ -526,18 +527,15 @@ let local : (bytes, (u32, bool)) -> u32 =
     let semi = expect (b, 59);
     let before = word (b, 60008);
     let slot = bind (b, (id, t));
-    let extra = match t == 2 with | true -> store_slot (b, slot + 1) | false -> 0;
+    let extra = match (width t) == 2 with | true -> store_slot (b, slot + 1) | false -> 0;
     let store = store_slot (b, slot);
     let result = block (b, (depth + 1, tail));
     let reset = restore (b, (before, slot));
     result
   )
 
-let branch : (bytes, (u32, bool)) -> u32 =
+let boolean_arms : (bytes, (u32, bool)) -> u32 =
   | (b, (depth, tail)) -> (
-    let start = take b;
-    let guard = equal_type (b, (expr (b, (depth, false)), 3));
-    let with_token = expect (b, 130);
     let bar = expect (b, 124);
     let first = take b;
     let other = match first == 134 with | true -> 135 | false -> match first == 135 with
@@ -633,12 +631,12 @@ let variable : (bytes, (u32, (u32, bool))) -> u32 =
   | (b, (id, (depth, tail))) -> (
     let found = lookup (b, (id, word (b, 60008)));
     match found == 0 with
-      | true -> invoke (b, (id, (depth, tail)))
+      | true -> match (word (b, id + 8)) == 4294967295 with | true -> construct (b, (id, depth)) | false -> invoke (b, (id, (depth, tail)))
       | false -> (
         let slot = word (b, found + 4);
         let kind = word (b, found + 8);
         let load = load_slot (b, slot);
-        let len = match kind == 2 with | true -> load_slot (b, slot + 1) | false -> 0;
+        let len = match (width kind) == 2 with | true -> load_slot (b, slot + 1) | false -> 0;
         kind
       )
   )
@@ -732,7 +730,7 @@ let expr : (bytes, (u32, bool)) -> u32 =
 let definitions : bytes -> u32 =
   | b -> match (peek b) == 0 with
     | true -> 0
-    | false -> (
+    | false -> match is_sum_decl b with | true -> (let first = take b; let skipped = skip_body (b, 0); definitions b) | false -> (
       let id = header b;
       let active = save (b, (60016, id));
       let start = save (b, (id + 16, pc b));
@@ -785,3 +783,130 @@ let body_expr : (bytes, (u32, bool)) -> u32 =
     | true -> match (peek b) == 129 with
       | true -> branch (b, (depth + 1, tail))
       | false -> expr (b, (depth, tail))
+
+// A nominal type is the address of its interned name with the high bit set.
+// Each variant has a unique symbol, its parent type, tag and payload type.
+let nominal : u32 -> bool =
+  | t -> 2147483647 < t
+
+let simple_type : u32 -> bool =
+  | t -> match nominal t with | true -> true | false -> t < 4
+
+let type_name : bytes -> u32 =
+  | b -> (
+    let id = take b;
+    match id < 304000 with
+      | true -> fail (b, 13)
+      | false -> match (word (b, id + 8)) == 4294967294 with
+        | true -> 2147483648 + id
+        | false -> fail (b, 13)
+  )
+
+let variants : (bytes, (u32, u32)) -> u32 =
+  | (b, (parent, tag)) -> match (peek b) == 41 with
+    | true -> match tag == 0 with | true -> fail (b, 23) | false -> (
+      let close = take b;
+      save (b, (parent + 12, tag))
+    )
+    | false -> (
+      let bar = expect (b, 124);
+      let id = take b;
+      let check = match id < 304000 with | true -> fail (b, 14) | false -> 0;
+      let fresh = match (word (b, id + 8)) == 0 with | true -> 0 | false -> fail (b, 15);
+      let room = match tag < 128 with | true -> 0 | false -> fail (b, 23);
+      let payload = match (peek b) == 131 with | true -> ty b
+        | false -> match (peek b) == 133 with | true -> ty b | false -> 0;
+      let kind = save (b, (id + 8, 4294967295));
+      let result = save (b, (id + 12, parent + 2147483648));
+      let number = save (b, (id + 16, tag));
+      let field = save (b, (id + 20, payload));
+      variants (b, (parent, tag + 1))
+    )
+
+let sum_decl : bytes -> u32 =
+  | b -> (
+    let start = take b;
+    let parent = take b;
+    let check = match parent < 304000 with | true -> fail (b, 14) | false -> 0;
+    let fresh = match (word (b, parent + 8)) == 0 with | true -> 0 | false -> fail (b, 15);
+    let mark = save (b, (parent + 8, 4294967294));
+    let assign = expect (b, 139);
+    let open = expect (b, 40);
+    variants (b, (parent, 0))
+  )
+
+let is_sum_decl : bytes -> bool =
+  | b -> match (peek b) == 128 with
+    | true -> (word (b, (word (b, 60004)) + 24)) == 139
+    | false -> false
+
+let construct : (bytes, (u32, u32)) -> u32 =
+  | (b, (id, depth)) -> (
+    let tag = lit (b, word (b, id + 16));
+    let payload = word (b, id + 20);
+    let value = match payload == 0 with
+      | true -> lit (b, 0)
+      | false -> equal_type (b, (payload, atom (b, (depth, false))));
+    word (b, id + 12)
+  )
+
+let arm_name : (bytes, (u32, (u32, u32))) -> u32 =
+  | (b, (subject, (depth, marker))) -> (
+    let bar = expect (b, 124);
+    let id = take b;
+    let name = match id < 304000 with | true -> fail (b, 24) | false -> id;
+    let ctor = match (word (b, id + 8)) == 4294967295 with | true -> id | false -> fail (b, 24);
+    let owner = equal_type (b, (subject, word (b, ctor + 12)));
+    let tag = word (b, id + 16);
+    let seen = 840000 + ((depth * 512) + (tag * 4));
+    let unique = match (word (b, seen)) == marker with | true -> fail (b, 25) | false -> save (b, (seen, marker));
+    name
+  )
+
+// Stack at each test is payload,tag. A miss preserves both for the next
+// arm. A hit consumes both before evaluating the body or a tail call.
+let arms : (bytes, (u32, (bool, (u32, (u32, (u32, (u32, u32))))))) -> u32 =
+  | (b, (depth, (tail, (subject, (left, (marker, (result, exits))))))) -> match left == 0 with
+    | true -> (
+      let impossible = emit (b, (12, word (b, 60040)));
+      let end = link (b, (exits, pc b));
+      result
+    )
+    | false -> (
+      let id = arm_name (b, (subject, (depth, marker)));
+      let dup = ins (b, 3);
+      let tag = lit (b, word (b, id + 16));
+      let test = ins (b, 10);
+      let miss = ins (b, 13);
+      let pop = ins (b, 2);
+      let before = word (b, 60008);
+      let slot = word (b, 60012);
+      let field = word (b, id + 20);
+      let capture = match field == 0 with
+        | true -> ins (b, 2)
+        | false -> store_slot (b, bind (b, (take b, field)));
+      let arrow = expect (b, 137);
+      let t = body_expr (b, (depth, tail));
+      let reset = restore (b, (before, slot));
+      let unified = match result == 0 with | true -> t | false -> equal_type (b, (result, t));
+      let jump = emit (b, (12, exits));
+      let next = patch (b, (miss, pc b));
+      arms (b, (depth, (tail, (subject, (left - 1, (marker, (unified, jump)))))))
+    )
+
+let branch : (bytes, (u32, bool)) -> u32 =
+  | (b, (depth, tail)) -> (
+    let start = take b;
+    let subject = expr (b, (depth, false));
+    let with_token = expect (b, 130);
+    match nominal subject with
+      | false -> (
+        let guard = equal_type (b, (subject, 3));
+        boolean_arms (b, (depth, tail))
+      )
+      | true -> (
+        let count = word (b, (subject - 2147483648) + 12);
+        let swap = ins (b, 4);
+        arms (b, (depth, (tail, (subject, (count, (swap, (0, 0)))))))
+      )
+  )
