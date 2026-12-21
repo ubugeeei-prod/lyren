@@ -49,7 +49,7 @@ From the repository root with the Linux seed at /tmp/b0, run these commands
 in order. Substitute a member file on the last line to check one package.
 
 ```
-{ cat src/build/manifest.lr; echo; cat src/build/config.lr; } > /tmp/config-source.lr
+{ cat src/build/manifest.lr; echo; cat src/build/config.lr; echo; cat src/build/config_entry.lr; } > /tmp/config-source.lr
 /tmp/b0 src/bootstrap/c0/core/compiler.b0 5000000000 < /tmp/config-source.lr > /tmp/config.b0
 /tmp/b0 /tmp/config.b0 5000000000 < .config.lr
 ```
@@ -117,3 +117,13 @@ A filesystem CLI and external package loading remain future work.
 Run the bootstrap test executable with the filter workspace::build_from_config
 to rebuild the checked-in compiler, run the dev formatter and check the
 release formatter ELF header from the root and member configurations.
+
+## Tasks
+
+Project task and action from env.workspace.schema in the root file.
+A task has one action and an optional deps list of task bindings.
+Supported actions are action.group, action.lint, action.build (target
+and profile), action.test (target), and action.exec (argv).
+Only action.exec accepts an external argument vector. Its first item
+names a program. Each subsequent quoted string is a single argument,
+including embedded spaces. There is no interpolation or implicit shell.

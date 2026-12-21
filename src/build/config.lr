@@ -205,8 +205,13 @@ let fields : (bytes, u32, u32) -> u32 =
       let id = field (b, get (b, row), p);
       let once = check ((load (b, row + id)) == 0, 6, p);
       let start = expect (b, next_name (b, p), 61);
-      let value = qualify (b, id, start);
-      let next = parse_value (b, id, value);
+      let t = get (b, row);
+      let value = match t with
+        | 9 -> task_qualify (b, id, start)
+        | _ -> qualify (b, id, start);
+      let next = match t with
+        | 9 -> task_value (b, id, value)
+        | _ -> parse_value (b, id, value);
       let saved = save (b, row + id, value);
       match (get (b, next)) == 41 with
         | true -> skip (b, next + 1)
@@ -224,11 +229,11 @@ let declarations : (bytes, u32, u32) -> u32 =
       let unique = check ((locate (b, 33000, row, name)) == 0, 6, name);
       let ty = expect (b, next_name (b, name), 58);
       let t = declared (b, ty);
-      let allowed = match row == 33000 with
-        | true -> t < 3
-        | false -> match (get (b, 33000)) == 1 with
-          | true -> (t - 3) < 2
-          | false -> (t - 5) < 2;
+      let allowed = match row with
+        | 33000 -> t < 3
+        | _ when t == 9 -> (get (b, 33000)) == 1
+        | _ when (get (b, 33000)) == 1 -> (t - 3) < 2
+        | _ -> (t - 5) < 2;
       let scope = check (allowed, 3, ty);
       let body = expect (b, next_name (b, ty), 61);
       let tag = put (b, row, t);
@@ -266,22 +271,109 @@ let visit : (bytes, u32, u32, bool) -> u32 =
   | (b, row, end, emit) -> match row == end with
     | true -> 0
     | false -> (
-      let name = match emit with
-        | true -> (let record = emit_row (b, row); load (b, row + 2))
-        | false -> 0;
-      let deps = load (b, row + 16);
-      let edges = match deps == 0 with
-        | true -> 0
-        | false -> references (b, skip (b, deps + 1), end, name);
+      let checked = match get (b, row) with
+        | 9 -> validate_task (b, row, end)
+        | _ -> (
+          let name = match emit with
+            | true -> (let record = emit_row (b, row); load (b, row + 2))
+            | false -> 0;
+          let deps = load (b, row + 16);
+          match deps with
+            | 0 -> 0
+            | _ -> references (b, skip (b, deps + 1), end, name)
+        );
       visit (b, row + 18, end, emit)
     )
 
-let main : u32 -> u32 =
-  | _ -> (
-    let b = alloc 120000;
+let task_qualify : (bytes, u32, u32) -> u32 =
+  | (b, id, p) -> match id with
+    | 4 -> (
+      let visible = check ((get (b, 32811)) == 1, 9, p);
+      path_step (b, p, bytes "action")
+    )
+    | _ -> p
+
+let arg_end : (bytes, u32) -> u32 =
+  | (b, p) -> match get (b, p) with
+    | 34 -> p
+    | 92 -> error (5, p)
+    | _ when (get (b, p)) < 32 -> error (5, p)
+    | _ -> arg_end (b, p + 1)
+
+let arguments : (bytes, u32, bool) -> u32 =
+  | (b, p, emit) -> (
+    let quote = check ((get (b, p)) == 34, 5, p);
+    let end = arg_end (b, p + 1);
+    let arg = match emit with
+      | true -> (let tab = write 9; copy (b, p + 1, end))
+      | false -> 0;
+    let next = skip (b, end + 1);
+    match get (b, next) with
+      | 93 -> skip (b, next + 1)
+      | _ -> (
+        let item = expect (b, next, 44);
+        match get (b, item) with
+          | 93 -> skip (b, item + 1)
+          | _ -> arguments (b, item, emit)
+      )
+  )
+
+let task_value : (bytes, u32, u32) -> u32 =
+  | (b, id, p) -> match id with
+    | 4 -> (let valid = task_action (b, p); next_name (b, p))
+    | 6 -> text (b, p)
+    | 8 -> next_name (b, p)
+    | 10 -> (
+      let first = expect (b, p, 91);
+      let initial_byte = get (b, first + 1);
+      let program = check (0 < (initial_byte - 34), 5, first);
+      arguments (b, first, false)
+    )
+    | _ -> references (b, expect (b, p, 91), 0, 0)
+
+let task_dependencies : (bytes, u32, u32) -> u32 =
+  | (b, end, p) -> match get (b, p) with
+    | 93 -> 0
+    | _ -> (
+      let item = locate (b, 33018, end, p);
+      let valid = check ((get (b, item)) == 9, 8, p);
+      let next = next_name (b, p);
+      match get (b, next) with
+        | 93 -> 0
+        | _ -> task_dependencies (b, end, expect (b, next, 44))
+    )
+
+let validate_task : (bytes, u32, u32) -> u32 =
+  | (b, row, end) -> (
+    let name = load (b, row + 2);
+    let action = task_action (b, load (b, row + 4));
+    let target = load (b, row + 6);
+    let profile = load (b, row + 8);
+    let argv = load (b, row + 10);
+    let deps = load (b, row + 16);
+    let needs = match deps with
+      | 0 -> 0
+      | _ -> task_dependencies (b, end, skip (b, deps + 1));
+    let program = match action with
+      | 5 -> check (0 < argv, 7, name)
+      | _ -> check (argv == 0, 4, name);
+    let binary = match (action - 3) < 2 with
+      | true -> check (0 < target, 7, name)
+      | false -> check (target == 0, 4, name);
+    match action with
+      | 3 -> (
+        let present = check (0 < profile, 7, name);
+        let item = locate (b, 33018, end, profile);
+        check ((get (b, item)) == 4, 8, profile)
+      )
+      | _ -> check (profile == 0, 4, name)
+  )
+
+let read_config : bytes -> u32 =
+  | b -> (
     let input = ingest (b, 1);
     let start = imports (b, skip (b, 1));
     let end = declarations (b, 33000, start);
     let validated = visit (b, 33000, end, false);
-    visit (b, 33000, end, true)
+    end
   )
