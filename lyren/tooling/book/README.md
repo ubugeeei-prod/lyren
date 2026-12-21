@@ -109,7 +109,8 @@ of the eight labs. It preserves the Japanese section comments and the
 draft code, including type hints. These are language design examples.
 Some use features outside the bootstrap compiler.
 
-Start with the four document library files. Append `reader/input.lr`,
+Start with the four document library files and
+[`buffer.lr`](../../std/doc/buffer.lr). Append `reader/input.lr`,
 `module.lr`, `labs/text.lr`, `labs/parse.lr` and `labs/render.lr` in order.
 Use the same source filter and native build as the static reader.
 Pass the full draft HTML on stdin. Save stdout as `labs.html` only
