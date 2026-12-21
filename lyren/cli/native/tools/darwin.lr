@@ -1,0 +1,121 @@
+// lint: width=88
+// The driver reserves fd 3 for helper diagnostics. Keep it out of every
+// external command. Only printenv needs the two permitted inherited values.
+let inspect :=
+  | (request : u32, inherit : bool) -> (
+    let dst := io_result (host_memfd "query\x00");
+    let pid := io_result (host_fork 0);
+    match pid with
+      | 0 -> (
+        let _ := io_result (host_dup (dst, 1));
+        let _ := io_result (host_close 3);
+        let args := buffer request;
+        let _ := match inherit with
+          | true  -> host_command args
+          | false -> host_exec args;
+        (process_exit 127, 0)
+      )
+      | _ -> (
+        let status := io_result (host_wait pid);
+        (status, read_fd dst)
+      )
+  )
+
+let inherited :=
+  | (key : bytes) -> (
+    let name := slice (literal key, 0, (size key) - 1);
+    let cmd := separate (literal "/usr/bin/printenv", name);
+    let (status, data) := inspect (cmd, true);
+    match status with
+      | 256 -> 0
+      | 0   -> slice (data, 0, (length data) - 1)
+      | _   -> failure (literal "Cannot read tool variable.")
+  )
+
+let number :=
+  | (b : bytes, i : u32, radix : u32, value : u32) : (u32, u32) -> (
+    let digit := (get (b, i)) - 48;
+    match digit < radix with
+      | true  -> number (b, i + 1, radix, (value * radix) + digit)
+      | false -> (value, i + 1)
+  )
+
+// BSD stat reports the full mode in octal. Inspect the file type before
+// accepting a pin. A symbolic link must never inherit its target's mode.
+let classify :=
+  | (row : u32) -> (
+    let (status, user) := inspect (literal "/usr/bin/id\x00-u", false);
+    let _ := io_ensure (status == 0, "Cannot identify current user.\n");
+    let (uid, _) := number (buffer user, 0, 10, 0);
+    let b := buffer row;
+    let (owner, start) := number (b, 0, 10, 0);
+    let (mode, end) := number (b, start, 8, 0);
+    file_kind (owner, uid, mode, (get (b, end)) == 48)
+  )
+
+let without_trailing_slash :=
+  | (b : bytes, n : u32) : u32 -> match true with
+    | _ when n < 2                  -> n
+    | _ when (get (b, n - 1)) == 47 -> without_trailing_slash (b, n - 1)
+    | _ -> n
+
+let query_kind :=
+  | (path : u32) -> (
+    let n := without_trailing_slash (buffer path, length path);
+    let target := slice (path, 0, n);
+    let probe := host_open (133120, 0, buffer target);
+    let kind := match true with
+      | _ when missing (0 - probe) -> 0
+      | _ when 2147483647 < probe  -> 3
+      | _ -> (
+        let _ := io_result (host_close probe);
+        let cmd := literal "/usr/bin/stat\x00-f\x00%u %p %z\x00";
+        let (status, row) := inspect (append (cmd, target), false);
+        match status with
+          | 0 -> classify row
+          | _ -> invalid (target, "Cannot inspect tool metadata.")
+      );
+    let b := alloc 1;
+    let _ := put (b, 0, kind);
+    write_all (1, b, 0, 1)
+  )
+
+let query_realpath :=
+  | (path : u32) -> (
+    let cmd := separate (literal "/usr/bin/readlink\x00-fn", path);
+    let (status, data) := inspect (cmd, false);
+    match status with
+      | 0 -> out data
+      | _ -> invalid (path, "Cannot resolve tool path.")
+  )
+
+// Consume whole NUL-delimited names. A newline in a name invalidates
+// the entire entry, including any valid-looking version on its last line.
+let inventory :=
+  | (b : bytes, start : u32, i : u32, clean : bool) : u32 ->
+    match i == (size b) with
+      | true  -> 0
+      | false -> match get (b, i) with
+        | 47 -> inventory (b, i + 1, i + 1, true)
+        | 10 -> inventory (b, start, i + 1, false)
+        | 0  -> (
+          let _ := put (b, i, 10);
+          let _ := match clean with
+            | false -> 0
+            | true  -> write_all (1, b, start, (i + 1) - start);
+          inventory (b, i + 1, i + 1, true)
+        )
+        | _ -> inventory (b, start, i + 1, clean)
+
+let query_names :=
+  | (path : u32) -> (
+    let cmd := separate (literal "/usr/bin/find\x00-s", path);
+    let options := literal "-mindepth\x001\x00-maxdepth\x001\x00-print0";
+    let (status, data) := inspect (separate (cmd, options), false);
+    let _ := match status with
+      | 0 -> 0
+      | _ -> invalid (path, "Cannot list tool directory.");
+    let b := alloc (length data);
+    let _ := read_all (data_fd 0, b, 0, size b);
+    inventory (b, 0, 0, true)
+  )

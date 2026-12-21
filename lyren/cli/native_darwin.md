@@ -13,8 +13,8 @@ needs no PATH, adjacent compiler, VM, Rust adapter or SDK at runtime.
 The **host** is macOS. The shared `lr build` command is a **cross-build**.
 Run its output on Linux x86-64. The Mach-O emitter remains a separate
 native tool. The [process linker](#process-boundary) also supports
-LRP2 through LRP4 for trusted tools. The full workspace CLI still needs
-[Darwin integration](#workspace-integration).
+LRP2 through LRP4 for trusted tools. For repository tasks, build the
+[workspace package](#workspace-integration) below.
 
 ## Build lr
 
@@ -38,8 +38,9 @@ sdk=$(xcrun --sdk macosx --show-sdk-path)
 cat "$core"/{lexer,image,signatures,expressions,variants,emit,clauses}.lr \
   > "$work/core.lr"
 cat "$work/core.lr" "$native/process_entry.lr" > "$work/bind.lr"
-sed '/^let main :/,$d' "$native/darwin_arm64.lr" > "$work/link.lr"
-cat "$native"/{darwin_host,darwin_process}.lr >> "$work/link.lr"
+sed '/^let main :/,$d' "$native/darwin_arm64.lr" > "$work/arm64.lr"
+cat "$native/darwin_host.lr" >> "$work/arm64.lr"
+cat "$work/arm64.lr" "$native/darwin_process.lr" > "$work/link.lr"
 cat "$work/core.lr" "$native"/{linux_x64,process}.lr lyren/cli/native.lr \
   > "$work/lr.lr"
 
@@ -260,18 +261,41 @@ file and process permissions and no timeout. Bind only trusted sources.
 
 ## Workspace integration
 
-Use the [Darwin test replay](../../tests/compiler/darwin/) to check all
-four formats. For the full driver use the
-[ordered workspace sources](native/tools/#assemble-the-driver) including
-the native `bind_input.lr` filter before binding. Feed its LRP4 image
-to `link`, then use the same Apple ld command as above.
+Use the native binder, linker, emitter prefix and SDK from
+[Build lr](#build-lr). Start at the repository root. Keep the package
+in a fresh private directory on a trusted filesystem. The builder uses
+system utilities on PATH and the macOS command line tools.
 
-The unmodified workspace driver links on arm64 but exits 1 with
-`Report driver I/O failed.` before handling `--help`. Its first executable
-lookup requests Linux O_PATH on `/proc/self/exe`. The integration layer
-still needs a trusted Darwin executable path and sibling discovery,
-Darwin target selection, and a Mach-O link and launch path in place of
-executing generated ELF via `/proc/self/fd`. The tool helper also uses
-`/proc/self/environ`, GNU readlink and ls options, and a Linux `lr-sys`
-shim. Keep those adapters and their workspace tests separate from this
-process ABI replay.
+```bash
+package=$(mktemp -d)
+cp "$work"/{bind,link,arm64.lr} "$package/"
+cat "$native"/{process,host_process,report_process}.lr \
+  lyren/cli/native/records.lr .x/native_host.lr > "$package/api.lr"
+cat "$package/api.lr" .x/{workspace,darwin_pack}.lr > "$package/pack.lr"
+"$package/bind" < "$package/pack.lr" > "$package/pack.lrp"
+"$package/link" < "$package/pack.lrp" > "$package/pack.o"
+/usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
+  -syslibroot "$sdk" -lSystem -o "$package/pack" "$package/pack.o"
+"$package/pack" "$package"
+env -i PATH="$package" lr --help
+env -i "$package/lr" run check
+cmp .work/dev/bootstrap/compiler.b0 "$core/compiler.b0"
+```
+
+The [builder](../../.x/darwin_pack.lr) binds the compiler and lowerer as
+buffered native processes. It reproduces the checked-in compiler image,
+then builds the [shared filters](../../.x/workspace.lr), editor, toolchain
+and workspace driver. The private `lr` symlink appears last. Keep it with
+`workspace-tools/`. Rebuild into a new directory when the tools change.
+The adjacent `.id` files supply cache keys for trusted executables.
+
+The host selects arm64 Mach-O for native profiles. Explicit Linux profiles
+still cross-compile to ELF. Running a generated B0 program requires the
+local SDK and system linker. The parent creates a private directory,
+waits for the child to link and run the program, then removes its object,
+staging file and executable. A forced shutdown may leave that directory.
+The [command shim](native/tools/darwin_sys.lr) changes directory and calls
+`execv` with the selected path and original arguments.
+
+Run the [Darwin replay](../../tests/compiler/darwin/#workspace-commands)
+to test diagnostics, manifests, projects and custom linkers.
