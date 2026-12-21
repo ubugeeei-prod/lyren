@@ -170,9 +170,9 @@ timed packed CLI builds.
 
 The 1000-member cold build exited 1 with `lr: Fuel` before producing an
 artifact. Replaying the 51,269-byte input through
-[plan.lr](../../lyren/cli/plan.lr) alone reproduced Fuel. The packed
-[VM host](../../lyren/cli/lr.rs) allows 5 billion instructions per
-invocation. The request fits the planner's 65,534-byte input limit.
+[plan.lr](../../lyren/cli/plan.lr) alone reproduced Fuel. That historical driver
+allowed 5 billion instructions per invocation. The request fits the
+planner's 65,534-byte input limit.
 For that replay, prefix the root records and each package's records in
 member order with `!//app:main\tdev\n` (literal tab and LF). Use the
 [manifest reader](../../lyren/cli/README.md#inspect-a-manifest) for each

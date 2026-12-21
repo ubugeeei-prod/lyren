@@ -37,5 +37,5 @@ for packaging and the [driver](../../cli/native.md) for real file input.
 
 The [native replay](../../../tests/compiler/native/) builds its own
 compiler generations and checks exact output, malformed images and
-the fixed budget. The workspace adapter and remaining Rust unit tests
-still use the Rust decoder and execution engine.
+the fixed budget. The [Darwin replay](../../../tests/compiler/darwin/)
+covers Mach-O process bindings, malformed inputs and native commands.

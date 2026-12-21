@@ -176,7 +176,7 @@ checking and conversion share a depth guard of 40 nested operations.
 Value literals must fit u32. Universe levels have no fixed numerical
 ceiling. Offsets below one billion are immediate. Larger offsets use
 base 10^9 limbs in the same bounded arena. Normalization can
-consume substantial space, and the host VM also imposes a fuel limit.
+consume substantial space, and native programs also have an instruction budget.
 
 This fragment requires explicit arguments and universe levels. It omits
 implicit insertion, bare `type` inference, eta conversion, local lets,
