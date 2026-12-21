@@ -1,0 +1,112 @@
+// lint: width=88
+// Each reserved character has a two-digit decimal code. Emit its
+// reference directly, without allocating a string per occurrence.
+let html_reference :=
+  | (byte : u32) -> (
+    let _ := write 38;
+    let _ := write 35;
+    let _ := write (48 + (byte / 10));
+    let _ := write (48 + (byte % 10));
+    write 59
+  )
+
+let html_escape :=
+  | (34 : u32)   -> html_reference 34
+  | (38 : u32)   -> html_reference 38
+  | (39 : u32)   -> html_reference 39
+  | (60 : u32)   -> html_reference 60
+  | (62 : u32)   -> html_reference 62
+  | (byte : u32) -> write byte
+  | (s : bytes)  -> html_run s 0 true
+
+let html_run :=
+  | (s : bytes) (i : u32) (escape : bool) : u32 -> match i == (size s) with
+    | true  -> 0
+    | false -> (
+      let byte := get (s, i);
+      let _ := match escape with
+        | true  -> html_escape byte
+        | false -> write byte;
+      html_run s (i + 1) escape
+    )
+
+// Only fixed markup goes through this path, never document data.
+let markup :=
+  | (s : bytes) -> html_run s 0 false
+
+let html_element :=
+  | (opening content closing : bytes) -> (
+    let _ := markup opening;
+    let _ := html_escape content;
+    markup closing
+  )
+
+let html_anchor :=
+  | (opening : bytes) (chapter_id name : chapter_id) (label closing : bytes) -> (
+    let _ := html_element opening name "\">";
+    let _ := html_escape label;
+    markup closing
+  )
+
+let html_blocks :=
+  | (body : blocks) : u32 -> match body with
+    | end_chapter -> 0
+    | heading (label, rest) -> (
+      let _ := html_element "<h3>" label "</h3>\n";
+      html_blocks rest
+    )
+    | text (prose, rest) -> (
+      let _ := html_element "<p>" prose "</p>\n";
+      html_blocks rest
+    )
+    | code (sample, rest) -> (
+      let _ := html_element "<pre><code>" sample "</code></pre>\n";
+      html_blocks rest
+    )
+    | link (id, label, rest) -> (
+      let _ := html_anchor "<p><a href=\"#" id label "</a></p>\n";
+      html_blocks rest
+    )
+
+let html_chapters :=
+  | (items : chapters) : u32 -> match items with
+    | end_book -> 0
+    | chapter (id, title, body, rest) -> (
+      let _ := html_anchor "<section>\n<h2 id=\"" id title "</h2>\n";
+      let _ := html_blocks body;
+      let _ := markup "</section>\n";
+      html_chapters rest
+    )
+
+let html_language :=
+  | (language : doc_language) -> match language with
+    | english  -> "en"
+    | japanese -> "ja"
+
+let html_head :=
+  | (language : doc_language) (title : bytes) -> (
+    let _ := markup "<!doctype html>\n";
+    let _ := html_element "<html lang=\"" (html_language language) "\">\n";
+    let _ := markup "<head>\n<meta charset=\"utf-8\">\n";
+    let _ := markup "<meta name=\"viewport\" content=\"width=device-width\">\n";
+    html_element "<title>" title "</title>\n</head>\n"
+  )
+
+let html_page :=
+  | (document (language, title, items) : document) -> (
+    let _ := html_head language title;
+    let _ := markup "<body>\n<main>\n";
+    let _ := html_element "<h1>" title "</h1>\n";
+    let _ := html_chapters items;
+    markup "</main>\n</body>\n</html>\n"
+  )
+
+// Validate immediately before writing. Byte regions can alias, so a
+// successful check from an earlier call is not a permanent capability.
+let render_html :=
+  | (page : document) -> match check_document page with
+    | rejected cause -> rejected cause
+    | doc_ok         -> (
+      let _ := html_page page;
+      doc_ok
+    )

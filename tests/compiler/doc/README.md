@@ -1,0 +1,58 @@
+# Native document checks
+
+Use the [C0 unit order](../../../lyren/std/doc/README.md) for each row,
+replacing the final source. Run each native program with empty stdin,
+require status 0 and compare stdout byte for byte, including the last LF.
+The expected files are fixed test inputs. Do not regenerate them on replay.
+
+| Last source | Expected stdout |
+| --- | --- |
+| [intro.lr](../../../docs/examples/intro.lr) | [intro.html](intro.html) |
+| [escape.lr](escape.lr) | [escape.html](escape.html) |
+| [reject.lr](reject.lr) | [reject.txt](reject.txt) |
+| [large.lr](large.lr) | 1,376,498 bytes in 8,208 lines |
+
+The introduction links forward and back. Its example prints one byte,
+ASCII A. The second page keeps distinct IDs for identical chapter titles
+and includes escaped delimiters, literal entity text, a tab, a backslash
+and four-byte UTF-8. The rejection list covers validation before output,
+including mutation after a successful check.
+
+For the large page, require 8,192 lines matching the extended regular
+expression `^<p>(&#38;){32}</p>$`. Each paragraph occupies 168 bytes.
+The remaining 242 bytes frame the page. A full output buffer or a fresh
+entity string per escape would exceed the C0 arena.
+
+## Type boundaries
+
+Concatenate only `lyren/std/doc/document.lr` and the named fixture,
+without a separator or process imports. Run C0 directly. Require status 1
+and exactly the indicated diagnostic with LF. Never lower these outputs.
+
+| Fixture | Diagnostic |
+| --- | --- |
+| [misplaced_heading.lr](types/misplaced_heading.lr) | E11@1026 |
+| [raw_language.lr](types/raw_language.lr) | E11@969 |
+| [raw_link.lr](types/raw_link.lr) | E11@963 |
+
+## Source filter boundaries
+
+Check the build-time filter separately. Hex pairs below denote input bytes.
+
+| Input | Expected output |
+| --- | --- |
+| 81,919 spaces | Unchanged |
+| 81,907 spaces followed by 日 | Same spaces followed by `\xe6\x97\xa5` |
+| 81,920 spaces or 81,907 spaces followed by 日本 | Trap, empty stdout |
+| `00`, `e3 81`, `c0 80` or `ed a0 80` | Trap, empty stdout |
+| `5c e6 97 a5` | Trap, empty stdout |
+| `5c 5c e6 97 a5` | Two backslashes followed by `\xe6\x97\xa5` |
+
+## Process integration
+
+For Linux process builds, prepend the
+[LRP4 common prefix](../../../lyren/cli/native/tools/README.md) to the
+unit before binding. Check for `LRP4` followed by twenty little-endian
+32-bit import indices and the B0 image. Link with the current Linux
+process linker and repeat the native checks on x86-64 Linux. The library
+itself uses no process imports.
