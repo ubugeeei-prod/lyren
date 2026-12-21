@@ -1,4 +1,4 @@
-# S0 revision 3
+# S0 revision 4
 
 This is the input contract for C0, a strict subset for writing the next
 compiler. The [current compiler](../c0/core/) implements a subset. Changes need a
@@ -17,14 +17,14 @@ Decimal numerals have one or more digits and no sign.
 unit    = decl+
 decl    = "let" name ":=" "(" ("|" name [type])+ ")"
         | "let" name ":" type "->" type "=" "|" pat "->" body
-type    = "u32" | "bool" | "bytes" | name | "(" type "," type ")"
-pat     = "_" | name | "(" pat "," pat ")"
+type    = "u32" | "bool" | "bytes" | name | "(" type ("," type)+ ")"
+pat     = "_" | name | "(" pat ("," pat)+ ")"
 body    = expr | "match" expr "with" arm+
 expr    = atom | name atom | atom op atom
         | "(" ("let" name "=" body ";")+ body ")"
         | "(" "match" expr "with" arm+ ")"
 atom    = "bytes" quoted | decimal | "true" | "false" | name
-        | "(" expr ")" | "(" expr "," expr ")"
+        | "(" expr ")" | "(" expr ("," expr)+ ")"
 arm     = "|" (name [pat] | "true" | "false") "->" body
 op      = "+" | "-" | "*" | "/" | "%" | "<" | "=="
 ```
@@ -114,3 +114,10 @@ printable ASCII, escaping double quotes and backslashes with a backslash.
 The escapes \n, \r and \t denote LF, CR and tab. The escape \xHH accepts
 exactly two hexadecimal digits of either case and can represent any byte.
 Comment markers inside the quotes are data. Raw line breaks are invalid.
+
+## Flat products in revision 4
+
+In types, patterns and expressions, (a, b, c) abbreviates (a, (b, c)).
+An explicit pair on the left stays grouped. Evaluation proceeds left to
+right. A final binding can capture the entire remaining product. The
+62-word frame limit still applies. Revision 3 source remains accepted.

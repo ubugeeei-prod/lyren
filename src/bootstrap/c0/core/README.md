@@ -112,3 +112,7 @@ nonprintable literal byte or missing closing quote. Literal expansion counts
 against the ordinary instruction and allocation limits. The revision 2
 image compiled the updated sources unchanged and the next rebuild produced
 the same image.
+
+The revision 3 image built revision 4 using only the earlier syntax.
+The next generation produced identical bytes. Flat products have the
+same right-associated representation and calling convention.
