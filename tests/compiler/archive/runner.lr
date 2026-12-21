@@ -29,7 +29,7 @@ let opcodes :=
 let all_tags :=
   | (pack : u32, expand : u32) -> (
     let first := literal "\x00\x14\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b";
-    let branches := literal "\x0c\x00\x00\x0d\x00\x00\xa0";
+    let branches := literal "\x0c\x00\x00\x0d\x00\x00\x0e\x00\x00";
     let last := literal "\x0f\x10\x11\x12\x13";
     let expected := cat (first, branches, last);
     codec_case (pack, expand, opcodes (alloc 100, 0), expected)
@@ -144,8 +144,6 @@ let seed_image :=
     ensure (same (actual, image), "C0 image changed during packing.\n")
   )
 
-// Build LRP1 directly. Jump over five Const 0 imports at PCs 1..5.
-// These probes do not depend on the compiler choosing a particular layout.
 let instruction :=
   | (op : u32, operand : u32) -> (
     let record := alloc 5;
@@ -154,6 +152,41 @@ let instruction :=
     literal record
   )
 
+// Jump into the second instruction of a pair. After both ranges,
+// a short jump at PC 9 targets PC 11. Flush the final pending zero.
+let frame_pairs :=
+  | (pack : u32, expand : u32) -> (
+    let zero := instruction (1, 0);
+    let last := instruction (1, 124);
+    let store := instruction (14, 4);
+    let load := instruction (14, 65);
+    let stores := cat (append (zero, store), last, store);
+    let loads := cat (append (zero, load), last, load);
+    let start := cat (instruction (12, 2), stores, loads);
+    let unaligned := append (instruction (1, 3), load);
+    let large := append (instruction (1, 128), store);
+    let next := cat (instruction (12, 11), unaligned, large);
+    let tail := cat (literal (alloc (50 * 5)), zero, zero);
+    let records := cat (start, next, tail);
+    let tags := literal "\xe3\xa0\xbf\xc0\xdf\xe3\x17\xe1\x94\xe0";
+    let expected := cat (tags, literal (alloc 50), literal "\x14\x14");
+    codec_case (pack, expand, records, expected)
+  )
+
+let invalid_pairs :=
+  | (pack : u32, expand : u32) -> (
+    let prefix := append (literal "LB0\x01", instruction (1, 0));
+    let _ := reject (pack, append (prefix, instruction (14, 4)), false);
+    let _ := reject (pack, append (prefix, instruction (14, 65)), false);
+    let _ := reject (expand, counted (4, literal "\xa0\x00\x00"), true);
+    let missing := append (literal "\xc0", literal (alloc 63));
+    let _ := reject (expand, counted (65, missing), true);
+    let extra := literal "\x00\x00\x00\x00\xa0";
+    reject (expand, counted (5, extra), true)
+  )
+
+// Build LRP1 directly. Jump over five Const 0 imports at PCs 1..5.
+// These probes do not depend on the compiler choosing a particular layout.
 let process_prefix :=
   | (_ : u32) -> (
     let table := alloc 20;
@@ -292,6 +325,8 @@ let main :=
     let _ := all_tags (pack, expand);
     let _ := constants (pack, expand);
     let _ := calls (pack, expand);
+    let _ := frame_pairs (pack, expand);
+    let _ := invalid_pairs (pack, expand);
     let _ := short_branches (pack, expand);
     let _ := address_limit (pack, expand);
     let _ := invalid_images pack;

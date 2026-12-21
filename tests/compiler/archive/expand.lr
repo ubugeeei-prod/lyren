@@ -30,9 +30,10 @@ let absolute :=
   | 14  -> (14, half 0)
   | tag -> (
     match true with
-      | _ when tag < 20  -> (tag, 0)
-      | _ when tag < 160 -> (1, tag - 20)
-      | _                -> (14, tag - 160)
+      | _ when tag < 20   -> (tag, 0)
+      | _ when tag < 160  -> (1, tag - 20)
+      | _ when tag == 224 -> (14, 4)
+      | _                 -> (14, 65)
   )
 
 // Count forward from the current instruction. Check the resulting
@@ -43,23 +44,58 @@ let instruction :=
     | _ when tag < 241 -> (12, pc + (tag - 225))
     | _                -> (13, pc + (tag - 240))
 
+let store_instruction :=
+  | (image : bytes) (i op arg : u32) -> (
+    let at := i * 5;
+    let _ := put (image, at, op);
+    let _ := put (image, at + 1, arg % 256);
+    let _ := put (image, at + 2, (arg / 256) % 256);
+    let _ := put (image, at + 3, (arg / 65536) % 256);
+    put (image, at + 4, arg / 16777216)
+  )
+
+// Both instructions remain individually addressable. Check the space
+// for the second record and its absolute target before writing either.
+let expand_pair :=
+  | (image : bytes) (i count tag : u32) -> (
+    let target := match tag < 192 with
+      | true  -> 4
+      | false -> 65;
+    match true with
+      | _ when count == (i + 1) -> write 256
+      | _ when target < count   -> (
+        let _ := store_instruction image i 1 ((tag % 32) * 4);
+        store_instruction image (i + 1) 14 target
+      )
+      | _ -> write 256
+  )
+
+let expand_one :=
+  | (image : bytes) (i count tag : u32) -> (
+    let (op, arg) := instruction (tag, i);
+    let _ := match (op - 12) < 3 with
+      | false -> 0
+      | true  -> match arg < count with
+        | true  -> 0
+        | false -> write 256;
+    store_instruction image i op arg
+  )
+
 let decode :=
   | (image : bytes, i : u32, count : u32) : u32 -> match i == count with
     | true  -> 0
     | false -> (
-      let (op, arg) := instruction (octet 0, i);
-      let _ := match (op - 12) < 3 with
-        | false -> 0
-        | true  -> match arg < count with
-          | true  -> 0
-          | false -> write 256;
-      let at := i * 5;
-      let _ := put (image, at, op);
-      let _ := put (image, at + 1, arg % 256);
-      let _ := put (image, at + 2, (arg / 256) % 256);
-      let _ := put (image, at + 3, (arg / 65536) % 256);
-      let _ := put (image, at + 4, arg / 16777216);
-      decode (image, i + 1, count)
+      let tag := octet 0;
+      let width := match (tag - 160) < 64 with
+        | true -> (
+          let _ := expand_pair image i count tag;
+          2
+        )
+        | false -> (
+          let _ := expand_one image i count tag;
+          1
+        );
+      decode (image, i + width, count)
     )
 
 let emit :=
