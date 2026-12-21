@@ -63,3 +63,36 @@ Count only independently kernel-checked terms. Keep unsupported cases,
 holes and timeouts in the denominator. Track invalid proofs rejected
 separately. Extend this small set to cover [dependent and cubical rules](../spec/types.md),
 including path endpoints, transport and higher faces.
+
+## Linux measurements · 2026-12-21
+
+Blacksmith Linux x86-64, four vCPUs. Each column links to a separate
+[Hyperfine job](../.github/workflows/resources.yml). Values are median
+wall milliseconds. Changes are cumulative and runner load can vary.
+
+| Workload | Runs | [af91b76](https://github.com/ubugeeei-prod/lyren/actions/runs/50754966909) | [445f8cd](https://github.com/ubugeeei-prod/lyren/actions/runs/50755806705) | [63037e4](https://github.com/ubugeeei-prod/lyren/actions/runs/50760417174) |
+| --- | ---: | ---: | ---: | ---: |
+| Compiler target miss | 5 | 5269.08 | 3280.78 | 1733.64 |
+| Compiler target hit | 10 | 2793.29 | 273.95 | 143.50 |
+| 1,000 nodes | 5 | 345.13 | 330.78 | 177.59 |
+| 10,000 nodes | 5 | 1121.19 | 1154.00 | 596.07 |
+| 100,000 nodes | 5 | 8808.33 | 9036.13 | 4834.10 |
+
+The compiler rows run `lr build //bootstrap:compiler`. A miss moves
+only the target key aside after warmup. Filesystem caches remain warm.
+The hit still includes startup, manifest parsing, planning and validation.
+See the separate [Mac phase measurements](latency.md) for the cost of
+running the packed CLI in the interpreter.
+
+Each [synthetic graph](../.x/bench/scale.md) run includes compilation
+of the probe, setup, scans and reference checks. On the largest graph,
+an unchanged input, one leaf edit and one shared edit recomputed 0, 1 and
+100,000 nodes respectively. Peak RSS was 5,744 KiB at 63037e4.
+Real workspace scaling and interactive edit latency still need measurement.
+
+At 63037e4 the [native loop](../.x/bench/README.md) took 49.64 ms
+versus 1.21 ms for Rust across seven launches per implementation.
+The Lyren ELF was 21,059 bytes. The packed CLI occupied 1,413,056 bytes
+and the separate static bootstrap seed 4,048 bytes. The four-profile
+workspace used 180 KiB of allocated disk. Compiler build RSS was 6,296
+KiB on a miss and 5,556 KiB on a hit.
