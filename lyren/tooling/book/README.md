@@ -251,6 +251,40 @@ flag types, reference labels, the draft's pinned documentation URL prefix
 and section range 1–44. Validation finishes before the first tag.
 The JSON value may occupy up to 262,144 bytes.
 
+### Expand selected imports
+
+Build the directory sources through `directory/input.lr`. Append
+`lyren/std/doc/buffer.lr`, `docs/examples/imports/names.lr`,
+`directory/selection.lr` and `directory/definitions.lr` in that order.
+Compile and link natively.
+
+On stdin, supply a root (`std` or `env`), one full directory key per
+line, an empty line and the original draft. Use LF throughout. For
+example, put these three lines and a blank line before the HTML.
+
+~~~text
+std
+std.iter.map
+std.option.map
+~~~
+
+The result contains one definition per line, in selection order.
+
+~~~text
+let map = std.iter.map
+let option_map = std.option.map
+~~~
+
+Reversing the choices gives `map` to the option operation. The iterator
+then gets `iter_map`. With the `env` root, keep the same input keys.
+The output paths start with `env.std.`. These are draft examples for
+the picker. They do not resolve or install packages.
+
+The tool checks the complete directory and all choices before output.
+It accepts up to 688 distinct keys, each at most 63 ASCII bytes.
+A duplicate, unknown name or incomplete request fails the build.
+Keep stdout only on success.
+
 ## Mini examples
 
 Read all eight C.2 examples on one page without running the editor.
