@@ -1,7 +1,23 @@
 # C0 core
 
-[compiler.lr](compiler.lr) with [b0_entry.lr](b0_entry.lr) translates a complete program in a subset of [S0](../../../../spec/s0/)
-to a B0 image. From this directory on Linux x86-64, translate the
+The seven files below form one compilation unit. Their order in
+[the bootstrap package](../../.config.lr) fixes the order of emitted
+functions, including forward calls between expressions and clauses.
+
+| Source | Responsibility |
+| --- | --- |
+| [lexer.lr](lexer.lr) | Arena access, source offsets, diagnostics and tokenization |
+| [image.lr](image.lr) | B0 instructions, frame slots and runtime support |
+| [signatures.lr](signatures.lr) | Types, function headers, patterns and local bindings |
+| [expressions.lr](expressions.lr) | Calls, expressions and whole-unit analysis |
+| [variants.lr](variants.lr) | Nominal types, constructors, guards and match arms |
+| [emit.lr](emit.lr) | Field layout, entry points, reachability and relocation |
+| [clauses.lr](clauses.lr) | Clause groups, coverage checks and static dispatch |
+
+## Rebuild the compiler
+
+Append [b0_entry.lr](b0_entry.lr) to the core to translate [S0](../../../../spec/s0/)
+to a B0 image. From this directory in Bash on Linux x86-64, translate the
 [initial image](compiler.b0) with the [fixed lowerer](../../b0/mlir/).
 Compare two successive generations and execute the example.
 
@@ -9,7 +25,7 @@ Compare two successive generations and execute the example.
 set -e
 work=$(mktemp -d)
 seed=../../b0/mlir/linux0.static
-cat compiler.lr b0_entry.lr > "$work/c0.lr"
+cat {lexer,image,signatures,expressions,variants,emit,clauses}.lr b0_entry.lr > "$work/c0.lr"
 "$seed" < compiler.b0 > "$work/c0"
 chmod 700 "$work/c0"
 "$work/c0" < "$work/c0.lr" > "$work/c0.b0"
@@ -94,7 +110,7 @@ cat "$N/process.lr" "$N/host_process.lr" "$H/host.lr" \
 "$BUILD/link" < "$BUILD/differential.lrp" > "$BUILD/differential"
 chmod 700 "$BUILD/differential"
 work=$(mktemp -d)
-cat "$C/compiler.lr" "$C/b0_entry.lr" > "$work/compiler.lr"
+cat "$C"/{lexer,image,signatures,expressions,variants,emit,clauses}.lr "$C/b0_entry.lr" > "$work/compiler.lr"
 "$BUILD/differential" "$work" "$BUILD/c0" "$LOWER0" 0 64 1
 ```
 
@@ -119,7 +135,7 @@ See the [C0 calling convention](calling-convention.md) for argument order, layou
 
 ## Checking a fragment
 
-For `//compiler:check`, join [compiler.lr](compiler.lr) and
+For `//compiler:check`, join [the seven core sources](#c0-core) and
 [check_entry.lr](../../../compiler/check_entry.lr) with LF and compile
 the result with `compiler.b0`. It accepts one or
 more complete declarations, including forward references, without requiring
@@ -149,7 +165,7 @@ and branch targets. It always retains the shared runtime. This works at
 function granularity. A call in an untaken arm still retains its callee.
 The instruction limit applies before compaction.
 
-For `//compiler:lib`, compile [compiler.lr](compiler.lr) followed by LF and
+For `//compiler:lib`, compile [the seven core sources](#c0-core) followed by LF and
 [library_entry.lr](../../../compiler/library_entry.lr). Supply one implementation identifier per line, a blank
 line, then the source. All lines use LF. Empty exports are allowed.
 At most 8192 entries and 32768 prefix bytes including the blank line fit.

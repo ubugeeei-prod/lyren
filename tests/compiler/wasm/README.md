@@ -33,7 +33,7 @@ D=$(mktemp -d .work/wasm/run.XXXXXX)
 
 "$LOWER0" < "$C/compiler.b0" > "$D/c0"
 chmod 700 "$D/c0"
-cat "$C/compiler.lr" "$N/process_entry.lr" > "$D/bind.lr"
+cat "$C"/{lexer,image,signatures,expressions,variants,emit,clauses}.lr "$N/process_entry.lr" > "$D/bind.lr"
 cat "$N/linux_x64.lr" "$N/linux_process.lr" > "$D/link.lr"
 "$D/c0" < "$D/bind.lr" > "$D/bind.b0"
 "$D/c0" < "$D/link.lr" > "$D/link.b0"
@@ -109,7 +109,7 @@ cat "$N/process.lr" "$N/host_process.lr" "$H/host.lr" \
 { cat "$W/lower.lr"; echo; cat "$W/wasi1.lr"; } > "$D/wasi1.lr"
 cat lyren/cli/manifest.lr lyren/cli/config.lr lyren/cli/config_entry.lr > "$D/config.lr"
 cat lyren/cli/plan.lr > "$D/plan.lr"
-cat "$C/compiler.lr" "$N/process_entry.lr" > "$D/bind.lr"
+cat "$C"/{lexer,image,signatures,expressions,variants,emit,clauses}.lr "$N/process_entry.lr" > "$D/bind.lr"
 cat "$N/linux_x64.lr" "$N/linux_process.lr" > "$D/link.lr"
 ```
 

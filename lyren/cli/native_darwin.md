@@ -35,10 +35,10 @@ tools=$work
 core=lyren/bootstrap/c0/core
 native=lyren/compiler/backends/native
 sdk=$(xcrun --sdk macosx --show-sdk-path)
-cat "$core/compiler.lr" "$native/process_entry.lr" > "$work/bind.lr"
+cat "$core"/{lexer,image,signatures,expressions,variants,emit,clauses}.lr "$native/process_entry.lr" > "$work/bind.lr"
 sed '/^let main :/,$d' "$native/darwin_arm64.lr" > "$work/link.lr"
 cat "$native/darwin_process.lr" >> "$work/link.lr"
-cat "$core/compiler.lr" "$native/linux_x64.lr" "$native/process.lr" lyren/cli/native.lr > "$work/lr.lr"
+cat "$core"/{lexer,image,signatures,expressions,variants,emit,clauses}.lr "$native/linux_x64.lr" "$native/process.lr" lyren/cli/native.lr > "$work/lr.lr"
 
 PATH= "$tools/compiler" < "$work/bind.lr" > "$work/bind.b0"
 PATH= "$tools/lower" < "$work/bind.b0" > "$work/bind.o"
@@ -82,7 +82,7 @@ Neither tool needs arguments. This optional step leaves the ordinary
 lowerer's input format and the resulting program's I/O unchanged.
 
 ```
-cat "$native/process.lr" "$core/compiler.lr" "$core/b0_entry.lr" > "$work/fast-c0.lr"
+cat "$native/process.lr" "$core"/{lexer,image,signatures,expressions,variants,emit,clauses}.lr "$core/b0_entry.lr" > "$work/fast-c0.lr"
 cat "$native/process.lr" "$native/darwin_arm64.lr" > "$work/fast-lower.lr"
 "$work/bind" < "$work/fast-c0.lr" > "$work/fast-c0.link"
 "$work/link" < "$work/fast-c0.link" > "$work/fast-c0.o"

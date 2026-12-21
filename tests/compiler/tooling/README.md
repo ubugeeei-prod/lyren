@@ -4,7 +4,7 @@ From the repository root, keep all generated files under `.work/`.
 Use the [native Mac tools](../../../lyren/cli/native_darwin.md#build-a-mac-program).
 
 1. Assemble `unit.lr` by concatenating `process.lr` and `host_process.lr` from
-   `lyren/compiler/backends/native/`, then `lyren/cli/native/host.lr`, then
+   `lyren/compiler/backends/native/`, `lyren/cli/native/host.lr`, `tests/compiler/core.lr`, then
    the files in [tooling_parts](../suites.lr) in order. Resolve each part
    relative to `tests/compiler/` and append `.lr`.
 2. Compile the unit with `c0`, lower the B0 with `lower` and link with macOS
