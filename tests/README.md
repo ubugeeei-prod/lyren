@@ -43,3 +43,14 @@ tests/compat.lr with a separating newline. Feed contract.jsonl followed by
 compat.jsonl. A disagreement traps. Each checked row writes one digit
 from 0 through 5 in order of severity (compatible, rebuild, review, major,
 ABI break, block). A later change cannot hide a higher severity.
+
+Compile src/tooling/model.lr and tests/build_model.lr together. Feed
+build-defaults.jsonl then edits.jsonl. Each line in build-trace.txt was
+captured from the prior Python model. It lists misses in execution order
+for a cache large enough for both builds, then 0, 64, 256 and 1024 bytes.
+Each group ends in a vertical bar. A through P follow the stages array in
+build-defaults.jsonl. An empty group means all queries hit.
+
+The model interns exact pairs within each scenario and compares cached
+outputs to a fresh result at every query. Each simulated entry costs 64
+bytes. This is a policy test, with no measurement of resident memory.

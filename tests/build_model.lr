@@ -1,0 +1,273 @@
+// Compare exact pairs within a scenario. Scalar handles are offsets into
+// the input. Interned handles begin at 10000. Zero means absent.
+let save : (bytes, (u32, u32)) -> u32 =
+  | (b, (i, n)) -> (
+    let lo = put (b, (i, n % 256));
+    let hi = put (b, (i + 1, n / 256));
+    n
+  )
+
+let word : (bytes, u32) -> u32 =
+  | (b, i) -> (get (b, i)) + ((get (b, i + 1)) * 256)
+
+let intern : (bytes, (u32, (u32, u32))) -> u32 =
+  | (b, (i, (a, c))) -> (
+    let p = 200000 + (i * 4);
+    match i == (word (b, 197000)) with
+      | true -> (
+        let bound = require (i < 256);
+        let x = save (b, (p, a));
+        let y = save (b, (p + 2, c));
+        let n = save (b, (197000, i + 1));
+        10000 + i
+      )
+      | false -> (
+        let hit = match (word (b, p)) == a with
+          | true -> (word (b, p + 2)) == c
+          | false -> false;
+        match hit with
+          | true -> 10000 + i
+          | false -> intern (b, (i + 1, (a, c)))
+      )
+  )
+
+let pair : (bytes, (u32, u32)) -> u32 =
+  | (b, args) -> intern (b, (0, args))
+
+let three : (bytes, (u32, (u32, u32))) -> u32 =
+  | (b, (x, yz)) -> pair (b, (x, pair (b, yz)))
+
+let four : (bytes, (u32, (u32, (u32, u32)))) -> u32 =
+  | (b, (x, rest)) -> pair (b, (x, three (b, rest)))
+
+// Equal overrides reuse the previous handle. Align normalized bodies
+// against the same sentinel even when the edit spells identity directly.
+let option : (bytes, bytes) -> u32 =
+  | (b, key) -> (
+    let base = field (b, (word (b, 197002), key));
+    let old = fallback (field (b, (word (b, 197004), key)), base);
+    let new = word (b, 197006);
+    match new == 0 with
+      | true -> old
+      | false -> (
+        let updated = fallback (field (b, (new, key)), old);
+        match equal_value (b, (old, updated)) with
+          | true -> old
+          | false -> updated
+      )
+  )
+
+// Record the key and result of every query before replaying LRU budgets.
+let query : (bytes, (u32, (u32, u32))) -> u32 =
+  | (b, (stage, (args, override))) -> (
+    let compiler = word (b, 197008);
+    let id = pair (b, (stage, args));
+    let key = pair (b, (compiler, id));
+    let result = pair (b, (stage, fallback (override, args)));
+    let slot = (198000 + (word (b, 197010))) + (stage * 4);
+    let input = save (b, (slot, key));
+    save (b, (slot + 2, result))
+  )
+
+let simple : (bytes, (u32, u32)) -> u32 =
+  | (b, (stage, args)) -> query (b, (stage, (args, 0)))
+
+let normalize : (bytes, u32) -> u32 =
+  | (b, body) -> match is_text (b, (body, bytes "add 0")) with
+    | true -> option (b, bytes "identity")
+    | false -> match is_text (b, (body, bytes "identity")) with
+      | true -> option (b, bytes "identity")
+      | false -> body
+
+let downstream : (bytes, (u32, u32)) -> u32 =
+  | (b, (dep, expanded)) -> (
+    let api = option (b, bytes "api");
+    let sig = simple (b, (7, three (b, (api, (option (b, bytes "borrow"), option (b, bytes "effect"))))));
+    let raw = option (b, bytes "body");
+    let constant = option (b, bytes "const");
+    let args = four (b, (expanded, (sig, (raw, constant))));
+    let checked = four (b, (expanded, (sig, (constant, normalize (b, raw)))));
+    let body = query (b, (8, (args, checked)));
+    let rules = three (b, (option (b, bytes "instances"), (option (b, bytes "rule"), option (b, bytes "theorem"))));
+    let imports = simple (b, (9, three (b, (sig, (dep, rules)))));
+    let target = option (b, bytes "target");
+    let abi = option (b, bytes "abi");
+    let layout = simple (b, (10, four (b, (target, (abi, (option (b, bytes "layout"), api))))));
+    let mode = option (b, bytes "profile");
+    let backend = option (b, bytes "backend");
+    let env = four (b, (layout, (backend, (option (b, bytes "cpu"), mode))));
+    let selected = match is_text (b, (mode, bytes "dev")) with
+      | true -> 0
+      | false -> (
+        let inline = option (b, bytes "inline");
+        let plan = simple (b, (11, four (b, (mode, (body, (inline, layout))))));
+        match truth (b, inline) with
+          | true -> body
+          | false -> match is_text (b, (mode, bytes "full")) with
+            | true -> body
+            | false -> 0
+      );
+    let obj = simple (b, (12, pair (b, (env, body))));
+    let caller = simple (b, (13, four (b, (env, (sig, (constant, selected))))));
+    let image = simple (b, (14, three (b, (env, (obj, caller)))));
+    let debug = simple (b, (15, three (b, (option (b, bytes "debug"), (option (b, bytes "source"), image)))));
+    image
+  )
+
+let clear : (bytes, (u32, u32)) -> u32 =
+  | (b, (i, end)) -> match i == end with
+    | true -> 0
+    | false -> (let reset = put (b, (i, 0)); clear (b, (i + 1, end)))
+
+let build : (bytes, (u32, u32)) -> u32 =
+  | (b, (edit, start)) -> (
+    let reset = clear (b, (198000 + start, 198064 + start));
+    let patch = save (b, (197006, edit));
+    let version = save (b, (197008, option (b, bytes "compiler")));
+    let table = save (b, (197010, start));
+    let dep = simple (b, (0, option (b, bytes "dep")));
+    let doc = simple (b, (1, option (b, bytes "doc")));
+    let dep_parse = query (b, (2, (option (b, bytes "dep_edition"), 1)));
+    let syntax = pair (b, (option (b, bytes "grammar"), option (b, bytes "tokens")));
+    let input = three (b, (option (b, bytes "edition"), (option (b, bytes "source"), syntax)));
+    let ast = query (b, (3, (input, syntax)));
+    let expanded = simple (b, (4, pair (b, (ast, option (b, bytes "config")))));
+    let dead = simple (b, (5, option (b, bytes "dead")));
+    let proof = option (b, bytes "proof");
+    let theorem = option (b, bytes "theorem");
+    let checked = simple (b, (6, three (b, (proof, (theorem, option (b, bytes "kernel"))))));
+    match is_text (b, (proof, bytes "invalid")) with
+      | true -> 0
+      | false -> downstream (b, (dep, expanded))
+  )
+
+// Each model entry costs 64 bytes. Store offsets into the event tables
+// in most-recent-first order. A hit promotes an existing entry.
+let cache_lookup : (bytes, (u32, (u32, u32))) -> u32 =
+  | (b, (i, (limit, key))) -> match i == limit with
+    | true -> limit
+    | false -> (
+      let entry = get (b, 199000 + i);
+      match entry == 0 with
+        | true -> limit
+        | false -> match (word (b, 197999 + entry)) == key with
+          | true -> i
+          | false -> cache_lookup (b, (i + 1, (limit, key)))
+    )
+
+let promote : (bytes, (u32, u32)) -> u32 =
+  | (b, (i, event)) -> match i == 0 with
+    | true -> put (b, (199000, event))
+    | false -> (
+      let shifted = put (b, (199000 + i, get (b, 198999 + i)));
+      promote (b, (i - 1, event))
+    )
+
+let access : (bytes, (u32, (u32, u32))) -> u32 =
+  | (b, (event, (stage, limit))) -> (
+    let key = word (b, 198000 + event);
+    let found = cache_lookup (b, (0, (limit, key)));
+    let result = word (b, 198002 + event);
+    let cached = match found == limit with
+      | true -> (
+        let ran = match event < 64 with
+          | true -> 0
+          | false -> (let mark = put (b, (199100 + stage, 1)); write (65 + stage));
+        result
+      )
+      | false -> word (b, 198001 + (get (b, 199000 + found)));
+    let correct = require (cached == result);
+    let update = match limit == 0 with
+      | true -> 0
+      | false -> (
+        let slot = match found == limit with
+          | true -> limit - 1
+          | false -> found;
+        promote (b, (slot, event + 1))
+      );
+    cached
+  )
+
+let replay : (bytes, (u32, (u32, u32))) -> u32 =
+  | (b, (offset, (stage, limit))) -> match stage == 16 with
+    | true -> 0
+    | false -> (
+      let event = offset + (stage * 4);
+      let result = match (word (b, 198000 + event)) == 0 with
+        | true -> 0
+        | false -> access (b, (event, (stage, limit)));
+      replay (b, (offset, (stage + 1, limit)))
+    )
+
+let budget : (bytes, u32) -> u32 =
+  | (b, amount) -> (
+    let limit = amount / 64;
+    let bounded = require (limit < 33);
+    let reset = clear (b, (199000, 199117));
+    let initial = replay (b, (0, (0, limit)));
+    let changed = replay (b, (64, (0, limit)));
+    let within = require ((get (b, 199000 + limit)) == 0);
+    write 124
+  )
+
+let stage_id : (bytes, (u32, (u32, u32))) -> u32 =
+  | (b, (i, (p, key))) -> (
+    let known = require (i < 17);
+    match equal_value (b, (p, key)) with
+      | true -> i
+      | false -> stage_id (b, (i + 1, (following (b, p), key)))
+  )
+
+let assert_stages : (bytes, (u32, (u32, u32))) -> u32 =
+  | (b, (names, (p, expected))) -> match (get (b, p)) == 93 with
+    | true -> 0
+    | false -> (
+      let id = stage_id (b, (0, (names, p)));
+      let actual = get (b, 199100 + id);
+      let correct = require (expected == actual);
+      assert_stages (b, (names, (following (b, p), expected)))
+    )
+
+let scenario : (bytes, (u32, u32)) -> u32 =
+  | (b, (row, names)) -> (
+    let reset = save (b, (197000, 0));
+    let old = save (b, (197004, field (b, (row, bytes "base"))));
+    let edit = field (b, (row, bytes "edit"));
+    let initial = build (b, (0, 0));
+    let image = build (b, (edit, 64));
+    let publish = truth (b, field (b, (row, bytes "publish")));
+    let published = match publish with
+      | true -> require (0 < image)
+      | false -> require (image == 0);
+    let unlimited = budget (b, 2048);
+    let must = field (b, (row, bytes "must"));
+    let skip = field (b, (row, bytes "skip"));
+    let required = assert_stages (b, (names, (child (b, must), 1)));
+    let omitted = assert_stages (b, (names, (child (b, skip), 0)));
+    let empty = budget (b, 0);
+    let one = budget (b, 64);
+    let four_slots = budget (b, 256);
+    let full = budget (b, 1024);
+    write 10
+  )
+
+let scenarios : (bytes, u32) -> u32 =
+  | (b, names) -> (
+    let row = read_line (b, 1024);
+    match row == 0 with
+      | true -> 0
+      | false -> (
+        let room = require ((after (b, row)) < 10000);
+        let ok = scenario (b, (row, names));
+        scenarios (b, names)
+      )
+  )
+
+let main : u32 -> u32 =
+  | _ -> (
+    let b = alloc 202000;
+    let base = save (b, (197002, read_line (b, 1)));
+    let room = require ((after (b, base)) < 1024);
+    let names = field (b, (base, bytes "stages"));
+    scenarios (b, child (b, names))
+  )
