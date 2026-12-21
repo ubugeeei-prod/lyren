@@ -24,13 +24,22 @@ Run `lr toolchain show` to inspect the [local tool versions](lyren/cli/README.md
 | [Workspace driver](lyren/cli/) | Typed manifests, task plans, local package locks, scaffolding and profile selection |
 | [Editor](lyren/lsp/) | Document synchronization, diagnostics and formatting over stdio |
 | [Benchmarks](.x/bench/) | Native comparisons and synthetic incremental graphs |
-| [Native C0](lyren/bootstrap/native/) | Direct Linux x86-64 ELF output and native self-rebuilds for the S0 subset |
+| [Native C0](lyren/bootstrap/native/) | Linux x86-64 ELF and [Darwin arm64 Mach-O](lyren/bootstrap/native/darwin_arm64.md) output for the S0 subset |
 | [Plectra](plectra/) | Standalone, single-block i32 IR, verifier, incremental function cache, and WebAssembly emitter |
 | [Document model](lyren/tooling/) | Versioned edits, recovery, and conservative formatting for a line-oriented subset |
 | [Language rules](spec/index.json) | 269 draft rules linked to examples, with [two](spec/core.lr) [fragments](spec/contracts.lr) of a formal specification in Lyren |
 | [Test corpus](tests/) | 1,386 inputs, a partial reference adapter, and separate build and compatibility models |
 
-The native distribution contract starts at B0. Static linking alone is insufficient: the binary must also exclude static libc and CRT objects. See [contracts and open decisions](docs/contracts.md) for the scope and the differences between S0 and full Lyren.
+With a packed `lr` on PATH, run these commands on Apple silicon or Linux x86-64.
+
+```
+lr new hello
+cd hello
+lr build //app:main
+.work/dev/app/main
+```
+
+The executable runs without `lr`. Linux emits a standalone static ELF. On macOS the system linker uses the active SDK and links libSystem. This hosted Darwin target does not satisfy the freestanding distribution contract. Existing projects keep the backend declared in their profile. See [contracts and open decisions](docs/contracts.md) for the scope and the differences between S0 and full Lyren.
 
 ## Run the checks
 
