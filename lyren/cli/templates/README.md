@@ -49,8 +49,11 @@ Stage these native executables in the same trusted directory.
   seven C0 source files and compile and lower that unit.
 * For `--check`, signatures and editor diagnostics, build `macro-stage`
   like `macro-filter`, replacing its last file with
-  [stage.lr](../../compiler/macros/stage.lr). Also install the ordinary
-  [dependent checker](../../compiler/dependent/) named `dependent`.
+  [stage.lr](../../compiler/macros/stage.lr). Build `dependent-cli` from
+  the [packaged CLI entry](../../compiler/dependent/executable.lr).
+  Prepend `dialect.lr`, the [checker sources](../../compiler/dependent/)
+  and `specialize.lr`, in that order. The separate name distinguishes
+  its request protocol from the standalone `specialize` tool below.
 
 Concatenate the following files in order, relative to `lyren/`.
 
@@ -72,8 +75,15 @@ checks templates but cannot establish that their output is well typed.
 
 In [overload.lr](../../../tests/compiler/macros/overload.lr) the literal
 patterns belong to the template. After expansion only typed overloads
-remain. The shared scanner selects the dependent checker for those rows.
-Change the type of `answer` to `bool` to see E38 at byte 202.
+remain. The driver sends the same automatic request as `lr check`.
+The packaged checker selects the dependent grammar for those rows.
+Change the type of `answer` to `bool` to see E38 at byte 202 with
+`Expected bool, found u32.` The types come from the checked expansion.
+Only the offset goes through the origin lookup.
+
+The driver accepts a single diagnostic line of at most 4,096 bytes.
+On a dependent rejection it stops before querying signatures or S0.
+Only an explicit S reply delegates checking to S0.
 
 On the S0 route the driver replays the same snapshot through
 `macro-filter` to check a declared entry point. It checks the output

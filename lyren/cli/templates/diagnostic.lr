@@ -2,7 +2,7 @@
 // Parse complete native diagnostic and origin rows before publishing any
 // part of them. A failed child can also mean a trap or a broken tool.
 let broken :=
-  | (_ : u32) -> io_fail "Invalid template tool reply.\n"
+  | (_ : u32) : u32 -> io_fail "Invalid template tool reply.\n"
 
 let digits_end :=
   | (b : bytes) (start i : u32) : u32 -> match true with
@@ -18,6 +18,35 @@ let line_feed :=
       | 10 -> i
       | _  -> broken 0
 
+// The CLI checker can append instantiated types or candidate signatures.
+// Keep them separate from the numeric offset sent to the origin lookup.
+let detail_end :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let c := get (b, i);
+    match c with
+      | 10 -> line_feed b i
+      | _ when (c - 32) < 95 -> detail_end b (i + 1)
+      | _ -> broken 0
+  )
+
+let type_detail :=
+  | (row number : u32) (b : bytes) (start : u32) -> match get (b, start) with
+    | 10 -> (
+      let _ := line_feed b start;
+      0
+    )
+    | 32 -> (
+      let _ := match true with
+        | _ when (number - 37) < 2 -> 0
+        | _ when (number - 42) < 2 -> 0
+        | _ -> broken 0;
+      let end := detail_end b (start + 1);
+      match end == (start + 1) with
+        | true  -> broken 0
+        | false -> slice (row, start, end)
+    )
+    | _ -> broken 0
+
 let rejection :=
   | (row : u32) -> (
     let b := buffer row;
@@ -29,9 +58,10 @@ let rejection :=
       | 64 -> 0
       | _  -> broken 0;
     let end := digits_end b (at + 1) (at + 1);
-    let _ := line_feed b end;
     let number := magnitude (b, 1, at, 0);
-    (number, slice (row, 0, at + 1), slice (row, at + 1, end + 1))
+    let detail := type_detail row number b end;
+    let query := append (slice (row, at + 1, end), lf 0);
+    (number, slice (row, 0, at + 1), query, detail)
   )
 
 let origin_detail :=
@@ -70,32 +100,34 @@ let checked_advice :=
     | _  -> compiler n
 
 let explain :=
-  | (location : u32) (message : (bytes, bytes)) -> (
+  | (location : u32) (message : (bytes, bytes)) (detail : u32) -> (
     let (title, hint) := message;
     let start := cat (location, literal " ", literal title);
-    let gap := match get (title, (size title) - 1) with
-      | 46 -> " "
-      | _  -> ". ";
+    let (heading, gap) := match detail with
+      | 0 -> match get (title, (size title) - 1) with
+        | 46 -> (start, " ")
+        | _  -> (start, ". ")
+      | _ -> (append (start, detail), " ");
     let finish := cat (literal gap, literal hint, lf 0);
-    append (start, finish)
+    append (heading, finish)
   )
 
 let residual_error :=
   | (command : template_mode) (error : u32) : u32 -> (
-    let (number, _, _) := rejection error;
+    let (number, _, _, _) := rejection error;
     let location := slice (error, 0, (length error) - 1);
     let message := match number with
       | 19 when function_mode command ->
         ("Unresolved operation", "Use a function without external calls.")
       | _ -> compiler number;
-    let detail := explain location message;
+    let detail := explain location message 0;
     append (literal "Specialized S0 ", detail)
   )
 
 let original_error :=
   | (number error : u32) -> (
     let location := slice (error, 0, (length error) - 1);
-    explain location (template_advice number)
+    explain location (template_advice number) 0
   )
 
 // The lookup replays expansion but skips residual checking. A matching
@@ -103,7 +135,7 @@ let original_error :=
 // a checker position back through the same immutable source snapshot.
 let translate :=
   | (command : template_mode) (dir source error : u32) : u32 -> (
-    let (number, code, query) := rejection error;
+    let (number, code, query, detail) := rejection error;
     match true with
       | _ when is (error, "E1@32768\n") ->
         literal "E1@0 Reduce the expansion to 32768 bytes.\n"
@@ -116,7 +148,7 @@ let translate :=
           | _ when ok -> (
             let (origin, generated) := origin_detail row;
             let location := append (code, origin);
-            explain location (checked_advice command number generated)
+            explain location (checked_advice command number generated) detail
           )
           | _ when same (row, error) -> original_error number error
           | _ -> broken 0
