@@ -32,7 +32,7 @@ pops it and Zero pops its condition, branching only on zero.
 
 For a stack ending in a, b, binary operations evaluate a op b. Add, Sub and
 Mul wrap at 32 bits. Div, Rem and Lt are unsigned. Division by zero traps.
-Comparisons yield 0 or 1. Memory and stream operations currently trap.
+Comparisons yield 0 or 1. Load reads a byte at the popped address. Store pops a byte then its address. Both check the supplied memory bounds. Read pushes a byte or 0xffffffff for EOF. Write pops a byte. Values above 255 and stream errors trap.
 
 Run all tests with `rustc --edition 2021 --test lib.rs -o /tmp/b0-tests`
 and then `/tmp/b0-tests`.
