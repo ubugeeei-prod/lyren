@@ -1,0 +1,239 @@
+// lint: width=88
+// Reconstruct a type from a closed normal value. The only assumptions in
+// scope are the domains of enclosing binders, keyed by neutral identity.
+// Never consult a name, occurrence type or global definition during synthesis.
+let invalid_evidence :=
+  | (b : bytes) -> reject (b, 38, load32 (b, 48))
+
+let assumption :=
+  | (b : bytes) (scope key : u32) : u32 -> match scope with
+    | 0 -> 0
+    | _ when (first (b, scope)) == key -> second (b, scope)
+    | _ -> assumption b (third (b, scope)) key
+
+let extend_scope :=
+  | (b : bytes) (scope key domain : u32) -> match load32 (b, key) with
+    | 1 when (first (b, key)) == 0 -> match assumption b scope key with
+      | 0 -> node (b, 30, 0, key, domain, scope)
+      | _ -> invalid_evidence b
+    | _ -> invalid_evidence b
+
+let verify_rank :=
+  | (b : bytes) (scope rank : u32) : u32 -> (
+    let _ := enter b;
+    let base := first (b, rank);
+    let result := match load32 (b, rank) with
+      | _ when failed b -> 0
+      | 15 when base == 0 -> rank
+      | 15 -> match load32 (b, assumption b scope base) with
+        | 4 -> rank
+        | _ -> invalid_evidence b
+      | 16 -> (
+        let _ := verify_rank b scope base;
+        let _ := verify_rank b scope (second (b, rank));
+        rank
+      )
+      | _ -> invalid_evidence b;
+    leave (b, result)
+  )
+
+let evidence_sort :=
+  | (b : bytes) (scope term : u32) : u32 -> (
+    let ty := derive b scope term;
+    match load32 (b, ty) with
+      | 3 -> first (b, ty)
+      | _ -> invalid_evidence b
+  )
+
+// Normal applications have neutral heads. Only a Pi can consume a
+// value, and its result may depend on the actual argument.
+let derive_call :=
+  | (b : bytes) (scope term : u32) : u32 -> (
+    let head := first (b, term);
+    let arg := second (b, term);
+    let ty := derive b scope head;
+    match load32 (b, ty) with
+      | 11 -> (
+        let actual := derive b scope arg;
+        match convertible (b, actual, second (b, ty)) with
+          | false -> invalid_evidence b
+          | true  -> instance (b, ty, arg)
+      )
+      | _ -> invalid_evidence b
+  )
+
+// Two paths through a shared tree may reach the same node. A new scope
+// gets a fresh cache key even when the parameter names coincide.
+let derive_shared :=
+  | (b : bytes) (scope term : u32) : u32 ->
+    match load32 (b, first (b, term)) with
+      | _ when scope == 0 -> invalid_evidence b
+      | 1  -> derive_neutral b scope term
+      | 10 -> derive_neutral b scope term
+      | _  -> invalid_evidence b
+
+let derive_neutral :=
+  | (b : bytes) (scope term : u32) : u32 -> (
+    let prior := cached_application (b, term, scope);
+    match prior with
+      | 0 -> save_application (b, term, scope, derive_call b scope term)
+      | _ -> prior
+  )
+
+let derive_binder :=
+  | (b : bytes) (scope term : u32) : u32 -> (
+    let key := first (b, term);
+    let domain := second (b, term);
+    let body := third (b, term);
+    let left := evidence_sort b scope domain;
+    let inner := extend_scope b scope key domain;
+    match load32 (b, term) with
+      | 11 -> (
+        let right := evidence_sort b inner body;
+        universe (b, maximum (b, left, right))
+      )
+      | _ -> node (b, 11, 0, key, domain, derive b inner body)
+  )
+
+let derive :=
+  | (b : bytes) (scope term : u32) : u32 -> (
+    let _ := enter b;
+    let ty := match load32 (b, term) with
+      | _ when failed b -> 0
+      | 1 -> (
+        let domain := assumption b scope term;
+        match load32 (b, domain) with
+          | 0 -> invalid_evidence b
+          | 4 -> invalid_evidence b
+          | _ -> domain
+      )
+      | 2 when fits_word (b, first (b, term)) -> node (b, 5, 0, 0, 0, 0)
+      | 3 -> (
+        let rank := verify_rank b scope (first (b, term));
+        universe (b, shift (b, rank, 1))
+      )
+      | 5  -> universe (b, level (b, 0, 0))
+      | 6  -> universe (b, level (b, 0, 0))
+      | 7  -> node (b, 6, 0, 0, 0, 0)
+      | 8  -> node (b, 6, 0, 0, 0, 0)
+      | 10 -> derive_shared b scope term
+      | 11 -> derive_binder b scope term
+      | 12 -> derive_binder b scope term
+      | _  -> invalid_evidence b;
+    leave (b, ty)
+  )
+
+// Check the signature in its own scope first. A free level in the
+// signature must not become bound when we open the corresponding value.
+let verify_signature :=
+  | (b : bytes) (scope claim : u32) : u32 -> (
+    let _ := enter b;
+    let domain := second (b, claim);
+    let result := match load32 (b, claim) with
+      | _ when failed b -> 0
+      | 17 -> match load32 (b, domain) with
+        | 4 -> (
+          let inner := extend_scope b scope (first (b, claim)) domain;
+          verify_signature b inner (third (b, claim))
+        )
+        | _ -> invalid_evidence b
+      | _ -> evidence_sort b scope claim;
+    leave (b, result)
+  )
+
+// Leading level binders form a schema outside ordinary Pi formation.
+// Substitution can freshen the value and signature independently.
+let verify_schema :=
+  | (b : bytes) (scope value claim : u32) : u32 -> (
+    let key := first (b, value);
+    let domain := second (b, value);
+    match load32 (b, value) with
+      | 12 when (load32 (b, domain)) == 4 -> (
+        let inner := extend_scope b scope key domain;
+        let target := instance (b, claim, level (b, key, 0));
+        verify_value b inner (third (b, value)) target
+      )
+      | _ -> invalid_evidence b
+  )
+
+let verify_value :=
+  | (b : bytes) (scope value claim : u32) : u32 -> (
+    let _ := enter b;
+    let result := match load32 (b, claim) with
+      | _ when failed b -> 0
+      | 17 -> verify_schema b scope value claim
+      | _  -> (
+        let actual := derive b scope value;
+        match convertible (b, actual, claim) with
+          | true  -> 0
+          | false -> invalid_evidence b
+      );
+    leave (b, result)
+  )
+
+let verify_closed :=
+  | (b : bytes) (value claim : u32) -> (
+    let _ := verify_signature b 0 claim;
+    verify_value b 0 value claim
+  )
+
+let verify_arm :=
+  | (b : bytes) (entry claim : u32) -> match (second (b, entry)) == claim with
+    | true  -> verify_closed b (first (b, entry)) claim
+    | false -> invalid_evidence b
+
+let verify_entry :=
+  | (b : bytes) (entry : u32) -> (
+    let value := first (b, entry);
+    let claim := second (b, entry);
+    match load32 (b, claim) with
+      | 4  -> verify_rank b 0 value
+      | 29 -> match load32 (b, value) with
+        | 28 -> (
+          let _ := verify_arm b (first (b, value)) (first (b, claim));
+          verify_arm b (second (b, value)) (second (b, claim))
+        )
+        | _ -> invalid_evidence b
+      | _ -> verify_closed b value claim
+  )
+
+let verify_chain :=
+  | (b : bytes) (env : u32) : u32 -> match env with
+    | 0 -> 0
+    | _ when failed b -> 0
+    | _ -> (
+      let _ := store32 (b, 48, at_pos (b, first (b, env)));
+      let _ := verify_entry b (second (b, env));
+      verify_chain b (third (b, env))
+    )
+
+let verify_globals :=
+  | (b : bytes) (i : u32) : u32 -> match i with
+    | 1024 -> 0
+    | _ when failed b -> 0
+    | _ -> (
+      let _ := verify_chain b (load32 (b, globals i));
+      verify_globals b (i + 1)
+    )
+
+// Invalidate elaboration's conversion answers before checking. Invalidate
+// our own answers before returning the scratch records to the arena.
+// Only the key is cleared. Parsed applications retain their byte offsets.
+let forget_answers :=
+  | (b : bytes) (at end : u32) : u32 -> match at == end with
+    | true  -> 0
+    | false -> (
+      let _ := match load32 (b, at) with
+        | 10 -> store32 (b, at + 16, 0)
+        | _  -> 0;
+      forget_answers b (at + 20) end
+    )
+
+let recheck :=
+  | (b : bytes) -> (
+    let end := load32 (b, 20);
+    let _ := forget_answers b 65600 end;
+    let _ := verify_globals b 0;
+    let _ := forget_answers b 65600 end;
+    store32 (b, 20, end)
+  )
