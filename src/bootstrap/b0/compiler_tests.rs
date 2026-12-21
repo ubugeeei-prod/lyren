@@ -722,3 +722,36 @@ fn lint_positions_and_boundaries() {
     assert_eq!(lint("let a = 1\n\n// comment\nlet b = 2"), "");
     assert_eq!(lint(&" ".repeat(65536)), "L5@1:1\n");
 }
+
+#[test]
+fn maintained_sources_pass_lyren_lint() {
+    use std::path::Path;
+    fn visit(dir: &Path, image: &[u8], recurse: bool) {
+        for item in std::fs::read_dir(dir).unwrap() {
+            let item = item.unwrap();
+            let path = item.path();
+            let kind = item.file_type().unwrap();
+            if recurse && kind.is_dir() {
+                visit(&path, image, true);
+            } else if kind.is_file() && path.extension().is_some_and(|x| x == "lr") {
+                let output = success(image, &std::fs::read(&path).unwrap());
+                assert!(
+                    output.is_empty(),
+                    "{}\n{}",
+                    path.display(),
+                    String::from_utf8_lossy(&output)
+                );
+            }
+        }
+    }
+    let here = std::env::current_dir().unwrap();
+    let root = here
+        .ancestors()
+        .find(|p| p.join("src/tooling/lint.lr").is_file())
+        .unwrap();
+    let image = compile(include_str!("../../tooling/lint.lr"));
+    visit(root, &image, false);
+    visit(&root.join("src"), &image, true);
+    visit(&root.join("spec"), &image, false);
+    visit(&root.join("tests"), &image, false);
+}
