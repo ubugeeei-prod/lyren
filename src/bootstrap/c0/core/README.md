@@ -22,13 +22,15 @@ from a failed command. The ordinary seed budget is too small for self-builds.
 Functions have explicit signatures. Calls can be forward or recursive.
 The compiler checks u32, bool, bytes, right-nested argument products with
 scalar leaves, local scalar bindings, unsigned operations and exhaustive
-boolean matches. Both arms must produce the same type. After an arrow the
+boolean and nominal matches. All arms must produce the same type. After an arrow the
 two arms delimit a boolean match, so grouping is optional there. The
 compiler optimizes direct self calls in tail position. Each call has a
 frame with 62 usable word slots. A byte region occupies two slots. The
 remaining slots are scratch storage. Region bounds are checked before access.
 
-Nominal sums and corresponding patterns, general product bindings, nested
+Declare a sum before its first signature. Up to 128 variants can carry
+one u32, one bool or no payload. Each sum value occupies two slots.
+Recursive payloads, sums in products, general product bindings, nested
 left products, and the rest of Lyren are outside this subset. Primitive
 names are reserved. Program input is limited to 59,999 source bytes,
 19,998 nonterminal tokens, 8,192 interned names, bounded expression depth
@@ -45,7 +47,7 @@ cover source size, invalid bytes, symbols, literal overflow, tokens and image
 size. Reasons 10–22 cover expected token, type mismatch, product shape,
 type name, identifier, duplicate declaration, frame size, shadowing, arm,
 unknown name, depth, expression and missing entry. Parser positions refer
-to the current lookahead. A size error may report offset zero.
+to the current lookahead. Reasons 23–25 cover variant count, arm name and duplicate arm. A size error may report offset zero.
 
 ## Origin of the starting image
 
@@ -54,7 +56,8 @@ the grouped Lyren compiler, evaluated with wrapping u32 arithmetic. That
 one-time host tool is not part of this checkout. The resulting image
 compiled a version accepting bare matches. That version compiled its own
 rewritten source, followed by the input validation and binding changes.
-The checked-in 29,774-byte image is the resulting fixed point. Rebuilding
+The resulting 29,774-byte image compiled the nominal sum extension. That
+35,519-byte compiler now reproduces itself. Rebuilding
 requires this image or an independent implementation of the subset.
 
 Two identical builds check reproducibility. They cannot detect a mistake

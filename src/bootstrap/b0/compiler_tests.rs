@@ -142,3 +142,47 @@ fn compile_the_original_lyren_probes() {
         include_bytes!("../c0/pack.b0")
     );
 }
+
+#[test]
+fn named_sums_and_nested_arms() {
+    let examples = compile(include_str!("../s0/examples.lr"));
+    assert_eq!(success(&examples, b""), b"A");
+    let program = compile(
+        "
+        let optional := ( | empty | value u32 | flag bool )
+        let pick : u32 -> optional =
+          | n -> match n == 0 with | true -> empty | false -> value n
+        let unwrap : optional -> u32 =
+          | item -> match item with
+            | value n -> match pick (n - 1) with
+              | empty -> 1
+              | flag _ -> 0
+              | value x -> x
+            | flag enabled -> match enabled with | true -> 66 | false -> 0
+            | empty -> 67
+        let main : u32 -> u32 =
+          | _ -> (
+            let selected = pick 66;
+            let a = write (unwrap selected);
+            let b = write (unwrap (flag true));
+            write (unwrap empty)
+          )
+    ",
+    );
+    assert_eq!(success(&program, b""), b"ABC");
+}
+
+#[test]
+fn named_sum_errors() {
+    let prefix = "let opt := ( | none | some u32 ) let alt := ( | missing | other u32 ) let main : u32 -> u32 = | _ -> ";
+    for (expr, reason) in [
+        ("match none with | none -> 0", 10),
+        ("match none with | none -> 0 | none -> 1", 25),
+        ("match none with | none -> 0 | other x -> x", 11),
+        ("match some true with | none -> 0 | some x -> x", 11),
+        ("match none with | none -> 0 | some x -> false", 11),
+        ("match none with | none -> 0 | some x -> x | none -> 1", 10),
+    ] {
+        rejected(format!("{prefix}{expr}").as_bytes(), reason);
+    }
+}
