@@ -113,6 +113,11 @@ occurrences and every run must restore the original arena cursor.
 | 52–53 | Reuse an enclosing value or level identity | 1, E38@4 and LF |
 | 54 | Shadow a name with a distinct identity | 0, K |
 | 55 | Use a parsed name as the level parameter | 1, E38@4 and LF |
+| 56 | Apply a constant function to zero | 0, K |
+| 57–58 | Change zero to a boolean or a free variable | 1, E38@4 and LF |
+| 59 | Apply a function on `type (u + 1)` to `type u` | 0, K |
+| 60 | Use `type 0` before specializing `u` to zero | 1, E38@4 and LF |
+| 61 | Give the second call to the same lambda a boolean | 1, E38@30 and LF |
 
 The kernel checks both arms before comparing their signatures. It opens
 the right prefix under the left binder identities, including named levels.
@@ -140,6 +145,11 @@ a codomain that each inhabit a universe. Check the codomain under
 the new binder. When the function type is itself a value, the kernel
 also needs the maximum of those two universe levels. Cases 49 and 50
 exercise that distinction.
+
+In cases 56–58 the supplied function ignores its argument and returns
+`true`. After substitution the normal result hides both mutations.
+In case 60 the two levels coincide only after substitution. Checking the
+open body catches each error while the parameter is still symbolic.
 
 The input is an internal graph with valid record references and
 natural encodings. This check does not validate serialized bytes, prove

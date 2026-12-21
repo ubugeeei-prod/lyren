@@ -197,12 +197,15 @@ definitions in source order, including unused ones. It checks each
 signature and derives the value's type without looking up source names.
 For a source application that reduces a lambda, the root substitution
 retains the lambda, argument and result entry. The entry also holds the
-local context. The parameter must have a fresh identity in this context.
-Even if the body ignores the argument, the kernel checks the argument
-against the instantiated domain. It repeats the substitution and
-compares the result with the retained value. It checks that value against
-its recorded type even when a later call discards the result.
-Consecutive calls under the same binders share a reconstructed scope.
+local context. The kernel checks the body with a fresh parameter before
+substituting the argument. For example, a constant function could erase
+an invalid application. Consecutive calls under the same binders share
+a reconstructed scope. If they also apply the same lambda, the kernel
+checks its body once.
+
+Each argument must still satisfy its domain. The kernel repeats the
+substitution and compares the result with the retained value. It checks
+that value against its recorded type even when a later call discards it.
 
 It uses the remaining arena as scratch and releases those records before
 the editor or specializer reads the result. Invalid evidence reports E38

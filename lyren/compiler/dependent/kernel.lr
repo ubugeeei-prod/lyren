@@ -11,15 +11,12 @@ let assumption :=
     | _ when (first (b, scope)) == key -> second (b, scope)
     | _ -> assumption b (third (b, scope)) key
 
-let fresh_parameter :=
-  | (b : bytes) (scope key : u32) -> match get (b, key) with
-    | 1 when (first (b, key)) == 0 -> (assumption b scope key) == 0
-    | _ -> false
-
 let extend_scope :=
-  | (b : bytes) (scope key domain : u32) -> match fresh_parameter b scope key with
-    | true  -> node (b, 30, 0, key, domain, scope)
-    | false -> invalid_evidence b
+  | (b : bytes) (scope key domain : u32) -> match get (b, key) with
+    | 1 when (first (b, key)) == 0 -> match assumption b scope key with
+      | 0 -> node (b, 30, 0, key, domain, scope)
+      | _ -> invalid_evidence b
+    | _ -> invalid_evidence b
 
 let verify_rank :=
   | (b : bytes) (scope rank : u32) : u32 -> (
@@ -302,26 +299,36 @@ let call_scope :=
       leave (b, inner)
     )
 
-let verify_argument :=
-  | (b : bytes) (scope domain arg : u32) -> (
-    let kind := get (b, domain);
-    match kind with
-      | 4 -> verify_rank b scope arg
-      | _ when scalar_type kind -> verify_value b scope arg domain
-      | _ -> (
-        let _ := verify_formation b scope domain;
-        verify_value b scope arg domain
+// A constant function can erase an ill-typed application. Check the
+// body with the parameter still neutral, opening any leading levels.
+let verify_open :=
+  | (b : bytes) (scope term : u32) : u32 -> (
+    let _ := enter b;
+    let domain := second (b, term);
+    let result := match get (b, term) with
+      | _ when failed b -> 0
+      | 12 when (get (b, domain)) == 4 -> (
+        let inner := extend_scope b scope (first (b, term)) domain;
+        verify_open b inner (third (b, term))
       )
+      | 12 -> derive b (binder_scope b scope term) (third (b, term))
+      | _ -> derive_step b scope term;
+    leave (b, result)
   )
 
 let verify_input :=
-  | (b : bytes) (scope redex : u32) -> (
-    let head := first (b, redex);
+  | (b : bytes) (scope prior head arg : u32) ->
     match get (b, head) with
-      | 12 when fresh_parameter b scope (first (b, head)) ->
-        verify_argument b scope (second (b, head)) (second (b, redex))
+      | 12 -> (
+        let domain := second (b, head);
+        let _ := match head == prior with
+          | true  -> 0
+          | false -> verify_open b scope head;
+        match get (b, domain) with
+          | 4 -> verify_rank b scope arg
+          | _ -> verify_value b scope arg domain
+      )
       | _ -> invalid_evidence b
-  )
 
 let call_environment :=
   | (b : bytes) (redex : u32) -> third (b, third (b, redex))
@@ -344,18 +351,19 @@ let replay_reduction :=
       | _ -> invalid_evidence b
   )
 
-// Adjacent calls often share the entire telescope. Keep its checked
-// scope alive across the group, but release each argument's scratch.
+// Only consecutive calls in the same scope can reuse the head check.
+// Each argument and result still gets its own check and scratch space.
 let verify_inputs :=
-  | (b : bytes) (env scope item : u32) : u32 -> match get (b, item) with
+  | (b : bytes) (env scope prior item : u32) : u32 -> match get (b, item) with
     | _ when failed b -> 0
     | 32 when (call_environment b item) == env -> (
       let end := load32 (b, 20);
       let _ := store32 (b, 52, (item / 20) * 65536);
-      let _ := verify_input b scope item;
+      let head := first (b, item);
+      let _ := verify_input b scope prior head (second (b, item));
       let _ := replay_reduction b scope item;
       let _ := store32 (b, 20, end);
-      verify_inputs b env scope (at_pos (b, item))
+      verify_inputs b env scope head (at_pos (b, item))
     )
     | _ -> item
 
@@ -374,7 +382,7 @@ let verify_chain :=
         )
         | 32 -> (
           let env := call_environment b item;
-          verify_inputs b env (call_scope b env) item
+          verify_inputs b env (call_scope b env) 0 item
         )
         | _ -> invalid_evidence b;
       let _ := store32 (b, 20, end);
