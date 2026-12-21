@@ -308,3 +308,34 @@ fn payload_arena_exact_boundary() {
         assert_eq!(run(&program, b""), (expected, vec![]));
     }
 }
+
+#[test]
+fn layout_keeps_top_level_spacing_and_vertical_constructors() {
+    let formatter = compile(include_str!("../../tooling/layout.lr"));
+    let apply = |src: &[u8]| success(&formatter, src);
+    let src = "// choice\nlet choice := (| a | b (u32, u32))\nlet pick : choice -> u32 =\n  | v -> match v with\n    | a -> 1\n    | b (x, _) -> x\n\n\n// main\nlet main : u32 -> u32 = | _ -> (let x = 1; let y = 2; write (pick (b (x, y))))\n";
+    let expected = "// choice\nlet choice := (\n  | a\n  | b (u32, u32)\n)\n\nlet pick : choice -> u32 =\n  | v -> match v with\n    | a -> 1\n    | b (x, _) -> x\n\n// main\nlet main : u32 -> u32 = | _ -> (let x = 1; let y = 2; write (pick (b (x, y))))\n";
+    assert_eq!(apply(src.as_bytes()), expected.as_bytes());
+    assert_eq!(apply(expected.as_bytes()), expected.as_bytes());
+    assert_eq!(compile(src), compile(expected));
+    assert_eq!(
+        apply(src.replace('\n', "\r\n").as_bytes()),
+        expected.replace('\n', "\r\n").as_bytes()
+    );
+    let large = format!("let t := (| a | b)\n{}", " ".repeat(60000));
+    assert_eq!(apply(large.as_bytes()), large.as_bytes());
+    for malformed in [
+        "let t := (| a | b",
+        "let a = 1\nlet = 2",
+        "let a = 1\nlet x = \"hi\"",
+    ] {
+        assert_eq!(apply(malformed.as_bytes()), malformed.as_bytes());
+    }
+    for example in [
+        SOURCE,
+        include_bytes!("../c0/core/tree.lr"),
+        include_bytes!("../../tooling/layout.lr"),
+    ] {
+        assert!(apply(example) == example);
+    }
+}

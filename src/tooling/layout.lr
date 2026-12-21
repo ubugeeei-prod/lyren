@@ -1,0 +1,183 @@
+// Conservative S0 layout. Mark whitespace edits before writing any output.
+// The input has a zero sentinel. Each mark belongs to the following token.
+let space : u32 -> bool =
+  | x -> match x == 32 with
+    | true -> true
+    | false -> match x == 13 with
+      | true -> true
+      | false -> (x - 9) < 2
+
+let skip : (bytes, u32) -> u32 =
+  | (b, i) -> match space (get (b, i)) with
+    | true -> skip (b, i + 1)
+    | false -> i
+
+let line_end : (bytes, u32) -> u32 =
+  | (b, i) -> (
+    let x = get (b, i);
+    match x == 0 with
+      | true -> i
+      | false -> match x == 10 with
+        | true -> i
+        | false -> line_end (b, i + 1)
+  )
+
+let newline_between : (bytes, (u32, u32)) -> bool =
+  | (b, (i, end)) -> match i == end with
+    | true -> false
+    | false -> match (get (b, i)) == 10 with
+      | true -> true
+      | false -> newline_between (b, (i + 1, end))
+
+let name_byte : u32 -> bool =
+  | x -> match (x - 97) < 26 with
+    | true -> true
+    | false -> match x == 95 with
+      | true -> true
+      | false -> (x - 48) < 10
+
+let name_end : (bytes, u32) -> u32 =
+  | (b, i) -> match name_byte (get (b, i)) with
+    | true -> name_end (b, i + 1)
+    | false -> i
+
+let starts_let : (bytes, u32) -> bool =
+  | (b, i) -> match (get (b, i)) == 108 with
+    | true -> match (get (b, i + 1)) == 101 with
+      | true -> match (get (b, i + 2)) == 116 with
+        | true -> space (get (b, i + 3))
+        | false -> false
+      | false -> false
+    | false -> false
+
+// State tracks the end of the last token, nesting depth, whether the
+// outer group is a sum, and the start of any leading comment block.
+let mark : (bytes, (bytes, (u32, (u32, (bool, u32))))) -> bool =
+  | (b, (edits, (end, (depth, (sum, leading))))) -> (
+    let i = skip (b, end);
+    let x = get (b, i);
+    let pair = (x * 256) + (get (b, i + 1));
+    let outer = depth == 0;
+    let separate = match outer with | true -> starts_let (b, i) | false -> false;
+    let variant = match sum with | true -> depth == 1 | false -> false;
+    match x == 0 with
+      | true -> outer
+      | false -> match pair == 12079 with
+        | true -> (
+          let first = match leading == 0 with
+            | true -> match newline_between (b, (end, i)) with
+              | true -> match end == 0 with | true -> 0 | false -> i
+              | false -> 0
+            | false -> leading;
+          mark (b, (edits, (line_end (b, i), (depth, (sum, first)))))
+        )
+        | false -> match separate with
+          | true -> (
+            let name = skip (b, i + 3);
+            let after = name_end (b, name);
+            let assign = skip (b, after);
+            let kind = get (b, assign);
+            let ok = match kind == 58 with | true -> true | false -> kind == 61;
+            let at = match leading == 0 with | true -> i | false -> leading;
+            let gap = match leading == 4294967295 with | true -> 0 | false -> put (edits, (at, 1));
+            match after == name with
+              | true -> false
+              | false -> match ok with
+                | true -> mark (b, (edits, (after, (0, (false, 0)))))
+                | false -> false
+          )
+          | false -> match pair == 14909 with
+            | true -> match outer with
+              | true -> mark (b, (edits, (i + 2, (0, (true, 0)))))
+              | false -> false
+            | false -> match x == 40 with
+              | true -> mark (b, (edits, (i + 1, (depth + 1, (sum, 0)))))
+              | false -> match x == 41 with
+                | true -> match outer with
+                  | true -> false
+                  | false -> (
+                    let close = match variant with | true -> put (edits, (i, 3)) | false -> 0;
+                    let keep = match depth == 1 with | true -> false | false -> sum;
+                    mark (b, (edits, (i + 1, (depth - 1, (keep, 0)))))
+                  )
+                | false -> (
+                  let arm = match variant with
+                    | true -> match x == 124 with | true -> put (edits, (i, 2)) | false -> 0
+                    | false -> 0;
+                  let next = match name_byte x with | true -> name_end (b, i) | false -> i + 1;
+                  mark (b, (edits, (next, (depth, (sum, 0)))))
+                )
+  )
+
+let copy : (bytes, (u32, u32)) -> u32 =
+  | (b, (i, end)) -> match i == end with
+    | true -> 0
+    | false -> (
+      let out = write (get (b, i));
+      copy (b, (i + 1, end))
+    )
+
+let gap_text : (u32, bool) -> u32 =
+  | (mode, crlf) -> (
+    let cr = match crlf with | true -> write 13 | false -> 0;
+    let lf = write 10;
+    match mode == 1 with
+      | true -> gap_text (3, crlf)
+      | false -> match mode == 2 with
+        | true -> (let indent = write 32; write 32)
+        | false -> 0
+  )
+
+let render : (bytes, (bytes, (u32, bool))) -> u32 =
+  | (b, (edits, (pos, crlf))) -> (
+    let i = skip (b, pos);
+    let mode = get (edits, i);
+    let gap = match mode == 0 with
+      | true -> copy (b, (pos, i))
+      | false -> gap_text (mode, crlf);
+    let x = get (b, i);
+    match x == 0 with
+      | true -> 0
+      | false -> (
+        let out = write x;
+        render (b, (edits, (i + 1, crlf)))
+      )
+  )
+
+let unchanged : u32 -> u32 =
+  | x -> match x == 4294967295 with
+    | true -> 0
+    | false -> (
+      let out = write x;
+      unchanged (read 0)
+    )
+
+let ingest : (bytes, (bytes, (u32, (bool, bool)))) -> u32 =
+  | (b, (edits, (i, (ok, crlf)))) -> (
+    let x = read 0;
+    match x == 4294967295 with
+      | true -> (
+        let valid = match ok with
+          | true -> mark (b, (edits, (0, (0, (false, 4294967295)))))
+          | false -> false;
+        match valid with
+          | true -> render (b, (edits, (0, crlf)))
+          | false -> copy (b, (0, i))
+      )
+      | false -> match i == 59999 with
+        | true -> (let prefix = copy (b, (0, i)); unchanged x)
+        | false -> (
+          let stored = put (b, (i, x));
+          let allowed = match x == 34 with
+            | true -> false
+            | false -> match x == 39 with
+              | true -> false
+              | false -> match space x with | true -> true | false -> (x - 32) < 95;
+          let safe = match ok with | true -> allowed | false -> false;
+          let has_cr = match x == 13 with | true -> true | false -> crlf;
+          ingest (b, (edits, (i + 1, (safe, has_cr))))
+        )
+  )
+
+let main : u32 -> u32 =
+  | _ -> ingest (alloc 60004, (alloc 60004, (0, (true, false))))
