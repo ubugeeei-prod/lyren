@@ -118,14 +118,68 @@ let repeated_access :=
     observe (dir, tool, append_bytes (over, idl), 1, reason)
   )
 
+let manifest_tool :=
+  | (dir compiler lower entry name : bytes) -> (
+    let unit := append_bytes (dir, "manifest-tool.lr");
+    let manifest := implementation "idl_manifest.lr";
+    let _ := join (alloc 4096, unit, manifest, "", implementation entry);
+    build_selector dir compiler lower unit name
+  )
+
+// The unused helper needs a setter, getter and operation. Keep all three
+// signatures through checking, then require the same live names and B0
+// as the program that never declared the helper.
+let unused_helper :=
+  | (dir compiler lower : bytes) -> (
+    let tool := manifest_tool dir compiler lower "idl_client.lr" "client";
+    let buf := alloc 4096;
+    let idl := fixture "search.webidl";
+    let signatures := append_bytes (dir, "signatures.lr");
+    let _ := run (dir, append_bytes (dir, "probe"), idl, signatures, false, 0);
+    let draft := append_bytes (dir, "unused-probe.lr");
+    let helper := fixture "unused.lr";
+    let client := fixture "search_app.lr";
+    let _ := join (buf, draft, signatures, helper, client);
+    let reach := append_bytes (dir, "reach");
+    let names := append_bytes (dir, "unused.names");
+    let _ := run (dir, reach, draft, names, false, 0);
+    let _ := expect (reach, names, search_names 0);
+    let request := append_bytes (dir, "unused.input");
+    let _ := join (buf, request, names, "", idl);
+    let bindings := append_bytes (dir, "unused-bindings.lr");
+    let _ := run (dir, tool, request, bindings, false, 0);
+    let unit := append_bytes (dir, "unused-client.lr");
+    let _ := join (buf, unit, bindings, helper, client);
+    let final := append_bytes (dir, "final.names");
+    let _ := run (dir, reach, unit, final, false, 0);
+    let _ := identical (names, final);
+    let baseline := append_bytes (dir, "search-unit.lr");
+    let original := append_bytes (dir, "baseline.b0");
+    let _ := run (dir, compiler, baseline, original, false, 0);
+    let image := append_bytes (dir, "unused.b0");
+    let _ := run (dir, compiler, unit, image, false, 0);
+    let _ := identical (original, image);
+    // A stale manifest omits the query getter. The final check must
+    // catch the live probe before any program can be emitted.
+    let node := "dom_node_get_text_content\ndom_node_set_text_content\n";
+    let _ := save (names, append_bytes (node, "dom_html_element_set_hidden\n"));
+    let _ := join (buf, request, names, "", idl);
+    let _ := run (dir, tool, request, bindings, false, 0);
+    let _ := join (buf, unit, bindings, helper, client);
+    let _ := run (dir, reach, unit, final, false, 0);
+    let _ := expect (reach, final, search_names 0);
+    let difference := checked (compare_files (names, final), final);
+    require (0 < difference, "Stale selection went undetected")
+  )
+
 let project_live :=
   | (dir compiler lower : bytes) : u32 -> (
-    let entry := implementation "idl_live.lr";
-    let tool := build_selector dir compiler lower entry "live";
+    let tool := manifest_tool dir compiler lower "idl_live.lr" "live";
     let _ := build_probe dir compiler lower;
     let _ := project_client dir tool "search_app.lr" "search.webidl" "search.lr";
     let _ := project_client dir tool "lab_app.lr" "lab.webidl" "lab.lr";
     let _ := project_client dir tool "operations_app.lr" "ui.webidl" "operations.lr";
+    let _ := unused_helper dir compiler lower;
     let _ := reject_manifest dir tool;
     repeated_access dir tool
   )
