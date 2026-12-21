@@ -57,3 +57,64 @@ fn hand_translated_digit_probe() {
         assert_eq!(output, [u8::from(expected)], "input {input:?}");
     }
 }
+
+#[cfg(test)]
+mod decimal_probe {
+    use super::{image, machine};
+    use image::Op;
+
+    fn compile(source: &[u8]) -> Vec<u8> {
+        let seed = image::decode(include_bytes!("../c0/decimal.b0")).unwrap();
+        let mut out = Vec::new();
+        machine::execute(&seed, 10000, &mut [0], source, &mut out).unwrap();
+        out
+    }
+
+    #[test]
+    fn hand_listing_matches_image() {
+        let code = image::decode(include_bytes!("../c0/decimal.b0")).unwrap();
+        let listing = code
+            .iter()
+            .map(|op| format!("{op:?}").replace('(', " ").replace(')', ""))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert_eq!(listing, include_str!("../c0/decimal.b0.txt").trim_end());
+    }
+
+    #[test]
+    fn emitted_image_runs() {
+        for n in (0..=255u32).chain([256, 65535, 65536, 16777216, 429496729, 4294967290, u32::MAX])
+        {
+            let compiled = compile(n.to_string().as_bytes());
+            let code = image::decode(&compiled).unwrap();
+            assert_eq!(code, [Op::Const(n), Op::Halt]);
+            assert_eq!(
+                machine::execute(&code, 2, &mut [], &[][..], Vec::new()),
+                Ok(vec![n])
+            );
+        }
+        assert_eq!(compile(b"000042"), compile(b"42"));
+    }
+
+    #[test]
+    fn malformed_or_overflowing_inputs_emit_nothing() {
+        for input in [
+            "",
+            "-1",
+            " 1",
+            "1\n",
+            "12a",
+            "4294967296",
+            "4294967299",
+            "4294967300",
+            "99999999999",
+        ] {
+            assert!(compile(input.as_bytes()).is_empty(), "{input:?}");
+        }
+        for byte in 0..=255u8 {
+            if !byte.is_ascii_digit() {
+                assert!(compile(&[b'9', byte]).is_empty());
+            }
+        }
+    }
+}
