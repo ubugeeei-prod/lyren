@@ -131,9 +131,10 @@ each planned source file separated by LF. Use only files from the member
 directories. The workspace test supplies these from a fixed source set.
 Use the workspace CLI below for library linkage and file access.
 
-Run the [B0 unit tests](../../tests/bootstrap/b0/) with the filter `workspace::build_from_config`
-to rebuild the checked-in compiler, run the dev formatter and check the
-release formatter ELF header from the root and member configurations.
+The [native workspace replay](../../tests/compiler/workspace/build.lr)
+rebuilds the checked-in compiler from the root and member configurations.
+It executes the dev and release formatters and compares their output and
+entire ELF files.
 
 ## Tasks
 
