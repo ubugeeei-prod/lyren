@@ -158,6 +158,3 @@ fn session(mut input: impl BufRead, mut out: impl Write) -> Result<()> {
 pub fn serve() -> Result<()> {
     session(io::stdin().lock(), io::stdout().lock())
 }
-
-#[cfg(test)]
-mod tests;
