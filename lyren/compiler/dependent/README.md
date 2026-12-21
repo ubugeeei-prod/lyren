@@ -35,8 +35,9 @@ in this order. Each file shares the same arena.
 
 Append [main.lr](main.lr) for the standalone checker. For
 [specialization](specialize.md), append `specialize.lr` and `specialize_main.lr`.
-The [editor](../../lsp/README.md) assembles `common.lr`, the grammar scan
-in [dialect.lr](dialect.lr), `response.lr`, the checker and `render.lr`.
+The [editor](../../lsp/README.md) router selects the grammar with
+[dialect.lr](dialect.lr). The renderer uses `common.lr`, `response.lr`,
+the checker and `render.lr`.
 Its overload test uses `common.lr`, `dialect.lr`, the checker and
 `overload_tests.lr`.
 

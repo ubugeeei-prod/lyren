@@ -10,14 +10,14 @@ default session needs only the seven fixed sibling executables below.
 
 The [native workspace builder](../../../.x/workspace.lr) stages the host
 and its seven filters. Each row goes through C0 and the native file filter
-lowerer. All paths in this table are relative to `lyren/`. The shared
-reply prefix consists of `lsp/common.lr`, `compiler/dependent/dialect.lr`
-and `lsp/response.lr` in that order.
+lowerer. All paths in this table are relative to `lyren/`. Both editor
+filters start with `lsp/common.lr` and `lsp/response.lr`. For the router
+only, insert `compiler/dependent/dialect.lr` between those files.
 
 | Executable | Concatenation order |
 | --- | --- |
-| `lsp_server` | reply prefix, `lsp/json.lr`, `lsp/tool_reply.lr`, `lsp/server.lr` |
-| `lsp_render` | reply prefix, [checker sources][checker], `lsp/render.lr` |
+| `lsp_server` | router prefix, `lsp/json.lr`, `lsp/tool_reply.lr`, `lsp/server.lr` |
+| `lsp_render` | shared prefix, [checker sources][checker], `lsp/render.lr` |
 | `check` | [C0 sources](../../bootstrap/c0/core/), `compiler/check_entry.lr` |
 | `types` | [C0 sources](../../bootstrap/c0/core/), `compiler/types.lr` |
 | `config` | `cli/manifest.lr`, `cli/config.lr`, `cli/config_entry.lr` |
