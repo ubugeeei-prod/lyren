@@ -5,12 +5,29 @@ let path_state := (
   | blocked_path
 )
 
+// The host reads a NUL-terminated name during open. Discovery can reuse
+// one window across thousands of calls without retaining absolute paths
+// in the arena. Use a fresh buffer for one-off or unusually long names.
+let path_bytes :=
+  | (path : u32, window : bytes) -> (
+    // Reading the length leaves the cursor at the start of the payload.
+    let n := length path;
+    match n < (size window) with
+      | false -> buffer path
+      | true  -> (
+        let _ := read_all (data_fd 0, window, 0, n);
+        let _ := put (window, n, 0);
+        window
+      )
+  )
+
 // Probe each prefix before extending it. O_NOFOLLOW rejects even dangling
 // links. O_NONBLOCK keeps a FIFO from blocking a path check. As with the
 // workspace itself, the tree must stay stable until the caller opens it.
 let path_status :=
-  | (path : u32) : path_state -> (
-    let fd := host_open (133120, 0, buffer path);
+  | (path : u32) : path_state -> path_status (buffer path)
+  | (path : bytes) : path_state -> (
+    let fd := host_open (133120, 0, path);
     match fd with
       | 4294967294             -> absent_path
       | _ when fd < 2147483648 -> (
@@ -27,7 +44,7 @@ let component_end :=
     | _  -> component_end (b, i + 1)
 
 let resolve_parts :=
-  | (dir : u32, rel : u32, b : bytes, i : u32) : u32 -> (
+  | (dir : u32, rel : u32, b : bytes, i : u32, window : bytes) : u32 -> (
     let end := component_end (b, i);
     let part := slice (rel, i, end);
     let path := match true with
@@ -36,7 +53,7 @@ let resolve_parts :=
       | _ when is (part, "..") -> 0
       | _ -> (
         let child := cat (dir, literal "/", part);
-        match path_status child with
+        match path_status (path_bytes (child, window)) with
           | blocked_path -> 0
           | absent_path  -> child
           | present_path -> child
@@ -45,23 +62,29 @@ let resolve_parts :=
       | _ when path == 0           -> 0
       | _ when end == (length rel) -> path
       | _ when (get (b, end)) == 0 -> 0
-      | _ -> resolve_parts (path, rel, b, end + 1)
+      | _ -> resolve_parts (path, rel, b, end + 1, window)
   )
 
 // Zero means a rejected path. Optional caches treat rejection as a miss.
-let relative_path :=
-  | (dir : u32, rel : u32) -> (
+let resolve_path :=
+  | (dir : u32, rel : u32, window : bytes) : u32 -> (
     let b := buffer rel;
     match get (b, 0) with
       | 0  -> 0
       | 47 -> 0
-      | _  -> resolve_parts (dir, rel, b, 0)
+      | _  -> resolve_parts (dir, rel, b, 0, window)
   )
 
-let join :=
-  | (dir : u32, rel : u32) -> (
-    let path := relative_path (dir, rel);
+let relative_path :=
+  | (dir : u32, rel : u32) -> resolve_path (dir, rel, alloc 0)
+
+let workspace_path :=
+  | (dir : u32, rel : u32, window : bytes) : u32 -> (
+    let path := resolve_path (dir, rel, window);
     match path with
       | 0 -> fail "Expected a relative workspace path without symlinks.\n"
       | _ -> path
   )
+
+let join :=
+  | (dir : u32, rel : u32) -> workspace_path (dir, rel, alloc 0)
