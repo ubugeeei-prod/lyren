@@ -47,6 +47,7 @@ The second command repeats the checks in a different working directory with a di
 
 - [English specification](spec/README.md) · [Design decisions](spec/decisions.md) · [Rule concordance](spec/rules.md) · [Open questions](spec/open.md)
 - [Architecture and implementation plan](docs/design.md)
+- [Performance and verification goals](docs/performance.md) · Mac baseline and Blacksmith reports
 - [Language design book, Japanese edition, draft 0.15](docs/book/language-design.pdf) · [Interactive HTML](docs/book/language-design.html) — download the HTML and open it locally.
 - [Bootstrap plan](lyren/bootstrap/) · [Compiler boundaries](lyren/compiler/) · [Test protocol](tests/)
 - [Coverage and resources](https://github.com/ubugeeei-prod/lyren/actions/workflows/resources.yml) · [How to interpret coverage](.x/coverage.md) · [Native measurements](.x/bench/README.md) · [Scale probes](.x/bench/scale.md)
