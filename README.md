@@ -58,9 +58,17 @@ The executable runs without `lr`. Linux emits a standalone static ELF. On macOS 
 
 The [native replay](tests/compiler/native/) starts with the fixed Linux lowerer. For the remaining unit and prototype checks, use rustc with std, Node.js 24, and standard Unix utilities. No third-party packages are required.
 
-```sh
+Build the native driver on Linux x86-64 in a trusted checkout with Bash.
+
+```bash
 work=$(mktemp -d)
-rustc --edition=2021 -O --cfg lr_resources lyren/cli/lr.rs -o "$work/probes"
+n=lyren/compiler/backends/native c=lyren/bootstrap/c0/core seed=lyren/bootstrap/b0/mlir/linux0.static
+"$seed" < "$c/compiler.b0" > "$work/c0" && chmod 700 "$work/c0"
+cat "$c/compiler.lr" "$n/process_entry.lr" | "$work/c0" | "$seed" > "$work/bind"
+cat "$n"/{linux_x64,linux_process}.lr | "$work/c0" | "$seed" > "$work/link"
+chmod 700 "$work/bind" "$work/link"
+cat "$n"/{process,host_process,report_process}.lr .x/{native_host,resources}.lr | "$work/bind" | "$work/link" > "$work/probes"
+chmod 700 "$work/probes"
 "$work/probes" check
 "$work/probes" replay
 ```

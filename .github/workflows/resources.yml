@@ -5,29 +5,28 @@ on:
   schedule:
     - cron: '17 18 * * *'
   workflow_dispatch:
-
-permissions:
-  contents: read
-
+permissions: {contents: read}
 jobs:
   report:
     runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 30
-    defaults:
-      run:
-        shell: bash
-    env:
-      LC_ALL: C
+    defaults: {run: {shell: bash}}
+    env: {LC_ALL: C}
     steps:
       - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - name: Build the embedded Lyren report driver
+        with: {persist-credentials: false}
+      - name: Build the native Lyren report driver
         id: driver
         run: |
           mkdir reports
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
-          rustc --edition=2021 -O --cfg lr_resources lyren/cli/lr.rs -o "$RUNNER_TEMP/probes"
+          work="$RUNNER_TEMP" n=lyren/compiler/backends/native c=lyren/bootstrap/c0/core seed=lyren/bootstrap/b0/mlir/linux0.static
+          "$seed" < "$c/compiler.b0" > "$work/c0" && chmod 700 "$work/c0"
+          cat "$c/compiler.lr" "$n/process_entry.lr" | "$work/c0" | "$seed" > "$work/bind"
+          cat "$n"/{linux_x64,linux_process}.lr | "$work/c0" | "$seed" > "$work/link"
+          chmod 700 "$work/bind" "$work/link"
+          cat "$n"/{process,host_process,report_process}.lr .x/{native_host,resources}.lr | "$work/bind" | "$work/link" > "$work/probes"
+          chmod 700 "$work/probes"
           if ! test -x /usr/bin/time || ! command -v jq || ! command -v hyperfine; then
             sudo apt-get update
             sudo apt-get install -y time jq hyperfine
@@ -36,7 +35,6 @@ jobs:
       - name: Pack fresh Lyren images
         id: pack
         run: probes pack "$RUNNER_TEMP"
-
       - name: Verify rules, fixtures and reference models
         id: verify
         if: "!cancelled() && steps.driver.outcome == 'success'"

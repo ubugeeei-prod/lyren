@@ -18,9 +18,8 @@ Run from the workspace root on Linux x86-64 with GNU time, Hyperfine
 temporary directory without spaces for the Hyperfine command.
 
 ```
-work=$(mktemp -d)
+# Build "$work/probes" as in README.md (Run the checks).
 mkdir -p reports
-rustc --edition=2021 --cfg lr_resources -O lyren/cli/lr.rs -o "$work/probes"
 "$work/probes" native "$work"
 ```
 

@@ -314,8 +314,8 @@ let linux_dup : u32 -> u32 =
 // Scan backwards from the last NUL. Push a null pointer, then each
 // string start, including empty arguments. execve(argv[0], argv, NULL).
 // Restore the initial stack on error so argc and argv remain usable.
-let linux_exec : u32 -> u32 =
-  | _ -> (
+let linux_exec : bool -> u32 =
+  | inherit -> (
     let strings = linux_string 2;
     let save = elf_three (73, 137, 225);
     let end = elf_two (106, 0);
@@ -326,13 +326,24 @@ let linux_exec : u32 -> u32 =
     let next = (elf_two (255, 201)) + (elf_two (235, 239));
     let path = elf_one 87;
     let vector = elf_three (72, 137, 230);
-    let env = elf_two (49, 210);
+    // r9 still holds the initial rsp. envp follows argc, argv and NULL.
+    let env = match inherit with
+      | false -> elf_two (49, 210)
+      | true -> (
+        let argc = elf_three (73, 139, 17);
+        let base = elf_three (73, 141, 84);
+        argc + (base + (elf_two (209, 16)))
+      );
     let call = (elf_immediate (184, 59)) + (elf_two (15, 5));
-    let restore = elf_three (76, 137, 204);
+    // Only the report child uses inherited envp. If exec fails, trap in
+    // that child. LRP2 keeps its recoverable errno and initial stack.
+    let failure = match inherit with
+      | true  -> elf_fail 0
+      | false -> (elf_three (76, 137, 204)) + (linux_result 2);
     let head = strings + (save + end);
     let loop = ((first + nul) + skip) + (push + next);
     let args = (path + vector) + env;
-    ((head + loop) + args) + ((call + restore) + (linux_result 2))
+    ((head + loop) + args) + (call + failure)
   )
 
 // wait4(pid, &status, 0, NULL). Preserve the trap register across the
@@ -373,6 +384,45 @@ let linux_monotonic : u32 -> u32 =
     (input + clock) + ((secs + nanos) + advance)
   )
 
+// LRP4 scratch files close across exec. Keep the seek domain below 2 GiB
+// so the signed result and every byte offset fit in one S0 word.
+let linux_memfd : u32 -> u32 =
+  | _ -> (
+    let path = linux_string 2;
+    let flags = elf_immediate (190, 1);
+    let call = linux_syscall 319;
+    (path + flags) + (call + (linux_result 2))
+  )
+
+let linux_seek : u32 -> u32 =
+  | _ -> (
+    let check = elf_require 3;
+    let fd = elf_three (139, 123, 244);
+    let position = elf_three (139, 115, 248);
+    let whence = elf_three (139, 83, 252);
+    let call = linux_syscall 8;
+    let cmp = (elf_two (72, 61)) + (elf_word 2147483647);
+    let fits = elf_guard 126;
+    let args = (check + fd) + (position + whence);
+    args + ((call + cmp) + (fits + (linux_result 3)))
+  )
+
+// Reserve one checked arena slice in r14d/r15d. A zero-length argument
+// retrieves it. These registers are otherwise used only by LRP1 file I/O.
+let linux_scratch : u32 -> u32 =
+  | _ -> (
+    let check = elf_require 2;
+    let valid = linux_literal 0;
+    let test = elf_two (133, 201);
+    let empty = elf_two (116, 8);
+    let base = (elf_three (68, 139, 115)) + (elf_one 248);
+    let length = (elf_three (68, 139, 123)) + (elf_one 252);
+    let out = (elf_three (68, 137, 115)) + (elf_one 248);
+    let size_out = (elf_three (68, 137, 123)) + (elf_one 252);
+    let input = (check + valid) + (test + empty);
+    input + ((base + length) + (out + size_out))
+  )
+
 // One block for the fallthrough trap, then two blocks per routine.
 // Slots 0..4 implement process.lr, 5 and 6 replace stream operations,
 // slot 7 is the I/O error path, and 8..17 implement host_process.lr.
@@ -405,9 +455,13 @@ let linux_routines : (u32, u32, u32) -> u32 =
         | 13 -> linux_pipe 0
         | 14 -> ((elf_require 1) + (linux_syscall 57)) + (elf_replace 0)
         | 15 -> linux_dup 0
-        | 16 -> linux_exec 0
+        | 16 -> linux_exec false
         | 17 -> linux_wait 0
-        | _ -> linux_monotonic 0;
+        | 18 -> linux_monotonic 0
+        | 19 -> linux_memfd 0
+        | 20 -> linux_seek 0
+        | 21 -> linux_scratch 0
+        | _ -> linux_exec true;
       let ret = elf_control (15, 0, 0);
       let padding = elf_pad (code + ret, 128);
       linux_routines (slot + 1, failure, end)
@@ -471,10 +525,12 @@ let main : u32 -> u32 =
   | _ -> (
     let tag = linux_table (alloc 4, 0);
     // LRP1 has five little-endian indices. LRP2 adds ten. LRP3 adds one.
+    // LRP4 adds four private report imports.
     let table = match tag with
       | 827347532 -> alloc 20
       | 844124748 -> alloc 60
       | 860901964 -> alloc 64
+      | 877679180 -> alloc 80
       | _ -> (let bad = write 256; alloc 0);
     let indices = linux_table (table, 0);
     let image = alloc 327684;
