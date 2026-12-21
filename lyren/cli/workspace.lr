@@ -513,77 +513,100 @@ let lint_source : (u32, u32, u32) -> u32 =
       | _ -> (let shown = diagnostic (path, data, report); 1)
   )
 
-let member_dir : (bytes, u32, u32) -> u32 =
-  | (b, i, id) -> (
-    let first := (stop (b, i)) + 1;
-    let found := match column_is (b, i, "member") with
-      | true  -> same (column (b, first), id)
-      | false -> false;
-    match found with
-      | true  -> column (b, (stop (b, first)) + 1)
-      | false -> member_dir (b, (line_end (b, i)) + 1, id)
-  )
-
-// Only a fully clean task publishes keys. Always reopen every source,
-// including manifests, and check the bytes passed to the linter itself.
-// Direct lint commands remain independent of the workspace cache.
-let lint_workspace : (u32, u32, bool) -> u32 =
-  | (dir, graph, task) -> (
-    let stamp = literal (bytes ".work/lint.key");
-    let old = match task with
-      | true -> cache_file (dir, stamp, 0)
-      | false -> 0;
-    let image = tool (bytes "lint");
-    let keys = lint_graph (buffer graph, 0, dir, 0, 0, image, old, 0);
-    match task with
-      | false -> 0
-      | true -> match same (old, keys) with
-        | true -> 0
-        | false -> cache_file (dir, stamp, keys)
-  )
-
-let lint_hit : (u32, u32, u32) -> bool =
-  | (old, start, key) -> (
-    let end = start + (length key);
-    match (length old) < end with
-      | true -> false
-      | false -> same (slice (old, start, end), key)
-  )
-
-let lint_graph : (bytes, u32, u32, u32, u32, u32, u32, u32) -> u32 =
-  | (b, i, dir, base, errors, image, old, keys) -> match get (b, i) with
-    | 0 -> (let valid = lint_status errors; keys)
-    | _ -> (
-      let tag = column (b, i);
-      let first = (stop (b, i)) + 1;
-      let next = (line_end (b, i)) + 1;
-      let here = match is (tag, bytes "package") with
-        | true -> join (dir, member_dir (b, 0, column (b, first)))
-        | false -> base;
-      let path = match true with
-        | _ when is (tag, bytes "workspace") -> config_path dir
-        | _ when is (tag, bytes "package") -> config_path here
-        | _ when is (tag, bytes "binary") -> target_path (b, first, here)
-        | _ when is (tag, bytes "suite") -> target_path (b, first, here)
-        | _ when is (tag, bytes "library") -> target_path (b, first, here)
-        | _ -> 0;
-      match path with
-        | 0 -> lint_graph (b, next, dir, here, errors, image, old, keys)
-        | _ -> (
-          let data = file path;
-          let key = cache_key (image, path, data);
-          let count = match lint_hit (old, length keys, key) with
-            | true -> errors
-            | false -> errors + (lint_source (image, path, data));
-          let updated = append (keys, key);
-          lint_graph (b, next, dir, here, count, image, old, updated)
-        )
+// workspace_graph appends each checked package in member order. Walk
+// the declarations once, advancing this cursor for each package header.
+let next_member :=
+  | (b : bytes, i : u32) : (u32, u32) -> match column_is (b, i, "member") with
+    | false -> next_member (b, (line_end (b, i)) + 1)
+    | true  -> (
+      let id := (stop (b, i)) + 1;
+      let path := column (b, (stop (b, id)) + 1);
+      (path, (line_end (b, i)) + 1)
     )
 
-let target_path : (bytes, u32, u32) -> u32 =
-  | (b, first, dir) -> (
-    let start = (stop (b, first)) + 1;
-    join (dir, column (b, start))
+// Only a fully clean task publishes keys. Reopen every input even on a
+// hit. A direct lint command neither reads nor stages cache entries.
+let lint_workspace :=
+  | (dir : u32, graph : u32, task : bool) : u32 -> (
+    let stamp := literal ".work/lint.key";
+    let (old, fd) := match task with
+      | false -> (0, 0)
+      | true  -> (
+        let prev := cache_file (dir, stamp, 0);
+        (prev, io_result (host_memfd "lint\x00"))
+      );
+    let image := tool "lint";
+    let _ := lint_graph (buffer graph) 0 0 dir 0 0 image old fd (alloc 4096);
+    match task with
+      | false -> 0
+      | true  -> (
+        let keys := read_fd fd;
+        match same (old, keys) with
+          | true  -> 0
+          | false -> cache_file (dir, stamp, keys)
+      )
+  )
+
+let lint_hit :=
+  | (old start key : u32) -> (
+    let n := length key;
+    match (length old) < (start + n) with
+      | true  -> false
+      | false -> equal_data ((old + 4) + start, key + 4, n)
+  )
+
+let lint_input :=
+  | (path image old fd : u32) (window : bytes) -> (
+    let input := path_bytes (path, window);
+    let data := read_fd (io_result (host_open (0, 0, input)));
+    match fd with
+      | 0 -> lint_source (image, path, data)
+      | _ -> (
+        let key := cache_key (image, path, data);
+        let hit := lint_hit old (extent fd) key;
+        let _ := emit_data (fd, key);
+        match hit with
+          | true  -> 0
+          | false -> lint_source (image, path, data)
+      )
+  )
+
+let lint_graph :=
+  | (b : bytes) (i member dir base errors image old fd : u32) (window : bytes) : u32 ->
+    match get (b, i) with
+      | 0 -> lint_status errors
+      | _ -> (
+        let tag := column (b, i);
+        let (here, cursor) := match is (tag, "package") with
+          | false -> (base, member)
+          | true  -> (
+            let (rel, after) := next_member (b, member);
+            (workspace_path (dir, rel, window), after)
+          );
+        let path := lint_path b i tag dir here window;
+        let count := match path with
+          | 0 -> errors
+          | _ -> errors + (lint_input path image old fd window);
+        let next := (line_end (b, i)) + 1;
+        lint_graph b next cursor dir here count image old fd window
+      )
+
+let lint_path :=
+  | (b : bytes) (i tag dir base : u32) (window : bytes) : u32 -> match true with
+    | _ when is (tag, "workspace") ->
+      workspace_path (dir, literal ".config.lr", window)
+    | _ when is (tag, "package")   ->
+      workspace_path (base, literal ".config.lr", window)
+    | _ when is (tag, "binary")    -> target_path b i base window
+    | _ when is (tag, "suite")     -> target_path b i base window
+    | _ when is (tag, "library")   -> target_path b i base window
+    | _ -> 0
+
+let target_path :=
+  | (b : bytes) (i dir : u32) (window : bytes) : u32 -> (
+    let first := (stop (b, i)) + 1;
+    let start := (stop (b, first)) + 1;
+    workspace_path (dir, column (b, start), window)
   )
 
 // API-aware plans carry a path and tab-separated metadata per target.
