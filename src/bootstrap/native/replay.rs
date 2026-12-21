@@ -1,0 +1,215 @@
+//! Linux integration checks. This host harness is never linked into generated programs.
+use std::{
+    env, fs,
+    io::Write,
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+    process::{Command, Output, Stdio},
+};
+
+struct Workspace(PathBuf);
+
+impl Workspace {
+    fn new(name: &str) -> Self {
+        let dir = env::temp_dir().join(format!("lyren {name} {}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        Self(dir)
+    }
+
+    fn executable(&self, name: &str, bytes: &[u8]) -> PathBuf {
+        let exe = self.0.join(name);
+        fs::write(&exe, bytes).unwrap();
+        fs::set_permissions(&exe, fs::Permissions::from_mode(0o700)).unwrap();
+        exe
+    }
+
+    fn interpret(&self, image: &[u8], input: &[u8]) -> Output {
+        let file = self.0.join("run.b0");
+        fs::write(&file, image).unwrap();
+        let exe = env::current_exe().unwrap().with_file_name("b0");
+        run(Command::new(exe).arg(&file).arg("5000000000"), input)
+    }
+}
+
+impl Drop for Workspace {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.0).unwrap();
+    }
+}
+
+fn run(command: &mut Command, input: &[u8]) -> Output {
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(input).unwrap();
+    child.wait_with_output().unwrap()
+}
+
+fn success(out: Output) -> Vec<u8> {
+    assert!(
+        out.status.success(),
+        "{:?}: {}",
+        out.status,
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.stderr.is_empty());
+    out.stdout
+}
+
+fn inspect(path: &Path) {
+    let headers = success(
+        Command::new("readelf")
+            .args(["-lW", "-dW"])
+            .arg(path)
+            .output()
+            .unwrap(),
+    );
+    let text = String::from_utf8(headers).unwrap();
+    for unwanted in ["INTERP", "DYNAMIC", "NEEDED", "RWE"] {
+        assert!(!text.contains(unwanted), "{text}");
+    }
+    assert_eq!(text.matches("LOAD").count(), 2);
+    assert!(text.contains("GNU_STACK"));
+}
+
+const COMPILER: &[u8] = include_bytes!("../c0/core/compiler.b0");
+const BACKEND: &[u8] = include_bytes!("linux_x64.lr");
+
+fn image(ops: &[(u8, u32)]) -> Vec<u8> {
+    let mut code = b"LB0\x01".to_vec();
+    for &(op, arg) in ops {
+        code.push(op);
+        code.extend(arg.to_le_bytes());
+    }
+    code
+}
+
+fn compare(
+    ws: &Workspace,
+    backend: &[u8],
+    program: &[u8],
+    input: &[u8],
+    status: i32,
+    expected: &[u8],
+) {
+    let reference = ws.interpret(program, input);
+    assert_eq!(reference.status.code(), Some(status));
+    assert_eq!(reference.stdout, expected);
+    let object = success(ws.interpret(backend, program));
+    let exe = ws.executable("program", &object);
+    inspect(&exe);
+    let actual = run(&mut Command::new(exe), input);
+    assert_eq!(
+        actual.status.code(),
+        reference.status.code(),
+        "source: {:?}",
+        &program[..program.len().min(40)]
+    );
+    assert_eq!(actual.stdout, reference.stdout);
+    assert!(actual.stderr.is_empty());
+}
+
+#[test]
+fn examples() {
+    let ws = Workspace::new("examples");
+    let backend = success(ws.interpret(COMPILER, BACKEND));
+    for (src, out) in [
+        (&include_bytes!("../c0/core/tree.lr")[..], &b"A"[..]),
+        (include_bytes!("../s0/examples.lr"), b"A"),
+        (include_bytes!("../c0/core/example.lr"), b"A\n"),
+    ] {
+        let program = success(ws.interpret(COMPILER, src));
+        compare(&ws, &backend, &program, b"", 0, out);
+    }
+}
+
+#[test]
+fn operations() {
+    let ws = Workspace::new("operations");
+    let backend = success(ws.interpret(COMPILER, BACKEND));
+    for (op, x, y, out) in [
+        (5, u32::MAX, 2, 1),
+        (6, 10, 7, 3),
+        (7, 1 << 31, 2, 0),
+        (8, 200, 9, 22),
+        (9, 200, 9, 2),
+        (10, 255, 255, 1),
+        (11, u32::MAX, 1, 0),
+        (11, 0, 1, 1),
+    ] {
+        compare(
+            &ws,
+            &backend,
+            &image(&[(1, x), (1, y), (op, 0), (19, 0), (0, 0)]),
+            b"",
+            0,
+            &[out],
+        );
+    }
+    compare(
+        &ws,
+        &backend,
+        &image(&[
+            (18, 0),
+            (19, 0),
+            (18, 0),
+            (19, 0),
+            (18, 0),
+            (1, u32::MAX),
+            (10, 0),
+            (19, 0),
+            (0, 0),
+        ]),
+        &[0, 255],
+        0,
+        &[0, 255, 1],
+    );
+    compare(
+        &ws,
+        &backend,
+        &image(&[
+            (1, 1048575),
+            (3, 0),
+            (1, 42),
+            (17, 0),
+            (16, 0),
+            (19, 0),
+            (0, 0),
+        ]),
+        b"",
+        0,
+        &[42],
+    );
+}
+
+#[test]
+fn traps() {
+    let ws = Workspace::new("traps");
+    let backend = success(ws.interpret(COMPILER, BACKEND));
+    for ops in [
+        &[(2, 0)][..],
+        &[(15, 0)],
+        &[(1, 256), (19, 0)],
+        &[(1, 1048576), (16, 0)],
+        &[(1, 3), (1, 0), (8, 0)],
+        &[(1, 3), (1, 0), (9, 0)],
+        &[(1, 0), (1, 256), (17, 0)],
+        &[(1, u32::MAX), (1, 0), (17, 0)],
+        &[(14, 0)],
+        &[(1, 1), (12, 0)],
+        &[(1, 1)],
+    ] {
+        compare(&ws, &backend, &image(ops), b"", 1, b"");
+    }
+    compare(
+        &ws,
+        &backend,
+        &image(&[(1, 65), (19, 0), (2, 0)]),
+        b"",
+        1,
+        b"A",
+    );
+}
