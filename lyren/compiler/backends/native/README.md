@@ -16,8 +16,8 @@ The ELF has three program headers. The first maps the file read/execute at
 non-executable. No interpreter, dynamic loader, runtime library, libc, CRT
 or host linker is needed by the output.
 
-Each instruction receives 64 bytes. Targets are absolute indices mapped
-to 0x400140 + 64 * index, including forward calls. The entry sets up the
+The ordinary lowerer reserves 64 bytes per instruction. It maps each
+index to 0x400140 + 64 * index, including forward calls. The entry sets up the
 stack cursors, trap destination and a fixed budget of five billion source
 instructions. Exit 0 means Halt. Invalid execution exits 1. Native
 executables have a fixed budget and do not print trap names. The budget
@@ -74,6 +74,20 @@ The executable is independent of a particular checkout path. Repeated builds
 are identical to the separate B0 compiler and lowering steps. Run only
 programs from trusted sources and check the exit status before using output.
 
+## Compact Linux process images
+
+The [process linker](linux_process.lr) and the file filters below share
+a layout pass. It assigns each instruction 16, 32, 48 or 64 bytes and
+records its address before emission. Branches, calls and return addresses
+use this table. A fused operation skips to the end of its span while
+retaining every interior entry point. The layout needs five bytes per
+record and one final address.
+
+The process linker validates every original branch before redirecting
+imports and byte I/O. Only those redirects may target the host routines
+after the image. Returning past the final record reaches a trap, even
+when the code ends partway through a block.
+
 ## File filters on Linux x86-64
 
 [filter_entry.lr](filter_entry.lr) is an opt-in entry point for tools that
@@ -84,11 +98,8 @@ per byte. Use that lowerer when another process observes read progress,
 shares a file offset or needs output before providing more input.
 
 The filter reserves two 4096-byte pages on the machine stack. Its I/O
-helpers take 448 bytes. A layout pass assigns each instruction 16, 32,
-48 or 64 bytes and records its address before emission. Branches, calls,
-returns and I/O continuations use those addresses. A fused operation
-skips to the end of its span while retaining every interior entry point.
-The layout needs five bytes per record and one final address.
+helpers take 448 bytes. Each I/O continuation points to the next
+instruction in the compact layout.
 
 A read refills the first page when empty.
 Writes drain the other page when full and on either normal or trapping

@@ -60,8 +60,8 @@ let reject :=
     let _ := emit_data (fd, input);
     let _ := position_fd (fd, 0);
     let code := capture_fd (exe, fd, 0);
-    let _ := ensure (code == 1, "Expected archive rejection.\n");
-    let _ := ensure ((length (stream 2)) == 0, "Unexpected archive stderr.\n");
+    let _ := ensure (code == 1, "Expected invalid input to be rejected.\n");
+    let _ := ensure ((length (stream 2)) == 0, "Unexpected stderr on rejection.\n");
     let output := stream 1;
     match silent with
       | false -> 0
@@ -127,6 +127,57 @@ let seed_image :=
     ensure (same (actual, image), "C0 image changed during packing.\n")
   )
 
+// Build LRP1 directly. Jump over five Const 0 imports at PCs 1..5.
+// These probes do not depend on the compiler choosing a particular layout.
+let instruction :=
+  | (op : u32, operand : u32) -> (
+    let record := alloc 5;
+    let _ := put (record, 0, op);
+    let _ := store_word (record, 1, operand);
+    literal record
+  )
+
+let process_prefix :=
+  | (_ : u32) -> (
+    let table := alloc 20;
+    let _ := store_word (table, 0, 1);
+    let _ := store_word (table, 4, 2);
+    let _ := store_word (table, 8, 3);
+    let _ := store_word (table, 12, 4);
+    let _ := store_word (table, 16, 5);
+    let header := cat (literal "LRP1", literal table, literal "LB0\x01");
+    let zero := instruction (1, 0);
+    let pair := append (zero, zero);
+    let stubs := cat (pair, pair, zero);
+    cat (header, instruction (12, 6), stubs)
+  )
+
+let compact_process :=
+  | (work : u32) -> (
+    let link := under (work, "link");
+    let prefix := process_prefix 0;
+    // PCs 6..8 select stdout and branch to a return underflow on zero.
+    let select := cat (instruction (1, 1), instruction (14, 4), instruction (13, 14));
+    // PCs 9..11 call PC 12, write its result and halt.
+    let caller := cat (instruction (14, 12), instruction (19, 0), instruction (0, 0));
+    let callee := cat (instruction (1, 65), instruction (15, 0), instruction (15, 0));
+    let body := cat (select, caller, callee);
+    let elf := run_filter (link, append (prefix, body));
+    // Seven blocks of code, one trap block and eight two-block helpers.
+    let _ := ensure ((length elf) == (323 + (24 * 64)), "Unexpected process layout.\n");
+    let exe := under (work, "compact-call");
+    let _ := save_mode (exe, elf, 448);
+    let _ := ensure (is (must_run (exe, 0, 0), "A"), "Wrong process return.\n");
+    // PC 8 calls PC 7. Returning past the last record must hit the trap.
+    let last := cat (instruction (12, 8), instruction (15, 0), instruction (14, 7));
+    let trap := run_filter (link, append (prefix, last));
+    let _ := save_mode (exe, trap, 448);
+    let _ := ensure ((capture_in (exe, 0, 0)) == 1, "Expected fallthrough trap.\n");
+    let _ := ensure ((length (stream 1)) == 0, "Trap printed output.\n");
+    // An invalid original jump may never reach the linker-generated suffix.
+    reject (link, append (prefix, instruction (12, 7)), true)
+  )
+
 let main :=
   | (_ : u32) -> (
     let _ := initialize_driver 0;
@@ -143,6 +194,7 @@ let main :=
     let _ := invalid_images pack;
     let _ := invalid_archives expand;
     let _ := seed_image (pack, expand);
+    let _ := compact_process (arg 2);
     let _ := package_tests (arg 2) tools pack expand;
     out (literal "Native tool archive payloads passed.\n")
   )

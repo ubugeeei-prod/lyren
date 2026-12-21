@@ -443,3 +443,45 @@ let elf_lower : (bytes, u32, u32, u32) -> u32 =
     let (ops, cur, old) = elf_patterns 0;
     elf_blocks (b, origin, i, count, ops, cur, old)
   )
+
+// Reserve whole 16-byte units including the fuel check. elf_pad rejects
+// any instruction that grows beyond its assigned space.
+let elf_width :=
+  | (0 : u32)  -> 16
+  | (1 : u32)  -> 32
+  | (2 : u32)  -> 32
+  | (4 : u32)  -> 32
+  | (12 : u32) -> 16
+  | (15 : u32) -> 32
+  | (17 : u32) -> 64
+  | (18 : u32) -> 32
+  | (19 : u32) -> 32
+  | (_ : u32)  -> 48
+
+// Preserve every entry, including branches into a fused sequence. The
+// final address also covers a return or fallthrough just past the image.
+// Even 65536 full blocks end below 16 MiB. The fourth byte stays zero.
+let elf_layout :=
+  | (image : bytes, spans : bytes, addresses : bytes, ops : bytes,
+     cur : bytes, old : bytes, i : u32, addr : u32) : u32 -> (
+    let j := i * 4;
+    let _ := put (addresses, j, addr % 256);
+    let _ := put (addresses, j + 1, (addr / 256) % 256);
+    let _ := put (addresses, j + 2, addr / 65536);
+    match i == (size spans) with
+      | true -> addr
+      | false -> (
+        let p := elf_record i;
+        let op := get (image, p);
+        let left := (size spans) - i;
+        let span := elf_span (image, p, op, left, ops, cur, old);
+        let _ := put (spans, i, span);
+        let stride := match span with
+          | 1 -> elf_width op
+          | _ -> 64;
+        elf_layout (image, spans, addresses, ops, cur, old, i + 1, addr + stride)
+      )
+  )
+
+let elf_address :=
+  | (addresses : bytes, i : u32) -> elf_read_word (addresses, i * 4)

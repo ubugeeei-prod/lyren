@@ -115,48 +115,6 @@ let filter_flush : u32 -> u32 =
       | _  -> write 256
   )
 
-// Reserve whole 16-byte units including the fuel check. elf_pad rejects
-// any instruction that grows beyond its assigned space.
-let filter_width :=
-  | (0 : u32)  -> 16
-  | (1 : u32)  -> 32
-  | (2 : u32)  -> 32
-  | (4 : u32)  -> 32
-  | (12 : u32) -> 16
-  | (15 : u32) -> 32
-  | (17 : u32) -> 64
-  | (18 : u32) -> 32
-  | (19 : u32) -> 32
-  | (_ : u32)  -> 48
-
-// Preserve every entry, including branches into a fused sequence. The
-// final address also covers a return or fallthrough just past the image.
-// Even 65536 full blocks end below 16 MiB. The fourth byte stays zero.
-let filter_layout :=
-  | (image : bytes, spans : bytes, addresses : bytes, ops : bytes,
-     cur : bytes, old : bytes, i : u32, addr : u32) : u32 -> (
-    let j := i * 4;
-    let _ := put (addresses, j, addr % 256);
-    let _ := put (addresses, j + 1, (addr / 256) % 256);
-    let _ := put (addresses, j + 2, addr / 65536);
-    match i == (size spans) with
-      | true -> addr
-      | false -> (
-        let p := elf_record i;
-        let op := get (image, p);
-        let left := (size spans) - i;
-        let span := elf_span (image, p, op, left, ops, cur, old);
-        let _ := put (spans, i, span);
-        let width := match span with
-          | 1 -> filter_width op
-          | _ -> 64;
-        filter_layout (image, spans, addresses, ops, cur, old, i + 1, addr + width)
-      )
-  )
-
-let filter_address :=
-  | (addresses : bytes, i : u32) -> elf_read_word (addresses, i * 4)
-
 // R9 resumes at the next compact block without using a B0 call slot.
 let filter_io :=
   | (next : u32, slot : u32) -> (
@@ -169,7 +127,7 @@ let filter_instruction :=
     match op with
       | 18 -> filter_io (next, count + 2)
       | 19 -> filter_io (next, count + 4)
-      | _ when (op - 12) < 3 -> elf_control (op, filter_address (addresses, arg), next)
+      | _ when (op - 12) < 3 -> elf_control (op, elf_address (addresses, arg), next)
       | _ -> elf_instruction (op, arg, 0)
 
 let filter_blocks :=
@@ -178,8 +136,8 @@ let filter_blocks :=
       | true -> elf_fail 0
       | false -> (
         let p := elf_record i;
-        let start := filter_address (addresses, i);
-        let next := filter_address (addresses, i + 1);
+        let start := elf_address (addresses, i);
+        let next := elf_address (addresses, i + 1);
         let span := get (spans, i);
         let fuel := elf_tick span;
         let used := match span with
@@ -188,7 +146,7 @@ let filter_blocks :=
             filter_instruction (get (image, p), arg, addresses, next, count)
           )
           | _ -> (
-            let end := filter_address (addresses, i + span);
+            let end := elf_address (addresses, i + span);
             elf_slot (image, p, span, fuel, end - start)
           );
         let _ := elf_pad (fuel + used, next - start);
@@ -201,7 +159,7 @@ let lower_filter :=
     let addresses := alloc ((records + 1) * 4);
     let (ops, cur, old) := elf_patterns 0;
     let base := elf_block 0;
-    let end := filter_layout (image, spans, addresses, ops, cur, old, 0, base);
+    let end := elf_layout (image, spans, addresses, ops, cur, old, 0, base);
     let count := ((end - base) + 63) / 64;
     let _ := elf_header (count + 7);
     let _ := filter_start count;
