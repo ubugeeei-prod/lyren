@@ -226,21 +226,21 @@ let elf_binary : u32 -> u32 =
   )
 
 let elf_control : (u32, u32, u32) -> u32 =
-  | (op, arg, i) -> match op with
-    | 12 -> elf_jump (elf_block arg)
+  | (op, target, resume_at) -> match op with
+    | 12 -> elf_jump target
     | 13 -> (
       let check = elf_require 1;
       let load = elf_top 0;
       let drop = elf_pop 0;
       let test = elf_two (133, 192);
       let skip_jump = elf_two (117, 7);
-      ((check + load) + (drop + test)) + (skip_jump + (elf_jump (elf_block arg)))
+      ((check + load) + (drop + test)) + (skip_jump + (elf_jump target))
     )
     | 14 -> (
       let check = elf_stack_check (253, 17858560, 114);
-      let save_return = (elf_three (199, 69, 0)) + (elf_word (elf_block (i + 1)));
+      let save_return = (elf_three (199, 69, 0)) + (elf_word resume_at);
       let advance = elf_three (131, 197, 4);
-      ((check + save_return) + advance) + (elf_jump (elf_block arg))
+      ((check + save_return) + advance) + (elf_jump target)
     )
     | _ -> (
       let check = elf_stack_check (253, 17842180, 115);
@@ -313,7 +313,7 @@ let elf_instruction : (u32, u32, u32) -> u32 =
     | 0 -> elf_jump 4194576
     | _ when op < 5 -> elf_stack_op (op, arg)
     | _ when op < 12 -> elf_binary op
-    | _ when op < 16 -> elf_control (op, arg, i)
+    | _ when op < 16 -> elf_control (op, elf_block arg, elf_block (i + 1))
     | _ when op < 18 -> elf_memory op
     | 18 -> elf_input 0
     | _ -> elf_output 0
@@ -362,8 +362,8 @@ let elf_depth : u32 -> u32 =
     (offset + cmp) + (elf_guard 118)
   )
 
-let elf_slot : (bytes, u32, u32, u32) -> u32 =
-  | (b, p, span, fuel) -> (
+let elf_slot : (bytes, u32, u32, u32, u32) -> u32 =
+  | (b, p, span, fuel, distance) -> (
     let check = match span with
       | 61 -> elf_stack_check (251, 17842160, 118)
       | 18 -> (elf_require 1) + (elf_stack_check (251, 17842160, 118))
@@ -409,23 +409,12 @@ let elf_slot : (bytes, u32, u32, u32) -> u32 =
       );
     let used = ((check + base) + (addr + index)) + access;
     let next = (fuel + used) + 5;
-    used + (elf_immediate (233, (span * 64) - next))
-  )
-
-// Only private file filters opt in. R9 holds the continuation, so an
-// I/O instruction consumes neither a B0 call slot nor additional fuel.
-let elf_filter_io : (u32, u32, u32) -> u32 =
-  | (op, i, count) -> (
-    let resume = (elf_one 65) + (elf_immediate (185, elf_block (i + 1)));
-    let slot = match op with
-      | 18 -> count + 2
-      | _  -> count + 4;
-    resume + (elf_jump (elf_block slot))
+    used + (elf_immediate (233, distance - next))
   )
 
 // No I/O in spans. Charge full fuel and keep every interior entry.
-let elf_blocks : (bytes, u32, u32, u32, bytes, bytes, bytes, bool) -> u32 =
-  | (b, origin, i, count, ops, cur, old, buffered) -> match i == count with
+let elf_blocks : (bytes, u32, u32, u32, bytes, bytes, bytes) -> u32 =
+  | (b, origin, i, count, ops, cur, old) -> match i == count with
     | true -> elf_fail 0
     | false -> (
       let p = origin + (elf_record i);
@@ -433,25 +422,24 @@ let elf_blocks : (bytes, u32, u32, u32, bytes, bytes, bytes, bool) -> u32 =
       let span = elf_span (b, p, op, count - i, ops, cur, old);
       let fuel = elf_tick span;
       let code = match span with
-        | 1 when buffered -> match op with
-          | 18 -> elf_filter_io (op, i, count)
-          | 19 -> elf_filter_io (op, i, count)
-          | _  -> elf_instruction (op, elf_read_word (b, p + 1), i)
         | 1 -> elf_instruction (op, elf_read_word (b, p + 1), i)
-        | _ -> elf_slot (b, p, span, fuel);
+        | _ -> elf_slot (b, p, span, fuel, span * 64);
       let padding = elf_pad (fuel + code, 64);
-      elf_blocks (b, origin, i + 1, count, ops, cur, old, buffered)
+      elf_blocks (b, origin, i + 1, count, ops, cur, old)
     )
 
-let elf_lower_mode : (bytes, u32, u32, u32, bool) -> u32 =
-  | (b, origin, i, count, buffered) -> (
+let elf_patterns :=
+  | (_ : u32) -> (
     // Opcode table and exact patterns, allocated once per image.
     // Dup Swap Add Mul Quotient Remainder Load Write-memory.
     let ops = bytes "...DSA.MQR......LW..";
     let cur = bytes "D1L0LbMASbRWbQ D1L0LbMA1ASbRWbQ D1L0LbMA2ASbRWbQ 1L0LbMA3ASW 0LbMAD2ADLS1ALbMAwMSDLS1ALbMAA";
     let old = bytes "D0LbM1L4MA?ASbRWbQ 0bM0LbM1L4MA3ALAbM0LbM1L4MA2ALAbM0LbM1L4MA1ALAbM0LbM1L4MA0ALA";
-    elf_blocks (b, origin, i, count, ops, cur, old, buffered)
+    (ops, cur, old)
   )
 
 let elf_lower : (bytes, u32, u32, u32) -> u32 =
-  | (b, origin, i, count) -> elf_lower_mode (b, origin, i, count, false)
+  | (b, origin, i, count) -> (
+    let (ops, cur, old) = elf_patterns 0;
+    elf_blocks (b, origin, i, count, ops, cur, old)
+  )
