@@ -1,3 +1,4 @@
+// lint: width=88
 // Byte protocol shared by the two LSP stages. Lengths are little-endian.
 let require : bool -> u32 =
   | ok -> match ok with
@@ -193,10 +194,12 @@ let dialect_word :=
     )
 
 // The same base-37 spelling as the dependent lexer. Check lengths too.
-// 1 name, 2 number, 3 type, 4 level, 5 forall, 6 let, 7 :=.
+// 1 name, 2 literal, 3 type, 4 level, 5 forall, 6 let, 7 :=.
 let dialect_key :=
   | (n : u32, h : u32) : u32 -> match n with
     | 3 when h == 67286 -> 6
+    | 4 when h == 2912645 -> 2
+    | 5 when h == 80656712 -> 2
     | 4 when h == 2922043 -> 3
     | 5 when h == 92117469 -> 4
     | 6 when h == 3010816145 -> 5
@@ -253,27 +256,42 @@ let grouped_names :=
     let (k, next) := dialect_token (b, i, end);
     match k with
       | 58 -> true
+      | 2  -> false
       | _ when (k - 1) < 5 -> grouped_names (b, next, end)
       | _ -> false
   )
 
-// S0 permits a single typed clause right after an assignment. A later
-// typed binder (or an anonymous typed lambda) needs the shared checker.
-// Ordinary match patterns, including constructor payloads, lack the colon.
-let typed_bar :=
-  | (b : bytes, prev : u32, i : u32, end : u32) : bool -> match prev with
-    | 7 -> false
-    | 61 -> false
-    | _ -> (
-      let (k, next) := dialect_token (b, i, end);
-      match k with
-        | 40 -> grouped_names (b, next, end)
-        | _ -> false
+// A second typed row may also be S0. Keep it pending until we know
+// whether this unit has literal patterns, products or imperative code.
+// Row state is 0 before a second typed bar, 1 pending and 2 S0.
+// Explicit universe and quantifier markers still take precedence.
+let clause_kind :=
+  | (b : bytes) (i end prev k state : u32) -> match k with
+    | 34 -> 2
+    | 37 -> 2
+    | 42 -> 2
+    | 43 -> 2
+    | 44 -> 2
+    | 47 -> 2
+    | 59 -> 2
+    | 60 -> 2
+    | 62 when prev == 45 -> state
+    | _ when prev == 45 -> 2
+    | 124 when state < 2 -> (
+      let (head_kind, next) := dialect_token (b, i, end);
+      match head_kind with
+        | 40 when grouped_names (b, next, end) -> match prev with
+          | 7  -> state
+          | 61 -> state
+          | _  -> 1
+        | _ -> 2
     )
+    | _ -> state
 
 let dialect_scan :=
-  | (b : bytes, i : u32, end : u32, prev : u32, types : u32, levels : u32, pis : u32) : bool -> (
+  | (b : bytes) (i end prev types levels pis previous_rows : u32) : bool -> (
     let (k, next) := dialect_token (b, i, end);
+    let rows := clause_kind b next end prev k previous_rows;
     let uses := type_status (types, prev, k);
     let binding := match prev with
       | 6 -> true
@@ -283,18 +301,18 @@ let dialect_scan :=
       | 0 -> match true with
         | _ when uses == 1 -> true
         | _ when levels == 1 -> true
-        | _ -> pis == 1
-      | 124 when typed_bar (b, prev, next, end) -> true
-      | 3 when prev == 58 -> dialect_scan (b, next, end, 8, uses, levels, pis)
-      | 3 when binding -> dialect_scan (b, next, end, k, 2, levels, pis)
-      | 4 when binding -> dialect_scan (b, next, end, k, uses, 2, pis)
-      | 5 when binding -> dialect_scan (b, next, end, k, uses, levels, 2)
-      | 4 when prev == 58 -> dialect_scan (b, next, end, k, uses, seen levels, pis)
-      | 40 when prev == 5 -> dialect_scan (b, next, end, k, uses, levels, seen pis)
+        | _ when pis == 1 -> true
+        | _ -> rows == 1
+      | 3 when prev == 58 -> dialect_scan b next end 8 uses levels pis rows
+      | 3 when binding -> dialect_scan b next end k 2 levels pis rows
+      | 4 when binding -> dialect_scan b next end k uses 2 pis rows
+      | 5 when binding -> dialect_scan b next end k uses levels 2 rows
+      | 4 when prev == 58 -> dialect_scan b next end k uses (seen levels) pis rows
+      | 40 when prev == 5 -> dialect_scan b next end k uses levels (seen pis) rows
       | _ when prev == 8 -> match rank_start k with
         | true -> true
-        | false -> dialect_scan (b, next, end, k, uses, levels, pis)
-      | _ -> dialect_scan (b, next, end, k, uses, levels, pis)
+        | false -> dialect_scan b next end k uses levels pis rows
+      | _ -> dialect_scan b next end k uses levels pis rows
   )
 
 let seen :=
@@ -310,23 +328,97 @@ let rank_start :=
     | _ -> false
 
 let dependent_source :=
-  | (b : bytes, start : u32, end : u32) : bool -> dialect_scan (b, start, end, 0, 0, 0, 0)
+  | (b : bytes, start : u32, end : u32) ->
+    dialect_scan b start end 0 0 0 0 0
+
+let hint_part :=
+  | (dst : bytes, src : bytes, start : u32, i : u32) : u32 ->
+    match i == (size src) with
+      | true  -> start + i
+      | false -> (
+        let _ := put (dst, start + i, get (src, i));
+        hint_part (dst, src, start, i + 1)
+      )
+
+let join_hint :=
+  | (a : bytes, b : bytes) -> (
+    let text := alloc ((size a) + (size b));
+    let next := hint_part (text, a, 0, 0);
+    let _ := hint_part (text, b, next, 0);
+    text
+  )
 
 let dependent_advice :=
-  | (n : u32) : (bytes, bytes) -> match n with
-    | 30 -> (bytes "Invalid token", bytes "Check the source bytes and decimal literals.")
-    | 31 -> (bytes "Expected a dependent declaration or expression", bytes "Use let id := | (a : type 0) (x : a) -> x.")
-    | 32 -> (bytes "Unknown name", bytes "Check the spelling and declare the name before using it.")
-    | 33 -> (bytes "Duplicate name", bytes "Give each binder in this group a unique name.")
-    | 34 -> (bytes "Invalid universe level", bytes "Use a level literal or a declared level parameter before the ordinary inputs.")
-    | 35 -> (bytes "Expected a type", bytes "Use a term whose type is a universe, for example u32 or type 0.")
-    | 36 -> (bytes "Too many arguments", bytes "Check which inputs remain after partial application.")
-    | 37 -> (bytes "Argument type mismatch.", bytes "Check the argument against the domain after substituting earlier inputs.")
-    | 38 -> (bytes "Declared result mismatch.", bytes "Check the body against its result type. The universe of type u is type (u + 1).")
-    | 39 -> (bytes "Dependent checker capacity exceeded", bytes "Reduce nesting or input size. This is a checker limit.")
-    | 40 -> (bytes "Overlapping variable clauses", bytes "Keep one clause per input. Aliases and different result types cannot distinguish clauses.")
-    | 41 -> (bytes "Inputs are not statically disjoint", bytes "Use u32 and bool at the first differing input. A type parameter cannot be a fallback.")
-    | 42 -> (bytes "Unresolved overload", bytes "Supply the distinguishing input or annotate the function, for example bool -> u32.")
-    | 43 -> (bytes "No matching overload", bytes "Provide a statically known u32 or bool input. A result annotation cannot select a clause.")
-    | 44 -> (bytes "Different clause arities", bytes "Declare the same number of inputs in each clause.")
-    | _ -> (bytes "Dependent check failed", bytes "Check this declaration.")
+  | 30 -> (
+    "Invalid token",
+    "Check the source bytes and decimal literals."
+  )
+  | 31 -> (
+    "Expected a dependent declaration or expression",
+    "Use let id := | (a : type 0) (x : a) -> x."
+  )
+  | 32 -> (
+    "Unknown name",
+    "Check the spelling and declare the name before using it."
+  )
+  | 33 -> (
+    "Duplicate name",
+    "Give each binder in this group a unique name."
+  )
+  | 34 -> (
+    "Invalid universe level",
+    "Use a level literal or a declared level parameter before the ordinary inputs."
+  )
+  | 35 -> (
+    "Expected a type",
+    "Use a term whose type is a universe, for example u32 or type 0."
+  )
+  | 36 -> (
+    "Too many arguments",
+    "Check which inputs remain after partial application."
+  )
+  | 37 -> (
+    "Argument type mismatch.",
+    "Check the argument against the domain after substituting earlier inputs."
+  )
+  | 38 -> (
+    "Declared result mismatch.",
+    "Check the body against its result type. The universe of type u is type (u + 1)."
+  )
+  | 39 -> (
+    "Dependent checker capacity exceeded",
+    "Reduce nesting or input size. This is a checker limit."
+  )
+  | 40 -> (
+    "Overlapping variable clauses",
+    join_hint (
+      "Keep one clause per input.",
+      " Aliases and different result types cannot distinguish clauses."
+    )
+  )
+  | 41 -> (
+    "Inputs are not statically disjoint",
+    join_hint (
+      "Use u32 and bool at the first differing input.",
+      " A type parameter cannot be a fallback."
+    )
+  )
+  | 42 -> (
+    "Unresolved overload",
+    "Supply the distinguishing input or annotate the function, for example bool -> u32."
+  )
+  | 43 -> (
+    "No matching overload",
+    join_hint (
+      "Provide a statically known u32 or bool input.",
+      " A result annotation cannot select a clause."
+    )
+  )
+  | 44 -> (
+    "Different clause arities",
+    "Declare the same number of inputs in each clause."
+  )
+  | _  -> (
+    "Dependent check failed",
+    "Check this declaration."
+  )
