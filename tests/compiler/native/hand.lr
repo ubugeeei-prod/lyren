@@ -1,0 +1,198 @@
+// Decode the hand listing independently of the packer's word format.
+let mnemonic : u32 -> bytes =
+  | op -> match op with
+    | 0 -> bytes "Halt"
+    | 1 -> bytes "Const"
+    | 2 -> bytes "Drop"
+    | 3 -> bytes "Dup"
+    | 4 -> bytes "Swap"
+    | 5 -> bytes "Add"
+    | 6 -> bytes "Sub"
+    | 7 -> bytes "Mul"
+    | 8 -> bytes "Div"
+    | 9 -> bytes "Rem"
+    | 10 -> bytes "Eq"
+    | 11 -> bytes "Lt"
+    | 12 -> bytes "Jump"
+    | 13 -> bytes "Zero"
+    | 14 -> bytes "Call"
+    | 15 -> bytes "Return"
+    | 16 -> bytes "Load"
+    | 17 -> bytes "Store"
+    | 18 -> bytes "Read"
+    | 19 -> bytes "Write"
+    | _ -> bytes "invalid"
+
+let instruction : (u32, u32) -> bytes =
+  | (op, value) -> (
+    let name = mnemonic op;
+    match true with
+      | _ when op == 1 -> append_bytes (name, append_bytes (bytes " ", digits value))
+      | _ when (op - 12) < 3 ->
+        append_bytes (name, append_bytes (bytes " ", digits value))
+      | _ when value == 0 -> name
+      | _ -> bytes "reserved operand"
+  )
+
+let listing : (bytes, u32, u32, bytes, u32) -> u32 =
+  | (image, size_in, i, text, at) -> match i == size_in with
+    | true -> at
+    | false -> (
+      let op = get (image, i);
+      let line = instruction (op, word (image, i + 1));
+      let end = copy_into (text, at, line, 0);
+      let lf = put (text, end, 10);
+      listing (image, size_in, i + 5, text, end + 1)
+    )
+
+let hand_listing : bytes -> u32 =
+  | path -> (
+    let image = alloc 512;
+    let n = checked (read_file (path, image), path);
+    let text = alloc 1024;
+    let length = listing (image, n, 4, text, 0);
+    let source = bytes "tests/bootstrap/c0/decimal.b0.txt";
+    let expected = alloc 1024;
+    let m = checked (read_file (source, expected), source);
+    let count = require (length == m, source);
+    require (equal_prefix (text, expected, m), source)
+  )
+
+// Check exactly what is observable before the invalid Write traps.
+let invalid_pair : u32 -> (bytes, bytes) =
+  | i -> match i with
+    | 0 -> (bytes "\n", bytes "LB0\x01")
+    | 1 -> (bytes "0", bytes "LB0\x01")
+    | 2 -> (bytes "0\n", bytes "LB0\x01\x00")
+    | 3 -> (bytes "0\n0", bytes "LB0\x01\x00")
+    | 4 -> (bytes "256\n0\n", bytes "LB0\x01")
+    | 5 -> (bytes "1\n4294967296\n", bytes "LB0\x01\x01")
+    | 6 -> (bytes "1\n-1\n", bytes "LB0\x01\x01")
+    | 7 -> (bytes "1\n+1\n", bytes "LB0\x01\x01")
+    | _ -> (bytes "1\n1\r\n", bytes "LB0\x01\x01")
+
+let reject_pairs : (bytes, bytes, u32) -> u32 =
+  | (dir, pack, i) -> match i with
+    | 9 -> 0
+    | _ -> (
+      let (input, prefix) = invalid_pair i;
+      let result = observe (dir, pack, input, 1, prefix);
+      reject_pairs (dir, pack, i + 1)
+    )
+
+let repack : (bytes, bytes, bytes, bytes) -> u32 =
+  | (dir, pack, name, path) -> (
+    let base = append_bytes (bytes "tests/bootstrap/c0/", name);
+    let input = append_bytes (base, bytes ".words");
+    let result = run (dir, pack, input, path, false, 0);
+    identical (append_bytes (base, bytes ".b0"), path)
+  )
+
+let hand_images : bytes -> u32 =
+  | dir -> (
+    let lower = append_bytes (dir, bytes "lower3");
+    let original = bytes "tests/bootstrap/c0/pack.b0";
+    let pack = append_bytes (dir, bytes "pack");
+    let image = append_bytes (dir, bytes "packed.b0");
+    let first = build (dir, lower, original, pack);
+    let same = repack (dir, pack, bytes "pack", image);
+    let rebuilt = build (dir, lower, image, pack);
+    let digit = repack (dir, pack, bytes "digit", image);
+    let probe = build (dir, lower, image, append_bytes (dir, bytes "digit"));
+    let decimal = repack (dir, pack, bytes "decimal", image);
+    let verified = hand_listing image;
+    let compiler = build (dir, lower, image, append_bytes (dir, bytes "decimal"));
+    let limit = bytes "LB0\x01\x01\xff\xff\xff\xff";
+    let maximum = observe (dir, pack, bytes "1\n4294967295\n", 0, limit);
+    reject_pairs (dir, pack, 0)
+  )
+
+let bad_number : u32 -> bytes =
+  | i -> match i with
+    | 0 -> alloc 0
+    | 1 -> bytes "-1"
+    | 2 -> bytes " 1"
+    | 3 -> bytes "1\n"
+    | 4 -> bytes "12a"
+    | 5 -> bytes "4294967296"
+    | 6 -> bytes "4294967299"
+    | 7 -> bytes "4294967300"
+    | _ -> bytes "99999999999"
+
+let reject_numbers : (bytes, bytes, u32) -> u32 =
+  | (dir, decimal, i) -> match i with
+    | 9 -> 0
+    | _ -> (
+      let rejected = observe (dir, decimal, bad_number i, 0, alloc 0);
+      reject_numbers (dir, decimal, i + 1)
+    )
+
+// Verify Const n, Halt first. Replace Halt with a comparison so a native
+// process can expose all 32 bits of the otherwise private operand stack.
+let observe_number : (bytes, bytes, u32, bytes) -> u32 =
+  | (dir, decimal, n, input) -> (
+    let expected = blank_image 14;
+    let constant = record (expected, 0, 1, n);
+    let checked_image = observe (dir, decimal, input, 0, expected);
+    let image = blank_image 29;
+    let path = append_bytes (dir, bytes "stdout");
+    let length = checked (read_file (path, image), path);
+    let same = require (length == 14, path);
+    let value = record (image, 1, 1, n);
+    let eq = record (image, 2, 10, 0);
+    let output = record (image, 3, 19, 0);
+    let saved = save (path, image);
+    let lower = append_bytes (dir, bytes "lower3");
+    let exe = append_bytes (dir, bytes "number-test");
+    let built = run (dir, lower, path, exe, true, 0);
+    observe (dir, exe, alloc 0, 0, bytes "\x01")
+  )
+
+let boundary : u32 -> u32 =
+  | i -> match i with
+    | 0 -> 256
+    | 1 -> 65535
+    | 2 -> 65536
+    | 3 -> 16777216
+    | 4 -> 429496729
+    | 5 -> 4294967290
+    | _ -> 4294967295
+
+let decimal_limits : (bytes, bytes, u32) -> u32 =
+  | (dir, decimal, i) -> match i with
+    | 7 -> observe_number (dir, decimal, 42, bytes "000042")
+    | _ -> (
+      let n = boundary i;
+      let valid = observe_number (dir, decimal, n, digits n);
+      decimal_limits (dir, decimal, i + 1)
+    )
+
+let byte_cases : (bytes, bytes, bytes, u32, u32) -> u32 =
+  | (dir, digit, decimal, i, end) -> match i == end with
+    | true -> 0
+    | false -> (
+      let input = alloc 1;
+      let saved = put (input, 0, i);
+      let expected = match (i - 48) < 10 with
+        | true -> bytes "\x01"
+        | false -> bytes "\x00";
+      let classified = observe (dir, digit, input, 0, expected);
+      let valid = observe_number (dir, decimal, i, digits i);
+      let invalid = match (i - 48) < 10 with
+        | true -> 0
+        | false -> observe (dir, decimal, append_bytes (bytes "9", input), 0, alloc 0);
+      byte_cases (dir, digit, decimal, i + 1, end)
+    )
+
+let hand_batch : (bytes, u32) -> u32 =
+  | (dir, batch) -> (
+    let digit = append_bytes (dir, bytes "digit");
+    let decimal = append_bytes (dir, bytes "decimal");
+    match batch with
+      | 8 -> (
+        let eof = observe (dir, digit, alloc 0, 0, bytes "\x00");
+        let invalid = reject_numbers (dir, decimal, 0);
+        decimal_limits (dir, decimal, 0)
+      )
+      | _ -> byte_cases (dir, digit, decimal, batch * 32, (batch + 1) * 32)
+  )
