@@ -49,7 +49,7 @@ The two spellings of a no-result operation produce identical bindings.
 
 For a client that only writes a label, replace the final `idl.lr` with
 [idl_select.lr](idl_select.lr) and the
-[client's selection](../../../tests/compiler/web/idl/select.lr).
+[client's selection](text_bindings.lr).
 Compile it and feed it the same Web IDL. Selection is explicit.
 The generator does not analyze the application's call graph.
 
