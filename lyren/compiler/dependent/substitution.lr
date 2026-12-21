@@ -19,6 +19,36 @@ let apply :=
     | 12 -> instance (b, head, arg)
     | _  -> node (b, 10, 0, head, arg, 0)
 
+// On semantic applications from apply, the position word holds the result
+// and the third field holds the environment that produced it. Parsed nodes
+// keep their source positions. Each new substitution, binder or root gets
+// a fresh nonzero environment, so it cannot reuse another scope's answer.
+let cached_application :=
+  | (b : bytes, term : u32, env : u32) : u32 -> match (third (b, term)) == env with
+    | true  -> load32 (b, term + 4)
+    | false -> 0
+
+let save_application :=
+  | (b : bytes, term : u32, env : u32, result : u32) : u32 -> match result with
+    | 0 -> 0
+    | _ -> (
+      let _ := store32 (b, term + 4, result);
+      let _ := store32 (b, term + 16, env);
+      result
+    )
+
+let subst_application :=
+  | (b : bytes, env : u32, term : u32) : u32 -> (
+    let cached := cached_application (b, term, env);
+    match cached with
+      | 0 -> (
+        let head := subst (b, env, first (b, term));
+        let arg := subst (b, env, second (b, term));
+        save_application (b, term, env, apply (b, head, arg))
+      )
+      | _ -> cached
+  )
+
 let parameter :=
   | (b : bytes, key : u32, domain : u32) : u32 -> match load32 (b, domain) with
     | 4 -> level (b, key, 0)
@@ -51,11 +81,7 @@ let subst :=
           | _ -> value
       )
       | 3  -> universe (b, subst (b, env, first (b, term)))
-      | 10 -> apply (
-        b,
-        subst (b, env, first (b, term)),
-        subst (b, env, second (b, term))
-      )
+      | 10 -> subst_application (b, env, term)
       | 11 -> rebind (b, env, term)
       | 12 -> rebind (b, env, term)
       | 15 -> match first (b, term) with

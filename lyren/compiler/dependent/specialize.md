@@ -1,11 +1,13 @@
 # Specializing a checked unit to S0
 
-Build the [standalone target](../.config.lr) with `lr build //compiler:specialize --profile release`.
+Build the [standalone target](../.config.lr) with
+`lr build //compiler:specialize --profile release`.
 
 [The standalone entry](specialize_main.lr) reads a [dependent unit](README.md)
 on stdin and writes a complete S0 program on stdout. Its root must be named
 `main` and have type `u32 -> u32` after conversion. An alias or a partial
-application works. For example, [partial.lr](../../../tests/dependent/specialize/partial.lr)
+application works. For example,
+[partial.lr](../../../tests/dependent/specialize/partial.lr)
 specializes the level and type of an identity function and leaves the input open.
 
 ```lr
@@ -25,15 +27,34 @@ application and functions that compute types.
 
 Only runtime work reachable from that value enters the output. Levels,
 types and statically known higher-order calls disappear during normalization.
-There is no runtime dictionary, closure or generic dispatch. The checker
-can still spend time and arena space normalizing dead definitions or
-repeated instantiations. The sharing described below applies to the
-remaining computations within one unit.
+There is no runtime dictionary, closure or generic dispatch.
+
+## Sharing during checking
+
+Substituting into `combine x x` can make both arguments point to the
+same application. Repeating that pattern nine times gives 512 paths to
+one leaf. Walking every path on the next substitution used to copy the
+whole tree, even in a definition that never reaches `main`.
+
+[The checker](substitution.lr) now remembers one result on each semantic
+application. The key is the address of the substitution environment.
+Opening a binder allocates a fresh environment, so two uses of a partial
+application can capture different values even when their names match.
+On a miss the checker substitutes the head, then the argument, then
+applies the head. It still checks each source argument in order, including
+arguments the function ignores.
+
+The two cache words belong to the semantic node created by `apply`.
+Parsed applications keep their source offsets. Lowering uses the fresh
+root parameter list as its key and can reuse the same two words. Both
+kinds of key are nonzero and unique within the arena. A later walk can
+replace an earlier answer. Separate instantiations still check independently.
 
 ## Executing on real inputs
 
 S0 calls `main` with zero and ignores the result. To test a function at
-other inputs, use [function_entry.lr](../../../tests/dependent/specialize/function_entry.lr).
+other inputs, use
+[function_entry.lr](../../../tests/dependent/specialize/function_entry.lr).
 It selects `run_specializer true` and emits a function named `specialized`.
 The scalar parameters stay in order. At least one is required. Parameters
 and the result can be `u32` or `bool`. A function parameter must take only
@@ -95,7 +116,8 @@ Use these commands for each name in the replay, starting with `stage`,
 name=stage
 compiler < "$work/$name.lr" > "$work/$name.b0"
 lower < "$work/$name.b0" > "$work/$name.o"
-/usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 -syslibroot "$sdk" -lSystem -o "$work/$name" "$work/$name.o"
+/usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
+    -syslibroot "$sdk" -lSystem -o "$work/$name" "$work/$name.o"
 ```
 
 Check the scalar entry and prepare three native programs.
@@ -135,15 +157,57 @@ It and the rejection suite succeed silently. Other function fixtures cover
 a returned prefix with a Boolean argument (`prefix.lr`), 32 nested calls
 (`deep.lr`) and repeated applications (`sharing.lr`).
 
+### Shared trees and binder scope
+
+Concatenate [tree.lr](../../../tests/dependent/specialize/tree.lr) with
+one suffix below. Feed that unit to `function`, append
+[tree_check.lr](../../../tests/dependent/specialize/tree_check.lr) to the
+generated S0 and build the result as above. Supply the indicated byte on
+stdin. Success is silent. The operation computes `3*x - y`, so equal
+children double and reversing unequal children changes the answer.
+The test checks a closed formula at every byte and at `4294967295`.
+
+| Suffix | Byte | Expected wrapping result | S0 locals |
+| --- | --- | --- | ---: |
+| `repeated.lr` | `r` | `2048*x` | 10 |
+| `distinct.lr` | `d` | `4608*x - 3072` | 32 |
+| `dead.lr` | `u` | `x` | 0 |
+| `large.lr` | `l` | `65536*x` | 15 |
+| `scope.lr` | `s` | `20*x - 84` | 2 |
+
+With `limit.lr` as the suffix, eight distinct trees need 64 locals.
+Expect `function` to exit 1 with only `E39@735` and a newline. The offset
+is the byte length of the concatenated unit. The rejection suite also
+checks error order, an ignored argument and two different indices of
+the same type family.
+
+The [native replay](../../../tests/compiler/evidence/replay.lr) joins each
+pair with one extra LF, so its limit case reports `E39@736`.
+
+On Darwin arm64, seven alternating launches per version gave these median
+times and peak RSS readings for the native function stage. Each launch
+read the concatenated unit and wrote S0 to a file. zsh measured wall time
+and RSS with `TIMEFMT='%*E %M'`. Output bytes matched in every pair.
+
+| Input | Wall ms | Peak RSS KiB | S0 bytes |
+| --- | ---: | ---: | ---: |
+| Repeated | 186 → 15 | 2064 → 1840 | 313 |
+| Distinct | 192 → 18 | 2064 → 1856 | 977 |
+| Dead | 109 → 14 | 1984 → 1840 | 46 |
+
+The large case previously exhausted the arena at byte 694. It now emits
+453 bytes. The fixed arena allocation remains 964,096 bytes.
+
 ## Limits and diagnostics
 
 The stage inherits the checker's source, depth and arena limits. It uses
-4 KiB for two bucket tables, allows at most 62 root parameters, 62 scalar
+2 KiB for one bucket table, allows at most 62 root parameters, 62 scalar
 inputs plus locals combined, and 2,048 visits when counting output terms.
 The entire program including any wrapper must fit C0's limits.
 
 The standalone entries report the first error as `E<code>@<byte offset>`
-and trap before emitting any S0. Existing [checker diagnostics](README.md#diagnostics-and-tests)
+and trap before emitting any S0. Existing
+[checker diagnostics](README.md#diagnostics-and-tests)
 pass through. E39 also covers output limits. E45 means missing `main` at
 end of input. E46 points to an unsupported entry signature. E47 indicates
 an unexpected residual term or unbound neutral. For an embedded caller,
