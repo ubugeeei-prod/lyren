@@ -15,6 +15,11 @@ blob counts once per tracked path. The filter includes every `.lr` (including
 and Zig. It excludes exactly `tests/bench/mix.{rs,go,zig}`. Paths stay raw
 and NUL-delimited. Neither checkout sizes nor Linguist affect the result.
 
+After saving the table, `probes verify` checks the Git index separately.
+It accepts an empty Rust file list or exactly `tests/bench/mix.rs`. This
+also catches empty files, nested copies and additional benchmark sources
+with the `.rs` extension.
+
 Shares use counted blob bytes, rounded independently to two decimal places.
 Empty files count toward files. Languages with zero bytes have no row.
 The filter expects Git headers of at most 128 bytes and a u32 source total.
