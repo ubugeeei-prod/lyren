@@ -60,71 +60,104 @@ let emit_header :=
     emit receiver
   )
 
+// A shared host dispatches on the Web IDL spelling. A direct host links
+// a distinct function per projected member, so no name crosses at runtime.
+let host_link := (
+  | shared_hooks
+  | direct_hooks
+)
+
+let direct_call :=
+  | (owner : u32) (action field params : bytes) -> (
+    let _ := surround "host_" (receiver_type owner) action;
+    let _ := emit field;
+    emit params
+  )
+
 let emit_lookup :=
-  | (owner : u32) (js field : bytes) -> (
+  | (link : host_link) (owner : u32) (js field : bytes) -> (
     let _ := emit_header owner "_" field;
     let _ := emit ", id : bytes) : dom_lookup -> (\n";
-    let _ := surround "    let result := js_lookup (handle, \"" js "\", id);\n";
+    let _ := emit "    let result := ";
+    let _ := match link with
+      | shared_hooks -> surround "js_lookup (handle, \"" js "\", id);\n"
+      | direct_hooks -> direct_call owner "_" field " (handle, id);\n";
     let _ := emit "    match result with\n";
     let _ := emit "      | 0 -> dom_missing\n";
     emit "      | _ -> dom_found (dom_element result)\n  )\n"
   )
 
 let emit_void :=
-  | (owner : u32) (js field : bytes) -> (
+  | (link : host_link) (owner : u32) (js field : bytes) -> (
     let _ := emit_header owner "_" field;
     let _ := emit ") : dom_void -> (\n";
-    let _ := surround "    let _ := js_call_void (handle, \"" js "\");\n";
+    let _ := emit "    let _ := ";
+    let _ := match link with
+      | shared_hooks -> surround "js_call_void (handle, \"" js "\");\n"
+      | direct_hooks -> direct_call owner "_" field " handle;\n";
     emit "    dom_done\n  )\n"
   )
 
 let emit_getter :=
-  | (owner : u32) (js field value suffix : bytes) -> (
+  | (link : host_link) (owner : u32) (js field value suffix : bytes) -> (
     let _ := emit_header owner "_get_" field;
     let _ := surround ") : " value " ->\n";
-    let _ := surround "    js_get_" suffix " (handle, ";
-    surround "\"" js "\")\n"
+    let _ := emit "    ";
+    match link with
+      | direct_hooks -> direct_call owner "_get_" field " handle\n"
+      | shared_hooks -> (
+        let _ := surround "js_get_" suffix " (handle, ";
+        surround "\"" js "\")\n"
+      )
   )
 
 let emit_setter :=
-  | (owner : u32) (js field value suffix : bytes) -> (
+  | (link : host_link) (owner : u32) (js field value suffix : bytes) -> (
     let _ := emit_header owner "_set_" field;
     let _ := surround ", value : " value ") : dom_void -> (\n";
-    let _ := surround "    let _ := js_set_" suffix " (handle, ";
-    let _ := surround "\"" js "\", value);\n";
+    let _ := emit "    let _ := ";
+    let _ := match link with
+      | direct_hooks -> direct_call owner "_set_" field " (handle, value);\n"
+      | shared_hooks -> (
+        let _ := surround "js_set_" suffix " (handle, ";
+        surround "\"" js "\", value);\n"
+      );
     emit "    dom_done\n  )\n"
   )
 
 let emit_member :=
-  | (owner member entry : u32) -> (
+  | (link : host_link) (owner member entry : u32) -> (
     let (js, field, _) := member_spec member;
     let (value, suffix) := attribute_binding (entry % readonly_flag);
     match binding_access entry with
       | operation -> match entry == lookup with
-        | true  -> emit_lookup owner js field
-        | false -> emit_void owner js field
-      | getter -> emit_getter owner js field value suffix
-      | setter -> emit_setter owner js field value suffix
+        | true  -> emit_lookup link owner js field
+        | false -> emit_void link owner js field
+      | getter -> emit_getter link owner js field value suffix
+      | setter -> emit_setter link owner js field value suffix
       | both   -> (
-        let _ := emit_getter owner js field value suffix;
-        emit_setter owner js field value suffix
+        let _ := emit_getter link owner js field value suffix;
+        emit_setter link owner js field value suffix
       )
   )
 
 let emit_members :=
-  | (table : bytes) (owner member : u32) : u32 -> match true with
+  | (table : bytes) (link : host_link) (owner member : u32) : u32 -> match true with
     | _ when last_receiver < owner -> 0
-    | _ when last_member < member -> emit_members table (owner + 1) 1
+    | _ when last_member < member -> emit_members table link (owner + 1) 1
     | _                           -> (
       let entry := get (table, slot owner member);
       let _ := match entry with
         | 0 -> 0
-        | _ -> emit_member owner member entry;
-      emit_members table owner (member + 1)
+        | _ -> emit_member link owner member entry;
+      emit_members table link owner (member + 1)
     )
 
-let emit_bindings :=
-  | (table : bytes) -> (
+let emit_linked :=
+  | (table : bytes) (link : host_link) -> (
     let _ := emit_types table;
-    emit_members table document 1
+    emit_members table link document 1
   )
+
+let emit_bindings :=
+  | (table : bytes) -> emit_linked table shared_hooks

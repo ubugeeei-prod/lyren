@@ -62,6 +62,22 @@ for a setter on a readonly attribute or an undeclared member fails
 with an `IDL selection` diagnostic before any binding is written.
 `emit_projection` emits just the selected wrappers and their types.
 
+## Choose the host interface
+
+Finish a selection with `emit_projection api` for shared hooks or
+`link_projection api` for one statically named hook per selected access.
+Both generate the same typed client interface. The ordinary generator
+uses the shared hooks.
+
+The [search handler](search_target.lr) uses direct hooks because it
+reads hundreds of labels per event. Each hook name is the generated
+binding name with a `host_` prefix. Its first parameter is the raw u32
+handle. Omit the member name argument. For example, the getter calls
+`host_dom_input_get_value handle` and the visibility setter calls
+`host_dom_html_element_set_hidden (handle, hidden)`. A missing hook
+fails compilation. No runtime member string is allocated or compared.
+The host still checks handle validity.
+
 ## Consumer contract
 
 Concatenate the generated fragment, host definitions with explicit result
@@ -87,7 +103,7 @@ These are distinct nominal types. The caller supplies the initial document.
 * Setters and operations such as `dom_element_remove element` return
   `dom_done` of type `dom_void`. Substitute the receiver prefix as needed.
 
-The first two host arguments are always the raw receiver handle and the
+For shared hooks the first two arguments are the raw receiver handle and the
 exact Web IDL name as bytes. A setter takes the value as a third argument.
 Use `js_get_<suffix> (handle, name)` returning the indicated type and
 `js_set_<suffix> (handle, name, value)` returning u32.
