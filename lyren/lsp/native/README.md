@@ -110,11 +110,12 @@ The standard workspace launcher keeps its ordinary checkers.
 
 In this mode `macro-check` handles S0 diagnostics. For a dependent
 fragment or test suite the host starts it with `--editor-dependent`.
-The shared dialect scanner skips comments and strings. With a bang
-token in a dependent snapshot, the checker expands the templates and
-checks every declaration without requiring a main or specializing.
-On success the reply is C. A rejection carries a mapped diagnostic.
-All other snapshots on this route return R for the ordinary renderer,
+The shared dialect scanner skips comments and strings. On either route,
+a bang token triggers expansion before choosing the declaration checker.
+This keeps literal patterns in a template from hiding typed overloads.
+On the fragment route the reply is C after a successful check.
+A rejection carries a mapped diagnostic. Snapshots without a bang
+on this route return R for the ordinary renderer,
 which preserves type details on unexpanded dependent declarations.
 
 The editor retains the original document. The checker maps generated
