@@ -1,0 +1,81 @@
+# S0 revision 1
+
+This is the input contract for C0, a strict subset for writing the next
+compiler. It is not a claim that a parser already exists. Changes need a
+new revision and a translation of the previous compiler.
+
+## Source
+
+Read ASCII bytes. Space, tab, LF and CR separate tokens. A double slash
+starts a comment ending before LF or at EOF. Names use lowercase letters
+or underscore followed by lowercase letters, digits or underscores. A lone
+underscore is a wildcard. Reserved words are let, match, with, u32, bytes,
+bool, true and false. Use maximal tokens, including :=, -> and ==.
+Decimal numerals have one or more digits and no sign.
+
+```text
+unit    = decl+
+decl    = "let" name ":=" "(" ("|" name [type])+ ")"
+        | "let" name ":" type "->" type "=" "|" pat "->" expr
+type    = "u32" | "bool" | "bytes" | name | "(" type "," type ")"
+pat     = "_" | name | "(" pat "," pat ")"
+expr    = atom | name atom | atom op atom
+        | "(" "let" name "=" expr ";" expr ")"
+        | "(" "match" expr "with" arm+ ")"
+atom    = decimal | "true" | "false" | name
+        | "(" expr ")" | "(" expr "," expr ")"
+arm     = "|" (name [pat] | "true" | "false") "->" expr
+op      = "+" | "-" | "*" | "/" | "%" | "<" | "=="
+```
+
+One argument per call. Use products for multiple inputs. Parenthesize nested
+operations explicitly. Resolve global signatures first, allowing recursion.
+Types are nominal and constructors are globally unique. Constructors without
+payloads are values, others take one argument. Bind each local once in its
+scope, with no shadowing. The initializer is outside the new binding.
+Functions are never values. A complete program exports main of type
+u32 -> u32, called with zero. Its result is discarded. Check fragments
+without requiring main.
+
+## Evaluation
+
+Evaluate strictly left to right. Match a bool or sum exactly once per
+alternative, in any order. Only the selected arm runs. All arms have the
+same type. Product patterns destructure both fields. Each type must have
+a finite representation. Recursive sums use an arena reference for payloads.
+
+All arithmetic takes u32. Literals must fit. Addition, subtraction and
+multiplication wrap modulo 2^32. Quotients truncate, zero divisors trap.
+Comparisons take unsigned words and return bool. There are no conversions.
+
+| Primitive | Type | Behavior |
+| --- | --- | --- |
+| alloc | u32 -> bytes | Allocate that many zero bytes |
+| size | bytes -> u32 | Return the length |
+| get | (bytes, u32) -> u32 | Read one unsigned byte |
+| put | (bytes, (u32, u32)) -> u32 | Write one byte and return it |
+| read | u32 -> u32 | Ignore the argument, return a byte or 4294967295 at EOF |
+| write | u32 -> u32 | Write one byte and return it |
+
+All allocations live until the invocation ends. Copies of bytes alias the
+same region. Empty regions are valid. Reject an access at or beyond length,
+values above 255 on output or store, overflowing allocation sizes and arena
+exhaustion before modifying storage. Propagate I/O failures. There is no
+pointer arithmetic, resizing, explicit free or persistent state.
+
+## Examples to check when C0 lands
+
+Each row adds a function body or expression to the definitions in
+[examples.lr](examples.lr). The rejection column names the exact boundary.
+
+| Valid | Result | Reject |
+| --- | --- | --- |
+| inc 4294967295 | 0 | inc 4294967296 (literal range) |
+| inc 1 | 2 | inc true (argument type) |
+| first (7, 8) | 7 | first 7 (missing pair) |
+| unwrap (value 5) | 5 | value false (payload type) |
+| unwrap empty | 0 | (match empty with \| empty -> 0) (missing value arm) |
+| (let x = 3; inc x) | 4 | (let x = x; x) (unbound initializer) |
+| roundtrip 255 | 255 | roundtrip 256 (byte trap) |
+| size (alloc 0) | 0 | get (alloc 0, 0) (bounds trap) |
+| (match true with \| true -> 1 \| false -> (1 / 0)) | 1 | 1 / 0 (division trap) |
