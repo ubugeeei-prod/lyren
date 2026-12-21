@@ -83,8 +83,14 @@ private tool directory. The ordinary lowerer still performs one operation
 per byte. Use that lowerer when another process observes read progress,
 shares a file offset or needs output before providing more input.
 
-The filter reserves two 4096-byte pages on the machine stack and adds
-448 bytes to the executable. A read refills the first page when empty.
+The filter reserves two 4096-byte pages on the machine stack. Its I/O
+helpers take 448 bytes. A layout pass assigns each instruction 16, 32,
+48 or 64 bytes and records its address before emission. Branches, calls,
+returns and I/O continuations use those addresses. A fused operation
+skips to the end of its span while retaining every interior entry point.
+The layout needs five bytes per record and one final address.
+
+A read refills the first page when empty.
 Writes drain the other page when full and on either normal or trapping
 exit. A failed drain exits directly to avoid repeating a partial write.
 The continuation address lives in R9 so buffering leaves the B0 return

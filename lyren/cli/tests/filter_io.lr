@@ -59,15 +59,53 @@ let compare_copy : (u32, u32, u32, u32) -> u32 =
     out (cat (label, times, lf 0))
   )
 
+// Reuse the frame generator with independent expected bytes. Mode 14
+// calls into a fused load. Its interior address must remain reachable.
+let compact_slots :=
+  | (tools : u32, mode : u32) : u32 -> match mode with
+    | 17 -> 0
+    | _ -> (
+      let selector := alloc 1;
+      let _ := put (selector, 0, mode);
+      let image := filter_case (tools, "slots", literal selector, 0);
+      let elf := filter_case (tools, "filter", image, 0);
+      let _ := save_mode (under (tools, "slot"), elf, 448);
+      let status := match mode with
+        | _ when mode < 8  -> (mode % 4) / 2
+        | _ when mode < 11 -> 0
+        | 14 -> 0
+        | 15 -> 0
+        | _  -> 1;
+      let expected := match status with
+        | 0 -> "X\x01"
+        | _ -> "X";
+      let data := filter_case (tools, "slot", 0, status);
+      let _ := ensure (is (data, expected), "Compact slot output changed.\n");
+      compact_slots (tools, mode + 1)
+    )
+
+let compact_suite :=
+  | (tools : u32) -> (
+    let base := literal "lyren/bootstrap/c0/core/compiler.lr\t";
+    let cases := literal "lyren/compiler/backends/native/slot_cases.lr";
+    let _ := assemble (tools, "slots", append (base, cases));
+    let _ := compact_slots (tools, 0);
+    let invalid := literal "LB0\x01\x0c\x01\x00\x00\x00";
+    let rejected := filter_case (tools, "filter", invalid, 1);
+    ensure ((length rejected) == 0, "Invalid target emitted a partial ELF.\n")
+  )
+
 let filter_suite : u32 -> u32 =
   | tools -> (
+    let _ = compact_suite tools;
     let _ = cli_unit (tools, "copy", "tests/filter_copy.lr");
     let buffered = under (tools, "copy");
     let plain = under (tools, "ordinary");
     let elf = must_run (under (tools, "lower"), under (tools, "copy.b0"), 0);
     let _ = save_mode (plain, elf, 448);
-    let growth = (length (file buffered)) - (length elf);
-    let _ = ensure (growth == 448, "Unexpected filter code size.\n");
+    let compact = length (file buffered);
+    let _ = ensure (compact == 12931, "Unexpected compact filter size.\n");
+    let _ = ensure (compact < (length elf), "No filter size reduction.\n");
     let input = under (tools, "copy.in");
     let payload = file (under (tools, "c0.b0"));
     let _ = page_case (buffered, input, payload, 0);
