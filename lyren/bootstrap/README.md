@@ -1,5 +1,8 @@
 # Self-hosting C0
 
+On Apple silicon, [start from the MLIR seed](b0/mlir/darwin.md) to build
+native C0 and the Mach-O backend without Rust or a previous lr.
+
 On Linux x86-64 the checked-in images support two builds. Both compile
 the subset of [S0 revision 7](../../spec/s0/) that C0 uses to write itself.
 
