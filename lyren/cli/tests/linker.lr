@@ -7,8 +7,10 @@ let link_probe : u32 -> u32 =
     let empty = ensure (0 < (arg 4), bytes "Missing empty argument.");
     let last = ensure ((length (arg 4)) == 0, bytes "Expected empty argument.");
     let exact = ensure ((arg 5) == 0, bytes "Unexpected extra argument.");
-    let lower = execute (bytes "c0", file (literal (bytes "lower.lr")));
-    let elf = eval (lower, host (18, 0, 0, 0));
+    let lower = append (parent_path (arg 0), literal "lower");
+    let status = capture_fd (lower, 0, 0);
+    let _ = ensure (status == 0, "Native lowering failed.\n");
+    let elf = stream 1;
     out (append (elf, literal (bytes "linked")))
   )
 
@@ -22,7 +24,7 @@ let link_config : (u32, u32, u32) -> u32 =
 let link_failure : (u32, bytes, u32) -> u32 =
   | (dir, reason, previous) -> (
     let args = lr (bytes "build\t//app:main\t--profile\tcustom");
-    let status = host (40, args, 0, dir);
+    let status = capture_in (args, 0, dir);
     let failed = ensure (0 < status, bytes "Unexpected linker success.");
     let detail = stream 2;
     let expected = match contains (buffer detail, 0, reason) with
@@ -79,23 +81,20 @@ let linker_tests : u32 -> u32 =
     let dir = join (base, literal (bytes "linkcase"));
     let root = file (literal (bytes "lyren/cli/tests/linker_config.lr"));
     let checked = invalid_linkers (dir, root);
-    let invalid = host (8, join (dir, literal (bytes "invalid")), lf 0, 1);
+    let invalid = save_mode (join (dir, literal (bytes "invalid")), lf 0, 448);
     let bad = link_config (dir, root, literal (bytes "\"./invalid\""));
     let dry = command (dir, lr (bytes "run\tmake\t--dry-run"));
     let built = command (dir, lr (bytes "build\t//app:main\t--profile\trelease"));
     let elf = file (join (dir, literal (bytes ".work/release/app/main")));
     let direct = link_failure (dir, bytes "./invalid:", 0);
     let rejected = invalid_artifacts (dir, root, elf);
-    let backend = file (literal (bytes "lyren/compiler/backends/native/linux_x64.lr"));
-    let entry = file (literal (bytes "lyren/compiler/backends/native/lower_entry.lr"));
-    let lower = save (join (dir, literal (bytes "lower.lr")), cat (backend, lf 0, entry));
     let args = literal (bytes "\", \"--link-probe\", \"two words\", \"$HOME;*\", \"\"");
-    let probe = cat (literal (bytes "\""), host (33, 0, 0, 0), args);
+    let probe = cat (literal (bytes "\""), arg 0, args);
     let ready = link_config (dir, root, probe);
     let linked = command (dir, lr (bytes "run\tmake"));
     let path = join (dir, literal (bytes ".work/custom/app/main"));
     let actual = file path;
-    let executable = ensure ((host (27, path, 0, 0)) == 2, bytes "Missing execute permission.");
+    let executable = require_executable (path, bytes "Missing execute permission.");
     let expected = append (elf, literal (bytes "linked"));
     let equal = ensure (same (actual, expected), bytes "Wrong linked bytes.");
     let changed = link_config (dir, root, literal (bytes "\"lr\", \"exec\", \"absent.lr\""));
@@ -111,9 +110,9 @@ let greeting : (u32, bytes) -> u32 =
 let native_artifact : (u32, bytes) -> u32 =
   | (dir, relative) -> (
     let path = join (dir, literal relative);
-    let executable = ensure ((host (27, path, 0, 0)) == 2, bytes "Missing native test executable.");
+    let executable = require_executable (path, bytes "Missing native test executable.");
     let image = file path;
-    let magic = match is (host (34, 0, 0, 0), bytes "macos-aarch64") with
+    let magic = match darwin 0 with
       | true -> bytes "\xcf\xfa\xed\xfe\x0c\x00\x00\x01"
       | false -> bytes "\x7fELF\x02\x01\x01\x00";
     let format = ensure (is (slice (image, 0, 8), magic), bytes "Wrong native test format.");
@@ -124,7 +123,7 @@ let native_artifact : (u32, bytes) -> u32 =
 
 let failed_test : (u32, bytes, bytes) -> u32 =
   | (dir, args, reason) -> (
-    let status = host (40, lr args, 0, dir);
+    let status = capture_in (lr args, 0, dir);
     let failed = ensure (status == 1, bytes "Expected test failure.");
     let silent = ensure ((length (stream 1)) == 0, bytes "Failed test leaked stale output.");
     let detail = stream 2;
@@ -179,7 +178,7 @@ let manifest_failures : (u32, u32, u32) -> u32 =
     let restored = cache_root (root, bytes "app", bytes "s0_7");
     let path = join (dir, literal (bytes "app/.config.lr"));
     let backup = join (dir, literal (bytes "saved.lr"));
-    let moved = host (35, path, backup, 0);
+    let moved = move_path (path, backup);
     let absent = failed_test (dir, args, bytes "app/.config.lr");
     let invalid = save (path, literal (bytes "let bad = nope"));
     let malformed = failed_test (dir, args, bytes "C9");
@@ -205,7 +204,7 @@ let manifest_tests : u32 -> u32 =
     let member = file slot;
     let original = file key;
     let backup = join (dir, literal (bytes "old-entry"));
-    let moved_entry = host (35, slot, backup, 0);
+    let moved_entry = move_path (slot, backup);
     let recovered = cached_test dir;
     let present = ensure (same (member, file slot), bytes "Missing member cache after rebuild.");
     let short = save (key, lf 0);
@@ -217,7 +216,7 @@ let manifest_tests : u32 -> u32 =
     let rejected = manifest_failures (dir, root, slot);
     let edited = redirect_target dir;
     let moved = join (base, literal (bytes "relocated"));
-    let relocated = host (35, dir, moved, 0);
+    let relocated = move_path (dir, moved);
     let hit = cached_test moved;
     let current = file (join (moved, literal (bytes ".work/.config/app")));
     match same (member, current) with
@@ -240,7 +239,7 @@ let binary_tests : u32 -> u32 =
     let frozen = failed_test (dir, bytes "test\t//app:main\t--frozen", bytes "Missing lyren.lock");
     let source = join (dir, literal (bytes "app/main.lr"));
     let saved = file source;
-    let corrupt = host (8, path, lf 0, 1);
+    let corrupt = save_mode (path, lf 0, 448);
     let repaired = command (dir, lr args);
     let fresh = ensure (same (repaired, tested), bytes "Stale executable survived a test.");
     let good = native_artifact (dir, bytes ".work/dev/app/main");
@@ -310,7 +309,7 @@ let native_tests : u32 -> u32 =
     let linux = command (dir, lr (bytes "build\t//app:main\t--profile\tlinux_x64"));
     let binary = file (join (dir, literal (bytes ".work/linux_x64/app/main")));
     let format = ensure (is (slice (binary, 0, 4), bytes "\x7fELF"), bytes "Expected Linux ELF.");
-    match is (host (34, 0, 0, 0), bytes "macos-aarch64") with
+    match darwin 0 with
       | true -> (
         let explicit = command (dir, lr (bytes "build\t//app:main\t--profile\tdarwin_arm64"));
         greeting (dir, bytes ".work/darwin_arm64/app/main")

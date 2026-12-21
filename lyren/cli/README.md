@@ -479,18 +479,24 @@ backends. Only the CLI's extended plan supports the driver selector.
 
 The driver runs on every build. A launch error, nonzero status or rejected
 output stops publication before the CLI writes the executable or cache key.
-The [focused replay](tests/linker.lr) runs in the existing WASI test
-harness. To run it alone from the repository root, supply an absolute
-packed lr path and a fresh private scratch directory.
+The [focused replay](tests/linker.lr) runs in the native Linux x86-64 WASI
+test driver. First [build the report driver](../../README.md#run-the-checks)
+from the repository root. In that same Bash session, supply an absolute
+packed lr path and a fresh private directory.
 
-~~~
-rustc --edition=2021 -O --cfg lr_wasi_tests lyren/cli/lr.rs -o /tmp/lr-driver-tests
-/tmp/lr-driver-tests /tmp/lr /path/to/scratch --linker-only
+~~~bash
+cat "$n"/{linux_x64,lower_entry}.lr | "$work/c0" | "$seed" > "$work/lower"
+cat "$n"/{process,host_process,report_process}.lr .x/native_host.lr lyren/cli/tests/{linker,check}.lr .x/wasi_tests.lr | "$work/bind" | "$work/link" > "$work/wasi"
+chmod 700 "$work/lower" "$work/wasi"
+"$work/wasi" /tmp/lr "$(mktemp -d)" --linker-only
 ~~~
 
-Use `--native-only` with a fresh scratch directory on Darwin arm64 or
-Linux x86-64 to exercise a new project's executable, task, native tests,
-explicit native profile, B0 and Wasm builds. Both focused modes run offline.
+Keep the lowerer next to the driver. The probe passes the linker input
+straight to the native lowerer and appends a marker to its output.
+Use `--native-only` with a fresh directory to exercise a new project's
+executable, task, native tests, explicit profile, B0 and Wasm builds.
+Both focused modes run offline. This LRP4 test driver currently requires
+Linux, so the Darwin-specific assertions remain untested here.
 
 ## WebAssembly profiles
 

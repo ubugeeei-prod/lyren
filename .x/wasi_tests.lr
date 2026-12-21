@@ -1,11 +1,25 @@
-// Embedded Linux CI driver. Pass an absolute lr path and a fresh temporary
-// directory on PATH. Process arguments are tab-separated, without a shell.
-let stream : u32 -> u32 =
-  | index -> host (41, index, 0, 0)
+// Native Linux CI driver. Invoke by absolute path, alongside the lowerer.
+// Supply an absolute lr path and a fresh temporary directory on PATH.
+let parent_path : u32 -> u32 =
+  | path -> slice (path, 0, leaf_start (buffer path, length path))
+
+let move_path : (u32, u32) -> u32 =
+  | (src, dest) -> command (0, cat (literal "mv\t--\t", src, append (literal "\t", dest)))
+
+let require_executable : (u32, bytes) -> u32 =
+  | (path, message) -> (
+    let test = append (literal "test\t-f\t", path);
+    let mode = append (literal "test\t-x\t", path);
+    let _ = ensure ((capture_in (test, 0, 0)) == 0, message);
+    ensure ((capture_in (mode, 0, 0)) == 0, message)
+  )
+
+let darwin : u32 -> bool =
+  | _ -> is (command (0, literal "uname\t-s"), "Darwin\n")
 
 let command : (u32, u32) -> u32 =
   | (dir, argv) -> (
-    let status = host (40, argv, 0, dir);
+    let status = capture_in (argv, 0, dir);
     match status with
       | 0 -> stream 1
       | _ -> (
@@ -64,7 +78,7 @@ let contains : (bytes, u32, bytes) -> bool =
 
 let reject : (u32, bytes, bytes, bytes) -> u32 =
   | (dir, args, error, output) -> (
-    let status = host (40, lr args, 0, dir);
+    let status = capture_in (lr args, 0, dir);
     let failed = ensure (0 < status, bytes "Unexpected build success.");
     let detail = stream 2;
     let verified = match contains (buffer detail, 0, error) with
@@ -116,6 +130,12 @@ let example : (u32, bytes, bool) -> u32 =
   )
 
 let main : u32 -> u32 =
+  | _ -> (
+    let _ = initialize_driver 0;
+    driver_mode 0
+  )
+
+let driver_mode : u32 -> u32 =
   | _ -> match true with
     | _ when is (arg 1, bytes "--link-probe") -> link_probe 0
     | _ when is (arg 3, bytes "--check-only") -> check_tests (arg 2, arg 4)
@@ -142,6 +162,6 @@ let replay : u32 -> u32 =
     let equal = ensure (same (first, second), bytes "WASI previews disagree.");
     let mismatch = reject (dir, bytes "build\t//compiler:example\t--profile\twasip3", bytes "Wrong or missing wasi:cli/run export", bytes ".work/wasip3/compiler/example.wasm");
     let checked = command (dir, lr (bytes "run\tcheck"));
-    let status = host (40, lr (bytes "init\tsample"), 0, dir);
+    let status = capture_in (lr (bytes "init\tsample"), 0, dir);
     ensure (0 < status, bytes "Initialization replaced an existing workspace.")
   )
