@@ -4,13 +4,13 @@
 
 ## Distribution and trust
 
-Default standalone native programs and the compiler distribution must be statically linked, dependency-free and runnable without a language runtime, external library, dynamic loader, libc (including static libc) or CRT startup objects. This begins with the Rust **bootstrap**. Use `#![no_std]`, a freestanding entry, direct kernel services, bounded storage, no allocator and no third-party crates. Inspect inputs at link time as well as program headers, unresolved symbols and dynamic dependencies. A static label alone cannot prove libc is absent. Explicit application FFI is opt-in. Host build tools and temporary test adapters have separate dependencies. Wasm imports are explicit.
+Default standalone native programs and the compiler distribution must be statically linked, dependency-free and runnable without a language runtime, external library, dynamic loader, libc (including static libc) or CRT startup objects. This begins with the MLIR **bootstrap**. Use a freestanding entry, direct kernel services, bounded storage, no allocator and no third-party crates. Inspect inputs at link time as well as program headers, unresolved symbols and dynamic dependencies. A static label alone cannot prove libc is absent. Explicit application FFI is opt-in. Host build tools and temporary test adapters have separate dependencies. Wasm imports are explicit.
 
 Keep one repository. Put the seed, dialect and generations in [bootstrap](../lyren/bootstrap/), language passes in [compiler](../lyren/compiler/), the standalone backend in [ir](../plectra/), document services in [tooling](../lyren/tooling/), rules and Lyren models in this directory, fixtures in [tests](../tests/) and reproducible checks in [.x](../.x/). The [CLI](../lyren/cli/) and [language server](../lyren/lsp/) are separate applications. Keep shared semantics out of individual CLI and editor adapters. Use Lyren for new tool implementations. Preserve observations while retiring temporary host programs, including scripts embedded in documentation.
 
 | Stage | Scope and acceptance |
 | --- | --- |
-| [B0](../lyren/bootstrap/b0/) | Validate a bounded instruction image before execution. Check integer operations, calls, branches, storage, stream I/O and fuel. Keep parsing, compiler policy and target lowering outside Rust. |
+| [B0](../lyren/bootstrap/b0/) | Validate a bounded instruction image before execution. Check integer operations, calls, branches, storage, stream I/O and fuel. Keep parsing, compiler policy and target lowering outside the seed. |
 | [S0](../lyren/bootstrap/s0/) | Revision 2 is the explicit, first-order compiler-writing dialect with byte sequences, local bindings, products, named sums, match and an invocation arena. Its ASCII lexer and unsigned slash are dialect-specific. |
 | [C0 core](../lyren/bootstrap/c0/core/) | Compile the supported subset to B0. Compare the checked-in image with two rebuilds under pinned inputs. Keep the provenance of the first translation and independently audit it. A fixed point cannot verify the translating program. |
 | [Native prototype](../lyren/bootstrap/native/) | Lower validated B0 records directly to static Linux x86-64 ELF. Reject invalid images before writing bytes. Check exit status before consuming output. Compare observable bytes and termination with the interpreter under comparable budgets. Fixed instruction slots and native trap reporting are prototype choices. The combined C0 front end and backend share an instruction buffer and already rebuild a byte-identical native compiler for the supported S0 subset. Compare direct output with the two-step route. Independent reconstruction remains separate. |
@@ -18,7 +18,7 @@ Keep one repository. Put the seed, dialect and generations in [bootstrap](../lyr
 | C2 | Add effects, dependent elaboration and a small independent evidence checker. |
 | C3 | Extend to paths, universes and the remaining language. Keep formal definitions, executable judgments and theorems in Lyren. |
 
-At each transition pin source, toolchain, target, options and dependencies. Compare successive binaries, interfaces and observations. Record expected representation changes and the first generation where they occur. Preserve the original image audit even when later builds agree. Retire the Rust seed only with a reproducible starting artifact and documented provenance.
+At each transition pin source, toolchain, target, options and dependencies. Compare successive binaries, interfaces and observations. Record expected representation changes and the first generation where they occur. Preserve the original image audit even when later builds agree. Retire the Rust reference only with a reproducible starting artifact and documented provenance.
 
 ## Lowering and Plectra
 

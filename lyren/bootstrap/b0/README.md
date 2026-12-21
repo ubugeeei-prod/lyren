@@ -39,16 +39,15 @@ and then `/tmp/b0-tests`.
 
 ## Standalone seed
 
-The shipped B0 executable targets Linux x86-64. It is a static, freestanding
-ELF with its own entry point. Rust core and compiler builtins are allowed.
-There is no std, heap allocator, C runtime, libc (including static musl),
-dynamic loader, Cargo dependency, or external runtime. The host build needs
-rustc and GNU ld. Only the test harnesses use std.
+The [MLIR seed](mlir/) runs on Linux x86-64. The checked-in executable
+needs only the kernel. Regeneration is a separate maintainer task.
+The Rust VM remains a reference implementation and hosts the CLI during
+the migration. The replay harness uses rustc.
 
-From this directory, build and run the same executable used in CI.
+Run the shipped seed from this directory.
 
 ```sh
-rustc @seed.flags -Clink-arg=-Map=/tmp/b0.map main.rs -o /tmp/b0
+cp b0-linux-x86_64 /tmp/b0
 rustc --edition 2021 --test cli_tests.rs -o /tmp/b0-replay
 /tmp/b0-replay
 printf 42 | /tmp/b0 ../c0/decimal.b0 > /tmp/42.b0
@@ -57,13 +56,13 @@ printf 42 | /tmp/b0 ../c0/decimal.b0 > /tmp/42.b0
 
 The loader, stacks and zeroed VM memory have fixed capacity in .bss. The
 kernel supplies zero-filled pages. File size and reserved address space are
-different measurements. The only host-specific Rust code is in linux.rs.
+different measurements. See mlir/linux.mlir for the process boundary and linux.rs for the reference.
 It handles startup, argument access, blocking SIGPIPE, image loading, byte
 streams and exit via Linux system calls. The interpreter cannot issue
 arbitrary syscalls. This seed favors a small implementation over buffered I/O.
 
-CI checks the link map as well as undefined symbols, the interpreter segment
-and dynamic dependencies. A statically linked libc would have no NEEDED entry.
+CI checks the Rust reference link map and inspects the shipped seed for
+undefined symbols, an interpreter segment and dynamic dependencies. A statically linked libc would have no NEEDED entry.
 Do not substitute a hosted build when a target has no freestanding backend.
 
 [The Rust core library](https://doc.rust-lang.org/core/) ·

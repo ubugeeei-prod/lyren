@@ -2,7 +2,7 @@
 
 The [B0 interpreter](b0/) runs hand-encoded images. Its Linux x86-64 executable uses no_std and links statically without libc, CRT objects or an allocator. Future native stages inherit the [distribution contract](../../docs/contracts.md). The [C0 core](c0/core/) rebuilds its own B0 image from Lyren source. The prototype tests use Node and Python. Neither is a planned dependency of the bootstrap chain.
 
-1. Maintain a small Rust interpreter for an auditable instruction stream B0. Limit the seed to integer operations, checked byte storage, control flow, calls and standard I/O. Require no external crates. Fail on invalid instructions, out-of-bounds accesses and exhausted instruction budgets.
+1. Maintain a small [MLIR interpreter](b0/mlir/) for an auditable instruction stream B0. Limit the seed to integer operations, checked byte storage, control flow, calls and standard I/O. Require no external crates. Fail on invalid instructions, out-of-bounds accesses and exhausted instruction budgets.
 2. Write C0 in the [S0 revision 5 subset](s0/). Hand-translate C0 into B0 once. S0 includes first-order functions, explicit types, integers, byte sequences, sums, products, match and local bindings. Use one compilation arena.
 3. Run the checked-in B0 image on C0 source. Regenerate B0 and compare it with the checked-in translation. Have C0 emit a static Linux x86-64 ELF directly. Rebuild both outputs using native C0.
 4. Build C1 in S0 to introduce polymorphism, borrowing and modules. Use that subset for C2, adding effects, dependent types and a small checking kernel. Extend C3 to paths, universes and the remaining language. Each stage must compile with its predecessor.
@@ -14,8 +14,7 @@ The seed does not contain a Lyren parser, type checker or platform backend. Trac
 
 ## Moving the toolchain to Lyren
 
-Use Lyren for new language tools. The temporary Rust boundary is the B0
-interpreter and its checks. Build it directly with rustc. Keep parsing,
+Use Lyren for new language tools. Rust still hosts the reference VM, CLI process adapter and tests. Build it directly with rustc. Keep parsing,
 type checking, code generation and build policy in Lyren. The first compiler
 will read bytes on stdin and emit an image on stdout. The seed cannot invoke
 a shell or open arbitrary files from B0.
