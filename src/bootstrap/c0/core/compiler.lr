@@ -537,6 +537,21 @@ let find_pair : (bytes, (u32, (u32, u32))) -> u32 =
 let pair : (bytes, (u32, u32)) -> u32 =
   | (b, (a, c)) -> find_pair (b, (a, (c, 0)))
 
+let type_items : (bytes, u32) -> u32 =
+  | (b, n) -> (
+    let bound = match n < 62 with
+      | true -> 0
+      | false -> fail (b, 16);
+    let item = ty b;
+    match (peek b) == 44 with
+      | true -> (
+        let comma = take b;
+        let rest = type_items (b, n + 1);
+        pair (b, (item, rest))
+      )
+      | false -> item
+  )
+
 let ty : bytes -> u32 =
   | b -> (
     let k = peek b;
@@ -545,7 +560,7 @@ let ty : bytes -> u32 =
         let open = take b;
         let left = ty b;
         let comma = expect (b, 44);
-        let right = ty b;
+        let right = type_items (b, 1);
         let close = expect (b, 41);
         pair (b, (left, right))
       )
@@ -656,17 +671,45 @@ let bind : (bytes, (u32, u32)) -> u32 =
     slot
   )
 
+// Count only commas at this pattern level. A final binding can still
+// capture the entire remaining product without destructuring it.
+let pattern_more : (bytes, (u32, u32)) -> bool =
+  | (b, (p, depth)) -> (
+    let k = word (b, p);
+    match k == 0 with
+      | true -> false
+      | false -> match k == 40 with
+        | true -> pattern_more (b, (p + 12, depth + 1))
+        | false -> match k == 41 with
+          | true -> match depth == 0 with
+            | true -> false
+            | false -> pattern_more (b, (p + 12, depth - 1))
+          | false -> match depth == 0 with
+            | true -> match k == 44 with
+              | true -> true
+              | false -> (word (b, p + 12)) == 44
+            | false -> pattern_more (b, (p + 12, depth))
+  )
+
+let pattern_items : (bytes, u32) -> u32 =
+  | (b, t) -> (
+    let valid = match simple_type t with
+      | true -> fail (b, 11)
+      | false -> 0;
+    let head = pattern (b, word (b, t));
+    let comma = expect (b, 44);
+    let right = word (b, t + 4);
+    match pattern_more (b, (word (b, 60004), 0)) with
+      | true -> pattern_items (b, right)
+      | false -> pattern (b, right)
+  )
+
 let pattern : (bytes, u32) -> u32 =
   | (b, t) -> match (peek b) == 40 with
     | false -> bind (b, (take b, t))
     | true -> (
-      let valid = match simple_type t with
-        | true -> fail (b, 11)
-        | false -> 0;
       let open = take b;
-      let head = pattern (b, word (b, t));
-      let comma = expect (b, 44);
-      let rest = pattern (b, word (b, t + 4));
+      let items = pattern_items (b, t);
       expect (b, 41)
     )
 
@@ -882,13 +925,28 @@ let builtin : (bytes, (u32, u32)) -> u32 =
       | false -> 1
   )
 
+let value_items : (bytes, (u32, u32)) -> u32 =
+  | (b, (depth, n)) -> (
+    let bound = match n < 62 with
+      | true -> 0
+      | false -> fail (b, 16);
+    let item = expr (b, (depth, false));
+    match (peek b) == 44 with
+      | false -> item
+      | true -> (
+        let comma = take b;
+        let rest = value_items (b, (depth, n + 1));
+        pair (b, (item, rest))
+      )
+  )
+
 let group : (bytes, (u32, bool)) -> u32 =
   | (b, (depth, tail)) -> (
     let left = block (b, (depth, tail));
     let result = match (peek b) == 44 with
       | true -> (
         let comma = take b;
-        pair (b, (left, expr (b, (depth, false))))
+        let rest = value_items (b, (depth, 1)); pair (b, (left, rest))
       )
       | false -> left
     ;

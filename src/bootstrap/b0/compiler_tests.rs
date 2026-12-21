@@ -625,3 +625,38 @@ fn build_policy() {
         );
     }
 }
+
+#[test]
+fn flat_product_syntax_preserves_layout_and_order() {
+    let flat = "
+let sum : (u32, u32, u32, u32) -> u32 =
+  | (a, b, c, d) -> (a + b) + (c + d)
+
+let main : u32 -> u32 =
+  | _ -> write (sum (write 1, write 2, write 3, write 4))
+";
+    let nested = flat
+        .replace("u32, u32, u32, u32", "u32, (u32, (u32, u32))")
+        .replace("a, b, c, d", "a, (b, (c, d))")
+        .replace("write 2, write 3, write 4", "(write 2, (write 3, write 4))");
+    let image = compile(flat);
+    assert!(image == compile(&nested));
+    assert_eq!(success(&image, b""), [1, 2, 3, 4, 10]);
+    let mixed = "
+let last : (u32, u32) -> u32 =
+  | (_, x) -> x
+
+let pick : (u32, (u32, u32), u32, u32) -> u32 =
+  | (a, (_, b), rest) -> (a + b) + (last rest)
+
+let main : u32 -> u32 =
+  | _ -> write (pick (1, (2, 3), 4, 5))
+";
+    assert_eq!(success(&compile(mixed), b""), [9]);
+    rejected(flat.replace("a, b, c, d", "a, b, c, d, e").as_bytes(), 11);
+    let wide = vec!["u32"; 63].join(", ");
+    rejected(
+        format!("let main : ({wide}) -> u32 = | _ -> 1").as_bytes(),
+        16,
+    );
+}
