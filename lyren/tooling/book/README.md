@@ -328,6 +328,28 @@ The model checks key syntax, uniqueness and the 688-entry bound.
 It treats the generated statements as display text and never executes
 them. Discard the whole update on failure.
 
+### Link the checkbox handler
+
+Use [web-link](../../cli/web/) with `--wasm` and these inputs in order.
+
+1. Prepend `lyren/std/utf8.lr` to the picker model above.
+2. Use `tests/compiler/web/idl/picker.webidl` for the declarations.
+3. Join `lyren/std/web/{text,frame,picker_target}.lr` and
+   `docs/examples/imports/event.lr` for the client.
+4. Generate the reviewed surface from the same declarations with
+   [the selector](../../std/web/idl.md) and `picker_bindings.lr`.
+
+Send the saved order, the root checkbox state, the changed key and
+its checkbox state. Each string starts with its byte count as a
+little-endian 16-bit integer. Each checkbox contributes one byte,
+0 or 1. Changing the root sends an empty key and the same state twice.
+Checking it selects `env.std`.
+
+On success, split the reply at NUL bytes into the new order, grouped
+statement, individual definitions and decimal count. The key grammar
+excludes NUL. Keep the order in an input value and assign the other
+three fields as text. A malformed frame traps before any output.
+
 ## Mini examples
 
 Read all eight C.2 examples on one page without running the editor.
