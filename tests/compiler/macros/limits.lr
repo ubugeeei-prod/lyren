@@ -1,0 +1,51 @@
+// lint: width=88
+let fill :=
+  | (b : bytes, i : u32, part : bytes) : bytes -> match i == (size b) with
+    | true  -> b
+    | false -> (
+      let next := copy_into (b, i, part, 0);
+      fill (b, next, part)
+    )
+
+let copies :=
+  | (part : bytes, count : u32) -> fill (alloc (count * (size part)), 0, part)
+
+let large_call :=
+  | (head : bytes, count : u32) -> (
+    let suffix := append_bytes (copies (" ", count), "\")");
+    append_bytes (head, suffix)
+  )
+
+let expansion_limits :=
+  | (dir : bytes, tool : bytes) -> (
+    let signature := "let m! := | (x : bytes) : bytes -> (";
+    let prefix := append_bytes (signature, copies ("x,", 63));
+    let extra := append_bytes (prefix, "x,x)\nlet a := 1");
+    let _ := observe (dir, tool, extra, 1, "E60@164\n");
+    let head := append_bytes (prefix, "x)\nlet f := | (_ : u32) -> m!(\"");
+    let small := large_call (head, 1);
+    let text := append_bytes (copies (" ", 64), "\"");
+    let direct := append_bytes ("let f := | (_ : u32) -> \"", text);
+    let _ := observe (dir, tool, small, 0, direct);
+    // 205 bytes repeated 64 times fit in staging but exhaust C0 instructions.
+    let _ := observe (dir, tool, large_call (head, 205), 1, "E6@0\n");
+    observe (dir, tool, large_call (head, 512), 1, "E1@32768\n")
+  )
+
+let source_limits :=
+  | (dir : bytes, tool : bytes) -> (
+    let start := "let n := 1 //";
+    let tail := copies (" ", 32768 - (size start));
+    let full := append_bytes (start, tail);
+    let input := append_bytes (box_template 0, full);
+    let _ := observe (dir, tool, input, 0, full);
+    let extra := append_bytes (input, " ");
+    let _ := observe (dir, tool, extra, 1, "E1@32768\n");
+    let overflow := "let n! := | (x : u32) : bytes -> (x) ";
+    let call := "let f := | (_ : u32) -> n!(4294967296)";
+    let _ := observe (dir, tool, append_bytes (overflow, call), 1, "E4@73\n");
+    let plain := append_bytes (start, copies (" ", 81919 - (size start)));
+    let _ := observe (dir, tool, plain, 0, plain);
+    let huge := append_bytes (plain, " ");
+    observe (dir, tool, huge, 1, "E1@81919\n")
+  )
