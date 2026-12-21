@@ -247,6 +247,11 @@ and compares it byte for byte with the one from the original. It also
 checks every local destination in the emitted book. Keep both editions
 until the interactive features have migrated.
 
+For chapter 19, the test builds the rule index from `spec/index.json`
+and compares all 269 destinations with the anchors and visible rule IDs
+in the generated reader, in order. It checks the Japanese chapter against
+the original byte for byte, allowing only the inserted LF between pages.
+
 ### Check local destinations
 
 Start with the table of contents sources through `pages/links.lr`.
