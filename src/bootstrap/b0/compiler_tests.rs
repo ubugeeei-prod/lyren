@@ -89,6 +89,7 @@ fn calls_bindings_and_live_regions() {
             | false -> 0;
           write result
         )
+
         let sum : u32 -> u32 = | n -> match n == 0 with
           | true -> 0
           | false -> n + (sum (n - 1))
@@ -154,8 +155,10 @@ fn named_sums_and_nested_arms() {
           | value u32
           | flag bool
         )
+
         let pick : u32 -> optional =
           | n -> match n == 0 with | true -> empty | false -> value n
+
         let unwrap : optional -> u32 =
           | item -> match item with
             | value n -> match pick (n - 1) with
@@ -164,6 +167,7 @@ fn named_sums_and_nested_arms() {
               | value x -> x
             | flag enabled -> match enabled with | true -> 66 | false -> 0
             | empty -> 67
+
         let main : u32 -> u32 =
           | _ -> (
             let selected = pick 66;
@@ -183,10 +187,12 @@ fn named_sum_errors() {
           | none
           | some u32
         )
+
         let alt := (
           | missing
           | other u32
         )
+
         let main : u32 -> u32 =
           | _ -> ";
     for (expr, reason) in [
@@ -211,14 +217,17 @@ fn products_preserve_shape_order_and_aliases() {
           | number u32
           | empty
         )
+
         let retain : ((bytes, bool), (choice, u32)) -> ((bytes, bool), (choice, u32)) =
           | pair -> (let copy = pair; copy)
+
         let output : ((bytes, bool), (choice, u32)) -> u32 =
           | ((buf, show), (item, _)) -> match show with
             | true -> match item with
               | empty -> 0
               | number n -> (get (buf, 0)) + n
             | false -> 0
+
         let main : u32 -> u32 =
           | _ -> (
             let a = alloc 1;
@@ -234,9 +243,15 @@ fn products_preserve_shape_order_and_aliases() {
 #[test]
 fn layouts_do_not_establish_type_equality() {
     for src in [
-        "let f : ((u32, u32), u32) -> u32 = | _ -> 1 let main : u32 -> u32 = | _ -> f (1, (2, 3))",
-        "let f : (u32, u32) -> u32 = | _ -> 1 let main : u32 -> u32 = | _ -> f (alloc 1)",
-        "let f : bytes -> u32 = | (a, b) -> a let main : u32 -> u32 = | _ -> 1",
+        "let f : ((u32, u32), u32) -> u32 = | _ -> 1
+
+        let main : u32 -> u32 = | _ -> f (1, (2, 3))",
+        "let f : (u32, u32) -> u32 = | _ -> 1
+
+        let main : u32 -> u32 = | _ -> f (alloc 1)",
+        "let f : bytes -> u32 = | (a, b) -> a
+
+        let main : u32 -> u32 = | _ -> 1",
         "let main : u32 -> u32 = | _ -> match true with | true -> (1, false) | false -> (true, 2)",
     ] {
         rejected(src.as_bytes(), 11);
@@ -253,14 +268,17 @@ fn recursive_payloads_preserve_siblings_and_aliases() {
           | root inner
           | stop
         )
+
         let inner := (
           | wrap (bytes, outer)
         )
+
         let inspect : outer -> u32 =
           | item -> match item with
             | stop -> 0
             | root child -> match child with
               | wrap (buffer, next) -> (get (buffer, 0)) + (inspect next)
+
         let main : u32 -> u32 = | _ -> (
           let bytes_ref = alloc 1;
           let child = root (wrap (bytes_ref, stop));
@@ -281,6 +299,7 @@ fn payload_arena_exact_boundary() {
             let holder := (
               | hold bytes
             )
+
             let main : u32 -> u32 =
               | _ -> match hold (alloc {size}) with
                 | hold region -> size region
