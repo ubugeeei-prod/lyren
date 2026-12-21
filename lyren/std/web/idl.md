@@ -79,6 +79,10 @@ proves handle lifetime or browser support.
 
 ## Generate from the live names
 
+The [web-link command](../../cli/web/) runs both passes and checks the
+final set of calls. To inspect the intermediate source, follow the steps
+below with the same compiler and input files.
+
 For a first build without a selection, replace `idl.lr` with
 [idl_probe.lr](idl_probe.lr). Feed it the complete projected IDL.
 The probe emits every declared wrapper with the same signature as the

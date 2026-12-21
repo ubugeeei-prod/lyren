@@ -1,35 +1,28 @@
 // lint: width=88
-// Both book handlers use the IDL tools built by the earlier Web IDL suite.
-// Keep probe and final sources separate. Only the final unit goes to C0
-// for emission. Check the discovered surface against the reviewed bindings.
-let expand_handler :=
-  | (dir buf prefix bindings client output : bytes) -> (
-    let source := append_bytes (dir, "handler-source.lr");
-    let _ := join (buf, source, prefix, bindings, client);
-    let filter := append_bytes (dir, "macro-filter");
-    run (dir, filter, source, output, false, 0)
+// Both handlers run the packaged driver. Compare the selected hooks
+// with the reviewed surface from the earlier Web IDL suite.
+let invoke_linker :=
+  | (dir prefix idl client : bytes) (extra : argv) (status : u32)
+    (message : bytes) -> (
+    let tool := append_bytes (dir, "web-link");
+    let tail := arg (idl, arg (client, extra));
+    let args := arg (tool, arg (prefix, tail));
+    let result := append_bytes (dir, "linked-handler.lr");
+    let error := append_bytes (dir, "handler-error");
+    let pid := spawn (args, "/dev/null", result, error, false);
+    let _ := expect_exit (pid, status, tool);
+    let _ := expect (tool, error, message);
+    let _ := match status with
+      | 0 -> 0
+      | _ -> expect (tool, result, "");
+    result
   )
 
 let link_handler :=
-  | (dir buf name prefix client : bytes) -> (
+  | (dir name prefix client : bytes) -> (
     let file := append_bytes (name, ".webidl");
     let idl := append_bytes ("tests/compiler/web/idl/", file);
-    let probe := append_bytes (dir, "web-idl-probe");
-    let signatures := append_bytes (dir, "handler-signatures.lr");
-    let _ := run (dir, probe, idl, signatures, false, 0);
-    let draft := append_bytes (dir, "handler-probe.lr");
-    let _ := expand_handler dir buf prefix signatures client draft;
-    let reach := append_bytes (dir, "web-idl-reach");
-    let names := append_bytes (dir, "handler.names");
-    let _ := run (dir, reach, draft, names, false, 0);
-    let request := append_bytes (dir, "handler.input");
-    let _ := join (buf, request, names, "", idl);
-    let live := append_bytes (dir, "web-idl-live");
-    let bindings := append_bytes (dir, "handler-bindings.lr");
-    let _ := run (dir, live, request, bindings, false, 0);
     let reviewed := append_bytes (dir, append_bytes ("web-idl-", name));
-    let _ := identical (append_bytes (reviewed, ".lr"), bindings);
-    let unit := append_bytes (dir, append_bytes (name, "-handler.lr"));
-    let _ := expand_handler dir buf prefix bindings client unit;
-    unit
+    let expected := arg (append_bytes (reviewed, ".lr"), no_args);
+    invoke_linker dir prefix idl client expected 0 ""
   )
