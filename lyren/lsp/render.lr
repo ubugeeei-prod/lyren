@@ -1,3 +1,4 @@
+// lint: width=88
 // Serialize JSON-RPC responses. Context is either an unquoted URI or an
 // already encoded request id. Snapshots start with the signed version.
 let point : (u32, u32) -> u32 =
@@ -56,7 +57,12 @@ let format_result : (bytes, u32, u32, u32, u32) -> u32 =
 // evaluated byte literal until the complete response has been sent.
 let range_fields :=
   | (_ : u32) : (bytes, bytes, bytes, bytes) ->
-    (bytes "{\"range\":{\"start\":", bytes ",\"end\":", bytes "},\"source\":\"lr\",\"severity\":", bytes ",\"code\":")
+    (
+      "{\"range\":{\"start\":",
+      ",\"end\":",
+      "},\"source\":\"lr\",\"severity\":",
+      ",\"code\":"
+    )
 
 let severity : (bytes, u32, u32, u32, u32, u32, (bytes, bytes, bytes, bytes)) -> u32 =
   | (b, p, end, line, priority, initial, (start_key, end_key, info_key, code_key)) -> (
@@ -95,10 +101,14 @@ let fact_line : (bytes, u32, u32) -> u32 =
         )
     )
 
+let hover_header :=
+  | (_ : u32) ->
+    emit ",\"result\":{\"contents\":{\"kind\":\"plaintext\",\"value\":\""
+
 let hover_result : (bytes, u32, u32, u32, u32) -> u32 =
   | (b, start, symbol_start, tab, end) -> (
     let length = tab - symbol_start;
-    let head = emit (bytes ",\"result\":{\"contents\":{\"kind\":\"plaintext\",\"value\":\"");
+    let head := hover_header 0;
     let symbol = escaped (b, symbol_start, length);
     let colon = emit (bytes " : ");
     let ty = escaped (b, tab + 1, end - (tab + 1));
@@ -124,9 +134,10 @@ let hover_rows : (bytes, u32, u32, u32) -> u32 =
           | _ when end < (tab + 2) -> false
           | _ when cursor < start -> false
           | _ when n < (start + length) -> false
-          | _ when cursor < (start + length) -> match find (b, tab + 1, end, 9) == end with
-            | true -> equal (b, 270004 + start, b, symbol_start, length)
-            | false -> false
+          | _ when cursor < (start + length) ->
+            match find (b, tab + 1, end, 9) == end with
+              | true  -> equal (b, 270004 + start, b, symbol_start, length)
+              | false -> false
           | _ -> false;
         match hit with
           | true -> hover_result (b, start, symbol_start, tab, end)
@@ -163,21 +174,28 @@ let checker : (bytes, u32, u32) -> u32 =
   )
 
 let lint_titles :=
-  | (_ : u32) : (bytes, bytes, bytes, bytes, bytes) -> (
-    bytes "Reduce nested parentheses",
-    bytes "Reduce nested matches",
-    bytes "Start each arm on a new line",
+  | (_ : u32) : (bytes, bytes, bytes, bytes, bytes, bytes, bytes) -> (
+    "Reduce nested parentheses",
+    "Reduce nested matches",
+    "Start each arm on a new line",
     bytes "Separate top-level declarations with a blank line",
-    bytes "File exceeds the lint input limit"
+    "File exceeds the lint input limit",
+    "Code exceeds 88 byte columns",
+    "File exceeds 666 physical lines"
   )
 
-let lint_title : (u32, (bytes, bytes, bytes, bytes, bytes)) -> bytes =
-  | (code, (parens, matches, arm, blank, limit)) -> match code with
-    | 49 -> parens
-    | 50 -> matches
-    | 51 -> arm
-    | 52 -> blank
-    | _ -> limit
+let lint_title :=
+  | (code : u32, titles : (bytes, bytes, bytes, bytes, bytes, bytes, bytes)) -> (
+    let (parens, matches, arm, blank, limit, width, lines) := titles;
+    match code with
+      | 49 -> parens
+      | 50 -> matches
+      | 51 -> arm
+      | 52 -> blank
+      | 54 -> width
+      | 55 -> lines
+      | _  -> limit
+  )
 
 let line_start : (bytes, u32, u32, u32) -> u32 =
   | (b, p, end, count) -> match count with
@@ -191,8 +209,19 @@ let line_start : (bytes, u32, u32, u32) -> u32 =
     )
 
 // The linter emits sorted findings. Reuse the previous line start.
-let lint_rows : (bytes, u32, u32, u32, u32, u32, u32, u32, (bytes, bytes, bytes, bytes), (bytes, bytes, bytes, bytes, bytes)) -> u32 =
-  | (b, i, end, src, limit, previous, count, initial, fields, titles) -> match count with
+let lint_rows :=
+  | (
+    b : bytes,
+    i : u32,
+    end : u32,
+    src : u32,
+    limit : u32,
+    previous : u32,
+    count : u32,
+    initial : u32,
+    fields : (bytes, bytes, bytes, bytes),
+    titles : (bytes, bytes, bytes, bytes, bytes, bytes, bytes)
+  ) : u32 -> match count with
     | 200 -> 0
     | _ when i == end -> 0
     | _ -> (
@@ -214,7 +243,9 @@ let lint_rows : (bytes, u32, u32, u32, u32, u32, u32, u32, (bytes, bytes, bytes,
 
 let publish : (bytes, u32, u32, u32, u32) -> u32 =
   | (b, op, uri_size, n, m) -> (
-    let head = emit (bytes "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":");
+    let head := emit
+      "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\"";
+    let params := emit ",\"params\":{\"uri\":";
     let uri = quote (b, 1, uri_size);
     match op with
       | 9 -> emit (bytes ",\"diagnostics\":[]}}")
@@ -234,7 +265,9 @@ let publish : (bytes, u32, u32, u32, u32) -> u32 =
           | true -> bytes_left
           | false -> 8192;
         let end = receive (b, 680000, cap);
-        let warnings = lint_rows (b, 680000, end, src, src + n, 0, 0, initial, range_fields 0, lint_titles 0);
+        let warnings := lint_rows (
+          b, 680000, end, src, src + n, 0, 0, initial, range_fields 0, lint_titles 0
+        );
         emit (bytes "]}}")
       )
   )
@@ -257,32 +290,34 @@ let check_snapshot :=
   )
 
 let filter_snapshot :=
-  | (b : bytes, n : u32) : (u32, u32) -> match dependent_source (b, 270004, 270004 + n) with
-    | false -> (270004, 1)
-    | true -> (
-      let result := check_snapshot (b, n);
-      match failed b with
-        | false -> (64, 1)
-        | true -> (
-          let header := severity (b, 64, 64 + (word (b, 32)), 0, 1, 1, range_fields 0);
-          let prefix := emit (bytes "\"E");
-          let reason := word (b, 28);
-          let code := decimal reason;
-          let message := emit (bytes "\",\"message\":");
-          let (title, hint) := dependent_advice reason;
-          let open := write 34;
-          let label := escaped (title, 0, size title);
-          let period := match true with
-            | _ when (reason - 37) < 2 -> 0
-            | _ when (reason - 42) < 2 -> 0
-            | _ -> write 46;
-          let details := mismatch b;
-          let gap := write 32;
-          let help := escaped (hint, 0, size hint);
-          let close := emit (bytes "\"}");
-          (64, 0)
-        )
-    )
+  | (b : bytes, n : u32) : (u32, u32) ->
+    match dependent_source (b, 270004, 270004 + n) with
+      | false -> (270004, 1)
+      | true -> (
+        let result := check_snapshot (b, n);
+        match failed b with
+          | false -> (64, 1)
+          | true -> (
+            let offset := 64 + (word (b, 32));
+            let header := severity (b, 64, offset, 0, 1, 1, range_fields 0);
+            let prefix := emit (bytes "\"E");
+            let reason := word (b, 28);
+            let code := decimal reason;
+            let message := emit (bytes "\",\"message\":");
+            let (title, hint) := dependent_advice reason;
+            let open := write 34;
+            let label := escaped (title, 0, size title);
+            let period := match true with
+              | _ when (reason - 37) < 2 -> 0
+              | _ when (reason - 42) < 2 -> 0
+              | _ -> write 46;
+            let details := mismatch b;
+            let gap := write 32;
+            let help := escaped (hint, 0, size hint);
+            let close := emit (bytes "\"}");
+            (64, 0)
+          )
+      )
 
 let mismatch :=
   | (b : bytes) : u32 -> match word (b, 36) with
@@ -329,7 +364,7 @@ let hover_term :=
       | _ when p == 0 -> emit (bytes ",\"result\":null}")
       | _ when cursor < start -> emit (bytes ",\"result\":null}")
       | _ when cursor < (start + n) -> (
-        let head := emit (bytes ",\"result\":{\"contents\":{\"kind\":\"plaintext\",\"value\":\"");
+        let head := hover_header 0;
         let label := send (b, 64 + start, n);
         let colon := emit (bytes " : ");
         let value := display_type (b, type_symbols 0, ty);

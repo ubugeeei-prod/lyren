@@ -147,6 +147,204 @@ let lint_positions : (bytes, bytes, u32) -> u32 =
       lint_positions (dir, lint, i + 1)
     )
 
+// Every tracked file goes through this check, including intentionally invalid
+// fixtures. Count LF bytes in reusable chunks and settle the last line at EOF.
+let count_lf :=
+  | (buf : bytes, n : u32, total : u32) : u32 -> match n with
+    | 0 -> total
+    | _ -> match get (buf, n - 1) with
+      | 10 -> count_lf (buf, n - 1, total + 1)
+      | _  -> count_lf (buf, n - 1, total)
+
+let physical_lines :=
+  | (fd : u32, buf : bytes, total : u32, partial : u32) : u32 -> (
+    let n := checked (transfer (true, fd, buf, 0), "read line count");
+
+    match n with
+      | 0 -> total + partial
+      | _ -> (
+        let tail := match get (buf, n - 1) with
+          | 10 -> 0
+          | _  -> 1;
+
+        physical_lines (fd, buf, count_lf (buf, n, total), tail)
+      )
+  )
+
+let file_lines :=
+  | (path : bytes, buf : bytes) -> (
+    let fd := checked (open_file (path, 0, 0), path);
+
+    let lines := physical_lines (fd, buf, 0, 0);
+
+    checked (close_file (fd, lines), path)
+  )
+
+let blank_lines :=
+  | (buf : bytes, i : u32) : bytes -> match i == (size buf) with
+    | true  -> buf
+    | false -> (
+      let _ := put (buf, i, 10);
+
+      blank_lines (buf, i + 1)
+    )
+
+// Prefix each suffix with actual blank lines. Exercise both counters with
+// independent expectations, including a chunk ending exactly at EOF.
+let line_case :=
+  | 0 -> (0,   "",          0,   "")
+  | 1 -> (664, "// note",   665, "")
+  | 2 -> (664, "// note\n", 665, "")
+  | 3 -> (665, "// note",   666, "")
+  | 4 -> (665, "// note\n", 666, "")
+  | 5 -> (666, "// note",   667, "L7@667:1\n")
+  | 6 -> (666, "// note\n", 667, "L7@667:1\n")
+  | 7 -> (666, "\n",        667, "L7@667:1\n")
+  | 8 -> (666, " ",         667, "L7@667:1\n")
+  | 9 -> (666, "",          666, "")
+  | _ -> (666, "((((x))))\n\n", 668, "L7@667:1\nL1@667:4\n")
+
+let check_boundary :=
+  | (dir : bytes, lint : bytes, src : bytes, lines : u32, expected : bytes) -> (
+    let path := append_bytes (dir, "lines.lr");
+
+    let _ := save (path, src);
+
+    let actual := file_lines (path, alloc 37);
+
+    let _ := require (actual == lines, "physical line count");
+
+    observe_file (dir, lint, path, 0, expected)
+  )
+
+let line_boundaries :=
+  | (dir : bytes, lint : bytes, i : u32) : u32 -> match i with
+    | 11 -> 0
+    | _  -> (
+      let (n, suffix, lines, expected) := line_case i;
+
+      let src := append_bytes (blank_lines (alloc n, 0), suffix);
+
+      let _ := check_boundary (dir, lint, src, lines, expected);
+
+      let _ := check_boundary (dir, lint, crlf src, lines, expected);
+
+      line_boundaries (dir, lint, i + 1)
+    )
+
+let default_limit := 666
+
+// Transitional #310 ceilings in git ls-files order. Lower on shrink and
+// remove the row on conversion. The default covers this harness too.
+let migration :=
+  | 0 -> ("docs/book/language-design.html", 3682)
+  | 1 -> ("docs/book/language-design.pdf", 147819)
+  | 2 -> ("spec/index.json", 1616)
+  | 3 -> ("tests/cases.jsonl", 1386)
+  | _ -> ("", default_limit)
+
+let same_path :=
+  | (path : bytes, name : bytes) -> match (size path) == (size name) with
+    | true  -> equal_prefix (path, name, size name)
+    | false -> false
+
+let check_lines :=
+  | (path : bytes, lines : u32, limit : u32) -> match true with
+    | _ when lines == limit -> 0
+    | _ when limit < lines -> (
+      let reason := append_bytes (":667:1 L7 exceeds ", digits limit);
+
+      unexpected (path, append_bytes (reason, " lines, found "), lines)
+    )
+    | _ when limit == default_limit -> 0
+    | _ when default_limit < lines ->
+      unexpected (path, ": lower L7 ceiling to ", lines)
+    | _ -> fail (append_bytes (path, ": remove L7 ceiling"))
+
+// Isolate each large artifact from the rest of the suite's instruction budget.
+let check_migration :=
+  | (path : bytes, buf : bytes, limit : u32) -> (
+    let pid := checked (host_fork 0, path);
+
+    match pid with
+      | 0 -> (
+        let _ := require (default_limit < limit, "Remove redundant L7 ceiling");
+
+        let lines := file_lines (path, buf);
+
+        process_exit (check_lines (path, lines, limit))
+      )
+      | _ -> expect_exit (pid, 0, path)
+  )
+
+// Advance the ceiling list only on an exact match. A removed or renamed
+// file leaves an unused entry and fails the check.
+let check_tracked :=
+  | (
+    names : bytes,
+    i : u32,
+    end : u32,
+    buf : bytes,
+    used : u32
+  ) : u32 -> match i == end with
+    | true -> (
+      let (name, _) := migration used;
+
+      require ((size name) == 0, "Remove stale L7 ceilings in tooling/layout.lr")
+    )
+    | false -> (
+      let stop := delimiter (names, i, end, 0);
+
+      let path := field (alloc (stop - i), names, i, 0);
+
+      let (name, limit) := migration used;
+
+      let next := match same_path (path, name) with
+        | true -> (
+          let _ := check_migration (path, buf, limit);
+
+          used + 1
+        )
+        | false -> (
+          let lines := file_lines (path, buf);
+
+          let _ := check_lines (path, lines, default_limit);
+
+          used
+        );
+
+      check_tracked (names, stop + 1, end, buf, next)
+    )
+
+// Both producers emit NUL-separated paths. read_file rejects truncation.
+let path_list :=
+  | (dir : bytes, tool : bytes, args : argv, names : bytes) -> (
+    let paths := append_bytes (dir, "paths");
+
+    let err := append_bytes (dir, "stderr");
+
+    let pid := spawn (arg (tool, args), "/dev/null", paths, err, false);
+
+    let _ := expect_exit (pid, 0, tool);
+
+    let n := checked (read_file (paths, names), paths);
+
+    let _ := require (0 < n, "empty lint input");
+
+    n
+  )
+
+let tracked_files :=
+  | (dir : bytes) -> (
+    let files := arg ("ls-files", arg ("-z", no_args));
+
+    let names := alloc 131072;
+
+    let n := path_list (dir, "/usr/bin/git", files, names);
+
+    check_tracked (names, 0, n, alloc 8192, 0)
+  )
+
 let lint_file : (bytes, bytes, bytes) -> u32 =
   | (dir, lint, path) -> (
     let output = append_bytes (dir, "diagnostics");
@@ -189,18 +387,12 @@ let lint_roots :=
     arg (".", arg ("spec", tests))
   )
 
-let lint_tree : (bytes, bytes, argv) -> u32 =
-  | (dir, lint, roots) -> (
-    let cmd = arg ("/usr/bin/find", roots);
-    let paths = append_bytes (dir, "paths");
-    let err = append_bytes (dir, "stderr");
-    let pid = spawn (cmd, "/dev/null", paths, err, false);
-    let _ = expect_exit (pid, 0, "find");
+let lint_tree :=
+  | (dir : bytes, lint : bytes, roots : argv) -> (
+    let names := alloc 65536;
 
-    // Bound the NUL-separated path list. read_file fails on truncation.
-    let names = alloc 65536;
-    let n = checked (read_file (paths, names), paths);
-    let _ = require (0 < n, "empty lint input");
+    let n := path_list (dir, "/usr/bin/find", roots, names);
+
     lint_paths (dir, lint, names, 0, n)
   )
 
@@ -227,11 +419,14 @@ let require_width : bytes -> u32 =
 
 let linting : bytes -> u32 =
   | dir -> (
+    let _ := tracked_files dir;
+
     let src = "lyren/tooling/lint.lr";
     let lint = compile (dir, src, "lint");
     let _ = observe_file (dir, lint, src, 0, "");
     let _ = lint_positions (dir, lint, 0);
     let _ = check_declaration_gap (dir, lint);
+    let _ := line_boundaries (dir, lint, 0);
 
     // Keep width checks active on both sides of each source split.
     let _ = require_width src;

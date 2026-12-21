@@ -61,7 +61,7 @@ bindings that merely pass a result along.
 
 ## Make the shape visible
 
-- Keep each file at **666 lines or fewer**. Count blank lines, comments
+- Keep each file at **666 lines or fewer** (L7). Count blank lines, comments
   and a final line without a newline. Split along responsibilities while
   a reader can still follow each part on its own. Keep the whitespace
   and examples that make the code readable.

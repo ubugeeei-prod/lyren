@@ -184,6 +184,11 @@ let line_start :=
     | 13 when (get (b, i + 1)) == 10 -> i + 2
     | _ -> i + 1
 
+let file_limit := 666
+
+let too_long :=
+  | (_ : u32) -> warn (7, file_limit + 1, 1)
+
 let check_bar :=
   | (b : bytes, i : u32, first : u32, prev : u32, loc : location) -> (
     let location (line, col) := loc;
@@ -200,6 +205,7 @@ let check_bar :=
 let scan :=
   | (
     b : bytes,
+    excess : u32,
     i : u32,
     margin (line, base, first, mode) : margin,
     nesting (raw, depth, active) : nesting,
@@ -209,16 +215,23 @@ let scan :=
     let x := get (b, i);
 
     match x with
+      // An embedded NUL can stop token scanning before the first excess line.
+      | 0 when i < excess -> too_long 0
       | 0 -> 0
       | 47 when (get (b, i + 1)) == 47 -> (
         let here := margin (line, base, first, mode);
 
         let groups := nesting (raw, depth, active);
 
-        scan (b, newline (b, i), here, groups, gap, prev)
+        scan (b, excess, newline (b, i), here, groups, gap, prev)
       )
       | _ when (x - 10) < 4 -> (
         let start := line_start (b, i, x);
+
+        // Keep findings in source order, even on blank or indented lines.
+        let warning := match start == excess with
+          | true  -> too_long 0
+          | false -> 0;
 
         let left := space (b, start);
 
@@ -228,7 +241,7 @@ let scan :=
           | true -> 0
           | false -> gap;
 
-        scan (b, left, next, nesting (raw, depth, active), count, prev)
+        scan (b, excess, left, next, nesting (raw, depth, active), count, prev)
       )
       | _ -> (
         let col := (i - base) + 1;
@@ -288,34 +301,52 @@ let scan :=
           | 35 when raw == 0 -> gap
           | _ -> 1;
 
-        scan (b, space (b, end), current, next, after, x)
+        scan (b, excess, space (b, end), current, next, after, x)
       )
   )
 
 let lint :=
-  | (b : bytes) -> (
+  | (b : bytes, excess : u32) -> (
     let mode := directive (b, bytes "// lint: width=88", 0);
 
     let left := space (b, 0);
 
     let first := margin (1, 0, left, mode);
 
-    scan (b, left, first, nesting (0, 0, 0), 0, 0)
+    scan (b, excess, left, first, nesting (0, 0, 0), 0, 0)
   )
 
+// L5 stops token scanning. Continue counting only until L7 or EOF.
+let check_tail :=
+  | (x : u32, breaks : u32) : u32 -> match x with
+    | 4294967295 -> 0
+    | 10 when breaks < file_limit -> check_tail (read 0, breaks + 1)
+    | _ when breaks < file_limit  -> check_tail (read 0, breaks)
+    | _ -> too_long 0
+
 let ingest :=
-  | (b : bytes, i : u32) : u32 -> (
+  | (b : bytes, i : u32, breaks : u32, boundary : u32) : u32 -> (
     let x := read 0;
 
     match x with
-      | 4294967295 -> lint b
-      | _ when i == 65535 -> warn (5, 1, 1)
+      // LF ends a physical line. Only another byte starts the next one.
+      | 4294967295 when i == boundary -> lint (b, 0)
+      | 4294967295 -> lint (b, boundary)
+      | _ when i == 65535 -> (
+        let warning := warn (5, 1, 1);
+
+        check_tail (x, breaks)
+      )
       | _ -> (
         let stored := put (b, i, x);
 
-        ingest (b, i + 1)
+        match x with
+          | 10 when (breaks + 1) == file_limit ->
+            ingest (b, i + 1, breaks + 1, i + 1)
+          | 10 -> ingest (b, i + 1, breaks + 1, boundary)
+          | _  -> ingest (b, i + 1, breaks, boundary)
       )
   )
 
 let main :=
-  | (_ : u32) -> ingest (alloc 196610, 0)
+  | (_ : u32) -> ingest (alloc 196610, 0, 0, 0)
