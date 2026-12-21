@@ -4,8 +4,15 @@ let config_path : u32 -> u32 =
   | dir -> join (dir, literal (bytes ".config.lr"))
 
 let root : u32 -> u32 =
+  | dir -> (
+    let found = find_root dir;
+    let valid = ensure (0 < found, bytes "No workspace found. Run lr init or change directory.\n");
+    found
+  )
+
+let find_root : u32 -> u32 =
   | dir -> match dir with
-    | 0 -> fail (bytes "No workspace found. Run lr init or change directory.\n")
+    | 0 -> 0
     | _ -> (
       let source = optional (config_path dir);
       let config = match source with
@@ -15,7 +22,7 @@ let root : u32 -> u32 =
       let kind = column (b, config, 0);
       match is (kind, bytes "workspace") with
         | true -> dir
-        | false -> root (host (10, dir, 0, 0))
+        | false -> find_root (host (10, dir, 0, 0))
     )
 
 let package : (u32, u32, u32) -> u32 =
@@ -67,20 +74,25 @@ let profile_plan : (u32, u32, u32) -> u32 =
     execute (bytes "plan", cat (row, lf 0, graph))
   )
 
+let native_selector : u32 -> u32 =
+  | _ -> (
+    let platform = host (34, 0, 0, 0);
+    match true with
+      | _ when is (platform, bytes "macos-aarch64") -> literal (bytes "M")
+      | _ when is (platform, bytes "linux-x86_64") -> literal (bytes "E")
+      | _ -> fail (bytes "Native binaries require Darwin arm64 or Linux x86-64. Select a backend.b0 profile for bytecode.")
+  )
+
+let native_plan : u32 -> u32 =
+  | plan -> append (native_selector 0, slice (plan, 1, length plan))
+
 // Resolve N before task execution or cache lookup. M requires the local
 // Apple toolchain. Explicit Linux ELF output remains cross-compilable.
 let target_plan : (u32, u32, u32) -> u32 =
   | (graph, target, profile) -> (
     let plan = profile_plan (graph, target, profile);
     match host (22, plan, 0, 0) with
-      | 78 -> (
-        let platform = host (34, 0, 0, 0);
-        let selector = match true with
-          | _ when is (platform, bytes "macos-aarch64") -> literal (bytes "M")
-          | _ when is (platform, bytes "linux-x86_64") -> literal (bytes "E")
-          | _ -> fail (bytes "Native binaries require Darwin arm64 or Linux x86-64. Select a backend.b0 profile for bytecode.");
-        append (selector, slice (plan, 1, length plan))
-      )
+      | 78 -> native_plan plan
       | 77 -> (
         let mac = is (host (34, 0, 0, 0), bytes "macos-aarch64");
         let valid = ensure (mac, bytes "backend.darwin_arm64 requires a Darwin arm64 host.");
@@ -89,14 +101,14 @@ let target_plan : (u32, u32, u32) -> u32 =
       | _ -> plan
   )
 
-// Label tests run in the VM. Keep their image separate from the binary.
+// The bootstrap workspace explicitly selects B0 (B binaries, T suites).
 let test_plan : (u32, u32) -> u32 =
   | (graph, target) -> (
     let plan = profile_plan (graph, target, literal (bytes "dev"));
     match host (22, plan, 0, 0) with
       | 66 -> plan
       | 84 -> plan
-      | 78 -> append (literal (bytes "B"), slice (plan, 1, length plan))
+      | 78 -> native_plan plan
       | _ -> fail (bytes "Label tests require a binary or suite with a native or B0 dev profile.")
   )
 
@@ -144,7 +156,7 @@ let output_mode : u32 -> u32 =
 
 let compile : (u32, u32, u32) -> u32 =
   | (mode, input, target) -> match mode with
-    | 84 -> suite_image (target, input)
+    | 84 -> analyze (bytes "c0", literal (bytes "<expanded suite>"), suite_unit (target, input))
     | 66 -> analyze (bytes "c0", target, input)
     | 68 -> analyze (bytes "c0", target, input)
     | 76 -> compile_library (input, target)
@@ -262,6 +274,14 @@ let build : (u32, u32, u32, u32, u32) -> u32 =
     let path = artifact (dir, target, profile, output_mode mode);
     let end = line_end (b, 0);
     let first = end + 1;
+    // MT and ET still need suite linking (no user main) and expansion.
+    let native_suite = match mode with
+      | 77 -> (get (b, 1)) == 84
+      | 69 -> (get (b, 1)) == 84
+      | _ -> false;
+    let selector = match native_suite with
+      | true -> literal (bytes "T")
+      | false -> slice (plan, 0, 1);
     // Key the exact length-framed linker input, before aliases are erased.
     // A hit therefore covers file boundaries, direct edges and visibility.
     let linker = match get (b, first) with
@@ -269,7 +289,7 @@ let build : (u32, u32, u32, u32, u32) -> u32 =
       | _ -> 0;
     let data = match linker with
       | 0 -> sources (b, plan, first, dir, 0)
-      | _ -> api_sources (b, plan, first + 1, dir, slice (plan, 0, 1));
+      | _ -> api_sources (b, plan, first + 1, dir, selector);
     let stamp = append (path, literal (bytes ".key"));
     let old = optional path;
     let emitter = match mode with
@@ -282,7 +302,10 @@ let build : (u32, u32, u32, u32, u32) -> u32 =
       | 77 -> tool (bytes "darwin_arm64")
       | _ -> 0;
     let compiler = tool (bytes "c0");
-    let driver = digest (compiler, emitter, linker);
+    let backend = match native_suite with
+      | true -> digest (tool (bytes "suite"), tool (bytes "test_runtime"), emitter)
+      | false -> emitter;
+    let driver = digest (compiler, backend, linker);
     let drop_compiler = free compiler;
     let drop_emitter = free emitter;
     let key = digest (driver, plan, data);
@@ -296,6 +319,7 @@ let build : (u32, u32, u32, u32, u32) -> u32 =
       | _ -> same (optional stamp, before);
     let flags = match mode with
       | 68 -> 0
+      | _ when native_suite -> 0
       | _ when end == 1 -> 0
       | _ -> slice (plan, 1, end);
     let image = match cached with
@@ -310,7 +334,9 @@ let build : (u32, u32, u32, u32, u32) -> u32 =
         let input = match linker with
           | 0 -> data
           | _ -> eval (linker, data);
-        let core = compile (mode, input, target);
+        let core = match native_suite with
+          | true -> compile (mode, suite_unit (target, input), literal (bytes "<expanded suite>"))
+          | false -> compile (mode, input, target);
         let linked = match linker with
           | 0 -> 0
           | _ -> free input;
@@ -336,27 +362,67 @@ let build : (u32, u32, u32, u32, u32) -> u32 =
     image
   )
 
-let suite_image : (u32, u32) -> u32 =
+let suite_unit : (u32, u32) -> u32 =
   | (path, source) -> (
     let lowered = analyze (bytes "suite", path, source);
     let runtime = tool (bytes "test_runtime");
-    let unit = cat (runtime, lf 0, lowered);
-    analyze (bytes "c0", literal (bytes "<expanded suite>"), unit)
+    cat (runtime, lf 0, lowered)
   )
 
-let suite : u32 -> u32 =
-  | path -> out (eval (suite_image (path, file path), 0))
+// File suites have no package label. Only opt in on an exact dev record.
+let native_dev : (bytes, u32, u32) -> bool =
+  | (b, graph, i) -> match get (b, i) with
+    | 0 -> false
+    | _ -> (
+      let end = line_end (b, i);
+      match is (slice (graph, i, end), bytes "profile\tdev\tnative") with
+        | true -> true
+        | false -> native_dev (b, graph, end + 1)
+    )
+
+let run_native : (u32, u32) -> u32 =
+  | (dir, path) -> out (host (36, dir, path, 0))
+
+let suite : (u32, u32, u32) -> u32 =
+  | (base, records, path) -> (
+    let unit = suite_unit (path, file path);
+    let expanded = literal (bytes "<expanded suite>");
+    let dir = match base with
+      | 0 -> find_root (cwd 0)
+      | _ -> base;
+    let graph = match dir with
+      | 0 -> 0
+      | _ when records == 0 -> analyze (bytes "config", config_path dir, file (config_path dir))
+      | _ -> records;
+    match native_dev (buffer graph, graph, 0) with
+      | false -> out (eval (analyze (bytes "c0", expanded, unit), 0))
+      | true -> (
+        let mode = host (22, native_selector 0, 0, 0);
+        let core = compile (mode, unit, expanded);
+        let folder = join (dir, literal (bytes ".work/dev/.suites"));
+        let absolute = match (host (22, path, 0, 0)) == 47 with
+          | true -> path
+          | false -> cat (cwd 0, literal (bytes "/"), path);
+        let output = join (folder, digest (absolute, 0, 0));
+        let written = match mode with
+          | 77 -> link_darwin (output, core)
+          | _ -> host (8, output, core, 1);
+        run_native (dir, output)
+      )
+  )
 
 let label : u32 -> bool =
   | h -> (host (22, h, 0, 0)) == 47
 
 let test : (u32, u32, u32, u32) -> u32 =
-  | (dir, source, plan, target) -> match label target with
-    | true -> (
-      let image = build (dir, source, plan, target, literal (bytes "dev"));
-      out (eval (image, 0))
-    )
-    | false -> suite (join (dir, target))
+  | (dir, source, plan, target) -> (
+    let dev = literal (bytes "dev");
+    let image = build (dir, source, plan, target, dev);
+    match host (22, plan, 0, 0) with
+      | 66 -> out (eval (image, 0))
+      | 84 -> out (eval (image, 0))
+      | _ -> run_native (dir, artifact (dir, target, dev, 0))
+  )
 
 let lint_one : u32 -> u32 =
   | path -> (

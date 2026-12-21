@@ -108,18 +108,107 @@ let greeting : (u32, bytes) -> u32 =
     ensure (is (output, bytes "Hello, demo!\n"), bytes "Wrong greeting from native binary.")
   )
 
+let native_artifact : (u32, bytes) -> u32 =
+  | (dir, relative) -> (
+    let path = join (dir, literal relative);
+    let executable = ensure ((host (27, path, 0, 0)) == 2, bytes "Missing native test executable.");
+    let image = file path;
+    let magic = match is (host (34, 0, 0, 0), bytes "macos-aarch64") with
+      | true -> bytes "\xcf\xfa\xed\xfe\x0c\x00\x00\x01"
+      | false -> bytes "\x7fELF\x02\x01\x01\x00";
+    let format = ensure (is (slice (image, 0, 8), magic), bytes "Wrong native test format.");
+    let fallback = append (path, literal (bytes ".b0"));
+    let absent = ensure ((optional fallback) == 0, bytes "Native test wrote a VM image.");
+    image
+  )
+
+let failed_test : (u32, bytes, bytes) -> u32 =
+  | (dir, args, reason) -> (
+    let status = host (40, lr args, 0, dir);
+    let failed = ensure (status == 1, bytes "Expected test failure.");
+    let silent = ensure ((length (stream 1)) == 0, bytes "Failed test leaked stale output.");
+    let detail = stream 2;
+    match contains (buffer detail, 0, reason) with
+      | true -> detail
+      | false -> (let shown = log detail; fail (bytes "Wrong test diagnostic."))
+  )
+
+// Start before any build, then invalidate both the executable and source.
+let binary_tests : u32 -> u32 =
+  | dir -> (
+    let args = bytes "test\t//app:main";
+    let path = join (dir, literal (bytes ".work/dev/app/main"));
+    let extra = failed_test (dir, bytes "test\t//app:main\textra", bytes "Expected only --frozen");
+    let empty = failed_test (dir, bytes "test\t//app:main\t", bytes "Expected only --frozen");
+    let profile = failed_test (dir, bytes "test\t//app:main\t--profile\tb0", bytes "Expected only --frozen");
+    let absent = ensure ((optional path) == 0, bytes "Invalid arguments built the target.");
+    let tested = command (dir, lr args);
+    let greeting_ok = ensure (is (tested, bytes "Hello, demo!\n"), bytes "Wrong label test output.");
+    let original = native_artifact (dir, bytes ".work/dev/app/main");
+    let frozen = failed_test (dir, bytes "test\t//app:main\t--frozen", bytes "Missing lyren.lock");
+    let source = join (dir, literal (bytes "app/main.lr"));
+    let saved = file source;
+    let corrupt = host (8, path, lf 0, 1);
+    let repaired = command (dir, lr args);
+    let fresh = ensure (same (repaired, tested), bytes "Stale executable survived a test.");
+    let good = native_artifact (dir, bytes ".work/dev/app/main");
+    let stamp = append (path, literal (bytes ".key"));
+    let key = file stamp;
+    let broken = save (source, literal (bytes "let main : u32 -> u32 =\n  | _ -> missing 0\n"));
+    let compile_error = failed_test (dir, bytes "--ai\ttest\t//app:main", bytes "\"code\":\"E19\"");
+    let intact = ensure (same (file path, good), bytes "Failed build replaced the executable.");
+    let unchanged = ensure (same (file stamp, key), bytes "Failed build replaced the key.");
+    let trap = save (source, literal (bytes "let main : u32 -> u32 =\n  | _ -> write 256\n"));
+    let runtime_error = failed_test (dir, args, bytes ".work/dev/app/main failed (");
+    let config = join (dir, literal (bytes ".config.lr"));
+    let task = literal (bytes "\nlet smoke : task = (\n  action = action.test,\n  target = \"//app:main\",\n)\n");
+    let declared = save (config, append (file config, task));
+    let changed = save (source, literal (bytes "let main : u32 -> u32 =\n  | _ -> write 65\n"));
+    let run = command (dir, lr (bytes "run\tsmoke"));
+    let current = ensure (is (run, bytes "A"), bytes "Label task ran stale output.");
+    let direct = command (dir, literal (bytes ".work/dev/app/main"));
+    let updated = ensure (same (run, direct), bytes "Label task did not rebuild the executable.");
+    save (source, saved)
+  )
+
+let suite_tests : u32 -> u32 =
+  | dir -> (
+    let path = join (dir, literal (bytes "tests/example.lr"));
+    let saved = file path;
+    let direct = command (dir, lr (bytes "test\ttests/example.lr"));
+    let ok = ensure (is (direct, bytes "ok adds two numbers\n"), bytes "Wrong file suite output.");
+    let wrong = literal (bytes "env.test (\n  let env.test.(expect, to_be);\n\n  | it \"bad sum\"\n    | expect 4 to_be 5\n)\n");
+    let changed = save (path, wrong);
+    let assertion = failed_test (dir, bytes "test\ttests/example.lr", bytes "FAIL bad sum @5 4 != 5");
+    let native = ensure (contains (buffer assertion, 0, bytes ".work/dev/.suites/"), bytes "File suite used the VM.");
+    let task = failed_test (dir, bytes "run\ttest", bytes ".work/dev/.suites/");
+    let invalid = save (path, literal (bytes "env.test (\n"));
+    let malformed = failed_test (dir, bytes "--ai\ttest\ttests/example.lr", bytes "\"code\":\"T1\"");
+    let restored = save (path, saved);
+    let config = join (dir, literal (bytes "app/.config.lr"));
+    let package = literal (bytes "let env.workspace.schema.(package, edition, binary, suite)\n\nlet app : package = (\n  edition = edition.s0_6,\n)\n\n");
+    let main_target = literal (bytes "let main : binary = (\n  source = \"main.lr\",\n)\n\n");
+    let spec = literal (bytes "let spec : suite = (\n  source = \"spec.lr\",\n)\n");
+    let declared = save (config, cat (package, main_target, spec));
+    let fixture = save (join (dir, literal (bytes "app/spec.lr")), saved);
+    let locked = command (dir, lr (bytes "pkg\tlock"));
+    let tested = command (dir, lr (bytes "test\t//app:spec\t--frozen"));
+    let same_suite = ensure (same (tested, direct), bytes "Label and file suite disagree.");
+    native_artifact (dir, bytes ".work/dev/app/spec")
+  )
+
 let native_tests : u32 -> u32 =
   | base -> (
     let created = command (base, lr (bytes "new\tdemo"));
     let dir = join (base, literal (bytes "demo"));
+    let binary_tests_ok = binary_tests dir;
     let built = command (dir, lr (bytes "build\t//app:main"));
     let direct = greeting (dir, bytes ".work/dev/app/main");
     let checked = command (dir, lr (bytes "run\tcheck"));
+    let passed = ensure (is (checked, bytes "ok adds two numbers\n"), bytes "Missing task suite output.");
     let task = greeting (dir, bytes ".work/dev/app/main");
-    let fallback = optional (join (dir, literal (bytes ".work/dev/app/main.b0")));
-    let absent = ensure (fallback == 0, bytes "Default build produced bytecode.");
-    let tested = command (dir, lr (bytes "test\t//app:main"));
-    let vm = ensure (is (tested, bytes "Hello, demo!\n"), bytes "Wrong greeting from VM.");
+    let verified = native_artifact (dir, bytes ".work/dev/app/main");
+    let suites = suite_tests dir;
     let portable = command (dir, lr (bytes "build\t//app:main\t--profile\tb0"));
     let image = file (join (dir, literal (bytes ".work/b0/app/main.b0")));
     let header = ensure (is (slice (image, 0, 4), bytes "LB0\x01"), bytes "Expected B0 v1.");

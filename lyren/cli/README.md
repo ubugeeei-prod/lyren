@@ -187,6 +187,8 @@ to overwrite existing files. From the project directory, run
 ~~~
 lr build //app:main
 .work/dev/app/main
+lr test //app:main
+lr test tests/example.lr
 lr run check
 ~~~
 
@@ -211,9 +213,11 @@ let dev : profile = (
 
 `backend.native` supports Darwin arm64 and Linux x86-64. Other hosts
 fail during planning. To request bytecode explicitly, run
-`lr build //app:main --profile b0`. Label tests such as `lr test //app:main`
-use the VM and keep their `.b0` image separate from the executable. Suites
-also run in the VM. Use a B0 profile when building a library.
+`lr build //app:main --profile b0`. With native dev, `lr test //app:main`
+builds and executes `.work/dev/app/main` from the workspace root with
+empty stdin and no arguments. A failed build stops before execution.
+The bootstrap workspace keeps its explicit `backend.b0` dev profile and
+runs binaries and suites in the VM. Use a B0 profile when building a library.
 
 On Darwin arm64, C0 emits B0 in memory. The standalone
 `lyren/bootstrap/native/darwin_arm64.lr` unit reads it and emits a
@@ -382,7 +386,7 @@ rustc --edition=2021 -O --cfg lr_wasi_tests lyren/cli/lr.rs -o /tmp/lr-driver-te
 ~~~
 
 Use `--native-only` with a fresh scratch directory on Darwin arm64 or
-Linux x86-64 to exercise a new project's executable, task, VM tests,
+Linux x86-64 to exercise a new project's executable, task, native tests,
 explicit native profile, B0 and Wasm builds. Both focused modes run offline.
 
 ## WebAssembly profiles
@@ -558,8 +562,10 @@ Import suite from env.workspace.schema in a package manifest. Give the
 suite a source file containing an env.test block and ordinary library
 dependencies. Run lr test //std:spec for a working example. The test
 runtime, suite translator, resolved dependencies and source all contribute
-to the cache key. Test executables use the B0 profile. A binary cannot
-depend on a suite. File-only suites continue to work without a manifest.
+to the cache key. A binary cannot depend on a suite. With native dev,
+label suites use the same output paths as binaries. File suites such as
+`lr test tests/example.lr` and the generated test task compile under
+`.work/dev/.suites/`. Outside a workspace, file suites run in the B0 VM.
 
 ## Library exports and aliases
 
