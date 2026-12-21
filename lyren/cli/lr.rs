@@ -16,32 +16,7 @@ use std::{
 };
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const C0: &[u8] = include_bytes!("../bootstrap/c0/core/compiler.b0");
-const CONFIG: &str = concat!(
-    include_str!("manifest.lr"),
-    "\n",
-    include_str!("config.lr"),
-    "\n",
-    include_str!("config_entry.lr")
-);
-const TASKS: &str = concat!(
-    include_str!("manifest.lr"),
-    "\n",
-    include_str!("config.lr"),
-    "\n",
-    include_str!("tasks.lr")
-);
-const DRIVER: &str = concat!(
-    include_str!("../bootstrap/c0/core/compiler.lr"),
-    "\n",
-    include_str!("../compiler/backends/native/linux_x64.lr"),
-    "\n",
-    include_str!("build_entry.lr")
-);
-const CHECK: &str = concat!(
-    include_str!("../bootstrap/c0/core/compiler.lr"),
-    "\n",
-    include_str!("../compiler/check_entry.lr")
-);
+use archive::UNITS;
 
 fn run(image: &[u8], input: &[u8]) -> Result<Vec<u8>> {
     run_vm(image, input, false)
@@ -91,89 +66,6 @@ use std::{
     hash::{DefaultHasher, Hash, Hasher},
     io::Read,
 };
-
-const LIBRARY: &str = concat!(
-    include_str!("../bootstrap/c0/core/compiler.lr"),
-    "\n",
-    include_str!("../compiler/library_entry.lr")
-);
-const CLI: &str = concat!(
-    include_str!("host.lr"),
-    "\n",
-    include_str!("component.lr"),
-    "\n",
-    include_str!("workspace.lr"),
-    "\n",
-    include_str!("packages.lr"),
-    "\n",
-    include_str!("toolchain.lr"),
-    "\n",
-    include_str!("cli.lr")
-);
-const UNITS: &[(&str, &str)] = &[
-    ("cli", CLI),
-    (
-        "diagnostics",
-        concat!(
-            include_str!("../lsp/common.lr"),
-            "\n",
-            include_str!("diagnostics.lr")
-        ),
-    ),
-    ("lsp_server", lsp::SERVER),
-    ("lsp_render", lsp::RENDER),
-    ("config", CONFIG),
-    (
-        "pins",
-        concat!(
-            include_str!("manifest.lr"),
-            "\n",
-            include_str!("config.lr"),
-            "\n",
-            include_str!("pins.lr")
-        ),
-    ),
-    ("tasks", TASKS),
-    ("build", DRIVER),
-    (
-        "darwin_arm64",
-        include_str!("../compiler/backends/native/darwin_arm64.lr"),
-    ),
-    ("check", CHECK),
-    (
-        "types",
-        concat!(
-            include_str!("../bootstrap/c0/core/compiler.lr"),
-            "\n",
-            include_str!("../compiler/types.lr")
-        ),
-    ),
-    ("library", LIBRARY),
-    ("interfaces", include_str!("interfaces.lr")),
-    ("plan", include_str!("plan.lr")),
-    ("lint", include_str!("../tooling/lint.lr")),
-    ("layout", include_str!("../tooling/layout.lr")),
-    ("suite", include_str!("../tooling/suite.lr")),
-    ("scaffold", include_str!("scaffold.lr")),
-    ("help", include_str!("help.lr")),
-    (
-        "wasm",
-        concat!(
-            include_str!("../compiler/backends/wasm/lower.lr"),
-            "\n",
-            include_str!("../compiler/backends/wasm/wasm1.lr")
-        ),
-    ),
-    (
-        "wasi",
-        concat!(
-            include_str!("../compiler/backends/wasm/lower.lr"),
-            "\n",
-            include_str!("../compiler/backends/wasm/wasi1.lr")
-        ),
-    ),
-    ("llvm", include_str!("../compiler/backends/llvm/lower.lr")),
-];
 
 fn checksum(value: impl Hash) -> [u8; 8] {
     let mut h = DefaultHasher::new();

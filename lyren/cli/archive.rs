@@ -1,6 +1,6 @@
 //! Bootstrap reader for independently compressed B0 tools. Each entry has
 //! packed length, instruction count and two eight-byte checksums.
-use super::{checksum, image, Result};
+use super::{checksum, image, lsp, Result};
 
 pub(super) const MAGIC: &[u8; 4] = b"LRA\x01";
 
@@ -69,7 +69,7 @@ pub(super) fn load(archive: &[u8], index: usize, source: [u8; 8]) -> Result<Vec<
 #[cfg(test)]
 mod tests {
     #[cfg(lr_packed)]
-    use super::super::{program, UNITS};
+    use super::super::program;
     use super::super::{run, C0};
     use super::*;
     use std::sync::OnceLock;
@@ -173,3 +173,129 @@ mod tests {
         }
     }
 }
+
+const CONFIG: &str = concat!(
+    include_str!("manifest.lr"),
+    "\n",
+    include_str!("config.lr"),
+    "\n",
+    include_str!("config_entry.lr")
+);
+const TASKS: &str = concat!(
+    include_str!("manifest.lr"),
+    "\n",
+    include_str!("config.lr"),
+    "\n",
+    include_str!("tasks.lr")
+);
+
+// Keep the same source order as //bootstrap:core.
+macro_rules! core_source {
+    () => {
+        concat!(
+            include_str!("../bootstrap/c0/core/lexer.lr"),
+            include_str!("../bootstrap/c0/core/image.lr"),
+            include_str!("../bootstrap/c0/core/signatures.lr"),
+            include_str!("../bootstrap/c0/core/expressions.lr"),
+            include_str!("../bootstrap/c0/core/variants.lr"),
+            include_str!("../bootstrap/c0/core/emit.lr"),
+            include_str!("../bootstrap/c0/core/clauses.lr"),
+        )
+    };
+}
+
+const DRIVER: &str = concat!(
+    core_source!(),
+    "\n",
+    include_str!("../compiler/backends/native/linux_x64.lr"),
+    "\n",
+    include_str!("build_entry.lr")
+);
+const CHECK: &str = concat!(
+    core_source!(),
+    "\n",
+    include_str!("../compiler/check_entry.lr")
+);
+
+const LIBRARY: &str = concat!(
+    core_source!(),
+    "\n",
+    include_str!("../compiler/library_entry.lr")
+);
+const CLI: &str = concat!(
+    include_str!("host.lr"),
+    "\n",
+    include_str!("component.lr"),
+    "\n",
+    include_str!("workspace.lr"),
+    "\n",
+    include_str!("packages.lr"),
+    "\n",
+    include_str!("toolchain.lr"),
+    "\n",
+    include_str!("cli.lr")
+);
+pub(super) const UNITS: &[(&str, &str)] = &[
+    ("cli", CLI),
+    (
+        "diagnostics",
+        concat!(
+            include_str!("../lsp/common.lr"),
+            "\n",
+            include_str!("diagnostics.lr")
+        ),
+    ),
+    ("lsp_server", lsp::SERVER),
+    ("lsp_render", lsp::RENDER),
+    ("config", CONFIG),
+    (
+        "pins",
+        concat!(
+            include_str!("manifest.lr"),
+            "\n",
+            include_str!("config.lr"),
+            "\n",
+            include_str!("pins.lr")
+        ),
+    ),
+    ("tasks", TASKS),
+    ("build", DRIVER),
+    (
+        "darwin_arm64",
+        include_str!("../compiler/backends/native/darwin_arm64.lr"),
+    ),
+    ("check", CHECK),
+    (
+        "types",
+        concat!(
+            core_source!(),
+            "\n",
+            include_str!("../compiler/types.lr")
+        ),
+    ),
+    ("library", LIBRARY),
+    ("interfaces", include_str!("interfaces.lr")),
+    ("plan", include_str!("plan.lr")),
+    ("lint", include_str!("../tooling/lint.lr")),
+    ("layout", include_str!("../tooling/layout.lr")),
+    ("suite", include_str!("../tooling/suite.lr")),
+    ("scaffold", include_str!("scaffold.lr")),
+    ("help", include_str!("help.lr")),
+    (
+        "wasm",
+        concat!(
+            include_str!("../compiler/backends/wasm/lower.lr"),
+            "\n",
+            include_str!("../compiler/backends/wasm/wasm1.lr")
+        ),
+    ),
+    (
+        "wasi",
+        concat!(
+            include_str!("../compiler/backends/wasm/lower.lr"),
+            "\n",
+            include_str!("../compiler/backends/wasm/wasi1.lr")
+        ),
+    ),
+    ("llvm", include_str!("../compiler/backends/llvm/lower.lr")),
+];

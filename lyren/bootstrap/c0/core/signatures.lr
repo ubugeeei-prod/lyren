@@ -1,0 +1,393 @@
+// Tokens are (kind, literal, byte offset). Scan headers before bodies.
+let position : bytes -> u32 =
+  | b -> word (b, 81924)
+
+let peek : bytes -> u32 =
+  | b -> word (b, position b)
+
+let take : bytes -> u32 =
+  | b -> (
+    let p = position b;
+    let advance = match (word (b, p)) == 0 with
+      | true -> p
+      | false -> save (b, 81924, p + 12);
+    word (b, p)
+  )
+
+let fail : (bytes, u32) -> u32 =
+  | (b, reason) -> (
+    let cursor = position b;
+    reject (reason, word (b, cursor + 8))
+  )
+
+let expect : (bytes, u32) -> u32 =
+  | (b, want) -> match (peek b) == want with
+    | true -> take b
+    | false -> fail (b, 10)
+
+let equal_type : (bytes, u32, u32) -> u32 =
+  | (b, a, c) -> match a == c with
+    | true -> a
+    | false -> fail (b, 11)
+
+// 1 u32, 2 bytes, 3 bool. Products intern ordered children, not widths.
+// Add 1000000 to a pair offset for successive inputs with that layout.
+let curried : u32 -> bool =
+  | t -> (t - 1000000) < 1000000
+
+// A partial points at the local let token. Its slots hold the prefix.
+let partial : u32 -> bool =
+  | t -> (t - 85920) < 264000
+
+let width : (bytes, u32) -> u32 =
+  | (b, t) -> match true with
+    | _ when nominal t -> 2
+    | _ when wrapped t -> word (b, (t - 1073741824) + 20)
+    | _ when t == 2 -> 2
+    | _ when t < 4 -> 1
+    | _ when partial t -> (
+      let id = word (b, t + 4);
+      let full = word (b, id + 8);
+      (width (b, full)) - (width (b, word (b, t + 28)))
+    )
+    | _ -> word (b, (t % 1000000) + 8)
+
+let find_pair : (bytes, u32, u32, u32) -> u32 =
+  | (b, a, c, step) -> (
+    let hash = (a * 131) + (c * 17);
+    let slot = 910384 + (((hash + step) % 2048) * 12);
+    let left = word (b, slot);
+    match left == 0 with
+      | true -> (
+        let count = (width (b, a)) + (width (b, c));
+        let valid = match count < 63 with
+          | true -> 0
+          | false -> fail (b, 16);
+        let l = save (b, slot, a);
+        let r = save (b, slot + 4, c);
+        let words = save (b, slot + 8, count);
+        slot
+      )
+      | false -> (
+        let hit = match left == a with
+          | true -> (word (b, slot + 4)) == c
+          | false -> false;
+        match hit with
+          | true -> slot
+          | false -> match step < 2047 with
+            | true -> find_pair (b, a, c, step + 1)
+            | false -> fail (b, 12)
+      )
+  )
+
+let pair : (bytes, u32, u32) -> u32 =
+  | (b, a, c) -> find_pair (b, a, c, 0)
+
+let type_items : (bytes, u32) -> u32 =
+  | (b, n) -> (
+    let bound = match n < 62 with
+      | true -> 0
+      | false -> fail (b, 16);
+    let item = ty b;
+    match (peek b) == 44 with
+      | true -> (
+        let comma = take b;
+        let rest = type_items (b, n + 1);
+        pair (b, item, rest)
+      )
+      | false -> item
+  )
+
+let ty : bytes -> u32 =
+  | b -> (
+    let k = peek b;
+    match k == 40 with
+      | true -> (
+        let open = take b;
+        let left = ty b;
+        let comma = expect (b, 44);
+        let right = type_items (b, 1);
+        let close = expect (b, 41);
+        pair (b, left, right)
+      )
+      | false -> match (k - 131) < 3 with
+        | true -> (take b) - 130
+        | false -> type_name b
+  )
+
+// Constants share the nullary constructor layout, with a scalar result.
+let s0_header : bytes -> u32 =
+  | b -> (
+    let start = expect (b, 128);
+    let id = match (peek b) < 349920 with
+      | true -> fail (b, 14)
+      | false -> take b;
+    let fresh = match word (b, id + 8) with
+      | 0 -> 0
+      | _ -> fail (b, 15);
+    match peek b with
+      | 139 -> (
+        let assign = take b;
+        let k = peek b;
+        match k with
+          | 124 -> (
+            let bar = take b;
+            // Make explicit results available to earlier and recursive calls.
+            let cursor = position b;
+            let reset = restore (b, 82920, 0);
+            let (arg, result) = clause_types b;
+            let input = save (b, id + 8, arg);
+            let output = save (b, id + 12, result);
+            save (b, 81924, cursor)
+          )
+          | _ when (k - 131) < 3 -> type_def (b, id, false)
+          | _ when 349919 < k -> type_def (b, id, new_marker (b, k))
+          | _ -> (
+            let p = position b;
+            let t = match k with
+              | 1 -> 1
+              | _ when (k - 134) < 2 -> 3
+              | _ -> fail (b, 27);
+            let token = take b;
+            let kind = save (b, id + 8, 4294967295);
+            let result = save (b, id + 12, t);
+            let x = match t with
+              | 1 -> word (b, p + 4)
+              | _ -> 135 - k;
+            let value = save (b, id + 16, x);
+            0
+          )
+      )
+      | _ -> (
+        let colon = expect (b, 58);
+        let input = save (b, id + 8, ty b);
+        let arrow = expect (b, 137);
+        let output = save (b, id + 12, ty b);
+        let eq = expect (b, 61);
+        expect (b, 124)
+      )
+  )
+
+let skip_body : (bytes, u32) -> u32 =
+  | (b, depth) -> (
+    let limit = match depth < 65 with
+      | true -> 0
+      | false -> fail (b, 20);
+    let k = peek b;
+    match k with
+      | 0 -> match depth with
+        | 0 -> 0
+        | _ -> fail (b, 10)
+      | 128 -> match depth with
+        | 0 -> k
+        | _ -> (let moved = take b; skip_body (b, depth))
+      | _ -> (
+        let moved = take b;
+        let level = match k with
+          | 40 -> depth + 1
+          | 41 -> match depth with
+            | 0 -> fail (b, 10)
+            | _ -> depth - 1
+          | _ -> depth;
+        skip_body (b, level)
+      )
+  )
+
+let signatures : bytes -> u32 =
+  | b -> match (peek b) == 0 with
+    | true -> 0
+    | false -> (
+      let p = position b;
+      let decl = match is_sum_decl b with
+        | true -> sum_decl b
+        | false -> match header b with
+          | 0 -> 0
+          | _ -> (
+            // Cache the parameter cursor in the let token.
+            let args = save (b, p + 4, position b);
+            skip_body (b, 0)
+          );
+      signatures b
+    )
+
+let lookup : (bytes, u32, u32) -> u32 =
+  | (b, id, p) -> match p == 82920 with
+    | true -> 0
+    | false -> match (word (b, p - 12)) == id with
+      | true -> p - 12
+      | false -> lookup (b, id, p - 12)
+
+let bind : (bytes, u32, u32) -> u32 =
+  | (b, id, t) -> (
+    let p = word (b, 81928);
+    let slot = word (b, 81932);
+    let next = slot + (width (b, t));
+    let valid = match next < 63 with
+      | true -> 0
+      | false -> fail (b, 16);
+    let name = match id with
+      | 136 -> 0
+      | _ when id < 349920 -> fail (b, 14)
+      | _ when 0 < (lookup (b, id, p)) -> fail (b, 17)
+      | _ when 0 < (word (b, id + 8)) -> fail (b, 17)
+      | _ -> id;
+    // Preserve the resolved type in the identifier token for editor queries.
+    let fact = save (b, (position b) - 8, t);
+    let symbol = save (b, p, name);
+    let index = save (b, p + 4, slot);
+    let kind = save (b, p + 8, t);
+    let top = save (b, 81928, p + 12);
+    let used = save (b, 81932, next);
+    slot
+  )
+
+// The last binding can capture the remaining product.
+let pattern_more : (bytes, u32, u32) -> bool =
+  | (b, p, depth) -> match word (b, p) with
+    | 0 -> false
+    | 40 -> pattern_more (b, p + 12, depth + 1)
+    | 41 -> match depth with
+      | 0 -> false
+      | _ -> pattern_more (b, p + 12, depth - 1)
+    | _ when 0 < depth -> pattern_more (b, p + 12, depth)
+    | 44 -> true
+    | _ -> (word (b, p + 12)) == 44
+
+let pattern_items : (bytes, u32) -> u32 =
+  | (b, t) -> (
+    let valid = match simple_type t with
+      | true -> fail (b, 11)
+      | false -> 0;
+    let head = pattern (b, word (b, t));
+    let comma = expect (b, 44);
+    let right = word (b, t + 4);
+    match pattern_more (b, position b, 0) with
+      | true -> pattern_items (b, right)
+      | false -> pattern (b, right)
+  )
+
+let pattern : (bytes, u32) -> u32 =
+  | (b, t) -> match (peek b) == 40 with
+    | false -> (
+      let id = take b;
+      match true with
+        | _ when id < 349920 -> bind (b, id, t)
+        | _ when (word (b, id + 8)) == 4294967293 -> (
+          let exact = equal_type (b, word (b, id + 12), t);
+          match wrapped t with
+            | true -> pattern (b, word (b, (t - 1073741824) + 16))
+            | false -> fail (b, 11)
+        )
+        | _ -> bind (b, id, t)
+    )
+    | true -> (
+      let open = take b;
+      let items = pattern_items (b, t);
+      expect (b, 41)
+    )
+
+// Values are pushed left to right, then popped into slots in reverse.
+let store_range : (bytes, u32, u32) -> u32 =
+  | (b, start, end) -> match start == end with
+    | true -> 0
+    | false -> (
+      let store = store_slot (b, end - 1);
+      store_range (b, start, end - 1)
+    )
+
+let load_range : (bytes, u32, u32) -> u32 =
+  | (b, start, end) -> match start == end with
+    | true -> 0
+    | false -> (
+      let load = load_slot (b, start);
+      load_range (b, start + 1, end)
+    )
+
+let restore : (bytes, u32, u32) -> u32 =
+  | (b, p, slot) -> (
+    let top = save (b, 81928, p);
+    save (b, 81932, slot)
+  )
+
+// Defer binding until the initializer is checked in the outer scope.
+let binding_end : bytes -> u32 =
+  | b -> match peek b with
+    | 0 -> fail (b, 10)
+    | 58 -> position b
+    | 61 -> position b
+    | 139 -> position b
+    | 137 -> fail (b, 10)
+    | 59 -> fail (b, 10)
+    | _ -> (let token = take b; binding_end b)
+
+let more_names : (bytes, u32, u32) -> u32 =
+  | (b, end, t) -> match (position b) == end with
+    | true -> 0
+    | false -> (
+      let name = bind (b, take b, t);
+      1 + (more_names (b, end, t))
+    )
+
+// Resolve a wrapper or product pattern before considering shared names.
+let bind_pattern : (bytes, u32, u32, u32, bool) -> u32 =
+  | (b, names, end, t, shared) -> (
+    let resume = position b;
+    let rewind = save (b, 81924, names);
+    let bound = pattern (b, t);
+    let extra = match true with
+      | _ when (position b) == end -> 0
+      | _ when shared -> match (position b) == (names + 12) with
+        | true -> more_names (b, end, t)
+        | false -> fail (b, 10)
+      | _ -> fail (b, 10);
+    let back = save (b, 81924, resume);
+    extra
+  )
+
+let parameters : (bytes, bool) -> (u32, u32) =
+  | (b, first) -> (
+    let names = position b;
+    let end = binding_end b;
+    let colon = expect (b, 58);
+    let t = ty b;
+    let single = match first with
+      | true -> (peek b) == 41
+      | false -> false;
+    let extra = bind_pattern (b, names, end, t, single);
+    match peek b with
+      | 44 -> (
+        let comma = take b;
+        let (rest, _) = parameters (b, false);
+        (pair (b, t, rest), 0)
+      )
+      | _ -> (let close = expect (b, 41); (t, extra))
+  )
+
+let inputs : bytes -> u32 =
+  | b -> (
+    let open = expect (b, 40);
+    let (t, extra) = parameters (b, true);
+    let rest = match peek b with
+      | 40 -> inputs b
+      | _ -> 0;
+    prepend (b, t, extra, rest)
+  )
+
+let prepend : (bytes, u32, u32, u32) -> u32 =
+  | (b, t, n, rest) -> (
+    let input = match rest with
+      | 0 -> t
+      | _ -> 1000000 + (pair (b, t, rest));
+    match n with
+      | 0 -> input
+      | _ -> prepend (b, t, n - 1, input)
+  )
+
+let clause_types : bytes -> (u32, u32) =
+  | b -> (
+    let input = inputs b;
+    let result = match peek b with
+      | 58 -> (let colon = take b; ty b)
+      | _ -> 0;
+    (input, result)
+  )

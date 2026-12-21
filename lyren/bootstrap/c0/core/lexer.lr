@@ -1,0 +1,258 @@
+// C0 core. All mutable compiler state lives in the invocation arena.
+// Source [0,81920), registers 81920, bindings 82920, tokens 85920,
+// symbols 349920, output 550384. Offsets and B0 operands are little endian.
+let word : (bytes, u32) -> u32 =
+  | (b, p) -> (
+    let lo = (get (b, p)) + ((get (b, p + 1)) * 256);
+    let hi = (get (b, p + 2)) + ((get (b, p + 3)) * 256);
+    lo + (hi * 65536)
+  )
+
+let save : (bytes, u32, u32) -> u32 =
+  | (b, p, n) -> (
+    let a = put (b, p, n % 256);
+    let c = put (b, p + 1, (n / 256) % 256);
+    let d = put (b, p + 2, (n / 65536) % 256);
+    let e = put (b, p + 3, n / 16777216);
+    n
+  )
+
+// Rejections produce a non-image diagnostic with a decimal byte offset.
+let print_num : u32 -> u32 =
+  | n -> (
+    let prefix = match n < 10 with
+      | true -> 0
+      | false -> print_num (n / 10);
+    write (48 + (n % 10))
+  )
+
+let reject : (u32, u32) -> u32 =
+  | (reason, pos) -> (
+    let mark = write 69;
+    let code = print_num reason;
+    let sep = write 64;
+    let offset = print_num pos;
+    let lf = write 10;
+    write 256
+  )
+
+let ingest : (bytes, u32) -> u32 =
+  | (b, i) -> (
+    let x = read 0;
+    match x == 4294967295 with
+      | true -> i
+      | false -> match i < 81919 with
+        | false -> reject (1, i)
+        | true -> match (x - 1) < 127 with
+          | false -> reject (2, i)
+          | true -> (
+            let stored = put (b, i, x);
+            ingest (b, i + 1)
+          )
+  )
+
+let letter : u32 -> u32 =
+  | x -> match (x - 97) < 26 with
+    | true -> x - 96
+    | false -> match (x - 48) < 10 with
+      | true -> x - 21
+      | false -> match x == 95 with
+        | true -> 0
+        | false -> 37
+
+// Base 37 with a leading 1 is injective for words of at most five bytes.
+let keyword : u32 -> u32 =
+  | h -> match h with
+    | 67286 -> 128
+    | 93786202 -> 129
+    | 3052249 -> 130
+    | 80541 -> 131
+    | 74386188 -> 132
+    | 1996569 -> 133
+    | 2912645 -> 134
+    | 80656712 -> 135
+    | 37 -> 136
+    | 71842940 -> 140
+    | 2849856 -> 141
+    | 60441 -> 142
+    | 73354 -> 143
+    | 2792801 -> 144
+    | 113374480 -> 145
+    | 3050331 -> 147
+    | _ -> 0
+
+let same : (bytes, u32, u32, u32) -> bool =
+  | (b, x, y, n) -> match n == 0 with
+    | true -> true
+    | false -> match (get (b, x)) == (get (b, y)) with
+      | false -> false
+      | true -> same (b, x + 1, y + 1, n - 1)
+
+let intern : (bytes, u32, u32, u32, u32) -> u32 =
+  | (b, start, len, hash, step) -> (
+    let slot = 349920 + (((hash + step) % 8192) * 24);
+    let n = word (b, slot + 4);
+    match n == 0 with
+      | true -> (
+        let pos = save (b, slot, start);
+        let length = save (b, slot + 4, len);
+        slot
+      )
+      | false -> (
+        let hit = match n == len with
+          | true -> same (b, start, word (b, slot), n)
+          | false -> false
+        ;
+        match hit with
+          | true -> slot
+          | false -> match step < 8191 with
+            | true -> intern (b, start, len, hash, step + 1)
+            | false -> reject (3, start)
+      )
+  )
+
+let identifier : (bytes, u32, u32, u32) -> u32 =
+  | (b, start, i, hash) -> (
+    let v = letter (get (b, i));
+    match v == 37 with
+      | false -> identifier (b, start, i + 1, (hash * 37) + v)
+      | true -> (
+        let len = i - start;
+        let key = match len < 6 with
+          | true -> keyword hash
+          | false -> 0;
+        let id = match key == 0 with
+          | true -> intern (b, start, len, hash, 0)
+          | false -> key;
+        let entry = match len == 4 with
+          | true -> match hash == 2534366 with
+            | true -> save (b, 81944, id)
+            | false -> 0
+          | false -> 0
+        ;
+        let stop = save (b, 81948, i);
+        id
+      )
+  )
+
+let decimal : (bytes, u32, u32) -> u32 =
+  | (b, i, acc) -> (
+    let digit = (get (b, i)) - 48;
+    match digit < 10 with
+      | false -> (
+        let end = save (b, 81948, i);
+        acc
+      )
+      | true -> match acc < 429496730 with
+        | false -> reject (4, i)
+        | true -> (
+          let next = (acc * 10) + digit;
+          match next < digit with
+            | true -> reject (4, i)
+            | false -> decimal (b, i + 1, next)
+        )
+  )
+
+let comment : (bytes, u32) -> u32 =
+  | (b, i) -> (
+    match get (b, i) with
+      | 0 -> i
+      | 10 -> i + 1
+      | _ -> comment (b, i + 1)
+  )
+
+let skip : (bytes, u32) -> u32 =
+  | (b, i) -> match get (b, i) with
+    | 32 -> skip (b, i + 1)
+    | 13 -> skip (b, i + 1)
+    | 9 -> skip (b, i + 1)
+    | 10 -> skip (b, i + 1)
+    | 47 when (get (b, i + 1)) == 47 -> skip (b, comment (b, i + 2))
+    | _ -> i
+
+let hex_digit : (bytes, u32) -> u32 =
+  | (b, i) -> (
+    let x = get (b, i);
+    match (x - 48) < 10 with
+      | true -> x - 48
+    | false -> match (x - 65) < 6 with
+      | true -> x - 55
+      | false -> match (x - 97) < 6 with
+        | true -> x - 87
+        | false -> reject (7, i)
+  )
+
+let escape_byte : (u32, u32) -> u32 =
+  | (x, i) -> match x with
+    | 110 -> 10
+    | 114 -> 13
+    | 116 -> 9
+    | 34 -> 34
+    | 92 -> 92
+    | _ -> reject (7, i)
+
+let quoted : (bytes, u32, u32) -> u32 =
+  | (b, i, dst) -> (
+    let x = get (b, i);
+    let valid = match (x - 32) < 95 with
+      | true -> 0
+      | false -> reject (7, i);
+    match x == 34 with
+    | true -> (let end = save (b, 81948, i + 1); dst)
+    | false -> match x == 92 with
+      | false -> (let out = put (b, dst, x); quoted (b, i + 1, dst + 1))
+      | true -> (
+        let tag = get (b, i + 1);
+        let hex = tag == 120;
+        let value = match hex with
+          | true -> ((hex_digit (b, i + 2)) * 16) + (hex_digit (b, i + 3))
+          | false -> escape_byte (tag, i + 1);
+        let stored = put (b, dst, value);
+        let advance = match hex with
+          | true -> 4
+          | false -> 2;
+        quoted (b, i + advance, dst + 1)
+      )
+  )
+
+let lex : (bytes, u32, u32) -> u32 =
+  | (b, from, p) -> (
+    let i = skip (b, from);
+    let room = match p < 349908 with
+      | true -> 0
+      | false -> reject (5, i);
+    let printable = match (get (b, i)) == 0 with
+      | true -> 0
+      | false -> match ((get (b, i)) - 32) < 95 with
+        | true -> 0
+        | false -> reject (2, i);
+    let x = get (b, i);
+    let offset = save (b, p + 8, i);
+    let kind = match x with
+      | 34 -> (
+        let count = save (b, p + 4, (quoted (b, i + 1, i)) - i);
+        146
+      )
+      | _ when (x - 48) < 10 -> (
+        let value = save (b, p + 4, decimal (b, i, 0));
+        1
+      )
+      | _ when (letter x) < 37 -> identifier (b, i, i, 1)
+      | _ -> (
+        let duo = (x * 256) + (get (b, i + 1));
+        let op = match duo with
+          | 11582 -> 137
+          | 15677 -> 138
+          | 14909 -> 139
+          | _ -> x;
+        let length = match op < 128 with
+          | true -> 1
+          | false -> 2;
+        let next = save (b, 81948, i + length);
+        op
+      );
+    let done = save (b, p, kind);
+    match kind == 0 with
+      | true -> p
+      | false -> lex (b, word (b, 81948), p + 12)
+  )
