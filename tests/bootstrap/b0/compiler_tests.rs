@@ -1093,3 +1093,35 @@ fn source_limit_keeps_the_last_terminator_out_of_registers() {
     src.push(' ');
     rejected(src.as_bytes(), 1);
 }
+
+#[test]
+fn clause_result_covers_every_arm_and_preserves_tail_calls() {
+    let source = r#"let main :=
+  | (_ : u32) -> countdown (10000, 65)
+
+let countdown :=
+  | (n : u32, answer : u32) : u32 -> match n == 0 with
+    | true -> write answer
+    | false -> countdown (n - 1, answer)"#;
+    let program = compile(source);
+    let old = source.replace("countdown :=\n  | (n : u32, answer : u32) : u32", "countdown : (u32, u32) -> u32 =\n  | (n, answer)");
+    assert_eq!(program, compile(&old));
+    assert_eq!(success(&program, b""), b"A");
+    rejected(source.replace("-> write answer", "-> true").as_bytes(), 11);
+    rejected(source.replace("-> countdown (n - 1, answer)", "-> false").as_bytes(), 11);
+}
+
+#[test]
+fn clause_result_contracts_are_checked_without_casts() {
+    let valid = "let value := | (flag : bool) : u32 -> match flag with | true -> 65 | false -> 66\nlet main := | (_ : u32) -> write (value true)";
+    assert_eq!(compile(valid), compile(&valid.replace(" : u32 -> match", " -> match")));
+    let fragment = "let main := | (_ : u32) -> 0";
+    for (clause, code) in [
+        ("(x : u32) : bool -> x", 11),
+        ("(x : u32) : missing -> x", 13),
+        ("(x : u32) : u32 x", 10),
+        ("(x : u32) : (u32, bool) -> (x, x)", 11),
+    ] {
+        rejected(format!("let f := | {clause}\n{fragment}").as_bytes(), code);
+    }
+}
