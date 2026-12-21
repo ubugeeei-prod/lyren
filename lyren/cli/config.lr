@@ -1,5 +1,9 @@
 // Typed, declarative Lyren configuration. The source occupies 1..32767.
 // Each declaration stores a kind, binding and seven optional field offsets.
+// Reserve 120000..316607 for six bytes per source offset in the name index.
+let config_buffer : u32 -> bytes =
+  | _ -> alloc 320000
+
 let decimal : u32 -> u32 =
   | n -> (
     let upper = match n < 10 with
@@ -71,16 +75,15 @@ let initial : u32 -> bool =
     | true -> true
     | false -> (x - 97) < 26
 
+let name_byte : u32 -> bool =
+  | x -> match initial x with
+    | true -> true
+    | false -> (x - 48) < 10
+
 let end_name : (bytes, u32) -> u32 =
-  | (b, i) -> (
-    let x = get (b, i);
-    let more = match initial x with
-      | true -> true
-      | false -> (x - 48) < 10;
-    match more with
-      | true -> end_name (b, i + 1)
-      | false -> i
-  )
+  | (b, i) -> match name_byte (get (b, i)) with
+    | true -> end_name (b, i + 1)
+    | false -> i
 
 let next_name : (bytes, u32) -> u32 =
   | (b, i) -> (
@@ -90,20 +93,15 @@ let next_name : (bytes, u32) -> u32 =
 
 let equal : (bytes, u32, bytes, u32) -> bool =
   | (b, i, s, j) -> match j == (size s) with
-    | true -> (end_name (b, i)) == i
+    | true -> match name_byte (get (b, i)) with
+      | true -> false
+      | false -> true
     | false -> match (get (b, i)) == (get (s, j)) with
       | true -> equal (b, i + 1, s, j + 1)
       | false -> false
 
 let is : (bytes, u32, bytes) -> bool =
   | (b, i, s) -> equal (b, i, s, 0)
-
-let same : (bytes, u32, u32) -> bool =
-  | (b, p, q) -> match (end_name (b, p)) == p with
-    | true -> (end_name (b, q)) == q
-    | false -> match (get (b, p)) == (get (b, q)) with
-      | true -> same (b, p + 1, q + 1)
-      | false -> false
 
 let save : (bytes, u32, u32) -> u32 =
   | (b, slot, n) -> (
@@ -134,12 +132,47 @@ let text : (bytes, u32) -> u32 =
     skip (b, end + 1)
   )
 
-let locate : (bytes, u32, u32, u32) -> u32 =
-  | (b, i, end, name) -> match i == end with
-    | true -> 0
-    | false -> match same (b, load (b, i + 2), name) with
-      | true -> i
-      | false -> locate (b, i + 18, end, name)
+// Trie nodes use the source position of the first spelling of a prefix.
+// Each holds a first child, next sibling and complete binding. Siblings
+// have distinct bytes, so even a shared prefix costs one pass per name.
+let sibling : (bytes, u32, u32) -> u32 =
+  | (b, node, x) -> match node with
+    | 0 -> 0
+    | _ when (get (b, node)) == x -> node
+    | _ -> sibling (b, load (b, 120002 + (node * 6)), x)
+
+let name_node : (bytes, u32, u32, bool) -> u32 =
+  | (b, node, p, insert) -> match name_byte (get (b, p)) with
+    | false -> node
+    | true -> (
+      let slot = 120000 + (node * 6);
+      let first = load (b, slot);
+      let child = sibling (b, first, get (b, p));
+      match child with
+        | 0 when insert -> (
+          let next = save (b, 120002 + (p * 6), first);
+          let added = save (b, slot, p);
+          name_node (b, p, p + 1, insert)
+        )
+        | 0 -> 0
+        | _ -> name_node (b, child, p + 1, insert)
+    )
+
+// Declarations share root zero. Each export list uses its opening bracket
+// as a private root, so aliases in different libraries are independent.
+let bind_name : (bytes, u32, u32, u32) -> u32 =
+  | (b, root, p, row) -> (
+    let node = name_node (b, root, p, true);
+    let slot = 120004 + (node * 6);
+    let unique = check ((load (b, slot)) == 0, 6, p);
+    save (b, slot, row)
+  )
+
+let locate : (bytes, u32) -> u32 =
+  | (b, p) -> (
+    let node = name_node (b, 0, p, false);
+    load (b, 120004 + (node * 6))
+  )
 
 let copy : (bytes, u32, u32) -> u32 =
   | (b, i, end) -> match i == end with
@@ -169,8 +202,8 @@ let edge : (bytes, u32, u32) -> u32 =
     write 10
   )
 
-let references : (bytes, u32, u32, u32) -> u32 =
-  | (b, p, end, node) -> match (get (b, p)) == 93 with
+let references : (bytes, u32, bool, u32) -> u32 =
+  | (b, p, validate, node) -> match (get (b, p)) == 93 with
     | true -> skip (b, p + 1)
     | false -> (
       let label = (get (b, p)) == 34;
@@ -182,12 +215,12 @@ let references : (bytes, u32, u32, u32) -> u32 =
           stop
         )
         | false -> next_name (b, p);
-      let resolved = match end == 0 with
-        | true -> 0
-        | false -> match label with
+      let resolved = match validate with
+        | false -> 0
+        | true -> match label with
           | true -> 0
           | false -> (
-            let item = locate (b, 33018, end, p);
+            let item = locate (b, p);
             check ((get (b, item)) == 5, 8, p)
           );
       let emitted = match node == 0 with
@@ -195,7 +228,7 @@ let references : (bytes, u32, u32, u32) -> u32 =
         | false -> edge (b, node, p);
       match (get (b, next)) == 93 with
         | true -> skip (b, next + 1)
-        | false -> references (b, expect (b, next, 44), end, node)
+        | false -> references (b, expect (b, next, 44), validate, node)
     )
 
 let fields : (bytes, u32, u32) -> u32 =
@@ -211,7 +244,7 @@ let fields : (bytes, u32, u32) -> u32 =
         | _ -> qualify (b, id, start);
       let next = match t with
         | 5 -> match id with
-          | 4 -> exports (b, expect (b, value, 91), 0, 0)
+          | 4 -> exports (b, expect (b, value, 91), value, 0, 0)
           | _ -> parse_value (b, id, value)
         | 4 -> match id with
           | 6 -> settings (b, value)
@@ -233,7 +266,7 @@ let declarations : (bytes, u32, u32) -> u32 =
       let name = next_name (b, p);
       let imported = schema_name (b, name);
       let unbound = check ((get (b, 32800 + imported)) == 0, 6, name);
-      let unique = check ((locate (b, 33000, row, name)) == 0, 6, name);
+      let unique = bind_name (b, 0, name, row);
       let ty = expect (b, next_name (b, name), 58);
       let t = declared (b, ty);
       let allowed = match row with
@@ -288,13 +321,13 @@ let emit_row : (bytes, u32) -> u32 =
   )
 
 // Resolve forward references before emitting records or selecting tools.
-let validate_linker : (bytes, u32, u32) -> u32 =
-  | (b, row, end) -> match load (b, row + 10) with
+let validate_linker : (bytes, u32) -> u32 =
+  | (b, row) -> match load (b, row + 10) with
     | 0 -> 0
     | _ -> (
       let id = load (b, row + 10);
       let native = check (is (b, load (b, row + 12), bytes "linux_x64"), 11, id);
-      let task = locate (b, 33018, end, id);
+      let task = locate (b, id);
       let declared_task = check ((get (b, task)) == 9, 11, id);
       let action = task_action (b, load (b, task + 4));
       let exec = check (action == 5, 11, id);
@@ -312,22 +345,24 @@ let visit : (bytes, u32, u32, bool) -> u32 =
     | true -> 0
     | false -> (
       let checked = match get (b, row) with
+        | 10 when emit -> 0
         | 10 -> tool_version (b, (load (b, row + 10)) + 1, true)
-        | 9 -> validate_task (b, row, end)
+        | 9 when emit -> 0
+        | 9 -> validate_task (b, row)
         | 4 -> match emit with
           | true -> emit_row (b, row)
-          | false -> validate_linker (b, row, end)
+          | false -> validate_linker (b, row)
         | _ -> (
           let name = match emit with
             | true -> (let record = emit_row (b, row); load (b, row + 2))
             | false -> 0;
           let api = match get (b, row) with
-            | 5 -> publish (b, row, name)
+            | 5 when emit -> publish (b, row, name)
             | _ -> 0;
           let deps = load (b, row + 16);
           match deps with
             | 0 -> 0
-            | _ -> references (b, skip (b, deps + 1), end, name)
+            | _ -> references (b, skip (b, deps + 1), name == 0, name)
         );
       visit (b, row + 18, end, emit)
     )
@@ -376,22 +411,22 @@ let task_value : (bytes, u32, u32) -> u32 =
       let program = check (0 < (initial_byte - 34), 5, first);
       arguments (b, first, false)
     )
-    | _ -> references (b, expect (b, p, 91), 0, 0)
+    | _ -> references (b, expect (b, p, 91), false, 0)
 
-let task_dependencies : (bytes, u32, u32) -> u32 =
-  | (b, end, p) -> match get (b, p) with
+let task_dependencies : (bytes, u32) -> u32 =
+  | (b, p) -> match get (b, p) with
     | 93 -> 0
     | _ -> (
-      let item = locate (b, 33018, end, p);
+      let item = locate (b, p);
       let valid = check ((get (b, item)) == 9, 8, p);
       let next = next_name (b, p);
       match get (b, next) with
         | 93 -> 0
-        | _ -> task_dependencies (b, end, expect (b, next, 44))
+        | _ -> task_dependencies (b, expect (b, next, 44))
     )
 
-let validate_task : (bytes, u32, u32) -> u32 =
-  | (b, row, end) -> (
+let validate_task : (bytes, u32) -> u32 =
+  | (b, row) -> (
     let name = load (b, row + 2);
     let action = task_action (b, load (b, row + 4));
     let target = load (b, row + 6);
@@ -400,7 +435,7 @@ let validate_task : (bytes, u32, u32) -> u32 =
     let deps = load (b, row + 16);
     let needs = match deps with
       | 0 -> 0
-      | _ -> task_dependencies (b, end, skip (b, deps + 1));
+      | _ -> task_dependencies (b, skip (b, deps + 1));
     let program = match action with
       | 5 -> check (0 < argv, 7, name)
       | _ -> check (argv == 0, 4, name);
@@ -410,7 +445,7 @@ let validate_task : (bytes, u32, u32) -> u32 =
     match action with
       | 3 -> (
         let present = check (0 < profile, 7, name);
-        let item = locate (b, 33018, end, profile);
+        let item = locate (b, profile);
         check ((get (b, item)) == 4, 8, profile)
       )
       | _ -> check (profile == 0, 4, name)
@@ -439,18 +474,6 @@ let tool_version : (bytes, u32, bool) -> u32 =
       | _ -> error (5, i)
   )
 
-// The public spelling is the key. One implementation may have several
-// public aliases. The scratch table is local to this export list.
-let unique_export : (bytes, u32, u32) -> u32 =
-  | (b, p, n) -> match n with
-    | 0 -> 0
-    | _ -> (
-      let previous = load (b, 100000 + ((n - 1) * 2));
-      match same (b, previous, p) with
-        | true -> error (6, p)
-        | false -> unique_export (b, p, n - 1)
-    )
-
 let export_row : (bytes, u32, u32, u32) -> u32 =
   | (b, owner, public, local) -> (
     let start = copy (bytes "export\t", 0, 7);
@@ -462,8 +485,8 @@ let export_row : (bytes, u32, u32, u32) -> u32 =
     write 10
   )
 
-let exports : (bytes, u32, u32, u32) -> u32 =
-  | (b, p, owner, n) -> match get (b, p) with
+let exports : (bytes, u32, u32, u32, u32) -> u32 =
+  | (b, p, root, owner, n) -> match get (b, p) with
     | 93 -> skip (b, p + 1)
     | _ -> (
       let spelling = check (public_name (b, p), 5, p);
@@ -475,21 +498,20 @@ let exports : (bytes, u32, u32, u32) -> u32 =
       let row = match owner with
         | 0 -> (
           let valid = check (n < 8192, 5, p);
-          let unique = unique_export (b, p, n);
-          save (b, 100000 + (n * 2), p)
+          bind_name (b, root, p, local)
         )
         | _ -> export_row (b, owner, p, local);
       match get (b, next) with
         | 93 -> skip (b, next + 1)
-        | _ -> exports (b, expect (b, next, 44), owner, n + 1)
+        | _ -> exports (b, expect (b, next, 44), root, owner, n + 1)
     )
 
 let publish : (bytes, u32, u32) -> u32 =
   | (b, row, owner) -> match load (b, row + 4) with
     | 0 -> 0
     | _ -> (
-      let start = (load (b, row + 4)) + 1;
-      exports (b, skip (b, start), owner, 0)
+      let root = load (b, row + 4);
+      exports (b, skip (b, root + 1), root, owner, 0)
     )
 
 let public_name : (bytes, u32) -> bool =

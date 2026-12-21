@@ -41,48 +41,51 @@ let emit_task : (bytes, u32) -> u32 =
     write 10
   )
 
-let prerequisites : (bytes, u32, u32, u32) -> u32 =
-  | (b, p, end, pass) -> match get (b, p) with
+let prerequisites : (bytes, u32, u32) -> u32 =
+  | (b, p, pass) -> match get (b, p) with
     | 93 -> 0
     | _ -> (
-      let row = locate (b, 33018, end, p);
-      let ordered = schedule (b, row, end, pass);
+      let row = locate (b, p);
+      let ordered = schedule (b, row, pass);
       let next = next_name (b, p);
       match get (b, next) with
         | 93 -> 0
-        | _ -> prerequisites (b, expect (b, next, 44), end, pass)
+        | _ -> prerequisites (b, expect (b, next, 44), pass)
     )
 
-let schedule : (bytes, u32, u32, u32) -> u32 =
-  | (b, row, end, pass) -> (
-    let slot = row + pass;
-    match get (b, slot) with
+// The spare byte after the kind tracks visitation. Finish the cycle
+// check (2) before emitting anything, then mark each emitted task (3).
+let schedule : (bytes, u32, u32) -> u32 =
+  | (b, row, pass) -> (
+    let slot = row + 1;
+    let state = get (b, slot);
+    match state with
       | 1 -> error (10, load (b, row + 2))
-      | 2 -> 0
+      | _ when state == pass -> 0
       | _ -> (
         let visiting = put (b, slot, 1);
         let deps = load (b, row + 16);
         let ready = match deps with
           | 0 -> 0
-          | _ -> prerequisites (b, skip (b, deps + 1), end, pass);
-        let done = put (b, slot, 2);
+          | _ -> prerequisites (b, skip (b, deps + 1), pass);
+        let done = put (b, slot, pass);
         match pass with
-          | 120000 -> 0
+          | 2 -> 0
           | _ -> emit_task (b, row)
       )
   )
 
 let main : u32 -> u32 =
   | _ -> (
-    let b = alloc 300000;
+    let b = config_buffer 0;
     let name = request (b, 110000);
     let end = read_config b;
     match get (b, 110000) with
       | 0 -> list_tasks (b, 33018, end)
       | _ -> (
-        let row = locate (b, 33018, end, 110000);
+        let row = locate (b, 110000);
         let task = check ((get (b, row)) == 9, 8, 1);
-        let valid = schedule (b, row, end, 120000);
-        schedule (b, row, end, 200000)
+        let valid = schedule (b, row, 2);
+        schedule (b, row, 3)
       )
   )

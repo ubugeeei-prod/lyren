@@ -92,21 +92,46 @@ let tag : (bytes, u32) -> u32 =
     | _ when matches (b, p, bytes "export", 0) -> 8
     | _ -> check (false, 1)
 
-// Name lookup ends before DFS starts, so borrow the result table.
-// A named row links to its predecessor at slot i. Slot i + 1 inside a
-// member row heads its targets. Slot 1 in the request heads the members.
-let find : (bytes, u32, u32) -> u32 =
-  | (b, i, name) -> match i with
+// A trie rooted at 0 holds members. Each member row roots its own targets.
+// Nodes are byte offsets inside names, so their sibling and terminal row
+// slots never overlap metadata at row starts. First-child links borrow
+// the result table until the last lookup, before DFS.
+let sibling : (bytes, u32, u32) -> u32 =
+  | (b, node, x) -> match node with
     | 0 -> 0
-    | _ when identical (b, field (b, i), name) -> i
-    | _ -> find (b, load (b, 327680 + (i * 2)), name)
+    | _ when (get (b, node)) == x -> node
+    | _ -> sibling (b, load (b, 458754 + (node * 4)), x)
 
-let head : (bytes, u32) -> u32 =
-  | (b, scope) -> load (b, 327682 + (scope * 2))
+// Each sibling list contains at most one node per printable byte.
+let name_node : (bytes, u32, u32, bool) -> u32 =
+  | (b, node, p, insert) -> match (get (b, p)) < 32 with
+    | true -> node
+    | false -> (
+      let slot = 327680 + (node * 2);
+      let first = load (b, slot);
+      let child = sibling (b, first, get (b, p));
+      match child with
+        | 0 when insert -> (
+          let next = store (b, 458754 + (p * 4), first);
+          let added = store (b, slot, p);
+          name_node (b, p, p + 1, insert)
+        )
+        | 0 -> 0
+        | _ -> name_node (b, child, p + 1, insert)
+    )
+
+let bind_name : (bytes, u32, u32, u32) -> u32 =
+  | (b, scope, name, row) -> (
+    let node = name_node (b, scope, name, true);
+    let slot = 458756 + (node * 4);
+    let unique = check ((load (b, slot)) == 0, 3);
+    store (b, slot, row)
+  )
 
 let locate : (bytes, u32, u32) -> u32 =
   | (b, scope, name) -> (
-    let found = find (b, head (b, scope), name);
+    let node = name_node (b, scope, name, false);
+    let found = load (b, 458756 + (node * 4));
     let known = check (0 < found, 2);
     found
   )
@@ -157,7 +182,7 @@ let index_rows : (bytes, u32, u32) -> u32 =
         | _ -> after;
       let count = check ((get (b, delimiter)) == 10, 1);
       let active = match t == 4 with
-        | true -> find (b, head (b, 0), name)
+        | true -> locate (b, 0, name)
         | false -> scope;
       let known = match t < 4 with
         | true -> check (active == 0, 1)
@@ -168,15 +193,12 @@ let index_rows : (bytes, u32, u32) -> u32 =
       let unique = match named with
         | true -> (
           let clean = path (b, last, last);
-          let previous = head (b, active);
-          let fresh = check ((find (b, previous, name)) == 0, 3);
-          let linked = store (b, 327680 + (i * 2), previous);
-          store (b, 327682 + (active * 2), i)
+          bind_name (b, active, name, i)
         )
         | false -> 0;
       let saved = put (b, 196608 + i, t);
       let linked = store (b, 65536 + (i * 2), active);
-      index_rows (b, line (b, i), active)
+      index_rows (b, delimiter + 1, active)
     )
 
 let split : (bytes, u32) -> u32 =
