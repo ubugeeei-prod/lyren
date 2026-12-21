@@ -1,0 +1,65 @@
+# Performance and verification goals
+
+We aim for Go-like build, check and test latency, Zig-like executable size,
+Rust-like native runtime and the verification depth of Lean and Cubical Agda.
+Compare equivalent work on the same host and record tool versions, cache
+state, linking and correctness checks. We have no matched Go latency baseline.
+
+## Mac baseline · 2026-12-21
+
+macOS 26.6.2 arm64, checkout `af91b7618759`, local [CLI](../lyren/cli/README.md#run-lr)
+`lr192` (1,342,944 bytes,
+SHA-256 `0a68034e4f955ea1bbe12333582adf27c14cc0500af63684506f9ebe2b8dd97d`).
+
+Start with three fresh workspace copies without `.work`. In each root, run
+each row four times consecutively in order, using a new process each time.
+Use zsh 5.9.2 `time` with `TIMEFMT='%*E wall %M maxrss'`. Columns show median
+wall time and maximum process RSS for first runs (3) and unchanged repeats (9).
+For build and test, `--ai` confirmed a cold miss followed by three warm hits.
+The suite reruns on every hit. Check and exec have no artifact cache.
+Their columns distinguish launch order only. OS caches stayed live.
+
+| Arguments to `lr192` | First (s) | Repeat (s) | First RSS (KiB) | Repeat RSS (KiB) |
+| --- | ---: | ---: | ---: | ---: |
+| `check lyren/bootstrap/c0/core/compiler.lr` | 3.208 | 3.212 | 5,152 | 5,152 |
+| `--ai build //bootstrap:compiler` | 8.386 | 4.427 | 7,296 | 8,320 |
+| `--ai test //std:spec` | 2.367 | 1.161 | 9,088 | 8,272 |
+| `exec .x/bench/mix.lr` | 1.839 | 1.841 | 5,584 | 5,584 |
+
+All 48 launches succeeded. `.work/dev/bootstrap/compiler.b0` matched
+[the pinned image](../lyren/bootstrap/c0/core/compiler.b0) byte for byte.
+All four [UTF-8 and arithmetic cases](../lyren/std/spec.lr) passed each time.
+For exec, redirect stdin from a one-byte file containing `00` hex and stdout
+to a file. The million updates always returned hex `48 51 fe 73`.
+Timing includes compilation and VM execution.
+
+After these rows, `du -sk .work` reported 104 KiB allocated. File lengths
+totaled 94,210 bytes (compiler 53,984, suite 40,194, two 16-byte keys).
+
+## Blacksmith reports
+
+The [Linux x86-64 run for this revision](https://github.com/ubugeeei-prod/lyren/actions/runs/50754338030)
+measured a 25,411-byte Lyren ELF and 880.966 ms median for the
+[same recurrence](../.x/bench/README.md). The [native log](https://github.com/ubugeeei-prod/lyren/actions/runs/50754338030/job/156618261065)
+covers seven verified launches after one warmup, including pipes and startup,
+excluding compilation. Zig was unavailable. Linking, optimization and
+Lyren's instruction budget differ across tools. One loop cannot rank languages.
+
+The [workflow](../.github/workflows/resources.yml) archives `index.md` and raw
+samples in `lyren-resources-<run>-<attempt>` for 30 days. [Resource guards](../.x/resources.lr)
+cover compiler RSS, tool and example sizes and allocated storage including
+four example profiles. Only scheduled and manual runs add Hyperfine compiler
+miss/hit timings and [synthetic graphs](../.x/bench/scale.md).
+
+## Proof checking
+
+**0 of 4** [corpus](../tests/cases.jsonl) entries with `observe == "prove"`
+have kernel evidence. Running `lr192 --ai check tests/cases/ID.lr` gave E13
+for R036, R058 and R114, and E10 for R064. These are frontend diagnostics.
+R114 also needs scenario context. [Adapter matches](../.x/coverage.md)
+and passing assertions give no proof credit.
+
+Count only independently kernel-checked terms. Keep unsupported cases,
+holes and timeouts in the denominator. Track invalid proofs rejected
+separately. Extend this small set to cover [dependent and cubical rules](../spec/types.md),
+including path endpoints, transport and higher faces.
