@@ -418,22 +418,26 @@ let next_member :=
       (path, (line_end (b, i)) + 1)
     )
 
-// Only a fully clean task publishes keys. Reopen every input even on a
-// hit. A direct lint command neither reads nor stages cache entries.
+// A task shares the tool's key prefix and the previous stamp bounds
+// across the walk. A direct invocation needs only the executable.
+let lint_pass := (
+  | direct_lint u32
+  | cached_lint (u32, (u32, u32), u32, u32, u32)
+)
+
+// Only a fully clean task publishes keys. A direct lint command
+// neither reads nor stages cache entries.
 let lint_workspace :=
   | (dir : u32, graph : u32, task : bool) : u32 -> (
-    let stamp := literal ".work/lint.key";
-    let (old, fd) := match task with
-      | false -> (0, 0)
-      | true  -> (
-        let prev := cache_file (dir, stamp, 0);
-        (prev, io_result (host_memfd "lint\x00"))
-      );
     let image := tool "lint";
-    let _ := lint_graph (buffer graph) 0 0 dir 0 0 image old fd (alloc 4096);
     match task with
-      | false -> 0
+      | false -> lint_all (direct_lint image) dir graph
       | true  -> (
+        let stamp := literal ".work/lint.key";
+        let old := cache_file (dir, stamp, 0);
+        let fd := io_result (host_memfd "lint\x00");
+        let pass := cached_lint (image, hash_start image, old, length old, fd);
+        let _ := lint_all pass dir graph;
         let keys := read_fd fd;
         match same (old, keys) with
           | true  -> 0
@@ -441,24 +445,31 @@ let lint_workspace :=
       )
   )
 
-let lint_hit :=
-  | (old start key : u32) -> (
-    let n := length key;
-    match (length old) < (start + n) with
-      | true  -> false
-      | false -> equal_data ((old + 4) + start, key + 4, n)
-  )
+let lint_all :=
+  | (pass : lint_pass) (dir graph : u32) : u32 ->
+    lint_graph (buffer graph) 0 0 dir 0 0 pass (alloc 4096)
 
+let lint_hit :=
+  | (old limit start : u32) (key : bytes) ->
+    match limit < (start + (size key)) with
+      | true  -> false
+      | false -> (
+        let _ := position_fd (data_fd 0, (old + 4) + start);
+        equal_literal (key, 0)
+      )
+
+// Reopen every input. Compare the digest with the previous row in
+// place and append those same bytes to the pending stamp.
 let lint_input :=
-  | (path image old fd : u32) (window : bytes) -> (
+  | (pass : lint_pass) (path : u32) (window : bytes) -> (
     let input := path_bytes (path, window);
     let data := read_fd (io_result (host_open (0, 0, input)));
-    match fd with
-      | 0 -> lint_source (image, path, data)
-      | _ -> (
-        let key := cache_key (image, path, data);
-        let hit := lint_hit old (extent fd) key;
-        let _ := emit_data (fd, key);
+    match pass with
+      | direct_lint image -> lint_source (image, path, data)
+      | cached_lint (image, prefix, old, limit, fd) -> (
+        let key := key_bytes (prefix, path, data);
+        let hit := lint_hit old limit (extent fd) key;
+        let _ := write_all (fd, key, 0, size key);
         match hit with
           | true  -> 0
           | false -> lint_source (image, path, data)
@@ -466,7 +477,8 @@ let lint_input :=
   )
 
 let lint_graph :=
-  | (b : bytes) (i member dir base errors image old fd : u32) (window : bytes) : u32 ->
+  | (b : bytes) (i member dir base errors : u32)
+    (pass : lint_pass) (window : bytes) : u32 ->
     match get (b, i) with
       | 0 -> lint_status errors
       | _ -> (
@@ -480,9 +492,9 @@ let lint_graph :=
         let path := lint_path b i tag dir here window;
         let count := match path with
           | 0 -> errors
-          | _ -> errors + (lint_input path image old fd window);
+          | _ -> errors + (lint_input pass path window);
         let next := (line_end (b, i)) + 1;
-        lint_graph b next cursor dir here count image old fd window
+        lint_graph b next cursor dir here count pass window
       )
 
 let lint_path :=
