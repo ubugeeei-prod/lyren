@@ -911,3 +911,4 @@ fn guarded_literals_fall_through_without_repeating_effects() {
 }
 
 mod plectra;
+mod fold;

@@ -118,3 +118,42 @@ median of 11 separate runs using macOS `/usr/bin/time -l`.
 
 The archive saves space at a small first-use cost. Timings on a shared
 worker can vary and are not CI thresholds.
+## Optional constant folding
+
+Compile `fold.lr` alone with C0. Its input and output are B0 v1 images.
+The pass validates all records before emitting a byte. Invalid images
+trap. It considers only contiguous trees of constants and binary operators.
+It starts a fresh tree at every Jump, Zero or Call target and stops at
+other instructions and at division or remainder by zero.
+
+Each folded tree starts with a Const of its result. The remaining records
+are balanced Dup and Drop instructions. Combining two trees replaces the
+second Const with Dup and the operator with Drop. This preserves absolute
+PCs, instruction fuel, stack peaks and the exact point of any overflow.
+No tree spans a side effect, a branch or a call.
+
+### Measurement
+
+Run from this directory on a quiet worker.
+
+```
+rustc --edition 2021 -O --test main.rs -o /tmp/b0-tests
+/tmp/b0-tests compiler_tests::fold::
+/tmp/b0-tests --ignored compiler_tests::fold:: --nocapture --test-threads=1
+```
+
+One M2 Max run with rustc 1.98.1 measured the following medians over
+21 alternating pairs. The harness checks output equality before timing.
+VM times exclude decoding and memory allocation. Pass costs include
+validation of the rewritten image and exclude compiling the pass itself.
+
+| Input | Folds | Bytes before / after | VM before / after | Pass cost |
+| --- | ---: | ---: | ---: | ---: |
+| 8,192 division and remainder trees | 16,384 | 245,769 / 245,769 | 96.5 / 82.8 µs | 2.94 s |
+| 20,000 countdown steps | 4 | 1,704 / 1,704 | 10.25 / 10.50 ms | 16.0 ms |
+| C0 compiling digit.lr + decimal.lr | 2 | 52,574 / 52,574 | 82.13 / 83.79 ms | 488 ms |
+
+The arithmetic workload benefits from removing divisions. The other two
+workloads show no speedup, and the pass adds substantial build time.
+Keep this pass opt-in. The measurements are observations on a shared
+worker and do not set CI thresholds.
