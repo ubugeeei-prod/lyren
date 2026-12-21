@@ -1,0 +1,143 @@
+// Byte protocol shared by the two LSP stages. Lengths are little-endian.
+let require : bool -> u32 =
+  | ok -> match ok with
+    | true -> 0
+    | false -> write 256
+
+let byte : u32 -> u32 =
+  | _ -> (
+    let x = read 0;
+    let present = require (x < 256);
+    x
+  )
+
+let read_word : u32 -> u32 =
+  | _ -> (
+    let lo = (byte 0) + ((byte 0) * 256);
+    let hi = (byte 0) + ((byte 0) * 256);
+    lo + (hi * 65536)
+  )
+
+let write_word : u32 -> u32 =
+  | n -> (
+    let a = write (n % 256);
+    let c = write ((n / 256) % 256);
+    let d = write ((n / 65536) % 256);
+    write (n / 16777216)
+  )
+
+let word : (bytes, u32) -> u32 =
+  | (b, p) -> (
+    let lo = (get (b, p)) + ((get (b, p + 1)) * 256);
+    let hi = (get (b, p + 2)) + ((get (b, p + 3)) * 256);
+    lo + (hi * 65536)
+  )
+
+let save : (bytes, u32, u32) -> u32 =
+  | (b, p, n) -> (
+    let a = put (b, p, n % 256);
+    let c = put (b, p + 1, (n / 256) % 256);
+    let d = put (b, p + 2, (n / 65536) % 256);
+    put (b, p + 3, n / 16777216)
+  )
+
+let receive : (bytes, u32, u32) -> u32 =
+  | (b, p, n) -> match n with
+    | 0 -> p
+    | _ -> (let x = put (b, p, byte 0); receive (b, p + 1, n - 1))
+
+let packet : (bytes, u32, u32) -> u32 =
+  | (b, p, limit) -> (
+    let n = read_word 0;
+    let bounded = require (n < (limit + 1));
+    let end = receive (b, p, n);
+    n
+  )
+
+let send : (bytes, u32, u32) -> u32 =
+  | (b, p, n) -> match n with
+    | 0 -> 0
+    | _ -> (let x = write (get (b, p)); send (b, p + 1, n - 1))
+
+let emit : bytes -> u32 =
+  | s -> send (s, 0, size s)
+
+let decimal : u32 -> u32 =
+  | n -> (
+    let prefix = match n < 10 with
+      | true -> 0
+      | false -> decimal (n / 10);
+    write (48 + (n % 10))
+  )
+
+let hex_out : u32 -> u32 =
+  | n -> match n < 10 with
+    | true -> write (48 + n)
+    | false -> write (87 + n)
+
+let escape_short : u32 -> u32 =
+  | letter -> (let slash = write 92; write letter)
+
+let escape : u32 -> u32 =
+  | x -> match x with
+    | 8 -> escape_short 98
+    | 9 -> escape_short 116
+    | 10 -> escape_short 110
+    | 12 -> escape_short 102
+    | 13 -> escape_short 114
+    | 34 -> escape_short 34
+    | 92 -> escape_short 92
+    | _ when x < 32 -> (
+      let a = write 92;
+      let c = write 117;
+      let d = write 48;
+      let e = write 48;
+      let hi = hex_out (x / 16);
+      hex_out (x % 16)
+    )
+    | _ -> write x
+
+let escaped : (bytes, u32, u32) -> u32 =
+  | (b, p, n) -> match n with
+    | 0 -> write 34
+    | _ -> (let x = escape (get (b, p)); escaped (b, p + 1, n - 1))
+
+let quote : (bytes, u32, u32) -> u32 =
+  | (b, p, n) -> (let open = write 34; escaped (b, p, n))
+
+let equal : (bytes, u32, bytes, u32, u32) -> bool =
+  | (a, i, b, j, n) -> match n with
+    | 0 -> true
+    | _ when (get (a, i)) == (get (b, j)) -> equal (a, i + 1, b, j + 1, n - 1)
+    | _ -> false
+
+let move : (bytes, u32, u32, u32) -> u32 =
+  | (b, src, dst, n) -> match n with
+    | 0 -> dst
+    | _ -> (
+      let x = put (b, dst, get (b, src));
+      move (b, src + 1, dst + 1, n - 1)
+    )
+
+// Inputs are valid UTF-8. Escape decoding rejects unpaired surrogates.
+let stride : u32 -> u32 =
+  | x -> match true with
+    | _ when x < 128 -> 1
+    | _ when x < 224 -> 2
+    | _ when x < 240 -> 3
+    | _ -> 4
+
+let line_break : (bytes, u32, u32) -> u32 =
+  | (b, p, end) -> match get (b, p) with
+    | 13 -> match (p + 1) < end with
+      | true -> match get (b, p + 1) with
+        | 10 -> 2
+        | _ -> 1
+      | false -> 1
+    | 10 -> 1
+    | _ -> 0
+
+let units : u32 -> u32 =
+  | x -> match x < 240 with
+    | true -> 1
+    | false -> 2

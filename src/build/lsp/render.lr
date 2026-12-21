@@ -1,0 +1,182 @@
+// Serialize JSON-RPC responses. Context is either an unquoted URI or an
+// already encoded request id. Snapshots start with the signed version.
+let point : (u32, u32) -> u32 =
+  | (line, col) -> (
+    let a = emit (bytes "{\"line\":");
+    let x = decimal line;
+    let c = emit (bytes ",\"character\":");
+    let y = decimal col;
+    write 125
+  )
+
+let coordinate : (bytes, u32, u32, u32, u32) -> u32 =
+  | (b, i, end, line, col) -> match i < end with
+    | false -> point (line, col)
+    | true -> (
+      let advance = line_break (b, i, end);
+      let x = get (b, i);
+      let next = i + (stride x);
+      match advance with
+        | _ when 0 < advance -> coordinate (b, i + advance, end, line + 1, 0)
+        | _ when end < next -> point (line, col)
+        | _ -> coordinate (b, next, end, line, col + (units x))
+    )
+
+let response : (bytes, u32) -> u32 =
+  | (b, id_size) -> (
+    let header = emit (bytes "{\"jsonrpc\":\"2.0\",\"id\":");
+    send (b, 1, id_size)
+  )
+
+let format_result : (bytes, u32, u32, u32, u32) -> u32 =
+  | (b, op, id_size, n, m) -> (
+    let id = response (b, id_size);
+    let same = match n == m with
+      | true -> equal (b, 270004, b, 410000, n)
+      | false -> false;
+    match op with
+      | 11 -> (
+        let code = emit (bytes ",\"error\":{\"code\":-32603,\"message\":");
+        let message = quote (b, 410000, m);
+        emit (bytes "}}")
+      )
+      | _ when same -> emit (bytes ",\"result\":[]}")
+      | _ -> (
+        let head = emit (bytes ",\"result\":[{\"range\":{\"start\":");
+        let start = point (0, 0);
+        let sep = emit (bytes ",\"end\":");
+        let end = coordinate (b, 270004, 270004 + n, 0, 0);
+        let field = emit (bytes "},\"newText\":");
+        let replacement = quote (b, 410000, m);
+        emit (bytes "}]}")
+      )
+  )
+
+let severity : (bytes, u32, u32, u32, u32, u32) -> u32 =
+  | (b, p, end, line, level, first) -> (
+    let comma = match first with
+      | 0 -> write 44
+      | _ -> 0;
+    let open = emit (bytes "{\"range\":{\"start\":");
+    let a = coordinate (b, p, end, line, 0);
+    let next = emit (bytes ",\"end\":");
+    let c = coordinate (b, p, end, line, 0);
+    let info = emit (bytes "},\"source\":\"lr\",\"severity\":");
+    let number = decimal level;
+    emit (bytes ",\"code\":")
+  )
+
+let find : (bytes, u32, u32, u32) -> u32 =
+  | (b, p, end, x) -> match p < end with
+    | false -> end
+    | true -> match (get (b, p)) == x with
+      | true -> p
+      | false -> find (b, p + 1, end, x)
+
+let positive : (bytes, u32, u32, u32) -> u32 =
+  | (b, i, end, n) -> match i < end with
+    | false -> n
+    | true -> (
+      let d = (get (b, i)) - 48;
+      match d < 10 with
+        | false -> n
+        | true -> positive (b, i + 1, end, (n * 10) + d)
+    )
+
+let checker : (bytes, u32, u32) -> u32 =
+  | (b, n, m) -> (
+    let end = 410000 + m;
+    let at = find (b, 410000, end, 64);
+    let space = find (b, 410000, at, 32);
+    let offset = positive (b, at + 1, end, 0);
+    let safe = match offset < n with
+      | true -> offset
+      | false -> n;
+    let header = severity (b, 270004, 270004 + safe, 0, 1, 1);
+    let code = match space < at with
+      | true -> quote (b, space + 1, (at - space) - 1)
+      | false -> emit (bytes "\"check\"");
+    let text = emit (bytes ",\"message\":");
+    let message = quote (b, 410000, m);
+    write 125
+  )
+
+let lint_title : u32 -> bytes =
+  | code -> match code with
+    | 49 -> bytes "Reduce nested parentheses"
+    | 50 -> bytes "Reduce nested matches"
+    | 51 -> bytes "Start each arm on a new line"
+    | 52 -> bytes "Separate top-level declarations with a blank line"
+    | 53 -> bytes "File exceeds the lint input limit"
+    | _ -> bytes "Style warning"
+
+let line_start : (bytes, u32, u32, u32) -> u32 =
+  | (b, p, end, count) -> match count with
+    | 0 -> p
+    | _ when p == end -> p
+    | _ -> (
+      let advance = line_break (b, p, end);
+      match advance with
+        | 0 -> line_start (b, p + 1, end, count)
+        | _ -> line_start (b, p + advance, end, count - 1)
+    )
+
+// The linter emits sorted findings. Reuse the previous line start.
+let lint_rows : (bytes, u32, u32, u32, u32, u32, u32, u32) -> u32 =
+  | (b, i, end, src, limit, previous, count, first) -> match count with
+    | 200 -> 0
+    | _ when i == end -> 0
+    | _ -> (
+      let at = find (b, i, end, 64);
+      let colon = find (b, at + 1, end, 58);
+      let lf = find (b, colon + 1, end, 10);
+      let valid = require (lf < end);
+      let line = (positive (b, at + 1, colon, 0)) - 1;
+      let col = (positive (b, colon + 1, lf, 0)) - 1;
+      let start = line_start (b, src, limit, line - previous);
+      let head = severity (b, start, start + col, line, 2, first);
+      let code = quote (b, i, at - i);
+      let msg = emit (bytes ",\"message\":");
+      let title = lint_title (get (b, i + 1));
+      let text = quote (title, 0, size title);
+      let close = write 125;
+      lint_rows (b, lf + 1, end, start, limit, line, count + 1, 0)
+    )
+
+let publish : (bytes, u32, u32, u32, u32) -> u32 =
+  | (b, op, uri_size, n, m) -> (
+    let head = emit (bytes "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":");
+    let uri = quote (b, 1, uri_size);
+    match op with
+      | 9 -> emit (bytes ",\"diagnostics\":[]}}")
+      | _ -> (
+        let stamp = emit (bytes ",\"version\":");
+        let version = word (b, 270000);
+        let encoded = match version < 2147483648 with
+          | true -> decimal version
+          | false -> (let sign = write 45; decimal (0 - version));
+        let items = emit (bytes ",\"diagnostics\":[");
+        let first = match m with
+          | 0 -> 1
+          | _ -> (let err = checker (b, n, m); 0);
+        let bytes_left = read_word 0;
+        let cap = match bytes_left < 8192 with
+          | true -> bytes_left
+          | false -> 8192;
+        let end = receive (b, 680000, cap);
+        let warnings = lint_rows (b, 680000, end, 270004, 270004 + n, 0, 0, first);
+        emit (bytes "]}}")
+      )
+  )
+
+let main : u32 -> u32 =
+  | _ -> (
+    let b = alloc 700000;
+    let op = byte 0;
+    let context = packet (b, 1, 262144);
+    let doc_size = packet (b, 270000, 131076);
+    let m = packet (b, 410000, 262144);
+    match op < 10 with
+      | true -> publish (b, op, context, doc_size - 4, m)
+      | false -> format_result (b, op, context, doc_size - 4, m)
+  )

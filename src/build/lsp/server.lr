@@ -1,0 +1,278 @@
+// Recover immutable snapshots from the host by URI. The two edit buffers
+// alternate so a failed range or stale version cannot modify saved bytes.
+let offset : (bytes, u32, u32, u32, u32) -> u32 =
+  | (b, i, end, line, col) -> (
+    let bound = require (i < (end + 1));
+    match line with
+      | 0 -> match col with
+        | 0 -> i
+        | _ -> (
+          let room = require (i < end);
+          let within = require ((line_break (b, i, end)) == 0);
+          let x = get (b, i);
+          let width = units x;
+          let whole = require (width < (col + 1));
+          offset (b, i + (stride x), end, 0, col - width)
+        )
+      | _ -> (
+        let room = require (i < end);
+        let advance = line_break (b, i, end);
+        match advance with
+          | 0 -> offset (b, i + 1, end, line, col)
+          | _ -> offset (b, i + advance, end, line - 1, col)
+      )
+  )
+
+let position : (bytes, u32, u32, u32) -> u32 =
+  | (b, src, end, pos) -> (
+    let line = integer (b, field (b, pos, bytes "line"));
+    let col = integer (b, field (b, pos, bytes "character"));
+    offset (b, src, end, line, col)
+  )
+
+let patch : (bytes, u32, u32, u32, u32, u32) -> u32 =
+  | (b, src, end, dst, range, replacement) -> (
+    let start = position (b, src, end, field (b, range, bytes "start"));
+    let stop = position (b, src, end, field (b, range, bytes "end"));
+    let ordered = require (start < (stop + 1));
+    let n = length (b, replacement);
+    let new_size = ((start - src) + n) + (end - stop);
+    let bounded = require (new_size < 131073);
+    let head = move (b, src, dst, start - src);
+    let middle = move (b, (start_at (b, replacement)) + 1, head, n);
+    move (b, stop, middle, end - stop)
+  )
+
+let replace : (bytes, u32, u32) -> u32 =
+  | (b, dst, item) -> (
+    let n = length (b, item);
+    let bounded = require (n < 131073);
+    move (b, (start_at (b, item)) + 1, dst, n)
+  )
+
+let changes : (bytes, u32, u32, u32, u32, u32) -> (u32, u32) =
+  | (b, src, end, dst, item, last) -> match item == last with
+    | true -> (src, end)
+    | false -> (
+      let text = field (b, item, bytes "text");
+      let valid = require ((kind (b, text)) == 34);
+      let range = field (b, item, bytes "range");
+      let next = match range with
+        | 0 -> replace (b, dst, text)
+        | _ -> patch (b, src, end, dst, range, text);
+      changes (b, dst, next, src, following (b, item), last)
+    )
+
+let trailing_space : (bytes, u32, u32) -> bool =
+  | (b, i, end) -> match i == end with
+    | true -> true
+    | false -> match get (b, i) with
+      | 10 -> true
+      | 13 -> true
+      | 32 -> trailing_space (b, i + 1, end)
+      | 9 -> trailing_space (b, i + 1, end)
+      | _ -> false
+
+let suite_at : (bytes, u32, u32, bytes, bool) -> bool =
+  | (b, i, end, marker, leading) -> match i == end with
+    | true -> false
+    | false -> (
+      let x = get (b, i);
+      match x with
+        | 10 -> suite_at (b, i + 1, end, marker, true)
+        | 13 -> suite_at (b, i + 1, end, marker, true)
+        | 32 -> suite_at (b, i + 1, end, marker, leading)
+        | 9 -> suite_at (b, i + 1, end, marker, leading)
+        | _ when leading -> (
+          let n = size marker;
+          let found = match n < ((end - i) + 1) with
+            | false -> false
+            | true -> equal (b, i, marker, 0, n);
+          let exact = match found with
+            | true -> trailing_space (b, i + n, end)
+            | false -> false;
+          match exact with
+            | true -> true
+            | false -> suite_at (b, i + 1, end, marker, false)
+        )
+        | _ -> suite_at (b, i + 1, end, marker, false)
+    )
+
+let config_uri : (bytes, u32) -> bool =
+  | (b, uri) -> (
+    let n = length (b, uri);
+    let suffix = bytes ".config.lr";
+    let end = ((start_at (b, uri)) + 1) + n;
+    match n < (size suffix) with
+      | true -> false
+      | false -> equal (b, end - (size suffix), suffix, 0, size suffix)
+  )
+
+let snapshot : (bytes, u32, u32, u32, u32) -> u32 =
+  | (b, uri, version, src, end) -> (
+    let check = match true with
+      | _ when config_uri (b, uri) -> 7
+      | _ when suite_at (b, src, end, bytes "env.test (", true) -> 8
+      | _ -> 6;
+    let action = write check;
+    let stamp = write_word version;
+    send (b, src, end - src)
+  )
+
+let change : (bytes, u32, u32, u32, u32) -> u32 =
+  | (b, uri, items, version, n) -> (
+    let valid = require ((kind (b, items)) == 91);
+    let last = following (b, items);
+    let nonempty = require ((items + 12) < last);
+    let previous = word (b, 519996);
+    match (previous + 2147483648) < (version + 2147483648) with
+      | false -> 0
+      | true -> snapshot (b, uri, version, changes (b, 520000, 519996 + n, 651072, items + 12, last))
+  )
+
+let identifier : (bytes, u32) -> u32 =
+  | (b, id) -> (
+    let p = start_at (b, id);
+    let n = length (b, id);
+    match kind (b, id) with
+      | 34 -> quote (b, p + 1, n)
+      | 0 -> emit (bytes "null")
+      | _ -> (let valid = integer (b, id); send (b, p, n))
+  )
+
+let envelope : (bytes, u32) -> u32 =
+  | (b, id) -> (
+    let head = emit (bytes "{\"jsonrpc\":\"2.0\",\"id\":");
+    identifier (b, id)
+  )
+
+let failure : (bytes, u32, u32, u32, bytes) -> u32 =
+  | (b, state, id, code, message) -> (
+    let action = write state;
+    let header = envelope (b, id);
+    let field_name = emit (bytes ",\"error\":{\"code\":-");
+    let num = decimal code;
+    let label = emit (bytes ",\"message\":");
+    let text = quote (message, 0, size message);
+    emit (bytes "}}")
+  )
+
+let success : (bytes, u32, u32, bytes) -> u32 =
+  | (b, state, id, result) -> (
+    let action = write state;
+    let header = envelope (b, id);
+    let field_name = emit (bytes ",\"result\":");
+    let value = emit result;
+    write 125
+  )
+
+let initialize : (bytes, u32) -> u32 =
+  | (b, id) -> success (b, 1, id, bytes "{\"capabilities\":{\"positionEncoding\":\"utf-16\",\"textDocumentSync\":{\"openClose\":true,\"change\":2},\"documentFormattingProvider\":true}}")
+
+let event : (bytes, u32, u32, u32, u32, u32) -> u32 =
+  | (b, method, id, params, file, uri) -> (
+    let n = packet (b, 519996, 131076);
+    let version = field (b, file, bytes "version");
+    let text = field (b, file, bytes "text");
+    match true with
+      | _ when 0 < id -> match n with
+        | 0 -> failure (b, 1, id, 32602, bytes "Document is not open")
+        | _ -> (let action = write 10; identifier (b, id))
+      | _ when matches (b, method, bytes "textDocument/didClose") -> write 9
+      | _ when matches (b, method, bytes "textDocument/didOpen") -> (
+        let absent = require (n == 0);
+        let valid = require ((kind (b, text)) == 34);
+        snapshot (b, uri, integer (b, version), 520000, replace (b, 520000, text))
+      )
+      | _ when matches (b, method, bytes "textDocument/didChange") -> (
+        let present = require (3 < n);
+        let items = field (b, params, bytes "contentChanges");
+        change (b, uri, items, integer (b, version), n)
+      )
+      | _ -> 0
+  )
+
+let document : (bytes, u32, u32, u32, u32) -> u32 =
+  | (b, phase, method, id, params) -> (
+    let file = field (b, params, bytes "textDocument");
+    let uri = field (b, file, bytes "uri");
+    match kind (b, uri) with
+      | 34 -> match phase with
+        | 0 -> (
+          let action = write 5;
+          send (b, (start_at (b, uri)) + 1, length (b, uri))
+        )
+        | _ -> event (b, method, id, params, file, uri)
+      | _ when 0 < id -> failure (b, 1, id, 32602, bytes "Missing document URI")
+      | _ -> 0
+  )
+
+let request : (bytes, u32, u32, u32, u32, u32) -> u32 =
+  | (b, state, phase, method, id, params) -> (
+    let init = matches (b, method, bytes "initialize");
+    match state with
+      | 0 -> match init with
+        | true -> initialize (b, id)
+        | false -> failure (b, state, id, 32002, bytes "Server not initialized")
+      | 2 -> failure (b, state, id, 32600, bytes "Invalid Request")
+      | _ when init -> failure (b, state, id, 32600, bytes "Invalid Request")
+      | _ when matches (b, method, bytes "shutdown") -> success (b, 2, id, bytes "null")
+      | _ when matches (b, method, bytes "textDocument/formatting") -> document (b, phase, method, id, params)
+      | _ -> failure (b, state, id, 32601, bytes "Method not found")
+  )
+
+let valid_id : (bytes, u32) -> bool =
+  | (b, id) -> match kind (b, id) with
+    | 0 -> true
+    | 34 -> true
+    | 45 -> true
+    | _ -> ((kind (b, id)) - 48) < 10
+
+let route : (bytes, u32, u32, u32) -> u32 =
+  | (b, state, phase, root) -> (
+    let version = field (b, root, bytes "jsonrpc");
+    let method = field (b, root, bytes "method");
+    let params = field (b, root, bytes "params");
+    let id = field (b, root, bytes "id");
+    let valid = match valid_id (b, id) with
+      | false -> false
+      | true -> matches (b, version, bytes "2.0");
+    match valid with
+      | false -> failure (b, state, 0, 32600, bytes "Invalid Request")
+      | true -> match kind (b, method) with
+        | 0 -> match true with
+          | _ when 0 < (field (b, root, bytes "result")) -> 0
+          | _ when 0 < (field (b, root, bytes "error")) -> 0
+          | _ -> failure (b, state, 0, 32600, bytes "Invalid Request")
+        | 34 -> dispatch (b, state, phase, method, id, params)
+        | _ -> failure (b, state, 0, 32600, bytes "Invalid Request")
+  )
+
+let dispatch : (bytes, u32, u32, u32, u32, u32) -> u32 =
+  | (b, state, phase, method, id, params) -> match id with
+    | 0 -> match true with
+      | _ when matches (b, method, bytes "exit") -> match state with
+        | 2 -> write 3
+        | _ -> write 4
+      | _ when state == 1 -> document (b, phase, method, 0, params)
+      | _ -> 0
+    | _ -> request (b, state, phase, method, id, params)
+
+let main : u32 -> u32 =
+  | _ -> (
+    let b = alloc 790000;
+    let state = byte 0;
+    let phase = byte 0;
+    match phase with
+      | 255 -> failure (b, state, 0, 32700, bytes "Parse error")
+      | _ -> (
+        let n = read_word 0;
+        match n < 262145 with
+          | false -> failure (b, state, 0, 32600, bytes "Message exceeds the server limit")
+          | true -> (
+            let end = receive (b, 1, n);
+            let root = json (b, n);
+            route (b, state, phase, root)
+          )
+      )
+  )

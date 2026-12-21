@@ -1,0 +1,196 @@
+let ai : u32 -> bool =
+  | _ -> is (arg 1, bytes "--ai")
+
+let option : u32 -> u32 =
+  | i -> match ai 0 with
+    | true -> arg (i + 1)
+    | false -> arg i
+
+let digits : u32 -> u32 =
+  | n -> (
+    let a = match n < 10 with
+      | true -> 0
+      | false -> digits (n / 10);
+    let c = alloc 1;
+    let value = put (c, 0, 48 + (n % 10));
+    append (a, literal c)
+  )
+
+let note : bytes -> u32 =
+  | s -> log (literal s)
+
+let report_build : (u32, u32, bool) -> u32 =
+  | (path, n, cached) -> (
+    let count = digits n;
+    match ai 0 with
+      | true -> (
+        let start = match cached with
+          | true -> note (bytes "{\"build\":\"hit\",\"bytes\":")
+          | false -> note (bytes "{\"build\":\"miss\",\"bytes\":");
+        let value = log count;
+        note (bytes "}\n")
+      )
+      | false -> (
+        let verb = match cached with
+          | true -> note (bytes "  Reused  ")
+          | false -> note (bytes "   Built  ");
+        let output = log path;
+        let size_msg = log (append (literal (bytes "  "), count));
+        note (bytes " bytes\n")
+      )
+  )
+
+let diagnostic : (u32, u32) -> u32 =
+  | (path, detail) -> (
+    let title = log path;
+    let gap = note (bytes "\n");
+    log detail
+  )
+
+let lint_args : (u32, u32) -> u32 =
+  | (i, errors) -> (
+    let path = option i;
+    match path with
+      | 0 -> ensure (errors == 0, bytes "Lint failed.\n")
+      | _ -> lint_args (i + 1, errors + (lint_one path))
+  )
+
+let action_step : (u32, u32, u32, u32, u32, u32, bool) -> u32 =
+  | (dir, graph, op, target, profile, argv, dry) -> (
+    let build_op = is (op, bytes "build");
+    let test_op = is (op, bytes "test");
+    match true with
+      | _ when dry -> match true with
+        | _ when build_op -> target_plan (graph, target, profile)
+        | _ when test_op -> match label target with
+          | true -> target_plan (graph, target, literal (bytes "dev"))
+          | false -> file (join (dir, target))
+        | _ -> 0
+      | _ when build_op -> build (dir, graph, target, profile)
+      | _ when test_op -> test (dir, graph, target)
+      | _ when is (op, bytes "group") -> 0
+      | _ when is (op, bytes "lint") -> lint_graph (buffer graph, graph, 0, dir, 0, 0)
+      | _ when is (op, bytes "exec") -> host (12, dir, argv, 0)
+      | _ -> fail (bytes "Unknown task action.\n")
+  )
+
+let steps : (bytes, u32, u32, u32, u32, bool) -> u32 =
+  | (b, list, i, dir, graph, dry) -> match get (b, i) with
+    | 0 -> 0
+    | _ -> (
+      let id = column (b, list, i);
+      let p = (stop (b, i)) + 1;
+      let op = column (b, list, p);
+      let end = line_end (b, i);
+      let q = stop (b, p);
+      let args = match q < end with
+        | true -> slice (list, q + 1, end)
+        | false -> 0;
+      let target = match q < end with
+        | true -> column (b, list, q + 1)
+        | false -> 0;
+      let mode = match is (op, bytes "build") with
+        | true -> column (b, list, (stop (b, q + 1)) + 1)
+        | false -> 0;
+      let shown = match dry with
+        | true -> 0
+        | false -> task_note id;
+      let done = action_step (dir, graph, op, target, mode, args, dry);
+      steps (b, list, end + 1, dir, graph, dry)
+    )
+
+let task_note : u32 -> u32 =
+  | id -> match ai 0 with
+    | true -> log (cat (literal (bytes "{\"task\":\""), id, literal (bytes "\"}\n")))
+    | false -> log (cat (literal (bytes "     Run  "), id, lf 0))
+
+let tasks : (u32, u32, u32, u32, bool) -> u32 =
+  | (dir, source, graph, id, dry) -> (
+    let request = cat (id, lf 0, source);
+    let plan = execute (bytes "tasks", request);
+    let b = buffer plan;
+    let valid = steps (b, plan, 0, dir, graph, true);
+    match dry with
+      | true -> out plan
+      | false -> steps (b, plan, 0, dir, graph, false)
+  )
+
+let scaffold : (u32, u32) -> u32 =
+  | (id, new) -> (
+    let data = execute (bytes "scaffold", append (id, lf 0));
+    let dir = match new with
+      | 1 -> join (cwd 0, id)
+      | _ -> cwd 0;
+    let created = host (15, dir, data, new);
+    out (append (dir, lf 0))
+  )
+
+let help : u32 -> u32 =
+  | _ -> match ai 0 with
+    | true -> out (literal (bytes "{\"lr\":[\"new\",\"init\",\"check\",\"lint\",\"fmt\",\"build\",\"test\",\"run\",\"tasks\",\"exec\",\"lsp\"]}\n"))
+    | false -> out (literal (bytes "Lyren   /   lr [--ai] <command>\n\nStart\n  new NAME        Create a project in a new directory\n  init [NAME]     Add a project here without replacing files\n\nDevelop\n  check FILE      Check a source or .config.lr\n  fmt FILE        Print formatted source\n  lint [FILES]    Show style warnings with line and column\n  test FILE       Run an env.test suite\n  exec FILE       Run Lyren with standard input\n  lsp             Serve editor requests over stdio\n\nWorkspace\n  tasks           List declared tasks\n  run NAME        Run dependencies first. Use --dry-run to inspect\n  build LABEL     Build //package:target with --profile NAME\n\nTry   lr run check --dry-run\n"))
+
+let check_source : u32 -> u32 =
+  | path -> match is (basename path, bytes ".config.lr") with
+    | true -> execute (bytes "config", file path)
+    | false -> execute (bytes "check", file path)
+
+let workspace : (u32, u32, u32) -> u32 =
+  | (cmd, target, flag) -> (
+    let dir = root (cwd 0);
+    let source = file (config_path dir);
+    let graph = graph_for (dir, source);
+    match true with
+      | _ when is (cmd, bytes "tasks") -> out (execute (bytes "tasks", append (lf 0, source)))
+      | _ when is (cmd, bytes "run") -> (
+        let dry = is (flag, bytes "--dry-run");
+        let valid = match flag with
+          | 0 -> 0
+          | _ -> ensure (dry, bytes "Expected --dry-run.\n");
+        tasks (dir, source, graph, name target, dry)
+      )
+      | _ when is (cmd, bytes "build") -> (
+        let mode = match flag with
+          | 0 -> literal (bytes "dev")
+          | _ -> profile_arg flag;
+        build (dir, graph, target, mode)
+      )
+      | _ when is (cmd, bytes "test") -> test (dir, graph, target)
+      | _ when is (cmd, bytes "lint") -> lint_graph (buffer graph, graph, 0, dir, 0, 0)
+      | _ -> fail (bytes "Unknown command. Try lr --help.\n")
+  )
+
+let profile_arg : u32 -> u32 =
+  | flag -> (
+    let valid = ensure (is (flag, bytes "--profile"), bytes "Expected --profile NAME.\n");
+    name (option 4)
+  )
+
+let main : u32 -> u32 =
+  | _ -> (
+    let cmd = option 1;
+    let path = option 2;
+    match true with
+      | _ when cmd == 0 -> help 0
+      | _ when is (cmd, bytes "help") -> help 0
+      | _ when is (cmd, bytes "--help") -> help 0
+      | _ when is (cmd, bytes "-h") -> help 0
+      | _ when is (cmd, bytes "lsp") -> host (16, 0, 0, 0)
+      | _ when is (cmd, bytes "new") -> scaffold (path, 1)
+      | _ when is (cmd, bytes "init") -> match path with
+        | 0 -> scaffold (basename (cwd 0), 0)
+        | _ -> scaffold (path, 0)
+      | _ when is (cmd, bytes "fmt") -> out (execute (bytes "layout", file path))
+      | _ when is (cmd, bytes "check") -> check_source path
+      | _ when is (cmd, bytes "exec") -> (
+        let program = execute (bytes "c0", file path);
+        out (eval (program, host (18, 0, 0, 0)))
+      )
+      | _ when is (cmd, bytes "test") -> match label path with
+        | false -> suite path
+        | true -> workspace (cmd, path, option 3)
+      | _ when is (cmd, bytes "lint") -> match path with
+        | 0 -> workspace (cmd, path, 0)
+        | _ -> lint_args (2, 0)
+      | _ -> workspace (cmd, path, option 3)
+  )

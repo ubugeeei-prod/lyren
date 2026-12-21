@@ -1,7 +1,7 @@
 //! Bootstrap filesystem and process adapter. Language decisions live in Lyren.
-mod lsp;
 #[path = "../bootstrap/b0/image.rs"]
 mod image;
+mod lsp;
 #[path = "../bootstrap/b0/machine.rs"]
 mod machine;
 
@@ -76,311 +76,356 @@ fn run(image: &[u8], input: &[u8]) -> Result<Vec<u8>> {
     }
 }
 
-macro_rules! tool {
-    ($name:literal,$src:expr) => {{
-        static IMAGE: OnceLock<Vec<u8>> = OnceLock::new();
-        if IMAGE.get().is_none() {
-            let compiled = run(C0, $src.as_bytes())?;
-            let _ = IMAGE.set(compiled);
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    hash::{DefaultHasher, Hash, Hasher},
+    io::Read,
+};
+
+const LIBRARY: &str = concat!(
+    include_str!("../bootstrap/c0/core/compiler.lr"),
+    "\n",
+    include_str!("../bootstrap/c0/core/library_entry.lr")
+);
+const CLI: &str = concat!(
+    include_str!("host.lr"),
+    "\n",
+    include_str!("workspace.lr"),
+    "\n",
+    include_str!("cli.lr")
+);
+const UNITS: &[(&str, &str)] = &[
+    ("cli", CLI),
+    ("lsp_server", lsp::SERVER),
+    ("lsp_render", lsp::RENDER),
+    ("config", CONFIG),
+    ("tasks", TASKS),
+    ("build", DRIVER),
+    ("check", CHECK),
+    ("library", LIBRARY),
+    ("plan", include_str!("plan.lr")),
+    ("lint", include_str!("../tooling/lint.lr")),
+    ("layout", include_str!("../tooling/layout.lr")),
+    ("suite", include_str!("../tooling/suite.lr")),
+    ("scaffold", include_str!("scaffold.lr")),
+    ("wasm", include_str!("../bootstrap/wasm/lower.lr")),
+    ("llvm", include_str!("../bootstrap/llvm/lower.lr")),
+];
+
+fn checksum(value: impl Hash) -> [u8; 8] {
+    let mut h = DefaultHasher::new();
+    value.hash(&mut h);
+    h.finish().to_le_bytes()
+}
+
+#[cfg(lr_packed)]
+const ARCHIVE: &[u8] = include_bytes!(env!("LR_IMAGES"));
+#[cfg(not(lr_packed))]
+const ARCHIVE: &[u8] = &[];
+
+fn program(name: &str) -> Result<&'static [u8]> {
+    if name == "c0" {
+        return Ok(C0);
+    }
+    if name == "test_runtime" {
+        return Ok(include_bytes!("../tooling/test_runtime.lr"));
+    }
+    let mut archive = ARCHIVE;
+    for &(id, source) in UNITS {
+        if !archive.is_empty() {
+            let len = u32::from_le_bytes(archive[..4].try_into()?) as usize;
+            let (entry, rest) = archive[4..].split_at(len);
+            if id == name {
+                if entry[..8] != checksum((C0, id, source)) {
+                    return Err(format!("stale tool {name}").into());
+                }
+                return Ok(&entry[8..]);
+            }
+            archive = rest;
+        } else if id == name {
+            static IMAGES: OnceLock<std::sync::Mutex<HashMap<&str, &[u8]>>> = OnceLock::new();
+            let mut images = IMAGES.get_or_init(Default::default).lock().unwrap();
+            if let Some(image) = images.get(id) {
+                return Ok(*image);
+            }
+            let image = run(C0, source.as_bytes())
+                .map_err(|e| format!("compiling {id}: {e}"))?
+                .leak();
+            images.insert(id, image);
+            return Ok(image);
         }
-        IMAGE.get().unwrap().as_slice()
-    }};
+    }
+    Err(format!("unknown bootstrap unit {name}").into())
+}
+
+fn prepare(path: &str) -> Result<()> {
+    let mut out = Vec::new();
+    for &(id, source) in UNITS {
+        let image = program(id)?;
+        out.extend(((image.len() + 8) as u32).to_le_bytes());
+        out.extend(checksum((C0, id, source)));
+        out.extend(image);
+        eprintln!("{id} {}", image.len());
+    }
+    fs::write(path, out)?;
+    Ok(())
+}
+
+fn check_text(input: &[u8]) -> Result<Vec<u8>> {
+    run(program("check")?, input)
+}
+fn lint_text(input: &[u8]) -> Result<Vec<u8>> {
+    run(program("lint")?, input)
+}
+fn format_text(input: &[u8]) -> Result<Vec<u8>> {
+    run(program("layout")?, input)
 }
 fn records(src: &str) -> Result<String> {
-    Ok(String::from_utf8(run(
-        tool!("config", CONFIG),
-        src.as_bytes(),
-    )?)?)
+    Ok(String::from_utf8(run(program("config")?, src.as_bytes())?)?)
 }
 
-struct Workspace {
-    dir: PathBuf,
-    source: String,
-    graph: String,
-    files: Vec<PathBuf>,
-}
-
-fn inside(root: &Path, relative: &str) -> Result<PathBuf> {
-    let path = root
-        .join(relative)
-        .canonicalize()
-        .map_err(|e| format!("{relative}: {e}"))?;
-    if !path.starts_with(root) {
-        return Err(format!("outside workspace: {relative}").into());
+fn safe_join(dir: &Path, rel: &str) -> Result<PathBuf> {
+    if rel.is_empty() {
+        return Err("empty path".into());
+    }
+    let mut path = dir.to_owned();
+    for part in Path::new(rel).components() {
+        match part {
+            std::path::Component::Normal(p) => path.push(p),
+            std::path::Component::CurDir => continue,
+            _ => return Err(format!("not a relative path: {rel}").into()),
+        }
+        if path.is_symlink() {
+            return Err(format!("refusing symlink {}", path.display()).into());
+        }
     }
     Ok(path)
 }
 
-impl Workspace {
-    fn load() -> Result<Self> {
-        for dir in env::current_dir()?.ancestors() {
-            let manifest = dir.join(".config.lr");
-            if !manifest.try_exists()? {
-                continue;
-            }
-            let source = fs::read_to_string(&manifest)?;
-            let root = records(&source).map_err(|e| format!("{}: {e}", manifest.display()))?;
-            if !root.starts_with("workspace\t") {
-                continue;
-            }
-            let mut graph = root.clone();
-            let mut files = vec![manifest];
-            for line in root.lines() {
-                if let ["member", name, path] = line.split('\t').collect::<Vec<_>>().as_slice() {
-                    let config = inside(dir, &format!("{path}/.config.lr"))?;
-                    let member = records(&fs::read_to_string(&config)?)
-                        .map_err(|e| format!("{}: {e}", config.display()))?;
-                    if !member.starts_with(&format!("package\t{name}\t")) {
-                        return Err(format!("member name mismatch in {path}").into());
-                    }
-                    files.push(config);
-                    for record in member.lines() {
-                        if let ["binary" | "library", _, file] =
-                            record.split('\t').collect::<Vec<_>>().as_slice()
-                        {
-                            files.push(inside(dir, &format!("{path}/{file}"))?);
-                        }
-                    }
-                    graph.push_str(&member);
-                }
-            }
-            files.sort();
-            files.dedup();
-            return Ok(Self {
-                dir: dir.to_owned(),
-                source,
-                graph,
-                files,
-            });
-        }
-        Err("no workspace .config.lr in this directory or its parents".into())
+fn save(path: &Path, data: &[u8], executable: bool) -> Result<()> {
+    if fs::read(path).ok().as_deref() == Some(data) {
+        return Ok(());
     }
-
-    fn plan(&self, target: &str, profile: &str) -> Result<(u8, Vec<PathBuf>)> {
-        if !target
-            .bytes()
-            .all(|x| x.is_ascii_alphanumeric() || b"/:_".contains(&x))
-            || !valid_name(profile)
-        {
-            return Err("invalid label or profile".into());
-        }
-        let input = format!("{target}\t{profile}\n{}", self.graph);
-        let plan = String::from_utf8(run(
-            tool!("plan", include_str!("plan.lr")),
-            input.as_bytes(),
-        )?)?;
-        let (mode, paths) = plan.split_once('\n').ok_or("empty plan")?;
-        let files = paths
-            .lines()
-            .map(|file| inside(&self.dir, file))
-            .collect::<Result<Vec<_>>>()?;
-        Ok((mode.as_bytes()[0], files))
+    let dir = path.parent().ok_or("output has no parent")?;
+    fs::create_dir_all(dir)?;
+    let temp = dir.join(format!(".lr-{}.tmp", std::process::id()));
+    let mut file = fs::File::create_new(&temp)?;
+    file.write_all(data)?;
+    #[cfg(unix)]
+    if executable {
+        use std::os::unix::fs::PermissionsExt;
+        file.set_permissions(fs::Permissions::from_mode(0o755))?;
     }
-
-    fn build(&self, target: &str, profile: &str) -> Result<PathBuf> {
-        let (mode, files) = self.plan(target, profile)?;
-        let mut input = vec![mode];
-        for file in files {
-            input.push(b'\n');
-            input.extend(fs::read(file)?);
-        }
-        let image = run(tool!("build", DRIVER), &input)?;
-        let (pkg, name) = target
-            .strip_prefix("//")
-            .and_then(|s| s.split_once(':'))
-            .ok_or("expected //member:target")?;
-        if !valid_name(pkg) || !valid_name(name) {
-            return Err("invalid target".into());
-        }
-        let mut dir = self.dir.clone();
-        for part in [".work", profile, pkg] {
-            dir.push(part);
-            if !dir.try_exists()? {
-                fs::create_dir(&dir)?
-            }
-            if dir.symlink_metadata()?.file_type().is_symlink() {
-                return Err("output directory symlink".into());
-            }
-        }
-        let path = dir.join(if mode == b'B' {
-            format!("{name}.b0")
-        } else {
-            name.to_owned()
-        });
-        if fs::read(&path).ok().as_deref() != Some(&image) {
-            let temp = dir.join(format!(".{name}.{}", std::process::id()));
-            let mut out = fs::File::create_new(&temp)?;
-            out.write_all(&image)?;
-            #[cfg(unix)]
-            if mode == b'E' {
-                use std::os::unix::fs::PermissionsExt;
-                out.set_permissions(fs::Permissions::from_mode(0o755))?;
-            }
-            fs::rename(temp, &path)?;
-        }
-        eprintln!("{}  {} bytes", path.display(), image.len());
-        Ok(path)
-    }
-
-    fn test(&self, target: &str) -> Result<()> {
-        if target.ends_with(".lr") {
-            return suite(&inside(&self.dir, target)?);
-        }
-        let file = self.build(target, "dev")?;
-        io::stdout().write_all(&run(&fs::read(file)?, b"")?)?;
-        Ok(())
-    }
-
-    fn tasks(&self, name: &str, dry: bool) -> Result<()> {
-        if !name.is_empty() && !valid_name(name) {
-            return Err("invalid task name".into());
-        }
-        let request = format!("{name}\n{}", self.source);
-        let plan = String::from_utf8(run(tool!("tasks", TASKS), request.as_bytes())?)?;
-        if name.is_empty() || dry {
-            print!("{plan}");
-            return Ok(());
-        }
-        let rows = plan
-            .lines()
-            .map(|row| row.split('\t').collect::<Vec<_>>())
-            .collect::<Vec<_>>();
-        for row in &rows {
-            match row.as_slice() {
-                [_, "build", label, profile] => {
-                    self.plan(label, profile)?;
-                }
-                [_, "test", label] if label.ends_with(".lr") => {
-                    inside(&self.dir, label)?;
-                }
-                [_, "test", label] => {
-                    self.plan(label, "dev")?;
-                }
-                _ => {}
-            }
-        }
-        for row in rows {
-            eprintln!("> {}", row[0]);
-            match row.as_slice() {
-                [_, "lint"] => lint(&self.files)?,
-                [_, "build", label, profile] => {
-                    self.build(label, profile)?;
-                }
-                [_, "test", label] => self.test(label)?,
-                [_, "group"] => {}
-                [_, "exec", program, args @ ..] => {
-                    let status = Command::new(program)
-                        .args(args)
-                        .current_dir(&self.dir)
-                        .status()?;
-                    if !status.success() {
-                        return Err(format!("{} failed ({status})", row[0]).into());
-                    }
-                }
-                _ => return Err("invalid task record".into()),
-            }
-        }
-        Ok(())
-    }
+    fs::rename(temp, path)?;
+    Ok(())
 }
 
-fn valid_name(s: &str) -> bool {
-    !s.is_empty()
-        && s.bytes()
-            .all(|x| x.is_ascii_lowercase() || x.is_ascii_digit() || x == b'_')
-}
-
-fn check_text(input: &[u8]) -> Result<Vec<u8>> {
-    run(tool!("check", CHECK), input)
-}
-
-fn lint_text(input: &[u8]) -> Result<Vec<u8>> {
-    run(tool!("lint", include_str!("../tooling/lint.lr")), input)
-}
-
-fn format_text(input: &[u8]) -> Result<Vec<u8>> {
-    run(tool!("layout", include_str!("../tooling/layout.lr")), input)
-}
-
-fn lint(files: &[PathBuf]) -> Result<()> {
-    let mut count = 0;
-    for file in files {
-        let out = lint_text(&fs::read(file)?)?;
-        for line in String::from_utf8(out)?.lines() {
-            eprintln!("{}:{line}", file.display());
-            count += 1
+fn unpack(dir: &Path, entries: &[u8], new: bool) -> Result<()> {
+    if new && dir.try_exists()? {
+        return Err(format!("{} already exists", dir.display()).into());
+    }
+    let mut files = std::collections::BTreeMap::new();
+    for item in entries.split(|x| *x == 0).filter(|i| !i.is_empty()) {
+        let pos = item.iter().position(|x| *x == 10).ok_or("bad file list")?;
+        let p = safe_join(dir, std::str::from_utf8(&item[..pos])?)?;
+        if p.try_exists()? || files.insert(p.clone(), &item[pos + 1..]).is_some() {
+            return Err(format!("refusing to overwrite {}", p.display()).into());
         }
     }
-    if count != 0 {
-        return Err(format!("{count} lint warnings").into());
+    if new {
+        fs::create_dir(dir)?
+    }
+    for (path, data) in files {
+        fs::create_dir_all(path.parent().unwrap())?;
+        fs::File::create_new(path)?.write_all(data)?;
     }
     Ok(())
 }
 
-const HELP: &str = "lr tasks | run NAME [--dry-run]
-lr build //pkg:target [--profile NAME]
-lr test FILE.lr | test //pkg:target
-lr lsp | check FILE | lint [FILE...] | fmt FILE";
-
-fn cli(args: &[&str]) -> Result<()> {
-    match args {
-        [] | ["help" | "--help" | "-h"] => println!("{HELP}"),
-        ["lsp"] => lsp::serve()?,
-        ["tasks"] => Workspace::load()?.tasks("", false)?,
-        ["run", task] => Workspace::load()?.tasks(task, false)?,
-        ["run", task, "--dry-run"] => Workspace::load()?.tasks(task, true)?,
-        ["lint"] => lint(&Workspace::load()?.files)?,
-        ["lint", files @ ..] => lint(&files.iter().map(PathBuf::from).collect::<Vec<_>>())?,
-        ["build", target] => {
-            Workspace::load()?.build(target, "dev")?;
+// Only the embedded CLI uses the host channel. Compiled user programs
+// run with ordinary byte input/output and no access to these primitives.
+#[derive(Default)]
+struct Host {
+    buffers: Vec<Vec<u8>>,
+    request: Vec<u8>,
+    reply: std::vec::IntoIter<u8>,
+    error: Option<String>,
+}
+impl Host {
+    fn exchange(&mut self, packet: &[u8]) -> Result<u32> {
+        if packet[0] == 0 {
+            return Ok(self.keep(packet[1..].to_vec()));
         }
-        ["build", target, "--profile", profile] => {
-            Workspace::load()?.build(target, profile)?;
-        }
-        ["test", file] if file.ends_with(".lr") => suite(Path::new(file))?,
-        ["test", target] => Workspace::load()?.test(target)?,
-        ["fmt", path] => io::stdout().write_all(&format_text(&fs::read(path)?)?)?,
-        ["check", path] => {
-            let src = fs::read(path)?;
-            if Path::new(path)
-                .file_name()
-                .is_some_and(|p| p == ".config.lr")
-            {
-                records(std::str::from_utf8(&src)?)?;
-            } else {
-                check_text(&src)?;
+        let mut words = packet[1..]
+            .chunks_exact(4)
+            .map(|v| u32::from_le_bytes(v.try_into().unwrap()) as usize);
+        let (x, y, z) = (
+            words.next().unwrap(),
+            words.next().unwrap(),
+            words.next().unwrap(),
+        );
+        let get = |i: usize| {
+            self.buffers
+                .get(i)
+                .map(Vec::as_slice)
+                .ok_or("invalid host handle")
+        };
+        let text = |i| -> Result<&str> { Ok(std::str::from_utf8(get(i)?)?) };
+        let path = |i| -> Result<&Path> { Ok(Path::new(text(i)?)) };
+        let data = match packet[0] {
+            1 => {
+                let bytes = get(x)?;
+                let len = bytes.len();
+                self.reply = bytes.to_vec().into_iter();
+                return Ok(len as u32);
+            }
+            2 => match env::args().nth(x) {
+                Some(s) => s.into_bytes(),
+                None => return Ok(0),
+            },
+            3 => {
+                io::stdout().write_all(get(x)?)?;
+                return Ok(0);
+            }
+            4 => {
+                io::stderr().write_all(get(x)?)?;
+                return Ok(0);
+            }
+            5 => [get(x)?, get(y)?, get(z)?].concat(),
+            6 => run(get(x)?, get(y)?)?,
+            7 => match fs::read(path(x)?) {
+                Ok(data) => data,
+                Err(e) if e.kind() == io::ErrorKind::NotFound && y != 0 => return Ok(0),
+                Err(e) => return Err(format!("{}: {e}", text(x)?).into()),
+            },
+            8 => {
+                save(path(x)?, get(y)?, z != 0)?;
+                return Ok(0);
+            }
+            9 => env::current_dir()?
+                .to_string_lossy()
+                .into_owned()
+                .into_bytes(),
+            10 => match path(x)?.parent() {
+                Some(p) => p.to_string_lossy().into_owned().into_bytes(),
+                None => return Ok(0),
+            },
+            11 => get(x)?.get(y..z).ok_or("invalid slice")?.to_vec(),
+            12 => {
+                let mut args = text(y)?.split('\t');
+                let exe = args.next().ok_or("empty argv")?;
+                let status = Command::new(exe)
+                    .args(args)
+                    .current_dir(path(x)?)
+                    .status()?;
+                if !status.success() {
+                    return Err(format!("{exe} failed ({status})").into());
+                }
+                return Ok(0);
+            }
+            13 => safe_join(path(x)?, text(y)?)?
+                .to_string_lossy()
+                .into_owned()
+                .into_bytes(),
+            14 => format!(
+                "{:016x}",
+                u64::from_le_bytes(checksum((get(x)?, get(y)?, get(z)?)))
+            )
+            .into_bytes(),
+            15 => {
+                unpack(path(x)?, get(y)?, z != 0)?;
+                return Ok(0);
+            }
+            16 => {
+                lsp::serve()?;
+                return Ok(0);
+            }
+            17 => program(text(x)?)?.to_vec(),
+            18 => {
+                let mut data = Vec::new();
+                io::stdin().read_to_end(&mut data)?;
+                data
+            }
+            19 => return Ok((get(x)? == get(y)?) as u32),
+            20 => return Ok(get(x)?.len() as u32),
+            21 => {
+                self.buffers[x] = Vec::new();
+                return Ok(0);
+            }
+            22 => return Ok(get(x)?.get(y).copied().map(u32::from).unwrap_or(256)),
+            23 => match path(x)?.file_name() {
+                Some(n) => n.to_string_lossy().into_owned().into_bytes(),
+                None => return Ok(0),
+            },
+            _ => return Err("invalid bootstrap operation".into()),
+        };
+        Ok(self.keep(data))
+    }
+    fn keep(&mut self, data: Vec<u8>) -> u32 {
+        self.buffers.push(data);
+        (self.buffers.len() - 1) as u32
+    }
+    fn read(&mut self) -> u32 {
+        if !self.request.is_empty() {
+            let request = std::mem::take(&mut self.request);
+            match self.exchange(&request) {
+                Ok(n) => {
+                    self.reply = n
+                        .to_le_bytes()
+                        .into_iter()
+                        .chain(std::mem::take(&mut self.reply))
+                        .collect::<Vec<_>>()
+                        .into_iter()
+                }
+                Err(e) => {
+                    self.error = Some(e.to_string());
+                    return u32::MAX;
+                }
             }
         }
-        _ => return Err("unknown arguments (try lr --help)".into()),
+        self.reply.next().map_or(u32::MAX, u32::from)
+    }
+}
+
+fn cli() -> Result<()> {
+    let args = env::args().skip(1).collect::<Vec<_>>();
+    if let [flag, path] = args.as_slice() {
+        if flag == "--bootstrap-images" {
+            return prepare(path);
+        }
+    }
+    let mut ops = vec![image::Op::Halt; image::LIMIT];
+    let code = image::decode_into(program("cli")?, &mut ops).map_err(|e| format!("{e:?}"))?;
+    let host = RefCell::new(Host::default());
+    host.borrow_mut().keep(Vec::new());
+    let mut operands = [0; machine::DEPTH];
+    let result = machine::run_vm(
+        code,
+        5_000_000_000,
+        &mut vec![0; 1 << 20],
+        &mut operands,
+        &mut [0; machine::DEPTH],
+        || Ok(host.borrow_mut().read()),
+        |byte| {
+            host.borrow_mut().request.push(byte);
+            Ok(())
+        },
+    );
+    if let Some(e) = host.into_inner().error {
+        return Err(e.into());
+    }
+    if let Err(e) = result {
+        return Err(format!("command stopped ({e:?})").into());
     }
     Ok(())
 }
 fn main() -> ExitCode {
-    let args = env::args().skip(1).collect::<Vec<_>>();
-    match cli(&args.iter().map(String::as_str).collect::<Vec<_>>()) {
+    match cli() {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("lr: {e}");
             ExitCode::FAILURE
         }
     }
-}
-
-fn suite(path: &Path) -> Result<()> {
-    let source = fs::read(path)?;
-    let generated =
-        run(tool!("suite", include_str!("../tooling/suite.lr")), &source).map_err(|e| {
-            format!(
-                "{}: {}",
-                path.display(),
-                e.to_string().lines().last().unwrap_or("invalid suite")
-            )
-        })?;
-    let mut program = include_bytes!("../tooling/test_runtime.lr").to_vec();
-    program.push(b'\n');
-    program.extend(generated);
-    let image = run(C0, &program)?;
-    let output = run(&image, b"").map_err(|e| format!("{}: {e}", path.display()))?;
-    io::stdout().write_all(&output)?;
-    Ok(())
 }
