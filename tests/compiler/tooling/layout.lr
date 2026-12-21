@@ -1,0 +1,137 @@
+// Construct CRLF from the exact LF fixtures without importing host strings.
+let crlf_bytes : (bytes, bytes, u32, u32) -> bytes =
+  | (src, dst, i, at) -> match i == (size src) with
+    | true -> field (alloc at, dst, 0, 0)
+    | false -> (
+      let c = get (src, i);
+      let next = match c with
+        | 10 -> (
+          let _ = put (dst, at, 13);
+          at + 1
+        )
+        | _ -> at;
+      let _ = put (dst, next, c);
+      crlf_bytes (src, dst, i + 1, next + 1)
+    )
+
+let crlf : bytes -> bytes =
+  | src -> crlf_bytes (src, alloc ((size src) * 2), 0, 0)
+
+let formatted : (bytes, bytes, u32) -> u32 =
+  | (dir, fmt, i) -> (
+    let base = append_bytes ("tests/compiler/tooling/layout/", digits i);
+    let before = append_bytes (base, ".in");
+    let after = append_bytes (base, ".out");
+    let want = fixture after;
+    let _ = observe_file (dir, fmt, before, 0, want);
+    let _ = observe_file (dir, fmt, after, 0, want);
+    match i < 2 with
+      | false -> 0
+      | true -> (
+        let c = append_bytes (dir, "c3");
+        let image = append_bytes (dir, "before.b0");
+        let again = append_bytes (dir, "after.b0");
+        let _ = run (dir, c, before, image, false, 0);
+        let _ = run (dir, c, after, again, false, 0);
+        let _ = identical (image, again);
+        observe (dir, fmt, crlf (fixture before), 0, crlf want)
+      )
+  )
+
+let unchanged : (bytes, bytes, bytes) -> u32 =
+  | (dir, fmt, path) -> (
+    let out = append_bytes (dir, "formatted");
+    let _ = run (dir, fmt, path, out, false, 0);
+    identical (path, out)
+  )
+
+let formatting : bytes -> u32 =
+  | dir -> (
+    let src = "lyren/tooling/layout.lr";
+    let fmt = compile (dir, src, "layout");
+    let _ = formatted (dir, fmt, 0);
+    let _ = formatted (dir, fmt, 1);
+    let _ = formatted (dir, fmt, 2);
+    let _ = formatted (dir, fmt, 3);
+    let _ = formatted (dir, fmt, 4);
+    let big = append_bytes ("let t := (| a | b)\n", spaces (alloc 65536, 0));
+    let _ = observe (dir, fmt, big, 0, big);
+    let a = "let t := (| a | b";
+    let b = "let a = 1\nlet = 2";
+    let c = "let a = 1\nlet x = \"hi";
+    let _ = observe (dir, fmt, a, 0, a);
+    let _ = observe (dir, fmt, b, 0, b);
+    let _ = observe (dir, fmt, c, 0, c);
+    let _ = unchanged (dir, fmt, append_bytes (dir, "c0.lr"));
+    let _ = unchanged (dir, fmt, "lyren/compiler/examples/tree.lr");
+    unchanged (dir, fmt, src)
+  )
+
+let lint_samples :=
+  | 0 -> ("let f =\n  | _ -> (\n    let x = (((1)));\n    ((((2))))\n  )", "L1@4:8\n")
+  | 1 -> ("// ((((match with |\r\nlet s = bytes \"\\\"(((( |\"\r\nlet x = 1", "L4@3:1\n")
+  | 2 -> ("let t := (| a | b)", "L3@1:11\nL3@1:15\n")
+  | 3 -> ("let f = match x with | a -> 1 | b -> 0", "L3@1:22\nL3@1:31\n")
+  | 4 -> ("let a = 1\n\n// comment\nlet b = 2", "")
+  | 5 -> (
+    let a = "match a with\n  | a -> match b with\n    | b -> match c with\n";
+    let b = "      | c -> match d with\n  | x -> match e with\n    | y -> match f with\n";
+    (append_bytes (a, b), "L2@4:14\n")
+  )
+  | _ -> (spaces (alloc 65536, 0), "L5@1:1\n")
+
+let lint_positions : (bytes, bytes, u32) -> u32 =
+  | (dir, lint, i) -> match i with
+    | 7 -> (
+      let head = "let double := | (x : u32) -> x + x\n";
+      let tail = "let main := | (_ : u32) -> (let n := 33; write (double n))";
+      let a = append_bytes (head, append_bytes ("\n", tail));
+      let _ = observe (dir, lint, a, 0, "");
+      observe (dir, lint, append_bytes (head, tail), 0, "L4@2:1\n")
+    )
+    | _ -> (
+      let (input, output) = lint_samples i;
+      let _ = observe (dir, lint, input, 0, output);
+      lint_positions (dir, lint, i + 1)
+    )
+
+let lint_paths : (bytes, bytes, bytes, u32, u32) -> u32 =
+  | (dir, lint, names, i, n) -> match i == n with
+    | true -> 0
+    | false -> (
+      let end = delimiter (names, i, n, 0);
+      let path = field (alloc (end - i), names, i, 0);
+      let output = append_bytes (dir, "diagnostics");
+      let _ = run (dir, lint, path, output, false, 0);
+      let _ = expect (path, output, "");
+      lint_paths (dir, lint, names, end + 1, n)
+    )
+
+let lint_tree : (bytes, bytes, bool) -> u32 =
+  | (dir, lint, deep) -> (
+    let ext = arg ("-name", arg ("*.lr", arg ("-print0", no_args)));
+    let files = arg ("-type", arg ("f", ext));
+    let depth = arg ("-maxdepth", arg ("1", files));
+    let dirs = match deep with
+      | true  -> arg ("lyren", arg ("plectra", arg (".x", files)))
+      | false -> arg (".", arg ("spec", arg ("tests", depth)));
+    let cmd = arg ("/usr/bin/find", dirs);
+    let paths = append_bytes (dir, "paths");
+    let err = append_bytes (dir, "stderr");
+    let pid = spawn (cmd, "/dev/null", paths, err, false);
+    let _ = expect_exit (pid, 0, "find");
+    let names = alloc 65536;
+    let n = checked (read_file (paths, names), paths);
+    let _ = require (0 < n, "empty lint input");
+    lint_paths (dir, lint, names, 0, n)
+  )
+
+let linting : bytes -> u32 =
+  | dir -> (
+    let src = "lyren/tooling/lint.lr";
+    let lint = compile (dir, src, "lint");
+    let _ = observe_file (dir, lint, src, 0, "");
+    let _ = lint_positions (dir, lint, 0);
+    let _ = lint_tree (dir, lint, true);
+    lint_tree (dir, lint, false)
+  )
