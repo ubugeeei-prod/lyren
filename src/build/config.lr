@@ -1,0 +1,349 @@
+// Typed, declarative Lyren configuration. The source occupies 1..32767.
+// Each declaration stores a kind, binding and seven optional field offsets.
+let decimal : u32 -> u32 =
+  | n -> (
+    let upper = match n < 10 with
+      | true -> 0
+      | false -> decimal (n / 10);
+    write (48 + (n % 10))
+  )
+
+let error : (u32, u32) -> u32 =
+  | (code, p) -> (
+    let c = write 67;
+    let reason = decimal code;
+    let at = write 64;
+    let offset = decimal (p - 1);
+    let lf = write 10;
+    write 256
+  )
+
+let check : (bool, (u32, u32)) -> u32 =
+  | (ok, why) -> match ok with
+    | true -> 0
+    | false -> error why
+
+let ingest : (bytes, u32) -> u32 =
+  | (b, i) -> (
+    let x = read 0;
+    match x == 4294967295 with
+      | true -> 0
+      | false -> (
+        let room = check (i < 32768, (1, i));
+        let printable = match (x - 32) < 95 with
+          | true -> true
+          | false -> match x == 13 with
+            | true -> true
+            | false -> (x - 9) < 2;
+        let valid = check (printable, (1, i));
+        let saved = put (b, (i, x));
+        ingest (b, i + 1)
+      )
+  )
+
+let comment : (bytes, u32) -> u32 =
+  | (b, i) -> match (get (b, i)) == 0 with
+    | true -> i
+    | false -> match (get (b, i)) == 10 with
+      | true -> i + 1
+      | false -> comment (b, i + 1)
+
+let skip : (bytes, u32) -> u32 =
+  | (b, i) -> (
+    let x = get (b, i);
+    match x == 0 with
+      | true -> i
+      | false -> match x < 33 with
+        | true -> skip (b, i + 1)
+        | false -> match x == 47 with
+          | true -> match (get (b, i + 1)) == 47 with
+            | true -> skip (b, comment (b, i + 2))
+            | false -> i
+          | false -> i
+  )
+
+let expect : (bytes, (u32, u32)) -> u32 =
+  | (b, (p, code)) -> (
+    let ok = check ((get (b, p)) == code, (2, p));
+    skip (b, p + 1)
+  )
+
+let initial : u32 -> bool =
+  | x -> match x == 95 with
+    | true -> true
+    | false -> (x - 97) < 26
+
+let end_name : (bytes, u32) -> u32 =
+  | (b, i) -> (
+    let x = get (b, i);
+    let more = match initial x with
+      | true -> true
+      | false -> (x - 48) < 10;
+    match more with
+      | true -> end_name (b, i + 1)
+      | false -> i
+  )
+
+let next_name : (bytes, u32) -> u32 =
+  | (b, i) -> (
+    let ok = check (initial (get (b, i)), (2, i));
+    skip (b, end_name (b, i))
+  )
+
+let equal : (bytes, (u32, (bytes, u32))) -> bool =
+  | (b, (i, (s, j))) -> match j == (size s) with
+    | true -> (end_name (b, i)) == i
+    | false -> match (get (b, i)) == (get (s, j)) with
+      | true -> equal (b, (i + 1, (s, j + 1)))
+      | false -> false
+
+let is : (bytes, (u32, bytes)) -> bool =
+  | (b, (i, s)) -> equal (b, (i, (s, 0)))
+
+let same : (bytes, (u32, u32)) -> bool =
+  | (b, (p, q)) -> match (end_name (b, p)) == p with
+    | true -> (end_name (b, q)) == q
+    | false -> match (get (b, p)) == (get (b, q)) with
+      | true -> same (b, (p + 1, q + 1))
+      | false -> false
+
+let save : (bytes, (u32, u32)) -> u32 =
+  | (b, (slot, n)) -> (
+    let lo = put (b, (slot, n % 256));
+    let hi = put (b, (slot + 1, n / 256));
+    n
+  )
+
+let load : (bytes, u32) -> u32 =
+  | (b, slot) -> (get (b, slot)) + ((get (b, slot + 1)) * 256)
+
+let kind : (bytes, u32) -> u32 =
+  | (b, p) -> match is (b, (p, bytes "workspace")) with
+    | true -> 1
+    | false -> match is (b, (p, bytes "package")) with
+      | true -> 2
+      | false -> match is (b, (p, bytes "member")) with
+        | true -> 3
+        | false -> match is (b, (p, bytes "profile")) with
+          | true -> 4
+          | false -> match is (b, (p, bytes "library")) with
+            | true -> 5
+            | false -> match is (b, (p, bytes "binary")) with
+              | true -> 6
+              | false -> error (3, p)
+
+let field : (bytes, (u32, u32)) -> u32 =
+  | (b, (t, p)) -> match t == 1 with
+    | true -> match is (b, (p, bytes "extension")) with
+      | true -> 4
+      | false -> match is (b, (p, bytes "repository")) with
+        | true -> 6
+        | false -> error (4, p)
+    | false -> match t == 2 with
+      | true -> match is (b, (p, bytes "edition")) with
+        | true -> 8
+        | false -> error (4, p)
+      | false -> match t == 3 with
+        | true -> match is (b, (p, bytes "path")) with
+          | true -> 10
+          | false -> error (4, p)
+        | false -> match t == 4 with
+          | true -> match is (b, (p, bytes "backend")) with
+            | true -> 12
+            | false -> error (4, p)
+          | false -> match is (b, (p, bytes "source")) with
+            | true -> 14
+            | false -> match is (b, (p, bytes "deps")) with
+              | true -> 16
+              | false -> error (4, p)
+
+let end_text : (bytes, u32) -> u32 =
+  | (b, i) -> (
+    let x = get (b, i);
+    let valid = check ((x - 33) < 94, (5, i));
+    match x == 34 with
+      | true -> i
+      | false -> match x == 92 with
+        | true -> error (5, i)
+        | false -> end_text (b, i + 1)
+  )
+
+let text : (bytes, u32) -> u32 =
+  | (b, p) -> (
+    let quote = check ((get (b, p)) == 34, (5, p));
+    let end = end_text (b, p + 1);
+    let nonempty = check ((p + 1) < end, (5, p));
+    skip (b, end + 1)
+  )
+
+let locate : (bytes, (u32, (u32, u32))) -> u32 =
+  | (b, (i, (end, name))) -> match i == end with
+    | true -> 0
+    | false -> match same (b, (load (b, i + 2), name)) with
+      | true -> i
+      | false -> locate (b, (i + 18, (end, name)))
+
+let copy : (bytes, (u32, u32)) -> u32 =
+  | (b, (i, end)) -> match i == end with
+    | true -> 0
+    | false -> (let x = write (get (b, i)); copy (b, (i + 1, end)))
+
+let name_out : (bytes, u32) -> u32 =
+  | (b, i) -> copy (b, (i, end_name (b, i)))
+
+let text_out : (bytes, u32) -> u32 =
+  | (b, i) -> copy (b, (i + 1, end_text (b, i + 1)))
+
+let edge : (bytes, (u32, u32)) -> u32 =
+  | (b, (node, p)) -> (
+    let tag = copy (bytes "depends\t", (0, 8));
+    let from = name_out (b, node);
+    let tab = write 9;
+    let target = match (get (b, p)) == 34 with
+      | true -> text_out (b, p)
+      | false -> (
+        let a = write 47;
+        let c = write 47;
+        let pkg = name_out (b, load (b, 33002));
+        let colon = write 58;
+        name_out (b, p)
+      );
+    write 10
+  )
+
+let references : (bytes, (u32, (u32, u32))) -> u32 =
+  | (b, (p, (end, node))) -> match (get (b, p)) == 93 with
+    | true -> skip (b, p + 1)
+    | false -> (
+      let label = (get (b, p)) == 34;
+      let next = match label with
+        | true -> (
+          let stop = text (b, p);
+          let a = check ((get (b, p + 1)) == 47, (5, p));
+          let c = check ((get (b, p + 2)) == 47, (5, p));
+          stop
+        )
+        | false -> next_name (b, p);
+      let resolved = match end == 0 with
+        | true -> 0
+        | false -> match label with
+          | true -> 0
+          | false -> (
+            let item = locate (b, (33018, (end, p)));
+            check ((get (b, item)) == 5, (8, p))
+          );
+      let emitted = match node == 0 with
+        | true -> 0
+        | false -> edge (b, (node, p));
+      match (get (b, next)) == 93 with
+        | true -> skip (b, next + 1)
+        | false -> references (b, (expect (b, (next, 44)), (end, node)))
+    )
+
+let parse_value : (bytes, (u32, u32)) -> u32 =
+  | (b, (id, p)) -> match id == 8 with
+    | true -> (
+      let known = check (is (b, (p, bytes "s0_3")), (5, p));
+      next_name (b, p)
+    )
+    | false -> match id == 12 with
+      | true -> (
+        let backend = match is (b, (p, bytes "b0")) with
+          | true -> true
+          | false -> is (b, (p, bytes "linux_x64"));
+        let known = check (backend, (5, p));
+        next_name (b, p)
+      )
+      | false -> match id == 16 with
+        | true -> references (b, (expect (b, (p, 91)), (0, 0)))
+        | false -> text (b, p)
+
+let fields : (bytes, (u32, u32)) -> u32 =
+  | (b, (row, p)) -> match (get (b, p)) == 41 with
+    | true -> skip (b, p + 1)
+    | false -> (
+      let id = field (b, (get (b, row), p));
+      let once = check ((load (b, row + id)) == 0, (6, p));
+      let value = expect (b, (next_name (b, p), 61));
+      let next = parse_value (b, (id, value));
+      let saved = save (b, (row + id, value));
+      match (get (b, next)) == 41 with
+        | true -> skip (b, next + 1)
+        | false -> fields (b, (row, expect (b, (next, 44))))
+    )
+
+let required : u32 -> u32 =
+  | t -> match t == 1 with
+    | true -> 4
+    | false -> match t == 6 with
+      | true -> 14
+      | false -> (t * 2) + 4
+
+let declarations : (bytes, (u32, u32)) -> u32 =
+  | (b, (row, p)) -> match (get (b, p)) == 0 with
+    | true -> (let present = check (33000 < row, (3, p)); row)
+    | false -> (
+      let start = check (is (b, (p, bytes "let")), (2, p));
+      let name = next_name (b, p);
+      let unique = check ((locate (b, (33000, (row, name)))) == 0, (6, name));
+      let ty = expect (b, (next_name (b, name), 58));
+      let t = kind (b, ty);
+      let allowed = match row == 33000 with
+        | true -> t < 3
+        | false -> match (get (b, 33000)) == 1 with
+          | true -> (t - 3) < 2
+          | false -> (t - 5) < 2;
+      let scope = check (allowed, (3, ty));
+      let body = expect (b, (next_name (b, ty), 61));
+      let tag = put (b, (row, t));
+      let spelling = save (b, (70000 + (row - 33000), ty));
+      let binding = save (b, (row + 2, name));
+      let next = fields (b, (row, expect (b, (body, 40))));
+      let primary = check (0 < (load (b, row + (required t))), (7, name));
+      let repo = match t == 1 with
+        | true -> check (0 < (load (b, row + 6)), (7, name))
+        | false -> 0;
+      declarations (b, (row + 18, next))
+    )
+
+let emit_row : (bytes, u32) -> u32 =
+  | (b, row) -> (
+    let t = get (b, row);
+    let tag = name_out (b, load (b, 70000 + (row - 33000)));
+    let tab = write 9;
+    let binding = name_out (b, load (b, row + 2));
+    let sep = write 9;
+    let value = load (b, row + (required t));
+    let data = match t == 2 with
+      | true -> name_out (b, value)
+      | false -> match t == 4 with
+        | true -> name_out (b, value)
+        | false -> text_out (b, value);
+    let repo = match t == 1 with
+      | true -> (let gap = write 9; text_out (b, load (b, row + 6)))
+      | false -> 0;
+    write 10
+  )
+
+let visit : (bytes, (u32, (u32, bool))) -> u32 =
+  | (b, (row, (end, emit))) -> match row == end with
+    | true -> 0
+    | false -> (
+      let name = match emit with
+        | true -> (let record = emit_row (b, row); load (b, row + 2))
+        | false -> 0;
+      let deps = load (b, row + 16);
+      let edges = match deps == 0 with
+        | true -> 0
+        | false -> references (b, (skip (b, deps + 1), (end, name)));
+      visit (b, (row + 18, (end, emit)))
+    )
+
+let main : u32 -> u32 =
+  | _ -> (
+    let b = alloc 120000;
+    let input = ingest (b, 1);
+    let end = declarations (b, (33000, skip (b, 1)));
+    let validated = visit (b, (33000, (end, false)));
+    visit (b, (33000, (end, true)))
+  )
