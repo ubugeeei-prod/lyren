@@ -69,7 +69,7 @@ fn unknown_name_and_escaped_path() {
         msg.contains(r#""path":"a\"\\\n.lr","line":2,"column":32,"offset":44"#),
         "{msg}"
     );
-    assert!(msg.contains(r#""hint":"Declare"#));
+    assert!(!msg.contains("snippet") && !msg.contains("hint"));
 }
 
 #[test]
@@ -90,7 +90,7 @@ fn config_and_malformed_bytes() {
     let (_, _, msg) = replay(&["--ai", "check", ".config.lr"], b"let bad = nope", b"");
     assert!(msg.contains(r#""code":"C9""#), "{msg}");
     let (_, _, msg) = replay(&["--ai", "check", "app.lr"], b"\xff\"\\\t\x1b", b"");
-    assert!(msg.contains(r#""snippet":"?\"\\\t\u001b""#), "{msg}");
+    assert!(msg.contains("code") && !msg.contains("snippet"), "{msg}");
     let (_, _, msg) = replay(&["--ai", "test", "suite.lr"], b"env.test (\n", b"");
     assert!(msg.contains(r#""code":"T1""#), "{msg}");
 }

@@ -321,8 +321,8 @@ Use `lr --ai check FILE` or `lr --ai lint FILE` for one JSON object per
 diagnostic on stderr. The exit status records failure in both modes.
 Program bytes, formatted source, task plans and help stay on stdout.
 
-Located records carry severity, code, path, line, column, offset, message,
-snippet, snippetColumn and hint. The byte offset is zero-based. Excerpts
+Located records carry severity, code, path, line, column, offset and message.
+The byte offset is zero-based. Excerpts
 show up to 144 bytes and use a question mark for non-ASCII input.
 For E19 the caret points at the unresolved identifier, even when the
 compiler reports the next token. Lint displays up to 200 findings per file
