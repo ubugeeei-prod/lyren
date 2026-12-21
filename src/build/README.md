@@ -8,7 +8,7 @@ A package imports only its declared dependencies.
 let env.workspace.schema.(package, edition, library, binary)
 
 let bootstrap : package = (
-  edition = edition.s0_5,
+  edition = edition.s0_6,
 )
 
 let core : library = (
@@ -32,7 +32,7 @@ or package. Membership and package names must match.
 | Root | workspace | extension, repository | |
 | Workspace | member | path | |
 | Workspace | profile | backend (backend.b0, backend.linux_x64, backend.wasm1, backend.wasip1, backend.wasip2, backend.wasip3 or backend.llvm_ir) | |
-| Package root | package | edition (edition.s0_3 or edition.s0_5) | |
+| Package root | package | edition (edition.s0_3 through edition.s0_6) | |
 | Package | library, binary | source | deps |
 
 Source paths are relative to the package directory. A dependency is a

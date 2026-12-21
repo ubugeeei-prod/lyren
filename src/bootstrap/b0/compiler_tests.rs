@@ -846,3 +846,33 @@ mod suite;
 
 #[path = "../wasm/tests.rs"]
 mod wasm;
+
+#[test]
+fn local_patterns_and_annotations() {
+    let src = r#"let sample : u32 -> (u32, bytes, bool) =
+  | n -> (write n, bytes "B", true)
+
+let main : u32 -> u32 =
+  | _ -> (
+    let (_, text, flag) : (u32, bytes, bool) = sample 65;
+    let (x, (y, _)) = (get (text, 0), (67, 0));
+    let z : u32 = match flag with
+      | true -> write x
+      | false -> write 88;
+    write y
+  )"#;
+    assert_eq!(success(&compile(src), b""), b"ABC");
+    for (binding, code) in [
+        ("let (a, b) = (a, 2)", 19),
+        ("let (a, a) = (1, 2)", 17),
+        ("let (a, b) = 42", 11),
+        ("let (a, b) : (u32, bool) = (1, 2)", 11),
+        ("let x : bytes = (1, 2)", 11),
+        ("let x : undeclared = 1", 13),
+        ("let _ : bool = 0", 11),
+        ("let x y = 42", 10),
+    ] {
+        let unit = format!("let main : u32 -> u32 = | _ -> ({binding}; 0)");
+        rejected(unit.as_bytes(), code);
+    }
+}
