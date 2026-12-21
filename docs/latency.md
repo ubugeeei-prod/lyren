@@ -154,3 +154,15 @@ bindings and pins, failed frozen verification, damaged or absent entries
 and relocation. In a separate packed build, changing the config reader's
 allocation from 120000 to 120001 bytes refreshed all nine entries.
 Switching back reproduced the original entries exactly.
+
+## Darwin integration after frame fusion
+
+The integrated driver with manifest caching and a separate help unit used
+the arm64 emitter from [#220](https://github.com/ubugeeei-prod/lyren/pull/220).
+On the same M2 Max, five successive fresh invocations of the optional
+native package checking `lyren/bootstrap/c0/core/compiler.lr` took 551,
+192, 192, 193 and 191 ms in wall time. This includes the first process
+after linking. The stripped driver and checker occupied 1,739,792 and
+330,808 bytes respectively, compared with 1,409,488 for the VM package.
+The focused checker replay compared successful checks and diagnostics in
+both modes. These numbers describe file checks, not whole builds.

@@ -179,6 +179,7 @@ const UNITS: &[(&str, &str)] = &[
     ("layout", include_str!("../tooling/layout.lr")),
     ("suite", include_str!("../tooling/suite.lr")),
     ("scaffold", include_str!("scaffold.lr")),
+    ("help", include_str!("help.lr")),
     (
         "wasm",
         concat!(
