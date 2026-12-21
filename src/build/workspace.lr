@@ -1,0 +1,218 @@
+// Discover a root, read each package once, and pass the ordered records
+// to the same planner used by the bootstrap checks.
+let config_path : u32 -> u32 =
+  | dir -> join (dir, literal (bytes ".config.lr"))
+
+let root : u32 -> u32 =
+  | dir -> match dir with
+    | 0 -> fail (bytes "No workspace found. Run lr init or change directory.\n")
+    | _ -> (
+      let source = optional (config_path dir);
+      let config = match source with
+        | 0 -> 0
+        | _ -> execute (bytes "config", source);
+      let b = buffer config;
+      let kind = column (b, config, 0);
+      match is (kind, bytes "workspace") with
+        | true -> dir
+        | false -> root (host (10, dir, 0, 0))
+    )
+
+let package : (u32, u32, u32) -> u32 =
+  | (dir, expected, path) -> (
+    let base = join (dir, path);
+    let src = file (config_path base);
+    let records = execute (bytes "config", src);
+    let b = buffer records;
+    let first = (stop (b, 0)) + 1;
+    let key = column (b, records, 0);
+    let id = column (b, records, first);
+    let kind = ensure (is (key, bytes "package"), bytes "Expected a package manifest.\n");
+    let valid = ensure (same (id, expected), bytes "Package name differs from its workspace binding.\n");
+    records
+  )
+
+let members : (bytes, u32, u32, u32, u32) -> u32 =
+  | (b, data, i, dir, graph) -> match get (b, i) with
+    | 0 -> graph
+    | _ -> (
+      let tag = column (b, data, i);
+      let end = line_end (b, i);
+      let next = match is (tag, bytes "member") with
+        | false -> graph
+        | true -> (
+          let first = (stop (b, i)) + 1;
+          let id = column (b, data, first);
+          let path = column (b, data, (stop (b, first)) + 1);
+          let part = package (dir, id, path);
+          let updated = append (graph, part);
+          let released = match same (graph, data) with
+            | true -> 0
+            | false -> free graph;
+          updated
+        );
+      members (b, data, end + 1, dir, next)
+    )
+
+let graph_for : (u32, u32) -> u32 =
+  | (dir, src) -> (
+    let data = execute (bytes "config", src);
+    members (buffer data, data, 0, dir, data)
+  )
+
+let target_plan : (u32, u32, u32) -> u32 =
+  | (graph, target, profile) -> (
+    let row = cat (target, literal (bytes "\t"), name profile);
+    execute (bytes "plan", cat (row, lf 0, graph))
+  )
+
+let sources : (bytes, u32, u32, u32, u32) -> u32 =
+  | (b, plan, i, dir, data) -> match get (b, i) with
+    | 0 -> data
+    | _ -> (
+      let end = line_end (b, i);
+      let path = join (dir, slice (plan, i, end));
+      let src = file path;
+      let next = cat (data, lf 0, src);
+      let old = free data;
+      let done = free src;
+      sources (b, plan, end + 1, dir, next)
+    )
+
+let label_end : (bytes, u32) -> u32 =
+  | (b, i) -> match get (b, i) with
+    | 0 -> fail (bytes "Expected //package:target.\n")
+    | 58 -> i
+    | _ -> label_end (b, i + 1)
+
+let artifact : (u32, u32, u32, u32) -> u32 =
+  | (dir, target, profile, suffix) -> (
+    let i = label_end (buffer target, 2);
+    let pkg = name (slice (target, 2, i));
+    let id = name (slice (target, i + 1, length target));
+    let work = join (dir, literal (bytes ".work"));
+    let base = join (work, name profile);
+    join (join (base, pkg), append (id, suffix))
+  )
+
+let output_mode : u32 -> u32 =
+  | mode -> match mode with
+    | 66 -> literal (bytes ".b0")
+    | 69 -> 0
+    | 87 -> literal (bytes ".wasm")
+    | 73 -> literal (bytes ".ll")
+    | _ -> fail (bytes "Unknown output format.\n")
+
+let compile : (u32, u32) -> u32 =
+  | (mode, input) -> match mode with
+    | 66 -> execute (bytes "c0", input)
+    | 69 -> execute (bytes "build", append (literal (bytes "E"), input))
+    | 87 -> execute (bytes "wasm", execute (bytes "c0", input))
+    | 73 -> execute (bytes "llvm", execute (bytes "c0", input))
+    | _ -> fail (bytes "No emitter for this profile.\n")
+
+let build : (u32, u32, u32, u32) -> u32 =
+  | (dir, graph, target, profile) -> (
+    let plan = target_plan (graph, target, profile);
+    let b = buffer plan;
+    let mode = get (b, 0);
+    let path = artifact (dir, target, profile, output_mode mode);
+    let data = sources (b, plan, 2, dir, 0);
+    let stamp = append (path, literal (bytes ".key"));
+    let old = optional path;
+    let emitter = match mode with
+      | 87 -> tool (bytes "wasm")
+      | 73 -> tool (bytes "llvm")
+      | 69 -> tool (bytes "build")
+      | _ -> 0;
+    let driver = digest (tool (bytes "c0"), emitter, 0);
+    let key = digest (driver, plan, data);
+    let before = digest (key, old, 0);
+    let cached = same (optional stamp, before);
+    let image = match cached with
+      | true -> old
+      | false -> (
+        let result = compile (mode, data);
+        let native = match mode with
+          | 69 -> 1
+          | _ -> 0;
+        let written = host (8, path, result, native);
+        let marked = save (stamp, digest (key, result, 0));
+        result
+      );
+    let released = free data;
+    let status = report_build (path, length image, cached);
+    image
+  )
+
+let suite : u32 -> u32 =
+  | path -> (
+    let lowered = execute (bytes "suite", file path);
+    let runtime = tool (bytes "test_runtime");
+    let unit = cat (runtime, lf 0, lowered);
+    let image = execute (bytes "c0", unit);
+    out (eval (image, 0))
+  )
+
+let label : u32 -> bool =
+  | h -> (host (22, h, 0, 0)) == 47
+
+let test : (u32, u32, u32) -> u32 =
+  | (dir, graph, target) -> match label target with
+    | true -> (
+      let image = build (dir, graph, target, literal (bytes "dev"));
+      out (eval (image, 0))
+    )
+    | false -> suite (join (dir, target))
+
+let lint_one : u32 -> u32 =
+  | path -> (
+    let data = file path;
+    let report = execute (bytes "lint", data);
+    let done = free data;
+    match length report with
+      | 0 -> 0
+      | _ -> (let shown = diagnostic (path, report); 1)
+  )
+
+let member_dir : (bytes, u32, u32, u32) -> u32 =
+  | (b, graph, i, id) -> (
+    let tag = column (b, graph, i);
+    let first = (stop (b, i)) + 1;
+    let key = column (b, graph, first);
+    let found = match is (tag, bytes "member") with
+      | true -> same (key, id)
+      | false -> false;
+    match found with
+      | true -> column (b, graph, (stop (b, first)) + 1)
+      | false -> member_dir (b, graph, (line_end (b, i)) + 1, id)
+  )
+
+let lint_graph : (bytes, u32, u32, u32, u32, u32) -> u32 =
+  | (b, graph, i, dir, base, errors) -> match get (b, i) with
+    | 0 -> ensure (errors == 0, bytes "Resolve the reported warnings before continuing.\n")
+    | _ -> (
+      let tag = column (b, graph, i);
+      let first = (stop (b, i)) + 1;
+      let id = column (b, graph, first);
+      let next = (line_end (b, i)) + 1;
+      let here = match is (tag, bytes "package") with
+        | true -> join (dir, member_dir (b, graph, 0, id))
+        | false -> base;
+      let path = match true with
+        | _ when is (tag, bytes "workspace") -> config_path dir
+        | _ when is (tag, bytes "package") -> config_path here
+        | _ when is (tag, bytes "binary") -> target_path (b, graph, first, here)
+        | _ when is (tag, bytes "library") -> target_path (b, graph, first, here)
+        | _ -> 0;
+      let count = match path with
+        | 0 -> errors
+        | _ -> errors + (lint_one path);
+      lint_graph (b, graph, next, dir, here, count)
+    )
+
+let target_path : (bytes, u32, u32, u32) -> u32 =
+  | (b, graph, first, dir) -> (
+    let start = (stop (b, first)) + 1;
+    join (dir, column (b, graph, start))
+  )

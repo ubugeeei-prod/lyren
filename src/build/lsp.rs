@@ -1,8 +1,7 @@
 //! Stdio, opaque document storage and B0 invocation for the Lyren LSP.
-use super::{check_text, format_text, lint_text, records, run, Result, C0};
+use super::{check_text, format_text, lint_text, records, run, Result};
 use std::collections::BTreeMap;
 use std::io::{self, BufRead, Read, Write};
-use std::sync::OnceLock;
 
 const MAX: usize = 8 << 20;
 pub(super) const SERVER: &str = concat!(
@@ -17,13 +16,6 @@ pub(super) const RENDER: &str = concat!(
     "\n",
     include_str!("lsp/render.lr")
 );
-
-fn compile(cache: &'static OnceLock<Vec<u8>>, src: &str) -> Result<&'static [u8]> {
-    if cache.get().is_none() {
-        let _ = cache.set(run(C0, src.as_bytes())?);
-    }
-    Ok(cache.get().unwrap())
-}
 
 fn frame(input: &mut impl BufRead) -> Result<Option<Vec<u8>>> {
     let mut length = None;
@@ -71,10 +63,8 @@ fn packet(input: &mut Vec<u8>, data: &[u8]) {
 }
 
 fn session(mut input: impl BufRead, mut out: impl Write) -> Result<()> {
-    static ROUTER: OnceLock<Vec<u8>> = OnceLock::new();
-    static RENDERER: OnceLock<Vec<u8>> = OnceLock::new();
-    let router = compile(&ROUTER, SERVER)?;
-    let renderer = compile(&RENDERER, RENDER)?;
+    let router = super::program("lsp_server")?;
+    let renderer = super::program("lsp_render")?;
     let mut docs = BTreeMap::<Vec<u8>, Vec<u8>>::new();
     let mut state = 0;
     while let Some(body) = frame(&mut input)? {

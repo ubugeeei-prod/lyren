@@ -31,7 +31,7 @@ or package. Membership and package names must match.
 | --- | --- | --- | --- |
 | Root | workspace | extension, repository | |
 | Workspace | member | path | |
-| Workspace | profile | backend (backend.b0 or backend.linux_x64) | |
+| Workspace | profile | backend (backend.b0, backend.linux_x64, backend.wasm1 or backend.llvm_ir) | |
 | Package root | package | edition (edition.s0_3 or edition.s0_5) | |
 | Package | library, binary | source | deps |
 
@@ -139,11 +139,15 @@ as tab-separated name, action and arguments. Empty arguments are significant.
 From the workspace root build the bootstrap host with Rust 2021.
 
 ```
-rustc --edition=2021 -O -C strip=symbols src/build/lr.rs -o /tmp/lr
+rustc --edition=2021 -O src/build/lr.rs -o /tmp/boot-lr
+/tmp/boot-lr --bootstrap-images /tmp/lr.images
+LR_IMAGES=/tmp/lr.images rustc --edition=2021 -O --cfg lr_packed -C strip=symbols src/build/lr.rs -o /tmp/lr
 /tmp/lr tasks
 /tmp/lr run check --dry-run
 /tmp/lr run check
 /tmp/lr build //tooling:layout --profile release
+/tmp/lr build //bootstrap:example --profile wasm1
+/tmp/lr build //bootstrap:example --profile llvm_ir
 ```
 
 The temporary Rust adapter supplies filesystem and process operations.
@@ -152,3 +156,13 @@ The nearest enclosing workspace owns the working directory. Inspect task
 plans before running unfamiliar projects. An explicit action.exec grants
 the program ordinary local process permissions. Failure stops the plan.
 The fmt command prints formatted text to standard output.
+
+The packed executable carries precompiled tool images. Rebuild the archive
+when editing the tools. Each profile writes under .work/PROFILE. The local
+cache compares the plan, emitter, source and output contents before reuse.
+Use wasm1 for a core module with env.read and env.write imports and a run
+export. The llvm_ir profile emits textual IR without invoking LLVM.
+
+Run lr new demo to create a new project, or lr init demo in an existing
+directory. Neither command replaces existing project files. Enter the
+project directory and run lr run check to exercise its example and tests.
