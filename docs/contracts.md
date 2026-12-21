@@ -11,12 +11,10 @@ See the [English specification](../spec/README.md) and [decision queue](../spec/
 The default native toolchain and standalone executables, starting with the
 MLIR bootstrap seed, must be statically linked and free of libc, CRT startup
 objects, external libraries and a required language runtime. Static libc
-also violates this contract. The Rust reference must use no_std, without an
-allocator or third-party crates. A kernel ABI is still required on hosted
+also violates this contract. A kernel ABI is still required on hosted
 targets. Explicit application FFI is a separate opt-in boundary.
 
-CI checks the link map of the [Rust reference](../tests/bootstrap/b0/) and
-inspects the shipped [Linux x86-64 seed](../lyren/bootstrap/b0/) for
+CI inspects the shipped [Linux x86-64 seed](../lyren/bootstrap/b0/) for
 dynamic dependencies and unresolved symbols. The [native handoff](../lyren/compiler/standalone/)
 rebuilds the standalone compiler and checker as static ELF executables.
 The [workspace CLI](../lyren/cli/#run-lr) still uses a Rust host, and

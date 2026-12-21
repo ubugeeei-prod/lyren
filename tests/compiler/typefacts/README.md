@@ -43,9 +43,9 @@ and LF. This detects a silent trap and any facts before or after the error.
 | 28–30 | Invalid middle declaration, unknown name at the limit and a valid control for 5–8 |
 | 31–33 | Final occurrence and unknown name at the new 81,919 byte limit, plus rejection of one excess byte |
 
-Cases 1–8 cover all five tests in [types.rs](../../bootstrap/b0/compiler_tests/types.rs).
+Cases 1–8 cover all five tests in the former type query suite.
 Case 13 also checks all rows of the remaining-inputs example from
-[curry.rs](../../bootstrap/b0/compiler_tests/curry.rs).
+[partial application](../curry/).
 
 ## Build and run on Linux
 
