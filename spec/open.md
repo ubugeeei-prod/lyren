@@ -10,7 +10,7 @@ S0 uses unsigned / and % while the full language rejects / on resolved integers.
 
 Choose a versioned rewrite or an explicit long-lived dialect boundary. Specify quotient, remainder and zero-divisor behavior in each stage.
 
-Scope — src/bootstrap/s0/README.md, src/bootstrap/c0/decimal.lr, R127, R130
+Scope — lyren/bootstrap/s0/README.md, lyren/bootstrap/c0/decimal.lr, R127, R130
 
 ## [#65](https://github.com/ubugeeei-prod/lyren/issues/65) Disambiguate clause bars, bitwise OR and nested expression boundaries
 

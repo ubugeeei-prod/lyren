@@ -39,13 +39,13 @@ All consumers should use the same immutable document revision. Token spelling, c
 | Rename | Binding identity and references | Refuse ambiguous edits |
 | Build | Closed terms, proof and borrow checks | Block affected output |
 
-The [document prototype](../src/tooling/document.mjs) splits text into lines and reuses identical line nodes. Real multiline recovery will need lexical and parser state at splice boundaries. The current formatter edits only simple single-line bindings.
+The [document prototype](../lyren/tooling/document.mjs) splits text into lines and reuses identical line nodes. Real multiline recovery will need lexical and parser state at splice boundaries. The current formatter edits only simple single-line bindings.
 
 ## Incremental work
 
 Track which results each query actually reads, including unsuccessful lookups. Reevaluate when a dependency changes, stop propagation at unchanged results and commit new dependency edges only with a completed result. A proof body change can leave machine code intact when the proof is opaque and erased. A changed theorem, transparent computation, layout or inlining choice may still invalidate clients.
 
-The [build model](../tests/build_model.lr) compares incremental and fresh results under several cache limits. The [compatibility model](../tests/compat.lr) classifies API and ABI changes. Both simulate policy. They are independent of the [Plectra prototype](../src/ir/README.md), which emits actual Wasm.
+The [build model](../tests/build_model.lr) compares incremental and fresh results under several cache limits. The [compatibility model](../tests/compat.lr) classifies API and ABI changes. Both simulate policy. They are independent of the [Plectra prototype](../plectra/README.md), which emits actual Wasm.
 
 ## Distribution and compatibility
 

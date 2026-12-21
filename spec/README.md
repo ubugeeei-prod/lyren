@@ -1,6 +1,6 @@
 # Lyren specification
 
-**Extremely early development.** This is the English working specification for Lyren (.lr). It describes the intended full language, its standard library and its toolchain. For inputs that build today, start with the [stage contracts](../docs/contracts.md) and the [C0 implementation scope](../src/bootstrap/c0/core/).
+**Extremely early development.** This is the English working specification for Lyren (.lr). It describes the intended full language, its standard library and its toolchain. For inputs that build today, start with the [stage contracts](../docs/contracts.md) and the [C0 implementation scope](../lyren/bootstrap/c0/core/).
 
 Lyren combines low-latency systems programming, functional programming and machine-checked mathematics. Uniform binding, clauses, products, sums and ordinary term application should keep the number of special forms small. A programmer should be able to state and prove a bound on a buffer operation, choose storage and inspect the resulting code in the same language. No required tracing collector, mandatory runtime, implicit heap fallback or default libc dependency is part of that design.
 

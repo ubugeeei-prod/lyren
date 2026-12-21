@@ -1,0 +1,133 @@
+// Embedded Linux CI driver. Pass an absolute lr path and a fresh temporary
+// directory on PATH. Process arguments are tab-separated, without a shell.
+let stream : u32 -> u32 =
+  | index -> host (41, index, 0, 0)
+
+let command : (u32, u32) -> u32 =
+  | (dir, argv) -> (
+    let status = host (40, argv, 0, dir);
+    match status with
+      | 0 -> stream 1
+      | _ -> (
+        let show = log (append (argv, lf 0));
+        let stdout = log (stream 1);
+        let stderr = log (stream 2);
+        fail (bytes "Command failed.")
+      )
+  )
+
+let lr : bytes -> u32 =
+  | args -> cat (arg 1, literal (bytes "\t"), literal args)
+
+let fetch : (u32, bytes, bytes, bytes) -> u32 =
+  | (dir, url, dest, pinned) -> (
+    let filename = literal dest;
+    let base = literal (bytes "curl\t--retry\t3\t-fsSL\t-o\t");
+    let args = cat (base, filename, literal (bytes "\t"));
+    let download = command (dir, append (args, literal url));
+    let hash = command (dir, append (literal (bytes "sha256sum\t"), filename));
+    let row = cat (literal pinned, literal (bytes "  "), filename);
+    let expected = append (row, lf 0);
+    ensure (same (hash, expected), bytes "WASI dependency checksum mismatch.")
+  )
+
+let install_tools : u32 -> u32 =
+  | dir -> (
+    let tools = fetch (dir,
+      bytes "https://github.com/bytecodealliance/wasm-tools/releases/download/v1.264.0/wasm-tools-1.264.0-x86_64-linux.tar.gz",
+      bytes "tools.tar.gz",
+      bytes "cd8f0476b2cf39b5ea938b1617cfd26b288323049ba623db111b49da718fd4a1");
+    let runtime = fetch (dir,
+      bytes "https://github.com/bytecodealliance/wasmtime/releases/download/v52.0.0/wasmtime-v52.0.0-x86_64-linux.tar.xz",
+      bytes "runtime.tar.xz",
+      bytes "40b9eea23f28010d0de957433dd90bb55e00f985a130b96eb4c4255c8328dab7");
+    let adapter = fetch (dir,
+      bytes "https://github.com/bytecodealliance/wasmtime/releases/download/v52.0.0/wasi_snapshot_preview1.command.wasm",
+      bytes "wasi_snapshot_preview1.command.wasm",
+      bytes "9ad5c014dc205f806f3102866d44836bd3547f704b257f850089c63fa9c9e646");
+    let unpack = command (dir, literal (bytes "tar\t-xzf\ttools.tar.gz\t--strip-components=1\twasm-tools-1.264.0-x86_64-linux/wasm-tools"));
+    command (dir, literal (bytes "tar\t-xJf\truntime.tar.xz\t--strip-components=1\twasmtime-v52.0.0-x86_64-linux/wasmtime"))
+  )
+
+let starts : (bytes, u32, bytes, u32) -> bool =
+  | (b, i, text, j) -> match j == (size text) with
+    | true -> true
+    | false -> match (get (b, i)) == (get (text, j)) with
+      | true -> starts (b, i + 1, text, j + 1)
+      | false -> false
+
+let contains : (bytes, u32, bytes) -> bool =
+  | (b, i, text) -> match true with
+    | _ when (size b) < (i + (size text)) -> false
+    | _ when starts (b, i, text, 0) -> true
+    | _ -> contains (b, i + 1, text)
+
+let reject : (u32, bytes, bytes, bytes) -> u32 =
+  | (dir, args, error, output) -> (
+    let status = host (40, lr args, 0, dir);
+    let failed = ensure (0 < status, bytes "Unexpected WASI build success.");
+    let detail = stream 2;
+    let verified = match contains (buffer detail, 0, error) with
+      | true -> 0
+      | false -> (let shown = log detail; fail (bytes "Unexpected WASI diagnostic."));
+    let artifact = join (dir, literal output);
+    ensure ((optional artifact) == 0, bytes "Rejected WASI build wrote an artifact.")
+  )
+
+let scaffold : u32 -> u32 =
+  | dir -> (
+    let created = command (dir, lr (bytes "new\tsample"));
+    let sample = join (dir, literal (bytes "sample"));
+    let built = command (sample, lr (bytes "build\t//app:main\t--profile\twasip1"));
+    let missing = reject (sample, bytes "build\t//app:main\t--profile\twasip2", bytes "adapt_wasip2", bytes ".work/wasip2/app/main.wasm");
+    reject (sample, bytes "build\t//app:main\t--profile\twasip3", bytes "adapt_wasip3", bytes ".work/wasip3/app/main.wasm")
+  )
+
+let workspace : u32 -> u32 =
+  | dir -> (
+    let inputs = append (literal (bytes "cp\t-R\tlyren\tplectra\t.x\ttests\t"), dir);
+    let copied = command (0, inputs);
+    let config = literal (bytes ".config.lr");
+    let tasks = file (literal (bytes ".x/wasi_tasks.lr"));
+    let declarations = cat (file config, lf 0, tasks);
+    save (join (dir, config), declarations)
+  )
+
+let build : (u32, bytes, bool) -> u32 =
+  | (dir, profile, core) -> (
+    let id = literal profile;
+    let cmd = lr (bytes "build\t//bootstrap:example\t--profile\t");
+    let built = command (dir, append (cmd, id));
+    let path = cat (literal (bytes ".work/"), id, literal (bytes "/bootstrap/example.wasm"));
+    let check = match core with
+      | true -> bytes "wasm-tools\tvalidate\t--features=-simd,-relaxed-simd,-threads\t"
+      | false -> bytes "wasm-tools\tvalidate\t";
+    let valid = command (dir, append (literal check, path));
+    path
+  )
+
+let example : (u32, bytes, bool) -> u32 =
+  | (dir, profile, core) -> (
+    let path = build (dir, profile, core);
+    let run = append (literal (bytes "wasmtime\trun\t"), path);
+    let output = command (dir, run);
+    let expected = ensure (is (output, bytes "A\n"), bytes "Expected the example to print A and LF.");
+    output
+  )
+
+let main : u32 -> u32 =
+  | _ -> (
+    let dir = arg 2;
+    let ready = ensure (0 < dir, bytes "Expected lr and a scratch directory.");
+    let sample = scaffold dir;
+    let tools = install_tools dir;
+    let setup = workspace dir;
+    let core = build (dir, bytes "wasm1", true);
+    let first = example (dir, bytes "wasip1", true);
+    let second = example (dir, bytes "wasip2", false);
+    let equal = ensure (same (first, second), bytes "WASI previews disagree.");
+    let mismatch = reject (dir, bytes "build\t//bootstrap:example\t--profile\twasip3", bytes "Wrong or missing wasi:cli/run export", bytes ".work/wasip3/bootstrap/example.wasm");
+    let checked = command (dir, lr (bytes "run\tcheck"));
+    let status = host (40, lr (bytes "init\tsample"), 0, dir);
+    ensure (0 < status, bytes "Initialization replaced an existing workspace.")
+  )
