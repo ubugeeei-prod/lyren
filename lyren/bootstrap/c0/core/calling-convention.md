@@ -44,8 +44,11 @@ Each frame is 256 bytes. Word i starts at frame * 256 + 4 * i. Frames
 1 through 255 are available, including main. An additional non-tail call
 traps on byte overflow before it can overwrite frame zero. Slots 0–61
 are available to bindings. Slots 62–63 are scratch space. Frame zero holds
-the frame index at byte 0, selected slot at 1, pending byte at 2, and arena
-cursor at bytes 8–11. The two B0 stacks have independent 4096-word limits.
+the frame index at byte 0, the selected store offset (4 * i) at byte 1,
+the pending byte at 2, and the arena cursor at bytes 8–11. A slot load
+receives the same offset on the operand stack. It computes one address
+and reads two little-endian halfwords. The two B0 stacks have independent
+4096-word limits.
 
 The arena grows from 65536 to 1048576. Before increasing the cursor, compare
 the requested count with the remaining capacity. Empty regions are legal.
