@@ -1,0 +1,85 @@
+// lint: width=88
+// Start from accepted programs so a parser or elaborator error cannot
+// satisfy a negative test. Each main starts at byte four.
+let specimen :=
+  | 0  -> "let main := | (a : type 0) (x : a) -> x"
+  | 1  -> "let main := | (u v : level) (a : type u) (b : type v) -> a -> b"
+  | 2  -> "let main := | (p : u32 -> type 0) (x : p 0) -> x"
+  | 3  -> "let main := | (x : u32) -> x"
+  | 4  -> "let main := | (x y : u32) -> x"
+  | 5  -> "let main := | (p : u32 -> type 0) (x : p 0) : p 0 -> x"
+  | 6  -> "let main := | (f : u32 -> u32) -> f 0"
+  | 7  -> "let main := | (x : u32) -> x | (b : bool) -> b"
+  | 8  -> "let main := | (u : level) -> type u"
+  | 9  -> "let main := type 4294967295"
+  | 12 -> "let main := | (f : u32 -> u32) -> f 0"
+  | 13 ->
+    "let main := | (g : forall (p : u32 -> type 0) -> p 0) -> g (| (n : u32) -> bool)"
+  | _  -> "let main := | (x : u32) -> x"
+
+let tamper :=
+  | (b : bytes) (id entry : u32) -> (
+    let value := first (b, entry);
+    let claim := second (b, entry);
+    let body := third (b, value);
+    match id with
+      | 3  -> store32 (b, value + 16, fresh b)
+      | 4  -> store32 (b, body + 8, first (b, value))
+      | 5  -> (
+        // Change only the result index. Keep the domain p 0 intact.
+        let result := third (b, third (b, claim));
+        let one := node (b, 2, 0, 1, 0, 0);
+        let changed := apply (b, first (b, result), one);
+        store32 (b, (third (b, claim)) + 16, changed)
+      )
+      | 6  -> store32 (b, body + 12, node (b, 7, 0, 0, 0, 0))
+      | 7  -> (
+        let right := first (b, second (b, value));
+        store32 (b, right + 16, node (b, 2, 0, 0, 0, 0))
+      )
+      | 8  -> store32 (b, value + 16, first (b, value))
+      | 9  -> store32 (b, entry + 12, value)
+      | 10 -> store32 (b, value + 16, node (b, 27, 0, 0, 0, 0))
+      | 11 -> store32 (b, value + 16, value)
+      | 12 -> store32 (b, body + 8, body)
+      | _  -> 0
+  )
+
+let copy_specimen :=
+  | (b src : bytes) (i : u32) : u32 -> match i == (size src) with
+    | true  -> i
+    | false -> (
+      let _ := put (b, 64 + i, get (src, i));
+      copy_specimen b src (i + 1)
+    )
+
+let observe_evidence :=
+  | (b : bytes) -> (
+    let (fact, _, _, _) := next_fact (b, 0);
+    match failed b with
+      | true -> match fact with
+        | 0 -> report_error (load32 (b, 28), load32 (b, 32))
+        | _ -> write 256
+      | false -> match fact with
+        | 0 -> write 256
+        | _ -> write 75
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let id := read 0;
+    let b := alloc 964096;
+    let n := copy_specimen b (specimen id) 0;
+    let _ := check_declarations (b, n);
+    let env := load32 (b, globals 2534366);
+    let _ := match true with
+      | _ when failed b -> write 256
+      | _ when env == 0 -> write 256
+      | _ -> tamper b id (second (b, env));
+
+    let end := load32 (b, 20);
+    let _ := recheck b;
+    match (load32 (b, 20)) == end with
+      | true  -> observe_evidence b
+      | false -> write 256
+  )

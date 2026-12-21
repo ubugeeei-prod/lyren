@@ -53,3 +53,29 @@ The CLI and editor checks use the real renderer without transport or a
 packaged CLI. They cover explicit arguments, inferred results and ordinary
 proof terms. Ownership, implicit insertion and tactics remain outside this
 checker. Supplied operations must be pure.
+
+## Rechecking closed evidence
+
+[The kernel probe](kernel.lr) takes a single raw byte. Compile the core
+followed by [the rechecker](../../../lyren/compiler/dependent/kernel.lr)
+and the probe. First the source must elaborate. Then the probe can change
+the resulting graph before rechecking it. Each rejection must hide all
+occurrences and every run must restore the original arena cursor.
+
+| Byte | Evidence | Exit and stdout |
+| --- | --- | --- |
+| 0–2 | Identity, two symbolic levels, indexed witness | 0, K |
+| 3–4 | Free variable or reused binder identity | 1, E38@4 and LF |
+| 5–6 | Wrong result index or wrong argument | 1, E38@4 and LF |
+| 7–9 | Bad second arm, escaped level, wrong universe | 1, E38@4 and LF |
+| 10–11 | Syntax node or cyclic binder | 1, E38@4 and LF |
+| 12 | Application with itself as head | 1, E39@37 and LF |
+| 13 | Substitution exposes a type family redex | 0, K |
+
+The rechecker reconstructs types from binder identities and domains. It
+shares the arena representation, natural numbers, substitution and
+conversion with the elaborator. It discards previous application caches
+and checks the signature separately before comparing it with the derived
+type. The input is an internal graph with valid record references and
+natural encodings. This check does not validate serialized bytes, prove
+that normalization preserved the source, or check effects or ownership.
