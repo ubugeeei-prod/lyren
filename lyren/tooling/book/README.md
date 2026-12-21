@@ -134,8 +134,8 @@ Wasm invocation succeeds.
 
 Concatenate these sources in order.
 
-1. `queue/control.lr`, followed by the four document library files
-2. `lyren/std/doc/buffer.lr`
+1. `queue/control.lr` and [status.lr](../../../docs/examples/queue/status.lr)
+2. The four document library files and `lyren/std/doc/buffer.lr`
 3. `model.lr`, `input.lr` and `trace.lr` from `docs/examples/queue/`
 4. `module.lr`, `connection.lr`, `queue/connect.lr` and `queue/render.lr`
 

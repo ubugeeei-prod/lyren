@@ -58,15 +58,18 @@ and headings.
 
 Use [lab.webidl](../../../tests/compiler/web/idl/lab.webidl) with the
 [two passes](../../../lyren/std/web/idl.md#generate-from-the-live-names).
-Combine the following sources and apply the same document filter for
-each pass.
+For each pass, combine these sources and apply the document filter,
+then the [template expander](../../../lyren/compiler/macros/).
 
-1. `lyren/std/utf8.lr` and either the probe or the final direct bindings
+1. [status.lr](status.lr), then `lyren/std/utf8.lr` and the probe or final bindings
 2. `text.lr`, `frame.lr` and `lab_target.lr` from `lyren/std/web/`
 3. `lyren/std/doc/buffer.lr`, then `model.lr`, `input.lr` and `trace.lr`
 4. [event.lr](event.lr)
 
-The replay checks the result against
+The static page and the handler both call `queue_class!(ok)` with the
+validity of the simulation they display. Expansion keeps the Boolean
+test in the caller so changing the input can change the class.
+The replay checks the discovered bindings against
 [the explicit selection](../../../lyren/std/web/lab_bindings.lr).
 Only the second pass supplies the program for C0. Fold the resulting
 B0 image before native or Wasm lowering.
