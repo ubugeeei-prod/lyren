@@ -26,9 +26,10 @@ the other objects below. The linker uses the default entry point.
 ## Layout and execution
 
 The first pass validates framing, the 1 to 65,536 record count, opcodes,
-reserved operands and absolute branch targets. It records the byte offset
-of every instruction. The second pass emits variable-length ARM64 blocks
-into one `__TEXT,__text` section. Const uses MOVZ/MOVK. Jump and Call use
+reserved operands and absolute branch targets. It marks every target before
+layout selects variable-length ARM64 blocks and records their byte offsets.
+Emission uses those same blocks in one `__TEXT,__text` section.
+Const uses MOVZ/MOVK. Jump and Call use
 B with signed 26-bit word displacements. Zero skips a B on nonzero so its
 target can span the full section. Call saves the address after B on the
 B0 return stack, and Return branches to the popped address. A trap follows
@@ -43,12 +44,29 @@ dispatch loop. The backend needs no external code generator.
   and 4,096 return pointers. Bounds checks keep B0 memory accesses inside
   the first MiB. Arithmetic wraps at 32 bits. Division, remainder and
   less-than use unsigned operands.
-* Every block spends one of 5,000,000,000 fuel units, including Halt.
+* Every B0 instruction spends one of 5,000,000,000 fuel units, including Halt.
   The budget is fixed like the Linux backend. Blocking I/O has no timeout.
 * Read and Write use single-byte file descriptor operations. EOF pushes
   0xffffffff. SIGPIPE is ignored so a broken pipe takes the I/O trap.
 * Halt returns 0. Traps return 1 without a diagnostic. Earlier writes
   remain observable. The native program takes its own stdin at execution.
+
+### Compact frame access
+
+The emitter recognizes the four current C0 byte-store sequences and the
+word load used by [the Linux backend](linux_x64.lr). A Jump, Zero or Call
+target inside a candidate prevents fusion. Entry at its first record is
+safe. A small Const followed by Call can share a fuel check and omit MOVK.
+The saved return address still points immediately past the branch.
+
+Each combined block charges its original record count before executing.
+None performs I/O, so a fuel trap cannot hide a partial write to stdout.
+The first three stores require four spare operand slots, the last store
+and load require three, and all five require a live input. Each store
+reloads memory bytes 0 and 1 because the previous store can change either
+one. The final store checks its input fits in a byte. Loads wrap the base
+addition at 32 bits and check the last byte at 64 bits before a single
+unaligned word read.
 
 ## Focused checks
 
@@ -96,3 +114,58 @@ B0 output and expect `41 0a`. Then compile `darwin_arm64.lr` with that same
 compiler. Lower its B0 with `lr exec darwin_arm64.lr`, link the object and
 run the resulting backend on the same B0. Compare the two objects with
 `cmp`. They should be byte-identical.
+
+### Frame fixtures and local comparison
+
+Append [darwin_frame_cases.lr](darwin_frame_cases.lr) to
+`../../../bootstrap/c0/core/compiler.lr` with a blank line between files. Compile the
+joined source with the native compiler above. Lower and link the resulting
+B0 as a generator. Feed the generator one ASCII selector, lower and link
+its stdout, then check the program's stdout and exit status separately.
+
+| Selector | Output | Exit | Probe |
+| --- | --- | --- | --- |
+| S | X | 0 | Backward Zero into the last store |
+| C | X | 0 | Jump directly to the Call after a skipped Const |
+| N | X | 0 | Frame multiplier 65792 differs from 256 in the high half |
+| F | X | 1 | Return from a final Const and Call |
+| P | empty | 1 | Last-byte calculation at 0xffffffff |
+| X | X | 0 | Exactly five billion records including Halt |
+| Y | X | 1 | Fuel runs out before Halt |
+| Z | empty | 1 | Fuel runs out before Write |
+
+Use [slot_cases.lr](slot_cases.lr) the same way with **binary** selectors
+0 through 16. Modes 0, 1, 4, 5, 8, 9, 10, 14 and 15 produce `58 01` and
+exit 0. The rest produce `58` and exit 1. These include frame and offset
+aliasing, stack peaks, wrapping addition and a Call into the load.
+
+For a comparison, keep the original emitter source and run both sources
+with `lr exec` on the same `compiler.b0`. Build the checker image by
+compiling `compiler.lr` concatenated with `check_entry.lr`. Lower that
+image and the X fixture with each emitter. Link all objects as above.
+Time only the linked programs with `/usr/bin/time -p`, alternating the
+original and updated versions and reversing order on alternate pairs.
+Compare each compiler output with `compiler.b0` using `cmp`. Require a
+successful checker with empty stdout and a successful X run printing X.
+
+One local Apple silicon run used the supplied packed `lr208c`. Times are
+median wall seconds including process startup. Sizes are Mach-O object
+bytes before linking, measured with `wc -c`.
+
+| Program and stdin | Pairs | Original s | Updated s | Original bytes | Updated bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Checker on `compiler.lr` | 5 | 1.01 | 0.19 | 363520 | 310288 |
+| Compiler on `compiler.lr` plus `b0_entry.lr` | 3 | 1.36 | 0.33 | 397840 | 340192 |
+| X loop, no input | 3 | 5.95 | 1.29 | 7064 | 3744 |
+
+The X loop deliberately repeats unaligned frame accesses. These small
+samples describe these inputs on one Mac. In `otool -tvV` on the compiler
+object, the 57 store records at B0 PCs 7–63 went from 2396 to 244 bytes.
+The 30 load records at PCs 65–94 went from 1208 to 68 bytes. Both counts
+include guards and exclude Return.
+
+The emitter itself grew from 229952 to 306608 object bytes when each
+version lowered its own backend image. That comparison includes the extra
+source for matching and templates. Holding the updated backend image
+fixed, the original emitter produced 329032 bytes and the updated emitter
+produced 306608.
