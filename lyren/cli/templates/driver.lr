@@ -128,23 +128,29 @@ let stage_fragment :=
       | false -> report command (translate command dir source staged)
   )
 
-let check_fragment :=
-  | (command : template_mode) (dir source : u32) -> (
-    // Stage even a plain unit before classifying it. A snapshot can
-    // include the first excess byte, which must never reach a checker
-    // that accepts larger units as if the input were complete.
+// Stage even a plain unit first. A snapshot can include the first
+// excess byte. The packaged compiler accepts larger inputs and could
+// otherwise mistake that prefix for the complete source.
+let packaged_request :=
+  | (command : template_mode) (dir source : u32) (mode : bytes) -> (
     let staged := stage_fragment command dir source;
-    // Use the same automatic check request as lr check. Only S permits
-    // replay through the S0 filter, which also checks a declared main.
-    let request := append (literal "A", staged);
+    let request := append (literal mode, staged);
     let (ok, reply) := capture_stage dir "dependent-cli" request 4096
       "Dependent checker failed.\n";
     match ok with
-      | false -> report command (translate command dir source reply)
-      | true -> match true with
-        | _ when is (reply, "D") -> 0
-        | _ when is (reply, "S") -> check_source command dir source
-        | _ -> broken 0
+      | false -> (0, report command (translate command dir source reply))
+      | true  -> (staged, reply)
+  )
+
+let check_fragment :=
+  | (command : template_mode) (dir source : u32) -> (
+    // Use the same automatic check request as lr check. Only S permits
+    // replay through the S0 filter, which also checks a declared main.
+    let (_, reply) := packaged_request command dir source "A";
+    match true with
+      | _ when is (reply, "D") -> 0
+      | _ when is (reply, "S") -> check_source command dir source
+      | _ -> broken 0
   )
 
 let editor_check :=
@@ -204,12 +210,14 @@ let main :=
       | 2 when arg_is (1, "--expand") -> run_command expand
       | 2 when arg_is (1, "--specialize") -> run_command specialize
       | 2 when arg_is (1, "--function") -> run_command function
+      | 2 when arg_is (1, "--emit-b0") ->
+        emit_program (tool_dir 0) (snapshot (alloc 81920) 0)
       | 2 when arg_is (1, "--template-types") ->
         signature_rows check (snapshot (alloc 81920) 0)
       | 2 when arg_is (1, "--editor-types") -> editor_types 0
       | 2 when arg_is (1, "--editor-dependent") -> editor_fragment 0
       | _ -> (
         let _ := log (literal "usage: macro-check [--check | --expand | --specialize");
-        io_fail " | --function | --template-types]\n"
+        io_fail " | --function | --emit-b0 | --template-types]\n"
       )
   )
