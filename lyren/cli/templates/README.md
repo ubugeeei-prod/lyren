@@ -50,7 +50,7 @@ Concatenate the following files in order, relative to `lyren/`.
 
 1. `compiler/backends/native/{process,host_process,report_process}.lr`
 2. `cli/native/records.lr`
-3. `lsp/common.lr` and `cli/messages.lr`
+3. `lsp/common.lr`, `compiler/dependent/dialect.lr` and `cli/messages.lr`
 4. `cli/templates/{stage,driver,diagnostic}.lr`
 
 Use the [process binder and linker](../native_darwin.md) for your host.

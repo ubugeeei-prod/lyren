@@ -11,7 +11,8 @@ default session needs only the seven fixed sibling executables below.
 The [native workspace builder](../../../.x/workspace.lr) stages the host
 and its seven filters. Each row goes through C0 and the native file filter
 lowerer. All paths in this table are relative to `lyren/`. The shared
-reply prefix consists of `lsp/common.lr` followed by `lsp/response.lr`.
+reply prefix consists of `lsp/common.lr`, `compiler/dependent/dialect.lr`
+and `lsp/response.lr` in that order.
 
 | Executable | Concatenation order |
 | --- | --- |

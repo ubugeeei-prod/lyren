@@ -35,9 +35,10 @@ in this order. Each file shares the same arena.
 
 Append [main.lr](main.lr) for the standalone checker. For
 [specialization](specialize.md), append `specialize.lr` and `specialize_main.lr`.
-The [editor](../../lsp/README.md) assembles `common.lr`, `response.lr`,
-the checker and `render.lr`. Its overload test uses `common.lr`, the
-checker and `overload_tests.lr`.
+The [editor](../../lsp/README.md) assembles `common.lr`, the grammar scan
+in [dialect.lr](dialect.lr), `response.lr`, the checker and `render.lr`.
+Its overload test uses `common.lr`, `dialect.lr`, the checker and
+`overload_tests.lr`.
 
 The checker accepts a source fragment without an entry point. It checks all
 declarations in order and never runs the input. Success is silent. On the
@@ -49,7 +50,7 @@ Add `--ai` before `check` for one JSON object per diagnostic.
 ## Selecting a grammar
 
 Ordinary `lr check`, `lr types` and editor snapshots use the same
-[token scan](../../lsp/common.lr). The scan skips line comments, escaped
+[token scan](dialect.lr). The scan skips line comments, escaped
 quoted bytes and whitespace. It recognizes a ranked `type`, a `: level`
 annotation or `forall (`. S0 declarations can bind these names, including
 forward references. For example, `let level := u32` keeps `: level` an
