@@ -169,6 +169,31 @@ let process_prefix :=
     cat (header, instruction (12, 6), stubs)
   )
 
+// One of each opcode occupies 672 bytes in a filter. A process starts
+// with six jumps and replaces both 22-byte I/O entries with 37-byte calls.
+// The fallthrough trap must immediately follow the last instruction.
+let compact_widths :=
+  | (work : u32, tools : u32) -> (
+    let records := opcodes (alloc 100, 0);
+
+    let image := append (literal "LB0\x01", records);
+
+    let filter := run_filter (under (tools, "filter"), image);
+
+    let trap := "\x41\xff\xe2";
+
+    let end := 320 + 672;
+
+    let _ := ensure (is (slice (filter, end, end + 3), trap), "Filter layout.\n");
+
+    let input := append (process_prefix 0, records);
+
+    let process := run_filter (under (work, "link"), input);
+
+    let stop := end + ((6 * 16) + 30);
+    ensure (is (slice (process, stop, stop + 3), trap), "Process layout.\n")
+  )
+
 // Swap preserves both full words. Subtracting 65536 after the
 // exchange makes a truncated value trap at Write instead of printing A.
 let swap_case :=
@@ -208,8 +233,8 @@ let compact_process :=
     let callee := cat (instruction (1, 65), instruction (15, 0), instruction (15, 0));
     let body := cat (select, caller, callee);
     let elf := run_filter (link, append (prefix, body));
-    // Seven blocks of code, one trap block and eight two-block helpers.
-    let _ := ensure ((length elf) == (323 + (24 * 64)), "Unexpected process layout.\n");
+    // Six blocks of code, one trap block and eight two-block helpers.
+    let _ := ensure ((length elf) == (323 + (23 * 64)), "Unexpected process layout.\n");
     let exe := under (work, "compact-call");
     let _ := save_mode (exe, elf, 448);
     let _ := ensure (is (must_run (exe, 0, 0), "A"), "Wrong process return.\n");
@@ -260,6 +285,7 @@ let main :=
     let _ := invalid_archives expand;
     let _ := seed_image (pack, expand);
     let _ := binder_input tools;
+    let _ := compact_widths (arg 2, tools);
     let _ := compact_process (arg 2);
     let _ := compact_swaps (arg 2, tools);
     let _ := package_tests (arg 2) tools pack expand;

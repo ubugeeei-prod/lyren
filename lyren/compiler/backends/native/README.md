@@ -77,9 +77,11 @@ programs from trusted sources and check the exit status before using output.
 ## Compact Linux process images
 
 The [process linker](linux_process.lr) and the file filters below share
-a layout pass. It assigns each instruction 16, 32, 48 or 64 bytes and
-records its address before emission. Branches, calls and return addresses
-use this table. A fused operation skips to the end of its span while
+a layout pass. It builds an address table from the exact encoded lengths,
+including fuel checks. Both emitters verify each length before moving
+to the next instruction. Only the suffix containing host helpers needs
+block alignment. Branches, calls and return addresses use the table.
+A fused operation skips to the end of its span while
 retaining every interior entry point. The layout needs five bytes per
 record and one final address.
 
