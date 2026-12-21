@@ -18,7 +18,7 @@ unit    = decl+
 decl    = "let" name ":=" "(" ("|" name [type])+ ")"
         | "let" name ":=" ("true" | "false" | decimal | name | "u32" | "bytes" | "bool")
         | "let" name ":=" "new" type
-        | "let" name ":=" "|" "(" pat ":" type ("," pat ":" type)* ")" "->" body
+        | "let" name ":=" "|" "("," pat ":" type)* ")" [":" type] "->" body
         | "let" name ":" type "->" type "=" "|" pat "->" body
 type    = "u32" | "bool" | "bytes" | name | "(" type ("," type)+ ")"
 pat     = "_" | name | wrapper pat | "(" pat ("," pat)+ ")"
@@ -222,3 +222,18 @@ Revision 6 compiler sources translate unchanged. Revision 7 adds forms
 that revision 6 rejected. C0 accepts this common superset for standalone
 files and supported package editions. Edition metadata does not select a
 separate legacy parser. Exact tool pins still require the named version.
+
+### Explicit clause results
+
+~~~lr
+let choose :=
+  | (ok : bool, value : u32) : u32 -> match ok with
+    | true -> value
+    | false -> 0
+~~~
+
+The colon after the parameter group fixes the result of the whole clause.
+Every branch must agree. This check performs no conversion. The compiler
+collects annotated results before checking bodies, so the same spelling
+supports forward calls and mutual recursion. Omit the annotation when the
+body determines the result before its first use.
