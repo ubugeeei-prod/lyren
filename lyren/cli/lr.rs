@@ -155,6 +155,10 @@ const UNITS: &[(&str, &str)] = &[
     ),
     ("tasks", TASKS),
     ("build", DRIVER),
+    (
+        "darwin_arm64",
+        include_str!("../bootstrap/native/darwin_arm64.lr"),
+    ),
     ("check", CHECK),
     (
         "types",
@@ -545,6 +549,11 @@ impl Host {
                 return Ok(0);
             }
             33 => env::current_exe()?.into_os_string().into_encoded_bytes(),
+            34 => format!("{}-{}", env::consts::OS, env::consts::ARCH).into_bytes(),
+            35 => {
+                fs::rename(path(x)?, path(y)?)?;
+                return Ok(0);
+            }
             // Optional workspace data. An unreadable or read-only cache
             // must not prevent a task from running in a clean checkout.
             39 => {
