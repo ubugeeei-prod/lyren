@@ -512,7 +512,12 @@ The [archive replay](../../tests/compiler/archive/runner.lr) tests the
 The installed driver reads no archive. Its filters are already native.
 
 The [test catalog](../../tests/compiler/archive/catalog.lr) starts with
-`4c 52 41 02`. It covers the shared filters, Darwin lowerer and Linux
+`4c 52 41 03`. Tags 160 through 225 encode calls to records 0 through
+65. The next 15 tags encode forward jumps of 1 through 15 records
+relative to the current instruction. The last 15 do the same for
+conditional jumps. All other branches keep their 16-bit absolute target.
+
+The catalog covers the shared filters, Darwin lowerer and Linux
 driver. Each entry contains two little-endian u32 values for payload
 length and instruction count, two 32-byte SHA-256 digests for the source
 key and expanded image, then the payload. Only the driver has an 84-byte
