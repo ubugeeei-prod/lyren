@@ -13,11 +13,11 @@ let coordinate : (bytes, u32, u32, u32, u32) -> u32 =
   | (b, i, end, line, col) -> match i < end with
     | false -> point (line, col)
     | true -> (
-      let advance = line_break (b, i, end);
+      let newline = line_break (b, i, end);
       let x = get (b, i);
       let next = i + (stride x);
-      match advance with
-        | _ when 0 < advance -> coordinate (b, i + advance, end, line + 1, 0)
+      match newline with
+        | _ when 0 < newline -> coordinate (b, i + newline, end, line + 1, 0)
         | _ when end < next -> point (line, col)
         | _ -> coordinate (b, next, end, line, col + (units x))
     )
@@ -47,23 +47,29 @@ let format_result : (bytes, u32, u32, u32, u32) -> u32 =
         let sep = emit (bytes ",\"end\":");
         let end = coordinate (b, 270004, 270004 + n, 0, 0);
         let field = emit (bytes "},\"newText\":");
-        let replacement = quote (b, 410000, m);
+        let formatted = quote (b, 410000, m);
         emit (bytes "}]}")
       )
   )
 
-let severity : (bytes, u32, u32, u32, u32, u32) -> u32 =
-  | (b, p, end, line, level, first) -> (
-    let comma = match first with
+// Allocate JSON field names once per batch. The VM retains every
+// evaluated byte literal until the complete response has been sent.
+let range_fields :=
+  | (_ : u32) : (bytes, bytes, bytes, bytes) ->
+    (bytes "{\"range\":{\"start\":", bytes ",\"end\":", bytes "},\"source\":\"lr\",\"severity\":", bytes ",\"code\":")
+
+let severity : (bytes, u32, u32, u32, u32, u32, (bytes, bytes, bytes, bytes)) -> u32 =
+  | (b, p, end, line, priority, initial, (start_key, end_key, info_key, code_key)) -> (
+    let comma = match initial with
       | 0 -> write 44
       | _ -> 0;
-    let open = emit (bytes "{\"range\":{\"start\":");
+    let open = emit start_key;
     let a = coordinate (b, p, end, line, 0);
-    let next = emit (bytes ",\"end\":");
+    let next = emit end_key;
     let c = coordinate (b, p, end, line, 0);
-    let info = emit (bytes "},\"source\":\"lr\",\"severity\":");
-    let number = decimal level;
-    emit (bytes ",\"code\":")
+    let info = emit info_key;
+    let number = decimal priority;
+    emit code_key
   )
 
 let find : (bytes, u32, u32, u32) -> u32 =
@@ -90,14 +96,14 @@ let fact_line : (bytes, u32, u32) -> u32 =
     )
 
 let hover_result : (bytes, u32, u32, u32, u32) -> u32 =
-  | (b, start, name, tab, end) -> (
-    let length = tab - name;
+  | (b, start, symbol_start, tab, end) -> (
+    let length = tab - symbol_start;
     let head = emit (bytes ",\"result\":{\"contents\":{\"kind\":\"plaintext\",\"value\":\"");
-    let symbol = escaped (b, name, length);
+    let symbol = escaped (b, symbol_start, length);
     let colon = emit (bytes " : ");
     let ty = escaped (b, tab + 1, end - (tab + 1));
     let range = emit (bytes "\"},\"range\":{\"start\":");
-    let first = coordinate (b, 270004, 270004 + start, 0, 0);
+    let initial = coordinate (b, 270004, 270004 + start, 0, 0);
     let sep = emit (bytes ",\"end\":");
     let last = coordinate (b, 270004, (270004 + start) + length, 0, 0);
     emit (bytes "}}}")
@@ -109,21 +115,21 @@ let hover_rows : (bytes, u32, u32, u32) -> u32 =
     match end with
       | 0 -> emit (bytes ",\"result\":null}")
       | _ -> (
-        let first = find (b, 410000, end, 9);
-        let start = magnitude (b, 410000, first, 0);
-        let name = first + 1;
-        let tab = find (b, name, end, 9);
-        let length = tab - name;
+        let initial = find (b, 410000, end, 9);
+        let start = magnitude (b, 410000, initial, 0);
+        let symbol_start = initial + 1;
+        let tab = find (b, symbol_start, end, 9);
+        let length = tab - symbol_start;
         let hit = match true with
           | _ when end < (tab + 2) -> false
           | _ when cursor < start -> false
           | _ when n < (start + length) -> false
           | _ when cursor < (start + length) -> match find (b, tab + 1, end, 9) == end with
-            | true -> equal (b, 270004 + start, b, name, length)
+            | true -> equal (b, 270004 + start, b, symbol_start, length)
             | false -> false
           | _ -> false;
         match hit with
-          | true -> hover_result (b, start, name, tab, end)
+          | true -> hover_result (b, start, symbol_start, tab, end)
           | false -> hover_rows (b, cursor, n, left - ((end - 410000) + 1))
       )
   )
@@ -147,7 +153,7 @@ let checker : (bytes, u32, u32) -> u32 =
     let safe = match offset < n with
       | true -> offset
       | false -> n;
-    let header = severity (b, 270004, 270004 + safe, 0, 1, 1);
+    let header = severity (b, 270004, 270004 + safe, 0, 1, 1, range_fields 0);
     let code = match space < at with
       | true -> quote (b, space + 1, (at - space) - 1)
       | false -> emit (bytes "\"check\"");
@@ -156,29 +162,37 @@ let checker : (bytes, u32, u32) -> u32 =
     write 125
   )
 
-let lint_title : u32 -> bytes =
-  | code -> match code with
-    | 49 -> bytes "Reduce nested parentheses"
-    | 50 -> bytes "Reduce nested matches"
-    | 51 -> bytes "Start each arm on a new line"
-    | 52 -> bytes "Separate top-level declarations with a blank line"
-    | 53 -> bytes "File exceeds the lint input limit"
-    | _ -> bytes "Style warning"
+let lint_titles :=
+  | (_ : u32) : (bytes, bytes, bytes, bytes, bytes) -> (
+    bytes "Reduce nested parentheses",
+    bytes "Reduce nested matches",
+    bytes "Start each arm on a new line",
+    bytes "Separate top-level declarations with a blank line",
+    bytes "File exceeds the lint input limit"
+  )
+
+let lint_title : (u32, (bytes, bytes, bytes, bytes, bytes)) -> bytes =
+  | (code, (parens, matches, arm, blank, limit)) -> match code with
+    | 49 -> parens
+    | 50 -> matches
+    | 51 -> arm
+    | 52 -> blank
+    | _ -> limit
 
 let line_start : (bytes, u32, u32, u32) -> u32 =
   | (b, p, end, count) -> match count with
     | 0 -> p
     | _ when p == end -> p
     | _ -> (
-      let advance = line_break (b, p, end);
-      match advance with
+      let newline = line_break (b, p, end);
+      match newline with
         | 0 -> line_start (b, p + 1, end, count)
-        | _ -> line_start (b, p + advance, end, count - 1)
+        | _ -> line_start (b, p + newline, end, count - 1)
     )
 
 // The linter emits sorted findings. Reuse the previous line start.
-let lint_rows : (bytes, u32, u32, u32, u32, u32, u32, u32) -> u32 =
-  | (b, i, end, src, limit, previous, count, first) -> match count with
+let lint_rows : (bytes, u32, u32, u32, u32, u32, u32, u32, (bytes, bytes, bytes, bytes), (bytes, bytes, bytes, bytes, bytes)) -> u32 =
+  | (b, i, end, src, limit, previous, count, initial, fields, titles) -> match count with
     | 200 -> 0
     | _ when i == end -> 0
     | _ -> (
@@ -189,13 +203,13 @@ let lint_rows : (bytes, u32, u32, u32, u32, u32, u32, u32) -> u32 =
       let line = (positive (b, at + 1, colon, 0)) - 1;
       let col = (positive (b, colon + 1, lf, 0)) - 1;
       let start = line_start (b, src, limit, line - previous);
-      let head = severity (b, start, start + col, line, 2, first);
+      let head = severity (b, start, start + col, line, 2, initial, fields);
       let code = quote (b, i, at - i);
       let msg = emit (bytes ",\"message\":");
-      let title = lint_title (get (b, i + 1));
+      let title = lint_title (get (b, i + 1), titles);
       let text = quote (title, 0, size title);
       let close = write 125;
-      lint_rows (b, lf + 1, end, start, limit, line, count + 1, 0)
+      lint_rows (b, lf + 1, end, start, limit, line, count + 1, 0, fields, titles)
     )
 
 let publish : (bytes, u32, u32, u32, u32) -> u32 =
@@ -211,23 +225,140 @@ let publish : (bytes, u32, u32, u32, u32) -> u32 =
           | true -> decimal version
           | false -> (let sign = write 45; decimal (0 - version));
         let items = emit (bytes ",\"diagnostics\":[");
-        let first = match m with
-          | 0 -> 1
-          | _ -> (let err = checker (b, n, m); 0);
+        let (src, initial) = match m with
+          | 0 when op == 8 -> filter_snapshot (b, n)
+          | 0 -> (270004, 1)
+          | _ -> (let err = checker (b, n, m); (270004, 0));
         let bytes_left = read_word 0;
         let cap = match bytes_left < 8192 with
           | true -> bytes_left
           | false -> 8192;
         let end = receive (b, 680000, cap);
-        let warnings = lint_rows (b, 680000, end, 270004, 270004 + n, 0, 0, first);
+        let warnings = lint_rows (b, 680000, end, src, src + n, 0, 0, initial, range_fields 0, lint_titles 0);
         emit (bytes "]}}")
+      )
+  )
+
+// The URI and version have already been sent. Reuse the packet buffer
+// as the checker's arena and keep the source at 64 for lint coordinates.
+let clear_header :=
+  | (b : bytes, i : u32) : u32 -> match i with
+    | 64 -> 0
+    | _ -> (
+      let cleared := put (b, i, 0);
+      clear_header (b, i + 1)
+    )
+
+let check_snapshot :=
+  | (b : bytes, n : u32) : u32 -> (
+    let reset := clear_header (b, 0);
+    let copied := move (b, 270004, 64, n);
+    check_declarations (b, n)
+  )
+
+let filter_snapshot :=
+  | (b : bytes, n : u32) : (u32, u32) -> match dependent_source (b, 270004, 270004 + n) with
+    | false -> (270004, 1)
+    | true -> (
+      let result := check_snapshot (b, n);
+      match failed b with
+        | false -> (64, 1)
+        | true -> (
+          let header := severity (b, 64, 64 + (word (b, 32)), 0, 1, 1, range_fields 0);
+          let prefix := emit (bytes "\"E");
+          let reason := word (b, 28);
+          let code := decimal reason;
+          let message := emit (bytes "\",\"message\":");
+          let (title, hint) := dependent_advice reason;
+          let open := write 34;
+          let label := escaped (title, 0, size title);
+          let period := match (reason - 37) < 2 with
+            | true -> 0
+            | false -> write 46;
+          let details := mismatch b;
+          let gap := write 32;
+          let help := escaped (hint, 0, size hint);
+          let close := emit (bytes "\"}");
+          (64, 0)
+        )
+    )
+
+let mismatch :=
+  | (b : bytes) : u32 -> match word (b, 36) with
+    | 0 -> 0
+    | _ -> (
+      let want := emit (bytes " Expected ");
+      let expected := display_type (b, type_symbols 0, word (b, 36));
+      let got := emit (bytes ", found ");
+      let actual := display_type (b, type_symbols 0, word (b, 40));
+      write 46
+    )
+
+let cli_error :=
+  | (b : bytes) : u32 -> (
+    let mark := write 69;
+    let code := decimal (word (b, 28));
+    let sep := write 64;
+    let offset := decimal (word (b, 32));
+    let detail := mismatch b;
+    let lf := write 10;
+    write 256
+  )
+
+// Both queries consume exactly the occurrences admitted by the checker.
+let hover_term :=
+  | (b : bytes, cursor : u32, last : u32) : u32 -> (
+    let (p, start, n, ty) := next_fact (b, last);
+    match true with
+      | _ when p == 0 -> emit (bytes ",\"result\":null}")
+      | _ when cursor < start -> emit (bytes ",\"result\":null}")
+      | _ when cursor < (start + n) -> (
+        let head := emit (bytes ",\"result\":{\"contents\":{\"kind\":\"plaintext\",\"value\":\"");
+        let label := send (b, 64 + start, n);
+        let colon := emit (bytes " : ");
+        let value := display_type (b, type_symbols 0, ty);
+        let range := emit (bytes "\"},\"range\":{\"start\":");
+        let begin := coordinate (b, 64, 64 + start, 0, 0);
+        let sep := emit (bytes ",\"end\":");
+        let stop := coordinate (b, 64, (64 + start) + n, 0, 0);
+        emit (bytes "}}}")
+      )
+      | _ -> hover_term (b, cursor, p)
+  )
+
+let cli_filter :=
+  | (b : bytes, op : u32) : u32 -> (
+    let n := ingest (b, 0);
+    let selected := match op with
+      | 68 -> true
+      | _ -> dependent_source (b, 64, 64 + n);
+    match selected with
+      | false -> write 83
+      | true -> (
+        let result := check_declarations (b, n);
+        match true with
+          | _ when failed b -> cli_error b
+          | _ when op == 84 -> (
+            let marker := write 68;
+            write_facts b
+          )
+          | _ -> write 68
       )
   )
 
 let main : u32 -> u32 =
   | _ -> (
-    let b = alloc 700000;
+    let b = alloc 964096;
     let op = byte 0;
+    match op with
+      | 65 -> cli_filter (b, op)
+      | 68 -> cli_filter (b, op)
+      | 84 -> cli_filter (b, op)
+      | _ -> render (b, op)
+  )
+
+let render : (bytes, u32) -> u32 =
+  | (b, op) -> (
     let cursor = match op with
       | 12 -> read_word 0
       | _ -> 0;
@@ -236,7 +367,12 @@ let main : u32 -> u32 =
     match op with
       | 12 -> (
         let id = response (b, context);
-        hover_rows (b, cursor, doc_size - 4, read_word 0)
+        match dependent_source (b, 270004, 270000 + doc_size) with
+          | false -> hover_rows (b, cursor, doc_size - 4, read_word 0)
+          | true -> (
+            let result := check_snapshot (b, doc_size - 4);
+            hover_term (b, cursor, 0)
+          )
       )
       | _ -> (
         let m = packet (b, 410000, 262144);

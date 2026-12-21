@@ -10,9 +10,9 @@ document version or malformed range discards the entire notification.
 Closing a document releases the buffer and clears published diagnostics.
 An invalid Lyren program remains editable.
 
-The server checks each snapshot with the Lyren linter and either the
-workspace reader for .config.lr or the S0 fragment checker. Standalone
-env.test files are linted only. No task, test, or user program is executed.
+The server lints each snapshot. It checks a file named `.config.lr` as
+a manifest. Ordinary source uses the [same grammar selection as the CLI](../compiler/dependent/#selecting-a-grammar).
+Standalone S0 env.test files are linted only. No task, test, or user program is executed.
 Whole-document formatting returns edits without writing files.
 
 `textDocument/hover` runs the [type query](../../lyren/compiler/) on the latest
@@ -43,8 +43,13 @@ The host compiles two S0 units, joining files with newlines.
 
 * common.lr + json.lr + server.lr handles JSON-RPC, lifecycle, document
   versions and incremental edits.
-* common.lr + render.lr maps tool output to diagnostics, formatting edits
-  or hover results.
+* common.lr + dependent/syntax.lr + dependent/check.lr + render.lr
+  checks dependent snapshots and renders diagnostics, formatting edits
+  and hover results. The CLI invokes this same image with a one-byte
+  prefix and raw source. A selects automatically, D forces dependent
+  checking and T requests checked occurrences. S delegates to S0 before
+  parsing. D reports success and carries TSV for T. A failed check
+  reports a located error and stops.
 
 A packet is a little-endian u32 byte count followed by that many bytes.
 The router receives a state byte, phase byte and JSON packet. Phase 0
@@ -56,7 +61,9 @@ Phase 255 asks for a parse-error response.
 Empty replies require no action. Replies starting with 0, 1 or 2 set
 the lifecycle state and carry a response. Operations 3 and 4 exit after
 or before shutdown. Operations 6–8 carry new snapshots and select the S0
-checker, config checker or lint alone. Operation 9 drops the snapshot.
+checker, config checker or snapshot processing in Lyren. Operation 8
+covers standalone suites and dependent source. The renderer distinguishes
+these using the shared scanner after reading the original bytes. Operation 9 drops the snapshot.
 Operation 10 requests formatting and carries a JSON-encoded request ID.
 Operation 12 requests type facts and carries the zero-based cursor byte
 offset as a little-endian u32 followed by the JSON-encoded request ID.
@@ -65,6 +72,9 @@ The renderer receives the operation byte and packets for URI or ID,
 snapshot and tool output. Operations 6–8 also carry a lint packet.
 Operation 11 reports formatter failure. For operation 12 the cursor word
 precedes the packets. The host sends an empty facts packet on analysis
-failure. The renderer reads one TSV row at a time, with a 256 KiB limit
+failure. The existing host prepares S0 facts on every operation 12.
+For dependent source the renderer ignores that packet regardless of
+success and computes facts from the current snapshot alone. For S0
+the renderer reads one TSV row at a time, with a 256 KiB limit
 per row including LF, and checks the spelling against the source. It
 returns JSON bytes ready for framing.

@@ -1,11 +1,11 @@
-let word :=
+let load32 :=
   | (b : bytes, p : u32) : u32 -> (
     let lo := (get (b, p)) + ((get (b, p + 1)) * 256);
     let hi := (get (b, p + 2)) + ((get (b, p + 3)) * 256);
     lo + (hi * 65536)
   )
 
-let save :=
+let store32 :=
   | (b : bytes, p : u32, n : u32) : u32 -> (
     let a := put (b, p, n % 256);
     let c := put (b, p + 1, (n / 256) % 256);
@@ -14,7 +14,7 @@ let save :=
     n
   )
 
-// Write one diagnostic before stopping via the B0 byte trap.
+// The standalone and CLI entries translate a recorded error to a byte trap.
 let print_num :=
   | (n : u32) : u32 -> (
     let prefix := match n < 10 with
@@ -23,7 +23,7 @@ let print_num :=
     write (48 + (n % 10))
   )
 
-let reject :=
+let report_error :=
   | (reason : u32, pos : u32) : u32 -> (
     let mark := write 69;
     let code := print_num reason;
@@ -32,6 +32,21 @@ let reject :=
     let lf := write 10;
     write 256
   )
+
+// Keep the first error in the invocation, so editors can publish it and
+// continue the session. Clear lookahead and unwind through the null record.
+// Its fields must stay zero even when a caller projects a failed result.
+let failed :=
+  | (b : bytes) : bool -> 0 < (load32 (b, 28))
+
+let reject :=
+  | (b : bytes, reason : u32, pos : u32) : u32 -> match failed b with
+    | true -> 0
+    | false -> (
+      let code := store32 (b, 28, reason);
+      let offset := store32 (b, 32, pos);
+      store32 (b, 4, 0)
+    )
 
 // One invocation arena. Word zero is the null tag. Registers hold the
 // lookahead kind, start, end, decimal value, allocation cursor and depth.
@@ -43,62 +58,87 @@ let ingest :=
   | (b : bytes, i : u32) : u32 -> (
     let c := read 0;
     match c with
-      | 4294967295 -> put (b, 64 + i, 0)
-      | 0 -> reject (30, i)
-      | _ when 127 < c -> reject (30, i)
-      | _ when 65535 == i -> reject (39, i)
+      | 4294967295 -> i
+      | _ when i == 131072 -> i
       | _ -> (
         let saved := put (b, 64 + i, c);
         ingest (b, i + 1)
       )
   )
 
+// Inspect the same bounded prefix as the editor before imposing the
+// smaller parser limit. An invalid byte cannot hide a later marker.
+let validate_source :=
+  | (b : bytes, i : u32, n : u32) : u32 -> match true with
+    | _ when i == n -> put (b, 64 + i, 0)
+    | _ when i == 65535 -> reject (b, 39, i)
+    | _ when ((source (b, i)) - 1) < 127 -> validate_source (b, i + 1, n)
+    | _ -> reject (b, 30, i)
+
 let token :=
-  | (b : bytes) : u32 -> word (b, 4)
+  | (b : bytes) : u32 -> load32 (b, 4)
 
 let here :=
-  | (b : bytes) : u32 -> word (b, 8)
+  | (b : bytes) : u32 -> load32 (b, 8)
 
 let enter :=
   | (b : bytes) : u32 -> (
-    let depth := word (b, 24);
+    let depth := load32 (b, 24);
     match depth < 40 with
-      | true -> save (b, 24, depth + 1)
-      | false -> reject (39, here b)
+      | true -> store32 (b, 24, depth + 1)
+      | false -> reject (b, 39, here b)
   )
 
 let leave :=
   | (b : bytes, result : u32) : u32 -> (
-    let depth := save (b, 24, (word (b, 24)) - 1);
-    result
+    match failed b with
+      | true -> 0
+      | false -> (
+        let depth := store32 (b, 24, (load32 (b, 24)) - 1);
+        result
+      )
   )
 
-// Uniform immutable records with a tag, position and up to three fields.
+// Fixed-size records end before the 1024 top-level name buckets.
 let node :=
   | (b : bytes, kind : u32, pos : u32, x : u32, y : u32, z : u32) : u32 -> (
-    let p := word (b, 20);
-    let next := match (size b) < (p + 20) with
-      | true -> reject (39, here b)
-      | false -> save (b, 20, p + 20);
-    let tag := save (b, p, kind);
-    let at := save (b, p + 4, pos);
-    let field_x := save (b, p + 8, x);
-    let field_y := save (b, p + 12, y);
-    let field_z := save (b, p + 16, z);
+    let p := load32 (b, 20);
+    match true with
+      | _ when failed b -> 0
+      | _ when 960000 < (p + 20) -> reject (b, 39, here b)
+      | _ -> record (b, p, kind, pos, x, y, z)
+  )
+
+let record :=
+  | (b : bytes, p : u32, kind : u32, pos : u32, x : u32, y : u32, z : u32) : u32 -> (
+    let next := store32 (b, 20, p + 20);
+    let tag := store32 (b, p, kind);
+    let at := store32 (b, p + 4, pos);
+    let field_x := store32 (b, p + 8, x);
+    let field_y := store32 (b, p + 12, y);
+    let field_z := store32 (b, p + 16, z);
     p
   )
 
 let at_pos :=
-  | (b : bytes, p : u32) : u32 -> word (b, p + 4)
+  | (b : bytes, p : u32) : u32 -> match p with
+    | 0 -> 0
+    | _ -> load32 (b, p + 4)
 
 let first :=
-  | (b : bytes, p : u32) : u32 -> word (b, p + 8)
+  | (b : bytes, p : u32) : u32 -> match p with
+    | 0 -> 0
+    | _ -> load32 (b, p + 8)
 
 let second :=
-  | (b : bytes, p : u32) : u32 -> word (b, p + 12)
+  | (b : bytes, p : u32) : u32 -> match p with
+    | 0 -> 0
+    | _ -> load32 (b, p + 12)
 
 let third :=
-  | (b : bytes, p : u32) : u32 -> word (b, p + 16)
+  | (b : bytes, p : u32) : u32 -> match p with
+    | 0 -> 0
+    | _ -> load32 (b, p + 16)
 
 let comment :=
   | (b : bytes, i : u32) : u32 -> match source (b, i) with
@@ -114,7 +154,7 @@ let skip :=
     | 32 -> skip (b, i + 1)
     | 47 -> match source (b, i + 1) with
       | 47 -> skip (b, comment (b, i + 2))
-      | _ -> reject (30, i)
+      | _ -> reject (b, 30, i)
     | _ -> i
 
 let letter :=
@@ -149,7 +189,8 @@ let identifier :=
     let v := letter (source (b, i));
     match v with
       | 37 -> (
-        let end := save (b, 12, i);
+        let end := store32 (b, 12, i);
+        let hash := store32 (b, 16, h);
         keyword (i - (here b), h)
       )
       | _ -> identifier (b, i + 1, (h * 37) + v)
@@ -203,7 +244,7 @@ let finish_nat :=
     | 0 -> high
     | _ -> (
       let next := second (b, pending);
-      let link := save (b, pending + 12, high);
+      let link := store32 (b, pending + 12, high);
       finish_nat (b, next, 1000000000 + pending)
     )
 
@@ -229,12 +270,12 @@ let fits_word :=
       | _ -> high < 4
   )
 
-let decimal :=
+let read_decimal :=
   | (b : bytes, start : u32, i : u32) : u32 -> match ((source (b, i)) - 48) < 10 with
-    | true -> decimal (b, start, i + 1)
+    | true -> read_decimal (b, start, i + 1)
     | false -> (
-      let end := save (b, 12, i);
-      let value := save (b, 16, read_nat (b, start, i, 0, 0));
+      let end := store32 (b, 12, i);
+      let value := store32 (b, 16, read_nat (b, start, i, 0, 0));
       2
     )
 
@@ -246,35 +287,39 @@ let scan :=
     | 41 -> c
     | 43 -> c
     | 58 -> match source (b, i + 1) with
-      | 61 -> (let end := save (b, 12, i + 2); 22)
+      | 61 -> (let end := store32 (b, 12, i + 2); 22)
       | _ -> c
     | 45 -> match source (b, i + 1) with
-      | 62 -> (let end := save (b, 12, i + 2); 23)
-      | _ -> reject (30, i)
+      | 62 -> (let end := store32 (b, 12, i + 2); 23)
+      | _ -> reject (b, 30, i)
     | 61 -> c
     | 124 -> c
-    | _ when (c - 48) < 10 -> decimal (b, i, i)
+    | _ when (c - 48) < 10 -> read_decimal (b, i, i)
     | _ when (letter c) < 37 -> identifier (b, i, 1)
-    | _ -> reject (30, i)
+    | _ -> reject (b, 30, i)
 
 let advance :=
   | (b : bytes) : u32 -> (
-    let start := save (b, 8, skip (b, word (b, 12)));
-    let end := save (b, 12, start + 1);
-    save (b, 4, scan (b, start, source (b, start)))
+    let start := store32 (b, 8, skip (b, load32 (b, 12)));
+    let end := store32 (b, 12, start + 1);
+    let kind := scan (b, start, source (b, start));
+    match failed b with
+      | true -> 0
+      | false -> store32 (b, 4, kind)
   )
 
 let expect :=
   | (b : bytes, kind : u32) : u32 -> match (token b) == kind with
     | true -> advance b
-    | false -> reject (31, here b)
+    | false -> reject (b, 31, here b)
 
 let name :=
   | (b : bytes) : u32 -> (
     let start := here b;
-    let length := (word (b, 12)) - start;
+    let length := (load32 (b, 12)) - start;
+    let hash := load32 (b, 16);
     let next := expect (b, 1);
-    node (b, 1, start, length, 0, 0)
+    node (b, 1, start, length, 0, hash)
   )
 
 let same_bytes :=
@@ -286,9 +331,11 @@ let same_bytes :=
 let same_name :=
   | (b : bytes, x : u32, y : u32) : bool -> (
     let n := first (b, x);
-    match n == (first (b, y)) with
-      | true -> same_bytes (b, at_pos (b, x), at_pos (b, y), n)
-      | false -> false
+    match true with
+      | _ when (third (b, x)) == (third (b, y)) -> match n == (first (b, y)) with
+        | true -> same_bytes (b, at_pos (b, x), at_pos (b, y), n)
+        | false -> false
+      | _ -> false
   )
 
 // Token and leaf tags 1..9 are name, numeral, type, level, u32, bool,
@@ -300,9 +347,10 @@ let atom :=
     let kind := token b;
     let depth := enter b;
     let result := match kind with
+      | _ when failed b -> 0
       | 1 -> name b
       | 2 -> (
-        let n := word (b, 16);
+        let n := load32 (b, 16);
         let next := advance b;
         node (b, 2, start, n, 0, 0)
       )
@@ -324,7 +372,7 @@ let atom :=
         let next := advance b;
         node (b, kind, start, 0, 0, 0)
       )
-      | _ -> reject (31, start);
+      | _ -> reject (b, 31, start);
     leave (b, result)
   )
 
@@ -343,6 +391,7 @@ let expression :=
   | (b : bytes, arrows : bool) : u32 -> (
     let depth := enter b;
     let result := match token b with
+      | _ when failed b -> 0
       | 21 -> (
         let start := here b;
         let next := advance b;
@@ -355,7 +404,7 @@ let expression :=
         match token b with
           | 43 -> (
             let next := advance b;
-            let amount := word (b, 16);
+            let amount := load32 (b, 16);
             let end := expect (b, 2);
             node (b, 9, at_pos (b, head), head, amount, 0)
           )
@@ -398,6 +447,7 @@ let more_groups :=
   | (b : bytes, kind : u32, arrows : bool) : u32 -> (
     let depth := enter b;
     let tail := match token b with
+      | _ when failed b -> 0
       | 40 -> (
         let open := advance b;
         group (b, kind, arrows, 0)

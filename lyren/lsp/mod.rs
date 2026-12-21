@@ -14,6 +14,10 @@ pub(super) const SERVER: &str = concat!(
 pub(super) const RENDER: &str = concat!(
     include_str!("common.lr"),
     "\n",
+    include_str!("../compiler/dependent/syntax.lr"),
+    "\n",
+    include_str!("../compiler/dependent/check.lr"),
+    "\n",
     include_str!("render.lr")
 );
 
