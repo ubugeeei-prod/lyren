@@ -339,3 +339,5 @@ fn layout_keeps_top_level_spacing_and_vertical_constructors() {
         assert!(apply(example) == example);
     }
 }
+
+mod native;
