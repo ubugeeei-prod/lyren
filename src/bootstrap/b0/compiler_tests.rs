@@ -149,7 +149,11 @@ fn named_sums_and_nested_arms() {
     assert_eq!(success(&examples, b""), b"A");
     let program = compile(
         "
-        let optional := ( | empty | value u32 | flag bool )
+        let optional := (
+          | empty
+          | value u32
+          | flag bool
+        )
         let pick : u32 -> optional =
           | n -> match n == 0 with | true -> empty | false -> value n
         let unwrap : optional -> u32 =
@@ -174,7 +178,17 @@ fn named_sums_and_nested_arms() {
 
 #[test]
 fn named_sum_errors() {
-    let prefix = "let opt := ( | none | some u32 ) let alt := ( | missing | other u32 ) let main : u32 -> u32 = | _ -> ";
+    let prefix = "
+        let opt := (
+          | none
+          | some u32
+        )
+        let alt := (
+          | missing
+          | other u32
+        )
+        let main : u32 -> u32 =
+          | _ -> ";
     for (expr, reason) in [
         ("match none with | none -> 0", 10),
         ("match none with | none -> 0 | none -> 1", 25),
@@ -193,7 +207,10 @@ mod differential;
 fn products_preserve_shape_order_and_aliases() {
     let program = compile(
         "
-        let choice := ( | number u32 | empty )
+        let choice := (
+          | number u32
+          | empty
+        )
         let retain : ((bytes, bool), (choice, u32)) -> ((bytes, bool), (choice, u32)) =
           | pair -> (let copy = pair; copy)
         let output : ((bytes, bool), (choice, u32)) -> u32 =
@@ -223,5 +240,52 @@ fn layouts_do_not_establish_type_equality() {
         "let main : u32 -> u32 = | _ -> match true with | true -> (1, false) | false -> (true, 2)",
     ] {
         rejected(src.as_bytes(), 11);
+    }
+}
+
+#[test]
+fn recursive_payloads_preserve_siblings_and_aliases() {
+    let tree = compile(include_str!("../c0/core/tree.lr"));
+    assert_eq!(success(&tree, b""), b"A");
+    let mutually_recursive = compile(
+        "
+        let outer := (
+          | root inner
+          | stop
+        )
+        let inner := (
+          | wrap (bytes, outer)
+        )
+        let inspect : outer -> u32 =
+          | item -> match item with
+            | stop -> 0
+            | root child -> match child with
+              | wrap (buffer, next) -> (get (buffer, 0)) + (inspect next)
+        let main : u32 -> u32 = | _ -> (
+          let bytes_ref = alloc 1;
+          let child = root (wrap (bytes_ref, stop));
+          let parent = root (wrap (bytes_ref, child));
+          let changed = put (bytes_ref, (0, 33));
+          write (inspect parent)
+        )
+    ",
+    );
+    assert_eq!(success(&mutually_recursive, b""), b"B");
+}
+
+#[test]
+fn payload_arena_exact_boundary() {
+    for (size, expected) in [(983032, Ok(vec![])), (983033, Err(Trap::Address))] {
+        let program = compile(&format!(
+            "
+            let holder := (
+              | hold bytes
+            )
+            let main : u32 -> u32 =
+              | _ -> match hold (alloc {size}) with
+                | hold region -> size region
+        "
+        ));
+        assert_eq!(run(&program, b""), (expected, vec![]));
     }
 }
