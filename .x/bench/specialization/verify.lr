@@ -1,0 +1,129 @@
+// lint: width=88
+// Every join multiplies total weight by four. A right branch contributes
+// one quarter of that weight and adds its bit to the one-based leaf key.
+// Across all bits the weighted mean key is 1 + (n - 1) / 4.
+let expected :=
+  | (kind : shape) (n x : u32) -> (
+    let base := (17 * x) + 1;
+    let weight := n * n;
+    let repeated_sum := weight * base;
+    let consecutive_sum := repeated_sum + ((weight / 4) * (n - 1));
+    match kind with
+      | repeated   -> repeated_sum
+      | distinct   -> consecutive_sum
+      | overloaded -> consecutive_sum
+      | unused     -> base
+  )
+
+let check_values :=
+  | (kind : shape) (n i : u32) : u32 -> (
+    let x := match i with
+      | 256 -> 2147483648
+      | 257 -> 4294967295
+      | _   -> i;
+    let _ := require ((specialized x) == (expected kind n x));
+    match i with
+      | 257 -> 0
+      | _   -> check_values kind n (i + 1)
+  )
+
+let limits :=
+  | (kind : shape) (depth n : u32) -> (
+    // Leaf calls, join calls, local bindings and S0 bytes.
+    let linear := (n, n - 1, 0, 64 + (24 * n));
+    match kind with
+      | repeated   -> (1, depth, depth, 64 + (32 * depth))
+      | distinct   -> linear
+      | overloaded -> linear
+      | unused     -> (1, 0, 0, 64)
+  )
+
+// A NUL separates the dependent source from the emitted S0. Neither
+// grammar accepts a raw NUL. Require the separator even on early EOF.
+let read_until :=
+  | (b : bytes) (stop i : u32) : u32 -> (
+    let c := read 0;
+    match c == stop with
+      | true  -> i
+      | false -> (
+        let _ := require (i < (size b));
+        let _ := put (b, i, c);
+        read_until b stop (i + 1)
+      )
+  )
+
+let starts :=
+  | (b text : bytes) (i j : u32) : bool -> match true with
+    | _ when j == (size text) -> true
+    | _ when (get (b, i + j)) == (get (text, j)) -> starts b text i (j + 1)
+    | _ -> false
+
+// Count fixed fragments of the two printers outside the timed launches.
+let count :=
+  | (b text : bytes) (end i hits : u32) : u32 -> match true with
+    | _ when end < (i + (size text)) -> hits
+    | _ when starts b text i 0       -> count b text end (i + 1) (hits + 1)
+    | _                              -> count b text end (i + 1) hits
+
+// A smaller input can produce exactly the same result, especially if a
+// generator change drops unused declarations or pre-shares the repeated tree.
+let check_source :=
+  | (kind : shape) (generic : bool) (n : u32) -> (
+    let b := alloc 65535;
+    let end := read_until b 0 0;
+    let (leaves, idle, choices) := match kind with
+      | repeated   -> (n, 0, 0)
+      | distinct   -> (n, 0, 0)
+      | overloaded -> (n, 0, n)
+      | unused     -> match generic with
+        | true  -> (1, n, 0)
+        | false -> (1, 0, 0);
+    let call := match generic with
+      | true  -> "(apply u32 step x "
+      | false -> "(step x ";
+    let _ := require ((count b call end 0 0) == leaves);
+    let _ := require ((count b "let idle" end 0 0) == idle);
+    let _ := require ((count b "(or_default " end 0 0) == choices);
+    require ((count b " true)" end 0 0) == (choices / 2))
+  )
+
+let field :=
+  | (n : u32) -> (
+    let _ := write 44;
+    emit n
+  )
+
+// The pass names locals vN. Count all other declarations as roots.
+let check_body :=
+  | (kind : shape) (depth n : u32) -> (
+    let (steps, joins, locals, ceiling) := limits kind depth n;
+    let b := alloc ceiling;
+    let end := read_until b 4294967295 0;
+    let bindings := count b "let " end 0 0;
+    let named := count b "    let v" end 0 0;
+    let leaves := count b "op0 " end 0 0;
+    let branches := count b "op1 " end 0 0;
+    let _ := require (starts b "let specialized :=" 0 0);
+    let _ := require (bindings == (named + 1));
+    let _ := require (named == locals);
+    let _ := require (leaves == steps);
+    let _ := require (branches == joins);
+    (bindings - named, leaves, branches, named, end)
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let (kind, generic, depth, n) := workload 0;
+    let sample := read 0;
+    let _ := require (sample == ((expected kind n 0) % 251));
+    let _ := check_source kind generic n;
+    let (roots, leaves, branches, named, end) := check_body kind depth n;
+    let _ := check_values kind n 0;
+    let _ := emit n;
+    let _ := field roots;
+    let _ := field leaves;
+    let _ := field branches;
+    let _ := field named;
+    let _ := field end;
+    write 10
+  )

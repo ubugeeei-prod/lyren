@@ -12,26 +12,39 @@ let main :=
       | _ when is (cmd, "verify")     -> verify (arg 2)
       | _ when is (cmd, "corpus")     -> corpus (arg 2)
       | _ when is (cmd, "resources")  -> resources (arg 2)
-      | _ when is (cmd, "native")     -> native (arg 2)
+      | _ when is (cmd, "native")     -> native_reports (arg 2)
       | _ when is (cmd, "smoke")      -> smoke 0
       | _ when is (cmd, "timing")     -> timing 0
       | _ when is (cmd, "summary")    -> summary (arg 2)
       | _                             -> fail "Expected a resource probe name.\n"
   )
 
-// Link the workspace builder separately to stay within C0's code limit.
-let pack_cli :=
-  | (tmp : u32) : u32 -> (
+// Each child has its own instruction budget and record store.
+let run_report :=
+  | (tmp name sources : u32) : u32 -> (
     let api := native_source "process.lr";
     let host := native_source "host_process.lr";
     let imports := cat (api, host, native_source "report_process.lr");
     let records := file (literal "lyren/cli/native/records.lr");
-    let entry := command "cat\t.x/native_host.lr\t.x/workspace.lr\t.x/pack.lr";
-    let unit := stage_file (tmp, "pack.lr", cat (imports, records, entry));
+    let entry := command (append (literal "cat\t.x/native_host.lr\t", sources));
+    let program := join (tmp, name);
+    let unit := append (program, literal ".lr");
+    let table := append (program, literal ".lrp");
+    let _ := save (unit, cat (imports, records, entry));
     let bind := join (tmp, literal "bind");
     let link := join (tmp, literal "link");
-    let table := stage_file (tmp, "pack.lrp", run (bind, unit));
-    let program := join (tmp, literal "pack");
+    let _ := save (table, run (bind, unit));
     let _ := save_mode (program, run (link, table), 448);
     command (cat (program, literal "\t", tmp))
+  )
+
+let pack_cli :=
+  | (tmp : u32) : u32 ->
+    run_report tmp (literal "pack") (literal ".x/workspace.lr\t.x/pack.lr")
+
+let native_reports :=
+  | (tmp : u32) : u32 -> (
+    let shared := literal ".x/report.lr\t.x/standalone.lr\t.x/compare.lr\t";
+    let scale := literal ".x/resources.lr\t.x/bench/specialization/report.lr";
+    out (run_report tmp (literal "scale-report") (append (shared, scale)))
   )
