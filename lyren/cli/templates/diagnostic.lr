@@ -1,0 +1,94 @@
+// lint: width=88
+// Parse complete native diagnostic and origin rows before publishing any
+// part of them. A failed child can also mean a trap or a broken tool.
+let broken :=
+  | (_ : u32) -> io_fail "Invalid template tool reply.\n"
+
+let digits_end :=
+  | (b : bytes) (start i : u32) : u32 -> match true with
+    | _ when 5 < (i - start) -> broken 0
+    | _ when ((get (b, i)) - 48) < 10 -> digits_end b start (i + 1)
+    | _ when start == i -> broken 0
+    | _ -> i
+
+let line_feed :=
+  | (b : bytes) (i : u32) -> match (i + 2) == (size b) with
+    | false -> broken 0
+    | true  -> match get (b, i) with
+      | 10 -> i
+      | _  -> broken 0
+
+let rejection :=
+  | (row : u32) -> (
+    let b := buffer row;
+    let at := digits_end b 1 1;
+    let _ := match get (b, 0) with
+      | 69 -> 0
+      | _  -> broken 0;
+    let _ := match get (b, at) with
+      | 64 -> 0
+      | _  -> broken 0;
+    let end := digits_end b (at + 1) (at + 1);
+    let _ := line_feed b end;
+    let number := magnitude (b, 1, at, 0);
+    (number, slice (row, 0, at + 1), slice (row, at + 1, end + 1))
+  )
+
+let origin_detail :=
+  | (row : u32) -> (
+    let _ := io_ensure ((length row) < 13, "Invalid origin length.\n");
+    let b := buffer row;
+    let end := digits_end b 0 0;
+    let start := end + 1;
+    match get (b, end) with
+      | 9 -> (
+        let last := line_feed b (digits_end b start start);
+        let definition := slice (row, start, last);
+        let note := cat (literal " (template at byte ", definition, literal ")");
+        append (slice (row, 0, end), note)
+      )
+      | _ -> slice (row, 0, line_feed b end)
+  )
+
+let template_advice :=
+  | 11 -> ("Template type mismatch", "Check literal arguments and parameter types.")
+  | 17 -> ("Name conflict", "Choose a distinct template or parameter name.")
+  | 19 -> ("Unknown name", "Declare the template or check its parameters.")
+  | 60 -> ("Template too long", "Limit the body to 64 pieces.")
+  | 61 -> ("Template visibility", "Keep the template private.")
+  | n  -> compiler n
+
+let explain :=
+  | (location : u32) (message : (bytes, bytes)) -> (
+    let (title, hint) := message;
+    let start := cat (location, literal " ", literal title);
+    let finish := cat (literal ". ", literal hint, lf 0);
+    append (start, finish)
+  )
+
+let original_error :=
+  | (number error : u32) -> (
+    let location := slice (error, 0, (length error) - 1);
+    explain location (template_advice number)
+  )
+
+// The lookup replays expansion but skips residual checking. A matching
+// rejection is already in input coordinates. A successful lookup maps
+// a checker position back through the same immutable source snapshot.
+let translate :=
+  | (dir source error : u32) : u32 -> (
+    let (number, code, query) := rejection error;
+    match true with
+      | _ when is (error, "E1@32768\n") ->
+        literal "E1@0 Reduce the expansion to 32768 bytes.\n"
+      | _ when is (error, "E1@81919\n") -> original_error number error
+      | _ when is (error, "E6@0\n") -> original_error number error
+      | _ -> (
+        let request := append (query, source);
+        let (ok, row) := run_stage dir "macro-origin" request;
+        match true with
+          | _ when ok -> explain (append (code, origin_detail row)) (compiler number)
+          | _ when same (row, error) -> original_error number error
+          | _ -> broken 0
+      )
+  )
