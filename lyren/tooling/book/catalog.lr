@@ -1,0 +1,78 @@
+// lint: width=88
+// Decode spec/index.json in the shared JSON arena. Keep offsets into that
+// arena until the last link is written. No text leaves before validation.
+let read_catalog :=
+  | (b : bytes, n : u32) : u32 -> (
+    let x := read 0;
+    match x with
+      | 4294967295 -> (
+        let _ := put (b, n + 1, 0);
+        json (b, n)
+      )
+      | _ -> (
+        let _ := require (n < 262144);
+        let _ := require (0 < x);
+        let _ := put (b, n + 1, x);
+        read_catalog (b, n + 1)
+      )
+  )
+
+// The decoder handles Unicode escapes. Validate literal UTF-8 as well,
+// including the last scalar before a field boundary.
+let check_text :=
+  | (b : bytes, i : u32, end : u32) : u32 -> match i < end with
+    | false -> require (i == end)
+    | true  -> (
+      let _ := require (31 < (get (b, i)));
+      match utf8_next (b, i) with
+        | malformed offset -> require false
+        | scalar next      -> check_text (b, next, end)
+    )
+
+let required_text :=
+  | (b : bytes, item : u32, key : bytes) -> (
+    let value := field (b, item, key);
+    let _ := require ((kind (b, value)) == 34);
+    let n := length (b, value);
+    let _ := require (0 < n);
+    let start := (start_at (b, value)) + 1;
+    check_text (b, start, start + n)
+  )
+
+// Comparing each ID with its ordinal catches gaps and duplicates without
+// a second index. Only these four checked bytes enter an href.
+let check_rule :=
+  | (b : bytes, item : u32, ordinal : u32) -> (
+    let id := field (b, item, "id");
+    let _ := require ((kind (b, id)) == 34);
+    let _ := require ((length (b, id)) == 4);
+    let start := (start_at (b, id)) + 1;
+    let _ := require ((get (b, start)) == 82);
+    let actual := magnitude (b, start + 1, start + 4, 0);
+    let _ := require (actual == ordinal);
+    let _ := required_text (b, item, "group");
+    let _ := required_text (b, item, "title");
+    required_text (b, item, "law")
+  )
+
+let check_rules :=
+  | (b : bytes, item : u32, end : u32, left : u32, ordinal : u32) : u32 ->
+    match item == end with
+      | true  -> require (left == 0)
+      | false -> (
+        let _ := require (0 < left);
+        let _ := check_rule (b, item, ordinal);
+        check_rules (b, following (b, item), end, left - 1, ordinal + 1)
+      )
+
+let catalog := new (bytes, u32, u32)
+
+let checked_catalog :=
+  | (b : bytes, count : u32) -> (
+    let root := read_catalog (b, 0);
+    let _ := require ((kind (b, root)) == 91);
+    let first := root + 12;
+    let end := following (b, root);
+    let _ := check_rules (b, first, end, count, 1);
+    catalog (b, first, end)
+  )
