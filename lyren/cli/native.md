@@ -32,7 +32,7 @@ The existing five-billion-instruction budget applies.
 ## Build from the seed on Linux
 
 Run these commands in order from the repository root in a fresh shell.
-The first two seed invocations follow the [native handoff](../bootstrap/aot/#bootstrap-without-the-harness).
+The first two seed invocations follow the [native handoff](../compiler/standalone/#bootstrap-without-the-harness).
 All subsequent compiler and linker invocations run native code.
 
 ```

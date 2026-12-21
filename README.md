@@ -33,7 +33,7 @@ Run `lr toolchain show` to inspect the [local tool versions](lyren/cli/README.md
 ## Rebuild C0 or run a project
 
 On Linux x86-64, [rebuild the C0 image](lyren/bootstrap/c0/core/) with
-the shipped seed or follow the [native handoff](lyren/bootstrap/aot/#bootstrap-without-the-harness)
+the shipped seed or follow the [native handoff](lyren/compiler/standalone/#bootstrap-without-the-harness)
 to build standalone `lyrenc` and `lyren-check`. Both routes work without
 Rust or LLVM. The [compiler package](lyren/compiler/) contains the other
 entry points, optimizations and backends. The [standalone Lyren driver](lyren/cli/native.md)
