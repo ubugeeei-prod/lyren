@@ -57,7 +57,7 @@ fn check(seed: u64, next: &[u8]) {
         0 => (" + true", 11),
         1 => (" + 4294967296", 4),
         2 => (" + missing", 19),
-        _ => (" + )", 21),
+        _ => (" + )", 10),
     };
     let bad = format!("{prefix}{term}{suffix}");
     let first = run(COMPILER, bad.as_bytes());

@@ -373,7 +373,7 @@ let peek : bytes -> u32 =
 let take : bytes -> u32 =
   | b -> (
     let p = word (b, 60004);
-    let advance = save (b, (60004, p + 12));
+    let advance = match (word (b, p)) == 0 with | true -> p | false -> save (b, (60004, p + 12));
     word (b, p)
   )
 
@@ -468,9 +468,10 @@ let header : bytes -> u32 =
 
 let skip_body : (bytes, u32) -> u32 =
   | (b, depth) -> (
+    let limit = match depth < 65 with | true -> 0 | false -> fail (b, 20);
     let k = peek b;
     match k == 0 with
-      | true -> 0
+      | true -> match depth == 0 with | true -> 0 | false -> fail (b, 10)
       | false -> match k == 128 with
         | true -> match depth == 0 with | true -> k | false -> (
           let moved = take b;
@@ -478,7 +479,7 @@ let skip_body : (bytes, u32) -> u32 =
         )
         | false -> (
           let moved = take b;
-          let level = match k == 40 with | true -> depth + 1 | false -> match k == 41 with | true -> depth - 1 | false -> depth;
+          let level = match k == 40 with | true -> depth + 1 | false -> match k == 41 with | true -> (match depth == 0 with | true -> fail (b, 10) | false -> depth - 1) | false -> depth;
           skip_body (b, level)
         )
   )
@@ -489,7 +490,7 @@ let signatures : bytes -> u32 =
     | false -> (
       let sum = match is_sum_decl b with | true -> sum_decl b | false -> 0;
       let id = match sum == 0 with | true -> header b | false -> 0;
-      let end = skip_body (b, 0);
+      let end = match sum == 0 with | true -> skip_body (b, 0) | false -> 0;
       signatures b
     )
 
@@ -793,23 +794,21 @@ let flush : (bytes, (u32, u32)) -> u32 =
       flush (b, (pos + 1, end))
     )
 
-let compile_unit : bytes -> u32 =
-  | b -> (
+let analyze : (bytes, bool) -> u32 =
+  | (b, executable) -> (
     let length = ingest (b, 0);
     let tokens = lex (b, (0, 64000));
     let initial = save (b, (60004, 64000));
+    let nonempty = match tokens == 64000 with | true -> fail (b, 10) | false -> tokens;
     let names = predeclare b;
     let rewind = save (b, (60004, 64000));
     let declarations = signatures b;
-    let entry = word (b, 60024);
-    let has_main = match entry == 0 with | true -> fail (b, 22) | false -> entry;
-    let arg = equal_type (b, (word (b, entry + 8), 1));
-    let result = equal_type (b, (word (b, entry + 12), 1));
+    let entry = match executable with | true -> entry_point b | false -> 0;
     let call = runtime b;
     let reset = save (b, (60004, 64000));
     let phase = save (b, (60056, 1));
     let functions = definitions b;
-    let target = patch (b, (call, word (b, entry + 16)));
+    let target = match executable with | true -> patch (b, (call, word (b, entry + 16))) | false -> 0;
     let magic = save (b, (509996, 19939916));
     pc b
   )
@@ -1045,3 +1044,15 @@ let unbox_field : (bytes, u32) -> u32 =
       let base = store_slot (b, 62);
       unpack_words (b, (0, n))
     )
+
+let entry_point : bytes -> u32 =
+  | b -> (
+    let entry = word (b, 60024);
+    let present = match entry == 0 with | true -> fail (b, 22) | false -> entry;
+    let arg = equal_type (b, (word (b, present + 8), 1));
+    let result = equal_type (b, (word (b, present + 12), 1));
+    entry
+  )
+
+let compile_unit : bytes -> u32 =
+  | b -> analyze (b, true)
