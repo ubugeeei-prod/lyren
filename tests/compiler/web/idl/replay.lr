@@ -115,21 +115,9 @@ let consumers :=
     reject_consumer dir compiler ui "readonly.lr" "E19@3501\n"
   )
 
-let main :=
-  | (_ : u32) -> (
-    let _ := select_output 2;
-    let root := append_bytes (path_arg 2, "/");
-    let dir := append_bytes (root, "web-idl-");
-    let compiler := append_bytes (root, "c3");
-    let lower := append_bytes (root, "lower3");
-    let generator := build_generator dir compiler lower;
-    let _ := selected_bindings dir compiler lower;
-    let _ := search_bindings dir compiler lower;
-    let _ := lab_bindings dir compiler lower;
-    let _ := toggle_bindings dir compiler lower;
-    let _ := live_bindings root dir compiler lower;
-    let _ := direct_operations dir compiler lower;
-    let _ := project_live dir compiler lower;
+let check_declarations :=
+  | (dir compiler lower : bytes) -> (
+    let generator := append_bytes (dir, "idl");
     let ui := generate dir generator "ui.webidl";
     let _ := identical (fixture "ui.expected.lr", ui);
     let _ := identical (ui, generate dir generator "reordered.webidl");
@@ -140,4 +128,56 @@ let main :=
     let buf := alloc 8192;
     let end := checked (read_file (cases, buf), cases);
     reject_pairs dir generator buf 0 end 0
+  )
+
+let idl_phase := (
+  | declarations
+  | selections
+  | discovery
+)
+
+let run_idl_phase :=
+  | (phase : idl_phase) (root dir compiler lower : bytes) : u32 -> match phase with
+    | declarations -> check_declarations dir compiler lower
+    | selections -> (
+      let _ := selected_bindings dir compiler lower;
+      let _ := search_bindings dir compiler lower;
+      let _ := lab_bindings dir compiler lower;
+      let _ := toggle_bindings dir compiler lower;
+      direct_operations dir compiler lower
+    )
+    | discovery -> (
+      let _ := live_bindings root dir compiler lower;
+      project_live dir compiler lower
+    )
+
+// Each compiler build and file comparison consumes arena space until
+// process exit. Keep the generated files, but release the scratch space
+// before the next phase. Discovery reads the selection fixtures.
+let check_phase :=
+  | (phase : idl_phase) (root dir compiler lower : bytes) -> (
+    let label := match phase with
+      | declarations -> "Web IDL declarations"
+      | selections   -> "Web IDL explicit selections"
+      | discovery    -> "Web IDL live bindings";
+    let pid := checked (host_fork 0, label);
+    match pid with
+      | 0 -> (
+        let _ := run_idl_phase phase root dir compiler lower;
+        process_exit 0
+      )
+      | _ -> expect_exit (pid, 0, label)
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let _ := select_output 2;
+    let root := append_bytes (path_arg 2, "/");
+    let dir := append_bytes (root, "web-idl-");
+    let compiler := append_bytes (root, "c3");
+    let lower := append_bytes (root, "lower3");
+    let _ := build_generator dir compiler lower;
+    let _ := check_phase declarations root dir compiler lower;
+    let _ := check_phase selections root dir compiler lower;
+    check_phase discovery root dir compiler lower
   )
