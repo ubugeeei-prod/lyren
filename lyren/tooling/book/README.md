@@ -38,3 +38,34 @@ inventory, then check links across chapters and the PDF page references.
 Replace interactive examples only after testing the corresponding Lyren
 programs on their original inputs, reset states and errors. The index alone
 does not replace the current book's interactive features.
+
+## Japanese rule reader
+
+Generate a standalone, script-free edition of the 269 rule examples on
+pages 322–394. Open `reader.html` offline. The index links to each page.
+Use Find for Japanese text, code, outcomes or IDs such as R217. The page
+numbers and the `#lr322` and `#R001` forms of the anchors match the draft.
+
+Build the [document library and source filter](../../std/doc/) first.
+Use the four library files from those instructions and replace the
+example entry with these files in order.
+
+1. `reader/input.lr`
+2. `reader/parse.lr`
+3. `reader/render.lr`
+
+Apply the filter, compile and link as above. Run the resulting program
+with `docs/book/language-design.html` on stdin and capture stdout as
+`reader.html`. Discard output on failure.
+
+The importer recognizes the current draft layout. It scans to the first
+`<section id="lr322">`, retains up to 131,072 bytes through the 73rd
+closing section and ignores the rest. Page numbers, headings, rule IDs,
+fields and closing tags must follow the draft grammar. Each text field
+accepts UTF-8 with three entities (`&lt;`, `&gt;`, `&amp;`). Code may also
+contain balanced keyword emphasis. Validation finishes before rendering.
+
+The compiler suite compares those pages with the source, allowing only
+line breaks between tags and omission of empty article classes. It also
+checks deterministic output and late malformed input. The introductory
+material and interactive labs remain in the full book.
