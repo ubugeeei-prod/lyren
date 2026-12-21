@@ -1,0 +1,76 @@
+let mutation :=
+  | 0 -> ("(double 0) to_be 0", "(double 0) to_be 1")
+  | 1 -> ("(double 2) to_be 4", "write 65 to_be write 65")
+  | 2 -> ("(double 2) to_be 4", "size (bytes \" to_be \") to_be 7")
+  | _ -> ("(double 2) to_be 4", "true to_be 4")
+
+let invalid_test :=
+  | 0 -> ("expect (double 2)", "(double 2)", 8)
+  | 1 -> ("(expect, to_be)", "(expect, missing)", 5)
+  | 2 -> ("let env.test.(expect, to_be);", "", 5)
+  | 3 -> ("(double 2) to_be 4", "double 2 == 4", 8)
+  | 4 -> ("(double 2) to_be 4", "(double 2) to_be ", 8)
+  | 5 -> ("  | it \"should double\"", "", 8)
+  | 6 -> ("  | it \"wraps\"", "  | it \"empty\"\n  | it \"wraps\"", 12)
+  | 7 -> ("should double\"", "should double", 7)
+  | _ -> ("", "", 14)
+
+let suite_error : (bytes, bytes, bytes, u32) -> u32 =
+  | (dir, reader, sample, i) -> match i with
+    | 9 -> 0
+    | _ -> (
+      let (from, to, line) = invalid_test i;
+      let source = match i with
+        | 8 -> append_bytes (sample, "unexpected")
+        | _ -> replace_first (sample, from, to);
+      let input = append_bytes (dir, "suite.in");
+      let path = append_bytes (dir, "suite.err");
+      let _ = save (input, source);
+      let _ = run (dir, reader, input, path, false, 1);
+      let output = fixture path;
+      let tail = append_bytes (digits line, "\n");
+      let suffix = append_bytes ("T1@", tail);
+      let start = (size output) - (size suffix);
+      let _ = require (has_at (output, suffix, start, 0), suffix);
+      suite_error (dir, reader, sample, i + 1)
+    )
+
+let suite_body : (bytes, bytes, bytes) -> bytes =
+  | (dir, reader, test) -> (
+    let path = append_bytes (dir, "suite.in");
+    let lowered = append_bytes (dir, "lowered.lr");
+    let unit = append_bytes (dir, "suite.lr");
+    let runtime = "lyren/tooling/test_runtime.lr";
+    let _ = save (path, test);
+    let _ = run (dir, reader, path, lowered, false, 0);
+    let _ = join (alloc 8192, unit, runtime, "", lowered);
+    unit
+  )
+
+let suite_program : (bytes, bytes, bytes, u32) -> u32 =
+  | (dir, reader, src, i) -> match i with
+    | 5 -> suite_error (dir, reader, src, 0)
+    | _ -> (
+      let (from, to) = mutation i;
+      let test = match i with
+        | 4 -> crlf src
+        | _ -> replace_first (src, from, to);
+      let unit = suite_body (dir, reader, test);
+      let good = "ok should double\nok wraps\n";
+      let _ = match i with
+        | 3 -> observe_file (dir, append_bytes (dir, "c3"), unit, 1, "E11@1179\n")
+        | _ -> (
+          let exe = compile (dir, unit, "test");
+          match i with
+            | 0 -> observe (dir, exe, "", 1, "FAIL should double @9 0 != 1\n")
+            | 1 -> observe (dir, exe, "", 0, append_bytes ("AA", good))
+            | _ -> observe (dir, exe, "", 0, good)
+        );
+      suite_program (dir, reader, src, i + 1)
+    )
+
+let suite_contract : bytes -> u32 =
+  | dir -> (
+    let reader = compile (dir, "lyren/tooling/suite.lr", "reader");
+    suite_program (dir, reader, fixture "tests/example-suite.lr", 0)
+  )
