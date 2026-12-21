@@ -160,6 +160,43 @@ let skip : (bytes, u32) -> u32 =
         | false -> i
   )
 
+let hex_digit : (bytes, u32) -> u32 =
+  | (b, i) -> (
+    let x = get (b, i);
+    match (x - 48) < 10 with | true -> x - 48
+    | false -> match (x - 65) < 6 with | true -> x - 55
+    | false -> match (x - 97) < 6 with | true -> x - 87
+    | false -> reject (7, i)
+  )
+
+let escape_byte : (u32, u32) -> u32 =
+  | (x, i) -> match x == 110 with | true -> 10
+    | false -> match x == 114 with | true -> 13
+    | false -> match x == 116 with | true -> 9
+    | false -> match x == 34 with | true -> 34
+    | false -> match x == 92 with | true -> 92
+    | false -> reject (7, i)
+
+let quoted : (bytes, (u32, u32)) -> u32 =
+  | (b, (i, dst)) -> (
+    let x = get (b, i);
+    let valid = match (x - 32) < 95 with | true -> 0 | false -> reject (7, i);
+    match x == 34 with
+    | true -> (let end = save (b, (60028, i + 1)); dst)
+    | false -> match x == 92 with
+      | false -> (let out = put (b, (dst, x)); quoted (b, (i + 1, dst + 1)))
+      | true -> (
+        let tag = get (b, i + 1);
+        let hex = tag == 120;
+        let value = match hex with
+          | true -> ((hex_digit (b, i + 2)) * 16) + (hex_digit (b, i + 3))
+          | false -> escape_byte (tag, i + 1);
+        let stored = put (b, (dst, value));
+        let advance = match hex with | true -> 4 | false -> 2;
+        quoted (b, (i + advance, dst + 1))
+      )
+  )
+
 let lex : (bytes, (u32, u32)) -> u32 =
   | (b, (from, p)) -> (
     let i = skip (b, from);
@@ -167,7 +204,9 @@ let lex : (bytes, (u32, u32)) -> u32 =
     let printable = match (get (b, i)) == 0 with | true -> 0 | false -> match ((get (b, i)) - 32) < 95 with | true -> 0 | false -> reject (2, i);
     let x = get (b, i);
     let offset = save (b, (p + 8, i));
-    let kind = match (x - 48) < 10 with
+    let kind = match x == 34 with
+      | true -> (let count = save (b, (p + 4, (quoted (b, (i + 1, i))) - i)); 146)
+      | false -> match (x - 48) < 10 with
       | true -> (
         let value = save (b, (p + 4, decimal (b, (i, 0))));
         1
@@ -732,11 +771,39 @@ let group : (bytes, (u32, bool)) -> u32 =
     result
   )
 
+let fill_literal : (bytes, (u32, (u32, u32))) -> u32 =
+  | (b, (start, (i, n))) -> match i == n with
+    | true -> 0
+    | false -> (
+      let base = load_slot (b, 62);
+      let index = lit (b, i);
+      let at_byte = ins (b, 5);
+      let value = lit (b, get (b, start + i));
+      let stored = ins (b, 17);
+      fill_literal (b, (start, (i + 1, n)))
+    )
+
+let byte_literal : bytes -> u32 =
+  | b -> (
+    let p = word (b, 60004);
+    let token = expect (b, 146);
+    let n = word (b, p + 4);
+    let length = lit (b, n);
+    let region = emit (b, (14, word (b, 60044)));
+    let swap = ins (b, 4);
+    let base = store_slot (b, 62);
+    let filled = fill_literal (b, (word (b, p + 8), (0, n)));
+    let restored_base = load_slot (b, 62);
+    let order = ins (b, 4);
+    2
+  )
+
 let atom : (bytes, (u32, bool)) -> u32 =
   | (b, (depth, tail)) -> (
     let limit = match depth < 48 with | true -> 0 | false -> fail (b, 20);
     let k = take b;
     match k == 40 with | true -> group (b, (depth + 1, tail))
+      | false -> match k == 132 with | true -> byte_literal b
       | false -> match k == 1 with | true -> (
         let number = lit (b, word (b, (word (b, 60004)) - 8));
         1
