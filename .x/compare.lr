@@ -1,0 +1,212 @@
+// lint: width=88
+
+let baseline :=
+  | (dir : u32, id : bytes, version : bytes, prefix : u32, suffix : bytes) -> (
+    let status := capture (literal version, 0);
+    match status with
+      | 127 -> (
+        let msg := cat (literal "SKIP ", literal id, literal " unavailable\n");
+        let _ := extend ("compare.log", msg);
+        0
+      )
+      | _   -> (
+        let _ := ensure (status == 0, "Baseline version check failed.\n");
+        let _ := extend ("compare.log", stream 1);
+        let path := join (dir, literal id);
+        let _ := command (cat (prefix, path, literal suffix));
+        path
+      )
+  )
+
+// Each slot in the table holds a program path, its peak RSS and seven
+// ascending times. Index zero is the untimed warmup.
+let probes :=
+  | (dir : u32, lr : u32) -> (
+    let table := alloc 144;
+    let build := append (lr, literal "\tbuild\t.x/bench/mix.lr");
+    let lyren := probe_exe (dir, "lyren", build);
+    let rustc := literal "rustc\t--edition=2021\t-O\t-Cstrip=symbols\t";
+    let rust_build := append (rustc, literal "tests/bench/mix.rs\t-o\t");
+    let rust := baseline (dir, "rust", "env\trustc\t--version", rust_build, "");
+    let local := literal "env\tGOTOOLCHAIN=local\tGOPROXY=off\t";
+    let options := literal "go\tbuild\t-trimpath\t-ldflags=-s -w\t-o\t";
+    let go_build := append (local, options);
+    let version := "env\tGOTOOLCHAIN=local\tgo\tversion";
+    let go := baseline (dir, "go", version, go_build, "\ttests/bench/mix.go");
+    let flags := literal "zig\tbuild-exe\t-O\tReleaseFast\t-fstrip\t-lc\t";
+    let zig_build := append (flags, literal "tests/bench/mix.zig\t-femit-bin=");
+    let zig := baseline (dir, "zig", "env\tzig\tversion", zig_build, "");
+    let _ := store_word (table, 0, lyren);
+    let _ := store_word (table, 36, rust);
+    let _ := store_word (table, 72, go);
+    let _ := store_word (table, 108, zig);
+    table
+  )
+
+let insert_time :=
+  | (t : bytes, start : u32, i : u32, ns : u32) : u32 -> match true with
+    | _ when start == i                  -> store_word (t, i, ns)
+    | _ when (load_word (t, i - 4)) < ns -> store_word (t, i, ns)
+    | _                                  -> (
+      let _ := store_word (t, i, load_word (t, i - 4));
+      insert_time (t, start, i - 4, ns)
+    )
+
+let record_peak :=
+  | (t : bytes, offset : u32, exe : u32, input : u32, want : u32) -> (
+    let path := probe_path "peak.txt";
+    let last := append (literal "\t", exe);
+    let result := run (rss_command (path, last), input);
+    let _ := ensure (same (result, want), "Unexpected RSS probe output.\n");
+    let peak := number (buffer (file path), 0, 0);
+    match (load_word (t, offset + 4)) < peak with
+      | true  -> store_word (t, offset + 4, peak)
+      | false -> 0
+  )
+
+let timed_run :=
+  | (exe : u32, input : u32, want : u32, index : u32) -> (
+    let output := probe_path "result.bin";
+    let _ := save (output, 0);
+    let leaf := cat (basename exe, literal "-", digits index);
+    let dest := append (join (literal "reports", leaf), literal ".json");
+    let prefix := literal "hyperfine\t-N\t--runs\t1\t--style\tnone\t--input\t";
+    let files := cat (input, literal "\t--output\t", output);
+    let args := cat (prefix, files, literal "\t--export-json\t");
+    let last := cat (dest, literal "\t", exe);
+    let _ := command (append (args, last));
+    let _ := ensure (same (file output, want), "Unexpected timed probe output.\n");
+    let select := literal "jq\t-er\t.results[0].times | select(length == 1) | ";
+    let nanos := literal ".[0] * 1000000000 | round\t";
+    let value := command (cat (select, nanos, dest));
+    let ns := number (buffer value, 0, 0);
+    let _ := ensure (0 < ns, "Missing wall time.\n");
+    ns
+  )
+
+let measure_one :=
+  | (t : bytes, slot : u32, input : u32, want : u32, i : u32) -> (
+    let exe := load_word (t, slot);
+    match true with
+      | _ when exe == 0 -> 0
+      | _ when i == 0   -> (
+        let output := run (exe, input);
+        ensure (same (output, want), "Incorrect warmup.\n")
+      )
+      | _               -> (
+        let ns := timed_run (exe, input, want, i);
+        let _ := insert_time (t, slot + 8, (slot + 4) + (i * 4), ns);
+        record_peak (t, slot, exe, input, want)
+      )
+  )
+
+let round_robin :=
+  | (t : bytes, input : u32, want : u32, i : u32, j : u32) : u32 -> match j with
+    | 4 -> 0
+    | _ -> (
+      let slot := 36 * ((i + j) % 4);
+      let _ := measure_one (t, slot, input, want, i);
+      round_robin (t, input, want, i, j + 1)
+    )
+
+// Little-endian answers for the warmup and seven timed inputs.
+let mix_answer :=
+  | 42  -> "\x3d\x3c\x0b\x46"
+  | 0   -> "\x48\x51\xfe\x73"
+  | 1   -> "\x67\xe0\x2d\x23"
+  | 17  -> "\x8b\x1b\xaa\xf5"
+  | 98  -> "\xdb\xbb\x4f\x6c"
+  | 128 -> "\xf0\xab\x67\x83"
+  | 203 -> "\xee\x39\x54\x57"
+  | 255 -> "\xab\x72\x34\xd7"
+  | _   -> alloc 0
+
+let measure_samples :=
+  | (t : bytes, oracle : u32, seeds : bytes, i : u32) : u32 ->
+    match i == (size seeds) with
+      | true  -> 0
+      | false -> (
+        let seed := slice (literal seeds, i, i + 1);
+        let input := stage_file (literal "reports", "seed", seed);
+        let want := run (oracle, input);
+        let expected := mix_answer (get (seeds, i));
+        let _ := ensure ((size expected) == 4, "Unknown benchmark input.\n");
+        let _ := ensure (is (want, expected), "Native reference differs.\n");
+        let _ := round_robin (t, input, want, i, 0);
+        measure_samples (t, oracle, seeds, i + 1)
+      )
+
+let csv_cell :=
+  | (value : u32) -> append (literal ",", digits value)
+
+let peak_cell :=
+  | 0 -> literal ",NA"
+  | n -> csv_cell n
+
+let csv_row :=
+  | (t : bytes, slot : u32, exe : u32) -> (
+    let start := append (basename exe, csv_cell (bytes_at exe));
+    let median := csv_cell (load_word (t, slot + 20));
+    let low := csv_cell (load_word (t, slot + 8));
+    let high := csv_cell (load_word (t, slot + 32));
+    let peak := peak_cell (load_word (t, slot + 4));
+    let tail := append (peak, literal ",7\n");
+    extend ("compare.log", cat (start, cat (median, low, high), tail))
+  )
+
+let csv_results :=
+  | (t : bytes, slot : u32) : u32 -> match slot with
+    | 144 -> 0
+    | _   -> (
+      let exe := load_word (t, slot);
+      let _ := match exe with
+        | 0 -> 0
+        | _ -> csv_row (t, slot, exe);
+      csv_results (t, slot + 36)
+    )
+
+let compare_native :=
+  | (tmp : u32) : u32 -> (
+    let lr := standalone tmp;
+    let dir := join (tmp, literal "native-lr");
+    let build := append (lr, literal "\tbuild\t.x/bench/reference.lr");
+    let oracle := probe_exe (dir, "reference", build);
+    let _ := record ("compare.log", command "hyperfine\t--version");
+    let t := probes (dir, lr);
+    let _ := measure_samples (t, oracle, "*\x00\x01\x11\x62\x80\xcb\xff", 0);
+    let times := literal "language,bytes,median_wall_ns,min_wall_ns,max_wall_ns,";
+    let header := append (times, literal "peak_rss_kib,samples\n");
+    let _ := extend ("compare.log", header);
+    let _ := csv_results (t, 0);
+    out (file (probe_path "compare.log"))
+  )
+
+let native_header :=
+  | (_ : u32) -> (
+    let title := literal "## Native process probe\n\n";
+    let runs := literal "One verified recurrence, seven launches per tool. ";
+    let cost := literal "Includes process startup and file I/O. ";
+    let peak := literal "RSS is measured on separate verified launches. ";
+    let missing := literal "NA means the OS returned no measurable RSS.\n\n";
+    let fields :=
+      literal "Language | Bytes | Median ns | Min ns | Max ns | Peak KiB | Runs\n";
+    let rule := literal "---|---:|---:|---:|---:|---:|---:\n";
+    cat (cat (title, runs, cost), append (peak, missing), append (fields, rule))
+  )
+
+let native :=
+  | (tmp : u32) : u32 -> (
+    let _ := compare_native tmp;
+    let csv := command "grep\t-E\t^(language|lyren|rust|go|zig),\treports/compare.log";
+    let _ := record ("native.csv", csv);
+    let _ := match is (command "uname\t-s", "Linux\n") with
+      | true  -> command "grep\t-E\t^lyren,\treports/native.csv"
+      | false -> 0;
+    let rows := run (literal "tr\t,\t|", probe_path "native.csv");
+    let first := (line_end (buffer rows, 0)) + 1;
+    let values := slice (rows, first, length rows);
+    let skip := capture (literal "grep\t^SKIP \treports/compare.log", 0);
+    let _ := ensure (skip < 2, "Could not inspect comparison log.\n");
+    let notes := append (lf 0, stream 1);
+    record ("native.md", cat (native_header 0, values, notes))
+  )

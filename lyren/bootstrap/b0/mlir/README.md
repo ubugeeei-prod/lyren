@@ -178,5 +178,5 @@ cmp "$work/c0" "$work/c0.next"
 cmp "$work/lower" "$work/lower.next"
 ```
 
-The [resource driver](../../../../.x/resources.lr) checks the same
+The [standalone build](../../../../.x/standalone.lr) checks the same
 fixed point before building the single-file driver and process replay.

@@ -6,7 +6,8 @@ against generated packages and checks cache reuse and failure behavior.
 
 ## Native process probe
 
-The [Lyren driver](../resources.lr) builds a standalone Linux lr first.
+The [comparison driver](../compare.lr) first
+[builds and checks a standalone Linux lr](../standalone.lr).
 That compiler builds [mix.lr](mix.lr) and its independent
 [reference](reference.lr). The only external-language sources in this
 probe are three short [comparison inputs](../../tests/bench/).
@@ -18,7 +19,7 @@ Run from the workspace root on Linux x86-64 with GNU time, Hyperfine
 temporary directory without spaces for the Hyperfine command.
 
 ```
-# Build "$work/probes" as in README.md (Run the checks).
+# Build "$work/probes" as in the repository README (Run the checks).
 mkdir -p reports
 "$work/probes" native "$work"
 ```

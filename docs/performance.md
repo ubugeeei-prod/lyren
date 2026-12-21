@@ -46,9 +46,11 @@ excluding compilation. Zig was unavailable. Linking, optimization and
 Lyren's instruction budget differ across tools. One loop cannot rank languages.
 
 The [workflow](../.github/workflows/resources.yml) archives `index.md` and raw
-samples in `lyren-resources-<run>-<attempt>` for 30 days. [Resource guards](../.x/resources.lr)
-cover compiler RSS, tool and example sizes and allocated storage including
-four example profiles. Only scheduled and manual runs add Hyperfine compiler
+samples in `lyren-resources-<run>-<attempt>` for 30 days.
+[Resource guards](../.x/resources.lr) cover compiler RSS, tool and example
+sizes and allocated storage including four example profiles. The
+[comparison driver](../.x/compare.lr) records verified native timings and RSS.
+Only scheduled and manual runs add Hyperfine compiler
 miss/hit timings and [synthetic graphs](../.x/bench/scale.md).
 
 ## Proof checking

@@ -1,0 +1,145 @@
+// lint: width=88
+
+// Native Linux report driver. Arguments are tab-separated.
+let capture :=
+  | (argv : u32, input : u32) : u32 -> capture_in (argv, input, 0)
+
+let run :=
+  | (argv : u32, input : u32) : u32 -> (
+    let status := capture (argv, input);
+    let _ := log (stream 2);
+    let result := stream 1;
+    match status with
+      | 0 -> result
+      | _ -> (
+        let _ := log (append (argv, lf 0));
+        let _ := log result;
+        fail "Probe command failed.\n"
+      )
+  )
+
+let command :=
+  | (argv : u32)   : u32 -> run (argv, 0)
+  | (args : bytes) : u32 -> command (literal args)
+
+let probe_path :=
+  | (leaf : bytes) : u32 -> join (literal "reports", literal leaf)
+
+let record :=
+  | (leaf : bytes, data : u32) : u32 -> save (probe_path leaf, data)
+
+let extend :=
+  | (leaf : bytes, data : u32) : u32 -> (
+    let path := probe_path leaf;
+    let previous := optional path;
+    save (path, append (previous, data))
+  )
+
+let logged :=
+  | (leaf : bytes, cmd : bytes) : u32 -> (
+    let data := command cmd;
+    let _ := record (leaf, data);
+    out data
+  )
+
+let digits :=
+  | (n : u32) : u32 -> (
+    let prefix := match n < 10 with
+      | true  -> 0
+      | false -> digits (n / 10);
+    let c := alloc 1;
+    let _ := put (c, 0, 48 + (n % 10));
+    append (prefix, literal c)
+  )
+
+let number :=
+  | (b : bytes, i : u32, n : u32) : u32 -> (
+    let x := get (b, i);
+    let digit := x - 48;
+    match true with
+      | _ when x < 33        -> n
+      | _ when 9 < digit     -> fail "Expected decimal input.\n"
+      | _ when 429496728 < n -> fail "Measurement exceeds u32.\n"
+      | _                    -> number (b, i + 1, (10 * n) + digit)
+  )
+
+let total :=
+  | (b : bytes, i : u32, n : u32) : u32 -> match get (b, i) with
+    | 0 -> n
+    | _ -> (
+      let next := n + (number (b, i, 0));
+      let _ := ensure (n < (next + 1), "Storage overflow.\n");
+      total (b, (line_end (b, i)) + 1, next)
+    )
+
+let machine_info :=
+  | (_ : u32) : u32 -> (
+    let rev := command "git\trev-parse\tHEAD";
+    let os := command "uname\t-a";
+    let cpu := command "lscpu";
+    let rust := command "rustc\t-Vv";
+    let node := command "node\t--version";
+    record ("host.txt", append (cat (rev, os, cpu), append (rust, node)))
+  )
+
+let bytes_at :=
+  | (path : u32) -> length (file path)
+
+let separator :=
+  | (_ : u32) : u32 -> literal " | "
+
+let section :=
+  | (path : bytes) : u32 -> (
+    let data := optional (probe_path path);
+    match data with
+      | 0 -> 0
+      | _ -> append (lf 0, data)
+  )
+
+// The summary receives seven step outcomes after the revision.
+let check_name :=
+  | 3 -> "Packed CLI"
+  | 4 -> "Reference models"
+  | 5 -> "Corpus matches"
+  | 6 -> "Build resources"
+  | 7 -> "Native probes"
+  | 8 -> "Compiler and assertion probes"
+  | _ -> "Hyperfine"
+
+let outcomes :=
+  | 10 : u32 -> 0
+  | i  : u32 -> (
+    let title := literal (check_name i);
+    let row := cat (title, separator 0, arg i);
+    cat (row, lf 0, outcomes (i + 1))
+  )
+
+let report_note :=
+  | (_ : u32) : u32 -> (
+    let source := literal "\nSmoke checks cover one accepted source, ";
+    let suite := literal "one undeclared name, a passing suite and a ";
+    let assertion := literal "deliberately failing assertion. ";
+    let scope := literal "They are separate from corpus coverage. ";
+    let schedule := literal "Hyperfine runs nightly and on manual dispatch.\n";
+    cat (cat (source, suite, assertion), scope, schedule)
+  )
+
+let report_sections :=
+  | (_ : u32) : u32 -> (
+    let rules := section "coverage.md";
+    let sizes := section "resources.md";
+    let measurements := section "native.md";
+    let graph := section "dag.md";
+    let times := section "timing.md";
+    cat (cat (rules, sizes, measurements), graph, times)
+  )
+
+let summary :=
+  | (revision : u32) : u32 -> (
+    let header := literal "\n\nCheck | Outcome\n---|---\n";
+    let title := cat (literal "# Lyren / ", revision, header);
+    let intro := cat (title, outcomes 3, report_note 0);
+    let report := append (intro, report_sections 0);
+    let _ := record ("index.md", report);
+    out report
+  )
