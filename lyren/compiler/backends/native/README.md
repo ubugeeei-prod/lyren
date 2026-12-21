@@ -1,6 +1,6 @@
 # Native lowering
 
-For the one-step handoff from the seed to native tools, see the
+For the handoff from the seed to native tools, see the
 [standalone build](../../../bootstrap/aot/). For Apple silicon, see [Darwin ARM64 object generation](darwin_arm64.md).
 
 ## Linux x86-64 lowering

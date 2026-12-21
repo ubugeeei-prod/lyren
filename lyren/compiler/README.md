@@ -23,8 +23,10 @@ to ELF, use `lr build //compiler:example --profile release`.
 | `//compiler:llvm` | [Emit textual LLVM IR](backends/llvm/) from B0 |
 
 The [native replay](backends/native/#native-bootstrap-check) compares successive
-compiler and backend generations. The [AOT build](../bootstrap/aot/) uses a
-checked-in backend image for the initial handoff. The [Rust decoder](b0/image.rs)
+compiler and backend generations. The [AOT build](../bootstrap/aot/) first
+compiles the Linux backend from source, then runs the resulting B0 image
+on itself to produce a native backend. The [saved image](../../tests/bootstrap/lower.b0)
+serves as a comparison fixture. The [Rust decoder](b0/image.rs)
 and [VM](b0/machine.rs) run B0 in the [CLI adapter](../cli/lr.rs) and
 [reference tests](../../tests/bootstrap/b0/). The CLI owns [tool packaging](../cli/#embedded-tool-archive)
 under `//driver:pack`.
