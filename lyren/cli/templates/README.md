@@ -34,6 +34,12 @@ The caller's `enabled` is an integer. The generated Boolean patterns
 fail with E18, pointing to the call. Restore `ready` to use the Boolean
 in the same scope.
 
+If the input starts with `let f := | (_ : u32) -> row_2!("text")`,
+the checker reports `E63@24 Unknown template 'row_2!'.` Include the
+private declaration of `row_2!` before the first ordinary binding in
+the unit. The message quotes names up to 64 bytes. It omits longer
+names and never includes the argument text.
+
 With no arguments, the checker uses the native editor filter convention.
 It writes a single diagnostic line to stdout on rejection. Tool failures
 can terminate without a diagnostic. The default workspace, language
