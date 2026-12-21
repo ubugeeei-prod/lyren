@@ -1,165 +1,208 @@
+// lint: width=88
 // Exercise the same grammar choice and arena as ordinary check and hover.
+let require :=
+  | true  -> 0
+  | false -> write 256
+
 let copy_text :=
   | (b : bytes, p : u32, s : bytes, i : u32) : u32 -> match i == (size s) with
     | true -> p
     | false -> (
-      let saved := put (b, p, get (s, i));
+      let _ := put (b, p, get (s, i));
       copy_text (b, p + 1, s, i + 1)
     )
 
-let clear_globals :=
-  | (b : bytes, i : u32) : u32 -> match i with
-    | 964096 -> 0
-    | _ -> (
-      let cleared := put (b, i, 0);
-      clear_globals (b, i + 1)
-    )
+let join_text :=
+  | (a b : bytes) -> (
+    let text := alloc ((size a) + (size b));
+    let next := copy_text (text, 0, a, 0);
+    let _ := copy_text (text, next, b, 0);
+    text
+  )
 
-let clear_registers :=
-  | (b : bytes, i : u32) : u32 -> match i with
-    | 64 -> clear_globals (b, 960000)
-    | _ -> (
-      let cleared := put (b, i, 0);
-      clear_registers (b, i + 1)
+// Reuse the arena across cases. Only registers and global name buckets
+// survive the checker resetting its allocation cursor.
+let clear_range :=
+  | (b : bytes) (i end : u32) : u32 -> match i == end with
+    | true  -> 0
+    | false -> (
+      let _ := put (b, i, 0);
+      clear_range b (i + 1) end
     )
 
 let example :=
-  | (b : bytes, prefix : bytes, suffix : bytes, code : u32) : u32 -> (
-    let reset := clear_registers (b, 0);
+  | (b : bytes, prefix : bytes, suffix : bytes, code : u32) -> (
+    let _ := clear_range b 0 64;
+    let _ := clear_range b 960000 964096;
     let start := copy_text (b, 64, prefix, 0);
     let end := copy_text (b, start, suffix, 0);
-    let routed := require (dependent_source (b, 64, end));
-    let decision := check_declarations (b, end - 64);
-    match (word (b, 28)) == code with
-      | true -> word (b, 32)
+    let _ := require (dependent_source (b, 64, end));
+    let _ := check_declarations (b, end - 64);
+    let reason := load32 (b, 28);
+    let offset := load32 (b, 32);
+    match reason == code with
+      | true  -> offset
       | false -> (
-        let program := send (b, 64, end - 64);
-        let newline := write 10;
-        report_error (word (b, 28), word (b, 32))
+        let _ := print_slice (b, 64, end - 64);
+        let _ := write 10;
+        report_error (reason, offset)
       )
   )
 
-// Look up a parsed occurrence, not a neutral allocated by substitution.
+let matches_label :=
+  | (b label : bytes) (start i : u32) : bool -> match i == (size label) with
+    | true  -> true
+    | false -> match (get (b, start + i)) == (get (label, i)) with
+      | true  -> matches_label b label start (i + 1)
+      | false -> false
+
 let occurrence_of :=
-  | (b : bytes, p : u32, label : bytes) : u32 -> match true with
-    | _ when p == (word (b, 20)) -> write 256
-    | _ when (word (b, p)) == 1 -> (
-      let n := first (b, p);
-      let start := 64 + (at_pos (b, p));
-      let matches := match n == (size label) with
-        | true -> equal (b, start, label, 0, n)
-        | false -> false;
-      match matches with
-        | true -> p
-        | false -> occurrence_of (b, p + 20, label)
-    )
-    | _ -> occurrence_of (b, p + 20, label)
+  | (b : bytes, last : u32, label : bytes) : u32 -> (
+    let (id, offset, width, _) := next_fact (b, last);
+    match id with
+      | 0 -> write 256
+      | _ when width == (size label) -> match matches_label b label (64 + offset) 0 with
+        | true  -> id
+        | false -> occurrence_of (b, id, label)
+      | _ -> occurrence_of (b, id, label)
+  )
 
 let value_of :=
-  | (b : bytes, start : u32, label : bytes) : u32 -> (
-    let id := occurrence_of (b, start, label);
+  | (b label : bytes) -> (
+    let id := occurrence_of (b, 0, label);
     first (b, binding_of (b, 0, id))
   )
 
 let numeral :=
-  | (b : bytes, label : bytes, n : u32) : u32 -> (
-    let term := value_of (b, 65600, label);
-    let literal := require ((word (b, term)) == 2);
+  | (b : bytes, label : bytes, n : u32) -> (
+    let term := value_of b label;
+    let _ := require ((load32 (b, term)) == 2);
     require ((first (b, term)) == n)
   )
 
-let selections :=
-  | (b : bytes, f : bytes) : u32 -> (
-    let calls := example (b, f, bytes "let a := f (u32 42)\nlet c := f false", 0);
-    let number := numeral (b, bytes "a", 42);
-    let flag := numeral (b, bytes "c", 1);
-    let id := bytes "let id := | (u : level) (t : type u) (v : t) : t -> v\nlet g := id 0 (bool -> u32) f\nlet z := g true";
-    let generic := example (b, f, id, 0);
-    let selected := value_of (b, 65600, bytes "g");
-    // Skip the first record, the declaration of f. Its use stores the
-    // chosen lambda, which identity returns unchanged.
-    let used := occurrence_of (b, 65620, bytes "f");
-    let occurrence := third (b, used);
-    let same := require (selected == occurrence);
-    let lambda := require ((word (b, selected)) == 12);
+let identity_selection :=
+  | (b f : bytes) -> (
+    let id := "let id := | (u : level) (t : type u) (v : t) : t -> v\n";
+    let use := "let g := id 0 (bool -> u32) f\nlet z := g true";
+    let _ := example (b, f, join_text id use, 0);
+
+    // Identity returns the exact lambda selected at the use of f.
+    let selected := value_of b "g";
+    let declaration := occurrence_of (b, 0, "f");
+    let used := occurrence_of (b, declaration, "f");
+    let _ := require (selected == (third (b, used)));
+    let _ := require ((load32 (b, selected)) == 12);
     let domain := second (b, selected);
-    let concrete := require ((word (b, domain)) == 6);
-    let result := numeral (b, bytes "z", 1);
-    let use := bytes "let use := | (a : type 0) (g : a -> u32) (v : a) -> g v\nlet z := use u32 f 23";
-    let higher := example (b, f, use, 0);
-    let reduced := numeral (b, bytes "z", 23);
-    let expected := example (b, f, bytes "let h : u32 -> bool -> u32 := | (v : u32) -> f\nlet z := h 0 false", 0);
-    let returned := numeral (b, bytes "z", 1);
-    let nested := example (b, f, bytes "let h := | (f : bool) -> (| (x : bool) -> f) false\nlet z := h true", 0);
-    let z := value_of (b, 65600, bytes "z");
-    let shadow := require ((word (b, z)) == 7);
-    let anonymous := example (b, f, bytes "let z := (| (v : bool) -> 9 | (v : u32) -> v) true", 0);
-    numeral (b, bytes "z", 9)
+    let _ := require ((load32 (b, domain)) == 6);
+    numeral (b, "z", 1)
+  )
+
+let selections :=
+  | (b f : bytes) -> (
+    let _ := example (b, f, "let a := f (u32 42)\nlet c := f false", 0);
+    let _ := numeral (b, "a", 42);
+    let _ := numeral (b, "c", 1);
+    let _ := identity_selection b f;
+
+    let use := "let use := | (a : type 0) (g : a -> u32) (v : a) -> g v\n";
+    let _ := example (b, f, join_text use "let z := use u32 f 23", 0);
+    let _ := numeral (b, "z", 23);
+
+    let returned := "let h : u32 -> bool -> u32 := | (v : u32) -> f\n";
+    let _ := example (b, f, join_text returned "let z := h 0 false", 0);
+    let _ := numeral (b, "z", 1);
+
+    let nested := "let h := | (f : bool) -> (| (x : bool) -> f) false\n";
+    let _ := example (b, f, join_text nested "let z := h true", 0);
+    let z := value_of b "z";
+    let _ := require ((load32 (b, z)) == 7);
+
+    let anonymous := "let z := (| (v : bool) -> 9 | (v : u32) -> v) true";
+    let _ := example (b, f, anonymous, 0);
+    numeral (b, "z", 9)
   )
 
 let prefixes :=
-  | (b : bytes) : u32 -> (
-    let f := bytes "let f := | (t : type 0) (v : t) (b : bool) -> v | (a : type 0) (x : a) (n : u32) -> n\n";
-    let direct := example (b, f, bytes "let z := f u32 3 7", 0);
-    let number := numeral (b, bytes "z", 7);
-    let partial := example (b, f, bytes "let g : bool -> u32 := f u32 3\nlet z := g false", 0);
-    let flag := numeral (b, bytes "z", 3);
-    let schema := bytes "let g := | (u : level) (x : u32) -> x | (v : level) (b : bool) -> 6\n";
-    let levels := example (b, schema, bytes "let z := g 0 false", 0);
-    let constant := numeral (b, bytes "z", 6);
-    let unresolved := example (b, f, bytes "let unused := f u32 0", 42);
-    let wrong_prefix := example (b, f, bytes "let unused := f bool 0 1", 37);
-    example (b, f, bytes "let unused : bool -> bool := f u32 0", 38)
+  | (b : bytes) -> (
+    let flag := "let f := | (t : type 0) (v : t) (b : bool) -> v ";
+    let number := "| (a : type 0) (x : a) (n : u32) -> n\n";
+    let f := join_text flag number;
+    let _ := example (b, f, "let z := f u32 3 7", 0);
+    let _ := numeral (b, "z", 7);
+
+    let partial := "let g : bool -> u32 := f u32 3\nlet z := g false";
+    let _ := example (b, f, partial, 0);
+    let _ := numeral (b, "z", 3);
+
+    let left := "let g := | (u : level) (x : u32) -> x ";
+    let schema := join_text left "| (v : level) (b : bool) -> 6\n";
+    let _ := example (b, schema, "let z := g 0 false", 0);
+    let _ := numeral (b, "z", 6);
+
+    let _ := example (b, f, "let unused := f u32 0", 42);
+    let _ := example (b, f, "let unused := f bool 0 1", 37);
+    example (b, f, "let unused : bool -> bool := f u32 0", 38)
   )
 
 let invalid_definitions :=
   | (b : bytes) : u32 -> (
-    let alias := bytes "let word := u32\nlet f := | (x : u32) : u32 -> x\n";
-    let overlap := example (b, alias, bytes "| (y : word) : bool -> true", 40);
-    let offset := require (overlap == (size alias));
-    let arity_error := example (b, alias, bytes "| (x y : bool) -> y", 44);
-    let unknown := example (b, alias, bytes "| (b : bool) -> x", 32);
-    let typo := example (b, alias, bytes "| (b : missing) -> b", 32);
-    let body := example (b, alias, bytes "| (b : bool) : u32 -> b", 38);
-    let extra := example (b, alias, bytes "| (b : bool) -> b | (z : u32) -> z", 40);
-    let universe_error := example (b, alias, bytes "| (a : type 0) -> a", 41);
-    let generic := bytes "let f := | (a : type 0) (x : a) -> x\n";
-    example (b, generic, bytes "| (a : type 0) (n : u32) -> n", 41)
+    let alias := "let word := u32\nlet f := | (x : u32) : u32 -> x\n";
+    let overlap := example (b, alias, "| (y : word) : bool -> true", 40);
+    let _ := require (overlap == (size alias));
+    let _ := example (b, alias, "| (x y : bool) -> y", 44);
+    let _ := example (b, alias, "| (b : bool) -> x", 32);
+    let _ := example (b, alias, "| (b : missing) -> b", 32);
+    let _ := example (b, alias, "| (b : bool) : u32 -> b", 38);
+    let _ := example (b, alias, "| (b : bool) -> b | (z : u32) -> z", 40);
+    let _ := example (b, alias, "| (a : type 0) -> a", 41);
+    let generic := "let f := | (a : type 0) (x : a) -> x\n";
+    example (b, generic, "| (a : type 0) (n : u32) -> n", 41)
   )
 
 let invalid_uses :=
   | (b : bytes, f : bytes) : u32 -> (
-    let escaped_at := example (b, f, bytes "let unused := f", 42);
-    let offset := require (escaped_at == ((size f) + 14));
-    let returned := example (b, f, bytes "let unused := | (x : u32) -> f", 42);
-    let opaque := example (b, f, bytes "let bad := | (a : type 0) (x : a) -> f x\nlet z := bad bool true", 43);
-    let sort_error := example (b, f, bytes "let unused := f u32", 43);
-    let wrong_result := example (b, f, bytes "let unused : bool -> bool := f", 38);
-    let unknown := example (b, f, bytes "let unused := f missing", 32);
-    let overflow := example (b, f, bytes "let unused := f (u32 4294967296)", 30);
-    let no_cast := example (b, f, bytes "let unused := f (u32 true)", 36);
-    let duplicate := example (b, f, bytes "let f := | (b : bool) -> b", 33);
-    let mixed := bytes "let g := | (x : u32) -> x | (b : bool) -> b\n";
-    example (b, mixed, bytes "let unused : bool := g", 42)
+    let escaped_at := example (b, f, "let unused := f", 42);
+    let _ := require (escaped_at == ((size f) + 14));
+    let _ := example (b, f, "let unused := | (x : u32) -> f", 42);
+    let opaque := "let bad := | (a : type 0) (x : a) -> f x\nlet z := bad bool true";
+    let _ := example (b, f, opaque, 43);
+    let _ := example (b, f, "let unused := f u32", 43);
+    let _ := example (b, f, "let unused : bool -> bool := f", 38);
+    let _ := example (b, f, "let unused := f missing", 32);
+    let _ := example (b, f, "let unused := f (u32 4294967296)", 30);
+    let _ := example (b, f, "let unused := f (u32 true)", 36);
+    let _ := example (b, f, "let f := | (b : bool) -> b", 33);
+    let mixed := "let g := | (x : u32) -> x | (b : bool) -> b\n";
+    example (b, mixed, "let unused : bool := g", 42)
   )
 
 let ordinary :=
-  | (s : bytes) : u32 -> match dependent_source (s, 0, size s) with
-    | true -> write 256
+  | (s : bytes) -> match dependent_source (s, 0, size s) with
+    | true  -> write 256
     | false -> 0
 
+let ordinary_clauses :=
+  | (_ : u32) -> (
+    let add := "let add := | (x y : u32) : u32 -> x + y\n";
+    let _ := ordinary (join_text add "let sub := | (n : u32) -> n");
+
+    let scalar := "let f := | (x : u32) -> match x with ";
+    let _ := ordinary (join_text scalar "| 1 -> 0 | _ -> x");
+    let _ := ordinary (join_text scalar "| 1 when false -> 0 | _ -> x");
+
+    let product := "let f := | (x : bool, y : u32) -> match x with ";
+    let _ := ordinary (join_text product "| true -> y | false -> 0");
+    ordinary "let s := bytes \"| (b : bool) -> 1\" // | (x : u32) -> 0"
+  )
+
 let main :=
-  | (_ : u32) : u32 -> (
-    let s0 := ordinary (bytes "let add := | (x y : u32) : u32 -> x + y\nlet sub := | (n : u32) -> n");
-    let arms := ordinary (bytes "let f := | (x : u32) -> match x with | 1 -> 0 | _ -> x");
-    let guarded := ordinary (bytes "let f := | (x : u32) -> match x with | 1 when false -> 0 | _ -> x");
-    let product := ordinary (bytes "let f := | (x : bool, y : u32) -> match x with | true -> y | false -> 0");
-    let ignored := ordinary (bytes "let s := bytes \"| (b : bool) -> 1\" // | (x : u32) -> 0");
+  | (_ : u32) -> (
+    let _ := ordinary_clauses 0;
     let b := alloc 964096;
-    let f := bytes "let f := | (x : u32) : u32 -> x | (b : bool) : u32 -> 1\n";
-    let values := selections (b, f);
-    let curried := prefixes b;
-    let bad := invalid_definitions b;
-    let uses := invalid_uses (b, f);
+    let f := "let f := | (x : u32) : u32 -> x | (b : bool) : u32 -> 1\n";
+    let _ := selections b f;
+    let _ := prefixes b;
+    let _ := invalid_definitions b;
+    let _ := invalid_uses (b, f);
     write 10
   )

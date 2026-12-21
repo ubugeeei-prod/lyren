@@ -38,8 +38,9 @@ Append [main.lr](main.lr) for the standalone checker. For
 The [editor](../../lsp/README.md) router selects the grammar with
 [dialect.lr](dialect.lr). The renderer uses `common.lr`, `response.lr`,
 the checker and `render.lr`.
-Its overload test uses `common.lr`, `dialect.lr`, the checker and
-`overload_tests.lr`.
+The overload test joins `dialect.lr`, the checker and `overload_tests.lr`.
+It locates the selected function through the same checked occurrences
+used by hover.
 
 The packaged [CLI entry](executable.lr) links `dialect.lr`, the checker
 sources above and `specialize.lr`. It reads a single request byte followed
