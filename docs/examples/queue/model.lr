@@ -1,0 +1,112 @@
+// lint: width=88
+// Lab F. Each round offers one input byte, then one output byte. A full
+// queue blocks the input task even if the output task frees a slot later
+// in that round. Both cursors count bytes since the start of the run.
+let capacity := 8
+
+let ports := new (bytes, bytes, bytes, u32)
+
+let cursors := new (u32, u32, bool)
+
+let history := (
+  | round (u32, u32, bool, history)
+  | stopped
+)
+
+let simulation := (
+  | invalid_input
+  | completed (bytes, u32, u32, history)
+)
+
+let printable :=
+  | (input : bytes) (i : u32) : bool -> match true with
+    | _ when i == (size input) -> true
+    | _ when ((get (input, i)) - 32) < 95 -> printable input (i + 1)
+    | _ -> false
+
+let uppercase :=
+  | (byte : u32) -> match (byte - 97) < 26 with
+    | true  -> byte - 32
+    | false -> byte
+
+let receive :=
+  | (device : ports) (state : cursors) -> (
+    let ports (input, ring, _, _) := device;
+    let cursors (read_count, sent, closed) := state;
+    match true with
+      | _ when closed -> state
+      | _ when (read_count - sent) == capacity -> state
+      | _ when read_count == (size input) -> cursors (read_count, sent, true)
+      | _ -> (
+        let byte := get (input, read_count);
+        let _ := put (ring, read_count % capacity, byte);
+        cursors (read_count + 1, sent, false)
+      )
+  )
+
+let transmit :=
+  | (device : ports) (state : cursors) (tick : u32) -> (
+    let ports (_, ring, output, delay) := device;
+    let cursors (received, sent, closed) := state;
+    match true with
+      | _ when received == sent -> state
+      | _ when tick < (delay + 1) -> state
+      | _ -> (
+        let byte := get (ring, sent % capacity);
+        let _ := put (output, sent, uppercase byte);
+        cursors (received, sent + 1, closed)
+      )
+  )
+
+// Closing the input is progress, even when transmission is still blocked.
+let idle_round :=
+  | (before after : cursors) -> (
+    let cursors (old_read, old_sent, was_closed) := before;
+    let cursors (received, sent, closed) := after;
+    match true with
+      | _ when old_read < received -> false
+      | _ when old_sent < sent -> false
+      | _ -> match closed with
+        | true  -> was_closed
+        | false -> true
+  )
+
+let finished :=
+  | (cursors (received, sent, closed) : cursors) -> match closed with
+    | true  -> received == sent
+    | false -> false
+
+// The clock starts at one. Termination takes at most 50 blocked rounds,
+// 64 transmissions and one final round, which has no trace entry.
+let schedule :=
+  | (device : ports) (state : cursors) (tick idle : u32)
+    : (u32, u32, history) -> (
+    let incoming := receive device state;
+    let next := transmit device incoming tick;
+    let cursors (received, sent, _) := next;
+    match true with
+      | _ when capacity < (received - sent) -> (write 256, 0, stopped)
+      | _ when finished incoming -> (tick, idle, stopped)
+      | _ when 115 == tick -> (write 256, 0, stopped)
+      | _ -> (
+        let wait := idle_round state next;
+        let count := match wait with
+          | true  -> idle + 1
+          | false -> idle;
+        let (end, total, rest) := schedule device next (tick + 1) count;
+        (end, total, round (received, sent, wait, rest))
+      )
+  )
+
+let simulate :=
+  | (input : bytes) (delay : u32) -> match true with
+    | _ when 64 < (size input) -> invalid_input
+    | _ when 50 < delay -> invalid_input
+    | _ when printable input 0 -> (
+      let output := alloc (size input);
+      let device := ports (input, alloc capacity, output, delay);
+      let start := cursors (0, 0, false);
+      let (end, idle, rows) := schedule device start 1 0;
+      completed (output, idle, end, rows)
+    )
+    | _ -> invalid_input
