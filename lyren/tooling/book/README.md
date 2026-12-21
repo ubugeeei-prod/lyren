@@ -174,6 +174,32 @@ both textarea strings to a fresh instance. The generated connection
 decodes the whole reply before applying the value, class and output text.
 On a trap the controls are disabled and the last result stays visible.
 
+## Offline parser lab
+
+Build the [Lab A handler](../../../docs/examples/json/) as Wasm. Expand
+`lab/area.lr` followed by `parser/control.lr` as a single library.
+Concatenate these sources in order.
+
+1. The expanded parser controls
+2. The four document library files
+3. `scalars.lr` and `collections.lr` from `docs/examples/json/`
+4. `lyren/std/doc/buffer.lr`
+5. `diagnostic.lr`, `quoted.lr`, `display.lr` and `reply.lr` from
+   `docs/examples/json/`
+6. `module.lr`, `connection.lr`, `lab/connect.lr` and `lab/render.lr`
+7. `parser/render.lr`
+
+Apply the document filter, compile with C0 and link natively. Feed the
+Lab A module on stdin. Save stdout as `parser.html` next to the original
+draft only on success.
+
+The static tree and both actions use the same Lyren renderer. Change
+`8080` to `1.20` and choose 実行. Look for `"number": "1.20"`. Choose
+例に戻す to restore the original spelling. The companion accepts up to
+65,536 bytes of UTF-8 and displays up to 131,072 bytes. Indentation
+counts toward the display limit. Large inputs can keep the page busy
+for several seconds.
+
 ## Offline request lab
 
 Build the [Lab H handler](../../../docs/examples/request/) as Wasm.
