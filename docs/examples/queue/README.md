@@ -37,3 +37,19 @@ final round has no row. Empty input stops on round one.
 The [native tests](../../../tests/compiler/queue/schedules.lr) derive
 per-round counts from elapsed time and available space. They cover every
 length and delay with a repeating alphabet, plus separate boundary cases.
+
+## Inspect the Japanese trace
+
+Combine [the bounded buffer](../../../lyren/std/doc/buffer.lr), `model.lr`,
+`input.lr`, `trace.lr` and the [print entry](../../../tests/compiler/queue/print.lr).
+Apply the [document source filter](../../../lyren/std/doc/) before C0.
+Send up to 4096 bytes on stdin. The first line is the printable input.
+Separate it from the delay with LF. Use decimal digits with optional
+surrounding spaces or tabs. An empty second line means zero. Later
+lines are ignored. Other spellings accepted by JavaScript conversion,
+such as hexadecimal or exponential notation, are outside this exercise.
+
+The output keeps the draft's column widths, waiting markers and Japanese
+error text. The first line contains the transmitted characters. The final
+row has no trailing LF. An empty first line produces only the summary
+and headings.
