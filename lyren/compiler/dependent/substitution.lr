@@ -19,21 +19,22 @@ let apply :=
     | 12 -> instance (b, head, arg)
     | _  -> node (b, 10, 0, head, arg, 0)
 
-// On semantic applications from apply, the position word holds the result
-// and the third field holds the environment that produced it. Parsed nodes
-// keep their source positions. Each new substitution, binder or root gets
-// a fresh nonzero environment, so it cannot reuse another scope's answer.
+// Semantic applications have two spare words. Cache one operation per
+// application, leaving parsed source positions untouched. Substitution
+// keys are fresh environments (tag 25), specialization keys are root
+// parameters (40) and conversion keys are the other application (10).
+// Their arena addresses never overlap or get reused.
 let cached_application :=
-  | (b : bytes, term : u32, env : u32) : u32 -> match (third (b, term)) == env with
+  | (b : bytes, term : u32, key : u32) : u32 -> match (third (b, term)) == key with
     | true  -> load32 (b, term + 4)
     | false -> 0
 
 let save_application :=
-  | (b : bytes, term : u32, env : u32, result : u32) : u32 -> match result with
+  | (b : bytes, term : u32, key : u32, result : u32) : u32 -> match result with
     | 0 -> 0
     | _ -> (
       let _ := store32 (b, term + 4, result);
-      let _ := store32 (b, term + 16, env);
+      let _ := store32 (b, term + 16, key);
       result
     )
 
@@ -112,6 +113,28 @@ let same_binder :=
         convertible (b, instance (b, x, key), instance (b, y, key))
       )
 
+// A normal form such as f x x can share both occurrences of x. Record
+// success only after both children agree. A deeper comparison has less
+// recursion budget, so it must establish equality again.
+let same_application :=
+  | (b : bytes) (x y depth : u32) : bool -> (
+    let prior := cached_application (b, x, y);
+    match prior < depth with
+      | false -> true
+      | true  -> match equal_children b x y with
+        | false -> false
+        | true  -> (
+          let _ := save_application (b, x, y, depth);
+          true
+        )
+  )
+
+let equal_children :=
+  | (b : bytes) (x y : u32) : bool ->
+    match convertible (b, first (b, x), first (b, y)) with
+      | false -> false
+      | true  -> convertible (b, second (b, x), second (b, y))
+
 let convertible :=
   | (b : bytes, x : u32, y : u32) : bool -> (
     let depth := enter b;
@@ -130,9 +153,7 @@ let convertible :=
             | true  -> below (b, right, left)
             | false -> false
         )
-        | 10 -> match convertible (b, first (b, x), first (b, y)) with
-          | true  -> convertible (b, second (b, x), second (b, y))
-          | false -> false
+        | 10 -> same_application b x y depth
         | 11 -> same_binder (b, x, y)
         | 12 -> same_binder (b, x, y)
         | _  -> (load32 (b, x)) < 9
