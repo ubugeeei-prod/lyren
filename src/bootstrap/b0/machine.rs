@@ -1,4 +1,5 @@
 use crate::image::Op;
+use std::io::{self, Read as Input, Write as Output};
 
 const DEPTH: usize = 4096;
 
@@ -10,10 +11,18 @@ pub enum Trap {
     Overflow,
     DivideByZero,
     MissingReturn,
-    Unsupported,
+    Address,
+    Byte,
+    Io(io::ErrorKind),
 }
 
-pub fn run(code: &[Op], fuel: u64) -> Result<Vec<u32>, Trap> {
+pub fn execute(
+    code: &[Op],
+    fuel: u64,
+    memory: &mut [u8],
+    mut input: impl Input,
+    mut output: impl Output,
+) -> Result<Vec<u32>, Trap> {
     use Op::*;
     let mut data = Vec::new();
     let mut calls = Vec::new();
@@ -21,6 +30,11 @@ pub fn run(code: &[Op], fuel: u64) -> Result<Vec<u32>, Trap> {
     for _ in 0..fuel {
         let op = *code.get(pc).ok_or(Trap::End)?;
         pc += 1;
+        if (matches!(op, Const(_) | Dup | Read) && data.len() == DEPTH)
+            || (matches!(op, Call(_)) && calls.len() == DEPTH)
+        {
+            return Err(Trap::Overflow);
+        }
         match op {
             Halt => return Ok(data),
             Const(n) => data.push(n),
@@ -60,10 +74,30 @@ pub fn run(code: &[Op], fuel: u64) -> Result<Vec<u32>, Trap> {
                 pc = to;
             }
             Return => pc = calls.pop().ok_or(Trap::MissingReturn)?,
-            Load | Store | Read | Write => return Err(Trap::Unsupported),
-        }
-        if data.len() > DEPTH || calls.len() > DEPTH {
-            return Err(Trap::Overflow);
+            Load => {
+                let address = data.pop().ok_or(Trap::Underflow)? as usize;
+                data.push(u32::from(*memory.get(address).ok_or(Trap::Address)?));
+            }
+            Store => {
+                let value =
+                    u8::try_from(data.pop().ok_or(Trap::Underflow)?).map_err(|_| Trap::Byte)?;
+                let address = data.pop().ok_or(Trap::Underflow)? as usize;
+                *memory.get_mut(address).ok_or(Trap::Address)? = value;
+            }
+            Read => {
+                let mut byte = [0];
+                let value = match input.read(&mut byte) {
+                    Ok(0) => u32::MAX,
+                    Ok(_) => u32::from(byte[0]),
+                    Err(e) => return Err(Trap::Io(e.kind())),
+                };
+                data.push(value);
+            }
+            Write => {
+                let value =
+                    u8::try_from(data.pop().ok_or(Trap::Underflow)?).map_err(|_| Trap::Byte)?;
+                output.write_all(&[value]).map_err(|e| Trap::Io(e.kind()))?;
+            }
         }
     }
     Err(Trap::Fuel)
@@ -72,6 +106,9 @@ pub fn run(code: &[Op], fuel: u64) -> Result<Vec<u32>, Trap> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn run(code: &[Op], fuel: u64) -> Result<Vec<u32>, Trap> {
+        execute(code, fuel, &mut [], io::empty(), io::sink())
+    }
     use Op::*;
     #[test]
     fn countdown_and_call() {
@@ -121,6 +158,66 @@ mod tests {
         assert_eq!(
             run(&[Const(1), Jump(0)], 2 * DEPTH as u64 + 1),
             Err(Trap::Overflow)
+        );
+    }
+}
+
+#[cfg(test)]
+mod stream_tests {
+    use super::*;
+    use Op::*;
+
+    #[test]
+    fn binary_stream_and_eof() {
+        let mut out = Vec::new();
+        let code = [
+            Read,
+            Write,
+            Const(1),
+            Read,
+            Store,
+            Const(1),
+            Load,
+            Write,
+            Read,
+            Halt,
+        ];
+        let mut memory = [0; 2];
+        let result = execute(&code, 10, &mut memory, &[0, 255][..], &mut out);
+        assert_eq!(result, Ok(vec![u32::MAX]));
+        assert_eq!(out, [0, 255]);
+        assert_eq!(memory, [0, 255]);
+    }
+
+    #[test]
+    fn invalid_access_preserves_memory() {
+        let mut memory = [42];
+        for (op, error) in [
+            (vec![Const(1), Load], Trap::Address),
+            (vec![Const(u32::MAX), Const(0), Store], Trap::Address),
+            (vec![Const(0), Const(256), Store], Trap::Byte),
+            (vec![Const(256), Write], Trap::Byte),
+            (vec![Const(1), Write], Trap::Io(io::ErrorKind::WriteZero)),
+        ] {
+            assert_eq!(
+                execute(&op, 4, &mut memory, io::empty(), &mut [][..]),
+                Err(error)
+            );
+            assert_eq!(memory, [42]);
+        }
+    }
+
+    #[test]
+    fn read_error_is_distinct_from_eof() {
+        struct Broken;
+        impl Input for Broken {
+            fn read(&mut self, _buf: &mut [u8]) -> io::Result<usize> {
+                Err(io::ErrorKind::BrokenPipe.into())
+            }
+        }
+        assert_eq!(
+            execute(&[Read, Halt], 2, &mut [], Broken, io::sink()),
+            Err(Trap::Io(io::ErrorKind::BrokenPipe))
         );
     }
 }
