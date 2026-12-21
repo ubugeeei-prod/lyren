@@ -1,0 +1,127 @@
+let member :=
+  | 0 -> ("bootstrap", "lyren/bootstrap")
+  | 1 -> ("compiler", "lyren/compiler")
+  | 2 -> ("tooling", "lyren/tooling")
+  | 3 -> ("plectra", "plectra")
+  | 4 -> ("driver", "lyren/cli")
+  | 5 -> ("editor", "lyren/lsp")
+  | 6 -> ("bench", ".x/bench")
+  | _ -> ("std", "lyren/std")
+
+let packages : (bytes, bytes, bytes, u32, u32) -> bytes =
+  | (dir, config, graph, at, i) -> match i with
+    | 8 -> (
+      let _ = require (has_at (graph, "profile\t", at, 0), "member count");
+      graph
+    )
+    | _ -> (
+      let (name, path) = member i;
+      let key = concat ("member\t", name, "\t");
+      let line = concat (key, path, "\n");
+      let _ = require (has_at (graph, line, at, 0), path);
+      let unit = fixture (append_bytes (path, "/.config.lr"));
+      let records = tool_result (dir, config, unit);
+      let header = concat ("package\t", name, "\ts0_6\n");
+      let _ = require (has_at (records, header, 0, 0), path);
+      let next = append_bytes (graph, records);
+      packages (dir, config, next, at + (size line), i + 1)
+    )
+
+let workspace : bytes -> bytes =
+  | dir -> (
+    let config = append_bytes (dir, "config");
+    let root = tool_result (dir, config, fixture ".config.lr");
+    let head = "workspace\tlyren\tlr\tubugeeei-prod/lyren\n";
+    let _ = require (has_at (root, head, 0, 0), "root");
+    let graph = packages (dir, config, root, size head, 0);
+    let _ = locate_bytes (graph, "depends\tcompiler\t//bootstrap:core\n", 0);
+    let _ = locate_bytes (graph, "binary\tlayout\tlayout.lr\n", 0);
+    let profile_pair = "profile\tdev\tb0\nprofile\trelease\tlinux_x64\n";
+    let _ = locate_bytes (graph, profile_pair, 0);
+    graph
+  )
+
+let plans :=
+  | 0 -> (
+    let core = "lyren/bootstrap/c0/core/compiler.lr\n";
+    let backend = "lyren/compiler/backends/native/linux_x64.lr\n";
+    let entry = "lyren/compiler/backends/native/compile_entry.lr\n";
+    ("//compiler:native", concat (core, backend, entry))
+  )
+  | 1 -> (
+    let core = "lyren/bootstrap/c0/core/compiler.lr\n";
+    let entry = "lyren/bootstrap/c0/core/b0_entry.lr\n";
+    ("//bootstrap:compiler", append_bytes (core, entry))
+  )
+  | 2 -> ("//tooling:layout", "lyren/tooling/layout.lr\n")
+  | 3 -> ("//driver:scaffold", "lyren/cli/scaffold.lr\n")
+  | 4 -> (
+    "//editor:server",
+    "lyren/lsp/common.lr\nlyren/lsp/json.lr\nlyren/lsp/server.lr\n"
+  )
+  | 5 -> (
+    let syntax = "lyren/lsp/common.lr\nlyren/compiler/dependent/syntax.lr\n";
+    let check = "lyren/compiler/dependent/check.lr\nlyren/lsp/render.lr\n";
+    ("//editor:render", append_bytes (syntax, check))
+  )
+  | 6 -> ("//bench:scale", ".x/bench/scale.lr\n")
+  | _ -> (
+    "//std:spec\tdev",
+    "T\nlyren/std/utf8.lr\nlyren/std/arithmetic.lr\nlyren/std/spec.lr\n"
+  )
+
+let dependency_order : (bytes, bytes, bytes, u32) -> u32 =
+  | (dir, planner, graph, i) -> match i with
+    | 8 -> 0
+    | _ -> (
+      let (key, expected) = plans i;
+      let _ = observe (dir, planner, concat (key, "\n", graph), 0, expected);
+      dependency_order (dir, planner, graph, i + 1)
+    )
+
+let profiles : bytes -> u32 =
+  | dir -> (
+    let plan = append_bytes (dir, "plan");
+    let graph = workspace dir;
+    let _ = dependency_order (dir, plan, graph, 0);
+    let bad = append_bytes ("//tooling:layout\tunknown\n", graph);
+    let lib = append_bytes ("//bootstrap:core\tdev\n", graph);
+    let suite = append_bytes ("//std:spec\twasm1\n", graph);
+    let _ = observe (dir, plan, bad, 1, "E6\n");
+    let _ = observe (dir, plan, lib, 1, "E5\n");
+    let _ = observe (dir, plan, suite, 1, "E6\n");
+    let src = append_bytes ("//compiler:example\twasip1\n", graph);
+    let out = tool_result (dir, plan, src);
+    let prefix = "1-simd,-relaxed-simd,-threads,";
+    require (has_at (out, prefix, 0, 0), "feature plan")
+  )
+
+let edge :=
+  | 0 -> ("src/app", "./app", "E1\n")
+  | 1 -> ("src/app", ".x/../app", "E1\n")
+  | 2 -> ("main.lr", "../main.lr", "E1\n")
+  | 3 -> ("main.lr", "/main.lr", "E1\n")
+  | 4 -> ("//app:run", "//app:missing", "E2\n")
+  | 5 -> ("//shared:base", "//missing:base", "E2\n")
+  | 6 -> ("unused\tunused.lr", "right\tunused.lr", "E3\n")
+  | _ -> ("//app:left", "//app:run", "E5\n")
+
+let graph_errors : (bytes, bytes, bytes, u32) -> u32 =
+  | (dir, plan, src, i) -> match i with
+    | 8 -> (
+      let cycle = append_bytes (src, "depends\tbase\t//app:left\n");
+      observe (dir, plan, cycle, 1, "E4\n")
+    )
+    | _ -> (
+      let _ = mutation (dir, plan, src, edge i);
+      graph_errors (dir, plan, src, i + 1)
+    )
+
+let diamond : bytes -> u32 =
+  | dir -> (
+    let plan = append_bytes (dir, "plan");
+    let graph = case_data "diamond";
+    let order = "lib/base.lr\nsrc/app/left.lr\nsrc/app/right.lr\nsrc/app/main.lr\n";
+    let _ = observe (dir, plan, graph, 0, order);
+    graph_errors (dir, plan, graph, 0)
+  )
