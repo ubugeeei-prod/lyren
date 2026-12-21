@@ -59,9 +59,9 @@ runs `lr check FILE` and `lr build FILE > ELF` on Linux x86-64 and
 [Apple silicon](lyren/cli/native_darwin.md) without Rust. Both hosts
 target Linux x86-64. The Mac replay also builds and runs Mach-O programs.
 
-The [workspace CLI](lyren/cli/#run-lr) still uses a Rust adapter to run
-embedded B0 tools and access files and processes.
-With a packed `lr` on PATH, run these commands on Apple silicon or Linux x86-64.
+Build the native workspace CLI on [Apple silicon](lyren/cli/native_darwin.md#workspace-integration)
+or [Linux x86-64](#run-the-checks). Put the directory containing the
+`lr` symlink on PATH and keep its private tools together.
 
 ```
 lr new hello

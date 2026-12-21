@@ -1,0 +1,62 @@
+// lint: width=88
+let native_target :=
+  | (_ : u32) -> literal "macos-aarch64"
+
+let executable_path :=
+  | (_ : u32) -> (
+    let path := alloc 4096;
+    let n := io_result (host_arg (4294967295, path));
+    let _ := io_ensure ((n - 1) < 4095, "Missing Darwin executable path.\n");
+    slice (literal path, 0, n)
+  )
+
+let publish_link :=
+  | (source : u32, target : u32) -> (
+    let cmd := literal "/bin/mv\x00-f\x00";
+    let args := append (cmd, separate (source, target));
+    require_filter (buffer args, 0)
+  )
+
+// Link and execute in a child. The parent owns the temporary directory,
+// so it can remove the three known files even on a linker or program error.
+let generated_child :=
+  | (path object src dst : u32) -> (
+    let _ := link_darwin (path, object);
+    exec_filter (buffer path, src, dst)
+  )
+
+let discard_program :=
+  | (dir : u32, path : u32) -> (
+    let object := append (path, literal ".o");
+    let staging := append (path, literal ".link");
+    let files := separate (path, separate (object, staging));
+    let cmd := append (literal "/bin/rm\x00-f\x00", files);
+    let _ := require_filter (buffer cmd, 0);
+    require_filter (buffer (append (literal "/bin/rmdir\x00", dir)), 0)
+  )
+
+let run_generated :=
+  | (image : u32, input : u32) -> (
+    let lower := sibling_path (literal "darwin_arm64");
+    let object := require_filter (buffer lower, image);
+    let src := input_fd input;
+    let dst := io_result (host_memfd "output\x00");
+    let cmd := "/usr/bin/mktemp\x00-d\x00/private/tmp/lr.XXXXXXXX\x00";
+    let line := require_filter (cmd, 0);
+    let dir := slice (line, 0, (length line) - 1);
+    let path := join (dir, literal "program");
+    let pid := host_fork 0;
+    match pid with
+      | 0 -> generated_child path object src dst
+      | _ -> (
+        let _ := io_result (host_close src);
+        let status := match pid < 2147483648 with
+          | true  -> host_wait pid
+          | false -> pid;
+        let _ := discard_program (dir, path);
+        let data := read_fd dst;
+        match io_result status with
+          | 0 -> data
+          | _ -> 2147483648 + data
+      )
+  )

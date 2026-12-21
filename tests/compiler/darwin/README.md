@@ -123,3 +123,28 @@ the linker itself exits 1 with no object bytes.
 Also truncate each valid table one byte before its B0 header, at 23,
 63, 67 and 83 bytes respectively. Each prefix must be rejected. Changing
 the fourth tag byte to `5` must also fail before any object output.
+
+## Workspace commands
+
+Follow the [workspace build](../../../lyren/cli/native_darwin.md#workspace-integration).
+Keep the test entry beside `workspace-tools` so the custom linker can
+use its B0 to ELF lowerer. Use a fresh directory for each suite.
+
+```bash
+cat "$package/api.lr" lyren/cli/tests/{linker,check}.lr .x/wasi_tests.lr \
+  > "$package/test.lr"
+"$package/bind" < "$package/test.lr" > "$package/test.lrp"
+"$package/link" < "$package/test.lrp" > "$package/test.o"
+/usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
+  -syslibroot "$sdk" -lSystem -o "$package/test" "$package/test.o"
+"$package/test" "$package/lr" "$(mktemp -d)" --check-only
+"$package/test" "$package/lr" "$(mktemp -d)" --manifest-only
+"$package/test" "$package/lr" "$(mktemp -d)" --native-only
+"$package/test" "$package/lr" "$(mktemp -d)" --linker-only
+```
+
+Expect exit zero in all four cases. These offline modes check human and
+JSON diagnostics, editor responses, configuration errors, native test
+failures, last-good artifacts and literal arguments. The custom linker
+must report a direct execution error on an invalid executable. Its valid
+output must match the built-in Linux ELF plus a fixed trailer.
