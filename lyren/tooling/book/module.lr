@@ -1,0 +1,70 @@
+// lint: width=88
+// Embed a trusted build artifact. Check the envelope before writing HTML.
+// The browser validates the module itself before exposing the controls.
+let module_input :=
+  | (buf : bytes) (i : u32) : u32 -> (
+    let x := read 0;
+    match x with
+      | 4294967295 -> i
+      | _ when i == (size buf) -> write 256
+      | _ -> (
+        let _ := put (buf, i, x);
+        module_input buf (i + 1)
+      )
+  )
+
+let check_header :=
+  | (buf header : bytes) (i : u32) : u32 -> match i == (size header) with
+    | true  -> 0
+    | false -> match (get (buf, i)) == (get (header, i)) with
+      | true  -> check_header buf header (i + 1)
+      | false -> write 256
+
+let module_size :=
+  | (buf : bytes) -> (
+    let n := module_input buf 0;
+    let header := "\x00asm\x01\x00\x00\x00";
+    match (size header) < n with
+      | false -> write 256
+      | true  -> (
+        let _ := check_header buf header 0;
+        n
+      )
+  )
+
+// Base64 uses no quotes or markup delimiters. Stream one group at a time
+// without allocating a second module-sized buffer.
+let base64_digit :=
+  | (n : u32) -> match true with
+    | _ when n < 26  -> write (65 + n)
+    | _ when n < 52  -> write (71 + n)
+    | _ when n < 62  -> write (n - 4)
+    | _ when n == 62 -> write 43
+    | _              -> write 47
+
+let base64_group :=
+  | (a b c left : u32) -> (
+    let high := (a % 4) * 16;
+    let low := (b % 16) * 4;
+    let _ := base64_digit (a / 4);
+    let _ := base64_digit (high + (b / 16));
+    let _ := match left with
+      | 1 -> write 61
+      | _ -> base64_digit (low + (c / 64));
+    match left < 3 with
+      | true  -> write 61
+      | false -> base64_digit (c % 64)
+  )
+
+let base64 :=
+  | (buf : bytes) (i left : u32) : u32 -> match left with
+    | 0 -> 0
+    | 1 -> base64_group (get (buf, i)) 0 0 left
+    | 2 -> base64_group (get (buf, i)) (get (buf, i + 1)) 0 left
+    | _ -> (
+      let a := get (buf, i);
+      let b := get (buf, i + 1);
+      let c := get (buf, i + 2);
+      let _ := base64_group a b c left;
+      base64 buf (i + 3) (left - 3)
+    )
