@@ -809,3 +809,18 @@ external tool store, task subprocess adapter, scaffolding or LSP transport.
 Its local cache uses two rolling checksums and must stay separate from
 packed CLI caches. It does not enforce the packed CLI's path and ownership
 checks. The normal packaged CLI is unchanged.
+
+### What the fixture checks
+
+| Source | Observable behavior |
+| --- | --- |
+| [diagnostics.lr](tests/diagnostics.lr) | Source spans, escaped paths, one JSON object per diagnostic, malformed input, usage and dependent checks |
+| [workspace.lr](tests/workspace.lr) | Binary stdin and stdout, frozen builds and reuse |
+| [cache.lr](tests/cache.lr) | Ordered tool calls, damaged artifacts, changed sources and exports, lint cache and library inspection |
+| [contracts.lr](tests/contracts.lr) | Entry ownership, private names, version pins and package graph isolation |
+| [filter_io.lr](tests/filter_io.lr) | Copy boundaries, EOF, exit status and partial output before a trap |
+
+The [check job](../../.github/workflows/check.yml) builds the fixture
+executable before running the packaged CLI. Each invocation gets a fresh
+directory. The trace records execution separately from reading an image
+for a cache key, so a warm build can assert which work it skipped.

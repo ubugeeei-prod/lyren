@@ -712,6 +712,3 @@ fn main() -> ExitCode {
         }
     }
 }
-
-#[cfg(test)]
-mod diagnostics_tests;
