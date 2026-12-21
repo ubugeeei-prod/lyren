@@ -65,6 +65,29 @@ let smoke_driver : (u32, u32) -> u32 =
     trace_is (hit, "#plan\n#plan\n")
   )
 
+// Source paths and optional cache slots both pass through workspace joins.
+let path_suite :=
+  | (driver : u32, work : u32) : u32 -> (
+    let dir := under (work, "linked paths");
+    let _ := system_call ("cp\t-R\tlyren/cli/tests/packages\t", dir);
+    let _ := system_call ("mkdir\t", under (dir, ".work"));
+    let _ := system_call ("ln\t-s\t..\t", under (dir, ".work/.config"));
+    let _ := assert_cli (driver, dir, "run\tcheck", 0, "A");
+    let escaped := optional (under (dir, "root.key"));
+    let _ := ensure (escaped == 0, "Cache followed a directory link.\n");
+    let root := under (dir, ".config.lr");
+    let config := file root;
+    let _ := system_call ("ln\t-s\tapp\t", under (dir, "alias"));
+    let _ := save (root, replace_text (config, "\"app\"", "\"alias\""));
+    let rejected := assert_cli (driver, dir, "--ai\trun\tcheck", 1, "");
+    let _ := one_row (rejected, "without symlinks");
+    let _ := save (root, config);
+    let src := under (dir, "app/main.lr");
+    let _ := system_call ("mv\t", cat (src, literal "\t", under (dir, "main.lr")));
+    let _ := system_call ("ln\t-s\t../main.lr\t", src);
+    expect_text (assert_cli (driver, dir, "run\tcheck", 1, ""), "without symlinks")
+  )
+
 // Check the actual checkout before any other command can populate its cache.
 let checkout_check :=
   | (driver : u32, tools : u32) : u32 -> (
@@ -104,6 +127,7 @@ let main : u32 -> u32 =
     let work = arg 1;
     let (tools, driver) = build_tools work;
     let _ = checkout_check (driver, tools);
+    let _ = path_suite (driver, work);
     let _ = filter_suite tools;
     let dir = under (work, "cli-fixtures");
     let _ = system_call ("cp\t-R\tlyren/cli/tests/packages\t", dir);

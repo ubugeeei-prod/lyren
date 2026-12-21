@@ -1,0 +1,67 @@
+// lint: width=88
+let path_state := (
+  | absent_path
+  | present_path
+  | blocked_path
+)
+
+// Probe each prefix before extending it. O_NOFOLLOW rejects even dangling
+// links. O_NONBLOCK keeps a FIFO from blocking a path check. As with the
+// workspace itself, the tree must stay stable until the caller opens it.
+let path_status :=
+  | (path : u32) : path_state -> (
+    let fd := host_open (133120, 0, buffer path);
+    match fd with
+      | 4294967294             -> absent_path
+      | _ when fd < 2147483648 -> (
+        let _ := io_result (host_close fd);
+        present_path
+      )
+      | _ -> blocked_path
+  )
+
+let component_end :=
+  | (b : bytes, i : u32) : u32 -> match get (b, i) with
+    | 0  -> i
+    | 47 -> i
+    | _  -> component_end (b, i + 1)
+
+let resolve_parts :=
+  | (dir : u32, rel : u32, b : bytes, i : u32) : u32 -> (
+    let end := component_end (b, i);
+    let part := slice (rel, i, end);
+    let path := match true with
+      | _ when i == end        -> dir
+      | _ when is (part, ".")  -> dir
+      | _ when is (part, "..") -> 0
+      | _ -> (
+        let child := cat (dir, literal "/", part);
+        match path_status child with
+          | blocked_path -> 0
+          | absent_path  -> child
+          | present_path -> child
+      );
+    match true with
+      | _ when path == 0           -> 0
+      | _ when end == (length rel) -> path
+      | _ when (get (b, end)) == 0 -> 0
+      | _ -> resolve_parts (path, rel, b, end + 1)
+  )
+
+// Zero means a rejected path. Optional caches treat rejection as a miss.
+let relative_path :=
+  | (dir : u32, rel : u32) -> (
+    let b := buffer rel;
+    match get (b, 0) with
+      | 0  -> 0
+      | 47 -> 0
+      | _  -> resolve_parts (dir, rel, b, 0)
+  )
+
+let join :=
+  | (dir : u32, rel : u32) -> (
+    let path := relative_path (dir, rel);
+    match path with
+      | 0 -> fail "Expected a relative workspace path without symlinks.\n"
+      | _ -> path
+  )
