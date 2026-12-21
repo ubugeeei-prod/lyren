@@ -16,10 +16,24 @@ runs the Lyren tests for selection and routing. The last builds the
 standalone checker, which reads source bytes on stdin. The CLI and LSP
 share the parser and checker with the standalone entry point.
 
+## Checker source order
+
+The [compiler manifest](../.config.lr) assembles `//compiler:dependent_core`
+in this order. Each file shares the same arena.
+
 1. [syntax.lr](syntax.lr) contains the lexer, parser, arena and natural numbers.
-2. [check.lr](check.lr) handles binding, conversion, substitution and checking.
-3. [main.lr](main.lr) provides the standalone entry point.
-4. [Specialization](specialize.md) lowers a checked scalar entry to S0.
+2. [terms.lr](terms.lr) resolves names, records types and compares levels.
+3. [substitution.lr](substitution.lr) instantiates binders, reduces applications
+   and checks conversion. Substitution keys are neutral identities. Opening a
+   binder creates a fresh identity even for repeated partial applications.
+4. [check.lr](check.lr) selects clauses, checks arguments and declarations
+   and records the first mismatch.
+5. [facts.lr](facts.lr) iterates checked occurrences and prints normal forms.
+
+Append [main.lr](main.lr) for the standalone checker. For
+[specialization](specialize.md), append `specialize.lr` and `specialize_main.lr`.
+The [editor](../../lsp/README.md) places `common.lr` before the checker
+and `render.lr` or `overload_tests.lr` after it.
 
 The checker accepts a source fragment without an entry point. It checks all
 declarations in order and never runs the input. Success is silent. On the

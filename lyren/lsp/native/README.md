@@ -15,7 +15,7 @@ lowerer. All paths in this table are relative to `lyren/`.
 | Executable | Concatenation order |
 | --- | --- |
 | `lsp_server` | `lsp/common.lr`, `lsp/json.lr`, `lsp/server.lr` |
-| `lsp_render` | `lsp/common.lr`, `compiler/dependent/syntax.lr`, `compiler/dependent/check.lr`, `lsp/render.lr` |
+| `lsp_render` | `lsp/common.lr`, [checker sources](../../compiler/dependent/README.md#checker-source-order), `lsp/render.lr` |
 | `check` | [C0 sources](../../bootstrap/c0/core/), `compiler/check_entry.lr` |
 | `types` | [C0 sources](../../bootstrap/c0/core/), `compiler/types.lr` |
 | `config` | `cli/manifest.lr`, `cli/config.lr`, `cli/config_entry.lr` |

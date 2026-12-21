@@ -45,13 +45,15 @@ The two S0 filters use these source orders, joining files with newlines.
 
 * common.lr + json.lr + server.lr handles JSON-RPC, lifecycle, document
   versions and incremental edits.
-* common.lr + dependent/syntax.lr + dependent/check.lr + render.lr
-  checks dependent snapshots and renders diagnostics, formatting edits
-  and hover results. The CLI invokes this same image with a one-byte
+* Join `common.lr`, the [checker sources][checker] and `render.lr` in that
+  order. This filter checks dependent snapshots and renders diagnostics,
+  formatting edits and hover results. The CLI invokes this image with a one-byte
   prefix and raw source. A selects automatically, D forces dependent
   checking and T requests checked occurrences. S delegates to S0 before
   parsing. D reports success and carries TSV for T. A failed check
   reports a located error and stops.
+
+[checker]: ../compiler/dependent/README.md#checker-source-order
 
 A packet is a little-endian u32 byte count followed by that many bytes.
 The router receives a state byte, phase byte and JSON packet. Phase 0
