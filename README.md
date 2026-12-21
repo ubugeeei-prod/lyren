@@ -44,5 +44,6 @@ The second command repeats the checks in a different working directory with a di
 - [Architecture and implementation plan](docs/design.md)
 - [Language design book, Japanese edition, draft 0.15](docs/book/language-design.pdf) · [Interactive HTML](docs/book/language-design.html) — download the HTML and open it locally.
 - [Bootstrap plan](src/bootstrap/) · [Compiler boundaries](src/compiler/) · [Test protocol](tests/)
+- [Coverage and resources](https://github.com/ubugeeei-prod/lyren/actions/workflows/resources.yml) · [How to interpret coverage](tools/coverage.md) · [Native measurements](src/bench/README.md) · [Scale probes](src/bench/scale.md)
 
 The name Lyren (リレン) combines *lyre* with the end of *seven*. Its seven starting points were Rust, OCaml, Lean, Cubical Agda, Haskell, MoonBit, and Go. Lyren source files use `.lr`.
