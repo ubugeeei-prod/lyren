@@ -38,6 +38,7 @@ The second command repeats the checks in a different working directory with a di
 
 ## Read the design
 
+- [English specification](spec/README.md) · [Design decisions](spec/decisions.md) · [Rule concordance](spec/rules.md) · [Open questions](spec/open.md)
 - [Architecture and implementation plan](docs/design.md)
 - [Language design book, Japanese edition, draft 0.15](docs/book/language-design.pdf) · [Interactive HTML](docs/book/language-design.html) — download the HTML and open it locally.
 - [Bootstrap plan](src/bootstrap/) · [Compiler boundaries](src/compiler/) · [Test protocol](tests/)

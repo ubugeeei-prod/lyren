@@ -4,6 +4,8 @@ This map separates current behavior from design intent. A passing prototype
 test does not settle the design of the full language. Book pages below refer
 to [draft 0.15](book/language-design.pdf).
 
+See the [English specification](../spec/README.md) and [decision queue](../spec/open.md) for the full draft and unresolved contracts.
+
 ## Native distribution
 
 The default native toolchain and standalone executables, starting with the
@@ -15,7 +17,7 @@ targets. Explicit application FFI is a separate opt-in boundary.
 
 The first implemented target is [Linux x86-64 B0](../src/bootstrap/b0/).
 Its build checks the linker's inputs, program headers, dynamic dependencies
-and unresolved symbols. Keep these checks when C0 emits its own ELF.
+and unresolved symbols. Apply the same checks to the [native ELF prototype](../src/bootstrap/native/), which lowers validated B0 images directly.
 The host compiler, linker, CI, test harnesses and temporary models have
 separate dependencies. The [native C0 prototype](../src/bootstrap/native/) reproduces itself. No stable release exists for C0 or
 later stages. A Wasm module has its own import contract.
