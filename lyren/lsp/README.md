@@ -51,11 +51,8 @@ UTF-16 coordinates, hover ranges and snapshot framing.
   It handles JSON-RPC, lifecycle, document versions and incremental edits.
   It also renders formatter replies and S0 hover from external tools.
 * Append the [checker sources][checker] and `render.lr` for diagnostics
-  and dependent hover. The CLI invokes this image with a one-byte
-  prefix and raw source. A selects automatically, D forces dependent
-  checking and T requests checked occurrences. S delegates to S0 before
-  parsing. D reports success and carries TSV for T. A failed check
-  reports a located error and stops.
+  and dependent hover. The [CLI filter][checker] links the same checker
+  with the specializer and has its own request protocol.
 
 [checker]: ../compiler/dependent/README.md#checker-source-order
 

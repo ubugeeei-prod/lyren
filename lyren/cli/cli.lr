@@ -293,7 +293,7 @@ let check_source :=
       | true -> analyze (bytes "config", path, source)
       | false -> (
         let request := append (literal mode, source);
-        let reply := invoke (bytes "lsp_render", request, path, source);
+        let reply := invoke ("specialize", request, path, source);
         match true with
           | _ when is (reply, bytes "D") -> 0
           | _ when is (reply, bytes "S") -> check_unit (path, source)
@@ -305,7 +305,7 @@ let source_types :=
   | (path : u32) : u32 -> (
     let source := file path;
     let request := append (literal (bytes "T"), source);
-    let reply := invoke (bytes "lsp_render", request, path, source);
+    let reply := invoke ("specialize", request, path, source);
     match true with
       | _ when is (reply, bytes "S") -> out (analyze (bytes "types", path, source))
       | _ when (record_byte (reply, 0)) == 68 -> out (slice (reply, 1, length reply))
@@ -320,15 +320,19 @@ let executable_filter :=
     | _ when native_suite -> 0
     | _ -> tool "specialize"
 
-// Both workspace linkers prefix each file with LF. Drop the first separator
-// for dependent offsets. Keep the original frame for ordinary compilation.
+// The first LF doubles as the executable request byte. Only diagnostics
+// need a separate source record with that separator removed.
 let workspace_source :=
   | (image : u32, target : u32, input : u32) : u32 -> match image with
     | 0 -> input
     | _ -> (
-      let source := slice (input, 1, length input);
-      let reply := invoke_image image source target source;
-      checked_source (reply, input)
+      let reply := run_image (image, input);
+      match reply < 2147483648 with
+        | true  -> checked_source (reply, input)
+        | false -> (
+          let source := slice (input, 1, length input);
+          fatal (target, source, reply - 2147483648)
+        )
     )
 
 // Only S delegates to C0. A failed dependent check is terminal.
@@ -459,7 +463,8 @@ let dispatch : (u32, u32) -> u32 =
     | _ when is (cmd, bytes "types") -> source_types path
     | _ when is (cmd, bytes "exec") -> (
       let source := file path;
-      let reply := analyze ("specialize", path, source);
+      let request := append (literal "\n", source);
+      let reply := invoke ("specialize", request, path, source);
       let program := analyze ("c0", path, checked_source (reply, source));
       out (execute_image (program, read_stdin 0))
     )
