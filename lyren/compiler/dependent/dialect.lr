@@ -48,14 +48,15 @@ let dialect_key :=
     | 5 when h == 113374480 -> 9
     | _ -> 1
 
+// Keep the span and base-37 hash of each name for the forward call scan.
 let dialect_token :=
-  | (b : bytes, i : u32, end : u32) : (u32, u32) -> match i == end with
-    | true -> (0, end)
+  | (b : bytes, i : u32, end : u32) : (u32, u32, u32, u32) -> match i == end with
+    | true -> (0, end, end, 0)
     | false -> (
       let c := get (b, i);
       let next := i + 1;
       match c with
-        | _ when c < 9 -> (255, next)
+        | _ when c < 9 -> (255, next, i, 0)
         | 9 -> dialect_token (b, next, end)
         | 10 -> dialect_token (b, next, end)
         | 13 -> dialect_token (b, next, end)
@@ -64,15 +65,15 @@ let dialect_token :=
           let stop := dialect_skip (b, next, end, 47);
           dialect_token (b, stop, end)
         )
-        | 34 -> (34, dialect_skip (b, next, end, 34))
-        | 58 when follows b next end 61 -> (7, next + 1)
-        | _ when (c - 48) < 10 -> (2, next)
-        | _ when c < 95 -> (c, next)
+        | 34 -> (34, dialect_skip (b, next, end, 34), i, 0)
+        | 58 when follows b next end 61 -> (7, next + 1, i, 0)
+        | _ when (c - 48) < 10 -> (2, next, i, 0)
+        | _ when c < 95 -> (c, next, i, 0)
         | _ -> (
           let (stop, h) := dialect_word (b, i, end, 1);
           match stop == i with
-            | true -> (c, next)
-            | false -> (dialect_key (stop - i, h), stop)
+            | true  -> (c, next, i, 0)
+            | false -> (dialect_key (stop - i, h), stop, i, h)
         )
     )
 
@@ -102,7 +103,7 @@ let type_status :=
 
 let grouped_names :=
   | (b : bytes, i : u32, end : u32) : bool -> (
-    let (k, next) := dialect_token (b, i, end);
+    let (k, next, _, _) := dialect_token (b, i, end);
     match k with
       | 58 -> true
       | 2  -> false
@@ -129,7 +130,7 @@ let clause_kind :=
     | 62 when prev == 45 -> state
     | _ when prev == 45 -> 2
     | 124 -> (
-      let (head_kind, next) := dialect_token (b, i, end);
+      let (head_kind, next, _, _) := dialect_token (b, i, end);
       match head_kind with
         | 40 when grouped_names (b, next, end) -> match prev with
           | 7  -> state
@@ -139,18 +140,19 @@ let clause_kind :=
     )
     | _ -> state
 
+let introduces_name :=
+  | 6   -> true
+  | 124 -> true
+  | _   -> false
+
 // 0 selects S0, 1 selects dependent checking and 2 needs a name scan.
 let dialect_scan :=
   | (b : bytes) (i end prev types levels pis previous_rows : u32) : u32 -> (
-    let (k, next) := dialect_token (b, i, end);
+    let (k, next, _, _) := dialect_token (b, i, end);
     let rows := match previous_rows with
       | 2 -> 2
       | _ -> clause_kind b next end prev k previous_rows;
     let uses := type_status (types, prev, k);
-    let binding := match prev with
-      | 6 -> true
-      | 124 -> true
-      | _ -> false;
     match k with
       | 0 -> match true with
         | _ when uses == 1 -> 1
@@ -159,9 +161,9 @@ let dialect_scan :=
         | _ when rows == 1 -> 2
         | _ -> 0
       | 3 when prev == 58 -> dialect_scan b next end 8 uses levels pis rows
-      | 3 when binding -> dialect_scan b next end k 2 levels pis rows
-      | 4 when binding -> dialect_scan b next end k uses 2 pis rows
-      | 5 when binding -> dialect_scan b next end k uses levels 2 rows
+      | 3 when introduces_name prev -> dialect_scan b next end k 2 levels pis rows
+      | 4 when introduces_name prev -> dialect_scan b next end k uses 2 pis rows
+      | 5 when introduces_name prev -> dialect_scan b next end k uses levels 2 rows
       | 4 when prev == 58 -> dialect_scan b next end k uses (seen levels) pis rows
       | 40 when prev == 5 -> dialect_scan b next end k uses levels (seen pis) rows
       | _ when prev == 8 -> match rank_start k with
@@ -179,12 +181,6 @@ let rank_start :=
   | 2        -> true
   | 40       -> true
   | _        -> false
-
-let spelling_start :=
-  | (b : bytes) (i floor : u32) : u32 -> match true with
-    | _ when i == floor -> i
-    | _ when (dialect_digit (get (b, i - 1))) == 37 -> i
-    | _ -> spelling_start b (i - 1) floor
 
 let same_spelling :=
   | (b : bytes) (i stop j end : u32) : bool -> match true with
@@ -220,7 +216,7 @@ let first_spelling :=
 // that follows it. Exclude grouped binders such as (next x : u32).
 let applied_name :=
   | (b : bytes) (stop end : u32) -> (
-    let (operand, _) := dialect_token (b, stop, end);
+    let (operand, _, _, _) := dialect_token (b, stop, end);
     match operand with
       | 1 -> match grouped_names (b, stop, end) with
         | true  -> false
@@ -236,9 +232,7 @@ let primitive_width :=
   | _        -> 0
 
 let ordinary_call :=
-  | (b slots : bytes) (i stop end prev : u32) -> (
-    let start := spelling_start b stop i;
-    let (_, hash) := dialect_word (b, start, stop, 1);
+  | (b slots : bytes) (start stop end hash prev : u32) -> (
     let earliest := first_spelling b slots start stop end hash 16;
     let width := stop - start;
     match true with
@@ -251,10 +245,10 @@ let ordinary_call :=
 
 let ordinary_calls :=
   | (b slots : bytes) (i end prev : u32) : bool -> (
-    let (k, next) := dialect_token (b, i, end);
+    let (k, next, start, hash) := dialect_token (b, i, end);
     match k with
       | 0 -> false
-      | 1 when ordinary_call b slots i next end prev -> true
+      | 1 when ordinary_call b slots start next end hash prev -> true
       | _ -> ordinary_calls b slots next end k
   )
 
