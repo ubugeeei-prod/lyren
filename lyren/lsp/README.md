@@ -43,13 +43,14 @@ records and 64 levels of nesting. A snapshot holds at most 128 KiB of
 UTF-8 text. An edit batch exceeding that bound leaves the snapshot
 unchanged. These limits keep the parser and two edit buffers in 1 MiB.
 
-The two S0 filters use these source orders, joining files with newlines.
+Both S0 filters begin with `common.lr` and `response.lr`. Join files with
+newlines. They share UTF-16 coordinates, hover ranges and snapshot framing.
 
-* common.lr + json.lr + server.lr handles JSON-RPC, lifecycle, document
-  versions and incremental edits.
-* Join `common.lr`, the [checker sources][checker] and `render.lr` in that
-  order. This filter checks dependent snapshots and renders diagnostics,
-  formatting edits and hover results. The CLI invokes this image with a one-byte
+* Append `json.lr`, `tool_reply.lr` and `server.lr` for the router.
+  It handles JSON-RPC, lifecycle, document versions and incremental edits.
+  It also renders formatter replies and S0 hover from external tools.
+* Append the [checker sources][checker] and `render.lr` for diagnostics
+  and dependent hover. The CLI invokes this image with a one-byte
   prefix and raw source. A selects automatically, D forces dependent
   checking and T requests checked occurrences. S delegates to S0 before
   parsing. D reports success and carries TSV for T. A failed check
@@ -77,13 +78,16 @@ Both carry the zero-based cursor byte offset as a little-endian u32 followed
 by the JSON-encoded request ID. The router scans the current snapshot for
 each hover, so edits can change the grammar.
 
-The renderer receives the operation byte, the cursor word for hover, then
+For replies, the host sends operations 10–12 to the router and 6–9 and 13
+to the checker image. The router distinguishes reply operations from
+lifecycle states 0–2 by the first byte. Each filter receives the operation
+byte, the cursor word for hover, then
 packets for URI or ID and snapshot. Operation 13 ends there. The renderer
 derives dependent facts directly from that snapshot. All other operations
 append a tool output packet. Operations 6–8 also carry a lint packet.
 Operation 11 reports formatter failure.
 
 For operation 12 the host sends an empty facts packet on analysis failure.
-The renderer reads one TSV row at a time, with a 256 KiB limit per row
+The router reads one TSV row at a time, with a 256 KiB limit per row
 including LF, and checks the spelling against the source. Both hover paths
 return JSON bytes ready for framing.
