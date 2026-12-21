@@ -34,3 +34,71 @@ let live_bindings :=
     let bad := append_bytes (live, append_bytes (start, invalid));
     observe (dir, tool, bad, 1, "E11@114\n")
   )
+
+// Link the same accesses through both selectors. The clients exercise
+// getters, setters, both directions on one field and two operations.
+let project_client :=
+  | (dir tool client idl expected : bytes) -> (
+    let reach := append_bytes (dir, "reach");
+    let manifest := append_bytes (dir, "live.names");
+    let input := append_bytes (dir, "live.input");
+    let actual := append_bytes (dir, "live.lr");
+    let _ := run (dir, reach, append_bytes (dir, client), manifest, false, 0);
+    let _ := join (alloc 4096, input, manifest, "", fixture idl);
+    let _ := run (dir, tool, input, actual, false, 0);
+    identical (append_bytes (dir, expected), actual)
+  )
+
+let reject_manifest :=
+  | (dir tool : bytes) -> (
+    let idl := "\ninterface HTMLInputElement { readonly attribute DOMString value; };";
+    let getter_name := "dom_input_get_value\n";
+    let bad := append_bytes (getter_name, "dom_input_get_valuex\n");
+    let unknown := "IDL manifest line 2: unknown member\n";
+    let _ := observe (dir, tool, append_bytes (bad, idl), 1, unknown);
+    let owner := "IDL manifest line 1: unknown receiver\n";
+    let typo := append_bytes ("dom_inputs_get_value\n", idl);
+    let _ := observe (dir, tool, typo, 1, owner);
+    let setter_name := "dom_input_set_value\n";
+    let readonly := "IDL selection: HTMLInputElement.value: readonly attribute\n";
+    let _ := observe (dir, tool, append_bytes (setter_name, idl), 1, readonly);
+    let short := "IDL manifest line 2: expected empty line\n";
+    let _ := observe (dir, tool, getter_name, 1, short);
+    let long := "IDL manifest line 1: name too long\n";
+    let _ := observe (dir, tool, pad_spaces (alloc 64) 0, 1, long);
+    observe (dir, tool, idl, 0, "// lint: width=88\n")
+  )
+
+let double_names :=
+  | (names : bytes) (times : u32) : bytes -> match times with
+    | 0 -> names
+    | _ -> double_names (append_bytes (names, names)) (times - 1)
+
+let repeated_access :=
+  | (dir tool : bytes) -> (
+    let idl := "\ninterface HTMLInputElement { attribute DOMString value; };";
+    let getter_name := "dom_input_get_value\n";
+    let repeated := double_names getter_name 6;
+    let once := append_bytes (dir, "once.lr");
+    let input := append_bytes (dir, "live.input");
+    let _ := save (input, append_bytes (getter_name, idl));
+    let _ := run (dir, tool, input, once, false, 0);
+    let full := append_bytes (dir, "full-selection.lr");
+    let _ := save (input, append_bytes (repeated, idl));
+    let _ := run (dir, tool, input, full, false, 0);
+    let _ := identical (once, full);
+    let over := append_bytes (repeated, getter_name);
+    let reason := "IDL manifest line 65: too many names\n";
+    observe (dir, tool, append_bytes (over, idl), 1, reason)
+  )
+
+let project_live :=
+  | (dir compiler lower : bytes) : u32 -> (
+    let entry := implementation "idl_live.lr";
+    let tool := build_selector dir compiler lower entry "live";
+    let _ := project_client dir tool "search-unit.lr" "search.webidl" "search.lr";
+    let _ := project_client dir tool "lab-unit.lr" "lab.webidl" "lab.lr";
+    let _ := project_client dir tool "operation-unit.lr" "ui.webidl" "operations.lr";
+    let _ := reject_manifest dir tool;
+    repeated_access dir tool
+  )
