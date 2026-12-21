@@ -149,6 +149,7 @@ const UNITS: &[(&str, &str)] = &[
         ),
     ),
     ("library", LIBRARY),
+    ("interfaces", include_str!("interfaces.lr")),
     ("plan", include_str!("plan.lr")),
     ("lint", include_str!("../tooling/lint.lr")),
     ("layout", include_str!("../tooling/layout.lr")),

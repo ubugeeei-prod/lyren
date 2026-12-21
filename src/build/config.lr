@@ -210,6 +210,9 @@ let fields : (bytes, u32, u32) -> u32 =
         | 9 -> task_qualify (b, id, start)
         | _ -> qualify (b, id, start);
       let next = match t with
+        | 5 -> match id with
+          | 4 -> exports (b, expect (b, value, 91), 0, 0)
+          | _ -> parse_value (b, id, value)
         | 4 -> match id with
           | 6 -> settings (b, value)
           | _ -> parse_value (b, id, value)
@@ -289,6 +292,9 @@ let visit : (bytes, u32, u32, bool) -> u32 =
           let name = match emit with
             | true -> (let record = emit_row (b, row); load (b, row + 2))
             | false -> 0;
+          let api = match get (b, row) with
+            | 5 -> publish (b, row, name)
+            | _ -> 0;
           let deps = load (b, row + 16);
           match deps with
             | 0 -> 0
@@ -389,3 +395,76 @@ let read_config : bytes -> u32 =
     let validated = visit (b, 33000, end, false);
     end
   )
+
+// The public spelling is the key. One implementation may have several
+// public aliases. The scratch table is local to this export list.
+let unique_export : (bytes, u32, u32) -> u32 =
+  | (b, p, n) -> match n with
+    | 0 -> 0
+    | _ -> (
+      let previous = load (b, 100000 + ((n - 1) * 2));
+      match same (b, previous, p) with
+        | true -> error (6, p)
+        | false -> unique_export (b, p, n - 1)
+    )
+
+let export_row : (bytes, u32, u32, u32) -> u32 =
+  | (b, owner, public, local) -> (
+    let start = copy (bytes "export\t", 0, 7);
+    let library = name_out (b, owner);
+    let tab = write 9;
+    let label = name_out (b, public);
+    let sep = write 9;
+    let implementation = name_out (b, local);
+    write 10
+  )
+
+let exports : (bytes, u32, u32, u32) -> u32 =
+  | (b, p, owner, n) -> match get (b, p) with
+    | 93 -> skip (b, p + 1)
+    | _ -> (
+      let spelling = check (public_name (b, p), 5, p);
+      let after = next_name (b, p);
+      let local = match get (b, after) with
+        | 61 -> skip (b, after + 1)
+        | _ -> p;
+      let next = next_name (b, local);
+      let row = match owner with
+        | 0 -> (
+          let valid = check (n < 8192, 5, p);
+          let unique = unique_export (b, p, n);
+          save (b, 100000 + (n * 2), p)
+        )
+        | _ -> export_row (b, owner, p, local);
+      match get (b, next) with
+        | 93 -> skip (b, next + 1)
+        | _ -> exports (b, expect (b, next, 44), owner, n + 1)
+    )
+
+let publish : (bytes, u32, u32) -> u32 =
+  | (b, row, owner) -> match load (b, row + 4) with
+    | 0 -> 0
+    | _ -> (
+      let start = (load (b, row + 4)) + 1;
+      exports (b, skip (b, start), owner, 0)
+    )
+
+let public_name : (bytes, u32) -> bool =
+  | (b, p) -> match true with
+    | _ when is (b, p, bytes "_") -> false
+    | _ when is (b, p, bytes "let") -> false
+    | _ when is (b, p, bytes "match") -> false
+    | _ when is (b, p, bytes "when") -> false
+    | _ when is (b, p, bytes "with") -> false
+    | _ when is (b, p, bytes "bool") -> false
+    | _ when is (b, p, bytes "u32") -> false
+    | _ when is (b, p, bytes "bytes") -> false
+    | _ when is (b, p, bytes "true") -> false
+    | _ when is (b, p, bytes "false") -> false
+    | _ when is (b, p, bytes "get") -> false
+    | _ when is (b, p, bytes "put") -> false
+    | _ when is (b, p, bytes "read") -> false
+    | _ when is (b, p, bytes "write") -> false
+    | _ when is (b, p, bytes "alloc") -> false
+    | _ when is (b, p, bytes "size") -> false
+    | _ -> true

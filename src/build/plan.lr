@@ -89,6 +89,7 @@ let tag : (bytes, u32) -> u32 =
     | _ when matches (b, p, bytes "binary", 0) -> 6
     | _ when matches (b, p, bytes "suite", 0) -> 6
     | _ when matches (b, p, bytes "depends", 0) -> 7
+    | _ when matches (b, p, bytes "export", 0) -> 8
     | _ -> check (false, 1)
 
 let find : (bytes, u32, u32, u32, u32) -> u32 =
@@ -155,6 +156,7 @@ let index_rows : (bytes, u32, u32) -> u32 =
         | false -> value (b, i);
       let after = stop (b, last);
       let delimiter = match t with
+        | 8 -> stop (b, field (b, last))
         | 3 -> match get (b, after) with
           | 9 -> stop (b, field (b, last))
           | _ -> after
@@ -203,15 +205,20 @@ let link : (bytes, u32) -> u32 =
   | (b, i) -> match (get (b, i)) == 0 with
     | true -> 0
     | false -> (
-      let edge = match (kind (b, i)) == 7 with
-        | false -> 0
-        | true -> (
+      let edge = match kind (b, i) with
+        | 8 -> (
+          let api = locate (b, owner (b, i), field (b, i));
+          let valid = check ((kind (b, api)) == 5, 5);
+          store (b, 458754 + (i * 4), api)
+        )
+        | 7 -> (
           let source = locate (b, owner (b, i), field (b, i));
           let dest = resolve (b, value (b, i));
           let library = check ((kind (b, dest)) == 5, 5);
           let a = store (b, 458754 + (i * 4), source);
           store (b, 458756 + (i * 4), dest)
-        );
+        )
+        | _ -> 0;
       link (b, line (b, i))
     )
 
@@ -220,9 +227,17 @@ let dependencies : (bytes, u32, u32, u32) -> u32 =
     | true -> n
     | false -> (
       let at = 458754 + (i * 4);
+      let target = load (b, at + 2);
+      let visible = match (load (b, at)) == node with
+        | false -> 0
+        | true -> match (owner (b, target)) == (owner (b, node)) with
+          | true -> 0
+          | false -> put (b, 720980, 1);
       let count = match (load (b, at)) == node with
         | false -> n
-        | true -> visit (b, load (b, at + 2), n);
+        | true -> match target with
+          | 0 -> n
+          | _ -> visit (b, target, n);
       dependencies (b, line (b, i), node, count)
     )
 
@@ -255,6 +270,9 @@ let render : (bytes, u32, u32) -> u32 =
       let dir = output (b, value (b, owner (b, node)));
       let slash = write 47;
       let file = output (b, value (b, node));
+      let fields = match get (b, 720981) with
+        | 1 -> metadata (b, node)
+        | _ -> 0;
       let lf = write 10;
       render (b, i + 1, n)
     )
@@ -329,21 +347,18 @@ let main : u32 -> u32 =
         render (b, 0, visit_all (b, start, 0))
       )
       | false -> (
-        let root = resolve (b, 1);
+        let rich = (get (b, 1)) == 33;
+        let start_at = match rich with
+          | true -> 2
+          | false -> 1;
+        let root = resolve (b, start_at);
         let count = visit (b, root, 0);
         let header = match mode == 0 with
           | true -> 0
-          | false -> (
-            let binary = check ((kind (b, root)) == 6, 5);
-            let selector = match matches (b, root, bytes "suite", 0) with
-              | true -> suite_selector mode
-              | false -> write mode;
-            let index = load (b, 720990);
-            let flags = match index with
-              | 0 -> 0
-              | _ -> output (b, index);
-            write 10
-          );
+          | false -> emit_mode (b, mode, root, rich);
+        let marked = match rich with
+          | false -> 0
+          | true -> mark_api (b, root);
         render (b, 0, count)
       )
   )
@@ -352,4 +367,78 @@ let suite_selector : u32 -> u32 =
   | mode -> (
     let b0 = check (mode == 66, 6);
     write 84
+  )
+
+// Extended build requests start with !. The old bare-label protocol
+// still returns just paths. Graph row offsets identify nodes in one plan.
+let emit_mode : (bytes, u32, u32, bool) -> u32 =
+  | (b, mode, root, rich) -> match kind (b, root) with
+    | 5 -> (
+      let enabled = check (rich, 5);
+      let portable = check (mode == 66, 5);
+      let library = write 76;
+      write 10
+    )
+    | _ -> (
+      let selector = match matches (b, root, bytes "suite", 0) with
+        | true -> suite_selector mode
+        | false -> write mode;
+      let index = load (b, 720990);
+      let flags = match index with
+        | 0 -> 0
+        | _ -> output (b, index);
+      write 10
+    )
+
+let decimal : u32 -> u32 =
+  | n -> (
+    let hi = match n < 10 with
+      | true -> 0
+      | false -> decimal (n / 10);
+    write (48 + (n % 10))
+  )
+
+let api_fields : (bytes, u32, u32) -> u32 =
+  | (b, i, node) -> match get (b, i) with
+    | 0 -> 0
+    | _ -> (
+      let at = 458754 + (i * 4);
+      let field_out = match (load (b, at)) == node with
+        | false -> 0
+        | true -> (
+          let tab = write 9;
+          api_item (b, i, load (b, at + 2))
+        );
+      api_fields (b, line (b, i), node)
+    )
+
+let api_item : (bytes, u32, u32) -> u32 =
+  | (b, i, dest) -> match dest with
+    | 0 -> (
+      let p = value (b, i);
+      let public = output (b, p);
+      let mark = write 61;
+      output (b, field (b, p))
+    )
+    | _ -> (let mark = write 64; decimal dest)
+
+let metadata : (bytes, u32) -> u32 =
+  | (b, node) -> (
+    let sep = write 9;
+    let id = decimal node;
+    let tab = write 9;
+    let pkg = decimal (owner (b, node));
+    api_fields (b, line (b, 1), node)
+  )
+
+let mark_api : (bytes, u32) -> u32 =
+  | (b, root) -> match true with
+    | _ when (kind (b, root)) == 5 -> api_marker b
+    | _ when (get (b, 720980)) == 1 -> api_marker b
+    | _ -> 0
+
+let api_marker : bytes -> u32 =
+  | b -> (
+    let marked = put (b, 720981, 1);
+    write 0
   )
