@@ -36,11 +36,51 @@ let verify_adapter :=
     replay_command (tmp, dir, env, cat (runner, flags, path))
   )
 
+// Exercise the same filter that generates the published table. Even a
+// truncated last record must fail before publishing partial counts.
+let language_fixture :=
+  | (tmp : u32, tool : u32, cases : u32, id : bytes, expected : bytes) -> (
+    let choice := stage_file (tmp, "choice", literal id);
+    let input := stage_file (tmp, "tree", run (cases, choice));
+    let status := capture (tool, input);
+    let actual := stream 1;
+    let _ := log (stream 2);
+    match size expected with
+      | 0 -> (
+        let _ := ensure (status == 1, "Invalid inventory accepted.\n");
+        ensure ((length actual) == 0, "Partial language totals.\n")
+      )
+      | _ -> (
+        let _ := ensure (status == 0, "Inventory rejected.\n");
+        let path := join (literal "tests/compiler/languages", literal expected);
+        ensure (same (actual, file path), "Language totals changed.\n")
+      )
+  )
+
+let tracked_sources :=
+  | (tmp : u32) -> (
+    let c0 := corpus_c0 tmp;
+    let src := file (literal ".x/languages.lr");
+    let tests := file (literal "tests/compiler/languages/cases.lr");
+    let tool := seed_program (tmp, c0, "languages", src);
+    let cases := seed_program (tmp, c0, "inventories", tests);
+    let _ := language_fixture (tmp, tool, cases, "", "mixed.txt");
+    let _ := language_fixture (tmp, tool, cases, "1", "limit.txt");
+    let _ := language_fixture (tmp, tool, cases, "2", "");
+    let _ := language_fixture (tmp, tool, cases, "3", "");
+    let _ := language_fixture (tmp, tool, cases, "4", "");
+    let tree := stage_file (tmp, "tree", command "git\tls-tree\t-rlz\tHEAD");
+    let title := literal "## Tracked source by language\n\n";
+    let note := literal "\nSource bytes exclude the three external comparison files.\n";
+    record ("languages.md", cat (title, run (tool, tree), note))
+  )
+
 let verify :=
   | (tmp : u32) : u32 -> (
     let audit := audit_corpus (tmp, 0, 0);
     let _ := record ("audit.log", audit);
     let _ := literal_edges tmp;
+    let _ := tracked_sources tmp;
     let models := verify_models (tmp, 0);
     let _ := record ("models.log", models);
     let literals := verify_adapter (tmp, 0, 0);
