@@ -70,6 +70,8 @@ fn check_module(module: &[u8], count: usize, wasi: bool) {
                 assert_eq!(leb(&mut section), count);
                 assert!(section.is_empty());
             }
+            5 if wasi => assert_eq!(section, &[1, 1, 17, 32]),
+            5 => assert_eq!(section, &[1, 1, 17, 17]),
             7 if wasi => assert_eq!(section, b"\x02\x06_start\x00\x08\x06memory\x02\x00"),
             7 => assert_eq!(section, b"\x01\x03run\x00\x08"),
             9 => {
