@@ -1,0 +1,91 @@
+// lint: width=88
+// Preserve the diagnostic envelope consumed by render.lr. Native reject
+// writes Ecode@offset or Ccode@offset and LF before its byte trap.
+let diagnostic :=
+  | (prefix : bytes, h : u32) -> (
+    let n := chunk (length h, 4096);
+    let b := scratch 0;
+    let fd := data_fd 0;
+    let _ := position_fd (fd, h + 4);
+    let _ := read_all (fd, b, 16, n);
+    let count := match n with
+      | 0 -> 0
+      | _ when (get (b, 15 + n)) == 10 -> n - 1
+      | _ -> n;
+    let result := reserve ((size prefix) + count);
+    let _ := write_all (fd, prefix, 0, size prefix);
+    let _ := write_all (fd, b, 16, count);
+    result
+  )
+
+let check_snapshot :=
+  | (op : u32, label : bytes, snapshot : u32, tools : analyzers) -> (
+    let analyzers (check, config, _, _, _, prefix) := tools;
+    match op with
+      | 8 -> 0
+      | _ -> (
+        let path := match op with
+          | 6 -> check
+          | _ -> config;
+        let (ok, result) := analyze_source (path, label, snapshot);
+        match ok with
+          | true  -> 0
+          | false -> diagnostic (prefix, result)
+      )
+  )
+
+let diagnostics :=
+  | (op : u32, uri : u32, snapshot : u32, label : bytes, tools : analyzers) -> (
+    let analyzers (_, _, lint, _, _, _) := tools;
+    let error := check_snapshot (op, label, snapshot, tools);
+    let warnings := required (analyze_source (lint, label, snapshot));
+    let fd := io_result (host_memfd label);
+    let _ := send_byte (fd, op);
+    let _ := packet (fd, uri);
+    let _ := packet (fd, snapshot);
+    let _ := packet (fd, error);
+    let _ := packet (fd, warnings);
+    fd
+  )
+
+let clear_diagnostics :=
+  | (uri : u32, label : bytes) -> (
+    let fd := io_result (host_memfd label);
+    let _ := send_byte (fd, 9);
+    let _ := packet (fd, uri);
+    let _ := packet (fd, 0);
+    let _ := packet (fd, 0);
+    fd
+  )
+
+let formatting :=
+  | (id : u32, snapshot : u32, label : bytes, tools : analyzers) -> (
+    let analyzers (_, _, _, layout, _, prefix) := tools;
+    let (ok, text) := analyze_source (layout, label, snapshot);
+    let (op, result) := match ok with
+      | true  -> (10, text)
+      | false -> (11, diagnostic (prefix, text));
+    let fd := io_result (host_memfd label);
+    let _ := send_byte (fd, op);
+    let _ := packet (fd, id);
+    let _ := packet (fd, snapshot);
+    let _ := packet (fd, result);
+    fd
+  )
+
+let hover :=
+  | (data : u32, snapshot : u32, label : bytes, tools : analyzers) -> (
+    let analyzers (_, _, _, _, types, _) := tools;
+    let (checked, rows) := analyze_source (types, label, snapshot);
+    let facts := match checked with
+      | true  -> rows
+      | false -> 0;
+    let fd := io_result (host_memfd label);
+    let _ := send_byte (fd, 12);
+    let _ := transfer (data_fd 0, data + 4, fd, 0, 4);
+    let id := consume (data, 4);
+    let _ := packet (fd, id);
+    let _ := packet (fd, snapshot);
+    let _ := packet (fd, facts);
+    fd
+  )

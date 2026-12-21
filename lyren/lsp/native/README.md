@@ -1,0 +1,120 @@
+# Native Linux LSP host
+
+`lsp` is a standalone x86-64 process. It reads standard input and writes
+framed replies directly to standard output. Diagnostics about the transport
+go to standard error. Start it by absolute path with no arguments. The
+directory must be a trusted, private workspace tool directory. Only the seven
+fixed sibling executables below are needed at runtime.
+
+## Stage the tools
+
+The [native workspace builder](../../../.x/workspace.lr) stages the host
+and its seven filters. Each row goes through C0 and the native file filter
+lowerer. All paths in this table are relative to `lyren/`.
+
+| Executable | Concatenation order |
+| --- | --- |
+| `lsp_server` | `lsp/common.lr`, `lsp/json.lr`, `lsp/server.lr` |
+| `lsp_render` | `lsp/common.lr`, `compiler/dependent/syntax.lr`, `compiler/dependent/check.lr`, `lsp/render.lr` |
+| `check` | `bootstrap/c0/core/compiler.lr`, `compiler/check_entry.lr` |
+| `types` | `bootstrap/c0/core/compiler.lr`, `compiler/types.lr` |
+| `config` | `cli/manifest.lr`, `cli/config.lr`, `cli/config_entry.lr` |
+| `lint` | `tooling/lint.lr` |
+| `layout` | `tooling/layout.lr` |
+
+The host and [test client](../../../tests/compiler/lsp/) are independent
+process units. Both use `stage_process` to bind, link and install the
+executable with mode 0700. Each unit starts with the same four files.
+
+```text
+lyren/compiler/backends/native/process.lr
+lyren/compiler/backends/native/host_process.lr
+lyren/compiler/backends/native/report_process.lr
+lyren/cli/native/records.lr
+```
+
+Append the following files for `lsp`.
+
+```text
+lyren/lsp/native/framing.lr
+lyren/lsp/native/documents.lr
+lyren/lsp/native/filters.lr
+lyren/lsp/native/render.lr
+lyren/lsp/native/session.lr
+```
+
+For `lsp_tests`, append these files to a fresh copy of the four-file prefix.
+
+```text
+tests/compiler/lsp/client.lr
+tests/compiler/lsp/documents.lr
+tests/compiler/lsp/hover.lr
+tests/compiler/lsp/transport.lr
+tests/compiler/lsp/facts.lr
+tests/compiler/lsp/main.lr
+```
+
+Check that each binding table starts with `LRP4`. Older binders can produce
+`LRP2` and leave the scratch and anonymous-file calls as traps. Build the
+binder from `lyren/bootstrap/c0/core/compiler.lr` followed by
+`lyren/compiler/backends/native/process_entry.lr`. Build the process linker
+from `linux_x64.lr` followed by `linux_process.lr` in the same backend.
+Both build tools are ordinary native C0 programs. For each concatenated
+source, run `bind < unit.lr > unit.lrp` then `link < unit.lrp > executable`.
+Check both statuses before installing the executable.
+
+## Launch and test
+
+The CLI dispatches `lr lsp` to operation 16. The
+[workspace host](../../cli/native/workspace_host.lr) replaces the launcher
+process and preserves descriptors 0, 1 and 2. A successful exec never returns.
+
+Launch with a normalized absolute path. The host checks the spelling of
+`argv[0]`, including the leaf `lsp`, and rejects empty, dot and parent
+components. This relies on the launcher to choose a trusted directory.
+It cannot authenticate argv or resolve symlinks. URIs stay opaque.
+
+On Linux, set `dir` to the absolute staging directory without a trailing
+slash. Run `"$dir/lsp_tests" "$dir"` under the CI job's timeout. Success
+prints `Native LSP tests passed.` and exits zero. The client leaves stdin
+open while awaiting each reply, checks framing and EOF, and checks the
+child exit status. It also sends synthetic hover facts directly to the
+two filters to test UTF-16 locations and malformed rows. For a standalone
+smoke test, pipe the following bytes to the installed host.
+
+```
+printf 'Content-Length: 46\r\n\r\n{"jsonrpc":"2.0","id":1,"method":"initialize"}' | "$dir/lsp"
+```
+
+Expect one framed capabilities response and exit zero at EOF.
+
+For a small portable framing check, concatenate `framing.lr` with
+`tests/compiler/lsp/frame_probe.lr` and compile with C0 and the ordinary
+native lowerer. The probe prints one decimal size and LF per valid frame,
+`?` for malformed UTF-8 and exits 1 on malformed framing. Its byte-at-a-time
+input shares one instruction budget. Use the Linux process tests for the
+8 MiB boundary.
+
+## Resource and failure behavior
+
+The host reads through CRLF without reading into the next frame. It reuses
+a 256 KiB body window with six bytes of router prefix. A router child checks
+UTF-8 before exec. For larger bodies the parent drains the entire frame
+and forks a validator per window, retaining any partial scalar. Invalid
+UTF-8 takes precedence over the router's size error. A failed phase-one
+edit discards the whole batch.
+
+The [record store](../../cli/native/records.lr) holds packets in an anonymous
+file. The dense index retains two offsets per open document. Lookup compares
+URI bytes linearly. Closing swaps in the last entry. At a request boundary
+the host copies only live records when discarded data reaches the live size
+plus 1 MiB. The index holds 32,768 documents and the host stops above
+512 MiB of live records. Compaction temporarily needs both files.
+
+Child input and output use separate anonymous files. The host checks the
+wait status before publishing a reply. It discards output over 16 MiB after
+the child exits, so that limit does not bound transient child storage.
+Native traps share status 1. Ordinary checker rejections retain their
+located diagnostic, while a trap without diagnostic bytes has no specific
+reason. The native backend's fixed instruction budget still limits the
+lifetime of the parent process.

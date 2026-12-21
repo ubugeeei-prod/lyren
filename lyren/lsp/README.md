@@ -31,8 +31,8 @@ cross-file resolution, completion or rename. Frames are limited to 8 MiB
 and headers to 8 KiB. The individual Lyren tools have smaller source limits.
 The server publishes up to 200 lint findings per snapshot.
 
-Run the stdio and document tests from lyren/cli with
-`rustc --edition 2021 -O --test lr.rs -o /tmp/lr-tests && /tmp/lr-tests lsp::`.
+For the standalone Linux host, see the [native build and stdio tests](native/).
+It uses the workspace's prebuilt tools and starts directly on standard input.
 
 ## Bootstrap interface
 
@@ -41,7 +41,7 @@ records and 64 levels of nesting. A snapshot holds at most 128 KiB of
 UTF-8 text. An edit batch exceeding that bound leaves the snapshot
 unchanged. These limits keep the parser and two edit buffers in 1 MiB.
 
-The host compiles two S0 units, joining files with newlines.
+The two S0 filters use these source orders, joining files with newlines.
 
 * common.lr + json.lr + server.lr handles JSON-RPC, lifecycle, document
   versions and incremental edits.
