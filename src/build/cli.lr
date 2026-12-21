@@ -127,8 +127,8 @@ let scaffold : (u32, u32) -> u32 =
 
 let help : u32 -> u32 =
   | _ -> match ai 0 with
-    | true -> out (literal (bytes "{\"lr\":[\"new\",\"init\",\"check\",\"lint\",\"fmt\",\"build\",\"test\",\"run\",\"tasks\",\"exec\",\"lsp\"]}\n"))
-    | false -> out (literal (bytes "Lyren   /   lr [--ai] <command>\n\nStart\n  new NAME        Create a project in a new directory\n  init [NAME]     Add a project here without replacing files\n\nDevelop\n  check FILE      Check a source or .config.lr\n  fmt FILE        Print formatted source\n  lint [FILES]    Show style warnings with line and column\n  test FILE       Run an env.test suite\n  exec FILE       Run Lyren with standard input\n  lsp             Serve editor requests over stdio\n\nWorkspace\n  tasks           List declared tasks\n  run NAME        Run dependencies first. Use --dry-run to inspect\n  build LABEL     Build //package:target with --profile NAME\n\nTry   lr run check --dry-run\n"))
+    | true -> out (literal (bytes "{\"lr\":[\"new\",\"init\",\"check\",\"lint\",\"fmt\",\"build\",\"test\",\"run\",\"tasks\",\"pkg\",\"exec\",\"lsp\"]}\n"))
+    | false -> out (literal (bytes "Lyren   /   lr [--ai] <command>\n\nStart\n  new NAME        Create a project in a new directory\n  init [NAME]     Add a project here without replacing files\n\nDevelop\n  check FILE      Check a source or .config.lr\n  fmt FILE        Print formatted source\n  lint [FILES]    Show style warnings with line and column\n  test FILE       Run an env.test suite\n  exec FILE       Run Lyren with standard input\n  lsp             Serve editor requests over stdio\n\nWorkspace\n  pkg ACTION      List, lock or verify local packages (list, lock, verify)\n  --frozen        Require lyren.lock on build, run, test or pkg\n  tasks           List declared tasks\n  run NAME        Run dependencies first. Use --dry-run to inspect\n  build LABEL     Build //package:target with --profile NAME\n\nTry   lr run check --dry-run\n"))
 
 let check_source : u32 -> u32 =
   | path -> match is (basename path, bytes ".config.lr") with
@@ -136,11 +136,35 @@ let check_source : u32 -> u32 =
     | false -> execute (bytes "check", file path)
 
 let workspace : (u32, u32, u32) -> u32 =
-  | (cmd, target, flag) -> (
+  | (cmd, target, first) -> (
     let dir = root (cwd 0);
     let source = file (config_path dir);
     let graph = graph_for (dir, source);
+    let leading = is (first, bytes "--frozen");
+    let offset = match leading with
+      | true -> 4
+      | false -> 3;
+    let flag = option offset;
+    let tail = match true with
+      | _ when is (flag, bytes "--profile") -> offset + 2
+      | _ when flag == 0 -> offset
+      | _ -> offset + 1;
+    let trailing = is (option tail, bytes "--frozen");
+    let end = match trailing with
+      | true -> tail + 1
+      | false -> tail;
+    let complete = ensure ((option end) == 0, bytes "Unexpected workspace option.\n");
+    let frozen = match leading with
+      | true -> true
+      | false -> trailing;
+    let verified = match frozen with
+      | true -> verify_packages (dir, graph)
+      | false -> 0;
     match true with
+      | _ when is (cmd, bytes "pkg") -> (
+        let valid = ensure (flag == 0, bytes "Expected only --frozen after pkg action.\n");
+        packages (dir, graph, target, frozen)
+      )
       | _ when is (cmd, bytes "tasks") -> out (execute (bytes "tasks", append (lf 0, source)))
       | _ when is (cmd, bytes "run") -> (
         let dry = is (flag, bytes "--dry-run");
@@ -152,18 +176,23 @@ let workspace : (u32, u32, u32) -> u32 =
       | _ when is (cmd, bytes "build") -> (
         let mode = match flag with
           | 0 -> literal (bytes "dev")
-          | _ -> profile_arg flag;
+          | _ -> profile_arg (flag, offset + 1);
         build (dir, graph, target, mode)
       )
-      | _ when is (cmd, bytes "test") -> test (dir, graph, target)
+      | _ when is (cmd, bytes "test") -> (
+        let valid = ensure (flag == 0, bytes "Expected only --frozen after test target.\n");
+        match label target with
+          | true -> test (dir, graph, target)
+          | false -> suite target
+      )
       | _ when is (cmd, bytes "lint") -> lint_graph (buffer graph, graph, 0, dir, 0, 0)
       | _ -> fail (bytes "Unknown command. Try lr --help.\n")
   )
 
-let profile_arg : u32 -> u32 =
-  | flag -> (
+let profile_arg : (u32, u32) -> u32 =
+  | (flag, index) -> (
     let valid = ensure (is (flag, bytes "--profile"), bytes "Expected --profile NAME.\n");
-    name (option 4)
+    name (option index)
   )
 
 let main : u32 -> u32 =
@@ -186,9 +215,11 @@ let main : u32 -> u32 =
         let program = execute (bytes "c0", file path);
         out (eval (program, host (18, 0, 0, 0)))
       )
-      | _ when is (cmd, bytes "test") -> match label path with
-        | false -> suite path
-        | true -> workspace (cmd, path, option 3)
+      | _ when is (cmd, bytes "test") -> match option 3 with
+        | 0 -> match label path with
+          | false -> suite path
+          | true -> workspace (cmd, path, 0)
+        | _ -> workspace (cmd, path, option 3)
       | _ when is (cmd, bytes "lint") -> match path with
         | 0 -> workspace (cmd, path, 0)
         | _ -> lint_args (2, 0)
