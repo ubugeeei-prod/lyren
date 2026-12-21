@@ -9,9 +9,9 @@ See the [English specification](../spec/README.md) and [decision queue](../spec/
 ## Native distribution
 
 The default native toolchain and standalone executables, starting with the
-Rust bootstrap seed, must be statically linked and free of libc, CRT startup
+MLIR bootstrap seed, must be statically linked and free of libc, CRT startup
 objects, external libraries and a required language runtime. Static libc
-also violates this contract. The Rust seed must use no_std, without an
+also violates this contract. The Rust reference must use no_std, without an
 allocator or third-party crates. A kernel ABI is still required on hosted
 targets. Explicit application FFI is a separate opt-in boundary.
 
