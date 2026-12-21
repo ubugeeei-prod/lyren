@@ -234,7 +234,8 @@ describes the draft design. It includes experimental entries and
 unsafe operations. It does not describe installed packages.
 
 Concatenate `lyren/lsp/common.lr`, `lyren/lsp/json.lr`, `data.lr`,
-`directory/input.lr` and `directory/render.lr`. Apply the document source filter,
+`docs/examples/imports/paths.lr`, `directory/input.lr` and
+`directory/render.lr`. Apply the document source filter,
 compile and link natively. Pass `docs/book/language-design.html` on stdin
 and save stdout as `directory.html` only on success.
 
@@ -306,6 +307,26 @@ extra wrap when only the leading `let ` pushes a group over the limit.
 It never breaks a name. The tree and output each have a 65,536-byte
 buffer. A member cannot also be a namespace. On failure the renderer
 discards the unfinished statement.
+
+### Update the picker
+
+Start with `lyren/std/doc/buffer.lr`. Append these files in order from
+`docs/examples/imports/`.
+
+1. `paths.lr` and `names.lr` define the key grammar and name allocation.
+2. `tree.lr` and `layout.lr` render the nested statement.
+3. `state.lr` and `view.lr` apply an edit and return both forms.
+
+`update_imports` takes the previous comma-separated keys, the desired
+root and a single edit. Start with an empty string. Use `select_key`
+or `remove_key` for a checkbox, and `keep_choices` to change just the
+root. Save the returned order for the next event. Repeated checks
+preserve the order. Removing and reselecting moves a key to the end.
+
+Only the page generator checks membership in the original directory.
+The model checks key syntax, uniqueness and the 688-entry bound.
+It treats the generated statements as display text and never executes
+them. Discard the whole update on failure.
 
 ## Mini examples
 

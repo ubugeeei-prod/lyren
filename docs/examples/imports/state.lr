@@ -1,0 +1,91 @@
+// lint: width=88
+// The generated page supplies the keys. Store only their selection
+// order, never an alias or a rendered statement. A change of root
+// leaves the order intact. Removing and reselecting moves a key last.
+let import_edit := (
+  | keep_choices
+  | select_key bytes
+  | remove_key bytes
+)
+
+let selection_limit := 688
+
+// 688 paths of 63 bytes each with one comma between adjacent keys.
+let order_limit := 44031
+
+let check_key :=
+  | (key : bytes) -> match true with
+    | _ when 63 < (size key) -> write 256
+    | _ when directory_key key 0 (size key) -> 0
+    | _ -> write 256
+
+let key_end :=
+  | (order : bytes) (i : u32) : u32 -> match true with
+    | _ when i == (size order) -> i
+    | _ when (get (order, i)) == 44 -> i
+    | _ -> key_end order (i + 1)
+
+// Check the original spelling even for a key being removed. A duplicate
+// must not become valid just because the user unchecked one occurrence.
+let read_order :=
+  | (order seen : bytes) (start count : u32) (pending : choices)
+    : (choices, u32) -> (
+    let end := key_end order start;
+    let n := end - start;
+    let _ := match true with
+      | _ when count == selection_limit -> write 256
+      | _ when 63 < n -> write 256
+      | _ -> 0;
+    let key := copy_range order start end;
+    let _ := check_key key;
+    let slot := name_hash key 0 n 0;
+    let _ := match reserve_name seen key n slot 1024 with
+      | true  -> 0
+      | false -> write 256;
+    let next := chosen (key, pending);
+    match end == (size order) with
+      | true  -> (next, count + 1)
+      | false -> read_order order seen (end + 1) (count + 1) next
+  )
+
+let in_order :=
+  | (pending ordered : choices) (removed : bytes) : choices ->
+    match pending with
+      | no_choices -> ordered
+      | chosen (key, rest) -> (
+        let drop := match (size key) == (size removed) with
+          | true  -> same_segment key removed 0 0 (size key)
+          | false -> false;
+        let next := match drop with
+          | true  -> ordered
+          | false -> chosen (key, ordered);
+        in_order rest next removed
+      )
+
+let update_choices :=
+  | (order : bytes) (edit : import_edit) -> (
+    let import_names (seen, _) := empty_names 0;
+    let (pending, count) := match size order with
+      | 0 -> (no_choices, 0)
+      | _ -> read_order order seen 0 0 no_choices;
+    match edit with
+      | keep_choices -> in_order pending no_choices ""
+      | remove_key key -> (
+        let _ := check_key key;
+        in_order pending no_choices key
+      )
+      | select_key key -> (
+        let _ := check_key key;
+        let n := size key;
+        let slot := name_hash key 0 n 0;
+        let last := match reserve_name seen key n slot 1024 with
+          | false -> no_choices
+          | true  -> (
+            let _ := match count == selection_limit with
+              | true  -> write 256
+              | false -> 0;
+            chosen (key, no_choices)
+          );
+        in_order pending last ""
+      )
+  )
