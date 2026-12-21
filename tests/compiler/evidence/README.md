@@ -81,6 +81,7 @@ occurrences and every run must restore the original arena cursor.
 | 22 | Wrong input after specializing the domain to u32 | 1, E38@4 and LF |
 | 23 | Level argument refers to an enclosing binder | 0, K |
 | 24 | Invalid input in a later unused declaration | 1, E38@18 and LF |
+| 25 | Recheck 6,000 calls with a constant u32 result type | 0, K |
 
 The rechecker reconstructs types from binder identities and domains. It
 shares the arena representation, natural numbers, substitution and
