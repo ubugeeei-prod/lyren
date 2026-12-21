@@ -13,8 +13,8 @@ The latter are `diagnostics.lr`, `cache.lr`, `contracts.lr`, `filter_io.lr`
 and `workspace.lr` under `lyren/cli/tests/`. Bind and link that unit.
 Keep the usual workspace filters, including pins, config, tasks, help,
 diagnostics, plan and C0. The filter test also requires the `wasm` sibling
-and its B0 image built from `lyren/compiler/backends/wasm/lower.lr`
-followed by `wasm1.lr`.
+and its `wasm.id` file. The builder compiles
+`lyren/compiler/backends/wasm/lower.lr` followed by `wasm1.lr`.
 
 The [workspace runner](../../../lyren/cli/tests/workspace.lr) calls
 `tool_tests (work, tools)` after staging the package. Use a fresh private

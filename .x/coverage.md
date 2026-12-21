@@ -49,6 +49,13 @@ The report also shows the full staging directory size, with a breakdown in
 test and WASI suites with this same package. A separate compatibility build
 retains the distributed executable and archive size limits and Rust unit tests.
 
+The builder feeds each B0 tool image directly to the lowerer through an
+anonymous file. It runs GNU `sha256sum` on the resulting executable and saves
+the 64 hexadecimal bytes in a sibling `.id` file. The workspace driver reads
+those identities once per tool per invocation for its cache keys. Keep the
+trusted package together and rebuild it after changing any filter. The
+identities are cache inputs and provide no runtime integrity check.
+
 From the workspace root, run `/tmp/probes verify "$work"` for fixture and model
 checks. For the adapter report, pass a private temporary directory to
 `/tmp/probes corpus "$work"` on Linux x86-64. The driver uses the fixed

@@ -4,9 +4,8 @@
 let under : (u32, bytes) -> u32 =
   | (dir, leaf) -> join (dir, literal leaf)
 
-let must_run : (u32, u32, u32) -> u32 =
-  | (argv, input, dir) -> (
-    let code = capture_in (argv, input, dir);
+let checked_output :=
+  | (argv : u32, code : u32) -> (
     let err = stream 2;
     let data = stream 1;
     match code with
@@ -22,27 +21,41 @@ let must_run : (u32, u32, u32) -> u32 =
       )
   )
 
+let must_run :=
+  | (argv : u32, input : u32, dir : u32) ->
+    checked_output (argv, capture_in (argv, input, dir))
+
+// Keep intermediate sources and images out of the installed directory.
+// capture_fd closes the parent copy as soon as the child has its input.
+let run_filter :=
+  | (exe : u32, input : u32) -> (
+    let fd := io_result (host_memfd "input\x00");
+    let _ := emit_data (fd, input);
+    let _ := position_fd (fd, 0);
+    checked_output (exe, capture_fd (exe, fd, 0))
+  )
+
 let system_call : (bytes, u32) -> u32 =
   | (prefix, path) -> must_run (append (literal prefix, path), 0, 0)
 
 let seed_file : u32 -> u32 =
   | _ -> literal "lyren/bootstrap/b0/mlir/linux0.static"
 
-let install_image : (u32, bytes, u32, u32) -> u32 =
-  | (dir, id, image, lower) -> (
-    let path = under (dir, id);
-    let ir = append (path, literal ".b0");
-    let _ = save (ir, image);
-    let elf = must_run (lower, ir, 0);
-    save_mode (path, elf, 448)
+// Cache identity covers the actual executable, including lowering changes.
+// Hash stdin so the installation path never enters a cache key.
+let install_image :=
+  | (dir : u32, id : bytes, image : u32, lower : u32) -> (
+    let path := under (dir, id);
+    let elf := run_filter (lower, image);
+    let _ := save_mode (path, elf, 448);
+    let row := must_run (literal "/usr/bin/sha256sum", path, 0);
+    let _ := ensure ((length row) == 68, "Invalid tool identity.\n");
+    save (append (path, literal ".id"), slice (row, 0, 64))
   )
 
-let compile_sources : (u32, u32) -> u32 =
-  | (dir, paths) -> (
-    let unit = under (dir, "unit.lr");
-    let _ = save (unit, system_call ("cat\t", paths));
-    must_run (under (dir, "c0"), unit, 0)
-  )
+let compile_sources :=
+  | (dir : u32, paths : u32) ->
+    run_filter (under (dir, "c0"), system_call ("cat\t", paths))
 
 let assemble : (u32, bytes, u32) -> u32 =
   | (dir, id, paths) -> (
