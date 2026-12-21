@@ -450,10 +450,15 @@ fn layout_keeps_top_level_spacing_and_vertical_constructors() {
     ] {
         let input = format!("let t := // sum\n( // cases\n  | a | b)\n{double}\n{main}\n");
         let expected =
-            format!("let t := // sum\n( // cases\n  | a\n  | b\n)\n\n{double}\n\n{main}\n");
+            format!("let t := // sum\n( // cases\n  | a\n  | b\n)\n\n{double}\n\n{main}\n")
+                .replace(":= |", ":=\n  |");
         assert_eq!(apply(input.as_bytes()), expected.as_bytes());
         assert_eq!(apply(expected.as_bytes()), expected.as_bytes());
     }
+    let flat = "let pick := | (ok : bool, x : u32) : u32 -> match ok with | true -> x | false -> 0";
+    let vertical = "let pick :=\n  | (ok : bool, x : u32) : u32 -> match ok with\n    | true -> x\n    | false -> 0";
+    assert_eq!(apply(flat.as_bytes()), vertical.as_bytes());
+    assert_eq!(apply(vertical.as_bytes()), vertical.as_bytes());
     let large = format!("let t := (| a | b)\n{}", " ".repeat(65536));
     assert_eq!(apply(large.as_bytes()), large.as_bytes());
     for malformed in [
@@ -1125,3 +1130,5 @@ fn clause_result_contracts_are_checked_without_casts() {
         rejected(format!("let f := | {clause}\n{fragment}").as_bytes(), code);
     }
 }
+
+mod curry;
