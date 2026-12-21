@@ -3,11 +3,37 @@
 // Each node has two little-endian offsets (next sibling, first child),
 // two byte counts (segment, alias), then those spellings. An alias is
 // stored only for a renamed leaf. Offset zero means no node.
-let import_tree := new (bytes, u32)
 
-// The first two bytes hold the link to the root.
+// The index is private to insertion. Each node has three offsets for
+// its parent, the previous node in its bucket and its last child.
+// Node records occupy at least seven bytes, so dividing their offsets
+// by seven gives distinct slots. Reserve one more for the virtual root.
+let child_index := new (bytes, bytes)
+
+let record_at :=
+  | (0 : u32)    -> 0
+  | (node : u32) -> 6 * (1 + (node / 7))
+
+let import_tree := new (bytes, child_index, u32)
+
+let sized_tree :=
+  | (capacity : u32) -> (
+    let _ := match 65536 < capacity with
+      | true  -> write 256
+      | false -> 0;
+    let records := alloc ((record_at capacity) + 6);
+    let index := child_index (alloc 2048, records);
+    import_tree (alloc capacity, index, 2)
+  )
+
 let empty_tree :=
-  | (_ : u32) -> import_tree (alloc 65536, 2)
+  | (_ : u32) -> sized_tree 65536
+
+let set_offset :=
+  | (buf : bytes) (slot value : u32) -> (
+    let _ := put (buf, slot, value % 256);
+    put (buf, slot + 1, value / 256)
+  )
 
 let node_at :=
   | (tree : bytes) (slot : u32) ->
@@ -28,20 +54,48 @@ let segment_end :=
     | _ when (get (path, i)) == 46 -> i
     | _ -> segment_end path (i + 1)
 
-// Return the incoming link to a match, or the empty link at the end.
-let child_link :=
-  | (tree path : bytes) (slot start n : u32) : u32 -> (
-    let node := node_at tree slot;
+let same_child :=
+  | (tree path : bytes) (node start n : u32) -> match (segment_size tree node) == n with
+    | true  -> same_segment tree path (node + 6) start n
+    | false -> false
+
+// Hashes narrow the search. Only a matching parent and exact segment
+// identify a child. A collision never changes sibling order.
+let find_child :=
+  | (tree records path : bytes) (node parent start n : u32) : u32 ->
     match node with
-      | 0 -> slot
+      | 0 -> 0
       | _ -> (
-        let hit := match (segment_size tree node) == n with
-          | true  -> same_segment tree path (node + 6) start n
+        let at := record_at node;
+        let hit := match (node_at records at) == parent with
+          | true  -> same_child tree path node start n
           | false -> false;
         match hit with
-          | true  -> slot
-          | false -> child_link tree path node start n
+          | true  -> node
+          | false -> (
+            let next := node_at records (at + 2);
+            find_child tree records path next parent start n
+          )
       )
+
+// The first child uses the parent's link. Each later child uses the
+// previous sibling's link. The virtual root has its own link at zero.
+let link_child :=
+  | (tree : bytes) (child_index (buckets, records) : child_index)
+    (parent slot node : u32) -> (
+    let tail := (record_at parent) + 4;
+    let previous := node_at records tail;
+    let link := match previous with
+      | 0 -> match parent with
+        | 0 -> 0
+        | _ -> parent + 2
+      | _ -> previous;
+    let at := record_at node;
+    let _ := set_offset records at parent;
+    let _ := set_offset records (at + 2) (node_at buckets slot);
+    let _ := set_offset buckets slot node;
+    let _ := set_offset records tail node;
+    set_offset tree link node
   )
 
 let renamed_bytes :=
@@ -54,44 +108,44 @@ let renamed_bytes :=
     | _ -> size name
 
 let append_node :=
-  | (tree path name : bytes) (slot node start end : u32) -> (
+  | (tree path name : bytes) (node start end : u32) -> (
     let renamed := renamed_bytes path name start end;
     let _ := put (tree, node + 4, end - start);
     let _ := put (tree, node + 5, renamed);
     let at := add_range tree (node + 6) path start end;
-    let next := add_range tree at name 0 renamed;
-    // Publish the link only after the entire record fits.
-    let _ := put (tree, slot, node % 256);
-    let _ := put (tree, slot + 1, node / 256);
-    next
+    add_range tree at name 0 renamed
   )
 
 // A terminal entry cannot be a namespace. Reject both directions of
 // a prefix conflict as well as inserting the same full path twice.
 let insert_path :=
-  | (tree path name : bytes) (head free start : u32) : u32 -> (
+  | (tree : bytes) (index : child_index) (path name : bytes)
+    (parent free start : u32) : u32 -> (
     let end := segment_end path start;
     let _ := match end == start with
       | true  -> write 256
       | false -> 0;
-    let slot := child_link tree path head start (end - start);
-    let found := node_at tree slot;
+    let child_index (buckets, records) := index;
+    let slot := 2 * (name_hash path start end parent);
+    let first := node_at buckets slot;
+    let found := find_child tree records path first parent start (end - start);
     match found with
       | 0 -> (
-        let next := append_node tree path name slot free start end;
+        let next := append_node tree path name free start end;
+        let _ := link_child tree index parent slot free;
         match end == (size path) with
           | true  -> next
-          | false -> insert_path tree path name (free + 2) next (end + 1)
+          | false -> insert_path tree index path name free next (end + 1)
       )
       | _ when end == (size path) -> write 256
       | _ -> match first_child tree found with
         | 0 -> write 256
-        | _ -> insert_path tree path name (found + 2) free (end + 1)
+        | _ -> insert_path tree index path name found free (end + 1)
   )
 
 let insert_binding :=
-  | (import_tree (tree, free) : import_tree)
+  | (import_tree (tree, index, free) : import_tree)
     (import_binding (name, path) : import_binding) -> (
-    let next := insert_path tree path name 0 free 0;
-    import_tree (tree, next)
+    let next := insert_path tree index path name 0 free 0;
+    import_tree (tree, index, next)
   )
