@@ -13,8 +13,10 @@ An invalid Lyren program remains editable.
 Hover shows both signatures at an overload declaration and the selected
 signature at each use.
 The server lints each snapshot. It checks a file named `.config.lr` as
-a manifest. Ordinary source uses the [same grammar selection as the CLI](../compiler/dependent/#selecting-a-grammar).
-Standalone S0 env.test files are linted only. No task, test, or user program is executed.
+a manifest. Ordinary source uses the
+[same grammar selection as the CLI](../compiler/dependent/#selecting-a-grammar).
+Standalone S0 env.test files are linted only. The server never executes
+tasks, tests or user programs.
 Whole-document formatting returns edits without writing files.
 
 `textDocument/hover` runs the [type query](../../lyren/compiler/) on the latest
@@ -67,18 +69,21 @@ the lifecycle state and carry a response. Operations 3 and 4 exit after
 or before shutdown. Operations 6–8 carry new snapshots and select the S0
 checker, config checker or snapshot processing in Lyren. Operation 8
 covers standalone suites and dependent source. The renderer distinguishes
-these using the shared scanner after reading the original bytes. Operation 9 drops the snapshot.
+these using the shared scanner after reading the original bytes.
+Operation 9 drops the snapshot.
 Operation 10 requests formatting and carries a JSON-encoded request ID.
-Operation 12 requests type facts and carries the zero-based cursor byte
-offset as a little-endian u32 followed by the JSON-encoded request ID.
+Operations 12 and 13 request hover for S0 and dependent source respectively.
+Both carry the zero-based cursor byte offset as a little-endian u32 followed
+by the JSON-encoded request ID. The router scans the current snapshot for
+each hover, so edits can change the grammar.
 
-The renderer receives the operation byte and packets for URI or ID,
-snapshot and tool output. Operations 6–8 also carry a lint packet.
-Operation 11 reports formatter failure. For operation 12 the cursor word
-precedes the packets. The host sends an empty facts packet on analysis
-failure. The existing host prepares S0 facts on every operation 12.
-For dependent source the renderer ignores that packet regardless of
-success and computes facts from the current snapshot alone. For S0
-the renderer reads one TSV row at a time, with a 256 KiB limit
-per row including LF, and checks the spelling against the source. It
-returns JSON bytes ready for framing.
+The renderer receives the operation byte, the cursor word for hover, then
+packets for URI or ID and snapshot. Operation 13 ends there. The renderer
+derives dependent facts directly from that snapshot. All other operations
+append a tool output packet. Operations 6–8 also carry a lint packet.
+Operation 11 reports formatter failure.
+
+For operation 12 the host sends an empty facts packet on analysis failure.
+The renderer reads one TSV row at a time, with a 256 KiB limit per row
+including LF, and checks the spelling against the source. Both hover paths
+return JSON bytes ready for framing.
