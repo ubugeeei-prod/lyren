@@ -841,3 +841,5 @@ let right : u32 -> u32 = | x -> write (shared (shared x))";
         assert!(diag.starts_with(b"E26@"));
     }
 }
+
+mod suite;
