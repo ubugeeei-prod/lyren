@@ -1,7 +1,8 @@
 # Darwin ARM64 object generation
 
-[darwin_arm64.lr](darwin_arm64.lr) is a standalone [S0 revision 6](../../../../spec/s0/)
-program. Its stdin is one raw [B0 v1 image](../../../bootstrap/b0/). Its stdout is a
+Build `//compiler:darwin_arm64` from the [Mach-O writer](darwin_macho.lr)
+followed by the [instruction emitter](darwin_arm64.lr). The program reads
+one raw [B0 v1 image](../../../bootstrap/b0/) from stdin and writes a
 little-endian arm64 Mach-O relocatable object defining `_main`. Check the
 exit status before linking. Malformed input traps before the first output
 byte, including bad records after Halt.
@@ -19,7 +20,8 @@ Set `tools` to their absolute directory. Proceed only after each command succeed
 ```
 work=$(mktemp -d /private/tmp/lyren-arm64.XXXXXXXX)
 sdk=$(xcrun --sdk macosx --show-sdk-path)
-"$tools/compiler" < darwin_arm64.lr > "$work/lower.b0"
+cat darwin_macho.lr darwin_arm64.lr > "$work/lower.lr"
+"$tools/compiler" < "$work/lower.lr" > "$work/lower.b0"
 "$tools/lower" < "$work/lower.b0" > "$work/lower.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
   -syslibroot "$sdk" -lSystem -o "$work/lower" "$work/lower.o"
@@ -55,7 +57,9 @@ dispatch loop. The backend needs no external code generator.
   the first MiB. Arithmetic wraps at 32 bits. Division, remainder and
   less-than use unsigned operands.
 * Every B0 instruction spends one of 5,000,000,000 fuel units, including Halt.
-  The budget is fixed like the Linux backend. Blocking I/O has no timeout.
+  SUBS leaves carry set when the charge succeeds. CCMP checks the stack
+  or sets flags that force a trap on insufficient fuel. Halt and Jump
+  only test carry. Blocking I/O has no timeout.
 * Read and Write use single-byte file descriptor operations. EOF pushes
   0xffffffff. SIGPIPE is ignored so a broken pipe takes the I/O trap.
 * Halt returns 0. Traps return 1 without a diagnostic. Earlier writes
@@ -77,6 +81,27 @@ reloads memory bytes 0 and 1 because the previous store can change either
 one. The final store checks its input fits in a byte. Loads wrap the base
 addition at 32 bits and check the last byte at 64 bits before a single
 unaligned word read.
+
+### Calls to complete slot helpers
+
+For a small Const and a backward Call, layout can inspect the blocks
+already selected at the target. A word load followed by Return costs
+33 records including the caller's two. A store costs 63 and must start
+with Const **1**, Swap, Store, followed by all four byte stores and Return.
+The offset must fit in 16 bits for a load and 8 bits for a store.
+Other calls keep their ordinary B0 return addresses.
+
+Each eligible site emits MOVZ into w9 and BL to a shared leaf routine.
+The leaf checks fuel, one free return slot and four free operand slots.
+The store also requires its input word. Neither routine calls out, so LR
+holds the continuation without touching the B0 return stack. A final
+call still returns to the fallthrough trap. Only used routines appear
+after that trap, once per image.
+
+The store publishes the offset at byte 1 before computing the address.
+At addresses 0 and 1 it writes one byte at a time and reloads both base
+bytes between writes. Elsewhere it writes one unaligned little-endian
+word. Even the largest permitted load ends below 1 MiB.
 
 ## Focused checks
 
@@ -100,6 +125,9 @@ path and echo just the first. Empty input traps when Store receives EOF.
 
 | Selector | Expected result |
 | --- | --- |
+| 1, 2 | Exit 1 on Dup with an empty or full stack |
+| 3, 4 | Exit 1 on Add with one input or Const and Call with no free operand |
+| 5 | Reject internal opcode 26 after Halt |
 | B | Exit 0 after long forward and backward branches across 65,536 records |
 | C, D | Exit 0 at exactly 4,096 calls or 4,096 operands |
 | E | Exit 1 on Read with a full stack |
@@ -125,7 +153,7 @@ wc -c < "$work/bad.o"
 
 For a bootstrap check, lower and link `../../../bootstrap/c0/core/compiler.b0` as above.
 Feed `../../examples/example.lr` to the resulting compiler, lower and link its
-B0 output and expect `41 0a`. Then compile `darwin_arm64.lr` with that same
+B0 output and expect `41 0a`. Then compile `"$work/lower.lr"` with that same
 compiler. Lower its B0 with `"$work/lower"`, link the object and
 run the resulting backend on the same B0. Compare the two objects with
 `cmp`. They should be byte-identical.
@@ -146,42 +174,57 @@ stdout and exit status separately.
 | N | X | 0 | Frame multiplier 65792 differs from 256 in the high half |
 | F | X | 1 | Return from a final Const and Call |
 | P | empty | 1 | Last-byte calculation at 0xffffffff |
-| X | X | 0 | Exactly five billion records including Halt |
-| Y | X | 1 | Fuel runs out before Halt |
-| Z | empty | 1 | Fuel runs out before Write |
+| U, X | X | 0 | Exactly five billion records including Halt |
+| V, Y | X | 1 | Fuel runs out before Halt |
+| W, Z | empty | 1 | Fuel runs out before Write |
+
+U through W call backward into the slot helpers. X through Z call
+forward. The backward cases trade one Dup for the initial Jump.
 
 Use [slot_cases.lr](slot_cases.lr) the same way with **binary** selectors
 0 through 16. Modes 0, 1, 4, 5, 8, 9, 10, 14 and 15 produce `58 01` and
 exit 0. The rest produce `58` and exit 1. These include frame and offset
 aliasing, stack peaks, wrapping addition and a Call into the load.
 
-For a comparison, build each emitter as a native program as above.
-Run both on the same `compiler.b0`. Build the checker image by
-compiling the core sources concatenated with `check_entry.lr`. Lower that
-image and the X fixture with each emitter. Link all objects as above.
-Time only the linked programs with `/usr/bin/time -p`, alternating the
-original and updated versions and reversing order on alternate pairs.
-Compare each compiler output with `compiler.b0` using `cmp`. Require a
-successful checker with empty stdout and a successful X run printing X.
+Append [slots.lr](../../../../tests/compiler/darwin/slots.lr) to the same
+compiler source as a separate generator. Use ASCII selectors. Each program
+writes X before the probe. A successful word comparison adds byte 01.
 
-One local Apple silicon run used the supplied packed `lr208c`. Times are
-median wall seconds including process startup. Sizes are Mach-O object
-bytes before linking, measured with `wc -c`.
+| Selector | Hex output | Exit | Probe |
+| --- | --- | --- | --- |
+| A, B | 58 01 | 0 | First store changes the frame or the offset |
+| C, D | 58 01 / 58 | 0 / 1 | Store offset 255 or 256 |
+| E | 58 | 1 | No input word to store |
+| F, G | 58 01 / 58 | 0 / 1 | Load with four or three spare operands |
+| H, I | 58 01 / 58 | 0 / 1 | Store with four or three spare operands |
+| J, K | 58 01 / 58 | 0 / 1 | Load with one or zero spare return slots |
+| L | 58 | 0 | Halt in place of the load's Return |
+| M | 58 01 | 0 | Slot selector writes at 65537 instead of 1 |
+| N | 58 | 1 | A final load returns past the last record |
+| O | 58 01 | 0 | 65,536 records with over 32,000 calls to one writer |
 
-| Program and stdin | Pairs | Original s | Updated s | Original bytes | Updated bytes |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Checker on `compiler.lr` | 5 | 1.01 | 0.19 | 363520 | 310288 |
-| Compiler on `compiler.lr` plus `b0_entry.lr` | 3 | 1.36 | 0.33 | 397840 | 340192 |
-| X loop, no input | 3 | 5.95 | 1.29 | 7064 | 3744 |
+Inspect the objects with `otool -tvV` as well. A and O should each have
+one `subs x22, x22, #0x21` and one `subs x22, x22, #0x3f`. D should have
+only the first. L and M should have neither. This distinguishes actual
+slot calls from an ordinary call that happens to give the same result.
 
-The X loop deliberately repeats unaligned frame accesses. These small
-samples describe these inputs on one Mac. In `otool -tvV` on the compiler
-object, the 57 store records at B0 PCs 7–63 went from 2396 to 244 bytes.
-The 30 load records at PCs 65–94 went from 1208 to 68 bytes. Both counts
-include guards and exclude Return.
+### Native comparison
 
-The emitter itself grew from 229952 to 306608 object bytes when each
-version lowered its own backend image. That comparison includes the extra
-source for matching and templates. Holding the updated backend image
-fixed, the original emitter produced 329032 bytes and the updated emitter
-produced 306608.
+Build the lowerer at commit `3fdd04d` from its single source and the new
+lowerer from both files as above. Feed each the same 79,754-byte
+`compiler.b0` and the same U fixture. Measure object bytes with `wc -c`
+before linking. Alternate the two linked programs for seven pairs, reversing
+order on each pair. Time each process with `/usr/bin/time -p`. Include
+startup and I/O. For C0, compile the ordered core plus `b0_entry.lr` and
+compare each output with `compiler.b0` using `cmp`. Require U to write X
+and exit successfully.
+
+One Apple silicon run gave these median wall times in seconds.
+
+| Input | Before (s) | After (s) | Before (bytes) | After (bytes) |
+| --- | ---: | ---: | ---: | ---: |
+| C0 compiling itself | 0.49 | 0.31 | 506408 | 235424 |
+| U frame loop | 1.23 | 0.38 | 3712 | 2896 |
+
+U repeats the same unaligned access almost 50 million times. Its timing
+is specific to this workload. Neither sample sets a performance threshold.

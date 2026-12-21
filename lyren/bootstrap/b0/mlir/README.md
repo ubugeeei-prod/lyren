@@ -28,7 +28,8 @@ cat runtime.mlir > "$work/c0.mlir"
 "$llvm/mlir-translate" --mlir-to-llvmir "$work/c0.mlir" -o "$work/c0.ll"
 /usr/bin/clang -Wno-override-module -O1 "$work/c0.ll" -o "$work/c0"
 
-PATH= "$work/c0" < "$native/darwin_arm64.lr" > "$work/lower.b0"
+cat "$native"/{darwin_macho,darwin_arm64}.lr > "$work/lower.lr"
+PATH= "$work/c0" < "$work/lower.lr" > "$work/lower.b0"
 cat runtime.mlir > "$work/lower0.mlir"
 "$work/seed" < "$work/lower.b0" >> "$work/lower0.mlir"
 "$llvm/mlir-translate" --mlir-to-llvmir "$work/lower0.mlir" -o "$work/lower0.ll"
@@ -41,9 +42,11 @@ needs the system linker and libSystem.
 
 ```
 PATH= "$work/lower0" < "$work/lower.b0" > "$work/lower.o"
-/usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 -syslibroot "$sdk" -lSystem -o "$work/lower" "$work/lower.o"
+/usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
+  -syslibroot "$sdk" -lSystem -o "$work/lower" "$work/lower.o"
 PATH= "$work/lower" < "$core/compiler.b0" > "$work/compiler.o"
-/usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 -syslibroot "$sdk" -lSystem -o "$work/compiler" "$work/compiler.o"
+/usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
+  -syslibroot "$sdk" -lSystem -o "$work/compiler" "$work/compiler.o"
 ```
 
 ### Fixed point and controls
@@ -52,9 +55,10 @@ Recompile both sources and lower both fresh images. Compare the relocatable
 objects before linking because linker metadata can vary.
 
 ```
-{ cat "$core"/{lexer,image,signatures,expressions,variants,emit,clauses}.lr; cat "$core/b0_entry.lr"; } > "$work/compiler.lr"
+cat "$core"/{lexer,image,signatures,expressions,variants,emit,clauses}.lr \
+  "$core/b0_entry.lr" > "$work/compiler.lr"
 PATH= "$work/compiler" < "$work/compiler.lr" > "$work/rebuilt.b0"
-PATH= "$work/compiler" < "$native/darwin_arm64.lr" > "$work/rebuilt-lower.b0"
+PATH= "$work/compiler" < "$work/lower.lr" > "$work/rebuilt-lower.b0"
 cmp "$core/compiler.b0" "$work/rebuilt.b0"
 cmp "$work/lower.b0" "$work/rebuilt-lower.b0"
 PATH= "$work/lower" < "$work/rebuilt.b0" > "$work/rebuilt.o"
@@ -64,7 +68,8 @@ cmp "$work/lower.o" "$work/rebuilt-lower.o"
 
 PATH= "$work/compiler" < ../../../compiler/examples/example.lr > "$work/example.b0"
 PATH= "$work/lower" < "$work/example.b0" > "$work/example.o"
-/usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 -syslibroot "$sdk" -lSystem -o "$work/example" "$work/example.o"
+/usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
+  -syslibroot "$sdk" -lSystem -o "$work/example" "$work/example.o"
 printf 'A\n' > "$work/expected"
 PATH= "$work/example" > "$work/actual"
 cmp "$work/expected" "$work/actual"
@@ -72,14 +77,18 @@ cmp "$work/expected" "$work/actual"
 printf 'let main : u32 -> u32 = | _ -> false' > "$work/error.lr"
 printf 'E11@36\n' > "$work/expected"
 for tool in c0 compiler; do
-  if PATH= "$work/$tool" < "$work/error.lr" > "$work/detail"; then exit 1; else test "$?" = 1; fi
+  rc=0
+  PATH= "$work/$tool" < "$work/error.lr" > "$work/detail" || rc=$?
+  test "$rc" = 1
   cmp "$work/expected" "$work/detail"
 done
 
 cp "$core/compiler.b0" "$work/bad.b0"
 printf '\024\000\000\000\000' >> "$work/bad.b0"
 for tool in seed lower0 lower; do
-  if PATH= "$work/$tool" < "$work/bad.b0" > "$work/bad.out"; then exit 1; else test "$?" = 1; fi
+  rc=0
+  PATH= "$work/$tool" < "$work/bad.b0" > "$work/bad.out" || rc=$?
+  test "$rc" = 1
   test ! -s "$work/bad.out"
 done
 ```
@@ -169,7 +178,8 @@ cat "$native/linux_x64.lr" "$native/lower_entry.lr" > "$work/linux.lr"
 cmp ../../../../tests/bootstrap/lower.b0 "$work/linux.b0"
 ./linux0.static < "$work/linux.b0" > "$work/lower"
 chmod 700 "$work/lower"
-cat "$core"/{lexer,image,signatures,expressions,variants,emit,clauses}.lr "$core/b0_entry.lr" > "$work/compiler.lr"
+cat "$core"/{lexer,image,signatures,expressions,variants,emit,clauses}.lr \
+  "$core/b0_entry.lr" > "$work/compiler.lr"
 "$work/c0" < "$work/compiler.lr" > "$work/rebuilt.b0"
 cmp "$core/compiler.b0" "$work/rebuilt.b0"
 "$work/lower" < "$work/rebuilt.b0" > "$work/c0.next"

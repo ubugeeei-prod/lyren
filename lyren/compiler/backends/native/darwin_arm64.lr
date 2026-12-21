@@ -1,201 +1,8 @@
-// Standalone B0 v1 -> Mach-O MH_OBJECT. All addresses inside __text are
-// byte offsets. Only the five calls into libSystem need relocations.
-let load_word : (bytes, u32) -> u32 =
-  | (b, i) -> (
-    let lo = (get (b, i)) + ((get (b, i + 1)) * 256);
-    let hi = (get (b, i + 2)) + ((get (b, i + 3)) * 256);
-    lo + (hi * 65536)
-  )
+// lint: width=88
+// Each template starts with its byte length. Immediate operands and
+// branch displacements are appended at emission time.
+let template_stride := 72
 
-let save_word : (bytes, u32, u32) -> u32 =
-  | (b, i, x) -> (
-    let _ = put (b, i, x % 256);
-    let _ = put (b, i + 1, (x / 256) % 256);
-    let _ = put (b, i + 2, (x / 65536) % 256);
-    put (b, i + 3, x / 16777216)
-  )
-
-let word : u32 -> u32 =
-  | x -> (
-    let _ = write (x % 256);
-    let _ = write ((x / 256) % 256);
-    let _ = write ((x / 65536) % 256);
-    let _ = write (x / 16777216);
-    4
-  )
-
-let quad : u32 -> u32 =
-  | x -> (word x) + (word 0)
-
-// Batch writes to stay inside the host B0 fuel budget on maximal images.
-let emit : (bytes, u32, u32) -> u32 =
-  | (b, i, end) -> match end - i with
-    | 0 -> end
-    | _ when (end - i) < 4 -> (
-      let _ = write (get (b, i));
-      emit (b, i + 1, end)
-    )
-    | _ when (end - i) < 12 -> (
-      let _ = write (get (b, i));
-      let _ = write (get (b, i + 1));
-      let _ = write (get (b, i + 2));
-      let _ = write (get (b, i + 3));
-      emit (b, i + 4, end)
-    )
-    | _ -> (
-      let _ = write (get (b, i));
-      let _ = write (get (b, i + 1));
-      let _ = write (get (b, i + 2));
-      let _ = write (get (b, i + 3));
-      let _ = write (get (b, i + 4));
-      let _ = write (get (b, i + 5));
-      let _ = write (get (b, i + 6));
-      let _ = write (get (b, i + 7));
-      let _ = write (get (b, i + 8));
-      let _ = write (get (b, i + 9));
-      let _ = write (get (b, i + 10));
-      let _ = write (get (b, i + 11));
-      emit (b, i + 12, end)
-    )
-
-let raw : bytes -> u32 =
-  | b -> emit (b, 0, size b)
-
-let zeros : u32 -> u32 =
-  | n -> raw (alloc n)
-
-// mach_header_64 followed by LC_SEGMENT_64 with one executable section,
-// LC_BUILD_VERSION (macOS 13), LC_SYMTAB and LC_DYSYMTAB.
-let header : (u32, u32, u32, u32) -> u32 =
-  | (length, calls, imports, strings) -> (
-    let relocs = 312 + length;
-    let _ = word 4277009103;
-    let _ = word 16777228;
-    let _ = word 0;
-    let _ = word 1;
-    let _ = word 4;
-    let _ = word 280;
-    let _ = quad 0;
-    let _ = word 25;
-    let _ = word 152;
-    let _ = zeros 16;
-    let _ = quad 0;
-    let _ = quad length;
-    let _ = quad 312;
-    let _ = quad length;
-    let _ = word 7;
-    let _ = word 7;
-    let _ = word 1;
-    let _ = word 0;
-    let _ = raw bytes "__text";
-    let _ = zeros 10;
-    let _ = raw bytes "__TEXT";
-    let _ = zeros 10;
-    let _ = quad 0;
-    let _ = quad length;
-    let _ = word 312;
-    let _ = word 2;
-    let _ = word relocs;
-    let _ = word calls;
-    let _ = word 2147484672;
-    let _ = zeros 12;
-    commands (relocs + (8 * calls), imports, strings)
-  )
-
-let commands : (u32, u32, u32) -> u32 =
-  | (symbols, imports, strings) -> (
-    let _ = word 50;
-    let _ = word 24;
-    let _ = word 1;
-    let _ = word 851968;
-    let _ = quad 0;
-    let _ = word 2;
-    let _ = word 24;
-    let _ = word symbols;
-    let _ = word (imports + 1);
-    let _ = word (symbols + (16 * (imports + 1)));
-    let _ = word strings;
-    let _ = word 11;
-    let _ = word 80;
-    let _ = zeros 12;
-    let _ = word 1;
-    let _ = word 1;
-    let _ = word imports;
-    zeros 48
-  )
-
-// ARM64_RELOC_BRANCH26, external, PC relative, four-byte instruction.
-let relocation : (u32, u32) -> u32 =
-  | (offset, index) -> (word offset) + (word (754974720 + index))
-
-let symbol : (u32, u32) -> u32 =
-  | (name, kind) -> (
-    let _ = word name;
-    let _ = word kind;
-    quad 0
-  )
-
-let base_symbols : u32 -> u32 =
-  | _ -> (
-    let _ = symbol (1, 271);
-    let _ = symbol (7, 1);
-    let _ = symbol (15, 1);
-    let _ = symbol (21, 1);
-    let _ = symbol (27, 1);
-    symbol (35, 1)
-  )
-
-let base_names : u32 -> u32 =
-  | _ -> raw bytes "\x00_main\x00_calloc\x00_free\x00_read\x00_signal\x00_write\x00"
-
-let link_edit : u32 -> u32 =
-  | _ -> (
-    let _ = relocation (224, 5);
-    let _ = relocation (172, 3);
-    let _ = relocation (124, 2);
-    let _ = relocation (60, 4);
-    let _ = relocation (36, 1);
-    let _ = base_symbols 0;
-    let _ = base_names 0;
-    zeros 6
-  )
-
-// x19 memory, x20/x21 next operand/return slots, x22 fuel,
-// x23/x24/x25 start of operands, start of returns and end of returns.
-// x26 points at the common trap. Keep SP aligned across all library calls.
-let runtime : u32 -> u32 =
-  | _ -> (
-    // 0: save FP/LR and x19..x26 in a 96-byte frame.
-    let _ = raw bytes "\xfd\x7b\xba\xa9\xfd\x03\x00\x91";
-    let _ = raw bytes "\xf3\x53\x01\xa9\xf5\x5b\x02\xa9\xf7\x63\x03\xa9\xf9\x6b\x04\xa9";
-    // 24: calloc(1, 0x10c000), adr x26, trap, cbz x19, trap.
-    let _ = raw bytes "\x20\x00\x80\xd2\x01\x02\xa0\xd2\x21\x30\x40\x91\x00\x00\x00\x94";
-    let _ = raw bytes "\xf3\x03\x00\xaa\x1a\x02\x00\x10\xf3\x01\x00\xb4";
-    // 52: ignore SIGPIPE so write reports EPIPE. Trap on SIG_ERR.
-    let _ = raw bytes "\xa0\x01\x80\x52\x21\x00\x80\xd2\x00\x00\x00\x94\x1f\x04\x00\xb1\x40\x01\x00\x54";
-    // 72: split into 1 MiB, 4096 words and 4096 native pointers.
-    let _ = raw bytes "\x77\x02\x44\x91\xf8\x12\x40\x91\x19\x23\x40\x91\xf4\x03\x17\xaa\xf5\x03\x18\xaa";
-    // 92: movz/movk/movk x22, 5000000000. Branch to offset 248.
-    let _ = raw bytes "\x16\x40\x9e\xd2\xb6\x40\xa5\xf2\x36\x00\xc0\xf2\x24\x00\x00\x14";
-    // 108: trap sets status 1. 116: Halt sets status 0.
-    let _ = raw bytes "\x34\x00\x80\x52\x02\x00\x00\x14\x14\x00\x80\x52";
-    // 120: free(x19), return w20 in w0 and restore the caller's frame.
-    let _ = raw bytes "\xe0\x03\x13\xaa\x00\x00\x00\x94\xe0\x03\x14\x2a";
-    let _ = raw bytes "\xf3\x53\x41\xa9\xf5\x5b\x42\xa9\xf7\x63\x43\xa9\xf9\x6b\x44\xa9";
-    let _ = raw bytes "\xfd\x7b\xc6\xa8\xc0\x03\x5f\xd6";
-    // 156: save LR, read(0, x20, 1). Unsigned result > 1 is an error.
-    let _ = raw bytes "\xfe\x2b\x00\xf9\x00\x00\x80\x52\xe1\x03\x14\xaa\x22\x00\x80\xd2\x00\x00\x00\x94";
-    let _ = raw bytes "\x1f\x04\x00\xf1\x49\x00\x00\x54\x40\x03\x1f\xd6";
-    // ldrb, csinv w9,w9,wzr,eq (EOF -> -1), push and return.
-    let _ = raw bytes "\x89\x02\x40\x39\x29\x01\x9f\x5a\x89\x46\x00\xb8\xfe\x2b\x40\xf9\xc0\x03\x5f\xd6";
-    // 208: write(1, x20, 1) from the popped slot. Require exactly one.
-    let _ = raw bytes "\xfe\x2b\x00\xf9\x20\x00\x80\x52\xe1\x03\x14\xaa\x22\x00\x80\xd2\x00\x00\x00\x94";
-    raw bytes "\x1f\x04\x00\xf1\x40\x00\x00\x54\x40\x03\x1f\xd6\xfe\x2b\x40\xf9\xc0\x03\x5f\xd6"
-  )
-
-// Build the fixed part of each opcode once. An 80-byte slot contains
-// a byte length followed by instructions in little-endian order. Immediates
-// and direct branches are appended at emission time, never copied as data.
 let copy : (bytes, u32, bytes, u32) -> u32 =
   | (dst, start, src, i) -> match i == (size src) with
     | true -> i
@@ -206,10 +13,15 @@ let copy : (bytes, u32, bytes, u32) -> u32 =
 
 let append : (bytes, u32, bytes) -> u32 =
   | (table, op, code) -> (
-    let base = 80 * op;
+    let base := template_stride * op;
     let used = get (table, base);
     let end = used + (size code);
-    match end < 80 with
+    // The final slot can extend up to the two leaf addresses at the end
+    // of the table. Both Darwin entries allocate 26 * 80 bytes.
+    let limit := match op with
+      | 27 -> ((size table) - 8) - base
+      | _  -> template_stride;
+    match end < limit with
       | false -> write 256
       | true -> (
         let _ = copy (table, (base + 1) + used, code, 0);
@@ -217,47 +29,50 @@ let append : (bytes, u32, bytes) -> u32 =
       )
   )
 
-// Each guard skips br x26 on success. Check available space before Read.
-let room : (bytes, u32) -> u32 =
-  | (t, op) -> append (t, op, bytes "\x9f\x02\x18\xeb\x43\x00\x00\x54\x40\x03\x1f\xd6")
+// SUBS leaves C set if the fuel charge succeeded. CCMP folds that
+// condition into the first stack check. On failure NZCV=2 defeats LO
+// and NZCV=0 defeats HI or HS. Only Halt and Jump test fuel alone.
+let require_carry :=
+  | (t : bytes, op : u32) -> append (t, op, "\x42\x00\x00\x54\x40\x03\x1f\xd6")
 
-let nonempty : (bytes, u32) -> u32 =
-  | (t, op) -> append (t, op, bytes "\x9f\x02\x17\xeb\x48\x00\x00\x54\x40\x03\x1f\xd6")
+// ccmp x20,x24,#2,hs. Check available space before Read.
+let room : (bytes, u32) -> u32 =
+  | (t, op) -> append (t, op, "\x82\x22\x58\xfa\x43\x00\x00\x54\x40\x03\x1f\xd6")
 
 let pop : (bytes, u32) -> u32 =
   | (t, op) -> (
-    let _ = nonempty (t, op);
+    let _ := append (t, op, "\x80\x22\x57\xfa\x48\x00\x00\x54\x40\x03\x1f\xd6");
     // ldr w9,[x20,#-4]!
-    append (t, op, bytes "\x89\xce\x5f\xb8")
+    append (t, op, "\x89\xce\x5f\xb8")
   )
 
 let pair : (bytes, u32) -> u32 =
   | (t, op) -> (
-    // sub x11,x20,x23 / cmp x11,#8 / b.hs / trap / ldp w9,w10,[x20,#-8]!
-    let _ = append (t, op, bytes "\x8b\x02\x17\xcb\x7f\x21\x00\xf1\x42\x00\x00\x54");
-    append (t, op, bytes "\x40\x03\x1f\xd6\x89\x2a\xff\x29")
+    // sub x11,x20,x23 / ccmp x11,#8,#0,hs / b.hs / trap / ldp
+    let _ := append (t, op, "\x8b\x02\x17\xcb\x60\x29\x48\xfa\x42\x00\x00\x54");
+    append (t, op, "\x40\x03\x1f\xd6\x89\x2a\xff\x29")
   )
 
 let push : (bytes, u32) -> u32 =
-  | (t, op) -> append (t, op, bytes "\x89\x46\x00\xb8")
+  | (t, op) -> append (t, op, "\x89\x46\x00\xb8")
 
 let arithmetic : (bytes, u32) -> u32 =
   | (t, op) -> (
     let _ = pair (t, op);
     // cbnz w10,+8 before udiv. AArch64 division by zero would yield zero.
     let _ = match (op - 8) < 2 with
-      | true -> append (t, op, bytes "\x4a\x00\x00\x35\x40\x03\x1f\xd6")
+      | true -> append (t, op, "\x4a\x00\x00\x35\x40\x03\x1f\xd6")
       | false -> 0;
     let _ = match op with
-      | 5 -> append (t, op, bytes "\x29\x01\x0a\x0b")
-      | 6 -> append (t, op, bytes "\x29\x01\x0a\x4b")
-      | 7 -> append (t, op, bytes "\x29\x7d\x0a\x1b")
-      | 8 -> append (t, op, bytes "\x29\x09\xca\x1a")
+      | 5 -> append (t, op, "\x29\x01\x0a\x0b")
+      | 6 -> append (t, op, "\x29\x01\x0a\x4b")
+      | 7 -> append (t, op, "\x29\x7d\x0a\x1b")
+      | 8 -> append (t, op, "\x29\x09\xca\x1a")
       // udiv w11,w9,w10 / msub w9,w11,w10,w9
-      | 9 -> append (t, op, bytes "\x2b\x09\xca\x1a\x69\xa5\x0a\x1b")
+      | 9 -> append (t, op, "\x2b\x09\xca\x1a\x69\xa5\x0a\x1b")
       // cmp w9,w10 / cset w9,eq or lo
-      | 10 -> append (t, op, bytes "\x3f\x01\x0a\x6b\xe9\x17\x9f\x1a")
-      | 11 -> append (t, op, bytes "\x3f\x01\x0a\x6b\xe9\x27\x9f\x1a")
+      | 10 -> append (t, op, "\x3f\x01\x0a\x6b\xe9\x17\x9f\x1a")
+      | 11 -> append (t, op, "\x3f\x01\x0a\x6b\xe9\x27\x9f\x1a")
       | _ -> write 256;
     push (t, op)
   )
@@ -265,19 +80,19 @@ let arithmetic : (bytes, u32) -> u32 =
 // cmp w9,#256,lsl #12. Only zero-extended addresses below 1 MiB
 // reach the byte load or store, keeping both stacks private.
 let address : (bytes, u32) -> u32 =
-  | (t, op) -> append (t, op, bytes "\x3f\x01\x44\x71\x43\x00\x00\x54\x40\x03\x1f\xd6")
+  | (t, op) -> append (t, op, "\x3f\x01\x44\x71\x43\x00\x00\x54\x40\x03\x1f\xd6")
 
 // Each compact frame sequence needs one input. Check its transient peak
 // too. If x20 <= x23, CCMP clears C so the same B.HS fails on underflow.
 let frame_top : (bytes, u32) -> u32 =
   | (t, op) -> (
-    // cmp x20,x23 / sub x11,x24,x20 / ccmp x11,#peak,#0,hi
-    let _ = append (t, op, bytes "\x9f\x02\x17\xeb\x0b\x03\x14\xcb");
+    // ccmp x20,x23,#0,hs / sub x11,x24,x20 / ccmp x11,#peak,#0,hi
+    let _ := append (t, op, "\x80\x22\x57\xfa\x0b\x03\x14\xcb");
     let _ = match op < 23 with
-      | true -> append (t, op, bytes "\x60\x89\x50\xfa")
-      | false -> append (t, op, bytes "\x60\x89\x4c\xfa");
+      | true -> append (t, op, "\x60\x89\x50\xfa")
+      | false -> append (t, op, "\x60\x89\x4c\xfa");
     // b.hs / trap / ldur w9,[x20,#-4]
-    append (t, op, bytes "\x42\x00\x00\x54\x40\x03\x1f\xd6\x89\xc2\x5f\xb8")
+    append (t, op, "\x42\x00\x00\x54\x40\x03\x1f\xd6\x89\xc2\x5f\xb8")
   )
 
 let frame_store : (bytes, u32) -> u32 =
@@ -285,20 +100,20 @@ let frame_store : (bytes, u32) -> u32 =
     let _ = frame_top (t, op);
     // ldrh / rev16. Reload both bytes for every store, since the preceding
     // store can change either. Even 0xffff + 3 stays inside B0 memory.
-    let _ = append (t, op, bytes "\x6a\x02\x40\x79\x4a\x05\xc0\x5a");
+    let _ = append (t, op, "\x6a\x02\x40\x79\x4a\x05\xc0\x5a");
     let _ = match op with
       | 20 -> 0
-      | 21 -> append (t, op, bytes "\x4a\x05\x00\x11")
-      | 22 -> append (t, op, bytes "\x4a\x09\x00\x11")
-      | _ -> append (t, op, bytes "\x4a\x0d\x00\x11");
+      | 21 -> append (t, op, "\x4a\x05\x00\x11")
+      | 22 -> append (t, op, "\x4a\x09\x00\x11")
+      | _ -> append (t, op, "\x4a\x0d\x00\x11");
     match op with
       // The last sequence has no Rem. It may be entered independently.
       | 23 -> (
-        let _ = append (t, op, bytes "\x3f\x01\x04\x71\x43\x00\x00\x54\x40\x03\x1f\xd6");
-        append (t, op, bytes "\x69\x6a\x2a\x38\x94\x12\x00\xd1")
+        let _ = append (t, op, "\x3f\x01\x04\x71\x43\x00\x00\x54\x40\x03\x1f\xd6");
+        append (t, op, "\x69\x6a\x2a\x38\x94\x12\x00\xd1")
       )
       // strb w9,[x19,x10] / lsr w9,w9,#8 / stur w9,[x20,#-4]
-      | _ -> append (t, op, bytes "\x69\x6a\x2a\x38\x29\x7d\x08\x53\x89\xc2\x1f\xb8")
+      | _ -> append (t, op, "\x69\x6a\x2a\x38\x29\x7d\x08\x53\x89\xc2\x1f\xb8")
   )
 
 let frame_load : (bytes, u32) -> u32 =
@@ -306,96 +121,114 @@ let frame_load : (bytes, u32) -> u32 =
     let _ = frame_top (t, op);
     // ldrb w10,[x19] / add w9,w9,w10,lsl #8. Wrap as u32 first,
     // then widen before testing the last byte so the check cannot wrap.
-    let _ = append (t, op, bytes "\x6a\x02\x40\x39\x29\x21\x0a\x0b");
-    let _ = append (t, op, bytes "\x2b\x0d\x00\x91\x7f\x01\x44\xf1\x43\x00\x00\x54\x40\x03\x1f\xd6");
+    let _ = append (t, op, "\x6a\x02\x40\x39\x29\x21\x0a\x0b");
+    let _ := append (t, op, "\x2b\x0d\x00\x91\x7f\x01\x44\xf1");
+    let _ := append (t, op, "\x43\x00\x00\x54\x40\x03\x1f\xd6");
     // Unaligned little-endian ldr w9,[x19,x9] / stur w9,[x20,#-4]
-    append (t, op, bytes "\x69\x6a\x69\xb8\x89\xc2\x1f\xb8")
+    append (t, op, "\x69\x6a\x69\xb8\x89\xc2\x1f\xb8")
   )
 
 let template : (bytes, u32) -> u32 =
   | (t, op) -> match op with
-    | 0 -> 0
+    | 0 -> require_carry (t, op)
     | 1 -> room (t, op)
     | 2 -> pop (t, op)
     | 3 -> (
-      let _ = room (t, op);
-      let _ = nonempty (t, op);
-      let _ = append (t, op, bytes "\x89\xc2\x5f\xb8");
+      // Dup requires both room and an input.
+      let _ := append (t, op, "\x82\x22\x58\xfa\x80\x32\x57\xfa");
+      let _ := append (t, op, "\x48\x00\x00\x54\x40\x03\x1f\xd6");
+      let _ = append (t, op, "\x89\xc2\x5f\xb8");
       push (t, op)
     )
     | 4 -> (
       let _ = pair (t, op);
-      append (t, op, bytes "\x8a\x26\x81\x28")
+      append (t, op, "\x8a\x26\x81\x28")
     )
     | _ when op < 12 -> arithmetic (t, op)
-    | 12 -> 0
+    | 12 -> require_carry (t, op)
     | 13 -> (
       let _ = pop (t, op);
       // cbnz w9,+8 skips the full-range B to the Zero target.
-      append (t, op, bytes "\x49\x00\x00\x35")
+      append (t, op, "\x49\x00\x00\x35")
     )
     | 14 -> call_template (t, op)
     | 15 -> (
-      // cmp x21,x24 / b.hi / trap / ldr x9,[x21,#-8]! / br x9
-      let _ = append (t, op, bytes "\xbf\x02\x18\xeb\x48\x00\x00\x54\x40\x03\x1f\xd6");
-      append (t, op, bytes "\xa9\x8e\x5f\xf8\x20\x01\x1f\xd6")
+      // ccmp x21,x24,#0,hs / b.hi / trap / ldr x9,[x21,#-8]! / br x9
+      let _ := append (t, op, "\xa0\x22\x58\xfa\x48\x00\x00\x54\x40\x03\x1f\xd6");
+      append (t, op, "\xa9\x8e\x5f\xf8\x20\x01\x1f\xd6")
     )
     | 16 -> (
       let _ = pop (t, op);
       let _ = address (t, op);
-      let _ = append (t, op, bytes "\x69\x6a\x69\x38");
+      let _ = append (t, op, "\x69\x6a\x69\x38");
       push (t, op)
     )
     | 17 -> (
       let _ = pair (t, op);
-      let _ = append (t, op, bytes "\x5f\x01\x04\x71\x43\x00\x00\x54\x40\x03\x1f\xd6");
+      let _ = append (t, op, "\x5f\x01\x04\x71\x43\x00\x00\x54\x40\x03\x1f\xd6");
       let _ = address (t, op);
-      append (t, op, bytes "\x6a\x6a\x29\x38")
+      append (t, op, "\x6a\x6a\x29\x38")
     )
     | 18 -> room (t, op)
     | 19 -> (
       let _ = pop (t, op);
-      append (t, op, bytes "\x3f\x01\x04\x71\x43\x00\x00\x54\x40\x03\x1f\xd6")
+      append (t, op, "\x3f\x01\x04\x71\x43\x00\x00\x54\x40\x03\x1f\xd6")
     )
     | _ when op < 24 -> frame_store (t, op)
     | 24 -> frame_load (t, op)
-    | 25 -> (
-      let _ = room (t, op);
-      call_template (t, op)
-    )
+    | 25 -> call_template (t, op)
     | _ -> write 256
 
-// cmp x21,x25 / b.lo / trap / adr x9,+12 or +20 / str x9,[x21],#8.
-// Save the address after B, including the two words for a fused Const.
-let call_template : (bytes, u32) -> u32 =
-  | (t, op) -> (
-    let _ = append (t, op, bytes "\xbf\x02\x19\xeb\x43\x00\x00\x54\x40\x03\x1f\xd6");
-    match op with
-      | 14 -> append (t, op, bytes "\x69\x00\x00\x10\xa9\x86\x00\xf8")
-      | _ -> append (t, op, bytes "\xa9\x00\x00\x10\xa9\x86\x00\xf8")
+// A fused Const also needs room on the operand stack. Chain the two
+// comparisons so either overflow traps before the first push.
+let call_room :=
+  | (t : bytes, op : u32) -> (
+    let _ := match op with
+      | 25 -> append (t, op, "\x82\x22\x58\xfa\xa2\x32\x59\xfa")
+      | _  -> append (t, op, "\xa2\x22\x59\xfa");
+    append (t, op, "\x43\x00\x00\x54\x40\x03\x1f\xd6")
   )
 
-// Internal templates 20..23 store bytes 0..3, 24 loads a word, and 25
-// pushes a 16-bit constant and calls. Matching, fuel and both walks share
-// these record counts.
-let span : u32 -> u32 =
-  | op -> match op with
-    | 20 -> 14
-    | 21 -> 16
-    | 22 -> 16
-    | 23 -> 11
-    | 24 -> 30
-    | 25 -> 2
-    | _ -> 1
+// Save the address after B, including the two extra words for Const.
+let call_template : (bytes, u32) -> u32 =
+  | (t, op) -> (
+    let _ := call_room (t, op);
+    match op with
+      | 14 -> append (t, op, "\x69\x00\x00\x10\xa9\x86\x00\xf8")
+      | _ -> append (t, op, "\xa9\x00\x00\x10\xa9\x86\x00\xf8")
+  )
+
+// Include the final Return in each helper length.
+let reader_records := 31
+
+let writer_records := 61
+
+// 20..23 store bytes 0..3, 24 loads a word. All three call forms
+// consume Const and Call. The leaf routines also pay for their callees.
+let span :=
+  | 20 -> 14
+  | 21 -> 16
+  | 22 -> 16
+  | 23 -> 11
+  | 24 -> reader_records - 1
+  | 25 -> 2
+  | 26 -> 2
+  | 27 -> 2
+  | _  -> 1
+
+// SUBS x22,x22,#records. The largest charge (63) fits entirely in
+// bits 10..15. The following stack check consumes the carry flag.
+let charge :=
+  | (t : bytes, op : u32, records : u32) -> (
+    let _ := append (t, op, "\xd6\x06\x00\xf1");
+    put (t, (template_stride * op) + 2, 2 + (4 * records))
+  )
 
 let prepare : (bytes, u32) -> u32 =
   | (t, op) -> match op == 26 with
     | true -> 0
     | false -> (
-      // subs x22,x22,#span / b.hs +8 / br x26. No fused span does I/O.
-      let _ = append (t, op, bytes "\xd6\x06\x00\xf1\x42\x00\x00\x54\x40\x03\x1f\xd6");
-      let charge = span op;
-      let _ = put (t, (80 * op) + 2, 2 + (4 * charge));
+      let _ := charge (t, op, span op);
       let _ = template (t, op);
       prepare (t, op + 1)
     )
@@ -485,6 +318,42 @@ let fits : (bytes, bytes, bytes, u32, u32) -> bool =
       | false -> matches (codes, offsets, pat, pc + 1, start, n - 1)
   )
 
+// Walk the selected spans through Return. Validation excludes internal
+// opcodes from the input. Advancing by span keeps us on block boundaries.
+let store_body :=
+  | (image : bytes, p : u32, body : bytes, i : u32) : bool ->
+    match i == (size body) with
+      | true  -> true
+      | false -> (
+        let op := get (body, i);
+        match (get (image, p)) == op with
+          | false -> false
+          | true  -> store_body (image, p + (5 * (span op)), body, i + 1)
+      )
+
+// Only backward calls have a complete layout to inspect. The load takes
+// a 16-bit offset. The store must publish a byte at address 1.
+let slot_call :=
+  | (image : bytes, body : bytes, p : u32) : u32 -> (
+    let target := load_word (image, p + 6);
+    let start := 4 + (5 * target);
+    match get (image, start) with
+      | _ when p < (start + (reader_records * 5)) -> 25
+      | 24 -> (
+        let end := start + (5 * (span 24));
+        match get (image, end) with
+          | 15 -> 26
+          | _  -> 25
+      )
+      | _ when p < (start + (writer_records * 5)) -> 25
+      | _ when 255 < (load_word (image, p + 1)) -> 25
+      | 1 when (load_word (image, start + 1)) == 1 ->
+        match store_body (image, start, body, 0) with
+          | true  -> 27
+          | false -> 25
+      | _ -> 25
+  )
+
 let select_const : (bytes, bytes, bytes, u32, u32) -> u32 =
   | (codes, offsets, pat, pc, arg) -> match arg with
     | 1 when fits (codes, offsets, pat, pc, 23) -> 23
@@ -511,17 +380,89 @@ let extra : u32 -> u32 =
     | 19 -> 4
     | _ -> 0
 
+// A slot call passes its constant in w9 and returns directly via LR.
+// Neither leaf calls out. Preserve the virtual return stack limit and
+// the peak of four extra operands even though no temporary is spilled.
+let slot_leaf :=
+  | (t : bytes, op : u32) : u32 -> (
+    let records := match op with
+      | 26 -> reader_records
+      | _  -> writer_records;
+    let _ := charge (t, op, records + (span op));
+    let _ := call_room (t, op);
+    // sub x11,x24,x20. Only the store requires a live input.
+    let _ := append (t, op, "\x0b\x03\x14\xcb");
+    let _ := match op with
+      | 26 -> append (t, op, "\x7f\x41\x00\xf1")
+      | _  -> append (t, op, "\x9f\x02\x17\xeb\x60\x89\x50\xfa");
+    let _ := require_carry (t, op);
+    match op with
+      | 26 -> (
+        // Even frame 255 plus a 16-bit offset fits in the first MiB.
+        let _ := append (t, op, "\x6a\x02\x40\x39\x29\x21\x0a\x0b");
+        let _ := append (t, op, "\x69\x6a\x69\xb8\x89\x46\x00\xb8");
+        append (t, op, "\xc0\x03\x5f\xd6")
+      )
+      | _ -> slot_write (t, op)
+  )
+
+let slot_write :=
+  | (t : bytes, op : u32) : u32 -> (
+    // Pop w10, publish the offset at byte 1, add frame << 8.
+    let _ := append (t, op, "\x8a\xce\x5f\xb8\x69\x06\x00\x39");
+    let _ := append (t, op, "\x6b\x02\x40\x39\x29\x21\x0b\x0b");
+    // cmp w9,#2 / b.lo alias / str w10,[x19,x9] / ret
+    let _ := append (t, op, "\x3f\x09\x00\x71\x63\x00\x00\x54");
+    let _ := append (t, op, "\x6a\x6a\x29\xb8\xc0\x03\x5f\xd6");
+    // At 0 or 1 each byte can change the base for the next byte.
+    // w12 counts bytes. Reload and reverse the frame and offset pair.
+    let _ := append (t, op, "\x0c\x00\x80\x52\x6b\x02\x40\x79\x6b\x05\xc0\x5a");
+    let _ := append (t, op, "\x6b\x01\x0c\x0b\x6a\x6a\x2b\x38\x4a\x7d\x08\x53");
+    let _ := append (t, op, "\x8c\x05\x00\x11\x9f\x11\x00\x71\x23\xff\xff\x54");
+    append (t, op, "\xc0\x03\x5f\xd6")
+  )
+
+// The two leaf templates live after the fallthrough trap. Materialize
+// each only on first use, keeping a call site to MOVZ and BL.
+let block_size :=
+  | (t : bytes, op : u32) : u32 -> (
+    let length := get (t, template_stride * op);
+    match op < 26 with
+      | true  -> length + (extra op)
+      | false -> (
+        let _ := match length with
+          | 0 -> slot_leaf (t, op)
+          | _ -> 0;
+        8
+      )
+  )
+
+let leaf_address :=
+  | (t : bytes, op : u32) : u32 -> (size t) - (4 * (28 - op))
+
+let place_leaves :=
+  | (t : bytes, start : u32) : u32 -> (
+    let store := start + (get (t, template_stride * 26));
+    let _ := save_word (t, leaf_address (t, 26), start);
+    let _ := save_word (t, leaf_address (t, 27), store);
+    store + (get (t, template_stride * 27))
+  )
+
 // Record the selected template in place so emission walks the same spans.
-let layout : (bytes, bytes, bytes, bytes, bytes, u32, u32) -> u32 =
-  | (image, t, offsets, codes, pat, pc, pos) -> match pc == (size codes) with
-    | true -> pos + 4
+let layout :=
+  | (image : bytes, t : bytes, offsets : bytes, codes : bytes, pat : bytes,
+     store : bytes, pc : u32, pos : u32) : u32 -> match pc == (size codes) with
+    | true -> place_leaves (t, pos + 4)
     | false -> (
-      let p = 4 + (pc * 5);
-      let op = select (image, codes, offsets, pat, pc, p);
-      let _ = put (image, p, op);
-      let _ = save_word (offsets, pc * 4, pos);
-      let length = (get (t, op * 80)) + (extra op);
-      layout (image, t, offsets, codes, pat, pc + (span op), pos + length)
+      let p := 4 + (pc * 5);
+      let selected := select (image, codes, offsets, pat, pc, p);
+      let op := match selected with
+        | 25 -> slot_call (image, store, p)
+        | _  -> selected;
+      let _ := put (image, p, op);
+      let _ := save_word (offsets, pc * 4, pos);
+      let length := block_size (t, op);
+      layout (image, t, offsets, codes, pat, store, pc + (span op), pos + length)
     )
 
 // The wrapping difference in bytes, divided by four and reduced to
@@ -558,18 +499,37 @@ let suffix : (bytes, bytes, u32, u32, u32) -> u32 =
     )
     | _ -> 0
 
+let emit_template :=
+  | (t : bytes, op : u32) : u32 -> (
+    let base := template_stride * op;
+    let length := get (t, base);
+    let _ := emit (t, base + 1, (base + 1) + length);
+    length
+  )
+
 let lower : (bytes, bytes, bytes, u32, u32, u32) -> u32 =
   | (image, t, offsets, pc, n, pos) -> match pc == n with
-    | true -> word 3592356672
+    | true -> (
+      let _ := word 3592356672;
+      let _ := emit_template (t, 26);
+      emit_template (t, 27)
+    )
     | false -> (
       let p = 4 + (pc * 5);
       let op = get (image, p);
-      let base = op * 80;
-      let length = get (t, base);
-      let _ = emit (t, base + 1, (base + 1) + length);
-      let next = pos + length;
-      let tail = suffix (image, offsets, op, p, next);
-      lower (image, t, offsets, pc + (span op), n, next + tail)
+      let next := match op < 26 with
+        | true -> (
+          let end := pos + (emit_template (t, op));
+          end + (suffix (image, offsets, op, p, end))
+        )
+        | false -> (
+          let arg := load_word (image, p + 1);
+          let target := load_word (t, leaf_address (t, op));
+          let _ := word (1384120329 + (arg * 32));
+          let _ := branch (2483027968, pos + 4, target);
+          pos + 8
+        );
+      lower (image, t, offsets, pc + (span op), n, next)
     )
 
 let prepare_image : (bytes, bytes, bytes, bytes) -> u32 =
@@ -582,8 +542,14 @@ let prepare_image : (bytes, bytes, bytes, bytes) -> u32 =
 let plan_image : (bytes, bytes, bytes, bytes, u32) -> u32 =
   | (image, t, offsets, codes, start) -> (
     // Dup Swap Add Mul Quotient Remainder Call Load Store. b=256, w=65536.
-    let pat = bytes "D1L0LbMASbRWbQ D1L0LbMA1ASbRWbQ D1L0LbMA2ASbRWbQ 1L0LbMA3ASW 0LbMAD2ADLS1ALbMAwMSDLS1ALbMAA C";
-    layout (image, t, offsets, codes, pat, 0, start)
+    let stores := "D1L0LbMASbRWbQ D1L0LbMA1ASbRWbQ D1L0LbMA2ASbRWbQ 1L0LbMA3ASW ";
+    let loads := "0LbMAD2ADLS1ALbMAwMSDLS1ALbMAA C";
+    let pat := alloc ((size stores) + (size loads));
+    let next := copy (pat, 0, stores, 0);
+    let _ := copy (pat, next, loads, 0);
+    // Const 1, Swap, Store, templates 20..23, Return.
+    let store := "\x01\x04\x11\x14\x15\x16\x17\x0f";
+    layout (image, t, offsets, codes, pat, store, 0, start)
   )
 
 let main : u32 -> u32 =

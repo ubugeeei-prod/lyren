@@ -1,0 +1,129 @@
+// lint: width=88
+// Append to the ordered C0 core sources. Each program writes X
+// before the probe. Word checks add 01. Traps and the Halt in L leave X.
+let call_slot :=
+  | (b : bytes, target : u32, offset : u32) -> (
+    let _ := lit (b, offset);
+    emit (b, 14, target)
+  )
+
+let check_word :=
+  | (b : bytes, expected : u32) -> (
+    let _ := lit (b, expected);
+    let _ := ins (b, 10);
+    let _ := ins (b, 19);
+    ins (b, 0)
+  )
+
+// Store 0x43424101 or 0x43424104. At offset 0 the first byte switches
+// frames. At offset 1 it changes the offset. Only ABC reaches the new
+// destination, at bytes 1..3 of the reloaded word.
+let round_trip :=
+  | (b : bytes, writer : u32, reader : u32, offset : u32) -> (
+    let (value, from, expected) := match offset with
+      | 0 -> (1128415489, 0, 1128415488)
+      | 1 -> (1128415492, 4, 1128415488)
+      | _ -> (1128415489, offset, 1128415489);
+    let _ := lit (b, value);
+    let _ := call_slot (b, writer, offset);
+    let _ := call_slot (b, reader, from);
+    check_word (b, expected)
+  )
+
+// Const 0 fills one operand. Call to the next PC fills one return slot.
+let fill_stack :=
+  | (b : bytes, depth : u32, op : u32) : u32 -> match depth with
+    | 0 -> 0
+    | _ -> (
+      let _ := match op with
+        | 1 -> lit (b, 0)
+        | _ -> emit (b, 14, (pc b) + 1);
+      fill_stack (b, depth - 1, op)
+    )
+
+// Exercise layout and emission at the record limit with more than
+// 32,000 unreachable calls sharing the same store routine.
+let fill_image :=
+  | (b : bytes, writer : u32) : u32 -> match pc b with
+    | 65536 -> 0
+    | 65535 -> ins (b, 0)
+    | _     -> (
+      let _ := call_slot (b, writer, 5);
+      fill_image (b, writer)
+    )
+
+let probe :=
+  | (b : bytes, mode : u32, writer : u32, reader : u32) -> match mode with
+    | 65 -> round_trip (b, writer, reader, 0)
+    | 66 -> round_trip (b, writer, reader, 1)
+    | 67 -> round_trip (b, writer, reader, 255)
+    | 68 -> round_trip (b, writer, reader, 256)
+    | 69 -> (let _ := call_slot (b, writer, 5); ins (b, 0))
+    // F/G and H/I leave four or three free operand slots.
+    | 70 -> load_at_depth (b, reader, 4092, 1)
+    | 71 -> load_at_depth (b, reader, 4093, 1)
+    | 72 -> store_at_depth (b, writer, 4092)
+    | 73 -> store_at_depth (b, writer, 4093)
+    | 74 -> load_at_depth (b, reader, 4095, 14)
+    | 75 -> load_at_depth (b, reader, 4096, 14)
+    // L must run the replacement Halt. Returning would trap on Drop.
+    | 76 -> (
+      let _ := call_slot (b, reader, 0);
+      let _ := ins (b, 2);
+      ins (b, 2)
+    )
+    // M writes its offset at 65537 instead of 1.
+    | 77 -> (
+      let _ := lit (b, 0);
+      let _ := call_slot (b, writer, 9);
+      let _ := lit (b, 65537);
+      let _ := ins (b, 16);
+      check_word (b, 9)
+    )
+    | 78 -> call_slot (b, reader, 0)
+    | 79 -> (
+      let _ := round_trip (b, writer, reader, 5);
+      fill_image (b, writer)
+    )
+    | _  -> write 256
+
+let load_at_depth :=
+  | (b : bytes, reader : u32, depth : u32, op : u32) : u32 -> (
+    let _ := fill_stack (b, depth, op);
+    let _ := call_slot (b, reader, 65535);
+    check_word (b, 0)
+  )
+
+let store_at_depth :=
+  | (b : bytes, writer : u32, depth : u32) : u32 -> (
+    let _ := fill_stack (b, depth, 1);
+    let _ := call_slot (b, writer, 5);
+    let _ := lit (b, 1);
+    let _ := ins (b, 16);
+    check_word (b, 5)
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let mode := read 0;
+    let b := alloc 978000;
+    let _ := save (b, 550380, 19939916);
+    let start := ins (b, 12);
+    let writer := pc b;
+    let _ := select_slot b;
+    let _ := store_bytes (b, 0, false);
+    let _ := ins (b, 15);
+    let reader := pc b;
+    let _ := address b;
+    let _ := load_bytes b;
+    let last := (pc b) - 1;
+    let _ := match mode with
+      | 76 -> put (b, 550384 + (5 * last), 0)
+      | 77 -> patch (b, writer, 65537)
+      | _  -> 0;
+    let _ := patch (b, start, pc b);
+    let _ := lit (b, 88);
+    let _ := ins (b, 19);
+    let _ := probe (b, mode, writer, reader);
+    flush (b, 550380, 550384 + ((pc b) * 5))
+  )
