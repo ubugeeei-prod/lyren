@@ -1,0 +1,57 @@
+// lint: width=88
+// The driver already checked ownership, access and file kind. Hash the
+// final executable, ignoring the installation path and any mutable .id.
+// As with other pinned tools the directory must stay stable during use.
+let capture_checker :=
+  | (args : bytes, src : u32) -> (
+    let dst := io_result (host_memfd "reply\x00");
+    let err := io_result (host_memfd "stderr\x00");
+    let pid := io_result (host_fork 0);
+    match pid with
+      | 0 -> (
+        let _ := io_result (host_dup (src, 0));
+        let _ := io_result (host_dup (dst, 1));
+        let _ := io_result (host_dup (err, 2));
+        let _ := io_result (host_close 3);
+        let _ := host_exec args;
+        (process_exit 127, 0)
+      )
+      | _ -> (
+        let status := io_result (host_wait pid);
+        let detail := read_fd err;
+        let data := read_fd dst;
+        match length detail with
+          | 0 -> (status, data)
+          | _ -> (failure (literal "Unexpected checker stderr."), 0)
+      )
+  )
+
+let verify_checker :=
+  | (path : u32) -> (
+    let fd := io_result (host_open (133120, 0, buffer path));
+    let (hash, width) := checker_hash 0;
+    let (status, row) := capture_checker (hash, fd);
+    let _ := io_result (host_close fd);
+    let error := literal "Packaged lyren-check does not match this lr.";
+    match status with
+      | 0 when (length row) == width -> (
+        let actual := slice (row, 0, 64);
+        match same (actual, expected_checker 0) with
+          | true  -> 0
+          | false -> failure error
+      )
+      | _ -> failure error
+  )
+
+// A normal rejection is exit 1 and a single compiler diagnostic.
+// The CLI validates the whole reply before rendering the source excerpt.
+let run_checker :=
+  | (path : u32) -> (
+    let _ := verify_checker path;
+    let (status, reply) := capture_checker (buffer path, 0);
+    let code := match status with
+      | 0   -> literal "\x00"
+      | 256 -> literal "\x01"
+      | _   -> failure (literal "Packaged lyren-check failed.");
+    out (append (code, reply))
+  )
