@@ -74,9 +74,10 @@ The last five check
 the owners of the other uses: a match owns its subject, a declared value
 is shared by every use, and a future or a clause value owns what its
 body takes from the moment it is made. The evaluator cannot run a
-declared value that holds a resource, nor make a future or a clause
-value that takes one, so these witnesses read `unsupported 1` and
-`unsupported 5`.
+declared value that holds a resource, so those witnesses read
+`unsupported 1`. A future or a clause value takes the handle its body
+consumes, as the checker moves it, so the witnesses of future_move and
+closure_move read `invalid 1` at the use the checker rejects.
 
 | Case | Next to | Shows |
 | --- | --- | --- |
