@@ -95,3 +95,23 @@ the mapping instead of using the RAM pointer, reads 1, and reads RAM at
 the same number through the RAM pointer's own origin as 0x88776655.
 
 Every row of provenance.jsonl has a program.
+
+## Byte model
+
+[exhaustive.lr](exhaustive.lr) checks the RAM rules beyond the rows
+against a model that never calls the library's checks. Each case keeps
+its own copy of the reservation's bytes and initialization flags, and
+knows whether it released the reservation and which range and
+permission its pointer has. The model walks requested bytes one at a
+time, adds and multiplies in 64 bits from 16-bit limbs and reads values
+from its own bytes. It covers one-slot pools at 4096 and at 0xfffffff0,
+reservations of 0 through 8 bytes, no word, one word or two words stored,
+live or released reservations, and the owner, a shared loan and a byte
+view from offset 1. At every address of the pointer's range it loads a
+byte, loads a u32 aligned and unaligned and stores a u32. At the start
+it forms views of 0, 1, 2, 3 and 1,073,741,823 elements of 1, 2, 4 and
+8 bytes, and it derives the addresses just outside the range. All 6,048
+accesses, 6,240 views and 2,136 derivations must give the same verdict,
+first rule and value. The first disagreement prints the case and stops
+the program. A library that skipped the initialization test, or whose
+range admitted one more byte, stopped it at its first affected case.
