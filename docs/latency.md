@@ -127,9 +127,10 @@ workspace command. Successful builds, workspace tests and non-dry runs
 save missing records under `.work/.config/`. Each entry starts with a
 checksum of the records and an input key covering the config reader
 image, absolute manifest path and current file bytes. This detects
-accidental damage and assumes a trusted local cache. The CLI still opens
-each manifest, checks member identities, assembles the graph in order,
-resolves pins from the root source and plans targets on every build.
+accidental damage and assumes a trusted local cache. Tool pins read from
+the root source use the same kind of entry, keyed by the pins filter.
+The CLI still opens each manifest, checks member identities, assembles
+the graph in order and plans targets on every build.
 
 ### Warm process wall time in milliseconds
 
