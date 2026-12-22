@@ -287,7 +287,9 @@ Comparison chains, declared precedence graphs, multiline strings and
 exponents in numbers are missing. Names use the ranges above, not the
 full Unicode identifier properties, and are not normalized to NFC. The
 layout counts one column per scalar and does not wrap long lines.
-Neither `lr fmt` nor the editor reads these trees yet. The
+[lr fmt --next](../fmt/README.md#next-dialect) prints the layout, and
+[the editor](../lsp/README.md#next-dialect-sources) reports syntax errors
+from these trees. The
 [next-dialect checker](../elaborate/) checks complete trees of
 declarations.
 See [the syntax tests](../../tests/compiler/syntax/README.md).

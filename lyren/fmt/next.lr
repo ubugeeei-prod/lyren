@@ -1,0 +1,79 @@
+// lr fmt --next runs this filter after the lyren/syntax sources. It reads
+// next-dialect source on standard input and writes its layout. A recovered
+// source comes back byte for byte, so text that did not parse completely
+// is never rewritten. A limit writes one line that names it and its byte
+// offset, then traps, so no partial text escapes.
+let layout_output_size := 200000
+
+// Store at most the source limit and read one byte past it. The rest of
+// an oversized input is never read or stored.
+let read_source_bytes :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let c := read 0;
+    match true with
+      | _ when c == 4294967295 -> i
+      | _ when i == syntax_source_limit -> i + 1
+      | _ -> (
+        let _ := put (b, syntax_source_base + i, c);
+        read_source_bytes b (i + 1)
+      )
+  )
+
+let write_bytes :=
+  | (text : bytes) (i end : u32) : u32 -> match i < end with
+    | false -> 0
+    | true  -> (
+      let _ := write (get (text, i));
+      write_bytes text (i + 1) end
+    )
+
+let write_text :=
+  | (text : bytes) : u32 -> write_bytes text 0 (size text)
+
+let write_decimal :=
+  | (n : u32) : u32 -> (
+    let _ := match n < 10 with
+      | true  -> 0
+      | false -> write_decimal (n / 10);
+    write (48 + (n % 10))
+  )
+
+// The limits of lyren/syntax/README.md by failure reason.
+let limit_name :=
+  | 1 -> "source"
+  | 2 -> "token"
+  | 3 -> "node"
+  | 4 -> "depth"
+  | 5 -> "repair"
+  | 6 -> "step"
+  | 7 -> "height"
+  | _ -> "output"
+
+let report_limit :=
+  | (reason at : u32) : u32 -> (
+    let _ := write_text "Next-dialect ";
+    let _ := write_text (limit_name reason);
+    let _ := write_text " limit at byte ";
+    let _ := write_decimal at;
+    let _ := write 10;
+    write 256
+  )
+
+// Only a complete tree is laid out. A recovered source comes back as read.
+let lay_out :=
+  | (b out : bytes) (root length : u32) : u32 -> match syntax_format b out root with
+    | true  -> write_bytes out output_start (load_word out 0)
+    | false -> match syntax_complete b with
+      | true  -> report_limit failed_output 0
+      | false -> write_bytes b syntax_source_base (syntax_source_base + length)
+
+let main :=
+  | (_ : u32) -> (
+    let b := alloc syntax_arena_size;
+    let out := alloc layout_output_size;
+    let length := read_source_bytes b 0;
+    let root := syntax_parse b length;
+    match syntax_failed b with
+      | true  -> report_limit (syntax_failure b) (load_word b 4)
+      | false -> lay_out b out root length
+  )
