@@ -141,11 +141,17 @@ let count_uses :=
     )
     | _ -> 0
 
+// The arena end is exclusive. Never fetch a tag from the next free slot.
+let residual_tag :=
+  | (b : bytes) (p end : u32) -> match p == end with
+    | true  -> 0
+    | false -> get (b, p)
+
 // Children precede parents in the arena. A local numbered from two holds a
 // shared call or a single use nesting 12 calls, which C0 parses safely. The
 // kernel is done, so the byte after a tag holds inline depth, else zero.
 let name_calls :=
-  | (b : bytes) (p end locals : u32) : u32 -> match get (b, p) with
+  | (b : bytes) (p end locals : u32) : u32 -> match residual_tag b p end with
     | _ when p == end -> locals
     | 42 -> (
       let head := get (b, (first (b, p)) + 1);
@@ -225,7 +231,7 @@ let output_call :=
   )
 
 let output_locals :=
-  | (b : bytes) (p end : u32) : u32 -> match get (b, p) with
+  | (b : bytes) (p end : u32) : u32 -> match residual_tag b p end with
     | _ when p == end -> 0
     | 42 when 1 < (at_pos (b, p)) -> (
       let _ := print_text "    let ";
@@ -265,8 +271,12 @@ let lower_root :=
   | (b : bytes) (library : bool) (params value inputs result main_at : u32) : u32 -> (
     let start := load32 (b, 20);
     let body := residual (b, alloc 2048, params, value);
-    let uses := count_uses (b, body, false);
-    let locals := name_calls b start (load32 (b, 20)) 0;
+    let locals := match failed b with
+      | true  -> 0
+      | false -> (
+        let uses := count_uses (b, body, false);
+        name_calls b start (load32 (b, 20)) 0
+      );
     match true with
       | _ when failed b -> 0
       | _ when 62 < (inputs + locals) -> reject (b, 39, main_at)
