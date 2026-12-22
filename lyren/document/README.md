@@ -161,8 +161,9 @@ about 70 ms per edit, alternating between two 40,960-byte slots. Of that,
 copying the text takes about 10 ms and finding line boundaries about 13 ms.
 The rest is spent per line. Passing a revision to a function copies all
 six of its buffers. The per-line steps therefore unpack it once in their
-pattern, and the tokenizer and recovery loops take only the buffers they
-use. That brought the edit down from 86 ms and the open from 0.28 s. Replacing all 4,095 lines of a
+pattern, and the tokenizer, recovery and formatter checks take only the
+buffers they use. That brought the edit down from 86 ms and the open from
+0.28 s. Formatting that document takes about 94 ms, down from 128 ms. Replacing all 4,095 lines of a
 document of empty lines with the same text took 0.16 s for the whole
 process. The previous adoption rule exhausted the backend's fuel at 256
 such lines. Without the limit, reloading 500 distinct colliding 5-byte

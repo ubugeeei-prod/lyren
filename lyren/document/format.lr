@@ -34,47 +34,47 @@ let plain_name :=
     | _ when ((get (text, start)) - 97) < 26 -> plain_tail (text, start + 1, end)
     | _ -> false
 
+// The checks below read the source and its token marks directly, since
+// passing the revision would copy all six of its buffers on every call.
 let simple_value :=
-  | (doc : revision, i : u32, end : u32) -> match true with
+  | (text : bytes, tokens : bytes, i : u32, end : u32) -> match true with
     | _ when i == end -> false
-    | _ when part_is (doc, i, end, decimal_token) -> true
-    | _ when part_is (doc, i, end, identifier) ->
-      plain_name (source doc, i, token_end (doc, i, end))
+    | _ when mark_is (tokens, i, end, decimal_token) -> true
+    | _ when mark_is (tokens, i, end, identifier) ->
+      plain_name (text, i, next_mark (tokens, i + 1, end))
     | _ -> false
 
 let trailing_trivia :=
-  | (doc : revision, i : u32, end : u32) -> (
-    let text := source doc;
+  | (text : bytes, tokens : bytes, i : u32, end : u32) -> (
     let next := horizontal (text, i, end);
     match true with
       | _ when next == end -> true
       | _ when line_break (get (text, next)) -> true
-      | _ -> part_is (doc, next, end, comment)
+      | _ -> mark_is (tokens, next, end, comment)
   )
 
 // Return only the range to replace with " = ". An empty range is a veto.
 let value_range :=
-  | (doc : revision, left : u32, op : u32, end : u32) -> (
-    let right := horizontal (source doc, op + 1, end);
-    match simple_value (doc, right, end) with
+  | (text : bytes, tokens : bytes, left : u32, op : u32, end : u32) -> (
+    let right := horizontal (text, op + 1, end);
+    match simple_value (text, tokens, right, end) with
       | false -> (0, 0)
       | true  -> (
-        let stop := token_end (doc, right, end);
-        match trailing_trivia (doc, stop, end) with
+        let stop := next_mark (tokens, right + 1, end);
+        match trailing_trivia (text, tokens, stop, end) with
           | true  -> (left, right)
           | false -> (0, 0)
       )
   )
 
 let assignment :=
-  | (doc : revision, name : u32, end : u32) -> (
-    let text := source doc;
-    let left := token_end (doc, name, end);
+  | (text : bytes, tokens : bytes, name : u32, end : u32) -> (
+    let left := next_mark (tokens, name + 1, end);
     let op := horizontal (text, left, end);
-    match part_is (doc, op, end, 61) with
+    match mark_is (tokens, op, end, 61) with
       | false -> (0, 0)
       | true  -> match plain_name (text, name, left) with
-        | true  -> value_range (doc, left, op, end)
+        | true  -> value_range (text, tokens, left, op, end)
         | false -> (0, 0)
   )
 
@@ -82,13 +82,14 @@ let rewrite :=
   | (doc : revision, line : u32, end : u32) -> (
     let (start, length, missing) := facts (doc, line);
     let text := source doc;
+    let tokens := marks doc;
     match true with
       | _ when 0 < missing -> (0, 0)
       | _ when length == 0 -> (0, 0)
       | _ when keyword_let (text, start, start + 3) -> (
         let name := horizontal (text, start + 3, end);
-        match part_is (doc, name, end, identifier) with
-          | true  -> assignment (doc, name, end)
+        match mark_is (tokens, name, end, identifier) with
+          | true  -> assignment (text, tokens, name, end)
           | false -> (0, 0)
       )
       | _ -> (0, 0)
