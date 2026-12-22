@@ -307,7 +307,7 @@ only once the filter accepts it. Concatenate `lyren/syntax/arena.lr`,
 `tree.lr`, `words.lr`, `print.lr`, `arena.lr`, `scope.lr` and
 `report.lr`, which give it the checker's declaration table, scope rules,
 limits and verdicts without any type, then these files and
-[recursion.lr](recursion.lr) for the filter. Trimmed, it takes 81,055
+[recursion.lr](recursion.lr) for the filter. Trimmed, it takes 81,219
 bytes.
 
 1. [groups.lr](groups.lr) holds the filter's arena and reads what each
@@ -428,7 +428,10 @@ are accepted and a 16th ends with `limit depth`. Before it did, a chain
 of 22 overflowed the native frames and stopped without a verdict. A ring
 of 10 functions, each calling the next on the same input, retains
 `diverge` after 0.18 s, and a ring of 14 ends with `limit calls` after
-0.19 s.
+0.19 s. Settling the unguarded edges of a corecursive group spends the
+same steps: 300 stream functions that each call the previous one at once
+end with `limit calls` after 0.15 s. A group that spends its steps or
+graphs points at its root, since no one call is to blame.
 
 ## Not yet
 
