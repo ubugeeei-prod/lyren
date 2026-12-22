@@ -22,7 +22,8 @@ The [compiler manifest](../.config.lr) assembles `//compiler:dependent_core`
 in this order. Each file shares the same arena.
 
 1. [syntax.lr](syntax.lr) contains the lexer, parser, arena and natural numbers.
-2. [terms.lr](terms.lr) resolves names, records types and compares levels.
+2. [terms.lr](terms.lr) resolves names, records types, compares levels
+   and reads implicit inputs off an argument's type.
 3. [substitution.lr](substitution.lr) instantiates binders, reduces applications
    and checks conversion. Substitution keys are neutral identities. Opening a
    binder creates a fresh identity even for repeated partial applications.
@@ -217,6 +218,40 @@ let result : bool := use family 3 flag
 Replacing the body of `use` with `true` fails. Its declaration must hold
 for an arbitrary `p`, even though this call specializes `p` to `family`.
 
+## Implicit inputs
+
+Braces mark an implicit input, a level or a type, as in the
+[motivating example](../../.x/spec/11-levels.md) of universe schemas:
+
+```lr
+let id :=
+  | {u : level} {a : type u} (x : a) : a -> x
+
+let small := id nat
+
+let larger := id (type 0)
+```
+
+A positional argument fills the first explicit input. The checker infers
+that argument once, at that input's multiplier, and reads each implicit
+input before it off the argument's type. If the explicit domain is the
+implicit `a`, then `a` is that type. If the domain is `type u`, then `u`
+is the level of that type. A level `u` in the domain of an implicit
+`{a : type u}` is the sort of `a`'s value: one above the level of a
+universe, zero for a primitive type, and the maximum of both sides for a
+function type that does not depend on its input. So `small` fixes `a` as
+`type 0` and `u` as 1, and `larger` fixes `a` as `type 1` and `u` as 2.
+Each use instantiates the schema afresh.
+
+A filled type must inhabit its domain (E37). The argument is then checked
+against the filled domain (E37). An implicit input that no rule
+determines is never guessed: the argument reports E36. The filled values
+become ordinary arguments of the call, so the kernel rechecks them with
+the call's other inputs. A level can no longer be passed positionally to
+an implicit `{u : level}`. Write `(u : level)` for that. Bare `type`
+without a level, generalization and constraints between unknown levels
+are not supported.
+
 ## Usage annotations
 
 The [next-dialect notation](../../.x/spec/04-typed-clauses.md#usage-annotations)
@@ -248,9 +283,10 @@ let shared :=
 - The usage and braces belong to the binder key. Substitution keeps them
   and conversion compares them, so a function that reads its input cannot
   stand in for `forall (v @ 0 : nat) -> u32`.
-- A positional argument cannot fill an implicit input yet (E36). Clauses
-  split only at an explicit input whose shared prefix agrees in usage
-  and braces (E41).
+- A positional argument fills only explicit inputs. No argument type
+  determines an implicit usage parameter, so a call through one reports
+  E36, see [implicit inputs](#implicit-inputs). Clauses split only at an
+  explicit input whose shared prefix agrees in usage and braces (E41).
 - After its body checks, an unannotated clause input without runtime
   demand is inferred as zero, for implicit inputs too. Bit 1 of byte two
   of its key records that. A call through this binder supplies the
@@ -459,7 +495,7 @@ for the limits of this check.
 | 33 | Duplicate declaration or parameter |
 | 34 | Invalid level, misplaced level binder or escaping schema |
 | 35 | Expected a type |
-| 36 | Argument supplied to a non-function or an implicit input |
+| 36 | Argument supplied to a non-function, or an implicit input that the argument's type leaves open |
 | 37 | Argument type mismatch |
 | 38 | Declared type or result mismatch |
 | 39 | Source, arena or recursion depth limit |
@@ -502,8 +538,9 @@ with each application: thirteen check in 0.22 s on darwin-01 and
 fourteen exhaust the arena (E39). The
 [level replay](../../../tests/compiler/levels/README.md) pins both.
 
-This fragment requires explicit arguments and universe levels. It omits
-implicit insertion, bare `type` inference, usage inference beyond zero,
-eta conversion, local lets, patterns, recursion, arithmetic on values,
-data declarations and code generation. The checking rules run entirely
-in Lyren.
+This fragment requires written universe levels. It fills implicit inputs
+only from the next explicit argument's type, as described under
+[implicit inputs](#implicit-inputs). It omits bare `type` inference,
+usage inference beyond zero, eta conversion, local lets, patterns,
+recursion, arithmetic on values, data declarations and code generation.
+The checking rules run entirely in Lyren.

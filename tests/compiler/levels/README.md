@@ -53,6 +53,12 @@ beyond finding the program's file.
 | [offset_partial](cases/offset_partial.lr) | offset | The successor raises v too, so max (u + 1) v differs. |
 | [max_argument](cases/max_argument.lr) | offset | A schema applied to `max u v` substitutes the maximum. |
 | [explicit_instances](cases/explicit_instances.lr) | identity | One module uses one schema at levels 1 and 2. |
+| [implicit_level](cases/implicit_level.lr) | identity | An implicit u of an input in `type u` is the level of the argument's type. |
+| [implicit_function](cases/implicit_function.lr) | identity | A u32 function lives in `type 0`, so `id` keeps it at level 0. |
+| [implicit_universe](cases/implicit_universe.lr) | identity | `nat` fixes a as `type 0`, which does not inhabit `type 0`. |
+| [implicit_unsolved](cases/implicit_unsolved.lr) | identity | No argument type fixes u, and no level is chosen for it. |
+| [implicit_positional](cases/implicit_positional.lr) | identity | A positional argument fills only explicit inputs, so `1` is `x`. |
+| [implicit_later](cases/implicit_later.lr) | identity | Once `1` fixes a as u32, a later input of type a expects u32. |
 | [level_argument](cases/level_argument.lr) | storage | A level cannot fill a runtime input. |
 | [max_value](cases/max_value.lr) | storage | A maximum cannot be a runtime value. |
 | [late_schema](cases/late_schema.lr) | internal | A level binder after an ordinary input is rejected. |
@@ -84,6 +90,11 @@ Each of these changes to the checker made the replay fail.
 - Copying every application and binder that a substitution reaches, even
   without a binding that can occur in it:
   `fuel_arena_within has an unexpected result`.
+- Leaving implicit inputs to positional arguments, as before:
+  `levels_identity has an unexpected result`.
+- Taking one level too many as the sort of a universe: the checker still
+  accepts `id nat`, but the kernel's recheck of the filled inputs rejects
+  `small` with E38, so `levels_identity has an unexpected result`.
 
 ## Run on Apple silicon
 
