@@ -136,7 +136,10 @@ function's flattened argument or result, in declaration order.
 
 1. Save rbx and rbp, which SysV preserves and the B0 machine uses. Set
    the operand and return stacks to their bases and r10 to the exit
-   status 1 stub, the values of `elf_registers`.
+   status 1 stub, the values of `elf_registers`. Unless `main` or an
+   earlier call did, store the arena's first cursor, 65536, in frame
+   zero's slot 2, as the C0 entry would: a foreign entry never runs it,
+   and from cursor 0 the first allocation would overwrite frame zero.
 2. Copy each argument member into a word on the operand stack, zero above
    its width: from its register bits, or from its bytes in the caller's
    stack area, 24 bytes above rsp once the return address, rbx and rbp
@@ -246,7 +249,9 @@ Adapters exist only for x86-64 and only for the subset above. None
 exists for the board, and no adapter is part of any build yet: suite 44
 links them into an image itself. An export adapter sets up the B0
 machine on each call, so the function must not rely on state left by
-`main`, and it is not reentrant. A foreign callee cannot call back into
+`main`, and it is not reentrant. What exported calls allocate stays
+allocated until the process ends, since the arena is never freed. A
+foreign callee cannot call back into
 Lyren code through an export while an import is active. The address of a
 result through memory is trusted as the psABI gives it, not checked.
 Extension of small scalars, the bits above a piece and stack alignment

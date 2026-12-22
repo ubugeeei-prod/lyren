@@ -119,15 +119,16 @@ After the listings, the replay runs ly_change and ly_add of the
 processor in both directions, as the fixtures ask, then `seven`, whose
 seventh argument travels on the stack, `measure`, whose 20-byte result
 travels through memory, `tally`, which takes that record on the stack,
-and `outer`, an export that calls an import. A test binder, the C0 core
-sources followed by [export_entry.lr](export_entry.lr), compiles a
-program and writes the relocated B0 index of its subject, the first of
-`change`, `add`, `seven`, `measure`, `tally` and `outer` that it defines,
-the widths of its input and result and the index of `inner`, or 0, before
-the image. The backend under test, `lower3`, turns the
-image into an ordinary static ELF. Then [adapter.lr](adapter.lr), linked
-with the modules, checks the widths against the subject's C signature and
-links the ELF with a peer written from the psABI, not from `c_lower`.
+`outer`, an export that calls an import, and `keep`, which allocates. A
+test binder, the C0 core sources followed by
+[export_entry.lr](export_entry.lr), compiles a program and writes the
+relocated B0 index of its subject, the first of `change`, `add`, `seven`,
+`measure`, `tally`, `outer` and `keep` that it defines, the widths of its
+input and result and the index of `inner`, or 0, before the image. The
+backend under test, `lower3`, turns the image into an ordinary static
+ELF. Then [adapter.lr](adapter.lr), linked with the modules, checks the
+widths against the subject's C signature and links the ELF with a peer
+written from the psABI, not from `c_lower`.
 
 | Direction | Program | Peer | Runs |
 | --- | --- | --- | --- |
@@ -142,6 +143,7 @@ links the ELF with a peer written from the psABI, not from `c_lower`.
 | Export | [tally.lr](tally.lr) | A 130-byte caller that puts measure's record of 37, 23, 210, 4, the half 2 and true in its stack area, with ff in the padding byte, and the sentinels. `tally` weighs the members 1 to 6. It exits 0 when the sentinels survive and eax is 0x2e9 with the expected low byte, and 3 otherwise. | Expecting e9 exits 0, expecting ea exits 3 |
 | Import | [tally_call.lr](tally_call.lr) | A 52-byte provider that weighs the same record above its return address, the half and the Boolean with `movzx`, plus an increment. main writes the result's low byte. | Increment 0 writes e9, increment 1 writes ea |
 | Import | [tally_wide.lr](tally_wide.lr) | The same provider, with a remainder of 65536 in main's record. | The adapter traps before the call: exit 1, nothing written |
+| Export | [keep.lr](keep.lr) | An 88-byte caller as `outer`'s, passing 1000. `keep` allocates four bytes, stores 1000 in two of them and adds the size to what it reads back. Its `main` writes M. | Expecting 0x3ec exits 0 and writes nothing, expecting 0x3ed exits 3 |
 | Both | [outer.lr](outer.lr) | An 88-byte caller of `outer`'s export adapter passing 20, and a 19-byte provider of `inner`, whose first block jumps to an import adapter. The provider returns twice its argument when rsp + 8 is a multiple of 16 on entry, as at any psABI call, and 1000 otherwise. `outer` adds one. | Expecting 41 exits 0, expecting 42 exits 3 |
 
 The second run of each pair shows that the comparison or the provider
@@ -152,7 +154,10 @@ what a SysV caller and a SysV callee actually exchange with Lyren code.
 `seven`, `measure` and `tally` are the hardware side of the listing's
 adjacent calls with a stack argument, with a result through rdi returned
 in rax and with a record on the stack. `outer` checks the stack alignment
-that the two adapters hand each other through B0 code.
+that the two adapters hand each other through B0 code. Every export run
+links a foreign entry, and `keep` shows what that means for
+`abi_archive`: no Lyren startup runs, since `main` writes nothing, and
+the adapter itself gives the arena its first cursor, so allocation works.
 
 Every step shares one 64 KiB scratch buffer. C0 never frees its
 983,040-byte arena, and running out of it also exits 1 without a
