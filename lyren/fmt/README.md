@@ -112,7 +112,9 @@ much longer than its source.
 The layout of lyren/syntax never breaks a line for its width. Between
 deciding that layout and writing it, the filter visits the tree outside
 in and breaks each line that passes 88 columns where the tree offers a
-break. It counts graphemes, as arrow alignment does. A trailing comment
+break. It counts columns as arrow alignment does, two for a wide
+character such as kana or Han, as in
+[columns.lr](../../tests/compiler/fmt/columns.lr). A trailing comment
 does not count, as in the [width rule](../../.x/lint/code_width.lr).
 
 - A clause list whose lines do not all fit gives up its arrow alignment.
@@ -204,7 +206,7 @@ On Apple silicon the packaged filter took 0.095 s for
 with expressions.lr and numerals.lr into 58,533 bytes, whose 59,726-byte
 layout formats to itself. Without the width pass these took 0.081 s and
 0.20 s, and the layout kept 9 lines over 88 columns instead of none.
-Its trimmed unit is 77,662 bytes of C0's 81,919. Measured as each
+Its trimmed unit is 78,012 bytes of C0's 81,919. Measured as each
 landed, the width pass took 7,204 of them, the record rule 2,250, the
-local groups 1,049 and the step budget 1,009. The filter stays out of
-the tool archive.
+local groups 1,049, the step budget 1,009 and wide columns in the layout
+350. The filter stays out of the tool archive.
