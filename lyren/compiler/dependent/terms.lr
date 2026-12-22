@@ -8,27 +8,27 @@ let fresh :=
 // Attach a type only to a parsed name. Neutral identities retain the
 // original binder spelling in their third field through substitution.
 let remember :=
-  | (b : bytes, id : u32, ty : u32) : u32 -> match id with
+  | (b : bytes) (id ty : u32) : u32 -> match id with
     | 0 -> 0
     | _ -> store32 (b, id + 12, ty)
 
 let typed :=
-  | (b : bytes, value : u32, ty : u32) : u32 -> node (b, 19, 0, value, ty, 0)
+  | (b : bytes) (value ty : u32) : u32 -> node (b, 19, 0, value, ty, 0)
 
 // Keep the normal value next to the type on each parsed occurrence.
 let remember_entry :=
-  | (b : bytes, id : u32, entry : u32) : u32 -> match id with
+  | (b : bytes) (id entry : u32) : u32 -> match id with
     | 0 -> 0
     | _ -> (
-      let ty := remember (b, id, second (b, entry));
+      let ty := remember b id (second (b, entry));
       store32 (b, id + 16, first (b, entry))
     )
 
 let lookup :=
-  | (b : bytes, env : u32, stop : u32, id : u32) : u32 -> match true with
+  | (b : bytes) (env stop id : u32) : u32 -> match true with
     | _ when env == stop -> 0
     | _ when same_name (b, first (b, env), id) -> second (b, env)
-    | _ -> lookup (b, third (b, env), stop, id)
+    | _ -> lookup b (third (b, env)) stop id
 
 // Locals form a short lexical chain. Globals never leave scope and can
 // share a bucket without losing declaration order or spelling checks.
@@ -36,12 +36,12 @@ let globals :=
   | (hash : u32) : u32 -> 960000 + ((hash % 1024) * 4)
 
 let bucket :=
-  | (b : bytes, id : u32) : u32 -> globals (third (b, id))
+  | (b : bytes) (id : u32) : u32 -> globals (third (b, id))
 
 // After lexical and global names, the prelude supplies nat (34) and
 // usage (35) in type 0. Base 37 spellings of five letters are exact.
 let prelude :=
-  | (b : bytes, id : u32) : u32 -> (
+  | (b : bytes) (id : u32) : u32 -> (
     let hash := third (b, id);
     let kind := match first (b, id) with
       | 3 when hash == 69876     -> 34
@@ -49,51 +49,49 @@ let prelude :=
       | _                        -> 0;
     match kind with
       | 0 -> 0
-      | _ -> typed (b, node (b, kind, 0, 0, 0, 0), universe (b, level (b, 0, 0)))
+      | _ -> typed b (node (b, kind, 0, 0, 0, 0)) (universe b (level b 0 0))
   )
 
 // Complete a lookup whose local part is already known.
 let resolved :=
-  | (b : bytes, id : u32, local : u32) : u32 -> (
+  | (b : bytes) (id local : u32) : u32 -> (
     let declared := match local with
-      | 0 -> lookup (b, load32 (b, bucket (b, id)), 0, id)
+      | 0 -> lookup b (load32 (b, bucket b id)) 0 id
       | _ -> local;
     let entry := match declared with
-      | 0 -> prelude (b, id)
+      | 0 -> prelude b id
       | _ -> declared;
     match entry with
       | 0 -> reject (b, 32, at_pos (b, id))
       | _ -> (
-        let fact := remember_entry (b, id, entry);
+        let fact := remember_entry b id entry;
         entry
       )
   )
 
 let resolve :=
-  | (b : bytes, env : u32, id : u32) : u32 -> resolved (b, id, lookup (b, env, 0, id))
+  | (b : bytes) (env id : u32) : u32 -> resolved b id (lookup b env 0 id)
 
 let level :=
-  | (b : bytes, base : u32, offset : u32) : u32 -> node (b, 15, 0, base, offset, 0)
+  | (b : bytes) (base offset : u32) : u32 -> node (b, 15, 0, base, offset, 0)
 
 let universe :=
-  | (b : bytes, rank : u32) : u32 -> node (b, 3, 0, rank, 0, 0)
+  | (b : bytes) (rank : u32) : u32 -> node (b, 3, 0, rank, 0, 0)
 
 // A successor raises both levels of a maximum, so (max u v) + 1 and
 // max (u + 1) (v + 1) are one level.
 let shift :=
-  | (b : bytes, rank : u32, amount : u32) : u32 -> match get (b, rank) with
+  | (b : bytes) (rank amount : u32) : u32 -> match get (b, rank) with
     | _ when amount == 0 -> rank
-    | 16 -> maximum (
-      b,
-      shift (b, first (b, rank), amount),
-      shift (b, second (b, rank), amount)
-    )
-    | _ -> level (b, first (b, rank), add_nat (b, second (b, rank), amount, 0, 0))
+    | 16 -> maximum b
+      (shift b (first (b, rank)) amount)
+      (shift b (second (b, rank)) amount)
+    | _ -> level b (first (b, rank)) (add_nat (b, second (b, rank), amount, 0, 0))
 
 // Level arguments are checked in a separate syntactic class. In particular
 // a u32 variable is never a level, even if its definition is a numeral.
 let rank_of :=
-  | (b : bytes, env : u32, term : u32) : u32 -> (
+  | (b : bytes) (env term : u32) : u32 -> (
     let depth := enter b;
 
     let pos := at_pos (b, term);
@@ -101,18 +99,16 @@ let rank_of :=
     let result := match get (b, term) with
       | _ when failed b -> 0
       | 1 -> (
-        let entry := resolve (b, env, term);
+        let entry := resolve b env term;
         match get (b, second (b, entry)) with
           | 4 -> first (b, entry)
           | _ -> reject (b, 34, pos)
       )
-      | 2 -> level (b, 0, first (b, term))
-      | 9 -> shift (b, rank_of (b, env, first (b, term)), second (b, term))
-      | 16 -> maximum (
-        b,
-        rank_of (b, env, first (b, term)),
-        rank_of (b, env, second (b, term))
-      )
+      | 2 -> level b 0 (first (b, term))
+      | 9 -> shift b (rank_of b env (first (b, term))) (second (b, term))
+      | 16 -> maximum b
+        (rank_of b env (first (b, term)))
+        (rank_of b env (second (b, term)))
       | _ -> reject (b, 34, pos);
     leave (b, result)
   )
@@ -120,18 +116,18 @@ let rank_of :=
 // Compare maxima extensionally. A constant n is bounded by any u+k with
 // n <= k. A variable summand requires the same base on the right.
 let below :=
-  | (b : bytes, x : u32, y : u32) : bool -> (
+  | (b : bytes) (x y : u32) : bool -> (
     let depth := enter b;
 
     let answer := match true with
       | _ when failed b -> false
       | _ when x == y -> true
-      | _ when (get (b, x)) == 16 -> match below (b, first (b, x), y) with
+      | _ when (get (b, x)) == 16 -> match below b (first (b, x)) y with
         | false -> false
-        | true  -> below (b, second (b, x), y)
-      | _ when (get (b, y)) == 16 -> match below (b, x, first (b, y)) with
+        | true  -> below b (second (b, x)) y
+      | _ when (get (b, y)) == 16 -> match below b x (first (b, y)) with
         | true  -> true
-        | false -> below (b, x, second (b, y))
+        | false -> below b x (second (b, y))
       | _ when (compare_nat (b, second (b, x), second (b, y), 0)) == 2 -> false
       | _ when (first (b, x)) == 0 -> true
       | _ -> (first (b, x)) == (first (b, y));
@@ -141,7 +137,7 @@ let below :=
   )
 
 let maximum :=
-  | (b : bytes, x : u32, y : u32) : u32 -> match true with
-    | _ when below (b, x, y) -> y
-    | _ when below (b, y, x) -> x
+  | (b : bytes) (x y : u32) : u32 -> match true with
+    | _ when below b x y -> y
+    | _ when below b y x -> x
     | _ -> node (b, 16, 0, x, y, 0)
