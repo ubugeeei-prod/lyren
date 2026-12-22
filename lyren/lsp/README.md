@@ -58,10 +58,10 @@ They share UTF-16 coordinates, hover ranges and snapshot framing.
 * For the router append `../compiler/dependent/dialect.lr`, `response.lr`,
   `json.lr`, `tool_reply.lr` and `server.lr`.
   It handles JSON-RPC, lifecycle, document versions and incremental edits.
-  It also renders formatter replies and S0 hover from external tools.
+  It also renders formatter replies and every hover from tool rows.
 * Append `response.lr`, the [checker sources][checker] and `render.lr` for diagnostics
-  and dependent hover. The [CLI filter][checker] links the same checker
-  with the specializer and has its own request protocol.
+  and the rows of dependent hover. The [CLI filter][checker] links the same
+  checker with the specializer and has its own request protocol.
 
 [checker]: ../compiler/dependent/README.md#checker-source-order
 
@@ -86,16 +86,17 @@ Both carry the zero-based cursor byte offset as a little-endian u32 followed
 by the JSON-encoded request ID. The router scans the current snapshot for
 each hover, so edits can change the grammar.
 
-For replies, the host sends operations 10–12 to the router and 6–9 and 13
-to the checker image. The router distinguishes reply operations from
-lifecycle states 0–2 by the first byte. Each filter receives the operation
-byte, the cursor word for hover, then
-packets for URI or ID and snapshot. Operation 13 ends there. The renderer
-derives dependent facts directly from that snapshot. All other operations
-append a tool output packet. Operations 6–8 also carry a lint packet.
-Operation 11 reports formatter failure.
+For replies, the host sends operations 10–12 to the router and 6–9 to the
+checker image. The router distinguishes reply operations from lifecycle
+states 0–2 by the first byte. Each filter receives the operation byte, the
+cursor word for hover, then packets for URI or ID, snapshot and tool
+output. Operations 6–8 also carry a lint packet. Operation 11 reports
+formatter failure.
 
-For operation 12 the host sends an empty facts packet on analysis failure.
-The router reads one TSV row at a time, with a 256 KiB limit per row
-including LF, and checks the spelling against the source. Both hover paths
-return JSON bytes ready for framing.
+Hover replies are always operation 12. For S0 the host runs `lr types`
+on the snapshot. For operation 13 it sends the checker image 13, the
+cursor word and the snapshot packet. The renderer checks the snapshot and
+writes the `lr types` row of the occurrence under the cursor, if any.
+The facts packet is empty on analysis failure. The router reads one TSV
+row at a time, with a 256 KiB limit per row including LF, and checks the
+spelling against the source. It returns JSON bytes ready for framing.
