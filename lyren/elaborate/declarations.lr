@@ -67,22 +67,27 @@ let integer_scalar :=
       | _ -> decimal_spelling b (start + 1) end
   )
 
+// The scalar type a prelude word names, or zero.
+let scalar_named :=
+  | (b : bytes) (node : u32) : u32 -> match word_code b node with
+    | 5  -> prim type_bool
+    | 6  -> prim type_u32
+    | 7  -> prim type_string
+    | 18 -> prim type_u8
+    | 27 -> str_type 0
+    | _  -> 0
+
 let type_name :=
   | (b e : bytes) (node : u32) : u32 -> (
     let at := node_start b node;
     let declared := find_declaration b e node;
+    let scalar := scalar_named b node;
     match true with
       | _ when 0 < declared -> declared_type b e (declared - 1) at
-      | _ -> match word_code b node with
-        | 5  -> prim type_bool
-        | 6  -> prim type_u32
-        | 7  -> prim type_string
-        | 18 -> prim type_u8
-        | 27 -> str_type 0
-        | 28 -> unsupported e missing_type_form at
-        | _  -> match integer_scalar b node with
-          | true  -> unsupported e missing_type_form at
-          | false -> reject_rule e rule_scope at
+      | _ when 0 < scalar -> scalar
+      | _ when (word_code b node) == word_bytes -> unsupported e missing_type_form at
+      | _ when integer_scalar b node -> unsupported e missing_type_form at
+      | _ -> reject_rule e rule_scope at
   )
 
 let type_application :=
@@ -385,14 +390,15 @@ let nominal_type :=
       )
   )
 
-// A name declared as a nominal type gives that type, or zero.
+// A name declared as a nominal type gives that type, and a prelude word
+// that the unit does not declare its scalar type, or zero.
 let nominal_named :=
   | (b e : bytes) (node : u32) : u32 -> (
     let found := match (node_kind b node) == tree_name with
       | true  -> find_declaration b e node
       | false -> 0;
     match found with
-      | 0 -> 0
+      | 0 -> scalar_named b node
       | _ -> (
         let ty := check_declaration b e (found - 1);
         match declaration_kind e (found - 1) with
@@ -401,7 +407,8 @@ let nominal_named :=
       )
   )
 
-// An alias of a nominal type keeps its identity and its constructors.
+// An alias of a nominal type keeps its identity and its constructors, and
+// a transparent alias of a scalar type, as `let word := u32`, is that type.
 let elaborate_declaration :=
   | (b e : bytes) (index written : u32) : (u32, u32) -> (
     let value := declaration_value e index;
@@ -596,7 +603,9 @@ let check_declaration :=
 
 // A nominal declaration used as a value is its representation
 // constructor. Constructor clauses replace it, and a value that selects
-// among them is not part of this fragment, nor is default as a value.
+// among them is not part of this fragment, nor is default as a value. A
+// scalar is its own representation, so an alias of u32 used as a value
+// is the scalar constructor u32 -> u32.
 let declaration_value_type :=
   | (b e : bytes) (index at : u32) : u32 -> (
     let ty := check_declaration b e index;

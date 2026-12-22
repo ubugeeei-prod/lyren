@@ -46,6 +46,7 @@ fails.
 | Row | Reading |
 | --- | --- |
 | inference_head | Accepted: the meters input selects the meters candidate. |
+| inference_alias | A coverage error at the `word` clause: a transparent alias of u32 has u32's head, so the two clauses form one group, and chapter 04 rejects the shadowed clause. |
 | inference_annotated | A type error: `u8 256` chooses u8, and the range check of that candidate rejects the numeral. |
 | inference_result | Rejected as `ambiguous`: chapter 42 forbids a bare result type to supply an input. |
 
@@ -62,6 +63,9 @@ a rejection.
 | [logged_candidate](cases/logged_candidate.lr) | inference_head | Selecting the logging candidate adds its log, which a pure signature rejects. |
 | [same_head](cases/same_head.lr) | inference_alias | Two meters clauses: the second is unreachable, a coverage error. |
 | [nominal_alias](cases/nominal_alias.lr) | inference_alias | An alias of meters keeps its identity, so it splits nothing either. |
+| [scalar_alias](cases/scalar_alias.lr) | inference_alias | An alias of u32 is u32 as an input's type, and `word 21` makes a u32. |
+| [alias_split](cases/alias_split.lr) | inference_alias | Aliases of bool and u32 split as the scalars do, and `word 3` selects the u32 candidate. |
+| [alias_range](cases/alias_range.lr) | inference_annotated | `byte 256` for an alias of u8 is the type error of `u8 256`. |
 | [numeral](cases/numeral.lr) | inference_range | A bare 256 between u8 and u32 is ambiguous, although only u32 holds it. |
 | [wide](cases/wide.lr) | inference_range | A u64 input is unsupported, which keeps the row pending. |
 | [in_range](cases/in_range.lr) | inference_annotated | `u8 255` fits the candidate it chooses. |
@@ -74,11 +78,11 @@ a rejection.
 | [most_candidates](cases/most_candidates.lr) | inference_head | A set holds 32 candidates, and the last one is selected. |
 | [many_candidates](cases/many_candidates.lr) | inference_head | A 33rd candidate ends the check with `limit candidates`. |
 
-Rows inference_alias, inference_range, inference_partial,
-inference_arrow and inference_guard stay pending until the checker reads
-transparent aliases of scalars, u64, candidates of several inputs,
-selection by an expected function type and guarded clauses. The other
-four rows need modules, imports, edit sessions and previews.
+Rows inference_range, inference_partial, inference_arrow and
+inference_guard stay pending until the checker reads u64, candidates of
+several inputs, selection by an expected function type and guarded
+clauses. The other four rows need modules, imports, edit sessions and
+previews.
 
 ## Controls
 
@@ -103,5 +107,5 @@ printf C | cat - image | ./checker
 ```
 
 On darwin-01 a replica of the suite's harness, whose `build` links
-Mach-O objects with the system linker, ran the whole suite in 9.3 s,
-including five compilations and 20 programs.
+Mach-O objects with the system linker, ran the whole suite in 8.3 s,
+including five compilations and 24 programs.
