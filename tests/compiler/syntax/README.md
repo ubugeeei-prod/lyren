@@ -203,7 +203,7 @@ line, `aligned: 9 layouts, 11 files at a fixed point`.
 ## Tokens
 
 [tokens.lr](tokens.lr) lists the token table, each kind with its byte
-span, for 87 sources written from the
+span, for 90 sources written from the
 [source profile](../../../lyren/.x/spec/03-syntax.md). Malformed UTF-8
 gives one error token per byte: a lone `ff` between two names, as in
 `syntax_invalid` of [syntax.jsonl](../../../lyren/.x/tests/syntax.jsonl),
@@ -255,9 +255,14 @@ it is one error token, and its first two bytes alone are two. The last
 four read Japanese names: `ユーザー` with its prolonged sound mark, `人々`
 with its iteration mark and か followed by the combining U+3099 are one
 name each, while U+30A0 after ア is punctuation and one error token.
-Four more read `Ґа` from the Cyrillic supplement, `ết` from Latin
-Extended Additional and `Άλ` with an accented Greek capital as one name
-each, while the Greek tonos U+0384, a symbol, is an error token.
+Three more follow the XID tables of the Unicode database: the spacing
+sound marks U+309B after か and U+309C before `x` are one error token
+each, since NFKC splits either into a space and a combining mark, while
+the iteration mark U+309D after か stays in its name. The main lexer took
+both sound marks into names and fails `sound_mark`. Four more read `Ґа`
+from the Cyrillic supplement, `ết` from Latin Extended Additional and
+`Άλ` with an accented Greek capital as one name each, while the Greek
+tonos U+0384, a symbol, is an error token.
 
 Eleven read numbers after
 [the data chapter](../../../lyren/.x/spec/14-data.md). `1.25e-2` from
@@ -331,7 +336,7 @@ observation and [checks.lr](checks.lr) alone. The runner checks its
 summary line:
 
 ```text
-tokens: 87 cases, 8000 holes and 15000 lines in one literal, 10000 unclosed, 1 edit, 2000 random
+tokens: 90 cases, 8000 holes and 15000 lines in one literal, 10000 unclosed, 1 edit, 2000 random
 ```
 
 [contents.lr](contents.lr) reads the contents of 28 literals and 6 byte
