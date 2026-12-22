@@ -4,27 +4,81 @@
 
 Lyren combines low-latency systems programming, functional programming and machine-checked mathematics. Uniform binding, clauses, products, sums and ordinary term application should keep the number of special forms small. A programmer should be able to state and prove a bound on a buffer operation, choose storage and inspect the resulting code in the same language. No required tracing collector, mandatory runtime, implicit heap fallback or default libc dependency is part of that design.
 
-Start with the [development profiles and conformance gates](profile.md) for decisions on issues #67 through #77.
+## Reading order
 
-## Chapters
+Start with **01** for the scope of each profile and **02** for the core
+syntax. For a shorter tour, read **02 → 09 → 14 → 17 → 21 → 32**.
+The numbers indicate reading order. Existing profile numbers, rule IDs
+and decision IDs keep their meaning.
 
-| Chapter | Questions it answers |
-| --- | --- |
-| [Next dialect decisions](elaboration.md) | How do uniform definitions, automatic generalization, checked evidence and erasure interact? |
-| [Independent proof solver](solver.md) | How are omitted proofs found, replayed and checked across language boundaries? |
-| [Source, binding and evaluation](language.md) | How are values, types, proofs, clauses, labels, updates, continuations and syntax extensions written and evaluated? |
-| [Elaboration, computation and proof](types.md) | What can be inferred, specialized, evaluated at build time or erased? What must the kernel check? |
-| [Effects, resources and concurrency](resources.md) | Who owns a place, when can a task suspend, and what happens on failure or cancellation? |
-| [Numbers and text](data.md) | What do exact literals, machine operations, Unicode views and interpolation preserve? |
-| [Modules and library contracts](library.md) | How do projection, visibility, dictionaries and iterator consumers compose? See the [operation index](std-crosswalk.md). |
-| [Implementation and compatibility](toolchain.md) | What must bootstrap, Coda, packages, builds, editors and releases preserve? |
+For the bootstrap compiler, go directly to the [S0 revision 7 contract](s0/).
+
+### Language basics
+
+- [01 · Development profiles](01-profile.md)
+- [02 · Source, binding and evaluation](02-language.md)
+- [03 · Source profile 1](03-syntax.md)
+- [04 · Typed clauses and uniform definitions](04-typed-clauses.md)
+- [05 · Clause boundaries and bitwise OR](05-bars.md)
+- [06 · Pure guards](06-guards.md)
+- [07 · Construction and derived defaults](07-defaults.md)
+- [08 · Recursive groups and productivity](08-recursion.md)
+
+### Types and proofs
+
+- [09 · Elaboration, computation and proof](09-types.md)
+- [10 · Elaboration and checked evidence](10-elaboration.md)
+- [11 · Universe schemas and conversion](11-levels.md)
+- [12 · Checking, computation and evidence](12-kernel.md)
+- [13 · Independent proof solver](13-solver.md)
+
+### Values and modules
+
+- [14 · Numbers and text](14-data.md)
+- [15 · Numeric profile 1](15-numeric.md)
+- [16 · Integer division](16-division.md)
+- [17 · Modules and library contracts](17-library.md)
+- [18 · Modules, layout and access](18-interfaces.md)
+- [19 · Library profile 1](19-services.md)
+- [20 · Standard library operation index](20-std-crosswalk.md)
+
+### Ownership and memory
+
+- [21 · Effects, resources and concurrency](21-resources.md)
+- [22 · Memory model 1](22-memory.md)
+- [23 · Addresses and access authority](23-provenance.md)
+- [24 · Validity, layout and optimization 1](24-layout.md)
+- [25 · Construction in place](25-placement.md)
+- [26 · Partial moves and destruction](26-destruction.md)
+- [27 · Checked transport of owned values](27-transport.md)
+
+### Effects and execution
+
+- [28 · Computations and retained state](28-computation.md)
+- [29 · Structured concurrency profile 1](29-concurrency.md)
+- [30 · Checked execution and the built-in interpreter](30-execution.md)
+- [31 · Resource contracts and cost queries](31-cost.md)
+
+### Toolchain and interoperability
+
+- [32 · Implementation and compatibility](32-toolchain.md)
+- [33 · Self-hosted builds](33-build.md)
+- [34 · Development artifacts and incremental reuse](34-artifacts.md)
+- [35 · External boundaries, profile 1](35-abi.md)
+- [36 · Foreign interoperability and freestanding systems](36-freestanding.md)
+
+### Reference
+
+- [37 · Design decisions](37-decisions.md)
+- [38 · Rule concordance](38-rules.md)
+- [39 · Decision queue](39-open.md)
 
 ## How to use a contract
 
 1. Identify the dialect and edition. Stage specifications govern stage behavior. Never infer full-language semantics from a seed shortcut.
-2. Find the [70 design entries](decisions.md). D01–D53 record adopted directions. D54–D70 retain the recommendation status of the original ledger. Later specific observations can settle a narrower question.
-3. Look up the [269 rules](rules.md). Each R identifier links its [law](index.json), original page, input and expected observation. These are finite requirements. The remaining corpus adds boundary and scenario cases. A fixture is not proof that an adapter executes it.
-4. Check the [decision queue](open.md). Within the full draft use specific revisions and recorded rules over earlier illustrative examples. Where requirements conflict, keep both examples, document the conflict and settle it explicitly before treating one as normative. A recommendation, performance target or open algorithm is not a stable promise.
+2. Find the [70 design entries](37-decisions.md). D01–D53 record adopted directions. D54–D70 retain the recommendation status of the original ledger. Later specific observations can settle a narrower question.
+3. Look up the [269 rules](38-rules.md). Each R identifier links its [law](index.json), original page, input and expected observation. These are finite requirements. The remaining corpus adds boundary and scenario cases. A fixture is not proof that an adapter executes it.
+4. Check the [decision queue](39-open.md). Within the full draft use specific revisions and recorded rules over earlier illustrative examples. Where requirements conflict, keep both examples, document the conflict and settle it explicitly before treating one as normative. A recommendation, performance target or open algorithm is not a stable promise.
 5. For a change, update the English chapter, affected rule and evidence together. Retain prior observations for supported editions. Run [the checks](../../../docs/checks.md). Record unsupported cases rather than inferring success from the absence of a diagnostic.
 
 The [core](core.lr) and [contract](contracts.lr) fragments express part of the specification in Lyren. Independent checking and full positive and negative coverage are ongoing [work](https://github.com/ubugeeei-prod/lyren/issues/22).

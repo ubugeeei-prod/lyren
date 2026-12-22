@@ -1,0 +1,127 @@
+# Source, binding and evaluation
+
+[01 · Development profiles](01-profile.md) · [Contents](README.md) · [03 · Source profile 1](03-syntax.md)
+
+[Specification](README.md) · Book chapters 0–5 and 15 · [Rules](index.json) R001–R012, R035–R060, R139–R188, R226–R269
+
+This chapter specifies the full language draft. [S0](s0/) has its own smaller grammar. Examples are independent fragments unless explicitly linked. The grammar below describes forms, not a parser generator input.
+
+## Source and formatting
+
+Use `.lr` source files. Accept UTF-8 and diagnose malformed bytes before normal parsing. Keep original bytes and offsets available to recovery tools. Prefer ASCII spellings. Unicode letters and mathematical operators are permitted. Compare identifiers in NFC, preserving spelling for display and edits. Do not infer type, constructor, variable or module status from capitalization. Use snake_case in the public library and examples. Alternative accepted arrows must lead to the same term. See the [syntax profile](03-syntax.md).
+
+Spacing separates tokens. Line breaks and indentation are not block delimiters. Preserve comments and their attachment. The formatter places one blank line between top-level declarations, keeps leading comments with their declaration, groups related locals, and prints each sum constructor on its own line. Put function clauses one level below their declaration and match arms one level below the line introducing the match. A level is two spaces. Do not vertically align unrelated equals signs. Parsing must be possible before type checking.
+
+A line comment starting with exactly three slashes (`///`) documents the
+declaration directly below it. Consecutive documentation lines form one
+block. A blank line or an ordinary comment breaks attachment. The source
+view in [lr docs](../../cli/README.md#generate-api-documentation) currently
+covers top-level `let` declarations starting in column one.
+
+```text
+let id =
+  | x -> x
+
+let read =
+  | value ->
+    match value with
+      | some x -> x
+      | none -> 0
+```
+
+Use the same `| patterns -> body` clauses for anonymous functions, named functions, matching and callbacks. Zero patterns give `| -> body`. A multi-argument clause spells its patterns in application order. A comma creates one product argument. Constructors in a sum are alternatives, not executable arms. The formatter may break expressions without changing those distinctions. At clause depth a bare bar starts a sibling. Group infix OR in the body, as in `| n -> (n | 1)`. See [clause boundaries and recovery](05-bars.md).
+
+## Declarations and scope
+
+This table and the historical examples below use the earlier draft.
+For new language work, follow [the next dialect](10-elaboration.md#binding-and-identity).
+Its plain `:=` is transparent and `:= new` introduces nominal identity.
+[Updates and labels](10-elaboration.md#binding-update-and-equality) also use
+`:=`. A single `=` always forms a path in the next dialect.
+Do not infer the edition from the right side.
+
+| Form | Meaning |
+| --- | --- |
+| `let x = e` | Bind the term. If it denotes a type this is a transparent definition. |
+| `let x : t = e` | Check e against t before binding. An annotation alone does not seal a representation. |
+| `let t := representation` | Generate a distinct type identity, possibly indexed by parameters. |
+| `let x = e; body` | Evaluate e once, then evaluate body with x in scope. |
+| `let _ = e; body` | Evaluate e and discard only if allowed by its usage contract. |
+| `let x = mut e; body` | Introduce a mutable place. Updating it requires exclusive access. |
+| `place = e` | Write an existing assignable place. Never declare a new name by assignment. |
+
+A compilation unit contains declarations. A new top-level declaration or EOF ends the previous one. Collect module names first, check mutually dependent groups together and reject cycles demanding an initial value before it exists. A local initializer cannot see its own new binding or a later local. Top-level initialization cannot perform ambient I/O or consume randomness. Declared build inputs belong to the staging rules.
+
+A value, function, type, universe or proof can occupy the right-hand side. A value binding is the arity-zero case of the declaration model. Referencing a computed value shares it. Constructing an explicit nullary closure delays its body until each `()` invocation. With a counter starting at one, `let x = tick (); (x, x)` produces `(1, 1)` and `let f = | -> tick (); (f (), f ())` produces `(1, 2)` in separate runs. No implicit repeated effects follow from the uniform binding model.
+
+Application associates left. Function types associate right. `add 7 5` means `(add 7) 5`. Partial application retains supplied arguments with their usage restrictions. Write unnamed argument types unless a later type depends on a value, as in `(n : nat) -> u8 -> array u8 n`. An immediately saturated, statically known call should require no intermediate closure allocation.
+
+## Grouping and evaluation
+
+- `()` is unit. `(x)` groups. `(x, y)` is a positional product. In labeled products the field assignment binds a component. A trailing comma can mark a singleton field.
+- `(e; f)` evaluates e, discharges the result and evaluates f only on normal completion. The result is f's result. `(e; f;)` appends unit. A discarded result still incurs its effects and destruction obligations.
+- Ordinary application, operands and explicitly supplied fields evaluate once, left to right. Rearranging physical fields never changes the order of effects. A semicolon after a match sequences outside it. Group a multi-step arm as `(log x; use x)`. Group an inner match when another arm could belong to either match.
+- Evaluate a match subject once. Try arms in source order. Test a pattern before its guard. Only a successful guard commits moves and selects its body. A failed extractor proceeds to the next arm. Require an exhaustive set of alternatives after refinement. Guarded clauses alone do not cover an input without a coverage argument. An impossible indexed constructor needs an impossibility justification.
+- Use guarded clauses and matches for conditionals. There is no dedicated `if`/`else` form. [Guards](06-guards.md) permit pure computation and shared inspection. Trace guard entry in the evaluator for R146.
+
+## Products, sums and nominal identity
+
+```text
+let byte = uint 8
+
+let user_id := u64
+
+let uid = user_id
+
+let option :=
+  | a -> (
+    | none
+    | some a
+  )
+
+let coord := (
+  x = 0.0,
+  y = 0.0,
+)
+
+let origin = coord ()
+```
+
+`uid` and `user_id` share identity. A second declaration `let post_id := u64` creates another identity even with equal representation. Transparent aliases unfold subject to visibility. There is no structural width subtyping. Convert a larger product by explicitly projecting and constructing the required product. Structural equality of anonymous product shapes does not introduce a subtype relation.
+
+A comma separates product components, with or without labels. A bar separates sum alternatives. `(nat | string)` admits injections `inl` and `inr`. Named alternatives carry zero or one payload, which may itself be a product. Recursive definitions can name themselves without an explicit box at every occurrence. A constructor result may refine indices, as in `nil : ilist a 0` and `cons (a, ilist a n) : ilist a (succ n)`. The shortened indexed form requires a uniquely recoverable result. A constructor's availability and the right to decompose a value follow its public interface.
+
+Type constructors take ordinary terms. `uint 64 3` applies the width, then constructs a value. A resolved value of another type does not become a literal again. Public construction operations and expected types can determine missing type arguments. Require a local annotation when type application and construction remain ambiguous. `coord ()` selects defaults if the empty input constructor is available. [Direct construction and derived defaults](07-defaults.md) keep a scalar value distinct from a constructor. A unit constructor can provide the canonical generic default.
+
+### Labels, spread and assignment
+
+A group of labeled arguments is one product. Match by label independently of physical order. Reject duplicate explicit fields, unknown labels and missing required fields. Do not curry missing fields. Shorthand requires a unique in-scope value. Evaluate a default only when omitted. Its effects belong to that call and it may read preceding initialized fields.
+
+A leading `..` at a component spreads a value. Positional spread preserves order. Named spread retains labels. Allow one explicit override, require resolution of competing sources and preserve unused owned fields in the source where partial moves are legal. Spread cannot expose hidden representation. Recompute dependent implicit fields from the replacement. A spread field already present is not a missing default.
+
+`(x, y) = (y, x)` reads all right sides before writing, recursively respecting shape. A failure during RHS evaluation leaves the destinations unassigned by this operation, without rolling back unrelated effects. Reject conflicting destinations and invalid dependent lengths. Allow swaps of distinct noncopyable owners. Multiple stores do not constitute an atomic operation.
+
+## Control as application
+
+```text
+let find =
+  | xs target -> (
+    let found = with escape;
+    each xs with
+      | x when x == target -> found (some x)
+      | _ -> ();
+    none
+  )
+```
+
+`let x = with f a; body` passes the rest of the enclosing sequence as the final callback, as in `f a (| x -> body)`. `let _ = with attempt; ...` binds an ignored argument. Postfix `each xs with | x -> body` supplies an explicit callback whose extent is its clauses. `match x with` selects clauses on x. These forms share clause notation. The lifetime, usage and result of a continuation are checked by its contract.
+
+Use `loop initial with` and `next state` for repeated transitions. A final result leaves that loop. `each` traverses a source. Scoped escape functions provide early exits from the chosen enclosing computation. A stream supplies a scoped yield operation. An exit cannot outlive its handler. These operations need no family of special return, break and yield statements.
+
+## Operators and extension scopes
+
+`x |> f a` supplies the left value last. First bind a fresh temporary to x, then evaluate `f a`, then apply it to that temporary. Preserve exactly one evaluation, borrowing and moves. The pipeline is left-associative, below application and arithmetic and above sequencing. Lex it as one token.
+
+Precedence is a directed acyclic relation. Use transitive reachability. Reject cycles, unrelated mixed operators without parentheses and unresolved competing parses. Associativity applies within the declared group. Exponentiation `**` associates right, `^` is bitwise XOR. A chain of comparisons shares intermediate operands and stops after the first false comparison. Mixfix holes each bind one argument. Ordinary partial application remains available. Resolve overloading after parsing. Changing a dictionary cannot regroup tokens.
+
+A grammar is introduced explicitly in a lexical scope and subject to ordinary visibility. Without that introduction, a word is an ordinary name. A parser consumes only the delimited fragments and embedded expressions it receives. Declarative and procedural entry points preserve hole order and binding structure up to bound-name renaming. Introduced temporaries are hygienic. Free references must resolve with legitimate input bindings. Recheck the expanded term, preserve nested origin maps, and never execute generated runtime code merely to show an expansion. Completion is optional. Reject attempted reads past the delimiter, forbidden compile-time effects and ambiguous trees. Reparse dependents of changed grammars and re-expand dependents of observed configuration. See [#77](https://github.com/ubugeeei-prod/lyren/issues/77).

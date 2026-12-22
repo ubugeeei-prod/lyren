@@ -4,7 +4,7 @@ This map separates current behavior from design intent. A passing prototype
 test does not settle the design of the full language. Book pages below refer
 to [draft 0.15](book/language-design.pdf).
 
-See the [English specification](../lyren/.x/spec/README.md) and [decision queue](../lyren/.x/spec/open.md) for the full draft and unresolved contracts.
+See the [English specification](../lyren/.x/spec/README.md) and [decision queue](../lyren/.x/spec/39-open.md) for the full draft and unresolved contracts.
 
 ## Native distribution
 

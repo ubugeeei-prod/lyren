@@ -136,7 +136,7 @@ prototype accepts up to 65534 input bytes including the label. Names are
 case sensitive. Empty path segments, backslashes, absolute paths and dot
 segments are invalid.
 
-A `.x` directory is a [development scope](../.x/spec/build.md#development-scopes).
+A `.x` directory is a [development scope](../.x/spec/33-build.md#development-scopes).
 No member or source path may contain a `.x` segment. `.X` is rejected too
 because it names the same directory on a case-insensitive host. The
 workspace driver applies the same rule to every path it resolves below

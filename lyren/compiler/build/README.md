@@ -2,7 +2,7 @@
 
 This directory evaluates an ordinary Lyren module that computes a package
 with [env.std.build](../../std/build/). It implements part of the
-[self-hosted build contract](../../.x/spec/build.md) for the C0 dialect.
+[self-hosted build contract](../../.x/spec/33-build.md) for the C0 dialect.
 The workspace driver evaluates member modules this way, as described in
 [In the workspace driver](#in-the-workspace-driver).
 
