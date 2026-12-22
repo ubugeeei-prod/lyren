@@ -10,46 +10,14 @@ let executable_path :=
     slice (literal path, 0, n)
   )
 
-// Link and execute in a child. The parent owns the temporary directory,
-// so it can remove the three known files even on a linker or program error.
-let generated_child :=
-  | (path object src dst : u32) -> (
-    let _ := link_darwin (path, object);
-    exec_filter (buffer path, src, dst)
-  )
-
-let discard_program :=
-  | (dir : u32, path : u32) -> (
-    let object := append (path, literal ".o");
-    let staging := append (path, literal ".link");
-    let files := separate (path, separate (object, staging));
-    let cmd := append (literal "/bin/rm\x00-f\x00", files);
-    let _ := require_filter (buffer cmd, 0);
-    require_filter (buffer (append (literal "/bin/rmdir\x00", dir)), 0)
-  )
-
+// The tool helper links the lowered object in a private directory, runs
+// it on input and removes the directory again. The object's length frames
+// it from the input. A failing program returns its stdout flagged.
 let run_generated :=
   | (image : u32, input : u32) -> (
     let lower := sibling_path (literal "darwin_arm64");
     let object := require_filter (buffer lower, image);
-    let src := input_fd input;
-    let dst := io_result (host_memfd "output\x00");
-    let cmd := "/usr/bin/mktemp\x00-d\x00/private/tmp/lr.XXXXXXXX\x00";
-    let line := require_filter (cmd, 0);
-    let dir := slice (line, 0, (length line) - 1);
-    let path := join (dir, literal "program");
-    let pid := host_fork 0;
-    match pid with
-      | 0 -> generated_child path object src dst
-      | _ -> (
-        let _ := io_result (host_close src);
-        let status := match pid < 2147483648 with
-          | true  -> host_wait pid
-          | false -> pid;
-        let _ := discard_program (dir, path);
-        let data := read_fd dst;
-        match io_result status with
-          | 0 -> data
-          | _ -> 2147483648 + data
-      )
+    let count := alloc 4;
+    let _ := store_word (count, 0, length object);
+    run_lowered (cat (literal count, object, input))
   )

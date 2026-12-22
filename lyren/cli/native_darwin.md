@@ -304,9 +304,11 @@ The adjacent `.id` files supply cache keys for trusted executables.
 
 The host selects arm64 Mach-O for native profiles. Explicit Linux profiles
 still cross-compile to ELF. Running a generated B0 program requires the
-local SDK and system linker. The parent creates a private directory,
-waits for the child to link and run the program, then removes its object,
-staging file and executable. A forced shutdown may leave that directory.
+local SDK and system linker. The driver lowers it and hands the object
+and the program's input to the [tool helper](native/tools/). The helper
+creates a private directory and waits for a child to link and run the
+program, then removes its object, staging file and executable. A forced
+shutdown may leave that directory.
 The [command shim](native/tools/darwin_sys.lr) changes directory and calls
 `execv` with the selected path and original arguments.
 
