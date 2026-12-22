@@ -1,94 +1,6 @@
-// Next-dialect sessions over the wire. The client records the dialect in
-// initializationOptions, so the server never guesses it from a source.
-// Join the four-file process prefix, client.lr, documents.lr and this
-// file, and pass the absolute tool directory.
-let next_initialize :=
-  | (c : client, options : bytes) -> (
-    let head := literal "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"";
-    let params := literal ",\"params\":{\"initializationOptions\":";
-    let _ := submit (c, cat (head, params, append (literal options, literal "}}")));
-    receive c
-  )
-
-let next_client :=
-  | (path : bytes) -> (
-    let c := launch path;
-    let reply := next_initialize (c, "{\"dialect\":\"next\"}");
-    let _ := contains (reply, "\"positionEncoding\":\"utf-16\"");
-    c
-  )
-
-// One error item of a next-dialect source, within a line.
-let next_item :=
-  | (line : u32, start : u32, end : u32, code : bytes, message : bytes) -> (
-    let range := span (point (line, start), point (line, end));
-    let fields := literal ",\"source\":\"lr\",\"severity\":1,\"code\":\"N";
-    let head := cat (literal "{\"range\":", range, fields);
-    let tail := cat (literal code, literal "\",\"message\":\"", literal message);
-    cat (head, tail, literal "\"}")
-  )
-
-let next_arrow :=
-  | (line : u32, at : u32) ->
-    next_item (line, at, at, "2", "Expected -> after the clause header")
-
-let next_body :=
-  | (line : u32, at : u32) ->
-    next_item (line, at, at, "3", "Expected a clause body after ->")
-
-// A header without an arrow keeps a missing arrow and a missing body.
-let next_clause_end :=
-  | (line : u32, at : u32) ->
-    cat (next_arrow (line, at), literal ",", next_body (line, at))
-
-let next_published :=
-  | (uri : bytes, version : u32, items : u32) -> (
-    let rpc := literal "{\"jsonrpc\":\"2.0\",";
-    let head := append (rpc, literal "\"method\":\"textDocument/publishDiagnostics\"");
-    let named := cat (literal ",\"params\":{\"uri\":\"", literal uri, literal "\"");
-    let params := append (named, literal ",\"version\":");
-    let list := cat (number version, literal ",\"diagnostics\":[", items);
-    cat (head, params, append (list, literal "]}}"))
-  )
-
-let next_matches :=
-  | (b : bytes, key : bytes, i : u32, j : u32) : bool -> match j == (size key) with
-    | true  -> true
-    | false -> match (get (b, i + j)) == (get (key, j)) with
-      | true  -> next_matches (b, key, i, j + 1)
-      | false -> false
-
-let next_occurrences :=
-  | (b : bytes, key : bytes, i : u32, n : u32) : u32 ->
-    match (size b) < (i + (size key)) with
-      | true  -> n
-      | false -> match next_matches (b, key, i, 0) with
-        | true  -> next_occurrences (b, key, i + 1, n + 1)
-        | false -> next_occurrences (b, key, i + 1, n)
-
-// The bytes of a record. buffer adds a NUL for paths, which a search key
-// must not have.
-let next_bytes :=
-  | (h : u32) : bytes -> (
-    let b := alloc (length h);
-    let _ := read_all (data_fd 0, b, 0, size b);
-    b
-  )
-
-// The syntax items lead the list. Lint warnings may follow with severity
-// 2, so the count of errors pins the items down.
-let next_errors :=
-  | (reply : u32, items : u32, count : u32) -> (
-    let _ := contains (reply, next_bytes (append (literal "\"diagnostics\":[", items)));
-    let errors := next_occurrences (buffer reply, "\"severity\":1", 0, 0);
-    io_ensure (errors == count, "Wrong number of next-dialect errors.\n")
-  )
-
-let next_open :=
-  | (c : client, uri : bytes, text : bytes) -> (
-    let _ := open_document (c, uri, "1", literal text);
-    receive c
-  )
+// Next-dialect sessions over the wire. Join the four-file process prefix,
+// client.lr, documents.lr, next_client.lr and this file, and pass the
+// absolute tool directory.
 
 // The recovery rows of lyren/.x/tests/bars.jsonl. Each missing node has
 // zero width at the end of the token before it, and the siblings after a
@@ -167,20 +79,6 @@ let utf16_ranges :=
     let _ := exact (receive c, next_published ("y", 1, unclosed));
     finish (c, 0)
   )
-
-let next_repeat :=
-  | (part : bytes, n : u32) : u32 -> match n with
-    | 0 -> 0
-    | _ -> (
-      let half := next_repeat (part, n / 2);
-      let pair := append (half, half);
-      match n % 2 with
-        | 0 -> pair
-        | _ -> append (pair, literal part)
-    )
-
-let next_text :=
-  | (text : u32) -> cat (literal "{\"text\":\"", text, literal "\"}")
 
 // A limit fails the whole parse at one offset and publishes that error
 // alone beside any lint warnings. The next valid version is clean again.
