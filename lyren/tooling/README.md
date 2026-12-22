@@ -1,8 +1,8 @@
-# S0 layout
+# S0 formatter
 
-[layout.lr](layout.lr) runs as a standalone Lyren program. Follow the
+[fmt.lr](fmt.lr) runs as a standalone Lyren program. Follow the
 [native build instructions](../../.x/checks.md) through
-`probes pack`. The resulting `workspace-tools/layout` filter takes a source
+`probes pack`. The resulting `workspace-tools/fmt` filter takes a source
 file on stdin and writes the formatted bytes to stdout.
 
 It changes spacing between top-level declarations and around sum constructors.

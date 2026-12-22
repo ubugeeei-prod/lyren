@@ -1,76 +1,70 @@
 // Conservative S0 layout. Mark whitespace edits before writing any output.
 // The input has a zero sentinel. Each mark belongs to the following token.
-let space : u32 -> bool =
-  | x -> match x == 32 with
-    | true -> true
-    | false -> match x == 13 with
-      | true -> true
-      | false -> (x - 9) < 2
+let space :=
+  | 9  -> true
+  | 10 -> true
+  | 13 -> true
+  | 32 -> true
+  | _  -> false
 
-let skip : (bytes, u32) -> u32 =
-  | (b, i) -> match space (get (b, i)) with
+let skip :=
+  | (b : bytes, i : u32) : u32 -> match space (get (b, i)) with
     | true -> skip (b, i + 1)
     | false -> i
 
-let line_end : (bytes, u32) -> u32 =
-  | (b, i) -> (
-    let x = get (b, i);
-    match x == 0 with
-      | true -> i
-      | false -> match x == 10 with
-        | true -> i
-        | false -> line_end (b, i + 1)
-  )
+let line_end :=
+  | (b : bytes, i : u32) : u32 -> match get (b, i) with
+    | 0  -> i
+    | 10 -> i
+    | _  -> line_end (b, i + 1)
 
-let next_code : (bytes, u32) -> u32 =
-  | (b, pos) -> (
-    let i = skip (b, pos);
-    let pair = ((get (b, i)) * 256) + (get (b, i + 1));
+let next_code :=
+  | (b : bytes, pos : u32) : u32 -> (
+    let i := skip (b, pos);
+    let pair := ((get (b, i)) * 256) + (get (b, i + 1));
     match pair == 12079 with
       | true -> next_code (b, line_end (b, i))
       | false -> i
   )
 
 // Only `:= (|` opens a sum. The parentheses in `:= | (x : u32)` bind a pattern.
-let starts_sum : (bytes, u32) -> bool =
-  | (b, pos) -> (
-    let i = next_code (b, pos);
+let starts_sum :=
+  | (b : bytes, pos : u32) : bool -> (
+    let i := next_code (b, pos);
     match get (b, i) with
       | 40 -> (get (b, next_code (b, i + 1))) == 124
       | _ -> false
   )
 
-let newline_between : (bytes, u32, u32) -> bool =
-  | (b, i, end) -> match i == end with
+let newline_between :=
+  | (b : bytes, i : u32, end : u32) : bool -> match i == end with
     | true -> false
     | false -> match (get (b, i)) == 10 with
       | true -> true
       | false -> newline_between (b, i + 1, end)
 
-let name_byte : u32 -> bool =
-  | x -> match (x - 97) < 26 with
-    | true -> true
-    | false -> match x == 95 with
-      | true -> true
-      | false -> (x - 48) < 10
+let name_byte :=
+  | (95 : u32) -> true
+  | (x : u32)  -> (match (x - 97) < 26 with
+    | true  -> true
+    | false -> (x - 48) < 10
+  )
 
-let name_end : (bytes, u32) -> u32 =
-  | (b, i) -> match name_byte (get (b, i)) with
+let name_end :=
+  | (b : bytes, i : u32) : u32 -> match name_byte (get (b, i)) with
     | true -> name_end (b, i + 1)
     | false -> i
 
-let starts_let : (bytes, u32) -> bool =
-  | (b, i) -> match (get (b, i)) == 108 with
-    | true -> match (get (b, i + 1)) == 101 with
-      | true -> match (get (b, i + 2)) == 116 with
-        | true -> space (get (b, i + 3))
-        | false -> false
-      | false -> false
-    | false -> false
+let starts_let :=
+  | (b : bytes, i : u32) -> match get (b, i) with
+    | 108 when (get (b, i + 1)) == 101 -> match get (b, i + 2) with
+      | 116 -> space (get (b, i + 3))
+      | _   -> false
+    | _ -> false
 
-let quoted_end : (bytes, u32) -> u32 =
-  | (b, i) -> (
-    let x = get (b, i);
+let quoted_end :=
+  | (b : bytes, i : u32) : u32 -> (
+    let x := get (b, i);
     match x with
       | 34 -> i + 1
       | 92 -> match ((get (b, i + 1)) - 32) < 95 with
@@ -80,17 +74,16 @@ let quoted_end : (bytes, u32) -> u32 =
       | _ -> 0
   )
 
-let line_start : (bytes, u32) -> u32 =
-  | (b, i) -> match i == 0 with
-    | true -> 0
-    | false -> match (get (b, i - 1)) == 10 with
-      | true -> i
-      | false -> line_start (b, i - 1)
+let line_start :=
+  | (b : bytes, i : u32) : u32 -> match i with
+    | 0 -> 0
+    | _ when (get (b, i - 1)) == 10 -> i
+    | _ -> line_start (b, i - 1)
 
-let starts_with : (bytes, u32) -> bool =
-  | (b, i) -> (
-    let wi = ((get (b, i)) * 256) + (get (b, i + 1));
-    let th = ((get (b, i + 2)) * 256) + (get (b, i + 3));
+let starts_with :=
+  | (b : bytes, i : u32) : bool -> (
+    let wi := ((get (b, i)) * 256) + (get (b, i + 1));
+    let th := ((get (b, i + 2)) * 256) + (get (b, i + 3));
     match wi with
       | 30569 -> match th with
         | 29800 -> match name_byte (get (b, i + 4)) with
@@ -102,31 +95,31 @@ let starts_with : (bytes, u32) -> bool =
 
 // Each parenthesis level tracks its most recent match. The high region
 // of edits holds indentation plus four, reserving zero for no match.
-let mark_arm : (bytes, bytes, u32, u32) -> u32 =
-  | (b, edits, i, depth) -> (
-    let slot = 65540 + depth;
-    let x = get (b, i);
+let mark_arm :=
+  | (b : bytes, edits : bytes, i : u32, depth : u32) : u32 -> (
+    let slot := 65540 + depth;
+    let x := get (b, i);
     match starts_with (b, i) with
       | true -> (
-        let start = line_start (b, i);
-        let first = skip (b, start);
-        let margin = match get (edits, first) with
+        let start := line_start (b, i);
+        let first := skip (b, start);
+        let margin := match get (edits, first) with
           | 2 -> 2
           | _ -> first - start;
-        let prior = get (edits, slot);
-        let width = match (margin + 4) < prior with
+        let prior := get (edits, slot);
+        let width := match (margin + 4) < prior with
           | true -> prior + 2
           | false -> margin + 6;
-        let safe = match width < 256 with
+        let safe := match width < 256 with
           | true -> width
           | false -> 0;
         put (edits, slot, safe)
       )
       | false -> match x == 124 with
         | true -> (
-          let start = line_start (b, i);
-          let first = skip (b, start);
-          let current = get (edits, slot);
+          let start := line_start (b, i);
+          let first := skip (b, start);
+          let current := get (edits, slot);
           match true with
             | _ when (get (edits, i)) == 2 -> 0
             | _ when first < i -> put (edits, i, current)
@@ -139,36 +132,38 @@ let mark_arm : (bytes, bytes, u32, u32) -> u32 =
           | false -> 0
   )
 
-let indent_by : u32 -> u32 =
-  | n -> match n == 0 with
-    | true -> 0
-    | false -> (
-      let blank = write 32;
-      indent_by (n - 1)
-    )
+let indent_by :=
+  | (0 : u32) : u32 -> 0
+  | (n : u32) : u32 -> (
+    let _ := write 32;
+    indent_by (n - 1)
+  )
 
 // State tracks the end of the last token, nesting depth, whether the
 // outer group is a sum, and the start of any leading comment block.
-let mark : (bytes, bytes, u32, u32, bool, u32) -> bool =
-  | (b, edits, end, depth, sum, leading) -> (
-    let i = skip (b, end);
-    let x = get (b, i);
-    let pair = (x * 256) + (get (b, i + 1));
-    let outer = depth == 0;
-    let separate = match outer with
+let mark :=
+  | (
+    b : bytes, edits : bytes, end : u32,
+    depth : u32, sum : bool, leading : u32
+  ) : bool -> (
+    let i := skip (b, end);
+    let x := get (b, i);
+    let pair := (x * 256) + (get (b, i + 1));
+    let outer := depth == 0;
+    let separate := match outer with
       | true -> starts_let (b, i)
       | false -> false;
     // Scope directives stay attached to the following declaration.
-    let prefix = match x with
+    let prefix := match x with
       | 35 -> outer
       | _ -> pair == 12079;
-    let variant = match sum with
+    let variant := match sum with
       | true -> depth == 1
       | false -> false;
     match x with
       | 0 -> outer
       | _ when prefix -> (
-        let first = match leading with
+        let first := match leading with
           | _ when 0 < leading -> leading
           | _ when end == 0 -> 0
           | _ when newline_between (b, end, i) -> i
@@ -176,15 +171,15 @@ let mark : (bytes, bytes, u32, u32, bool, u32) -> bool =
         mark (b, edits, line_end (b, i), depth, sum, first)
       )
       | _ when separate -> (
-        let reset = put (edits, 65540, 0);
-        let name = skip (b, i + 3);
-        let after = name_end (b, name);
-        let assign = skip (b, after);
-        let kind = get (b, assign);
-        let at = match leading with
+        let _ := put (edits, 65540, 0);
+        let name := skip (b, i + 3);
+        let after := name_end (b, name);
+        let assign := skip (b, after);
+        let kind := get (b, assign);
+        let at := match leading with
           | 0 -> i
           | _ -> leading;
-        let gap = match leading with
+        let _ := match leading with
           | 4294967295 -> 0
           | _ -> put (edits, at, 1);
         match kind with
@@ -195,15 +190,15 @@ let mark : (bytes, bytes, u32, u32, bool, u32) -> bool =
           | _ -> false
       )
       | _ when pair == 14909 -> (
-        let group = match outer with
+        let group := match outer with
           | true -> (
-            let bar = next_code (b, i + 2);
+            let bar := next_code (b, i + 2);
             match get (b, bar) with
               | 124 -> (
                 // The first clause starts two spaces in. A match on the
                 // same source line must see the new margin in this pass.
-                let margin = put (edits, 65540, 6);
-                let arm = put (edits, bar, 2);
+                let margin := put (edits, 65540, 6);
+                let _ := put (edits, bar, 2);
                 false
               )
               | _ -> starts_sum (b, i + 2)
@@ -212,28 +207,28 @@ let mark : (bytes, bytes, u32, u32, bool, u32) -> bool =
         mark (b, edits, i + 2, depth, group, 0)
       )
       | 40 -> (
-        let reset = put (edits, 65541 + depth, 0);
+        let _ := put (edits, 65541 + depth, 0);
         mark (b, edits, i + 1, depth + 1, sum, 0)
       )
       | 41 -> match outer with
         | true -> false
         | false -> (
-          let close = match variant with
+          let _ := match variant with
             | true -> put (edits, i, 3)
             | false -> 0;
-          let keep = match depth with
+          let keep := match depth with
             | 1 -> false
             | _ -> sum;
           mark (b, edits, i + 1, depth - 1, keep, 0)
         )
       | _ -> (
-        let style = mark_arm (b, edits, i, depth);
-        let arm = match x with
+        let _ := mark_arm (b, edits, i, depth);
+        let _ := match x with
           | 124 -> match variant with
             | true -> put (edits, i, 2)
             | false -> 0
           | _ -> 0;
-        let next = match x with
+        let next := match x with
           | 39 -> 0
           | 34 -> quoted_end (b, i + 1)
           | _ when name_byte x -> name_end (b, i)
@@ -244,59 +239,58 @@ let mark : (bytes, bytes, u32, u32, bool, u32) -> bool =
       )
   )
 
-let copy : (bytes, u32, u32) -> u32 =
-  | (b, i, end) -> match i == end with
+let copy :=
+  | (b : bytes, i : u32, end : u32) : u32 -> match i == end with
     | true -> 0
     | false -> (
-      let out = write (get (b, i));
+      let _ := write (get (b, i));
       copy (b, i + 1, end)
     )
 
-let gap_text : (u32, bool) -> u32 =
-  | (mode, crlf) -> (
-    let cr = match crlf with
-      | true -> write 13
+// The edit buffer uses one byte per token position. Codes 1 to 3
+// denote a blank line, a clause and a closing parenthesis respectively.
+let gap_text :=
+  | (mode : u32, crlf : bool) : u32 -> (
+    let _ := match crlf with
+      | true  -> write 13
       | false -> 0;
-    let lf = write 10;
-    match mode == 1 with
-      | true -> gap_text (3, crlf)
-      | false -> match mode == 2 with
-        | true -> (let indent = write 32; write 32)
-        | false -> match mode < 4 with
-          | true -> 0
-          | false -> indent_by (mode - 4)
+    let _ := write 10;
+    match mode with
+      | 1 -> gap_text (3, crlf)
+      | 2 -> indent_by 2
+      | 3 -> 0
+      | _ -> indent_by (mode - 4)
   )
 
-let render : (bytes, bytes, u32, bool) -> u32 =
-  | (b, edits, pos, crlf) -> (
-    let i = skip (b, pos);
-    let mode = get (edits, i);
-    let gap = match mode == 0 with
+let render :=
+  | (b : bytes, edits : bytes, pos : u32, crlf : bool) : u32 -> (
+    let i := skip (b, pos);
+    let mode := get (edits, i);
+    let _ := match mode == 0 with
       | true -> copy (b, pos, i)
       | false -> gap_text (mode, crlf);
-    let x = get (b, i);
+    let x := get (b, i);
     match x == 0 with
       | true -> 0
       | false -> (
-        let out = write x;
+        let _ := write x;
         render (b, edits, i + 1, crlf)
       )
   )
 
-let unchanged : u32 -> u32 =
-  | x -> match x == 4294967295 with
-    | true -> 0
-    | false -> (
-      let out = write x;
-      unchanged (read 0)
-    )
+let unchanged :=
+  | (4294967295 : u32) : u32 -> 0
+  | (x : u32) : u32 -> (
+    let _ := write x;
+    unchanged (read 0)
+  )
 
-let ingest : (bytes, bytes, u32, bool, bool) -> u32 =
-  | (b, edits, i, ok, crlf) -> (
-    let x = read 0;
+let ingest :=
+  | (b : bytes, edits : bytes, i : u32, ok : bool, crlf : bool) : u32 -> (
+    let x := read 0;
     match x == 4294967295 with
       | true -> (
-        let valid = match ok with
+        let valid := match ok with
           | true -> mark (b, edits, 0, 0, false, 4294967295)
           | false -> false;
         match valid with
@@ -304,22 +298,22 @@ let ingest : (bytes, bytes, u32, bool, bool) -> u32 =
           | false -> copy (b, 0, i)
       )
       | false -> match i == 65535 with
-        | true -> (let prefix = copy (b, 0, i); unchanged x)
+        | true -> (let prefix := copy (b, 0, i); unchanged x)
         | false -> (
-          let stored = put (b, i, x);
-          let allowed = match x with
+          let _ := put (b, i, x);
+          let allowed := match x with
             | 0 -> false
             | _ when space x -> true
             | _ -> (x - 32) < 95;
-          let safe = match ok with
+          let safe := match ok with
             | true -> allowed
             | false -> false;
-          let has_cr = match x == 13 with
+          let has_cr := match x == 13 with
             | true -> true
             | false -> crlf;
           ingest (b, edits, i + 1, safe, has_cr)
         )
   )
 
-let main : u32 -> u32 =
-  | _ -> ingest (alloc 65540, alloc 131080, 0, true, false)
+let main :=
+  | (_ : u32) -> ingest (alloc 65540, alloc 131080, 0, true, false)

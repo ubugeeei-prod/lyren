@@ -6,13 +6,13 @@ the repository root with the two executables on PATH as `compiler` and
 
 ```console
 mkdir -p .work/width
-cp lyren/tooling/lint.lr lyren/tooling/layout.lr tests/tooling/width.lr .work/width/
+cp lyren/tooling/lint.lr lyren/tooling/fmt.lr tests/tooling/width.lr .work/width/
 cat lyren/lsp/common.lr lyren/cli/messages.lr lyren/cli/diagnostics.lr \
   > .work/width/diag.lr
 { cat lyren/lsp/common.lr; echo; cat tests/tooling/packet.lr; } > .work/width/packet.lr
 cd .work/width
 sdk=$(/usr/bin/xcrun --sdk macosx --show-sdk-path)
-for unit in lint layout width packet diag; do
+for unit in lint fmt width packet diag; do
   compiler < "$unit.lr" > "$unit.b0" &&
   lower < "$unit.b0" > "$unit.o" &&
   /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
@@ -34,9 +34,9 @@ cmp findings "$fixtures/width.expected"
 ./lint < width.lr | cmp - findings
 awk '{printf "%s\r\n", $0}' width.lr | ./lint | cmp - findings
 tail -n +2 width.lr | ./lint | cmp - /dev/null
-./layout < width.lr | cmp - width.lr
+./fmt < width.lr | cmp - width.lr
 ./lint < "$fixtures/width-recovery.input" | cmp - "$fixtures/width-recovery.expected"
-./layout < "$fixtures/width-recovery.input" | cmp - "$fixtures/width-recovery.input"
+./fmt < "$fixtures/width-recovery.input" | cmp - "$fixtures/width-recovery.input"
 ```
 
 The recovery input exercises the order of L3, L4 and L6, a token after a
