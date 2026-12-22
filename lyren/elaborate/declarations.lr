@@ -264,13 +264,16 @@ let check_result :=
     )
 
 // A clause checks its body against the expected result, or against a
-// fresh unknown when zero, once its annotation has fixed the result.
+// fresh unknown when zero, once its annotation has fixed the result. A
+// guard between them comes first, as in a match arm. Return the type and
+// the guard that a clause list keeps open: this clause's, or open when it
+// has none.
 let check_clause :=
-  | (b e : bytes) (clause expected : u32) : u32 -> (
+  | (b e : bytes) (clause expected open : u32) : (u32, u32) -> (
     let patterns := first_child b clause;
     let slot := next_sibling b patterns;
     let annotated := (node_kind b slot) == tree_result;
-    let body := match annotated with
+    let after := match annotated with
       | true  -> next_sibling b slot
       | false -> slot;
     let mark := binding_count e;
@@ -280,30 +283,31 @@ let check_clause :=
     let first := first_child b patterns;
     let (ty, inner) := bind_parameters b e first result;
     let bound := match annotated with
-      | true  -> fix_result b e slot result body
+      | true  -> fix_result b e slot result after
       | false -> 0;
-    let guarded := (node_kind b body) == tree_guard;
-    let _ := match true with
-      | _ when first == 0 -> unsupported e missing_pattern (node_start b clause)
-      | _ when guarded -> unsupported e missing_clause_set (node_start b body)
+    let _ := match first with
+      | 0 -> unsupported e missing_pattern (node_start b clause)
       | _ -> 0;
-    let _ := match check_against b e body result use_consume with
-      | true  -> 0
-      | false -> reject_rule e rule_type (node_start b body);
+    let body := check_guarded b e after result;
     let word := check_result b e bound body;
     let _ := pop_bindings e mark;
     let _ := match inner with
       | 0 -> 0
       | _ -> store_word e (inner + 12) word;
-    ty
+    match body == after with
+      | true  -> (ty, open)
+      | false -> (ty, after)
   )
 
 let check_function :=
   | (b e : bytes) (clauses : u32) : u32 -> (
     let clause := first_child b clauses;
     match next_sibling b clause with
-      | 0 -> check_clause b e clause 0
-      | _ -> candidates b e clause 0 0 0
+      | 0 -> (
+        let (ty, guard) := check_clause b e clause 0 0;
+        clause_coverage b e guard ty
+      )
+      | _ -> candidates b e clause 0 0 0 0
   )
 
 // Whether a value of this type holds a type of the given kind, directly,
@@ -392,7 +396,7 @@ let nominal_type :=
       | _ when listed == 0 -> unsupported e missing_type_form at
       | _ when 0 < (next_sibling b matrix) -> unsupported e missing_type_form at
       | _ -> (
-        let constructors := candidates b e (first_child b listed) repr 0 0;
+        let constructors := candidates b e (first_child b listed) repr 0 0 0;
         new_type e type_nominal index repr constructors at
       )
   )

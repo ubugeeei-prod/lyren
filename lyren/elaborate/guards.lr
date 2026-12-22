@@ -85,7 +85,7 @@ let bind_pattern :=
 // binding visible before it is external. Its own locals sit above the
 // floor and follow the ordinary rules. Any effect of the call, wherever a
 // callee performs it, rejects the guard, and so does an effect variable,
-// which no unresolved call may assume empty.
+// which no unresolved call may assume empty. Return the body after it.
 let check_guard :=
   | (b e : bytes) (slot : u32) : u32 -> (
     let condition := first_child b slot;
@@ -102,52 +102,53 @@ let check_guard :=
       | _ when 0 < (effect_variable_of e) -> reject_rule e rule_effect at
       | _ -> 0;
     let _ := restore_effects e saved_effects;
-    store_word e 24 saved_floor
+    let _ := store_word e 24 saved_floor;
+    next_sibling b slot
   )
 
-// Check one arm and return its coverage, which is zero for a guarded arm.
-// The body checks against the result that earlier arms fixed, so after
-// an arm of u8 1 a numeral checks as an octet and a text literal after an
-// arm of str borrows.
-let check_arm :=
-  | (b e : bytes) (clause subject result : u32) : u32 -> (
-    let patterns := first_child b clause;
-    let slot := next_sibling b patterns;
-    let mark := binding_count e;
-    let covered := bind_pattern b e patterns subject;
-    let guarded := (node_kind b slot) == tree_guard;
-    let body := match guarded with
-      | true  -> next_sibling b slot
+// A match arm and a function clause check their guard, if slot is one,
+// then the body after it against the result. Return the body.
+let check_guarded :=
+  | (b e : bytes) (slot result : u32) : u32 -> (
+    let body := match (node_kind b slot) == tree_guard with
+      | true  -> check_guard b e slot
       | false -> slot;
-    let typed := (node_kind b slot) == tree_result;
-    let _ := match true with
-      | _ when typed -> unsupported e missing_pattern (node_start b slot)
-      | _ when guarded -> check_guard b e slot
-      | _ -> 0;
     let _ := match check_against b e body result use_consume with
       | true  -> 0
       | false -> reject_rule e rule_type (node_start b body);
-    let _ := pop_bindings e mark;
-    match guarded with
-      | true  -> 0
-      | false -> covered
+    body
   )
 
-// After each arm, add its moves to the union row and restore the states
-// from before the match for the next arm.
+// Check each arm in turn. Its body checks against the result that earlier
+// arms fixed, so after an arm of u8 1 a numeral checks as an octet and a
+// text literal after an arm of str borrows. What its patterns cover joins
+// the union unless a guard leaves the arm covering nothing. After each
+// arm, add its moves to the union row and restore the states from before
+// the match for the next arm. An arm takes no function of its own, so a
+// match nested in an arm costs the native frames that the depth limit
+// allows for: an arm linked back to its own match ends with limit depth.
 let check_arms :=
   | (b e : bytes) (clause subject result snapshot width covered : u32) : u32 ->
     match clause with
       | 0 -> covered
       | _ -> (
         let from := scope_floor e;
-        let arm := check_arm b e clause subject result;
+        let patterns := first_child b clause;
+        let slot := next_sibling b patterns;
+        let mark := binding_count e;
+        let arm := bind_pattern b e patterns subject;
+        let _ := match (node_kind b slot) == tree_result with
+          | true  -> unsupported e missing_pattern (node_start b slot)
+          | false -> 0;
+        let body := check_guarded b e slot result;
+        let _ := pop_bindings e mark;
         let end := from + width;
         let _ := copy_states e (snapshot + width) from from end states_merge;
         let _ := copy_states e snapshot from from end states_restore;
-        let union := mask_union covered arm 1;
-        let later := next_sibling b clause;
-        check_arms b e later subject result snapshot width union
+        let union := match body == slot with
+          | true  -> mask_union covered arm 1
+          | false -> covered;
+        check_arms b e (next_sibling b clause) subject result snapshot width union
       )
 
 let check_coverage :=

@@ -41,7 +41,7 @@ files.
 Append [main.lr](main.lr) for the filter. Drop indentation and
 whole-line comments with [bind_input.lr](../build/native/bind_input.lr)
 before compiling, as the workspace builder does. Trimmed, the filter
-takes 81,620 of C0's 81,919 input bytes and the parse filter 52,293.
+takes 81,730 of C0's 81,919 input bytes and the parse filter 52,293.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -219,7 +219,14 @@ whole subject. Any arm may have a guard.
   one without applying it is ambiguous. Where an expected function type
   would choose a candidate by its domain, as a written type of the value,
   a function input or a result annotation does, the check stops as
-  unsupported, since this fragment does not choose that way yet.
+  unsupported, since this fragment does not choose that way yet. A
+  clause may have a guard, checked as in a match arm before its body. A
+  guard covers nothing, so a head whose clauses all have guards is a
+  coverage error, as is a lone guarded clause: chapter 42 checks each
+  group of one head apart. A later clause of a head seen before could
+  complete such a group, as `| (x : u8) when small x -> 1 | (y : u8) -> 2`
+  does, and a group of several clauses is not in this fragment, so once a
+  guard is open a repeated head is unsupported.
 - **Records.** A field is `name : type`, `name : type := value` or
   `name := value`, whose initializer then fixes the type. Each
   initializer is checked once, in declaration order, with the earlier
@@ -277,15 +284,17 @@ whole subject. Any arm may have a guard.
   conflicts with it, as in `append stream stream` for a `mut` and a
   `ref` input. A reader inside an argument's own call has ended by then,
   so `reserve stream (size stream)` is accepted, and so is a copy.
-- **Guards.** Every guard is checked in every arm, whatever the subject.
-  It starts with no effects and must end with none. Each place bound
-  before the guard is external to it: the candidate payload, the clause
-  inputs and every other capture. The guard may lend an external place
-  shared or copy it. Moving it or lending it exclusively is rejected.
-  Locals made inside the guard follow the ordinary rules.
+- **Guards.** Every guard is checked in every arm and clause, whatever
+  the subject. It starts with no effects and must end with none. Each
+  place bound before the guard is external to it: the candidate payload,
+  the clause inputs and every other capture. The guard may lend an
+  external place shared or copy it. Moving it or lending it exclusively
+  is rejected. Locals made inside the guard follow the ordinary rules.
 - **Coverage.** An unguarded arm covers its pattern and a guarded arm
   covers nothing. An option match needs `some` and `none`, a Boolean
-  match `true` and `false`, and any other subject `_` or a name.
+  match `true` and `false`, and any other subject `_` or a name. An
+  unguarded clause covers its whole input, which every input type of
+  this fragment inhabits, and a guarded clause covers nothing.
 
 ## Verdicts
 
@@ -512,9 +521,10 @@ records, positional and spread record arguments, field projection, sums,
 selections other than `.await` and `cell.set`, local `let`, other
 imports, scopes beyond one module and on local bindings, abstract types
 with default evidence, a constructor
-set used as a value, candidates of several inputs, literal and guarded
-clauses, selection by an expected function type and running an overload
-set are missing, although the parser reads several of them. A minus
+set used as a value, candidates of several inputs, literal clauses,
+groups of several clauses for one head, selection by an expected
+function type and running an overload set are missing, although the
+parser reads several of them. A minus
 before a numeral, which full Lyren reads as part of the literal, and a
 fraction of zeros such as `2.0`, which spells an integer, are not
 checked as numerals: the first is unsupported and the second is

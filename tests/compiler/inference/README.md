@@ -83,6 +83,7 @@ fails.
 | inference_head | Accepted: the meters input selects the meters candidate. |
 | inference_alias | A coverage error at the `word` clause: a transparent alias of u32 has u32's head, so the two clauses form one group, and chapter 04 rejects the shadowed clause. |
 | inference_annotated | A type error: `u8 256` chooses u8, and the range check of that candidate rejects the numeral. |
+| inference_guard | A coverage error at the guard: chapter 42 checks the u8 group apart, and its one clause has a guard, which never establishes coverage. |
 | inference_result | Rejected as `ambiguous`: chapter 42 forbids a bare result type to supply an input. |
 | inference_partial | Dependent E42, "missing input or expected function domain for selection": `combine 1` stops before the input that splits the set, and nothing supplies its domain. |
 | inference_arrow | Accepted by the dependent checker: the expected `bool -> u32` supplies the domain of the second input, so the bool group is the unique match. |
@@ -138,12 +139,19 @@ a rejection.
 | [self_scope](cases/self_scope.lr) | inference_export | `{self}` is the scope of a binding without one. |
 | [scope_word](cases/scope_word.lr) | inference_export | A declaration named `public` leaves `{public}` the public scope. |
 | [type_binder](cases/type_binder.lr) | inference_export | The binder `n` in a written type shadows the private `n`: unsupported, never a rejection for naming it. |
+| [lone_guard](cases/lone_guard.lr) | inference_guard | A function of one guarded clause covers no input: a coverage error at the guard. |
+| [always_guard](cases/always_guard.lr) | inference_guard | So is `when true`: a guard that always holds still covers nothing. |
+| [guard_fallback](cases/guard_fallback.lr) | inference_guard | An unguarded u8 clause after the guarded one completes the u8 group, which this checker does not select among: unsupported, never a rejection. |
+| [guard_unreachable](cases/guard_unreachable.lr) | inference_guard | After an unguarded u8 clause, a guarded u8 clause could never be selected: a coverage error. |
+| [both_guarded](cases/both_guarded.lr) | inference_guard | Two guarded u8 clauses leave the group incomplete in full Lyren, but a repeated head after an open guard stops this checker first: unsupported, never accepted. |
+| [guard_type](cases/guard_type.lr) | inference_guard | A guard is a Boolean, checked before coverage: `when x` for a u8 `x` is a type error. |
+| [guard_effect](cases/guard_effect.lr) | inference_guard | A guard is pure: one that calls a logging function is an effect error. |
+| [guarded_body](cases/guarded_body.lr) | inference_guard | The body after a guard checks against the clause's `u32` annotation, so `true` is a type error. |
 
-Rows inference_range and inference_guard stay pending until the
-next-dialect checker reads u64 and guarded clauses. That checker selects
-by an expected function type nowhere yet, so the arrow row is decided by
-the dependent checker alone. The other three rows need imports, edit
-sessions and previews.
+Row inference_range stays pending until the next-dialect checker reads
+u64. That checker selects by an expected function type nowhere yet, so
+the arrow row is decided by the dependent checker alone. The other three
+rows need imports, edit sessions and previews.
 
 ## Controls
 
@@ -168,6 +176,13 @@ Each of these changes made the replay fail.
 - The checker before it left a use of a generalizable binding
   unsupported: case generic_value is rejected for `ownership`, `verdict:
   differs from the status`.
+- Letting a guarded clause cover its input: row inference_guard is
+  accepted, `verdict: differs from the status`.
+- Rejecting a repeated head as unreachable while a guard is open: case
+  guard_fallback is rejected for `coverage`, `verdict: differs from the
+  status`.
+- Skipping the check of a clause guard: case guard_type is rejected for
+  `coverage` instead of `type`, `verdict: names another rule`.
 
 ## Run on Apple silicon
 
@@ -182,6 +197,6 @@ printf C | cat - image | ./checker
 ```
 
 On darwin-01 a replica of the suite's harness, whose `build` links
-Mach-O objects with the system linker, ran the whole suite in 11 to 15 s
-of wall time, including eight compilations, 50 programs and two runs.
+Mach-O objects with the system linker, ran the whole suite in 11 to 16 s
+of wall time, including eight compilations, 59 programs and two runs.
 Building the dependent checker's unit takes the largest share.
