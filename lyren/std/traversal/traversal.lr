@@ -25,10 +25,12 @@ let word_map := (
 // one to the little-endian word in its tally on every pull through it. A
 // taking stage holds the items it may still emit in the word of its
 // budget. A chained stage keeps in its state whether the input has ended
-// and where the other traversal starts.
+// and where the other traversal starts. A scalar source reads the UTF-8
+// scalar whose leading byte is at the cursor, up to a byte end.
 let pipeline := (
   | span_until u32
   | listed (bytes, u32)
+  | scalars_until (bytes, u32)
   | filtered (word_test, pipeline)
   | mapped (word_map, pipeline)
   | counted (bytes, pipeline)
@@ -142,6 +144,47 @@ let bump :=
 let pulls :=
   | (tally : bytes) : u32 -> read_word tally 0
 
+// The byte count of a UTF-8 sequence from its leading byte, and the bits
+// that leading byte contributes to the scalar.
+let scalar_width :=
+  | (lead : u32) : u32 -> match true with
+    | _ when lead < 128 -> 1
+    | _ when lead < 224 -> 2
+    | _ when lead < 240 -> 3
+    | _                 -> 4
+
+let lead_bits :=
+  | (lead width : u32) : u32 -> match width with
+    | 1 -> lead
+    | 2 -> lead - 192
+    | 3 -> lead - 224
+    | _ -> lead - 240
+
+// Shift six bits of each continuation byte into the scalar.
+let scalar_from :=
+  | (region : bytes) (index left value : u32) : u32 -> match left with
+    | 0 -> value
+    | _ -> (
+      let bits := (get (region, index)) - 128;
+      scalar_from region (index + 1) (left - 1) ((value * 64) + bits)
+    )
+
+// The scalar whose leading byte is at cursor. In checked text every
+// sequence ends by stop; one that would pass it ends the traversal
+// rather than reading on.
+let scalar_step :=
+  | (stages : pipeline) (region : bytes) (cursor stop : u32) : step -> (
+    let lead := get (region, cursor);
+    let width := scalar_width lead;
+    match stop < (cursor + width) with
+      | true  -> step (done, 0, traversal (stages, cursor))
+      | false -> (
+        let first := lead_bits lead width;
+        let code_point := scalar_from region (cursor + 1) (width - 1) first;
+        step (emitted, code_point, traversal (stages, cursor + width))
+      )
+  )
+
 let pull_from :=
   | (stages : pipeline) (cursor : u32) : step -> match stages with
     | span_until high         -> match cursor < high with
@@ -149,6 +192,9 @@ let pull_from :=
       | false -> step (done, 0, traversal (stages, cursor))
     | listed (region, count)  -> match cursor < count with
       | true  -> step (emitted, read_word region cursor, traversal (stages, cursor + 1))
+      | false -> step (done, 0, traversal (stages, cursor))
+    | scalars_until (region, stop) -> match cursor < stop with
+      | true  -> scalar_step stages region cursor stop
       | false -> step (done, 0, traversal (stages, cursor))
     | filtered (test, inner)  -> keep test stages (pull_from inner cursor)
     | mapped (change, inner)  -> change_item change stages (pull_from inner cursor)
