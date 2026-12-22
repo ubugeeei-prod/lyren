@@ -156,12 +156,13 @@ distinct lines that share one bucket.
 
 On Apple silicon with the native C0 build and the seed lowerer, opening
 4,096 distinct 10-byte lines `let aaa=0` through `let gbn=0` took about
-0.27 s, including process start. Replacing the value on line 2,048 took
+0.18 s, including process start. Replacing the value on line 2,048 took
 about 70 ms per edit, alternating between two 40,960-byte slots. Of that,
 copying the text takes about 10 ms and finding line boundaries about 13 ms.
 The rest is spent per line. Passing a revision to a function copies all
-six of its buffers, so the per-line steps unpack it once in their pattern.
-That brought the edit down from 86 ms. Replacing all 4,095 lines of a
+six of its buffers. The per-line steps therefore unpack it once in their
+pattern, and the tokenizer and recovery loops take only the buffers they
+use. That brought the edit down from 86 ms and the open from 0.28 s. Replacing all 4,095 lines of a
 document of empty lines with the same text took 0.16 s for the whole
 process. The previous adoption rule exhausted the backend's fuel at 256
 such lines. Without the limit, reloading 500 distinct colliding 5-byte
