@@ -100,16 +100,65 @@ let fits_byte :=
     | _ -> false
 
 // A numeral checked against u8 must fit a byte, so u8 256 is a type error
-// at the numeral. Any other expression unifies with the expected type,
+// at the numeral. A default call checked against a known nominal type
+// resolves at once. Any other expression unifies with the expected type,
 // and a numeral then gives u32.
 let check_against :=
   | (b e : bytes) (node expected how : u32) : bool -> (
+    let target := resolve e expected;
+    let call := unwrapped b node;
     let byte := match (node_kind b node) == tree_number with
-      | true  -> (type_kind e (resolve e expected)) == type_u8
+      | true  -> (type_kind e target) == type_u8
       | false -> false;
-    match byte with
-      | true  -> fits_byte b (node_start b node) (node_end b node) 0
-      | false -> unify e expected (synth b e node how)
+    match true with
+      | _ when byte -> fits_byte b (node_start b node) (node_end b node) 0
+      | _ when known_default b e call target -> default_now b e call target
+      | _ -> unify e expected (synth b e node how)
+  )
+
+// The expression inside parentheses, or the node itself.
+let unwrapped :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let inner := first_child b node;
+    let single := match inner with
+      | 0 -> false
+      | _ -> (next_sibling b inner) == 0;
+    match true with
+      | _ when opposite ((node_kind b node) == tree_group) -> node
+      | _ when opposite ((node_detail b node) == 40) -> node
+      | _ when opposite single -> node
+      | _ when (node_kind b inner) == tree_sequence -> node
+      | _ -> unwrapped b inner
+  )
+
+// A default call with one argument, checked against a nominal type.
+let known_default :=
+  | (b e : bytes) (node target : u32) : bool -> (
+    let head := first_child b node;
+    match true with
+      | _ when opposite ((node_kind b node) == tree_apply) -> false
+      | _ when opposite ((type_kind e target) == type_nominal) -> false
+      | _ when 0 < (next_sibling b (next_sibling b head)) -> false
+      | _ -> names_default b e head
+  )
+
+// The call runs the target's unit entry where it stands, so the entry's
+// effects join the computation that makes the call, as a guard's, and the
+// entry must exist.
+let default_now :=
+  | (b e : bytes) (node target : u32) : bool -> (
+    let argument := next_sibling b (first_child b node);
+    let unit := check_against b e argument (prim type_unit) use_consume;
+    let entry := constructor_for e (constructors_of e target) (prim type_unit);
+    let declared := (type_first e target) + 1;
+    match true with
+      | _ when opposite unit -> false
+      | _ when entry == 0 -> false
+      | _ -> (
+        let _ := add_effect_word e (type_effects e (type_first e entry));
+        let _ := add_resolution e node target declared (node_start b node);
+        true
+      )
   )
 
 let synth_declared :=
@@ -354,7 +403,7 @@ let default_call :=
     match check_against b e argument (prim type_unit) use_consume with
       | false -> reject_rule e rule_type (node_start b argument)
       | true  -> (
-        let _ := add_resolution e node target (node_start b node);
+        let _ := add_resolution e node target 0 (node_start b node);
         apply_arguments b e target (next_sibling b argument)
       )
   )
