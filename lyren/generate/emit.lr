@@ -1,0 +1,89 @@
+// The output is S0 source for C0. It stays in the arena until the whole
+// unit is generated, so a verdict never lets part of a program escape.
+// While a function is only being typed, nothing is written.
+let generation_quiet :=
+  | (g : bytes) : bool -> (load_word g 44) == 1
+
+let emit_byte :=
+  | (g : bytes) (c : u32) : u32 -> (
+    let used := load_word g 12;
+    match true with
+      | _ when generation_quiet g -> 0
+      | _ when generation_failed g -> 0
+      | _ when used == generate_output_limit -> exceeded g exceeded_output 0
+      | _ -> (
+        let _ := put (g, generate_output_base + used, c);
+        store_word g 12 (used + 1)
+      )
+  )
+
+let emit_from :=
+  | (g text : bytes) (i : u32) : u32 -> match i < (size text) with
+    | false -> 0
+    | true  -> (
+      let _ := emit_byte g (get (text, i));
+      emit_from g text (i + 1)
+    )
+
+let emit_text :=
+  | (g text : bytes) : u32 -> emit_from g text 0
+
+let emit_decimal :=
+  | (g : bytes) (n : u32) : u32 -> (
+    let _ := match n < 10 with
+      | true  -> 0
+      | false -> emit_decimal g (n / 10);
+    emit_byte g (48 + (n % 10))
+  )
+
+let emit_source :=
+  | (g b : bytes) (i stop : u32) : u32 -> match i < stop with
+    | false -> 0
+    | true  -> (
+      let _ := emit_byte g (source_byte b i);
+      emit_source g b (i + 1) stop
+    )
+
+let emit_spelling :=
+  | (g b : bytes) (node : u32) : u32 ->
+    emit_source g b (node_start b node) (node_end b node)
+
+let emit_spaces :=
+  | (g : bytes) (count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := emit_byte g 32;
+      emit_spaces g (count - 1)
+    )
+
+// Statements of a function body start four spaces in, and every group the
+// function left open adds four more. extra indents an arm or its body.
+let emit_line :=
+  | (g : bytes) (extra : u32) : u32 -> (
+    let _ := emit_byte g 10;
+    emit_spaces g ((4 + extra) + ((load_word g 40) * 4))
+  )
+
+// An operand is a variable number, a literal's node or zero. Node
+// addresses start at the node base, far above every variable number.
+let emit_operand :=
+  | (g b : bytes) (operand : u32) : u32 -> match true with
+    | _ when operand == 0 -> emit_byte g 48
+    | _ when operand < syntax_node_base -> (
+      let _ := emit_byte g 118;
+      emit_decimal g operand
+    )
+    | _ -> emit_spelling g b operand
+
+// Each binding takes frame words, a pair two of them. Counting every
+// binding, wildcards included, keeps a function within C0's 62 words.
+let fresh_variable :=
+  | (g : bytes) (at : u32) : u32 -> (
+    let next := (load_word g 36) + 1;
+    match next < generate_variable_limit with
+      | false -> exceeded g exceeded_variables at
+      | true  -> store_word g 36 next
+  )
+
+let reserve_wildcard :=
+  | (g : bytes) (at : u32) : u32 -> fresh_variable g at

@@ -1,0 +1,193 @@
+// Applications: a constructor with its payload, a call of a nullary
+// function, u32 of a word and alloc.in with a provider and an expression.
+let lower_application :=
+  | (g b : bytes) (node : u32) : (u32, u32) -> (
+    let head := first_child b node;
+    let argument := next_sibling b head;
+    let more := sibling_of b argument;
+    let at := node_start b node;
+    match true with
+      | _ when (node_kind b head) == tree_select ->
+        lower_placement g b head argument more at
+      | _ when opposite ((node_kind b head) == tree_name) ->
+        not_lowered g at
+      | _ when 0 < more -> failed_pair (lacking g lacking_input at)
+      | _ when 0 < (find_local g b head) -> not_lowered g at
+      | _ -> apply_declared g b head argument at
+  )
+
+let apply_declared :=
+  | (g b : bytes) (head argument at : u32) : (u32, u32) -> (
+    let declared := find_declared g b head;
+    let index := declared - 1;
+    let kind := match declared with
+      | 0 -> 0
+      | _ -> declared_kind g index;
+    match true with
+      | _ when kind == kind_constructor -> construct g b index argument at
+      | _ when kind == kind_function -> call_function g b index argument at
+      | _ when 0 < declared -> not_lowered g at
+      | _ when spelled b head 3 (packed 117 51 50 0) 0 -> lower_word g b argument
+      | _ -> failed_pair (refuse g violated_scope (node_start b head))
+  )
+
+// u32 applied to a word is that word. It requests nothing.
+let lower_word :=
+  | (g b : bytes) (argument : u32) : (u32, u32) -> (
+    let (ty, operand) := lower g b argument;
+    match true with
+      | _ when generation_failed g -> (0, 0)
+      | _ when ty == type_word -> (ty, operand)
+      | _ -> failed_pair (refuse g violated_type (node_start b argument))
+  )
+
+// The provider of alloc.in is a declared provider. Return its number.
+let provider_number :=
+  | (g b : bytes) (node : u32) : u32 -> (
+    let declared := find_declared g b node;
+    let at := node_start b node;
+    match true with
+      | _ when opposite ((node_kind b node) == tree_name) ->
+        lacking g lacking_expression at
+      | _ when 0 < (find_local g b node) -> refuse g violated_type at
+      | _ when declared == 0 -> refuse g violated_scope at
+      | _ when (declared_kind g (declared - 1)) == kind_provider ->
+        declared_field g (declared - 1) 1
+      | _ -> refuse g violated_type at
+  )
+
+// alloc.in p e installs p, evaluates e right there and restores the
+// previous provider on every exit. No thunk holds e, nothing wraps its
+// value, and a value e merely names keeps its origin.
+let lower_placement :=
+  | (g b : bytes) (head provider body at : u32) : (u32, u32) -> (
+    let qualifier := first_child b head;
+    let member := next_sibling b qualifier;
+    let named := match spelled b qualifier 5 (packed 97 108 108 111) 99 with
+      | true  -> spelled b member 2 (packed 105 110 0 0) 0
+      | false -> false;
+    match true with
+      | _ when opposite named -> not_lowered g at
+      | _ when 0 < (next_sibling b member) -> not_lowered g at
+      | _ when body == 0 -> failed_pair (lacking g lacking_input at)
+      | _ when 0 < (next_sibling b body) -> failed_pair (lacking g lacking_input at)
+      | _ -> place_within g b (provider_number g b provider) body at
+  )
+
+let place_within :=
+  | (g b : bytes) (number body at : u32) : (u32, u32) -> match generation_failed g with
+    | true  -> (0, 0)
+    | false -> (
+      let saved := fresh_variable g at;
+      let _ := emit_line g 0;
+      let _ := emit_text g "let ";
+      let _ := emit_variable g saved;
+      let _ := emit_text g " := provider_select m ";
+      let _ := emit_decimal g number;
+      let _ := emit_byte g 59;
+      let _ := push_unwind g unwind_restore saved at;
+      let (ty, operand) := lower g b body;
+      let _ := emit_statement g unwind_restore saved at;
+      let _ := pop_unwind g 1;
+      (ty, operand)
+    )
+
+// One field takes the payload as it is, two take a parenthesized pair.
+let field_nodes :=
+  | (g b : bytes) (payload second_type : u32) : (u32, u32) -> (
+    let inner := child_of b payload;
+    let first := child_of b inner;
+    let second := sibling_of b first;
+    let pair := match (node_kind b payload) == tree_group with
+      | false -> false
+      | true  -> match inner with
+        | 0 -> false
+        | _ -> (node_kind b inner) == tree_tuple;
+    let at := node_start b payload;
+    match true with
+      | _ when second_type == 0 -> (payload, 0)
+      | _ when opposite pair -> failed_pair (refuse g violated_type at)
+      | _ when second == 0 -> failed_pair (refuse g violated_type at)
+      | _ when 0 < (next_sibling b second) -> failed_pair (refuse g violated_type at)
+      | _ -> (first, second)
+  )
+
+// A field of the type parameter takes a word. An owned field is pushed on
+// the unwind stack, since the construction holds it until its slot does.
+let lower_field :=
+  | (g b : bytes) (node expected : u32) : u32 -> (
+    let (ty, operand) := lower g b node;
+    let at := node_start b node;
+    let fits := match expected == type_parameter with
+      | true  -> ty == type_word
+      | false -> ty == expected;
+    match true with
+      | _ when generation_failed g -> 0
+      | _ when fits -> match owned ty with
+        | false -> operand
+        | true  -> (
+          let _ := push_unwind g unwind_drop operand at;
+          operand
+        )
+      | _ when expected == type_parameter -> lacking g lacking_instance at
+      | _ -> refuse g violated_type at
+  )
+
+let owned_count :=
+  | (ty : u32) : u32 -> match owned ty with
+    | true  -> 1
+    | false -> 0
+
+// A constructor evaluates its fields left to right, then requests one
+// slot from the selected provider and moves the fields into it. A failed
+// request drops the owned fields right to left before anything older.
+let construct :=
+  | (g b : bytes) (index payload at : u32) : (u32, u32) -> (
+    let first_type := declared_field g index 1;
+    let second_type := declared_field g index 2;
+    let (first, second) := field_nodes g b payload second_type;
+    let first_operand := lower_field g b first first_type;
+    let second_operand := match second with
+      | 0 -> 0
+      | _ -> lower_field g b second second_type;
+    let meaning := declared_meaning g index;
+    let held := (owned_count first_type) + (owned_count second_type);
+    match generation_failed g with
+      | true  -> (0, 0)
+      | false -> (
+        let (status, handle) := begin_step g at;
+        let _ := emit_text g "slot_place m ";
+        let _ := emit_decimal g (constructor_layout meaning);
+        let _ := emit_byte g 32;
+        let _ := emit_decimal g (constructor_tag meaning);
+        let _ := emit_byte g 32;
+        let _ := emit_operand g b first_operand;
+        let _ := emit_byte g 32;
+        let _ := emit_operand g b second_operand;
+        let _ := end_step g status at;
+        let _ := pop_unwind g held;
+        (sum_type (constructor_sum meaning), handle)
+      )
+  )
+
+// A callee drops what it holds before it reports a failure. The caller
+// then undoes its own entries.
+let call_function :=
+  | (g b : bytes) (index argument at : u32) : (u32, u32) -> (
+    let unit := match (node_kind b argument) == tree_group with
+      | true  -> (first_child b argument) == 0
+      | false -> false;
+    let ty := match unit with
+      | true  -> function_type g b index at
+      | false -> lacking g lacking_input at;
+    match generation_failed g with
+      | true  -> (0, 0)
+      | false -> (
+        let (status, value) := begin_step g at;
+        let _ := emit_text g "lr_";
+        let _ := emit_spelling g b (declared_name g index);
+        let _ := emit_text g " m";
+        let _ := end_step g status at;
+        (ty, value)
+      )
+  )
