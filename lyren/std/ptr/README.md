@@ -2,7 +2,8 @@
 
 [origin.lr](origin.lr) separates numeric addresses from access authority
 as [23-provenance.md](../../.x/spec/23-provenance.md) requires. It is
-plain S0, so C0 compiles it into any program that prepends it.
+plain S0, so C0 compiles it into any program that prepends it, with
+[foreign.lr](foreign.lr) after it for foreign calls and callbacks.
 
 - An address is a `u32`. Arithmetic on it, such as tagging and untagging
   low bits, grants nothing.
@@ -56,16 +57,17 @@ reserved at the same generation. Release and reset end a reservation:
 its bytes become uninitialized and its generation moves on, so every
 origin made from it is dead, even when the next reservation reuses the
 address. Deriving from a dead origin again revives nothing. A slot at
-the largest generation retires instead, so no generation repeats. A
-range check covers the whole byte
-range and refuses an end past the last 32-bit address as
-`wrapping_range` before it compares the end with the origin, so a range
-that wraps cannot pass as a short one. An explicit unaligned load
-relaxes alignment only. A view, even an empty one, needs a live origin
-and an address aligned to the largest power of two dividing its element
-width, at most eight. A refusal names the first rule broken:
-`other_pool`, `dead_origin`, `outside_origin`, `wrapping_range`,
-`misaligned`, `read_only`, `uninitialized` or `not_owner`.
+the largest generation retires instead, so no generation repeats.
+
+A range check covers the whole byte range and refuses an end past the
+last 32-bit address as `wrapping_range` before it compares the end with
+the origin, so a range that wraps cannot pass as a short one. An
+explicit unaligned load relaxes alignment only. A view, even an empty
+one, needs a live origin and an address aligned to the largest power of
+two dividing its element width, at most eight. A refusal names the first
+rule broken: `other_pool`, `dead_origin`, `outside_origin`,
+`wrapping_range`, `misaligned`, `read_only`, `uninitialized`,
+`not_owner` or `stale_registration`.
 
 Every refusal returns before any storage byte is read or written.
 `touched heap` counts the storage bytes that loads and stores have
@@ -73,6 +75,32 @@ accessed, so a program can observe that a refused request touched none.
 `unchecked_load_u32` is the unsafe boundary. It still takes a pointer,
 whose origin is the caller's justification. C0's own region bounds keep
 even an unchecked load inside the pool's storage.
+
+## Foreign calls and callbacks
+
+[foreign.lr](foreign.lr) follows origin.lr. Foreign code sees only
+numbers. The caller keeps a loan for the call and passes `foreign_view`
+the number that comes back. It derives the number from that loan and
+forms a view of the expected elements there, so the answer must lie in
+the loan, be aligned and arrive while the loan is live. The number alone
+never chooses an origin.
+
+A callback names a `registration`, never a pointer. `register` records a
+live loan in a registry slot under the slot's current generation and
+keeps a loan, never the owner. `callback_loan` returns that loan only
+for the current registration of the slot. `unregister`, once the
+callbacks are quiescent, moves the slot to the next generation, so an
+ended handle is refused as `stale_registration`, even after the same
+slot registers a loan of the same address again. The loan a callback
+receives is checked again by every access, so a released reservation
+reads nothing, even through a current handle.
+
+| Operation | Checks, in order | Result |
+| --- | --- | --- |
+| `foreign_view heap loan n count width` | n lies in the loan, then those of `view` | `derived`, `derive_refused` |
+| `register callbacks heap loan` | live loan, a free slot | `enrolled`, `registry_full`, `enroll_refused` |
+| `callback_loan callbacks handle` | the registry, the slot, the generation | `derived`, `derive_refused` |
+| `unregister callbacks handle` | the same | `released`, `release_refused` |
 
 ## Limits
 
@@ -93,5 +121,7 @@ size are multiples of eight and its last one-past marker fits 32 bits.
 Other shapes trap before any storage exists. A full-range copy of the
 owner made with `at` is the owner, as a raw copy shares its origin.
 Loans end with their reservation, not on their own, so nothing yet
-suspends the owner while an exclusive loan is active. Device mappings
-and foreign loans come later.
+suspends the owner while an exclusive loan is active. Foreign code is
+an S0 function that receives and returns numbers, so no foreign contract
+is checked beyond the elements a caller asks for, and no foreign API
+returns fresh storage. Device mappings come later.
