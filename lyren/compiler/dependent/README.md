@@ -68,10 +68,13 @@ targets. The standalone checker and the specializer still fit as plain
 sources.
 
 C0 also stops at 21,999 tokens per unit, and trimming removes none. The
-tightest unit is the solver's kernel adapter, which joins `syntax.lr`
-through `check.lr` with the `solver*.lr` files. Count its tokens before
-growing the core. The overload test finds a declaration's value with
-`lookup` and `bucket` itself, so the core keeps no helper for it.
+tightest units are the solver's kernel adapter, which joins `syntax.lr`
+through `check.lr` with the `solver*.lr` files, and the goal reporter.
+Count both before growing the core. A curried call such as
+`level b 0 0` costs fewer tokens than the product call
+`level (b, 0, 0)` and compiles to the same image, so the term helpers
+take curried inputs. The overload test finds a declaration's value
+with `lookup` and `bucket` itself, so the core keeps no helper for it.
 
 S delegates the original source to S0 before checking. Successful checks
 return D, followed by TSV for T. Successful specialization returns an S0
