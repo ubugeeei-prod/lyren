@@ -92,7 +92,9 @@ and 14 locals for a tree that would otherwise contain 32,767 calls.
 
 Keep reads, writes, allocation and trapping operations outside this pure
 interface. C0 cannot enforce purity for a supplied operation. Normalization
-may drop unused arguments and the pass may share equal computations.
+may drop unused arguments and the pass may share equal computations. A
+local can also run before calls to its left, as
+[Evaluation order](#evaluation-order) shows.
 [wrapper.lr](../../../tests/dependent/specialize/wrapper.lr) reads each
 byte once and writes the low byte of the result. The dependent checker
 has no implicit I/O names.
@@ -252,6 +254,21 @@ exchanged arguments change that value.
 
 In a minimal unit, C0 built from this checkout accepts 23 nested calls as
 a local's initializer and rejects 24 with `E20`. The pass stops at 12.
+
+### Evaluation order
+
+Each residual call runs once per invocation, after its arguments. Locals
+run before the body in arena order, so a local cut for depth runs before
+any calls to its left in the source.
+[hoisted.lr](../../../tests/dependent/specialize/hoisted.lr) passes `g x`
+and 13 calls of `f` to `k`, and the innermost 12 calls become a local.
+Append [hoisted_trace.lr](../../../tests/dependent/specialize/hoisted_trace.lr)
+to the output of `function`. Its operations write one letter per call, so
+the program must print `ffffffffffffgfkM`. Strict source order would run
+`g` first. Cutting from the top used to move only the innermost 2 calls
+ahead of `g`. Both orders return `M`. Keeping source order exactly would
+need a local for every earlier call, against the 62-slot frame, so the
+interface requires pure operations instead.
 
 ## Limits and diagnostics
 
