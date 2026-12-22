@@ -28,7 +28,9 @@ For the driver append these sources in order, relative to `lyren/build/`.
 3. `native/linux.lr`, `native/workspace_host.lr`
 4. `tests/trace.lr` for the fixture driver or `native/quiet.lr` for packaging
 5. `component.lr`, `workspace_graph.lr`, `workspace.lr`
-6. `packages.lr`, `toolchain.lr`, `lr/runtime.lr`, the lint, fmt and docs command modules, `build/commands.lr` and `lr/main.lr`
+6. `packages.lr`, `toolchain.lr`, `lr/runtime.lr`, the lint, fmt and
+   docs command modules, `build/new.lr`, `build/commands.lr` and
+   `lr/main.lr`
 
 The combined listing exceeds the C0 input limit. Before binding, run the
 concatenation through [bind_input.lr](../bind_input.lr). It drops leading
@@ -97,7 +99,7 @@ the CLI diagnostic renderer for human or JSON output.
 | 46 | Link a lowered Darwin program privately, run it and remove it. |
 | 47 | Print the active SDK path that operation 45 links against. |
 | 48 | Check an ordinary `.config.lr` and compile its evaluation program. |
-| 49 | Create the files of `lr new` or `lr init` after resolving all names. |
+| 49 | Run `lr new` or `lr init` with inherited streams. |
 
 For operation 26 a leading equals byte distinguishes an empty value from
 an absent variable. Only ENOENT yields the missing kind for operation 27.
@@ -137,12 +139,16 @@ line, whose offset the helper moves from the unit into the module. A
 location in the prelude becomes offset 0. Any other failure reaches the
 driver on fd 3. The helper runs nothing from the module.
 
-Operation 49 reads `1` for `lr new` or `0` for `lr init`, the absolute
-project directory, NUL and the scaffold filter's reply on stdin. The
-frame must end with NUL. Before creating anything it rejects an empty
-or duplicate name, an existing or inaccessible file and, for `lr new`,
-an existing directory. It then creates the directory and each file
-with `O_EXCL`. A failed write can leave earlier files of the same
+Operation 49 takes the driver's working directory and lr's original
+arguments, and it keeps the driver's stdin, stdout and stderr. Without a
+name, `lr new` asks for one and for the template on stderr and reads
+each answer through LF on stdin, while `lr --ai new` fails instead.
+`lr init` names the project after its directory. The sibling `scaffold`
+filter rejects an invalid name before it writes a record. Before
+creating anything the helper rejects an empty or duplicate file name, an
+existing or inaccessible file and, for `lr new`, an existing directory.
+It then creates the directory and each file with `O_EXCL` and prints the
+project directory. A failed write can leave earlier files of the same
 invocation. Every failure reaches the driver on fd 3, naming the path
 when there is one. An exit without a diagnostic is a helper failure,
 not a result.

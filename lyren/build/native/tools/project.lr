@@ -1,8 +1,9 @@
-// Operation 49 creates the files of a new project. Stdin holds 1 when lr
-// new creates the directory or 0 when lr init fills the current one, the
-// absolute directory, NUL and the scaffold filter's reply: path LF
-// contents NUL per file. Every name is resolved before the first file is
-// created, so a late conflict leaves no earlier files.
+// Operation 49 runs lr new and lr init on the driver's streams. Its
+// operands are the driver's working directory and lr's original
+// arguments. It asks for a missing project name and template, lets the
+// scaffold filter check the name and resolves every file before it
+// creates the first one, so a rejection or a late conflict creates
+// nothing.
 
 let fail :=
   | (message : bytes) : u32 -> failure (literal message)
@@ -12,7 +13,7 @@ let ensure :=
     | true  -> 0
     | false -> fail message
 
-// new_project checks that the frame ends with NUL, which stops this scan
+// scaffolded checks that the reply ends with NUL, which stops this scan
 // and line_end inside every record.
 let project_end :=
   | (b : bytes, i : u32) : u32 -> match get (b, i) with
@@ -124,25 +125,148 @@ let create_project :=
     create_files (files, 0, end)
   )
 
-let new_project :=
+// The scaffold filter rejects an invalid name before its first record. Its
+// reply holds path LF contents NUL per file. A leading NUL in the request
+// selects the minimal template.
+let scaffolded :=
+  | (id : u32, minimal : bool) : u32 -> (
+    let template := match minimal with
+      | true  -> append (literal "\x00", id)
+      | false -> id;
+
+    let (status, data) := filtered ("scaffold", append (template, literal "\n"));
+
+    let n := length data;
+
+    match status with
+      | 0 -> (
+        let closed := match n with
+          | 0 -> false
+          | _ -> (get (buffer data, n - 1)) == 0;
+
+        let _ := ensure (closed, "Unterminated project file.");
+
+        data
+      )
+      | _ -> (
+        let start := literal "Start the project name with a lowercase letter and ";
+
+        let rest := literal "use lowercase letters, digits, underscores or hyphens.";
+
+        failure (append (start, rest))
+      )
+  )
+
+// lr new creates the directory NAME. lr init fills the working directory.
+let created :=
+  | (dir : u32, id : u32, fresh : bool, minimal : bool) : u32 -> (
+    let data := scaffolded (id, minimal);
+
+    let (project, flag) := match fresh with
+      | true  -> (join (dir, id), 1)
+      | false -> (dir, 0);
+
+    let _ := create_project (project, data, flag);
+
+    out (append (project, literal "\n"))
+  )
+
+// Read one answer through LF. A project name has the scaffold filter's
+// bound of 64 bytes.
+let project_answer :=
+  | (b : bytes, i : u32) : u32 -> (
+    let n := io_result (host_read (0, i, 1, b));
+
+    let _ := ensure (n == 1, "Project creation cancelled.");
+
+    match get (b, i) with
+      | 10 -> (
+        let h := reserve i;
+
+        let _ := write_all (data_fd 0, b, 0, i);
+
+        h
+      )
+      | 0 -> fail "Invalid answer."
+      | _ when i == 64 -> fail "Answer too long."
+      | _ -> project_answer (b, i + 1)
+  )
+
+let project_prompt :=
+  | (question : bytes) : u32 -> (
+    let _ := log (literal question);
+
+    project_answer (alloc 65, 0)
+  )
+
+let minimal_template :=
+  | (mode : u32) : bool -> match true with
+    | _ when is (mode, "minimal") -> true
+    | _ when is (mode, "app")     -> false
+    | _ -> (
+      let _ := fail "Expected app or minimal.";
+
+      false
+    )
+
+// After the name: nothing, or --template followed by app or minimal.
+let template_option :=
+  | (at : u32) : bool -> match arg at with
+    | 0 -> false
+    | _ -> (
+      let _ := ensure (arg_is (at, "--template"), "Expected --template.");
+
+      let _ := ensure ((arg (at + 2)) == 0, "Unexpected project option.");
+
+      minimal_template (arg (at + 1))
+    )
+
+// Without a name lr new asks for one and for the template. With --ai
+// there is nobody to ask.
+let asked_project :=
+  | (dir : u32, ai : bool) : u32 -> (
+    let _ := match ai with
+      | true  -> fail "Expected lr new NAME."
+      | false -> 0;
+
+    let id := project_prompt "Project name: ";
+
+    let _ := ensure (0 < (length id), "Expected a project name.");
+
+    let mode := project_prompt "Template (app or minimal) [app]: ";
+
+    let minimal := match length mode with
+      | 0 -> false
+      | _ -> minimal_template mode;
+
+    let _ := created (dir, id, true, minimal);
+
+    log (cat (literal "Next: cd ", id, literal " && lr run check\n"))
+  )
+
+// The operands are the working directory and lr's original arguments:
+// an optional --ai, new or init, then lr new [NAME [--template TEMPLATE]]
+// or lr init [NAME]. lr init names the project after its directory.
+let project_command :=
   | (_ : u32) : u32 -> (
-    let frame := standard_input 0;
+    let dir := arg 2;
 
-    let b := buffer frame;
+    let ai := arg_is (3, "--ai");
 
-    let n := length frame;
+    let at := match ai with
+      | true  -> 4
+      | false -> 3;
 
-    let closed := match n < 2 with
-      | true  -> false
-      | false -> (get (b, n - 1)) == 0;
+    let id := arg (at + 1);
 
-    let _ := ensure (closed, "Unterminated project file.");
+    match true with
+      | _ when arg_is (at, "init") -> (
+        let _ := ensure ((arg (at + 2)) == 0, "Unexpected project option.");
 
-    let split := project_end (b, 1);
-
-    let dir := slice (frame, 1, split);
-
-    let data := slice (frame, split + 1, n);
-
-    create_project (dir, data, (get (b, 0)) - 48)
+        match id with
+          | 0 -> created (dir, basename dir, false, false)
+          | _ -> created (dir, id, false, false)
+      )
+      | _ when id == 0 -> asked_project (dir, ai)
+      | _ -> created (dir, id, true, template_option (at + 2))
   )
