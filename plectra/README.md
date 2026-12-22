@@ -78,8 +78,9 @@ The [session benchmark](../.x/bench/plectra.md) times a cold build, a
 one-function edit and an unchanged rebuild for 64 and 1,024 functions.
 Each main build reports the median and 95th percentile of 31 samples per
 cohort after four warmups. [Historical measurements](measurement.jsonl)
-came from the removed JavaScript reference on Node.js. Validation and
-assembly still scan the module. Native targets, control-flow graphs,
-memory and LTO remain future work.
+came from the removed JavaScript reference on Node.js. A reset that
+keeps the length and edits one function patches its body in place.
+Other updates still validate and assemble the whole module. Native
+targets, control-flow graphs, memory and LTO remain future work.
 
 [WebAssembly specification](https://webassembly.github.io/spec/core/) · [MLIR](https://mlir.llvm.org/docs/LangRef/) · [Cranelift](https://cranelift.dev/)

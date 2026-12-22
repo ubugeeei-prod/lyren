@@ -20,7 +20,7 @@ n=lyren/compiler/backends/native
 p=plectra/native
 cat plectra/wire.lr "$p/session_wire.lr" \
   "$p"/{index,order,instructions,module,session_verify}.lr \
-  "$p"/{session_cache,session_module,session}.lr \
+  "$p"/{session_cache,session_module,session,session_edit}.lr \
   .x/bench/{plectra_workload,plectra_report}.lr > "$work/common.lr"
 cat "$n"/{process,host_process,report_process}.lr \
   "$work/common.lr" .x/bench/plectra.lr > "$work/plectra.lr"
@@ -83,6 +83,11 @@ module three times in the following order.
 | Edit | Start on round zero, then reset with reuse | All once, then one |
 | Unchanged | Reset of the settled source, one comparison | Zero |
 | Cold | Start with a fresh cache | All |
+
+An edit that keeps the module length patches `f0`
+[in place](../../plectra/native/session.md#editing-one-function-in-place).
+The samples for 0 and 10 add or remove a character. Only those two edits
+of the 31 take the full path, so they set the p95.
 
 The warm cache retains the original functions and one new entry per edit
 under the 4,096-entry limit. Every build checks hits, misses, omissions,

@@ -1,0 +1,74 @@
+// lint: width=88
+// Replace one function by its decoded name. The timed benchmark never
+// replaces, so it leaves this file out to stay within the 81,919-byte
+// C0 source limit.
+
+// Compare a decoded replacement name with a raw declaration without
+// modifying the published source. It has already passed Wire validation.
+let matches_declaration :=
+  | (b : bytes) (p name : u32) : bool -> match get (b, p) with
+    | 34 -> (get (b, name)) == 0
+    | _  -> (
+      let (letter, width) = match get (b, p) with
+        | 92 -> (ascii_escape b p, 6)
+        | _  -> (get (b, p), 1);
+      match letter == (get (b, name)) with
+        | true  -> matches_declaration b (p + width) (name + 1)
+        | false -> false
+    )
+
+let find_declaration :=
+  | (b : bytes) (name n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (
+      let p = value_at (b, declaration_cell (n - 1));
+      match matches_declaration b p name with
+        | true  -> p
+        | false -> find_declaration b name (n - 1)
+    )
+
+// Wire names cannot contain braces and function objects do not nest.
+// Pending keys are unused until the complete splice has passed validation.
+let splice_function :=
+  | (b input : bytes) (offset length p : u32) -> (
+    let first = opening_brace b p;
+    let after = (seek b p 125) + 1;
+    let model = model_start 0;
+    let total = ((model_size b) - (after - first)) + length;
+    match (session_capacity b) < total with
+      | true  -> 2
+      | false -> (
+        let at = pending_start 0;
+        let edit = copy_range b at b model (first - model);
+        let tail = copy_range b edit input offset length;
+        let remaining = (model + (model_size b)) - after;
+        let _ = copy_range b tail b after remaining;
+        build_session b b at total 0 false
+      )
+  )
+
+// Splice just the object. Retaining the caller's surrounding whitespace
+// would grow the stored model on every repetition of the same edit.
+let replace_function :=
+  | (b input : bytes) (offset length : u32) -> (
+    let start = stage_input b input offset length;
+    let (end, slot) = read_function b start;
+    match end == (length + 1) with
+      | false -> 1
+      | true  -> (
+        let name = spelling b slot;
+        let p = find_declaration b name (model_count b);
+        let object = offset + (start - 1);
+        let width = ((seek b start 125) - start) + 1;
+        match p with
+          | 0 -> 3
+          | _ -> splice_function b input object width p
+      )
+  )
+
+let session_replace :=
+  | (b input : bytes) (offset length : u32) -> match true with
+    | _ when (model_size b) == 0 -> 3
+    | _ when valid_range b input offset length ->
+      replace_function b input offset length
+    | _ -> 2
