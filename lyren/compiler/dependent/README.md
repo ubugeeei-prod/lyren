@@ -240,8 +240,8 @@ implicit `a`, then `a` is that type. If the domain is `type u`, then `u`
 is the level of that type. A level `u` in the domain of an implicit
 `{a : type u}` is the sort of `a`'s value: one above the level of a
 universe, zero for a primitive type, the level of the domain of a type
-variable in scope, as `v` for `t : type v`, and the maximum of both sides
-for a function type that does not depend on its input. So `small` fixes `a` as
+variable in scope, as `v` for `t : type v`, and for a function type the
+maximum of both sides, its input bound to its domain. So `small` fixes `a` as
 `type 0` and `u` as 1, and `larger` fixes `a` as `type 1` and `u` as 2.
 Each use instantiates the schema afresh.
 

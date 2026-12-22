@@ -56,6 +56,7 @@ beyond finding the program's file.
 | [implicit_level](cases/implicit_level.lr) | identity | An implicit u of an input in `type u` is the level of the argument's type. |
 | [implicit_function](cases/implicit_function.lr) | identity | A u32 function lives in `type 0`, so `id` keeps it at level 0. |
 | [implicit_variable](cases/implicit_variable.lr) | identity | For `y : t` with `t : type v` in scope, `id y` fixes u as v. |
+| [implicit_polymorphic](cases/implicit_polymorphic.lr) | identity | `pid` quantifies over `type 0`, so `id pid` fixes u as 1. |
 | [implicit_universe](cases/implicit_universe.lr) | identity | `nat` fixes a as `type 0`, which does not inhabit `type 0`. |
 | [implicit_unsolved](cases/implicit_unsolved.lr) | identity | No argument type fixes u, and no level is chosen for it. |
 | [implicit_positional](cases/implicit_positional.lr) | identity | A positional argument fills only explicit inputs, so `1` is `x`. |
