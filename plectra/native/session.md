@@ -1,0 +1,119 @@
+# Native Plectra sessions
+
+## Build order
+
+From the repository root, concatenate these files in order. Append one
+caller with its own `main`. Use a private build directory D.
+
+```
+P=plectra/native
+Q=tests/compiler/plectra-native
+cat plectra/wire.lr "$P/session_wire.lr" \
+  "$P"/{index,order,instructions,module,session_verify}.lr \
+  "$P"/{session_cache,session_module,session}.lr > "$D/lib.lr"
+cat "$D/lib.lr" "$Q/session.lr" > "$D/unit.lr"
+cat "$D/lib.lr" "$Q/session_limits.lr" > "$D/large.lr"
+cat "$D/lib.lr" "$Q/session_probe.lr" > "$D/probe.lr"
+```
+
+[plectra.lr](../../.x/plectra.lr) holds the same list for the checks.
+Keep the [standalone compiler](README.md) unchanged. Leave out
+`verify.lr` and `main.lr` in session builds. The one-shot verifier traps on
+a rejected module. The recoverable reader supplies the same symbol layout
+and `intern` for the shared indexer. The session needs no host imports.
+
+## Calling the library
+
+Allocate `let b := session_workspace 0;` once. Supply Wire v0 JSON as a
+byte buffer, zero-based offset and byte count. Use one session per process.
+An update consumes its input synchronously and keeps its own source copy.
+
+| Call | Operation |
+| --- | --- |
+| `session_start b limit input offset length` | Build cold with a u32 limit |
+| `session_reset b input offset length` | Replace the module with reuse |
+| `session_replace b input offset length` | Replace one function by decoded name |
+| `session_rebuild b` | Recompile the published source with reuse |
+
+Pass a complete function object to replace. Supply 4096 for the reference
+cache limit. Zero selects the standalone preparation pass without caching.
+Each call returns 0 on success, 1 for invalid Wire, 2 for an invalid range
+or oversized candidate, or 3 for a missing session or replacement target.
+A failed update, including a failed restart, preserves the published model,
+module, counters and FIFO. Calls produce no diagnostics or module output.
+
+* `session_size b` gives the published Wasm length, initially zero.
+  `session_emit b` writes the module to stdout without allocating.
+* `session_rebuilt b`, `session_reused b`, `session_omitted b` and
+  `session_cached b` count misses, hits, dead functions and retained entries.
+* `session_current b` copies the current Wasm into a fresh buffer.
+  `session_snapshot b` returns `(module, rebuilt, reused, omitted)` with
+  the same copy semantics. Lyren buffers are mutable. Editing a returned
+  copy cannot affect the session, and later updates cannot change that copy.
+* For generated input, write directly into `b` beginning at `session_input b`.
+  Pass `b` and that offset as the input range. Only the caller writes this
+  window during updates. Keep the length within `session_capacity b`.
+* To retain a large snapshot without allocating, `session_save b` copies
+  the module over the input window and returns its length, or zero if empty
+  or too large. Check `session_matches b length` after subsequent updates.
+  Supply edits in a separate buffer while retaining that window.
+
+## Integration point and cost
+
+The reader checks all declarations, including dead code. A replacement
+must parse as exactly one object. The complete splice must also pass
+validation, including existing calls to the edited function. Only then
+does the session publish and compile the new source.
+
+After `number_functions`, `session_sections` calls `prepare_cached` in
+sorted order. Its `prepare_fragment` replaces the direct `encode_function`
+call in `prepare_sections`. A hit restores the encoded instruction block
+and its length. A miss runs the native encoder and stages the new key.
+No hook needs adding to the standalone files.
+
+Keys compare decoded names, arity, result, operations, operands and each
+call's final Wasm index. Hashes only select a bucket. A callee edit can
+reuse its callers while reindexing a target invalidates them. All lookups
+finish before insertion and FIFO eviction. Hits keep their insertion order.
+The module writer always regenerates sections, local declarations and
+return instructions. Validation, indexing and assembly still scan the module.
+
+The 961,100-byte workspace fits the current C0 arena. Session input and
+the complete edited source are each limited to **108,000 bytes**. The
+one-shot compiler still accepts up to 819,200 bytes. The scratch area for
+pending keys doubles as splice storage. Each key including its header
+fits its Wire declaration, and code fits the corresponding instruction
+text. Together one batch needs at most 216,000 bytes. The FIFO has a
+234,984-byte ceiling in addition to the caller's entry limit.
+
+The arena never frees allocations. Budget roughly 21 KiB total for caller
+literals, other buffers and detached snapshots. Prefer the input window,
+save and emit for large modules or repeated builds. The native runtime can
+trap on exhausted fuel or allocation. Such a process must be discarded.
+These limits are separate from recoverable Wire rejection.
+
+## Native checks
+
+The Linux bootstrap job runs [plectra_sessions.lr](../../.x/plectra_sessions.lr)
+as its own native program. It compiles each check as an ordinary C0 unit
+and requires empty stdout and stderr. A failed assertion exits 1 after
+printing `P`, its case number, `@` and the observed value. Run the two
+resource cases in separate invocations to give each a fresh fuel budget.
+
+```
+"$D/unit" < /dev/null
+"$D/large" < /dev/null
+printf S | "$D/large"
+"$D/probe" < plectra/examples/poly.json > "$D/session.wasm"
+cmp plectra/examples/poly.wasm "$D/session.wasm"
+printf '{}' | "$D/probe"
+```
+
+The lifecycle suite uses hand-encoded Wasm, including the changed arithmetic
+opcode and shifted call index. It covers rollback after invalid edits,
+unknown and injected functions, renumbering, FIFO eviction, canonical
+spellings and a hash collision. The resource cases exercise 8,500
+constants, the input boundary, byte-budget eviction and an allocation-free
+snapshot. The probe accepts one module on stdin. Success requires cold and
+warm bytes to agree with zero warm rebuilds. It emits the warm Wasm or a
+single `R` on rejection. It does not execute Wasm.

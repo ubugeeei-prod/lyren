@@ -80,6 +80,11 @@ Only the fields shown above are allowed. Names must be unique and match `^[a-z][
 
 `start(m, limit)` in [session.mjs](session.mjs) exposes current(), replace(f) and reset(m). The limit counts function fragments. A failed update preserves the published snapshot.
 
+[Native sessions](native/session.md) provide start, reset, replace and
+rebuild in Lyren. A rejected edit leaves the published module intact.
+The Linux bootstrap job checks rollback, renumbering, eviction, resource
+limits and exact poly.wasm with hand-encoded expectations.
+
 [Sample measurements](measurement.jsonl) give median and 95th percentile times over 31 samples per cohort after four warmups. Validation and assembly still scan the module. Native targets, control-flow graphs, memory and LTO remain future work.
 
 [WebAssembly specification](https://webassembly.github.io/spec/core/) · [MLIR](https://mlir.llvm.org/docs/LangRef/) · [Cranelift](https://cranelift.dev/)

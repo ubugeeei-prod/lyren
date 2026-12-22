@@ -1,0 +1,44 @@
+// lint: width=88
+// Build each session check from the shared library as an ordinary C0
+// unit. Reuse a single executable slot. Each run gets a fresh arena and
+// fuel budget, so the two resource cases need separate processes.
+let session_program :=
+  | (tools : u32, entry : bytes) -> (
+    let test := append (literal "tests/compiler/plectra-native/", literal entry);
+    let files := append (plectra_session_inputs 0, test);
+    let _ := assemble (tools, "plectra-session", files);
+    under (tools, "plectra-session")
+  )
+
+let require_silent :=
+  | (output : u32, message : bytes) -> ensure ((length output) == 0, message)
+
+// The probe compiles a module cold and warm and emits it only when both
+// builds agree without a warm rebuild. A rejected module yields just R.
+let golden_probe :=
+  | (tools : u32) -> (
+    let probe := session_program (tools, "session_probe.lr");
+    let sample := literal "plectra/examples/poly.json";
+    let golden := file (literal "plectra/examples/poly.wasm");
+    let module := must_run (probe, sample, 0);
+    let _ := ensure (same (module, golden), "Session probe changed poly.wasm.\n");
+    let rejected := run_filter (probe, literal "{}");
+    ensure (is (rejected, "R"), "Session probe accepted an invalid module.\n")
+  )
+
+// A failed assertion exits 1 after printing P, its case number, @ and
+// the observed value. must_run logs that line with the command.
+let main :=
+  | (_ : u32) -> (
+    let _ := initialize_driver 0;
+    let tools := arg 1;
+    let lifecycle := session_program (tools, "session.lr");
+    let _ := require_silent (must_run (lifecycle, 0, 0), "Session check failed.\n");
+    let limits := session_program (tools, "session_limits.lr");
+    let budget := must_run (limits, 0, 0);
+    let _ := require_silent (budget, "Byte budget check failed.\n");
+    let snapshot := run_filter (limits, literal "S");
+    let _ := require_silent (snapshot, "Snapshot check failed.\n");
+    let _ := golden_probe tools;
+    out (literal "Native Plectra sessions passed.\n")
+  )

@@ -1,0 +1,224 @@
+// lint: width=88
+// A failed assertion reports its case number and the observed value.
+let require_count :=
+  | (id expected actual : u32) -> check (expected == actual, id, actual)
+
+let require_stats :=
+  | (b : bytes) (id rebuilt reused omitted cached : u32) -> (
+    let _ = require_count id rebuilt (session_rebuilt b);
+    let _ = require_count (id + 1) reused (session_reused b);
+    let _ = require_count (id + 2) omitted (session_omitted b);
+    require_count (id + 3) cached (session_cached b)
+  )
+
+let require_bytes :=
+  | (id : u32) (expected actual : bytes) (i : u32) : u32 ->
+    match true with
+      | _ when differs (size expected) (size actual) -> reject (id, size actual)
+      | _ when i == (size expected) -> 0
+      | _ when differs (get (expected, i)) (get (actual, i)) -> reject (id, i)
+      | _ -> require_bytes id expected actual (i + 1)
+
+let join_three :=
+  | (a b c : bytes) -> (
+    let n = (size a) + (size b);
+    let out = alloc (n + (size c));
+    let second = install_word out 0 a;
+    let third = install_word out second b;
+    let _ = install_word out third c;
+    out
+  )
+
+let square_source :=
+  | (op : bytes) -> (
+    let start = "{\"name\":\"square\",\"args\":1,\"body\":[[\"";
+    join_three start op "\",0,0]],\"ret\":1}"
+  )
+
+let polynomial :=
+  | (op : bytes) (shift : bool) -> (
+    let header = match shift with
+      | true  -> "{\"version\":0,\"exports\":[\"main\",\"aaa\"],\"functions\":["
+      | false -> "{\"version\":0,\"exports\":[\"main\"],\"functions\":[";
+    let prefix = join_three header (square_source op) ",";
+    let call = "{\"name\":\"main\",\"args\":1,\"body\":[[\"call\",\"square\",0],";
+    let ops = "[\"const\",2],[\"add\",1,2]],\"ret\":3},";
+    let body = join_three prefix call ops;
+    let dead = "{\"name\":\"dead\",\"args\":1,\"body\":[],\"ret\":0}";
+    let end = match shift with
+      | true  -> ",{\"name\":\"aaa\",\"args\":1,\"body\":[],\"ret\":0}]}"
+      | false -> "]}";
+    join_three body dead end
+  )
+
+// Independent Wasm bytes. The only arithmetic difference between
+// x*x + 2 and x+x + 2 is 0x6c versus 0x6a in square.
+let polynomial_bytes :=
+  | (op : bytes) (shift : bool) -> (
+    let header = "\x00asm\x01\x00\x00\x00\x01\x06\x01\x60\x01\x7f\x01\x7f";
+    let functions = match shift with
+      | true  -> "\x03\x04\x03\x00\x00\x00\x07\x0e\x02\x03aaa\x00\x00"
+      | false -> "\x03\x03\x02\x00\x00\x07\x08\x01";
+    let exported = match shift with
+      | true  -> "\x04main\x00\x01\x0a\x2c\x03\x04\x00\x20\x00\x0b"
+      | false -> "\x04main\x00\x00\x0a\x27\x02";
+    let prefix = join_three header functions exported;
+    let call = match shift with
+      | true  -> "\x17\x01\x03\x7f\x20\x00\x10\x02\x21\x01"
+      | false -> "\x17\x01\x03\x7f\x20\x00\x10\x01\x21\x01";
+    let two = "\x41\x02\x21\x02\x20\x01\x20\x02\x6a\x21\x03\x20\x03\x0b";
+    let main_body = join_three prefix call two;
+    let locals = "\x0d\x01\x01\x7f\x20\x00\x20\x00";
+    let helper = join_three locals op "\x21\x01\x20\x01\x0b";
+    join_three main_body helper ""
+  )
+
+let start_model :=
+  | (b : bytes) (limit : u32) (source : bytes) ->
+    session_start b limit source 0 (size source)
+
+let reset_model :=
+  | (b source : bytes) -> session_reset b source 0 (size source)
+
+let edit_model :=
+  | (b source : bytes) -> session_replace b source 0 (size source)
+
+let rollback_cases :=
+  | (b first : bytes) -> (
+    let invalid = "{\"name\":\"square\",\"args\":1,\"body\":[],\"ret\":10}";
+    let unknown = "{\"name\":\"absent\",\"args\":1,\"body\":[],\"ret\":0}";
+    let wrong_arity = "{\"name\":\"square\",\"args\":2,\"body\":[],\"ret\":1}";
+    let injection = join_three (square_source "add") "," unknown;
+    let dead = "{\"name\":\"dead\",\"args\":1,\"body\":[],\"ret\":1}";
+    let _ = require_count 14 1 (edit_model b dead);
+    let _ = require_count 20 1 (edit_model b invalid);
+    let _ = require_count 21 3 (edit_model b unknown);
+    let _ = require_count 22 1 (edit_model b wrong_arity);
+    let _ = require_count 23 1 (edit_model b injection);
+    let _ = require_count 24 1 (reset_model b "{\"version\":0}");
+    let _ = require_count 25 2 (session_reset b invalid 1 4294967295);
+    let _ = require_count 26 1 (start_model b 0 "{}");
+    let _ = require_stats b 27 2 0 1 2;
+    require_bytes 31 first (session_current b) 0
+  )
+
+let snapshot_cases :=
+  | (b : bytes) -> (
+    let source = polynomial "mul" false;
+    let expected = polynomial_bytes "\x6c" false;
+    let _ = require_count 1 3 (reset_model b source);
+    let _ = require_count 2 1 (start_model b 2 "bad");
+    let _ = require_count 3 0 (session_size b);
+    let _ = require_count 4 0 (start_model b 2 source);
+    let _ = require_stats b 5 2 0 1 2;
+    let (first, built, hits, dead) = session_snapshot b;
+    let _ = require_bytes 9 expected first 0;
+    let _ = put (source, 0, 0);
+    let copy = session_current b;
+    let _ = put (copy, 1, 0);
+    let _ = require_count 10 2 (session_reset b b 0 10);
+    let _ = rollback_cases b first;
+    let edit = square_source "add";
+    let _ = require_count 32 0 (edit_model b edit);
+    let _ = put (edit, 0, 0);
+    let _ = require_stats b 33 1 1 1 2;
+    let _ = require_count 11 2 built;
+    let _ = require_count 12 0 hits;
+    let _ = require_count 13 1 dead;
+    let next = session_current b;
+    let _ = require_bytes 37 (polynomial_bytes "\x6a" false) next 0;
+    let _ = require_bytes 38 expected first 0;
+    let _ = require_count 39 0 (start_model b 2 (polynomial "add" false));
+    require_bytes 40 next (session_current b) 0
+  )
+
+let renumber_cases :=
+  | (b : bytes) -> (
+    let original = polynomial "add" false;
+    let shifted = polynomial "add" true;
+    let _ = require_count 41 0 (start_model b 8 original);
+    let _ = require_count 42 0 (reset_model b original);
+    let _ = require_stats b 43 0 2 1 2;
+    let _ = require_count 47 0 (reset_model b shifted);
+    let _ = require_stats b 48 2 1 1 4;
+    let moved = session_current b;
+    let _ = require_bytes 52 (polynomial_bytes "\x6a" true) moved 0;
+    let _ = require_count 53 0 (reset_model b original);
+    let _ = require_stats b 54 0 2 1 4;
+    let _ = require_bytes 58 (polynomial_bytes "\x6a" false) (session_current b) 0;
+    let _ = require_count 59 0 (start_model b 8 shifted);
+    require_bytes 60 moved (session_current b) 0
+  )
+
+// FIFO starts [main, square]. Editing square evicts main despite its
+// hit. Rebuilding main then evicts the older version of square.
+let eviction_cases :=
+  | (b : bytes) -> (
+    let original = polynomial "mul" false;
+    let edited = polynomial "add" false;
+    let _ = require_count 61 0 (start_model b 2 original);
+    let _ = require_count 62 0 (edit_model b (square_source "add"));
+    let _ = require_stats b 63 1 1 1 2;
+    let _ = require_count 67 0 (reset_model b edited);
+    let _ = require_stats b 68 1 1 1 2;
+    let _ = require_count 72 0 (reset_model b edited);
+    let _ = require_stats b 73 0 2 1 2;
+    let _ = require_count 77 0 (reset_model b original);
+    let _ = require_stats b 78 1 1 1 2;
+    let _ = require_count 82 0 (start_model b 1 original);
+    let _ = require_count 83 0 (reset_model b original);
+    let _ = require_stats b 84 1 1 1 1;
+    let _ = require_count 88 0 (start_model b 0 original);
+    let _ = require_count 89 0 (reset_model b original);
+    let _ = require_stats b 90 2 0 1 0;
+    require_bytes 106 (polynomial_bytes "\x6c" false) (session_current b) 0
+  )
+
+let canonical_cases :=
+  | (b : bytes) -> (
+    let original = polynomial "mul" false;
+    let _ = require_count 94 0 (start_model b 8 original);
+    let name = "{\"ret\":1.0,\"name\":\"squ\\u0061re\",";
+    let ops = "\"body\":[[\"m\\u0075l\",0e2,-0]],";
+    let same_square = join_three name ops "\"args\":10e-1}";
+    let _ = require_count 95 0 (edit_model b same_square);
+    let _ = require_stats b 96 0 2 1 2;
+    let padded = join_three "x \n" same_square " \ty";
+    let length = (size padded) - 2;
+    let before = model_size b;
+    let _ = require_count 107 0 (session_replace b padded 1 length);
+    let _ = require_count 108 before (model_size b);
+    let _ = require_count 100 0 (edit_model b (square_source "add"));
+    let _ = require_stats b 101 1 1 1 3;
+    require_bytes 105 (polynomial_bytes "\x6a" false) (session_current b) 0
+  )
+
+// maa and abh differ by 16384 in the compiler's base-37 hash. Their
+// equal-width keys land in the same bucket even after appending fields.
+let identity_module :=
+  | (name : bytes) -> (
+    let prefix = "{\"version\":0,\"exports\":[\"";
+    let first = join_three prefix name "\"],\"functions\":[{\"name\":\"";
+    join_three first name "\",\"args\":1,\"body\":[],\"ret\":0}]}"
+  )
+
+let collision_cases :=
+  | (b : bytes) -> (
+    let a = identity_module "maa";
+    let other = identity_module "abh";
+    let _ = require_count 110 0 (start_model b 2 a);
+    let _ = require_count 111 0 (reset_model b other);
+    let _ = require_stats b 112 1 0 0 2;
+    let _ = require_count 116 0 (reset_model b a);
+    require_stats b 117 0 1 0 2
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let b = session_workspace 0;
+    let _ = snapshot_cases b;
+    let _ = renumber_cases b;
+    let _ = eviction_cases b;
+    let _ = canonical_cases b;
+    collision_cases b
+  )

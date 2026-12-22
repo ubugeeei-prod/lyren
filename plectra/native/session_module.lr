@@ -1,0 +1,192 @@
+// lint: width=88
+// The standalone emitter streams to stdout. Write the same sections
+// into owned storage so callers can retain snapshots across edits.
+let module_start :=
+  | (_ : u32) -> 324016
+
+let session_size :=
+  | (b : bytes) -> value_at (b, 818009)
+
+let session_rebuilt :=
+  | (b : bytes) -> value_at (b, 818012)
+
+let session_reused :=
+  | (b : bytes) -> value_at (b, 818015)
+
+let session_omitted :=
+  | (b : bytes) -> value_at (b, 818018)
+
+let session_current :=
+  | (b : bytes) -> (
+    let length = session_size b;
+    let snapshot = alloc length;
+    let _ = copy_range snapshot 0 b (module_start 0) length;
+    snapshot
+  )
+
+let session_emit :=
+  | (b : bytes) -> (
+    let start = module_start 0;
+    emit_range b start (start + (session_size b))
+  )
+
+let session_snapshot :=
+  | (b : bytes) -> (
+    let module = session_current b;
+    (module, session_rebuilt b, session_reused b, session_omitted b)
+  )
+
+let append_byte :=
+  | (b : bytes) (at x : u32) -> (
+    let _ = put (b, at, x);
+    at + 1
+  )
+
+let append_leb :=
+  | (b : bytes) (at n : u32) : u32 -> match n < 128 with
+    | true  -> append_byte b at n
+    | false -> (
+      let next = append_byte b at (128 + (n % 128));
+      append_leb b next (n / 128)
+    )
+
+let append_vector :=
+  | (b : bytes) (at id count length : u32) -> (
+    let start = append_byte b at id;
+    let items = append_leb b start (length + (leb_width count));
+    append_leb b items count
+  )
+
+let append_i32s :=
+  | (b : bytes) (at n : u32) : u32 -> match n with
+    | 0 -> at
+    | _ -> (
+      let next = append_byte b at 127;
+      append_i32s b next (n - 1)
+    )
+
+let append_types :=
+  | (b : bytes) (at args : u32) : u32 -> match args with
+    | 129 -> at
+    | _   -> (
+      let next = match get (b, signature_cell args) with
+        | 0 -> at
+        | _ -> (
+          let count = append_byte b at 96;
+          let first = append_leb b count args;
+          let result = append_i32s b first args;
+          let last = append_byte b result 1;
+          append_byte b last 127
+        );
+      append_types b next (args + 1)
+    )
+
+let append_signatures :=
+  | (b : bytes) (at i n : u32) : u32 -> match i == n with
+    | true  -> at
+    | false -> (
+      let slot = live_slot b i;
+      let next = append_leb b at (type_index b slot);
+      append_signatures b next (i + 1) n
+    )
+
+let append_export :=
+  | (b : bytes) (at slot i : u32) -> (
+    let name = spelling b slot;
+    let n = (seek b name 0) - name;
+    let start = append_byte b at n;
+    let kind = copy_range b start b name n;
+    let index = append_byte b kind 0;
+    append_leb b index i
+  )
+
+let append_exports :=
+  | (b : bytes) (at i n : u32) : u32 -> match i == n with
+    | true  -> at
+    | false -> (
+      let slot = live_slot b i;
+      let next = match get (b, slot + 7) with
+        | 1 -> append_export b at slot i
+        | _ -> at;
+      append_exports b next (i + 1) n
+    )
+
+let append_locals :=
+  | (b : bytes) (at n : u32) -> match n with
+    | 0 -> append_byte b at 0
+    | _ -> (
+      let count = append_byte b at 1;
+      let kind = append_leb b count n;
+      append_byte b kind 127
+    )
+
+let append_body :=
+  | (b : bytes) (at slot : u32) -> (
+    let start = block_start b slot;
+    let length = value_at (b, (spelling b slot) - 6);
+    let locals = append_leb b at (body_length b slot);
+    let ops = append_locals b locals (value_at (b, start - 3));
+    let trailer = copy_range b ops b start length;
+    indexed b trailer 32 (value_at (b, start - 6))
+  )
+
+let append_bodies :=
+  | (b : bytes) (at i n : u32) : u32 -> match i == n with
+    | true  -> at
+    | false -> (
+      let end = append_body b at (live_slot b i);
+      let next = append_byte b end 11;
+      append_bodies b next (i + 1) n
+    )
+
+let prepare_cached :=
+  | (b : bytes) (i n refs names code pending added rebuilt : u32)
+    : (u32, u32, u32, u32, u32, u32) -> match i == n with
+      | true  -> (refs, names, code, pending, added, rebuilt)
+      | false -> (
+        let slot = live_slot b i;
+        let signature = leb_width (type_index b slot);
+        let visible = export_width b slot i;
+        let (length, next, bytes_added, miss) = prepare_fragment b slot pending;
+        let entry = length + (leb_width length);
+        prepare_cached b (i + 1) n (refs + signature) (names + visible)
+          (code + entry) next (added + bytes_added) (rebuilt + miss)
+      )
+
+// With retention disabled use the original one-shot preparation pass.
+let session_sections :=
+  | (b : bytes) (n : u32) -> match session_limit b with
+    | 0 -> (
+      let (refs, names, code) = prepare_sections b 0 n 0 0 0;
+      (refs, names, code, n)
+    )
+    | _ -> (
+      let (refs, names, code, end, added, rebuilt) =
+        prepare_cached b 0 n 0 0 0 (pending_start 0) 0 0;
+      let _ = commit_fragments b end added rebuilt;
+      (refs, names, code, rebuilt)
+    )
+
+// Even with all 129 signatures, the type section adds under 9 KiB.
+// Each export and body including framing fits in the source bytes for
+// its declaration and export. Reserve 120,000 bytes for the module.
+let publish_module :=
+  | (b : bytes) (n public total : u32) -> (
+    let (types, signatures) = number_types b 0 0 0;
+    let (refs, names, code, rebuilt) = session_sections b n;
+    let start = module_start 0;
+    let header = copy_range b start b 820130 8;
+    let first = append_vector b header 1 types signatures;
+    let functions = append_types b first 0;
+    let indices = append_vector b functions 3 n refs;
+    let exports = append_signatures b indices 0 n;
+    let entries = append_vector b exports 7 public names;
+    let bodies = append_exports b entries 0 n;
+    let blocks = append_vector b bodies 10 n code;
+    let stop = append_bodies b blocks 0 n;
+    let _ = store (b, 818009, stop - start);
+    let _ = store (b, 818012, rebuilt);
+    let _ = store (b, 818015, n - rebuilt);
+    let _ = store (b, 818018, total - n);
+    0
+  )

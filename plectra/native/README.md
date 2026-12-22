@@ -60,5 +60,6 @@ negative checks and the Linux replay.
   `+`, `-`, `*`. It checks stack shape, i32 bounds and the 10,000-operation
   limit before writing JSON. The stack holds Wire value numbers.
 * Runtime fuel and the verifier's linear probing still bound worst-case
-  work. This one-shot path has no fragment cache, session updates,
-  rollback API, timing benchmark or statistics stream.
+  work. This one-shot path has no fragment cache or statistics. The
+  [native session library](session.md) adds a bounded fragment cache,
+  function replacement and rollback on rejected edits.
