@@ -330,7 +330,7 @@ to the checker only once the filter accepts it. Concatenate
 `scope.lr` and `report.lr`, which give it the checker's declaration
 table, scope rules, limits and verdicts without any type, then these
 files and [recursion.lr](recursion.lr) for the filter. Trimmed, it takes
-77,681 bytes.
+78,651 bytes.
 
 1. [groups.lr](groups.lr) holds the filter's arena and reads what each
    declaration is: a sum, which declares its constructors as names of
@@ -410,7 +410,10 @@ that starts a failing loop or at the escaping use.
 - **Escapes.** A member used other than in a full call, as an argument
   or by partial application, may be called from anywhere, so its group
   is not certified. A value in a group runs before the program and
-  cannot retain `diverge`, so its group must be certified.
+  cannot retain `diverge`, so its group must be certified, also when
+  values alone form it, as `let count : u32 := count`. Values alone
+  that make a coinductive sum, as a stream that names itself in its
+  lazy tail, are unsupported for now.
 
 Its limits are the checker's, 8,192 references between declarations,
 recorded once per declaration, and per group of functions 512 graphs and

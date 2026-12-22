@@ -79,6 +79,8 @@ stops today.
 | [initial](cases/initial.lr) | runtime | A value in a group cannot retain `diverge`. |
 | [ring](cases/ring.lr) | runtime | Eight functions passing `n` on retain `diverge`, which the checker accepts. |
 | [wide_ring](cases/wide_ring.lr) | runtime | Fourteen end with `limit calls` at the group's root `f0` before native fuel runs out. |
+| [value_cycle](cases/value_cycle.lr) | runtime | `count : u32 := count`, a group of one value, must terminate too. |
+| [cyclic_stream](cases/cyclic_stream.lr) | guard | `ones : stream := cons (1, ones)`, values alone making a stream, is unsupported. |
 
 ## Controls
 
@@ -99,6 +101,9 @@ Each of these changes made the replay fail.
   accepted, `verdict: differs from the status`.
 - Checking a summary without a level of depth: case deep_summaries is
   accepted, `verdict: differs from the status`.
+- Skipping groups that hold no function: case value_cycle passes the
+  filter and the checker rejects it for `effect`, `verdict: names
+  another rule`.
 
 ## Run on Apple silicon
 
@@ -126,7 +131,8 @@ printf C | cat - image | ./checker
 printf R | cat - image | ./evaluator
 ```
 
-The trimmed group filter takes 77,681 of C0's 81,919 input bytes. On
+The trimmed group filter takes 78,651 of C0's 81,919 input bytes. On
 darwin-01 a replica of the suite's harness, whose `build` links Mach-O
-objects with the system linker, ran the whole suite in 9.0 s, including
-six compilations and 37 programs.
+objects with the system linker, ran the whole suite, six compilations
+and 39 programs, in 3.4 s of user time. Its wall time, 9 to 12 s, goes
+mostly to the system, which starts the processes and links the units.
