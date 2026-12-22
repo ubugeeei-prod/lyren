@@ -1,0 +1,108 @@
+// lint: width=88
+// Inspect picker.html from stdin in a process of its own. The page is
+// about 400 KB, too much to hold in the suite's shared arena. A failed
+// check prints the missing text and exits 1. Success is silent.
+let say :=
+  | (text : bytes) (i : u32) : u32 -> match i == (size text) with
+    | true  -> 0
+    | false -> (
+      let _ := write (get (text, i));
+      say text (i + 1)
+    )
+
+let fail :=
+  | (message : bytes) : u32 -> (
+    let _ := say message 0;
+    let _ := write 10;
+    write 256
+  )
+
+let require :=
+  | (ok : bool, message : bytes) -> match ok with
+    | true  -> 0
+    | false -> fail message
+
+// The bytes after the page stay zero, which no searched text contains.
+// Counts stop at the page length.
+let read_page :=
+  | (html : bytes) (n : u32) : u32 -> (
+    let octet := read 0;
+    match octet with
+      | 4294967295 -> n
+      | _ -> (
+        let _ := put (html, n, octet);
+        read_page html (n + 1)
+      )
+  )
+
+// Find head after i, require tail right after it and return the end.
+let preset_at :=
+  | (html head tail : bytes) (i : u32) -> (
+    let start := (find_text html head i) + (size head);
+    let _ := require (prefix_at html tail start 0, tail);
+    start + (size tail)
+  )
+
+// The three buttons follow the root checkbox inside the disabled
+// fieldset. Each carries the order it installs, checked when built.
+let preset_buttons :=
+  | (html : bytes) (root n : u32) -> (
+    let button := "<p>\n<button type=\"button\" data-keys=\"\">";
+    let clear := find_text html button root;
+    let pipe := "data-keys=\"std.iter.range,std.iter.filter,";
+    let pipe_tail := "std.iter.take,std.iter.map,std.iter.collect\">";
+    let piped := preset_at html pipe pipe_tail clear;
+    let nested := "data-keys=\"std.iter.map,std.iter.filter,std.iter.collect,";
+    let options := preset_at html nested "std.option.map,std.option.and_then," piped;
+    let io := "std.io.read_exact,std.io.writer.write_all\">";
+    let _ := require (prefix_at html io options 0, io);
+    let _ := require ((occurrences html "<button " 0 n 0) == 3, "Preset buttons");
+    let sync := find_text html "box.checked = chosen.has(box.value)\n" clear;
+    find_text html "invoke(root, button.dataset.keys))\n" sync
+  )
+
+let picker_controls :=
+  | (html : bytes) (n : u32) -> (
+    let _ := find_text html "<fieldset id=\"controls\" disabled>" 0;
+    let root := find_text html "id=\"root\" type=\"checkbox\" value=\"\"" 0;
+    let _ := preset_buttons html root n;
+    let _ := find_text html "aria-labelledby=\"grouped-title\"" 0;
+    let _ := find_text html "aria-labelledby=\"flat-title\"" 0;
+    let input := "<label><input type=\"checkbox\" value=\"";
+    let _ := require ((occurrences html input 0 n 0) == 688, "Picker inputs");
+    let _ := require ((occurrences html "</code></label>" 0 n 0) == 688, "Labels");
+    let path := "std.io.read_exact";
+    let row := find_text html "<li id=\"std.io.read_exact\">" 0;
+    let start := find_text html input row;
+    let _ := require (prefix_at html path (start + (size input)) 0, "Key");
+    let _ := find_text html "<code>std.io.read_exact</code></label>" start;
+    let _ := find_text html "language-design.html#std32" start;
+    let _ := find_text html "controls.addEventListener('change'" start;
+    require ((occurrences html "<script " 0 n 0) == 1, "Picker connection")
+  )
+
+// The filter sits outside the form and starts hidden. Both handlers
+// start even if the other fails.
+let filter_controls :=
+  | (html : bytes) (n : u32) -> (
+    let panel := find_text html "<div id=\"filter-panel\" role=\"search\" hidden>" 0;
+    let form := find_text html "<form id=\"picker\"" panel;
+    let field := "<input id=\"filter\" type=\"search\" maxlength=\"64\"";
+    let _ := find_text html field panel;
+    let _ := require ((find_text html "id=\"shown\"" panel) < form, "Filter status");
+    let modules := occurrences html "new WebAssembly.Module(" 0 n 0;
+    let _ := require (modules == 2, "Two handlers");
+    let key := find_text html "query.addEventListener('keydown'" form;
+    let _ := find_text html "first.querySelector('input').focus()" key;
+    let filter := find_text html "queueMicrotask(filter)\n" key;
+    find_text html "invoke(root)\n</script>" filter
+  )
+
+// Leave room in the arena beyond the current page for growth.
+let main :=
+  | (_ : u32) -> (
+    let html := alloc 786432;
+    let n := read_page html 0;
+    let _ := picker_controls html n;
+    filter_controls html n
+  )

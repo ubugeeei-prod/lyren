@@ -21,75 +21,18 @@ let picker_packager :=
     compile (dir, ascii, "picker-page")
   )
 
-// Find head after i, require tail right after it and return the end.
-let preset_at :=
-  | (html head tail : bytes) (i : u32) -> (
-    let start := (find_text html head i) + (size head);
-    let _ := require (prefix_at html tail start 0, tail);
-    start + (size tail)
+// The page checks run in their own process, which reads the page on
+// stdin into an arena of its own. See picker_markup.lr.
+let page_checker :=
+  | (dir buf : bytes) -> (
+    let unit := append_bytes (dir, "picker-markup.lr");
+    let checks := "tests/compiler/book/picker_markup.lr";
+    let _ := join (buf, unit, "tests/compiler/book/scan.lr", "", checks);
+    compile (dir, unit, "picker-markup")
   )
 
-// The three buttons follow the root checkbox inside the disabled
-// fieldset. Each carries the order it installs, checked when built.
-let preset_buttons :=
-  | (html : bytes) (root : u32) -> (
-    let button := "<p>\n<button type=\"button\" data-keys=\"\">";
-    let clear := find_text html button root;
-    let pipe := "data-keys=\"std.iter.range,std.iter.filter,";
-    let pipe_tail := "std.iter.take,std.iter.map,std.iter.collect\">";
-    let piped := preset_at html pipe pipe_tail clear;
-    let nested := "data-keys=\"std.iter.map,std.iter.filter,std.iter.collect,";
-    let options := preset_at html nested "std.option.map,std.option.and_then," piped;
-    let io := "std.io.read_exact,std.io.writer.write_all\">";
-    let _ := require (prefix_at html io options 0, io);
-    let n := size html;
-    let _ := require ((occurrences html "<button " 0 n 0) == 3, "Preset buttons");
-    let sync := find_text html "box.checked = chosen.has(box.value)\n" clear;
-    find_text html "invoke(root, button.dataset.keys))\n" sync
-  )
-
-let picker_controls :=
-  | (html : bytes) -> (
-    let n := size html;
-    let _ := find_text html "<fieldset id=\"controls\" disabled>" 0;
-    let root := find_text html "id=\"root\" type=\"checkbox\" value=\"\"" 0;
-    let _ := preset_buttons html root;
-    let _ := find_text html "aria-labelledby=\"grouped-title\"" 0;
-    let _ := find_text html "aria-labelledby=\"flat-title\"" 0;
-    let input := "<label><input type=\"checkbox\" value=\"";
-    let _ := require ((occurrences html input 0 n 0) == 688, "Picker inputs");
-    let _ := require ((occurrences html "</code></label>" 0 n 0) == 688, "Labels");
-    let path := "std.io.read_exact";
-    let row := find_text html "<li id=\"std.io.read_exact\">" 0;
-    let start := find_text html input row;
-    let _ := require (prefix_at html path (start + (size input)) 0, "Key");
-    let _ := find_text html "<code>std.io.read_exact</code></label>" start;
-    let _ := find_text html "language-design.html#std32" start;
-    let _ := find_text html "controls.addEventListener('change'" start;
-    require ((occurrences html "<script " 0 n 0) == 1, "Picker connection")
-  )
-
-// The filter sits outside the form and starts hidden. Both handlers
-// start even if the other fails.
-let filter_controls :=
-  | (html : bytes) -> (
-    let n := size html;
-    let panel := find_text html "<div id=\"filter-panel\" role=\"search\" hidden>" 0;
-    let form := find_text html "<form id=\"picker\"" panel;
-    let field := "<input id=\"filter\" type=\"search\" maxlength=\"64\"";
-    let _ := find_text html field panel;
-    let _ := require ((find_text html "id=\"shown\"" panel) < form, "Filter status");
-    let modules := occurrences html "new WebAssembly.Module(" 0 n 0;
-    let _ := require (modules == 2, "Two handlers");
-    let key := find_text html "query.addEventListener('keydown'" form;
-    let _ := find_text html "first.querySelector('input').focus()" key;
-    let filter := find_text html "queueMicrotask(filter)\n" key;
-    find_text html "invoke(root)\n</script>" filter
-  )
-
-// The suite shares one 1 MiB arena with the 400 KB page it inspects.
-// Measure and copy each module through the chunk buffer instead of
-// holding it, as the draft already is.
+// Keep the suite's shared arena small. Measure and copy each module
+// through the chunk buffer instead of holding it, as with the draft.
 let write_handler :=
   | (fd : u32) (buf path : bytes) -> (
     let measured := checked (open_file (path, 0, 0), path);
@@ -117,22 +60,6 @@ let handlers_input :=
     checked (host_close dst, file)
   )
 
-// The 400 KB page nearly fills what the suite's 1 MiB leaves free, so a
-// later allocation would trap without a message. Inspect it in a child
-// and keep the parent's arena for the remaining steps.
-let inspect_page :=
-  | (page : bytes) -> (
-    let pid := checked (host_fork 0, "picker page inspection");
-    match pid with
-      | 0 -> (
-        let html := whole_file page;
-        let _ := picker_controls html;
-        let _ := filter_controls html;
-        process_exit 0
-      )
-      | _ -> expect_exit (pid, 0, "picker page inspection")
-  )
-
 let main :=
   | (_ : u32) -> (
     let _ := select_output 2;
@@ -148,7 +75,7 @@ let main :=
     let _ := handlers_input dir buf input true;
     let page := append_bytes (dir, "picker.html");
     let _ := run (dir, tool, input, page, false, 0);
-    let _ := inspect_page page;
+    let _ := observe_file (dir, page_checker dir buf, page, 0, "");
     let copy := append_bytes (dir, "picker-copy.html");
     let _ := run (dir, tool, input, copy, false, 0);
     identical (page, copy)
