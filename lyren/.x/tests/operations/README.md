@@ -16,6 +16,7 @@ release product and requires status 0, an empty stderr and exactly the
 | [take.lr](take.lr) | operations_zero, run-time part | `collected nothing`, 0 source pulls, over a source whose first pull overflows |
 | [count.lr](count.lr) | operations_count | `counted 5`, all 6 pulls of a counted exact span |
 | [fold.lr](fold.lr) | operations_fold | `sunk 5` for 10 − 3 − 2 |
+| [sum.lr](sum.lr) | none: math.sum | `sunk 56` from 0 and `sunk 66` from 10 for the even squares of [2, 7) |
 | [zip.lr](zip.lr) | operations_short | `emitted (1,97)`, then `right ended, released 2` after two pulls of each side |
 | [zip.lr](zip.lr) | operations_skip | `skipped`, then `emitted (1,97)` with one left pull and two right pulls |
 | [push.lr](push.lr) | operations_push | `full, returned 9, region unchanged` at capacity 2 |
@@ -102,6 +103,12 @@ own three-byte layout; then key 99 finds the map full. Appending new
 keys without keeping their order agrees on 55 of the 110 keys, and
 checking for room before a resident key refuses the replacement and
 agrees on 80.
+
+sum.lr has no row either. Besides the even squares from 0 and from 10
+it takes the product of 1 to 5 from 1 (120) and from 0 (0), an empty
+span from 7 (7, one pull), a sum from 4294967290 that fails at item 3,
+and a transform that overflows at item 2. A sum that ignores the given
+identity gives 56 from 10 and 0 for the product from 1.
 
 Each program also runs adjacent cases. take: one item of the failing
 source fails after one pull, two and three items stop without another
