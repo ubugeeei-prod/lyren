@@ -1,0 +1,154 @@
+// Synthesize the type of an expression and add the effects of evaluating
+// it to the current computation. A place uses the given mode. Any other
+// expression yields a fresh temporary, which the caller may consume.
+let synth :=
+  | (b e : bytes) (node how : u32) : u32 -> (
+    let at := node_start b node;
+    match elaborate_step e at with
+      | false -> 0
+      | true  -> match descend e at with
+        | false -> 0
+        | true  -> ascend e (synth_node b e node how)
+  )
+
+let synth_node :=
+  | (b e : bytes) (node how : u32) : u32 -> match node_kind b node with
+    | 1  -> synth_name b e node how
+    | 2  -> prim type_u32
+    | 3  -> prim type_string
+    | 7  -> synth_apply b e node
+    | 8  -> synth_group b e node how
+    | 17 -> synth_match b e node
+    | _  -> unsupported e missing_expression (node_start b node)
+
+// A parenthesized expression keeps the place it contains. Braces, products
+// and ascriptions are not values in this fragment yet.
+let synth_group :=
+  | (b e : bytes) (node how : u32) : u32 -> (
+    let inner := first_child b node;
+    let at := node_start b node;
+    match true with
+      | _ when (node_detail b node) == 123 -> unsupported e missing_expression at
+      | _ when inner == 0 -> prim type_unit
+      | _ when (node_kind b inner) == tree_sequence ->
+        synth_sequence b e (first_child b inner) (node_detail b inner)
+      | _ when (next_sibling b inner) == 0 -> synth b e inner how
+      | _ -> unsupported e missing_expression at
+  )
+
+// Each element runs in order and the last one gives the value. Earlier
+// values are discarded, which drops an owner. A trailing semicolon gives
+// unit.
+let synth_sequence :=
+  | (b e : bytes) (element trailing : u32) : u32 -> (
+    let ty := synth b e element use_consume;
+    match next_sibling b element with
+      | 0 -> match trailing with
+        | 1 -> prim type_unit
+        | _ -> ty
+      | _ -> synth_sequence b e (next_sibling b element) trailing
+  )
+
+// The prelude's values: true, false, none, the constructor some and
+// log : string -> () / log.
+let prelude_value :=
+  | (b e : bytes) (node : u32) : u32 -> match word_code b node with
+    | 3  -> prim type_bool
+    | 4  -> prim type_bool
+    | 2  -> new_type e type_option (fresh_meta e 0) 0 0 (node_start b node)
+    | 1  -> (
+      let payload := fresh_meta e 0;
+      let wrapped := new_type e type_option payload 0 0 0;
+      new_type e type_arrow payload wrapped 0 (node_start b node)
+    )
+    | 12 -> new_type e type_arrow (prim type_string) (prim type_unit) effect_log 0
+    | _  -> reject_rule e rule_scope (node_start b node)
+
+let synth_declared :=
+  | (b e : bytes) (index how at : u32) : u32 -> (
+    let ty := declaration_value_type b e index;
+    let _ := use_declared e ty how at;
+    ty
+  )
+
+let synth_global :=
+  | (b e : bytes) (node how : u32) : u32 -> (
+    let declared := find_declaration b e node;
+    match declared with
+      | 0 -> prelude_value b e node
+      | _ -> synth_declared b e (declared - 1) how (node_start b node)
+  )
+
+// A local wins over a declaration, and a declaration over the prelude.
+let synth_name :=
+  | (b e : bytes) (node how : u32) : u32 -> (
+    let found := find_local b e node;
+    match found with
+      | 0 -> synth_global b e node how
+      | _ -> (
+        let _ := use_binding e (found - 1) how (node_start b node);
+        binding_type e (found - 1)
+      )
+  )
+
+// A loan parameter lends its argument. An argument that is already a loan
+// of the same kind passes as it is.
+let lent_type :=
+  | (e : bytes) (ty mode : u32) : u32 -> (
+    let r := resolve e ty;
+    match (type_kind e r) == mode with
+      | true  -> type_first e r
+      | false -> r
+  )
+
+// The domain decides how the argument is used: a shared loan, an
+// exclusive loan or a consuming use.
+let pass_argument :=
+  | (b e : bytes) (domain argument : u32) : bool -> (
+    let d := resolve e domain;
+    let kind := type_kind e d;
+    match true with
+      | _ when kind == type_ref -> (
+        let lent := synth b e argument use_shared;
+        unify e (type_first e d) (lent_type e lent type_ref)
+      )
+      | _ when kind == type_mut -> (
+        let lent := synth b e argument use_exclusive;
+        unify e (type_first e d) (lent_type e lent type_mut)
+      )
+      | _ -> unify e d (synth b e argument use_consume)
+  )
+
+// Apply a function type to one argument. Each arrow carries the effects
+// of the call that saturates it.
+let apply_argument :=
+  | (b e : bytes) (callee argument : u32) : u32 -> (
+    let f := resolve e callee;
+    let at := node_start b argument;
+    let arrow := (type_kind e f) == type_arrow;
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when opposite arrow -> reject_rule e rule_type at
+      | _ when pass_argument b e (type_first e f) argument -> (
+        let _ := add_effects e (type_effects e f);
+        type_second e f
+      )
+      | _ -> reject_rule e rule_type at
+  )
+
+let apply_arguments :=
+  | (b e : bytes) (callee argument : u32) : u32 -> match argument with
+    | 0 -> callee
+    | _ -> (
+      let result := apply_argument b e callee argument;
+      apply_arguments b e result (next_sibling b argument)
+    )
+
+// Calling a function value lends it, so a function is never consumed by
+// being called.
+let synth_apply :=
+  | (b e : bytes) (node : u32) : u32 -> (
+    let head := first_child b node;
+    let callee := synth b e head use_shared;
+    apply_arguments b e callee (next_sibling b head)
+  )

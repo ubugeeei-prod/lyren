@@ -255,5 +255,7 @@ Comparison chains, declared precedence graphs, multiline strings,
 exponents in numbers, Unicode names and token aliases such as `→` are
 missing. Non-ASCII bytes become error tokens. The layout does not wrap
 long lines.
-Neither `lr fmt`, the editor nor the checker reads these trees yet.
+Neither `lr fmt` nor the editor reads these trees yet. The
+[next-dialect checker](../elaborate/) checks complete trees of
+declarations.
 See [the syntax tests](../../tests/compiler/syntax/README.md).

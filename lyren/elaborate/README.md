@@ -1,0 +1,132 @@
+# Next-dialect checking
+
+This library checks a complete next-dialect tree from the
+[syntax library](../syntax/) without running it. It covers the fragment
+that [pure guards](../.x/spec/06-guards.md) need: typed clauses, nominal
+types, options, shared and exclusive loans, effects and ownership. S0,
+C0 and the [dependent checker](../compiler/dependent/) keep their own
+rules.
+
+Concatenate the five parser sources `arena.lr`, `lexer.lr`,
+`expressions.lr`, `groups.lr` and `clauses.lr`, then these files in this
+order with one LF between files.
+
+1. [arena.lr](arena.lr) holds the registers, tables, limits, verdicts and
+   effect sets.
+2. [types.lr](types.lr) reads prelude words and builds, copies and unifies
+   types.
+3. [scope.lr](scope.lr) finds declarations and locals and decides how a
+   use treats a place.
+4. [expressions.lr](expressions.lr) checks names, applications, groups
+   and sequences.
+5. [guards.lr](guards.lr) checks match arms, their patterns, coverage and
+   guards.
+6. [declarations.lr](declarations.lr) reads type expressions, checks
+   clauses and declarations and provides `elaborate_unit`.
+7. [report.lr](report.lr) prints a verdict.
+
+Append [main.lr](main.lr) for the filter. The unit exceeds C0's 81,919
+input bytes, so drop indentation and whole-line comments with
+[bind_input.lr](../build/native/bind_input.lr) before compiling, as the
+workspace builder does. The filter reads a request byte, then the source.
+Request `C` prints `accepted` or the verdict and its source offset.
+
+```text
+$ printf C | cat - lyren/.x/tests/guards/log.lr | elaborate
+rejected effect@407
+```
+
+## Fragment
+
+A unit is a sequence of declarations, and each name is visible in the
+whole unit. A declaration is checked on first use, so a clause can call a
+later declaration. Recursion is not supported yet.
+
+| Declaration | Meaning |
+| --- | --- |
+| `let handle := new u32` | A nominal type. `handle 1` constructs one. |
+| `let f := \| (x : t) : r -> body` | One clause with typed inputs. |
+| `let v : t := e` | A value. Top-level initialization has no effect. |
+
+A type is `bool`, `u32`, `string`, `()`, a nominal type, `option t`,
+`ref t`, `mut t` or a function `a -> b`. A function may name the effects
+of the call that saturates it after its result: `a -> b / log`. The
+effect names are `log`, `state`, `async`, `fail`, `diverge` and
+`random`. The prelude supplies `true`, `false`, `some`, `none` and
+`log : string -> () / log`.
+
+An expression is a name, a number, a string, an application, `()`, a
+parenthesized expression, a sequence `(a; b)` or a match. An arm's
+pattern is `some x`, `none`, `true`, `false`, `_` or a name for the
+whole subject. Any arm may have a guard.
+
+## Rules
+
+- **Scope.** A local wins over a declaration and a declaration over the
+  prelude. An unknown name and a second declaration of a name are
+  rejected.
+- **Types.** Arguments, arm results and annotations unify. A clause
+  result annotation fixes the type. A guard must be Boolean. Two
+  function types agree only with equal effects, so a declaration whose
+  inferred effects differ from its signature is rejected as a type
+  mismatch.
+- **Effects.** A call adds the effects of the arrow it saturates,
+  wherever a callee performed them. A clause infers its effects unless
+  its result names them, as in `: bool / log`, which bounds the body. A
+  function type in a signature or an input has exactly the effects it
+  names. Top-level initialization runs none.
+- **Ownership.** A nominal value, an option of one, an exclusive loan
+  and an unsolved type never copy. A consuming use moves the place, and
+  any later use of it is rejected. A `ref` input lends its argument, a
+  `mut` input lends it exclusively and a call lends the function. A
+  match owns its subject. Arms are alternatives: each starts from the
+  moved states before the match, and afterwards a place counts as moved
+  if any arm moved it. A declared value can be lent but never moved out.
+- **Guards.** Every guard is checked in every arm, whatever the subject.
+  It starts with no effects and must end with none. Each place bound
+  before the guard is external to it: the candidate payload, the clause
+  inputs and every other capture. The guard may lend an external place
+  shared or copy it. Moving it or lending it exclusively is rejected.
+  Locals made inside the guard follow the ordinary rules.
+- **Coverage.** An unguarded arm covers its pattern and a guarded arm
+  covers nothing. An option match needs `some` and `none`, a Boolean
+  match `true` and `false`, and any other subject `_` or a name.
+
+## Verdicts
+
+The first verdict wins and carries the source offset where it arose.
+A rejection names the violated rule. A recovered tree, a missing feature
+or an exhausted limit is never a rejection.
+
+| Verdict | Detail |
+| --- | --- |
+| `rejected` | `effect`, `ownership`, `type`, `scope` or `coverage` |
+| `unsupported` | `tree`, `binder`, `recursion`, `clauses`, `pattern`, `expression`, `type` or `effects` |
+| `limit` | 1 declarations, 2 bindings, 3 types, 4 steps, 5 depth, 6 snapshots |
+
+## Limits and cost
+
+| Table | Limit |
+| --- | --- |
+| Declarations | 1,024 in 1,024 name buckets |
+| Bindings | 512 |
+| Type records | 4,096 of 16 bytes |
+| Steps | 400,000 |
+| Nesting | 48 checks, unifications and type expressions |
+| Arm snapshots | 4,096 bytes of moved states |
+
+The arena takes 98,368 bytes beside the syntax arena. On Apple silicon
+a 54,776-byte unit of 400 functions, each matching an option with a
+guarded arm, took 0.48 s to read, parse and check. Parsing alone took
+0.30 s. Before declaration names were hashed, the same unit ran out of
+native fuel after 1.2 s.
+
+## Not yet
+
+Effect variables, closures, recursion and `diverge`, cells, futures,
+failure, randomness, usage annotations, linear values, destructors,
+products, sums, selections, local `let`, defaults and clauses with
+several arms are missing, although the parser reads several of them.
+Nothing here runs a program, so guard entries and selected bodies are
+not observed yet. See the
+[guard replay](../../tests/compiler/guards/README.md).

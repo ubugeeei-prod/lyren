@@ -1,0 +1,310 @@
+// Declarations, their types and the entry point of a check. A declaration
+// is checked on first use with the scope floor raised, so it never sees
+// the locals of the declaration that refers to it.
+let kind_nominal := 1
+
+let kind_function := 2
+
+let kind_value := 3
+
+// Type expressions use ordinary tree nodes: a name, an application of
+// option, ref or mut, a parenthesized type and the arrow with its effects.
+let type_of_tree :=
+  | (b e : bytes) (node : u32) : u32 -> match elaborate_step e (node_start b node) with
+    | false -> 0
+    | true  -> match node_kind b node with
+      | 1 -> type_name b e node
+      | 6 -> match node_detail b node with
+        | 10 -> type_arrow_of b e node
+        | _  -> unsupported e missing_type_form (node_start b node)
+      | 7 -> type_application b e node
+      | 8 -> type_group b e node
+      | _ -> unsupported e missing_type_form (node_start b node)
+
+// () is unit and (t) is t. Braces are not types.
+let type_group :=
+  | (b e : bytes) (node : u32) : u32 -> (
+    let inner := first_child b node;
+    let at := node_start b node;
+    match true with
+      | _ when (node_detail b node) == 123 -> unsupported e missing_type_form at
+      | _ when inner == 0 -> prim type_unit
+      | _ -> type_of_tree b e inner
+  )
+
+let declared_type :=
+  | (b e : bytes) (index at : u32) : u32 -> (
+    let ty := check_declaration b e index;
+    match declaration_kind e index with
+      | 1 -> ty
+      | _ -> reject_rule e rule_type at
+  )
+
+let type_name :=
+  | (b e : bytes) (node : u32) : u32 -> (
+    let at := node_start b node;
+    let declared := find_declaration b e node;
+    match true with
+      | _ when 0 < declared -> declared_type b e (declared - 1) at
+      | _ -> match word_code b node with
+        | 5 -> prim type_bool
+        | 6 -> prim type_u32
+        | 7 -> prim type_string
+        | _ -> reject_rule e rule_scope at
+  )
+
+let type_application :=
+  | (b e : bytes) (node : u32) : u32 -> (
+    let head := first_child b node;
+    let argument := next_sibling b head;
+    let at := node_start b node;
+    match (next_sibling b argument) == 0 with
+      | false -> unsupported e missing_type_form at
+      | true  -> match word_code b head with
+        | 8  -> new_type e type_option (type_of_tree b e argument) 0 0 at
+        | 9  -> new_type e type_ref (type_of_tree b e argument) 0 0 at
+        | 10 -> new_type e type_mut (type_of_tree b e argument) 0 0 at
+        | _  -> unsupported e missing_type_form at
+  )
+
+// The effects of a function type follow its last result: a -> b / log.
+let effect_of_tree :=
+  | (b e : bytes) (node : u32) : u32 -> match word_code b node with
+    | 12 -> effect_log
+    | 13 -> effect_state
+    | 14 -> effect_async
+    | 15 -> effect_fail
+    | 16 -> effect_diverge
+    | 17 -> effect_random
+    | _  -> unsupported e missing_effect_set (node_start b node)
+
+let effects_slot :=
+  | (b : bytes) (node : u32) : bool -> match (node_kind b node) == tree_infix with
+    | true  -> (node_detail b node) == 47
+    | false -> false
+
+let type_arrow_of :=
+  | (b e : bytes) (node : u32) : u32 -> (
+    let left := first_child b node;
+    let right := next_sibling b left;
+    let at := node_start b node;
+    let domain := type_of_tree b e left;
+    match effects_slot b right with
+      | false -> new_type e type_arrow domain (type_of_tree b e right) 0 at
+      | true  -> (
+        let result := first_child b right;
+        let codomain := type_of_tree b e result;
+        let word := effect_of_tree b e (next_sibling b result);
+        new_type e type_arrow domain codomain word at
+      )
+  )
+
+// An input is a typed binder (x : t) or unit. Return its type.
+let bind_parameter :=
+  | (b e : bytes) (pattern : u32) : u32 -> (
+    let at := node_start b pattern;
+    let inner := first_child b pattern;
+    let typed := match inner with
+      | 0 -> false
+      | _ -> (node_kind b inner) == tree_ascription;
+    let binder := first_child b inner;
+    let parenthesized := match (node_kind b pattern) == tree_group with
+      | true  -> (node_detail b pattern) == 40
+      | false -> false;
+    match true with
+      | _ when opposite parenthesized -> unsupported e missing_binder_type at
+      | _ when inner == 0 -> prim type_unit
+      | _ when opposite typed -> unsupported e missing_binder_type at
+      | _ when (node_kind b binder) == tree_name -> (
+        let ty := type_of_tree b e (next_sibling b binder);
+        let _ := match wildcard b binder with
+          | true  -> 0
+          | false -> push_binding b e binder ty;
+        ty
+      )
+      | _ -> unsupported e missing_binder_type at
+  )
+
+// Bind the inputs from left to right and build the curried type around
+// the result. Return the type and its innermost arrow, which receives the
+// effects of the body once they are known.
+let bind_parameters :=
+  | (b e : bytes) (pattern result : u32) : (u32, u32) -> match pattern with
+    | 0 -> (result, 0)
+    | _ -> (
+      let domain := bind_parameter b e pattern;
+      let (rest, inner) := bind_parameters b e (next_sibling b pattern) result;
+      let arrow := new_type e type_arrow domain rest 0 (node_start b pattern);
+      match inner with
+        | 0 -> (arrow, arrow)
+        | _ -> (arrow, inner)
+    )
+
+// A result annotation fixes the type. An effect after it bounds the body.
+// Without one the effects of the body are inferred.
+let check_result :=
+  | (b e : bytes) (slot result body : u32) : u32 -> match slot with
+    | 0 -> effects e
+    | _ -> (
+      let annotation := first_child b slot;
+      let bounded := effects_slot b annotation;
+      let written := match bounded with
+        | true  -> first_child b annotation
+        | false -> annotation;
+      let _ := match unify e result (type_of_tree b e written) with
+        | true  -> 0
+        | false -> reject_rule e rule_type (node_start b body);
+      match bounded with
+        | false -> effects e
+        | true  -> (
+          let bound := effect_of_tree b e (next_sibling b written);
+          match mask_within (effects e) bound 1 with
+            | true  -> bound
+            | false -> reject_rule e rule_effect (node_start b body)
+        )
+    )
+
+let check_clause :=
+  | (b e : bytes) (clause : u32) : u32 -> (
+    let patterns := first_child b clause;
+    let slot := next_sibling b patterns;
+    let annotated := (node_kind b slot) == tree_result;
+    let body := match annotated with
+      | true  -> next_sibling b slot
+      | false -> slot;
+    let mark := binding_count e;
+    let result := fresh_meta e (node_start b clause);
+    let first := first_child b patterns;
+    let (ty, inner) := bind_parameters b e first result;
+    let guarded := (node_kind b body) == tree_guard;
+    let _ := match true with
+      | _ when first == 0 -> unsupported e missing_pattern (node_start b clause)
+      | _ when guarded -> unsupported e missing_clause_set (node_start b body)
+      | _ -> 0;
+    let found := synth b e body use_consume;
+    let _ := match unify e found result with
+      | true  -> 0
+      | false -> reject_rule e rule_type (node_start b body);
+    let word := match annotated with
+      | true  -> check_result b e slot result body
+      | false -> effects e;
+    let _ := pop_bindings e mark;
+    let _ := match inner with
+      | 0 -> 0
+      | _ -> store_word e (inner + 12) word;
+    ty
+  )
+
+let check_function :=
+  | (b e : bytes) (clauses : u32) : u32 -> (
+    let clause := first_child b clauses;
+    match next_sibling b clause with
+      | 0 -> check_clause b e clause
+      | _ -> unsupported e missing_clause_set (node_start b clause)
+  )
+
+// Top-level initialization runs no effect.
+let check_value :=
+  | (b e : bytes) (value : u32) : u32 -> (
+    let ty := synth b e value use_consume;
+    match effects e with
+      | 0 -> ty
+      | _ -> reject_rule e rule_effect (node_start b value)
+  )
+
+let nominal_value :=
+  | (b : bytes) (value : u32) : bool -> match (node_kind b value) == tree_apply with
+    | false -> false
+    | true  -> (word_code b (first_child b value)) == word_new
+
+// A nominal type has exactly one representation.
+let nominal_type :=
+  | (b e : bytes) (index value : u32) : u32 -> (
+    let representation := next_sibling b (first_child b value);
+    let at := node_start b value;
+    match next_sibling b representation with
+      | 0 -> new_type e type_nominal index (type_of_tree b e representation) 0 at
+      | _ -> unsupported e missing_type_form at
+  )
+
+let elaborate_declaration :=
+  | (b e : bytes) (index : u32) : (u32, u32) -> (
+    let value := declaration_value e index;
+    match true with
+      | _ when nominal_value b value -> (kind_nominal, nominal_type b e index value)
+      | _ when (node_kind b value) == tree_clauses ->
+        (kind_function, check_function b e value)
+      | _ -> (kind_value, check_value b e value)
+  )
+
+let check_signature :=
+  | (b e : bytes) (index ty : u32) : u32 -> (
+    let signature := declaration_signature b (declaration_name e index);
+    match signature with
+      | 0 -> ty
+      | _ -> (
+        let written := type_of_tree b e (first_child b signature);
+        match unify e ty written with
+          | true  -> written
+          | false -> reject_rule e rule_type (node_start b signature)
+      )
+  )
+
+// Check a declaration once. Its own computation starts with no effects,
+// no guard and a scope floor above every local of the caller.
+let check_declaration :=
+  | (b e : bytes) (index : u32) : u32 -> match declaration_state e index with
+    | 2 -> declaration_type e index
+    | 1 -> unsupported e missing_recursion (node_start b (declaration_name e index))
+    | _ -> (
+      let _ := set_declaration e index 1 0 0;
+      let floor := scope_floor e;
+      let saved_guard := guard_floor e;
+      let saved_effects := effects e;
+      let _ := store_word e 20 (binding_count e);
+      let _ := store_word e 24 outside_guard;
+      let _ := store_word e 28 0;
+      let (kind, found) := elaborate_declaration b e index;
+      let ty := check_signature b e index found;
+      let _ := store_word e 20 floor;
+      let _ := store_word e 24 saved_guard;
+      let _ := store_word e 28 saved_effects;
+      let _ := set_declaration e index 2 kind ty;
+      ty
+    )
+
+// A nominal declaration used as a value is its representation constructor.
+let declaration_value_type :=
+  | (b e : bytes) (index : u32) : u32 -> (
+    let ty := check_declaration b e index;
+    match declaration_kind e index with
+      | 1 -> new_type e type_arrow (type_second e ty) ty 0 0
+      | _ -> ty
+  )
+
+let check_all :=
+  | (b e : bytes) (index : u32) : u32 -> match index < (declaration_count e) with
+    | false -> 0
+    | true  -> match elaborate_failed e with
+      | true  -> 0
+      | false -> (
+        let _ := check_declaration b e index;
+        check_all b e (index + 1)
+      )
+
+// Check a parsed unit of declarations without running it. A recovered
+// tree is unsupported, never rejected. Return the verdict, zero when the
+// whole unit is accepted.
+let elaborate_unit :=
+  | (b e : bytes) (root : u32) : u32 -> (
+    let _ := elaborate_begin e;
+    let _ := match true with
+      | _ when root == 0 -> unsupported e missing_complete_tree 0
+      | _ when opposite (syntax_complete b) -> unsupported e missing_complete_tree 0
+      | _ when (node_detail b root) == 0 -> unsupported e missing_expression 0
+      | _ -> (
+        let _ := collect_declarations b e (first_child b root);
+        check_all b e 0
+      );
+    verdict e
+  )

@@ -1,0 +1,334 @@
+// One elaboration owns one arena beside the syntax arena. Registers come
+// first, then the declaration table and its name buckets, the binding,
+// snapshot and type tables. Every table has a limit that ends the check
+// with a verdict, so a failed check publishes nothing.
+//
+//   0   verdict: 0 while checking, then rejected, unsupported or limit
+//   4   the violated rule, the missing feature or the exceeded limit
+//   8   source offset of the verdict
+//   12  next free type record
+//   16  binding count
+//   20  scope floor: a lookup sees only bindings at or above it
+//   24  guard floor: bindings below it are external to the current guard
+//   28  effects of the computation being checked
+//   32  steps taken
+//   36  declaration count
+//   40  nesting depth
+//   44  snapshot bytes in use
+let elaborate_declaration_limit := 1024
+
+let elaborate_binding_limit := 512
+
+let elaborate_snapshot_limit := 4096
+
+let elaborate_type_limit := 4096
+
+let elaborate_step_limit := 400000
+
+let elaborate_depth_limit := 48
+
+let elaborate_bucket_count := 1024
+
+let elaborate_declaration_base := 64
+
+let elaborate_bucket_base := 16448
+
+let elaborate_binding_base := 20544
+
+let elaborate_snapshot_base := 28736
+
+let elaborate_type_base := 32832
+
+let elaborate_arena_size := 98368
+
+// Verdicts. A rejection names the violated rule. Unsupported input and an
+// exhausted limit are never rejections, so a test cannot pass by reaching
+// a missing feature.
+let verdict_rejected := 1
+
+let verdict_unsupported := 2
+
+let verdict_limit := 3
+
+let rule_effect := 1
+
+let rule_ownership := 2
+
+let rule_type := 3
+
+let rule_scope := 4
+
+let rule_coverage := 5
+
+let missing_complete_tree := 1
+
+let missing_binder_type := 2
+
+let missing_recursion := 3
+
+let missing_clause_set := 4
+
+let missing_pattern := 5
+
+let missing_expression := 6
+
+let missing_type_form := 7
+
+let missing_effect_set := 8
+
+let limit_declarations := 1
+
+let limit_bindings := 2
+
+let limit_types := 3
+
+let limit_steps := 4
+
+let limit_depth := 5
+
+let limit_snapshots := 6
+
+// The guard floor outside any guard. No binding index lies below it.
+let outside_guard := 0
+
+let verdict :=
+  | (e : bytes) : u32 -> load_word e 0
+
+let verdict_detail :=
+  | (e : bytes) : u32 -> load_word e 4
+
+let verdict_offset :=
+  | (e : bytes) : u32 -> load_word e 8
+
+let elaborate_failed :=
+  | (e : bytes) : bool -> 0 < (verdict e)
+
+// Keep the first verdict. Later code only unwinds, so a rejection is never
+// replaced by a consequence of the same error.
+let elaborate_fail :=
+  | (e : bytes) (kind detail at : u32) : u32 -> match elaborate_failed e with
+    | true  -> 0
+    | false -> (
+      let _ := store_word e 4 detail;
+      let _ := store_word e 8 at;
+      let _ := store_word e 0 kind;
+      0
+    )
+
+let reject_rule :=
+  | (e : bytes) (rule at : u32) : u32 -> elaborate_fail e verdict_rejected rule at
+
+let unsupported :=
+  | (e : bytes) (feature at : u32) : u32 ->
+    elaborate_fail e verdict_unsupported feature at
+
+let exhausted :=
+  | (e : bytes) (limit at : u32) : u32 -> elaborate_fail e verdict_limit limit at
+
+let clear_words :=
+  | (e : bytes) (i stop : u32) : u32 -> match i < stop with
+    | false -> 0
+    | true  -> (
+      let _ := store_word e i 0;
+      clear_words e (i + 4) stop
+    )
+
+// Every loop and recursive descent takes a step first, so a defect turns
+// into a limit verdict instead of a hang.
+let elaborate_step :=
+  | (e : bytes) (at : u32) : bool -> (
+    let taken := (load_word e 32) + 1;
+    let _ := store_word e 32 taken;
+    match true with
+      | _ when elaborate_failed e -> false
+      | _ when elaborate_step_limit < taken -> (
+        let _ := exhausted e limit_steps at;
+        false
+      )
+      | _ -> true
+  )
+
+// The depth bounds the native call depth of every recursive walk.
+let descend :=
+  | (e : bytes) (at : u32) : bool -> (
+    let depth := load_word e 40;
+    match true with
+      | _ when elaborate_failed e -> false
+      | _ when depth < elaborate_depth_limit -> (
+        let _ := store_word e 40 (depth + 1);
+        true
+      )
+      | _ -> (
+        let _ := exhausted e limit_depth at;
+        false
+      )
+  )
+
+let ascend :=
+  | (e : bytes) (result : u32) : u32 -> (
+    let _ := store_word e 40 ((load_word e 40) - 1);
+    result
+  )
+
+// Declarations are 16-byte records: the name node, the value node, the
+// type, then the state, the kind and the next declaration in the same name
+// bucket as two bytes. Bucket links count from one, so zero ends a chain.
+let declaration_row :=
+  | (index : u32) : u32 -> elaborate_declaration_base + (index * 16)
+
+let declaration_count :=
+  | (e : bytes) : u32 -> load_word e 36
+
+let declaration_name :=
+  | (e : bytes) (index : u32) : u32 -> load_word e (declaration_row index)
+
+let declaration_value :=
+  | (e : bytes) (index : u32) : u32 -> load_word e ((declaration_row index) + 4)
+
+let declaration_type :=
+  | (e : bytes) (index : u32) : u32 -> load_word e ((declaration_row index) + 8)
+
+let declaration_state :=
+  | (e : bytes) (index : u32) : u32 -> get (e, (declaration_row index) + 12)
+
+let declaration_kind :=
+  | (e : bytes) (index : u32) : u32 -> get (e, (declaration_row index) + 13)
+
+let set_declaration :=
+  | (e : bytes) (index state kind ty : u32) : u32 -> (
+    let row := declaration_row index;
+    let _ := store_word e (row + 8) ty;
+    let _ := put (e, row + 12, state);
+    put (e, row + 13, kind)
+  )
+
+let bucket_row :=
+  | (bucket : u32) : u32 -> elaborate_bucket_base + (bucket * 4)
+
+let bucket_first :=
+  | (e : bytes) (bucket : u32) : u32 -> load_word e (bucket_row bucket)
+
+let declaration_next :=
+  | (e : bytes) (index : u32) : u32 -> (
+    let row := declaration_row index;
+    (get (e, row + 14)) + ((get (e, row + 15)) * 256)
+  )
+
+// Link the new declaration at the head of its bucket.
+let add_declaration :=
+  | (e : bytes) (name value bucket at : u32) : u32 -> (
+    let index := declaration_count e;
+    match index < elaborate_declaration_limit with
+      | false -> exhausted e limit_declarations at
+      | true  -> (
+        let row := declaration_row index;
+        let next := bucket_first e bucket;
+        let _ := store_word e row name;
+        let _ := store_word e (row + 4) value;
+        let _ := store_word e (row + 8) 0;
+        let _ := store_word e (row + 12) 0;
+        let _ := put (e, row + 14, next % 256);
+        let _ := put (e, row + 15, next / 256);
+        let _ := store_word e (bucket_row bucket) (index + 1);
+        store_word e 36 (index + 1)
+      )
+  )
+
+// Bindings are 16-byte records on a stack: the name node, the type and
+// the moved state.
+let binding_row :=
+  | (index : u32) : u32 -> elaborate_binding_base + (index * 16)
+
+let binding_count :=
+  | (e : bytes) : u32 -> load_word e 16
+
+let binding_name :=
+  | (e : bytes) (index : u32) : u32 -> load_word e (binding_row index)
+
+let binding_type :=
+  | (e : bytes) (index : u32) : u32 -> load_word e ((binding_row index) + 4)
+
+let binding_moved :=
+  | (e : bytes) (index : u32) : bool -> (get (e, (binding_row index) + 8)) == 1
+
+let mark_moved :=
+  | (e : bytes) (index : u32) (moved : bool) : u32 -> match moved with
+    | true  -> put (e, (binding_row index) + 8, 1)
+    | false -> put (e, (binding_row index) + 8, 0)
+
+let push_binding :=
+  | (b e : bytes) (name ty : u32) : u32 -> (
+    let index := binding_count e;
+    match index < elaborate_binding_limit with
+      | false -> exhausted e limit_bindings (node_start b name)
+      | true  -> (
+        let row := binding_row index;
+        let _ := store_word e row name;
+        let _ := store_word e (row + 4) ty;
+        let _ := store_word e (row + 8) 0;
+        let _ := store_word e 16 (index + 1);
+        index
+      )
+  )
+
+let pop_bindings :=
+  | (e : bytes) (count : u32) : u32 -> store_word e 16 count
+
+let scope_floor :=
+  | (e : bytes) : u32 -> load_word e 20
+
+let guard_floor :=
+  | (e : bytes) : u32 -> load_word e 24
+
+// An effect set is a mask with one bit per operation family. C0 has no
+// bitwise operators, so the set operations walk the eight bits.
+let effect_log := 1
+
+let effect_state := 2
+
+let effect_async := 4
+
+let effect_fail := 8
+
+let effect_diverge := 16
+
+let effect_random := 32
+
+let mask_has :=
+  | (mask bit : u32) : bool -> ((mask / bit) % 2) == 1
+
+let mask_union :=
+  | (first second bit : u32) : u32 -> match 128 < bit with
+    | true  -> 0
+    | false -> (
+      let rest := mask_union first second (bit * 2);
+      match mask_has first bit with
+        | true  -> rest + bit
+        | false -> match mask_has second bit with
+          | true  -> rest + bit
+          | false -> rest
+    )
+
+let mask_within :=
+  | (inner outer bit : u32) : bool -> match 128 < bit with
+    | true  -> true
+    | false -> match mask_has inner bit with
+      | true  -> match mask_has outer bit with
+        | true  -> mask_within inner outer (bit * 2)
+        | false -> false
+      | false -> mask_within inner outer (bit * 2)
+
+// The effects of the computation being checked accumulate here. A nested
+// declaration or guard saves them, starts empty and restores them.
+let effects :=
+  | (e : bytes) : u32 -> load_word e 28
+
+let add_effects :=
+  | (e : bytes) (mask : u32) : u32 -> store_word e 28 (mask_union (effects e) mask 1)
+
+let elaborate_reset :=
+  | (e : bytes) : u32 -> (
+    let _ := clear_words e 0 64;
+    let _ := clear_words e elaborate_bucket_base elaborate_binding_base;
+    store_word e 12 elaborate_type_base
+  )
