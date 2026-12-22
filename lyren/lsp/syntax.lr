@@ -203,24 +203,91 @@ let report_missing :=
     item out b (node_detail b node) at at message
   )
 
-let quote_run :=
-  | (b : bytes) (i end : u32) : bool -> match i == end with
-    | true  -> true
+// The first byte from i on that is not a quote, or end.
+let quotes_end :=
+  | (b : bytes) (i end : u32) : u32 -> match i == end with
+    | true  -> end
     | false -> match source_byte b i with
-      | 34 -> quote_run b (i + 1) end
-      | _  -> false
+      | 34 -> quotes_end b (i + 1) end
+      | _  -> i
 
-// The lexer keeps any byte it cannot read as an error token. A quote
-// starts one when its text meets a line break or the end of the source,
-// and a run of three or more quotes would open a multiline string.
+let indent_end :=
+  | (b : bytes) (i end : u32) : u32 -> match i == end with
+    | true  -> end
+    | false -> match source_byte b i with
+      | 9  -> indent_end b (i + 1) end
+      | 32 -> indent_end b (i + 1) end
+      | _  -> i
+
+let line_start :=
+  | (b : bytes) (i : u32) : u32 -> match i with
+    | 0 -> 0
+    | _ -> match source_byte b (i - 1) with
+      | 10 -> i
+      | 13 -> i
+      | _  -> line_start b (i - 1)
+
+let spells_raw :=
+  | (b : bytes) (i : u32) : bool -> match (source_byte b i) == 114 with
+    | false -> false
+    | true  -> match (source_byte b (i + 1)) == 97 with
+      | false -> false
+      | true  -> (source_byte b (i + 2)) == 119
+
+// The quote that opens a string token: its first byte, or the first one
+// after the prefix raw and any spaces and tabs. A token without one is no
+// string, which end stands for.
+let opening_quote :=
+  | (b : bytes) (start end : u32) : u32 -> match true with
+    | _ when (source_byte b start) == 34 -> start
+    | _ when spells_raw b start -> (
+      let quote := indent_end b (start + 3) end;
+      match quote < end with
+        | false -> end
+        | true  -> match source_byte b quote with
+          | 34 -> quote
+          | _  -> end
+    )
+    | _ -> end
+
+// Whether the last line of a token, up to end, holds only spaces, tabs and
+// exactly width quotes: the closing line of a multiline string.
+let closing_line :=
+  | (b : bytes) (end width : u32) : bool -> (
+    let indent := indent_end b (line_start b end) end;
+    let run := quotes_end b indent end;
+    match run == end with
+      | true  -> (run - indent) == width
+      | false -> false
+  )
+
+// The lexer keeps a string it cannot finish as one error token, from its
+// raw prefix or its first quote. One quote opens a string that a line
+// break or the end of input cuts short. A run of three or more and a line
+// break open a multiline string up to a closing line: without one the
+// token runs to the end of input, and with a line indented less than the
+// closing quotes it ends there. Any other run of three is a token alone.
+let string_message :=
+  | (b : bytes) (quote end : u32) : bytes -> (
+    let run := quotes_end b quote end;
+    let width := run - quote;
+    match true with
+      | _ when width < 3 -> "Unterminated string"
+      | _ when run == end ->
+        "Three or more quotes open a multiline string only before a line break"
+      | _ when closing_line b end width ->
+        "A line of the multiline string is indented less than its closing quotes"
+      | _ -> "Unterminated multiline string"
+  )
+
+// Any other byte the lexer cannot read is an error token of its own.
 let invalid_message :=
-  | (b : bytes) (start end : u32) : bytes -> match source_byte b start with
-    | 34 -> match 2 < (end - start) with
-      | true  -> match quote_run b start end with
-        | true  -> "Multiline strings are not supported yet"
-        | false -> "Unterminated string"
-      | false -> "Unterminated string"
-    | _  -> "Unsupported character"
+  | (b : bytes) (start end : u32) : bytes -> (
+    let quote := opening_quote b start end;
+    match quote < end with
+      | true  -> string_message b quote end
+      | false -> "Unsupported character"
+  )
 
 // A short token can appear in the message when it needs no JSON escape.
 let plain_token :=
