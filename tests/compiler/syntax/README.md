@@ -103,7 +103,7 @@ constructor clauses of a `new` declaration, one level below it.
 It then reads the 11 top-level fixtures in
 [tests/dependent](../../dependent/). Each must parse completely, lay out
 to the same tree and format to itself. The runner checks the summary
-line, `sources: 27 cases, 8 layouts, 11 files at a fixed point`.
+line, `sources: 29 cases, 9 layouts, 11 files at a fixed point`.
 
 ## Limits
 

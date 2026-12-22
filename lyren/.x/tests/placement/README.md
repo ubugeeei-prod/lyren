@@ -25,7 +25,7 @@ in the second column.
 
 | Rows | Missing |
 | --- | --- |
-| block, restore | The `let _ := with alloc r;` block form and a failure handler |
+| block, restore | Generating a binding with a handler, `with alloc r` and a failure handler |
 | strict, provider_once | Functions with inputs and a provider computed by a call |
 | no_heap, no_alloc | Build restrictions on reachable work |
 | escape, rehome, lifetime | Region inference for handles and providers |
