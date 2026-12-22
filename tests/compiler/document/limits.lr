@@ -99,6 +99,76 @@ let equal_runs :=
     suite_ok "512 to 4096 equal lines replaced in order at linear cost"
   )
 
+// Distinct 5-byte lines "abcd\n" that share bucket 0 of a 4,096-line slot.
+// scan_line folds each byte as hash * 16777619 + x, and 16777619 is 403
+// modulo 4096. The bucket is therefore 3857a + 843b + 2665c + 403d + 10
+// modulo 4096. Bucket 0 needs 403d = -(10 + 3857a + 843b + 2665c), and 1179
+// is the inverse of 403 modulo 4096. Only printable d are kept.
+let colliding_lines :=
+  | (out : bytes, at : u32, k : u32, want : u32, i : u32) : u32 ->
+    match k == want with
+      | true  -> at
+      | false -> (
+        let a := 33 + (i / 8836);
+        let b := 33 + ((i / 94) % 94);
+        let c := 33 + (i % 94);
+        let sum := ((3857 * a) + (843 * b)) + (2665 * c);
+        let d := (1179 * ((16777206 - sum) % 4096)) % 4096;
+        match true with
+          | _ when d < 33  -> colliding_lines (out, at, k, want, i + 1)
+          | _ when 126 < d -> colliding_lines (out, at, k, want, i + 1)
+          | _ -> (
+            let _ := put (out, at, a);
+            let _ := put (out, at + 1, b);
+            let _ := put (out, at + 2, c);
+            let _ := put (out, at + 3, d);
+            let _ := put (out, at + 4, 10);
+            colliding_lines (out, at + 5, k + 1, want, i + 1)
+          )
+      )
+
+// The lines are distinct, so a line can only adopt the old line at its own
+// index. Fresh IDs grow with the line, above every old ID. Both kinds are
+// therefore unique. The scan is linear, unlike check_identity.
+let ids_split :=
+  | (a : revision, b : revision, line : u32, floor : u32) : bool ->
+    match line == (line_count b) with
+      | true  -> true
+      | false -> (
+        let id := line_id (b, line);
+        match true with
+          | _ when floor < id -> ids_split (a, b, line + 1, id)
+          | _ when id == (line_id (a, line)) -> ids_split (a, b, line + 1, floor)
+          | _ -> false
+      )
+
+// Reloading 2,000 such lines with a new first and last byte replaces every
+// line. Without a limit, each line would walk all the others, about 2,000
+// squared units. The limit is four units per byte of both texts. The last
+// step may pass it by one visit and one 5-byte comparison. Lines after the
+// limit are parsed afresh, so the result still equals a fresh parse.
+let colliding_reload :=
+  | (_ : u32) -> (
+    let a := new_snapshot (16384, 4096);
+    let b := new_snapshot (16384, 4096);
+    let cold := new_snapshot (16384, 4096);
+    let text := alloc 10000;
+    let n := colliding_lines (text, 0, 0, 2000, 0);
+    let outer := framed text;
+    let limit := 4 * (n + (n + 2));
+    let _ := open_text (a, text, 0);
+    let _ := suite_eq ("reload", 0, reload (a, b, outer, 1), accepted);
+    let cost := adoption_cost b;
+    let _ := verify ("limit reached", limit < cost);
+    let _ := verify ("one step past", cost < (limit + 7));
+    let _ := suite_eq ("early line adopted", 1, line_id (b, 1), line_id (a, 1));
+    let _ := verify ("late line fresh", (last_id a) < (line_id (b, 1999)));
+    let _ := suite_eq ("fresh open", 0, document (cold, outer, 1), accepted);
+    let _ := verify ("fresh parse", same_tree (b, cold));
+    let _ := verify ("identities", ids_split (a, b, 0, last_id a));
+    suite_ok "2000 colliding lines reloaded within the adoption limit"
+  )
+
 let large_slots :=
   | (_ : u32) -> (
     let a := new_snapshot (65535, 4096);
@@ -111,6 +181,7 @@ let large_slots :=
 
 let main :=
   | (_ : u32) -> match read 0 with
+    | 99  -> colliding_reload 0
     | 100 -> deepest_line (large_slots 0)
     | 101 -> equal_runs (large_slots 0)
     | 108 -> many_lines (large_slots 0)

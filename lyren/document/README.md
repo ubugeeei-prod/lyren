@@ -125,9 +125,19 @@ O(m) visits in total. `adoption_cost doc` reports the units that the
 build of a revision spent, one per visited line and one per compared byte.
 [Mode e of the limits test](../../tests/compiler/document/limits.lr) checks
 that replacing m empty lines with themselves costs exactly `5 * m - 2` units
-for m from 512 to 4,096. A line of another kind in the same bucket costs one
-visit for each search that passes it, so many distinct colliding lines in
-one replaced range can still make lookup quadratic.
+for m from 512 to 4,096.
+
+A line of another kind in the same bucket costs one visit for each search
+that passes it, so many distinct lines that share a bucket would make
+lookup quadratic. Such lines are easy to construct, because the hash is
+public. A build therefore spends at most four units per byte of the old
+and the new text on adoption. Once a walk finds the cost past that limit,
+it gives up, and every later replaced line is tokenized and parsed afresh.
+The result still equals a fresh parse, and its IDs stay unique, but fewer
+lines keep theirs. The last step can pass the limit by one visit and one
+line's bytes. Replacing m blank lines, where each unit covers the least
+text, costs `5 * m - 2` of the `8 * m` allowed. Mode c reloads 2,000
+distinct lines that share one bucket.
 
 On Apple silicon with the native C0 build and the seed lowerer, opening
 4,096 distinct 10-byte lines `let aaa=0` through `let gbn=0` took about
@@ -135,7 +145,9 @@ On Apple silicon with the native C0 build and the seed lowerer, opening
 about 86 ms per edit, alternating between two 40,960-byte slots. Replacing
 all 4,095 lines of a document of empty lines with the same text took 0.19 s
 for the whole process. The previous rule exhausted the backend's fuel at
-256 such lines.
+256 such lines. Without the limit, reloading 500 distinct colliding 5-byte
+lines exhausted it too. With the limit, that took 0.07 s, and 3,000 such
+lines took 0.41 s.
 
 UTF-8 validation and position conversion work across the scalar range.
 Identifier recognition covers ASCII and selected Latin, Greek, Cyrillic,
