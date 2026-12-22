@@ -119,12 +119,14 @@ After the listings, the replay runs ly_change and ly_add of the
 processor in both directions, as the fixtures ask, then `seven`, whose
 seventh argument travels on the stack, `measure`, whose 20-byte result
 travels through memory, `tally`, which takes that record on the stack,
-`outer`, an export that calls an import, and `keep`, which allocates. A
-test binder, the C0 core sources followed by
+`outer`, an export that calls an import, `keep`, which allocates, and
+`grow`, whose 12-byte record travels in two registers each way. A test
+binder, the C0 core sources followed by
 [export_entry.lr](export_entry.lr), compiles a program and writes the
 relocated B0 index of its subject, the first of `change`, `add`, `seven`,
-`measure`, `tally`, `outer` and `keep` that it defines, the widths of its
-input and result and the index of `inner`, or 0, before the image. The
+`measure`, `tally`, `outer`, `keep` and `grow` that it defines, the
+widths of its input and result and the index of `inner`, or 0, before the
+image. The
 backend under test, `lower3`, turns the image into an ordinary static
 ELF. [peers.lr](peers.lr) writes each peer from the psABI, not from
 `c_lower`, and [adapter.lr](adapter.lr), linked with the modules, checks
@@ -147,6 +149,8 @@ below C0's source limit.
 | Import | [tally_wide.lr](tally_wide.lr) | The same provider, with a remainder of 65536 in main's record. | The adapter traps before the call: exit 1, nothing written |
 | Export | [keep.lr](keep.lr) | An 88-byte caller as `outer`'s, passing 1000. `keep` allocates four bytes, stores 1000 in two of them and adds the size to what it reads back. Its `main` writes M. | Expecting 0x3ec exits 0 and writes nothing, expecting 0x3ed exits 3 |
 | Both | [outer.lr](outer.lr) | An 88-byte caller of `outer`'s export adapter passing 20, and a 19-byte provider of `inner`, whose first block jumps to an import adapter. The provider returns twice its argument when rsp + 8 is a multiple of 16 on entry, as at any psABI call, and 1000 otherwise. `outer` adds one. | Expecting 41 exits 0, expecting 42 exits 3 |
+| Export | [grow.lr](grow.lr) | A 129-byte caller passing x 3, y 5 and width 100 in rdi, height 200 in esi with ff in the upper half of rsi, the padding of the second eightbyte, and 7 in edx with ff above it, with the sentinels. `grow` returns x, y + 1, width + 7 and height + 14. It exits 0 when the sentinels survive, rax holds 3, 6 and 107 and edx the expected height, and 3 otherwise. | Expecting d6 exits 0, expecting d7 exits 3 |
+| Import | [grow_call.lr](grow_call.lr) | A 28-byte provider that adds 0x10000 and the amount shifted by 32 to rdi for rax, and returns the height plus twice the amount and an increment in edx. main writes each member. | Increment 0 writes 03 06 6b d6, increment 1 writes 03 06 6b d7 |
 
 The second run of each pair shows that the comparison or the provider
 actually runs: a test that never compares, or a stub body returning 01 28
