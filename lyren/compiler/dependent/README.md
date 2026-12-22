@@ -29,8 +29,9 @@ in this order. Each file shares the same arena.
 4. [kernel.lr](kernel.lr) derives types from closed normal values and
    rechecks arguments and results of transparent calls in their lexical scopes.
    It shares substitution and conversion with the checker.
-5. [check.lr](check.lr) selects clauses, checks arguments and declarations,
-   then submits every definition to the kernel, including both overload arms.
+5. [check.lr](check.lr) selects clauses, checks arguments, usage and
+   declarations, then submits every definition to the kernel, including
+   both overload arms.
 6. [facts.lr](facts.lr) iterates checked occurrences.
 
 [display.lr](display.lr) renders normal forms and diagnostic details as the
@@ -53,9 +54,12 @@ supplies that LF, so the first source byte is at offset zero.
 
 These units sit at the limits of C0. The overload test compiles the
 dialect scan, the checker and its own cases as one plain unit, so the
-checker leaves rendering to `display.lr`. Larger tool units drop
-indentation and whole-line comments before C0, which leaves the image
-unchanged.
+checker leaves rendering to `display.lr`. The CLI and editor filters
+exceed C0's 81,919 source bytes, so the Linux and Darwin builders drop
+indentation and whole-line comments first, which leaves the image
+unchanged. A plain `lr build //editor:render` now exceeds that limit. The
+overload test, the standalone checker and the specializer still build
+from plain sources.
 
 S delegates the original source to S0 before checking. Successful checks
 return D, followed by TSV for T. Successful specialization returns an S0
@@ -73,7 +77,8 @@ Add `--ai` before `check` for one JSON object per diagnostic.
 Ordinary `lr check`, `lr types` and editor snapshots use the same
 [token scan](dialect.lr). The scan skips line comments, escaped
 quoted bytes and whitespace. It recognizes a ranked `type`, a `: level`
-annotation or `forall (`. S0 declarations can bind these names, including
+annotation or `forall (`. S0 has no `@` or braces, so either one selects
+dependent checking at once. S0 declarations can bind these names, including
 forward references. For example, `let level := u32` keeps `: level` an
 S0 annotation and a function called `type` can still take a number.
 A ranked annotation such as `: type 0` selects dependent checking even in
@@ -116,7 +121,10 @@ unit        = declaration*
 declaration = "let" name [":" (expr | "level")] (":=" | "=") initializer
 initializer = expr
 clause      = "|" group+ [":" result] "->" expr
-group       = "(" name+ ":" (expr | "level") ")"
+group       = "(" binder+ ":" (expr | "level") ")"
+            | "{" binder+ ":" (expr | "level") "}"
+binder      = name ["@" quantity]
+quantity    = "0" | "1" | name | "(" quantity ")"
 expr        = clause [clause] | "forall" group+ "->" expr | application ["->" expr]
 result      = "forall" group+ "->" result | application
 application = atom+
@@ -180,6 +188,45 @@ let result : bool := use family 3 flag
 Replacing the body of `use` with `true` fails. Its declaration must hold
 for an arbitrary `p`, even though this call specializes `p` to `family`.
 
+## Usage annotations
+
+The [next-dialect notation](../../../spec/typed-clauses.md#usage-annotations)
+writes a usage after each binder name, in clause inputs and in `forall`
+domains. Braces mark implicit binders. The prelude supplies `nat` and
+`usage` in `type 0` after every lexical and global name.
+
+```lr
+let ignore := | (n @ 0 : nat) -> 7
+
+let forward := | (k @ 0 : nat) -> ignore k
+
+let shared :=
+  | {q : usage} (f : forall (v @ q : nat) -> nat) (x @ q : nat) -> f x
+```
+
+- In `(x @ 1 y : nat)` only `x` has a usage. A missing quantity, a second
+  `@`, any other literal and the superseded prefix `(0 x : nat)` are
+  syntax errors (E31).
+- A name after `@` resolves before its own binder and must be an earlier
+  `usage` parameter. An unknown or later name reports E32, any other kind
+  E48. Level binders take no usage.
+- The checker multiplies each use of a local by its position: zero in
+  types and in arguments to an `@ 0` input, unchanged for `@ 1`, `q` for
+  `@ q` and unrestricted elsewhere. An `@ 0` input then needs no use, an
+  `@ 1` input exactly one and an `@ q` input exactly one use at `q`.
+  Otherwise E49 names the binder. Products other than `q` times `q` are
+  unrestricted, which only rejects more programs.
+- The usage and braces belong to the binder key. Substitution keeps them
+  and conversion compares them, so a function that reads its input cannot
+  stand in for `forall (v @ 0 : nat) -> u32`.
+- A positional argument cannot fill an implicit input yet (E36). Clauses
+  split only at an explicit input whose shared prefix agrees in usage
+  and braces (E41).
+
+An unannotated input stays unrestricted. This fragment does not infer
+usage, erase arguments, check runtime resources or recheck usage in the
+kernel. See the [acceptance replay](../../../tests/compiler/evidence/README.md#usage-annotations).
+
 ## Static selection
 
 See the [typed clauses example](../../../spec/typed-clauses.md#checked-subset).
@@ -232,7 +279,7 @@ for the limits of this check.
 | 33 | Duplicate declaration or parameter |
 | 34 | Invalid level, misplaced level binder or escaping schema |
 | 35 | Expected a type |
-| 36 | Argument supplied to a non-function |
+| 36 | Argument supplied to a non-function or an implicit input |
 | 37 | Argument type mismatch |
 | 38 | Declared type or result mismatch |
 | 39 | Source, arena or recursion depth limit |
@@ -241,6 +288,8 @@ for the limits of this check.
 | 42 | Missing input or expected function domain for selection |
 | 43 | Input type matches neither candidate |
 | 44 | Different numbers of declared inputs |
+| 48 | Usage annotation names no earlier usage parameter, or annotates a level |
+| 49 | Body does not use an input as its written usage requires |
 
 The [native CLI tests](../../cli/tests/diagnostics.lr) check the four
 [examples](../../../tests/dependent/) and reject 17 invalid terms in
@@ -261,6 +310,6 @@ base 10^9 limbs in the same bounded arena. Normalization can
 consume substantial space, and native programs also have an instruction budget.
 
 This fragment requires explicit arguments and universe levels. It omits
-implicit insertion, bare `type` inference, eta conversion, local lets,
-patterns, recursion, arithmetic on values, data declarations and code
-generation. The checking rules run entirely in Lyren.
+implicit insertion, bare `type` inference, usage inference, eta conversion,
+local lets, patterns, recursion, arithmetic on values, data declarations
+and code generation. The checking rules run entirely in Lyren.

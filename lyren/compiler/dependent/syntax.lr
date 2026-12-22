@@ -111,8 +111,9 @@ let leave :=
       )
   )
 
-// Keep the kernel obligation separate from the term tag. Reset it on
-// every allocation because the editor can reuse a previous arena.
+// Keep the kernel obligation separate from the term tag. Byte two marks
+// braces on a binder. Reset both on every allocation because the editor
+// can reuse a previous arena.
 let obligation :=
   | 31 -> 31
   | 32 -> 32
@@ -129,6 +130,7 @@ let node :=
         let _ := store32 (b, 20, p + 20);
         let _ := put (b, p, kind);
         let _ := put (b, p + 1, obligation kind);
+        let _ := put (b, p + 2, 0);
         let _ := store32 (b, p + 4, pos);
         let _ := store32 (b, p + 8, x);
         let _ := store32 (b, p + 12, y);
@@ -136,6 +138,16 @@ let node :=
         p
       )
   )
+
+// Byte two marks braces on a binder or its key. The null record left by
+// a failed allocation keeps all of its bytes zero.
+let mark_braces :=
+  | (b : bytes, record : u32, implicit : u32) : u32 -> match record with
+    | 0 -> 0
+    | _ -> put (b, record + 2, implicit)
+
+let braces :=
+  | (b : bytes, record : u32) : u32 -> get (b, record + 2)
 
 let at_pos :=
   | (b : bytes, p : u32) : u32 -> match p with
@@ -310,7 +322,10 @@ let scan :=
       | 62 -> (let end := store32 (b, 12, i + 2); 23)
       | _ -> reject (b, 30, i)
     | 61 -> c
+    | 64 -> c
+    | 123 -> c
     | 124 -> c
+    | 125 -> c
     | _ when (c - 48) < 10 -> read_decimal (b, i, i)
     | _ when (letter c) < 37 -> identifier (b, i, 1)
     | _ -> reject (b, 30, i)
@@ -423,9 +438,7 @@ let expression :=
       | 21 -> (
         let start := here b;
         let next := advance b;
-        let open := expect (b, 40);
-        let pi := group (b, 11, arrows, 0);
-        node (b, 11, start, first (b, pi), second (b, pi), third (b, pi))
+        restart (b, group b 11 (opening b) 0 arrows, start)
       )
       | _ -> (
         let head := application (b, atom b);
@@ -445,31 +458,84 @@ let expression :=
     leave (b, result)
   )
 
+// A usage follows its own binder name: 0, 1, a usage name or the same
+// in parentheses. Parentheses add no arithmetic. A missing or extra
+// quantity is a syntax error.
+let quantity :=
+  | (b : bytes) : u32 -> match token b with
+    | 1 -> name b
+    | 2 when (load32 (b, 16)) < 2 -> atom b
+    | 40 -> (
+      let depth := enter b;
+      let open := advance b;
+      let inner := quantity b;
+      let close := expect (b, 41);
+      leave (b, inner)
+    )
+    | _ -> reject (b, 31, here b)
+
+// Parentheses delimit explicit binders and braces implicit ones. Return
+// the token that closes the group.
+let opening :=
+  | (b : bytes) : u32 -> match token b with
+    | 123 -> (
+      let open := advance b;
+      125
+    )
+    | _ -> (
+      let open := expect (b, 40);
+      41
+    )
+
 // Collect a group in reverse order. Every binder shares the same domain
 // syntax node so the checker can elaborate it once in the outer scope.
+// The third field of each link holds the usage written after its name.
 let group :=
-  | (b : bytes, kind : u32, arrows : bool, names : u32) : u32 -> (
+  | (b : bytes) (kind close names : u32) (arrows : bool) : u32 -> (
     let id := name b;
-    let chain := node (b, 14, at_pos (b, id), id, names, 0);
+    let usage := match token b with
+      | 64 -> (
+        let at := advance b;
+        quantity b
+      )
+      | _  -> 0;
+    let chain := node (b, 14, at_pos (b, id), id, names, usage);
     match token b with
-      | 1 -> group (b, kind, arrows, chain)
+      | 1 -> group b kind close chain arrows
       | _ -> (
         let colon := expect (b, 58);
         let domain := expression (b, true);
-        let close := expect (b, 41);
+        let end := expect (b, close);
         let tail := more_groups (b, kind, arrows);
-        bind_group (b, kind, chain, domain, tail)
+        bind_group b kind close chain domain tail
       )
   )
 
+// A usage wraps the shared domain of its own name only (33).
 let bind_group :=
-  | (b : bytes, kind : u32, names : u32, domain : u32, tail : u32) : u32 ->
-    match names with
-      | 0 -> tail
-      | _ -> (
-        let binder := node (b, kind, at_pos (b, names), first (b, names), domain, tail);
-        bind_group (b, kind, second (b, names), domain, binder)
-      )
+  | (b : bytes) (kind close names domain tail : u32) : u32 -> match names with
+    | 0 -> tail
+    | _ -> (
+      let usage := third (b, names);
+      let input := match usage with
+        | 0 -> domain
+        | _ -> node (b, 33, at_pos (b, usage), usage, domain, 0);
+      let at := at_pos (b, names);
+      let binder := node (b, kind, at, first (b, names), input, tail);
+      let implicit := match close with
+        | 125 -> mark_braces (b, binder, 1)
+        | _   -> 0;
+      bind_group b kind close (second (b, names)) domain binder
+    )
+
+// The first binder of a clause or quantifier starts at its bar or keyword.
+let restart :=
+  | (b : bytes, binder : u32, start : u32) : u32 -> match binder with
+    | 0 -> 0
+    | _ -> (
+      let _ := store32 (b, binder + 4, start);
+      binder
+    )
 
 // 11 = Pi, 12 = clause, 13 = result ascription.
 let more_groups :=
@@ -477,10 +543,8 @@ let more_groups :=
     let depth := enter b;
     let tail := match token b with
       | _ when failed b -> 0
-      | 40 -> (
-        let open := advance b;
-        group (b, kind, arrows, 0)
-      )
+      | 40  -> group b kind (opening b) 0 arrows
+      | 123 -> group b kind (opening b) 0 arrows
       | _ when kind == 11 -> (
         let arrow := expect (b, 23);
         expression (b, arrows)
@@ -502,9 +566,7 @@ let clause :=
   | (b : bytes) : u32 -> (
     let start := here b;
     let bar := expect (b, 124);
-    let open := expect (b, 40);
-    let arm := group (b, 12, true, 0);
-    node (b, 12, start, first (b, arm), second (b, arm), third (b, arm))
+    restart (b, group b 12 (opening b) 0 true, start)
   )
 
 // A wrapper keeps a nested lambda distinct from another binder group.
