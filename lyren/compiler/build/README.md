@@ -51,6 +51,14 @@ them with the dedicated reader's rows for the equivalent manifest and
 plans `//demo:app` from them. It is member 32 of the
 [native replay](../../../tests/compiler/suites.lr).
 
+A `depends` row names a library only by label. Before writing anything,
+the host therefore requires each dependency to be a library that the
+package lists, with the same name, source and dependencies. A different
+value under a listed name, an unlisted target or a binary dependency
+stops publication with C8, like the dedicated reader. Otherwise the
+planner would resolve the label to another graph than the one the
+module built.
+
 ## Pinned tools
 
 A generated target publishes one row with its name, output, tool, exact
