@@ -112,3 +112,35 @@ The public [contract](../../spec/elaboration.md#higher-rank-parameters)
 has one oracle. The two explicit CLI controls above run today. The rows
 here await the full-language adapter, including implicit insertion and
 inference from independently known whole-function uses.
+
+## Binding, update and equality
+
+The `syntax_` rows in [cases.jsonl](cases.jsonl) target the
+[next dialect](../../spec/elaboration.md#binding-update-and-equality).
+Compare syntax roles before and after formatting. A grouped list of
+paths must retain two positional fields. A single labeled field keeps
+its trailing comma. Reject a missing outer comma even with a nested pair.
+An immutable update must reach permission checking. Do not accept a
+syntax failure as evidence that the permission check works.
+
+Check `syntax_neutral` without an equality dictionary. In `syntax_float`
+also observe false for the Boolean when execution is available. Compare
+`syntax_swap` against (2, 1) and `syntax_update` against 2 when run.
+Type checking alone cannot establish those runtime observations. The
+next dialect has no default double-equality operator.
+
+## Decidable guards and relation laws
+
+The `relation_` cases in [cases.jsonl](cases.jsonl) use the
+[law schemas](../../spec/elaboration.md#partial-and-full-equality)
+as prelude assumptions. Expand each schema at its stated carrier before
+checking. No comparison dictionary for arbitrary types is in scope.
+The closed floating examples require strict, checked primitive reduction.
+Until it exists, report unsupported instead of counting a failed reduction
+as evidence against reflexivity. Use one fixed quiet NaN encoding.
+
+In addition to the type-check result, check guard evaluation at 0 and 1
+and compare each closed Boolean with its runtime result. In the negative
+law cases a syntax error or missing library definition cannot satisfy the
+oracle. The required failures are mismatched relation indices and attempted
+substitution without a path.

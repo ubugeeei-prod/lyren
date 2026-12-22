@@ -29,7 +29,7 @@ let id_path :=
 Use `let name := expression` uniformly, including locals, aliases, modules,
 proofs and functions. The optional signature checks the right side. Evaluate
 an ordinary binding once. Only an explicit nullary clause delays its body
-until each call. Keep `=` for assignment, named fields and named arguments.
+until each call. Use `:=` for updates, named fields and named arguments too.
 Grouped imports still expand to ordinary bindings.
 
 `new` in the nominal declaration form introduces a fresh identity at the
@@ -49,6 +49,142 @@ their own existing syntax. Never globally replace tokens. Preserve identity,
 scope, defaults, selected overloads and effects. Stop on ambiguous syntax,
 contextual-name collisions or missing dialect information. Recheck both
 interfaces and compare old clients before accepting an edit.
+
+## Binding, update and equality
+
+In the next dialect, `:=` supplies a value and `=` forms a path type.
+Use a [decidable guard](#decidable-guards-and-relation-laws) or a named
+comparison such as `ieee.equal` or `bits.equal`. There is no default
+`==` operator or universal `eq` function in this dialect. Keep the
+following distinctions in the lossless tree.
+
+| Form | Meaning |
+| --- | --- |
+| `let x : nat := 42` | Bind a checked value. |
+| `x := 42;` | Update a writable place in a sequence. |
+| `(x, y) := (y, x);` | Simultaneous update. Read the right side before writing disjoint targets. |
+| `(x := 1, y := 2)` | Build a labeled product. No mutation. |
+| `(x := 1,)` | Build a singleton labeled product. |
+| `id {a := nat} 42` | Supply an implicit argument by name. |
+| `let ops.(local := exported)` | Bind a selected field under a local name. |
+| `let p := x = y` | Bind the type `path x y`. No comparison runs. |
+| `let h : x = x := refl` | Check evidence of reflexivity. |
+| `(x = y, y = z)` | Form a product of two path types. |
+
+Parse a definition after `let`, a rename in a selection, and an explicit
+argument inside argument braces. In a parenthesized product, a top-level
+comma separates components. A label supplies a field in that context.
+A singleton field needs the trailing comma, including in a product passed
+to a function. A nested comma inside the field expression cannot supply it.
+In a sequence an update requires a place or tuple of places followed by
+`:=`, a right side and `;`. Reject `(x := 1)` and chained assignment.
+An update yields no assignable expression. The parser needs no symbol
+table, mutability information, expected type or indentation to choose.
+Check permissions, duplicate labels and overlapping places afterwards.
+
+In term position `x = y` is the path former at the common checked type of
+the endpoints. It needs no equality dictionary. It is non-associative,
+binds more tightly than a function arrow and cannot participate in a
+comparison chain. Parenthesize nested path types. Conversion is a kernel
+judgment, written `≡` in metatheory only. A path assumption cannot add
+a conversion rule. A true Boolean result supplies no path without checked
+reflection. IEEE NaN illustrates why: comparison with itself returns false,
+while `refl` still inhabits the path from that term to itself.
+
+Migrate by old resolved role. Convert updates, field initializers, named
+arguments and renames to `:=`. Preserve the singleton comma. Rewrite the
+earlier draft's path use of `==` to `=` and preserve the operation selected
+for a Boolean comparison. Stop when its role cannot be reconstructed.
+Keep old S0 files and historical R-series inputs under their original
+rules. Reparse formatted output and compare roles and checked terms.
+
+## Decidable guards and relation laws
+
+A guard accepts a Boolean or a decidable proposition. For a proposition
+`p`, require a unique checked decision procedure for that exact proposition.
+`decide p` produces either `yes h` with `h : p` or `no k` with
+`k : p -> void`. The procedure must be total and pure. Its decision is
+an ordinary runtime computation on dynamic inputs. `decide_bool p`
+projects the tag. No implicit proposition-to-Boolean conversion applies
+outside a guard. Never run search at runtime to choose the procedure.
+
+```lr
+let is_zero :=
+  | (n : nat) when n = 0 -> true
+  | _                    -> false
+
+let compare_nat :=
+  | (x y : nat) -> decide_bool (x = y)
+```
+
+Evaluate the guard once after matching and before committing moves.
+In the successful arm make the checked witness available to proof search.
+It cannot change kernel conversion. Use an explicit match on `decide p`
+to name either witness. On failure continue matching. A later arm does
+not automatically inherit a negation if it could also have been reached
+by a pattern mismatch. An ordinary Boolean guard alone proves no path
+between its operands.
+
+This rule applies equally to a decidable bound or membership predicate.
+A path in an arbitrary type need not be a proposition or decidable.
+Do not install a universal decision procedure for paths. In particular,
+`refl` for a particular endpoint does not decide equality on the carrier.
+
+### Partial and full equality
+
+For one carrier A, a relation R assigns a proposition to each pair of
+elements. Its laws are independent of the algorithm used to decide it.
+These definitions use ordinary terms. The names below describe the
+library design, without adding keywords or a second equality primitive.
+
+```lr
+let reflexive :=
+  | r -> forall x -> r x x
+
+let symmetric :=
+  | r -> forall x y -> r x y -> r y x
+
+let transitive :=
+  | r -> forall x y z -> r x y -> r y z -> r x z
+
+let partial_eq :=
+  | r -> (symmetric r, transitive r)
+
+let full_eq :=
+  | r -> (partial_eq r, reflexive r)
+```
+
+Read the untyped binders above as a schema with `r : A -> A -> prop u`
+and endpoints in A. For a Boolean function `test`, define its induced
+relation by `R x y := (test x y = true)`. A dictionary packaging a test
+for an independently declared R must also prove both directions of this
+correspondence. Use the same R in the decision, law and hash contracts.
+A law for another relation on A cannot discharge an obligation for R.
+
+These mirror the same-carrier laws of Rust's
+[PartialEq](https://doc.rust-lang.org/std/cmp/trait.PartialEq.html) and
+[Eq](https://doc.rust-lang.org/std/cmp/trait.Eq.html). Partial means
+reflexivity is not required. It does not mean some inputs are undecidable.
+A full witness projects to a partial witness. The converse needs a proof
+of reflexivity. Neither supplies an executable decision by itself.
+A finite search can use any decidable predicate. A hash table requires
+a decidable full equivalence and a proof that related keys hash alike.
+Cross-carrier comparisons need separately typed laws.
+
+| Relation | Partial | Full | Observable distinction |
+| --- | --- | --- | --- |
+| Paths of natural numbers | Yes | Yes | A positive decision gives a path. |
+| IEEE numerical comparison on all f64 values | Yes | No | NaN fails self-comparison. The two signed zeros compare equal. |
+| IEEE numerical comparison on non-NaN f64 values | Yes | Yes | Equal signed zeros require equal hashes. |
+| Exact equality of stored f64 bits | Yes | Yes | Identical NaN encodings match. Signed zeros differ. |
+| Absolute integer difference at most one | No | No | 0 relates to 1 and 1 to 2, but 0 does not relate to 2. |
+
+Even a full equivalence does not authorize substitution in arbitrary
+dependent types. For example, the parity relation identifies 2 and 4.
+A proof of equal parity cannot transport an array of length 2 to length
+4. Require an actual path or a separately checked operation respecting
+the selected relation. Never silently replace IEEE comparison with a
+bit comparison to obtain stronger laws.
 
 ## Which names can be omitted?
 
@@ -323,7 +459,7 @@ unfolding caches. Opaque bodies stay closed. A simplification theorem,
 Boolean test or successful tactic never adds a reduction rule. `refl`
 requires convertible endpoints. A supplied path justifies explicit
 transport. A Boolean guard refines a proposition only via checked reflection.
-With no unique Boolean or path interpretation require `eq` or `path`.
+Expected types cannot turn a path into a Boolean or a Boolean into a path.
 
 Check positivity, coverage, termination and recursive groups before
 admitting computation to conversion. An unproved recursive program can

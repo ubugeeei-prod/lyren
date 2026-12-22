@@ -28,6 +28,8 @@ Use the same `| patterns -> body` clauses for anonymous functions, named functio
 This table and the historical examples below use the earlier draft.
 For new language work, follow [the next dialect](elaboration.md#binding-and-identity).
 Its plain `:=` is transparent and `:= new` introduces nominal identity.
+[Updates and labels](elaboration.md#binding-update-and-equality) also use
+`:=`. A single `=` always forms a path in the next dialect.
 Do not infer the edition from the right side.
 
 | Form | Meaning |

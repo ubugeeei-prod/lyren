@@ -229,5 +229,5 @@ identity explicitly with `let user_id := new u64`. In S0 the available
 integer type is u32. Opacity controls unfolding separately. A migration must use the old parsed
 declaration kind, preserve constructor defaults and public identity, and
 stop on ambiguous input. Never reinterpret legacy files by guessing the
-dialect from the right-hand side. Keep assignment, labeled fields and
-explicit arguments separate from definition syntax.
+dialect from the right-hand side. Keep the [distinct roles of `:=`](elaboration.md#binding-update-and-equality)
+in the syntax tree even though they share a token.

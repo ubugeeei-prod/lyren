@@ -62,6 +62,11 @@ A quoted description can carry names and locations. An arbitrary mathematical ty
 
 ## Propositions and equality
 
+The [next dialect](elaboration.md#binding-update-and-equality) fixes `=`
+as Path. See [decidable guards and relation laws](elaboration.md#decidable-guards-and-relation-laws)
+for executable decisions. The table and cubical examples below record
+the earlier draft, including its context-sensitive `==`.
+
 | Expression | Observation |
 | --- | --- |
 | `eq x y` | Boolean returned by a comparison dictionary. |
