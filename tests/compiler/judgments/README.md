@@ -61,11 +61,13 @@ checker does not keep.
 | [word](cases/word.lr) | judgments_max | 4294967295 checks as a `u32` and runs. |
 | [grouped](cases/grouped.lr) | judgments_max | `(255)` checks as an octet and runs: parentheses leave the numeral as it is. |
 | [untyped_word](cases/untyped_word.lr) | judgments_max | Without an expected type 4294967295 is still a `u32` and runs. |
+| [returned](cases/returned.lr) | judgments_max | `\| () : u8 -> 255` checks its body as an octet, since the result annotation types the body first, and runs to 255. |
 | [argument](cases/argument.lr) | judgments_range | An octet input rejects the argument 256 at the numeral. |
 | [beyond](cases/beyond.lr) | judgments_range | No `u32` holds 4294967296: rejected, never truncated. |
 | [grouped_range](cases/grouped_range.lr) | judgments_range | No octet holds `(256)` either. |
 | [grouped_choice](cases/grouped_choice.lr) | judgments_range | `(256)` is still a numeral, so it selects neither the `u8` nor the `u32` candidate: ambiguous. |
 | [half](cases/half.lr) | judgments_range | No integer type holds 1.5, and nothing rounds it. |
+| [returned_range](cases/returned_range.lr) | judgments_range | No octet holds 256 as the body of `\| () : u8 -> 256`: rejected at the numeral. |
 | [negative](cases/negative.lr) | judgments_range | `-1` at `u8` is unsupported: the checker does not read a minus yet. |
 | [untyped_beyond](cases/untyped_beyond.lr) | judgments_range | Without an expected type 4294967296 is unsupported, where full Lyren keeps the exact integer: the run never starts, so nothing truncates it. |
 | [untyped_half](cases/untyped_half.lr) | judgments_range | Without an expected type 1.5 is unsupported, where full Lyren keeps the exact fraction: nothing rounds it. |
@@ -78,8 +80,10 @@ checker does not keep.
 ## Numeral matrix
 
 Before the rows, the suite checks 36 spellings of numerals at `u8`, at
-`u32` and without a written type, each bare and in parentheses: 216
-programs such as `let n : u8 := (0255)`. A model in
+`u32` and without a written type, each in three forms: a value, as in
+`let n : u8 := 0255`, the value in parentheses, and the body of a clause
+whose result annotation gives the type, as in `let n := | () : u8 ->
+0255`. These are 324 programs. A model in
 [replay.lr](replay.lr), written from the literal rules of
 [chapter 14](../../../lyren/.x/spec/14-data.md) and not from the
 checker, compares digit strings and never computes a value. An integer
@@ -89,12 +93,13 @@ difference. A dot makes a fraction, which no integer type holds and
 nothing rounds. Without a written type the largest value is the `u32`
 one, and a numeral beyond it is unsupported, since full Lyren keeps its
 exact value. The checker must print `accepted`, `rejected type@6` at the
-written type's colon, or `unsupported expression` at the numeral's first
-digit. Counting by hand, the model accepts 11 spellings at `u8` and 24 at
-`u32` and without a type, so 118 of the 216 programs:
+colon of a value's type, `rejected type` at a clause's body, or
+`unsupported expression` at the numeral's first digit. Counting by hand,
+the model accepts 11 spellings at `u8` and 24 at `u32` and without a
+type, so 177 of the 324 programs:
 
 ```text
-216 numerals, 118 of them accepted, agree with the model
+324 numerals, 177 of them accepted, agree with the model
 ```
 
 Each program runs in a child of the suite, as in the
@@ -108,6 +113,8 @@ of the checker made the matrix stop the suite on its own:
   `let n := 4294967296` was accepted.
 - Testing only a bare numeral in `check_value`: `let n : u8 := (0)` was
   rejected.
+- Unifying a clause's result annotation after its body, as the checker
+  did before: `| () : u8 -> 0` was rejected.
 
 ## Controls
 
@@ -141,5 +148,5 @@ printf L | cat - image | ./evaluator
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite in about
-10 s, including four compilations, 22 fixtures and the 216 programs of
-the numeral matrix, which take 1.4 to 2.6 s of it.
+10 s, including four compilations, 24 fixtures and the 324 programs of
+the numeral matrix, which take 2 to 3 s of it.

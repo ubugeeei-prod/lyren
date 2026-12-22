@@ -232,32 +232,37 @@ let within_bound :=
       | false -> false
   )
 
-// A result annotation fixes the type. An effect after it bounds the body.
-// Without one the effects of the body are inferred.
+// A result annotation fixes the type before the body is checked, so the
+// body's literals check against it: : u8 -> 255 gives an octet and
+// : str -> "hi" a borrowed str. Return the effect bound, the sibling of
+// the written type in a : t / e slot. Alone in its slot, the type has
+// none, so the result is zero.
+let fix_result :=
+  | (b e : bytes) (slot result body : u32) : u32 -> (
+    let annotation := first_child b slot;
+    let written := match effects_slot b annotation with
+      | true  -> first_child b annotation
+      | false -> annotation;
+    let _ := match unify e result (type_of_tree b e written) with
+      | true  -> 0
+      | false -> reject_rule e rule_type (node_start b body);
+    next_sibling b written
+  )
+
+// An effect bound limits the effects of the body. Without one they are
+// inferred.
 let check_result :=
-  | (b e : bytes) (slot result body : u32) : u32 -> match slot with
+  | (b e : bytes) (bound body : u32) : u32 -> match bound with
     | 0 -> body_effects e
     | _ -> (
-      let annotation := first_child b slot;
-      let bounded := effects_slot b annotation;
-      let written := match bounded with
-        | true  -> first_child b annotation
-        | false -> annotation;
-      let _ := match unify e result (type_of_tree b e written) with
-        | true  -> 0
-        | false -> reject_rule e rule_type (node_start b body);
-      match bounded with
-        | false -> body_effects e
-        | true  -> (
-          let bound := effect_of_tree b e (next_sibling b written);
-          match within_bound e bound with
-            | true  -> bound
-            | false -> reject_rule e rule_effect (node_start b body)
-        )
+      let word := effect_of_tree b e bound;
+      match within_bound e word with
+        | true  -> word
+        | false -> reject_rule e rule_effect (node_start b body)
     )
 
 // A clause checks its body against the expected result, or against a
-// fresh unknown when zero.
+// fresh unknown when zero, once its annotation has fixed the result.
 let check_clause :=
   | (b e : bytes) (clause expected : u32) : u32 -> (
     let patterns := first_child b clause;
@@ -272,6 +277,9 @@ let check_clause :=
       | _ -> expected;
     let first := first_child b patterns;
     let (ty, inner) := bind_parameters b e first result;
+    let bound := match annotated with
+      | true  -> fix_result b e slot result body
+      | false -> 0;
     let guarded := (node_kind b body) == tree_guard;
     let _ := match true with
       | _ when first == 0 -> unsupported e missing_pattern (node_start b clause)
@@ -280,9 +288,7 @@ let check_clause :=
     let _ := match check_against b e body result use_consume with
       | true  -> 0
       | false -> reject_rule e rule_type (node_start b body);
-    let word := match annotated with
-      | true  -> check_result b e slot result body
-      | false -> body_effects e;
+    let word := check_result b e bound body;
     let _ := pop_bindings e mark;
     let _ := match inner with
       | 0 -> 0
