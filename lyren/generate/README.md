@@ -164,7 +164,7 @@ never a rejection.
 | Verdict | Detail |
 | --- | --- |
 | `rejected` | `scope`, `type` or `ownership` |
-| `unsupported` | `tree`, `declaration`, `recursion`, `input`, `field`, `expression`, `instance`, `entry` or `name` |
+| `unsupported` | `tree`, `declaration`, `recursion`, `input`, `field`, `expression`, `instance`, `entry`, `name` or `handler` |
 | `limit` | the number of the exceeded limit below |
 
 ## Limits and cost
@@ -194,7 +194,7 @@ recursively for drops and the final check.
 
 ## Not yet
 
-The block form `let _ := with alloc r;`, failure handlers, functions
+Bindings with a handler such as `let _ := with alloc r;`, functions
 with inputs, constructors without a payload, other instantiations of a
 type parameter, matches, region and escape checks, `no_heap` and
 `no_alloc`, `box.init`, pinning, cancellation and direct arrays are
