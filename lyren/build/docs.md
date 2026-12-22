@@ -31,4 +31,4 @@ in comments is displayed as text. The generator does not infer types,
 resolve imports or filter declarations by visibility.
 
 [Editor hover](../lsp/README.md) shows the same block, also as text, for
-a checked dependent declaration and every name that uses it.
+a checked declaration and every name that uses it.

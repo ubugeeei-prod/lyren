@@ -54,12 +54,19 @@ Markdown lists the two signatures of `pick` on separate lines at its
 declaration. At the call it shows the first signature and *clause 1 of 2*
 below it. Plain text keeps the single line of `lr types` and the comment.
 
+In S0 a name spelled like a top-level declaration always uses it,
+because C0 rejects a local that reuses a top-level name (E17) and a
+second declaration of one (E15). S0 binds locals only inside
+parentheses, so the router takes the `let` in column one outside them,
+skipping comments and quoted bytes. A comment above a local `let` is
+never shown.
+
 A blank `///` line parts paragraphs. Leading blanks and CRs are dropped,
 tabs become spaces and other control bytes become U+FFFD. Hover shows at
 most 4,096 bytes of documentation, then an ellipsis. Markdown escapes
 every ASCII punctuation byte of the comment, so it shows literally and
-cannot form links, images, code or HTML. S0 hover shows no documentation
-yet.
+cannot form links, images, code or HTML. As in `lr docs`, a `#pub`
+directive between the comment and the `let` ends the block.
 
 The current server handles one request at a time. It has no indexing,
 cross-file resolution, completion or rename. Frames are limited to 8 MiB
