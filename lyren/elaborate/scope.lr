@@ -1,0 +1,159 @@
+// A unit's declarations share one scope, so a clause can name a later
+// declaration. Local bindings form a stack above the scope floor. A lookup
+// tries the innermost local first, then the declarations, then the prelude.
+let declaration_signature :=
+  | (b : bytes) (name : u32) : u32 -> (
+    let after := next_sibling b name;
+    match (node_kind b after) == tree_signature with
+      | true  -> after
+      | false -> 0
+  )
+
+let declaration_body :=
+  | (b : bytes) (name : u32) : u32 -> (
+    let after := next_sibling b name;
+    match (node_kind b after) == tree_signature with
+      | true  -> next_sibling b after
+      | false -> after
+  )
+
+// Declaration names hash into buckets, so a lookup compares spellings
+// only within one chain.
+let name_hash :=
+  | (b : bytes) (i stop hash : u32) : u32 -> match i < stop with
+    | false -> hash % elaborate_bucket_count
+    | true  -> name_hash b (i + 1) stop ((hash * 31) + (source_byte b i))
+
+let name_bucket :=
+  | (b : bytes) (name : u32) : u32 ->
+    name_hash b (node_start b name) (node_end b name) 0
+
+let find_in_bucket :=
+  | (b e : bytes) (name link : u32) : u32 -> match link with
+    | 0 -> 0
+    | _ -> match same_name b name (declaration_name e (link - 1)) with
+      | true  -> link
+      | false -> find_in_bucket b e name (declaration_next e (link - 1))
+
+// The declaration index plus one, or zero.
+let find_declaration :=
+  | (b e : bytes) (name : u32) : u32 ->
+    find_in_bucket b e name (bucket_first e (name_bucket b name))
+
+// Collect the declarations of a unit in source order. A repeated name is
+// rejected at its second declaration.
+let collect_declarations :=
+  | (b e : bytes) (node : u32) : u32 -> match node with
+    | 0 -> 0
+    | _ -> match elaborate_step e (node_start b node) with
+      | false -> 0
+      | true  -> (
+        let name := first_child b node;
+        let at := node_start b name;
+        let bucket := name_bucket b name;
+        let earlier := find_in_bucket b e name (bucket_first e bucket);
+        let _ := match earlier with
+          | 0 -> add_declaration e name (declaration_body b name) bucket at
+          | _ -> reject_rule e rule_scope at;
+        collect_declarations b e (next_sibling b node)
+      )
+
+// Search the locals from the innermost binding down to the scope floor.
+// Return the binding index plus one, or zero.
+let find_binding :=
+  | (b e : bytes) (name i : u32) : u32 -> match i == (scope_floor e) with
+    | true  -> 0
+    | false -> match same_name b name (binding_name e (i - 1)) with
+      | true  -> i
+      | false -> find_binding b e name (i - 1)
+
+let find_local :=
+  | (b e : bytes) (name : u32) : u32 -> find_binding b e name (binding_count e)
+
+// How a use treats a place. A consuming use moves the value unless it
+// copies. A loan leaves the owner in place.
+let use_consume := 0
+
+let use_shared := 1
+
+let use_exclusive := 2
+
+// Inside a guard a place bound before the guard began is external: the
+// candidate payload, the enclosing inputs and every capture. A guard may
+// inspect it through a shared loan or copy it, nothing more.
+let external :=
+  | (e : bytes) (index : u32) : bool -> index < (guard_floor e)
+
+let use_binding :=
+  | (e : bytes) (index how at : u32) : u32 -> match true with
+    | _ when binding_moved e index -> reject_rule e rule_ownership at
+    | _ when how == use_shared -> 0
+    | _ when how == use_exclusive -> match external e index with
+      | true  -> reject_rule e rule_ownership at
+      | false -> 0
+    | _ when copyable e (binding_type e index) -> 0
+    | _ when external e index -> reject_rule e rule_ownership at
+    | _ -> mark_moved e index true
+
+// A declared value is shared by every use. A noncopyable one can be
+// lent but never moved out.
+let use_declared :=
+  | (e : bytes) (ty how at : u32) : u32 -> match true with
+    | _ when how == use_shared -> 0
+    | _ when copyable e ty -> 0
+    | _ -> reject_rule e rule_ownership at
+
+// Match arms are alternatives. Each arm starts from the moved states
+// before the match, and afterwards a place counts as moved if any arm
+// moved it. The snapshot keeps both the states before the match and their
+// union.
+let snapshot_states :=
+  | (e : bytes) (at from i : u32) : u32 -> match i == (binding_count e) with
+    | true  -> 0
+    | false -> (
+      let moved := match binding_moved e i with
+        | true  -> 1
+        | false -> 0;
+      let _ := put (e, at + (i - from), moved);
+      snapshot_states e at from (i + 1)
+    )
+
+let restore_states :=
+  | (e : bytes) (at from i end : u32) : u32 -> match i == end with
+    | true  -> 0
+    | false -> (
+      let saved := get (e, at + (i - from));
+      let _ := mark_moved e i (saved == 1);
+      restore_states e at from (i + 1) end
+    )
+
+let merge_states :=
+  | (e : bytes) (at from i end : u32) : u32 -> match i == end with
+    | true  -> 0
+    | false -> (
+      let _ := match binding_moved e i with
+        | true  -> put (e, at + (i - from), 1)
+        | false -> 0;
+      merge_states e at from (i + 1) end
+    )
+
+// Reserve two rows of one byte per visible binding. Return the address of
+// the first row, or zero after a limit verdict.
+let open_snapshot :=
+  | (b e : bytes) (at : u32) : u32 -> (
+    let from := scope_floor e;
+    let width := (binding_count e) - from;
+    let used := load_word e 44;
+    let start := elaborate_snapshot_base + used;
+    match elaborate_snapshot_limit < (used + (width * 2)) with
+      | true  -> exhausted e limit_snapshots at
+      | false -> (
+        let _ := store_word e 44 (used + (width * 2));
+        let _ := snapshot_states e start from from;
+        let _ := snapshot_states e (start + width) from from;
+        start
+      )
+  )
+
+let close_snapshot :=
+  | (e : bytes) (start : u32) : u32 -> store_word e 44 (start - elaborate_snapshot_base)
