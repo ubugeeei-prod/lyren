@@ -58,10 +58,10 @@ let source :=
 // Inspect the same bounded prefix as the editor before imposing the
 // smaller parser limit. An invalid byte cannot hide a later marker.
 let validate_source :=
-  | (b : bytes, i : u32, n : u32) : u32 -> match true with
+  | (b : bytes) (i n : u32) : u32 -> match true with
     | _ when i == n -> put (b, 64 + i, 0)
     | _ when i == 65535 -> reject b 39 i
-    | _ when ((source b i) - 1) < 127 -> validate_source (b, i + 1, n)
+    | _ when ((source b i) - 1) < 127 -> validate_source b (i + 1) n
     | _ -> reject b 30 i
 
 let token :=
@@ -155,19 +155,19 @@ let third :=
     | _ -> load32 b (p + 16)
 
 let comment :=
-  | (b : bytes, i : u32) : u32 -> match source b i with
+  | (b : bytes) (i : u32) : u32 -> match source b i with
     | 0 -> i
     | 10 -> i + 1
-    | _ -> comment (b, i + 1)
+    | _ -> comment b (i + 1)
 
 let skip :=
-  | (b : bytes, i : u32) : u32 -> match source b i with
-    | 9 -> skip (b, i + 1)
-    | 10 -> skip (b, i + 1)
-    | 13 -> skip (b, i + 1)
-    | 32 -> skip (b, i + 1)
+  | (b : bytes) (i : u32) : u32 -> match source b i with
+    | 9 -> skip b (i + 1)
+    | 10 -> skip b (i + 1)
+    | 13 -> skip b (i + 1)
+    | 32 -> skip b (i + 1)
     | 47 -> match source b (i + 1) with
-      | 47 -> skip (b, comment (b, i + 2))
+      | 47 -> skip b (comment b (i + 2))
       | _ -> reject b 30 i
     | _ -> i
 
@@ -181,7 +181,7 @@ let letter :=
 // Base 37 with leading 1. Match the six-letter keyword separately.
 // Other names retain their spans and compare by spelling.
 let keyword :=
-  | (n : u32, h : u32) : u32 -> match n with
+  | (n h : u32) : u32 -> match n with
     | 6 -> match h with
       | 3010816145 -> 21
       | _ -> 1
@@ -199,27 +199,27 @@ let keyword :=
       | _ -> 1
 
 let identifier :=
-  | (b : bytes, i : u32, h : u32) : u32 -> (
+  | (b : bytes) (i h : u32) : u32 -> (
     let v := letter (source b i);
     match v with
       | 37 -> (
         let end := store32 b 12 i;
         let hash := store32 b 16 h;
-        keyword (i - (here b), h)
+        keyword (i - (here b)) h
       )
-      | _ -> identifier (b, i + 1, (h * 37) + v)
+      | _ -> identifier b (i + 1) ((h * 37) + v)
   )
 
 // Natural offsets use base 10^9. Small offsets are immediate. Larger
 // offsets point to a low limb and a nonzero high part in the syntax arena.
 // No individual sum can exceed 1,999,999,999, including a carry.
 let limb :=
-  | (b : bytes, low : u32, high : u32) : u32 -> match high with
+  | (b : bytes) (low high : u32) : u32 -> match high with
     | 0 -> low
     | _ -> 1000000000 + (node b 26 0 low high 0)
 
 let split_nat :=
-  | (b : bytes, n : u32) : (u32, u32) -> match n < 1000000000 with
+  | (b : bytes) (n : u32) : (u32, u32) -> match n < 1000000000 with
     | true -> (n, 0)
     | false -> (
       let address := n - 1000000000;
@@ -229,73 +229,73 @@ let split_nat :=
 // Consume groups from the most significant end. The first group can be
 // short. All subsequent groups have exactly nine decimal digits.
 let read_nat :=
-  | (b : bytes, i : u32, end : u32, low : u32, high : u32) : u32 -> (
+  | (b : bytes) (i end low high : u32) : u32 -> (
     let value := (low * 10) + ((source b i) - 48);
     let left := end - (i + 1);
     match left with
-      | 0 -> limb (b, value, high)
-      | _ when (left % 9) == 0 -> read_nat (b, i + 1, end, 0, limb (b, value, high))
-      | _ -> read_nat (b, i + 1, end, value, high)
+      | 0 -> limb b value high
+      | _ when (left % 9) == 0 -> read_nat b (i + 1) end 0 (limb b value high)
+      | _ -> read_nat b (i + 1) end value high
   )
 
 // The most significant differing limb decides the order.
 let compare_nat :=
-  | (b : bytes, x : u32, y : u32, order : u32) : u32 -> match x == y with
+  | (b : bytes) (x y order : u32) : u32 -> match x == y with
     | true -> order
     | false -> (
-      let (a, xs) := split_nat (b, x);
-      let (c, ys) := split_nat (b, y);
+      let (a, xs) := split_nat b x;
+      let (c, ys) := split_nat b y;
       let next := match true with
         | _ when a == c -> order
         | _ when a < c -> 1
         | _ -> 2;
-      compare_nat (b, xs, ys, next)
+      compare_nat b xs ys next
     )
 
 // Reverse the private list of new limbs. Never change shared offsets.
 let finish_nat :=
-  | (b : bytes, pending : u32, high : u32) : u32 -> match pending with
+  | (b : bytes) (pending high : u32) : u32 -> match pending with
     | 0 -> high
     | _ -> (
       let next := second b pending;
       let link := store32 b (pending + 12) high;
-      finish_nat (b, next, 1000000000 + pending)
+      finish_nat b next (1000000000 + pending)
     )
 
 let add_nat :=
-  | (b : bytes, x : u32, y : u32, carry : u32, pending : u32) : u32 -> (
-    let (a, xs) := split_nat (b, x);
-    let (c, ys) := split_nat (b, y);
+  | (b : bytes) (x y carry pending : u32) : u32 -> (
+    let (a, xs) := split_nat b x;
+    let (c, ys) := split_nat b y;
     let sum := (a + c) + carry;
     let next := sum / 1000000000;
     match (xs + ys) + next with
-      | 0 -> finish_nat (b, pending, sum)
+      | 0 -> finish_nat b pending sum
       | _ -> (
         let cell := node b 26 0 (sum % 1000000000) pending 0;
-        add_nat (b, xs, ys, next, cell)
+        add_nat b xs ys next cell
       )
   )
 
 let fits_word :=
-  | (b : bytes, n : u32) : bool -> (
-    let (low, high) := split_nat (b, n);
+  | (b : bytes) (n : u32) : bool -> (
+    let (low, high) := split_nat b n;
     match high with
       | 4 -> low < 294967296
       | _ -> high < 4
   )
 
 let read_decimal :=
-  | (b : bytes, start : u32, i : u32) : u32 -> match ((source b i) - 48) < 10 with
-    | true -> read_decimal (b, start, i + 1)
+  | (b : bytes) (start i : u32) : u32 -> match ((source b i) - 48) < 10 with
+    | true -> read_decimal b start (i + 1)
     | false -> (
       let end := store32 b 12 i;
-      let value := store32 b 16 (read_nat (b, start, i, 0, 0));
+      let value := store32 b 16 (read_nat b start i 0 0);
       2
     )
 
 // Punctuation uses ASCII except := (22) and -> (23).
 let scan :=
-  | (b : bytes, i : u32, c : u32) : u32 -> match c with
+  | (b : bytes) (i c : u32) : u32 -> match c with
     | 0 -> 0
     | 40 -> c
     | 41 -> c
@@ -311,15 +311,15 @@ let scan :=
     | 123 -> c
     | 124 -> c
     | 125 -> c
-    | _ when (c - 48) < 10 -> read_decimal (b, i, i)
-    | _ when (letter c) < 37 -> identifier (b, i, 1)
+    | _ when (c - 48) < 10 -> read_decimal b i i
+    | _ when (letter c) < 37 -> identifier b i 1
     | _ -> reject b 30 i
 
 let advance :=
   | (b : bytes) : u32 -> (
-    let start := store32 b 8 (skip (b, load32 b 12));
+    let start := store32 b 8 (skip b (load32 b 12));
     let end := store32 b 12 (start + 1);
-    let kind := scan (b, start, source b start);
+    let kind := scan b start (source b start);
     match failed b with
       | true  -> 0
       | false -> (
@@ -343,17 +343,17 @@ let name :=
   )
 
 let same_bytes :=
-  | (b : bytes, i : u32, j : u32, n : u32) : bool -> match n with
+  | (b : bytes) (i j n : u32) : bool -> match n with
     | 0 -> true
-    | _ when (source b i) == (source b j) -> same_bytes (b, i + 1, j + 1, n - 1)
+    | _ when (source b i) == (source b j) -> same_bytes b (i + 1) (j + 1) (n - 1)
     | _ -> false
 
 let same_name :=
-  | (b : bytes, x : u32, y : u32) : bool -> (
+  | (b : bytes) (x y : u32) : bool -> (
     let n := first b x;
     match true with
       | _ when (third b x) == (third b y) -> match n == (first b y) with
-        | true -> same_bytes (b, at_pos b x, at_pos b y, n)
+        | true -> same_bytes b (at_pos b x) (at_pos b y) n
         | false -> false
       | _ -> false
   )
@@ -386,7 +386,7 @@ let atom :=
       )
       | 40 -> (
         let next := advance b;
-        let value := expression (b, true);
+        let value := expression b true;
         let close := expect b 41;
         value
       )
@@ -410,28 +410,28 @@ let argument_atom :=
       let open := advance b;
       let label := name b;
       let assign := expect b 22;
-      let value := expression (b, true);
+      let value := expression b true;
       let close := expect b 125;
       node b 20 (at_pos b label) label value 0
     )
     | _ -> atom b
 
 let application :=
-  | (b : bytes, head : u32) : u32 -> match starts_atom (token b) with
+  | (b : bytes) (head : u32) : u32 -> match starts_atom (token b) with
     | false -> head
     | true  -> (
       let arg := argument_atom b;
       let applied_term := node b 10 (at_pos b head) head arg 0;
-      application (b, applied_term)
+      application b applied_term
     )
 
 let arrow_allowed :=
-  | (b : bytes, allowed : bool) : bool -> match allowed with
+  | (b : bytes) (allowed : bool) : bool -> match allowed with
     | true -> (token b) == 23
     | false -> false
 
 let expression :=
-  | (b : bytes, arrows : bool) : u32 -> (
+  | (b : bytes) (arrows : bool) : u32 -> (
     let depth := enter b;
     let result := match token b with
       | _ when failed b -> 0
@@ -439,10 +439,10 @@ let expression :=
       | 21 -> (
         let start := here b;
         let next := advance b;
-        restart (b, group b 11 (opening b) 0 arrows, start)
+        restart b (group b 11 (opening b) 0 arrows) start
       )
       | _ -> (
-        let head := application (b, atom b);
+        let head := application b (atom b);
         match token b with
           | 43 -> (
             let next := advance b;
@@ -450,9 +450,9 @@ let expression :=
             let end := expect b 2;
             node b 9 (at_pos b head) head amount 0
           )
-          | _ when arrow_allowed (b, arrows) -> (
+          | _ when arrow_allowed b arrows -> (
             let next := advance b;
-            node b 11 (at_pos b head) 0 head (expression (b, true))
+            node b 11 (at_pos b head) 0 head (expression b true)
           )
           | _ -> head
       );
@@ -505,9 +505,9 @@ let group :=
       | 1 -> group b kind close chain arrows
       | _ -> (
         let colon := expect b 58;
-        let domain := expression (b, true);
+        let domain := expression b true;
         let end := expect b close;
-        let tail := more_groups (b, kind, arrows);
+        let tail := more_groups b kind arrows;
         bind_group b kind close chain domain tail
       )
   )
@@ -531,7 +531,7 @@ let bind_group :=
 
 // The first binder of a clause or quantifier starts at its bar or keyword.
 let restart :=
-  | (b : bytes, binder : u32, start : u32) : u32 -> match binder with
+  | (b : bytes) (binder start : u32) : u32 -> match binder with
     | 0 -> 0
     | _ -> (
       let _ := store32 b (binder + 4) start;
@@ -540,7 +540,7 @@ let restart :=
 
 // 11 = Pi, 12 = clause, 13 = result ascription.
 let more_groups :=
-  | (b : bytes, kind : u32, arrows : bool) : u32 -> (
+  | (b : bytes) (kind : u32) (arrows : bool) : u32 -> (
     let depth := enter b;
     let tail := match token b with
       | _ when failed b -> 0
@@ -548,17 +548,17 @@ let more_groups :=
       | 123 -> group b kind (opening b) 0 arrows
       | _ when kind == 11 -> (
         let arrow := expect b 23;
-        expression (b, arrows)
+        expression b arrows
       )
       | 58 -> (
         let colon := advance b;
-        let result_type := expression (b, false);
+        let result_type := expression b false;
         let arrow := expect b 23;
-        node b 13 (at_pos b result_type) result_type (expression (b, true)) 0
+        node b 13 (at_pos b result_type) result_type (expression b true) 0
       )
       | _ -> (
         let arrow := expect b 23;
-        expression (b, true)
+        expression b true
       );
     leave b tail
   )
@@ -567,7 +567,7 @@ let clause :=
   | (b : bytes) : u32 -> (
     let start := here b;
     let bar := expect b 124;
-    restart (b, group b 12 (opening b) 0 true, start)
+    restart b (group b 12 (opening b) 0 true) start
   )
 
 // A wrapper keeps a nested lambda distinct from another binder group.
@@ -585,4 +585,4 @@ let clauses :=
   )
 
 let initializer :=
-  | (b : bytes) : u32 -> expression (b, true)
+  | (b : bytes) : u32 -> expression b true
