@@ -18,11 +18,12 @@ let scan_line :=
         | _  -> scan_line (text, next, end, width, value)
     )
 
+// The byte offset of the hash's bucket in a table of two-byte heads.
+let slot_of :=
+  | (chain : bytes, hash : u32) -> 2 * (hash % ((size chain) / 2))
+
 let bucket :=
-  | (doc : revision, hash : u32) -> (
-    let count := (size (heads doc)) / 2;
-    2 * (hash % count)
-  )
+  | (doc : revision, hash : u32) -> slot_of (heads doc, hash)
 
 // Links are one-based and zero ends a walk. A bucket holds its latest line.
 // Each line links to the previous and the next line in its bucket.
@@ -102,17 +103,20 @@ let reload_window :=
     edit_window (old, doc, start, end, added, length)
   )
 
-// Compare a line of doc with text[start, stop). A hash narrows each search
-// and this full comparison protects against collisions. Visiting the line
-// costs one unit, and comparing its bytes one more per byte.
+// Compare a line of a revision with text[start, stop). A hash narrows each
+// search and this full comparison protects against collisions. Visiting the
+// line costs one unit, and comparing its bytes one more per byte. Hot paths
+// such as this one, reuse_line and save_line unpack a revision once in their
+// pattern, because every accessor call copies all six of its buffers.
 let same_line :=
   | (
-    doc : revision, line : u32, text : bytes, start : u32, stop : u32
+    revision (own, index, _, _, _, _) : revision,
+    line : u32, text : bytes, start : u32, stop : u32
   ) : (bool, u32) -> (
-    let at := byte_start (doc, line);
-    let length := (byte_start (doc, line + 1)) - at;
+    let at := half (index, line_record line);
+    let length := (half (index, line_record (line + 1))) - at;
     match length == (stop - start) with
-      | true  -> (equal_span (text, source doc, start, stop, at), length + 1)
+      | true  -> (equal_span (text, own, start, stop, at), length + 1)
       | false -> (false, 1)
   )
 
@@ -194,14 +198,24 @@ let adopt :=
     next_equal (old, source doc, link, resume, start, stop, steps, limit)
   )
 
+// Copy an old line's marks, binding bytes and holes to byte start of doc.
+// The row offsets are those save_line writes: the ID at 4, the name length
+// at 14 and the hole count at 16.
 let reuse_line :=
-  | (old : revision, doc : revision, line : u32, start : u32) -> (
-    let (at, length, count) := facts (old, line);
-    let end := byte_start (old, line + 1);
-    let _ := copy_span (marks old, marks doc, at, end, start);
-    let _ := copy_span (bindings old, bindings doc, at, at + length, start);
-    let _ := copy_span (holes old, holes doc, at, at + count, start);
-    (line_id (old, line), length, count)
+  | (
+    revision (_, rows_old, _, marks_old, holes_old, names_old) : revision,
+    revision (_, _, _, marks_new, holes_new, names_new) : revision,
+    line : u32, start : u32
+  ) -> (
+    let p := line_record line;
+    let at := half (rows_old, p);
+    let end := half (rows_old, line_record (line + 1));
+    let length := half (rows_old, p + 14);
+    let count := half (rows_old, p + 16);
+    let _ := copy_span (marks_old, marks_new, at, end, start);
+    let _ := copy_span (names_old, names_new, at, at + length, start);
+    let _ := copy_span (holes_old, holes_new, at, at + count, start);
+    (wide (rows_old, p + 4), length, count)
   )
 
 let fresh_line :=
@@ -217,13 +231,12 @@ let fresh_line :=
 // to it. Its origin is link, the one-based old line it reuses.
 let save_line :=
   | (
-    doc : revision, line : u32, hash : u32, link : u32, node : (u32, u32, u32)
+    revision (_, index, chain, _, _, _) : revision,
+    line : u32, hash : u32, link : u32, node : (u32, u32, u32)
   ) -> (
     let (id, length, count) := node;
-    let index := rows doc;
     let p := line_record line;
-    let slot := bucket (doc, hash);
-    let chain := heads doc;
+    let slot := slot_of (chain, hash);
     let previous := half (chain, slot);
 
     let _ := match previous with
