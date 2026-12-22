@@ -296,7 +296,7 @@ let check_function :=
     let clause := first_child b clauses;
     match next_sibling b clause with
       | 0 -> check_clause b e clause 0
-      | _ -> unsupported e missing_clause_set (node_start b clause)
+      | _ -> overload_set b e clause
   )
 
 // Whether a value of this type holds a cell, directly, in an option or as
@@ -319,7 +319,8 @@ let holds_cell :=
 // A written type checks a numeral or a text literal against it, so the
 // numeral can be a u8 and the literal a str. Top-level initialization
 // runs no effect. Every thread shares a top-level value, so one that
-// holds a cell would need sync, which this checker does not model.
+// holds a cell would need sync, which this checker does not model. A
+// value that names an overload set has chosen none of its candidates.
 let check_value :=
   | (b e : bytes) (value written : u32) : u32 -> (
     let literal := match (node_kind b value) - tree_number with
@@ -335,6 +336,8 @@ let check_value :=
     match true with
       | _ when 0 < (body_effects e) -> reject_rule e rule_effect at
       | _ when holds_cell e ty -> unsupported e missing_sync at
+      | _ when (type_kind e (resolve e ty)) == type_overload ->
+        reject_rule e rule_ambiguous at
       | _ -> ty
   )
 
@@ -352,27 +355,6 @@ let constructor_for :=
       | true  -> constructor
       | false -> constructor_for e (type_second e constructor) ty
 
-// Each constructor checks against the representation on its own, so no
-// effect carries over from another one. It takes one input, and no two
-// take the same type: a second unit entry overlaps the first.
-let check_constructors :=
-  | (b e : bytes) (clause repr list : u32) : u32 -> match clause with
-    | 0 -> list
-    | _ -> (
-      let at := node_start b clause;
-      let _ := store_word e 28 0;
-      let arrow := check_clause b e clause repr;
-      let domain := type_first e arrow;
-      let single := (type_second e arrow) == repr;
-      let _ := match true with
-        | _ when elaborate_failed e -> 0
-        | _ when opposite single -> unsupported e missing_clause_set at
-        | _ when 0 < (constructor_for e list domain) -> reject_rule e rule_coverage at
-        | _ -> 0;
-      let next := new_type e type_constructor arrow list 0 at;
-      check_constructors b e (next_sibling b clause) repr next
-    )
-
 // Clauses after with, or the same clauses grouped as one argument.
 let constructor_clauses :=
   | (b : bytes) (node : u32) : u32 -> match node_kind b node with
@@ -383,7 +365,9 @@ let constructor_clauses :=
     | _  -> 0
 
 // A nominal type has exactly one representation. Constructor clauses
-// replace its representation constructor.
+// replace its representation constructor. Each checks against the
+// representation, and no two take an input of the same head: a second
+// unit entry overlaps the first.
 let nominal_type :=
   | (b e : bytes) (index value : u32) : u32 -> (
     let representation := next_sibling b (first_child b value);
@@ -396,7 +380,7 @@ let nominal_type :=
       | _ when listed == 0 -> unsupported e missing_type_form at
       | _ when 0 < (next_sibling b matrix) -> unsupported e missing_type_form at
       | _ -> (
-        let constructors := check_constructors b e (first_child b listed) repr 0;
+        let constructors := candidates b e (first_child b listed) repr 0 0;
         new_type e type_nominal index repr constructors at
       )
   )
