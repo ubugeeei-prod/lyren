@@ -59,9 +59,13 @@ lists the verdict.
 | [through_alias](cases/through_alias.lr) | generic | An alias leads `default ()` to the same unit entry. |
 | [argument](cases/argument.lr) | generic | `default 5` is rejected, since default takes unit. |
 | [generalized](cases/generalized.lr) | unknown | A function that leaves the target open needs generalization: unsupported. |
-| [logged_entry](cases/logged_entry.lr) | effects | A unit entry that logs needs its effect at the call: unsupported. |
+| [logged_entry](cases/logged_entry.lr) | effects | A logging entry whose target a result annotation fixes after the call: unsupported. |
 | [other_path](cases/other_path.lr) | generic | Only `env.std.default` can be imported: unsupported. |
 | [awaited](cases/awaited.lr) | generic | A value read with `.await` is checked, not imported: a top-level await is an effect. |
+| [calm](cases/calm.lr) | guard | A pure unit entry may run in a guard. |
+| [reused](cases/reused.lr) | owned | One default value passed twice is a second use of a moved value. |
+| [logged_argument](cases/logged_argument.lr) | effects | An argument fixes the target at the call, so the entry's log belongs to `main`. |
+| [silent_bound](cases/silent_bound.lr) | effects | A bound without `log` rejects that log. |
 
 ## Controls
 
@@ -83,6 +87,9 @@ Each of these changes made the comparison fail.
   the name `default`: `run: did not complete`.
 - Expecting feature `import` for case generalized: `verdict: names
   another rule`.
+- The checker that resolves every default call at the end of its
+  declaration: row guard is `unsupported effects`, `verdict: differs from
+  the status`.
 
 ## Run on Apple silicon
 
@@ -111,5 +118,5 @@ cat lyren/syntax/{arena,lexer,expressions,groups,clauses}.lr \
 ```
 
 Trim each unit with `bind_input.lr`, compile it with C0, lower it and
-link it. On darwin-01 the trimmed filter takes 69,024 bytes, the parse
+link it. On darwin-01 the trimmed filter takes 70,463 bytes, the parse
 filter 39,871, the evaluator 45,384 and the comparator 50,404.
