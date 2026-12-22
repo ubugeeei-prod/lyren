@@ -197,7 +197,9 @@ let contents_piece_in :=
   )
 
 // One piece in eight is from the last four. A raw string, which an
-// escaped quote would close, takes a instead of it.
+// escaped quote would close, takes a instead of it, and a line of a drawn
+// multiline string, mode 4, takes Z9 for a space, so its leading spaces
+// are exactly its indentation.
 let contents_draw_piece :=
   | (state mode : u32) : u32 -> (
     let piece := match state % 8 with
@@ -205,6 +207,7 @@ let contents_draw_piece :=
       | _ -> (state / 8) % 16;
     match mode with
       | 1 when piece == 6 -> 0
+      | 4 when piece == 2 -> 1
       | _ -> piece
   )
 
@@ -296,6 +299,101 @@ let contents_drawn :=
       contents_drawn b out want (rounds - 1) after more
     )
 
+// Write count spaces at at. Return the offset after them.
+let contents_spaces :=
+  | (target : bytes) (base at count : u32) : u32 -> match count with
+    | 0 -> at
+    | _ -> (
+      let _ := put (target, base + at, 32);
+      contents_spaces target base (at + 1) (count - 1)
+    )
+
+// Draw count lines of a multiline string whose closing line holds width
+// spaces. A line holds width to width + 2 spaces, or one in eight width -
+// 1, then up to three pieces and LF or, one in four, CRLF. want gets each
+// line without the closing indentation and its line ending; a line without
+// pieces is blank and gets only its ending, and a nonblank line short of
+// the closing indentation takes the contents away. Return the ends, the
+// length of the last line ending, which is framing, whether contents stay
+// and the generator state.
+let contents_block_lines :=
+  | (b want : bytes) (count width at wanted ending : u32) (valid : bool) (state : u32)
+    : (u32, u32, u32, bool, u32) -> match count with
+    | 0 -> (at, wanted, ending, valid, state)
+    | _ -> (
+      let short := match width with
+        | 0 -> false
+        | _ -> (state % 8) == 0;
+      let indent := match short with
+        | true  -> width - 1
+        | false -> width + ((state / 8) % 3);
+      let crlf := ((state / 32) % 4) == 0;
+      let pieces := (state / 128) % 4;
+      let lead := contents_spaces b syntax_source_base at indent;
+      let kept := match short with
+        | true  -> wanted
+        | false -> contents_spaces want 0 wanted (indent - width);
+      let next := ((state * 75) + 74) % 65537;
+      let drawn := contents_draw b want 4 pieces lead kept true true next;
+      let (ahead, written, fine, blank, after) := drawn;
+      let line := match blank with
+        | true  -> wanted
+        | false -> written;
+      let shorted := match blank with
+        | true  -> false
+        | false -> short;
+      let still := match true with
+        | _ when shorted -> false
+        | _ when fine -> valid
+        | _ -> false;
+      let eol := match crlf with
+        | true  -> "\r\n"
+        | false -> "\n";
+      let ended := contents_put_text b eol syntax_source_base ahead 0;
+      let closed := contents_put_text want eol 0 line 0;
+      contents_block_lines b want (count - 1) width ended closed (size eol) still after
+    )
+
+// Draw multiline strings of one to three lines under a closing line of
+// zero or two spaces and compare their contents with the lines drawn.
+// Return the literals that had contents.
+let contents_blocks :=
+  | (b out want : bytes) (rounds state kept : u32) : u32 -> match rounds with
+    | 0 -> kept
+    | _ -> (
+      let width := (state % 2) * 2;
+      let count := 1 + ((state / 2) % 3);
+      let opened := contents_put_text b "\"\"\"\n" syntax_source_base 0 0;
+      let next := ((state * 75) + 74) % 65537;
+      let drawn := contents_block_lines b want count width opened 0 0 true next;
+      let (at, wanted, ending, valid, after) := drawn;
+      let closing := contents_spaces b syntax_source_base at width;
+      let length := contents_put_text b "\"\"\"" syntax_source_base closing 0;
+      let _ := syntax_parse b length;
+      let lexed := (token_kind b 0) == token_string;
+      let end := match lexed with
+        | true  -> token_end b 0
+        | false -> length;
+      let found := syntax_contents b out 0 end;
+      let readable := match lexed with
+        | true  -> found
+        | false -> false;
+      let agreed := match valid with
+        | true  -> match readable with
+          | true  -> contents_holds out want (wanted - ending)
+          | false -> false
+        | false -> match found with
+          | true  -> false
+          | false -> contents_holds out want 0;
+      let _ := match agreed with
+        | true  -> 0
+        | false -> contents_drawn_fail b length;
+      let more := match found with
+        | true  -> kept + 1
+        | false -> kept;
+      contents_blocks b out want (rounds - 1) after more
+    )
+
 let contents_drawn_fail :=
   | (b : bytes) (length : u32) : u32 -> (
     let _ := check_span b syntax_source_base (syntax_source_base + length);
@@ -314,10 +412,18 @@ let main :=
     let _ := check_require "text" (contents_distinct b out) "normalized";
     let want := alloc 256;
     let kept := contents_drawn b out want 1000 1 0;
+    let blocks := contents_blocks b out want 1000 7 0;
     let _ := check_put "contents: 28 literals and 6 byte literals, ";
     let _ := check_put "9 of them rule cases, 1000 drawn, ";
-    let _ := reset_output out;
-    let _ := emit_decimal out kept;
-    let _ := check_span out output_start (load_word out 0);
+    let _ := contents_count out kept;
+    let _ := check_put " with contents, 1000 multiline, ";
+    let _ := contents_count out blocks;
     check_put " with contents\n"
+  )
+
+let contents_count :=
+  | (out : bytes) (n : u32) : u32 -> (
+    let _ := reset_output out;
+    let _ := emit_decimal out n;
+    check_span out output_start (load_word out 0)
   )

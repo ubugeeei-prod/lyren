@@ -335,8 +335,19 @@ spelling, refuses only `ff` and never draws an escaped quote, and a
 multiline line of spaces alone is blank. The contents must equal the
 decoded pieces, or be absent with the output empty. A copy of text.lr
 that skipped the byte after each UTF-8 scalar passed every case above
-and failed on `raw "\'é\n\u{1F600}\'éa"`. The runner checks
-`contents: 28 literals and 6 byte literals, 9 of them rule cases, 1000 drawn, 686 with contents`.
+and failed on `raw "\'é\n\u{1F600}\'éa"`.
+
+Then 1,000 multiline strings of one to three lines follow under a closing
+line of zero or two spaces. Each line holds the closing indentation plus
+up to two spaces, or one in eight a space less, then up to three pieces
+other than the space, and ends in LF or, one in four, CRLF. Its contents
+are the lines without the closing indentation, each with its own line
+ending but the last, a line without pieces empty, and none when a
+nonblank line falls short of the closing indentation. A copy of text.lr
+that read such a short line instead of refusing it passed every case
+above and failed on a line of one space under a closing line of two. The
+runner checks
+`contents: 28 literals and 6 byte literals, 9 of them rule cases, 1000 drawn, 686 with contents, 1000 multiline, 660 with contents`.
 
 [bits.lr](bits.lr) replays the 11
 [literal vectors](../../../lyren/.x/tests/bits.jsonl) through
