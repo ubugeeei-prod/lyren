@@ -77,47 +77,56 @@ let store_name :=
           )
       )
 
+// The per-token loops below take the token marks and other buffers they
+// use. Passing a revision would copy all six of its buffers on every call.
+// The first token from i on that is neither whitespace nor a comment.
 let next_part :=
-  | (doc : revision, i : u32, end : u32) : u32 -> match true with
+  | (tokens : bytes, i : u32, end : u32) : u32 -> match true with
     | _ when i == end -> end
-    | _ when (get (marks doc, i)) == whitespace ->
-      next_part (doc, token_end (doc, i, end), end)
-    | _ when (get (marks doc, i)) == comment -> end
+    | _ when (get (tokens, i)) == whitespace ->
+      next_part (tokens, next_mark (tokens, i + 1, end), end)
+    | _ when (get (tokens, i)) == comment -> end
     | _ -> i
 
-let part_is :=
-  | (doc : revision, i : u32, end : u32, kind : u32) -> match i == end with
+let mark_is :=
+  | (tokens : bytes, i : u32, end : u32, kind : u32) -> match i == end with
     | true  -> false
-    | false -> (get (marks doc, i)) == kind
+    | false -> (get (tokens, i)) == kind
+
+let part_is :=
+  | (doc : revision, i : u32, end : u32, kind : u32) ->
+    mark_is (marks doc, i, end, kind)
 
 let binding_facts :=
-  | (doc : revision, start : u32, end : u32, name : u32) -> match name == end with
+  | (
+    text : bytes, tokens : bytes, names : bytes, start : u32, end : u32, name : u32
+  ) -> match name == end with
     | true  -> (0, true)
     | false -> (
-      let after_name := token_end (doc, name, end);
-      let length := match part_is (doc, name, end, identifier) with
+      let after_name := next_mark (tokens, name + 1, end);
+      let length := match mark_is (tokens, name, end, identifier) with
         | false -> 0
-        | true  -> (
-          let stop := store_name (source doc, bindings doc, name, after_name, start);
-          stop - start
-        );
-      let op := next_part (doc, after_name, end);
-      let missing := match part_is (doc, op, end, 61) with
+        | true  -> (store_name (text, names, name, after_name, start)) - start;
+      let op := next_part (tokens, after_name, end);
+      let missing := match mark_is (tokens, op, end, 61) with
         | false -> true
-        | true  -> (next_part (doc, op + 1, end)) == end;
+        | true  -> (next_part (tokens, op + 1, end)) == end;
       (length, missing)
     )
 
 let declaration :=
-  | (doc : revision, start : u32, end : u32) -> (
-    let initial := next_part (doc, start, end);
+  | (text : bytes, tokens : bytes, names : bytes, start : u32, end : u32) -> (
+    let initial := next_part (tokens, start, end);
     match initial == end with
       | true  -> (0, false)
       | false -> (
-        let stop := token_end (doc, initial, end);
-        match keyword_let (source doc, initial, stop) with
+        let stop := next_mark (tokens, initial + 1, end);
+        match keyword_let (text, initial, stop) with
           | false -> (0, false)
-          | true  -> binding_facts (doc, start, end, next_part (doc, stop, end))
+          | true  -> (
+            let name := next_part (tokens, stop, end);
+            binding_facts (text, tokens, names, start, end, name)
+          )
       )
   )
 
@@ -183,24 +192,29 @@ let recover_token :=
 
 let recover :=
   | (
-    doc : revision, i : u32, end : u32, at : u32, top : u32, last : u32
+    tokens : bytes, missing : bytes, i : u32, end : u32, at : u32, top : u32,
+    last : u32
   ) : (u32, u32, u32) -> (
-    let p := next_part (doc, i, end);
+    let p := next_part (tokens, i, end);
     match p == end with
       | true  -> (at, top, last)
       | false -> (
-        let kind := get (marks doc, p);
-        let (next, stack) := recover_token (holes doc, at, top, end, kind);
-        recover (doc, token_end (doc, p, end), end, next, stack, kind)
+        let kind := get (tokens, p);
+        let (next, stack) := recover_token (missing, at, top, end, kind);
+        let rest := next_mark (tokens, p + 1, end);
+        recover (tokens, missing, rest, end, next, stack, kind)
       )
   )
 
+// Unpack the revision once for the tokenizer and both recovery passes.
 let parse_line :=
-  | (doc : revision, start : u32, end : u32) -> (
-    let _ := tokenize (doc, start, end);
-    let (length, incomplete) := declaration (doc, start, end);
-    let (at, top, last) := recover (doc, start, end, start, end, 0);
-    let missing := holes doc;
+  | (
+    revision (text, _, _, tokens, missing, names) : revision,
+    start : u32, end : u32
+  ) -> (
+    let _ := tokenize (text, tokens, start, end);
+    let (length, incomplete) := declaration (text, tokens, names, start, end);
+    let (at, top, last) := recover (tokens, missing, start, end, start, end, 0);
 
     let after_binding := match incomplete with
       | true  -> record_hole (missing, at, need_binding)
