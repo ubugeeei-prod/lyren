@@ -132,7 +132,10 @@ receives a SysV call as `c_lower` decided it and runs a function of a
 static image from the ordinary lowerer in [linux_x64.lr](linux_x64.lr),
 whose first block is at `entry`. `base` is where the adapter is loaded.
 Each member of each parameter, then of the result, is one word of the
-function's flattened argument or result, in declaration order.
+function's flattened argument or result, in declaration order. An
+eight-byte member, an integer or an address, is two words, low then high,
+as `c_read_image` gives them, so a Lyren function takes and returns a u64
+as `(u32, u32)`.
 
 1. Save rbx and rbp, which SysV preserves and the B0 machine uses. Set
    the operand and return stacks to their bases and r10 to the exit
@@ -141,9 +144,10 @@ function's flattened argument or result, in declaration order.
    zero's slot 2, as the C0 entry would: a foreign entry never runs it,
    and from cursor 0 the first allocation would overwrite frame zero.
 2. Copy each argument member into a word on the operand stack, zero above
-   its width: from its register bits, or from its bytes in the caller's
-   stack area, 24 bytes above rsp once the return address, rbx and rbp
-   lie below it. A Boolean must be 0 or 1. Then take 8 more bytes of
+   its width, or an eight-byte member into two: from its register bits,
+   or from its bytes in the caller's stack area, 24 bytes above rsp once
+   the return address, rbx and rbp lie below it. A Boolean must be 0 or
+   1. Then take 8 more bytes of
    stack, so that the B0 code runs with rsp 16-byte aligned, as at the
    process entry, and an import adapter it reaches calls C code aligned:
    for a result through memory push rdi, which holds the address of the
@@ -153,17 +157,16 @@ function's flattened argument or result, in declaration order.
 3. Push the return address after the jump, as a B0 call does, and jump
    to `entry`.
 4. Require exactly the result's words on the operand stack and check each
-   against its member. Release the 8 bytes and merge each word into its
-   bits of rax or rdx, or pop the area's address into rax, which must
-   return it, and store each word at its member's offset there, in 1, 2 or
-   4 bytes. Padding keeps the caller's bytes. Restore rbp and rbx and
-   return.
+   against its member. Release the 8 bytes and merge each member into its
+   bits of rax or rdx, an eight-byte one filling its register, or pop the
+   area's address into rax, which must return it, and store each member
+   at its offset there, in 1, 2, 4 or 8 bytes. Padding keeps the caller's
+   bytes. Restore rbp and rbx and return.
 
 A failed check or a trap in the function exits with status 1, as any trap
 of the image does. The result is the code's length, `x64_unlowered` for
 a signature `c_lower` refuses, or `x64_unsupported` for no result, a
-piece in a floating register, a member wider than a word or more than 32
-result words.
+piece in a floating register or more than 32 result words.
 
 `x64_import (result, params, callee, out)` in
 [abi_x64_import.lr](abi_x64_import.lr), which follows abi_x64.lr, emits
@@ -179,14 +182,15 @@ export adapter, leaves rsp 16-byte aligned.
    rounded up to 16 bytes, so that rsp stays 16-byte aligned after the
    two pushes. Then check each argument word against its member and
    place it: merged into its register bits, or stored at its bytes of the
-   area. r11 holds each word, since no SysV argument uses it. Put the
-   result area's address, above the saved pair, in rdi.
+   area. r11 holds each word, since no SysV argument uses it, and the two
+   words of an eight-byte member, assembled with rax. Put the result
+   area's address, above the saved pair, in rdi.
 3. Pop the argument words, call `callee`, release the outgoing area, then
    restore r10 and r8. rbx and rbp survive, since SysV preserves them.
-4. Push each result member, zero above its width, from its bits of rax or
-   rdx or from its bytes in the result area, which is then released. The
-   address in rax is not used. A Boolean must be 0 or 1. Return as a B0
-   return does.
+4. Push each result member, zero above its width, or an eight-byte one as
+   two words, from its bits of rax or rdx or from its bytes in the result
+   area, which is then released. The address in rax is not used. A
+   Boolean must be 0 or 1. Return as a B0 return does.
 
 Unsupported signatures are the same as for exports, with more than 32
 argument words in place of result words. A record over 16 bytes takes

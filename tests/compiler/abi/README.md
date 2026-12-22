@@ -119,14 +119,14 @@ After the listings, the replay runs ly_change and ly_add of the
 processor in both directions, as the fixtures ask, then `seven`, whose
 seventh argument travels on the stack, `measure`, whose 20-byte result
 travels through memory, `tally`, which takes that record on the stack,
-`outer`, an export that calls an import, `keep`, which allocates, and
-`grow`, whose 12-byte record travels in two registers each way. A test
-binder, the C0 core sources followed by
-[export_entry.lr](export_entry.lr), compiles a program and writes the
-relocated B0 index of its subject, the first of `change`, `add`, `seven`,
-`measure`, `tally`, `outer`, `keep` and `grow` that it defines, the
-widths of its input and result and the index of `inner`, or 0, before the
-image. The
+`outer`, an export that calls an import, `keep`, which allocates, `grow`,
+whose 12-byte record travels in two registers each way, and `add64`,
+whose u64 values are two words each in Lyren code. A test binder, the C0
+core sources followed by [export_entry.lr](export_entry.lr), compiles a
+program and writes the relocated B0 index of its subject, the first of
+`change`, `add`, `seven`, `measure`, `tally`, `outer`, `keep`, `grow` and
+`add64` that it defines, the widths of its input and result and the
+index of `inner`, or 0, before the image. The
 backend under test, `lower3`, turns the image into an ordinary static
 ELF. [peers.lr](peers.lr) writes each peer from the psABI, not from
 `c_lower`, and [adapter.lr](adapter.lr), linked with the modules, checks
@@ -153,6 +153,8 @@ below C0's source limit.
 | Import | [grow_call.lr](grow_call.lr) | A 28-byte provider that adds 0x10000 and the amount shifted by 32 to rdi for rax, and returns the height plus twice the amount and an increment in edx. main writes each member. | Increment 0 writes 03 06 6b d6, increment 1 writes 03 06 6b d7 |
 | Export | [grow.lr](grow.lr) | The grow caller with y 65535, so `grow`'s y + 1 does not fit the record's half. | The adapter traps before it returns: exit 1 |
 | Import | [measure_call.lr](measure_call.lr) | The measure provider with `mov al, 2` in place of `setb al`, so below is 2. | The adapter traps at the Boolean: exit 1, nothing written |
+| Export | [add64.lr](add64.lr) | A 106-byte caller passing 2^32 + 2^32 - 1 in rdi and 1 in rsi, with the sentinels. `add64` adds the low words and carries into the high ones. It exits 0 when the sentinels survive and rax is 2^33 with the expected byte in bits 32 to 39, and 3 otherwise. | Expecting 2 exits 0, expecting 3 exits 3 |
+| Import | [add64_call.lr](add64_call.lr) | A 9-byte provider, `lea rax, [rdi + rsi]` plus an increment. main writes the low bytes of the result's low and high words. | Increment 0 writes 00 02, increment 1 writes 01 02 |
 
 The second run of each pair shows that the comparison or the provider
 actually runs: a test that never compares, or a stub body returning 01 28
@@ -166,6 +168,7 @@ that the two adapters hand each other through B0 code. Every export run
 links a foreign entry, and `keep` shows what that means for
 `abi_archive`: no Lyren startup runs, since `main` writes nothing, and
 the adapter itself gives the arena its first cursor, so allocation works.
+`add64` passes u64 values, which an address would cross the same way.
 
 Every step shares one 64 KiB scratch buffer. C0 never frees its
 983,040-byte arena, and running out of it also exits 1 without a
