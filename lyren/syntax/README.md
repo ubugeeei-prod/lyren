@@ -77,9 +77,11 @@ sum         = ("|" atom*)+                   -- the first header ends at | or )
 Tokenize `||` and `|>` before a bare bar. Keywords are `let`, `match`,
 `with` and `when`. A name starts with a letter or an underscore and
 continues with letters, digits, underscores and combining marks from
-U+0300 to U+036F, except the default ignorable U+034F. Besides
-ASCII, letters are the Latin-1 and Latin Extended, Greek, Cyrillic, kana,
-Han, Hangul and Deseret ranges, so `α` and `naïve` are names. A string
+U+0300 to U+036F, except the default ignorable U+034F, and the combining
+kana voicing marks U+3099 and U+309A. Besides ASCII, letters are the
+Latin-1 and Latin Extended, Greek, Cyrillic, kana, Han, Hangul and Deseret
+ranges with the kana and Han marks that XID_Start admits, so `α`, `naïve`,
+`ユーザー` and `人々` are names. A string
 ends at the next unescaped quote on its line outside its holes.
 Whitespace and `//` line comments separate tokens. A byte order mark
 that starts the source is trivia too. Anywhere else U+FEFF is one error
