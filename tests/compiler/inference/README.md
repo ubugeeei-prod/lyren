@@ -106,6 +106,8 @@ a rejection.
 | [alias_range](cases/alias_range.lr) | inference_annotated | `byte 256` for an alias of u8 is the type error of `u8 256`. |
 | [numeral](cases/numeral.lr) | inference_range | A bare 256 between u8 and u32 is ambiguous, although only u32 holds it. |
 | [wide](cases/wide.lr) | inference_range | A u64 input is unsupported, which keeps the row pending. |
+| [wide_argument](cases/wide_argument.lr) | inference_range | So is the call `u64 3` as an argument, never an unknown name. |
+| [wide_alias](cases/wide_alias.lr) | inference_alias | `let wide := u64`, an alias in full Lyren, is unsupported, never an unknown name. |
 | [in_range](cases/in_range.lr) | inference_annotated | `u8 255` fits the candidate it chooses. |
 | [single_numeric](cases/single_numeric.lr) | inference_result | A bare numeral selects the one numeric input. |
 | [unknown_argument](cases/unknown_argument.lr) | inference_result | An input whose type is unknown selects nothing. |
@@ -157,6 +159,9 @@ Each of these changes made the replay fail.
   inference_export is accepted, `verdict: differs from the status`.
 - The evaluator before it skipped a binding scope: case private_helper
   finds no `main`, `verdict: names another rule`.
+- The checker before it read an integer scalar it lacks as a value: case
+  wide_argument is rejected for `scope`, `verdict: differs from the
+  status`.
 
 ## Run on Apple silicon
 
@@ -172,5 +177,5 @@ printf C | cat - image | ./checker
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite in 11 to 15 s
-of wall time, including eight compilations, 45 programs and two runs.
+of wall time, including eight compilations, 47 programs and two runs.
 Building the dependent checker's unit takes the largest share.
