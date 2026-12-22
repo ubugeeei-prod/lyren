@@ -3,8 +3,8 @@
 // failure is a documented nesting limit, leaves no tree and lets the next
 // source parse. The repair count equals the missing and error nodes, so a
 // tree is complete exactly when it holds neither. A recovered tree is
-// never laid out. A complete tree lays out to text that parses to the
-// same tree and lays out to itself.
+// never laid out. A complete tree lays out to text that changes only
+// whitespace, parses to the same tree and lays out to itself.
 //
 // The draw alternates operands with operators, postfixes and closing
 // delimiters, so many sources are complete. Prefixes include the clause
@@ -22,15 +22,17 @@ let drawn_depth := 6
 // Slots 0 to 8 are operands, 9 to 20 operators and 21 to 23 postfixes.
 // The prefixes, a negation and two clause heads, come next, then the
 // openers, the last of them a scope, then the separator. The rest is
-// only noise.
+// only noise, a line comment and a documentation comment among it.
 let drawn_pieces :=
   | (_ : u32) : bytes -> check_join (check_join (check_join
     "x       0       y       9       \"s\"     f       xs      true    _       "
     "+       *       **      <       <<      &&      ==      |>      -       ")
     (check_join "->      ^       <=      ?       .x      [0]     -       !       "
       "|x->    |->     (       [       {       (..     with(h)(,       "))
-    (check_join ";       ..      .       :=      :       |       let     with    "
+    (check_join (check_join
+      ";       ..      .       :=      :       |       let     with    "
       "match   when    @       \n       =       )       ]       }       ")
+      "//c\n    ///d\n   ")
 
 let drawn_prefixes := 24
 
@@ -67,17 +69,17 @@ let drawn_pick :=
         | true  -> drawn_openers + (pick % 5)
         | false -> pick % 9
       | _ -> pick % slots
-    | false -> match true with
-      | _ when choice < 6 -> 9 + (pick % 12)
-      | _ when choice < 8 -> 21 + (pick % 3)
-      | _ when choice < 10 -> pick % 9
-      | _ when choice < 13 -> match 0 < depth with
-        | true  -> drawn_closing
-        | false -> 9 + (pick % 12)
-      | _ when choice < 15 -> match 0 < depth with
-        | true  -> drawn_separator
-        | false -> 9 + (pick % 12)
-      | _ -> pick % slots
+    | false -> (
+      let operator := 9 + (pick % 12);
+      match true with
+        | _ when choice < 6 -> operator
+        | _ when choice < 8 -> 21 + (pick % 3)
+        | _ when choice < 10 -> pick % 9
+        | _ when choice == 15 -> pick % slots
+        | _ when depth == 0 -> operator
+        | _ when choice < 13 -> drawn_closing
+        | _ -> drawn_separator
+    )
 
 // Whether an operand is wanted after slot. Noise keeps the state.
 let drawn_wants :=
@@ -107,12 +109,19 @@ let drawn_space :=
       at + 1
     )
 
+// Write count copies of c from at.
+let drawn_fill :=
+  | (b : bytes) (at count c : u32) : u32 -> match count with
+    | 0 -> at
+    | _ -> (
+      let _ := put (b, syntax_source_base + at, c);
+      drawn_fill b (at + 1) (count - 1) c
+    )
+
 // Write the closer of the innermost open delimiter.
 let drawn_pop :=
-  | (b closers : bytes) (at depth : u32) : u32 -> (
-    let _ := put (b, syntax_source_base + at, get (closers, depth - 1));
-    at + 1
-  )
+  | (b closers : bytes) (at depth : u32) : u32 ->
+    drawn_fill b at 1 (get (closers, depth - 1))
 
 // Close every open delimiter, innermost first.
 let drawn_close :=
@@ -230,6 +239,33 @@ let drawn_fail :=
     check_fail "drawn" what
   )
 
+// The first byte at or after i of text, read from base, that is neither a
+// space nor a control byte such as a line break, or last when none is.
+let drawn_next_solid :=
+  | (text : bytes) (base i last : u32) : u32 -> match i < last with
+    | false -> last
+    | true  -> match (get (text, base + i)) < 33 with
+      | true  -> drawn_next_solid text base (i + 1) last
+      | false -> i
+
+// The layout changes only whitespace, so the bytes of the source that are
+// not blank, comments among them, come back in the same order.
+let drawn_solid :=
+  | (b laid : bytes) (i j length written : u32) : bool -> (
+    let from := drawn_next_solid b syntax_source_base i length;
+    let to := drawn_next_solid laid output_start j written;
+    match from == length with
+      | true  -> to == written
+      | false -> match to == written with
+        | true  -> false
+        | false -> (
+          let source_byte_at := get (b, syntax_source_base + from);
+          match source_byte_at == (get (laid, output_start + to)) with
+            | true  -> drawn_solid b laid (from + 1) (to + 1) length written
+            | false -> false
+        )
+  )
+
 // Parse length bytes of the arena's source, which must give a complete
 // tree, and return its root.
 let drawn_complete :=
@@ -254,6 +290,9 @@ let drawn_settles :=
     let _ := match syntax_format b laid root with
       | true  -> 0
       | false -> drawn_fail b length "no layout";
+    let _ := match drawn_solid b laid 0 0 length (output_length laid) with
+      | true  -> 0
+      | false -> drawn_fail b length "layout changed more than whitespace";
     let text := drawn_text b laid 0 (output_length laid);
     let again_root := drawn_complete b text;
     let kept := match nodes == (drawn_nodes b) with
@@ -311,14 +350,6 @@ let drawn_round :=
           )
       )
   )
-
-let drawn_fill :=
-  | (b : bytes) (at count c : u32) : u32 -> match count with
-    | 0 -> at
-    | _ -> (
-      let _ := put (b, syntax_source_base + at, c);
-      drawn_fill b (at + 1) (count - 1) c
-    )
 
 // Nest count groups around x. Fifteen groups still parse and sixteen
 // reach the depth limit, so failures and the parse after them occur too.
