@@ -176,11 +176,22 @@ as `(u32, u32)`.
    it, and store each member at its offset there, in 1, 2, 4 or 8 bytes.
    Padding keeps the caller's bytes. Restore rbp and rbx and return.
 
+A span from C becomes a bytes value of the arena, two words, in step 2.
+An empty span, null or not, is the canonical empty value, offset and
+length 0, and reads no byte. Otherwise a null address, more bytes than
+1 MiB or an end past 2^64 traps before any byte is read. Then the bytes
+are copied with `rep movsb` to the arena's cursor, which must stay
+within its end, and the words are the old cursor and the length. rdi,
+rsi and rcx are saved around the copy, since they can hold later
+arguments. The copy serves a borrowed read-only span: writes through the
+bytes value never reach the caller's memory, and the bytes stay in the
+arena after the call. The address itself is trusted as the caller gives
+it.
+
 A failed check or a trap in the function exits with status 1, as any trap
 of the image does. The result is the code's length, `x64_unlowered` for
-a signature `c_lower` refuses, or `x64_unsupported` for no result, more
-than 32 result words or a span, whose bytes would have to be copied into
-the B0 machine's data.
+a signature `c_lower` refuses, or `x64_unsupported` for no result or
+more than 32 result words.
 
 `x64_import (result, params, callee, out)` in
 [abi_x64_import.lr](abi_x64_import.lr), which follows abi_x64.lr, emits
@@ -292,9 +303,10 @@ change that must not alter an adapter can compare the linked files with
 
 Records are flat. Nested records, arrays, unions, bitfields and packing
 are not modeled. Owned spans, which add a context and a release function,
-are not lifted yet. A span crosses only into C, borrowed for the call, as
-a bytes value of u8: no adapter lifts a foreign span into Lyren yet, and
-`c_lift_span` checks descriptors without moving bytes. Names are compared byte for byte, with no
+are not lifted yet. A span crosses as a bytes value of u8 only, borrowed
+for the call: into C as its own bytes, and from C as a copy. The export
+adapter applies the checks of `c_lift_span` that need no regions, since
+a Linux process has no region list. Names are compared byte for byte, with no
 normalization. The checks do not consult the native representation
 chosen by [layout](../../layout/).
 
