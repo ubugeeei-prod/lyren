@@ -69,51 +69,108 @@ let decimals_show :=
     write 256
   )
 
+// Convert literal at decimal p s in mode: the coefficient written must be
+// want, with nothing written when want is empty, and the flags flags.
+let decimals_check :=
+  | (id b out : bytes) (work : (bytes, bytes, bytes, bytes, bytes, bytes))
+    (literal want : bytes) (precision scale mode flags : u32) : u32 -> (
+    let _ := decimals_place b literal 0;
+    let end := size literal;
+    let (converted, raised) := numeral_decimal b out work 0 end precision scale mode;
+    let written := match converted with
+      | true  -> 0 < (size want)
+      | false -> (size want) == 0;
+    let agreed := match raised == flags with
+      | true  -> decimals_holds out want 0
+      | false -> false;
+    match written with
+      | true  -> match agreed with
+        | true  -> 0
+        | false -> decimals_show id out raised
+      | false -> decimals_show id out raised
+  )
+
 let decimals_cases :=
   | (b out : bytes) (work : (bytes, bytes, bytes, bytes, bytes, bytes))
     (i : u32) : u32 -> (
     let (id, literal, precision, scale, want, flags) := decimals_case i;
+    let even := numeral_nearest_even;
     match size id with
       | 0 -> i
       | _ -> (
-        let _ := decimals_place b literal 0;
-        let end := size literal;
-        let (converted, raised) := numeral_decimal b out work 0 end precision scale;
-        let written := match converted with
-          | true  -> 0 < (size want)
-          | false -> (size want) == 0;
-        let agreed := match raised == flags with
-          | true  -> decimals_holds out want 0
-          | false -> false;
-        let _ := match written with
-          | true  -> match agreed with
-            | true  -> 0
-            | false -> decimals_show id out raised
-          | false -> decimals_show id out raised;
+        let _ := decimals_check id b out work literal want precision scale even flags;
         decimals_cases b out work (i + 1)
+      )
+  )
+
+// The other modes at decimal 3 2 or 2 0: toward zero 9.995 is 999, no
+// overflow, while toward positive infinity 9.991 overflows and -9.991
+// gives -999. Away from zero the ties 0.005 and -0.005 give 1 and -1 and
+// 2.5 gives 3, and toward positive infinity -0.001 gives 0 without a
+// minus. Another mode gives no coefficient.
+let decimals_mode_case :=
+  | (i : u32) : (bytes, bytes, u32, u32, u32, bytes, u32) -> match i with
+    | 0  -> ("zero_no_overflow", "9.995", numeral_toward_zero, 3, 2, "999",
+      numeral_inexact)
+    | 1  -> ("up_overflow", "9.991", numeral_toward_positive, 3, 2, "",
+      numeral_overflow)
+    | 2  -> ("negative_up", "-9.991", numeral_toward_positive, 3, 2, "-999",
+      numeral_inexact)
+    | 3  -> ("negative_down", "-9.991", numeral_toward_negative, 3, 2, "",
+      numeral_overflow)
+    | 4  -> ("away_tie", "0.005", numeral_nearest_away, 3, 2, "1", numeral_inexact)
+    | 5  -> ("negative_away", "-0.005", numeral_nearest_away, 3, 2, "-1",
+      numeral_inexact)
+    | 6  -> ("away_whole", "2.5", numeral_nearest_away, 2, 0, "3", numeral_inexact)
+    | 7  -> ("up_to_zero", "-0.001", numeral_toward_positive, 3, 2, "0",
+      numeral_inexact)
+    | 8  -> ("exact_in_mode", "1.25", numeral_toward_negative, 3, 2, "125", 0)
+    | 9  -> ("no_mode", "1", 5, 3, 0, "", 0)
+    | _  -> ("", "", 0, 0, 0, "", 0)
+
+let decimals_mode_cases :=
+  | (b out : bytes) (work : (bytes, bytes, bytes, bytes, bytes, bytes))
+    (i : u32) : u32 -> (
+    let (id, literal, mode, precision, scale, want, flags) := decimals_mode_case i;
+    match size id with
+      | 0 -> i
+      | _ -> (
+        let _ := decimals_check id b out work literal want precision scale mode flags;
+        decimals_mode_cases b out work (i + 1)
       )
   )
 
 // The oracle below works in u32 apart from numerals.lr: a drawn numeral m
 // 10^-f with m of up to six digits and f up to 3, at decimal p s with p up
 // to 6 and s up to 3, scales to m 10^(s - f), below 2^32, or divides by
-// 10^(f - s) with a remainder that it rounds to even.
+// 10^(f - s) with a remainder that it rounds in mode, as a magnitude of
+// the drawn sign.
 let decimals_ten :=
   | (k : u32) : u32 -> match k with
     | 0 -> 1
     | _ -> 10 * (decimals_ten (k - 1))
 
 let decimals_oracle :=
-  | (m f s : u32) : (u32, bool) -> match f < (s + 1) with
+  | (m f s mode : u32) (negative : bool) : (u32, bool) -> match f < (s + 1) with
     | true  -> (m * (decimals_ten (s - f)), false)
     | false -> (
       let divisor := decimals_ten (f - s);
       let q := m / divisor;
       let rest := m % divisor;
       let half := divisor / 2;
+      let outward := match negative with
+        | true  -> mode == numeral_toward_negative
+        | false -> mode == numeral_toward_positive;
       let up := match true with
-        | _ when half < rest -> 1
-        | _ when rest == half -> q % 2
+        | _ when rest == 0 -> 0
+        | _ when mode == numeral_nearest_even -> match true with
+          | _ when half < rest -> 1
+          | _ when rest == half -> q % 2
+          | _ -> 0
+        | _ when mode == numeral_nearest_away -> match rest < half with
+          | true  -> 0
+          | false -> 1
+        | _ when outward -> 1
         | _ -> 0;
       (q + up, 0 < rest)
     )
@@ -210,9 +267,10 @@ let decimals_rounds :=
         | true  -> precision
         | false -> drawn;
       let negative := ((shape / 96) % 2) == 1;
+      let mode := (high / 1000) % 5;
       let end := decimals_spell b m f negative;
-      let (converted, raised) := numeral_decimal b out work 0 end precision scale;
-      let (c, inexact) := decimals_oracle m f scale;
+      let (converted, raised) := numeral_decimal b out work 0 end precision scale mode;
+      let (c, inexact) := decimals_oracle m f scale mode negative;
       let overflows := (decimals_ten precision) < (c + 1);
       let _ := decimals_expect expect c negative;
       let flags := match true with
@@ -253,8 +311,10 @@ let main :=
     let work := numeral_work 0;
     let cases := decimals_cases b out work 0;
     let _ := check_require "decimals" (cases == 25) "expected 25 cases";
+    let modes := decimals_mode_cases b out work 0;
+    let _ := check_require "decimals" (modes == 10) "expected 10 mode cases";
     let over := decimals_rounds b out expect work 1000 1 0;
-    let _ := check_put "decimals: 25 cases, 1000 drawn, ";
+    let _ := check_put "decimals: 25 cases and 10 in other modes, 1000 drawn, ";
     let _ := reset_output out;
     let _ := emit_decimal out over;
     let _ := check_span out output_start (load_word out 0);
