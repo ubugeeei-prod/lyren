@@ -3,6 +3,7 @@
 // scopes, graph validation, output paths and reuse. Each case starts from
 // a fresh copy of the package fixture. A rejected request must leave the
 // copy without .work: no manifest cache, artifact or stamp was written.
+// The last cases run lint tasks whose rule lives in the root's .x scope.
 let fixture_copy :=
   | (work : u32, name : bytes) : u32 -> (
     let dir := under (work, name);
@@ -442,6 +443,109 @@ let module_trap :=
     untouched dir
   )
 
+// Declare the lint task tabs with this rule field in the root manifest.
+let declare_rule :=
+  | (dir : u32, rule : bytes) -> (
+    let root := under (dir, ".config.lr");
+    let task := literal "\nlet tabs : task = (\n  action = action.lint,\n  rule = \"";
+    save (root, cat (file root, task, append (literal rule, literal "\",\n)\n")))
+  )
+
+let install_rule :=
+  | (dir : u32, source : u32) -> (
+    let _ := system_call ("/bin/mkdir\t-p\t", under (dir, ".x/lint"));
+    save (under (dir, ".x/lint/tabs.lr"), source)
+  )
+
+let tab_rule :=
+  | (_ : u32) -> file (literal "lyren/cli/tests/rules/tabs.lr")
+
+let run_tabs :=
+  | (driver dir : u32) (expected : u32) : u32 ->
+    checked_status (dir, lr_request driver dir "\trun\ttabs", expected)
+
+// A lint task with a rule runs that repository program on every input in
+// place of the built-in linter. The rule reports its own code, title and
+// hint. A dry run prints the plan without building or running the rule.
+let lint_rule :=
+  | (driver work : u32) -> (
+    let dir := fixture_copy (work, "lint rule");
+    let _ := install_rule (dir, tab_rule 0);
+    let _ := declare_rule (dir, ".x/lint/tabs.lr");
+    let entry := under (dir, "app/main.lr");
+    let _ := save (entry, replace (file entry, "  | _ -> match", "\t| _ -> match"));
+    let dry := append (driver, literal "\trun\ttabs\t--dry-run");
+    let plan := must_run (dry, 0, dir);
+    let _ := ensure (is (plan, "tabs\tlint\t.x/lint/tabs.lr\n"), "Wrong rule plan.\n");
+    let _ := untouched dir;
+    let found := run_tabs driver dir 1;
+    let _ := expect_text (found, "app/main.lr:2:1  warning[L20] Tab character");
+    let _ := expect_text (found, "= help: Indent with spaces.");
+    let json := checked_status (dir, lr_request driver dir "\t--ai\trun\ttabs", 1);
+    let _ := expect_text (json, "\"code\":\"L20\",\"path\":");
+    checked_status (dir, lr_request driver dir "\tlint", 0)
+  )
+
+// The rule's stamp is named after its path. Find the only one on disk.
+let rule_stamp :=
+  | (dir : u32) -> (
+    let rows := must_run (literal "/usr/bin/find\t.work\t-name\tlint.*.key", 0, dir);
+    let found := length rows;
+    let _ := ensure (0 < found, "Missing rule stamp.\n");
+    file (join (dir, slice (rows, 0, found - 1)))
+  )
+
+// Keys cover the rule program, so an edited rule checks every unchanged
+// input again. A failed run keeps the stamp, and restoring the rule
+// restores the same keys. The built-in lint task keeps its own stamp.
+let rule_cache :=
+  | (driver work : u32) -> (
+    let dir := fixture_copy (work, "rule cache");
+    let rule := tab_rule 0;
+    let _ := install_rule (dir, rule);
+    let _ := declare_rule (dir, ".x/lint/tabs.lr");
+    let _ := run_tabs driver dir 0;
+    let keys := rule_stamp dir;
+    let _ := ensure ((length keys) == 96, "Expected one key per input.\n");
+    let _ := install_rule (dir, replace (rule, "| 9  ->", "| 32 ->"));
+    let _ := expect_text (run_tabs driver dir 1, "warning[L20]");
+    let _ := ensure (same (rule_stamp dir, keys), "A failed rule changed its keys.\n");
+    let _ := install_rule (dir, rule);
+    let _ := run_tabs driver dir 0;
+    let _ := ensure (same (rule_stamp dir, keys), "Restoring the rule changed keys.\n");
+    let _ := checked_status (dir, lr_request driver dir "\tlint", 0);
+    let builtin := host_open (0, 0, buffer (under (dir, ".work/lint.key")));
+    ensure (builtin == 4294967294, "A direct lint wrote a stamp.\n")
+  )
+
+// A rule must be declared inside .x, exist, compile and write a valid
+// report, and its scope must not be a symlink. Each failure stops the
+// task with its own diagnostic. A product build never reads the rule.
+let broken_rules :=
+  | (driver work : u32) -> (
+    let dir := fixture_copy (work, "broken rules");
+    let root := under (dir, ".config.lr");
+    let original := file root;
+    let _ := declare_rule (dir, "lint/tabs.lr");
+    let _ := expect_text (run_tabs driver dir 1, "C5");
+    let _ := untouched dir;
+    let _ := save (root, original);
+    let _ := declare_rule (dir, ".x/lint/tabs.lr");
+    let _ := expect_text (run_tabs driver dir 1, "Missing lint rule .x/lint/tabs.lr");
+    let _ := install_rule (dir, literal "let main := | (_ : u32) -> absent 0\n");
+    let compiled := run_tabs driver dir 1;
+    let _ := expect_text (compiled, ".x/lint/tabs.lr:1:28  error[E19]");
+    let _ := expect_text (build_app driver dir 0, "Built");
+    let _ := install_rule (dir, literal "let main := | (_ : u32) -> write 256\n");
+    let _ := expect_text (run_tabs driver dir 1, "Lint failed on ");
+    let _ := install_rule (dir, literal "let main := | (_ : u32) -> write 69\n");
+    let _ := expect_text (run_tabs driver dir 1, "Invalid lint report for ");
+    let moved := cat (under (dir, ".x"), literal "\t", under (dir, "scope"));
+    let _ := system_call ("/bin/mv\t", moved);
+    let _ := system_call ("/bin/ln\t-s\tscope\t", under (dir, ".x"));
+    expect_text (run_tabs driver dir 1, "lint rule inside .x, without symlinks")
+  )
+
 let main :=
   | (_ : u32) -> (
     let _ := initialize_driver 0;
@@ -459,5 +563,8 @@ let main :=
     let _ := ordinary_member driver work;
     let _ := module_rejections driver work;
     let _ := module_trap driver work;
+    let _ := lint_rule driver work;
+    let _ := rule_cache driver work;
+    let _ := broken_rules driver work;
     out (literal "Build request checks passed.\n")
   )
