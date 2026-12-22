@@ -23,17 +23,15 @@ Syntax, semantics, file formats and APIs can change without notice.
 
 ## Run workspace tasks
 
-Run **`./x boot`** once to build `lr` from the checked-in seed. Run it
-again to refresh the local toolchain. Set `LR` to an absolute path to
-use an existing driver instead.
+Enter **`nix develop`**, then run **`./x boot`** once to build `lr`
+from the checked-in seed. If Nix reports an unknown Git object format
+for a SHA-256 checkout, use `nix develop path:./.x/nix` instead.
+Apple silicon also needs Xcode Command Line Tools.
 
-- [Linux x86-64](docs/checks.md) needs Bash, GNU coreutils and procfs.
-- [Apple silicon](lyren/cli/native_darwin.md#workspace-integration) needs
-  Xcode Command Line Tools and MLIR 17. Put `mlir-translate` on `PATH`
-  or set `MLIR_TRANSLATE` to its path.
-
-Optionally enter [`nix-shell`](shell.nix) before bootstrapping. Use a
-nixpkgs with LLVM 17 on macOS. The Apple SDK still comes from the host.
+Without Nix, follow the prerequisites for [Linux x86-64](docs/checks.md)
+or [Apple silicon](lyren/cli/native_darwin.md#workspace-integration).
+Rerun `./x boot` to refresh the toolchain or set `LR` to an existing
+driver's absolute path.
 
 Run `./x` to list tasks, `./x check --dry-run` to preview the plan,
 or `./x check` to run it. Lyren reads the tasks and their dependencies
