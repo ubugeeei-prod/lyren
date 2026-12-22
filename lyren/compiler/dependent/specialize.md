@@ -82,7 +82,11 @@ and ordered application pairs by their contents. Hash collisions are
 resolved by exact comparison. A complete call used twice gets a local.
 A shared curried prefix keeps its arguments on each distinct call. Children
 precede parents in arena order, which also gives the order of local bindings.
-Long expressions are split every 12 nested calls for C0's parser.
+After counting uses, one walk in that order measures how deeply each inline
+call nests. A single use that reaches 12 nested calls also becomes a local,
+keeping each expression within C0's parser. A local starts a fresh
+expression, so the calls inside it are measured from there. The root always
+prints in place.
 [sharing.lr](../../../tests/dependent/specialize/sharing.lr) needs 15 calls
 and 14 locals for a tree that would otherwise contain 32,767 calls.
 
@@ -185,6 +189,39 @@ the same type family.
 
 The [native replay](../../../tests/compiler/evidence/replay.lr) joins each
 pair with one extra LF, so its limit case reports `E39@736`.
+
+### Placing locals after sharing
+
+[placement.lr](../../../tests/dependent/specialize/placement.lr) first
+reaches a shared fan one call deep, which puts the three arguments of `k`
+12 calls below the top. Measured from the top, each argument needed a
+local, and so did the fan. The fan's local starts a fresh expression, so
+`function` now emits exactly
+[placement_s0.lr](../../../tests/dependent/specialize/placement_s0.lr).
+
+```
+"$work/function" < "$t/placement.lr" > "$work/placement.lr"
+cmp "$t/placement_s0.lr" "$work/placement.lr"
+cat "$work/placement.lr" "$t/placement_check.lr" > "$work/placed.lr"
+cat "$work/placement.lr" "$t/placement_trace.lr" > "$work/traced.lr"
+```
+
+Build both units as above. `placed` checks `6*x + 30` at every byte and at
+`4294967295` and succeeds silently. Its operation `3*a - b + c` exposes an
+exchanged argument. `traced` writes one letter per call and must print
+`fffkfffffffffffk<`, the strict source order with the shared fan run once.
+Both placements produce the same values and calls. With the same drivers
+on Darwin arm64 the sizes are as follows.
+
+| Placement | Locals | S0 bytes | Checked B0 bytes | Checked object bytes |
+| --- | ---: | ---: | ---: | ---: |
+| From the top | 4 | 223 | 1949 | 12096 |
+| After sharing | 1 | 175 | 1889 | 11760 |
+
+Cutting a call only when it reaches the limit needs the fewest locals for
+a tree of single uses. The other fixtures and benchmark cases emit the same
+S0 bytes as before. Only the cuts in `deep.lr` move. Its two locals now
+hold the innermost 24 of its 32 calls.
 
 On Darwin arm64, seven alternating launches per version gave these median
 times and peak RSS readings for the native function stage. Each launch

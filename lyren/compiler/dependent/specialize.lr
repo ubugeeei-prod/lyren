@@ -125,12 +125,10 @@ let residual :=
     leave (b, result)
   )
 
-// A curried prefix can feed several different calls. Count uses only at
-// complete calls, but visit the prefix arguments for every completion.
-// Nested arguments consume multiple C0 parser frames. Give every 12th
-// call a local even with one use, keeping each expression below its limit.
+// A curried prefix can feed several different calls. Count uses of calls
+// passed as arguments, and visit a prefix's arguments for every completion.
 let count_uses :=
-  | (b : bytes, term : u32, complete : bool, depth : u32, cost : u32)
+  | (b : bytes, term : u32, as_arg : bool, cost : u32)
     : u32 -> match get (b, term) with
     | _ when failed b -> 0
     | _ when cost == 2048 -> reject (b, 39, here b)
@@ -139,30 +137,37 @@ let count_uses :=
       cost + 1
     )
     | 42 -> (
-      let mark := match complete with
+      let mark := match as_arg with
         | false -> 0
-        | true -> store32 (b, term + 4, 1 + (depth / 12));
-      let left := count_uses (b, first (b, term), false, depth % 12, cost + 1);
-      count_uses (b, second (b, term), true, (depth % 12) + 1, left)
+        | true  -> store32 (b, term + 4, 1);
+      let left := count_uses (b, first (b, term), false, cost + 1);
+      count_uses (b, second (b, term), true, left)
     )
     | _ -> cost + 1
 
-// Children were interned before parents, so arena order is dependency
-// order. Replace counts >= 2 by local indices biased by two.
+// Children precede parents in the arena. A local numbered from two holds a
+// shared call or a single use nesting 12 calls, which C0 parses safely. The
+// kernel is done, so the byte after a tag holds inline depth, else zero.
 let name_calls :=
-  | (b : bytes, p : u32, end : u32, inputs : u32, locals : u32) : u32 -> match true with
-    | _ when failed b -> 0
-    | _ when 62 < (inputs + locals) -> reject (b, 39, here b)
+  | (b : bytes) (p end locals : u32) : u32 -> match get (b, p) with
     | _ when p == end -> locals
-    | _ -> (
-      let next := match get (b, p) with
-        | 42 when 1 < (at_pos (b, p)) -> (
+    | 42 -> (
+      let head := get (b, (first (b, p)) + 1);
+      let arg := get (b, (second (b, p)) + 1);
+      let nested := match arg < head with
+        | true  -> head
+        | false -> arg + 1;
+      match 1 < ((at_pos (b, p)) + (nested / 12)) with
+        | true  -> (
           let index := store32 (b, p + 4, locals + 2);
-          locals + 1
+          name_calls b (p + 20) end (locals + 1)
         )
-        | _ -> locals;
-      name_calls (b, p + 20, end, inputs, next)
+        | false -> (
+          let inline := put (b, p + 1, nested);
+          name_calls b (p + 20) end locals
+        )
     )
+    | _ -> name_calls b (p + 20) end locals
 
 let output_type :=
   | 5 -> print_text "u32"
@@ -224,20 +229,17 @@ let output_call :=
   )
 
 let output_locals :=
-  | (b : bytes) (p end : u32) : u32 -> match p == end with
-    | true  -> 0
-    | false -> (
-      let _ := match get (b, p) with
-        | 42 when 1 < (at_pos (b, p)) -> (
-          let _ := print_text "    let ";
-          let _ := output_local (at_pos (b, p));
-          let _ := print_text " := ";
-          let _ := output_call b p;
-          print_text ";\n"
-        )
-        | _ -> 0;
+  | (b : bytes) (p end : u32) : u32 -> match get (b, p) with
+    | _ when p == end -> 0
+    | 42 when 1 < (at_pos (b, p)) -> (
+      let _ := print_text "    let ";
+      let _ := output_local (at_pos (b, p));
+      let _ := print_text " := ";
+      let _ := output_call b p;
+      let _ := print_text ";\n";
       output_locals b (p + 20) end
     )
+    | _ -> output_locals b (p + 20) end
 
 let output_root :=
   | (b : bytes) (library : bool) (params result body start locals : u32) -> (
@@ -267,11 +269,12 @@ let lower_root :=
      inputs : u32, result : u32) : u32 -> (
     let start := load32 (b, 20);
     let body := residual (b, alloc 2048, params, value);
-    let cost := count_uses (b, body, true, 0, 0);
-    let locals := name_calls (b, start, load32 (b, 20), inputs, 0);
-    match failed b with
-      | true -> 0
-      | false -> output_root b library params result body start locals
+    let cost := count_uses (b, body, false, 0);
+    let locals := name_calls b start (load32 (b, 20)) 0;
+    match true with
+      | _ when failed b -> 0
+      | _ when 62 < (inputs + locals) -> reject (b, 39, here b)
+      | _ -> output_root b library params result body start locals
   )
 
 let specialize_root :=
