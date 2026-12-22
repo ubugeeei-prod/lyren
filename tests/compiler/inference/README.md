@@ -164,6 +164,8 @@ a rejection.
 | [group_effects](cases/group_effects.lr) | inference_guard | A fallback that logs after a pure guarded clause needs the group's effects joined, which this checker lacks: unsupported. |
 | [group_apart](cases/group_apart.lr) | inference_guard | A bool clause between the u8 clauses leaves them one group, completed by the last. |
 | [group_call](cases/group_call.lr) | inference_guard | Runs: the checker accepts `pick 5`, and the evaluator, which runs no function of several clauses yet, stops at the call. |
+| [long_group](cases/long_group.lr) | inference_guard | The candidate limit counts clauses: one group of 32, 31 of them guarded, checks. |
+| [longer_group](cases/longer_group.lr) | inference_guard | A 33rd clause ends the check with `limit candidates`, although the clauses form one group. |
 | [hole_render](cases/hole_render.lr) | holes | Chapter 14 infers a hole's expression like any other, and 1 checks, but how a hole renders is not in this fragment: unsupported, never accepted. |
 | [hole_scope](cases/hole_scope.lr) | holes | An unknown name in a hole is a scope error. |
 | [hole_later](cases/hole_later.lr) | holes | Every hole is checked, so the second one's unknown name rejects the literal. |
@@ -248,5 +250,5 @@ printf C | cat - image | ./checker
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite in 11 to 16 s
-of wall time, including eight compilations, 82 programs and four runs.
+of wall time, including eight compilations, 84 programs and four runs.
 Building the dependent checker's unit takes the largest share.

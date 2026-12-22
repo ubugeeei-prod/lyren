@@ -216,21 +216,21 @@ whole subject. Any arm may have a guard.
   the nominal type: `retry_count 256` fails at `u8` without trying the
   unit clause. A nominal identity belongs to its declaration: an alias
   keeps it, and a second `new` with the same clauses is another type.
-- **Overload sets.** A function of several clauses is a set of
-  candidates, one per clause, each checked as a function of its own. In
-  this fragment each candidate takes one input, and no two inputs share a
-  head: a clause whose input has an earlier one's head could never be
-  selected, so it is a coverage error, also when an alias names the same
-  nominal or scalar type. An application selects by its argument. A
-  numeral takes the one candidate whose input is a number and checks
-  there, so `widen (u8 256)` fails at the numeral. Any other argument is
-  synthesized once and takes the candidate whose input has its head, and
-  the call adds that candidate's effects. A numeral that two candidates
-  take is ambiguous, even 256 or `(256)` between `u8` and `u32`, and so
-  is an argument whose type is still unknown or that is itself a set:
-  neither range nor a result annotation chooses. A set has no type of its
-  own, so a value that names
-  one without applying it is ambiguous, unless a function type is
+- **Overload sets.** A function of clauses with several input heads is a
+  set of candidates, one per head, each checked as a function of its own.
+  In this fragment each candidate takes one input. A clause whose input
+  has the head of an earlier unguarded clause could never be selected, so
+  it is a coverage error, also when an alias names the same nominal or
+  scalar type; guarded clauses form groups, below. An application
+  selects by its argument. A numeral takes the one candidate whose input
+  is a number and checks there, so `widen (u8 256)` fails at the
+  numeral. Any other argument is synthesized once and takes the
+  candidate whose input has its head, and the call adds that candidate's
+  effects. A numeral that two candidates take is ambiguous, even 256 or
+  `(256)` between `u8` and `u32`, and so is an argument whose type is
+  still unknown or that is itself a set: neither range nor a result
+  annotation chooses. A set has no type of its own, so a value that
+  names one without applying it is ambiguous, unless a function type is
   expected of it, as the written type of the value, a function input or
   a function result annotation is. That type supplies the input that
   splits the set: its domain chooses the candidate whose input has the
@@ -345,7 +345,7 @@ or an exhausted limit is never a rejection.
 | `resolutions` | 256 `default` calls in a unit |
 | `references` | 8,192 references between declarations, in the group filter |
 | `calls` | 512 size-change graphs and 65,536 steps of their closure per group, in the group filter |
-| `candidates` | 32 candidates of an overload set or constructors of a nominal type |
+| `candidates` | 32 clauses of a function, an overload set or a nominal type's constructors |
 
 A clause compares its input's head with every earlier candidate, and
 each selection scans the candidates, uncounted by `steps`. Without this
