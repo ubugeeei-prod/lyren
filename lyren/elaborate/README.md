@@ -41,7 +41,7 @@ files.
 Append [main.lr](main.lr) for the filter. Drop indentation and
 whole-line comments with [bind_input.lr](../build/native/bind_input.lr)
 before compiling, as the workspace builder does. Trimmed, the filter
-takes 81,886 of C0's 81,919 input bytes and the parse filter 45,701.
+takes 81,848 of C0's 81,919 input bytes and the parse filter 45,701.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -83,6 +83,7 @@ used that way.
 | `let handle := new u32` | A nominal type. `handle 1` constructs one. |
 | `let retry_count := new u8 with \| () -> 3 \| (n : u8) -> n` | A nominal type built only by its constructor clauses. |
 | `let alias := retry_count` | The same nominal type and constructors. |
+| `let word := u32` | A transparent alias: the scalar type itself, and `word 3` is `u32 3`. |
 | `let f := \| (x : t) : r -> body` | One clause with typed inputs. |
 | `let describe := \| (m : meters) -> 1 \| (s : seconds) -> true` | An overload set: clauses of one input each, selected by the head of that input. |
 | `let v : t := e` | A value. Top-level initialization has no effect. |
@@ -170,9 +171,9 @@ parenthesized expression, a sequence `(a; b)`, a clause value such as
   this fragment each candidate takes one input, and no two inputs share a
   head: a clause whose input has an earlier one's head could never be
   selected, so it is a coverage error, also when an alias names the same
-  nominal type. An application selects by its argument. A numeral takes
-  the one candidate whose input is a number and checks there, so
-  `widen (u8 256)` fails at the numeral. Any other argument is
+  nominal or scalar type. An application selects by its argument. A
+  numeral takes the one candidate whose input is a number and checks
+  there, so `widen (u8 256)` fails at the numeral. Any other argument is
   synthesized once and takes the candidate whose input has its head, and
   the call adds that candidate's effects. A numeral that two candidates
   take is ambiguous, even 256 between `u8` and `u32`, and so is an
