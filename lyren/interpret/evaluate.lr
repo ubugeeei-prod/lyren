@@ -23,23 +23,75 @@ let evaluate_node :=
     | 26 -> evaluate_select b v node
     | _  -> lacking v lacking_expression (node_start b node)
 
-// Only the postfix await of a future is a selection here. It runs the
-// retained computation in a frame of its own, which sees the unit's
-// declarations but no local of the place that made the future.
+// The selections here are the postfix await of a future and the
+// prelude's cell.set.
 let evaluate_select :=
   | (b v : bytes) (node : u32) : u32 -> (
     let atom := first_child b node;
     let at := node_start b node;
-    let awaited := (word_code b (next_sibling b atom)) == word_await;
-    let future := match awaited with
-      | true  -> evaluate b v atom take_consume
-      | false -> 0;
-    let retained := (value_kind v future) == value_future;
-    let running := (load_word v 40) - 1;
+    let member := word_code b (next_sibling b atom);
     match true with
-      | _ when opposite awaited -> lacking v lacking_expression at
-      | _ when opposite retained -> lacking v lacking_call at
-      | _ -> enter_frame b v running (run_binding_count v) (value_first v future)
+      | _ when member == word_await -> await_value b v atom at
+      | _ when member == word_set -> cell_member b v atom at
+      | _ -> lacking v lacking_expression at
+  )
+
+// Awaiting runs the retained computation in a frame of its own, which
+// sees the unit's declarations but no local of the place that made the
+// future.
+let await_value :=
+  | (b v : bytes) (atom at : u32) : u32 -> (
+    let future := evaluate b v atom take_consume;
+    let running := (load_word v 40) - 1;
+    match (value_kind v future) == value_future with
+      | false -> lacking v lacking_call at
+      | true  -> enter_frame b v running (run_binding_count v) (value_first v future)
+  )
+
+// The prelude's cell.set, unless a local or a declaration takes the name
+// cell.
+let cell_member :=
+  | (b v : bytes) (atom at : u32) : u32 -> (
+    let shadowed := 0 < (lookup_binding b v atom (run_binding_count v));
+    let prelude := match true with
+      | _ when opposite ((word_code b atom) == word_cell) -> false
+      | _ when shadowed -> false
+      | _ -> (lookup_declaration b v atom) == 0;
+    match prelude with
+      | true  -> plain_value v value_prelude word_set at
+      | false -> lacking v lacking_expression at
+  )
+
+// cell.set lends the cell and replaces its contents in place, which drops
+// the old contents in the running call. A cell made for the write alone
+// is dropped after it.
+let write_cell :=
+  | (b v : bytes) (argument at : u32) : u32 -> (
+    let contents := next_sibling b argument;
+    let pair := match contents with
+      | 0 -> false
+      | _ -> (next_sibling b contents) == 0;
+    let made := (argument_state b v argument take_loan) == held_owner;
+    let target := match pair with
+      | true  -> evaluate b v argument take_loan
+      | false -> 0;
+    let replacement := match pair with
+      | true  -> evaluate b v contents take_consume
+      | false -> 0;
+    let writable := match pair with
+      | true  -> (value_kind v target) == value_cell
+      | false -> false;
+    match writable with
+      | false -> lacking v lacking_call at
+      | true  -> (
+        let previous := value_first v target;
+        let _ := store_word v (target + 4) replacement;
+        let _ := drop_value v previous at;
+        let _ := match made with
+          | true  -> drop_value v target at
+          | false -> 0;
+        plain_value v value_unit 0 at
+      )
   )
 
 // A scan of the declarations takes one step per entry.
@@ -130,6 +182,7 @@ let prelude_run_value :=
       | 18 -> plain_value v value_prelude word_u8 at
       | 15 -> plain_value v value_prelude word_fail at
       | 20 -> plain_value v value_prelude word_future at
+      | 22 -> plain_value v value_prelude word_cell at
       | _  -> lacking v lacking_expression at
   )
 
@@ -314,10 +367,10 @@ let call_closure :=
     call_clause b v running (first_child b clauses) argument at
   )
 
-// The prelude's some wraps its argument. log records its string as an
-// event and gives unit. The scalar constructors u32 and u8 give their
-// numeral, which the checker held to the type. A run stops at fail with
-// an unsupported outcome.
+// The prelude's some wraps its argument and cell makes a cell that owns
+// it. log records its string as an event and gives unit. The scalar
+// constructors u32 and u8 give their numeral, which the checker held to
+// the type. A run stops at fail with an unsupported outcome.
 let call_prelude :=
   | (b v : bytes) (word argument at : u32) : u32 -> (
     let single := match argument with
@@ -329,6 +382,7 @@ let call_prelude :=
     match true with
       | _ when opposite single -> lacking v lacking_call at
       | _ when word == word_some -> plain_value v value_some value at
+      | _ when word == word_cell -> plain_value v value_cell value at
       | _ when word == word_fail -> lacking v lacking_failure at
       | _ when word == word_log -> (
         let _ := observe v event_log value 0 at;
@@ -433,9 +487,11 @@ let evaluate_apply :=
     let at := node_start b node;
     let callee := evaluate b v head take_loan;
     let retains := (value_first v callee) == word_future;
+    let writes := (value_first v callee) == word_set;
     match value_kind v callee with
       | 8  -> call_function b v (value_first v callee) argument at
       | 9 when retains -> plain_value v value_future argument at
+      | 9 when writes -> write_cell b v argument at
       | 9  -> call_prelude b v (value_first v callee) argument at
       | 10 -> construct b v (value_first v callee) argument at
       | 11 -> call_closure b v (value_first v callee) argument at

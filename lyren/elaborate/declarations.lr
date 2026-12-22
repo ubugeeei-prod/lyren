@@ -65,6 +65,7 @@ let type_application :=
         | 8  -> new_type e type_option (type_of_tree b e argument) 0 0 at
         | 9  -> new_type e type_ref (type_of_tree b e argument) 0 0 at
         | 10 -> new_type e type_mut (type_of_tree b e argument) 0 0 at
+        | 22 -> new_type e type_cell (type_of_tree b e argument) 0 0 at
         | _  -> unsupported e missing_type_form at
   )
 
@@ -271,13 +272,34 @@ let check_function :=
       | _ -> unsupported e missing_clause_set (node_start b clause)
   )
 
-// Top-level initialization runs no effect.
+// Whether a value of this type holds a cell, directly, in an option or as
+// a nominal representation.
+let holds_cell :=
+  | (e : bytes) (ty : u32) : bool -> match descend e 0 with
+    | false -> false
+    | true  -> (
+      let r := resolve e ty;
+      let kind := type_kind e r;
+      let held := match true with
+        | _ when kind == type_cell -> true
+        | _ when kind == type_option -> holds_cell e (type_first e r)
+        | _ when kind == type_nominal -> holds_cell e (type_second e r)
+        | _ -> false;
+      let _ := ascend e 0;
+      held
+    )
+
+// Top-level initialization runs no effect. Every thread shares a
+// top-level value, so one that holds a cell would need sync, which this
+// checker does not model.
 let check_value :=
   | (b e : bytes) (value : u32) : u32 -> (
     let ty := synth b e value use_consume;
-    match body_effects e with
-      | 0 -> ty
-      | _ -> reject_rule e rule_effect (node_start b value)
+    let at := node_start b value;
+    match true with
+      | _ when 0 < (body_effects e) -> reject_rule e rule_effect at
+      | _ when holds_cell e ty -> unsupported e missing_sync at
+      | _ -> ty
   )
 
 let nominal_value :=

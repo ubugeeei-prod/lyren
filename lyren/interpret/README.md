@@ -24,7 +24,7 @@ these files in this order with one LF between files.
 6. [observe.lr](observe.lr) reports a run in one line.
 
 Append [main.lr](main.lr) for the filter. Request `R` runs the unit in
-the image that follows it. Trimmed, the filter takes 40,560 bytes.
+the image that follows it. Trimmed, the filter takes 42,333 bytes.
 
 ```text
 $ printf I | cat - lyren/.x/tests/guards/fallback.lr | parse > fallback.image
@@ -53,6 +53,10 @@ frame ends, in reverse order of acquisition, and a view never does.
 - `future e` keeps `e` unevaluated. `.await` runs it in a frame of its
   own, which sees the unit's declarations but no local of the place that
   made the future, and gives its value.
+- A cell moves like a resource and dropping it drops its contents.
+  `cell.set` lends the cell, replaces the contents in place, so every
+  loan sees the write, and drops the old contents in the running call. A
+  cell made for the write alone is dropped after it.
 - A match evaluates its subject once and a hidden binding owns it. An
   arm's binder is a view of the payload, or of the whole subject for a
   lone name.
