@@ -12,8 +12,9 @@ An invalid Lyren program remains editable.
 
 Type `\` and select a math completion to replace the mnemonic at the
 cursor. For example, `\neg` inserts ¬, `\forall` inserts ∀ and `\lambda`
-inserts λ. The server offers 29 symbols without running the checker.
-This input aid does not change which tokens the compiler accepts.
+inserts λ. The server offers 29 symbols without running the checker, or
+14 in a [next-dialect session](#next-dialect-sources). This input aid
+does not change which tokens the compiler accepts.
 
 The server lints each snapshot with the built-in linter. It checks a file
 named `.config.lr` as a manifest. Ordinary source uses the
@@ -136,6 +137,12 @@ A limit publishes that error alone, since a failed parse has no tree. A
 snapshot shows at most 200 syntax errors. Hover, definition, references,
 highlights and inlay hints answer `null` for a next-dialect source,
 whose facts the editor does not read yet.
+
+Math completion in a next-dialect session offers the 14 symbols that its
+lexer reads: the eight token aliases of
+[source profile 1](../.x/spec/03-syntax.md), such as `\to` for →, and
+the six Greek letters, which start names. The other 15, such as `\ne`
+for ≠, need an operator introduction and would be invalid tokens there.
 
 Formatting a next-dialect source runs the same filter as
 `lr fmt --next`. A complete tree gets its [layout](../syntax/README.md#layout)
