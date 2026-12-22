@@ -38,19 +38,20 @@ compiles [pairs.lr](pairs.lr) after the
 `type`, `x` and `y` to the program, for example `i8 -7 3`, and requires
 the row's `expect` text, here `[-3, 2, -2, -1]`. The program elaborates
 each operand with `literal_word`, so `-128` fits `i8` and `128` prints
-`out_of_range` instead of wrapping. It prints each result as a signed
-decimal, or `zero_divisor` for a failed operation.
+`out_of_range` instead of wrapping. It checks the divisor once and
+prints `zero_divisor`, or each result as a signed decimal.
 
 ## Exhaustive formats
 
-One run checks one format. For every pair of words it compares div,
-mod, quot and rem with an oracle that never divides: it starts from
-`q = 0` and `r = x` and moves `r` by whole divisors into the interval
-each definition requires, keeping `x = q * y + r` in biased integers.
-Every zero divisor is checked separately and must fail all four
-operations. The first disagreement prints the format, the operands,
-the operation and the expected word, then traps. Width 8 takes about
-half of a native program's fuel, so each format gets its own run.
+One run checks one format. For every pair of words it checks the
+divisor, then compares div, mod, quot and rem with an oracle that never
+divides: it starts from `q = 0` and `r = x` and moves `r` by whole
+divisors into the interval each definition requires, keeping
+`x = q * y + r` in biased integers. The check runs for every pair, so
+each zero divisor is refused on its own and every other word yields
+evidence. The first disagreement prints the format, the operands, the
+operation and the expected word, then traps. Width 8 takes about half
+of a native program's fuel, so each format gets its own run.
 
 The fold pass stops at calls, so it never reaches the library's
 arithmetic, and the folded images of both library programs are
@@ -61,7 +62,7 @@ pass that changes a result.
 
 * `slash`, `percent`, `zero`, `transparent`, `unknown` and `pure` need a
   next-dialect checker that resolves integer types and infers effects.
-* `caught`, `guard`, `stale`, `order` and `over` need nonzero evidence
-  and an effect handler. The library returns `zero_divisor` as data, so
-  a caller handles it with an ordinary match.
+* `caught`, `guard`, `stale`, `order` and `over` have no programs yet.
+  The library's check returns `zero_divisor` as data, so a caller
+  handles it with an ordinary match instead of an effect handler.
 * `fraction` and `ieee` need rational and binary64 arithmetic.

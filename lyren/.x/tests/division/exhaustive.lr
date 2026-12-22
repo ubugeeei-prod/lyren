@@ -58,17 +58,17 @@ let oracle_low :=
 // dividend's. Returns the words of (div, mod, quot, rem).
 let oracle_pairs :=
   | (signed : bool) (count x y : u32) : (u32, u32, u32, u32) -> (
-    let dividend := oracle_decode signed count x;
-    let divisor := oracle_decode signed count y;
-    let positive := bias < divisor;
+    let x_value := oracle_decode signed count x;
+    let y_value := oracle_decode signed count y;
+    let positive := bias < y_value;
     let step := match positive with
-      | true  -> divisor - bias
-      | false -> bias - divisor;
+      | true  -> y_value - bias
+      | false -> bias - y_value;
     let floor_low := oracle_low positive step;
-    let (floor_q, floor_r) := oracle_settle bias dividend step floor_low positive;
-    let x_nonnegative := bias < (dividend + 1);
+    let (floor_q, floor_r) := oracle_settle bias x_value step floor_low positive;
+    let x_nonnegative := bias < (x_value + 1);
     let trunc_low := oracle_low x_nonnegative step;
-    let (trunc_q, trunc_r) := oracle_settle bias dividend step trunc_low positive;
+    let (trunc_q, trunc_r) := oracle_settle bias x_value step trunc_low positive;
     let div_word := oracle_encode count floor_q;
     let mod_word := oracle_encode count floor_r;
     (div_word, mod_word, oracle_encode count trunc_q, oracle_encode count trunc_r)
@@ -94,7 +94,8 @@ let operation_name :=
   | 0 -> bytes "div"
   | 1 -> bytes "mod"
   | 2 -> bytes "quot"
-  | _ -> bytes "rem"
+  | 3 -> bytes "rem"
+  | _ -> bytes "check_divisor"
 
 // The width whose top bit weighs top.
 let format_width :=
@@ -134,53 +135,49 @@ let wrong_word :=
     write 256
   )
 
-let missing_failure :=
-  | (format : integer) (x operation : u32) : u32 -> (
-    let _ := mismatch format x 0 operation;
-    let _ := print_text (bytes " should fail with zero_divisor") 0;
+let wrong_check :=
+  | (format : integer) (x y : u32) : u32 -> (
+    let _ := mismatch format x y 4;
+    let _ := print_text (bytes " should refuse exactly the zero word") 0;
     write 256
   )
 
-let disagrees :=
-  | (outcome : division) (expected : u32) : bool -> match outcome with
-    | divided word -> match word == expected with
-      | true  -> false
-      | false -> true
-    | zero_divisor -> true
+let differs :=
+  | (word expected : u32) : bool -> match word == expected with
+    | true  -> false
+    | false -> true
 
-let divides :=
-  | (outcome : division) : bool -> match outcome with
-    | divided _    -> true
-    | zero_divisor -> false
-
-// Every operation must report the zero divisor, whatever the dividend.
-let check_zero :=
-  | (format : integer) (x : u32) : u32 -> match true with
-    | _ when divides (div format x 0)  -> missing_failure format x 0
-    | _ when divides (mod format x 0)  -> missing_failure format x 1
-    | _ when divides (quot format x 0) -> missing_failure format x 2
-    | _ when divides (rem format x 0)  -> missing_failure format x 3
-    | _                                -> 0
-
-let check_pair :=
-  | (format : integer) (signed : bool) (count x y : u32) : u32 -> (
+// With evidence, all four operations are total and must agree with the
+// oracle.
+let check_words :=
+  | (format : integer) (signed : bool) (count x y : u32) (evidence : divisor) : u32 -> (
     let (d, m, q, r) := oracle_pairs signed count x y;
     match true with
-      | _ when disagrees (div format x y) d  -> wrong_word format x y 0 d
-      | _ when disagrees (mod format x y) m  -> wrong_word format x y 1 m
-      | _ when disagrees (quot format x y) q -> wrong_word format x y 2 q
-      | _ when disagrees (rem format x y) r  -> wrong_word format x y 3 r
-      | _                                    -> 0
+      | _ when differs (div format x evidence) d  -> wrong_word format x y 0 d
+      | _ when differs (mod format x evidence) m  -> wrong_word format x y 1 m
+      | _ when differs (quot format x evidence) q -> wrong_word format x y 2 q
+      | _ when differs (rem format x evidence) r  -> wrong_word format x y 3 r
+      | _                                         -> 0
   )
+
+// Every pair checks its divisor once, so each zero divisor is refused on
+// its own, whatever the dividend. Any other word yields evidence.
+let check_pair :=
+  | (format : integer) (signed : bool) (count x y : u32) : u32 ->
+    match check_divisor y with
+      | zero_divisor -> match y with
+        | 0 -> 0
+        | _ -> wrong_check format x y
+      | nonzero evidence -> match y with
+        | 0 -> wrong_check format x y
+        | _ -> check_words format signed count x y evidence
 
 // Visit x from 0 to count - 1 for one divisor word y.
 let check_row :=
   | (format : integer) (signed : bool) (count x y : u32) : u32 -> match x == count with
     | true  -> 0
     | false -> (
-      let _ := match y with
-        | 0 -> check_zero format x
-        | _ -> check_pair format signed count x y;
+      let _ := check_pair format signed count x y;
       check_row format signed count (x + 1) y
     )
 
