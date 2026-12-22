@@ -229,11 +229,15 @@ any other scalar outside these sets is one error token.
 
 Infix operators bind, from the loosest: the path former `=`, `|>`, `||`,
 `&&`, the comparisons, `|`, `^`, `&`, the shifts `<<` and `>>`, `+` and
-`-`, then `*`, `/` and `%`. So `(widen xs[0] << 8) | widen xs[1]` from
-`frame_length` reads as written, and `a < < b` with a space stays two
-comparisons, a chain whose middle operand is missing. The rest associate
-left,
-except that a path is non-associative and comparisons
+`-`, then `*`, `/` and `%`, and tightest `**`. So
+`(widen xs[0] << 8) | widen xs[1]` from `frame_length` reads as written,
+and `a < < b` with a space stays two comparisons, a chain whose middle
+operand is missing. Exponentiation associates right, so `a ** b ** c`,
+rule R232, reads `(** a (** b c))`. A prefix still applies to the
+operand right after it, so `-x ** 2` reads `(** (- x) 2)`; the
+specification does not yet rank `**` against a prefix. The rest
+associate left, except that
+a path is non-associative and comparisons
 [chain](../.x/spec/02-language.md#operators-and-extension-scopes):
 `true = true = true` keeps its second `=` as an error, while
 `0 < mark 3 < mark 5`, rule R229, reads `(chain 0 (< (app mark 3)) (<
@@ -412,12 +416,12 @@ eight-byte header, and returns whether the literal has contents there.
 
 ## Not yet
 
-Declared precedence graphs, `**` and exponents in numbers are missing.
-The tree keeps a string with holes, lines or the raw prefix as one leaf.
-It does not parse the expressions in holes. No consumer reads literal
-contents yet: the next-dialect checker reports a raw literal and a hole
-unsupported, and the reference evaluator logs a string's source bytes.
-Names use
+Declared precedence graphs, spreads and ranges with `..` and exponents
+in numbers are missing. The tree keeps a string with holes, lines or the
+raw prefix as one leaf. It does not parse the expressions in holes. No
+consumer reads literal contents yet: the next-dialect checker reports a
+raw literal and a hole unsupported, and the reference evaluator logs a
+string's source bytes. Names use
 the ranges above, not the full Unicode identifier properties, and are
 not normalized to NFC. The layout knows no grapheme rule beyond the
 combining marks, counts one column for a wide character and does not
