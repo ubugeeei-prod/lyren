@@ -1,0 +1,142 @@
+// lint: width=88
+// The page script only moves bytes and text. It never assigns markup, so
+// program output and diagnostics stay text whatever bytes they contain.
+let script_state :=
+  | (_ : u32) -> (
+    let _ := markup "<script type=\"module\">\n";
+    let _ := markup "const ui = id => document.getElementById(id)\n";
+    let _ := markup "const decoded = id => {\n";
+    let _ := markup "  const text = atob(ui(id).textContent)\n";
+    let _ := markup "  return Uint8Array.from(text, c => c.charCodeAt(0))\n";
+    let _ := markup "}\n";
+    let _ := markup "const encoder = new TextEncoder()\n";
+    let _ := markup "const decoder = new TextDecoder()\n";
+    let _ := markup "const names = ['compiler', 'checker', 'backend', 'locate']\n";
+    let _ := markup "const code = ui('worker').textContent\n";
+    let _ := markup "const blob = new Blob([code], {type: 'text/javascript'})\n";
+    let _ := markup "const url = URL.createObjectURL(blob)\n";
+    let _ := markup "let modules = null\n";
+    let _ := markup "let worker = null\n";
+    markup "let timer = 0\n\n"
+  )
+
+let script_controls :=
+  | (_ : u32) -> (
+    let _ := markup "function report(text) {\n";
+    let _ := markup "  ui('status').textContent = text\n}\n\n";
+    let _ := markup "function busy(running) {\n";
+    let _ := markup "  ui('check').disabled = running\n";
+    let _ := markup "  ui('run').disabled = running\n";
+    let _ := markup "  ui('stop').disabled = !running\n}\n\n";
+    let _ := markup "function halt(text) {\n";
+    let _ := markup "  clearTimeout(timer)\n";
+    let _ := markup "  worker?.terminate()\n";
+    let _ := markup "  worker = null\n";
+    let _ := markup "  busy(false)\n";
+    markup "  report(text)\n}\n\n"
+  )
+
+// Offer the location only until the program changes, since the offsets
+// refer to the text that was compiled.
+let script_rejection :=
+  | (_ : u32) -> (
+    let _ := markup "function rejected(where) {\n";
+    let _ := markup "  ui('goto').hidden = false\n";
+    let _ := markup "  ui('goto').onclick = () => {\n";
+    let _ := markup "    ui('source').focus()\n";
+    let _ := markup "    ui('source').setSelectionRange(where.start, where.end)\n";
+    let _ := markup "  }\n";
+    let _ := markup "  const place = `line ${where.line}, column ${where.column}`\n";
+    markup "  return `C0 rejected the program with ${where.code} at ${place}.`\n}\n\n"
+  )
+
+let script_describe :=
+  | (_ : u32) -> (
+    let _ := markup "function describe(data) {\n";
+    let _ := markup "  if (data.kind === 'checked') {\n";
+    let _ := markup "    return 'C0 accepted the program.'\n";
+    let _ := markup "  }\n";
+    let _ := markup "  if (data.kind === 'rejected') return rejected(data.where)\n";
+    let _ := markup "  if (data.kind === 'failed') {\n";
+    let _ := markup "    const stage = `The ${data.stage} stopped`\n";
+    let _ := markup "    return `${stage} without a diagnostic: ${data.error}`\n";
+    let _ := markup "  }\n";
+    let _ := markup "  ui('output').textContent = decoder.decode(data.output)\n";
+    let _ := markup "  const written = `${data.output.length} bytes`\n";
+    let _ := markup "  if (data.error === null) {\n";
+    let _ := markup "    return `The program finished after writing ${written}.`\n";
+    let _ := markup "  }\n";
+    let _ := markup "  if (data.error === 'limit') {\n";
+    let _ := markup "    return `Stopped at the output limit of ${written}.`\n";
+    let _ := markup "  }\n";
+    let _ := markup "  const trap = `The program trapped after writing ${written}`\n";
+    markup "  return `${trap}: ${data.error}`\n}\n\n"
+  )
+
+// A result from a worker that was already stopped is ignored.
+let script_start :=
+  | (_ : u32) -> (
+    let _ := markup "function start(action) {\n";
+    let _ := markup "  ui('goto').hidden = true\n";
+    let _ := markup "  ui('output').textContent = ''\n";
+    let _ := markup "  let current\n";
+    let _ := markup "  try {\n";
+    let _ := markup "    current = new Worker(url)\n";
+    let _ := markup "  } catch (error) {\n";
+    let _ := markup "    report(`This browser cannot start a worker: ${error}`)\n";
+    let _ := markup "    return\n";
+    let _ := markup "  }\n";
+    let _ := markup "  worker = current\n";
+    let _ := markup "  current.onmessage = event => {\n";
+    let _ := markup "    if (worker === current) halt(describe(event.data))\n";
+    let _ := markup "  }\n";
+    let _ := markup "  current.onerror = event => {\n";
+    let _ := markup "    const text = `The worker failed: ${event.message}`\n";
+    let _ := markup "    if (worker === current) halt(text)\n";
+    let _ := markup "  }\n";
+    let _ := markup "  busy(true)\n";
+    let _ := markup "  const running = 'Compiling and running.'\n";
+    let _ := markup "  report(action === 'check' ? 'Checking.' : running)\n";
+    let seconds := time_limit / 1000;
+    let _ := markup "  const stopped = 'Stopped after ";
+    let _ := decimal seconds;
+    let _ := markup " seconds.'\n";
+    let _ := markup "  timer = setTimeout(() => halt(stopped), ";
+    let _ := decimal time_limit;
+    let _ := markup ")\n";
+    let _ := markup "  const source = encoder.encode(ui('source').value)\n";
+    let _ := markup "  const input = encoder.encode(ui('stdin').value)\n";
+    markup "  current.postMessage({modules, action, source, input})\n}\n\n"
+  )
+
+// The controls stay disabled until every module compiles.
+let script_ready :=
+  | (_ : u32) -> (
+    let _ := markup "ui('check').addEventListener('click', () => start('check'))\n";
+    let _ := markup "ui('run').addEventListener('click', () => start('run'))\n";
+    let _ := markup "ui('stop').addEventListener('click', () => halt('Stopped.'))\n";
+    let _ := markup "ui('source').addEventListener('input', () => {\n";
+    let _ := markup "  ui('goto').hidden = true\n";
+    let _ := markup "})\n";
+    let _ := markup "try {\n";
+    let _ := markup "  const loading = names.map(name =>\n";
+    let _ := markup "    WebAssembly.compile(decoded(`wasm-${name}`)))\n";
+    let _ := markup "  const compiled = await Promise.all(loading)\n";
+    let _ := markup "  modules = Object.fromEntries(\n";
+    let _ := markup "    names.map((name, i) => [name, compiled[i]]))\n";
+    let _ := markup "  busy(false)\n";
+    let _ := markup "  report('Ready.')\n";
+    let _ := markup "} catch (error) {\n";
+    let _ := markup "  report(`This browser cannot load the playground: ${error}`)\n";
+    markup "}\n</script>\n"
+  )
+
+let page_script :=
+  | (_ : u32) -> (
+    let _ := script_state 0;
+    let _ := script_controls 0;
+    let _ := script_rejection 0;
+    let _ := script_describe 0;
+    let _ := script_start 0;
+    script_ready 0
+  )

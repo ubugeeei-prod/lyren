@@ -1,0 +1,89 @@
+// lint: width=88
+// Build the page from this checkout with the suite's C0, its native
+// lowerer and the shared wasm1 emitter. The compiler module is the
+// checked-in C0 image itself, so the page runs exactly that compiler.
+let playground_file :=
+  | (leaf : bytes) -> append_bytes ("lyren/tooling/playground/", leaf)
+
+let scratch_file :=
+  | (dir leaf : bytes) -> append_bytes (dir, leaf)
+
+let c0_image :=
+  | (dir unit name : bytes) -> (
+    let image := scratch_file dir (append_bytes (name, ".b0"));
+    let _ := run (dir, scratch_file dir "c3", unit, image, false, 0);
+    image
+  )
+
+// Two emissions of the same image must agree byte for byte.
+let wasm_module :=
+  | (dir image name : bytes) -> (
+    let emitter := scratch_file dir "wasm/wasm1";
+    let first := scratch_file dir (append_bytes (name, ".wasm"));
+    let again := scratch_file dir (append_bytes (name, "-again.wasm"));
+    let _ := run (dir, emitter, image, first, false, 0);
+    let _ := run (dir, emitter, image, again, false, 0);
+    let _ := identical (first, again);
+    first
+  )
+
+let checker_unit :=
+  | (dir buf : bytes) -> (
+    let unit := scratch_file dir "playground-checker.lr";
+    let entry := "lyren/compiler/check_entry.lr";
+    let _ := join (buf, unit, core_path dir, "", entry);
+    unit
+  )
+
+let backend_unit :=
+  | (dir buf : bytes) -> (
+    let unit := scratch_file dir "playground-backend.lr";
+    let lower := "lyren/compiler/backends/wasm/lower.lr";
+    let _ := join (buf, unit, lower, "", "lyren/compiler/backends/wasm/wasm1.lr");
+    unit
+  )
+
+let locator_unit :=
+  | (dir buf : bytes) -> (
+    let unit := scratch_file dir "playground-locate.lr";
+    let utf8 := "lyren/std/utf8.lr";
+    let library := "lyren/std/doc/buffer.lr";
+    let _ := join (buf, unit, utf8, library, playground_file "locate.lr");
+    unit
+  )
+
+// The order matches the README. Each join adds one LF between files.
+let generator_unit :=
+  | (dir buf : bytes) -> (
+    let documents := scratch_file dir "playground-documents.lr";
+    let document := "lyren/std/doc/document.lr";
+    let checks := "lyren/std/doc/check.lr";
+    let _ := join (buf, documents, "lyren/std/utf8.lr", document, checks);
+    let library := scratch_file dir "playground-library.lr";
+    let html := "lyren/std/doc/html.lr";
+    let _ := join (buf, library, documents, html, "lyren/tooling/book/module.lr");
+    let reader := scratch_file dir "playground-reader.lr";
+    let inputs := playground_file "inputs.lr";
+    let _ := join (buf, reader, library, inputs, playground_file "limits.lr");
+    let scripts := scratch_file dir "playground-scripts.lr";
+    let worker := playground_file "worker.lr";
+    let _ := join (buf, scripts, reader, worker, playground_file "script.lr");
+    let unit := scratch_file dir "playground-page.lr";
+    let _ := join (buf, unit, scripts, "", playground_file "page.lr");
+    unit
+  )
+
+// Paths of the four embedded modules in page order.
+let page_modules := new (bytes, bytes, bytes, bytes)
+
+let playground_modules :=
+  | (dir buf : bytes) -> (
+    let compiled := wasm_module dir "lyren/bootstrap/c0/core/compiler.b0" "compiler";
+    let checking := c0_image dir (checker_unit dir buf) "playground-checker";
+    let checker := wasm_module dir checking "checker";
+    let lowering := c0_image dir (backend_unit dir buf) "playground-backend";
+    let backend := wasm_module dir lowering "backend";
+    let locating := c0_image dir (locator_unit dir buf) "playground-locate";
+    let locator := wasm_module dir locating "locate";
+    page_modules (compiled, checker, backend, locator)
+  )

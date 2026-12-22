@@ -1,0 +1,95 @@
+// lint: width=88
+// The worker runs every module of one action in a fresh thread, so Stop
+// and the time limit can terminate it without touching the page. Each
+// module instance reads its input through env.read and writes through
+// env.write. Throwing from env.write ends a run at its output limit.
+let worker_run :=
+  | (_ : u32) -> (
+    let _ := markup "const overflow = new Error('output limit')\n\n";
+    let _ := markup "function run(module, input, limit) {\n";
+    let _ := markup "  const output = []\n";
+    let _ := markup "  let cursor = 0\n";
+    let _ := markup "  const read = () =>\n";
+    let _ := markup "    cursor < input.length ? input[cursor++] : -1\n";
+    let _ := markup "  const write = byte => {\n";
+    let _ := markup "    if (output.length === limit) throw overflow\n";
+    let _ := markup "    output.push(byte)\n";
+    let _ := markup "  }\n";
+    let _ := markup "  const imports = {env: {read, write}}\n";
+    let _ := markup "  let error = null\n";
+    let _ := markup "  try {\n";
+    let _ := markup "    new WebAssembly.Instance(module, imports).exports.run()\n";
+    let _ := markup "  } catch (caught) {\n";
+    let _ := markup "    error = caught === overflow ? 'limit' : String(caught)\n";
+    let _ := markup "  }\n";
+    markup "  return {bytes: Uint8Array.from(output), error}\n}\n\n"
+  )
+
+// A trap is a rejection only when the reply is a diagnostic that the
+// locator can place in the program. Anything else is a compiler failure.
+let worker_rejection :=
+  | (_ : u32) -> (
+    let _ := markup "function rejection(locate, compiled, source) {\n";
+    let _ := markup "  const length = compiled.bytes.length\n";
+    let _ := markup "  const reply = new Uint8Array(length + source.length)\n";
+    let _ := markup "  reply.set(compiled.bytes)\n";
+    let _ := markup "  reply.set(source, length)\n";
+    let _ := markup "  const located = run(locate, reply, 256)\n";
+    let _ := markup "  if (located.error !== null) {\n";
+    let _ := markup "    const error = compiled.error\n";
+    let _ := markup "    return {kind: 'failed', stage: 'compiler', error}\n";
+    let _ := markup "  }\n";
+    let _ := markup "  const text = new TextDecoder().decode(located.bytes)\n";
+    markup "  return {kind: 'rejected', where: JSON.parse(text)}\n}\n\n"
+  )
+
+let worker_limit :=
+  | (opening : bytes) (limit : u32) (closing : bytes) -> (
+    let _ := markup opening;
+    let _ := decimal limit;
+    markup closing
+  )
+
+// Check stops after the checker. Run lowers the image and runs it once.
+let worker_perform :=
+  | (_ : u32) -> (
+    let _ := markup "function perform({modules, action, source, input}) {\n";
+    let _ := markup "  const compiler = action === 'check'\n";
+    let _ := markup "    ? modules.checker\n";
+    let _ := markup "    : modules.compiler\n";
+    let _ := worker_limit "  const compiled = run(compiler, source, " image_limit ")\n";
+    let _ := markup "  if (compiled.error !== null) {\n";
+    let _ := markup "    return rejection(modules.locate, compiled, source)\n";
+    let _ := markup "  }\n";
+    let _ := markup "  if (action === 'check') return {kind: 'checked'}\n";
+    let lower := "  const lowered = run(modules.backend, compiled.bytes, ";
+    let _ := worker_limit lower module_limit ")\n";
+    let _ := markup "  if (lowered.error !== null) {\n";
+    let _ := markup "    const error = lowered.error\n";
+    let _ := markup "    return {kind: 'failed', stage: 'backend', error}\n";
+    let _ := markup "  }\n";
+    let _ := markup "  const program = new WebAssembly.Module(lowered.bytes)\n";
+    let _ := worker_limit "  const result = run(program, input, " output_limit ")\n";
+    let _ := markup "  const output = result.bytes\n";
+    markup "  return {kind: 'ran', output, error: result.error}\n}\n\n"
+  )
+
+// The page reads this block as text and starts it from a Blob URL, which
+// also works when the page itself is opened from a file.
+let worker_script :=
+  | (_ : u32) -> (
+    let _ := markup "<script type=\"text/plain\" id=\"worker\">\n'use strict'\n";
+    let _ := worker_run 0;
+    let _ := worker_rejection 0;
+    let _ := worker_perform 0;
+    let _ := markup "addEventListener('message', event => {\n";
+    let _ := markup "  let reply\n";
+    let _ := markup "  try {\n";
+    let _ := markup "    reply = perform(event.data)\n";
+    let _ := markup "  } catch (caught) {\n";
+    let _ := markup "    const error = String(caught)\n";
+    let _ := markup "    reply = {kind: 'failed', stage: 'worker', error}\n";
+    let _ := markup "  }\n";
+    let _ := markup "  postMessage(reply)\n})\n";
+    markup "</script>\n"
+  )

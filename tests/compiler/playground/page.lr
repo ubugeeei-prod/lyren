@@ -1,0 +1,166 @@
+// lint: width=88
+// Read generated pages with checks that share no code with the generator.
+// Every element the scripts use comes before the first module.
+let page_prefix :=
+  | (path : bytes) -> (
+    let fd := checked (open_file (path, 0, 0), path);
+    let head := alloc 8192;
+    let n := checked (transfer (true, fd, head, 0), path);
+    let _ := checked (host_close fd, path);
+    let _ := require (n == (size head), path);
+    head
+  )
+
+// html_escape writes &#NN; for a reserved byte. 256 marks anything else.
+let reference_digits :=
+  | (html : bytes) (i : u32) : u32 -> (
+    let tens := (get (html, i + 2)) - 48;
+    let ones := (get (html, i + 3)) - 48;
+    match true with
+      | _ when 9 < tens                  -> 256
+      | _ when 9 < ones                  -> 256
+      | _ when (get (html, i + 4)) == 59 -> (tens * 10) + ones
+      | _                                -> 256
+  )
+
+let reference_byte :=
+  | (html : bytes) (i end : u32) : u32 -> match true with
+    | _ when end < (i + 5)             -> 256
+    | _ when (get (html, i + 1)) == 35 -> reference_digits html i
+    | _                                -> 256
+
+// Compare textarea text with the program. A raw angle bracket would let
+// the program become markup, so it never matches a program byte.
+let textarea_matches :=
+  | (html program : bytes) (i end j : u32) : bool -> match true with
+    | _ when i == end            -> j == (size program)
+    | _ when j == (size program) -> false
+    | _ -> (
+      let x := get (html, i);
+      let (byte, width) := match x with
+        | 38 -> (reference_byte html i end, 5)
+        | 60 -> (256, 1)
+        | 62 -> (256, 1)
+        | _  -> (x, 1);
+      match byte == (get (program, j)) with
+        | true  -> textarea_matches html program (i + width) end (j + 1)
+        | false -> false
+    )
+
+let control :=
+  | (name state : bytes) -> concat "<button type=\"button\" id=\"" name state
+
+// The editor starts with the program and the actions wait for the
+// modules. The modules follow the main element.
+let check_markup :=
+  | (head program : bytes) -> (
+    let doctype := "<!doctype html>\n<html lang=\"en\">";
+    let _ := require (prefix_at head doctype 0 0, "page start");
+    let area := find_text head "<textarea id=\"source\"" 0;
+    let first := (find_text head ">\n" area) + 2;
+    let last := find_text head "</textarea>" first;
+    let _ := require (textarea_matches head program first last 0, "program text");
+    let input := find_text head "<textarea id=\"stdin\"" last;
+    let sample := find_text head ">\nhello, playground\n</textarea>" input;
+    let check := find_text head (control "check" "\" disabled>") sample;
+    let action := find_text head (control "run" "\" disabled>") check;
+    let stop := find_text head (control "stop" "\" disabled>") action;
+    let status := find_text head "<p id=\"status\" role=\"status\">" stop;
+    let location := find_text head (control "goto" "\" hidden>") status;
+    let output := find_text head "<pre id=\"output\"" location;
+    let limits := "<li>Standard output: 65536 bytes. Each action: 10 seconds</li>";
+    let stated := find_text head limits output;
+    let block := "<script type=\"application/octet-stream\" id=\"wasm-compiler\">";
+    find_text head (append_bytes ("</main>\n", block)) stated
+  )
+
+let base64_digit :=
+  | (n : u32) -> match true with
+    | _ when n < 26  -> n + 65
+    | _ when n < 52  -> n + 71
+    | _ when n < 62  -> n - 4
+    | _ when n == 62 -> 43
+    | _              -> 47
+
+let sextet_at :=
+  | (value index : u32) -> match index with
+    | 0 -> value / 262144
+    | 1 -> (value / 4096) % 64
+    | 2 -> (value / 64) % 64
+    | _ -> value % 64
+
+// A group of fewer than three bytes ends in padding.
+let group_char :=
+  | (value used index : u32) -> match index < (used + 1) with
+    | true  -> base64_digit (sextet_at value index)
+    | false -> 61
+
+let group_encoded :=
+  | (html : bytes) (i value used index : u32) : bool -> match true with
+    | _ when index == 4 -> true
+    | _ when (get (html, i + index)) == (group_char value used index) ->
+      group_encoded html i value used (index + 1)
+    | _ -> false
+
+let byte_or_zero :=
+  | (module : bytes) (j : u32) -> match j < (size module) with
+    | true  -> get (module, j)
+    | false -> 0
+
+let group_value :=
+  | (module : bytes) (j : u32) -> (
+    let high := ((byte_or_zero module j) * 256) + (byte_or_zero module (j + 1));
+    (high * 256) + (byte_or_zero module (j + 2))
+  )
+
+// Encode the module independently and compare it with the block text.
+// Return the offset after the encoded text.
+let encoded_matches :=
+  | (html module : bytes) (i j : u32) : u32 -> match j < (size module) with
+    | false -> i
+    | true  -> (
+      let left := (size module) - j;
+      let used := match left < 3 with
+        | true  -> left
+        | false -> 3;
+      let value := group_value module j;
+      match true with
+        | _ when (size html) < (i + 4)            -> fail "Truncated module text."
+        | _ when group_encoded html i value used 0 ->
+          encoded_matches html module (i + 4) (j + 3)
+        | _                                       -> fail "Module text differs."
+    )
+
+let check_block :=
+  | (html module name : bytes) (from : u32) -> (
+    let block := "<script type=\"application/octet-stream\" id=\"wasm-";
+    let opening := concat block name "\">";
+    let start := (find_text html opening from) + (size opening);
+    let after := encoded_matches html module start 0;
+    let _ := require (prefix_at html "</script>\n" after 0, name);
+    after
+  )
+
+// The scripts enforce the limits that the page states.
+let check_scripts :=
+  | (html : bytes) (from : u32) -> (
+    let worker := "<script type=\"text/plain\" id=\"worker\">\n'use strict'\n";
+    let start := find_text html worker from;
+    let image := find_text html "run(compiler, source, 327684)" start;
+    let backend := find_text html ", 2097152)" image;
+    let output := find_text html "run(program, input, 65536)" backend;
+    let script := find_text html "</script>\n<script type=\"module\">\n" output;
+    let timer := find_text html "setTimeout(() => halt(stopped), 10000)" script;
+    let close := find_text html "</script>\n</body>\n</html>\n" timer;
+    require ((close + 26) == (size html), "page end")
+  )
+
+// Every block of a page built around one small module decodes to it.
+let check_small_page :=
+  | (html module : bytes) -> (
+    let first := check_block html module "compiler" 0;
+    let second := check_block html module "checker" first;
+    let third := check_block html module "backend" second;
+    let fourth := check_block html module "locate" third;
+    check_scripts html fourth
+  )
