@@ -10,7 +10,7 @@ access, and pins every line it prints.
 
 Unless a row says otherwise, a program reserves an eight-byte slot at
 address 4096 of a pool of eight-byte slots and stores the bytes 0x11
-through 0x88 into it through the live exclusive origin. Offsets count
+through 0x88 into it through its live owner. Offsets count
 from the start of that reservation. A load reports the storage bytes it
 touched, which stay zero for every refusal.
 
@@ -22,12 +22,15 @@ touched, which stay zero for every refusal.
 | empty | [empty.lr](empty.lr): `view` of zero bytes at offset 8 | `allowed view of 0 bytes at offset 8` |
 | typed | [typed.lr](typed.lr): `advance` one u32 element, `load_u32` | `allowed 0x88776655` |
 | integer | [integer.lr](integer.lr): `unchecked_load_u32` of an address | C0 rejects with E11 at the call |
+| reuse | [reuse.lr](reuse.lr): `release`, `reserve` at the same address, `load_u32` through the old pointer | `refused dead_origin` |
+| reset | [reset.lr](reset.lr): `view` the reservation, `reset`, `load_u32` through the view | `refused dead_origin` |
 | cross | [cross.lr](cross.lr): the first origin at the second reservation | `refused outside_origin` |
 | one_past | [one_past.lr](one_past.lr): `load_u8` at offset 8 | `refused outside_origin` |
 | range | [range.lr](range.lr): `load_unaligned_u32` at offset 6 | `refused outside_origin` |
 | alignment | [alignment.lr](alignment.lr): `load_u32` at offset 1 | `refused misaligned` |
 | wrap | [wrap.lr](wrap.lr): `view` of 1,073,741,823 u32 elements | `refused wrapping_range` |
 | unknown | [unknown.lr](unknown.lr): `load_unaligned_u32` before any store | `refused uninitialized` |
+| dead_empty | [dead_empty.lr](dead_empty.lr): `release`, then an empty `view` | `refused dead_origin` |
 
 Each program then prints adjacent cases. The tagged address itself is
 misaligned. Offset 9 has no origin, and one byte at offset 8 leaves it.
@@ -42,11 +45,20 @@ lies below the origin's end, which is why the end is checked against the
 last address first. A byte length that overflows and a typed offset that
 wraps are refused the same way. A store initializes only its own bytes.
 
+The new reservation in reuse.lr has the old one's address, 4096, and
+reads the word it stored, while deriving from the old pointer again and
+releasing it again stay refused. A view of all its bytes is a loan and
+cannot release it. A one-slot pool whose generation is already the
+largest word retires that slot after one release, so the next reserve
+reports `exhausted`. In reset.lr the reset ends both live reservations,
+the owner's origin dies too, and the next reservation lands at the same
+address. In dead_empty.lr the same empty view formed before the release,
+and an empty byte view at the old one-past marker is refused as well.
+
 ## Pending rows
 
 | Rows | Needs |
 | --- | --- |
-| reuse, reset, dead_empty | releasing a slot and resetting the pool |
 | subobject, exclusive | narrowed and shared loans |
 | ffi, stale | scoped foreign loans and callback registrations |
 | mmio, space, direction, width, unmap | device mappings and volatile access |
