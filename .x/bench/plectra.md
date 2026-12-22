@@ -58,9 +58,15 @@ Linux x86-64 runner. Times are in ms as p50 and p95.
 | [c6daa66][c6] | 1,024 | 95.373, 98.459 | 84.930, 87.575 | 84.890, 90.735 |
 | [6025ff8][60] | 64 | 5.816, 6.000 | 5.254, 5.617 | 0.547, 0.573 |
 | [6025ff8][60] | 1,024 | 90.607, 93.334 | 81.190, 86.278 | 8.736, 9.106 |
+| [f9fbe00][f9] | 64 | 5.191, 5.274 | 4.717, 4.887 | 0.359, 0.378 |
+| [f9fbe00][f9] | 1,024 | 81.418, 84.212 | 73.631, 76.291 | 5.729, 6.008 |
+| [b56783b][b5] | 64 | 6.279, 7.971 | 0.765, 5.628 | 0.707, 1.457 |
+| [b56783b][b5] | 1,024 | 98.765, 100.809 | 8.085, 87.281 | 11.343, 11.619 |
 
 [c6]: https://github.com/ubugeeei-prod/lyren/actions/runs/50942060368
 [60]: https://github.com/ubugeeei-prod/lyren/actions/runs/50947449589
+[f9]: https://github.com/ubugeeei-prod/lyren/actions/runs/50954822254
+[b5]: https://github.com/ubugeeei-prod/lyren/actions/runs/50957935041
 
 At c6daa66 an edit or unchanged build still took about 89% of a cold
 build. Validation, indexing, sorting and assembly scanned the whole
@@ -68,7 +74,17 @@ module on every call. Only encoding was skipped for a hit. At 6025ff8 a
 [settled session](../../plectra/native/session.md#integration-point-and-cost)
 answers an unchanged reset after one comparison with the stored model.
 That cut the unchanged p50 to about 10% of a cold build for both sizes.
-An edit still takes the full path at about 90% of a cold build.
+An edit still took the full path at about 90% of a cold build.
+
+At f9fbe00 copies and comparisons step four bytes per call. Every
+operation got faster, and the 1,024-function unchanged p50 fell by a
+third. At b56783b a same-length edit patches one function in place,
+which cut the 1,024-function edit p50 to 8% of a cold build. Its p95
+still comes from the two edits that change the length. The same runner
+was about 20% slower in that run: cold builds, whose code did not
+change, took longer for both sizes. The unchanged p50 also doubled
+because the new prefix comparison stepped one byte per call. It now
+steps four bytes again.
 
 ## What the numbers cover
 

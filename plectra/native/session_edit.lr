@@ -11,11 +11,23 @@
 let saved_name :=
   | (_ : u32) -> 818100
 
-let matching_prefix :=
-  | (a : bytes) (p : u32) (b : bytes) (q n i : u32) : u32 -> match true with
-    | _ when i == n -> n
-    | _ when differs (get (a, p + i)) (get (b, q + i)) -> i
-    | _ -> matching_prefix a p b q n (i + 1)
+let difference_tail :=
+  | (a : bytes) (p : u32) (b : bytes) (q n : u32) : u32 -> match true with
+    | _ when n == 0 -> p
+    | _ when differs (get (a, p)) (get (b, q)) -> p
+    | _ -> difference_tail a (p + 1) b (q + 1) (n - 1)
+
+// Return the first position in a whose byte differs from b, or p + n.
+// An unchanged reset compares the whole model, so step four bytes per
+// call like same_between.
+let first_difference :=
+  | (a : bytes) (p : u32) (b : bytes) (q n : u32) : u32 -> match true with
+    | _ when n < 4 -> difference_tail a p b q n
+    | _ when differs (get (a, p)) (get (b, q))             -> p
+    | _ when differs (get (a, p + 1)) (get (b, q + 1))     -> p + 1
+    | _ when differs (get (a, p + 2)) (get (b, q + 2))     -> p + 2
+    | _ when differs (get (a, p + 3)) (get (b, q + 3))     -> p + 3
+    | _ -> first_difference a (p + 4) b (q + 4) (n - 4)
 
 let save_name :=
   | (b : bytes) (p at : u32) : u32 -> (
@@ -198,7 +210,8 @@ let publish_object :=
   | (b input : bytes) (source first width cell : u32) -> (
     let model = model_start 0;
     let staged = 1 + (first - model);
-    let slot = lookup b (1 + ((value_at (b, cell)) - model));
+    let declared = value_at (b, cell);
+    let slot = lookup b (1 + (declared - model));
     match true with
       | _ when slot == 0 -> false
       | _ when read_object b input source staged width slot -> (
@@ -263,7 +276,8 @@ let edit_or_rebuild :=
 // that result after one comparison. session_rebuild always recompiles.
 let settled_reset :=
   | (b input : bytes) (offset length : u32) -> (
-    let lo = matching_prefix b (model_start 0) input offset length 0;
+    let model = model_start 0;
+    let lo = (first_difference b model input offset length) - model;
     match true with
       | _ when lo == length      -> reuse_published b
       | _ when staging_current b -> edit_or_rebuild b input offset length lo

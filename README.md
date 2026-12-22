@@ -20,12 +20,12 @@ counts tracked source bytes, including `.lr` and `.config.lr`. The summary and
 the attached `languages.md` contain the totals for that commit.
 [Counting rules](.x/languages.md) exclude the three external comparison files.
 
-Snapshot at [6025ff8](https://github.com/ubugeeei-prod/lyren/tree/6025ff8)
+Snapshot at [b56783b](https://github.com/ubugeeei-prod/lyren/tree/b56783b)
 
 | Language | Files | Bytes | Share |
 | --- | ---: | ---: | ---: |
-| Lyren | 2072 | 2218192 | 99.08% |
-| MLIR | 3 | 20671 | 0.92% |
+| Lyren | 2075 | 2240131 | 99.09% |
+| MLIR | 3 | 20671 | 0.91% |
 
 No JavaScript remains. The MLIR files make up the initial seed. The
 only tracked Rust, Go and Zig files are the excluded
