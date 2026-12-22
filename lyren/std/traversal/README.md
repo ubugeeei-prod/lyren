@@ -42,6 +42,7 @@ skip, so each pull does a bounded amount of work.
 | `any_item test t` | iter.any with the pulls of find_item | `answered`, `answer_failed` |
 | `zip right left` | iter.zip in [zip.lr](zip.lr); `next_pair` pulls it | `pair_emitted` with both items, `pair_skipped`, `pair_done`, `pair_unmatched`, `pair_overflowed` |
 | `enumerate t` | iter.enumerate in [enumerate.lr](enumerate.lr); `next_indexed` pulls it | `index_emitted` with the index and the item, `index_skipped`, `index_done`, `index_overflowed`, `index_exhausted` |
+| `reverse t` | iter.reverse in [reverse.lr](reverse.lr): the remaining items, last first | `reversed` with a traversal, or `not_double_ended` |
 | `collect t` | iter.collect into a region that doubles when full | `collected`, `collect_failed` |
 | `collect_in region t` | iter.collect_in the caller's region of size / 4 words | the same, `region_full` when it overflows |
 | `collect_as sink t` | iter.collect_as with `sum_sink` or `product_sink` | `sunk`, `sink_failed` |
@@ -99,11 +100,23 @@ sequence that would pass the view's end ends the traversal instead of
 reading on. [chars.lr](chars.lr) joins after utf8.lr, text.lr and
 traversal.lr.
 
+`reverse t` returns `reversed` with the items of `t` not yet pulled,
+last first, or `not_double_ended`. A span or listing counts down from
+its end to the cursor it had reached, and filters, transforms and
+counters wrap the turned source again, so `reverse` of a reversal gives
+the original order. take and chain keep state that counts from the
+front, and a scalar source cannot step back over a sequence, so a
+traversal with any of them is not double-ended; reversing it is refused
+rather than guessed. Building a reversal places one constructor per
+stage in the arena; pulls allocate nothing. [reverse.lr](reverse.lr)
+joins after traversal.lr.
+
 The [operations programs](../../.x/tests/operations/README.md) check
 take, count, fold and zip against their rows, find and any against the
 rule that both stop at the first success, chain against the rule
 that it exhausts the pipeline input first, enumerate against its
-numbering, and text_chars against scalars of every width.
+numbering, text_chars against scalars of every width, and reverse
+against the order of what remains.
 
 ## Limits
 

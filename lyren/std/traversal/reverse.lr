@@ -1,0 +1,63 @@
+// iter.reverse of a word traversal, following
+// lyren/.x/spec/43-operations.md: the remaining items of a double-ended
+// traversal in the opposite order. Join it after traversal.lr.
+
+// A traversal is double-ended when its source can count down as well as
+// up and every stage is stateless: spans and listings under filters,
+// transforms and counters. take and chain keep state that counts from
+// the front, and a scalar source cannot step back over a sequence, so
+// none of these reverses.
+let reversal := (
+  | reversed traversal
+  | not_double_ended
+)
+
+let flipped := (
+  | flipped_to (pipeline, u32)
+  | not_flippable
+)
+
+// A stateless stage, without the pipeline it wraps.
+let outer_stage := (
+  | outer_filter word_test
+  | outer_map word_map
+  | outer_count bytes
+)
+
+let wrap_stage :=
+  | (stage : outer_stage) (inner : pipeline) : pipeline -> match stage with
+    | outer_filter test  -> filtered (test, inner)
+    | outer_map change   -> mapped (change, inner)
+    | outer_count tally  -> counted (tally, inner)
+
+let wrap_flipped :=
+  | (stage : outer_stage) (inner : flipped) : flipped -> match inner with
+    | flipped_to (turned, start) -> flipped_to (wrap_stage stage turned, start)
+    | not_flippable              -> not_flippable
+
+// The same items counted from the other end. The new cursor is the old
+// bound and the new bound the old cursor, so items already pulled stay
+// pulled.
+let flip :=
+  | (stages : pipeline) (cursor : u32) : flipped -> match stages with
+    | span_until high           -> flipped_to (span_down cursor, high)
+    | span_down low             -> flipped_to (span_until cursor, low)
+    | listed (region, count)    -> flipped_to (listed_down (region, cursor), count)
+    | listed_down (region, low) -> flipped_to (listed (region, cursor), low)
+    | scalars_until _           -> not_flippable
+    | filtered (test, inner)    -> wrap_flipped (outer_filter test) (flip inner cursor)
+    | mapped (change, inner)    -> wrap_flipped (outer_map change) (flip inner cursor)
+    | counted (tally, inner)    -> wrap_flipped (outer_count tally) (flip inner cursor)
+    | taking _                  -> not_flippable
+    | chained _                 -> not_flippable
+
+// iter.reverse: the items of source not yet pulled, last first. Building
+// the reversal places one constructor per stage in the arena, like
+// building the pipeline did; pulls allocate nothing.
+let reverse :=
+  | (source : traversal) : reversal -> (
+    let traversal (stages, cursor) := source;
+    match flip stages cursor with
+      | flipped_to (turned, start) -> reversed (traversal (turned, start))
+      | not_flippable              -> not_double_ended
+  )
