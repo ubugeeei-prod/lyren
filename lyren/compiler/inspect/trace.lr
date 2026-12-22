@@ -1,0 +1,65 @@
+// A bounded trace in caller storage, for code that must not allocate or
+// block while it records, such as an interrupt handler. The storage holds
+// three words, the capacity, the stored count and the lost count, then one
+// word per event. A record that finds the trace full counts as lost and
+// leaves the stored events alone.
+
+let trace_word :=
+  | (storage : bytes) (at : u32) : u32 -> (
+    let low := (get (storage, at)) + ((get (storage, at + 1)) * 256);
+    let high := (get (storage, at + 2)) + ((get (storage, at + 3)) * 256);
+    low + (high * 65536)
+  )
+
+let trace_store :=
+  | (storage : bytes) (at value : u32) : u32 -> (
+    let _ := put (storage, at, value % 256);
+    let _ := put (storage, at + 1, (value / 256) % 256);
+    let _ := put (storage, at + 2, (value / 65536) % 256);
+    put (storage, at + 3, value / 16777216)
+  )
+
+// Room for events in storage of the given size, never less than zero.
+let trace_room :=
+  | (bytes_given : u32) : u32 -> match bytes_given < 12 with
+    | true  -> 0
+    | false -> (bytes_given - 12) / 4
+
+// Start an empty trace in storage. The caller owns the storage and its
+// size fixes the capacity.
+let trace_start :=
+  | (storage : bytes) : u32 -> (
+    let _ := trace_store storage 0 (trace_room (size storage));
+    let _ := trace_store storage 4 0;
+    trace_store storage 8 0
+  )
+
+let trace_stored :=
+  | (storage : bytes) : u32 -> trace_word storage 4
+
+let trace_lost :=
+  | (storage : bytes) : u32 -> trace_word storage 8
+
+let trace_event :=
+  | (storage : bytes) (k : u32) : u32 -> trace_word storage (12 + (k * 4))
+
+// Keep the event when there is room and return 1, else count one more
+// loss and return 0. The loss count stops at 4294967295 instead of
+// wrapping to a small number.
+let trace_record :=
+  | (storage : bytes) (event : u32) : u32 -> (
+    let stored := trace_word storage 4;
+    let lost := trace_word storage 8;
+    match stored < (trace_word storage 0) with
+      | true  -> (
+        let _ := trace_store storage (12 + (stored * 4)) event;
+        let _ := trace_store storage 4 (stored + 1);
+        1
+      )
+      | false -> (
+        let _ := match lost == 4294967295 with
+          | true  -> lost
+          | false -> trace_store storage 8 (lost + 1);
+        0
+      )
+  )

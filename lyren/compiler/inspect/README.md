@@ -167,6 +167,24 @@ compiled its own source to exactly the checked-in image, and in three
 alternating runs took 0.31 s against 0.48 s for the original. That
 compares one workload and sets no performance claim.
 
+## Bounded traces
+
+[trace.lr](trace.lr) records events into storage the caller provides,
+for code that must neither allocate nor block while it records, such as
+an interrupt handler. The storage holds the capacity, the stored count
+and the lost count, then one word per event, so its size fixes the
+capacity. `trace_record` keeps an event while there is room and returns
+1. In a full trace it leaves the stored events alone, counts one more
+loss and returns 0. The loss count stops at 4294967295 instead of
+wrapping. A report gives the kept events with their denominator, such as
+`kept 4 of 10, lost 6`.
+
+The [cost report](../README.md#effects-and-arena-cost) of the library
+lists `trace_record` with no effect, no allocation request and no
+arena bytes: it cannot allocate, and it neither reads nor writes, the
+only B0 operations that can block. S0 has no interrupts, so the suite
+calls the recorder directly.
+
 ## Limits and cost
 
 | Bound | Value |
@@ -202,6 +220,7 @@ lower it as an ordinary program.
 | Tool | Files |
 | --- | --- |
 | `origins` | the [seven C0 core files](../../bootstrap/c0/core/), `identity.lr`, `origins.lr` |
+| a traced program | `trace.lr`, then the program |
 | `inline` | `identity.lr`, `sidecar.lr`, `inline.lr`, `inline_main.lr` |
 | `lookup` | `identity.lr`, `sidecar.lr`, `lookup.lr` |
 
@@ -219,3 +238,5 @@ replays the [inspection scenarios](../../.x/tests/inspection.jsonl).
   source maps for Wasm are not connected.
 - Variable locations and value reconstruction, the `lr inspect` command
   and the editor are missing.
+- Measurement sessions are missing: sampling, clocks and their reports.
+  Only the bounded trace exists, without an interrupt to drive it.
