@@ -398,7 +398,7 @@ to the checker only once the filter accepts it. Concatenate
 table, scope rules, limits and verdicts without any type, then these
 files and [recursion.lr](recursion.lr) for the filter. The checker's
 effect sets, moved states and default resolutions stay in its own files,
-so this unit does not carry them. Trimmed, it takes 80,827 bytes.
+so this unit does not carry them. Trimmed, it takes 81,135 bytes.
 
 1. [groups.lr](groups.lr) holds the filter's arena and reads what each
    declaration is: a sum, which declares its constructors as names of
@@ -500,10 +500,18 @@ total, or any value, is rejected for `productivity`.
   is in the place again, so `cons (1, cons (2, f ()))` delays both.
 - **Guards.** A call of a member, or a name of a value member, that
   stands in a delayed place is guarded and records no graph, so `let
-  ones : stream := cons (1, ones)` is productive. Any other call or name
-  of a value member is an unguarded edge: one in a strict field, in a
-  `let`, a match subject or the argument of any other function, even one
-  with a `lazy` input or a local that shares a constructor's name.
+  ones : stream := cons (1, ones)` is productive. One that stands
+  anywhere else in the place returned, as in `first () := second ()`, is
+  an unguarded edge.
+- **Consumers.** Any other use consumes what the member yields: one in a
+  strict field, in a `let`, a match subject or the argument of any other
+  function, even one with a `lazy` input or a local that shares a
+  constructor's name. The code around it may force the lazy fields that
+  guard the member's own calls before the next observation, as
+  `tail_of (ones ())` does, and every member of the group is reachable
+  from that member, so no guard of the group would hold. Such a use
+  fails the group like an escape. The stream of another group, which is
+  productive on its own, may be consumed.
 - **No loop.** The unguarded edges may form no loop at all, even one
   that shrinks an input, since chapter 08 admits a group only when
   deleting its guarded edges leaves no cycle. An escaping member fails

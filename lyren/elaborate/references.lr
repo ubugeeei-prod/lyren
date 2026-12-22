@@ -6,11 +6,13 @@
 // The same walk reads the calls of a recursive function group when
 // register 28 holds one: a call of a member records its size-change graph,
 // unless a lazy field in the place its function returns guards it, and
-// any other use of a member is an escape. In this filter a binding's
-// type word holds its size: zero when its value has no known relation to
-// an input of the function being read, else that input's position plus
-// one, doubled, plus one when the value is strictly smaller. The last two
-// passes read the interface of a public binding, see the end of the file.
+// any other use of a member is an escape. A corecursive group's uses
+// outside that place consume what it yields, see termination.lr. In this
+// filter a binding's type word holds its size: zero when its value has no
+// known relation to an input of the function being read, else that input's
+// position plus one, doubled, plus one when the value is strictly smaller.
+// The last two passes read the interface of a public binding, see the end
+// of the file.
 let pass_references := 0
 
 let pass_calls := 1
@@ -70,17 +72,22 @@ let member_named :=
       | _ -> 0
   )
 
+// Keep the first use of a member that keeps its group from being
+// certified, see termination.lr.
+let keep_failure :=
+  | (g : bytes) (node : u32) : u32 -> match load_word g 40 with
+    | 0 -> store_word g 40 node
+    | _ -> 0
+
 // While calls are read, a use of a member that is no call lets the
-// function escape, and the first such use is kept.
+// function escape.
 let refer :=
   | (b e g : bytes) (node : u32) : u32 -> (
     let found := referent b e node;
     let escaping := 0 < (member_named b e g node);
     let pass := load_word g 28;
     match true with
-      | _ when escaping -> match load_word g 40 with
-        | 0 -> store_word g 40 node
-        | _ -> 0
+      | _ when escaping -> keep_failure g node
       | _ when pass == pass_calls -> refer_value b e g node found
       | _ when found == 0 -> 0
       | _ when pass_calls < pass -> refer_outside e g (found - 1) (node_start b node)
@@ -253,12 +260,11 @@ let walk_apply :=
     let constructor := match returned with
       | 0 -> 0
       | _ -> delaying_constructor b e g head;
-    let delayed := returned == place_delayed;
     match true with
       | _ when 0 < constructor -> walk_constructed b e g (constructor - 1) head
       | _ when callee == 0 -> walk_children b e g head
       | _ -> (
-        let _ := record_call b e g node (callee - 1) delayed;
+        let _ := record_call b e g node (callee - 1) returned;
         walk_children b e g (next_sibling b head)
       )
   )
