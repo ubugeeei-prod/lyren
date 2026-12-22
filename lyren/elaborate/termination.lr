@@ -1,0 +1,401 @@
+// Termination of recursive function groups by size-change graphs. Each
+// call of a member records how the callee's inputs relate in size to the
+// caller's: smaller, equal or unknown. A payload bound by decomposing an
+// inductive value is smaller than the value, and an alias keeps its size.
+// Rebuilding a value, a call's result and anything else relate to no
+// input. The graphs are closed under composition, and every idempotent
+// graph from a member back to itself must shrink one input on its
+// diagonal. A member used other than in a call, as an argument or by
+// partial application, may be called from anywhere, so its group is not
+// certified. See lyren/.x/spec/08-recursion.md.
+//
+// A graph is a 28-byte record: the caller, the callee, the call it starts
+// with and 16 entries for the first four inputs of each, 0 unknown, 1
+// equal and 2 smaller.
+let graph_row :=
+  | (graph : u32) : u32 -> group_graph_base + (graph * 28)
+
+let graph_caller :=
+  | (g : bytes) (graph : u32) : u32 -> load_word g (graph_row graph)
+
+let graph_callee :=
+  | (g : bytes) (graph : u32) : u32 -> load_word g ((graph_row graph) + 4)
+
+let graph_origin :=
+  | (g : bytes) (graph : u32) : u32 -> load_word g ((graph_row graph) + 8)
+
+// How the callee's input j relates to the caller's input i.
+let entry_at :=
+  | (graph j i : u32) : u32 -> (graph_row graph) + (12 + ((j * 4) + i))
+
+let entry :=
+  | (g : bytes) (graph j i : u32) : u32 -> get (g, entry_at graph j i)
+
+let set_entry :=
+  | (g : bytes) (graph j i relation : u32) : u32 ->
+    put (g, entry_at graph j i, relation)
+
+let graph_count :=
+  | (g : bytes) : u32 -> load_word g 44
+
+// Start a graph in the next free record without adding it yet.
+let open_graph :=
+  | (g : bytes) (caller callee origin : u32) : u32 -> (
+    let graph := graph_count g;
+    let _ := store_word g (graph_row graph) caller;
+    let _ := store_word g ((graph_row graph) + 4) callee;
+    let _ := store_word g ((graph_row graph) + 8) origin;
+    let _ := clear_group g ((graph_row graph) + 12) ((graph_row graph) + 28);
+    graph
+  )
+
+let same_entries :=
+  | (g : bytes) (left right k : u32) : bool -> match k == 16 with
+    | true  -> true
+    | false -> (
+      let at := 12 + k;
+      match (get (g, (graph_row left) + at)) == (get (g, (graph_row right) + at)) with
+        | true  -> same_entries g left right (k + 1)
+        | false -> false
+    )
+
+let same_graph :=
+  | (g : bytes) (left right : u32) : bool -> match true with
+    | _ when opposite ((graph_caller g left) == (graph_caller g right)) -> false
+    | _ when opposite ((graph_callee g left) == (graph_callee g right)) -> false
+    | _ -> same_entries g left right 0
+
+// The closure of a group's graphs grows with the square of its calls, and
+// each meeting, entry and comparison costs a few microseconds. It has a
+// budget of its own, far below the native fuel, and a group that spends
+// it ends with limit calls.
+let closure_work_limit := 65536
+
+let closure_step :=
+  | (e g : bytes) : bool -> (
+    let taken := (load_word g 52) + 1;
+    let _ := store_word g 52 taken;
+    match true with
+      | _ when elaborate_failed e -> false
+      | _ when closure_work_limit < taken -> (
+        let _ := exhausted e limit_calls 0;
+        false
+      )
+      | _ -> true
+  )
+
+let known_graph :=
+  | (e g : bytes) (graph i : u32) : bool -> match true with
+    | _ when opposite (i < graph) -> false
+    | _ when opposite (closure_step e g) -> true
+    | _ when same_graph g i graph -> true
+    | _ -> known_graph e g graph (i + 1)
+
+// Add the open graph unless the group already has it.
+let add_graph :=
+  | (e g : bytes) (at : u32) : u32 -> (
+    let graph := graph_count g;
+    match true with
+      | _ when known_graph e g graph 0 -> 0
+      | _ when graph == group_graph_limit -> exhausted e limit_calls at
+      | _ -> store_word g 44 (graph + 1)
+  )
+
+let argument_count :=
+  | (b : bytes) (node n : u32) : u32 -> match node with
+    | 0 -> n
+    | _ -> argument_count b (next_sibling b node) (n + 1)
+
+// The explicit inputs of a function's first clause. An implicit input such
+// as {e : effect} takes no argument.
+let explicit_inputs :=
+  | (b : bytes) (pattern n : u32) : u32 -> match pattern with
+    | 0 -> n
+    | _ -> match (node_detail b pattern) == 123 with
+      | true  -> explicit_inputs b (next_sibling b pattern) n
+      | false -> explicit_inputs b (next_sibling b pattern) (n + 1)
+
+let inputs_of :=
+  | (b e : bytes) (index : u32) : u32 -> (
+    let clause := first_child b (declaration_value e index);
+    explicit_inputs b (first_child b (first_child b clause)) 0
+  )
+
+// The inputs of a function member that its graphs keep, at most four. Byte
+// 3 of the member's row holds them while its group's calls are read.
+let width_of :=
+  | (g : bytes) (index : u32) : u32 -> get (g, (group_row index) + 3)
+
+let set_widths :=
+  | (b e g : bytes) (i stop : u32) : u32 -> match i < stop with
+    | false -> 0
+    | true  -> (
+      let member := group_member g i;
+      let inputs := match (form_of g member) == form_function with
+        | true  -> inputs_of b e member
+        | false -> 0;
+      let kept := match 4 < inputs with
+        | true  -> 4
+        | false -> inputs;
+      let _ := put (g, (group_row member) + 3, kept);
+      set_widths b e g (i + 1) stop
+    )
+
+// One argument's size against the caller's inputs, for the callee's kept
+// inputs. Further arguments go to the function the call returns.
+let relate_arguments :=
+  | (b e g : bytes) (graph argument j : u32) : u32 -> match true with
+    | _ when argument == 0 -> 0
+    | _ when j == (width_of g (graph_callee g graph)) -> 0
+    | _ -> (
+      let sized := size_at b e argument;
+      let input := (sized / 2) - 1;
+      let relation := (sized % 2) + 1;
+      let _ := match true with
+        | _ when sized == 0 -> 0
+        | _ when 3 < input -> 0
+        | _ -> set_entry g graph j input relation;
+      relate_arguments b e g graph (next_sibling b argument) (j + 1)
+    )
+
+// A call that supplies fewer arguments than the callee's inputs makes a
+// function value, which escapes like any other use.
+let record_call :=
+  | (b e g : bytes) (node callee : u32) : u32 -> (
+    let head := first_child b node;
+    let arguments := next_sibling b head;
+    let partial := (argument_count b arguments 0) < (inputs_of b e callee);
+    match true with
+      | _ when partial -> refer b e g head
+      | _ when (graph_count g) == group_graph_limit ->
+        exhausted e limit_calls (node_start b node)
+      | _ -> (
+        let graph := open_graph g (load_word g 48) callee node;
+        let _ := relate_arguments b e g graph arguments 0;
+        add_graph e g (node_start b node)
+      )
+  )
+
+// Through one input between two calls: unknown unless both steps relate,
+// smaller when either step shrinks.
+let step_relation :=
+  | (first second : u32) : u32 -> match true with
+    | _ when first == 0 -> 0
+    | _ when second == 0 -> 0
+    | _ when first == 2 -> 2
+    | _ -> second
+
+let better :=
+  | (left right : u32) : u32 -> match left < right with
+    | true  -> right
+    | false -> left
+
+// Entry k, i of the call of a followed by the call of c: the best relation
+// through any input j of the function in between.
+let composed_entry :=
+  | (g : bytes) (a c k i j stop best : u32) : u32 -> match j == stop with
+    | true  -> best
+    | false -> (
+      let through := step_relation (entry g a j i) (entry g c k j);
+      composed_entry g a c k i (j + 1) stop (better best through)
+    )
+
+// Fill only the entries of inputs that both ends have, a step each, so
+// the work follows the functions' widths.
+let fill_composition :=
+  | (e g : bytes) (a c graph k i : u32) : u32 -> (
+    let rows := width_of g (graph_callee g c);
+    let columns := width_of g (graph_caller g a);
+    let middle := width_of g (graph_callee g a);
+    match true with
+      | _ when opposite (k < rows) -> graph
+      | _ when opposite (i < columns) -> fill_composition e g a c graph (k + 1) 0
+      | _ when opposite (closure_step e g) -> graph
+      | _ -> (
+        let _ := set_entry g graph k i (composed_entry g a c k i 0 middle 0);
+        fill_composition e g a c graph k (i + 1)
+      )
+  )
+
+// Open the composition of a and c in the next free record.
+let compose :=
+  | (e g : bytes) (a c : u32) : u32 -> (
+    let caller := graph_caller g a;
+    let graph := open_graph g caller (graph_callee g c) (graph_origin g a);
+    fill_composition e g a c graph 0 0
+  )
+
+let compose_into_group :=
+  | (e g : bytes) (a c : u32) : u32 ->
+    match (graph_callee g a) == (graph_caller g c) with
+      | false -> 0
+      | true  -> match (graph_count g) == group_graph_limit with
+        | true  -> exhausted e limit_calls 0
+        | false -> (
+          let _ := compose e g a c;
+          add_graph e g 0
+        )
+
+// Each graph meets every graph before it and itself once, in both orders,
+// so every composition of two graphs of the group is in the closure.
+let meet :=
+  | (e g : bytes) (x y : u32) : u32 -> match true with
+    | _ when x < y -> 0
+    | _ when opposite (closure_step e g) -> 0
+    | _ -> (
+      let _ := compose_into_group e g x y;
+      let _ := compose_into_group e g y x;
+      meet e g x (y + 1)
+    )
+
+let close_graphs :=
+  | (e g : bytes) (x : u32) : u32 -> match true with
+    | _ when opposite (x < (graph_count g)) -> 0
+    | _ when elaborate_failed e -> 0
+    | _ -> (
+      let _ := meet e g x 0;
+      close_graphs e g (x + 1)
+    )
+
+let shrinks_diagonal :=
+  | (g : bytes) (graph i : u32) : bool -> match i == 4 with
+    | true  -> false
+    | false -> match (entry g graph i i) == 2 with
+      | true  -> true
+      | false -> shrinks_diagonal g graph (i + 1)
+
+// The call that starts the first idempotent loop of a member back to
+// itself that shrinks no input, or zero. The scratch record holds each
+// loop composed with itself.
+let failing_loop :=
+  | (e g : bytes) (graph : u32) : u32 -> match graph < (graph_count g) with
+    | false -> 0
+    | true  -> (
+      let looping := (graph_caller g graph) == (graph_callee g graph);
+      let idempotent := match looping with
+        | true  -> same_graph g (compose e g graph graph) graph
+        | false -> false;
+      match true with
+        | _ when opposite idempotent -> failing_loop e g (graph + 1)
+        | _ when shrinks_diagonal g graph 0 -> failing_loop e g (graph + 1)
+        | _ -> graph_origin g graph
+    )
+
+// Whether a member asks to be total: its written signature names no
+// diverge on the arrow its clause saturates. A function without a
+// signature asks for nothing. A value is initialized before the program
+// runs, which no effect may do, so it can never retain diverge.
+let requests_total :=
+  | (b e g : bytes) (index : u32) : bool -> (
+    let signature := declaration_signature b (declaration_name e index);
+    let typed := first_child b signature;
+    match true with
+      | _ when opposite ((form_of g index) == form_function) -> true
+      | _ when signature == 0 -> false
+      | _ -> opposite (admits_diverge_after b typed (inputs_of b e index))
+  )
+
+let admits_diverge_after :=
+  | (b : bytes) (arrow inputs : u32) : bool -> (
+    let result := next_sibling b (first_child b arrow);
+    let arrowed := match (node_kind b arrow) == tree_infix with
+      | true  -> (node_detail b arrow) == 10
+      | false -> false;
+    let slotted := match (node_kind b result) == tree_infix with
+      | true  -> (node_detail b result) == 47
+      | false -> false;
+    match true with
+      | _ when opposite arrowed -> false
+      | _ when 1 < inputs -> admits_diverge_after b result (inputs - 1)
+      | _ when opposite slotted -> false
+      | _ -> (word_code b (next_sibling b (first_child b result))) == word_diverge
+  )
+
+// Read the calls of each function member, its inputs sized by position.
+let read_calls :=
+  | (b e g : bytes) (i stop : u32) : u32 -> match i < stop with
+    | false -> 0
+    | true  -> (
+      let member := group_member g i;
+      let mark := binding_count e;
+      let _ := match (form_of g member) == form_function with
+        | false -> 0
+        | true  -> (
+          let _ := store_word g 48 member;
+          let _ := store_word g 36 (declaration_value e member);
+          walk b e g (declaration_value e member)
+        );
+      let _ := pop_bindings e mark;
+      read_calls b e g (i + 1) stop
+    )
+
+let total_requested :=
+  | (b e g : bytes) (i stop : u32) : bool -> match i < stop with
+    | false -> false
+    | true  -> match requests_total b e g (group_member g i) with
+      | true  -> true
+      | false -> total_requested b e g (i + 1) stop
+
+// The name of a member that is no function, such as a value whose
+// initializer calls back into the group, or zero. No graph follows it.
+let value_member :=
+  | (e g : bytes) (i stop : u32) : u32 -> match i < stop with
+    | false -> 0
+    | true  -> match (form_of g (group_member g i)) == form_function with
+      | true  -> value_member e g (i + 1) stop
+      | false -> declaration_name e (group_member g i)
+
+// A group with only functions, no escaping member and no loop that keeps
+// its size is total. Any other group retains diverge, which a member that
+// asks for a total signature cannot.
+let check_calls :=
+  | (b e g : bytes) (root : u32) : u32 -> (
+    let start := member_start g root;
+    let stop := start + (member_count g root);
+    let _ := store_word g 28 pass_calls;
+    let _ := store_word g 32 root;
+    let _ := store_word g 40 0;
+    let _ := store_word g 44 0;
+    let _ := store_word g 52 0;
+    let _ := set_widths b e g start stop;
+    let _ := read_calls b e g start stop;
+    let _ := close_graphs e g 0;
+    let escaped := load_word g 40;
+    let valued := value_member e g start stop;
+    let failing := match true with
+      | _ when 0 < escaped -> escaped
+      | _ when 0 < valued -> valued
+      | _ -> failing_loop e g 0;
+    let _ := store_word g 28 pass_references;
+    let _ := store_word g 36 0;
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when failing == 0 -> set_group_status g root group_total
+      | _ when total_requested b e g start stop ->
+        reject_rule e rule_termination (node_start b failing)
+      | _ -> set_group_status g root group_diverge
+  )
+
+let function_group :=
+  | (g : bytes) (i stop : u32) : bool -> match i < stop with
+    | false -> false
+    | true  -> match (form_of g (group_member g i)) == form_function with
+      | true  -> true
+      | false -> function_group g (i + 1) stop
+
+// Check every recursive group that holds a function and no type.
+let check_terminations :=
+  | (b e g : bytes) (root stop : u32) : u32 -> match root < stop with
+    | false -> 0
+    | true  -> (
+      let start := member_start g root;
+      let members := start + (member_count g root);
+      let rooted := (component_of g root) == (root + 1);
+      let _ := match true with
+        | _ when elaborate_failed e -> 0
+        | _ when opposite rooted -> 0
+        | _ when opposite ((group_status g root) == group_recursive) -> 0
+        | _ when function_group g start members -> check_calls b e g root
+        | _ -> 0;
+      check_terminations b e g (root + 1) stop
+    )
