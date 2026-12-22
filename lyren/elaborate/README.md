@@ -37,7 +37,7 @@ files.
 Append [main.lr](main.lr) for the filter. Drop indentation and
 whole-line comments with [bind_input.lr](../build/native/bind_input.lr)
 before compiling, as the workspace builder does. Trimmed, the filter
-takes 59,426 of C0's 81,919 input bytes and the parse filter 39,674.
+takes 61,725 of C0's 81,919 input bytes and the parse filter 39,876.
 Each filter reads a request byte first. Request `I` of the parse filter
 writes the image of its source, and request `C` of the checker prints
 `accepted` or the verdict and its source offset.
@@ -90,9 +90,9 @@ result `: b / e`. The variable takes no argument.
 
 An expression is a name, a number, a string, an application, `()`, a
 parenthesized expression, a sequence `(a; b)`, a clause value such as
-`(| (h : ref handle) -> true)` or a match. An arm's pattern is `some x`,
-`none`, `true`, `false`, `_` or a name for the whole subject. Any arm may
-have a guard.
+`(| (h : ref handle) -> true)`, a future `future e`, its postfix await
+`f.await` or a match. An arm's pattern is `some x`, `none`, `true`,
+`false`, `_` or a name for the whole subject. Any arm may have a guard.
 
 ## Rules
 
@@ -114,6 +114,11 @@ have a guard.
   and the signature must admit `diverge` on the arrow its clause
   saturates. A recursion without a signature is unsupported, since it
   would need monomorphic inference of the group.
+- **Futures.** `future e` retains `e` without running it, so making a
+  future has no effect and the effects of `e` stay latent in its type.
+  Its moves happen when it is made, since a future owns its captures. A
+  future has one owner and never copies. `.await` consumes it and adds
+  `async` and its latent effects.
 - **Construction.** Constructor clauses after `with` take one input
   each, and each body checks against the representation. They replace
   the representation constructor, so a type with only a unit entry
@@ -197,12 +202,13 @@ hashed, the same unit ran out of native fuel after 1.2 s.
 ## Not yet
 
 Effect rows of several variables, recursion without a signature,
-certified termination, cells, futures, failure handlers, randomness,
-usage annotations, linear values, one-shot clause values, destructors,
-products, sums, selections, local `let`, field defaults, the generic
-`default`, a constructor set used as a value and functions with several
-clauses are missing, although the parser reads several of them. A `u32`
-numeral is not range checked. The checker never runs a program. The
+certified termination, cells, written future types, failure handlers,
+randomness, usage annotations, linear values, one-shot clause values,
+destructors, products, sums, selections other than `.await`, local
+`let`, field defaults, the generic `default`, a constructor set used as
+a value and functions with several clauses are missing, although the
+parser reads several of them. A `u32` numeral is not range checked. The
+checker never runs a program. The
 [reference evaluator](../interpret/) runs what it accepted, and the
 [guard replay](../../tests/compiler/guards/README.md) and the
 [construction replay](../../tests/compiler/defaults/README.md) use both.
