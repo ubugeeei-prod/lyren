@@ -25,6 +25,8 @@ touched, which stay zero for every refusal.
 | reuse | [reuse.lr](reuse.lr): `release`, `reserve` at the same address, `load_u32` through the old pointer | `refused dead_origin` |
 | reset | [reset.lr](reset.lr): `view` the reservation, `reset`, `load_u32` through the view | `refused dead_origin` |
 | cross | [cross.lr](cross.lr): the first origin at the second reservation | `refused outside_origin` |
+| subobject | [subobject.lr](subobject.lr): a byte `view` of offsets 0 to 3, `at` offset 5 | `refused outside_origin` |
+| exclusive | [exclusive.lr](exclusive.lr): `share`, then `store_u32` through the loan | `refused read_only` |
 | one_past | [one_past.lr](one_past.lr): `load_u8` at offset 8 | `refused outside_origin` |
 | range | [range.lr](range.lr): `load_unaligned_u32` at offset 6 | `refused outside_origin` |
 | alignment | [alignment.lr](alignment.lr): `load_u32` at offset 1 | `refused misaligned` |
@@ -55,10 +57,16 @@ the owner's origin dies too, and the next reservation lands at the same
 address. In dead_empty.lr the same empty view formed before the release,
 and an empty byte view at the old one-past marker is refused as well.
 
+The four-byte loan in subobject.lr reads its own byte 3, refuses a read
+at its one-past marker and cannot form a view of all eight bytes, while
+the parent reads byte 5. In exclusive.lr the refused store changed
+nothing, so the shared loan still reads 0x44332211. After the owner
+stores 0xdeadbeef it reads that. A pointer derived from the shared loan
+and a view of it are refused stores as well.
+
 ## Pending rows
 
 | Rows | Needs |
 | --- | --- |
-| subobject, exclusive | narrowed and shared loans |
 | ffi, stale | scoped foreign loans and callback registrations |
 | mmio, space, direction, width, unmap | device mappings and volatile access |
