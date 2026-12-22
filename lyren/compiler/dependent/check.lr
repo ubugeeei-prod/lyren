@@ -1,46 +1,19 @@
-// Resolve a written usage in the scope before its binder, so neither the
-// binder nor a later one can supply it. A name must have type usage.
-// Levels are always erased.
-let usage_of :=
-  | (b : bytes) (env written : u32) (schema : bool) : u32 -> (
-    let annotated := first b written;
-    let pos := at_pos b annotated;
-    match get (b, written) with
-      | 33 when schema -> reject b 48 pos
-      | 33 -> match get (b, annotated) with
-        | 2 -> annotated
-        | _ -> (
-          let entry := resolve b env annotated;
-          match get (b, second b entry) with
-            | 35 -> first b entry
-            | _  -> reject b 48 pos
-        )
-      | _  -> 0
+// Infer a term whose uses count at multiplier m, then restore the outer
+// multiplier.
+let infer_at :=
+  | (b : bytes) (env term m : u32) : u32 -> (
+    let outer := push_multiplier b m;
+    let entry := infer b env term;
+    let _ := pop_multiplier b outer;
+    entry
   )
 
 // Annotations are types. Names in them demand no runtime value.
 let annotation :=
   | (b : bytes) (env term : u32) : u32 -> (
-    let outer := push_multiplier b 0;
-    let entry := infer b env term;
-    let _ := pop_multiplier b outer;
+    let entry := infer_at b env term 0;
     let rank := sort b entry (at_pos b term);
     entry
-  )
-
-// A call fills a common input of both arms before selecting one, so an
-// inferred zero stands only if neither arm uses that input.
-let shared_zero :=
-  | (b : bytes) (left right : u32) : u32 -> (
-    let both := match zero_inferred b left with
-      | true  -> zero_inferred b right
-      | false -> false;
-    match both with
-      | true  -> 0
-      | false -> (
-        let _ := mark_braces b left (braces b left);
-        mark_braces b right (braces b right)
-      )
   )
 
 // Both arms have fresh binders. Keep the left identities and rename
@@ -292,10 +265,7 @@ let implicit_call :=
     match explicit with
       | 0 -> reject b 36 (at_pos b arg)
       | _ -> (
-        let outer := push_multiplier b (multiplier b (first b explicit));
-        let entry := infer b env arg;
-        let _ := pop_multiplier b outer;
-
+        let entry := infer_at b env arg (multiplier b (first b explicit));
         let filled := implicit_inputs b env fn arg (second b entry);
         match filled with
           | 0 -> reject b 36 (at_pos b arg)
@@ -347,10 +317,7 @@ let named_call :=
     match skipping with
       | false -> applied b env fn (argument b env fn arg)
       | true  -> (
-        let outer := push_multiplier b (multiplier b (first b next));
-        let entry := infer b env (second b arg);
-        let _ := pop_multiplier b outer;
-
+        let entry := infer_at b env (second b arg) (multiplier b (first b next));
         let rank := rank_in b (second b entry);
         let filled := match rank with
           | 0 -> reject b 36 (at_pos b arg)
@@ -376,11 +343,7 @@ let call :=
       | 29 -> match third b ty with
         // The argument selects the arm, so it cannot assume either usage.
         | 0 -> (
-          let outer := push_multiplier b (scaled b 0);
-
-          let actual := infer b env arg;
-
-          let _ := pop_multiplier b outer;
+          let actual := infer_at b env arg (scaled b 0);
 
           let selected := choose b head fn (second b actual) (at_pos b arg);
           applied b env selected (first b actual)
