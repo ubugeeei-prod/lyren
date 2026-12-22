@@ -31,7 +31,10 @@ with the third-generation compiler and lowerer. The editor tests share the
 [same assembly](../native/dependent.lr) of the dependent checker and renderer.
 Each join adds one LF between files. Under `lyren/compiler/dependent/`, core
 consists of `syntax.lr`, `terms.lr`, `substitution.lr`, `kernel.lr`, `check.lr`
-and `facts.lr` in that order. The pass adds `specialize.lr`.
+and `facts.lr` in that order. The CLI filter is about to exceed C0's
+81,919 source bytes, so the joined core drops indentation and whole-line
+comments through [bind_input.lr](../../../lyren/cli/native/bind_input.lr).
+The compiled image is the same. The pass adds `specialize.lr`.
 
 | Filter | Files in order |
 | --- | --- |
