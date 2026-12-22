@@ -1,0 +1,219 @@
+// lint: width=88
+// Constructive propositions over atoms, falsity, not, and, or and implies.
+// No truth table is used: it would accept double negation elimination.
+// A Kripke model whose root forces every fact but not the goal shows that
+// no intuitionistic derivation exists. This theory finds such models; it
+// proves nothing yet, so a goal without a model is unknown with reason 6,
+// never open.
+//
+// Frames: 0 one world, 1 a chain of two, 2 a chain of three, 3 a root below
+// two incomparable worlds. Bit v of above w is set when world v lies above
+// or at w. Atom slots hold the set of worlds where they hold, as a mask in
+// header words 24 to 31, and every such set is closed upward.
+let frame_worlds :=
+  | (frame : u32) : u32 -> match frame with
+    | 0 -> 1
+    | 1 -> 2
+    | _ -> 3
+
+let frame_above :=
+  | (frame w : u32) : u32 -> match true with
+    | _ when frame == 0 -> 1
+    | _ when frame == 1 -> match w with
+      | 0 -> 3
+      | _ -> 2
+    | _ when w == 0 -> 7
+    | _ when frame == 2 -> match w with
+      | 1 -> 6
+      | _ -> 4
+    | _ -> match w with
+      | 1 -> 2
+      | _ -> 4
+
+// Each atom takes one of 2^worlds world sets.
+let frame_radix :=
+  | (frame : u32) : u32 -> match frame with
+    | 0 -> 2
+    | 1 -> 4
+    | _ -> 8
+
+let world_bit :=
+  | (w : u32) : u32 -> match w with
+    | 0 -> 1
+    | 1 -> 2
+    | _ -> 4
+
+let world_in :=
+  | (mask w : u32) : bool -> ((mask / (world_bit w)) % 2) == 1
+
+// Only an atom form [1, 3, slot] has a slot to read.
+let atom_worlds :=
+  | (arena : bytes) (at : u32) : u32 -> slot_value arena (word_at arena (at + 2))
+
+// Forced at no world of the mask. The returned position follows the form.
+let nowhere :=
+  | (arena : bytes) (at frame mask v : u32) : (u32, bool) -> (
+    let (next, here) := forces arena at frame v;
+    let counted := match world_in mask v with
+      | true  -> here
+      | false -> false;
+    match true with
+      | _ when counted -> (next, false)
+      | _ when v == 2 -> (next, true)
+      | _ -> nowhere arena at frame mask (v + 1)
+  )
+
+// Every world of the mask that forces the first form forces the second.
+let preserved :=
+  | (arena : bytes) (at frame mask v : u32) : (u32, bool) -> (
+    let (middle, premise) := forces arena at frame v;
+    let (next, conclusion) := forces arena middle frame v;
+    let broken := match world_in mask v with
+      | false -> false
+      | true  -> match premise with
+        | false -> false
+        | true  -> match conclusion with
+          | true  -> false
+          | false -> true;
+    match true with
+      | _ when broken -> (next, false)
+      | _ when v == 2 -> (next, true)
+      | _ -> preserved arena at frame mask (v + 1)
+  )
+
+let forces :=
+  | (arena : bytes) (at frame w : u32) : (u32, bool) -> (
+    let kind := word_at arena at;
+    let above := frame_above frame w;
+    match true with
+      | _ when kind == 1 -> (at + 3, world_in (atom_worlds arena at) w)
+      | _ when kind == 9 -> (at + 1, false)
+      | _ when kind == 10 -> nowhere arena (at + 1) frame above 0
+      | _ when kind == 13 -> preserved arena (at + 1) frame above 0
+      | _ -> (
+        let (middle, left) := forces arena (at + 1) frame w;
+        let (next, right) := forces arena middle frame w;
+        let value := match kind == 11 with
+          | true  -> match left with
+            | true  -> right
+            | false -> false
+          | false -> match left with
+            | true  -> true
+            | false -> right;
+        (next, value)
+      )
+  )
+
+// Only atoms, falsity and connectives may appear; a comparison is refused.
+let propositional :=
+  | (arena : bytes) (at : u32) : (u32, bool) -> (
+    let kind := word_at arena at;
+    match true with
+      | _ when kind == 1 -> (at + 3, (word_at arena (at + 1)) == 3)
+      | _ when kind == 9 -> (at + 1, true)
+      | _ when kind == 10 -> propositional arena (at + 1)
+      | _ when (kind - 11) < 3 -> (
+        let (middle, left) := propositional arena (at + 1);
+        let (next, right) := propositional arena middle;
+        match left with
+          | true  -> (next, right)
+          | false -> (next, false)
+      )
+      | _ -> (at, false)
+  )
+
+let logical_facts :=
+  | (arena : bytes) (i at : u32) : bool -> match i == (assumption_count arena) with
+    | true  -> true
+    | false -> (
+      let (_, plain) := propositional arena (at + 2);
+      match plain with
+        | true  -> logical_facts arena (i + 1) (next_fact arena at)
+        | false -> false
+    )
+
+let forced_facts :=
+  | (arena : bytes) (i at frame : u32) : bool ->
+    match i == (assumption_count arena) with
+      | true  -> true
+      | false -> (
+        let (_, held) := forces arena (at + 2) frame 0;
+        match held with
+          | true  -> forced_facts arena (i + 1) (next_fact arena at) frame
+          | false -> false
+      )
+
+// u is closed upward when it contains everything above each of its worlds.
+let contains :=
+  | (u m v : u32) : bool -> match true with
+    | _ when v == 3 -> true
+    | _ when world_in m v -> match world_in u v with
+      | true  -> contains u m (v + 1)
+      | false -> false
+    | _ -> contains u m (v + 1)
+
+let upward :=
+  | (frame u w : u32) : bool -> match true with
+    | _ when w == 3 -> true
+    | _ when world_in u w -> match contains u (frame_above frame w) 0 with
+      | true  -> upward frame u (w + 1)
+      | false -> false
+    | _ -> upward frame u (w + 1)
+
+let upward_slots :=
+  | (arena : bytes) (frame mask slot : u32) : bool -> match true with
+    | _ when mask == 0 -> true
+    | _ when (mask % 2) == 1 -> match upward frame (slot_value arena slot) 0 with
+      | true  -> upward_slots arena frame (mask / 2) (slot + 1)
+      | false -> false
+    | _ -> upward_slots arena frame (mask / 2) (slot + 1)
+
+// The payload is the frame, the number of slots, then slot and world-set
+// pairs. Status 4 marks this Kripke countermodel.
+let emit_kripke :=
+  | (arena : bytes) (frame mask cost : u32) : (u32, u32, u32) -> (
+    let at := certificate_base 0;
+    let _ := set_word arena at frame;
+    let stop := model_slots arena mask 0 (at + 2);
+    let _ := set_word arena (at + 1) ((stop - (at + 2)) / 2);
+    (4, stop - at, cost)
+  )
+
+// Assignments that are not closed upward are skipped without a charge.
+// Every candidate model costs one step, in frame order, then by index.
+let logic_models :=
+  | (arena : bytes) (budget spent frame mask k : u32) : (u32, u32, u32) -> (
+    let past := assign_slots arena mask k (frame_radix frame) 0;
+    let candidate := match past with
+      | 0 -> upward_slots arena frame mask 0
+      | _ -> false;
+    let refuted := match candidate with
+      | true  -> match forced_facts arena 0 (facts_start arena) frame with
+        | true  -> (
+          let (_, goal) := forces arena (goal_start 0) frame 0;
+          match goal with
+            | true  -> false
+            | false -> true
+        )
+        | false -> false
+      | false -> false;
+    match true with
+      | _ when 0 < past -> match frame == 3 with
+        | true  -> (3, 6, spent)
+        | false -> logic_models arena budget spent (frame + 1) mask 0
+      | _ when candidate -> match true with
+        | _ when spent == budget -> (3, 1, spent)
+        | _ when refuted -> emit_kripke arena frame mask (spent + 1)
+        | _ -> logic_models arena budget (spent + 1) frame mask (k + 1)
+      | _ -> logic_models arena budget spent frame mask (k + 1)
+  )
+
+let solve_logic :=
+  | (arena : bytes) (budget : u32) : (u32, u32, u32) -> (
+    let (_, plain) := propositional arena (goal_start 0);
+    match plain with
+      | false -> (3, 2, 0)
+      | true  -> match logical_facts arena 0 (facts_start arena) with
+        | true  -> logic_models arena budget 0 0 (key_mask arena) 0
+        | false -> (3, 2, 0)
+  )

@@ -27,16 +27,21 @@ let open_arena :=
   )
 
 // Signature 1 version 1 supplies both numeric sorts and their comparisons.
+// Version 2 adds propositional atoms, falsity and the connectives 10 not,
+// 11 and, 12 or and 13 implies.
 let declare_signature :=
   | (arena : bytes) (id version : u32) : u32 -> match true with
     | _ when 0 < (word_at arena 2) -> fail_arena arena 5
-    | _ when id == 1 -> match version == 1 with
+    | _ when id == 1 -> match (version - 1) < 2 with
       | true  -> (
         let _ := set_word arena 2 id;
         set_word arena 3 version
       )
       | false -> fail_arena arena 5
     | _ -> fail_arena arena 5
+
+let connectives :=
+  | (arena : bytes) : bool -> (word_at arena 3) == 2
 
 let term_word :=
   | (arena : bytes) (t field : u32) -> word_at arena (((term_base 0) + (t * 4)) + field)
@@ -67,12 +72,18 @@ let add_term :=
       )
   )
 
+// A variable of sort 3 is a propositional atom, available from version 2.
+let variable_sort :=
+  | (arena : bytes) (sort_id : u32) : bool -> match sort_id with
+    | 3 -> connectives arena
+    | _ -> numeric_sort sort_id
+
 let declare_variable :=
   | (arena : bytes) (sort_id : u32) : u32 -> (
     let slot := slot_count arena;
     match true with
       | _ when slot == (slot_limit 0) -> fail_arena arena (failure_capacity 0)
-      | _ when numeric_sort sort_id -> (
+      | _ when variable_sort arena sort_id -> (
         let _ := set_word arena ((slot_base 0) + slot) sort_id;
         let _ := set_word arena 4 (slot + 1);
         add_term arena 1 sort_id slot 0
@@ -118,6 +129,22 @@ let declare_relation :=
         | false -> fail_arena arena 2
       | _ -> fail_arena arena 2
   )
+
+// Kinds 9 falsity, 10 not, 11 and, 12 or and 13 implies take propositions.
+let connective_operands :=
+  | (arena : bytes) (kind x y : u32) : bool -> match kind with
+    | 9  -> true
+    | 10 -> (sort_of_known arena x) == 3
+    | _  -> match (kind - 11) < 3 with
+      | true  -> operands_of arena 3 x y
+      | false -> false
+
+let declare_connective :=
+  | (arena : bytes) (kind x y : u32) : u32 -> match connectives arena with
+    | false -> fail_arena arena 2
+    | true  -> match connective_operands arena kind x y with
+      | true  -> add_term arena kind 3 x y
+      | false -> fail_arena arena 2
 
 let assumption_word :=
   | (arena : bytes) (i field : u32) ->
@@ -183,23 +210,23 @@ let pop_scope :=
 let serialize :=
   | (arena : bytes) (t at limit : u32) : u32 -> (
     let kind := term_kind arena t;
+    let _ := match limit < (at + 3) with
+      | true  -> 0
+      | false -> set_word arena at kind;
     match true with
       | _ when limit < (at + 3) -> 0
       | _ when kind < 3 -> (
-        let _ := set_word arena at kind;
         let _ := set_word arena (at + 1) (term_sort arena t);
         let _ := set_word arena (at + 2) (term_word arena t 2);
         at + 3
       )
       | _ when kind < 5 -> (
-        let _ := set_word arena at kind;
         let _ := set_word arena (at + 1) (term_sort arena t);
         serialize_pair arena t (at + 2) limit
       )
-      | _ -> (
-        let _ := set_word arena at kind;
-        serialize_pair arena t (at + 1) limit
-      )
+      | _ when kind == 9 -> at + 1
+      | _ when kind == 10 -> serialize arena (term_word arena t 2) (at + 1) limit
+      | _ -> serialize_pair arena t (at + 1) limit
   )
 
 let serialize_pair :=
@@ -220,11 +247,24 @@ let check_term :=
     let sort_id := word_at arena (at + 1);
     let operand := word_at arena (at + 2);
     match true with
+      | _ when end < (at + 1) -> (0, 0)
+      | _ when kind == 9 -> (at + 1, 3)
+      | _ when kind == 10 -> check_negation arena at end
       | _ when end < (at + 3) -> (0, 0)
       | _ when kind == 6 -> check_relation arena at end
       | _ when kind == 7 -> check_relation arena at end
+      | _ when (kind - 11) < 3 -> check_operands arena (at + 1) end 3
+      | _ when kind == 1 -> check_slot arena at sort_id operand
       | _ when numeric_sort sort_id -> check_numeric arena at end kind sort_id operand
       | _ -> (0, 0)
+  )
+
+let check_negation :=
+  | (arena : bytes) (at end : u32) : (u32, u32) -> (
+    let (next, sort_id) := check_term arena (at + 1) end;
+    match sort_id == 3 with
+      | true  -> (next, 3)
+      | false -> (0, 0)
   )
 
 let check_numeric :=
@@ -260,8 +300,8 @@ let check_operands :=
       )
   )
 
-// A comparison yields a proposition. Read the compared sort from the
-// second word of the form with compared_sort.
+// A comparison yields a proposition. compared_sort reads the sort of its
+// operands from the form.
 let check_relation :=
   | (arena : bytes) (at end : u32) : (u32, u32) -> (
     let (middle, left) := check_term arena (at + 1) end;
@@ -277,5 +317,9 @@ let check_relation :=
       | _ -> (0, 0)
   )
 
+// Zero for any proposition that is not a comparison. An atom's slot sits
+// where a comparison keeps its sort, so the kind must be checked first.
 let compared_sort :=
-  | (arena : bytes) (at : u32) : u32 -> word_at arena (at + 2)
+  | (arena : bytes) (at : u32) : u32 -> match ((word_at arena at) - 6) < 2 with
+    | true  -> word_at arena (at + 2)
+    | false -> 0

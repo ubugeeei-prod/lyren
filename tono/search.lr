@@ -3,11 +3,12 @@
 // costs one step, including a failed one. A budget of zero allows no
 // attempt. Results never depend on the order in which attempts complete.
 //
-// solve returns (status, detail, cost). Status 1 is a proof and status 2
-// a candidate countermodel; detail is then the payload length at the
-// certificate base. Status 3 is unknown with reason 1 budget,
-// 2 unsupported, 3 no derivation within the bounded search, 4 capacity
-// or 5 a certificate that failed its own replay.
+// solve returns (status, detail, cost). Status 1 is a proof, status 2 a
+// candidate countermodel and status 4 a Kripke countermodel; detail is
+// then the payload length at the certificate base. Status 3 is unknown
+// with reason 1 budget, 2 unsupported, 3 no derivation within the bounded
+// search, 4 capacity, 5 a certificate that failed its own replay or 6 no
+// countermodel in a theory that proves nothing yet.
 let key_limit :=
   | (_ : u32) -> (work_base 0) + 1536
 
@@ -296,14 +297,16 @@ let natural_assignments :=
         | _ -> natural_assignments arena budget spent mask radix (k + 1)
       | _ -> (3, 3, spent + k)
 
+// Bounds are read only after every fact is known to compare naturals.
 let natural_countermodel :=
-  | (arena : bytes) (budget spent : u32) : (u32, u32, u32) -> (
-    let (_, own) := constant_bound arena (goal_start 0) 0;
-    let bound := fact_bound arena 0 (facts_start arena) own;
+  | (arena : bytes) (budget spent : u32) : (u32, u32, u32) ->
     match facts_of_sort arena 1 0 (facts_start arena) with
-      | true  -> natural_assignments arena budget spent (key_mask arena) (bound + 2) 0
       | false -> (3, 2, spent)
-  )
+      | true  -> (
+        let (_, own) := constant_bound arena (goal_start 0) 0;
+        let bound := fact_bound arena 0 (facts_start arena) own;
+        natural_assignments arena budget spent (key_mask arena) (bound + 2) 0
+      )
 
 let solve_natural :=
   | (arena : bytes) (rules budget order : u32) : (u32, u32, u32) -> (
@@ -424,12 +427,13 @@ let replay_cached :=
     checked_proof arena stop (word_at arena cost_at)
   )
 
+// A goal that is not a comparison belongs to the constructive logic.
 let fresh_search :=
   | (arena : bytes) (rules budget order : u32) : (u32, u32, u32) ->
     match compared_sort arena (goal_start 0) with
       | 1 -> solve_natural arena rules budget order
       | 2 -> solve_wrapping arena rules budget
-      | _ -> (3, 2, 0)
+      | _ -> solve_logic arena budget
 
 let solve :=
   | (arena : bytes) (goal rules budget order : u32) : (u32, u32, u32) -> (

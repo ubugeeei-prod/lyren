@@ -15,6 +15,7 @@ library itself never allocates.
 | [linear.lr](linear.lr) | Natural rows, evaluation and variable masks |
 | [replay.lr](replay.lr) | Independent certificate replay |
 | [search.lr](search.lr) | Stable search, budgets, countermodels and the cache |
+| [logic.lr](logic.lr) | Constructive propositions and Kripke countermodels |
 | [session.lr](session.lr) | Session wire format |
 | [main.lr](main.lr) | Batch process interface |
 
@@ -29,7 +30,7 @@ lower and link as for any C0 unit. M names the directory holding the
 native compiler and lowerer.
 
 ```sh
-cat tono/{words,terms,linear,replay,search,session,main}.lr > .work/solver.lr
+cat tono/{words,terms,linear,replay,search,logic,session,main}.lr > .work/solver.lr
 "$M/compiler" < .work/solver.lr > .work/solver.b0
 "$M/lower" < .work/solver.b0 > .work/solver.o
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
@@ -65,16 +66,19 @@ acyclic.
 | 9, 10 | push, pop | none |
 | 11 | solve | goal, rules, budget, completion order |
 | 12 | replay | goal, length, certificate words |
+| 13 | connective | kind, left term, right term |
 
 Output word 0 holds the number of output words. A solve appends 11,
 status, detail, cost and a payload. Status 1 is a proof whose detail is
 the certificate length. Status 2 is a candidate countermodel: the number
-of slots, then slot and value pairs. Status 3 is unknown with reason
-1 budget, 2 unsupported, 3 no derivation within the bounded search,
-4 capacity or 5 a certificate that failed its own replay. A replay
-appends 12 and its verdict. A rejected command appends 13, a failure
-code and its index, then the session stops. A complete stream ends with
-14 and the command count.
+of slots, then slot and value pairs. Status 4 is a Kripke countermodel:
+the frame, the number of slots, then slot and world-set pairs. Status 3
+is unknown with reason 1 budget, 2 unsupported, 3 no derivation within
+the bounded search, 4 capacity, 5 a certificate that failed its own
+replay or 6 no countermodel in a theory that proves nothing yet. A
+replay appends 12 and its verdict. A rejected command appends 13, a
+failure code and its index, then the session stops. A complete stream
+ends with 14 and the command count.
 
 Command failures: 1 malformed, 2 ill-typed or unknown term, 4 capacity,
 5 unsupported or repeated signature, 6 duplicate stable identity in
@@ -91,6 +95,24 @@ wrapping addition.
 The rule mask has bit 2^r for rule r. Rule 1 cites an assumption, rule 2
 is a natural linear combination and rule 3 checks every eight-bit
 assignment. Mask 14 permits all three. Mask 0 disables search.
+
+Version 2 adds propositional atoms, which are variables of sort 3, and
+command 13 with kind 9 falsity, 10 not, 11 and, 12 or or 13 implies.
+Their operands are propositions; falsity ignores them and not reads only
+the left term.
+
+## Constructive propositions
+
+A goal that is not a comparison goes to [logic.lr](logic.lr). Truth
+tables are never used, because they accept `not (not p)` as proof of p.
+Instead the theory searches Kripke models: frame 0 has one world, frame 1
+a chain of two, frame 2 a chain of three and frame 3 a root below two
+incomparable worlds. Each atom holds on an upward-closed set of worlds.
+A model whose root forces every fact but not the goal shows that no
+intuitionistic derivation exists. Each candidate model costs one step;
+sets that are not upward closed are skipped free. The theory does not
+prove anything yet, so exhausting the frames gives reason 6 rather than
+an open verdict.
 
 ## Search
 
@@ -162,7 +184,8 @@ The arena holds 8 variable slots, 256 terms, 64 facts, 16 scopes and
 64 certificate nodes. The cache key with the goal and every fact in scope
 fits in 1,536 words. Combinations use at most one premise. Products need
 a constant factor. The eight-bit enumeration stops at two variables.
-Propositional, congruence, rational, polynomial and inductive theories
-are not implemented. The kernel adapter cannot rebuild weights above
-one, large numerals or eight-bit cases, so `double` is replayed but not
-kernel checked.
+Propositions have countermodels of at most three worlds and no proofs.
+Path, congruence, rational, polynomial and inductive theories are not
+implemented. The kernel adapter cannot rebuild weights above one, large
+numerals or eight-bit cases, so `double` is replayed but not kernel
+checked.
