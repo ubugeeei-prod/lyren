@@ -140,10 +140,9 @@ let target_name :=
 
 let checked_target :=
   | (item : target) : u32 -> (
-    let (_, name, path, deps) := target_parts item;
+    let (_, name, path, _) := target_parts item;
     let _ := require_value (valid_name (name, 0));
     let _ := require_value (valid_path (path, 0));
-    let _ := checked_names deps;
     checked_invocation item
   )
 
@@ -208,21 +207,85 @@ let checked_invocation :=
       checked_arguments items
     )
 
-// A dependency contributes only its name to the row of its consumer.
-let checked_names :=
-  | (items : targets) : u32 -> match items with
-    | no_targets        -> 0
-    | more (item, rest) -> (
-      let _ := require_value (valid_name (target_name item, 0));
-      checked_names rest
-    )
-
 let checked_targets :=
   | (items : targets) : u32 -> match items with
     | no_targets        -> 0
     | more (item, rest) -> (
       let _ := checked_target item;
       checked_targets rest
+    )
+
+// Values are immutable trees. Two targets are the same value when their
+// kind, name, path and dependencies agree. Generated targets also carry a
+// tool, but no dependency can resolve to one.
+let identical_target :=
+  | (item : target, other : target) : bool -> (
+    let (kind, name, path, deps) := target_parts item;
+    let (other_kind, other_name, other_path, other_deps) := target_parts other;
+    match same_text (kind, other_kind, 0) with
+      | false -> false
+      | true  -> match same_text (name, other_name, 0) with
+        | false -> false
+        | true  -> match same_text (path, other_path, 0) with
+          | false -> false
+          | true  -> identical_targets (deps, other_deps)
+  )
+
+let identical_targets :=
+  | (items : targets, others : targets) : bool -> match items with
+    | no_targets        -> match others with
+      | no_targets  -> true
+      | more (_, _) -> false
+    | more (item, rest) -> match others with
+      | no_targets          -> false
+      | more (other, after) -> match identical_target (item, other) with
+        | true  -> identical_targets (rest, after)
+        | false -> false
+
+let resolution := (
+  | unresolved
+  | resolved target
+)
+
+let listed_as :=
+  | (items : targets, name : bytes) : resolution -> match items with
+    | no_targets        -> unresolved
+    | more (item, rest) -> match same_text (target_name item, name, 0) with
+      | true  -> resolved item
+      | false -> listed_as (rest, name)
+
+// A row names a dependency only by label, so the dependency must be the
+// same library value that the package lists under that name. Otherwise
+// the plan would silently describe a different graph. C8 follows the
+// dedicated reader: a missing dependency or one that is not a library.
+let checked_dependency :=
+  | (items : targets, dependency : target) : u32 -> (
+    let (kind, name, _, _) := target_parts dependency;
+    let library_kind := same_text (kind, "library", 0);
+    match listed_as (items, name) with
+      | unresolved      -> host_refuse 8
+      | resolved listed -> match library_kind with
+        | false -> host_refuse 8
+        | true  -> match identical_target (listed, dependency) with
+          | true  -> 0
+          | false -> host_refuse 8
+  )
+
+let checked_dependencies :=
+  | (items : targets, deps : targets) : u32 -> match deps with
+    | no_targets              -> 0
+    | more (dependency, rest) -> (
+      let _ := checked_dependency (items, dependency);
+      checked_dependencies (items, rest)
+    )
+
+let resolved_targets :=
+  | (items : targets, remaining : targets) : u32 -> match remaining with
+    | no_targets        -> 0
+    | more (item, rest) -> (
+      let (_, _, _, deps) := target_parts item;
+      let _ := checked_dependencies (items, deps);
+      resolved_targets (items, rest)
     )
 
 let edition_text :=
@@ -301,6 +364,7 @@ let publish :=
     let request (label, _, _) := pinned;
     let package (version, items) := value;
     let _ := checked_targets items;
+    let _ := resolved_targets (items, items);
     let _ := row ("package", label, edition_text version);
     target_rows (label, items)
   )
