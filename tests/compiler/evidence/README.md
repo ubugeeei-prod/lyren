@@ -194,6 +194,50 @@ Changing one byte of the module inside the archive fails the read.
 These are static checks. No editor or JavaScript engine runs here, so the
 companion's README lists the steps to try it in an editor.
 
+## Memory rows
+
+[memory.lr](memory.lr) replays the
+[memory scenarios](../../../lyren/.x/tests/memory.jsonl) through the same
+CLI filter with request byte D. The fragment has no imports, so each
+source follows the [atomic interface](../../../lyren/std/sync/atomic.lr)
+and one LF. A row runs when [tests/dependent/atomic](../../dependent/atomic/)
+holds a source named by its id. An accepted row must return D with status
+0. A rejected row must exit 1 with E37 at the evidence `trivial`, so no
+other error can stand in for the order rule. Exactly six rows run.
+
+| Rows | Observation |
+| --- | --- |
+| `memory_invalid_load`, `memory_invalid_store`, `memory_bad_fence` | E37 for a release load, an acquire store and a relaxed fence |
+| `memory_cas_release` | E37 for an acquire failure after a release success |
+| `memory_cas_sc` | D for an acquire failure after a seq_cst success |
+| `memory_order` | E37, since the table of an unknown order does not reduce |
+
+Two adjacent sources forward the evidence of a generic load. The caller
+choosing seq_cst checks, and the one choosing release reports E37 at its
+`trivial`.
+
+The replay then compiles and runs the independent
+[order model](../../../lyren/.x/tests/orders.lr) and checks all 45 of its
+combinations: load, store, the type shared by every read-modify-write,
+fence, and each success order of a comparison against every failure
+order. Each forbidden combination is a unit of its own and must report
+E37, because the first error ends a check. The 25 permitted ones share
+one unit, which must check. On Darwin arm64 the whole replay takes about
+2.4 s.
+
+The other 21 rows stay pending.
+
+- Executions with reads-from, modification order and happens-before:
+  `memory_cas_weak`, `memory_cas_strong`, `memory_cas_read`,
+  `memory_mixed`, `memory_width`, `memory_read_pair`, `memory_publish`,
+  `memory_relaxed`, `memory_sequence`, `memory_break`, `memory_fences`,
+  `memory_sb`, `memory_sb_sc`, `memory_coherence`, `memory_cycle` and
+  `memory_volatile`
+- Storage lifetimes shared with foreign threads: `memory_reuse` and
+  `memory_ffi`
+- Target support, address spaces and progress: `memory_irq`,
+  `memory_device` and `memory_progress`
+
 ## Rechecking closed evidence
 
 [The kernel probe](kernel.lr) takes a single raw byte. Compile the core
