@@ -11,15 +11,17 @@ let emit :=
 let text :=
   | (s : bytes) -> emit (s, 0)
 
+let escape_byte :=
+  | (38 : u32) -> text "&amp;"
+  | (60 : u32) -> text "&lt;"
+  | (62 : u32) -> text "&gt;"
+  | (x : u32)  -> write x
+
 let escaped :=
   | (b : bytes, i : u32, end : u32) : u32 -> match i == end with
-    | true -> 0
+    | true  -> 0
     | false -> (
-      let _ := match get (b, i) with
-        | 38 -> text "&amp;"
-        | 60 -> text "&lt;"
-        | 62 -> text "&gt;"
-        | _  -> write (get (b, i));
+      let _ := escape_byte (get (b, i));
       escaped (b, i + 1, end)
     )
 
@@ -37,9 +39,9 @@ let next_line :=
     | _ -> end + 1
 
 let space :=
-  | (x : u32) -> match x with
-    | 9 -> true
-    | _ -> x == 32
+  | 9  -> true
+  | 32 -> true
+  | _  -> false
 
 let skip :=
   | (b : bytes, i : u32) : u32 -> match space (get (b, i)) with
@@ -121,20 +123,30 @@ let section :=
   )
 
 // Only consecutive, left-aligned doc lines attach to a top-level let.
-// Retain their starting offset rather than copying or rescanning prefixes.
+let documentation := (
+  | absent
+  | pending u32
+)
+
+let attach :=
+  | (b : bytes, i : u32, docs : documentation) -> match docs with
+    | absent -> 0
+    | pending first -> match declaration (b, i) with
+      | true  -> section (b, first, i)
+      | false -> 0
+
 let scan :=
-  | (b : bytes, i : u32, first : u32) : u32 -> match get (b, i) with
+  | (b : bytes, i : u32, docs : documentation) : u32 -> match get (b, i) with
     | 0 -> text "</main>\n"
     | _ -> (
       let next := next_line (b, line_end (b, i));
       match marker (b, i) with
-        | true -> scan (b, next, first)
+        | true -> match docs with
+          | absent    -> scan (b, next, pending i)
+          | pending _ -> scan (b, next, docs)
         | false -> (
-          let _ := match true with
-            | _ when first == i -> 0
-            | _ when declaration (b, i) -> section (b, first, i)
-            | _ -> 0;
-          scan (b, next, next)
+          let _ := attach (b, i, docs);
+          scan (b, next, absent)
         )
     )
 
@@ -167,5 +179,5 @@ let main :=
     let _ := put (b, end + 3, 0);
     let _ := text "<!doctype html>\n<meta charset=utf-8>\n";
     let _ := text "<title>Lyren API</title>\n<main><h1>Lyren API</h1>\n";
-    scan (b, 0, 0)
+    scan (b, 0, absent)
   )
