@@ -88,25 +88,38 @@ Next, [erasure.lr](erasure.lr) sends each row of
 which selects the dependent grammar for these next-dialect modules. An
 accepted row must return D with status 0. Its `zero` list must name
 exactly the inputs of the outer telescope of `target` that print `@ 0`
-under T. Usages inside a domain belong to a nested function. Every
-rejected row must report the usage violation E49.
+in the expanded preview (request X), written or inferred. Usages inside
+a domain belong to a nested function. Every rejected row must report the
+usage violation E49.
 
-Five rows pass: `explicit`, `forward`, `return_zero`, `implicit_zero` and
-`runtime_call`. The other 15 are skipped by id and the replay requires
-exactly five checked rows.
+A row with a `previous` module and a `client` publishes the previous
+module first. Both modules and the old client against the previous
+module must check. The change is `compatible` when both zero lists agree
+and the old client still checks against the new module, and `breaking`
+when that client reports E49. `freeze` turns an inferred zero into a
+written one. `regression` starts to return the input.
 
-- `inferred`, `retained`, `implicit_operation`, `freeze` and `regression`
-  need inferred erasure. Without it every unannotated input is retained:
-  `inferred` fails, while the empty lists of `retained` and
-  `implicit_operation` would pass vacuously. The last two rows also replay
-  an old client against a new interface.
+Ten rows pass: `inferred`, `explicit`, `retained`, `return_zero`,
+`implicit_zero`, `forward`, `runtime_call`, `implicit_operation`, `freeze`
+and `regression`. The other 10 are skipped by id and the replay requires
+exactly ten checked rows.
+
 - `branch`, `capture`, `implicit_runtime`, `invalid_proof` and `transport`
   need `match`, closures, named implicit arguments or paths. They stop
   with E31.
 - `index`, `bound`, `strict_read` and `linear` need references, arrays,
   bounds, effects or linear types, and `literal_pattern` literal patterns.
 
-Six adjacent sources check numerals under D. An expected `nat` accepts
+The expanded preview must print `f : forall (k @ 0 : nat) -> u32` when
+`f` only forwards `k` to an unannotated `i` that ignores its input, while
+T prints `i : forall (n : nat) -> u32`. Six adjacent sources check the
+inference under D: the chain itself and an erased argument for such an
+input are accepted, while the same argument through a function parameter
+or a declared signature reports E49. A common input of two clauses
+accepts an erased argument when neither clause uses it and reports E49
+when the clause selected later returns it.
+
+Six more sources check numerals under D. An expected `nat` accepts
 4,294,967,296 and an argument takes the type of its domain. The same
 literal at `u32` reports E30. A `nat` value, a call returning `nat` and a
 numeral defaulted to `u32` without an expected type each report E38 in

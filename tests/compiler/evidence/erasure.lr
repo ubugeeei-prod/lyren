@@ -1,27 +1,22 @@
 // lint: width=88
 // Replay tests/elaboration/erasure.jsonl through the CLI filter. Every row
-// is a fresh next-dialect module, so request D forces dependent checking.
-// A zero list names the target's own inputs whose checked usage is 0.
+// is a fresh next-dialect module, so requests D and X force dependent
+// checking. A zero list names the target's own inputs whose written or
+// inferred usage is 0 in the expanded preview.
 //
-// Pending rows need inferred erasure, a construct this fragment lacks or
-// a replay of an old client against a new interface.
+// Pending rows need a construct this fragment lacks.
 let pending_erasure :=
   | (id : bytes) : bool -> match true with
-    | _ when same_text (id, "inferred")           -> true
-    | _ when same_text (id, "retained")           -> true
-    | _ when same_text (id, "implicit_operation") -> true
-    | _ when same_text (id, "branch")             -> true
-    | _ when same_text (id, "capture")            -> true
-    | _ when same_text (id, "implicit_runtime")   -> true
-    | _ when same_text (id, "index")              -> true
-    | _ when same_text (id, "bound")              -> true
-    | _ when same_text (id, "invalid_proof")      -> true
-    | _ when same_text (id, "strict_read")        -> true
-    | _ when same_text (id, "transport")          -> true
-    | _ when same_text (id, "literal_pattern")    -> true
-    | _ when same_text (id, "linear")             -> true
-    | _ when same_text (id, "freeze")             -> true
-    | _                                           -> same_text (id, "regression")
+    | _ when same_text (id, "branch")           -> true
+    | _ when same_text (id, "capture")          -> true
+    | _ when same_text (id, "implicit_runtime") -> true
+    | _ when same_text (id, "index")            -> true
+    | _ when same_text (id, "bound")            -> true
+    | _ when same_text (id, "invalid_proof")    -> true
+    | _ when same_text (id, "strict_read")      -> true
+    | _ when same_text (id, "transport")        -> true
+    | _ when same_text (id, "literal_pattern")  -> true
+    | _                                         -> same_text (id, "linear")
 
 let opening_bracket :=
   | 40  -> true
@@ -86,7 +81,31 @@ let zero_field :=
     slice_of (b, open, key_end (b, open, end, "]"))
   )
 
-// An accepted row checks under D. Its printed target type must list the
+let target_zeros :=
+  | (dir cli source : bytes) : bytes ->
+    zero_inputs (query_type dir cli "X" source "\ttarget\t") 0 "["
+
+// Publish the previous module first. Both modules check alone and the old
+// client checks against the previous one. The change is compatible when
+// the zero lists agree and that client still checks against the new
+// module. It is breaking when the client fails with a usage violation.
+let compatibility :=
+  | (dir cli b : bytes) (start end : u32) (source zeros : bytes) : bytes -> (
+    let previous := field (b, start, end, "\"previous\":\"");
+    let client := append_bytes ("\n\n", field (b, start, end, "\"client\":\""));
+    let old := cli_status dir cli "D" (append_bytes (previous, client));
+    let _ := require (old == 0, "old client rejected by the previous module");
+    let before := target_zeros dir cli previous;
+    let replay := cli_status dir cli "D" (append_bytes (source, client));
+    let reply := read_text (append_bytes (dir, "stdout"));
+    match replay with
+      | 0 when same_text (before, zeros)         -> "compatible"
+      | 0                                        -> "unreviewed"
+      | _ when matches_at (reply, 0, "E49@", 0) -> "breaking"
+      | _                                        -> "rejected"
+  )
+
+// An accepted row checks under D. Its expanded target type must list the
 // same zero inputs. Every supported rejection is a usage violation.
 let erasure_row :=
   | (dir cli b : bytes) (start end : u32) (id : bytes) : u32 -> (
@@ -96,9 +115,15 @@ let erasure_row :=
       | 0 -> (
         let _ := require_row (id, status == 0);
         let _ := expect (cli, append_bytes (dir, "stdout"), "D");
-        let printed := fact_type dir cli source "\ttarget\t";
-        let zeros := zero_inputs printed 0 "[";
-        require_row (id, same_text (zeros, zero_field (b, start, end)))
+        let zeros := target_zeros dir cli source;
+        let _ := require_row (id, same_text (zeros, zero_field (b, start, end)));
+        match key_end (b, start, end, "\"previous\":\"") with
+          | 0 -> 0
+          | _ -> (
+            let observed := compatibility dir cli b start end source zeros;
+            let wanted := field (b, start, end, "\"compatibility\":\"");
+            require_row (id, same_text (observed, wanted))
+          )
       )
       | _ -> rejected_as dir id status "E49@";
     1
@@ -142,12 +167,66 @@ let numeral_cases :=
       numeral_cases dir cli (i + 1)
     )
 
+// Adjacent inference. A zero flows through a direct call, but not through
+// a function parameter or a declared signature, which publish their own
+// binders. A common input of two clauses is zero only if neither uses it.
+let inference_case :=
+  | 0 -> ("let i := | (n : nat) -> 7\nlet f := | (k : nat) -> i k", "")
+  | 1 -> ("let i := | (n : nat) -> 7\nlet t := | (k @ 0 : nat) -> i k", "")
+  | 2 -> (
+    let apply := "let a := | (g : nat -> nat) (x : nat) -> g x\n";
+    let call := "let t := | (k @ 0 : nat) -> a (| (v : nat) -> v) k";
+    (append_bytes (apply, call), "E49@")
+  )
+  | 3 -> (
+    let signed := "let i : forall (n : nat) -> u32 := | (n : nat) -> 7\n";
+    (append_bytes (signed, "let t := | (k @ 0 : nat) -> i k"), "E49@")
+  )
+  | 4 -> (
+    let arms := "let f := | (a : nat) (x : u32) -> 7 | (a : nat) (b : bool) -> 8\n";
+    (append_bytes (arms, "let t := | (k @ 0 : nat) -> f k true"), "")
+  )
+  | _ -> (
+    let arms := "let f := | (a : nat) (x : u32) -> 7 | (a : nat) (b : bool) -> a\n";
+    (append_bytes (arms, "let t := | (k @ 0 : nat) -> f k true"), "E49@")
+  )
+
+let inference_cases :=
+  | (dir cli : bytes) (i : u32) : u32 -> match i with
+    | 6 -> 0
+    | _ -> (
+      let (source, code) := inference_case i;
+      let status := cli_status dir cli "D" source;
+      let _ := match size code with
+        | 0 -> (
+          let _ := require_row (source, status == 0);
+          expect (cli, append_bytes (dir, "stdout"), "D")
+        )
+        | _ -> rejected_as dir source status code;
+      inference_cases dir cli (i + 1)
+    )
+
+// The expanded preview shows a zero inferred through a call. The plain
+// type query still prints only written usages.
+let preview_cases :=
+  | (dir cli : bytes) : u32 -> (
+    let (chain, _) := inference_case 0;
+    let expanded := query_type dir cli "X" chain "\tf\t";
+    let shown := "forall (k @ 0 : nat) -> u32";
+    let _ := require (same_text (expanded, shown), "inferred zero not shown");
+    let (marked, _) := inference_case 1;
+    let plain := query_type dir cli "T" marked "\ti\t";
+    require (same_text (plain, "forall (n : nat) -> u32"), "T shows an inferred zero")
+  )
+
 let erasure_replay :=
   | (dir : bytes) : u32 -> (
     let cli := append_bytes (dir, "evidence-cli");
     let rows := read_text "tests/elaboration/erasure.jsonl";
     let tally := erasure_rows dir cli rows 0 0;
-    let _ := require (tally == 5, "expected 5 checked erasure rows");
+    let _ := require (tally == 10, "expected 10 checked erasure rows");
+    let _ := preview_cases dir cli;
+    let _ := inference_cases dir cli 0;
     numeral_cases dir cli 0
   )
 
