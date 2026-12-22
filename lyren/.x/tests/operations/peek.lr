@@ -1,0 +1,119 @@
+// rule: iter.peekable looks at the next item without taking it (20-std-crosswalk.md)
+// No row covers peekable. A run-length encoding of 1, 1, 2, 2, 2, 3 takes
+// each word with next_peeked and its repeats with next_if equal_to, which
+// leaves the first different word held: 1x2 2x3 3x1. A counted stage
+// under the peekable shows that a held word is never pulled twice.
+// Adjacent cases: peeking twice, a peek then two pulls, an empty
+// traversal, next_if taking a run of words below 3 and leaving 3, a filter
+// whose skips peek passes over, an overflow held by a peek, and the run
+// lengths of 10000 equal words.
+
+let print_peeked :=
+  | (kind : pulled) (word : u32) : u32 -> match kind with
+    | emitted    -> print_decimal word
+    | skipped    -> print (bytes "kept")
+    | done       -> print (bytes "done")
+    | overflowed -> (
+      let _ := print (bytes "overflow at ");
+      print_decimal word
+    )
+
+// The length of the run of word after its first copy, taken with next_if.
+let run_from :=
+  | (word count : u32) (source : peekable) : peek_step -> (
+    let peek_step (kind, _, rest) := next_if (equal_to word) source;
+    match kind with
+      | emitted    -> run_from word (count + 1) rest
+      | skipped    -> peek_step (emitted, count, rest)
+      | done       -> peek_step (emitted, count, rest)
+      | overflowed -> peek_step (emitted, count, rest)
+  )
+
+// Print word x count for every run of source.
+let runs :=
+  | (source : peekable) (first : bool) : u32 -> (
+    let peek_step (kind, word, rest) := next_peeked source;
+    match kind with
+      | emitted    -> (
+        let peek_step (_, count, after) := run_from word 1 rest;
+        let _ := match first with
+          | true  -> 0
+          | false -> write 32;
+        let _ := print_decimal word;
+        let _ := write 120;
+        let _ := print_decimal count;
+        runs after false
+      )
+      | done       -> 0
+      | skipped    -> runs rest first
+      | overflowed -> print (bytes "overflow")
+  )
+
+let six :=
+  | (_ : u32) : traversal -> (
+    let region := alloc 24;
+    let _ := write_word region 0 1;
+    let _ := write_word region 1 1;
+    let _ := write_word region 2 2;
+    let _ := write_word region 3 2;
+    let _ := write_word region 4 2;
+    let _ := write_word region 5 3;
+    each_word region
+  )
+
+let runs_line :=
+  | (label : bytes) (source : traversal) : u32 -> (
+    let tally := new_tally 0;
+    let _ := print label;
+    let _ := print (bytes ": ");
+    let _ := runs (peekable_of (counting tally source)) true;
+    print_pulls tally
+  )
+
+// Print label and one step, and return the peekable after it.
+let show_step :=
+  | (label : bytes) (result : peek_step) : peekable -> (
+    let peek_step (kind, word, after) := result;
+    let _ := print label;
+    let _ := print_peeked kind word;
+    after
+  )
+
+// Peek, peek again, then take two steps, printing each.
+let peeks_line :=
+  | (label : bytes) (source : traversal) : u32 -> (
+    let tally := new_tally 0;
+    let _ := print label;
+    let _ := print (bytes ": ");
+    let first := peekable_of (counting tally source);
+    let held := show_step (bytes "peek ") (peek first);
+    let still := show_step (bytes ", peek ") (peek held);
+    let after := show_step (bytes ", next ") (next_peeked still);
+    let _ := show_step (bytes ", next ") (next_peeked after);
+    print_pulls tally
+  )
+
+// Take words below 3 with next_if, then take the word left held.
+let while_line :=
+  | (source : traversal) : u32 -> (
+    let tally := new_tally 0;
+    let _ := print (bytes "next_if below 3: ");
+    let start := peekable_of (counting tally source);
+    let one := show_step (bytes "") (next_if (below 3) start);
+    let two := show_step (bytes ", ") (next_if (below 3) one);
+    let three := show_step (bytes ", ") (next_if (below 3) two);
+    let _ := show_step (bytes ", then ") (next_peeked three);
+    print_pulls tally
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let _ := runs_line (bytes "runs") (six 0);
+    let _ := runs_line (bytes "runs of empty") (span 4 4);
+    let _ := runs_line (bytes "runs of 10000 equal words") (each_word (alloc 40000));
+    let _ := peeks_line (bytes "span") (span 5 9);
+    let _ := peeks_line (bytes "empty") (span 4 4);
+    let _ := peeks_line (bytes "evens") (filter (multiple_of 2) (span 1 7));
+    let _ := peeks_line (bytes "overflow") (map (scaled 2147483648) (span 2 4));
+    while_line (span 1 5)
+  )

@@ -56,6 +56,7 @@ skip, so each pull does a bounded amount of work.
 | `zip right left` | iter.zip in [zip.lr](zip.lr); `next_pair` pulls it | `pair_emitted` with both items, `pair_skipped`, `pair_done`, `pair_unmatched`, `pair_overflowed` |
 | `exact_remaining t` | the exact-length evidence of t in [exact.lr](exact.lr), without pulling | `exactly n`, `not_exact` |
 | `zip_exact right left` | iter.zip_exact: a zip whose sides certify the same count | `zipped_exactly (zip, n)`, `lengths_differ (left, right)`, `length_unknown` |
+| `peekable_of t` | iter.peekable in [peek.lr](peek.lr): `peek` looks at the next item and holds it, `next_peeked` takes it, `next_if test` takes it only when it passes | a `peek_step` with the kind, the word and the peekable after it; next_if gives `skipped` for an item it leaves held |
 | `enumerate t` | iter.enumerate in [enumerate.lr](enumerate.lr); `next_indexed` pulls it | `index_emitted` with the index and the item, `index_skipped`, `index_done`, `index_overflowed`, `index_exhausted` |
 | `reverse t` | iter.reverse in [reverse.lr](reverse.lr): the remaining items, last first | `reversed` with a traversal, or `not_double_ended` |
 | `double_ended t` | both ends of the remaining items in [ends.lr](ends.lr); `next_front` and `next_back` pull them | `ends_ready` with the `ends`, or `ends_refused`; a pull gives an `end_step` |
@@ -149,6 +150,16 @@ an exact input counts the item after the drop and every nth after it.
 zip it returns never ends with `pair_unmatched` unless a transform
 overflows. [exact.lr](exact.lr) joins after traversal.lr and zip.lr.
 
+`peekable_of t` wraps `t` with room for one held step. `peek` pulls the
+next step that is not a skip and holds it, so a second peek pulls
+nothing; `next_peeked` returns the held step, or pulls when none is
+held; `next_if test` takes the next item only when it passes and
+otherwise leaves it held, answering `skipped`. A peekable is a value like
+a traversal, so peeking a state does not change it. A run-length
+encoding takes each word with `next_peeked` and its repeats with
+`next_if (equal_to word)`, which never pulls a word twice.
+[peek.lr](peek.lr) joins after traversal.lr and sinks.lr.
+
 `enumerate t` numbers the items of `t` from zero. Its state is the
 traversal and the index of its next item, so the index costs one word in
 each state and nothing in the arena, and pulling an older state again
@@ -211,8 +222,9 @@ against the order of what remains.
 ## Limits
 
 S0 has no type parameters and passes no functions, so items are words
-and a filter or transform is a value of `word_test` or `word_map`: a
-closure becomes data, and the set of stages is fixed here. Neither is a
+and a filter or transform is a value of `word_test` (`multiple_of`,
+`below`, `at_least`, `equal_to`) or `word_map`: a closure becomes data,
+and the set of stages is fixed here. Neither is a
 dictionary: a user-defined sink, fold step or source needs a new
 constructor. The budget of `take` and the state of `chain` are shared by
 every successor, so an older state pulled again sees them as they are
