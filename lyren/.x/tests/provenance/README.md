@@ -20,15 +20,15 @@ touched, which stay zero for every refusal.
 | ffi | [ffi.lr](ffi.lr): a foreign function answers address + 4, `foreign_view` from the kept loan | `allowed 0x88776655` |
 | mmio | [mmio.lr](mmio.lr): `register_at` the timer's status, `volatile_load_u32` | `allowed 0x00000001` |
 | unaligned | [unaligned.lr](unaligned.lr): `load_unaligned_u32` at offset 1 | `allowed 0x55443322` |
-| end | [end.lr](end.lr): `at` offset 8 | `allowed pointer at offset 8`, no storage touched |
+| end | [end.lr](end.lr): `with_address` offset 8 | `allowed pointer at offset 8`, no storage touched |
 | empty | [empty.lr](empty.lr): `view` of zero bytes at offset 8 | `allowed view of 0 bytes at offset 8` |
-| typed | [typed.lr](typed.lr): `advance` one u32 element, `load_u32` | `allowed 0x88776655` |
+| typed | [typed.lr](typed.lr): `offset` one u32 element, `load_u32` | `allowed 0x88776655` |
 | integer | [integer.lr](integer.lr): `unchecked_load_u32` of an address | C0 rejects with E11 at the call |
 | reuse | [reuse.lr](reuse.lr): `release`, `reserve` at the same address, `load_u32` through the old pointer | `refused dead_origin` |
 | reset | [reset.lr](reset.lr): `view` the reservation, `reset`, `load_u32` through the view | `refused dead_origin` |
 | stale | [stale.lr](stale.lr): `unregister`, release, reserve and register again, call back with the old handle | `refused stale_registration` |
 | cross | [cross.lr](cross.lr): the first origin at the second reservation | `refused outside_origin` |
-| subobject | [subobject.lr](subobject.lr): a byte `view` of offsets 0 to 3, `at` offset 5 | `refused outside_origin` |
+| subobject | [subobject.lr](subobject.lr): a byte `view` of offsets 0 to 3, `with_address` offset 5 | `refused outside_origin` |
 | exclusive | [exclusive.lr](exclusive.lr): `share`, then `store_u32` through the loan | `refused read_only` |
 | one_past | [one_past.lr](one_past.lr): `load_u8` at offset 8 | `refused outside_origin` |
 | range | [range.lr](range.lr): `load_unaligned_u32` at offset 6 | `refused outside_origin` |

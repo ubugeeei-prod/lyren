@@ -214,11 +214,11 @@ let reserve :=
   )
 
 let clear_from :=
-  | (shadow : bytes) (offset count : u32) : u32 -> match count with
+  | (shadow : bytes) (pos count : u32) : u32 -> match count with
     | 0 -> 0
     | _ -> (
-      let _ := put (shadow, offset, 0);
-      clear_from shadow (offset + 1) (count - 1)
+      let _ := put (shadow, pos, 0);
+      clear_from shadow (pos + 1) (count - 1)
     )
 
 // End the reservation in a slot: its bytes become uninitialized, its loans
@@ -301,7 +301,7 @@ let address :=
 // checked: from its lowest address through the one-past marker the origin
 // carries over, and any other address is refused. Forming a pointer
 // proves no later access valid.
-let at :=
+let with_address :=
   | (pointer (from, _) : pointer) (target : u32) : derivation -> (
     let origin (_, _, _, low, high, _, _, _) := from;
     match true with
@@ -318,14 +318,17 @@ let product_fits :=
 
 // Move a pointer by count elements of width bytes. A typed offset scales
 // by the element size and must not wrap past the last address.
-let advance :=
+let offset :=
   | (p : pointer) (count width : u32) : derivation -> (
     let location := address p;
-    let distance := count * width;
-    match true with
-      | _ when opposite (product_fits count width)  -> derive_refused wrapping_range
-      | _ when (largest_word - distance) < location -> derive_refused wrapping_range
-      | _                                           -> at p (location + distance)
+    match product_fits count width with
+      | false -> derive_refused wrapping_range
+      | true -> (
+        let distance := count * width;
+        match (largest_word - distance) < location with
+          | true  -> derive_refused wrapping_range
+          | false -> with_address p (location + distance)
+      )
   )
 
 // Whether the origin still names the live reservation it was made from:
@@ -380,39 +383,39 @@ let placement_check :=
   )
 
 let initialized_from :=
-  | (shadow : bytes) (offset width : u32) : bool -> match width with
+  | (shadow : bytes) (pos width : u32) : bool -> match width with
     | 0 -> true
-    | _ -> match get (shadow, offset) with
+    | _ -> match get (shadow, pos) with
       | 0 -> false
-      | _ -> initialized_from shadow (offset + 1) (width - 1)
+      | _ -> initialized_from shadow (pos + 1) (width - 1)
 
 let gather_from :=
-  | (storage : bytes) (offset width word scale : u32) : u32 -> match width with
+  | (storage : bytes) (pos width word scale : u32) : u32 -> match width with
     | 0 -> word
     | _ -> (
-      let byte := (get (storage, offset)) * scale;
-      gather_from storage (offset + 1) (width - 1) (word + byte) (scale * 256)
+      let byte := (get (storage, pos)) * scale;
+      gather_from storage (pos + 1) (width - 1) (word + byte) (scale * 256)
     )
 
 let scatter_from :=
-  | (storage shadow : bytes) (offset width word : u32) : u32 -> match width with
+  | (storage shadow : bytes) (pos width word : u32) : u32 -> match width with
     | 0 -> 0
     | _ -> (
-      let _ := put (storage, offset, word % 256);
-      let _ := put (shadow, offset, 1);
-      scatter_from storage shadow (offset + 1) (width - 1) (word / 256)
+      let _ := put (storage, pos, word % 256);
+      let _ := put (shadow, pos, 1);
+      scatter_from storage shadow (pos + 1) (width - 1) (word / 256)
     )
 
 // Every byte must be initialized before it is read.
 let read_checked :=
   | (heap : pool) (location width : u32) : load -> (
     let pool (storage, shadow, slots, _, _, base, _) := heap;
-    let offset := location - base;
-    match initialized_from shadow offset width with
+    let pos := location - base;
+    match initialized_from shadow pos width with
       | false -> load_refused uninitialized
       | true  -> (
         let _ := count_touched slots width;
-        loaded (gather_from storage offset width 0 1)
+        loaded (gather_from storage pos width 0 1)
       )
   )
 

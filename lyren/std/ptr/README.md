@@ -7,6 +7,13 @@ with [loan.lr](loan.lr), which holds views and shared loans. Each calls
 the other. [foreign.lr](foreign.lr) adds foreign calls and callbacks and
 [device.lr](device.lr) device registers after them.
 
+In this S0 model, `offset p count width` receives the byte stride explicitly.
+The [next dialect](../../.x/spec/23-provenance.md#one-derivation-rule)
+infers it for `offset p count`. For a known transform `f`, specialize
+`map_address p f` as `with_address p (f (address p))` with `p` already
+bound. See the [executable example](../../.x/tests/provenance/typed.lr).
+S0 has no generic callback entry here.
+
 - An address is a `u32`. Arithmetic on it, such as tagging and untagging
   low bits, grants nothing.
 - A `pointer` is an address with its `origin`: the pool, one slot at one
@@ -27,7 +34,7 @@ let main :=
   | (_ : u32) -> (
     let heap := create_pool 1 4096 4 8;
     match reserve heap 8 with
-      | reserved p -> match at p ((address p) + 8) with
+      | reserved p -> match with_address p ((address p) + 8) with
         | derived _        -> write 65
         | derive_refused _ -> write 66
       | oversized -> write 67
@@ -46,8 +53,8 @@ is a valid pointer, though no byte there is accessible.
 | `release heap p` | live origin, owned, the whole reservation, its first address | `released`, `release_refused` |
 | `reset heap` | none | how many live reservations it ended |
 | `address p` | none | the address |
-| `at p a` | a lies in the origin's range, the one-past marker included | `derived`, `derive_refused` |
-| `advance p count width` | count × width and the new address fit 32 bits, then `at` | same |
+| `with_address p a` | a lies in the origin's range, the one-past marker included | `derived`, `derive_refused` |
+| `offset p count width` | count × width and the new address fit 32 bits, then `with_address` | same |
 | `view heap p count width` | live origin, the byte length fits, the range, alignment, the other live loans, a free loan record | a loan narrowed to the view |
 | `share heap p` | live origin, the other live loans, a free loan record | a shared loan of the same range at the same address |
 | `end_loan heap p` | live origin, a loan rather than the owner | `released`, `release_refused` |
@@ -166,7 +173,7 @@ identity from their creator for the same reason.
 Addresses are 32 bits. A pool holds 1 to 4,096 slots, its base and slot
 size are multiples of eight and its last one-past marker fits 32 bits.
 Other shapes trap before any storage exists. A full-range copy of the
-owner made with `at` is the owner, as a raw copy shares its origin.
+owner made with `with_address` is the owner, as a raw copy shares its origin.
 Release and reset are not checked against live loans: they end them, so
 their pointers die rather than block the owner. Foreign code is
 an S0 function that receives and returns numbers, so no foreign contract

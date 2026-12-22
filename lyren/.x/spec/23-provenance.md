@@ -10,12 +10,34 @@ extra pointer word or runtime tag is required by default.
 
 ## One derivation rule
 
-Proposed library spelling, using a byte pointer p and a byte offset n.
+The next dialect exposes three checked operations in `env.std.ptr`.
+For a pointer `p` to a four-byte `u32` at address 4096 with eight bytes
+remaining, each expression derives a pointer at 4100.
 
 ```lr
-let a := address p
-let q := at p (a + n)
+let env.std.ptr.(address, offset, with_address, map_address)
+
+let next := offset p 1
+let absolute := with_address p 4100
+let mapped := map_address p (| a -> a + 4)
 ```
+
+- `with_address p a` selects an absolute byte address in the target
+  address space of `p`. Check the original bounds, including one-past.
+  A refusal yields no pointer.
+- `offset p n` moves by elements of the pointee type. Infer the stride
+  from its target layout. Check the scaled displacement and address
+  addition before narrowing. Refuse overflow even if wrapping would
+  return to the original range. Apply the same absolute-address rule.
+- `map_address p f` evaluates the arguments once in ordinary call order.
+  Apply `f` once to `address p`, then use `with_address` on the same
+  origin and the returned number. Preserve callback effects and failure.
+  Refusal after the call neither retries it nor rolls back its effects.
+
+The three operations share the checked derivation result. Discharge
+proved checks statically. Specializing a known transform requires no
+closure allocation or indirect call. Keep any observable effects even
+when the final address or refusal is known at compile time.
 
 Extracting an address grants no access. Deriving a pointer at an address
 uses one explicit origin. The origin can be a pointer, a scoped foreign
@@ -71,4 +93,11 @@ Use an aligned eight-byte initialized RAM allocation with a live exclusive
 loan unless a row overrides it. Offsets are bytes. Treat denied cases as
 negative model checks, never perform an invalid native access. A dynamic
 checked operation must refuse an invalid request before access. Unchecked
-caller obligations do not imply a runtime trap. The adapter is pending.
+caller obligations do not imply a runtime trap.
+
+[Suite 40](../../../tests/compiler/provenance/) replays the
+[S0 programs](../tests/provenance/). Its [typed case](../tests/provenance/typed.lr)
+uses an explicit stride and a specialized transform. Generic callback
+execution remains a next-dialect obligation. Test an effectful transform
+with a counter on both success and refusal. Each must increment once.
+A failing transform must propagate its failure before derivation.
