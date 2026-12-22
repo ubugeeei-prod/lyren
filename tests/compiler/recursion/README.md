@@ -85,7 +85,7 @@ adjacent cases record where each accepted group stops today.
 | [endless_step](cases/endless_step.lr) | guard | An undelayed call of `spin`, which may diverge, fails the stream. |
 | [hidden_step](cases/hidden_step.lr) | guard | A helper declared later that calls `spin` may diverge too. |
 | [ring](cases/ring.lr) | runtime | Eight functions passing `n` on retain `diverge`, which the checker accepts. |
-| [wide_ring](cases/wide_ring.lr) | runtime | Fourteen end with `limit calls` before native fuel runs out. |
+| [wide_ring](cases/wide_ring.lr) | runtime | Fourteen end with `limit calls` at the group's root `f0` before native fuel runs out. |
 
 ## Controls
 
@@ -141,7 +141,7 @@ printf C | cat - image | ./checker
 printf R | cat - image | ./evaluator
 ```
 
-The trimmed group filter takes 80,908 of C0's 81,919 input bytes. On
+The trimmed group filter takes 81,072 of C0's 81,919 input bytes. On
 darwin-01 a replica of the suite's harness, whose `build` links Mach-O
 objects with the system linker, ran the whole suite in 9.7 s, including
 six compilations and 47 programs.
