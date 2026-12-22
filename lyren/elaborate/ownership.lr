@@ -11,34 +11,37 @@ let use_shared := 1
 
 let use_exclusive := 2
 
-// Inside a guard a place bound before the guard began is external: the
-// candidate payload, the enclosing inputs and every capture. A place lent
-// to a call stays lent until the call returns. An external or lent place
-// is read only: it may be lent shared or copied, nothing more.
-let read_only :=
-  | (e : bytes) (index : u32) : bool -> match index < (guard_floor e) with
-    | true  -> true
-    | false -> 0 < (get (e, (binding_row index) + 9))
-
+// A shared loan and a copy leave the place as it is. Inside a guard a
+// place bound before the guard began is external: the candidate payload,
+// the enclosing inputs and every capture. A place lent to a call stays
+// lent until the call returns. An external or lent place is read only,
+// so an exclusive loan or a move of it is rejected. Only a move, the
+// consuming use 0 of a value that does not copy, changes a place.
 let use_binding :=
-  | (e : bytes) (index how at : u32) : u32 -> match true with
-    | _ when binding_moved e index -> reject_rule e rule_ownership at
-    | _ when how == use_shared -> 0
-    | _ when how == use_exclusive -> match read_only e index with
-      | true  -> reject_rule e rule_ownership at
-      | false -> 0
-    | _ when copyable e (binding_type e index) -> 0
-    | _ when read_only e index -> reject_rule e rule_ownership at
-    | _ -> mark_moved e index
+  | (e : bytes) (index how at : u32) : u32 -> (
+    let copies := match how with
+      | 0 -> copyable e (binding_type e index)
+      | _ -> how == use_shared;
+    let read_only := match index < (guard_floor e) with
+      | true  -> true
+      | false -> 0 < (get (e, (binding_row index) + 9));
+    match true with
+      | _ when binding_moved e index -> reject_rule e rule_ownership at
+      | _ when copies -> 0
+      | _ when read_only -> reject_rule e rule_ownership at
+      | _ when how == use_exclusive -> 0
+      | _ -> mark_moved e index
+  )
 
-// An argument for a ref or mut input lends it to the call. A place, a
-// local perhaps in parentheses, stays lent until the call returns. The
-// byte after its moved state keeps its first loan: 1 for a shared one,
-// or for an exclusive one 2 plus the depth at which its call is checked.
-// An exclusive loan takes effect as the call starts: a reader inside an
-// argument's own call, which is checked deeper, has ended by then, but
-// another argument of the same call lives as long and conflicts. Return
-// the binding plus one when this is the place's first loan, else zero.
+// An argument for a ref or mut input, types of kind 8 and 9, lends it to
+// the call. A place, a local perhaps in parentheses, stays lent until the
+// call returns. The byte after its moved state keeps its first loan: 1
+// for a shared one, or for an exclusive one 2 plus the depth at which its
+// call is checked. An exclusive loan takes effect as the call starts: a
+// reader inside an argument's own call, which is checked deeper, has
+// ended by then, but another argument of the same call lives as long and
+// conflicts. Return the binding plus one when this is the place's first
+// loan, else zero.
 let lend_argument :=
   | (b e : bytes) (callee argument : u32) : u32 -> (
     let domain := type_kind e (resolve e (type_first e (resolve e callee)));
@@ -48,12 +51,12 @@ let lend_argument :=
       | false -> 0;
     let row := (binding_row (found - 1)) + 9;
     let exclusive := 2 + (load_word e 40);
-    let loan := match true with
-      | _ when found == 0 -> 0
-      | _ when domain == type_ref -> 1
-      | _ when domain == type_mut -> exclusive
+    let loan := match domain with
+      | 8 -> 1
+      | 9 -> exclusive
       | _ -> 0;
     match true with
+      | _ when found == 0 -> 0
       | _ when loan == 0 -> 0
       | _ when (get (e, row)) == exclusive ->
         reject_rule e rule_ownership (node_start b argument)
