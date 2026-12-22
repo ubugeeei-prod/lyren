@@ -41,7 +41,7 @@ files.
 Append [main.lr](main.lr) for the filter. Drop indentation and
 whole-line comments with [bind_input.lr](../build/native/bind_input.lr)
 before compiling, as the workspace builder does. Trimmed, the filter
-takes 80,328 of C0's 81,919 input bytes and the parse filter 39,871.
+takes 80,380 of C0's 81,919 input bytes and the parse filter 39,871.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -224,7 +224,7 @@ or an exhausted limit is never a rejection.
 
 | Verdict | Detail |
 | --- | --- |
-| `rejected` | `effect`, `ownership`, `type`, `scope`, `coverage`, `positivity`, `literal` or `termination` |
+| `rejected` | `effect`, `ownership`, `type`, `scope`, `coverage`, `positivity`, `literal`, `termination` or `productivity` |
 | `unsupported` | `tree`, `binder`, `recursion`, `clauses`, `pattern`, `expression`, `type`, `effects`, `sync`, `import` or `generic` |
 | `limit` | `declarations`, `bindings`, `types`, `steps`, `depth`, `snapshots`, `nesting`, `solutions`, `resolutions`, `references` or `calls` |
 
@@ -263,13 +263,14 @@ The group filter checks what
 [recursive groups and productivity](../.x/spec/08-recursion.md) asks
 of a unit after name resolution and before any type: it finds the
 recursive groups, checks that each group of types is strictly positive
-and decides whether each group of functions terminates. A unit goes on
-to the checker only once the filter accepts it. Concatenate
-`lyren/syntax/arena.lr`, `tree.lr`, `words.lr`, `print.lr`, `arena.lr`,
-`scope.lr` and `report.lr`, which give it the checker's declaration
-table, scope rules, limits and verdicts without any type, then these
-files and [recursion.lr](recursion.lr) for the filter. Trimmed, it takes
-73,267 bytes.
+and decides whether each group of functions terminates or, when it
+returns a coinductive sum, is productive. A unit goes on to the checker
+only once the filter accepts it. Concatenate `lyren/syntax/arena.lr`,
+`tree.lr`, `words.lr`, `print.lr`, `arena.lr`, `scope.lr` and
+`report.lr`, which give it the checker's declaration table, scope rules,
+limits and verdicts without any type, then these files and
+[recursion.lr](recursion.lr) for the filter. Trimmed, it takes 81,065
+bytes.
 
 1. [groups.lr](groups.lr) holds the filter's arena and reads what each
    declaration is: a sum, which declares its constructors as names of
@@ -287,10 +288,13 @@ files and [recursion.lr](recursion.lr) for the filter. Trimmed, it takes
    record or a nominal type.
 5. [termination.lr](termination.lr) reads the calls of each group of
    functions as size-change graphs and closes them.
+6. [productivity.lr](productivity.lr) reads the calls of each group that
+   returns a coinductive sum as guarded and unguarded edges.
 
 Request `G` prints `accepted` followed by each decided group, as in
-`accepted inductive nat total even,odd`, or the verdict with its detail
-and source offset.
+`accepted inductive nat total even,odd` or
+`accepted coinductive stream productive ones`, or the verdict with its
+detail and source offset.
 
 ```text
 $ printf I | cat - lyren/.x/tests/recursion/recursion_negative.lr | parse > negative.image
@@ -349,6 +353,28 @@ that starts a failing loop or at the escaping use.
   or by partial application, may be called from anywhere, so its group
   is not certified. A value in a group runs before the program and
   cannot retain `diverge`, so its group must be certified.
+
+A group of functions whose signatures return a coinductive sum never
+terminates. Its observations must be productive instead, and the same
+`diverge` and signature rules apply with the rule `productivity`.
+
+- **Guards.** A call of a member is guarded only inside a lazy field of
+  a constructor of a coinductive sum in the value that the member
+  returns: a match arm's body, a sequence's last element or a group
+  around it. That delay lasts until the next observation. A call in a
+  strict field, a local binding, a match subject or a guard, or passed
+  to a helper, even one with a lazy parameter, is unguarded: no helper
+  has a productivity summary yet.
+- **Cycles.** After the guarded edges go, the unguarded edges between
+  members may form no cycle, so `first` may call `second` at once when
+  `second` yields a constructor that delays `first`.
+- **Finite work.** An unguarded call of a function that may diverge may
+  never yield, and an escaping member could be forced anywhere, so
+  either fails the group. A function may diverge when its group retains
+  `diverge` or when it names one that may, as a helper that calls a
+  diverging loop does. The filter decides the components in the order
+  its search closed them, so every component comes after the ones it
+  names, wherever they are declared.
 
 Its limits are the checker's, 8,192 references between declarations,
 recorded once per declaration, and per group of functions 512 graphs and

@@ -288,32 +288,60 @@ let failing_loop :=
 let requests_total :=
   | (b e g : bytes) (index : u32) : bool -> (
     let signature := declaration_signature b (declaration_name e index);
-    let typed := first_child b signature;
+    let functional := (form_of g index) == form_function;
+    let arrow := match true with
+      | _ when signature == 0 -> 0
+      | _ when opposite functional -> 0
+      | _ -> saturated_arrow b (first_child b signature) (inputs_of b e index);
     match true with
-      | _ when opposite ((form_of g index) == form_function) -> true
+      | _ when opposite functional -> true
       | _ when signature == 0 -> false
-      | _ -> opposite (admits_diverge_after b typed (inputs_of b e index))
+      | _ -> opposite ((word_code b (effects_after b arrow)) == word_diverge)
   )
 
-let admits_diverge_after :=
-  | (b : bytes) (arrow inputs : u32) : bool -> (
-    let result := next_sibling b (first_child b arrow);
+// The arrow of a function type that a call with this many arguments
+// saturates, or zero.
+let saturated_arrow :=
+  | (b : bytes) (arrow inputs : u32) : u32 -> (
     let arrowed := match (node_kind b arrow) == tree_infix with
       | true  -> (node_detail b arrow) == 10
       | false -> false;
-    let slotted := match (node_kind b result) == tree_infix with
-      | true  -> (node_detail b result) == 47
-      | false -> false;
     match true with
-      | _ when opposite arrowed -> false
-      | _ when 1 < inputs -> admits_diverge_after b result (inputs - 1)
-      | _ when opposite slotted -> false
-      | _ -> (word_code b (next_sibling b (first_child b result))) == word_diverge
+      | _ when opposite arrowed -> 0
+      | _ when inputs < 2 -> arrow
+      | _ -> saturated_arrow b (next_sibling b (first_child b arrow)) (inputs - 1)
   )
 
-// Read the calls of each function member, its inputs sized by position.
+// The result of a saturated arrow and the effects named after it, as in
+// a -> b / log, or zero.
+let named_effects_of :=
+  | (b : bytes) (arrow : u32) : u32 -> match arrow with
+    | 0 -> 0
+    | _ -> (
+      let slot := next_sibling b (first_child b arrow);
+      match (node_kind b slot) == tree_infix with
+        | false -> 0
+        | true  -> match (node_detail b slot) == 47 with
+          | true  -> slot
+          | false -> 0
+    )
+
+let effects_after :=
+  | (b : bytes) (arrow : u32) : u32 -> match named_effects_of b arrow with
+    | 0 -> 0
+    | _ -> next_sibling b (first_child b (named_effects_of b arrow))
+
+// The type a saturated arrow gives, without the effects after it.
+let result_type :=
+  | (b : bytes) (arrow : u32) : u32 -> match true with
+    | _ when arrow == 0 -> 0
+    | _ when 0 < (named_effects_of b arrow) -> first_child b (named_effects_of b arrow)
+    | _ -> next_sibling b (first_child b arrow)
+
+// Read the calls of each function member, its inputs sized by position,
+// from the given place.
 let read_calls :=
-  | (b e g : bytes) (i stop : u32) : u32 -> match i < stop with
+  | (b e g : bytes) (i stop place : u32) : u32 -> match i < stop with
     | false -> 0
     | true  -> (
       let member := group_member g i;
@@ -323,10 +351,12 @@ let read_calls :=
         | true  -> (
           let _ := store_word g 48 member;
           let _ := store_word g 36 (declaration_value e member);
+          let _ := store_word g 56 place;
           walk b e g (declaration_value e member)
         );
       let _ := pop_bindings e mark;
-      read_calls b e g (i + 1) stop
+      let _ := store_word g 56 0;
+      read_calls b e g (i + 1) stop place
     )
 
 let total_requested :=
@@ -345,35 +375,51 @@ let value_member :=
       | true  -> value_member e g (i + 1) stop
       | false -> declaration_name e (group_member g i)
 
-// A group with only functions, no escaping member and no loop that keeps
-// its size is total. Any other group retains diverge, which a member that
-// asks for a total signature cannot.
-let check_calls :=
-  | (b e g : bytes) (root : u32) : u32 -> (
+// Read a group's members in a pass, the calls or the observations, with
+// no graph, escape or work yet.
+let read_group :=
+  | (b e g : bytes) (root pass place : u32) : u32 -> (
     let start := member_start g root;
     let stop := start + (member_count g root);
-    let _ := store_word g 28 pass_calls;
+    let _ := store_word g 28 pass;
     let _ := store_word g 32 root;
     let _ := store_word g 40 0;
     let _ := store_word g 44 0;
     let _ := store_word g 52 0;
     let _ := set_widths b e g start stop;
-    let _ := read_calls b e g start stop;
-    let _ := close_graphs e g 0;
+    read_calls b e g start stop place
+  )
+
+// Decide a group after its pass: an escaping use, a member that is no
+// function or what the check found fails it. A group that does not fail
+// is certified. Any other retains diverge, which a member that asks for
+// a total signature cannot.
+let decide_group :=
+  | (b e g : bytes) (root found certified rule : u32) : u32 -> (
+    let start := member_start g root;
+    let stop := start + (member_count g root);
     let escaped := load_word g 40;
     let valued := value_member e g start stop;
     let failing := match true with
       | _ when 0 < escaped -> escaped
       | _ when 0 < valued -> valued
-      | _ -> failing_loop e g 0;
+      | _ -> found;
     let _ := store_word g 28 pass_references;
     let _ := store_word g 36 0;
     match true with
       | _ when elaborate_failed e -> 0
-      | _ when failing == 0 -> set_group_status g root group_total
+      | _ when failing == 0 -> set_group_status g root certified
       | _ when total_requested b e g start stop ->
-        reject_rule e rule_termination (node_start b failing)
+        reject_rule e rule (node_start b failing)
       | _ -> set_group_status g root group_diverge
+  )
+
+// A group whose graphs leave no loop that keeps its size is total.
+let check_calls :=
+  | (b e g : bytes) (root : u32) : u32 -> (
+    let _ := read_group b e g root pass_calls 0;
+    let _ := close_graphs e g 0;
+    decide_group b e g root (failing_loop e g 0) group_total rule_termination
   )
 
 let function_group :=
@@ -383,19 +429,55 @@ let function_group :=
       | true  -> true
       | false -> function_group g (i + 1) stop
 
-// Check every recursive group that holds a function and no type.
-let check_terminations :=
-  | (b e g : bytes) (root stop : u32) : u32 -> match root < stop with
+// Whether a member names a declaration that may diverge.
+let names_diverging :=
+  | (g : bytes) (position stop : u32) : bool -> match position < stop with
+    | false -> false
+    | true  -> match has_flag g (group_reference g position) flag_diverging with
+      | true  -> true
+      | false -> names_diverging g (position + 1) stop
+
+// A function may diverge when its group retains diverge or when it names
+// one that may, wherever it calls it.
+let mark_diverging :=
+  | (g : bytes) (root i stop : u32) : u32 -> match i < stop with
     | false -> 0
     | true  -> (
-      let start := member_start g root;
-      let members := start + (member_count g root);
-      let rooted := (component_of g root) == (root + 1);
+      let member := group_member g i;
+      let first := references_start g member;
+      let may := match true with
+        | _ when opposite ((form_of g member) == form_function) -> false
+        | _ when (group_status g root) == group_diverge -> true
+        | _ -> names_diverging g first (references_end g member);
+      let _ := set_flag g member flag_diverging may;
+      mark_diverging g root (i + 1) stop
+    )
+
+// Check a recursive group that holds a function and no type: its
+// productivity when a member returns a coinductive sum, which never
+// terminates, and its termination otherwise.
+let check_functions :=
+  | (b e g : bytes) (root : u32) : u32 -> (
+    let start := member_start g root;
+    let members := start + (member_count g root);
+    let _ := match true with
+      | _ when opposite ((group_status g root) == group_recursive) -> 0
+      | _ when opposite (function_group g start members) -> 0
+      | _ when corecursive b e g start members -> check_observations b e g root
+      | _ -> check_calls b e g root;
+    mark_diverging g root start members
+  )
+
+// Decide the components in the order the search closed them, so each one
+// comes after every component that it names.
+let check_terminations :=
+  | (b e g : bytes) (position stop : u32) : u32 -> match position < stop with
+    | false -> 0
+    | true  -> (
+      let root := (component_of g (group_member g position)) - 1;
       let _ := match true with
         | _ when elaborate_failed e -> 0
-        | _ when opposite rooted -> 0
-        | _ when opposite ((group_status g root) == group_recursive) -> 0
-        | _ when function_group g start members -> check_calls b e g root
-        | _ -> 0;
-      check_terminations b e g (root + 1) stop
+        | _ when opposite ((member_start g root) == position) -> 0
+        | _ -> check_functions b e g root;
+      check_terminations b e g (position + 1) stop
     )

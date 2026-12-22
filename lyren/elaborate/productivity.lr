@@ -1,0 +1,171 @@
+// Productivity of corecursive groups, the groups of functions that return
+// a coinductive sum. A call of a member counts as guarded only inside a
+// lazy field of a constructor of a coinductive sum that the member
+// returns, which delays the call until the next observation. A call
+// anywhere else, in a strict field, a local binding, a match subject or
+// the argument of a helper with a lazy parameter, is an unguarded edge.
+// After the guarded edges go, no cycle may remain, so each observation
+// does finite work before it yields a constructor. An unguarded call of
+// a function that retains diverge, and a member that escapes into code
+// that could force it, fail the group too. See
+// lyren/.x/spec/08-recursion.md.
+
+// A constructor of a coinductive sum is its alternative, or zero.
+let coinductive_constructor :=
+  | (b e g : bytes) (head : u32) : u32 -> (
+    let found := referent b e head;
+    let constructor := match found with
+      | 0 -> false
+      | _ -> (form_of g (found - 1)) == form_constructor;
+    let root := match constructor with
+      | true  -> component_of g (declaring_sum g (found - 1))
+      | false -> 0;
+    match true with
+      | _ when root == 0 -> 0
+      | _ when (group_status g (root - 1)) == group_coinductive ->
+        declaration_value e (found - 1)
+      | _ -> 0
+  )
+
+// The parts of a payload: a product's components, or the payload itself.
+let parts_of :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let inner := first_child b node;
+    let product := match (node_kind b node) == tree_group with
+      | true  -> (node_kind b inner) == tree_tuple
+      | false -> false;
+    match product with
+      | true  -> first_child b inner
+      | false -> node
+  )
+
+let lazy_type :=
+  | (b : bytes) (node : u32) : bool -> match node_kind b node with
+    | 7 -> (group_word b (first_child b node)) == word_lazy
+    | 8 -> lazy_type b (first_child b node)
+    | _ -> false
+
+// Walk each argument part against the field it fills: a lazy field
+// delays it, and any other field consumes it.
+let walk_fields_of :=
+  | (b e g : bytes) (field part : u32) : u32 -> match part with
+    | 0 -> 0
+    | _ -> (
+      let _ := match lazy_type b field with
+        | true  -> store_word g 56 2
+        | false -> store_word g 56 0;
+      let _ := walk b e g part;
+      walk_fields_of b e g (next_sibling b field) (next_sibling b part)
+    )
+
+let walk_delayed :=
+  | (b e g : bytes) (alternative arguments : u32) : u32 -> (
+    let payload := next_sibling b (first_child b (first_child b alternative));
+    walk_fields_of b e g (parts_of b payload) (parts_of b arguments)
+  )
+
+// While calls are read a member's call records its graph. While
+// observations are read it records an edge, unless a lazy field delays it.
+let record_use :=
+  | (b e g : bytes) (node callee : u32) : u32 -> match true with
+    | _ when (load_word g 28) == pass_calls -> record_call b e g node callee
+    | _ when (place_of g) == 2 -> 0
+    | _ -> (
+      let _ := open_graph g (load_word g 48) callee node;
+      add_graph e g (node_start b node)
+    )
+
+// An undelayed call of a function that may diverge may never yield, so it
+// fails the group. The groups it names are decided before it.
+let note_call :=
+  | (b e g : bytes) (head : u32) : u32 -> (
+    let found := referent b e head;
+    let diverging := match found with
+      | 0 -> false
+      | _ -> has_flag g (found - 1) flag_diverging;
+    match true with
+      | _ when opposite ((load_word g 28) == pass_observations) -> 0
+      | _ when (place_of g) == 2 -> 0
+      | _ when opposite diverging -> 0
+      | _ when 0 < (load_word g 40) -> 0
+      | _ -> store_word g 40 head
+  )
+
+// Whether a member's signature saturates into a coinductive sum.
+let produces_coinductive :=
+  | (b e g : bytes) (index : u32) : bool -> (
+    let signature := declaration_signature b (declaration_name e index);
+    let arrow := match signature with
+      | 0 -> 0
+      | _ -> saturated_arrow b (first_child b signature) (inputs_of b e index);
+    let result := result_type b arrow;
+    let head := match (node_kind b result) == tree_apply with
+      | true  -> first_child b result
+      | false -> result;
+    let found := referent b e head;
+    let root := match found with
+      | 0 -> 0
+      | _ -> component_of g (found - 1);
+    match root with
+      | 0 -> false
+      | _ -> (group_status g (root - 1)) == group_coinductive
+  )
+
+let corecursive :=
+  | (b e g : bytes) (i stop : u32) : bool -> match i < stop with
+    | false -> false
+    | true  -> match produces_coinductive b e g (group_member g i) with
+      | true  -> true
+      | false -> corecursive b e g (i + 1) stop
+
+let settled :=
+  | (g : bytes) (index : u32) : bool -> has_flag g index flag_settled
+
+// Whether an unguarded edge from an unsettled member reaches member.
+let reached :=
+  | (e g : bytes) (member edge : u32) : bool -> match true with
+    | _ when opposite (edge < (graph_count g)) -> false
+    | _ when opposite (closure_step e g) -> false
+    | _ when settled g (graph_caller g edge) -> reached e g member (edge + 1)
+    | _ when (graph_callee g edge) == member -> true
+    | _ -> reached e g member (edge + 1)
+
+// Settle one unsettled member that no unguarded edge reaches.
+let settle_one :=
+  | (e g : bytes) (i stop : u32) : bool -> match i < stop with
+    | false -> false
+    | true  -> (
+      let member := group_member g i;
+      match true with
+        | _ when settled g member -> settle_one e g (i + 1) stop
+        | _ when reached e g member 0 -> settle_one e g (i + 1) stop
+        | _ -> (
+          let _ := set_flag g member flag_settled true;
+          true
+        )
+    )
+
+// The call of an edge between unsettled members, or zero.
+let open_edge :=
+  | (g : bytes) (edge : u32) : u32 -> match true with
+    | _ when opposite (edge < (graph_count g)) -> 0
+    | _ when settled g (graph_caller g edge) -> open_edge g (edge + 1)
+    | _ when settled g (graph_callee g edge) -> open_edge g (edge + 1)
+    | _ -> graph_origin g edge
+
+// Settle members until none can go. An edge left between unsettled
+// members lies on an unguarded cycle.
+let unguarded_cycle :=
+  | (e g : bytes) (start stop : u32) : u32 -> match settle_one e g start stop with
+    | true  -> unguarded_cycle e g start stop
+    | false -> open_edge g 0
+
+// A corecursive group whose unguarded edges form no cycle is productive.
+// Each member's value is read from the place it returns.
+let check_observations :=
+  | (b e g : bytes) (root : u32) : u32 -> (
+    let start := member_start g root;
+    let _ := read_group b e g root pass_observations 1;
+    let found := unguarded_cycle e g start (start + (member_count g root));
+    decide_group b e g root found group_productive rule_productivity
+  )
