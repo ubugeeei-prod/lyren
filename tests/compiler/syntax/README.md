@@ -8,7 +8,8 @@ in their documented order, then [checks.lr](checks.lr).
 
 | Program | Additional sources | Standard input |
 | --- | --- | --- |
-| Replay | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [bars.lr](bars.lr) | [bars.jsonl](../../../lyren/.x/tests/bars.jsonl) |
+| Replay | [rewrite.lr](rewrite.lr), [rows.lr](rows.lr), [bars.lr](bars.lr) | [bars.jsonl](../../../lyren/.x/tests/bars.jsonl) |
+| Layouts | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [layouts.lr](layouts.lr) | [bars.jsonl](../../../lyren/.x/tests/bars.jsonl) |
 | Equality | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [elaboration.lr](elaboration.lr) | [cases.jsonl](../../elaboration/cases.jsonl) |
 | Handlers | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [handlers.lr](handlers.lr) | [handlers.jsonl](../../../lyren/.x/tests/placement/handlers.jsonl) |
 | Limits | [limits.lr](limits.lr) | One byte per run, `n`, `s` or `t` |
@@ -40,9 +41,9 @@ All 21 rows must appear exactly once.
 
 ## Layout
 
-[format.lr](format.lr) formats each row. A recover row must not be laid
-out. Each of the 16 parse rows must match a layout written from the
-layout rules, as in the `resume` row:
+[layouts.lr](layouts.lr) formats each row in a process of its own. A
+recover row must not be laid out. Each of the 16 parse rows must match a
+layout written from the layout rules, as in the `resume` row:
 
 ```text
 match a with
@@ -53,10 +54,18 @@ match a with
   | z -> 1
 ```
 
-The layout must parse to the row's tree and format to itself. The line
-break and LF rewrites must give the same bytes, and the CRLF rewrite the
-same layout with CRLF. The comment rewrite must keep the tree and reach a
-fixed point after one pass.
+The layout must parse to the tree of the row's source, which the replay
+pins, and format to itself. The line break and LF rewrites must give the
+same bytes, and the CRLF rewrite the same layout with CRLF. The comment
+rewrite must keep the tree and reach a fixed point after one pass. It
+prints `layouts: 21 bars rows, 16 at a fixed point`.
+
+The two halves ran in one program until the library grew: the replay,
+the layouts and the helpers they share reached 81,526 of C0's 81,919
+input bytes after trimming. Apart, the replay takes 76,892 and the
+layouts 75,925, and [format.lr](format.lr) keeps only the helpers that
+the other programs share, which brings them to between 76,536 and
+78,063.
 
 ## Equality
 
@@ -221,14 +230,14 @@ exercise the recursion of both passes.
 
 ## Run on Apple silicon
 
-Build each program like any C0 unit. The replay is over C0's 81,919
+Build each program like any C0 unit. Every program is over C0's 81,919
 source bytes, so trim it with
 [bind_input.lr](../../../lyren/build/native/bind_input.lr) first, as the
 runner's `trim` step does:
 
 ```text
 cat lyren/syntax/{arena,lexer,expressions,groups,clauses,observe,layout}.lr \
-  tests/compiler/syntax/{checks,rewrite,format,rows,bars}.lr > bars.lr
+  tests/compiler/syntax/{checks,rewrite,rows,bars}.lr > bars.lr
 trim < bars.lr > trimmed.lr
 c0 < trimmed.lr > bars.b0
 lower < bars.b0 > bars.o
@@ -237,7 +246,9 @@ ld -arch arm64 -platform_version macos 13.0 13.0 \
 ./bars < lyren/.x/tests/bars.jsonl
 ```
 
-It prints `bars: 21 rows, 5 rewrites each, 16 layouts at a fixed point`.
+It prints `bars: 21 rows, 5 rewrites each`. C0 rejects a trimmed unit
+over its limit with `E1@81919`, so measure the trimmed size of each
+program before adding to the library or the shared helpers.
 On Apple silicon the replay took 0.15 s, the equality replay 0.23 s and
 the handlers replay 0.07 s.
 The limit modes took 0.02 s, 0.07 s and 0.58 s, the last about half of
