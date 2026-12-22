@@ -172,10 +172,11 @@ tokens it read, and once the steps run out the remaining lines keep the
 layout's breaks. A source of 58 KB from the syntax library takes fewer
 than half of them, while 5,000 groups of `(a)` on one line used to make
 each break measure most of the line again until the filter ran out of
-fuel and printed nothing. The decisions read only the
-tree, the tokens and the comments, never the whitespace of the source,
-so the result is still a fixed point and a line break between two
-tokens still never changes it.
+fuel and printed nothing.
+
+The decisions read only the tree, the tokens and the comments, never
+the whitespace of the source, so the result is still a fixed point and
+a line break between two tokens still never changes it.
 
 ### Records
 
