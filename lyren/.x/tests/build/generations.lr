@@ -59,18 +59,19 @@ let pinned_sources :=
         | false -> pinned_sources name (i + 1)
     )
 
-// Lower an image with the package's own filter and compare the result with
-// the installed executable. Return 1 when compared, or 0 on a host that
-// packages its tools another way.
+// Lower a self-built image with the package's own filter and compare the
+// result with the installed executable. Return 1 when compared, or 0 on a
+// host that packages its tools another way.
 let lowered_again :=
-  | (tools : u32) (name : bytes) (image : u32) : u32 -> (
+  | (tools dir : u32) (name : bytes) (artifact : u32) : u32 -> (
     let lower := under (tools, "filter");
     match exists lower with
       | false -> 0
       | true  -> (
-        let again := run_filter (lower, image);
-        let installed := file (under (tools, name));
-        let _ := ensure (same (again, installed), "Regenerated tool differs.\n");
+        let again := append (dir, literal ".regenerated");
+        let _ := save (again, must_run (lower, artifact, 0));
+        let same_tool := files_equal again (under (tools, name));
+        let _ := ensure (same_tool, "Regenerated tool differs.\n");
         1
       )
   )
@@ -80,21 +81,23 @@ let regenerated :=
     | true  -> lowered
     | false -> (
       let (name, label) := generation_tool i;
-      let built := file (join (dir, label_artifact label));
-      let pinned := compile_sources (tools, pinned_sources name 0);
-      let _ := match same (built, pinned) with
+      let artifact := join (dir, label_artifact label);
+      let pinned := append (dir, literal ".pinned");
+      let _ := save (pinned, compile_sources (tools, pinned_sources name 0));
+      let _ := match files_equal artifact pinned with
         | true  -> 0
         | false -> (
           let _ := log (append (literal label, lf 0));
           fail "Self-built tool image differs.\n"
         );
-      regenerated tools dir (i + 1) (lowered + (lowered_again tools name built))
+      let next := lowered + (lowered_again tools dir name artifact);
+      regenerated tools dir (i + 1) next
     )
 
 // The compiler regenerates from its self-built image the same way. Return
 // the number of executables regenerated.
 let generations :=
   | (tools dir : u32) : u32 -> (
-    let compiler := file (under (dir, ".work/dev/bootstrap/compiler.b0"));
-    regenerated tools dir 0 (lowered_again tools "c0" compiler)
+    let compiler := under (dir, ".work/dev/bootstrap/compiler.b0");
+    regenerated tools dir 0 (lowered_again tools dir "c0" compiler)
   )
