@@ -10,6 +10,11 @@ document version or malformed range discards the entire notification.
 Closing a document releases the buffer and clears published diagnostics.
 An invalid Lyren program remains editable.
 
+Type `\` and select a math completion to replace the mnemonic at the
+cursor. For example, `\neg` inserts ¬, `\forall` inserts ∀ and `\lambda`
+inserts λ. The server offers 29 symbols without running the checker.
+This input aid does not change which tokens the compiler accepts.
+
 Hover shows both signatures at an overload declaration and the selected
 signature at each use.
 The server lints each snapshot. It checks a file named `.config.lr` as
@@ -20,7 +25,9 @@ tasks, tests or user programs.
 Whole-document formatting returns edits without writing files.
 
 `textDocument/hover` runs the [type query](../../lyren/compiler/) on the latest
-accepted snapshot for the requested URI. It returns plaintext
+accepted snapshot for the requested URI. Clients that list Markdown first
+in the hover formats get a fenced Lyren signature under a Type heading.
+Other clients receive plaintext. Both responses contain
 `name : type` and a UTF-16 range covering that occurrence, excluding its
 end. Moving off an identifier, splitting a surrogate pair, or hovering
 outside the buffer returns `null`. Malformed positions and requests for
