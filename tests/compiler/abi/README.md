@@ -117,12 +117,13 @@ callee returned.
 After the listings, the replay runs ly_change and ly_add of the
 [peer fixtures](../../../lyren/.x/tests/interop/README.md) on the
 processor in both directions, as the fixtures ask, then `seven`, whose
-seventh argument travels on the stack, and `measure`, whose 20-byte
-result travels through memory. A test binder, the C0 core sources
-followed by [export_entry.lr](export_entry.lr), compiles a program and
-writes the relocated B0 index of its subject, the first of `change`,
-`add`, `seven` and `measure` that it defines, and the widths of its input
-and result before the image. The backend under test, `lower3`, turns the
+seventh argument travels on the stack, `measure`, whose 20-byte result
+travels through memory, and `tally`, which takes that record on the
+stack. A test binder, the C0 core sources followed by
+[export_entry.lr](export_entry.lr), compiles a program and writes the
+relocated B0 index of its subject, the first of `change`, `add`, `seven`,
+`measure` and `tally` that it defines, and the widths of its input and
+result before the image. The backend under test, `lower3`, turns the
 image into an ordinary static ELF. Then [adapter.lr](adapter.lr), linked
 with the modules, checks the widths against the subject's C signature and
 links the ELF with a peer written from the psABI, not from `c_lower`.
@@ -137,15 +138,18 @@ links the ELF with a peer written from the psABI, not from `c_lower`.
 | Import | [seven_call.lr](seven_call.lr) | A 39-byte provider computing the same weights, the seventh from the stack above its return address, plus an increment. | Increment 0 writes 8c, increment 1 writes 8d |
 | Export | [measure.lr](measure.lr) | A 182-byte caller that fills 32 bytes of its stack with a5, passes their address in rdi, 30 in esi and 7 in edx, with the sentinels. It exits 0 when they survive, rax returns the address, the record holds 37, 23, the expected product, 4, the half 2 at offset 16 and false at 18, and the four bytes after it are still a5, and 3 otherwise. | Expecting 210 exits 0, expecting 211 exits 3 |
 | Import | [measure_call.lr](measure_call.lr) | A 48-byte provider that stores the six members of `measure (7, 30)` at rdi, the sum plus an increment, the remainder with `mov [rdi + 16], dx` and below with `setb`, and returns rdi in rax. main writes each member's low byte and the remainder's high byte, which a load wider than the half would push past 255 and trap. | Increment 0 writes 25 e9 d2 00 07 00 01, increment 1 writes 26 e9 d2 00 07 00 01 |
+| Export | [tally.lr](tally.lr) | A 130-byte caller that puts measure's record of 37, 23, 210, 4, the half 2 and true in its stack area, with ff in the padding byte, and the sentinels. `tally` weighs the members 1 to 6. It exits 0 when the sentinels survive and eax is 0x2e9 with the expected low byte, and 3 otherwise. | Expecting e9 exits 0, expecting ea exits 3 |
+| Import | [tally_call.lr](tally_call.lr) | A 52-byte provider that weighs the same record above its return address, the half and the Boolean with `movzx`, plus an increment. main writes the result's low byte. | Increment 0 writes e9, increment 1 writes ea |
+| Import | [tally_wide.lr](tally_wide.lr) | The same provider, with a remainder of 65536 in main's record. | The adapter traps before the call: exit 1, nothing written |
 
 The second run of each pair shows that the comparison or the provider
 actually runs: a test that never compares, or a stub body returning 01 28
 or 00, cannot pass. A trap in an adapter or in Lyren code exits
 1. This is the hardware side of `abi_reg`: the register bits there are
 what a SysV caller and a SysV callee actually exchange with Lyren code.
-`seven` and `measure` are the hardware side of the listing's adjacent
-calls with a stack argument and with a result through rdi returned in
-rax.
+`seven`, `measure` and `tally` are the hardware side of the listing's
+adjacent calls with a stack argument, with a result through rdi returned
+in rax and with a record on the stack.
 
 Every step shares one 64 KiB scratch buffer. C0 never frees its
 983,040-byte arena, and running out of it also exits 1 without a

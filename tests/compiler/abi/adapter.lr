@@ -11,9 +11,10 @@
 //   calls a provider. The parameter is the provider's increment.
 //
 // The subject is c for change, ly_change of the peer fixtures, a for add,
-// their ly_add, s for seven, whose seventh word goes on the stack, or m for
-// measure, whose result goes through memory. A trap in an adapter or in
-// Lyren code exits with status 1.
+// their ly_add, s for seven, whose seventh word goes on the stack, m for
+// measure, whose result goes through memory, or t for tally, whose record
+// argument goes on the stack. A trap in an adapter or in Lyren code exits
+// with status 1.
 
 let hex_nibble :=
   | (character : u32) : u32 -> match character < 58 with
@@ -134,6 +135,25 @@ let measure_caller :=
     code_with (glued (calling, checks), 123, expected)
   )
 
+// The tally caller, 130 bytes. It passes measure's record of 37, 23, 210,
+// 4, the half 2 and true in its stack area, with ff in the padding byte,
+// and the sentinels in rbx and rbp. The adapter follows at offset 130, a
+// displacement of 62. It exits 0 when rbx and rbp survive and eax equals
+// 0x2e9 with the expected low byte at offset 103, and 3 otherwise.
+let tally_caller :=
+  | (expected : u32) : bytes -> (
+    let record := "4883ec20c7042425000000c744240417000000c7442408d2000000";
+    let rest := "c744240c04000000c7442410020001ff";
+    let sentinels := "48bb111111111111111148bd2222222222222222";
+    let call := "e83e0000004883c420";
+    let saved := "48b911111111111111114839cb751f48b922222222222222224839cd7510";
+    let checks := "3de90200007509";
+    let exits := "31ffb83c0000000f05bf03000000b83c0000000f05";
+    let calling := glued (glued (record, rest), glued (sentinels, call));
+    let text := glued (calling, glued (saved, glued (checks, exits)));
+    code_with (text, 103, expected)
+  )
+
 // The ly_change provider, 25 bytes: the count from bits 32 to 63 of rdi
 // plus the increment at offset 9, wrapping, back in bits 32 to 63 of rax,
 // and the tag from dil with its low bit flipped in al. The padding bits of
@@ -166,6 +186,17 @@ let measure_provider :=
     let sum := "89d18d440e00890789f029c889470489f00fafc189470889f031d2f7f1";
     let rest := "89470c6689571039ce0f92c08847124889f8c3";
     code_with (glued (sum, rest), 5, increment)
+  )
+
+// The tally provider, 52 bytes: the members' weights 1 to 6 from the
+// record above its return address, the half with movzx word and the
+// Boolean with movzx byte, so padding is never read, plus the increment at
+// offset 50.
+let tally_provider :=
+  | (increment : u32) : bytes -> (
+    let words := "8b4424088b4c240c8d04488b4c24108d0c4901c88b4c24148d0488";
+    let narrow := "0fb74c24188d0c8901c80fb64c241a8d0c498d044883c000c3";
+    code_with (glued (words, narrow), 50, increment)
   )
 
 let read_all :=
@@ -206,8 +237,9 @@ let measured :=
   )
 
 // The C signature of a subject: change passes and returns the header, add
-// passes two u32 and seven passes seven, and both return one, and measure
-// passes two and returns its record.
+// passes two u32 and seven passes seven, and both return one, measure
+// passes two and returns its record, and tally passes that record and
+// returns one u32.
 let subject_signature :=
   | (subject : u32) : (c_result, c_params) -> (
     let word := c_returning (c_scalar (c_unsigned 32));
@@ -219,6 +251,7 @@ let subject_signature :=
       )
       | 109 -> (c_returning (measured 0), words_of (2, c_params_end))
       | 115 -> (word, words_of (7, c_params_end))
+      | 116 -> (word, c_param (measured 0, c_params_end))
       | _   -> (word, words_of (2, c_params_end))
   )
 
@@ -266,6 +299,7 @@ let link_export :=
       | 99  -> change_caller expected
       | 109 -> measure_caller expected
       | 115 -> seven_caller expected
+      | 116 -> tally_caller expected
       | _   -> add_caller expected;
     let caller_at := 4194304 + (size elf);
     let entry := 4194624 + (64 * index);
@@ -285,6 +319,7 @@ let link_import :=
       | 99  -> change_provider increment
       | 109 -> measure_provider increment
       | 115 -> seven_provider increment
+      | 116 -> tally_provider increment
       | _   -> add_provider increment;
     let provider_at := 4194304 + (size elf);
     let adapter_at := provider_at + (size provider);

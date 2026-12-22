@@ -182,8 +182,8 @@ at `callee`.
 
 Unsupported signatures are the same as for exports, with more than 32
 argument words in place of result words. A record over 16 bytes takes
-the stack path member by member in both directions, but no peer in suite
-44 passes one yet.
+the stack path member by member in both directions; its padding is
+neither read nor written.
 
 ## Objects
 
