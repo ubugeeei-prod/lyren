@@ -1,0 +1,284 @@
+// lint: width=88
+// The client reads a phase byte, solver.jsonl, a NUL byte and the solver
+// outputs of earlier phases. Phase A and phase B write session frames for
+// the solver process. Phase R prints one line per scenario: id,
+// observation, cost or reason, and pass, FAIL or unsupported. Any FAIL
+// traps after the summary so the exit status is nonzero.
+let operation_phrase :=
+  | (0 : u32) -> "pop all facts after success and retry"
+  | (1 : u32) -> "retry with zero solver steps in fresh session"
+  | (2 : u32) -> "retry with zero solver steps after caching success"
+  | (3 : u32) -> "compare replay with reversed worker completion"
+  | (4 : u32) -> "submit and replay using a second client without compiler imports"
+  | (5 : u32) -> "supply checked derivation explicitly with search disabled"
+  | (6 : u32) -> "replay unchanged certificate against "
+  | (7 : u32) -> "replay unchanged certificate after popping its premise"
+  | (8 : u32) -> "replace final premise by self reference"
+  | (9 : u32) -> "replace final rule by unknown trusted axiom"
+  | (_ : u32) -> ""
+
+// Phase 6 is a prefix followed by the other goal. The code is the phrase
+// index plus one; zero means an operation this client cannot perform.
+let operation_code :=
+  | (text : bytes) (start stop i : u32) : u32 -> (
+    let phrase := operation_phrase i;
+    let prefix := match (size phrase) < ((stop - start) + 1) with
+      | true  -> same_text text start phrase 0
+      | false -> false;
+    match true with
+      | _ when (size phrase) == 0 -> 0
+      | _ when span_is text start stop phrase -> i + 1
+      | _ when i == 6 -> match prefix with
+        | true  -> 7
+        | false -> operation_code text start stop (i + 1)
+      | _ -> operation_code text start stop (i + 1)
+  )
+
+let observation_name :=
+  | (1 : u32)  -> "checked"
+  | (2 : u32)  -> "open"
+  | (3 : u32)  -> "invalid"
+  | (4 : u32)  -> "identical"
+  | (5 : u32)  -> "unsupported"
+  | (6 : u32)  -> "different"
+  | (7 : u32)  -> "unknown"
+  | (8 : u32)  -> "refuted-model"
+  | (9 : u32)  -> "rejected"
+  | (10 : u32) -> "bad-fixture"
+  | (_ : u32)  -> "unreplayed"
+
+let expected_code :=
+  | (text : bytes) (start stop i : u32) : u32 -> match true with
+    | _ when 4 < i -> 0
+    | _ when span_is text start stop (observation_name i) -> i
+    | _ -> expected_code text start stop (i + 1)
+
+let line_stop :=
+  | (text : bytes) (p end : u32) : u32 -> match true with
+    | _ when p == end -> p
+    | _ when (get (text, p)) == 10 -> p
+    | _ -> line_stop text (p + 1) end
+
+let row_id :=
+  | (text : bytes) (p end : u32) : (u32, u32) -> (
+    let finish := line_stop text p end;
+    string_span text (member text p finish "id") finish
+  )
+
+let find_row :=
+  | (text : bytes) (p end start stop : u32) : u32 -> match p < end with
+    | false -> 0
+    | true  -> (
+      let (id_start, id_stop) := row_id text p end;
+      let length := stop - start;
+      let following := (line_stop text p end) + 1;
+      let matches := match (id_stop - id_start) == length with
+        | true  -> same_span text id_start start length
+        | false -> false;
+      match true with
+        | _ when id_start == 0 -> find_row text following end start stop
+        | _ when matches -> p
+        | _ -> find_row text following end start stop
+    )
+
+let print_bytes :=
+  | (b : bytes) (i : u32) : u32 -> match i == (size b) with
+    | true  -> 0
+    | false -> (
+      let _ := write (get (b, i));
+      print_bytes b (i + 1)
+    )
+
+let print_span :=
+  | (text : bytes) (p stop : u32) : u32 -> match p == stop with
+    | true  -> 0
+    | false -> (
+      let _ := write (get (text, p));
+      print_span text (p + 1) stop
+    )
+
+let print_decimal :=
+  | (n : u32) : u32 -> (
+    let _ := match n < 10 with
+      | true  -> 0
+      | false -> print_decimal (n / 10);
+    write (48 + (n % 10))
+  )
+
+// Check a fixture countermodel against every fact and the goal.
+let fixture_ok :=
+  | (text ctx commands : bytes) (row end : u32) : bool -> (
+    let model := member text row end "counterexample";
+    match model with
+      | 0 -> true
+      | _ -> (
+        let _ := emit_problem text ctx commands row end false;
+        let _ := clear_values ctx 0;
+        let _ := load_fixture text ctx (skip_spacing text (model + 1) end) end;
+        refutes text ctx commands row end true
+      )
+  )
+
+// Return 0 pass, 1 FAIL or 2 unsupported after printing the line.
+let report :=
+  | (text ctx : bytes) (id_start id_stop observation expected : u32) : u32 -> (
+    let verdict := match true with
+      | _ when observation == 5 -> 2
+      | _ when observation == expected -> 0
+      | _ -> 1;
+    let _ := print_span text id_start id_stop;
+    let _ := write 32;
+    let _ := print_bytes (observation_name observation) 0;
+    let _ := write 32;
+    let _ := print_decimal (load_word ctx 7);
+    let _ := write 32;
+    let _ := match verdict with
+      | 0 -> print_bytes "pass" 0
+      | 1 -> print_bytes "FAIL" 0
+      | _ -> print_bytes "unsupported" 0;
+    let _ := write 10;
+    verdict
+  )
+
+let field_span :=
+  | (text : bytes) (p end : u32) (key : bytes) : (u32, u32) ->
+    string_span text (member text p end key) end
+
+// Run one phase for the row starting at p, which is row number index.
+// Return 0 pass, 1 FAIL or 2 unsupported, or the frame result in A and B.
+let run_row :=
+  | (text ctx commands results saved : bytes) (phase p end index rows : u32)
+    : u32 -> (
+    let row_end := line_stop text p end;
+    let (id_start, id_stop) := row_id text p end;
+    let (want_start, want_stop) := field_span text p row_end "expect";
+    let (base_start, base_stop) := field_span text p row_end "base";
+    let (op_start, op_stop) := field_span text p row_end "operation";
+    let source := match base_start with
+      | 0 -> p
+      | _ -> find_row text 0 end base_start base_stop;
+    let source_end := line_stop text source end;
+    let code := match op_start with
+      | 0 -> 0
+      | _ -> operation_code text op_start op_stop 0;
+    let unknown := match op_start with
+      | 0 -> false
+      | _ -> code == 0;
+    let first := output_base results 0 (index * 2);
+    let second := output_base results 0 ((index * 2) + 1);
+    let third := output_base results 0 ((rows * 2) + index);
+    let start := op_start + (size (operation_phrase 6));
+    let _ := store_word ctx 7 0;
+    match phase with
+      | 65 -> first_phase text ctx commands source source_end code
+      | 66 -> second_phase
+        text ctx commands results saved source source_end code first start op_stop
+      | _  -> (
+        let _ := emit_problem text ctx commands source source_end false;
+        let observation := match true with
+          | _ when unknown -> 5
+          | _ when unsupported_row ctx -> 5
+          | _ when fixture_ok text ctx commands source source_end -> judge
+            text ctx commands results source source_end code first second third
+          | _ -> 10;
+        let expected := expected_code text want_start want_stop 1;
+        report text ctx id_start id_stop observation expected
+      )
+  )
+
+let run_rows :=
+  | (text ctx commands results saved : bytes) (phase p index rows : u32)
+    (passed failed skipped : u32) : (u32, u32, u32) -> match p < (size text) with
+    | false -> (passed, failed, skipped)
+    | true  -> (
+      let end := size text;
+      let finish := line_stop text p end;
+      let verdict := match finish == p with
+        | true  -> 4
+        | false -> run_row text ctx commands results saved phase p end index rows;
+      let next_index := match finish == p with
+        | true  -> index
+        | false -> index + 1;
+      let tally := match verdict with
+        | 0 -> (passed + 1, failed, skipped)
+        | 1 -> (passed, failed + 1, skipped)
+        | 2 -> (passed, failed, skipped + 1)
+        | _ -> (passed, failed, skipped);
+      let (more_passed, more_failed, more_skipped) := tally;
+      run_rows text ctx commands results saved phase (finish + 1) next_index rows
+        more_passed more_failed more_skipped
+    )
+
+let count_rows :=
+  | (text : bytes) (p count : u32) : u32 -> match p < (size text) with
+    | false -> count
+    | true  -> (
+      let finish := line_stop text p (size text);
+      let more := match finish == p with
+        | true  -> count
+        | false -> count + 1;
+      count_rows text (finish + 1) more
+    )
+
+let read_input :=
+  | (buffer : bytes) (i : u32) : u32 -> (
+    let c := read 0;
+    match true with
+      | _ when c == 4294967295 -> i
+      | _ when i == (size buffer) -> write 256
+      | _ -> (
+        let _ := put (buffer, i, c);
+        read_input buffer (i + 1)
+      )
+  )
+
+let find_separator :=
+  | (buffer : bytes) (p length : u32) : u32 -> match true with
+    | _ when p == length -> p
+    | _ when (get (buffer, p)) == 0 -> p
+    | _ -> find_separator buffer (p + 1) length
+
+let copy_bytes_from :=
+  | (buffer dest : bytes) (from i count : u32) : bytes -> match i == count with
+    | true  -> dest
+    | false -> (
+      let _ := put (dest, i, get (buffer, from + i));
+      copy_bytes_from buffer dest from (i + 1) count
+    )
+
+let print_summary :=
+  | (passed failed skipped : u32) : u32 -> (
+    let _ := print_bytes "solver scenarios: " 0;
+    let _ := print_decimal passed;
+    let _ := print_bytes " passed, " 0;
+    let _ := print_decimal failed;
+    let _ := print_bytes " failed, " 0;
+    let _ := print_decimal skipped;
+    let _ := print_bytes " unsupported\n" 0;
+    match failed with
+      | 0 -> 0
+      | _ -> write 256
+  )
+
+// Missing or trailing results read as zero words, which no record uses.
+let main :=
+  | (_ : u32) -> (
+    let buffer := alloc 196608;
+    let length := read_input buffer 0;
+    let phase := get (buffer, 0);
+    let split := find_separator buffer 1 length;
+    let text := copy_bytes_from buffer (alloc (split - 1)) 1 0 (split - 1);
+    let tail := (length - split) - 1;
+    let results := match split < length with
+      | true  -> copy_bytes_from buffer (alloc 131072) (split + 1) 0 tail
+      | false -> alloc 131072;
+    let rows := count_rows text 0 0;
+    let ctx := alloc 512;
+    let commands := alloc 16384;
+    let saved := alloc 16384;
+    let (passed, failed, skipped) :=
+      run_rows text ctx commands results saved phase 0 0 rows 0 0 0;
+    match phase with
+      | 82 -> print_summary passed failed skipped
+      | _  -> 0
+  )

@@ -1,0 +1,73 @@
+// lint: width=88
+// Batch process interface. Each input frame is a word count followed by
+// that many command words. Each session starts from a fresh arena and
+// writes its output words, whose first word is their count. A truncated
+// frame or an oversized one traps before any output for that frame.
+let little_endian :=
+  | (a b c d : u32) : u32 -> (
+    let high := c + (d * 256);
+    let middle := b + (high * 256);
+    a + (middle * 256)
+  )
+
+// End of input is sticky, so a missing last byte means a short frame.
+let byte_word :=
+  | (_ : u32) : u32 -> (
+    let a := read 0;
+    let b := read 0;
+    let c := read 0;
+    let d := read 0;
+    match d == 4294967295 with
+      | true  -> write 256
+      | false -> little_endian a b c d
+  )
+
+let read_frame :=
+  | (input : bytes) (i count : u32) : bytes -> match i == count with
+    | true  -> input
+    | false -> (
+      let _ := set_word input i (byte_word 0);
+      read_frame input (i + 1) count
+    )
+
+let emit_words :=
+  | (output : bytes) (i count : u32) : u32 -> match i == count with
+    | true  -> count
+    | false -> (
+      let n := word_at output i;
+      let _ := write (n % 256);
+      let _ := write ((n / 256) % 256);
+      let _ := write ((n / 65536) % 256);
+      let _ := write (n / 16777216);
+      emit_words output (i + 1) count
+    )
+
+// The first byte of a frame distinguishes the end of the batch.
+let run_frames :=
+  | (arena output : bytes) (sessions : u32) : u32 -> (
+    let a := read 0;
+    match a with
+      | 4294967295 -> sessions
+      | _ -> (
+        let b := read 0;
+        let c := read 0;
+        let d := read 0;
+        let count := match d == 4294967295 with
+          | true  -> write 256
+          | false -> little_endian a b c d;
+        let fits := count < 16385;
+        let input := match fits with
+          | true  -> read_frame (alloc (count * 4)) 0 count
+          | false -> alloc 0;
+        let written := match fits with
+          | true  -> run_session arena input output
+          | false -> write 256;
+        let _ := match written with
+          | 0 -> write 256
+          | _ -> emit_words output 0 written;
+        run_frames arena output (sessions + 1)
+      )
+  )
+
+let main :=
+  | (_ : u32) -> run_frames (alloc 131072) (alloc 65536) 0

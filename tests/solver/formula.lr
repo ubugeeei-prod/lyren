@@ -1,0 +1,306 @@
+// lint: width=88
+// The second client has its own formula language: sums and products of
+// names and numerals compared with < or <=. It reaches the solver only
+// through the session wire format. It also evaluates formulas itself, so
+// a countermodel is checked without trusting the solver.
+//
+// Context words: 0 command cursor, 1 next term, 2 unsupported flag,
+// 3 name count, 4 mode, 5 sort, 6 undefined flag. Names start at word 16
+// as start, length, term and value. Modes: 0 declare names, 1 emit
+// terms, 2 evaluate under the stored values.
+let load_word :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let p := i * 4;
+    let low := (get (b, p)) + ((get (b, p + 1)) * 256);
+    let high := (get (b, p + 2)) + ((get (b, p + 3)) * 256);
+    low + (high * 65536)
+  )
+
+let store_word :=
+  | (b : bytes) (i n : u32) : u32 -> (
+    let p := i * 4;
+    let _ := put (b, p, n % 256);
+    let _ := put (b, p + 1, (n / 256) % 256);
+    let _ := put (b, p + 2, (n / 65536) % 256);
+    let _ := put (b, p + 3, n / 16777216);
+    n
+  )
+
+let differs :=
+  | (x y : u32) : bool -> match x == y with
+    | true  -> false
+    | false -> true
+
+let unsupported :=
+  | (ctx : bytes) : u32 -> store_word ctx 2 1
+
+let supported :=
+  | (ctx : bytes) : bool -> (load_word ctx 2) == 0
+
+let unsupported_row :=
+  | (ctx : bytes) : bool -> (load_word ctx 2) == 1
+
+let mode :=
+  | (ctx : bytes) -> load_word ctx 4
+
+let row_sort :=
+  | (ctx : bytes) -> load_word ctx 5
+
+// Running out of command room makes the row unsupported, never a result.
+let emit :=
+  | (ctx commands : bytes) (n : u32) : u32 -> (
+    let at := load_word ctx 0;
+    match at < ((size commands) / 4) with
+      | true  -> (
+        let _ := store_word commands at n;
+        store_word ctx 0 (at + 1)
+      )
+      | false -> unsupported ctx
+  )
+
+let new_term :=
+  | (ctx : bytes) : u32 -> (
+    let t := load_word ctx 1;
+    let _ := store_word ctx 1 (t + 1);
+    t
+  )
+
+let emit_term :=
+  | (ctx commands : bytes) (opcode x y z count : u32) : u32 -> (
+    let _ := emit ctx commands opcode;
+    let _ := emit ctx commands x;
+    let _ := match 1 < count with
+      | true  -> emit ctx commands y
+      | false -> 0;
+    let _ := match 2 < count with
+      | true  -> emit ctx commands z
+      | false -> 0;
+    new_term ctx
+  )
+
+let skip_spaces :=
+  | (text : bytes) (p stop : u32) : u32 -> match true with
+    | _ when p == stop -> p
+    | _ when (get (text, p)) == 32 -> skip_spaces text (p + 1) stop
+    | _ -> p
+
+let word_char :=
+  | (c : u32) : bool -> match true with
+    | _ when (c - 97) < 26 -> true
+    | _ when (c - 48) < 10 -> true
+    | _ -> c == 95
+
+let token_end :=
+  | (text : bytes) (p stop : u32) : u32 -> match true with
+    | _ when p == stop -> p
+    | _ when word_char (get (text, p)) -> token_end text (p + 1) stop
+    | _ -> p
+
+// Kinds: 0 end, 1 name, 2 numeral, 3 +, 4 *, 5 (, 6 ), 7 <, 8 <=, 9 other.
+let token_kind :=
+  | (text : bytes) (p stop : u32) : (u32, u32) -> match p == stop with
+    | true  -> (0, p)
+    | false -> (
+      let c := get (text, p);
+      let equals_next := match (p + 1) < stop with
+        | true  -> (get (text, p + 1)) == 61
+        | false -> false;
+      match true with
+        | _ when (c - 97) < 26 -> (1, token_end text p stop)
+        | _ when c == 95 -> (1, token_end text p stop)
+        | _ when (c - 48) < 10 -> (2, token_end text p stop)
+        | _ when c == 43 -> (3, p + 1)
+        | _ when c == 42 -> (4, p + 1)
+        | _ when c == 40 -> (5, p + 1)
+        | _ when c == 41 -> (6, p + 1)
+        | _ when c == 60 -> match equals_next with
+          | true  -> (8, p + 2)
+          | false -> (7, p + 1)
+        | _ -> (9, p + 1)
+    )
+
+let same_span :=
+  | (text : bytes) (x y length : u32) : bool -> match length with
+    | 0 -> true
+    | _ -> match (get (text, x)) == (get (text, y)) with
+      | true  -> same_span text (x + 1) (y + 1) (length - 1)
+      | false -> false
+
+let name_word :=
+  | (ctx : bytes) (i field : u32) -> load_word ctx ((16 + (i * 4)) + field)
+
+let find_name :=
+  | (text ctx : bytes) (start length i : u32) : u32 -> match i == (load_word ctx 3) with
+    | true  -> i
+    | false -> match (name_word ctx i 1) == length with
+      | true  -> match same_span text (name_word ctx i 0) start length with
+        | true  -> i
+        | false -> find_name text ctx start length (i + 1)
+      | false -> find_name text ctx start length (i + 1)
+
+// Declaring a new name emits a variable command of the row's sort.
+let declare_name :=
+  | (ctx commands : bytes) (start length : u32) : u32 -> (
+    let i := load_word ctx 3;
+    let at := 16 + (i * 4);
+    match i < 8 with
+      | false -> unsupported ctx
+      | true  -> (
+        let t := emit_term ctx commands 2 (row_sort ctx) 0 0 1;
+        let _ := store_word ctx at start;
+        let _ := store_word ctx (at + 1) length;
+        let _ := store_word ctx (at + 2) t;
+        let _ := store_word ctx (at + 3) 0;
+        store_word ctx 3 (i + 1)
+      )
+  )
+
+let name_value :=
+  | (text ctx commands : bytes) (start stop : u32) : u32 -> (
+    let length := stop - start;
+    let i := find_name text ctx start length 0;
+    let known := i < (load_word ctx 3);
+    match mode ctx with
+      | 0 -> match known with
+        | true  -> 0
+        | false -> declare_name ctx commands start length
+      | 1 -> match known with
+        | true  -> name_word ctx i 2
+        | false -> unsupported ctx
+      | _ -> match known with
+        | true  -> match (name_word ctx i 3) == 4294967295 with
+          | true  -> store_word ctx 6 1
+          | false -> name_word ctx i 3
+        | false -> store_word ctx 6 1
+  )
+
+// Read the decimal digits in [p, stop). Another byte or a value of 2^28
+// or more yields 2^28, which every caller rejects.
+let digits_value :=
+  | (text : bytes) (p stop n : u32) : u32 -> (
+    let digit := match p == stop with
+      | true  -> 0
+      | false -> (get (text, p)) - 48;
+    match true with
+      | _ when p == stop -> n
+      | _ when 26843545 < n -> 268435456
+      | _ when digit < 10 -> digits_value text (p + 1) stop ((n * 10) + digit)
+      | _ -> 268435456
+  )
+
+let numeral :=
+  | (text ctx commands : bytes) (start stop : u32) : u32 -> (
+    let n := digits_value text start stop 0;
+    let limit := match row_sort ctx with
+      | 2 -> 256
+      | _ -> 268435456;
+    match true with
+      | _ when limit < (n + 1) -> unsupported ctx
+      | _ when (mode ctx) == 1 -> emit_term ctx commands 3 (row_sort ctx) n 0 2
+      | _ -> n
+  )
+
+// Natural results above 2^28 are undefined for the client as well.
+let combine :=
+  | (ctx commands : bytes) (kind left right : u32) : u32 -> (
+    let opcode := kind + 1;
+    let wrapped := (row_sort ctx) == 2;
+    let value := match kind with
+      | 3 -> left + right
+      | _ -> left * right;
+    let small := match kind with
+      | 3 -> true
+      | _ -> match right with
+        | 0 -> true
+        | _ -> left < (268435456 / right);
+    match mode ctx with
+      | 0 -> 0
+      | 1 -> emit_term ctx commands opcode (row_sort ctx) left right 3
+      | _ -> match true with
+        | _ when wrapped -> value % 256
+        | _ when small -> match value < 268435456 with
+          | true  -> value
+          | false -> store_word ctx 6 1
+        | _ -> store_word ctx 6 1
+  )
+
+let parse_atom :=
+  | (text ctx commands : bytes) (p stop : u32) : (u32, u32) -> (
+    let start := skip_spaces text p stop;
+    let (kind, after) := token_kind text start stop;
+    match kind with
+      | 1 -> (after, name_value text ctx commands start after)
+      | 2 -> (after, numeral text ctx commands start after)
+      | 5 -> (
+        let (inner, value) := parse_sum text ctx commands after stop;
+        let close := skip_spaces text inner stop;
+        let (closing, finish) := token_kind text close stop;
+        match closing with
+          | 6 -> (finish, value)
+          | _ -> (finish, unsupported ctx)
+      )
+      | _ -> (after, unsupported ctx)
+  )
+
+let product_tail :=
+  | (text ctx commands : bytes) (p stop left : u32) : (u32, u32) -> (
+    let start := skip_spaces text p stop;
+    let (kind, after) := token_kind text start stop;
+    match kind with
+      | 4 -> (
+        let (next, right) := parse_atom text ctx commands after stop;
+        product_tail text ctx commands next stop (combine ctx commands 4 left right)
+      )
+      | _ -> (p, left)
+  )
+
+let parse_product :=
+  | (text ctx commands : bytes) (p stop : u32) : (u32, u32) -> (
+    let (next, left) := parse_atom text ctx commands p stop;
+    product_tail text ctx commands next stop left
+  )
+
+let sum_tail :=
+  | (text ctx commands : bytes) (p stop left : u32) : (u32, u32) -> (
+    let start := skip_spaces text p stop;
+    let (kind, after) := token_kind text start stop;
+    match kind with
+      | 3 -> (
+        let (next, right) := parse_product text ctx commands after stop;
+        sum_tail text ctx commands next stop (combine ctx commands 3 left right)
+      )
+      | _ -> (p, left)
+  )
+
+let parse_sum :=
+  | (text ctx commands : bytes) (p stop : u32) : (u32, u32) -> (
+    let (next, left) := parse_product text ctx commands p stop;
+    sum_tail text ctx commands next stop left
+  )
+
+let relation :=
+  | (ctx commands : bytes) (kind left right : u32) : u32 -> match mode ctx with
+    | 0 -> 0
+    | 1 -> emit_term ctx commands (kind - 1) left right 0 2
+    | _ -> match kind with
+      | 7 -> match left < right with
+        | true  -> 1
+        | false -> 0
+      | _ -> match right < left with
+        | true  -> 0
+        | false -> 1
+
+// Return the proposition term when emitting, or 1 or 0 when evaluating.
+let parse_comparison :=
+  | (text ctx commands : bytes) (p stop : u32) : u32 -> (
+    let (left_end, left) := parse_sum text ctx commands p stop;
+    let start := skip_spaces text left_end stop;
+    let (kind, after) := token_kind text start stop;
+    let (right_end, right) := parse_sum text ctx commands after stop;
+    let finish := skip_spaces text right_end stop;
+    match true with
+      | _ when (kind - 7) < 2 -> match finish == stop with
+        | true  -> relation ctx commands kind left right
+        | false -> unsupported ctx
+      | _ -> unsupported ctx
+  )

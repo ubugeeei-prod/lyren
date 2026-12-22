@@ -1,0 +1,277 @@
+// lint: width=88
+// Translate one scenario row into session commands and check models
+// with the client's own evaluator. Facts receive stable identities
+// 1, 2, ... in order. Rows of another sort are unsupported here.
+let generous_budget :=
+  | (_ : u32) -> 100000
+
+let all_rules :=
+  | (_ : u32) -> 14
+
+let span_is :=
+  | (text : bytes) (start stop : u32) (literal : bytes) : bool ->
+    match (stop - start) == (size literal) with
+      | true  -> same_text text start literal 0
+      | false -> false
+
+let sort_code :=
+  | (text : bytes) (start stop : u32) : u32 -> match true with
+    | _ when span_is text start stop "nat" -> 1
+    | _ when span_is text start stop "u8_wrapping" -> 2
+    | _ -> 0
+
+let reset_context :=
+  | (ctx : bytes) (sort_id : u32) : u32 -> (
+    let _ := store_word ctx 0 0;
+    let _ := store_word ctx 1 0;
+    let _ := store_word ctx 2 0;
+    let _ := store_word ctx 3 0;
+    let _ := store_word ctx 4 0;
+    let _ := store_word ctx 6 0;
+    store_word ctx 5 sort_id
+  )
+
+let fact_count :=
+  | (text : bytes) (facts end i : u32) : u32 -> match facts with
+    | 0 -> 0
+    | _ -> match array_item text facts end i with
+      | 0 -> i
+      | _ -> fact_count text facts end (i + 1)
+
+// Parse the string at a value position as a comparison in the current mode.
+let formula_at :=
+  | (text ctx commands : bytes) (p end : u32) : u32 -> (
+    let (start, stop) := string_span text p end;
+    match start with
+      | 0 -> unsupported ctx
+      | _ -> parse_comparison text ctx commands start stop
+  )
+
+let fact_formula :=
+  | (text ctx commands : bytes) (facts end i : u32) : u32 ->
+    formula_at text ctx commands (array_item text facts end i) end
+
+let declare_facts :=
+  | (text ctx commands : bytes) (facts end i count : u32) : u32 -> match i == count with
+    | true  -> 0
+    | false -> (
+      let _ := fact_formula text ctx commands facts end i;
+      declare_facts text ctx commands facts end (i + 1) count
+    )
+
+let assume_facts :=
+  | (text ctx commands : bytes) (facts end i count : u32) : u32 -> match i == count with
+    | true  -> 0
+    | false -> (
+      let t := fact_formula text ctx commands facts end i;
+      let _ := emit ctx commands 8;
+      let _ := emit ctx commands (i + 1);
+      let _ := emit ctx commands t;
+      assume_facts text ctx commands facts end (i + 1) count
+    )
+
+// Emit the signature, every variable, the goal and then, after an
+// optional push, the facts. Return the goal term.
+let emit_problem :=
+  | (text ctx commands : bytes) (row end : u32) (scoped : bool) : u32 -> (
+    let (sort_start, sort_stop) := string_span text (member text row end "sort") end;
+    let sort_id := sort_code text sort_start sort_stop;
+    let facts := member text row end "facts";
+    let goal := member text row end "goal";
+    let count := fact_count text facts end 0;
+    let _ := reset_context ctx sort_id;
+    let _ := match sort_id == 0 with
+      | true  -> unsupported ctx
+      | false -> 0;
+    let _ := emit ctx commands 1;
+    let _ := emit ctx commands 1;
+    let _ := emit ctx commands 1;
+    let _ := declare_facts text ctx commands facts end 0 count;
+    let _ := formula_at text ctx commands goal end;
+    let _ := store_word ctx 4 1;
+    let goal_term := formula_at text ctx commands goal end;
+    let _ := match scoped with
+      | true  -> emit ctx commands 9
+      | false -> 0;
+    let _ := assume_facts text ctx commands facts end 0 count;
+    goal_term
+  )
+
+let emit_solve :=
+  | (ctx commands : bytes) (goal rules budget order : u32) : u32 -> (
+    let _ := emit ctx commands 11;
+    let _ := emit ctx commands goal;
+    let _ := emit ctx commands rules;
+    let _ := emit ctx commands budget;
+    emit ctx commands order
+  )
+
+let emit_saved :=
+  | (ctx commands saved : bytes) (i count : u32) : u32 -> match i == count with
+    | true  -> 0
+    | false -> (
+      let _ := emit ctx commands (load_word saved i);
+      emit_saved ctx commands saved (i + 1) count
+    )
+
+// The saved certificate keeps its length in word 0.
+let emit_replay :=
+  | (ctx commands saved : bytes) (goal : u32) : u32 -> (
+    let length := load_word saved 0;
+    let _ := emit ctx commands 12;
+    let _ := emit ctx commands goal;
+    let _ := emit ctx commands length;
+    emit_saved ctx commands saved 1 (length + 1)
+  )
+
+let write_word :=
+  | (n : u32) : u32 -> (
+    let _ := write (n % 256);
+    let _ := write ((n / 256) % 256);
+    let _ := write ((n / 65536) % 256);
+    write (n / 16777216)
+  )
+
+let write_words :=
+  | (commands : bytes) (i count : u32) : u32 -> match i == count with
+    | true  -> count
+    | false -> (
+      let _ := write_word (load_word commands i);
+      write_words commands (i + 1) count
+    )
+
+// A frame is the word count followed by the words. An unsupported row
+// sends an empty session so every later frame keeps its index.
+let emit_frame :=
+  | (ctx commands : bytes) : u32 -> match unsupported_row ctx with
+    | true  -> write_word 0
+    | false -> (
+      let used := load_word ctx 0;
+      let _ := write_word used;
+      write_words commands 0 used
+    )
+
+let empty_frame :=
+  | (_ : u32) : u32 -> write_word 0
+
+// Each solver output starts with its own word count.
+let output_base :=
+  | (results : bytes) (at k : u32) : u32 -> match k with
+    | 0 -> at
+    | _ -> output_base results (at + (load_word results at)) (k - 1)
+
+// Output records: 11 solve, 12 replay, 13 rejection, 14 end of stream.
+let record_size :=
+  | (results : bytes) (at : u32) : u32 -> match load_word results at with
+    | 11 -> match load_word results (at + 1) with
+      | 3 -> 4
+      | _ -> 4 + (load_word results (at + 2))
+    | 13 -> 3
+    | _  -> 2
+
+// Return the position of the n-th record with the tag in the output at
+// base, or zero.
+let find_record :=
+  | (results : bytes) (base tag n : u32) : u32 ->
+    next_record results (base + (load_word results base)) (base + 1) tag n
+
+let next_record :=
+  | (results : bytes) (limit at tag n : u32) : u32 -> match true with
+    | _ when limit < (at + 1) -> 0
+    | _ when (load_word results at) == tag -> match n with
+      | 0 -> at
+      | _ -> next_record results limit (at + (record_size results at)) tag (n - 1)
+    | _ -> next_record results limit (at + (record_size results at)) tag n
+
+let save_certificate :=
+  | (results saved : bytes) (at : u32) : u32 -> (
+    let length := load_word results (at + 2);
+    let _ := store_word saved 0 length;
+    let _ := copy_payload results saved (at + 4) 1 length;
+    length
+  )
+
+let copy_payload :=
+  | (results saved : bytes) (from i count : u32) : u32 -> match count with
+    | 0 -> i
+    | _ -> (
+      let _ := store_word saved i (load_word results from);
+      copy_payload results saved (from + 1) (i + 1) (count - 1)
+    )
+
+let clear_values :=
+  | (ctx : bytes) (i : u32) : u32 -> match i == (load_word ctx 3) with
+    | true  -> 0
+    | false -> (
+      let _ := store_word ctx ((16 + (i * 4)) + 3) 4294967295;
+      clear_values ctx (i + 1)
+    )
+
+// A countermodel payload lists slot and value pairs. Slot k is the k-th
+// declared name, because names are declared in that order.
+let load_model :=
+  | (ctx results : bytes) (at count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let slot := load_word results at;
+      let _ := match slot < (load_word ctx 3) with
+        | true  -> store_word ctx ((16 + (slot * 4)) + 3) (load_word results (at + 1))
+        | false -> store_word ctx 6 1;
+      load_model ctx results (at + 2) (count - 1)
+    )
+
+let model_member :=
+  | (text ctx : bytes) (p end : u32) : u32 -> (
+    let key_stop := string_end text (p + 1) end;
+    let value := member_value text p end;
+    let digits_stop := scalar_end text value end;
+    let i := find_name text ctx (p + 1) ((key_stop - p) - 2) 0;
+    let n := digits_value text value digits_stop 0;
+    let _ := match i < (load_word ctx 3) with
+      | true  -> store_word ctx ((16 + (i * 4)) + 3) n
+      | false -> store_word ctx 6 1;
+    let _ := match n < 268435456 with
+      | true  -> 0
+      | false -> store_word ctx 6 1;
+    value
+  )
+
+// Load a fixture object such as {"n":128}. Unknown names are undefined.
+let load_fixture :=
+  | (text ctx : bytes) (p end : u32) : u32 -> match true with
+    | _ when end < (p + 1) -> store_word ctx 6 1
+    | _ when (get (text, p)) == 34 -> (
+      let value := model_member text ctx p end;
+      let after := skip_spacing text (scalar_end text value end) end;
+      match true with
+        | _ when end < (after + 1) -> 0
+        | _ when (get (text, after)) == 44 ->
+          load_fixture text ctx (skip_spacing text (after + 1) end) end
+        | _ -> 0
+    )
+    | _ -> store_word ctx 6 1
+
+let facts_true :=
+  | (text ctx commands : bytes) (facts end i count : u32) : bool ->
+    match i == count with
+      | true  -> true
+      | false -> match fact_formula text ctx commands facts end i with
+        | 1 -> facts_true text ctx commands facts end (i + 1) count
+        | _ -> false
+
+// A model refutes the row when every fact in scope holds, the goal fails
+// and no value was undefined.
+let refutes :=
+  | (text ctx commands : bytes) (row end : u32) (with_facts : bool) : bool -> (
+    let facts := member text row end "facts";
+    let count := match with_facts with
+      | true  -> fact_count text facts end 0
+      | false -> 0;
+    let _ := store_word ctx 4 2;
+    let premises := facts_true text ctx commands facts end 0 count;
+    let goal := formula_at text ctx commands (member text row end "goal") end;
+    match true with
+      | _ when (load_word ctx 6) == 1 -> false
+      | _ when premises -> goal == 0
+      | _ -> false
+  )

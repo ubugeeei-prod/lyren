@@ -1,0 +1,137 @@
+// lint: width=88
+// Operation codes: 0 direct, 1 rollback, 2 cold, 3 warm, 4 schedule,
+// 5 independent client, 6 explicit derivation, 7 other goal, 8 escaped
+// premise, 9 cyclic premise, 10 forged rule.
+//
+// Phase A searches. Each row sends two frames. The second is empty
+// unless the operation compares two completion orders.
+let solve_frame :=
+  | (text ctx commands : bytes) (row end budget order : u32) : u32 -> (
+    let goal := emit_problem text ctx commands row end false;
+    let _ := emit_solve ctx commands goal (all_rules 0) budget order;
+    emit_frame ctx commands
+  )
+
+// Solve under a pushed scope, pop the facts and solve again.
+let rollback_frame :=
+  | (text ctx commands : bytes) (row end : u32) : u32 -> (
+    let goal := emit_problem text ctx commands row end true;
+    let _ := emit_solve ctx commands goal (all_rules 0) (generous_budget 0) 0;
+    let _ := emit ctx commands 10;
+    let _ := emit_solve ctx commands goal (all_rules 0) (generous_budget 0) 0;
+    emit_frame ctx commands
+  )
+
+// Cache a proof, retry with no budget, then retry with the same budget.
+let warm_frame :=
+  | (text ctx commands : bytes) (row end : u32) : u32 -> (
+    let goal := emit_problem text ctx commands row end false;
+    let _ := emit_solve ctx commands goal (all_rules 0) (generous_budget 0) 0;
+    let _ := emit_solve ctx commands goal (all_rules 0) 0 0;
+    let _ := emit_solve ctx commands goal (all_rules 0) (generous_budget 0) 0;
+    emit_frame ctx commands
+  )
+
+let first_phase :=
+  | (text ctx commands : bytes) (row end code : u32) : u32 -> (
+    let budget := generous_budget 0;
+    let _ := match code with
+      | 1 -> rollback_frame text ctx commands row end
+      | 2 -> solve_frame text ctx commands row end 0 0
+      | 3 -> warm_frame text ctx commands row end
+      | _ -> solve_frame text ctx commands row end budget 0;
+    match code with
+      | 4 -> solve_frame text ctx commands row end budget 1
+      | _ -> empty_frame 0
+  )
+
+// Nodes start at saved word 5, after the length and four header words.
+let node_after :=
+  | (saved : bytes) (at : u32) : u32 -> (
+    let params := (at + 2) + (load_word saved (at + 1));
+    let length_at := (params + 1) + (load_word saved params);
+    (length_at + 1) + (load_word saved length_at)
+  )
+
+let final_node :=
+  | (saved : bytes) (at remaining : u32) : u32 -> match remaining < 2 with
+    | true  -> at
+    | false -> final_node saved (node_after saved at) (remaining - 1)
+
+// Operation 9 points the last premise of the final node at that node.
+// Operation 10 replaces the final rule by an identifier no rule uses.
+// Each edits exactly one word of an otherwise unchanged certificate.
+let mutate :=
+  | (saved : bytes) (code : u32) : bool -> (
+    let count := load_word saved 4;
+    let last := final_node saved 5 count;
+    let premises := load_word saved (last + 1);
+    match code with
+      | 9 -> match premises with
+        | 0 -> false
+        | _ -> (
+          let _ := store_word saved ((last + 1) + premises) (count - 1);
+          true
+        )
+      | _ -> (
+        let _ := store_word saved last 4294967295;
+        true
+      )
+  )
+
+let replay_frame :=
+  | (text ctx commands saved : bytes) (row end : u32) (scoped : bool) : u32 -> (
+    let goal := emit_problem text ctx commands row end scoped;
+    let _ := match scoped with
+      | true  -> emit ctx commands 10
+      | false -> 0;
+    let _ := emit_replay ctx commands saved goal;
+    emit_frame ctx commands
+  )
+
+// Search is disabled with no rules and no budget. The supplied
+// derivation is then replayed in the same session.
+let explicit_frame :=
+  | (text ctx commands saved : bytes) (row end : u32) : u32 -> (
+    let goal := emit_problem text ctx commands row end false;
+    let _ := emit_solve ctx commands goal 0 0 0;
+    let _ := emit_replay ctx commands saved goal;
+    emit_frame ctx commands
+  )
+
+let against_frame :=
+  | (text ctx commands saved : bytes) (row end start stop : u32) : u32 -> (
+    let _ := emit_problem text ctx commands row end false;
+    let other := parse_comparison text ctx commands start stop;
+    let _ := emit_replay ctx commands saved other;
+    emit_frame ctx commands
+  )
+
+// Phase B replays the certificate found by the first phase A frame.
+let second_phase :=
+  | (text ctx commands results saved : bytes) (row end code base start stop : u32)
+    : u32 -> (
+    let at := find_record results base 11 0;
+    let proved := match at with
+      | 0 -> false
+      | _ -> (load_word results (at + 1)) == 1;
+    match proved with
+      | false -> empty_frame 0
+      | true  -> (
+        let _ := save_certificate results saved at;
+        replay_phase text ctx commands saved row end code start stop
+      )
+  )
+
+let replay_phase :=
+  | (text ctx commands saved : bytes) (row end code start stop : u32) : u32 ->
+    match true with
+      | _ when code == 6 -> explicit_frame text ctx commands saved row end
+      | _ when code == 7 -> against_frame text ctx commands saved row end start stop
+      | _ when code == 8 -> replay_frame text ctx commands saved row end true
+      | _ when (code - 9) < 2 -> match mutate saved code with
+        | true  -> replay_frame text ctx commands saved row end false
+        | false -> empty_frame 0
+      | _ when code == 0 -> replay_frame text ctx commands saved row end false
+      | _ when code == 5 -> replay_frame text ctx commands saved row end false
+      | _ -> empty_frame 0

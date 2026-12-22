@@ -1,0 +1,18 @@
+# Solver scenario replay
+
+Suite 33 of the [native replay](../native/) runs [main.lr](main.lr) on
+Linux x86-64 as `solver-replay LOWER0 DIR`. Each stage runs in its own
+process and exits zero with empty stderr.
+
+1. Lower C0 with the seed.
+2. Build the [solver process](../../../solver/) and the
+   [second client](../../solver/) as separate executables. The client
+   includes no solver or compiler source.
+3. Build the library with [wire.lr](../../solver/wire.lr) and run its
+   bounded-failure cases.
+4. Pass client phases A and B through the solver process.
+5. Require the phase R report to equal
+   [report.txt](../../solver/report.txt) byte for byte.
+
+On failure inspect `DIR/phase`, `DIR/frames`, `DIR/outputs`,
+`DIR/second`, `DIR/wire-cases` and `DIR/report`.

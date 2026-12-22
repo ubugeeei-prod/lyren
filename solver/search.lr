@@ -1,0 +1,459 @@
+// lint: width=88
+// Deterministic search. Candidates have a stable order and every attempt
+// costs one step, including a failed one. A budget of zero allows no
+// attempt. Results never depend on the order in which attempts complete.
+//
+// solve returns (status, detail, cost). Status 1 is a proof and status 2
+// a candidate countermodel; detail is then the payload length at the
+// certificate base. Status 3 is unknown with reason 1 budget,
+// 2 unsupported, 3 no derivation within the bounded search, 4 capacity
+// or 5 a certificate that failed its own replay.
+let key_limit :=
+  | (_ : u32) -> (work_base 0) + 1536
+
+let goal_start :=
+  | (_ : u32) -> (work_base 0) + 2
+
+let goal_finish :=
+  | (arena : bytes) -> (goal_start 0) + (word_at arena ((work_base 0) + 1))
+
+let facts_start :=
+  | (arena : bytes) -> (goal_finish arena) + 1
+
+let next_fact :=
+  | (arena : bytes) (at : u32) -> (at + 2) + (word_at arena (at + 1))
+
+let smaller :=
+  | (x y : u32) : u32 -> match x < y with
+    | true  -> x
+    | false -> y
+
+let larger :=
+  | (x y : u32) : u32 -> match x < y with
+    | true  -> y
+    | false -> x
+
+let permitted :=
+  | (rules rule : u32) : bool -> ((rules / rule) % 2) == 1
+
+// The key holds the rules, the goal and every fact in scope with its
+// stable identity, in scope order. Return its end, or zero when full.
+let write_key :=
+  | (arena : bytes) (goal rules : u32) : u32 -> (
+    let at := work_base 0;
+    let _ := set_word arena at rules;
+    let goal_end := serialize arena goal (goal_start 0) (key_limit 0);
+    match goal_end with
+      | 0 -> 0
+      | _ -> (
+        let _ := set_word arena (at + 1) (goal_end - (goal_start 0));
+        let _ := set_word arena goal_end (assumption_count arena);
+        write_facts arena 0 (goal_end + 1)
+      )
+  )
+
+let write_facts :=
+  | (arena : bytes) (i at : u32) : u32 -> match true with
+    | _ when i == (assumption_count arena) -> at
+    | _ when (key_limit 0) < (at + 2) -> 0
+    | _ -> (
+      let t := assumption_word arena i 1;
+      let stop := serialize arena t (at + 2) (key_limit 0);
+      match stop with
+        | 0 -> 0
+        | _ -> (
+          let _ := set_word arena at (assumption_word arena i 0);
+          let _ := set_word arena (at + 1) (stop - (at + 2));
+          write_facts arena (i + 1) stop
+        )
+    )
+
+let fact_entry :=
+  | (arena : bytes) (j at : u32) : u32 -> match j with
+    | 0 -> at
+    | _ -> fact_entry arena (j - 1) (next_fact arena at)
+
+let facts_of_sort :=
+  | (arena : bytes) (sort_id i at : u32) : bool -> match true with
+    | _ when i == (assumption_count arena) -> true
+    | _ when (compared_sort arena (at + 2)) == sort_id ->
+      facts_of_sort arena sort_id (i + 1) (next_fact arena at)
+    | _ -> false
+
+let fact_mask :=
+  | (arena : bytes) (i at mask : u32) : u32 -> match i == (assumption_count arena) with
+    | true  -> mask
+    | false -> (
+      let (_, wider) := slot_mask arena (at + 2) mask;
+      fact_mask arena (i + 1) (next_fact arena at) wider
+    )
+
+let key_mask :=
+  | (arena : bytes) : u32 -> (
+    let (_, own) := slot_mask arena (goal_start 0) 0;
+    fact_mask arena 0 (facts_start arena) own
+  )
+
+let constant_bound :=
+  | (arena : bytes) (at best : u32) : (u32, u32) -> (
+    let kind := word_at arena at;
+    match true with
+      | _ when kind == 1 -> (at + 3, best)
+      | _ when kind == 2 -> (at + 3, larger best (word_at arena (at + 2)))
+      | _ when kind < 5 -> constant_bound_pair arena (at + 2) best
+      | _ -> constant_bound_pair arena (at + 1) best
+  )
+
+let constant_bound_pair :=
+  | (arena : bytes) (at best : u32) : (u32, u32) -> (
+    let (middle, left) := constant_bound arena at best;
+    constant_bound arena middle left
+  )
+
+let fact_bound :=
+  | (arena : bytes) (i at best : u32) : u32 -> match i == (assumption_count arena) with
+    | true  -> best
+    | false -> (
+      let (_, wider) := constant_bound arena (at + 2) best;
+      fact_bound arena (i + 1) (next_fact arena at) wider
+    )
+
+let facts_hold :=
+  | (arena : bytes) (i at : u32) : bool -> match i == (assumption_count arena) with
+    | true  -> true
+    | false -> (
+      let (_, truth) := holds arena (at + 2);
+      match truth with
+        | 1 -> facts_hold arena (i + 1) (next_fact arena at)
+        | _ -> false
+    )
+
+let counterexample :=
+  | (arena : bytes) : bool -> match facts_hold arena 0 (facts_start arena) with
+    | false -> false
+    | true  -> (
+      let (_, truth) := holds arena (goal_start 0);
+      truth == 0
+    )
+
+let certificate_header :=
+  | (arena : bytes) (count : u32) : u32 -> (
+    let at := certificate_base 0;
+    let _ := set_word arena at 1;
+    let _ := set_word arena (at + 1) (word_at arena 2);
+    let _ := set_word arena (at + 2) (word_at arena 3);
+    let _ := set_word arena (at + 3) count;
+    at + 4
+  )
+
+let append_form :=
+  | (arena : bytes) (at from length : u32) : u32 -> (
+    let _ := set_word arena at length;
+    copy_words arena (at + 1) from length
+  )
+
+let append_goal :=
+  | (arena : bytes) (at : u32) : u32 ->
+    append_form arena at (goal_start 0) ((goal_finish arena) - (goal_start 0))
+
+let assumption_node :=
+  | (arena : bytes) (at entry : u32) : u32 -> (
+    let _ := set_word arena at 1;
+    let _ := set_word arena (at + 1) 0;
+    let _ := set_word arena (at + 2) 1;
+    let _ := set_word arena (at + 3) (word_at arena entry);
+    append_form arena (at + 4) (entry + 2) (word_at arena (entry + 1))
+  )
+
+// Never report a proof that fails the independent replay.
+let checked_proof :=
+  | (arena : bytes) (stop cost : u32) : (u32, u32, u32) -> (
+    let start := certificate_base 0;
+    let goal_end := goal_finish arena;
+    let verdict := replay_certificate arena (goal_start 0) goal_end start stop;
+    match verdict with
+      | 0 -> (1, stop - start, cost)
+      | _ -> (3, 5, cost)
+  )
+
+// Candidate 0 uses no premise. Candidate j + 1 uses fact j. The goal row
+// is in row 44 and the candidate premise row in row 45.
+let linear_weight :=
+  | (arena : bytes) (k lo hi : u32) : u32 -> match k == (row_width 0) with
+    | true  -> match hi < lo with
+      | true  -> 0
+      | false -> lo
+    | false -> (
+      let g := row_entry arena 44 k;
+      let e := row_entry arena 45 k;
+      let deficit := negative g;
+      match true with
+        | _ when e == 0 -> match deficit with
+          | true  -> 0
+          | false -> linear_weight arena (k + 1) lo hi
+        | _ when negative e -> match deficit with
+          | true  -> (
+            let need := (((magnitude g) + (magnitude e)) - 1) / (magnitude e);
+            linear_weight arena (k + 1) (larger lo need) hi
+          )
+          | false -> linear_weight arena (k + 1) lo hi
+        | _ -> match deficit with
+          | true  -> 0
+          | false -> linear_weight arena (k + 1) lo (smaller hi (g / e))
+    )
+
+let attempt_linear :=
+  | (arena : bytes) (c : u32) : u32 -> match c with
+    | 0 -> match nonnegative_row arena 44 0 with
+      | true  -> 1
+      | false -> 0
+    | _ -> (
+      let entry := fact_entry arena (c - 1) (facts_start arena);
+      let natural := (compared_sort arena (entry + 2)) == 1;
+      let stop := match natural with
+        | true  -> proposition_row arena (entry + 2) 0
+        | false -> 0;
+      match stop with
+        | 0 -> 0
+        | _ -> (
+          let _ := copy_row arena 45 0;
+          linear_weight arena 0 1 ((exact_limit 0) - 1)
+        )
+    )
+
+// Forward completion stops at the first success in stable order.
+let forward_success :=
+  | (arena : bytes) (c limit : u32) : (u32, u32) -> match c == limit with
+    | true  -> (limit, 0)
+    | false -> (
+      let weight := attempt_linear arena c;
+      match weight with
+        | 0 -> forward_success arena (c + 1) limit
+        | _ -> (c, weight)
+    )
+
+// Reverse completion sees every allowed attempt, last first, and keeps
+// the earliest success. Cost is still charged in stable order.
+let reverse_success :=
+  | (arena : bytes) (c best chosen : u32) : (u32, u32) -> match c with
+    | 0 -> (best, chosen)
+    | _ -> (
+      let weight := attempt_linear arena (c - 1);
+      match weight with
+        | 0 -> reverse_success arena (c - 1) best chosen
+        | _ -> reverse_success arena (c - 1) (c - 1) weight
+    )
+
+let emit_linear :=
+  | (arena : bytes) (chosen weight : u32) : (u32, u32, u32) -> match chosen with
+    | 0 -> (
+      let at := certificate_header arena 1;
+      let _ := set_word arena at 2;
+      let _ := set_word arena (at + 1) 0;
+      let _ := set_word arena (at + 2) 0;
+      checked_proof arena (append_goal arena (at + 3)) 1
+    )
+    | _ -> (
+      let entry := fact_entry arena (chosen - 1) (facts_start arena);
+      let first_node := certificate_header arena 2;
+      let at := assumption_node arena first_node entry;
+      let _ := set_word arena at 2;
+      let _ := set_word arena (at + 1) 1;
+      let _ := set_word arena (at + 2) 0;
+      let _ := set_word arena (at + 3) 1;
+      let _ := set_word arena (at + 4) weight;
+      checked_proof arena (append_goal arena (at + 5)) (chosen + 1)
+    )
+
+let model_slots :=
+  | (arena : bytes) (mask slot at : u32) : u32 -> match mask with
+    | 0 -> at
+    | _ -> match mask % 2 with
+      | 1 -> (
+        let _ := set_word arena at slot;
+        let _ := set_word arena (at + 1) (slot_value arena slot);
+        model_slots arena (mask / 2) (slot + 1) (at + 2)
+      )
+      | _ -> model_slots arena (mask / 2) (slot + 1) at
+
+// The payload is the number of slots followed by slot and value pairs.
+let emit_countermodel :=
+  | (arena : bytes) (mask cost : u32) : (u32, u32, u32) -> (
+    let at := certificate_base 0;
+    let stop := model_slots arena mask 0 (at + 1);
+    let _ := set_word arena at ((stop - (at + 1)) / 2);
+    (2, stop - at, cost)
+  )
+
+// Enumerate assignments in stable order. Each one costs a step. An
+// exhausted natural range never proves the goal.
+let natural_assignments :=
+  | (arena : bytes) (budget spent mask radix k : u32) : (u32, u32, u32) ->
+    match assign_slots arena mask k radix 0 with
+      | 0 -> match true with
+        | _ when k == budget -> (3, 1, spent + budget)
+        | _ when counterexample arena -> emit_countermodel arena mask ((spent + k) + 1)
+        | _ -> natural_assignments arena budget spent mask radix (k + 1)
+      | _ -> (3, 3, spent + k)
+
+let natural_countermodel :=
+  | (arena : bytes) (budget spent : u32) : (u32, u32, u32) -> (
+    let (_, own) := constant_bound arena (goal_start 0) 0;
+    let bound := fact_bound arena 0 (facts_start arena) own;
+    match facts_of_sort arena 1 0 (facts_start arena) with
+      | true  -> natural_assignments arena budget spent (key_mask arena) (bound + 2) 0
+      | false -> (3, 2, spent)
+  )
+
+let solve_natural :=
+  | (arena : bytes) (rules budget order : u32) : (u32, u32, u32) -> (
+    let premises := match permitted rules 2 with
+      | true  -> assumption_count arena
+      | false -> 0;
+    let candidates := match permitted rules 4 with
+      | true  -> premises + 1
+      | false -> 0;
+    let limit := smaller budget candidates;
+    match proposition_row arena (goal_start 0) 0 with
+      | 0 -> (3, 2, 0)
+      | _ -> (
+        let _ := copy_row arena 44 0;
+        let (chosen, weight) := match order with
+          | 0 -> forward_success arena 0 limit
+          | _ -> reverse_success arena limit limit 0;
+        match true with
+          | _ when chosen < limit -> emit_linear arena chosen weight
+          | _ when budget < candidates -> (3, 1, budget)
+          | _ -> natural_countermodel arena (budget - candidates) candidates
+      )
+  )
+
+let emit_cases :=
+  | (arena : bytes) (rules cost : u32) : (u32, u32, u32) -> (
+    let count := assumption_count arena;
+    match permitted rules 2 with
+      | true  -> match permitted rules 8 with
+        | true  -> (
+          let first_node := certificate_header arena (count + 1);
+          let stop := case_premises arena 0 count first_node;
+          let _ := set_word arena stop 3;
+          let _ := set_word arena (stop + 1) count;
+          let after := premise_indices arena (stop + 2) 0 count;
+          let _ := set_word arena after 0;
+          checked_proof arena (append_goal arena (after + 1)) cost
+        )
+        | false -> (3, 3, cost)
+      | false -> (3, 3, cost)
+  )
+
+let case_premises :=
+  | (arena : bytes) (i count at : u32) : u32 -> match i == count with
+    | true  -> at
+    | false -> (
+      let entry := fact_entry arena i (facts_start arena);
+      case_premises arena (i + 1) count (assumption_node arena at entry)
+    )
+
+let premise_indices :=
+  | (arena : bytes) (at i count : u32) : u32 -> match i == count with
+    | true  -> at
+    | false -> (
+      let _ := set_word arena at i;
+      premise_indices arena (at + 1) (i + 1) count
+    )
+
+// Every eight-bit assignment of at most two slots is checked in order.
+// Completing them all without a counterexample proves the goal.
+let wrapping_assignments :=
+  | (arena : bytes) (rules budget mask k : u32) : (u32, u32, u32) ->
+    match assign_slots arena mask k 256 0 with
+      | 0 -> match true with
+        | _ when k == budget -> (3, 1, budget)
+        | _ when counterexample arena -> emit_countermodel arena mask (k + 1)
+        | _ -> wrapping_assignments arena rules budget mask (k + 1)
+      | _ -> emit_cases arena rules k
+
+let solve_wrapping :=
+  | (arena : bytes) (rules budget : u32) : (u32, u32, u32) -> (
+    let mask := key_mask arena;
+    match true with
+      | _ when 2 < (bit_count mask) -> (3, 2, 0)
+      | _ when facts_of_sort arena 2 0 (facts_start arena) ->
+        wrapping_assignments arena rules budget mask 0
+      | _ -> (3, 2, 0)
+  )
+
+// Entry: key length word, key, cost, certificate length and certificate.
+let cache_lookup :=
+  | (arena : bytes) (at length : u32) : u32 -> match at == (cache_end arena) with
+    | true  -> 0
+    | false -> (
+      let stored := word_at arena at;
+      let cost_at := (at + 1) + stored;
+      let next := (cost_at + 2) + (word_at arena (cost_at + 1));
+      match stored == length with
+        | true  -> match same_words arena (at + 1) (work_base 0) length with
+          | true  -> at
+          | false -> cache_lookup arena next length
+        | false -> cache_lookup arena next length
+    )
+
+let cache_store :=
+  | (arena : bytes) (length payload cost : u32) : u32 -> (
+    let at := cache_end arena;
+    let need := (length + payload) + 3;
+    match (arena_capacity arena) < (at + need) with
+      | true  -> 0
+      | false -> (
+        let _ := set_word arena at length;
+        let cost_at := copy_words arena (at + 1) (work_base 0) length;
+        let _ := set_word arena cost_at cost;
+        let _ := set_word arena (cost_at + 1) payload;
+        let stop := copy_words arena (cost_at + 2) (certificate_base 0) payload;
+        set_word arena 8 stop
+      )
+  )
+
+// A hit still replays its certificate and charges its logical cost. A
+// smaller budget searches afresh, which stops where a cold search stops.
+let replay_cached :=
+  | (arena : bytes) (hit : u32) : (u32, u32, u32) -> (
+    let cost_at := (hit + 1) + (word_at arena hit);
+    let payload := word_at arena (cost_at + 1);
+    let stop := copy_words arena (certificate_base 0) (cost_at + 2) payload;
+    checked_proof arena stop (word_at arena cost_at)
+  )
+
+let fresh_search :=
+  | (arena : bytes) (rules budget order : u32) : (u32, u32, u32) ->
+    match compared_sort arena (goal_start 0) with
+      | 1 -> solve_natural arena rules budget order
+      | 2 -> solve_wrapping arena rules budget
+      | _ -> (3, 2, 0)
+
+let solve :=
+  | (arena : bytes) (goal rules budget order : u32) : (u32, u32, u32) -> (
+    let key_end := write_key arena goal rules;
+    let length := key_end - (work_base 0);
+    let hit := match key_end with
+      | 0 -> 0
+      | _ -> cache_lookup arena (cache_base 0) length;
+    let cached_cost := match hit with
+      | 0 -> 0
+      | _ -> word_at arena ((hit + 1) + (word_at arena hit));
+    match true with
+      | _ when key_end == 0 -> (3, 4, 0)
+      | _ when hit == 0 ->
+        remember_result arena length (fresh_search arena rules budget order)
+      | _ when budget < cached_cost -> fresh_search arena rules budget order
+      | _ -> replay_cached arena hit
+  )
+
+let remember_result :=
+  | (arena : bytes) (length : u32) (result : (u32, u32, u32)) : (u32, u32, u32) -> (
+    let (status, detail, cost) := result;
+    let _ := match status with
+      | 1 -> cache_store arena length detail cost
+      | _ -> 0;
+    (status, detail, cost)
+  )

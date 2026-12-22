@@ -1,0 +1,255 @@
+// lint: width=88
+// Independent certificate replay. It shares only the problem
+// interpretation with search: typed forms, rows and evaluation.
+//
+// A certificate holds a version, the signature, a node count and nodes.
+// Each node lists its rule, premise count, earlier premise indices,
+// parameter count, parameters, conclusion length and conclusion form.
+// Rules: 1 assumption with its stable identity, 2 natural linear
+// combination with one multiplier per premise, 3 eight-bit case split.
+// The last node must conclude the goal.
+//
+// Results: 0 valid, 1 malformed, 2 premise not earlier, 3 unknown rule,
+// 4 foreign assumption, 5 failed rule check, 6 other goal, 7 other signature.
+let node_field :=
+  | (arena : bytes) (i field : u32) ->
+    word_at arena (((node_base 0) + (i * 2)) + field)
+
+let replay_certificate :=
+  | (arena : bytes) (goal goal_end at end : u32) : u32 -> (
+    let count := word_at arena (at + 3);
+    match true with
+      | _ when end < (at + 4) -> 1
+      | _ when unequal (word_at arena at) 1 -> 1
+      | _ when unequal (word_at arena (at + 1)) (word_at arena 2) -> 7
+      | _ when unequal (word_at arena (at + 2)) (word_at arena 3) -> 7
+      | _ when count == 0 -> 1
+      | _ when (node_limit 0) < count -> 1
+      | _ -> replay_nodes arena goal goal_end (at + 4) end 0 count
+  )
+
+let replay_nodes :=
+  | (arena : bytes) (goal goal_end at end i count : u32) : u32 -> match i == count with
+    | true  -> match at == end with
+      | true  -> final_conclusion arena goal goal_end (count - 1)
+      | false -> 1
+    | false -> (
+      let (next, reason) := replay_node arena at end i;
+      match reason with
+        | 0 -> replay_nodes arena goal goal_end next end (i + 1) count
+        | _ -> reason
+    )
+
+let final_conclusion :=
+  | (arena : bytes) (goal goal_end last : u32) : u32 -> (
+    let length := goal_end - goal;
+    match true with
+      | _ when unequal (node_field arena last 1) length -> 6
+      | _ when same_words arena goal (node_field arena last 0) length -> 0
+      | _ -> 6
+  )
+
+// Bound every count before using it in an address.
+let replay_node :=
+  | (arena : bytes) (at end i : u32) : (u32, u32) -> (
+    let premises := word_at arena (at + 1);
+    let params := (at + 2) + premises;
+    match true with
+      | _ when end < (at + 2) -> (0, 1)
+      | _ when (node_limit 0) < premises -> (0, 1)
+      | _ when end < (params + 1) -> (0, 1)
+      | _ -> replay_parameters arena at end i params
+  )
+
+let replay_parameters :=
+  | (arena : bytes) (at end i params : u32) : (u32, u32) -> (
+    let count := word_at arena params;
+    let length_at := (params + 1) + count;
+    match true with
+      | _ when (node_limit 0) < count -> (0, 1)
+      | _ when end < (length_at + 1) -> (0, 1)
+      | _ -> (
+        let length := word_at arena length_at;
+        let next := (length_at + 1) + length;
+        match true with
+          | _ when (certificate_limit 0) < length -> (0, 1)
+          | _ when end < next -> (0, 1)
+          | _ -> (next, replay_conclusion arena at i params (length_at + 1) next)
+      )
+  )
+
+let earlier_premises :=
+  | (arena : bytes) (at count i : u32) : bool -> match count with
+    | 0 -> true
+    | _ -> match (word_at arena at) < i with
+      | true  -> earlier_premises arena (at + 1) (count - 1) i
+      | false -> false
+
+let replay_conclusion :=
+  | (arena : bytes) (at i params start next : u32) : u32 -> (
+    let premises := word_at arena (at + 1);
+    let (stop, sort_id) := check_term arena start next;
+    match true with
+      | _ when unequal stop next -> 1
+      | _ when unequal sort_id 3 -> 1
+      | _ when earlier_premises arena (at + 2) premises i -> (
+        let _ := set_word arena ((node_base 0) + (i * 2)) start;
+        let _ := set_word arena (((node_base 0) + (i * 2)) + 1) (next - start);
+        replay_rule arena (word_at arena at) (at + 2) premises params start next
+      )
+      | _ -> 2
+  )
+
+let replay_rule :=
+  | (arena : bytes) (rule ps count params start finish : u32) : u32 -> (
+    let extra := word_at arena params;
+    match rule with
+      | 1 -> match true with
+        | _ when unequal count 0 -> 5
+        | _ when unequal extra 1 -> 5
+        | _ -> replay_assumption arena (word_at arena (params + 1)) start finish
+      | 2 -> match extra == count with
+        | true  -> replay_linear arena ps (params + 1) count start
+        | false -> 5
+      | 3 -> match extra == 0 with
+        | true  -> replay_cases arena ps count start
+        | false -> 5
+      | _ -> 3
+  )
+
+// The stable identity must name a fact in scope with the same form.
+let replay_assumption :=
+  | (arena : bytes) (stable start finish : u32) : u32 -> (
+    let index := find_assumption arena stable 0;
+    let scratch := (work_base 0) + 1536;
+    let limit := (work_base 0) + (work_limit 0);
+    match index < (assumption_count arena) with
+      | false -> 4
+      | true  -> (
+        let stop := serialize arena (assumption_word arena index 1) scratch limit;
+        let length := stop - scratch;
+        match true with
+          | _ when stop == 0 -> 4
+          | _ when unequal length (finish - start) -> 4
+          | _ when same_words arena scratch start length -> 0
+          | _ -> 4
+      )
+  )
+
+let copy_row :=
+  | (arena : bytes) (dest src : u32) : u32 ->
+    copy_words arena (row_at dest) (row_at src) (row_width 0)
+
+let nonnegative_row :=
+  | (arena : bytes) (r k : u32) : bool -> match k == (row_width 0) with
+    | true  -> true
+    | false -> match negative (row_entry arena r k) with
+      | true  -> false
+      | false -> nonnegative_row arena r (k + 1)
+
+// Natural variables are nonnegative. If the conclusion row minus the
+// weighted premise rows has no negative entry, the premises imply it.
+let replay_linear :=
+  | (arena : bytes) (ps qs count start : u32) : u32 -> match true with
+    | _ when unequal (compared_sort arena start) 1 -> 5
+    | _ when (proposition_row arena start 0) == 0 -> 5
+    | _ -> (
+      let _ := copy_row arena 40 0;
+      match subtract_premises arena ps qs count with
+        | true  -> match nonnegative_row arena 40 0 with
+          | true  -> 0
+          | false -> 5
+        | false -> 5
+    )
+
+let subtract_premises :=
+  | (arena : bytes) (ps qs count : u32) : bool -> match count with
+    | 0 -> true
+    | _ -> (
+      let premise := word_at arena ps;
+      let start := node_field arena premise 0;
+      let weight := word_at arena qs;
+      let natural := (compared_sort arena start) == 1;
+      let row_ok := match natural with
+        | true  -> unequal (proposition_row arena start 0) 0
+        | false -> false;
+      let scaled := match row_ok with
+        | true  -> match weight < (exact_limit 0) with
+          | true  -> scale_row arena 41 0 (0 - weight) 0
+          | false -> false
+        | false -> false;
+      match scaled with
+        | true  -> match add_row arena 40 41 0 with
+          | true  -> subtract_premises arena (ps + 1) (qs + 1) (count - 1)
+          | false -> false
+        | false -> false
+    )
+
+let bit_count :=
+  | (mask : u32) : u32 -> match mask with
+    | 0 -> 0
+    | _ -> (mask % 2) + (bit_count (mask / 2))
+
+// Assign the digits of k in the given radix to the slots in the mask.
+// A nonzero result means k is past the last assignment.
+let assign_slots :=
+  | (arena : bytes) (mask k radix slot : u32) : u32 -> match mask with
+    | 0 -> k
+    | _ -> match mask % 2 with
+      | 1 -> (
+        let _ := set_word arena (24 + slot) (k % radix);
+        assign_slots arena (mask / 2) (k / radix) radix (slot + 1)
+      )
+      | _ -> assign_slots arena (mask / 2) k radix (slot + 1)
+
+let premise_mask :=
+  | (arena : bytes) (ps count mask : u32) : u32 -> match count with
+    | 0 -> mask
+    | _ -> (
+      let start := node_field arena (word_at arena ps) 0;
+      let (_, wider) := slot_mask arena start mask;
+      premise_mask arena (ps + 1) (count - 1) wider
+    )
+
+let wrapping_premises :=
+  | (arena : bytes) (ps count : u32) : bool -> match count with
+    | 0 -> true
+    | _ -> match compared_sort arena (node_field arena (word_at arena ps) 0) with
+      | 2 -> wrapping_premises arena (ps + 1) (count - 1)
+      | _ -> false
+
+let premises_hold :=
+  | (arena : bytes) (ps count : u32) : bool -> match count with
+    | 0 -> true
+    | _ -> (
+      let (_, truth) := holds arena (node_field arena (word_at arena ps) 0);
+      match truth with
+        | 1 -> premises_hold arena (ps + 1) (count - 1)
+        | _ -> false
+    )
+
+// Check every assignment of at most two eight-bit slots.
+let replay_cases :=
+  | (arena : bytes) (ps count start : u32) : u32 -> (
+    let (_, own) := slot_mask arena start 0;
+    let mask := premise_mask arena ps count own;
+    match true with
+      | _ when unequal (compared_sort arena start) 2 -> 5
+      | _ when 2 < (bit_count mask) -> 5
+      | _ when wrapping_premises arena ps count ->
+        replay_assignments arena ps count start mask 0
+      | _ -> 5
+  )
+
+let replay_assignments :=
+  | (arena : bytes) (ps count start mask k : u32) : u32 ->
+    match assign_slots arena mask k 256 0 with
+      | 0 -> (
+        let (_, truth) := holds arena start;
+        match premises_hold arena ps count with
+          | true  -> match truth with
+            | 1 -> replay_assignments arena ps count start mask (k + 1)
+            | _ -> 5
+          | false -> replay_assignments arena ps count start mask (k + 1)
+      )
+      | _ -> 0
