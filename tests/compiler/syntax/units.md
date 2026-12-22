@@ -11,11 +11,11 @@ unit carries only what its program uses.
 | Program | Additional sources | Standard input |
 | --- | --- | --- |
 | Replay | [rewrite.lr](rewrite.lr), [breaks.lr](breaks.lr), [rename.lr](rename.lr), [rows.lr](rows.lr), [bars.lr](bars.lr), without the layout | [bars.jsonl](../../../lyren/.x/tests/bars.jsonl) |
-| Layouts | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [kept.lr](kept.lr), [layouts.lr](layouts.lr), without the observation | [bars.jsonl](../../../lyren/.x/tests/bars.jsonl) |
-| Relaid | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [kept.lr](kept.lr), [breaks.lr](breaks.lr), [relaid.lr](relaid.lr), without the observation | [bars.jsonl](../../../lyren/.x/tests/bars.jsonl) |
+| Layouts | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [kept.lr](kept.lr), [laid.lr](laid.lr), [layouts.lr](layouts.lr), without the observation | [bars.jsonl](../../../lyren/.x/tests/bars.jsonl) |
+| Relaid | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [kept.lr](kept.lr), [laid.lr](laid.lr), [breaks.lr](breaks.lr), [relaid.lr](relaid.lr), without the observation | [bars.jsonl](../../../lyren/.x/tests/bars.jsonl) |
 | Equality | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [rows.lr](rows.lr), [elaboration.lr](elaboration.lr), without the layout | [cases.jsonl](../../elaboration/cases.jsonl) |
 | Handlers | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [rows.lr](rows.lr), [breaks.lr](breaks.lr), [steady.lr](steady.lr), [handlers.lr](handlers.lr), without the layout | [handlers.jsonl](../../../lyren/.x/tests/placement/handlers.jsonl) |
-| Settled | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [rows.lr](rows.lr), [settled.lr](settled.lr) | [cases.jsonl](../../elaboration/cases.jsonl), then [handlers.jsonl](../../../lyren/.x/tests/placement/handlers.jsonl) |
+| Settled | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [kept.lr](kept.lr), [laid.lr](laid.lr), [settled.lr](settled.lr), without the observation | [cases.jsonl](../../elaboration/cases.jsonl), then [handlers.jsonl](../../../lyren/.x/tests/placement/handlers.jsonl) |
 | Scopes | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [breaks.lr](breaks.lr), [steady.lr](steady.lr), [scopes.lr](scopes.lr) | None |
 | Limits | [limits.lr](limits.lr) | One byte per run, `n`, `s`, `t` or `h` |
 | Drawn | [kept.lr](kept.lr), [drawn.lr](drawn.lr), without the observation | None |
@@ -32,7 +32,7 @@ unit carries only what its program uses.
 | Holes | [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [holes.lr](holes.lr) | None |
 | Edits | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [rows.lr](rows.lr), [edits.lr](edits.lr), without the layout | None |
 | Constructors | [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [constructors.lr](constructors.lr) | None |
-| Corpora | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [rows.lr](rows.lr), [corpora.lr](corpora.lr) | One of five [elaboration corpora](../../elaboration/) per run |
+| Corpora | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [kept.lr](kept.lr), [laid.lr](laid.lr), [corpora.lr](corpora.lr), without the observation | One of five [elaboration corpora](../../elaboration/) per run |
 
 ## Room
 
@@ -91,5 +91,9 @@ limit of holes then moved to a fourth limits process, `h`: at b508421c
 holes takes 79,557 and limits 79,788. The whole fixture files then left
 aligned.lr for [fixtures.lr](fixtures.lr), and aligned, which no longer
 reads input, dropped rewrite.lr: at 2b5b5184 aligned takes 78,824 and
-fixtures 78,235.
+fixtures 78,235. By bdc3caa7 settled took 80,906, brackets 80,717,
+scopes 80,708 and corpora 80,677. Settled and corpora only check that a
+row settles or recovers, so they now compare trees with
+[laid.lr](laid.lr), as layouts.lr does, and leave out observe.lr: at
+db74fc7c settled takes 74,585, corpora 74,512 and layouts 75,910.
 Measure the trimmed unit of each program before the library grows.
