@@ -1,0 +1,135 @@
+// Setup and output for the provenance programs. Each program prints one
+// line for its row, then one indented line per adjacent case. A line says
+// allowed with the value, pointer or view, or refused with the first rule
+// the request broke. Loads and stores also report how many storage bytes
+// the request touched, which stays zero when a request is refused.
+
+let print_from :=
+  | (text : bytes) (i : u32) : u32 -> match i < (size text) with
+    | false -> 0
+    | true  -> (
+      let _ := write (get (text, i));
+      print_from text (i + 1)
+    )
+
+let print :=
+  | (text : bytes) : u32 -> print_from text 0
+
+let hex_digit :=
+  | (digit : u32) : u32 -> match digit < 10 with
+    | true  -> write (48 + digit)
+    | false -> write (87 + digit)
+
+let hex_from :=
+  | (word divisor : u32) : u32 -> (
+    let _ := hex_digit ((word / divisor) % 16);
+    match divisor with
+      | 1 -> 0
+      | _ -> hex_from word (divisor / 16)
+  )
+
+let print_hex :=
+  | (word : u32) : u32 -> (
+    let _ := print (bytes "0x");
+    hex_from word 268435456
+  )
+
+let print_decimal :=
+  | (n : u32) : u32 -> (
+    let _ := match n < 10 with
+      | true  -> 0
+      | false -> print_decimal (n / 10);
+    write (48 + (n % 10))
+  )
+
+let refusal_text :=
+  | (reason : refusal) : bytes -> match reason with
+    | other_pool     -> bytes "other_pool"
+    | dead_origin    -> bytes "dead_origin"
+    | outside_origin -> bytes "outside_origin"
+    | wrapping_range -> bytes "wrapping_range"
+    | misaligned     -> bytes "misaligned"
+    | read_only      -> bytes "read_only"
+    | uninitialized  -> bytes "uninitialized"
+
+let print_refused :=
+  | (reason : refusal) : u32 -> (
+    let _ := print (bytes "refused ");
+    print (refusal_text reason)
+  )
+
+// A program that cannot set up its row stops here: S0 traps on writing a
+// byte above 255, before this call could return.
+let setup_failed :=
+  | (_ : u32) : pointer -> setup_failed (write 256)
+
+let expect_stored :=
+  | (result : store) : u32 -> match result with
+    | stored            -> 0
+    | store_refused _   -> write 256
+
+// Derive a pointer the program knows to be in range from the origin of p.
+let pointer_at :=
+  | (p : pointer) (target : u32) : pointer -> match at p target with
+    | derived q          -> q
+    | derive_refused _   -> setup_failed 0
+
+let uninitialized_block :=
+  | (heap : pool) : pointer -> match reserve heap 8 with
+    | reserved owner -> owner
+    | oversized      -> setup_failed 0
+    | exhausted      -> setup_failed 0
+
+// The default of the rows: an aligned eight-byte RAM reservation holding
+// the bytes 0x11 through 0x88, owned through a live exclusive origin.
+let initialized_block :=
+  | (heap : pool) : pointer -> (
+    let owner := uninitialized_block heap;
+    let upper := pointer_at owner ((address owner) + 4);
+    let _ := expect_stored (store_u32 heap owner 1144201745);
+    let _ := expect_stored (store_u32 heap upper 2289526357);
+    owner
+  )
+
+// "allowed 0x44332211, storage bytes touched: 4" or
+// "refused misaligned, storage bytes touched: 0".
+let report_load :=
+  | (heap : pool) (before : u32) (result : load) : u32 -> (
+    let _ := match result with
+      | loaded word         -> (
+        let _ := print (bytes "allowed ");
+        print_hex word
+      )
+      | load_refused reason -> print_refused reason;
+    let _ := print (bytes ", storage bytes touched: ");
+    let _ := print_decimal ((touched heap) - before);
+    write 10
+  )
+
+// "allowed pointer at offset 8" or "refused outside_origin", where the
+// offset counts from start.
+let report_derivation :=
+  | (start : u32) (result : derivation) : u32 -> (
+    let _ := match result with
+      | derived q             -> (
+        let _ := print (bytes "allowed pointer at offset ");
+        print_decimal ((address q) - start)
+      )
+      | derive_refused reason -> print_refused reason;
+    write 10
+  )
+
+// "allowed view of 8 bytes at offset 0" or "refused wrapping_range" for a
+// view of count elements of width bytes.
+let report_view :=
+  | (start count width : u32) (result : derivation) : u32 -> (
+    let _ := match result with
+      | derived q             -> (
+        let _ := print (bytes "allowed view of ");
+        let _ := print_decimal (count * width);
+        let _ := print (bytes " bytes at offset ");
+        print_decimal ((address q) - start)
+      )
+      | derive_refused reason -> print_refused reason;
+    write 10
+  )
