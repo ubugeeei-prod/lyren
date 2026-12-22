@@ -12,6 +12,7 @@ for the images C0 emits, one declared function at a time.
 | [inline.lr](inline.lr) | a request, a sidecar and its image | the inlined image or its sidecar |
 | [lookup.lr](lookup.lr) | a query, a sidecar and an image | one subject's records, or one refusal |
 | [size.lr](size.lr) | roots, a sidecar and an image | the ranges each root retains, counted once |
+| [profile.lr](profile.lr) | a request, a sidecar and its image | the image with entry traces or its sidecar |
 
 The image itself comes from C0 or the pass, and the sidecar never
 changes it. A stripped image runs as before. Its sidecar can be kept,
@@ -205,6 +206,26 @@ pass's layout check. A root that is no declared name is refused with
 `unknown subject N`, and a malformed, padded, repeated or seventeenth
 offset with `malformed roots@N`.
 
+## Entry traces
+
+The profiling pass takes the same input as the inlining pass and writes
+through the same emitter ([emit.lr](emit.lr)). Function k of the sidecar
+gains `Const 128 + k mod 128` and `Write` in front of its first record.
+Every call and branch to that record now reaches the two records first,
+so each entry writes one trace byte and then runs the function as
+before. B0 has one output stream, so the trace interleaves with the
+program's own bytes. A program that writes only bytes below 128 keeps its
+output, and a profile counts each function's trace bytes. For
+`scale.lr`, the instrumented program writes 129, 128, 128, then `@` and
+LF: `main` once and `double` twice.
+
+The instrumented image is another artifact with its own identity. Its
+sidecar moves each body by two records per earlier function and grows it
+by its own two, so `double` becomes `body 219 241`. The sidecar of the
+uninstrumented image refuses it with `rejected identity`. The pass
+refuses what the inlining pass refuses, and `trace limit` when the two
+records per function would pass 65,536 records.
+
 ## Bounded traces
 
 [trace.lr](trace.lr) records events into storage the caller provides,
@@ -259,9 +280,10 @@ lower it as an ordinary program.
 | --- | --- |
 | `origins` | the [seven C0 core files](../../bootstrap/c0/core/), `identity.lr`, `origins.lr` |
 | a traced program | `trace.lr`, then the program |
-| `inline` | `identity.lr`, `sidecar.lr`, `functions.lr`, `inline.lr`, `inline_main.lr` |
+| `inline` | `identity.lr`, `sidecar.lr`, `functions.lr`, `emit.lr`, `inline.lr`, `inline_main.lr` |
 | `lookup` | `identity.lr`, `sidecar.lr`, `lookup.lr` |
 | `size` | `identity.lr`, `sidecar.lr`, `functions.lr`, `size.lr` |
+| `profile` | `identity.lr`, `sidecar.lr`, `functions.lr`, `emit.lr`, `profile.lr` |
 
 [Suite 42](../../../tests/compiler/inspection/) builds all of them and
 replays the [inspection scenarios](../../.x/tests/inspection.jsonl).

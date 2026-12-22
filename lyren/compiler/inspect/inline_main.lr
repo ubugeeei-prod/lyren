@@ -33,27 +33,6 @@ let new_position :=
         (t - (function_word functions k 6)) + (added_before sites plan t)
       )
 
-// Request i writes each byte. Request s folds it into the sums of
-// Adler-32, so the sidecar names the image that request i writes.
-let emit_byte :=
-  | (plan : bytes) (x : u32) : u32 -> match (plan_word plan plan_request) == 105 with
-    | true  -> write x
-    | false -> (
-      let low := ((plan_word plan plan_low) + x) % adler_modulus;
-      let high := ((plan_word plan plan_high) + low) % adler_modulus;
-      let _ := set_plan_word plan plan_low low;
-      set_plan_word plan plan_high high
-    )
-
-let emit_record :=
-  | (plan : bytes) (op operand : u32) : u32 -> (
-    let _ := emit_byte plan op;
-    let _ := emit_byte plan (operand % 256);
-    let _ := emit_byte plan ((operand / 256) % 256);
-    let _ := emit_byte plan ((operand / 65536) % 256);
-    emit_byte plan (operand / 16777216)
-  )
-
 // The callee's records from c up to its Return, for the copy that starts
 // at place. A branch target moves with the copy, so a branch to the
 // Return lands on the record after the copy.
@@ -121,10 +100,7 @@ let emit_functions :=
 // The header, the runtime and the functions. No site lies in the runtime.
 let emit_image :=
   | (image functions sites plan : bytes) : u32 -> (
-    let _ := emit_byte plan 76;
-    let _ := emit_byte plan 66;
-    let _ := emit_byte plan 48;
-    let _ := emit_byte plan 1;
+    let _ := emit_header plan;
     let runtime := plan_word plan plan_runtime;
     let j := emit_span image functions sites plan 0 runtime 0;
     emit_functions image functions sites plan 0 j
@@ -244,17 +220,11 @@ let say_subjects :=
 // the image that request i writes.
 let say_sidecar :=
   | (sidecar image functions sites firsts plan : bytes) : u32 -> (
-    let _ := set_plan_word plan plan_low 1;
-    let _ := set_plan_word plan plan_high 0;
     let _ := emit_image image functions sites plan;
     let kept := (plan_word plan plan_records) - (plan_word plan plan_dropped);
     let records := kept + (plan_word plan plan_added);
-    let checksum := ((plan_word plan plan_high) * 65536) + (plan_word plan plan_low);
-    let _ := say "lyren-inspect 1\ntarget b0\nimage ";
-    let _ := say_pair (4 + (records * 5)) checksum;
-    let _ := say "runtime 0 ";
-    let _ := say_number (plan_word plan plan_runtime);
-    let _ := write 10;
+    let runtime := plan_word plan plan_runtime;
+    let _ := say_sidecar_head records (output_checksum plan) runtime;
     let _ := say_subjects sidecar functions sites firsts plan 0;
     say "end\n"
   )
@@ -311,7 +281,7 @@ let main :=
     let firsts := alloc ((subject_capacity + 1) * 4);
     let plan := alloc 36;
     let _ := make_plan sidecar image functions sites firsts plan n;
-    let _ := set_plan_word plan plan_request request;
+    let _ := start_output plan request;
     match request == 105 with
       | true  -> emit_image image functions sites plan
       | false -> say_sidecar sidecar image functions sites firsts plan

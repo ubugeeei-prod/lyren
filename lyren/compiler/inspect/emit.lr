@@ -1,0 +1,63 @@
+// Writing the image that a pass produces. A pass keeps its output state
+// in words 6 to 8 of its plan: the request byte and the two sums of
+// Adler-32. Request i writes every byte. Request s folds the bytes into
+// the sums only, so the sidecar can name the image that request i writes
+// without holding it.
+let output_request := 6
+
+let output_low := 7
+
+let output_high := 8
+
+let start_output :=
+  | (plan : bytes) (request : u32) : u32 -> (
+    let _ := set_table_word plan (output_request * 4) request;
+    let _ := set_table_word plan (output_low * 4) 1;
+    set_table_word plan (output_high * 4) 0
+  )
+
+let emit_byte :=
+  | (plan : bytes) (x : u32) : u32 ->
+    match (table_word plan (output_request * 4)) == 105 with
+      | true  -> write x
+      | false -> (
+        let low := ((table_word plan (output_low * 4)) + x) % adler_modulus;
+        let high := ((table_word plan (output_high * 4)) + low) % adler_modulus;
+        let _ := set_table_word plan (output_low * 4) low;
+        set_table_word plan (output_high * 4) high
+      )
+
+let emit_record :=
+  | (plan : bytes) (op operand : u32) : u32 -> (
+    let _ := emit_byte plan op;
+    let _ := emit_byte plan (operand % 256);
+    let _ := emit_byte plan ((operand / 256) % 256);
+    let _ := emit_byte plan ((operand / 65536) % 256);
+    emit_byte plan (operand / 16777216)
+  )
+
+// The bytes L, B, 0 and 1 that start every B0 image.
+let emit_header :=
+  | (plan : bytes) : u32 -> (
+    let _ := emit_byte plan 76;
+    let _ := emit_byte plan 66;
+    let _ := emit_byte plan 48;
+    emit_byte plan 1
+  )
+
+let output_checksum :=
+  | (plan : bytes) : u32 -> (
+    let high := table_word plan (output_high * 4);
+    (high * 65536) + (table_word plan (output_low * 4))
+  )
+
+// The lines before the subjects in the sidecar of an image of the given
+// records.
+let say_sidecar_head :=
+  | (records checksum runtime : u32) : u32 -> (
+    let _ := say "lyren-inspect 1\ntarget b0\nimage ";
+    let _ := say_pair (4 + (records * 5)) checksum;
+    let _ := say "runtime 0 ";
+    let _ := say_number runtime;
+    write 10
+  )
