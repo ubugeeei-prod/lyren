@@ -220,10 +220,17 @@ any other scalar outside these sets is one error token.
 Infix operators bind, from the loosest: the path former `=`, `|>`, `||`,
 `&&`, the comparisons, `|`, `^`, `&`, the shifts `<<` and `>>`, `+` and
 `-`, then `*`, `/` and `%`. So `(widen xs[0] << 8) | widen xs[1]` from
-`frame_length` reads as written, and `a < < b` with a space stays a
-comparison whose right operand is missing. The rest associate left, but neither paths nor comparisons chain:
-`true = true = true` and `a < b < c` keep the second operator as an
-error. The draft places `=` just above a function arrow and the pipeline
+`frame_length` reads as written, and `a < < b` with a space stays two
+comparisons, a chain whose middle operand is missing. The rest associate
+left,
+except that a path is non-associative and comparisons
+[chain](../.x/spec/02-language.md#operators-and-extension-scopes):
+`true = true = true` keeps its second `=` as an error, while
+`0 < mark 3 < mark 5`, rule R229, reads `(chain 0 (< (app mark 3)) (<
+(app mark 5)))`. Each link holds one comparison and its right operand,
+so a middle operand appears once and the chain can stop at the first
+false comparison. `(a < b) < c` stays one comparison of a group. The
+draft places `=` just above a function arrow and the pipeline
 below arithmetic. The rest follows Rust and is not yet a declared
 precedence graph. A function type `a -> b -> c` associates right outside
 the slots.
@@ -285,6 +292,7 @@ spelling. Every other node is a parenthesized list.
 | Field, update, rename | `(field x 1)`, `(update x 2)`, `(rename local answer)` |
 | Selection, index, prefix | `(. ieee equal)`, `(index xs (brackets i))`, `(- 0.0)` |
 | Postfix `?` | `(? (app request (group)))` |
+| Comparison chain | `(chain a (< b) (<= c))`, one link per comparison |
 | Declaration, unit | `(let f value)`, `(unit ...)` |
 | Local binding | `(let (x) value)`, its patterns in a list, or `(with (x) value)` |
 | Sum | `(sum (none) (some a))`, each constructor's atoms in a list |
@@ -376,8 +384,7 @@ reaches the token limit near 52 KB.
 
 ## Not yet
 
-Comparison chains, declared precedence graphs and exponents in numbers
-are missing. The tree keeps a string with holes, lines or the raw prefix
+Declared precedence graphs, `**` and exponents in numbers are missing. The tree keeps a string with holes, lines or the raw prefix
 as one leaf. It does not parse the expressions in holes, and no consumer
 yet strips the framing and indentation of a multiline string or reads a
 raw one: the next-dialect checker reports it unsupported. Names use
@@ -391,8 +398,8 @@ from these trees. The
 [next-dialect checker](../elaborate/) checks complete trees of
 declarations.
 The checker, the evaluator and the generator do not read a scope,
-brackets, an index or `?` yet, and the tree image's kind table stops
-before them. The editor reports a scope's missing body with the message for a
+brackets, an index, `?` or a chain yet, and the tree image's kind table
+stops before them. The editor reports a scope's missing body with the message for a
 clause body and an open bracket as an open parenthesis. Byte ranges such
 as `s[i..j]` need a `..` token. The `cleanup` row of
 [usage.jsonl](../../tests/elaboration/usage.jsonl), written before the

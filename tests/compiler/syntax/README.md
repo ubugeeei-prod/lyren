@@ -65,13 +65,14 @@ prints `layouts: 21 bars rows, 16 at a fixed point`.
 
 The two halves ran in one program until the library grew: the replay,
 the layouts and the helpers they share reached 81,526 of C0's 81,919
-input bytes after trimming. Apart, the replay takes 79,652 and the
-layouts 78,828. [format.lr](format.lr) keeps only the helpers that the
+input bytes after trimming. Apart, the replay takes 80,781 and the
+layouts 79,957. [format.lr](format.lr) keeps only the helpers that the
 other programs share and needs nothing from [rewrite.lr](rewrite.lr), so
 the lexical and brackets programs, which rewrite no source, leave
-rewrite.lr out: lexical takes 70,097 and brackets 73,185. The tokens
-program needs no layout either and takes 62,924. The others take between
-76,347 and 79,812.
+rewrite.lr out: lexical takes 71,226 and brackets 74,734. The tokens
+program needs no layout either and takes 64,053. The others take between
+77,476 and 80,941, so the next kilobyte of library has to move a program
+off part of the library or split it.
 
 ## Equality
 
@@ -250,17 +251,22 @@ and a lone `?` is an error. `u8 3` still applies `u8`, while the
 superseded `(0 x : nat)` of `binder_prefix` in
 [binders.jsonl](../../elaboration/binders.jsonl) keeps `(error 0 x)`,
 since a number takes no arguments. Shifts bind between `&` and `+`, a
-spaced `a < < b` keeps its second `<` as an error, and the whole
+spaced `a < < b` is a chain whose middle operand is missing, and the whole
 `frame_length` declaration of the
 [design notes](../../../lyren/.x/spec/00-design.md), written with `:=`,
-parses completely.
+parses completely. Four read comparison chains: `0 < mark 3 < mark 5`
+from [R229](../../cases/R229.lr) shares `mark 3` between two links, a
+chain of `<`, `<=` and `==` sits under `&&`, `(a < b) < c` stays one
+comparison of a group, and `a < b <` keeps a missing operand in its last
+link.
 
-Five layouts follow: `visit [7,8] f` keeps the space before its
+Six layouts follow: `visit [7,8] f` keeps the space before its
 argument, `ref xs[ 0 ]` keeps the index against `xs`, a sequence of a
 literal binding and an index breaks like any sequence,
-`request () ?` loses the space before its `?`, and `frame_length` aligns
-the arrows of its two clauses. The runner checks the summary line,
-`brackets: 26 cases, 5 layouts at a fixed point`.
+`request () ?` loses the space before its `?`, `frame_length` aligns
+the arrows of its two clauses, and the guard `0<x<10` spaces its chain.
+The runner checks the summary line,
+`brackets: 30 cases, 6 layouts at a fixed point`.
 
 ## Corpora
 
