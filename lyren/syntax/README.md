@@ -49,11 +49,14 @@ slot        = infix                  -- a bar is infix, -> ends the slot
 body        = arrow                  -- a bare bar ends the body
 arrow       = infix ["->" arrow]
 infix       = operand (operator operand)*
-operand     = "match" slot "with" clauses | atom+
+operand     = "match" slot "with" clauses | binder+
+binder      = name ["@" quantity] | atom
 atom        = name | number | string | group
+quantity    = "0" | "1" | name | "(" quantity ")"
 group       = "(" [elements] ")" | "{" [elements] "}"
 elements    = element ("," element)* [","] | element (";" element)* [";"]
-element     = expression [":" expression]
+element     = binding | expression [":" expression]
+binding     = "let" atom+ [":" expression] ":=" expression   -- then ";"
 ```
 
 Tokenize `||` and `|>` before a bare bar. Keywords are `let`, `match`,
@@ -77,6 +80,13 @@ line. Whitespace and `//` line comments separate tokens.
    begins a sibling and leaves the body missing.
 6. A header is a flat sequence of atoms. Only elaboration can tell a
    constructor pattern `some x` from two inputs.
+7. A [usage](../.x/spec/04-typed-clauses.md#usage-annotations) follows
+   its own name, as in `(x @ 1 y : a)`, and binds tighter than
+   application. Only `0` and `1` are quantity literals, and parentheses
+   around a quantity add no arithmetic.
+8. A `let` at the start of a group element is a local binding, and a
+   semicolon ends it, as in `(let x := 1; x + 1)`. Elsewhere a `let`
+   starts the next declaration.
 
 Infix operators bind, from the loosest: `|>`, `||`, `&&`, the
 comparisons, `|`, `^`, `&`, `+` and `-`, then `*`, `/` and `%`. All
@@ -98,6 +108,14 @@ before it.
 | `\| x -> (x \| ) \| y -> 0` | `(missing operand)` stays inside the group |
 | `\| x -> \| y -> 1` | the first clause keeps `(missing body)` |
 | `(a` | the group keeps `(missing close)` |
+| `(x @ : a)` | the usage keeps `(missing quantity)` |
+| `(let x := 1)` | the binding keeps `(missing body)` |
+| `let f := (a;` then `let g := 0` | the group closes before `let g`, which stays a declaration |
+
+A local binding that reaches the end of input or another `let` without
+its semicolon was never local. The parser returns to that `let`, ends the
+group there with a missing close and reads the `let` as the next
+declaration. Each `let` is reread at most once, so the work stays linear.
 
 Other missing nodes name `with`, `arms`, `name`, `define` for `:=` and
 `value`. A token that cannot continue the current list becomes an
@@ -120,7 +138,9 @@ spelling. Every other node is a parenthesized list.
 | Typed element, result, signature | `(: x t)` |
 | Clause list, clause, guard | `(clauses ...)`, `(clause (x y) (when g) body)` |
 | Match | `(match subject (clauses ...))` |
+| Usage | `(@ x 1)` |
 | Declaration, unit | `(let f value)`, `(unit ...)` |
+| Local binding | `(let (x) value)`, its patterns in a list |
 
 A node record keeps its kind, a detail byte, its height and its byte
 span, so the tree, the token table and the source together reproduce
@@ -193,9 +213,9 @@ reaches the token limit near 52 KB.
 
 ## Not yet
 
-Local `let` bindings, comparison chains, prefix operators, declared
-precedence graphs, multiline strings, Unicode names and token aliases
-such as `→` are missing. Non-ASCII bytes become error tokens. The layout
-does not align arrows or wrap long lines. Neither `lr fmt`, the editor
-nor the checker reads these trees yet.
+Comparison chains, prefix operators, constructor lists such as
+`( | none | some a )`, declared precedence graphs, multiline strings,
+Unicode names and token aliases such as `→` are missing. Non-ASCII bytes
+become error tokens. The layout does not align arrows or wrap long lines.
+Neither `lr fmt`, the editor nor the checker reads these trees yet.
 See [the syntax tests](../../tests/compiler/syntax/README.md).
