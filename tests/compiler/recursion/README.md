@@ -108,6 +108,12 @@ the checker.
 | [matched_stream](cases/matched_stream.lr) | mutual_stream | So does `first` with a match on what `second` yields. |
 | [consumed_value](cases/consumed_value.lr) | bad_stream | The value `b` forces the tail of the value `a`, which is `b`. |
 | [outside_stream](cases/outside_stream.lr) | guard | A stream of another group may be consumed: that group is productive on its own. |
+| [indexed_family](cases/indexed_family.lr) | tree | `nil : ilist a zero` and `cons (a, ilist a n) : ilist a (succ n)` refine the index. |
+| [grouped_result](cases/grouped_result.lr) | unknown | A result in parentheses, and results that keep `a` leave `list`'s summary positive. |
+| [hidden_index](cases/hidden_index.lr) | tree | `leaf : shape (shape u32)` hides `shape` in an index. |
+| [foreign_result](cases/foreign_result.lr) | tree | A constructor of `tree` states `nat`: `rejected type`. |
+| [member_result](cases/member_result.lr) | mutual | A constructor of `a` states `b`, another member. |
+| [flat_result](cases/flat_result.lr) | tree | A sum in no group is held to its own family as well. |
 
 ## Controls
 
@@ -149,6 +155,12 @@ Each of these changes made the replay fail.
 - Recording a use that consumes a member's stream as an unguarded edge:
   case consumed_tail is accepted, `verdict: differs from the status`,
   and so are matched_stream and consumed_value.
+- Accepting any head of a stated result: case foreign_result is
+  accepted, `verdict: differs from the status`.
+- Not reading a stated result's arguments as references: case
+  hidden_index is no group, `verdict: names another rule`.
+- Reading those arguments while a parameter's summary is checked: case
+  grouped_result is rejected, `verdict: differs from the status`.
 
 ## Run on Apple silicon
 
@@ -176,8 +188,8 @@ printf C | cat - image | ./checker
 printf R | cat - image | ./evaluator
 ```
 
-The trimmed group filter takes 81,135 of C0's 81,919 input bytes. On
+The trimmed group filter takes 81,686 of C0's 81,919 input bytes. On
 darwin-01 a replica of the suite's harness, whose `build` links Mach-O
-objects with the system linker, ran the whole suite in 14.9 s while
-other builds shared the machine, including six compilations and 66
+objects with the system linker, ran the whole suite in 12.1 s while
+other builds shared the machine, including six compilations and 72
 programs.

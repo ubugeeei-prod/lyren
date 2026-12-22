@@ -398,7 +398,7 @@ to the checker only once the filter accepts it. Concatenate
 table, scope rules, limits and verdicts without any type, then these
 files and [recursion.lr](recursion.lr) for the filter. The checker's
 effect sets, moved states and default resolutions stay in its own files,
-so this unit does not carry them. Trimmed, it takes 81,135 bytes.
+so this unit does not carry them. Trimmed, it takes 81,686 bytes.
 
 1. [groups.lr](groups.lr) holds the filter's arena and reads what each
    declaration is: a sum, which declares its constructors as names of
@@ -453,10 +453,26 @@ positively.
 - **Coinduction.** A group that occurs under `lazy` is coinductive,
   since its values may go on forever, and every other group of types is
   inductive.
+- **Results.** A constructor may state its result, as an indexed family
+  does in `nil : ilist a 0` and `cons (a, ilist a n) : ilist a (succ n)`.
+  The result's arguments may refine the family's indices, yet an index
+  that names the group, as `shape (shape a)`, hides another occurrence of
+  it and is rejected. The arguments are references of the sum, so an
+  index alone can make a family recursive.
 
 A rejection carries the offset of the offending occurrence. A field
 typed only by its initializer could hide the group, so any occurrence in
 that initializer offends.
+
+Chapter 08 also requires a stated result to be the family that declares
+the constructor. While it reads each sum's references, in any group or
+none, the filter rejects for `type` a result whose head is not that
+family, as `leaf : nat` in a `tree` or a constructor of `a` that states
+`b`. A result in parentheses is read inside them. Whether a result keeps
+the family's parameters, as `tree a` must in `| a -> ( ... )`, is not
+checked yet, and neither are the constructors of a family split into one
+clause per index, `| a 0 -> ( | nil ) | a (succ n) -> ( ... )`, which
+the filter still reads as a function.
 
 A group of functions is total when the filter certifies it, and
 otherwise it retains `diverge`: such a definition may run, yet it never
