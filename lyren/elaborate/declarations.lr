@@ -310,18 +310,19 @@ let check_function :=
       | _ -> candidates b e clause 0 0 0
   )
 
-// Whether a value of this type holds a cell, directly, in an option or as
-// a nominal representation.
-let holds_cell :=
-  | (e : bytes) (ty : u32) : bool -> match descend e 0 with
+// Whether a value of this type holds a type of the given kind, directly,
+// in an option or as a nominal representation: a cell, which threads
+// would share, or an unknown, which generalization would leave open.
+let holds_kind :=
+  | (e : bytes) (ty kind : u32) : bool -> match descend e 0 with
     | false -> false
     | true  -> (
       let r := resolve e ty;
-      let kind := type_kind e r;
+      let found := type_kind e r;
       let held := match true with
-        | _ when kind == type_cell -> true
-        | _ when kind == type_option -> holds_cell e (type_first e r)
-        | _ when kind == type_nominal -> holds_cell e (type_second e r)
+        | _ when found == kind -> true
+        | _ when found == type_option -> holds_kind e (type_first e r) kind
+        | _ when found == type_nominal -> holds_kind e (type_second e r) kind
         | _ -> false;
       let _ := ascend e 0;
       held
@@ -348,7 +349,7 @@ let check_value :=
     let at := node_start b value;
     match true with
       | _ when 0 < (body_effects e) -> reject_rule e rule_effect at
-      | _ when holds_cell e ty -> unsupported e missing_sync at
+      | _ when holds_kind e ty type_cell -> unsupported e missing_sync at
       | _ when opposite ((type_kind e (resolve e ty)) == type_candidate) -> ty
       | _ when 0 < written -> unsupported e missing_clause_set at
       | _ -> reject_rule e rule_ambiguous at
@@ -613,7 +614,10 @@ let check_declaration :=
 // constructor. Constructor clauses replace it, and a value that selects
 // among them is not part of this fragment, nor is default as a value. A
 // scalar is its own representation, so an alias of u32 used as a value
-// is the scalar constructor u32 -> u32.
+// is the scalar constructor u32 -> u32. A declaration whose type still
+// holds an unknown, as let v := none, is generalized in full Lyren, and
+// each use instantiates it, which this checker lacks: taking the first
+// use's type for every use could reject a valid program.
 let declaration_value_type :=
   | (b e : bytes) (index at : u32) : u32 -> (
     let ty := check_declaration b e index;
@@ -621,6 +625,7 @@ let declaration_value_type :=
     match true with
       | _ when (declaration_kind e index) == kind_library ->
         unsupported e missing_generic at
+      | _ when holds_kind e ty type_meta -> unsupported e missing_generic at
       | _ when opposite nominal -> ty
       | _ when 0 < (constructors_of e ty) -> unsupported e missing_clause_set at
       | _ -> new_type e type_arrow (type_second e ty) ty 0 0
