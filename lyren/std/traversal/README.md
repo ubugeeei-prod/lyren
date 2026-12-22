@@ -214,4 +214,7 @@ twice, C0 checks neither `no_alloc` nor `no_heap`, effects are not
 tracked, and slots start zeroed rather than uninitialized. A
 `collect` that exhausts C0's arena traps instead of failing with oom,
 and spans release nothing, so source release on early exit is not
-observable.
+observable. S0 runs only self tail calls in constant depth, so every
+consumer loops in one function: a collection whose loop passed through
+a second function per item trapped at 400 words, and
+[long.lr](../../.x/tests/services/long.lr) now collects 20000.

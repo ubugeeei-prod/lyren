@@ -54,23 +54,21 @@ let doubled_region :=
     wider
   )
 
-// Store word at index count, first making room for it when allowed. Only
-// a fixed region can be full; a growing one fails by trapping when the
-// arena is exhausted.
-let gather_word :=
-  | (policy : room) (region : bytes) (count word : u32) (rest : traversal)
-    : gathered -> match count < ((size region) / 4) with
-    | true  -> (
-      let _ := write_word region count word;
-      gather policy region (count + 1) rest
-    )
-    | false -> match policy with
-      | fixed   -> collect_failed (region_full count)
-      | growing -> (
-        let wider := doubled_region region count;
-        gather_word policy wider count word rest
-      )
+// The region to store word count in: region itself while it has room, a
+// doubled copy when a growing one is full, and the full fixed one, which
+// gather then reports. Doubling once is enough, since a region starts at
+// 16 bytes. A growing region fails by trapping when the arena is exhausted.
+let room_for :=
+  | (policy : room) (region : bytes) (count : u32) : bytes ->
+    match count < ((size region) / 4) with
+      | true  -> region
+      | false -> match policy with
+        | fixed   -> region
+        | growing -> doubled_region region count
 
+// Every item recurs in tail position of gather alone: S0 runs only self
+// tail calls in constant depth, and a loop through a second function
+// trapped once a collection passed a few hundred items.
 let gather :=
   | (policy : room) (region : bytes) (count : u32) (source : traversal)
     : gathered -> (
@@ -78,8 +76,16 @@ let gather :=
     match kind with
       | done       -> collected (words (region, count))
       | skipped    -> gather policy region count rest
-      | emitted    -> gather_word policy region count word rest
       | overflowed -> collect_failed (item_overflow word)
+      | emitted    -> (
+        let target := room_for policy region count;
+        match count < ((size target) / 4) with
+          | false -> collect_failed (region_full count)
+          | true  -> (
+            let _ := write_word target count word;
+            gather policy target (count + 1) rest
+          )
+      )
   )
 
 // iter.collect: every item in a new region that grows as needed.
