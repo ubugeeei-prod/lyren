@@ -1,7 +1,8 @@
 # S0 playground
 
-Check or run one S0 program in an offline page. The page embeds the
-real compiler pipeline as WebAssembly and runs it in a worker.
+Check, lint, format or run one S0 program in an offline page. The page
+embeds the real compiler pipeline and the repository's source tools as
+WebAssembly and runs them in a worker.
 
 | Module | Source | Role |
 | --- | --- | --- |
@@ -12,11 +13,12 @@ real compiler pipeline as WebAssembly and runs it in a worker.
 | inspect | [inspect.lr](inspect.lr) | Summarize the image and module that Run built |
 | share | [share.lr](share.lr) | Encode and decode a shared address |
 | lint | [lint.lr](../lint.lr) itself | Lint: the source lint's L1 to L6 |
+| format | [layout.lr](../layout.lr) itself | Format: the S0 layout tool |
 
 Each module is a B0 image lowered by the wasm1 backend. Run passes the
 program to the compiler, the image to the backend and standard input to
-the resulting module. Nothing reaches the network and nothing runs until
-you choose Check or Run. There is no sample table and no interpreter.
+the resulting module. Nothing reaches the network and no program runs
+until you choose Run. There is no sample table and no interpreter.
 
 ## Supported dialect
 
@@ -64,6 +66,8 @@ cat "$core"/{lexer,image,signatures,expressions,variants,emit,clauses}.lr \
 "$work/wasm1" < "$work/share.b0" > "$work/share.wasm"
 "$work/c0" < lyren/tooling/lint.lr > "$work/lint.b0"
 "$work/wasm1" < "$work/lint.b0" > "$work/lint.wasm"
+"$work/c0" < lyren/tooling/layout.lr > "$work/format.b0"
+"$work/wasm1" < "$work/format.b0" > "$work/format.wasm"
 for f in lyren/lsp/common.lr lyren/cli/messages.lr "$page/codes.lr"
 do cat "$f"; echo; done > "$work/codes.lr"
 "$work/c0" < "$work/codes.lr" > "$work/codes.b0"
@@ -88,7 +92,7 @@ do cat "$f"; echo; done > "$work/page.lr"
 "$work/c0" < "$work/page.lr" > "$work/page.b0"
 "$seed" < "$work/page.b0" > "$work/page"
 chmod 700 "$work/page"
-for f in "$work"/{compiler,checker,backend,locate,inspect,share,lint}.wasm \
+for f in "$work"/{compiler,checker,backend,locate,inspect,share,lint,format}.wasm \
   "$work"/{codes.txt,worker.html,script.html} \
   "$page"/examples/{uppercase,count,clauses}.lr \
   lyren/compiler/examples/{tree,example}.lr "$page/examples/unknown.lr"
@@ -102,10 +106,11 @@ each B0 program to an object and link it with `/usr/bin/ld` instead of
 running the seed on it.
 
 The generator reads the compiler, checker, backend, locate, inspect,
-share and lint modules, the code table that [codes.lr](codes.lr) prints,
-the worker script that [worker_main.lr](worker_main.lr) writes, the page
-script that [scripts.lr](scripts.lr) writes, then one program per example
-in the order of [catalog.lr](catalog.lr). A frame is a decimal byte
+share, lint and format modules, the code table that
+[codes.lr](codes.lr) prints, the worker script that
+[worker_main.lr](worker_main.lr) writes, the page script that
+[scripts.lr](scripts.lr) writes, then one program per example in the
+order of [catalog.lr](catalog.lr). A frame is a decimal byte
 count, LF and exactly that many bytes. The generator checks every frame
 before it writes the first byte of HTML. Each program must be UTF-8 and
 at most 81,919 bytes. Each module must have the wasm1 envelope that the
@@ -138,12 +143,12 @@ comes with it. Its order is the menu order and the frame order.
 
 ## Use the page
 
-Open `playground.html` in a browser from disk. Check, Lint, Run, Share
-and Stop start disabled and become available when all seven modules
-compile. Check, Lint and Run each start a fresh worker. Stop and the
-10-second limit terminate it. The result shows standard output as UTF-8
-text, the number of bytes written and how the run ended: it finished, it
-trapped or it reached the 65,536-byte output limit.
+Open `playground.html` in a browser from disk. Check, Lint, Format, Run,
+Share and Stop start disabled and become available when all eight
+modules compile. Check, Lint, Format and Run each start a fresh worker.
+Stop and the 10-second limit terminate it. The result shows standard
+output as UTF-8 text, the number of bytes written and how the run ended:
+it finished, it trapped or it reached the 65,536-byte output limit.
 
 After Run builds a module, Generated code shows the B0 image's size and
 instruction count, the module's size and defined functions, and the
@@ -161,8 +166,8 @@ stops a run in progress.
 Share writes the program and its input into the address, as
 `#program=TEXT&input=TEXT` with URL-safe base64, and shows the address to
 copy. The page sends it nowhere. Opening such an address, or changing to
-one, only fills the editor and selects Shared program. Nothing runs until
-you choose Check or Run, and changed text is replaced only after the same
+one, only fills the editor and selects Shared program. No program runs
+until you choose Run, and changed text is replaced only after the same
 question. The share module checks the whole address before the editor
 changes: an unknown key, a digit outside the alphabet, nonzero spare
 bits, text that is not UTF-8 or a program over 81,919 bytes leaves the
@@ -179,8 +184,17 @@ selects the name or numeral at the place of a rejection or the first
 warning, or the character there. For E19 C0 reports the token after the
 unknown name, so the locator points at the name itself, like the lr
 check renderer. The offsets refer to the program that was checked, so
-the button disappears on the first edit. A trap without a diagnostic is
-reported as a failure, never as a location.
+the button appears only while the editor still holds that text and
+disappears on the first edit. A trap without a diagnostic is reported
+as a failure, never as a location.
+
+Format runs the [layout tool](../README.md) on the program: a blank line
+between top-level declarations, typed clauses and inline match arms on
+their own lines. It replaces the program only when the tool changed it
+and the editor still holds the text that was sent. Undo format restores
+the text from before until the next edit. The tool skips non-ASCII text,
+unclosed quotes, unbalanced parentheses and sources over 65,535 bytes.
+Its output is limited to 262,144 bytes.
 
 The page uses only standard elements and no style. Scripts assign text,
 never markup, so neither output nor diagnostics can inject HTML.
@@ -191,11 +205,12 @@ never markup, so neither output nor diagnostics can inject HTML.
 * Each module run: five billion B0 steps, two stacks of 4,096 words and
   1 MiB of memory
 * Standard output: 65,536 bytes; each action: 10 seconds
+* Formatted program: 262,144 bytes
 
 ## Checks
 
 The native suite in [tests/compiler/playground](../../../tests/compiler/playground/)
-builds all seven modules and the generator from this checkout. It runs on
+builds all eight modules and the generator from this checkout. It runs on
 Linux in the native job.
 
 * Five real C0 rejections, including CR LF lines and characters needing one
@@ -215,6 +230,10 @@ Linux in the native job.
   program of 81,919 bytes round-trips in 109,226 digits and one digit
   more is refused. Bad keys, digits, lengths and spare bits, text that
   is not UTF-8 and a missing input part each exit 1 without output.
+* The native layout tool, built from the format module's B0 image, adds
+  the blank line between two declarations and puts inline match arms on
+  their own lines. A second pass and every example come back unchanged,
+  and so does a program with a non-ASCII name.
 * Run needs `main` and Check does not. Both reject an empty program.
 * Every example that runs gives the output in the table on its input,
   natively. C0 rejects the last one where the table says.
@@ -236,12 +255,12 @@ Linux in the native job.
   non-ASCII byte each fail without output.
 
 The suite runs in 1 MiB of B0 memory and never frees any, so it compares
-modules with buffers it allocates once, and its refusals write small
-frames.
+modules and measures examples with buffers it allocates once, and its
+refusals write small frames.
 
 No browser or Wasm engine runs in CI. The scripts and the engine's
 handling of the modules need a browser check: open the page from disk,
 wait for `Ready.`, choose Run on the starting program and look for
 `HELLO, PLAYGROUND` in the output. Then choose A rejected program, Check
 it and use Go to the location. Remove the blank line between two
-declarations and choose Lint.
+declarations and choose Lint, then Format and Undo format.

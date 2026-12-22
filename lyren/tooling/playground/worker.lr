@@ -25,6 +25,13 @@ let worker_run :=
     markup "  return {bytes: Uint8Array.from(output), error}\n}\n\n"
   )
 
+let worker_limit :=
+  | (opening : bytes) (limit : u32) (closing : bytes) -> (
+    let _ := markup opening;
+    let _ := decimal limit;
+    markup closing
+  )
+
 // The locator reads one reply line and the program. Null means the reply
 // is no diagnostic it can place.
 let worker_locate :=
@@ -67,6 +74,21 @@ let worker_lint :=
     markup "  return {kind: 'linted', total: lines.length, warnings}\n}\n\n"
   )
 
+// The layout tool writes the whole program back, changed or not. It
+// leaves a program it cannot read safely as it was.
+let worker_format :=
+  | (_ : u32) -> (
+    let _ := markup "function format(modules, source) {\n";
+    let laid := "  const formatted = run(modules.format, source, ";
+    let _ := worker_limit laid layout_limit ")\n";
+    let _ := markup "  if (formatted.error !== null) {\n";
+    let _ := markup "    const error = formatted.error\n";
+    let _ := markup "    return {kind: 'failed', stage: 'layout tool', error}\n";
+    let _ := markup "  }\n";
+    let _ := markup "  const text = new TextDecoder().decode(formatted.bytes)\n";
+    markup "  return {kind: 'formatted', text}\n}\n\n"
+  )
+
 // The inspector reads the image's length as a little-endian u32, the
 // image, then the module.
 let worker_inspection :=
@@ -82,19 +104,13 @@ let worker_inspection :=
     markup "  return new TextDecoder().decode(summary.bytes)\n}\n\n"
   )
 
-let worker_limit :=
-  | (opening : bytes) (limit : u32) (closing : bytes) -> (
-    let _ := markup opening;
-    let _ := decimal limit;
-    markup closing
-  )
-
-// Lint runs only the lint. Check stops after the checker. Run lowers the
-// image and runs it once.
+// Lint and Format each run one tool. Check stops after the checker. Run
+// lowers the image and runs it once.
 let worker_perform :=
   | (_ : u32) -> (
     let _ := markup "function perform({modules, action, source, input}) {\n";
     let _ := markup "  if (action === 'lint') return lint(modules, source)\n";
+    let _ := markup "  if (action === 'format') return format(modules, source)\n";
     let _ := markup "  const compiler = action === 'check'\n";
     let _ := markup "    ? modules.checker\n";
     let _ := markup "    : modules.compiler\n";
@@ -128,6 +144,7 @@ let worker_script :=
     let _ := worker_locate 0;
     let _ := worker_rejection 0;
     let _ := worker_lint 0;
+    let _ := worker_format 0;
     let _ := worker_inspection 0;
     let _ := worker_perform 0;
     let _ := markup "addEventListener('message', event => {\n";

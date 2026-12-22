@@ -13,14 +13,15 @@ let script_state :=
     let _ := markup "const decoder = new TextDecoder()\n";
     let _ := markup "const names = [\n";
     let _ := markup "  'compiler', 'checker', 'backend',\n";
-    let _ := markup "  'locate', 'inspect', 'share', 'lint',\n";
+    let _ := markup "  'locate', 'inspect', 'share', 'lint', 'format',\n";
     let _ := markup "]\n";
     let _ := markup "const code = ui('worker').textContent\n";
     let _ := markup "const blob = new Blob([code], {type: 'text/javascript'})\n";
     let _ := markup "const url = URL.createObjectURL(blob)\n";
     let _ := markup "let modules = null\n";
     let _ := markup "let worker = null\n";
-    markup "let timer = 0\n\n"
+    let _ := markup "let timer = 0\n";
+    markup "let sent = ''\n\n"
   )
 
 let script_controls :=
@@ -30,6 +31,7 @@ let script_controls :=
     let _ := markup "function busy(running) {\n";
     let _ := markup "  ui('check').disabled = running\n";
     let _ := markup "  ui('lint').disabled = running\n";
+    let _ := markup "  ui('format').disabled = running\n";
     let _ := markup "  ui('run').disabled = running\n";
     let _ := markup "  ui('share').disabled = running\n";
     let _ := markup "  ui('stop').disabled = !running\n}\n\n";
@@ -42,8 +44,8 @@ let script_controls :=
   )
 
 // The reference row for a code, when there is one, supplies the title and
-// hint that lr shows. Offer the location only until the program changes,
-// since the offsets refer to the text that was checked.
+// hint that lr shows. Offer the location only while the editor holds the
+// text that was sent, since the offsets refer to that text.
 let script_rejection :=
   | (_ : u32) -> (
     let _ := markup "function explain(where) {\n";
@@ -54,6 +56,7 @@ let script_rejection :=
     let _ := markup "  return `${entry.textContent} at ${place}. ${hint}`\n";
     let _ := markup "}\n\n";
     let _ := markup "function point(where) {\n";
+    let _ := markup "  if (ui('source').value !== sent) return\n";
     let _ := markup "  ui('goto').hidden = false\n";
     let _ := markup "  ui('goto').onclick = () => {\n";
     let _ := markup "    ui('source').focus()\n";
@@ -101,6 +104,7 @@ let script_describe :=
     let _ := markup "  }\n";
     let _ := markup "  if (data.kind === 'rejected') return rejected(data.where)\n";
     let _ := markup "  if (data.kind === 'linted') return linted(data)\n";
+    let _ := markup "  if (data.kind === 'formatted') return formatted(data.text)\n";
     let _ := markup "  if (data.kind === 'failed') {\n";
     let _ := markup "    const stage = `The ${data.stage} stopped`\n";
     let _ := markup "    return `${stage} without a diagnostic: ${data.error}`\n";
@@ -118,6 +122,27 @@ let script_describe :=
     let _ := markup "  }\n";
     let _ := markup "  const trap = `The program trapped after writing ${written}`\n";
     markup "  return `${trap}: ${data.error}`\n}\n\n"
+  )
+
+// Format replaces the program only if it did not change while the layout
+// tool ran, and Undo format brings back the text from before until the
+// next edit.
+let script_layout :=
+  | (_ : u32) -> (
+    let _ := markup "let previous = ''\n\n";
+    let _ := markup "function formatted(text) {\n";
+    let _ := markup "  if (ui('source').value !== sent) {\n";
+    let _ := markup "    return 'The program changed while formatting. It was kept.'\n";
+    let _ := markup "  }\n";
+    let _ := markup "  if (text === sent) {\n";
+    let _ := markup "    const kept = 'The layout tool changed nothing. It skips'\n";
+    let _ := markup "    return `${kept} non-ASCII text, unclosed quotes,`\n";
+    let _ := markup "      + ' unbalanced parentheses and sources over 65535 bytes.'\n";
+    let _ := markup "  }\n";
+    let _ := markup "  previous = sent\n";
+    let _ := markup "  ui('source').value = text\n";
+    let _ := markup "  ui('undo').hidden = false\n";
+    markup "  return 'Formatted. Undo format restores the text before.'\n}\n\n"
   )
 
 // A result from a worker that was already stopped is ignored.
@@ -147,6 +172,7 @@ let script_start :=
     let _ := markup "  const doing = {\n";
     let _ := markup "    check: 'Checking.',\n";
     let _ := markup "    lint: 'Linting.',\n";
+    let _ := markup "    format: 'Formatting.',\n";
     let _ := markup "    run: 'Compiling and running.',\n";
     let _ := markup "  }\n";
     let _ := markup "  report(doing[action])\n";
@@ -157,7 +183,8 @@ let script_start :=
     let _ := markup "  timer = setTimeout(() => halt(stopped), ";
     let _ := decimal time_limit;
     let _ := markup ")\n";
-    let _ := markup "  const source = encoder.encode(ui('source').value)\n";
+    let _ := markup "  sent = ui('source').value\n";
+    let _ := markup "  const source = encoder.encode(sent)\n";
     let _ := markup "  const input = encoder.encode(ui('stdin').value)\n";
     markup "  current.postMessage({modules, action, source, input})\n}\n\n"
   )
@@ -169,10 +196,18 @@ let script_ready :=
     let _ := script_sharing 0;
     let _ := markup "ui('check').addEventListener('click', () => start('check'))\n";
     let _ := markup "ui('lint').addEventListener('click', () => start('lint'))\n";
+    let _ := markup "ui('format').addEventListener('click', () => start('format'))\n";
+    let _ := markup "ui('undo').addEventListener('click', () => {\n";
+    let _ := markup "  ui('source').value = previous\n";
+    let _ := markup "  ui('goto').hidden = true\n";
+    let _ := markup "  ui('undo').hidden = true\n";
+    let _ := markup "  report('Restored the text from before Format.')\n";
+    let _ := markup "})\n";
     let _ := markup "ui('run').addEventListener('click', () => start('run'))\n";
     let _ := markup "ui('stop').addEventListener('click', () => halt('Stopped.'))\n";
     let _ := markup "ui('source').addEventListener('input', () => {\n";
     let _ := markup "  ui('goto').hidden = true\n";
+    let _ := markup "  ui('undo').hidden = true\n";
     let _ := markup "})\n";
     let _ := markup "try {\n";
     let _ := markup "  const loading = names.map(name =>\n";
@@ -194,6 +229,7 @@ let page_script :=
     let _ := script_controls 0;
     let _ := script_rejection 0;
     let _ := script_describe 0;
+    let _ := script_layout 0;
     let _ := script_start 0;
     script_ready 0
   )
