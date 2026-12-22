@@ -42,9 +42,9 @@ program without a row fails the replay.
 
 The checker does not read sums yet, so a program whose groups pass stops
 there as unsupported. Rows `recursion_tree`, `recursion_field`,
-`recursion_subterm` and `recursion_mutual_down` stay pending until it
-reads them, and the adjacent cases record where each accepted group
-stops today.
+`recursion_subterm`, `recursion_mutual_down`, `recursion_guard` and
+`recursion_mutual_stream` stay pending until it reads them, and the
+adjacent cases record where each accepted group stops today.
 
 ## Adjacent cases
 
@@ -77,6 +77,13 @@ stops today.
 | [unannotated](cases/unannotated.lr) | runtime | Without a signature nothing asks for a total function. |
 | [logged_bound](cases/logged_bound.lr) | same | `/ log` without `diverge` still asks for one. |
 | [initial](cases/initial.lr) | runtime | A value in a group cannot retain `diverge`. |
+| [guarded](cases/guarded.lr) | guard | `cons (1, ones ())` delays the call in its lazy tail: productive. |
+| [mutual_guarded](cases/mutual_guarded.lr) | mutual_stream | `first` calls `second` at once, and `second` delays `first`: productive. |
+| [strict_field](cases/strict_field.lr) | guard | A strict field of a coinductive constructor delays nothing. |
+| [lazy_parameter](cases/lazy_parameter.lr) | helper | A visible helper's lazy parameter is no guard either. |
+| [diverging_stream](cases/diverging_stream.lr) | bad_stream | The same loop under `/ diverge` retains it. |
+| [endless_step](cases/endless_step.lr) | guard | An undelayed call of `spin`, which may diverge, fails the stream. |
+| [hidden_step](cases/hidden_step.lr) | guard | A helper declared later that calls `spin` may diverge too. |
 
 ## Controls
 
@@ -97,6 +104,14 @@ Each of these changes made the replay fail.
   accepted, `verdict: differs from the status`.
 - Checking a summary without a level of depth: case deep_summaries is
   accepted, `verdict: differs from the status`.
+- Recording no unguarded edge: row forced is accepted, `verdict: differs
+  from the status`.
+- Taking every constructor field as lazy: case strict_field is
+  accepted, `verdict: differs from the status`.
+- Ignoring undelayed calls of diverging functions: case endless_step is
+  accepted, `verdict: differs from the status`.
+- Not passing divergence on through a function that names a diverging
+  one: case hidden_step is accepted, `verdict: differs from the status`.
 
 ## Run on Apple silicon
 
@@ -124,7 +139,7 @@ printf C | cat - image | ./checker
 printf R | cat - image | ./evaluator
 ```
 
-The trimmed group filter takes 73,254 of C0's 81,919 input bytes. On
+The trimmed group filter takes 81,055 of C0's 81,919 input bytes. On
 darwin-01 a replica of the suite's harness, whose `build` links Mach-O
-objects with the system linker, ran the whole suite in 8.0 s, including
-six compilations and 35 programs.
+objects with the system linker, ran the whole suite in 8.4 s, including
+six compilations and 45 programs.
