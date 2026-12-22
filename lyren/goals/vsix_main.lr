@@ -1,0 +1,78 @@
+// Read package.json, extension.js, worker.js and goals.wasm in that order
+// as frames: a decimal byte count, LF and exactly that many bytes. A
+// malformed frame, a file over its budget, a module without the wasm1
+// header or a trailing byte traps before the archive starts.
+let first_digit :=
+  | (octet : u32) : u32 -> match (octet - 48) < 10 with
+    | true  -> octet - 48
+    | false -> write 256
+
+// Refuse a count over the limit before allocating its buffer.
+let frame_count :=
+  | (limit n digits : u32) : u32 -> (
+    let octet := read 0;
+    let digit := octet - 48;
+    match true with
+      | _ when limit < n   -> write 256
+      | _ when octet == 10 -> n
+      | _ when digits == 7 -> write 256
+      | _ when digit < 10  -> frame_count limit ((n * 10) + digit) (digits + 1)
+      | _                  -> write 256
+  )
+
+let frame_fill :=
+  | (buffer : bytes) (i : u32) : bytes -> match i == (size buffer) with
+    | true  -> buffer
+    | false -> (
+      let octet := read 0;
+      let _ := match octet < 256 with
+        | true  -> put (buffer, i, octet)
+        | false -> write 256;
+      frame_fill buffer (i + 1)
+    )
+
+let frame :=
+  | (limit : u32) : bytes -> (
+    let n := frame_count limit (first_digit (read 0)) 1;
+    frame_fill (alloc n) 0
+  )
+
+let wasm_header :=
+  | (module : bytes) (i : u32) : u32 -> (
+    let header := "\x00asm\x01\x00\x00\x00";
+    match i == (size header) with
+      | true  -> 0
+      | false -> match (get (module, i)) == (get (header, i)) with
+        | true  -> wasm_header module (i + 1)
+        | false -> write 256
+  )
+
+let input_end :=
+  | (_ : u32) : u32 -> match read 0 with
+    | 4294967295 -> 0
+    | _          -> write 256
+
+let packed :=
+  | (tables : (bytes, bytes)) (name data : bytes) (rest : archive) : archive ->
+    entry (name, data, crc32 tables data, rest)
+
+// Installers read extension/package.json. The content types and the
+// manifest come first, as packagers write them.
+let main :=
+  | (_ : u32) -> (
+    let package := frame 2048;
+    let host := frame 16384;
+    let worker := frame 2048;
+    let module := frame 524288;
+    let _ := wasm_header module 0;
+    let _ := input_end 0;
+    let t := crc_tables 0;
+    let wasm_entry := packed t "extension/goals.wasm" module no_entries;
+    let worker_entry := packed t "extension/worker.js" worker wasm_entry;
+    let host_entry := packed t "extension/extension.js" host worker_entry;
+    let package_entry := packed t "extension/package.json" package host_entry;
+    let manifest := package_manifest 0;
+    let manifest_entry := packed t "extension.vsixmanifest" manifest package_entry;
+    let types := content_types 0;
+    write_archive (packed t "[Content_Types].xml" types manifest_entry)
+  )

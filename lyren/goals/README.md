@@ -106,7 +106,7 @@ do cat "$dependent/$f.lr"; echo; done > "$work/reporter.lr"
 "$work/trim" < "$work/reporter.lr" > "$work/goals.lr"
 "$work/c0" < "$work/goals.lr" > "$work/goals.b0"
 "$work/wasm1" < "$work/goals.b0" > "$ext/goals.wasm"
-for f in lyren/lsp/common.lr "$goals"/{manifest,worker,files_main}.lr
+for f in lyren/lsp/common.lr "$goals"/{identity,manifest,worker,files_main}.lr
 do cat "$f"; echo; done > "$work/files.lr"
 "$work/c0" < "$work/files.lr" > "$work/files.b0"
 "$seed" < "$work/files.b0" > "$work/files"
@@ -114,10 +114,17 @@ for f in lyren/lsp/common.lr "$goals"/{limits,host,tree,session,host_main}.lr
 do cat "$f"; echo; done > "$work/host.lr"
 "$work/c0" < "$work/host.lr" > "$work/host.b0"
 "$seed" < "$work/host.b0" > "$work/host"
-chmod 700 "$work/files" "$work/host"
+for f in lyren/lsp/common.lr "$goals"/{identity,crc,zip,vsix,vsix_main}.lr
+do cat "$f"; echo; done > "$work/vsix.lr"
+"$work/c0" < "$work/vsix.lr" > "$work/vsix.b0"
+"$seed" < "$work/vsix.b0" > "$work/vsix"
+chmod 700 "$work/files" "$work/host" "$work/vsix"
 printf p | "$work/files" > "$ext/package.json"
 printf w | "$work/files" > "$ext/worker.js"
 "$work/host" < /dev/null > "$ext/extension.js"
+for f in package.json extension.js worker.js goals.wasm
+do wc -c < "$ext/$f" | tr -d ' '; cat "$ext/$f"; done > "$work/frames"
+"$work/vsix" < "$work/frames" > "$work/lyren-goals-0.1.0.vsix"
 ```
 
 On Apple silicon use the native C0 and lowerer from the
@@ -138,6 +145,26 @@ go through the editor's JSON quoting.
 | `extension.js` | about 10.7 KB | 16 KiB |
 | `worker.js`, `package.json` | under 1 KB each | 2 KiB each |
 
+## Package a VSIX
+
+The last two commands pack the directory as `lyren-goals-0.1.0.vsix`,
+about 388 KB, which VS Code, VSCodium, Cursor and Open VSX accept as an
+extension package. The packager reads `package.json`, `extension.js`,
+`worker.js` and `goals.wasm` as frames: a decimal byte count, LF and
+exactly that many bytes. It checks every frame against the budgets above
+and requires the wasm1 header before it writes a byte. A count over a
+budget, a missing count, another module version, a short module or a
+trailing byte stops it with no output.
+
+The archive is a ZIP of stored entries with one fixed time, 1980-01-01,
+so the same files always give the same package. It holds
+`[Content_Types].xml`, `extension.vsixmanifest` and the four files under
+`extension/`. Both `package.json` and the manifest take the name,
+publisher, version, title, summary and engine from
+[identity.lr](identity.lr). [crc.lr](crc.lr) computes CRC-32 with
+arithmetic, since S0 has no bitwise operators. A 64 KiB table of byte
+pairs keeps a 512 KiB module within B0's fuel.
+
 ## Try it without installing
 
 Start the editor with a private profile and extension directory and load
@@ -149,6 +176,16 @@ flags.
 profile=$(mktemp -d)
 code --user-data-dir "$profile/user" --extensions-dir "$profile/extensions" \
   --extensionDevelopmentPath "$ext" tests/dependent/proof.lr
+```
+
+To try the package itself, install it into the same private extension
+directory first, then start the editor with that profile:
+
+```sh
+code --user-data-dir "$profile/user" --extensions-dir "$profile/extensions" \
+  --install-extension "$work/lyren-goals-0.1.0.vsix"
+code --user-data-dir "$profile/user" --extensions-dir "$profile/extensions" \
+  tests/dependent/proof.lr
 ```
 
 Expand **Lyren Goals** in the Explorer and check these, in order:
@@ -173,8 +210,10 @@ builds `goals.wasm` and the three files from this checkout twice and
 requires identical bytes. It checks the budgets above, the module's
 imports, the limits and settings the safety section names, and the
 absence of webviews, processes, file access and configuration in the
-scripts. No editor and no JavaScript engine runs in CI. The extension
-needs the manual check above in an editor.
+scripts. It then packs the VSIX twice and reads it back with a ZIP reader
+of its own, after checking the CRC against published values. No editor
+and no JavaScript engine runs in CI. The extension needs the manual check
+above in an editor.
 
 ## Limits
 
