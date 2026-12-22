@@ -1,0 +1,71 @@
+# Traversal programs
+
+These programs run the traversal rows of
+[services.jsonl](../services.jsonl) through the
+[traversal library](../../../std/traversal/). Each one is joined after
+`arithmetic.lr`, the library and [io.lr](io.lr), compiled with C0 and run
+natively. Its output must match the `.out` file of the same name.
+
+| Program | Row | Observed |
+| --- | --- | --- |
+| [span.lr](span.lr) | services_span | `collected 4,16,36` after 6 pulls |
+| [sink.lr](sink.lr) | services_sink | `sunk 56` after 6 pulls |
+| [bounded.lr](bounded.lr) | services_bounded | `filled 4,16`, residual `36`, 3 + 3 pulls |
+| [zero.lr](zero.lr) | services_zero | `filled 0`, no pulls |
+| [arena.lr](arena.lr) | services_arena, run-time part only | `collected 4,16,36` in three caller words |
+| [differential.lr](differential.lr) | all of the above | 864 trials agree with a direct scan |
+| [space.lr](space.lr) | none | 92,683 pulls in C0's arena |
+
+The first line of a row program names its row and repeats its scenario.
+Each program also runs adjacent cases: empty and reversed spans, a
+filter that rejects everything, a product sink, overflow of an item and
+of a sink, a fill that drains its source and one that fails after one
+word. A counted stage sits outermost, so the pulls it reports are every
+pull the consumer made.
+
+[differential.lr](differential.lr) compares `collect`, the sum sink and
+`fill_into` at capacities 0 to 5 against a scan that uses no traversal,
+for spans [0..7, 0..11), divisors 1 to 3 and three transforms. It checks
+the items, the totals, the pulls of each consumer and that a fill and a
+collection of its residual pull exactly as often as one collection.
+Mutating the library to pull once more when its slots are full gives
+4,446 disagreements, and letting a span emit its end gives 7,158.
+[space.lr](space.lr) traps, without output, once each pull allocates
+twelve bytes.
+
+## Replay
+
+From the repository root on Apple silicon, set `LOWER` to the seed
+lowerer and `C0` to the native compiler it makes from
+[compiler.b0](../../../bootstrap/c0/core/compiler.b0), then in Bash:
+
+```
+work=$(mktemp -d)
+lib="lyren/std/arithmetic.lr lyren/std/traversal/traversal.lr"
+lib="$lib lyren/std/traversal/sinks.lr lyren/.x/tests/services/io.lr"
+sdk=$(xcrun --sdk macosx --show-sdk-path)
+for name in span sink bounded zero arena differential space; do
+  cat $lib "lyren/.x/tests/services/$name.lr" > "$work/$name.lr"
+  "$C0" < "$work/$name.lr" > "$work/$name.b0"
+  "$LOWER" < "$work/$name.b0" > "$work/$name.o"
+  ld -arch arm64 -platform_version macos 13.0 13.0 -syslibroot "$sdk" \
+    -lSystem -o "$work/$name" "$work/$name.o"
+  "$work/$name" < /dev/null | cmp - "lyren/.x/tests/services/$name.out"
+done
+```
+
+A C0 rejection appears as `E<code>@<offset>` at the start of the `.b0`
+file. The differential program takes about 0.22 s and the space program
+about 0.42 s of user time on an M-series Mac, within the native fuel.
+
+## Not covered
+
+The rows services_alloc, services_read, services_write,
+services_bad_count, services_target, services_runtime, services_clock,
+services_counter and services_io have no program. services_alloc and
+the no_alloc and no_heap parts of services_bounded and services_arena
+are static capability checks. C0 performs none, and the
+[generator](../../../generate/README.md) checks them only for the
+next-dialect programs it translates, which these are not. So these
+programs show only that `fill_into` and `collect_in` stay in the
+caller's region.

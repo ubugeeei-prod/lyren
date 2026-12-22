@@ -1,0 +1,220 @@
+// Differential check of collect, the sum sink and fill_into against a
+// direct scan that uses no traversal. A trial is a span [low, high), a
+// divisor that its filter keeps multiples of and a transform: 0 squares,
+// 1 triples and 2 adds five. Every trial runs every consumer, every
+// capacity from 0 to 5 and counts the pulls each one makes.
+
+let trial := new (u32, u32, u32, u32)
+
+let change_of :=
+  | (kind : u32) : word_map -> match kind with
+    | 0 -> squared
+    | 1 -> scaled 3
+    | _ -> increased_by 5
+
+let traversal_of :=
+  | (t : trial) (tally : bytes) : traversal -> (
+    let trial (low, high, divisor, kind) := t;
+    let kept := filter (multiple_of divisor) (span low high);
+    counting tally (map (change_of kind) kept)
+  )
+
+// The oracle: plain arithmetic on the trial's words.
+let oracle_value :=
+  | (kind word : u32) : u32 -> match kind with
+    | 0 -> word * word
+    | 1 -> word * 3
+    | _ -> word + 5
+
+let oracle_keeps :=
+  | (t : trial) (word : u32) : bool -> (
+    let trial (_, _, divisor, _) := t;
+    (word % divisor) == 0
+  )
+
+let oracle_count_from :=
+  | (t : trial) (word : u32) : u32 -> (
+    let trial (_, high, _, _) := t;
+    match word < high with
+      | false -> 0
+      | true  -> match oracle_keeps t word with
+        | true  -> 1 + (oracle_count_from t (word + 1))
+        | false -> oracle_count_from t (word + 1)
+  )
+
+let oracle_count :=
+  | (t : trial) : u32 -> (
+    let trial (low, _, _, _) := t;
+    oracle_count_from t low
+  )
+
+// The word that index more kept words follow, from word on.
+let oracle_word :=
+  | (t : trial) (word index : u32) : u32 -> match oracle_keeps t word with
+    | false -> oracle_word t (word + 1) index
+    | true  -> match index with
+      | 0 -> word
+      | _ -> oracle_word t (word + 1) (index - 1)
+
+let oracle_item :=
+  | (t : trial) (index : u32) : u32 -> (
+    let trial (low, _, _, kind) := t;
+    oracle_value kind (oracle_word t low index)
+  )
+
+let oracle_sum_from :=
+  | (t : trial) (index : u32) : u32 -> match index < (oracle_count t) with
+    | false -> 0
+    | true  -> (oracle_item t index) + (oracle_sum_from t (index + 1))
+
+// Pulls that see every word of the span and then its end.
+let oracle_all_pulls :=
+  | (t : trial) : u32 -> (
+    let trial (low, high, _, _) := t;
+    match low < high with
+      | true  -> (high - low) + 1
+      | false -> 1
+  )
+
+// Pulls a fill of capacity slots makes: none for no slots, up to the last
+// word it stores when it fills, and all of them when the span ends first.
+let oracle_fill_pulls :=
+  | (t : trial) (capacity : u32) : u32 -> (
+    let trial (low, _, _, _) := t;
+    match capacity with
+      | 0 -> 0
+      | _ -> match capacity < ((oracle_count t) + 1) with
+        | true  -> ((oracle_word t low (capacity - 1)) - low) + 1
+        | false -> oracle_all_pulls t
+  )
+
+let differs :=
+  | (actual expected : u32) : u32 -> match actual == expected with
+    | true  -> 0
+    | false -> 1
+
+// Disagreements between items from index on and the oracle's items from
+// first on.
+let words_differ :=
+  | (t : trial) (items : words) (index first : u32)
+    : u32 -> match index < (word_count items) with
+    | false -> 0
+    | true  -> (
+      let wrong := differs (word_at items index) (oracle_item t (first + index));
+      wrong + (words_differ t items (index + 1) first)
+    )
+
+let gathered_differs :=
+  | (t : trial) (result : gathered) (first : u32) : u32 -> match result with
+    | collected items   -> (
+      let length_wrong := differs (word_count items) ((oracle_count t) - first);
+      length_wrong + (words_differ t items 0 first)
+    )
+    | collect_failed _  -> 1
+
+let collect_differs :=
+  | (t : trial) : u32 -> (
+    let tally := new_tally 0;
+    let result := collect (traversal_of t tally);
+    (gathered_differs t result 0) + (differs (pulls tally) (oracle_all_pulls t))
+  )
+
+let sum_differs :=
+  | (t : trial) : u32 -> (
+    let tally := new_tally 0;
+    match collect_as sum_sink (traversal_of t tally) with
+      | sunk total      -> differs total (oracle_sum_from t 0)
+      | sink_failed _   -> 1
+  )
+
+// A fill stores the oracle's first items, stops after the oracle's pulls
+// and leaves a residual whose collection holds the rest, so both together
+// pull exactly as often as one collection.
+let filled_differs :=
+  | (t : trial) (tally : bytes) (capacity count : u32) (residual : traversal) : u32 -> (
+    let before := pulls tally;
+    let count_wrong := differs count capacity;
+    let pulls_wrong := differs before (oracle_fill_pulls t capacity);
+    let rest_wrong := gathered_differs t (collect residual) count;
+    let total_wrong := differs (pulls tally) (oracle_all_pulls t);
+    ((count_wrong + pulls_wrong) + rest_wrong) + total_wrong
+  )
+
+let fill_differs :=
+  | (t : trial) (capacity : u32) : u32 -> (
+    let tally := new_tally 0;
+    let slots := alloc (capacity * 4);
+    match fill_into slots (traversal_of t tally) with
+      | filled (count, residual) -> (
+        let stored_wrong := words_differ t (words (slots, count)) 0 0;
+        stored_wrong + (filled_differs t tally capacity count residual)
+      )
+      | drained count            -> (
+        let short_wrong := match capacity < ((oracle_count t) + 1) with
+          | true  -> 1
+          | false -> 0;
+        let count_wrong := differs count (oracle_count t);
+        let stored_wrong := words_differ t (words (slots, count)) 0 0;
+        let pulls_wrong := differs (pulls tally) (oracle_all_pulls t);
+        ((short_wrong + count_wrong) + stored_wrong) + pulls_wrong
+      )
+      | fill_failed (_, _)       -> 1
+  )
+
+let capacities_from :=
+  | (t : trial) (capacity : u32) : u32 -> match capacity < 6 with
+    | false -> 0
+    | true  -> (fill_differs t capacity) + (capacities_from t (capacity + 1))
+
+// Add one trial and its disagreements to the two words of totals.
+let run_trial :=
+  | (totals : bytes) (t : trial) : u32 -> (
+    let found := ((collect_differs t) + (sum_differs t)) + (capacities_from t 0);
+    let _ := write_word totals 0 ((read_word totals 0) + 1);
+    write_word totals 1 ((read_word totals 1) + found)
+  )
+
+let highs_from :=
+  | (totals : bytes) (low high divisor kind : u32) : u32 -> match high < 12 with
+    | false -> 0
+    | true  -> (
+      let _ := run_trial totals (trial (low, high, divisor, kind));
+      highs_from totals low (high + 1) divisor kind
+    )
+
+let lows_from :=
+  | (totals : bytes) (low divisor kind : u32) : u32 -> match low < 8 with
+    | false -> 0
+    | true  -> (
+      let _ := highs_from totals low 0 divisor kind;
+      lows_from totals (low + 1) divisor kind
+    )
+
+let divisors_from :=
+  | (totals : bytes) (divisor kind : u32) : u32 -> match divisor < 4 with
+    | false -> 0
+    | true  -> (
+      let _ := lows_from totals 0 divisor kind;
+      divisors_from totals (divisor + 1) kind
+    )
+
+let kinds_from :=
+  | (totals : bytes) (kind : u32) : u32 -> match kind < 3 with
+    | false -> 0
+    | true  -> (
+      let _ := divisors_from totals 1 kind;
+      kinds_from totals (kind + 1)
+    )
+
+// "864 trials, 0 disagreements": spans [0..7, 0..11), divisors 1 to 3 and
+// the three transforms, each run through eight consumers.
+let main :=
+  | (_ : u32) -> (
+    let totals := alloc 8;
+    let _ := kinds_from totals 0;
+    let _ := print_decimal (read_word totals 0);
+    let _ := print (bytes " trials, ");
+    let _ := print_decimal (read_word totals 1);
+    let _ := print (bytes " disagreements");
+    end_line 0
+  )
