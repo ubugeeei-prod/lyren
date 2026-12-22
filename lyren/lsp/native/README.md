@@ -4,13 +4,13 @@
 framed replies directly to standard output. Diagnostics about the transport
 go to standard error. Start it by absolute path with no arguments for
 ordinary checks. Use a trusted, private workspace tool directory. A
-session needs only the fixed sibling executables below, and the four
+session needs only the fixed sibling executables below, and the five
 next-dialect filters only after a client chooses that dialect.
 
 ## Stage the tools
 
 The [native workspace builder](../../../.x/workspace.lr) stages the host
-and its eleven filters. Each row goes through C0 and the native file filter
+and its twelve filters. Each row goes through C0 and the native file filter
 lowerer. All paths in this table are relative to `lyren/`. Both editor
 filters start with `lsp/common.lr` and `lsp/response.lr`. For the router
 only, insert `compiler/dependent/dialect.lr` between those files. The
@@ -25,7 +25,8 @@ of its README. That unit leaves no room for the process imports, so the
 | `lsp_server` | router prefix, `lsp/json.lr`, `lsp/docs.lr`, `lsp/tool_reply.lr`, `lsp/hints.lr`, `lsp/next.lr`, `lsp/server.lr` |
 | `lsp_render` | shared prefix, [checker sources][checker], `lsp/render.lr` |
 | `lsp_parse` | `syntax/arena.lr`, `syntax/lexer.lr`, `syntax/expressions.lr`, `syntax/groups.lr`, `syntax/clauses.lr`, `elaborate/parse.lr` |
-| `lsp_syntax` | `syntax/arena.lr`, `elaborate/tree.lr`, `lsp/syntax.lr`, `lsp/verdicts.lr`, `lsp/outline.lr`, `lsp/fixes.lr`, `syntax/text.lr`, `syntax/numerals.lr`, `lsp/literals.lr` |
+| `lsp_syntax` | `syntax/arena.lr`, `elaborate/tree.lr`, `lsp/query.lr`, `lsp/syntax.lr`, `lsp/verdicts.lr`, `lsp/outline.lr`, `lsp/fixes.lr` |
+| `lsp_hover` | `syntax/arena.lr`, `elaborate/tree.lr`, `lsp/query.lr`, `syntax/text.lr`, `syntax/numerals.lr`, `lsp/literals.lr` |
 | `lsp_check` | `syntax/arena.lr`, `elaborate/tree.lr`, then `arena`, `words`, `types`, `scope`, `ownership`, `effects`, `expressions`, `guards`, `declarations`, `print`, `report`, `records` and `main` from `elaborate/` |
 | `fmt_next` | the [syntax sources](../../syntax/) except `syntax/observe.lr`, `fmt/next.lr` |
 | `check` | [C0 sources](../../bootstrap/c0/core/), `compiler/check_entry.lr` |
@@ -186,10 +187,10 @@ edit discards the whole batch.
 The [record store](../../build/native/records.lr) holds packets in an anonymous
 file. The dense index retains three offsets per open document: its URI, its
 snapshot and, for a next-dialect snapshot that parsed, the tree image that
-`lsp_parse` wrote for its diagnostics. Outline, selection, quick fix and
-hover requests send that image to `lsp_syntax` instead of parsing the same
-snapshot again, and only a snapshot without one, as after a parse limit,
-parses per request. A new snapshot drops the image of the old one. Lookup
+`lsp_parse` wrote for its diagnostics. Outline, selection and quick fix
+requests send that image to `lsp_syntax`, and hover requests to
+`lsp_hover`, instead of parsing the same snapshot again, and only a
+snapshot without one, as after a parse limit, parses per request. A new snapshot drops the image of the old one. Lookup
 compares URI bytes linearly. Closing swaps in the last entry. At a request
 boundary the host copies only live records, images included, when
 discarded data reaches the live size plus 1 MiB. The index holds 32,768

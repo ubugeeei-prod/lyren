@@ -3,111 +3,11 @@
 // around positions. Append this file after syntax.lr. The host sends
 // request S, R or P, a packet with the JSON-encoded request ID and, for P,
 // the byte offset of each position after a tab, then the image when the
-// parse succeeded. The reply streams out whole: the envelope and the ID
-// first, then the result, which is null without a tree. Request A, quick
-// fixes, takes the same envelope from fixes.lr, which follows this file,
-// and request H, hover with one offset, from literals.lr.
+// parse succeeded. The reply streams out whole, in the envelope of
+// query_reply in query.lr: the ID first, then the result, which is null
+// without a tree. Request A, quick fixes, takes the same envelope from
+// fixes.lr, which follows this file. Hover is lsp_hover's.
 let outline_limit := 4096
-
-// The router sends at most this many positions.
-let selection_limit := 64
-
-let say_text :=
-  | (text : bytes) (i : u32) : u32 -> match i < (size text) with
-    | false -> 0
-    | true  -> (
-      let _ := write (get (text, i));
-      say_text text (i + 1)
-    )
-
-let say_decimal :=
-  | (n : u32) : u32 -> (
-    let _ := match n < 10 with
-      | true  -> 0
-      | false -> say_decimal (n / 10);
-    write (48 + (n % 10))
-  )
-
-// The ID passes straight through up to the first tab, so its length
-// needs no storage. JSON escapes every tab inside the ID. Return the bytes
-// of the packet left after the tab. The host always sends the whole
-// packet, and a short one is a broken request.
-let copy_id :=
-  | (n : u32) : u32 -> match n with
-    | 0 -> 0
-    | _ -> (
-      let c := read 0;
-      match true with
-        | _ when c == 9   -> n - 1
-        | _ when c < 256  -> (
-          let _ := write c;
-          copy_id (n - 1)
-        )
-        | _ -> write 256
-    )
-
-// Read the decimal offsets after the ID, each ended by a tab or the end of
-// the packet. Return how many were stored.
-let read_offsets :=
-  | (offsets : bytes) (left count value : u32) (digits : bool) : u32 -> (
-    let c := match left with
-      | 0 -> 9
-      | _ -> read 0;
-    let ended := match c == 9 with
-      | true  -> digits
-      | false -> false;
-    let stored := match ended with
-      | true  -> match count < selection_limit with
-        | true  -> (
-          let _ := store_word offsets (count * 4) value;
-          count + 1
-        )
-        | false -> count
-      | false -> count;
-    match true with
-      | _ when left == 0         -> stored
-      | _ when c == 9            -> read_offsets offsets (left - 1) stored 0 false
-      | _ when (c - 48) < 10     ->
-        read_offsets offsets (left - 1) count ((value * 10) + (c - 48)) true
-      | _                        -> write 256
-  )
-
-// The cursor holds a source offset with its line and UTF-16 column. A
-// symbol needs the start of its declaration and of its name, then their
-// ends, in that order, so for declarations in source order the cursor
-// only moves forward.
-let position_of :=
-  | (b cursor : bytes) (offset : u32) : (u32, u32) -> (
-    let target := match (source_length b) < offset with
-      | true  -> source_length b
-      | false -> offset;
-    let from := load_word cursor 0;
-    let (reached, line, column) := match target < from with
-      | true  -> advance b 0 target 0 0
-      | false -> advance b from target (load_word cursor 4) (load_word cursor 8);
-    let _ := store_word cursor 0 reached;
-    let _ := store_word cursor 4 line;
-    let _ := store_word cursor 8 column;
-    (line, column)
-  )
-
-let say_point :=
-  | (line column : u32) : u32 -> (
-    let _ := say_text "{\"line\":" 0;
-    let _ := say_decimal line;
-    let _ := say_text ",\"character\":" 0;
-    let _ := say_decimal column;
-    write 125
-  )
-
-let say_range :=
-  | (start_line start_column end_line end_column : u32) : u32 -> (
-    let _ := say_text "{\"start\":" 0;
-    let _ := say_point start_line start_column;
-    let _ := say_text ",\"end\":" 0;
-    let _ := say_point end_line end_column;
-    write 125
-  )
 
 // Only a unit has declarations. Junk between them is no symbol.
 let first_declaration :=
@@ -433,22 +333,16 @@ let selection_reply :=
       write 93
     )
 
-let outline_reply :=
-  | (b : bytes) (request : u32) : u32 -> (
-    let n := read_image_word 0;
-    let _ := say_text "{\"jsonrpc\":\"2.0\",\"id\":" 0;
-    let left := copy_id n;
-    let _ := say_text ",\"result\":" 0;
-    let _ := match request with
-      | 65 -> fix_reply b left
-      | _  -> (
-        let offsets := alloc (selection_limit * 4);
-        let count := read_offsets offsets left 0 0 false;
-        let root := load_tree b;
-        match request with
-          | 72 -> literal_hover b offsets root count
-          | 80 -> selection_reply b offsets root count
-          | _  -> outline_items b root request
-      );
-    write 125
-  )
+// The result of request A, P, S or R after the ID that query_reply wrote,
+// with left bytes of the packet still to read.
+let query_result :=
+  | (b : bytes) (request left : u32) : u32 -> match request with
+    | 65 -> fix_reply b left
+    | _  -> (
+      let offsets := alloc (selection_limit * 4);
+      let count := read_offsets offsets left 0 0 false;
+      let root := load_tree b;
+      match request with
+        | 80 -> selection_reply b offsets root count
+        | _  -> outline_items b root request
+    )

@@ -265,14 +265,17 @@ They share UTF-16 coordinates, hover ranges and snapshot framing.
   and the rows of dependent hover. The [CLI filter][checker] links the same
   checker with the specializer and has its own request protocol.
 
-Next-dialect sources need three more filters. `lsp_parse` is the
+Next-dialect sources need four more filters. `lsp_parse` is the
 [parse filter](../elaborate/parse.lr) after the five parser sources of
 the [syntax library](../syntax/). `lsp_syntax` joins
-`../syntax/arena.lr`, `../elaborate/tree.lr`, [syntax.lr](syntax.lr),
-[verdicts.lr](verdicts.lr), [outline.lr](outline.lr),
-[fixes.lr](fixes.lr), `../syntax/text.lr`, `../syntax/numerals.lr` and
-[literals.lr](literals.lr), so it loads the tree image that `lsp_parse`
-writes and never parses. `lsp_check` is the
+`../syntax/arena.lr`, `../elaborate/tree.lr`, [query.lr](query.lr),
+[syntax.lr](syntax.lr), [verdicts.lr](verdicts.lr),
+[outline.lr](outline.lr) and [fixes.lr](fixes.lr), so it loads the tree
+image that `lsp_parse` writes and never parses. `lsp_hover` joins the
+same first three files, `../syntax/text.lr`, `../syntax/numerals.lr` and
+[literals.lr](literals.lr). query.lr holds what both share: the reply
+envelope, UTF-16 positions and the search for the node at an offset.
+Each filter defines the result of its own requests. `lsp_check` is the
 [checker filter](../elaborate/README.md) in the order of its README.
 
 [checker]: ../compiler/dependent/README.md#checker-source-order
@@ -315,11 +318,12 @@ for quick fixes or H for hover, then the JSON-encoded request ID. For P
 the byte offset of each position follows the ID, and for H that of the
 cursor, each after a tab. For A the offsets of both ends of the range
 and the JSON-encoded URI follow, each after a tab.
-The host sends `lsp_syntax` that byte,
-the rest as a packet and the tree image if the parse succeeded, and its
-output is the whole reply. The image is the one that the snapshot's
-diagnostics kept, so a query parses only a snapshot without one, as
-[the native host](native/README.md#resource-and-failure-behavior) describes. The four next-dialect filters lie beside
+The host sends `lsp_hover` for H and `lsp_syntax` for the others that
+byte, the rest as a packet and the tree image if the parse succeeded,
+and its output is the whole reply. The image is the one that the
+snapshot's diagnostics kept, so a query parses only a snapshot without
+one, as [the native host](native/README.md#resource-and-failure-behavior)
+describes. The five next-dialect filters lie beside
 `lsp_server`, and only the child that runs one builds its path, so the
 long-lived host allocates no path per request.
 Operation 9 drops the snapshot.
