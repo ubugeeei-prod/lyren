@@ -403,19 +403,37 @@ binary128, past the precision. Each of those must leave the output
 empty, and binary128 `0.1` after them must still read
 `3ffb999999999999999999999999999a`. A copy of numerals.lr that rounded
 ties away from zero failed `bits_tie` with `3f800001`, and one that
-wrote two hex digits before refusing `1e-380` failed `precision`.
+wrote two hex digits before refusing `1e-380` failed `precision`. Each
+case also names its flags: the tie to infinity overflows inexactly and
+binary128 `0.1` is inexact.
 
-Two oracles of the program's own then compute binary32 bits with u32
-arithmetic, apart from numerals.lr. 2^-k for k from 1 to 151, spelled
-`0.` and 5^k padded to k digits, is exact down to the smallest subnormal
-2^-149, ties to the even zero at 2^-150 and rounds to zero at 2^-151.
-1,000 integers from the ZX81 generator are any u32, one in [2^24, 2^25),
-where every odd one is a tie, or one below 2^24, which is exact; the
-oracle rounds each to 24 significant bits, ties to even. All 1,174
+Nine more read the flags of binary32 values near the subnormal range.
+`numeric_tiny` of [numeric.jsonl](../../../lyren/.x/tests/numeric.jsonl),
+2^-149 written exactly, raises no flag, while `1e-45`, which rounds to
+it, underflows inexactly and `1e39` overflows. 2^-126 and the largest
+subnormal are exact. The rest test tininess after rounding, and their
+decimals are spelled from m and k as m·5^k followed by `E-k`, so no long
+literal can carry a typo. 2^-126 - 2^-152 and the tie 2^-126 - 2^-151
+round to 2^-126 even with an unbounded exponent and are only inexact,
+2^-126 - 3·2^-152 reaches 2^-126 only through the subnormal step, twice
+as wide, and underflows, and 2^-126 - 5·2^-152 rounds down and
+underflows. Copies of numerals.lr that tested tininess before rounding,
+never called a normal result tiny, raised underflow for an exact
+subnormal or counted the three-quarter tie as tiny failed
+`rounds_normal`, `tiny_normal`, `numeric_tiny` and `tie_normal`.
+
+Two oracles of the program's own then compute binary32 bits and flags
+with u32 arithmetic, apart from numerals.lr. 2^-k for k from 1 to 151,
+spelled `0.` and 5^k padded to k digits, is exact down to the smallest
+subnormal 2^-149, ties to the even zero at 2^-150 and rounds to zero at
+2^-151, both underflowing. 1,000 integers from the ZX81 generator are
+any u32, one in [2^24, 2^25), where every odd one is a tie, or one below
+2^24, which is exact; the oracle rounds each to 24 significant bits, ties
+to even, and calls it inexact when a bit below them is set. All 1,183
 conversions run in one set of `numeral_work` integers. A copy whose byte
 spans lost their two spare bytes failed `bits_half` with `1fff`. The
 runner checks
-`bits: 11 literal vectors and 12 cases, binary16 to binary128, 151 powers of one half, 1000 integers`.
+`bits: 11 literal vectors and 21 cases, binary16 to binary128, 151 powers of one half, 1000 integers and their flags`.
 
 [agree.lr](agree.lr) holds the lexer and numerals.lr to one numeral
 grammar, since each reads it on its own: the lexer ends a number token,

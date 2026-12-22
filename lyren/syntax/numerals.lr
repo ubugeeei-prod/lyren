@@ -3,7 +3,12 @@
 // with at most one point and an optional exponent after e or E. It is
 // converted once to binary16, binary32, binary64 or binary128, rounding to
 // nearest with ties to even, keeping subnormals and the sign of zero, and
-// rounding past the largest finite value to infinity.
+// rounding past the largest finite value to infinity. The conversion also
+// reports the flags of lyren/.x/spec/15-numeric.md: inexact when the value
+// is not exactly representable, overflow when it rounds to infinity, and
+// underflow when it is inexact and tiny after rounding, below the smallest
+// normal value once rounded to the format's precision with an unbounded
+// exponent. An exact subnormal raises no flag.
 //
 // The arithmetic works on unsigned integers of numeral_bytes bytes, least
 // significant byte first. A numeral that needs more precision than that,
@@ -16,6 +21,13 @@
 // values it sees, and never reads or writes a byte above it, so 0.1 costs
 // a few bytes per step instead of all of numeral_bytes.
 let numeral_bytes := 160
+
+// The flags, one bit each, so a conversion reports their sum.
+let numeral_inexact := 1
+
+let numeral_underflow := 2
+
+let numeral_overflow := 4
 
 let numeral_pow2 :=
   | (k : u32) : u32 -> match k with
@@ -292,15 +304,16 @@ let numeral_field :=
       numeral_field x (value / 2) (from + 1) (count - 1)
     )
 
-// Encode a sign, a biased exponent and a fraction below 2^(p - 1).
+// Encode a sign, a biased exponent and a fraction below 2^(p - 1), and
+// pass on the flags of the conversion.
 let numeral_encode :=
-  | (out q : bytes) (sign : bool) (biased w p width : u32) : bool -> (
+  | (out q : bytes) (sign : bool) (biased w p width flags : u32) : (bool, u32) -> (
     let _ := numeral_field q biased (p - 1) w;
     let _ := match sign with
       | true  -> numeral_flip q (width - 1) true
       | false -> 0;
     let _ := numeral_hex out q (width / 4);
-    true
+    (true, flags)
   )
 
 // Round q, the quotient with remainder r over d, to nearest with ties to
@@ -327,7 +340,8 @@ let numeral_room :=
 // significand bits, where n and d fit spans of tn and td bytes. o offsets
 // every binary exponent so it stays unsigned.
 let numeral_finish :=
-  | (out n d t r dd q : bytes) (sign : bool) (tn td w p width : u32) : bool -> (
+  | (out n d t r dd q : bytes) (sign : bool) (tn td w p width : u32)
+    : (bool, u32) -> (
     let o := 65536;
     let ln := numeral_length n tn;
     let ld := numeral_length d td;
@@ -366,29 +380,34 @@ let numeral_finish :=
     let span := match (ln + shift_n) < high with
       | true  -> numeral_room high
       | false -> numeral_room (ln + shift_n);
+    let small := e2 < emin;
     match true with
       | _ when emax < e2 -> numeral_infinite out q sign w p width
       | _ when fits -> (
         let _ := numeral_shift r n shift_n span;
         let _ := numeral_shift dd d shift_d span;
-        numeral_place out r dd t q sign ec emin emax w p width span
+        numeral_place out r dd t q sign small ec emin emax w p width span
       )
-      | _ -> false
+      | _ -> (false, 0)
   )
 
 // Infinity with its sign, encoded in x, whose first 16 bytes it clears.
+// Only a finite value rounds to it here, so it overflows inexactly.
 let numeral_infinite :=
-  | (out x : bytes) (sign : bool) (w p width : u32) : bool -> (
+  | (out x : bytes) (sign : bool) (w p width : u32) : (bool, u32) -> (
     let _ := numeral_clear x 0 16;
-    numeral_encode out x sign ((numeral_pow2 w) - 1) w p width
+    let flags := numeral_overflow + numeral_inexact;
+    numeral_encode out x sign ((numeral_pow2 w) - 1) w p width flags
   )
 
 // Divide, round, and encode a normal, subnormal or infinite result. q
-// starts at zero.
+// starts at zero. small says the value lies below the smallest normal one;
+// ec is then the exponent of that normal value, so q counts subnormal steps.
 let numeral_place :=
-  | (out r d t q : bytes) (sign : bool) (ec emin emax w p width span : u32)
-    : bool -> (
+  | (out r d t q : bytes) (sign small : bool) (ec emin emax w p width span : u32)
+    : (bool, u32) -> (
     let _ := numeral_divide r d t q (p + 1) span;
+    let exact := (numeral_length r span) == 0;
     let _ := numeral_round r d t q span;
     let carried := (numeral_length q span) == (p + 1);
     let _ := match carried with
@@ -407,18 +426,41 @@ let numeral_place :=
     let biased := match normal with
       | true  -> (exponent - emin) + 1
       | false -> 0;
+    let tiny := match small with
+      | false -> false
+      | true  -> match normal with
+        | false -> true
+        | true  -> numeral_short r d t span;
+    let flags := match true with
+      | _ when exact -> 0
+      | _ when tiny  -> numeral_underflow + numeral_inexact
+      | _ -> numeral_inexact;
     match emax < exponent with
       | true  -> numeral_infinite out q sign w p width
-      | false -> numeral_encode out q sign biased w p width
+      | false -> numeral_encode out q sign biased w p width flags
+  )
+
+// A small value that rounds up from the largest subnormal to the smallest
+// normal one: q was all ones and r / d at least a half. Rounded to p bits
+// with an unbounded exponent, whose steps are half as wide, it stays below
+// that normal value, so it is still tiny, when r / d is below three
+// quarters, that is when 2 (2r - d) < d. r is free after rounding.
+let numeral_short :=
+  | (r d t : bytes) (top : u32) : bool -> (
+    let _ := numeral_shift t r 1 top;
+    let _ := numeral_subtract t d 0 0 top;
+    let _ := numeral_shift r t 1 top;
+    (numeral_compare r d top) == 0
   )
 
 // Write the bits of the numeral from start to end in the format of width,
 // 16, 32, 64 or 128, as hex into out, working in the integers of work.
-// Return false for a numeral that is malformed or needs more precision
-// than numeral_bytes allow.
+// Return whether it has bits, with the sum of its flags, or false for a
+// numeral that is malformed or needs more precision than numeral_bytes
+// allow.
 let numeral_bits :=
   | (b out : bytes) (work : (bytes, bytes, bytes, bytes, bytes, bytes))
-    (start end width : u32) : bool -> (
+    (start end width : u32) : (bool, u32) -> (
     let (n, d, t, r, dd, q) := work;
     let _ := store_word out 0 8;
     let _ := store_word out 4 0;
@@ -439,19 +481,19 @@ let numeral_bits :=
       | true  -> fraction + power
       | false -> fraction;
     match true with
-      | _ when w == 0 -> false
-      | _ when digits == 0 -> false
-      | _ when last < end -> false
-      | _ when 380 < (digits + up) -> false
-      | _ when 380 < down -> false
+      | _ when w == 0 -> (false, 0)
+      | _ when digits == 0 -> (false, 0)
+      | _ when last < end -> (false, 0)
+      | _ when 380 < (digits + up) -> (false, 0)
+      | _ when 380 < down -> (false, 0)
       | _ -> numeral_scaled out n d t r dd q sign digits up down w p width
   )
 
 // Scale n, which has digits digits, by 10^up over 10^down and finish, or
-// write a zero.
+// write an exact zero.
 let numeral_scaled :=
   | (out n d t r dd q : bytes) (sign : bool) (digits up down w p width : u32)
-    : bool -> (
+    : (bool, u32) -> (
     let _ := put (d, 0, 1);
     let tn := match down < up with
       | true  -> numeral_span ((digits + up) - down)
@@ -463,6 +505,6 @@ let numeral_scaled :=
       | true  -> numeral_power n (up - down) tn
       | false -> numeral_power d (down - up) td;
     match numeral_length n tn with
-      | 0 -> numeral_encode out n sign 0 w p width
+      | 0 -> numeral_encode out n sign 0 w p width 0
       | _ -> numeral_finish out n d t r dd q sign tn td w p width
   )

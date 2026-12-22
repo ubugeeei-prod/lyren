@@ -475,7 +475,17 @@ minus, digits with at most one point and an optional exponent after `e`
 or `E` with an optional sign. It writes the IEEE bits of binary16,
 binary32, binary64 or binary128, as `width` names, into `out` as
 lowercase hex after its eight-byte header, most significant digit first,
-and returns true. The [literal vectors](../.x/tests/bits.jsonl) of the
+and returns true with the
+[flags](../.x/spec/15-numeric.md#floating-semantics) of the conversion,
+the sum of `numeral_inexact`, `numeral_underflow` and `numeral_overflow`.
+A value that is not exactly representable is inexact, one that rounds to
+infinity overflows, and an inexact value underflows when it is tiny after
+rounding: rounded to the format's precision with an unbounded exponent,
+it stays below the smallest normal value. So the exact smallest binary32
+subnormal of `numeric_tiny` in [numeric.jsonl](../.x/tests/numeric.jsonl)
+raises no flag, while 2^-126 - 3·2^-152, which the wider subnormal step
+rounds up to 2^-126, still underflows, and 2^-126 - 2^-152 does not. The
+[literal vectors](../.x/tests/bits.jsonl) of the
 [profile](../.x/spec/01-profile.md#replay) fix the rounding:
 
 - One rounding to nearest, ties to even, from the exact value, so
