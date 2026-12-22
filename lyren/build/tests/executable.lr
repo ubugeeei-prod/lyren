@@ -255,6 +255,51 @@ let arena_peaks :=
     arena_peak root driver "lyren/.x/tests/cost/callback.lr" 8
   )
 
+// The cost query is the C0 core followed by lyren/compiler/cost.lr, the
+// unit that //compiler:cost builds. It reads one source on stdin.
+let cost_query :=
+  | (root driver : u32) : u32 -> (
+    let compiler := system_call ("cat\t", core_inputs 0);
+    let tool := file (literal "lyren/compiler/cost.lr");
+    release_unit root driver (cat (compiler, lf 0, tool))
+  )
+
+// Require one row of the query's output, everything after the offset.
+let cost_row :=
+  | (root query : u32) (fixture row : bytes) -> (
+    let input := under (root, "stdin");
+    let _ := save (input, file (literal fixture));
+    let rows := must_run (query, input, root);
+    match contains_field (buffer rows) row 0 0 with
+      | true  -> 0
+      | false -> (
+        let _ := log rows;
+        fail "Missing cost row.\n"
+      )
+  )
+
+// computation_row and computation_count, then static bounds for the
+// measured cost rows and for the cases beside them.
+let cost_queries :=
+  | (root driver : u32) -> (
+    let query := cost_query root driver;
+    let effects := "lyren/.x/tests/computation/rows.lr";
+    let _ := cost_row root query effects "\tanswer\t{write}\t0\t0\n";
+    let _ := cost_row root query effects "\tpair_cells\t{alloc}\t2\t2\n";
+    let retained := "lyren/.x/tests/cost/retained.lr";
+    let _ := cost_row root query retained "\tscenario\t{alloc}\t2\t80\n";
+    let moved := "lyren/.x/tests/cost/moved.lr";
+    let _ := cost_row root query moved "\tscenario\t{alloc}\t2\t80\n";
+    let callback := "lyren/.x/tests/cost/callback.lr";
+    let _ := cost_row root query callback "\tscenario\t{alloc}\t8\tunknown\n";
+    let bounds := "lyren/.x/tests/cost/bounds.lr";
+    let _ := cost_row root query bounds "\tchoice\t{alloc}\t2\t7\n";
+    let _ := cost_row root query bounds "\tpicked\t{alloc}\t1\tunknown\n";
+    let _ := cost_row root query bounds "\tfilled\t{alloc}\tunknown\tunknown\n";
+    let _ := cost_row root query bounds "\tnested\t{alloc}\tunknown\tunknown\n";
+    cost_row root query bounds "\tcountdown\t{}\t0\t0\n"
+  )
+
 let main :=
   | (_ : u32) -> (
     let _ := initialize_driver 0;
@@ -280,5 +325,6 @@ let main :=
     let _ := shift_failure root driver;
     let _ := strict_prefix root driver;
     let _ := arena_peaks root driver;
+    let _ := cost_queries root driver;
     out (literal "Checked executable builds passed.\n")
   )

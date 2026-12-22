@@ -17,6 +17,7 @@ to ELF, use `lr build //compiler:example --profile release`.
 | `//compiler:lib` | [Compile exports](library_entry.lr) to entry indices and B0 |
 | `//compiler:dependent` | [Check dependent terms and universe levels](dependent/) |
 | `//compiler:types` | [Report checked occurrences](types.lr) in a source fragment |
+| `//compiler:cost` | [Report effects and arena bounds](#effects-and-arena-cost) of each function |
 | `//compiler:fold` | [Fold constant expressions](opt/fold.lr) in B0 |
 | `//compiler:lower` | [Lower B0][lower] to static Linux x86-64 ELF |
 | `//compiler:native` | [Compile source][native] to the same ELF format |
@@ -64,6 +65,40 @@ not have rows of their own.
 The [LSP](../lsp/) queries the same unit for the open snapshot and
 converts byte offsets to UTF-16 positions. C0 currently accepts at most
 65,535 bytes of non-NUL ASCII source and resolves only the supplied fragment.
+
+## Effects and arena cost
+
+[cost.lr](cost.lr) also follows C0's analysis, then reads the B0 code
+C0 emitted for each function. It prints nothing unless the whole
+fragment checks. Each LF-terminated row has five tab-separated fields in
+declaration order: the byte offset of the declared name, the name, the
+effects of one call, and upper bounds on its allocation requests and on
+the arena bytes they reserve. A clause name gets one row per overload.
+
+```text
+382	child	{alloc}	1	48
+429	scenario	{alloc}	2	80
+548	main	{alloc, read, write}	3	unknown
+```
+
+The effects list alloc, read and write in that order, each at most once
+however often a call requests it. Requests and bytes include callees.
+Sequential code adds them, and a choice takes the larger count and the
+larger size separately. C0 never frees the arena during a run, so the
+bytes are also the most a call can add to the arena's peak. Its frames
+are not counted.
+
+A bound is unknown when an allocation size is not a constant right
+before the allocator call, when a function with any allocation also
+loops, or when an allocating call recurses. A size passed as an argument
+is therefore unknown even when every caller supplies a constant.
+Effects do not list traps. At most 512 functions fit.
+
+On Linux x86-64, `lr build //compiler:cost --profile release` at the
+root writes `.work/release/compiler/cost`, which reads one source on
+stdin. On Apple silicon, compile the seven core sources, LF and
+`cost.lr` with the native C0, then lower and link the image with the
+[Darwin backend][darwin].
 
 ## Optional constant folding
 
