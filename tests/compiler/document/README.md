@@ -1,7 +1,7 @@
 # Native document replay
 
 The Linux bootstrap job runs [runner.lr](runner.lr) with the staged workspace
-tools. It reuses a single executable slot across six programs. Each run
+tools. It reuses a single executable slot across seven programs. Each run
 gets a fresh arena. The [library guide](../../../lyren/tooling/document/)
 describes the snapshot API and Unicode limitations.
 
@@ -15,6 +15,7 @@ and model means [model.lr](../../../lyren/tooling/model.lr).
 | --- | --- | --- |
 | Matrix | runtime, compare.lr, matrix.lr | Empty |
 | Ranges | runtime, compare.lr, ranges.lr | Empty |
+| Formatted ranges | runtime, compare.lr, formats.lr | Empty |
 | Direct cases | runtime, checks.lr, cases.lr | Empty |
 | Recorded lines | model, runtime, checks.lr, lines.lr | lines.jsonl |
 | Limits | runtime, checks.lr, limits.lr | One byte per run, `d`, `l` or `s` |
@@ -94,3 +95,18 @@ lines. Invalid UTF-8 and capacity overflow must fail with empty stdout.
 The runner checks all five existing [layout outputs](../tooling/layout/)
 byte for byte and formats two assignments around a broken line.
 The separate S0 layout tests still check the original input/output pairs.
+
+[formats.lr](formats.lr) formats the result of every accepted range edit
+in three more fixtures. Six replacements can complete or break a binding,
+and add a block comment opener or triple quote. A text with either
+protector must come back unchanged. Each output must have as many lines,
+and must format to itself again. Every changed line must be a hole-free
+`let` line. Between the bytes it shares with its input at both ends, both
+versions may hold only spaces, tabs and the same number of `=`. Comments,
+strings, values and broken lines therefore survive byte for byte.
+
+| Fixture | Accepted edits | Formatted |
+| --- | ---: | ---: |
+| `let a=1//x` with CRLF | 468 | 56 |
+| `let b =(`, a lone CR and `c` | 396 | 3 |
+| A quoted `=` and a comment `//d=1` | 816 | 9 |
