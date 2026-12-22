@@ -332,7 +332,9 @@ queries the active SDK with `/usr/bin/xcrun --sdk macosx --show-sdk-path`
 and runs `/usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0`
 with `-syslibroot SDK -lSystem -o main.link main.o`.
 This requires Apple's command line tools and links against libSystem.
-The CLI checks the Mach-O type and architecture before publishing `main`.
+The [tool helper](native/tools/) runs the linker. It checks that `main.o`
+is an arm64 relocatable object and `main.link` an arm64 executable, then
+replaces `main`. A failed check leaves the previous `main` in place.
 It reruns the linker on each build so changes to the active SDK take effect.
 An incompatible Darwin host, missing SDK, compiler error or link failure
 stops the build without substituting bytecode.

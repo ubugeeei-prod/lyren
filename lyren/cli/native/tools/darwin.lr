@@ -92,6 +92,59 @@ let query_realpath :=
       | _ -> invalid (path, "Cannot resolve tool path.")
   )
 
+// Require more than 32 bytes, the arm64 Mach-O magic and CPU type, and
+// the file type kind (1 for an object, 2 for an executable).
+let macho_file :=
+  | (dir : u32, name : u32, kind : u32) : u32 -> (
+    let path := cat (dir, literal "/", name);
+    let fd := host_open (133120, 0, buffer path);
+    let header := alloc 33;
+    let n := match fd < 2147483648 with
+      | false -> 0
+      | true  -> (
+        let count := host_read (fd, 0, 33, header);
+        let _ := host_close fd;
+        count
+      );
+    let arm64 := "\xcf\xfa\xed\xfe\x0c\x00\x00\x01";
+    let valid := match n == 33 with
+      | false -> false
+      | true  -> match equal_chunk (header, 0, arm64, 0, 8) with
+        | false -> false
+        | true  -> (load_word (header, 12)) == kind;
+    match valid with
+      | true  -> 0
+      | false -> invalid (path, "Expected an arm64 Mach-O file of the requested type.")
+  )
+
+// Operation 45 runs the system linker as operation 12 runs a task. Its
+// arguments end with -o NAME.link NAME.o in the working directory. Check
+// the object before linking and the executable afterwards, then replace
+// NAME. A failed link or check leaves any earlier NAME in place.
+let darwin_link :=
+  | (_ : u32) -> (
+    let dir := arg 2;
+    let last := (argc 0) - 1;
+    let output := arg (last - 1);
+    let n := length output;
+    let layout := match arg_is (last - 2, "-o") with
+      | false -> false
+      | true  -> match n < 6 with
+        | true  -> false
+        | false -> is (slice (output, n - 5, n), ".link");
+    let _ := io_ensure (layout, "Invalid Darwin link request.\n");
+    let _ := macho_file (dir, arg last, 1);
+    let _ := command 12;
+    let _ := macho_file (dir, output, 2);
+    let source := cat (dir, literal "/", output);
+    let target := cat (dir, literal "/", slice (output, 0, n - 5));
+    let cmd := append (literal "/bin/mv\x00-f\x00", separate (source, target));
+    let (status, _) := inspect (cmd, false);
+    match status with
+      | 0 -> 0
+      | _ -> invalid (target, "Cannot publish the linked program.")
+  )
+
 // Consume whole NUL-delimited names. A newline in a name invalidates
 // the entire entry, including any valid-looking version on its last line.
 let inventory :=
