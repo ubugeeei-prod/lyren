@@ -36,6 +36,7 @@ skip, so each pull does a bounded amount of work.
 | `take n t` | iter.take: at most n items; a spent budget ends without polling t | lazy |
 | `count_items t` | iter.count, pulling every item | `tallied`, `count_failed` |
 | `fold_left step initial t` | iter.fold with `minus_item` or `append_digit`, left to right | `sunk`, `sink_failed` |
+| `zip right left` | iter.zip in [zip.lr](zip.lr); `next_pair` pulls it | `pair_emitted` with both items, `pair_skipped`, `pair_done`, `pair_unmatched`, `pair_overflowed` |
 | `collect t` | iter.collect into a region that doubles when full | `collected`, `collect_failed` |
 | `collect_in region t` | iter.collect_in the caller's region of size / 4 words | the same, `region_full` when it overflows |
 | `collect_as sink t` | iter.collect_as with `sum_sink` or `product_sink` | `sunk`, `sink_failed` |
@@ -57,9 +58,19 @@ is four bytes, least significant first.
 every pull, stage effect and failure, as 43-operations.md requires.
 `fold_left` applies its step in emission order from the initial value;
 both steps check their arithmetic and fail as `sink_overflow` at the
-item they could not take. The
-[operations programs](../../.x/tests/operations/README.md) check these
-three against their rows.
+item they could not take.
+
+`zip right left` pairs items of `left`, the pipeline input, with items
+of `right`. A pull of the zip first pulls `left`, then `right` once. A
+right skip keeps the left item for the next pull, which pulls only
+`right`, so a pull never does more than one pull of each side. The zip
+stops at the first end: `pair_done` when `left` ends, without polling
+`right`, and `pair_unmatched` with the left item that `right` had no
+partner for. Words need no release, so reporting that item is all that
+releasing it means here. [zip.lr](zip.lr) joins after traversal.lr.
+
+The [operations programs](../../.x/tests/operations/README.md) check
+take, count, fold and zip against their rows.
 
 ## Limits
 
@@ -68,8 +79,9 @@ and a filter or transform is a value of `word_test` or `word_map`: a
 closure becomes data, and the set of stages is fixed here. Neither is a
 dictionary: a user-defined sink, fold step or source needs a new
 constructor. The budget of `take` is shared by every successor, so an
-older state pulled again sees the spent budget. Enumerate, zip and
-chain are not provided.
+older state pulled again sees the spent budget. A zip is not a
+traversal, so it does not compose with the other stages or consumers.
+Enumerate, chain, any and find are not provided.
 
 These are run-time behaviors. None of the static guarantees of the
 contract is checked: nothing stops a program from pulling the same state
