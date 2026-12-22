@@ -150,7 +150,7 @@ line, `sources: 29 cases, 9 layouts, 11 files at a fixed point`.
 ## Tokens
 
 [tokens.lr](tokens.lr) lists the token table, each kind with its byte
-span, for 45 sources written from the
+span, for 49 sources written from the
 [source profile](../../../lyren/.x/spec/03-syntax.md). Malformed UTF-8
 gives one error token per byte: a lone `ff` between two names, as in
 `syntax_invalid` of [syntax.jsonl](../../../lyren/.x/tests/syntax.jsonl),
@@ -185,10 +185,13 @@ line keep `raw` or `raws` a name.
 
 One case puts U+034F, the combining grapheme joiner, between two
 letters. It is a default ignorable, which the profile keeps out of
-identifiers, so it is one error token between two names. The last four
-read a byte order mark: at the start it is trivia, so `let` starts at
-byte 3 and a source of only the mark has just the end token there. After
-a name it is one error token, and its first two bytes alone are two.
+identifiers, so it is one error token between two names. Four read a
+byte order mark: at the start it is trivia, so `let` starts at byte 3
+and a source of only the mark has just the end token there. After a name
+it is one error token, and its first two bytes alone are two. The last
+four read Japanese names: `ユーザー` with its prolonged sound mark, `人々`
+with its iteration mark and か followed by the combining U+3099 are one
+name each, while U+30A0 after ア is punctuation and one error token.
 
 One literal with 8,000 holes in a row stays one token, so the lexer
 leaves each hole before the next, and so does one multiline string of
@@ -196,14 +199,16 @@ leaves each hole before the next, and so does one multiline string of
 that no line closes, the first run starts one error token that ends the
 input, so no line is read twice. `let s := "${"a"}" // kept` must lay
 out to itself: a lexer that split the holes made the layout put spaces
-into the literal. A
-multiline string keeps its indentation when the layout joins it to its
-line, and a clause header that holds one keeps the arrows of its list
+into the literal. A multiline string keeps its indentation when the
+layout joins it to its line, and a clause header that holds one keeps the
+arrows of its list
 unaligned. Two layouts align `| é -> 1` with `| bb -> 2`, once with the
 precomposed U+00E9 and once with e and U+0301 from `syntax_grapheme`:
 both pad the header of `é` by one space, since each `é` is one grapheme.
 Two keep a leading byte order mark as the first bytes of the layout,
-before `let x := 1` and before a comment that starts the source.
+before `let x := 1` and before a comment that starts the source. The
+last pads the header of か and U+3099 like that of `é`, since the
+combining voicing mark joins the grapheme before it.
 
 The edit case follows `syntax_edit`. In `let s := "${f {x}}"` and
 `let g := 2` on the next line, deleting the brace that closes `{x}` leaves
@@ -215,7 +220,7 @@ the same arena gives the tokens of the clean parse again.
 The runner checks the summary line:
 
 ```text
-tokens: 45 cases, 8000 holes and 15000 lines in one literal, 10000 unclosed, 7 layouts, 1 edit
+tokens: 49 cases, 8000 holes and 15000 lines in one literal, 10000 unclosed, 8 layouts, 1 edit
 ```
 
 ## Brackets
