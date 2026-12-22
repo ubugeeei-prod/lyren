@@ -32,6 +32,8 @@ between files.
    discards their results.
 7. [functions.lr](functions.lr) types and emits functions, providers and
    the entry, and provides `generate_unit`.
+8. [regions.lr](regions.lr) tracks which providers a value reaches and
+   opens and closes local providers.
 
 Append [main.lr](main.lr) for the filter, and drop indentation and
 whole-line comments with [bind_input.lr](../build/native/bind_input.lr)
@@ -114,7 +116,8 @@ two slots it prints `r+1`, `r+2`, `r!N`, `r-2`, `r-1`, `heap 0` and
 | `let r := arena 3` | A preallocated counting provider with three slots. |
 | `let main := \| -> body` | The entry, a nullary function. |
 
-An input's type is `u32`, `provider` or a declared sum, applied or not.
+An input's type is `u32`, `provider` or a declared sum, applied or not. A
+function takes at most 14 inputs.
 
 Every constructor has one field or a parenthesized pair of them. A field
 is the type parameter, `u32` or a declared sum, applied or not. A field
@@ -127,7 +130,8 @@ An expression is a `u32` literal, a local, a declared provider, `c e` or
 expression or a sequence of `let x := e;` and `let _ := e;` bindings and
 discarded expressions that ends with an expression. In a sequence,
 `let _ := with alloc r;` and `let _ := with attempt;` hand the rest of
-the sequence to a handler.
+the sequence to a handler, and `let a := arena 3;` opens a local
+provider for the rest.
 
 ## Lowering
 
@@ -172,6 +176,17 @@ value. Status 1 means it failed and already dropped what it held.
   serves, a call reaching its callee's at the call. Under `no_alloc` any
   request main reaches is rejected for effect, under `no_heap` one the
   heap would serve. An unreached function never counts.
+- **Regions.** A local provider closes when its scope ends, on every
+  exit. Each variable has the set of providers its value may reach: the
+  local providers its function opened, its inputs and the provider its
+  caller selected. A slot's handle reaches the provider that granted it
+  and whatever its fields reach, and moving a handle to another provider,
+  as `alloc.in r x` does, changes nothing. A call's result reaches what
+  its callee's summary names, with the arguments and the selected
+  provider in place of the inputs and the caller's provider. A value that
+  reaches a local provider when the provider's scope ends is rejected for
+  region, whatever outlives it, so a longer-lived parent never prolongs a
+  child.
 
 ## Runtime
 
@@ -191,6 +206,11 @@ prints its reason and traps. The final teardown runs no drops, so it
 prints no events. Then the machine prints `heap` with the number of heap
 grants, and `success` or `fail oom`.
 
+A local provider takes the next free number when it opens. When it
+closes, none of the slots it granted may still be live, and a later
+request on it is a fault, so an escape the generator missed would stop
+the program.
+
 ## Verdicts
 
 The first verdict wins and the filter prints it with its source offset,
@@ -199,7 +219,7 @@ never a rejection.
 
 | Verdict | Detail |
 | --- | --- |
-| `rejected` | `scope`, `type`, `ownership` or `effect` |
+| `rejected` | `scope`, `type`, `ownership`, `effect` or `region` |
 | `unsupported` | `tree`, `declaration`, `recursion`, `input`, `field`, `expression`, `instance`, `entry`, `name` or `handler` |
 | `limit` | the number of the exceeded limit below |
 
@@ -217,14 +237,15 @@ never a rejection.
 | 8 | 49,152 bytes of output |
 | 9 | 15 providers |
 | 10 | 4 functions typed within one another |
+| 11 | 16 local providers per function |
 
 B0 code has 255 native frames. A level of depth takes at most six and a
 nested typing about eight, so the depth and nesting limits keep the
 generator clear of a silent native trap. The frame-word and group limits
 keep each generated function within C0's 62 frame words and nesting.
 
-The arena takes 60,480 bytes beside the syntax arena. The trimmed unit
-has 57,455 of C0's 81,919 input bytes and 14,050 of its 21,999 tokens.
+The arena takes 65,664 bytes beside the syntax arena. The trimmed unit
+has 62,103 of C0's 81,919 input bytes and 15,132 of its 21,999 tokens.
 While it still parsed its input it had 81,179 bytes and 19,799 tokens.
 The runtime holds 4,096 slots in 66,112 bytes and walks trees
 recursively for drops and the final check.
@@ -233,7 +254,7 @@ recursively for drops and the final check.
 
 Other handlers, a named binding of a handler, results kept or returned,
 partial application and several clauses, constructors without a
-payload, other instantiations of a type parameter, matches, local
-providers, region and escape checks, `box.init`, pinning, cancellation
-and direct arrays are missing. Recursive functions are unsupported. See
-the [placement replay](../../tests/compiler/placement/README.md).
+payload, other instantiations of a type parameter, matches, explicit
+region annotations, `box.init`, pinning, cancellation and direct arrays
+are missing. Recursive functions are unsupported. See the
+[placement replay](../../tests/compiler/placement/README.md).

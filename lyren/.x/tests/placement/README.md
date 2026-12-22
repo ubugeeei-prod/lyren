@@ -25,13 +25,15 @@ and runs it natively. The printed events must spell the row's expect.
 | provider_once | realized as `alloc.in (pick ()) (sample ())` | `probe!0 r+1 r+2 r+N`, heap 0, success |
 | no_heap | realized as `alloc.in r (sample ())` under `no_heap` | `r+1 r+2 r+N`, heap 0, success |
 | no_alloc | realized as `alloc.in r (sample ())` under `no_alloc` | rejected effect |
+| escape | realized with a child in a local arena | rejected region |
+| rehome | realized with a leaf moved out of a local arena | rejected region |
+| lifetime | realized as `build r` with a provider input | `r+1 r+2 r+N`, heap 0, success |
 
 These rows are pending until the generator or a checker has the feature
 in the second column.
 
 | Rows | Missing |
 | --- | --- |
-| escape, rehome, lifetime | Region inference for handles and providers |
 | direct_array | Arrays and direct initialization of a 1 MiB buffer |
 | reserve, cancel | `box.init`, reservation and cancellation |
 | pin, loan | Pinned payloads and loans of an unfinished destination |

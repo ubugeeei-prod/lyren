@@ -32,6 +32,9 @@ observation those words describe, and runs like an event row.
 | provider_once | one event before any child request | `alloc.in (pick ()) (sample ())` where `pick` records one failed request on an empty `probe`, then gives `r` | `probe!0 r+1 r+2 r+N`, heap 0, success |
 | no_heap | accept with capacity and failure tracked | `alloc.in r (sample ())` under `no_heap`; case no_heap_full runs it with two slots | `r+1 r+2 r+N`, heap 0, success; with two slots fail oom |
 | no_alloc | reject dynamic slot request | `alloc.in r (sample ())` under `no_alloc` | rejected effect |
+| escape | reject region escape | under a local `let a := arena 1;`, a root in r with its first child in a | rejected region |
+| rehome | reject region escape | a leaf built in a local arena, then `alloc.in r x` | rejected region |
+| lifetime | retain dependency on caller region | `build r` with `build := \| (p : provider) -> (let _ := with alloc p; sample ())`; case lifetime_local passes a local arena instead | `r+1 r+2 r+N`, heap 0, success; with a local arena rejected region |
 
 The replay never chooses a program or an answer by id. It reads each
 row's expression and expect. A row the generator does not support is
@@ -76,6 +79,12 @@ realization is listed as pending. The listing must match
 | no_heap_unreached | no_heap | A function main never calls may request from the heap. |
 | no_alloc_word | no_alloc | `alloc.in r (u32 3)` requests nothing and is accepted. |
 | no_alloc_unreached | no_alloc | A function main never calls may request a slot. |
+| local_use | escape | A local arena's leaf is dropped inside its scope: `a+1 a-1 r+2`. |
+| local_tree | rehome | A tree built in a local arena is dropped before the arena closes. |
+| local_failure | escape | A full local arena fails, and its held leaf is dropped before it closes. |
+| provider_escape | escape | A local provider itself cannot leave its scope. |
+| ambient_escape | lifetime | `sample ()` under `with alloc a` reaches the local arena through its caller's provider. |
+| lifetime_local | lifetime | `build a` with a local arena reaches it through the input. |
 
 ## Controls
 
@@ -96,6 +105,10 @@ Each of these changes made the replay fail when it was tried.
   did, and the runtime stops case callee_failure with the same fault.
 - An installed provider is not counted: row no_heap is rejected for
   effect.
+- The scope of a local provider never rejects an escape: row escape
+  yields a program instead of its verdict, and running that program
+  prints `a+1 r+2 r+N`, then the runtime stops it with `fault: a closed
+  provider still holds a live slot`.
 
 ## Run on Apple silicon
 
@@ -116,6 +129,6 @@ ld -arch arm64 -platform_version macos 13.0 13.0 \
 ./suite LOWER0 "$PWD/work"
 ```
 
-The replay builds the parse filter and the generator, then 33 programs,
-and took 22.8 s, most of it in the system linker and the first run of
+The replay builds the parse filter and the generator, then 37 programs,
+and took 29.4 s, most of it in the system linker and the first run of
 each new executable.
