@@ -99,23 +99,6 @@ let bind_name :=
     | true  -> 0
     | false -> push_binding b e node sized
 
-// Bind the names a pattern introduces: a name, the left side of an
-// ascription, a usage's name and the members of a group or a product.
-let bind_pattern :=
-  | (b e : bytes) (pattern sized : u32) : u32 -> match node_kind b pattern with
-    | 1  -> bind_name b e pattern sized
-    | 11 -> bind_pattern b e (first_child b pattern) sized
-    | 21 -> bind_pattern b e (first_child b pattern) sized
-    | _  -> bind_patterns b e (first_child b pattern) sized
-
-let bind_patterns :=
-  | (b e : bytes) (pattern sized : u32) : u32 -> match pattern with
-    | 0 -> 0
-    | _ -> (
-      let _ := bind_pattern b e pattern sized;
-      bind_patterns b e (next_sibling b pattern) sized
-    )
-
 // Whether a pattern's name is a constructor: one that a sum of the unit
 // declares, or a constructor of the prelude, which none of the unit's
 // names shadows.
@@ -154,24 +137,37 @@ let payload_size :=
       | false -> strictly_smaller sized
   )
 
-// Bind the names an arm's payload introduces. A constructor inside it, as
-// cons in some (cons (h, t)), binds nothing and refers to its sum.
+// Bind the names that a pattern introduces, in an arm, a clause's inputs
+// or a local binding alike: a name, the members of a group or a product,
+// the left side of an ascription and a usage's name. A constructor, as
+// cons in some (cons (h, t)) or succ in | (succ n) -> ..., binds nothing
+// and refers to its sum, and the payloads it binds are smaller than the
+// value it decomposes.
 let bind_payload :=
   | (b e g : bytes) (pattern sized : u32) : u32 -> (
     let head := first_child b pattern;
     match node_kind b pattern with
-      | 1 -> match constructs b e g pattern with
+      | 1  -> match constructs b e g pattern with
         | true  -> refer b e g pattern
         | false -> bind_name b e pattern sized
-      | 7 -> match constructs b e g head with
+      | 7  -> match constructs b e g head with
         | true  -> (
           let _ := refer b e g head;
           let inner := payload_size b e g head sized;
           bind_payloads b e g (next_sibling b head) inner
         )
         | false -> bind_payloads b e g head sized
-      | _ -> bind_payloads b e g head sized
+      | 11 -> bind_written b e g head sized
+      | 21 -> bind_written b e g head sized
+      | _  -> bind_payloads b e g head sized
   )
+
+// A name with a written type or a usage is bound even when a constructor
+// is spelled the same, as cons is in (cons : (u32, lazy stream) -> stream).
+let bind_written :=
+  | (b e g : bytes) (left sized : u32) : u32 -> match node_kind b left with
+    | 1 -> bind_name b e left sized
+    | _ -> bind_payload b e g left sized
 
 let bind_payloads :=
   | (b e g : bytes) (pattern sized : u32) : u32 -> match pattern with
@@ -285,7 +281,7 @@ let walk_sequence :=
         | true  -> (
           let value := last_child b patterns;
           let _ := walk_children b e g (next_sibling b patterns);
-          bind_patterns b e (first_child b patterns) (size_at b e value)
+          bind_payloads b e g (first_child b patterns) (size_at b e value)
         )
         | false -> walk b e g element;
       walk_sequence b e g next mark returned
@@ -309,24 +305,25 @@ let walk_input_type :=
   )
 
 // Inputs come into scope from left to right. Those of a function whose
-// calls are read have the size of their position, counted from one. An
-// implicit input such as {e : effect} takes no argument and has none.
+// calls are read have the size of their position, counted from one, and a
+// constructor in an input decomposes it, as succ does in (succ n), so n is
+// smaller. An implicit input such as {e : effect} takes no argument and
+// has no size.
 let bind_inputs :=
   | (b e g : bytes) (pattern position : u32) : u32 -> match pattern with
     | 0 -> 0
     | _ -> (
       let explicit := opposite ((node_detail b pattern) == 123);
-      let sized := match position with
-        | 0 -> 0
-        | _ -> position * 2;
+      let sized := match true with
+        | _ when position == 0 -> 0
+        | _ when explicit -> position * 2
+        | _ -> 0;
       let next := match true with
         | _ when position == 0 -> 0
         | _ when explicit -> position + 1
         | _ -> position;
       let _ := walk_input_type b e g pattern;
-      let _ := match explicit with
-        | true  -> bind_pattern b e pattern sized
-        | false -> bind_pattern b e pattern 0;
+      let _ := bind_payload b e g pattern sized;
       bind_inputs b e g (next_sibling b pattern) next
     )
 
