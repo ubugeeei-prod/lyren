@@ -55,7 +55,8 @@ cold and warm builds. A type soundness claim additionally requires the
 ## Executable representation and ordering models
 
 From the repository root run each S0 model with lr exec and check exit
-success and exact output. Both are reference calculations. The compiler
+success and exact output. The [CLI suite](../../cli/tests/executable.lr)
+checks all three reference calculations on each workspace replay. The compiler
 still needs independent layout probes, concurrency replay and code audits.
 
 * [orders.lr](../tests/orders.lr) emits
