@@ -1,0 +1,187 @@
+// rule: next_back pulls the last item left (20-std-crosswalk.md, DoubleEndedIterator)
+// No row covers next_back. Pulls from both ends of the span [2, 7) meet
+// in the middle: front 2, back 6, front 3, back 5, front 4, and then both
+// ends are done. Each pull is printed as its end, f or b, then the item,
+// ~ for a skip, ! and the word for an overflow, or - for done. Adjacent
+// cases: back pulls only, a filter whose rejections are skips, a counted
+// stage that sees every pull, a listing, a reversed span, a partly pulled
+// span, empty and reversed spans, scalars of checked text from both ends
+// and reversed, palindromes of scalars, take and chain refused, an
+// overflow at either end, and 200000 alternating pulls that allocate
+// nothing.
+
+let print_pull :=
+  | (side : u32) (kind : pulled) (word : u32) : u32 -> (
+    let _ := write side;
+    match kind with
+      | emitted    -> print_decimal word
+      | skipped    -> write 126
+      | done       -> write 45
+      | overflowed -> (
+        let _ := write 33;
+        print_decimal word
+      )
+  )
+
+// Pull at each end that directions names, f or b, from index on.
+let pull_ends :=
+  | (directions : bytes) (index : u32) (source : ends) : u32 ->
+    match index < (size directions) with
+      | false -> 0
+      | true  -> (
+        let side := get (directions, index);
+        let end_step (kind, word, after) := match side with
+          | 98 -> next_back source
+          | _  -> next_front source;
+        let _ := match index with
+          | 0 -> 0
+          | _ -> write 32;
+        let _ := print_pull side kind word;
+        pull_ends directions (index + 1) after
+      )
+
+let ends_line :=
+  | (label directions : bytes) (source : traversal) : u32 -> (
+    let _ := print label;
+    let _ := print (bytes ": ");
+    let _ := match double_ended source with
+      | ends_refused    -> print (bytes "refused")
+      | ends_ready both -> pull_ends directions 0 both;
+    write 10
+  )
+
+let counted_ends :=
+  | (directions : bytes) (tally : bytes) (source : traversal) : u32 -> (
+    let _ := print (bytes "squares of evens: ");
+    match double_ended source with
+      | ends_refused    -> print (bytes "refused\n")
+      | ends_ready both -> (
+        let _ := pull_ends directions 0 both;
+        print_pulls tally
+      )
+  )
+
+let three_words :=
+  | (_ : u32) : bytes -> (
+    let region := alloc 12;
+    let _ := write_word region 0 10;
+    let _ := write_word region 1 20;
+    let _ := write_word region 2 30;
+    region
+  )
+
+let text_ends :=
+  | (label directions region : bytes) (turned : bool) : u32 ->
+    match from_utf8 region with
+      | utf8_error offset -> (
+        let _ := print_decimal offset;
+        write 10
+      )
+      | text_ok text      -> match turned with
+        | false -> ends_line label directions (text_chars text)
+        | true  -> match reverse (text_chars text) with
+          | reversed back    -> ends_line label directions back
+          | not_double_ended -> print (bytes "not double-ended\n")
+
+// Compare the scalars at both ends until they meet. An odd middle scalar
+// leaves one end done while the other emits it.
+let mirrored :=
+  | (source : ends) : bool -> (
+    let end_step (front_kind, first, after_front) := next_front source;
+    let end_step (back_kind, last, rest) := next_back after_front;
+    match front_kind with
+      | done       -> true
+      | skipped    -> false
+      | overflowed -> false
+      | emitted    -> match back_kind with
+        | done       -> true
+        | skipped    -> false
+        | overflowed -> false
+        | emitted    -> match first == last with
+          | true  -> mirrored rest
+          | false -> false
+  )
+
+let palindrome_line :=
+  | (label region : bytes) : u32 -> (
+    let _ := print label;
+    let _ := print (bytes ": ");
+    let _ := match from_utf8 region with
+      | utf8_error _ -> print (bytes "not UTF-8")
+      | text_ok text -> match double_ended (text_chars text) with
+        | ends_refused    -> print (bytes "refused")
+        | ends_ready both -> match mirrored both with
+          | true  -> print (bytes "palindrome")
+          | false -> print (bytes "not a palindrome");
+    write 10
+  )
+
+// Alternate front and back pulls until both ends meet, counting the items.
+let alternate :=
+  | (source : ends) (count last : u32) (front : bool) : u32 -> (
+    let end_step (kind, word, after) := match front with
+      | true  -> next_front source
+      | false -> next_back source;
+    match kind with
+      | emitted -> match front with
+        | true  -> alternate after (count + 1) word false
+        | false -> alternate after (count + 1) word true
+      | skipped    -> alternate after count last front
+      | overflowed -> count
+      | done       -> (
+        let _ := print_decimal count;
+        let _ := print (bytes " items, the last ");
+        let _ := print_decimal last;
+        write 10
+      )
+  )
+
+let alternate_line :=
+  | (high : u32) : u32 -> (
+    let _ := print (bytes "alternating over 0..");
+    let _ := print_decimal high;
+    let _ := print (bytes ": ");
+    match double_ended (span 0 high) with
+      | ends_refused    -> print (bytes "refused\n")
+      | ends_ready both -> alternate both 0 0 true
+  )
+
+let spans :=
+  | (_ : u32) : u32 -> (
+    let _ := ends_line (bytes "span") (bytes "fbfbfbf") (span 2 7);
+    let _ := ends_line (bytes "back only") (bytes "bbbbbbf") (span 2 7);
+    let tally := new_tally 0;
+    let evens := filter (multiple_of 2) (counting tally (span 2 9));
+    let _ := counted_ends (bytes "bfbbfbfbf") tally (map squared evens);
+    let _ := ends_line (bytes "words") (bytes "bbffb") (each_word (three_words 0));
+    let _ := match reverse (span 2 7) with
+      | reversed back    -> ends_line (bytes "reversed span") (bytes "fbfbfbf") back
+      | not_double_ended -> print (bytes "not double-ended\n");
+    let step (_, _, rest) := next (span 2 7);
+    let _ := ends_line (bytes "after one pull") (bytes "fbbfb") rest;
+    let _ := ends_line (bytes "empty") (bytes "fb") (span 4 4);
+    ends_line (bytes "reversed bounds") (bytes "fb") (span 7 3)
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let _ := spans 0;
+    let hello := bytes "h\xc3\xa9llo";
+    let _ := text_ends (bytes "hello") (bytes "bbfbfbf") hello false;
+    let _ := text_ends (bytes "hello reversed") (bytes "fbfbfbf") hello true;
+    let _ := palindrome_line (bytes "kayak") (bytes "kayak");
+    let _ := palindrome_line (bytes "heh") (bytes "h\xc3\xa9h");
+    let smiles := bytes "\xf0\x9f\x98\x80x\xf0\x9f\x98\x80";
+    let _ := palindrome_line (bytes "smile x smile") smiles;
+    let _ := palindrome_line (bytes "hee") (bytes "h\xc3\xa9e");
+    let _ := palindrome_line (bytes "ab") (bytes "ab");
+    let _ := palindrome_line (bytes "empty") (bytes "");
+    let both := bytes "fb";
+    let _ := ends_line (bytes "take") both (take 2 (span 0 5));
+    let _ := ends_line (bytes "chain") both (chain (span 5 7) (span 0 2));
+    let small := filter (below 3) (take 4 (span 0 9));
+    let _ := ends_line (bytes "filtered take") both small;
+    let overflowing := map (scaled 2147483648) (span 0 4);
+    let _ := ends_line (bytes "overflow") (bytes "fbfbf") overflowing;
+    alternate_line 200000
+  )
