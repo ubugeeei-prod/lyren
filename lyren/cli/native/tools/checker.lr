@@ -1,9 +1,9 @@
 // lint: width=88
-// The driver already checked ownership, access and file kind. Hash the
-// final executable, ignoring the installation path and any mutable .id.
-// As with other pinned tools the directory must stay stable during use.
-let capture_checker :=
-  | (args : bytes, src : u32) -> (
+// Run a packaged executable on src with an empty environment and without
+// the driver's diagnostic channel. Return the raw wait status, stdout and
+// stderr.
+let captured :=
+  | (args : bytes, src : u32) : (u32, u32, u32) -> (
     let dst := io_result (host_memfd "reply\x00");
     let err := io_result (host_memfd "stderr\x00");
     let pid := io_result (host_fork 0);
@@ -14,16 +14,24 @@ let capture_checker :=
         let _ := io_result (host_dup (err, 2));
         let _ := io_result (host_close 3);
         let _ := host_exec args;
-        (process_exit 127, 0)
+        (process_exit 127, 0, 0)
       )
       | _ -> (
         let status := io_result (host_wait pid);
         let detail := read_fd err;
-        let data := read_fd dst;
-        match length detail with
-          | 0 -> (status, data)
-          | _ -> (failure (literal "Unexpected checker stderr."), 0)
+        (status, read_fd dst, detail)
       )
+  )
+
+// The driver already checked ownership, access and file kind. Hash the
+// final executable, ignoring the installation path and any mutable .id.
+// As with other pinned tools the directory must stay stable during use.
+let capture_checker :=
+  | (args : bytes, src : u32) -> (
+    let (status, data, detail) := captured (args, src);
+    match length detail with
+      | 0 -> (status, data)
+      | _ -> (failure (literal "Unexpected checker stderr."), 0)
   )
 
 let verify_checker :=
@@ -48,23 +56,26 @@ let digits_end :=
     | true  -> digits_end (b, i + 1)
     | false -> i
 
-// E<code>@<offset> and LF. Each number needs a digit and nothing follows.
-// The buffer ends with NUL, so each scan stops inside it. Look past the
-// at sign only after finding it.
+// After the code letter: <code>@<offset> and LF. Each number needs a
+// digit and nothing follows. The buffer ends with NUL, so each scan stops
+// inside it. Look past the at sign only after finding it.
+let diagnostic_body :=
+  | (b : bytes, n : u32) : bool -> (
+    let at := digits_end (b, 1);
+    match get (b, at) with
+      | 64 when 1 < at -> (
+        let end := digits_end (b, at + 1);
+        match get (b, end) with
+          | 10 when (at + 1) < end -> (end + 1) == n
+          | _ -> false
+      )
+      | _ -> false
+  )
+
 let diagnostic_line :=
   | (b : bytes, n : u32) : bool -> match get (b, 0) with
-    | 69 -> (
-      let at := digits_end (b, 1);
-      match get (b, at) with
-        | 64 when 1 < at -> (
-          let end := digits_end (b, at + 1);
-          match get (b, end) with
-            | 10 when (at + 1) < end -> (end + 1) == n
-            | _ -> false
-        )
-        | _ -> false
-    )
-    | _ -> false
+    | 69 -> diagnostic_body (b, n)
+    | _  -> false
 
 let invalid_reply :=
   | (_ : u32) : u32 -> failure (literal "Invalid response from packaged lyren-check.")
