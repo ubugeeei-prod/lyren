@@ -148,16 +148,31 @@ of the checker made the matrix stop the suite on its own:
   with the left one's instead of checking it against that type:
   `let n := u8 0 + 0` was rejected.
 
-## A cyclic tree image
+## Cyclic tree images
 
-After the rows, the suite writes the image of case chosen, links its
-first arm back to the match, so that the arm's body is the match itself,
-and checks it. A tree image is input like any other, and the checker
-must end with `limit depth` instead of trapping:
+After the rows, the suite writes the image of a case, links one node of
+it back into itself and checks it. A tree image is input like any other,
+so the checker must end each with a verdict instead of trapping. In case
+chosen the first arm links back to the match, so that the arm's body is
+the match itself, which ends at the depth limit. In case left the
+argument of the first call, `"left"` of `log "left"`, becomes its own
+next argument, which ends at the type error of the first argument too
+many, and the elements of the first sequence form a ring, which ends at
+a limit, here `limit types` once each `log` has made its type:
 
 ```text
 an arm linked back to its match ends with limit depth
+a ring of a call's arguments ends with a type error
+a ring of a sequence's elements ends with a limit
 ```
+
+Before the walks of a call's arguments and of a sequence's elements
+ended at the first verdict, the checker kept walking either ring after
+its first verdict until the native fuel ran out, and the suite stopped
+with `judgments-check exit 1`. A ring of elements that make no types,
+as `(1; 2)`, still runs out of fuel before the step limit, since each
+step of that walk costs about 3 µs on darwin-01 and 400,000 steps take
+longer than the fuel lasts.
 
 ## Controls
 
@@ -188,8 +203,8 @@ Each of these changes made the comparator fail.
   `plus replay FAIL run: did not complete` without it.
 
 Checking such a match without taking a level of depth stops the suite
-after the rows at the cyclic image: the checker traps, `judgments-check
-exit 1`, as it did when every match was synthesized.
+after the rows at the first cyclic image: the checker traps,
+`judgments-check exit 1`, as it did when every match was synthesized.
 
 ## Run on Apple silicon
 
@@ -213,6 +228,6 @@ printf L | cat - image | ./evaluator
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite in about
-13 to 17 s of wall time and 3.6 s of user time, including four
-compilations, 45 fixtures, the 432 programs of the numeral matrix and
-the cyclic image.
+14 s of wall time and 3.8 s of user time, including four compilations,
+45 fixtures, the 432 programs of the numeral matrix and the three
+cyclic images.
