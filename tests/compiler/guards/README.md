@@ -4,15 +4,17 @@ Suite 38 checks and runs the
 [guard scenarios](../../../lyren/.x/tests/guards.jsonl) as a user would,
 with the [next-dialect checker](../../../lyren/elaborate/) and the
 [reference evaluator](../../../lyren/interpret/). [replay.lr](replay.lr)
-builds three programs from the five parser sources: the checker's filter,
-the evaluator's filter and a comparator made of [rows.lr](rows.lr) and
-[check.lr](check.lr). Each unit goes through `bind_input.lr`, which drops
-indentation and whole-line comments.
+builds four programs: the parse filter, the checker's filter, the
+evaluator's filter and a comparator made of the parser,
+[rows.lr](rows.lr) and [check.lr](check.lr). Only the parse filter and
+the comparator carry the parser. Each unit goes through `bind_input.lr`,
+which drops indentation and whole-line comments.
 
-The suite runs the checker's filter with request `C` on every
-[scenario program](../../../lyren/.x/tests/guards/) and
-[adjacent program](cases/) and writes `<id> <verdict>` for each. After an
-`accepted` verdict, and only then, it runs the evaluator's filter with
+For every [scenario program](../../../lyren/.x/tests/guards/) and
+[adjacent program](cases/), the suite writes its tree image with request
+`I` of the parse filter. It then runs the checker's filter on the image
+with request `C` and writes `<id> <verdict>`. After an `accepted` verdict,
+and only then, it runs the evaluator's filter on the same image with
 request `R` and appends its observation to the same line:
 
 ```text
@@ -88,19 +90,20 @@ one program with the filters.
 
 ```text
 cat lyren/syntax/{arena,lexer,expressions,groups,clauses}.lr > parser.lr
-cat lyren/elaborate/{words,print}.lr > shared.lr
-cat parser.lr lyren/elaborate/arena.lr shared.lr \
-  lyren/elaborate/{types,scope,expressions,guards,declarations}.lr \
-  lyren/elaborate/{report,main}.lr | trim > checker.lr
-cat parser.lr shared.lr lyren/interpret/{arena,values,evaluate}.lr \
+cat lyren/syntax/arena.lr lyren/elaborate/{tree,words,print}.lr > loader.lr
+cat parser.lr lyren/elaborate/parse.lr | trim > parse.lr
+cat loader.lr lyren/elaborate/{arena,types,scope,expressions}.lr \
+  lyren/elaborate/{guards,declarations,report,main}.lr | trim > checker.lr
+cat loader.lr lyren/interpret/{arena,values,evaluate}.lr \
   lyren/interpret/{guards,run,observe,main}.lr | trim > evaluator.lr
-cat parser.lr shared.lr tests/compiler/guards/{rows,check}.lr \
-  | trim > compare.lr
+cat parser.lr lyren/elaborate/{words,print}.lr \
+  tests/compiler/guards/{rows,check}.lr | trim > compare.lr
 # c0, lower and ld each unit, then:
-printf C | cat - lyren/.x/tests/guards/fallback.lr | ./checker
-printf R | cat - lyren/.x/tests/guards/fallback.lr | ./evaluator
+printf I | cat - lyren/.x/tests/guards/fallback.lr | ./parse > image
+printf C | cat - image | ./checker
+printf R | cat - image | ./evaluator
 ```
 
-The trimmed units have 75,363, 66,074 and 52,573 of C0's 81,919 input
-bytes. The whole suite took 6.8 s on Darwin, including three
-compilations, 21 checks and 12 runs.
+The trimmed units have 39,555, 50,277, 35,974 and 52,673 of C0's
+81,919 input bytes. The whole suite took 7.0 s on Darwin, including
+four compilations, 21 parses, 21 checks and 12 runs.

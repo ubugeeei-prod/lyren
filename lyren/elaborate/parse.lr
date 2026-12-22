@@ -1,0 +1,96 @@
+// The parse filter. Append it to the five parser sources. It reads one
+// request byte, then the source, and request I writes the tree image that
+// lyren/elaborate/tree.lr loads. A syntax limit prints only
+// L<reason>@<offset> and traps, as the syntax filter does.
+let write_image_word :=
+  | (n : u32) : u32 -> (
+    let _ := write (n % 256);
+    let _ := write ((n / 256) % 256);
+    let _ := write ((n / 65536) % 256);
+    write (n / 16777216)
+  )
+
+let write_arena_bytes :=
+  | (b : bytes) (i stop : u32) : u32 -> match i < stop with
+    | false -> 0
+    | true  -> (
+      let _ := write (get (b, i));
+      write_arena_bytes b (i + 1) stop
+    )
+
+// The parser's own codes of the twenty kinds that tree.lr mirrors.
+let write_kinds :=
+  | (_ : u32) : u32 -> (
+    let _ := write tree_name;
+    let _ := write tree_number;
+    let _ := write tree_string;
+    let _ := write tree_error;
+    let _ := write tree_missing;
+    let _ := write tree_infix;
+    let _ := write tree_apply;
+    let _ := write tree_group;
+    let _ := write tree_tuple;
+    let _ := write tree_sequence;
+    let _ := write tree_ascription;
+    let _ := write tree_clauses;
+    let _ := write tree_clause;
+    let _ := write tree_patterns;
+    let _ := write tree_result;
+    let _ := write tree_guard;
+    let _ := write tree_match;
+    let _ := write tree_declaration;
+    let _ := write tree_signature;
+    write tree_root
+  )
+
+let write_image :=
+  | (b : bytes) (root : u32) : u32 -> (
+    let length := source_length b;
+    let last := load_word b 20;
+    let _ := write_arena_bytes "LTI1" 0 4;
+    let _ := write_kinds 0;
+    let _ := write_image_word length;
+    let _ := write_image_word root;
+    let _ := write_image_word (repairs b);
+    let _ := write_image_word last;
+    let _ := write_arena_bytes b syntax_source_base (syntax_source_base + length);
+    write_arena_bytes b syntax_node_base last
+  )
+
+let read_parse_source :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let c := read 0;
+    match true with
+      | _ when c == 4294967295 -> i
+      | _ when i == syntax_source_limit -> i + 1
+      | _ -> (
+        let _ := put (b, syntax_source_base + i, c);
+        read_parse_source b (i + 1)
+      )
+  )
+
+let write_decimal :=
+  | (n : u32) : u32 -> (
+    let _ := match n < 10 with
+      | true  -> 0
+      | false -> write_decimal (n / 10);
+    write (48 + (n % 10))
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let request := read 0;
+    let b := alloc syntax_arena_size;
+    let root := syntax_parse b (read_parse_source b 0);
+    match true with
+      | _ when syntax_failed b -> (
+        let _ := write 76;
+        let _ := write_decimal (syntax_failure b);
+        let _ := write 64;
+        let _ := write_decimal (load_word b 4);
+        let _ := write 10;
+        write 256
+      )
+      | _ when request == 73 -> write_image b root
+      | _ -> write 256
+  )
