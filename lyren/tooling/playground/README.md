@@ -54,12 +54,14 @@ cat "$core"/{lexer,image,signatures,expressions,variants,emit,clauses}.lr \
 "$work/wasm1" < "$work/backend.b0" > "$work/backend.wasm"
 "$work/wasm1" < "$work/locate.b0" > "$work/locate.wasm"
 for f in lyren/std/utf8.lr "$doc"/{document,check,html}.lr \
-  lyren/tooling/book/module.lr "$page"/{inputs,limits,worker,script,page}.lr
+  lyren/tooling/book/module.lr "$page"/{limits,catalog,inputs,worker,script,page}.lr
 do cat "$f"; echo; done > "$work/page.lr"
 "$work/c0" < "$work/page.lr" > "$work/page.b0"
 "$seed" < "$work/page.b0" > "$work/page"
 chmod 700 "$work/page"
-for f in "$page/examples/uppercase.lr" "$work"/{compiler,checker,backend,locate}.wasm
+for f in "$work"/{compiler,checker,backend,locate}.wasm \
+  "$page"/examples/{uppercase,count,clauses}.lr \
+  lyren/compiler/examples/{tree,example}.lr "$page/examples/unknown.lr"
 do wc -c < "$f" | tr -d ' '; cat "$f"; done > "$work/frames"
 "$work/page" < "$work/frames" > "$work/playground.html"
 ```
@@ -69,14 +71,29 @@ On Apple silicon use the native C0 and lowerer from the
 each B0 program to an object and link it with `/usr/bin/ld` instead of
 running the seed on it.
 
-The generator reads five frames: the starting program, then the compiler,
-checker, backend and locate modules. A frame is a decimal byte count, LF
-and exactly that many bytes. It checks every frame before it writes the
-first byte of HTML. The program must be UTF-8 and at most 81,919 bytes.
-Each module must have the wasm1 envelope that the
-[book packager](../book/module.lr) checks: the byte I/O imports, one
-`run` export and fixed memory. The engine still validates instructions.
-A malformed frame or a trailing byte exits with status 1 and no output.
+The generator reads the compiler, checker, backend and locate modules,
+then one program per example in the order of [catalog.lr](catalog.lr).
+A frame is a decimal byte count, LF and exactly that many bytes. The
+generator checks every frame before it writes the first byte of HTML.
+Each program must be UTF-8 and at most 81,919 bytes. Each module must
+have the wasm1 envelope that the [book packager](../book/module.lr)
+checks: the byte I/O imports, one `run` export and fixed memory. The
+engine still validates instructions. A malformed or missing frame or a
+trailing byte exits with status 1 and no output.
+
+## Examples
+
+The catalog names each example, its file and the standard input that
+comes with it. Its order is the menu order and the frame order.
+
+| Example | File | Output on its input |
+| --- | --- | --- |
+| Uppercase standard input | [examples/uppercase.lr](examples/uppercase.lr) | `HELLO, PLAYGROUND` |
+| Count lines, words and bytes | [examples/count.lr](examples/count.lr) | `2 3 14` |
+| Overloaded clauses | [examples/clauses.lr](examples/clauses.lr) | `zero` and `some bytes` |
+| Shared subtree | [tree.lr](../../compiler/examples/tree.lr) | `A` |
+| Choose a letter | [example.lr](../../compiler/examples/example.lr) | `A` and LF |
+| A rejected program | [examples/unknown.lr](examples/unknown.lr) | E19 at line 7, column 25 |
 
 ## Use the page
 
@@ -86,6 +103,12 @@ starts a fresh worker. Stop and the 10-second limit terminate it. The
 result shows standard output as UTF-8 text, the number of bytes written
 and how the run ended: it finished, it trapped or it reached the
 65,536-byte output limit.
+
+The editor starts with the first example. Choosing another example or
+Reset restores that example's program and input. When either differs
+from the loaded example, the page asks before replacing it, and the
+browser asks before you leave the page. Loading an example stops a run
+in progress.
 
 A rejection reports the C0 code, line and column, as `lr --ai check`
 would. Go to the error selects the name or numeral at that place, or the
@@ -116,19 +139,21 @@ Linux in the native job.
   page's B0 image. The lr check renderer must report the same line,
   column and offset. Malformed replies exit 1 without output.
 * Run needs `main` and Check does not. Both reject an empty program.
-* The starting program runs natively on the default input.
+* Every example that runs gives the output in the table on its input,
+  natively. C0 rejects the last one where the table says.
 * Two generations of the page and of every module are identical. The
-  editor text matches the program after unescaping, with no raw angle
-  bracket. Every control and the stated limits precede the modules.
+  menu lists the examples in order. The editor and every example template
+  match their file and input after unescaping, with no raw angle bracket.
+  Every control and the stated limits precede the modules.
 * A page built around one small module decodes, block by block, to that
   module with an independent base64 encoder. The scripts use the stated
   limits.
 * An empty input, an oversized count, invalid UTF-8, a trailing byte, a
-  short frame, source in a module slot and a WASI command each fail
-  without output.
+  missing or short frame, source in a module slot and a WASI command
+  each fail without output.
 
 No browser or Wasm engine runs in CI. The scripts and the engine's
 handling of the modules need a browser check: open the page from disk,
 wait for `Ready.`, choose Run on the starting program and look for
-`HELLO, PLAYGROUND` in the output. Then type a wrong type into the
-program, choose Check and use Go to the error.
+`HELLO, PLAYGROUND` in the output. Then choose A rejected program, Check
+it and use Go to the error.

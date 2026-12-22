@@ -34,16 +34,31 @@ let text_area :=
     markup " autocomplete=\"off\">\n"
   )
 
+let example_menu :=
+  | (i : u32) : u32 -> match i == example_count with
+    | true  -> 0
+    | false -> (
+      let _ := markup "<option value=\"";
+      let _ := decimal i;
+      let _ := html_element "\">" (example_label i) "</option>\n";
+      example_menu (i + 1)
+    )
+
 // The parser drops one LF right after the start tag, so the extra LF
 // keeps a program that starts with a blank line intact.
 let page_editor :=
   | (program : bytes) -> (
+    let _ := markup "<p><label for=\"example\">Example</label>\n";
+    let _ := markup "<select id=\"example\">\n";
+    let _ := example_menu 0;
+    let _ := markup "</select>\n";
+    let _ := markup "<button type=\"button\" id=\"reset\">Reset</button></p>\n";
     let _ := markup "<p><label for=\"source\">Program</label></p>\n";
     let _ := text_area "source" "20";
     let _ := html_element "" program "</textarea></p>\n";
     let _ := markup "<p><label for=\"stdin\">Standard input</label></p>\n";
     let _ := text_area "stdin" "4";
-    let _ := markup "hello, playground\n</textarea></p>\n";
+    let _ := html_element "" (example_input 0) "</textarea></p>\n";
     let _ := markup "<p><button type=\"button\" id=\"check\" disabled>Check</button>\n";
     let _ := markup "<button type=\"button\" id=\"run\" disabled>Run</button>\n";
     markup "<button type=\"button\" id=\"stop\" disabled>Stop</button></p>\n"
@@ -72,6 +87,34 @@ let page_limits :=
     markup " seconds</li>\n</ul>\n</main>\n"
   )
 
+// Template text is parsed like element text, so escaping keeps every
+// program and input exactly as written.
+let template :=
+  | (i : u32) (part content : bytes) -> (
+    let _ := markup "<template id=\"example-";
+    let _ := decimal i;
+    let _ := html_element "-" part "\">";
+    html_element "" content "</template>\n"
+  )
+
+let example_templates :=
+  | (list : examples) (i : u32) : u32 -> match list with
+    | no_examples -> 0
+    | example (program, rest) -> (
+      let _ := template i "program" program;
+      let _ := template i "input" (example_input i);
+      example_templates rest (i + 1)
+    )
+
+// The catalog is never empty, so the editor starts with its first program.
+let first_program :=
+  | (list : examples) -> match list with
+    | example (program, _) -> program
+    | no_examples          -> (
+      let _ := write 256;
+      ""
+    )
+
 let embed :=
   | (name : bytes) (module : bytes) -> (
     let block := "<script type=\"application/octet-stream\" id=\"wasm-";
@@ -83,17 +126,18 @@ let embed :=
 // Read and check every frame before the first byte of HTML.
 let main :=
   | (_ : u32) -> (
-    let program := read_program program_limit;
     let compiler := read_module compiler_limit;
     let checker := read_module compiler_limit;
     let backend := read_module backend_limit;
     let locator := read_module locator_limit;
+    let programs := read_examples 0;
     let _ := expect_end 0;
     let _ := page_intro 0;
     let _ := page_dialect 0;
-    let _ := page_editor program;
+    let _ := page_editor (first_program programs);
     let _ := page_result 0;
     let _ := page_limits 0;
+    let _ := example_templates programs 0;
     let _ := embed "compiler" compiler;
     let _ := embed "checker" checker;
     let _ := embed "backend" backend;
