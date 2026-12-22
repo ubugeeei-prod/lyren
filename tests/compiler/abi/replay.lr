@@ -111,8 +111,8 @@ let abi_tools := new (bytes, bytes, bytes, bytes)
 
 // Compile a program of tests/compiler/abi through the test binder and
 // lower its image with the backend under test. The binder's output starts
-// with three words, the subject's index and the widths of its input and
-// result, which outlive the buffer as their own copy.
+// with four words, the subject's index, the widths of its input and result
+// and inner's index, which outlive the buffer as their own copy.
 let bound_elf :=
   | (tools : abi_tools, name : bytes) : (bytes, bytes) -> (
     let abi_tools (dir, buffer, binder, _) := tools;
@@ -120,17 +120,17 @@ let bound_elf :=
     let bound_path := append_bytes (dir, append_bytes (name, ".bound"));
     let _ := run (dir, binder, source, bound_path, false, 0);
     let n := checked (read_file (bound_path, buffer), bound_path);
-    let _ := require (12 < n, bound_path);
+    let _ := require (16 < n, bound_path);
     let image := append_bytes (dir, append_bytes (name, ".b0"));
     let fd := unit_file image;
-    let _ := write_part (fd, buffer, 12, n);
+    let _ := write_part (fd, buffer, 16, n);
     let _ := checked (host_close fd, image);
     let elf := append_bytes (dir, append_bytes (name, ".elf"));
     let _ := build (dir, append_bytes (dir, "lower3"), image, elf);
-    (abi_copy (buffer, 0, alloc 12, 0), elf)
+    (abi_copy (buffer, 0, alloc 16, 0), elf)
   )
 
-// Link a mode, a subject and a parameter with the binder's three words and
+// Link a mode, a subject and a parameter with the binder's four words and
 // the ELF into an executable, then run it and observe its status and
 // stdout.
 let linked_run :=
@@ -146,7 +146,7 @@ let linked_run :=
     let _ := put (leading, 2, parameter);
     let fd := unit_file input;
     let _ := write_part (fd, leading, 0, 3);
-    let _ := write_part (fd, words, 0, 12);
+    let _ := write_part (fd, words, 0, 16);
     let _ := source_part (fd, buffer, elf);
     let _ := checked (host_close fd, input);
     let exe := append_bytes (dir, name);
@@ -189,7 +189,8 @@ let adapted_runs :=
     let _ := import_run (tools, summing, 97, 1, "add-plus-one", "\x02");
     let _ := seven_runs tools;
     let _ := measure_runs tools;
-    tally_runs tools
+    let _ := tally_runs tools;
+    nested_runs tools
   )
 
 // Seven words, the last on the stack: 1 to 7 weigh 140 in either
@@ -235,6 +236,17 @@ let tally_runs :=
     let _ := import_run (tools, weighing, 116, 1, "tally-plus-one", "\xea");
     let wide := bound_elf (tools, "tally_wide");
     linked_run (tools, wide, (105, 116, 0), "tally-wide", 1, alloc 0)
+  )
+
+// outer calls inner from Lyren code that its export adapter entered, so
+// inner's import adapter calls the provider with the stack as the export
+// adapter left it. The provider doubles 20 only when rsp was 16-byte
+// aligned at its call, and outer adds one: 41 passes and 42 exits 3.
+let nested_runs :=
+  | (tools : abi_tools) : u32 -> (
+    let nesting := bound_elf (tools, "outer");
+    let _ := linked_run (tools, nesting, (110, 111, 41), "outer-nested", 0, alloc 0);
+    linked_run (tools, nesting, (110, 111, 42), "outer-mismatch", 3, alloc 0)
   )
 
 let listing :=
