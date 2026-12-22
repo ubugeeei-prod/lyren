@@ -2,11 +2,14 @@
 
 Suite 42 runs the [inspection scenarios](../../../lyren/.x/tests/inspection.jsonl)
 through the [inspection tools](../../../lyren/compiler/inspect/).
-[replay.lr](replay.lr) builds `origins`, `lookup` and a checksum probe
-with the suite's C0, then compiles the fixtures with the same C0. Each
-case runs a tool on a prepared input, checks the exit status, an empty
-stderr and the answer's shape, and adds the case's name, standard output
-and status to a listing.
+[main.lr](main.lr) builds `origins`, `inline`, `lookup` and a checksum
+probe with the suite's C0, which also compiles the fixtures. Each case
+runs a tool on a prepared input, checks the exit status, an empty stderr
+and the answer's shape, and adds the case's name, standard output and
+status to a listing. Four groups of cases each run in a process forked
+from the small starting arena: the checksum, the C0 builds
+([replay.lr](replay.lr)), the inlining pass ([inline.lr](inline.lr)) and
+C0 inlined by the pass.
 
 | Fixture | Program |
 | --- | --- |
@@ -14,25 +17,37 @@ and status to a listing.
 | [scale_edit.lr](scale_edit.lr) | One constant changed: the same image length, other bytes |
 | [kept.lr](kept.lr) | `main` calls `unused`, which therefore stays |
 | [overload.lr](overload.lr) | Two clause groups of `width`; C0 drops the first |
+| [clamp.lr](clamp.lr) | A branching function called twice; prints `94` |
 
 The cases cover these observations.
 
 - **Checksum.** [adler_main.lr](adler_main.lr) must print the Adler-32
   values of no input, `abc` and the published example `Wikipedia`, and
   the closed form of 5,000 bytes of 255.
-- **Without metadata.** The scale and kept images run as programs without
-  any sidecar. A lookup on an image without a sidecar answers
+- **Without metadata.** Every C0 image and every inlined image runs as a
+  program without any sidecar, and each inlined program prints what its
+  C0 build prints. A lookup on an image without a sidecar answers
   `unavailable`.
 - **Ranges.** `double` and `main` keep their records. `unused` answers
   `removed` and no range, although C0's relocation entry for it points at
   the first record of `main`. In the kept build `unused` has a range.
   When C0 drops the first clause group of `width` and keeps the second,
   the kept range still precedes the removed row, as the format requires.
+- **Inlining.** After the pass, `double` answers two inlined rows and
+  removed. Both copies lie in `main`'s body, name `main` as their caller,
+  and hold exactly the records of `double` before its Return in the C0
+  image. The two copies of `clamp` keep their branches inside themselves.
+  `unused` stays removed and the inlined sidecar refuses the C0 image.
+- **Self-hosting.** C0 inlined by the pass compiles its own source to the
+  checked-in `compiler.b0`. The listing keeps the inlined compiler's
+  identity and its count of copies.
 - **Identity.** The scale sidecar with the edited image and with the kept
   image, which is longer, is refused with `rejected identity`.
 - **Refusals.** A name that is not declared, a malformed query, six
   edits of the scale sidecar, a missing end line, a partial or missing
   image and one byte past the largest image each give one line and exit 1.
+  The pass refuses an unknown request, a foreign image, its own output and
+  an invalid opcode whose sidecar identity was made to match.
 - **Names.** A 255-byte function name goes through `origins` and back out
   of the lookup. `origins` refuses a 256-byte name, which no reader would
   take, before it writes a sidecar byte.

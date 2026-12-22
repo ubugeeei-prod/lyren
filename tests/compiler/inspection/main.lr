@@ -1,0 +1,69 @@
+// The inliner joins identity.lr, sidecar.lr, inline.lr and inline_main.lr.
+let build_inline :=
+  | (dir : bytes) : bytes -> (
+    let buffer := alloc 81920;
+    let head := scratch dir "inline-head.lr";
+    let unit := scratch dir "inline.lr";
+    let identity := tool_source "identity.lr";
+    let pass := tool_source "inline.lr";
+    let _ := join (buffer, head, identity, tool_source "sidecar.lr", pass);
+    let _ := join (buffer, unit, head, alloc 0, tool_source "inline_main.lr");
+    compile (dir, unit, "inline")
+  )
+
+let run_group :=
+  | (place : bench) (origins inline adler : bytes) (group : u32) : u32 -> (
+    let bench (dir, _, fd) := place;
+    match group with
+      | 0 -> adler_cases dir adler fd
+      | 1 -> (
+        let _ := build_cases place origins;
+        name_bounds place origins
+      )
+      | 2 -> inline_cases place origins inline adler
+      | _ -> self_inline place origins inline
+  )
+
+// One process per group, forked from this small arena and awaited before
+// the next, so no group keeps another group's allocations. Each appends
+// to the same listing in turn.
+let groups :=
+  | (place : bench) (origins inline adler : bytes) (group : u32) : u32 ->
+    match group with
+      | 4 -> 0
+      | _ -> (
+        let pid := checked (host_fork 0, "inspection fork");
+        match pid with
+          | 0 -> (
+            let _ := run_group place origins inline adler group;
+            process_exit 0
+          )
+          | _ -> (
+            let label := append_bytes ("inspection group ", digits group);
+            let _ := expect_exit (pid, 0, label);
+            groups place origins inline adler (group + 1)
+          )
+      )
+
+// Run every case into one file, then list the acceptance rows in front of
+// it. The whole listing must match rows.txt.
+let main :=
+  | (_ : u32) -> (
+    let _ := select_output 2;
+    let _ := require ((argc 0) == 3, "usage: inspection LOWER0 DIR");
+    let dir := append_bytes (path_arg 2, "/");
+    let (origins, lookup, adler) := build_tools dir;
+    let inline := build_inline dir;
+    let cases_path := scratch dir "inspection-cases.out";
+    let fd := checked (open_file (cases_path, 577, 384), cases_path);
+    let _ := groups (bench (dir, lookup, fd)) origins inline adler 0;
+    let _ := checked (host_close fd, cases_path);
+    let cases := load cases_path 65536;
+    let listing := scratch dir "inspection-rows.out";
+    let out := checked (open_file (listing, 577, 384), listing);
+    let _ := row_status (load "lyren/.x/tests/inspection.jsonl" 8192) cases out 0;
+    let _ := write_text out cases;
+    let _ := checked (host_close out, listing);
+    let _ := identical (fixture "rows.txt", listing);
+    show "inspection rows passed through lyren/compiler/inspect\n"
+  )
