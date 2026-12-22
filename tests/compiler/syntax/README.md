@@ -105,9 +105,10 @@ a process of its own. sources.lr keeps its trees, and its layouts and
 whole sources moved to [aligned.lr](aligned.lr). Then drawn takes 74,651,
 equality 68,380, handlers 68,253, settled 78,427, sources 78,243, aligned
 77,635, scopes 78,229, layouts 79,773 and relaid 79,958. Reading holes
-then added 1,650 bytes to every unit with the parser: drawn takes 76,132,
-settled 80,077, holes 80,183, scopes 79,879, brackets 81,128, layouts
-81,423 and relaid 81,608, so layouts, relaid and brackets come next.
+then added 1,650 bytes to every unit with the parser: at 82ce7a08 drawn
+takes 76,148, settled 80,093, holes 80,215, scopes 79,895, brackets
+81,144, layouts 81,439 and relaid 81,624, so layouts, relaid and
+brackets come next.
 Measure the trimmed unit of each program before the library grows.
 
 ## Equality
