@@ -49,11 +49,13 @@ Option declares none before some. `option_codec` chooses its encoding and
 that marks each initialized byte. An empty mask means that every byte is
 initialized, and `read_value (target, r, bytes)` passes one. The buffer
 must hold exactly one value. The result is `(kind, somes, value)`: kind 0
-rejects the bytes, 1 is none, 2 is a fin value, 3 means that the
+rejects the bytes, 1 is none, 2 is a scalar value, 3 means that the
 representation has no reader yet and 4 that reading would touch an
 uninitialized byte. `somes` counts the applications of some around that
 core, so byte 254 of `option (option (fin 254))` reads as `(1, 1, 0)`,
-some none.
+some none. A scalar value is a fin value below n, a boolean byte 0 or 1,
+or the low 32 bits of an integer or a float. Every bit pattern of an
+integer or a float is a value, NaNs included.
 
 An option selects its alternative from its carrier or tag alone and reads
 the payload only for some. `drop_value (target, r, bytes, mask)` follows
@@ -85,14 +87,17 @@ the [acceptance scenarios](../../.x/tests/layout.jsonl) and on the
 
 ## Limits
 
-Sums other than option, products wider than a pair and field reordering
-are not modeled. Witnesses are checked one at a time, and no layout yet
-uses an accepted witness to place a code. A layout records one niche, so
-a pair offers only the niche of the field it lends. Readers decode fin and
-option alone. Drops count box releases. Destructors of other types,
-moved places and partial moves are not modeled. Integer and floating widths are trusted to be 8, 16, 32 or 64 bits.
-Another width still aligns to at least one byte, so no layout divides by
-zero. Spare counts and codes are 32-bit: four-byte fin wraps 256^4 - n
+Sums other than option and field reordering are not modeled. A wider
+product is a nested pair, and the inner pair keeps its own alignment as
+a nested field would. Witnesses are checked one at a time, and no layout
+yet uses an accepted witness to place a code. A layout records one niche,
+so a pair offers only the niche of the field it lends. References, boxes,
+raw pointers, uninit storage, atomic cells and pairs have no reader, so
+no foreign bytes become such values. Drops count box releases.
+Destructors of other types, moved places and partial moves are not
+modeled. Integer and floating widths are trusted to be 8, 16, 32 or 64
+bits. Another width still aligns to at least one byte, so no layout
+divides by zero. Spare counts and codes are 32-bit: four-byte fin wraps 256^4 - n
 correctly, and an eight-byte carrier matches a code only when its upper
 bytes are zero. Layout identity for artifacts, the C boundary and the
 proof-directed optimizations of the same chapter are not implemented.

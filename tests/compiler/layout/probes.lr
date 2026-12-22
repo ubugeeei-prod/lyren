@@ -143,16 +143,28 @@ let spelled :=
     | _ -> joined ("some (", joined (spelled (core, somes - 1), ")"))
 
 // Decode one foreign byte. A rejected byte never becomes a typed value.
+// Spell a reading as the specification does, a boolean as false or true.
+let spelled_reading :=
+  | (reading : (u32, u32, u32), truth : bool) : bytes -> (
+    let (kind, somes, value) := reading;
+    let core := match truth with
+      | false -> decimal value
+      | true  -> match value with
+        | 0 -> "false"
+        | _ -> "true";
+    match kind with
+      | 0 -> "reject before typed construction"
+      | 1 -> spelled ("none", somes)
+      | 2 -> spelled (core, somes)
+      | 4 -> "reads uninitialized storage"
+      | _ -> "no reader"
+  )
+
 let reading_words :=
   | (r : representation, code : u32) : bytes -> (
     let b := alloc 1;
     let _ := put (b, 0, code);
-    let (kind, somes, value) := read_value (sysv64, r, b);
-    match kind with
-      | 0 -> "reject before typed construction"
-      | 1 -> spelled ("none", somes)
-      | 2 -> spelled (decimal value, somes)
-      | _ -> "no reader"
+    spelled_reading (read_value (sysv64, r, b), false)
   )
 
 let listed :=
@@ -356,6 +368,59 @@ let drop_case :=
       drop_words (carrier, alloc 16, first_initialized (alloc 16, 8))
     )
 
+let marked :=
+  | (mask : bytes, from : u32, stop : u32) : bytes -> match from == stop with
+    | true  -> mask
+    | false -> (
+      let _ := put (mask, from, 1);
+      marked (mask, from + 1, stop)
+    )
+
+// Some 42 of option (uint 64): tag 1 at byte 0, seven padding bytes, then
+// the payload. The first mask leaves the padding uninitialized, the second
+// the payload too.
+let tagged_42 :=
+  | (_ : u32) : bytes -> (
+    let b := bytes_with (16, 0, 1);
+    let _ := put (b, 8, 42);
+    b
+  )
+
+let boolean_byte :=
+  | (code : u32) : bytes -> (
+    let reading := read_value (sysv64, option boolean, bytes_with (1, 0, code));
+    spelled_reading (reading, true)
+  )
+
+// The quiet NaN 0x7fc00000 follows the tag of option (float 32) at byte 4.
+let tagged_nan :=
+  | (_ : u32) : bytes -> (
+    let b := bytes_with (8, 0, 1);
+    let _ := put (b, 6, 192);
+    let _ := put (b, 7, 127);
+    b
+  )
+
+let read_case :=
+  | (i : u32) : bytes -> match i with
+    | 0 -> (
+      let mask := marked (bytes_with (16, 0, 1), 8, 16);
+      let reading := read_masked (sysv64, option (uint 64), tagged_42 0, mask);
+      spelled_reading (reading, false)
+    )
+    | 1 -> (
+      let mask := bytes_with (16, 0, 1);
+      let reading := read_masked (sysv64, option (uint 64), tagged_42 0, mask);
+      spelled_reading (reading, false)
+    )
+    | 2 -> boolean_byte 1
+    | 3 -> boolean_byte 2
+    | 4 -> boolean_byte 3
+    | _ -> (
+      let reading := read_value (sysv64, option (float 32), tagged_nan 0);
+      spelled_reading (reading, false)
+    )
+
 // Neighbors of the rows that keep their niche, or lose it for a reason the
 // rows do not show.
 let adjacent :=
@@ -375,6 +440,12 @@ let adjacent :=
     | 12 -> ("drop some, box word uninitialized", drop_case 1)
     | 13 -> ("drop some, zero box word", drop_case 2)
     | 14 -> ("drop none over a box carrier", drop_case 3)
+    | 15 -> ("read some 42 of option (uint 64), padding uninitialized", read_case 0)
+    | 16 -> ("read the same, payload uninitialized", read_case 1)
+    | 17 -> ("read byte 1 as option boolean", read_case 2)
+    | 18 -> ("read byte 2 as option boolean", read_case 3)
+    | 19 -> ("read byte 3 as option boolean", read_case 4)
+    | 20 -> ("read a quiet NaN as option (float 32)", read_case 5)
     | _  -> ("", "")
 
 let adjacent_rows :=
