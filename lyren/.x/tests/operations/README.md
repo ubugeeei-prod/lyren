@@ -19,6 +19,8 @@ release product and requires status 0, an empty stderr and exactly the
 | [sum.lr](sum.lr) | none: math.sum | `sunk 56` from 0 and `sunk 66` from 10 for the even squares of [2, 7) |
 | [zip.lr](zip.lr) | operations_short | `emitted (1,97)`, then `right ended, released 2` after two pulls of each side |
 | [zip.lr](zip.lr) | operations_skip | `skipped`, then `emitted (1,97)` with one left pull and two right pulls |
+| [exact.lr](exact.lr) | operations_exact, run-time part | `refused, lengths 4 and 5, pulls 0 and 0` |
+| [exact.lr](exact.lr) | operations_filter, run-time part | `not exact` for a filter over the span of 4, while a transform stays `exactly 4` |
 | [push.lr](push.lr) | operations_push | `full, returned 9, region unchanged` at capacity 2 |
 | [split.lr](split.lr) | operations_split | `10,20,30 \| nothing` for split_at 3 of three words |
 | [deque.lr](deque.lr) | none: deque.pop_front | `pop_front: 2`, `3`, `4` after 4 joins the back of a full ring past its end |
@@ -104,6 +106,18 @@ keys without keeping their order agrees on 55 of the 110 keys, and
 checking for room before a resident key refuses the replacement and
 agrees on 80.
 
+exact.lr joins [zip.lr](../../../std/traversal/zip.lr) and
+[exact.lr](../../../std/traversal/exact.lr) after the library. Its zips
+count each side's pulls. Besides the two rows it reads the evidence of a
+span and a transform of it (4), an empty span (0), a span after two
+pulls (2), takes of 2 and 20 of ten items (2 and 10), take 0 and take 3
+of a filter (exactly 0, and not exact), a chain of 2 and 3 items (5) and
+the same chain after three pulls (2). Spans of 4 and 4 pair up and end
+with `done` after 5 left and 4 right pulls, and a filtered right side
+gives `no known length` without a pull. Letting a filter keep the count
+claims `exactly 4` for the filter row and turns the filtered zip into
+`(0,10) (1,11) unmatched`.
+
 sum.lr has no row either. Besides the even squares from 0 and from 10
 it takes the product of 1 to 5 from 1 (120) and from 0 (0), an empty
 span from 7 (7, one pull), a sum from 4294967290 that fails at item 3,
@@ -165,12 +179,14 @@ operations_skip case without an emission.
 operations_zero also asks to discharge retained obligations, and C0
 cannot observe a source's release. operations_push asks for an owned x;
 words are copied, so returning x unchanged is the observable part, and
-the release of operations_short is the reported unmatched item. The
-zip_exact and filter rows need exact-length evidence, a static property
-that S0 cannot state. operations_utf runs in the
-[std suite](../../../std/spec.lr). The row's "reject" for
-operations_region would be static in the full language; here it is a
-refusal at run time. The channel is a single-threaded model of one
+the release of operations_short is the reported unmatched item. In the
+full language exact-length evidence is static: operations_exact is a
+type error and operations_filter a missing guarantee. Here
+[exact.lr](exact.lr) computes the same evidence from the pipeline at run
+time, before any pull, so it checks the rule's run-time part only.
+operations_utf runs in the [std suite](../../../std/spec.lr). The row's
+"reject" for operations_region would be static in the full language;
+here it is a refusal at run time. The channel is a single-threaded model of one
 sender and one receiver, so it says nothing about threads, ordering or
 progress. The key and manifest rows need APIs that std does not have
 yet.

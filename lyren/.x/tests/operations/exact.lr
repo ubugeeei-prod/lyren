@@ -1,0 +1,102 @@
+// rows operations_exact: zip_exact lengths 4 and 5, and operations_filter:
+// arbitrary filter over exact length 4
+// A zip_exact of spans of 4 and 5 items is refused before either side
+// is pulled. A filter over the exact span of 4 has no exact length, even
+// though it emits two items, while a transform keeps the 4. Adjacent
+// cases: equal lengths pair up and end together, take and chain keep
+// exact counts, pulls reduce what remains, and an inexact side leaves a
+// zip_exact without a known length.
+
+let print_exactness :=
+  | (length : exactness) : u32 -> match length with
+    | exactly count -> (
+      let _ := print (bytes "exactly ");
+      print_decimal count
+    )
+    | not_exact     -> print (bytes "not exact")
+
+let exact_line :=
+  | (label : bytes) (source : traversal) : u32 -> (
+    let _ := print label;
+    let _ := print (bytes ": ");
+    let _ := print_exactness (exact_remaining source);
+    write 10
+  )
+
+// Pull a zip until it ends and print each pair.
+let drain_pairs :=
+  | (source : zipped) (limit : u32) : u32 -> match limit with
+    | 0 -> print (bytes " limit")
+    | _ -> (
+      let pair_step (kind, left, right, rest) := next_pair source;
+      match kind with
+        | pair_emitted    -> (
+          let _ := print (bytes " (");
+          let _ := print_decimal left;
+          let _ := print (bytes ",");
+          let _ := print_decimal right;
+          let _ := print (bytes ")");
+          drain_pairs rest (limit - 1)
+        )
+        | pair_skipped    -> drain_pairs rest (limit - 1)
+        | pair_done       -> print (bytes " done")
+        | pair_unmatched  -> print (bytes " unmatched")
+        | pair_overflowed -> print (bytes " overflow")
+    )
+
+let zip_line :=
+  | (label : bytes) (right left : traversal) : u32 -> (
+    let left_tally := new_tally 0;
+    let right_tally := new_tally 0;
+    let counted_left := counting left_tally left;
+    let counted_right := counting right_tally right;
+    let _ := print label;
+    let _ := print (bytes ":");
+    let _ := match zip_exact counted_right counted_left with
+      | zipped_exactly (pairs, count) -> (
+        let _ := print (bytes " exactly ");
+        let _ := print_decimal count;
+        drain_pairs pairs 20
+      )
+      | lengths_differ (left_count, right_count) -> (
+        let _ := print (bytes " refused, lengths ");
+        let _ := print_decimal left_count;
+        let _ := print (bytes " and ");
+        print_decimal right_count
+      )
+      | length_unknown -> print (bytes " no known length");
+    let _ := print (bytes ", pulls ");
+    let _ := print_decimal (pulls left_tally);
+    let _ := print (bytes " and ");
+    let _ := print_decimal (pulls right_tally);
+    write 10
+  )
+
+// The successor after count pulls.
+let after_pulls :=
+  | (count : u32) (source : traversal) : traversal -> match count with
+    | 0 -> source
+    | _ -> (
+      let step (_, _, rest) := next source;
+      after_pulls (count - 1) rest
+    )
+
+let main :=
+  | (_ : u32) -> (
+    let _ := zip_line (bytes "row exact") (span 10 15) (span 0 4);
+    let _ := exact_line (bytes "row filter") (filter (multiple_of 2) (span 0 4));
+    let _ := exact_line (bytes "span") (span 0 4);
+    let _ := exact_line (bytes "map") (map squared (span 0 4));
+    let _ := exact_line (bytes "empty span") (span 4 2);
+    let _ := exact_line (bytes "after two pulls") (after_pulls 2 (span 0 4));
+    let _ := exact_line (bytes "take 2 of 10") (take 2 (span 0 10));
+    let _ := exact_line (bytes "take 20 of 10") (take 20 (span 0 10));
+    let small := filter (below 3) (span 0 9);
+    let _ := exact_line (bytes "take 0 of a filter") (take 0 small);
+    let _ := exact_line (bytes "take 3 of a filter") (take 3 small);
+    let _ := exact_line (bytes "chain 2 and 3") (chain (span 5 8) (span 0 2));
+    let joined := chain (span 5 8) (span 0 2);
+    let _ := exact_line (bytes "chain after 3 pulls") (after_pulls 3 joined);
+    let _ := zip_line (bytes "equal") (span 10 14) (span 0 4);
+    zip_line (bytes "filtered side") (filter (below 12) (span 10 14)) (span 0 4)
+  )

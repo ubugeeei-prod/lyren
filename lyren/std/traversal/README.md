@@ -41,6 +41,8 @@ skip, so each pull does a bounded amount of work.
 | `find_item test t` | iter.find: the first item that passes, pulling nothing after it | `first_match`, `no_match`, `search_failed` |
 | `any_item test t` | iter.any with the pulls of find_item | `answered`, `answer_failed` |
 | `zip right left` | iter.zip in [zip.lr](zip.lr); `next_pair` pulls it | `pair_emitted` with both items, `pair_skipped`, `pair_done`, `pair_unmatched`, `pair_overflowed` |
+| `exact_remaining t` | the exact-length evidence of t in [exact.lr](exact.lr), without pulling | `exactly n`, `not_exact` |
+| `zip_exact right left` | iter.zip_exact: a zip whose sides certify the same count | `zipped_exactly (zip, n)`, `lengths_differ (left, right)`, `length_unknown` |
 | `enumerate t` | iter.enumerate in [enumerate.lr](enumerate.lr); `next_indexed` pulls it | `index_emitted` with the index and the item, `index_skipped`, `index_done`, `index_overflowed`, `index_exhausted` |
 | `reverse t` | iter.reverse in [reverse.lr](reverse.lr): the remaining items, last first | `reversed` with a traversal, or `not_double_ended` |
 | `collect t` | iter.collect into a region that doubles when full | `collected`, `collect_failed` |
@@ -84,6 +86,20 @@ stops at the first end: `pair_done` when `left` ends, without polling
 `right`, and `pair_unmatched` with the left item that `right` had no
 partner for. Words need no release, so reporting that item is all that
 releasing it means here. [zip.lr](zip.lr) joins after traversal.lr.
+
+`exact_remaining t` reads the exact-length evidence of 43-operations.md
+from the pipeline, without pulling it: how many items `t` emits before
+its end on normal exhaustion. A span or listing knows what lies between
+its cursor and its bound; a transform and a counter keep the count, since
+a skip or an overflow does not change what normal exhaustion would
+emit; a filter loses it, and so does the scalar source, whose scalars
+are not counted in advance. take gives the smaller of its budget and an
+exact input, and a spent budget is exactly 0 whatever its input; chain
+adds its input's rest to all of other, or after the switch gives other's
+rest. `zip_exact right left` compares both counts first and returns
+`lengths_differ` or `length_unknown` without pulling either side, so a
+zip it returns never ends with `pair_unmatched` unless a transform
+overflows. [exact.lr](exact.lr) joins after traversal.lr and zip.lr.
 
 `enumerate t` numbers the items of `t` from zero. Its state is the
 traversal and the index of its next item, so the index costs one word in
