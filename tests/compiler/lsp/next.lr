@@ -54,7 +54,8 @@ let brace_edits :=
 
 // Ranges count UTF-16 units: the snowman's error spans one unit and the
 // emoji's two. CRLF ends a line once. A string that meets a line break is
-// one error up to the break, and a run of three quotes is another.
+// one error up to the break, and a run of three quotes at the end of the
+// input is another.
 let utf16_ranges :=
   | (path : bytes) -> (
     let c := next_client path;
@@ -66,7 +67,7 @@ let utf16_ranges :=
     let snowman := next_item (0, 13, 14, "15", unsupported);
     let close := next_item (0, 16, 16, "5", "Expected ) to close the group");
     let open := next_item (2, 9, 13, "15", "Unterminated string");
-    let quotes := next_item (4, 9, 12, "15", "Multiline strings are not supported yet");
+    let quotes := next_item (4, 9, 12, "15", next_run_message 0);
     let line := cat (emoji, literal ",", cat (snowman, literal ",", close));
     let strings := cat (open, literal ",", quotes);
     let items := cat (line, literal ",", strings);
@@ -77,6 +78,32 @@ let utf16_ranges :=
     let unclosed := next_item (0, 16, 16, "5", "Expected ) to close the group");
     let _ := open_document (c, "y", "1", marked);
     let _ := exact (receive c, next_published ("y", 1, unclosed));
+    finish (c, 0)
+  )
+
+// A string that the lexer cannot finish is one invalid token from its raw
+// prefix or its first quote: one that a line break cuts short, a
+// multiline string with a line indented less than its closing quotes, a
+// run of three quotes that no line break follows and a multiline string
+// without a closing line, which runs to the end of the input.
+let string_tokens :=
+  | (path : bytes) -> (
+    let c := next_client path;
+    let prefixed := literal "let a := raw \\\"x\\n";
+    let block := literal "let d := \\\"\\\"\\\"\\nx\\n  \\\"\\\"\\\"\\n";
+    let alone := literal "let c := \\\"\\\"\\\" y\\n";
+    let rest := literal "let e := \\\"\\\"\\\"\\nabc\\n";
+    let _ := open_document (c, "x", "1", cat (append (prefixed, block), alone, rest));
+    let cut := next_item (0, 9, 15, "15", "Unterminated string");
+    let shallow :=
+      "A line of the multiline string is indented less than its closing quotes";
+    let lines := next_spanned (span (point (1, 9), point (3, 5)), "15", shallow);
+    let run := next_item (4, 9, 12, "15", next_run_message 0);
+    let open := span (point (5, 9), point (7, 0));
+    let unclosed := next_spanned (open, "15", "Unterminated multiline string");
+    let first := cat (cut, literal ",", append (lines, literal ","));
+    let items := cat (first, run, append (literal ",", unclosed));
+    let _ := next_errors (receive c, items, 4);
     finish (c, 0)
   )
 
@@ -453,6 +480,7 @@ let main :=
     let _ := bars_rows path;
     let _ := brace_edits path;
     let _ := utf16_ranges path;
+    let _ := string_tokens path;
     let _ := bounded_inputs path;
     let _ := next_queries path;
     let _ := next_formatting path;
