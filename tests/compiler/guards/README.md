@@ -14,9 +14,11 @@ reads `expect`, checks the program whose first line names that id and
 prints the verdict. A row without a program is listed as pending, and a
 program without a row fails the replay.
 
-- The verdict must equal the status. A rejection must name the rule,
-  and an unsupported verdict the feature. A recovered tree, a missing
-  feature and an exhausted limit never pass as a rejection.
+- The verdict must equal the status. A rejection must name the rule, an
+  unsupported verdict the feature and a limit verdict the limit. A
+  recovered tree, a missing feature and an exhausted limit never pass as
+  a rejection. A key counts only before a colon, so a value such as
+  `"status": "limit"` is never read as the key `"limit"`.
 - A scenario row describes a probe, so its rejection must lie inside a
   `when` slot of the tree. A later consequence, such as a body using a
   payload the guard already moved, does not count.
@@ -38,6 +40,8 @@ Each case changes one thing next to a scenario row.
 | [second](cases/second.lr) | dead | The guard of every arm is checked. |
 | [declared](cases/declared.lr) | log | A declared log effect still rejects the guard. |
 | [untyped](cases/untyped.lr) | poly | An untyped input is unsupported, not rejected. |
+| [forward](cases/forward.lr) | skip | Eight nested checks of later declarations are accepted. |
+| [nesting](cases/nesting.lr) | skip | A ninth ends with `limit nesting` instead of a native trap. |
 
 ## Controls
 
@@ -66,7 +70,7 @@ cat lyren/.x/tests/guards.jsonl tests/compiler/guards/cases.jsonl \
   lyren/.x/tests/guards/*.lr tests/compiler/guards/cases/*.lr | ./check
 ```
 
-The trimmed unit has 78,292 of C0's 81,919 input bytes, about 18,960 of
-its 21,999 tokens and 24,234 instructions. The replay of 28 rows and 19
-programs took 0.10 s, and the whole suite 2.9 s including both
+The trimmed unit has 79,175 of C0's 81,919 input bytes, about 19,160 of
+its 21,999 tokens and 24,835 instructions. The replay of 30 rows and 21
+programs took 0.11 s, and the whole suite 2.9 s including both
 compilations.
