@@ -56,6 +56,13 @@ labeled products and dependency lists. It accepts up to 32767 ASCII bytes
 and plain strings without spaces or escapes. General expressions, filesystem
 access and external packages are unavailable in this subset.
 
+A member's `.config.lr` can instead be an ordinary module of
+[env.std.build](../std/build/). Every member file that does not begin
+with `let env.workspace.schema.` goes to the
+[configuration evaluator](../compiler/build/#in-the-workspace-driver),
+and the planner reads its rows like the reader's. The root manifest
+still uses the reader.
+
 ## Inspect a manifest
 
 From the repository root on Linux x86-64, run these commands
@@ -91,6 +98,9 @@ source byte offset after the at sign.
 | C8 | Local dependency is missing or is not a library |
 | C9 | Missing schema projection or incorrect namespace |
 | C11 | Invalid linker backend, reference, task action or dependencies |
+| C12 | An ordinary module exports no root of type `request -> package` |
+| C13 | An ordinary module exports more than one root |
+| C14 | The root of an ordinary module reaches stream I/O |
 
 A workspace command reads its uncached member manifests with one
 [batch reader](manifests_entry.lr) process. Each input frame is a
