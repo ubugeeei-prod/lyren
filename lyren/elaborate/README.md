@@ -102,18 +102,26 @@ or an exhausted limit is never a rejection.
 | --- | --- |
 | `rejected` | `effect`, `ownership`, `type`, `scope` or `coverage` |
 | `unsupported` | `tree`, `binder`, `recursion`, `clauses`, `pattern`, `expression`, `type` or `effects` |
-| `limit` | 1 declarations, 2 bindings, 3 types, 4 steps, 5 depth, 6 snapshots |
+| `limit` | `declarations`, `bindings`, `types`, `steps`, `depth`, `snapshots` or `nesting` |
 
 ## Limits and cost
 
-| Table | Limit |
+| Limit | Bound |
 | --- | --- |
-| Declarations | 1,024 in 1,024 name buckets |
-| Bindings | 512 |
-| Type records | 4,096 of 16 bytes |
-| Steps | 400,000 |
-| Nesting | 48 checks, unifications and type expressions |
-| Arm snapshots | 4,096 bytes of moved states |
+| `declarations` | 1,024 in 1,024 name buckets |
+| `bindings` | 512 |
+| `types` | 4,096 records of 16 bytes |
+| `steps` | 400,000 |
+| `depth` | 48 nested checks of expressions, unifications and type expressions |
+| `snapshots` | 4,096 bytes of moved states for match arms |
+| `nesting` | 8 declarations checked within one another |
+
+A declaration is checked on its first use, so a use of a later
+declaration nests its check inside the user's. Each level takes about 13
+of the 255 native frames that B0 code has, and a chain of 26 such uses
+trapped before the `nesting` limit existed. Within the parser's own
+nesting limits, the deepest expression inside eight nested checks still
+ends with a verdict.
 
 The arena takes 98,368 bytes beside the syntax arena. On Apple silicon
 a 54,776-byte unit of 400 functions, each matching an option with a
