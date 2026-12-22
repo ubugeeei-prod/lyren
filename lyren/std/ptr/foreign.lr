@@ -22,9 +22,10 @@ let foreign_view :=
 let registration := new (u32, u32, u32)
 
 // The table holds one record per slot: generation, state, then the
-// registered loan as seven words, its origin's pool, slot, generation, low
-// and high, its permission as 0 or 1, and its address. The creator
-// chooses the registry's identity, as it does a pool's.
+// registry's own loan as nine words, its origin's pool, slot, generation,
+// low and high, its permission as 0 or 1, its loan and that loan's
+// generation, and its address. The creator chooses the registry's
+// identity, as it does a pool's.
 let registry := new (bytes, u32)
 
 let enrollment :=
@@ -35,22 +36,22 @@ let enrollment :=
   )
 
 let registry_record :=
-  | (slot : u32) : u32 -> slot * 36
+  | (slot : u32) : u32 -> slot * 44
 
 let registry_total :=
-  | (table : bytes) : u32 -> (size table) / 36
+  | (table : bytes) : u32 -> (size table) / 44
 
 // A registry of 1 to 4,096 slots. Any other count traps.
 let create_registry :=
   | (identity count : u32) : registry -> (
     let length := match (count - 1) < 4096 with
-      | true  -> count * 36
+      | true  -> count * 44
       | false -> pool_trap 0;
     registry (alloc length, identity)
   )
 
-// The registry keeps a loan, never the owner, so an owned origin is
-// recorded as exclusive.
+// The registry holds a loan, never the owner, so it records at most
+// exclusive.
 let loan_code :=
   | (right : permission) : u32 -> match right with
     | shared    -> 0
@@ -63,15 +64,18 @@ let code_permission :=
     | _ -> exclusive
 
 let store_loan :=
-  | (table : bytes) (record : u32) (loan : pointer) : u32 -> (
-    let pointer (origin (owner, slot, generation, low, high, right), location) := loan;
+  | (table : bytes) (record : u32) (kept : pointer) : u32 -> (
+    let pointer (from, location) := kept;
+    let origin (owner, slot, generation, low, high, right, loan, lent_at) := from;
     let _ := pool_store_word table (record + 8) owner;
     let _ := pool_store_word table (record + 12) slot;
     let _ := pool_store_word table (record + 16) generation;
     let _ := pool_store_word table (record + 20) low;
     let _ := pool_store_word table (record + 24) high;
     let _ := pool_store_word table (record + 28) (loan_code right);
-    pool_store_word table (record + 32) location
+    let _ := pool_store_word table (record + 32) loan;
+    let _ := pool_store_word table (record + 36) lent_at;
+    pool_store_word table (record + 40) location
   )
 
 let stored_loan :=
@@ -82,8 +86,10 @@ let stored_loan :=
     let low := pool_word table (record + 20);
     let high := pool_word table (record + 24);
     let right := code_permission (pool_word table (record + 28));
-    let from := origin (owner, slot, generation, low, high, right);
-    pointer (from, pool_word table (record + 32))
+    let loan := pool_word table (record + 32);
+    let lent_at := pool_word table (record + 36);
+    let from := origin (owner, slot, generation, low, high, right, loan, lent_at);
+    pointer (from, pool_word table (record + 40))
   )
 
 // The lowest free slot, or the slot total when none is free.
@@ -94,24 +100,38 @@ let registry_free :=
       | true  -> slot
       | false -> registry_free table (slot + 1) total
 
-// Register a live loan for callbacks.
-let register :=
-  | (callbacks : registry) (heap : pool) (loan : pointer) : enrollment -> (
+// Keep a loan in a free slot: a child of the registered pointer over its
+// range, never the owner, which unregister ends.
+let enroll :=
+  | (callbacks : registry) (heap : pool) (lender : pointer) (slot : u32)
+    : enrollment -> (
     let registry (table, identity) := callbacks;
-    let pointer (from, _) := loan;
+    let pointer (from, location) := lender;
+    let origin (_, _, _, low, high, right, _, _) := from;
+    match lend heap from low high location (lent right) with
+      | derive_refused reason -> enroll_refused reason
+      | derived loan          -> (
+        let record := registry_record slot;
+        let generation := pool_word table record;
+        let _ := pool_store_word table (record + 4) slot_live;
+        let _ := store_loan table record loan;
+        enrolled (registration (identity, slot, generation))
+      )
+  )
+
+// Register a live pointer for callbacks. The registry holds its own loan
+// until the registration ends.
+let register :=
+  | (callbacks : registry) (heap : pool) (lender : pointer) : enrollment -> (
+    let registry (table, _) := callbacks;
+    let pointer (from, _) := lender;
     let total := registry_total table;
     let slot := registry_free table 0 total;
     match origin_check heap from with
       | denied reason -> enroll_refused reason
       | permitted     -> match slot == total with
         | true  -> registry_full
-        | false -> (
-          let record := registry_record slot;
-          let generation := pool_word table record;
-          let _ := pool_store_word table (record + 4) slot_live;
-          let _ := store_loan table record loan;
-          enrolled (registration (identity, slot, generation))
-        )
+        | false -> enroll callbacks heap lender slot
   )
 
 // Whether the handle names the current registration of its slot.
@@ -142,24 +162,25 @@ let callback_loan :=
       | true  -> derived (stored_loan table (registry_record slot))
   )
 
-// End a registration once its callbacks are quiescent. Its slot moves to
-// the next generation, or retires at the largest one, so the ended handle
+// End a registration once its callbacks are quiescent. Its loan ends, if
+// the reservation has not ended it already, and its slot moves to the
+// next generation, or retires at the largest one, so the ended handle
 // never matches again.
 let unregister :=
-  | (callbacks : registry) (handle : registration) : release_result -> (
+  | (callbacks : registry) (heap : pool) (handle : registration) : release_result -> (
     let registry (table, _) := callbacks;
     let registration (_, slot, generation) := handle;
     let record := registry_record slot;
     match registration_current callbacks handle with
       | false -> release_refused stale_registration
-      | true  -> match generation == largest_word with
-        | true  -> (
-          let _ := pool_store_word table (record + 4) slot_retired;
-          released
-        )
-        | false -> (
-          let _ := pool_store_word table record (generation + 1);
-          let _ := pool_store_word table (record + 4) slot_free;
-          released
-        )
+      | true  -> (
+        let _ := end_loan heap (stored_loan table record);
+        let _ := match generation == largest_word with
+          | true  -> pool_store_word table (record + 4) slot_retired
+          | false -> (
+            let _ := pool_store_word table record (generation + 1);
+            pool_store_word table (record + 4) slot_free
+          );
+        released
+      )
   )

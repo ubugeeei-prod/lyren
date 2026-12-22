@@ -2,8 +2,8 @@
 
 Suite 40 runs the [provenance scenarios](../../../lyren/.x/tests/provenance.jsonl)
 through the [pointer library](../../../lyren/std/ptr/).
-[replay.lr](replay.lr) joins `origin.lr`, `foreign.lr` and `device.lr`
-into one library file. For each row with a
+[replay.lr](replay.lr) joins `origin.lr`, `loan.lr`, `foreign.lr` and
+`device.lr` into one library file. For each row with a
 [program](../../../lyren/.x/tests/provenance/), it joins that library,
 `io.lr` and the program, compiles the unit with the suite's C0 and runs
 it with empty stdin. The program must exit 0 with an empty stderr. The

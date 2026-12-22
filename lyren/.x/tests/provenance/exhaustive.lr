@@ -38,6 +38,8 @@ let refusal_code :=
     | no_register        -> 11
     | register_width     -> 12
     | register_direction -> 13
+    | not_loan           -> 14
+    | loans_exhausted    -> 15
 
 // One case: the pool base, the reservation's start and length, the
 // pointer's range from low to the one-past high, whether the reservation
@@ -301,7 +303,7 @@ let view_walk :=
         let location := address p;
         let expected := model_view state location count width;
         let observed := match view heap p count width with
-          | derived _             -> 0
+          | derived formed        -> expect_released (end_loan heap formed)
           | derive_refused reason -> refusal_code reason;
         let _ := compare state 5 location expected observed;
         let _ := model_count tally 4;
@@ -332,19 +334,37 @@ let store_words :=
       )
   )
 
-// The pointer a case uses, its range and whether it is a shared loan:
-// kind 0 the owner, 1 a shared loan of it, 2 a byte view from offset 1.
+// The pointer a case uses: kind 0 the owner, 1 a shared loan of it, 2 a
+// byte view from offset 1.
 let case_pointer :=
-  | (heap : pool) (owner : pointer) (kind length : u32) : (pointer, u32, u32, bool) -> (
+  | (heap : pool) (owner : pointer) (kind length : u32) : pointer -> (
     let start := address owner;
-    let end_marker := start + length;
     match kind with
-      | 0 -> (owner, start, end_marker, false)
-      | 1 -> (expect_derived (share heap owner), start, end_marker, true)
-      | _ -> (
-        let inner := pointer_at owner (start + 1);
-        (expect_derived (view heap inner (length - 1) 1), start + 1, end_marker, false)
-      )
+      | 0 -> owner
+      | 1 -> expect_derived (share heap owner)
+      | _ -> expect_derived (view heap (pointer_at owner (start + 1)) (length - 1) 1)
+  )
+
+// What the model knows of a case: the range of its pointer's kind, which
+// it derives from the start and length alone, and whether it is shared.
+let case_model :=
+  | (base start length kind freed : u32) (values init : bytes) : model_case -> (
+    let low := match kind with
+      | 2 -> start + 1
+      | _ -> start;
+    let live := freed == 0;
+    let shared_loan := kind == 1;
+    let high := start + length;
+    model_case (base, start, length, low, high, live, shared_loan, values, init)
+  )
+
+let walk_case :=
+  | (heap : pool) (state : model_case) (tally : bytes) (p : pointer) : u32 -> (
+    let model_case (_, _, _, low, high, _, _, _, _) := state;
+    let _ := access_walk heap state tally p low;
+    let _ := view_walk heap state tally p 0;
+    let _ := compare_derivation state tally p (low - 1);
+    compare_derivation state tally p (high + 1)
   )
 
 let run_case :=
@@ -354,19 +374,12 @@ let run_case :=
     let values := alloc 8;
     let init := alloc 8;
     let _ := store_words heap owner values init words length;
-    let (p, low, high, shared_loan) := case_pointer heap owner kind length;
-    let live := freed == 0;
-    let _ := match live with
-      | true  -> 0
-      | false -> expect_released (release heap owner);
-    let start := address owner;
-    let state := model_case (
-      base, start, length, low, high, live, shared_loan, values, init
-    );
-    let _ := access_walk heap state tally p low;
-    let _ := view_walk heap state tally p 0;
-    let _ := compare_derivation state tally p (low - 1);
-    compare_derivation state tally p (high + 1)
+    let state := case_model base (address owner) length kind freed values init;
+    let p := case_pointer heap owner kind length;
+    let _ := match freed with
+      | 0 -> 0
+      | _ -> expect_released (release heap owner);
+    walk_case heap state tally p
   )
 
 let expect_reserved :=

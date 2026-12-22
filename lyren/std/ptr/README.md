@@ -2,9 +2,10 @@
 
 [origin.lr](origin.lr) separates numeric addresses from access authority
 as [23-provenance.md](../../.x/spec/23-provenance.md) requires. It is
-plain S0, so C0 compiles it into any program that prepends it, with
-[foreign.lr](foreign.lr) after it for foreign calls and callbacks and
-[device.lr](device.lr) for device registers.
+plain S0, so C0 compiles it into any program that prepends it together
+with [loan.lr](loan.lr), which holds views and shared loans. Each calls
+the other. [foreign.lr](foreign.lr) adds foreign calls and callbacks and
+[device.lr](device.lr) device registers after them.
 
 - An address is a `u32`. Arithmetic on it, such as tagging and untagging
   low bits, grants nothing.
@@ -47,18 +48,29 @@ is a valid pointer, though no byte there is accessible.
 | `address p` | none | the address |
 | `at p a` | a lies in the origin's range, the one-past marker included | `derived`, `derive_refused` |
 | `advance p count width` | count × width and the new address fit 32 bits, then `at` | same |
-| `view heap p count width` | live origin, the byte length fits, the range, alignment | a loan narrowed to the view |
-| `share heap p` | live origin | a shared loan of the same range at the same address |
+| `view heap p count width` | live origin, the byte length fits, the range, alignment, a free loan record | a loan narrowed to the view |
+| `share heap p` | live origin, a free loan record | a shared loan of the same range at the same address |
+| `end_loan heap p` | live origin, a loan rather than the owner | `released`, `release_refused` |
 | `load_u8`, `load_u32`, `load_unaligned_u32` | live origin, range, alignment, initialization | `loaded`, `load_refused` |
 | `store_u32` | live origin, range, alignment, a permission that writes | `stored`, `store_refused` |
 | `unchecked_load_u32 heap p` | none | the word |
 
-An origin is live while its pool has the same identity and its slot is
-reserved at the same generation. Release and reset end a reservation:
-its bytes become uninitialized and its generation moves on, so every
+An origin is live while its pool has the same identity, its slot is
+reserved at the same generation and its loan, with every loan above it,
+is live. Release and reset end a reservation: its bytes become
+uninitialized, its loans end and its generation moves on, so every
 origin made from it is dead, even when the next reservation reuses the
 address. Deriving from a dead origin again revives nothing. A slot at
 the largest generation retires instead, so no generation repeats.
+
+Views and shared loans form the tree of loans of the raw access model in
+[18-interfaces.md](../../.x/spec/18-interfaces.md). Each is a record of
+the pool's loan table, eight per slot, that names its parent loan, so a
+child has at most its parent's rights. `end_loan` ends a loan
+explicitly. Every pointer with that loan and every loan made from it is
+dead afterwards, while the parent keeps its rights. The owner is loan 0
+and ends only by release. A full table refuses a new loan as
+`loans_exhausted`.
 
 A range check covers the whole byte range and refuses an end past the
 last 32-bit address as `wrapping_range` before it compares the end with
@@ -68,7 +80,7 @@ one, needs a live origin and an address aligned to the largest power of
 two dividing its element width, at most eight. A refusal names the first
 rule broken: `other_pool`, `dead_origin`, `outside_origin`,
 `wrapping_range`, `misaligned`, `read_only`, `uninitialized`,
-`not_owner` or `stale_registration`.
+`not_owner`, `stale_registration`, `not_loan` or `loans_exhausted`.
 
 Every refusal returns before any storage byte is read or written.
 `touched heap` counts the storage bytes that loads and stores have
@@ -86,22 +98,23 @@ forms a view of the expected elements there, so the answer must lie in
 the loan, be aligned and arrive while the loan is live. The number alone
 never chooses an origin.
 
-A callback names a `registration`, never a pointer. `register` records a
-live loan in a registry slot under the slot's current generation and
-keeps a loan, never the owner. `callback_loan` returns that loan only
-for the current registration of the slot. `unregister`, once the
-callbacks are quiescent, moves the slot to the next generation, so an
-ended handle is refused as `stale_registration`, even after the same
-slot registers a loan of the same address again. The loan a callback
-receives is checked again by every access, so a released reservation
-reads nothing, even through a current handle.
+A callback names a `registration`, never a pointer. `register` lends
+the registry its own loan of a live pointer's range, never the owner,
+and records it in a registry slot under the slot's current generation.
+`callback_loan` returns that loan only for the current registration of
+the slot. `unregister`, once the callbacks are quiescent, ends the loan
+and moves the slot to the next generation, so an ended handle is
+refused as `stale_registration`, even after the same slot registers a
+loan of the same address again. The loan a callback receives is checked
+again by every access, so a released reservation reads nothing, even
+through a current handle.
 
 | Operation | Checks, in order | Result |
 | --- | --- | --- |
 | `foreign_view heap loan n count width` | n lies in the loan, then those of `view` | `derived`, `derive_refused` |
-| `register callbacks heap loan` | live loan, a free slot | `enrolled`, `registry_full`, `enroll_refused` |
+| `register callbacks heap p` | live origin, a free slot, a free loan record | `enrolled`, `registry_full`, `enroll_refused` |
 | `callback_loan callbacks handle` | the registry, the slot, the generation | `derived`, `derive_refused` |
-| `unregister callbacks handle` | the same | `released`, `release_refused` |
+| `unregister callbacks heap handle` | the same | `released`, `release_refused` |
 
 ## Device registers
 
@@ -134,22 +147,22 @@ standing in for the hardware. Refusals add `other_device`,
 
 The full language keeps origins static and needs no word for them at run
 time. S0 cannot check them statically, so each pointer carries its
-origin, about seven words, and every operation checks it at run time.
-That is the shadow state of checked execution, not the release
-representation.
+origin, nine words, and every operation checks it at run time, walking
+its loans up to the owner. That is the shadow state of checked
+execution, not the release representation.
 
 S0 cannot seal a type. A program that builds an origin with its
 constructor passes only where the origin names a live reservation of the
-pool and stays within its bytes, so a forgery gains no more than that
-reservation already grants. Pools take their identity from their creator
-for the same reason.
+pool, and live loans of it, and stays within its bytes, so a forgery
+gains no more than that reservation already grants. Pools take their
+identity from their creator for the same reason.
 
 Addresses are 32 bits. A pool holds 1 to 4,096 slots, its base and slot
 size are multiples of eight and its last one-past marker fits 32 bits.
 Other shapes trap before any storage exists. A full-range copy of the
 owner made with `at` is the owner, as a raw copy shares its origin.
-Loans end with their reservation, not on their own, so nothing yet
-suspends the owner while an exclusive loan is active. Foreign code is
+A live loan does not yet suspend its owner or siblings, and a shared
+loan does not yet freeze their writes. Foreign code is
 an S0 function that receives and returns numbers, so no foreign contract
 is checked beyond the elements a caller asks for, and no foreign API
 returns fresh storage. A device is a register file in memory: no real
