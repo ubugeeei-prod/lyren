@@ -227,6 +227,36 @@ let typed :=
       )
   )
 
+let effect_free :=
+  | (rows : bytes) (row : bytes) -> match contains rows row 0 with
+    | true  -> 0
+    | false -> (
+      let _ := log (literal rows);
+      fail "Division library reports an effect or allocation.\n"
+    )
+
+// //compiler:cost reads the B0 that C0 emits for the library before
+// guard.lr. The check, the operations and the formats read, write and
+// allocate nothing. int and uint trap without an effect on a width they
+// cannot make.
+let library_cost :=
+  | (root driver : u32) -> (
+    let compiler := system_call ("cat\t", core_inputs 0);
+    let tool := file (literal "lyren/compiler/cost.lr");
+    let _ := save (under (root, "app/main.lr"), cat (compiler, lf 0, tool));
+    let query := app_build root driver "release" ".work/release/app/main";
+    let input := under (root, "stdin");
+    let _ := save (input, division_source "guard.lr");
+    let rows := buffer (must_run (query, input, root));
+    let _ := effect_free rows "\tcheck_divisor\t{}\t0\t0\n";
+    let _ := effect_free rows "\tdiv\t{}\t0\t0\n";
+    let _ := effect_free rows "\tmod\t{}\t0\t0\n";
+    let _ := effect_free rows "\tquot\t{}\t0\t0\n";
+    let _ := effect_free rows "\trem\t{}\t0\t0\n";
+    let _ := effect_free rows "\tint\t{}\t0\t0\n";
+    effect_free rows "\tuint\t{}\t0\t0\n"
+  )
+
 // Rows whose operands stay unknown until run time. caught and over reuse
 // the pairs program: an unknown u32 divisor of zero is caught as data, and
 // a checked i8 divisor of either sign keeps the minimum over -1. Returns
@@ -393,6 +423,7 @@ let main :=
     let b := buffer rows;
     let pairs := pair_rows root programs rows b 0 0;
     let scenarios := evidence_rows root driver toolchain programs;
+    let _ := library_cost root driver;
     let (seeds, folds) := seed_rows root driver toolchain rows b 0 0 0;
     let _ := ensure (0 < pairs, "No division pair rows.\n");
     let _ := ensure (0 < seeds, "No division S0 rows.\n");
