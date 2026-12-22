@@ -124,6 +124,25 @@ follows abi.lr and handles the slot in both directions:
 | `c_take_status`, after a foreign call | Reads the payload with `c_read_image`, which can still refuse it | Returns the status without reading the slot, which the callee left untouched |
 | `c_give_status`, returning to a foreign caller | Writes the payload with `c_write_image` and returns 0, or refuses without writing | Returns the status without writing. A failure with status 0 is refused, since the caller would read a slot holding no payload |
 
+## Objects
+
+A binding names its target and convention, and its objects must match
+them before linking. [abi_objects.lr](abi_objects.lr) follows abi.lr.
+`c_offer_object (target, object)` reads only the file header, in header
+order:
+
+| Field | x86_64-linux-none, sysv64 | thumbv7m-none-eabi, aapcs32-base |
+| --- | --- | --- |
+| Magic and class | ELF64, a 64-byte header | ELF32, a 52-byte header |
+| Byte order and header version | Little endian, version 1 | Little endian, version 1 |
+| Type | Relocatable or executable | Relocatable or executable |
+| Machine | EM_X86_64 (62) | EM_ARM (40) |
+| Flags | Any | EABI version 5, no hardware floating point |
+
+The result is `c_object_serves` or `c_object_refused` with the first
+field at fault. Shared objects and other types are refused as not static,
+since the profile has no dynamic loader.
+
 ## Checks
 
 [Suite 44](../../../../tests/compiler/abi/) replays the
@@ -144,7 +163,10 @@ cat $n/abi.lr $n/abi_calls.lr $t/words.lr $t/calls.lr $t/probes.lr > "$work/abi.
 
 Build the span and status program the same way from `abi.lr`,
 `abi_spans.lr`, `abi_status.lr`, `words.lr`, `status.lr` and `spans.lr`,
-and compare its listing with `spans.txt`.
+and compare its listing with `spans.txt`. Build the object program from
+`abi.lr`, `abi_objects.lr`, `words.lr` and `objects.lr`, and run it on
+`abi.jsonl`, one NUL byte and `lyren/bootstrap/b0/mlir/linux0.static`.
+Compare its listing with `objects.txt`.
 
 ## Limits
 
