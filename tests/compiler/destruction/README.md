@@ -79,6 +79,27 @@ destruction_partial.
 | [failing_initializer](cases/failing_initializer.lr) | partial | The buffer's initializer fails: the record's frame destroys only the file. |
 | [published_failure](cases/published_failure.lr) | partial | A failure after construction destroys the whole stream, then its buffer and its file. |
 
+## Loan matrix
+
+The rows and cases are single examples. [loans.lr](loans.lr) checks the
+loan rules over every program that lends one handle `h` to a call of one
+to three arguments, each `h` for a `ref`, a `mut` or an owned input, or
+`(peek h)`, `(bump h)` or `(close h)`, whose own call reads, writes or
+takes `h`: 258 programs. A model written from the specification, not from
+the checker, follows `h` through the arguments: a direct argument lends
+it until the call returns, an exclusive loan takes effect as the call
+starts, and an argument's own call ends before that. It names the first
+argument that breaks a rule. The checker must print `accepted` when
+there is none, and otherwise `rejected ownership` at that argument's `h`.
+Each program runs in a child of the suite, since the suite's arena never
+frees. The model rejects 202 of the 258 programs: of the programs with
+one, two and three arguments it accepts 6, 15 and 35. The suite prints
+the counts:
+
+```text
+258 loan programs, 202 of them rejected, agree with the model
+```
+
 ## Controls
 
 Each of these changes made the replay fail. Dropping a record's fields
@@ -99,6 +120,13 @@ differs from the run`. The others change `lend_argument` and `end_loan`.
   from the status`.
 - Not looking inside parentheses: case parenthesized is accepted,
   `verdict: differs from the status`.
+
+The matrix runs after the rows, so these changes stop the replay at a
+row first. Run before the rows, it fails on its own at the first program
+that disagrees and prints that program. Without the same-call conflict,
+`call h h` for a `mut` and a `ref` input is accepted, while the model
+says `rejected ownership@263`. Rejecting every second loan rejects
+`call h h` for two `ref` inputs, which the model accepts.
 
 ## Run on Apple silicon
 
@@ -122,5 +150,6 @@ printf D | cat - image | ./evaluator
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite, five
-compilations and 19 programs included, in 2.4 s of user time. It took
-8.6 to 17.8 s of wall time while other builds shared the machine.
+compilations, 19 programs and the 258 of the loan matrix included, in
+3.5 s of user time and 11.8 s of wall time while other builds shared
+the machine.
