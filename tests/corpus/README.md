@@ -111,7 +111,7 @@ seed=lyren/bootstrap/b0/mlir/linux0.static
 chmod 700 "$work/trim"
 cat lyren/syntax/{arena,lexer,expressions,groups,clauses}.lr lyren/elaborate/parse.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/parse"
-cat lyren/syntax/arena.lr lyren/elaborate/{tree,arena,words,types,scope,effects,expressions,guards,declarations,print,report,records,main}.lr |
+cat lyren/syntax/arena.lr lyren/elaborate/{tree,arena,words,types,scope,ownership,effects,expressions,guards,declarations,print,report,records,main}.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/elaborate"
 chmod 700 "$work/parse" "$work/elaborate"
 for src in 'let s : str := "a"' 'let s : str := "\x41"' 'let s : string := "a"' 'let s : string := "\x41"' ; do
