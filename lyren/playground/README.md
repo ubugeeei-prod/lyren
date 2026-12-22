@@ -94,7 +94,7 @@ do cat "$f"; echo; done > "$work/page.lr"
 chmod 700 "$work/page"
 for f in "$work"/{compiler,checker,backend,locate,inspect,share,lint,format}.wasm \
   "$work"/{codes.txt,worker.html,script.html} \
-  "$page"/examples/{uppercase,count,frames,clauses,identifiers}.lr \
+  "$page"/examples/{uppercase,count,frames,clauses,identifiers,postfix}.lr \
   lyren/compiler/examples/{tree,example}.lr "$page/examples/unknown.lr"
 do wc -c < "$f" | tr -d ' '; cat "$f"; done > "$work/frames"
 "$work/page" < "$work/frames" > "$work/playground.html"
@@ -139,6 +139,7 @@ comes with it. Its order is the menu order and the frame order.
 | Parse length-prefixed frames | [examples/frames.lr](examples/frames.lr) | `hello`, `lyren`, then an error at byte 20 |
 | Overloaded clauses | [examples/clauses.lr](examples/clauses.lr) | `zero` and `some bytes` |
 | Typed identifiers | [examples/identifiers.lr](examples/identifiers.lr) | `post 42 by user 7` |
+| Evaluate postfix arithmetic | [examples/postfix.lr](examples/postfix.lr) | `14`, `2`, then three refused lines |
 | Shared subtree | [tree.lr](../compiler/examples/tree.lr) | `A` |
 | Choose a letter | [example.lr](../compiler/examples/example.lr) | `A` and LF |
 | A rejected program | [examples/unknown.lr](examples/unknown.lr) | E19 at line 7, column 25 |
@@ -149,7 +150,9 @@ the bytes read before the read that depends on it. A refusal carries the
 offset of the first byte it could not accept. S0 checks these bounds as it
 runs and cannot yet prove them. The identifiers example gives two u32
 numbers distinct types with `new`. Passing a post where a user is expected
-stops Check with E11.
+stops Check with E11. The postfix example keeps its stack as a recursive
+sum and matches the stack's shape for each operator, so a missing operand
+and a division by zero are refused for their line instead of trapping.
 
 ## Use the page
 
@@ -252,6 +255,11 @@ Linux in the native job.
   not digits. Input of 1,024 bytes fits its buffer and 1,025 bytes do
   not. C0 rejects the identifiers example with E11 when reply is passed
   to show_user.
+* The postfix example adds to a nine-digit operand, refuses a tenth
+  digit and a stray byte, wraps a product and a difference modulo 2^32,
+  prints nothing for a blank line and evaluates a last line without a
+  line break. A line of 4,000 operands runs in constant stack. C0
+  rejects it with E10 when an arm of operate is blanked.
 * Two generations of the page, the scripts and every module are
   identical. The menu lists the examples in order. The editor and every
   example template match their file and input after unescaping, with no

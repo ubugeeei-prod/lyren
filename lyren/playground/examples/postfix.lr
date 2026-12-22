@@ -1,0 +1,128 @@
+// Evaluate postfix arithmetic such as 3 4 + 2 * on each line of standard
+// input. The stack is a sum: empty, or a value pushed onto a stack. An
+// operator matches the shape of the stack, so a missing operand or a
+// division by zero is reported for its line instead of trapping. Each
+// match names every constructor once: delete the inner empty arm of
+// operate and Check reports E10.
+let stack := (
+  | empty
+  | push (u32, stack)
+)
+
+let outcome := (
+  | ok stack
+  | failed bytes
+)
+
+let write_bytes :=
+  | (text : bytes) (at : u32) : u32 -> match at == (size text) with
+    | true  -> 0
+    | false -> (
+      let _ := write (get (text, at));
+      write_bytes text (at + 1)
+    )
+
+// The argument type selects the clause: text or a decimal number.
+let emit :=
+  | (text : bytes) -> write_bytes text 0
+  | (n : u32) : u32 -> (
+    let _ := match n < 10 with
+      | true  -> 0
+      | false -> emit (n / 10);
+    write (48 + (n % 10))
+  )
+
+let operator :=
+  | 42 -> true
+  | 43 -> true
+  | 45 -> true
+  | 47 -> true
+  | _  -> false
+
+// Addition, subtraction and multiplication wrap modulo 2^32, as in S0.
+let apply :=
+  | (op left right : u32) (rest : stack) : outcome -> match op with
+    | 42                 -> ok (push (left * right, rest))
+    | 43                 -> ok (push (left + right, rest))
+    | 45                 -> ok (push (left - right, rest))
+    | 47 when right == 0 -> failed "division by zero"
+    | _                  -> ok (push (left / right, rest))
+
+// The top of the stack is the right operand.
+let operate :=
+  | (op : u32) (operands : stack) : outcome -> match operands with
+    | empty -> failed "missing operand"
+    | push (right, below) -> match below with
+      | empty -> failed "missing operand"
+      | push (left, rest) -> apply op left right rest
+
+// A finished line holds exactly one value. A blank line prints nothing.
+let report :=
+  | (result : outcome) : u32 -> match result with
+    | failed reason -> (
+      let _ := emit "error: ";
+      let _ := emit reason;
+      write 10
+    )
+    | ok operands -> match operands with
+      | empty -> 0
+      | push (n, below) -> match below with
+        | empty -> (
+          let _ := emit n;
+          write 10
+        )
+        | push (_, _) -> report (failed "missing operator")
+
+// Skip the rest of a refused line. True when a line break ended it.
+let skip :=
+  | (_ : u32) : bool -> match read 0 with
+    | 4294967295 -> false
+    | 10         -> true
+    | _          -> skip 0
+
+let refuse :=
+  | (reason : bytes) : bool -> (
+    let _ := report (failed reason);
+    skip 0
+  )
+
+let finish :=
+  | (operands : stack) (more : bool) : bool -> (
+    let _ := report (ok operands);
+    more
+  )
+
+// Any byte other than a digit ends the number read so far.
+let pushed :=
+  | (operands : stack) (number digits : u32) : stack -> match digits with
+    | 0 -> operands
+    | _ -> push (number, operands)
+
+// Read one line. number holds the digits read so far. Nine digits always
+// fit in u32, so a tenth is refused. True when more input may follow.
+// Every call back into evaluate is its last step, so a long line needs
+// no deeper calls than a short one. Only the stack of values grows.
+let evaluate :=
+  | (operands : stack) (number digits : u32) : bool -> (
+    let byte := read 0;
+    let digit := byte - 48;
+    match byte with
+      | _ when digit < 10 -> match digits with
+        | 9 -> refuse "number over nine digits"
+        | _ -> evaluate operands ((number * 10) + digit) (digits + 1)
+      | 4294967295 -> finish (pushed operands number digits) false
+      | 10         -> finish (pushed operands number digits) true
+      | 32         -> evaluate (pushed operands number digits) 0 0
+      | _ when operator byte -> match operate byte (pushed operands number digits) with
+        | ok after      -> evaluate after 0 0
+        | failed reason -> refuse reason
+      | _ -> refuse "unexpected byte"
+  )
+
+let lines :=
+  | (more : bool) : u32 -> match more with
+    | true  -> lines (evaluate empty 0 0)
+    | false -> 0
+
+let main :=
+  | (_ : u32) -> lines true
