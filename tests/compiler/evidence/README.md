@@ -131,6 +131,29 @@ literal at `u32` reports E30. A `nat` value, a call returning `nat` and a
 numeral defaulted to `u32` without an expected type each report E38 in
 the other type.
 
+## Goals at a cursor
+
+Suite 35 also builds the [goal reporter](../../../lyren/compiler/dependent/README.md#goals-at-a-cursor)
+from the same trimmed core, then [goals.lr](goals.lr) sends every row
+of [cases.jsonl](../../dependent/goals/cases.jsonl). A row names a fixture
+or carries its source, gives the cursor byte offset and ends with the
+exact JSON object that the reporter must write. Each run must exit 0
+with empty stderr. All 16 rows must pass.
+
+| Rows | What they pin |
+| --- | --- |
+| `argument`, `head` | An argument expects its instantiated domain. A call head defers to the body's goal. |
+| `binder`, `group_binder`, `group_domain` | A binder sees earlier binders only. A shared domain sees none of its group. |
+| `declaration`, `keyword` | A declaration name has an empty scope. On `let` the previous declaration still applies. |
+| `group_body`, `usage`, `shadowed`, `second_arm` | Grouped lines, written usage, a hidden outer binder and a fresh clause scope |
+| `mismatch`, `after_error`, `unparsed`, `comment` | Partial state after E38, E31 and E30, including errors before the cursor |
+| `s0` | Source that selects S0 reports no goals. |
+
+A unit of 65,535 bytes checks and one byte more reports E39 at offset
+65,535 without a scope. A request of three bytes and a cursor past the
+source each exit 1 with empty stdout. Built with the checker before the
+probe, the first row already reports a scope of garbage and fails.
+
 ## Rechecking closed evidence
 
 [The kernel probe](kernel.lr) takes a single raw byte. Compile the core
