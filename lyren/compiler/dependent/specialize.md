@@ -184,13 +184,13 @@ The test checks a closed formula at every byte and at `4294967295`.
 | `scope.lr` | `s` | `20*x - 84` | 2 |
 
 With `limit.lr` as the suffix, eight distinct trees need 64 locals.
-Expect `function` to exit 1 with only `E39@735` and a newline. The offset
-is the byte length of the concatenated unit. The rejection suite also
-checks error order, an ignored argument and two different indices of
-the same type family.
+Expect `function` to exit 1 with only `E39@556` and a newline. The offset
+points at `main`, as for an unsupported signature. The rejection suite
+also checks error order, an ignored argument and two different indices
+of the same type family.
 
 The [native replay](../../../tests/compiler/evidence/replay.lr) joins each
-pair with one extra LF, so its limit case reports `E39@736`.
+pair with one extra LF, so its limit case reports `E39@557`.
 
 On Darwin arm64, seven alternating launches per version gave these median
 times and peak RSS readings for the native function stage. Each launch
@@ -281,8 +281,9 @@ entire program including any wrapper must fit C0's limits.
 The standalone entries report the first error as `E<code>@<byte offset>`
 and trap before emitting any S0. Existing
 [checker diagnostics](README.md#diagnostics-and-tests)
-pass through. E39 also covers output limits. E45 means missing `main` at
-end of input. E46 points to an unsupported entry signature. E47 indicates
-an unexpected residual term or unbound neutral. For an embedded caller,
+pass through. E39 also covers the 62-slot limit and then points to `main`.
+E45 means missing `main` at end of input. E46 points to an unsupported
+entry signature at `main`. E47 indicates an unexpected residual term or
+unbound neutral. For an embedded caller,
 `specialize (b, n, library)` takes the same initialized arena and input length
 as `check_declarations`, writes S0 on success and leaves errors for `failed b`.
