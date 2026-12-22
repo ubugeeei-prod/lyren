@@ -15,7 +15,11 @@
 // or a value's name that a lazy field of a constructor in the place a
 // member returns delays is guarded, since it waits for the next
 // observation, and records no graph. The other calls and names of values
-// may form no loop.
+// in that place may form no loop. Any other use consumes what the member
+// yields, and the code around it may force the lazy fields that guard the
+// member's own calls before the next observation, as tail_of (ones ())
+// does. Every member of the group is reachable from it, so no guard of the
+// group would hold: such a use breaks productivity like an escape.
 //
 // A graph is a 28-byte record: the caller, the callee, the call it starts
 // with and 16 entries for the first four inputs of each, 0 unknown, 1
@@ -174,15 +178,17 @@ let relate_arguments :=
 
 // A call that supplies fewer arguments than the callee's inputs makes a
 // function value, which escapes like any other use. A delayed call is
-// guarded and records no graph.
+// guarded and records no graph, and in a corecursive group a call outside
+// the place returned consumes what the callee yields.
 let record_call :=
-  | (b e g : bytes) (node callee : u32) (delayed : bool) : u32 -> (
+  | (b e g : bytes) (node callee returned : u32) : u32 -> (
     let head := first_child b node;
     let arguments := next_sibling b head;
     let partial := (argument_count b arguments 0) < (inputs_of b e callee);
     match true with
       | _ when partial -> refer b e g head
-      | _ when delayed -> 0
+      | _ when returned == place_delayed -> 0
+      | _ when consumed g returned -> keep_failure g node
       | _ when (graph_count g) == group_graph_limit ->
         exhausted e limit_calls (node_start b node)
       | _ -> (
@@ -213,20 +219,31 @@ let carry_place :=
     | _ when (load_word g 56) == 0 -> 0
     | _ -> store_word g 56 ((node * 4) + ((returned * 2) - 1))
 
-// A value of a corecursive group that a member names outside a delayed
-// place is needed before anything is yielded: an edge like an unguarded
-// call, with no inputs.
+// Whether a use of a member outside the place returned consumes what it
+// yields, which only a corecursive group has to keep.
+let consumed :=
+  | (g : bytes) (returned : u32) : bool -> match returned with
+    | 0 -> 0 < (load_word g 56)
+    | _ -> false
+
+// A value of a corecursive group that a member names in the place returned
+// is needed before anything is yielded: an edge like an unguarded call,
+// with no inputs. Named anywhere else but a delayed place, it is consumed.
 let refer_value :=
-  | (b e g : bytes) (node found : u32) : u32 -> match true with
-    | _ when found == 0 -> 0
-    | _ when (load_word g 56) == 0 -> 0
-    | _ when opposite (in_group g (found - 1) (load_word g 32)) -> 0
-    | _ when (form_of g (found - 1)) == form_function -> 0
-    | _ when (place_of g node) == place_delayed -> 0
-    | _ -> (
-      let _ := open_graph g (load_word g 48) (found - 1) node;
-      add_graph e g (node_start b node)
-    )
+  | (b e g : bytes) (node found : u32) : u32 -> (
+    let returned := place_of g node;
+    match true with
+      | _ when found == 0 -> 0
+      | _ when (load_word g 56) == 0 -> 0
+      | _ when opposite (in_group g (found - 1) (load_word g 32)) -> 0
+      | _ when (form_of g (found - 1)) == form_function -> 0
+      | _ when returned == place_delayed -> 0
+      | _ when consumed g returned -> keep_failure g node
+      | _ -> (
+        let _ := open_graph g (load_word g 48) (found - 1) node;
+        add_graph e g (node_start b node)
+      )
+  )
 
 // The constructor that a name refers to, plus one, when its sum belongs to
 // a coinductive group, or zero.

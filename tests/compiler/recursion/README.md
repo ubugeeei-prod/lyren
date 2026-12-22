@@ -104,6 +104,10 @@ the checker.
 | [descending_skip](cases/descending_skip.lr) | bad_stream | An unguarded loop is rejected even when it shrinks `n`. |
 | [diverging_stream](cases/diverging_stream.lr) | bad_stream | The loop of row bad_stream under `/ diverge` retains it. |
 | [endless_step](cases/endless_step.lr) | guard | A call of `spin`, which may diverge, is left to the checker's effects. |
+| [consumed_tail](cases/consumed_tail.lr) | mutual_stream | `f` forces the tail that `ones` yields, which guarded `ones`' call of `f`. |
+| [matched_stream](cases/matched_stream.lr) | mutual_stream | So does `first` with a match on what `second` yields. |
+| [consumed_value](cases/consumed_value.lr) | bad_stream | The value `b` forces the tail of the value `a`, which is `b`. |
+| [outside_stream](cases/outside_stream.lr) | guard | A stream of another group may be consumed: that group is productive on its own. |
 
 ## Controls
 
@@ -142,6 +146,9 @@ Each of these changes made the replay fail.
   from the status`.
 - Counting the name of a value in a delayed place as an edge: case
   cyclic_stream becomes `rejected productivity at ones`.
+- Recording a use that consumes a member's stream as an unguarded edge:
+  case consumed_tail is accepted, `verdict: differs from the status`,
+  and so are matched_stream and consumed_value.
 
 ## Run on Apple silicon
 
@@ -169,8 +176,8 @@ printf C | cat - image | ./checker
 printf R | cat - image | ./evaluator
 ```
 
-The trimmed group filter takes 80,827 of C0's 81,919 input bytes. On
+The trimmed group filter takes 81,135 of C0's 81,919 input bytes. On
 darwin-01 a replica of the suite's harness, whose `build` links Mach-O
-objects with the system linker, ran the whole suite in 11.9 s while
-other builds shared the machine, including six compilations and 62
+objects with the system linker, ran the whole suite in 14.9 s while
+other builds shared the machine, including six compilations and 66
 programs.
