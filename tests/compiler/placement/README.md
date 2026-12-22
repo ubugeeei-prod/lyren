@@ -27,6 +27,8 @@ observation those words describe, and runs like an event row.
 | Row | Words | Realization | Observed |
 | --- | --- | --- | --- |
 | restore | only s supplies the final leaf | under `with alloc s`, an `attempt` around `alloc.in r (sample ())` with r empty, then `leaf 7` | `r!1 s+7`, heap 0, success |
+| strict | one s slot before entry to store | under `with alloc s`, `store r (leaf 42)` where `store` builds `node (t, leaf 0)` in its provider input | `s+42 r+0 r+N`, heap 0, success |
+| provider_once | one event before any child request | `alloc.in (pick ()) (sample ())` where `pick` records one failed request on an empty `probe`, then gives `r` | `probe!0 r+1 r+2 r+N`, heap 0, success |
 
 The replay never chooses a program or an answer by id. It reads each
 row's expression and expect. A row the generator does not support is
@@ -59,6 +61,12 @@ realization is listed as pending. The listing must match
 | named_handler | block | Binding the handler's input by name is unsupported. |
 | other_handler | block | A handler other than `alloc` and `attempt` is unsupported. |
 | result_value | restore | A result cannot leave `main` yet. |
+| callee_failure | strict | With r empty, `store` drops its owned input `s-42` before it reports the failure. |
+| unused_input | strict | An owned input still held is dropped when the body is done. |
+| word_input | strict | A `u32` input copies into two leaves. |
+| provider_argument | strict | A word is no provider: rejected type. |
+| partial | strict | A missing argument is a partial application, unsupported. |
+| provider_field | provider_once | A constructor field of type `provider` is unsupported. |
 
 ## Controls
 
@@ -74,6 +82,9 @@ Each of these changes made the replay fail when it was tried.
 - A discarded result is dropped after a failure instead of a success:
   the runtime stops row restore with `fault: drop of a slot that is not
   live`.
+- A call keeps its owned arguments on the caller's unwind stack until
+  after the failure arm: the caller drops `leaf 42` after `store` already
+  did, and the runtime stops case callee_failure with the same fault.
 
 ## Run on Apple silicon
 
@@ -94,6 +105,6 @@ ld -arch arm64 -platform_version macos 13.0 13.0 \
 ./suite LOWER0 "$PWD/work"
 ```
 
-The replay builds the parse filter and the generator, then 22 programs,
-and took 20.9 s, most of it in the system linker and the first run of
+The replay builds the parse filter and the generator, then 27 programs,
+and took 20.5 s, most of it in the system linker and the first run of
 each new executable.
