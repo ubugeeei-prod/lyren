@@ -356,8 +356,8 @@ let span_lines :=
       | false -> closed
   )
 
-// Advance the ceiling list only on an exact match. A removed or renamed
-// file leaves an unused entry and fails the check.
+// Advance the ceiling list only on an exact match. tracked_batches checks
+// that every ceiling was used.
 let check_tracked :=
   | (
     names : bytes,
@@ -367,11 +367,7 @@ let check_tracked :=
     scratch : bytes,
     used : u32
   ) : u32 -> match i == end with
-    | true -> (
-      let (name, _) := migration used;
-
-      require ((size name) == 0, "Remove stale L7 ceilings in tooling/layout.lr")
-    )
+    | true -> 0
     | false -> (
       let stop := delimiter (names, i, end, 0);
 
@@ -414,6 +410,60 @@ let path_list :=
     n
   )
 
+// The ceilings that the paths in names[i, end) use, in order.
+let ceilings_used :=
+  | (names : bytes, i : u32, end : u32, used : u32) : u32 -> match i == end with
+    | true  -> used
+    | false -> (
+      let stop := delimiter (names, i, end, 0);
+
+      let (name, _) := migration used;
+
+      let next := match same_span (names, i, stop, name) with
+        | true  -> used + 1
+        | false -> used;
+
+      ceilings_used (names, stop + 1, end, next)
+    )
+
+// The start of the path count paths after the one at i, or end.
+let batch_end :=
+  | (names : bytes, i : u32, end : u32, count : u32) : u32 -> match true with
+    | _ when i == end -> end
+    | _ when count == 0 -> i
+    | _ -> batch_end (names, (delimiter (names, i, end, 0)) + 1, end, count - 1)
+
+// Counting lines takes hundreds of B0 records per byte: one process that
+// counted the 7.6 MB of tracked files outside the ceilings ran out of
+// native fuel near the end of the tree and exited without a message. Each
+// batch of 256 paths, 2.0 MB at most on 7f0391da, is counted in a child
+// forked from this walk, which spends next to nothing itself. A removed or
+// renamed file leaves an unused ceiling and fails the check.
+let tracked_batches :=
+  | (names : bytes, i : u32, end : u32, used : u32) : u32 -> match i == end with
+    | true  -> (
+      let (name, _) := migration used;
+
+      require ((size name) == 0, "Remove stale L7 ceilings in tooling/layout.lr")
+    )
+    | false -> (
+      let stop := batch_end (names, i, end, 256);
+
+      let pid := checked (host_fork 0, "tracked batch");
+
+      match pid with
+        | 0 -> (
+          let buf := alloc 8192;
+
+          process_exit (check_tracked (names, i, stop, buf, alloc 4096, used))
+        )
+        | _ -> (
+          let _ := expect_exit (pid, 0, "tracked batch");
+
+          tracked_batches (names, stop, end, ceilings_used (names, i, stop, used))
+        )
+    )
+
 // The arena is never freed and each walk allocates per file, so every walk
 // over the tree runs in a child. Together they would exhaust the arena.
 let tracked_files :=
@@ -428,7 +478,7 @@ let tracked_files :=
 
         let n := path_list (dir, "/usr/bin/git", files, names);
 
-        process_exit (check_tracked (names, 0, n, alloc 8192, alloc 4096, 0))
+        process_exit (tracked_batches (names, 0, n, 0))
       )
       | _ -> expect_exit (pid, 0, "tracked files")
   )
