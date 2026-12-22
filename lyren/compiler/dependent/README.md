@@ -262,9 +262,24 @@ input from the expected type under the signature's name, so
 checks. The leading level binders of a signature form a schema, as those
 of a clause do, so the chapter's `id` can be declared as
 `forall {u : level} -> forall {a : type u} -> forall (x : a) -> a` with
-the clause `| (x : a) -> x`. Schemas convert binder by binder. Bare `type`
-without a level, generalization and constraints between unknown levels
-are not supported.
+the clause `| (x : a) -> x`. Schemas convert binder by binder.
+
+[Eligible signature names](../../.x/spec/10-elaboration.md#which-names-can-be-omitted)
+abbreviate level binders. While a declaration's signature checks, a
+one-letter name `a` to `z` in a level that no local or global binds
+becomes a level parameter at its first occurrence, so
+`forall {a : type u} -> forall (x : a) -> a` declares the same schema as
+`forall {u : level} -> forall {a : type u} -> forall (x : a) -> a`. Such
+names become implicit level binders after the written leading ones, in
+the order of their first occurrence, and later occurrences share them.
+A later binder of the signature reserves its name, so an earlier
+occurrence was a forward reference (E32 there). A longer name stays
+unbound, a known binding of another kind is not reinterpreted (E34) and
+an inserted level cannot also be a type (E34). Clause inputs and results
+insert no binders yet. The checker keeps the chain of inserted levels in
+the word at 65600, which ends at 1, and zero there means no signature. A
+free type name such as `a` in `a -> a`, bare `type` without a level,
+generalization and constraints between unknown levels are not supported.
 
 A [named argument](../../.x/spec/10-elaboration.md#binding-update-and-equality)
 such as `keep {u := 2} 3` or `id {u := 1} {a := type 0} nat` fills the

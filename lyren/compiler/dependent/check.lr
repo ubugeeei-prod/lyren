@@ -396,6 +396,14 @@ let telescope :=
         | 0 -> 0
         | _ -> reject b 33 (at_pos b id);
 
+    // A later binder of a signature reserves its name, so an earlier
+    // occurrence in a rank was a forward reference, not a level (spec 10).
+    let reserved := inserted b id;
+
+    let forward := match reserved with
+      | 0 -> 0
+      | _ -> reject b 32 (at_pos b reserved);
+
     let schema := (get (b, input)) == 4;
 
     let usage := usage_of b env written schema;
@@ -522,8 +530,20 @@ let synthesize :=
     leave b result
   )
 
+// Wrap ty in the level parameters inserted for a signature's eligible
+// names, so the first occurrence is outermost.
+let level_schema :=
+  | (b : bytes) (chain ty : u32) : u32 -> match chain with
+    | 1 -> ty
+    | _ -> (
+      let entry := second b chain;
+      let key := first b (first b entry);
+      level_schema b (third b chain) (node b 17 0 key (second b entry) ty)
+    )
+
 // A signature's leading level binders form a schema around the type of
-// the rest, as a clause's leading level parameters do (spec 11).
+// the rest, as a clause's leading level parameters do (spec 11). The
+// level parameters inserted for its eligible names follow them.
 let signature_type :=
   | (b : bytes) (env signature : u32) : u32 -> (
     let id := first b signature;
@@ -537,7 +557,10 @@ let signature_type :=
         let inner := node b 18 0 id (typed b (level b key 0) domain) env;
         node b 17 0 key domain (signature_type b inner (third b signature))
       )
-      | _ -> first b (annotation b env signature)
+      | _ -> (
+        let rest := first b (annotation b env signature);
+        level_schema b (load32 b 65600) rest
+      )
   )
 
 let definition :=
@@ -547,7 +570,9 @@ let definition :=
     | _ -> match get (b, signature) with
       | 4 -> typed b (rank_of b env term) signature
       | _ -> (
+        let open := store32 b 65600 1;
         let ty := signature_type b env signature;
+        let closed := store32 b 65600 0;
         typed b (checked b env term ty 38) ty
       )
 
@@ -596,8 +621,10 @@ let check_declarations :=
 
     let cursor := store32 b 20 65620;
 
-    // Declaration bodies are runtime positions. The editor reuses arenas.
+    // Declaration bodies are runtime positions. The editor reuses arenas,
+    // so no signature's inserted levels survive either.
     let runtime := store32 b 56 1;
+    let signatures := store32 b 65600 0;
     match failed b with
       | true  -> 0
       | false -> (
