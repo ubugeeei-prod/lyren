@@ -184,7 +184,8 @@ let syntax_bars_suite :=
     let observed := append (parser, next_syntax_path "observe.lr\t");
     let checked := append (observed, literal "tests/compiler/syntax/checks.lr\t");
     let rewrites := append (checked, literal "tests/compiler/syntax/rewrite.lr\t");
-    let renaming := append (rewrites, literal "tests/compiler/syntax/rename.lr\t");
+    let broken := append (rewrites, literal "tests/compiler/syntax/breaks.lr\t");
+    let renaming := append (broken, literal "tests/compiler/syntax/rename.lr\t");
     let unformatted := append (renaming, literal "tests/compiler/syntax/rows.lr\t");
     let bars_input := literal "lyren/.x/tests/bars.jsonl";
     let replay := program (tools, unformatted, "tests/compiler/syntax/bars.lr");
@@ -193,10 +194,32 @@ let syntax_bars_suite :=
     out (must_run (bars_layouts, bars_input, 0))
   )
 
+// The handler rows and their neighbors in separate processes, so neither
+// unit holds the other's table. Both move line breaks with breaks.lr.
+let syntax_handlers_suite :=
+  | (tools : u32, layouts : u32, rows : u32) -> (
+    let breaks := literal "tests/compiler/syntax/breaks.lr\t";
+    let steady := literal "tests/compiler/syntax/steady.lr\t";
+    let replayed := cat (rows, breaks, steady);
+    let handlers := program (tools, replayed, "tests/compiler/syntax/handlers.lr");
+    let targets := literal "lyren/.x/tests/placement/handlers.jsonl";
+    let scoped := must_run (handlers, targets, 0);
+    let _ := out scoped;
+    let rows_line := "handlers: 10 rows, 1 recovered\n";
+    let _ := ensure (is (scoped, rows_line), "Handler scopes changed.\n");
+    let neighbors := cat (layouts, breaks, steady);
+    let scopes := program (tools, neighbors, "tests/compiler/syntax/scopes.lr");
+    let near := must_run (scopes, 0, 0);
+    let _ := out near;
+    let near_line := "scopes: 12 handler neighbors\n";
+    ensure (is (near, near_line), "Handler neighbors changed.\n")
+  )
+
 // The bars replay and its layouts in separate processes, the syntax rows
 // of the elaboration corpus, the handler scopes, the limits in three
 // processes, whole sources, token spans, brackets, five more corpora and
-// the filter, all built from the same library.
+// the filter, all built from the same library. Only the units that move
+// line breaks take breaks.lr.
 let syntax_suite :=
   | (tools : u32) -> (
     let library := next_syntax_inputs 0;
@@ -204,20 +227,16 @@ let syntax_suite :=
     let rewrites := append (checked, literal "tests/compiler/syntax/rewrite.lr\t");
     let layouts := append (rewrites, literal "tests/compiler/syntax/format.lr\t");
     let rows := append (layouts, literal "tests/compiler/syntax/rows.lr\t");
+    let broken := append (rows, literal "tests/compiler/syntax/breaks.lr\t");
     let formatted := append (checked, literal "tests/compiler/syntax/format.lr\t");
-    let _ := syntax_bars_suite (tools, rows);
+    let _ := syntax_bars_suite (tools, broken);
     let equality := program (tools, rows, "tests/compiler/syntax/elaboration.lr");
     let settled := must_run (equality, literal "tests/elaboration/cases.jsonl", 0);
     let syntax := literal "elaboration: 18 syntax rows, 3 rejected as syntax, ";
     let tally := append (syntax, literal "49 more next rows settle\n");
     let _ := out settled;
     let _ := ensure (same (settled, tally), "Syntax rows changed.\n");
-    let handlers := program (tools, rows, "tests/compiler/syntax/handlers.lr");
-    let targets := literal "lyren/.x/tests/placement/handlers.jsonl";
-    let scoped := must_run (handlers, targets, 0);
-    let scopes := "handlers: 10 rows, 1 recovered, 12 neighbors\n";
-    let _ := out scoped;
-    let _ := ensure (is (scoped, scopes), "Handler scopes changed.\n");
+    let _ := syntax_handlers_suite (tools, layouts, rows);
     let limits := program (tools, checked, "tests/compiler/syntax/limits.lr");
     let _ := out (run_filter (limits, literal "n"));
     let _ := out (run_filter (limits, literal "s"));
