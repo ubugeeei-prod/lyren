@@ -121,6 +121,10 @@ or a declared signature reports E49. A common input of two clauses
 accepts an erased argument when neither clause uses it and reports E49
 when the clause selected later returns it.
 
+Two automatic requests check grammar selection. The same chain has no
+`@` or braces, yet T must print `f : forall (k : nat) -> u32`. A unit
+that binds `nat := u32` itself must answer A with S.
+
 Six more sources check numerals under D. An expected `nat` accepts
 4,294,967,296 and an argument takes the type of its domain. The same
 literal at `u32` reports E30. A `nat` value, a call returning `nat` and a
