@@ -158,6 +158,9 @@ uncertain region is never rewritten.
   level below the line that introduces it: the declaration, the line of
   a match or the line of a group element. A standalone clause list starts
   at the margin.
+- Two or more sibling clauses align their arrows when every header, from
+  the bar up to the arrow, stays on its line and the widest takes at
+  most 88 bytes. A comment inside a header keeps the list unaligned.
 - A group that contains a clause list, a match or a sequence puts each
   element on its own line one level in and closes on the line that opened
   it. Any other group stays on its line.
@@ -216,6 +219,6 @@ reaches the token limit near 52 KB.
 Comparison chains, prefix operators, constructor lists such as
 `( | none | some a )`, declared precedence graphs, multiline strings,
 Unicode names and token aliases such as `→` are missing. Non-ASCII bytes
-become error tokens. The layout does not align arrows or wrap long lines.
+become error tokens. The layout does not wrap long lines.
 Neither `lr fmt`, the editor nor the checker reads these trees yet.
 See [the syntax tests](../../tests/compiler/syntax/README.md).
