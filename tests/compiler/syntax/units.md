@@ -82,5 +82,8 @@ so its seven written layouts moved to aligned.lr: at cba43614 brackets
 takes 79,881 and aligned 80,258. Constructor results then added 625
 bytes to the library: at 7d1ede63 aligned takes 80,621, holes 80,555,
 settled 80,433, brackets 80,244, scopes 80,235 and corpora 80,204, and
-constructors takes 80,956.
+constructors takes 80,956. Hexadecimal numerals added 473 more, which
+left constructors at 81,429, so the repair limit of unnamed constructors
+moved to limits.lr: at d3e14335 constructors takes 80,409, limits
+78,971, aligned 81,094 and holes 81,028.
 Measure the trimmed unit of each program before the library grows.
