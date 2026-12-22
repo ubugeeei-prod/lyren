@@ -173,6 +173,31 @@ let success : (bytes, u32, u32, bytes) -> u32 =
     write 125
   )
 
+// Every byte of a literal costs the router image about 25 bytes of
+// instructions, so a message or prefix used in several places is spelled
+// once.
+let invalid_request :=
+  | (b : bytes, state : u32, id : u32) : u32 ->
+    failure (b, state, id, 32600, bytes "Invalid Request")
+
+let invalid_position :=
+  | (b : bytes, id : u32) : u32 -> failure (b, 1, id, 32602, bytes "Invalid position")
+
+let document_method :=
+  | (b : bytes, method : u32, name : bytes) : bool -> (
+    let prefix := "textDocument/";
+    let at := (start_at (b, method)) + 1;
+    let sized := match kind (b, method) with
+      | 34 -> (length (b, method)) == ((size prefix) + (size name))
+      | _  -> false;
+    let named := match sized with
+      | true  -> equal (b, at, prefix, 0, size prefix)
+      | false -> false;
+    match named with
+      | true  -> equal (b, at + (size prefix), name, 0, size name)
+      | false -> false
+  )
+
 // The host keeps the state that initialize writes: 1 for plain hover, 6
 // for Markdown, and 7 or 8 for either with inlay hints. A client opts in
 // to hints with initializationOptions.inlayHints set to true.
@@ -220,7 +245,7 @@ let markdown_state :=
 // Inlay hints exist only after a client opts in.
 let hint_request :=
   | (b : bytes, method : u32) : bool -> match 6 < (get (b, 0)) with
-    | true  -> matches (b, method, bytes "textDocument/inlayHint")
+    | true  -> document_method (b, method, "inlayHint")
     | false -> false
 
 // Each entry holds a four-digit JSON Unicode escape and an ASCII name.
@@ -277,7 +302,7 @@ let math_reply :=
     let pos := field (b, params, bytes "position");
     let cursor := position (b, 520000, end, pos);
     match cursor with
-      | 4294967295 -> failure (b, 1, id, 32602, bytes "Invalid position")
+      | 4294967295 -> invalid_position (b, id)
       | 0 -> success (b, 1, id, bytes "[]")
       | _ -> (
         let start := mnemonic (b, cursor, 0);
@@ -332,7 +357,7 @@ let query :=
   ) : u32 -> (
     let cursor := position (b, 520000, end, field (b, params, bytes "position"));
     match cursor with
-      | 4294967295 -> failure (b, 1, id, 32602, bytes "Invalid position")
+      | 4294967295 -> invalid_position (b, id)
       | 0 -> success (b, 1, id, bytes "null")
       | _ when cursor == end -> success (b, 1, id, bytes "null")
       | _ -> (
@@ -362,10 +387,12 @@ let hint_query :=
     let stop := field (b, range, bytes "end");
     let first := unsigned (b, field (b, start, bytes "line"));
     let last := unsigned (b, field (b, stop, bytes "line"));
-    match true with
-      | _ when 2147483647 < first -> failure (b, 1, id, 32602, bytes "Invalid range")
-      | _ when 2147483647 < last  -> failure (b, 1, id, 32602, bytes "Invalid range")
-      | _ -> (
+    let valid := match first < 2147483648 with
+      | true  -> last < 2147483648
+      | false -> false;
+    match valid with
+      | false -> failure (b, 1, id, 32602, bytes "Invalid range")
+      | true  -> (
         let op := match dependent_source (b, 520000, end) with
           | true  -> 13
           | false -> 12;
@@ -383,11 +410,11 @@ let hint_query :=
 // kind, or 4 for any other method.
 let query_kind_of :=
   | (b : bytes, method : u32) : u32 -> match true with
-    | _ when matches (b, method, bytes "textDocument/hover")      -> 0
-    | _ when matches (b, method, bytes "textDocument/definition") -> 1
-    | _ when matches (b, method, bytes "textDocument/references") -> 2
-    | _ when matches (b, method, bytes "textDocument/documentHighlight") -> 3
-    | _ -> 4
+    | _ when document_method (b, method, "hover")             -> 0
+    | _ when document_method (b, method, "definition")        -> 1
+    | _ when document_method (b, method, "references")        -> 2
+    | _ when document_method (b, method, "documentHighlight") -> 3
+    | _                                                       -> 4
 
 let event : (bytes, u32, u32, u32, u32, u32) -> u32 =
   | (b, method, id, params, file, uri) -> (
@@ -397,7 +424,7 @@ let event : (bytes, u32, u32, u32, u32, u32) -> u32 =
     match true with
       | _ when 0 < id -> match n with
         | 0 -> failure (b, 1, id, 32602, bytes "Document is not open")
-        | _ when matches (b, method, bytes "textDocument/completion") ->
+        | _ when document_method (b, method, "completion") ->
           math_reply (b, id, params, 519996 + n)
         | _ when (query_kind_of (b, method)) < 4 ->
           match config_uri (b, uri) with
@@ -408,13 +435,13 @@ let event : (bytes, u32, u32, u32, u32, u32) -> u32 =
             | true  -> success (b, 1, id, bytes "null")
             | false -> hint_query (b, id, params, 519996 + n)
         | _ -> (let action = write 10; identifier (b, id))
-      | _ when matches (b, method, bytes "textDocument/didClose") -> write 9
-      | _ when matches (b, method, bytes "textDocument/didOpen") -> (
+      | _ when document_method (b, method, "didClose") -> write 9
+      | _ when document_method (b, method, "didOpen") -> (
         let absent = require (n == 0);
         let valid = require ((kind (b, text)) == 34);
         snapshot (b, uri, integer (b, version), 520000, replace (b, 520000, text))
       )
-      | _ when matches (b, method, bytes "textDocument/didChange") -> (
+      | _ when document_method (b, method, "didChange") -> (
         let present = require (3 < n);
         let items = field (b, params, bytes "contentChanges");
         change (b, uri, items, integer (b, version), n)
@@ -444,12 +471,12 @@ let request : (bytes, u32, u32, u32, u32, u32) -> u32 =
       | 0 -> match init with
         | true -> initialize (b, id, params)
         | false -> failure (b, state, id, 32002, bytes "Server not initialized")
-      | 2 -> failure (b, state, id, 32600, bytes "Invalid Request")
-      | _ when init -> failure (b, state, id, 32600, bytes "Invalid Request")
+      | 2 -> invalid_request (b, state, id)
+      | _ when init -> invalid_request (b, state, id)
       | _ when matches (b, method, bytes "shutdown") -> success (b, 2, id, bytes "null")
-      | _ when matches (b, method, bytes "textDocument/formatting") ->
+      | _ when document_method (b, method, "formatting") ->
         document (b, phase, method, id, params)
-      | _ when matches (b, method, bytes "textDocument/completion") ->
+      | _ when document_method (b, method, "completion") ->
         document (b, phase, method, id, params)
       | _ when (query_kind_of (b, method)) < 4 ->
         document (b, phase, method, id, params)
@@ -474,14 +501,14 @@ let route : (bytes, u32, u32, u32) -> u32 =
       | false -> false
       | true -> matches (b, version, bytes "2.0");
     match valid with
-      | false -> failure (b, state, 0, 32600, bytes "Invalid Request")
+      | false -> invalid_request (b, state, 0)
       | true -> match kind (b, method) with
         | 0 -> match true with
           | _ when 0 < (field (b, root, bytes "result")) -> 0
           | _ when 0 < (field (b, root, bytes "error")) -> 0
-          | _ -> failure (b, state, 0, 32600, bytes "Invalid Request")
+          | _ -> invalid_request (b, state, 0)
         | 34 -> dispatch (b, state, phase, method, id, params)
-        | _ -> failure (b, state, 0, 32600, bytes "Invalid Request")
+        | _ -> invalid_request (b, state, 0)
   )
 
 let dispatch : (bytes, u32, u32, u32, u32, u32) -> u32 =
