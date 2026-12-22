@@ -24,11 +24,14 @@ let main :=
     let old := new_snapshot (128, 8);
     let next := new_snapshot (128, 8);
     let opened := document (old, "let x=(1+\r\nlet y=2", 0);
-    match opened with
-      | 0 -> match edit (old, next, 0, 9, 9, "2)") with
-        | 0 -> write (48 + (version next))
-        | _ -> write 256
-      | _ -> write 256
+    match opened == accepted with
+      | true  -> (
+        let repaired := edit (old, next, 0, 9, 9, "2)");
+        match repaired == accepted with
+          | true  -> write (48 + (version next))
+          | false -> write 256
+      )
+      | false -> write 256
   )
 ```
 
