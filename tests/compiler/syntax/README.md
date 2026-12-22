@@ -245,18 +245,21 @@ summary line:
 tokens: 57 cases, 8000 holes and 15000 lines in one literal, 10000 unclosed, 1 edit, 2000 random
 ```
 
-[contents.lr](contents.lr) reads the contents of 19 literals with
-[text.lr](../../../lyren/syntax/text.lr). Seven use the bytes of rule
-cases and the text that [cases.jsonl](../../cases.jsonl) expects: R214
-and R219 keep the backslashes of raw strings (`syntax_raw`), R215, R217
-and R218 lose the framing and the closing indentation of multiline
-strings and keep the interior run of `syntax_quotes`, R216 is empty, and
-the string after `bytes` in R207 holds the UTF-8 of U+1F600. The others
-decode every text escape, NUL twice, U+00E9 and U+10FFFF, a CRLF and a
-blank line in multiline strings, a raw multiline string, an empty one and
-an escape inside one. `\x41`, a surrogate, seven digits and a hole have
-no contents. A copy of text.lr that kept the closing indentation fails
-R215. The runner checks `contents: 19 literals, 7 of them rule cases`.
+[contents.lr](contents.lr) reads the contents of 18 literals and 5 byte
+literals with [text.lr](../../../lyren/syntax/text.lr). Nine use the
+bytes of rule cases and the text or hex that
+[cases.jsonl](../../cases.jsonl) expects: R214 and R219 keep the
+backslashes of raw strings (`syntax_raw`), R215, R217 and R218 lose the
+framing and the closing indentation of multiline strings and keep the
+interior run of `syntax_quotes`, and R216 is empty. As byte literals
+R203 reads `ff`, R208 `00 7f ff` and R207 the UTF-8 of U+1F600. The
+others decode every text escape, NUL twice, U+00E9 and U+10FFFF, a CRLF
+and a blank line in multiline strings, a raw multiline string, an empty
+one and an escape inside one, and `\xFF` in a byte literal. `\x41` in
+text, a surrogate, seven digits, a hole and `\xf` with one digit have no
+contents. A copy of text.lr that kept the closing indentation fails R215.
+The runner checks
+`contents: 18 literals and 5 byte literals, 9 of them rule cases`.
 
 [lexical.lr](lexical.lr) lays out those lexical forms in a process of its
 own. `let s := "${"a"}" // kept` must lay out to itself: a lexer that
