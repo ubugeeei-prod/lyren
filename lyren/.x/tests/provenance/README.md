@@ -66,10 +66,13 @@ and an empty byte view at the old one-past marker is refused as well.
 
 The four-byte loan in subobject.lr reads its own byte 3, refuses a read
 at its one-past marker and cannot form a view of all eight bytes, while
-the parent reads byte 5. In exclusive.lr the refused store changed
-nothing, so the shared loan still reads 0x44332211. After the owner
-stores 0xdeadbeef it reads that. A pointer derived from the shared loan
-and a view of it are refused stores as well.
+the parent reads byte 5. After `end_loan` the loan and a view made from
+it before read nothing, and the parent still reads byte 3. In
+exclusive.lr the refused store changed nothing, so the shared loan still
+reads 0x44332211. After the owner stores 0xdeadbeef it reads that. A
+pointer derived from the shared loan and a view of it are refused stores
+as well. Once ended, the shared loan reads nothing, and the owner cannot
+end as a loan.
 
 The foreign function in ffi.lr is an S0 function that receives the loan's
 address and length as numbers. Answers 6 bytes in and at the next
@@ -110,8 +113,8 @@ live or released reservations, and the owner, a shared loan and a byte
 view from offset 1. At every address of the pointer's range it loads a
 byte, loads a u32 aligned and unaligned and stores a u32. At the start
 it forms views of 0, 1, 2, 3 and 1,073,741,823 elements of 1, 2, 4 and
-8 bytes, and it derives the addresses just outside the range. All 6,048
-accesses, 6,240 views and 2,136 derivations must give the same verdict,
-first rule and value. The first disagreement prints the case and stops
+8 bytes, ending each view it forms, and it derives the addresses just
+outside the range. All 6,048 accesses, 6,240 views and 2,136 derivations
+must give the same verdict, first rule and value. The first disagreement prints the case and stops
 the program. A library that skipped the initialization test, or whose
 range admitted one more byte, stopped it at its first affected case.
