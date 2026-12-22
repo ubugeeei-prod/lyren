@@ -28,7 +28,7 @@ of its README. That unit leaves no room for the process imports, so the
 | `lsp_syntax` | `syntax/arena.lr`, `elaborate/tree.lr`, `lsp/query.lr`, `lsp/syntax.lr`, `lsp/verdicts.lr`, `lsp/outline.lr`, `lsp/fixes.lr` |
 | `lsp_hover` | `syntax/arena.lr`, `elaborate/tree.lr`, `lsp/query.lr`, `syntax/text.lr`, `syntax/numerals.lr`, `syntax/decimal.lr`, `lsp/literals.lr` |
 | `lsp_check` | `syntax/arena.lr`, `elaborate/tree.lr`, then `arena`, `words`, `types`, `scope`, `ownership`, `effects`, `expressions`, `guards`, `declarations`, `print`, `report`, `records` and `main` from `elaborate/` |
-| `fmt_next` | the [syntax sources](../../syntax/) except `syntax/observe.lr`, `fmt/next.lr` |
+| `fmt_next` | the [syntax sources](../../syntax/) except `syntax/observe.lr`, `fmt/width.lr`, `fmt/next.lr` |
 | `check` | [C0 sources](../../bootstrap/c0/core/), `compiler/check_entry.lr` |
 | `types` | [C0 sources](../../bootstrap/c0/core/), `compiler/types.lr` |
 | `config` | `build/manifest.lr`, `build/config.lr`, `build/config_entry.lr` |

@@ -51,8 +51,9 @@ and 1,104 range replacements.
 ## Next dialect
 
 The `fmt_next` filter is the [syntax library](../syntax/), without the
-tree printer of observe.lr, followed by [next.lr](next.lr). It parses
-the source and writes the
+tree printer of observe.lr, followed by the width pass of
+[width.lr](width.lr) and by [next.lr](next.lr). It parses the source
+and writes the
 [layout](../syntax/README.md#layout) of a complete tree, which changes
 only whitespace between tokens. Comments, literals and glyphs such as `→`
 keep their bytes, the text parses to the same tree, and a second pass
