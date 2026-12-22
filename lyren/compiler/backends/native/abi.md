@@ -145,28 +145,29 @@ as `(u32, u32)`.
    and from cursor 0 the first allocation would overwrite frame zero.
 2. Copy each argument member into a word on the operand stack, zero above
    its width, or an eight-byte member into two: from its register bits,
-   or from its bytes in the caller's stack area, 24 bytes above rsp once
-   the return address, rbx and rbp lie below it. A Boolean must be 0 or
-   1. Then take 8 more bytes of
-   stack, so that the B0 code runs with rsp 16-byte aligned, as at the
-   process entry, and an import adapter it reaches calls C code aligned:
-   for a result through memory push rdi, which holds the address of the
-   caller's result area and which the function's code can change, and
-   otherwise `sub rsp, 8`. Only then set the fuel in r8, which can hold an
-   argument.
+   read from a floating register with `movq rax, xmmN`, or from its bytes
+   in the caller's stack area, 24 bytes above rsp once the return address,
+   rbx and rbp lie below it. A Boolean must be 0 or 1. Then take 8 more
+   bytes of stack, so that the B0 code runs with rsp 16-byte aligned, as
+   at the process entry, and an import adapter it reaches calls C code
+   aligned: for a result through memory push rdi, which holds the address
+   of the caller's result area and which the function's code can change,
+   and otherwise `sub rsp, 8`. Only then set the fuel in r8, which can
+   hold an argument.
 3. Push the return address after the jump, as a B0 call does, and jump
    to `entry`.
 4. Require exactly the result's words on the operand stack and check each
    against its member. Release the 8 bytes and merge each member into its
-   bits of rax or rdx, an eight-byte one filling its register, or pop the
-   area's address into rax, which must return it, and store each member
-   at its offset there, in 1, 2, 4 or 8 bytes. Padding keeps the caller's
-   bytes. Restore rbp and rbx and return.
+   bits of rax or rdx, an eight-byte one filling its register, or into
+   r8, which collects a floating eightbyte and goes to its register with
+   `movq xmmN, r8`, or pop the area's address into rax, which must return
+   it, and store each member at its offset there, in 1, 2, 4 or 8 bytes.
+   Padding keeps the caller's bytes. Restore rbp and rbx and return.
 
 A failed check or a trap in the function exits with status 1, as any trap
 of the image does. The result is the code's length, `x64_unlowered` for
-a signature `c_lower` refuses, or `x64_unsupported` for no result, a
-piece in a floating register or more than 32 result words.
+a signature `c_lower` refuses, or `x64_unsupported` for no result or
+more than 32 result words.
 
 `x64_import (result, params, callee, out)` in
 [abi_x64_import.lr](abi_x64_import.lr), which follows abi_x64.lr, emits
@@ -181,21 +182,26 @@ export adapter, leaves rsp 16-byte aligned.
 2. Clear rdi, rsi, rdx, rcx, r8 and r9. Reserve the outgoing stack area,
    rounded up to 16 bytes, so that rsp stays 16-byte aligned after the
    two pushes. Then check each argument word against its member and
-   place it: merged into its register bits, or stored at its bytes of the
-   area. r11 holds each word, since no SysV argument uses it, and the two
-   words of an eight-byte member, assembled with rax. Put the result
-   area's address, above the saved pair, in rdi.
+   place it: merged into its register bits, moved into a floating
+   register, or stored at its bytes of the area. r11 holds each word,
+   since no SysV argument uses it, and the two words of an eight-byte
+   member, assembled with rax. A double goes to its register with `movq
+   xmmN, r11`; the floats of one eightbyte are collected in rax and moved
+   with `movq xmmN, rax`. Put the result area's address, above the saved
+   pair, in rdi.
 3. Pop the argument words, call `callee`, release the outgoing area, then
    restore r10 and r8. rbx and rbp survive, since SysV preserves them.
 4. Push each result member, zero above its width, or an eight-byte one as
-   two words, from its bits of rax or rdx or from its bytes in the result
-   area, which is then released. The address in rax is not used. A
-   Boolean must be 0 or 1. Return as a B0 return does.
+   two words, from its bits of rax, rdx or a floating register, read with
+   `movq r11, xmmN`, or from its bytes in the result area, which is then
+   released. The address in rax is not used. A Boolean must be 0 or 1.
+   Return as a B0 return does.
 
 Unsupported signatures are the same as for exports, with more than 32
-argument words in place of result words. A record over 16 bytes takes
-the stack path member by member in both directions; its padding is
-neither read nor written.
+argument words in place of result words. A record over 16 bytes takes the stack
+path member by member in both directions; its padding is neither read
+nor written. Floating values cross as their bits: a Lyren function holds
+a double as two words and a float as one, since S0 has no floating type.
 
 ## Objects
 

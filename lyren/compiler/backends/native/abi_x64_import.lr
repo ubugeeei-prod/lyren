@@ -39,9 +39,31 @@ let x64_store_stack :=
     x64_word (out, x64_byte (out, opcode, 36), displacement)
   )
 
-// Place r11d, a checked word, in its home: merged into the bits of a core
-// register, or stored in the outgoing stack area at rsp. No floating
-// register is a home here yet.
+// Move a floating member in r11 into xmmN: an eight-byte one with movq
+// xmmN, r11, and a narrower one through rax, which collects the members of
+// one floating eightbyte at a time: cleared by the first, merged with or
+// rax, r11 after shl r11, then movq xmmN, rax after each member. Only an
+// eight-byte argument member uses rax otherwise, and it fills its
+// eightbyte.
+let x64_xmm_from_r11 :=
+  | (out : bytes, at : u32, xmm : u32, inside : u32, width : u32) : u32 ->
+    match width with
+    | 8 -> (
+      let prefixed := x64_two (out, at, 102, 73);
+      x64_byte (out, x64_two (out, prefixed, 15, 110), 195 + (8 * xmm))
+    )
+    | _ -> (
+      let shifted := match inside with
+        | 0 -> x64_two (out, at, 49, 192)
+        | _ -> x64_byte (out, x64_three (out, at, 73, 193, 227), 8 * inside);
+      let merged := x64_three (out, shifted, 76, 9, 216);
+      let prefixed := x64_two (out, merged, 102, 72);
+      x64_byte (out, x64_two (out, prefixed, 15, 110), 192 + (8 * xmm))
+    )
+
+// Place r11, a checked member, in its home: merged into the bits of a core
+// register, stored in the outgoing stack area at rsp, or moved into a
+// floating register.
 let x64_place_word :=
   | (out : bytes, at : u32, home : c_home, from : u32, offset : u32, width : u32)
     : (bool, u32) -> match home with
@@ -56,7 +78,7 @@ let x64_place_word :=
       let displacement := slot + (offset - from);
       (true, x64_store_stack (out, at, displacement, width))
     )
-    | c_float_register _ -> (false, at)
+    | c_float_register n -> (true, x64_xmm_from_r11 (out, at, n, offset - from, width))
 
 // r11 from the words of an argument member at displacement from the
 // operand stack's top: one word in r11d, checked against the member, or
@@ -160,8 +182,24 @@ let x64_narrow_r11 :=
     | 2 -> x64_byte (out, x64_three (out, at, 69, 15, 183), 219)
     | _ -> x64_three (out, at, 69, 137, 219)
 
-// Push each result member from its bits of rax or rdx. An eight-byte
-// member fills its register.
+// r11 from a result home: mov r11, rax or rdx, or movq r11, xmmN.
+let x64_result_r11 :=
+  | (out : bytes, at : u32, home : c_home) : (bool, u32) -> match home with
+    | c_core core        -> (
+      let returning := match core with
+        | 0 -> true
+        | 2 -> true
+        | _ -> false;
+      (returning, x64_three (out, at, 73, 137, 195 + (8 * core)))
+    )
+    | c_float_register n -> (
+      let prefixed := x64_two (out, at, 102, 73);
+      (true, x64_byte (out, x64_two (out, prefixed, 15, 126), 195 + (8 * n)))
+    )
+    | c_stack_at _       -> (false, at)
+
+// Push each result member from its bits of rax, rdx or a floating
+// register. An eight-byte member fills its register.
 let x64_unpack :=
   | (out : bytes, at : u32, fields : c_members, laid : c_layout, pieces : c_pieces,
      i : u32) : (bool, u32) -> match fields with
@@ -170,16 +208,11 @@ let x64_unpack :=
       let offset := c_member_offset (laid, i);
       let (from, home) := x64_piece (pieces, offset);
       let width := c_type_size (linux_sysv64, ty);
-      let core := x64_core home;
       let shift := 8 * (offset - from);
-      let from_rax_or_rdx := match core with
-        | 0 -> true
-        | 2 -> true
-        | _ -> false;
-      match from_rax_or_rdx with
+      let (readable, in_r11) := x64_result_r11 (out, at, home);
+      match readable with
         | false -> (false, at)
         | true  -> (
-          let in_r11 := x64_three (out, at, 73, 137, 195 + (8 * core));
           let shifted := match shift with
             | 0 -> in_r11
             | _ -> x64_byte (out, x64_three (out, in_r11, 73, 193, 235), shift);
