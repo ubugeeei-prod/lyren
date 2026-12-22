@@ -37,7 +37,7 @@ resolutions that the checker's request `E` wrote for the same image
 follow the image. Each must name an application in the image and a
 nominal declaration of the unit, the table must end the input and hold at
 most 256 records, or nothing runs and the filter prints
-`unsupported tree`. Trimmed, the filter takes 75,865 bytes and 18,400
+`unsupported tree`. Trimmed, the filter takes 74,628 bytes and 18,065
 of C0's 21,999 tokens.
 
 ```text

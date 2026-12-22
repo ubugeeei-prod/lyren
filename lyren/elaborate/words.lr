@@ -81,70 +81,60 @@ let words_of :=
     (length, first, second)
   )
 
-// Short words compare as packed little-endian codes, never as string
-// literals, which would allocate on every call.
-let short_word :=
-  | (length first : u32) : u32 -> match true with
-    | _ when first == (packed 115 111 109 101) -> word_some
-    | _ when first == (packed 110 111 110 101) -> word_none
-    | _ when first == (packed 116 114 117 101) -> word_true
-    | _ when first == (packed 98 111 111 108) -> word_bool
-    | _ when first == (packed 117 51 50 0) -> word_u32
-    | _ when first == (packed 114 101 102 0) -> word_ref
-    | _ when first == (packed 109 117 116 0) -> word_mut
-    | _ when first == (packed 110 101 119 0) -> word_new
-    | _ when first == (packed 108 111 103 0) -> word_log
-    | _ when first == (packed 102 97 105 108) -> word_fail
-    | _ when first == (packed 117 56 0 0) -> word_u8
-    | _ when first == (packed 99 101 108 108) -> word_cell
-    | _ when first == (packed 115 101 116 0) -> word_set
-    | _ when first == (packed 101 110 118 0) -> word_env
-    | _ when first == (packed 115 116 100 0) -> word_std
-    | _ when first == (packed 115 116 114 0) -> word_str
-    | _ -> 0
+// A reader keeps the prelude words at this source offset, where the
+// parser's arena holds its token rows, which a tree image never fills. A
+// literal would allocate on every call, so the first lookup copies the
+// words there once, and names compare with them as source text.
+let prelude_offset := 65536
 
-// A word of five to seven bytes matches its first four bytes and the rest.
-let word_if :=
-  | (second rest code : u32) : u32 -> match second == rest with
-    | true  -> code
-    | false -> 0
+// Copy words to the source offset from and return the offset after them.
+let install_words :=
+  | (b words : bytes) (from i : u32) : u32 -> match i < (size words) with
+    | false -> from + i
+    | true  -> (
+      let _ := put (b, (syntax_source_base + from) + i, get (words, i));
+      install_words b words from (i + 1)
+    )
 
-let long_word :=
-  | (length first second : u32) : u32 -> match true with
-    | _ when first == (packed 102 97 108 115) -> word_if second 101 word_false
-    | _ when first == (packed 115 116 97 116) -> word_if second 101 word_state
-    | _ when first == (packed 97 115 121 110) -> word_if second 99 word_async
-    | _ when first == (packed 115 116 114 105) ->
-      word_if second (packed 110 103 0 0) word_string
-    | _ when first == (packed 111 112 116 105) ->
-      word_if second (packed 111 110 0 0) word_option
-    | _ when first == (packed 114 97 110 100) ->
-      word_if second (packed 111 109 0 0) word_random
-    | _ when first == (packed 100 105 118 101) ->
-      word_if second (packed 114 103 101 0) word_diverge
-    | _ when first == (packed 101 102 102 101) ->
-      word_if second (packed 99 116 0 0) word_effect
-    | _ when first == (packed 102 117 116 117) ->
-      word_if second (packed 114 101 0 0) word_future
-    | _ when first == (packed 97 119 97 105) -> word_if second 116 word_await
-    | _ when first == (packed 98 121 116 101) -> word_if second 115 word_bytes
-    | _ when first == (packed 100 101 102 97) ->
-      word_if second (packed 117 108 116 0) word_default
-    | _ -> 0
+// The prelude words in the order of their codes, each after a digit that
+// gives its length.
+let install_prelude :=
+  | (b : bytes) : u32 -> (
+    let values := "4some4none4true5false4bool3u326string6option3ref3mut3new";
+    let effect_words := "3log5state5async4fail7diverge6random2u86effect6future5await";
+    let rest := install_words b values prelude_offset 0;
+    let last := install_words b effect_words rest 0;
+    install_words b "4cell3set3env3std7default3str5bytes" last 0
+  )
+
+// The code of the prelude word spelled by the length source bytes from
+// start, comparing from the word whose length digit is at offset at and
+// whose code is code, or zero after the last word.
+let find_word :=
+  | (b : bytes) (start length at code : u32) : u32 -> (
+    let digit := source_byte b at;
+    match digit with
+      | 0 -> 0
+      | _ -> (
+        let spelled := digit - 48;
+        let found := match spelled == length with
+          | true  -> same_spelling b start (at + 1) length 0
+          | false -> false;
+        match found with
+          | true  -> code
+          | false -> find_word b start length ((at + 1) + spelled) (code + 1)
+      )
+  )
 
 let word_code :=
   | (b : bytes) (node : u32) : u32 -> match (node_kind b node) == tree_name with
     | false -> 0
     | true  -> (
-      let (length, first, second) := words_of b node;
-      match length with
-        | 2 -> short_word length first
-        | 3 -> short_word length first
-        | 4 -> short_word length first
-        | 5 -> long_word length first second
-        | 6 -> long_word length first second
-        | 7 -> long_word length first second
-        | _ -> 0
+      let _ := match source_byte b prelude_offset with
+        | 0 -> install_prelude b
+        | _ -> 0;
+      let start := node_start b node;
+      find_word b start ((node_end b node) - start) prelude_offset 1
     )
 
 let same_spelling :=
