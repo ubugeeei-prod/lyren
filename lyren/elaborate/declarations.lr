@@ -69,7 +69,23 @@ let type_application :=
   )
 
 // The effects of a function type follow its last result: a -> b / log.
+// An effect is a named operation family or an effect variable in scope,
+// read as a word of mask and variable.
 let effect_of_tree :=
+  | (b e : bytes) (node : u32) : u32 -> (
+    let found := find_local b e node;
+    let ty := match found with
+      | 0 -> 0
+      | _ -> binding_type e (found - 1);
+    let variable := match (type_kind e ty) == type_effect_variable with
+      | true  -> type_first e ty
+      | false -> 0;
+    match true with
+      | _ when 0 < variable -> variable * 256
+      | _ -> named_effect b e node
+  )
+
+let named_effect :=
   | (b e : bytes) (node : u32) : u32 -> match word_code b node with
     | 12 -> effect_log
     | 13 -> effect_state
@@ -100,7 +116,25 @@ let type_arrow_of :=
       )
   )
 
-// An input is a typed binder (x : t) or unit. Return its type.
+// {e : effect} binds a new rigid effect variable and takes no argument.
+let bind_effect :=
+  | (b e : bytes) (binder sort : u32) : u32 -> (
+    let variable := (load_word e 56) + 1;
+    let _ := store_word e 56 variable;
+    let ty := new_type e type_effect_variable variable 0 0 (node_start b binder);
+    match (word_code b sort) == word_effect with
+      | true  -> push_binding b e binder ty
+      | false -> unsupported e missing_binder_type (node_start b sort)
+  )
+
+let implicit_input :=
+  | (b : bytes) (pattern : u32) : bool ->
+    match (node_kind b pattern) == tree_group with
+      | true  -> (node_detail b pattern) == 123
+      | false -> false
+
+// An input is a typed binder (x : t) or unit. Return its type, or zero
+// for an implicit effect binder.
 let bind_parameter :=
   | (b e : bytes) (pattern : u32) : u32 -> (
     let at := node_start b pattern;
@@ -112,7 +146,16 @@ let bind_parameter :=
     let parenthesized := match (node_kind b pattern) == tree_group with
       | true  -> (node_detail b pattern) == 40
       | false -> false;
+    let named := match typed with
+      | true  -> (node_kind b binder) == tree_name
+      | false -> false;
     match true with
+      | _ when implicit_input b pattern -> match named with
+        | true  -> (
+          let _ := bind_effect b e binder (next_sibling b binder);
+          0
+        )
+        | false -> unsupported e missing_binder_type at
       | _ when opposite parenthesized -> unsupported e missing_binder_type at
       | _ when inner == 0 -> prim type_unit
       | _ when opposite typed -> unsupported e missing_binder_type at
@@ -133,19 +176,40 @@ let bind_parameters :=
   | (b e : bytes) (pattern result : u32) : (u32, u32) -> match pattern with
     | 0 -> (result, 0)
     | _ -> (
+      let implicit := implicit_input b pattern;
       let domain := bind_parameter b e pattern;
       let (rest, inner) := bind_parameters b e (next_sibling b pattern) result;
-      let arrow := new_type e type_arrow domain rest 0 (node_start b pattern);
-      match inner with
-        | 0 -> (arrow, arrow)
+      let arrow := match implicit with
+        | true  -> rest
+        | false -> new_type e type_arrow domain rest 0 (node_start b pattern);
+      match true with
+        | _ when implicit -> (rest, inner)
+        | _ when inner == 0 -> (arrow, arrow)
         | _ -> (arrow, inner)
     )
+
+// The effects of the body as one word: its mask and its variable.
+let body_effects :=
+  | (e : bytes) : u32 -> (effects e) + ((effect_variable_of e) * 256)
+
+// A body fits its bound when its mask does and its variable, if any, is
+// the bound's own.
+let within_bound :=
+  | (e : bytes) (bound : u32) : bool -> (
+    let variable := effect_variable_of e;
+    let named := match variable with
+      | 0 -> true
+      | _ -> variable == (effect_variable bound);
+    match named with
+      | true  -> mask_within (effects e) (effect_bits bound) 1
+      | false -> false
+  )
 
 // A result annotation fixes the type. An effect after it bounds the body.
 // Without one the effects of the body are inferred.
 let check_result :=
   | (b e : bytes) (slot result body : u32) : u32 -> match slot with
-    | 0 -> effects e
+    | 0 -> body_effects e
     | _ -> (
       let annotation := first_child b slot;
       let bounded := effects_slot b annotation;
@@ -156,10 +220,10 @@ let check_result :=
         | true  -> 0
         | false -> reject_rule e rule_type (node_start b body);
       match bounded with
-        | false -> effects e
+        | false -> body_effects e
         | true  -> (
           let bound := effect_of_tree b e (next_sibling b written);
-          match mask_within (effects e) bound 1 with
+          match within_bound e bound with
             | true  -> bound
             | false -> reject_rule e rule_effect (node_start b body)
         )
@@ -191,7 +255,7 @@ let check_clause :=
       | false -> reject_rule e rule_type (node_start b body);
     let word := match annotated with
       | true  -> check_result b e slot result body
-      | false -> effects e;
+      | false -> body_effects e;
     let _ := pop_bindings e mark;
     let _ := match inner with
       | 0 -> 0
@@ -211,7 +275,7 @@ let check_function :=
 let check_value :=
   | (b e : bytes) (value : u32) : u32 -> (
     let ty := synth b e value use_consume;
-    match effects e with
+    match body_effects e with
       | 0 -> ty
       | _ -> reject_rule e rule_effect (node_start b value)
   )
@@ -329,14 +393,22 @@ let check_fresh :=
     let floor := scope_floor e;
     let saved_guard := guard_floor e;
     let saved_effects := effects e;
+    let saved_variable := effect_variable_of e;
+    let saved_base := load_word e 64;
+    let saved_top := load_word e 60;
     let _ := store_word e 20 (binding_count e);
     let _ := store_word e 24 outside_guard;
     let _ := store_word e 28 0;
+    let _ := store_word e 52 0;
+    let _ := store_word e 64 saved_top;
     let (kind, found) := elaborate_declaration b e index;
     let ty := check_signature b e index found;
     let _ := store_word e 20 floor;
     let _ := store_word e 24 saved_guard;
     let _ := store_word e 28 saved_effects;
+    let _ := store_word e 52 saved_variable;
+    let _ := store_word e 60 saved_top;
+    let _ := store_word e 64 saved_base;
     let _ := set_declaration e index 2 kind ty;
     ty
   )

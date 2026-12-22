@@ -22,20 +22,22 @@ files.
 3. [types.lr](types.lr) builds, copies and unifies types.
 4. [scope.lr](scope.lr) finds declarations and locals and decides how a
    use treats a place.
-5. [expressions.lr](expressions.lr) checks names, applications, groups
-   and sequences.
-6. [guards.lr](guards.lr) checks match arms, their patterns, coverage and
+5. [effects.lr](effects.lr) solves effect variables per call and unifies
+   effects.
+6. [expressions.lr](expressions.lr) checks names, applications, groups,
+   sequences and clause values.
+7. [guards.lr](guards.lr) checks match arms, their patterns, coverage and
    guards.
-7. [declarations.lr](declarations.lr) reads type expressions, checks
+8. [declarations.lr](declarations.lr) reads type expressions, checks
    clauses and declarations and provides `elaborate_unit`.
-8. [print.lr](print.lr) writes text and decimals. The evaluator and the
+9. [print.lr](print.lr) writes text and decimals. The evaluator and the
    guard replay share it.
-9. [report.lr](report.lr) prints a verdict.
+10. [report.lr](report.lr) prints a verdict.
 
 Append [main.lr](main.lr) for the filter. Drop indentation and
 whole-line comments with [bind_input.lr](../build/native/bind_input.lr)
 before compiling, as the workspace builder does. Trimmed, the filter
-takes 50,277 of C0's 81,919 input bytes and the parse filter 39,555.
+takes 56,588 of C0's 81,919 input bytes and the parse filter 39,555.
 Each filter reads a request byte first. Request `I` of the parse filter
 writes the image of its source, and request `C` of the checker prints
 `accepted` or the verdict and its source offset.
@@ -78,10 +80,15 @@ the effects of the call that saturates it after its result:
 `none`, `log : string -> () / log` and the scalar constructors
 `u32 : u32 -> u32` and `u8 : u8 -> u8`, as in `u8 3`.
 
+An implicit input `{e : effect}` binds an effect variable, which a
+function type in the same clause may name: `(f : a -> b / e)` and the
+result `: b / e`. The variable takes no argument.
+
 An expression is a name, a number, a string, an application, `()`, a
-parenthesized expression, a sequence `(a; b)` or a match. An arm's
-pattern is `some x`, `none`, `true`, `false`, `_` or a name for the
-whole subject. Any arm may have a guard.
+parenthesized expression, a sequence `(a; b)`, a clause value such as
+`(| (h : ref handle) -> true)` or a match. An arm's pattern is `some x`,
+`none`, `true`, `false`, `_` or a name for the whole subject. Any arm may
+have a guard.
 
 ## Rules
 
@@ -110,7 +117,15 @@ whole subject. Any arm may have a guard.
   wherever a callee performed them. A clause infers its effects unless
   its result names them, as in `: bool / log`, which bounds the body. A
   function type in a signature or an input has exactly the effects it
-  names. Top-level initialization runs none.
+  names. A pure function fits where wider effects are allowed. Top-level
+  initialization runs none.
+- **Effect variables.** A variable is rigid in the clause that binds it.
+  A call never copies the callee's type: it keeps its own solutions on a
+  stack, and an argument's function type solves the callee's variable,
+  as `apply ready x` solves `e` to pure. A variable that no argument
+  solves stays in the call's effects, so no guard and no bound without
+  it admits the call. A clause value keeps its body's effects latent
+  until a call.
 - **Ownership.** A nominal value, an option of one, an exclusive loan
   and an unsolved type never copy. A consuming use moves the place, and
   any later use of it is rejected. A `ref` input lends its argument, a
@@ -138,7 +153,7 @@ or an exhausted limit is never a rejection.
 | --- | --- |
 | `rejected` | `effect`, `ownership`, `type`, `scope` or `coverage` |
 | `unsupported` | `tree`, `binder`, `recursion`, `clauses`, `pattern`, `expression`, `type` or `effects` |
-| `limit` | `declarations`, `bindings`, `types`, `steps`, `depth`, `snapshots` or `nesting` |
+| `limit` | `declarations`, `bindings`, `types`, `steps`, `depth`, `snapshots`, `nesting` or `solutions` |
 
 ## Limits and cost
 
@@ -151,6 +166,7 @@ or an exhausted limit is never a rejection.
 | `depth` | 48 nested checks of expressions, unifications and type expressions |
 | `snapshots` | 4,096 bytes of moved states for match arms |
 | `nesting` | 8 declarations checked within one another |
+| `solutions` | 128 solved effect variables in the calls being checked |
 
 A declaration is checked on its first use, so a use of a later
 declaration nests its check inside the user's. Each level takes about 13
@@ -159,7 +175,7 @@ trapped before the `nesting` limit existed. Within the parser's own
 nesting limits, the deepest expression inside eight nested checks still
 ends with a verdict.
 
-The arena takes 98,368 bytes beside the syntax arena. On Apple silicon
+The arena takes 99,456 bytes beside the syntax arena. On Apple silicon
 a 54,776-byte unit of 400 functions, each matching an option with a
 guarded arm, took 0.48 s of user time to read, parse and check in one
 process. Parsing alone took 0.30 s. Before declaration names were
@@ -167,8 +183,9 @@ hashed, the same unit ran out of native fuel after 1.2 s.
 
 ## Not yet
 
-Effect variables, closures, recursion and `diverge`, cells, futures,
-failure, randomness, usage annotations, linear values, destructors,
+Effect rows of several variables, recursion and `diverge`, cells,
+futures, failure, randomness, usage annotations, linear values,
+one-shot clause values, destructors,
 products, sums, selections, local `let`, field defaults, the generic
 `default`, a constructor set used as a value and functions with several
 clauses are missing, although the parser reads several of them. A `u32`

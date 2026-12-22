@@ -1,7 +1,7 @@
 // One elaboration owns one arena beside the syntax arena. Registers come
 // first, then the declaration table and its name buckets, the binding,
-// snapshot and type tables. Every table has a limit that ends the check
-// with a verdict, so a failed check publishes nothing.
+// snapshot, solution and type tables. Every table has a limit that ends
+// the check with a verdict, so a failed check publishes nothing.
 //
 //   0   verdict: 0 while checking, then rejected, unsupported or limit
 //   4   the violated rule, the missing feature or the exceeded limit
@@ -16,6 +16,10 @@
 //   40  nesting depth
 //   44  snapshot bytes in use
 //   48  declarations being checked within one another
+//   52  effect variable in the effects of the computation, or zero
+//   56  effect variables made
+//   60  solutions in use
+//   64  first solution of the call being checked
 let elaborate_declaration_limit := 1024
 
 let elaborate_binding_limit := 512
@@ -35,17 +39,21 @@ let elaborate_nesting_limit := 8
 
 let elaborate_bucket_count := 1024
 
-let elaborate_declaration_base := 64
+let elaborate_solution_limit := 128
 
-let elaborate_bucket_base := 16448
+let elaborate_declaration_base := 128
 
-let elaborate_binding_base := 20544
+let elaborate_bucket_base := 16512
 
-let elaborate_snapshot_base := 28736
+let elaborate_binding_base := 20608
 
-let elaborate_type_base := 32832
+let elaborate_snapshot_base := 28800
 
-let elaborate_arena_size := 98368
+let elaborate_solution_base := 32896
+
+let elaborate_type_base := 33920
+
+let elaborate_arena_size := 99456
 
 // Verdicts. A rejection names the violated rule. Unsupported input and an
 // exhausted limit are never rejections, so a test cannot pass by reaching
@@ -95,6 +103,8 @@ let limit_depth := 5
 let limit_snapshots := 6
 
 let limit_nesting := 7
+
+let limit_solutions := 8
 
 // The guard floor outside any guard. No binding index lies below it.
 let outside_guard := 0
@@ -326,17 +336,50 @@ let mask_within :=
         | false -> false
       | false -> mask_within inner outer (bit * 2)
 
-// The effects of the computation being checked accumulate here. A nested
-// declaration or guard saves them, starts empty and restores them.
+// The effects of the computation being checked accumulate here: a mask
+// and at most one effect variable. A second variable leaves the effects
+// unresolved, which no guard and no bound admits. A nested declaration or
+// guard saves them, starts empty and restores them.
+let unresolved_variable := 65535
+
 let effects :=
   | (e : bytes) : u32 -> load_word e 28
+
+let effect_variable_of :=
+  | (e : bytes) : u32 -> load_word e 52
 
 let add_effects :=
   | (e : bytes) (mask : u32) : u32 -> store_word e 28 (mask_union (effects e) mask 1)
 
+let add_effect_variable :=
+  | (e : bytes) (variable : u32) : u32 -> (
+    let present := effect_variable_of e;
+    match true with
+      | _ when variable == 0 -> 0
+      | _ when present == 0 -> store_word e 52 variable
+      | _ when present == variable -> 0
+      | _ -> store_word e 52 unresolved_variable
+  )
+
+// An effect word holds a mask in its low byte and an effect variable,
+// counted from one, above it. Zero is pure.
+let effect_bits :=
+  | (word : u32) : u32 -> word % 256
+
+let effect_variable :=
+  | (word : u32) : u32 -> word / 256
+
+let add_effect_word :=
+  | (e : bytes) (word : u32) : u32 -> (
+    let _ := add_effects e (effect_bits word);
+    add_effect_variable e (effect_variable word)
+  )
+
 let elaborate_reset :=
   | (e : bytes) : u32 -> (
-    let _ := clear_words e 0 64;
+    let _ := clear_words e 0 128;
     let _ := clear_words e elaborate_bucket_base elaborate_binding_base;
+    let _ := store_word e 60 elaborate_solution_base;
+    let _ := store_word e 64 elaborate_solution_base;
     store_word e 12 elaborate_type_base
   )
