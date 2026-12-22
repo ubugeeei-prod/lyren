@@ -301,8 +301,21 @@ source bytes unchecked, fails `malformed`, and a copy that kept the text
 before a failure fails `malformed` with `partial text`.
 For `syntax_text`, the precomposed U+00E9 and e with U+0301 read as their
 own bytes and the program requires the two contents to differ, since
-strings are never normalized. The runner checks
-`contents: 28 literals and 6 byte literals, 9 of them rule cases`.
+strings are never normalized.
+
+Last, a ZX81 generator draws 1,000 literals, ordinary, raw, multiline and
+byte literals in turn, of up to nine pieces. Each piece has a spelling
+and the bytes it decodes to, written from the literal rules apart from
+text.lr: letters, a space, every text escape, `\u{e9}`, `\u{1F600}` and
+`\u{10FFFF}`, U+00E9 and e with U+0301 written out and a lone `$`, and one
+piece in eight that takes contents away as text: `ff`, `\x41`, which a
+byte literal reads as `A`, `\q` and a hole. A raw string keeps every
+spelling, refuses only `ff` and never draws an escaped quote, and a
+multiline line of spaces alone is blank. The contents must equal the
+decoded pieces, or be absent with the output empty. A copy of text.lr
+that skipped the byte after each UTF-8 scalar passed every case above
+and failed on `raw "\'é\n\u{1F600}\'éa"`. The runner checks
+`contents: 28 literals and 6 byte literals, 9 of them rule cases, 1000 drawn, 686 with contents`.
 
 [bits.lr](bits.lr) replays the 11
 [literal vectors](../../../lyren/.x/tests/bits.jsonl) through
