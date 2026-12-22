@@ -162,7 +162,15 @@ let boundary :=
 ```
 
 A single pattern, result type or guard longer than the limit and an
-expression without a group keep their line. The decisions read only the
+expression without a group keep their line.
+
+The pass reads at most 65,536 token steps per source. Each line it
+measures, each header it fills and each body it moves pays for the
+tokens it read, and once the steps run out the remaining lines keep the
+layout's breaks. A source of 58 KB from the syntax library takes fewer
+than half of them, while 5,000 groups of `(a)` on one line used to make
+each break measure most of the line again until the filter ran out of
+fuel and printed nothing. The decisions read only the
 tree, the tokens and the comments, never the whitespace of the source,
 so the result is still a fixed point and a line break between two
 tokens still never changes it.
@@ -196,6 +204,7 @@ On Apple silicon the packaged filter took 0.095 s for
 with expressions.lr and numerals.lr into 58,533 bytes, whose 59,726-byte
 layout formats to itself. Without the width pass these took 0.081 s and
 0.20 s, and the layout kept 9 lines over 88 columns instead of none.
-Its trimmed unit is 76,653 bytes of C0's 81,919. Measured as each
-landed, the width pass took 7,204 of them, the record rule 2,250 and the
-local groups 1,049. The filter stays out of the tool archive.
+Its trimmed unit is 77,662 bytes of C0's 81,919. Measured as each
+landed, the width pass took 7,204 of them, the record rule 2,250, the
+local groups 1,049 and the step budget 1,009. The filter stays out of
+the tool archive.
