@@ -158,11 +158,13 @@ Both S0 filters start with `common.lr`. Join files with newlines.
 They share UTF-16 coordinates, hover ranges and snapshot framing.
 
 * For the router append `../compiler/dependent/dialect.lr`, `response.lr`,
-  `json.lr`, `docs.lr`, `tool_reply.lr`, `hints.lr` and `server.lr`.
+  `json.lr`, `docs.lr`, `tool_reply.lr`, `hints.lr`, `next.lr`
+  and `server.lr`.
   It handles JSON-RPC, lifecycle, document versions and incremental edits.
   It also renders formatter replies and every hover from tool rows.
-  `docs.lr` reads the `///` block above a declaration as text, and
-  `hints.lr` keeps the rows of lets without a type. The joined router
+  `docs.lr` reads the `///` block above a declaration as text,
+  `hints.lr` keeps the rows of lets without a type and `next.lr`
+  routes the requests of a next-dialect session. The joined router
   exceeds the 81,919 bytes that C0 reads, so drop indentation and
   comment lines first with [bind_input.lr](../build/native/bind_input.lr),
   as the workspace builder does.
