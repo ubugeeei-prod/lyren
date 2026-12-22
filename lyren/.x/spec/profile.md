@@ -11,6 +11,11 @@ It carries no public stability promise.
 | [Connectives, proof search and cubical computation](kernel.md) | [kernel](../tests/kernel.jsonl) |
 | [Modules, public grants, recursive layout and raw loans](interfaces.md) | [interfaces](../tests/interfaces.jsonl) |
 | [Widths, exact literals and rounding](numeric.md) | [numeric](../tests/numeric.jsonl) |
+| [Memory model and orders](memory.md) | [memory](../tests/memory.jsonl) |
+| [Niches and proof-directed optimization](layout.md) | [layout](../tests/layout.jsonl) |
+| [Closures, effects and futures](computation.md) | [computation](../tests/computation.jsonl) |
+| [Checked execution and interpreter](execution.md) | [execution](../tests/execution.jsonl) |
+| [Resource bounds and cost queries](cost.md) | [cost](../tests/cost.jsonl) |
 | [Cancellation, locks and failure history](concurrency.md) | [concurrency](../tests/concurrency.jsonl) |
 | [Library dispositions, traversal, I/O and randomness](services.md) | [services](../tests/services.jsonl) |
 | [Native and WebAssembly interfaces](abi.md) | [abi](../tests/abi.jsonl) |
@@ -44,3 +49,23 @@ Track each target separately. Require rejection controls as well as
 successful execution, post-link inspection, measured limits and reproducible
 cold and warm builds. A type soundness claim additionally requires the
 [proof obligations](kernel.md). Missing evidence keeps the gate open.
+
+## Executable representation and ordering models
+
+From the repository root run each S0 model with lr exec and check exit
+success and exact output. Both are reference calculations. The compiler
+still needs independent layout probes, concurrency replay and code audits.
+
+* [orders.lr](../tests/orders.lr) emits
+  `110011010111111011111000011000100001100011001`.
+  Read five columns in relaxed, acquire, release, acq_rel, seq_cst order.
+  Rows cover load, store, RMW, fence and the five success orders of CAS
+  against every failure order. One denotes a legal combination.
+* [niches.lr](../tests/niches.lr) emits `12121`. The first four digits
+  check sizes at (domain, option depth) pairs (254,2), (254,3), (255,1)
+  and (256,1). The last digit checks the two-layer codec for every byte
+  and domain from 2 through 254 inclusive. Reject a zero verdict.
+* [authority.lr](../tests/authority.lr) emits `100001111`. Six one-byte
+  access decisions cover reused addresses, initialized prefixes, permission
+  and bounds. Three small peak calculations check retained storage.
+  This finite model has no general arithmetic or interpreter guarantees.

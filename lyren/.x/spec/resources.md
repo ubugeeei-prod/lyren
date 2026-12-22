@@ -2,6 +2,9 @@
 
 [Specification](README.md) · Book chapters 5–9, 15.2–15.5 · R001–R025, R043–R061, R069–R095
 
+See the [memory model](memory.md) for atomic operations and the
+[layout contract](layout.md) for validity and compact sums.
+
 ## Effects and handlers
 
 A slash on a function result describes operations that invocation can request. `path -> result string io_error / fs.read, alloc, fail oom` separates returned I/O failures from effectful reading, possible allocation and allocator failure. Preserve latent effects through higher-order calls. An explicitly pure function fits a wider allowed effect set. An ambient allowance does not force the function to perform the operation.
