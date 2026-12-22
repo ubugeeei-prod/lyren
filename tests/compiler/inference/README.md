@@ -95,7 +95,9 @@ a rejection.
 | [single_numeric](cases/single_numeric.lr) | inference_result | A bare numeral selects the one numeric input. |
 | [unknown_argument](cases/unknown_argument.lr) | inference_result | An input whose type is unknown selects nothing. |
 | [bare](cases/bare.lr) | inference_partial | Naming a set without an input or an expected domain is ambiguous. |
-| [several_inputs](cases/several_inputs.lr) | inference_partial | Candidates that split at their second input are unsupported, which keeps the row pending. |
+| [several_inputs](cases/several_inputs.lr) | inference_partial | Candidates that split at their second input are unsupported here, so the dependent checker decides the row. |
+| [written_arrow](cases/written_arrow.lr) | inference_arrow | A written `meters -> u32` would choose a candidate, which this checker does not yet do: unsupported, never a rejection. |
+| [expected_domain](cases/expected_domain.lr) | inference_arrow | Passing the set where an input expects `meters -> u32` is unsupported for the same reason. |
 | [unknown_result](cases/unknown_result.lr) | inference_result | A signature that differs only in effects is an effect error, although the comparison stopped before it solved the unknown result. |
 | [mismatched_result](cases/mismatched_result.lr) | inference_result | A result of another type stays a type error. |
 | [most_candidates](cases/most_candidates.lr) | inference_head | A set holds 32 candidates, and the last one is selected. |
@@ -135,5 +137,5 @@ printf C | cat - image | ./checker
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite in 16.5 s,
-including seven compilations and 28 programs. Building the dependent
+including seven compilations and 30 programs. Building the dependent
 checker's unit takes most of the time added to the 8.3 s before it.

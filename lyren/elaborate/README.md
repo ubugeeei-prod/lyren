@@ -41,7 +41,7 @@ files.
 Append [main.lr](main.lr) for the filter. Drop indentation and
 whole-line comments with [bind_input.lr](../build/native/bind_input.lr)
 before compiling, as the workspace builder does. Trimmed, the filter
-takes 81,848 of C0's 81,919 input bytes and the parse filter 45,701.
+takes 81,857 of C0's 81,919 input bytes and the parse filter 45,701.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -179,7 +179,10 @@ parenthesized expression, a sequence `(a; b)`, a clause value such as
   take is ambiguous, even 256 between `u8` and `u32`, and so is an
   argument whose type is still unknown: neither range nor a result
   annotation chooses. A set has no type of its own, so a value that names
-  one without applying it is ambiguous.
+  one without applying it is ambiguous. Where an expected function type
+  would choose a candidate by its domain, as a written type of the value,
+  a function input or a result annotation does, the check stops as
+  unsupported, since this fragment does not choose that way yet.
 - **Records.** A field is `name : type`, `name : type := value` or
   `name := value`, whose initializer then fixes the type. Each
   initializer is checked once, in declaration order, with the earlier
