@@ -38,7 +38,7 @@ resolutions that the checker's request `E` wrote for the same image
 follow the image. Each must name an application in the image and a
 nominal declaration of the unit, the table must end the input and hold at
 most 256 records, or nothing runs and the filter prints
-`unsupported tree`. Trimmed, the filter takes 80,516 bytes and 19,484
+`unsupported tree`. Trimmed, the filter takes 80,583 bytes and 19,498
 of C0's 21,999 tokens.
 
 ```text
@@ -198,8 +198,9 @@ future, which `.await` consumes. The checker moves into a clause value,
 where it is made, each owner that its body consumes, and lends the
 owners that it only lends. The image does not carry that decision, so
 the evaluator finds it again where it can. Each use of an owner inside
-must be an argument of a declared function of one clause, which a `ref`
-or `mut` input lends and any other input consumes, an argument of
+must be an argument of a declared function, which a `ref` or `mut`
+input lends and any other input consumes, and whose clauses, when it has
+several, all lend or all take their input, an argument of
 `cell.set`, which lends the cell and consumes the contents, or the
 future of `.await`, which consumes it. That callee
 must be the one the body calls at run time: no local or capture of the
