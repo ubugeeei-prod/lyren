@@ -280,6 +280,182 @@ let compare_or_report :=
       )
   )
 
+// The numeral matrix checks each spelling below at u8, at u32 and without
+// an expected type, bare and in parentheses. Its model compares digit
+// strings and never computes a value, unlike the checker's fits_bound: an
+// integer fits a type when its digits without leading zeros are fewer
+// than the largest value's, or as many and not greater at the first
+// difference. A dot makes a fraction, which no integer type holds and
+// nothing rounds. Without an expected type a numeral is a u32 when it
+// fits one. Full Lyren keeps the exact value of any other, which this
+// fragment cannot, so it is unsupported.
+let numeral_spellings :=
+  | (_ : u32) : bytes -> (
+    let octets := "0 00 9 10 99 100 249 250 254 255 0255 256 00256 260 300 999 ";
+    let words := "65535 65536 999999999 1000000000 4294967290 4294967294 ";
+    let edges := "4294967295 04294967295 4294967296 4294967299 4294967300 ";
+    let beyond := "4295967295 5294967295 9999999999 10000000000 18446744073709551616 ";
+    let fractions := "0.0 1.5 255.0 4294967295.0";
+    let integers := append_bytes (octets, append_bytes (words, edges));
+    append_bytes (integers, append_bytes (beyond, fractions))
+  )
+
+// The first digit from i on that is not a leading zero, keeping a lone
+// zero.
+let significant :=
+  | (spelling : bytes) (i : u32) : u32 -> match (i + 1) < (size spelling) with
+    | false -> i
+    | true  -> match get (spelling, i) with
+      | 48 -> significant spelling (i + 1)
+      | _  -> i
+
+// Whether the digits from i on, as many as the largest value's, are not
+// greater than its digits at their first difference.
+let not_greater :=
+  | (spelling largest : bytes) (i k : u32) : bool -> match k == (size largest) with
+    | true  -> true
+    | false -> (
+      let digit := get (spelling, i + k);
+      let limit := get (largest, k);
+      match digit == limit with
+        | true  -> not_greater spelling largest i (k + 1)
+        | false -> digit < limit
+    )
+
+let fraction :=
+  | (spelling : bytes) (i : u32) : bool -> match i == (size spelling) with
+    | true  -> false
+    | false -> match get (spelling, i) with
+      | 46 -> true
+      | _  -> fraction spelling (i + 1)
+
+// Whether a spelling names an integer that the written type, or u32
+// without one, holds.
+let numeral_fits :=
+  | (spelling written : bytes) : bool -> (
+    let largest := match size written with
+      | 2 -> "255"
+      | _ -> "4294967295";
+    let start := significant spelling 0;
+    let length := (size spelling) - start;
+    match true with
+      | _ when fraction spelling 0 -> false
+      | _ when length < (size largest) -> true
+      | _ when (size largest) < length -> false
+      | _ -> not_greater spelling largest start 0
+  )
+
+// let n : u8 := 255, or let n := (255) without a written type.
+let numeral_program :=
+  | (spelling written : bytes) (grouped : bool) : bytes -> (
+    let head := match size written with
+      | 0 -> "let n := "
+      | _ -> append_bytes ("let n : ", append_bytes (written, " := "));
+    let value := match grouped with
+      | true  -> append_bytes ("(", append_bytes (spelling, ")"))
+      | false -> spelling;
+    append_bytes (head, append_bytes (value, "\n"))
+  )
+
+// What the checker must print: a written type rejects at its colon, and
+// a numeral without one is unsupported at its first digit.
+let numeral_expected :=
+  | (spelling written : bytes) (grouped : bool) : bytes -> (
+    let digit := match grouped with
+      | true  -> "10\n"
+      | false -> "9\n";
+    match true with
+      | _ when numeral_fits spelling written -> "accepted\n"
+      | _ when 0 < (size written) -> "rejected type@6\n"
+      | _ -> append_bytes ("unsupported expression@", digit)
+  )
+
+// Parse and check one program and compare the verdict with the model's.
+// A disagreement stops the suite with the program and both verdicts.
+let check_numeral :=
+  | (dir buffer spelling written : bytes) (grouped : bool) : u32 -> (
+    let text := numeral_program spelling written grouped;
+    let expected := numeral_expected spelling written grouped;
+    let path := append_bytes (dir, "numeral.lr");
+    let image := append_bytes (dir, "numeral-image");
+    let said := append_bytes (dir, "numeral-said");
+    let parse := append_bytes (dir, "judgments-parse");
+    let check := append_bytes (dir, "judgments-check");
+    let _ := save (path, text);
+    let _ := run (dir, parse, request_input dir buffer "I" path, image, false, 0);
+    let _ := run (dir, check, request_input dir buffer "C" image, said, false, 0);
+    let line := alloc 64;
+    let n := checked (read_file (said, line), said);
+    let same := match n == (size expected) with
+      | true  -> equal_prefix (line, expected, n)
+      | false -> false;
+    match same with
+      | true  -> 0
+      | false -> (
+        let _ := show text;
+        let _ := show "model: ";
+        let _ := show expected;
+        fail "the checker said otherwise"
+      )
+  )
+
+// Check every spelling from i on, each in a child, so their texts and
+// buffers stay out of this arena, which never frees. Give how many
+// programs ran.
+let check_spellings :=
+  | (dir buffer spellings written : bytes) (grouped : bool) (i count : u32) : u32 ->
+    match i < (size spellings) with
+      | false -> count
+      | true  -> (
+        let stop := name_stop spellings i;
+        let spelling := copy_name spellings (alloc (stop - i)) i 0;
+        let pid := checked (host_fork 0, "numeral fork");
+        let _ := match pid with
+          | 0 -> (
+            let _ := check_numeral dir buffer spelling written grouped;
+            process_exit 0
+          )
+          | _ -> expect_exit (pid, 0, "numeral program");
+        check_spellings dir buffer spellings written grouped (stop + 1) (count + 1)
+      )
+
+// How many spellings from i on the model accepts at the written type.
+let model_accepts :=
+  | (spellings written : bytes) (i accepted : u32) : u32 ->
+    match i < (size spellings) with
+      | false -> accepted
+      | true  -> (
+        let stop := name_stop spellings i;
+        let spelling := copy_name spellings (alloc (stop - i)) i 0;
+        let fits := match numeral_fits spelling written with
+          | true  -> 1
+          | false -> 0;
+        model_accepts spellings written (stop + 1) (accepted + fits)
+      )
+
+// One written type, or none, with the numeral bare and in parentheses.
+// Both forms hold the same numeral, so the model accepts each twice.
+let check_written :=
+  | (dir buffer spellings written : bytes) : (u32, u32) -> (
+    let bare := check_spellings dir buffer spellings written false 0 0;
+    let grouped := check_spellings dir buffer spellings written true 0 0;
+    let accepted := model_accepts spellings written 0 0;
+    (bare + grouped, accepted + accepted)
+  )
+
+let numeral_matrix :=
+  | (dir buffer : bytes) : bytes -> (
+    let spellings := numeral_spellings 0;
+    let (octet_programs, octets) := check_written dir buffer spellings "u8";
+    let (word_programs, words) := check_written dir buffer spellings "u32";
+    let (untyped_programs, untyped) := check_written dir buffer spellings "";
+    let programs := (octet_programs + word_programs) + untyped_programs;
+    let accepted := (octets + words) + untyped;
+    let counted := append_bytes (digits programs, " numerals, ");
+    let fitting := append_bytes (digits accepted, " of them accepted, ");
+    append_bytes (counted, append_bytes (fitting, "agree with the model\n"))
+  )
+
 let main :=
   | (_ : u32) -> (
     let _ := select_output 2;
@@ -294,6 +470,7 @@ let main :=
     let evaluator := evaluator_sources dir buffer loader;
     let comparator := comparator_sources dir buffer parser shared;
     let _ := build_tools dir parse checker evaluator comparator;
+    let _ := show (numeral_matrix dir buffer);
     let input := comparator_input dir buffer;
     let rows := append_bytes (dir, "judgments-rows.out");
     let compare := append_bytes (dir, "judgments-compare");
