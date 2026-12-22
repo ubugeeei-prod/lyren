@@ -11,7 +11,9 @@ process and exits zero with empty stderr.
 3. Build the library with [wire.lr](../../solver/wire.lr) and run its
    bounded-failure cases.
 4. Pass client phases A and B through the solver process.
-5. Require the phase R report to equal
+5. Feed solver.jsonl followed by
+   [adjacent.jsonl](../../solver/adjacent.jsonl) to every phase and
+   require the phase R report to equal
    [report.txt](../../solver/report.txt) byte for byte.
 6. Build the [kernel adapter](../../../lyren/compiler/dependent/solver.lr)
    from the dependent checker core and run it once per phase B frame.

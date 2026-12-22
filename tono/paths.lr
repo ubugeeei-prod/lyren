@@ -1,0 +1,234 @@
+// lint: width=88
+// Paths between elements of one type. A path between abstract elements of
+// sort 4 or between proofs of sort 5 that inhabit structurally equal paths
+// follows from reflexivity, symmetry and transitivity over the path facts
+// in scope. Nothing more: no rule identifies two different proofs of the
+// same path, and no path ever becomes a conversion. A conversion goal is
+// the host's judgement, so search refuses it with reason 7.
+let same_term :=
+  | (arena : bytes) (t u : u32) : bool -> match true with
+    | _ when t == u -> true
+    | _ when unequal (term_kind arena t) (term_kind arena u) -> false
+    | _ when unequal (term_sort arena t) (term_sort arena u) -> false
+    | _ when (term_kind arena t) < 3 -> (term_word arena t 2) == (term_word arena u 2)
+    | _ -> match same_term arena (term_word arena t 2) (term_word arena u 2) with
+      | true  -> same_term arena (term_word arena t 3) (term_word arena u 3)
+      | false -> false
+
+let slot_word :=
+  | (arena : bytes) (slot : u32) : u32 -> word_at arena ((slot_base 0) + slot)
+
+// The path term a proof of sort 5 inhabits.
+let slot_type :=
+  | (arena : bytes) (slot : u32) : u32 -> ((slot_word arena slot) / 256) - 1
+
+let element_sort :=
+  | (sort_id : u32) : bool -> (sort_id - 4) < 2
+
+// Both sides are variables of one element sort; proofs share their path.
+let element_pair :=
+  | (arena : bytes) (x y : u32) : bool -> (
+    let sort_id := sort_of_known arena x;
+    match true with
+      | _ when unequal (sort_of_known arena y) sort_id -> false
+      | _ when element_sort sort_id -> match true with
+        | _ when unequal (term_kind arena x) 1 -> false
+        | _ when unequal (term_kind arena y) 1 -> false
+        | _ when sort_id == 4 -> true
+        | _ -> same_term arena (term_word arena x 3) (term_word arena y 3)
+      | _ -> false
+  )
+
+let declare_element :=
+  | (arena : bytes) (t : u32) : u32 -> (
+    let slot := slot_count arena;
+    let typed := match paths arena with
+      | true  -> match t < (term_count arena) with
+        | true  -> (term_kind arena t) == 14
+        | false -> false
+      | false -> false;
+    match true with
+      | _ when slot == (slot_limit 0) -> fail_arena arena (failure_capacity 0)
+      | _ when typed -> (
+        let _ := set_word arena ((slot_base 0) + slot) ((t * 256) + 261);
+        let _ := set_word arena 4 (slot + 1);
+        add_term arena 1 5 slot t
+      )
+      | _ -> fail_arena arena 2
+  )
+
+// An untrusted path or conversion form holds two variable forms of one
+// element sort; proofs must inhabit structurally equal paths.
+let check_path :=
+  | (arena : bytes) (at end : u32) : (u32, u32) -> (
+    let (middle, left) := check_term arena (at + 1) end;
+    let (next, right) := match middle with
+      | 0 -> (0, 0)
+      | _ -> check_term arena middle end;
+    let x := word_at arena (at + 3);
+    let y := word_at arena (middle + 2);
+    match true with
+      | _ when next == 0 -> (0, 0)
+      | _ when unequal (word_at arena (at + 1)) 1 -> (0, 0)
+      | _ when unequal (word_at arena middle) 1 -> (0, 0)
+      | _ when unequal left right -> (0, 0)
+      | _ when left == 4 -> (next, 3)
+      | _ when left == 5 -> match same_slot_type arena x y with
+        | true  -> (next, 3)
+        | false -> (0, 0)
+      | _ -> (0, 0)
+  )
+
+// Two slots of one element sort; proofs must inhabit equal paths.
+let same_slot_type :=
+  | (arena : bytes) (x y : u32) : bool -> (
+    let sort_x := (slot_word arena x) % 256;
+    let sort_y := (slot_word arena y) % 256;
+    match true with
+      | _ when unequal sort_x sort_y -> false
+      | _ when sort_x == 5 -> same_term arena (slot_type arena x) (slot_type arena y)
+      | _ -> true
+  )
+
+// Search keeps one link per slot in header words 24 to 31: zero while
+// unreached, otherwise 1 + parent + 8 * (2 * fact + reversed). The source
+// links to itself.
+let reached :=
+  | (arena : bytes) (slot : u32) : bool -> 0 < (slot_value arena slot)
+
+let link_slot :=
+  | (arena : bytes) (slot parent fact reversed : u32) : u32 -> (
+    let code := (2 * fact) + reversed;
+    set_word arena (24 + slot) ((1 + parent) + (8 * code))
+  )
+
+// Try one fact. Return 1 when it reaches a new slot.
+let path_fact :=
+  | (arena : bytes) (source i at : u32) : u32 -> (
+    let form := at + 2;
+    let a := word_at arena (form + 3);
+    let b := word_at arena (form + 6);
+    let unusable := match (word_at arena form) == 14 with
+      | true  -> match same_slot_type arena a source with
+        | true  -> false
+        | false -> true
+      | false -> true;
+    match true with
+      | _ when unusable -> 0
+      | _ when reached arena a -> match reached arena b with
+        | true  -> 0
+        | false -> (
+          let _ := link_slot arena b a i 0;
+          1
+        )
+      | _ when reached arena b -> (
+        let _ := link_slot arena a b i 1;
+        1
+      )
+      | _ -> 0
+  )
+
+// One pass over the facts in scope order; each examined fact costs a step.
+// Return the spent budget, the number of new slots and whether the pass
+// saw every fact.
+let path_pass :=
+  | (arena : bytes) (source i at budget spent grown : u32) : (u32, u32, bool) ->
+    match true with
+      | _ when i == (assumption_count arena) -> (spent, grown, true)
+      | _ when spent == budget -> (spent, grown, false)
+      | _ -> (
+        let more := grown + (path_fact arena source i at);
+        path_pass arena source (i + 1) (next_fact arena at) budget (spent + 1) more
+      )
+
+let path_form :=
+  | (arena : bytes) (at x y : u32) : u32 -> (
+    let _ := set_word arena at 14;
+    let _ := set_word arena (at + 1) 1;
+    let _ := set_word arena (at + 2) ((slot_word arena x) % 256);
+    let _ := set_word arena (at + 3) x;
+    let _ := set_word arena (at + 4) 1;
+    let _ := set_word arena (at + 5) ((slot_word arena y) % 256);
+    let _ := set_word arena (at + 6) y;
+    at + 7
+  )
+
+// A node with up to two premises and no parameters concluding path x y.
+let path_node :=
+  | (arena : bytes) (at rule count first second x y : u32) : u32 -> (
+    let params := (at + 2) + count;
+    let _ := set_word arena at rule;
+    let _ := set_word arena (at + 1) count;
+    let _ := set_word arena (at + 2) first;
+    let _ := match count with
+      | 2 -> set_word arena (at + 3) second
+      | _ -> 0;
+    let _ := set_word arena params 0;
+    let _ := set_word arena (params + 1) 7;
+    path_form arena (params + 2) x y
+  )
+
+// Emit nodes proving path source v. Return the cursor, the node proving
+// it and the number of nodes written so far.
+let path_chain :=
+  | (arena : bytes) (source v at count : u32) : (u32, u32, u32) -> (
+    let link := (slot_value arena v) - 1;
+    let parent := link % 8;
+    let fact := (link / 8) / 2;
+    let reversed := (link / 8) % 2;
+    let (start, prior, before) := match parent == source with
+      | true  -> (at, 0, count)
+      | false -> path_chain arena source parent at count;
+    let entry := fact_entry arena fact (facts_start arena);
+    let cited := assumption_node arena start entry;
+    let (hopped, hop, after) := match reversed with
+      | 0 -> (cited, before, before + 1)
+      | _ -> (path_node arena cited 5 1 before 0 parent v, before + 1, before + 2);
+    match parent == source with
+      | true  -> (hopped, hop, after)
+      | false -> (path_node arena hopped 6 2 prior hop source v, after, after + 1)
+  )
+
+let emit_path :=
+  | (arena : bytes) (source target cost : u32) : (u32, u32, u32) -> (
+    let first_node := certificate_header arena 0;
+    let (stop, _, count) := match source == target with
+      | true  -> (path_node arena first_node 4 0 0 0 source source, 0, 1)
+      | false -> path_chain arena source target first_node 0;
+    let _ := set_word arena ((certificate_base 0) + 3) count;
+    checked_proof arena stop cost
+  )
+
+let path_rounds :=
+  | (arena : bytes) (source target budget spent : u32) : (u32, u32, u32) -> (
+    let (used, grown, complete) :=
+      path_pass arena source 0 (facts_start arena) budget spent 0;
+    match true with
+      | _ when reached arena target -> emit_path arena source target used
+      | _ when complete -> match grown with
+        | 0 -> (3, 3, used)
+        | _ -> path_rounds arena source target budget used
+      | _ -> (3, 1, used)
+  )
+
+let clear_links :=
+  | (arena : bytes) (slot : u32) : u32 -> match slot == (slot_limit 0) with
+    | true  -> 0
+    | false -> (
+      let _ := set_word arena (24 + slot) 0;
+      clear_links arena (slot + 1)
+    )
+
+// Reflexivity costs one step. Otherwise search links slots outward from
+// the left side until the right side is reached or nothing grows.
+let solve_path :=
+  | (arena : bytes) (budget : u32) : (u32, u32, u32) -> (
+    let source := word_at arena ((goal_start 0) + 3);
+    let target := word_at arena ((goal_start 0) + 6);
+    let _ := clear_links arena 0;
+    let _ := link_slot arena source source 0 0;
+    match true with
+      | _ when budget == 0 -> (3, 1, 0)
+      | _ when source == target -> emit_path arena source target 1
+      | _ -> path_rounds arena source target budget 0
+  )
