@@ -13,7 +13,7 @@ printed type of an accepted program's last declaration.
 | levels_successor | [levels_successor.lr](levels_successor.lr): `type 0` declared in `type 1` | accepted, `type 1` |
 | levels_cycle | [levels_cycle.lr](levels_cycle.lr): `type u` declared in `type u` | rejected at the body, which has `type (u + 1)` |
 | levels_larger | [levels_larger.lr](levels_larger.lr): `nat` declared in `type 1` | rejected at `nat`, which has `type 0` |
-| levels_identity | [levels_identity.lr](levels_identity.lr): `id nat` and `id (type 0)` for `id` with implicit `{u : level} {a : type u}` | accepted, `small` in `type 0` with u as 1 and `larger` in `type 1` with u as 2 |
+| levels_identity | [levels_identity.lr](levels_identity.lr): the chapter's `id`, declared `forall {u : level} -> forall {a : type u} -> forall (x : a) -> a` with the clause `\| (x : a) -> x`, used as `id nat` and `id (type 0)` | accepted, `small` in `type 0` with u as 1 and `larger` in `type 1` with u as 2 |
 | levels_pi | [levels_pi.lr](levels_pi.lr): `forall (a : type u) -> a -> a` declared in `type (u + 1)` | accepted |
 | levels_order | [levels_order.lr](levels_order.lr): types in `type (max u v)` and `type (max v u)` | accepted, both printed as `type (max u v)` |
 | levels_absorb | [levels_absorb.lr](levels_absorb.lr): a type in `type (max (u + 1) (max u 1))` returned in `type (u + 1)` | accepted, the input printed in `type (u + 1)` |
