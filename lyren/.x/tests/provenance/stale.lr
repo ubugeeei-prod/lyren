@@ -1,0 +1,55 @@
+// row stale: callback uses expired registration after address reuse
+//
+// A callback names a registration, never a pointer. The first one lends
+// reservation A. Once its callbacks are quiescent it ends, A is released
+// and reservation B takes A's slot and address. B's loan is registered in
+// the same registry slot under the next generation. The expired handle
+// still names that slot, yet it never matches the new registration. The
+// current handle reaches B's loan, which reads, and that loan is still
+// checked at the access: once B is released, even the current handle
+// reads nothing.
+let same_place :=
+  | (first second : pointer) (old_handle new_handle : registration) : u32 -> (
+    let registration (_, old_slot, _) := old_handle;
+    let registration (_, new_slot, _) := new_handle;
+    let _ := print (bytes "  addresses of A and B: ");
+    let _ := print_decimal (address first);
+    let _ := print (bytes " and ");
+    let _ := print_decimal (address second);
+    let _ := print (bytes "\n  registry slots of both handles: ");
+    let _ := print_decimal old_slot;
+    let _ := print (bytes " and ");
+    let _ := print_decimal new_slot;
+    write 10
+  )
+
+let current_cases :=
+  | (heap : pool) (callbacks : registry) (second : pointer)
+    (old_handle new_handle : registration) : u32 -> (
+    let _ := print (bytes "  current handle: ");
+    let _ := report_derived_load heap (callback_loan callbacks new_handle);
+    let _ := print (bytes "  ending the expired handle again: ");
+    let _ := report_release (unregister callbacks old_handle);
+    let _ := expect_released (release heap second);
+    let _ := print (bytes "  current handle after B is released: ");
+    report_derived_load heap (callback_loan callbacks new_handle)
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let heap := create_pool 1 4096 4 8;
+    let callbacks := create_registry 7 4;
+    let first := initialized_block heap;
+    let first_loan := expect_derived (view heap first 2 4);
+    let old_handle := expect_enrolled (register callbacks heap first_loan);
+    let _ := expect_released (unregister callbacks old_handle);
+    let _ := expect_released (release heap first);
+    let second := uninitialized_block heap;
+    let _ := expect_stored (store_u32 heap second 3405705229);
+    let second_loan := expect_derived (view heap second 1 4);
+    let new_handle := expect_enrolled (register callbacks heap second_loan);
+    let _ := report_derived_load heap (callback_loan callbacks old_handle);
+
+    let _ := same_place first second old_handle new_handle;
+    current_cases heap callbacks second old_handle new_handle
+  )

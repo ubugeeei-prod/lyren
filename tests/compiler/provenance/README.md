@@ -1,10 +1,11 @@
 # Provenance replay
 
 Suite 40 runs the [provenance scenarios](../../../lyren/.x/tests/provenance.jsonl)
-through the [pointer library](../../../lyren/std/ptr/). For each row with
-a [program](../../../lyren/.x/tests/provenance/), [replay.lr](replay.lr)
-joins the library, `io.lr` and the program, compiles the unit with the
-suite's C0 and runs it with empty stdin. The program must exit 0 with an
+through the [pointer library](../../../lyren/std/ptr/). [replay.lr](replay.lr)
+joins `origin.lr` and `foreign.lr` into one library file. For each row
+with a [program](../../../lyren/.x/tests/provenance/), it joins that
+library, `io.lr` and the program, compiles the unit with the suite's C0
+and runs it with empty stdin. The program must exit 0 with an
 empty stderr. The first word it prints must be `allowed` when the row
 allows the access and `refused` when it does not.
 

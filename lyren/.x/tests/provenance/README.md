@@ -2,7 +2,7 @@
 
 Each program realizes one row of [provenance.jsonl](../provenance.jsonl)
 with the [pointer library](../../../std/ptr/). Its first line repeats the
-row's id and scenario. It is compiled after the library and
+row's id and scenario. It is compiled after the library files and
 [io.lr](io.lr) and run, except where C0 rejects it. The
 [provenance replay](../../../../tests/compiler/provenance/) checks that
 a program's first line says `allowed` exactly when the row allows the
@@ -17,6 +17,7 @@ touched, which stay zero for every refusal.
 | Row | Program | Observation |
 | --- | --- | --- |
 | origin | [origin.lr](origin.lr): tag the address, strip it, derive from the original pointer | `allowed 0x44332211` |
+| ffi | [ffi.lr](ffi.lr): a foreign function answers address + 4, `foreign_view` from the kept loan | `allowed 0x88776655` |
 | unaligned | [unaligned.lr](unaligned.lr): `load_unaligned_u32` at offset 1 | `allowed 0x55443322` |
 | end | [end.lr](end.lr): `at` offset 8 | `allowed pointer at offset 8`, no storage touched |
 | empty | [empty.lr](empty.lr): `view` of zero bytes at offset 8 | `allowed view of 0 bytes at offset 8` |
@@ -24,6 +25,7 @@ touched, which stay zero for every refusal.
 | integer | [integer.lr](integer.lr): `unchecked_load_u32` of an address | C0 rejects with E11 at the call |
 | reuse | [reuse.lr](reuse.lr): `release`, `reserve` at the same address, `load_u32` through the old pointer | `refused dead_origin` |
 | reset | [reset.lr](reset.lr): `view` the reservation, `reset`, `load_u32` through the view | `refused dead_origin` |
+| stale | [stale.lr](stale.lr): `unregister`, release, reserve and register again, call back with the old handle | `refused stale_registration` |
 | cross | [cross.lr](cross.lr): the first origin at the second reservation | `refused outside_origin` |
 | subobject | [subobject.lr](subobject.lr): a byte `view` of offsets 0 to 3, `at` offset 5 | `refused outside_origin` |
 | exclusive | [exclusive.lr](exclusive.lr): `share`, then `store_u32` through the loan | `refused read_only` |
@@ -64,9 +66,17 @@ nothing, so the shared loan still reads 0x44332211. After the owner
 stores 0xdeadbeef it reads that. A pointer derived from the shared loan
 and a view of it are refused stores as well.
 
+The foreign function in ffi.lr is an S0 function that receives the loan's
+address and length as numbers. Answers 6 bytes in and at the next
+reservation leave the loan, an answer 2 bytes in is misaligned, and the
+same good answer after the release meets a dead origin. In stale.lr both
+reservations sit at 4096 and both handles name registry slot 0. The
+current handle reads the 0xcafef00d its reservation stored, ending the
+expired handle again is refused, and once that reservation is released
+the current handle's loan reads nothing either.
+
 ## Pending rows
 
 | Rows | Needs |
 | --- | --- |
-| ffi, stale | scoped foreign loans and callback registrations |
 | mmio, space, direction, width, unmap | device mappings and volatile access |
