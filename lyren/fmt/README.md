@@ -66,13 +66,16 @@ $ lr fmt --next deep.lr
 lr: Next-dialect depth limit at byte 16
 ```
 
-The limit is `source`, `token`, `node`, `depth`, `repair`, `step`,
-`height` or `output`, and the offset is where the parse stopped. A source
-of 65,536 bytes stops at byte 65,535, and an `output` limit, a layout of
-more than 200,000 bytes, reports byte 0.
+The parser limit is `source`, `token`, `node`, `depth`, `repair`, `step`
+or `height`, and the offset is where the parse stopped. A source of
+65,536 bytes stops at byte 65,535. A layout may take as many bytes as a
+source, so every layout can be formatted, parsed and checked again. One
+that would take more fails with `Next-dialect layout exceeds 65535
+bytes`, even when its source is short: indentation can make a layout
+much longer than its source.
 
 On Apple silicon the filter took 0.16 s for the largest representative
 source, 15,566 bytes, and 0.48 s for five of them joined into 52,203
 bytes, whose 52,727-byte layout formats to itself. Its trimmed unit is
-57,768 bytes, 18,425 C0 instructions and 14,151 tokens. It would pack
-into 12,907 bytes, more than the tool archive had left.
+57,915 bytes, 18,597 C0 instructions and 14,180 tokens. It would pack
+into about 12.9 KB, more than the tool archive had left.
