@@ -4,25 +4,29 @@
 framed replies directly to standard output. Diagnostics about the transport
 go to standard error. Start it by absolute path with no arguments for
 ordinary checks. Use a trusted, private workspace tool directory. A
-session needs only the fixed sibling executables below, and the three
+session needs only the fixed sibling executables below, and the four
 next-dialect filters only after a client chooses that dialect.
 
 ## Stage the tools
 
 The [native workspace builder](../../../.x/workspace.lr) stages the host
-and its ten filters. Each row goes through C0 and the native file filter
+and its eleven filters. Each row goes through C0 and the native file filter
 lowerer. All paths in this table are relative to `lyren/`. Both editor
 filters start with `lsp/common.lr` and `lsp/response.lr`. For the router
 only, insert `compiler/dependent/dialect.lr` between those files. The
 next-dialect filters stay out of the tool archive, as the host does, and
 `fmt_next` is the [formatter of lr fmt --next](../../fmt/next.lr).
+`lsp_check` is the [next-dialect checker](../../elaborate/) in the order
+of its README. That unit leaves no room for the process imports, so the
+[Darwin builder](../../../.x/darwin_pack.lr) lowers it as a plain filter.
 
 | Executable | Concatenation order |
 | --- | --- |
 | `lsp_server` | router prefix, `lsp/json.lr`, `lsp/docs.lr`, `lsp/tool_reply.lr`, `lsp/hints.lr`, `lsp/next.lr`, `lsp/server.lr` |
 | `lsp_render` | shared prefix, [checker sources][checker], `lsp/render.lr` |
 | `lsp_parse` | `syntax/arena.lr`, `syntax/lexer.lr`, `syntax/expressions.lr`, `syntax/groups.lr`, `syntax/clauses.lr`, `elaborate/parse.lr` |
-| `lsp_syntax` | `syntax/arena.lr`, `elaborate/tree.lr`, `lsp/syntax.lr`, `lsp/outline.lr` |
+| `lsp_syntax` | `syntax/arena.lr`, `elaborate/tree.lr`, `lsp/syntax.lr`, `lsp/verdicts.lr`, `lsp/outline.lr` |
+| `lsp_check` | `syntax/arena.lr`, `elaborate/tree.lr`, then `arena`, `words`, `types`, `scope`, `ownership`, `effects`, `expressions`, `guards`, `declarations`, `print`, `report`, `records` and `main` from `elaborate/` |
 | `fmt_next` | the seven [syntax sources](../../syntax/), `fmt/next.lr` |
 | `check` | [C0 sources](../../bootstrap/c0/core/), `compiler/check_entry.lr` |
 | `types` | [C0 sources](../../bootstrap/c0/core/), `compiler/types.lr` |
@@ -66,13 +70,16 @@ tests/compiler/lsp/main.lr
 ```
 
 For `lsp_next_tests`, append `client.lr`, `documents.lr`, the session
-helpers in [next_client.lr](../../../tests/compiler/lsp/next_client.lr)
+helpers in [next_client.lr](../../../tests/compiler/lsp/next_client.lr),
+the checker cases in [next_checks.lr](../../../tests/compiler/lsp/next_checks.lr)
 and [next.lr](../../../tests/compiler/lsp/next.lr) from the same directory
 to another copy of the prefix. It opens next-dialect sessions over the same
 pipes: the recovery rows of the bars scenarios, a deleted and restored
-brace, unclosed groups, UTF-16 ranges, unfinished strings, unsupported
-characters, each parser limit, the null queries, formatting, document
-symbols, folding ranges, selection ranges and quick fixes.
+brace, checker verdicts across edits, unclosed groups, UTF-16 ranges,
+unfinished strings, unsupported characters, each parser limit, the null
+queries, formatting, document symbols, folding ranges, selection ranges
+and quick fixes. It also feeds `lsp_syntax` verdict lines directly,
+malformed ones included.
 
 Check that each binding table starts with `LRP4`. Older binders can produce
 `LRP2` and leave the scratch and anonymous-file calls as traps. Build the
