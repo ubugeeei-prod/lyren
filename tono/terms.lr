@@ -28,11 +28,13 @@ let open_arena :=
 
 // Signature 1 version 1 supplies both numeric sorts and their comparisons.
 // Version 2 adds propositional atoms, falsity and the connectives 10 not,
-// 11 and, 12 or and 13 implies.
+// 11 and, 12 or and 13 implies. Version 3 also adds abstract elements of
+// sort 4, proofs of sort 5 that inhabit a path, 14 path between two
+// elements of one type and 15 conversion, a judgement no search decides.
 let declare_signature :=
   | (arena : bytes) (id version : u32) : u32 -> match true with
     | _ when 0 < (word_at arena 2) -> fail_arena arena 5
-    | _ when id == 1 -> match (version - 1) < 2 with
+    | _ when id == 1 -> match (version - 1) < 3 with
       | true  -> (
         let _ := set_word arena 2 id;
         set_word arena 3 version
@@ -41,7 +43,10 @@ let declare_signature :=
     | _ -> fail_arena arena 5
 
 let connectives :=
-  | (arena : bytes) : bool -> (word_at arena 3) == 2
+  | (arena : bytes) : bool -> 1 < (word_at arena 3)
+
+let paths :=
+  | (arena : bytes) : bool -> (word_at arena 3) == 3
 
 let term_word :=
   | (arena : bytes) (t field : u32) -> word_at arena (((term_base 0) + (t * 4)) + field)
@@ -73,9 +78,12 @@ let add_term :=
   )
 
 // A variable of sort 3 is a propositional atom, available from version 2.
+// Sort 4 holds abstract elements from version 3. Proofs of sort 5 are
+// declared with declare_element, which records the path they inhabit.
 let variable_sort :=
   | (arena : bytes) (sort_id : u32) : bool -> match sort_id with
     | 3 -> connectives arena
+    | 4 -> paths arena
     | _ -> numeric_sort sort_id
 
 let declare_variable :=
@@ -131,13 +139,17 @@ let declare_relation :=
   )
 
 // Kinds 9 falsity, 10 not, 11 and, 12 or and 13 implies take propositions.
+// Kinds 14 path and 15 conversion take two elements of one type.
 let connective_operands :=
   | (arena : bytes) (kind x y : u32) : bool -> match kind with
     | 9  -> true
     | 10 -> (sort_of_known arena x) == 3
-    | _  -> match (kind - 11) < 3 with
-      | true  -> operands_of arena 3 x y
-      | false -> false
+    | _  -> match true with
+      | _ when (kind - 11) < 3 -> operands_of arena 3 x y
+      | _ when (kind - 14) < 2 -> match paths arena with
+        | true  -> element_pair arena x y
+        | false -> false
+      | _ -> false
 
 let declare_connective :=
   | (arena : bytes) (kind x y : u32) : u32 -> match connectives arena with
@@ -254,6 +266,7 @@ let check_term :=
       | _ when kind == 6 -> check_relation arena at end
       | _ when kind == 7 -> check_relation arena at end
       | _ when (kind - 11) < 3 -> check_operands arena (at + 1) end 3
+      | _ when (kind - 14) < 2 -> check_path arena at end
       | _ when kind == 1 -> check_slot arena at sort_id operand
       | _ when numeric_sort sort_id -> check_numeric arena at end kind sort_id operand
       | _ -> (0, 0)
@@ -277,10 +290,12 @@ let check_numeric :=
     | 4 -> check_operands arena (at + 2) end sort_id
     | _ -> (0, 0)
 
+// A slot word holds the sort below 256 and, for a proof, its path term
+// plus one above it.
 let check_slot :=
   | (arena : bytes) (at sort_id slot : u32) : (u32, u32) ->
     match slot < (slot_count arena) with
-      | true  -> match (word_at arena ((slot_base 0) + slot)) == sort_id with
+      | true  -> match ((slot_word arena slot) % 256) == sort_id with
         | true  -> (at + 3, sort_id)
         | false -> (0, 0)
       | false -> (0, 0)

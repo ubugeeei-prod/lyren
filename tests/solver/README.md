@@ -61,12 +61,21 @@ client's own arithmetic. No derivation within the bounded search is
 open. Exhausted fuel is open only when the operation removed the fuel.
 A fixture countermodel must refute its row before any other check.
 
-[report.txt](report.txt) is the exact report. The third column is the
-logical cost of the deciding result, or the replay reason for an
-invalid certificate. `classical` is open only because the client's own
-forcing check confirms the returned Kripke model; a proposition the
-theory can neither refute nor prove is unknown. Rows at sort `abstract`
-are unsupported until a path theory exists.
+[report.txt](report.txt) is the exact report for solver.jsonl followed
+by [adjacent.jsonl](adjacent.jsonl), whose valid and open neighbours this
+suite owns. The third column is the logical cost of the deciding result,
+or the replay or refusal reason. `classical` and `excluded_middle` are
+open only because the client's own forcing check confirms the returned
+Kripke model; a proposition the theory can neither refute nor prove is
+unknown.
+
+Rows of sort `abstract` use `path a b`, a typed proof `p : path a b`
+and `a and b are definitionally equal`. A path with no derivation is
+open only after the client's own component join finds its two sides
+apart. `reflection` is open because the solver refuses conversion goals
+by contract (reason 7), even with a path between the two sides in scope.
+`symmetry`, `chain` and `proofs_joined` replay path proofs in a fresh
+session; `uniqueness` keeps two proofs of one path apart.
 
 ## Kernel checks
 
@@ -85,5 +94,6 @@ an ill-typed sum, an unknown opcode, a certificate with the right and the
 wrong multiplier, a header without nodes, a pop without a push, a repeated
 stable identity, `not (not p)` refuted for p by a two-world chain, p
 entailing `not (not p)` without any countermodel, connectives under
-version 1 and an arena below the minimum. A mismatch traps after printing
-the name of the case.
+version 1, a conversion goal refused beside a path fact, two proofs of
+one path kept apart and an arena below the minimum. A mismatch traps
+after printing the name of the case.
