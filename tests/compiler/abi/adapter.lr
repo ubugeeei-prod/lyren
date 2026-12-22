@@ -1,15 +1,18 @@
 // Test-only linker of suite 44 after abi.lr, abi_calls.lr and abi_x64.lr.
-// Stdin holds a mode byte, a parameter byte, the B0 index of change as a
-// little-endian word, then the ELF that the ordinary Linux lowerer built
-// around change. Stdout gets that ELF linked with a peer of ly_change
-// written from the System V AMD64 psABI rather than from c_lower:
+// Stdin holds a mode byte, a subject byte, a parameter byte, the binder's
+// three words (the subject's B0 index and the widths of its input and
+// result), then the ELF that the ordinary Linux lowerer built around the
+// subject. Stdout gets that ELF linked with a peer written from the System
+// V AMD64 psABI rather than from c_lower:
 //
-// - Mode e: a caller becomes the entry point and calls change's export
-//   adapter. The parameter is the count the caller expects back.
-// - Mode i: change's first block jumps to its import adapter, which calls
-//   a provider of ly_change. The parameter is the provider's increment.
+// - Mode e: a caller becomes the entry point and calls the subject's
+//   export adapter. The parameter is the value the caller expects back.
+// - Mode i: the subject's first block jumps to its import adapter, which
+//   calls a provider. The parameter is the provider's increment.
 //
-// A trap in an adapter or in Lyren code exits with status 1.
+// The subject is c for change, ly_change of the peer fixtures, or a for
+// add, their ly_add. A trap in an adapter or in Lyren code exits with
+// status 1.
 
 let hex_nibble :=
   | (character : u32) : u32 -> match character < 58 with
@@ -51,12 +54,20 @@ let glued :=
     both
   )
 
-// The export caller, 99 bytes. It passes ly_change the header tag 1 count
-// 40 in rdi, with 0xffffff in the padding bits 8 to 31, and sentinels in
-// rbx and rbp. The adapter follows at offset 99, so the call's displacement
-// is 64. The caller exits 0 when rbx and rbp survive, al is 0 and bits 32
-// to 63 of rax equal the expected count, at offset 75, and 3 otherwise.
-let caller_code :=
+// Bytes from hexadecimal text with one byte replaced.
+let code_with :=
+  | (text : bytes, at : u32, value : u32) : bytes -> (
+    let code := decode_hex (alloc ((size text) / 2), text, 0);
+    let _ := put (code, at, value);
+    code
+  )
+
+// The ly_change caller, 99 bytes. It passes the header tag 1 count 40 in
+// rdi, with 0xffffff in the padding bits 8 to 31, and sentinels in rbx and
+// rbp. The adapter follows at offset 99, so the call's displacement is 64.
+// It exits 0 when rbx and rbp survive, al is 0 and bits 32 to 63 of rax
+// equal the expected count, at offset 75, and 3 otherwise.
+let change_caller :=
   | (expected : u32) : bytes -> (
     let load := "48bf01ffffff2800000048bb111111111111111148bd2222222222222222";
     let call := "e840000000";
@@ -64,23 +75,36 @@ let caller_code :=
     let checks := "3c00751248c1e82083f82a7509";
     let exits := "31ffb83c0000000f05bf03000000b83c0000000f05";
     let text := glued (glued (load, call), glued (saved, glued (checks, exits)));
-    let code := decode_hex (alloc 99, text, 0);
-    let _ := put (code, 75, expected);
-    code
+    code_with (text, 75, expected)
   )
 
-// The import provider, 25 bytes, as the peer fixtures define ly_change:
-// the count from bits 32 to 63 of rdi plus the increment at offset 9,
-// wrapping, back in bits 32 to 63 of rax, and the tag from dil with its
-// low bit flipped in al. The padding bits of rdi are ignored.
-let provider_code :=
-  | (increment : u32) : bytes -> (
-    let count := "4889f948c1e92083c10248c1e120";
-    let tag := "400fb6c783f0014809c8c3";
-    let code := decode_hex (alloc 25, glued (count, tag), 0);
-    let _ := put (code, 9, increment);
-    code
+// The ly_add caller, 91 bytes: 2^32 - 1 in edi and 2 in esi, sentinels
+// in rbx and rbp, and the adapter at offset 91, a displacement of 56. It
+// exits 0 when rbx and rbp survive and eax equals the expected sum, at
+// offset 67, and 3 otherwise.
+let add_caller :=
+  | (expected : u32) : bytes -> (
+    let load := "bfffffffffbe0200000048bb111111111111111148bd2222222222222222";
+    let call := "e838000000";
+    let saved := "48b911111111111111114839cb751d48b922222222222222224839cd750e";
+    let checks := "83f8017509";
+    let exits := "31ffb83c0000000f05bf03000000b83c0000000f05";
+    let text := glued (glued (load, call), glued (saved, glued (checks, exits)));
+    code_with (text, 67, expected)
   )
+
+// The ly_change provider, 25 bytes: the count from bits 32 to 63 of rdi
+// plus the increment at offset 9, wrapping, back in bits 32 to 63 of rax,
+// and the tag from dil with its low bit flipped in al. The padding bits of
+// rdi are ignored.
+let change_provider :=
+  | (increment : u32) : bytes ->
+    code_with ("4889f948c1e92083c10248c1e120400fb6c783f0014809c8c3", 9, increment)
+
+// The ly_add provider, 5 bytes: lea eax, [rdi + rsi + the increment at
+// offset 3], then ret.
+let add_provider :=
+  | (increment : u32) : bytes -> code_with ("8d443700c3", 3, increment)
 
 let read_all :=
   | (buffer : bytes, n : u32) : u32 -> (
@@ -101,13 +125,32 @@ let emit_all :=
       emit_all (part, k + 1, n)
     )
 
-// The header of tests/compiler/abi/change.lr's change, passed and returned
-// by value.
-let change_header :=
-  | (_ : u32) : c_value -> (
-    let count_member := c_member ("count", c_unsigned 32, c_members_end);
-    c_struct (c_member ("tag", c_unsigned 8, count_member))
-  )
+// The C signature of a subject: change passes and returns the header, add
+// passes two u32 and returns one.
+let subject_signature :=
+  | (subject : u32) : (c_result, c_params) -> match subject with
+    | 99 -> (
+      let count_member := c_member ("count", c_unsigned 32, c_members_end);
+      let header := c_struct (c_member ("tag", c_unsigned 8, count_member));
+      (c_returning header, c_param (header, c_params_end))
+    )
+    | _  -> (
+      let word := c_scalar (c_unsigned 32);
+      (c_returning word, c_param (word, c_param (word, c_params_end)))
+    )
+
+let param_words :=
+  | (params : c_params, n : u32) : u32 -> match params with
+    | c_params_end          -> n
+    | c_param (value, rest) -> (
+      let here := c_count (c_value_members value, 0);
+      param_words (rest, n + here)
+    )
+
+let result_words :=
+  | (result : c_result) : u32 -> match result with
+    | c_void            -> 0
+    | c_returning value -> c_count (c_value_members value, 0)
 
 // Grow the text segment's file and memory sizes over the appended code.
 // The ordinary image maps its whole file from 0x400000.
@@ -134,47 +177,62 @@ let linked :=
 
 // The caller after the image becomes the entry, and the adapter follows it.
 let link_export :=
-  | (elf : bytes, expected : u32, index : u32) : u32 -> (
-    let shape := change_header 0;
-    let params := c_param (shape, c_params_end);
+  | (elf : bytes, subject : u32, expected : u32, index : u32) : u32 -> (
+    let (result, params) := subject_signature subject;
+    let caller := match subject with
+      | 99 -> change_caller expected
+      | _  -> add_caller expected;
     let caller_at := 4194304 + (size elf);
     let entry := 4194624 + (64 * index);
     let adapter := alloc 4096;
-    let made := x64_export (c_returning shape, params, entry, caller_at + 99, adapter);
+    let base := caller_at + (size caller);
+    let made := x64_export (result, params, entry, base, adapter);
     let _ := c_put_word (elf, 24, caller_at);
-    linked (elf, caller_code expected, adapter, made)
+    linked (elf, caller, adapter, made)
   )
 
-// The provider after the image, then the adapter, to which the first
-// block of change jumps: mov eax, the adapter's address, then jmp rax.
+// The provider after the image, then the adapter, to which the subject's
+// first block jumps: mov eax, the adapter's address, then jmp rax.
 let link_import :=
-  | (elf : bytes, increment : u32, index : u32) : u32 -> (
-    let shape := change_header 0;
-    let params := c_param (shape, c_params_end);
+  | (elf : bytes, subject : u32, increment : u32, index : u32) : u32 -> (
+    let (result, params) := subject_signature subject;
+    let provider := match subject with
+      | 99 -> change_provider increment
+      | _  -> add_provider increment;
     let provider_at := 4194304 + (size elf);
-    let adapter_at := provider_at + 25;
+    let adapter_at := provider_at + (size provider);
     let adapter := alloc 4096;
-    let made := x64_import (c_returning shape, params, provider_at, adapter);
+    let made := x64_import (result, params, provider_at, adapter);
     let block := 320 + (64 * index);
     let _ := put (elf, block, 184);
     let _ := c_put_word (elf, block + 1, adapter_at);
     let _ := put (elf, block + 5, 255);
     let _ := put (elf, block + 6, 224);
-    linked (elf, provider_code increment, adapter, made)
+    linked (elf, provider, adapter, made)
   )
 
+// The binder's widths must match the C signature's words, and the ELF's
+// text must cover the whole file.
 let main :=
   | (_ : u32) -> (
     let buffer := alloc 262144;
     let n := read_all (buffer, 0);
     let mode := get (buffer, 0);
-    let parameter := get (buffer, 1);
-    let index := c_word (buffer, 2);
-    let elf := copied (buffer, 6, n);
-    match (c_word (elf, 96)) == (size elf) with
+    let subject := get (buffer, 1);
+    let parameter := get (buffer, 2);
+    let index := c_word (buffer, 3);
+    let (result, params) := subject_signature subject;
+    let elf := copied (buffer, 15, n);
+    let inputs_match := (c_word (buffer, 7)) == (param_words (params, 0));
+    let usable := match inputs_match with
+      | true  -> match (c_word (buffer, 11)) == (result_words result) with
+        | true  -> (c_word (elf, 96)) == (size elf)
+        | false -> false
+      | false -> false;
+    match usable with
       | false -> write 256
       | true  -> match mode with
-        | 101 -> link_export (elf, parameter, index)
-        | 105 -> link_import (elf, parameter, index)
+        | 101 -> link_export (elf, subject, parameter, index)
+        | 105 -> link_import (elf, subject, parameter, index)
         | _   -> write 256
   )
