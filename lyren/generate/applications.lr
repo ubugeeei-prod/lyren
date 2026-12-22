@@ -103,10 +103,15 @@ let lower_placement :=
   )
 
 // Select a provider and push the entry that restores the previous one.
-// Return the variable that holds the previous provider.
+// Return the variable that holds the previous provider, whose region
+// entry keeps the previous provider's regions. A top-level provider has
+// none.
 let install_provider :=
   | (g : bytes) (constant : bool) (selected at : u32) : u32 -> (
     let saved := fresh_variable g at;
+    let regions := match constant with
+      | true  -> 0
+      | false -> region_of g selected;
     let _ := emit_line g 0;
     let _ := emit_text g "let ";
     let _ := emit_variable g saved;
@@ -117,6 +122,8 @@ let install_provider :=
     let _ := emit_byte g 59;
     let _ := push_unwind g unwind_restore saved at;
     let _ := store_word g 68 ((load_word g 68) + 1);
+    let _ := set_region g saved (load_word g 84);
+    let _ := store_word g 84 regions;
     saved
   )
 
@@ -124,6 +131,7 @@ let restore_provider :=
   | (g : bytes) (saved at : u32) : u32 -> (
     let _ := emit_statement g unwind_restore saved at;
     let _ := store_word g 68 ((load_word g 68) - 1);
+    let _ := store_word g 84 (region_of g saved);
     pop_unwind g 1
   )
 
@@ -213,6 +221,8 @@ let construct :=
         let _ := emit_operand g b second_operand;
         let _ := end_step g status at;
         let _ := pop_unwind g held;
+        let fields := union_of (region_of g first_operand) (region_of g second_operand);
+        let _ := set_region g handle (union_of (load_word g 84) fields);
         (sum_type (constructor_sum meaning), handle)
       )
   )
@@ -295,8 +305,11 @@ let call_function :=
         let _ := emit_spelling g b (declared_name g index);
         let _ := emit_text g " m";
         let _ := emit_arguments g b (top - count) top;
+        let summary := declared_field g index 3;
+        let regions := call_regions g summary ((top - count) + 1) count 0;
         let _ := pop_unwind g count;
         let _ := end_step g status at;
+        let _ := set_region g value regions;
         (ty, value)
       )
   )

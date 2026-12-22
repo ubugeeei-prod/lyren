@@ -1,0 +1,113 @@
+// Regions. Every variable of a generated function has a set of the
+// providers its value may reach, as a mask: bits 0 to 15 for the local
+// providers the function opened, bits 16 to 29 for its inputs and bit 30
+// for the provider its caller selected. A top-level provider lives for
+// the whole program and takes no bit. A local provider opened by
+// let a := arena n; is closed when its scope ends, so a value that
+// reaches it must not leave that scope.
+let region_ambient := 1073741824
+
+let local_region_limit := 16
+
+let input_region_limit := 14
+
+let region_bit :=
+  | (index : u32) : u32 -> match index with
+    | 0 -> 1
+    | _ -> 2 * (region_bit (index - 1))
+
+let mask_has :=
+  | (mask bit : u32) : bool -> ((mask / bit) % 2) == 1
+
+// C0 has no bitwise operators, so a union walks the 31 bits.
+let mask_union :=
+  | (first second bit : u32) : u32 -> match region_ambient < bit with
+    | true  -> 0
+    | false -> (
+      let rest := mask_union first second (bit * 2);
+      match true with
+        | _ when mask_has first bit -> rest + bit
+        | _ when mask_has second bit -> rest + bit
+        | _ -> rest
+    )
+
+let union_of :=
+  | (first second : u32) : u32 -> mask_union first second 1
+
+// The regions of the current function's variables start at its own entry
+// of the region table, so a callee typed in the middle of its caller uses
+// fresh entries.
+let region_record :=
+  | (g : bytes) (variable : u32) : u32 ->
+    generate_region_base + (((load_word g 80) + variable) * 4)
+
+let set_region :=
+  | (g : bytes) (variable region : u32) : u32 ->
+    store_word g (region_record g variable) region
+
+// A literal and the absent operand reach no provider.
+let region_of :=
+  | (g : bytes) (operand : u32) : u32 -> match true with
+    | _ when operand == 0 -> 0
+    | _ when syntax_node_base < (operand + 1) -> 0
+    | _ -> load_word g (region_record g operand)
+
+// The regions of a call's result: the callee's summary names its inputs
+// and its caller's provider, which the arguments and the selected
+// provider replace. entry is the unwind entry of the first argument.
+let call_regions :=
+  | (g : bytes) (summary entry count k : u32) : u32 -> match k < count with
+    | false -> match mask_has summary region_ambient with
+      | true  -> load_word g 84
+      | false -> 0
+    | true  -> (
+      let rest := call_regions g summary entry count (k + 1);
+      match mask_has summary (region_bit (16 + k)) with
+        | true  -> union_of rest (region_of g (unwind_operand g (entry + k)))
+        | false -> rest
+    )
+
+// let a := arena n; opens a local provider for the rest of its sequence
+// and closes it when the rest is done, on every exit. The rest's value
+// must not reach it.
+let open_local :=
+  | (g b : bytes) (pattern value rest : u32) : (u32, u32) -> (
+    let at := node_start b pattern;
+    let count := load_word g 88;
+    let capacity := next_sibling b (first_child b value);
+    let (status, _) := literal_value b (node_start b capacity) (node_end b capacity) 0;
+    match true with
+      | _ when opposite ((node_kind b capacity) == tree_number) ->
+        not_lowered g at
+      | _ when 0 < (next_sibling b capacity) -> not_lowered g at
+      | _ when 0 < status -> failed_pair (refuse g violated_type at)
+      | _ when count == local_region_limit ->
+        failed_pair (exceeded g exceeded_local_providers at)
+      | _ -> scope_provider g b pattern capacity rest (region_bit count)
+  )
+
+let scope_provider :=
+  | (g b : bytes) (pattern capacity rest bit : u32) : (u32, u32) -> (
+    let at := node_start b pattern;
+    let opened := fresh_variable g at;
+    let _ := store_word g 88 ((load_word g 88) + 1);
+    let _ := emit_line g 0;
+    let _ := emit_text g "let ";
+    let _ := emit_variable g opened;
+    let _ := emit_text g " := provider_open m \"";
+    let _ := emit_spelling g b pattern;
+    let _ := emit_text g "\" ";
+    let _ := emit_spelling g b capacity;
+    let _ := emit_byte g 59;
+    let _ := set_region g opened bit;
+    let _ := push_unwind g unwind_close opened at;
+    let mark := local_count g;
+    let _ := push_local g pattern type_provider opened 0 at;
+    let (ty, operand) := lower_sequence g b rest;
+    let _ := store_word g 20 mark;
+    let _ := match mask_has (region_of g operand) bit with
+      | true  -> refuse g violated_region at
+      | false -> emit_statement g unwind_close opened at;
+    let _ := pop_unwind g 1;
+    (ty, operand)
+  )

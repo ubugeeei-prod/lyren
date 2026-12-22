@@ -23,6 +23,9 @@
 //   68  providers the current function installed and has not restored
 //   72  the first slot request of the current function, as offset plus one
 //   76  its first request from the provider its caller selected, likewise
+//   80  the first entry of the current function in the region table
+//   84  the regions of the provider that serves requests
+//   88  local providers the current function opened
 let generate_declaration_limit := 256
 
 let generate_bucket_count := 256
@@ -48,15 +51,17 @@ let generate_output_limit := 49152
 
 let generate_declaration_base := 128
 
-let generate_bucket_base := 6272
+let generate_bucket_base := 7296
 
-let generate_local_base := 7296
+let generate_local_base := 8320
 
-let generate_unwind_base := 9344
+let generate_unwind_base := 10368
 
-let generate_output_base := 11392
+let generate_region_base := 12416
 
-let generate_arena_size := 60544
+let generate_output_base := 16512
+
+let generate_arena_size := 65664
 
 // Verdicts. A rejection names the violated rule. Unsupported input and an
 // exhausted limit are never rejections, so a test cannot pass by reaching
@@ -74,6 +79,8 @@ let violated_ownership := 2
 let violated_type := 3
 
 let violated_scope := 4
+
+let violated_region := 5
 
 let lacking_tree := 1
 
@@ -114,6 +121,8 @@ let exceeded_output := 8
 let exceeded_providers := 9
 
 let exceeded_nesting := 10
+
+let exceeded_local_providers := 11
 
 // A binding that hands the rest of its sequence to a handler keeps the
 // parser's code of with as its detail, as in lyren/syntax/lexer.lr.
@@ -228,11 +237,13 @@ let generation_ascend :=
     result
   )
 
-// Declarations are 24-byte records: the name node, the value node, the
+// Declarations are 28-byte records: the name node, the value node, the
 // meaning, the kind and state bytes, the next declaration in the same name
-// bucket as two bytes counting from one, then two field types.
+// bucket as two bytes counting from one, then three words: the field
+// types of a constructor, or the first request, the first request its
+// caller's provider serves and the result's regions of a function.
 let declaration_record :=
-  | (index : u32) : u32 -> generate_declaration_base + (index * 24)
+  | (index : u32) : u32 -> generate_declaration_base + (index * 28)
 
 let declared_count :=
   | (g : bytes) : u32 -> load_word g 16
@@ -274,6 +285,10 @@ let declare_fields :=
     store_word g (record + 20) second
   )
 
+let declare_regions :=
+  | (g : bytes) (index regions : u32) : u32 ->
+    store_word g ((declaration_record index) + 24) regions
+
 let bucket_record :=
   | (bucket : u32) : u32 -> generate_bucket_base + (bucket * 4)
 
@@ -303,6 +318,7 @@ let add_declared :=
         let _ := put (g, record + 14, next % 256);
         let _ := put (g, record + 15, next / 256);
         let _ := declare_fields g index 0 0;
+        let _ := store_word g (record + 24) 0;
         let _ := store_word g (bucket_record bucket) (index + 1);
         let _ := store_word g 16 (index + 1);
         index
@@ -349,12 +365,15 @@ let push_local :=
   )
 
 // The unwind stack lists what a failure must undo, in acquisition order:
-// an owned handle to drop or a provider binding to restore. A moved handle
-// leaves a dead entry behind. Each entry is two words: the action and the
-// operand. Entries count from one, so zero names no entry.
+// an owned handle to drop, a provider binding to restore or a local
+// provider to close. A moved handle leaves a dead entry behind. Each
+// entry is two words: the action and the operand. Entries count from one,
+// so zero names no entry.
 let unwind_drop := 1
 
 let unwind_restore := 2
+
+let unwind_close := 3
 
 let unwind_record :=
   | (entry : u32) : u32 -> generate_unwind_base + ((entry - 1) * 8)

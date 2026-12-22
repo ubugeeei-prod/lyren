@@ -8,9 +8,11 @@
 //   0   selected provider
 //   4   slots granted
 //   8   heap requests granted
+//   12  providers in use, so the number provider_open gives next
 //
 // Providers start at 64 with 32 bytes each: the remaining capacity, the
-// label length and up to 24 label bytes. The heap is provider zero.
+// label length, up to 23 label bytes and a closed flag. The heap is
+// provider zero.
 // Slots start at 576 with 16 bytes each: the provider, the layout, the
 // tag and the state, then two payload words. A handle is a slot number
 // counted from one.
@@ -87,13 +89,47 @@ let provider_add :=
     match true with
       | _ when machine_provider_limit < (provider + 1) ->
         machine_fault "too many providers"
-      | _ when 24 < (size label) -> machine_fault "provider label too long"
+      | _ when 23 < (size label) -> machine_fault "provider label too long"
       | _ -> (
         let _ := set_word m record capacity;
         let _ := set_word m (record + 4) (size label);
+        let _ := match (word_at m 12) < (provider + 1) with
+          | true  -> set_word m 12 (provider + 1)
+          | false -> 0;
         copy_label m label (record + 8) 0
       )
   )
+
+// A local provider gets the next free number. Return it.
+let provider_open :=
+  | (m : bytes) (label : bytes) (capacity : u32) : u32 -> (
+    let provider := word_at m 12;
+    let _ := provider_add m provider label capacity;
+    provider
+  )
+
+let live_in :=
+  | (m : bytes) (provider index : u32) : bool -> match index < (word_at m 4) with
+    | false -> false
+    | true  -> (
+      let slot := machine_slot_base + (index * 16);
+      let mine := (get (m, slot)) == provider;
+      match true with
+        | _ when opposite_live m (index + 1) -> live_in m provider (index + 1)
+        | _ when mine -> true
+        | _ -> live_in m provider (index + 1)
+    )
+
+// A local provider closes when its scope ends. No slot it granted may
+// still be live then, and no later request may reach it.
+let provider_close :=
+  | (m : bytes) (provider : u32) : u32 -> match live_in m provider 0 with
+    | true  -> machine_fault "a closed provider still holds a live slot"
+    | false -> (
+      let record := provider_record provider;
+      let _ := set_word m record 0;
+      put (m, record + 31, 1)
+    )
 
 let machine_new :=
   | (_ : u32) : bytes -> (
@@ -161,6 +197,10 @@ let slot_place :=
     let granted := word_at m 4;
     let slot := machine_slot_base + (granted * 16);
     match true with
+      | _ when (get (m, record + 31)) == 1 -> (
+        let _ := machine_fault "a request reached a closed provider";
+        (1, 0)
+      )
       | _ when capacity == 0 -> (
         let _ := print_event m provider 33 layout first;
         (1, 0)
