@@ -62,6 +62,10 @@ let tree_index := 30
 
 let tree_try := 31
 
+let tree_chain := 32
+
+let tree_link := 33
+
 // The role of an assignment comes from its group: a field of a product,
 // or an argument by name in braces, an update in a sequence and a rename
 // in a selection.
@@ -256,22 +260,57 @@ let binding_power :=
     | 37  -> 11
     | _   -> 0
 
-// Paths and comparisons do not associate. A path is non-associative and
-// cannot join a comparison chain, and comparison chains share operands,
-// which this tree cannot express yet. The second operator is left for the
-// enclosing list to keep as junk.
-let unchained :=
-  | (kind : u32) : bool -> match binding_power kind with
-    | 1 -> true
-    | 5 -> true
-    | _ -> false
-
+// A path is non-associative and cannot join a comparison chain, so the
+// second = of true = true = true is left for the enclosing list to keep as
+// junk.
 let chained :=
-  | (b : bytes) (kind left : u32) : bool -> match unchained kind with
+  | (b : bytes) (kind left : u32) : bool -> match (binding_power kind) == 1 with
     | false -> false
     | true  -> match (node_kind b left) == tree_infix with
-      | true  -> (binding_power (node_detail b left)) == (binding_power kind)
+      | true  -> (binding_power (node_detail b left)) == 1
       | false -> false
+
+let comparison :=
+  | (kind : u32) : bool -> (binding_power kind) == 5
+
+// A link of a chain holds one comparison and its right operand.
+let parse_link :=
+  | (b : bytes) (mode : u32) : u32 -> (
+    let start := cursor_start b;
+    let kind := cursor_kind b;
+    let _ := cursor_skip b;
+    let right := parse_infix b mode 6;
+    adopt b (new_node b tree_link kind start (cursor_after b)) right
+  )
+
+let parse_links :=
+  | (b : bytes) (mode last : u32) : u32 -> match comparison (cursor_kind b) with
+    | false -> last
+    | true  -> match step b (cursor_start b) with
+      | false -> last
+      | true  -> parse_links b mode (link_after b last (parse_link b mode))
+
+// An operator joins its operands into an infix node, unless comparisons
+// follow one another. Then they chain and share each middle operand, so
+// a < b <= c reads (chain a (< b) (<= c)), which evaluates b once and stops
+// at the first false comparison.
+let parse_joined :=
+  | (b : bytes) (mode kind start left right : u32) : u32 -> (
+    let chains := match comparison kind with
+      | true  -> comparison (cursor_kind b)
+      | false -> false;
+    match chains with
+      | false -> (
+        let node := new_node b tree_infix kind (node_start b left) (cursor_after b);
+        let _ := link_after b left right;
+        adopt b node left
+      )
+      | true  -> (
+        let first := adopt b (new_node b tree_link kind start (cursor_after b)) right;
+        let _ := parse_links b mode (link_after b left first);
+        adopt b (new_node b tree_chain 0 (node_start b left) (cursor_after b)) left
+      )
+  )
 
 // An unexpected token keeps the operand that follows it, so parsing can
 // resume at the next sibling or delimiter. The node spans the token only.
@@ -455,35 +494,6 @@ let parse_prefix :=
       leave b (adopt b node operand)
     )
 
-// A handler is a name or a group, either of which may select a member:
-// local, (alloc r) or env.alloc. Any other token leaves it missing.
-let parse_handler :=
-  | (b : bytes) : u32 -> match cursor_kind b with
-    | 1  -> parse_selection b (token_leaf b tree_name)
-    | 40 -> parse_selection b (parse_group b 41 false)
-    | _  -> parse_missing b missing_handler
-
-// The parenthesized body that a scope protects ends the scope, so an atom
-// after it is never applied. Without a body the scope keeps a missing one.
-let parse_scope_body :=
-  | (b : bytes) (start handler : u32) : u32 -> (
-    let body := match (cursor_kind b) == 40 with
-      | true  -> parse_group b 41 false
-      | false -> parse_missing b missing_body;
-    let node := new_node b tree_scope 0 start (cursor_after b);
-    let _ := link_after b handler body;
-    adopt b node handler
-  )
-
-// In prefix position with takes a handler, then a parenthesized body, as
-// in with (alloc r) (leaf 42). Types never select the form.
-let parse_scope :=
-  | (b : bytes) : u32 -> (
-    let start := cursor_start b;
-    let _ := cursor_skip b;
-    parse_scope_body b start (parse_handler b)
-  )
-
 // A postfix ? takes the success payload of the operand before it or
 // requests failure. It applies to a whole application, so request ()?
 // tries request (), and it binds tighter than a prefix or infix operator.
@@ -523,11 +533,10 @@ let parse_infix_rest :=
       | _ when power < floor -> left
       | _ when chained b kind left -> left
       | _ when step b (cursor_start b) -> (
+        let start := cursor_start b;
         let _ := cursor_skip b;
         let right := parse_infix b mode (power + 1);
-        let node := new_node b tree_infix kind (node_start b left) (cursor_after b);
-        let _ := link_after b left right;
-        parse_infix_rest b mode floor (adopt b node left)
+        parse_infix_rest b mode floor (parse_joined b mode kind start left right)
       )
       | _ -> left
   )
