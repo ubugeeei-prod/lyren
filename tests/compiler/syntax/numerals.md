@@ -106,6 +106,21 @@ in its mode and calls it overflowed at 10^p. Copies of decimal.lr that
 truncated, admitted 10^p itself, wrote `-0` or sized the division by n
 alone, which read `1e-380` as 2, failed `numeric_decimal` twice,
 `unsigned_zero` and `tiny`, and the drawn numerals alone catch copies of
-numerals.lr that never round a direction up or ignore the sign. The
-runner checks
-`decimals: 25 cases and 10 in other modes, 1000 drawn, 421 past their precision`.
+numerals.lr that never round a direction up or ignore the sign.
+
+The same program then reads integers at fixed widths through
+`numeral_integer`. Its 25 cases begin with R192: -128 is in range at a
+signed width of 8, and 128 and -129 are not. `numeric_signed`'s signed
+width 1 holds -1 and 0 and neither 1 nor -2. An unsigned width takes no
+negative value but `-0`, 2.0 and 100e-2 are integers while 1.5 and 1e-1
+are fractional, the 32-bit bounds hold on both sides, a numeral of 380
+digits fits a signed width of 65535, and widths 0 and 65536, `1e400` and
+`1.2.3` decide nothing. 400 integers drawn with a sign, a width of 1 to
+32, a signedness and a magnitude below 2^(width + 1) are checked against
+an oracle of u32 arithmetic. Copies of decimal.lr that refused the
+negative bound itself, took a fraction for its integer part or let an
+unsigned width hold one more bit failed `signed_low`, `fraction` and
+`octet_past`, the last also through the drawn integers alone. The runner
+checks the two lines
+`decimals: 25 cases and 10 in other modes, 1000 drawn, 421 past their precision`
+and `integers: 25 cases, 400 drawn, 104 in range`.

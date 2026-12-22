@@ -303,6 +303,128 @@ let decimals_fail :=
     check_fail "decimals" "numerals.lr and the oracle disagree"
   )
 
+// Integers at fixed widths through numeral_integer. R192 reads -128 at a
+// signed width of 8, past which 128 and -129 lie, and numeric_signed's
+// signed width 1 holds -1 and 0 alone. An unsigned width takes no negative
+// value but -0, and 2.0 and 100e-2 are integers while 1.5 and 1e-1 are not.
+// A numeral of 380 digits fits the widest width, while a width of 0 or
+// 65536 and a numeral past the bounds decide nothing.
+let decimals_integer_case :=
+  | (i : u32) : (bytes, bytes, u32, bool, u32) -> match i with
+    | 0  -> ("signed_low", "-128", 8, true, numeral_in_range)
+    | 1  -> ("signed_past", "128", 8, true, numeral_out_of_range)
+    | 2  -> ("signed_high", "127", 8, true, numeral_in_range)
+    | 3  -> ("signed_below", "-129", 8, true, numeral_out_of_range)
+    | 4  -> ("one_bit_low", "-1", 1, true, numeral_in_range)
+    | 5  -> ("one_bit_zero", "0", 1, true, numeral_in_range)
+    | 6  -> ("one_bit_one", "1", 1, true, numeral_out_of_range)
+    | 7  -> ("one_bit_two", "-2", 1, true, numeral_out_of_range)
+    | 8  -> ("octet", "255", 8, false, numeral_in_range)
+    | 9  -> ("octet_past", "256", 8, false, numeral_out_of_range)
+    | 10 -> ("unsigned_negative", "-1", 8, false, numeral_out_of_range)
+    | 11 -> ("unsigned_zero", "-0", 8, false, numeral_in_range)
+    | 12 -> ("exact_point", "2.0", 8, true, numeral_in_range)
+    | 13 -> ("scaled", "100e-2", 8, false, numeral_in_range)
+    | 14 -> ("fraction", "1.5", 8, true, numeral_fractional)
+    | 15 -> ("small_fraction", "1e-1", 8, false, numeral_fractional)
+    | 16 -> ("word", "4294967295", 32, false, numeral_in_range)
+    | 17 -> ("word_past", "4294967296", 32, false, numeral_out_of_range)
+    | 18 -> ("signed_word", "-2147483648", 32, true, numeral_in_range)
+    | 19 -> ("signed_word_past", "2147483648", 32, true, numeral_out_of_range)
+    | 20 -> ("widest", "-1e379", 65535, true, numeral_in_range)
+    | 21 -> ("no_width", "1", 0, false, numeral_unread)
+    | 22 -> ("too_wide", "1", 65536, false, numeral_unread)
+    | 23 -> ("past_bounds", "1e400", 65535, false, numeral_unread)
+    | 24 -> ("malformed", "1.2.3", 8, false, numeral_unread)
+    | _  -> ("", "", 0, false, 0)
+
+let decimals_integer_fail :=
+  | (id : bytes) (found : u32) : u32 -> (
+    let _ := check_put "syntax FAIL ";
+    let _ := check_put id;
+    let _ := check_put " found ";
+    let _ := write (48 + found);
+    let _ := write 10;
+    write 256
+  )
+
+let decimals_integer_cases :=
+  | (b out : bytes) (work : (bytes, bytes, bytes, bytes, bytes, bytes))
+    (i : u32) : u32 -> (
+    let (id, literal, width, signed, want) := decimals_integer_case i;
+    match size id with
+      | 0 -> i
+      | _ -> (
+        let _ := decimals_place b literal 0;
+        let found := numeral_integer b out work 0 (size literal) width signed;
+        let _ := match found == want with
+          | true  -> 0
+          | false -> decimals_integer_fail id found;
+        decimals_integer_cases b out work (i + 1)
+      )
+  )
+
+let decimals_two :=
+  | (k : u32) : u32 -> match k with
+    | 0 -> 1
+    | _ -> 2 * (decimals_two (k - 1))
+
+// The oracle in u32: zero fits every width; otherwise a value fits a signed
+// width below 2^(width - 1), or at it when negative, and an unsigned one
+// when it is not negative and below 2^width.
+let decimals_fits_width :=
+  | (v width : u32) (negative signed : bool) : bool -> match true with
+    | _ when v == 0 -> true
+    | _ when signed -> (
+      let limit := decimals_two (width - 1);
+      match negative with
+        | true  -> v < (limit + 1)
+        | false -> v < limit
+    )
+    | _ when negative -> false
+    | _ when width == 32 -> true
+    | _ -> v < (decimals_two width)
+
+// Draw count integers with a sign, a width of 1 to 32 and a signedness, a
+// magnitude below 2^(width + 1) so that many sit near a bound, and check
+// each against the oracle. Return how many fit. Each conversion costs about
+// half a millisecond of the native fuel, which the decimals share.
+let decimals_integers :=
+  | (b out : bytes) (work : (bytes, bytes, bytes, bytes, bytes, bytes))
+    (count state held : u32) : u32 -> match count with
+    | 0 -> held
+    | _ -> (
+      let high := ((state * 75) + 74) % 65537;
+      let low := ((high * 75) + 74) % 65537;
+      let shape := ((low * 75) + 74) % 65537;
+      let width := 1 + (shape % 32);
+      let signed := ((shape / 32) % 2) == 1;
+      let negative := ((shape / 64) % 2) == 1;
+      let drawn := ((high % 65536) * 65536) + (low % 65536);
+      let v := match width < 31 with
+        | true  -> drawn % (decimals_two (width + 1))
+        | false -> drawn;
+      let end := decimals_spell b v 0 negative;
+      let found := numeral_integer b out work 0 end width signed;
+      let want := match decimals_fits_width v width negative signed with
+        | true  -> numeral_in_range
+        | false -> numeral_out_of_range;
+      let _ := match found == want with
+        | true  -> 0
+        | false -> decimals_fail b end;
+      let more := match want == numeral_in_range with
+        | true  -> held + 1
+        | false -> held;
+      decimals_integers b out work (count - 1) shape more
+    )
+
+let decimals_count :=
+  | (out : bytes) (n : u32) : u32 -> (
+    let _ := reset_output out;
+    let _ := emit_decimal out n;
+    check_span out output_start (load_word out 0)
+  )
+
 let main :=
   | (_ : u32) -> (
     let b := alloc syntax_arena_size;
@@ -315,8 +437,12 @@ let main :=
     let _ := check_require "decimals" (modes == 10) "expected 10 mode cases";
     let over := decimals_rounds b out expect work 1000 1 0;
     let _ := check_put "decimals: 25 cases and 10 in other modes, 1000 drawn, ";
-    let _ := reset_output out;
-    let _ := emit_decimal out over;
-    let _ := check_span out output_start (load_word out 0);
-    check_put " past their precision\n"
+    let _ := decimals_count out over;
+    let _ := check_put " past their precision\n";
+    let integers := decimals_integer_cases b out work 0;
+    let _ := check_require "integers" (integers == 25) "expected 25 cases";
+    let held := decimals_integers b out work 400 7 0;
+    let _ := check_put "integers: 25 cases, 400 drawn, ";
+    let _ := decimals_count out held;
+    check_put " in range\n"
   )
