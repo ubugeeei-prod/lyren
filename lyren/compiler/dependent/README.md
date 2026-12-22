@@ -48,9 +48,10 @@ used by hover.
 The packaged [CLI entry](executable.lr) links `dialect.lr`, the checker
 sources above, `display.lr` and `specialize.lr`. It reads a single request
 byte followed by raw source. A selects the grammar automatically, D forces
-dependent checking and T requests checked occurrences. An LF requests
-executable specialization. For workspace builds the first file separator
-supplies that LF, so the first source byte is at offset zero.
+dependent checking and T requests checked occurrences. X forces dependent
+checking and requests the expanded preview of those occurrences. An LF
+requests executable specialization. For workspace builds the first file
+separator supplies that LF, so the first source byte is at offset zero.
 
 These units sit at the limits of C0. The overload test compiles the
 dialect scan, the checker and its own cases as one plain unit, so the
@@ -225,10 +226,23 @@ let shared :=
 - A positional argument cannot fill an implicit input yet (E36). Clauses
   split only at an explicit input whose shared prefix agrees in usage
   and braces (E41).
+- After its body checks, an unannotated clause input without runtime
+  demand is inferred as zero, for implicit inputs too. Bit 1 of byte two
+  of its key records that. A call through this binder supplies the
+  argument at multiplier zero, so a zero also flows through a chain of
+  unannotated functions. A function parameter or a declared signature
+  publishes its own binders, which stay unrestricted. A common input of
+  two clauses keeps an inferred zero only if both clauses infer it.
+  Conversion and the kernel ignore the bit, so a function with an
+  inferred zero still fits an unannotated function type.
+- Request X prints the same facts as T and adds `@ 0` after the name of
+  each input with an inferred zero, as the expanded preview. T, hover and
+  diagnostics show only written usages.
 
-An unannotated input stays unrestricted. This fragment does not infer
-usage, erase arguments, check runtime resources or recheck usage in the
-kernel. See the [acceptance replay](../../../tests/compiler/evidence/README.md#usage-annotations).
+Any other unannotated input stays unrestricted. This fragment does not
+infer linear or shared usage, erase arguments, check runtime resources or
+recheck usage in the kernel. See the
+[acceptance replay](../../../tests/compiler/evidence/README.md#usage-annotations).
 
 ## Static selection
 
@@ -320,6 +334,7 @@ Normalization can consume substantial space, and native programs also
 have an instruction budget.
 
 This fragment requires explicit arguments and universe levels. It omits
-implicit insertion, bare `type` inference, usage inference, eta conversion,
-local lets, patterns, recursion, arithmetic on values, data declarations
-and code generation. The checking rules run entirely in Lyren.
+implicit insertion, bare `type` inference, usage inference beyond zero,
+eta conversion, local lets, patterns, recursion, arithmetic on values,
+data declarations and code generation. The checking rules run entirely
+in Lyren.

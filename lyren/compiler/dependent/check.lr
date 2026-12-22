@@ -93,6 +93,21 @@ let arity :=
     | 12 -> arity (b, third (b, arm), n + 1)
     | _  -> n
 
+// A call fills a common input of both arms before selecting one, so an
+// inferred zero stands only if neither arm uses that input.
+let shared_zero :=
+  | (b : bytes) (left right : u32) : u32 -> (
+    let both := match zero_inferred (b, left) with
+      | true  -> zero_inferred (b, right)
+      | false -> false;
+    match both with
+      | true  -> 0
+      | false -> (
+        let _ := mark_braces (b, left, braces (b, left));
+        mark_braces (b, right, braces (b, right))
+      )
+  )
+
 // Both arms have fresh binders. Keep the left identities and rename
 // only the next right domain into that scope. Clauses split only at an
 // explicit input.
@@ -107,6 +122,7 @@ let split_input :=
         | 0 -> n
         | _ -> reject (b, 41, at_pos (b, second (b, arm)))
       | _ when same_input b 0 x renaming y left right -> (
+        let shared := shared_zero b (first (b, x)) (first (b, y));
         let tail := third (b, arm);
         match get (b, tail) with
           | 12 -> (
@@ -254,15 +270,19 @@ let applied :=
   )
 
 // Positional arguments fill explicit inputs only, so an implicit input
-// rejects them until implicit arguments can be supplied.
+// rejects them until implicit arguments can be supplied. An input with
+// an inferred zero takes its argument like an @ 0 input.
 let argument :=
   | (b : bytes, env : u32, fn : u32, arg : u32) : u32 -> (
     let ty := second (b, fn);
     let key := first (b, ty);
+    let m := match zero_inferred (b, key) with
+      | true  -> 0
+      | false -> scaled (b, second (b, key));
     match get (b, ty) with
       | 17 -> rank_of (b, env, arg)
       | 11 when (braces (b, key)) == 0 -> (
-        let outer := push_multiplier (b, scaled (b, second (b, key)));
+        let outer := push_multiplier (b, m);
         let value := checked (b, env, arg, second (b, ty), 37);
         let _ := pop_multiplier (b, outer);
         value
@@ -384,6 +404,16 @@ let telescope :=
       | 12 when honoured (b, usage, third (b, local)) -> 0
       | 12 -> reject (b, 49, at_pos (b, id))
       | _  -> 0;
+
+    // An unannotated input that the body never demands at runtime is
+    // inferred as zero. A call through this binder then supplies the
+    // argument as erased. Pi types and levels have no runtime use to infer.
+    let inferred := match true with
+      | _ when kind == 11 -> 0
+      | _ when schema -> 0
+      | _ when (usage + (third (b, local))) == 0 ->
+        mark_braces (b, key, (braces (b, key)) + 2)
+      | _ -> 0;
 
     let value := node (b, kind, 0, key, domain, first (b, body));
 
