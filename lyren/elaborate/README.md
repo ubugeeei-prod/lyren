@@ -390,7 +390,7 @@ to the checker only once the filter accepts it. Concatenate
 table, scope rules, limits and verdicts without any type, then these
 files and [recursion.lr](recursion.lr) for the filter. The checker's
 effect sets, moved states and default resolutions stay in its own files,
-so this unit does not carry them. Trimmed, it takes 80,678 bytes.
+so this unit does not carry them. Trimmed, it takes 80,827 bytes.
 
 1. [groups.lr](groups.lr) holds the filter's arena and reads what each
    declaration is: a sum, which declares its constructors as names of
@@ -475,28 +475,27 @@ that starts a failing loop or at the escaping use.
   is not certified.
 - **Values.** A value in a group runs before the program and cannot
   retain `diverge`, so its group must be certified, values alone such as
-  `let count : u32 := count` included. A group that holds a value whose
-  written type is a coinductive sum, as `let ones : stream := cons (1,
-  ones)`, is productive in principle, yet the filter reads no values for
-  productivity, so it leaves that group undecided for the checker.
+  `let count : u32 := count` included.
 
-A group whose members are all functions with a written result that is
-a sum of a coinductive group, as `stream` or `stream a`, need not end:
-each observation must yield a constructor, which chapter 08 calls
-productive and which the filter checks instead of termination, as D56
-asks. A member that asks to be total is rejected for `productivity`.
+A group whose functions all have a written result that is a sum of a
+coinductive group, as `stream` or `stream a`, and whose values all have
+such a written type, need not end: each observation must yield a
+constructor, which chapter 08 calls productive and which the filter
+checks instead of termination, as D56 asks. A function that asks to be
+total, or any value, is rejected for `productivity`.
 
 - **The place returned.** A clause body is the place its function
-  returns, and the place runs through a group, the end of a sequence and
-  every arm of a match. A constructor of a coinductive sum there delays
-  each argument in a field typed `lazy t` until the next observation,
-  and such an argument is in the place again, so `cons (1, cons (2, f
-  ()))` delays both.
-- **Guards.** A call of a member that stands in a delayed place is
-  guarded and records no graph. Any other call is an unguarded edge: one
-  in a strict field, in a `let`, a match subject or the argument of any
-  other function, even one with a `lazy` input or a local that shares a
-  constructor's name.
+  returns, and a value's initializer is its place. The place runs
+  through a group, the end of a sequence and every arm of a match. A
+  constructor of a coinductive sum there delays each argument in a
+  field typed `lazy t` until the next observation, and such an argument
+  is in the place again, so `cons (1, cons (2, f ()))` delays both.
+- **Guards.** A call of a member, or a name of a value member, that
+  stands in a delayed place is guarded and records no graph, so `let
+  ones : stream := cons (1, ones)` is productive. Any other call or name
+  of a value member is an unguarded edge: one in a strict field, in a
+  `let`, a match subject or the argument of any other function, even one
+  with a `lazy` input or a local that shares a constructor's name.
 - **No loop.** The unguarded edges may form no loop at all, even one
   that shrinks an input, since chapter 08 admits a group only when
   deleting its guarded edges leaves no cycle. An escaping member fails
