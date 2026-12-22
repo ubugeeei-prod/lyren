@@ -11,6 +11,7 @@ for the images C0 emits, one declared function at a time.
 | [origins.lr](origins.lr) | an S0 unit | the sidecar of the image C0 emits for it |
 | [inline.lr](inline.lr) | a request, a sidecar and its image | the inlined image or its sidecar |
 | [lookup.lr](lookup.lr) | a query, a sidecar and an image | one subject's records, or one refusal |
+| [size.lr](size.lr) | roots, a sidecar and an image | the ranges each root retains, counted once |
 
 The image itself comes from C0 or the pass, and the sidecar never
 changes it. A stripped image runs as before. Its sidecar can be kept,
@@ -158,7 +159,8 @@ records `double` had before its Return. Its own body is gone.
 | `malformed image` | Bad framing, or an invalid opcode, reserved operand or target. |
 | `unexpected function layout` | The bodies do not tile the records after the runtime, each ending in its sole Return. |
 | `unsupported sidecar` | The sidecar has inlined rows: the pass runs once. |
-| `inline limit` | More than 4,096 functions or sites, or more than 65,536 records out. |
+| `function limit` | The sidecar names more than 4,096 functions. |
+| `inline limit` | More than 4,096 sites, or more than 65,536 records out. |
 
 On Apple silicon the pass inlined 17 calls of 7 functions in C0's own
 image, among them 4 calls of the lexer's `letter`. Request `i` took
@@ -166,6 +168,42 @@ image, among them 4 calls of the lexer's `letter`. Request `i` took
 compiled its own source to exactly the checked-in image, and in three
 alternating runs took 0.31 s against 0.48 s for the original. That
 compares one workload and sets no performance claim.
+
+## Size view
+
+The size view takes a line of 1 to 16 distinct name offsets, its roots,
+then a sidecar and its image. A root retains the functions of its
+subject and, record by record, every function they call or branch into.
+The runtime counts as one range: its call of `main` starts the program
+and retains nothing for a root. Retention follows the image, so after
+inlining a copy belongs to the function that holds it.
+
+For [shared.lr](../../../tests/compiler/inspection/shared.lr), `left`
+and `right` both call `step`. With both as roots:
+
+```text
+image 1544 1032526676
+runtime 0 219 1095: left right
+range 219 238 95 step: left right
+range 238 258 100 left: left
+range 258 278 100 right: right
+union 1390
+shared 1190
+unique left 100
+unique right 100
+```
+
+Bytes are records times five. The union counts every retained range
+once, so `step` adds 95 bytes, not 190, and lists both roots. Shared
+bytes are those of ranges with two or more roots, and each root's unique
+bytes those that only it retains. After the inlining pass each root
+holds a copy of `step`: shared bytes drop to the runtime's 1,095 and the
+union grows to 1,465. B0 images have no padding.
+
+The checks before the first output byte are the lookup's and the
+pass's layout check. A root that is no declared name is refused with
+`unknown subject N`, and a malformed, padded, repeated or seventeenth
+offset with `malformed roots@N`.
 
 ## Bounded traces
 
@@ -221,10 +259,11 @@ lower it as an ordinary program.
 | --- | --- |
 | `origins` | the [seven C0 core files](../../bootstrap/c0/core/), `identity.lr`, `origins.lr` |
 | a traced program | `trace.lr`, then the program |
-| `inline` | `identity.lr`, `sidecar.lr`, `inline.lr`, `inline_main.lr` |
+| `inline` | `identity.lr`, `sidecar.lr`, `functions.lr`, `inline.lr`, `inline_main.lr` |
 | `lookup` | `identity.lr`, `sidecar.lr`, `lookup.lr` |
+| `size` | `identity.lr`, `sidecar.lr`, `functions.lr`, `size.lr` |
 
-[Suite 42](../../../tests/compiler/inspection/) builds all three and
+[Suite 42](../../../tests/compiler/inspection/) builds all of them and
 replays the [inspection scenarios](../../.x/tests/inspection.jsonl).
 
 ## Not yet

@@ -1,0 +1,108 @@
+// Suite 42's cases for the size view in lyren/compiler/inspect.
+
+let size_input :=
+  | (dir roots sidecar image : bytes) : bytes -> (
+    let path := scratch dir "size.in";
+    let _ := save (path, append_bytes (roots, append_bytes (sidecar, image)));
+    path
+  )
+
+// The bytes of a subject's body, as its sidecar names the records.
+let body_bytes :=
+  | (sidecar name : bytes) (offset : u32) : u32 -> (
+    let (start, stop) := body_of sidecar name offset;
+    (stop - start) * 5
+  )
+
+let line_of :=
+  | (key : bytes) (value : u32) : bytes ->
+    append_bytes (key, append_bytes (digits value, "\n"))
+
+let two_roots :=
+  | (first second : u32) : bytes ->
+    append_bytes (digits first, line_of " " second)
+
+// inspection_shared: with left and right as roots, step is retained by
+// both. The sidecar alone gives the runtime and every body, so the
+// expected union counts step once and the shared bytes are the runtime
+// and step.
+let shared_case :=
+  | (place : bench) (size_view origins : bytes) : u32 -> (
+    let bench (dir, _, fd) := place;
+    let source := load (fixture "shared.lr") 8192;
+    let (image, sidecar) := compiled dir origins "shared.lr";
+    let left_at := declared_at source "left";
+    let right_at := declared_at source "right";
+    let input := size_input dir (two_roots left_at right_at) sidecar image;
+    let answer := observe_case dir size_view input "inspection_shared" fd 0;
+    let (_, runtime) := range_after sidecar "runtime ";
+    let step := body_bytes sidecar "step" (declared_at source "step");
+    let left := body_bytes sidecar "left" left_at;
+    let right := body_bytes sidecar "right" right_at;
+    let shared := (runtime * 5) + step;
+    let union := line_of "union " (shared + (left + right));
+    let both := contains answer " step: left right\n";
+    let _ := require (both, "inspection: step's roots");
+    let _ := require (contains answer union, "inspection: union bytes");
+    let _ := require (contains answer (line_of "shared " shared), "inspection: shared");
+    let one := size_input dir (line_of "" left_at) sidecar image;
+    let alone := observe_case dir size_view one "size of left" fd 0;
+    require (contains alone "\nshared 0\n", "inspection: one root shares nothing")
+  )
+
+// After the pass each root holds its own copy of step, so only the
+// runtime is shared and the union grows.
+let shared_inlined :=
+  | (place : bench) (size_view origins inline : bytes) : u32 -> (
+    let bench (dir, _, fd) := place;
+    let source := load (fixture "shared.lr") 8192;
+    let (image, sidecar) := compiled dir origins "shared.lr";
+    let (pass_image, pass_sidecar) := inlined dir inline "shared.lr" image sidecar;
+    let left_at := declared_at source "left";
+    let roots := two_roots left_at (declared_at source "right");
+    let input := size_input dir roots pass_sidecar pass_image;
+    let answer := observe_case dir size_view input "size after inlining" fd 0;
+    let (_, runtime) := range_after pass_sidecar "runtime ";
+    let _ := match contains answer " step:" with
+      | true  -> fail "inspection: an inlined step kept a range"
+      | false -> 0;
+    let runtime_only := line_of "shared " (runtime * 5);
+    require (contains answer runtime_only, "inspection: inlined shared")
+  )
+
+let size_refused :=
+  | (place : bench) (size_view name roots sidecar image verdict : bytes) : u32 -> (
+    let bench (dir, _, fd) := place;
+    let input := size_input dir roots sidecar image;
+    refused (observe_case dir size_view input name fd 1) verdict
+  )
+
+// Roots are 1 to 16 distinct offsets of declared names. A sidecar with
+// another build's image is refused as in the lookup.
+let size_refusals :=
+  | (place : bench) (size_view origins : bytes) : u32 -> (
+    let bench (dir, _, _) := place;
+    let (image, sidecar) := compiled dir origins "shared.lr";
+    let (other, _) := compiled dir origins "scale.lr";
+    let source := load (fixture "shared.lr") 8192;
+    let left_at := declared_at source "left";
+    let padded := append_bytes ("0", line_of "" left_at);
+    let twice := two_roots left_at left_at;
+    let many := "1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17\n";
+    let malformed := "malformed roots@";
+    let _ := size_refused place size_view "roots_padded" padded sidecar image malformed;
+    let _ := size_refused place size_view "roots_twice" twice sidecar image malformed;
+    let _ := size_refused place size_view "roots_many" many sidecar image malformed;
+    let unknown := line_of "" (left_at + 1);
+    let verdict := "unknown subject ";
+    let _ := size_refused place size_view "roots_unknown" unknown sidecar image verdict;
+    let roots := line_of "" left_at;
+    size_refused place size_view "size_identity" roots sidecar other "rejected identity"
+  )
+
+let size_cases :=
+  | (place : bench) (size_view origins inline : bytes) : u32 -> (
+    let _ := shared_case place size_view origins;
+    let _ := shared_inlined place size_view origins inline;
+    size_refusals place size_view origins
+  )
