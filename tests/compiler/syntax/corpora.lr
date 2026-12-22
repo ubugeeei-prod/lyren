@@ -1,0 +1,65 @@
+// Read every next-dialect row of the binder, erasure, rank, usage and view
+// corpora in tests/elaboration, joined on standard input. Their outcomes
+// belong to elaboration. This program claims only the syntax: a row whose
+// expectation names the parse phase must recover and never lay out, and
+// every other row must parse completely and lay out at a fixed point with
+// the same tree, whatever its elaboration outcome.
+let corpora_row :=
+  | (b out rows : bytes) (start end : u32) : (u32, u32) -> (
+    let next := check_same (row_field rows "\"dialect\"" start end) "next" 0;
+    let phased := (row_find rows "\"phase\"" start end) < end;
+    let rejected := match phased with
+      | true  -> check_same (row_field rows "\"phase\"" start end) "parse" 0
+      | false -> false;
+    match next with
+      | false -> (0, 0)
+      | true  -> (
+        let id := row_field rows "\"id\"" start end;
+        let source := row_field rows "\"source\"" start end;
+        match rejected with
+          | false -> (
+            let _ := settles id b out source;
+            (1, 0)
+          )
+          | true  -> (
+            let _ := parsed_tree id b out source false observe_spelled;
+            let laid := syntax_format b out (syntax_parse_text b source);
+            let _ := check_require id (opposite laid) "laid out a recovered row";
+            (0, 1)
+          )
+      )
+  )
+
+let corpora_rows :=
+  | (b out rows : bytes) (i settled rejected : u32) : (u32, u32) ->
+    match i < (size rows) with
+      | false -> (settled, rejected)
+      | true  -> (
+        let end := row_line_end rows i;
+        let (more, failed) := match end == i with
+          | true  -> (0, 0)
+          | false -> corpora_row b out rows i end;
+        corpora_rows b out rows (end + 1) (settled + more) (rejected + failed)
+      )
+
+let corpora_count :=
+  | (n : u32) : u32 -> (
+    let _ := match n < 10 with
+      | true  -> 0
+      | false -> corpora_count (n / 10);
+    write (48 + (n % 10))
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let buffer := alloc 20480;
+    let rows := rewrite_exact buffer (row_read buffer 0);
+    let b := alloc syntax_arena_size;
+    let out := alloc 8192;
+    let (settled, rejected) := corpora_rows b out rows 0 0 0;
+    let _ := check_put "corpora: ";
+    let _ := corpora_count settled;
+    let _ := check_put " next rows settle, ";
+    let _ := corpora_count rejected;
+    check_put " rejected at parse\n"
+  )

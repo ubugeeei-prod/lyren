@@ -16,6 +16,7 @@ in their documented order, then [checks.lr](checks.lr).
 | Sources | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [sources.lr](sources.lr) | The [dependent fixtures](../../dependent/), each followed by NUL |
 | Tokens | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [tokens.lr](tokens.lr) | None |
 | Brackets | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [brackets.lr](brackets.lr) | None |
+| Corpora | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [corpora.lr](corpora.lr) | One of five [elaboration corpora](../../elaboration/) per run |
 
 The runner also builds the [filter](../../../lyren/syntax/main.lr) from
 the library. Through it, it checks a tree, a layout, a recovered source
@@ -237,6 +238,28 @@ argument, `ref xs[ 0 ]` keeps the index against `xs`, a sequence of a
 literal binding and an index breaks like any sequence, and
 `request () ?` loses the space before its `?`. The runner checks the
 summary line, `brackets: 23 cases, 4 layouts at a fixed point`.
+
+## Corpora
+
+[corpora.lr](corpora.lr) reads every next-dialect row of the binder,
+erasure, rank, usage and view corpora in
+[tests/elaboration](../../elaboration/), one corpus per process so each
+run stays within a native program's memory. Their outcomes belong to
+elaboration, so the program claims only the syntax. A row whose
+expectation names the parse phase must recover and never lay out, as
+`binder_missing`, `binder_twice` and `binder_prefix` do. Every other row
+must parse completely and lay out at a fixed point with the same tree,
+whatever its elaboration outcome, including the brackets of `bound`,
+`once` and `many` and the `?` of `failed` and `cleanup`. The runner
+checks one line per corpus:
+
+```text
+corpora: 16 next rows settle, 3 rejected at parse
+corpora: 20 next rows settle, 0 rejected at parse
+corpora: 14 next rows settle, 0 rejected at parse
+corpora: 22 next rows settle, 0 rejected at parse
+corpora: 22 next rows settle, 0 rejected at parse
+```
 
 ## Limits
 
