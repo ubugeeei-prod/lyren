@@ -1,0 +1,343 @@
+// Suite 41 builds the next-dialect code generator in lyren/generate and
+// replays lyren/.x/tests/placement.jsonl and the adjacent cases. For an
+// event row it writes the chapter's declarations, the providers r and s
+// and the row's expression as main, generates S0, compiles it with C0
+// with the runtime and runs it. The events, heap requests and outcome the
+// program prints must spell the row's expect. The listing of checked and
+// pending rows must match rows.txt.
+let syntax_source :=
+  | (leaf : bytes) : bytes -> append_bytes ("lyren/syntax/", leaf)
+
+let generator_source :=
+  | (leaf : bytes) : bytes -> append_bytes ("lyren/generate/", leaf)
+
+// join reads each part whole into the 64 KiB buffer, so the parser and
+// the generator are joined separately before the final unit.
+let generator_unit :=
+  | (dir buffer : bytes) : bytes -> (
+    let reader := append_bytes (dir, "placement-reader.lr");
+    let lexer := syntax_source "lexer.lr";
+    let expressions := syntax_source "expressions.lr";
+    let _ := join (buffer, reader, syntax_source "arena.lr", lexer, expressions);
+    let parser := append_bytes (dir, "placement-parser.lr");
+    let groups := syntax_source "groups.lr";
+    let _ := join (buffer, parser, reader, groups, syntax_source "clauses.lr");
+
+    let tables := append_bytes (dir, "placement-tables.lr");
+    let emit := generator_source "emit.lr";
+    let names := generator_source "declarations.lr";
+    let _ := join (buffer, tables, generator_source "arena.lr", emit, names);
+    let lowering := append_bytes (dir, "placement-lowering.lr");
+    let steps := generator_source "expressions.lr";
+    let calls := generator_source "applications.lr";
+    let _ := join (buffer, lowering, steps, calls, generator_source "functions.lr");
+    let generator := append_bytes (dir, "placement-generator.lr");
+    let _ := join (buffer, generator, tables, lowering, generator_source "main.lr");
+
+    let full := append_bytes (dir, "placement-full.lr");
+    let _ := join (buffer, full, parser, "", generator);
+    full
+  )
+
+// The unit exceeds C0's 81,919 input bytes, so drop indentation and
+// whole-line comments first. Build the filter in a child so its buffers
+// stay out of this arena.
+let trimmed_generator :=
+  | (dir full : bytes) : bytes -> (
+    let unit := append_bytes (dir, "placement-generate.lr");
+    let pid := checked (host_fork 0, "trim fork");
+    let _ := match pid with
+      | 0 -> (
+        let trim := compile (dir, "lyren/build/native/bind_input.lr", "placement-trim");
+        let _ := run (dir, trim, full, unit, false, 0);
+        process_exit 0
+      )
+      | _ -> expect_exit (pid, 0, "placement trim");
+    unit
+  )
+
+// A whole small file. One longer than the limit stops the suite.
+let read_text :=
+  | (path : bytes) (limit : u32) : bytes -> (
+    let buffer := alloc limit;
+    let n := checked (read_file (path, buffer), path);
+    span_bytes buffer 0 n
+  )
+
+let line_stop :=
+  | (rows : bytes) (i : u32) : u32 -> match i < (size rows) with
+    | false -> i
+    | true  -> match get (rows, i) with
+      | 10 -> i
+      | _  -> line_stop rows (i + 1)
+
+let spells_at :=
+  | (rows key : bytes) (i k : u32) : bool -> match k == (size key) with
+    | true  -> true
+    | false -> match (get (rows, i + k)) == (get (key, k)) with
+      | true  -> spells_at rows key i (k + 1)
+      | false -> false
+
+// The offset just after a key in [i, stop), or stop. A key is spelled
+// with its colon, as in "heap":, so a string value never matches it.
+let key_end :=
+  | (rows key : bytes) (i stop : u32) : u32 -> match (i + (size key)) < (stop + 1) with
+    | false -> stop
+    | true  -> match spells_at rows key i 0 with
+      | true  -> i + (size key)
+      | false -> key_end rows key (i + 1) stop
+
+let blank_end :=
+  | (rows : bytes) (i stop : u32) : u32 -> match i < stop with
+    | false -> stop
+    | true  -> match get (rows, i) with
+      | 32 -> blank_end rows (i + 1) stop
+      | 58 -> blank_end rows (i + 1) stop
+      | _  -> i
+
+let quoted_end :=
+  | (rows : bytes) (i stop : u32) : u32 -> match i < stop with
+    | false -> fail "placement rows: unterminated string"
+    | true  -> match get (rows, i) with
+      | 34 -> i
+      | 92 -> fail "placement rows: escapes are not used"
+      | _  -> quoted_end rows (i + 1) stop
+
+// The span of the string after "key", or the empty span at stop.
+let string_at :=
+  | (rows : bytes) (i stop : u32) : (u32, u32) -> match i < stop with
+    | false -> (stop, stop)
+    | true  -> match get (rows, i) with
+      | 34 -> (i + 1, quoted_end rows (i + 1) stop)
+      | _  -> fail_span "placement rows: expected a string"
+
+let fail_span :=
+  | (reason : bytes) : (u32, u32) -> (
+    let _ := fail reason;
+    (0, 0)
+  )
+
+let text_field :=
+  | (rows key : bytes) (i stop : u32) : (u32, u32) -> (
+    let after := key_end rows key i stop;
+    match after == stop with
+      | true  -> (stop, stop)
+      | false -> string_at rows (blank_end rows after stop) stop
+  )
+
+let number_from :=
+  | (rows : bytes) (i stop value : u32) : u32 -> match i < stop with
+    | false -> value
+    | true  -> (
+      let digit := (get (rows, i)) - 48;
+      match digit < 10 with
+        | true  -> number_from rows (i + 1) stop ((value * 10) + digit)
+        | false -> value
+    )
+
+// The number after "key", or the given default when the key is absent.
+let number_field :=
+  | (rows key : bytes) (i stop otherwise : u32) : u32 -> (
+    let after := key_end rows key i stop;
+    match after == stop with
+      | true  -> otherwise
+      | false -> number_from rows (blank_end rows after stop) stop 0
+  )
+
+let span_bytes :=
+  | (rows : bytes) (start stop : u32) : bytes -> (
+    let copy := alloc (stop - start);
+    let _ := copy_span rows copy start 0;
+    copy
+  )
+
+let copy_span :=
+  | (rows copy : bytes) (start i : u32) : u32 -> match i < (size copy) with
+    | false -> 0
+    | true  -> (
+      let _ := put (copy, i, get (rows, start + i));
+      copy_span rows copy start (i + 1)
+    )
+
+// Each event of the row's list on its own line, then the heap requests
+// and the outcome, as the generated program prints them.
+let event_lines :=
+  | (rows : bytes) (i stop : u32) (text : bytes) : bytes -> match i < stop with
+    | false -> text
+    | true  -> match get (rows, i) with
+      | 93 -> text
+      | 34 -> (
+        let end := quoted_end rows (i + 1) stop;
+        let line := append_bytes (span_bytes rows (i + 1) end, "\n");
+        event_lines rows (end + 1) stop (append_bytes (text, line))
+      )
+      | _  -> event_lines rows (i + 1) stop text
+
+let expected_output :=
+  | (rows : bytes) (i stop : u32) : bytes -> (
+    let events := key_end rows "\"events\":" i stop;
+    let lines := event_lines rows events stop "";
+    let heap := digits (number_field rows "\"heap\":" i stop 4294967295);
+    let (result, result_end) := text_field rows "\"result\":" i stop;
+    let outcome := append_bytes (span_bytes rows result result_end, "\n");
+    let tail := append_bytes (append_bytes ("heap ", heap), "\n");
+    append_bytes (lines, append_bytes (tail, outcome))
+  )
+
+// The chapter's declarations, the providers, a case's own declarations
+// and the row's expression as main. The chapter streams through the
+// shared buffer, so no row reads it into a buffer of its own.
+let row_program :=
+  | (dir buffer : bytes) (rows : bytes) (i stop : u32) : bytes -> (
+    let path := append_bytes (dir, "placement-row.lr");
+    let tail := append_bytes (dir, "placement-row-tail.lr");
+    let r := digits (number_field rows "\"capacity_r\":" i stop 64);
+    let s := digits (number_field rows "\"capacity_s\":" i stop 64);
+    let (own, own_end) := text_field rows "\"declarations\":" i stop;
+    let (expr, expr_end) := text_field rows "\"expr\":" i stop;
+    let first := append_bytes (append_bytes ("let r := arena ", r), "\n");
+    let second := append_bytes (append_bytes ("\nlet s := arena ", s), "\n");
+    let extra := match own == own_end with
+      | true  -> ""
+      | false -> append_bytes (append_bytes ("\n", span_bytes rows own own_end), "\n");
+    let body := span_bytes rows expr expr_end;
+    let entry := append_bytes ("\nlet main :=\n  | -> ", body);
+    let providers := append_bytes (append_bytes (first, second), extra);
+    let _ := save (tail, append_bytes (append_bytes (providers, entry), "\n"));
+    let chapter := "lyren/.x/tests/placement/tree.lr";
+    let _ := join (buffer, path, chapter, "", tail);
+    path
+  )
+
+// Run the generator. It exits zero with a program or prints one verdict
+// line and traps.
+let generated_by :=
+  | (dir generator program output : bytes) : bool -> (
+    let error := append_bytes (dir, "stderr");
+    let pid := spawn (arg (generator, no_args), program, output, error, false);
+    let code := match wait_process pid with
+      | failed n -> 1
+      | signaled n -> 1
+      | exited n -> n;
+    code == 0
+  )
+
+let verdict_end :=
+  | (verdict : bytes) (i : u32) : u32 -> match i < (size verdict) with
+    | false -> i
+    | true  -> match get (verdict, i) with
+      | 64 -> i
+      | 10 -> i
+      | _  -> verdict_end verdict (i + 1)
+
+// The verdict words before the offset, as in "rejected type". A verdict
+// is one short line.
+let verdict_words :=
+  | (output : bytes) : bytes -> (
+    let verdict := read_text output 128;
+    span_bytes verdict 0 (verdict_end verdict 0)
+  )
+
+let same_span :=
+  | (left right : bytes) (start stop : u32) : bool ->
+    match (stop - start) == (size left) with
+      | false -> false
+      | true  -> spells_at right left start 0
+
+// An unsupported feature keeps the row pending with the feature named.
+// A rejection or an exhausted limit is never the outcome of a row that
+// expects events.
+let refused_row :=
+  | (output : bytes) : bytes -> (
+    let words := verdict_words output;
+    let pending := match (size words) < 12 with
+      | true  -> false
+      | false -> spells_at words "unsupported " 0 0;
+    match pending with
+      | true  -> append_bytes (append_bytes (" ", words), "\n")
+      | false -> (
+        let _ := show words;
+        let _ := fail " is no outcome of an event row";
+        ""
+      )
+  )
+
+let refused :=
+  | (generated : bool) : bool -> match generated with
+    | true  -> false
+    | false -> true
+
+// A row that expects a verdict must be refused with exactly those words.
+let verdict_row :=
+  | (dir generator buffer : bytes) (rows : bytes) (i stop : u32) : bytes -> (
+    let program := row_program dir buffer rows i stop;
+    let output := append_bytes (dir, "placement-row.s0");
+    let (wanted, wanted_end) := text_field rows "\"verdict\":" i stop;
+    let words := match refused (generated_by dir generator program output) with
+      | true  -> verdict_words output
+      | false -> "a program";
+    match same_span words rows wanted wanted_end with
+      | true  -> append_bytes (append_bytes (" ", words), "\n")
+      | false -> (
+        let _ := show words;
+        let _ := fail " differs from the expected verdict";
+        ""
+      )
+  )
+
+let event_row :=
+  | (dir generator buffer : bytes) (rows : bytes) (i stop : u32) : bytes -> (
+    let program := row_program dir buffer rows i stop;
+    let generated := append_bytes (dir, "placement-row.s0");
+    match generated_by dir generator program generated with
+      | false -> refused_row generated
+      | true  -> (
+        let unit := append_bytes (dir, "placement-row-unit.lr");
+        let _ := join (buffer, unit, "lyren/generate/runtime.lr", "", generated);
+        let exe := compile (dir, unit, "placement-row");
+        let _ := observe_file (dir, exe, program, 0, expected_output rows i stop);
+        " passed\n"
+      )
+  )
+
+let program_row :=
+  | (dir generator buffer : bytes) (rows : bytes) (i stop : u32) : bytes ->
+    match (key_end rows "\"verdict\":" i stop) < stop with
+      | true  -> verdict_row dir generator buffer rows i stop
+      | false -> event_row dir generator buffer rows i stop
+
+let replay_rows :=
+  | (dir generator buffer listing : bytes) (rows : bytes) (i : u32) : bytes ->
+    match i < (size rows) with
+      | false -> listing
+      | true  -> (
+        let stop := line_stop rows i;
+        let (id, id_end) := text_field rows "\"id\":" i stop;
+        let name := span_bytes rows id id_end;
+        let event := (key_end rows "\"expr\":" i stop) < stop;
+        let line := match true with
+          | _ when stop == i -> ""
+          | _ when event ->
+            append_bytes (name, program_row dir generator buffer rows i stop)
+          | _ -> append_bytes (name, " pending\n");
+        let next := append_bytes (listing, line);
+        replay_rows dir generator buffer next rows (stop + 1)
+      )
+
+let main :=
+  | (_ : u32) -> (
+    let _ := select_output 2;
+    let _ := require ((argc 0) == 3, "usage: placement LOWER0 DIR");
+    let dir := append_bytes (path_arg 2, "/");
+    let buffer := alloc 65536;
+    let unit := trimmed_generator dir (generator_unit dir buffer);
+    let generator := compile (dir, unit, "placement-generate");
+    let rows := read_text "lyren/.x/tests/placement.jsonl" 16384;
+    let listed := replay_rows dir generator buffer "" rows 0;
+    let cases := read_text "tests/compiler/placement/cases.jsonl" 16384;
+    let listing := replay_rows dir generator buffer listed cases 0;
+    let path := append_bytes (dir, "placement-rows.out");
+    let _ := save (path, listing);
+    let _ := identical ("tests/compiler/placement/rows.txt", path);
+    show "placement rows passed through generated native programs\n"
+  )
