@@ -101,10 +101,11 @@ changes once the evaluator can run it.
 ## Numeral matrix
 
 Before the rows, the suite checks 36 spellings of numerals at `u8`, at
-`u32` and without a written type, each in three forms: a value, as in
-`let n : u8 := 0255`, the value in parentheses, and the body of a clause
+`u32` and without a written type, each in four forms: a value, as in
+`let n : u8 := 0255`, the value in parentheses, the body of a clause
 whose result annotation gives the type, as in `let n := | () : u8 ->
-0255`. These are 324 programs. A model in
+0255`, and the right operand of an addition whose left operand gives
+it, as in `let n := u8 0 + 0255`. These are 432 programs. A model in
 [replay.lr](replay.lr), written from the literal rules of
 [chapter 14](../../../lyren/.x/spec/14-data.md) and not from the
 checker, compares digit strings and never computes a value. An integer
@@ -113,14 +114,17 @@ type's largest value, or as many and not greater at the first
 difference. A dot makes a fraction, which no integer type holds and
 nothing rounds. Without a written type the largest value is the `u32`
 one, and a numeral beyond it is unsupported, since full Lyren keeps its
-exact value. The checker must print `accepted`, `rejected type@6` at the
-colon of a value's type, `rejected type` at a clause's body, or
-`unsupported expression` at the numeral's first digit. Counting by hand,
-the model accepts 11 spellings at `u8` and 24 at `u32` and without a
-type, so 177 of the 324 programs:
+exact value. Without a written type the addition is `let n := 0 + 0255`,
+whose left operand is a numeral too, so it is unsupported at that `0`
+whatever the spelling. The checker must print `accepted`,
+`rejected type@6` at the colon of a value's type, `rejected type` at the
+numeral in a clause's body or an addition, or `unsupported expression`
+at the numeral's first digit. Counting by hand, the model accepts 11
+spellings at `u8` and 24 at `u32` and without a type, in every form but
+the untyped addition, so 212 of the 432 programs:
 
 ```text
-324 numerals, 177 of them accepted, agree with the model
+432 numerals, 212 of them accepted, agree with the model
 ```
 
 Each program runs in a child of the suite, as in the
@@ -136,6 +140,9 @@ of the checker made the matrix stop the suite on its own:
   rejected.
 - Unifying a clause's result annotation after its body, as the checker
   did before: `| () : u8 -> 0` was rejected.
+- Synthesizing the right operand of an addition and unifying its type
+  with the left one's instead of checking it against that type:
+  `let n := u8 0 + 0` was rejected.
 
 ## A cyclic tree image
 
@@ -199,6 +206,6 @@ printf L | cat - image | ./evaluator
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite in about
-12 s of wall time and 3.2 s of user time, including four compilations,
-40 fixtures, the 324 programs of the numeral matrix and the cyclic
+13 s of wall time and 3.5 s of user time, including four compilations,
+40 fixtures, the 432 programs of the numeral matrix and the cyclic
 image.
