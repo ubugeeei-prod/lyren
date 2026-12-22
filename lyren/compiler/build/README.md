@@ -3,8 +3,7 @@
 This directory evaluates an ordinary Lyren module that computes a package
 with [env.std.build](../../std/build/). It implements part of the
 [self-hosted build contract](../../.x/spec/build.md) for the C0 dialect.
-The workspace driver evaluates member modules this way, as described in
-[In the workspace driver](#in-the-workspace-driver).
+The workspace driver still reads `.config.lr` with its dedicated reader.
 
 | File | Role |
 | --- | --- |
@@ -155,35 +154,6 @@ name the category. Declaring the imports is harmless while the root
 cannot reach them. A clock read in an arm that only x86_64 targets take
 is rejected for every request.
 
-## In the workspace driver
-
-`lr` evaluates a member's `.config.lr` this way unless the file begins
-with `let env.workspace.schema.`, which marks a manifest for the
-first-boot reader. The choice reads only those bytes, so a module that
-fails its check is never read as a manifest. Workspace discovery passes
-an ordinary module like a package manifest, because only the reader's
-dialect declares a workspace yet. The package installs the front end as
-`configure` and the prelude, `lyren/std/build/build.lr` followed by
-`host.lr`, as `configure.lr`.
-
-Operation 48 of the [tool helper](../../cli/native/tools/) joins the
-prelude and the module, runs the front end and C0, and returns the
-program. A rejection comes back located in the module: the helper
-subtracts the prelude's length from the offset, and a location inside
-the prelude, such as a host function that writes, becomes offset 0. The
-driver runs the program on the request `MEMBER`, `HOST`, `HOST` and adds
-the rows to the workspace graph. From there the planner and the action
-cache treat them like the reader's rows. The
-[request checks](../../cli/tests/requests.lr) replace the app manifest
-of the CLI's package fixture with the
-[app module](../../../tests/compiler/build/modules/app.lr), and the
-build reuses the manifest's product. After a rejection nothing runs and
-nothing is published. `lr check .config.lr` runs only the check.
-
-The rows are cached in `.work/.config/MEMBER` under a key over the module
-source, the front end, C0, the prelude and the host. A warm build reads
-them back without evaluating. Any edit evaluates and plans again.
-
 ## Limits
 
 - Modules use the C0 dialect. Named arguments, list literals and the
@@ -193,11 +163,7 @@ them back without evaluating. Any edit evaluates and plans again.
   written for the one function it applies.
 - The front end reserves `main` and the entry's local name. Module names
   share C0's global namespace with the library and the host.
-- Manifest exports and workspace roots are not published yet. A
-  workspace root and a package outside a workspace cannot be ordinary
-  modules yet.
-- Until requests carry a product target, the driver names the
-  evaluating host as the target.
-- The prelude and the module share C0's limit of 81,919 bytes.
+- Manifest exports and workspace roots are not published yet. The
+  driver does not run this evaluation.
 - A generated target declares no inputs, and the planner rejects its row
   as an unknown record until the build graph has generator nodes.
