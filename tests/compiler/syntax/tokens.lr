@@ -260,6 +260,109 @@ let main :=
     let _ := tokens_single "lines" b (tokens_lines 15000) 0 token_string;
     let _ := tokens_single "openers" b (tokens_unclosed 10000) 2 token_error;
     let _ := tokens_edit b out;
+    let _ := tokens_random b (tokens_alphabet 0) 2000 1;
     let counted := "tokens: 54 cases, 8000 holes and 15000 lines in one literal, ";
-    check_put (check_join counted "10000 unclosed, 1 edit\n")
+    check_put (check_join counted "10000 unclosed, 1 edit, 2000 random\n")
   )
+
+// Bytes that open and close literals, holes, comments and UTF-8
+// sequences, with the raw prefix, a U+202E, a combining acute and a byte
+// order mark among them.
+let tokens_alphabet :=
+  | (_ : u32) : bytes ->
+    "\"\"\"$${{}\\\n\r \t//raw x1.|()\xe2\x80\xae\xef\xbb\xbf\xcc\x81\xff"
+
+// Fill the arena's source with length bytes drawn from the alphabet. The
+// ZX81 generator keeps every product within u32.
+let tokens_draw :=
+  | (b alphabet : bytes) (i length state : u32) : u32 -> match i < length with
+    | false -> state
+    | true  -> (
+      let next := ((state * 75) + 74) % 65537;
+      let drawn := get (alphabet, next % (size alphabet));
+      let _ := put (b, syntax_source_base + i, drawn);
+      tokens_draw b alphabet (i + 1) length next
+    )
+
+// Only spaces, tabs, line breaks, line comments and a byte order mark at
+// the start of the source lie between two tokens.
+let tokens_trivia :=
+  | (b : bytes) (i end : u32) : bool -> match i < end with
+    | false -> true
+    | true  -> (
+      let c := source_byte b i;
+      let comment := match c == 47 with
+        | true  -> (source_byte b (i + 1)) == 47
+        | false -> false;
+      match c with
+        | 9  -> tokens_trivia b (i + 1) end
+        | 10 -> tokens_trivia b (i + 1) end
+        | 13 -> tokens_trivia b (i + 1) end
+        | 32 -> tokens_trivia b (i + 1) end
+        | _ when comment -> tokens_trivia b (tokens_comment_end b i end) end
+        | _ when tokens_marked b i -> tokens_trivia b 3 end
+        | _ -> false
+    )
+
+let tokens_comment_end :=
+  | (b : bytes) (i end : u32) : u32 -> match i < end with
+    | false -> i
+    | true  -> match source_byte b i with
+      | 10 -> i
+      | _  -> tokens_comment_end b (i + 1) end
+
+// ef bb bf at offset 0.
+let tokens_marked :=
+  | (b : bytes) (i : u32) : bool -> match i with
+    | 0 -> (
+      let rest := ((source_byte b 1) * 256) + (source_byte b 2);
+      match (source_byte b 0) == 239 with
+        | true  -> rest == 48063
+        | false -> false
+    )
+    | _ -> false
+
+// The end token is the last one and sits at the source length.
+let tokens_last :=
+  | (b : bytes) (i n : u32) : bool -> match (i + 1) == (token_count b) with
+    | false -> false
+    | true  -> match (token_start b i) == n with
+      | true  -> (token_end b i) == n
+      | false -> false
+
+// Each token starts where the trivia after the one before it ends and
+// spans at least one byte, until the end token.
+let tokens_ordered :=
+  | (b : bytes) (i previous n : u32) : bool -> match i < (token_count b) with
+    | false -> false
+    | true  -> (
+      let start := token_start b i;
+      let end := token_end b i;
+      match true with
+        | _ when start < previous -> false
+        | _ when opposite (tokens_trivia b previous start) -> false
+        | _ when (token_kind b i) == token_eof -> tokens_last b i n
+        | _ when end < (start + 1) -> false
+        | _ -> tokens_ordered b (i + 1) end n
+    )
+
+// Lex count drawn sources of 1 to 63 bytes in the same arena, without
+// parsing them. None reaches a limit, and each must keep its token table
+// in order. Every string literal allocates when it is evaluated, so the
+// messages appear only on the failing path and the loop allocates nothing.
+let tokens_random :=
+  | (b alphabet : bytes) (count state : u32) : u32 -> match count with
+    | 0 -> state
+    | _ -> (
+      let length := 1 + (state % 63);
+      let next := tokens_draw b alphabet 0 length state;
+      let _ := syntax_reset b length;
+      let _ := lex_tokens b 0 length;
+      let _ := match syntax_failed b with
+        | true  -> check_fail "random" "limit failure"
+        | false -> 0;
+      let _ := match tokens_ordered b 0 0 length with
+        | true  -> 0
+        | false -> check_fail "random" "token table out of order";
+      tokens_random b alphabet (count - 1) next
+    )

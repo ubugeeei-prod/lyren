@@ -219,12 +219,26 @@ literal becomes one error token up to the end of its line. The second
 declaration keeps every token one byte earlier. Restoring the brace on
 the same arena gives the tokens of the clean parse again.
 
+Last, 2,000 sources of 1 to 63 bytes are drawn from bytes that open and
+close literals, holes, comments and UTF-8 sequences, with the raw prefix,
+U+202E, a combining acute, a byte order mark and `ff` among them. A fixed
+ZX81 generator draws them, so every run lexes the same sources. The
+oracle is the shape of the table, not a second lexer: each token starts
+where the last one ended or after spaces, tabs, line breaks, line comments
+or a leading byte order mark, every token but the end spans at least one
+byte, and the end token closes the table at the source length. None may
+reach a limit. A lexer that took `$` for trivia fails it, and so would
+one that looped on an empty token or overran the source. The loop writes
+its messages only when a check fails, because every string literal
+allocates when it is evaluated and 775 rounds of three messages used up
+the native arena.
+
 The program needs no layout, so it is built from the parser, the
 observation and [checks.lr](checks.lr) alone. The runner checks its
 summary line:
 
 ```text
-tokens: 54 cases, 8000 holes and 15000 lines in one literal, 10000 unclosed, 1 edit
+tokens: 54 cases, 8000 holes and 15000 lines in one literal, 10000 unclosed, 1 edit, 2000 random
 ```
 
 [lexical.lr](lexical.lr) lays out those lexical forms in a process of its
