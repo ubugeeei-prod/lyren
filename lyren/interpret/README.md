@@ -35,7 +35,7 @@ resolutions that the checker's request `E` wrote for the same image
 follow the image. Each must name an application in the image and a
 nominal declaration of the unit, the table must end the input and hold at
 most 256 records, or nothing runs and the filter prints
-`unsupported tree`. Trimmed, the filter takes 59,081 bytes and 14,353
+`unsupported tree`. Trimmed, the filter takes 59,458 bytes and 14,431
 of C0's 21,999 tokens.
 
 ```text
@@ -61,6 +61,9 @@ frame ends, in reverse order of acquisition, and a view never does.
   view. Any other argument moves, and the callee owns it. An implicit
   input such as `{e : effect}` takes no argument, since effects are not
   values.
+- A view lends what its owner holds only while that lives. Using a view
+  whose resource was dropped, as when a callee consumes the owner it was
+  also lent, ends the run as invalid 5.
 - A clause value runs in a frame of its own, like a declared function,
   and its drops count for the declaration that calls it.
 - `future e` keeps `e` unevaluated. `.await` runs it in a frame of its
@@ -200,7 +203,7 @@ source offset, as in `invalid 2@318`.
 
 | Outcome | Detail |
 | --- | --- |
-| `invalid` | 1 a moved value was used, 2 a resource was dropped twice, 3 one leaked, 4 no arm matched |
+| `invalid` | 1 a moved value was used, 2 a resource was dropped twice, 3 one leaked, 4 no arm matched, 5 a view was used after what it lends was dropped |
 | `unsupported` | 1 an expression, 2 a call, 3 a loan used as a value, 4 no `main` of unit, 5 a capture or a supplied argument that holds a resource |
 | `limit` | 1 declarations, 2 bindings, 3 events, 4 resources, 5 values, 6 steps, 7 depth |
 
