@@ -195,10 +195,10 @@ heap cap, the byte-stream import check, the checker's E38 title and the
 ticket test that keeps an old reply out of the view. Its reveal command
 must check that the offset is a natural number and that the editor
 still shows the answer's version. After recovery only the last check's
-error may label the goal as where checking stopped, and the skipped
-declarations get a branch of their own. Appending one `innerHTML`
-assignment makes the check fail, and so does the tree from before
-recovery.
+error may label the goal as where checking stopped, the skipped
+declarations get a branch of their own and that error follows it.
+Appending one `innerHTML` assignment makes the check fail, and so does
+the tree from before recovery or before that error was shown.
 
 Finally [vsix.lr](vsix.lr) packs those files as a VSIX twice with
 identical bytes. A CRC tool built from the packager's `crc.lr` and

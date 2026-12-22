@@ -27,6 +27,9 @@ as Lean elaborates the next command after a failed one, and the view
 adds a **Skipped declarations** branch with each one's error. Selecting
 an entry moves to that error. The unit stays rejected, and the error
 keeps its code and place but not its types, which went with that check.
+When the check after the skips stops as well, its error follows the
+branch with its expected type and the type found, since the goal is that
+check's partial state.
 
 On the name of a declaration with a signature the goal is that
 signature. On each binder of its clause the goal is what remains of it,
@@ -243,6 +246,9 @@ Expand **Lyren Goals** in the Explorer and check these, in order:
    `let b := | (x : u32) : u32 -> x`. On the last `x` the goal is
    `x : u32 ⊢ u32`, labeled `Goal`, with E38 and a **Skipped
    declarations** branch naming E38 at 1:19.
+10. Replace that `x` with `a` and put the cursor on it. The goal stays
+    `x : u32 ⊢ u32`, and E32 at 3:31 follows the branch, since `a` was
+    skipped.
 
 ## Checks
 
