@@ -74,7 +74,10 @@ through `check.lr` with the `solver*.lr` files, and the goal reporter.
 Count both before growing the core. A curried call such as
 `level b 0 0` costs fewer tokens than the product call
 `level (b, 0, 0)` and compiles to the same image, so the term and
-substitution helpers take curried inputs. The overload test finds a declaration's value
+substitution helpers take curried inputs. For the same reason the core
+writes `: u32` as a result type only where C0 needs one, on a function
+that an earlier definition or the function itself calls (E28). A
+`: bool` or product result stays written. The overload test finds a declaration's value
 with `lookup` and `bucket` itself, so the core keeps no helper for it.
 
 S delegates the original source to S0 before checking. Successful checks
