@@ -6,10 +6,10 @@ through the [inspection tools](../../../lyren/compiler/inspect/).
 probe with the suite's C0, which also compiles the fixtures. Each case
 runs a tool on a prepared input, checks the exit status, an empty stderr
 and the answer's shape, and adds the case's name, standard output and
-status to a listing. Four groups of cases each run in a process forked
+status to a listing. Five groups of cases each run in a process forked
 from the small starting arena: the checksum, the C0 builds
-([replay.lr](replay.lr)), the inlining pass ([inline.lr](inline.lr)) and
-C0 inlined by the pass.
+([replay.lr](replay.lr)), the inlining pass ([inline.lr](inline.lr)), C0
+inlined by the pass and the bounded trace ([trace.lr](trace.lr)).
 
 | Fixture | Program |
 | --- | --- |
@@ -18,6 +18,8 @@ C0 inlined by the pass.
 | [kept.lr](kept.lr) | `main` calls `unused`, which therefore stays |
 | [overload.lr](overload.lr) | Two clause groups of `width`; C0 drops the first |
 | [clamp.lr](clamp.lr) | A branching function called twice; prints `94` |
+| [trace_fill.lr](trace_fill.lr) | Fills bounded traces past, exactly to and without capacity |
+| [trace_grow.lr](trace_grow.lr) | Recorders that allocate or write when full |
 
 The cases cover these observations.
 
@@ -41,6 +43,13 @@ The cases cover these observations.
 - **Self-hosting.** C0 inlined by the pass compiles its own source to the
   checked-in `compiler.b0`. The listing keeps the inlined compiler's
   identity and its count of copies.
+- **Loss.** Ten events into room for four keep the first four and count
+  six lost, each line with its denominator. A full trace loses nothing
+  more than the extra events, a trace without room loses all, and a loss
+  count at its top stays there. The cost report built from
+  `lyren/compiler/cost.lr` lists `trace_record` with no effect and no
+  allocation, while it lists the recorders of `trace_grow.lr` with
+  `{alloc}` and `{write}`.
 - **Identity.** The scale sidecar with the edited image and with the kept
   image, which is longer, is refused with `rejected identity`.
 - **Refusals.** A name that is not declared, a malformed query, six
