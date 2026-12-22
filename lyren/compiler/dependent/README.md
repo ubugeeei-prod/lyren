@@ -128,7 +128,7 @@ binder      = name ["@" quantity]
 quantity    = "0" | "1" | name | "(" quantity ")"
 expr        = clause [clause] | "forall" group+ "->" expr | application ["->" expr]
 result      = "forall" group+ "->" result | application
-application = atom+
+application = atom (atom | "{" name ":=" expr "}")*
 atom        = name | decimal | "true" | "false" | "u32" | "bool"
             | "type" rank | "(" expr ")" | rank
 rank        = decimal | name | "succ" rank | "(" rank ["+" decimal] ")"
@@ -223,9 +223,11 @@ let shared :=
 - The usage and braces belong to the binder key. Substitution keeps them
   and conversion compares them, so a function that reads its input cannot
   stand in for `forall (v @ 0 : nat) -> u32`.
-- A positional argument cannot fill an implicit input yet (E36). Clauses
-  split only at an explicit input whose shared prefix agrees in usage
-  and braces (E41).
+- A positional argument fills the next explicit input. `f {n := e}`
+  fills the next input only if it is implicit and named `n`, and that
+  name counts as an occurrence of `n`. Otherwise either form reports E36.
+  Nothing infers an omitted implicit argument yet. Clauses split only at
+  an explicit input whose shared prefix agrees in usage and braces (E41).
 - After its body checks, an unannotated clause input without runtime
   demand is inferred as zero, for implicit inputs too. Bit 1 of byte two
   of its key records that. A call through this binder supplies the
@@ -302,7 +304,7 @@ for the limits of this check.
 | 33 | Duplicate declaration or parameter |
 | 34 | Invalid level, misplaced level binder or escaping schema |
 | 35 | Expected a type |
-| 36 | Argument supplied to a non-function or an implicit input |
+| 36 | Argument for no input, or braces or a name that the next input lacks |
 | 37 | Argument type mismatch |
 | 38 | Declared type or result mismatch |
 | 39 | Source, arena or recursion depth limit |
