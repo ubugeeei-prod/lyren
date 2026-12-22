@@ -18,6 +18,7 @@ touched, which stay zero for every refusal.
 | --- | --- | --- |
 | origin | [origin.lr](origin.lr): tag the address, strip it, derive from the original pointer | `allowed 0x44332211` |
 | ffi | [ffi.lr](ffi.lr): a foreign function answers address + 4, `foreign_view` from the kept loan | `allowed 0x88776655` |
+| mmio | [mmio.lr](mmio.lr): `register_at` the timer's status, `volatile_load_u32` | `allowed 0x00000001` |
 | unaligned | [unaligned.lr](unaligned.lr): `load_unaligned_u32` at offset 1 | `allowed 0x55443322` |
 | end | [end.lr](end.lr): `at` offset 8 | `allowed pointer at offset 8`, no storage touched |
 | empty | [empty.lr](empty.lr): `view` of zero bytes at offset 8 | `allowed view of 0 bytes at offset 8` |
@@ -35,6 +36,10 @@ touched, which stay zero for every refusal.
 | wrap | [wrap.lr](wrap.lr): `view` of 1,073,741,823 u32 elements | `refused wrapping_range` |
 | unknown | [unknown.lr](unknown.lr): `load_unaligned_u32` before any store | `refused uninitialized` |
 | dead_empty | [dead_empty.lr](dead_empty.lr): `release`, then an empty `view` | `refused dead_origin` |
+| space | [space.lr](space.lr): `volatile_load_u32` of a RAM pointer holding the status register's number | C0 rejects with E11 at the call |
+| direction | [direction.lr](direction.lr): `volatile_store_u32` to the read-only status register | `refused register_direction` |
+| width | [width.lr](width.lr): `volatile_load_u8` of the u32 status register | `refused register_width` |
+| unmap | [unmap.lr](unmap.lr): `unmap`, then `volatile_load_u32` through the old pointer | `refused dead_origin` |
 
 Each program then prints adjacent cases. The tagged address itself is
 misaligned. Offset 9 has no origin, and one byte at offset 8 leaves it.
@@ -75,8 +80,18 @@ current handle reads the 0xcafef00d its reservation stored, ending the
 expired handle again is refused, and once that reservation is released
 the current handle's loan reads nothing either.
 
-## Pending rows
+The device rows use one timer, mapped at 0x40000000 from a contract
+with a read-write control register at offset 0, a read-only status
+register at 4 and a write-only command register at 8, all u32. The
+device reports status 1. Offsets 6 and 12 derive no register, and the
+control register reads back the 0xaa stored into it. A refused access
+reaches the device zero times. After the refused store the status still
+reads 1, the control register takes the store and the command register
+refuses a load. A u32 load reads the status the byte load could not.
+After `unmap` the register does not derive again. After `remap` the old
+pointer is still refused while a pointer from the new mapping reads.
+[space_mapped.lr](space_mapped.lr) derives the status register from
+the mapping instead of using the RAM pointer, reads 1, and reads RAM at
+the same number through the RAM pointer's own origin as 0x88776655.
 
-| Rows | Needs |
-| --- | --- |
-| mmio, space, direction, width, unmap | device mappings and volatile access |
+Every row of provenance.jsonl has a program.

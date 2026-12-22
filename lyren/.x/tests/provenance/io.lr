@@ -53,6 +53,10 @@ let refusal_text :=
     | uninitialized      -> bytes "uninitialized"
     | not_owner          -> bytes "not_owner"
     | stale_registration -> bytes "stale_registration"
+    | other_device       -> bytes "other_device"
+    | no_register        -> bytes "no_register"
+    | register_width     -> bytes "register_width"
+    | register_direction -> bytes "register_direction"
 
 let print_refused :=
   | (reason : refusal) : u32 -> (
@@ -65,9 +69,39 @@ let print_refused :=
 let setup_failed :=
   | (_ : u32) : pointer -> setup_failed (write 256)
 
-// The same stop for a program that cannot register its callback.
+// The same stop for a program that cannot register its callback, map its
+// device or derive a register it declared.
 let registration_failed :=
   | (_ : u32) : registration -> registration_failed (write 256)
+
+let mapping_failed :=
+  | (_ : u32) : mapping -> mapping_failed (write 256)
+
+let register_failed :=
+  | (_ : u32) : register_pointer -> register_failed (write 256)
+
+let expect_register :=
+  | (result : register_derivation) : register_pointer -> match result with
+    | register_derived target -> target
+    | register_refused _      -> register_failed 0
+
+// The device of the device rows: a timer whose control register at offset
+// 0 reads and writes, whose status register at 4 only reads and whose
+// command register at 8 only writes, each a u32. The platform maps it at
+// 0x40000000, and the device reports status 1.
+let timer_mapping :=
+  | (_ : u32) : mapping -> (
+    let timer := create_contract 3;
+    let _ := declare_register timer 0 0 4 read_write_register;
+    let _ := declare_register timer 1 4 4 read_register;
+    let _ := declare_register timer 2 8 4 write_register;
+    match map_device 5 1073741824 timer with
+      | mapped device    -> (
+        let _ := device_answer device 4 1;
+        device
+      )
+      | contract_refused -> mapping_failed 0
+  )
 
 let expect_enrolled :=
   | (result : enrollment) : registration -> match result with
@@ -111,19 +145,35 @@ let initialized_block :=
     owner
   )
 
+let print_load :=
+  | (result : load) : u32 -> match result with
+    | loaded word         -> (
+      let _ := print (bytes "allowed ");
+      print_hex word
+    )
+    | load_refused reason -> print_refused reason
+
+let print_store :=
+  | (result : store) : u32 -> match result with
+    | stored               -> print (bytes "allowed store")
+    | store_refused reason -> print_refused reason
+
+// ", storage bytes touched: 4" and the end of the line.
+let print_count :=
+  | (label : bytes) (count : u32) : u32 -> (
+    let _ := print (bytes ", ");
+    let _ := print label;
+    let _ := print (bytes ": ");
+    let _ := print_decimal count;
+    write 10
+  )
+
 // "allowed 0x44332211, storage bytes touched: 4" or
 // "refused misaligned, storage bytes touched: 0".
 let report_load :=
   | (heap : pool) (before : u32) (result : load) : u32 -> (
-    let _ := match result with
-      | loaded word         -> (
-        let _ := print (bytes "allowed ");
-        print_hex word
-      )
-      | load_refused reason -> print_refused reason;
-    let _ := print (bytes ", storage bytes touched: ");
-    let _ := print_decimal ((touched heap) - before);
-    write 10
+    let _ := print_load result;
+    print_count (bytes "storage bytes touched") ((touched heap) - before)
   )
 
 // Load a u32 through a derived pointer, or report why there is none.
@@ -156,11 +206,33 @@ let report_derivation :=
 // "refused read_only, storage bytes touched: 0".
 let report_store :=
   | (heap : pool) (before : u32) (result : store) : u32 -> (
+    let _ := print_store result;
+    print_count (bytes "storage bytes touched") ((touched heap) - before)
+  )
+
+// The same for volatile accesses, which the device counts.
+let report_volatile_load :=
+  | (device : mapping) (before : u32) (result : load) : u32 -> (
+    let _ := print_load result;
+    print_count (bytes "device accesses") ((device_accesses device) - before)
+  )
+
+let report_volatile_store :=
+  | (device : mapping) (before : u32) (result : store) : u32 -> (
+    let _ := print_store result;
+    print_count (bytes "device accesses") ((device_accesses device) - before)
+  )
+
+// "allowed register at offset 4" or "refused no_register".
+let report_register :=
+  | (base : u32) (result : register_derivation) : u32 -> (
     let _ := match result with
-      | stored               -> print (bytes "allowed store")
-      | store_refused reason -> print_refused reason;
-    let _ := print (bytes ", storage bytes touched: ");
-    let _ := print_decimal ((touched heap) - before);
+      | register_derived target -> (
+        let register_pointer (_, _, location) := target;
+        let _ := print (bytes "allowed register at offset ");
+        print_decimal (location - base)
+      )
+      | register_refused reason -> print_refused reason;
     write 10
   )
 
