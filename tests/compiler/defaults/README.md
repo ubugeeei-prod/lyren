@@ -3,10 +3,12 @@
 Suite 39 checks the [construction scenarios](../../../lyren/.x/tests/defaults.jsonl)
 with the [next-dialect checker](../../../lyren/elaborate/), in the shape
 of the [guard replay](../guards/README.md). [replay.lr](replay.lr) builds
-the checker's filter from the five parser sources and the checker, then
-runs it with request `C` on every
+the parse filter and the checker's filter, which loads the parse
+filter's tree image instead of parsing. For every
 [scenario program](../../../lyren/.x/tests/defaults/) and every
-[adjacent program](cases/). A separate comparator, the parser with the
+[adjacent program](cases/) it writes the image with request `I` and
+runs the checker on it with request `C`. A separate comparator, the
+parser with the
 shared row reading of [rows.lr](../guards/rows.lr) and
 [check.lr](check.lr), reads those verdicts, the rows, the adjacent
 [cases.jsonl](cases.jsonl) and the programs. Its listing must match
@@ -53,21 +55,24 @@ Each of these changes made the comparison fail.
 
 ## Run on Apple silicon
 
-Build both units like any C0 unit after trimming them, then run the
-filter on each program with request `C` and prefix each verdict with
-the program's id. The comparator reads those lines, `defaults.jsonl`,
-`cases.jsonl` and the programs, in the order of `default_rows` and
-`default_cases` in replay.lr.
+Build the units like any C0 unit after trimming them. Write each
+program's image with request `I` of the parse filter, run the checker's
+filter on it with request `C` and prefix each verdict with the program's
+id. The comparator reads those lines, `defaults.jsonl`, `cases.jsonl`
+and the programs, in the order of `default_rows` and `default_cases` in
+replay.lr.
 
 ```text
 cat lyren/syntax/{arena,lexer,expressions,groups,clauses}.lr \
-  lyren/elaborate/{arena,words,print,types,scope,expressions}.lr \
-  lyren/elaborate/{guards,declarations,report,main}.lr > filter.lr
+  lyren/elaborate/parse.lr > parse.lr
+cat lyren/syntax/arena.lr lyren/elaborate/{tree,words,print,arena}.lr \
+  lyren/elaborate/{types,scope,expressions,guards,declarations}.lr \
+  lyren/elaborate/{report,main}.lr > filter.lr
 cat lyren/syntax/{arena,lexer,expressions,groups,clauses}.lr \
   lyren/elaborate/{words,print}.lr tests/compiler/guards/rows.lr \
   tests/compiler/defaults/check.lr > compare.lr
 ```
 
 Trim each unit with `bind_input.lr`, compile it with C0, lower it and
-link it. On darwin-01 the trimmed filter takes 80,559 bytes and the
-comparator 49,050.
+link it. On darwin-01 the trimmed filter takes 50,277 bytes, the parse
+filter 39,555 and the comparator 49,058.
