@@ -30,6 +30,10 @@ let component_wit : task = (
 )
 ~~~
 
+A [typed root](../std/build/#workspaces) lists the same two tasks as
+values, such as `task ("component_wit", run_program wit, no_tasks)` with
+`wit` the argument list above, and selects them by these names too.
+
 For Preview 3 provide an adapt_wasip3 task that converts a Preview 1
 command on stdin to a Preview 3 component on stdout. No Preview 3 adapter
 is bundled. Both filters run in the workspace root with ordinary process

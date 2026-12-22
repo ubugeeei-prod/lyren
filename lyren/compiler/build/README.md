@@ -238,8 +238,7 @@ them back without evaluating. Any edit evaluates and plans again.
   task lists in helper functions, as in the
   [typed fixture](../../build/tests/typed/root.lr).
 - Manifest exports are not published yet. A workspace root's profiles
-  take no linker or Wasm features, so `wasip2` and `wasip3` are not
-  backends of a workspace yet.
+  take no linker or Wasm features yet.
 - Discovery evaluates every ordinary module between the working
   directory and the root, and only the root's rows are cached. A command
   issued inside a member directory with an ordinary module evaluates that

@@ -46,7 +46,10 @@ the members own tasks: `app#check` waits for `app#build`, `lr run -r
 build` plans both members' builds in member order, and an invalid last
 step stops the plan before the first build. The root's `ci` waits for
 `lint`, `app#check` and `shared#build`, and a wait for a value that no
-list or two members hold is refused. A typed root's tool pins are
+list or two members hold is refused. With
+[typed/components.lr](typed/components.lr) a `wasip2` profile builds a
+component through `adapt_wasip2` and `component_wit` tasks that run
+stand-in Lyren programs with `lr exec`. A typed root's tool pins are
 shown, verified and bound like a manifest's, and a missing pin stops a
 build before `.work` exists.
 

@@ -88,8 +88,11 @@ lints, then builds `//app:main` with `dev`. The workspace pins `lr` to
 `s0_7`, which `lr toolchain show` reports as bundled. A pin selects an
 executable below `LR_HOME` exactly as a manifest's `tool` declaration
 does, before any task or build runs. The backends are `native`,
-`darwin_arm64`, `linux_x64`, `b0`, `wasm1`, `wasip1` and `llvm_ir`. A
-profile takes no linker or Wasm features yet.
+`darwin_arm64`, `linux_x64`, `b0`, `wasm1`, `wasip1`, `wasip2`, `wasip3`
+and `llvm_ir`. A `wasip2` or `wasip3` profile adapts its module with the
+listed tasks `adapt_wasip2` or `adapt_wasip3` and `component_wit`, each a
+dependency-free `run_program`, as a manifest's tasks of those names do.
+A profile takes no linker or Wasm features yet.
 
 A member lists the tasks that it owns. `lr tasks` and `lr run` name them
 `MEMBER#TASK`. `lr run -r NAME` selects `NAME` in every member that lists
