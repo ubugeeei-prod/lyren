@@ -187,22 +187,30 @@ The [kernel adapter](../lyren/compiler/dependent/solver.lr) reads the
 same frames. For each replay command it states the original goal under
 its variables and facts in the dependent checker's language, rebuilds
 the certificate as a term and runs the existing checker, whose recheck
-is the kernel. Naturals are Church numerals and `le` is the least
-relation closed under reflexivity and successor. Only those definitions
-give the goal its meaning. `le_refl`, `le_step` and `le_trans` are
-ordinary definitions the kernel checks with every obligation.
+is the kernel. The goal picks one prelude, and only its definitions give
+the goal its meaning. Naturals are Church numerals and `le` is the least
+relation closed under reflexivity and successor; `le_refl`, `le_step`
+and `le_trans` are ordinary definitions the kernel checks with every
+obligation. A path is Leibniz equality at a level-polymorphic carrier:
+elements sit at level 0 in an abstract `carrier : type 0`, and a proof
+sits at level 1 in the path between elements it inhabits. `path_refl`,
+`path_sym` and `path_trans` are ordinary terms too, and nothing
+identifies two proofs of one path.
 
 It prints `K` only after kernel acceptance, the checker diagnostic on a
 rejection, or `U` and a reason before the kernel runs: 1 malformed,
 2 premise not earlier, 3 unknown rule, 4 shape without a reconstruction,
-5 weight or premise count, 6 wrapping words, 7 numeral beyond the kernel
-depth, 8 capacity. Rule 1 becomes a hypothesis. Rule 2 is rebuilt for a
-closed conclusion, or for one premise with weight one, the same upper
-bound and at most eight successor steps. The kernel's depth guard of 40
-limits numerals to 24. Each run checks one selected frame because the
-prelude and one proof use most of a process's B0 fuel. The adapter
-stops at the first command it does not know, so frames with
-propositions or paths print nothing and are never reported checked.
+5 weight or premise count, 6 sort outside the goal's theory, such as
+wrapping words, 7 numeral beyond the kernel depth, 8 capacity. A
+refusal while declaring holds for the rest of the frame. Rule 1 becomes
+a hypothesis. Rule 2 is rebuilt for a closed conclusion, or for one
+premise with weight one, the same upper bound and at most eight
+successor steps. Rules 4, 5 and 6 become `path_refl`, `path_sym` and
+`path_trans`. The kernel's depth guard of 40 limits numerals to 24. Each
+run checks one selected frame because the natural prelude and one proof
+use most of a process's B0 fuel. Propositions have no reconstruction:
+their connectives become terms every printer refuses, so a replay that
+states one is refused with reason 6.
 
 ## Limits
 
@@ -213,8 +221,10 @@ a constant factor. The eight-bit enumeration stops at two variables.
 Propositions have countermodels of at most three worlds and no proofs.
 Paths have no function symbols, so congruence never applies. Rational,
 polynomial and inductive theories are not implemented. The kernel
-adapter cannot rebuild weights above one, large numerals or eight-bit
-cases, so `double` is replayed but not kernel checked.
+adapter cannot rebuild weights above one, large numerals, eight-bit
+cases or paths between proofs of proofs, so `double` is replayed but not
+kernel checked. The trimmed adapter unit is about 70 KB and 20,900 C0
+tokens of the 21,999 allowed.
 
 The library with the wire checks is about 80 KB, close to C0's
 81,919-byte unit limit. A further theory needs its own unit behind the

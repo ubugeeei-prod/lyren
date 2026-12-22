@@ -19,6 +19,8 @@ let bridge_earlier :=
       | false -> false
 
 // Record each node and check counts and premise order before printing.
+// Counts are clamped before they position a read, so an oversized one is
+// refused instead of reading past the copy.
 let bridge_nodes :=
   | (b : bytes) (at end i count : u32) : u32 -> match i == count with
     | true  -> match at == end with
@@ -26,13 +28,15 @@ let bridge_nodes :=
       | false -> bridge_refuse b 1
     | false -> (
       let premises := bridge_word b (at + 1);
-      let params := (at + 2) + premises;
+      let params := (at + 2) + (premises % 128);
       let extra := bridge_word b params;
-      let length_at := (params + 1) + extra;
-      let next := (length_at + 1) + (bridge_word b length_at);
+      let length_at := (params + 1) + (extra % 128);
+      let length := bridge_word b length_at;
+      let next := (length_at + 1) + (length % 4096);
       match true with
         | _ when 64 < premises -> bridge_refuse b 1
         | _ when 64 < extra -> bridge_refuse b 1
+        | _ when 2048 < length -> bridge_refuse b 1
         | _ when end < next -> bridge_refuse b 1
         | _ when bridge_earlier b (at + 2) premises i -> (
           let _ := bridge_set b (2544 + i) at;
@@ -166,7 +170,8 @@ let bridge_transitive :=
   )
 
 // Rule 1 cites a hypothesis by stable identity; rule 2 needs weight one
-// on at most one premise. Every other rule is refused.
+// on at most one premise; rules 4 to 6 rebuild paths. Rule 3 enumerates
+// wrapping words and is refused like every unknown rule.
 let bridge_proof :=
   | (b : bytes) (i limit : u32) : u32 -> (
     let origin := bridge_node b i;
@@ -187,5 +192,6 @@ let bridge_proof :=
           | _ -> bridge_refuse b 5
         | _ -> bridge_refuse b 5
       | _ when rule == 3 -> bridge_refuse b 6
+      | _ when (rule - 4) < 3 -> bridge_path b rule origin form limit
       | _ -> bridge_refuse b 3
   )
