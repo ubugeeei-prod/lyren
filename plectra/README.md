@@ -32,12 +32,13 @@ module is reached.
 | P8 | Unknown instruction |
 | P9 | Too many functions, names or instructions |
 
-[wire.lr](wire.lr) decodes the restricted JSON scalar forms. It accepts
-escaped ASCII names and exactly integral decimal or exponent forms. It
-rejects duplicate fields and never rounds fractions to integers. The B0
-arena imposes the input size cap in addition to the Wire v0 limits below.
+[wire.lr](wire.lr) holds the scalar helpers shared with the native
+sessions. It accepts exactly integral decimal or exponent forms and
+never rounds fractions to integers. The B0 arena imposes the input
+size cap in addition to the Wire v0 limits below.
 
-[verify.lr](verify.lr) checks even unexported functions. Each symbol
+[verify.lr](verify.lr) decodes escaped ASCII names in place and rejects
+duplicate fields. It checks even unexported functions. Each symbol
 records one arity shared by all calls and its declaration. The number
 of distinct names must equal the number of unique declarations. When
 a body precedes its argument count, the verifier records the minimum

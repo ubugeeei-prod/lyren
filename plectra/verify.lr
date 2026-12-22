@@ -1,3 +1,62 @@
+// The one-shot reader traps at the first invalid byte. Session builds
+// use their own recoverable reader and leave this file out.
+let expect : (bytes, u32, u32) -> u32 =
+  | (b, p, token) -> (
+    let valid = check ((get (b, p)) == token, 1, p);
+    spaces (b, p + 1)
+  )
+
+let hex : (bytes, u32) -> u32 =
+  | (b, p) -> (
+    let x = get (b, p);
+    match x with
+      | _ when (x - 48) < 10 -> x - 48
+      | _ when (x - 65) < 6 -> x - 55
+      | _ when (x - 97) < 6 -> x - 87
+      | _ -> reject (1, p)
+  )
+
+let escaped : (bytes, u32) -> u32 =
+  | (b, p) -> (
+    let u = check ((get (b, p + 1)) == 117, 1, p);
+    let high = ((hex (b, p + 2)) * 16) + (hex (b, p + 3));
+    let ascii = check (high == 0, 2, p);
+    ((hex (b, p + 4)) * 16) + (hex (b, p + 5))
+  )
+
+// Decode names in place, terminate them with NUL and return a bucket hint.
+// A hash match always needs an exact byte comparison.
+let letters : (bytes, u32, u32, u32, u32) -> (u32, u32) =
+  | (b, p, start, n, hash) -> (
+    let x = get (b, p);
+    match x with
+      | 34 -> (
+        let present = check (0 < n, 2, p);
+        let end = put (b, start + n, 0);
+        (spaces (b, p + 1), hash % 16384)
+      )
+      | _ -> (
+        let room = check (n < 96, 2, p);
+        let (c, width) = match x with
+          | 92 -> (escaped (b, p), 6)
+          | _ -> (x, 1);
+        let valid = check (valid_name (c, n), 2, p);
+        let saved = put (b, start + n, c);
+        letters (b, p + width, start, n + 1, (hash * 37) + c)
+      )
+  )
+
+let identifier : (bytes, u32) -> (u32, u32) =
+  | (b, p) -> (
+    let open = check ((get (b, p)) == 34, 1, p);
+    letters (b, p + 1, p + 1, 0, 0)
+  )
+
+let absent : (bool, u32) -> u32 =
+  | (seen, p) -> match seen with
+    | true -> reject (4, p)
+    | false -> 0
+
 // Names are interned in 16384 eight-byte slots starting at 821000.
 // Each slot stores the decoded spelling offset, arity + 1, and flags for
 // declaration and export. There are at most 10000 distinct names.
