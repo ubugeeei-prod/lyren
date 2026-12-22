@@ -76,17 +76,129 @@ let name_end :=
     | _ when ((get (b, i)) - 48) < 10 -> name_end (b, i + 1)
     | _ -> i
 
-// Stop before the definition. Keep a same-line type annotation.
+// Comparisons such as ==, <= and != belong to the declared type.
+let comparison :=
+  | 33 -> true
+  | 60 -> true
+  | 61 -> true
+  | 62 -> true
+  | _  -> false
+
+let lone_equals :=
+  | (b : bytes, i : u32) -> match get (b, i) with
+    | 61 when comparison (get (b, i - 1)) -> false
+    | 61 -> match get (b, i + 1) with
+      | 61 -> false
+      | 62 -> false
+      | _  -> true
+    | _ -> false
+
+let opening :=
+  | 40  -> true
+  | 91  -> true
+  | 123 -> true
+  | _   -> false
+
+let closing :=
+  | 41  -> true
+  | 93  -> true
+  | 125 -> true
+  | _   -> false
+
+// An unmatched closing bracket leaves the depth at zero.
+let nested :=
+  | (x : u32, depth : u32) : u32 -> match true with
+    | _ when opening x -> depth + 1
+    | _ when depth == 0 -> 0
+    | _ when closing x -> depth - 1
+    | _ -> depth
+
+// Marks inside brackets belong to the declared type.
+let top_assigns :=
+  | (b : bytes, i : u32, depth : u32) -> match depth with
+    | 0 -> match get (b, i) with
+      | 58 -> (get (b, i + 1)) == 61
+      | _  -> false
+    | _ -> false
+
+let top_equals :=
+  | (b : bytes, i : u32, depth : u32) -> match depth with
+    | 0 -> lone_equals (b, i)
+    | _ -> false
+
+// The next dialect supplies the value with := and forms a path type with =.
+// The earlier draft defines with a lone =. Without a := later on the same
+// line, the lone = starts the definition.
+let definition_after :=
+  | (b : bytes, i : u32, depth : u32, equals : u32) : u32 -> match get (b, i) with
+    | 0  -> equals
+    | 10 -> equals
+    | 13 -> equals
+    | 47 when (get (b, i + 1)) == 47 -> equals
+    | _ when top_assigns (b, i, depth) -> i
+    | _ -> definition_after (b, i + 1, nested (get (b, i), depth), equals)
+
+// An indented line continues the signature unless it is blank or starts a
+// clause. A line in column one always starts something else.
+let continues :=
+  | (b : bytes, i : u32) -> match space (get (b, i)) with
+    | false -> false
+    | true -> match get (b, skip (b, i)) with
+      | 0   -> false
+      | 10  -> false
+      | 13  -> false
+      | 124 -> false
+      | _   -> true
+
+let line_break :=
+  | 10 -> true
+  | 13 -> true
+  | _  -> false
+
+// Return the offset of the definition mark outside brackets. Without one,
+// return the end of the last line that continues the declaration. C0 runs
+// only direct self calls in constant space, so each line stays in this loop.
 let signature_end :=
-  | (b : bytes, i : u32, last : u32) : u32 -> match get (b, i) with
+  | (b : bytes, i : u32, depth : u32) : u32 -> match get (b, i) with
+    | 0 -> i
+    | 47 when (get (b, i + 1)) == 47 -> signature_end (b, line_end (b, i), depth)
+    | _ when line_break (get (b, i)) -> match continues (b, next_line (b, i)) with
+      | true  -> signature_end (b, next_line (b, i), depth)
+      | false -> i
+    | _ when top_assigns (b, i, depth) -> i
+    | _ when top_equals (b, i, depth) -> definition_after (b, i + 1, 0, i)
+    | _ -> signature_end (b, i + 1, nested (get (b, i), depth))
+
+// The end of the code on one line, before a comment and trailing spaces.
+let code_end :=
+  | (b : bytes, i : u32, end : u32, last : u32) : u32 -> match get (b, i) with
+    | _ when i == end -> last
     | 0  -> last
     | 10 -> last
     | 13 -> last
-    | 61 -> last
-    | 58 when (get (b, i + 1)) == 61 -> last
     | 47 when (get (b, i + 1)) == 47 -> last
-    | _ when space (get (b, i)) -> signature_end (b, i + 1, last)
-    | _ -> signature_end (b, i + 1, i + 1)
+    | _ when space (get (b, i)) -> code_end (b, i + 1, end, last)
+    | _ -> code_end (b, i + 1, end, i + 1)
+
+// Print the signature line by line with its indentation and LF endings.
+// Lines holding only a comment are left out.
+let signature_lines :=
+  | (b : bytes, i : u32, end : u32, printed : bool) : u32 -> (
+    let code := code_end (b, i, end, i);
+    let shown := match code == i with
+      | true  -> printed
+      | false -> (
+        let _ := match printed with
+          | true  -> write 10
+          | false -> 0;
+        let _ := escaped (b, i, code);
+        true
+      );
+    let close := line_end (b, i);
+    match close < end with
+      | false -> 0
+      | true  -> signature_lines (b, next_line (b, close), end, shown)
+  )
 
 let comments :=
   | (b : bytes, i : u32, stop : u32) : u32 -> (
@@ -126,7 +238,7 @@ let section :=
         let _ := text "<section><h2><code>";
         let _ := escaped (b, start, end);
         let _ := text "</code></h2><pre><code>";
-        let _ := escaped (b, at, signature_end (b, end, end));
+        let _ := signature_lines (b, at, signature_end (b, end, 0), false);
         let _ := text "</code></pre><pre>";
         let _ := comments (b, first, at);
         text "</pre></section>\n"

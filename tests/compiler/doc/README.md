@@ -23,6 +23,25 @@ expression `^<p>(&#38;){32}</p>$`. Each paragraph occupies 168 bytes.
 The remaining 242 bytes frame the page. A full output buffer or a fresh
 entity string per escape would exceed the C0 arena.
 
+## API pages
+
+The same replay compiles [lr docs](../../../lyren/docs/docs.lr) and runs
+it on [signatures.lr](signatures.lr). Require status 0 and the bytes of
+[signatures.html](signatures.html). The fixture covers types that span
+lines, `==` and `<=` in a type, next-dialect paths before `:=`, comments
+inside a signature, a scope and three broken declarations.
+
+| Input | Status | Expected stdout |
+| --- | --- | --- |
+| CRLF signature with `α` and a Japanese comment | 0 | LF lines, UTF-8 unchanged |
+| NUL after a signature line | 1 | `NUL in documentation input.` |
+| 81,919 bytes, one signature of 9,099 lines | 0 | 109,384 bytes |
+| The same input followed by LF | 1 | `Documentation input exceeds 81919 bytes.` |
+
+The large signature checks that each line stays in a constant-space loop.
+C0 reuses a frame only for a direct self call and has 255 frames. A call
+per line through another function would trap after part of the page.
+
 ## Type boundaries
 
 Concatenate only `lyren/std/doc/document.lr` and the named fixture,
