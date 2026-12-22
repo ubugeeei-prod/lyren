@@ -436,8 +436,8 @@ Append these files in order, then apply the document source filter
 and compile and link natively.
 
 1. `pages/markup.lr` and `pages/section.lr`
-2. `docs/book/chapters/references.lr` from the repository root
-3. `pages/bibliography.lr` and `pages/static.lr`
+2. `references.lr` and `topics.lr` from `docs/book/chapters/`
+3. `pages/bibliography.lr`, `pages/topics.lr` and `pages/static.lr`
 4. One entry point, either `pages/standalone.lr` or `pages/companions.lr`
 
 Use `standalone.lr` when distributing only the reader, draft and PDF.
@@ -478,6 +478,13 @@ Keep separate anchors when several numbers cite the same work.
 During migration the reader compares each generated section byte for
 byte with the draft before emitting it. A mismatch stops the build.
 This check needs no network and does not establish that a URL is live.
+
+Pages 200 and 201 list the 70 design topics. Each topic names the
+section that discusses it and a plain text label. The reader computes
+the page number from that section's position, so the index cannot point
+at a stale page. A topic must name an earlier page. Unknown IDs, a
+difference in case and labels that are not plain text stop the build.
+The same byte-for-byte comparison with the draft applies.
 
 For chapter 19, the test builds the rule index from `spec/index.json`
 and compares all 269 destinations with the anchors and visible rule IDs
