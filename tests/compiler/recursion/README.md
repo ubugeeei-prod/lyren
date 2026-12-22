@@ -80,6 +80,8 @@ the checker.
 | [unannotated](cases/unannotated.lr) | runtime | Without a signature nothing asks for a total function. |
 | [logged_bound](cases/logged_bound.lr) | same | `/ log` without `diverge` still asks for one. |
 | [initial](cases/initial.lr) | runtime | A value in a group cannot retain `diverge`. |
+| [ring](cases/ring.lr) | runtime | Eight functions passing `n` on retain `diverge`, which the checker accepts. |
+| [wide_ring](cases/wide_ring.lr) | runtime | Fourteen end with `limit calls` at the group's root `f0` before native fuel runs out. |
 | [guarded](cases/guarded.lr) | guard | `cons (1, ones ())` delays the call in its lazy tail: productive. |
 | [mutual_guarded](cases/mutual_guarded.lr) | mutual_stream | `first` calls `second` at once, `second` delays `first`: no unguarded loop. |
 | [unfolded_stream](cases/unfolded_stream.lr) | guard | The place returned runs through a sequence's end and a second constructor. |
@@ -146,8 +148,8 @@ printf C | cat - image | ./checker
 printf R | cat - image | ./evaluator
 ```
 
-The trimmed group filter takes 81,315 of C0's 81,919 input bytes. On
+The trimmed group filter takes 81,429 of C0's 81,919 input bytes. On
 darwin-01 a replica of the suite's harness, whose `build` links Mach-O
-objects with the system linker, ran the whole suite in 11.6 s while
-other builds shared the machine, including six compilations and 48
+objects with the system linker, ran the whole suite in 11.9 s while
+other builds shared the machine, including six compilations and 50
 programs.

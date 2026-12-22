@@ -382,7 +382,7 @@ to the checker only once the filter accepts it. Concatenate
 table, scope rules, limits and verdicts without any type, then these
 files and [recursion.lr](recursion.lr) for the filter. The checker's
 effect sets, moved states and default resolutions stay in its own files,
-so this unit does not carry them. Trimmed, it takes 81,315 bytes.
+so this unit does not carry them. Trimmed, it takes 81,429 bytes.
 
 1. [groups.lr](groups.lr) holds the filter's arena and reads what each
    declaration is: a sum, which declares its constructors as names of
@@ -506,7 +506,8 @@ are accepted and a 16th ends with `limit depth`. Before it did, a chain
 of 22 overflowed the native frames and stopped without a verdict. A ring
 of 10 functions, each calling the next on the same input, retains
 `diverge` after 0.18 s, and a ring of 14 ends with `limit calls` after
-0.19 s.
+0.19 s. No one call is to blame for a group that spends its steps or
+fills its graphs, so the limit points at the group's root.
 
 ### Binding scopes
 
