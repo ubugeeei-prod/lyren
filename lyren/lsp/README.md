@@ -134,8 +134,16 @@ and `g` keeps no error. A complete tree adds no error.
 
 A limit publishes that error alone, since a failed parse has no tree. A
 snapshot shows at most 200 syntax errors. Hover, definition, references,
-highlights, inlay hints and formatting answer `null` for a next-dialect
-source, whose facts and layout the editor does not read yet.
+highlights and inlay hints answer `null` for a next-dialect source,
+whose facts the editor does not read yet.
+
+Formatting a next-dialect source runs the same filter as
+`lr fmt --next`. A complete tree gets its [layout](../syntax/README.md#layout)
+as one edit of the whole text, so `let b :=` and `| x -> x` on the next
+line become `let b :=` and an indented `  | x -> x`. A recovered source
+gets no edit, since an uncertain region is never rewritten. A parse limit
+fails with the formatter's line, such as
+`Next-dialect depth limit at byte 16`.
 
 The same tree, even a recovered one, answers `textDocument/documentSymbol`,
 `textDocument/foldingRange` and `textDocument/selectionRange`, which
@@ -217,9 +225,13 @@ byte, S for symbols, R for folding ranges or P for selection ranges,
 then the JSON-encoded request ID. For P the byte offset of each position
 follows the ID, each after a tab. The host sends `lsp_syntax` that byte,
 the rest as a packet and the tree image if the parse succeeded, and its
-output is the whole reply.
+output is the whole reply. The three next-dialect filters lie beside
+`lsp_server`, and only the child that runs one builds its path, so the
+long-lived host allocates no path per request.
 Operation 9 drops the snapshot.
 Operation 10 requests formatting and carries a JSON-encoded request ID.
+Operation 17 does the same for a next-dialect source, which `fmt_next`
+lays out, and the router replies to both alike.
 Operations 12 and 13 ask about the name under the cursor in S0 and
 dependent source respectively. Both carry a little-endian u32 followed by
 the JSON-encoded request ID. Its low 17 bits are the zero-based cursor

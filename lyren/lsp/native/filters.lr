@@ -42,16 +42,53 @@ let tool_directory :=
 let sibling :=
   | (dir : u32, name : bytes) -> buffer (append (dir, literal name))
 
-// The parse filter and the item writer of next-dialect sources.
-let next_dialect := new (bytes, bytes)
-
 // The C0 arena never frees a literal. Build these paths, the memfd name
 // and diagnostic prefix once for the whole session.
-let analyzers := new (
-  bytes, bytes, bytes, bytes, bytes, bytes, bytes, bytes, next_dialect
-)
+let analyzers := new (bytes, bytes, bytes, bytes, bytes, bytes, bytes, bytes)
 
 let service := new (bytes, bytes, bytes, analyzers)
+
+// The next-dialect filters lie beside lsp_server: the parse filter, the
+// item writer and the formatter. The child about to run one builds its
+// path, so the service stays as small as every native frame needs and
+// the long-lived parent never allocates a path per request.
+let next_parse_tool := 0
+
+let next_items_tool := 1
+
+let next_layout_tool := 2
+
+let next_tool_name :=
+  | (tool : u32) : bytes -> match tool with
+    | 0 -> "lsp_parse"
+    | 1 -> "lsp_syntax"
+    | _ -> "fmt_next"
+
+let leaf_end :=
+  | (path : bytes) (i : u32) : u32 -> match i with
+    | 0 -> 0
+    | _ -> match get (path, i - 1) with
+      | 47 -> i
+      | _  -> leaf_end path (i - 1)
+
+let copy_into :=
+  | (target text : bytes) (at i end : u32) : u32 -> match i < end with
+    | false -> at
+    | true  -> (
+      let _ := put (target, at, get (text, i));
+      copy_into target text (at + 1) (i + 1) end
+    )
+
+// The directory of lsp_server, the tool's name and the NUL that ends it.
+let next_tool_path :=
+  | (server : bytes) (tool : u32) : bytes -> (
+    let name := next_tool_name tool;
+    let dir := leaf_end server (size server);
+    let path := alloc ((dir + (size name)) + 1);
+    let after := copy_into path server 0 0 dir;
+    let _ := copy_into path name after 0 (size name);
+    path
+  )
 
 let staged_tools :=
   | (dir : u32) -> (
@@ -68,11 +105,8 @@ let staged_tools :=
     let lint := sibling (dir, "lint");
     let fmt := sibling (dir, "fmt");
     let types := sibling (dir, "types");
-    let parse := sibling (dir, "lsp_parse");
-    let syntax := sibling (dir, "lsp_syntax");
-    let next := next_dialect (parse, syntax);
     let tools := analyzers (
-      check, config, lint, fmt, types, "Byte ", fragment, signatures, next
+      check, config, lint, fmt, types, "Byte ", fragment, signatures
     );
     service (server, render, "lsp\x00", tools)
   )
@@ -128,6 +162,17 @@ let invoke_checked :=
 let invoke :=
   | (path : bytes, label : bytes, src : u32) ->
     invoke_checked (path, label, src, alloc 0, 0)
+
+// Run a next-dialect filter. Only the child builds its path.
+let invoke_next :=
+  | (server label : bytes) (tool src : u32) -> (
+    let _ := position_fd (src, 0);
+    let dst := io_result (host_memfd label);
+    let pid := io_result (host_fork 0);
+    match pid with
+      | 0 -> (false, exec_tool (next_tool_path server tool, src, dst))
+      | _ -> collect (pid, src, dst)
+  )
 
 // Oversized JSON never reaches the router. Check successive windows in
 // forked children. Exit codes 8..11 carry continuation counts so status 1

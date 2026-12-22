@@ -36,45 +36,42 @@ let snapshot_operation :=
   | _  -> false
 
 // Mutate the index only after the router has accepted the complete batch.
+// Mutate the index only after the router has accepted the complete batch.
+// Operation 17 formats like 10 and replies the same way.
 let render_input :=
   | (op : u32, data : u32, uri : u32, slot : u32, doc : u32, host : service) -> (
-    let service (_, _, label, tools) := host;
+    let service (server, _, label, tools) := host;
     match op with
       | 9 -> (
         let _ := forget (slot, doc);
         (op, clear_diagnostics (uri, label))
       )
-      | 10 when 0 < doc -> (op, formatting (data, doc, label, tools))
+      | 10 when 0 < doc -> (op, formatting op data doc server label tools)
+      | 17 when 0 < doc -> (10, formatting op data doc server label tools)
       | 12 when 0 < doc -> hover op data doc host
       | 13 when 0 < doc -> hover op data doc host
-      | 16 when 0 < doc -> (op, outline_input (data, doc, label, tools))
+      | 16 when 0 < doc -> (op, outline_input server label data doc)
       | _ when snapshot_operation op -> match (length data) < 4 with
         | true -> (op, io_fail "Short LSP snapshot.\n")
         | false -> (
           let _ := remember (slot, uri, doc, data);
-          (op, diagnostics (op, uri, data, label, tools))
+          (op, diagnostics op uri data server label tools)
         )
       | _ -> (op, io_fail "Invalid LSP host operation.\n")
   )
 
-let outline_stage :=
-  | (tools : analyzers) : bytes -> (
-    let analyzers (_, _, _, _, _, _, _, _, next) := tools;
-    let next_dialect (_, syntax) := next;
-    syntax
-  )
-
-// The formatter may return either text or an error. Both replies and
-// hover rows go back to the router, which has no dependent checker. An
-// outline reply comes whole from lsp_syntax.
-let reply_stage :=
-  | (host : service) (op : u32) : bytes -> (
-    let service (server, render, _, tools) := host;
-    match op with
-      | 10 -> server
-      | 12 -> server
-      | 16 -> outline_stage tools
-      | _  -> render
+// The router renders formatter replies and hover rows, since the renderer
+// has no reply of its own for them. lsp_syntax writes a whole outline
+// reply, and the renderer every diagnostic.
+let render_reply :=
+  | (mode fd : u32) (host : service) : u32 -> (
+    let service (server, render, label, _) := host;
+    let ran := match mode with
+      | 10 -> invoke (server, label, fd)
+      | 12 -> invoke (server, label, fd)
+      | 16 -> invoke_next server label next_items_tool fd
+      | _  -> invoke (render, label, fd);
+    required ran
   )
 
 // Run the host operation that the router asked for, then the stage that
@@ -83,10 +80,21 @@ let reply_stage :=
 let perform :=
   | (op data uri slot doc : u32) (host : service) : u32 -> (
     let (mode, fd) := render_input (op, data, uri, slot, doc, host);
-    let stage := reply_stage host mode;
-    let service (_, _, label, _) := host;
-    required (invoke (stage, label, fd))
+    render_reply mode fd host
   )
+
+// The router's action after a replay: a reply of its own, or a host
+// operation and the stage that renders its reply.
+let answer :=
+  | (action uri slot doc : u32) (host : service) : u32 -> match length action with
+    | 0 -> 0
+    | _ -> (
+      let op := first_byte action;
+      let data := consume (action, 1);
+      match op with
+        | 1 -> data
+        | _ -> perform op data uri slot doc host
+    )
 
 let resume :=
   | (host : service, b : bytes, n : u32, uri : u32) -> (
@@ -95,15 +103,7 @@ let resume :=
     let (ok, action) := route (server, label, b, n, 1, doc);
     match ok with
       | false -> 0
-      | true  -> match length action with
-        | 0 -> 0
-        | _ -> (
-          let op := first_byte action;
-          let data := consume (action, 1);
-          match op with
-            | 1 -> data
-            | _ -> perform op data uri slot doc host
-        )
+      | true  -> answer action uri slot doc host
   )
 
 let dispatch :=
