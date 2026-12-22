@@ -20,8 +20,12 @@ C0's 81,919 source bytes goes through
    selections.
 4. [groups.lr](groups.lr) reads groups and their elements.
 5. [clauses.lr](clauses.lr) reads clause lists, matches and declarations.
-6. [observe.lr](observe.lr) prints a tree as an S-expression.
-7. [layout.lr](layout.lr) formats the source of a complete tree.
+6. [output.lr](output.lr) holds the output buffer that the next two write.
+7. [observe.lr](observe.lr) prints a tree as an S-expression.
+8. [layout.lr](layout.lr) formats the source of a complete tree.
+
+A unit that lays out sources but prints no tree can leave out
+observe.lr, which takes about 7 KB of C0's input.
 
 [text.lr](text.lr) reads the [contents](#literal-contents) of a string
 literal and [numerals.lr](numerals.lr) the [IEEE bits](#numeral-bits) of
