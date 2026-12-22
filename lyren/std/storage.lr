@@ -1,0 +1,149 @@
+// Fixed-capacity vectors and slices of words, following the storage
+// operations of lyren/.x/spec/43-operations.md. Both live in a region the
+// caller supplies, so no operation allocates or grows storage. A word is
+// four bytes, least significant first.
+
+// A vector keeps its length in the first word of its region and its
+// items in the words after it. Changing the region changes the vector.
+let word_vector := new bytes
+
+// A region too small for the length word holds no vector.
+let vector_made := (
+  | vector_ready word_vector
+  | region_too_small
+)
+
+// What vector.try_push did: stored the item, or returned it unchanged
+// because the vector was full.
+let push_result := (
+  | pushed
+  | vector_full u32
+)
+
+let pop_result := (
+  | popped u32
+  | vector_empty
+)
+
+// A view of count words of a region from word index start.
+let word_slice := new (bytes, u32, u32)
+
+// The disjoint prefix and suffix of a split, or a refusal for an index
+// past the end of the slice.
+let split_result := (
+  | split_into (word_slice, word_slice)
+  | split_refused
+)
+
+let get_result := (
+  | found_item u32
+  | index_outside
+)
+
+let storage_word :=
+  | (region : bytes) (index : u32) : u32 -> (
+    let first := index * 4;
+    let low := (get (region, first)) + ((get (region, first + 1)) * 256);
+    let high := (get (region, first + 2)) + ((get (region, first + 3)) * 256);
+    low + (high * 65536)
+  )
+
+let store_storage_word :=
+  | (region : bytes) (index word : u32) : u32 -> (
+    let first := index * 4;
+    let _ := put (region, first, word % 256);
+    let _ := put (region, first + 1, (word / 256) % 256);
+    let _ := put (region, first + 2, (word / 65536) % 256);
+    put (region, first + 3, word / 16777216)
+  )
+
+// An empty vector in region after its length word. Its capacity is the
+// remaining whole words, so a region of 4 to 7 bytes has capacity zero.
+let vector_in :=
+  | (region : bytes) : vector_made -> match (size region) < 4 with
+    | true  -> region_too_small
+    | false -> (
+      let _ := store_storage_word region 0 0;
+      vector_ready (word_vector region)
+    )
+
+let vector_length :=
+  | (vector : word_vector) : u32 -> (
+    let word_vector region := vector;
+    storage_word region 0
+  )
+
+let vector_capacity :=
+  | (vector : word_vector) : u32 -> (
+    let word_vector region := vector;
+    ((size region) / 4) - 1
+  )
+
+// vector.try_push: store item after the last one, or return it unchanged
+// when the vector is full. A full vector's region is not written.
+let try_push :=
+  | (item : u32) (vector : word_vector) : push_result -> (
+    let word_vector region := vector;
+    let held := storage_word region 0;
+    match held < (vector_capacity vector) with
+      | false -> vector_full item
+      | true  -> (
+        let _ := store_storage_word region (held + 1) item;
+        let _ := store_storage_word region 0 (held + 1);
+        pushed
+      )
+  )
+
+// vector.pop: remove and return the last item.
+let pop :=
+  | (vector : word_vector) : pop_result -> (
+    let word_vector region := vector;
+    let held := storage_word region 0;
+    match held with
+      | 0 -> vector_empty
+      | _ -> (
+        let item := storage_word region held;
+        let _ := store_storage_word region 0 (held - 1);
+        popped item
+      )
+  )
+
+// The items of a vector as a slice of the same region.
+let vector_items :=
+  | (vector : word_vector) : word_slice -> (
+    let word_vector region := vector;
+    word_slice (region, 1, storage_word region 0)
+  )
+
+// Every whole word of region.
+let slice_of :=
+  | (region : bytes) : word_slice -> word_slice (region, 0, (size region) / 4)
+
+let slice_length :=
+  | (slice : word_slice) : u32 -> (
+    let word_slice (_, _, count) := slice;
+    count
+  )
+
+// slice.get: the item at index, or nothing past the end.
+let slice_get :=
+  | (index : u32) (slice : word_slice) : get_result -> (
+    let word_slice (region, start, count) := slice;
+    match index < count with
+      | true  -> found_item (storage_word region (start + index))
+      | false -> index_outside
+  )
+
+// slice.split_at: the first index items and the rest, sharing the region
+// without overlap. An index equal to the length gives the whole slice and
+// an empty suffix; a larger one is refused.
+let split_at :=
+  | (index : u32) (slice : word_slice) : split_result -> (
+    let word_slice (region, start, count) := slice;
+    match count < index with
+      | true  -> split_refused
+      | false -> (
+        let prefix := word_slice (region, start, index);
+        split_into (prefix, word_slice (region, start + index, count - index))
+      )
+  )
