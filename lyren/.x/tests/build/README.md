@@ -45,9 +45,12 @@ with the same tools. A failed control or scenario exits 1.
   trap in plain C0. A helper reads HOME or `/dev/urandom`, reads the
   clock, or forks `curl` or a generator. The adjacent valid case declares
   the same helper, but its root never reaches it.
-* **Self-hosting.** The first driver lists the repository tasks in a
-  clean root. A copy of its tools without the dedicated reader must do
-  the same before two clean self-builds can count.
+* **Self-hosting.** The first driver rebuilds `//bootstrap:compiler` in a
+  clean root with no cache. A copy of its tools rebuilds it again with
+  each dedicated reader tool hidden in turn, then with all of them
+  hidden. The row names the tools the build still needs. Two clean
+  self-builds can count only after the build without the reader
+  succeeds.
 * **First driver.** In two clean roots, one with a space in its path, the
   first driver builds the compiler, its library interface and every
   workspace target that describes a packaged tool. The task plans, the
