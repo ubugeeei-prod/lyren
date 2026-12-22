@@ -1,0 +1,72 @@
+// Run a checked unit: call main with unit, drop its value as the program
+// ends and require that every resource was dropped exactly once. A unit
+// the checker did not accept must never reach this entry.
+let collect_run :=
+  | (b v : bytes) (node : u32) : u32 -> match node with
+    | 0 -> 0
+    | _ -> (
+      let name := first_child b node;
+      let after := next_sibling b name;
+      let value := match (node_kind b after) == tree_signature with
+        | true  -> next_sibling b after
+        | false -> after;
+      let _ := add_run_declaration v name value (node_start b name);
+      collect_run b v (next_sibling b node)
+    )
+
+let find_main :=
+  | (b v : bytes) (i : u32) : u32 -> match i == (run_declaration_count v) with
+    | true  -> 0
+    | false -> match main_name b (run_declaration_name v i) with
+      | true  -> i + 1
+      | false -> find_main b v (i + 1)
+
+// The clause of main when its only input is unit, or zero.
+let unit_clause :=
+  | (b : bytes) (clause : u32) : u32 -> (
+    let input := first_child b (first_child b clause);
+    let empty := match (node_kind b input) == tree_group with
+      | true  -> (first_child b input) == 0
+      | false -> false;
+    match empty with
+      | true  -> match next_sibling b input with
+        | 0 -> clause
+        | _ -> 0
+      | false -> 0
+  )
+
+let entry_clause :=
+  | (b v : bytes) (entry : u32) : u32 -> (
+    let value := run_declaration_value v (entry - 1);
+    match (node_kind b value) == tree_clauses with
+      | true  -> unit_clause b (first_child b value)
+      | false -> 0
+  )
+
+// A resource still live at the end leaked.
+let check_leaks :=
+  | (v : bytes) (resource at : u32) : u32 -> match resource == (load_word v 36) with
+    | true  -> 0
+    | false -> match resource_state v resource with
+      | 1 -> broken v broken_leaked at
+      | _ -> check_leaks v (resource + 1) at
+
+let run_unit :=
+  | (b v : bytes) (root : u32) : u32 -> (
+    let _ := run_reset v;
+    let _ := collect_run b v (first_child b root);
+    let entry := find_main b v 0;
+    let clause := match entry with
+      | 0 -> 0
+      | _ -> entry_clause b v entry;
+    match clause with
+      | 0 -> lacking v lacking_entry 0
+      | _ -> (
+        let body := clause_body b clause;
+        let result := enter_frame b v (entry - 1) 0 body;
+        let _ := store_word v 48 result;
+        let _ := drop_value v result (node_start b body);
+        let _ := check_leaks v 0 (node_start b body);
+        outcome v
+      )
+  )

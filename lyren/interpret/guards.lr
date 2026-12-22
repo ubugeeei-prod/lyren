@@ -1,0 +1,137 @@
+// Matches and their guards, as lyren/.x/spec/06-guards.md executes them.
+// The subject is evaluated once and a hidden binding owns it. An arm's
+// binders start as views, so a failed guard leaves the original owner
+// intact and destroys nothing. Only an arm whose guard holds commits its
+// moves before the body runs.
+
+// The guard slot of a clause, or zero.
+let clause_guard :=
+  | (b : bytes) (clause : u32) : u32 -> (
+    let slot := next_sibling b (first_child b clause);
+    let after := match (node_kind b slot) == tree_result with
+      | true  -> next_sibling b slot
+      | false -> slot;
+    match (node_kind b after) == tree_guard with
+      | true  -> after
+      | false -> 0
+  )
+
+let clause_body :=
+  | (b : bytes) (clause : u32) : u32 -> (
+    let slot := next_sibling b (first_child b clause);
+    let after := match (node_kind b slot) == tree_result with
+      | true  -> next_sibling b slot
+      | false -> slot;
+    match (node_kind b after) == tree_guard with
+      | true  -> next_sibling b after
+      | false -> after
+  )
+
+// Only a match with a guarded arm reports which arm it selected.
+let guarded_match :=
+  | (b : bytes) (clause : u32) : bool -> match clause with
+    | 0 -> false
+    | _ -> match clause_guard b clause with
+      | 0 -> guarded_match b (next_sibling b clause)
+      | _ -> true
+
+let bind_view :=
+  | (b v : bytes) (binder value at : u32) : u32 -> match wildcard b binder with
+    | true  -> 0
+    | false -> bind_value v binder value held_view at
+
+let holds_boolean :=
+  | (v : bytes) (value truth : u32) : bool ->
+    match (value_kind v value) == value_bool with
+      | true  -> (value_first v value) == truth
+      | false -> false
+
+// Test one arm's pattern against the subject. A binder becomes a view of
+// the payload, or of the whole subject for a lone name.
+let bind_arm :=
+  | (b v : bytes) (patterns subject : u32) : bool -> (
+    let first := first_child b patterns;
+    let kind := value_kind v subject;
+    let at := node_start b first;
+    match word_code b first with
+      | 1 -> match kind == value_some with
+        | false -> false
+        | true  -> (
+          let _ := bind_view b v (next_sibling b first) (value_first v subject) at;
+          true
+        )
+      | 2 -> kind == value_none
+      | 3 -> holds_boolean v subject 1
+      | 4 -> holds_boolean v subject 0
+      | _ -> (
+        let _ := bind_view b v first subject at;
+        true
+      )
+  )
+
+// Evaluate the guard once and record its entry. Its loans end with it.
+let guard_holds :=
+  | (b v : bytes) (slot : u32) : bool -> (
+    let _ := observe v event_guard slot 0 (node_start b slot);
+    let value := evaluate b v (first_child b slot) take_consume;
+    holds_boolean v value 1
+  )
+
+// The guard held or there was none. The arm's view becomes the owner, and
+// the hidden owner of the subject gives up what the view holds.
+let commit_arm :=
+  | (v : bytes) (mark hidden : u32) : u32 -> match (run_binding_count v) == mark with
+    | true  -> 0
+    | false -> (
+      let _ := set_held v mark held_owner;
+      set_held v hidden held_moved
+    )
+
+let enter_arm :=
+  | (b v : bytes) (clause mark hidden : u32) (guarded : bool) : u32 -> (
+    let at := node_start b clause;
+    let _ := commit_arm v mark hidden;
+    let _ := match guarded with
+      | true  -> observe v event_arm clause 0 at
+      | false -> 0;
+    let result := evaluate b v (clause_body b clause) take_consume;
+    let _ := release v mark at;
+    result
+  )
+
+// Try the arms in source order. A mismatch skips the guard. A false guard
+// discards the views, never their values, and tries the next arm.
+let try_arms :=
+  | (b v : bytes) (clause subject hidden at : u32) (guarded : bool) : u32 ->
+    match clause with
+      | 0 -> broken v broken_uncovered at
+      | _ -> (
+        let mark := run_binding_count v;
+        let matched := bind_arm b v (first_child b clause) subject;
+        let slot := clause_guard b clause;
+        let passed := match true with
+          | _ when opposite matched -> false
+          | _ when slot == 0 -> true
+          | _ -> guard_holds b v slot;
+        match passed with
+          | true  -> enter_arm b v clause mark hidden guarded
+          | false -> (
+            let _ := store_word v 16 mark;
+            try_arms b v (next_sibling b clause) subject hidden at guarded
+          )
+      )
+
+// The subject is evaluated once. When the match ends, its hidden owner
+// drops whatever no arm took.
+let evaluate_match :=
+  | (b v : bytes) (node : u32) : u32 -> (
+    let at := node_start b node;
+    let subject_node := first_child b node;
+    let first := first_child b (next_sibling b subject_node);
+    let base := run_binding_count v;
+    let subject := evaluate b v subject_node take_consume;
+    let hidden := bind_value v 0 subject held_owner at;
+    let result := try_arms b v first subject hidden at (guarded_match b first);
+    let _ := release v base at;
+    result
+  )

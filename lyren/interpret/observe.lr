@@ -1,0 +1,112 @@
+// Report a completed run in one line, as the evaluator observed it from
+// outside the program:
+//
+//   entries 1 body use drops use value 1
+//
+// entries counts guard evaluations. body names the selected arm of each
+// match with a guard, by the name that gives the arm's body its value.
+// drops names, for each resource destroyed, the declaration whose call
+// destroyed it, or end once main has returned. value is main's result.
+let count_events :=
+  | (v : bytes) (kind i count : u32) : u32 -> match i == (event_count v) with
+    | true  -> count
+    | false -> match (event_kind v i) == kind with
+      | true  -> count_events v kind (i + 1) (count + 1)
+      | false -> count_events v kind (i + 1) count
+
+let last_sibling :=
+  | (b : bytes) (node : u32) : u32 -> match next_sibling b node with
+    | 0 -> node
+    | _ -> last_sibling b (next_sibling b node)
+
+// The body itself, the head of an application or the last element of a
+// sequence.
+let head_name :=
+  | (b : bytes) (node : u32) : u32 -> match node_kind b node with
+    | 1  -> node
+    | 7  -> head_name b (first_child b node)
+    | 8  -> head_name b (first_child b node)
+    | 10 -> head_name b (last_sibling b (first_child b node))
+    | _  -> 0
+
+let event_name :=
+  | (b v : bytes) (index : u32) : u32 -> match event_kind v index with
+    | 2 -> head_name b (clause_body b (event_node v index))
+    | _ -> match event_detail v index with
+      | 0 -> 0
+      | _ -> run_declaration_name v ((event_detail v index) - 1)
+
+let print_source :=
+  | (b : bytes) (i stop : u32) : u32 -> match i < stop with
+    | false -> 0
+    | true  -> (
+      let _ := write (source_byte b i);
+      print_source b (i + 1) stop
+    )
+
+// A drop after main returned prints end, and a body without a name ?.
+let print_name :=
+  | (b : bytes) (kind name : u32) : u32 -> match name with
+    | 0 -> match kind with
+      | 3 -> print_text "end" 0
+      | _ -> print_text "?" 0
+    | _ -> print_source b (node_start b name) (node_end b name)
+
+// The names of the events of a kind, joined by commas, or - for none.
+let print_events :=
+  | (b v : bytes) (kind i written : u32) : u32 -> match i == (event_count v) with
+    | true  -> match written with
+      | 0 -> print_text "-" 0
+      | _ -> 0
+    | false -> match (event_kind v i) == kind with
+      | false -> print_events b v kind (i + 1) written
+      | true  -> (
+        let _ := match written with
+          | 0 -> 0
+          | _ -> write 44;
+        let _ := print_name b kind (event_name b v i);
+        print_events b v kind (i + 1) (written + 1)
+      )
+
+let print_result :=
+  | (v : bytes) (value : u32) : u32 -> match value_kind v value with
+    | 1 -> match value_first v value with
+      | 1 -> print_text "true" 0
+      | _ -> print_text "false" 0
+    | 2 -> print_decimal (value_first v value)
+    | 4 -> print_text "()" 0
+    | _ -> print_text "other" 0
+
+let print_run :=
+  | (b v : bytes) : u32 -> (
+    let _ := print_text "entries " 0;
+    let _ := print_decimal (count_events v event_guard 0 0);
+    let _ := print_text " body " 0;
+    let _ := print_events b v event_arm 0 0;
+    let _ := print_text " drops " 0;
+    let _ := print_events b v event_drop 0 0;
+    let _ := print_text " value " 0;
+    let _ := print_result v (load_word v 48);
+    write 10
+  )
+
+let outcome_word :=
+  | (kind : u32) : bytes -> match kind with
+    | 1 -> "invalid"
+    | 2 -> "unsupported"
+    | _ -> "limit"
+
+// A run that did not complete prints its outcome and source offset, as in
+// invalid 2@318. The detail is the broken obligation, the missing feature
+// or the exceeded limit, counted as in arena.lr.
+let print_outcome :=
+  | (b v : bytes) : u32 -> match outcome v with
+    | 0 -> print_run b v
+    | _ -> (
+      let _ := print_text (outcome_word (outcome v)) 0;
+      let _ := write 32;
+      let _ := print_decimal (outcome_detail v);
+      let _ := write 64;
+      let _ := print_decimal (outcome_offset v);
+      write 10
+    )

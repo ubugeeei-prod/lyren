@@ -1,0 +1,312 @@
+// Evaluate checked trees. A use of a place either lends its value or
+// takes it, and only a value that holds a resource moves. Each call has a
+// frame of bindings: when the frame ends, owners drop what they still hold
+// and views drop nothing.
+let take_consume := 0
+
+let take_loan := 1
+
+let evaluate :=
+  | (b v : bytes) (node how : u32) : u32 -> match run_enter v (node_start b node) with
+    | false -> 0
+    | true  -> run_leave v (evaluate_node b v node how)
+
+let evaluate_node :=
+  | (b v : bytes) (node how : u32) : u32 -> match node_kind b node with
+    | 1  -> evaluate_name b v node how
+    | 2  -> number_value b v node
+    | 3  -> string_value b v node
+    | 7  -> evaluate_apply b v node
+    | 8  -> evaluate_group b v node how
+    | 17 -> evaluate_match b v node
+    | _  -> lacking v lacking_expression (node_start b node)
+
+// A scan of the declarations takes one step per entry.
+let scan_declarations :=
+  | (b v : bytes) (name i : u32) : u32 -> match i == (run_declaration_count v) with
+    | true  -> 0
+    | false -> match same_name b name (run_declaration_name v i) with
+      | true  -> i + 1
+      | false -> scan_declarations b v name (i + 1)
+
+let lookup_declaration :=
+  | (b v : bytes) (name : u32) : u32 -> (
+    let _ := store_word v 24 ((load_word v 24) + (run_declaration_count v));
+    scan_declarations b v name 0
+  )
+
+// Search the frame from the innermost binding. A hidden binding has no
+// name, so no lookup finds it.
+let lookup_binding :=
+  | (b v : bytes) (name i : u32) : u32 -> match i == (load_word v 20) with
+    | true  -> 0
+    | false -> (
+      let other := run_binding_name v (i - 1);
+      let same := match other with
+        | 0 -> false
+        | _ -> same_name b name other;
+      match same with
+        | true  -> i
+        | false -> lookup_binding b v name (i - 1)
+    )
+
+// A consuming use of an owner moves a resource out of it. A view only
+// lends its value, and loans are not values in this evaluator yet.
+let take_binding :=
+  | (v : bytes) (index how at : u32) : u32 -> (
+    let value := run_binding_value v index;
+    let moves := match how == take_consume with
+      | true  -> bears_resource v value
+      | false -> false;
+    match run_binding_state v index with
+      | 3 -> broken v broken_moved at
+      | 2 when moves -> lacking v lacking_loan at
+      | _ when moves -> (
+        let _ := set_held v index held_moved;
+        value
+      )
+      | _ -> value
+  )
+
+let nominal_declaration :=
+  | (b : bytes) (value : u32) : bool -> match (node_kind b value) == tree_apply with
+    | false -> false
+    | true  -> (word_code b (first_child b value)) == word_new
+
+// A top-level value is evaluated at each use in the scope of the unit. It
+// runs no effect, and one that holds a resource is not supported yet.
+let declared_constant :=
+  | (b v : bytes) (value at : u32) : u32 -> (
+    let floor := load_word v 20;
+    let _ := store_word v 20 (run_binding_count v);
+    let result := evaluate b v value take_consume;
+    let _ := store_word v 20 floor;
+    match bears_resource v result with
+      | true  -> lacking v lacking_expression at
+      | false -> result
+  )
+
+let declared_value :=
+  | (b v : bytes) (index at : u32) : u32 -> (
+    let value := run_declaration_value v index;
+    let callable := (node_kind b value) == tree_clauses;
+    match true with
+      | _ when callable -> plain_value v value_function index at
+      | _ when nominal_declaration b value -> plain_value v value_constructor index at
+      | _ -> declared_constant b v value at
+  )
+
+let prelude_run_value :=
+  | (b v : bytes) (node : u32) : u32 -> (
+    let at := node_start b node;
+    match word_code b node with
+      | 1  -> plain_value v value_prelude word_some at
+      | 2  -> plain_value v value_none 0 at
+      | 3  -> plain_value v value_bool 1 at
+      | 4  -> plain_value v value_bool 0 at
+      | 12 -> plain_value v value_prelude word_log at
+      | _  -> lacking v lacking_expression at
+  )
+
+let global_value :=
+  | (b v : bytes) (node : u32) : u32 -> (
+    let declared := lookup_declaration b v node;
+    match declared with
+      | 0 -> prelude_run_value b v node
+      | _ -> declared_value b v (declared - 1) (node_start b node)
+  )
+
+let evaluate_name :=
+  | (b v : bytes) (node how : u32) : u32 -> (
+    let found := lookup_binding b v node (run_binding_count v);
+    match found with
+      | 0 -> global_value b v node
+      | _ -> take_binding v (found - 1) how (node_start b node)
+  )
+
+let evaluate_group :=
+  | (b v : bytes) (node how : u32) : u32 -> (
+    let inner := first_child b node;
+    match true with
+      | _ when inner == 0 -> plain_value v value_unit 0 (node_start b node)
+      | _ when (node_kind b inner) == tree_sequence ->
+        evaluate_sequence b v (first_child b inner) (node_detail b inner)
+      | _ -> evaluate b v inner how
+  )
+
+let discard :=
+  | (b v : bytes) (value element : u32) : u32 -> (
+    let at := node_start b element;
+    let _ := drop_value v value at;
+    plain_value v value_unit 0 at
+  )
+
+// Earlier elements are discarded, which drops what they hold. A trailing
+// semicolon discards the last one too.
+let evaluate_sequence :=
+  | (b v : bytes) (element trailing : u32) : u32 -> (
+    let value := evaluate b v element take_consume;
+    let later := next_sibling b element;
+    match true with
+      | _ when 0 < later -> (
+        let _ := discard b v value element;
+        evaluate_sequence b v later trailing
+      )
+      | _ when trailing == 1 -> discard b v value element
+      | _ -> value
+  )
+
+// An input typed ref t or mut t lends its argument. Any other input takes
+// it.
+let input_mode :=
+  | (b : bytes) (pattern : u32) : u32 -> (
+    let inner := first_child b pattern;
+    let typed := match inner with
+      | 0 -> false
+      | _ -> (node_kind b inner) == tree_ascription;
+    let ty := next_sibling b (first_child b inner);
+    let applied := match typed with
+      | true  -> (node_kind b ty) == tree_apply
+      | false -> false;
+    let word := match applied with
+      | true  -> word_code b (first_child b ty)
+      | false -> 0;
+    match word with
+      | 9  -> take_loan
+      | 10 -> take_loan
+      | _  -> take_consume
+  )
+
+// An argument lent from a place stays with its owner. Any other argument
+// is a temporary that the callee owns, so its frame drops it.
+let argument_state :=
+  | (b v : bytes) (argument mode : u32) : u32 -> (
+    let place := match (node_kind b argument) == tree_name with
+      | true  -> 0 < (lookup_binding b v argument (run_binding_count v))
+      | false -> false;
+    match place with
+      | true  -> match mode with
+        | 1 -> held_view
+        | _ -> held_owner
+      | false -> held_owner
+  )
+
+// Bind each argument as a hidden binding in the caller's scope, so no
+// argument sees an input of the callee. Return whether every input got
+// exactly one argument.
+let pass_arguments :=
+  | (b v : bytes) (pattern argument : u32) : bool -> match true with
+    | _ when pattern == 0 -> argument == 0
+    | _ when argument == 0 -> false
+    | _ -> (
+      let mode := input_mode b pattern;
+      let state := argument_state b v argument mode;
+      let value := evaluate b v argument mode;
+      let _ := bind_value v 0 value state (node_start b argument);
+      pass_arguments b v (next_sibling b pattern) (next_sibling b argument)
+    )
+
+// Name the hidden arguments after the inputs. Unit and a wildcard stay
+// hidden.
+let name_inputs :=
+  | (b v : bytes) (pattern index : u32) : u32 -> match pattern with
+    | 0 -> 0
+    | _ -> (
+      let inner := first_child b pattern;
+      let binder := match inner with
+        | 0 -> 0
+        | _ -> first_child b inner;
+      let _ := match binder with
+        | 0 -> 0
+        | _ when wildcard b binder -> 0
+        | _ -> store_word v (run_binding_row index) binder;
+      name_inputs b v (next_sibling b pattern) (index + 1)
+    )
+
+// Drop what each owner from the top down to base still holds, in reverse
+// order of acquisition, and pop those bindings.
+let release :=
+  | (v : bytes) (base at : u32) : u32 -> match (run_binding_count v) == base with
+    | true  -> 0
+    | false -> (
+      let index := (run_binding_count v) - 1;
+      let _ := match run_binding_state v index with
+        | 1 -> drop_value v (run_binding_value v index) at
+        | _ -> 0;
+      let _ := store_word v 16 index;
+      release v base at
+    )
+
+// Run a body in a frame from base and give its value to the caller.
+let enter_frame :=
+  | (b v : bytes) (index base body : u32) : u32 -> (
+    let floor := load_word v 20;
+    let running := load_word v 40;
+    let _ := store_word v 20 base;
+    let _ := store_word v 40 (index + 1);
+    let result := evaluate b v body take_consume;
+    let _ := release v base (node_start b body);
+    let _ := store_word v 20 floor;
+    let _ := store_word v 40 running;
+    result
+  )
+
+let call_function :=
+  | (b v : bytes) (index argument at : u32) : u32 -> (
+    let clause := first_child b (run_declaration_value v index);
+    let first := first_child b (first_child b clause);
+    let base := run_binding_count v;
+    match pass_arguments b v first argument with
+      | false -> lacking v lacking_call at
+      | true  -> (
+        let _ := name_inputs b v first base;
+        enter_frame b v index base (clause_body b clause)
+      )
+  )
+
+// The prelude's some wraps its argument. log records its string as an
+// event and gives unit.
+let call_prelude :=
+  | (b v : bytes) (word argument at : u32) : u32 -> (
+    let single := match argument with
+      | 0 -> false
+      | _ -> (next_sibling b argument) == 0;
+    let value := match single with
+      | true  -> evaluate b v argument take_consume
+      | false -> 0;
+    match true with
+      | _ when opposite single -> lacking v lacking_call at
+      | _ when word == word_some -> plain_value v value_some value at
+      | _ -> (
+        let _ := observe v event_log value 0 at;
+        plain_value v value_unit 0 at
+      )
+  )
+
+// A nominal value takes its representation and becomes a new resource.
+let construct :=
+  | (b v : bytes) (index argument at : u32) : u32 -> (
+    let single := match argument with
+      | 0 -> false
+      | _ -> (next_sibling b argument) == 0;
+    match single with
+      | false -> lacking v lacking_call at
+      | true  -> (
+        let representation := evaluate b v argument take_consume;
+        let resource := make_resource v at;
+        new_value v value_nominal index representation resource at
+      )
+  )
+
+let evaluate_apply :=
+  | (b v : bytes) (node : u32) : u32 -> (
+    let head := first_child b node;
+    let argument := next_sibling b head;
+    let at := node_start b node;
+    let callee := evaluate b v head take_loan;
+    match value_kind v callee with
+      | 8  -> call_function b v (value_first v callee) argument at
+      | 9  -> call_prelude b v (value_first v callee) argument at
+      | 10 -> construct b v (value_first v callee) argument at
+      | _  -> lacking v lacking_call at
+  )
