@@ -149,9 +149,9 @@ opt-in. Shared-worker measurements set no performance thresholds.
 
 [layout/](layout/) computes native profile 1 sizes, alignments and niches
 of fin, option, pair, box and scalar representations and checks declared
-representation witnesses. Its reader validates foreign bytes of fin and
-option values before they become typed values and plans the drops of the
-active alternative. It is a plain S0 library without a front end yet.
+representation witnesses. Its reader validates foreign bytes of fin,
+boolean, integer, float and option values before they become typed values
+and plans the drops of the active alternative. It is a plain S0 library without a front end yet.
 [Suite 36](../../tests/compiler/layout/) probes it on the layout
 scenarios and against the finite codec model.
 

@@ -43,7 +43,12 @@ wasm32. A pair lends the niche of the field with the most spare codes:
 `fin 2` over `fin 254` in either order, the first of two equal fields,
 the fin before a box, and none from two integers. Dropping some releases
 its box. The same drop reports an uninitialized box word and rejects a
-zero one. None over a box carrier reads only the box word.
+zero one. None over a box carrier reads only the box word. Reading some
+of `option (uint 64)` takes the tag and the payload and never the seven
+padding bytes, so it succeeds with them uninitialized and reports an
+uninitialized payload. `option boolean` reads byte 1 as some true and
+byte 2 as none, and rejects byte 3. A quiet NaN after the tag of
+`option (float 32)` reads as some value.
 
 The adjacent witnesses accept a spare code of `fin 254`, the code left
 after `option (fin 254)`, a spare tag code, zero of a sysv64 reference
