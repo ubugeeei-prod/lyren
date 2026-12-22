@@ -22,7 +22,7 @@ Track implementation and differential replay against the [acceptance cases](../l
 
 [Clause boundaries](../lyren/.x/spec/bars.md) are settled. Track parser,
 formatter and recovery against the [syntax cases](../lyren/.x/tests/bars.jsonl).
-Boolean guard effects remain separate.
+[Guards](../lyren/.x/spec/guards.md) are pure. R146 observes evaluator events.
 
 Scope — Book pp. 25–28, 45, 294, R229–R240
 

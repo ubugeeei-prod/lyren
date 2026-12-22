@@ -100,7 +100,7 @@ rules. Reparse formatted output and compare roles and checked terms.
 
 ## Decidable guards and relation laws
 
-A guard accepts a Boolean or a decidable proposition. For a proposition
+A [pure guard](../lyren/.x/spec/guards.md) accepts a Boolean or a decidable proposition. For a proposition
 `p`, require a unique checked decision procedure for that exact proposition.
 `decide p` produces either `yes h` with `h : p` or `no k` with
 `k : p -> void`. The procedure must be total and pure. Its decision is

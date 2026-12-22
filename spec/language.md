@@ -54,7 +54,7 @@ Application associates left. Function types associate right. `add 7 5` means `(a
 - `(e; f)` evaluates e, discharges the result and evaluates f only on normal completion. The result is f's result. `(e; f;)` appends unit. A discarded result still incurs its effects and destruction obligations.
 - Ordinary application, operands and explicitly supplied fields evaluate once, left to right. Rearranging physical fields never changes the order of effects. A semicolon after a match sequences outside it. Group a multi-step arm as `(log x; use x)`. Group an inner match when another arm could belong to either match.
 - Evaluate a match subject once. Try arms in source order. Test a pattern before its guard. Only a successful guard commits moves and selects its body. A failed extractor proceeds to the next arm. Require an exhaustive set of alternatives after refinement. Guarded clauses alone do not cover an input without a coverage argument. An impossible indexed constructor needs an impossibility justification.
-- Use guarded clauses and matches for conditionals. There is no dedicated `if`/`else` form. The book's initial guard fragment is pure. Whether observable guard effects are allowed, including the tracing fixture R146, remains open [#65](https://github.com/ubugeeei-prod/lyren/issues/65).
+- Use guarded clauses and matches for conditionals. There is no dedicated `if`/`else` form. [Guards](../lyren/.x/spec/guards.md) permit pure computation and shared inspection. Trace guard entry in the evaluator for R146.
 
 ## Products, sums and nominal identity
 
