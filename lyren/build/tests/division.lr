@@ -1,0 +1,143 @@
+// Replay lyren/.x/tests/division.jsonl against lyren/std/division.lr with
+// the packaged driver. Each program is the app of an lr new project,
+// built with --profile release, so the checks run on the host's native
+// backend: Linux x86-64 in CI and arm64 Mach-O on Apple silicon.
+let division_build :=
+  | (root driver : u32) (fixture : bytes) : u32 -> (
+    let library := file (literal "lyren/std/division.lr");
+    let tests := literal "lyren/.x/tests/division/";
+    let program := file (append (tests, literal fixture));
+    let _ := save (under (root, "app/main.lr"), cat (library, lf 0, program));
+    let args := literal "\t--ai\tbuild\t//app:main\t--profile\trelease";
+    let status := capture_in (append (driver, args), 0, root);
+    let _ := ensure ((length (stream 1)) == 0, "Division build wrote stdout.\n");
+    let err := stream 2;
+    match status with
+      | 0 -> under (root, ".work/release/app/main")
+      | _ -> (
+        let _ := log err;
+        fail "Division build failed.\n"
+      )
+  )
+
+// Run a product once and require its exact stdout and exit status. A
+// trap exits with 1 and no diagnostic.
+let division_run :=
+  | (root program input expected : u32) -> (
+    let path := under (root, "stdin");
+    let _ := save (path, input);
+    let status := capture_in (program, path, root);
+    let _ := ensure ((length (stream 2)) == 0, "Division program wrote stderr.\n");
+    let output := stream 1;
+    match same (output, expected) with
+      | true  -> ensure (status == 0, "Division program failed.\n")
+      | false -> (
+        let _ := log (cat (input, literal " printed ", output));
+        fail "\nUnexpected division output.\n"
+      )
+  )
+
+// One run per format checks every pair of words against the oracle in
+// exhaustive.lr and each zero divisor separately. It traps on the first
+// disagreement, so the summary line is the observation.
+let exhaustive_format :=
+  | (root program : u32) (letter name : bytes) (width : u32) -> (
+    let count := pairs_count width 1;
+    let input := append (literal letter, digits width);
+    let format := cat (literal name, digits width, literal ": ");
+    let pairs := append (digits ((count * count) - count), literal " pairs and ");
+    let zeros := append (digits count, literal " zero divisors\n");
+    division_run root program input (cat (format, pairs, zeros))
+  )
+
+let pairs_count :=
+  | (width count : u32) : u32 -> match width with
+    | 0 -> count
+    | _ -> pairs_count (width - 1) (count * 2)
+
+// Widths 1 through 8 of both signs. Returns the number of formats.
+let exhaustive_widths :=
+  | (root program width : u32) : u32 -> match width with
+    | 9 -> 0
+    | _ -> (
+      let _ := exhaustive_format root program "i" "int " width;
+      let _ := exhaustive_format root program "u" "uint " width;
+      2 + (exhaustive_widths root program (width + 1))
+    )
+
+// The offset just after "key": in a row, or the row's end when absent.
+let value_start :=
+  | (b key : bytes) (i end : u32) : u32 -> match true with
+    | _ when end < (i + (size key))                -> end
+    | _ when equal_chunk (b, i, key, 0, size key) -> i + (size key)
+    | _                                            -> value_start b key (i + 1) end
+
+// A value ends at the first of the given bytes. No value in these rows
+// nests or escapes a quote, and none spans a line.
+let value_end :=
+  | (b : bytes) (i stop other : u32) : u32 -> (
+    let x := get (b, i);
+    match true with
+      | _ when x == stop  -> i
+      | _ when x == other -> i
+      | _ when x == 10    -> fail "Unterminated division row.\n"
+      | _ when x == 0     -> fail "Unterminated division row.\n"
+      | _                 -> value_end b (i + 1) stop other
+  )
+
+// The text of one field. A string loses its quotes, an array keeps its
+// brackets and a number ends before a comma or brace.
+let row_value :=
+  | (rows : u32) (b key : bytes) (start end : u32) : u32 -> (
+    let i := value_start b key start end;
+    let _ := ensure (i < end, "Division row lacks a field.\n");
+    match get (b, i) with
+      | 34 -> slice (rows, i + 1, value_end b (i + 1) 34 34)
+      | 91 -> slice (rows, i, (value_end b i 93 93) + 1)
+      | _  -> slice (rows, i, value_end b i 44 125)
+  )
+
+// A row with an x field gives a type, decimal operands and the array
+// [div, mod, quot, rem]. The program reads the type and operands and
+// must print that array.
+let pair_row :=
+  | (root program rows : u32) (b : bytes) (start end : u32) -> (
+    let kind := row_value rows b "\"type\": " start end;
+    let x := row_value rows b "\"x\": " start end;
+    let y := row_value rows b "\"y\": " start end;
+    let input := cat (kind, literal " ", cat (x, literal " ", y));
+    division_run root program input (row_value rows b "\"expect\": " start end)
+  )
+
+// Returns the number of pair rows replayed.
+let pair_rows :=
+  | (root program rows : u32) (b : bytes) (start replayed : u32) : u32 ->
+    match start < (length rows) with
+      | false -> replayed
+      | true  -> (
+        let end := line_end (b, start);
+        let count := match (value_start b "\"x\": " start end) < end with
+          | true  -> (
+            let _ := pair_row root program rows b start end;
+            replayed + 1
+          )
+          | false -> replayed;
+        pair_rows root program rows b (end + 1) count
+      )
+
+let main :=
+  | (_ : u32) -> (
+    let _ := initialize_driver 0;
+    let driver := under (arg 1, "lr");
+    let create := append (driver, literal "\t--ai\tnew\tdivision");
+    let _ := must_run (create, 0, arg 2);
+    let root := under (arg 2, "division");
+    let exhaustive := division_build root driver "exhaustive.lr";
+    let formats := exhaustive_widths root exhaustive 1;
+    let program := division_build root driver "pairs.lr";
+    let rows := file (literal "lyren/.x/tests/division.jsonl");
+    let replayed := pair_rows root program rows (buffer rows) 0 0;
+    let _ := ensure (0 < replayed, "No division pair rows.\n");
+    let summary := cat (literal "Division: ", digits formats, literal " formats and ");
+    out (cat (summary, digits replayed, literal " pair rows passed.\n"))
+  )
