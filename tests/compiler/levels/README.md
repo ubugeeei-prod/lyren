@@ -59,6 +59,11 @@ beyond finding the program's file.
 | [implicit_unsolved](cases/implicit_unsolved.lr) | identity | No argument type fixes u, and no level is chosen for it. |
 | [implicit_positional](cases/implicit_positional.lr) | identity | A positional argument fills only explicit inputs, so `1` is `x`. |
 | [implicit_later](cases/implicit_later.lr) | identity | Once `1` fixes a as u32, a later input of type a expects u32. |
+| [named_level](cases/named_level.lr) | identity | `{u := 2}` names the level that no argument type fixes. |
+| [named_instances](cases/named_instances.lr) | identity | `id {u := 1} {a := type 0} nat` states the instance of `id nat`. |
+| [named_universe](cases/named_universe.lr) | identity | With u as 1, the named `type 1` does not inhabit `type 1`. |
+| [named_order](cases/named_order.lr) | identity | A named argument fills the next implicit input, here u, not a. |
+| [named_explicit](cases/named_explicit.lr) | identity | A named argument cannot fill an explicit input. |
 | [level_argument](cases/level_argument.lr) | storage | A level cannot fill a runtime input. |
 | [max_value](cases/max_value.lr) | storage | A maximum cannot be a runtime value. |
 | [late_schema](cases/late_schema.lr) | internal | A level binder after an ordinary input is rejected. |

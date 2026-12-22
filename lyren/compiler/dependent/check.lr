@@ -96,14 +96,14 @@ let arity :=
 // inferred zero stands only if neither arm uses that input.
 let shared_zero :=
   | (b : bytes) (left right : u32) : u32 -> (
-    let both := match zero_inferred (b, left) with
-      | true  -> zero_inferred (b, right)
+    let both := match zero_inferred b left with
+      | true  -> zero_inferred b right
       | false -> false;
     match both with
       | true  -> 0
       | false -> (
-        let _ := mark_braces (b, left, braces (b, left));
-        mark_braces (b, right, braces (b, right))
+        let _ := mark_braces b left (braces b left);
+        mark_braces b right (braces b right)
       )
   )
 
@@ -114,7 +114,7 @@ let split_input :=
   | (b : bytes) (x y renaming arm n : u32) : u32 -> (
     let left := second b x;
     let right := opened b renaming (second b y);
-    let implicit := (braces (b, first b x)) + (braces (b, first b y));
+    let implicit := (braces b (first b x)) + (braces b (first b y));
     match true with
       | _ when failed b -> 0
       | _ when distinct_heads (b, left, right) -> match implicit with
@@ -329,7 +329,7 @@ let implicit_inputs :=
 
 // An input with an inferred zero takes its argument like an @ 0 input.
 let multiplier :=
-  | (b : bytes) (key : u32) : u32 -> match zero_inferred (b, key) with
+  | (b : bytes) (key : u32) : u32 -> match zero_inferred b key with
     | true  -> 0
     | false -> scaled (b, second b key)
 
@@ -354,18 +354,32 @@ let implicit_call :=
       )
   )
 
-// Positional arguments fill explicit inputs only.
+// Positional arguments fill explicit inputs only. A named argument
+// {x := v} fills the next input if it is implicit and named x. Its label
+// records the domain of that input as its fact.
 let argument :=
   | (b : bytes, env : u32, fn : u32, arg : u32) : u32 -> (
     let ty := second b fn;
     let key := first b ty;
+    let fills := match get (b, arg) with
+      | 20 -> match braces b key with
+        | 1 -> same_name (b, third b key, first b arg)
+        | _ -> false
+      | _  -> (braces b key) == 0;
+
+    let value := match get (b, arg) with
+      | 20 -> (
+        let fact := remember b (first b arg) (second b ty);
+        second b arg
+      )
+      | _  -> arg;
     match get (b, ty) with
-      | 17 when (braces (b, key)) == 0 -> rank_of b env arg
-      | 11 when (braces (b, key)) == 0 -> (
+      | 17 when fills -> rank_of b env value
+      | 11 when fills -> (
         let outer := push_multiplier (b, multiplier b key);
-        let value := checked (b, env, arg, second b ty, 37);
+        let filled := checked (b, env, value, second b ty, 37);
         let _ := pop_multiplier (b, outer);
-        value
+        filled
       )
       | _  -> reject (b, 36, at_pos b arg)
   )
@@ -404,6 +418,7 @@ let call :=
           let right := applied b env (second b arms) value;
           alternatives (b, left, right, (third b ty) - 1)
         )
+      | _ when (get (b, arg)) == 20 -> applied b env fn (argument (b, env, fn, arg))
       | _ when implicit_input b ty -> implicit_call b env fn arg
       | _  -> applied b env fn (argument (b, env, fn, arg))
   )
@@ -462,7 +477,7 @@ let telescope :=
 
     let key := node (b, 1, 0, 0, usage, id);
 
-    let implicit := mark_braces (b, key, braces (b, term));
+    let implicit := mark_braces b key (braces b term);
 
     let fact := remember b id domain;
 
@@ -497,7 +512,7 @@ let telescope :=
       | _ when kind == 11 -> 0
       | _ when schema -> 0
       | _ when (usage + (third b local)) == 0 ->
-        mark_braces (b, key, (braces (b, key)) + 2)
+        mark_braces b key ((braces b key) + 2)
       | _ -> 0;
 
     let value := node (b, kind, 0, key, domain, first b body);
