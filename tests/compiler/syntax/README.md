@@ -23,6 +23,7 @@ in their documented order, then [checks.lr](checks.lr).
 | Contents | [text.lr](../../../lyren/syntax/text.lr), [contents.lr](contents.lr), without the layout or the observation | None |
 | Bits | [rewrite.lr](rewrite.lr), [rows.lr](rows.lr), [numerals.lr](../../../lyren/syntax/numerals.lr), [bits.lr](bits.lr), without the layout or the observation | [bits.jsonl](../../../lyren/.x/tests/bits.jsonl) |
 | Agreement | [numerals.lr](../../../lyren/syntax/numerals.lr), [agree.lr](agree.lr), without the layout or the observation | None |
+| Decimals | [numerals.lr](../../../lyren/syntax/numerals.lr), [decimals.lr](decimals.lr), without the layout or the observation | None |
 | Lexical | [trees.lr](trees.lr), [format.lr](format.lr), [lexical.lr](lexical.lr) | None |
 | Brackets | [trees.lr](trees.lr), [format.lr](format.lr), [brackets.lr](brackets.lr) | None |
 | Holes | [trees.lr](trees.lr), [format.lr](format.lr), [holes.lr](holes.lr) | None |
@@ -449,6 +450,26 @@ an underscore and a space, so every exponent stays within the bound of
 starts with a digit, such as `1e`, `0x1` or `1_0`, none. A lexer that kept
 a bare `e` in its number failed on `0e`. The runner checks
 `agree: 2000 drawn sources, 308 number tokens with bits, 217 suffixed numerals without`.
+
+[decimals.lr](decimals.lr) reads numerals into the fixed decimal form
+`decimal p s` through `numeral_decimal`. Its 25 cases begin with
+`numeric_decimal` of [numeric.jsonl](../../../lyren/.x/tests/numeric.jsonl):
+9.995 at `decimal 3 2` rounds to the even 1000 and overflows, so nothing
+is written. Around it, 9.985 and 9.975 both round to the even 998, 9.994
+to 999 and 9.99 is exact; -9.995 overflows and -9.99 gives -999.
+`0.005`, `-0.004` and `-0` give `0` without a minus, `0.015` rounds to 2,
+`1000` overflows at three digits although it is exact, and exponents
+scale both ways. 38 nines and `0.1` at `decimal 38 38` fill the widest
+form, `1e38` overflows it, and `1e-380` rounds to 0. p 0, p 39, s above
+p, `1.2.3` and a bare `1e` give no coefficient, and `2.5` after them
+rounds to 2. Then a ZX81 generator draws 1,000 numerals of up to six
+digits with up to three after the point, a sign, p up to 6 and s up to
+p, and an oracle of u32 arithmetic, apart from numerals.lr, rounds each
+to even and calls it overflowed at 10^p. Copies of numerals.lr that
+truncated, admitted 10^p itself, wrote `-0` or sized the division by n
+alone, which read `1e-380` as 2, failed `numeric_decimal` twice,
+`unsigned_zero` and `tiny`. The runner checks
+`decimals: 25 cases, 1000 drawn, 421 past their precision`.
 
 [lexical.lr](lexical.lr) lays out those lexical forms in a process of its
 own. `let s := "${"a"}" // kept` must lay out to itself: a lexer that
