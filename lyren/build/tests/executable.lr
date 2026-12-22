@@ -169,6 +169,38 @@ let profile_model :=
       )
   )
 
+// Run the release product once per stdin index. A trap exits with 1 and
+// no diagnostic. A fault would report 255 through capture_in instead.
+let bounded_read :=
+  | (root program : u32) (index : bytes) (code : u32) (expected : bytes) -> (
+    let input := under (root, "index");
+    let _ := save (input, literal index);
+    let status := capture_in (program, input, root);
+    let _ := ensure ((length (stream 2)) == 0, "Bounds probe wrote stderr.\n");
+    let output := stream 1;
+    match is (output, expected) with
+      | true  -> ensure (status == code, "Unexpected bounds probe status.\n")
+      | false -> (
+        let _ := log output;
+        fail " was written by the bounds probe.\n"
+      )
+  )
+
+// execution_release: the release product keeps the bounds check. Index 2
+// lands on the sentinel and EOF reads index 4294967295. Each must trap
+// after the first write and before the read.
+let release_bounds :=
+  | (root driver : u32) -> (
+    let fixture := literal "lyren/.x/tests/execution/release.lr";
+    let _ := save (under (root, "app/main.lr"), file fixture);
+    let args := literal "\t--ai\tbuild\t//app:main\t--profile\trelease";
+    let _ := build_image (append (driver, args), root);
+    let program := under (root, ".work/release/app/main");
+    let _ := bounded_read root program "\x01" 0 "AB";
+    let _ := bounded_read root program "\x02" 1 "A";
+    bounded_read root program "" 1 "A"
+  )
+
 let main :=
   | (_ : u32) -> (
     let _ := initialize_driver 0;
@@ -190,5 +222,6 @@ let main :=
     let _ := equivalent_images root driver "wasm1" ".work/wasm1/app/main.wasm";
     let _ := equivalent_images root driver "b0" ".work/b0/app/main.b0";
     let _ := failed_builds root driver;
+    let _ := release_bounds root driver;
     out (literal "Checked executable builds passed.\n")
   )
