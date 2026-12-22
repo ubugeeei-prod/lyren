@@ -8,10 +8,11 @@ in their documented order, then [checks.lr](checks.lr).
 
 | Program | Additional sources | Standard input |
 | --- | --- | --- |
-| Replay | [rewrite.lr](rewrite.lr), [rename.lr](rename.lr), [rows.lr](rows.lr), [bars.lr](bars.lr), without the layout | [bars.jsonl](../../../lyren/.x/tests/bars.jsonl) |
-| Layouts | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [layouts.lr](layouts.lr) | [bars.jsonl](../../../lyren/.x/tests/bars.jsonl) |
+| Replay | [rewrite.lr](rewrite.lr), [breaks.lr](breaks.lr), [rename.lr](rename.lr), [rows.lr](rows.lr), [bars.lr](bars.lr), without the layout | [bars.jsonl](../../../lyren/.x/tests/bars.jsonl) |
+| Layouts | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [breaks.lr](breaks.lr), [layouts.lr](layouts.lr) | [bars.jsonl](../../../lyren/.x/tests/bars.jsonl) |
 | Equality | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [elaboration.lr](elaboration.lr) | [cases.jsonl](../../elaboration/cases.jsonl) |
-| Handlers | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [handlers.lr](handlers.lr) | [handlers.jsonl](../../../lyren/.x/tests/placement/handlers.jsonl) |
+| Handlers | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [breaks.lr](breaks.lr), [steady.lr](steady.lr), [handlers.lr](handlers.lr) | [handlers.jsonl](../../../lyren/.x/tests/placement/handlers.jsonl) |
+| Scopes | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [breaks.lr](breaks.lr), [steady.lr](steady.lr), [scopes.lr](scopes.lr) | None |
 | Limits | [limits.lr](limits.lr) | One byte per run, `n`, `s` or `t` |
 | Sources | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [sources.lr](sources.lr) | The [dependent fixtures](../../dependent/), each followed by NUL |
 | Tokens | [tokens.lr](tokens.lr), without the layout | None |
@@ -72,9 +73,16 @@ The replay compares trees, so it leaves out the layout and
 renaming that the other rewrites in [rewrite.lr](rewrite.lr) do not
 need: 69,766 bytes. format.lr needs nothing from rewrite.lr, so lexical
 and brackets, which rewrite no source, take 72,077 and 75,585, and the
-tokens program, without the layout, 65,424. The layouts, equality,
-handlers, sources and corpora programs take between 76,677 and 80,142.
-Measure the trimmed unit of each program before the library grows.
+tokens program, without the layout, 65,424.
+
+The library kept growing, and by 8762ccca the handlers program took
+81,996 bytes and equality 81,907. The rewrites that move line breaks
+now live in [breaks.lr](breaks.lr), which only the replay, the layouts
+and the handler programs take, and the twelve handler neighbors run in a
+process of their own. At that revision handlers takes 78,978, scopes
+75,715, equality 79,106, sources 78,822, corpora 75,730 and layouts
+79,581. Measure the trimmed unit of each program before the library
+grows.
 
 ## Equality
 
@@ -107,7 +115,7 @@ which must recover with `(missing body@14)`. The other nine rows must
 parse completely, including `not_handler` and `escape_handler`, which a
 checker rejects for their types. Each complete row must keep its tree
 when every space or token boundary becomes a line break and must lay out
-at a fixed point. For example, `existing` reads
+at a fixed point, which [steady.lr](steady.lr) checks. For example, `existing` reads
 `(let x := with (alloc s) (leaf 42); with (alloc r) (x))` as a binding
 that names a scope, then a second scope:
 
@@ -116,13 +124,16 @@ that names a scope, then a second scope:
   (scope (group (app alloc r)) (group x))))
 ```
 
-Twelve neighbors follow: the chapter's `let x := with f a;` and
+The runner checks the summary line, `handlers: 10 rows, 1 recovered`.
+
+[scopes.lr](scopes.lr) reads twelve neighbors of the rows with the same
+check, in a process of its own: the chapter's `let x := with f a;` and
 `let x := with escape;` callbacks, `with f (a);`, which the grouped
 argument turns into a scope, a selected handler, a scope as an operand,
 a match subject and a clause body, then six broken scopes. Those keep a
 missing handler or body, or an error for an atom after the body, and a
-postfix `f with h (x)` still expects clauses. The runner checks the
-summary line, `handlers: 10 rows, 1 recovered, 12 neighbors`.
+postfix `f with h (x)` still expects clauses. The runner checks
+`scopes: 12 handler neighbors`.
 
 ## Sources
 
