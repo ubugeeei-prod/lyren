@@ -1,10 +1,12 @@
 // Rewrite the spaces of a source outside its literals and comments with
 // tests/compiler/syntax/rewrite.lr. Standard input holds a mode byte and
 // a source of at most 24 KiB. A longer source traps instead of being cut.
-// Each space becomes a line break for n, CRLF for r and a tab for t. Any
-// other mode, such as c, gives a line comment on a line of its own. Build
-// it after the syntax library and rewrite.lr. respaced reserves 14 bytes
-// for each source byte, which the arena holds for 24 KiB.
+// Each space becomes a line break for n, CRLF for r and a tab for t. For
+// b only a single space between two tokens, neither of them a comment,
+// becomes a line break. Any other mode, such as c, gives a line comment
+// on a line of its own. Build it after the syntax library and rewrite.lr.
+// respaced reserves 14 bytes for each source byte, which the arena holds
+// for 24 KiB.
 let respace_read :=
   | (buffer : bytes) (i : u32) : u32 -> (
     let c := read 0;
@@ -31,10 +33,47 @@ let respace_with :=
   | (116 : u32) : bytes -> "\t"
   | (_ : u32)   : bytes -> "\n// | x -> y\n"
 
+// A space in code with a token byte on each side. A slash after it may
+// start a comment.
+let respace_between :=
+  | (source : bytes) (i : u32) : bool -> match true with
+    | _ when i == 0 -> false
+    | _ when (i + 1) == (size source) -> false
+    | _ when lex_space (get (source, i - 1)) -> false
+    | _ when lex_space (get (source, i + 1)) -> false
+    | _ when (get (source, i + 1)) == 47 -> false
+    | _ -> true
+
+// Copy source into target, a line break for each space between tokens.
+let respace_breaks :=
+  | (source target : bytes) (i state : u32) : u32 -> match i < (size source) with
+    | false -> 0
+    | true  -> (
+      let c := get (source, i);
+      let broken := match state with
+        | 0 when c == 32 -> respace_between source i
+        | _ -> false;
+      let byte := match broken with
+        | true  -> 10
+        | false -> c;
+      let _ := put (target, i, byte);
+      respace_breaks source target (i + 1) (rewrite_state source i state)
+    )
+
+let respace_broken :=
+  | (source : bytes) : bytes -> (
+    let target := alloc (size source);
+    let _ := respace_breaks source target 0 0;
+    target
+  )
+
 let main :=
   | (_ : u32) -> (
     let mode := read 0;
     let buffer := alloc 24576;
     let source := rewrite_exact buffer (respace_read buffer 0);
-    respace_write (respaced source (respace_with mode)) 0
+    let variant := match mode with
+      | 98 -> respace_broken source
+      | _  -> respaced source (respace_with mode);
+    respace_write variant 0
   )
