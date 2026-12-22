@@ -9,9 +9,11 @@ let companion_file :=
 let scratch :=
   | (dir leaf : bytes) -> append_bytes (dir, leaf)
 
-// Both generators start with the editor's byte helpers and advice table.
+// Every generator starts with the editor's byte helpers and advice table.
+// extension.js comes from two units, the helpers and tree first and the
+// session second, so that each stays within C0's instruction limit.
 let generator_units :=
-  | (dir buffer : bytes) : (bytes, bytes) -> (
+  | (dir buffer : bytes) : (bytes, bytes, bytes) -> (
     let common := "lyren/lsp/common.lr";
     let files_head := scratch dir "companion-files-head.lr";
     let identity := companion_file "identity.lr";
@@ -22,12 +24,13 @@ let generator_units :=
     let host_head := scratch dir "companion-host-head.lr";
     let limits := companion_file "limits.lr";
     let _ := join (buffer, host_head, common, limits, companion_file "host.lr");
-    let host_body := scratch dir "companion-host-body.lr";
-    let tree := companion_file "tree.lr";
-    let _ := join (buffer, host_body, host_head, tree, companion_file "session.lr");
     let host := scratch dir "companion-host.lr";
-    let _ := join (buffer, host, host_body, "", companion_file "host_main.lr");
-    (files, host)
+    let tree := companion_file "tree.lr";
+    let _ := join (buffer, host, host_head, tree, companion_file "host_main.lr");
+    let session := scratch dir "companion-session.lr";
+    let entry := companion_file "session_main.lr";
+    let _ := join (buffer, session, common, companion_file "session.lr", entry);
+    (files, host, session)
   )
 
 // Run a generator on a request twice. The budget is the largest file
@@ -65,17 +68,19 @@ let forbid_text :=
         fail pattern
       )
 
-// The manifest contributes one view and nothing the base extension owns.
+// The manifest contributes one view and its own Copy Goal command, and
+// nothing the base extension owns.
 let manifest_checks :=
   | (text : bytes) : u32 -> (
     let file := "package.json";
     let _ := require_text file text "\"main\": \"./extension.js\"";
     let _ := require_text file text "\"untrustedWorkspaces\": {\"supported\": true}";
     let _ := require_text file text "\"id\": \"lyrenGoals.view\"";
+    let _ := require_text file text "\"command\": \"lyrenGoals.copy\"";
     let _ := forbid_text file text "\"configuration\"";
     let _ := forbid_text file text "\"languages\"";
     let _ := forbid_text file text "\"grammars\"";
-    forbid_text file text "\"commands\""
+    forbid_text file text "\"command\": \"lyren."
   )
 
 // Scripts move bytes and text only: no webview, process, file system,
@@ -105,7 +110,20 @@ let host_checks :=
     let _ := require_text file text "resourceLimits: {maxOldGenerationSizeMb: 64}";
     let _ := require_text file text "'env.read:function,env.write:function'";
     let _ := require_text file text "38: [\"Declared result mismatch.\", ";
-    require_text file text "if (this.ticket === ticket) this.show(ticket, reply)"
+    let shown := "if (this.ticket === ticket) this.show(ticket, reply)";
+    let _ := require_text file text shown;
+    reveal_checks text
+  )
+
+// A reveal checks its argument and the editor's text before moving the
+// cursor, since any extension can run the command.
+let reveal_checks :=
+  | (text : bytes) : u32 -> (
+    let file := "extension.js";
+    let _ := require_text file text "commands.registerCommand(REVEAL, ";
+    let _ := require_text file text "if (!Number.isInteger(at) || at < 0) return\n";
+    let _ := require_text file text "document.version === answer.version\n";
+    require_text file text "item.command = {command: REVEAL, title, arguments: [at]}"
   )
 
 let worker_checks :=
@@ -117,14 +135,26 @@ let worker_checks :=
   )
 
 // Any other request than p or w traps before writing a byte.
+// extension.js is both parts in order and must fit 16 KiB as a whole.
+let host_script :=
+  | (dir host session : bytes) : bytes -> (
+    let helpers := generated dir host "" "extension-helpers.js" 16384;
+    let rest := generated dir session "" "extension-session.js" 16384;
+    let script := append_bytes (helpers, rest);
+    let _ := require ((size script) < 16385, "extension.js exceeds 16 KiB");
+    let _ := save (scratch dir "extension.js", script);
+    script
+  )
+
 let companion_scripts :=
   | (dir buffer : bytes) : u32 -> (
-    let (files_unit, host_unit) := generator_units dir buffer;
+    let (files_unit, host_unit, session_unit) := generator_units dir buffer;
     let files := compile (dir, files_unit, "companion-files");
     let host := compile (dir, host_unit, "companion-host");
+    let session := compile (dir, session_unit, "companion-session");
     let _ := manifest_checks (generated dir files "p" "package.json" 2048);
     let _ := worker_checks (generated dir files "w" "worker.js" 2048);
-    let _ := host_checks (generated dir host "" "extension.js" 16384);
+    let _ := host_checks (host_script dir host session);
     let unknown := scratch dir "companion-unknown.request";
     let _ := save (unknown, "x");
     let refused := scratch dir "companion-unknown";
