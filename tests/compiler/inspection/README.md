@@ -6,11 +6,11 @@ through the [inspection tools](../../../lyren/compiler/inspect/).
 probe with the suite's C0, which also compiles the fixtures. Each case
 runs a tool on a prepared input, checks the exit status, an empty stderr
 and the answer's shape, and adds the case's name, standard output and
-status to a listing. Six groups of cases each run in a process forked
+status to a listing. Seven groups of cases each run in a process forked
 from the small starting arena: the checksum, the C0 builds
 ([replay.lr](replay.lr)), the inlining pass ([inline.lr](inline.lr)), C0
-inlined by the pass, the bounded trace ([trace.lr](trace.lr)) and the
-size view ([size.lr](size.lr)).
+inlined by the pass, the bounded trace ([trace.lr](trace.lr)), the size
+view ([size.lr](size.lr)) and the entry trace ([profile.lr](profile.lr)).
 
 | Fixture | Program |
 | --- | --- |
@@ -57,14 +57,20 @@ The cases cover these observations.
   shared bytes from the sidecar's own runtime and body rows. `left` alone
   shares nothing. After the inlining pass only the runtime is shared.
 - **Identity.** The scale sidecar with the edited image and with the kept
-  image, which is longer, is refused with `rejected identity`.
+  image, which is longer, is refused with `rejected identity`. So is the
+  image with entry traces, which has a sidecar of its own: `double`'s
+  body there starts where it did and is two records longer.
+- **Entry traces.** The instrumented scale and clamp programs write their
+  own bytes unchanged. Their trace bytes count `main` once and the callee
+  twice, and clamp's branches still land inside it.
 - **Refusals.** A name that is not declared, a malformed query, six
   edits of the scale sidecar, a missing end line, a partial or missing
   image and one byte past the largest image each give one line and exit 1.
   The pass refuses an unknown request, a foreign image, its own output and
   an invalid opcode whose sidecar identity was made to match. The size
   view refuses a padded, repeated or seventeenth root, a root that is no
-  declared name and a foreign image.
+  declared name and a foreign image. The profiling pass refuses an
+  unknown request, a foreign image and a sidecar of an inlined image.
 - **Names.** A 255-byte function name goes through `origins` and back out
   of the lookup. `origins` refuses a 256-byte name, which no reader would
   take, before it writes a sidecar byte.

@@ -1,0 +1,137 @@
+// Suite 42's cases for the entry trace in lyren/compiler/inspect.
+
+// The instrumented image and its sidecar for a build.
+let traced :=
+  | (dir profile leaf image sidecar : bytes) : (bytes, bytes) -> (
+    let image_path := scratch dir (append_bytes (leaf, ".traced.b0"));
+    let sidecar_path := scratch dir (append_bytes (leaf, ".traced.sidecar"));
+    let for_image := inline_input dir "i" sidecar image;
+    let _ := run (dir, profile, for_image, image_path, false, 0);
+    let for_sidecar := inline_input dir "s" sidecar image;
+    let _ := run (dir, profile, for_sidecar, sidecar_path, false, 0);
+    (load image_path 16384, load sidecar_path 4096)
+  )
+
+// Split a run's output: bytes below 128 are the program's own, each byte
+// from 128 up counts one entry of function byte - 128.
+let split_trace :=
+  | (output own counts : bytes) (i n : u32) : u32 -> match i == (size output) with
+    | true  -> n
+    | false -> (
+      let x := get (output, i);
+      match x < 128 with
+        | true  -> (
+          let _ := put (own, n, x);
+          split_trace output own counts (i + 1) (n + 1)
+        )
+        | false -> (
+          let at := x - 128;
+          let _ := put (counts, at, (get (counts, at)) + 1);
+          split_trace output own counts (i + 1) n
+        )
+    )
+
+// trace BYTE COUNT for every byte value the run wrote.
+let say_counts :=
+  | (fd : u32) (counts : bytes) (k : u32) : u32 -> match k == 128 with
+    | true  -> 0
+    | false -> (
+      let count := get (counts, k);
+      let _ := match count with
+        | 0 -> 0
+        | _ -> (
+          let value := append_bytes ("trace ", digits (128 + k));
+          write_text fd (append_bytes (value, line_of " " count))
+        );
+      say_counts fd counts (k + 1)
+    )
+
+// Run an instrumented program. Its own bytes must be what the C0 build
+// prints. The listing keeps them and the trace's counts per byte.
+let traced_run :=
+  | (place : bench) (leaf expected : bytes) : bytes -> (
+    let bench (dir, _, fd) := place;
+    let image := scratch dir (append_bytes (leaf, ".traced.b0"));
+    let program := scratch dir "traced";
+    let _ := build (dir, append_bytes (dir, "lower3"), image, program);
+    let input := scratch dir "empty";
+    let _ := save (input, alloc 0);
+    let output := scratch dir "traced.out";
+    let _ := run (dir, program, input, output, false, 0);
+    let raw := load output 1024;
+    let own := alloc (size raw);
+    let counts := alloc 128;
+    let kept := span own 0 (split_trace raw own counts 0 0);
+    let _ := expect_answer kept expected;
+    let heading := append_bytes ("case run ", leaf);
+    let _ := write_text fd (append_bytes (heading, ".traced\n"));
+    let _ := write_text fd kept;
+    let _ := say_counts fd counts 0;
+    let _ := write_text fd "exit 0\n";
+    counts
+  )
+
+// inspection_identity: the trace changes the code, so the instrumented
+// image is another artifact. The C0 build's sidecar refuses it and its own
+// sidecar names it. In scale.lr, function 0 is double and 1 is main.
+let identity_case :=
+  | (place : bench) (origins profile : bytes) : u32 -> (
+    let source := load (fixture "scale.lr") 8192;
+    let bench (dir, _, _) := place;
+    let (image, sidecar) := compiled dir origins "scale.lr";
+    let (traced_image, traced_sidecar) := traced dir profile "scale.lr" image sidecar;
+    let double_at := declared_at source "double";
+    let foreign := lookup_input dir double_at sidecar traced_image;
+    let _ := refused_case place "inspection_identity" foreign "rejected identity";
+    let name := "traced double";
+    let own := lookup_case place name traced_sidecar traced_image double_at 0;
+    let (start, stop) := body_of sidecar "double" double_at;
+    let extent := append_bytes (digits start, line_of " " (stop + 2));
+    let grown := append_bytes ("\nbody ", extent);
+    let _ := require (contains own grown, "inspection: trace range");
+    let counts := traced_run place "scale.lr" "@\n";
+    let _ := require ((get (counts, 0)) == 2, "inspection: double entries");
+    require ((get (counts, 1)) == 1, "inspection: main entries")
+  )
+
+// clamp's branches keep their targets after the entries move. The trace
+// counts clamp twice and main once.
+let traced_clamp :=
+  | (place : bench) (origins profile : bytes) : u32 -> (
+    let bench (dir, _, _) := place;
+    let (image, sidecar) := compiled dir origins "clamp.lr";
+    let _ := traced dir profile "clamp.lr" image sidecar;
+    let counts := traced_run place "clamp.lr" "94\n";
+    let _ := require ((get (counts, 0)) == 2, "inspection: clamp entries");
+    require ((get (counts, 1)) == 1, "inspection: clamp's main entries")
+  )
+
+let profile_refused :=
+  | (place : bench) (profile name input verdict : bytes) : u32 -> (
+    let bench (dir, _, fd) := place;
+    refused (observe_case dir profile input name fd 1) verdict
+  )
+
+// The pass refuses an unknown request, a foreign image and a sidecar the
+// inlining pass wrote.
+let profile_refusals :=
+  | (place : bench) (origins inline profile : bytes) : u32 -> (
+    let bench (dir, _, _) := place;
+    let (image, sidecar) := compiled dir origins "scale.lr";
+    let (edited, _) := compiled dir origins "scale_edit.lr";
+    let (pass_image, pass_sidecar) := inlined dir inline "scale.lr" image sidecar;
+    let unknown := inline_input dir "x" sidecar image;
+    let malformed := "malformed request@0";
+    let _ := profile_refused place profile "trace_request" unknown malformed;
+    let foreign := inline_input dir "i" sidecar edited;
+    let _ := profile_refused place profile "trace_mismatch" foreign "rejected identity";
+    let after := inline_input dir "i" pass_sidecar pass_image;
+    profile_refused place profile "trace_inlined" after "unsupported sidecar"
+  )
+
+let profile_cases :=
+  | (place : bench) (origins inline profile : bytes) : u32 -> (
+    let _ := identity_case place origins profile;
+    let _ := traced_clamp place origins profile;
+    profile_refusals place origins inline profile
+  )
