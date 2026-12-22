@@ -55,8 +55,10 @@ Each of the first ten programs lends one stream, or one count, to a
 single call. The next three show the order of destruction that
 destruction_order starts from, with no custom destructor: an owner's
 own resource first, then its fields from the last one declared, and a
-call's owners from the last one acquired. The last one runs two shared
-loans of one stream, one of them in parentheses.
+call's owners from the last one acquired. parenthesized_readers runs two
+shared loans of one stream, one of them in parentheses. The last two
+fail before and after the stream is published, next to
+destruction_partial.
 
 | Case | Next to | Shows |
 | --- | --- | --- |
@@ -74,6 +76,8 @@ loans of one stream, one of them in parentheses.
 | [nested_fields](cases/nested_fields.lr) | order | A field that owns fields drops them the same way: `outer,third,inner,second,first`. |
 | [inputs_order](cases/inputs_order.lr) | order | `keep (first 1) (second 2)` destroys `second`, then `first`. |
 | [parenthesized_readers](cases/parenthesized_readers.lr) | overlap | `compare (stream) stream` runs and destroys the stream once. |
+| [failing_initializer](cases/failing_initializer.lr) | partial | The buffer's initializer fails: the record's frame destroys only the file. |
+| [published_failure](cases/published_failure.lr) | partial | A failure after construction destroys the whole stream, then its buffer and its file. |
 
 ## Controls
 
@@ -113,10 +117,10 @@ cat loader.lr lyren/interpret/{arena,values,evaluate,guards,records}.lr \
 # c0, lower and ld each unit, then:
 printf I | cat - lyren/.x/tests/destruction/destruction_overlap.lr | ./parse > image
 printf C | cat - image | ./checker
-printf R | cat - image | ./evaluator
+printf D | cat - image | ./evaluator
 ```
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite, five
-compilations and 16 programs included, in 2.3 s of user time. It took
+compilations and 19 programs included, in 2.4 s of user time. It took
 8.6 to 17.8 s of wall time while other builds shared the machine.

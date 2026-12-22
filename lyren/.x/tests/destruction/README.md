@@ -11,13 +11,18 @@ accepts.
 
 The rows start from the file example: a `file_stream` record of two owned
 fields, `file` and `buffer`. Its custom destructor is not part of the
-checker's fragment, which has no form that declares one, and neither row
-below depends on it: both are about loans of the whole stream.
+checker's fragment, which has no form that declares one. The first two
+rows are about loans of the whole stream and do not depend on it. In
+destruction_partial the stream's own resource stands where its
+destructor would run: the evaluator destroys it first when it destroys a
+whole stream, so a run that never names `file_stream` after `destroys`
+never ran a whole-stream destructor.
 
 | Row | Program | Checked |
 | --- | --- | --- |
 | destruction_reserve | [destruction_reserve.lr](destruction_reserve.lr): `reserve stream (size stream)`, a `mut` input and a count that `size` reads through a `ref` input | accepted, `size`'s loan ends before `reserve` starts, and `grow` destroys the stream, then `buffer`, then `file` |
 | destruction_overlap | [destruction_overlap.lr](destruction_overlap.lr): `append stream stream` for a `mut` and a `ref` input | rejected ownership at the second `stream`, whose shared loan lasts as long as the call |
+| destruction_partial | [destruction_partial.lr](destruction_partial.lr): `file_stream (file := file_handle 1, buffer := fail (reason 7),)` | accepted, `open` destroys the file it gave, no whole stream is destroyed, and the failure reaches main's caller |
 
 These rows are pending until the feature in the second column exists.
 
@@ -27,6 +32,6 @@ These rows are pending until the feature in the second column exists.
 | destruction_private, destruction_outside, destruction_change, destruction_lto | Modules, visibility and published move grants. |
 | destruction_parent, destruction_child, destruction_dependent | Nested and dependent fields. |
 | destruction_read, destruction_restore, destruction_join, destruction_borrow, destruction_disjoint | Field projection and the per-field liveness it moves. |
-| destruction_partial, destruction_cancel | Failure before publication and cancellation. |
+| destruction_cancel | Cancellation of a suspended owner, and futures that own a resource. |
 | destruction_linear | Linear values. |
 | destruction_indices, destruction_split | Arrays, indexed places and checked splits. |
