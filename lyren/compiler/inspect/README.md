@@ -30,28 +30,33 @@ target b0
 image 1344 1201609172
 runtime 0 219
 subject 137 double
+span 133 175
 body 219 239
 subject 181 unused
+span 177 219
 removed
 subject 225 main
+span 221 327
 body 239 268
 end
 ```
 
-Records 219 up to 239 hold `double`, the runtime holds the first 219.
-C0's reachability pass removed `unused`. That pass leaves a relocation
-entry for every record and sends a removed record to the next survivor,
-here the first record of `main`. Reading that entry would bind `unused`
-to code it never had, so `origins` asks the pass's own live byte and
-writes `removed`.
+`double` is declared in source bytes 133 up to 175, and records 219 up
+to 239 hold its code. The runtime holds the first 219 records. C0's
+reachability pass removed `unused`. That pass leaves a relocation entry
+for every record and sends a removed record to the next survivor, here
+the first record of `main`. Reading that entry would bind `unused` to
+code it never had, so `origins` asks the pass's own live byte and writes
+`removed`.
 
-A lookup gives the byte offset of a declared name, as `lr types` and the
-cost report print it, then the sidecar and the image.
+A lookup gives a byte position in the source, such as the first byte of
+the line that holds a breakpoint, then the sidecar and the image.
 
 ```text
 $ { printf '181\n'; cat scale.sidecar scale.b0; } | lookup
 image 1344 1201609172
 subject 181 unused
+span 177 219
 removed
 ```
 
@@ -68,15 +73,22 @@ record indices of the B0 image.
 | `image BYTES CHECKSUM` | The identity of the image, below. |
 | `runtime 0 STOP` | Code before the first function, which no declaration owns. |
 | `subject OFFSET NAME` | A declared function: its name's byte offset and spelling. |
+| `span START STOP` | Its declaration, from `let` to the end of its last token. |
 | `body START STOP` | Records of one clause group of the subject. |
 | `inlined START STOP CALLER` | A copy of a group inside a function of the subject at CALLER. |
 | `removed` | A clause group of the subject with no body of its own. |
 | `end` | The last line. |
 
-Subjects follow ascending name offsets, which is declaration order. C0
-gives each clause group one row, a body or removed. Its ranges come
-first, ordered by start, then its removed rows. A range can contain the
-next one when a group was inlined into a sibling group of the same name.
+Subjects follow declaration order. Each span line comes right after its
+subject, holds the subject's name and starts at or after the previous
+span's stop, so spans never overlap and name offsets ascend. `origins`
+finds the end of a declaration's last token in C0's token rows. C0
+leaves names, keywords and numbers in place, so they are scanned again,
+but it decodes a string over its own bytes, so a final string counts
+only its opening quote. C0 gives each clause group one row, a body or
+removed. A subject's ranges come first, ordered by start, then its
+removed rows. A range can contain the next one when a group was inlined
+into a sibling group of the same name.
 
 ### Image identity
 
@@ -90,15 +102,16 @@ implementation against the published example and a closed form first.
 
 ## Lookup
 
-The query is one line of 1 to 5 digits. The byte after it tells the
-parts apart: a sidecar starts with `l`, a B0 image with `L`. Every
+The query is one line of 1 to 5 digits: a byte position in the source.
+It names the declaration whose span holds it. The byte after it tells
+the parts apart: a sidecar starts with `l`, a B0 image with `L`. Every
 check runs before the first byte of the answer, in this order: the query,
 the sidecar's framing and bounds, the image's framing, the identity,
-then the subject.
+then the declaration.
 
 | Answer, exit 0 | When |
 | --- | --- |
-| `image`, `subject` and its rows | The identity matches and the subject is declared. |
+| `image`, `subject`, `span` and its rows | The identity matches and a declaration holds the position. |
 | `unavailable` | The input holds an image without a sidecar. |
 
 | Refusal, one line and exit 1 | When |
@@ -110,11 +123,12 @@ then the subject.
 | `malformed image` | The image is not a whole B0 image. |
 | `image limit` | The image passes 327,684 bytes. |
 | `rejected identity` | The image differs in length or checksum. |
-| `unknown subject N` | No declared name starts at N. |
+| `no declaration at N` | Position N lies before, after or between declarations. |
 | `missing image` | Nothing follows the query. |
 
-N is the input offset where the offending line starts. A refusal never
-picks the nearest subject or a neighbouring range.
+Otherwise N is the input offset where the offending line starts. A
+blank line or a comment between declarations holds no code, and a
+refusal never picks the nearest declaration or a neighbouring range.
 
 ## Inlining
 
@@ -139,11 +153,13 @@ own records.
 Both requests check everything and plan every site before the first
 output byte, and both write through one emitter. Request `s` runs it into
 the Adler-32 sums, so its identity is that of the image `i` writes. For
-`scale.lr` the pass writes 1,424 bytes, and a lookup of `double` answers
+`scale.lr` the pass writes 1,424 bytes, and a breakpoint on `double`'s
+one clause line answers
 
 ```text
 image 1424 1165236464
 subject 137 double
+span 133 175
 inlined 228 247 225
 inlined 251 270 225
 removed
@@ -290,9 +306,9 @@ replays the [inspection scenarios](../../.x/tests/inspection.jsonl).
 
 ## Not yet
 
-- A subject is a whole declaration. C0 records no source offset for an
-  instruction, so a statement or a line inside a function has no span of
-  its own yet.
+- A breakpoint resolves to a whole declaration, so every line of a
+  function maps to all of its records. C0 records no source offset for an
+  instruction, so a statement or a line has no range of its own yet.
 - Inlining runs once, on leaf functions. Specialization and suspension
   states do not carry the relation yet.
 - Ranges count B0 records. Native lowering, load bias, DWARF 5 and
