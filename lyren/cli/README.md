@@ -132,8 +132,10 @@ because it names the same directory on a case-insensitive host. The
 workspace driver applies the same rule to every path it resolves below
 the workspace root, including manifests, sources, caches and outputs.
 Symlinks remain invalid, so an alias cannot reach a development file
-either. Workspace discovery still starts at the working directory, so
-run product commands from outside `.x`.
+either. Workspace discovery starts above the outermost `.x` component of
+the working directory, so a product command issued inside a development
+scope never reads a manifest there. A workspace inside a `.x` directory
+is therefore not found from within it.
 
 | Diagnostic | Meaning |
 | --- | --- |
@@ -612,7 +614,8 @@ The workspace fixture also runs [requests.lr](tests/requests.lr) as its
 own program. It rejects product edges into `.x`, including symlink
 aliases and members, dependency cycles and symlinked output directories
 before any product action. It checks that adding invalid development
-configurations leaves a warm build untouched and that a manifest edit
+configurations leaves a warm build untouched, that a build requested
+from inside nested `.x` directories ignores them, and that a manifest edit
 which keeps the plan replans without rerunning the action. It observes
 exit status, diagnostics and files on disk rather than the trace, so it
 also runs against the Darwin package.
