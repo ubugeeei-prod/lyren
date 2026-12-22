@@ -43,8 +43,9 @@ and 1,104 range replacements.
 
 ## Next dialect
 
-The `fmt_next` filter is the [syntax library](../syntax/) followed by
-[next.lr](next.lr). It parses the source and writes the
+The `fmt_next` filter is the [syntax library](../syntax/), without the
+tree printer of observe.lr, followed by [next.lr](next.lr). It parses
+the source and writes the
 [layout](../syntax/README.md#layout) of a complete tree, which changes
 only whitespace between tokens. Comments, literals and glyphs such as `→`
 keep their bytes, the text parses to the same tree, and a second pass
@@ -139,7 +140,5 @@ On Apple silicon the packaged filter took 0.095 s for
 with expressions.lr and numerals.lr into 58,533 bytes, whose 59,726-byte
 layout formats to itself. Without the width pass these took 0.081 s and
 0.20 s, and the layout kept 9 lines over 88 columns instead of none.
-Its trimmed unit is 79,004 bytes of C0's 81,919, of which the width
-pass takes 7,204. The tree printer [observe.lr](../syntax/observe.lr),
-7,142 trimmed bytes that the filter never calls, is the first room to
-reclaim. The filter stays out of the tool archive.
+Its trimmed unit is 71,862 bytes of C0's 81,919, of which the width
+pass takes 7,204. The filter stays out of the tool archive.
