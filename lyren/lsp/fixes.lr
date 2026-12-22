@@ -1,5 +1,7 @@
 // Quick fixes over a next-dialect tree image, for request A of lsp_syntax.
 // Append this file after outline.lr, whose positions and output it uses.
+// A fix inserts the one spelling a missing node can take, or replaces an
+// invisible character that the lexer rejects.
 
 // The token each missing node takes when only one spelling fits: the
 // arrow after a header, the closer of its group, := after a name, the
@@ -26,27 +28,100 @@ let fix_state := 20
 let count_visit :=
   | (state : bytes) : u32 -> store_word state 16 ((load_word state 16) + 1)
 
-let say_fix :=
-  | (b uri state cursor : bytes) (at : u32) (text : bytes) : u32 -> (
+// Open the next fix of the reply up to its title.
+let fix_opening :=
+  | (state : bytes) : u32 -> (
     let count := load_word state 12;
     let _ := store_word state 12 (count + 1);
-    let (line, column) := position_of b cursor at;
-    let lead := match get (text, 0) with
-      | 32 -> 1
-      | _  -> 0;
     let _ := match count with
       | 0 -> 0
       | _ -> write 44;
-    let _ := say_text "{\"title\":\"Insert " 0;
-    let _ := say_text text lead;
+    say_text "{\"title\":\"" 0
+  )
+
+// Close the title and write the edit that replaces the source from start
+// to end with text.
+let fix_edit :=
+  | (b uri state cursor : bytes) (start end : u32) (text : bytes) : u32 -> (
+    let (line, column) := position_of b cursor start;
+    let (last, stop) := position_of b cursor end;
     let _ := say_text "\",\"kind\":\"quickfix\",\"isPreferred\":true" 0;
     let _ := say_text ",\"edit\":{\"changes\":{" 0;
     let _ := say_part uri 0 (load_word state 8);
     let _ := say_text ":[{\"range\":" 0;
-    let _ := say_range line column line column;
+    let _ := say_range line column last stop;
     let _ := say_text ",\"newText\":\"" 0;
     let _ := say_text text 0;
     say_text "\"}]}}}" 0
+  )
+
+let say_fix :=
+  | (b uri state cursor : bytes) (at : u32) (text : bytes) : u32 -> (
+    let lead := match get (text, 0) with
+      | 32 -> 1
+      | _  -> 0;
+    let _ := fix_opening state;
+    let _ := say_text "Insert " 0;
+    let _ := say_text text lead;
+    fix_edit b uri state cursor at at text
+  )
+
+// The scalar of an invalid token of one character in two or three bytes,
+// or 0. The lexer has checked the sequence.
+let token_scalar :=
+  | (b : bytes) (start end : u32) : u32 -> (
+    let lead := source_byte b start;
+    match end - start with
+      | 2 -> scalar_at b (start + 1) end (lead - 192)
+      | 3 -> scalar_at b (start + 1) end (lead - 224)
+      | _ -> 0
+  )
+
+// The eye may not see some characters that the lexer rejects. A fix
+// writes a space over one that spaces text, as the no-break space U+00A0,
+// U+1680, U+2000 to U+200A, U+202F, U+205F and the ideographic space
+// U+3000 do: action 1. It deletes a format control, as the bidirectional
+// marks, embeddings, overrides and isolates U+061C, U+200E, U+200F,
+// U+202A to U+202E and U+2066 to U+2069 and the zero-width U+200B to
+// U+200D, U+2060 and U+FEFF are: action 2. Any other character, visible
+// or not, keeps its error without a fix: action 0.
+let invisible_action :=
+  | (c : u32) : u32 -> match true with
+    | _ when c == 160          -> 1
+    | _ when c == 5760         -> 1
+    | _ when (c - 8192) < 11   -> 1
+    | _ when c == 8239         -> 1
+    | _ when c == 8287         -> 1
+    | _ when c == 12288        -> 1
+    | _ when c == 1564         -> 2
+    | _ when (c - 8203) < 5    -> 2
+    | _ when (c - 8234) < 5    -> 2
+    | _ when c == 8288         -> 2
+    | _ when (c - 8294) < 4    -> 2
+    | _ when c == 65279        -> 2
+    | _                        -> 0
+
+let say_hex :=
+  | (n digits : u32) : u32 -> (
+    let _ := match digits < 2 with
+      | true  -> 0
+      | false -> say_hex (n / 16) (digits - 1);
+    let digit := n % 16;
+    match digit < 10 with
+      | true  -> write (48 + digit)
+      | false -> write (55 + digit)
+  )
+
+let say_invisible :=
+  | (b uri state cursor : bytes) (start end c action : u32) : u32 -> (
+    let (verb, tail, text) := match action with
+      | 1 -> ("Replace U+", " with a space", " ")
+      | _ -> ("Delete U+", "", "");
+    let _ := fix_opening state;
+    let _ := say_text verb 0;
+    let _ := say_hex c 4;
+    let _ := say_text tail 0;
+    fix_edit b uri state cursor start end text
   )
 
 let say_part :=
@@ -57,21 +132,41 @@ let say_part :=
       say_part text (i + 1) end
     )
 
-// Offer a fix for a missing node inside the range, at most 64 of them.
+let missing_fix :=
+  | (b uri state cursor : bytes) (node parent at : u32) : u32 -> (
+    let text := fix_text b node parent;
+    match size text with
+      | 0 -> 0
+      | _ -> say_fix b uri state cursor at text
+  )
+
+// An error node of detail 4 spans one invalid token.
+let invalid_fix :=
+  | (b uri state cursor : bytes) (node at : u32) : u32 -> (
+    let end := node_end b node;
+    let c := token_scalar b at end;
+    let action := match node_detail b node with
+      | 4 -> invisible_action c
+      | _ -> 0;
+    match action with
+      | 0 -> 0
+      | _ -> say_invisible b uri state cursor at end c action
+  )
+
+// Offer a fix for a node that starts inside the range, at most 64 of them.
 let offer :=
   | (b uri state cursor : bytes) (node parent : u32) : u32 -> (
     let at := node_start b node;
-    let text := match node_kind b node with
-      | 5 -> fix_text b node parent
-      | _ -> "";
     let inside := match (load_word state 0) < (at + 1) with
       | true  -> at < ((load_word state 4) + 1)
       | false -> false;
     match true with
-      | _ when (size text) == 0                    -> 0
-      | _ when opposite inside                     -> 0
-      | _ when fix_limit == (load_word state 12)   -> 0
-      | _ -> say_fix b uri state cursor at text
+      | _ when opposite inside                   -> 0
+      | _ when fix_limit == (load_word state 12) -> 0
+      | _ -> match node_kind b node with
+        | 5 -> missing_fix b uri state cursor node parent at
+        | 4 -> invalid_fix b uri state cursor node at
+        | _ -> 0
   )
 
 // Walk the tree in preorder, which is source order, as the diagnostics
