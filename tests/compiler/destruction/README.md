@@ -51,8 +51,8 @@ program without a row fails the replay.
 
 ## Adjacent cases
 
-Each of the first ten programs lends one stream, or one count, to a
-single call. The next five pass an exclusive loan on: a `ref` input
+Each of the first eleven programs lends one stream, one cell or one
+count to a single call. The next five pass an exclusive loan on: a `ref` input
 reborrows it for reading until its call returns, so the reader conflicts
 with an exclusive loan to the same call, a shared loan never becomes
 exclusive, and an input of type `ref (mut t)` takes the exclusive loan
@@ -93,6 +93,7 @@ its body, and one that only reads takes nothing.
 | [reader_first](cases/reader_first.lr) | overlap | A `mut` input after a `ref` one conflicts too. |
 | [parenthesized](cases/parenthesized.lr) | overlap | `(stream)` lends the same place as `stream`. |
 | [moved_while_lent](cases/moved_while_lent.lr) | borrow | The stream cannot move into the call it is lent to. Run anyway, `keep` reads its view after closing the stream: invalid 5. |
+| [cell_while_lent](cases/cell_while_lent.lr) | borrow | Nor can a cell. Run anyway, `keep` reads its view after dropping the cell and the handle in it: invalid 5. |
 | [nested_writer](cases/nested_writer.lr) | reserve | An argument's own call may not lend the reserved stream exclusively. |
 | [nested_move](cases/nested_move.lr) | reserve | Nor may it take the stream. Run anyway, `reserve` writes to a dropped stream: invalid 5. |
 | [copied_count](cases/copied_count.lr) | reserve | Copying a reserved `u32` only reads it. |
@@ -185,7 +186,8 @@ only a bare name, as the evaluator did before, makes
 parenthesized_readers drop the stream twice, `run: did not complete`.
 Using a view without asking whether its resource lives, as the evaluator
 did before invalid 5, lets moved_while_lent run to `value 4`, `witness:
-differs from the run`. Giving an exclusive loan to a `ref` input whole,
+differs from the run`, and not looking inside a cell lets cell_while_lent
+run to `value 5` the same way. Giving an exclusive loan to a `ref` input whole,
 as the checker did before it reborrowed one, rejects case
 reborrowed_reader as a type error, and letting a shared loan pass to a
 `mut` input accepts case strengthened: both stop with `verdict: differs
@@ -250,7 +252,7 @@ printf D | cat - image | ./evaluator
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite, five
-compilations, 44 programs and the 344 of the loan matrix included, in
-4.3 s of user time and 16.8 s of wall time while other builds shared
+compilations, 45 programs and the 344 of the loan matrix included, in
+4.3 s of user time and 12.8 s of wall time while other builds shared
 the machine. On Linux CI the 516 programs of #831 took the suite from
 3.7 to 8.9 seconds.
