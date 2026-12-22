@@ -90,6 +90,10 @@ the checker.
 | [strict_value](cases/strict_value.lr) | forced | A stream value in a strict field of its own constructor. |
 | [fifth_input](cases/fifth_input.lr) | subterm | A descent in the fifth input, which no graph keeps, is unsupported, not rejected. |
 | [wide_first](cases/wide_first.lr) | subterm | The same five inputs with the descent in the first are total. |
+| [ackermann](cases/ackermann.lr) | mutual_down | `m` shrinks, or `m` stays and `n` shrinks: a lexicographic descent is total. |
+| [unordered](cases/unordered.lr) | mutual_down | `ack m (ack p n)` keeps `m` in the outer call and gives it no smaller `n`. |
+| [three_streams](cases/three_streams.lr) | mutual_stream | `a` and `b` pass on at once and `c` delays `a`: no unguarded loop. |
+| [three_unguarded](cases/three_unguarded.lr) | bad_stream | With `c` calling `a` at once the loop through all three is unguarded. |
 | [guarded](cases/guarded.lr) | guard | `cons (1, ones ())` delays the call in its lazy tail: productive. |
 | [mutual_guarded](cases/mutual_guarded.lr) | mutual_stream | `first` calls `second` at once, `second` delays `first`: no unguarded loop. |
 | [unfolded_stream](cases/unfolded_stream.lr) | guard | The place returned runs through a sequence's end and a second constructor. |
@@ -167,6 +171,6 @@ printf R | cat - image | ./evaluator
 
 The trimmed group filter takes 80,827 of C0's 81,919 input bytes. On
 darwin-01 a replica of the suite's harness, whose `build` links Mach-O
-objects with the system linker, ran the whole suite in 11.7 s while
-other builds shared the machine, including six compilations and 58
+objects with the system linker, ran the whole suite in 11.9 s while
+other builds shared the machine, including six compilations and 62
 programs.
