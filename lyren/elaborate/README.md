@@ -382,7 +382,7 @@ to the checker only once the filter accepts it. Concatenate
 table, scope rules, limits and verdicts without any type, then these
 files and [recursion.lr](recursion.lr) for the filter. The checker's
 effect sets, moved states and default resolutions stay in its own files,
-so this unit does not carry them. Trimmed, it takes 81,429 bytes.
+so this unit does not carry them. Trimmed, it takes 81,696 bytes.
 
 1. [groups.lr](groups.lr) holds the filter's arena and reads what each
    declaration is: a sum, which declares its constructors as names of
@@ -461,8 +461,13 @@ that starts a failing loop or at the escaping use.
   back to itself must shrink one input on its diagonal.
 - **Escapes.** A member used other than in a full call, as an argument
   or by partial application, may be called from anywhere, so its group
-  is not certified. A value in a group runs before the program and
-  cannot retain `diverge`, so its group must be certified.
+  is not certified.
+- **Values.** A value in a group runs before the program and cannot
+  retain `diverge`, so its group must be certified, values alone such as
+  `let count : u32 := count` included. A group that holds a value whose
+  written type is a coinductive sum, as `let ones : stream := cons (1,
+  ones)`, is productive in principle, yet the filter reads no values for
+  productivity, so it leaves that group undecided for the checker.
 
 A group whose members are all functions with a written result that is
 a sum of a coinductive group, as `stream` or `stream a`, need not end:

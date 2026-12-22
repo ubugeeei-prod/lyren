@@ -82,6 +82,10 @@ the checker.
 | [initial](cases/initial.lr) | runtime | A value in a group cannot retain `diverge`. |
 | [ring](cases/ring.lr) | runtime | Eight functions passing `n` on retain `diverge`, which the checker accepts. |
 | [wide_ring](cases/wide_ring.lr) | runtime | Fourteen end with `limit calls` at the group's root `f0` before native fuel runs out. |
+| [value_cycle](cases/value_cycle.lr) | same | `let count : u32 := count`: values alone must terminate too. |
+| [value_pair](cases/value_pair.lr) | same | Two values that need each other. |
+| [cyclic_stream](cases/cyclic_stream.lr) | guard | A stream value that names itself in its lazy tail is left undecided. |
+| [stream_helper](cases/stream_helper.lr) | guard | So is a group of a stream value and a function that returns it. |
 | [guarded](cases/guarded.lr) | guard | `cons (1, ones ())` delays the call in its lazy tail: productive. |
 | [mutual_guarded](cases/mutual_guarded.lr) | mutual_stream | `first` calls `second` at once, `second` delays `first`: no unguarded loop. |
 | [unfolded_stream](cases/unfolded_stream.lr) | guard | The place returned runs through a sequence's end and a second constructor. |
@@ -121,6 +125,10 @@ Each of these changes made the replay fail.
 - Admitting unguarded loops that shrink, as termination does: case
   descending_skip becomes `accepted inductive nat coinductive stream
   productive count`.
+- Leaving groups of values alone undecided: cases value_cycle and
+  value_pair are accepted, `verdict: differs from the status`. Checking
+  groups with stream values for termination: case stream_helper is
+  `rejected termination at ones`.
 
 ## Run on Apple silicon
 
@@ -148,8 +156,8 @@ printf C | cat - image | ./checker
 printf R | cat - image | ./evaluator
 ```
 
-The trimmed group filter takes 81,429 of C0's 81,919 input bytes. On
+The trimmed group filter takes 81,696 of C0's 81,919 input bytes. On
 darwin-01 a replica of the suite's harness, whose `build` links Mach-O
-objects with the system linker, ran the whole suite in 11.9 s while
-other builds shared the machine, including six compilations and 50
+objects with the system linker, ran the whole suite in 13.2 s while
+other builds shared the machine, including six compilations and 54
 programs.
