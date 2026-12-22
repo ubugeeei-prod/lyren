@@ -1,0 +1,134 @@
+// Text helpers for the ABI probes: joining and printing bytes, decimal and
+// hexadecimal numbers, and the fields of one JSON line.
+let put_all :=
+  | (whole_text : bytes, part : bytes, start : u32, k : u32) : bytes ->
+    match k == (size part) with
+      | true  -> whole_text
+      | false -> (
+        let _ := put (whole_text, start + k, get (part, k));
+        put_all (whole_text, part, start, k + 1)
+      )
+
+let joined :=
+  | (first : bytes, second : bytes) : bytes -> (
+    let whole_text := put_all (alloc ((size first) + (size second)), first, 0, 0);
+    put_all (whole_text, second, size first, 0)
+  )
+
+let listed :=
+  | (first : bytes, second : bytes) : bytes -> joined (first, joined (", ", second))
+
+let spaced :=
+  | (first : bytes, second : bytes) : bytes -> joined (first, joined (" ", second))
+
+let decimal :=
+  | (number : u32) : bytes -> (
+    let last := alloc 1;
+    let _ := put (last, 0, 48 + (number % 10));
+    match number < 10 with
+      | true  -> last
+      | false -> joined (decimal (number / 10), last)
+  )
+
+let hex_digit :=
+  | (nibble : u32) : u32 -> match nibble < 10 with
+    | true  -> 48 + nibble
+    | false -> 87 + nibble
+
+let hex_word :=
+  | (text : bytes, start : u32, word_value : u32, k : u32) : u32 -> match k with
+    | 8 -> 0
+    | _ -> (
+      let _ := put (text, (start + 7) - k, hex_digit (word_value % 16));
+      hex_word (text, start, word_value / 16, k + 1)
+    )
+
+// 0x and sixteen hexadecimal digits of the high and the low word.
+let hex_quad :=
+  | (upper : u32, lower : u32) : bytes -> (
+    let text := alloc 18;
+    let _ := put (text, 0, 48);
+    let _ := put (text, 1, 120);
+    let _ := hex_word (text, 2, upper, 0);
+    let _ := hex_word (text, 10, lower, 0);
+    text
+  )
+
+let hex_value :=
+  | (character : u32) : u32 -> match character < 58 with
+    | true  -> character - 48
+    | false -> character - 87
+
+let fill_hex :=
+  | (out : bytes, text : bytes, k : u32) : bytes -> match k == (size out) with
+    | true  -> out
+    | false -> (
+      let high_nibble := hex_value (get (text, 2 * k));
+      let low_nibble := hex_value (get (text, (2 * k) + 1));
+      let _ := put (out, k, (16 * high_nibble) + low_nibble);
+      fill_hex (out, text, k + 1)
+    )
+
+// Bytes from pairs of lowercase hexadecimal digits, first byte first.
+let hex_bytes :=
+  | (text : bytes) : bytes -> fill_hex (alloc ((size text) / 2), text, 0)
+
+let print :=
+  | (text : bytes, k : u32) : u32 -> match k == (size text) with
+    | true  -> 0
+    | false -> (
+      let _ := write (get (text, k));
+      print (text, k + 1)
+    )
+
+let same_at :=
+  | (src : bytes, start : u32, key : bytes, k : u32) : bool ->
+    match k == (size key) with
+      | true  -> true
+      | false -> match (get (src, start + k)) == (get (key, k)) with
+        | true  -> same_at (src, start, key, k + 1)
+        | false -> false
+
+let same_text :=
+  | (first : bytes, second : bytes) : bool ->
+    match (size first) == (size second) with
+      | true  -> same_at (first, 0, second, 0)
+      | false -> false
+
+let copy_into :=
+  | (part : bytes, src : bytes, start : u32, k : u32) : bytes ->
+    match k == (size part) with
+      | true  -> part
+      | false -> (
+        let _ := put (part, k, get (src, start + k));
+        copy_into (part, src, start, k + 1)
+      )
+
+let copy_out :=
+  | (src : bytes, start : u32, stop : u32) : bytes ->
+    copy_into (alloc (stop - start), src, start, 0)
+
+let line_end :=
+  | (src : bytes, k : u32) : u32 -> match true with
+    | _ when k == (size src)      -> k
+    | _ when (get (src, k)) == 10 -> k
+    | _                           -> line_end (src, k + 1)
+
+// The rows quote no character inside a string.
+let quote_end :=
+  | (src : bytes, k : u32) : u32 -> match (get (src, k)) == 34 with
+    | true  -> k
+    | false -> quote_end (src, k + 1)
+
+// The string after key within the row [k, stop). A missing key traps.
+let string_field :=
+  | (src : bytes, k : u32, stop : u32, key : bytes) : bytes -> match true with
+    | _ when stop < (k + (size key))  -> (
+      let _ := write 256;
+      alloc 0
+    )
+    | _ when same_at (src, k, key, 0) -> (
+      let start := k + (size key);
+      copy_out (src, start, quote_end (src, start))
+    )
+    | _                               -> string_field (src, k + 1, stop, key)

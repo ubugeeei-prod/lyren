@@ -1,0 +1,350 @@
+// C profile 1 of lyren/.x/spec/35-abi.md on its two named native targets:
+// which records cross a C boundary, where their members lie, whether a
+// claimed layout holds and what a foreign byte image of a record holds.
+// Sizes, alignments and offsets count bytes. Both targets are little
+// endian.
+
+// Target x86_64-linux-none with convention sysv64, and the board profile
+// thumbv7m-none-eabi with convention aapcs32-base of
+// lyren/.x/spec/36-freestanding.md.
+let c_target := (
+  | linux_sysv64
+  | board_aapcs32
+)
+
+// A member type. Integers and floats give their width in bits, and both
+// signednesses share a layout. An address is a thin data pointer of the
+// target's width. A Boolean crosses as a u8 holding 0 or 1.
+let c_type := (
+  | c_unsigned u32
+  | c_signed u32
+  | c_float u32
+  | c_address
+  | c_boolean
+)
+
+// Members in declaration order, each with its name.
+let c_members := (
+  | c_members_end
+  | c_member (bytes, c_type, c_members)
+)
+
+// Why a record cannot cross: it has no members, a member type is outside
+// the target's profile, or it has more than c_member_limit members.
+let c_refusal := (
+  | c_no_members
+  | c_outside_profile
+  | c_too_many_members
+)
+
+// The size, the alignment and each member's offset as a little-endian word
+// in declaration order.
+let c_layout := new (u32, u32, bytes)
+
+// A layout, or a refusal and the index of the member at fault.
+let c_record := (
+  | c_laid_out c_layout
+  | c_refused (c_refusal, u32)
+)
+
+// The C17 translation limit for members of one structure (5.2.4.1). Each
+// member takes at most eight bytes and seven of padding, so every size and
+// offset stays below 2^14 and no sum can overflow.
+let c_member_limit := 1023
+
+// Natural alignment equals the scalar's size. Zero marks a type outside the
+// target's profile: the board has neither 64-bit integers nor floating
+// point, and only widths of 8, 16, 32 and 64 bits exist.
+let c_integer_size :=
+  | (t : c_target, bits : u32) : u32 -> match bits with
+    | 8  -> 1
+    | 16 -> 2
+    | 32 -> 4
+    | 64 -> match t with
+      | linux_sysv64  -> 8
+      | board_aapcs32 -> 0
+    | _  -> 0
+
+let c_float_size :=
+  | (t : c_target, bits : u32) : u32 -> match t with
+    | board_aapcs32 -> 0
+    | linux_sysv64  -> match bits with
+      | 32 -> 4
+      | 64 -> 8
+      | _  -> 0
+
+let c_address_size :=
+  | (t : c_target) : u32 -> match t with
+    | linux_sysv64  -> 8
+    | board_aapcs32 -> 4
+
+let c_type_size :=
+  | (t : c_target, ty : c_type) : u32 -> match ty with
+    | c_unsigned bits -> c_integer_size (t, bits)
+    | c_signed bits   -> c_integer_size (t, bits)
+    | c_float bits    -> c_float_size (t, bits)
+    | c_address       -> c_address_size t
+    | c_boolean       -> 1
+
+// Count members, stopping one past the limit so that a long list costs no
+// more than a full record.
+let c_count :=
+  | (members : c_members, n : u32) : u32 -> match members with
+    | c_members_end         -> n
+    | c_member (_, _, rest) -> match n == c_member_limit with
+      | true  -> n + 1
+      | false -> c_count (rest, n + 1)
+
+let c_word :=
+  | (b : bytes, at : u32) : u32 -> (
+    let low := (get (b, at)) + ((get (b, at + 1)) * 256);
+    let high := (get (b, at + 2)) + ((get (b, at + 3)) * 256);
+    low + (high * 65536)
+  )
+
+let c_put_word :=
+  | (b : bytes, at : u32, n : u32) : u32 -> (
+    let _ := put (b, at, n % 256);
+    let _ := put (b, at + 1, (n / 256) % 256);
+    let _ := put (b, at + 2, (n / 65536) % 256);
+    put (b, at + 3, n / 16777216)
+  )
+
+let c_round_up :=
+  | (n : u32, align : u32) : u32 -> ((n + (align - 1)) / align) * align
+
+let c_wider :=
+  | (x : u32, y : u32) : u32 -> match x < y with
+    | true  -> y
+    | false -> x
+
+// Place each member at the next multiple of its alignment after the end of
+// the previous one. The record aligns to its widest member, and its size
+// rounds up to that alignment.
+let c_place :=
+  | (t : c_target, members : c_members, offsets : bytes, i : u32, used : u32,
+     align : u32) : c_record -> match members with
+    | c_members_end          -> (
+      let whole := c_round_up (used, align);
+      c_laid_out (c_layout (whole, align, offsets))
+    )
+    | c_member (_, ty, rest) -> (
+      let width := c_type_size (t, ty);
+      match width with
+        | 0 -> c_refused (c_outside_profile, i)
+        | _ -> (
+          let at := c_round_up (used, width);
+          let _ := c_put_word (offsets, i * 4, at);
+          c_place (t, rest, offsets, i + 1, at + width, c_wider (align, width))
+        )
+    )
+
+// Lay out a nonempty record of at most c_member_limit members.
+let c_lay_out :=
+  | (t : c_target, members : c_members) : c_record -> (
+    let count := c_count (members, 0);
+    match true with
+      | _ when count == 0             -> c_refused (c_no_members, 0)
+      | _ when c_member_limit < count -> c_refused (c_too_many_members, count - 1)
+      | _                             -> (
+        let offsets := alloc (count * 4);
+        c_place (t, members, offsets, 0, 0, 1)
+      )
+  )
+
+let c_member_offset :=
+  | (laid : c_layout, i : u32) : u32 -> (
+    let c_layout (_, _, offsets) := laid;
+    c_word (offsets, i * 4)
+  )
+
+// A claim names a member and its offset. A contract claims members in any
+// order, then the alignment and the size of the whole record.
+let c_claims := (
+  | c_claims_end
+  | c_claim (bytes, u32, c_claims)
+)
+
+let c_contract := new (c_claims, u32, u32)
+
+// Why a contract fails. A contract claims every member exactly once, since
+// an unclaimed member could move without changing any claimed number. More
+// claims than members must repeat or invent one.
+let c_breach := (
+  | c_unknown_member
+  | c_repeated_member
+  | c_unclaimed_member
+  | c_excess_claims
+  | c_moved_member
+  | c_wrong_alignment
+  | c_wrong_size
+)
+
+// A contract holds, or breaks with a reason and the member it names.
+let c_check := (
+  | c_holds
+  | c_breaks (c_breach, bytes)
+)
+
+let c_same_from :=
+  | (x : bytes, y : bytes, i : u32) : bool -> match i == (size x) with
+    | true  -> true
+    | false -> match (get (x, i)) == (get (y, i)) with
+      | true  -> c_same_from (x, y, i + 1)
+      | false -> false
+
+let c_same_name :=
+  | (x : bytes, y : bytes) : bool -> match (size x) == (size y) with
+    | true  -> c_same_from (x, y, 0)
+    | false -> false
+
+// Count claims, stopping one past the limit.
+let c_claim_count :=
+  | (claims : c_claims, n : u32, limit : u32) : u32 -> match claims with
+    | c_claims_end         -> n
+    | c_claim (_, _, rest) -> match n == limit with
+      | true  -> n + 1
+      | false -> c_claim_count (rest, n + 1, limit)
+
+// How many claims name the member, and the offset in the last of them.
+let c_claimed :=
+  | (claims : c_claims, name : bytes, seen : u32, at : u32) : (u32, u32) ->
+    match claims with
+      | c_claims_end                  -> (seen, at)
+      | c_claim (label, offset, rest) -> match c_same_name (label, name) with
+        | true  -> c_claimed (rest, name, seen + 1, offset)
+        | false -> c_claimed (rest, name, seen, at)
+
+let c_names_member :=
+  | (members : c_members, label : bytes) : bool -> match members with
+    | c_members_end            -> false
+    | c_member (name, _, rest) -> match c_same_name (name, label) with
+      | true  -> true
+      | false -> c_names_member (rest, label)
+
+let c_check_labels :=
+  | (members : c_members, claims : c_claims) : c_check -> match claims with
+    | c_claims_end             -> c_holds
+    | c_claim (label, _, rest) -> match c_names_member (members, label) with
+      | true  -> c_check_labels (members, rest)
+      | false -> c_breaks (c_unknown_member, label)
+
+let c_check_members :=
+  | (members : c_members, claims : c_claims, laid : c_layout, i : u32)
+    : c_check -> match members with
+    | c_members_end            -> c_holds
+    | c_member (name, _, rest) -> (
+      let (seen, at) := c_claimed (claims, name, 0, 0);
+      let placed := c_member_offset (laid, i);
+      match true with
+        | _ when seen == 0    -> c_breaks (c_unclaimed_member, name)
+        | _ when 1 < seen     -> c_breaks (c_repeated_member, name)
+        | _ when at == placed -> c_check_members (rest, claims, laid, i + 1)
+        | _                   -> c_breaks (c_moved_member, name)
+    )
+
+let c_check_totals :=
+  | (laid : c_layout, alignment : u32, whole : u32) : c_check -> (
+    let c_layout (extent, align, _) := laid;
+    match true with
+      | _ when alignment == align -> match whole == extent with
+        | true  -> c_holds
+        | false -> c_breaks (c_wrong_size, alloc 0)
+      | _                         -> c_breaks (c_wrong_alignment, alloc 0)
+  )
+
+// Compare a contract with laid, the layout of the same members. Claims come
+// before the totals, so a breach names the first member at fault. Each
+// check scans at most c_member_limit claims per member.
+let c_check_contract :=
+  | (members : c_members, laid : c_layout, claimed : c_contract) : c_check -> (
+    let c_contract (claims, alignment, whole) := claimed;
+    let c_layout (_, _, offsets) := laid;
+    let count := (size offsets) / 4;
+    let labels := match count < (c_claim_count (claims, 0, count)) with
+      | true  -> c_breaks (c_excess_claims, alloc 0)
+      | false -> c_check_labels (members, claims);
+    let placed := match labels with
+      | c_holds        -> c_check_members (members, claims, laid, 0)
+      | c_breaks found -> c_breaks found;
+    match placed with
+      | c_holds        -> c_check_totals (laid, alignment, whole)
+      | c_breaks found -> c_breaks found
+  )
+
+// A Boolean crosses as a u8. Only 0 and 1 construct one.
+let c_truth := (
+  | c_truth_value bool
+  | c_truth_rejected
+)
+
+let c_lift_boolean :=
+  | (byte : u32) : c_truth -> match byte with
+    | 0 -> c_truth_value false
+    | 1 -> c_truth_value true
+    | _ -> c_truth_rejected
+
+// Why an image does not decode: it is not exactly one record long, or a
+// Boolean member holds a byte other than 0 or 1.
+let c_misread := (
+  | c_wrong_length
+  | c_not_boolean
+)
+
+// Two words per member, low then high, or the reason and the member index.
+let c_reading := (
+  | c_values bytes
+  | c_unreadable (c_misread, u32)
+)
+
+// Little-endian bytes [at, at + count) of the image as a word.
+let c_little :=
+  | (image : bytes, at : u32, count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (get (image, at)) + (256 * (c_little (image, at + 1, count - 1)))
+
+// Only a Boolean member restricts its bits.
+let c_valid_bits :=
+  | (ty : c_type, low : u32) : bool -> match ty with
+    | c_boolean    -> match c_lift_boolean low with
+      | c_truth_value _  -> true
+      | c_truth_rejected -> false
+    | c_unsigned _ -> true
+    | c_signed _   -> true
+    | c_float _    -> true
+    | c_address    -> true
+
+let c_read_members :=
+  | (t : c_target, members : c_members, laid : c_layout, image : bytes,
+     values : bytes, i : u32) : c_reading -> match members with
+    | c_members_end          -> c_values values
+    | c_member (_, ty, rest) -> (
+      let at := c_member_offset (laid, i);
+      let width := c_type_size (t, ty);
+      let low := match width with
+        | 8 -> c_little (image, at, 4)
+        | _ -> c_little (image, at, width);
+      let high := match width with
+        | 8 -> c_little (image, at + 4, 4)
+        | _ -> 0;
+      match c_valid_bits (ty, low) with
+        | false -> c_unreadable (c_not_boolean, i)
+        | true  -> (
+          let _ := c_put_word (values, i * 8, low);
+          let _ := c_put_word (values, (i * 8) + 4, high);
+          c_read_members (t, rest, laid, image, values, i + 1)
+        )
+    )
+
+// Decode one record from exactly its size in bytes, given laid, the layout
+// of the same members on the same target. Padding is never read, so its
+// bytes never matter.
+let c_read_image :=
+  | (t : c_target, members : c_members, laid : c_layout, image : bytes)
+    : c_reading -> (
+    let c_layout (extent, _, offsets) := laid;
+    let count := (size offsets) / 4;
+    match (size image) == extent with
+      | false -> c_unreadable (c_wrong_length, 0)
+      | true  -> c_read_members (t, members, laid, image, alloc (count * 8), 0)
+  )
