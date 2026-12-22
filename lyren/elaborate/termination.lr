@@ -133,9 +133,11 @@ let inputs_of :=
 let width_of :=
   | (g : bytes) (index : u32) : u32 -> get (g, (group_row index) + 3)
 
+// Whether some member has more inputs than its graphs keep comes back: a
+// loop that no kept input shrinks may still shrink a later one.
 let set_widths :=
-  | (b e g : bytes) (i stop : u32) : u32 -> match i < stop with
-    | false -> 0
+  | (b e g : bytes) (i stop : u32) (wide : bool) : bool -> match i < stop with
+    | false -> wide
     | true  -> (
       let member := group_member g i;
       let inputs := match (form_of g member) == form_function with
@@ -144,8 +146,11 @@ let set_widths :=
       let kept := match 4 < inputs with
         | true  -> 4
         | false -> inputs;
+      let wider := match kept == inputs with
+        | true  -> wide
+        | false -> true;
       let _ := put (g, (group_row member) + 3, kept);
-      set_widths b e g (i + 1) stop
+      set_widths b e g (i + 1) stop wider
     )
 
 // One argument's size against the caller's inputs, for the callee's kept
@@ -478,7 +483,9 @@ let value_member :=
 // A group with only functions, no escaping member and no loop that keeps
 // its size is total, and a corecursive one without unguarded loops is
 // productive. Any other group retains diverge, which a member that asks
-// for a total signature cannot.
+// for a total signature cannot. Graphs keep four inputs, so a failing loop
+// in a group with a wider member may shrink an input they do not show:
+// such a group is unsupported, not rejected.
 let check_calls :=
   | (b e g : bytes) (root : u32) : u32 -> (
     let start := member_start g root;
@@ -493,29 +500,27 @@ let check_calls :=
     let _ := match endless with
       | true  -> store_word g 56 1
       | false -> store_word g 56 0;
-    let _ := set_widths b e g start stop;
+    let wide := set_widths b e g start stop false;
     let _ := read_calls b e g start stop;
     let _ := close_graphs e g 0;
     let escaped := load_word g 40;
     let valued := value_member e g start stop;
-    let failing := match true with
-      | _ when 0 < escaped -> escaped
-      | _ when 0 < valued -> valued
-      | _ -> failing_loop e g 0 endless;
-    let certified := match endless with
-      | true  -> group_productive
-      | false -> group_total;
-    let broken := match endless with
-      | true  -> rule_productivity
-      | false -> rule_termination;
+    let (certified, broken, unknown) := match endless with
+      | true  -> (group_productive, rule_productivity, false)
+      | false -> (group_total, rule_termination, wide);
+    let (failing, unproved) := match true with
+      | _ when 0 < escaped -> (escaped, false)
+      | _ when 0 < valued -> (valued, false)
+      | _ -> (failing_loop e g 0 endless, unknown);
     let _ := store_word g 28 pass_references;
     let _ := store_word g 36 0;
     match true with
       | _ when elaborate_failed e -> 0
       | _ when failing == 0 -> set_group_status g root certified
-      | _ when total_requested b e g start stop ->
-        reject_rule e broken (node_start b failing)
-      | _ -> set_group_status g root group_diverge
+      | _ when opposite (total_requested b e g start stop) ->
+        set_group_status g root group_diverge
+      | _ when unproved -> unsupported e missing_recursion (node_start b failing)
+      | _ -> reject_rule e broken (node_start b failing)
   )
 
 // Whether a group holds a value whose written type is a sum of a
