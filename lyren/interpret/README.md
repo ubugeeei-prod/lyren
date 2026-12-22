@@ -26,13 +26,15 @@ these files in this order with one LF between files.
 
 Append [main.lr](main.lr) for the filter. Request `R` runs the unit in
 the image that follows it, and request `L` runs it the same way and also
-lists the text of each log entry, in order, after `logs`. When the unit
+lists the text of each log entry, in order, after `logs`. Request `D`
+runs it and names the declaration of each value destroyed, in order,
+after `destroys`, so a test can see which owner went first. When the unit
 calls `default`, the
 resolutions that the checker's request `E` wrote for the same image
 follow the image. Each must name an application in the image and a
 nominal declaration of the unit, the table must end the input and hold at
 most 256 records, or nothing runs and the filter prints
-`unsupported tree`. Trimmed, the filter takes 55,823 bytes and 13,560
+`unsupported tree`. Trimmed, the filter takes 56,605 bytes and 13,770
 of C0's 21,999 tokens.
 
 ```text
@@ -133,8 +135,12 @@ evaluated once, in source order, in the caller's scope. Then each field
 in declaration order either keeps its explicit value or runs its
 initializer, in a frame of the record's declaration that sees only the
 fields bound before it, so an overridden initializer never runs. The
-record holds the field values and drops them, in order, after its own
-resource. `main` reports a record by label, as in
+record holds the field values. Its own resource drops first, where a
+custom destructor would run, and then its fields from the last one
+declared to the first, as
+[partial moves and destruction](../.x/spec/26-destruction.md#exit-paths)
+orders them, so a field that owns fields drops them the same way.
+`main` reports a record by label, as in
 `value size (width 512, height 512)`.
 
 ## Failure

@@ -16,7 +16,7 @@ below depends on it: both are about loans of the whole stream.
 
 | Row | Program | Checked |
 | --- | --- | --- |
-| destruction_reserve | [destruction_reserve.lr](destruction_reserve.lr): `reserve stream (size stream)`, a `mut` input and a count that `size` reads through a `ref` input | accepted, `size`'s loan ends before `reserve` starts, and `grow` drops the stream and both fields |
+| destruction_reserve | [destruction_reserve.lr](destruction_reserve.lr): `reserve stream (size stream)`, a `mut` input and a count that `size` reads through a `ref` input | accepted, `size`'s loan ends before `reserve` starts, and `grow` destroys the stream, then `buffer`, then `file` |
 | destruction_overlap | [destruction_overlap.lr](destruction_overlap.lr): `append stream stream` for a `mut` and a `ref` input | rejected ownership at the second `stream`, whose shared loan lasts as long as the call |
 
 These rows are pending until the feature in the second column exists.

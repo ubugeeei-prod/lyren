@@ -13,11 +13,12 @@ through `bind_input.lr`, which drops indentation and whole-line comments.
 For every [scenario program](../../../lyren/.x/tests/destruction/) and
 [adjacent program](cases/), the suite writes its tree image with request
 `I` of the parse filter and checks it with request `C`. When the checker
-accepts, the evaluator runs the program with request `R`. The line keeps
+accepts, the evaluator runs the program with request `D`, which also
+names the declaration of each value destroyed, in order. The line keeps
 the verdict and the run:
 
 ```text
-destruction_reserve accepted entries 0 body - drops grow,grow,grow value 4
+destruction_reserve accepted entries 0 body - drops grow,grow,grow destroys file_stream,byte_buffer,file_handle value 4
 ```
 
 The comparator reads those lines, the scenario rows, the adjacent
@@ -31,7 +32,8 @@ program without a row fails the replay.
   and an exhausted limit never pass as a rejection.
 - An adjacent case may also name the rule of a rejection, the missing
   feature of an unsupported program or the exhausted limit.
-- Every accepted program must also complete its run.
+- Every accepted program must also complete its run. An adjacent case
+  may name what its run destroyed, in order, after `destroys`.
 - A row states its observation in words, which the replay does not
   parse. The listing keeps each verdict without its offset and names the
   line, the column and the name where it arose, as in
@@ -40,7 +42,11 @@ program without a row fails the replay.
 
 ## Adjacent cases
 
-Each program lends one stream, or one count, to a single call.
+Each of the first ten programs lends one stream, or one count, to a
+single call. The last three show the order of destruction that
+destruction_order starts from, with no custom destructor: an owner's
+own resource first, then its fields from the last one declared, and a
+call's owners from the last one acquired.
 
 | Case | Next to | Shows |
 | --- | --- | --- |
@@ -54,10 +60,16 @@ Each program lends one stream, or one count, to a single call.
 | [copied_count](cases/copied_count.lr) | reserve | Copying a reserved `u32` only reads it. |
 | [sequenced](cases/sequenced.lr) | reserve | After `size stream` returns, `close stream` may take the stream. |
 | [outer_reader](cases/outer_reader.lr) | reserve | A stream lent to `measure` cannot move inside its argument. |
+| [field_order](cases/field_order.lr) | order | `pair` with fields `a` then `b` destroys `pair`, then `b`, then `a`. |
+| [nested_fields](cases/nested_fields.lr) | order | A field that owns fields drops them the same way: `outer,third,inner,second,first`. |
+| [inputs_order](cases/inputs_order.lr) | order | `keep (first 1) (second 2)` destroys `second`, then `first`. |
 
 ## Controls
 
-Each of these changes to `lend_argument` made the replay fail.
+Each of these changes made the replay fail. Dropping a record's fields
+in declaration order, as the evaluator did before request `D` existed,
+stops at case field_order with `run: destroyed another order`. The others
+change `lend_argument` and `end_loan`.
 
 - Never rejecting a shared loan to the call that holds the exclusive
   one: row overlap is accepted, `verdict: differs from the status`.
@@ -90,5 +102,5 @@ printf R | cat - image | ./evaluator
 ```
 
 On darwin-01 a replica of the suite's harness, whose `build` links
-Mach-O objects with the system linker, ran the whole suite in 5.9 s on a
-second run, including five compilations and 12 programs.
+Mach-O objects with the system linker, ran the whole suite in 8.6 s,
+including five compilations and 15 programs.
