@@ -1,0 +1,92 @@
+# Evaluating a configuration module
+
+This directory evaluates an ordinary Lyren module that computes a package
+with [env.std.build](../../std/build/). It implements part of the
+[self-hosted build contract](../../.x/spec/build.md) for the C0 dialect.
+The workspace driver still reads `.config.lr` with its dedicated reader.
+
+| File | Role |
+| --- | --- |
+| [root.lr](root.lr) | C0 mode: select the root by type and print its entry |
+| [host.lr](host.lr) | Comptime host: read the request, publish planner rows |
+
+## Evaluate a module
+
+Join `lyren/std/build/build.lr`, `host.lr` and the module with one LF
+between files. Build the front end from the seven
+[C0 core sources](../../bootstrap/c0/core/) followed by `root.lr`.
+The front end checks the whole unit with C0 and runs nothing in it.
+
+```
+configure < unit.lr > entry.lr
+```
+
+On success it prints one declaration. Append it to the unit with LF,
+compile the result with C0 and run it with the pinned request on stdin.
+The request line holds the package name, the evaluating host and the
+product target, separated by tabs.
+
+```lr
+let main :=
+  | (_ : u32) -> (
+    let pinned_root_request := pinned_request 0;
+    publish (pinned_root_request, project pinned_root_request)
+  )
+```
+
+The program writes the same records as the dedicated reader. For the
+[package example](../../../tests/compiler/workspace/data/build/literal.lr)
+and the request `demo`, `arm64`, `arm64` they are
+
+```text
+package	demo	s0_7
+library	core	core.lr
+binary	app	main.lr
+depends	app	//demo:core
+```
+
+The planner reads these rows unchanged. The
+[workspace suite](../../../tests/compiler/workspace/ordinary.lr) compares
+them with the dedicated reader's rows for the equivalent manifest and
+plans `//demo:app` from them.
+
+## Root selection
+
+The root is the one top-level function of type `request -> package`.
+Its name is immaterial. Helpers of other types, such as
+`request -> target`, never compete, whatever their names. C0 has no
+top-level computed values yet, so a module exposes its build value as a
+function of the pinned request. The front end reads declared types from
+C0's symbol table after a full check. It does not match source text.
+
+| Diagnostic | Meaning |
+| --- | --- |
+| C12 | No root. The offset is the end of the unit. |
+| C13 | More than one root. The offset names the second. |
+| C14 | The root reaches a stream read or write. The offset names the function. |
+
+## Effects
+
+Evaluation must not observe or change anything outside its request.
+After the check, the front end marks every instruction that the root can
+reach with C0's own reachability pass. A call in an arm that a run would
+not take still counts. A reachable `read` or `write` instruction stops
+the module with C14 before any program is built. This covers helpers at
+any depth and the trapping bodies of host imports, which plain C0 never
+binds. The host itself reads the request before the root runs and writes
+rows only after it returns. Publication checks every name and path first,
+so a rejected value leaves no rows.
+
+## Limits
+
+- Modules use the C0 dialect. Named arguments, list literals and the
+  `let env.std.build.(...)` projection of the target syntax are not
+  available. The unit is joined in a fixed order instead.
+- A function cannot be passed as an argument in C0. A map over targets is
+  written for the one function it applies.
+- Every top-level declaration of the root type counts, even without
+  `#pub`. Standalone C0 does not record export directives.
+- The front end reserves `main` and the entry's local name. Module names
+  share C0's global namespace with the library and the host.
+- Exports, cross-package dependencies and workspace roots are not
+  published yet. The driver does not run this evaluation.

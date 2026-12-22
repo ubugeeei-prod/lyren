@@ -1,0 +1,140 @@
+// lint: width=88
+// Ordinary configuration modules for lyren/.x/tests/build.jsonl. Each module
+// is joined after env.std.build and the comptime host. The configure front
+// end selects the root by type, then the unit runs as an ordinary program.
+let module_data :=
+  | (name : bytes) : bytes -> (
+    let folder := "tests/compiler/workspace/data/build/";
+    fixture (append_bytes (folder, name))
+  )
+
+let unit_size :=
+  | (path : bytes) : u32 -> checked (read_file (path, alloc 32768), path)
+
+// The module comes last, so its offsets follow the two library files.
+let module_unit :=
+  | (dir : bytes, module : bytes) : bytes -> (
+    let source := append_bytes (dir, "module.lr");
+    let unit := append_bytes (dir, "configured.lr");
+    let library := "lyren/std/build/build.lr";
+    let host := "lyren/compiler/build/host.lr";
+    let _ := save (source, module);
+    let _ := join (alloc 32768, unit, library, host, source);
+    unit
+  )
+
+let configure_output :=
+  | (dir : bytes, module : bytes, code : u32) : bytes -> (
+    let entry := append_bytes (dir, "entry.lr");
+    let tool := append_bytes (dir, "configure");
+    let _ := run (dir, tool, module_unit (dir, module), entry, false, code);
+    fixture entry
+  )
+
+// The entry follows the unit, so the program evaluates exactly what the
+// front end checked.
+let evaluated :=
+  | (dir : bytes, module : bytes, code : u32) : bytes -> (
+    let _ := configure_output (dir, module, 0);
+    let unit := append_bytes (dir, "configured.lr");
+    let entry := append_bytes (dir, "entry.lr");
+    let program := append_bytes (dir, "evaluation.lr");
+    let _ := join (alloc 32768, program, unit, alloc 0, entry);
+    let evaluator := compile (dir, program, "evaluate");
+    let pinned := append_bytes (dir, "request");
+    let rows := append_bytes (dir, "rows");
+    let _ := save (pinned, "demo\tarm64\tarm64\n");
+    let _ := run (dir, evaluator, pinned, rows, false, code);
+    fixture rows
+  )
+
+let evaluated_rows :=
+  | (dir : bytes, module : bytes) : bytes -> evaluated (dir, module, 0)
+
+// The dedicated reader supplies an independent expectation for the rows.
+let literal_rows :=
+  | (dir : bytes) : bytes -> (
+    let head := "let env.workspace.schema.(package, edition, library, binary)\n\n";
+    let named := "let demo : package = (\n  edition = edition.s0_7,\n)\n\n";
+    let core := "let core : library = (\n  source = \"core.lr\",\n)\n\n";
+    let app := "let app : binary = (\n  source = \"main.lr\",\n  deps = [core],\n)\n";
+    let manifest := concat (head, named, append_bytes (core, app));
+    tool_result (dir, append_bytes (dir, "config"), manifest)
+  )
+
+// The planner reads evaluated rows exactly as it reads the reader's rows.
+let planned :=
+  | (dir : bytes, rows : bytes) : bytes -> (
+    let head := "let env.workspace.schema.(workspace, member)\n\n";
+    let space := "let local : workspace = (\n  extension = \"lr\",\n";
+    let root := concat (head, space, "  repository = \"me/demo\",\n)\n\n");
+    let listed := "let demo : member = (\n  path = \"app\",\n)\n";
+    let config := append_bytes (dir, "config");
+    let graph := tool_result (dir, config, append_bytes (root, listed));
+    let request := concat ("//demo:app\n", graph, rows);
+    tool_result (dir, append_bytes (dir, "plan"), request)
+  )
+
+let same_rows :=
+  | (actual : bytes, expected : bytes, label : bytes) : u32 -> (
+    let _ := require ((size actual) == (size expected), label);
+    require (equal_prefix (actual, expected, size actual), label)
+  )
+
+let rejection :=
+  | (code : bytes, offset : u32) : bytes -> concat (code, digits offset, "\n")
+
+// ordinary and root_name produce the literal graph. no_root and two_roots
+// stop in the front end before anything is compiled for evaluation.
+let ordinary_modules :=
+  | (dir : bytes) : u32 -> (
+    let source := append_bytes (dir, "configure.lr");
+    let root := "lyren/compiler/build/root.lr";
+    let _ := join (alloc 81920, source, core_path dir, alloc 0, root);
+    let _ := compile (dir, source, "configure");
+    let expected := literal_rows dir;
+    let literal := evaluated_rows (dir, module_data "literal.lr");
+    let _ := same_rows (literal, expected, "literal package");
+    let mapped := module_data "mapped.lr";
+    let _ := same_rows (evaluated_rows (dir, mapped), expected, "ordinary");
+    let renamed := replace (mapped, "project", "something_else");
+    let _ := same_rows (evaluated_rows (dir, renamed), expected, "root_name");
+    let paths := "app/core.lr\napp/main.lr\n";
+    let _ := same_rows (planned (dir, literal), paths, "planned package");
+    let _ := root_errors (dir, mapped);
+    value_errors (dir, module_data "literal.lr")
+  )
+
+let root_errors :=
+  | (dir : bytes, mapped : bytes) : u32 -> (
+    let unit := append_bytes (dir, "configured.lr");
+    let cut := locate_bytes (mapped, "let project", 0);
+    let helpers := field (alloc cut, mapped, 0, 0);
+    let missing := configure_output (dir, helpers, 1);
+    let _ := same_rows (missing, rejection ("C12@", unit_size unit), "no_root");
+    let header := "\nlet other_project :=\n";
+    let second := "  | (_ : request) -> package (s0_7, no_targets)\n";
+    let both := concat (mapped, header, second);
+    let ambiguous := configure_output (dir, both, 1);
+    let start := (unit_size unit) - (size both);
+    let at := start + (locate_bytes (both, "other_project", 0));
+    same_rows (ambiguous, rejection ("C13@", at), "two_roots")
+  )
+
+// A helper that writes stops the module before it is compiled, even though
+// its result is ordinary. A path with a space fails publication with no
+// rows, because the host checks every field first.
+let value_errors :=
+  | (dir : bytes, literal : bytes) : u32 -> (
+    let unit := append_bytes (dir, "configured.lr");
+    let helper := "let loud_name :=\n  | (_ : u32) : bytes -> (\n";
+    let body := "    let _ := write 65;\n    \"core\"\n  )\n\n";
+    let loud := replace (literal, "(\"core\", ", "(loud_name 0, ");
+    let writes := concat (helper, body, loud);
+    let reached := configure_output (dir, writes, 1);
+    let start := (unit_size unit) - (size writes);
+    let at := start + (locate_bytes (writes, "loud_name", 0));
+    let _ := same_rows (reached, rejection ("C14@", at), "stream write");
+    let spaced := replace (literal, "\"core.lr\"", "\"core lib.lr\"");
+    same_rows (evaluated (dir, spaced, 1), "C5@0\n", "invalid path")
+  )
