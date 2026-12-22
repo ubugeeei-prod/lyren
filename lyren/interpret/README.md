@@ -37,7 +37,7 @@ resolutions that the checker's request `E` wrote for the same image
 follow the image. Each must name an application in the image and a
 nominal declaration of the unit, the table must end the input and hold at
 most 256 records, or nothing runs and the filter prints
-`unsupported tree`. Trimmed, the filter takes 73,942 bytes and 17,957
+`unsupported tree`. Trimmed, the filter takes 75,865 bytes and 18,400
 of C0's 21,999 tokens.
 
 ```text
@@ -138,9 +138,11 @@ so it adds only when the left operand shows the width: an application
 of the prelude's `u8` or `u32`, another addition, or a local or capture
 whose binder is written `u8` or `u32`, as the input of `| (x : u8) ->
 x + 1`, or a transparent alias of either, such as `let meters := u32`,
-which it unfolds as the checker does. Any other left operand, as a call,
-a declared value or an arm's binder, stays unsupported 1 rather than
-guess the width.
+which it unfolds as the checker does. A declared value gives its
+signature's type, and a call that supplies every input of a declared
+function of one clause gives its result annotation's. Any other left
+operand, as an arm's binder, stays unsupported 1 rather than guess the
+width.
 
 ## Captures
 
