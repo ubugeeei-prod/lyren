@@ -1,5 +1,6 @@
 // lint: width=88
-// Keep development scopes out of product requests. Each case starts from
+// Check the build contract on actual product requests: development
+// scopes, graph validation, output paths and reuse. Each case starts from
 // a fresh copy of the package fixture. A rejected request must leave the
 // copy without .work: no manifest cache, artifact or stamp was written.
 let fixture_copy :=
@@ -151,13 +152,18 @@ let development_member :=
     untouched dir
   )
 
-let build_record :=
+// The artifact and its stamp are written only when the action runs.
+let action_record :=
   | (dir : u32) -> (
     let artifact := file (under (dir, ".work/dev/app/run.b0"));
-    let stamp := file (under (dir, ".work/dev/app/run.b0.key"));
+    append (artifact, file (under (dir, ".work/dev/app/run.b0.key")))
+  )
+
+let build_record :=
+  | (dir : u32) -> (
     let root := file (under (dir, ".work/.config/root.key"));
     let app := file (under (dir, ".work/.config/app"));
-    cat (append (artifact, stamp), root, app)
+    cat (action_record dir, root, app)
   )
 
 let set_mode :=
@@ -184,6 +190,64 @@ let development :=
     ensure (kept, "A development scope changed the product build.\n")
   )
 
+// A cycle through a binary is a cycle before it is a non-library edge, so
+// planning reports E4 before any action. A local cycle between libraries
+// is E4 as well. The reader rejects a local edge to a binary earlier (C8).
+let cycles :=
+  | (driver work : u32) -> (
+    let dir := fixture_copy (work, "cycle");
+    let manifest := under (dir, "shared/.config.lr");
+    let original := file manifest;
+    let edge := "deps = [constant, \"//app:run\"],";
+    let _ := save (manifest, replace (original, "deps = [constant],", edge));
+    let _ := expect_text (build_app driver dir 1, "E4");
+    let _ := untouched dir;
+    let exports := "exports = [value = answer],";
+    let back := "deps = [facade],\n  exports = [value = answer],";
+    let _ := save (manifest, replace (original, exports, back));
+    let _ := expect_text (build_app driver dir 1, "E4");
+    untouched dir
+  )
+
+// An output directory that is a symlink resolves outside the output root.
+// The request stops before any action: nothing appears at the link target
+// and no manifest cache is published.
+let escape :=
+  | (driver work : u32) -> (
+    let dir := fixture_copy (work, "escape");
+    let outside := under (work, "escape target");
+    let _ := system_call ("/bin/mkdir\t-p\t", outside);
+    let _ := system_call ("/bin/mkdir\t", under (dir, ".work"));
+    let link := cat (outside, literal "\t", under (dir, ".work/dev"));
+    let _ := system_call ("/bin/ln\t-s\t", link);
+    let _ := expect_text (build_app driver dir 1, "without symlinks");
+    let output := host_open (0, 0, buffer (under (outside, "app")));
+    let _ := ensure (output == 4294967294, "Wrote outside .work.\n");
+    let cache := host_open (0, 0, buffer (under (dir, ".work/.config")));
+    ensure (cache == 4294967294, "Published a manifest cache.\n")
+  )
+
+// Reorder the fields of a tracked manifest. The reader runs again and
+// replaces the cache entry, but the rows, the plan and the action are
+// unchanged, so the artifact and its stamp stay byte-identical.
+let reuse :=
+  | (driver work : u32) -> (
+    let dir := fixture_copy (work, "reuse");
+    let _ := expect_text (build_app driver dir 0, "Built");
+    let action := action_record dir;
+    let slot := under (dir, ".work/.config/app");
+    let entry := file slot;
+    let manifest := under (dir, "app/.config.lr");
+    let fields := "  source = \"main.lr\",\n  deps = [\"//shared:facade\"],\n";
+    let swapped := "  deps = [\"//shared:facade\"],\n  source = \"main.lr\",\n";
+    let _ := save (manifest, replace (file manifest, fields, swapped));
+    let _ := expect_text (build_app driver dir 0, "Reused");
+    let _ := ensure (same (action, action_record dir), "Reran the action.\n");
+    match same (entry, file slot) with
+      | true  -> fail "The edited manifest was not read again.\n"
+      | false -> 0
+  )
+
 let main :=
   | (_ : u32) -> (
     let _ := initialize_driver 0;
@@ -193,5 +257,8 @@ let main :=
     let _ := symlink_alias driver work;
     let _ := development_member driver work;
     let _ := development driver work;
-    out (literal "Development scope checks passed.\n")
+    let _ := cycles driver work;
+    let _ := escape driver work;
+    let _ := reuse driver work;
+    out (literal "Build request checks passed.\n")
   )
