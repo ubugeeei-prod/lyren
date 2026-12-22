@@ -14,6 +14,7 @@ formatter ran.
 | Sample | [sample.lr](sample.lr), its layout and a CRLF copy | [sample.out](sample.out), the same again, and CRLF |
 | Width | [wide.lr](wide.lr), its layout and a CRLF copy | [wide.out](wide.out), the same again, and CRLF |
 | Records | [records.lr](records.lr), its layout and a CRLF copy | [records.out](records.out), the same again, and CRLF |
+| Locals | [locals.lr](locals.lr), its layout and a CRLF copy | [locals.out](locals.out), the same again, and CRLF |
 | Attachment | [attached.lr](attached.lr) and its layout | [attached.out](attached.out), the same again, and the same `lr docs` page for both |
 | Recovery | [recovered.lr](recovered.lr), four broken sources and an S0 fixture | Every byte unchanged, exit 0 |
 | Source limit | 65,536 and then 65,535 spaces | `lr: Next-dialect source limit at byte 65535`, then the spaces |
@@ -52,6 +53,14 @@ comma, and a record field that still passes 88 columns breaks its own
 group. A record that the layout already breaks keeps its layout. A
 singleton, a positional product, a mixed one, a record as the argument
 of another function and one inside a clause body stay on their line.
+
+The locals fixture puts blank lines after an opening parenthesis,
+three between two groups of bindings, one before a comment, one before
+a closing parenthesis, between clauses and between the fields of a
+record. Only the two inside sequences, between groups and before the
+comment, stay, as one blank line each. A sequence inside the hole of a
+string before a blank line and a closing parenthesis keeps none: a
+filter that looked into the hole kept a blank line there.
 
 ## Representative sources
 
