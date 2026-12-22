@@ -1,53 +1,146 @@
-// Replay lyren/.x/tests/division.jsonl against lyren/std/division.lr with
-// the packaged driver. Each program is the app of an lr new project,
-// built with --profile release, so the checks run on the host's native
-// backend: Linux x86-64 in CI and arm64 Mach-O on Apple silicon.
-let division_build :=
-  | (root driver : u32) (fixture : bytes) : u32 -> (
-    let library := file (literal "lyren/std/division.lr");
-    let tests := literal "lyren/.x/tests/division/";
-    let program := file (append (tests, literal fixture));
-    let _ := save (under (root, "app/main.lr"), cat (library, lf 0, program));
-    let args := literal "\t--ai\tbuild\t//app:main\t--profile\trelease";
-    let status := capture_in (append (driver, args), 0, root);
+// Replay lyren/.x/tests/division.jsonl with the packaged driver. Each
+// program is the app of an lr new project. The driver builds it twice:
+// with --profile release as a native product, and as a B0 image that the
+// host's emitter lowers once as built and once after the fold pass of
+// lyren/compiler/opt/fold.lr. All three must give the row's observation
+// on Linux x86-64 in CI and on arm64 Mach-O on Apple silicon.
+
+// How to run a B0 image: the fold tool, the emitter lr uses for a native
+// product and the SDK of the system linker, empty on Linux.
+let lowering := new (u32, u32, u32)
+
+// The release product, then the B0 image as built and after folding.
+let variants := new (u32, u32, u32)
+
+// The JSONL file, its bytes and the offsets of one row and its LF.
+let jsonl_row := new (u32, bytes, u32, u32)
+
+let app_build :=
+  | (root driver : u32) (profile product : bytes) : u32 -> (
+    let args := literal "\t--ai\tbuild\t//app:main\t--profile\t";
+    let status := capture_in (cat (driver, args, literal profile), 0, root);
     let _ := ensure ((length (stream 1)) == 0, "Division build wrote stdout.\n");
     let err := stream 2;
     match status with
-      | 0 -> under (root, ".work/release/app/main")
+      | 0 -> under (root, product)
       | _ -> (
         let _ := log err;
         fail "Division build failed.\n"
       )
   )
 
-// Run a product once and require its exact stdout and exit status. A
-// trap exits with 1 and no diagnostic.
+// Build the fold pass with the driver and keep a copy, since every later
+// build replaces the app's product.
+let fold_tool :=
+  | (root driver : u32) : u32 -> (
+    let source := file (literal "lyren/compiler/opt/fold.lr");
+    let _ := save (under (root, "app/main.lr"), source);
+    let product := app_build root driver "release" ".work/release/app/main";
+    let path := under (root, "fold");
+    let _ := save_mode (path, file product, 448);
+    path
+  )
+
+let host_lowering :=
+  | (root driver tools : u32) : lowering -> (
+    let fold := fold_tool root driver;
+    let host := must_run (literal "uname\t-s", 0, 0);
+    match is (host, "Darwin\n") with
+      | true  -> (
+        let query := literal "/usr/bin/xcrun\t--sdk\tmacosx\t--show-sdk-path";
+        let sdk := must_run (query, 0, 0);
+        let path := slice (sdk, 0, (length sdk) - 1);
+        lowering (fold, under (tools, "darwin_arm64"), path)
+      )
+      | false -> lowering (fold, under (tools, "lower"), 0)
+  )
+
+let host_program :=
+  | (root emitter sdk image : u32) (name : bytes) : u32 -> (
+    let path := under (root, name);
+    let code := run_filter (emitter, image);
+    let _ := match length sdk with
+      | 0 -> save_mode (path, code, 448)
+      | _ -> (
+        let object := append (path, literal ".o");
+        let _ := save (object, code);
+        let ld := literal "/usr/bin/ld\t-arch\tarm64\t-platform_version\tmacos\t";
+        let flags := cat (ld, literal "13.0\t13.0\t-syslibroot\t", sdk);
+        let output := cat (flags, literal "\t-lSystem\t-o\t", path);
+        must_run (cat (output, literal "\t", object), 0, 0)
+      );
+    path
+  )
+
+// The fold pass keeps the image's length and every instruction's index,
+// so a fold only rewrites records in place. It stops at calls, so it
+// leaves the library's arithmetic alone. Also returns 1 when it rewrote
+// the image and 0 when the folded image is identical.
+let build_variants :=
+  | (root driver : u32) (lowering (fold, emitter, sdk) : lowering) (source : u32)
+    : (variants, u32) -> (
+    let _ := save (under (root, "app/main.lr"), source);
+    let product := app_build root driver "release" ".work/release/app/main";
+    let image := file (app_build root driver "b0" ".work/b0/app/main.b0");
+    let plain := host_program root emitter sdk image "plain";
+    let folded := run_filter (fold, image);
+    let _ := ensure ((length folded) == (length image), "Fold resized.\n");
+    let rewritten := match same (folded, image) with
+      | true  -> 0
+      | false -> 1;
+    let folded_program := host_program root emitter sdk folded "folded";
+    (variants (product, plain, folded_program), rewritten)
+  )
+
+let division_source :=
+  | (fixture : bytes) : u32 -> (
+    let library := file (literal "lyren/std/division.lr");
+    let tests := literal "lyren/.x/tests/division/";
+    cat (library, lf 0, file (append (tests, literal fixture)))
+  )
+
+// Run a program once and require its exit status, exact stdout and an
+// empty stderr. A trap exits with 1 and no diagnostic.
 let division_run :=
-  | (root program input expected : u32) -> (
+  | (root program input status expected : u32) -> (
     let path := under (root, "stdin");
     let _ := save (path, input);
-    let status := capture_in (program, path, root);
+    let code := capture_in (program, path, root);
     let _ := ensure ((length (stream 2)) == 0, "Division program wrote stderr.\n");
     let output := stream 1;
     match same (output, expected) with
-      | true  -> ensure (status == 0, "Division program failed.\n")
+      | true  -> match code == status with
+        | true  -> 0
+        | false -> (
+          let _ := log (cat (basename program, literal " exited with ", digits code));
+          fail "\nUnexpected division status.\n"
+        )
       | false -> (
-        let _ := log (cat (input, literal " printed ", output));
+        let shown := cat (basename program, literal " read ", input);
+        let _ := log (cat (shown, literal " and printed ", output));
         fail "\nUnexpected division output.\n"
       )
+  )
+
+let division_runs :=
+  | (root : u32) (variants (product, plain, folded) : variants)
+    (input status expected : u32) -> (
+    let _ := division_run root product input status expected;
+    let _ := division_run root plain input status expected;
+    division_run root folded input status expected
   )
 
 // One run per format checks every pair of words against the oracle in
 // exhaustive.lr and each zero divisor separately. It traps on the first
 // disagreement, so the summary line is the observation.
 let exhaustive_format :=
-  | (root program : u32) (letter name : bytes) (width : u32) -> (
+  | (root : u32) (programs : variants) (letter name : bytes) (width : u32) -> (
     let count := pairs_count width 1;
     let input := append (literal letter, digits width);
     let format := cat (literal name, digits width, literal ": ");
     let pairs := append (digits ((count * count) - count), literal " pairs and ");
     let zeros := append (digits count, literal " zero divisors\n");
-    division_run root program input (cat (format, pairs, zeros))
+    division_runs root programs input 0 (cat (format, pairs, zeros))
   )
 
 let pairs_count :=
@@ -57,12 +150,12 @@ let pairs_count :=
 
 // Widths 1 through 8 of both signs. Returns the number of formats.
 let exhaustive_widths :=
-  | (root program width : u32) : u32 -> match width with
+  | (root : u32) (programs : variants) (width : u32) : u32 -> match width with
     | 9 -> 0
     | _ -> (
-      let _ := exhaustive_format root program "i" "int " width;
-      let _ := exhaustive_format root program "u" "uint " width;
-      2 + (exhaustive_widths root program (width + 1))
+      let _ := exhaustive_format root programs "i" "int " width;
+      let _ := exhaustive_format root programs "u" "uint " width;
+      2 + (exhaustive_widths root programs (width + 1))
     )
 
 // The offset just after "key": in a row, or the row's end when absent.
@@ -88,7 +181,7 @@ let value_end :=
 // The text of one field. A string loses its quotes, an array keeps its
 // brackets and a number ends before a comma or brace.
 let row_value :=
-  | (rows : u32) (b key : bytes) (start end : u32) : u32 -> (
+  | (jsonl_row (rows, b, start, end) : jsonl_row) (key : bytes) : u32 -> (
     let i := value_start b key start end;
     let _ := ensure (i < end, "Division row lacks a field.\n");
     match get (b, i) with
@@ -97,47 +190,114 @@ let row_value :=
       | _  -> slice (rows, i, value_end b i 44 125)
   )
 
+let has_field :=
+  | (jsonl_row (_, b, start, end) : jsonl_row) (key : bytes) : bool ->
+    (value_start b key start end) < end
+
 // A row with an x field gives a type, decimal operands and the array
 // [div, mod, quot, rem]. The program reads the type and operands and
 // must print that array.
 let pair_row :=
-  | (root program rows : u32) (b : bytes) (start end : u32) -> (
-    let kind := row_value rows b "\"type\": " start end;
-    let x := row_value rows b "\"x\": " start end;
-    let y := row_value rows b "\"y\": " start end;
+  | (root : u32) (programs : variants) (line : jsonl_row) -> (
+    let kind := row_value line "\"type\": ";
+    let x := row_value line "\"x\": ";
+    let y := row_value line "\"y\": ";
     let input := cat (kind, literal " ", cat (x, literal " ", y));
-    division_run root program input (row_value rows b "\"expect\": " start end)
+    division_runs root programs input 0 (row_value line "\"expect\": ")
   )
 
-// Returns the number of pair rows replayed.
+let decimal_value :=
+  | (b : bytes) (i value : u32) : u32 -> (
+    let x := get (b, i);
+    match true with
+      | _ when x == 0        -> value
+      | _ when (x - 48) < 10 -> decimal_value b (i + 1) ((value * 10) + (x - 48))
+      | _                    -> fail "Expected a decimal byte.\n"
+  )
+
+// Replay every row with an x field through the pairs program. Returns
+// the number of rows replayed.
 let pair_rows :=
-  | (root program rows : u32) (b : bytes) (start replayed : u32) : u32 ->
-    match start < (length rows) with
-      | false -> replayed
-      | true  -> (
-        let end := line_end (b, start);
-        let count := match (value_start b "\"x\": " start end) < end with
-          | true  -> (
-            let _ := pair_row root program rows b start end;
-            replayed + 1
-          )
-          | false -> replayed;
-        pair_rows root program rows b (end + 1) count
-      )
+  | (root : u32) (programs : variants) (rows : u32) (b : bytes) (start count : u32)
+    : u32 -> match start < (length rows) with
+    | false -> count
+    | true  -> (
+      let end := line_end (b, start);
+      let line := jsonl_row (rows, b, start, end);
+      let next := match has_field line "\"x\": " with
+        | true  -> (
+          let _ := pair_row root programs line;
+          count + 1
+        )
+        | false -> count;
+      pair_rows root programs rows b (end + 1) next
+    )
+
+// A row with an expr field is an S0 revision 7 expression. Inside a u32
+// entry point that writes it, a value is one byte of stdout and trap is
+// exit status 1 with nothing written. Returns 1 when the fold pass
+// rewrote the program.
+let seed_row :=
+  | (root driver : u32) (toolchain : lowering) (line : jsonl_row) : u32 -> (
+    let entry := literal "let main := | (_ : u32) -> write (";
+    let source := cat (entry, row_value line "\"expr\": ", literal ")\n");
+    let (programs, rewritten) := build_variants root driver toolchain source;
+    let expect := row_value line "\"expect\": ";
+    let _ := match is (expect, "trap") with
+      | true  -> division_runs root programs 0 1 0
+      | false -> (
+        let value := decimal_value (buffer expect) 0 0;
+        let _ := ensure (value < 256, "Expected one byte.\n");
+        let byte := alloc 1;
+        let _ := put (byte, 0, value);
+        division_runs root programs 0 0 (literal byte)
+      );
+    rewritten
+  )
+
+// Each S0 row builds its own program, replacing the app and its images,
+// so these rows run after every pair row. Returns the number of rows
+// replayed and of programs the fold pass rewrote.
+let seed_rows :=
+  | (root driver : u32) (toolchain : lowering) (rows : u32) (b : bytes)
+    (start count rewritten : u32) : (u32, u32) -> match start < (length rows) with
+    | false -> (count, rewritten)
+    | true  -> (
+      let end := line_end (b, start);
+      let line := jsonl_row (rows, b, start, end);
+      let (next, folds) := match has_field line "\"expr\": " with
+        | true  -> (
+          let folded := seed_row root driver toolchain line;
+          (count + 1, rewritten + folded)
+        )
+        | false -> (count, rewritten);
+      seed_rows root driver toolchain rows b (end + 1) next folds
+    )
 
 let main :=
   | (_ : u32) -> (
     let _ := initialize_driver 0;
-    let driver := under (arg 1, "lr");
+    let tools := arg 1;
+    let driver := under (tools, "lr");
     let create := append (driver, literal "\t--ai\tnew\tdivision");
     let _ := must_run (create, 0, arg 2);
     let root := under (arg 2, "division");
-    let exhaustive := division_build root driver "exhaustive.lr";
-    let formats := exhaustive_widths root exhaustive 1;
-    let program := division_build root driver "pairs.lr";
+    let toolchain := host_lowering root driver tools;
+    let oracle := division_source "exhaustive.lr";
+    let (checked, _) := build_variants root driver toolchain oracle;
+    let formats := exhaustive_widths root checked 1;
+    let reader := division_source "pairs.lr";
+    let (programs, _) := build_variants root driver toolchain reader;
     let rows := file (literal "lyren/.x/tests/division.jsonl");
-    let replayed := pair_rows root program rows (buffer rows) 0 0;
-    let _ := ensure (0 < replayed, "No division pair rows.\n");
-    let summary := cat (literal "Division: ", digits formats, literal " formats and ");
-    out (cat (summary, digits replayed, literal " pair rows passed.\n"))
+    let b := buffer rows;
+    let pairs := pair_rows root programs rows b 0 0;
+    let (seeds, folds) := seed_rows root driver toolchain rows b 0 0 0;
+    let _ := ensure (0 < pairs, "No division pair rows.\n");
+    let _ := ensure (0 < seeds, "No division S0 rows.\n");
+    let _ := ensure (0 < folds, "The fold pass rewrote no S0 row.\n");
+    let summary := cat (literal "Division: ", digits formats, literal " formats, ");
+    let counts := cat (digits pairs, literal " pair rows and ", digits seeds);
+    let agreed := literal " S0 rows agree as built and folded. ";
+    let folded := cat (agreed, digits folds, literal " S0 images changed.\n");
+    out (cat (summary, counts, folded))
   )

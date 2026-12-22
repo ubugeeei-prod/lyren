@@ -1,26 +1,45 @@
 # Integer division programs
 
 These programs realize rows of [division.jsonl](../division.jsonl) with
-the [division library](../../../std/division.lr) and the native
-toolchain. The [CLI suite](../../../build/tests/division.lr) compiles
-the library before each program and builds it with `--profile release`
-as the `app` member of an `lr new` project. It checks the exit status,
-stdout and an empty stderr of every run on the host target: Linux
-x86-64 in CI and arm64 Mach-O on Apple silicon.
+the native toolchain. The [CLI suite](../../../build/tests/division.lr)
+makes each program the `app` member of an `lr new` project and lets the
+driver build it twice: with `--profile release` as a native product,
+and as a B0 image. The suite lowers that image with the host's emitter
+as built and after the [fold pass](../../../compiler/opt/fold.lr). It
+checks the exit status, stdout and an empty stderr of all three on the
+host target: Linux x86-64 in CI and arm64 Mach-O on Apple silicon.
 
 | Rows | Program | stdin | stdout |
 | --- | --- | --- | --- |
+| all six `seed_*` | `write (expr)` for the row's `expr` | none | one byte, or exit 1 for `trap` |
 | all eight `pair_*` | [pairs.lr](pairs.lr) | the row's type, `x` and `y` | the row's `expect` verbatim |
 | exhaustive | [exhaustive.lr](exhaustive.lr) | `i1` to `i8`, `u1` to `u8` | `int 8: 65280 pairs and 256 zero divisors` |
 
+## S0 rows
+
+A row with an `expr` field is an S0 revision 7 expression. The suite
+compiles it inside `let main := | (_ : u32) -> write (expr)` without
+any library, as the seed sees it. A value is the single byte written
+with status 0. A trap is status 1 with nothing written.
+
+The fold pass computes `7 / 3`, `7 % 3` and `4294967295 % 256` while
+compiling, so those three folded images write a constant. It leaves
+both zero divisors in place, so the folded `7 / 0` and `7 % 0` still
+trap at run time, and it leaves the unselected `1 / 0` arm alone. The
+suite requires the same observation from every variant. It prints how
+many S0 images the fold pass changed and fails if it changed none, so
+the comparison cannot pass vacuously.
+
 ## Pair rows
 
-The suite reads every row with an `x` field from the JSONL file. It
-passes the row's `type`, `x` and `y` to the program, for example
-`i8 -7 3`, and requires the row's `expect` text, here `[-3, 2, -2, -1]`.
-The program elaborates each operand with `literal_word`, so `-128` fits
-`i8` and `128` prints `out_of_range` instead of wrapping. It prints each
-result as a signed decimal, or `zero_divisor` for a failed operation.
+The suite reads every row with an `x` field from the JSONL file and
+compiles [pairs.lr](pairs.lr) after the
+[division library](../../../std/division.lr). It passes the row's
+`type`, `x` and `y` to the program, for example `i8 -7 3`, and requires
+the row's `expect` text, here `[-3, 2, -2, -1]`. The program elaborates
+each operand with `literal_word`, so `-128` fits `i8` and `128` prints
+`out_of_range` instead of wrapping. It prints each result as a signed
+decimal, or `zero_divisor` for a failed operation.
 
 ## Exhaustive formats
 
@@ -33,10 +52,13 @@ operations. The first disagreement prints the format, the operands,
 the operation and the expected word, then traps. Width 8 takes about
 half of a native program's fuel, so each format gets its own run.
 
+The fold pass stops at calls, so it never reaches the library's
+arithmetic, and the folded images of both library programs are
+identical to the originals. Their folded runs guard against a future
+pass that changes a result.
+
 ## Remaining rows
 
-* The six `seed_*` rows are S0 revision 7 expressions. They run through
-  C0 itself, not this library.
 * `slash`, `percent`, `zero`, `transparent`, `unknown` and `pure` need a
   next-dialect checker that resolves integer types and infers effects.
 * `caught`, `guard`, `stale`, `order` and `over` need nonzero evidence
