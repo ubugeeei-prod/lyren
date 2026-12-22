@@ -100,9 +100,11 @@ error token right after it, since a `str` holds only valid UTF-8, and
 lexing resumes there. A backslash never takes a byte above 127, so the
 scalar after it is checked whole: `"\é"` stays a string, whose escape
 text.lr rejects, and `"\<ff>"` ends an error token.
-Whitespace and `//` line comments separate tokens. A byte order mark
-that starts the source is trivia too. Anywhere else U+FEFF is one error
-token.
+Whitespace and `//` line comments separate tokens. A comment ends before
+a byte outside valid UTF-8, which is one error token, so malformed input
+in a comment never parses as a complete tree, and lexing resumes there
+as code. A byte order mark that starts the source is trivia too.
+Anywhere else U+FEFF is one error token.
 
 A hole opens at `${` in a string and closes at its matching brace.
 Braces inside it nest, and a quote opens an embedded string with holes of
@@ -501,9 +503,8 @@ numeral is bounded and never a rounded guess.
 
 Declared precedence graphs, ranges with `..` and hex numbers such as
 `0x1.8p+1` from R189 are missing, and no consumer asks for numeral bits
-yet. A line comment still takes malformed UTF-8 as trivia without an
-error token; the drawn unit, 75 bytes below C0's limit, has no room for
-that check yet. The tree
+yet. lexer.lr is at the 666-line limit, so the next lexical form needs
+a second lexer file, which every parser unit list then names. The tree
 keeps a string with holes, lines or the
 raw prefix as one leaf. It does not parse the expressions in holes. No
 consumer reads literal contents yet: the next-dialect checker reports a

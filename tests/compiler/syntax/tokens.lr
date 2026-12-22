@@ -159,6 +159,23 @@ let tokens_escaped :=
     | 78 -> ("escape_scalar", "\"\\\xc3\xa9\"", "string 0 5, end 5 5")
     | 79 -> ("escape_malformed", "\"\\\xff\"", "error 0 3, error 3 4, end 4 4")
     | 80 -> ("block_ff", "\"\"\"\n\\\xff\n\"\"\"", "error 0 6, error 7 10, end 10 10")
+    | _  -> tokens_comments i
+
+// A line comment ends before a byte outside valid UTF-8, which is one error
+// token, as each byte of a cut or overlong sequence is, and lexing goes on
+// as code after it. Valid scalars stay in the comment. In a hole the
+// literal's error token ends there.
+let tokens_comments :=
+  | (i : u32) : (bytes, bytes, bytes) -> match i with
+    | 81 -> ("comment_malformed", "// c\xffd", "error 4 5, name 5 6, end 6 6")
+    | 82 -> ("comment_scalars", "// \xc3\xa9\xf0\x9f\x98\x80\nx",
+      "name 10 11, end 11 11")
+    | 83 -> ("comment_cut", "x // \xe2\x82", "name 0 1, error 5 6, error 6 7, end 7 7")
+    | 84 -> ("doc_overlong", "/// \xc0\x80\r\nlet",
+      "error 4 5, error 5 6, let 8 11, end 11 11")
+    | 85 -> ("comment_resumes", "// \xff \"q", "error 3 4, error 5 7, end 7 7")
+    | 86 -> ("hole_comment", "\"${a // \xff}\"",
+      "error 0 8, error 8 9, } 9 10, error 10 11, end 11 11")
     | _  -> ("", "", "")
 
 let tokens_word :=
@@ -331,13 +348,13 @@ let main :=
     let out := alloc 32768;
     let _ := check_require "words" (tokens_words 0) "a keyword word differs";
     let cases := tokens_cases b out 0;
-    let _ := check_require "tokens" (cases == 81) "expected 81 cases";
+    let _ := check_require "tokens" (cases == 87) "expected 87 cases";
     let _ := tokens_single "holes" b (tokens_holes 8000) 0 token_string;
     let _ := tokens_single "lines" b (tokens_lines 15000) 0 token_string;
     let _ := tokens_single "openers" b (tokens_unclosed 10000) 2 token_error;
     let _ := tokens_edit b out;
     let _ := tokens_random b (tokens_alphabet 0) 2000 1;
-    let counted := "tokens: 81 cases, 8000 holes and 15000 lines in one literal, ";
+    let counted := "tokens: 87 cases, 8000 holes and 15000 lines in one literal, ";
     check_put (check_join counted "10000 unclosed, 1 edit, 2000 random\n")
   )
 
@@ -360,8 +377,8 @@ let tokens_draw :=
       tokens_draw b alphabet (i + 1) length next
     )
 
-// Only spaces, tabs, line breaks, line comments and a byte order mark at
-// the start of the source lie between two tokens.
+// Only spaces, tabs, line breaks, line comments of well-formed UTF-8 and a
+// byte order mark at the start of the source lie between two tokens.
 let tokens_trivia :=
   | (b : bytes) (i end : u32) : bool -> match i < end with
     | false -> true
@@ -375,7 +392,12 @@ let tokens_trivia :=
         | 10 -> tokens_trivia b (i + 1) end
         | 13 -> tokens_trivia b (i + 1) end
         | 32 -> tokens_trivia b (i + 1) end
-        | _ when comment -> tokens_trivia b (tokens_comment_end b i end) end
+        | _ when comment -> (
+          let stop := tokens_comment_end b i end;
+          match tokens_formed b i stop with
+            | true  -> tokens_trivia b stop end
+            | false -> false
+        )
         | _ when tokens_marked b i -> tokens_trivia b 3 end
         | _ -> false
     )
