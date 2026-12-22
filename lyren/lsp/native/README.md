@@ -73,7 +73,6 @@ tests/compiler/lsp/main.lr
 For `lsp_next_tests`, append `client.lr`, `documents.lr`, the session
 helpers in [next_client.lr](../../../tests/compiler/lsp/next_client.lr),
 the checker cases in [next_checks.lr](../../../tests/compiler/lsp/next_checks.lr),
-the hover cases in [next_hover.lr](../../../tests/compiler/lsp/next_hover.lr),
 the quick fixes in [next_fixes.lr](../../../tests/compiler/lsp/next_fixes.lr)
 and [next.lr](../../../tests/compiler/lsp/next.lr) from the same directory
 to another copy of the prefix. It opens next-dialect sessions over the same
@@ -81,9 +80,18 @@ pipes: the recovery rows of the bars scenarios, a deleted and restored
 brace whose selection and symbols match a fresh parse, checker verdicts
 across edits and inside string holes, unclosed groups, UTF-16 ranges,
 unfinished strings, unsupported characters, each parser limit, the null
-queries, literal hover, formatting, document symbols, folding ranges,
-selection ranges and quick fixes. It also feeds `lsp_syntax` verdict
-lines directly, malformed ones included.
+queries, formatting, document symbols, folding ranges, selection ranges
+and quick fixes. It also feeds `lsp_syntax` verdict lines directly,
+malformed ones included.
+
+The hover cases are a program of their own, `lsp_hover_tests`, since both
+together passed C0's instruction limit. Append `client.lr`, `documents.lr`,
+`next_client.lr`, the cases in
+[next_hover.lr](../../../tests/compiler/lsp/next_hover.lr) and the entry
+[hovers.lr](../../../tests/compiler/lsp/hovers.lr) to a third copy of the
+prefix. It covers string, byte and numeral hover, the counts of bytes and
+scalars, IEEE bits and the kept tree of a snapshot across compaction and
+closing.
 
 Check that each binding table starts with `LRP4`. Older binders can produce
 `LRP2` and leave the scratch and anonymous-file calls as traps. Build the
@@ -112,7 +120,8 @@ open while awaiting each reply, checks framing and EOF, and checks the
 child exit status. It also sends synthetic hover facts directly to the
 two filters to test UTF-16 locations and malformed rows. Run
 `"$dir/lsp_next_tests" "$dir"` the same way, which prints
-`Next-dialect LSP tests passed.` For a standalone smoke test, pipe the
+`Next-dialect LSP tests passed.`, and `"$dir/lsp_hover_tests" "$dir"`,
+which prints `Next-dialect hover tests passed.` For a standalone smoke test, pipe the
 following bytes to the installed host.
 
 ```
