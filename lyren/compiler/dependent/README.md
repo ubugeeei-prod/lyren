@@ -32,7 +32,10 @@ in this order. Each file shares the same arena.
 5. [check.lr](check.lr) selects clauses, checks arguments, usage and
    declarations, then submits every definition to the kernel, including
    both overload arms.
-6. [facts.lr](facts.lr) iterates checked occurrences.
+6. [facts.lr](facts.lr) iterates checked occurrences and holds what the
+   entries add: reading a request into the arena and the standalone
+   error trap. The solver's kernel adapter joins the first five files
+   only.
 
 [display.lr](display.lr) renders normal forms and diagnostic details as the
 separate `//compiler:display` library. Only units that print types link it.
