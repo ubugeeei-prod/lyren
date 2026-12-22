@@ -187,9 +187,25 @@ each of binary16, binary32, binary64 and binary128, with the bits in hex
 and `exact` or `inexact` and any underflow or overflow. So `0.1` shows
 `binary32 3dcccccd inexact`, and `65520` shows `binary16 7c00 inexact,
 overflow`. A width that numerals.lr cannot read is left out. A numeral it
-reads at no width, as one of more than 380 digits, answers `null`. Hover anywhere else, or over a literal with a
-hole or a rejected escape, answers `null`, since such a literal has no
-contents before it runs.
+reads at no width, as one of more than 380 digits, answers `null`.
+
+A last line names the fixed integers of 8, 16, 32 and 64 bits that hold
+the value, unsigned and then signed, as the syntax library's
+[integer check](../syntax/README.md#numeral-bits) decides it: the sign
+counts before the range and nothing is truncated. So `128` shows
+`Fixed integers: u8 u16 u32 u64 i16 i32 i64`, `65520` leaves out `i16`,
+`2.0` fits all eight and `18446744073709551616` reads `none up to 64
+bits`. A hex numeral reads the same way, so `0x1.8p+1` shows the bits of
+3, as `binary32 40400000 exact`, and `0xff` leaves out `i8`. A minus
+written right against the numeral belongs to it, as the
+[data chapter](../.x/spec/14-data.md) reads `-128`: hovering over the
+digits shows `-128`, its bits with the sign set, and `i8 i16 i32 i64`,
+over both tokens. A minus a space apart is an operator, and the hover
+keeps the numeral. A value with a fraction reads `none, the value has a
+fraction`.
+
+Hover anywhere else, or over a literal with a hole or a rejected escape,
+answers `null`, since such a literal has no contents before it runs.
 
 Formatting a next-dialect source runs the same filter as
 `lr fmt --next`. A complete tree gets its [layout](../syntax/README.md#layout)
@@ -272,10 +288,11 @@ the [syntax library](../syntax/). `lsp_syntax` joins
 [syntax.lr](syntax.lr), [verdicts.lr](verdicts.lr),
 [outline.lr](outline.lr) and [fixes.lr](fixes.lr), so it loads the tree
 image that `lsp_parse` writes and never parses. `lsp_hover` joins the
-same first three files, `../syntax/text.lr`, `../syntax/numerals.lr` and
-[literals.lr](literals.lr). query.lr holds what both share: the reply
-envelope, UTF-16 positions and the search for the node at an offset.
-Each filter defines the result of its own requests. `lsp_check` is the
+same first three files, `../syntax/text.lr`, `../syntax/numerals.lr`,
+`../syntax/decimal.lr` and [literals.lr](literals.lr). query.lr holds
+what both share: the reply envelope, UTF-16 positions and the search for
+the node at an offset. Each filter defines the result of its own
+requests. `lsp_check` is the
 [checker filter](../elaborate/README.md) in the order of its README.
 
 [checker]: ../compiler/dependent/README.md#checker-source-order

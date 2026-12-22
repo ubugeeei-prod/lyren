@@ -26,7 +26,7 @@ of its README. That unit leaves no room for the process imports, so the
 | `lsp_render` | shared prefix, [checker sources][checker], `lsp/render.lr` |
 | `lsp_parse` | `syntax/arena.lr`, `syntax/lexer.lr`, `syntax/expressions.lr`, `syntax/groups.lr`, `syntax/clauses.lr`, `elaborate/parse.lr` |
 | `lsp_syntax` | `syntax/arena.lr`, `elaborate/tree.lr`, `lsp/query.lr`, `lsp/syntax.lr`, `lsp/verdicts.lr`, `lsp/outline.lr`, `lsp/fixes.lr` |
-| `lsp_hover` | `syntax/arena.lr`, `elaborate/tree.lr`, `lsp/query.lr`, `syntax/text.lr`, `syntax/numerals.lr`, `lsp/literals.lr` |
+| `lsp_hover` | `syntax/arena.lr`, `elaborate/tree.lr`, `lsp/query.lr`, `syntax/text.lr`, `syntax/numerals.lr`, `syntax/decimal.lr`, `lsp/literals.lr` |
 | `lsp_check` | `syntax/arena.lr`, `elaborate/tree.lr`, then `arena`, `words`, `types`, `scope`, `ownership`, `effects`, `expressions`, `guards`, `declarations`, `print`, `report`, `records` and `main` from `elaborate/` |
 | `fmt_next` | the [syntax sources](../../syntax/) except `syntax/observe.lr`, `fmt/next.lr` |
 | `check` | [C0 sources](../../bootstrap/c0/core/), `compiler/check_entry.lr` |
@@ -90,8 +90,8 @@ together passed C0's instruction limit. Append `client.lr`, `documents.lr`,
 [next_hover.lr](../../../tests/compiler/lsp/next_hover.lr) and the entry
 [hovers.lr](../../../tests/compiler/lsp/hovers.lr) to a third copy of the
 prefix. It covers string, byte and numeral hover, the counts of bytes and
-scalars, IEEE bits and the kept tree of a snapshot across compaction and
-closing.
+scalars, IEEE bits, fixed integer widths and the kept tree of a snapshot
+across compaction and closing.
 
 Check that each binding table starts with `LRP4`. Older binders can produce
 `LRP2` and leave the scratch and anonymous-file calls as traps. Build the
