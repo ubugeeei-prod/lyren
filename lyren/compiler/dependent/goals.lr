@@ -101,10 +101,49 @@ let declaration_at :=
       | _ when p == (load32 (b, 20)) -> latest
       | _ when (get (b, p)) == 31    -> declaration_at b (p + 20) cursor latest true
       | _ when after_registration    -> match get (b, p) with
-        | 1 when cursor < (at_pos (b, p)) -> latest
-        | 1 when 0 < (first (b, p))      -> declaration_at b (p + 20) cursor p false
-        | _                              -> declaration_at b (p + 20) cursor latest true
+        | 1 when cursor < (header_start b p) -> latest
+        | 1 when 0 < (first (b, p))         -> declaration_at b (p + 20) cursor p false
+        | _ -> declaration_at b (p + 20) cursor latest true
       | _ -> declaration_at b (p + 20) cursor latest false
+
+let spacing_before :=
+  | (b : bytes) (i : u32) : u32 -> match i with
+    | 0 -> 0
+    | _ -> match source (b, i - 1) with
+      | 9  -> spacing_before b (i - 1)
+      | 10 -> spacing_before b (i - 1)
+      | 13 -> spacing_before b (i - 1)
+      | 32 -> spacing_before b (i - 1)
+      | _  -> i
+
+let spells_let :=
+  | (b : bytes) (j : u32) : bool -> match (source (b, j)) == 108 with
+    | false -> false
+    | true  -> match (source (b, j + 1)) == 101 with
+      | false -> false
+      | true  -> (source (b, j + 2)) == 116
+
+// The let keyword at j, not the end of a longer name.
+let keyword_at :=
+  | (b : bytes) (j : u32) : bool -> match true with
+    | _ when j == 0                            -> spells_let b j
+    | _ when (letter (source (b, j - 1))) < 37 -> false
+    | _                                        -> spells_let b j
+
+// A declaration's header starts at its let, so the cursor on the keyword
+// or the spacing after it belongs to that declaration. A comment between
+// them hides the keyword, and the header then starts at the name. The
+// first field of a parsed name is its length, and a semantic one has none.
+let header_start :=
+  | (b : bytes) (p : u32) : u32 -> (
+    let name_start := at_pos (b, p);
+    let keyword_end := spacing_before b name_start;
+    match true with
+      | _ when (first (b, p)) == 0            -> name_start
+      | _ when keyword_end < 3                -> name_start
+      | _ when keyword_at b (keyword_end - 3) -> keyword_end - 3
+      | _                                     -> name_start
+  )
 
 let type_field :=
   | (b pool : bytes) (ty : u32) : u32 -> match ty with

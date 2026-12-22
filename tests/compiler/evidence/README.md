@@ -138,13 +138,13 @@ from the same trimmed core, then [goals.lr](goals.lr) sends every row
 of [cases.jsonl](../../dependent/goals/cases.jsonl). A row names a fixture
 or carries its source, gives the cursor byte offset and ends with the
 exact JSON object that the reporter must write. Each run must exit 0
-with empty stderr. All 19 rows must pass.
+with empty stderr. All 21 rows must pass.
 
 | Rows | What they pin |
 | --- | --- |
 | `argument`, `head` | An argument expects its instantiated domain. A call head defers to the body's goal. |
 | `binder`, `group_binder`, `group_domain` | A binder sees earlier binders only. A shared domain sees none of its group. |
-| `declaration`, `keyword` | A declaration name has an empty scope. On `let` the previous declaration still applies. |
+| `declaration`, `keyword`, `between`, `commented_keyword` | A declaration's header, from its `let`, has an empty scope. Spacing before `let`, or a comment between `let` and the name, leaves the previous declaration in place. |
 | `declared`, `signed_binder`, `introduced` | A written signature is the declaration's goal. Each binder of its clause expects the rest of it. |
 | `group_body`, `usage`, `shadowed`, `second_arm` | Grouped lines, written usage, a hidden outer binder and a fresh clause scope |
 | `mismatch`, `after_error`, `unparsed`, `comment` | Partial state after E38, E31 and E30, including errors before the cursor |

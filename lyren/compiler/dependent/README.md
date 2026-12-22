@@ -323,7 +323,10 @@ source traps before any output.
 
 The arena keeps where nodes start but not where they end. A cursor in
 whitespace or on a closing parenthesis therefore reports the nearest node
-to its left, and one on `let` the last node of the previous declaration.
+to its left. A declaration's header starts at its `let`: the reporter
+looks back from the name over spacing for the keyword, so a cursor on
+`let` belongs to the declaration that it starts. A comment between `let`
+and the name hides the keyword, and the header then starts at the name.
 The 20 bytes from 65600 hold the probe: the cursor at 65604, then the node,
 scope and expected type. Only the reporter sets the cursor and reads the
 slot. Elsewhere the cursor is zero, which no syntax node starts at, or
