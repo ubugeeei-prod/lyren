@@ -5,7 +5,7 @@ Linux x86-64 as `solver-replay LOWER0 DIR`. Each stage runs in its own
 process and exits zero with empty stderr.
 
 1. Lower C0 with the seed.
-2. Build the [solver process](../../../solver/) and the
+2. Build the [solver process](../../../tono/) and the
    [second client](../../solver/) as separate executables. The client
    includes no solver or compiler source.
 3. Build the library with [wire.lr](../../solver/wire.lr) and run its

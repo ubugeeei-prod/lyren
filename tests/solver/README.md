@@ -1,7 +1,7 @@
 # Second solver client
 
 This client runs the [solver scenarios](../elaboration/solver.jsonl)
-against the [standalone solver](../../solver/) as a separate process. It
+against the [standalone solver](../../tono/) as a separate process. It
 includes no solver, compiler, kernel or backend source. Its own formula
 language covers sums and products of names and numerals compared with
 `<` or `<=`, at sort `nat` or `u8_wrapping`. It talks to the solver only
