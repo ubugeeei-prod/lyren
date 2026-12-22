@@ -1,9 +1,25 @@
 // lint: width=88
-let profile_plan : (u32, u32, u32) -> u32 =
-  | (graph, target, profile) -> (
-    let rich = append (literal "!", target);
-    let row = cat (rich, literal "\t", name profile);
-    execute ("plan", cat (row, lf 0, graph))
+// Every request of one command plans against the same workspace directory,
+// graph and staging buffer. Stored plans are reusable only when the graph
+// came entirely from cached manifests, so no tracked input changed.
+let planning := new (u32, u32, bytes, bool)
+
+// Cache plans exactly like manifests, with the planner as the reader and
+// one slot per request row. A new plan is staged beside the manifests and
+// published only when the command succeeds.
+let profile_plan :=
+  | (inputs : planning) (target profile : u32) : u32 -> (
+    let planning (dir, graph, pending, reusable) := inputs;
+    let rich := append (literal "!", target);
+    let row := cat (rich, literal "\t", name profile);
+    let plan_slot := append (literal ".work/.config/plan.", cache_key (row, 0, 0));
+    let cached := match reusable with
+      | true  -> relative_path (dir, plan_slot)
+      | false -> 0;
+    let request := cat (row, lf 0, graph);
+    let (plan, entry) := manifest (tool_reader "plan") cached row request (alloc 0);
+    let _ := stage (pending, plan_slot, entry);
+    plan
   )
 
 let native_selector : u32 -> u32 =
@@ -24,9 +40,9 @@ let native_plan : u32 -> u32 =
 
 // Resolve N before task execution or cache lookup. M requires the local
 // Apple toolchain. Explicit Linux ELF output remains cross-compilable.
-let target_plan : (u32, u32, u32) -> u32 =
-  | (graph, target, profile) -> (
-    let plan = profile_plan (graph, target, profile);
+let target_plan :=
+  | (inputs : planning) (target profile : u32) : u32 -> (
+    let plan := profile_plan inputs target profile;
     match record_byte (plan, 0) with
       | 78 -> native_plan plan
       | 77 -> (
@@ -38,9 +54,9 @@ let target_plan : (u32, u32, u32) -> u32 =
   )
 
 // The bootstrap workspace explicitly selects B0 (B binaries, T suites).
-let test_plan : (u32, u32) -> u32 =
-  | (graph, target) -> (
-    let plan = profile_plan (graph, target, literal "dev");
+let test_plan :=
+  | (inputs : planning) (target : u32) : u32 -> (
+    let plan := profile_plan inputs target (literal "dev");
     match record_byte (plan, 0) with
       | 66 -> plan
       | 84 -> plan

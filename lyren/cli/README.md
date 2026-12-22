@@ -228,6 +228,14 @@ linker and its complete input, with metadata and a byte count per source.
 The task runner keeps the validated plans for one invocation. It reads
 sources and outputs when each action runs, including after an exec task.
 
+Planning has its own cache. Each plan is stored in `.work/.config/plan.*`
+with a stamp over the planner, the request and the graph, and is
+published with the manifest entries only when the command succeeds. A
+command reuses a stored plan without running the planner only when every
+manifest came from its cache entry. Any edit to a tracked manifest plans
+again, even one that keeps the rows, and the actions can still be reused.
+`lr pkg` and `--frozen` lock checks always run the planner.
+
 A successful lint task records one digest per input in `.work/lint.key`.
 Each digest covers the lint tool, path and file contents. The next run
 reads every file and checks changed entries again. Missing or unwritable
