@@ -193,8 +193,18 @@ spelling, a fix inserts it at the node's position: `->` after a header,
 the `)` or `}` of a group, `:=` after a name, the comma of a one-field
 product and the semicolon after an update. A missing header, body,
 operand or value needs its author, and so does `with`, since the match
-subject before it may have taken a bar. A reply holds at most 64 fixes.
-Both ends of the range must lie in the text, the start first.
+subject before it may have taken a bar.
+
+An invalid token that is a character the eye may not see also gets a
+fix over its UTF-16 range. A space replaces one that spaces text: the
+no-break space U+00A0, U+1680, U+2000 to U+200A, U+202F, U+205F and the
+ideographic space U+3000. A format control is deleted: the bidirectional
+marks, embeddings, overrides and isolates U+061C, U+200E, U+200F, U+202A
+to U+202E and U+2066 to U+2069, and the zero-width U+200B to U+200D,
+U+2060 and U+FEFF. So `let a`, U+202E, `b := 1` offers `Delete U+202E`
+beside the missing `:=` after `a`. Any other invalid character keeps its
+error without a fix. A reply holds at most 64 fixes. Both ends of the
+range must lie in the text, the start first.
 
 ## Bootstrap interface
 
