@@ -244,4 +244,6 @@ and without entries, a missing registry, another `lyren.lyren`, a
 registry that is not an array, Sublime Text with both directory layouts,
 the JetBrains bundle, and removal: a dry run, byte-identical user files
 afterwards, pruned directories, a second run, a kept user file and an
-incomplete block.
+incomplete block. [editor_matcher.lr](../build/tests/editor_matcher.lr)
+runs as a program of its own and holds `lr check` to the first line that
+`$lyren` reads.
