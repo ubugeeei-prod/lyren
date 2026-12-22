@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Build only the binder, linker and workspace packer before handing off to Lyren.
+set -euo pipefail
+umask 077
+mkdir -p .work
+w=$(mktemp -d "$PWD/.work/boot.XXXXXXXX")
+trap 'rm -rf "$w"' EXIT
+c=lyren/bootstrap/c0/core
+n=lyren/compiler/backends/native
+m=lyren/bootstrap/b0/mlir
+cat "$c"/{lexer,image,signatures,expressions,variants,emit,clauses}.lr \
+    "$n/process_entry.lr" > "$w/bind.lr"
+cat "$n"/{process,host_process,report_process}.lr lyren/cli/native/records.lr \
+    .x/native_host.lr > "$w/api.lr"
+
+mach() {
+    /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
+        -syslibroot "$sdk" -lSystem -o "$w/$1" "$w/$1.o"
+}
+
+translate() {
+    "$mlir" --mlir-to-llvmir "$1" -o "$w/$2.ll"
+    /usr/bin/clang -Wno-override-module -O1 "$w/$2.ll" -o "$w/$2"
+}
+
+case $(uname -s)-$(uname -m) in
+    Darwin-arm64)
+        sdk=$(/usr/bin/xcrun --sdk macosx --show-sdk-path)
+        mlir=${MLIR_TRANSLATE:-$(command -v mlir-translate || echo /opt/homebrew/opt/llvm@17/bin/mlir-translate)}
+        translate "$m/seed.mlir" seed
+        cat "$n"/{darwin_macho,darwin_arm64}.lr > "$w/lower.lr"
+        for tool in c0 lower; do
+            image="$c/compiler.b0"
+            if [[ $tool == lower ]]; then
+                image="$w/lower.b0"
+                "$w/c0" < "$w/lower.lr" > "$image"
+            fi
+            cat "$m/runtime.mlir" > "$w/unit.mlir"
+            "$w/seed" < "$image" >> "$w/unit.mlir"
+            translate "$w/unit.mlir" "$tool"
+        done
+        cat "$n/darwin_macho.lr" > "$w/arm64.lr"
+        sed '/^let main :/,$d' "$n/darwin_arm64.lr" >> "$w/arm64.lr"
+        cat "$n/darwin_host.lr" >> "$w/arm64.lr"
+        cat "$w/arm64.lr" "$n/darwin_process.lr" > "$w/link.lr"
+        for tool in bind link; do
+            "$w/c0" < "$w/$tool.lr" | "$w/lower" > "$w/$tool.o"
+            mach "$tool"
+        done
+        cat "$w/api.lr" .x/{workspace,darwin_pack}.lr |
+            "$w/bind" | "$w/link" > "$w/pack.o"
+        mach pack
+        ;;
+    Linux-x86_64)
+        seed="$m/linux0.static"
+        "$seed" < "$c/compiler.b0" > "$w/c0"
+        chmod 700 "$w/c0"
+        "$w/c0" < "$w/bind.lr" | "$seed" > "$w/bind"
+        cat "$n"/{linux_x64,linux_process}.lr | "$w/c0" | "$seed" > "$w/link"
+        chmod 700 "$w/bind" "$w/link"
+        cat "$w/api.lr" .x/{workspace,pack}.lr | "$w/bind" | "$w/link" > "$w/pack"
+        chmod 700 "$w/pack"
+        ;;
+    *) echo 'Expected Apple silicon or Linux x86-64.' >&2; exit 1 ;;
+esac
+
+"$w/pack" "$w"
+"$w/lr" tasks >/dev/null
+printf '%s\n' "$w/lr" > "$w/current"
+trap - EXIT
+mv -f "$w/current" .work/boot-path
+printf 'Built %s/lr\n' "$w"

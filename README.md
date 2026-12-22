@@ -23,9 +23,17 @@ Syntax, semantics, file formats and APIs can change without notice.
 
 ## Run workspace tasks
 
-Build `lr` for [Linux x86-64](docs/checks.md) or
-[Apple silicon](lyren/cli/native_darwin.md#workspace-integration).
-Put it on `PATH` or set `LR` to its absolute path.
+Run **`./x boot`** once to build `lr` from the checked-in seed. Run it
+again to refresh the local toolchain. Set `LR` to an absolute path to
+use an existing driver instead.
+
+- [Linux x86-64](docs/checks.md) needs Bash, GNU coreutils and procfs.
+- [Apple silicon](lyren/cli/native_darwin.md#workspace-integration) needs
+  Xcode Command Line Tools and MLIR 17. Put `mlir-translate` on `PATH`
+  or set `MLIR_TRANSLATE` to its path.
+
+Optionally enter [`nix-shell`](shell.nix) before bootstrapping. Use a
+nixpkgs with LLVM 17 on macOS. The Apple SDK still comes from the host.
 
 Run `./x` to list tasks, `./x check --dry-run` to preview the plan,
 or `./x check` to run it. Lyren reads the tasks and their dependencies
@@ -44,5 +52,5 @@ track [coverage](.x/coverage.md), resource use and [source languages](.x/languag
 - [Performance goals](docs/performance.md) · [Benchmarks](.x/bench/) · [Contributing](CONTRIBUTING.md)
 - Japanese design book ([PDF](docs/book/language-design.pdf) · [HTML](docs/book/language-design.html), download and open locally)
 
-Lyren (リレン) combines *lyre* with the end of *seven*. Its seven starting points
+Lyren combines *lyre* with the end of *seven*. Its seven starting points
 were Rust, OCaml, Lean, Cubical Agda, Haskell, MoonBit and Go. Source files use `.lr`.
