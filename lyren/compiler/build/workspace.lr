@@ -1,7 +1,8 @@
 // The comptime host of a workspace root. It follows host.lr in the
 // prelude and reuses its request, name, path and row functions. A
 // workspace root publishes a bare workspace row, its members and its
-// profiles for the planner, an empty line and then its tasks. Each task
+// profiles for the planner, an empty line and then its tasks: the root's
+// own, then each member's in member order, named MEMBER#TASK. Each task
 // row continues with exactly what lr run --dry-run prints for the task,
 // and one after row names each task that must finish before it.
 
@@ -19,25 +20,28 @@ let member_named :=
   | (items : members, name : bytes) : bool -> match items with
     | no_members                -> false
     | more_members (item, rest) -> (
-      let member (other, _) := item;
+      let member (other, _, _) := item;
       match same_text (other, name, 0) with
         | true  -> true
         | false -> member_named (rest, name)
     )
 
 // The walk checks each path below the root. A name listed twice is C6,
-// like a duplicate binding in a manifest.
+// like a duplicate binding in a manifest. A member's tasks are checked
+// like the root's, against the member's own list and the workspace's
+// profiles, so a task waits only for tasks of the same member.
 let checked_members :=
-  | (items : members) : u32 -> match items with
+  | (items : members, choices : profiles) : u32 -> match items with
     | no_members                -> 0
     | more_members (item, rest) -> (
-      let member (name, path) := item;
+      let member (name, path, owned) := item;
       let _ := require_value (valid_name (name, 0));
       let _ := require_value (valid_path (path, 0));
       let _ := match member_named (rest, name) with
         | true  -> host_refuse 6
         | false -> 0;
-      checked_members rest
+      let _ := checked_tasks (owned, choices, owned);
+      checked_members (rest, choices)
     )
 
 let profile_lookup := (
@@ -243,7 +247,7 @@ let member_rows :=
   | (items : members) : u32 -> match items with
     | no_members                -> 0
     | more_members (item, rest) -> (
-      let member (name, path) := item;
+      let member (name, path, _) := item;
       let _ := row ("member", name, path);
       member_rows rest
     )
@@ -265,28 +269,56 @@ let optional_field :=
       host_text (text, 0)
     )
 
+// A member's task names the member before #. A root task has no scope.
+let scoped_name :=
+  | (scope : bytes, name : bytes) : u32 -> (
+    let _ := match size scope with
+      | 0 -> 0
+      | _ -> (
+        let _ := host_text (scope, 0);
+        write 35
+      );
+    host_text (name, 0)
+  )
+
 let after_rows :=
-  | (name : bytes, after : tasks) : u32 -> match after with
+  | (scope : bytes, name : bytes, after : tasks) : u32 -> match after with
     | no_tasks                -> 0
     | more_tasks (item, rest) -> (
       let task (first, _, _) := item;
-      let _ := row ("after", name, first);
-      after_rows (name, rest)
+      let _ := host_text ("after\t", 0);
+      let _ := scoped_name (scope, name);
+      let _ := write 9;
+      let _ := scoped_name (scope, first);
+      let _ := write 10;
+      after_rows (scope, name, rest)
     )
 
 let task_rows :=
-  | (items : tasks) : u32 -> match items with
+  | (scope : bytes, items : tasks) : u32 -> match items with
     | no_tasks                -> 0
     | more_tasks (item, rest) -> (
       let task (name, step, after) := item;
       let (kind, first, second, _, argv) := action_parts step;
-      let _ := fields ("task", name, kind);
+      let _ := host_text ("task\t", 0);
+      let _ := scoped_name (scope, name);
+      let _ := write 9;
+      let _ := host_text (kind, 0);
       let _ := optional_field first;
       let _ := optional_field second;
       let _ := argument_fields argv;
       let _ := write 10;
-      let _ := after_rows (name, after);
-      task_rows rest
+      let _ := after_rows (scope, name, after);
+      task_rows (scope, rest)
+    )
+
+let member_task_rows :=
+  | (items : members) : u32 -> match items with
+    | no_members                -> 0
+    | more_members (item, rest) -> (
+      let member (name, _, owned) := item;
+      let _ := task_rows (name, owned);
+      member_task_rows rest
     )
 
 // Check every member, profile and task before the first byte, so a
@@ -295,12 +327,13 @@ let task_rows :=
 let publish_workspace :=
   | (_ : request, value : workspace) : u32 -> (
     let workspace (member_list, profile_list, task_list) := value;
-    let _ := checked_members member_list;
+    let _ := checked_members (member_list, profile_list);
     let _ := checked_profiles profile_list;
     let _ := checked_tasks (task_list, profile_list, task_list);
     let _ := host_text ("workspace\n", 0);
     let _ := member_rows member_list;
     let _ := profile_rows profile_list;
     let _ := write 10;
-    task_rows task_list
+    let _ := task_rows ("", task_list);
+    member_task_rows member_list
   )

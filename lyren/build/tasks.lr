@@ -1,4 +1,5 @@
 // An empty line lists tasks. NAME requests records and ?NAME explains them.
+// A member's task is MEMBER#NAME, and #NAME selects NAME in every member.
 // The driver validates NAME before building either request.
 let request : (bytes, u32) -> u32 =
   | (b, i) -> (
@@ -10,6 +11,7 @@ let request : (bytes, u32) -> u32 =
         let _ := request (b, i + 1);
         4
       )
+      | 35 -> (let saved = put (b, i, x); request (b, i + 1))
       | _ when initial x -> (let saved = put (b, i, x); request (b, i + 1))
       | _ when (x - 48) < 10 -> (let saved = put (b, i, x); request (b, i + 1))
       | _ -> error (9, 1)
@@ -169,10 +171,28 @@ let schedule : (bytes, u32, u32) -> u32 =
       )
   )
 
+// A task name may name a member before #.
+let task_byte :=
+  | (x : u32) : bool -> match x with
+    | 35 -> true
+    | _  -> name_byte x
+
+let task_name_end :=
+  | (b : bytes, i : u32) : u32 -> match task_byte (get (b, i)) with
+    | true  -> task_name_end (b, i + 1)
+    | false -> i
+
+// The request holds NAME, or #NAME for every member's NAME.
 let plan_header :=
   | (b : bytes, start : u32) : u32 -> (
     let _ := say "Plan for ";
-    let _ := name_out (b, start);
+    let _ := match get (b, start) with
+      | 35 -> say "-r "
+      | _  -> 0;
+    let first := match get (b, start) with
+      | 35 -> start + 1
+      | _  -> start;
+    let _ := copy (b, first, task_name_end (b, first));
     say " (run each task once in order and stop on failure)\n"
   )
 
@@ -234,11 +254,11 @@ let field_out :=
 let same_task_name :=
   | (b : bytes, i : u32, j : u32) : bool -> (
     let x := get (b, i);
-    match name_byte x with
+    match task_byte x with
       | true  -> match x == (get (b, j)) with
         | true  -> same_task_name (b, i + 1, j + 1)
         | false -> false
-      | false -> match name_byte (get (b, j)) with
+      | false -> match task_byte (get (b, j)) with
         | true  -> false
         | false -> true
   )
@@ -261,7 +281,7 @@ let row_names :=
     | _ -> (
       let _ := match is (b, i, "task") with
         | true  -> (
-          let _ := name_out (b, i + 5);
+          let _ := field_out (b, i + 5);
           write 10
         )
         | false -> 0;
@@ -324,7 +344,7 @@ let action_text :=
 let explained_row :=
   | (b : bytes, row : u32) : u32 -> (
     let _ := say "  ";
-    let _ := name_out (b, row + 5);
+    let _ := field_out (b, row + 5);
     let _ := say "  ->  ";
     let _ := action_text (b, next_field (b, row + 5));
     let _ := after_names (b, row_end (b, row), true);
@@ -363,12 +383,62 @@ let row_prerequisites :=
         row_prerequisites (b, row_end (b, i), row, pass)
       )
 
+// Return the offset after the # in the task name at i, or 0 for a root
+// task's name.
+let scope_end :=
+  | (b : bytes, i : u32) : u32 -> match get (b, i) with
+    | 35 -> i + 1
+    | _ when task_byte (get (b, i)) -> scope_end (b, i + 1)
+    | _ -> 0
+
+let member_row :=
+  | (b : bytes, i : u32, name : u32) : bool -> match is (b, i, "task") with
+    | false -> false
+    | true  -> (
+      let own := scope_end (b, i + 5);
+      match own with
+        | 0 -> false
+        | _ -> same_task_name (b, own, name)
+    )
+
+// Visit each member's task called name, in member order, which is the
+// order of the rows. Return how many there were.
+let member_visits :=
+  | (b : bytes, i : u32, name : u32, pass : u32, found : u32) : u32 ->
+    match get (b, i) with
+      | 0 -> found
+      | _ -> (
+        let count := match member_row (b, i, name) with
+          | true  -> (
+            let _ := row_schedule (b, i, pass);
+            found + 1
+          )
+          | false -> found;
+        member_visits (b, row_end (b, i), name, pass, count)
+      )
+
+// lr run -r NAME plans NAME of every member that lists it as one plan.
+// Every selected task is checked for cycles before any is emitted, and a
+// task that several of them wait for runs once.
+let every_member :=
+  | (b : bytes, pass : u32, start : u32) : u32 -> (
+    let name := start + 1;
+    let named := check (0 < (get (b, name)), 9, 1);
+    let found := member_visits (b, 1, name, 2, 0);
+    let known := check (0 < found, 8, 1);
+    let _ := match pass with
+      | 4 -> plan_header (b, start)
+      | _ -> 0;
+    member_visits (b, 1, name, pass, 0)
+  )
+
 let section_tasks :=
   | (b : bytes, pass : u32, start : u32) : u32 -> (
     let _ := ingest (b, 1);
     match get (b, start) with
       | 0 when pass == 4 -> error (9, 1)
       | 0 -> row_names (b, 1)
+      | 35 -> every_member (b, pass, start)
       | _ -> (
         let row := task_row (b, 1, start);
         let known := check (0 < row, 8, 1);

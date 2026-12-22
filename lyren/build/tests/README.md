@@ -41,7 +41,10 @@ fixture the typed root [typed/root.lr](typed/root.lr) or the manifest
 [typed/manifest.lr](typed/manifest.lr), which declares the same tasks.
 Both must list, explain, dry-run, plan and run the same tasks, a warm
 build must reuse the typed root's rows, and every rejected root must
-stop before `.work` exists.
+stop before `.work` exists. With [typed/members.lr](typed/members.lr)
+the members own tasks: `app#check` waits for `app#build`, `lr run -r
+build` plans both members' builds in member order, and an invalid last
+step stops the plan before the first build.
 
 The workspace fixture also runs [requests.lr](requests.lr) as its
 own program. It rejects product edges into `.x`, including symlink

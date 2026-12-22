@@ -173,6 +173,14 @@ of the manifest. `lr tasks`, `--explain` and `--dry-run` print the same
 bytes as for a manifest that declares the same tasks in the same order.
 Such a root pins no tools yet.
 
+Each member of a typed root can list tasks of its own. `lr tasks` names
+them `MEMBER#TASK` after the root's tasks, and `lr run app#test` runs one
+of them. `lr run -r test` selects `test` in every member that lists it,
+in member order, as one plan in which a shared step runs once. The plan
+of every step is checked before the first runs, so an unknown task or
+an invalid target fails the command before any action. Every task runs
+in the workspace root.
+
 ## Run lr
 
 For single-file `lr check FILE` and `lr build FILE > ELF`, follow the

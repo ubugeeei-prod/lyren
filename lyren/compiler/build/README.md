@@ -185,13 +185,17 @@ task	build	build	//app:main	dev
 task	check	group
 after	check	lint
 after	check	build
+task	app#test	test	//app:main
 ```
 
+The root's own tasks come first. Each member's tasks follow in member
+order, named `MEMBER#TASK`, here the `test` that the app member lists.
 Before writing anything, the host checks every name, path and argument
-(C5) and refuses a name listed twice (C6). A task that another task
-waits for, and the profile of a build, must be listed under its name with
-the same value, or publication stops with C8. Task values cannot form a
-cycle, because a task holds the tasks it waits for. The rows are cached
+(C5) and refuses a name listed twice in one list (C6). A task that
+another task waits for, and the profile of a build, must be listed under
+its name with the same value, or publication stops with C8. A member's
+task may only wait for tasks of the same member. Task values cannot form
+a cycle, because a task holds the tasks it waits for. The rows are cached
 in `.work/.config/root.key` and published only when the command
 succeeds, like a manifest's.
 
@@ -222,6 +226,10 @@ them back without evaluating. Any edit evaluates and plans again.
   written for the one function it applies.
 - The front end reserves `main` and the entry's local name. Module names
   share C0's global namespace with the library and the host.
+- C0 keeps each value in the frame of the function that binds it, at most
+  62 words. A root that binds many tasks stops with E16, so build long
+  task lists in helper functions, as in the
+  [typed fixture](../../build/tests/typed/root.lr).
 - Manifest exports are not published yet. A workspace root pins no
   tools, and its profiles take no linker or Wasm features, so
   `wasip2` and `wasip3` are not backends of a workspace yet.
