@@ -143,11 +143,16 @@ let rounded :=
     next_bytes (append (head, lines))
   )
 
+// The line of the fixed integers that hold a numeral.
+let integers :=
+  | (held : bytes) : u32 -> append (literal "\\nFixed integers:", literal held)
+
 // A numeral shows its IEEE bits at each width, rounded once from its exact
-// value as numerals.lr reads it: 0.1 is inexact at all four widths, 1 is
-// exact, and 65520 overflows binary16 to infinity but fits the others.
-// numerals.lr reads at most 380 digits, so a numeral of 381 shows
-// nothing, while one of 380 still shows its bits.
+// value as numerals.lr reads it, then the fixed integers that hold it: 0.1
+// is inexact at all four widths and has a fraction, 1 is exact and fits
+// every integer, and 65520 overflows binary16 to infinity but fits the
+// other widths, and u16 but not i16. numerals.lr reads at most 380 digits,
+// so a numeral of 381 shows nothing, while one of 380 still shows its bits.
 let numeral_hovers :=
   | (path : bytes) -> (
     let c := next_client path;
@@ -158,21 +163,27 @@ let numeral_hovers :=
     let tenth_single := bits_line ("32", "3dcccccd", "inexact");
     let tenth_double := bits_line ("64", "3fb999999999999a", "inexact");
     let tenth_quad := bits_line ("128", "3ffb999999999999999999999999999a", "inexact");
-    let tenth := cat (tenth_half, tenth_single, append (tenth_double, tenth_quad));
+    let tenth_wide := append (tenth_double, tenth_quad);
+    let fraction := integers " none, the value has a fraction";
+    let tenth := cat (append (tenth_half, tenth_single), tenth_wide, fraction);
     let tenth_token := span (point (0, 9), point (0, 12));
     let _ := shows (c, "1", point (0, 10), rounded ("0.1", tenth), tenth_token);
     let one_half := bits_line ("16", "3c00", "exact");
     let one_single := bits_line ("32", "3f800000", "exact");
     let one_double := bits_line ("64", "3ff0000000000000", "exact");
     let one_quad := bits_line ("128", "3fff0000000000000000000000000000", "exact");
-    let one := cat (one_half, one_single, append (one_double, one_quad));
+    let one_wide := append (one_double, one_quad);
+    let every := integers " u8 u16 u32 u64 i8 i16 i32 i64";
+    let one := cat (append (one_half, one_single), one_wide, every);
     let one_token := span (point (2, 9), point (2, 10));
     let _ := shows (c, "2", point (2, 9), rounded ("1", one), one_token);
     let large_half := bits_line ("16", "7c00", "inexact, overflow");
     let large_single := bits_line ("32", "477ff000", "exact");
     let large_double := bits_line ("64", "40effe0000000000", "exact");
     let large_quad := bits_line ("128", "400effe0000000000000000000000000", "exact");
-    let large := cat (large_half, large_single, append (large_double, large_quad));
+    let large_wide := append (large_double, large_quad);
+    let sixteen := integers " u16 u32 u64 i32 i64";
+    let large := cat (append (large_half, large_single), large_wide, sixteen);
     let large_token := span (point (4, 9), point (4, 14));
     let _ := shows (c, "3", point (4, 11), rounded ("65520", large), large_token);
     let head := literal "let w := ";
@@ -185,6 +196,55 @@ let numeral_hovers :=
     let _ := receive c;
     let widest := hover_at (c, "5", point (0, 12));
     let _ := contains (widest, " rounded to nearest, ties to even");
+    finish (c, 0)
+  )
+
+let held_by :=
+  | (c : client, id : bytes, at : u32, held : bytes) -> (
+    let reply := hover_at (c, id, at);
+    let line := cat (literal "\\nFixed integers:", literal held, literal "\"}");
+    contains (reply, next_bytes line)
+  )
+
+// R192: the data chapter reads the sign before the range, so 128 fits u8
+// and not i8, while -128, its minus right against it, fits i8 and shows
+// its bits with the sign over both tokens. A minus a space apart is an
+// operator, and the hover keeps the numeral. 2.0 is an integer, and the
+// bounds of u64 and i64 hold their own widths alone, while 2^64 fits none.
+// R189: hex 0x1.8p+1 is 3, and 0xff is 255, which i8 cannot hold.
+let integer_hovers :=
+  | (path : bytes) -> (
+    let c := next_client path;
+    let small := literal "let a := 128\\n\\nlet b := -128\\n\\nlet c := - 128\\n\\n";
+    let whole := literal "let d := 2.0\\n\\nlet e := 18446744073709551615\\n\\n";
+    let past := literal "let f := 18446744073709551616\\n\\n";
+    let least := literal "let g := -9223372036854775808\\n\\n";
+    let hex := literal "let h := 0x1.8p+1\\n\\nlet k := 0xff";
+    let rest := cat (past, least, hex);
+    let _ := open_document (c, "x", "1", cat (small, whole, rest));
+    let _ := receive c;
+    let _ := held_by (c, "1", point (0, 10), " u8 u16 u32 u64 i16 i32 i64");
+    let half := bits_line ("16", "d800", "exact");
+    let single := bits_line ("32", "c3000000", "exact");
+    let double := bits_line ("64", "c060000000000000", "exact");
+    let quad := bits_line ("128", "c0060000000000000000000000000000", "exact");
+    let signed := integers " i8 i16 i32 i64";
+    let negative := cat (append (half, single), append (double, quad), signed);
+    let both := span (point (2, 9), point (2, 13));
+    let _ := shows (c, "2", point (2, 11), rounded ("-128", negative), both);
+    let _ := shows_nothing (c, "3", point (2, 9));
+    let apart := hover_at (c, "4", point (4, 12));
+    let _ := contains (apart, "\"value\":\"128 rounded to nearest, ties to even");
+    let _ := contains (apart, "\"start\":{\"line\":4,\"character\":11}");
+    let _ := held_by (c, "5", point (6, 10), " u8 u16 u32 u64 i8 i16 i32 i64");
+    let _ := held_by (c, "6", point (8, 12), " u64");
+    let _ := held_by (c, "7", point (10, 12), " none up to 64 bits");
+    let _ := held_by (c, "8", point (12, 15), " i64");
+    let three := hover_at (c, "9", point (14, 12));
+    let _ := contains (three, "\"value\":\"0x1.8p+1 rounded to nearest, ties to even");
+    let _ := contains (three, "binary32 40400000 exact");
+    let _ := held_by (c, "10", point (14, 12), " u8 u16 u32 u64 i8 i16 i32 i64");
+    let _ := held_by (c, "11", point (16, 10), " u8 u16 u32 u64 i16 i32 i64");
     finish (c, 0)
   )
 

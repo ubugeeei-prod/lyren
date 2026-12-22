@@ -1,7 +1,8 @@
 // Hover in a next-dialect session, the filter lsp_hover: the contents of
 // the string literal under the cursor, as text.lr of the syntax library
 // reads them, or the IEEE bits of the numeral there, as numerals.lr reads
-// them. Append this file after query.lr and both of them. The host sends
+// them, and the fixed integers that hold it, as decimal.lr decides. Append
+// this file after query.lr and those three. The host sends
 // request H, a packet with the JSON-encoded request ID and the byte offset
 // of the cursor after a tab, then the image when the parse succeeded. The
 // editor has no other fact of a next-dialect source yet, so every other
@@ -223,7 +224,7 @@ let literal_hover :=
       let (node, parent) := literal_at b root 0 (load_word offsets 0) 0;
       match true with
         | _ when node == 0                -> say_text "null" 0
-        | _ when (node_kind b node) == 2  -> number_reply b node
+        | _ when (node_kind b node) == 2  -> number_reply b node parent
         | _                               -> literal_reply b node parent
     )
 
@@ -280,15 +281,35 @@ let say_width :=
       )
   )
 
+// lyren/elaborate/tree.lr leaves the prefix kind unnamed.
+let prefix_kind := 27
+
+// The span of the numeral at node, or of the prefix minus written right
+// against it and the numeral, since the data chapter reads -128 as one
+// signed value before any range.
+let signed_span :=
+  | (b : bytes) (node parent : u32) : (u32, u32) -> (
+    let start := node_start b node;
+    let end := node_end b node;
+    let minus := match true with
+      | _ when parent == 0                                     -> false
+      | _ when opposite ((node_kind b parent) == prefix_kind)  -> false
+      | _ when opposite ((node_end b parent) == end)           -> false
+      | _ when opposite ((node_start b parent) == (start - 1)) -> false
+      | _ -> (source_byte b (start - 1)) == 45;
+    match minus with
+      | true  -> (start - 1, end)
+      | false -> (start, end)
+  )
+
 // A numeral rounds to nearest, ties to even, from its exact decimal value,
 // once for each width. The hover lists the widths that numerals.lr reads,
 // and none of them, as for a numeral with a suffix, answers null.
 let number_reply :=
-  | (b : bytes) (node : u32) : u32 -> (
+  | (b : bytes) (node parent : u32) : u32 -> (
     let work := numeral_work 0;
     let out := alloc 48;
-    let start := node_start b node;
-    let end := node_end b node;
+    let (start, end) := signed_span b node parent;
     let any := match true with
       | _ when bits_found b out work start end 16 -> true
       | _ when bits_found b out work start end 32 -> true
@@ -296,12 +317,58 @@ let number_reply :=
       | _ -> bits_found b out work start end 128;
     match any with
       | false -> say_text "null" 0
-      | true  -> say_bits b out work node start end
+      | true  -> say_bits b out work start end
+  )
+
+let integer_prefix :=
+  | (signed : bool) : bytes -> match signed with
+    | true  -> " i"
+    | false -> " u"
+
+// Each width from width to 64 bits, doubling, whose fixed integer holds the
+// value, as numeral_integer in decimal.lr decides it.
+let say_held :=
+  | (b out : bytes) (work : (bytes, bytes, bytes, bytes, bytes, bytes))
+    (start end width : u32) (signed : bool) : u32 -> match 64 < width with
+    | true  -> 0
+    | false -> (
+      let found := numeral_integer b out work start end width signed;
+      let _ := match found == numeral_in_range with
+        | true  -> (
+          let _ := say_text (integer_prefix signed) 0;
+          say_decimal width
+        )
+        | false -> 0;
+      say_held b out work start end (width * 2) signed
+    )
+
+// The fixed integers of 8 to 64 bits that hold the value, unsigned and
+// then signed. A wider one holds whatever a narrower one does, so 64 bits
+// decide whether any does. A numeral that decimal.lr cannot read has no
+// line.
+let say_integers :=
+  | (b out : bytes) (work : (bytes, bytes, bytes, bytes, bytes, bytes))
+    (start end : u32) : u32 -> (
+    let unsigned := numeral_integer b out work start end 64 false;
+    let signed := numeral_integer b out work start end 64 true;
+    let any := match true with
+      | _ when unsigned == numeral_in_range -> true
+      | _ -> signed == numeral_in_range;
+    match true with
+      | _ when unsigned == numeral_unread -> 0
+      | _ when unsigned == numeral_fractional ->
+        say_text "\\nFixed integers: none, the value has a fraction" 0
+      | _ when opposite any -> say_text "\\nFixed integers: none up to 64 bits" 0
+      | _ -> (
+        let _ := say_text "\\nFixed integers:" 0;
+        let _ := say_held b out work start end 8 false;
+        say_held b out work start end 8 true
+      )
   )
 
 let say_bits :=
   | (b out : bytes) (work : (bytes, bytes, bytes, bytes, bytes, bytes))
-    (node start end : u32) : u32 -> (
+    (start end : u32) : u32 -> (
     let _ := say_text "{\"contents\":{\"kind\":\"plaintext\",\"value\":\"" 0;
     let _ := say_bytes b (syntax_source_base + start) (syntax_source_base + end);
     let _ := say_text " rounded to nearest, ties to even" 0;
@@ -309,6 +376,7 @@ let say_bits :=
     let _ := say_width b out work start end 32;
     let _ := say_width b out work start end 64;
     let _ := say_width b out work start end 128;
+    let _ := say_integers b out work start end;
     let cursor := alloc 12;
     let (line, column) := position_of b cursor start;
     let (last, stop) := position_of b cursor end;
