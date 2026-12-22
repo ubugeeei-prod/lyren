@@ -64,10 +64,15 @@ after a number, one or two bindings, a product pattern and three broken
 bindings. `let f := (a;` followed by `let g := 0` must close the group
 before `let g` and keep `g` a declaration.
 
+Five layouts pin arrow alignment: three typed clauses aligned like a
+table, guarded arms aligned with the guard, a single clause, a header
+broken by a comment and a header one byte past 88, which stay unaligned.
+
 It then reads the 11 top-level fixtures in
 [tests/dependent](../../dependent/). Each must parse completely, lay out
 to the same tree and format to itself. The runner checks the summary
-line, `sources: 13 binder and binding cases, 11 files at a fixed point`.
+line, `sources: 13 binder and binding cases, 5 layouts, 11 files at a
+fixed point`.
 
 ## Limits
 
