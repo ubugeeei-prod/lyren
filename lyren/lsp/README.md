@@ -206,7 +206,10 @@ over both tokens. A minus a space apart is an operator, and the hover
 keeps the numeral. A value with a fraction reads `none, the value has a
 fraction`.
 
-Hover anywhere else, or over a literal with a hole or a rejected escape,
+Inside a hole the literal of its expression answers, so in
+`"x${1.5}y${"in"}"` the `1.5` shows its bits and `"in"` its contents,
+also in a hole of a string in a hole. Hover anywhere else, or over the
+rest of a literal with a hole or over one with a rejected escape,
 answers `null`, since such a literal has no contents before it runs.
 
 Formatting a next-dialect source runs the same filter as
