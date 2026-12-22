@@ -22,6 +22,14 @@ release product and requires status 0, an empty stderr and exactly the
 | [split.lr](split.lr) | operations_split | `10,20,30 \| nothing` for split_at 3 of three words |
 | [region.lr](region.lr) | operations_region, run-time part | `refused other_pool` for a release through a second pool of the same type |
 | [channel.lr](channel.lr) | operations_channel | `send 4: failed, returned 4, receiver closed` |
+| [find.lr](find.lr) | none: "Find and any stop at the first success" | `found 16, pulls: 5` over the squares of [0, 100) |
+
+find.lr has no row of its own. It checks the rule with a counted stage
+outermost: a search over a long span stops at its match, a match before
+an overflowing item never pulls that item, a miss pulls to the end, and
+any answers true at the first pull and false after draining a take of
+two. A find that keeps pulling after a match reports `not found, pulls:
+101` for the first case.
 
 Each program also runs adjacent cases. take: one item of the failing
 source fails after one pull, two and three items stop without another

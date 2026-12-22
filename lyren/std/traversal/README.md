@@ -36,6 +36,8 @@ skip, so each pull does a bounded amount of work.
 | `take n t` | iter.take: at most n items; a spent budget ends without polling t | lazy |
 | `count_items t` | iter.count, pulling every item | `tallied`, `count_failed` |
 | `fold_left step initial t` | iter.fold with `minus_item` or `append_digit`, left to right | `sunk`, `sink_failed` |
+| `find_item test t` | iter.find: the first item that passes, pulling nothing after it | `first_match`, `no_match`, `search_failed` |
+| `any_item test t` | iter.any with the pulls of find_item | `answered`, `answer_failed` |
 | `zip right left` | iter.zip in [zip.lr](zip.lr); `next_pair` pulls it | `pair_emitted` with both items, `pair_skipped`, `pair_done`, `pair_unmatched`, `pair_overflowed` |
 | `collect t` | iter.collect into a region that doubles when full | `collected`, `collect_failed` |
 | `collect_in region t` | iter.collect_in the caller's region of size / 4 words | the same, `region_full` when it overflows |
@@ -70,7 +72,8 @@ partner for. Words need no release, so reporting that item is all that
 releasing it means here. [zip.lr](zip.lr) joins after traversal.lr.
 
 The [operations programs](../../.x/tests/operations/README.md) check
-take, count, fold and zip against their rows.
+take, count, fold and zip against their rows, and find and any against
+the rule that both stop at the first success.
 
 ## Limits
 
@@ -81,7 +84,7 @@ dictionary: a user-defined sink, fold step or source needs a new
 constructor. The budget of `take` is shared by every successor, so an
 older state pulled again sees the spent budget. A zip is not a
 traversal, so it does not compose with the other stages or consumers.
-Enumerate, chain, any and find are not provided.
+Enumerate and chain are not provided.
 
 These are run-time behaviors. None of the static guarantees of the
 contract is checked: nothing stops a program from pulling the same state
