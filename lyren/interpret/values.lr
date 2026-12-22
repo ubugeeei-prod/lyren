@@ -41,8 +41,9 @@ let value_cell := 13
 let value_capture := 16
 
 // A partial application holds its callee, a function or a clause value,
-// and the arguments it supplied. Each supplied argument holds its value
-// and the next one, in source order.
+// and the arguments it supplied. Each supplied argument holds its value,
+// the next one, in source order, and the state of its binding: an owner,
+// or a view of a place lent to the call.
 let value_partial := 17
 
 let value_supplied := 18
@@ -143,15 +144,22 @@ let bears_resource :=
     | 13 -> true
     | _  -> false
 
-// Whether a value has one owner: it holds a resource, or it is a future,
-// which .await consumes, or an option of one. Uses in a run can share any
-// other value. A capture or a partial application shares what it keeps,
-// so it can keep none of these.
-let single_owner :=
+// Whether a value is a future, which .await consumes, or an option of one.
+let holds_future :=
   | (v : bytes) (value : u32) : bool -> match value_kind v value with
-    | 7  -> single_owner v (value_first v value)
+    | 7  -> holds_future v (value_first v value)
     | 12 -> true
-    | _  -> bears_resource v value
+    | _  -> false
+
+// Whether a capture or a partial application, which shares what it keeps,
+// cannot keep a place in this state that holds this value: a future, or
+// an owner of a resource. A view only lends its resource, and nothing can
+// consume what it lends, so sharing it is sound.
+let unshareable :=
+  | (v : bytes) (state value : u32) : bool -> match true with
+    | _ when holds_future v value -> true
+    | _ when state == held_view   -> false
+    | _ -> bears_resource v value
 
 // Whether a value holds a resource that was dropped already, as a view
 // does once the owner it was lent from has been consumed and dropped.
@@ -164,8 +172,9 @@ let dropped_resource :=
 
 // A clause value or a future captures each named binding that its maker's
 // frame sees, newest first, ahead of the captures that frame sees itself.
-// A capture shares the place's value, and a moved place gives none. A
-// resource stays with its place, since the body never names it.
+// A capture shares the place's value, and a moved place gives none. An
+// owner's resource stays with its place, since the body never names it,
+// and a view's capture lends what the view lends.
 let capture_frame :=
   | (v : bytes) (index captures at : u32) : u32 ->
     match index == (run_binding_count v) with
@@ -212,19 +221,20 @@ let spelled_in :=
     | _ -> spelled_in b name (i + 1) stop
 
 // Whether the expression at node names a place of the running frame that
-// still holds a value with one owner. A name counts by its spelling
-// anywhere in the expression's source, even in a text or as a shadowing
-// input, and each scan takes a step per byte.
+// no capture can keep. A name counts by its spelling anywhere in the
+// expression's source, even in a text or as a shadowing input, and each
+// scan takes a step per byte.
 let names_owned :=
   | (b v : bytes) (node index : u32) : bool ->
     match index == (run_binding_count v) with
       | true  -> false
       | false -> (
         let name := run_binding_name v index;
+        let state := run_binding_state v index;
         let held := match true with
           | _ when name == 0 -> false
-          | _ when (run_binding_state v index) == 3 -> false
-          | _ -> single_owner v (run_binding_value v index);
+          | _ when state == 3 -> false
+          | _ -> unshareable v state (run_binding_value v index);
         let start := node_start b node;
         let stop := node_end b node;
         let named := match held with
@@ -239,7 +249,7 @@ let names_owned :=
       )
 
 // Make a clause value or a future with its captures, unless its body
-// names a resource or a future of its surroundings.
+// names an owner of a resource or a future of its surroundings.
 let made_with_captures :=
   | (b v : bytes) (kind node at : u32) : u32 ->
     match names_owned b v node (load_word v 20) with

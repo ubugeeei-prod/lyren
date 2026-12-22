@@ -35,7 +35,7 @@ resolutions that the checker's request `E` wrote for the same image
 follow the image. Each must name an application in the image and a
 nominal declaration of the unit, the table must end the input and hold at
 most 256 records, or nothing runs and the filter prints
-`unsupported tree`. Trimmed, the filter takes 62,353 bytes and 15,128
+`unsupported tree`. Trimmed, the filter takes 62,929 bytes and 15,255
 of C0's 21,999 tokens.
 
 ```text
@@ -63,7 +63,8 @@ frame ends, in reverse order of acquisition, and a view never does.
   values.
 - A view lends what its owner holds only while that lives. Using a view
   whose resource was dropped, as when a callee consumes the owner it was
-  also lent, ends the run as invalid 5.
+  also lent or a clause value keeps the view longer than the owner, ends
+  the run as invalid 5.
 - A clause value runs in a frame of its own, like a declared function,
   and its drops count for the declaration that calls it.
 - `future e` keeps `e` unevaluated. `.await` runs it in a frame of its
@@ -97,8 +98,9 @@ the caller's scope, then runs the clause in a frame of its own. As
   and the partial application keeps the function or clause value and the
   values supplied so far. A later call binds those first, then its own
   arguments, so `twice (first (note "once" 7))` logs `once` a single time.
-  It shares the values it keeps, so supplying one that holds a resource
-  or is a future is unsupported, like such a capture.
+  It shares the values it keeps, so supplying an owner of a resource or
+  a future is unsupported, like such a capture. A place lent to a `ref`
+  or `mut` input stays a view, and every later call binds it as one.
 - Arguments left over apply to the call's value, as application
   associates left. `make (note "a" 5) (note "b" 9)` runs `make`'s body
   before it evaluates the second argument, and logs `a,made,b`.
@@ -126,15 +128,30 @@ entries 0 body - drops - value 5
 Here `make` returned `(| () -> n)` and main called it after `make`'s
 frame ended.
 
-A capture shares its value, so it may hold no resource and be no future,
-which `.await` consumes. Whether a body lends a captured handle or
-consumes it, which would move it into the clause value where it is made,
-is a fact of the checker's types that the image does not carry. Making a
-clause value or a future whose source names a place of its surroundings
-that holds a resource or a future is therefore unsupported. Sharing a
-future would let a clause called twice await it twice. A name counts by
-its spelling, so a text or a shadowing input that spells it counts too.
-A resource or a future that the body never names does not stop it.
+A capture shares its value, so it may own no resource and hold no
+future, which `.await` consumes. Whether a body lends an owner's
+captured handle or consumes it, which would move it into the clause
+value where it is made, is a fact of the checker's types that the image
+does not carry. Making a clause value or a future whose source names an
+owner of a resource of its surroundings, or a place that holds a future,
+is therefore unsupported. Sharing a future would let a clause called
+twice await it twice. A name counts by its spelling, so a text or a
+shadowing input that spells it counts too. A resource or a future that
+the body never names does not stop it.
+
+A view, such as a `ref` or `mut` input, only lends what its owner holds,
+and nothing can consume a loan, so a capture keeps a view as it is. The
+body uses it as the view itself would be used: taking the loan as a
+value is unsupported 3, and a use after the owner dropped the resource,
+as when the clause value outlived that owner, is invalid 5.
+
+```text
+$ printf L | cat - capture_view.image | interpret
+entries 0 body - drops own value 5
+```
+
+Here `peek`'s clause value lent its view of `own`'s handle to `probe`,
+and `own`'s frame dropped the handle after the call.
 
 ## Construction
 
@@ -211,7 +228,7 @@ source offset, as in `invalid 2@318`.
 | Outcome | Detail |
 | --- | --- |
 | `invalid` | 1 a moved value was used, 2 a resource was dropped twice, 3 one leaked, 4 no arm matched, 5 a view was used after what it lends was dropped |
-| `unsupported` | 1 an expression, 2 a call, 3 a loan used as a value, 4 no `main` of unit, 5 a capture or a supplied argument that holds a resource or a future |
+| `unsupported` | 1 an expression, 2 a call, 3 a loan used as a value, 4 no `main` of unit, 5 a capture or a supplied argument that owns a resource or holds a future |
 | `limit` | 1 declarations, 2 bindings, 3 events, 4 resources, 5 values, 6 steps, 7 depth |
 
 An invalid outcome means the checker accepted a unit it should have
@@ -261,11 +278,11 @@ byte, which every evaluation does several times.
 
 ## Not yet
 
-Captures and partial applications that hold a resource or a future, suspension
-itself, loans as values, products other than records, field projection,
-sums beyond `option`, local `let`, effects other than `log` and `fail`,
-handlers of a failure, destructors with effects, constructor clauses and
-top-level values that hold resources are missing. The
+Captures and partial applications that own a resource or hold a future,
+suspension itself, loans as values, products other than records, field
+projection, sums beyond `option`, local `let`, effects other than `log`
+and `fail`, handlers of a failure, destructors with effects, constructor
+clauses and top-level values that hold resources are missing. The
 [execution suite](../../tests/compiler/execution/) keeps a clause value
-that names a handle of its surroundings, and a partial application that
-keeps one, as unsupported runs.
+that names an owner's handle of its surroundings, and a partial
+application that keeps one, as unsupported runs.
