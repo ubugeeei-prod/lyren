@@ -45,7 +45,7 @@ select a parse.
 
 ```text
 unit        = declaration+
-declaration = "let" name [":" expression] ":=" expression
+declaration = "let" name [":" expression] ":=" expression | "let" selection
 expression  = clauses | arrow
 clauses     = clause+
 clause      = "|" atom* [":" slot] ["when" slot] "->" body
@@ -53,8 +53,9 @@ slot        = infix                  -- a bar is infix, -> ends the slot
 body        = arrow                  -- a bare bar ends the body
 arrow       = infix ["->" arrow]
 infix       = operand (operator operand)*
-operand     = "match" slot "with" clauses | binder+
-binder      = name ["@" quantity] | atom
+operand     = "match" slot "with" clauses | ("-" | "!") operand | binder+
+binder      = selection ["@" quantity]        -- @ only after a plain name
+selection   = atom ("." (name | number | group))*
 atom        = name | number | string | group
 quantity    = "0" | "1" | name | "(" quantity ")"
 group       = "(" [elements] ")" | "{" [elements] "}"
