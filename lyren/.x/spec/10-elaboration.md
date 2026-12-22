@@ -64,6 +64,7 @@ following distinctions in the lossless tree.
 | --- | --- |
 | `let x : nat := 42` | Bind a checked value. |
 | `x := 42;` | Update a writable place in a sequence. |
+| `p.y := 42;` | Update just the [selected field](26-destruction.md#field-updates). |
 | `(x, y) := (y, x);` | Simultaneous update. Read the right side before writing disjoint targets. |
 | `(x := 1, y := 2)` | Build a labeled product. No mutation. |
 | `(x := 1,)` | Build a singleton labeled product. |

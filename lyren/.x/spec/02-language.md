@@ -118,7 +118,10 @@ This supersedes historical shorthand example R165.
 
 A leading `..` at a component spreads a value. Positional spread preserves order. Named spread retains labels and order. Check the resulting sequence after resolving overrides. An override replaces its original slot. Allow one explicit override, require resolution of competing sources and preserve unused owned fields in the source where partial moves are legal. Spread cannot expose hidden representation. Recompute dependent implicit fields from the replacement. A spread field already present is not a missing default.
 
-`(x, y) = (y, x)` reads all right sides before writing, recursively respecting shape. A failure during RHS evaluation leaves the destinations unassigned by this operation, without rolling back unrelated effects. Reject conflicting destinations and invalid dependent lengths. Allow swaps of distinct noncopyable owners. Multiple stores do not constitute an atomic operation.
+[Field updates](26-destruction.md#field-updates) select writable places.
+The order of separate writes is independent of declaration order.
+
+`(x, y) := (y, x);` reads all right sides before writing, recursively respecting shape. A failure during RHS evaluation leaves the destinations unassigned by this operation, without rolling back unrelated effects. Reject conflicting destinations and invalid dependent lengths. Allow swaps of distinct noncopyable owners. Multiple stores do not constitute an atomic operation.
 
 ## Control as application
 

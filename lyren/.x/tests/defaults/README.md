@@ -66,7 +66,8 @@ the second column.
 ## Ordered products
 
 [Target observations](products.jsonl) cover [ordered product identity,
-patterns and recovery](../../spec/02-language.md#labels-spread-and-assignment).
+patterns and recovery](../../spec/02-language.md#labels-spread-and-assignment)
+and [field updates](../../spec/26-destruction.md#field-updates).
 These scenarios are pending full-language checks. Suite 39 exercises
 record construction separately with the ordered, reversed and bare_names
 fixtures. The order row skips b and d, then runs their defaults after

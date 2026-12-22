@@ -73,6 +73,40 @@ permissions. Last use includes deferred cleanup and suspended continuations.
 For indexed places require checked disjointness or use an explicit split
 that checks bounds at runtime. Distinct syntax alone proves nothing.
 
+## Field updates
+
+Given a writable point declared with independent fields x then y, both
+statements below are legal. Either statement can also stand alone.
+
+```lr
+p.y := 42;
+p.x := p.y + 1;
+```
+
+A field projection selects a place. [Product order](02-language.md#labels-spread-and-assignment)
+governs construction and matching. It does not impose a write order on
+existing storage. Check access and write authority along the path, including
+nested projections. A shared reference alone grants no direct write.
+A live borrow of x may survive a write to y when their storage and
+invariants are disjoint. A live shared borrow of p or y blocks that write.
+
+Evaluate the replacement once before overwriting the field. If evaluation
+fails, the assignment has performed no store or implicit drop. Effects of
+the right side still stand. On replacement, drop the old live field once
+under its normal cleanup rules. An absent field has no old value to drop.
+Do not run the enclosing destructor, repeat initializers, copy sibling
+owners or invalidate loans to independent fields. To keep the old value
+use [mem.replace](21-resources.md).
+
+Require the resulting value to satisfy its invariants. For a length n
+and a live field of type `array u8 n`, changing n alone to an incompatible
+length fails. Construct and assign a valid whole replacement when the
+fields must change together. Check the same conditions across module
+boundaries and after optimization.
+
+[Target observations](../tests/defaults/products.jsonl) distinguish these
+writes from constructing a new product.
+
 ## Exit paths
 
 Construction failure follows [partial initialization](25-placement.md).
