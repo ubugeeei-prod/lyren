@@ -57,10 +57,11 @@ reborrows it for reading until its call returns, so the reader conflicts
 with an exclusive loan to the same call, and a shared loan never becomes
 exclusive. wide_readers lends the stream to eight nested calls of 21
 arguments, which the checker walks without a native frame for each
-argument. The next three show the order of destruction that
-destruction_order starts from, with no custom destructor: an owner's
-own resource first, then its fields from the last one declared, and a
-call's owners from the last one acquired. parenthesized_readers runs two
+argument, and three_places lends three places to one call, all of whose
+loans end when it returns. The next three show the order of destruction
+that destruction_order starts from, with no custom destructor: an
+owner's own resource first, then its fields from the last one declared,
+and a call's owners from the last one acquired. parenthesized_readers runs two
 shared loans of one stream, one of them in parentheses. The next four
 consume a buffer on one path only. A frame drops the buffer only where
 an arm kept it, as destruction_conditional asks of a field. After two
@@ -94,6 +95,7 @@ value that takes one, so these witnesses read `unsupported 1` and
 | [reborrowed_overlap](cases/reborrowed_overlap.lr) | overlap | `append stream stream` lends the exclusive loan exclusively, then reads it: rejected at the second `stream`. |
 | [strengthened](cases/strengthened.lr) | overlap | A shared loan given to a `mut` input is a type error. |
 | [wide_readers](cases/wide_readers.lr) | reserve | Eight nested checks of calls of 21 arguments end with a verdict. Before the walk was a tail call, the checker trapped without one. |
+| [three_places](cases/three_places.lr) | reserve | `swap a b c` lends three handles, and after it returns `close` may take each one. |
 | [field_order](cases/field_order.lr) | order | `pair` with fields `a` then `b` destroys `pair`, then `b`, then `a`. |
 | [nested_fields](cases/nested_fields.lr) | order | A field that owns fields drops them the same way: `outer,third,inner,second,first`. |
 | [inputs_order](cases/inputs_order.lr) | order | `keep (first 1) (second 2)` destroys `second`, then `first`. |
@@ -168,8 +170,10 @@ differs from the run`. Giving an exclusive loan to a `ref` input whole,
 as the checker did before it reborrowed one, rejects case
 reborrowed_reader as a type error, and letting a shared loan pass to a
 `mut` input accepts case strengthened: both stop with `verdict: differs
-from the status`. The others change `lend_argument` and `end_loan`.
+from the status`. The others change `lend_argument` and `end_loans`.
 
+- Ending only the newest loan of a call: case three_places is rejected
+  at `close a`, `verdict: differs from the status`.
 - Never rejecting a shared loan to the call that holds the exclusive
   one: row overlap is accepted, `verdict: differs from the status`.
 - Rejecting every loan of a place that is lent already, the reader
@@ -216,7 +220,7 @@ printf D | cat - image | ./evaluator
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite, five
-compilations, 36 programs and the 302 of the loan matrix included, in
-4.0 s of user time and 21.1 s of wall time while other builds shared
+compilations, 37 programs and the 302 of the loan matrix included, in
+4.0 s of user time and 18.3 s of wall time while other builds shared
 the machine. On Linux CI the 516 programs of #831 took the suite from
 3.7 to 8.9 seconds.
