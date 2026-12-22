@@ -16,6 +16,7 @@ program to the checker's CLI filter with request byte D.
 | levels_absorb | [levels_absorb.lr](levels_absorb.lr): a function type whose formation takes max(u + 1, u, 1), declared in `type (u + 1)` | accepted |
 | levels_zero | [levels_zero.lr](levels_zero.lr): `a -> type 0` for `a : type u`, declared in `type u` | rejected, found `type max(u, 1)` |
 | levels_internal | [levels_internal.lr](levels_internal.lr): `forall (u : level) -> type u` declared in `type 0` | rejected at `level` |
+| levels_fuel | [levels_fuel.lr](levels_fuel.lr): two constructions of 64 nested function types compared in `same` | blocked by the depth guard (E39) before the conversion is decided |
 
 The checker has no source syntax for a maximum. Pi formation takes the
 maximum of its domain and codomain levels, so `levels_absorb` and
@@ -31,4 +32,3 @@ These rows are pending until the feature in the second column exists.
 | levels_reflect, levels_strict, levels_max | Bare `type`, level unknowns and their constraints. |
 | levels_pair, levels_storage | Dependent pairs. A level cannot fill a runtime input either, see the adjacent case `level_argument`. |
 | levels_path, levels_opaque, levels_explicit | Identity types, `refl` and opaque definitions. |
-| levels_fuel | A blocked verdict. A depth or arena limit ends the check with E39. |

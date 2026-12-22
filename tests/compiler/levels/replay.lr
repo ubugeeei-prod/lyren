@@ -51,30 +51,44 @@ let level_digits_end :=
       | true  -> level_digits_end text (i + 1)
       | false -> i
 
-// A rejection reads E<code>@<offset>, then the rest of its line. Keep the
-// code, the source at the offset and that rest, so the listing pins which
-// rule fired and where.
-let level_rejection :=
+// The source at a diagnostic's offset: the name there, another single
+// byte, or the end of the program.
+let level_source_at :=
+  | (program : bytes) (offset : u32) : bytes -> match offset == (size program) with
+    | true  -> "the end"
+    | false -> slice_of (program, offset, level_name_end program offset offset)
+
+// E39 reports a source, arena or depth limit. Such a check is incomplete,
+// so its verdict is blocked and never a rejection.
+let level_outcome :=
+  | (code : bytes) : bytes -> match same_text (code, "E39") with
+    | true  -> "blocked "
+    | false -> "rejected "
+
+// A failed check reads E<code>@<offset>, then the rest of its line. Keep
+// the code, the source at the offset and that rest, so the listing pins
+// which rule or limit stopped the check and where.
+let level_failure :=
   | (reply program : bytes) : bytes -> (
-    let _ := require (0 < (size reply), "a rejection without a diagnostic");
+    let _ := require (0 < (size reply), "a failure without a diagnostic");
     let _ := require (matches_at (reply, 0, "E", 0), "not a checker diagnostic");
     let sign := key_end (reply, 0, size reply, "@");
     let _ := require (2 < sign, "a diagnostic without a code");
     let code := slice_of (reply, 0, sign - 1);
     let offset := decimal_at reply sign 0;
     let _ := require (offset < ((size program) + 1), "an offset past the program");
-    let named := slice_of (program, offset, level_name_end program offset offset);
     let after := level_digits_end reply sign;
     let rest := slice_of (reply, after, row_end (reply, after));
-    let located := append_bytes ("rejected ", append_bytes (code, " at "));
-    let line := append_bytes (located, named);
+    let verdict := append_bytes (level_outcome code, append_bytes (code, " at "));
+    let line := append_bytes (verdict, level_source_at program offset);
     match size rest with
       | 0 -> line
       | _ -> append_bytes (line, append_bytes (":", rest))
   )
 
-// Acceptance prints D alone and exits 0. A rejection exits 1 after one
-// diagnostic. A trap, any other exit or output on stderr is no verdict.
+// Acceptance prints D alone and exits 0. A rejection or a limit exits 1
+// after one diagnostic. A trap, any other exit or output on stderr is no
+// verdict.
 let level_verdict :=
   | (dir cli program : bytes) : bytes -> (
     let status := cli_status dir cli "D" program;
@@ -85,7 +99,7 @@ let level_verdict :=
         let _ := require (same_text (reply, "D"), "accepted without D");
         "accepted"
       )
-      | 1 -> level_rejection reply program
+      | 1 -> level_failure reply program
       | _ -> (
         let _ := unexpected (cli, " exit ", status);
         ""
