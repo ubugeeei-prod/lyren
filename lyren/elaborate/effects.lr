@@ -1,0 +1,100 @@
+// Effect variables. A binder {e : effect} makes a rigid variable for the
+// clause that binds it. A call never copies the callee's type: it keeps
+// its own solutions on a stack, so the callee's variables are solved from
+// the arguments of that call alone. A variable that no argument solves
+// stays in the effects of the call, unresolved, and no guard admits it.
+
+// Whether a binding in scope binds the variable. Such a variable is rigid
+// here, so no call may solve it.
+let bound_here :=
+  | (e : bytes) (variable i : u32) : bool -> match i == (binding_count e) with
+    | true  -> false
+    | false -> (
+      let ty := binding_type e i;
+      let binds := match (type_kind e ty) == type_effect_variable with
+        | true  -> (type_first e ty) == variable
+        | false -> false;
+      match binds with
+        | true  -> true
+        | false -> bound_here e variable (i + 1)
+    )
+
+let solvable :=
+  | (e : bytes) (variable : u32) : bool -> match variable with
+    | 0 -> false
+    | _ -> opposite (bound_here e variable (scope_floor e))
+
+// The row of the variable's solution for the call being checked, or zero.
+let find_solution :=
+  | (e : bytes) (variable i : u32) : u32 -> match i == (load_word e 60) with
+    | true  -> 0
+    | false -> match (load_word e i) == variable with
+      | true  -> i
+      | false -> find_solution e variable (i + 8)
+
+// Two effect words together: their masks and the one variable they name.
+let merge_words :=
+  | (first second : u32) : u32 -> (
+    let mask := mask_union (effect_bits first) (effect_bits second) 1;
+    let left := effect_variable first;
+    let right := effect_variable second;
+    let variable := match true with
+      | _ when left == 0 -> right
+      | _ when right == 0 -> left
+      | _ when left == right -> left
+      | _ -> unresolved_variable;
+    mask + (variable * 256)
+  )
+
+let solve :=
+  | (e : bytes) (variable word : u32) : bool -> (
+    let found := find_solution e variable (load_word e 64);
+    let top := load_word e 60;
+    let last := elaborate_solution_base + (elaborate_solution_limit * 8);
+    match true with
+      | _ when 0 < found -> (
+        let _ := store_word e (found + 4) (merge_words (load_word e (found + 4)) word);
+        true
+      )
+      | _ when last < (top + 8) -> (
+        let _ := exhausted e limit_solutions 0;
+        false
+      )
+      | _ -> (
+        let _ := store_word e top variable;
+        let _ := store_word e (top + 4) word;
+        let _ := store_word e 60 (top + 8);
+        true
+      )
+  )
+
+// Effects agree when they are equal, when the expected one is a variable
+// this call may solve, or when the found effects fit within the expected
+// ones. A pure function fits where a wider effect is allowed.
+let unify_effects :=
+  | (e : bytes) (expected found : u32) : bool -> (
+    let wanted := effect_variable expected;
+    let given := effect_variable found;
+    let same_variable := match given with
+      | 0 -> true
+      | _ -> given == wanted;
+    match true with
+      | _ when expected == found -> true
+      | _ when solvable e wanted -> solve e wanted found
+      | _ when solvable e given -> solve e given expected
+      | _ when opposite same_variable -> false
+      | _ -> mask_within (effect_bits found) (effect_bits expected) 1
+  )
+
+// The effects of saturating an arrow at this call. A solved variable is
+// replaced by its solution, and an unsolved one stays.
+let call_effects :=
+  | (e : bytes) (word : u32) : u32 -> (
+    let variable := effect_variable word;
+    let found := match solvable e variable with
+      | true  -> find_solution e variable (load_word e 64)
+      | false -> 0;
+    match found with
+      | 0 -> word
+      | _ -> merge_words (effect_bits word) (load_word e (found + 4))
+  )

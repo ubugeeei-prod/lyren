@@ -18,8 +18,23 @@ let synth_node :=
     | 3  -> prim type_string
     | 7  -> synth_apply b e node
     | 8  -> synth_group b e node how
+    | 12 -> synth_closure b e node
     | 17 -> synth_match b e node
     | _  -> unsupported e missing_expression (node_start b node)
+
+// A clause value checks like a function. Its effects stay latent until a
+// call, and its body may use the places in scope.
+let synth_closure :=
+  | (b e : bytes) (node : u32) : u32 -> (
+    let saved_effects := effects e;
+    let saved_variable := effect_variable_of e;
+    let _ := store_word e 28 0;
+    let _ := store_word e 52 0;
+    let ty := check_function b e node;
+    let _ := store_word e 28 saved_effects;
+    let _ := store_word e 52 saved_variable;
+    ty
+  )
 
 // A parenthesized expression keeps the place it contains. Braces, products
 // and ascriptions are not values in this fragment yet.
@@ -155,7 +170,7 @@ let apply_argument :=
       | _ when elaborate_failed e -> 0
       | _ when opposite arrow -> reject_rule e rule_type at
       | _ when pass_argument b e (type_first e f) argument -> (
-        let _ := add_effects e (type_effects e f);
+        let _ := add_effect_word e (call_effects e (type_effects e f));
         type_second e f
       )
       | _ -> reject_rule e rule_type at
@@ -239,16 +254,28 @@ let constructing_type :=
 
 // Calling a function value lends it, so a function is never consumed by
 // being called. A nominal type with constructors constructs from its first
-// argument, and the value takes any further ones.
+// argument, and the value takes any further ones. The call's solutions of
+// effect variables start above those of the call around it and end with
+// it.
 let synth_apply :=
   | (b e : bytes) (node : u32) : u32 -> (
     let head := first_child b node;
     let argument := next_sibling b head;
+    let base := load_word e 64;
+    let top := load_word e 60;
     let nominal := constructing_type b e head;
-    match nominal with
-      | 0 -> apply_arguments b e (synth b e head use_shared) argument
+    let result := match nominal with
+      | 0 -> (
+        let callee := synth b e head use_shared;
+        let _ := store_word e 64 top;
+        apply_arguments b e callee argument
+      )
       | _ -> (
+        let _ := store_word e 64 top;
         let value := construct b e nominal argument;
         apply_arguments b e value (next_sibling b argument)
-      )
+      );
+    let _ := store_word e 60 top;
+    let _ := store_word e 64 base;
+    result
   )
