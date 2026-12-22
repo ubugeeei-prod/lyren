@@ -2,25 +2,37 @@
 
 These programs realize rows of [execution.jsonl](../execution.jsonl)
 with the native toolchain. The [CLI suite](../../../build/tests/executable.lr)
-builds each one as the `app` member of an `lr new` project and checks the
-exit status and both output streams of the product.
+builds each one with `--profile release` as the `app` member of an
+`lr new` project and checks the exit status and both output streams of
+the product. The check covers the host target of each run, Linux x86-64
+in CI and arm64 Mach-O on Apple silicon.
 
-| ID | Program | Observation |
-| --- | --- | --- |
-| execution_release | [release.lr](release.lr) | `--profile release`. Index 1 writes AB and exits 0. Index 2 and EOF (index 4294967295) write only A and exit 1. |
+| ID | Program | stdin | Status | stdout |
+| --- | --- | --- | ---: | --- |
+| execution_release | [release.lr](release.lr) | byte 1 | 0 | `AB` |
+| | | byte 2 or EOF | 1 | `A` |
+| execution_shift | [shift.lr](shift.lr) | `31` | 0 | `2147483648` |
+| | | `32` or `4294967295` | 0 | `I` |
+
+## Bounds
 
 S0 revision 7 traps on a failed bound with status 1 and no diagnostic.
-A process fault reaches the suite as status 255. The sentinel Z occupies
-the arena byte after the two-byte frame, so a Z in the output would mean
-the read happened. The check covers the host target of each run, Linux
-x86-64 in CI and arm64 Mach-O on Apple silicon.
+A process fault reaches the suite as status 255. EOF reads index
+4294967295. The sentinel Z occupies the arena byte after the two-byte
+frame, so a Z in the output would mean the read happened.
+
+## Declared failure
+
+S0 has no shift operator. The suite compiles
+[checked_shl](../../../std/arithmetic.lr) from the standard library
+before the program, which reads its count from stdin. A count at or
+above the width returns `invalid_shift` as data instead of trapping or
+reducing the count modulo 32, and the program goes on to print I.
+`lr test //std:spec` covers the boundary values of both directions.
 
 ## Remaining rows
 
-No other row runs yet. Each needs a feature the toolchain lacks.
-
 * `execution_assume` needs an optimizer that consumes assumptions.
-* `execution_shift` needs a checked operation with a declared failure.
 * `execution_foreign` and `execution_safe` need a trust manifest and an
   unsafe boundary.
 * The other twelve rows need the `lr test --interpret` mode of
