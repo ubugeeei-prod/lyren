@@ -53,6 +53,31 @@ prints it unchanged. A blank line after a comment stays, so
 [lr docs](../build/docs.md) finds the same documented declarations
 before and after formatting.
 
+The filter keeps related locals grouped, as
+[the language chapter](../.x/spec/02-language.md#source-and-formatting)
+asks. After the first element of a sequence, an element whose source
+has a blank line before it, ahead of any comment, keeps one blank line
+there, and any number of blank lines become one. Every other blank line
+inside a declaration goes, as in the layout. So in
+[locals.lr](../../tests/compiler/fmt/locals.lr)
+
+```text
+let total :=
+  | (x : u32) -> (
+    let a := x + 1;
+    let b := a * 2;
+
+    let c := a + b;
+
+    // The result.
+    c
+  )
+```
+
+keeps both of its groups and the comment with `c`. Only these blank
+lines and the one after a comment make a layout depend on the line
+breaks of its source.
+
 A source that parses only with repairs comes back byte for byte, exit 0,
 so the formatter never rewrites text around a region it could not parse.
 An S0 declaration written with `=` does not parse as the next dialect,
@@ -164,6 +189,6 @@ On Apple silicon the packaged filter took 0.095 s for
 with expressions.lr and numerals.lr into 58,533 bytes, whose 59,726-byte
 layout formats to itself. Without the width pass these took 0.081 s and
 0.20 s, and the layout kept 9 lines over 88 columns instead of none.
-Its trimmed unit is 74,112 bytes of C0's 81,919, of which the width
-pass takes 7,204 and the record rule 2,250. The filter stays out of the
-tool archive.
+Its trimmed unit is 76,653 bytes of C0's 81,919. Measured as each
+landed, the width pass took 7,204 of them, the record rule 2,250 and the
+local groups 1,049. The filter stays out of the tool archive.

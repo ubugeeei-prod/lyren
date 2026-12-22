@@ -460,6 +460,51 @@ let fmt_records :=
       fmt_records b (next_sibling b declaration)
     )
 
+// Whether the gap from i to end holds a blank line before its first
+// comment. The gap holds only whitespace and line comments.
+let fmt_blank_gap :=
+  | (b : bytes) (i end breaks : u32) : bool -> match true with
+    | _ when 1 < breaks -> true
+    | _ when i < end -> match source_byte b i with
+      | 10 -> fmt_blank_gap b (i + 1) end (breaks + 1)
+      | 47 -> false
+      | _  -> fmt_blank_gap b (i + 1) end breaks
+    | _ -> false
+
+// After the first element of a sequence, an element whose source has a
+// blank line before it keeps one, so related locals keep their groups.
+// Any number of blank lines become one, and a comment that follows the
+// blank line stays with the element below it.
+let fmt_groups :=
+  | (b : bytes) (element : u32) : u32 -> match element with
+    | 0 -> 0
+    | _ -> (
+      let first := first_token b element;
+      let gap := fmt_blank_gap b (token_end b (first - 1)) (token_start b first) 0;
+      let _ := match starts_line (token_layout b first) with
+        | true  -> match gap with
+          | true  -> put (b, (token_row first) + 1, layout_blank)
+          | false -> 0
+        | false -> 0;
+      fmt_groups b (next_sibling b element)
+    )
+
+// Sequences are kind 10. A string (kind 3) keeps every byte, and the
+// nodes of the expressions in its holes lie inside its one token.
+let fmt_locals :=
+  | (b : bytes) (node : u32) : u32 -> match node with
+    | 0 -> 0
+    | _ -> (
+      let _ := match node_kind b node with
+        | 3  -> 0
+        | 10 -> (
+          let _ := fmt_groups b (next_sibling b (first_child b node));
+          fmt_locals b (first_child b node)
+        )
+        | _  -> fmt_locals b (first_child b node);
+      fmt_locals b (next_sibling b node)
+    )
+
 // Only a complete tree is laid out. A recovered source comes back as read.
 let lay_out :=
   | (b out : bytes) (root length : u32) : u32 -> match syntax_complete b with
@@ -469,6 +514,7 @@ let lay_out :=
       let _ := match node_detail b root with
         | 1 -> fmt_records b (first_child b root)
         | _ -> 0;
+      let _ := fmt_locals b root;
       let _ := store_word b fmt_fitting 0;
       let _ := fmt_wrap b root;
       match syntax_write b out with
