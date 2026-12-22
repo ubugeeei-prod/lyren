@@ -58,6 +58,8 @@ beyond finding the program's file.
 | [late_schema](cases/late_schema.lr) | internal | A level binder after an ordinary input is rejected. |
 | [fuel_within](cases/fuel_within.lr) | fuel | The same comparison at 32 nested function types is decided equal. |
 | [fuel_unequal](cases/fuel_unequal.lr) | fuel | Within the guard, two and three nested function types are rejected. |
+| [fuel_arena_within](cases/fuel_arena_within.lr) | fuel | Ten applications of `wrap a = a -> a` fit the arena. |
+| [fuel_arena](cases/fuel_arena.lr) | fuel | Eleven exhaust it, since substitution copies both uses of `a`. The arena is another limit, so the check is blocked. |
 
 ## Controls
 
