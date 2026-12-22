@@ -34,11 +34,12 @@ release product and requires status 0, an empty stderr and exactly the
 | [chars.lr](chars.lr) | none: text.chars | `6 bytes, 5 scalars` and `collected 104,233,108,108,111` for "héllo" |
 | [reverse.lr](reverse.lr) | none: iter.reverse, `double_ended[A,E]` | `collected 6,5,4,3,2` for the span [2, 7), `not double-ended` for take and chain |
 | [skips.lr](skips.lr) | none: iter.skip, take_while, skip_while | `collected 4,5,6, pulls: 6` for skip 2 of the span [2, 7) |
+| [compare.lr](compare.lr) | none: iter.cmp, eq, is_sorted | `less, pulls: 4 and 4` for [1, 4) against [1, 5) |
 | [picks.lr](picks.lr) | none: iter.last, nth, position, all, max, min | `6, pulls: 6` for last and `4, pulls: 3` for nth 2 of the span [2, 7) |
 | [ends.lr](ends.lr) | none: DoubleEndedIterator next_back, nth_back, rfold, rfind | `f2 b6 f3 b5 f4 b- f-` for alternate pulls of the span [2, 7), `sunk 321` for rfold |
 
 find.lr, chain.lr, enumerate.lr, chars.lr, reverse.lr, skips.lr,
-picks.lr and ends.lr have no row of their own. find.lr checks its rule
+compare.lr, picks.lr and ends.lr have no row of their own. find.lr checks its rule
 with a counted stage outermost: a search over a long span stops at its
 match, a match before an overflowing item never pulls that item, a miss
 pulls to the end, and any answers true at the first pull and false
@@ -108,6 +109,23 @@ then 2 for the rest of [2, 7). None of the three reverses or has ends.
 Controls: a skip that never spends its budget collects nothing, a
 take_while that emits the failing item collects 5 and 8 too, and a
 skip_while that never records the failure drops 2.
+
+compare.lr joins reverse.lr after the library and counts the pulls of
+each side under its own counted stage. [1, 4) equals itself after four
+pulls of each, is less than [1, 5), whose fourth pull emits 4, and
+greater than [1, 3) after three pulls each. 1, 5, 2 against 1, 4, 9 is
+greater after two pulls of each, and the reverse is less. Two empty
+traversals are equal and an empty one is less than [0, 1). The even
+words of [1, 7) equal the doubled words of [1, 4) after seven and four
+pulls, since skips are passed over. An overflow on the first side fails
+before the other is pulled, and one on the other side after one pull of
+each. eq answers true and false, and true for two spans of 100000 words.
+is_sorted is true for [2, 7) and for 3, 3, 4, false for 1, 5, 2 at its
+third pull and for the reversed [2, 7) at its second, true for an empty
+span, and fails at an overflow. Controls: answering equal when the
+first side ends changes three lines, an is_sorted that refuses equal
+neighbors fails 3, 3, 4, and a comparison that recurs through a second
+function traps on the 100000 words.
 
 picks.lr joins reverse.lr after the library and counts every pull of
 each consumer with a counted stage outermost. Over [2, 7), last and max

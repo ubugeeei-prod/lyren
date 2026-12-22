@@ -45,6 +45,8 @@ skip, so each pull does a bounded amount of work.
 | `all_items test t` | iter.all: whether every item passes, stopping at the first that fails | `answered`, `answer_failed` |
 | `last_item t`, `max_item t`, `min_item t` | iter.last, iter.max and iter.min, pulling every item | `some_item`, `no_item`, `item_failed` |
 | `nth_item n t`, `position_of test t` | iter.nth: the item after n others; iter.position: the index of the first item that passes; both stop there | the same |
+| `compare_items other t`, `equal_items other t` | iter.cmp and iter.eq: the items of t against those of other in order, stopping at the first difference | `ordered` with `less`, `equal` or `greater`, or `compare_failed`; `answered`, `answer_failed` |
+| `is_sorted t` | iter.is_sorted: no item smaller than the one before it, stopping at the first that is | `answered`, `answer_failed` |
 | `zip right left` | iter.zip in [zip.lr](zip.lr); `next_pair` pulls it | `pair_emitted` with both items, `pair_skipped`, `pair_done`, `pair_unmatched`, `pair_overflowed` |
 | `exact_remaining t` | the exact-length evidence of t in [exact.lr](exact.lr), without pulling | `exactly n`, `not_exact` |
 | `zip_exact right left` | iter.zip_exact: a zip whose sides certify the same count | `zipped_exactly (zip, n)`, `lengths_differ (left, right)`, `length_unknown` |
@@ -90,6 +92,16 @@ reason, though a span knows its last word, while `nth_item`,
 filter's skip is not an item for nth and position. These carry the word
 kept so far in their state and build a result only at the end, so a
 pull allocates nothing.
+
+`compare_items other t` pulls `t`, the pipeline input, and then `other`
+in each round, as `zip` does, passing over skips on either side. The
+first pair that differs decides, a traversal that ends first is less,
+and nothing is pulled after the decision. Equal pairs recur in tail
+position of `compare_items` alone: S0 runs only self tail calls in
+constant depth, and a comparison that went through a second function
+traps on 100000 equal items. `equal_items` answers whether the
+comparison is `equal`, and `is_sorted` keeps the previous word in its
+state as `max_item` does.
 `fold_left` applies its step in emission order from the initial value;
 both steps check their arithmetic and fail as `sink_overflow` at the
 item they could not take. `math_sum` folds a sink's checked addition or

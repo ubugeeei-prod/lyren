@@ -359,3 +359,87 @@ let max_item :=
 
 let min_item :=
   | (source : traversal) : item_result -> extreme_from false false 0 source
+
+// iter.cmp's result: how the items of a traversal order against another's.
+let ordering := (
+  | less
+  | equal
+  | greater
+)
+
+let compared := (
+  | ordered ordering
+  | compare_failed traversal_failure
+)
+
+// The next step of source that is not a skip.
+let next_item :=
+  | (source : traversal) : step -> (
+    let step (kind, word, rest) := next source;
+    match kind with
+      | skipped    -> next_item rest
+      | emitted    -> step (kind, word, rest)
+      | done       -> step (kind, word, rest)
+      | overflowed -> step (kind, word, rest)
+  )
+
+// iter.cmp: compare the items of source, the pipeline input, with those
+// of other in order, pulling source first in each round. The first pair
+// that differs decides; a traversal that ends first is less. Nothing is
+// pulled after the decision. Equal pairs recurse in tail position of this
+// function alone, so a long comparison runs in constant depth.
+let compare_items :=
+  | (other source : traversal) : compared -> (
+    let step (kind, mine, rest) := next_item source;
+    match kind with
+      | overflowed -> compare_failed (item_overflow mine)
+      | skipped    -> compare_items other rest
+      | done       -> (
+        let step (theirs_kind, theirs, _) := next_item other;
+        match theirs_kind with
+          | done       -> ordered equal
+          | emitted    -> ordered less
+          | skipped    -> ordered less
+          | overflowed -> compare_failed (item_overflow theirs)
+      )
+      | emitted    -> (
+        let step (theirs_kind, theirs, after) := next_item other;
+        match theirs_kind with
+          | done       -> ordered greater
+          | skipped    -> ordered greater
+          | overflowed -> compare_failed (item_overflow theirs)
+          | emitted    -> match true with
+            | _ when mine < theirs -> ordered less
+            | _ when theirs < mine -> ordered greater
+            | _                    -> compare_items after rest
+      )
+  )
+
+// iter.eq: whether both traversals hold the same items, with the pulls
+// of compare_items.
+let equal_items :=
+  | (other source : traversal) : any_result -> match compare_items other source with
+    | ordered order          -> match order with
+      | equal   -> answered true
+      | less    -> answered false
+      | greater -> answered false
+    | compare_failed failure -> answer_failed failure
+
+let sorted_from :=
+  | (seen : bool) (previous : u32) (source : traversal) : any_result -> (
+    let step (kind, word, rest) := next source;
+    match kind with
+      | done       -> answered true
+      | skipped    -> sorted_from seen previous rest
+      | overflowed -> answer_failed (item_overflow word)
+      | emitted    -> match seen with
+        | false -> sorted_from true word rest
+        | true  -> match word < previous with
+          | true  -> answered false
+          | false -> sorted_from true word rest
+  )
+
+// iter.is_sorted: whether no item is smaller than the one before it. It
+// stops at the first that is.
+let is_sorted :=
+  | (source : traversal) : any_result -> sorted_from false 0 source
