@@ -225,7 +225,8 @@ Next-dialect sources need three more filters. `lsp_parse` is the
 [parse filter](../elaborate/parse.lr) after the five parser sources of
 the [syntax library](../syntax/). `lsp_syntax` joins
 `../syntax/arena.lr`, `../elaborate/tree.lr`, [syntax.lr](syntax.lr),
-[verdicts.lr](verdicts.lr) and [outline.lr](outline.lr), so it loads the
+[verdicts.lr](verdicts.lr), [outline.lr](outline.lr) and
+[fixes.lr](fixes.lr), so it loads the
 tree image that `lsp_parse` writes and never parses. `lsp_check` is the
 [checker filter](../elaborate/README.md) in the order of its README.
 
