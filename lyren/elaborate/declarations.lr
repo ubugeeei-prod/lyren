@@ -372,21 +372,78 @@ let elaborate_declaration :=
       | _ -> (kind_value, check_value b e value)
   )
 
-let check_signature :=
-  | (b e : bytes) (index ty : u32) : u32 -> (
+// The type a signature writes, or zero without one.
+let written_type :=
+  | (b e : bytes) (index : u32) : u32 -> (
     let signature := declaration_signature b (declaration_name e index);
     match signature with
-      | 0 -> ty
-      | _ -> (
-        let written := type_of_tree b e (first_child b signature);
-        match unify e ty written with
-          | true  -> written
-          | false -> reject_rule e rule_type (node_start b signature)
-      )
+      | 0 -> 0
+      | _ -> type_of_tree b e (first_child b signature)
+  )
+
+// The first explicit input from pattern on, or zero.
+let explicit_from :=
+  | (b : bytes) (pattern : u32) : u32 -> match pattern with
+    | 0 -> 0
+    | _ when implicit_input b pattern -> explicit_from b (next_sibling b pattern)
+    | _ -> pattern
+
+// The arrow that a call with one argument per explicit input saturates,
+// or zero for a declaration without inputs.
+let saturated_arrow :=
+  | (b e : bytes) (pattern ty : u32) : u32 -> (
+    let input := explicit_from b pattern;
+    let later := match input with
+      | 0 -> 0
+      | _ -> explicit_from b (next_sibling b input);
+    let arrow := resolve e ty;
+    match true with
+      | _ when input == 0 -> 0
+      | _ when later == 0 -> arrow
+      | _ -> saturated_arrow b e later (type_second e arrow)
+  )
+
+// Termination of a recursive group is never certified here, since no
+// input shrinks structurally in this fragment, so its written signature
+// must admit diverge.
+let admits_diverge :=
+  | (b e : bytes) (index written : u32) : bool -> (
+    let value := declaration_value e index;
+    let first := match (node_kind b value) == tree_clauses with
+      | true  -> first_child b (first_child b (first_child b value))
+      | false -> 0;
+    let arrow := saturated_arrow b e first written;
+    match arrow with
+      | 0 -> false
+      | _ -> mask_has (effect_bits (type_effects e arrow)) effect_diverge
+  )
+
+// A written signature is the type every use sees, so the declaration must
+// fit it: its effects within the written ones and its inputs accepting at
+// least what the signature passes.
+let check_signature :=
+  | (b e : bytes) (index found written : u32) : u32 -> (
+    let at := node_start b (declaration_signature b (declaration_name e index));
+    let recursive := (declaration_state e index) == 3;
+    let fits := match written with
+      | 0 -> true
+      | _ -> unify e written found;
+    let total := match recursive with
+      | true  -> opposite (admits_diverge b e index written)
+      | false -> false;
+    match true with
+      | _ when written == 0 -> found
+      | _ when elaborate_failed e -> 0
+      | _ when fits -> match total with
+        | true  -> reject_rule e rule_effect at
+        | false -> written
+      | _ when same_shape e written found -> reject_rule e rule_effect at
+      | _ -> reject_rule e rule_type at
   )
 
 // A declaration's own computation starts with no effects, no guard and a
-// scope floor above every local of the declaration that uses it.
+// scope floor above every local of the declaration that uses it. Its
+// written signature, if any, stands for it while its check runs.
 let check_fresh :=
   | (b e : bytes) (index : u32) : u32 -> (
     let _ := set_declaration e index 1 0 0;
@@ -401,8 +458,10 @@ let check_fresh :=
     let _ := store_word e 28 0;
     let _ := store_word e 52 0;
     let _ := store_word e 64 saved_top;
+    let written := written_type b e index;
+    let _ := set_declaration e index 1 0 written;
     let (kind, found) := elaborate_declaration b e index;
-    let ty := check_signature b e index found;
+    let ty := check_signature b e index found written;
     let _ := store_word e 20 floor;
     let _ := store_word e 24 saved_guard;
     let _ := store_word e 28 saved_effects;
@@ -413,15 +472,31 @@ let check_fresh :=
     ty
   )
 
+// A use of a declaration whose check is still running is recursive, and
+// its written signature stands for it. Without one the group would need
+// monomorphic inference, which this checker lacks.
+let recursive_use :=
+  | (e : bytes) (index at : u32) : u32 -> (
+    let written := declaration_type e index;
+    match written with
+      | 0 -> unsupported e missing_recursion at
+      | _ -> (
+        let _ := set_declaration e index 3 0 written;
+        written
+      )
+  )
+
 // Check a declaration once, on first use. A use of a later declaration
-// nests its check inside the user's, up to the nesting limit.
+// nests its check inside the user's, up to the nesting limit. State 1
+// marks a check in progress and 3 one that its group has used.
 let check_declaration :=
   | (b e : bytes) (index : u32) : u32 -> (
     let at := node_start b (declaration_name e index);
     let nested := load_word e 48;
     match declaration_state e index with
       | 2 -> declaration_type e index
-      | 1 -> unsupported e missing_recursion at
+      | 1 -> recursive_use e index at
+      | 3 -> declaration_type e index
       | _ when nested == elaborate_nesting_limit -> exhausted e limit_nesting at
       | _ -> (
         let _ := store_word e 48 (nested + 1);

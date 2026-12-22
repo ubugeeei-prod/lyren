@@ -24,7 +24,7 @@ these files in this order with one LF between files.
 6. [observe.lr](observe.lr) reports a run in one line.
 
 Append [main.lr](main.lr) for the filter. Request `R` runs the unit in
-the image that follows it. Trimmed, the filter takes 35,974 bytes.
+the image that follows it. Trimmed, the filter takes 39,370 bytes.
 
 ```text
 $ printf I | cat - lyren/.x/tests/guards/fallback.lr | parse > fallback.image
@@ -86,7 +86,7 @@ source offset, as in `invalid 2@318`.
 | Outcome | Detail |
 | --- | --- |
 | `invalid` | 1 a moved value was used, 2 a resource was dropped twice, 3 one leaked, 4 no arm matched |
-| `unsupported` | 1 an expression, 2 a call, 3 a loan used as a value, 4 no `main` of unit |
+| `unsupported` | 1 an expression, 2 a call, 3 a loan used as a value, 4 no `main` of unit, 5 a raised failure |
 | `limit` | 1 declarations, 2 bindings, 3 events, 4 resources, 5 values, 6 steps, 7 depth |
 
 An invalid outcome means the checker accepted a unit it should have
@@ -112,5 +112,7 @@ freed during a run, and a top-level value is evaluated again at each use.
 
 Partial application, clause values that use a local of their
 surroundings, loans as values, products, sums beyond `option`, local
-`let`, effects other than `log`, destructors with effects, constructor
-clauses and top-level values that hold resources are missing.
+`let`, effects other than `log`, failure and its handlers, destructors
+with effects, constructor clauses and top-level values that hold
+resources are missing. A run stops at a raised failure with an
+unsupported outcome.
