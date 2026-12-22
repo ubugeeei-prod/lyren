@@ -48,8 +48,10 @@ let copy : (bytes, u32, u32, bool) -> u32 =
 let text : bytes -> u32 =
   | s -> copy (s, 0, size s, false)
 
-let workspace_file : (bytes, u32, bool) -> u32 =
-  | (b, n, minimal) -> (
+// The app template keeps a first-boot manifest. Its cross-compilation
+// profiles include Wasm features, which a typed workspace cannot state yet.
+let workspace_file : (bytes, u32) -> u32 =
+  | (b, n) -> (
     let path = text (bytes ".config.lr\n");
     let schema = text (
       bytes "let env.workspace.schema.(workspace, member, profile, backend, task, action)\n\n"
@@ -63,9 +65,7 @@ let workspace_file : (bytes, u32, bool) -> u32 =
     let close = text (bytes "\",\n)\n\n");
     let app = text (bytes "let app : member = (\n  path = \"app\",\n)\n\n");
     let dev = text (bytes "let dev : profile = (\n  backend = backend.native,\n)\n\n");
-    let profiles := match minimal with
-      | true -> 0
-      | false -> extra_profiles 0;
+    let profiles := extra_profiles 0;
     let lint = text (bytes "let lint : task = (\n  action = action.lint,\n)\n\n");
     let build = text (
       bytes "let build : task = (\n  action = action.build,\n  target = \"//app:main\",\n  profile = dev,\n)\n\n"
@@ -114,6 +114,50 @@ let package_file : u32 -> u32 =
     write 0
   )
 
+// The minimal template's root is an ordinary module of env.std.build. Its
+// workspace value lists every task that lr run can start and the order of
+// each task's steps, so nothing is registered by a binding's name.
+let typed_workspace : (bytes, u32) -> u32 =
+  | (b, n) -> (
+    let path = text (bytes ".config.lr\n");
+    let start = text (bytes "// The workspace of ");
+    let project = copy (b, 0, n, false);
+    let about = text (bytes ".\n// It lists the app package, the dev profile and ");
+    let listed = text (bytes "the tasks that lr run can\n// start. ");
+    let order = text (bytes "lr tasks lists check, lint, build and test, ");
+    let runs = text (bytes "and lr run check runs\n");
+    let once = text (bytes "// lint, build and test in this order, each once.\n");
+    let root = text (bytes "let {public} root :=\n  | (_ : request) -> (\n");
+    let dev = text (bytes "    let dev := profile (\"dev\", native);\n\n");
+    let lint = text (bytes "    let lint := task (\"lint\", ");
+    let linted = text (bytes "lint_workspace, no_tasks);\n\n");
+    let build = text (bytes "    let build := task (\"build\", ");
+    let built = text (bytes "build_target (\"//app:main\", dev), no_tasks);\n\n");
+    let test = text (bytes "    let test := task (\"test\", ");
+    let tested = text (bytes "test_target \"tests/example.lr\", no_tasks);\n\n");
+    let steps = text (bytes "    let steps := more_tasks (lint, more_tasks (build, ");
+    let stepped = text (bytes "more_tasks (test, no_tasks)));\n\n");
+    let check = text (bytes "    let check := task (\"check\", group, steps);\n\n");
+    let value = text (bytes "    workspace (\n");
+    let app = text (bytes "      more_members (member (\"app\", \"app\"), ");
+    let only = text (bytes "no_members),\n");
+    let profiles = text (bytes "      more_profiles (dev, no_profiles),\n");
+    let tasks = text (bytes "      more_tasks (check, steps)\n    )\n  )\n");
+    write 0
+  )
+
+let typed_package : u32 -> u32 =
+  | _ -> (
+    let path = text (bytes "app/.config.lr\n");
+    let about = text (bytes "// The app package: the binary //app:main, ");
+    let source = text (bytes "built from main.lr.\n");
+    let root = text (bytes "let {public} app :=\n  | (_ : request) -> (\n");
+    let entry = text (bytes "    let entry := binary (\"main\", ");
+    let built = text (bytes "\"main.lr\", no_targets);\n\n");
+    let value = text (bytes "    package (s0_7, more (entry, no_targets))\n  )\n");
+    write 0
+  )
+
 let main_file : (bytes, u32) -> u32 =
   | (b, n) -> (
     let path = text (bytes "app/main.lr\n");
@@ -150,8 +194,12 @@ let main : u32 -> u32 =
       | true -> read 0
       | false -> first;
     let n := read_name (b, 0, start);
-    let workspace := workspace_file (b, n, minimal);
-    let package = package_file 0;
+    let workspace := match minimal with
+      | true -> typed_workspace (b, n)
+      | false -> workspace_file (b, n);
+    let package := match minimal with
+      | true -> typed_package 0
+      | false -> package_file 0;
     let entry = main_file (b, n);
     let suite = suite_file 0;
     let readme = text (bytes "README.md\n# ");

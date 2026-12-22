@@ -73,6 +73,42 @@ let project_created :=
     ensure (is (ignore, ".work/\n"), "Missing build directory exclusion.\n")
   )
 
+// Both projects must answer args with status 0 and the same stdout.
+let same_output :=
+  | (driver app small : u32) (args : bytes) : u32 -> (
+    let (status, expected, _) := lr_session driver app 0 args;
+    let (typed_status, printed, err) := lr_session driver small 0 args;
+    let _ := match status + typed_status with
+      | 0 -> 0
+      | _ -> (
+        let _ := log err;
+        fail "A template failed to plan.\n"
+      );
+    match same (expected, printed) with
+      | true  -> printed
+      | false -> (
+        let _ := log (cat (expected, literal "---\n", printed));
+        fail "The templates plan check differently.\n"
+      )
+  )
+
+// The minimal template writes a typed root and an ordinary app module,
+// which lr checks without running. lr tasks lists the root's tasks in its
+// order, and the check task explains and plans exactly like the app
+// template's manifest task with the same steps.
+let typed_minimal :=
+  | (driver app small : u32) -> (
+    let listed := lr_session driver small 0 "\ttasks";
+    let _ := lr_result listed 0 "check\nlint\nbuild\ntest\n";
+    let _ := same_output driver app small "\trun\tcheck\t--explain";
+    let _ := same_output driver app small "\trun\tcheck\t--dry-run";
+    let root := lr_session driver small 0 "\tcheck\t.config.lr";
+    let _ := ensure ((length (lr_result root 0 "")) == 0, "The root check spoke.\n");
+    let member := lr_session driver small 0 "\tcheck\tapp/.config.lr";
+    let _ := ensure ((length (lr_result member 0 "")) == 0, "The app check spoke.\n");
+    lr_result (lr_session driver small 0 "\ttest\t//app:main") 0 "Hello, small!\n"
+  )
+
 // Both templates, a native test of the app, and every rejection before a
 // file exists: an unknown template, a missing name with --ai, an existing
 // project, an invalid name, extra lr init arguments and a conflicting
@@ -86,6 +122,7 @@ let option_cases :=
     let _ := lr_result app 0 "Hello, first-app!\n";
     let small := under (dir, "small");
     let _ := project_created driver dir "\tnew\tsmall\t--template\tminimal" small;
+    let _ := typed_minimal driver project small;
     let other := lr_session driver dir 0 "\tnew\tbad\t--template\tother";
     let _ := shows (lr_result other 1 "", "Expected app or minimal.");
     let _ := absent (under (dir, "bad"), "Created a project with a bad template.\n");
@@ -127,7 +164,7 @@ let template_root :=
 
 // Without a name lr new asks for one and for the template on stderr and
 // reads each answer through LF. The answers demo and minimal write the
-// same manifest as lr new demo --template minimal. An empty template
+// same root .config.lr as lr new demo --template minimal. An empty template
 // answer selects app.
 let prompt_cases :=
   | (driver work : u32) -> (

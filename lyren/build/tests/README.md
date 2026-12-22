@@ -28,7 +28,9 @@ runs the native Coda replay against them.
 
 The workspace fixture runs [projects.lr](projects.lr) as its own
 program. It creates both templates with `lr new` and `lr init`, runs
-their check task and answers the `lr new` prompts on stdin. Each
+their check task and answers the `lr new` prompts on stdin. The minimal
+template's typed root must list its tasks and explain and plan `check`
+exactly like the app template's manifest. Each
 rejected request, including a closed stdin, an empty or overlong answer
 and an unknown template, must create nothing. Like the request checks
 below it observes only exit status, streams and files, so it also runs
