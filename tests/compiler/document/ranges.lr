@@ -1,11 +1,14 @@
 // lint: width=88
 // Replace every UTF-16 range of each fixture, including reversed ranges and
 // offsets past EOF. Each fixture pins its UTF-16 length and accepted edits.
+// The last flag maps every edited revision's editor lines back to offsets.
+// The ASCII bindings fixture checks them only before editing, to stay
+// within the backend's instruction budget.
 let range_fixture :=
-  | 0 -> ("a\r\nb\rc\n", 7, 168)
-  | 1 -> ("\xf0\x9f\x98\x80\r\n\xe5\xad\x97", 5, 60)
-  | 2 -> ("\r\r\n\n", 4, 60)
-  | _ -> ("let x=(\r\nlet x=(", 16, 816)
+  | 0 -> ("a\r\nb\rc\n", 7, 168, true)
+  | 1 -> ("\xf0\x9f\x98\x80\r\n\xe5\xad\x97", 5, 60, true)
+  | 2 -> ("\r\r\n\n", 4, 60, true)
+  | _ -> ("let x=(\r\nlet x=(", 16, 816, false)
 
 // Each replacement can start or end a line, or join a neighboring CR or LF.
 let range_text :=
@@ -60,6 +63,22 @@ let ends_line :=
     | 13 -> missed (crlf_gap (text, i + 1))
     | _  -> false
 
+let units_at :=
+  | (text : bytes, i : u32) -> (
+    let (_, width) := scalar_width (get (text, i));
+    width
+  )
+
+// Step over the scalar at byte i, returning the next byte, unit, line and
+// character.
+let advance :=
+  | (text : bytes, i : u32, unit : u32, line : u32, col : u32) -> (
+    let (step, width) := scalar_width (get (text, i));
+    match ends_line (text, i) with
+      | true  -> (i + 1, unit + 1, line + 1, 0)
+      | false -> (i + step, unit + width, line, col + width)
+  )
+
 let walk :=
   | (
     text : bytes, i : u32, unit : u32, line : u32, col : u32, target : u32
@@ -69,12 +88,11 @@ let walk :=
       | false -> (accepted, line, col, i)
     | _ when i == (size text) -> (outside_text, 0, 0, 0)
     | _ -> (
-      let (step, width) := scalar_width (get (text, i));
-      let next := unit + width;
-      match true with
-        | _ when target < next -> (split_scalar, 0, 0, 0)
-        | _ when ends_line (text, i) -> walk (text, i + 1, next, line + 1, 0, target)
-        | _ -> walk (text, i + step, next, line, col + width, target)
+      let (next_i, next_unit, next_line, next_col) :=
+        advance (text, i, unit, line, col);
+      match target < next_unit with
+        | true  -> (split_scalar, 0, 0, 0)
+        | false -> walk (text, next_i, next_unit, next_line, next_col, target)
     )
 
 // Return (status, line, character, byte) for one UTF-16 offset.
@@ -92,22 +110,105 @@ let count_units :=
 let unit_length :=
   | (text : bytes) -> count_units (text, 0, 0)
 
-// Check every offset through one past EOF, which must be outside the text.
+// The offset before byte i is a point unless it splits a CRLF.
+let point_agrees :=
+  | (
+    doc : revision, text : bytes, i : u32, unit : u32, line : u32, col : u32
+  ) -> (
+    let (status, actual_line, character, byte) := position (doc, unit);
+    let place := both (actual_line == line, character == col);
+    match crlf_gap (text, i) with
+      | true  -> status == split_crlf
+      | false -> both (both (status == accepted, byte == i), place)
+  )
+
+// A scalar that needs two UTF-16 units leaves one offset inside it.
+let inside_agrees :=
+  | (doc : revision, unit : u32, width : u32) -> match width with
+    | 2 -> (
+      let (status, _, _, _) := position (doc, unit + 1);
+      status == split_scalar
+    )
+    | _ -> true
+
+// Walk the text once and compare position with the walk at every offset
+// through one past EOF.
 let check_positions :=
-  | (doc : revision, text : bytes, unit : u32, last : u32) : bool ->
-    match last < unit with
+  | (
+    doc : revision, text : bytes, i : u32, unit : u32, line : u32, col : u32
+  ) : bool -> match true with
+    | _ when missed (point_agrees (doc, text, i, unit, line, col)) -> false
+    | _ when i == (size text) -> (
+      let (status, _, _, _) := position (doc, unit + 1);
+      status == outside_text
+    )
+    | _ when missed (inside_agrees (doc, unit, units_at (text, i))) -> false
+    | _ -> (
+      let (next_i, next_unit, next_line, next_col) :=
+        advance (text, i, unit, line, col);
+      check_positions (doc, text, next_i, next_unit, next_line, next_col)
+    )
+
+let positions_agree :=
+  | (doc : revision, text : bytes) -> check_positions (doc, text, 0, 0, 0, 0)
+
+let rejected_at :=
+  | (doc : revision, line : u32, character : u32, reason : u32) -> (
+    let (status, _) := offset_at (doc, line, character);
+    status == reason
+  )
+
+// A point maps back through offset_at. One character past it is inside a
+// two-unit scalar that starts there.
+let point_maps :=
+  | (doc : revision, text : bytes, i : u32, unit : u32, line : u32, col : u32) -> (
+    let (status, offset) := offset_at (doc, line, col);
+    let mapped := both (status == accepted, offset == unit);
+    let paired := match i == (size text) with
+      | true  -> false
+      | false -> (units_at (text, i)) == 2;
+    match paired with
+      | true  -> both (mapped, rejected_at (doc, line, col + 1, split_scalar))
+      | false -> mapped
+  )
+
+// After the final point, neither a later character nor a later line exists.
+let past_end :=
+  | (doc : revision, line : u32, col : u32) -> (
+    let after_content := rejected_at (doc, line, col + 1, outside_text);
+    both (after_content, rejected_at (doc, line + 1, 0, outside_text))
+  )
+
+// Walk the text once and map every point back to its offset. When a point
+// begins a later line, one character past the previous point (pl, pc) is
+// outside the text, even where a CRLF gap separates them.
+let check_lines :=
+  | (
+    doc : revision, text : bytes, i : u32, unit : u32, line : u32, col : u32,
+    pl : u32, pc : u32
+  ) : bool -> (
+    let gap := crlf_gap (text, i);
+    let ended := match both (missed gap, pl < line) with
+      | true  -> rejected_at (doc, pl, pc + 1, outside_text)
+      | false -> true;
+    let mapped := match gap with
       | true  -> true
-      | false -> (
-        let (want, line, col, at) := oracle (text, unit);
-        let (status, actual_line, character, byte) := position (doc, unit);
-        let place := both (actual_line == line, character == col);
-        let same := match want with
-          | 0 -> both (both (status == 0, place), byte == at)
-          | _ -> status == want;
-        match same with
-          | true  -> check_positions (doc, text, unit + 1, last)
-          | false -> false
+      | false -> point_maps (doc, text, i, unit, line, col);
+    let (l, c) := match gap with
+      | true  -> (pl, pc)
+      | false -> (line, col);
+    match true with
+      | _ when missed (both (ended, mapped)) -> false
+      | _ when i == (size text) -> past_end (doc, l, c)
+      | _ -> (
+        let (next_i, next_unit, next_line, next_col) :=
+          advance (text, i, unit, line, col);
+        check_lines (doc, text, next_i, next_unit, next_line, next_col, l, c)
       )
+  )
+
+let lines_agree :=
+  | (doc : revision, text : bytes) -> check_lines (doc, text, 0, 0, 0, 0, 0, 0)
 
 let spliced :=
   | (text : bytes, left : u32, right : u32, added : bytes) -> (
@@ -154,15 +255,19 @@ let reverse :=
 let accepted_range :=
   | (
     base : revision, inc : revision, cold : revision,
-    text : bytes, left : u32, right : u32, added : bytes, start : u32
+    sample : u32, left : u32, right : u32, added : bytes, start : u32
   ) -> (
+    let (text, _, _, mapped) := range_fixture sample;
     let edited := spliced (text, left, right, added);
-    let last := (unit_length edited) + 1;
     let width := size added;
+    let lines := match mapped with
+      | true  -> lines_agree (inc, edited)
+      | false -> true;
     match true with
       | _ when missed (equal_bytes (text_copy inc, edited)) -> "text"
       | _ when missed ((version inc) == 1) -> "version"
-      | _ when missed (check_positions (inc, edited, 0, last)) -> "positions"
+      | _ when missed (positions_agree (inc, edited)) -> "positions"
+      | _ when missed lines -> "editor lines"
       | _ when 0 < (document (cold, edited, 1)) -> "fresh open"
       | _ when missed (same_tree (inc, cold)) -> "fresh parse"
       | _ when missed (check_identity (base, inc, left, right, width, 0)) ->
@@ -190,14 +295,14 @@ let attempt :=
     base : revision, inc : revision, cold : revision,
     sample : u32, start : u32, end : u32, choice : u32
   ) -> (
-    let (text, _, _) := range_fixture sample;
+    let (text, _, _, _) := range_fixture sample;
     let added := range_text choice;
     let (want, left, right) := expected_status (text, start, end);
     let status := edit (base, inc, 0, start, end, added);
     let stage := match true with
       | _ when missed (status == want) -> "status"
       | _ when 0 < status -> ""
-      | _ -> accepted_range (base, inc, cold, text, left, right, added, start);
+      | _ -> accepted_range (base, inc, cold, sample, left, right, added, start);
     let _ := match size stage with
       | 0 -> 0
       | _ -> fail_range (sample, start, end, choice, stage);
@@ -226,15 +331,18 @@ let fixtures :=
   | (sample : u32, total : u32) : u32 -> match sample with
     | 4 -> suite_eq ("accepted ranges", 4, total, 1104)
     | _ -> (
-      let (text, units, wanted) := range_fixture sample;
+      let (text, units, wanted, _) := range_fixture sample;
       let base := new_snapshot (64, 8);
       let inc := new_snapshot (64, 8);
       let cold := new_snapshot (64, 8);
       let _ := suite_eq ("open", sample, document (base, text, 0), accepted);
       let _ := suite_eq ("UTF-16 length", sample, unit_count base, units);
-      let _ := match check_positions (base, text, 0, units + 1) with
+      let _ := match positions_agree (base, text) with
         | true  -> 0
         | false -> fail_range (sample, 0, 0, 0, "original positions");
+      let _ := match lines_agree (base, text) with
+        | true  -> 0
+        | false -> fail_range (sample, 0, 0, 0, "original editor lines");
       let count := ranges (base, inc, cold, sample, units + 2, 0, 0);
       let _ := suite_eq ("accepted ranges", sample, count, wanted);
       let _ := report "fixture ";

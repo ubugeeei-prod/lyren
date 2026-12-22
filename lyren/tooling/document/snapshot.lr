@@ -200,22 +200,60 @@ let locate :=
           | false -> locate (text, next_scalar (text, i), end, remaining - width)
       )
 
-// Only a terminating newline puts EOF on a new editor line.
+// Only a terminating newline puts EOF on a new, empty editor line. Pass
+// byte_count doc as end.
+let last_line :=
+  | (doc : revision, end : u32) -> match true with
+    | _ when end == 0 -> 0
+    | _ when line_break (get (source doc, end - 1)) -> line_count doc
+    | _ -> (line_count doc) - 1
+
 let position :=
-  | (doc : revision, offset : u32) -> (
+  | (doc : revision, offset : u32) -> match (unit_count doc) < offset with
+    | true  -> (outside_text, 0, 0, 0)
+    | false -> (
+      let end := byte_count doc;
+      let line := containing_line (doc, unit_field, offset, 0, last_line (doc, end));
+      let col := offset - (unit_start (doc, line));
+      let (status, at) := locate (source doc, byte_start (doc, line), end, col);
+      (status, line, col, at)
+    )
+
+// UTF-16 units of the terminator at the end of [start, stop).
+let terminator_units :=
+  | (text : bytes, start : u32, stop : u32) -> match get (text, stop - 1) with
+    | 10 when (start + 1) < stop -> match get (text, stop - 2) with
+      | 13 -> 2
+      | _  -> 1
+    | 10 -> 1
+    | 13 -> 1
+    | _  -> 0
+
+// An editor line's content excludes its terminator. The EOF line is empty.
+let content_units :=
+  | (doc : revision, line : u32) -> match line == (line_count doc) with
+    | true  -> 0
+    | false -> (
+      let start := byte_start (doc, line);
+      let stop := byte_start (doc, line + 1);
+      let units := (unit_start (doc, line + 1)) - (unit_start (doc, line));
+      units - (terminator_units (source doc, start, stop))
+    )
+
+// Map a zero-based editor line and UTF-16 character to the absolute offset
+// that edit takes. The character may reach the end of the line's content
+// but not pass it, and may not split a surrogate pair.
+let offset_at :=
+  | (doc : revision, line : u32, character : u32) -> (
     let end := byte_count doc;
-    let count := line_count doc;
-    let text := source doc;
     match true with
-      | _ when (unit_count doc) < offset -> (outside_text, 0, 0, 0)
-      | _ when end == 0 -> (accepted, 0, 0, 0)
+      | _ when (last_line (doc, end)) < line -> (outside_text, 0)
+      | _ when (content_units (doc, line)) < character -> (outside_text, 0)
       | _ -> (
-        let last := match line_break (get (text, end - 1)) with
-          | true  -> count
-          | false -> count - 1;
-        let line := containing_line (doc, unit_field, offset, 0, last);
-        let col := offset - (unit_start (doc, line));
-        let (status, at) := locate (text, byte_start (doc, line), end, col);
-        (status, line, col, at)
+        let start := byte_start (doc, line);
+        let (status, _) := locate (source doc, start, end, character);
+        match status with
+          | 0 -> (accepted, (unit_start (doc, line)) + character)
+          | _ -> (status, 0)
       )
   )

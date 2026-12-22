@@ -45,11 +45,11 @@ A line wholly before or after the change must keep the ID found at its old
 offset. Any other line must have a fresh ID or one from an old line with the
 same bytes. No two lines of the result may share an ID.
 
-* [cases.lr](cases.lr) has ten groups covering the prototype assertions,
-  the [hover range](../lsp/facts.lr), stale and invalid edits, nine malformed
-  UTF-8 inputs on open and edit, version overflow, duplicate lines, no-op
-  edits, adoption order, alias rejection, reloads, binding keys, recovery
-  and conservative formatting.
+* [cases.lr](cases.lr) has eleven groups covering the prototype assertions,
+  the [hover range](../lsp/facts.lr), editor line addresses, stale and
+  invalid edits, nine malformed UTF-8 inputs on open and edit, version
+  overflow, duplicate lines, no-op edits, adoption order, alias rejection,
+  reloads, binding keys, recovery and conservative formatting.
 * [lines.lr](lines.lr) uses the existing model reader to check 16 explicit
   [records](lines.jsonl). Changing a token boundary, formatted byte, hole
   label or record count should fail.
@@ -67,6 +67,12 @@ walks each text from its first byte, without the line index, to predict
 the edit status and every line, character and byte offset. Each accepted
 edit must match those positions, the spliced bytes, a fresh parse and the
 line identity rules above.
+
+A second walk maps every editor line and character back with `offset_at`.
+One character past each line's content, the line after the last and the
+middle of each surrogate pair must be rejected. Every fixture checks this
+before editing. The first three also check each accepted edit. The ASCII
+bindings fixture skips that step to stay within the instruction budget.
 
 | Fixture | UTF-16 units | Valid offsets | Accepted edits |
 | --- | ---: | ---: | ---: |

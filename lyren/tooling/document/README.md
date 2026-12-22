@@ -63,6 +63,12 @@ negative, fractional and out-of-domain protocol numbers before conversion.
   A binary search finds the line and a scalar scan maps its UTF-16 column
   to a UTF-8 byte offset. Surrogate interiors and the gap inside CRLF are
   invalid. A trailing newline puts EOF at column zero on the next editor line.
+* `offset_at (doc, line, character)` returns `(status, offset)`, the absolute
+  UTF-16 offset that `edit` takes for an editor line and character. A line's
+  content excludes its terminator. The character may reach the end of that
+  content but not pass it, so the CRLF gap has no address. Past the content
+  or the last line the status is `outside_text`, and inside a surrogate pair
+  it is `split_scalar`. Use the offset only on success.
 * `byte_count doc`, `unit_count doc` and `line_count doc` describe the
   occupied prefix. `text_copy doc` returns that exact prefix. The raw
   `source doc` buffer also contains unused capacity.
