@@ -25,22 +25,46 @@ let worker_run :=
     markup "  return {bytes: Uint8Array.from(output), error}\n}\n\n"
   )
 
+// The locator reads one reply line and the program. Null means the reply
+// is no diagnostic it can place.
+let worker_locate :=
+  | (_ : u32) -> (
+    let _ := markup "function locate(module, reply, source) {\n";
+    let _ := markup "  const input = new Uint8Array(reply.length + source.length)\n";
+    let _ := markup "  input.set(reply)\n";
+    let _ := markup "  input.set(source, reply.length)\n";
+    let _ := markup "  const located = run(module, input, 256)\n";
+    let _ := markup "  if (located.error !== null) return null\n";
+    markup "  return JSON.parse(new TextDecoder().decode(located.bytes))\n}\n\n"
+  )
+
 // A trap is a rejection only when the reply is a diagnostic that the
 // locator can place in the program. Anything else is a compiler failure.
 let worker_rejection :=
   | (_ : u32) -> (
-    let _ := markup "function rejection(locate, compiled, source) {\n";
-    let _ := markup "  const length = compiled.bytes.length\n";
-    let _ := markup "  const reply = new Uint8Array(length + source.length)\n";
-    let _ := markup "  reply.set(compiled.bytes)\n";
-    let _ := markup "  reply.set(source, length)\n";
-    let _ := markup "  const located = run(locate, reply, 256)\n";
-    let _ := markup "  if (located.error !== null) {\n";
-    let _ := markup "    const error = compiled.error\n";
-    let _ := markup "    return {kind: 'failed', stage: 'compiler', error}\n";
+    let _ := markup "function rejection(module, compiled, source) {\n";
+    let _ := markup "  const where = locate(module, compiled.bytes, source)\n";
+    let _ := markup "  if (where !== null) return {kind: 'rejected', where}\n";
+    let _ := markup "  const error = compiled.error\n";
+    markup "  return {kind: 'failed', stage: 'compiler', error}\n}\n\n"
+  )
+
+// The lint writes one Lrule@line:column line per warning. Place at most
+// the first hundred and count them all.
+let worker_lint :=
+  | (_ : u32) -> (
+    let _ := markup "function lint(modules, source) {\n";
+    let _ := markup "  const linted = run(modules.lint, source, 65536)\n";
+    let _ := markup "  if (linted.error !== null) {\n";
+    let _ := markup "    return {kind: 'failed', stage: 'lint', error: linted.error}\n";
     let _ := markup "  }\n";
-    let _ := markup "  const text = new TextDecoder().decode(located.bytes)\n";
-    markup "  return {kind: 'rejected', where: JSON.parse(text)}\n}\n\n"
+    let _ := markup "  const text = new TextDecoder().decode(linted.bytes)\n";
+    let _ := markup "  const lines = text.split('\\n').filter(line => line !== '')\n";
+    let _ := markup "  const encoder = new TextEncoder()\n";
+    let _ := markup "  const reply = line => encoder.encode(`${line}\\n`)\n";
+    let _ := markup "  const warnings = lines.slice(0, 100)\n";
+    let _ := markup "    .map(line => locate(modules.locate, reply(line), source))\n";
+    markup "  return {kind: 'linted', total: lines.length, warnings}\n}\n\n"
   )
 
 // The inspector reads the image's length as a little-endian u32, the
@@ -65,10 +89,12 @@ let worker_limit :=
     markup closing
   )
 
-// Check stops after the checker. Run lowers the image and runs it once.
+// Lint runs only the lint. Check stops after the checker. Run lowers the
+// image and runs it once.
 let worker_perform :=
   | (_ : u32) -> (
     let _ := markup "function perform({modules, action, source, input}) {\n";
+    let _ := markup "  if (action === 'lint') return lint(modules, source)\n";
     let _ := markup "  const compiler = action === 'check'\n";
     let _ := markup "    ? modules.checker\n";
     let _ := markup "    : modules.compiler\n";
@@ -99,7 +125,9 @@ let worker_script :=
   | (_ : u32) -> (
     let _ := markup "<script type=\"text/plain\" id=\"worker\">\n'use strict'\n";
     let _ := worker_run 0;
+    let _ := worker_locate 0;
     let _ := worker_rejection 0;
+    let _ := worker_lint 0;
     let _ := worker_inspection 0;
     let _ := worker_perform 0;
     let _ := markup "addEventListener('message', event => {\n";
