@@ -126,10 +126,12 @@ traversal.lr.
 last first, or `not_double_ended`. A span or listing counts down from
 its end to the cursor it had reached, and filters, transforms and
 counters wrap the turned source again, so `reverse` of a reversal gives
-the original order. take and chain keep state that counts from the
-front, and a scalar source cannot step back over a sequence, so a
-traversal with any of them is not double-ended; reversing it is refused
-rather than guessed. Building a reversal places one constructor per
+the original order. The scalars of checked text count down too: a pull
+steps back over at most three continuation bytes to the leading byte
+before the cursor and decodes forward from it. take and chain keep
+state that counts from the front, so a traversal with either is not
+double-ended; reversing it is refused rather than guessed. Building a
+reversal places one constructor per
 stage in the arena; pulls allocate nothing. [reverse.lr](reverse.lr)
 joins after traversal.lr.
 
