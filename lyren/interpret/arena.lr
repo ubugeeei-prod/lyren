@@ -1,0 +1,293 @@
+// The reference evaluator runs a unit the checker accepted. One run owns
+// one arena beside the syntax arena: registers, then the declaration,
+// binding, event, resource and value tables. Every table has a limit that
+// ends the run with an outcome, so a failed run publishes nothing.
+//
+//   0   outcome: 0 while running, then invalid, unsupported or limit
+//   4   the broken obligation, the missing feature or the exceeded limit
+//   8   source offset of the outcome
+//   12  next free value record
+//   16  binding count
+//   20  frame floor: a lookup sees only bindings at or above it
+//   24  steps taken
+//   28  nesting depth
+//   32  event count
+//   36  resource count
+//   40  declaration whose call is running, plus one
+//   44  declaration count
+//   48  the value main gave
+let run_declaration_limit := 1024
+
+let run_binding_limit := 512
+
+let run_event_limit := 512
+
+let run_resource_limit := 2048
+
+let run_value_limit := 4096
+
+let run_step_limit := 200000
+
+let run_depth_limit := 40
+
+let run_declaration_base := 64
+
+let run_binding_base := 8256
+
+let run_event_base := 16448
+
+let run_resource_base := 22592
+
+let run_value_base := 24640
+
+let run_arena_size := 90176
+
+// Outcomes. A completed run has none. An invalid run broke an ownership
+// obligation that the checker should have ruled out. A missing feature
+// or an exhausted limit never counts as a completed run.
+let outcome_invalid := 1
+
+let outcome_unsupported := 2
+
+let outcome_limit := 3
+
+let broken_moved := 1
+
+let broken_dropped := 2
+
+let broken_leaked := 3
+
+let broken_uncovered := 4
+
+let lacking_expression := 1
+
+let lacking_call := 2
+
+let lacking_loan := 3
+
+let lacking_entry := 4
+
+let exceeded_declarations := 1
+
+let exceeded_bindings := 2
+
+let exceeded_events := 3
+
+let exceeded_resources := 4
+
+let exceeded_values := 5
+
+let exceeded_steps := 6
+
+let exceeded_depth := 7
+
+let outcome :=
+  | (v : bytes) : u32 -> load_word v 0
+
+let outcome_detail :=
+  | (v : bytes) : u32 -> load_word v 4
+
+let outcome_offset :=
+  | (v : bytes) : u32 -> load_word v 8
+
+let run_failed :=
+  | (v : bytes) : bool -> 0 < (outcome v)
+
+// Keep the first outcome. Later code only unwinds.
+let run_fail :=
+  | (v : bytes) (kind detail at : u32) : u32 -> match run_failed v with
+    | true  -> 0
+    | false -> (
+      let _ := store_word v 4 detail;
+      let _ := store_word v 8 at;
+      let _ := store_word v 0 kind;
+      0
+    )
+
+let broken :=
+  | (v : bytes) (obligation at : u32) : u32 -> run_fail v outcome_invalid obligation at
+
+let lacking :=
+  | (v : bytes) (feature at : u32) : u32 -> run_fail v outcome_unsupported feature at
+
+let exceeded :=
+  | (v : bytes) (limit at : u32) : u32 -> run_fail v outcome_limit limit at
+
+// Every evaluation takes a step and descends one level, so a defect or a
+// runaway program ends with a limit instead of a hang or a native trap.
+let run_enter :=
+  | (v : bytes) (at : u32) : bool -> (
+    let taken := (load_word v 24) + 1;
+    let depth := load_word v 28;
+    let _ := store_word v 24 taken;
+    match true with
+      | _ when run_failed v -> false
+      | _ when run_step_limit < taken -> (
+        let _ := exceeded v exceeded_steps at;
+        false
+      )
+      | _ when depth == run_depth_limit -> (
+        let _ := exceeded v exceeded_depth at;
+        false
+      )
+      | _ -> (
+        let _ := store_word v 28 (depth + 1);
+        true
+      )
+  )
+
+let run_leave :=
+  | (v : bytes) (result : u32) : u32 -> (
+    let _ := store_word v 28 ((load_word v 28) - 1);
+    result
+  )
+
+// Declarations are 8-byte records: the name node and the value node.
+let run_declaration_row :=
+  | (index : u32) : u32 -> run_declaration_base + (index * 8)
+
+let run_declaration_count :=
+  | (v : bytes) : u32 -> load_word v 44
+
+let run_declaration_name :=
+  | (v : bytes) (index : u32) : u32 -> load_word v (run_declaration_row index)
+
+let run_declaration_value :=
+  | (v : bytes) (index : u32) : u32 -> load_word v ((run_declaration_row index) + 4)
+
+let add_run_declaration :=
+  | (v : bytes) (name value at : u32) : u32 -> (
+    let index := run_declaration_count v;
+    match index < run_declaration_limit with
+      | false -> exceeded v exceeded_declarations at
+      | true  -> (
+        let row := run_declaration_row index;
+        let _ := store_word v row name;
+        let _ := store_word v (row + 4) value;
+        store_word v 44 (index + 1)
+      )
+  )
+
+// Bindings are 16-byte records on a stack: the name node, the value and
+// the state. An owner drops its value when its scope ends. A view only
+// lends it, as a loan argument and a candidate payload do. A hidden
+// binding has no name, as the subject of a match.
+let held_owner := 1
+
+let held_view := 2
+
+let held_moved := 3
+
+let run_binding_row :=
+  | (index : u32) : u32 -> run_binding_base + (index * 16)
+
+let run_binding_count :=
+  | (v : bytes) : u32 -> load_word v 16
+
+let run_binding_name :=
+  | (v : bytes) (index : u32) : u32 -> load_word v (run_binding_row index)
+
+let run_binding_value :=
+  | (v : bytes) (index : u32) : u32 -> load_word v ((run_binding_row index) + 4)
+
+let run_binding_state :=
+  | (v : bytes) (index : u32) : u32 -> get (v, (run_binding_row index) + 8)
+
+let set_held :=
+  | (v : bytes) (index state : u32) : u32 -> put (v, (run_binding_row index) + 8, state)
+
+let bind_value :=
+  | (v : bytes) (name value state at : u32) : u32 -> (
+    let index := run_binding_count v;
+    match index < run_binding_limit with
+      | false -> exceeded v exceeded_bindings at
+      | true  -> (
+        let row := run_binding_row index;
+        let _ := store_word v row name;
+        let _ := store_word v (row + 4) value;
+        let _ := store_word v (row + 8) state;
+        let _ := store_word v 16 (index + 1);
+        index
+      )
+  )
+
+// Events are 12-byte records observed from outside the program: the kind,
+// a node and a detail. A guard entry names its slot, a selected arm its
+// clause, a drop its resource and the running declaration, and a log
+// entry its string.
+let event_guard := 1
+
+let event_arm := 2
+
+let event_drop := 3
+
+let event_log := 4
+
+let event_row :=
+  | (index : u32) : u32 -> run_event_base + (index * 12)
+
+let event_count :=
+  | (v : bytes) : u32 -> load_word v 32
+
+let event_kind :=
+  | (v : bytes) (index : u32) : u32 -> get (v, event_row index)
+
+let event_node :=
+  | (v : bytes) (index : u32) : u32 -> load_word v ((event_row index) + 4)
+
+let event_detail :=
+  | (v : bytes) (index : u32) : u32 -> load_word v ((event_row index) + 8)
+
+let observe :=
+  | (v : bytes) (kind node detail at : u32) : u32 -> (
+    let index := event_count v;
+    match index < run_event_limit with
+      | false -> exceeded v exceeded_events at
+      | true  -> (
+        let row := event_row index;
+        let _ := store_word v row kind;
+        let _ := store_word v (row + 4) node;
+        let _ := store_word v (row + 8) detail;
+        store_word v 32 (index + 1)
+      )
+  )
+
+// Each value of a nominal type is a resource with one state byte: live
+// once made and dropped once destroyed.
+let resource_live := 1
+
+let resource_dropped := 2
+
+let resource_state :=
+  | (v : bytes) (resource : u32) : u32 -> get (v, run_resource_base + resource)
+
+let set_resource :=
+  | (v : bytes) (resource state : u32) : u32 ->
+    put (v, run_resource_base + resource, state)
+
+let make_resource :=
+  | (v : bytes) (at : u32) : u32 -> (
+    let resource := load_word v 36;
+    match resource < run_resource_limit with
+      | false -> exceeded v exceeded_resources at
+      | true  -> (
+        let _ := set_resource v resource resource_live;
+        let _ := store_word v 36 (resource + 1);
+        resource
+      )
+  )
+
+let run_reset :=
+  | (v : bytes) : u32 -> (
+    let _ := clear_run v 0 run_binding_base;
+    let _ := clear_run v run_resource_base run_value_base;
+    store_word v 12 run_value_base
+  )
+
+let clear_run :=
+  | (v : bytes) (i stop : u32) : u32 -> match i < stop with
+    | false -> 0
+    | true  -> (
+      let _ := store_word v i 0;
+      clear_run v (i + 4) stop
+    )

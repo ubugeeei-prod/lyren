@@ -1,0 +1,91 @@
+# Reference evaluator
+
+This library runs a next-dialect unit that the
+[next-dialect checker](../elaborate/) accepted and observes it from
+outside the program: each guard entry, the arm each guarded match
+selects, each resource it destroys and where. It is the evaluator that
+[pure guards](../.x/spec/06-guards.md) and the built-in interpreter of
+[checked execution](../.x/spec/30-execution.md) describe, for the
+checker's fragment. It trusts the checker's verdict, so run the checker
+first.
+
+Concatenate the five parser sources, then `words.lr` and `print.lr` from
+[lyren/elaborate](../elaborate/), then these files in this order with
+one LF between files.
+
+1. [arena.lr](arena.lr) holds the registers, tables, limits, outcomes and
+   events.
+2. [values.lr](values.lr) makes values and resources and drops them.
+3. [evaluate.lr](evaluate.lr) evaluates names, calls, groups and
+   sequences in frames of bindings.
+4. [guards.lr](guards.lr) runs matches and their guards.
+5. [run.lr](run.lr) calls `main` and checks that nothing leaked.
+6. [observe.lr](observe.lr) reports a run in one line.
+
+Append [main.lr](main.lr) for the filter. Request `R` runs the unit.
+
+```text
+$ printf R | cat - lyren/.x/tests/guards/fallback.lr | interpret
+entries 1 body recover drops recover value 2
+```
+
+The guard ran once and failed, the fallback arm took the payload, and
+`recover` dropped it when its call ended. main gave 2.
+
+## Ownership at run time
+
+Only a value of a nominal type, or an option that holds one, is a
+resource and moves. Every other value is shared by all of its uses. Each
+call has a frame of bindings. An owner drops what it still holds when its
+frame ends, in reverse order of acquisition, and a view never does.
+
+- An argument for a `ref` or `mut` input is lent: a place stays with its
+  owner and the callee's binding is a view. Any other argument moves, and
+  the callee owns it.
+- A match evaluates its subject once and a hidden binding owns it. An
+  arm's binder is a view of the payload, or of the whole subject for a
+  lone name.
+- A guard runs once and its entry is recorded. When it fails, the arm's
+  views are discarded and nothing is destroyed. The next arm sees the
+  original owner intact.
+- When the guard holds, or the arm has none, the view becomes the owner
+  and the hidden owner gives up what the view holds. Then the body runs.
+  Whatever no arm took is dropped when the match ends.
+- After `main` returns, its value is dropped and every resource must have
+  been dropped exactly once.
+
+## Outcomes
+
+A run that does not complete prints its outcome, its detail and the
+source offset, as in `invalid 2@318`.
+
+| Outcome | Detail |
+| --- | --- |
+| `invalid` | 1 a moved value was used, 2 a resource was dropped twice, 3 one leaked, 4 no arm matched |
+| `unsupported` | 1 an expression, 2 a call, 3 a loan used as a value, 4 no `main` of unit |
+| `limit` | 1 declarations, 2 bindings, 3 events, 4 resources, 5 values, 6 steps, 7 depth |
+
+An invalid outcome means the checker accepted a unit it should have
+rejected. A missing feature and an exhausted limit never count as a
+completed run.
+
+## Limits and cost
+
+| Limit | Bound |
+| --- | --- |
+| declarations | 1,024 |
+| bindings | 512 |
+| events | 512 |
+| resources | 2,048 |
+| values | 4,096 records of 16 bytes |
+| steps | 200,000, plus one per declaration a name lookup scans |
+| depth | 40 nested evaluations |
+
+The arena takes 90,176 bytes beside the syntax arena. A value is never
+freed during a run, and a top-level value is evaluated again at each use.
+
+## Not yet
+
+Partial application, closures, loans as values, products, sums beyond
+`option`, local `let`, effects other than `log`, destructors with effects
+and top-level values that hold resources are missing.

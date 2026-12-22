@@ -1,0 +1,98 @@
+// Values are 16-byte records: the kind, then three words. A nominal value
+// holds its declaration, its representation and its resource. A string
+// is a span of the source. A function is a declaration with clauses, and
+// a prelude value one of the words some and log.
+let value_bool := 1
+
+let value_u32 := 2
+
+let value_string := 3
+
+let value_unit := 4
+
+let value_nominal := 5
+
+let value_none := 6
+
+let value_some := 7
+
+let value_function := 8
+
+let value_prelude := 9
+
+let value_constructor := 10
+
+let value_kind :=
+  | (v : bytes) (value : u32) : u32 -> get (v, value)
+
+let value_first :=
+  | (v : bytes) (value : u32) : u32 -> load_word v (value + 4)
+
+let value_second :=
+  | (v : bytes) (value : u32) : u32 -> load_word v (value + 8)
+
+let value_third :=
+  | (v : bytes) (value : u32) : u32 -> load_word v (value + 12)
+
+let new_value :=
+  | (v : bytes) (kind first second third at : u32) : u32 -> (
+    let value := load_word v 12;
+    let last := run_value_base + (run_value_limit * 16);
+    match true with
+      | _ when run_failed v -> 0
+      | _ when last < (value + 16) -> exceeded v exceeded_values at
+      | _ -> (
+        let _ := store_word v 12 (value + 16);
+        let _ := store_word v value kind;
+        let _ := store_word v (value + 4) first;
+        let _ := store_word v (value + 8) second;
+        let _ := store_word v (value + 12) third;
+        value
+      )
+  )
+
+let plain_value :=
+  | (v : bytes) (kind first at : u32) : u32 -> new_value v kind first 0 0 at
+
+// Only a value that holds a resource moves. Every other value is shared
+// by all of its uses, so it needs no copy.
+let bears_resource :=
+  | (v : bytes) (value : u32) : bool -> match value_kind v value with
+    | 5 -> true
+    | 7 -> bears_resource v (value_first v value)
+    | _ -> false
+
+// Destroy a value: drop its resource once and then its payload. A drop
+// records the resource and the declaration whose call is running.
+let drop_value :=
+  | (v : bytes) (value at : u32) : u32 -> match value_kind v value with
+    | 5 -> (
+      let resource := value_third v value;
+      match resource_state v resource with
+        | 1 -> (
+          let _ := set_resource v resource resource_dropped;
+          observe v event_drop resource (load_word v 40) at
+        )
+        | _ -> broken v broken_dropped at
+    )
+    | 7 -> drop_value v (value_first v value) at
+    | _ -> 0
+
+// The decimal value of a number token. The checker gives every number
+// the type u32, so a longer literal wraps here.
+let decimal_value :=
+  | (b : bytes) (i stop n : u32) : u32 -> match i < stop with
+    | false -> n
+    | true  -> decimal_value b (i + 1) stop ((n * 10) + ((source_byte b i) - 48))
+
+let number_value :=
+  | (b v : bytes) (node : u32) : u32 -> (
+    let start := node_start b node;
+    plain_value v value_u32 (decimal_value b start (node_end b node) 0) start
+  )
+
+let string_value :=
+  | (b v : bytes) (node : u32) : u32 -> (
+    let start := node_start b node;
+    new_value v value_string start (node_end b node) 0 start
+  )
