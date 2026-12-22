@@ -30,7 +30,11 @@ with the same tools. A failed control or scenario exits 1.
   backdate every product after the first run. A file newer than a
   sentinel after the second run was written again.
 * **Plans.** `lr plan` prints the normalized plan. Scenarios compare its
-  bytes or count the lines that name a source or tool.
+  bytes or count the lines that name a source or generated output.
+* **Generators.** The tool case pins `touch` 1.0 with `tool` and
+  `generated` from env.std.build. A private `LR_HOME` holds a copy of
+  `/usr/bin/touch` at that pin, so only running the generator creates
+  `generated.lr`.
 * **Planning.** The trace driver writes one `#plan` row per planner run.
   A scenario that needs this observation is unsupported with the quiet
   driver.
@@ -54,7 +58,6 @@ the spelling here when the driver and build library settle it.
 | --- | --- |
 | Requests | `lr build`, `lr plan` and `lr test .x` from the package |
 | Worker count, product target | `--workers N`, `--target arm64` |
-| Generator action | `generator (name, tool, output)` |
 | Explicit output | `placed (target, path)` |
 | Existence | `source_exists path` |
 | Config helper import | `let env.package.MODULE.(name)` |
