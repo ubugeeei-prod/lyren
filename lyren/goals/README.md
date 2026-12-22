@@ -21,6 +21,13 @@ A rejected unit adds the error with the title and hint that `lr check`
 shows, the expected type and the type found. When the error lies before
 the cursor, the goal is labeled as the place where checking stopped.
 
+A declaration rejected before the cursor's one does not hide the goals
+below it. The reporter checks the unit again without that declaration,
+as Lean elaborates the next command after a failed one, and the view
+adds a **Skipped declarations** branch with each one's error. Selecting
+an entry moves to that error. The unit stays rejected, and the error
+keeps its code and place but not its types, which went with that check.
+
 On the name of a declaration with a signature the goal is that
 signature. On each binder of its clause the goal is what remains of it,
 as before an introduction: on `x` in `identity` the view lists
@@ -77,7 +84,9 @@ workspace code or tools.
 - **Bounded work.** Source over 65,535 bytes is refused before a worker
   starts. The module must import only `env.read` and `env.write` and
   export `run`. Its memory is fixed at 1 MiB plus two stacks, and the
-  checker carries its own five-billion-step fuel. The worker's old
+  checker carries its own five-billion-step fuel. Skipping declarations
+  checks again at most eight times and reads at most 98,304 bytes across
+  all checks, and nothing is written before the last one. The worker's old
   generation heap is capped at 64 MiB and its reply at 262,144 bytes. A
   check that takes five seconds is terminated.
 
@@ -230,6 +239,10 @@ Expand **Lyren Goals** in the Explorer and check these, in order:
    `p : (u32) -> type 0`, `witness : (p 0)` and `⊢ (p 1)` on three lines.
 8. Edit the file, then select an item before the answer updates. Nothing
    moves and the status bar says that the answer is outdated.
+9. In a new file `skip.lr`, write `let a : type 0 := 7`, a blank line and
+   `let b := | (x : u32) : u32 -> x`. On the last `x` the goal is
+   `x : u32 ⊢ u32`, labeled `Goal`, with E38 and a **Skipped
+   declarations** branch naming E38 at 1:19.
 
 ## Checks
 
@@ -248,7 +261,9 @@ above in an editor.
 - Desktop editors only. The worker uses Node's worker threads, so the web
   editions of VS Code cannot load it.
 - The view shows what the reporter knows: the checker's display of
-  types, no span ends, and partial state after a rejection. See the
+  types, no span ends, and partial state after a rejection. A skipped
+  declaration is out of scope below it, so a later use of its name is
+  rejected too. See the
   [reporter's limits](../compiler/dependent/README.md#goals-at-a-cursor).
 - Hypotheses have no source location to reveal, and Copy Goal copies the
   goal only, not the error or the name at the cursor.
