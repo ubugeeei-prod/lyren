@@ -1,7 +1,8 @@
 // Quick fixes over a next-dialect tree image, for request A of lsp_syntax.
 // Append this file after outline.lr, whose positions and output it uses.
-// A fix inserts the one spelling a missing node can take, or replaces an
-// invisible character that the lexer rejects.
+// A fix inserts the one spelling a missing node can take, or replaces a
+// character that the lexer rejects: an invisible one, a fullwidth form
+// or a curly double quote.
 
 // The token each missing node takes when only one spelling fits: the
 // arrow after a header, the closer of its group, := after a name, the
@@ -124,6 +125,39 @@ let say_invisible :=
     fix_edit b uri state cursor start end text
   )
 
+// Unicode relates the fullwidth forms U+FF01 to U+FF5E to the ASCII
+// characters U+0021 to U+007E by compatibility, and the curly double
+// quotes U+201C and U+201D stand for ", as an input method or a word
+// processor may type them. A fix writes that ASCII character, and any
+// other character has no twin: 0.
+let ascii_twin :=
+  | (c : u32) : u32 -> match true with
+    | _ when (c - 65281) < 94 -> c - 65248
+    | _ when (c - 8220) < 2   -> 34
+    | _                       -> 0
+
+// The twin as the text of a JSON string.
+let twin_text :=
+  | (twin : u32) : bytes -> match twin with
+    | 34 -> "\\\""
+    | 92 -> "\\\\"
+    | _  -> (
+      let one := alloc 1;
+      let _ := put (one, 0, twin);
+      one
+    )
+
+let say_twin :=
+  | (b uri state cursor : bytes) (start end c twin : u32) : u32 -> (
+    let text := twin_text twin;
+    let _ := fix_opening state;
+    let _ := say_text "Replace U+" 0;
+    let _ := say_hex c 4;
+    let _ := say_text " with " 0;
+    let _ := say_text text 0;
+    fix_edit b uri state cursor start end text
+  )
+
 let say_part :=
   | (text : bytes) (i end : u32) : u32 -> match i < end with
     | false -> 0
@@ -144,13 +178,16 @@ let missing_fix :=
 let invalid_fix :=
   | (b uri state cursor : bytes) (node at : u32) : u32 -> (
     let end := node_end b node;
-    let c := token_scalar b at end;
-    let action := match node_detail b node with
-      | 4 -> invisible_action c
+    let c := match node_detail b node with
+      | 4 -> token_scalar b at end
       | _ -> 0;
-    match action with
-      | 0 -> 0
-      | _ -> say_invisible b uri state cursor at end c action
+    let action := invisible_action c;
+    let twin := ascii_twin c;
+    match true with
+      | _ when c == 0     -> 0
+      | _ when 0 < action -> say_invisible b uri state cursor at end c action
+      | _ when 0 < twin   -> say_twin b uri state cursor at end c twin
+      | _                 -> 0
   )
 
 // Offer a fix for a node that starts inside the range, at most 64 of them.
