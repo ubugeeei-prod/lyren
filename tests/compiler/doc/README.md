@@ -31,9 +31,9 @@ and exactly the indicated diagnostic with LF. Never lower these outputs.
 
 | Fixture | Diagnostic |
 | --- | --- |
-| [misplaced_heading.lr](types/misplaced_heading.lr) | E11@1026 |
-| [raw_language.lr](types/raw_language.lr) | E11@969 |
-| [raw_link.lr](types/raw_link.lr) | E11@963 |
+| [misplaced_heading.lr](types/misplaced_heading.lr) | E11@990 |
+| [raw_language.lr](types/raw_language.lr) | E11@933 |
+| [raw_link.lr](types/raw_link.lr) | E11@927 |
 
 ## Source filter boundaries
 

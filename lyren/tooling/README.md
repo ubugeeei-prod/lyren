@@ -58,7 +58,7 @@ A repository adds its own checks as [lint rules](../cli/lint.md).
 
 The built-in linter sets no line limit. This repository keeps every file
 at 666 physical lines or fewer with its own [rule](../../.x/lint/lines.lr),
-which the `lines` task in `lr run check` runs. Each LF ends one line,
+which the `lint_file_length` task in `lr run check` runs. Each LF ends one line,
 including in CRLF. Blank lines and comments count. A nonempty suffix
 without LF counts once. An empty file has zero lines. After 666
 LF-terminated lines the next byte gets a single L7 at line 667, column 1.
@@ -76,7 +76,11 @@ These ceilings never suppress other lint rules or change CLI output.
 
 ### Width feedback
 
-Put `// lint: width=88` exactly on the first line of a source file to enable
+This repository enables [code width](../../.x/lint/code_width.lr) with
+the `lint_code_width` task in [the workspace](../../.config.lr). It reports
+L8 without per-file settings. Run `./x lint_code_width` or `./x check`.
+
+For standalone L6 feedback, put `// lint: width=88` exactly on the first line of a source file to enable
 L6. Use the usual `lr lint FILE` command. The directive is an ordinary comment
 to the compiler. Leaving it out keeps L1 through L5 unchanged.
 
