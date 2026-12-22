@@ -49,17 +49,19 @@ with the same tools. A failed control or scenario exits 1.
   clean root. A copy of its tools without the dedicated reader must do
   the same before two clean self-builds can count.
 * **First driver.** In two clean roots, one with a space in its path, the
-  first driver builds the compiler, its library interface and the
-  driver's configuration and planning tools. The task plans, the error
-  code for a missing target and every product byte must agree, and the
-  compiler must equal the checked-in image. Both builds read
+  first driver builds the compiler, its library interface and every
+  workspace target that describes a packaged tool. The task plans, the
+  error code for a missing target and every product byte must agree, and
+  the compiler must equal the checked-in image. Both builds read
   configuration with the dedicated reader, so this checks
   reproducibility and never counts as self-hosting.
-* **Second generation.** Each self-built image of the config, pins,
-  tasks, interfaces and plan tools must equal the image of the first
-  driver's pinned sources in `.x/workspace.lr`. Where the package lowers
-  images with its own filter, as on Linux, those images and the
-  self-built compiler must lower to the installed executables.
+* **Second generation.** Each self-built tool image must equal the image
+  of the first driver's pinned sources in `.x/workspace.lr`. That holds
+  for 17 of the 22 packaged filters. Where the package lowers images with
+  its own filter, as on Linux, those images and the self-built compiler
+  must lower to the installed executables. The `build`, `diagnostics`,
+  `specialize` and `manifests` filters have no workspace target, and the
+  plan rejects `//compiler:types` with E26.
 
 ## Provisional spellings
 

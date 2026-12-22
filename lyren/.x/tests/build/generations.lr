@@ -6,15 +6,47 @@
 // one too. The dedicated reader still plans both, so this is not
 // self-hosting.
 
-// Each packaged //driver: tool that the self-build rebuilds.
+// Each packaged filter and the workspace target that lists the same
+// sources in the same order. The build, diagnostics, specialize and
+// manifests filters have no such target, and the plan rejects
+// //compiler:types with E26 because types.lr uses names that
+// //bootstrap:core does not export.
 let generation_tool :=
-  | 0 -> "config"
-  | 1 -> "pins"
-  | 2 -> "tasks"
-  | 3 -> "interfaces"
-  | _ -> "plan"
+  | (i : u32) : (bytes, bytes) -> match i with
+    | 0  -> ("config", "//driver:config")
+    | 1  -> ("pins", "//driver:pins")
+    | 2  -> ("tasks", "//driver:tasks")
+    | 3  -> ("interfaces", "//driver:interfaces")
+    | 4  -> ("plan", "//driver:plan")
+    | 5  -> ("scaffold", "//driver:scaffold")
+    | 6  -> ("help", "//driver:help")
+    | 7  -> ("check", "//compiler:check")
+    | 8  -> ("library", "//compiler:lib")
+    | 9  -> ("wasm", "//compiler:wasm1")
+    | 10 -> ("wasi", "//compiler:wasi")
+    | 11 -> ("llvm", "//compiler:llvm")
+    | 12 -> ("lint", "//tooling:lint")
+    | 13 -> ("layout", "//tooling:layout")
+    | 14 -> ("suite", "//tooling:assertions")
+    | 15 -> ("lsp_server", "//editor:server")
+    | _  -> ("lsp_render", "//editor:render")
 
-let generation_tool_count := 5
+let generation_tool_count := 17
+
+let colon_at :=
+  | (label : bytes, i : u32) : u32 -> match get (label, i) with
+    | 58 -> i
+    | _  -> colon_at (label, i + 1)
+
+// The dev profile writes //PACKAGE:TARGET to .work/dev/PACKAGE/TARGET.b0.
+let label_artifact :=
+  | (label : bytes) : u32 -> (
+    let colon := colon_at (label, 2);
+    let package_name := slice (literal label, 2, colon);
+    let target_name := slice (literal label, colon + 1, size label);
+    let folder := cat (literal ".work/dev/", package_name, literal "/");
+    cat (folder, target_name, literal ".b0")
+  )
 
 // The pinned sources of a packaged filter, as .x/workspace.lr lists them.
 let pinned_sources :=
@@ -47,11 +79,15 @@ let regenerated :=
   | (tools dir : u32) (i lowered : u32) : u32 -> match i == generation_tool_count with
     | true  -> lowered
     | false -> (
-      let name := generation_tool i;
-      let artifact := cat (literal ".work/dev/driver/", literal name, literal ".b0");
-      let built := file (join (dir, artifact));
+      let (name, label) := generation_tool i;
+      let built := file (join (dir, label_artifact label));
       let pinned := compile_sources (tools, pinned_sources name 0);
-      let _ := ensure (same (built, pinned), "Self-built tool image differs.\n");
+      let _ := match same (built, pinned) with
+        | true  -> 0
+        | false -> (
+          let _ := log (append (literal label, lf 0));
+          fail "Self-built tool image differs.\n"
+        );
       regenerated tools dir (i + 1) (lowered + (lowered_again tools name built))
     )
 
