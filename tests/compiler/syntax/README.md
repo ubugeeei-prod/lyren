@@ -3,16 +3,17 @@
 These programs test the [syntax library](../../../lyren/syntax/) against
 the [clause boundary rules](../../../lyren/.x/spec/05-bars.md). The
 [document runner](../document/runner.lr) builds and runs them in the
-Linux bootstrap job. Each program starts with the five library sources in
+Linux bootstrap job. Each program starts with the six library sources in
 their documented order, then [checks.lr](checks.lr).
 
 | Program | Additional sources | Standard input |
 | --- | --- | --- |
-| Replay | [rewrite.lr](rewrite.lr), [bars.lr](bars.lr) | [bars.jsonl](../../../lyren/.x/tests/bars.jsonl) |
-| Limits | [limits.lr](limits.lr) | Empty |
+| Replay | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [bars.lr](bars.lr) | [bars.jsonl](../../../lyren/.x/tests/bars.jsonl) |
+| Limits | [limits.lr](limits.lr) | One byte per run, `n`, `s` or `t` |
 
 The runner also builds the [filter](../../../lyren/syntax/main.lr) from
-the library and checks one tree and one limit failure through it.
+the library. Through it, it checks a tree, a layout, a recovered source
+that comes back unchanged and a depth failure.
 
 ## Replay
 
@@ -33,30 +34,52 @@ comments. Every tree must stay the same apart from those offsets.
 
 All 21 rows must appear exactly once.
 
+## Layout
+
+[format.lr](format.lr) formats each row. A recover row must not be laid
+out. Each of the 16 parse rows must match a layout written from the
+layout rules, as in the `resume` row:
+
+```text
+match a with
+  | x -> (
+    match b with
+      | y -> 0
+  )
+  | z -> 1
+```
+
+The layout must parse to the row's tree and format to itself. The line
+break and LF rewrites must give the same bytes, and the CRLF rewrite the
+same layout with CRLF. The comment rewrite must keep the tree and reach a
+fixed point after one pass.
+
 ## Limits
 
 Each limit accepts its last valid input, then fails one step past it with
 its own reason and no tree. The same arena then parses `x | y` again.
+Every accepted tree is printed and laid out, so the deepest inputs also
+exercise the recursion of both passes.
 
-| Case | Last accepted | Reason past it |
-| --- | --- | --- |
-| Nested parentheses | 15 | Depth |
-| Nested callbacks `(\| x -> ...)` | 10 | Depth |
-| Nested matches | 15 | Depth |
-| All nine operator levels in parentheses | 10 | Depth |
-| Function type arrows | 30 | Depth |
-| `x + x + ...` | 62 operators | Height |
-| Source bytes | 65,535 | Source |
-| `(x, x, ...)` | 16,384 tokens | Tokens |
-| `f $ $ ...` | 1,024 error tokens | Repairs |
+| Mode | Case | Last accepted | Reason past it |
+| --- | --- | --- | --- |
+| `n` | Nested parentheses | 15 | Depth |
+| `n` | Nested callbacks `(\| x -> ...)` | 10 | Depth |
+| `n` | Nested matches | 15 | Depth |
+| `n` | All nine operator levels in parentheses | 10 | Depth |
+| `n` | Function type arrows | 30 | Depth |
+| `n` | `x + x + ...` | 62 operators | Height |
+| `s` | Source bytes | 65,535 | Source |
+| `s` | `f $ $ ...` | 1,024 error tokens | Repairs |
+| `t` | `(x, x, ...)` | 16,384 tokens | Tokens |
 
 ## Run on Apple silicon
 
 Build each program like any C0 unit. For the replay:
 
 ```text
-cat lyren/syntax/{arena,lexer,expressions,clauses,observe}.lr \
-  tests/compiler/syntax/{checks,rewrite,bars}.lr > bars.lr
+cat lyren/syntax/{arena,lexer,expressions,clauses,observe,layout}.lr \
+  tests/compiler/syntax/{checks,rewrite,format,bars}.lr > bars.lr
 c0 < bars.lr > bars.b0
 lower < bars.b0 > bars.o
 ld -arch arm64 -platform_version macos 13.0 13.0 \
@@ -64,7 +87,6 @@ ld -arch arm64 -platform_version macos 13.0 13.0 \
 ./bars < lyren/.x/tests/bars.jsonl
 ```
 
-It prints `bars: 21 rows, each with 5 token-aware rewrites`. The limits
-program prints `limits: depth, height, source, tokens and repairs`. On
-Apple silicon the replay took 0.07 s and the limits program 0.51 s, about
-half of the native instruction budget.
+It prints `bars: 21 rows, 5 rewrites each, 16 layouts at a fixed point`.
+On Apple silicon the replay took 0.15 s. The limit modes took 0.02 s,
+0.07 s and 0.54 s, the last about half of the native instruction budget.
