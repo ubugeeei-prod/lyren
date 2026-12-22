@@ -63,7 +63,9 @@ operations must be pure.
 
 ## Usage annotations
 
-Before the corpus, [binders.lr](binders.lr) reads every row of
+The acceptance rows run as suite 35, apart from the corpus, which fills
+C0's instruction budget. [rows.lr](rows.lr) builds the same CLI filter
+with the bootstrap toolchain. Then [binders.lr](binders.lr) reads every row of
 [binders.jsonl](../../elaboration/binders.jsonl) and sends its exact source
 to the CLI filter with request byte D. An accepted row must return D with
 status 0. A rejected row must exit 1 with E31, E32, E48 or E49 for the
