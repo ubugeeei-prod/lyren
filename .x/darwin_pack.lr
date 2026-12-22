@@ -74,20 +74,24 @@ let identify :=
     save (append (path, literal ".id"), slice (row, 0, 64))
   )
 
+// Bind each filter as a buffered LRP1 process, as the Linux filter emitter
+// buffers its streams. Plain lowering spends one system call per byte of
+// input and output. The five process imports stay unused.
 let apple_filter :=
-  | (dir : u32, name : bytes, sdk : u32, paths : u32) -> (
-    let image := compile_sources (dir, paths);
-    let object := run_filter (under (dir, "darwin_arm64"), image);
-    identify (link_object (dir, name, sdk, object))
+  | (work : u32, dir : u32, name : bytes, sdk : u32, paths : u32) -> (
+    let imports := literal "lyren/compiler/backends/native/process.lr\t";
+    let source := system_call ("cat\t", append (imports, paths));
+    let unit := run_filter (under (work, "trim"), source);
+    identify (apple_process (work, dir, name, sdk, unit))
   )
 
 let apple_filters :=
-  | (dir : u32, sdk : u32, i : u32) : u32 -> match i == filter_count with
+  | (work : u32, dir : u32, sdk : u32, i : u32) : u32 -> match i == filter_count with
     | true  -> 0
     | false -> (
       let (name, paths) := filter_spec i;
-      let _ := apple_filter (dir, name, sdk, paths);
-      apple_filters (dir, sdk, i + 1)
+      let _ := apple_filter (work, dir, name, sdk, paths);
+      apple_filters (work, dir, sdk, i + 1)
     )
 
 let apple_unit :=
@@ -100,12 +104,18 @@ let apple_generator :=
     link_object (work, name, sdk, object)
   )
 
+// The private input filter keeps bound units within C0's source limit.
+// Build it once, before the first unit that needs it.
+let input_filter :=
+  | (work : u32, dir : u32, sdk : u32) -> (
+    let trim := file (literal "lyren/cli/native/bind_input.lr");
+    apple_generator (work, dir, "trim", sdk, trim)
+  )
+
 let apple_driver :=
   | (work : u32, dir : u32, sdk : u32) -> (
     let paths := driver_inputs (false, "lyren/cli/native/darwin.lr\t");
-    let trim := file (literal "lyren/cli/native/bind_input.lr");
-    let generator := apple_generator (work, dir, "trim", sdk, trim);
-    let source := run_filter (generator, apple_unit paths);
+    let source := run_filter (under (work, "trim"), apple_unit paths);
     apple_process (work, dir, "lr", sdk, source)
   )
 
@@ -131,11 +141,12 @@ let main :=
     let sdk := apple_sdk 0;
     let _ := system_call ("/bin/mkdir\t-m\t700\t", dir);
     let _ := bootstrap_pair (work, dir, sdk);
-    let _ := apple_filters (dir, sdk, 0);
+    let _ := input_filter (work, dir, sdk);
+    let _ := apple_filters (work, dir, sdk, 0);
     // Custom Linux linkers accept B0 on either host.
     let elf := literal "lyren/compiler/backends/native/linux_x64.lr\t";
     let entry := literal "lyren/compiler/backends/native/lower_entry.lr";
-    let _ := apple_filter (dir, "lower", sdk, append (elf, entry));
+    let _ := apple_filter (work, dir, "lower", sdk, append (elf, entry));
     let runtime := file (literal "lyren/tooling/test_runtime.lr");
     let _ := save (under (dir, "test_runtime"), runtime);
     let _ := apple_tools (work, dir, sdk);
