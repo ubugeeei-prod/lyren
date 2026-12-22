@@ -13,6 +13,7 @@ check task.
 | checked_shl, checked_shr | Return shifted n for a count below 32 or invalid_shift for any other count. Bits moved past either end are discarded. |
 | check_divisor | Returns nonzero d, the evidence for a nonzero divisor word, or zero_divisor. |
 | div, mod, quot, rem | Divide a word of an `int w` or `uint w` format by checked evidence with floor or truncation. Never fail. See [integer division](#integer-division). |
+| read_container, admit | Locate the checked interface of a Container 1.0 artifact for a target, or report a miss or the framing fault. Admit it only with a matching digest. See [development containers](#development-containers). |
 
 The UTF-8 scanner accepts embedded NUL. It stops at the leading byte of a
 truncated or invalid sequence. It rejects overlong encodings, surrogates,
@@ -60,6 +61,44 @@ reports no effect and no allocation for any of these functions. The
 [division programs](../.x/tests/division/README.md) check every pair of
 each format up to width 8 against an independent oracle, and the
 boundary words and literals of every wider format against closed forms.
+
+## Development containers
+
+[container.lr](container.lr) reads the framing of
+[Container 1.0](../.x/spec/34-artifacts.md#container-10) from one region
+holding the whole artifact. `read_container artifact target` takes the
+32-byte target identity and returns `framed` with the interface section,
+`target_miss`, or `rejected` with a `container_fault`. It checks the
+size limit and the 48-byte header first, then the target, then each
+index entry in order, and finally that the payloads end the artifact.
+So damaged headers are faults even for another target, and the first
+bad entry decides.
+
+| Checked | Fault |
+| --- | --- |
+| at most 1 GiB, at least 48 bytes | `oversized_file`, `short_header` |
+| `LYRA`, major 1, any minor | `wrong_magic`, `other_major` |
+| 1 to 4096 entries, zero reserved word, room for the index | `section_count`, `reserved_word`, `short_index` |
+| flags 0 or 1, strictly increasing kinds, no unknown required kind | `reserved_flags`, `kind_order`, `unknown_required` |
+| equal u64 lengths below 256 MiB, payloads in index order without gaps | `compressed`, `oversized_section`, `misplaced_payload`, `short_payload` |
+| one required nonempty kind 1, no bytes after the last payload | `bad_interface`, `missing_interface`, `trailing_bytes` |
+
+The library never hashes. The caller's provider computes the target
+identity from the target descriptor and the SHA-256 of the section's
+stored bytes. `admit section digest` returns `admitted` with a
+`verified_section` only when that digest equals the one in the index,
+and `digest_mismatch` otherwise, also for a digest that is not 32 bytes.
+A decoder should take only a `verified_section`. S0 cannot seal it, so
+nothing stops a caller from building one by hand. A known kind other
+than 1 and an unknown optional kind are skipped after their bounds are
+checked. The reader copies no bytes, and its loops are self tail calls,
+so the stack depth does not grow with the entry count.
+
+The [std suite](spec.lr) builds containers in memory: each fault, both
+sides of the count and section limits, an empty optional section, a
+higher minor with an unknown optional kind and 4,096 entries. Its digests
+are stand-in bytes, so it checks the comparison, not SHA-256. The 1 GiB
+limit is beyond C0's arena and has no case.
 
 ## Atomic orders
 
