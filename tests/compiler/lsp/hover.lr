@@ -14,15 +14,25 @@ let ask_hover :=
 let no_hover :=
   | (_ : u32) -> literal "{\"jsonrpc\":\"2.0\",\"id\":\"h\\\"\",\"result\":null}"
 
-let hover_value :=
-  | (value : bytes, line : u32, start : u32, end : u32) -> (
+// The reply to hover request h" with a value and a range on one line.
+let hover_reply :=
+  | (markup : bytes, value : u32, line : u32, start : u32, end : u32) -> (
     let head := literal "{\"jsonrpc\":\"2.0\",\"id\":\"h\\\"\",\"result\":{";
-    let content := literal "\"contents\":{\"kind\":\"plaintext\",\"value\":\"";
-    let result := cat (head, content, literal value);
+    let open := literal "\"contents\":{\"kind\":\"";
+    let content := cat (open, literal markup, literal "\",\"value\":\"");
+    let result := cat (head, content, value);
     let range := span (point (line, start), point (line, end));
     let tail := cat (literal "\"},\"range\":", range, literal "}}");
     append (result, tail)
   )
+
+let hover_value :=
+  | (value : bytes, line : u32, start : u32, end : u32) ->
+    hover_reply ("plaintext", literal value, line, start, end)
+
+let markdown_value :=
+  | (value : bytes, line : u32, start : u32, end : u32) ->
+    hover_reply ("markdown", literal value, line, start, end)
 
 let expect_hover :=
   | (c : client, line : u32, col : u32, value : bytes, start : u32, end : u32) -> (
@@ -195,7 +205,8 @@ let switch_grammar :=
     finish (c, 0)
   )
 
-let math_and_markup :=
+// A client that lists Markdown first among its hover formats.
+let markdown_client :=
   | (path : bytes) -> (
     let c := launch path;
     let init := literal "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",";
@@ -203,6 +214,12 @@ let math_and_markup :=
     let pref := literal "\"hover\":{\"contentFormat\":[\"markdown\"]}}}}}";
     let _ := submit (c, cat (init, caps, pref));
     let _ := contains (receive c, "\"completionProvider\"");
+    c
+  )
+
+let math_and_markup :=
+  | (path : bytes) -> (
+    let c := markdown_client path;
     let _ := open_document (c, "x", "1", literal "// \\ud83d\\ude00 \\\\neg");
     let _ := receive c;
     let head := document ("completion", "x", "\"id\":2,");
@@ -213,9 +230,164 @@ let math_and_markup :=
     let _ := contains (items, "\"start\":{\"line\":0,\"character\":6}");
     let _ := change (c, "x", 2, replacement "let a := 0");
     let _ := receive c;
-    let _ := contains (ask_hover (c, 0, 4), "~~~lyren\\na : u32\\n~~~");
+    let block := markdown_value ("~~~lyren\\na : u32\\n~~~", 0, 4, 5);
+    let _ := exact (ask_hover (c, 0, 4), block);
     let _ := change (c, "x", 3, replacement "let a : level := 0");
     let _ := receive c;
-    let _ := contains (ask_hover (c, 0, 4), "~~~lyren\\na : level\\n~~~");
+    let level := markdown_value ("~~~lyren\\na : level\\n~~~", 0, 4, 5);
+    let _ := exact (ask_hover (c, 0, 4), level);
+    finish (c, 0)
+  )
+
+// One documented declaration with two clauses. The use in main selects
+// the first clause and the call in flag the second. Inside flag the
+// binder word hides the declaration word, but not in its own annotation.
+let documented_pick :=
+  | (_ : u32) -> (
+    let alias := literal "let word : type 0 := u32\\n\\n/// Pick a word.\\n";
+    let head := literal "let pick :=\\n  | (x : word) (y : word) -> x\\n";
+    let clauses := append (head, literal "  | (x : word) (b : bool) -> 0\\n\\n");
+    let call := literal "let main : u32 -> u32 := pick 4294967295\\n\\n";
+    let flag := literal "let flag :=\\n  | (word : word) -> pick word false";
+    cat (append (alias, clauses), call, flag)
+  )
+
+let first_clause :=
+  | (_ : u32) -> literal "forall (x : u32) -> forall (y : u32) -> u32"
+
+let second_clause :=
+  | (_ : u32) -> literal "forall (x : u32) -> forall (b : bool) -> u32"
+
+let open_pick :=
+  | (c : client) -> (
+    let _ := open_document (c, "x", "1", documented_pick 0);
+    contains (receive c, "\"diagnostics\":[]")
+  )
+
+// Markdown keeps each clause on its own line at the declaration and
+// names the clause a use selected. Documentation follows as text.
+let markdown_documentation :=
+  | (path : bytes) -> (
+    let c := markdown_client path;
+    let _ := open_pick c;
+    let doc := literal "\\n\\nPick a word\\\\.";
+    let head := literal "~~~lyren\\npick :\\n  | ";
+    let both := cat (head, first_clause 0, literal "\\n  | ");
+    let layered := cat (both, second_clause 0, append (literal "\\n~~~", doc));
+    let _ := exact (ask_hover (c, 3, 4), hover_reply ("markdown", layered, 3, 4, 8));
+
+    let use := literal "~~~lyren\\npick : ";
+    let first := cat (use, first_clause 0, literal "\\n~~~\\n*clause 1 of 2*");
+    let main_use := hover_reply ("markdown", append (first, doc), 7, 25, 29);
+    let _ := exact (ask_hover (c, 7, 26), main_use);
+    let second := cat (use, second_clause 0, literal "\\n~~~\\n*clause 2 of 2*");
+    let flag_use := hover_reply ("markdown", append (second, doc), 10, 21, 25);
+    let _ := exact (ask_hover (c, 10, 22), flag_use);
+
+    let local := markdown_value ("~~~lyren\\nword : u32\\n~~~", 10, 26, 30);
+    let _ := exact (ask_hover (c, 10, 27), local);
+    let binder := markdown_value ("~~~lyren\\nword : u32\\n~~~", 10, 5, 9);
+    let _ := exact (ask_hover (c, 10, 6), binder);
+    let alias := markdown_value ("~~~lyren\\nword : type 0\\n~~~", 10, 12, 16);
+    let _ := exact (ask_hover (c, 10, 13), alias);
+    finish (c, 0)
+  )
+
+// Plain text keeps the single line of lr types and the comment as written.
+let plain_documentation :=
+  | (path : bytes) -> (
+    let c := initialized path;
+    let _ := open_pick c;
+    let doc := literal "\\n\\nPick a word.";
+    let both := cat (first_clause 0, literal " | ", second_clause 0);
+    let declared := cat (literal "pick : ", both, doc);
+    let at_declaration := hover_reply ("plaintext", declared, 3, 4, 8);
+    let _ := exact (ask_hover (c, 3, 4), at_declaration);
+    let selected := cat (literal "pick : ", first_clause 0, doc);
+    let at_call := hover_reply ("plaintext", selected, 7, 25, 29);
+    let _ := exact (ask_hover (c, 7, 26), at_call);
+    finish (c, 0)
+  )
+
+let identity_text :=
+  | (_ : u32) -> literal "let id :=\\n  | (a : type 0) (x : a) : a -> x"
+
+// Hover on id at (line, col), with documentation text when doc is nonempty.
+let expect_identity :=
+  | (c : client, line : u32, col : u32, doc : bytes) -> (
+    let signature := literal "id : forall (a : type 0) -> forall (x : a) -> a";
+    let value := match size doc with
+      | 0 -> signature
+      | _ -> cat (signature, literal "\\n\\n", literal doc);
+    let expected := hover_reply ("plaintext", value, line, col, col + 2);
+    exact (ask_hover (c, line, col), expected)
+  )
+
+let clean_edit :=
+  | (c : client, version : u32, update : u32) -> (
+    let _ := change (c, "x", version, update);
+    contains (receive c, "\"diagnostics\":[]")
+  )
+
+// Replace the whole document with JSON-escaped text.
+let replaced :=
+  | (text : u32) -> cat (literal "{\"text\":\"", text, literal "\"}")
+
+// Each hover reads the block above id in the snapshot it checks. A stale
+// version changes nothing. A blank line, an ordinary comment or a fourth
+// slash detaches the block, and so does a let outside column one.
+let documentation_edits :=
+  | (path : bytes) -> (
+    let c := open_clean (path, append (literal "/// One.\\n", identity_text 0));
+    let _ := expect_identity (c, 1, 4, "One.");
+    let _ := clean_edit (c, 2, patch (point (0, 4), point (0, 8), "Two."));
+    let _ := change (c, "x", 1, replacement "stale");
+    let _ := expect_identity (c, 1, 4, "Two.");
+    let _ := clean_edit (c, 3, patch (point (1, 0), point (1, 0), "\\n"));
+    let _ := expect_identity (c, 2, 4, "");
+    let _ := clean_edit (c, 4, patch (point (1, 0), point (2, 0), "// note\\n"));
+    let _ := expect_identity (c, 2, 4, "");
+    let _ := clean_edit (c, 5, patch (point (1, 0), point (2, 0), ""));
+    let _ := expect_identity (c, 1, 4, "Two.");
+    let _ := clean_edit (c, 6, patch (point (0, 0), point (0, 0), "/"));
+    let _ := expect_identity (c, 1, 4, "");
+
+    // Lines of one paragraph stay apart in plain text. Blank lines part
+    // paragraphs. Leading blanks and the CR of each CRLF are dropped.
+    let paragraphs := literal "///  A\\r\\n/// B\\r\\n///\\r\\n///\\r\\n/// C\\r\\n";
+    let _ := clean_edit (c, 7, replaced (append (paragraphs, identity_text 0)));
+    let _ := expect_identity (c, 5, 4, "A\\nB\\n\\nC");
+    let indented := literal "/// One.\\n let id :=\\n  | (a : type 0) (x : a) : a -> x";
+    let _ := clean_edit (c, 8, replaced indented);
+    let _ := expect_identity (c, 1, 5, "");
+    finish (c, 0)
+  )
+
+// Documentation is untrusted text. Markdown shows each punctuation byte
+// as itself, so no tag, link, image, code, emphasis or heading forms.
+// Plain text needs only JSON escapes. Control bytes become U+FFFD.
+let documentation_escapes :=
+  | (path : bytes) -> (
+    let c := markdown_client path;
+    let doc := literal "/// <b>x</b> [a](b) ![i](c) `d` *e* _u_ ~s~ #h &x |y\\n";
+    let _ := open_document (c, "x", "1", append (doc, identity_text 0));
+    let _ := contains (receive c, "\"diagnostics\":[]");
+    // \<b\>x\<\/b\> \[a\]\(b\) \!\[i\]\(c\) \`d\` \*e\* \_u\_ \~s\~ \#h \&x \|y
+    let tags := literal "\\\\<b\\\\>x\\\\<\\\\/b\\\\> \\\\[a\\\\]\\\\(b\\\\) ";
+    let image := literal "\\\\!\\\\[i\\\\]\\\\(c\\\\) \\\\`d\\\\` \\\\*e\\\\* ";
+    let marks := literal "\\\\_u\\\\_ \\\\~s\\\\~ \\\\#h \\\\&x \\\\|y";
+    let head := literal "~~~lyren\\nid : forall (a : type 0) -> forall (x : a) -> a";
+    let block := append (head, literal "\\n~~~\\n\\n");
+    let value := cat (block, tags, append (image, marks));
+    let _ := exact (ask_hover (c, 1, 4), hover_reply ("markdown", value, 1, 4, 6));
+    finish (c, 0)
+  )
+
+let plain_escapes :=
+  | (path : bytes) -> (
+    let quoted := literal "/// say \\\"hi\\\" \\\\ a\\u001bb\\u007fc\\td\\n";
+    let c := open_clean (path, append (quoted, identity_text 0));
+    let shown := "say \\\"hi\\\" \\\\ a\xef\xbf\xbdb\xef\xbf\xbdc d";
+    let _ := expect_identity (c, 1, 4, shown);
     finish (c, 0)
   )

@@ -27,15 +27,23 @@ let unicode_route :=
     expect_raw (c, expected)
   )
 
-let fact_row :=
-  | (server : bytes, snapshot : u32, facts : bytes, expected : u32) -> (
+// Operation 12 with a cursor word, request ID, snapshot and rows.
+let row_reply :=
+  | (
+    server : bytes, cursor_word : bytes, snapshot : u32, rows : u32, expected : u32
+  ) -> (
     let c := launch server;
-    let _ := raw (c, "\x0c\x0c\x00\x00\x00");
+    let _ := raw (c, "\x0c");
+    let _ := raw (c, cursor_word);
     let _ := send_packet (c, literal "\"h\\\"\"");
     let _ := send_packet (c, snapshot);
-    let _ := send_packet (c, literal facts);
+    let _ := send_packet (c, rows);
     expect_raw (c, expected)
   )
+
+let fact_row :=
+  | (server : bytes, snapshot : u32, facts : bytes, expected : u32) ->
+    row_reply (server, "\x0c\x00\x00\x00", snapshot, literal facts, expected)
 
 let formatter_failure :=
   | (server : bytes, snapshot : u32) -> (
@@ -72,4 +80,57 @@ let fact_boundaries :=
     let _ := fact_row (server, snapshot, "11\tother\tbool\n", miss);
     let _ := fact_row (server, snapshot, "11\titem\tbool", miss);
     fact_row (server, snapshot, "4294967307\titem\tbool\n", miss)
+  )
+
+// A long block stops after 4,096 bytes of text with an ellipsis. The cut
+// never splits a UTF-8 scalar: here the 4,096th byte starts U+00E9.
+let long_documentation :=
+  | (server : bytes) -> (
+    let text := literal (fill (alloc 4100, 4100, 120));
+    let source := literal "\nlet item := 1";
+    let snapshot := cat (literal "\x01\x00\x00\x00/// ", text, source);
+    let shown := literal (fill (alloc 4096, 4096, 120));
+    let value := cat (literal "item : u32\\n\\n", shown, literal "\\u2026");
+    let expected := hover_reply ("plaintext", value, 1, 4, 8);
+    let row := literal "4109\titem\tu32\t4109\t0\n";
+    let _ := row_reply (server, "\x0e\x10\x00\x00", snapshot, row, expected);
+
+    let whole := literal (fill (alloc 4095, 4095, 120));
+    let accented := cat (whole, literal "\xc3\xa9", source);
+    let split := append (literal "\x01\x00\x00\x00/// ", accented);
+    let cut := cat (literal "item : u32\\n\\n", whole, literal "\\u2026");
+    let shortened := hover_reply ("plaintext", cut, 1, 4, 8);
+    let after := literal "4106\titem\tu32\t4106\t0\n";
+    row_reply (server, "\x0b\x10\x00\x00", split, after, shortened)
+  )
+
+// The renderer adds the offset of the declaration a name declares or
+// uses and the clause a use selected. The router checks the spelling at
+// that offset before it shows the /// block above the declaration.
+let binding_columns :=
+  | (dir : u32) -> (
+    let server := tool (dir, "lsp_server");
+    let snapshot := literal "\x01\x00\x00\x00/// D.\nlet item := 1";
+    let documented := hover_value ("item : u32\\n\\nD.", 1, 4, 8);
+    let _ := fact_row (server, snapshot, "11\titem\tu32\t11\t0\n", documented);
+    let _ := fact_row (server, snapshot, "11\titem\tu32\t11\t0\tA\tB\n", documented);
+    let local := hover_value ("item : u32", 1, 4, 8);
+    let _ := fact_row (server, snapshot, "11\titem\tu32\t\t0\n", local);
+    let miss := no_hover 0;
+    let _ := fact_row (server, snapshot, "11\titem\tu32\t11\t3\n", miss);
+    let _ := fact_row (server, snapshot, "11\titem\tu32\t0\t0\n", miss);
+    let _ := fact_row (server, snapshot, "11\titem\tu32\t99\t0\n", miss);
+    let _ := fact_row (server, snapshot, "11\titem\tu32\t11\n", miss);
+    let _ := fact_row (server, snapshot, "11\titem\tu32\t11\t1\tA\n", miss);
+    let _ := fact_row (server, snapshot, "11\titem\tu32\t11\t0\tA\t\n", miss);
+
+    // The third byte of the cursor word sets bit 17, which asks for Markdown.
+    let rich := "\x0c\x00\x02\x00";
+    let layers := "~~~lyren\\nitem :\\n  | A\\n  | B\\n~~~\\n\\nD\\\\.";
+    let both := literal "11\titem\tu32\t11\t0\tA\tB\n";
+    let _ := row_reply (server, rich, snapshot, both, markdown_value (layers, 1, 4, 8));
+    let note := "~~~lyren\\nitem : u32\\n~~~\\n*clause 2 of 2*\\n\\nD\\\\.";
+    let second := literal "11\titem\tu32\t11\t2\n";
+    let _ := row_reply (server, rich, snapshot, second, markdown_value (note, 1, 4, 8));
+    long_documentation server
   )

@@ -1,5 +1,6 @@
-// The editor and CLI share this read-only view of the checked arena.
-// Zero starts iteration. An error or end of input yields no occurrence.
+// The editor and CLI share this view of the checked arena. No query here
+// changes a record. Zero starts iteration. An error or end of input
+// yields no occurrence.
 let next_fact :=
   | (b : bytes, last : u32) : (u32, u32, u32, u32) -> (
     let p := match last with
@@ -12,6 +13,55 @@ let next_fact :=
         | 0 -> next_fact (b, p)
         | _ -> (p, at_pos (b, p), first (b, p), second (b, p))
       | _ -> next_fact (b, p)
+  )
+
+// Globals are unique by spelling. Follow one bucket's registrations (31).
+let registration :=
+  | (b : bytes, r : u32, p : u32) : u32 -> match r with
+    | 0 -> 0
+    | _ -> (
+      let n := first (b, p);
+      let declared := first (b, r);
+      let spelled := match (first (b, declared)) == n with
+        | true  -> same_bytes (b, at_pos (b, declared), at_pos (b, p), n)
+        | false -> false;
+      match spelled with
+        | true  -> r
+        | false -> registration (b, third (b, r), p)
+    )
+
+// Two clauses check as arms (28) of entries. Count them from one.
+let clause_of :=
+  | (b : bytes, value : u32, arms : u32) : u32 -> match get (b, arms) with
+    | 28 -> match true with
+      | _ when value == (first (b, first (b, arms)))  -> 1
+      | _ when value == (first (b, second (b, arms))) -> 2
+      | _ -> 0
+    | _ -> 0
+
+// Return the parsed name of the global declaration that occurrence p
+// declares or uses, or zero for a local. A use of two clauses also
+// returns the clause it selected. A parsed name keeps its spelling hash
+// in its third field and a resolved use holds the selected value there
+// instead, so lex the spelling again to find its bucket. Checking has
+// finished, which leaves the lexer's registers free.
+let declaration_of :=
+  | (b : bytes, p : u32) : (u32, u32) -> (
+    let _ := identifier (b, at_pos (b, p), 1);
+    let hash := load32 (b, 16);
+    let r := registration (b, load32 (b, globals hash), p);
+    let declared := first (b, r);
+    let value := third (b, p);
+    let arms := first (b, second (b, r));
+    let selected := clause_of (b, value, arms);
+    match true with
+      | _ when r == 0        -> (0, 0)
+      | _ when p == declared -> (declared, 0)
+      // A binder with the same spelling still holds the hash.
+      | _ when value == hash -> (0, 0)
+      | _ when value == arms -> (declared, 0)
+      | _ when selected == 0 -> (0, 0)
+      | _                    -> (declared, selected)
   )
 
 let print_slice :=
