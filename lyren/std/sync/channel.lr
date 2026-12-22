@@ -1,0 +1,111 @@
+// A bounded channel of words in a caller's region, following sync.send
+// of lyren/.x/spec/43-operations.md: a failed send transfers nothing and
+// returns the item with the reason. This is the single-threaded model in
+// plain S0; it makes no claim about threads, ordering or progress. A word
+// is four bytes, least significant first.
+
+// The region holds the receiver's closed flag, the index of the oldest
+// item, the item count and then the ring of item slots. Both ends share
+// it, so a change through one end is seen through the other.
+let sender := new bytes
+
+let receiver := new bytes
+
+let channel_made := (
+  | channel_ready (sender, receiver)
+  | channel_too_small
+)
+
+let send_error := (
+  | receiver_closed
+  | channel_full
+)
+
+let send_result := (
+  | sent
+  | send_failed (u32, send_error)
+)
+
+let receive_result := (
+  | received u32
+  | channel_empty
+  | channel_closed
+)
+
+let channel_word :=
+  | (region : bytes) (index : u32) : u32 -> (
+    let first := index * 4;
+    let low := (get (region, first)) + ((get (region, first + 1)) * 256);
+    let high := (get (region, first + 2)) + ((get (region, first + 3)) * 256);
+    low + (high * 65536)
+  )
+
+let store_channel_word :=
+  | (region : bytes) (index word : u32) : u32 -> (
+    let first := index * 4;
+    let _ := put (region, first, word % 256);
+    let _ := put (region, first + 1, (word / 256) % 256);
+    let _ := put (region, first + 2, (word / 65536) % 256);
+    put (region, first + 3, word / 16777216)
+  )
+
+// The slots after the three header words. A region of 12 to 15 bytes has
+// none, so every send to it finds the channel full.
+let ring_capacity :=
+  | (region : bytes) : u32 -> ((size region) / 4) - 3
+
+// An open, empty channel in region and its two ends.
+let channel_in :=
+  | (region : bytes) : channel_made -> match (size region) < 12 with
+    | true  -> channel_too_small
+    | false -> (
+      let _ := store_channel_word region 0 0;
+      let _ := store_channel_word region 1 0;
+      let _ := store_channel_word region 2 0;
+      channel_ready (sender region, receiver region)
+    )
+
+// sync.send: queue item, or return it with the reason and change nothing.
+let send :=
+  | (item : u32) (tx : sender) : send_result -> (
+    let sender region := tx;
+    let held := channel_word region 2;
+    let capacity := ring_capacity region;
+    match true with
+      | _ when (channel_word region 0) == 1 -> send_failed (item, receiver_closed)
+      | _ when held == capacity            -> send_failed (item, channel_full)
+      | _                                  -> (
+        let slot := ((channel_word region 1) + held) % capacity;
+        let _ := store_channel_word region (slot + 3) item;
+        let _ := store_channel_word region 2 (held + 1);
+        sent
+      )
+  )
+
+// Take the oldest item.
+let receive :=
+  | (rx : receiver) : receive_result -> (
+    let receiver region := rx;
+    let held := channel_word region 2;
+    match true with
+      | _ when (channel_word region 0) == 1 -> channel_closed
+      | _ when held == 0                    -> channel_empty
+      | _                                   -> (
+        let head := channel_word region 1;
+        let item := channel_word region (head + 3);
+        let _ := store_channel_word region 1 ((head + 1) % (ring_capacity region));
+        let _ := store_channel_word region 2 (held - 1);
+        received item
+      )
+  )
+
+// Close the receiving end. The queued items are dropped, and their count
+// is returned; every later send fails with receiver_closed.
+let close_receiver :=
+  | (rx : receiver) : u32 -> (
+    let receiver region := rx;
+    let dropped := channel_word region 2;
+    let _ := store_channel_word region 0 1;
+    let _ := store_channel_word region 2 0;
+    dropped
+  )

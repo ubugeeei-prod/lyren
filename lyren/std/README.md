@@ -156,6 +156,19 @@ and suffix is a property of their ranges only. The
 [operations programs](../.x/tests/operations/README.md) check
 operations_push and operations_split.
 
+## Word channels
+
+[sync/channel.lr](sync/channel.lr) models sync.send for one sender and
+one receiver of words in a caller's region, as plain S0 outside the
+manifest. `channel_in region` returns both ends, distinct types over the
+same region, or `channel_too_small` below 12 bytes. `send x tx` returns
+`sent` or `send_failed (x, reason)` with `receiver_closed` or
+`channel_full` and changes nothing; `receive rx` returns the oldest item,
+`channel_empty` or `channel_closed`; `close_receiver rx` drops the queued
+items and returns their count. It makes no claim about threads, memory
+orders or progress. The [operations programs](../.x/tests/operations/README.md)
+check operations_channel.
+
 ## Atomic orders
 
 [sync/atomic.lr](sync/atomic.lr) states the order rules of

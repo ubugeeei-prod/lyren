@@ -21,6 +21,7 @@ release product and requires status 0, an empty stderr and exactly the
 | [push.lr](push.lr) | operations_push | `full, returned 9, region unchanged` at capacity 2 |
 | [split.lr](split.lr) | operations_split | `10,20,30 \| nothing` for split_at 3 of three words |
 | [region.lr](region.lr) | operations_region, run-time part | `refused other_pool` for a release through a second pool of the same type |
+| [channel.lr](channel.lr) | operations_channel | `send 4: failed, returned 4, receiver closed` |
 
 Each program also runs adjacent cases. take: one item of the failing
 source fails after one pull, two and three items stop without another
@@ -53,6 +54,15 @@ name the identities, and nothing checks that they differ: with identity
 second pool's block is released instead. A provider must therefore get
 a fresh identity from its creator.
 
+[channel.lr](channel.lr) joins [sync/channel.lr](../../../std/sync/channel.lr)
+after the traversal prefix. A channel of two slots first reports itself
+empty, returns a third item as full, delivers items in order after a
+receive makes room, and drops its one queued item when the receiver
+closes. The next send returns its item with `receiver closed`, and a
+receive reports the closure. A 12-byte region has no slots, so its first
+send is full, and an 11-byte region holds no channel. A send that
+ignores the closed flag queues the row's item instead.
+
 Each row's expectation was derived by hand from the pull rules in the
 [traversal README](../../../std/traversal/README.md) before the first
 run. Controls: a take that still polls its source when the budget is
@@ -73,5 +83,7 @@ zip_exact and filter rows need exact-length evidence, a static property
 that S0 cannot state. operations_utf runs in the
 [std suite](../../../std/spec.lr). The row's "reject" for
 operations_region would be static in the full language; here it is a
-refusal at run time. The key, channel and manifest rows need APIs that
-std does not have yet.
+refusal at run time. The channel is a single-threaded model of one
+sender and one receiver, so it says nothing about threads, ordering or
+progress. The key and manifest rows need APIs that std does not have
+yet.
