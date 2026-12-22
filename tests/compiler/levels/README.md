@@ -72,9 +72,12 @@ beyond finding the program's file.
 | [first_class_result](cases/first_class_result.lr) | identity | Instantiated at nat, `id` does not return the declared u32. |
 | [implicit_clause](cases/implicit_clause.lr) | identity | A clause binding only `x` takes the signature's implicit `a` under its name. |
 | [implicit_clause_mono](cases/implicit_clause_mono.lr) | identity | Fixing `x` as a u32 does not hold for every `a`. |
+| [schema_signature](cases/schema_signature.lr) | identity | A signature's leading `{u : level}` forms a schema that a clause schema converts to. |
+| [schema_mismatch](cases/schema_mismatch.lr) | identity | An input one level higher makes a different schema. |
 | [level_argument](cases/level_argument.lr) | storage | A level cannot fill a runtime input. |
 | [max_value](cases/max_value.lr) | storage | A maximum cannot be a runtime value. |
 | [late_schema](cases/late_schema.lr) | internal | A level binder after an ordinary input is rejected. |
+| [schema_late](cases/schema_late.lr) | internal | So is one after an ordinary input of a signature. |
 | [fuel_within](cases/fuel_within.lr) | fuel | The same comparison at 32 nested function types is decided equal. |
 | [fuel_unequal](cases/fuel_unequal.lr) | fuel | Within the guard, two and three nested function types are rejected. |
 | [fuel_arena_within](cases/fuel_arena_within.lr) | fuel | Thirteen applications of `wrap a = a -> a` fit the arena. |

@@ -259,9 +259,12 @@ way. Without an expected function type it keeps its schema. Conversely, a
 clause checked against an implicit input that it does not bind takes the
 input from the expected type under the signature's name, so
 `let pick : forall {a : type 0} -> forall (x : a) -> a := | (x : a) -> x`
-checks. A signature cannot quantify over levels yet. Bare `type` without
-a level, generalization and constraints between unknown levels are not
-supported.
+checks. The leading level binders of a signature form a schema, as those
+of a clause do, so the chapter's `id` can be declared as
+`forall {u : level} -> forall {a : type u} -> forall (x : a) -> a` with
+the clause `| (x : a) -> x`. Schemas convert binder by binder. Bare `type`
+without a level, generalization and constraints between unknown levels
+are not supported.
 
 A [named argument](../../.x/spec/10-elaboration.md#binding-update-and-equality)
 such as `keep {u := 2} 3` or `id {u := 1} {a := type 0} nat` fills the
