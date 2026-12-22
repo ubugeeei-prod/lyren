@@ -43,15 +43,46 @@ let verify_checker :=
       | _ -> failure error
   )
 
-// A normal rejection is exit 1 and a single compiler diagnostic.
-// The CLI validates the whole reply before rendering the source excerpt.
+let digits_end :=
+  | (b : bytes, i : u32) : u32 -> match ((get (b, i)) - 48) < 10 with
+    | true  -> digits_end (b, i + 1)
+    | false -> i
+
+// E<code>@<offset> and LF. Each number needs a digit and nothing follows.
+// The buffer ends with NUL, so each scan stops inside it. Look past the
+// at sign only after finding it.
+let diagnostic_line :=
+  | (b : bytes, n : u32) : bool -> match get (b, 0) with
+    | 69 -> (
+      let at := digits_end (b, 1);
+      match get (b, at) with
+        | 64 when 1 < at -> (
+          let end := digits_end (b, at + 1);
+          match get (b, end) with
+            | 10 when (at + 1) < end -> (end + 1) == n
+            | _ -> false
+        )
+        | _ -> false
+    )
+    | _ -> false
+
+let invalid_reply :=
+  | (_ : u32) : u32 -> failure (literal "Invalid response from packaged lyren-check.")
+
+// A normal rejection is exit 1 and a single compiler diagnostic. Check
+// the whole reply here. Print nothing for an accepted source and the
+// diagnostic without its LF for a rejection.
 let run_checker :=
   | (path : u32) -> (
     let _ := verify_checker path;
     let (status, reply) := capture_checker (buffer path, 0);
-    let code := match status with
-      | 0   -> literal "\x00"
-      | 256 -> literal "\x01"
-      | _   -> failure (literal "Packaged lyren-check failed.");
-    out (append (code, reply))
+    let n := length reply;
+    match status with
+      | 0 when n == 0   -> 0
+      | 0               -> invalid_reply 0
+      | 256 when n < 24 -> match diagnostic_line (buffer reply, n) with
+        | true  -> out (slice (reply, 0, n - 1))
+        | false -> invalid_reply 0
+      | 256             -> invalid_reply 0
+      | _               -> failure (literal "Packaged lyren-check failed.")
   )
