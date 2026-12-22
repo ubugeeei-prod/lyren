@@ -2,14 +2,14 @@
 
 The Linux bootstrap job runs [runner.lr](runner.lr) with the staged workspace
 tools. It reuses a single executable slot across seven programs. Each run
-gets a fresh arena. The [library guide](../../../lyren/tooling/document/)
+gets a fresh arena. The [library guide](../../../lyren/document/)
 describes the snapshot API and Unicode limitations.
 
 To reproduce on Apple silicon, use the [Darwin compiler and lowerer](../../../lyren/compiler/backends/native/darwin_arm64.md).
 Concatenate the six library sources in the order given in the guide.
 Append the inputs below, compile each unit and link a separate executable.
-In this table, runtime means [test_runtime.lr](../../../lyren/tooling/test_runtime.lr)
-and model means [model.lr](../../../lyren/tooling/model.lr).
+In this table, runtime means [test_runtime.lr](../../../lyren/test/test_runtime.lr)
+and model means [model.lr](../../../lyren/test/model.lr).
 
 | Program | Additional sources in order | Standard input |
 | --- | --- | --- |

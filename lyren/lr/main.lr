@@ -1,0 +1,101 @@
+let profile_arg : (u32, u32) -> u32 =
+  | (flag, index) -> (
+    let _ := ensure (is (flag, "--profile"), "Expected --profile NAME.\n");
+    name (option index)
+  )
+
+let validate : (u32, u32) -> u32 =
+  | (cmd, path) -> match true with
+    | _ when is (cmd, "lint") -> path
+    | _ when is (cmd, "docs") -> path
+    | _ when is (cmd, "init") -> path
+    | _ when is (cmd, "tasks") -> path
+    | _ when is (cmd, "build") -> path
+    | _ when path == 0 ->
+      fail "Missing argument or unknown command. Try lr help COMMAND."
+    | _ -> path
+
+let usage_request : u32 -> bool =
+  | h -> match is (h, "--help") with
+    | true -> true
+    | false -> is (h, "-h")
+
+// The editor programs live beside the driver and read their own
+// arguments. The server starts with an empty environment. Setup reads
+// HOME, so it keeps the inherited environment, and neither sees the
+// workspace.
+let cli_main : u32 -> u32 =
+  | _ -> (
+    let cmd = option 1;
+    let path = option 2;
+    match true with
+      | _ when cmd == 0 -> command_help 0
+      | _ when is (cmd, "help") -> command_help path
+      | _ when usage_request cmd -> command_help path
+      | _ when usage_request path -> command_help cmd
+      | _ when is (cmd, "lsp") -> serve_editor 0
+      | _ when is (cmd, "editor") -> delegate (sibling_path cmd)
+      | _ -> dispatch (cmd, validate (cmd, path))
+  )
+
+let dispatch : (u32, u32) -> u32 =
+  | (cmd, path) -> match true with
+    | _ when is (cmd, "new") -> scaffold (path, 1)
+    | _ when is (cmd, "init") -> match path with
+      | 0 -> scaffold (basename (current_path 0), 0)
+      | _ -> scaffold (path, 0)
+    | _ when is (cmd, "docs") -> docs_command path
+    | _ when is (cmd, "fmt") -> fmt_command path
+    | _ when is (cmd, "check") -> match is (path, "--dependent") with
+      | true -> check_dependent (option 3)
+      | false -> (
+        let _ := ensure ((option 3) == 0, "Expected lr check [--dependent] FILE.");
+        check_source (path, "A")
+      )
+    | _ when is (cmd, "types") -> source_types path
+    | _ when is (cmd, "exec") -> (
+      let source := file path;
+      let request := append (literal "\n", source);
+      let reply := invoke ("specialize", request, path, source);
+      let program := analyze ("c0", path, checked_source (reply, source));
+      out (execute_image (program, read_stdin 0))
+    )
+    | _ when is (cmd, "test") -> match option 3 with
+      | 0 -> match true with
+        | _ when label path -> workspace (cmd, path, 0)
+        | _ when is (basename path, ".x") -> development path
+        | _ -> suite (0, 0, path)
+      | _ -> workspace (cmd, path, option 3)
+    | _ when is (cmd, "lint") -> match path with
+      | 0 -> workspace (cmd, path, 0)
+      | _ -> lint_args (2, 0)
+    | _ when is (cmd, "toolchain") -> (
+      let complete = ensure ((option 3) == 0, "Unexpected toolchain option.");
+      toolchain path
+    )
+    | _ when is (cmd, "pkg") -> workspace (cmd, path, option 3)
+    | _ when is (cmd, "tasks") -> workspace (cmd, path, option 3)
+    | _ when is (cmd, "run") -> workspace (cmd, path, option 3)
+    | _ when is (cmd, "build") -> workspace (cmd, path, option 3)
+    | _ -> fail "Unknown command. Try lr --help."
+
+let command_help : u32 -> u32 =
+  | cmd -> (
+    let mode = match ai 0 with
+      | true -> literal "1"
+      | false -> literal "0";
+    let reply = execute ("help", append (mode, cmd));
+    match length reply with
+      | 0 -> fail "Unknown command. Try lr --help."
+      | _ -> out reply
+  )
+
+let check_dependent : u32 -> u32 =
+  | path -> (
+    let present = ensure (0 < path, "Expected a source file after --dependent.");
+    let _ := ensure ((option 4) == 0, "Expected lr check --dependent FILE.");
+    let ordinary = match is (basename path, ".config.lr") with
+      | true -> fail "Use lr check .config.lr for a workspace manifest."
+      | false -> 0;
+    check_source (path, "D")
+  )

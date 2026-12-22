@@ -1,0 +1,319 @@
+// The oracle is fixed output. Neither a second driver nor an interpreter
+// participates. The first invocation always uses the human display mode.
+let check_result :=
+  | (dir : u32, cmd : u32, expected : u32) -> (
+    let code := capture_in (cmd, 0, dir);
+    let _ := ensure (code == expected, "Unexpected checker exit status.\n");
+    let _ := ensure ((length (stream 1)) == 0, "Unexpected checker stdout.\n");
+    stream 2
+  )
+
+let reports :=
+  | (dir : u32, driver : u32, args : u32, status : u32) -> (
+    let human := check_result (dir, append (driver, args), status);
+    let json := check_result (dir, cat (driver, literal "\t--ai", args), status);
+    append (human, json)
+  )
+
+let check_input :=
+  | (dir : u32, driver : u32, name : bytes, source : u32, expected : u32) -> (
+    let path := literal name;
+    let _ := save (join (dir, path), source);
+    let args := append (literal "\tcheck\t", path);
+    let status := match expected with
+      | 0 -> 0
+      | _ -> 1;
+    let actual := reports (dir, driver, args, status);
+    match same (actual, expected) with
+      | true  -> 0
+      | false -> (
+        let _ := log (append (path, lf 0));
+        let _ := log actual;
+        fail "Unexpected checker diagnostics.\n"
+      )
+  )
+
+let check_case :=
+  | (dir : u32, driver : u32, name : bytes, source : bytes, expected : u32) ->
+    check_input (dir, driver, name, literal source, expected)
+
+let expected_report :=
+  | (name : bytes) -> file (append (literal "lyren/build/tests/check/", literal name))
+
+// Keep trailing spaces visible in the two sanitised source excerpts.
+let byte_report :=
+  | (filename : bytes, excerpt : u32) -> (
+    let path := literal filename;
+    let title := literal ":1:1  error[E2] Invalid source byte\n  | ";
+    let snippet := cat (path, title, excerpt);
+    let hint := literal "\n  | ^\n  = help: Use ASCII source without NUL bytes.\n";
+    let prefix := literal "{\"severity\":\"error\",\"code\":\"E2\",\"path\":\"";
+    let location := literal "\",\"line\":1,\"column\":1,\"offset\":0,";
+    let message := literal "\"message\":\"Invalid source byte\"}\n";
+    let json := append (cat (prefix, path, location), message);
+    cat (snippet, hint, json)
+  )
+
+let blank_excerpt :=
+  | (_ : u32) -> (
+    let spaces := literal "                ";
+    let block := cat (spaces, spaces, spaces);
+    cat (block, block, block)
+  )
+
+let broken_package :=
+  | (dir : u32, driver : u32, reason : bytes) -> (
+    let env := cat (literal "/usr/bin/env\t-i\tPATH=", dir, literal "\t");
+    let args := cat (env, driver, literal "\t--ai\tcheck\tok.lr");
+    let detail := buffer (check_result (dir, args, 1));
+    let prefix := "{\"severity\":\"error\",\"code\":\"CLI\"";
+    let _ := ensure (starts (detail, 0, prefix, 0), "Expected a CLI error.\n");
+    ensure (contains (detail, 0, reason), "Wrong package error.\n")
+  )
+
+let frame_digits :=
+  | (n : u32) : u32 -> (
+    let prefix := match n < 10 with
+      | true  -> 0
+      | false -> frame_digits (n / 10);
+    let digit := alloc 1;
+    let _ := put (digit, 0, 48 + (n % 10));
+    append (prefix, literal digit)
+  )
+
+let frames :=
+  | (input : u32, data : bytes, i : u32) : u32 -> match i == (length input) with
+    | true  -> 0
+    | false -> (
+      let end := line_end (data, i);
+      let prefix := literal "Content-Length: ";
+      let header := cat (prefix, frame_digits (end - i), literal "\r\n\r\n");
+      let body := slice (input, i, end);
+      cat (header, body, frames (input, data, end + 1))
+    )
+
+let require_reply :=
+  | (data : bytes, text : bytes) -> match contains (data, 0, text) with
+    | true  -> 0
+    | false -> (
+      let _ := log (literal text);
+      fail " missing in editor reply.\n"
+    )
+
+let editor_checks :=
+  | (dir : u32, driver : u32) -> (
+    let requests := expected_report "editor.jsonl";
+    let input := join (dir, literal "editor.in");
+    let _ := save (input, frames (requests, buffer requests, 0));
+    let cmd := append (driver, literal "\tlsp");
+    let _ := ensure ((capture_in (cmd, input, dir)) == 0, "Editor failed.\n");
+    let data := buffer (stream 1);
+    let _ := require_reply (data, "\"version\":1,\"diagnostics\":[]");
+    let _ := require_reply (data, "\"value\":\"result : u32\"");
+    let _ := require_reply (data, "\"code\":\"E37\"");
+    let _ := require_reply (data, "Expected u32, found bool.");
+    let _ := require_reply (data, "\"id\":2,\"result\":null");
+    require_reply (data, "\"version\":3,\"diagnostics\":[]")
+  )
+
+let dialect_errors :=
+  | (dir : u32, driver : u32) -> (
+    let types := append (driver, literal "\ttypes\tbad-proof.lr");
+    let actual := check_result (dir, types, 1);
+    let expected := expected_report "proof.txt";
+    let ai := append (driver, literal "\t--ai\ttypes\tbad-proof.lr");
+    let json := check_result (dir, ai, 1);
+    let _ := ensure (same (append (actual, json), expected), "Wrong types detail.\n");
+    let proof := literal "let id := | (a : type 0) (x : a) -> x\n\n";
+    let entry := literal "let main := | (_ : u32) -> write 65";
+    let source := cat (proof, literal "let n := id u32 true\n\n", entry);
+    check_input (dir, driver, "mixed.lr", source, expected_report "mixed.txt")
+  )
+
+let clause_file :=
+  | (dir driver : u32) (path fact : bytes) -> (
+    let source := file (literal path);
+    let _ := check_input (dir, driver, "clauses.lr", source, 0);
+    let args := append (driver, literal "\t--ai\ttypes\tclauses.lr");
+    let rows := command (dir, args);
+    ensure (contains (buffer rows, 0, fact), "Missing S0 clause fact.\n")
+  )
+
+let clause_checks :=
+  | (dir : u32, driver : u32) -> (
+    let checked := "tests/compiler/clauses/checked.lr";
+    let _ := clause_file dir driver checked "108\tconvert\tbool -> u32\n";
+    let dispatch := "tests/compiler/clauses/dispatch.lr";
+    let _ := clause_file dir driver dispatch "258\tvalue\tbytes\n";
+    let report := "lyren/compiler/clauses/report.lr";
+    let _ := clause_file dir driver report "1473\tdigit\tu32 -> u32\n";
+
+    let overlap := literal "let f := | (x : u32) -> x | (b : u32) -> b";
+    let _ := save (join (dir, literal "overlap.lr"), overlap);
+    let cmd := append (driver, literal "\t--ai\ttypes\toverlap.lr");
+    let error := buffer (check_result (dir, cmd, 1));
+    let _ := ensure (contains (error, 0, "\"code\":\"E40\""), "Expected E40.\n");
+    ensure (contains (error, 0, "\"offset\":26,"), "Wrong overlap offset.\n")
+  )
+
+let dialect_checks :=
+  | (dir : u32, driver : u32) -> (
+    let signature := literal "let id : forall (a : type 0) -> a -> a := ";
+    let proof := append (signature, literal "| (t : type 0) (x : t) : t -> x");
+    let _ := check_input (dir, driver, "proof.lr", proof, 0);
+    let bad := "let f := | (p : u32 -> type 0) (x : p 0) : p 1 -> x";
+    let expected := expected_report "proof.txt";
+    let _ := check_case (dir, driver, "bad-proof.lr", bad, expected);
+    let names := literal "let level := u32\n\nlet type := | (x : level) -> x + 1\n\n";
+    let use := append (names, literal "let f := | (_ : level) -> type 0");
+    let _ := check_input (dir, driver, "names.lr", use, 0);
+    let group := "// (a : type 0)\nlet f := | (type x : u32) -> type + x";
+    let _ := check_case (dir, driver, "group.lr", group, 0);
+    let add := literal "let add := | (a b : u32) -> a + b\n\n";
+    let body := append (add, literal "let f := | (type : u32) (x : u32) -> add type x");
+    let _ := check_input (dir, driver, "arg.lr", body, 0);
+    let quoted := "let f := | (_ : u32) -> bytes \"\\\" : level type 0 forall (\"";
+    let _ := check_case (dir, driver, "quoted.lr", quoted, 0);
+    let forced := literal "\tcheck\t--dependent\tproof.lr";
+    let ok := reports (dir, driver, forced, 0);
+    let _ := ensure ((length ok) == 0, "Unexpected dependent output.\n");
+    let strict := literal "\tcheck\t--dependent\tnames.lr";
+    let actual := reports (dir, driver, strict, 1);
+    let want := expected_report "forced.txt";
+    ensure (same (actual, want), "Wrong forced dialect diagnostic.\n")
+  )
+
+let suite_error :=
+  | (dir : u32, driver : u32, suite : u32) -> (
+    let args := cat (driver, literal "\t--ai\ttest\t", suite);
+    let actual := check_result (dir, args, 1);
+    let prefix := literal "{\"severity\":\"error\",\"code\":\"T1\",\"path\":\"";
+    let location := literal "\",\"line\":2,\"column\":1,\"offset\":11,";
+    let message := literal "\"message\":\"Invalid test suite\"}\n";
+    let expected := append (cat (prefix, suite, location), message);
+    ensure (same (actual, expected), "Wrong suite error.\n")
+  )
+
+let suite_checks :=
+  | (dir : u32, driver : u32) -> (
+    let name := literal "suite.lr";
+    let suite := join (dir, name);
+    let _ := save (suite, literal "env.test (\n");
+    let _ := suite_error (dir, driver, name);
+    suite_error (dir, driver, suite)
+  )
+
+let source_checks :=
+  | (dir : u32, driver : u32) -> (
+    let ok := "let main : u32 -> u32 = | _ -> write 256";
+    let _ := check_case (dir, driver, "ok.lr", ok, 0);
+    let fragment := "let id : u32 -> u32 = | x -> x";
+    let _ := check_case (dir, driver, "fragment.lr", fragment, 0);
+    let bad := "let main : u32 -> u32 = | _ -> false";
+    let _ := check_case (dir, driver, "bad.lr", bad, expected_report "type.txt");
+    let unknown := "// first\r\nlet main : u32 -> u32 = | _ -> bad // name\n";
+    let _ := check_case (dir, driver, "a\"b.lr", unknown, expected_report "name.txt");
+    let byte := byte_report ("byte.lr", literal "? ");
+    let _ := check_case (dir, driver, "byte.lr", "\xff\x00", byte);
+    let early := byte_report ("early.lr", blank_excerpt 0);
+    let _ := check_case (dir, driver, "early.lr", alloc 262144, early);
+    let syntax := expected_report "syntax.txt";
+    let _ := check_case (dir, driver, "syntax.lr", "let id : u32 ->", syntax);
+    // Without the schema projection a .config.lr is an ordinary module, and
+    // the configuration evaluator locates its error in the file. The
+    // packaged checks below reuse the manifest case.
+    let module := expected_report "module.txt";
+    let _ := check_case (dir, driver, ".config.lr", "let bad = nope", module);
+    let config := expected_report "config.txt";
+    check_case (dir, driver, ".config.lr", "let env.workspace.schema.(nope)", config)
+  )
+
+// A broken package must never fall back to the project or PATH. Copy
+// only the helpers needed for diagnostics, manifest and dependent checks.
+let copy_helper :=
+  | (src : u32, dir : u32, name : bytes, mode : u32) -> (
+    let source := append (src, literal name);
+    save_mode (join (dir, literal name), file source, mode)
+  )
+
+let checker_fixture :=
+  | (src : u32, dir : u32) -> (
+    let _ := command (0, append (literal "/bin/mkdir\t-m\t700\t", dir));
+    let _ := copy_helper (src, dir, "lr", 448);
+    let _ := copy_helper (src, dir, "lr-tools", 448);
+    let _ := copy_helper (src, dir, "lr-sys", 448);
+    let _ := copy_helper (src, dir, "config", 448);
+    let _ := copy_helper (src, dir, "config.id", 384);
+    let _ := copy_helper (src, dir, "diagnostics", 448);
+    let _ := copy_helper (src, dir, "diagnostics.id", 384);
+    let _ := copy_helper (src, dir, "specialize", 448);
+    let _ := copy_helper (src, dir, "specialize.id", 384);
+    join (dir, literal "lr")
+  )
+
+let packaged_checks :=
+  | (dir : u32, driver : u32) -> (
+    let real := command (0, append (literal "/usr/bin/readlink\t-fn\t", driver));
+    let src := parent_path real;
+    let broken := join (dir, literal "broken");
+    let copy := checker_fixture (src, broken);
+    let _ := copy_helper (src, dir, "lyren-check", 448);
+    let _ := broken_package (dir, copy, "Missing or untrusted");
+    let config := reports (dir, copy, literal "\tcheck\t.config.lr", 1);
+    let expected := expected_report "config.txt";
+    let _ := ensure (same (config, expected), "Manifest required a checker.\n");
+    let proof := reports (dir, copy, literal "\tcheck\tproof.lr", 0);
+    let _ := ensure ((length proof) == 0, "Proof required a checker.\n");
+    let path := join (broken, literal "lyren-check");
+    let _ := command (dir, literal "/bin/ln\t-s\t../lyren-check\tbroken/lyren-check");
+    let _ := broken_package (dir, copy, "Missing or untrusted");
+    let _ := command (dir, literal "/bin/mv\tbroken/lyren-check\tbroken/alias");
+    let _ := save_mode (path, file driver, 448);
+    let _ := broken_package (dir, copy, "does not match");
+    let _ := command (dir, literal "/bin/chmod\t770\tbroken/lyren-check");
+    let _ := broken_package (dir, copy, "Missing or untrusted");
+    let _ := command (dir, literal "/bin/chmod\t770\tbroken");
+    broken_package (dir, copy, "Untrusted lr package directory")
+  )
+
+// Require a completed check in both display modes. Wording and spans may vary.
+let evidence_case :=
+  | (dir : u32, driver : u32, name : bytes, status : u32) -> (
+    let path := join (literal "tests/dependent", literal name);
+    let _ := save (join (dir, literal "evidence.lr"), file path);
+    let args := literal "\tcheck\t--dependent\tevidence.lr";
+    let human := check_result (dir, append (driver, args), status);
+    let json := check_result (dir, cat (driver, literal "\t--ai", args), status);
+    let output := append (human, json);
+    match status with
+      | 0 -> ensure ((length output) == 0, "Unexpected error.\n")
+      | _ -> (
+        let _ := ensure (0 < (length human), "Missing rejection.\n");
+        ensure (0 < (length json), "Missing JSON rejection.\n")
+      )
+  )
+
+let evidence_checks :=
+  | (dir : u32, driver : u32) -> (
+    let _ := evidence_case (dir, driver, "evidence.lr", 0);
+    let _ := evidence_case (dir, driver, "rank_two.lr", 0);
+    let _ := evidence_case (dir, driver, "reject/monomorphic.lr", 1);
+    let _ := evidence_case (dir, driver, "reject/alias_split.lr", 1);
+    let _ := evidence_case (dir, driver, "reject/opaque_index.lr", 1);
+    let _ := evidence_case (dir, driver, "reject/unknown_domain.lr", 1);
+    let _ := evidence_case (dir, driver, "usage.lr", 0);
+    let _ := evidence_case (dir, driver, "reject/usage.lr", 1);
+    evidence_case (dir, driver, "reject/unused_arm.lr", 1)
+  )
+
+let check_tests :=
+  | (dir : u32, driver : u32) -> (
+    let _ := dialect_checks (dir, driver);
+    let _ := evidence_checks (dir, driver);
+    let _ := clause_checks (dir, driver);
+    let _ := suite_checks (dir, driver);
+    let _ := dialect_errors (dir, driver);
+    let _ := editor_checks (dir, driver);
+    let _ := source_checks (dir, driver);
+    packaged_checks (dir, driver)
+  )

@@ -4,7 +4,7 @@ The [letter preview](../../.x/examples/letter_view.lr) selects a
 chapter from the same checked Japanese guide as the static page. It
 prefixes the first sample with the chapter title as a Lyren comment.
 The [adapter](text_target.lr) implements the two selected Web IDL hooks
-over the existing byte interface. The [book generator](../../tooling/book/preview.lr)
+over the existing byte interface. The [book generator](../../book/preview.lr)
 adds a native selector and an offline browser connection.
 
 ## Build
@@ -22,10 +22,10 @@ adds a native selector and an offline browser connection.
    Check each process status before using its output.
 4. To package the interactive edition, take a fresh copy of the expanded
    library from step 2. Append `module.lr`, `connection.lr` and `preview.lr`
-   from [book tooling](../../tooling/book/), in that order. Build this
+   from [book tooling](../../book/), in that order. Build this
    unit as a native program. Supply the trusted Wasm from step 3 on stdin
    and save stdout as HTML. The packager checks the
-   [browser interface](../../tooling/book/#browser-module-checks) and
+   [browser interface](../../book/#browser-module-checks) and
    size limit of 262,144 bytes. The browser validates the instructions.
 
 Open the HTML locally. The chapter links and both examples are available

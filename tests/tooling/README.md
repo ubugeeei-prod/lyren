@@ -6,8 +6,8 @@ the repository root with the two executables on PATH as `compiler` and
 
 ```console
 mkdir -p .work/width
-cp lyren/tooling/lint.lr lyren/tooling/fmt.lr tests/tooling/width.lr .work/width/
-cat lyren/lsp/common.lr lyren/cli/messages.lr lyren/cli/diagnostics.lr \
+cp lyren/lint/lint.lr lyren/fmt/fmt.lr tests/tooling/width.lr .work/width/
+cat lyren/lsp/common.lr lyren/build/messages.lr lyren/build/diagnostics.lr \
   > .work/width/diag.lr
 { cat lyren/lsp/common.lr; echo; cat tests/tooling/packet.lr; } > .work/width/packet.lr
 cd .work/width

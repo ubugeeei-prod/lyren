@@ -81,7 +81,7 @@ time lr build //app:main
 
 ## Native workspace results for #248
 
-The [Darwin package](../../lyren/cli/native_darwin.md#workspace-integration)
+The [Darwin package](../../lyren/build/native_darwin.md#workspace-integration)
 at [b37d3c3](https://github.com/ubugeeei-prod/lyren/tree/b37d3c3) built
 the 1,000-member workspace in 4.418 seconds. Two unchanged builds took
 0.692 and 0.695 seconds. The graph contains 1,000 members, but only four
@@ -151,7 +151,7 @@ One run per case on Darwin 25.6.0 arm64, macOS 26.6.2, zsh 5.9.2,
 checkout `86bf2da665e7`. The supplied packed lr208c had SHA-256
 `7e136c8f2ddb98480b27bf8884a4cd71a9e0d13a77ce30d365a17c2614ce07b2`.
 The generated dev profile uses B0 so the CLI can report a real cache hit.
-[Darwin native builds](../../lyren/cli/workspace.lr) always relink.
+[Darwin native builds](../../lyren/build/workspace.lr) always relink.
 
 Each cell gives wall seconds / peak RSS in KiB from zsh time for one
 `lr build //app:main` process. Cold means an absent .work directory.
@@ -200,13 +200,13 @@ timed packed CLI builds.
 
 The 1000-member cold build exited 1 with `lr: Fuel` before producing an
 artifact. Replaying the 51,269-byte input through
-[plan.lr](../../lyren/cli/plan.lr) alone reproduced Fuel. That historical driver
+[plan.lr](../../lyren/build/plan.lr) alone reproduced Fuel. That historical driver
 allowed 5 billion instructions per invocation. The request fits the
 planner's 65,534-byte input limit.
 For that replay, prefix the root records and each package's records in
 member order with `!//app:main\tdev\n` (literal tab and LF). Use the
-[manifest reader](../../lyren/cli/README.md#inspect-a-manifest) for each
-file and feed the result to `lr exec lyren/cli/plan.lr` at the repo root.
+[manifest reader](../../lyren/build/README.md#inspect-a-manifest) for each
+file and feed the result to `lr exec lyren/build/plan.lr` at the repo root.
 At 10 members the records also matched `lr pkg list` byte for byte.
 
 Two independent boundary checks help distinguish bad inputs from fuel

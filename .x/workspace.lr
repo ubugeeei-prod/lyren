@@ -54,7 +54,7 @@ let install_image :=
 
 // Spell the input filter once. Oversized filters and processes share it.
 let trim_source :=
-  | (_ : u32) -> literal "lyren/cli/native/bind_input.lr"
+  | (_ : u32) -> literal "lyren/build/native/bind_input.lr"
 
 // C0 reads at most 81919 bytes. As on Darwin, drop indentation and
 // whole-line comments from a larger tool unit. The image is unchanged.
@@ -75,13 +75,13 @@ let assemble : (u32, bytes, u32) -> u32 =
     install_image (dir, id, image, under (dir, "filter"))
   )
 
-// Spell the CLI directory once. Each byte of a literal costs instructions
+// Spell the build directory once. Each byte of a literal costs instructions
 // in every program that links this builder.
-let cli_path :=
-  | (leaf : bytes) -> append (literal "lyren/cli/", literal leaf)
+let src_path :=
+  | (leaf : bytes) -> append (literal "lyren/build/", literal leaf)
 
-let cli_unit : (u32, bytes, bytes) -> u32 =
-  | (dir, id, path) -> assemble (dir, id, cli_path path)
+let driver_unit : (u32, bytes, bytes) -> u32 =
+  | (dir, id, path) -> assemble (dir, id, src_path path)
 
 let compiler_unit :=
   | (entry : bytes) -> cat (core_inputs 0, literal "\t", literal entry)
@@ -99,8 +99,8 @@ let wasm_unit :=
 
 let manifest_unit :=
   | (entry : bytes) -> (
-    let reader := append (cli_path "manifest.lr\t", cli_path "config.lr\t");
-    append (reader, cli_path entry)
+    let reader := append (src_path "manifest.lr\t", src_path "config.lr\t");
+    append (reader, src_path entry)
   )
 
 let reply_inputs :=
@@ -146,15 +146,15 @@ let darwin_sources :=
 let filter_spec :=
   | 0  -> (
     let backend := append (literal "\t", backend_path "linux_x64.lr\t");
-    let entry := append (backend, cli_path "build_entry.lr");
+    let entry := append (backend, src_path "build_entry.lr");
     ("build", append (core_inputs 0, entry))
   )
   | 1  -> ("check", compiler_unit "lyren/compiler/check_entry.lr")
   | 2  -> ("library", compiler_unit "lyren/compiler/library_entry.lr")
   | 3  -> ("types", compiler_unit "lyren/compiler/types.lr")
-  | 4  -> ("lint", literal "lyren/tooling/lint.lr")
-  | 5  -> ("fmt", literal "lyren/tooling/fmt.lr")
-  | 6  -> ("suite", literal "lyren/tooling/suite.lr")
+  | 4  -> ("lint", literal "lyren/lint/lint.lr")
+  | 5  -> ("fmt", literal "lyren/fmt/fmt.lr")
+  | 6  -> ("suite", literal "lyren/test/suite.lr")
   | 7  -> ("wasm", wasm_unit "wasm1.lr")
   | 8  -> ("wasi", wasm_unit "wasi1.lr")
   | 9  -> ("llvm", literal "lyren/compiler/backends/llvm/lower.lr")
@@ -162,14 +162,14 @@ let filter_spec :=
   | 11 -> ("pins", manifest_unit "pins.lr")
   | 12 -> ("tasks", manifest_unit "tasks.lr")
   | 13 -> (
-    let inputs := append (cli_path "interface_input.lr\t", cli_path "interfaces.lr");
+    let inputs := append (src_path "interface_input.lr\t", src_path "interfaces.lr");
     ("interfaces", inputs)
   )
-  | 14 -> ("plan", cli_path "plan.lr")
-  | 15 -> ("scaffold", cli_path "scaffold.lr")
-  | 16 -> ("help", cli_path "help.lr")
+  | 14 -> ("plan", src_path "plan.lr")
+  | 15 -> ("scaffold", src_path "scaffold.lr")
+  | 16 -> ("help", src_path "help.lr")
   | 17 -> (
-    let renderer := append (cli_path "messages.lr\t", cli_path "diagnostics.lr");
+    let renderer := append (src_path "messages.lr\t", src_path "diagnostics.lr");
     ("diagnostics", append (literal "lyren/lsp/common.lr\t", renderer))
   )
   | 18 -> (
@@ -180,7 +180,7 @@ let filter_spec :=
   | 19 -> ("lsp_render", render_unit 0)
   | 20 -> ("specialize", executable_unit 0)
   | 21 -> ("manifests", manifest_unit "manifests_entry.lr")
-  | 22 -> ("docs", literal "lyren/tooling/docs.lr")
+  | 22 -> ("docs", literal "lyren/docs/docs.lr")
   | 23 -> ("configure", cat (core_inputs 0, literal "\t", build_path "root.lr"))
   | _  -> ("", fail "Unknown workspace filter.\n")
 
@@ -199,11 +199,11 @@ let process_sources :=
     let api := cat (base, literal "process.lr\t", base);
     let host_src := cat (api, literal "host_process.lr\t", base);
     let imports := append (host_src, literal "report_process.lr\t");
-    append (imports, literal "lyren/cli/native/records.lr\t")
+    append (imports, literal "lyren/build/native/records.lr\t")
   )
 
 let tool_module :=
-  | (name : bytes) -> append (literal "lyren/cli/native/tools/", literal name)
+  | (name : bytes) -> append (literal "lyren/build/native/tools/", literal name)
 
 let tool_bridge :=
   | (_ : u32) -> (
@@ -211,19 +211,22 @@ let tool_bridge :=
     cat (argv, tool_module "fields.lr\t", tool_module "bridge.lr\t")
   )
 
-// The platform names its host module below lyren/cli.
+// The platform names its host module below lyren/build.
 let driver_inputs :=
   | (trace : bool, platform : bytes) -> (
-    let paths := cli_path "native/paths.lr\t";
-    let effects := cli_path "native/workspace_host.lr\t";
-    let host := cat (paths, tool_bridge 0, append (cli_path platform, effects));
+    let paths := src_path "native/paths.lr\t";
+    let effects := src_path "native/workspace_host.lr\t";
+    let host := cat (paths, tool_bridge 0, append (src_path platform, effects));
     let observer := match trace with
-      | true  -> cli_path "tests/trace.lr\t"
-      | false -> cli_path "native/quiet.lr\t";
-    let graph := cli_path "workspace_graph.lr\t";
-    let entry := cat (observer, cli_path "component.lr\t", graph);
-    let modules := append (cli_path "workspace.lr\t", cli_path "packages.lr\t");
-    let body := append (cli_path "toolchain.lr\t", cli_path "cli.lr");
+      | true  -> src_path "tests/trace.lr\t"
+      | false -> src_path "native/quiet.lr\t";
+    let graph := src_path "workspace_graph.lr\t";
+    let entry := cat (observer, src_path "component.lr\t", graph);
+    let modules := append (src_path "workspace.lr\t", src_path "packages.lr\t");
+    let filters := literal "lyren/fmt/command.lr\tlyren/docs/command.lr\t";
+    let base := literal "lyren/lr/runtime.lr\tlyren/lint/command.lr\t";
+    let commands := cat (base, filters, src_path "commands.lr\t");
+    let body := cat (src_path "toolchain.lr\t", commands, literal "lyren/lr/main.lr");
     cat (host, entry, append (modules, body))
   )
 
@@ -241,7 +244,7 @@ let lsp_sources :=
   )
 
 let editor_module :=
-  | (leaf : bytes) -> append (literal "lyren/lsp/editors/", literal leaf)
+  | (leaf : bytes) -> append (literal "lyren/editors/", literal leaf)
 
 // lr editor delegates to this process. It reads the inherited environment
 // and writes editor files, so it never runs as a filter.
@@ -327,7 +330,7 @@ let tool_source :=
     let host := cat (core, tool_module query, tool_module "output.lr\t");
     let tools := cat (host, tool_module "command.lr\t", tool_module "checker.lr\t");
     let listing := cat (tools, tool_module "store.lr\t", tool_module "module.lr\t");
-    let projects := append (cli_path "native/paths.lr\t", tool_module "project.lr\t");
+    let projects := append (src_path "native/paths.lr\t", tool_module "project.lr\t");
     let helpers := cat (listing, projects, tool_module "main.lr");
     let body := system_call ("cat\t", helpers);
     let prefix := append (process_sources 0, literal "lyren/std/utf8.lr");
@@ -366,7 +369,7 @@ let bootstrap_filters :=
 // is env.std.build and then its comptime host. Each file ends with LF.
 let install_texts :=
   | (dir : u32) : u32 -> (
-    let runtime := file (literal "lyren/tooling/test_runtime.lr");
+    let runtime := file (literal "lyren/test/test_runtime.lr");
     let _ := save (under (dir, "test_runtime"), runtime);
     let library := literal "lyren/std/build/build.lr\t";
     let prelude := system_call ("cat\t", append (library, build_path "host.lr"));

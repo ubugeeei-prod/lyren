@@ -30,7 +30,7 @@ On Apple silicon, join the library and the process entry, then compile,
 lower and link as for any C0 unit. M names the directory holding the
 native compiler and lowerer. The joined source is near C0's 81,919-byte
 limit, so it first passes through `.work/trim`, built the same way from
-[bind_input.lr](../lyren/cli/native/bind_input.lr), which drops
+[bind_input.lr](../lyren/build/native/bind_input.lr), which drops
 indentation and whole-line comments.
 
 ```sh

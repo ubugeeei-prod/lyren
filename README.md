@@ -29,7 +29,7 @@ for a SHA-256 checkout, use `nix develop path:./.x/nix` instead.
 Apple silicon also needs Xcode Command Line Tools.
 
 Without Nix, follow the prerequisites for [Linux x86-64](.x/checks.md)
-or [Apple silicon](lyren/cli/native_darwin.md#workspace-integration).
+or [Apple silicon](lyren/build/native_darwin.md#workspace-integration).
 Rerun `./x boot` to refresh the toolchain or set `LR` to an existing
 driver's absolute path.
 
@@ -37,7 +37,7 @@ Run `./x` to list tasks, `./x check --dry-run` to preview the plan,
 or `./x check` to run it. Lyren reads the tasks and their dependencies
 from [`.config.lr`](.config.lr).
 
-See the [first project guide](lyren/cli/#native-binaries-in-new-projects)
+See the [first project guide](lyren/build/#native-binaries-in-new-projects)
 to build an executable or the [Linux replay guide](.x/checks.md) to
 compare the compiler with the seed and run the [test corpus](tests/).
 [CI reports](https://github.com/ubugeeei-prod/lyren/actions/workflows/resources.yml)

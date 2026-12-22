@@ -8,10 +8,10 @@
 
 Default standalone native programs and the compiler distribution must be statically linked, dependency-free and runnable without a language runtime, external library, dynamic loader, libc (including static libc) or CRT startup objects. This begins with the MLIR **bootstrap**. Use a freestanding entry, direct kernel services, bounded storage, no allocator and no third-party crates. Inspect inputs at link time as well as program headers, unresolved symbols and dynamic dependencies. A static label alone cannot prove libc is absent. Explicit application FFI is opt-in. Host build tools and temporary test adapters have separate dependencies. Wasm imports are explicit.
 
-Keep one repository. Keep the seed, self-hosting C0 core and Linux handoff in [bootstrap](../../bootstrap/), the [S0 dialect](s0/) here, compiler passes and target backends in [compiler](../../compiler/), the standalone IR in [Coda](../../../coda/), document services in [tooling](../../tooling/), rules and Lyren models in this directory, fixtures in [tests](../../../tests/) and reproducible checks in [.x](../../../.x/). The [CLI](../../cli/) and [language server](../../lsp/) are separate applications. Keep shared semantics out of individual CLI and editor adapters. Use Lyren for new tool implementations. Preserve observations while retiring temporary host programs, including scripts embedded in documentation.
+Keep one repository. Keep the seed, self-hosting C0 core and Linux handoff in [bootstrap](../../bootstrap/), the [S0 dialect](s0/) here, compiler passes and target backends in [compiler](../../compiler/), the standalone IR in [Coda](../../../coda/), document services in [document](../../document/), rules and Lyren models in this directory, fixtures in [tests](../../../tests/) and reproducible checks in [.x](../../../.x/). The [CLI](../../build/) and [language server](../../lsp/) are separate applications. Keep shared semantics out of individual CLI and editor adapters. Use Lyren for new tool implementations. Preserve observations while retiring temporary host programs, including scripts embedded in documentation.
 
 The [Linux handoff](../../compiler/standalone/) already produces standalone
-C0 tools. The [native workspace CLI](../../cli/) can run without Rust.
+C0 tools. The [native workspace CLI](../../build/) can run without Rust.
 Its configuration reader still accepts a restricted subset. C1 through C3 are planned stages.
 
 | Stage | Scope and acceptance |

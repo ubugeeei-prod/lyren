@@ -80,7 +80,7 @@ proves handle lifetime or browser support.
 
 ## Generate from the live names
 
-The [web-link command](../../cli/web/) runs both passes and checks the
+The [web-link command](../../build/web/) runs both passes and checks the
 final set of calls. To inspect the intermediate source, follow the steps
 below with the same compiler and input files.
 
@@ -228,7 +228,7 @@ Paths are relative to the repository root.
 ~~~text
 lyren/compiler/backends/native/process.lr
 lyren/compiler/backends/native/host_process.lr
-lyren/cli/native/host.lr
+lyren/build/native/host.lr
 tests/compiler/core.lr
 tests/compiler/native/run.lr
 tests/compiler/native/elf.lr

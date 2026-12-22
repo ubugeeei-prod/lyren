@@ -109,7 +109,7 @@ exit. A failed drain exits directly to avoid repeating a partial write.
 The continuation address lives in R9 so buffering leaves the B0 return
 stack and fuel counts intact.
 
-[The copy fixture](../../../cli/tests/filter_io.lr) checks empty, partial,
+[The copy fixture](../../../build/tests/filter_io.lr) checks empty, partial,
 exact and multi-page output, including failure after the final byte.
 Its timings include startup, input and output. Each of seven alternating
 pairs runs the same 64 KiB payload, then checks the bytes outside the

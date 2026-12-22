@@ -1,0 +1,187 @@
+# Lyren Goals for VS Code
+
+A companion extension for VS Code and the editors built on it, such as
+VSCodium and Cursor. Put the cursor in a dependent Lyren unit and the
+**Lyren Goals** view in the Explorer shows, Lean style, the hypotheses
+in scope and the goal that the [dependent checker](../compiler/dependent/README.md#goals-at-a-cursor)
+expects there. For `witness` in `identity (p n) witness` of
+[proof.lr](../../tests/dependent/proof.lr) it reads:
+
+```text
+LYREN GOALS                                   v1 · checked
+⌄ Goal                                        name at 6:20
+    p : (u32) -> type 0
+    n : u32
+    witness : (p n)
+    ⊢ (p n)
+  witness : (p n)                             at 6:20
+```
+
+A rejected unit adds the error with the title and hint that `lr check`
+shows, the expected type and the type found. When the error lies before
+the cursor, the goal is labeled as the place where checking stopped.
+
+## How it works
+
+The extension holds the goal reporter as `goals.wasm`: the grammar scan,
+the checker, `display.lr`, `goals.lr` and `goals_main.lr`, compiled by C0
+and lowered by the [wasm1 backend](../compiler/backends/wasm/). These
+are the bytes whose native build suite 35 replays. The view runs no `lr`
+process and needs no CLI setup.
+
+200 ms after an edit, a cursor move or a change of editor, the extension
+encodes the document as UTF-8, prefixes the cursor's byte offset and runs
+the module once in a fresh worker thread. The reply is the reporter's
+JSON. The view is a native tree with plain text labels, codicons and the
+theme's colors.
+
+## Outdated answers
+
+Each check carries a ticket with the document version, the cursor and the
+text that it saw. A newer check terminates the running worker. A reply
+reaches the view only for the latest ticket, and its positions come from
+the text that ticket saw, never from the edited document. Until a reply
+arrives, the view keeps the last answer, says `outdated` next to its
+version and shows progress. A check that times out, traps or writes too
+much clears the view with a message instead of keeping an old answer.
+
+## Safety with untrusted source
+
+The companion checks source without running it, and it never executes
+workspace code or tools.
+
+- **Nothing to inject.** There is no webview. Tree labels and
+  descriptions are plain text, so no reply can add markup or commands.
+- **No process and no files.** The extension reads the active editor's
+  text and its own two bundled files. It starts no process, opens no
+  network connection and writes nothing.
+- **Nothing to configure.** It contributes no setting, so a workspace
+  cannot point it at another program. It declares support for untrusted
+  and virtual workspaces.
+- **Bounded work.** Source over 65,535 bytes is refused before a worker
+  starts. The module must import only `env.read` and `env.write` and
+  export `run`. Its memory is fixed at 1 MiB plus two stacks, and the
+  checker carries its own five-billion-step fuel. The worker's old
+  generation heap is capped at 64 MiB and its reply at 262,144 bytes. A
+  check that takes five seconds is terminated.
+
+## Working with the base extension
+
+[`lr editor setup`](../editors/README.md) and its base extension
+`lyren.lyren` own the CLI, the `lyren` language, its grammar and
+configuration, and `lr lsp`. This companion, `lyren.lyren-goals`,
+contributes only the `lyrenGoals.view` view and declares no language. It
+follows the `lyren` language id that the base extension assigns and also
+recognizes `.lr` files by name. It declares no `extensionDependencies`,
+since it needs nothing from the base extension at run time and should
+also load where that is not installed, such as the private profile below.
+It leaves `.config.lr` manifests to `lr`, never starts the language server
+and adds no command or setting under `lyren.`.
+
+## Build the extension
+
+On Linux x86-64 run these commands from the repository root. Stop at the
+first failure.
+
+```sh
+set -e
+work=$(mktemp -d)
+ext="$work/lyren-goals"
+mkdir "$ext"
+seed=lyren/bootstrap/b0/mlir/linux0.static
+dependent=lyren/compiler/dependent
+goals=lyren/goals
+wasm=lyren/compiler/backends/wasm
+"$seed" < lyren/bootstrap/c0/core/compiler.b0 > "$work/c0"
+chmod 700 "$work/c0"
+"$work/c0" < lyren/build/native/bind_input.lr > "$work/trim.b0"
+"$seed" < "$work/trim.b0" > "$work/trim"
+{ cat "$wasm/lower.lr"; echo; cat "$wasm/wasm1.lr"; } > "$work/wasm1.lr"
+"$work/c0" < "$work/wasm1.lr" > "$work/wasm1.b0"
+"$seed" < "$work/wasm1.b0" > "$work/wasm1"
+chmod 700 "$work/trim" "$work/wasm1"
+for f in dialect syntax terms substitution kernel check facts display \
+  goals goals_main
+do cat "$dependent/$f.lr"; echo; done > "$work/reporter.lr"
+"$work/trim" < "$work/reporter.lr" > "$work/goals.lr"
+"$work/c0" < "$work/goals.lr" > "$work/goals.b0"
+"$work/wasm1" < "$work/goals.b0" > "$ext/goals.wasm"
+for f in lyren/lsp/common.lr "$goals"/{manifest,worker,files_main}.lr
+do cat "$f"; echo; done > "$work/files.lr"
+"$work/c0" < "$work/files.lr" > "$work/files.b0"
+"$seed" < "$work/files.b0" > "$work/files"
+for f in lyren/lsp/common.lr "$goals"/{limits,host,tree,session,host_main}.lr
+do cat "$f"; echo; done > "$work/host.lr"
+"$work/c0" < "$work/host.lr" > "$work/host.b0"
+"$seed" < "$work/host.b0" > "$work/host"
+chmod 700 "$work/files" "$work/host"
+printf p | "$work/files" > "$ext/package.json"
+printf w | "$work/files" > "$ext/worker.js"
+"$work/host" < /dev/null > "$ext/extension.js"
+```
+
+On Apple silicon use the native C0 and lowerer from the
+[Darwin guide](../build/native_darwin.md#build-a-mac-program). Lower each
+B0 program to an object and link it with `/usr/bin/ld` instead of running
+the seed on it. The wasm1 output does not depend on the host.
+
+The generators read no input beyond the request byte, so the same sources
+always give the same files. The files generator writes `package.json` for
+`p` and `worker.js` for `w`, and traps on any other request. The scripts
+are fixed text apart from the limits in [limits.lr](limits.lr) and the
+titles and hints from [lyren/lsp/common.lr](../lsp/common.lr), which
+go through the editor's JSON quoting.
+
+| File | Size | Budget |
+| --- | --- | --- |
+| `goals.wasm` | about 374 KB | 512 KiB |
+| `extension.js` | about 10.7 KB | 16 KiB |
+| `worker.js`, `package.json` | under 1 KB each | 2 KiB each |
+
+## Try it without installing
+
+Start the editor with a private profile and extension directory and load
+the built directory as a development extension. Nothing is installed and
+your own profile stays untouched. `codium` and `cursor` take the same
+flags.
+
+```sh
+profile=$(mktemp -d)
+code --user-data-dir "$profile/user" --extensions-dir "$profile/extensions" \
+  --extensionDevelopmentPath "$ext" tests/dependent/proof.lr
+```
+
+Expand **Lyren Goals** in the Explorer and check these, in order:
+
+1. With the cursor on `witness` in line 6, the goal lists `p`, `n` and
+   `witness` and ends with `⊢ (p n)`. The description reads `v1 · checked`.
+2. Type a space after `witness`. The description says `outdated` until
+   the next answer and then shows the new version.
+3. Open `tests/dependent/reject/proof.lr` and put the cursor on the last
+   `witness`. The view shows `E38 Declared result mismatch.` with
+   `Expected (p 1)` and `Found (p 0)`, and a goal `⊢ (p 1)` under
+   `p` and `witness : (p 0)`.
+4. Open `tests/dependent/goals/scope.lr` and put the cursor on the inner
+   `x` in the last line. The outer binder shows as `x✝ : u32`.
+5. Open an S0 program such as `lyren/compiler/examples/tree.lr`. The view
+   says that S0 source has no dependent goals.
+
+## Checks
+
+[Suite 35](../../tests/compiler/evidence/README.md#the-vs-code-companion)
+builds `goals.wasm` and the three files from this checkout twice and
+requires identical bytes. It checks the budgets above, the module's
+imports, the limits and settings the safety section names, and the
+absence of webviews, processes, file access and configuration in the
+scripts. No editor and no JavaScript engine runs in CI. The extension
+needs the manual check above in an editor.
+
+## Limits
+
+- Desktop editors only. The worker uses Node's worker threads, so the web
+  editions of VS Code cannot load it.
+- The view shows what the reporter knows: the checker's display of
+  types, no span ends, and partial state after a rejection. See the
+  [reporter's limits](../compiler/dependent/README.md#goals-at-a-cursor).
+- Selecting an item does not move the cursor yet, and the view has no
+  hover or copy action.

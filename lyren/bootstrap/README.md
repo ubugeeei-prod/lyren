@@ -13,7 +13,7 @@ That compiler reads Lyren from stdin and writes B0 records on stdout.
 
 The [bootstrap manifest](.config.lr) exposes `//bootstrap:core` and
 `//bootstrap:compiler`. The [compiler package](../compiler/) owns the
-other entry points and backends. The [workspace adapter](../cli/#run-lr)
+other entry points and backends. The [workspace adapter](../build/#run-lr)
 and remaining Rust tests are separate from the native bootstrap.
 The [early hand translations](../../tests/bootstrap/c0/) are fixtures.
 

@@ -21,10 +21,10 @@ The server lints each snapshot with the built-in linter. It checks a file
 named `.config.lr` as a manifest. Ordinary source uses the
 [same grammar selection as the CLI](../compiler/dependent/#selecting-a-grammar).
 Standalone S0 env.test files are linted only. The server never executes
-tasks, tests, user programs or [repository lint rules](../cli/lint.md).
+tasks, tests, user programs or [repository lint rules](../lint/README.md).
 Whole-document formatting returns edits without writing files.
 
-`textDocument/hover` runs the [type query](../../lyren/compiler/) on the latest
+`textDocument/hover` runs the [type query](../compiler/) on the latest
 accepted snapshot for the requested URI. Clients that list Markdown first
 in the hover formats get a fenced Lyren signature under a Type heading.
 Other clients receive plaintext. Both responses contain
@@ -43,7 +43,7 @@ The server publishes up to 200 lint findings per snapshot.
 For the standalone Linux host, see the [native build and stdio tests](native/).
 It uses the workspace's prebuilt tools and starts directly on standard input.
 To connect an editor, run `lr editor setup` as described in
-[Editor setup](editors/).
+[Editor setup](../editors/).
 
 ## Bootstrap interface
 

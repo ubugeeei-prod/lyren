@@ -33,7 +33,7 @@ Each join adds one LF between files. Under `lyren/compiler/dependent/`, core
 consists of `syntax.lr`, `terms.lr`, `substitution.lr`, `kernel.lr`, `check.lr`,
 `facts.lr` and `display.lr` in that order. The CLI filter exceeds C0's
 81,919 source bytes, so the joined core drops indentation and whole-line
-comments through [bind_input.lr](../../../lyren/cli/native/bind_input.lr).
+comments through [bind_input.lr](../../../lyren/build/native/bind_input.lr).
 The compiled image is the same. The pass adds `specialize.lr`.
 
 | Filter | Files in order |
@@ -157,7 +157,7 @@ probe, the first row already reports a scope of garbage and fails.
 ## The VS Code companion
 
 Then [companion.lr](companion.lr) builds the
-[companion](../../../lyren/tooling/goals/) from this checkout. The suite's
+[companion](../../../lyren/goals/) from this checkout. The suite's
 C0 compiles the reporter, and the shared wasm1 emitter lowers it twice
 to the same `goals.wasm`. The module must start with the wasm1 header and
 import exactly `env.read` and `env.write`, and it must fit 512 KiB. Both

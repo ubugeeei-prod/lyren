@@ -1,8 +1,8 @@
 # Native toolchain replay
 
 Run from the repository root with the native workspace package for
-[Linux x86-64](../../../lyren/cli/native/tools/README.md) or
-[Apple silicon](../../../lyren/cli/native_darwin.md#workspace-integration).
+[Linux x86-64](../../../lyren/build/native/tools/README.md) or
+[Apple silicon](../../../lyren/build/native_darwin.md#workspace-integration).
 It compares output, diagnostics, exit codes and filesystem effects with
 fixture expectations. It needs no legacy driver, interpreter or network.
 
@@ -11,13 +11,13 @@ fixture expectations. It needs no legacy driver, interpreter or network.
 In the workspace fixture builder, concatenate the LRP4 common prefix,
 `.x/native_host.lr`, `.x/workspace.lr` and the existing workspace test files.
 The latter are `diagnostics.lr`, `cache.lr`, `contracts.lr`, `filter_io.lr`
-and `workspace.lr` under `lyren/cli/tests/`. Bind and link that unit.
+and `workspace.lr` under `lyren/build/tests/`. Bind and link that unit.
 Keep the usual workspace filters, including pins, config, tasks, help,
 diagnostics, plan and C0. The filter test also requires the `wasm` sibling
 and its `wasm.id` file. The builder compiles
 `lyren/compiler/backends/wasm/lower.lr` followed by `wasm1.lr`.
 
-The [workspace runner](../../../lyren/cli/tests/workspace.lr) calls
+The [workspace runner](../../../lyren/build/tests/workspace.lr) calls
 `tool_tests (work, tools)` after staging the package. Use a fresh private
 work directory containing the current bind and link executables. The
 stage builds and runs the decision checks, builds the probe and runner,
@@ -28,7 +28,7 @@ For independent builds concatenate the following in order.
 
 | Unit | Inputs |
 | --- | --- |
-| Policy checks | `lyren/cli/native/tools/fields.lr`, `lyren/cli/native/tools/policy.lr`, then this directory's `policy.lr`. Use C0 and the native filter lowerer. The program emits one LF on success and traps on a failed assertion. It also runs on Darwin using the native Darwin lowerer. |
+| Policy checks | `lyren/build/native/tools/fields.lr`, `lyren/build/native/tools/policy.lr`, then this directory's `policy.lr`. Use C0 and the native filter lowerer. The program emits one LF on success and traps on a failed assertion. It also runs on Darwin using the native Darwin lowerer. |
 | Probe | LRP4 common prefix followed by `probe.lr`. |
 | Runner | LRP4 common prefix, `.x/native_host.lr`, then `fixture.lr`, `selection.lr`, `rejection.lr`, `filter.lr`, `main.lr`. |
 

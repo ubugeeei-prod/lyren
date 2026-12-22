@@ -1,0 +1,144 @@
+let fail : bytes -> u32 =
+  | s -> fatal (0, 0, literal s)
+
+let ensure : (bool, bytes) -> u32 =
+  | (ok, s) -> match ok with
+    | true -> 0
+    | false -> fail s
+
+let tool :=
+  | (unit : bytes) : u32 -> named_image (literal unit, image_table)
+
+let execute_image :=
+  | (image : u32, input : u32) : u32 -> invoke_image image input 0 0
+
+let execute :=
+  | (unit : bytes, input : u32) : u32 -> execute_image (tool unit, input)
+
+let stop : (bytes, u32) -> u32 =
+  | (b, i) -> match get (b, i) with
+    | 0 -> i
+    | 9 -> i
+    | 10 -> i
+    | _ -> stop (b, i + 1)
+
+// The complete row is already in memory. Copy a field directly from
+// that buffer when a caller needs a handle. Compare tags in place.
+let column :=
+  | (b : bytes, i : u32) : u32 -> (
+    let n := (stop (b, i)) - i;
+    let h := reserve n;
+    let _ := write_all (data_fd 0, b, i, n);
+    h
+  )
+
+let column_is :=
+  | (b : bytes, i : u32, text : bytes) : bool ->
+    match ((stop (b, i)) - i) == (size text) with
+      | true  -> equal_chunk (b, i, text, 0, size text)
+      | false -> false
+
+let name_chars : (bytes, u32) -> bool =
+  | (b, i) -> (
+    let x = get (b, i);
+    match x with
+      | 0 -> (i + 1) == (size b)
+      | 95 -> name_chars (b, i + 1)
+      | _ when (x - 97) < 26 -> name_chars (b, i + 1)
+      | _ when (x - 48) < 10 -> name_chars (b, i + 1)
+      | _ -> false
+  )
+
+let name : u32 -> u32 =
+  | h -> (
+    let nonempty = ensure (0 < (length h), "empty name\n");
+    let valid = ensure (name_chars (buffer h, 0), "invalid name\n");
+    h
+  )
+
+let clipped : (u32, u32) -> u32 =
+  | (h, n) -> match n < (length h) with
+    | true -> slice (h, 0, n)
+    | false -> h
+
+let packet : u32 -> u32 =
+  | h -> (
+    let header = alloc 4;
+    let saved = store_word (header, 0, length h);
+    append (literal header, h)
+  )
+
+let diagnostic : (u32, u32, u32) -> u32 =
+  | (path, source, detail) -> (
+    let mode = match ai 0 with
+      | true -> literal "J"
+      | false -> literal "H";
+    let text = packet (clipped (source, 65536));
+    let limit = boundary (detail, 73728);
+    let body = cat (packet path, text, packet (clipped (detail, limit)));
+    let report = execute ("diagnostics", append (mode, body));
+    log report
+  )
+
+let fatal : (u32, u32, u32) -> u32 =
+  | (path, source, detail) -> (
+    let shown = diagnostic (path, source, detail);
+    process_exit 1
+  )
+
+// Native filters can fail after producing diagnostic bytes. Preserve the
+// original path and source when a command supplied them.
+let located :=
+  | (result path source : u32) : u32 -> match result < 2147483648 with
+    | true  -> result
+    | false -> fatal (path, source, result - 2147483648)
+
+let invoke_image :=
+  | (image input path source : u32) : u32 ->
+    located (run_image (image, input)) path source
+
+let invoke :=
+  | (unit : bytes, input : u32, path : u32, source : u32) : u32 ->
+    invoke_image (tool unit) input path source
+
+let analyze : (bytes, u32, u32) -> u32 =
+  | (unit, path, source) -> invoke (unit, source, path, source)
+
+// When clipping an exceptionally long host error, keep valid UTF-8.
+let boundary : (u32, u32) -> u32 =
+  | (h, n) -> match n with
+    | 0 -> 0
+    | _ when ((record_byte (h, n)) - 128) < 64 -> boundary (h, n - 1)
+    | _ -> n
+
+let ai : u32 -> bool =
+  | _ -> is (arg 1, "--ai")
+
+let option : u32 -> u32 =
+  | i -> match ai 0 with
+    | true -> arg (i + 1)
+    | false -> arg i
+
+let note : bytes -> u32 =
+  | s -> log (literal s)
+
+let report_build : (u32, u32, bool) -> u32 =
+  | (path, n, cached) -> (
+    let count = digits n;
+    match ai 0 with
+      | true -> (
+        let start = match cached with
+          | true -> note "{\"build\":\"hit\",\"bytes\":"
+          | false -> note "{\"build\":\"miss\",\"bytes\":";
+        let value = log count;
+        note "}\n"
+      )
+      | false -> (
+        let verb = match cached with
+          | true -> note "  Reused  "
+          | false -> note "   Built  ";
+        let output = log path;
+        let size_msg = log (append (literal "  ", count));
+        note " bytes\n"
+      )
+  )

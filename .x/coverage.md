@@ -38,7 +38,7 @@ holds 8,192 distinct IDs. Extend `family_id` and `label` for new families.
 
 Follow the [Linux build steps](checks.md) in a trusted checkout.
 Build one LRP4 unit by concatenating the three process imports,
-[`records.lr`](../lyren/cli/native/records.lr), [`native_host.lr`](native_host.lr)
+[`records.lr`](../lyren/build/native/records.lr), [`native_host.lr`](native_host.lr)
 and the following files in order. Use the raw bytes without extra separators.
 
 | Source | Responsibility |

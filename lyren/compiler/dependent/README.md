@@ -278,7 +278,7 @@ a cursor on `witness` in `identity (p n) witness` has the hypotheses
 Build the reporter like the CLI filter. Join `dialect.lr`, the checker
 sources, `display.lr`, `goals.lr` and `goals_main.lr` with one LF between
 files, drop indentation and whole-line comments with
-[bind_input.lr](../../cli/native/bind_input.lr) and compile with C0. Its
+[bind_input.lr](../../build/native/bind_input.lr) and compile with C0. Its
 input is the cursor as a little-endian u32 byte offset, then the source.
 It selects the grammar as `lr check` does, checks a dependent unit without
 running it and writes one line of JSON. The line is wrapped here.
@@ -379,11 +379,11 @@ for the limits of this check.
 | 48 | Usage annotation names no earlier usage parameter, or annotates a level |
 | 49 | Body does not use an input as its written usage requires |
 
-The [native CLI tests](../../cli/tests/diagnostics.lr) check the four
+The [native CLI tests](../../build/tests/diagnostics.lr) check the four
 [examples](../../../tests/dependent/) and reject 17 invalid terms in
 both human and JSON modes. They cover specialization, variable capture,
 types returned by functions, symbolic universes and numeric levels beyond
-a machine word. The [packaged checker tests](../../cli/tests/check.lr)
+a machine word. The [packaged checker tests](../../build/tests/check.lr)
 also exercise ordinary checks, native packages and incremental LSP edits.
 
 The maximum source size is 65,535 bytes. The 964,096-byte arena holds

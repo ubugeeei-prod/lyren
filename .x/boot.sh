@@ -10,7 +10,7 @@ n=lyren/compiler/backends/native
 m=lyren/bootstrap/b0/mlir
 cat "$c"/{lexer,image,signatures,expressions,variants,emit,clauses}.lr \
     "$n/process_entry.lr" > "$w/bind.lr"
-cat "$n"/{process,host_process,report_process}.lr lyren/cli/native/records.lr \
+cat "$n"/{process,host_process,report_process}.lr lyren/build/native/records.lr \
     .x/native_host.lr > "$w/api.lr"
 
 mach() {
