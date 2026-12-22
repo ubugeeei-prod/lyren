@@ -23,6 +23,17 @@ let session_cached :=
 let cache_end :=
   | (b : bytes) -> value_at (b, 818006)
 
+// A settled cache holds every live fragment of the published module.
+// Hits never reorder the FIFO, so rebuilding the same source would hit
+// every function and leave the cache unchanged.
+let session_settled :=
+  | (b : bytes) -> (get (b, 818027)) == 1
+
+let settle :=
+  | (b : bytes) (settled : bool) -> match settled with
+    | true  -> put (b, 818027, 1)
+    | false -> put (b, 818027, 0)
+
 let cache_start :=
   | (_ : u32) -> 552016
 
@@ -194,6 +205,7 @@ let reset_cache :=
       | _ -> unlink_entries b (cache_start 0) (cache_end b);
     let _ = store (b, 818000, limit);
     let _ = store (b, 818003, 0);
+    let _ = settle b false;
     store (b, 818006, cache_start 0)
   )
 
@@ -246,9 +258,11 @@ let append_pending :=
         | _ -> append_pending b next end at (skip - 1)
     )
 
+// Only a commit that evicts and skips nothing keeps every hit and miss.
+// Retention disabled never calls this, so its sessions never settle.
 let commit_fragments :=
   | (b : bytes) (end code rebuilt : u32) -> match rebuilt with
-    | 0 -> 0
+    | 0 -> settle b true
     | _ -> (
       let start = pending_start 0;
       let extra = (end - start) + code;
@@ -262,6 +276,10 @@ let commit_fragments :=
         | true  -> count - limit
         | false -> 0;
       let tail = append_pending b start end at skip;
+      let kept = match skip with
+        | 0 -> first == (cache_start 0)
+        | _ -> false;
+      let _ = settle b kept;
       let _ = store (b, 818003, count - skip);
       store (b, 818006, tail)
     )

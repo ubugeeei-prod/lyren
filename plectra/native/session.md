@@ -32,7 +32,7 @@ An update consumes its input synchronously and keeps its own source copy.
 | Call | Operation |
 | --- | --- |
 | `session_start b limit input offset length` | Build cold with a u32 limit |
-| `session_reset b input offset length` | Replace the module with reuse |
+| `session_reset b input offset length` | Replace the module with reuse, or keep a settled one |
 | `session_replace b input offset length` | Replace one function by decoded name |
 | `session_rebuild b` | Recompile the published source with reuse |
 
@@ -79,6 +79,14 @@ finish before insertion and FIFO eviction. Hits keep their insertion order.
 The module writer always regenerates sections, local declarations and
 return instructions. Validation, indexing and assembly still scan the module.
 
+A commit that evicts and skips nothing settles the cache: every live
+fragment is retained. A build with only hits does too. Retention limit
+zero never settles. Resubmitting the byte-identical published source to a
+settled session would hit every fragment and change nothing. So
+`session_reset` compares the input with the stored model and reports zero
+rebuilt and every live function reused, without rescanning. Any other
+input, and `session_rebuild`, takes the full path.
+
 The 961,100-byte workspace fits the current C0 arena. Session input and
 the complete edited source are each limited to **108,000 bytes**. The
 one-shot compiler still accepts up to 819,200 bytes. The scratch area for
@@ -114,12 +122,15 @@ printf '{}' | "$D/probe"
 The lifecycle suite uses hand-encoded Wasm, including the changed arithmetic
 opcode and shifted call index. It covers rollback after invalid edits,
 unknown and injected functions, renumbering, FIFO eviction, canonical
-spellings and a hash collision. The bounds suite calls each update on an
-empty session, clamps the limit to 24 bits and rejects ranges past the
-buffer or across the stored model. It fills the model to capacity, so a
-longer replacement must fail and an equally long one must fit. The
-resource cases exercise 8,500
-constants, the input boundary, byte-budget eviction and an allocation-free
-snapshot. The probe accepts one module on stdin. Success requires cold and
-warm bytes to agree with zero warm rebuilds. It emits the warm Wasm or a
-single `R` on rejection. It does not execute Wasm.
+spellings and a hash collision. Evicting and limit-zero sessions repeat
+an identical reset on the full path. A settled one keeps its module and
+still accepts the next edit after a failed update. The bounds suite calls
+each update on an empty session, clamps the limit to 24 bits and rejects
+ranges past the buffer or across the stored model. It fills the model
+to capacity, so a longer replacement must fail and an equally long one
+must fit. The resource cases exercise 8,500 constants, the input
+boundary, byte-budget eviction and an allocation-free snapshot. The
+probe accepts one module on stdin. Its warm pass calls `session_rebuild`,
+so it still restores every fragment. Success requires cold and warm bytes
+to agree with zero warm rebuilds. It emits the warm Wasm or a single `R`
+on rejection. It does not execute Wasm.
