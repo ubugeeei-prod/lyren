@@ -26,7 +26,7 @@ let use_binding :=
       | false -> 0
     | _ when copyable e (binding_type e index) -> 0
     | _ when external e index -> reject_rule e rule_ownership at
-    | _ -> mark_moved e index true
+    | _ -> mark_moved e index
 
 // A declared value is shared by every use. A noncopyable one can be
 // lent but never moved out.
@@ -38,52 +38,46 @@ let use_declared :=
 
 // Match arms are alternatives. Each arm starts from the moved states
 // before the match, and afterwards a place counts as moved if any arm
-// moved it. The snapshot keeps both the states before the match and their
-// union.
-let snapshot_states :=
-  | (e : bytes) (at from i : u32) : u32 -> match i == (binding_count e) with
+// moved it. A snapshot keeps two rows of one byte per visible binding:
+// the states before the match and their union with every arm so far.
+// copy_states saves the moved state of each binding in [i, end) to a
+// row, restores it from the row or adds a move to the row.
+let states_save := 0
+
+let states_restore := 1
+
+let states_merge := 2
+
+let copy_states :=
+  | (e : bytes) (row from i end how : u32) : u32 -> match i == end with
     | true  -> 0
     | false -> (
-      let moved := match binding_moved e i with
-        | true  -> 1
-        | false -> 0;
-      let _ := put (e, at + (i - from), moved);
-      snapshot_states e at from (i + 1)
+      let state := (binding_row i) + 8;
+      let saved := row + (i - from);
+      let _ := match how with
+        | 0 -> put (e, saved, get (e, state))
+        | 1 -> put (e, state, get (e, saved))
+        | _ -> match get (e, state) with
+          | 0 -> 0
+          | _ -> put (e, saved, 1);
+      copy_states e row from (i + 1) end how
     )
 
-let restore_states :=
-  | (e : bytes) (at from i end : u32) : u32 -> match i == end with
-    | true  -> 0
-    | false -> (
-      let saved := get (e, at + (i - from));
-      let _ := mark_moved e i (saved == 1);
-      restore_states e at from (i + 1) end
-    )
-
-let merge_states :=
-  | (e : bytes) (at from i end : u32) : u32 -> match i == end with
-    | true  -> 0
-    | false -> (
-      let _ := match binding_moved e i with
-        | true  -> put (e, at + (i - from), 1)
-        | false -> 0;
-      merge_states e at from (i + 1) end
-    )
-
-// Reserve two rows of one byte per visible binding. Return the address of
-// the first row, or zero after a limit verdict.
+// Reserve both rows. Return the address of the first, or zero after a
+// limit verdict.
 let open_snapshot :=
   | (b e : bytes) (at : u32) : u32 -> (
     let from := scope_floor e;
-    let width := (binding_count e) - from;
+    let end := binding_count e;
+    let width := end - from;
     let used := load_word e 44;
     let start := elaborate_snapshot_base + used;
     match elaborate_snapshot_limit < (used + (width * 2)) with
       | true  -> exhausted e limit_snapshots at
       | false -> (
         let _ := store_word e 44 (used + (width * 2));
-        let _ := snapshot_states e start from from;
-        let _ := snapshot_states e (start + width) from from;
+        let _ := copy_states e start from from end states_save;
+        let _ := copy_states e (start + width) from from end states_save;
         start
       )
   )
