@@ -41,7 +41,7 @@ files.
 Append [main.lr](main.lr) for the filter. Drop indentation and
 whole-line comments with [bind_input.lr](../build/native/bind_input.lr)
 before compiling, as the workspace builder does. Trimmed, the filter
-takes 81,817 of C0's 81,919 input bytes and the parse filter 45,701.
+takes 81,811 of C0's 81,919 input bytes and the parse filter 45,701.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -88,6 +88,7 @@ used that way.
 | `let describe := \| (m : meters) -> 1 \| (s : seconds) -> true` | An overload set: clauses of one input each, selected by the head of that input. |
 | `let v : t := e` | A value. Top-level initialization has no effect. |
 | `let env.std.default.(default)` | Imports `default`, the only library name a unit can import yet. |
+| `let {public} seconds := new u32` | A public binding. Its interface may name only public declarations, see [binding scopes](#binding-scopes). `{self}` is the scope of a binding without one. |
 | `let size := (width : u32 := 3, height : u32 := width,)` | A record: a nominal type over labeled fields, each with an optional initializer. |
 
 A type is `bool`, `u32`, `u8`, `str`, `string`, `()`, a nominal type,
@@ -115,8 +116,10 @@ parenthesized expression, a sequence `(a; b)`, a clause value such as
 
 - **Scope.** A local wins over a declaration and a declaration over the
   prelude. An unknown name and a second declaration of a name are
-  rejected. A binding scope, as in `let {public} parse := ...`, is
-  unsupported at the scope, since visibility is not in this fragment.
+  rejected. A binding scope, as in `let {public} parse := ...`, comes
+  before the name and changes no lookup, since every name is visible to
+  the whole unit. The group filter checks what it asks of the binding's
+  interface.
 - **Types.** Arguments, arm results and annotations unify. A clause
   result annotation fixes the type. A guard must be Boolean. A numeral
   checked against `u8` or `u32`, as an argument, a constructor body or a
@@ -307,13 +310,14 @@ The group filter checks what
 [recursive groups and productivity](../.x/spec/08-recursion.md) asks
 of a unit after name resolution and before any type: it finds the
 recursive groups, checks that each group of types is strictly positive
-and decides whether each group of functions terminates. A unit goes on
+and decides whether each group of functions terminates. It checks the
+[binding scopes](#binding-scopes) first. A unit goes on
 to the checker only once the filter accepts it. Concatenate
 `lyren/syntax/arena.lr`, `tree.lr`, `words.lr`, `print.lr`, `arena.lr`,
 `scope.lr` and `report.lr`, which give it the checker's declaration
 table, scope rules, limits and verdicts without any type, then these
 files and [recursion.lr](recursion.lr) for the filter. Trimmed, it takes
-75,490 bytes.
+80,196 bytes.
 
 1. [groups.lr](groups.lr) holds the filter's arena and reads what each
    declaration is: a sum, which declares its constructors as names of
@@ -322,7 +326,8 @@ files and [recursion.lr](recursion.lr) for the filter. Trimmed, it takes
 2. [references.lr](references.lr) records which declarations each one
    names in its signature and value. Clause inputs, arm patterns, local
    bindings and record fields shadow declarations, since a local wins
-   over a declaration, and a constructor stands for its sum.
+   over a declaration, and a constructor stands for its sum. The same
+   walk reads the interface of each public binding.
 3. [components.lr](components.lr) finds the strongly connected
    components of these references with Tarjan's search, which keeps its
    own stack, since B0 code has only 255 native frames. A component is a
@@ -407,6 +412,43 @@ while 23 are accepted. A ring of 10 functions, each calling the next on
 the same input, retains `diverge` after 0.18 s, and a ring of 14 ends
 with `limit calls` after 0.19 s.
 
+### Binding scopes
+
+Every module binding has a scope, `self` when it has none, as
+[binding visibility](../.x/spec/18-interfaces.md#binding-visibility)
+describes. A unit is one module, so a scope changes no lookup in it, but
+a public binding's interface must be valid throughout its audience: a
+name there of a declaration bound without `{public}` is rejected for
+`scope` at that name. A constructor is public with its sum. A body may
+call private helpers, and it is never read. A public set whose input
+names a private head, which
+[exported overloads](../.x/spec/42-inference.md#interface-and-editing)
+rejects, is one such error.
+
+| Public binding | Its interface |
+| --- | --- |
+| `let {public} f : t := ...` | The written type `t`. |
+| `let {public} f := \| (x : a) : r -> ...` | Each clause's input types and result annotation. |
+| `let {public} distance := meters` | A transparent alias is the type it names, all of it. |
+
+Scope words are contextual, so a declaration named `public` leaves
+`{public}` the public scope. Each of these stops as unsupported
+`visibility`, never as a rejection:
+
+- a scope other than `self` and `public`, as `{package}` or `{super}`,
+  which names an audience beyond one module, and `{public}` before an
+  import or anything else but a name;
+- a function clause without a result annotation or with an untyped
+  input, and a value without a written type, whose interface holds an
+  inferred type that this filter cannot see;
+- a binder inside a type, as `(n : u32) -> array u8 n`, whose name may
+  shadow a declaration for the rest of the type;
+- a private name inside a public sum, record or nominal type, which may
+  seal what it holds.
+
+The [inference replay](../../tests/compiler/inference/README.md) shows
+each case.
+
 ## Not yet
 
 Effect rows of several variables, recursion without a signature,
@@ -416,7 +458,8 @@ written future types, failure handlers, randomness, usage annotations,
 linear values, one-shot clause values, destructors, products other than
 records, positional and spread record arguments, field projection, sums,
 selections other than `.await` and `cell.set`, local `let`, other
-imports, visibility, abstract types with default evidence, a constructor
+imports, scopes beyond one module and on local bindings, abstract types
+with default evidence, a constructor
 set used as a value, candidates of several inputs, literal and guarded
 clauses, selection by an expected function type and running an overload
 set are missing, although the parser reads several of them. A minus
@@ -436,4 +479,5 @@ no loan of it: both need regions. The checker never runs a program. The
 [judgment replay](../../tests/compiler/judgments/README.md) and the
 [destruction replay](../../tests/compiler/destruction/README.md) use
 both. The [inference replay](../../tests/compiler/inference/README.md)
-checks overload sets with the group filter and the checker alone.
+checks overload sets and binding scopes with the group filter and the
+checker and runs two of its cases.

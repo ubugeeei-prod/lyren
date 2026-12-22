@@ -86,6 +86,7 @@ fails.
 | inference_result | Rejected as `ambiguous`: chapter 42 forbids a bare result type to supply an input. |
 | inference_partial | Dependent E42, "missing input or expected function domain for selection": `combine 1` stops before the input that splits the set, and nothing supplies its domain. |
 | inference_arrow | Accepted by the dependent checker: the expected `bool -> u32` supplies the domain of the second input, so the bool group is the unique match. |
+| inference_export | Rejected for `scope` at the `meters` head: `describe` is public, so each candidate's input type is part of its interface, and chapter 42 rejects a public set with a private discriminating head. The group filter decides it, see [binding scopes](../../../lyren/elaborate/README.md#binding-scopes). |
 
 A recovered tree, a missing feature and an exhausted limit never pass as
 a rejection.
@@ -115,20 +116,29 @@ a rejection.
 | [dispatch](cases/dispatch.lr) | inference_head | Runs: the checker accepts `describe (seconds 5)`, and the evaluator stops at the call rather than give the meters candidate's 1. |
 | [dependent_alias](cases/dependent_alias.lr) | inference_alias | Dependent: the same u32 and `word` clauses overlap, E40, as the next-dialect checker's coverage error says. |
 | [opaque_result](cases/opaque_result.lr) | inference_result | Dependent: an input of opaque type matches neither candidate, E43, although the bool result fits one: a result type does not choose. |
-| [scoped_set](cases/scoped_set.lr) | inference_export | The row's shape with `let {public}` scopes: unsupported visibility at the first scope, never a rejection, which keeps the row pending. |
 | [unknown_result](cases/unknown_result.lr) | inference_result | A signature that differs only in effects is an effect error, although the comparison stopped before it solved the unknown result. |
 | [mismatched_result](cases/mismatched_result.lr) | inference_result | A result of another type stays a type error. |
 | [most_candidates](cases/most_candidates.lr) | inference_head | A set holds 32 candidates, and the last one is selected. |
 | [many_candidates](cases/many_candidates.lr) | inference_head | A 33rd candidate ends the check with `limit candidates`. |
 | [full_application](cases/full_application.lr) | inference_partial | Dependent: with the second input supplied, `combine 1 true` selects the bool group. |
 | [arrow_mismatch](cases/arrow_mismatch.lr) | inference_arrow | Dependent: `bool -> bool` still selects the bool group by its domain, and the u32 result then fails it, E38. |
+| [public_heads](cases/public_heads.lr) | inference_export | With meters public too, every name in the set's interface is public, and both filters accept it. |
+| [private_helper](cases/private_helper.lr) | inference_export | Runs: a public function calls a private helper in its body, and the evaluator finds `main` behind its scope, `value 7`. |
+| [private_result](cases/private_result.lr) | inference_export | A result annotation naming the private meters is a scope error too. |
+| [written_signature](cases/written_signature.lr) | inference_export | So is a written type `meters -> u32`. |
+| [public_alias](cases/public_alias.lr) | inference_export | A public alias of the private meters would expose meters: a scope error. |
+| [sealed_nominal](cases/sealed_nominal.lr) | inference_export | A public nominal type over a private one may seal it, which nothing reads yet: unsupported, never a rejection. |
+| [inferred_result](cases/inferred_result.lr) | inference_export | A public clause without a result annotation has an inferred interface: unsupported. |
+| [package_scope](cases/package_scope.lr) | inference_export | `{package}` names an audience beyond one module: unsupported at the scope. |
+| [self_scope](cases/self_scope.lr) | inference_export | `{self}` is the scope of a binding without one. |
+| [scope_word](cases/scope_word.lr) | inference_export | A declaration named `public` leaves `{public}` the public scope. |
+| [type_binder](cases/type_binder.lr) | inference_export | The binder `n` in a written type shadows the private `n`: unsupported, never a rejection for naming it. |
 
 Rows inference_range and inference_guard stay pending until the
 next-dialect checker reads u64 and guarded clauses. That checker selects
 by an expected function type nowhere yet, so the arrow row is decided by
-the dependent checker alone. Row inference_export needs binding scopes,
-which case scoped_set shows unsupported, and the other three rows need
-imports, edit sessions and previews.
+the dependent checker alone. The other three rows need imports, edit
+sessions and previews.
 
 ## Controls
 
@@ -143,6 +153,10 @@ Each of these changes made the replay fail.
   inference_partial, `verdict: differs from the status`.
 - The evaluator before it stopped at a set: case dispatch ran to
   `value 1`, `verdict: names another rule`.
+- Letting a private name stand in a public interface: row
+  inference_export is accepted, `verdict: differs from the status`.
+- The evaluator before it skipped a binding scope: case private_helper
+  finds no `main`, `verdict: names another rule`.
 
 ## Run on Apple silicon
 
@@ -157,6 +171,6 @@ printf C | cat - image | ./checker
 ```
 
 On darwin-01 a replica of the suite's harness, whose `build` links
-Mach-O objects with the system linker, ran the whole suite in 13.0 s,
-including eight compilations, 34 programs and one run. Building the
-dependent checker's unit takes the largest share.
+Mach-O objects with the system linker, ran the whole suite in 11 to 15 s
+of wall time, including eight compilations, 45 programs and two runs.
+Building the dependent checker's unit takes the largest share.
