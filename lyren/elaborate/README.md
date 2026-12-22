@@ -41,7 +41,7 @@ files.
 Append [main.lr](main.lr) for the filter. Drop indentation and
 whole-line comments with [bind_input.lr](../build/native/bind_input.lr)
 before compiling, as the workspace builder does. Trimmed, the filter
-takes 81,884 of C0's 81,919 input bytes and the parse filter 45,701.
+takes 81,665 of C0's 81,919 input bytes and the parse filter 45,701.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -60,11 +60,12 @@ rejected effect@407
 ```
 
 An image holds a header, the source and the node records, which load at
-the addresses they had in the parser's arena. [tree.lr](tree.lr) mirrors
-all twenty-seven node kinds of the parser, and the image carries the
-parser's own codes for them, so a renumbered kind fails the load instead
-of misreading a tree. A malformed image is an unsupported tree. A syntax
-limit makes the parse filter print only `L<reason>@<offset>` and trap.
+the addresses they had in the parser's arena. [tree.lr](tree.lr) names
+the node kinds that its readers use, and the image carries the parser's
+own codes for all twenty-seven, so a renumbered kind fails the load
+instead of misreading a tree. A malformed image is an unsupported tree.
+A syntax limit makes the parse filter print only `L<reason>@<offset>`
+and trap.
 Both filters move the image one byte per call: the 54,776-byte unit
 below has a 391,362-byte image, which took 0.21 s of user time to write
 and 0.13 s to read and check. The [code generator](../generate/) loads
@@ -327,7 +328,7 @@ to the checker only once the filter accepts it. Concatenate
 `scope.lr` and `report.lr`, which give it the checker's declaration
 table, scope rules, limits and verdicts without any type, then these
 files and [recursion.lr](recursion.lr) for the filter. Trimmed, it takes
-79,853 bytes.
+79,648 bytes.
 
 1. [groups.lr](groups.lr) holds the filter's arena and reads what each
    declaration is: a sum, which declares its constructors as names of
