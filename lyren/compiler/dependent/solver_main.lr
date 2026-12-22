@@ -25,11 +25,16 @@ let bridge_hypotheses :=
       bridge_hypotheses b (i + 1)
     )
 
-// Binders are every variable and every fact in scope, in order.
+// Binders are every variable and every fact in scope, in order. Paths
+// first bind their carrier.
 let bridge_binders :=
   | (b : bytes) : u32 -> (
-    let _ := match bridge_word b 0 with
-      | 0 -> 0
+    let _ := match true with
+      | _ when (bridge_word b 6) == 4 -> (
+        let _ := bridge_text b " (carrier : type 0)" 0;
+        bridge_elements b 0
+      )
+      | _ when (bridge_word b 0) == 0 -> 0
       | _ -> (
         let _ := bridge_text b " (" 0;
         let _ := bridge_variables b 0;
@@ -98,14 +103,33 @@ let bridge_copy :=
       bridge_copy b (from + 1) (at + 1) (count - 1)
     )
 
+// The goal selects the theory, and only that theory's prelude precedes
+// the obligation.
+let bridge_theory :=
+  | (b : bytes) (goal : u32) : u32 -> (
+    let path := match goal < (bridge_word b 1) with
+      | true  -> (bridge_term b goal 0) == 14
+      | false -> false;
+    let theory := match path with
+      | true  -> 4
+      | false -> 1;
+    let _ := bridge_set b 4 0;
+    let _ := bridge_set b 6 theory;
+    let _ := bridge_prelude b theory 0;
+    match theory with
+      | 1 -> bridge_numerals b 1 24
+      | _ -> 0
+  )
+
 // Copy the certificate before reading it, so every position it names
-// stays inside the plan. The prelude written once at start stays put.
+// stays inside the plan. A refusal while declaring holds for the rest of
+// the frame; one while rebuilding holds for this replay only.
 let bridge_replay :=
   | (b : bytes) (frame goal at length : u32) : u32 -> (
     let base := 2608;
     let limit := base + length;
-    let _ := bridge_set b 4 (bridge_word b 7);
-    let _ := bridge_set b 5 0;
+    let prior := bridge_word b 5;
+    let _ := bridge_theory b goal;
     let _ := match length < 2049 with
       | true  -> bridge_copy b at base length
       | false -> bridge_refuse b 8;
@@ -115,7 +139,8 @@ let bridge_replay :=
       | _ when length < 4 -> bridge_refuse b 1
       | _ when 64 < count -> bridge_refuse b 1
       | _ when count == 0 -> bridge_refuse b 1
-      | _ -> bridge_nodes b (base + 4) limit 0 count;
+      | _ when goal < (bridge_word b 1) -> bridge_nodes b (base + 4) limit 0 count
+      | _ -> bridge_refuse b 1;
     let _ := match bridge_refused b with
       | true  -> 0
       | false -> bridge_declaration b goal limit count;
@@ -127,28 +152,32 @@ let bridge_replay :=
         let _ := write 85;
         print_num (bridge_word b 5)
       );
-    write 10
+    let _ := write 10;
+    bridge_set b 5 prior
   )
 
 // A reference to a later term becomes kind 0, which every printer refuses.
 let bridge_operand_term :=
   | (b : bytes) (kind sort_id x y : u32) : u32 -> (
     let known := bridge_word b 1;
-    match true with
-      | _ when known < (x + 1) -> bridge_add_term b 0 0 0 0
-      | _ when known < (y + 1) -> bridge_add_term b 0 0 0 0
-      | _ -> bridge_add_term b kind sort_id x y
+    let earlier := match x < known with
+      | true  -> y < known
+      | false -> false;
+    match earlier with
+      | true  -> bridge_add_term b kind sort_id x y
+      | false -> bridge_add_term b 0 0 0 0
   )
 
+// Record the slot word; the variable term carries the sort alone.
 let bridge_variable :=
-  | (b : bytes) (sort_id : u32) : u32 -> (
+  | (b : bytes) (word : u32) : u32 -> (
     let slot := bridge_word b 0;
     match slot < 8 with
       | false -> bridge_add_term b 0 0 0 0
       | true  -> (
-        let _ := bridge_set b (8 + slot) sort_id;
+        let _ := bridge_set b (8 + slot) word;
         let _ := bridge_set b 0 (slot + 1);
-        bridge_add_term b 1 sort_id slot 0
+        bridge_add_term b 1 (word % 256) slot 0
       )
   )
 
@@ -167,7 +196,16 @@ let bridge_width :=
     | 10 -> 1
     | 11 -> 5
     | 12 -> 3 + length
+    | 13 -> 4
+    | 14 -> 2
     | _  -> 0
+
+// Of the connectives only a path has a reconstruction. Any other one
+// becomes kind 0, which every printer refuses.
+let bridge_connective :=
+  | (b : bytes) (kind x y : u32) : u32 -> match kind with
+    | 14 -> bridge_operand_term b 14 3 x y
+    | _  -> bridge_add_term b 0 0 0 0
 
 let bridge_apply :=
   | (b : bytes) (frame opcode at x y z : u32) : u32 -> match opcode with
@@ -181,6 +219,8 @@ let bridge_apply :=
     | 9  -> bridge_push b
     | 10 -> bridge_pop b
     | 12 -> bridge_replay b frame x (at + 3) y
+    | 13 -> bridge_connective b x y z
+    | 14 -> bridge_proof_variable b x
     | _  -> 0
 
 // Apply one command and return the position of the next one.
@@ -212,6 +252,7 @@ let bridge_frames :=
       let _ := bridge_set b 1 0;
       let _ := bridge_set b 2 0;
       let _ := bridge_set b 3 0;
+      let _ := bridge_set b 5 0;
       let _ := match frame == selected with
         | true  -> bridge_commands b frame (at + 1) ((at + 1) + count)
         | false -> 0;
@@ -237,10 +278,5 @@ let main :=
   | (_ : u32) -> (
     let b := alloc 964096;
     let total := bridge_read b 0;
-    let _ := bridge_set b 4 0;
-    let _ := bridge_set b 5 0;
-    let _ := bridge_prelude b 0;
-    let _ := bridge_numerals b 1 24;
-    let _ := bridge_set b 7 (bridge_word b 4);
     bridge_frames b 1 (total / 4) 0 (bridge_frame b 0)
   )
