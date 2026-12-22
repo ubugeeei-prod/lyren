@@ -191,6 +191,5 @@ products, sums, selections, local `let`, field defaults, the generic
 clauses are missing, although the parser reads several of them. A `u32`
 numeral is not range checked. The checker never runs a program. The
 [reference evaluator](../interpret/) runs what it accepted, and the
-[guard replay](../../tests/compiler/guards/README.md) uses both. The
-[construction replay](../../tests/compiler/defaults/README.md) checks
-only.
+[guard replay](../../tests/compiler/guards/README.md) and the
+[construction replay](../../tests/compiler/defaults/README.md) use both.

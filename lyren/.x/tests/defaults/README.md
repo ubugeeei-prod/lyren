@@ -11,22 +11,26 @@ let retry_count := new u8 with
 ```
 
 The [construction replay](../../../../tests/compiler/defaults/README.md)
-checks each program with the [next-dialect checker](../../../elaborate/).
-It checks types, selection and identity. Nothing runs a program yet, so
-the value an accepted row observes, such as `retry_count containing 3`,
-still awaits an evaluator.
+checks each program with the [next-dialect checker](../../../elaborate/)
+and runs each accepted one in the
+[reference evaluator](../../../interpret/), which reports the value
+`main` returns. A value of a nominal type shows its declaration and
+representation, so `retry_count containing 3` reads `retry_count 3`.
 
-| Row | Program | Checked |
+| Row | Program | Checked and run |
 | --- | --- | --- |
-| direct | [direct.lr](direct.lr): `retry_count ()` at type `retry_count` | accepted |
-| literal | [literal.lr](literal.lr): `retry_count 5` | accepted |
-| scalar | [scalar.lr](scalar.lr): `u8 3` at type `u8` | accepted |
-| alias | [alias.lr](alias.lr): `alias ()` at type `retry_count` | accepted |
+| direct | [direct.lr](direct.lr): `main` returns `retry_count ()` | accepted, value `retry_count 3` |
+| literal | [literal.lr](literal.lr): `main` returns `retry_count 5` | accepted, value `retry_count 5` |
+| scalar | [scalar.lr](scalar.lr): `main` returns `saved := u8 3` as a `u8` | accepted, value `3` |
+| alias | [alias.lr](alias.lr): `main` returns `alias ()` | accepted, value `retry_count 3` |
 | apply_scalar | [apply_scalar.lr](apply_scalar.lr): `saved ()` | rejected type |
 | range | [range.lr](range.lr): `retry_count 256` | rejected type |
 | plain | [plain.lr](plain.lr): `count ()` after `new u8` | rejected type |
 | duplicate | [duplicate.lr](duplicate.lr): two `()` entries | rejected coverage |
 | bypass | [bypass.lr](bypass.lr): `only 5` with only a unit entry | rejected type |
+
+Each nominal value `main` returns is dropped once after `main` ends, which
+the run reports as `drops end`.
 
 These rows are pending until the checker or a runner has the feature in
 the second column.
