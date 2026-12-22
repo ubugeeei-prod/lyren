@@ -132,14 +132,6 @@ let compile : (u32, u32, u32) -> u32 =
     | 73 -> execute ("llvm", analyze ("c0", target, input))
     | _ -> fail "No emitter for this profile.\n"
 
-// Read little-endian fields by handle. A binary can exceed the CLI arena.
-let binary_u32 : (u32, u32) -> u32 =
-  | (h, i) -> (
-    let lo = (record_byte (h, i)) + ((record_byte (h, i + 1)) * 256);
-    let hi = (record_byte (h, i + 2)) + ((record_byte (h, i + 3)) * 256);
-    lo + (hi * 65536)
-  )
-
 // The tool helper runs the declared linker and checks its reply in place.
 // Only an x86-64 ELF executable with file-backed code comes back.
 let link_native : (u32, u32, u32, u32) -> u32 =
@@ -154,37 +146,24 @@ let mac_sdk : u32 -> u32 =
     slice (reply, 0, (length reply) - 1)
   )
 
-let check_macho : (u32, u32) -> u32 =
-  | (file_data, kind) -> (
-    let error = "Expected an arm64 Mach-O file with the requested file type.";
-    let header = ensure (32 < (length file_data), error);
-    let arm64 := "\xcf\xfa\xed\xfe\x0c\x00\x00\x01";
-    let _ := ensure (is (slice (file_data, 0, 8), arm64), error);
-    ensure ((binary_u32 (file_data, 12)) == kind, error)
-  )
-
 // Only validated target names enter argv. The workspace path (which can
-// include whitespace) is passed separately as the working directory.
+// include whitespace) is passed separately as the working directory. The
+// tool helper checks the object and the linked executable as arm64
+// Mach-O files before it replaces the program at path.
 let link_darwin : (u32, u32) -> u32 =
   | (path, object) -> (
-    let relocatable = check_macho (object, 1);
     let dir = parent_dir path;
     let id = basename path;
     let input = append (id, literal ".o");
-    let output = append (id, literal ".link");
-    let staged = join (dir, output);
     let stored = save (join (dir, input), object);
     let sdk = mac_sdk dir;
     let linker := literal "/usr/bin/ld\t-arch\tarm64\t";
     let platform := literal "-platform_version\tmacos\t13.0\t13.0\t-syslibroot\t";
     let flags := append (linker, platform);
     let args = cat (flags, sdk, literal "\t-lSystem\t-o\t");
-    let files = cat (output, literal "\t", input);
-    let linked = run_task (dir, append (args, files));
-    let result = file staged;
-    let checked = check_macho (result, 2);
-    let published = publish_link (staged, path);
-    result
+    let files = cat (id, literal ".link\t", input);
+    let linked = link_program (dir, append (args, files));
+    file path
   )
 
 // Test sources are linked with the runtime text. Use those same bytes

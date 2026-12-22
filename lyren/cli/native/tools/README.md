@@ -92,6 +92,7 @@ the CLI diagnostic renderer for human or JSON output.
 | 36 | Run one explicit native suite path with empty stdin. |
 | 43 | Verify the pinned checker, then validate its status and diagnostic. |
 | 44 | Run xcrun as for 24, then check its macOS SDK path. |
+| 45 | Run the Darwin linker between two Mach-O checks, then publish. |
 
 For operation 26 a leading equals byte distinguishes an empty value from
 an absent variable. Only ENOENT yields the missing kind for operation 27.
@@ -101,7 +102,10 @@ successfully. Operation 30 preserves the driver's exit code. Operation 36
 drains stdout up to 16 MiB and keeps the last 4096 bytes on failure.
 Operation 43 prints nothing for an accepted source and the checker's
 `E<code>@<offset>` line without its LF for a rejection. Operation 44
-leaves exactly one LF after the path.
+leaves exactly one LF after the path. Operation 45 requires an argument
+tail ending in `-o NAME.link NAME.o`. Before linking, NAME.o must be an
+arm64 Mach-O object. Afterwards NAME.link must be an arm64 executable,
+and only then does `/bin/mv -f` replace NAME. Linux helpers refuse it.
 
 Only an explicitly requested, unbound bare task or adapter name searches
 PATH. Relative components resolve in the requested directory. A permission
