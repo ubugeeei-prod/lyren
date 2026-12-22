@@ -291,12 +291,13 @@ let corpus_list :=
     must_run (cat (append (git, specs), append (tools, clauses), cases), 0, 0)
   )
 
-// A second lr fmt --next must print the first result unchanged.
+// A second lr fmt --next must print the first result unchanged. The copy
+// is a scratch file of variants.lr.
 let fmt_again :=
-  | (lr work path once : u32) : u32 -> (
-    let copy := under (work, "fmt-once.lr");
-    let _ := save (copy, once);
-    match same (fmt_next (lr, copy), once) with
+  | (lr path once : u32) (copy : fmt_scratch) : u32 -> (
+    let fmt_scratch (copied, _) := copy;
+    let _ := fmt_store copy once;
+    match same (fmt_next (lr, copied), once) with
       | true  -> 0
       | false -> (
         let _ := log (append (path, lf 0));
@@ -310,10 +311,10 @@ let fmt_again :=
 // layout and both trees in one arena, so larger sources take only the
 // second pass.
 let corpus_file :=
-  | (lr checker work path : u32) : u32 -> (
+  | (lr checker path : u32) (copy : fmt_scratch) : u32 -> (
     let source := file path;
     let once := fmt_next (lr, path);
-    let _ := fmt_again lr work path once;
+    let _ := fmt_again lr path once copy;
     match 24576 < (length source) with
       | true  -> literal "large\n"
       | false -> (
@@ -343,15 +344,15 @@ let corpus_count :=
 
 // The names are NUL-terminated paths. buffer adds one byte after them.
 let corpus_scan :=
-  | (lr checker work names : u32) (list counts : bytes) (i : u32) : u32 ->
-    match (i + 1) < (size list) with
-      | false -> 0
-      | true  -> (
-        let stop := corpus_stop list i;
-        let path := slice (names, i, stop);
-        let _ := corpus_count (corpus_file lr checker work path) counts;
-        corpus_scan lr checker work names list counts (stop + 1)
-      )
+  | (lr checker names : u32) (copy : fmt_scratch) (list counts : bytes)
+    (i : u32) : u32 -> match (i + 1) < (size list) with
+    | false -> 0
+    | true  -> (
+      let stop := corpus_stop list i;
+      let path := slice (names, i, stop);
+      let _ := corpus_count (corpus_file lr checker path copy) counts;
+      corpus_scan lr checker names copy list counts (stop + 1)
+    )
 
 let corpus_tally :=
   | (counts : bytes) (slot : u32) (label : bytes) : u32 ->
@@ -391,7 +392,8 @@ let corpus :=
   | (lr checker work : u32) : u32 -> (
     let names := corpus_list 0;
     let counts := alloc 16;
-    let _ := corpus_scan lr checker work names (buffer names) counts 0;
+    let copy := fmt_scratch_at work "fmt-once.lr";
+    let _ := corpus_scan lr checker names copy (buffer names) counts 0;
     let laid := corpus_tally counts 0 " laid out, ";
     let kept := corpus_tally counts 4 " kept, ";
     let large := corpus_tally counts 8 " over 24 KiB\n";
