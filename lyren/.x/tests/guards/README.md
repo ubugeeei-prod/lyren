@@ -28,6 +28,7 @@ declaration whose call dropped each resource.
 | failure | [failure.lr](failure.lr): `probe` calls `fail` in a branch that never runs | rejected effect | |
 | partial | [partial.lr](partial.lr): `probe` calls itself in a branch that never runs, with a signature that admits `diverge` | rejected effect | |
 | suspend | [suspend.lr](suspend.lr): `probe` awaits a future of `true` that it makes | rejected effect | |
+| cell | [cell.lr](cell.lr): the handle is a `cell u32`, and `probe` writes through its shared loan with `cell.set` | rejected effect | |
 
 These rows are pending until the checker has the feature in the second
 column.
@@ -35,5 +36,4 @@ column.
 | Row | Missing |
 | --- | --- |
 | capture | Usage annotations such as `(probe @ 1 : ...)`, which the parser reads |
-| cell | Cells and their `state` writes |
 | implicit | Default fields such as `(seed : u32 := random ())`, which the parser reads |
