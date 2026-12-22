@@ -127,10 +127,10 @@ let marker :=
       | false -> marker (b, p + 1, end)
 
 // lsp_syntax encloses related information in bytes 2 and 3 and marks the
-// document URI there with byte 1. A URI over 4,096 bytes hides the
-// related information, so 200 items never repeat a long URI.
+// document URI there with byte 1. The enclosed part stays when related
+// is true, and shown tells whether the bytes up to the next mark do.
 let with_uri :=
-  | (b : bytes, i : u32, end : u32, uri_size : u32, shown : bool) : u32 -> (
+  | (b : bytes) (i end uri_size : u32) (related shown : bool) : u32 -> (
     let at := marker (b, i, end);
     let copied := match shown with
       | true  -> send (b, i, at - i)
@@ -143,11 +143,22 @@ let with_uri :=
           | 1 when shown -> quote (b, 1, uri_size)
           | _ -> 0;
         let next := match mark with
-          | 2 -> uri_size < 4097
+          | 2 -> related
           | 3 -> true
           | _ -> shown;
-        with_uri (b, at + 1, end, uri_size, next)
+        with_uri b (at + 1) end uri_size related next
       )
+  )
+
+// Operation 15 publishes related information unless the URI is over
+// 4,096 bytes, so 200 items never repeat a long URI. Operation 18 serves
+// a client that does not accept related information.
+let syntax_items :=
+  | (b : bytes, op : u32, uri_size : u32, m : u32) : u32 -> (
+    let related := match op with
+      | 15 -> uri_size < 4097
+      | _  -> false;
+    with_uri b 410000 (410000 + m) uri_size related true
   )
 
 let publish : (bytes, u32, u32, u32, u32) -> u32 =
@@ -166,11 +177,15 @@ let publish : (bytes, u32, u32, u32, u32) -> u32 =
           | false -> (let sign = write 45; decimal (0 - version));
         let items = emit (bytes ",\"diagnostics\":[");
         // lsp_syntax already wrote the items of a next-dialect source.
+        let syntax := match op with
+          | 15 -> true
+          | 18 -> true
+          | _  -> false;
         let (src, initial) = match m with
           | 0 when op == 8 -> filter_snapshot (b, n)
           | 0 -> (270004, 1)
-          | _ when op == 15 -> (
-            let copied := with_uri (b, 410000, 410000 + m, uri_size, true);
+          | _ when syntax -> (
+            let copied := syntax_items (b, op, uri_size, m);
             (270004, 0)
           )
           | _ -> (let err = checker (b, n, m); (270004, 0));

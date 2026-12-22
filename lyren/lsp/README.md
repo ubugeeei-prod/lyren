@@ -143,9 +143,10 @@ A missing `)` or `}` also carries related information at the token that
 opened its group, which may lie lines before the end of the group. In
 `let f := (1 +` and `  (2` on the next line, both closes are missing
 at line 1, character 4. One points to the `(` at line 1, character 2,
-and the other to the `(` at line 0, character 9. Related information
-repeats the document URI, so the items of a URI over 4,096 bytes have
-none.
+and the other to the `(` at line 0, character 9. Only a client that sets
+`relatedInformation` to `true` in its `publishDiagnostics` capability
+gets it. Related information repeats the document URI, so the items of a
+URI over 4,096 bytes have none.
 
 | Code | Error |
 | --- | --- |
@@ -240,7 +241,8 @@ Phase 255 asks for a parse-error response.
 Empty replies require no action. Replies starting with 0, 1 or 2 set
 the lifecycle state and carry a response. Initialize may instead start
 its reply with 16 plus the session flags: 1 for Markdown hover, 2 for
-inlay hints and 4 for next-dialect sources. The host keeps that state
+inlay hints, 4 for next-dialect sources and 8 for related information
+in diagnostics. The host keeps that state
 across replies that start with 1 and passes it back as the state byte.
 Operations 3 and 4 exit after
 or before shutdown. Operations 6–8 carry new snapshots and select the S0,
@@ -259,6 +261,8 @@ the text instead.
 before the lint warnings. Bytes 2 and 3 enclose related information,
 which the renderer drops for a URI over 4,096 bytes, and byte 1 inside
 stands for the document URI, which it writes there as a JSON string.
+Operation 18 runs like 15 for a session without flag 8, and the
+renderer then drops all related information.
 Operation 16 asks for an outline: a request
 byte, S for symbols, R for folding ranges, P for selection ranges or A
 for quick fixes, then the JSON-encoded request ID. For P the byte offset
@@ -284,11 +288,11 @@ URI. Inlay hints have no cursor. Their ID is followed by the first and
 last requested lines in decimal, each after a tab. The router scans the
 current snapshot for each request, so edits can change the grammar.
 
-For replies, the host sends operations 10–12 to the router and 6–9 and 15
+For replies, the host sends operations 10–12 to the router and 6–9, 15 and 18
 to the checker image. The router distinguishes reply operations from lifecycle
 states 0–2 by the first byte. Each filter receives the operation byte, the
 cursor word for hover, then packets for URI or ID, snapshot and tool
-output. Operations 6–8 and 15 also carry a lint packet. Operation 11 reports
+output. Operations 6–8, 15 and 18 also carry a lint packet. Operation 11 reports
 formatter failure.
 
 These replies are always operation 12. For S0 the host runs `lr types`

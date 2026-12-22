@@ -115,7 +115,7 @@ let snapshot : (bytes, u32, u32, u32, u32) -> u32 =
   | (b, uri, version, src, end) -> (
     let check = match true with
       | _ when config_uri (b, uri) -> 7
-      | _ when next_source (b, uri) -> 15
+      | _ when next_source (b, uri) -> next_operation b
       | _ when dependent_source (b, src, end) -> 8
       | _ when suite_at (b, src, end, bytes "env.test (", true) -> 14
       | _ -> 6;
@@ -207,10 +207,12 @@ let flag :=
 // The host keeps the state that initialize writes: 1 for a plain session,
 // or 16 plus its flags. A client opts in to inlay hints by setting
 // initializationOptions.inlayHints to true, and to next-dialect sources
-// by setting initializationOptions.dialect to "next".
+// by setting initializationOptions.dialect to "next". Flag 8 records that
+// its publishDiagnostics capability accepts related information.
 let session_state :=
-  | (markdown : bool, hinted : bool, next : bool) : u32 -> (
-    let flags := ((flag (markdown, 1)) + (flag (hinted, 2))) + (flag (next, 4));
+  | (markdown hinted next related : bool) : u32 -> (
+    let shown := (flag (markdown, 1)) + (flag (hinted, 2));
+    let flags := (shown + (flag (next, 4))) + (flag (related, 8));
     match flags with
       | 0 -> 1
       | _ -> 16 + flags
@@ -243,7 +245,10 @@ let capabilities :=
         matches (b, formats + 12, bytes "markdown")
       | _ -> false;
     let hinted := (kind (b, field (b, options, bytes "inlayHints"))) == 116;
-    let _ := write (session_state (preferred, hinted, next));
+    let published := field (b, doc, bytes "publishDiagnostics");
+    let related := field (b, published, bytes "relatedInformation");
+    let accepted := (kind (b, related)) == 116;
+    let _ := write (session_state preferred hinted next accepted);
     let _ := envelope (b, id);
     let _ := emit ",\"result\":{\"capabilities\":{\"positionEncoding\":\"utf-16\"";
     let _ := emit ",\"textDocumentSync\":{\"openClose\":true,\"change\":2}";
@@ -616,7 +621,7 @@ let tool_reply :=
       )
   )
 
-// Lifecycle states occupy 0 through 2, or 16 through 23 once initialize
+// Lifecycle states occupy 0 through 2, or 16 through 31 once initialize
 // set session flags. The host also sends completed formatter and S0 type
 // queries here for their JSON-RPC replies.
 let main :=
@@ -627,6 +632,6 @@ let main :=
       | 10 -> tool_reply (b, tag)
       | 11 -> tool_reply (b, tag)
       | 12 -> tool_reply (b, tag)
-      | _ when (tag - 16) < 8 -> (let _ := put (b, 0, tag - 16); route_request (b, 1))
+      | _ when (tag - 16) < 16 -> (let _ := put (b, 0, tag - 16); route_request (b, 1))
       | _ -> route_request (b, tag)
   )
