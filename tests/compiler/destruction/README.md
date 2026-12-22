@@ -59,7 +59,8 @@ never becomes exclusive, and an input of type `ref (mut t)` takes the
 exclusive loan whole. wide_readers lends the stream to eight nested
 calls of 21 arguments, which the checker walks without a native frame
 for each argument, and three_places lends three places to one call, all
-of whose loans end when it returns. The next four show the order of
+of whose loans end when it returns. So do those of mixed_arguments,
+whose later arguments lend nothing new. The next four show the order of
 destruction that destruction_order starts from, with no custom
 destructor: an owner's own resource first, then its fields from the
 last one declared, a call's owners from the last one acquired, and an
@@ -108,6 +109,7 @@ its body, and one that only reads takes nothing.
 | [whole_loan](cases/whole_loan.lr) | overlap | `inspect`'s input `ref (mut file_stream)` takes `grow`'s exclusive loan as it is. |
 | [wide_readers](cases/wide_readers.lr) | reserve | Eight nested checks of calls of 21 arguments end with a verdict. Before the walk was a tail call, the checker trapped without one. |
 | [three_places](cases/three_places.lr) | reserve | `swap a b c` lends three handles, and after it returns `close` may take each one. |
+| [mixed_arguments](cases/mixed_arguments.lr) | reserve | `look stream 1 count stream` lends the stream, then passes a numeral, a copied count and the stream lent already, and `close stream` may take it after the call. |
 | [field_order](cases/field_order.lr) | order | `pair` with fields `a` then `b` destroys `pair`, then `b`, then `a`. |
 | [nested_fields](cases/nested_fields.lr) | order | A field that owns fields drops them the same way: `outer,third,inner,second,first`. |
 | [inputs_order](cases/inputs_order.lr) | order | `keep (first 1) (second 2)` destroys `second`, then `first`. |
@@ -207,6 +209,10 @@ the snapshots.
 - Never releasing a match's snapshot: case released_snapshots ends with
   `limit snapshots` at its 33rd match, `verdict: differs from the
   status`.
+- Losing a call's earlier loans at an argument that lends nothing new,
+  a numeral, a copied count or a place lent already: case
+  mixed_arguments is rejected at `close stream`, `verdict: differs from
+  the status`.
 - Ending only the newest loan of a call: case three_places is rejected
   at `close a`, `verdict: differs from the status`.
 - Reborrowing an exclusive loan for reading before trying it whole: case
@@ -259,7 +265,7 @@ printf D | cat - image | ./evaluator
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite, five
-compilations, 47 programs and the 344 of the loan matrix included, in
-4.3 s of user time and 13.7 s of wall time while other builds shared
+compilations, 48 programs and the 344 of the loan matrix included, in
+4.3 s of user time and 15.0 s of wall time while other builds shared
 the machine. On Linux CI the 516 programs of #831 took the suite from
 3.7 to 8.9 seconds.
