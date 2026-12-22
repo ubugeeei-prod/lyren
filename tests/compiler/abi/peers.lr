@@ -9,10 +9,12 @@
 //   parameter is the provider's increment.
 // - Mode n: outer's caller, expecting the parameter, then inner's provider.
 //
-// The subjects are those of adapter.lr. A caller exits 0 when the
-// sentinels in rbx and rbp survive and it sees what it expects, and 3
-// otherwise. Keeping the peers here leaves the linker's unit room below
-// C0's source limit.
+// The subjects are those of adapter.lr, with two variants: G, grow's
+// caller with a y that grow's result cannot hold, and B, measure's
+// provider with an invalid Boolean. A caller exits 0 when the sentinels in
+// rbx and rbp survive and it sees what it expects, and 3 otherwise.
+// Keeping the peers here leaves the linker's unit room below C0's source
+// limit.
 
 let hex_nibble :=
   | (character : u32) : u32 -> match character < 58 with
@@ -193,6 +195,16 @@ let grow_caller :=
     code_with (text, 102, expected)
   )
 
+// The grow caller with y 65535 at offsets 4 and 5: y + 1 does not fit the
+// record's half, so the export adapter must trap before it returns.
+let wide_grow_caller :=
+  | (expected : u32) : bytes -> (
+    let code := grow_caller expected;
+    let _ := put (code, 4, 255);
+    let _ := put (code, 5, 255);
+    code
+  )
+
 // The inner provider, 19 bytes: twice edi when rsp + 8 is a multiple of
 // 16 on entry, as the psABI requires at the call, and 1000 otherwise.
 let inner_provider :=
@@ -231,6 +243,18 @@ let measure_provider :=
     let sum := "89d18d440e00890789f029c889470489f00fafc189470889f031d2f7f1";
     let rest := "89470c6689571039ce0f92c08847124889f8c3";
     code_with (glued (sum, rest), 5, increment)
+  )
+
+// The measure provider storing 2 as below: mov al, 2 and a nop in place of
+// setb al at offset 38. The import adapter must trap at that Boolean
+// before main sees the record.
+let bad_measure_provider :=
+  | (increment : u32) : bytes -> (
+    let code := measure_provider increment;
+    let _ := put (code, 38, 176);
+    let _ := put (code, 39, 2);
+    let _ := put (code, 40, 144);
+    code
   )
 
 // The tally provider, 52 bytes: the members' weights 1 to 6 from the
@@ -274,6 +298,7 @@ let emitted :=
 
 let caller_of :=
   | (subject : u32, expected : u32) : bytes -> match subject with
+    | 71  -> wide_grow_caller expected
     | 99  -> change_caller expected
     | 103 -> grow_caller expected
     | 107 -> keep_caller expected
@@ -285,6 +310,7 @@ let caller_of :=
 
 let provider_of :=
   | (subject : u32, increment : u32) : bytes -> match subject with
+    | 66  -> bad_measure_provider increment
     | 99  -> change_provider increment
     | 103 -> grow_provider increment
     | 109 -> measure_provider increment
