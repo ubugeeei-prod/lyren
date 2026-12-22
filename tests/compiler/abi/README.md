@@ -108,11 +108,30 @@ alignment and offset.
 
 `abi_reg` and `abi_sret` are checked at the lowering: the homes are the
 lowering's decisions and the values come from running `change`. No
-adapter moves values into those homes yet, so no foreign caller has
-exercised these conventions against Lyren code. Likewise no adapter
-reads memory through a lifted span yet, and `abi_status` checks the slot
-rules with a status the probe supplies, not one a foreign callee
-returned.
+adapter reads memory through a lifted span yet, and `abi_status` checks
+the slot rules with a status the probe supplies, not one a foreign
+callee returned.
+
+## The exported change on x86-64
+
+After the listings, the replay runs ly_change on the processor. It
+compiles [change.lr](change.lr) with a test binder, the C0 core sources
+followed by [export_entry.lr](export_entry.lr), which writes change's
+relocated B0 index before the image. The backend under test, `lower3`,
+turns the image into an ordinary static ELF. Then
+[adapter.lr](adapter.lr), linked with the modules, appends two pieces to
+its text segment and points the entry at the first:
+
+- A caller of 99 bytes written from the psABI, not from `c_lower`. It
+  puts tag 1 count 40 in rdi with 0xffffff in the padding bits 8 to 31,
+  and sentinels in rbx and rbp, then calls ly_change.
+- The adapter that `x64_export` emits for `change`.
+
+The caller exits 0 when rbx and rbp survive, al is 0 and bits 32 to 63 of
+rax hold the expected count, and 3 otherwise. Expecting 42 must exit 0
+and expecting 43 must exit 3, so a run that never compares cannot pass.
+A trap in the adapter or in change exits 1. This is the hardware side of
+`abi_reg`: the register bits there are what a SysV caller actually sees.
 
 ## Pending rows
 

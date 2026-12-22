@@ -1,0 +1,267 @@
+// x86-64 export adapters of C profile 1 in lyren/.x/spec/35-abi.md, after
+// abi.lr and abi_calls.lr. An adapter receives a C call on linux_sysv64 as
+// c_lower decided it, runs a function of a static image emitted by the
+// ordinary lowerer in linux_x64.lr, then returns its result the same way.
+// Each member of each parameter, then of the result, is one word of the
+// function's flattened argument or result, in declaration order.
+
+// The B0 machine of that image. The operand and return stacks start at
+// these addresses, a trap jumps to the exit status 1 stub, and fuel starts
+// at five billion. They must equal elf_registers in linux_x64.lr.
+let x64_operand_base := 17825792
+
+let x64_return_base := 17842176
+
+let x64_trap_stub := 4194560
+
+// The length of one adapter's code, a signature c_lower refuses, or one
+// this emitter does not support yet: no result, a result in memory, a
+// piece outside the core registers, a member wider than a word or more
+// than 32 result words.
+let x64_adapter := (
+  | x64_code u32
+  | x64_unlowered
+  | x64_unsupported
+)
+
+let x64_byte :=
+  | (out : bytes, at : u32, value : u32) : u32 -> (
+    let _ := put (out, at, value);
+    at + 1
+  )
+
+let x64_two :=
+  | (out : bytes, at : u32, first : u32, second : u32) : u32 ->
+    x64_byte (out, x64_byte (out, at, first), second)
+
+let x64_three :=
+  | (out : bytes, at : u32, first : u32, second : u32, third : u32) : u32 ->
+    x64_byte (out, x64_two (out, at, first, second), third)
+
+let x64_word :=
+  | (out : bytes, at : u32, value : u32) : u32 -> (
+    let _ := c_put_word (out, at, value);
+    at + 4
+  )
+
+// jmp r10 unless the flags allow skipping it: a guard of two bytes, jcc +3,
+// then the three bytes of the jump.
+let x64_guard :=
+  | (out : bytes, at : u32, skip : u32) : u32 ->
+    x64_three (out, x64_two (out, at, skip, 3), 65, 255, 226)
+
+// Save rbx and rbp, which the B0 machine uses and SysV preserves. Then
+// empty both stacks and set the trap, before any check can fail.
+let x64_enter :=
+  | (out : bytes, at : u32) : u32 -> (
+    let saved := x64_two (out, at, 83, 85);
+    let operands := x64_word (out, x64_byte (out, saved, 187), x64_operand_base);
+    let returns := x64_word (out, x64_byte (out, operands, 189), x64_return_base);
+    x64_word (out, x64_two (out, returns, 65, 186), x64_trap_stub)
+  )
+
+// mov rax, the core register, with REX.R for r8 and above.
+let x64_load_core :=
+  | (out : bytes, at : u32, core : u32) : u32 -> match core < 8 with
+    | true  -> x64_three (out, at, 72, 137, 192 + (8 * core))
+    | false -> x64_three (out, at, 76, 137, 192 + (8 * (core - 8)))
+
+// eax from bits [shift, shift + 8 * width) of rax, zero above.
+let x64_field :=
+  | (out : bytes, at : u32, shift : u32, width : u32) : u32 -> (
+    let shifted := match shift with
+      | 0 -> at
+      | _ -> x64_byte (out, x64_three (out, at, 72, 193, 232), shift);
+    match width with
+      | 1 -> x64_three (out, shifted, 15, 182, 192)
+      | 2 -> x64_three (out, shifted, 15, 183, 192)
+      | _ -> x64_two (out, shifted, 137, 192)
+  )
+
+// Push eax on the operand stack: mov [rbx], eax, then add ebx, 4.
+let x64_push_word :=
+  | (out : bytes, at : u32) : u32 -> (
+    let stored := x64_two (out, at, 137, 3);
+    x64_three (out, stored, 131, 195, 4)
+  )
+
+// A Boolean word must be 0 or 1: cmp eax, 1, then trap above.
+let x64_truth_check :=
+  | (out : bytes, at : u32, ty : c_type) : u32 -> match ty with
+    | c_boolean    -> x64_guard (out, x64_three (out, at, 131, 248, 1), 118)
+    | c_unsigned _ -> at
+    | c_signed _   -> at
+    | c_float _    -> at
+    | c_address    -> at
+
+// The first byte and home of the piece holding byte at of a value, or no
+// core register when no piece holds it.
+let x64_piece :=
+  | (pieces : c_pieces, at : u32) : (u32, c_home) -> match pieces with
+    | c_pieces_end                       -> (0, c_stack_at 0)
+    | c_piece (from, count, home, later) -> match true with
+      | _ when at < from           -> x64_piece (later, at)
+      | _ when (at - from) < count -> (from, home)
+      | _                          -> x64_piece (later, at)
+
+// The core register of a home, or 16 for a floating register or the stack.
+let x64_core :=
+  | (home : c_home) : u32 -> match home with
+    | c_core n           -> n
+    | c_float_register _ -> 16
+    | c_stack_at _       -> 16
+
+// Push each member of an argument, from its register bits, as one word.
+let x64_members :=
+  | (out : bytes, at : u32, fields : c_members, laid : c_layout, pieces : c_pieces,
+     i : u32) : (bool, u32) -> match fields with
+    | c_members_end           -> (true, at)
+    | c_member (_, ty, later) -> (
+      let offset := c_member_offset (laid, i);
+      let (from, home) := x64_piece (pieces, offset);
+      let width := c_type_size (linux_sysv64, ty);
+      let core := x64_core home;
+      match true with
+        | _ when 4 < width  -> (false, at)
+        | _ when 15 < core  -> (false, at)
+        | _                 -> (
+          let loaded := x64_load_core (out, at, core);
+          let field := x64_field (out, loaded, 8 * (offset - from), width);
+          let pushed := x64_push_word (out, x64_truth_check (out, field, ty));
+          x64_members (out, pushed, later, laid, pieces, i + 1)
+        )
+    )
+
+let x64_argument :=
+  | (out : bytes, at : u32, value : c_value, pieces : c_pieces) : (bool, u32) -> (
+    let fields := c_value_members value;
+    match c_lay_out (linux_sysv64, fields) with
+      | c_refused _     -> (false, at)
+      | c_laid_out laid -> x64_members (out, at, fields, laid, pieces, 0)
+  )
+
+// Every argument's words in order, read before the fuel takes r8.
+let x64_arguments :=
+  | (out : bytes, at : u32, params : c_params, passed : c_passed) : (bool, u32) ->
+    match passed with
+      | c_passed_end                -> (true, at)
+      | c_passed_as (pieces, later) -> match params with
+        | c_params_end           -> (false, at)
+        | c_param (value, rest)  -> (
+          let (fine, next) := x64_argument (out, at, value, pieces);
+          match fine with
+            | true  -> x64_arguments (out, next, rest, later)
+            | false -> (false, next)
+        )
+
+// Fuel, then a B0 call: the return address after these instructions, 7, 3,
+// 5 and 2 bytes long, goes on the return stack before the jump.
+let x64_call :=
+  | (out : bytes, at : u32, entry : u32, base : u32) : u32 -> (
+    let fuel := x64_word (out, x64_two (out, at, 73, 184), 705032704);
+    let fueled := x64_word (out, fuel, 1);
+    let resume := (base + fueled) + 17;
+    let saved := x64_word (out, x64_three (out, fueled, 199, 69, 0), resume);
+    let advanced := x64_three (out, saved, 131, 197, 4);
+    let target := x64_word (out, x64_byte (out, advanced, 184), entry);
+    x64_two (out, target, 255, 224)
+  )
+
+// ecx must fit its member: a Boolean 0 or 1, a byte or a half below its
+// bound. A word needs no check.
+let x64_bound :=
+  | (out : bytes, at : u32, ty : c_type, width : u32) : u32 -> match ty with
+    | c_boolean    -> x64_guard (out, x64_three (out, at, 131, 249, 1), 118)
+    | c_unsigned _ -> x64_width_bound (out, at, width)
+    | c_signed _   -> x64_width_bound (out, at, width)
+    | c_float _    -> x64_width_bound (out, at, width)
+    | c_address    -> x64_width_bound (out, at, width)
+
+let x64_width_bound :=
+  | (out : bytes, at : u32, width : u32) : u32 -> match width with
+    | 1 -> x64_guard (out, x64_word (out, x64_two (out, at, 129, 249), 255), 118)
+    | 2 -> x64_guard (out, x64_word (out, x64_two (out, at, 129, 249), 65535), 118)
+    | _ -> at
+
+// Merge each result word into the bits of rax or rdx that c_lower chose.
+// The word of member i lies words - i below the operand stack's top.
+let x64_results :=
+  | (out : bytes, at : u32, fields : c_members, laid : c_layout, pieces : c_pieces,
+     i : u32, words : u32) : (bool, u32) -> match fields with
+    | c_members_end           -> (true, at)
+    | c_member (_, ty, later) -> (
+      let offset := c_member_offset (laid, i);
+      let (from, home) := x64_piece (pieces, offset);
+      let width := c_type_size (linux_sysv64, ty);
+      let core := x64_core home;
+      let shift := 8 * (offset - from);
+      let into_rax_or_rdx := match core with
+        | 0 -> true
+        | 2 -> true
+        | _ -> false;
+      match true with
+        | _ when 4 < width          -> (false, at)
+        | _ when into_rax_or_rdx    -> (
+          let displacement := 256 - (4 * (words - i));
+          let loaded := x64_byte (out, x64_two (out, at, 139, 75), displacement);
+          let bounded := x64_bound (out, loaded, ty, width);
+          let shifted := match shift with
+            | 0 -> bounded
+            | _ -> x64_byte (out, x64_three (out, bounded, 72, 193, 225), shift);
+          let merged := x64_three (out, shifted, 72, 9, 200 + core);
+          x64_results (out, merged, later, laid, pieces, i + 1, words)
+        )
+        | _                         -> (false, at)
+    )
+
+// After the call: the operand stack must hold exactly the result's words.
+// Clear rax and rdx, merge the words, restore rbp and rbx and return.
+let x64_return :=
+  | (out : bytes, at : u32, value : c_value, pieces : c_pieces) : x64_adapter -> (
+    let fields := c_value_members value;
+    let words := c_count (fields, 0);
+    match c_lay_out (linux_sysv64, fields) with
+      | c_refused _     -> x64_unsupported
+      | c_laid_out laid -> match 32 < words with
+        | true  -> x64_unsupported
+        | false -> (
+          let depth := x64_operand_base + (4 * words);
+          let compared := x64_word (out, x64_two (out, at, 129, 251), depth);
+          let checked := x64_guard (out, compared, 116);
+          let cleared := x64_two (out, x64_two (out, checked, 49, 192), 49, 210);
+          let (fine, merged) :=
+            x64_results (out, cleared, fields, laid, pieces, 0, words);
+          match fine with
+            | true  -> x64_code (x64_three (out, merged, 93, 91, 195))
+            | false -> x64_unsupported
+        )
+  )
+
+let x64_body :=
+  | (value : c_value, params : c_params, passed : c_passed, pieces : c_pieces,
+     entry : u32, base : u32, out : bytes) : x64_adapter -> (
+    let entered := x64_enter (out, 0);
+    let (fine, pushed) := x64_arguments (out, entered, params, passed);
+    match fine with
+      | false -> x64_unsupported
+      | true  -> x64_return (out, x64_call (out, pushed, entry, base), value, pieces)
+  )
+
+let x64_lowered :=
+  | (result : c_result, params : c_params, returned : c_returned, passed : c_passed,
+     entry : u32, base : u32, out : bytes) : x64_adapter -> match returned with
+    | c_returns_in pieces -> match result with
+      | c_returning value -> x64_body (value, params, passed, pieces, entry, base, out)
+      | c_void            -> x64_unsupported
+    | c_returns_nothing   -> x64_unsupported
+    | c_returns_through _ -> x64_unsupported
+
+// The adapter for a function whose first block is at entry, emitted into
+// out as loaded at base. Out needs about 20 bytes per member and 60 more.
+let x64_export :=
+  | (result : c_result, params : c_params, entry : u32, base : u32, out : bytes)
+    : x64_adapter -> match c_lower (linux_sysv64, result, params) with
+    | c_lowered (returned, passed) ->
+      x64_lowered (result, params, returned, passed, entry, base, out)
+    | c_too_many_params            -> x64_unlowered
+    | c_unlowered _                -> x64_unlowered

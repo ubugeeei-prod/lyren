@@ -124,6 +124,34 @@ follows abi.lr and handles the slot in both directions:
 | `c_take_status`, after a foreign call | Reads the payload with `c_read_image`, which can still refuse it | Returns the status without reading the slot, which the callee left untouched |
 | `c_give_status`, returning to a foreign caller | Writes the payload with `c_write_image` and returns 0, or refuses without writing | Returns the status without writing. A failure with status 0 is refused, since the caller would read a slot holding no payload |
 
+## Export adapters on x86-64
+
+[abi_x64.lr](abi_x64.lr) follows abi.lr and abi_calls.lr.
+`x64_export (result, params, entry, base, out)` emits machine code that
+receives a SysV call as `c_lower` decided it and runs a function of a
+static image from the ordinary lowerer in [linux_x64.lr](linux_x64.lr),
+whose first block is at `entry`. `base` is where the adapter is loaded.
+Each member of each parameter, then of the result, is one word of the
+function's flattened argument or result, in declaration order.
+
+1. Save rbx and rbp, which SysV preserves and the B0 machine uses. Set
+   the operand and return stacks to their bases and r10 to the exit
+   status 1 stub, the values of `elf_registers`.
+2. Copy each argument member from its register bits into a word on the
+   operand stack, zero above its width. A Boolean must be 0 or 1. Only
+   then set the fuel in r8, which can hold an argument.
+3. Push the return address after the jump, as a B0 call does, and jump
+   to `entry`.
+4. Require exactly the result's words on the operand stack. Merge each
+   into its bits of rax or rdx after checking that it fits its member.
+   Restore rbp and rbx and return.
+
+A failed check or a trap in the function exits with status 1, as any trap
+of the image does. The result is the code's length, `x64_unlowered` for
+a signature `c_lower` refuses, or `x64_unsupported` for no result, a
+result in memory, a piece outside the core registers, a member wider
+than a word or more than 32 result words.
+
 ## Objects
 
 A binding names its target and convention, and its objects must match
@@ -176,10 +204,12 @@ are not lifted yet. Names are compared byte for byte, with no
 normalization. The checks do not consult the native representation
 chosen by [layout](../../layout/).
 
-The lowering decides homes but no code moves values into them yet: no
-export adapter or import call is emitted, so no foreign caller has run
-these conventions against Lyren code. Extension of small scalars, the
-bits above a piece and stack alignment beyond eight bytes are not
-modeled. Neither target here has varargs, 128-bit integers, long double
+Export adapters exist only for x86-64 and only for the subset above. No
+import call is emitted, no adapter exists for the board, and an adapter
+is not yet part of any build: suite 44 appends one to an image itself.
+The adapter sets up the B0 machine on each call, so the function must
+not rely on state left by `main`, and it is not reentrant. Extension of
+small scalars, the bits above a piece and stack alignment beyond eight
+bytes are not modeled. Neither target here has varargs, 128-bit integers, long double
 or vector types, and the board has no 64-bit or floating values, so
 doubleword alignment (C.3, C.7) never applies.
