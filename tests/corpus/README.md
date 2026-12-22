@@ -110,6 +110,8 @@ for src in 'let s : str := "a"' 'let s : str := "\x41"' 'let s : string := "a"' 
 done
 ```
 
-The target verdicts in order are accept, reject, accept, reject. Check
-the paired controls before interpreting a rejection as escape validation.
+The target verdicts in order are accept, reject, accept, reject. The
+checker prints `accepted`, `rejected literal@16`, `accepted` and
+`rejected literal@19`. Check the paired controls before interpreting a
+rejection as escape validation.
 See [current handoff](../../.github/START_HERE.md#literal-checker-acceptance).

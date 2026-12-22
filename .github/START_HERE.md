@@ -40,8 +40,8 @@ The instructions live in the repository under `.agents/skills/`.
 | Order | Work and entry point | Evidence and next step |
 | --- | --- | --- |
 | Ready | [Literal contract and corpus](../tests/README.md#which-dialect-to-use) | T and N use `:=`. The partial adapter passes 1,077 boundary inputs. The [standard library suite](../lyren/std/spec.lr) checks all 256 individual octets separately. |
-| 1 | [Next-dialect checker](../lyren/elaborate/) | Start with the [four-input probe](../tests/corpus/README.md#next-dialect-literal-probe). Make ordinary `str` work and validate the escapes in both text types. |
-| 2 | [Compiler adapter](../tests/corpus/compiler.lr) | Route supported next-dialect inputs through the parser and checker. Keep unsupported forms explicit. Count T only after step 1 passes. X requires an actual hex observation. |
+| Done | [Next-dialect checker](../lyren/elaborate/) | The [four-input probe](../tests/corpus/README.md#next-dialect-literal-probe) gives accept, reject, accept, reject. Escape errors are `rejected literal` at the backslash. No suite replays the probe yet, and byte literals are unsupported. |
+| 1 | [Compiler adapter](../tests/corpus/compiler.lr) | Route supported next-dialect inputs through the parser and checker. Keep unsupported forms explicit. T can count now. X requires an actual hex observation. |
 | Parallel | [Draft rules and pairs](../tests/README.md#which-dialect-to-use) | Migrate one R rule or P pair at a time after checking its intent. Keep this work separate from the literal checker. |
 | Parallel | [Syntax and editor](../lyren/syntax/) | Check incomplete input and recovery against the [syntax tests](../tests/compiler/syntax/). Coordinate tree image changes with the checker and evaluator. |
 | Parallel | [Evaluation](../lyren/interpret/) and [generation](../lyren/generate/) | Start with an accepted source and compare observations. Preserve unsupported cases separately from execution failures. |
@@ -55,7 +55,9 @@ describes how to read adapter results. See [Coda](../coda/) for IR and
 
 At the [baseline revision](https://github.com/ubugeeei-prod/lyren/commit/c2b3838)
 both `str` probes failed at name resolution and both `string` probes
-passed. The lexer already recognizes quoted spans. Follow
+passed. The checker now accepts `str` and rejects `\x41` in both text
+types as `literal`. It also checks a surrogate, an out-of-range scalar
+and an unknown escape, and keeps NUL as `\0` or `\u{0}`. The lexer already recognizes quoted spans. Follow
 [lex_text](../lyren/syntax/lexer.lr) through the tree image into
 [prelude words](../lyren/elaborate/words.lr), [types](../lyren/elaborate/types.lr)
 and [expression checking](../lyren/elaborate/expressions.lr).

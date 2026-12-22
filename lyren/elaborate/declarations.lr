@@ -54,6 +54,8 @@ let type_name :=
         | 6  -> prim type_u32
         | 7  -> prim type_string
         | 18 -> prim type_u8
+        | 27 -> str_type 0
+        | 28 -> unsupported e missing_type_form at
         | _  -> reject_rule e rule_scope at
   )
 
@@ -292,12 +294,21 @@ let holds_cell :=
       held
     )
 
-// Top-level initialization runs no effect. Every thread shares a
-// top-level value, so one that holds a cell would need sync, which this
-// checker does not model.
+// A written type checks a numeral or a text literal against it, so the
+// numeral can be a u8 and the literal a str. Top-level initialization
+// runs no effect. Every thread shares a top-level value, so one that
+// holds a cell would need sync, which this checker does not model.
 let check_value :=
-  | (b e : bytes) (value : u32) : u32 -> (
-    let ty := synth b e value use_consume;
+  | (b e : bytes) (value written : u32) : u32 -> (
+    let literal := match (node_kind b value) - tree_number with
+      | 0 -> 0 < written
+      | 1 -> 0 < written
+      | _ -> false;
+    let ty := match literal with
+      | false -> synth b e value use_consume
+      | true  -> match check_against b e value written use_consume with
+        | true  -> written
+        | false -> 0;
     let at := node_start b value;
     match true with
       | _ when 0 < (body_effects e) -> reject_rule e rule_effect at
@@ -386,7 +397,7 @@ let nominal_named :=
 
 // An alias of a nominal type keeps its identity and its constructors.
 let elaborate_declaration :=
-  | (b e : bytes) (index : u32) : (u32, u32) -> (
+  | (b e : bytes) (index written : u32) : (u32, u32) -> (
     let value := declaration_value e index;
     let aliased := nominal_named b e value;
     match true with
@@ -396,7 +407,7 @@ let elaborate_declaration :=
         (kind_function, check_function b e value)
       | _ when imported b e index -> (kind_library, 0)
       | _ when record_value b value -> (kind_nominal, record_type b e index value)
-      | _ -> (kind_value, check_value b e value)
+      | _ -> (kind_value, check_value b e value written)
   )
 
 // The unit operation of a nominal type: its unit entry, or for a record
@@ -534,7 +545,7 @@ let check_fresh :=
     let _ := store_word e 64 saved_top;
     let written := written_type b e index;
     let _ := set_declaration e index 1 0 written;
-    let (kind, found) := elaborate_declaration b e index;
+    let (kind, found) := elaborate_declaration b e index written;
     let ty := check_signature b e index found written;
     let _ := resolve_defaults b e kind calls;
     let _ := store_word e 20 floor;

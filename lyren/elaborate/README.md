@@ -40,7 +40,7 @@ files.
 Append [main.lr](main.lr) for the filter. Drop indentation and
 whole-line comments with [bind_input.lr](../build/native/bind_input.lr)
 before compiling, as the workspace builder does. Trimmed, the filter
-takes 77,900 of C0's 81,919 input bytes and the parse filter 39,871.
+takes 80,226 of C0's 81,919 input bytes and the parse filter 39,871.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -87,7 +87,7 @@ used that way.
 | `let env.std.default.(default)` | Imports `default`, the only library name a unit can import yet. |
 | `let size := (width : u32 := 3, height : u32 := width,)` | A record: a nominal type over labeled fields, each with an optional initializer. |
 
-A type is `bool`, `u32`, `u8`, `string`, `()`, a nominal type,
+A type is `bool`, `u32`, `u8`, `str`, `string`, `()`, a nominal type,
 `option t`, `ref t`, `mut t`, `cell t` or a function `a -> b`. A
 function may name the effects of the call that saturates it after its
 result: `a -> b / log`. The effect names are `log`, `state`, `async`,
@@ -115,8 +115,15 @@ parenthesized expression, a sequence `(a; b)`, a clause value such as
   rejected.
 - **Types.** Arguments, arm results and annotations unify. A clause
   result annotation fixes the type. A guard must be Boolean. A numeral
-  checked against `u8`, as an argument or a constructor body, must fit a
-  byte. Elsewhere it is a `u32`.
+  checked against `u8`, as an argument, a constructor body or a typed
+  value, must fit a byte. Elsewhere it is a `u32`. A text literal
+  checked against `str` borrows it. Elsewhere it is a `string`.
+- **Text.** Both text types allow the escapes `\\`, `\"`, `\'`, `\$`,
+  `\n`, `\r`, `\t`, `\0` and `\u{H}` with one to six hex digits that
+  name a scalar, outside the surrogates. Any other escape, `\xHH`
+  included, is a literal error at its backslash. `${` opens an
+  interpolation, which is unsupported. Byte literals are unsupported,
+  so naming `bytes` is never an unknown name.
 - **Signatures.** A written signature is the type every use sees. The
   declaration's effects must fit within the written ones, so a pure
   signature cannot hide a `log` of its body, and a mismatch only in
@@ -214,7 +221,7 @@ or an exhausted limit is never a rejection.
 
 | Verdict | Detail |
 | --- | --- |
-| `rejected` | `effect`, `ownership`, `type`, `scope`, `coverage` or `positivity` |
+| `rejected` | `effect`, `ownership`, `type`, `scope`, `coverage`, `positivity` or `literal` |
 | `unsupported` | `tree`, `binder`, `recursion`, `clauses`, `pattern`, `expression`, `type`, `effects`, `sync`, `import` or `generic` |
 | `limit` | `declarations`, `bindings`, `types`, `steps`, `depth`, `snapshots`, `nesting`, `solutions`, `resolutions` or `references` |
 
@@ -257,7 +264,7 @@ it. Concatenate `lyren/syntax/arena.lr`, `tree.lr`, `words.lr`,
 `print.lr`, `arena.lr`, `scope.lr` and `report.lr`, which give it the
 checker's declaration table, scope rules, limits and verdicts without
 any type, then these files and [recursion.lr](recursion.lr) for the
-filter. Trimmed, it takes 61,267 bytes.
+filter. Trimmed, it takes 61,480 bytes.
 
 1. [groups.lr](groups.lr) holds the filter's arena and reads what each
    declaration is: a sum, which declares its constructors as names of
