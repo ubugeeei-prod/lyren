@@ -227,8 +227,12 @@ ideographic space U+3000. A format control is deleted: the bidirectional
 marks, embeddings, overrides and isolates U+061C, U+200E, U+200F, U+202A
 to U+202E and U+2066 to U+2069, and the zero-width U+200B to U+200D,
 U+2060 and U+FEFF. So `let a`, U+202E, `b := 1` offers `Delete U+202E`
-beside the missing `:=` after `a`. Any other invalid character keeps its
-error without a fix. A reply holds at most 64 fixes. Both ends of the
+beside the missing `:=` after `a`. A fullwidth form U+FF01 to U+FF5E, as
+an input method types it, becomes the ASCII character U+0021 to U+007E
+that Unicode relates to it, and a curly double quote U+201C or U+201D
+becomes `"`, so `（1）` offers `Replace U+FF08 with (` and
+`Replace U+FF09 with )`. Any other invalid character keeps its error
+without a fix. A reply holds at most 64 fixes. Both ends of the
 range must lie in the text, the start first.
 
 ## Bootstrap interface
