@@ -119,9 +119,12 @@ lyren/compiler/backends/native/compile_entry.lr
 The planner resolves edges before walking the requested subgraph.
 Dependencies appear before their consumers in declaration order.
 A shared target appears once. A library can be planned independently.
-Only libraries can be imported. The prototype accepts up to 65534 input
-bytes including the label. Names are case sensitive. Empty path segments,
-backslashes, absolute paths and dot segments are invalid.
+Only libraries can be imported. The walk looks for cycles before any edge
+kind is checked, so a cycle through a binary is reported as a cycle (E4).
+Every acyclic edge to a non-library, reachable or not, is then E5. The
+prototype accepts up to 65534 input bytes including the label. Names are
+case sensitive. Empty path segments, backslashes, absolute paths and dot
+segments are invalid.
 
 A `.x` directory is a [development scope](../.x/spec/build.md#development-scopes).
 No member or source path may contain a `.x` segment. `.X` is rejected too
@@ -603,10 +606,12 @@ with the system linker.
 * [filter_io.lr](tests/filter_io.lr) checks copy boundaries, EOF, exit
   status and partial output before a trap.
 
-The workspace fixture also runs [scopes.lr](tests/scopes.lr) as its own
-program. It rejects product edges into `.x`, including symlink aliases
-and members, before any product action, and checks that adding invalid
-development configurations leaves a warm build untouched. It observes
+The workspace fixture also runs [requests.lr](tests/requests.lr) as its
+own program. It rejects product edges into `.x`, including symlink
+aliases and members, dependency cycles and symlinked output directories
+before any product action. It checks that adding invalid development
+configurations leaves a warm build untouched and that a manifest edit
+which keeps the plan replans without rerunning the action. It observes
 exit status, diagnostics and files on disk rather than the trace, so it
 also runs against the Darwin package.
 
