@@ -16,8 +16,8 @@
 // The subject is c for change, ly_change of the peer fixtures, a for add,
 // their ly_add, s for seven, whose seventh word goes on the stack, m for
 // measure, whose result goes through memory, t for tally, whose record
-// argument goes on the stack, or o for outer. A trap in an adapter or in
-// Lyren code exits with status 1.
+// argument goes on the stack, o for outer, or k for keep, which allocates.
+// A trap in an adapter or in Lyren code exits with status 1.
 
 let hex_nibble :=
   | (character : u32) : u32 -> match character < 58 with
@@ -172,6 +172,20 @@ let outer_caller :=
     code_with (text, 61, expected)
   )
 
+// The keep caller, 88 bytes, as outer's with 1000 in edi: it exits 0 when
+// the sentinels survive and eax equals 0x3ec with the expected low byte at
+// offset 61, and 3 otherwise.
+let keep_caller :=
+  | (expected : u32) : bytes -> (
+    let load := "bfe803000048bb111111111111111148bd2222222222222222";
+    let call := "e83a000000";
+    let saved := "48b911111111111111114839cb751f48b922222222222222224839cd7510";
+    let checks := "3dec0300007509";
+    let exits := "31ffb83c0000000f05bf03000000b83c0000000f05";
+    let text := glued (glued (load, call), glued (saved, glued (checks, exits)));
+    code_with (text, 61, expected)
+  )
+
 // The inner provider, 19 bytes: twice edi when rsp + 8 is a multiple of
 // 16 on entry, as the psABI requires at the call, and 1000 otherwise.
 let inner_provider :=
@@ -263,7 +277,7 @@ let measured :=
 // The C signature of a subject: change passes and returns the header, add
 // passes two u32 and seven passes seven, and both return one, measure
 // passes two and returns its record, tally passes that record and returns
-// one u32, and outer, like inner, passes and returns one.
+// one u32, and keep and outer, like inner, pass and return one.
 let subject_signature :=
   | (subject : u32) : (c_result, c_params) -> (
     let word := c_returning (c_scalar (c_unsigned 32));
@@ -273,6 +287,7 @@ let subject_signature :=
         let header := c_struct (c_member ("tag", c_unsigned 8, count_member));
         (c_returning header, c_param (header, c_params_end))
       )
+      | 107 -> (word, words_of (1, c_params_end))
       | 109 -> (c_returning (measured 0), words_of (2, c_params_end))
       | 111 -> (word, words_of (1, c_params_end))
       | 115 -> (word, words_of (7, c_params_end))
@@ -322,6 +337,7 @@ let link_export :=
     let (result, params) := subject_signature subject;
     let caller := match subject with
       | 99  -> change_caller expected
+      | 107 -> keep_caller expected
       | 109 -> measure_caller expected
       | 115 -> seven_caller expected
       | 116 -> tally_caller expected
