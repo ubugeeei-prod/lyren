@@ -70,12 +70,18 @@ do cat "$f"; echo; done > "$work/codes.lr"
 "$seed" < "$work/codes.b0" > "$work/codes"
 chmod 700 "$work/codes"
 "$work/codes" > "$work/codes.txt"
-for f in "$page"/{limits,emit,worker,sharing,script,scripts}.lr
-do cat "$f"; echo; done > "$work/scripts.lr"
-"$work/c0" < "$work/scripts.lr" > "$work/scripts.b0"
-"$seed" < "$work/scripts.b0" > "$work/scripts"
-chmod 700 "$work/scripts"
-"$work/scripts" > "$work/scripts.html"
+for f in "$page"/{limits,emit,worker,worker_main}.lr
+do cat "$f"; echo; done > "$work/worker.lr"
+"$work/c0" < "$work/worker.lr" > "$work/worker.b0"
+"$seed" < "$work/worker.b0" > "$work/worker"
+chmod 700 "$work/worker"
+"$work/worker" > "$work/worker.html"
+for f in "$page"/{limits,emit,sharing,script,scripts}.lr
+do cat "$f"; echo; done > "$work/script.lr"
+"$work/c0" < "$work/script.lr" > "$work/script.b0"
+"$seed" < "$work/script.b0" > "$work/script"
+chmod 700 "$work/script"
+"$work/script" > "$work/script.html"
 for f in lyren/std/utf8.lr "$doc"/{document,check,html}.lr "$page/limits.lr" \
   lyren/tooling/book/module.lr "$page"/{catalog,inputs,reference,page}.lr
 do cat "$f"; echo; done > "$work/page.lr"
@@ -83,7 +89,8 @@ do cat "$f"; echo; done > "$work/page.lr"
 "$seed" < "$work/page.b0" > "$work/page"
 chmod 700 "$work/page"
 for f in "$work"/{compiler,checker,backend,locate,inspect,share,lint}.wasm \
-  "$work"/{codes.txt,scripts.html} "$page"/examples/{uppercase,count,clauses}.lr \
+  "$work"/{codes.txt,worker.html,script.html} \
+  "$page"/examples/{uppercase,count,clauses}.lr \
   lyren/compiler/examples/{tree,example}.lr "$page/examples/unknown.lr"
 do wc -c < "$f" | tr -d ' '; cat "$f"; done > "$work/frames"
 "$work/page" < "$work/frames" > "$work/playground.html"
@@ -96,25 +103,24 @@ running the seed on it.
 
 The generator reads the compiler, checker, backend, locate, inspect,
 share and lint modules, the code table that [codes.lr](codes.lr) prints,
-the scripts that [scripts.lr](scripts.lr) writes, then one program per
-example in the order of [catalog.lr](catalog.lr). A frame is a decimal
-byte count, LF and exactly that many bytes. The generator checks every
-frame before it writes the first byte of HTML. Each program must be
-UTF-8 and at most 81,919 bytes. Each module must have the wasm1 envelope
-that the [book packager](../book/module.lr) checks: the byte I/O imports,
-one `run` export and fixed memory. The engine still validates
-instructions. Each table row is E or L with one or two digits, TAB, a
-title, TAB, a hint and LF, in printable ASCII. The scripts must be ASCII
-and start and end as scripts.lr writes them. A malformed or missing
-frame or a trailing byte exits with status 1 and no output.
+the worker script that [worker_main.lr](worker_main.lr) writes, the page
+script that [scripts.lr](scripts.lr) writes, then one program per example
+in the order of [catalog.lr](catalog.lr). A frame is a decimal byte
+count, LF and exactly that many bytes. The generator checks every frame
+before it writes the first byte of HTML. Each program must be UTF-8 and
+at most 81,919 bytes. Each module must have the wasm1 envelope that the
+[book packager](../book/module.lr) checks: the byte I/O imports, one
+`run` export and fixed memory. The engine still validates instructions.
+Each table row is E or L with one or two digits, TAB, a title, TAB, a
+hint and LF, in printable ASCII. Each script must be ASCII and start and
+end as its unit writes it. A malformed or missing frame or a trailing
+byte exits with status 1 and no output.
 
-The scripts are a separate unit because C0 compiles every literal byte
-to about five instructions. Together with the page they came within
-5,000 instructions of C0's 65,536-instruction limit. The scripts unit
-writes only fixed text, so it uses the small writer in
-[emit.lr](emit.lr) instead of the document library, which saves about
-5,000 more. The next script change should move the worker script into
-a unit of its own.
+The page and its two scripts are separate units because C0 compiles
+every literal byte to about five instructions and counts them against
+one 65,536-instruction limit per unit. The script units write only fixed
+text, so they use the small writer in [emit.lr](emit.lr) instead of the
+document library.
 
 ## Examples
 
