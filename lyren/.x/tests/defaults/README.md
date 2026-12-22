@@ -29,6 +29,8 @@ representation, so `retry_count containing 3` reads `retry_count 3`.
 | range | [range.lr](range.lr): `retry_count 256` | rejected type |
 | plain | [plain.lr](plain.lr): `count ()` after `new u8` | rejected type |
 | unknown | [unknown.lr](unknown.lr): `made := default ()` with no type | rejected type |
+| missing | [missing.lr](missing.lr): `coord ()` while `x : u32` has no initializer | rejected type |
+| cycle | [cycle.lr](cycle.lr): `a : u32 := b` before `b : u32 := a` | rejected scope |
 | duplicate | [duplicate.lr](duplicate.lr): two `()` entries | rejected coverage |
 | bypass | [bypass.lr](bypass.lr): `only 5` with only a unit entry | rejected type |
 | guard | [guard.lr](guard.lr): a guard calls `fair (default ())` for a type whose unit entry is random | rejected effect |
@@ -51,4 +53,4 @@ the second column.
 | derive, effects | An allocation effect, so construction can allocate and derivation can be seen not to |
 | shared, self, consume | Copyable nominal values, local `let`, and clause values that capture a handle as a unit entry |
 | sealed, private, foreign | Visibility of constructors and representations across modules |
-| order, override, depend, missing, cycle, failure | Labeled products with field initializers and an evaluator |
+| order, override, depend, failure | Running records in the evaluator, with failure and its cleanup |
