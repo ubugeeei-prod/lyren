@@ -407,9 +407,28 @@ let bind_supplied :=
     | _ when supplied == 0 -> pattern
     | _ when braced b pattern -> bind_supplied b v (next_sibling b pattern) supplied at
     | _ -> (
-      let _ := bind_value v 0 (value_first v supplied) (value_third v supplied) at;
+      let _ := take_supplied v supplied at;
       bind_supplied b v (next_sibling b pattern) (value_second v supplied) at
     )
+
+// A supplied argument that the partial application owns goes to the call
+// that binds it, once: the record is left empty, and a later call finds
+// the argument moved. Any other one is shared by every call.
+let take_supplied :=
+  | (v : bytes) (supplied at : u32) : u32 -> (
+    let value := value_first v supplied;
+    let state := value_third v supplied;
+    let owned := match state == held_view with
+      | true  -> false
+      | false -> unshareable v held_owner value;
+    match true with
+      | _ when value == 0 -> broken v broken_moved at
+      | _ when owned -> (
+        let _ := store_word v (supplied + 4) 0;
+        bind_value v 0 value state at
+      )
+      | _ -> bind_value v 0 value state at
+  )
 
 // Name the hidden arguments after the inputs. Unit and a wildcard stay
 // hidden.
@@ -494,8 +513,7 @@ let callee_supplied :=
 
 // The bound arguments from index down to base as supplied arguments, in
 // source order, and whether any of them is one that no partial
-// application can keep. A lent temporary that holds a resource would
-// lose its owner, the frame of a call that never starts.
+// application can keep: a view of a future, which .await would consume.
 let supplied_from :=
   | (v : bytes) (index base supplied at : u32) (held : bool) : (u32, bool) ->
     match index == base with
@@ -506,27 +524,33 @@ let supplied_from :=
         let earlier := new_value v value_supplied value supplied state at;
         let holds := match true with
           | _ when held -> true
-          | _ when state == held_lent -> bears_resource v value
-          | _ -> unshareable v state value;
+          | _ when state == held_view -> holds_future v value
+          | _ -> false;
         supplied_from v (index - 1) base earlier at holds
       )
 
 // Too few arguments: the call does not start, and a partial application
 // of the same function or clause value keeps every argument supplied so
-// far. It shares them, so none may own a resource or hold a future, but
-// a place lent to the call stays lent to every later call.
+// far. It owns what an owner or a lent temporary supplied, as the call's
+// frame would have, and moves like a resource while it does. A place lent
+// to the call stays lent to every later call. A callee that owns what it
+// captured cannot be shared with its owner.
 let apply_partially :=
   | (b v : bytes) (callee base at : u32) : u32 -> (
     let core := match value_kind v callee with
       | 17 -> value_first v callee
       | _  -> callee;
     let (supplied, held) := supplied_from v (run_binding_count v) base 0 at false;
-    match held with
-      | true  -> (
+    match true with
+      | _ when held -> (
         let _ := lacking v lacking_capture at;
         release v base at
       )
-      | false -> (
+      | _ when bears_resource v core -> (
+        let _ := lacking v lacking_capture at;
+        release v base at
+      )
+      | _ -> (
         let _ := store_word v 16 base;
         new_value v value_partial core supplied 0 at
       )

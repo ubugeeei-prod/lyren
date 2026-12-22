@@ -97,7 +97,7 @@ Each case changes one thing next to a row or another case.
 | [partial_clause](cases/partial_clause.lr) | partial_once | A clause value can be applied partially too. |
 | [partial_chain](cases/partial_chain.lr) | partial_once | A partial application of a partial application keeps both arguments in order. |
 | [partial_failure](cases/partial_failure.lr) | argument_failure | A supplied argument that fails makes no partial application, and its caller never starts. |
-| [partial_resource](cases/partial_resource.lr) | capture_resource | A partial application that would keep a handle stays unsupported. |
+| [partial_resource](cases/partial_resource.lr) | capture_resource | A partial application owns the handle it supplied, and the call's frame drops it. |
 | [over_order](cases/over_order.lr) | argument_order | Arguments left over apply to the call's value, after its body ran. |
 | [lookup_cost](cases/lookup_cost.lr) | argument_order | 1,110 calls beside 200 unused declarations stay inside the step budget, since a lookup compares one name bucket. |
 | [depth_within](cases/depth_within.lr) | argument_order | A chain of 28 nested calls runs inside the depth limit. |
@@ -118,7 +118,7 @@ Each case changes one thing next to a row or another case.
 | [loan_stored](cases/loan_stored.lr) | loan_return | An option that would keep a loan stays `unsupported 3`. |
 | [loan_cell](cases/loan_cell.lr) | cell_view | `cell.set` writes through a returned loan of a cell. |
 | [capture_temporary](cases/capture_temporary.lr) | capture_view | A clause value keeps a view of a lent temporary, which the callee's frame drops. |
-| [partial_temporary](cases/partial_temporary.lr) | partial_view | A partial application that would keep a lent temporary stays `unsupported 5`. |
+| [partial_temporary](cases/partial_temporary.lr) | partial_view | A partial application owns a lent temporary until the call, whose frame drops it. |
 | [capture_lend](cases/capture_lend.lr) | capture_resource | A clause that only lends an owner's handle to a `ref` input keeps a view, and the owner's frame drops the handle. |
 | [lend_then_move](cases/lend_then_move.lr) | capture_lend | The owner still holds the handle after the clause ran, and moves it on. |
 | [lend_escape](cases/lend_escape.lr) | capture_lend | A returned lending clause reads the handle its maker's frame dropped: `invalid 5`. The checker accepts it. |
@@ -142,6 +142,8 @@ Each case changes one thing next to a row or another case.
 | [add_input](cases/add_input.lr) | add_order | `x + 1` for an input written `x : u8` wraps 255 + 1 to 0. |
 | [add_capture](cases/add_capture.lr) | add_input | A capture of that input adds as an octet too. |
 | [add_alias](cases/add_alias.lr) | add_input | Through the alias `meters` the evaluator cannot see the width: `unsupported 1`. |
+| [partial_owned_twice](cases/partial_owned_twice.lr) | partial_resource | A second call of an owning partial application finds its handle moved: `invalid 1`. The checker accepts it. |
+| [partial_unapplied](cases/partial_unapplied.lr) | partial_resource | A never-applied owning partial application drops its handle when it is dropped. |
 
 ## Controls
 
@@ -237,6 +239,13 @@ Each of these changes made the replay fail when its cases were added.
 - Not taking `.await` of a captured future as a consuming use. Cases
   capture_future and future_once then stop as `unsupported 5`, as before
   futures could be owned captures.
+- Before owning partial applications, cases partial_resource,
+  partial_temporary, partial_owned_twice and partial_unapplied stopped
+  as `unsupported 5`.
+- Not dropping what a partial application owns. Case partial_unapplied
+  then leaks the handle: `invalid 3`.
+- Binding an owned supplied argument without leaving it empty. Case
+  partial_owned_twice then drops the handle twice: `invalid 2`.
 
 ## Run on Apple silicon
 
@@ -260,4 +269,4 @@ printf L | cat - image | ./evaluator
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite in 9.7 s,
-including five compilations and 71 programs.
+including five compilations and 73 programs.
