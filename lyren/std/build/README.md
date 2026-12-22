@@ -11,12 +11,17 @@ module computes. Each name is an ordinary type, constructor or function.
 | `arch` | `x86_64` or `arm64` |
 | `edition` | `s0_6` or `s0_7` |
 | `library`, `binary`, `suite` | `(bytes, bytes, targets) -> target` |
+| `tool` | `(bytes, bytes) -> tool`, a program and its exact version |
+| `no_arguments`, `argument` | The empty list and `(bytes, arguments) -> arguments` |
+| `generated` | `(bytes, bytes, tool, arguments) -> target` |
 | `no_targets`, `more` | The empty list and `(target, targets) -> targets` |
 | `package` | `(edition, targets) -> package` |
 
-A target holds its name, its source path relative to the package and its
-direct dependencies in the same package. The package lists its targets in
-the order of the planner rows. The module's root has type
+A compiled target holds its name, its source path relative to the package
+and its direct dependencies in the same package. A generated target holds
+its name, its output path, a pinned tool and literal arguments. It
+describes one invocation and runs nothing. The package lists its targets
+in the order of the planner rows. The module's root has type
 `request -> package`.
 
 ```lr

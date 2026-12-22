@@ -122,13 +122,15 @@ let pinned_request :=
     request (name, evaluator, product)
   )
 
-// Every kind of target publishes the same fields: its row tag, name,
-// source path and direct dependencies.
+// Every target has a row tag, a name and a path: the source of a compiled
+// target or the output of a generated one. Only compiled targets have
+// direct dependencies.
 let target_parts :=
   | (item : target) : (bytes, bytes, bytes, targets) -> match item with
-    | library (name, path, deps) -> ("library", name, path, deps)
-    | binary (name, path, deps)  -> ("binary", name, path, deps)
-    | suite (name, path, deps)   -> ("suite", name, path, deps)
+    | library (name, path, deps)     -> ("library", name, path, deps)
+    | binary (name, path, deps)      -> ("binary", name, path, deps)
+    | suite (name, path, deps)       -> ("suite", name, path, deps)
+    | generated (name, output, _, _) -> ("generate", name, output, no_targets)
 
 let target_name :=
   | (item : target) : bytes -> (
@@ -141,8 +143,70 @@ let checked_target :=
     let (_, name, path, deps) := target_parts item;
     let _ := require_value (valid_name (name, 0));
     let _ := require_value (valid_path (path, 0));
-    checked_names deps
+    let _ := checked_names deps;
+    checked_invocation item
   )
+
+// A version is lowercase letters and digits, with single dots, hyphens or
+// underscores between nonempty parts, as in a workspace tool pin.
+let version_byte :=
+  | (x : u32) : bool -> match true with
+    | _ when (x - 97) < 26 -> true
+    | _ -> (x - 48) < 10
+
+let version_separator :=
+  | (x : u32) : bool -> match true with
+    | _ when x == 46 -> true
+    | _ when x == 45 -> true
+    | _ -> x == 95
+
+let valid_version :=
+  | (text : bytes, i : u32, part_start : bool) : bool -> match i == (size text) with
+    | true  -> match part_start with
+      | true  -> false
+      | false -> true
+    | false -> (
+      let x := get (text, i);
+      match true with
+        | _ when version_byte x      -> valid_version (text, i + 1, false)
+        | _ when part_start          -> false
+        | _ when version_separator x -> valid_version (text, i + 1, true)
+        | _ -> false
+    )
+
+// An argument may be empty or contain spaces. Tabs, line breaks, quotes and
+// backslashes would change the row or the task argv format.
+let valid_argument :=
+  | (text : bytes, i : u32) : bool -> match i == (size text) with
+    | true  -> true
+    | false -> (
+      let x := get (text, i);
+      match true with
+        | _ when 94 < (x - 32) -> false
+        | _ when x == 34       -> false
+        | _ when x == 92       -> false
+        | _ -> valid_argument (text, i + 1)
+    )
+
+let checked_arguments :=
+  | (items : arguments) : u32 -> match items with
+    | no_arguments          -> 0
+    | argument (text, rest) -> (
+      let _ := require_value (valid_argument (text, 0));
+      checked_arguments rest
+    )
+
+let checked_invocation :=
+  | (item : target) : u32 -> match item with
+    | library (_, _, _) -> 0
+    | binary (_, _, _)  -> 0
+    | suite (_, _, _)   -> 0
+    | generated (_, _, pin, items) -> (
+      let tool (program, version) := pin;
+      let _ := require_value (valid_name (program, 0));
+      let _ := require_value (valid_version (version, 0, true));
+      checked_arguments items
+    )
 
 // A dependency contributes only its name to the row of its consumer.
 let checked_names :=
@@ -166,15 +230,44 @@ let edition_text :=
     | s0_6 -> "s0_6"
     | s0_7 -> "s0_7"
 
-let row :=
+let fields :=
   | (kind : bytes, first : bytes, second : bytes) : u32 -> (
     let _ := host_text (kind, 0);
     let _ := write 9;
     let _ := host_text (first, 0);
     let _ := write 9;
-    let _ := host_text (second, 0);
+    host_text (second, 0)
+  )
+
+let row :=
+  | (kind : bytes, first : bytes, second : bytes) : u32 -> (
+    let _ := fields (kind, first, second);
     write 10
   )
+
+let argument_fields :=
+  | (items : arguments) : u32 -> match items with
+    | no_arguments          -> 0
+    | argument (text, rest) -> (
+      let _ := write 9;
+      let _ := host_text (text, 0);
+      argument_fields rest
+    )
+
+// A generate row continues with the tool, its version and each argument.
+let invocation_fields :=
+  | (item : target) : u32 -> match item with
+    | library (_, _, _) -> 0
+    | binary (_, _, _)  -> 0
+    | suite (_, _, _)   -> 0
+    | generated (_, _, pin, items) -> (
+      let tool (program, version) := pin;
+      let _ := write 9;
+      let _ := host_text (program, 0);
+      let _ := write 9;
+      let _ := host_text (version, 0);
+      argument_fields items
+    )
 
 let dependency_rows :=
   | (owner : bytes, label : bytes, items : targets) : u32 -> match items with
@@ -195,7 +288,9 @@ let target_rows :=
     | no_targets        -> 0
     | more (item, rest) -> (
       let (tag, name, path, deps) := target_parts item;
-      let _ := row (tag, name, path);
+      let _ := fields (tag, name, path);
+      let _ := invocation_fields item;
+      let _ := write 10;
       let _ := dependency_rows (name, label, deps);
       target_rows (label, rest)
     )

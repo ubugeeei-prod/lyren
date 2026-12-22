@@ -51,6 +51,23 @@ them with the dedicated reader's rows for the equivalent manifest and
 plans `//demo:app` from them. It is member 32 of the
 [native replay](../../../tests/compiler/suites.lr).
 
+## Pinned tools
+
+A generated target publishes one row with its name, output, tool, exact
+version and each argument, separated by tabs. The
+[tool example](../../../tests/compiler/build/modules/tool.lr) publishes
+
+```text
+generate	parser	parser.lr	gen	1.2	--grammar	lang.g
+```
+
+Evaluation only builds this description. The front end has already shown
+that the root reaches no stream I/O, and plain C0 binds no host import,
+so no process can start. A version follows the workspace tool pin rule,
+and an argument may be empty or contain spaces but no tab, line break,
+quote or backslash. A rejected value stops publication with C5. The
+planner does not read generate rows yet.
+
 ## Host and target
 
 Each architecture field is `x86_64` or `arm64`. Any other request stops
@@ -122,3 +139,5 @@ is rejected for every request.
   share C0's global namespace with the library and the host.
 - Exports, cross-package dependencies and workspace roots are not
   published yet. The driver does not run this evaluation.
+- A generated target declares no inputs, and the planner rejects its row
+  as an unknown record until the build graph has generator nodes.
