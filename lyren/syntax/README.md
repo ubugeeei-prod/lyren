@@ -93,7 +93,9 @@ Deseret ranges with the kana and Han marks that XID_Start admits, so `α`,
 at the next unescaped quote on its line outside its holes. A byte
 outside valid UTF-8 in a string, raw or multiline, or in a hole ends an
 error token right after it, since a `str` holds only valid UTF-8, and
-lexing resumes there.
+lexing resumes there. A backslash never takes a byte above 127, so the
+scalar after it is checked whole: `"\é"` stays a string, whose escape
+text.lr rejects, and `"\<ff>"` ends an error token.
 Whitespace and `//` line comments separate tokens. A byte order mark
 that starts the source is trivia too. Anywhere else U+FEFF is one error
 token.

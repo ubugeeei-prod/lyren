@@ -177,7 +177,7 @@ line, `sources: 29 cases, 9 layouts, 11 files at a fixed point`.
 ## Tokens
 
 [tokens.lr](tokens.lr) lists the token table, each kind with its byte
-span, for 78 sources written from the
+span, for 81 sources written from the
 [source profile](../../../lyren/.x/spec/03-syntax.md). Malformed UTF-8
 gives one error token per byte: a lone `ff` between two names, as in
 `syntax_invalid` of [syntax.jsonl](../../../lyren/.x/tests/syntax.jsonl),
@@ -249,7 +249,11 @@ after it, so no string token holds a byte that no `str` may hold, and
 what follows lexes again, as after a line break. `e2 82` cut short by
 the closing quote leaves `82` an error token of its own. U+00E9 and
 U+10FFFF written out stay in their string. The main lexer, which took
-any byte above 127 into a string, fails `text_malformed`.
+any byte above 127 into a string, fails `text_malformed`. Three more put
+a backslash before such a byte: an escaped U+00E9 stays a string, whose
+escape a later stage rejects, while an escaped `ff`, in text and in a
+multiline string, ends an error token. A lexer whose escape took one
+byte failed `escape_scalar`.
 
 One literal with 8,000 holes in a row stays one token, so the lexer
 leaves each hole before the next, and so does one multiline string of
@@ -272,9 +276,14 @@ ZX81 generator draws them, so every run lexes the same sources. The
 oracle is the shape of the table, not a second lexer: each token starts
 where the last one ended or after spaces, tabs, line breaks, line comments
 or a leading byte order mark, every token but the end spans at least one
-byte, and the end token closes the table at the source length. None may
-reach a limit. A lexer that took `$` for trivia fails it, and so would
-one that looped on an empty token or overran the source. The loop writes
+byte, and the end token closes the table at the source length. Every
+string token must be well-formed UTF-8, checked by the table of
+well-formed sequences in the Unicode standard rather than the lexer's
+arithmetic; since the draw picks single bytes, most multibyte sequences
+arrive cut. None may reach a limit. A lexer that took `$` for trivia
+fails it, and so would one that looped on an empty token or overran the
+source. The well-formedness check found that an escape took the byte
+after a backslash unchecked, so `"\<ff>"` stayed a string. The loop writes
 its messages only when a check fails, because every string literal
 allocates when it is evaluated and 775 rounds of three messages used up
 the native arena.
@@ -284,7 +293,7 @@ observation and [checks.lr](checks.lr) alone. The runner checks its
 summary line:
 
 ```text
-tokens: 78 cases, 8000 holes and 15000 lines in one literal, 10000 unclosed, 1 edit, 2000 random
+tokens: 81 cases, 8000 holes and 15000 lines in one literal, 10000 unclosed, 1 edit, 2000 random
 ```
 
 [contents.lr](contents.lr) reads the contents of 28 literals and 6 byte
