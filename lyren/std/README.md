@@ -15,6 +15,7 @@ check task.
 | div, mod, quot, rem | Divide a word of an `int w` or `uint w` format by checked evidence with floor or truncation. Never fail. See [integer division](#integer-division). |
 | read_container, admit, fault_name | Locate the checked interface of a Container 1.0 artifact for a target, or report a miss or the named framing fault. Admit it only with a matching digest. See [development containers](#development-containers). |
 | target_descriptor | Spell the canonical target descriptor whose digest is a container's target identity, or none for noncanonical fields. |
+| from_utf8, text_slice | Borrow a whole region as UTF-8 text or report the first invalid sequence. Slice text by a half-open byte range at scalar boundaries. See [borrowed text](#borrowed-text). |
 
 The UTF-8 scanner accepts embedded NUL. It stops at the leading byte of a
 truncated or invalid sequence. It rejects overlong encodings, surrogates,
@@ -113,6 +114,22 @@ and names with a space, comma, LF or non-ASCII byte. The 1 GiB limit is
 beyond C0's arena and has no case. The
 [container replay](../.x/tests/containers/README.md) runs every row of
 containers.jsonl with real digests.
+
+## Borrowed text
+
+[text.lr](text.lr) implements text.from_utf8 and text.slice of
+[43-operations.md](../.x/spec/43-operations.md#storage-text-and-services)
+over a region, after utf8.lr. `from_utf8 region` returns `text_ok` with a
+`text_view` of the whole region, or `utf8_error` with the offset where
+`utf8_valid_prefix` stops, the first invalid sequence's leading byte.
+`text_slice from to text` returns `text_sliced` with the byte range
+[from, to) of the same region, or `boundary_error` with the first
+offending index: `to` past the end, `from` after `to`, then either end
+inside a scalar. Since the view holds checked text, a boundary is an end
+of the text or a byte other than a continuation byte, and slicing never
+rescans or copies. Cutting the two bytes `c3 a9` at byte one reports 1,
+the operations_utf row, which the [std suite](spec.lr) checks with ten
+adjacent cases.
 
 ## Fixed storage
 

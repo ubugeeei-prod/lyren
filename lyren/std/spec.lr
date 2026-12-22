@@ -242,6 +242,18 @@ let names_refused :=
       | canonical _   -> 0
   )
 
+// 100 times the start plus the length of the slice [from, to) of text,
+// 1000 plus a boundary error's index, or 2000 plus a UTF-8 error's.
+let slice_code :=
+  | (from to : u32) (region : bytes) : u32 -> match from_utf8 region with
+    | utf8_error at -> 2000 + at
+    | text_ok text  -> match text_slice from to text with
+      | boundary_error at -> 1000 + at
+      | text_sliced view  -> (
+        let text_view (_, start, stop) := view;
+        (start * 100) + (stop - start)
+      )
+
 let changed :=
   | (region : bytes) (at value : u32) : bytes -> (
     let _ := put (region, at, value);
@@ -372,4 +384,17 @@ env.test (
     | expect (names_refused (bytes "x86_64") (bytes "sys,v") (bytes "little")) to_be 2
     | expect (names_refused (bytes "x86_64") (bytes "abi") (bytes "lit\ntle")) to_be 2
     | expect (names_refused (bytes "x86_64") (bytes "abi") (bytes "\xc3\xa9")) to_be 2
+
+  | it "slices borrowed UTF-8 text only at scalar boundaries"
+    | expect (slice_code 0 1 (bytes "\xc3\xa9")) to_be 1001
+    | expect (slice_code 1 2 (bytes "\xc3\xa9")) to_be 1001
+    | expect (slice_code 0 2 (bytes "\xc3\xa9")) to_be 2
+    | expect (slice_code 2 2 (bytes "\xc3\xa9")) to_be 200
+    | expect (slice_code 0 3 (bytes "\xc3\xa9")) to_be 1003
+    | expect (slice_code 1 3 (bytes "a\xc3\xa9b")) to_be 102
+    | expect (slice_code 3 1 (bytes "a\xc3\xa9b")) to_be 1003
+    | expect (slice_code 0 2 (bytes "\xe3\x81\x82")) to_be 1002
+    | expect (slice_code 0 0 (bytes "")) to_be 0
+    | expect (slice_code 0 1 (bytes "a\xc3")) to_be 2001
+    | expect (slice_code 0 1 (bytes "\xc3\xa9\xff")) to_be 2002
 )
