@@ -399,29 +399,41 @@ let elaborate_declaration :=
       | _ -> (kind_value, check_value b e value)
   )
 
-// A default call constructs through the unit entry of the nominal type its
-// declaration fixed. That type's declaration is the origin of the derived
-// dictionary, also through an alias. A type without a unit entry has no
+// The unit operation of a nominal type: its unit entry, or for a record
+// the empty input when every field has an initializer. Return whether it
+// exists and the effects of running it.
+let unit_operation :=
+  | (b e : bytes) (target : u32) : (bool, u32) -> (
+    let entry := constructor_for e (constructors_of e target) (prim type_unit);
+    let repr := resolve e (type_second e target);
+    let record := (type_kind e repr) == type_record;
+    match true with
+      | _ when opposite ((type_kind e target) == type_nominal) -> (false, 0)
+      | _ when 0 < entry -> (true, type_effects e (type_first e entry))
+      | _ when record -> record_unit b e (type_first e repr) 0
+      | _ -> (false, 0)
+  )
+
+// A default call constructs through the unit operation of the nominal type
+// its declaration fixed. That type's declaration is the origin of the
+// derived dictionary, also through an alias. A type without one has no
 // default, and a scalar has no implicit zero. An unknown type is ambiguous
 // in a value. Elsewhere generalizing the declaration could fix it, which
-// this checker lacks. An entry with effects would need them at the call.
+// this checker lacks. An operation with effects would need them at the
+// call.
 let resolve_default :=
   | (b e : bytes) (kind row : u32) : u32 -> (
     let at := node_start b (load_word e row);
     let target := resolve e (load_word e (row + 4));
-    let nominal := (type_kind e target) == type_nominal;
-    let entry := match nominal with
-      | true  -> constructor_for e (constructors_of e target) (prim type_unit)
-      | false -> 0;
+    let (found, word) := unit_operation b e target;
     match true with
       | _ when elaborate_failed e -> 0
       | _ when 0 < (load_word e (row + 8)) -> 0
       | _ when (type_kind e target) == type_meta -> match kind == kind_value with
         | true  -> reject_rule e rule_type at
         | false -> unsupported e missing_generic at
-      | _ when entry == 0 -> reject_rule e rule_type at
-      | _ when 0 < (type_effects e (type_first e entry)) ->
-        unsupported e missing_effect_set at
+      | _ when opposite found -> reject_rule e rule_type at
+      | _ when 0 < word -> unsupported e missing_effect_set at
       | _ -> store_word e (row + 8) ((type_first e target) + 1)
   )
 

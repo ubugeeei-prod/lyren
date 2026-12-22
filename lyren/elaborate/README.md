@@ -39,7 +39,7 @@ files.
 Append [main.lr](main.lr) for the filter. Drop indentation and
 whole-line comments with [bind_input.lr](../build/native/bind_input.lr)
 before compiling, as the workspace builder does. Trimmed, the filter
-takes 77,222 of C0's 81,919 input bytes and the parse filter 39,871.
+takes 77,799 of C0's 81,919 input bytes and the parse filter 39,871.
 Each filter reads a request byte first. Request `I` of the parse filter
 writes the image of its source, and request `C` of the checker prints
 `accepted` or the verdict and its source offset. Request `E` writes, for
@@ -159,8 +159,10 @@ parenthesized expression, a sequence `(a; b)`, a clause value such as
   effects join the call, and a given field suppresses it.
 - **Generic default.** `default ()` takes unit and constructs the type
   its context fixes. The target must be a nominal type with a unit
-  entry, whose declaration is the origin of the derived dictionary, also
-  through an alias, and the call runs that entry. Checked against a
+  operation: a unit entry, or for a record the empty input when every
+  field has an initializer. Its declaration is the origin of the derived
+  dictionary, also through an alias, and the call runs that operation,
+  with all initializers' effects for a record. Checked against a
   known nominal type, as an argument is, the call resolves at once and
   the entry's effects join the computation that makes it, so a guard
   that calls `default ()` for a type whose unit entry is random is
