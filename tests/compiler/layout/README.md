@@ -7,16 +7,17 @@ runs it twice. Each run must exit 0 with empty stderr.
 
 With [layout.jsonl](../../../lyren/.x/tests/layout.jsonl) on stdin, the
 probes print each row's id followed by checked or pending. A checked row
-spells what the engine observes in the words of its row: a size as `one
-byte` or `size 16 alignment 8`, where none lives as `explicit tag`, `sole
-none` or `zero means none`, and a decoded byte as `some (some 253)` or
-`reject before typed construction`, a declared witness as `accept codec`
-or `reject codec`, and dropping none as `no payload reads or drops`. The
-spelling must equal the row's `expect` exactly, otherwise the probe
-prints the observation and traps. Then the probes print the same
-observations for adjacent types, pairs and drops, the verdicts of
-adjacent witnesses with their reasons and the number of checked rows.
-The listing must match [rows.txt](rows.txt).
+spells what the engine observes in the words of its row. A size reads
+`one byte` or `size 16 alignment 8`, and where none lives reads
+`explicit tag`, `sole none` or `zero means none`. A decoded byte reads
+`some (some 253)` or `reject before typed construction`. A declared
+witness reads `accept codec` or `reject codec`, dropping none `no payload
+reads or drops`, and exposing a representation to C without a binding
+`accept` or `reject`. The spelling must equal the row's `expect` exactly,
+otherwise the probe prints the observation and traps. Then the probes
+print the same observations for adjacent types, pairs, drops, reads and
+C boundaries, the verdicts of adjacent witnesses with their reasons and
+the number of checked rows. The listing must match [rows.txt](rows.txt).
 
 | Row | Probe |
 | --- | --- |
@@ -34,6 +35,7 @@ The listing must match [rows.txt](rows.txt).
 | `layout_padding` | Witness for code 0 in byte 1 of `option (uint 64)`, between tag and payload |
 | `layout_nan` | Witness for the quiet NaN 0x7fc00000 in `float 32` |
 | `layout_inactive` | Read and drop none of `option (pair (fin 254, box (uint 64)))` with only byte 0 initialized |
+| `layout_abi` | Whether `option (fin 254)` may cross a C boundary without a binding |
 
 Rows use sysv64 unless they name a target. The adjacent types show the
 other side of each rule. A reference on wasm32 and a raw pointer need a
@@ -48,7 +50,11 @@ of `option (uint 64)` takes the tag and the payload and never the seven
 padding bytes, so it succeeds with them uninitialized and reports an
 uninitialized payload. `option boolean` reads byte 1 as some true and
 byte 2 as none, and rejects byte 3. A quiet NaN after the tag of
-`option (float 32)` reads as some value.
+`option (float 32)` reads as some value. At the C boundary, `uint 8` and
+a pair of integers cross directly. `option (fin 254)` has the size of
+`uint 8` but still needs a foreign codec, as do a boolean and a pair
+holding an option. A box and an atomic cell need a declared protocol,
+and wasm32 has no C profile here.
 
 The adjacent witnesses accept a spare code of `fin 254`, the code left
 after `option (fin 254)`, a spare tag code, zero of a sysv64 reference
@@ -68,6 +74,6 @@ runs alone.
 
 ## Pending rows
 
-- Interface identity and the C boundary: `layout_sealed` and `layout_abi`
+- Interface identity for artifacts: `layout_sealed`
 - Proof-directed optimization: `layout_bounds`, `layout_stale`,
   `layout_reload`, `layout_vector`, `layout_effect` and `layout_budget`
