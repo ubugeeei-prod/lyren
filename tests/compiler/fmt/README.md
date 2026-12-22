@@ -44,7 +44,7 @@ result without the layout pass:
 The checker keeps the parse arena, its input and both trees in one
 983,040-byte arena, so sources over 24 KiB only take the second pass.
 The runner prints the tally. When this was written it read
-`fmt: sources at a fixed point, 308 laid out, 26 kept, 0 over 24 KiB`.
+`fmt: sources at a fixed point, 350 laid out, 26 kept, 0 over 24 KiB`.
 The kept sources declare with `=`, as S0 and older drafts do, which the
 next dialect does not parse. S0 revision 7 sources, such as the syntax
 library itself, parse as the next dialect and lay out like it.
@@ -52,15 +52,17 @@ library itself, parse as the next dialect and lay out like it.
 ## Respaced variants
 
 [variants.lr](variants.lr) formats each of these sources once more after
-[respace.lr](respace.lr) rewrites its spaces outside literals and
-comments. The sources take five rewrites in turn:
+[respace.lr](respace.lr) rewrites the spaces between its tokens, as the
+next-dialect lexer reads them, outside comments. Literals of every form,
+multiline strings and strings with holes included, keep their bytes. The
+sources take five rewrites in turn:
 
-| Rewrite | Each space becomes | The layout must also |
+| Rewrite | Each space between tokens becomes | The layout must also |
 | --- | --- | --- |
 | `n` | A line break | |
 | `r` | CRLF | |
 | `t` | A tab | Equal the source's |
-| `b` | A line break, if it is a single space between two tokens, neither of them a comment | Equal the source's |
+| `b` | A line break, if the space is the whole gap between two tokens | Equal the source's |
 | `c` | A line comment on a line of its own | |
 
 The comments land between tokens inside groups, headers and clauses,
@@ -76,8 +78,8 @@ layout rules a line break between two tokens never changes a layout, so
 a `t` or `b` variant must also get the verdict of its source and, once
 laid out, exactly the source's layout.
 
-When this was written the tally read `fmt: variants at a fixed point, 307
-laid out, 26 kept, 0 too large to check, 1 refused at a limit`. Each of
+When this was written the tally read `fmt: variants at a fixed point, 348
+laid out, 26 kept, 0 too large to check, 2 refused at a limit`. Each of
 these faults passes every other check here and fails on a variant:
 
 - A layout that keeps a token on the line of the comment before it fails
@@ -89,11 +91,11 @@ these faults passes every other check here and fails on a variant:
 ## Run on Apple silicon
 
 Build a [package](../../../lyren/build/native_darwin.md#workspace-integration),
-then build check.lr and respace.lr after the seven `lyren/syntax`
-sources and `tests/compiler/syntax/rewrite.lr` like any C0 unit. The
-runner's `main` assembles both with the Linux filter, so replace it with
-one that takes their paths as the third and fourth arguments. On Apple
-silicon both scans over 334 sources took 38 s, mostly in process
-start-up. A source starts `lr` twice in the first scan and the checker
-once, and in the second a `t` or `b` variant starts both one more time.
-Each `lr` starts its filter.
+then build check.lr after the seven `lyren/syntax` sources and
+`tests/compiler/syntax/rewrite.lr`, and respace.lr after the seven
+sources alone, like any C0 unit. The runner's `main` assembles both with
+the Linux filter, so replace it with one that takes their paths as the
+third and fourth arguments. On Apple silicon both scans over 376 sources
+took 45 s, mostly in process start-up. A source starts `lr` twice in the
+first scan and the checker once, and in the second a `t` or `b` variant
+starts both one more time. Each `lr` starts its filter.
