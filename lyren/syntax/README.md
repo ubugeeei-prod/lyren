@@ -41,12 +41,14 @@ match x with
 
 A source that starts with `let` is a unit of declarations. Any other
 source is one standalone expression. Line breaks and indentation never
-select a parse.
+select a parse. Only one choice depends on spacing at all: a bracket
+indexes the operand it touches (rule 14).
 
 ```text
 unit        = declaration+
 declaration = "let" [scope] (name [":" expression] ":=" expression | selection)
 scope       = "{" name {"." name} "}"
+selection   = name ("." (name | number | group))+
 expression  = clauses | arrow
 clauses     = clause+
 clause      = "|" atom* [":" slot] ["when" slot] "->" body
@@ -59,11 +61,12 @@ operand     = "match" slot "with" clauses | scope | ("-" | "!") operand
             | binder+
 scope       = "with" handler "(" [elements] ")"
 handler     = (name | group) ("." (name | number | group))*
-binder      = selection ["@" quantity]        -- @ only after a plain name
-selection   = atom ("." (name | number | group))*
+binder      = postfix ["@" quantity]          -- @ only after a plain name
+postfix     = atom ("." (name | number | group) | index)*
+index       = "[" [elements] "]"              -- no space or comment before [
 atom        = name | number | string | group
 quantity    = "0" | "1" | name | "(" quantity ")"
-group       = "(" [elements] ")" | "{" [elements] "}"
+group       = "(" [elements] ")" | "[" [elements] "]" | "{" [elements] "}"
 elements    = element ("," element)* [","] | element (";" element)* [";"]
 element     = binding | sum | expression [":" expression] [":=" expression]
 binding     = "let" atom+ [":" expression] ":=" value      -- then ";"
@@ -189,6 +192,17 @@ any other scalar outside these sets is one error token.
     binding of rule 8. So `let _ := with f (a);` scopes `f` around `a`,
     while `let _ := with (f (a));` passes the rest to `f (a)`. The handler
     is read once, so neither reading scans ahead.
+14. Brackets hold a list of elements, as in `[7, 5, 12]` from the
+    [type chapter](../.x/spec/09-types.md), and print as `(brackets ...)`,
+    a kind of their own, so no consumer reads `[7]` as `(7)`. A bracket
+    right after an operand, with no space or comment between, indexes it
+    like a selection, tighter than application: `ref xs[0]` applies `ref`
+    to `(index xs (brackets 0))`, and `m[i][j]` and `a.b[i].c` chain from
+    left to right. After a space a bracket is the next argument, as in
+    `visit [7] f` or `utf8.decode [195]`. The examples of the language
+    chapters and the rule corpus spell both readings this way, and the
+    layout keeps an index against its operand and a space before a
+    bracket argument. A declaration name and a handler take no index.
 
 Infix operators bind, from the loosest: the path former `=`, `|>`, `||`,
 `&&`, the comparisons, `|`, `^`, `&`, `+` and `-`, then `*`, `/` and
@@ -213,6 +227,7 @@ before it.
 | `\| x -> (x \| ) \| y -> 0` | `(missing operand)` stays inside the group |
 | `\| x -> \| y -> 1` | the first clause keeps `(missing body)` |
 | `(a` | the group keeps `(missing close)` |
+| `xs[i` | the index keeps its brackets with `(missing close)` |
 | `(x @ : a)` | the usage keeps `(missing quantity)` |
 | `(x := 1)` | the field keeps `(missing comma)` |
 | `(a; x := 2)` | the update keeps `(missing semicolon)` |
@@ -244,7 +259,7 @@ spelling. Every other node is a parenthesized list.
 | --- | --- |
 | Infix and function type | `(\| x y)`, `(-> a b)` |
 | Application | `(app f x y)` |
-| Group, braces | `(group e)`, `(braces e)`, `(group)` for `()` |
+| Group, braces, brackets | `(group e)`, `(braces e)`, `(brackets e)`, `(group)` for `()` |
 | Product, sequence | `(tuple a b)`, `(seq a b)`, with `,` or `;` if trailing |
 | Typed element, result, signature | `(: x t)` |
 | Clause list, clause, guard | `(clauses ...)`, `(clause (x y) (when g) body)` |
@@ -253,7 +268,7 @@ spelling. Every other node is a parenthesized list.
 | Usage | `(@ x 1)` |
 | Path | `(= x y)` |
 | Field, update, rename | `(field x 1)`, `(update x 2)`, `(rename local answer)` |
-| Selection, prefix | `(. ieee equal)`, `(- 0.0)` |
+| Selection, index, prefix | `(. ieee equal)`, `(index xs (brackets i))`, `(- 0.0)` |
 | Declaration, unit | `(let f value)`, `(unit ...)` |
 | Local binding | `(let (x) value)`, its patterns in a list, or `(with (x) value)` |
 | Sum | `(sum (none) (some a))`, each constructor's atoms in a list |
@@ -285,7 +300,8 @@ uncertain region is never rewritten.
   opened it. Each constructor of a sum starts its own line, with the bars
   aligned. Any other group stays on its line.
 - One space separates tokens on a line, except after an opening delimiter
-  and before a closing one, a comma or a semicolon.
+  and before a closing one, a comma or a semicolon. An index keeps its
+  bracket against the operand.
 - One blank line separates top-level declarations. A comment that starts
   a line keeps doing so, a leading comment block stays with the
   declaration below it, and a token after a comment starts a new line.
@@ -304,7 +320,8 @@ For example, `(match a with | x -> f x; g y)` becomes
 ```
 
 The layout is a fixed point. Line breaks between tokens never change it,
-apart from a blank line after a comment.
+apart from a blank line after a comment and a break before the bracket
+of an index, which makes the brackets an argument.
 
 ## Limits and cost
 
@@ -324,8 +341,9 @@ next source. The filter prints `L<reason>@<offset>` and traps.
 | 8 | 200,000 bytes of filter output, a tree or a layout |
 
 The nesting limit bounds the native call depth of the descent: 15
-nested parentheses, 10 nested callbacks, 15 nested matches or 15 nested
-scopes. A handler that starts with a binding, as in
+nested parentheses or brackets, 10 nested callbacks, 15 nested matches
+or 15 nested scopes. An index adds one tree level, so `x[0][0]...` stops
+at 61 indices. A handler that starts with a binding, as in
 `(let x := with (let x := with (x); x); x)`, nests one level per handler,
 so the height stops the 21st and the nesting limit stops deeper input
 while it descends. The height limit bounds every consumer that walks the
@@ -355,9 +373,11 @@ wrap long lines.
 from these trees. The
 [next-dialect checker](../elaborate/) checks complete trees of
 declarations.
-The checker, the evaluator and the generator do not read a scope yet, and
-the tree image's kind table stops before it. The editor reports a scope's
-missing body with the message for a clause body. The `cleanup` row of
+The checker, the evaluator and the generator do not read a scope,
+brackets or an index yet, and the tree image's kind table stops before
+them. The editor reports a scope's missing body with the message for a
+clause body and an open bracket as an open parenthesis. Byte ranges such
+as `s[i..j]` need a `..` token. The `cleanup` row of
 [usage.jsonl](../../tests/elaboration/usage.jsonl), written before the
 handler rules, spells `let _ := with defer (finish x);`, which rule 13
 reads as a scope around `finish x`. Its callback reading needs
