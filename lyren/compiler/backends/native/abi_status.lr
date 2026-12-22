@@ -1,0 +1,53 @@
+// The status protocol of C profile 1 in lyren/.x/spec/35-abi.md, after
+// abi.lr. A fallible function returns a signed i32 status, zero for
+// success, and takes a final output pointer when a payload exists. Only a
+// successful call initializes the slot. On failure its bytes stay
+// untouched, so nothing may be read from them.
+
+// What a fallible Lyren function produced: the payload's values, two words
+// per member, or the bits of a nonzero status.
+let c_outcome := (
+  | c_succeeded bytes
+  | c_failed u32
+)
+
+// What a foreign call gives the caller: the payload read from the slot, the
+// status alone, or a slot that does not decode after a success.
+let c_taken := (
+  | c_taken_value bytes
+  | c_taken_failure u32
+  | c_taken_unreadable (c_misread, u32)
+)
+
+// What returning to a foreign caller gives: the status after the slot is
+// written on success or left alone on failure, or a refusal that writes
+// nothing. A failure must carry a nonzero status, otherwise the caller
+// would read a slot that holds no payload.
+let c_handed := (
+  | c_handed_status u32
+  | c_handed_zero_failure
+  | c_handed_unwritable (c_unencodable, u32)
+)
+
+// Lift the result of a foreign call that returned status, given laid, the
+// payload's layout. Only status zero reads the slot.
+let c_take_status :=
+  | (t : c_target, payload : c_members, laid : c_layout, status : u32, slot : bytes)
+    : c_taken -> match status with
+    | 0 -> match c_read_image (t, payload, laid, slot) with
+      | c_values values               -> c_taken_value values
+      | c_unreadable (misread, which) -> c_taken_unreadable (misread, which)
+    | _ -> c_taken_failure status
+
+// Return an outcome to a foreign caller through its slot, given laid, the
+// payload's layout. A success writes the payload's members and returns 0.
+// A failure writes nothing and returns its status.
+let c_give_status :=
+  | (t : c_target, payload : c_members, laid : c_layout, outcome : c_outcome,
+     slot : bytes) : c_handed -> match outcome with
+    | c_succeeded values -> match c_write_image (t, payload, laid, values, slot) with
+      | c_written_image     -> c_handed_status 0
+      | c_unwritable reason -> c_handed_unwritable reason
+    | c_failed status    -> match status with
+      | 0 -> c_handed_zero_failure
+      | _ -> c_handed_status status
