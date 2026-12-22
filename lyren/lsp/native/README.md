@@ -72,7 +72,8 @@ tests/compiler/lsp/main.lr
 For `lsp_next_tests`, append `client.lr`, `documents.lr`, the session
 helpers in [next_client.lr](../../../tests/compiler/lsp/next_client.lr),
 the checker cases in [next_checks.lr](../../../tests/compiler/lsp/next_checks.lr),
-the hover cases in [next_hover.lr](../../../tests/compiler/lsp/next_hover.lr)
+the hover cases in [next_hover.lr](../../../tests/compiler/lsp/next_hover.lr),
+the quick fixes in [next_fixes.lr](../../../tests/compiler/lsp/next_fixes.lr)
 and [next.lr](../../../tests/compiler/lsp/next.lr) from the same directory
 to another copy of the prefix. It opens next-dialect sessions over the same
 pipes: the recovery rows of the bars scenarios, a deleted and restored

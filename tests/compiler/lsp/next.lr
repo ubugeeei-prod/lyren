@@ -341,17 +341,6 @@ let next_symbol :=
     cat (append (head, literal kind), ranges, append (selection, literal "}"))
   )
 
-let line_span :=
-  | (line : u32, start : u32, end : u32) ->
-    span (point (line, start), point (line, end))
-
-let outline_result :=
-  | (id : bytes, items : u32) -> (
-    let rpc := literal "{\"jsonrpc\":\"2.0\",\"id\":";
-    let head := cat (rpc, literal id, literal ",\"result\":");
-    cat (head, items, literal "}")
-  )
-
 let expect_outline :=
   | (c : client, method : bytes, id : bytes, items : u32) ->
     exact (next_outline (c, method, id), outline_result (id, items))
@@ -486,92 +475,6 @@ let selection_queries :=
     let _ := receive c;
     let failed := selection_request (c, "7", point (0, 1));
     let _ := exact (failed, outline_result ("7", literal "null"));
-    finish (c, 0)
-  )
-
-let fix_request :=
-  | (c : client, id : bytes, range : u32) -> (
-    let head := cat (literal "{\"jsonrpc\":\"2.0\",\"id\":", literal id, literal ",");
-    let method := literal "\"method\":\"textDocument/codeAction\",";
-    let target := literal "\"params\":{\"textDocument\":{\"uri\":\"x\"},\"range\":";
-    let context := literal ",\"context\":{\"diagnostics\":[]}}}";
-    let _ := submit (c, cat (head, method, cat (target, range, context)));
-    receive c
-  )
-
-// A quick fix of document x that writes text over a range.
-let next_change :=
-  | (title : bytes, range : u32, text : bytes) -> (
-    let named := cat (literal "{\"title\":\"", literal title, literal "\",");
-    let kind := literal "\"kind\":\"quickfix\",\"isPreferred\":true,";
-    let edit := literal "\"edit\":{\"changes\":{\"x\":[{\"range\":";
-    let text_field := cat (literal ",\"newText\":\"", literal text, literal "\"}]}}}");
-    cat (cat (named, kind, edit), range, text_field)
-  )
-
-let next_fix :=
-  | (title : bytes, line : u32, at : u32, text : bytes) -> (
-    let named := next_bytes (append (literal "Insert ", literal title));
-    next_change (named, line_span (line, at, at), text)
-  )
-
-// An invisible character that the lexer rejects gets a fix over its
-// token: a space for the no-break and the ideographic space, nothing for a
-// format control such as the override of syntax_bidi or a zero-width
-// space. A visible character such as $ keeps its error without a fix.
-// The override ends the name a, so the missing := after it keeps its own
-// fix at the same position.
-let invisible_fixes :=
-  | (path : bytes) -> (
-    let c := next_client path;
-    let text := "let a\\u202eb := 1\\u00a0\\u200b\\nlet c := $\\u3000";
-    let _ := open_document (c, "x", "1", literal text);
-    let _ := receive c;
-    let binding := next_fix (":=", 0, 5, " :=");
-    let deleted := next_change ("Delete U+202E", line_span (0, 5, 6), "");
-    let override := cat (binding, literal ",", deleted);
-    let space := "Replace U+00A0 with a space";
-    let wide := "Replace U+3000 with a space";
-    let narrow := next_change (space, line_span (0, 12, 13), " ");
-    let zero := next_change ("Delete U+200B", line_span (0, 13, 14), "");
-    let ideographic := next_change (wide, line_span (1, 10, 11), " ");
-    let first := cat (override, literal ",", cat (narrow, literal ",", zero));
-    let all := cat (literal "[", cat (first, literal ",", ideographic), literal "]");
-    let whole := span (point (0, 0), point (1, 11));
-    let _ := exact (fix_request (c, "1", whole), outline_result ("1", all));
-    finish (c, 0)
-  )
-
-// Quick fixes insert each token the tree records as missing inside the
-// range when one spelling fits: the closer of a group, an arrow, :=, a
-// comma or a semicolon. A missing body needs its author. Applying a fix
-// removes its error in the next version.
-let quick_fixes :=
-  | (path : bytes) -> (
-    let c := next_client path;
-    let text := literal "let f := (a\\nlet g := | x -> x | y\\nlet h := {b := 1";
-    let _ := open_document (c, "x", "1", text);
-    let _ := receive c;
-    let close := next_fix (")", 0, 11, ")");
-    let arrow := next_fix ("->", 1, 21, " ->");
-    let brace := next_fix ("}", 2, 16, "}");
-    let all := cat (close, literal ",", cat (arrow, literal ",", brace));
-    let whole := span (point (0, 0), point (2, 16));
-    let every := cat (literal "[", all, literal "]");
-    let _ := exact (fix_request (c, "1", whole), outline_result ("1", every));
-    let second := span (point (1, 0), point (1, 21));
-    let one := cat (literal "[", arrow, literal "]");
-    let _ := exact (fix_request (c, "2", second), outline_result ("2", one));
-    let before := span (point (0, 0), point (0, 10));
-    let _ := exact (fix_request (c, "3", before), outline_result ("3", literal "[]"));
-    let reversed := span (point (1, 0), point (0, 0));
-    let _ := contains (fix_request (c, "4", reversed), "\"code\":-32602");
-    let past := span (point (0, 0), point (7, 0));
-    let _ := contains (fix_request (c, "5", past), "\"code\":-32602");
-
-    let _ := change (c, "x", 2, patch (point (0, 11), point (0, 11), ")"));
-    let fixed := receive c;
-    let _ := next_errors (fixed, next_clause_end (1, 21), 3);
     finish (c, 0)
   )
 
