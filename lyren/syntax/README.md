@@ -142,7 +142,9 @@ any other scalar outside these sets is one error token.
 7. A [usage](../.x/spec/04-typed-clauses.md#usage-annotations) follows
    its own name, as in `(x @ 1 y : a)`, and binds tighter than
    application. Only `0` and `1` are quantity literals, and parentheses
-   around a quantity add no arithmetic.
+   around a quantity add no arithmetic. A number takes no arguments, so
+   the superseded prefix spelling `(0 x : a)` keeps `0` as an error with
+   `x` after it, while `u8 3` still applies `u8`.
 8. A `let` at the start of a group element is a local binding, and a
    semicolon ends it, as in `(let x := 1; x + 1)`. Elsewhere a `let`
    starts the next declaration. Unless it starts a scope (rule 13), a

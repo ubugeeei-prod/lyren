@@ -227,13 +227,16 @@ and `let xs[0] := 1` misses its `:=`, since a declaration name takes no
 index. Three more read rule 15: `(request ()?; finish x)` from
 [usage.jsonl](../../elaboration/usage.jsonl) tries `request ()`,
 `-f x?? + g y? * 2` puts each `?` inside the prefix and the operators,
-and a lone `?` is an error.
+and a lone `?` is an error. `u8 3` still applies `u8`, while the
+superseded `(0 x : nat)` of `binder_prefix` in
+[binders.jsonl](../../elaboration/binders.jsonl) keeps `(error 0 x)`,
+since a number takes no arguments.
 
 Four layouts follow: `visit [7,8] f` keeps the space before its
 argument, `ref xs[ 0 ]` keeps the index against `xs`, a sequence of a
 literal binding and an index breaks like any sequence, and
 `request () ?` loses the space before its `?`. The runner checks the
-summary line, `brackets: 21 cases, 4 layouts at a fixed point`.
+summary line, `brackets: 23 cases, 4 layouts at a fixed point`.
 
 ## Limits
 
