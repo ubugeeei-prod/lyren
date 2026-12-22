@@ -1,0 +1,150 @@
+// Request V publishes the verdict of the checker in lyren/elaborate on a
+// tree that parsed. A count byte follows the request byte, then that many
+// bytes of the checker's line, such as rejected type@39, then the image.
+// A recovered tree keeps its syntax items alone, since the checker never
+// rejects one. On a complete tree the verdict adds at most one item:
+//
+//   N30  a rule rejects the unit, an error
+//   N31  the checker does not support the unit yet, a hint
+//   N32  a limit of the checker stopped it, a warning
+//   N33  no well-formed verdict, as when the checker trapped, a warning
+//
+// The item covers the outermost node that starts at the verdict's offset,
+// or no bytes there when none does. Accepted adds nothing.
+let code_severity :=
+  | (code : u32) : u32 -> match code with
+    | 31 -> 4
+    | 32 -> 2
+    | 33 -> 2
+    | _  -> 1
+
+let same_from :=
+  | (text word : bytes) (i j : u32) : bool -> match j == (size word) with
+    | true  -> true
+    | false -> match (get (text, i + j)) == (get (word, j)) with
+      | true  -> same_from text word i (j + 1)
+      | false -> false
+
+// Whether the first end bytes of text start with word.
+let starts_with :=
+  | (text word : bytes) (end : u32) : bool -> match end < (size word) with
+    | true  -> false
+    | false -> same_from text word 0 0
+
+// The code of a verdict line up to end, and where its detail starts.
+// Accepted has code 0, and any other line no verdict.
+let verdict_code :=
+  | (text : bytes) (end : u32) : (u32, u32) -> match true with
+    | _ when starts_with text "accepted" end     -> (0, 8)
+    | _ when starts_with text "rejected " end    -> (30, 9)
+    | _ when starts_with text "unsupported " end -> (31, 12)
+    | _ when starts_with text "limit " end       -> (32, 6)
+    | _                                          -> (33, 0)
+
+let letters_end :=
+  | (text : bytes) (i end : u32) : u32 -> match i < end with
+    | false -> end
+    | true  -> match ((get (text, i)) - 97) < 26 with
+      | true  -> letters_end text (i + 1) end
+      | false -> i
+
+// A well-formed detail is a word of lowercase letters, then @ and one to
+// six digits up to the end of the line, and its offset lies in the source.
+let verdict_shaped :=
+  | (b text : bytes) (from at digits end offset : u32) : bool -> match true with
+    | _ when opposite (from < at)              -> false
+    | _ when opposite (at < end)               -> false
+    | _ when opposite ((get (text, at)) == 64) -> false
+    | _ when opposite (digits == end)          -> false
+    | _ when 5 < ((digits - at) - 2)           -> false
+    | _ -> opposite ((source_length b) < offset)
+
+let unchecked :=
+  | (out b : bytes) : u32 ->
+    item out b 33 0 0 "The next-dialect checker stopped without a verdict"
+
+let put_range :=
+  | (out text : bytes) (i end : u32) : u32 -> match i < end with
+    | false -> 0
+    | true  -> (
+      let _ := put_byte out (get (text, i));
+      put_range out text (i + 1) end
+    )
+
+// The first sibling from node on that holds offset, and the steps taken.
+// Siblings come in source order, so none after one that starts past the
+// offset can hold it.
+let holding :=
+  | (b : bytes) (node offset steps : u32) : (u32, u32) -> match true with
+    | _ when node == 0                     -> (0, steps)
+    | _ when syntax_node_limit < steps     -> (0, steps)
+    | _ when opposite (tree_record b node) -> (0, steps)
+    | _ when offset < (node_start b node)  -> (0, steps)
+    | _ when offset < (node_end b node)    -> (node, steps)
+    | _ -> holding b (next_sibling b node) offset (steps + 1)
+
+// The outermost node below node that starts at offset, or 0. Nodes that
+// start at one offset nest, as an infix and its left operand do, so this
+// one holds the node where the verdict arose. The descent takes at most
+// the node limit of steps, even over a malformed image.
+let starting_at :=
+  | (b : bytes) (node offset steps : u32) : u32 -> (
+    let (child, taken) := holding b (first_child b node) offset (steps + 1);
+    match true with
+      | _ when child == 0                     -> 0
+      | _ when (node_start b child) == offset -> child
+      | _ -> starting_at b child offset taken
+  )
+
+let verdict_found :=
+  | (out b text : bytes) (root code from at offset : u32) : u32 -> (
+    let node := starting_at b root offset 0;
+    let end := match node with
+      | 0 -> offset
+      | _ -> node_end b node;
+    let (lead, trail) := match code with
+      | 30 -> ("Rejected by the ", " check")
+      | 31 -> ("Not checked yet: unsupported ", "")
+      | _  -> ("Not checked: the checker's ", " limit was reached");
+    let _ := item_start out b code offset end;
+    let _ := put_text out lead 0;
+    let _ := put_range out text from at;
+    let _ := put_text out trail 0;
+    item_end out
+  )
+
+let verdict_item :=
+  | (out b text : bytes) (count root : u32) : u32 -> (
+    let end := match count with
+      | 0 -> 0
+      | _ -> match (get (text, count - 1)) == 10 with
+        | true  -> count - 1
+        | false -> count;
+    let (code, from) := verdict_code text end;
+    let at := letters_end text from end;
+    let digits := failure_digits text (at + 1) end;
+    let offset := failure_number text (at + 1) digits 0;
+    match true with
+      | _ when code == 0 -> match end == 8 with
+        | true  -> 0
+        | false -> unchecked out b
+      | _ when code == 33 -> unchecked out b
+      | _ when verdict_shaped b text from at digits end offset ->
+        verdict_found out b text root code from at offset
+      | _ -> unchecked out b
+  )
+
+let verdict_items :=
+  | (out b : bytes) : u32 -> (
+    let n := read 0;
+    let _ := match n < 33 with
+      | true  -> 0
+      | false -> write 256;
+    let text := alloc 32;
+    let count := read_into text 0 n;
+    let root := load_tree b;
+    let _ := image_items out b root;
+    match load_word out 8 with
+      | 0 -> verdict_item out b text count root
+      | _ -> 0
+  )
