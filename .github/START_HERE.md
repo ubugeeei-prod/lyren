@@ -5,6 +5,14 @@ describes the target. The bootstrap, dependent checker and next-dialect
 checker support different fragments. A rule can have a passing reference
 test and still be missing from the compiler.
 
+## Choose a workflow
+
+The [project guide](../AGENTS.md#select-the-work) links the same workflows
+for humans and agents. Select one by task, then use the current handoff
+below for the next unblocked change. For example, start a literal fix with
+`$lyren-frontend` and verify the corpus separately with `$lyren-corpus`.
+The instructions live in the repository under `.agents/skills/`.
+
 ## First session
 
 1. Read the [setup and trust notes](../README.md#run-workspace-tasks).

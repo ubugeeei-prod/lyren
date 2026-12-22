@@ -19,6 +19,10 @@ especially when one agent produced both code and tests. Follow the
 
 See [Start here](START_HERE.md) for the current handoff and focused checks.
 
+Use the [project workflows](../AGENTS.md) for component-specific checks.
+When a fix required a previously undocumented step, leave the reproducer
+and the step in the owning guide or test with the change.
+
 ## Breaking changes during pre-alpha
 
 Choose the clearest sound design even when it breaks earlier drafts.

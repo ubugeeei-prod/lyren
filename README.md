@@ -14,6 +14,8 @@ Syntax, semantics, file formats and APIs can change without notice.
 **[Start contributing](.github/START_HERE.md)** · Current work, first commands,
 known gaps and handoff criteria.
 
+[Project workflows](AGENTS.md#select-the-work) · Setup, focused verification and troubleshooting by component.
+
 ## Why Lyren?
 
 - **Build time and disk space.** Large Rust projects prompted us to measure
