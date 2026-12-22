@@ -209,18 +209,10 @@ containing the `lr` symlink to PATH and keep its `workspace-tools` directory
 beside it. The driver links the platform process imports and CLI sources
 together. It cannot be built as an ordinary S0 binary target.
 
-From the repository root, try these commands in order.
-
-```
-lr tasks
-lr run check --dry-run
-lr run check
-lr build //bootstrap:compiler
-cmp .work/dev/bootstrap/compiler.b0 lyren/bootstrap/c0/core/compiler.b0
-lr build //tooling:layout --profile release
-lr build //compiler:example --profile wasm1
-lr build //compiler:example --profile llvm_ir
-```
+At the repository root, `./x` lists tasks and `./x check` runs the check
+group. Use `./x check --dry-run` to inspect the plan. The [launcher](../../x.sh)
+delegates to `lr tasks` and `lr run`. The [Linux replay guide](../../docs/checks.md)
+also compares the compiler image with the seed.
 
 The nearest enclosing workspace owns the working directory. Inspect task
 plans before running unfamiliar projects. An explicit action.exec grants

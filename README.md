@@ -21,28 +21,19 @@ Syntax, semantics, file formats and APIs can change without notice.
   a reproducible input and an observable result. Coverage should make its
   bounds and unchecked cases visible.
 
-## Try a project
+## Run workspace tasks
 
-Build the workspace CLI for [Linux x86-64](docs/checks.md) or
+Build `lr` for [Linux x86-64](docs/checks.md) or
 [Apple silicon](lyren/cli/native_darwin.md#workspace-integration).
-Add the directory containing the `lr` symlink to `PATH` and keep
-`workspace-tools` beside it.
+Put it on `PATH` or set `LR` to its absolute path.
 
-```sh
-lr new hello
-cd hello
-lr build //app:main
-.work/dev/app/main
-```
+Run `./x` to list tasks, `./x check --dry-run` to preview the plan,
+or `./x check` to run it. Lyren reads the tasks and their dependencies
+from [`.config.lr`](.config.lr).
 
-The executable runs on its own. Linux produces a static ELF. On macOS the
-linker uses the active SDK and links libSystem. See the [CLI guide](lyren/cli/)
-for project configuration and [build contracts](docs/contracts.md) for target limits.
-
-## Run the checks
-
-Follow the [Linux build and replay guide](docs/checks.md) to rebuild C0,
-compare its image with the seed input and run the [test corpus](tests/).
+See the [first project guide](lyren/cli/#native-binaries-in-new-projects)
+to build an executable or the [Linux replay guide](docs/checks.md) to
+compare the compiler with the seed and run the [test corpus](tests/).
 [CI reports](https://github.com/ubugeeei-prod/lyren/actions/workflows/resources.yml)
 track [coverage](.x/coverage.md), resource use and [source languages](.x/languages.md).
 
