@@ -47,6 +47,21 @@ Each row has `unit` equal to `ms [p50,p95]` and three numeric pairs named
 `coldCache`, `edit` and `unchanged`. Each pair must be nonnegative and in
 ascending order, allowing ties.
 
+## First measurement
+
+The [resources run](https://github.com/ubugeeei-prod/lyren/actions/runs/50942060368)
+for [c6daa66](https://github.com/ubugeeei-prod/lyren/tree/c6daa66) on a
+4-vCPU Linux x86-64 runner gave these times, in ms as p50 and p95.
+
+| Functions | Cold | Edit | Unchanged |
+| ---: | ---: | ---: | ---: |
+| 64 | 6.085, 6.197 | 5.460, 5.566 | 5.365, 5.459 |
+| 1,024 | 95.373, 98.459 | 84.930, 87.575 | 84.890, 90.735 |
+
+An edit or unchanged build still takes about 89% of a cold build.
+Validation, indexing, sorting and assembly scan the whole module on
+every call. Only encoding is skipped for a hit.
+
 ## What the numbers cover
 
 The workload matches the removed JavaScript benchmark. Every function is

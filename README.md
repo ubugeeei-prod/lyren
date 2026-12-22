@@ -20,16 +20,16 @@ counts tracked source bytes, including `.lr` and `.config.lr`. The summary and
 the attached `languages.md` contain the totals for that commit.
 [Counting rules](.x/languages.md) exclude the three external comparison files.
 
-Snapshot at [b37d3c3](https://github.com/ubugeeei-prod/lyren/tree/b37d3c3)
+Snapshot at [c6daa66](https://github.com/ubugeeei-prod/lyren/tree/c6daa66)
 
 | Language | Files | Bytes | Share |
 | --- | ---: | ---: | ---: |
-| Lyren | 1885 | 1631256 | 98.24% |
-| MLIR | 3 | 20671 | 1.24% |
-| JavaScript | 6 | 8579 | 0.52% |
+| Lyren | 2067 | 2187071 | 99.06% |
+| MLIR | 3 | 20671 | 0.94% |
 
-The remaining JavaScript files belong to [Plectra](plectra/).
-The only tracked Rust file is the [comparison input](tests/bench/mix.rs).
+No JavaScript remains. The MLIR files make up the initial seed. The
+only tracked Rust, Go and Zig files are the excluded
+[comparison inputs](tests/bench/).
 
 ## What works today
 
