@@ -312,17 +312,27 @@ let test : (u32, u32, u32, u32) -> u32 =
   )
 
 let lint_one : u32 -> u32 =
-  | path -> (
-    let image = tool "lint";
-    lint_source (image, path, file path)
-  )
+  | path -> lint_source (lint_tool 0, path, file path)
 
-let lint_source : (u32, u32, u32) -> u32 =
-  | (image, path, data) -> (
-    let report = execute_image (image, data);
+let lint_tool :=
+  | (_ : u32) : u32 -> image_path (tool "lint", image_table)
+
+// A repository rule can trap or run out of fuel. The task note names the
+// rule, so name the input that stopped it. A leading LF marks the output
+// as a lint report, which the renderer checks record by record.
+let lint_source :=
+  | (exe : u32, path : u32, data : u32) : u32 -> (
+    let _ := trace_tool exe;
+    let report := filter_result (buffer exe, data);
+    let _ := match report < 2147483648 with
+      | true  -> 0
+      | false -> fatal (0, 0, append (literal "Lint failed on ", path));
     match length report with
       | 0 -> 0
-      | _ -> (let shown = diagnostic (path, data, report); 1)
+      | _ -> (
+        let _ := diagnostic (path, data, append (lf 0, report));
+        1
+      )
   )
 
 // workspace_graph appends each checked package in member order. Walk
@@ -336,31 +346,52 @@ let next_member :=
       (path, (line_end (b, i)) + 1)
     )
 
-// A task shares the tool's key prefix and the previous stamp bounds
-// across the walk. A direct invocation needs only the executable.
-let lint_pass := (
-  | direct_lint u32
-  | cached_lint (u32, (u32, u32), u32, u32, u32)
-)
+// The walk shares the linter's executable and key prefix, the previous
+// stamp and the pending one. A direct command passes no previous stamp,
+// so every input runs.
+let lint_pass := new (u32, (u32, u32), u32, u32)
 
-// Only a fully clean task publishes keys. A direct lint command
-// neither reads nor stages cache entries.
+// Only a fully clean task publishes keys. A direct lint command neither
+// reads nor stages cache entries. A task with a rule runs that program in
+// place of the built-in linter, with its own executable and stamp.
 let lint_workspace :=
-  | (dir : u32, graph : u32, task : bool) : u32 -> (
-    let image := tool "lint";
-    match task with
-      | false -> lint_all (direct_lint image) dir graph
-      | true  -> (
-        let stamp := literal ".work/lint.key";
-        let old := cache_file (dir, stamp, 0);
-        let fd := io_result (host_memfd "lint\x00");
-        let pass := cached_lint (image, hash_start image, old, length old, fd);
-        let _ := lint_all pass dir graph;
-        let keys := read_fd fd;
-        match same (old, keys) with
-          | true  -> 0
-          | false -> cache_file (dir, stamp, keys)
-      )
+  | (dir : u32, graph : u32, task : bool, rule : u32) : u32 -> (
+    let (exe, prefix, base) := match rule with
+      | 0 -> (lint_tool 0, hash_start (tool "lint"), literal ".work/lint")
+      | _ -> rule_program (dir, rule);
+    let stamp := append (base, literal ".key");
+    let old := match task with
+      | true  -> cache_file (dir, stamp, 0)
+      | false -> 0;
+    let fd := io_result (host_memfd "lint\x00");
+    let _ := lint_all (lint_pass (exe, prefix, old, fd)) dir graph;
+    let keys := read_fd fd;
+    match true with
+      | _ when same (old, keys) -> 0
+      | _ when task -> cache_file (dir, stamp, keys)
+      | _ -> 0
+  )
+
+// A rule lies in the root's development scope. Refuse a symlinked scope,
+// then resolve the rest like a workspace path. Build the program beside
+// its stamp on every run rather than trust an earlier executable. The key
+// prefix covers the program's bytes, so an edited rule misses every input.
+let rule_program :=
+  | (dir : u32, rule : u32) : (u32, (u32, u32), u32) -> (
+    let base := append (literal ".work/lint.", cache_key (rule, 0, 0));
+    let scope := append (dir, literal "/.x");
+    let rest := slice (rule, 3, length rule);
+    let path := match path_status scope with
+      | blocked_path -> 0
+      | absent_path  -> resolve_path (scope, rest, alloc 0)
+      | present_path -> resolve_path (scope, rest, alloc 0);
+    let _ := ensure (0 < path, "Expected a lint rule inside .x, without symlinks.\n");
+    let source := optional path;
+    let _ := match source with
+      | 0 -> fatal (0, 0, append (literal "Missing lint rule ", rule))
+      | _ -> 0;
+    let exe := join (dir, base);
+    (exe, hash_start (native_program (source, path, exe)), base)
   )
 
 let lint_all :=
@@ -380,18 +411,15 @@ let lint_hit :=
 // place and append those same bytes to the pending stamp.
 let lint_input :=
   | (pass : lint_pass) (path : u32) (window : bytes) -> (
+    let lint_pass (exe, prefix, old, fd) := pass;
     let input := path_bytes (path, window);
     let data := read_fd (io_result (host_open (0, 0, input)));
-    match pass with
-      | direct_lint image -> lint_source (image, path, data)
-      | cached_lint (image, prefix, old, limit, fd) -> (
-        let key := key_bytes (prefix, path, data);
-        let hit := lint_hit old limit (extent fd) key;
-        let _ := write_all (fd, key, 0, size key);
-        match hit with
-          | true  -> 0
-          | false -> lint_source (image, path, data)
-      )
+    let key := key_bytes (prefix, path, data);
+    let hit := lint_hit old (length old) (extent fd) key;
+    let _ := write_all (fd, key, 0, size key);
+    match hit with
+      | true  -> 0
+      | false -> lint_source (exe, path, data)
   )
 
 let lint_graph :=

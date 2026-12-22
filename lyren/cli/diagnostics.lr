@@ -127,17 +127,14 @@ let extra :=
     )
     | _ -> (0, 0)
 
+// A hint is either a catalog entry or a slice of a rule's report.
+let span := new (bytes, u32, u32)
+
 // Resolve the message and its optional suffix once, before any output.
-let explanation := new (bytes, bytes, (u32, u32), bool)
+let explanation := new (bytes, span, (u32, u32), bool)
 
-let explain :=
-  | (r : record) -> (
-    let record (b, i, _) := r;
-
-    let kind := get (b, i);
-
-    let n := number (b, i + 1, 0);
-
+let builtin_advice :=
+  | (r : record, kind : u32, n : u32) -> (
     let (title, hint) := advice (kind, n);
 
     let include_hint := match kind with
@@ -147,7 +144,35 @@ let explain :=
       | 69 when (n - 50) < 8 -> true
       | _ -> (n - 30) < 15;
 
-    explanation (title, hint, extra (r, n), include_hint)
+    explanation (title, span (hint, 0, size hint), extra (r, n), include_hint)
+  )
+
+// A repository rule writes its own title after the position, then an
+// optional TAB and hint. lint_rows has already checked both.
+let rule_advice :=
+  | (b : bytes, start : u32, stop : u32) -> (
+    let tab := find (b, start, stop, 9);
+
+    let hint := match tab == stop with
+      | true  -> span (b, stop, 0)
+      | false -> span (b, tab + 1, stop - (tab + 1));
+
+    explanation ("", hint, (start, tab - start), tab < stop)
+  )
+
+let explain :=
+  | (r : record) -> (
+    let record (b, i, at) := r;
+
+    let kind := get (b, i);
+
+    let stop := find (b, at, word (b, 9), 10);
+
+    let title := find (b, at, stop, 32);
+
+    match kind with
+      | 76 when title < stop -> rule_advice (b, title + 1, stop)
+      | _ -> builtin_advice (r, kind, number (b, i + 1, 0))
   )
 
 let labeled_number :=
@@ -198,6 +223,16 @@ let excerpt :=
     spaces (point - first)
   )
 
+// Every catalog entry has a hint. A rule's finding may have none.
+let help :=
+  | (span (b, start, n) : span) -> match n with
+    | 0 -> 0
+    | _ -> (
+      let label := emit (bytes "\n  = help: ");
+
+      terminal (b, start, n)
+    )
+
 let human :=
   | (
     r : record,
@@ -212,9 +247,7 @@ let human :=
 
     let context := excerpt (b, start, point);
 
-    let label := emit (bytes "\n  = help: ");
-
-    let suggestion := emit hint;
+    let suggestion := help hint;
     write 10
   )
 
@@ -253,11 +286,11 @@ let json_message :=
   )
 
 let json_hint :=
-  | (include : bool, hint : bytes) -> match include with
+  | (include : bool, span (b, start, n) : span) -> match include with
     | true  -> (
       let label := emit (bytes ",\"hint\":");
 
-      quote (hint, 0, size hint)
+      quote (b, start, n)
     )
     | false -> 0
 
@@ -327,33 +360,146 @@ let truncated :=
   )
   | _  -> emit (bytes "Showing the first 200 warnings.\n")
 
+// A report from a repository rule is untrusted text. Name the file and
+// stop at the first record that breaks the format below.
+let invalid_report :=
+  | (b : bytes) -> (
+    let rule := "Write one L<code>@<line>:<column> <title> line per finding.";
+
+    match get (b, 0) with
+      | 74 -> (
+        let head := emit (bytes "{\"severity\":\"error\",\"code\":\"CLI\",\"path\":");
+
+        let path := quote (b, 16, word (b, 1));
+
+        let message := emit (bytes ",\"message\":\"Invalid lint report.\",\"hint\":");
+
+        let hint := quote (rule, 0, size rule);
+        emit (bytes "}\n")
+      )
+      | _  -> (
+        let prefix := emit (bytes "lr: Invalid lint report for ");
+
+        let path := terminal (b, 16, word (b, 1));
+
+        let gap := emit (bytes ". ");
+
+        let hint := emit rule;
+        write 10
+      )
+  )
+
+// The built-in linter reports L1 through L7 alone. A rule uses another.
+let builtin_code :=
+  | (n : u32) -> (n - 1) < 7
+
+// Return the index after byte x at i, or zero. Zero also stays zero, so
+// the record checks below can run in sequence.
+let after :=
+  | (b : bytes, i : u32, end : u32, x : u32) : u32 -> match true with
+    | _ when i == 0 -> 0
+    | _ when i == end -> 0
+    | _ when (get (b, i)) == x -> i + 1
+    | _ -> 0
+
+let digits_end :=
+  | (b : bytes, i : u32, end : u32) : u32 -> match true with
+    | _ when i == end -> i
+    | _ when 9 < ((get (b, i)) - 48) -> i
+    | _ -> digits_end (b, i + 1, end)
+
+// Skip a positive decimal of at most limit digits, or return zero.
+let positive :=
+  | (b : bytes, i : u32, end : u32, limit : u32) : u32 -> (
+    let stop := digits_end (b, i, end);
+
+    match true with
+      | _ when i == 0 -> 0
+      | _ when stop == i -> 0
+      | _ when limit < (stop - i) -> 0
+      | _ when (number (b, i, 0)) == 0 -> 0
+      | _ -> stop
+  )
+
+let printable_end :=
+  | (b : bytes, i : u32, end : u32) : u32 -> match true with
+    | _ when i == end -> i
+    | _ when 94 < ((get (b, i)) - 32) -> i
+    | _ -> printable_end (b, i + 1, end)
+
+// Skip between one and limit printable ASCII bytes, or return zero.
+let text_end :=
+  | (b : bytes, i : u32, end : u32, limit : u32) : u32 -> (
+    let stop := printable_end (b, i, end);
+
+    match true with
+      | _ when i == 0 -> 0
+      | _ when stop == i -> 0
+      | _ when limit < (stop - i) -> 0
+      | _ -> stop
+  )
+
+// A rule's finding continues with a space, a title of up to 120 bytes,
+// then LF or a TAB, a hint of up to 200 bytes and LF.
+let titled_end :=
+  | (b : bytes, i : u32, end : u32) : u32 -> (
+    let title := text_end (b, after (b, i, end, 32), end, 120);
+
+    match true with
+      | _ when title == 0 -> 0
+      | _ when title == end -> 0
+      | _ when (get (b, title)) == 10 -> title + 1
+      | _ -> after (b, text_end (b, after (b, title, end, 9), end, 200), end, 10)
+  )
+
+// A record is L, a code of up to four digits, @, the line, a colon and the
+// column, each positive with at most nine digits. Return the index after
+// it, or zero. With these bounds 200 records fit in the message packet.
+let record_end :=
+  | (b : bytes, i : u32, end : u32) : u32 -> (
+    let code := positive (b, after (b, i, end, 76), end, 4);
+
+    let line := positive (b, after (b, code, end, 64), end, 9);
+
+    let column := positive (b, after (b, line, end, 58), end, 9);
+
+    match builtin_code (number (b, i + 1, 0)) with
+      | true  -> after (b, column, end, 10)
+      | false -> titled_end (b, column, end)
+  )
+
 let lint_record :=
   | (b : bytes, i : u32, end : u32) -> (
     let at := find (b, i, end, 64);
 
     let colon := find (b, at + 1, end, 58);
 
-    let next := (find (b, colon + 1, end, 10)) + 1;
-
-    let line := number (b, at + 1, 0);
-
-    let col := number (b, colon + 1, 0);
-
-    (record (b, i, at), line, col, next)
+    (record (b, i, at), number (b, at + 1, 0), number (b, colon + 1, 0))
   )
 
 // Sorted warnings can resume from the previous row, including on CRLF.
+// A rule may report an earlier line, so start over from the top. Check
+// each record before writing it.
 let lint_rows :=
   | (b : bytes, i : u32, previous : row, count : u32) : u32 -> (
     let end := word (b, 9);
 
+    let next := record_end (b, i, end);
+
     match true with
       | _ when i == end -> 0
       | _ when count == 200 -> truncated (get (b, 0))
+      | _ when next == 0 -> invalid_report b
       | _ -> (
-        let (r, line, col, next) := lint_record (b, i, end);
+        let (r, line, col) := lint_record (b, i, end);
 
-        let current := line_at (b, previous, source_end b, line);
+        let row (_, last) := previous;
+
+        let from := match line < last with
+          | true  -> row (source_base, 1)
+          | false -> previous;
+
+        let current := line_at (b, from, source_end b, line);
 
         let start := by_line (r, col, current);
 
@@ -445,9 +591,13 @@ let trimmed :=
       | 32 -> trimmed (b, n - 1)
       | _  -> n
 
+// The workspace driver starts every lint report with LF, so even a rule's
+// output that does not start with L is checked as a report.
 let render :=
   | (b : bytes, path : u32, end : u32) -> match path with
     | 0 -> plain (b, message_base, trimmed (b, end - message_base))
+    | _ when (get (b, message_base)) == 10 ->
+      lint_rows (b, message_base + 1, row (source_base, 1), 0)
     | _ when (get (b, message_base)) == 76 ->
       lint_rows (b, message_base, row (source_base, 1), 0)
     | _ -> (
@@ -464,9 +614,10 @@ let render :=
       located (b, pos, limit)
     )
 
+// The message packet holds up to 72 KiB, enough for 200 rule findings.
 let main :=
   | (_ : u32) -> (
-    let b := alloc 232800;
+    let b := alloc 273760;
 
     let mode := put (b, 0, byte 0);
 
@@ -478,7 +629,7 @@ let main :=
 
     let src := save (b, 5, n);
 
-    let end := message_base + (packet (b, message_base, 32768));
+    let end := message_base + (packet (b, message_base, 73728));
 
     let limit := save (b, 9, end);
 

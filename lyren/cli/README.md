@@ -197,6 +197,7 @@ and profile), action.test (target), and action.exec (argv).
 Only action.exec accepts an external argument vector. Its first item
 names a program. Each subsequent quoted string is a single argument,
 including embedded spaces. There is no interpolation or implicit shell.
+A lint task can name a [repository rule](lint.md) from `.x` in `rule`.
 
 For an execution plan compile manifest.lr, config.lr and tasks.lr in
 that order. Supply the task name, LF and the root manifest. An empty
@@ -251,6 +252,7 @@ A successful lint task records one digest per input in `.work/lint.key`.
 Each digest covers the lint tool, path and file contents. The next run
 reads every file and checks changed entries again. Missing or unwritable
 cache files are harmless. Standalone `lr lint` always runs the linter.
+A task with a rule keeps its own digests, which cover the rule program.
 
 Use wasm1 for a core module with env.read and env.write imports and a run
 export. The llvm_ir profile emits textual IR without invoking LLVM.
