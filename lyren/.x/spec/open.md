@@ -7,7 +7,7 @@ Use the linked issue for current status. Each design question has a concrete acc
 The [next-dialect record](elaboration.md) settles definition syntax,
 nominal identity and eligible signature names for #223 and #66. It also
 specifies checking boundaries for #67 and #68. Track remaining work in
-those issues. See the [acceptance corpus](../tests/elaboration/).
+those issues. See the [acceptance corpus](../../../tests/elaboration/).
 
 ## [#223](https://github.com/ubugeeei-prod/lyren/issues/223) Typed clauses and uniform definitions
 
@@ -15,14 +15,14 @@ The [proposal and acceptance cases](typed-clauses.md) cover dependent results, p
 
 ## [#64](https://github.com/ubugeeei-prod/lyren/issues/64) Integer division
 
-[Stage semantics and migration](../lyren/.x/spec/division.md) are settled.
-Track implementation and differential replay against the [acceptance cases](../lyren/.x/tests/division.jsonl).
+[Stage semantics and migration](division.md) are settled.
+Track implementation and differential replay against the [acceptance cases](../tests/division.jsonl).
 
 ## [#65](https://github.com/ubugeeei-prod/lyren/issues/65) Disambiguate clause bars, bitwise OR and nested expression boundaries
 
-[Clause boundaries](../lyren/.x/spec/bars.md) are settled. Track parser,
-formatter and recovery against the [syntax cases](../lyren/.x/tests/bars.jsonl).
-[Guards](../lyren/.x/spec/guards.md) are pure. R146 observes evaluator events.
+[Clause boundaries](bars.md) are settled. Track parser,
+formatter and recovery against the [syntax cases](../tests/bars.jsonl).
+[Guards](guards.md) are pure. R146 observes evaluator events.
 
 Scope — Book pp. 25–28, 45, 294, R229–R240
 
@@ -30,73 +30,73 @@ Scope — Book pp. 25–28, 45, 294, R229–R240
 
 Pure let bindings can generalize, a mutable cell cannot acquire unrelated types, and coord () should use defaults. No capitalization rule or implicit spelling correction is intended.
 
-[Construction and default derivation](../lyren/.x/spec/defaults.md) settle the semantic order. Track the proposed declaration spelling, implementation and [acceptance cases](../lyren/.x/tests/defaults.jsonl).
+[Construction and default derivation](defaults.md) settle the semantic order. Track the proposed declaration spelling, implementation and [acceptance cases](../tests/defaults.jsonl).
 
 Scope — Book pp. 20–24, 32–39, 285, R116, R124, R141, R158–R171
 
 ## [#67](https://github.com/ubugeeei-prod/lyren/issues/67) Specify universe quantification, conversion and proof-search limits
 
-[levels](../lyren/.x/spec/levels.md) · [kernel](../lyren/.x/spec/kernel.md). Check solver cost replay.
+[levels](levels.md) · [kernel](kernel.md). Check solver cost replay.
 
 Scope — Book pp. 34, 95–101, 117–119, R035–R036, R059–R064
 
 ## [#68](https://github.com/ubugeeei-prod/lyren/issues/68) Define the cubical kernel and transport of resource-bearing types
 
-[transport](../lyren/.x/spec/transport.md) · [kernel](../lyren/.x/spec/kernel.md). Track mechanization and kernel replay.
+[transport](transport.md) · [kernel](kernel.md). Track mechanization and kernel replay.
 
 Scope — Book pp. 117–125, 289, R061–R064
 
 ## [#69](https://github.com/ubugeeei-prod/lyren/issues/69) Settle recursive representation, positivity and productivity
 
-[placement](../lyren/.x/spec/placement.md) · [recursion](../lyren/.x/spec/recursion.md) · [interfaces](../lyren/.x/spec/interfaces.md). Check recursive layout and productivity.
+[placement](placement.md) · [recursion](recursion.md) · [interfaces](interfaces.md). Check recursive layout and productivity.
 
 Scope — Book pp. 18–19, 41, 56, 90, R043–R048
 
 ## [#70](https://github.com/ubugeeei-prod/lyren/issues/70) Formalize place conflicts, provenance and partial initialization
 
-[provenance](../lyren/.x/spec/provenance.md) · [destruction](../lyren/.x/spec/destruction.md) · [interfaces](../lyren/.x/spec/interfaces.md). Validate optimizers against the loan model.
+[provenance](provenance.md) · [destruction](destruction.md) · [interfaces](interfaces.md). Validate optimizers against the loan model.
 
 Scope — Book pp. 50–54, 62–84, R007–R019, R069–R093
 
 ## [#71](https://github.com/ubugeeei-prod/lyren/issues/71) Choose numeric formats, width limits and conversion guarantees
 
-[numeric](../lyren/.x/spec/numeric.md). Replay exact bit vectors.
+[numeric](numeric.md). Replay exact bit vectors.
 
 Scope — Book pp. 38, 45, 78–79, 290–291, R096–R141, R189–R193
 
 ## [#72](https://github.com/ubugeeei-prod/lyren/issues/72) Specify module loading, sealing and dictionary coherence
 
-[interfaces](../lyren/.x/spec/interfaces.md). Verify separate compilation.
+[interfaces](interfaces.md). Verify separate compilation.
 
 Scope — Book pp. 102–116, 168–172, R026–R030, R059–R060, R236, R253
 
 ## [#73](https://github.com/ubugeeei-prod/lyren/issues/73) Define cancellation, lock recovery and bounded failure reporting
 
-[concurrency](../lyren/.x/spec/concurrency.md). Replay scheduler traces.
+[concurrency](concurrency.md). Replay scheduler traces.
 
 Scope — Book pp. 43–44, 68–69, 85–94, R020–R025, R049–R058
 
 ## [#74](https://github.com/ubugeeei-prod/lyren/issues/74) Version the standard library surface and capability profiles
 
-[services](../lyren/.x/spec/services.md). Track per-operation typed signatures and implementations.
+[services](services.md). Track per-operation typed signatures and implementations.
 
 Scope — Book pp. 104–109, 130–199, R026–R029
 
 ## [#75](https://github.com/ubugeeei-prod/lyren/issues/75) Specify external ABI, target layout and Wasm component boundaries
 
-[abi](../lyren/.x/spec/abi.md) · [freestanding](../lyren/.x/spec/freestanding.md). Track foreign peers, board tests and final images.
+[abi](abi.md) · [freestanding](freestanding.md). Track foreign peers, board tests and final images.
 
 Scope — Book pp. 79–84, 129, 297–298, R079–R089
 
 ## [#76](https://github.com/ubugeeei-prod/lyren/issues/76) Define artifact compatibility and cache eviction contracts
 
-[artifacts](../lyren/.x/spec/artifacts.md). Check malformed containers and cache equivalence.
+[artifacts](artifacts.md). Check malformed containers and cache equivalence.
 
 Scope — Book pp. 129, 298–304, tests/edits.jsonl, tests/compat.jsonl
 
 ## [#77](https://github.com/ubugeeei-prod/lyren/issues/77) Freeze lexical profiles and scoped syntax extension contracts
 
-[syntax](../lyren/.x/spec/syntax.md). Check lossless incremental editing.
+[syntax](syntax.md). Check lossless incremental editing.
 
 Scope — Book pp. 293–294, R189–R269
 

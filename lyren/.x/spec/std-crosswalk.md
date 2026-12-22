@@ -6,7 +6,7 @@ The design snapshot covers 231 Rust standard library traits and 631 associated f
 
 Select a name from the Lyren path using ordinary projection. Strip the markers first. `*` means required of the Rust implementer, `~` experimental and `!` unsafe. A dash indicates a constraint without callable members. This inventory sets design targets. It does not grant access to compiler operations, relax destruction rules or imply implementation, stabilization or platform availability.
 
-See the [library profile](../lyren/.x/spec/services.md) for design status and capability rules. The versioned random operations there supersede experimental markers for those operations only.
+See the [library profile](services.md) for design status and capability rules. The versioned random operations there supersede experimental markers for those operations only.
 
 | Rust declaration | Lyren path or constraint | Members | Design |
 | --- | --- | --- | --- |

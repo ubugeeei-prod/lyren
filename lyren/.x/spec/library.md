@@ -5,7 +5,7 @@
 ## Default construction
 
 Import `env.std.default.(default)` for generic construction. See the
-[origin and effect rules](../lyren/.x/spec/defaults.md#generic-default).
+[origin and effect rules](defaults.md#generic-default).
 
 ## Discovery and scope
 

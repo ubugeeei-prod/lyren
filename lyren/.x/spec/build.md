@@ -71,7 +71,7 @@ Reject cycles through helper compilation as well as target cycles.
    inputs and outputs. A host unable to enforce required isolation must
    fail closed. External toolchains are optional inputs to foreign builds.
    The Lyren bootstrap must not require them.
-5. Apply the [incremental rules](../../../spec/toolchain.md#incremental-builds)
+5. Apply the [incremental rules](toolchain.md#incremental-builds)
    separately to planning and execution. Key actions by semantic inputs,
    including tool identity, arguments, target and observed dependencies.
    If replanning yields the same action, reuse its artifact. Compare cold,
@@ -90,7 +90,7 @@ An editor can open either module independently.
 
 ## Bootstrap exit criteria
 
-Keep the [seed and C0 handoff](../../../spec/toolchain.md#distribution-and-trust)
+Keep the [seed and C0 handoff](toolchain.md#distribution-and-trust)
 independent of the full evaluator. Pin a minimal ordered input list for
 the first driver and its build library. Never request that driver to
 evaluate the plan needed to construct itself.

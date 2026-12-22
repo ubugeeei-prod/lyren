@@ -150,7 +150,7 @@ without parentheses.
   name in one binder sequence or at top level is an error. All names in a
   group share a domain checked before the group enters scope.
 - Leading `level` parameters form a prenex schema as in
-  [the level rules](../../../spec/types.md#levels-and-dependent-terms).
+  [the level rules](../../.x/spec/types.md#levels-and-dependent-terms).
   They can be specialized one at a time or aliased. An ordinary Pi cannot
   quantify over levels or return a schema. Levels cannot be passed as
   values. Numerals in level positions denote constants. Elsewhere they
@@ -190,7 +190,7 @@ for an arbitrary `p`, even though this call specializes `p` to `family`.
 
 ## Usage annotations
 
-The [next-dialect notation](../../../spec/typed-clauses.md#usage-annotations)
+The [next-dialect notation](../../.x/spec/typed-clauses.md#usage-annotations)
 writes a usage after each binder name, in clause inputs and in `forall`
 domains. Braces mark implicit binders. The prelude supplies `nat` and
 `usage` in `type 0` after every lexical and global name.
@@ -229,7 +229,7 @@ kernel. See the [acceptance replay](../../../tests/compiler/evidence/README.md#u
 
 ## Static selection
 
-See the [typed clauses example](../../../spec/typed-clauses.md#checked-subset).
+See the [typed clauses example](../../.x/spec/typed-clauses.md#checked-subset).
 Parenthesize an anonymous clause expression used as an argument. Both
 arms have fresh scopes. The checker can carry alternatives through a
 common prefix of a call, but every value use must resolve uniquely.

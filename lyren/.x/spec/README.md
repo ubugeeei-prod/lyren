@@ -1,10 +1,10 @@
 # Lyren specification
 
-**Extremely early development.** This is the English working specification for Lyren (.lr). It describes the intended full language, its standard library and its toolchain. For inputs that build today, start with the [stage contracts](../docs/contracts.md) and the [C0 implementation scope](../lyren/bootstrap/c0/core/).
+**Extremely early development.** This is the English working specification for Lyren (.lr). It describes the intended full language, its standard library and its toolchain. For inputs that build today, start with the [stage contracts](../../../docs/contracts.md) and the [C0 implementation scope](../../bootstrap/c0/core/).
 
 Lyren combines low-latency systems programming, functional programming and machine-checked mathematics. Uniform binding, clauses, products, sums and ordinary term application should keep the number of special forms small. A programmer should be able to state and prove a bound on a buffer operation, choose storage and inspect the resulting code in the same language. No required tracing collector, mandatory runtime, implicit heap fallback or default libc dependency is part of that design.
 
-Start with the [development profiles and conformance gates](../lyren/.x/spec/profile.md) for decisions on issues #67 through #77.
+Start with the [development profiles and conformance gates](profile.md) for decisions on issues #67 through #77.
 
 ## Chapters
 
@@ -25,13 +25,13 @@ Start with the [development profiles and conformance gates](../lyren/.x/spec/pro
 2. Find the [70 design entries](decisions.md). D01–D53 record adopted directions. D54–D70 retain the recommendation status of the original ledger. Later specific observations can settle a narrower question.
 3. Look up the [269 rules](rules.md). Each R identifier links its [law](index.json), original page, input and expected observation. These are finite requirements. The remaining corpus adds boundary and scenario cases. A fixture is not proof that an adapter executes it.
 4. Check the [decision queue](open.md). Within the full draft use specific revisions and recorded rules over earlier illustrative examples. Where requirements conflict, keep both examples, document the conflict and settle it explicitly before treating one as normative. A recommendation, performance target or open algorithm is not a stable promise.
-5. For a change, update the English chapter, affected rule and evidence together. Retain prior observations for supported editions. Run [the checks](../docs/checks.md). Record unsupported cases rather than inferring success from the absence of a diagnostic.
+5. For a change, update the English chapter, affected rule and evidence together. Retain prior observations for supported editions. Run [the checks](../../../docs/checks.md). Record unsupported cases rather than inferring success from the absence of a diagnostic.
 
 The [core](core.lr) and [contract](contracts.lr) fragments express part of the specification in Lyren. Independent checking and full positive and negative coverage are ongoing [work](https://github.com/ubugeeei-prod/lyren/issues/22).
 
 ## Source coverage
 
-The source record is the [Japanese design book](../docs/book/language-design.pdf) ([HTML](../docs/book/language-design.html)), draft 0.15, together with the repository's subsequent stage and distribution contracts. The ledger records recoverable decisions. A selection letter without its alternatives is insufficient evidence of a rule.
+The source record is the [Japanese design book](../../../docs/book/language-design.pdf) ([HTML](../../../docs/book/language-design.html)), draft 0.15, together with the repository's subsequent stage and distribution contracts. The ledger records recoverable decisions. A selection letter without its alternatives is insufficient evidence of a rule.
 
 | Pages | Role |
 | --- | --- |

@@ -1,7 +1,7 @@
 # Pure guards
 
 This is the next-dialect contract for every clause with `when`, including
-ordinary functions and match arms. See [decisions and evidence](../../../spec/elaboration.md#decidable-guards-and-relation-laws).
+ordinary functions and match arms. See [decisions and evidence](elaboration.md#decidable-guards-and-relation-laws).
 
 ```lr
 let take_if_ready :=
@@ -29,7 +29,7 @@ Reject taking ownership, exclusive borrowing, escaping loans or consuming
 a linear capture. Shared access does not authorize interior mutation,
 volatile loads or synchronization. Pure local temporaries may be consumed
 normally. Hidden local state must satisfy the language's existing
-[isolation rules](../../../spec/resources.md). No guard-specific effect
+[isolation rules](resources.md). No guard-specific effect
 mask exists.
 
 ## Execute

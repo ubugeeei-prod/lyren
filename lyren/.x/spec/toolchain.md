@@ -1,23 +1,23 @@
 # Implementation and compatibility
 
-[Specification](README.md) · Book pp. 295–320 · [Architecture](../docs/design.md) · [Stage contracts](../docs/contracts.md)
+[Specification](README.md) · Book pp. 295–320 · [Architecture](../../../docs/design.md) · [Stage contracts](../../../docs/contracts.md)
 
 ## Distribution and trust
 
 Default standalone native programs and the compiler distribution must be statically linked, dependency-free and runnable without a language runtime, external library, dynamic loader, libc (including static libc) or CRT startup objects. This begins with the MLIR **bootstrap**. Use a freestanding entry, direct kernel services, bounded storage, no allocator and no third-party crates. Inspect inputs at link time as well as program headers, unresolved symbols and dynamic dependencies. A static label alone cannot prove libc is absent. Explicit application FFI is opt-in. Host build tools and temporary test adapters have separate dependencies. Wasm imports are explicit.
 
-Keep one repository. Keep the seed, self-hosting C0 core and Linux handoff in [bootstrap](../lyren/bootstrap/), the [S0 dialect](s0/) here, compiler passes and target backends in [compiler](../lyren/compiler/), the standalone IR in [Plectra](../plectra/), document services in [tooling](../lyren/tooling/), rules and Lyren models in this directory, fixtures in [tests](../tests/) and reproducible checks in [.x](../.x/). The [CLI](../lyren/cli/) and [language server](../lyren/lsp/) are separate applications. Keep shared semantics out of individual CLI and editor adapters. Use Lyren for new tool implementations. Preserve observations while retiring temporary host programs, including scripts embedded in documentation.
+Keep one repository. Keep the seed, self-hosting C0 core and Linux handoff in [bootstrap](../../bootstrap/), the [S0 dialect](s0/) here, compiler passes and target backends in [compiler](../../compiler/), the standalone IR in [Plectra](../../../plectra/), document services in [tooling](../../tooling/), rules and Lyren models in this directory, fixtures in [tests](../../../tests/) and reproducible checks in [.x](../../../.x/). The [CLI](../../cli/) and [language server](../../lsp/) are separate applications. Keep shared semantics out of individual CLI and editor adapters. Use Lyren for new tool implementations. Preserve observations while retiring temporary host programs, including scripts embedded in documentation.
 
-The [Linux handoff](../lyren/compiler/standalone/) already produces standalone
-C0 tools. The [native workspace CLI](../lyren/cli/) can run without Rust.
+The [Linux handoff](../../compiler/standalone/) already produces standalone
+C0 tools. The [native workspace CLI](../../cli/) can run without Rust.
 Its configuration reader still accepts a restricted subset. C1 through C3 are planned stages.
 
 | Stage | Scope and acceptance |
 | --- | --- |
-| [B0](../lyren/bootstrap/b0/) | Validate a bounded instruction image before execution. Check integer operations, calls, branches, storage, stream I/O and fuel. Keep parsing, compiler policy and target lowering outside the seed. |
+| [B0](../../bootstrap/b0/) | Validate a bounded instruction image before execution. Check integer operations, calls, branches, storage, stream I/O and fuel. Keep parsing, compiler policy and target lowering outside the seed. |
 | [S0](s0/) | Revision 6 is the explicit, first-order compiler-writing dialect with byte sequences, local bindings, products, named sums, match and an invocation arena. Its ASCII lexer and unsigned slash are dialect-specific. |
-| [C0 core](../lyren/bootstrap/c0/core/) | Compile the supported subset to B0. Compare the checked-in image with two rebuilds under pinned inputs. Keep the provenance of the first translation and independently audit it. A fixed point cannot verify the translating program. |
-| [Native prototype](../lyren/compiler/backends/native/) | Lower validated B0 records directly to static Linux x86-64 ELF. Reject invalid images before writing bytes. Check exit status before consuming output. Compare observable bytes and termination with the interpreter under comparable budgets. Fixed instruction slots and native trap reporting are prototype choices. The combined C0 front end and backend share an instruction buffer and already rebuild a byte-identical native compiler for the supported S0 subset. Compare direct output with the two-step route. Independent reconstruction remains separate. |
+| [C0 core](../../bootstrap/c0/core/) | Compile the supported subset to B0. Compare the checked-in image with two rebuilds under pinned inputs. Keep the provenance of the first translation and independently audit it. A fixed point cannot verify the translating program. |
+| [Native prototype](../../compiler/backends/native/) | Lower validated B0 records directly to static Linux x86-64 ELF. Reject invalid images before writing bytes. Check exit status before consuming output. Compare observable bytes and termination with the interpreter under comparable budgets. Fixed instruction slots and native trap reporting are prototype choices. The combined C0 front end and backend share an instruction buffer and already rebuild a byte-identical native compiler for the supported S0 subset. Compare direct output with the two-step route. Independent reconstruction remains separate. |
 | C1 | Write in the preceding subset. Introduce modules, polymorphism and borrowing. |
 | C2 | Add effects, dependent elaboration and a small independent evidence checker. |
 | C3 | Extend to paths, universes and the remaining language. Keep formal definitions, executable judgments and theorems in Lyren. |
@@ -28,7 +28,7 @@ At each transition pin source, toolchain, target, options and dependencies. Comp
 
 Check names, types, evidence, usage, effects and lifetime obligations before erasure. Keep transparent computation available where conversion reads it. Erase irrelevant evidence and specialize known dictionaries. Lower runtime values, explicit cleanup paths and closures into an independently verifiable IR. Other language front ends must be able to use Plectra without a Lyren installation or Lyren proof terms. Learn from LLVM, MLIR and Cranelift without requiring any of them to build or run.
 
-[Wire v0](../plectra/README.md) has a closed schema, one block, i32 values, earlier operands, checked call arity and a single result. Verify before emission. Retain exports and reachable callees. Cache Wasm fragments with resolved call indices because dead function removal can renumber a live call. Failed session updates preserve the published state. Check both the ordinary and RPN inputs. Future control flow, memory, target lowering and pass interfaces require explicit verification and versioning. The native B0 path is separate.
+[Wire v0](../../../plectra/README.md) has a closed schema, one block, i32 values, earlier operands, checked call arity and a single result. Verify before emission. Retain exports and reachable callees. Cache Wasm fragments with resolved call indices because dead function removal can renumber a live call. Failed session updates preserve the published state. Check both the ordinary and RPN inputs. Future control flow, memory, target lowering and pass interfaces require explicit verification and versioning. The native B0 path is separate.
 
 ## ABI and storage formats
 
@@ -36,11 +36,11 @@ Use a versioned internal convention where all participants can rebuild. Flatten 
 
 Write ELF64 directly first. Relocatable ELF, Mach-O and PE/COFF are follow-on targets. Wasm Core uses numeric signatures and linear memory. Specify component and WASI contracts separately [#75](https://github.com/ubugeeei-prod/lyren/issues/75). Include only reachable code and data in ordinary executables. Keep proof terms, package indexes and compiler state out of them.
 
-The proposed development container has a read-only index with magic, version, target identity and count. Each entry stores kind, flags, offset, stored length, expanded length and content digest. Validate bounds and limits before decoding. Reject unknown mandatory sections and skip unknown optional ones. Load signatures on lookup, transparent bodies on reduction, evidence on rechecking, IR on optimization, code on linking and source maps on demand. See the [artifacts profile](../lyren/.x/spec/artifacts.md).
+The proposed development container has a read-only index with magic, version, target identity and count. Each entry stores kind, flags, offset, stored length, expanded length and content digest. Validate bounds and limits before decoding. Reject unknown mandatory sections and skip unknown optional ones. Load signatures on lookup, transparent bodies on reduction, evidence on rechecking, IR on optimization, code on linking and source maps on demand. See the [artifacts profile](artifacts.md).
 
 ## Incremental builds
 
-The [self-hosted build contract](../lyren/.x/spec/build.md) defines how
+The [self-hosted build contract](build.md) defines how
 ordinary Lyren configuration produces a checked graph before execution.
 
 1. Request an artifact for a pinned revision. Record exactly the observations read by each query, including unsuccessful lookups, searched scopes, selected operations, configuration and source locations when observable.
@@ -68,4 +68,4 @@ Compare from the old client's viewpoint. A stack bound tightened from 128 to 64 
 
 Build, highlighting, completion, formatting, rename and `^?` share immutable revisions, lossless tokens and semantic queries. Keep bad bytes, comments and original spelling. Missing tokens have zero width. Convert byte and UTF-16 coordinates against the same revision. Check lexer and parser state on both sides of a reused region. Reject stale edits and compare incremental results against fresh parsing. Leave uncertain formatting regions intact. Require idempotence. Rename by resolved identity only. Show open goals and assumptions in partial answers. Recovery holes cannot justify proofs or published interfaces.
 
-For human and AI changes record the stage, rule, old observation, new observation and smallest reproducer. Add a nearby success, failure and boundary case. Keep an independent oracle. Compare semantic observations under the [test protocol](../tests/README.md). Separate rejection from traps, crashes, timeouts and unsupported inputs. Require deterministic replay from distinct paths and environments. [Edit scenarios](../tests/edits.jsonl) and [compatibility scenarios](../tests/compat.jsonl) constrain policy models. Passing those models alone cannot certify the compiler.
+For human and AI changes record the stage, rule, old observation, new observation and smallest reproducer. Add a nearby success, failure and boundary case. Keep an independent oracle. Compare semantic observations under the [test protocol](../../../tests/README.md). Separate rejection from traps, crashes, timeouts and unsupported inputs. Require deterministic replay from distinct paths and environments. [Edit scenarios](../../../tests/edits.jsonl) and [compatibility scenarios](../../../tests/compat.jsonl) constrain policy models. Passing those models alone cannot certify the compiler.

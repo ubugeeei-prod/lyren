@@ -15,7 +15,7 @@ cat lyren/lsp/common.lr lyren/lsp/json.lr lyren/std/utf8.lr \
 lyren/bootstrap/b0/mlir/linux0.static < "$work/rules.b0" > "$work/rules"
 chmod 700 "$work/rules"
 cp docs/book/language-design.html "$work/"
-"$work/rules" < spec/index.json > "$work/rules.html"
+"$work/rules" < lyren/.x/spec/index.json > "$work/rules.html"
 ```
 
 The generator checks the complete array before writing the first tag.
@@ -546,7 +546,7 @@ at a stale page. A topic must name an earlier page. Unknown IDs, a
 difference in case and labels that are not plain text stop the build.
 The same byte-for-byte comparison with the draft applies.
 
-For chapter 19, the test builds the rule index from `spec/index.json`
+For chapter 19, the test builds the rule index from `lyren/.x/spec/index.json`
 and compares all 269 destinations with the anchors and visible rule IDs
 in the generated reader, in order. It checks the Japanese chapter against
 the original byte for byte, allowing only the inserted LF between pages.

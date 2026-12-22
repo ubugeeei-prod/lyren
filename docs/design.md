@@ -1,6 +1,6 @@
 # Lyren design notes
 
-**Extremely early development.** This document separates design goals from what can be exercised in this checkout. The [Japanese book](book/language-design.pdf) contains the full discussion and examples. Its chapter 19 identifiers correspond to [the English rule index](../spec/index.json). The book and index are drafts. No edition has shipped.
+**Extremely early development.** This document separates design goals from what can be exercised in this checkout. The [Japanese book](book/language-design.pdf) contains the full discussion and examples. Its chapter 19 identifiers correspond to [the English rule index](../lyren/.x/spec/index.json). The book and index are drafts. No edition has shipped.
 
 ## Language
 
@@ -25,7 +25,7 @@ The guard supplies both bounds facts. A checked implementation should read two b
 
 A local binding shares the result of one evaluation. A nullary closure can start a new computation on each call. Pattern matching and function clauses share the same arm syntax. Effects, usage and borrowing are part of the inferred interface. The goal is to inspect omitted information at the source location, including unresolved constraints.
 
-The [formal fragments](../spec/core.lr) use typed terms indexed by their result sort. The separate [contract examples](../spec/contracts.lr) describe path usage, operation bounds and disjoint memory ranges. The round-trip statement is a goal. Checking a finite model does not establish a general theorem.
+The [formal fragments](../lyren/.x/spec/core.lr) use typed terms indexed by their result sort. The separate [contract examples](../lyren/.x/spec/contracts.lr) describe path usage, operation bounds and disjoint memory ranges. The round-trip statement is a goal. Checking a finite model does not establish a general theorem.
 
 ## Toolchain
 

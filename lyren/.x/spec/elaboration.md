@@ -3,8 +3,8 @@
 **Accepted direction for the next dialect.** This contract resolves the
 definition and free-name choices in [#223](https://github.com/ubugeeei-prod/lyren/issues/223)
 and [#66](https://github.com/ubugeeei-prod/lyren/issues/66). The
-[implemented fragment](../lyren/compiler/dependent/) still requires explicit
-parameters. [Acceptance cases](../tests/elaboration/) distinguish that fragment
+[implemented fragment](../../compiler/dependent/) still requires explicit
+parameters. [Acceptance cases](../../../tests/elaboration/) distinguish that fragment
 from the target. No edition number or release date is implied.
 
 ## Binding and identity
@@ -100,7 +100,7 @@ rules. Reparse formatted output and compare roles and checked terms.
 
 ## Decidable guards and relation laws
 
-A [pure guard](../lyren/.x/spec/guards.md) accepts a Boolean or a decidable proposition. For a proposition
+A [pure guard](guards.md) accepts a Boolean or a decidable proposition. For a proposition
 `p`, require a unique checked decision procedure for that exact proposition.
 `decide p` produces either `yes h` with `h : p` or `no k` with
 `k : p -> void`. The procedure must be total and pure. Its decision is
@@ -256,7 +256,7 @@ An omitted parameter creates a scoped unknown. It does not imply erasure.
    constructor first, then evaluate each missing declared default once in
    dependency order. An explicit field suppresses its default. Do not
    guess a constructor from field shape or invent a zero value.
-   [Default dictionaries](../lyren/.x/spec/defaults.md) derive from
+   [Default dictionaries](defaults.md) derive from
    the checked unit entry. They cannot participate in its selection.
 6. Revisit blocked obligations after relevant inputs change. Prove side
    conditions for the selected term. Never use proof success to choose
@@ -330,7 +330,7 @@ support those inputs. Supply a signature. Increasing proof fuel or adding
 a concrete caller cannot repair the definition. This restriction concerns
 inference only. Explicit domains may be dependent or nested more deeply.
 
-Before exposing the feature, compare [paired cases](../tests/elaboration/README.md#higher-rank-parameters)
+Before exposing the feature, compare [paired cases](../../../tests/elaboration/README.md#higher-rank-parameters)
 for inferred and written domains, including failure under conflicting
 demands in either traversal order. Unsupported cases cannot count as
 successful rejections.
@@ -392,7 +392,7 @@ fallback, extra dynamic dispatch or duplicated evaluation is permitted.
 
 ### Release gate
 
-Run the [view cases](../tests/elaboration/README.md#borrowed-views) through
+Run the [view cases](../../../tests/elaboration/README.md#borrowed-views) through
 the shared checker and inspect the selected core operations. Missing user
 view support is unsupported even on negative tests. Require positive and
 negative user cases, independently checked evidence, agreement across
@@ -444,7 +444,7 @@ let packet :=
 
 The example specifies successful shape and sequencing. A concrete reader
 must also expose any short-read, allocation or other failure policy.
-See [the test pairs](../tests/elaboration/README.md#runtime-indices).
+See [the test pairs](../../../tests/elaboration/README.md#runtime-indices).
 
 ## Proof boundary
 
@@ -573,7 +573,7 @@ recheck calls, obligations, observable argument evaluation and higher-order
 compatibility. Any change in a fixed external calling convention requires
 an ABI transition or a verified compatible wrapper. Invalidate dependent
 lowering when the interface changes. Preserve the same contract across
-optimization profiles. See the [acceptance cases](../tests/elaboration/README.md#erasure).
+optimization profiles. See the [acceptance cases](../../../tests/elaboration/README.md#erasure).
 
 ### Usage inference and polymorphism
 
@@ -635,7 +635,7 @@ Do not multiply argument evaluation counts by result demand. Preserve
 observable effects, failure and destruction across specialization.
 Only lift a callback count from a length when traversal, early exit and
 cancellation contracts justify that count. A lazy map alone promises
-no calls. See [usage scenarios](../tests/elaboration/README.md#usage).
+no calls. See [usage scenarios](../../../tests/elaboration/README.md#usage).
 
 ## Acceptance and trust
 

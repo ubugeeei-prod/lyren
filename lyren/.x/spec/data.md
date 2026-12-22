@@ -10,7 +10,7 @@ Solve constraints before defaulting. Unconstrained whole numbers default to arbi
 
 ## Arithmetic
 
-See the [division contract](../lyren/.x/spec/division.md) for stage boundaries, signed overflow and proof-directed failure handling.
+See the [division contract](division.md) for stage boundaries, signed overflow and proof-directed failure handling.
 
 | Expression or condition | Required observation |
 | --- | --- |
@@ -40,7 +40,7 @@ let separate = x * x - 16785408
 let fused = fma x x (-16785408)
 ```
 
-The exact product is 16785409. The separate result is zero and the fused result is one. A strict backend cannot silently contract, reassociate or reorder reductions. Relaxations require an explicit contract such as `fast f32`. See the [numeric profile](../lyren/.x/spec/numeric.md).
+The exact product is 16785409. The separate result is zero and the fused result is one. A strict backend cannot silently contract, reassociate or reorder reductions. Relaxations require an explicit contract such as `fast f32`. See the [numeric profile](numeric.md).
 
 Generate constants at the requested precision. Do not round through `f64`. Fixed decimal output respects the requested scale independent of sink. For a computable real, supply an approximation function from natural precision to rational and evidence that the absolute distance is at most `1 / (2 ** n)`. Erase the evidence after checking. Arbitrary mathematical reals need no such function. An algebraic FFT identity and a floating implementation error bound are separate obligations.
 

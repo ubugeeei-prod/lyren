@@ -39,7 +39,7 @@ Check higher-order forwarding and callback invocation separately.
 | `no_drop.into_inner slot` | Consume the wrapper and recover its owner exactly once. Use an optional slot and replace with none for repeated attempts. |
 | Fallible or asynchronous close | Expose the result or perform it in an explicit resource scope. Ordinary destruction cannot silently ignore mandatory close results. |
 
-Register delayed cleanup with `let _ = with defer ...;`. Execute nested cleanups in reverse acquisition order on success, failure and early exit. A transaction closes before its connection. Register the whole await expression when cleanup must suspend. Do not destroy an uninitialized slot or destroy a moved payload twice. A partial move cannot remove fields required by a custom destructor. See [inferred requirements and public move permissions](../lyren/.x/spec/destruction.md).
+Register delayed cleanup with `let _ = with defer ...;`. Execute nested cleanups in reverse acquisition order on success, failure and early exit. A transaction closes before its connection. Register the whole await expression when cleanup must suspend. Do not destroy an uninitialized slot or destroy a moved payload twice. A partial move cannot remove fields required by a custom destructor. See [inferred requirements and public move permissions](destruction.md).
 
 `ref a` borrows for sharing. `mut a` in a parameter requests exclusive access. `mut e` in a value creates a mutable place. Infer automatic borrowing at argument positions according to the required type. A short exclusive reborrow suspends conflicting access to the parent without consuming it. A reserved exclusive borrow can permit temporary reads that end before activation. This also applies beyond the first argument.
 
@@ -49,7 +49,7 @@ Capture only used places. Read-only access can capture a shared borrow. Mutation
 
 ## Placement and costs
 
-There is no required tracing GC or implicit reference counting. Arrays, inline values, stack buffers, arena storage, ownership pointers and explicitly shared pointers express different storage and lifetime contracts. Recursive source declarations need no user-written box at each edge. Preserve finite representation, expose possible allocation and prohibit unrequested whole-structure copies. See [construction in place](../lyren/.x/spec/placement.md) for scoped allocation, recursive handles and failure order.
+There is no required tracing GC or implicit reference counting. Arrays, inline values, stack buffers, arena storage, ownership pointers and explicitly shared pointers express different storage and lifetime contracts. Recursive source declarations need no user-written box at each edge. Preserve finite representation, expose possible allocation and prohibit unrequested whole-structure copies. See [construction in place](placement.md) for scoped allocation, recursive handles and failure order.
 
 - `stack.array u8 4096` uses bounded local storage. A pointer into it cannot escape. An arena borrows or owns its backing region. Escape is bounded by that region.
 - `box x` owns one allocation. `box.init` initializes the final destination directly. Select the allocator in an enclosing `with alloc` scope or by explicit argument. Propagate it through nested allocations. No silent alternative when the selected fixed arena is full. Expose `fail oom`.
@@ -60,7 +60,7 @@ Effects describe possibilities. Resource bounds describe quantities. For an oper
 
 ## Places, bits and raw memory
 
-[Addresses and access authority](../lyren/.x/spec/provenance.md) defines the shared derivation rule for raw pointers, foreign loans and device mappings.
+[Addresses and access authority](provenance.md) defines the shared derivation rule for raw pointers, foreign loans and device mappings.
 
 A place can support reading, writing, moving or borrowing independently. A bit field need not be addressable. Indexing a noncopyable element for inspection must not move it out of a live collection. Use `mem.replace` to return the old owner while leaving a valid replacement. `mem.swap` requires nonoverlap. A proof that two indices differ can justify two mutable element references if both bounds are established.
 

@@ -50,7 +50,7 @@ Abnormal exits, timeouts or invalid JSON produce ERROR. Runner exit codes are 0 
 
 | Family | Subject |
 | --- | --- |
-| R | One example per [draft rule](../spec/index.json) |
+| R | One example per [draft rule](../lyren/.x/spec/index.json) |
 | P | 20 acceptance and rejection pairs |
 | U, X, T | All 256 byte values for addition, byte escapes and single-byte string validity |
 | I, N | Signed division and integer representation boundaries |

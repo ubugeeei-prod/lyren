@@ -6,7 +6,7 @@ buffer, prove that each read stays in bounds, and compile it to a tight loop
 without a tracing garbage collector.
 
 **Pre-alpha.** The [bootstrap compiler](lyren/bootstrap/) rebuilds itself for a
-[subset of S0](spec/s0/). The full language and proof kernel are in development.
+[subset of S0](lyren/.x/spec/s0/). The full language and proof kernel are in development.
 Syntax, semantics, file formats and APIs can change without notice.
 
 ## Why Lyren?
@@ -48,7 +48,7 @@ track [coverage](.x/coverage.md), resource use and [source languages](.x/languag
 
 ## Read the design
 
-- [Design notes](docs/design.md) · [Specification](spec/) · [Decisions](spec/decisions.md) · [Open questions](spec/open.md)
+- [Design notes](docs/design.md) · [Specification](lyren/.x/spec/) · [Decisions](lyren/.x/spec/decisions.md) · [Open questions](lyren/.x/spec/open.md)
 - [Compiler](lyren/compiler/) · [Standard library](lyren/std/) · [Editor](lyren/lsp/) · [Plectra](plectra/)
 - [Performance goals](docs/performance.md) · [Benchmarks](.x/bench/) · [Contributing](CONTRIBUTING.md)
 - Japanese design book ([PDF](docs/book/language-design.pdf) · [HTML](docs/book/language-design.html), download and open locally)

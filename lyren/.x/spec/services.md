@@ -1,6 +1,6 @@
 # Library profile 1
 
-The [operation inventory](../../../spec/std-crosswalk.md) assigns a design
+The [operation inventory](std-crosswalk.md) assigns a design
 disposition to every row. Provided requires a primitive operation or
 evidence from the origin. Derived is implemented from smaller contracts.
 Target-only requires the indicated target family. Experimental is excluded
