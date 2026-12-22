@@ -367,6 +367,9 @@ statement, individual definitions and decimal count. The key grammar
 excludes NUL. Keep the order in an input value and assign the other
 three fields as text. A malformed frame traps before any output.
 
+To replace the whole selection, send the new keys as the saved order
+with the root frame. An empty order clears it. The reply is the same.
+
 ### Link the filter handler
 
 The filter narrows the list to entries whose text contains the query.
@@ -401,16 +404,24 @@ Pass the following bytes on stdin in order.
 4. The unmodified HTML draft
 
 Keep stdout as `picker.html` beside the draft on success. The builder
-checks both module envelopes, all 688 entries and the key width before
-writing HTML. The controls start disabled. A successful initial Wasm
-call enables them. If a later call fails, the list stays readable and
-the last successful statements stay on the page. Reload to start over.
+checks both module envelopes, all 688 entries, the key width and the
+keys of both example selections before writing HTML. The controls start
+disabled. A successful initial Wasm call enables them. If a later call
+fails, the list stays readable and the last successful statements stay
+on the page. Reload to start over.
 
 Select `std.iter.map` and then `std.option.map`. Follow 取り込み文を表示
 to see the grouped and individual forms. Check `env.std` to update
 both without changing selection order. The page runs one synchronous
 Wasm instance per change. Large selections can pause the page for
 several seconds.
+
+The buttons below `env.std` replace the selection in one call.
+パイプの例 selects five iterator operations and groups them as
+`let std.iter.(range, filter, take, map, collect)`. 入れ子の例 selects
+seven entries from three modules, and 選択解除 clears the selection.
+Each checkbox then follows the order returned by Wasm. The `env.std`
+setting and the filter query stay as they are.
 
 Type `read_exact` in 名前・トレイトで絞り込む to keep four entries, or
 `io::Read` to keep the 15 whose trait label contains it. Groups with no
@@ -419,7 +430,8 @@ the first visible checkbox, skipping the group links in between.
 The field sits outside the form, so Enter never submits it, and it
 appears only after the filter's first successful run. If a filter call fails, every entry is shown again and
 the field is withdrawn. The two handlers start independently.
-Use the original draft for presets and clipboard controls.
+Select the statement text to copy it. The original draft also has a
+clipboard button and a switch that shows or hides experimental entries.
 
 ## Mini examples
 

@@ -4,6 +4,98 @@
 let markup :=
   | (s : bytes) : u32 -> emit s
 
+// The draft's two example selections, in selection order. An empty key
+// ends each list.
+let preset := (
+  | pipe_preset
+  | nested_preset
+)
+
+let pipe_key :=
+  | (0 : u32) -> "std.iter.range"
+  | (1 : u32) -> "std.iter.filter"
+  | (2 : u32) -> "std.iter.take"
+  | (3 : u32) -> "std.iter.map"
+  | (4 : u32) -> "std.iter.collect"
+  | (_ : u32) -> ""
+
+let nested_key :=
+  | (0 : u32) -> "std.iter.map"
+  | (1 : u32) -> "std.iter.filter"
+  | (2 : u32) -> "std.iter.collect"
+  | (3 : u32) -> "std.option.map"
+  | (4 : u32) -> "std.option.and_then"
+  | (5 : u32) -> "std.io.read_exact"
+  | (6 : u32) -> "std.io.writer.write_all"
+  | (_ : u32) -> ""
+
+let preset_key :=
+  | (choice : preset) (i : u32) -> match choice with
+    | pipe_preset   -> pipe_key i
+    | nested_preset -> nested_key i
+
+let preset_label :=
+  | (choice : preset) -> match choice with
+    | pipe_preset   -> "パイプの例"
+    | nested_preset -> "入れ子の例"
+
+// The handler checks only key syntax and uniqueness. Check membership
+// in the directory too, so a button can never offer a missing entry.
+let check_preset :=
+  | (b seen : bytes) (first : u32) (choice : preset) (i : u32) : u32 -> (
+    let key := preset_key choice i;
+    match size key with
+      | 0 -> 0
+      | _ -> (
+        let row := find_row b key 0 (size key) first 0 (size seen);
+        let _ := require ((get (seen, row)) == 0);
+        let _ := put (seen, row, 1);
+        check_preset b seen first choice (i + 1)
+      )
+  )
+
+let check_presets :=
+  | (b : bytes) (first : u32) -> (
+    let _ := check_preset b (alloc 688) first pipe_preset 0;
+    check_preset b (alloc 688) first nested_preset 0
+  )
+
+let preset_keys :=
+  | (choice : preset) (i : u32) : u32 -> (
+    let key := preset_key choice i;
+    match size key with
+      | 0 -> 0
+      | _ -> (
+        let _ := match i with
+          | 0 -> 0
+          | _ -> emit ",";
+        let _ := emit key;
+        preset_keys choice (i + 1)
+      )
+  )
+
+let preset_button :=
+  | (choice : preset) -> (
+    let _ := emit "<button type=\"button\" data-keys=\"";
+    let _ := preset_keys choice 0;
+    let _ := emit "\">";
+    let _ := emit (preset_label choice);
+    emit "</button>\n"
+  )
+
+// Each button replaces the whole selection. The fieldset keeps them
+// disabled until Wasm starts.
+let selection_buttons :=
+  | (_ : u32) -> (
+    let _ := emit "<p>\n<button type=\"button\" data-keys=\"\">選択解除</button>\n";
+    let _ := preset_button pipe_preset;
+    let _ := preset_button nested_preset;
+    emit "</p>\n"
+  )
+
+// A button sends its keys as the saved order with the root checkbox as
+// the edit, as a root change does, so Wasm rebuilds both views from the
+// keys alone. The checkboxes then follow the order that Wasm returns.
 let connect_picker :=
   | (buf : bytes) (n : u32) -> (
     let _ := browser_module buf n;
@@ -12,12 +104,15 @@ let connect_picker :=
     let _ := emit "const controls = byId('controls')\n";
     let _ := emit "const order = byId('order')\n";
     let _ := emit "const root = byId('root')\n";
-    let _ := emit "function invoke(target) {\n";
+    let _ := emit "const boxes = controls.querySelectorAll('li input')\n";
+    let _ := emit "function invoke(target, keys = order.value) {\n";
     let _ := emit "  try {\n";
-    let _ := emit "    const input = field(order.value).concat(+root.checked,\n";
+    let _ := emit "    const input = field(keys).concat(+root.checked,\n";
     let _ := emit "      field(target.value), +target.checked)\n";
     let _ := emit "    const fields = decoder.decode(run(input)).split('\\0')\n";
     let _ := emit "    if (fields.length !== 4) throw new RangeError()\n";
+    let _ := emit "    const chosen = new Set(fields[0].split(','))\n";
+    let _ := emit "    for (const box of boxes) box.checked = chosen.has(box.value)\n";
     let _ := emit "    order.value = fields[0]\n";
     let _ := emit "    byId('grouped').textContent = fields[1]\n";
     let _ := emit "    byId('flat').textContent = fields[2]\n";
@@ -30,7 +125,9 @@ let connect_picker :=
     let _ := emit "    throw error\n";
     let _ := emit "  }\n}\n";
     let _ := emit "byId('picker').reset()\n";
-    emit "controls.addEventListener('change', e => invoke(e.target))\n"
+    let _ := emit "controls.addEventListener('change', e => invoke(e.target))\n";
+    let _ := emit "for (const button of controls.querySelectorAll('button'))\n";
+    emit "  button.addEventListener('click', () => invoke(root, button.dataset.keys))\n"
   )
 
 // Cache the immutable entry text once. Wasm supplies every hidden flag
@@ -112,6 +209,7 @@ let picker_form :=
     let _ := emit "選び直すと末尾に移ります。</p>\n";
     let _ := emit "<label><input id=\"root\" type=\"checkbox\" value=\"\">";
     let _ := emit "<code>env.std</code> から始める</label>\n";
+    let _ := selection_buttons 0;
     let _ := emit "<h2 id=\"imports\">取り込み文</h2>\n";
     let _ := emit "<h3 id=\"grouped-title\">まとめて取り込む</h3>\n";
     let _ := emit (grouped_region 0);
@@ -147,6 +245,7 @@ let main :=
     let data := read_directory 688;
     let directory (b, first, end) := data;
     let _ := check_widths b first end;
+    let _ := check_presets b first;
     let _ := directory_start 0;
     let _ := picker_style 0;
     let _ := directory_heading 0;
