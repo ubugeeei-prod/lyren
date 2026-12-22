@@ -66,6 +66,17 @@ lists the verdict.
 | [reused](cases/reused.lr) | owned | One default value passed twice is a second use of a moved value. |
 | [logged_argument](cases/logged_argument.lr) | effects | An argument fixes the target at the call, so the entry's log belongs to `main`. |
 | [silent_bound](cases/silent_bound.lr) | effects | A bound without `log` rejects that log. |
+| [filled](cases/filled.lr) | missing | `coord ()` with an initializer for every field. |
+| [supplied](cases/supplied.lr) | missing | Giving the required field explicitly. |
+| [earlier](cases/earlier.lr) | cycle | An initializer reads the field before it. |
+| [unknown_label](cases/unknown_label.lr) | missing | A label the record does not declare. |
+| [twice_given](cases/twice_given.lr) | missing | One field given twice. |
+| [wrong_field](cases/wrong_field.lr) | missing | A `bool` for a `u32` field. |
+| [self_read](cases/self_read.lr) | cycle | An initializer that reads its own field. |
+| [untyped_field](cases/untyped_field.lr) | cycle | Fields whose initializers give their types. |
+| [moved_field](cases/moved_field.lr) | cycle | An initializer that moves an earlier `handle` field away. |
+| [suppressed](cases/suppressed.lr) | override | An explicit field skips its logging initializer under `/ fail`. |
+| [initialized](cases/initialized.lr) | override | An omitted field runs it, so `/ fail` rejects the log. |
 
 ## Controls
 
@@ -90,6 +101,9 @@ Each of these changes made the comparison fail.
 - The checker that resolves every default call at the end of its
   declaration: row guard is `unsupported effects`, `verdict: differs from
   the status`.
+- The checker from before records: rows missing and cycle are
+  `unsupported expression` at the record, `verdict: differs from the
+  status`.
 
 ## Run on Apple silicon
 
@@ -108,7 +122,7 @@ cat lyren/syntax/{arena,lexer,expressions,groups,clauses}.lr \
   lyren/elaborate/parse.lr > parse.lr
 cat lyren/syntax/arena.lr lyren/elaborate/{tree,words,print,arena}.lr \
   lyren/elaborate/{types,scope,effects,expressions,guards,declarations}.lr \
-  lyren/elaborate/{report,main}.lr > filter.lr
+  lyren/elaborate/{report,records,main}.lr > filter.lr
 cat lyren/syntax/arena.lr lyren/elaborate/{tree,words,print}.lr \
   lyren/interpret/{arena,values,evaluate,guards,run,observe,main}.lr \
   > evaluator.lr
@@ -118,5 +132,5 @@ cat lyren/syntax/{arena,lexer,expressions,groups,clauses}.lr \
 ```
 
 Trim each unit with `bind_input.lr`, compile it with C0, lower it and
-link it. On darwin-01 the trimmed filter takes 70,463 bytes, the parse
+link it. On darwin-01 the trimmed filter takes 77,222 bytes, the parse
 filter 39,871, the evaluator 45,384 and the comparator 50,404.
