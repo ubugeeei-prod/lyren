@@ -22,7 +22,8 @@ and model means [model.lr](../../../lyren/test/model.lr).
 | Formatter | filter.lr | UTF-8 document |
 
 Each invocation must exit zero. A suite comparison failure prints a diagnostic
-and traps. The matrix uses the five inputs and eight insertions in
+and traps. The runner then builds the [next-dialect syntax tests](../syntax/)
+from the same slot. The matrix uses the five inputs and eight insertions in
 [matrix.lr](matrix.lr). The counts are pinned per input.
 
 | Fixture | UTF-16 units | Valid boundaries | Edits |

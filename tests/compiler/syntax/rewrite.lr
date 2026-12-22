@@ -1,0 +1,164 @@
+// Token-aware rewrites of a source. The scan state before each byte is 0
+// in code, 1 inside a string, 2 right after a backslash inside a string
+// and 3 inside a line comment. Only code changes, so literals and comments
+// keep every byte.
+let rewrite_state :=
+  | (source : bytes) (i state : u32) : u32 -> (
+    let c := get (source, i);
+    let next := match (i + 1) < (size source) with
+      | true  -> get (source, i + 1)
+      | false -> 0;
+    match state with
+      | 0 -> match true with
+        | _ when c == 34 -> 1
+        | _ when c == 47 -> match next == 47 with
+          | true  -> 3
+          | false -> 0
+        | _ -> 0
+      | 1 -> match true with
+        | _ when c == 92 -> 2
+        | _ when c == 34 -> 0
+        | _ when c == 10 -> 0
+        | _ -> 1
+      | 2 -> 1
+      | _ -> match c == 10 with
+        | true  -> 0
+        | false -> 3
+  )
+
+let rewrite_span :=
+  | (source target : bytes) (i end at : u32) : u32 -> match i < end with
+    | false -> at
+    | true  -> (
+      let _ := put (target, at, get (source, i));
+      rewrite_span source target (i + 1) end (at + 1)
+    )
+
+let rewrite_exact :=
+  | (target : bytes) (length : u32) : bytes -> (
+    let copy := alloc length;
+    let _ := rewrite_span target copy 0 length 0;
+    copy
+  )
+
+let rewrite_spaces :=
+  | (source replacement target : bytes) (i at state : u32) : u32 ->
+    match i < (size source) with
+      | false -> at
+      | true  -> (
+        let c := get (source, i);
+        let next := rewrite_state source i state;
+        let replaced := match state with
+          | 0 -> c == 32
+          | _ -> false;
+        match replaced with
+          | true  -> (
+            let moved := copy_into target replacement at 0;
+            rewrite_spaces source replacement target (i + 1) moved next
+          )
+          | false -> (
+            let _ := put (target, at, c);
+            rewrite_spaces source replacement target (i + 1) (at + 1) next
+          )
+      )
+
+// Replace every space in code with the given text.
+let respaced :=
+  | (source replacement : bytes) : bytes -> (
+    let room := (size source) * ((size replacement) + 1);
+    let target := alloc room;
+    let length := rewrite_spaces source replacement target 0 0 0;
+    rewrite_exact target length
+  )
+
+let rewrite_word_byte :=
+  | (c : u32) : bool -> match true with
+    | _ when (c - 97) < 26 -> true
+    | _ when (c - 65) < 26 -> true
+    | _ when (c - 48) < 10 -> true
+    | _ -> c == 95
+
+let rewrite_word_start :=
+  | (c : u32) : bool -> match (c - 48) < 10 with
+    | true  -> false
+    | false -> rewrite_word_byte c
+
+let rewrite_word_end :=
+  | (source : bytes) (i : u32) : u32 -> match i < (size source) with
+    | false -> i
+    | true  -> match rewrite_word_byte (get (source, i)) with
+      | true  -> rewrite_word_end source (i + 1)
+      | false -> i
+
+let rewrite_spells :=
+  | (source word : bytes) (start end i : u32) : bool -> match i == (size word) with
+    | true  -> (start + i) == end
+    | false -> match (start + i) < end with
+      | false -> false
+      | true  -> match (get (source, start + i)) == (get (word, i)) with
+        | true  -> rewrite_spells source word start end (i + 1)
+        | false -> false
+
+let rewrite_keyword :=
+  | (source : bytes) (start end : u32) : bool -> match true with
+    | _ when rewrite_spells source "let" start end 0 -> true
+    | _ when rewrite_spells source "match" start end 0 -> true
+    | _ when rewrite_spells source "with" start end 0 -> true
+    | _ -> rewrite_spells source "when" start end 0
+
+let rewrite_names :=
+  | (source target : bytes) (i at state : u32) : u32 ->
+    match i < (size source) with
+      | false -> at
+      | true  -> (
+        let c := get (source, i);
+        let starts := match state with
+          | 0 -> rewrite_word_start c
+          | _ -> false;
+        match starts with
+          | true  -> (
+            let end := rewrite_word_end source i;
+            let copied := rewrite_span source target i end at;
+            let extended := match rewrite_keyword source i end with
+              | true  -> copied
+              | false -> copy_into target "_renamed" copied 0;
+            rewrite_names source target end extended 0
+          )
+          | false -> (
+            let _ := put (target, at, c);
+            let next := rewrite_state source i state;
+            rewrite_names source target (i + 1) (at + 1) next
+          )
+      )
+
+// Append _renamed to every name in code. Keywords, numbers, literals and
+// comments keep their bytes.
+let renamed :=
+  | (source : bytes) : bytes -> (
+    let target := alloc ((size source) * 9);
+    let length := rewrite_names source target 0 0 0;
+    rewrite_exact target length
+  )
+
+let rewrite_boundaries :=
+  | (b source target : bytes) (i previous at : u32) : u32 -> (
+    let start := token_start b i;
+    let gap := rewrite_span source target previous start at;
+    match (token_kind b i) == token_eof with
+      | true  -> gap
+      | false -> (
+        let _ := put (target, gap, 10);
+        let end := token_end b i;
+        let copied := rewrite_span source target start end (gap + 1);
+        rewrite_boundaries b source target (i + 1) end copied
+      )
+  )
+
+// Put a line break before every token of the last parse and keep the
+// trivia before it. This reads the token table, so parse source first.
+let broken_lines :=
+  | (b source : bytes) : bytes -> (
+    let target := alloc ((size source) * 2);
+    let length := rewrite_boundaries b source target 0 0 0;
+    rewrite_exact target length
+  )
