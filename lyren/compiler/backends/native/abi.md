@@ -59,6 +59,13 @@ Only member bytes are read, so padding never matters. A Boolean member
 must hold 0 or 1, as checked by `c_lift_boolean`. The values are two
 words per member, low then high. Signed members keep their bits.
 
+`c_write_image (target, members, laid, values, image)` is the inverse. It
+checks every value first, so a refusal writes nothing: the image must
+hold exactly one record, the values two words per member, a Boolean 0 or
+1 and every value must fit its member. Then it writes member bytes only.
+Padding keeps whatever the image held, which suits a native call slot.
+Zero the padding before exporting a serialized image.
+
 ## Calls
 
 [abi_calls.lr](abi_calls.lr) follows abi.lr. `c_lower (target, result,
@@ -103,6 +110,20 @@ The result is `c_bytes_at` with the first byte and the byte count, or
 flat data address space of native profile 1. A board supplies them from
 its descriptor.
 
+## Status results
+
+A fallible function returns a signed i32 status, zero for success, and
+takes a final output pointer when a payload exists.
+`c_lower_status (target, payload, params)` in abi_calls.lr lowers that
+signature, so the pointer counts toward the parameter limit and takes
+the next home after the last parameter. [abi_status.lr](abi_status.lr)
+follows abi.lr and handles the slot in both directions:
+
+| Direction | Success | Failure |
+| --- | --- | --- |
+| `c_take_status`, after a foreign call | Reads the payload with `c_read_image`, which can still refuse it | Returns the status without reading the slot, which the callee left untouched |
+| `c_give_status`, returning to a foreign caller | Writes the payload with `c_write_image` and returns 0, or refuses without writing | Returns the status without writing. A failure with status 0 is refused, since the caller would read a slot holding no payload |
+
 ## Checks
 
 [Suite 44](../../../../tests/compiler/abi/) replays the
@@ -121,8 +142,9 @@ cat $n/abi.lr $n/abi_calls.lr $t/words.lr $t/calls.lr $t/probes.lr > "$work/abi.
 "$work/abi" < lyren/.x/tests/abi.jsonl | cmp - $t/rows.txt
 ```
 
-Build the span program the same way from `abi.lr`, `abi_spans.lr`,
-`words.lr` and `spans.lr`, and compare its listing with `spans.txt`.
+Build the span and status program the same way from `abi.lr`,
+`abi_spans.lr`, `abi_status.lr`, `words.lr`, `status.lr` and `spans.lr`,
+and compare its listing with `spans.txt`.
 
 ## Limits
 

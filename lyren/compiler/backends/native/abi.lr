@@ -348,3 +348,93 @@ let c_read_image :=
       | false -> c_unreadable (c_wrong_length, 0)
       | true  -> c_read_members (t, members, laid, image, alloc (count * 8), 0)
   )
+
+// Why values do not encode: the image is not exactly one record long, the
+// values are not two words per member, a Boolean value is not 0 or 1, or a
+// value does not fit its member.
+let c_unencodable := (
+  | c_slot_length
+  | c_value_count
+  | c_truth_out_of_range
+  | c_value_beyond_width
+)
+
+// Every member written, or the reason and the member index. A refusal
+// writes nothing.
+let c_written := (
+  | c_written_image
+  | c_unwritable (c_unencodable, u32)
+)
+
+// Whether a value of two words fits a member of width bytes.
+let c_fits_member :=
+  | (width : u32, low : u32, high : u32) : bool -> match width with
+    | 8 -> true
+    | 4 -> high == 0
+    | 2 -> match high == 0 with
+      | true  -> low < 65536
+      | false -> false
+    | _ -> match high == 0 with
+      | true  -> low < 256
+      | false -> false
+
+// Check every value before writing any, so that a refusal leaves the
+// image as it was.
+let c_check_values :=
+  | (t : c_target, members : c_members, values : bytes, i : u32) : c_written ->
+    match members with
+      | c_members_end          -> c_written_image
+      | c_member (_, ty, rest) -> (
+        let low := c_word (values, i * 8);
+        let high := c_word (values, (i * 8) + 4);
+        let fits := c_fits_member (c_type_size (t, ty), low, high);
+        match fits with
+          | false -> c_unwritable (c_value_beyond_width, i)
+          | true  -> match c_valid_bits (ty, low) with
+            | true  -> c_check_values (t, rest, values, i + 1)
+            | false -> c_unwritable (c_truth_out_of_range, i)
+      )
+
+// Write count little-endian bytes of word n from at.
+let c_put_little :=
+  | (image : bytes, at : u32, count : u32, n : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := put (image, at, n % 256);
+      c_put_little (image, at + 1, count - 1, n / 256)
+    )
+
+let c_write_members :=
+  | (t : c_target, members : c_members, laid : c_layout, values : bytes,
+     image : bytes, i : u32) : c_written -> match members with
+    | c_members_end          -> c_written_image
+    | c_member (_, ty, rest) -> (
+      let at := c_member_offset (laid, i);
+      let width := c_type_size (t, ty);
+      let low := c_word (values, i * 8);
+      let _ := match width with
+        | 8 -> (
+          let _ := c_put_little (image, at, 4, low);
+          c_put_little (image, at + 4, 4, c_word (values, (i * 8) + 4))
+        )
+        | _ -> c_put_little (image, at, width, low);
+      c_write_members (t, rest, laid, values, image, i + 1)
+    )
+
+// Encode values, two words per member as c_read_image returns them, into
+// an image of exactly one record, given laid, the layout of the same
+// members. Only member bytes are written: padding keeps whatever the image
+// held. Zero it before exporting a serialized image.
+let c_write_image :=
+  | (t : c_target, members : c_members, laid : c_layout, values : bytes,
+     image : bytes) : c_written -> (
+    let c_layout (extent, _, offsets) := laid;
+    let counted := (size values) == (2 * (size offsets));
+    match (size image) == extent with
+      | false -> c_unwritable (c_slot_length, 0)
+      | true  -> match counted with
+        | false -> c_unwritable (c_value_count, 0)
+        | true  -> match c_check_values (t, members, values, 0) with
+          | c_written_image     -> c_write_members (t, members, laid, values, image, 0)
+          | c_unwritable reason -> c_unwritable reason
+  )

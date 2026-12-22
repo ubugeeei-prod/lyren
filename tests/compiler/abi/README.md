@@ -10,7 +10,7 @@ each below C0's source limit.
 | Program | Sources after [words.lr](words.lr) | Listing |
 | --- | --- | --- |
 | Records and calls | abi.lr, abi_calls.lr, [calls.lr](calls.lr), [probes.lr](probes.lr) | [rows.txt](rows.txt) |
-| Spans | abi.lr, abi_spans.lr, [spans.lr](spans.lr) | [spans.txt](spans.txt) |
+| Spans and status results | abi.lr, abi_spans.lr, abi_status.lr, [status.lr](status.lr), [spans.lr](spans.lr) | [spans.txt](spans.txt) |
 
 Each program prints every row's id followed by checked or pending. A row
 checked by one program is pending in the other. A checked row spells
@@ -32,6 +32,7 @@ each program prints its adjacent cases and the number of rows it checked.
 | `abi_length` | Spans | A null span of one u8 |
 | `abi_empty` | Spans | A null span of no u8 |
 | `abi_overflow` | Spans | 1073741824 u32 at the board's SRAM 0x20000000 |
+| `abi_status` | Spans | Status -1 taken from a callee of the header with every slot byte 0xa5: whether the slot keeps the sentinel and whether a value comes out |
 
 `change` is the provider of the [peer fixtures](../../../lyren/.x/tests/interop/README.md)
 written in S0. It flips the low bit of the tag and adds 2 to the count,
@@ -75,6 +76,16 @@ device and as RAM, flash as read-only and as RAM, a u64 element on the
 board, an address beyond 32 bits, a 4 GiB view on x86-64, 2^61 u64, a
 last byte past 2^64 and a misaligned u64.
 
+The adjacent status results take status 0 with a header in the slot,
+statuses 1 and -2^31 with the sentinel, a Boolean payload of 2 and a
+short slot. They hand a success to a sentinel slot, which keeps its
+padding bytes 0xa5, failures 22 and 0, a tag of 256, a (u32,bool)
+payload whose second value is 2, so the valid count is not written
+either, and a slot one byte too long. The adjacent calls add fallible
+signatures: the output pointer after one u32, none without a payload,
+the pointer on the stack after six u32 on x86-64, and 127 parameters
+plus the pointer refused.
+
 Expected values come from the row's expect and, for adjacent cases, from
 the rules in [35-abi.md](../../../lyren/.x/spec/35-abi.md#native), the
 [board contract](../../../lyren/.x/spec/36-freestanding.md#board-contract),
@@ -87,11 +98,12 @@ alignment and offset.
 lowering's decisions and the values come from running `change`. No
 adapter moves values into those homes yet, so no foreign caller has
 exercised these conventions against Lyren code. Likewise no adapter
-reads memory through a lifted span yet.
+reads memory through a lifted span yet, and `abi_status` checks the slot
+rules with a status the probe supplies, not one a foreign callee
+returned.
 
 ## Pending rows
 
-- Status results: `abi_status`
 - Ownership, callbacks and failure: `abi_owner`, `abi_release`,
   `abi_callback`, `abi_throw`, `abi_panic` and `abi_quiesce`
 - Foreign peers and bindings: `abi_target`, `abi_zig`, `abi_cpp`,
