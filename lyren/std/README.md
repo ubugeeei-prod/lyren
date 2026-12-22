@@ -56,7 +56,8 @@ or `out_of_range` and never wrapping. `word_parts` gives the sign and
 magnitude of a word. An operand with a bit above its width, or a width
 outside 1 through 32, traps. The
 [division programs](../.x/tests/division/README.md) check every pair of
-each format up to width 8 against an independent oracle.
+each format up to width 8 against an independent oracle, and the
+boundary words and literals of every wider format against closed forms.
 
 ## Atomic orders
 
