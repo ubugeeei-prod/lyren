@@ -66,6 +66,9 @@ Each case changes one thing next to a scenario row.
 | [untyped](cases/untyped.lr) | poly | An untyped input is unsupported, not rejected. |
 | [forward](cases/forward.lr) | skip | Eight nested checks of later declarations are accepted. |
 | [nesting](cases/nesting.lr) | skip | A ninth ends with `limit nesting` instead of a native trap. |
+| [pure_closure](cases/pure_closure.lr) | hidden | A pure clause handed to `apply` keeps the guard pure and runs. |
+| [impure_argument](cases/impure_argument.lr) | poly | A logging predicate cannot stand where an input expects a pure one. |
+| [bound_variable](cases/bound_variable.lr) | open | An effect variable does not fit a declared `log` bound. |
 
 ## Controls
 
@@ -82,6 +85,9 @@ Each of these changes made the replay fail when it was added.
 - Making the candidate an owner and releasing it when its guard fails.
   Row fallback then drops the handle once when the guard fails and again
   in `recover`, and its run ends `invalid 2`.
+- Letting a guard keep an effect variable. Row open is then accepted.
+- Never solving a callee's effect variable at a call. Row poly is then
+  rejected for effect.
 
 ## Run on Apple silicon
 
@@ -92,7 +98,7 @@ one program with the filters.
 cat lyren/syntax/{arena,lexer,expressions,groups,clauses}.lr > parser.lr
 cat lyren/syntax/arena.lr lyren/elaborate/{tree,words,print}.lr > loader.lr
 cat parser.lr lyren/elaborate/parse.lr | trim > parse.lr
-cat loader.lr lyren/elaborate/{arena,types,scope,expressions}.lr \
+cat loader.lr lyren/elaborate/{arena,types,scope,effects,expressions}.lr \
   lyren/elaborate/{guards,declarations,report,main}.lr | trim > checker.lr
 cat loader.lr lyren/interpret/{arena,values,evaluate}.lr \
   lyren/interpret/{guards,run,observe,main}.lr | trim > evaluator.lr
@@ -104,6 +110,6 @@ printf C | cat - image | ./checker
 printf R | cat - image | ./evaluator
 ```
 
-The trimmed units have 39,555, 50,277, 35,974 and 52,673 of C0's
-81,919 input bytes. The whole suite took 7.0 s on Darwin, including
-four compilations, 21 parses, 21 checks and 12 runs.
+The trimmed units have 39,555, 56,588, 36,860 and 52,673 of C0's
+81,919 input bytes. The whole suite took 5.9 s on Darwin, including
+four compilations, 27 parses, 27 checks and 14 runs.

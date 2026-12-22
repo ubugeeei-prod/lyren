@@ -18,6 +18,7 @@ let evaluate_node :=
     | 3  -> string_value b v node
     | 7  -> evaluate_apply b v node
     | 8  -> evaluate_group b v node how
+    | 12 -> plain_value v value_closure node (node_start b node)
     | 17 -> evaluate_match b v node
     | _  -> lacking v lacking_expression (node_start b node)
 
@@ -191,12 +192,20 @@ let argument_state :=
       | false -> held_owner
   )
 
+// An implicit input in braces, such as {e : effect}, takes no argument.
+// Effects are not values, so nothing binds it at run time.
+let braced :=
+  | (b : bytes) (pattern : u32) : bool -> match (node_kind b pattern) == tree_group with
+    | true  -> (node_detail b pattern) == 123
+    | false -> false
+
 // Bind each argument as a hidden binding in the caller's scope, so no
 // argument sees an input of the callee. Return whether every input got
 // exactly one argument.
 let pass_arguments :=
   | (b v : bytes) (pattern argument : u32) : bool -> match true with
     | _ when pattern == 0 -> argument == 0
+    | _ when braced b pattern -> pass_arguments b v (next_sibling b pattern) argument
     | _ when argument == 0 -> false
     | _ -> (
       let mode := input_mode b pattern;
@@ -211,6 +220,7 @@ let pass_arguments :=
 let name_inputs :=
   | (b v : bytes) (pattern index : u32) : u32 -> match pattern with
     | 0 -> 0
+    | _ when braced b pattern -> name_inputs b v (next_sibling b pattern) index
     | _ -> (
       let inner := first_child b pattern;
       let binder := match inner with
@@ -251,9 +261,10 @@ let enter_frame :=
     result
   )
 
-let call_function :=
-  | (b v : bytes) (index argument at : u32) : u32 -> (
-    let clause := first_child b (run_declaration_value v index);
+// Call one clause in a frame of its own. Its drops count for the
+// declaration at index.
+let call_clause :=
+  | (b v : bytes) (index clause argument at : u32) : u32 -> (
     let first := first_child b (first_child b clause);
     let base := run_binding_count v;
     match pass_arguments b v first argument with
@@ -262,6 +273,21 @@ let call_function :=
         let _ := name_inputs b v first base;
         enter_frame b v index base (clause_body b clause)
       )
+  )
+
+let call_function :=
+  | (b v : bytes) (index argument at : u32) : u32 -> (
+    let clause := first_child b (run_declaration_value v index);
+    call_clause b v index clause argument at
+  )
+
+// A clause value sees only its inputs and the unit's declarations, so a
+// clause that uses a local of its surroundings cannot run yet. Its drops
+// count for the declaration that calls it.
+let call_closure :=
+  | (b v : bytes) (clauses argument at : u32) : u32 -> (
+    let running := (load_word v 40) - 1;
+    call_clause b v running (first_child b clauses) argument at
   )
 
 // The prelude's some wraps its argument. log records its string as an
@@ -308,5 +334,6 @@ let evaluate_apply :=
       | 8  -> call_function b v (value_first v callee) argument at
       | 9  -> call_prelude b v (value_first v callee) argument at
       | 10 -> construct b v (value_first v callee) argument at
+      | 11 -> call_closure b v (value_first v callee) argument at
       | _  -> lacking v lacking_call at
   )

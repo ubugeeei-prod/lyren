@@ -22,18 +22,18 @@ declaration whose call dropped each resource.
 | dead | [dead.lr](dead.lr): `probe` logs, subject `none` | rejected effect | |
 | move | [move.lr](move.lr): `probe` takes `handle` by value | rejected ownership | |
 | unique | [unique.lr](unique.lr): `probe` takes `mut handle` | rejected ownership | |
+| poly | [poly.lr](poly.lr): `probe` passes the pure `ready` to `apply`, whose effects are its predicate's | accepted | 1 entry, `use`, dropped in `use` |
+| open | [open.lr](open.lr): `probe` has an effect variable that no input fixes | rejected effect | |
+| hidden | [hidden.lr](hidden.lr): `probe` passes a logging clause to `apply` | rejected effect | |
 
 These rows are pending until the checker has the feature in the second
 column.
 
 | Row | Missing |
 | --- | --- |
-| poly | Effect variables such as `{e : effect}` |
 | capture | Usage annotations such as `(probe @ 1 : ...)`, which the parser reads |
 | cell | Cells and their `state` writes |
 | suspend | Futures and `await` |
 | failure | `fail` and a type for no result |
 | partial | Recursion, whose unproved termination has the `diverge` effect |
-| hidden | Clause values invoked as closures |
 | implicit | Default fields such as `(seed : u32 := random ())`, which the parser reads |
-| open | Effect variables |
