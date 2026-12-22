@@ -111,6 +111,12 @@ with an ordinary match where full Lyren would use `attempt`.
   test there. Native code still traps on a zero B0 division, which only
   a forged `divisor 0` can reach.
 
+The suite also runs `//compiler:cost` on the library before guard.lr.
+`check_divisor`, `div`, `mod`, `quot`, `rem`, `int` and `uint` must each
+report no effect, no allocation request and no arena bytes. The
+library traps on an impossible width or word by a zero division, since
+`write 256` would add a write to every operation.
+
 ## Remaining rows
 
 * `slash`, `percent`, `zero`, `transparent` and `unknown` need a
