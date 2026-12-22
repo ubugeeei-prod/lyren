@@ -360,25 +360,28 @@ let reload :=
       )
 
 // The destination is scratch until accepted. The caller keeps old live
-// throughout the edit and must supply a distinct slot for the result.
+// throughout the edit and must supply a distinct slot for the result. The
+// size check reads no bytes, so it runs before the replacement is scanned.
 let splice :=
   | (old : revision, doc : revision, start : u32, end : u32, replacement : bytes) -> (
     let n := byte_count old;
     let added := size replacement;
     let length := (n - (end - start)) + added;
-    match true with
-      | _ when (utf8_valid_prefix replacement) < added -> invalid_utf8
-      | _ when fits_snapshot (doc, length) -> (
-        let text := source old;
-        let out := source doc;
-        let _ := copy_span (text, out, 0, start, 0);
-        let at := copy_span (replacement, out, 0, added, start);
-        let _ := copy_span (text, out, end, n, at);
-        let window := edit_window (old, doc, start, end, added, length);
-        let limit := adoption_limit (old, length);
-        build_index (old, doc, (version old) + 1, last_id old, length, window, limit)
-      )
-      | _ -> full_snapshot
+    match fits_snapshot (doc, length) with
+      | false -> full_snapshot
+      | true  -> match (utf8_valid_prefix replacement) < added with
+        | true  -> invalid_utf8
+        | false -> (
+          let text := source old;
+          let out := source doc;
+          let _ := copy_span (text, out, 0, start, 0);
+          let at := copy_span (replacement, out, 0, added, start);
+          let _ := copy_span (text, out, end, n, at);
+          let window := edit_window (old, doc, start, end, added, length);
+          let limit := adoption_limit (old, length);
+          let number := (version old) + 1;
+          build_index (old, doc, number, last_id old, length, window, limit)
+        )
   )
 
 let edit_range :=

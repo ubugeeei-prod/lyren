@@ -18,7 +18,7 @@ and model means [model.lr](../../../lyren/test/model.lr).
 | Formatted ranges | runtime, compare.lr, formats.lr | Empty |
 | Direct cases | runtime, checks.lr, cases.lr | Empty |
 | Recorded lines | model, runtime, checks.lr, lines.lr | lines.jsonl |
-| Limits | runtime, checks.lr, compare.lr, limits.lr | One byte per run, `c`, `d`, `e`, `l` or `s` |
+| Limits | runtime, checks.lr, compare.lr, limits.lr | One byte per run, `c`, `d`, `e`, `l`, `p` or `s` |
 | Formatter | filter.lr | UTF-8 document |
 
 Each invocation must exit zero. A suite comparison failure prints a diagnostic
@@ -85,6 +85,10 @@ adoption limit, which no fixture here reaches.
   most one visit and one 5-byte comparison. The result must equal a fresh
   parse. Early lines keep their IDs, later ones get fresh ascending IDs.
   Without the limit, this run exhausted the backend's fuel.
+  Mode `p` pastes 500,000 valid bytes into a 16-byte slot 64 times. Each
+  edit must fail as `full_snapshot` and leave the text alone. When edit
+  validated the UTF-8 first, each rejection read all 500,000 bytes, and the
+  run exhausted the fuel.
 
 ## Range replacements
 
