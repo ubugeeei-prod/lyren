@@ -12,6 +12,7 @@ cat plectra/wire.lr "$P/session_wire.lr" \
   "$P"/{index,order,instructions,module,session_verify}.lr \
   "$P"/{session_cache,session_module,session}.lr > "$D/lib.lr"
 cat "$D/lib.lr" "$Q/session.lr" > "$D/unit.lr"
+cat "$D/lib.lr" "$Q/session_bounds.lr" > "$D/bounds.lr"
 cat "$D/lib.lr" "$Q/session_limits.lr" > "$D/large.lr"
 cat "$D/lib.lr" "$Q/session_probe.lr" > "$D/probe.lr"
 ```
@@ -102,6 +103,7 @@ resource cases in separate invocations to give each a fresh fuel budget.
 
 ```
 "$D/unit" < /dev/null
+"$D/bounds" < /dev/null
 "$D/large" < /dev/null
 printf S | "$D/large"
 "$D/probe" < plectra/examples/poly.json > "$D/session.wasm"
@@ -112,7 +114,11 @@ printf '{}' | "$D/probe"
 The lifecycle suite uses hand-encoded Wasm, including the changed arithmetic
 opcode and shifted call index. It covers rollback after invalid edits,
 unknown and injected functions, renumbering, FIFO eviction, canonical
-spellings and a hash collision. The resource cases exercise 8,500
+spellings and a hash collision. The bounds suite calls each update on an
+empty session, clamps the limit to 24 bits and rejects ranges past the
+buffer or across the stored model. It fills the model to capacity, so a
+longer replacement must fail and an equally long one must fit. The
+resource cases exercise 8,500
 constants, the input boundary, byte-budget eviction and an allocation-free
 snapshot. The probe accepts one module on stdin. Success requires cold and
 warm bytes to agree with zero warm rebuilds. It emits the warm Wasm or a
