@@ -61,7 +61,7 @@ let cell_member :=
       | _ when shadowed -> false
       | _ -> (lookup_declaration b v atom) == 0;
     match prelude with
-      | true  -> plain_value v value_prelude word_set at
+      | true  -> shared_prelude word_set
       | false -> lacking v lacking_expression at
   )
 
@@ -97,7 +97,7 @@ let write_cell :=
         let _ := match made with
           | true  -> drop_value v target at
           | false -> 0;
-        plain_value v value_unit 0 at
+        shared_value shared_unit
       )
   )
 
@@ -171,9 +171,9 @@ let nominal_declaration :=
     | false -> false
     | true  -> (word_code b (first_child b value)) == word_new
 
-// A top-level value is evaluated at each use in the scope of the unit,
-// which has no local and no capture. It runs no effect, and one that holds
-// a resource is not supported yet.
+// A top-level value is evaluated in the scope of the unit, which has no
+// local and no capture. It runs no effect, and one that holds a resource
+// is not supported yet.
 let declared_constant :=
   | (b v : bytes) (value at : u32) : u32 -> (
     let floor := load_word v 20;
@@ -188,7 +188,7 @@ let declared_constant :=
       | false -> result
   )
 
-let declared_value :=
+let made_declared :=
   | (b v : bytes) (index at : u32) : u32 -> (
     let value := run_declaration_value v index;
     let callable := (node_kind b value) == tree_clauses;
@@ -199,20 +199,34 @@ let declared_value :=
       | _ -> declared_constant b v value at
   )
 
+// A declaration's function, constructor or top-level value is made at its
+// first use, and every later use shares it, so reading a top-level value
+// never runs its initializer again.
+let declared_value :=
+  | (b v : bytes) (index at : u32) : u32 -> match run_declaration_shared v index with
+    | 0 -> (
+      let made := made_declared b v index at;
+      let _ := match run_halted v with
+        | true  -> 0
+        | false -> share_declaration v index made;
+      made
+    )
+    | _ -> run_declaration_shared v index
+
 let prelude_run_value :=
   | (b v : bytes) (node : u32) : u32 -> (
     let at := node_start b node;
     match word_code b node with
-      | 1  -> plain_value v value_prelude word_some at
-      | 2  -> plain_value v value_none 0 at
-      | 3  -> plain_value v value_bool 1 at
-      | 4  -> plain_value v value_bool 0 at
-      | 12 -> plain_value v value_prelude word_log at
-      | 6  -> plain_value v value_prelude word_u32 at
-      | 18 -> plain_value v value_prelude word_u8 at
-      | 15 -> plain_value v value_prelude word_fail at
-      | 20 -> plain_value v value_prelude word_future at
-      | 22 -> plain_value v value_prelude word_cell at
+      | 1  -> shared_prelude word_some
+      | 2  -> shared_value shared_none
+      | 3  -> shared_value shared_true
+      | 4  -> shared_value shared_false
+      | 12 -> shared_prelude word_log
+      | 6  -> shared_prelude word_u32
+      | 18 -> shared_prelude word_u8
+      | 15 -> shared_prelude word_fail
+      | 20 -> shared_prelude word_future
+      | 22 -> shared_prelude word_cell
       | _  -> lacking v lacking_expression at
   )
 
@@ -242,7 +256,7 @@ let evaluate_group :=
   | (b v : bytes) (node how : u32) : u32 -> (
     let inner := first_child b node;
     match true with
-      | _ when inner == 0 -> plain_value v value_unit 0 (node_start b node)
+      | _ when inner == 0 -> shared_value shared_unit
       | _ when (node_kind b inner) == tree_sequence ->
         evaluate_sequence b v (first_child b inner) (node_detail b inner)
       | _ -> evaluate b v inner how
@@ -252,7 +266,7 @@ let discard :=
   | (b v : bytes) (value element : u32) : u32 -> (
     let at := node_start b element;
     let _ := drop_value v value at;
-    plain_value v value_unit 0 at
+    shared_value shared_unit
   )
 
 // Earlier elements are discarded, which drops what they hold. A trailing
@@ -542,7 +556,7 @@ let call_prelude :=
       | _ when word == word_fail -> raise v value at
       | _ when word == word_log -> (
         let _ := observe v event_log value 0 at;
-        plain_value v value_unit 0 at
+        shared_value shared_unit
       )
       | _ -> value
   )

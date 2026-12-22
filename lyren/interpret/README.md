@@ -35,7 +35,7 @@ resolutions that the checker's request `E` wrote for the same image
 follow the image. Each must name an application in the image and a
 nominal declaration of the unit, the table must end the input and hold at
 most 256 records, or nothing runs and the filter prints
-`unsupported tree`. Trimmed, the filter takes 60,629 bytes and 14,727
+`unsupported tree`. Trimmed, the filter takes 62,320 bytes and 15,096
 of C0's 21,999 tokens.
 
 ```text
@@ -229,12 +229,16 @@ outcome.
 | events | 512 |
 | resources | 2,048 |
 | values | 4,096 records of 16 bytes |
-| steps | 200,000, plus one per declaration of its name's bucket or capture a name lookup compares and one per source byte a capture check scans |
+| steps | 40,000, within the native fuel of B0 code, counting one per declaration of its name's bucket or capture a name lookup compares and one per source byte a capture check scans |
 | depth | 31 nested evaluations, constructions and applications of leftover arguments, within B0's 255 native frames |
 | resolutions | 256 resolved `default` calls, read before the run |
 
-The arena takes 100,420 bytes beside the syntax arena. A value is never
-freed during a run, and a top-level value is evaluated again at each use.
+The arena takes 104,516 bytes beside the syntax arena. A value is never
+freed during a run. Unit, the Booleans, none and each prelude word have
+one shared value, and a function, a constructor or a top-level value is
+made at its first use and shared by every later one, so a call or a
+discarded result takes no record and reading a top-level value never
+runs its initializer again.
 Each capture takes a value record, so making a clause value in a frame
 of n named bindings takes n records.
 
@@ -243,6 +247,13 @@ same bucket, as the checker's lookups do. Before that, each lookup took
 a step per declaration of the unit, so a main that called each of 500
 functions once stopped at the step limit. On darwin-01 a unit of 1,000
 such functions now runs to its value in 0.18 s of user time.
+
+Native B0 code runs on a fixed fuel and stops without a line once it is
+spent. A step of calls or matches takes about 16 us of it on darwin-01,
+so 40,000 steps take about 0.65 s of user time, while 200,000 would
+outlast the fuel: with shared values, 22,220 calls ran out of it and
+printed nothing. Before values were shared, the 4,096 records ended
+such a run first.
 
 ## Not yet
 

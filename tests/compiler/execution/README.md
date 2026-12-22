@@ -102,6 +102,8 @@ Each case changes one thing next to a row or another case.
 | [depth_within](cases/depth_within.lr) | argument_order | A chain of 28 nested calls runs inside the depth limit. |
 | [depth_calls](cases/depth_calls.lr) | depth_within | A chain of 34 ends with `limit 7`, where it used to run out of B0's native frames and print nothing. |
 | [depth_records](cases/depth_records.lr) | record_failure | Records whose initializers construct the next one, 28 deep, end with `limit 7` too. |
+| [call_values](cases/call_values.lr) | lookup_cost | 5,555 calls fit in the 4,096 value records, since a callee and a discarded unit are shared. |
+| [call_budget](cases/call_budget.lr) | call_values | 22,220 calls end with `limit 6` while native fuel is left, instead of stopping without a line. |
 
 ## Controls
 
@@ -137,6 +139,11 @@ Each of these changes made the replay fail when its cases were added.
 - Letting a capture share a future. Case capture_future then completes
   with `value 1`, as it did on the evaluator of #779, although the
   second call awaits the future again.
+- Making a callee's value at every use. Case call_values then runs out
+  of value records and ends `limit 5`, as on the evaluator before
+  values were shared.
+- Keeping 200,000 steps with shared values. Case call_budget then spends
+  the native fuel, and the evaluator's filter exits 1 with no line.
 
 ## Run on Apple silicon
 
@@ -159,5 +166,5 @@ printf L | cat - image | ./evaluator
 ```
 
 On darwin-01 a replica of the suite's harness, whose `build` links
-Mach-O objects with the system linker, ran the whole suite in 9.1 s,
-including five compilations and 32 programs.
+Mach-O objects with the system linker, ran the whole suite in 9.2 s,
+including five compilations and 34 programs.
