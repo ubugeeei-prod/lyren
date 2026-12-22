@@ -97,8 +97,8 @@ No hidden effectful top-level initialization.
 The public bindings form the module’s exported product. No special
 field name is required. Bind local names with := in grouped imports.
 An alias and a re-export preserve the defining package instance, module
-path and declaration identity. The instance includes logical origin and
-locked version. Distinct simultaneous versions never unify automatically.
+path and declaration identity. The instance includes logical origin,
+locked version, role, target and [supplied bindings](44-packages.md#host-supplied-dependencies). Distinct simultaneous versions never unify automatically.
 Track content separately. Private definitions may reduce only inside
 their transparency boundary. Export a sealed operation by signature
 and checked laws. Never unfold its private implementation for client

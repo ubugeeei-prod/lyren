@@ -28,7 +28,8 @@ explicitly revoked by trust policy, in which case stop with no update.
 
 A solution is the reachable closure from the requested roots. For each
 active edge choose one matching release. Unify requested additive features
-per (origin, name, version, role, target) to a least fixed point. Features
+per (origin, name, version, role, target, [binding vector](#resolution-and-identity))
+to a least fixed point. Features
 only enable edges or features. Check mutually exclusive requirements after
 closure. No splitting the same instance to escape a conflict. Build tools
 and target libraries have separate feature sets. Require matching public
@@ -53,7 +54,7 @@ Compare complete feasible graphs in this order.
 3. Minimize the canonical byte sequence of the complete graph on ties.
    Encode sorted records with length-prefixed UTF-8 fields and unsigned
    little-endian 64-bit counts and lengths. Sort instances by origin,
-   name, numeric version, role and target. Include active edges by label,
+   name, numeric version, role, target and binding vector. Include active edges by label,
    resolved instance index, sorted features, content identity and edition.
    Include the ordered root list. No timestamps or host paths.
 
@@ -177,6 +178,107 @@ for all requested configurations. Fetch payloads only for the selected
 closure unless explicitly prefetching others. Switching targets never prunes
 other locked closures. A frozen build with a missing configuration fails
 without resolution. A failed update preserves all previous closures.
+
+## Host-supplied dependencies
+
+A plugin can require a dependency supplied by its consumer. The requirement
+constrains an existing edge. It never requests another installation.
+Use ordinary typed configuration values and field selection. No new keyword,
+directory search, global singleton or implicit workspace lookup is involved.
+The following build library names illustrate the target API.
+
+In the plugin configuration, declare a typed input under a local name.
+The range includes 3.2.0 and excludes 4.0.0.
+
+```lr
+let env.std.build.(library, supplied, github, range)
+
+let ui := supplied (github "acme/ui" (range "3.2.0" "4.0.0"))
+
+let inspector := library (
+  source := "inspector.lr",
+  deps := [ui],
+)
+```
+
+In the application configuration, bind the provider once and pass the
+same handle to the plugin. The catalog holds ordinary specifications.
+Only the consumer chooses which edge satisfies the input.
+
+```lr
+let env.std.build.(library, provide)
+let env.workspace.catalog
+
+let ui := catalog.ui
+let inspector := provide catalog.inspector (ui := ui,)
+
+let app := library (
+  source := "app.lr",
+  deps := [ui, inspector],
+)
+```
+
+The field on the left names the plugin input. The value on the right
+refers to a direct dependency of the consumer or to a supplied input
+explicitly forwarded by that consumer. An alias keeps the same edge.
+Two unrelated edges with equal constraints do not assert sharing.
+Resolve the field against the selected plugin's published input schema.
+Go to definition on the field opens the requirement, and on the argument
+opens its supplying binding. Show the constraint and the locked provider
+on hover. No network or plugin execution during lookup.
+
+### Resolution and identity
+
+1. Publish the input label, approved logical origin, package name, range,
+   requested features, role, target constraints and activation condition
+   as data. Validate against trusted metadata before running build code.
+   Do not capture the publisher's local provider. Standalone plugin tests
+   can supply an explicit fixture through their own development root.
+2. Bind each active input exactly once. Reject unknown or duplicate fields,
+   missing bindings, inactive providers, undeclared edges and forwarding
+   cycles. Check local field names even when disabled. A disabled input
+   contributes no requirement, import or fetch. A provider independently
+   selected by its consumer remains active. No optional-on-error behavior.
+3. Follow forwarding to the concrete edge. Require matching origin, name,
+   role and target. Intersect all active ranges on that edge and union
+   requested additive features there. Include these constraints in candidate
+   feasibility before version scoring. Repeat until activation stabilizes.
+   Reject feature conflicts and cycles. On a frozen build check the locked
+   selection without changing it. On conflict report the consumer edge,
+   contributing input paths and rejected constraints. Never silently add
+   a second provider, search an ancestor or choose by declaration order.
+4. A package instance includes its supplied bindings. For each concrete
+   solution compute the binding vector in dependency order, sorting active
+   inputs by normalized label bytes. Each entry contains that label and
+   the resolved provider instance key, including its own binding vector.
+   Use the empty vector for ordinary packages. Equal keys share one instance
+   and one feature closure. Distinct vectors permit distinct plugin instances
+   of one release. Only explicit provider differences can distinguish those
+   contexts. Never invent a context to resolve a feature conflict.
+5. Inside the plugin, `env.deps.ui` denotes the supplied instance. Types
+   and dictionaries defined by that provider keep its original identity.
+   Plugin-defined nominal types retain the plugin instance identity.
+   Equal archive bytes, compatible signatures or matching versions alone
+   cannot equate distinct instances. A shared provider denotes one module
+   instance in the linked program. Share a particular runtime object by
+   passing it explicitly under the ordinary ownership and borrowing rules.
+   No guarantee extends across processes or separately loaded images.
+
+For example, if the host permits 3.1.0 through 3.9.0 and the plugin
+requires at least 3.2.0, a fresh solve can choose 3.5.0 over 3.1.0.
+A frozen host at 3.1.0 cannot satisfy that request. Two applications
+using different UI majors can share the inspector's source bytes when
+its declared range admits both, while keeping separate typed instances.
+
+Persist the input-to-provider map per configuration in the lock. Encode
+vectors with a count and length-prefixed labels and provider keys using
+the graph encoding above. Record references to provider indices in the
+final graph. Include the vector in nominal, interface and build keys.
+A change of provider invalidates affected consumers even when plugin
+source is unchanged. Reuse immutable source objects under the existing
+access policy. Supplying a binding grants neither credentials nor access
+to private definitions. See [module identity](18-interfaces.md#loading-and-coherence)
+and the [acceptance cases](../tests/packages.jsonl).
 
 ## Origins, publication and private distribution
 
