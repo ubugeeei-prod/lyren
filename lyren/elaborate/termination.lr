@@ -1,13 +1,15 @@
-// Termination of recursive function groups by size-change graphs. Each
-// call of a member records how the callee's inputs relate in size to the
-// caller's: smaller, equal or unknown. A payload bound by decomposing an
-// inductive value is smaller than the value, and an alias keeps its size.
+// Termination and productivity of recursive function groups, see
+// lyren/.x/spec/08-recursion.md. A group that returns no coinductive sum
+// must terminate, which size-change graphs decide. Each call of a member
+// records how the callee's inputs relate in size to the caller's:
+// smaller, equal or unknown. A payload bound by decomposing an inductive
+// value is smaller than the value, and an alias keeps its size.
 // Rebuilding a value, a call's result and anything else relate to no
 // input. The graphs are closed under composition, and every idempotent
 // graph from a member back to itself must shrink one input on its
 // diagonal. A member used other than in a call, as an argument or by
 // partial application, may be called from anywhere, so its group is not
-// certified. See lyren/.x/spec/08-recursion.md.
+// certified.
 //
 // A graph is a 28-byte record: the caller, the callee, the call it starts
 // with and 16 entries for the first four inputs of each, 0 unknown, 1
@@ -288,32 +290,60 @@ let failing_loop :=
 let requests_total :=
   | (b e g : bytes) (index : u32) : bool -> (
     let signature := declaration_signature b (declaration_name e index);
-    let typed := first_child b signature;
+    let functional := (form_of g index) == form_function;
+    let arrow := match true with
+      | _ when signature == 0 -> 0
+      | _ when opposite functional -> 0
+      | _ -> saturated_arrow b (first_child b signature) (inputs_of b e index);
     match true with
-      | _ when opposite ((form_of g index) == form_function) -> true
+      | _ when opposite functional -> true
       | _ when signature == 0 -> false
-      | _ -> opposite (admits_diverge_after b typed (inputs_of b e index))
+      | _ -> opposite ((word_code b (effects_after b arrow)) == word_diverge)
   )
 
-let admits_diverge_after :=
-  | (b : bytes) (arrow inputs : u32) : bool -> (
-    let result := next_sibling b (first_child b arrow);
+// The arrow of a function type that a call with this many arguments
+// saturates, or zero.
+let saturated_arrow :=
+  | (b : bytes) (arrow inputs : u32) : u32 -> (
     let arrowed := match (node_kind b arrow) == tree_infix with
       | true  -> (node_detail b arrow) == 10
       | false -> false;
-    let slotted := match (node_kind b result) == tree_infix with
-      | true  -> (node_detail b result) == 47
-      | false -> false;
     match true with
-      | _ when opposite arrowed -> false
-      | _ when 1 < inputs -> admits_diverge_after b result (inputs - 1)
-      | _ when opposite slotted -> false
-      | _ -> (word_code b (next_sibling b (first_child b result))) == word_diverge
+      | _ when opposite arrowed -> 0
+      | _ when inputs < 2 -> arrow
+      | _ -> saturated_arrow b (next_sibling b (first_child b arrow)) (inputs - 1)
   )
 
-// Read the calls of each function member, its inputs sized by position.
+// The result of a saturated arrow and the effects named after it, as in
+// a -> b / log, or zero.
+let named_effects_of :=
+  | (b : bytes) (arrow : u32) : u32 -> match arrow with
+    | 0 -> 0
+    | _ -> (
+      let slot := next_sibling b (first_child b arrow);
+      match (node_kind b slot) == tree_infix with
+        | false -> 0
+        | true  -> match (node_detail b slot) == 47 with
+          | true  -> slot
+          | false -> 0
+    )
+
+let effects_after :=
+  | (b : bytes) (arrow : u32) : u32 -> match named_effects_of b arrow with
+    | 0 -> 0
+    | _ -> next_sibling b (first_child b (named_effects_of b arrow))
+
+// The type a saturated arrow gives, without the effects after it.
+let result_type :=
+  | (b : bytes) (arrow : u32) : u32 -> match true with
+    | _ when arrow == 0 -> 0
+    | _ when 0 < (named_effects_of b arrow) -> first_child b (named_effects_of b arrow)
+    | _ -> next_sibling b (first_child b arrow)
+
+// Read the calls of each function member, its inputs sized by position,
+// from the given place.
 let read_calls :=
-  | (b e g : bytes) (i stop : u32) : u32 -> match i < stop with
+  | (b e g : bytes) (i stop place : u32) : u32 -> match i < stop with
     | false -> 0
     | true  -> (
       let member := group_member g i;
@@ -323,10 +353,12 @@ let read_calls :=
         | true  -> (
           let _ := store_word g 48 member;
           let _ := store_word g 36 (declaration_value e member);
+          let _ := store_word g 56 place;
           walk b e g (declaration_value e member)
         );
       let _ := pop_bindings e mark;
-      read_calls b e g (i + 1) stop
+      let _ := store_word g 56 0;
+      read_calls b e g (i + 1) stop place
     )
 
 let total_requested :=
@@ -345,35 +377,222 @@ let value_member :=
       | true  -> value_member e g (i + 1) stop
       | false -> declaration_name e (group_member g i)
 
-// A group with only functions, no escaping member and no loop that keeps
-// its size is total. Any other group retains diverge, which a member that
-// asks for a total signature cannot.
-let check_calls :=
-  | (b e g : bytes) (root : u32) : u32 -> (
+// Read a group's members in a pass, the calls or the observations, with
+// no graph, escape or work yet.
+let read_group :=
+  | (b e g : bytes) (root pass place : u32) : u32 -> (
     let start := member_start g root;
     let stop := start + (member_count g root);
-    let _ := store_word g 28 pass_calls;
+    let _ := store_word g 28 pass;
     let _ := store_word g 32 root;
     let _ := store_word g 40 0;
     let _ := store_word g 44 0;
     let _ := store_word g 52 0;
     let _ := set_widths b e g start stop;
-    let _ := read_calls b e g start stop;
-    let _ := close_graphs e g 0;
+    read_calls b e g start stop place
+  )
+
+// Decide a group after its pass: an escaping use, a member that is no
+// function or what the check found fails it. A group that does not fail
+// is certified. Any other retains diverge, which a member that asks for
+// a total signature cannot.
+let decide_group :=
+  | (b e g : bytes) (root found certified rule : u32) : u32 -> (
+    let start := member_start g root;
+    let stop := start + (member_count g root);
     let escaped := load_word g 40;
     let valued := value_member e g start stop;
     let failing := match true with
       | _ when 0 < escaped -> escaped
       | _ when 0 < valued -> valued
-      | _ -> failing_loop e g 0;
+      | _ -> found;
     let _ := store_word g 28 pass_references;
     let _ := store_word g 36 0;
     match true with
       | _ when elaborate_failed e -> 0
-      | _ when failing == 0 -> set_group_status g root group_total
+      | _ when failing == 0 -> set_group_status g root certified
       | _ when total_requested b e g start stop ->
-        reject_rule e rule_termination (node_start b failing)
+        reject_rule e rule (node_start b failing)
       | _ -> set_group_status g root group_diverge
+  )
+
+// A group whose graphs leave no loop that keeps its size is total.
+let check_calls :=
+  | (b e g : bytes) (root : u32) : u32 -> (
+    let _ := read_group b e g root pass_calls 0;
+    let _ := close_graphs e g 0;
+    decide_group b e g root (failing_loop e g 0) group_total rule_termination
+  )
+
+// Productivity of corecursive groups, the groups of functions that return
+// a coinductive sum. A call of a member counts as guarded only inside a
+// lazy field of a constructor of a coinductive sum that the member
+// returns, which delays the call until the next observation. A call
+// anywhere else, in a strict field, a local binding, a match subject or
+// the argument of a helper with a lazy parameter, is an unguarded edge.
+// After the guarded edges go, no cycle may remain, so each observation
+// does finite work before it yields a constructor. An unguarded call of
+// a function that retains diverge, and a member that escapes into code
+// that could force it, fail the group too.
+
+// A constructor of a coinductive sum is its alternative, or zero.
+let coinductive_constructor :=
+  | (b e g : bytes) (head : u32) : u32 -> (
+    let found := referent b e head;
+    let constructor := match found with
+      | 0 -> false
+      | _ -> (form_of g (found - 1)) == form_constructor;
+    let root := match constructor with
+      | true  -> component_of g (declaring_sum g (found - 1))
+      | false -> 0;
+    match true with
+      | _ when root == 0 -> 0
+      | _ when (group_status g (root - 1)) == group_coinductive ->
+        declaration_value e (found - 1)
+      | _ -> 0
+  )
+
+// The parts of a payload: a product's components, or the payload itself.
+let parts_of :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let inner := first_child b node;
+    let product := match (node_kind b node) == tree_group with
+      | true  -> (node_kind b inner) == tree_tuple
+      | false -> false;
+    match product with
+      | true  -> first_child b inner
+      | false -> node
+  )
+
+let lazy_type :=
+  | (b : bytes) (node : u32) : bool -> match node_kind b node with
+    | 7 -> (group_word b (first_child b node)) == word_lazy
+    | 8 -> lazy_type b (first_child b node)
+    | _ -> false
+
+// Walk each argument part against the field it fills: a lazy field
+// delays it, and any other field consumes it.
+let walk_fields_of :=
+  | (b e g : bytes) (field part : u32) : u32 -> match part with
+    | 0 -> 0
+    | _ -> (
+      let _ := match lazy_type b field with
+        | true  -> store_word g 56 2
+        | false -> store_word g 56 0;
+      let _ := walk b e g part;
+      walk_fields_of b e g (next_sibling b field) (next_sibling b part)
+    )
+
+let walk_delayed :=
+  | (b e g : bytes) (alternative arguments : u32) : u32 -> (
+    let payload := next_sibling b (first_child b (first_child b alternative));
+    walk_fields_of b e g (parts_of b payload) (parts_of b arguments)
+  )
+
+// While calls are read a member's call records its graph. While
+// observations are read it records an edge, unless a lazy field delays it.
+let record_use :=
+  | (b e g : bytes) (node callee : u32) : u32 -> match true with
+    | _ when (load_word g 28) == pass_calls -> record_call b e g node callee
+    | _ when (place_of g) == 2 -> 0
+    | _ -> (
+      let _ := open_graph g (load_word g 48) callee node;
+      add_graph e g (node_start b node)
+    )
+
+// An undelayed call of a function that may diverge may never yield, so it
+// fails the group. The groups it names are decided before it.
+let note_call :=
+  | (b e g : bytes) (head : u32) : u32 -> (
+    let found := referent b e head;
+    let diverging := match found with
+      | 0 -> false
+      | _ -> has_flag g (found - 1) flag_diverging;
+    match true with
+      | _ when opposite ((load_word g 28) == pass_observations) -> 0
+      | _ when (place_of g) == 2 -> 0
+      | _ when opposite diverging -> 0
+      | _ when 0 < (load_word g 40) -> 0
+      | _ -> store_word g 40 head
+  )
+
+// Whether a member's signature saturates into a coinductive sum.
+let produces_coinductive :=
+  | (b e g : bytes) (index : u32) : bool -> (
+    let signature := declaration_signature b (declaration_name e index);
+    let arrow := match signature with
+      | 0 -> 0
+      | _ -> saturated_arrow b (first_child b signature) (inputs_of b e index);
+    let result := result_type b arrow;
+    let head := match (node_kind b result) == tree_apply with
+      | true  -> first_child b result
+      | false -> result;
+    let found := referent b e head;
+    let root := match found with
+      | 0 -> 0
+      | _ -> component_of g (found - 1);
+    match root with
+      | 0 -> false
+      | _ -> (group_status g (root - 1)) == group_coinductive
+  )
+
+let corecursive :=
+  | (b e g : bytes) (i stop : u32) : bool -> match i < stop with
+    | false -> false
+    | true  -> match produces_coinductive b e g (group_member g i) with
+      | true  -> true
+      | false -> corecursive b e g (i + 1) stop
+
+let settled :=
+  | (g : bytes) (index : u32) : bool -> has_flag g index flag_settled
+
+// Whether an unguarded edge from an unsettled member reaches member.
+let reached :=
+  | (e g : bytes) (member edge : u32) : bool -> match true with
+    | _ when opposite (edge < (graph_count g)) -> false
+    | _ when opposite (closure_step e g) -> false
+    | _ when settled g (graph_caller g edge) -> reached e g member (edge + 1)
+    | _ when (graph_callee g edge) == member -> true
+    | _ -> reached e g member (edge + 1)
+
+// Settle one unsettled member that no unguarded edge reaches.
+let settle_one :=
+  | (e g : bytes) (i stop : u32) : bool -> match i < stop with
+    | false -> false
+    | true  -> (
+      let member := group_member g i;
+      match true with
+        | _ when settled g member -> settle_one e g (i + 1) stop
+        | _ when reached e g member 0 -> settle_one e g (i + 1) stop
+        | _ -> (
+          let _ := set_flag g member flag_settled true;
+          true
+        )
+    )
+
+// The call of an edge between unsettled members, or zero.
+let open_edge :=
+  | (g : bytes) (edge : u32) : u32 -> match true with
+    | _ when opposite (edge < (graph_count g)) -> 0
+    | _ when settled g (graph_caller g edge) -> open_edge g (edge + 1)
+    | _ when settled g (graph_callee g edge) -> open_edge g (edge + 1)
+    | _ -> graph_origin g edge
+
+// Settle members until none can go. An edge left between unsettled
+// members lies on an unguarded cycle.
+let unguarded_cycle :=
+  | (e g : bytes) (start stop : u32) : u32 -> match settle_one e g start stop with
+    | true  -> unguarded_cycle e g start stop
+    | false -> open_edge g 0
+
+// A corecursive group whose unguarded edges form no cycle is productive.
+// Each member's value is read from the place it returns.
+let check_observations :=
+  | (b e g : bytes) (root : u32) : u32 -> (
+    let start := member_start g root;
+    let _ := read_group b e g root pass_observations 1;
+    let found := unguarded_cycle e g start (start + (member_count g root));
+    decide_group b e g root found group_productive rule_productivity
   )
 
 let function_group :=
@@ -383,19 +602,55 @@ let function_group :=
       | true  -> true
       | false -> function_group g (i + 1) stop
 
-// Check every recursive group that holds a function and no type.
-let check_terminations :=
-  | (b e g : bytes) (root stop : u32) : u32 -> match root < stop with
+// Whether a member names a declaration that may diverge.
+let names_diverging :=
+  | (g : bytes) (position stop : u32) : bool -> match position < stop with
+    | false -> false
+    | true  -> match has_flag g (group_reference g position) flag_diverging with
+      | true  -> true
+      | false -> names_diverging g (position + 1) stop
+
+// A function may diverge when its group retains diverge or when it names
+// one that may, wherever it calls it.
+let mark_diverging :=
+  | (g : bytes) (root i stop : u32) : u32 -> match i < stop with
     | false -> 0
     | true  -> (
-      let start := member_start g root;
-      let members := start + (member_count g root);
-      let rooted := (component_of g root) == (root + 1);
+      let member := group_member g i;
+      let first := references_start g member;
+      let may := match true with
+        | _ when opposite ((form_of g member) == form_function) -> false
+        | _ when (group_status g root) == group_diverge -> true
+        | _ -> names_diverging g first (references_end g member);
+      let _ := set_flag g member flag_diverging may;
+      mark_diverging g root (i + 1) stop
+    )
+
+// Check a recursive group that holds a function and no type: its
+// productivity when a member returns a coinductive sum, which never
+// terminates, and its termination otherwise.
+let check_functions :=
+  | (b e g : bytes) (root : u32) : u32 -> (
+    let start := member_start g root;
+    let members := start + (member_count g root);
+    let _ := match true with
+      | _ when opposite ((group_status g root) == group_recursive) -> 0
+      | _ when opposite (function_group g start members) -> 0
+      | _ when corecursive b e g start members -> check_observations b e g root
+      | _ -> check_calls b e g root;
+    mark_diverging g root start members
+  )
+
+// Decide the components in the order the search closed them, so each one
+// comes after every component that it names.
+let check_terminations :=
+  | (b e g : bytes) (position stop : u32) : u32 -> match position < stop with
+    | false -> 0
+    | true  -> (
+      let root := (component_of g (group_member g position)) - 1;
       let _ := match true with
         | _ when elaborate_failed e -> 0
-        | _ when opposite rooted -> 0
-        | _ when opposite ((group_status g root) == group_recursive) -> 0
-        | _ when function_group g start members -> check_calls b e g root
-        | _ -> 0;
-      check_terminations b e g (root + 1) stop
+        | _ when opposite ((member_start g root) == position) -> 0
+        | _ -> check_functions b e g root;
+      check_terminations b e g (position + 1) stop
     )
