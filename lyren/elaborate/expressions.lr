@@ -92,14 +92,27 @@ let prelude_value :=
       | _  -> reject_rule e rule_scope at
   )
 
-// The decimal digits of [i, end) spell at most 255.
-let fits_byte :=
-  | (b : bytes) (i end value : u32) : bool -> match true with
-    | _ when 255 < value -> false
-    | _ when i == end -> true
-    | _ when ((source_byte b i) - 48) < 10 ->
-      fits_byte b (i + 1) end ((value * 10) + ((source_byte b i) - 48))
-    | _ -> false
+// The largest value of u8 and u32, the integer types of this fragment, or
+// zero for any other type.
+let integer_bound :=
+  | (e : bytes) (t : u32) : u32 -> match type_kind e t with
+    | 5 -> 255
+    | 2 -> 4294967295
+    | _ -> 0
+
+// Whether the decimal digits of [i, end) spell at most the bound. The
+// test before each digit keeps the value within the bound, so a numeral
+// of any length compares exactly. A dot fails the test, as 1.5 is no
+// integer.
+let fits_bound :=
+  | (b : bytes) (i end value bound : u32) : bool -> (
+    let digit := (source_byte b i) - 48;
+    match true with
+      | _ when i == end -> true
+      | _ when 9 < digit -> false
+      | _ when ((bound - digit) / 10) < value -> false
+      | _ -> fits_bound b (i + 1) end ((value * 10) + digit) bound
+  )
 
 // A hex digit's value, or 16 for any other byte.
 let hex_value :=
@@ -178,22 +191,23 @@ let text_literal :=
   )
 
 // A text literal checked against str borrows it. A numeral checked
-// against u8 must fit a byte, so u8 256 is a type error at the numeral. A
-// default call checked against a known nominal type resolves at once. Any
-// other expression unifies with the expected type, and a numeral then
-// gives u32 and a text literal string.
+// against u8 or u32 must spell an integer within it, so u8 256 and u32
+// 4294967296 are type errors. A default call checked against a known
+// nominal type resolves at once. Any other expression unifies with the
+// expected type, and a numeral then gives u32 and a text literal string.
 let check_against :=
   | (b e : bytes) (node expected how : u32) : bool -> (
     let target := resolve e expected;
     let call := unwrapped b node;
-    let byte := match (node_kind b node) == tree_number with
-      | true  -> (type_kind e target) == type_u8
+    let bound := integer_bound e target;
+    let scalar := match (node_kind b node) == tree_number with
+      | true  -> 0 < bound
       | false -> false;
     let text := match (node_kind b node) == tree_string with
       | true  -> (type_kind e target) == type_str
       | false -> false;
     match true with
-      | _ when byte -> fits_byte b (node_start b node) (node_end b node) 0
+      | _ when scalar -> fits_bound b (node_start b node) (node_end b node) 0 bound
       | _ when text -> text_literal b e node
       | _ when (type_kind e target) == type_record -> check_record b e node target
       | _ when known_default b e call target -> default_now b e call target
