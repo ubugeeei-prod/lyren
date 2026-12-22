@@ -457,6 +457,9 @@ both human and JSON modes. They cover specialization, variable capture,
 types returned by functions, symbolic universes and numeric levels beyond
 a machine word. The [packaged checker tests](../../build/tests/check.lr)
 also exercise ordinary checks, native packages and incremental LSP edits.
+The [level replay](../../../tests/compiler/levels/README.md) checks each
+[level scenario](../../.x/tests/levels/) that this fragment can state,
+next to adjacent cases.
 
 The maximum source size is 65,535 bytes. The 964,096-byte arena holds
 up to 44,719 records after the header, the source buffer and the 20-byte

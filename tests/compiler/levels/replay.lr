@@ -1,0 +1,154 @@
+// Suite 46 replays the level scenarios of lyren/.x/tests/levels.jsonl
+// through the CLI filter of the dependent checker. A row runs when
+// lyren/.x/tests/levels holds a program named by its id, and each adjacent
+// case of cases.jsonl names its program in cases/. Every program goes to
+// the filter with request byte D. Its verdict must spell the status that
+// the row or the case expects, and the listing of all verdicts must match
+// rows.txt. binders.lr supplies the row helpers.
+
+// The CLI filter of the acceptance rows: the grammar scan, the trimmed
+// checker core, the specializer and the CLI entry.
+let level_cli :=
+  | (dir : bytes) : bytes -> (
+    let buffer := alloc 65536;
+    let core := dependent_core dir buffer;
+    let entry := append_bytes (dir, "levels-entry.lr");
+    let pass := dependent_file "specialize.lr";
+    let _ := join (buffer, entry, pass, "", dependent_file "executable.lr");
+    let unit := append_bytes (dir, "levels-unit.lr");
+    let _ := join (buffer, unit, dependent_file "dialect.lr", core, entry);
+    compile (dir, unit, "levels-cli")
+  )
+
+// ENOENT marks a row without a program. Every other read error fails.
+let level_program :=
+  | (path : bytes) : bytes -> (
+    let buffer := alloc 4096;
+    let n := read_file (path, buffer);
+    match n == (0 - 2) with
+      | true  -> alloc 0
+      | false -> slice_of (buffer, 0, checked (n, path))
+  )
+
+let level_name_byte :=
+  | (c : u32) : bool -> match true with
+    | _ when c == 95       -> true
+    | _ when (c - 97) < 26 -> true
+    | _                    -> (c - 48) < 10
+
+// The end of the name at start, or of the single byte there.
+let level_name_end :=
+  | (text : bytes) (start i : u32) : u32 -> match true with
+    | _ when i == (size text)                -> i
+    | _ when level_name_byte (get (text, i)) -> level_name_end text start (i + 1)
+    | _ when i == start                      -> i + 1
+    | _                                      -> i
+
+let level_digits_end :=
+  | (text : bytes) (i : u32) : u32 -> match i < (size text) with
+    | false -> i
+    | true  -> match ((get (text, i)) - 48) < 10 with
+      | true  -> level_digits_end text (i + 1)
+      | false -> i
+
+// A rejection reads E<code>@<offset>, then the rest of its line. Keep the
+// code, the source at the offset and that rest, so the listing pins which
+// rule fired and where.
+let level_rejection :=
+  | (reply program : bytes) : bytes -> (
+    let _ := require (0 < (size reply), "a rejection without a diagnostic");
+    let _ := require (matches_at (reply, 0, "E", 0), "not a checker diagnostic");
+    let sign := key_end (reply, 0, size reply, "@");
+    let _ := require (2 < sign, "a diagnostic without a code");
+    let code := slice_of (reply, 0, sign - 1);
+    let offset := decimal_at reply sign 0;
+    let _ := require (offset < ((size program) + 1), "an offset past the program");
+    let named := slice_of (program, offset, level_name_end program offset offset);
+    let after := level_digits_end reply sign;
+    let rest := slice_of (reply, after, row_end (reply, after));
+    let located := append_bytes ("rejected ", append_bytes (code, " at "));
+    let line := append_bytes (located, named);
+    match size rest with
+      | 0 -> line
+      | _ -> append_bytes (line, append_bytes (":", rest))
+  )
+
+// Acceptance prints D alone and exits 0. A rejection exits 1 after one
+// diagnostic. A trap, any other exit or output on stderr is no verdict.
+let level_verdict :=
+  | (dir cli program : bytes) : bytes -> (
+    let status := cli_status dir cli "D" program;
+    let _ := expect (cli, append_bytes (dir, "stderr"), "");
+    let reply := read_text (append_bytes (dir, "stdout"));
+    match status with
+      | 0 -> (
+        let _ := require (same_text (reply, "D"), "accepted without D");
+        "accepted"
+      )
+      | 1 -> level_rejection reply program
+      | _ -> (
+        let _ := unexpected (cli, " exit ", status);
+        ""
+      )
+  )
+
+// The first word of a verdict is its status.
+let level_status :=
+  | (verdict : bytes) (i : u32) : bytes -> match true with
+    | _ when i == (size verdict)      -> verdict
+    | _ when (get (verdict, i)) == 32 -> slice_of (verdict, 0, i)
+    | _                               -> level_status verdict (i + 1)
+
+let level_line :=
+  | (dir cli program id wanted : bytes) : bytes -> (
+    let said := match size program with
+      | 0 -> "pending"
+      | _ -> (
+        let verdict := level_verdict dir cli program;
+        let _ := require_row (id, same_text (level_status verdict 0, wanted));
+        verdict
+      );
+    append_bytes (id, append_bytes (" ", append_bytes (said, "\n")))
+  )
+
+// List the verdict of every row from i on. A scenario row without a
+// program stays pending, while every adjacent case needs its program.
+let level_lines :=
+  | (dir cli rows folder listing : bytes) (optional : bool) (i : u32) : bytes ->
+    match i < (size rows) with
+      | false -> listing
+      | true  -> (
+        let stop := row_end (rows, i);
+        let id := field (rows, i, stop, "\"id\": \"");
+        let wanted := field (rows, i, stop, "\"status\": \"");
+        let program := level_program (append_bytes (folder, append_bytes (id, ".lr")));
+        let present := match optional with
+          | true  -> true
+          | false -> 0 < (size program);
+        let _ := require_row (id, present);
+        let line := level_line dir cli program id wanted;
+        let more := append_bytes (listing, line);
+        level_lines dir cli rows folder more optional (stop + 1)
+      )
+
+let main :=
+  | (_ : u32) -> (
+    let _ := select_output 2;
+    let _ := require ((argc 0) == 3, "usage: levels LOWER0 DIR");
+    let dir := append_bytes (path_arg 2, "/");
+    let cli := level_cli dir;
+    let scenarios := read_text "lyren/.x/tests/levels.jsonl";
+    let programs := "lyren/.x/tests/levels/";
+    let rows := level_lines dir cli scenarios programs "" true 0;
+    let cases := read_text "tests/compiler/levels/cases.jsonl";
+    let folder := "tests/compiler/levels/cases/";
+    let listing := level_lines dir cli cases folder rows false 0;
+    let path := append_bytes (dir, "levels-listing");
+    let _ := save (path, listing);
+    match checked (compare_files ("tests/compiler/levels/rows.txt", path), path) with
+      | 0 -> show "level scenarios checked against rows.txt\n"
+      | _ -> (
+        let _ := show listing;
+        fail "the level listing differs from tests/compiler/levels/rows.txt"
+      )
+  )
