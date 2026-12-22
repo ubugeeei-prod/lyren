@@ -63,7 +63,7 @@ and passing assertions give no proof credit.
 
 Count only independently kernel-checked terms. Keep unsupported cases,
 holes and timeouts in the denominator. Track invalid proofs rejected
-separately. Extend this small set to cover [dependent and cubical rules](../spec/types.md),
+separately. Extend this small set to cover [dependent and cubical rules](../lyren/.x/spec/types.md),
 including path endpoints, transport and higher faces.
 
 ## Linux measurements · 2026-12-21

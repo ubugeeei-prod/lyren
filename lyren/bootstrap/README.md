@@ -23,7 +23,7 @@ The [first compiler image](c0/core/#origin-of-the-starting-image) traces
 back to a temporary Rust transcription. Byte equality demonstrates
 repeatability. Independent reconstruction and review remain open.
 
-The [planned stages](../../spec/toolchain.md) introduce modules, polymorphism
+The [planned stages](../.x/spec/toolchain.md) introduce modules, polymorphism
 and borrowing in C1, effects and dependent checking in C2, then paths and
 universes in C3. Each stage should build with its predecessor and meet the
 [distribution contract](../../docs/contracts.md). Compare binaries, public

@@ -11,7 +11,7 @@ other nonzero exit as a CI failure even if a report can be rendered.
 ```sh
 "$work/runner" "$work" --adapter "$work/literals" > adapter.log
 {
-  jq -r '.[] | [.id,.group] | @tsv' spec/index.json
+  jq -r '.[] | [.id,.group] | @tsv' lyren/.x/spec/index.json
   echo
   jq -r '[.id,.expect.status] | @tsv' tests/cases.jsonl
   echo

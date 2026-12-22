@@ -1,7 +1,7 @@
 # Integer division
 
 This resolves [#64](https://github.com/ubugeeei-prod/lyren/issues/64)
-for [S0](../../../spec/s0/) and the [full language](../../../spec/data.md).
+for [S0](s0/) and the [full language](data.md).
 The compilation unit selects its dialect before parsing. Never infer the
 dialect from a token, operand type, file location or failed check.
 
@@ -35,7 +35,7 @@ and remainder. Either traps on an evaluated zero divisor. An unselected
 arm never traps. Keep the seed and its sources on their declared stage.
 
 In full Lyren use div, mod, quot and rem. Reject built-in slash and percent
-on resolved integers. Keep [exact and IEEE division](../../../spec/data.md)
+on resolved integers. Keep [exact and IEEE division](data.md)
 separate. Do not default an unresolved fraction to integer division.
 
 - Reject a divisor definitionally equal to zero at checking time for
@@ -49,7 +49,7 @@ separate. Do not default an unresolved fraction to integer division.
   signed overflow handling and unrelated effects.
 - Otherwise infer the ordinary failure effect `fail zero_divisor`. Check
   once before the operation. A runtime zero requests that failure.
-  [attempt](../../../spec/resources.md) can capture it. A pure boundary
+  [attempt](resources.md) can capture it. A pure boundary
   must discharge or handle it. Failed search supplies no evidence.
   At comptime an unhandled failure prevents producing a constant.
   A runtime guard cannot prove a theorem by conversion.

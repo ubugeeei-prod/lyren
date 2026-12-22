@@ -18,7 +18,7 @@ let saved := u8 3
 
 The proposed surface spelling uses the existing word `with` immediately
 after the representation of a nominal declaration. It introduces one
-ordinary [clause expression](../../../spec/typed-clauses.md#one-lexical-overload-set).
+ordinary [clause expression](typed-clauses.md#one-lexical-overload-set).
 Check each body against the representation and seal its result as the
 declared type at the declaration site. Here the two inputs are unit and
 u8. The first produces a retry_count containing 3, the second preserves

@@ -16,7 +16,7 @@ functions, including forward calls between expressions and clauses.
 
 ## Rebuild the compiler
 
-Append [b0_entry.lr](b0_entry.lr) to the core to translate [S0](../../../../spec/s0/)
+Append [b0_entry.lr](b0_entry.lr) to the core to translate [S0](../../../.x/spec/s0/)
 to a B0 image. From this directory in Bash on Linux x86-64, translate the
 [initial image](compiler.b0) with the [fixed lowerer](../../b0/mlir/).
 Compare two successive generations and execute the example.
@@ -44,7 +44,7 @@ Expect A followed by a newline. Discard partial output on failure.
 
 ## Scope
 
-Typed clauses infer results in declaration order. Explicit signatures allow forward and recursive calls. See [revision 7](../../../../spec/s0/#uniform-definitions-in-revision-7) for nominal wrappers, aliases and examples.
+Typed clauses infer results in declaration order. Explicit signatures allow forward and recursive calls. See [revision 7](../../../.x/spec/s0/#uniform-definitions-in-revision-7) for nominal wrappers, aliases and examples.
 The compiler checks u32, bool, bytes, nested products with
 scalar or nominal fields, local bindings, unsigned operations and exhaustive
 boolean and nominal matches. All arms must produce the same type. After an arrow the

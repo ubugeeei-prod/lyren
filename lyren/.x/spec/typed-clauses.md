@@ -70,7 +70,7 @@ They do not imply erasure or change its meaning. The next dialect
 [infers relevance and checks explicit zero binders](elaboration.md#inferred-erasure-and-explicit-zero).
 A typed literal pattern such as `(0 : u32)` remains a pattern.
 
-The [dependent checker](../lyren/compiler/dependent/) accepts `id 0 u32 42`
+The [dependent checker](../../compiler/dependent/) accepts `id 0 u32 42`
 and `id 1 (type 0) u32`. Each space applies the next input. A leading
 level argument specializes a universe schema. It uses the same surface
 application with a separate level judgment, so there is no small type
@@ -127,7 +127,7 @@ inside function types.
 This decision does not change S0 or the explicit dependent checker.
 
 See [usage contracts](elaboration.md#usage-inference-and-polymorphism)
-and [binding cases](../tests/elaboration/README.md#usage-annotations).
+and [binding cases](../../../tests/elaboration/README.md#usage-annotations).
 
 ## When the result depends on the pattern
 
@@ -221,7 +221,7 @@ let selected := id 0 (bool -> u32) convert
 let flag := selected false
 ```
 
-The [shared checker](../lyren/compiler/dependent/) checks both clauses,
+The [shared checker](../../compiler/dependent/) checks both clauses,
 including unused bodies. The explicit argument `bool -> u32` makes the
 next domain of `id` a function type. Its input selects the second clause.
 Ordinary application then reduces `number` to 42 and `flag` to 1. Changing
@@ -238,11 +238,11 @@ have only one value type, `u32`, in this fragment.
 
 Ordinary `lr check`, `lr types` and LSP snapshots recognize a second typed
 clause or an anonymous typed lambda. A single S0 clause and ordinary
-match arms keep their existing grammar. See the [fixture](../tests/dependent/overloads.lr)
+match arms keep their existing grammar. See the [fixture](../../../tests/dependent/overloads.lr)
 and run `lr test //editor:overloads` for positive and negative checks.
 Constructor matrices, nominal heads, guards, wider numeric types, export
 of overload sets and general executable lowering remain open. The
-[standalone specializer](../lyren/compiler/dependent/specialize.md) can
+[standalone specializer](../../compiler/dependent/specialize.md) can
 already lower resolved overloads in scalar programs to S0.
 
 ## Boundary cases for the implementation
@@ -271,7 +271,7 @@ Keep unsupported cases visible in the conformance report.
 
 ## Edition boundary
 
-[Pre-alpha policy](../CONTRIBUTING.md#breaking-changes-during-pre-alpha)
+[Pre-alpha policy](../../../CONTRIBUTING.md#breaking-changes-during-pre-alpha)
 allows direct replacement. Historical cases document changes in meaning.
 They impose no requirement to ship an old parser or a migration tool.
 

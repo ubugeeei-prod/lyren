@@ -1,7 +1,7 @@
 # Independent solver
 
 **Pre-alpha.** A standalone, proof-producing solver for the
-[solver contract](../spec/solver.md). It imports no Lyren syntax,
+[solver contract](../lyren/.x/spec/solver.md). It imports no Lyren syntax,
 compiler, kernel or backend and needs no external solver, process,
 network, libc or global allocator. Every word of state lives in regions
 the caller owns: an arena of at least 28,288 bytes, the command stream

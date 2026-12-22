@@ -37,14 +37,14 @@ Specialize known dictionaries and remove unused evidence. Preserve methods that 
 
 The [typed clause design](typed-clauses.md#one-application-rule)
 uses the same binder and application syntax across values and types.
-The [experimental checker](../lyren/compiler/dependent/) covers explicit
+The [experimental checker](../../compiler/dependent/) covers explicit
 arguments, level schemas and substitution without a fixed universe ceiling.
 
 - `type u : type (u + 1)`. Bare `type` asks the checker to solve its level. `nat : type 0` and `type 0 : type 1`. There is no self-typed universe.
 - Product and ordinary dependent function formation constrain the enclosing level by the maximum of the contributing levels. Quantifying over `type u` accounts for its successor. Universes are non-cumulative. Where an actual lift is needed, make it explicit.
-- A declaration polymorphic in levels is a schema at admissible levels. This does not assert that the hierarchy is itself quantifiable in one small type. See [universe schemas](../lyren/.x/spec/levels.md).
+- A declaration polymorphic in levels is a schema at admissible levels. This does not assert that the hierarchy is itself quantifiable in one small type. See [universe schemas](levels.md).
 - `forall (x : a) -> b x` expresses a dependent function. `(x : a, b x)` is a dependent pair with projections. `(3, [7, 5, 12])` inhabits `(n : nat, array u8 n)`. Replacing 3 with 4 fails. Index patterns refine the result type and possible constructors.
-- Accept structural recursion on a smaller argument and check mutual groups together. A checked well-founded argument can justify other total code. Unproved termination permits a runtime `diverge` effect, never unrestricted reduction in proofs. Failure to establish termination does not prove divergence. Check strict positivity for inductive definitions. See [recursive groups and productivity](../lyren/.x/spec/recursion.md).
+- Accept structural recursion on a smaller argument and check mutual groups together. A checked well-founded argument can justify other total code. Unproved termination permits a runtime `diverge` effect, never unrestricted reduction in proofs. Failure to establish termination does not prove divergence. Check strict positivity for inductive definitions. See [recursive groups and productivity](recursion.md).
 
 ## Stages
 
@@ -56,7 +56,7 @@ arguments, level schemas and substitution without a fixed universe ceiling.
 | Quotation and splicing | Preserve type, hygiene, staging level and source provenance. Check inserted syntax and resulting terms. |
 | Runtime | Preserve strict order, effects, lifetimes and arithmetic semantics across optimization levels. |
 
-No ambient entropy, live socket reads or untracked host effects during build evaluation. A supplied deterministic seed is data. Its algorithm and input identity must be explicit for repeatable results. See the [services profile](../lyren/.x/spec/services.md). Treat host and compilation target as separate inputs. Code selected for a target-specific feature must execute only where supported. Never select based on accidental host features. See [target selection](../lyren/.x/spec/abi.md) for specialization checks.
+No ambient entropy, live socket reads or untracked host effects during build evaluation. A supplied deterministic seed is data. Its algorithm and input identity must be explicit for repeatable results. See the [services profile](services.md). Treat host and compilation target as separate inputs. Code selected for a target-specific feature must execute only where supported. Never select based on accidental host features. See [target selection](abi.md) for specialization checks.
 
 A quoted description can carry names and locations. An arbitrary mathematical type cannot be converted back to its defining syntax. Reflect only permitted information, including public fields. Specialize by explicit descriptions. Comparing byte sizes requires a concrete target representation. A path in a universe does not identify two ABI layouts.
 
@@ -98,6 +98,6 @@ The interval parameter i tracks a path. Endpoints must reduce to the stated boun
 
 An equivalence has contractible fibers. Univalence says the canonical path-to-equivalence map is an equivalence. Its inverse `ua` turns a checked equivalence into a path. Transport along the path for Boolean negation takes true to false, with the corresponding computation witness. Equivalence does not grant an implicit cast between nominal types.
 
-Higher inductive declarations admit points and paths. For a circle with `base` and `loop : base == base` an eliminator must supply a point image and a loop image with matching endpoints. Higher cells require all compatible faces. Ordinary point-pattern coverage alone is insufficient. A path used on linear resources additionally requires usage, region, destruction and effect preservation. Reject the operation when those obligations cannot be checked. See [checked resource transport](../lyren/.x/spec/transport.md). See the [kernel profile](../lyren/.x/spec/kernel.md).
+Higher inductive declarations admit points and paths. For a circle with `base` and `loop : base == base` an eliminator must supply a point image and a loop image with matching endpoints. Higher cells require all compatible faces. Ordinary point-pattern coverage alone is insufficient. A path used on linear resources additionally requires usage, region, destruction and effect preservation. Reject the operation when those obligations cannot be checked. See [checked resource transport](transport.md). See the [kernel profile](kernel.md).
 
 [core.lr](core.lr) and [contracts.lr](contracts.lr) are Lyren specification fragments. The first indexes terms by result sort, defines forgetting and checking, and states a round-trip goal. The second models path usage, operation counts, ranges and bound changes. Neither is a trusted kernel or a completed proof of soundness.
