@@ -91,6 +91,12 @@ Each case changes one thing next to a row or another case.
 | [future_capture](cases/future_capture.lr) | capture_escape | A future runs its body with its capture only when awaited, after main's earlier log. |
 | [capture_unused](cases/capture_unused.lr) | capture | A handle the clause never names stays with its frame, which drops it. |
 | [capture_resource](cases/capture_resource.lr) | execution_ffi | A clause that names a handle of its surroundings stays unsupported, since the evaluator cannot tell whether it lends or consumes it. |
+| [partial_once](cases/partial_once.lr) | argument_order | A partial application runs its supplied argument once, though it is called twice. |
+| [partial_clause](cases/partial_clause.lr) | partial_once | A clause value can be applied partially too. |
+| [partial_chain](cases/partial_chain.lr) | partial_once | A partial application of a partial application keeps both arguments in order. |
+| [partial_failure](cases/partial_failure.lr) | argument_failure | A supplied argument that fails makes no partial application, and its caller never starts. |
+| [partial_resource](cases/partial_resource.lr) | capture_resource | A partial application that would keep a handle stays unsupported. |
+| [over_order](cases/over_order.lr) | argument_order | Arguments left over apply to the call's value, after its body ran. |
 
 ## Controls
 
@@ -111,6 +117,12 @@ Each of these changes made the replay fail when its cases were added.
 - Before captures, the cases that use a capture stopped as
   `unsupported 1`, and capture_resource, whose clause is never called,
   completed with the handle dropped by `spend`.
+- Keeping only the newest supplied argument. Case partial_chain then
+  gives a partial application instead of 2.
+- Ignoring the arguments left over after a call. Case over_order then
+  gives a clause value instead of 5.
+- Before partial application, every partial case but partial_failure
+  stopped as `unsupported 2`.
 
 ## Run on Apple silicon
 
@@ -133,5 +145,5 @@ printf L | cat - image | ./evaluator
 ```
 
 On darwin-01 a replica of the suite's harness, whose `build` links
-Mach-O objects with the system linker, ran the whole suite in 8.4 s,
-including five compilations and 21 programs.
+Mach-O objects with the system linker, ran the whole suite in 8.6 s,
+including five compilations and 27 programs.

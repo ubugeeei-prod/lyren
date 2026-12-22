@@ -313,23 +313,35 @@ let braced :=
     | false -> false
 
 // Bind each argument, left to right, as a hidden binding in the caller's
-// scope, so no argument sees an input of the callee. Return whether every
-// input got exactly one argument. An argument that halts stops the rest.
+// scope, so no argument sees an input of the callee. Give the first input
+// left without an argument and the first argument left without an input,
+// or zero for either. An argument that halts stops the rest.
 let pass_arguments :=
-  | (b v : bytes) (pattern argument : u32) : bool -> match true with
-    | _ when pattern == 0 -> argument == 0
+  | (b v : bytes) (pattern argument : u32) : (u32, u32) -> match true with
+    | _ when pattern == 0 -> (0, argument)
     | _ when braced b pattern -> pass_arguments b v (next_sibling b pattern) argument
-    | _ when argument == 0 -> false
+    | _ when argument == 0 -> (pattern, 0)
     | _ -> (
       let mode := input_mode b pattern;
       let state := argument_state b v argument mode;
       let value := evaluate b v argument mode;
       match run_halted v with
-        | true  -> false
+        | true  -> (0, 0)
         | false -> (
           let _ := bind_value v 0 value state (node_start b argument);
           pass_arguments b v (next_sibling b pattern) (next_sibling b argument)
         )
+    )
+
+// Bind the arguments that a partial application supplied, in order, to
+// the first inputs, and give the first input after them.
+let bind_supplied :=
+  | (b v : bytes) (pattern supplied at : u32) : u32 -> match true with
+    | _ when supplied == 0 -> pattern
+    | _ when braced b pattern -> bind_supplied b v (next_sibling b pattern) supplied at
+    | _ -> (
+      let _ := bind_value v 0 (value_first v supplied) held_owner at;
+      bind_supplied b v (next_sibling b pattern) (value_second v supplied) at
     )
 
 // Name the hidden arguments after the inputs. Unit and a wildcard stay
@@ -383,38 +395,93 @@ let enter_frame :=
     result
   )
 
-// Call one clause in a frame of its own. Its drops count for the
-// declaration at index. When an argument halts, the call never starts and
-// the caller drops the arguments it already gave.
-let call_clause :=
-  | (b v : bytes) (index clause captures argument at : u32) : u32 -> (
-    let first := first_child b (first_child b clause);
-    let base := run_binding_count v;
-    let passed := pass_arguments b v first argument;
-    match true with
-      | _ when run_halted v -> release v base at
-      | _ when opposite passed -> lacking v lacking_call at
-      | _ -> (
-        let _ := name_inputs b v first base;
-        enter_frame b v index base captures (clause_body b clause)
+// A callee is a function, a clause value or a partial application of
+// either. A function's drops count for its declaration and a clause
+// value's for the declaration that calls it.
+let callee_index :=
+  | (v : bytes) (callee : u32) : u32 -> match value_kind v callee with
+    | 8  -> value_first v callee
+    | 17 -> callee_index v (value_first v callee)
+    | _  -> (load_word v 40) - 1
+
+let callee_clause :=
+  | (b v : bytes) (callee : u32) : u32 -> match value_kind v callee with
+    | 8  -> first_child b (run_declaration_value v (value_first v callee))
+    | 11 -> first_child b (value_first v callee)
+    | _  -> callee_clause b v (value_first v callee)
+
+// A function sees no capture. A clause value sees what it captured where
+// it was made, even once that frame is gone.
+let callee_captures :=
+  | (v : bytes) (callee : u32) : u32 -> match value_kind v callee with
+    | 11 -> value_second v callee
+    | 17 -> callee_captures v (value_first v callee)
+    | _  -> 0
+
+let callee_supplied :=
+  | (v : bytes) (callee : u32) : u32 -> match value_kind v callee with
+    | 17 -> value_second v callee
+    | _  -> 0
+
+// The bound arguments from index down to base as supplied arguments, in
+// source order, and whether any of them holds a resource.
+let supplied_from :=
+  | (v : bytes) (index base supplied at : u32) (held : bool) : (u32, bool) ->
+    match index == base with
+      | true  -> (supplied, held)
+      | false -> (
+        let value := run_binding_value v (index - 1);
+        let earlier := new_value v value_supplied value supplied 0 at;
+        let holds := match held with
+          | true  -> true
+          | false -> bears_resource v value;
+        supplied_from v (index - 1) base earlier at holds
+      )
+
+// Too few arguments: the call does not start, and a partial application
+// of the same function or clause value keeps every argument supplied so
+// far. It shares them, so none may hold a resource.
+let apply_partially :=
+  | (b v : bytes) (callee base at : u32) : u32 -> (
+    let core := match value_kind v callee with
+      | 17 -> value_first v callee
+      | _  -> callee;
+    let (supplied, held) := supplied_from v (run_binding_count v) base 0 at false;
+    match held with
+      | true  -> (
+        let _ := lacking v lacking_capture at;
+        release v base at
+      )
+      | false -> (
+        let _ := store_word v 16 base;
+        new_value v value_partial core supplied 0 at
       )
   )
 
-// A declared function sees no capture.
-let call_function :=
-  | (b v : bytes) (index argument at : u32) : u32 -> (
-    let clause := first_child b (run_declaration_value v index);
-    call_clause b v index clause 0 argument at
-  )
-
-// A clause value sees its inputs, then what it captured where it was
-// made, even once that frame is gone. Its drops count for the declaration
-// that calls it.
-let call_closure :=
-  | (b v : bytes) (closure argument at : u32) : u32 -> (
-    let running := (load_word v 40) - 1;
-    let clause := first_child b (value_first v closure);
-    call_clause b v running clause (value_second v closure) argument at
+// Call a clause in a frame of its own with the arguments a partial
+// application supplied, then the given ones. When an argument halts, the
+// call never starts and the caller drops the arguments it already gave.
+// Arguments left over apply to the call's value, as application
+// associates left.
+let call_clause :=
+  | (b v : bytes) (callee argument at : u32) : u32 -> (
+    let clause := callee_clause b v callee;
+    let inputs := first_child b (first_child b clause);
+    let base := run_binding_count v;
+    let rest := bind_supplied b v inputs (callee_supplied v callee) at;
+    let (missing, left) := pass_arguments b v rest argument;
+    match true with
+      | _ when run_halted v -> release v base at
+      | _ when 0 < missing -> apply_partially b v callee base at
+      | _ -> (
+        let index := callee_index v callee;
+        let captures := callee_captures v callee;
+        let _ := name_inputs b v inputs base;
+        let result := enter_frame b v index base captures (clause_body b clause);
+        match left with
+          | 0 -> result
+          | _ -> apply_value b v result left at
+      )
   )
 
 // The prelude's some wraps its argument and cell makes a cell that owns
@@ -538,20 +605,26 @@ let construct :=
       )
   )
 
-let call_value :=
-  | (b v : bytes) (head argument at : u32) : u32 -> (
-    let callee := evaluate b v head take_loan;
+// Apply a callee to the arguments from argument on.
+let apply_value :=
+  | (b v : bytes) (callee argument at : u32) : u32 -> (
     let retains := (value_first v callee) == word_future;
     let writes := (value_first v callee) == word_set;
     match value_kind v callee with
-      | 8  -> call_function b v (value_first v callee) argument at
+      | 8  -> call_clause b v callee argument at
       | 9 when retains -> made_with_captures b v value_future argument at
       | 9 when writes -> write_cell b v argument at
       | 9  -> call_prelude b v (value_first v callee) argument at
       | 10 -> construct b v (value_first v callee) argument at
-      | 11 -> call_closure b v callee argument at
+      | 11 -> call_clause b v callee argument at
+      | 17 -> call_clause b v callee argument at
       | _  -> lacking v lacking_call at
   )
+
+// The callee runs first, then the arguments, left to right.
+let call_value :=
+  | (b v : bytes) (head argument at : u32) : u32 ->
+    apply_value b v (evaluate b v head take_loan) argument at
 
 // A default call that the checker resolved runs the same construction as
 // applying its target type to (), with no dictionary in between.

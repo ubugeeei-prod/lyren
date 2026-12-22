@@ -34,7 +34,7 @@ resolutions that the checker's request `E` wrote for the same image
 follow the image. Each must name an application in the image and a
 nominal declaration of the unit, the table must end the input and hold at
 most 256 records, or nothing runs and the filter prints
-`unsupported tree`. Trimmed, the filter takes 56,605 bytes and 13,770
+`unsupported tree`. Trimmed, the filter takes 58,601 bytes and 14,241
 of C0's 21,999 tokens.
 
 ```text
@@ -81,6 +81,22 @@ frame ends, in reverse order of acquisition, and a view never does.
   Whatever no arm took is dropped when the match ends.
 - After `main` returns, its value is dropped and every resource must have
   been dropped exactly once.
+
+## Calls
+
+A call evaluates its callee, then its arguments once, left to right, in
+the caller's scope, then runs the clause in a frame of its own. As
+[functions](../.x/spec/28-computation.md#functions) describe:
+
+- Too few arguments make a partial application. The call does not start,
+  and the partial application keeps the function or clause value and the
+  values supplied so far. A later call binds those first, then its own
+  arguments, so `twice (first (note "once" 7))` logs `once` a single time.
+  It shares the values it keeps, so supplying one that holds a resource
+  is unsupported, like such a capture.
+- Arguments left over apply to the call's value, as application
+  associates left. `make (note "a" 5) (note "b" 9)` runs `make`'s body
+  before it evaluates the second argument, and logs `a,made,b`.
 
 ## Captures
 
@@ -183,7 +199,7 @@ source offset, as in `invalid 2@318`.
 | Outcome | Detail |
 | --- | --- |
 | `invalid` | 1 a moved value was used, 2 a resource was dropped twice, 3 one leaked, 4 no arm matched |
-| `unsupported` | 1 an expression, 2 a call, 3 a loan used as a value, 4 no `main` of unit, 5 a capture that holds a resource |
+| `unsupported` | 1 an expression, 2 a call, 3 a loan used as a value, 4 no `main` of unit, 5 a capture or a supplied argument that holds a resource |
 | `limit` | 1 declarations, 2 bindings, 3 events, 4 resources, 5 values, 6 steps, 7 depth |
 
 An invalid outcome means the checker accepted a unit it should have
@@ -212,10 +228,11 @@ of n named bindings takes n records.
 
 ## Not yet
 
-Partial application, captures that hold a resource, suspension itself,
-loans as values, products other than records, field projection, sums
-beyond `option`, local `let`, effects other than `log` and `fail`,
+Captures and partial applications that hold a resource, suspension
+itself, loans as values, products other than records, field projection,
+sums beyond `option`, local `let`, effects other than `log` and `fail`,
 handlers of a failure, destructors with effects, constructor clauses and
 top-level values that hold resources are missing. The
 [execution suite](../../tests/compiler/execution/) keeps a clause value
-that names a handle of its surroundings as an unsupported run.
+that names a handle of its surroundings, and a partial application that
+keeps one, as unsupported runs.
