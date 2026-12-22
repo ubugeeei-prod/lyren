@@ -5,19 +5,40 @@
 // and a literal without contents, answers null.
 let hover_limit := 4096
 
-// The string token that holds offset, from node down, or 0. A string with
-// holes keeps them as children, so its token is the answer inside a hole
-// as well, and text.lr gives it no contents.
+// The string token that holds offset, from node down, and its parent, or
+// 0. A string with holes keeps them as children, so its token is the
+// answer inside a hole as well, and text.lr gives it no contents.
 let string_at :=
-  | (b : bytes) (node offset depth : u32) : u32 -> match true with
-    | _ when (node_kind b node) == 3      -> node
-    | _ when syntax_height_limit < depth  -> 0
+  | (b : bytes) (node parent offset depth : u32) : (u32, u32) -> match true with
+    | _ when (node_kind b node) == 3      -> (node, parent)
+    | _ when syntax_height_limit < depth  -> (0, 0)
     | _ -> (
       let (child, _) := holding b (first_child b node) offset 0;
       match child with
-        | 0 -> 0
-        | _ -> string_at b child offset (depth + 1)
+        | 0 -> (0, 0)
+        | _ -> string_at b child node offset (depth + 1)
     )
+
+let source_spells :=
+  | (b word : bytes) (at i : u32) : bool -> match i == (size word) with
+    | true  -> true
+    | false -> match (source_byte b (at + i)) == (get (word, i)) with
+      | true  -> source_spells b word at (i + 1)
+      | false -> false
+
+// The string after the name bytes in an application is a byte literal,
+// which also reads \xHH as one octet.
+let byte_literal :=
+  | (b : bytes) (node parent : u32) : bool -> (
+    let head := first_child b parent;
+    let start := node_start b head;
+    match true with
+      | _ when opposite ((node_kind b parent) == 7)     -> false
+      | _ when opposite ((next_sibling b head) == node) -> false
+      | _ when opposite ((node_kind b head) == 1)       -> false
+      | _ when opposite (((node_end b head) - start) == 5) -> false
+      | _ -> source_spells b "bytes" start 0
+  )
 
 let scalar_from :=
   | (out : bytes) (i n value : u32) : u32 -> match n with
@@ -45,6 +66,18 @@ let escaped_scalar :=
     | _ when (c - 8232) < 2         -> true
     | _ -> opposite ((invisible_action c) == 0)
 
+// The escape of a literal that spells a backslash, a quote, LF, CR or
+// TAB, inside a JSON string, so each backslash doubles. Other bytes have
+// none.
+let short_escape :=
+  | (c : u32) : bytes -> match c with
+    | 92 -> "\\\\\\\\"
+    | 34 -> "\\\\\\\""
+    | 10 -> "\\\\n"
+    | 13 -> "\\\\r"
+    | 9  -> "\\\\t"
+    | _  -> ""
+
 let say_bytes :=
   | (out : bytes) (i end : u32) : u32 -> match i < end with
     | false -> 0
@@ -53,15 +86,10 @@ let say_bytes :=
       say_bytes out (i + 1) end
     )
 
-// One scalar of the contents as a string literal spells it, inside a
-// JSON string, so each backslash of the spelling doubles.
+// One scalar of the contents as a string literal spells it.
 let say_scalar :=
   | (out : bytes) (i width c : u32) : u32 -> match true with
-    | _ when c == 92 -> say_text "\\\\\\\\" 0
-    | _ when c == 34 -> say_text "\\\\\\\"" 0
-    | _ when c == 10 -> say_text "\\\\n" 0
-    | _ when c == 13 -> say_text "\\\\r" 0
-    | _ when c == 9  -> say_text "\\\\t" 0
+    | _ when 0 < (size (short_escape c)) -> say_text (short_escape c) 0
     | _ when escaped_scalar c -> (
       let _ := say_text "\\\\u{" 0;
       let _ := say_hex c (hex_digits c);
@@ -69,8 +97,8 @@ let say_scalar :=
     )
     | _ -> say_bytes out i (i + width)
 
-// The contents from i to end. A scalar that the cut at the limit split
-// is left out.
+// The contents of a string from i to end. A scalar that the cut at the
+// limit split is left out.
 let say_spelled :=
   | (out : bytes) (i end : u32) : u32 -> match i < end with
     | false -> 0
@@ -90,23 +118,43 @@ let say_spelled :=
         )
     )
 
+// The octets of a byte literal from i to end. They need not be UTF-8, so
+// a byte outside printable ASCII shows as \xHH.
+let say_octets :=
+  | (out : bytes) (i end : u32) : u32 -> match i < end with
+    | false -> 0
+    | true  -> (
+      let c := get (out, i);
+      let _ := match true with
+        | _ when 0 < (size (short_escape c)) -> say_text (short_escape c) 0
+        | _ when (c - 32) < 95 -> write c
+        | _ -> (
+          let _ := say_text "\\\\x" 0;
+          say_hex c 2
+        );
+      say_octets out (i + 1) end
+    )
+
 // The hover of a literal: its byte count and its contents spelled as a
-// string literal, or the first 4,096 bytes and an ellipsis, over the
-// UTF-16 range of the token.
+// literal, or the first 4,096 bytes and an ellipsis, over the UTF-16
+// range of the token.
 let say_literal :=
-  | (b out : bytes) (node : u32) : u32 -> (
+  | (b out : bytes) (node : u32) (octets : bool) : u32 -> (
     let end := load_word out 0;
     let cut := (load_word out 4) == 1;
     let _ := say_text "{\"contents\":{\"kind\":\"plaintext\",\"value\":\"" 0;
-    let _ := match cut with
-      | true  -> say_text "Contents: the first 4096 bytes" 0
-      | false -> (
+    let _ := match true with
+      | _ when cut          -> say_text "Contents: the first 4096 bytes" 0
+      | _ when end == 9     -> say_text "Contents: 1 byte" 0
+      | _ -> (
         let _ := say_text "Contents: " 0;
         let _ := say_decimal (end - 8);
         say_text " bytes" 0
       );
     let _ := say_text "\\n\\\"" 0;
-    let _ := say_spelled out 8 end;
+    let _ := match octets with
+      | true  -> say_octets out 8 end
+      | false -> say_spelled out 8 end;
     let _ := say_text "\\\"" 0;
     let _ := match cut with
       | true  -> say_text "\xe2\x80\xa6" 0
@@ -124,12 +172,22 @@ let literal_hover :=
     | _ when root == 0             -> say_text "null" 0
     | _ when opposite (count == 1) -> say_text "null" 0
     | _ -> (
-      let node := string_at b root (load_word offsets 0) 0;
-      let out := alloc (hover_limit + 8);
-      let found := match node with
-        | 0 -> false
-        | _ -> syntax_contents b out (node_start b node) (node_end b node);
-      match found with
-        | false -> say_text "null" 0
-        | true  -> say_literal b out node
+      let (node, parent) := string_at b root 0 (load_word offsets 0) 0;
+      match node with
+        | 0 -> say_text "null" 0
+        | _ -> literal_reply b node parent
     )
+
+let literal_reply :=
+  | (b : bytes) (node parent : u32) : u32 -> (
+    let octets := byte_literal b node parent;
+    let out := alloc (hover_limit + 8);
+    let start := node_start b node;
+    let end := node_end b node;
+    let found := match octets with
+      | true  -> syntax_byte_contents b out start end
+      | false -> syntax_contents b out start end;
+    match found with
+      | false -> say_text "null" 0
+      | true  -> say_literal b out node octets
+  )

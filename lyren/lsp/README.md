@@ -169,8 +169,11 @@ so are controls and the characters that the quick fixes below replace
 or delete, as `\u{H}`. So `"a\tb\u{202e}é"` shows `Contents: 8 bytes`
 and that literal, `raw "\n${x}"` shows 6 bytes spelled `"\\n${x}"`,
 and a multiline string shows its lines without the framing line breaks
-and closing indentation. A literal over 4,096 bytes shows its first
-4,096 and an ellipsis. Hover anywhere else, or over a literal with a
+and closing indentation. The string after the name `bytes` reads as a
+byte literal, which also takes `\xHH`, and its octets need not be UTF-8,
+so every byte outside printable ASCII shows as `\xHH`: `bytes "a\u{e9}"`
+shows 3 bytes spelled `"a\xC3\xA9"`. A literal over 4,096 bytes shows
+its first 4,096 and an ellipsis. Hover anywhere else, or over a literal with a
 hole or a rejected escape, answers `null`, since such a literal has no
 contents before it runs.
 
