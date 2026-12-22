@@ -45,6 +45,9 @@ Generate a standalone, script-free edition of the 269 rule examples on
 pages 322–394. Open `reader.html` offline. The index links to each page.
 Use Find for Japanese text, code, outcomes or IDs such as R217. The page
 numbers and the `#lr322` and `#R001` forms of the anchors match the draft.
+設計草案で読む below the title opens chapter 19 at page 321 in
+`language-design.html`. Keep the draft beside the page to follow it.
+The search page below shares this heading.
 
 Build the [document library and source filter](../../std/doc/) first.
 Use the four library files from those instructions and replace the
