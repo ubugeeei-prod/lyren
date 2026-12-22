@@ -55,8 +55,9 @@ atom        = name | number | string | group
 quantity    = "0" | "1" | name | "(" quantity ")"
 group       = "(" [elements] ")" | "{" [elements] "}"
 elements    = element ("," element)* [","] | element (";" element)* [";"]
-element     = binding | expression [":" expression]
+element     = binding | sum | expression [":" expression]
 binding     = "let" atom+ [":" expression] ":=" expression   -- then ";"
+sum         = ("|" atom*)+                   -- the first header ends at | or )
 ```
 
 Tokenize `||` and `|>` before a bare bar. Keywords are `let`, `match`,
@@ -87,6 +88,12 @@ line. Whitespace and `//` line comments separate tokens.
 8. A `let` at the start of a group element is a local binding, and a
    semicolon ends it, as in `(let x := 1; x + 1)`. Elsewhere a `let`
    starts the next declaration.
+9. Leading bars in a constructor list keep the declaration grammar, which
+   parenthesizes a sum. When a group element starts with a bar, the token
+   after its first header decides: an arrow, a guard or a result type
+   continues a clause list, and another bar or a closing delimiter makes
+   the constructors of a sum, as in `( | none | some a )`. Both readings
+   share the header already read, so nothing is scanned twice.
 
 Infix operators bind, from the loosest: `|>`, `||`, `&&`, the
 comparisons, `|`, `^`, `&`, `+` and `-`, then `*`, `/` and `%`. All
@@ -109,6 +116,7 @@ before it.
 | `\| x -> \| y -> 1` | the first clause keeps `(missing body)` |
 | `(a` | the group keeps `(missing close)` |
 | `(x @ : a)` | the usage keeps `(missing quantity)` |
+| `(\| x \| y -> 1)` | a sum of `x` and `y` keeps `-> 1` as an error |
 | `(let x := 1)` | the binding keeps `(missing body)` |
 | `let f := (a;` then `let g := 0` | the group closes before `let g`, which stays a declaration |
 
@@ -141,6 +149,7 @@ spelling. Every other node is a parenthesized list.
 | Usage | `(@ x 1)` |
 | Declaration, unit | `(let f value)`, `(unit ...)` |
 | Local binding | `(let (x) value)`, its patterns in a list |
+| Sum | `(sum (none) (some a))`, each constructor's atoms in a list |
 
 A node record keeps its kind, a detail byte, its height and its byte
 span, so the tree, the token table and the source together reproduce
@@ -161,9 +170,10 @@ uncertain region is never rewritten.
 - Two or more sibling clauses align their arrows when every header, from
   the bar up to the arrow, stays on its line and the widest takes at
   most 88 bytes. A comment inside a header keeps the list unaligned.
-- A group that contains a clause list, a match or a sequence puts each
-  element on its own line one level in and closes on the line that opened
-  it. Any other group stays on its line.
+- A group that contains a clause list, a match, a sequence or a sum puts
+  each element on its own line one level in and closes on the line that
+  opened it. Each constructor of a sum starts its own line, with the bars
+  aligned. Any other group stays on its line.
 - One space separates tokens on a line, except after an opening delimiter
   and before a closing one, a comma or a semicolon.
 - One blank line separates top-level declarations. A comment that starts
@@ -216,9 +226,9 @@ reaches the token limit near 52 KB.
 
 ## Not yet
 
-Comparison chains, prefix operators, constructor lists such as
-`( | none | some a )`, declared precedence graphs, multiline strings,
-Unicode names and token aliases such as `→` are missing. Non-ASCII bytes
-become error tokens. The layout does not wrap long lines.
+Comparison chains, prefix operators, declared precedence graphs,
+multiline strings, Unicode names and token aliases such as `→` are
+missing. Non-ASCII bytes become error tokens. The layout does not wrap
+long lines.
 Neither `lr fmt`, the editor nor the checker reads these trees yet.
 See [the syntax tests](../../tests/compiler/syntax/README.md).

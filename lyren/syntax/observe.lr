@@ -58,30 +58,37 @@ let copy_into :=
       copy_into target text at (i + 1)
     )
 
-// Every word is padded to eight bytes, so word i starts at 8 * i, and a
-// space ends it. The table is allocated once per observation, never once
-// per node.
+// Each word fills an eight-byte slot, padded with spaces, so word i
+// starts at 8 * i. The table is allocated once per observation, never
+// once per node.
 let observe_words :=
   | (_ : u32) : bytes -> (
-    let words := alloc 193;
+    let words := alloc 200;
     let a := copy_into words "app     braces  clause  clauses error   group   " 0 0;
     let c := copy_into words "let     match   missing seq     tuple   unit    " a 0;
     let d := copy_into words "when    header  arrow   body    operand close   " c 0;
     let e := copy_into words "with    arms    name    define  value   " d 0;
-    let _ := copy_into words "quantity " e 0;
+    let _ := copy_into words "quantitysum     " e 0;
     words
   )
 
+let emit_letters :=
+  | (out words : bytes) (i end : u32) : u32 -> match i < end with
+    | false -> 0
+    | true  -> (
+      let c := get (words, i);
+      match c == 32 with
+        | true  -> 0
+        | false -> (
+          let _ := emit out c;
+          emit_letters out words (i + 1) end
+        )
+    )
+
+// Print word i up to its padding or the end of its slot.
 let emit_word :=
-  | (out words : bytes) (i : u32) : u32 -> (
-    let c := get (words, i);
-    match c with
-      | 32 -> 0
-      | _  -> (
-        let _ := emit out c;
-        emit_word out words (i + 1)
-      )
-  )
+  | (out words : bytes) (word : u32) : u32 ->
+    emit_letters out words (word * 8) ((word * 8) + 8)
 
 let emit_pair :=
   | (out : bytes) (first second : u32) : u32 -> (
@@ -118,7 +125,7 @@ let observe_children :=
 let observe_tagged :=
   | (b out words : bytes) (mode word node : u32) : u32 -> (
     let _ := emit out 40;
-    let _ := emit_word out words (word * 8);
+    let _ := emit_word out words word;
     let _ := observe_children b out words mode (first_child b node) true;
     emit out 41
   )
@@ -151,9 +158,9 @@ let observe_typed :=
 let observe_missing :=
   | (b out words : bytes) (mode node : u32) : u32 -> (
     let _ := emit out 40;
-    let _ := emit_word out words 64;
+    let _ := emit_word out words 8;
     let _ := emit out 32;
-    let _ := emit_word out words ((12 + (node_detail b node)) * 8);
+    let _ := emit_word out words (12 + (node_detail b node));
     let _ := match mode == observe_located with
       | true  -> (
         let _ := emit out 64;
@@ -166,7 +173,7 @@ let observe_missing :=
 let observe_error :=
   | (b out words : bytes) (mode node : u32) : u32 -> (
     let _ := emit out 40;
-    let _ := emit_word out words 32;
+    let _ := emit_word out words 4;
     let _ := emit out 32;
     let _ := emit_span out b (node_start b node) (node_end b node);
     let _ := observe_children b out words mode (first_child b node) true;
@@ -177,7 +184,7 @@ let observe_error :=
 let observe_listed :=
   | (b out words : bytes) (mode word separator node : u32) : u32 -> (
     let _ := emit out 40;
-    let _ := emit_word out words (word * 8);
+    let _ := emit_word out words word;
     let _ := observe_children b out words mode (first_child b node) true;
     let _ := match node_detail b node with
       | 1 -> emit_pair out 32 separator
@@ -220,6 +227,8 @@ let observe_node :=
       | _ -> observe_children b out words mode (first_child b node) false
     | 21 -> observe_infix b out words mode node
     | 22 -> observe_tagged b out words mode 6 node
+    | 23 -> observe_children b out words mode (first_child b node) false
+    | 24 -> observe_tagged b out words mode 24 node
     | _  -> 0
 
 // Print the tree of the last successful parse into out.
