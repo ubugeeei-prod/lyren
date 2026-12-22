@@ -428,3 +428,65 @@ let s0_markdown :=
     let _ := exact (ask_hover (c, 11, 13), markdown_value (value, 11, 12, 16));
     finish (c, 0)
   )
+
+let definition_json :=
+  | (position : u32) -> (
+    let head := document ("definition", "x", "\"id\":\"d\",");
+    let params := append (head, literal "},\"position\":");
+    cat (params, position, literal "}}")
+  )
+
+let ask_definition :=
+  | (c : client, line : u32, col : u32) -> (
+    let _ := submit (c, definition_json (point (line, col)));
+    receive c
+  )
+
+let no_definition :=
+  | (_ : u32) -> literal "{\"jsonrpc\":\"2.0\",\"id\":\"d\",\"result\":null}"
+
+// The declaration's own name, in document x, is the definition.
+let expect_definition :=
+  | (c : client, line : u32, col : u32, target : u32) -> (
+    let head := literal "{\"jsonrpc\":\"2.0\",\"id\":\"d\",\"result\":";
+    let location := cat (literal "{\"uri\":\"x\",\"range\":", target, literal "}}");
+    exact (ask_definition (c, line, col), append (head, location))
+  )
+
+let name_span :=
+  | (line : u32, start : u32, end : u32) ->
+    span (point (line, start), point (line, end))
+
+// Every use of pick goes to its declaration, whichever clause it selects.
+// The parameter word is local, while the annotation word is the alias.
+let dependent_definitions :=
+  | (path : bytes) -> (
+    let c := markdown_client path;
+    let _ := open_pick c;
+    let pick := name_span (3, 4, 8);
+    let _ := expect_definition (c, 7, 26, pick);
+    let _ := expect_definition (c, 10, 22, pick);
+    let _ := expect_definition (c, 3, 5, pick);
+    let _ := expect_definition (c, 10, 13, name_span (0, 4, 8));
+    let _ := exact (ask_definition (c, 10, 27), no_definition 0);
+    let _ := exact (ask_definition (c, 6, 0), no_definition 0);
+    finish (c, 0)
+  )
+
+// S0 resolves the same way, including a call before its declaration.
+let s0_definitions :=
+  | (path : bytes) -> (
+    let c := open_clean (path, s0_documented 0);
+    let _ := expect_definition (c, 11, 13, name_span (1, 4, 8));
+    let _ := expect_definition (c, 8, 4, name_span (8, 4, 8));
+    let _ := exact (ask_definition (c, 12, 5), no_definition 0);
+    let head := literal "let f :=\\n  | (n : u32) -> next n\\n";
+    let later := literal "  | (b : bool) -> 1\\n\\nlet next := | (n : u32) : u32 -> n";
+    let _ := change (c, "x", 2, replaced (append (head, later)));
+    let _ := contains (receive c, "\"version\":2");
+    let _ := expect_definition (c, 1, 18, name_span (4, 4, 8));
+    let _ := contains (ask_definition (c, 1, 4294967295), "-32602");
+    let _ := close_document (c, "x");
+    let _ := contains (ask_definition (c, 1, 18), "-32602");
+    finish (c, 0)
+  )

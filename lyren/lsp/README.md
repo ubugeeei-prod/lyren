@@ -68,10 +68,16 @@ every ASCII punctuation byte of the comment, so it shows literally and
 cannot form links, images, code or HTML. As in `lr docs`, a `#pub`
 directive between the comment and the `let` ends the block.
 
+`textDocument/definition` finds the same declaration as hover and
+returns the range of its name in the same document. In the example above,
+a definition request on `pick` in `main` gives line 3, characters 4–8. A
+parameter or other local, or a name without a checked declaration, gives
+`null`. Positions and closed documents fail as for hover.
+
 The current server handles one request at a time. It has no indexing,
-cross-file resolution, completion or rename. Frames are limited to 8 MiB
-and headers to 8 KiB. The individual Lyren tools have smaller source limits.
-The server publishes up to 200 lint findings per snapshot.
+cross-file resolution, identifier completion or rename. Frames are limited
+to 8 MiB and headers to 8 KiB. The individual Lyren tools have smaller
+source limits. The server publishes up to 200 lint findings per snapshot.
 
 For the standalone Linux host, see the [native build and stdio tests](native/).
 It uses the workspace's prebuilt tools and starts directly on standard input.
@@ -114,10 +120,12 @@ and sends the result to the renderer as operation 6. Only the router
 needs to distinguish suites from dependent declarations.
 Operation 9 drops the snapshot.
 Operation 10 requests formatting and carries a JSON-encoded request ID.
-Operations 12 and 13 request hover for S0 and dependent source respectively.
-Both carry the zero-based cursor byte offset as a little-endian u32 followed
-by the JSON-encoded request ID. The router scans the current snapshot for
-each hover, so edits can change the grammar.
+Operations 12 and 13 request hover or definition for S0 and dependent
+source respectively. Both carry a little-endian u32 followed by the
+JSON-encoded request ID. Its low 17 bits are the zero-based cursor byte
+offset. Bit 17 asks for Markdown and bit 18 for a definition, whose ID is
+followed by a tab and the JSON-encoded document URI. The router scans the
+current snapshot for each request, so edits can change the grammar.
 
 For replies, the host sends operations 10–12 to the router and 6–9 to the
 checker image. The router distinguishes reply operations from lifecycle
@@ -126,8 +134,8 @@ cursor word for hover, then packets for URI or ID, snapshot and tool
 output. Operations 6–8 also carry a lint packet. Operation 11 reports
 formatter failure.
 
-Hover replies are always operation 12. For S0 the host runs `lr types`
-on the snapshot. For operation 13 it sends the checker image 13, the
+Hover and definition replies are always operation 12. For S0 the host
+runs `lr types` on the snapshot. For operation 13 it sends the checker image 13, the
 cursor word and the snapshot packet. The renderer checks the snapshot and
 writes the `lr types` row of the occurrence under the cursor, if any.
 Two columns follow: the byte offset of the declaration the name declares
