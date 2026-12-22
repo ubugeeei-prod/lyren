@@ -58,10 +58,12 @@ own resource first, then its fields from the last one declared, and a
 call's owners from the last one acquired. parenthesized_readers runs two
 shared loans of one stream, one of them in parentheses. The next three
 fail before and after the stream is published, next to
-destruction_partial. The last three check the owners of the other uses:
-a match owns its subject, and a declared value is shared by every use.
-The evaluator cannot run a declared value that holds a resource, so
-their witnesses are `unsupported 1`.
+destruction_partial. The last five check the owners of the other uses:
+a match owns its subject, a declared value is shared by every use, and a
+future or a clause value owns what its body takes from the moment it is
+made. The evaluator cannot run a declared value that holds a resource,
+nor make a future or clause value that names one, so these witnesses
+read `unsupported 1` and `unsupported 5`.
 
 | Case | Next to | Shows |
 | --- | --- | --- |
@@ -85,6 +87,8 @@ their witnesses are `unsupported 1`.
 | [lent_subject](cases/lent_subject.lr) | borrow | A match in an argument takes the stream lent to the call. Run anyway, `measure` reads a dropped stream: invalid 5. |
 | [declared_move](cases/declared_move.lr) | borrow | A declared handle cannot move into `consume`. |
 | [declared_exclusive](cases/declared_exclusive.lr) | overlap | Nor can it be lent to a `mut` input. |
+| [future_move](cases/future_move.lr) | cancel | `future (close h)` takes `h` when it is made, though never awaited, so `size h` after it is rejected. |
+| [closure_move](cases/closure_move.lr) | cancel | A clause value whose body closes `h` takes it when it is made, though never called. |
 
 ## Loan matrix
 
@@ -176,7 +180,7 @@ printf D | cat - image | ./evaluator
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite, five
-compilations, 23 programs and the 282 of the loan matrix included, in
+compilations, 25 programs and the 282 of the loan matrix included, in
 3.7 s of user time and 12.4 s of wall time while other builds shared
 the machine. On Linux CI the 516 programs of #831 took the suite from
 3.7 to 8.9 seconds.
