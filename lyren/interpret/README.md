@@ -37,7 +37,7 @@ resolutions that the checker's request `E` wrote for the same image
 follow the image. Each must name an application in the image and a
 nominal declaration of the unit, the table must end the input and hold at
 most 256 records, or nothing runs and the filter prints
-`unsupported tree`. Trimmed, the filter takes 72,340 bytes and 17,576
+`unsupported tree`. Trimmed, the filter takes 73,624 bytes and 17,877
 of C0's 21,999 tokens.
 
 ```text
@@ -109,11 +109,14 @@ the caller's scope, then runs the clause in a frame of its own. As
   and the partial application keeps the function or clause value and the
   values supplied so far. A later call binds those first, then its own
   arguments, so `twice (first (note "once" 7))` logs `once` a single time.
-  It shares the values it keeps, so supplying an owner of a resource or
-  a future is unsupported, like such a capture. A place lent to a `ref`
-  or `mut` input stays a view, and every later call binds it as one. A
-  lent temporary that holds a resource is unsupported too, since its
-  owner would be the frame of a call that never starts.
+  It shares the values it keeps, except a resource or a future that an
+  owner or a lent temporary supplied: the partial application owns that
+  one, as the frame of the call that has not started would, moves like a
+  resource and drops it when it is dropped. The call that binds it takes
+  it, once, so a second call finds it moved, invalid 1. A place lent to
+  a `ref` or `mut` input stays a view, and every later call binds it as
+  one. A view of a future, and a callee that owns its captures, stay
+  unsupported 5.
 - Arguments left over apply to the call's value, as application
   associates left. `make (note "a" 5) (note "b" 9)` runs `make`'s body
   before it evaluates the second argument, and logs `a,made,b`.
@@ -334,12 +337,12 @@ byte, which every evaluation does several times.
 ## Not yet
 
 Captures of an owner's resource or future that the walk cannot place,
-more than one owned capture, partial applications that own a resource,
-captures of a view of a future, suspension itself, loans kept inside
-other values, the exclusivity of a `mut` loan taken as a value,
-products other than records, field projection, sums beyond `option`,
-local `let`, effects other than `log` and `fail`, handlers of a
-failure, destructors with effects, constructor clauses and top-level
-values that hold resources are missing. The [execution suite](../../tests/compiler/execution/)
-keeps a clause value that consumes two owners' handles, and a partial
-application that keeps a handle, as unsupported runs.
+more than one owned capture, partial applications of a callee that owns
+its captures, captures of a view of a future, suspension itself, loans
+kept inside other values, the exclusivity of a `mut` loan taken as a
+value, products other than records, field projection, sums beyond
+`option`, local `let`, effects other than `log` and `fail`, handlers of
+a failure, destructors with effects, constructor clauses and top-level
+values that hold resources are missing. The
+[execution suite](../../tests/compiler/execution/) keeps a clause value
+that consumes two owners' handles as an unsupported run.
