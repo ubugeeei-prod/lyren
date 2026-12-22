@@ -21,7 +21,7 @@ then its own argument. Direct calls that evaluated the arguments again
 would print `ABABCABABD`. S0 revision 7 keeps a
 [prefix](../../spec/s0/#currying-and-products) only in a local binding,
 so this covers partial application of words. It says nothing about
-labelled arguments or delayed inputs.
+labeled product inputs or delayed inputs.
 
 ## Effect rows
 

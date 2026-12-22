@@ -352,11 +352,15 @@ interchangeable. Recheck changes to dependencies observable through the API.
 
 ### Preservation obligations
 
-* Preserve access, public names, nominal identities, parameter labels,
+* Preserve access, public names, nominal identities, ordered public
+  field labels, externally selectable implicit names,
   binder modes, universe constraints, accepted calls and legal patterns.
   A new reachable constructor breaks an old exhaustive match on a closed
   sum. A changed private representation is allowed when all observable
   obligations hold. Include public reductions used in definitional equality.
+* Consistently renaming an ordinary parameter and its bound occurrences
+  preserves [positional calls](02-language.md#positional-application).
+  Changing a public input field used by a client breaks that client.
 * Preserve [inference](42-inference.md), implicit arguments, selected
   declarations and dictionaries for previously accepted uses. A newly
   ambiguous use or changed selection is a break even if the result type is

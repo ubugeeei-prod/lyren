@@ -42,6 +42,8 @@ lists the verdict.
 
 | Case | Next to | Shows |
 | --- | --- | --- |
+| [config_value](cases/config_value.lr) | order | Forward a bound record by position. |
+| [config_inline](cases/config_inline.lr) | order | Pass the same constructor directly. |
 | [ordered](cases/ordered.lr) | order | Same-name fields require explicit labels. |
 | [reversed](cases/reversed.lr) | order | Swapping two u32 fields fails. |
 | [bare_names](cases/bare_names.lr) | order | Positional names cannot fill labeled fields. |

@@ -56,6 +56,45 @@ A value, function, type, universe or proof can occupy the right-hand side. A val
 
 Application associates left. Function types associate right. `add 7 5` means `(add 7) 5`. Partial application retains supplied arguments with their usage restrictions. Write unnamed argument types unless a later type depends on a value, as in `(n : nat) -> u8 -> array u8 n`. An immediately saturated, statically known call should require no intermediate closure allocation.
 
+### Positional application
+
+Each ordinary application passes one term to the next explicit binder.
+Binder names are local. Even a binder referenced in a dependent result
+can be consistently renamed without changing how callers apply the function.
+There is no call-site lookup by explicit parameter name.
+
+```lr
+let add :=
+  | (x : u32) (y : u32) -> x + y
+
+let inc := add 1
+let three := inc 2
+
+let settings := new (
+  port : u32,
+  retries : u32 := 3,
+)
+
+let listen :=
+  | (config : settings) -> config.port
+
+let direct := listen (port := 80,)
+let saved : settings := (port := 80,)
+let forwarded := listen saved
+let explicit := listen (settings (port := 80,))
+```
+
+Each call to `listen` passes one record. The first two constructions
+use the [expected record type](07-defaults.md#expected-record-type).
+The comma marks a singleton field. In contrast, `add (x := 1, y := 2)`
+offers one product where `add` expects a number. It fails even if the
+labels happen to match the binder names. No implicit unpacking, argument
+reordering or per-parameter defaulting takes place.
+
+Named instantiation of an [implicit binder](10-elaboration.md#binding-update-and-equality)
+such as `id {a := nat} 42` remains available. It cannot target an
+ordinary explicit parameter.
+
 ## Grouping and evaluation
 
 - `()` is unit. `(x)` groups. `(x, y)` is a positional product. In labeled products the field assignment binds a component. A trailing comma can mark a singleton field.
@@ -103,7 +142,7 @@ with identical machine layouts. Neither converts to the positional
 `(u32, u32)`. Reconstruct explicitly to permute fields. This rule
 does not prescribe physical offsets or weaken nominal identity.
 
-A group of labeled arguments is one product. In construction, calls and
+Labels belong to products. In construction and
 patterns, explicit fields must follow declaration order. Check labels
 and positions together. Never reorder by expected type. Reject repeated,
 unknown or missing required fields. Do not curry missing fields.
@@ -114,7 +153,8 @@ Write both sides even when they have the same spelling. In expressions
 `(x := x, y := y)` reads two values. In a pattern it binds two names.
 `(x, y)` is always positional. Neither `:x` nor `x :=` abbreviates
 `x := x`. A missing right side remains incomplete during editing.
-This supersedes historical shorthand example R165.
+These rules supersede the draft call, reordering and shorthand examples
+R158, R160, R161 and R165 wherever they conflict.
 
 A leading `..` at a component spreads a value. Positional spread preserves order. Named spread retains labels and order. Check the resulting sequence after resolving overrides. An override replaces its original slot. Allow one explicit override, require resolution of competing sources and preserve unused owned fields in the source where partial moves are legal. Spread cannot expose hidden representation. Recompute dependent implicit fields from the replacement. A spread field already present is not a missing default.
 

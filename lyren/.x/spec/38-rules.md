@@ -225,6 +225,10 @@ Each ID opens the exact source fixture. The observation opens its expected recor
 
 ## Labeled products
 
+These rows preserve draft fixtures. For current calls, order and explicit
+labels use [positional application](02-language.md#positional-application)
+and [the target cases](../tests/defaults/products.jsonl).
+
 | Source | Rule | Page | Observation |
 | --- | --- | --- | --- |
 | [R158](../../../tests/cases/R158.lr) | [Labels](index.json#L948) | 364 | [property](../../../tests/cases.jsonl#L158) |

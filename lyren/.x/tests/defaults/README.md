@@ -72,3 +72,11 @@ These scenarios are pending full-language checks. Suite 39 exercises
 record construction separately with the ordered, reversed and bare_names
 fixtures. The order row skips b and d, then runs their defaults after
 the two explicit fields.
+
+## Positional calls
+
+The application rows in [products.jsonl](products.jsonl) use the declarations
+in [positional application](../../spec/02-language.md#positional-application).
+Suite 39 checks explicit construction and forwarding in its config_inline
+and config_value fixtures. It does not establish expected-type insertion
+for nominal records or the full application contract.

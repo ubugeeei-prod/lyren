@@ -62,6 +62,23 @@ one must not compete. Reject duplicate domains at the origin.
    up owned temporaries and initialized fields once in reverse acquisition
    order and publish no partial value. Never roll back unrelated effects.
 
+## Expected record type
+
+Check a fresh labeled product literal against a single independently
+known record type in any checking position, including an annotated binding,
+a result or a [positional input](02-language.md#positional-application).
+For a nominal target, require its accessible ordinary product constructor.
+Elaborate to that same construction with the same field checks, default
+effects, moves and cleanup. Do not insert an additional copy or wrapper.
+An explicit constructor matrix cannot be bypassed.
+
+Without that expectation, infer the literal as an anonymous ordered
+product. Do not search declarations by field names, choose an overload by
+available fields, or convert a previously bound anonymous value into a
+nominal record. An explicit constructor or annotation can fix the target.
+A bare `()` remains unit. Use `settings ()` for an all-default constructor.
+See [acceptance observations](../tests/defaults/products.jsonl).
+
 ## Generic default
 
 ```lr

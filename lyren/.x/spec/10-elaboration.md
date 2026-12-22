@@ -31,7 +31,8 @@ let id_path :=
 Use `let name := expression` uniformly, including locals, aliases, modules,
 proofs and functions. The optional signature checks the right side. Evaluate
 an ordinary binding once. Only an explicit nullary clause delays its body
-until each call. Use `:=` for updates, named fields and named arguments too.
+until each call. Use `:=` for updates, product fields and explicit instantiation of implicit
+binders. [Ordinary application](02-language.md#positional-application) is positional.
 Grouped imports still expand to ordinary bindings.
 
 `new` in the nominal declaration form introduces a fresh identity at the
