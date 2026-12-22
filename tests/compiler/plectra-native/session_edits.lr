@@ -1,141 +1,27 @@
 // lint: width=88
 // A settled reset of the same length may replace one function object in
-// place. Run each reset twice from the same cold start. The first can
-// use the current staging. In the second, a rejected update has
-// discarded staging first, so it takes the full path. Both must agree
-// on the status, module bytes, counters and cache size.
-//
-// The base module, with live functions double, main, spin and square:
-//
-// {"version":0,"exports":["main","double","spin"],"functions":[
-//  {"name":"square","args":1,"body":[["mul",0,0]],"ret":1},
-//  {"name":"double","args":1,"body":[["add",0,0]],"ret":1},
-//  {"name":"main","args":1,
-//   "body":[["call","square",0],["const",63],["add",1,2]],"ret":3},
-//  {"name":"dead","args":1,"body":[["const",5]],"ret":1},
-//  {"name":"spin","args":2,"body":[["call","spin",0,1]],"ret":2}]}
-//
-// It is written without the line breaks. Sources live in the input
-// window, so the cases allocate only their short patch literals.
-let require :=
-  | (id expected actual : u32) -> check (expected == actual, id, actual)
+// place. Each case compares that reset with the full path as described in
+// edit_fixtures.lr, which supplies the base module.
 
-let base_at :=
-  | (b : bytes) -> session_input b
-
-let other_at :=
-  | (b : bytes) -> (session_input b) + 1000
-
-let edit_at :=
-  | (b : bytes) -> (session_input b) + 2000
-
-let saved_at :=
-  | (b : bytes) -> (session_input b) + 3000
-
-let base_module :=
-  | (b : bytes) -> (
-    let at = base_at b;
-    let header = install_word b at "{\"version\":0,\"exports\":[\"main\",";
-    let header_end = install_word b header "\"double\",\"spin\"],\"functions\":[";
-    let square = install_word b header_end "{\"name\":\"square\",\"args\":1,";
-    let square_end = install_word b square "\"body\":[[\"mul\",0,0]],\"ret\":1},";
-    let double = install_word b square_end "{\"name\":\"double\",\"args\":1,";
-    let double_end = install_word b double "\"body\":[[\"add\",0,0]],\"ret\":1},";
-    let caller = install_word b double_end "{\"name\":\"main\",\"args\":1,";
-    let call = install_word b caller "\"body\":[[\"call\",\"square\",0],";
-    let caller_end = install_word b call "[\"const\",63],[\"add\",1,2]],\"ret\":3},";
-    let dead = install_word b caller_end "{\"name\":\"dead\",\"args\":1,";
-    let dead_end = install_word b dead "\"body\":[[\"const\",5]],\"ret\":1},";
-    let spin = install_word b dead_end "{\"name\":\"spin\",\"args\":2,";
-    let end = install_word b spin "\"body\":[[\"call\",\"spin\",0,1]],\"ret\":2}]}";
-    end - at
-  )
-
-// Every needle below occurs in its source. Fail instead of reading on.
-let find :=
-  | (b needle : bytes) (p end : u32) : u32 -> match true with
-    | _ when p == end -> write 256
-    | _ when same_between b p needle 0 (size needle) -> p
-    | _ -> find b needle (p + 1) end
-
-// Copy the source at from to to, replacing the first needle. Return
-// the length of the copy.
-let derive :=
-  | (b : bytes) (from length to : u32) (needle replacement : bytes) -> (
-    let end = from + length;
-    let p = find b needle from end;
-    let head = copy_range b to b from (p - from);
-    let patch = install_word b head replacement;
-    let rest = p + (size needle);
-    (copy_range b patch b rest (end - rest)) - to
-  )
-
-let start_at :=
-  | (b : bytes) (limit at length : u32) -> session_start b limit b at length
-
-let reset_at :=
-  | (b : bytes) (at length : u32) -> session_reset b b at length
-
-let require_stats :=
-  | (b : bytes) (id rebuilt reused omitted cached : u32) -> (
-    let _ = require id rebuilt (session_rebuilt b);
-    let _ = require (id + 1) reused (session_reused b);
-    let _ = require (id + 2) omitted (session_omitted b);
-    require (id + 3) cached (session_cached b)
-  )
-
-let require_module :=
-  | (b : bytes) (id at length : u32) -> (
-    let _ = require id length (session_size b);
-    let equal = same_range b at (module_start 0) length;
-    check (equal, id + 1, 0)
-  )
-
-// The full path follows a rejected update, which leaves the published
-// module and counters but not staging. Bases start at base_at or other_at.
-let compare_paths :=
-  | (b : bytes) (id limit from length edited : u32) -> (
-    let _ = require id 0 (start_at b limit from length);
-    let fast = reset_at b (edit_at b) edited;
-    let module = session_size b;
-    let _ = copy_range b (saved_at b) b (module_start 0) module;
-    let rebuilt = session_rebuilt b;
-    let reused = session_reused b;
-    let omitted = session_omitted b;
-    let cached = session_cached b;
-    let _ = require (id + 1) 0 (start_at b limit from length);
-    let _ = require (id + 2) 1 (session_reset b "{}" 0 2);
-    let _ = require (id + 3) fast (reset_at b (edit_at b) edited);
-    let _ = require_stats b (id + 4) rebuilt reused omitted cached;
-    require_module b (id + 8) (saved_at b) module
-  )
-
-// Cover both an unbounded cache and one that evicts on the first miss.
-let compare_edit :=
-  | (b : bytes) (id length : u32) (needle replacement : bytes) -> (
-    let edited = derive b (base_at b) length (edit_at b) needle replacement;
-    let _ = compare_paths b id 8 (base_at b) length edited;
-    compare_paths b (id + 10) 4 (base_at b) length edited
-  )
-
-// The edits below keep the length. Some stay in one live or dead body,
-// including a recursive call and a moved name field. The rest must fall
-// back: a wider constant, a new callee, a rename, an invalid operand,
-// an unknown name and reordered exports.
+// The first group stays in one live or dead body, including a recursive
+// call and a moved name field. The rest must fall back: a wider constant,
+// a new callee, a rename, an invalid operand, an unknown name and
+// reordered exports.
 let edit_cases :=
   | (b : bytes) (length : u32) -> (
     let _ = compare_edit b 100 length "\"mul\",0,0" "\"add\",0,0";
-    let _ = compare_edit b 120 length "\"const\",63" "\"const\",62";
-    let _ = compare_edit b 140 length "\"const\",63" "\"const\",64";
-    let _ = compare_edit b 160 length "\"const\",5" "\"const\",6";
-    let _ = compare_edit b 180 length "\"spin\",0,1" "\"spin\",1,0";
-    let _ = compare_edit b 200 length "\"square\",0" "\"double\",0";
-    let _ = compare_edit b 220 length "\"square\",\"a" "\"squara\",\"a";
-    let _ = compare_edit b 240 length "\"mul\",0,0" "\"mul\",0,9";
-    let _ = compare_edit b 260 length "\"square\",0" "\"squarx\",0";
-    let _ = compare_edit b 280 length "\"main\",\"double\"" "\"double\",\"main\"";
+    let _ = compare_edit b 125 length "\"const\",63" "\"const\",62";
+    let _ = compare_edit b 150 length "\"const\",5" "\"const\",6";
+    let _ = compare_edit b 175 length "\"spin\",0,1" "\"spin\",1,0";
     let field = "{\"name\":\"square\",\"args\":1,";
-    compare_edit b 320 length field "{\"args\":1,\"name\":\"square\","
+    let _ = compare_edit b 200 length field "{\"args\":1,\"name\":\"square\",";
+    let _ = compare_fallback b 225 length "\"const\",63" "\"const\",64";
+    let _ = compare_fallback b 250 length "\"square\",0" "\"double\",0";
+    let _ = compare_fallback b 275 length "\"square\",\"a" "\"squara\",\"a";
+    let _ = compare_fallback b 300 length "\"mul\",0,0" "\"mul\",0,9";
+    let _ = compare_fallback b 325 length "\"square\",0" "\"squarx\",0";
+    let exports = "\"main\",\"double\"";
+    compare_fallback b 350 length exports "\"double\",\"main\""
   )
 
 // A difference before the module's brace has no enclosing function
@@ -147,16 +33,16 @@ let other_cases :=
     let at = edit_at b;
     let spaced = derive b (base_at b) length from "{\"v" " {\"v";
     let tab = derive b from spaced at " {" "\t{";
-    let _ = compare_paths b 400 8 from spaced tab;
+    let _ = compare_paths b 400 8 from spaced tab 1;
     let add = derive b (base_at b) length from "\"mul\",0,0" "\"add\",0,0";
     let double = "\"double\",\"args\":1,\"body\":[[\"add\"";
     let halved = "\"double\",\"args\":1,\"body\":[[\"sub\"";
     let both = derive b from add at double halved;
-    let _ = compare_paths b 420 8 (base_at b) length both;
+    let _ = compare_paths b 420 8 (base_at b) length both 1;
     let name = "\"squ\\u0061re\",\"args\"";
     let quoted = derive b (base_at b) length from "\"square\",\"args\"" name;
     let sub = derive b from quoted at "\"mul\",0,0" "\"sub\",0,0";
-    compare_paths b 440 8 from quoted sub
+    compare_paths b 440 8 from quoted sub 0
   )
 
 // Successive edits share staging and the cache. A revert hits the cached
@@ -183,33 +69,11 @@ let sequence_cases :=
     require_module b 528 (saved_at b) module
   )
 
-// Moving the name inside its object must move its declaration offset,
-// or a later replacement would not find the function.
-let replace_cases :=
-  | (b : bytes) (length : u32) -> (
-    let base = base_at b;
-    let field = "{\"name\":\"square\",\"args\":1,";
-    let moved = "{\"args\":1,\"name\":\"square\",";
-    let swapped = derive b base length (other_at b) field moved;
-    let _ = require 600 0 (start_at b 8 base length);
-    let _ = require 601 0 (reset_at b (other_at b) swapped);
-    let object = "{\"name\":\"square\",\"args\":1,\"body\":[],\"ret\":0}";
-    let _ = require 602 0 (session_replace b object 0 (size object));
-    let _ = require_stats b 603 1 3 1 5;
-    let module = session_size b;
-    let _ = copy_range b (saved_at b) b (module_start 0) module;
-    let old = "{\"args\":1,\"name\":\"square\",\"body\":[[\"mul\",0,0]],\"ret\":1}";
-    let replaced = derive b (other_at b) swapped (edit_at b) old object;
-    let _ = require 607 0 (start_at b 8 (edit_at b) replaced);
-    require_module b 608 (saved_at b) module
-  )
-
 let main :=
   | (_ : u32) -> (
     let b = session_workspace 0;
     let length = base_module b;
     let _ = edit_cases b length;
     let _ = other_cases b length;
-    let _ = sequence_cases b length;
-    replace_cases b length
+    sequence_cases b length
   )

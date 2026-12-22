@@ -1,0 +1,146 @@
+// lint: width=88
+// Shared by the edit suites. Sources live in the input window, so the
+// cases allocate only their short patch literals. The base module, with
+// live functions double, main, spin and square, has no line breaks:
+//
+// {"version":0,"exports":["main","double","spin"],"functions":[
+//  {"name":"square","args":1,"body":[["mul",0,0]],"ret":1},
+//  {"name":"double","args":1,"body":[["add",0,0]],"ret":1},
+//  {"name":"main","args":1,
+//   "body":[["call","square",0],["const",63],["add",1,2]],"ret":3},
+//  {"name":"dead","args":1,"body":[["const",5]],"ret":1},
+//  {"name":"spin","args":2,"body":[["call","spin",0,1]],"ret":2}]}
+let require :=
+  | (id expected actual : u32) -> check (expected == actual, id, actual)
+
+let base_at :=
+  | (b : bytes) -> session_input b
+
+let other_at :=
+  | (b : bytes) -> (session_input b) + 1000
+
+let edit_at :=
+  | (b : bytes) -> (session_input b) + 2000
+
+let saved_at :=
+  | (b : bytes) -> (session_input b) + 3000
+
+let base_module :=
+  | (b : bytes) -> (
+    let at = base_at b;
+    let header = install_word b at "{\"version\":0,\"exports\":[\"main\",";
+    let header_end = install_word b header "\"double\",\"spin\"],\"functions\":[";
+    let square = install_word b header_end "{\"name\":\"square\",\"args\":1,";
+    let square_end = install_word b square "\"body\":[[\"mul\",0,0]],\"ret\":1},";
+    let double = install_word b square_end "{\"name\":\"double\",\"args\":1,";
+    let double_end = install_word b double "\"body\":[[\"add\",0,0]],\"ret\":1},";
+    let caller = install_word b double_end "{\"name\":\"main\",\"args\":1,";
+    let call = install_word b caller "\"body\":[[\"call\",\"square\",0],";
+    let caller_end = install_word b call "[\"const\",63],[\"add\",1,2]],\"ret\":3},";
+    let dead = install_word b caller_end "{\"name\":\"dead\",\"args\":1,";
+    let dead_end = install_word b dead "\"body\":[[\"const\",5]],\"ret\":1},";
+    let spin = install_word b dead_end "{\"name\":\"spin\",\"args\":2,";
+    let end = install_word b spin "\"body\":[[\"call\",\"spin\",0,1]],\"ret\":2}]}";
+    end - at
+  )
+
+// Every needle below occurs in its source. Fail instead of reading on.
+let find :=
+  | (b needle : bytes) (p end : u32) : u32 -> match true with
+    | _ when p == end -> write 256
+    | _ when same_between b p needle 0 (size needle) -> p
+    | _ -> find b needle (p + 1) end
+
+// Copy the source at from to to, replacing the first needle. Return
+// the length of the copy.
+let derive :=
+  | (b : bytes) (from length to : u32) (needle replacement : bytes) -> (
+    let end = from + length;
+    let p = find b needle from end;
+    let head = copy_range b to b from (p - from);
+    let patch = install_word b head replacement;
+    let rest = p + (size needle);
+    (copy_range b patch b rest (end - rest)) - to
+  )
+
+let start_at :=
+  | (b : bytes) (limit at length : u32) -> session_start b limit b at length
+
+let reset_at :=
+  | (b : bytes) (at length : u32) -> session_reset b b at length
+
+let require_stats :=
+  | (b : bytes) (id rebuilt reused omitted cached : u32) -> (
+    let _ = require id rebuilt (session_rebuilt b);
+    let _ = require (id + 1) reused (session_reused b);
+    let _ = require (id + 2) omitted (session_omitted b);
+    require (id + 3) cached (session_cached b)
+  )
+
+let require_module :=
+  | (b : bytes) (id at length : u32) -> (
+    let _ = require id length (session_size b);
+    let equal = same_range b at (module_start 0) length;
+    check (equal, id + 1, 0)
+  )
+
+// A full build writes the whole module from its header. An in-place edit
+// writes only one body and a rejected update nothing, so a mark over the
+// first header byte survives both.
+let mark_header :=
+  | (b : bytes) -> put (b, module_start 0, 255)
+
+// Return 1 if the header was written since the mark, else 0. Restore it.
+let header_writes :=
+  | (b : bytes) -> (
+    let at = module_start 0;
+    let writes = match get (b, at) with
+      | 0 -> 1
+      | _ -> 0;
+    let _ = put (b, at, 0);
+    writes
+  )
+
+// Run a reset twice from the same cold start. The first can use the
+// current staging. Before the second, a rejected update discards staging,
+// so it takes the full path. Both must agree on the status, module bytes,
+// counters and cache size. builds is 1 if the first must take the full
+// path too and 0 if it must not. Bases start at base_at or other_at.
+let compare_paths :=
+  | (b : bytes) (id limit from length edited builds : u32) -> (
+    let _ = require id 0 (start_at b limit from length);
+    let _ = mark_header b;
+    let fast = reset_at b (edit_at b) edited;
+    let writes = match fast with
+      | 0 -> builds
+      | _ -> 0;
+    let _ = require (id + 10) writes (header_writes b);
+    let module = session_size b;
+    let _ = copy_range b (saved_at b) b (module_start 0) module;
+    let rebuilt = session_rebuilt b;
+    let reused = session_reused b;
+    let omitted = session_omitted b;
+    let cached = session_cached b;
+    let _ = require (id + 1) 0 (start_at b limit from length);
+    let _ = require (id + 2) 1 (session_reset b "{}" 0 2);
+    let _ = require (id + 3) fast (reset_at b (edit_at b) edited);
+    let _ = require_stats b (id + 4) rebuilt reused omitted cached;
+    require_module b (id + 8) (saved_at b) module
+  )
+
+// Cover an unbounded cache and one that evicts on the first miss. Each
+// comparison uses eleven case numbers.
+let compare_reset :=
+  | (b : bytes) (id length builds : u32) (needle replacement : bytes) -> (
+    let edited = derive b (base_at b) length (edit_at b) needle replacement;
+    let _ = compare_paths b id 8 (base_at b) length edited builds;
+    compare_paths b (id + 11) 4 (base_at b) length edited builds
+  )
+
+let compare_edit :=
+  | (b : bytes) (id length : u32) (needle replacement : bytes) ->
+    compare_reset b id length 0 needle replacement
+
+let compare_fallback :=
+  | (b : bytes) (id length : u32) (needle replacement : bytes) ->
+    compare_reset b id length 1 needle replacement
