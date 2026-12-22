@@ -5,12 +5,12 @@ let main_binding :=
   | (b : bytes, env : u32) : u32 -> match env with
     | 0 -> reject (b, 45, here b)
     | _ -> (
-      let id := first (b, env);
-      let start := 64 + (at_pos (b, id));
-      match first (b, id) with
+      let id := first b env;
+      let start := 64 + (at_pos b id);
+      match first b id with
         // Little-endian "main".
         | 4 when (load32 (b, start)) == 1852399981 -> env
-        | _ -> main_binding (b, third (b, env))
+        | _ -> main_binding (b, third b env)
     )
 
 // A wrapper can supply pure first-order operations. No free source names
@@ -19,8 +19,8 @@ let operation_type :=
   | (b : bytes) (ty n : u32) : bool -> (
     let kind := get (b, ty);
     match kind with
-      | 11 when n < 62 -> match scalar_type (get (b, second (b, ty))) with
-        | true  -> operation_type b (third (b, ty)) (n + 1)
+      | 11 when n < 62 -> match scalar_type (get (b, second b ty)) with
+        | true  -> operation_type b (third b ty) (n + 1)
         | false -> false
       | _ -> scalar_type kind
   )
@@ -29,7 +29,7 @@ let operation_type :=
 // missing tail, keeping the original keys for explicit lambdas.
 let open_parameter :=
   | (b : bytes, value : u32) : (u32, u32) -> match get (b, value) with
-    | 12 -> (first (b, value), third (b, value))
+    | 12 -> (first b value, third b value)
     | _ -> (
       let arg := fresh b;
       (arg, apply b value arg)
@@ -42,7 +42,7 @@ let open_root :=
   | (b : bytes) (ty value params i inputs : u32)
     : (u32, u32, u32, u32) -> (
     let kind := get (b, ty);
-    let domain := second (b, ty);
+    let domain := second b ty;
     match kind with
       | _ when failed b -> (0, 0, 0, 0)
       | _ when scalar_type kind -> (params, value, inputs, kind)
@@ -53,7 +53,7 @@ let open_root :=
         let count := match scalar_type (get (b, domain)) with
           | true  -> inputs + 1
           | false -> inputs;
-        open_root b (third (b, ty)) body next (i + 1) count
+        open_root b (third b ty) body next (i + 1) count
       )
       | _ -> (0, 0, 0, 0)
   )
@@ -61,8 +61,8 @@ let open_root :=
 let bound_parameter :=
   | (b : bytes, params : u32, key : u32) : u32 -> match params with
     | 0 -> reject (b, 47, here b)
-    | _ when (first (b, params)) == key -> params
-    | _ -> bound_parameter (b, third (b, params), key)
+    | _ when (first b params) == key -> params
+    | _ -> bound_parameter (b, third b params, key)
 
 // Intern literals (41) by tag and word, and applications (42) by ordered
 // child identities. Hash matches are only candidates. The scratch table
@@ -71,15 +71,15 @@ let same_pair :=
   | (b : bytes, p : u32, kind : u32, x : u32, y : u32) : bool ->
     match (get (b, p)) == kind with
       | false -> false
-      | true  -> match (first (b, p)) == x with
+      | true  -> match (first b p) == x with
         | false -> false
-        | true  -> (second (b, p)) == y
+        | true  -> (second b p) == y
 
 let find_pair :=
   | (b : bytes, p : u32, kind : u32, x : u32, y : u32) : u32 -> match p with
     | 0 -> 0
     | _ when same_pair (b, p, kind, x, y) -> p
-    | _ -> find_pair (b, third (b, p), kind, x, y)
+    | _ -> find_pair (b, third b p, kind, x, y)
 
 let intern :=
   | (b : bytes, table : bytes, kind : u32, x : u32, y : u32) : u32 -> (
@@ -99,8 +99,8 @@ let residual_call :=
     let cached := cached_application b term params;
     match cached with
       | 0 -> (
-        let head := residual (b, table, params, first (b, term));
-        let arg := residual (b, table, params, second (b, term));
+        let head := residual (b, table, params, first b term);
+        let arg := residual (b, table, params, second b term);
         save_application b term params (intern (b, table, 42, head, arg))
       )
       | _ -> cached
@@ -114,13 +114,13 @@ let residual :=
       | _ when failed b -> 0
       | 1 -> bound_parameter (b, params, term)
       | 2 -> (
-        let (low, high) := split_nat (b, first (b, term));
+        let (low, high) := split_nat (b, first b term);
         intern (b, table, 41, tag, low + (high * 1000000000))
       )
       | 7 -> intern (b, table, 41, tag, 0)
       | 8 -> intern (b, table, 41, tag, 0)
       | 10 -> residual_call (b, table, params, term)
-      | _ -> reject (b, 47, at_pos (b, term));
+      | _ -> reject (b, 47, at_pos b term);
     leave (b, result)
   )
 
@@ -130,13 +130,13 @@ let residual :=
 let count_uses :=
   | (b : bytes, term : u32, as_arg : bool) : u32 -> match get (b, term) with
     | _ when failed b -> 0
-    | 42 when 0 < (at_pos (b, term)) -> store32 (b, term + 4, 2)
+    | 42 when 0 < (at_pos b term) -> store32 (b, term + 4, 2)
     | 42 -> (
       let mark := match as_arg with
         | false -> 0
         | true  -> store32 (b, term + 4, 1);
-      let head := count_uses (b, first (b, term), false);
-      count_uses (b, second (b, term), true)
+      let head := count_uses (b, first b term, false);
+      count_uses (b, second b term, true)
     )
     | _ -> 0
 
@@ -153,12 +153,12 @@ let name_calls :=
   | (b : bytes) (p end locals : u32) : u32 -> match residual_tag b p end with
     | _ when p == end -> locals
     | 42 -> (
-      let head := get (b, (first (b, p)) + 1);
-      let arg := get (b, (second (b, p)) + 1);
+      let head := get (b, (first b p) + 1);
+      let arg := get (b, (second b p) + 1);
       let nested := match arg < head with
         | true  -> head
         | false -> arg + 1;
-      match 1 < ((at_pos (b, p)) + (nested / 12)) with
+      match 1 < ((at_pos b p) + (nested / 12)) with
         | true  -> (
           let index := store32 (b, p + 4, locals + 2);
           name_calls b (p + 20) end (locals + 1)
@@ -176,18 +176,18 @@ let output_type :=
 
 let output_param :=
   | (b : bytes) (param : u32) -> (
-    let _ := match scalar_type (get (b, second (b, param))) with
+    let _ := match scalar_type (get (b, second b param)) with
       | true  -> write 120
       | false -> print_text "op";
-    print_num (at_pos (b, param))
+    print_num (at_pos b param)
   )
 
 let output_params :=
   | (b : bytes) (params : u32) : u32 -> match params with
     | 0 -> 0
     | _ -> (
-      let _ := output_params b (third (b, params));
-      let kind := get (b, second (b, params));
+      let _ := output_params b (third b params);
+      let kind := get (b, second b params);
       match scalar_type kind with
         | false -> 0
         | true  -> (
@@ -208,33 +208,33 @@ let output_local :=
 let output_term :=
   | (b : bytes) (term : u32) (as_arg : bool) : u32 -> match get (b, term) with
     | 40 -> output_param b term
-    | 41 -> match first (b, term) with
+    | 41 -> match first b term with
       | 7 -> print_text "true"
       | 8 -> print_text "false"
-      | _ -> print_num (second (b, term))
+      | _ -> print_num (second b term)
     | _ -> match as_arg with
       | false -> output_call b term
-      | true  -> match at_pos (b, term) with
+      | true  -> match at_pos b term with
         | 1 -> (
           let _ := write 40;
           let _ := output_call b term;
           write 41
         )
-        | _ -> output_local (at_pos (b, term))
+        | _ -> output_local (at_pos b term)
 
 let output_call :=
   | (b : bytes) (term : u32) : u32 -> (
-    let _ := output_term b (first (b, term)) false;
+    let _ := output_term b (first b term) false;
     let _ := write 32;
-    output_term b (second (b, term)) true
+    output_term b (second b term) true
   )
 
 let output_locals :=
   | (b : bytes) (p end : u32) : u32 -> match residual_tag b p end with
     | _ when p == end -> 0
-    | 42 when 1 < (at_pos (b, p)) -> (
+    | 42 when 1 < (at_pos b p) -> (
       let _ := print_text "    let ";
-      let _ := output_local (at_pos (b, p));
+      let _ := output_local (at_pos b p);
       let _ := print_text " := ";
       let _ := output_call b p;
       let _ := print_text ";\n";
@@ -284,15 +284,15 @@ let lower_root :=
 
 let specialize_root :=
   | (b : bytes, root : u32, library : bool) : u32 -> (
-    let entry := second (b, root);
-    let ty := second (b, entry);
-    let main_at := at_pos (b, first (b, root));
-    let (params, value, inputs, result) := open_root b ty (first (b, entry)) 0 0 0;
+    let entry := second b root;
+    let ty := second b entry;
+    let main_at := at_pos b (first b root);
+    let (params, value, inputs, result) := open_root b ty (first b entry) 0 0 0;
     let valid := match true with
       | _ when inputs == 0 -> false
       | _ when library -> true
-      | _ when 0 < (at_pos (b, params)) -> false
-      | _ when result == 5 -> (get (b, second (b, params))) == 5
+      | _ when 0 < (at_pos b params) -> false
+      | _ when result == 5 -> (get (b, second b params)) == 5
       | _ -> false;
     match valid with
       | false -> reject (b, 46, main_at)

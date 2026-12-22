@@ -5,13 +5,13 @@ let replacement :=
   | (b : bytes) (env key : u32) : u32 -> match env with
     | 0 -> 0
     | _ when (get (b, env)) == 32 -> (
-      let lambda := first (b, env);
-      match (first (b, lambda)) == key with
-        | true  -> second (b, env)
+      let lambda := first b env;
+      match (first b lambda) == key with
+        | true  -> second b env
         | false -> 0
     )
-    | _ when (first (b, env)) == key -> second (b, env)
-    | _ -> replacement b (third (b, env)) key
+    | _ when (first b env) == key -> second b env
+    | _ -> replacement b (third b env) key
 
 // A single neutral needs just one identity test. Literals and primitive
 // types cannot contain a key. Charge the usual substitution depth even
@@ -27,8 +27,8 @@ let atomic_instance :=
 
 let instance :=
   | (b : bytes) (binder arg : u32) : u32 -> (
-    let key := first (b, binder);
-    let body := third (b, binder);
+    let key := first b binder;
+    let body := third b binder;
     let kind := get (b, body);
     match kind with
       | 1 -> atomic_instance b body key arg
@@ -61,7 +61,7 @@ let application_key :=
 
 let cached_application :=
   | (b : bytes) (term key : u32) : u32 ->
-    match (third (b, term)) == (application_key b key) with
+    match (third b term) == (application_key b key) with
       | true  -> load32 (b, term + 4)
       | false -> 0
 
@@ -79,8 +79,8 @@ let subst_application :=
     let cached := cached_application b term env;
     match cached with
       | 0 -> (
-        let head := subst b env (first (b, term));
-        let arg := subst b env (second (b, term));
+        let head := subst b env (first b term);
+        let arg := subst b env (second b term);
         save_application b term env (apply b head arg)
       )
       | _ -> cached
@@ -98,23 +98,23 @@ let parameter :=
 // inferred zero. A fresh key keeps all of them and the original spelling.
 let rebind :=
   | (b : bytes) (env term : u32) : u32 -> (
-    let domain := subst b env (second (b, term));
+    let domain := subst b env (second b term);
 
-    let old := first (b, term);
+    let old := first b term;
 
-    let key := node (b, 1, 0, 0, subst b env (second (b, old)), third (b, old));
+    let key := node (b, 1, 0, 0, subst b env (second b old), third b old);
 
     let flags := mark_braces (b, key, get (b, old + 2));
 
     let inner := node (b, 25, 0, old, parameter b key domain, env);
-    node (b, get (b, term), 0, key, domain, subst b inner (third (b, term)))
+    node (b, get (b, term), 0, key, domain, subst b inner (third b term))
   )
 
 // Children precede parents in the arena, and a key precedes every term
 // that contains it, so a binding of a newer key cannot occur in the term.
 let relevant :=
   | (b : bytes) (env term : u32) : u32 -> match get (b, env) with
-    | 25 when term < (first (b, env)) -> relevant b (third (b, env)) term
+    | 25 when term < (first b env) -> relevant b (third b env) term
     | _ -> env
 
 // Copy an application or binder only under a binding that can occur in
@@ -138,21 +138,21 @@ let subst :=
           | 0 -> term
           | _ -> value
       )
-      | 3  -> universe b (subst b env (first (b, term)))
+      | 3  -> universe b (subst b env (first b term))
       | 10 -> subst_composite b (relevant b env term) term
       | 11 -> subst_composite b (relevant b env term) term
       | 12 -> subst_composite b (relevant b env term) term
-      | 15 -> match first (b, term) with
+      | 15 -> match first b term with
         | 0 -> term
         | _ -> (
-          let value := replacement b env (first (b, term));
+          let value := replacement b env (first b term);
           match value with
             | 0 -> term
-            | _ -> shift b value (second (b, term))
+            | _ -> shift b value (second b term)
         )
       | 16 -> maximum b
-        (subst b env (first (b, term)))
-        (subst b env (second (b, term)))
+        (subst b env (first b term))
+        (subst b env (second b term))
       | 17 -> subst_composite b (relevant b env term) term
       | _  -> term;
     leave (b, result)
@@ -181,7 +181,7 @@ let compare_open :=
 // That identity only suffices outside pending substitutions.
 let shared_binder :=
   | (b : bytes) (left x right y : u32) -> match left + right with
-    | 0 -> (first (b, x)) == (first (b, y))
+    | 0 -> (first b x) == (first b y)
     | _ -> false
 
 // Binders also agree on braces and usage. Compare a usage parameter
@@ -189,10 +189,10 @@ let shared_binder :=
 // binder, so any written usage differs from it.
 let same_input :=
   | (b : bytes) (left x right y domain other : u32) : bool -> (
-    let p := first (b, x);
-    let q := first (b, y);
-    let usage := opened b left (second (b, p));
-    let theirs := opened b right (second (b, q));
+    let p := first b x;
+    let q := first b y;
+    let usage := opened b left (second b p);
+    let theirs := opened b right (second b q);
     let same_usage := match true with
       | _ when usage == theirs -> true
       | _ when usage == 0      -> false
@@ -207,17 +207,17 @@ let same_input :=
 
 let same_binder :=
   | (b : bytes) (left x right y : u32) : bool -> (
-    let domain := opened b left (second (b, x));
-    let other := opened b right (second (b, y));
+    let domain := opened b left (second b x);
+    let other := opened b right (second b y);
     match same_input b left x right y domain other with
       | false -> false
       | true  -> match shared_binder b left x right y with
-        | true  -> convertible b (third (b, x)) (third (b, y))
+        | true  -> convertible b (third b x) (third b y)
         | false -> (
           let key := parameter b (fresh b) domain;
-          let lhs := node (b, 25, 0, first (b, x), key, left);
-          let rhs := node (b, 25, 0, first (b, y), key, right);
-          compare_open b lhs (third (b, x)) rhs (third (b, y))
+          let lhs := node (b, 25, 0, first b x, key, left);
+          let rhs := node (b, 25, 0, first b y, key, right);
+          compare_open b lhs (third b x) rhs (third b y)
         )
   )
 
@@ -239,9 +239,9 @@ let same_application :=
 
 let equal_children :=
   | (b : bytes) (x y : u32) : bool ->
-    match convertible b (first (b, x)) (first (b, y)) with
+    match convertible b (first b x) (first b y) with
       | false -> false
-      | true  -> convertible b (second (b, x)) (second (b, y))
+      | true  -> convertible b (second b x) (second b y)
 
 let convertible :=
   | (b : bytes) (x y : u32) : bool -> (
@@ -252,11 +252,11 @@ let convertible :=
       | _ when x == y -> true
       | _ when (get (b, x)) == (get (b, y)) -> match get (b, x) with
         | 1  -> false
-        | 2  -> (compare_nat (b, first (b, x), first (b, y), 0)) == 0
+        | 2  -> (compare_nat (b, first b x, first b y, 0)) == 0
         | 3  -> (
-          let left := first (b, x);
+          let left := first b x;
 
-          let right := first (b, y);
+          let right := first b y;
           match below b left right with
             | true  -> below b right left
             | false -> false
