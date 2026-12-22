@@ -55,13 +55,20 @@ requests executable specialization. For workspace builds the first file
 separator supplies that LF, so the first source byte is at offset zero.
 
 These units sit at the limits of C0. The overload test compiles the
-dialect scan, the checker and its own cases as one plain unit, so the
-checker leaves rendering to `display.lr`. The CLI and editor filters
-exceed C0's 81,919 source bytes, so the Linux and Darwin builders drop
-indentation and whole-line comments first, which leaves the image
-unchanged. `lr build` filters any larger unit the same way, so
-`//editor:render` builds from its workspace target. The overload test,
-the standalone checker and the specializer still fit as plain sources.
+dialect scan, the checker and its own cases as one unit, so the checker
+leaves rendering to `display.lr`. The CLI and editor filters and the
+overload test exceed C0's 81,919 source bytes, so the Linux and Darwin
+builders drop indentation and whole-line comments first, which leaves
+the image unchanged. `lr build` filters any larger unit the same way, so
+`//editor:render` and `//editor:overloads` build from their workspace
+targets. The standalone checker and the specializer still fit as plain
+sources.
+
+C0 also stops at 21,999 tokens per unit, and trimming removes none. The
+tightest unit is the solver's kernel adapter, which joins `syntax.lr`
+through `check.lr` with the `solver*.lr` files. Count its tokens before
+growing the core. The overload test finds a declaration's value with
+`lookup` and `bucket` itself, so the core keeps no helper for it.
 
 S delegates the original source to S0 before checking. Successful checks
 return D, followed by TSV for T. Successful specialization returns an S0
