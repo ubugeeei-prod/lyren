@@ -135,8 +135,15 @@ signature, a malformed byte and a snowman, each one error token. Four
 read a postfix `with`: `each xs with` and two clauses, the constructors
 of `new u8 with | () -> 3 | (n : u8) -> n`, a match subject that `with`
 still ends, and `new u8 with` alone, which keeps `(missing arms@11)`.
-Every complete case also lays out at a fixed point. The runner checks the
-summary line, `sources: 29 cases`.
+Two more read constructor results beside
+[constructors.lr](#constructors), whose unit has little room left: the
+circle of [the higher inductive types](../../../lyren/.x/spec/09-types.md)
+and D53 with the path type `=` of
+[binding and equality](../../../lyren/.x/spec/10-elaboration.md#binding-update-and-equality),
+`( | base | loop : base = base )`, and a `cons` with an implicit
+`{n : nat}` before its payload. The parser before constructor results
+failed the circle. Every complete case also lays out at a fixed point.
+The runner checks the summary line, `sources: 31 cases`.
 
 [aligned.lr](aligned.lr) runs in a process of its own. Nine layouts pin
 arrow alignment, sums and callbacks: three typed
