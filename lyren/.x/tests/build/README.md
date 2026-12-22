@@ -55,6 +55,11 @@ with the same tools. A failed control or scenario exits 1.
   compiler must equal the checked-in image. Both builds read
   configuration with the dedicated reader, so this checks
   reproducibility and never counts as self-hosting.
+* **Second generation.** Each self-built image of the config, pins,
+  tasks, interfaces and plan tools must equal the image of the first
+  driver's pinned sources in `.x/workspace.lr`. Where the package lowers
+  images with its own filter, as on Linux, those images and the
+  self-built compiler must lower to the installed executables.
 
 ## Provisional spellings
 
@@ -85,7 +90,7 @@ into `package`, then from the repository root run
 ```bash
 cat "$package/api.lr" .x/workspace.lr \
   lyren/.x/tests/build/{observe,scenarios,twice,self_host}.lr \
-  lyren/.x/tests/build/{first_driver,controls,main}.lr \
+  lyren/.x/tests/build/{first_driver,generations,controls,main}.lr \
   > "$package/scenarios.lr"
 "$package/bind" < "$package/scenarios.lr" > "$package/scenarios.lrp"
 "$package/link" < "$package/scenarios.lrp" > "$package/scenarios.o"
