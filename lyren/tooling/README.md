@@ -1,7 +1,7 @@
 # S0 layout
 
 [layout.lr](layout.lr) runs as a standalone Lyren program. Follow the
-[native build instructions](../../docs/checks.md) through
+[native build instructions](../../.x/checks.md) through
 `probes pack`. The resulting `workspace-tools/layout` filter takes a source
 file on stdin and writes the formatted bytes to stdout.
 

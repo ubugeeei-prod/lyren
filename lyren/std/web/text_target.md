@@ -1,6 +1,6 @@
 # A single text target
 
-The [letter preview](../../../docs/examples/letter_view.lr) selects a
+The [letter preview](../../.x/examples/letter_view.lr) selects a
 chapter from the same checked Japanese guide as the static page. It
 prefixes the first sample with the chapter title as a Lyren comment.
 The [adapter](text_target.lr) implements the two selected Web IDL hooks

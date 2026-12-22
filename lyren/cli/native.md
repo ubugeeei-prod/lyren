@@ -230,6 +230,6 @@ keeps its original stream routines. Programs built by lr retain normal
 stdin/stdout and receive no process imports.
 
 For manifests, package resolution, caching and tasks, build the
-[native workspace CLI](../../docs/checks.md). Its driver uses
+[native workspace CLI](../../.x/checks.md). Its driver uses
 LRP4 process bindings and stores records in a private seekable file.
 The standalone driver here keeps C0 and the ELF emitter in one unit.

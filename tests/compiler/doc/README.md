@@ -7,7 +7,7 @@ The expected files are fixed test inputs. Do not regenerate them on replay.
 
 | Last source | Expected stdout |
 | --- | --- |
-| [intro.lr](../../../docs/examples/intro.lr) | [intro.html](intro.html) |
+| [intro.lr](../../../lyren/.x/examples/intro.lr) | [intro.html](intro.html) |
 | [escape.lr](escape.lr) | [escape.html](escape.html) |
 | [reject.lr](reject.lr) | [reject.txt](reject.txt) |
 | [large.lr](large.lr) | 1,376,498 bytes in 8,208 lines |

@@ -1,6 +1,6 @@
 # Static documents in Lyren
 
-[The introduction](../../../docs/examples/intro.lr) is a complete Japanese
+[The introduction](../../.x/examples/intro.lr) is a complete Japanese
 document. Open its [expected HTML](../../../tests/compiler/doc/intro.html)
 offline. The page has no script, network request or runtime dependency.
 
@@ -31,7 +31,7 @@ Concatenate the following files in order, keeping their final newlines.
 2. `lyren/std/doc/document.lr`
 3. `lyren/std/doc/check.lr`
 4. `lyren/std/doc/html.lr`
-5. `docs/examples/intro.lr` or another document with a `main`
+5. `lyren/.x/examples/intro.lr` or another document with a `main`
 
 Run the filter on this unit. Pass its stdout to C0 only on success.
 Compile and link normally, then capture the program's stdout as HTML.
@@ -63,8 +63,8 @@ exact positive, negative and resource expectations.
 
 ## Run the examples readers see
 
-The [letters guide](../../../docs/examples/letters.lr) uses a
-[typed template](../../../docs/examples/letter_template.lr) to vary the
+The [letters guide](../../.x/examples/letters.lr) uses a
+[typed template](../../.x/examples/letter_template.lr) to vary the
 number in a short program. Its two chapters share one source of code
 for the page and the native test.
 

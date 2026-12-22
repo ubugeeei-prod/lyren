@@ -1,6 +1,8 @@
 # Lyren design notes
 
-**Extremely early development.** This document separates design goals from what can be exercised in this checkout. The [Japanese book](book/language-design.pdf) contains the full discussion and examples. Its chapter 19 identifiers correspond to [the English rule index](../lyren/.x/spec/index.json). The book and index are drafts. No edition has shipped.
+[Contents](README.md) · [01 · Development profiles](01-profile.md)
+
+**Extremely early development.** This document separates design goals from what can be exercised in this checkout. The [Japanese book](../book/language-design.pdf) contains the full discussion and examples. Its chapter 19 identifiers correspond to [the English rule index](index.json). The book and index are drafts. No edition has shipped.
 
 ## Language
 
@@ -25,7 +27,7 @@ The guard supplies both bounds facts. A checked implementation should read two b
 
 A local binding shares the result of one evaluation. A nullary closure can start a new computation on each call. Pattern matching and function clauses share the same arm syntax. Effects, usage and borrowing are part of the inferred interface. The goal is to inspect omitted information at the source location, including unresolved constraints.
 
-The [formal fragments](../lyren/.x/spec/core.lr) use typed terms indexed by their result sort. The separate [contract examples](../lyren/.x/spec/contracts.lr) describe path usage, operation bounds and disjoint memory ranges. The round-trip statement is a goal. Checking a finite model does not establish a general theorem.
+The [formal fragments](core.lr) use typed terms indexed by their result sort. The separate [contract examples](contracts.lr) describe path usage, operation bounds and disjoint memory ranges. The round-trip statement is a goal. Checking a finite model does not establish a general theorem.
 
 ## Toolchain
 
@@ -39,13 +41,13 @@ All consumers should use the same immutable document revision. Token spelling, c
 | Rename | Binding identity and references | Refuse ambiguous edits |
 | Build | Closed terms, proof and borrow checks | Block affected output |
 
-The [document library](../lyren/tooling/document/) splits text into lines and reuses identical line nodes. Real multiline recovery will need lexical and parser state at splice boundaries. The current formatter edits only simple single-line bindings.
+The [document library](../../tooling/document/) splits text into lines and reuses identical line nodes. Real multiline recovery will need lexical and parser state at splice boundaries. The current formatter edits only simple single-line bindings.
 
 ## Incremental work
 
 Track which results each query actually reads, including unsuccessful lookups. Reevaluate when a dependency changes, stop propagation at unchanged results and commit new dependency edges only with a completed result. A proof body change can leave machine code intact when the proof is opaque and erased. A changed theorem, transparent computation, layout or inlining choice may still invalidate clients.
 
-The [build model](../tests/build_model.lr) compares incremental and fresh results under several cache limits. The [compatibility model](../tests/compat.lr) classifies API and ABI changes. Both simulate policy. They are independent of the [Coda prototype](../coda/README.md), which emits actual Wasm.
+The [build model](../../../tests/build_model.lr) compares incremental and fresh results under several cache limits. The [compatibility model](../../../tests/compat.lr) classifies API and ABI changes. Both simulate policy. They are independent of the [Coda prototype](../../../coda/README.md), which emits actual Wasm.
 
 ## Distribution and compatibility
 

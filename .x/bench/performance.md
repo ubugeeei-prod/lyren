@@ -7,7 +7,7 @@ state, linking and correctness checks. We have no matched Go latency baseline.
 
 ## Mac baseline · 2026-12-21
 
-macOS 26.6.2 arm64, checkout `af91b7618759`, local [CLI](../lyren/cli/README.md#run-lr)
+macOS 26.6.2 arm64, checkout `af91b7618759`, local [CLI](../../lyren/cli/README.md#run-lr)
 `lr192` (1,342,944 bytes,
 SHA-256 `0a68034e4f955ea1bbe12333582adf27c14cc0500af63684506f9ebe2b8dd97d`).
 
@@ -27,8 +27,8 @@ Their columns distinguish launch order only. OS caches stayed live.
 | `exec .x/bench/mix.lr` | 1.839 | 1.841 | 5,584 | 5,584 |
 
 All 48 launches succeeded. `.work/dev/bootstrap/compiler.b0` matched
-[the pinned image](../lyren/bootstrap/c0/core/compiler.b0) byte for byte.
-All four [UTF-8 and arithmetic cases](../lyren/std/spec.lr) passed each time.
+[the pinned image](../../lyren/bootstrap/c0/core/compiler.b0) byte for byte.
+All four [UTF-8 and arithmetic cases](../../lyren/std/spec.lr) passed each time.
 For exec, redirect stdin from a one-byte file containing `00` hex and stdout
 to a file. The million updates always returned hex `48 51 fe 73`.
 Timing includes compilation and VM execution.
@@ -40,36 +40,36 @@ totaled 94,210 bytes (compiler 53,984, suite 40,194, two 16-byte keys).
 
 The [Linux x86-64 run for this revision](https://github.com/ubugeeei-prod/lyren/actions/runs/50754338030)
 measured a 25,411-byte Lyren ELF and 880.966 ms median for the
-[same recurrence](../.x/bench/README.md). The [native log](https://github.com/ubugeeei-prod/lyren/actions/runs/50754338030/job/156618261065)
+[same recurrence](README.md). The [native log](https://github.com/ubugeeei-prod/lyren/actions/runs/50754338030/job/156618261065)
 covers seven verified launches after one warmup, including pipes and startup,
 excluding compilation. Zig was unavailable. Linking, optimization and
 Lyren's instruction budget differ across tools. One loop cannot rank languages.
 
-The [workflow](../.github/workflows/resources.yml) archives `index.md` and raw
+The [workflow](../../.github/workflows/resources.yml) archives `index.md` and raw
 samples in `lyren-resources-<run>-<attempt>` for 30 days.
-[Resource guards](../.x/resources.lr) cover compiler RSS, tool and example
+[Resource guards](../resources.lr) cover compiler RSS, tool and example
 sizes and allocated storage including four example profiles. The
-[comparison driver](../.x/compare.lr) records verified native timings and RSS.
+[comparison driver](../compare.lr) records verified native timings and RSS.
 Only scheduled and manual runs add Hyperfine compiler
-miss/hit timings and [synthetic graphs](../.x/bench/scale.md).
+miss/hit timings and [synthetic graphs](scale.md).
 
 ## Proof checking
 
-**0 of 4** [corpus](../tests/cases.jsonl) entries with `observe == "prove"`
+**0 of 4** [corpus](../../tests/cases.jsonl) entries with `observe == "prove"`
 have kernel evidence. Running `lr192 --ai check tests/cases/ID.lr` gave E13
 for R036, R058 and R114, and E10 for R064. These are frontend diagnostics.
-R114 also needs scenario context. [Adapter matches](../.x/coverage.md)
+R114 also needs scenario context. [Adapter matches](../coverage.md)
 and passing assertions give no proof credit.
 
 Count only independently kernel-checked terms. Keep unsupported cases,
 holes and timeouts in the denominator. Track invalid proofs rejected
-separately. Extend this small set to cover [dependent and cubical rules](../lyren/.x/spec/09-types.md),
+separately. Extend this small set to cover [dependent and cubical rules](../../lyren/.x/spec/09-types.md),
 including path endpoints, transport and higher faces.
 
 ## Linux measurements · 2026-12-21
 
 Blacksmith Linux x86-64, four vCPUs. Each column links to a separate
-[Hyperfine job](../.github/workflows/resources.yml). Values are median
+[Hyperfine job](../../.github/workflows/resources.yml). Values are median
 wall milliseconds. Changes are cumulative and runner load can vary.
 
 | Workload | Runs | [af91b76](https://github.com/ubugeeei-prod/lyren/actions/runs/50754966909) | [445f8cd](https://github.com/ubugeeei-prod/lyren/actions/runs/50755806705) | [63037e4](https://github.com/ubugeeei-prod/lyren/actions/runs/50760417174) |
@@ -86,13 +86,13 @@ The hit still includes startup, manifest parsing, planning and validation.
 See the separate [Mac phase measurements](latency.md) for the cost of
 running the packed CLI in the interpreter.
 
-Each [synthetic graph](../.x/bench/scale.md) run includes compilation
+Each [synthetic graph](scale.md) run includes compilation
 of the probe, setup, scans and reference checks. On the largest graph,
 an unchanged input, one leaf edit and one shared edit recomputed 0, 1 and
 100,000 nodes respectively. Peak RSS was 5,744 KiB at 63037e4.
 Real workspace scaling and interactive edit latency still need measurement.
 
-At 63037e4 the [native loop](../.x/bench/README.md) took 49.64 ms
+At 63037e4 the [native loop](README.md) took 49.64 ms
 versus 1.21 ms for Rust across seven launches per implementation.
 The Lyren ELF was 21,059 bytes. The packed CLI occupied 1,413,056 bytes
 and the separate static bootstrap seed 4,048 bytes. The four-profile

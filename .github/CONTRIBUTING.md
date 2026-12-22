@@ -64,7 +64,7 @@ let main :=
   )
 ```
 
-This program writes `L`. [Overload a name](lyren/compiler/clauses/README.md)
+This program writes `L`. [Overload a name](../lyren/compiler/clauses/README.md)
 only when it means the same thing at each call site. Here, the static
 argument type selects the clauses for a buffer or a byte count. The
 buffer clause delegates to the same zero test.
@@ -78,7 +78,7 @@ bindings that merely pass a result along.
 
 - Keep each file at **666 lines or fewer**. Count blank lines, comments
   and a final line without a newline. This repository's own
-  [lint rule](.x/lint/lines.lr) reports L7 in `lr run check`, and the
+  [lint rule](../.x/lint/lines.lr) reports L7 in `lr run check`, and the
   native tooling suite checks every tracked file. Split along
   responsibilities while a reader can still follow each part on its own.
   Keep the whitespace and examples that make the code readable.
@@ -86,7 +86,7 @@ bindings that merely pass a result along.
   constructors and `match` arms on separate lines. Indent and align sibling
   bars. Align arrows within short groups.
 - Keep parentheses and matches shallow.
-  [Source lint](lyren/tooling/README.md#source-lint) warns at the fourth
+  [Source lint](../lyren/tooling/README.md#source-lint) warns at the fourth
   nested parenthesis in an expression (L1) and the fourth nested `match`
   at increasing indentation (L2).
 - Aim for **88 columns** of code. Break long calls at argument boundaries.

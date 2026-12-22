@@ -1,6 +1,6 @@
 # Search the rules
 
-The [event handler](../../../docs/examples/rule_search.lr) filters links
+The [event handler](../../.x/examples/rule_search.lr) filters links
 to the Japanese examples. Each label contains a rule ID, an ideographic
 space and the corresponding title. A row also matches when the text of
 its rule card does, which covers the statement, premise, example code
@@ -27,7 +27,7 @@ sources in order for both passes.
 2. The probe on the first pass, the selected direct bindings on the second
 3. `lyren/std/web/text.lr`, `frame.lr`, `search_target.lr` and `count.lr`
    in that directory
-4. `docs/examples/rule_search.lr`
+4. `lyren/.x/examples/rule_search.lr`
 
 The [replay](../../../tests/compiler/book/hooks.lr) compares the discovered
 bindings with [the explicit selection](search_bindings.lr). An input

@@ -1,6 +1,6 @@
 # Development profiles
 
-[Contents](README.md) · [02 · Source, binding and evaluation](02-language.md)
+[00 · Lyren design notes](00-design.md) · [Contents](README.md) · [02 · Source, binding and evaluation](02-language.md)
 
 These decisions specify the intended language. Stage contracts still determine
 what can run today. Apply these profiles over earlier exploratory prose within

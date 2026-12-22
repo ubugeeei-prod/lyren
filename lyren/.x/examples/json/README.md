@@ -58,23 +58,23 @@
 次の順に連結して C0 でコンパイルし、ネイティブで実行します。
 すべての検査に通ると `A` が出力されます。
 
-1. [UTF-8](../../../lyren/std/utf8.lr)
+1. [UTF-8](../../../std/utf8.lr)
 2. [字句の読み取り](scalars.lr)
 3. [配列とオブジェクト](collections.lr)
-4. [検査用の関数](../../../tests/compiler/json/expect.lr)
-5. [字句の検査](../../../tests/compiler/json/scalars.lr)
-6. [区切りの検査](../../../tests/compiler/json/collections.lr)
+4. [検査用の関数](../../../../tests/compiler/json/expect.lr)
+5. [字句の検査](../../../../tests/compiler/json/scalars.lr)
+6. [区切りの検査](../../../../tests/compiler/json/collections.lr)
 
 文字列の表示を試すには、1〜4 の後に次の順で連結します。
 成功すると `Q` が出力されます。
 
-1. [バッファ](../../../lyren/std/doc/buffer.lr)
+1. [バッファ](../../../std/doc/buffer.lr)
 2. [表示用の関数](quoted.lr)
-3. [エスケープと文字の境界](../../../tests/compiler/json/quoted.lr)
+3. [エスケープと文字の境界](../../../../tests/compiler/json/quoted.lr)
 
 木全体を試すには、最後の「エスケープと文字の境界」を
 [木の表示](display.lr) と
-[表示の検査](../../../tests/compiler/json/display.lr) に置き換えます。
+[表示の検査](../../../../tests/compiler/json/display.lr) に置き換えます。
 `A` から `F` までの一文字を一回ずつ、
 別々のプロセスで標準入力に渡します。
 成功すると毎回 `A` が出ます。
@@ -83,10 +83,10 @@
 
 [実習 H と同じ通信形式](../request/#実行とリセット) を使います。
 上の 1〜3 を前置きにし、
-[入力欄と結果欄](../../../tests/compiler/web/idl/lab.webidl) を
-[Web IDL の手順](../../../lyren/std/web/idl.md#generate-from-the-live-names)
+[入力欄と結果欄](../../../../tests/compiler/web/idl/lab.webidl) を
+[Web IDL の手順](../../../std/web/idl.md#generate-from-the-live-names)
 でつなぎます。クライアントは次の順に連結し、
-[文書フィルター](../../../lyren/std/doc/) を通します。
+[文書フィルター](../../../std/doc/) を通します。
 
 1. `lyren/std/web/` の `text.lr`、`frame.lr`、`lab_target.lr`
 2. `lyren/std/doc/buffer.lr` と [エラーの表示](diagnostic.lr)
