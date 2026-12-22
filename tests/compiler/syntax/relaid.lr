@@ -4,7 +4,8 @@
 // space gives that layout, CRLF spaces give it with CRLF line breaks, and
 // a line comment in place of every space keeps the tree and reaches a
 // fixed point after one pass. The two run as separate processes, since
-// one unit with both outgrows C0's input.
+// one unit with both outgrows C0's input, and the tree comparison uses
+// kept.lr, so this unit prints none.
 let format_crlf :=
   | (text target : bytes) (i at : u32) : u32 -> match i < (size text) with
     | false -> at
@@ -27,25 +28,26 @@ let crlf_text :=
   )
 
 // Line breaks between tokens cannot change the layout, and CRLF input
-// keeps CRLF.
+// keeps CRLF. The comment rewrite keeps the nodes of the source.
 let relaid_complete :=
-  | (id b out source : bytes) : u32 -> (
-    let plain := parsed_tree id b out source true observe_spelled;
+  | (id b out saved source : bytes) : u32 -> (
     let text := format_of id b out source;
+    let nodes := kept_save b saved 0 (kept_nodes b);
     let broken := broken_lines b source;
     let _ := format_same id (format_of id b out broken) text;
     let _ := format_same id (format_of id b out (respaced source "\n")) text;
     let crlf := format_of id b out (respaced source "\r\n");
     let _ := format_same id crlf (crlf_text text);
-    let noted := format_of id b out (respaced source "\n// | x -> y\n");
-    let _ := format_tree id b out noted plain;
+    let commented := respaced source "\n// | x -> y\n";
+    let noted := format_of id b out commented;
+    let _ := kept_tree id b saved commented noted nodes;
     format_same id (format_of id b out noted) noted
   )
 
 // Return 1 when the row parsed completely and was rewritten. layouts.lr
 // and bars.lr check each row's status against the fixture.
 let relaid_row :=
-  | (rows b out : bytes) (start end : u32) : u32 -> (
+  | (rows b out saved : bytes) (start end : u32) : u32 -> (
     let id := row_field rows "\"id\"" start end;
     let source := row_field rows "\"source\"" start end;
     let root := syntax_parse_text b source;
@@ -55,20 +57,20 @@ let relaid_row :=
     match complete with
       | false -> 0
       | true  -> (
-        let _ := relaid_complete id b out source;
+        let _ := relaid_complete id b out saved source;
         1
       )
   )
 
 let relaid_rows :=
-  | (rows b out : bytes) (i laid : u32) : u32 -> match i < (size rows) with
+  | (rows b out saved : bytes) (i laid : u32) : u32 -> match i < (size rows) with
     | false -> laid
     | true  -> (
       let end := row_line_end rows i;
       let more := match end == i with
         | true  -> 0
-        | false -> relaid_row rows b out i end;
-      relaid_rows rows b out (end + 1) (laid + more)
+        | false -> relaid_row rows b out saved i end;
+      relaid_rows rows b out saved (end + 1) (laid + more)
     )
 
 let main :=
@@ -77,7 +79,8 @@ let main :=
     let rows := rewrite_exact buffer (row_read buffer 0);
     let b := alloc syntax_arena_size;
     let out := alloc 4096;
-    let laid := relaid_rows rows b out 0 0;
+    let saved := alloc 8192;
+    let laid := relaid_rows rows b out saved 0 0;
     let _ := check_require "rows" (laid == 16) "expected 16 rewritten rows";
     check_put "relaid: 16 bars layouts under four rewrites\n"
   )
