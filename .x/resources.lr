@@ -30,17 +30,21 @@ let exceeds_budget :=
     | _ when limit < actual -> 1
     | _                     -> 0
 
-let guard :=
-  | (label : bytes, actual : u32, limit : u32) -> (
+let guard_row :=
+  | (label : u32, actual : u32, limit : u32) : u32 -> (
     let bad := exceeds_budget (actual, limit);
     let result := match bad with
       | 1 -> literal " | Fail\n"
       | _ -> literal " | Pass\n";
-    let key := cat (literal label, separator 0, digits actual);
+    let key := cat (label, separator 0, digits actual);
     let row := cat (key, separator 0, append (digits limit, result));
     let _ := extend ("resources.md", row);
     bad
   )
+
+let guard :=
+  | (label : bytes, actual : u32, limit : u32) ->
+    guard_row (literal label, actual, limit)
 
 let compare_compiler :=
   | (_ : u32) -> (
@@ -88,6 +92,34 @@ let example_sizes :=
     (dev + elf) + (wasm + ir)
   )
 
+// C0 reads at most 81919 bytes. Fail with 2 KiB still left, so a unit is
+// split before the next ordinary change stops the build with E1.
+let c0_ceiling := 79871
+
+let tab_at :=
+  | (b : bytes, i : u32) : u32 -> match get (b, i) with
+    | 9 -> i
+    | 0 -> fail "Malformed C0 unit row.\n"
+    | _ -> tab_at (b, i + 1)
+
+// Each row of the package's unit log is NAME, a tab, the bytes C0 read.
+let c0_units :=
+  | (rows : u32, b : bytes, i : u32, bad : u32) : u32 -> match get (b, i) with
+    | 0 -> bad
+    | _ -> (
+      let tab := tab_at (b, i);
+      let label := cat (literal "C0 unit ", slice (rows, i, tab), literal ", bytes");
+      let row := guard_row (label, number (b, tab + 1, 0), c0_ceiling);
+      c0_units (rows, b, (line_end (b, tab)) + 1, bad + row)
+    )
+
+let unit_room :=
+  | (dir : u32) : u32 -> (
+    let rows := file (append (dir, literal ".c0-units.tsv"));
+    let _ := ensure (0 < (length rows), "Missing C0 unit log.\n");
+    c0_units (rows, buffer rows, 0, 0)
+  )
+
 let resource_header :=
   | (_ : u32) -> (
     let title := literal "## Build resources\n\nInitial regression guards with ";
@@ -111,6 +143,7 @@ let resources :=
     let _ := record ("native-tools-kib.txt", files);
     let compiler := bytes_at (literal ".work/dev/bootstrap/compiler.b0");
     let image := guard ("Compiler B0, bytes", compiler, 81920);
+    let units := unit_room dir;
     let examples := example_sizes 0;
     let usage := command "du\t-sk\t.work";
     let disk := guard ("Allocated .work, KiB", number (buffer usage, 0, 0), 512);
@@ -124,7 +157,7 @@ let resources :=
     let note := cat (prefix, digits seed, label);
     let _ := extend ("resources.md", cat (note, tracked, literal ".\n"));
     let tools := (miss + hit) + (lr + image);
-    let samples := examples + disk;
+    let samples := (examples + disk) + units;
     ensure ((tools + samples) == 0, "Build resource regression. See resources.md.\n")
   )
 
