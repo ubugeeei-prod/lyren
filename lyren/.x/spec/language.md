@@ -10,6 +10,12 @@ Use `.lr` source files. Accept UTF-8 and diagnose malformed bytes before normal 
 
 Spacing separates tokens. Line breaks and indentation are not block delimiters. Preserve comments and their attachment. The formatter places one blank line between top-level declarations, keeps leading comments with their declaration, groups related locals, and prints each sum constructor on its own line. Put function clauses one level below their declaration and match arms one level below the line introducing the match. A level is two spaces. Do not vertically align unrelated equals signs. Parsing must be possible before type checking.
 
+A line comment starting with exactly three slashes (`///`) documents the
+declaration directly below it. Consecutive documentation lines form one
+block. A blank line or an ordinary comment breaks attachment. The source
+view in [lr docs](../../cli/README.md#generate-api-documentation) currently
+covers top-level `let` declarations starting in column one.
+
 ```text
 let id =
   | x -> x
