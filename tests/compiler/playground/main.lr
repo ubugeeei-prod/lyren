@@ -92,32 +92,38 @@ let refuse_frames :=
     refuse dir generator frames
   )
 
-// Replace the code table or the scripts with the given text.
+// Replace one text frame with the given text: 0 is the code table, 1 the
+// worker script and 2 the page script.
 let refuse_text :=
-  | (dir : bytes) (tools : page_tools) (modules : page_modules) (table : bool)
+  | (dir : bytes) (tools : page_tools) (modules : page_modules) (slot : u32)
     (text : bytes) -> (
-    let page_tools (generator, chunk, page_texts (codes, scripts)) := tools;
+    let page_tools (generator, chunk, page_texts (codes, worker, script)) := tools;
     let replacement := scratch_file dir "playground-bad-text";
     let _ := save (replacement, text);
-    let texts := match table with
-      | true  -> page_texts (replacement, scripts)
-      | false -> page_texts (codes, replacement);
+    let texts := match slot with
+      | 0 -> page_texts (replacement, worker, script)
+      | 1 -> page_texts (codes, replacement, script)
+      | _ -> page_texts (codes, worker, replacement);
     let frames := scratch_file dir "playground-refused";
     let _ := page_frames frames chunk modules texts;
     refuse dir generator frames
   )
 
-// A table row needs a code, a title and a hint, and the table a row. The
-// scripts must be ASCII and start and end as scripts.lr writes them.
+// A table row needs a code, a title and a hint, and the table a row. Each
+// script must be ASCII and start and end as its unit writes it, so the two
+// cannot trade places.
 let refuse_texts :=
   | (dir : bytes) (tools : page_tools) (modules : page_modules) -> (
-    let _ := refuse_text dir tools modules true "11\tType mismatch\n";
-    let _ := refuse_text dir tools modules true "";
+    let _ := refuse_text dir tools modules 0 "E11\tType mismatch\n";
+    let _ := refuse_text dir tools modules 0 "";
     let worker := "<script type=\"text/plain\" id=\"worker\">\n";
-    let _ := refuse_text dir tools modules false (append_bytes (worker, "</script>"));
-    let _ := refuse_text dir tools modules false "<script>\n</script>\n";
+    let page := "<script type=\"module\">\n</script>\n";
+    let _ := refuse_text dir tools modules 1 (append_bytes (worker, "</script>"));
+    let _ := refuse_text dir tools modules 1 page;
+    let _ := refuse_text dir tools modules 2 (append_bytes (worker, "</script>\n"));
+    let module_opening := "<script type=\"module\">\n";
     let ending := "\xe2\x80\xa6</script>\n";
-    refuse_text dir tools modules false (append_bytes (worker, ending))
+    refuse_text dir tools modules 2 (append_bytes (module_opening, ending))
   )
 
 let with_last :=
@@ -157,7 +163,8 @@ let main :=
     let _ := check_share dir (native_tool dir "playground-share") chunk;
     let _ := run_examples dir 0;
     let generator := compile (dir, generator_unit dir buf, "playground-page");
-    let texts := page_texts (code_table dir buf, page_scripts dir buf);
+    let codes := code_table dir buf;
+    let texts := page_texts (codes, worker_frame dir buf, page_script_frame dir buf);
     let tools := page_tools (generator, chunk, texts);
     let frames := scratch_file dir "playground-frames";
     let _ := page_frames frames chunk modules texts;
