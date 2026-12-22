@@ -32,7 +32,9 @@ let bars_rows :=
 // and restoring it publishes the clean result again. Stale versions and a
 // batch with a bad range change nothing. The checker rejects the unknown
 // id of every complete version, and the recovered one keeps its syntax
-// error alone.
+// error alone. The selection inside the braces and the symbols of the
+// restored version are those of the same text opened afresh, while the
+// recovered version's selection differs.
 let brace_edits :=
   | (path : bytes) -> (
     let c := next_client path;
@@ -43,15 +45,23 @@ let brace_edits :=
     let _ := change (c, "x", 2, patch (point (0, 26), point (0, 27), ""));
     let missing := next_unclosed ("x", 0, 29, 0, 17, true);
     let _ := exact (receive c, next_published ("x", 2, missing));
+    let recovered := selection_request (c, "1", point (0, 24));
     let _ := change (c, "x", 2, replacement "let answer := 0");
     let restore := patch (point (0, 26), point (0, 26), "}");
     let outside := patch (point (3, 0), point (3, 1), "}");
     let _ := change (c, "x", 3, batch (restore, outside));
     let _ := change (c, "x", 3, restore);
     let _ := exact (receive c, next_published ("x", 3, scope));
+    let restored := selection_request (c, "1", point (0, 24));
+    let _ := match same (recovered, restored) with
+      | true  -> io_fail "The recovered selection outlived its version.\n"
+      | false -> 0;
+    let symbols := next_outline (c, "documentSymbol", "2");
     let _ := close_document (c, "x");
-    let _ := open_document (c, "y", "1", text);
-    let _ := exact (receive c, next_published ("y", 1, scope));
+    let _ := open_document (c, "x", "1", text);
+    let _ := exact (receive c, next_published ("x", 1, scope));
+    let _ := exact (selection_request (c, "1", point (0, 24)), restored);
+    let _ := exact (next_outline (c, "documentSymbol", "2"), symbols);
     finish (c, 0)
   )
 
@@ -332,7 +342,8 @@ let outline_with :=
   )
 
 let next_outline :=
-  | (c : client, method : bytes, id : bytes) -> outline_with (c, method, literal id)
+  | (c : client, method : bytes, id : bytes) : u32 ->
+    outline_with (c, method, literal id)
 
 let next_symbol :=
   | (name : bytes, kind : bytes, range : u32, selection : u32) -> (
@@ -417,7 +428,7 @@ let plain_outline :=
   )
 
 let selection_request :=
-  | (c : client, id : bytes, positions : u32) -> (
+  | (c : client, id : bytes, positions : u32) : u32 -> (
     let head := cat (literal "{\"jsonrpc\":\"2.0\",\"id\":", literal id, literal ",");
     let method := literal "\"method\":\"textDocument/selectionRange\",";
     let target := literal "\"params\":{\"textDocument\":{\"uri\":\"x\"},";
@@ -518,6 +529,7 @@ let main :=
     let _ := bars_rows path;
     let _ := brace_edits path;
     let _ := checker_verdicts path;
+    let _ := hole_verdicts path;
     let _ := checker_limits path;
     let _ := verdict_lines dir;
     let _ := unclosed_groups path;

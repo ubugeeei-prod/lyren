@@ -77,7 +77,8 @@ the quick fixes in [next_fixes.lr](../../../tests/compiler/lsp/next_fixes.lr)
 and [next.lr](../../../tests/compiler/lsp/next.lr) from the same directory
 to another copy of the prefix. It opens next-dialect sessions over the same
 pipes: the recovery rows of the bars scenarios, a deleted and restored
-brace, checker verdicts across edits, unclosed groups, UTF-16 ranges,
+brace whose selection and symbols match a fresh parse, checker verdicts
+across edits and inside string holes, unclosed groups, UTF-16 ranges,
 unfinished strings, unsupported characters, each parser limit, the null
 queries, literal hover, formatting, document symbols, folding ranges,
 selection ranges and quick fixes. It also feeds `lsp_syntax` verdict
