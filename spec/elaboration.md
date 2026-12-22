@@ -126,6 +126,52 @@ An omitted parameter creates a scoped unknown. It does not imply erasure.
    and its scope. Require explicit evidence or an annotation. An editor
    may show a partial result. No unresolved term enters a published build.
 
+## Runtime indices
+
+An immutable value bound by ordinary sequencing may index a type even
+when obtaining it required effects. No special unpacking form is needed.
+For example, the caller supplies a length reader and an operation that
+returns exactly the requested number of bytes on success.
+
+```lr
+let packet :=
+  | (read : unit -> nat / io)
+    (take : (k : nat) -> array u8 k / io)
+    : (size : nat, array u8 size) / io -> (
+      let n := read ();
+      let data : array u8 n := take n;
+      (n, data)
+    )
+```
+
+1. Check the producer as a computation. On a successful continuation,
+   introduce its result as a fresh rigid variable of the checked type.
+   Keep the producer's effects. At runtime evaluate the producer once
+   per execution of the binding. Conversion may use the variable but must
+   never substitute, execute, duplicate or discard the effectful producer.
+   Two reads of the same source introduce independent variables.
+2. Only stable observations may occur in types. An immutable natural
+   snapshot of a mutable length stays fixed across writes. A live mutable
+   place cannot serve as that snapshot. A later read needs fresh evidence
+   before it can reuse a dependent view. An immutable handle alone does
+   not make the contents of its target immutable. Ordinary loan, validity
+   and initialization checks still apply.
+3. When leaving scope, the outer result type must be well formed without
+   local names. A result independent of the index can escape directly.
+   To expose a private length with its data, return a dependent pair as
+   above. An existing outer index also suffices after checked conversion
+   or explicit transport. Never silently insert a package or let a pair
+   extend the lifetime of borrowed storage.
+4. Shape, storage and erasure are separate judgments. An unknown length
+   does not request a variable stack frame, imply a heap fallback or
+   satisfy a static size requirement. Check allocation failure, layout
+   and stack budgets independently. Retain a length whenever runtime
+   operations need it unless recoverable from retained data.
+
+The example specifies successful shape and sequencing. A concrete reader
+must also expose any short-read, allocation or other failure policy.
+See [the test pairs](../tests/elaboration/README.md#runtime-indices).
+
 ## Proof boundary
 
 The target is predicative, non-cumulative dependent type theory. Universe
