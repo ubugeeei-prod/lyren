@@ -30,6 +30,7 @@ skip, so each pull does a bounded amount of work.
 | --- | --- | --- |
 | `span low high` | iter.from of the words low up to but excluding high | empty when high does not exceed low |
 | `each_word region` | iter.from over the whole words of region, first to last | empty below four bytes |
+| `text_chars text` | text.chars in [chars.lr](chars.lr): the Unicode scalars of a `text_view`, first to last | one pull per scalar, the cursor a byte offset |
 | `filter test t` | iter.filter, dropping items that fail test | lazy |
 | `map change t` | iter.map; a result past u32 stops the traversal | lazy |
 | `counting tally t` | adds one to the word in tally on every pull | lazy |
@@ -86,11 +87,23 @@ enumeration numbers at most 4294967295 items, indices 0 to 4294967294,
 and the pull after that stops with `index_exhausted` without polling
 `t`. [enumerate.lr](enumerate.lr) joins after traversal.lr.
 
+`text_chars text` reads the scalars of a view that
+[text.lr](../text.lr) checked, so every leading byte starts a sequence
+of one to four bytes that ends inside the view. Each pull decodes one
+scalar from the byte offset in its cursor and moves the cursor past the
+sequence, so it copies nothing and composes with every stage and
+consumer: "héllo" has six bytes and `count_items` counts five scalars.
+The source trusts the check and does not validate again. A view built by
+hand around bytes that are not UTF-8 yields wrong scalars, though a
+sequence that would pass the view's end ends the traversal instead of
+reading on. [chars.lr](chars.lr) joins after utf8.lr, text.lr and
+traversal.lr.
+
 The [operations programs](../../.x/tests/operations/README.md) check
 take, count, fold and zip against their rows, find and any against the
 rule that both stop at the first success, chain against the rule
-that it exhausts the pipeline input first, and enumerate against its
-numbering.
+that it exhausts the pipeline input first, enumerate against its
+numbering, and text_chars against scalars of every width.
 
 ## Limits
 

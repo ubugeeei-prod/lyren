@@ -26,8 +26,9 @@ release product and requires status 0, an empty stderr and exactly the
 | [find.lr](find.lr) | none: "Find and any stop at the first success" | `found 16, pulls: 5` over the squares of [0, 100) |
 | [chain.lr](chain.lr) | none: "Chain exhausts the pipeline input first" | `collected 0,1,10,11, input pulls: 3, other pulls: 3` |
 | [enumerate.lr](enumerate.lr) | none: iter.enumerate, `iter[(nat,A),E]` | `(0,4) skip (1,16) skip (2,36) done, pulls: 6` |
+| [chars.lr](chars.lr) | none: text.chars | `6 bytes, 5 scalars` and `collected 104,233,108,108,111` for "héllo" |
 
-find.lr, chain.lr and enumerate.lr have no row of their own. find.lr checks its rule
+find.lr, chain.lr, enumerate.lr and chars.lr have no row of their own. find.lr checks its rule
 with a counted stage outermost: a search over a long span stops at its
 match, a match before an overflowing item never pulls that item, a miss
 pulls to the end, and any answers true at the first pull and false
@@ -50,6 +51,19 @@ pulled twice numbers its item 1 both times. A state built at index
 4294967294 numbers one item, then stops with `exhausted` and no further
 source pull. An enumeration that counts skips numbers the squares 0, 2
 and 4.
+
+chars.lr joins [utf8.lr](../../../std/utf8.lr),
+[text.lr](../../../std/text.lr) and
+[chars.lr](../../../std/traversal/chars.lr) after the library. Each line
+checks a region with from_utf8 and collects the scalars of the view
+under a counted stage, so the pulls are one per scalar and one for the
+end. Besides "héllo" it reads a scalar of each width (97, 233, 8364,
+128512), the first and last scalar of each width (0, 128, 2048, 65536
+and 127, 2047, 65535, 1114111), an empty text, a slice of the two bytes
+of é and a refused slice inside them, a filter, a take of two that stops
+after two source pulls, and an embedded NUL. A region with a truncated
+sequence is `not UTF-8 at 1` and yields no view. A source that decodes
+every byte as a scalar counts 6 for "héllo".
 
 deque.lr joins [deque.lr](../../../std/deque.lr) after the library and
 has no row either. In a ring of three slots, items pushed at the back

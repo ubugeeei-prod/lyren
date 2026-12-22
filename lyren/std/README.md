@@ -129,7 +129,9 @@ inside a scalar. Since the view holds checked text, a boundary is an end
 of the text or a byte other than a continuation byte, and slicing never
 rescans or copies. Cutting the two bytes `c3 a9` at byte one reports 1,
 the operations_utf row, which the [std suite](spec.lr) checks with ten
-adjacent cases.
+adjacent cases. text.chars is the traversal `text_chars` in
+[traversal/chars.lr](traversal/chars.lr), which yields the scalars of a
+view as words without copying. text.graphemes is not provided.
 
 ## Fixed storage
 
