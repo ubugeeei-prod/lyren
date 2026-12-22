@@ -8,7 +8,8 @@ their documented order, then [checks.lr](checks.lr).
 
 | Program | Additional sources | Standard input |
 | --- | --- | --- |
-| Replay | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [bars.lr](bars.lr) | [bars.jsonl](../../../lyren/.x/tests/bars.jsonl) |
+| Replay | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [bars.lr](bars.lr) | [bars.jsonl](../../../lyren/.x/tests/bars.jsonl) |
+| Equality | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [elaboration.lr](elaboration.lr) | [cases.jsonl](../../elaboration/cases.jsonl) |
 | Limits | [limits.lr](limits.lr) | One byte per run, `n`, `s` or `t` |
 | Sources | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [sources.lr](sources.lr) | The [dependent fixtures](../../dependent/), each followed by NUL |
 
@@ -54,6 +55,21 @@ The layout must parse to the row's tree and format to itself. The line
 break and LF rewrites must give the same bytes, and the CRLF rewrite the
 same layout with CRLF. The comment rewrite must keep the tree and reach a
 fixed point after one pass.
+
+## Equality
+
+The [elaboration corpus](../../elaboration/cases.jsonl) checks whole
+elaboration, which stays pending. [elaboration.lr](elaboration.lr)
+claims only what [binding, update and equality](../../../lyren/.x/spec/10-elaboration.md#binding-update-and-equality)
+asks the lossless tree to keep. It pins located trees for 16 of the 18
+`syntax_` rows: paths in values, signatures and results, a product of
+paths, a singleton field, updates, a simultaneous update and an argument
+by name. Three of them are syntax errors in that section and must stay
+recovered: `true = true = true`, `(x := 1)` and `(x := (1, 2))`. A row
+whose elaboration fails for another reason, such as an update without
+write permission, must parse completely. Every complete row also lays
+out at a fixed point. `syntax_float` and `syntax_rename` select with a
+dot, which the parser does not read yet.
 
 ## Sources
 

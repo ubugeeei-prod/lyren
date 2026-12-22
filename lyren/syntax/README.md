@@ -55,7 +55,7 @@ atom        = name | number | string | group
 quantity    = "0" | "1" | name | "(" quantity ")"
 group       = "(" [elements] ")" | "{" [elements] "}"
 elements    = element ("," element)* [","] | element (";" element)* [";"]
-element     = binding | sum | expression [":" expression]
+element     = binding | sum | expression [":" expression] [":=" expression]
 binding     = "let" atom+ [":" expression] ":=" expression   -- then ";"
 sum         = ("|" atom*)+                   -- the first header ends at | or )
 ```
@@ -94,13 +94,25 @@ line. Whitespace and `//` line comments separate tokens.
    continues a clause list, and another bar or a closing delimiter makes
    the constructors of a sum, as in `( | none | some a )`. Both readings
    share the header already read, so nothing is scanned twice.
+10. The tree keeps the roles of `:=` from
+    [binding, update and equality](../.x/spec/10-elaboration.md#binding-update-and-equality).
+    After `let` it binds. In a group an element followed by `:=` assigns,
+    and the group decides the role: a field of a product, as in
+    `(x := 1,)`, an argument by name in braces, as in `id {a := nat} 42`,
+    and an update in a sequence, as in `(x := 2; x)`. The parser needs no
+    symbol table or mutability to choose. `(x := 1)` lacks the comma a
+    singleton product needs, an update that ends a sequence lacks its
+    semicolon, and a second `:=` is junk, since an update yields no
+    assignable expression.
 
-Infix operators bind, from the loosest: `|>`, `||`, `&&`, the
-comparisons, `|`, `^`, `&`, `+` and `-`, then `*`, `/` and `%`. All
-associate left. The draft places the pipeline below arithmetic. The rest
-follows Rust and is not yet a declared precedence graph. Comparisons do
-not chain: `a < b < c` keeps the second comparison as an error. A
-function type `a -> b -> c` associates right outside the slots.
+Infix operators bind, from the loosest: the path former `=`, `|>`, `||`,
+`&&`, the comparisons, `|`, `^`, `&`, `+` and `-`, then `*`, `/` and
+`%`. The rest associate left, but neither paths nor comparisons chain:
+`true = true = true` and `a < b < c` keep the second operator as an
+error. The draft places `=` just above a function arrow and the pipeline
+below arithmetic. The rest follows Rust and is not yet a declared
+precedence graph. A function type `a -> b -> c` associates right outside
+the slots.
 
 ## Recovery
 
@@ -116,6 +128,8 @@ before it.
 | `\| x -> \| y -> 1` | the first clause keeps `(missing body)` |
 | `(a` | the group keeps `(missing close)` |
 | `(x @ : a)` | the usage keeps `(missing quantity)` |
+| `(x := 1)` | the field keeps `(missing comma)` |
+| `(a; x := 2)` | the update keeps `(missing semicolon)` |
 | `(\| x \| y -> 1)` | a sum of `x` and `y` keeps `-> 1` as an error |
 | `(let x := 1)` | the binding keeps `(missing body)` |
 | `let f := (a;` then `let g := 0` | the group closes before `let g`, which stays a declaration |
@@ -147,6 +161,8 @@ spelling. Every other node is a parenthesized list.
 | Clause list, clause, guard | `(clauses ...)`, `(clause (x y) (when g) body)` |
 | Match | `(match subject (clauses ...))` |
 | Usage | `(@ x 1)` |
+| Path | `(= x y)` |
+| Field, update | `(field x 1)`, `(update x 2)` |
 | Declaration, unit | `(let f value)`, `(unit ...)` |
 | Local binding | `(let (x) value)`, its patterns in a list |
 | Sum | `(sum (none) (some a))`, each constructor's atoms in a list |
