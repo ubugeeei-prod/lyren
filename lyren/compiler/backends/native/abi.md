@@ -152,6 +152,23 @@ a signature `c_lower` refuses, or `x64_unsupported` for no result, a
 result in memory, a piece outside the core registers, a member wider
 than a word or more than 32 result words.
 
+`x64_import (result, params, callee, out)` emits the other direction: a
+B0 call of the function that stands for a foreign one, with its first
+block redirected to the adapter, calls the C function at `callee`.
+
+1. Require the argument words on the operand stack, then save r8 and r10,
+   which the callee may change. Two pushes keep rsp 16-byte aligned.
+2. Clear rdi, rsi, rdx, rcx, r8 and r9, then merge each argument word
+   into its register bits after checking that it fits its member. r11
+   holds each word, since no SysV argument uses it.
+3. Pop the argument words, call `callee`, then restore r10 and r8. rbx
+   and rbp survive, since SysV preserves them.
+4. Push each result member from its bits of rax or rdx, zero above its
+   width. A Boolean must be 0 or 1. Return as a B0 return does.
+
+Unsupported signatures are the same as for exports, with more than 32
+argument words in place of result words.
+
 ## Objects
 
 A binding names its target and convention, and its objects must match
@@ -204,11 +221,12 @@ are not lifted yet. Names are compared byte for byte, with no
 normalization. The checks do not consult the native representation
 chosen by [layout](../../layout/).
 
-Export adapters exist only for x86-64 and only for the subset above. No
-import call is emitted, no adapter exists for the board, and an adapter
-is not yet part of any build: suite 44 appends one to an image itself.
-The adapter sets up the B0 machine on each call, so the function must
-not rely on state left by `main`, and it is not reentrant. Extension of
+Adapters exist only for x86-64 and only for the subset above. None
+exists for the board, and no adapter is part of any build yet: suite 44
+links them into an image itself. An export adapter sets up the B0
+machine on each call, so the function must not rely on state left by
+`main`, and it is not reentrant. A foreign callee cannot call back into
+Lyren code through an export while an import is active. Extension of
 small scalars, the bits above a piece and stack alignment beyond eight
 bytes are not modeled. Neither target here has varargs, 128-bit integers, long double
 or vector types, and the board has no 64-bit or floating values, so
