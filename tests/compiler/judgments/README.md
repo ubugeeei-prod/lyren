@@ -75,6 +75,40 @@ checker does not keep.
 | [untaken](cases/untaken.lr) | judgments_select | On `false` a left branch that would raise a failure never runs: the run returns 2. |
 | [taken](cases/taken.lr) | judgments_select | On `true` the same branch runs and the run ends with `failed "left"` at `fail`. |
 
+## Numeral matrix
+
+Before the rows, the suite checks 36 spellings of numerals at `u8`, at
+`u32` and without a written type, each bare and in parentheses: 216
+programs such as `let n : u8 := (0255)`. A model in
+[replay.lr](replay.lr), written from the literal rules of
+[chapter 14](../../../lyren/.x/spec/14-data.md) and not from the
+checker, compares digit strings and never computes a value. An integer
+fits when its digits without leading zeros are fewer than those of the
+type's largest value, or as many and not greater at the first
+difference. A dot makes a fraction, which no integer type holds and
+nothing rounds. Without a written type the largest value is the `u32`
+one, and a numeral beyond it is unsupported, since full Lyren keeps its
+exact value. The checker must print `accepted`, `rejected type@6` at the
+written type's colon, or `unsupported expression` at the numeral's first
+digit. Counting by hand, the model accepts 11 spellings at `u8` and 24 at
+`u32` and without a type, so 118 of the 216 programs:
+
+```text
+216 numerals, 118 of them accepted, agree with the model
+```
+
+Each program runs in a child of the suite, as in the
+[destruction replay](../destruction/README.md). Each of these mutations
+of the checker made the matrix stop the suite on its own:
+
+- Comparing the value after multiplying it, `bound < ((value * 10) +
+  digit)` in `fits_bound`, which wraps: `let n : u32 := 4294967296` was
+  accepted.
+- Typing every numeral without an expected type as `u32`:
+  `let n := 4294967296` was accepted.
+- Testing only a bare numeral in `check_value`: `let n : u8 := (0)` was
+  rejected.
+
 ## Controls
 
 Each of these changes made the comparator fail.
@@ -107,4 +141,5 @@ printf L | cat - image | ./evaluator
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite in about
-10 s, including four compilations and nineteen programs.
+10 s, including four compilations, 22 fixtures and the 216 programs of
+the numeral matrix, which take 1.4 to 2.6 s of it.
