@@ -135,11 +135,34 @@ Replay verdicts: 0 valid, 1 malformed, 2 premise not earlier, 3 unknown
 rule, 4 foreign assumption, 5 failed rule check, 6 other goal and
 7 other signature. An invalid certificate never falls back to search.
 
+## Lyren kernel
+
+The [kernel adapter](../lyren/compiler/dependent/solver.lr) reads the
+same frames. For each replay command it states the original goal under
+its variables and facts in the dependent checker's language, rebuilds
+the certificate as a term and runs the existing checker, whose recheck
+is the kernel. Naturals are Church numerals and `le` is the least
+relation closed under reflexivity and successor. Only those definitions
+give the goal its meaning. `le_refl`, `le_step` and `le_trans` are
+ordinary definitions the kernel checks with every obligation.
+
+It prints `K` only after kernel acceptance, the checker diagnostic on a
+rejection, or `U` and a reason before the kernel runs: 1 malformed,
+2 premise not earlier, 3 unknown rule, 4 shape without a reconstruction,
+5 weight or premise count, 6 wrapping words, 7 numeral beyond the kernel
+depth, 8 capacity. Rule 1 becomes a hypothesis. Rule 2 is rebuilt for a
+closed conclusion, or for one premise with weight one, the same upper
+bound and at most eight successor steps. The kernel's depth guard of 40
+limits numerals to 24. Each run checks one selected frame because the
+prelude and one proof use most of a process's B0 fuel.
+
 ## Limits
 
 The arena holds 8 variable slots, 256 terms, 64 facts, 16 scopes and
 64 certificate nodes. The cache key with the goal and every fact in scope
 fits in 1,536 words. Combinations use at most one premise. Products need
-a constant factor. The eight-bit enumeration stops at two variables. Propositional,
-congruence, rational, polynomial and inductive theories are not
-implemented. The Lyren kernel does not yet reconstruct these proofs.
+a constant factor. The eight-bit enumeration stops at two variables.
+Propositional, congruence, rational, polynomial and inductive theories
+are not implemented. The kernel adapter cannot rebuild weights above
+one, large numerals or eight-bit cases, so `double` is replayed but not
+kernel checked.
