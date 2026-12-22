@@ -1,0 +1,43 @@
+// lint: width=88
+// Build the dedicated reader, the planner and the configure front end once.
+// Each later group runs in its own process and reuses them.
+let configuration_tools :=
+  | (dir : bytes) : u32 -> (
+    let _ := config_tool (dir, "lyren/cli/config_entry.lr", "config");
+    let _ := compile (dir, "lyren/cli/plan.lr", "plan");
+    let source := append_bytes (dir, "configure.lr");
+    let root := "lyren/compiler/build/root.lr";
+    let _ := join (alloc 81920, source, core_path dir, alloc 0, root);
+    let _ := compile (dir, source, "configure");
+    0
+  )
+
+let build_group :=
+  | (dir : bytes, i : u32) : u32 -> match i with
+    | 0 -> configuration_tools dir
+    | 1 -> ordinary_modules dir
+    | 2 -> host_targets dir
+    | _ -> planning_effects dir
+
+let build_groups :=
+  | (dir : bytes, i : u32) : u32 -> match i with
+    | 4 -> show "configuration module checks passed\n"
+    | _ -> (
+      let pid := checked (host_fork 0, "fork");
+      match pid with
+        | 0 -> (
+          let _ := build_group (dir, i);
+          process_exit 0
+        )
+        | _ -> (
+          let label := append_bytes ("configuration group ", digits i);
+          let _ := expect_exit (pid, 0, label);
+          build_groups (dir, i + 1)
+        )
+    )
+
+let main :=
+  | (_ : u32) -> (
+    let _ := select_output 2;
+    build_groups (append_bytes (path_arg 2, "/"), 0)
+  )
