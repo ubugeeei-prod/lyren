@@ -20,9 +20,10 @@
 // argument goes on the stack, o for outer, k for keep, which allocates, g
 // for grow, whose record goes in two registers each way, w for add64,
 // whose u64 values are two words each, f for negate and p for swap, whose
-// floating values go in SSE registers, or d for digest, which passes a
-// span, or l for digest after five words. A trap in an adapter or in Lyren
-// code exits with status 1.
+// floating values go in SSE registers, d for digest, which passes a span,
+// l for digest after five words, n for note, which returns void, r for
+// ready, which takes no parameters, or b for bell, which does neither. A
+// trap in an adapter or in Lyren code exits with status 1.
 
 // Copy part of src into dst from at on.
 let put_from :=
@@ -110,13 +111,16 @@ let measured :=
 // passes two and returns its record, tally passes that record and returns
 // one u32, keep and outer, like inner, pass and return one, grow passes a
 // rectangle and a u32 and returns a rectangle, add64 passes two u64 and
-// returns one, and digest passes a u32 and a span and returns a u32, or as
-// l five u32 and a span split between r9 and the stack.
+// returns one, digest passes a u32 and a span and returns a u32, or as l
+// five u32 and a span split between r9 and the stack, note passes a u32
+// and returns void, ready passes nothing and returns a u32, and bell
+// passes nothing and returns void.
 let subject_signature :=
   | (subject : u32) : (c_result, c_params) -> (
     let word := c_returning (c_scalar (c_unsigned 32));
     let wide := c_scalar (c_unsigned 64);
     match subject with
+      | 98  -> (c_void, c_params_end)
       | 99  -> (
         let count_member := c_member ("count", c_unsigned 32, c_members_end);
         let header := c_struct (c_member ("tag", c_unsigned 8, count_member));
@@ -134,12 +138,14 @@ let subject_signature :=
       | 107 -> (word, words_of (1, c_params_end))
       | 108 -> (word, words_of (5, c_bytes_param c_params_end))
       | 109 -> (c_returning (measured 0), words_of (2, c_params_end))
+      | 110 -> (c_void, words_of (1, c_params_end))
       | 111 -> (word, words_of (1, c_params_end))
       | 112 -> (
         let y := c_member ("y", c_float 32, c_members_end);
         let pair := c_struct (c_member ("x", c_float 32, y));
         (c_returning pair, c_param (pair, c_params_end))
       )
+      | 114 -> (word, c_params_end)
       | 115 -> (word, words_of (7, c_params_end))
       | 116 -> (word, c_param (measured 0, c_params_end))
       | 119 -> (c_returning wide, c_param (wide, c_param (wide, c_params_end)))
@@ -156,18 +162,6 @@ let base_subject :=
     | 71 -> 103
     | 78 -> 100
     | _  -> subject
-
-let param_words :=
-  | (params : c_params, n : u32) : u32 -> match params with
-    | c_params_end          -> n
-    | c_param (value, rest) ->
-      param_words (rest, x64_member_words (c_value_members value, n))
-    | c_bytes_param rest    -> param_words (rest, n + 2)
-
-let result_words :=
-  | (result : c_result) : u32 -> match result with
-    | c_void            -> 0
-    | c_returning value -> x64_member_words (c_value_members value, 0)
 
 // Grow the text segment's file and memory sizes over the appended code.
 // The ordinary image maps its whole file from 0x400000.
@@ -270,9 +264,9 @@ let main :=
       | _   -> (alloc 0, after);
     let (result, params) := subject_signature subject;
     let elf := copied (buffer, rest, n);
-    let inputs_match := (c_word (buffer, 7)) == (param_words (params, 0));
+    let inputs_match := (c_word (buffer, 7)) == (x64_input_words params);
     let usable := match inputs_match with
-      | true  -> match (c_word (buffer, 11)) == (result_words result) with
+      | true  -> match (c_word (buffer, 11)) == (x64_result_words result) with
         | true  -> (c_word (elf, 96)) == (size elf)
         | false -> false
       | false -> false;

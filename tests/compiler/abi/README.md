@@ -127,19 +127,20 @@ travels through memory, `tally`, which takes that record on the stack,
 `outer`, an export that calls an import, `keep`, which allocates, `grow`,
 whose 12-byte record travels in two registers each way, `add64`, whose
 u64 values are two words each in Lyren code, `negate` and `swap`, whose
-floating values travel in SSE registers, and `digest`, which passes a
-span. A test binder, the C0 core sources followed by
+floating values travel in SSE registers, `digest`, which passes a span,
+and `note`, `ready` and `bell`, whose C signatures return void or take no
+parameters. A test binder, the C0 core sources followed by
 [export_entry.lr](export_entry.lr), compiles a program and writes the
 relocated B0 index of its subject, the first of `change`, `add`, `seven`,
-`measure`, `tally`, `outer`, `keep`, `grow`, `add64`, `negate`, `swap`
-and `digest` that it defines, the widths of its input and result and the
-index of `inner`, or 0, before the image. The
+`measure`, `tally`, `outer`, `keep`, `grow`, `add64`, `negate`, `swap`,
+`digest`, `note`, `ready` and `bell` that it defines, the widths of its
+input and result and the index of `inner`, or 0, before the image. The
 backend under test, `lower3`, turns the image into an ordinary static
 ELF. [peers.lr](peers.lr) writes each peer from the psABI, not from
 `c_lower`, and [adapter.lr](adapter.lr), linked with the modules, checks
 the widths against the subject's C signature and links the ELF with the
-peers. Keeping the peers out of the linker leaves its unit about 9 KB
-below C0's source limit.
+peers. Keeping the peers out of the linker leaves its unit about 4 KB
+below C0's source limit of 81,919 bytes.
 
 | Direction | Program | Peer | Runs |
 | --- | --- | --- | --- |
@@ -171,6 +172,9 @@ below C0's source limit.
 | Export | [digest.lr](digest.lr) | The digest caller with a null address and length 0, seed 7. | The canonical empty value: 7 comes back, exit 0 |
 | Export | [digest.lr](digest.lr) | The digest caller with a null address and length 1. | The adapter traps before reading a byte: exit 1 |
 | Import | [digest_late.lr](digest_late.lr) | A 38-byte provider of `digest` after five u32, which take rdi to r8, so the span's address arrives in r9 and its length in the stack word above the return address. It adds the five words and each byte, plus an increment. main digests "Lyren" and an empty value after 1 to 5. | Increment 0 writes 19 02 0f 00, increment 1 writes 1a 02 10 00 |
+| Export | [note.lr](note.lr) | An 81-byte caller of `void ly_note (uint32_t)` passing a byte in edi, with the sentinels. `note` writes it. It exits 0 when the sentinels survive, and 3 otherwise. | Passing 4c writes L and exits 0, passing 4d writes M |
+| Export | [ready.lr](ready.lr) | An 86-byte caller of `uint32_t ly_ready (void)` with 0xffffffff in edi and the sentinels. `ready` adds 42 to the word that stands for no parameters. It exits 0 when the sentinels survive and eax holds the expected value, and 3 otherwise. | Expecting 42 exits 0, expecting 43 exits 3 |
+| Import | [bell_call.lr](bell_call.lr) | A 29-byte provider of `void ly_bell (void)` that writes edi plus 0x41 plus an increment with the write system call, which leaves 1 in rax. main passes 7 to `bell` and writes the result. | Increment 0 writes 41 00, increment 1 writes 42 00 |
 
 The second run of each pair shows that the comparison or the provider
 actually runs: a test that never compares, or a stub body returning 01 28
@@ -193,7 +197,12 @@ processor's side of the adjacent call that a record of the two would
 not match. Exported, `digest` takes a span from C as a copy in the
 arena, the processor's side of `abi_empty`, a null span with length 0
 as the empty value, and of `abi_length`, a null span with length 1
-refused before any access.
+refused before any access. S0 has no unit type, so `note`, `ready` and
+`bell` each have a word that stands for no parameters or no result, and
+the runs show that it never crosses: `note` returns after the adapter
+drops its word, `ready` sees 0 rather than the caller's edi, and `bell`'s
+provider sees edi cleared rather than main's 7, while main sees 0 rather
+than the 1 in rax.
 
 Every step shares one 64 KiB scratch buffer. C0 never frees its
 983,040-byte arena, and running out of it also exits 1 without a

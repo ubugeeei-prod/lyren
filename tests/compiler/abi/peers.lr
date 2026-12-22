@@ -12,8 +12,9 @@
 // The subjects are those of adapter.lr, with variants: G, grow's caller
 // with a y that grow's result cannot hold, B, measure's provider with an
 // invalid Boolean, and E and N, digest's callers with a null address and
-// length 0 or 1. A caller exits 0 when the sentinels in
-// rbx and rbp survive and it sees what it expects, and 3 otherwise.
+// length 0 or 1. A caller exits 0 when the sentinels in rbx and rbp
+// survive and it sees what it expects, and 3 otherwise. Note's caller
+// sees no result, and its parameter is the argument it passes.
 // Keeping the peers here leaves the linker's unit room below C0's source
 // limit.
 
@@ -87,6 +88,34 @@ let add_caller :=
     let exits := "31ffb83c0000000f05bf03000000b83c0000000f05";
     let text := glued (glued (load, call), glued (saved, glued (checks, exits)));
     code_with (text, 67, expected)
+  )
+
+// The note caller, 81 bytes: the argument in edi, at offset 1, and the
+// sentinels in rbx and rbp, with the adapter at offset 81, a displacement
+// of 51. A void result leaves nothing to compare: it exits 0 when the
+// sentinels survive, and 3 otherwise.
+let note_caller :=
+  | (argument : u32) : bytes -> (
+    let load := "bf0000000048bb111111111111111148bd2222222222222222";
+    let call := "e833000000";
+    let saved := "48b911111111111111114839cb751848b922222222222222224839cd7509";
+    let exits := "31ffb83c0000000f05bf03000000b83c0000000f05";
+    code_with (glued (glued (load, call), glued (saved, exits)), 1, argument)
+  )
+
+// The ready caller, 86 bytes: add's without esi and with 0xffffffff in
+// edi, which a function of no parameters must not see, and the adapter at
+// offset 86. It exits 0 when the sentinels survive and eax equals the
+// expected value, at offset 62, and 3 otherwise.
+let ready_caller :=
+  | (expected : u32) : bytes -> (
+    let load := "bfffffffff48bb111111111111111148bd2222222222222222";
+    let call := "e838000000";
+    let saved := "48b911111111111111114839cb751d48b922222222222222224839cd750e";
+    let checks := "83f8007509";
+    let exits := "31ffb83c0000000f05bf03000000b83c0000000f05";
+    let text := glued (glued (load, call), glued (saved, glued (checks, exits)));
+    code_with (text, 62, expected)
   )
 
 // The seven-word caller, 125 bytes: 1 to 6 in edi, esi, edx, ecx, r8d and
@@ -318,6 +347,17 @@ let seven_provider :=
     code_with (glued (registers, stacked), 37, increment)
   )
 
+// The bell provider, 29 bytes, of a function with no parameters and a void
+// result. It writes one byte, edi plus 0x41 plus the increment at offset
+// 5, with the write system call, which leaves 1 in rax. edi holds 0 unless
+// an adapter passes the word that stands for the empty parameter list.
+let bell_provider :=
+  | (increment : u32) : bytes -> (
+    let byte := "8d474183c00050";
+    let written := "4889e6ba01000000bf01000000b8010000000f0559c3";
+    code_with (glued (byte, written), 5, increment)
+  )
+
 // The add64 provider, 9 bytes: lea rax, [rdi + rsi], then add rax, the
 // increment at offset 7, and ret.
 let add64_provider :=
@@ -426,8 +466,10 @@ let caller_of :=
     | 103 -> grow_caller expected
     | 107 -> keep_caller expected
     | 109 -> measure_caller expected
+    | 110 -> note_caller expected
     | 111 -> outer_caller expected
     | 112 -> swap_caller expected
+    | 114 -> ready_caller expected
     | 115 -> seven_caller expected
     | 116 -> tally_caller expected
     | 119 -> add64_caller expected
@@ -436,6 +478,7 @@ let caller_of :=
 let provider_of :=
   | (subject : u32, increment : u32) : bytes -> match subject with
     | 66  -> bad_measure_provider increment
+    | 98  -> bell_provider increment
     | 99  -> change_provider increment
     | 100 -> digest_provider increment
     | 102 -> negate_provider increment
