@@ -34,7 +34,10 @@ A group body breaks one component per line, nested groups break in
 turn, and a callback argument moves with its body. A string of 76
 two-byte graphemes and a code line that only a trailing comment pushes
 past 88 stay, and so does a chain of additions with no group to break. On main
-before the width pass, six of these lines took 89 to 121 columns.
+before the width pass, six of these lines took 89 to 121 columns. A string
+keeps every byte, so an application whose only group lies in the hole of
+a string stays on its line too. A copy of the filter that visited the
+expressions in holes broke that line after the string.
 
 ## Representative sources
 
