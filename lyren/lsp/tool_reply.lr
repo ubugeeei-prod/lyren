@@ -362,12 +362,123 @@ let doc_comment :=
         | _ -> doc_lines (b, doc_top (b, line), line, doc_limit, unwritten, rich)
     )
 
+// The hovered name: its address in the row buffer and its width.
+let spelling := new (u32, u32)
+
+let name_ends :=
+  | (b : bytes, i : u32, end : u32) : bool -> match i == end with
+    | true  -> true
+    | false -> (
+      let x := get (b, i);
+      match true with
+        | _ when (x - 97) < 26 -> false
+        | _ when (x - 48) < 10 -> false
+        | _ when x == 95       -> false
+        | _                    -> true
+    )
+
+// After let come blanks and the whole name. Return the name's address.
+let name_after :=
+  | (b : bytes, i : u32, end : u32, want : spelling) : u32 -> (
+    let spelling (name, width) := want;
+    let at := skip_blanks (b, i, end);
+    let fits := match true with
+      | _ when at == i            -> false
+      | _ when (end - at) < width -> false
+      | _ -> equal (b, at, b, name, width);
+    let whole := match fits with
+      | true  -> name_ends (b, at + width, end)
+      | false -> false;
+    match whole with
+      | true  -> at
+      | false -> 0
+  )
+
+let let_name :=
+  | (b : bytes, line : u32, end : u32, want : spelling) : u32 -> (
+    let opens := match (end - line) < 4 with
+      | true  -> false
+      | false -> spells_let (b, line);
+    match opens with
+      | true  -> name_after (b, line + 3, end, want)
+      | false -> 0
+  )
+
+// Skip a quoted literal after its opening quote. A backslash escapes the
+// next byte, and a checked literal never holds a raw line break.
+let after_quote :=
+  | (b : bytes, i : u32, end : u32) : u32 -> match true with
+    | _ when i == end -> end
+    | _ when (get (b, i)) == 34 -> i + 1
+    | _ when (get (b, i)) == 92 -> match (i + 1) == end with
+      | true  -> end
+      | false -> after_quote (b, i + 2, end)
+    | _ -> after_quote (b, i + 1, end)
+
+let comment_at :=
+  | (b : bytes, i : u32, end : u32) : bool -> match (i + 1) < end with
+    | true  -> (get (b, i + 1)) == 47
+    | false -> false
+
+// A comment runs to the end of its line.
+let next_line_at :=
+  | (b : bytes, i : u32, end : u32) : u32 -> (
+    let lf := find (b, i, end, 10);
+    match lf == end with
+      | true  -> end
+      | false -> lf + 1
+  )
+
+// Follow parentheses outside comments and quoted bytes to the end of one
+// line. Return the depth there and where the next line starts.
+let line_depth :=
+  | (b : bytes, i : u32, end : u32, depth : u32) : (u32, u32) -> match i == end with
+    | true  -> (depth, end)
+    | false -> match get (b, i) with
+      | 10 -> (depth, i + 1)
+      | 34 -> line_depth (b, after_quote (b, i + 1, end), end, depth)
+      | 40 -> line_depth (b, i + 1, end, depth + 1)
+      | 41 when 0 < depth -> line_depth (b, i + 1, end, depth - 1)
+      | 47 when comment_at (b, i, end) -> (depth, next_line_at (b, i, end))
+      | _ -> line_depth (b, i + 1, end, depth)
+
+// S0 binds locals only inside parentheses, so a let in column one outside
+// them is top-level. Return the address of the wanted name after it.
+let top_level_let :=
+  | (b : bytes, line : u32, end : u32, depth : u32, want : spelling) : u32 ->
+    match line == end with
+      | true  -> 0
+      | false -> (
+        let found := match depth with
+          | 0 -> let_name (b, line, end, want)
+          | _ -> 0;
+        match found with
+          | 0 -> (
+            let (next_depth, next) := line_depth (b, line, end, depth);
+            top_level_let (b, next, end, next_depth, want)
+          )
+          | _ -> found
+      )
+
+// A row of lr types names no declaration. In S0 a name spelled like a
+// top-level declaration still uses it: C0 rejects a local that reuses a
+// top-level name (E17) and a second top-level declaration of it (E15).
+let row_declaration :=
+  | (
+    b : bytes, tabs : row_tabs, end : u32, n : u32, name : u32, width : u32
+  ) : u32 -> (
+    let row_tabs (kind_end, _, _, _) := tabs;
+    match kind_end == end with
+      | true  -> top_level_let (b, 270004, 270004 + n, 0, spelling (name, width))
+      | false -> declared_name (b, tabs, end, n, name, width)
+  )
+
 let hover_result :=
   | (b : bytes, start : u32, name : u32, tab : u32, end : u32, n : u32) -> (
     let width := tab - name;
     let rich := (get (b, 0)) == 1;
     let tabs := columns (b, tab, end);
-    let declared := declared_name (b, tabs, end, n, name, width);
+    let declared := row_declaration (b, tabs, end, n, name, width);
     let _ := hover_header rich;
     let _ := escaped (b, name, width);
     let _ := signature (b, tab, tabs, end, rich);
