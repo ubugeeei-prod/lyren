@@ -10,7 +10,7 @@ two load the parse filter's tree image instead of parsing. For every
 [adjacent program](cases/) it writes the image with request `I` and runs
 the checker on it with request `C`. For each accepted scenario program,
 the checker's request `E` then writes the resolutions of its `default`
-calls, and the evaluator runs the image with them with request `R`. A
+calls, and the evaluator runs the image with them with request `L`. A
 separate comparator,
 the parser with the shared row reading of [rows.lr](../guards/rows.lr)
 and [check.lr](check.lr), reads those verdicts and runs, the rows, the
@@ -26,7 +26,8 @@ lists the verdict.
 - An accepted scenario row must also complete its run. The listing shows
   the run whole, as in `direct accepted entries 0 body - drops end value
   retry_count 3`: `main` returned a `retry_count` that holds 3, and it was
-  dropped once after `main` ended.
+  dropped once after `main` ended. A run that logged lists its entries
+  after `logs`, as row order's `logs c,a,b,d`.
 - A scenario row states its observation in words, which the replay does
   not parse. The listing keeps the rule of each verdict and each run, so
   rows.txt pins them, and each rejected row has an accepted neighbor below
@@ -77,6 +78,7 @@ lists the verdict.
 | [moved_field](cases/moved_field.lr) | cycle | An initializer that moves an earlier `handle` field away. |
 | [suppressed](cases/suppressed.lr) | override | An explicit field skips its logging initializer under `/ fail`. |
 | [initialized](cases/initialized.lr) | override | An omitted field runs it, so `/ fail` rejects the log. |
+| [rolled](cases/rolled.lr) | override | An omitted seed runs the random initializer, outside `/ log`. |
 
 ## Controls
 
@@ -104,6 +106,9 @@ Each of these changes made the comparison fail.
 - The checker from before records: rows missing and cycle are
   `unsupported expression` at the record, `verdict: differs from the
   status`.
+- The evaluator from before records: row depend stops at
+  `unsupported 1@73`, `run: did not complete`. Row order run with
+  request `R` lacks `logs c,a,b,d` and differs from rows.txt.
 
 ## Run on Apple silicon
 
@@ -111,7 +116,7 @@ Build the units like any C0 unit after trimming them. Write each
 program's image with request `I` of the parse filter, run the checker's
 filter on it with request `C` and prefix each verdict with the program's
 id. For an accepted scenario program, write its resolutions with request
-`E` of the checker's filter, run the evaluator's filter on request `R`,
+`E` of the checker's filter, run the evaluator's filter on request `L`,
 the same image and the resolutions, and put its line after `accepted`.
 The comparator reads those lines, `defaults.jsonl`, `cases.jsonl` and
 the programs, in the order of `default_rows` and `default_cases` in
@@ -124,7 +129,7 @@ cat lyren/syntax/arena.lr lyren/elaborate/{tree,words,print,arena}.lr \
   lyren/elaborate/{types,scope,effects,expressions,guards,declarations}.lr \
   lyren/elaborate/{report,records,main}.lr > filter.lr
 cat lyren/syntax/arena.lr lyren/elaborate/{tree,words,print}.lr \
-  lyren/interpret/{arena,values,evaluate,guards,run,observe,main}.lr \
+  lyren/interpret/{arena,values,evaluate,guards,records,run,observe,main}.lr \
   > evaluator.lr
 cat lyren/syntax/{arena,lexer,expressions,groups,clauses}.lr \
   lyren/elaborate/{words,print}.lr tests/compiler/guards/rows.lr \
@@ -133,4 +138,4 @@ cat lyren/syntax/{arena,lexer,expressions,groups,clauses}.lr \
 
 Trim each unit with `bind_input.lr`, compile it with C0, lower it and
 link it. On darwin-01 the trimmed filter takes 77,222 bytes, the parse
-filter 39,871, the evaluator 45,384 and the comparator 50,404.
+filter 39,871, the evaluator 50,331 and the comparator 50,404.
