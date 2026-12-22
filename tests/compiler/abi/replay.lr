@@ -5,6 +5,10 @@
 // checked and pending rows and adjacent observations must match its file.
 // Separate units keep each below C0's source limit. Then it runs change
 // through its x86-64 export adapter under a SysV caller.
+//
+// One scratch buffer serves every copy. C0 never frees its 983,040-byte
+// arena, and exhausting it exits 1 without a message, so a 64 KiB buffer
+// per step would end the suite silently before its fifteenth step.
 let abi_part :=
   | (fd : u32, buffer : bytes, path : bytes) : u32 -> (
     let _ := source_part (fd, buffer, path);
@@ -16,9 +20,8 @@ let unit_file :=
 
 // The modules, then the probes, in binding order.
 let record_probes :=
-  | (dir : bytes) : bytes -> (
+  | (dir : bytes, buffer : bytes) : bytes -> (
     let unit := append_bytes (dir, "abi-probes.lr");
-    let buffer := alloc 65536;
     let fd := unit_file unit;
     let _ := abi_part (fd, buffer, "lyren/compiler/backends/native/abi.lr");
     let _ := abi_part (fd, buffer, "lyren/compiler/backends/native/abi_calls.lr");
@@ -30,9 +33,8 @@ let record_probes :=
   )
 
 let span_probes :=
-  | (dir : bytes) : bytes -> (
+  | (dir : bytes, buffer : bytes) : bytes -> (
     let unit := append_bytes (dir, "abi-spans.lr");
-    let buffer := alloc 65536;
     let fd := unit_file unit;
     let _ := abi_part (fd, buffer, "lyren/compiler/backends/native/abi.lr");
     let _ := abi_part (fd, buffer, "lyren/compiler/backends/native/abi_spans.lr");
@@ -45,9 +47,8 @@ let span_probes :=
   )
 
 let object_probes :=
-  | (dir : bytes) : bytes -> (
+  | (dir : bytes, buffer : bytes) : bytes -> (
     let unit := append_bytes (dir, "abi-objects.lr");
-    let buffer := alloc 65536;
     let fd := unit_file unit;
     let _ := abi_part (fd, buffer, "lyren/compiler/backends/native/abi.lr");
     let _ := abi_part (fd, buffer, "lyren/compiler/backends/native/abi_objects.lr");
@@ -59,9 +60,8 @@ let object_probes :=
 
 // The rows, a NUL byte, then the seed ELF built for x86_64-linux-none.
 let object_input :=
-  | (dir : bytes) : bytes -> (
+  | (dir : bytes, buffer : bytes) : bytes -> (
     let input := append_bytes (dir, "abi-objects.in");
-    let buffer := alloc 65536;
     let fd := unit_file input;
     let _ := source_part (fd, buffer, "lyren/.x/tests/abi.jsonl");
     let _ := write_part (fd, "\x00", 0, 1);
@@ -73,19 +73,18 @@ let object_input :=
 // The test binder: the C0 core sources with export_entry.lr, which writes
 // change's B0 index before the image.
 let export_binder :=
-  | (dir : bytes) : bytes -> (
+  | (dir : bytes, buffer : bytes) : bytes -> (
     let unit := append_bytes (dir, "abi-export.lr");
     let entry := "tests/compiler/abi/export_entry.lr";
-    let _ := join (alloc 65536, unit, core_path dir, alloc 0, entry);
+    let _ := join (buffer, unit, core_path dir, alloc 0, entry);
     compile (dir, unit, "abi-export")
   )
 
 // The test linker: the modules with adapter.lr, which links an ELF with a
 // SysV peer through change's export or import adapter.
 let adapter_linker :=
-  | (dir : bytes) : bytes -> (
+  | (dir : bytes, buffer : bytes) : bytes -> (
     let unit := append_bytes (dir, "abi-adapter.lr");
-    let buffer := alloc 65536;
     let fd := unit_file unit;
     let _ := abi_part (fd, buffer, "lyren/compiler/backends/native/abi.lr");
     let _ := abi_part (fd, buffer, "lyren/compiler/backends/native/abi_calls.lr");
@@ -104,35 +103,44 @@ let abi_copy :=
         abi_copy (src, start, dst, k + 1)
       )
 
+// The suite's directory, the scratch buffer, the test binder and the test
+// linker.
+let abi_tools := new (bytes, bytes, bytes, bytes)
+
 // Compile a program through the test binder and lower its image with the
-// backend under test. The binder's output starts with change's index word.
+// backend under test. The binder's output starts with change's index word,
+// which outlives the buffer as its own copy.
 let bound_elf :=
-  | (dir : bytes, binder : bytes, source : bytes, name : bytes) : (bytes, bytes) -> (
+  | (tools : abi_tools, source : bytes, name : bytes) : (bytes, bytes) -> (
+    let abi_tools (dir, buffer, binder, _) := tools;
     let bound_path := append_bytes (dir, append_bytes (name, ".bound"));
     let _ := run (dir, binder, source, bound_path, false, 0);
-    let bound := alloc 65536;
-    let n := checked (read_file (bound_path, bound), bound_path);
+    let n := checked (read_file (bound_path, buffer), bound_path);
+    let _ := require (4 < n, bound_path);
     let image := append_bytes (dir, append_bytes (name, ".b0"));
-    let _ := save (image, abi_copy (bound, 4, alloc (n - 4), 0));
+    let fd := unit_file image;
+    let _ := write_part (fd, buffer, 4, n);
+    let _ := checked (host_close fd, image);
     let elf := append_bytes (dir, append_bytes (name, ".elf"));
     let _ := build (dir, append_bytes (dir, "lower3"), image, elf);
-    (bound, elf)
+    (abi_copy (buffer, 0, alloc 4, 0), elf)
   )
 
 // Link a mode, its parameter, change's index word and the ELF into an
 // executable, then run it and observe its status and stdout.
 let linked_run :=
-  | (dir : bytes, linker : bytes, built : (bytes, bytes), mode : u32,
-     parameter : u32, name : bytes, status : u32, output : bytes) : u32 -> (
-    let (bound, elf) := built;
+  | (tools : abi_tools, built : (bytes, bytes), mode : u32, parameter : u32,
+     name : bytes, status : u32, output : bytes) : u32 -> (
+    let abi_tools (dir, buffer, _, linker) := tools;
+    let (index, elf) := built;
     let input := append_bytes (dir, "abi-adapter.in");
     let leading := alloc 2;
     let _ := put (leading, 0, mode);
     let _ := put (leading, 1, parameter);
     let fd := unit_file input;
     let _ := write_part (fd, leading, 0, 2);
-    let _ := write_part (fd, bound, 0, 4);
-    let _ := source_part (fd, alloc 65536, elf);
+    let _ := write_part (fd, index, 0, 4);
+    let _ := source_part (fd, buffer, elf);
     let _ := checked (host_close fd, input);
     let exe := append_bytes (dir, name);
     let _ := run (dir, linker, input, exe, true, 0);
@@ -142,16 +150,16 @@ let linked_run :=
 // change exported to a SysV caller that expects count 42, then 43, and
 // change imported by call.lr from a SysV provider that adds 2, then 3.
 let adapted_change :=
-  | (dir : bytes) : u32 -> (
-    let binder := export_binder dir;
-    let linker := adapter_linker dir;
+  | (dir : bytes, buffer : bytes) : u32 -> (
+    let binder := export_binder (dir, buffer);
+    let tools := abi_tools (dir, buffer, binder, adapter_linker (dir, buffer));
     let source := "tests/compiler/abi/change.lr";
-    let exported := bound_elf (dir, binder, source, "change");
-    let _ := linked_run (dir, linker, exported, 101, 42, "change-exported", 0, alloc 0);
-    let _ := linked_run (dir, linker, exported, 101, 43, "change-mismatch", 3, alloc 0);
-    let imported := bound_elf (dir, binder, "tests/compiler/abi/call.lr", "call");
-    let _ := linked_run (dir, linker, imported, 105, 2, "call-imported", 0, "\x00\x2a");
-    linked_run (dir, linker, imported, 105, 3, "call-plus-three", 0, "\x00\x2b")
+    let exported := bound_elf (tools, source, "change");
+    let _ := linked_run (tools, exported, 101, 42, "change-exported", 0, alloc 0);
+    let _ := linked_run (tools, exported, 101, 43, "change-mismatch", 3, alloc 0);
+    let imported := bound_elf (tools, "tests/compiler/abi/call.lr", "call");
+    let _ := linked_run (tools, imported, 105, 2, "call-imported", 0, "\x00\x2a");
+    linked_run (tools, imported, 105, 3, "call-plus-three", 0, "\x00\x2b")
   )
 
 let listing :=
@@ -167,18 +175,19 @@ let main :=
     let _ := select_output 2;
     let _ := require ((argc 0) == 3, "usage: abi LOWER0 DIR");
     let dir := append_bytes (path_arg 2, "/");
+    let buffer := alloc 65536;
     let rows := "lyren/.x/tests/abi.jsonl";
     let expected := "tests/compiler/abi/";
-    let records := record_probes dir;
-    let spans := span_probes dir;
-    let objects := object_probes dir;
-    let objects_in := object_input dir;
+    let records := record_probes (dir, buffer);
+    let spans := span_probes (dir, buffer);
+    let objects := object_probes (dir, buffer);
+    let objects_in := object_input (dir, buffer);
     let records_txt := append_bytes (expected, "rows.txt");
     let spans_txt := append_bytes (expected, "spans.txt");
     let objects_txt := append_bytes (expected, "objects.txt");
     let _ := listing (dir, records, rows, "abi-rows.out", records_txt);
     let _ := listing (dir, spans, rows, "abi-spans.out", spans_txt);
     let _ := listing (dir, objects, objects_in, "abi-objects.out", objects_txt);
-    let _ := adapted_change dir;
+    let _ := adapted_change (dir, buffer);
     show "abi rows passed\n"
   )
