@@ -7,16 +7,29 @@
 let plectra_part :=
   | (leaf : bytes) -> cat (literal "plectra/native/", literal leaf, literal "\t")
 
+// Both compilers share the indexer, sorter and encoder after the reader.
+let plectra_backend :=
+  | (_ : u32) -> (
+    let index := append (plectra_part "index.lr", plectra_part "order.lr");
+    let encoder := append (plectra_part "instructions.lr", plectra_part "module.lr");
+    append (index, encoder)
+  )
+
 let plectra_session_inputs :=
   | (_ : u32) -> (
     let wire := append (literal "plectra/wire.lr\t", plectra_part "session_wire.lr");
-    let index := cat (wire, plectra_part "index.lr", plectra_part "order.lr");
-    let encoder := append (plectra_part "instructions.lr", plectra_part "module.lr");
     let reader := plectra_part "session_verify.lr";
     let cache := plectra_part "session_cache.lr";
     let writer := plectra_part "session_module.lr";
     let session := cat (cache, writer, plectra_part "session.lr");
-    cat (index, append (encoder, reader), session)
+    cat (wire, append (plectra_backend 0, reader), session)
+  )
+
+// The one-shot compiler is the oracle for the session probe.
+let plectra_compiler_inputs :=
+  | (_ : u32) -> (
+    let wire := literal "plectra/wire.lr\tplectra/verify.lr\t";
+    cat (wire, plectra_backend 0, literal "plectra/native/main.lr")
   )
 
 // The timed benchmark and its untimed check share one generated workload.
@@ -25,4 +38,35 @@ let plectra_bench_inputs :=
     let workload := literal ".x/bench/plectra_workload.lr\t";
     let report := literal ".x/bench/plectra_report.lr\t";
     cat (plectra_session_inputs 0, workload, report)
+  )
+
+let wire_test :=
+  | (leaf : bytes) -> (
+    let dir := literal "tests/compiler/plectra/";
+    cat (dir, literal leaf, literal "\t")
+  )
+
+// Both case generators are ordinary C0 units. Gnn only reads stdin and
+// writes one input, so the process imports in the prefix stay unused.
+let plectra_case_prefix :=
+  | (_ : u32) -> (
+    let api := literal "lyren/compiler/backends/native/process.lr\t";
+    let host := literal "lyren/compiler/backends/native/host_process.lr\t";
+    let imports := cat (api, host, literal "lyren/cli/native/host.lr\t");
+    let fixtures := append (wire_test "fixtures.lr", wire_test "limits.lr");
+    cat (imports, fixtures, wire_test "cases.lr")
+  )
+
+let wire_case_inputs :=
+  | (_ : u32) -> (
+    let checks := append (wire_test "assertions.lr", wire_test "probe_io.lr");
+    let entry := literal "tests/compiler/plectra/probe.lr";
+    cat (plectra_case_prefix 0, checks, entry)
+  )
+
+let native_case_inputs :=
+  | (_ : u32) -> (
+    let cases := literal "tests/compiler/plectra-native/cases.lr\t";
+    let entry := literal "tests/compiler/plectra-native/probe.lr";
+    cat (plectra_case_prefix 0, append (cases, wire_test "probe_io.lr"), entry)
   )

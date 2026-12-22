@@ -6,6 +6,8 @@ use literal diagnostics, hand-encoded sections and the checked-in
 polynomial. They share no instruction encoders with the compiler.
 The same job runs the [session checks](../../../plectra/native/session.md)
 in session.lr, session_bounds.lr, session_limits.lr and session_probe.lr.
+It also replays the Wire inputs of these cases and the 94 verifier cases
+through the session probe and compares each result with the compiler.
 
 ## Test sources
 

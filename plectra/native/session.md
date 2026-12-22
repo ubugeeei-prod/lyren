@@ -134,3 +134,27 @@ probe accepts one module on stdin. Its warm pass calls `session_rebuild`,
 so it still restores every fragment. Success requires cold and warm bytes
 to agree with zero warm rebuilds. It emits the warm Wasm or a single `R`
 on rejection. It does not execute Wasm.
+
+## Differential cases
+
+The suite then treats the [standalone compiler](README.md) as an oracle.
+It feeds every input from the [94 Wire cases](../../tests/compiler/plectra/)
+and the 36 Wire inputs among the [native cases](../../tests/compiler/plectra-native/)
+to both programs. Those cases cover verifier rules, number forms, escapes,
+renumbering, collisions and LEB boundaries. When the compiler accepts an
+input of at most 108,000 bytes, the probe must emit the same Wasm. Every
+other input must yield just `R`, including larger ones that the compiler
+accepts in its 819,200-byte buffer. [plectra.lr](../../.x/plectra.lr)
+lists the sources of both generators. They are ordinary C0 units. `G`
+and a two-digit ID select a case. The Wire generator also reads
+poly.json to EOF. Build the [standalone compiler](README.md) as
+`compile` and the Wire generator as `wire`.
+
+```
+(printf G07; cat plectra/examples/poly.json) | "$D/wire" > "$D/case.json"
+"$D/compile" < "$D/case.json" > "$D/case.wasm"
+"$D/probe" < "$D/case.json" > "$D/session.out"
+cmp "$D/case.wasm" "$D/session.out"
+```
+
+On compiler status 1, compare the probe output with `R` instead.
