@@ -19,12 +19,33 @@ on to the checker, with request `C`. The line keeps both verdicts:
 inference_result accepted; rejected ambiguous@90
 ```
 
+## Two pipelines
+
+Candidates of several inputs are outside the next-dialect checker. The
+programs that need them go to the CLI filter of the
+[dependent checker](../../../lyren/compiler/dependent/) instead, built as
+the [level replay](../levels/README.md) builds it, with request `D`. It
+prints `D` when it accepts. Otherwise it prints one diagnostic and the
+line reads `rejected` before it, or `limit` for E39:
+
+```text
+inference_partial rejected E42@273 at input 1. Candidates are forall (y : u32) -> u32 | forall (b : bool) -> u32.
+```
+
+[replay.lr](replay.lr) names the programs of each pipeline, and each line
+shows its own verdicts, so the results of the two checkers are never
+merged. Rows inference_partial and inference_arrow and cases
+full_application and arrow_mismatch take the dependent pipeline. Through
+the next-dialect checker the same split stops as `unsupported clauses`,
+which case several_inputs records.
+
 The comparator reads those lines, the scenario rows, the readings, the
 adjacent [cases.jsonl](cases.jsonl) and the programs, and its output must
 match [rows.txt](rows.txt). It never chooses a program or an answer by
-id. The listing keeps every verdict without its offset and names the
-source at the offset, as in `rejected type at 256`, so rows.txt pins
-where each judgment fell.
+id. The listing keeps every verdict without its offset, names the source
+at the offset, as in `rejected type at 256`, and keeps a diagnostic's
+message after a colon, so rows.txt pins where each judgment fell and
+which candidates the dependent checker offered.
 
 The evaluator runs no overload set yet, so the suite runs no program.
 An accepted row shows its selection through types instead: in
@@ -49,6 +70,8 @@ fails.
 | inference_alias | A coverage error at the `word` clause: a transparent alias of u32 has u32's head, so the two clauses form one group, and chapter 04 rejects the shadowed clause. |
 | inference_annotated | A type error: `u8 256` chooses u8, and the range check of that candidate rejects the numeral. |
 | inference_result | Rejected as `ambiguous`: chapter 42 forbids a bare result type to supply an input. |
+| inference_partial | Dependent E42, "missing input or expected function domain for selection": `combine 1` stops before the input that splits the set, and nothing supplies its domain. |
+| inference_arrow | Accepted by the dependent checker: the expected `bool -> u32` supplies the domain of the second input, so the bool group is the unique match. |
 
 A recovered tree, a missing feature and an exhausted limit never pass as
 a rejection.
@@ -77,12 +100,14 @@ a rejection.
 | [mismatched_result](cases/mismatched_result.lr) | inference_result | A result of another type stays a type error. |
 | [most_candidates](cases/most_candidates.lr) | inference_head | A set holds 32 candidates, and the last one is selected. |
 | [many_candidates](cases/many_candidates.lr) | inference_head | A 33rd candidate ends the check with `limit candidates`. |
+| [full_application](cases/full_application.lr) | inference_partial | Dependent: with the second input supplied, `combine 1 true` selects the bool group. |
+| [arrow_mismatch](cases/arrow_mismatch.lr) | inference_arrow | Dependent: `bool -> bool` still selects the bool group by its domain, and the u32 result then fails it, E38. |
 
-Rows inference_range, inference_partial, inference_arrow and
-inference_guard stay pending until the checker reads u64, candidates of
-several inputs, selection by an expected function type and guarded
-clauses. The other four rows need modules, imports, edit sessions and
-previews.
+Rows inference_range and inference_guard stay pending until the
+next-dialect checker reads u64 and guarded clauses. That checker selects
+by an expected function type nowhere yet, so the arrow row is decided by
+the dependent checker alone. The other four rows need modules, imports,
+edit sessions and previews.
 
 ## Controls
 
@@ -93,6 +118,8 @@ Each of these changes made the replay fail.
 - Letting the last numeric candidate take a numeral that two candidates
   take: row inference_result is accepted, `verdict: differs from the
   status`.
+- Reading every exit 1 of the dependent checker as acceptance: row
+  inference_partial, `verdict: differs from the status`.
 
 ## Run on Apple silicon
 
@@ -107,5 +134,6 @@ printf C | cat - image | ./checker
 ```
 
 On darwin-01 a replica of the suite's harness, whose `build` links
-Mach-O objects with the system linker, ran the whole suite in 8.3 s,
-including five compilations and 24 programs.
+Mach-O objects with the system linker, ran the whole suite in 16.5 s,
+including seven compilations and 28 programs. Building the dependent
+checker's unit takes most of the time added to the 8.3 s before it.
