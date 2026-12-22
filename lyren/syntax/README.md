@@ -74,6 +74,8 @@ binder      = postfix ["@" quantity]          -- @ only after a plain name
 postfix     = atom ("." (name | number | group) | index)*
 index       = "[" [elements] "]"              -- no space or comment before [
 atom        = name | number | string | group
+string      = text ("${" hole "}" text)*      -- one token, read by rule 17
+hole        = expression junk*               -- a standalone expression
 quantity    = "0" | "1" | name | "(" quantity ")"
 group       = "(" [elements] ")" | "[" [elements] "]" | "{" [elements] "}"
 elements    = element ("," element)* [","] | element (";" element)* [";"]
@@ -263,6 +265,20 @@ any other scalar outside these sets is one error token.
     sequence, a selection and brackets make no product, so there the dots
     stay junk with the operand after them, as in `(error .. a)`. The
     layout keeps the dots against the operand.
+17. A hole in a string
+    [holds an expression](../.x/spec/03-syntax.md#literals), read like a
+    standalone source up to the brace that closes it. The string keeps its
+    token and spelling, and each hole becomes a child, so R220's
+    `"x=${1 + 2}"` reads `(string "x=${1 + 2}" (hole (+ 1 2)))` and
+    R212's `"x=${1.5 |> fixed 2}"` puts `(|> 1.5 (app fixed 2))` in its
+    hole. A string in a hole has holes of its own, as in R221's
+    `"a${"b${1}"}"`, and the outer literal resumes after the inner one.
+    A broken hole is never an expansion: `"x=${1 + }"` keeps
+    `(missing operand@8)` in its hole, `"${}"` lacks its operand and
+    `"a${)}b"` keeps `)` as an error, so each tree is recovered. A raw
+    string has no holes, and `\${` stays text. The parser lexes each hole
+    after the token table and drops its tokens again, so the table still
+    holds the string as one token, and the layout keeps every byte of it.
 
 Infix operators bind, from the loosest: the path former `=`, `|>`, `||`,
 `&&`, the comparisons, `|`, `^`, `&`, the shifts `<<` and `>>`, `+` and
@@ -311,6 +327,8 @@ before it.
 | `with (alloc r)` | the scope keeps `(missing body)` |
 | `with 3 (x)` | the scope keeps `(missing handler)` and `(missing body)`, then an error |
 | `let f := (a;` then `let g := 0` | the group closes before `let g`, which stays a declaration |
+| `"x=${1 + }"`, `"${}"` | the hole keeps `(missing operand)` |
+| `"a${)}b"`, `"${let}"` | the hole keeps a missing operand and the token as an error |
 
 A local binding that reaches the end of input or another `let` without
 its semicolon was never local. The parser returns to that `let`, ends the
@@ -346,6 +364,7 @@ spelling. Every other node is a parenthesized list.
 | Selection, index, prefix | `(. ieee equal)`, `(index xs (brackets i))`, `(- 0.0)` |
 | Postfix `?` | `(? (app request (group)))` |
 | Comparison chain | `(chain a (< b) (<= c))`, one link per comparison |
+| String with holes | `(string "${a}/${b}" (hole a) (hole b))`, a string without holes as spelled |
 | Declaration, unit | `(let f value)`, `(unit ...)` |
 | Local binding | `(let (x) value)`, its patterns in a list, or `(with (x) value)` |
 | Sum | `(sum (none) (some a))`, each constructor's atoms in a list |
@@ -412,15 +431,19 @@ next source. The filter prints `L<reason>@<offset>` and traps.
 | 1 | 65,535 source bytes. The filter stops reading one byte past it. |
 | 2 | 16,384 tokens, including the end token |
 | 3 | 24,576 nodes |
-| 4 | 32 nested expression and operand levels, or 32 nested holes |
+| 4 | 32 nested expression, operand and hole levels |
 | 5 | 1,024 missing and error nodes |
-| 6 | 4 loop steps per token, plus 64 |
+| 6 | 4 loop steps per token, the tokens of every hole included, plus 64 |
 | 7 | Tree height 64, so `x + x + ...` stops at 62 operators |
 | 8 | 200,000 bytes of filter output, a tree or a layout |
 
 The nesting limit bounds the native call depth of the descent: 15
 nested parentheses or brackets, 10 nested callbacks, 15 nested matches
-or 15 nested scopes. An index adds one tree level, so `x[0][0]...` stops
+or 15 nested scopes. A hole is read as an expression in it, so holes nest
+like parentheses: `"${"${...x...}"}"` stops at the 16th, where the lexer
+alone admitted 32. The tokens of a hole stay in the table while the hole
+is read, so they count toward the token limit, and the step budget keeps
+them after the table drops them. An index adds one tree level, so `x[0][0]...` stops
 at 61 indices. A handler that starts with a binding, as in
 `(let x := with (let x := with (x); x); x)`, nests one level per handler,
 so the height stops the 21st and the nesting limit stops deeper input
@@ -515,9 +538,9 @@ Declared precedence graphs, ranges with `..` and hex numbers such as
 `0x1.8p+1` from R189 are missing, and no consumer asks for numeral bits
 yet. lexer.lr is at the 666-line limit, so the next lexical form needs
 a second lexer file, which every parser unit list then names. The tree
-keeps a string with holes, lines or the
-raw prefix as one leaf. It does not parse the expressions in holes. No
-consumer reads literal contents yet: the next-dialect checker reports a
+keeps a string with lines or the raw prefix as one leaf, and a string
+with holes as one token with a child per hole. No consumer reads
+literal contents or hole trees yet: the next-dialect checker reports a
 raw literal and a hole unsupported, and the reference evaluator logs a
 string's source bytes. Names use
 the ranges above, not the full Unicode identifier properties, and are

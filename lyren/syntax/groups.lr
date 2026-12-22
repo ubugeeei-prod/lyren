@@ -243,3 +243,51 @@ let parse_group :=
       | 0 -> adopt b node absent
       | _ -> adopt b node first
   )
+
+// A string keeps its token, and each hole becomes a child that holds the
+// expression between ${ and its brace. A raw string has no holes.
+let parse_string :=
+  | (b : bytes) : u32 -> (
+    let start := cursor_start b;
+    let end := token_end b (cursor b);
+    let node := token_leaf b tree_string;
+    match lex_letter (source_byte b start) with
+      | true  -> node
+      | false -> adopt b node (parse_holes b start end 0 0)
+  )
+
+// Link each hole of the literal from i after last and return the first.
+// An escape skips its next byte, so \${ stays text. The lexer matched
+// every brace already, so lex_hole finds where each hole closes.
+let parse_holes :=
+  | (b : bytes) (i end first last : u32) : u32 -> match i < end with
+    | false -> first
+    | true  -> match source_byte b i with
+      | 92 -> parse_holes b (i + 2) end first last
+      | 36 when (source_byte b (i + 1)) == 123 -> (
+        let (_, close) := lex_hole b (i + 2) end 0;
+        let hole := link_after b last (parse_hole b i close);
+        let head := match first with
+          | 0 -> hole
+          | _ -> first;
+        parse_holes b close end head hole
+      )
+      | _  -> parse_holes b (i + 1) end first last
+
+// Lex the hole from open to close after the token table, behind a token
+// for ${ so that a missing operand sits right after it, and parse it as a
+// standalone expression. Then the table drops those tokens again, and
+// register 48 keeps them in the step budget.
+let parse_hole :=
+  | (b : bytes) (open close : u32) : u32 -> (
+    let saved := cursor b;
+    let first := token_count b;
+    let _ := add_token b 123 open (open + 2);
+    let _ := lex_tokens b (open + 2) (close - 1);
+    let _ := store_word b 16 (first + 1);
+    let inner := parse_standalone b missing_operand;
+    let _ := store_word b 48 (((load_word b 48) + (token_count b)) - first);
+    let _ := store_word b 12 first;
+    let _ := store_word b 16 saved;
+    adopt b (new_node b tree_hole 0 open close) inner
+  )

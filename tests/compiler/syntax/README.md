@@ -25,6 +25,7 @@ in their documented order, then [checks.lr](checks.lr).
 | Agreement | [numerals.lr](../../../lyren/syntax/numerals.lr), [agree.lr](agree.lr), without the layout or the observation | None |
 | Lexical | [trees.lr](trees.lr), [format.lr](format.lr), [lexical.lr](lexical.lr) | None |
 | Brackets | [trees.lr](trees.lr), [format.lr](format.lr), [brackets.lr](brackets.lr) | None |
+| Holes | [trees.lr](trees.lr), [format.lr](format.lr), [holes.lr](holes.lr) | None |
 | Corpora | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [format.lr](format.lr), [rows.lr](rows.lr), [corpora.lr](corpora.lr) | One of five [elaboration corpora](../../elaboration/) per run |
 
 The runner also builds the [filter](../../../lyren/syntax/main.lr) from
@@ -103,7 +104,10 @@ equality and handler rows compare trees without the layout, from
 a process of its own. sources.lr keeps its trees, and its layouts and
 whole sources moved to [aligned.lr](aligned.lr). Then drawn takes 74,651,
 equality 68,380, handlers 68,253, settled 78,427, sources 78,243, aligned
-77,635, scopes 78,229, layouts 79,773 and relaid 79,958.
+77,635, scopes 78,229, layouts 79,773 and relaid 79,958. Reading holes
+then added 1,650 bytes to every unit with the parser: drawn takes 76,132,
+settled 80,077, holes 80,183, scopes 79,879, brackets 81,128, layouts
+81,423 and relaid 81,608, so layouts, relaid and brackets come next.
 Measure the trimmed unit of each program before the library grows.
 
 ## Equality
@@ -507,6 +511,35 @@ the arrows of its two clauses, the guard `0<x<10` spaces its chain, and
 The runner checks the summary line,
 `brackets: 41 cases, 7 layouts at a fixed point`.
 
+## Holes
+
+[holes.lr](holes.lr) pins 21 located trees written from rule 17 of the
+[syntax library](../../../lyren/syntax/README.md), in a process of its
+own. The rule cases come from [tests/cases](../../cases/): R220 renders
+`(+ 1 2)` in a hole, R212 a pipeline, R221 nests a literal with a hole of
+its own, as `syntax_nested` of
+[syntax.jsonl](../../../lyren/.x/tests/syntax.jsonl) asks, R224 has two
+holes, R265 applies `inner` in one and R269 keeps text around it. The raw
+string of R214 and a string without holes stay leaves. `\${` stays text,
+and a hole can hold braces, a match with literals and holes of its own, a
+clause list and a multiline string's line. Eight broken holes must
+recover: a missing operand after `+`, a lone `)`, an empty hole, `let`,
+junk after an application, a clause whose arrow is missing, an empty hole
+in a multiline string and a hole the lexer cannot close, which stays one
+error token. None of them may be laid out. Every complete case lays out
+at a fixed point, and two layouts keep the bytes of a hole and keep a
+match in a hole from breaking the group around it.
+
+Two bounds follow. Four holes of 30 additions between two names take more
+steps than the 80 that the four tokens of the main table allow, so the
+parse completes only while the tokens of each hole stay in the step
+budget. A product of 8,188 commas in a hole fits the token limit and
+8,189 fail with reason 2, after which the arena parses `"${x}"` again.
+Copies of the library that left the hole tokens out of the budget, read
+strings as leaves, laid out a clause list in a hole or let a match in a
+hole break its group each failed one of these checks. The runner checks
+`holes: 21 cases, 2 layouts, a shared step budget and the token limit`.
+
 ## Corpora
 
 [corpora.lr](corpora.lr) reads every next-dialect row of the binder,
@@ -544,8 +577,8 @@ exercise the recursion of both passes.
 | `n` | All nine operator levels in parentheses | 10 | Depth |
 | `n` | Function type arrows | 30 | Depth |
 | `n` | Powers `x ** x ** ...`, which nest to the right | 30 | Depth |
-| `n` | Nested holes `"${"${x}"}"` | 32 | Depth |
-| `n` | Nested holes in multiline strings | 32 | Depth |
+| `n` | Nested holes `"${"${x}"}"`, each read as an expression | 15 | Depth |
+| `n` | Nested holes in multiline strings | 15 | Depth |
 | `n` | `x + x + ...` | 62 operators | Height |
 | `n` | Nested scopes `with h (...)` | 15 | Depth |
 | `n` | Nested brackets | 15 | Depth |
