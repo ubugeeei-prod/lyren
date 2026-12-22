@@ -26,6 +26,7 @@ in their documented order, then [checks.lr](checks.lr).
 | Lexical | [trees.lr](trees.lr), [format.lr](format.lr), [lexical.lr](lexical.lr) | None |
 | Brackets | [trees.lr](trees.lr), [format.lr](format.lr), [brackets.lr](brackets.lr) | None |
 | Holes | [trees.lr](trees.lr), [format.lr](format.lr), [holes.lr](holes.lr) | None |
+| Edits | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [rows.lr](rows.lr), [edits.lr](edits.lr), without the layout | None |
 | Corpora | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [format.lr](format.lr), [rows.lr](rows.lr), [corpora.lr](corpora.lr) | One of five [elaboration corpora](../../elaboration/) per run |
 
 The runner also builds the [filter](../../../lyren/syntax/main.lr) from
@@ -540,6 +541,18 @@ Copies of the library that left the hole tokens out of the budget, read
 strings as leaves, laid out a clause list in a hole or let a match in a
 hole break its group each failed one of these checks. The runner checks
 `holes: 21 cases, 2 layouts, a shared step budget and the token limit`.
+
+[edits.lr](edits.lr) follows `syntax_edit` at the tree level, without the
+layout. It deletes the inner closing brace of `let s := "${f {x}}"`,
+which leaves the hole open, so the literal is one error token while
+`let g := 2` on the next line keeps its declaration. It deletes the inner
+brace of `f {a := g {b := 1}}`, whose braces keep `(missing close@27)`,
+and the parenthesis of `"${f (x)}"`, which recovers inside the hole.
+Restored on the same arena, each source must give the node table of its
+clean parse byte for byte, spans included. A copy of arena.lr whose reset
+kept the repair count failed the restored parse, and one that kept the
+node cursor failed the parse. The runner checks
+`edits: 3 inner closers deleted, recovered and restored`.
 
 ## Corpora
 
