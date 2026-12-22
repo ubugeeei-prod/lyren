@@ -82,6 +82,8 @@ adjacent cases record where each accepted group stops today.
 | [diverging_stream](cases/diverging_stream.lr) | bad_stream | The same loop under `/ diverge` retains it. |
 | [endless_step](cases/endless_step.lr) | guard | An undelayed call of `spin`, which may diverge, fails the stream. |
 | [hidden_step](cases/hidden_step.lr) | guard | A helper declared later that calls `spin` may diverge too. |
+| [ring](cases/ring.lr) | runtime | Eight functions passing `n` on retain `diverge`, which the checker accepts. |
+| [wide_ring](cases/wide_ring.lr) | runtime | Fourteen end with `limit calls` before native fuel runs out. |
 
 ## Controls
 
