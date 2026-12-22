@@ -65,6 +65,9 @@ beyond finding the program's file.
 | [named_skip](cases/named_skip.lr) | identity | Spec chapter 2's `id {a := nat} 42` skips u, which nat's type fixes as 0. |
 | [named_order](cases/named_order.lr) | identity | `{a := u32}` cannot skip a u that a's domain `type 0` leaves open. |
 | [named_explicit](cases/named_explicit.lr) | identity | A named argument cannot fill an explicit input. |
+| [first_class](cases/first_class.lr) | identity | `id` declared as `forall (x : nat) -> nat` is instantiated at nat. |
+| [first_class_argument](cases/first_class_argument.lr) | identity | `id` passed where a u32 function is expected is instantiated at u32. |
+| [first_class_result](cases/first_class_result.lr) | identity | Instantiated at nat, `id` does not return the declared u32. |
 | [level_argument](cases/level_argument.lr) | storage | A level cannot fill a runtime input. |
 | [max_value](cases/max_value.lr) | storage | A maximum cannot be a runtime value. |
 | [late_schema](cases/late_schema.lr) | internal | A level binder after an ordinary input is rejected. |
