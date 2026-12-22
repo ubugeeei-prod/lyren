@@ -94,7 +94,7 @@ do cat "$f"; echo; done > "$work/page.lr"
 chmod 700 "$work/page"
 for f in "$work"/{compiler,checker,backend,locate,inspect,share,lint,format}.wasm \
   "$work"/{codes.txt,worker.html,script.html} \
-  "$page"/examples/{uppercase,count,clauses}.lr \
+  "$page"/examples/{uppercase,count,frames,clauses,identifiers}.lr \
   lyren/compiler/examples/{tree,example}.lr "$page/examples/unknown.lr"
 do wc -c < "$f" | tr -d ' '; cat "$f"; done > "$work/frames"
 "$work/page" < "$work/frames" > "$work/playground.html"
@@ -136,10 +136,20 @@ comes with it. Its order is the menu order and the frame order.
 | --- | --- | --- |
 | Uppercase standard input | [examples/uppercase.lr](examples/uppercase.lr) | `HELLO, PLAYGROUND` |
 | Count lines, words and bytes | [examples/count.lr](examples/count.lr) | `2 3 14` |
+| Parse length-prefixed frames | [examples/frames.lr](examples/frames.lr) | `hello`, `lyren`, then an error at byte 20 |
 | Overloaded clauses | [examples/clauses.lr](examples/clauses.lr) | `zero` and `some bytes` |
+| Typed identifiers | [examples/identifiers.lr](examples/identifiers.lr) | `post 42 by user 7` |
 | Shared subtree | [tree.lr](../compiler/examples/tree.lr) | `A` |
 | Choose a letter | [example.lr](../compiler/examples/example.lr) | `A` and LF |
 | A rejected program | [examples/unknown.lr](examples/unknown.lr) | E19 at line 7, column 25 |
+
+The frames example is a small instance of Lyren's motivating parser: it
+borrows one input buffer, and an ordered guard compares each offset with
+the bytes read before the read that depends on it. A refusal carries the
+offset of the first byte it could not accept. S0 checks these bounds as it
+runs and cannot yet prove them. The identifiers example gives two u32
+numbers distinct types with `new`. Passing a post where a user is expected
+stops Check with E11.
 
 ## Use the page
 
@@ -237,6 +247,11 @@ Linux in the native job.
 * Run needs `main` and Check does not. Both reject an empty program.
 * Every example that runs gives the output in the table on its input,
   natively. C0 rejects the last one where the table says.
+* The frames example prints an empty payload and refuses a missing
+  length, a numeral that would wrap, a missing comma and bytes that are
+  not digits. Input of 1,024 bytes fits its buffer and 1,025 bytes do
+  not. C0 rejects the identifiers example with E11 when reply is passed
+  to show_user.
 * Two generations of the page, the scripts and every module are
   identical. The menu lists the examples in order. The editor and every
   example template match their file and input after unescaping, with no

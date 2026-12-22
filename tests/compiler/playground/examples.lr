@@ -3,34 +3,43 @@
 let example_file :=
   | 0 -> "lyren/playground/examples/uppercase.lr"
   | 1 -> "lyren/playground/examples/count.lr"
-  | 2 -> "lyren/playground/examples/clauses.lr"
-  | 3 -> "lyren/compiler/examples/tree.lr"
-  | 4 -> "lyren/compiler/examples/example.lr"
+  | 2 -> "lyren/playground/examples/frames.lr"
+  | 3 -> "lyren/playground/examples/clauses.lr"
+  | 4 -> "lyren/playground/examples/identifiers.lr"
+  | 5 -> "lyren/compiler/examples/tree.lr"
+  | 6 -> "lyren/compiler/examples/example.lr"
   | _ -> "lyren/playground/examples/unknown.lr"
 
+// The frames input ends with a length that runs past the input: the
+// payload would start at byte 20 but only nine bytes follow.
 let example_stdin :=
   | 0 -> "hello, playground\n"
   | 1 -> "one two\nthree\n"
+  | 2 -> "5:hello,5:lyren,\n12:cut short,"
   | _ -> ""
 
 let example_stdout :=
   | 0 -> "HELLO, PLAYGROUND\n"
   | 1 -> "2 3 14\n"
-  | 2 -> "zero\nsome bytes\n"
-  | 3 -> "A"
+  | 2 -> "hello\nlyren\nerror at byte 20: frame past the input\n"
+  | 3 -> "zero\nsome bytes\n"
+  | 4 -> "post 42 by user 7\n"
+  | 5 -> "A"
   | _ -> "A\n"
 
 let example_option :=
   | 0 -> "<option value=\"0\">Uppercase standard input</option>\n"
   | 1 -> "<option value=\"1\">Count lines, words and bytes</option>\n"
-  | 2 -> "<option value=\"2\">Overloaded clauses</option>\n"
-  | 3 -> "<option value=\"3\">Shared subtree</option>\n"
-  | 4 -> "<option value=\"4\">Choose a letter</option>\n"
-  | _ -> "<option value=\"5\">A rejected program</option>\n"
+  | 2 -> "<option value=\"2\">Parse length-prefixed frames</option>\n"
+  | 3 -> "<option value=\"3\">Overloaded clauses</option>\n"
+  | 4 -> "<option value=\"4\">Typed identifiers</option>\n"
+  | 5 -> "<option value=\"5\">Shared subtree</option>\n"
+  | 6 -> "<option value=\"6\">Choose a letter</option>\n"
+  | _ -> "<option value=\"7\">A rejected program</option>\n"
 
-let rejected_example := 5
+let rejected_example := 7
 
-let example_count_expected := 6
+let example_count_expected := 8
 
 let run_examples :=
   | (dir : bytes) (i : u32) : u32 -> match i == rejected_example with
@@ -41,3 +50,47 @@ let run_examples :=
       let _ := observe (dir, program, example_stdin i, 0, example_stdout i);
       run_examples dir (i + 1)
     )
+
+// The frames example at its edges: an empty payload before a missing
+// length, a numeral that would wrap, a missing comma, and zero bytes
+// that fill the buffer or overflow it by one.
+let frame_edges :=
+  | (dir : bytes) -> (
+    let program := scratch_file dir "playground-example-2";
+    let wrapped := "error at byte 0: length over the buffer\n";
+    let _ := observe (dir, program, "0:,\n:x,", 0, "\nerror at byte 4: no length\n");
+    let _ := observe (dir, program, "4294967296:", 0, wrapped);
+    let _ := observe (dir, program, "5:hello!", 0, "error at byte 7: no comma\n");
+    let _ := observe (dir, program, alloc 1024, 0, "error at byte 0: not a digit\n");
+    observe (dir, program, alloc 1025, 0, "input over 1024 bytes\n")
+  )
+
+let overwrite :=
+  | (target text : bytes) (at i : u32) : u32 -> match i == (size text) with
+    | true  -> at
+    | false -> (
+      let _ := put (target, at + i, get (text, i));
+      overwrite target text at (i + 1)
+    )
+
+// Passing reply to show_user, as the identifiers example suggests, stops
+// C0 with E11 at the semicolon after reply. Only the function name
+// changes, so every other offset stays that of the file.
+let reject_mixup :=
+  | (dir : bytes) -> (
+    let program := whole_file (example_file 4);
+    let call := find_text program "show_post reply;" 0;
+    let _ := overwrite program "user" (call + 5) 0;
+    let source := scratch_file dir "playground-mixup.lr";
+    let reply := scratch_file dir "playground-reply";
+    let _ := save (source, program);
+    let _ := run (dir, scratch_file dir "c3", source, reply, false, 1);
+    expect (source, reply, "E11@1063\n")
+  )
+
+let check_examples :=
+  | (dir : bytes) -> (
+    let _ := run_examples dir 0;
+    let _ := frame_edges dir;
+    reject_mixup dir
+  )
