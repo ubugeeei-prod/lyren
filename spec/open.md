@@ -52,17 +52,19 @@ Scope — Book pp. 117–125, 289, R061–R064
 
 ## [#69](https://github.com/ubugeeei-prod/lyren/issues/69) Settle recursive representation, positivity and productivity
 
-Recursive declarations should not require a box at every recursive occurrence. S0 arena payloads are one implementation with a fixed lifetime.
-
-Define admissible recursive occurrences, default indirection and ownership, layout overrides, stack and allocation costs, and the guard for productive streams. Distinguish runtime recursion from kernel reduction.
+[Construction in place](../lyren/.x/spec/placement.md) settles the default
+recursive sum layout, effect handling, region constraints and initialization
+order. Track [placement cases](../lyren/.x/tests/placement.jsonl), explicit
+layout overrides, strict positivity, productivity and kernel reduction.
 
 Scope — Book pp. 18–19, 41, 56, 90, R043–R048
 
 ## [#70](https://github.com/ubugeeei-prod/lyren/issues/70) Formalize place conflicts, provenance and partial initialization
 
-Disjoint borrows and explicit raw operations require a model shared by checking and optimization.
-
-Define alias permissions, invalidation, zero-length and unaligned access, provenance after reuse, initialization tracking, moves from destructible fields and unwind cleanup. Specify safe versus unsafe entry points.
+[Address derivation](../lyren/.x/spec/provenance.md) and
+[access cases](../lyren/.x/tests/provenance.jsonl) cover integer round trips,
+reuse, foreign loans, zero-length views and device mappings. Complete the
+alias model, field moves, unwind rules and optimizer validation.
 
 Scope — Book pp. 50–54, 62–84, R007–R019, R069–R093
 

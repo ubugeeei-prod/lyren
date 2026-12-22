@@ -49,7 +49,7 @@ Capture only used places. Read-only access can capture a shared borrow. Mutation
 
 ## Placement and costs
 
-There is no required tracing GC or implicit reference counting. Arrays, inline values, stack buffers, arena storage, ownership pointers and explicitly shared pointers express different storage and lifetime contracts. Recursive source declarations need no user-written box at each edge. Preserve finite representation, expose possible allocation and prohibit unrequested whole-structure copies. General representation selection remains open [#69](https://github.com/ubugeeei-prod/lyren/issues/69).
+There is no required tracing GC or implicit reference counting. Arrays, inline values, stack buffers, arena storage, ownership pointers and explicitly shared pointers express different storage and lifetime contracts. Recursive source declarations need no user-written box at each edge. Preserve finite representation, expose possible allocation and prohibit unrequested whole-structure copies. See [construction in place](../lyren/.x/spec/placement.md) for scoped allocation, recursive handles and failure order.
 
 - `stack.array u8 4096` uses bounded local storage. A pointer into it cannot escape. An arena borrows or owns its backing region. Escape is bounded by that region.
 - `box x` owns one allocation. `box.init` initializes the final destination directly. Select the allocator in an enclosing `with alloc` scope or by explicit argument. Propagate it through nested allocations. No silent alternative when the selected fixed arena is full. Expose `fail oom`.
@@ -59,6 +59,8 @@ There is no required tracing GC or implicit reference counting. Arrays, inline v
 Effects describe possibilities. Resource bounds describe quantities. For an operation count, add sequential costs, take the maximum over mutually exclusive branches and sum work that both parallel branches perform. For net change d and peak increment p, sequential composition yields `(d1 + d2, max(p1, d1 + p2))`. Allocating and releasing eight bytes twice costs sixteen cumulative bytes and eight peak live bytes. Distinguish stack, live storage, cumulative bytes and allocation count. Reject a hard limit that cannot be justified after lowering. Budgets for compile-time search count steps, not elapsed time.
 
 ## Places, bits and raw memory
+
+[Addresses and access authority](../lyren/.x/spec/provenance.md) defines the shared derivation rule for raw pointers, foreign loans and device mappings.
 
 A place can support reading, writing, moving or borrowing independently. A bit field need not be addressable. Indexing a noncopyable element for inspection must not move it out of a live collection. Use `mem.replace` to return the old owner while leaving a valid replacement. `mem.swap` requires nonoverlap. A proof that two indices differ can justify two mutable element references if both bounds are established.
 
