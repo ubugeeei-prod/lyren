@@ -25,6 +25,7 @@ release product and requires status 0, an empty stderr and exactly the
 | [split.lr](split.lr) | operations_split | `10,20,30 \| nothing` for split_at 3 of three words |
 | [deque.lr](deque.lr) | none: deque.pop_front | `pop_front: 2`, `3`, `4` after 4 joins the back of a full ring past its end |
 | [ordered.lr](ordered.lr) | none: map.get, map.insert, set.contains | `insert 20:222: replaced 200` in a full map, `110 of 110 keys agree` with an independent table |
+| [hashed.lr](hashed.lr) | none: map.get, map.insert with an explicit hash | `110 of 110 keys agree` under a golden-ratio hash and under hash 0 |
 | [region.lr](region.lr) | operations_region, run-time part | `refused other_pool` for a release through a second pool of the same type |
 | [channel.lr](channel.lr) | operations_channel | `send 4: failed, returned 4, receiver closed` |
 | [find.lr](find.lr) | none: "Find and any stop at the first success" | `found 16, pulls: 5` over the squares of [0, 100) |
@@ -105,6 +106,18 @@ own three-byte layout; then key 99 finds the map full. Appending new
 keys without keeping their order agrees on 55 of the 110 keys, and
 checking for room before a resident key refuses the replacement and
 agrees on 80.
+
+hashed.lr joins [ordered.lr](../../../std/ordered.lr) and
+[hashed.lr](../../../std/hashed.lr) after the library. Three slots under
+the multiplier 2654435769 take keys 30, 10 and 20, return key 40 with
+its value, replace the value of 20 in the full map, and miss 25 after
+one pass over the slots. Under the multiplier 0 every key shares slot 0,
+and 5, 6 and 7 are still found while 8 misses. A 15-byte region holds no
+slot. The differential fills 64 slots with the 60 keys and 30
+replacements of ordered.lr's differential and agrees on all 110 probed
+keys with the same kind of independent table, under both hashes. A probe
+that never leaves the home slot refuses keys 10 and 20 of the first map
+and agrees on 89 and 51 of the 110 keys.
 
 exact.lr joins [zip.lr](../../../std/traversal/zip.lr) and
 [exact.lr](../../../std/traversal/exact.lr) after the library. Its zips
