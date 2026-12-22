@@ -1,0 +1,94 @@
+// The contents of string literals from lyren/syntax/text.lr. The R cases
+// use the bytes of tests/cases/R2xx.lr and the text that tests/cases.jsonl
+// expects; R207 names its bytes with the prefix bytes, and the string
+// after it has the UTF-8 of U+1F600 in both. The rest follow the literal
+// rules of lyren/.x/spec/03-syntax.md. Each case names the token that
+// holds the literal, whether it has contents here, and what they are.
+let contents_case :=
+  | (i : u32) : (bytes, bytes, u32, bool, bytes) -> match i with
+    | 0  -> ("R214", "raw \"\\n${x}\"", 0, true, "\\n${x}")
+    | 1  -> ("R215", "\"\"\"\n  a\n    b\n  \"\"\"", 0, true, "a\n  b")
+    | 2  -> ("R216", "\"\"", 0, true, "")
+    | 3  -> ("R217", "\"\"\"\na\nb\n\"\"\"", 0, true, "a\nb")
+    | 4  -> ("R218", "\"\"\"\"\na\"\"\"b\n\"\"\"\"", 0, true, "a\"\"\"b")
+    | 5  -> ("R219", "raw \"\\d+\"", 0, true, "\\d+")
+    | 6  -> ("R207", "bytes \"\\u{1f600}\"", 1, true, "\xf0\x9f\x98\x80")
+    | 7  -> ("escapes", "\"a\\tb\\\\\\\"\\$\\'\"", 0, true, "a\tb\\\"$'")
+    | 8  -> ("nul", "\"\\0\\u{0}\"", 0, true, "\x00\x00")
+    | 9  -> ("scalar", "\"\\u{e9}\\u{10FFFF}\"", 0, true, "\xc3\xa9\xf4\x8f\xbf\xbf")
+    | 10 -> ("byte", "\"\\x41\"", 0, false, "")
+    | 11 -> ("surrogate", "\"\\u{d800}\"", 0, false, "")
+    | 12 -> ("seven", "\"\\u{0000041}\"", 0, false, "")
+    | 13 -> ("hole", "\"${x}\"", 0, false, "")
+    | 14 -> ("crlf", "\"\"\"\r\na\r\nb\r\n\"\"\"", 0, true, "a\r\nb")
+    | 15 -> ("blank", "\"\"\"\n  a\n \n  b\n  \"\"\"", 0, true, "a\n\nb")
+    | 16 -> ("raw_block", "raw \"\"\"\n\\d\n\"\"\"", 0, true, "\\d")
+    | 17 -> ("empty_block", "\"\"\"\n\"\"\"", 0, true, "")
+    | 18 -> ("block_escape", "\"\"\"\n  \\t\n  \"\"\"", 0, true, "\t")
+    | _  -> ("", "", 0, false, "")
+
+let contents_copy :=
+  | (out text : bytes) (i : u32) : u32 -> match i < (size text) with
+    | false -> i
+    | true  -> (
+      let _ := put (text, i, get (out, 8 + i));
+      contents_copy out text (i + 1)
+    )
+
+let contents_show :=
+  | (id seen want : bytes) : u32 -> (
+    let _ := check_put "syntax FAIL ";
+    let _ := check_put id;
+    let _ := check_put "\n  actual   ";
+    let _ := check_put seen;
+    let _ := check_put "\n  expected ";
+    let _ := check_put want;
+    let _ := write 10;
+    write 256
+  )
+
+let contents_check :=
+  | (id b out source : bytes) (token : u32) (want : bytes) : u32 -> (
+    let _ := syntax_parse_text b source;
+    let _ := check_require id (opposite (syntax_failed b)) "limit failure";
+    let _ := check_require id ((token_kind b token) == token_string) "no string";
+    let start := token_start b token;
+    let found := syntax_contents b out start (token_end b token);
+    let _ := check_require id found "no contents";
+    let text := alloc ((load_word out 0) - 8);
+    let _ := contents_copy out text 0;
+    match check_same text want 0 with
+      | true  -> 0
+      | false -> contents_show id text want
+  )
+
+let contents_cases :=
+  | (b out : bytes) (i : u32) : u32 -> (
+    let (id, source, token, readable, want) := contents_case i;
+    match size id with
+      | 0 -> i
+      | _ -> (
+        let _ := match readable with
+          | true  -> contents_check id b out source token want
+          | false -> check_require id (contents_refused b out source token) "read";
+        contents_cases b out (i + 1)
+      )
+  )
+
+// A literal without contents here leaves no text behind either.
+let contents_refused :=
+  | (b out source : bytes) (token : u32) : bool -> (
+    let _ := syntax_parse_text b source;
+    let start := token_start b token;
+    let found := syntax_contents b out start (token_end b token);
+    opposite found
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let b := alloc syntax_arena_size;
+    let out := alloc 4096;
+    let cases := contents_cases b out 0;
+    let _ := check_require "contents" (cases == 19) "expected 19 cases";
+    check_put "contents: 19 literals, 7 of them rule cases\n"
+  )

@@ -23,6 +23,10 @@ C0's 81,919 source bytes goes through
 6. [observe.lr](observe.lr) prints a tree as an S-expression.
 7. [layout.lr](layout.lr) formats the source of a complete tree.
 
+[text.lr](text.lr) reads the [contents](#literal-contents) of a string
+literal. It needs only arena.lr, so a unit that holds a tree image but no
+parser can append it too.
+
 The filter reads a request byte, then the source, on standard input.
 Request `T` prints `parsed` or `recovered`, then the tree. Request `F`
 prints the [layout](#layout), or a recovered source unchanged.
@@ -388,12 +392,32 @@ The arena takes 753,728 bytes. On Apple silicon a 49,801-byte unit of
 layout. Formatting that layout again gave the same bytes. Dense code
 reaches the token limit near 52 KB.
 
+## Literal contents
+
+`syntax_contents b out start end` in [text.lr](text.lr) writes the
+contents of the string token from `start` to `end` into `out`, after its
+eight-byte header, and returns whether the literal has contents there.
+
+- An ordinary string decodes `\\`, `\"`, `\'`, `\$`, `\n`, `\r`, `\t`,
+  `\0` and `\u{H}` with one to six digits naming a scalar outside the
+  surrogates, written as UTF-8.
+- A multiline string loses its opening line break, the line break before
+  its closing line and the closing line's indentation from each nonblank
+  line. A blank line becomes empty, and the other line endings, CRLF
+  included, stay. So R215 reads `a`, LF, two spaces and `b`.
+- A raw string keeps every byte between its quotes, so R214 reads
+  `\n${x}`.
+- A literal with a hole has no contents here, and neither has one with
+  another escape, `\xHH` among them, which only a byte literal may hold.
+
 ## Not yet
 
-Declared precedence graphs, `**` and exponents in numbers are missing. The tree keeps a string with holes, lines or the raw prefix
-as one leaf. It does not parse the expressions in holes, and no consumer
-yet strips the framing and indentation of a multiline string or reads a
-raw one: the next-dialect checker reports it unsupported. Names use
+Declared precedence graphs, `**` and exponents in numbers are missing.
+The tree keeps a string with holes, lines or the raw prefix as one leaf.
+It does not parse the expressions in holes. No consumer reads literal
+contents yet: the next-dialect checker reports a raw literal and a hole
+unsupported, and the reference evaluator logs a string's source bytes.
+Names use
 the ranges above, not the full Unicode identifier properties, and are
 not normalized to NFC. The layout knows no grapheme rule beyond the
 combining marks, counts one column for a wide character and does not

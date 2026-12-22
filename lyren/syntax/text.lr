@@ -1,0 +1,230 @@
+// The contents of a string literal, after lyren/syntax/arena.lr: escapes
+// decoded, the framing line breaks and closing indentation of a multiline
+// string removed, and every byte of a raw string kept. A literal with a
+// hole has no contents here, and neither has one with an escape that the
+// text rules reject. Read a span that the lexer gave a string token.
+//
+// out keeps its write position in its first word and a flag in its second
+// that is set once the contents no longer fit, as lyren/syntax/observe.lr
+// does, so the contents start at byte 8.
+let contents_put :=
+  | (out : bytes) (c : u32) : u32 -> (
+    let at := load_word out 0;
+    match at < (size out) with
+      | true  -> (
+        let _ := put (out, at, c);
+        store_word out 0 (at + 1)
+      )
+      | false -> store_word out 4 1
+  )
+
+// A scalar as UTF-8.
+let contents_scalar :=
+  | (out : bytes) (x : u32) : u32 -> match true with
+    | _ when x < 128 -> contents_put out x
+    | _ when x < 2048 -> (
+      let _ := contents_put out (192 + (x / 64));
+      contents_put out (128 + (x % 64))
+    )
+    | _ when x < 65536 -> (
+      let _ := contents_put out (224 + (x / 4096));
+      let _ := contents_put out (128 + ((x / 64) % 64));
+      contents_put out (128 + (x % 64))
+    )
+    | _ -> (
+      let _ := contents_put out (240 + (x / 262144));
+      let _ := contents_put out (128 + ((x / 4096) % 64));
+      let _ := contents_put out (128 + ((x / 64) % 64));
+      contents_put out (128 + (x % 64))
+    )
+
+let contents_digit :=
+  | (c : u32) : u32 -> match true with
+    | _ when (c - 48) < 10 -> c - 48
+    | _ when (c - 97) < 6  -> c - 87
+    | _ when (c - 65) < 6  -> c - 55
+    | _ -> 16
+
+// The digits of \u{H} from i: one to six, naming a scalar outside the
+// surrogates. Return the offset after the brace, or zero.
+let contents_hex :=
+  | (b out : bytes) (i count value : u32) : u32 -> (
+    let digit := contents_digit (source_byte b i);
+    match true with
+      | _ when digit < 16 -> match count with
+        | 6 -> 0
+        | _ -> contents_hex b out (i + 1) (count + 1) ((value * 16) + digit)
+      | _ when count == 0 -> 0
+      | _ when 1114111 < value -> 0
+      | _ when (value - 55296) < 2048 -> 0
+      | _ when (source_byte b i) == 125 -> (
+        let _ := contents_scalar out value;
+        i + 1
+      )
+      | _ -> 0
+  )
+
+// The byte an escape after a backslash names, or 256 for \u and for an
+// escape the text rules reject, \xHH among them.
+let contents_simple :=
+  | (e : u32) : u32 -> match e with
+    | 92  -> 92
+    | 34  -> 34
+    | 39  -> 39
+    | 36  -> 36
+    | 110 -> 10
+    | 114 -> 13
+    | 116 -> 9
+    | 48  -> 0
+    | _   -> 256
+
+// Decode the escape whose backslash is at i. Return the offset after it,
+// or zero.
+let contents_escape :=
+  | (b out : bytes) (i : u32) : u32 -> (
+    let e := source_byte b (i + 1);
+    let simple := contents_simple e;
+    match true with
+      | _ when simple < 256 -> (
+        let _ := contents_put out simple;
+        i + 2
+      )
+      | _ when e == 117 -> match source_byte b (i + 2) with
+        | 123 -> contents_hex b out (i + 3) 0 0
+        | _   -> 0
+      | _ -> 0
+  )
+
+// Decode the bytes from i to stop of one line of text.
+let contents_text :=
+  | (b out : bytes) (i stop : u32) (raw : bool) : bool -> match i < stop with
+    | false -> true
+    | true  -> (
+      let c := source_byte b i;
+      let hole := match c == 36 with
+        | true  -> (source_byte b (i + 1)) == 123
+        | false -> false;
+      match true with
+        | _ when raw -> (
+          let _ := contents_put out c;
+          contents_text b out (i + 1) stop raw
+        )
+        | _ when hole -> false
+        | _ when c == 92 -> (
+          let next := contents_escape b out i;
+          match next with
+            | 0 -> false
+            | _ -> contents_text b out next stop raw
+        )
+        | _ -> (
+          let _ := contents_put out c;
+          contents_text b out (i + 1) stop raw
+        )
+    )
+
+let contents_run :=
+  | (b : bytes) (i : u32) : u32 -> match source_byte b i with
+    | 34 -> contents_run b (i + 1)
+    | _  -> i
+
+let contents_blank :=
+  | (b : bytes) (i stop : u32) : bool -> match i < stop with
+    | false -> true
+    | true  -> match source_byte b i with
+      | 9  -> contents_blank b (i + 1) stop
+      | 32 -> contents_blank b (i + 1) stop
+      | _  -> false
+
+let contents_prefixed :=
+  | (b : bytes) (at prefix width : u32) : bool -> match width with
+    | 0 -> true
+    | _ -> match (source_byte b at) == (source_byte b prefix) with
+      | true  -> contents_prefixed b (at + 1) (prefix + 1) (width - 1)
+      | false -> false
+
+let contents_line_end :=
+  | (b : bytes) (i : u32) : u32 -> match source_byte b i with
+    | 10 -> i
+    | _  -> contents_line_end b (i + 1)
+
+// One content line from at to its line break at stop: empty when blank,
+// else without the closing indentation, which it must start with.
+let contents_line :=
+  | (b out : bytes) (at stop prefix width : u32) (raw : bool) : bool ->
+    match true with
+      | _ when contents_blank b at stop -> true
+      | _ when contents_prefixed b at prefix width ->
+        contents_text b out (at + width) stop raw
+      | _ -> false
+
+// The content lines from at up to the closing line at close. Each keeps
+// its own line ending except the last, whose line break is framing.
+let contents_lines :=
+  | (b out : bytes) (at close prefix width : u32) (raw : bool) : bool ->
+    match at < close with
+      | false -> true
+      | true  -> (
+        let lf := contents_line_end b at;
+        let crlf := match at < lf with
+          | true  -> (source_byte b (lf - 1)) == 13
+          | false -> false;
+        let stop := match crlf with
+          | true  -> lf - 1
+          | false -> lf;
+        let kept := contents_line b out at stop prefix width raw;
+        let _ := match (lf + 1) < close with
+          | false -> 0
+          | true  -> match crlf with
+            | true  -> (
+              let _ := contents_put out 13;
+              contents_put out 10
+            )
+            | false -> contents_put out 10;
+        match kept with
+          | true  -> contents_lines b out (lf + 1) close prefix width raw
+          | false -> false
+      )
+
+// The start of the line that holds the closing run at run, after its
+// spaces and tabs.
+let contents_close :=
+  | (b : bytes) (i : u32) : u32 -> match source_byte b (i - 1) with
+    | 9  -> contents_close b (i - 1)
+    | 32 -> contents_close b (i - 1)
+    | _  -> i
+
+// A multiline string from its opening run at quote to end. The first
+// content line follows the opening line break, and the closing line
+// holds its indentation and the run.
+let contents_block :=
+  | (b out : bytes) (quote end width : u32) (raw : bool) : bool -> (
+    let opening := quote + width;
+    let first := match source_byte b opening with
+      | 13 -> opening + 2
+      | _  -> opening + 1;
+    let run := end - width;
+    let close := contents_close b run;
+    contents_lines b out first close close (run - close) raw
+  )
+
+// Write the contents of the string token from start to end into out.
+// Return false for a literal whose contents are not read here.
+let syntax_contents :=
+  | (b out : bytes) (start end : u32) : bool -> (
+    let _ := store_word out 0 8;
+    let _ := store_word out 4 0;
+    let raw := (source_byte b start) == 114;
+    let quote := match raw with
+      | true  -> contents_after_prefix b (start + 3)
+      | false -> start;
+    let width := (contents_run b quote) - quote;
+    match width < 3 with
+      | true  -> contents_text b out (quote + 1) (end - 1) raw
+      | false -> contents_block b out quote end width raw
+  )
+
+let contents_after_prefix :=
+  | (b : bytes) (i : u32) : u32 -> match source_byte b i with
+    | 9  -> contents_after_prefix b (i + 1)
+    | 32 -> contents_after_prefix b (i + 1)
+    | _  -> i
