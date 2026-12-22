@@ -123,18 +123,28 @@ let fmt_column_after :=
     layout_graphemes b resume end before
   )
 
+// The column after token i, which continues a line that reaches column.
+let fmt_advance :=
+  | (b : bytes) (i column : u32) : u32 -> match (token_layout b i) == layout_space with
+    | true  -> fmt_column_after b i ((column + 1) + (token_pad b i))
+    | false -> fmt_column_after b i column
+
 // Add the tokens after a line's first until the next line starts, and stop
 // counting once the line is known to be too wide.
 let fmt_line_rest :=
   | (b : bytes) (i column : u32) : u32 -> match true with
     | _ when fmt_columns < column -> column
     | _ when fmt_starts b i -> column
-    | _ -> (
-      let gap := match (token_layout b i) == layout_space with
-        | true  -> 1 + (token_pad b i)
-        | false -> 0;
-      fmt_line_rest b (i + 1) (fmt_column_after b i (column + gap))
-    )
+    | _ -> fmt_line_rest b (i + 1) (fmt_advance b i column)
+
+// The column after token end, adding the tokens from i to end to a line
+// that reaches column. A token that starts a line starts the count again.
+let fmt_through :=
+  | (b : bytes) (i end column : u32) : u32 -> match end < i with
+    | true  -> column
+    | false -> match fmt_starts b i with
+      | true  -> fmt_through b (i + 1) end (fmt_column_after b i ((fmt_level b i) * 2))
+      | false -> fmt_through b (i + 1) end (fmt_advance b i column)
 
 // A register beside those of the layout: one past the first token of the
 // last line found to fit. Such a line keeps fitting. A break only narrows
@@ -192,41 +202,107 @@ let fmt_grouped :=
     | 29 -> true
     | _  -> false
 
-// A body leaves a bar line that passes the limit, unless it is a group,
-// which breaks on its own, or already starts a line. A bar deeper than 63
-// levels has no column left to gain.
-let fmt_hangs :=
-  | (b : bytes) (clause body : u32) : bool -> (
-    let bar := first_token b clause;
+// The token after the last of a clause's body.
+let fmt_after :=
+  | (b : bytes) (body : u32) : u32 -> token_at b (node_end b body) 0 (token_count b)
+
+// Fill a header line item by item: each pattern, then the result type and
+// the guard, the last of them with the arrow. An item that would end past
+// the limit starts a line at level, unless it is the first of its line.
+// tail is the first token after the items.
+let fmt_items :=
+  | (b : bytes) (item stop tail level column : u32) (fresh : bool) : u32 ->
     match true with
-      | _ when fmt_grouped b body -> false
-      | _ when 63 < (token_indent b bar) -> false
-      | _ when starts_line (token_layout b (first_token b body)) -> false
-      | _ -> fmt_too_wide b bar
-  )
+      | _ when item == 0    -> column
+      | _ when item == stop -> column
+      | _ -> (
+        let next := next_sibling b item;
+        let end := match true with
+          | _ when next == 0    -> tail - 1
+          | _ when next == stop -> tail - 1
+          | _ -> (first_token b next) - 1;
+        let first := first_token b item;
+        let inline := fmt_through b first end column;
+        let moved := match fresh with
+          | true  -> false
+          | false -> fmt_columns < inline;
+        let reached := match moved with
+          | false -> inline
+          | true  -> (
+            let _ := set_layout b first layout_line level;
+            fmt_through b first end 0
+          );
+        fmt_items b next stop tail level reached false
+      )
 
-// The body starts the next line one level past the bar, and the lines
-// inside it move one level in with it.
-let fmt_drop_body :=
+// A header that passes the limit continues on lines one level past the
+// bar, and the lines inside the body move one level in with it. The last
+// line keeps the arrow and, for a body that is a group, its opening
+// delimiter.
+let fmt_header :=
   | (b : bytes) (clause body : u32) : u32 -> (
-    let first := first_token b body;
-    let after := token_at b (node_end b body) 0 (token_count b);
-    let _ := fmt_shift b (first + 1) after;
-    set_layout b first layout_line ((token_indent b (first_token b clause)) + 1)
+    let bar := first_token b clause;
+    let arrow := clause_arrow b clause;
+    let ending := match fmt_grouped b body with
+      | true  -> arrow + 2
+      | false -> arrow + 1;
+    let patterns := first_child b clause;
+    let slots := next_sibling b patterns;
+    let tail := match slots == body with
+      | true  -> ending
+      | false -> first_token b slots;
+    let level := (token_indent b bar) + 1;
+    let atoms := first_child b patterns;
+    let column := fmt_column_after b bar ((token_indent b bar) * 2);
+    let filled := fmt_items b atoms 0 tail level column true;
+    let _ := fmt_items b slots body ending level filled (atoms == 0);
+    match (fmt_line_start b arrow) == bar with
+      | true  -> 0
+      | false -> fmt_shift b (arrow + 1) (fmt_after b body)
   )
 
-// In a list whose lines all fit, no body moves.
+// A body leaves the arrow's line once that line passes the limit, unless
+// it is a group, which breaks on its own, or already starts a line.
+let fmt_hangs :=
+  | (b : bytes) (body arrow : u32) : bool -> match true with
+    | _ when fmt_grouped b body -> false
+    | _ when starts_line (token_layout b (first_token b body)) -> false
+    | _ -> fmt_too_wide b arrow
+
+// The body starts the next line one level past the arrow's line, and the
+// lines inside it move one level in with it.
+let fmt_drop_body :=
+  | (b : bytes) (body arrow : u32) : u32 -> (
+    let first := first_token b body;
+    let level := fmt_level b (fmt_line_start b arrow);
+    let _ := fmt_shift b (first + 1) (fmt_after b body);
+    set_layout b first layout_line (level + 1)
+  )
+
+// A clause first breaks its header, then moves its body if the arrow's
+// line still passes the limit. A bar deeper than 63 levels has no column
+// left to gain.
+let fmt_clause :=
+  | (b : bytes) (clause body : u32) : u32 ->
+    match 63 < (token_indent b (first_token b clause)) with
+      | true  -> 0
+      | false -> (
+        let arrow := clause_arrow b clause;
+        let _ := fmt_header b clause body;
+        match fmt_hangs b body arrow with
+          | true  -> fmt_drop_body b body arrow
+          | false -> 0
+      )
+
+// In a list whose lines all fit, no header breaks and no body moves.
 let fmt_clauses :=
   | (b : bytes) (clause : u32) (fits : bool) : u32 -> match clause with
     | 0 -> 0
     | _ -> (
       let body := last_child b (first_child b clause);
-      let moves := match fits with
-        | true  -> false
-        | false -> fmt_hangs b clause body;
-      let _ := match moves with
-        | true  -> fmt_drop_body b clause body
-        | false -> 0;
+      let _ := match fits with
+        | true  -> 0
+        | false -> fmt_clause b clause body;
       let _ := fmt_wrap b body;
       fmt_clauses b (next_sibling b clause) fits
     )
