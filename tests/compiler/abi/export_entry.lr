@@ -1,8 +1,9 @@
 // Test-only binder of suite 44, joined after the C0 core sources as
 // lyren/compiler/backends/native/process_entry.lr is. It compiles the unit
-// on stdin with main and change as roots, then writes change's relocated
-// B0 index as a little-endian word, then the image. change must take and
-// return two words: the tag and the count of the header.
+// on stdin with main and a subject as roots: change when the unit defines
+// it, otherwise add. Then it writes the subject's relocated B0 index and
+// the widths in words of its input and its result, each a little-endian
+// word, then the image. A unit with neither subject fails.
 let abi_export_symbol : (bytes, bytes, u32, u32) -> u32 =
   | (b, name, i, start) -> match i == (size name) with
     | true -> (
@@ -14,19 +15,35 @@ let abi_export_symbol : (bytes, bytes, u32, u32) -> u32 =
       abi_export_symbol (b, name, i + 1, start)
     )
 
+// A symbol without a definition has no first instruction, and index 0 is
+// the runtime's entry, never a function's.
+let abi_subject : bytes -> u32 =
+  | b -> (
+    let change_id = abi_export_symbol (b, bytes "change", 0, 85920);
+    match 0 < (word (b, change_id + 16)) with
+      | true -> change_id
+      | false -> (
+        let add_id = abi_export_symbol (b, bytes "add", 0, 85920);
+        match 0 < (word (b, add_id + 16)) with
+          | true -> add_id
+          | false -> fail (b, 22)
+      )
+  )
+
 let main : u32 -> u32 =
   | _ -> (
     let b = alloc 978000;
     let count = analyze (b, true);
-    let id = abi_export_symbol (b, bytes "change", 0, 85920);
-    let pair_type = pair (b, 1, 1);
-    let input = equal_type (b, word (b, id + 8), pair_type);
-    let result = equal_type (b, word (b, id + 12), pair_type);
+    let id = abi_subject b;
     let start = word (b, id + 16);
+    let widths = alloc 8;
+    let input = save (widths, 0, width (b, word (b, id + 8)));
+    let result = save (widths, 4, width (b, word (b, id + 12)));
     let roots = alloc 8;
     let entry = save (roots, 0, word (b, (entry_point b) + 16));
     let kept = save (roots, 4, start);
     let n = shake (b, count, roots, 2);
     let relocated = flush (b, 4 * start, (4 * start) + 4);
+    let measured = flush (widths, 0, 8);
     flush (b, 550380, 550384 + (5 * n))
   )
