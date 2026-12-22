@@ -23,14 +23,22 @@ let value_prelude := 9
 
 let value_constructor := 10
 
+// A clause value holds its clauses and the captures it took where it was
+// made.
 let value_closure := 11
 
-// A future holds the computation it retains, unevaluated.
+// A future holds the computation it retains, unevaluated, and its
+// captures.
 let value_future := 12
 
 // A cell holds its contents, which a write replaces in place, so every
 // loan of the cell sees the write.
 let value_cell := 13
+
+// A capture holds the name of a place where a clause value or a future
+// was made, the value that place shares with it and the next, older
+// capture. A place already moved shares no value.
+let value_capture := 16
 
 // A halted evaluation gives zero, which is no value: it has no kind and
 // holds nothing to drop.
@@ -76,6 +84,105 @@ let bears_resource :=
     | 7  -> bears_resource v (value_first v value)
     | 13 -> true
     | _  -> false
+
+// A clause value or a future captures each named binding that its maker's
+// frame sees, newest first, ahead of the captures that frame sees itself.
+// A capture shares the place's value, and a moved place gives none. A
+// resource stays with its place, since the body never names it.
+let capture_frame :=
+  | (v : bytes) (index captures at : u32) : u32 ->
+    match index == (run_binding_count v) with
+      | true  -> captures
+      | false -> (
+        let name := run_binding_name v index;
+        let shared := match run_binding_state v index with
+          | 3 -> 0
+          | _ -> run_binding_value v index;
+        let newer := match name with
+          | 0 -> captures
+          | _ -> new_value v value_capture name shared captures at;
+        capture_frame v (index + 1) newer at
+      )
+
+// A byte that can continue a name: an ASCII letter, digit or underscore,
+// or any byte of a multibyte character.
+let name_byte :=
+  | (c : u32) : bool -> match true with
+    | _ when 127 < c       -> true
+    | _ when c == 95       -> true
+    | _ when (c - 48) < 10 -> true
+    | _ when (c - 65) < 26 -> true
+    | _ -> (c - 97) < 26
+
+let word_at :=
+  | (b : bytes) (name i : u32) : bool -> (
+    let length := (node_end b name) - (node_start b name);
+    let before := match i with
+      | 0 -> false
+      | _ -> name_byte (source_byte b (i - 1));
+    let after := name_byte (source_byte b (i + length));
+    match true with
+      | _ when before -> false
+      | _ when after  -> false
+      | _ -> same_spelling b (node_start b name) i length 0
+  )
+
+// Whether the spelling of name occurs as a whole word in [i, stop).
+let spelled_in :=
+  | (b : bytes) (name i stop : u32) : bool -> match true with
+    | _ when stop < (i + ((node_end b name) - (node_start b name))) -> false
+    | _ when word_at b name i -> true
+    | _ -> spelled_in b name (i + 1) stop
+
+// Whether the expression at node names a place of the running frame that
+// still holds a resource. A name counts by its spelling anywhere in the
+// expression's source, even in a text or as a shadowing input, and each
+// scan takes a step per byte.
+let names_resource :=
+  | (b v : bytes) (node index : u32) : bool ->
+    match index == (run_binding_count v) with
+      | true  -> false
+      | false -> (
+        let name := run_binding_name v index;
+        let held := match true with
+          | _ when name == 0 -> false
+          | _ when (run_binding_state v index) == 3 -> false
+          | _ -> bears_resource v (run_binding_value v index);
+        let start := node_start b node;
+        let stop := node_end b node;
+        let named := match held with
+          | true  -> (
+            let _ := store_word v 24 ((load_word v 24) + (stop - start));
+            spelled_in b name start stop
+          )
+          | false -> false;
+        match named with
+          | true  -> true
+          | false -> names_resource b v node (index + 1)
+      )
+
+// Make a clause value or a future with its captures, unless its body
+// names a resource of its surroundings.
+let made_with_captures :=
+  | (b v : bytes) (kind node at : u32) : u32 ->
+    match names_resource b v node (load_word v 20) with
+      | true  -> lacking v lacking_capture at
+      | false -> (
+        let captures := capture_frame v (load_word v 20) (load_word v 64) at;
+        new_value v kind node captures 0 at
+      )
+
+// The capture of a name, newest first, or zero. Each capture a lookup
+// passes takes a step, as each declaration a lookup scans does.
+let lookup_capture :=
+  | (b v : bytes) (name capture : u32) : u32 -> match capture with
+    | 0 -> 0
+    | _ -> (
+      let _ := store_word v 24 ((load_word v 24) + 1);
+      match same_name b name (value_first v capture) with
+        | true  -> capture
+        | false -> lookup_capture b v name (value_third v capture)
+    )
 
 // Destroy a value: drop its resource once and then its payload, which for
 // a nominal value is its representation and for a record its fields in

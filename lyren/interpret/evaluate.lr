@@ -18,7 +18,7 @@ let evaluate_node :=
     | 3  -> string_value b v node
     | 7  -> evaluate_apply b v node
     | 8  -> evaluate_group b v node how
-    | 12 -> plain_value v value_closure node (node_start b node)
+    | 12 -> made_with_captures b v value_closure node (node_start b node)
     | 17 -> evaluate_match b v node
     | 26 -> evaluate_select b v node
     | _  -> lacking v lacking_expression (node_start b node)
@@ -37,22 +37,25 @@ let evaluate_select :=
   )
 
 // Awaiting runs the retained computation in a frame of its own, which
-// sees the unit's declarations but no local of the place that made the
-// future.
+// sees the unit's declarations and the captures the future took.
 let await_value :=
   | (b v : bytes) (atom at : u32) : u32 -> (
     let future := evaluate b v atom take_consume;
     let running := (load_word v 40) - 1;
+    let base := run_binding_count v;
     match (value_kind v future) == value_future with
       | false -> lacking v lacking_call at
-      | true  -> enter_frame b v running (run_binding_count v) (value_first v future)
+      | true  -> (
+        let captures := value_second v future;
+        enter_frame b v running base captures (value_first v future)
+      )
   )
 
 // The prelude's cell.set, unless a local or a declaration takes the name
 // cell.
 let cell_member :=
   | (b v : bytes) (atom at : u32) : u32 -> (
-    let shadowed := 0 < (lookup_binding b v atom (run_binding_count v));
+    let shadowed := local_place b v atom;
     let prelude := match true with
       | _ when opposite ((word_code b atom) == word_cell) -> false
       | _ when shadowed -> false
@@ -127,6 +130,13 @@ let lookup_binding :=
         | false -> lookup_binding b v name (i - 1)
     )
 
+// Whether a name is a local of the running frame or one of its captures.
+let local_place :=
+  | (b v : bytes) (name : u32) : bool ->
+    match lookup_binding b v name (run_binding_count v) with
+      | 0 -> 0 < (lookup_capture b v name (load_word v 64))
+      | _ -> true
+
 // A consuming use of an owner moves a resource out of it. A view only
 // lends its value, and loans are not values in this evaluator yet.
 let take_binding :=
@@ -145,19 +155,31 @@ let take_binding :=
       | _ -> value
   )
 
+// A captured place shares the value it had when the capture was taken. A
+// body never names a captured place that holds a resource, so any use
+// only reads the value.
+let take_capture :=
+  | (v : bytes) (capture at : u32) : u32 -> match value_second v capture with
+    | 0 -> broken v broken_moved at
+    | _ -> value_second v capture
+
 let nominal_declaration :=
   | (b : bytes) (value : u32) : bool -> match (node_kind b value) == tree_apply with
     | false -> false
     | true  -> (word_code b (first_child b value)) == word_new
 
-// A top-level value is evaluated at each use in the scope of the unit. It
-// runs no effect, and one that holds a resource is not supported yet.
+// A top-level value is evaluated at each use in the scope of the unit,
+// which has no local and no capture. It runs no effect, and one that holds
+// a resource is not supported yet.
 let declared_constant :=
   | (b v : bytes) (value at : u32) : u32 -> (
     let floor := load_word v 20;
+    let captures := load_word v 64;
     let _ := store_word v 20 (run_binding_count v);
+    let _ := store_word v 64 0;
     let result := evaluate b v value take_consume;
     let _ := store_word v 20 floor;
+    let _ := store_word v 64 captures;
     match bears_resource v result with
       | true  -> lacking v lacking_expression at
       | false -> result
@@ -199,12 +221,18 @@ let global_value :=
       | _ -> declared_value b v (declared - 1) (node_start b node)
   )
 
+// A local wins over a capture, and a capture over a declaration.
 let evaluate_name :=
   | (b v : bytes) (node how : u32) : u32 -> (
+    let at := node_start b node;
     let found := lookup_binding b v node (run_binding_count v);
-    match found with
-      | 0 -> global_value b v node
-      | _ -> take_binding v (found - 1) how (node_start b node)
+    let captured := match found with
+      | 0 -> lookup_capture b v node (load_word v 64)
+      | _ -> 0;
+    match true with
+      | _ when 0 < found -> take_binding v (found - 1) how at
+      | _ when 0 < captured -> take_capture v captured at
+      | _ -> global_value b v node
   )
 
 let evaluate_group :=
@@ -262,12 +290,13 @@ let input_mode :=
       | _  -> take_consume
   )
 
-// An argument lent from a place stays with its owner. Any other argument
-// is a temporary that the callee owns, so its frame drops it.
+// An argument lent from a place, a capture included, stays with its owner.
+// Any other argument is a temporary that the callee owns, so its frame
+// drops it.
 let argument_state :=
   | (b v : bytes) (argument mode : u32) : u32 -> (
     let place := match (node_kind b argument) == tree_name with
-      | true  -> 0 < (lookup_binding b v argument (run_binding_count v))
+      | true  -> local_place b v argument
       | false -> false;
     match place with
       | true  -> match mode with
@@ -335,17 +364,22 @@ let release :=
       release v base at
     )
 
-// Run a body in a frame from base and give its value to the caller.
+// Run a body in a frame from base, which sees its own bindings, then the
+// captures, then the unit's declarations, and give its value to the
+// caller.
 let enter_frame :=
-  | (b v : bytes) (index base body : u32) : u32 -> (
+  | (b v : bytes) (index base captures body : u32) : u32 -> (
     let floor := load_word v 20;
     let running := load_word v 40;
+    let outer := load_word v 64;
     let _ := store_word v 20 base;
     let _ := store_word v 40 (index + 1);
+    let _ := store_word v 64 captures;
     let result := evaluate b v body take_consume;
     let _ := release v base (node_start b body);
     let _ := store_word v 20 floor;
     let _ := store_word v 40 running;
+    let _ := store_word v 64 outer;
     result
   )
 
@@ -353,7 +387,7 @@ let enter_frame :=
 // declaration at index. When an argument halts, the call never starts and
 // the caller drops the arguments it already gave.
 let call_clause :=
-  | (b v : bytes) (index clause argument at : u32) : u32 -> (
+  | (b v : bytes) (index clause captures argument at : u32) : u32 -> (
     let first := first_child b (first_child b clause);
     let base := run_binding_count v;
     let passed := pass_arguments b v first argument;
@@ -362,23 +396,25 @@ let call_clause :=
       | _ when opposite passed -> lacking v lacking_call at
       | _ -> (
         let _ := name_inputs b v first base;
-        enter_frame b v index base (clause_body b clause)
+        enter_frame b v index base captures (clause_body b clause)
       )
   )
 
+// A declared function sees no capture.
 let call_function :=
   | (b v : bytes) (index argument at : u32) : u32 -> (
     let clause := first_child b (run_declaration_value v index);
-    call_clause b v index clause argument at
+    call_clause b v index clause 0 argument at
   )
 
-// A clause value sees only its inputs and the unit's declarations, so a
-// clause that uses a local of its surroundings cannot run yet. Its drops
-// count for the declaration that calls it.
+// A clause value sees its inputs, then what it captured where it was
+// made, even once that frame is gone. Its drops count for the declaration
+// that calls it.
 let call_closure :=
-  | (b v : bytes) (clauses argument at : u32) : u32 -> (
+  | (b v : bytes) (closure argument at : u32) : u32 -> (
     let running := (load_word v 40) - 1;
-    call_clause b v running (first_child b clauses) argument at
+    let clause := first_child b (value_first v closure);
+    call_clause b v running clause (value_second v closure) argument at
   )
 
 // The prelude's some wraps its argument and cell makes a cell that owns
@@ -460,7 +496,8 @@ let select_clause :=
         | _ -> 0
 
 // Run the selected clause in a frame of the nominal declaration, which
-// owns the argument there. Its body gives the representation.
+// owns the argument there and sees no capture. Its body gives the
+// representation.
 let run_constructor :=
   | (b v : bytes) (index clauses argument at : u32) : u32 -> (
     let base := run_binding_count v;
@@ -471,7 +508,7 @@ let run_constructor :=
       | _ -> (
         let _ := bind_value v 0 value held_owner at;
         let _ := name_inputs b v (first_child b (first_child b clause)) base;
-        enter_frame b v index base (clause_body b clause)
+        enter_frame b v index base 0 (clause_body b clause)
       )
   )
 
@@ -508,11 +545,11 @@ let call_value :=
     let writes := (value_first v callee) == word_set;
     match value_kind v callee with
       | 8  -> call_function b v (value_first v callee) argument at
-      | 9 when retains -> plain_value v value_future argument at
+      | 9 when retains -> made_with_captures b v value_future argument at
       | 9 when writes -> write_cell b v argument at
       | 9  -> call_prelude b v (value_first v callee) argument at
       | 10 -> construct b v (value_first v callee) argument at
-      | 11 -> call_closure b v (value_first v callee) argument at
+      | 11 -> call_closure b v callee argument at
       | _  -> lacking v lacking_call at
   )
 

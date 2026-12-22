@@ -32,7 +32,7 @@ resolutions that the checker's request `E` wrote for the same image
 follow the image. Each must name an application in the image and a
 nominal declaration of the unit, the table must end the input and hold at
 most 256 records, or nothing runs and the filter prints
-`unsupported tree`. Trimmed, the filter takes 52,419 bytes and 12,726
+`unsupported tree`. Trimmed, the filter takes 55,823 bytes and 13,560
 of C0's 21,999 tokens.
 
 ```text
@@ -60,8 +60,10 @@ frame ends, in reverse order of acquisition, and a view never does.
 - A clause value runs in a frame of its own, like a declared function,
   and its drops count for the declaration that calls it.
 - `future e` keeps `e` unevaluated. `.await` runs it in a frame of its
-  own, which sees the unit's declarations but no local of the place that
-  made the future, and gives its value.
+  own and gives its value.
+- A clause value or a future captures the places it may use where it is
+  made, as [functions](../.x/spec/28-computation.md#functions) retain
+  places. See [captures](#captures).
 - A cell moves like a resource and dropping it drops its contents.
   `cell.set` lends the cell, replaces the contents in place, so every
   loan sees the write, and drops the old contents in the running call. A
@@ -77,6 +79,32 @@ frame ends, in reverse order of acquisition, and a view never does.
   Whatever no arm took is dropped when the match ends.
 - After `main` returns, its value is dropped and every resource must have
   been dropped exactly once.
+
+## Captures
+
+A clause value or a future captures, where it is made, each named
+binding of the frame that makes it, ahead of what that frame captured
+itself. Its body sees its own inputs and locals first, then its
+captures, then the unit's declarations, even once the frame that made it
+is gone. A call's arguments still run in the caller's scope, so a
+caller's local never leaks into the body.
+
+```text
+$ printf L | cat - capture_escape.image | interpret
+entries 0 body - drops - value 5
+```
+
+Here `make` returned `(| () -> n)` and main called it after `make`'s
+frame ended.
+
+A capture shares its value, so it may hold no resource. Whether a body
+lends a captured handle or consumes it, which would move it into the
+clause value where it is made, is a fact of the checker's types that
+the image does not carry. Making a clause value or a future whose
+source names a place of its surroundings that holds a resource is
+therefore unsupported. A name counts by its spelling, so a text or a
+shadowing input that spells it counts too. A resource that the body
+never names does not stop it.
 
 ## Construction
 
@@ -149,7 +177,7 @@ source offset, as in `invalid 2@318`.
 | Outcome | Detail |
 | --- | --- |
 | `invalid` | 1 a moved value was used, 2 a resource was dropped twice, 3 one leaked, 4 no arm matched |
-| `unsupported` | 1 an expression, 2 a call, 3 a loan used as a value, 4 no `main` of unit |
+| `unsupported` | 1 an expression, 2 a call, 3 a loan used as a value, 4 no `main` of unit, 5 a capture that holds a resource |
 | `limit` | 1 declarations, 2 bindings, 3 events, 4 resources, 5 values, 6 steps, 7 depth |
 
 An invalid outcome means the checker accepted a unit it should have
@@ -167,20 +195,21 @@ outcome.
 | events | 512 |
 | resources | 2,048 |
 | values | 4,096 records of 16 bytes |
-| steps | 200,000, plus one per declaration a name lookup scans |
+| steps | 200,000, plus one per declaration or capture a name lookup scans and one per source byte a capture check scans |
 | depth | 40 nested evaluations |
 | resolutions | 256 resolved `default` calls, read before the run |
 
-The arena takes 92,224 bytes beside the syntax arena. A value is never
+The arena takes 92,228 bytes beside the syntax arena. A value is never
 freed during a run, and a top-level value is evaluated again at each use.
+Each capture takes a value record, so making a clause value in a frame
+of n named bindings takes n records.
 
 ## Not yet
 
-Partial application, clause values and futures that use a local of
-their surroundings, suspension itself, loans as values, products other
-than records, field projection, sums beyond `option`, local `let`,
-effects other than `log` and `fail`, handlers of a failure, destructors
-with effects, constructor clauses and top-level values that hold
-resources are missing. The [execution suite](../../tests/compiler/execution/)
-keeps a clause value that uses an input of its surroundings as an
-unsupported run.
+Partial application, captures that hold a resource, suspension itself,
+loans as values, products other than records, field projection, sums
+beyond `option`, local `let`, effects other than `log` and `fail`,
+handlers of a failure, destructors with effects, constructor clauses and
+top-level values that hold resources are missing. The
+[execution suite](../../tests/compiler/execution/) keeps a clause value
+that names a handle of its surroundings as an unsupported run.
