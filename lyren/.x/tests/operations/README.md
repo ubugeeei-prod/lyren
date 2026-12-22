@@ -21,6 +21,7 @@ release product and requires status 0, an empty stderr and exactly the
 | [push.lr](push.lr) | operations_push | `full, returned 9, region unchanged` at capacity 2 |
 | [split.lr](split.lr) | operations_split | `10,20,30 \| nothing` for split_at 3 of three words |
 | [deque.lr](deque.lr) | none: deque.pop_front | `pop_front: 2`, `3`, `4` after 4 joins the back of a full ring past its end |
+| [ordered.lr](ordered.lr) | none: map.get, map.insert, set.contains | `insert 20:222: replaced 200` in a full map, `110 of 110 keys agree` with an independent table |
 | [region.lr](region.lr) | operations_region, run-time part | `refused other_pool` for a release through a second pool of the same type |
 | [channel.lr](channel.lr) | operations_channel | `send 4: failed, returned 4, receiver closed` |
 | [find.lr](find.lr) | none: "Find and any stop at the first success" | `found 16, pulls: 5` over the squares of [0, 100) |
@@ -73,6 +74,22 @@ front back past slot zero, and pops at either end take the right items
 until both report empty. An 8-byte region has no slots, so both pushes
 return their items, and a 7-byte region holds no deque. A pop_front that
 does not move the front prints `pop_front: 1` three times.
+
+ordered.lr joins [ordered.lr](../../../std/ordered.lr) after the library
+and has no row: operations_key is a static verdict about IEEE keys. A
+map of three entries takes keys 30, 10 and 20 and returns key 40 with
+its value; replacing the value of key 20 in the full map returns 200, and
+the entries print in key order. Lookups find all three keys and miss 25,
+0 and 4294967295, and keys 0 and 4294967295 work in their own map. A
+4-byte region has no room and a 3-byte one holds no map. A set of three
+keys reports a repeated key as present and returns a fourth. The
+differential fills a map of 60 entries with keys (37 i) mod 101, so in
+scattered order, replaces 30 values, and compares every key below 110
+with a table indexed by key that the program reads and writes with its
+own three-byte layout; then key 99 finds the map full. Appending new
+keys without keeping their order agrees on 55 of the 110 keys, and
+checking for room before a resident key refuses the replacement and
+agrees on 80.
 
 Each program also runs adjacent cases. take: one item of the failing
 source fails after one pull, two and three items stop without another

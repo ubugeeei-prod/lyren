@@ -1,0 +1,200 @@
+// Fixed-capacity maps and sets of words in a caller's region, following
+// map.get, map.insert and set.contains of lyren/.x/spec/43-operations.md.
+// Keys compare with word equality and unsigned order, a lawful total
+// order, so no hash, key policy or entropy is involved. Entries stay
+// sorted by key, a lookup is a binary search, and nothing allocates or
+// grows. A word is four bytes, least significant first.
+
+// The region holds the entry count, then the entries in increasing key
+// order: a key and its value for a map, a key alone for a set. Changing
+// the region changes the container.
+let ordered_map := new bytes
+
+let ordered_set := new bytes
+
+let map_made := (
+  | map_ready ordered_map
+  | map_too_small
+)
+
+let set_made := (
+  | set_ready ordered_set
+  | set_too_small
+)
+
+// map.get: the value of a key, or nothing.
+let map_lookup := (
+  | map_found u32
+  | map_missing
+)
+
+// map.insert: a new key, the previous value of a resident key, or both
+// inputs back when a new key finds no room.
+let map_insertion := (
+  | map_inserted
+  | map_replaced u32
+  | map_full (u32, u32)
+)
+
+let set_insertion := (
+  | set_added
+  | set_present
+  | set_full u32
+)
+
+let ordered_word :=
+  | (region : bytes) (index : u32) : u32 -> (
+    let first := index * 4;
+    let low := (get (region, first)) + ((get (region, first + 1)) * 256);
+    let high := (get (region, first + 2)) + ((get (region, first + 3)) * 256);
+    low + (high * 65536)
+  )
+
+let store_ordered_word :=
+  | (region : bytes) (index word : u32) : u32 -> (
+    let first := index * 4;
+    let _ := put (region, first, word % 256);
+    let _ := put (region, first + 1, (word / 256) % 256);
+    let _ := put (region, first + 2, (word / 65536) % 256);
+    put (region, first + 3, word / 16777216)
+  )
+
+// The key of entry index, for entries of stride words after the count.
+let key_at :=
+  | (region : bytes) (stride index : u32) : u32 -> (
+    ordered_word region (1 + (index * stride))
+  )
+
+// The first entry in [low, high) whose key is not below key: a binary
+// search, so a lookup reads about log2 of the count keys.
+let lower_bound :=
+  | (region : bytes) (stride key low high : u32) : u32 -> match low < high with
+    | false -> low
+    | true  -> (
+      let middle := low + ((high - low) / 2);
+      match (key_at region stride middle) < key with
+        | true  -> lower_bound region stride key (middle + 1) high
+        | false -> lower_bound region stride key low middle
+    )
+
+// Whether entry index exists and holds key.
+let holds_key :=
+  | (region : bytes) (stride index count key : u32) : bool -> match index < count with
+    | false -> false
+    | true  -> (key_at region stride index) == key
+
+// Move the words of entries [from, count) one entry up, last word first,
+// so the entry at from can be written without losing any.
+let shift_up :=
+  | (region : bytes) (stride from moving : u32) : u32 -> match moving with
+    | 0 -> 0
+    | _ -> (
+      let source := 1 + ((from * stride) + (moving - 1));
+      let _ := store_ordered_word region (source + stride) (ordered_word region source);
+      shift_up region stride from (moving - 1)
+    )
+
+// Open entry index for a new key: shift the later entries up and count
+// one more entry.
+let open_entry :=
+  | (region : bytes) (stride index count : u32) : u32 -> (
+    let _ := shift_up region stride index ((count - index) * stride);
+    store_ordered_word region 0 (count + 1)
+  )
+
+// The entries that fit after the count word.
+let entry_room :=
+  | (region : bytes) (stride : u32) : u32 -> (((size region) / 4) - 1) / stride
+
+let map_in :=
+  | (region : bytes) : map_made -> match (size region) < 4 with
+    | true  -> map_too_small
+    | false -> (
+      let _ := store_ordered_word region 0 0;
+      map_ready (ordered_map region)
+    )
+
+let set_in :=
+  | (region : bytes) : set_made -> match (size region) < 4 with
+    | true  -> set_too_small
+    | false -> (
+      let _ := store_ordered_word region 0 0;
+      set_ready (ordered_set region)
+    )
+
+let map_length :=
+  | (map_value : ordered_map) : u32 -> (
+    let ordered_map region := map_value;
+    ordered_word region 0
+  )
+
+let map_capacity :=
+  | (map_value : ordered_map) : u32 -> (
+    let ordered_map region := map_value;
+    entry_room region 2
+  )
+
+// map.get
+let map_get :=
+  | (key : u32) (map_value : ordered_map) : map_lookup -> (
+    let ordered_map region := map_value;
+    let count := ordered_word region 0;
+    let index := lower_bound region 2 key 0 count;
+    match holds_key region 2 index count key with
+      | true  -> map_found (ordered_word region (2 + (index * 2)))
+      | false -> map_missing
+  )
+
+// map.insert: replace the value of a resident key, keeping that key and
+// returning the previous value, even in a full map; otherwise add the
+// entry in key order, or return both inputs and change nothing.
+let map_insert :=
+  | (key value : u32) (map_value : ordered_map) : map_insertion -> (
+    let ordered_map region := map_value;
+    let count := ordered_word region 0;
+    let index := lower_bound region 2 key 0 count;
+    let slot := 2 + (index * 2);
+    match true with
+      | _ when holds_key region 2 index count key -> (
+        let previous := ordered_word region slot;
+        let _ := store_ordered_word region slot value;
+        map_replaced previous
+      )
+      | _ when count == (entry_room region 2)     -> map_full (key, value)
+      | _                                         -> (
+        let _ := open_entry region 2 index count;
+        let _ := store_ordered_word region (slot - 1) key;
+        let _ := store_ordered_word region slot value;
+        map_inserted
+      )
+  )
+
+// set.contains
+let set_contains :=
+  | (key : u32) (set_value : ordered_set) : bool -> (
+    let ordered_set region := set_value;
+    let count := ordered_word region 0;
+    holds_key region 1 (lower_bound region 1 key 0 count) count key
+  )
+
+// Add a key, report one already present, or return it when full.
+let set_insert :=
+  | (key : u32) (set_value : ordered_set) : set_insertion -> (
+    let ordered_set region := set_value;
+    let count := ordered_word region 0;
+    let index := lower_bound region 1 key 0 count;
+    match true with
+      | _ when holds_key region 1 index count key -> set_present
+      | _ when count == (entry_room region 1)     -> set_full key
+      | _                                         -> (
+        let _ := open_entry region 1 index count;
+        let _ := store_ordered_word region (1 + index) key;
+        set_added
+      )
+  )
+
+let set_length :=
+  | (set_value : ordered_set) : u32 -> (
+    let ordered_set region := set_value;
+    ordered_word region 0
+  )

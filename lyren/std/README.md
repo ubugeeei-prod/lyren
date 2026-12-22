@@ -169,6 +169,35 @@ deque of capacity zero is always full and empty, without dividing by its
 capacity. The [deque program](../.x/tests/operations/README.md) checks
 the order of both ends across the end of the ring.
 
+## Ordered maps and sets
+
+[ordered.lr](ordered.lr) implements map.get, map.insert and
+set.contains of
+[43-operations.md](../.x/spec/43-operations.md#storage-text-and-services)
+for word keys in a caller's region, as plain S0 outside the manifest.
+Keys compare with word equality and unsigned order, a lawful total
+order, so there is no hash, key policy or entropy. The region holds the
+count, then the entries in increasing key order: a key and a value for
+an `ordered_map`, a key for an `ordered_set`.
+
+| Operation | Contract | Result |
+| --- | --- | --- |
+| `map_in region`, `set_in region` | an empty container with (size / 4 - 1) / 2 entries, or size / 4 - 1 keys | `map_ready`, `set_ready`, or `map_too_small`, `set_too_small` below four bytes |
+| `map_get k m` | map.get | `map_found v`, `map_missing` |
+| `map_insert k v m` | map.insert | `map_inserted`, `map_replaced previous`, or `map_full (k, v)` with the region unchanged |
+| `set_contains k s` | set.contains | bool |
+| `set_insert k s` | add a key | `set_added`, `set_present`, or `set_full k` |
+
+A lookup is a binary search over the sorted entries. An insert of a new
+key shifts the later entries up by one, so it moves at most the whole
+container. Replacing the value of a resident key keeps that key, returns
+the previous value and needs no room, so it succeeds in a full map. A
+new key that finds no room comes back with its value, and nothing is
+written. Words have no identity beyond their bits, so keeping the
+resident key and releasing the input key are not observable here. The
+[map program](../.x/tests/operations/README.md) checks both containers
+and compares a 60-entry map with a table indexed by key.
+
 ## Word channels
 
 [sync/channel.lr](sync/channel.lr) models sync.send for one sender and
