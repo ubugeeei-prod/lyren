@@ -325,9 +325,11 @@ and sends the result to the renderer as operation 6. Only the router
 needs to distinguish suites from dependent declarations.
 Operation 15 carries a next-dialect snapshot. The host sends request I
 and the text to `lsp_parse`, then request C and its tree image to
-`lsp_check`. It sends `lsp_syntax` request V, a count byte, at most 32
-bytes of the checker's verdict line and the image. The count is 0 when
-the checker exits with a nonzero status. After a limit failure it sends
+`lsp_check`, unless the image records repairs: a recovered tree keeps
+its syntax errors alone, so the checker does not run for it. It sends
+`lsp_syntax` request V, a count byte, at most 32 bytes of the checker's
+verdict line and the image. The count is 0 when the checker exits with a
+nonzero status or did not run. After a limit failure it sends
 request F, a count byte, the first 32 bytes at most of the failure and
 the text instead.
 `lsp_syntax` writes the diagnostic items, which the renderer copies

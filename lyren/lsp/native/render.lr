@@ -57,12 +57,27 @@ let next_verdict :=
       | false -> 0
   )
 
+// The parse filter writes the repair count after the magic bytes, the 27
+// kind codes, the source length and the root: at byte 39 of the image,
+// past the record's own length word. An image too short to hold it is
+// left to lsp_syntax, which reads it as malformed.
+let image_repaired :=
+  | (image : u32) : bool -> match (length image) < 47 with
+    | true  -> false
+    | false -> (
+      let b := scratch 0;
+      let _ := position_fd (data_fd 0, image + 43);
+      let _ := read_all (data_fd 0, b, 12, 4);
+      0 < (load_word (b, 12))
+    )
+
 // Request I of the parse filter writes a tree image, or a limit failure
 // before a trap. Request V of lsp_syntax takes the checker's verdict on a
 // parsed image, at most 32 bytes after a count byte, then the image. A
-// failure travels with its first 32 bytes and the snapshot text, since no
-// image holds the source then. The slot keeps the image for the queries
-// of this snapshot.
+// recovered tree keeps its syntax items alone, so its image goes without
+// a verdict and the checker does not run. A failure travels with its
+// first 32 bytes and the snapshot text, since no image holds the source
+// then. The slot keeps the image for the queries of this snapshot.
 let next_items :=
   | (server label : bytes) (slot snapshot : u32) -> (
     let (parsed, output) := next_on_text server label next_parse_tool 73 snapshot;
@@ -70,7 +85,9 @@ let next_items :=
     let _ := match parsed with
       | true  -> (
         let _ := keep_tree (slot, output);
-        let verdict := next_verdict server label output;
+        let verdict := match image_repaired output with
+          | true  -> 0
+          | false -> next_verdict server label output;
         let n := chunk (length verdict, 32);
         let _ := send_byte (src, 86);
         let _ := send_byte (src, n);
