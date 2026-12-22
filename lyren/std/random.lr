@@ -1,5 +1,6 @@
-// Deterministic generators, following random.seed, random.step and
-// random.rng.fill_bytes of lyren/.x/spec/19-services.md. A generator is a
+// Deterministic generators, following random.seed, random.step,
+// random.rng.fill_bytes and random.distribution.sample of
+// lyren/.x/spec/19-services.md. A generator is a
 // pinned, pure transition: no default algorithm, implicit seed, entropy or
 // clock. The one generator is the test-only counter32 fixture, version 1:
 // a four-byte little-endian seed is its first word, each step emits the
@@ -87,3 +88,54 @@ let fill_bytes :=
   | (region : bytes) (source : byte_source) : byte_source -> (
     fill_bytes_from region 0 source
   )
+
+// random.distribution.sample draws from a distribution, which is data,
+// since S0 passes no functions. `uniform (low, high)` gives each word of
+// [low, high) the same probability: of the 2^32 words a step can emit, it
+// rejects the 2^32 mod (high - low) smallest and maps the rest, a whole
+// number of copies of the range, onto it by remainder.
+let distribution := (
+  | uniform (u32, u32)
+)
+
+// A rejected word is replaced by the next draw, and a source can keep
+// emitting rejected words: counter32 from 0 rejects 2147483647 words
+// before the first item of a range of 2147483649 words. So a sample makes
+// at most the draws it is given, and running out of them is an error,
+// never a biased item.
+let sample_error := (
+  | empty_range (u32, u32)
+  | draws_exhausted
+)
+
+// The item and the successor, or the error and the state after the draws
+// that were made. An empty range draws nothing.
+let sample_result := (
+  | sampled (u32, deterministic)
+  | sample_failed (sample_error, deterministic)
+)
+
+// Draw until a word is not below floor, with left draws to go.
+let draw_uniform :=
+  | (low width floor : u32) (left : u32) (state : deterministic) : sample_result ->
+    match left with
+      | 0 -> sample_failed (draws_exhausted, state)
+      | _ -> (
+        let stepped (word, after) := generator_step state;
+        match word < floor with
+          | true  -> draw_uniform low width floor (left - 1) after
+          | false -> sampled (low + (word % width), after)
+      )
+
+// random.distribution.sample: one item of shape from state, drawing at
+// most budget words. `0 - width` wraps to 2^32 - width, so its remainder
+// is the count of rejected words, 0 when width divides 2^32.
+let sample :=
+  | (shape : distribution) (budget : u32) (state : deterministic) : sample_result ->
+    match shape with
+      | uniform (low, high) -> match low < high with
+        | false -> sample_failed (empty_range (low, high), state)
+        | true  -> (
+          let width := high - low;
+          draw_uniform low width ((0 - width) % width) budget state
+        )
