@@ -1,0 +1,306 @@
+// The comptime host of a workspace root. It follows host.lr in the
+// prelude and reuses its request, name, path and row functions. A
+// workspace root publishes a bare workspace row, its members and its
+// profiles for the planner, an empty line and then its tasks. Each task
+// row continues with exactly what lr run --dry-run prints for the task,
+// and one after row names each task that must finish before it.
+
+let backend_text :=
+  | (choice : backend) : bytes -> match choice with
+    | native       -> "native"
+    | darwin_arm64 -> "darwin_arm64"
+    | linux_x64    -> "linux_x64"
+    | b0           -> "b0"
+    | wasm1        -> "wasm1"
+    | wasip1       -> "wasip1"
+    | llvm_ir      -> "llvm_ir"
+
+let member_named :=
+  | (items : members, name : bytes) : bool -> match items with
+    | no_members                -> false
+    | more_members (item, rest) -> (
+      let member (other, _) := item;
+      match same_text (other, name, 0) with
+        | true  -> true
+        | false -> member_named (rest, name)
+    )
+
+// The walk checks each path below the root. A name listed twice is C6,
+// like a duplicate binding in a manifest.
+let checked_members :=
+  | (items : members) : u32 -> match items with
+    | no_members                -> 0
+    | more_members (item, rest) -> (
+      let member (name, path) := item;
+      let _ := require_value (valid_name (name, 0));
+      let _ := require_value (valid_path (path, 0));
+      let _ := match member_named (rest, name) with
+        | true  -> host_refuse 6
+        | false -> 0;
+      checked_members rest
+    )
+
+let profile_lookup := (
+  | unlisted_profile
+  | listed_profile profile
+)
+
+let profile_named :=
+  | (items : profiles, name : bytes) : profile_lookup -> match items with
+    | no_profiles                -> unlisted_profile
+    | more_profiles (item, rest) -> (
+      let profile (other, _) := item;
+      match same_text (other, name, 0) with
+        | true  -> listed_profile item
+        | false -> profile_named (rest, name)
+    )
+
+let checked_profiles :=
+  | (items : profiles) : u32 -> match items with
+    | no_profiles                -> 0
+    | more_profiles (item, rest) -> (
+      let profile (name, _) := item;
+      let _ := require_value (valid_name (name, 0));
+      let _ := match profile_named (rest, name) with
+        | unlisted_profile -> 0
+        | listed_profile _ -> host_refuse 6;
+      checked_profiles rest
+    )
+
+let same_profile :=
+  | (item : profile, other : profile) : bool -> (
+    let profile (name, choice) := item;
+    let profile (other_name, other_choice) := other;
+    match same_text (name, other_name, 0) with
+      | false -> false
+      | true  -> same_text (backend_text choice, backend_text other_choice, 0)
+  )
+
+// Every action has a kind, up to two text fields and an argument list, in
+// the order of its task row. A build also carries the backend of its
+// profile, which only the identity check reads.
+let action_parts :=
+  | (step : action) : (bytes, bytes, bytes, bytes, arguments) -> match step with
+    | group                        -> ("group", "", "", "", no_arguments)
+    | lint_workspace               -> ("lint", "", "", "", no_arguments)
+    | lint_rule path               -> ("lint", path, "", "", no_arguments)
+    | build_target (label, choice) -> (
+      let profile (name, kind) := choice;
+      ("build", label, name, backend_text kind, no_arguments)
+    )
+    | test_target path             -> ("test", path, "", "", no_arguments)
+    | run_program argv             -> ("exec", "", "", "", argv)
+
+let same_arguments :=
+  | (items : arguments, others : arguments) : bool -> match items with
+    | no_arguments          -> match others with
+      | no_arguments    -> true
+      | argument (_, _) -> false
+    | argument (text, rest) -> match others with
+      | no_arguments            -> false
+      | argument (other, after) -> match same_text (text, other, 0) with
+        | true  -> same_arguments (rest, after)
+        | false -> false
+
+let host_both :=
+  | (first : bool, second : bool) : bool -> match first with
+    | true  -> second
+    | false -> false
+
+let same_action :=
+  | (step : action, other : action) : bool -> (
+    let (kind, first, second, third, argv) := action_parts step;
+    let (kind_b, first_b, second_b, third_b, argv_b) := action_parts other;
+    let kinds := same_text (kind, kind_b, 0);
+    let firsts := host_both (kinds, same_text (first, first_b, 0));
+    let seconds := host_both (firsts, same_text (second, second_b, 0));
+    let thirds := host_both (seconds, same_text (third, third_b, 0));
+    host_both (thirds, same_arguments (argv, argv_b))
+  )
+
+// A build task names a profile value. The workspace must list the same
+// value under that name, or the row would select another backend (C8).
+let listed_profile_value :=
+  | (items : profiles, choice : profile) : u32 -> (
+    let profile (name, _) := choice;
+    match profile_named (items, name) with
+      | unlisted_profile     -> host_refuse 8
+      | listed_profile found -> match same_profile (found, choice) with
+        | true  -> 0
+        | false -> host_refuse 8
+  )
+
+let starts_with :=
+  | (text : bytes, prefix : bytes, i : u32) : bool -> match true with
+    | _ when i == (size prefix)                    -> true
+    | _ when i == (size text)                      -> false
+    | _ when (get (text, i)) == (get (prefix, i)) -> starts_with (text, prefix, i + 1)
+    | _ -> false
+
+// A program needs a nonempty name. Its arguments may be empty.
+let checked_program :=
+  | (argv : arguments) : u32 -> match argv with
+    | no_arguments          -> host_refuse 5
+    | argument (program, _) -> (
+      let _ := require_value (0 < (size program));
+      checked_arguments argv
+    )
+
+// Paths and labels are checked like target paths. A lint rule lies in the
+// root's development scope: .x/ and at least one more byte, as in a
+// manifest. The driver resolves the rest of the path.
+let checked_action :=
+  | (items : profiles, step : action) : u32 -> match step with
+    | group                        -> 0
+    | lint_workspace               -> 0
+    | lint_rule path               -> (
+      let _ := require_value (valid_path (path, 0));
+      let scoped := match (size path) < 4 with
+        | true  -> false
+        | false -> starts_with (path, ".x/", 0);
+      require_value scoped
+    )
+    | build_target (label, choice) -> (
+      let _ := require_value (valid_path (label, 0));
+      listed_profile_value (items, choice)
+    )
+    | test_target path             -> require_value (valid_path (path, 0))
+    | run_program argv             -> checked_program argv
+
+let task_lookup := (
+  | unlisted_task
+  | listed_task task
+)
+
+let task_named :=
+  | (items : tasks, name : bytes) : task_lookup -> match items with
+    | no_tasks                -> unlisted_task
+    | more_tasks (item, rest) -> (
+      let task (other, _, _) := item;
+      match same_text (other, name, 0) with
+        | true  -> listed_task item
+        | false -> task_named (rest, name)
+    )
+
+// Two tasks are the same value when their names, actions and the tasks
+// they wait for agree, in order.
+let same_task :=
+  | (item : task, other : task) : bool -> (
+    let task (name, step, after) := item;
+    let task (other_name, other_step, other_after) := other;
+    let named := same_text (name, other_name, 0);
+    let acting := host_both (named, same_action (step, other_step));
+    host_both (acting, same_tasks (after, other_after))
+  )
+
+let same_tasks :=
+  | (items : tasks, others : tasks) : bool -> match items with
+    | no_tasks                -> match others with
+      | no_tasks          -> true
+      | more_tasks (_, _) -> false
+    | more_tasks (item, rest) -> match others with
+      | no_tasks                 -> false
+      | more_tasks (other, next) -> match same_task (item, other) with
+        | true  -> same_tasks (rest, next)
+        | false -> false
+
+// An after row names a task only by name, so a task that must finish
+// first is the same value that the workspace lists under that name (C8).
+let listed_task_value :=
+  | (items : tasks, item : task) : u32 -> (
+    let task (name, _, _) := item;
+    match task_named (items, name) with
+      | unlisted_task     -> host_refuse 8
+      | listed_task found -> match same_task (found, item) with
+        | true  -> 0
+        | false -> host_refuse 8
+  )
+
+let listed_tasks :=
+  | (items : tasks, after : tasks) : u32 -> match after with
+    | no_tasks                -> 0
+    | more_tasks (item, rest) -> (
+      let _ := listed_task_value (items, item);
+      listed_tasks (items, rest)
+    )
+
+let checked_tasks :=
+  | (items : tasks, choices : profiles, remaining : tasks) : u32 ->
+    match remaining with
+      | no_tasks                -> 0
+      | more_tasks (item, rest) -> (
+        let task (name, step, after) := item;
+        let _ := require_value (valid_name (name, 0));
+        let _ := match task_named (rest, name) with
+          | unlisted_task -> 0
+          | listed_task _ -> host_refuse 6;
+        let _ := checked_action (choices, step);
+        let _ := listed_tasks (items, after);
+        checked_tasks (items, choices, rest)
+      )
+
+let member_rows :=
+  | (items : members) : u32 -> match items with
+    | no_members                -> 0
+    | more_members (item, rest) -> (
+      let member (name, path) := item;
+      let _ := row ("member", name, path);
+      member_rows rest
+    )
+
+let profile_rows :=
+  | (items : profiles) : u32 -> match items with
+    | no_profiles                -> 0
+    | more_profiles (item, rest) -> (
+      let profile (name, choice) := item;
+      let _ := row ("profile", name, backend_text choice);
+      profile_rows rest
+    )
+
+let optional_field :=
+  | (text : bytes) : u32 -> match size text with
+    | 0 -> 0
+    | _ -> (
+      let _ := write 9;
+      host_text (text, 0)
+    )
+
+let after_rows :=
+  | (name : bytes, after : tasks) : u32 -> match after with
+    | no_tasks                -> 0
+    | more_tasks (item, rest) -> (
+      let task (first, _, _) := item;
+      let _ := row ("after", name, first);
+      after_rows (name, rest)
+    )
+
+let task_rows :=
+  | (items : tasks) : u32 -> match items with
+    | no_tasks                -> 0
+    | more_tasks (item, rest) -> (
+      let task (name, step, after) := item;
+      let (kind, first, second, _, argv) := action_parts step;
+      let _ := fields ("task", name, kind);
+      let _ := optional_field first;
+      let _ := optional_field second;
+      let _ := argument_fields argv;
+      let _ := write 10;
+      let _ := after_rows (name, after);
+      task_rows rest
+    )
+
+// Check every member, profile and task before the first byte, so a
+// rejection leaves no rows. The names of the locals here stay out of the
+// module's way, because the module shares their namespace.
+let publish_workspace :=
+  | (_ : request, value : workspace) : u32 -> (
+    let workspace (member_list, profile_list, task_list) := value;
+    let _ := checked_members member_list;
+    let _ := checked_profiles profile_list;
+    let _ := checked_tasks (task_list, profile_list, task_list);
+    let _ := host_text ("workspace\n", 0);
+    let _ := member_rows member_list;
+    let _ := profile_rows profile_list;
+    let _ := write 10;
+    task_rows task_list
+  )

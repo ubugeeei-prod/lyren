@@ -9,12 +9,13 @@ The workspace driver evaluates member modules this way, as described in
 | File | Role |
 | --- | --- |
 | [root.lr](root.lr) | C0 mode: select the root by type and print its entry |
-| [host.lr](host.lr) | Comptime host: read the request, publish planner rows |
+| [host.lr](host.lr) | Comptime host: read the request, publish package rows |
+| [workspace.lr](workspace.lr) | Comptime host: publish a workspace's rows |
 
 ## Evaluate a module
 
-Join `lyren/std/build/build.lr`, `host.lr` and the module with one LF
-between files. Build the front end from the seven
+Join `lyren/std/build/build.lr`, `host.lr`, `workspace.lr` and the
+module with one LF between files. Build the front end from the seven
 [C0 core sources](../../bootstrap/c0/core/) followed by `root.lr`.
 The front end checks the whole unit with C0 and runs nothing in it.
 
@@ -98,14 +99,17 @@ publishes `start_arm64.lr` for the request `demo`, `x86_64`, `arm64` and
 ## Root selection
 
 The root is the one exported top-level function of type
-`request -> package`. Its name is immaterial. Export it with
-`let {public}`. A private function of the root type is an ordinary
-helper. A restricted scope such as `let {super}` keeps the name
-inside the package. Helpers of other types, such as
-`request -> target`, never compete. C0 has no top-level computed values
-yet, so a module exposes its build value as a function of the pinned
-request. The front end reads declared types from C0's symbol table after
-a full check, then reads the scope on each candidate binding.
+`request -> package` or `request -> workspace`. Its name is immaterial.
+Export it with `let {public}`. A package root and a workspace root in
+the same module compete like two package roots. The entry calls
+`publish` for a package and `publish_workspace` for a workspace. A
+private function of a root type is an ordinary helper. A restricted
+scope such as `let {super}` keeps the name inside the package. Helpers
+of other types, such as `request -> target`, never compete. C0 has no
+top-level computed values yet, so a module exposes its build value as a
+function of the pinned request. The front end reads declared types from
+C0's symbol table after a full check, then reads the scope on each
+candidate binding.
 
 ```lr
 let {public} project :=
@@ -159,11 +163,37 @@ is rejected for every request.
 `lr` evaluates a member's `.config.lr` this way unless the file begins
 with `let env.workspace.schema.`, which marks a manifest for the
 first-boot reader. The choice reads only those bytes, so a module that
-fails its check is never read as a manifest. Workspace discovery passes
-an ordinary module like a package manifest, because only the reader's
-dialect declares a workspace yet. The package installs the front end as
-`configure` and the prelude, `lyren/std/build/build.lr` followed by
-`host.lr`, as `configure.lr`.
+fails its check is never read as a manifest. Workspace discovery
+evaluates each ordinary module on its way up for the request `package`,
+`HOST`, `HOST`. A module whose rows begin with a workspace row is the
+root, and any other passes like a package manifest. The package installs
+the front end as `configure` and the prelude, `lyren/std/build/build.lr`
+followed by `host.lr` and `workspace.lr`, as `configure.lr`.
+
+A workspace root publishes these rows. The planner reads the rows before
+the empty line like the reader's, and the task reader reads the rest in
+place of a manifest. A task row continues with exactly what `lr run
+--dry-run` prints for the task.
+
+```text
+workspace
+member	app	app
+profile	dev	native
+
+task	lint	lint
+task	build	build	//app:main	dev
+task	check	group
+after	check	lint
+after	check	build
+```
+
+Before writing anything, the host checks every name, path and argument
+(C5) and refuses a name listed twice (C6). A task that another task
+waits for, and the profile of a build, must be listed under its name with
+the same value, or publication stops with C8. Task values cannot form a
+cycle, because a task holds the tasks it waits for. The rows are cached
+in `.work/.config/root.key` and published only when the command
+succeeds, like a manifest's.
 
 Operation 48 of the [tool helper](../../build/native/tools/) joins the
 prelude and the module, runs the front end and C0, and returns the
@@ -192,9 +222,13 @@ them back without evaluating. Any edit evaluates and plans again.
   written for the one function it applies.
 - The front end reserves `main` and the entry's local name. Module names
   share C0's global namespace with the library and the host.
-- Manifest exports and workspace roots are not published yet. A
-  workspace root and a package outside a workspace cannot be ordinary
-  modules yet.
+- Manifest exports are not published yet. A workspace root pins no
+  tools, and its profiles take no linker or Wasm features, so
+  `wasip2` and `wasip3` are not backends of a workspace yet.
+- Discovery evaluates every ordinary module between the working
+  directory and the root, and only the root's rows are cached. A command
+  issued inside a member directory with an ordinary module evaluates that
+  module on every run.
 - Until requests carry a product target, the driver names the
   evaluating host as the target.
 - The prelude and the module share C0's limit of 81,919 bytes.
