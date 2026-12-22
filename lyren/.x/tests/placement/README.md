@@ -1,0 +1,34 @@
+# Placement scenario programs
+
+[tree.lr](tree.lr) holds the declarations of
+[construction in place](../../spec/25-placement.md). The
+[placement replay](../../../../tests/compiler/placement/README.md) adds
+the providers `r` and `s`, takes a row's `expr` from
+[placement.jsonl](../placement.jsonl) as `main`, generates S0 with the
+[next-dialect code generator](../../../generate/), compiles it with C0
+and runs it natively. The printed events must spell the row's expect.
+
+| Row | Expression | Observed |
+| --- | --- | --- |
+| direct | `alloc.in r (leaf 42)` | `r+42`, heap 0, success |
+| call | `alloc.in r (sample ())` | `r+1 r+2 r+N`, heap 0, success |
+| nested | `s` for leaf 1 inside `r` | `s+1 r+2 r+N`, heap 0, success |
+| existing | `alloc.in r x` for x built in `s` | `s+42`, heap 0, success |
+| children | a node in `r` over two leaves in `s` | `s+1 s+2 r+N`, heap 0, success |
+| first | `r` has no slot | `r!1`, heap 0, fail oom |
+| second | `r` has one slot | `r+1 r!2 r-1`, heap 0, fail oom |
+| parent | `r` has two slots | `r+1 r+2 r!N r-2 r-1`, heap 0, fail oom |
+| provider | `alloc.in r (u32 3)` without slots | no events, heap 0, success |
+
+These rows are pending until the generator or a checker has the feature
+in the second column.
+
+| Rows | Missing |
+| --- | --- |
+| block, restore | The `let _ := with alloc r;` block form and a failure handler |
+| strict, provider_once | Functions with inputs and a provider computed by a call |
+| no_heap, no_alloc | Build restrictions on reachable work |
+| escape, rehome, lifetime | Region inference for handles and providers |
+| direct_array | Arrays and direct initialization of a 1 MiB buffer |
+| reserve, cancel | `box.init`, reservation and cancellation |
+| pin, loan | Pinned payloads and loans of an unfinished destination |
