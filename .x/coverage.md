@@ -75,7 +75,7 @@ The standalone single-file CLI has no report imports.
 [native entry point](pack.lr). The resource, smoke and timing steps run this
 driver with tracing disabled. The size guard covers the driver executable.
 `probes pack` also lists, beside `workspace-tools`, the bytes C0 reads
-from each packaged filter and process once trimmed. The report fails any
+from each packaged filter and the `lr` and `lsp` processes once trimmed. The report fails any
 unit above 79,871 bytes, 2 KiB below C0's limit, so a unit is split
 before an ordinary change stops the build with E1.
 The report also shows the full staging directory size, with a breakdown in
