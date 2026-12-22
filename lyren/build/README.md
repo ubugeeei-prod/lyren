@@ -488,7 +488,7 @@ session, use the staged driver and a fresh private directory.
 
 ~~~bash
 cat "$n"/{process,host_process,report_process}.lr lyren/build/native/records.lr \
-  .x/native_host.lr lyren/build/tests/{linker,check}.lr .x/wasi_tests.lr |
+  .x/native_host.lr .x/test_shell.lr lyren/build/tests/linker.lr .x/wasi_tests.lr |
   "$work/bind" | "$work/link" > "$work/wasi"
 chmod 700 "$work/wasi"
 "$work/wasi" "$work/lr" "$(mktemp -d)" --linker-only

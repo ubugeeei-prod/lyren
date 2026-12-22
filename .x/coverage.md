@@ -83,8 +83,8 @@ fails a unit above 79,871 bytes, 2 KiB below C0's limit, and a packaged
 tool above 64,511 instructions, 1,024 below. Harness units are reported
 against the 65,536-instruction limit itself until they are split.
 The report also shows the full staging directory size, with a breakdown in
-`native-tools-kib.txt`. The checks workflow runs the manifest, linker, native
-test and WASI suites with this same package.
+`native-tools-kib.txt`. The checks workflow runs the offline CLI checks and
+the manifest, linker, native test and WASI suites with this same package.
 
 The bootstrap job runs the [native archive tests](../tests/compiler/archive/).
 They check malformed images and truncated records, then pack and restore
