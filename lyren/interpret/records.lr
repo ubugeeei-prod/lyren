@@ -1,0 +1,134 @@
+// Records run as the checker reads them. A record value holds its first
+// field and its field count. A field holds its value, the next field and
+// the field's element in the declaration, which names it.
+let value_record := 14
+
+let value_field := 15
+
+// A record declaration is a parenthesized product whose first element is
+// a field: an ascription, or an assignment.
+let record_declaration :=
+  | (b : bytes) (value : u32) : bool -> (
+    let inner := tuple_in b value;
+    let first := match inner with
+      | 0 -> 0
+      | _ -> first_child b inner;
+    match true with
+      | _ when first == 0 -> false
+      | _ when (node_kind b first) == tree_ascription -> true
+      | _ -> (node_kind b first) == tree_assignment
+  )
+
+// The product inside parentheses, or zero.
+let tuple_in :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let inner := match (node_kind b node) == tree_group with
+      | true  -> first_child b node
+      | false -> 0;
+    match inner with
+      | 0 -> 0
+      | _ -> match (node_kind b inner) == tree_tuple with
+        | true  -> inner
+        | false -> 0
+  )
+
+// The name a field element declares.
+let field_label :=
+  | (b : bytes) (element : u32) : u32 -> (
+    let place := match (node_kind b element) == tree_assignment with
+      | true  -> first_child b element
+      | false -> element;
+    match (node_kind b place) == tree_ascription with
+      | true  -> first_child b place
+      | false -> place
+  )
+
+let field_initializer :=
+  | (b : bytes) (element : u32) : u32 -> (
+    let assigned := (node_kind b element) == tree_assignment;
+    match assigned with
+      | true  -> next_sibling b (first_child b element)
+      | false -> 0
+  )
+
+// The explicit element of the call that gives label, or zero.
+let given_field :=
+  | (b : bytes) (element label : u32) : u32 -> match element with
+    | 0 -> 0
+    | _ -> match same_name b (first_child b element) label with
+      | true  -> element
+      | false -> given_field b (next_sibling b element) label
+
+// Evaluate the explicit values once, in source order, in the caller's
+// scope, and bind each as a view under its label.
+let given_values :=
+  | (b v : bytes) (element : u32) : u32 -> match element with
+    | 0 -> 0
+    | _ -> (
+      let label := first_child b element;
+      let value := evaluate b v (next_sibling b label) take_consume;
+      let _ := bind_value v label value held_view (node_start b element);
+      given_values b v (next_sibling b element)
+    )
+
+// Then each field in declaration order: a given one is bound already,
+// and an omitted one runs its initializer, which sees the fields bound
+// before it.
+let omitted_values :=
+  | (b v : bytes) (element given : u32) : u32 -> match element with
+    | 0 -> 0
+    | _ -> (
+      let label := field_label b element;
+      let _ := match given_field b given label with
+        | 0 -> (
+          let initializer := field_initializer b element;
+          let value := evaluate b v initializer take_consume;
+          bind_value v label value held_view (node_start b initializer)
+        )
+        | _ -> 0;
+      omitted_values b v (next_sibling b element) given
+    )
+
+// The fields as a chain in declaration order, each read from its binding.
+let field_chain :=
+  | (b v : bytes) (element : u32) : u32 -> match element with
+    | 0 -> 0
+    | _ -> (
+      let rest := field_chain b v (next_sibling b element);
+      let label := field_label b element;
+      let found := lookup_binding b v label (run_binding_count v);
+      let value := match found with
+        | 0 -> lacking v lacking_expression (node_start b element)
+        | _ -> run_binding_value v (found - 1);
+      new_value v value_field value rest element (node_start b element)
+    )
+
+let count_chain :=
+  | (v : bytes) (field n : u32) : u32 -> match field with
+    | 0 -> n
+    | _ -> count_chain v (value_second v field) (n + 1)
+
+// Construct a record from the call's labeled argument, or from (). The
+// initializers run in a frame of the record's declaration that sees only
+// its fields, so their drops count for that declaration. The record takes
+// every field value, and the views go without a drop.
+let construct_record :=
+  | (b v : bytes) (index argument at : u32) : u32 -> (
+    let fields := first_child b (tuple_in b (run_declaration_value v index));
+    let inner := tuple_in b argument;
+    let given := match inner with
+      | 0 -> 0
+      | _ -> first_child b inner;
+    let base := run_binding_count v;
+    let _ := given_values b v given;
+    let floor := load_word v 20;
+    let running := load_word v 40;
+    let _ := store_word v 20 base;
+    let _ := store_word v 40 (index + 1);
+    let _ := omitted_values b v fields given;
+    let chain := field_chain b v fields;
+    let _ := release v base at;
+    let _ := store_word v 20 floor;
+    let _ := store_word v 40 running;
+    new_value v value_record chain (count_chain v chain 0) 0 at
+  )

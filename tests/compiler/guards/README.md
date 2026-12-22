@@ -131,7 +131,7 @@ cat parser.lr lyren/elaborate/parse.lr | trim > parse.lr
 cat loader.lr lyren/elaborate/{arena,types,scope,effects,expressions}.lr \
   lyren/elaborate/{guards,declarations,report,records,main}.lr | trim > checker.lr
 cat loader.lr lyren/interpret/{arena,values,evaluate}.lr \
-  lyren/interpret/{guards,run,observe,main}.lr | trim > evaluator.lr
+  lyren/interpret/{guards,records,run,observe,main}.lr | trim > evaluator.lr
 cat parser.lr lyren/elaborate/{words,print}.lr \
   tests/compiler/guards/{rows,check}.lr | trim > compare.lr
 # c0, lower and ld each unit, then:

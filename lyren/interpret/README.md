@@ -20,16 +20,19 @@ these files in this order with one LF between files.
 3. [evaluate.lr](evaluate.lr) evaluates names, calls, groups and
    sequences in frames of bindings.
 4. [guards.lr](guards.lr) runs matches and their guards.
-5. [run.lr](run.lr) calls `main` and checks that nothing leaked.
-6. [observe.lr](observe.lr) reports a run in one line.
+5. [records.lr](records.lr) constructs records field by field.
+6. [run.lr](run.lr) calls `main` and checks that nothing leaked.
+7. [observe.lr](observe.lr) reports a run in one line.
 
 Append [main.lr](main.lr) for the filter. Request `R` runs the unit in
-the image that follows it. When the unit calls `default`, the
+the image that follows it, and request `L` runs it the same way and also
+lists the text of each log entry, in order, after `logs`. When the unit
+calls `default`, the
 resolutions that the checker's request `E` wrote for the same image
 follow the image. Each must name an application in the image and a
 nominal declaration of the unit, the table must end the input and hold at
 most 256 records, or nothing runs and the filter prints
-`unsupported tree`. Trimmed, the filter takes 45,384 bytes.
+`unsupported tree`. Trimmed, the filter takes 50,331 bytes.
 
 ```text
 $ printf I | cat - lyren/.x/tests/guards/fallback.lr | parse > fallback.image
@@ -96,6 +99,15 @@ and with no dictionary in between, so `default ()` at `retry_count`
 reports `value retry_count 3` like `retry_count ()`. Without its
 resolution the name `default` has no value and the run is unsupported.
 
+A record runs its construction in two passes. The explicit fields are
+evaluated once, in source order, in the caller's scope. Then each field
+in declaration order either keeps its explicit value or runs its
+initializer, in a frame of the record's declaration that sees only the
+fields bound before it, so an overridden initializer never runs. The
+record holds the field values and drops them, in order, after its own
+resource. `main` reports a record by label, as in
+`value size (width 512, height 512)`.
+
 ## Outcomes
 
 A run that does not complete prints its outcome, its detail and the
@@ -130,8 +142,9 @@ freed during a run, and a top-level value is evaluated again at each use.
 ## Not yet
 
 Partial application, clause values and futures that use a local of
-their surroundings, suspension itself, loans as values, products, sums
-beyond `option`, local `let`, effects other than `log`, failure and its
+their surroundings, suspension itself, loans as values, products other
+than records, field projection, sums beyond `option`, local `let`,
+effects other than `log`, failure and its
 handlers, destructors with effects, constructor clauses and top-level
 values that hold resources are missing. A run stops at a raised failure
 with an unsupported outcome.
