@@ -295,7 +295,10 @@ cmp .work/dev/bootstrap/compiler.b0 "$core/compiler.b0"
 The [builder](../../.x/darwin_pack.lr) binds the compiler and lowerer as
 buffered native processes. It reproduces the checked-in compiler image,
 then builds the [shared filters](../../.x/workspace.lr), editor, toolchain
-and workspace driver. The private `lr` symlink appears last. Keep it with
+and workspace driver. Each filter is also a buffered LRP1 process, as on
+Linux, after the [input filter](native/bind_input.lr) keeps it within
+C0's source limit. Plain lowering would read and write one byte per
+system call. The private `lr` symlink appears last. Keep it with
 `workspace-tools/`. Rebuild into a new directory when the tools change.
 The adjacent `.id` files supply cache keys for trusted executables.
 
