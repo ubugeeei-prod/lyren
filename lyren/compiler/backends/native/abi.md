@@ -237,6 +237,29 @@ and compare its listing with `spans.txt`. Build the object program from
 `abi.jsonl`, one NUL byte and `lyren/bootstrap/b0/mlir/linux0.static`.
 Compare its listing with `objects.txt`.
 
+The linked executables run only on Linux x86-64, but their bytes can be
+checked anywhere. Build three more programs the same way: the test binder
+from the seven C0 core sources followed by `$t/export_entry.lr`, the peers
+from `$t/peers.lr` alone, and the test linker from `abi.lr`,
+`abi_calls.lr`, `abi_x64.lr`, `abi_x64_import.lr` and `$t/adapter.lr`, and
+a Linux lowerer from `linux_x64.lr` and `lower_entry.lr`. Then, for a
+subject program, a mode, a subject byte and a parameter byte as in
+`$t/replay.lr`:
+
+```
+"$work/binder" < $t/grow.lr > "$work/grow.bound"
+tail -c +17 "$work/grow.bound" | "$work/lower-linux" > "$work/grow.elf"
+printf 'eg\326' > "$work/lead"
+"$work/peers" < "$work/lead" > "$work/peers.out"
+head -c 16 "$work/grow.bound" | cat "$work/lead" - "$work/peers.out" \
+  "$work/grow.elf" | "$work/linker" > "$work/grow-exported"
+od -A d -t x1 -j "$(( $(wc -c < "$work/grow.elf") + 129 ))" "$work/grow-exported"
+```
+
+The last command prints the export adapter after the 129-byte caller. A
+change that must not alter an adapter can compare the linked files with
+`cmp` before and after.
+
 ## Limits
 
 Records are flat. Nested records, arrays, unions, bitfields and packing
