@@ -54,7 +54,7 @@ returns stdin, or the driver filename for execution. Direction 1 returns
 the expected decimal exit status, LF and all expected stdout bytes.
 
 Observations 0–8 are checker, scalar stage, auto check, forced check, types,
-hover, diagnostics, function stage and execution or silent rejection.
+hover row, diagnostics, function stage and execution or silent rejection.
 Observations 2–4 invoke the CLI filter. The next two invoke the editor
 renderer. Both run without transport or a packaged driver. They cover
 explicit arguments, inferred results and ordinary proof terms. Ownership,

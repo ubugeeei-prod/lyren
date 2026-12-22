@@ -92,44 +92,59 @@ let formatting :=
     fd
   )
 
+// The renderer checks a dependent snapshot and writes the row of lr types
+// under the cursor. A rejected snapshot or a cursor between occurrences
+// leaves no row.
+let checked_row :=
+  | (data snapshot : u32) (label render : bytes) -> (
+    let fd := io_result (host_memfd label);
+    let _ := send_byte (fd, 13);
+    let _ := transfer (data_fd 0, data + 4, fd, 0, 4);
+    let _ := packet (fd, snapshot);
+    let (ok, row) := invoke (render, label, fd);
+    match ok with
+      | true  -> row
+      | false -> 0
+  )
+
 let ordinary_hover :=
-  | (op snapshot : u32) (label types : bytes) -> match op with
-    | 13 -> (13, 0)
+  | (op data snapshot : u32) (label types render : bytes) -> match op with
+    | 13 -> checked_row data snapshot label render
     | _ -> (
       let (checked, rows) := analyze_source (types, label, snapshot);
       match checked with
-        | true  -> (12, rows)
-        | false -> (12, 0)
+        | true  -> rows
+        | false -> 0
     )
 
 // A signature row names an original token. Use the ordinary fact renderer
 // even when the declaration surrounding that token is dependent.
 let hover_source :=
-  | (op snapshot : u32) (label : bytes) (tools : analyzers) -> (
+  | (op data snapshot : u32) (label render : bytes) (tools : analyzers) -> (
     let analyzers (_, _, _, _, types, _, _, signatures) := tools;
     match size signatures with
-      | 0 -> ordinary_hover op snapshot label types
+      | 0 -> ordinary_hover op data snapshot label types render
       | _ -> (
         let (ok, rows) := analyze_source (signatures, label, snapshot);
         match ok with
-          | false -> (12, 0)
+          | false -> 0
           | true -> match length rows with
-            | 0 -> ordinary_hover op snapshot label types
-            | _ -> (12, rows)
+            | 0 -> ordinary_hover op data snapshot label types render
+            | _ -> rows
       )
   )
 
+// The router renders every hover from rows, as operation 12.
 let hover :=
-  | (op : u32, data : u32, snapshot : u32, label : bytes, tools : analyzers) -> (
-    let (mode, rows) := hover_source op snapshot label tools;
+  | (op data snapshot : u32) (host : service) -> (
+    let service (_, render, label, tools) := host;
+    let rows := hover_source op data snapshot label render tools;
     let fd := io_result (host_memfd label);
-    let _ := send_byte (fd, mode);
+    let _ := send_byte (fd, 12);
     let _ := transfer (data_fd 0, data + 4, fd, 0, 4);
     let id := consume (data, 4);
     let _ := packet (fd, id);
     let _ := packet (fd, snapshot);
-    let _ := match mode with
-      | 13 -> 0
-      | _  -> packet (fd, rows);
-    (mode, fd)
+    let _ := packet (fd, rows);
+    (12, fd)
   )
