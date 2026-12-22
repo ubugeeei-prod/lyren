@@ -183,11 +183,23 @@ UTF-8 takes precedence over the router's size error. A failed phase-one
 edit discards the whole batch.
 
 The [record store](../../build/native/records.lr) holds packets in an anonymous
-file. The dense index retains two offsets per open document. Lookup compares
-URI bytes linearly. Closing swaps in the last entry. At a request boundary
-the host copies only live records when discarded data reaches the live size
-plus 1 MiB. The index holds 32,768 documents and the host stops above
-512 MiB of live records. Compaction temporarily needs both files.
+file. The dense index retains three offsets per open document: its URI, its
+snapshot and, for a next-dialect snapshot that parsed, the tree image that
+`lsp_parse` wrote for its diagnostics. Outline, selection, quick fix and
+hover requests send that image to `lsp_syntax` instead of parsing the same
+snapshot again, and only a snapshot without one, as after a parse limit,
+parses per request. A new snapshot drops the image of the old one. Lookup
+compares URI bytes linearly. Closing swaps in the last entry. At a request
+boundary the host copies only live records, images included, when
+discarded data reaches the live size plus 1 MiB. The index holds 32,768
+documents and the host stops above 512 MiB of live URIs and snapshots.
+Images are a cache with a budget of 256 MiB of their own, so an image past
+it is not kept and its queries parse again. Compaction temporarily needs
+both files.
+
+On a source of 500 one-line declarations (18.5 KB, a 158 KB image), 50
+hovers and 50 quick fix requests took 5.9 s on Darwin arm64 when each
+parsed and 2.1 s when each read the kept image, about 57 and 18 ms apiece.
 
 Child input and output use separate anonymous files. The host checks the
 wait status before publishing a reply. It discards output over 16 MiB after

@@ -1,19 +1,30 @@
-// Only URI and snapshot handles survive a request. Scratch offsets 4 and 8
-// hold the end of the dense index and the total size of its live records.
-// The index follows the shared transfer window.
-let index_start := 32784
+// Only URI, snapshot and tree handles survive a request. Scratch offsets 4
+// and 8 hold the end of the dense index and the total size of its live
+// records. The word after the shared transfer window holds the size of the
+// tree images among them, and the index follows it.
+let trees_word := 32784
+
+let index_start := 32788
+
+let entry_size := 12
+
+// Tree images are a cache, so they share a budget of their own and never
+// count toward the limit of the document store.
+let tree_budget := 268435456
 
 let initialize_documents :=
   | (_ : u32) -> (
-    let _ := initialize_driver (32768 * 8);
-    store_word (scratch 0, 4, index_start)
+    let _ := initialize_driver (4 + (32768 * entry_size));
+    let b := scratch 0;
+    let _ := store_word (b, trees_word, 0);
+    store_word (b, 4, index_start)
   )
 
 let document_slot :=
   | (uri : u32, i : u32, end : u32) : u32 -> match true with
     | _ when i == end -> end
     | _ when same (uri, load_word (scratch 0, i)) -> i
-    | _ -> document_slot (uri, i + 8, end)
+    | _ -> document_slot (uri, i + entry_size, end)
 
 let lookup :=
   | (uri : u32) -> (
@@ -25,28 +36,61 @@ let lookup :=
       | false -> (slot, load_word (b, slot + 4))
   )
 
+// The tree image that lsp_parse wrote for the snapshot in slot, or 0.
+let tree_of :=
+  | (slot : u32) : u32 -> (
+    let b := scratch 0;
+    match slot < (load_word (b, 4)) with
+      | true  -> load_word (b, slot + 8)
+      | false -> 0
+  )
+
 let record_size :=
   | 0 -> 0
   | h -> 4 + (length h)
 
+// A new snapshot drops the tree of the one it replaces.
 let remember :=
   | (slot : u32, uri : u32, previous : u32, snapshot : u32) -> (
     let b := scratch 0;
-    let live := load_word (b, 8);
+    let tree := match previous with
+      | 0 -> 0
+      | _ -> load_word (b, slot + 8);
+    let live := (load_word (b, 8)) - (record_size tree);
+    let trees := (load_word (b, trees_word)) - (record_size tree);
     let size_after := (live + (record_size snapshot)) - (record_size previous);
     let total := match previous with
       | 0 -> size_after + (record_size uri)
       | _ -> size_after;
     match true with
       | _ when slot == (size b) -> io_fail "Too many open documents.\n"
-      | _ when 536870912 < total -> io_fail "Document store full.\n"
+      | _ when 536870912 < (total - trees) -> io_fail "Document store full.\n"
       | _ -> (
         let _ := match previous with
-          | 0 -> store_word (b, 4, slot + 8)
+          | 0 -> store_word (b, 4, slot + entry_size)
           | _ -> 0;
         let _ := store_word (b, 8, total);
+        let _ := store_word (b, trees_word, trees);
         let _ := store_word (b, slot, uri);
+        let _ := store_word (b, slot + 8, 0);
         store_word (b, slot + 4, snapshot)
+      )
+  )
+
+// Keep the tree image of the snapshot just stored in slot, so that later
+// queries of that version read it instead of parsing it again. A tree past
+// the budget is simply not kept.
+let keep_tree :=
+  | (slot : u32, tree : u32) -> (
+    let b := scratch 0;
+    let trees := (load_word (b, trees_word)) + (record_size tree);
+    match true with
+      | _ when tree == 0           -> 0
+      | _ when tree_budget < trees -> 0
+      | _ -> (
+        let _ := store_word (b, trees_word, trees);
+        let _ := store_word (b, 8, (load_word (b, 8)) + (record_size tree));
+        store_word (b, slot + 8, tree)
       )
   )
 
@@ -55,21 +99,26 @@ let forget :=
     | 0 -> 0
     | _ -> (
       let b := scratch 0;
-      let last := (load_word (b, 4)) - 8;
+      let last := (load_word (b, 4)) - entry_size;
       let uri := load_word (b, slot);
-      let removed := (record_size uri) + (record_size previous);
+      let tree := record_size (load_word (b, slot + 8));
+      let removed := ((record_size uri) + (record_size previous)) + tree;
       let _ := store_word (b, 8, (load_word (b, 8)) - removed);
+      let _ := store_word (b, trees_word, (load_word (b, trees_word)) - tree);
       let _ := store_word (b, slot, load_word (b, last));
       let _ := store_word (b, slot + 4, load_word (b, last + 4));
+      let _ := store_word (b, slot + 8, load_word (b, last + 8));
       store_word (b, 4, last)
     )
 
 // Copy length-prefixed records in index order. Until the last transfer
 // length still reads the original file, and the destination is sequential.
+// An entry without a tree keeps 0.
 let copy_live :=
-  | (dst : u32, i : u32, end : u32, at : u32) : u32 -> match i == end with
-    | true -> at
-    | false -> (
+  | (dst : u32, i : u32, end : u32, at : u32) : u32 -> match true with
+    | _ when i == end                         -> at
+    | _ when (load_word (scratch 0, i)) == 0 -> copy_live (dst, i + 4, end, at)
+    | _ -> (
       let b := scratch 0;
       let h := load_word (b, i);
       let next := transfer (data_fd 0, h, dst, at, record_size h);
