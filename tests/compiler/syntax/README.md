@@ -301,9 +301,19 @@ binary128, past the precision. Each of those must leave the output
 empty, and binary128 `0.1` after them must still read
 `3ffb999999999999999999999999999a`. A copy of numerals.lr that rounded
 ties away from zero failed `bits_tie` with `3f800001`, and one that
-wrote two hex digits before refusing `1e-380` failed `precision`. The
+wrote two hex digits before refusing `1e-380` failed `precision`.
+
+Two oracles of the program's own then compute binary32 bits with u32
+arithmetic, apart from numerals.lr. 2^-k for k from 1 to 151, spelled
+`0.` and 5^k padded to k digits, is exact down to the smallest subnormal
+2^-149, ties to the even zero at 2^-150 and rounds to zero at 2^-151.
+1,000 integers from the ZX81 generator are any u32, one in [2^24, 2^25),
+where every odd one is a tie, or one below 2^24, which is exact; the
+oracle rounds each to 24 significant bits, ties to even. All 1,174
+conversions run in one set of `numeral_work` integers. A copy whose byte
+spans lost their two spare bytes failed `bits_half` with `1fff`. The
 runner checks
-`bits: 11 literal vectors and 12 cases, binary16 to binary128`.
+`bits: 11 literal vectors and 12 cases, binary16 to binary128, 151 powers of one half, 1000 integers`.
 
 [lexical.lr](lexical.lr) lays out those lexical forms in a process of its
 own. `let s := "${"a"}" // kept` must lay out to itself: a lexer that
