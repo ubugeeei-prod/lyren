@@ -1,10 +1,13 @@
 // Suite 49 checks the inference scenarios of lyren/.x/tests/inference.jsonl
-// as a user would. The parse filter writes each program's tree image, the
-// group filter of lyren/elaborate checks the unit's recursive groups on it
-// and only a unit whose groups it accepts goes on to the next-dialect
-// checker, as in the corpus. A separate comparator checks each line
-// against the reading of the row's expect field, or the adjacent case's
-// expectation, and its listing must match rows.txt.
+// as a user would, with two pipelines reported apart. For most programs
+// the parse filter writes the tree image, the group filter of
+// lyren/elaborate checks the unit's recursive groups on it and only a unit
+// whose groups it accepts goes on to the next-dialect checker, as in the
+// corpus. Candidates of several inputs are outside that checker, so their
+// programs go to the CLI filter of the dependent checker instead, as suite
+// 46 builds it. A separate comparator checks each line against the reading
+// of the row's expect field, or the adjacent case's expectation, and its
+// listing must match rows.txt.
 //
 // Each name below is a fixture file and the id of its row. A row without
 // a fixture is listed as pending.
@@ -13,6 +16,13 @@ let inference_rows :=
     let selections := "inference_head inference_alias ";
     append_bytes (selections, "inference_annotated inference_result")
   )
+
+// The rows and cases that the dependent checker judges.
+let dependent_rows :=
+  | (_ : u32) : bytes -> "inference_partial inference_arrow"
+
+let dependent_cases :=
+  | (_ : u32) : bytes -> "full_application arrow_mismatch"
 
 let inference_cases :=
   | (_ : u32) : bytes -> (
@@ -135,6 +145,19 @@ let comparator_sources :=
     full
   )
 
+// The CLI filter of the dependent checker, as suite 46 builds it: the
+// grammar scan, the trimmed checker core, the specializer and the entry.
+let dependent_sources :=
+  | (dir buffer : bytes) : bytes -> (
+    let core := dependent_core dir buffer;
+    let entry := append_bytes (dir, "inference-entry.lr");
+    let pass := dependent_file "specialize.lr";
+    let _ := join (buffer, entry, pass, "", dependent_file "executable.lr");
+    let unit := append_bytes (dir, "inference-dependent.lr");
+    let _ := join (buffer, unit, dependent_file "dialect.lr", core, entry);
+    unit
+  )
+
 // Drop indentation and whole-line comments, as the workspace builder
 // does, so no unit reaches C0's 81,919 input bytes, then compile the
 // tool. The compiled image is the same.
@@ -146,9 +169,10 @@ let trimmed_tool :=
     0
   )
 
-// Build every tool in a child so its buffers stay out of this arena.
+// Build every tool in a child so its buffers stay out of this arena. The
+// dependent unit already holds a trimmed core.
 let build_tools :=
-  | (dir parse groups checker comparator : bytes) : u32 -> (
+  | (dir parse groups checker comparator dependent : bytes) : u32 -> (
     let pid := checked (host_fork 0, "tools fork");
     match pid with
       | 0 -> (
@@ -157,6 +181,7 @@ let build_tools :=
         let _ := trimmed_tool dir trim groups "inference-groups";
         let _ := trimmed_tool dir trim checker "inference-check";
         let _ := trimmed_tool dir trim comparator "inference-compare";
+        let _ := compile (dir, dependent, "inference-dependent");
         process_exit 0
       )
       | _ -> expect_exit (pid, 0, "inference tools")
@@ -223,16 +248,54 @@ let run_fixture :=
     write_part (listing, "\n", 0, 1)
   )
 
+// The dependent checker prints D and exits 0 when it accepts. Otherwise it
+// prints one diagnostic, E<code>@<offset> and a message, and exits 1. E39
+// reports a source, arena or depth limit, which is no rejection. A trap,
+// any other exit or output on stderr gives no verdict.
+let dependent_fixture :=
+  | (dir buffer : bytes) (listing : u32) (id path : bytes) : u32 -> (
+    let exe := append_bytes (dir, "inference-dependent");
+    let said := append_bytes (dir, "inference-said");
+    let error := append_bytes (dir, "stderr");
+    let input := request_input dir buffer "D" path;
+    let pid := spawn (arg (exe, no_args), input, said, error, false);
+    let code := match wait_process pid with
+      | exited n   -> n
+      | failed n   -> 2
+      | signaled n -> 2;
+    let line := alloc 1024;
+    let n := checked (read_file (said, line), said);
+    let _ := require (code < 2, "the dependent checker gave no verdict");
+    let _ := require (0 < n, "empty dependent verdict");
+    let _ := expect (exe, error, alloc 0);
+    let text := match get (line, n - 1) with
+      | 10 -> n - 1
+      | _  -> n;
+    let verdict := match true with
+      | _ when code == 0 -> "accepted"
+      | _ when equal_prefix (line, "E39", 3) -> "limit "
+      | _ -> "rejected ";
+    let _ := write_part (listing, id, 0, size id);
+    let _ := write_part (listing, " ", 0, 1);
+    let _ := write_part (listing, verdict, 0, size verdict);
+    let _ := match code with
+      | 0 -> require (equal_prefix (line, "D", 1), "accepted without D")
+      | _ -> write_part (listing, line, 0, text);
+    write_part (listing, "\n", 0, 1)
+  )
+
 let run_fixtures :=
-  | (dir buffer base names : bytes) (listing i : u32) : u32 ->
+  | (dir buffer base names : bytes) (dependent : bool) (listing i : u32) : u32 ->
     match i < (size names) with
       | false -> 0
       | true  -> (
         let stop := name_stop names i;
         let id := copy_name names (alloc (stop - i)) i 0;
         let path := append_bytes (base, append_bytes (id, ".lr"));
-        let _ := run_fixture dir buffer listing id path;
-        run_fixtures dir buffer base names listing (stop + 1)
+        let _ := match dependent with
+          | true  -> dependent_fixture dir buffer listing id path
+          | false -> run_fixture dir buffer listing id path;
+        run_fixtures dir buffer base names dependent listing (stop + 1)
       )
 
 let append_fixtures :=
@@ -256,13 +319,17 @@ let comparator_input :=
     let fd := checked (open_file (path, 577, 384), path);
     let rows := "lyren/.x/tests/inference/";
     let cases := "tests/compiler/inference/cases/";
-    let _ := run_fixtures dir buffer rows (inference_rows 0) fd 0;
-    let _ := run_fixtures dir buffer cases (inference_cases 0) fd 0;
+    let _ := run_fixtures dir buffer rows (inference_rows 0) false fd 0;
+    let _ := run_fixtures dir buffer rows (dependent_rows 0) true fd 0;
+    let _ := run_fixtures dir buffer cases (inference_cases 0) false fd 0;
+    let _ := run_fixtures dir buffer cases (dependent_cases 0) true fd 0;
     let _ := source_part (fd, buffer, "lyren/.x/tests/inference.jsonl");
     let _ := source_part (fd, buffer, "tests/compiler/inference/readings.jsonl");
     let _ := source_part (fd, buffer, "tests/compiler/inference/cases.jsonl");
     let _ := append_fixtures fd buffer rows (inference_rows 0) 0;
+    let _ := append_fixtures fd buffer rows (dependent_rows 0) 0;
     let _ := append_fixtures fd buffer cases (inference_cases 0) 0;
+    let _ := append_fixtures fd buffer cases (dependent_cases 0) 0;
     let _ := checked (host_close fd, path);
     path
   )
@@ -300,11 +367,12 @@ let main :=
     let groups := group_sources dir buffer loader;
     let checker := checker_sources dir buffer loader;
     let comparator := comparator_sources dir buffer parser shared;
-    let _ := build_tools dir parse groups checker comparator;
+    let dependent := dependent_sources dir buffer;
+    let _ := build_tools dir parse groups checker comparator dependent;
     let input := comparator_input dir buffer;
     let rows := append_bytes (dir, "inference-rows.out");
     let compare := append_bytes (dir, "inference-compare");
     let _ := compare_or_report dir compare input rows;
     let _ := identical ("tests/compiler/inference/rows.txt", rows);
-    show "inference rows passed against the group filter and the checker\n"
+    show "inference rows passed against the next-dialect and dependent checkers\n"
   )
