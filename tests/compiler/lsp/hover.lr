@@ -458,7 +458,7 @@ let name_span :=
     span (point (line, start), point (line, end))
 
 // Every use of pick goes to its declaration, whichever clause it selects.
-// The parameter word is local, while the annotation word is the alias.
+// The parameter word goes to its binder, the annotation word to the alias.
 let dependent_definitions :=
   | (path : bytes) -> (
     let c := markdown_client path;
@@ -468,7 +468,7 @@ let dependent_definitions :=
     let _ := expect_definition (c, 10, 22, pick);
     let _ := expect_definition (c, 3, 5, pick);
     let _ := expect_definition (c, 10, 13, name_span (0, 4, 8));
-    let _ := exact (ask_definition (c, 10, 27), no_definition 0);
+    let _ := expect_definition (c, 10, 27, name_span (10, 5, 9));
     let _ := exact (ask_definition (c, 6, 0), no_definition 0);
     finish (c, 0)
   )
@@ -488,5 +488,86 @@ let s0_definitions :=
     let _ := contains (ask_definition (c, 1, 4294967295), "-32602");
     let _ := close_document (c, "x");
     let _ := contains (ask_definition (c, 1, 18), "-32602");
+    finish (c, 0)
+  )
+
+// Ask for references or highlights. Highlights ignore the context.
+let reference_json :=
+  | (method : bytes, position : u32, include : bytes) -> (
+    let head := document (method, "x", "\"id\":\"r\",");
+    let params := append (head, literal "},\"position\":");
+    let option := literal ",\"context\":{\"includeDeclaration\":";
+    cat (params, position, cat (option, literal include, literal "}}}"))
+  )
+
+let ask_references :=
+  | (c : client, method : bytes, line : u32, col : u32, include : bytes) -> (
+    let _ := submit (c, reference_json (method, point (line, col), include));
+    receive c
+  )
+
+let reference_reply :=
+  | (items : u32) -> (
+    let head := literal "{\"jsonrpc\":\"2.0\",\"id\":\"r\",\"result\":";
+    cat (head, items, literal "}")
+  )
+
+let found_at :=
+  | (line : u32, start : u32, end : u32) ->
+    cat (literal "{\"uri\":\"x\",\"range\":", name_span (line, start, end), literal "}")
+
+let lit :=
+  | (line : u32, start : u32, end : u32) ->
+    cat (literal "{\"range\":", name_span (line, start, end), literal ",\"kind\":1}")
+
+let listed :=
+  | (a : u32, b : u32) -> cat (a, literal ",", b)
+
+let bracketed :=
+  | (items : u32) -> cat (literal "[", items, literal "]")
+
+// Every name introduced by the same declaration or binder, in source
+// order. The parameter word and the alias word stay apart.
+let dependent_references :=
+  | (path : bytes) -> (
+    let c := initialized path;
+    let _ := open_pick c;
+    let calls := listed (found_at (7, 25, 29), found_at (10, 21, 25));
+    let all := bracketed (listed (found_at (3, 4, 8), calls));
+    let refs := "references";
+    let _ := exact (ask_references (c, refs, 7, 26, "true"), reference_reply all);
+    let uses := reference_reply (bracketed calls);
+    let _ := exact (ask_references (c, refs, 3, 5, "false"), uses);
+    let local := bracketed (listed (found_at (10, 5, 9), found_at (10, 26, 30)));
+    let _ := exact (ask_references (c, refs, 10, 27, "true"), reference_reply local);
+    let alias := listed (found_at (0, 4, 8), found_at (4, 9, 13));
+    let fields := listed (found_at (4, 20, 24), found_at (5, 9, 13));
+    let annotations := listed (fields, found_at (10, 12, 16));
+    let words := bracketed (cat (alias, literal ",", annotations));
+    let _ := exact (ask_references (c, refs, 10, 13, "true"), reference_reply words);
+    let marks := bracketed (listed (lit (10, 5, 9), lit (10, 26, 30)));
+    let lights := "documentHighlight";
+    let _ := exact (ask_references (c, lights, 10, 6, "false"), reference_reply marks);
+    let none := reference_reply (literal "null");
+    let _ := exact (ask_references (c, refs, 6, 0, "true"), none);
+    finish (c, 0)
+  )
+
+// S0 references come from lr types rows. A name spelled like a top-level
+// declaration uses it. A local has no S0 references yet.
+let s0_references :=
+  | (path : bytes) -> (
+    let c := open_clean (path, s0_documented 0);
+    let refs := "references";
+    let both := bracketed (listed (found_at (1, 4, 8), found_at (11, 12, 16)));
+    let _ := exact (ask_references (c, refs, 11, 13, "true"), reference_reply both);
+    let call := reference_reply (bracketed (found_at (11, 12, 16)));
+    let _ := exact (ask_references (c, refs, 1, 5, "false"), call);
+    let marks := bracketed (listed (lit (1, 4, 8), lit (11, 12, 16)));
+    let lights := "documentHighlight";
+    let _ := exact (ask_references (c, lights, 1, 5, "false"), reference_reply marks);
+    let none := reference_reply (literal "null");
+    let _ := exact (ask_references (c, refs, 12, 5, "true"), none);
+    let _ := exact (ask_references (c, refs, 3, 0, "true"), none);
     finish (c, 0)
   )

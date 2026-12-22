@@ -33,11 +33,12 @@ closed documents return InvalidParams. If the fragment fails analysis,
 including for incomplete or non-ASCII input, hover returns `null` and
 does not reuse facts from earlier versions.
 
-For dependent source the checker also reports the declaration that a
-name declares or uses. A parameter has none, even where it hides a
-declaration with the same spelling. Hover shows the `///` block that
-[lr docs](../build/docs.md) reads above that declaration, so the comment
-of `pick` below appears at its declaration and at every call.
+For dependent source the checker also reports the name that introduces
+each occurrence: the declaration it declares or uses, or the binder of
+a parameter, even where that parameter hides a declaration with the same
+spelling. Hover shows the `///` block that [lr docs](../build/docs.md)
+reads above a declaration, so the comment of `pick` below appears at its
+declaration and at every call. Binders have no documentation.
 
 ```lr
 let word : type 0 := u32
@@ -68,11 +69,20 @@ every ASCII punctuation byte of the comment, so it shows literally and
 cannot form links, images, code or HTML. As in `lr docs`, a `#pub`
 directive between the comment and the `let` ends the block.
 
-`textDocument/definition` finds the same declaration as hover and
-returns the range of its name in the same document. In the example above,
-a definition request on `pick` in `main` gives line 3, characters 4–8. A
-parameter or other local, or a name without a checked declaration, gives
-`null`. Positions and closed documents fail as for hover.
+`textDocument/definition` finds the same name as hover and returns its
+range in the same document. In the example above, a definition request
+on `pick` in `main` gives line 3, characters 4–8. A dependent parameter
+goes to its binder. An S0 local, or a name without a checked
+declaration, gives `null`. Positions and closed documents fail as for
+hover.
+
+`textDocument/references` lists every occurrence introduced by that same
+name, in source order, and leaves the name itself out unless the request
+includes the declaration. `textDocument/documentHighlight` returns the
+same occurrences as text highlights. In S0 they cover top-level names
+only. A reply lists at most 4,096 occurrences. Each one continues the
+line and column count of the previous one, so a reply costs one pass
+over the source.
 
 The current server handles one request at a time. It has no indexing,
 cross-file resolution, identifier completion or rename. Frames are limited
@@ -121,10 +131,12 @@ and sends the result to the renderer as operation 6. Only the router
 needs to distinguish suites from dependent declarations.
 Operation 9 drops the snapshot.
 Operation 10 requests formatting and carries a JSON-encoded request ID.
-Operations 12 and 13 request hover or definition for S0 and dependent
-source respectively. Both carry a little-endian u32 followed by the
-JSON-encoded request ID. Its low 17 bits are the zero-based cursor byte
-offset. Bit 17 asks for Markdown and bit 18 for a definition, whose ID is
+Operations 12 and 13 ask about the name under the cursor in S0 and
+dependent source respectively. Both carry a little-endian u32 followed by
+the JSON-encoded request ID. Its low 17 bits are the zero-based cursor
+byte offset. Bit 17 asks for Markdown, bits 18 and 19 give the query
+(hover 0, definition 1, references 2, highlights 3) and bit 20 includes
+the declaration in references. For definition and references the ID is
 followed by a tab and the JSON-encoded document URI. The router scans the
 current snapshot for each request, so edits can change the grammar.
 
@@ -135,13 +147,15 @@ cursor word for hover, then packets for URI or ID, snapshot and tool
 output. Operations 6–8 also carry a lint packet. Operation 11 reports
 formatter failure.
 
-Hover and definition replies are always operation 12. For S0 the host
-runs `lr types` on the snapshot. For operation 13 it sends the checker image 13, the
+These replies are always operation 12. For S0 the host runs `lr types`
+on the snapshot. For operation 13 it sends the checker image 13, the
 cursor word and the snapshot packet. The renderer checks the snapshot and
 writes the `lr types` row of the occurrence under the cursor, if any.
-Two columns follow: the byte offset of the declaration the name declares
-or uses, empty for a local, and the clause a use selected, or 0. A name
-with two signatures then lists each one in a column.
+Two columns follow: the byte offset of the name that introduces it, a
+declaration or a binder, and the clause a use selected, or 0. A name with
+two signatures then lists each one in a column. For references and
+highlights the renderer instead writes the offset and spelling of every
+occurrence with that origin.
 The facts packet is empty on analysis failure. The router reads one TSV
 row at a time, with a 256 KiB limit per row including LF, and checks the
 spelling against the source, also at the declaration offset. It returns

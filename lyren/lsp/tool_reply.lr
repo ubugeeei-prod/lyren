@@ -162,17 +162,19 @@ let clause_note :=
 // The hovered name: its address in the row buffer and its width.
 let spelling := new (u32, u32)
 
+// Both grammars spell names with lowercase letters, digits and underscores.
+let name_byte :=
+  | (x : u32) : bool -> match true with
+    | _ when (x - 97) < 26 -> true
+    | _ when (x - 48) < 10 -> true
+    | _                    -> x == 95
+
 let name_ends :=
   | (b : bytes, i : u32, end : u32) : bool -> match i == end with
     | true  -> true
-    | false -> (
-      let x := get (b, i);
-      match true with
-        | _ when (x - 97) < 26 -> false
-        | _ when (x - 48) < 10 -> false
-        | _ when x == 95       -> false
-        | _                    -> true
-    )
+    | false -> match name_byte (get (b, i)) with
+      | true  -> false
+      | false -> true
 
 // After let come blanks and the whole name. Return the name's address.
 let name_after :=
@@ -313,9 +315,9 @@ let answer_row :=
     let flags := get (b, 0);
     let tabs := columns (b, tab, end);
     let declared := row_declaration (b, tabs, end, n, name, tab - name);
-    match flags with
-      | 2 -> definition_result (b, declared, tab - name, context)
-      | _ -> hover_text (b, row, tabs, declared, flags == 1)
+    match query_kind flags with
+      | 1 -> definition_result (b, declared, tab - name, context)
+      | _ -> hover_text (b, row, tabs, declared, (flags % 2) == 1)
   )
 
 // The offset must be inside this snapshot before we add the name width.
@@ -359,6 +361,233 @@ let hover_rows :=
       )
   )
 
+// The name under the cursor in the snapshot, as addresses of its ends.
+let name_back :=
+  | (b : bytes, i : u32) : u32 -> match true with
+    | _ when i == 270004                -> i
+    | _ when name_byte (get (b, i - 1)) -> name_back (b, i - 1)
+    | _                                 -> i
+
+let name_forward :=
+  | (b : bytes, i : u32, end : u32) : u32 -> match true with
+    | _ when i == end               -> i
+    | _ when name_byte (get (b, i)) -> name_forward (b, i + 1, end)
+    | _                             -> i
+
+// A reply lists at most this many names. Their offsets follow the rows.
+let reference_limit := 4096
+
+// A row is a reference when it spells the wanted name and the snapshot
+// spells the same name at its offset.
+let reference_valid :=
+  | (
+    b : bytes, at : u32, label : u32, label_end : u32, want : spelling, n : u32
+  ) : bool -> (
+    let spelling (name, width) := want;
+    let sized := match true with
+      | _ when n < at           -> false
+      | _ when (n - at) < width -> false
+      | _ -> (label_end - label) == width;
+    let named := match sized with
+      | true  -> equal (b, label, b, name, width)
+      | false -> false;
+    match named with
+      | true  -> equal (b, 270004 + at, b, name, width)
+      | false -> false
+  )
+
+let covers :=
+  | (cursor : u32, at : u32, width : u32) : bool -> match cursor < at with
+    | true  -> false
+    | false -> (cursor - at) < width
+
+// Keep the offsets of references from every row. Return how many were
+// kept and whether one of them covers the cursor.
+let collect_rows :=
+  | (
+    b : bytes, left : u32, want : spelling, cursor : u32, n : u32,
+    kept : u32, covered : bool
+  ) : (u32, bool) -> (
+    let end := fact_line (b, 410000, left);
+    match end with
+      | 0 -> (kept, covered)
+      | _ -> (
+        let spelling (_, width) := want;
+        let initial := find (b, 410000, end, 9);
+        let at := magnitude (b, 410000, initial, 0);
+        let label_end := find (b, initial + 1, end, 9);
+        let rest := left - ((end - 410000) + 1);
+        let valid := match initial == end with
+          | true  -> false
+          | false -> reference_valid (b, at, initial + 1, label_end, want, n);
+        let stored := match valid with
+          | true  -> kept < reference_limit
+          | false -> false;
+        let _ := match stored with
+          | true  -> save (b, 680000 + (kept * 4), at)
+          | false -> 0;
+        let count := match stored with
+          | true  -> kept + 1
+          | false -> kept;
+        let over := match valid with
+          | true  -> covers (cursor, at, width)
+          | false -> false;
+        let seen_cursor := match covered with
+          | true  -> true
+          | false -> over;
+        collect_rows (b, rest, want, cursor, n, count, seen_cursor)
+      )
+  )
+
+// A source address with its line and UTF-16 column.
+let place := new (u32, u32, u32)
+
+// Move a place forward to address `to`, counting as coordinate does.
+let advance_place :=
+  | (b : bytes, from : place, to : u32) : place -> (
+    let place (i, line, col) := from;
+    match i < to with
+      | false -> from
+      | true  -> (
+        let newline := line_break (b, i, to);
+        let x := get (b, i);
+        let next := i + (stride x);
+        let below := place (i + newline, line + 1, 0);
+        match true with
+          | _ when 0 < newline -> advance_place (b, below, to)
+          | _ when to < next   -> from
+          | _ -> advance_place (b, place (next, line, col + (units x)), to)
+      )
+  )
+
+// The JSON pieces of one reply, allocated once. A literal takes arena
+// space each time it is evaluated, and a document can hold thousands of
+// names. Highlights carry no URI.
+let reference_text := new (bytes, bytes, bytes, bytes, bytes, bytes)
+
+let reference_pieces :=
+  | true  -> reference_text (
+    "", "{\"range\":{\"start\":", ",\"end\":", "},\"kind\":1}",
+    "{\"line\":", ",\"character\":"
+  )
+  | false -> reference_text (
+    "{\"uri\":", ",\"range\":{\"start\":", ",\"end\":", "}}",
+    "{\"line\":", ",\"character\":"
+  )
+
+let text_point :=
+  | (at : place, text : reference_text) : u32 -> (
+    let place (_, line, col) := at;
+    let reference_text (_, _, _, _, line_key, column_key) := text;
+    let _ := emit line_key;
+    let _ := decimal line;
+    let _ := emit column_key;
+    let _ := decimal col;
+    write 125
+  )
+
+// What a reply lists: the offsets kept, the width of the name, the
+// address to leave out, the URI's span and the JSON pieces.
+let reference_list := new (u32, u32, u32, u32, u32, reference_text)
+
+let reference_item :=
+  | (b : bytes, list : reference_list, start : place, stop : place, comma : bool) -> (
+    let reference_list (_, _, _, uri, uri_end, text) := list;
+    let reference_text (head, range, end_key, close, _, _) := text;
+    let _ := match comma with
+      | true  -> write 44
+      | false -> 0;
+    let _ := emit head;
+    let _ := send (b, uri, uri_end - uri);
+    let _ := emit range;
+    let _ := text_point (start, text);
+    let _ := emit end_key;
+    let _ := text_point (stop, text);
+    emit close
+  )
+
+// The rows come in source order, so each name starts counting where the
+// previous one ended and the list costs one pass over the source.
+let reference_items :=
+  | (b : bytes, i : u32, list : reference_list, from : place, written : bool) : u32 -> (
+    let reference_list (kept, width, skip, _, _, _) := list;
+    match i == kept with
+      | true  -> 0
+      | false -> (
+        let at := 270004 + (word (b, 680000 + (i * 4)));
+        let place (last, _, _) := from;
+        let base := match at < last with
+          | true  -> place (270004, 0, 0)
+          | false -> from;
+        let start := advance_place (b, base, at);
+        let stop := advance_place (b, start, at + width);
+        let shown := match at == skip with
+          | true  -> false
+          | false -> (
+            let _ := reference_item (b, list, start, stop, written);
+            true
+          );
+        let any := match written with
+          | true  -> true
+          | false -> shown;
+        reference_items (b, i + 1, list, stop, any)
+      )
+  )
+
+// Rows of lr types list every S0 occurrence, and a name spelled like a
+// top-level declaration uses it. For dependent source the renderer kept
+// only the names introduced by the one under the cursor, and it already
+// left out that origin when a reference request asked.
+let reference_reply :=
+  | (b : bytes, cursor : u32, n : u32, left : u32, context : u32) : u32 -> (
+    let flags := get (b, 0);
+    let start := name_back (b, 270004 + cursor);
+    let stop := name_forward (b, 270004 + cursor, 270004 + n);
+    let want := spelling (start, stop - start);
+    let (kept, covered) := collect_rows (b, left, want, cursor, n, 0, false);
+    let dependent := dependent_source (b, 270004, 270004 + n);
+    let declared := match dependent with
+      | true  -> 0
+      | false -> top_level_let (b, 270004, 270004 + n, 0, want);
+    let highlight := (query_kind flags) == 3;
+    // References need the URI that the router put after the ID and a tab.
+    let tab := find (b, 1, 1 + context, 9);
+    let addressed := match highlight with
+      | true  -> true
+      | false -> tab < (1 + context);
+    // In S0 the cursor must be on one of the rows, of a top-level name.
+    let s0_found := match covered with
+      | true  -> 0 < declared
+      | false -> false;
+    let resolved := match dependent with
+      | true  -> true
+      | false -> s0_found;
+    let found := match true with
+      | _ when kept == 0 -> false
+      | _ when resolved  -> addressed
+      | _                -> false;
+    match found with
+      | false -> emit ",\"result\":null}"
+      | true  -> (
+        let skip := match true with
+          | _ when dependent -> 0
+          | _ when highlight -> 0
+          | _ when 7 < flags -> 0
+          | _                -> declared;
+        let uri := match highlight with
+          | true  -> tab
+          | false -> tab + 1;
+        let uri_end := match highlight with
+          | true  -> tab
+          | false -> 1 + context;
+        let pieces := reference_pieces highlight;
+        let list := reference_list (kept, stop - start, skip, uri, uri_end, pieces);
+        let _ := emit ",\"result\":[";
+        let _ := reference_items (b, 0, list, place (270004, 0, 0), false);
+        emit "]}"
+      )
+  )
+
 let tool_reply :=
   | (b : bytes, op : u32) -> (
     let cursor := match op with
@@ -372,9 +601,13 @@ let tool_reply :=
     match op with
       | 12 -> (
         let left := read_word 0;
-        // A definition's context holds the ID, a tab and the URI.
+        // A definition or references context holds the ID, a tab and the
+        // URI.
         let _ := response (b, (find (b, 1, 1 + id, 9)) - 1);
-        hover_rows (b, cursor, n, left, id)
+        match query_kind (get (b, 0)) with
+          | 2 -> reference_reply (b, cursor, n, left, id)
+          | 3 -> reference_reply (b, cursor, n, left, id)
+          | _ -> hover_rows (b, cursor, n, left, id)
       )
       | _ -> (
         let m := packet (b, 410000, 262144);
