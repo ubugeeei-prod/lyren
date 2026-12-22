@@ -42,19 +42,22 @@ let fact_line :=
           )
       )
 
+// Markdown opens with the signature as a Lyren block. The rest of the
+// hover is ordinary text below that block.
 let hover_header :=
   | (rich : bool) -> (
     let _ := emit ",\"result\":{\"contents\":{\"kind\":\"";
     match rich with
-      | true  -> emit "markdown\",\"value\":\"**Type**\\n\\n~~~lyren\\n"
+      | true  -> emit "markdown\",\"value\":\"~~~lyren\\n"
       | false -> emit "plaintext\",\"value\":\""
   )
 
+let close_signature :=
+  | true  -> emit "\\n~~~"
+  | false -> 0
+
 let hover_range :=
-  | (b : bytes, start : u32, width : u32, rich : bool) -> (
-    let _ := match rich with
-      | true  -> emit "\\n~~~"
-      | false -> 0;
+  | (b : bytes, start : u32, width : u32) -> (
     let _ := emit "\"},\"range\":{\"start\":";
     let _ := coordinate (b, 270004, 270004 + start, 0, 0);
     let _ := emit ",\"end\":";
@@ -62,14 +65,316 @@ let hover_range :=
     emit "}}}"
   )
 
+// A row of lr types has three fields. The renderer appends the offset of
+// the declaration a name declares or uses, empty for a local, and the
+// clause a use selected or zero. A name with two signatures then lists
+// each one. These are the tabs after the type, the declaration and the
+// clause, and the tab between two signatures. A missing tab reads as end.
+let row_tabs := new (u32, u32, u32, u32)
+
+let columns :=
+  | (b : bytes, tab : u32, end : u32) : row_tabs -> (
+    let kind_end := find (b, tab + 1, end, 9);
+    let declared_end := find (b, kind_end + 1, end, 9);
+    let clause_end := find (b, declared_end + 1, end, 9);
+    row_tabs (kind_end, declared_end, clause_end, find (b, clause_end + 1, end, 9))
+  )
+
+// A row of lr types alone selects no clause.
+let selected_clause :=
+  | (b : bytes, tabs : row_tabs, end : u32) : u32 -> (
+    let row_tabs (_, declared_end, clause_end, _) := tabs;
+    match declared_end == end with
+      | true  -> 0
+      | false -> magnitude (b, declared_end + 1, clause_end, 0)
+  )
+
+// The renderer found the declaration by binding, so its name has the
+// hovered spelling. Check that against the snapshot. Return the source
+// address of that name, zero for none or the u32 maximum when invalid.
+let declared_name :=
+  | (
+    b : bytes, tabs : row_tabs, end : u32, n : u32, name : u32, width : u32
+  ) : u32 -> (
+    let row_tabs (kind_end, declared_end, _, _) := tabs;
+    let at := magnitude (b, kind_end + 1, declared_end, 0);
+    match true with
+      | _ when kind_end == end                -> 0
+      | _ when declared_end == (kind_end + 1) -> 0
+      | _ when n < at                         -> 4294967295
+      | _ when (n - at) < width               -> 4294967295
+      | _ when equal (b, 270004 + at, b, name, width) -> 270004 + at
+      | _ -> 4294967295
+  )
+
+// Accept the fields of lr types alone, or with the renderer's columns:
+// a valid declaration, a clause of at most two and either no signature
+// columns or two nonempty ones.
+let columns_valid :=
+  | (b : bytes, tabs : row_tabs, end : u32, declared : u32) : bool -> (
+    let row_tabs (kind_end, declared_end, clause_end, between) := tabs;
+    match true with
+      | _ when kind_end == end                      -> true
+      | _ when declared_end == end                  -> false
+      | _ when declared == 4294967295               -> false
+      | _ when 2 < (selected_clause (b, tabs, end)) -> false
+      | _ when clause_end == end                    -> true
+      | _ when between == end                       -> false
+      | _ when between == (clause_end + 1)          -> false
+      | _ when end == (between + 1)                 -> false
+      | _ -> (find (b, between + 1, end, 9)) == end
+  )
+
+// In Markdown each of two clauses keeps its own line, as in the
+// declaration. Plain text keeps the single line of lr types.
+let signature :=
+  | (b : bytes, tab : u32, tabs : row_tabs, end : u32, rich : bool) : u32 -> (
+    let row_tabs (kind_end, _, clause_end, between) := tabs;
+    let layered := match rich with
+      | true  -> between < end
+      | false -> false;
+    match layered with
+      | true  -> (
+        let _ := emit " :\\n  | ";
+        let _ := escaped (b, clause_end + 1, between - (clause_end + 1));
+        let _ := emit "\\n  | ";
+        escaped (b, between + 1, end - (between + 1))
+      )
+      | false -> (
+        let _ := emit " : ";
+        escaped (b, tab + 1, kind_end - (tab + 1))
+      )
+  )
+
+// The checker splits a declaration into at most two clauses. Markdown
+// names the one a use selected below its signature. Plain text keeps
+// the line of lr types alone.
+let clause_note :=
+  | (selected : u32, rich : bool) : u32 -> match selected with
+    | 0 -> 0
+    | _ when rich -> (
+      let _ := emit "\\n*clause ";
+      let _ := decimal selected;
+      emit " of 2*"
+    )
+    | _ -> 0
+
+// Write these JSON string bytes one at a time. A literal would take arena
+// space for every line of a long comment.
+let json_newline :=
+  | (_ : u32) : u32 -> (
+    let _ := write 92;
+    write 110
+  )
+
+let json_backslash :=
+  | (_ : u32) : u32 -> (
+    let _ := write 92;
+    write 92
+  )
+
+// U+FFFD REPLACEMENT CHARACTER in UTF-8.
+let unprintable :=
+  | (_ : u32) : u32 -> (
+    let _ := write 239;
+    let _ := write 191;
+    write 189
+  )
+
+// CommonMark shows any ASCII punctuation after a backslash as itself.
+let punctuation :=
+  | (x : u32) : bool -> match true with
+    | _ when (x - 33) < 15 -> true
+    | _ when (x - 58) < 7  -> true
+    | _ when (x - 91) < 6  -> true
+    | _ -> (x - 123) < 4
+
+let markdown_byte :=
+  | (x : u32) : u32 -> (
+    let _ := match punctuation x with
+      | true  -> json_backslash 0
+      | false -> 0;
+    escape x
+  )
+
+// Documentation is untrusted text. Escaping every punctuation byte keeps
+// Markdown from forming markup, links, images or HTML. Control bytes
+// would reach the client raw, so they become U+FFFD.
+let doc_byte :=
+  | (x : u32, rich : bool) : u32 -> match true with
+    | _ when x == 9   -> write 32
+    | _ when x < 32   -> unprintable 0
+    | _ when x == 127 -> unprintable 0
+    | _ when rich     -> markdown_byte x
+    | _               -> escape x
+
+let doc_text :=
+  | (b : bytes, i : u32, end : u32, rich : bool) : u32 -> match i == end with
+    | true  -> i
+    | false -> (
+      let _ := doc_byte (get (b, i), rich);
+      doc_text (b, i + 1, end, rich)
+    )
+
+// What separates the next documentation text from the output before it.
+let doc_gap := (
+  | unwritten
+  | continuing
+  | separated
+)
+
+// A blank documentation line parts paragraphs. Markdown joins the other
+// lines of a paragraph, while plain text keeps them as written.
+let doc_separator :=
+  | (gap : doc_gap) : u32 -> (
+    let _ := json_newline 0;
+    match gap with
+      | unwritten  -> json_newline 0
+      | continuing -> 0
+      | separated  -> json_newline 0
+  )
+
+let after_blank :=
+  | (gap : doc_gap) : doc_gap -> match gap with
+    | unwritten  -> unwritten
+    | continuing -> separated
+    | separated  -> separated
+
+let skip_blanks :=
+  | (b : bytes, i : u32, end : u32) : u32 -> match true with
+    | _ when i == end -> i
+    | _ when (get (b, i)) == 32 -> skip_blanks (b, i + 1, end)
+    | _ when (get (b, i)) == 9  -> skip_blanks (b, i + 1, end)
+    | _ -> i
+
+let without_cr :=
+  | (b : bytes, text : u32, end : u32) : u32 -> match true with
+    | _ when text == end -> end
+    | _ when (get (b, end - 1)) == 13 -> end - 1
+    | _ -> end
+
+// The snapshot is valid UTF-8. Cut before a continuation byte so that a
+// shortened comment still ends with a whole scalar.
+let scalar_start :=
+  | (b : bytes, text : u32, i : u32) : u32 -> match true with
+    | _ when i == text -> i
+    | _ when ((get (b, i)) - 128) < 64 -> scalar_start (b, text, i - 1)
+    | _ -> i
+
+// Show at most doc_limit bytes of text, then an ellipsis. Every line
+// from `line` up to `stop` starts with three slashes.
+let doc_limit := 4096
+
+let doc_lines :=
+  | (
+    b : bytes, line : u32, stop : u32, left : u32, gap : doc_gap, rich : bool
+  ) : u32 -> match line == stop with
+    | true  -> 0
+    | false -> (
+      let end := find (b, line, stop, 10);
+      let text := skip_blanks (b, line + 3, end);
+      let text_end := without_cr (b, text, end);
+      let n := text_end - text;
+      match true with
+        | _ when n == 0 -> doc_lines (b, end + 1, stop, left, after_blank gap, rich)
+        | _ when n < (left + 1) -> (
+          let _ := doc_separator gap;
+          let _ := doc_text (b, text, text_end, rich);
+          doc_lines (b, end + 1, stop, left - n, continuing, rich)
+        )
+        | _ -> (
+          let _ := doc_separator gap;
+          let _ := doc_text (b, text, scalar_start (b, text, text + left), rich);
+          emit "\\u2026"
+        )
+    )
+
+// lr docs reads exactly three slashes in column one. A fourth slash, a
+// blank line or any other line ends the block.
+let slashes :=
+  | (b : bytes, i : u32) : bool -> match get (b, i) with
+    | 47 when (get (b, i + 1)) == 47 -> (get (b, i + 2)) == 47
+    | _ -> false
+
+let doc_line :=
+  | (b : bytes, start : u32, end : u32) : bool -> match true with
+    | _ when (end - start) < 3          -> false
+    | _ when (end - start) == 3         -> slashes (b, start)
+    | _ when (get (b, start + 3)) == 47 -> false
+    | _ -> slashes (b, start)
+
+// The snapshot's source starts at 270004.
+let start_of_line :=
+  | (b : bytes, i : u32) : u32 -> match true with
+    | _ when i == 270004 -> i
+    | _ when (get (b, i - 1)) == 10 -> i
+    | _ -> start_of_line (b, i - 1)
+
+let doc_top :=
+  | (b : bytes, line : u32) : u32 -> match line with
+    | 270004 -> line
+    | _ -> (
+      let above := start_of_line (b, line - 1);
+      match doc_line (b, above, line - 1) with
+        | true  -> doc_top (b, above)
+        | false -> line
+    )
+
+let before_gap :=
+  | (b : bytes, i : u32) : u32 -> match true with
+    | _ when i == 270004 -> i
+    | _ when (get (b, i - 1)) == 32 -> before_gap (b, i - 1)
+    | _ when (get (b, i - 1)) == 9  -> before_gap (b, i - 1)
+    | _ -> i
+
+let spells_let :=
+  | (b : bytes, i : u32) : bool -> match get (b, i) with
+    | 108 when (get (b, i + 1)) == 101 -> (get (b, i + 2)) == 116
+    | _ -> false
+
+// As in lr docs, the let starts in column one and the declared name
+// follows it on the same line. Return the start of that line, or zero.
+let declaration_line :=
+  | (b : bytes, name : u32) : u32 -> (
+    let gap := before_gap (b, name);
+    let start := gap - 3;
+    let column_one := match true with
+      | _ when gap == name     -> false
+      | _ when gap < 270007    -> false
+      | _ when start == 270004 -> true
+      | _ -> (get (b, start - 1)) == 10;
+    let found := match column_one with
+      | true  -> spells_let (b, start)
+      | false -> false;
+    match found with
+      | true  -> start
+      | false -> 0
+  )
+
+// Show the documentation of the declaration at source address `declared`.
+let doc_comment :=
+  | (b : bytes, declared : u32, rich : bool) : u32 -> match declared with
+    | 0 -> 0
+    | _ -> (
+      let line := declaration_line (b, declared);
+      match line with
+        | 0 -> 0
+        | _ -> doc_lines (b, doc_top (b, line), line, doc_limit, unwritten, rich)
+    )
+
 let hover_result :=
-  | (b : bytes, start : u32, name : u32, tab : u32, end : u32) -> (
+  | (b : bytes, start : u32, name : u32, tab : u32, end : u32, n : u32) -> (
     let width := tab - name;
-    let _ := hover_header ((get (b, 0)) == 1);
+    let rich := (get (b, 0)) == 1;
+    let tabs := columns (b, tab, end);
+    let declared := declared_name (b, tabs, end, n, name, width);
+    let _ := hover_header rich;
     let _ := escaped (b, name, width);
-    let _ := emit " : ";
-    let _ := escaped (b, tab + 1, end - (tab + 1));
-    hover_range (b, start, width, (get (b, 0)) == 1)
+    let _ := signature (b, tab, tabs, end, rich);
+    let _ := close_signature rich;
+    let _ := clause_note (selected_clause (b, tabs, end), rich);
+    let _ := doc_comment (b, declared, rich);
+    hover_range (b, start, width)
   )
 
 // The offset must be inside this snapshot before we add the name width.
@@ -84,10 +389,12 @@ let fact_matches :=
     | _ when n < start       -> false
     | _ -> (
       let width := tab - name;
+      let tabs := columns (b, tab, end);
+      let declared := declared_name (b, tabs, end, n, name, width);
       match true with
         | _ when (n - start) < width -> false
         | _ when (cursor - start) < width ->
-          match (find (b, tab + 1, end, 9)) == end with
+          match columns_valid (b, tabs, end, declared) with
             | true  -> equal (b, 270004 + start, b, name, width)
             | false -> false
         | _ -> false
@@ -104,7 +411,7 @@ let hover_rows :=
         let name := initial + 1;
         let tab := find (b, name, end, 9);
         match fact_matches (b, cursor, n, start, name, tab, end) with
-          | true  -> hover_result (b, start, name, tab, end)
+          | true  -> hover_result (b, start, name, tab, end, n)
           | false -> hover_rows (b, cursor, n, left - ((end - 410000) + 1))
       )
   )

@@ -29,3 +29,6 @@ running it. It accepts up to 81,919 bytes and rejects NUL. Use UTF-8 for
 documentation. The S0 compiler still requires ASCII source. HTML markup
 in comments is displayed as text. The generator does not infer types,
 resolve imports or filter declarations by visibility.
+
+[Editor hover](../lsp/README.md) shows the same block, also as text, for
+a checked dependent declaration and every name that uses it.

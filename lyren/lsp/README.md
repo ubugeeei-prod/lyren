@@ -15,8 +15,6 @@ cursor. For example, `\neg` inserts ¬, `\forall` inserts ∀ and `\lambda`
 inserts λ. The server offers 29 symbols without running the checker.
 This input aid does not change which tokens the compiler accepts.
 
-Hover shows both signatures at an overload declaration and the selected
-signature at each use.
 The server lints each snapshot with the built-in linter. It checks a file
 named `.config.lr` as a manifest. Ordinary source uses the
 [same grammar selection as the CLI](../compiler/dependent/#selecting-a-grammar).
@@ -26,14 +24,42 @@ Whole-document formatting returns edits without writing files.
 
 `textDocument/hover` runs the [type query](../compiler/) on the latest
 accepted snapshot for the requested URI. Clients that list Markdown first
-in the hover formats get a fenced Lyren signature under a Type heading.
-Other clients receive plaintext. Both responses contain
+in the hover formats get the signature as a fenced Lyren block. Other
+clients receive plaintext. Both responses contain
 `name : type` and a UTF-16 range covering that occurrence, excluding its
 end. Moving off an identifier, splitting a surrogate pair, or hovering
 outside the buffer returns `null`. Malformed positions and requests for
 closed documents return InvalidParams. If the fragment fails analysis,
 including for incomplete or non-ASCII input, hover returns `null` and
 does not reuse facts from earlier versions.
+
+For dependent source the checker also reports the declaration that a
+name declares or uses. A parameter has none, even where it hides a
+declaration with the same spelling. Hover shows the `///` block that
+[lr docs](../build/docs.md) reads above that declaration, so the comment
+of `pick` below appears at its declaration and at every call.
+
+```lr
+let word : type 0 := u32
+
+/// Pick a word.
+let pick :=
+  | (x : word) (y : word) -> x
+  | (x : word) (b : bool) -> 0
+
+let main : u32 -> u32 := pick 4294967295
+```
+
+Markdown lists the two signatures of `pick` on separate lines at its
+declaration. At the call it shows the first signature and *clause 1 of 2*
+below it. Plain text keeps the single line of `lr types` and the comment.
+
+A blank `///` line parts paragraphs. Leading blanks and CRs are dropped,
+tabs become spaces and other control bytes become U+FFFD. Hover shows at
+most 4,096 bytes of documentation, then an ellipsis. Markdown escapes
+every ASCII punctuation byte of the comment, so it shows literally and
+cannot form links, images, code or HTML. S0 hover shows no documentation
+yet.
 
 The current server handles one request at a time. It has no indexing,
 cross-file resolution, completion or rename. Frames are limited to 8 MiB
@@ -97,6 +123,10 @@ Hover replies are always operation 12. For S0 the host runs `lr types`
 on the snapshot. For operation 13 it sends the checker image 13, the
 cursor word and the snapshot packet. The renderer checks the snapshot and
 writes the `lr types` row of the occurrence under the cursor, if any.
+Two columns follow: the byte offset of the declaration the name declares
+or uses, empty for a local, and the clause a use selected, or 0. A name
+with two signatures then lists each one in a column.
 The facts packet is empty on analysis failure. The router reads one TSV
 row at a time, with a 256 KiB limit per row including LF, and checks the
-spelling against the source. It returns JSON bytes ready for framing.
+spelling against the source, also at the declaration offset. It returns
+JSON bytes ready for framing.
