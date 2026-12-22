@@ -45,14 +45,31 @@ value and 3 means that the representation has no reader yet. `somes`
 counts the applications of some around that core, so byte 254 of
 `option (option (fin 254))` reads as `(1, 1, 0)`, some none.
 
+`witness_verdict (target, r, offset, width, code)` checks a declared
+representation witness: the claim that no live value of r holds code in
+the scalar of that width at that offset, so that an enclosing sum may use
+it. It accepts only an always-initialized scalar whose live values never
+hold the code, which is a spare code of the niche. Otherwise it reports
+why:
+
+| Verdict | Reason |
+| --- | --- |
+| 0 | Accepted |
+| 1 | A live value holds the code, as NaN does in a float or zero in a raw pointer |
+| 2 | The bytes lie in an atomic cell, whose contents change independently |
+| 3 | Padding, or payload storage inactive in none |
+| 4 | Uninit storage, which need not hold a value |
+| 5 | The bytes are not one whole scalar of r |
+
 The [layout suite](../../../tests/compiler/layout/) probes the engine on
 the [acceptance scenarios](../../.x/tests/layout.jsonl) and on the
 [finite codec model](../../.x/tests/niches.lr).
 
 ## Limits
 
-Products, field order, sums other than option and declared representation
-witnesses are not modeled. A layout records one niche, so a carrier with
+Products, field order and sums other than option are not modeled.
+Witnesses are checked one at a time, and no layout yet uses an accepted
+witness to place a code. A layout records one niche, so a carrier with
 several scalars offers only its first. Readers exist for fin and option
 alone. Integer and floating widths are trusted to be 8, 16, 32 or 64 bits.
 Another width still aligns to at least one byte, so no layout divides by
