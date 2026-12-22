@@ -114,6 +114,8 @@ the checker.
 | [foreign_result](cases/foreign_result.lr) | tree | A constructor of `tree` states `nat`: `rejected type`. |
 | [member_result](cases/member_result.lr) | mutual | A constructor of `a` states `b`, another member. |
 | [flat_result](cases/flat_result.lr) | tree | A sum in no group is held to its own family as well. |
+| [clause_descent](cases/clause_descent.lr) | subterm | The input pattern `(succ n)` decomposes the input: `drain n` is total. |
+| [clause_whole](cases/clause_whole.lr) | same | An input pattern `m` binds the whole input, so `drain m` keeps its size. |
 
 ## Controls
 
@@ -161,6 +163,11 @@ Each of these changes made the replay fail.
   hidden_index is no group, `verdict: names another rule`.
 - Reading those arguments while a parameter's summary is checked: case
   grouped_result is rejected, `verdict: differs from the status`.
+- Binding a clause's inputs without reading their constructors, as the
+  filter did: case clause_descent is rejected, `verdict: differs from
+  the status`.
+- Reading the name of a typed input as a constructor: case shadowed_cons
+  is accepted, `verdict: differs from the status`.
 
 ## Run on Apple silicon
 
@@ -188,8 +195,8 @@ printf C | cat - image | ./checker
 printf R | cat - image | ./evaluator
 ```
 
-The trimmed group filter takes 81,686 of C0's 81,919 input bytes. On
+The trimmed group filter takes 81,410 of C0's 81,919 input bytes. On
 darwin-01 a replica of the suite's harness, whose `build` links Mach-O
-objects with the system linker, ran the whole suite in 12.1 s while
-other builds shared the machine, including six compilations and 72
+objects with the system linker, ran the whole suite in 12.4 s while
+other builds shared the machine, including six compilations and 74
 programs.
