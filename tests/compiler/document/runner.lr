@@ -96,18 +96,21 @@ let dependent_sources :=
       dependent_sources (i + 1, next)
     )
 
-// The binder and binding cases, then every dependent fixture as a whole
-// source, which must parse and settle.
+// The binder and binding cases, then in another process their layouts and
+// every dependent fixture as a whole source, which must parse and settle.
 let syntax_sources_suite :=
-  | (tools : u32, layouts : u32) -> (
+  | (tools : u32, formatted : u32, layouts : u32) -> (
+    let sources := program (tools, formatted, "tests/compiler/syntax/sources.lr");
+    let seen := must_run (sources, 0, 0);
+    let _ := out seen;
+    let _ := ensure (is (seen, "sources: 29 cases\n"), "Syntax sources changed.\n");
     let input := under (tools, "syntax-sources");
     let _ := save (input, dependent_sources (0, 0));
-    let sources := program (tools, layouts, "tests/compiler/syntax/sources.lr");
-    let seen := must_run (sources, input, 0);
-    let cases := literal "sources: 29 cases, 9 layouts, ";
-    let want := append (cases, literal "11 files at a fixed point\n");
-    let _ := out seen;
-    ensure (same (seen, want), "Syntax sources changed.\n")
+    let aligned := program (tools, layouts, "tests/compiler/syntax/aligned.lr");
+    let laid := must_run (aligned, input, 0);
+    let want := literal "aligned: 9 layouts, 11 files at a fixed point\n";
+    let _ := out laid;
+    ensure (same (laid, want), "Syntax source layouts changed.\n")
   )
 
 // The IEEE bits of numerals, then the agreement of the lexer and
@@ -225,19 +228,45 @@ let syntax_bars_suite :=
     out (must_run (relaid, bars_input, 0))
   )
 
+// The parser, its output buffer and its observation without the layout,
+// then the shared helpers, for the programs that only compare trees.
+let syntax_unlaid :=
+  | (_ : u32) -> (
+    let parser := next_parser (next_syntax_path "arena.lr\t");
+    let buffered := append (parser, next_syntax_path "output.lr\t");
+    let observed := append (buffered, next_syntax_path "observe.lr\t");
+    let checked := append (observed, literal "tests/compiler/syntax/checks.lr\t");
+    let rewrites := append (checked, literal "tests/compiler/syntax/rewrite.lr\t");
+    let treed := append (rewrites, literal "tests/compiler/syntax/trees.lr\t");
+    append (treed, literal "tests/compiler/syntax/rows.lr\t")
+  )
+
+// settled.lr lays out the rows of a corpus whose trees a program without
+// the layout pinned.
+let syntax_settled :=
+  | (tools : u32, rows : u32, corpus : u32, want : bytes) -> (
+    let settler := program (tools, rows, "tests/compiler/syntax/settled.lr");
+    let seen := must_run (settler, corpus, 0);
+    let _ := out seen;
+    ensure (is (seen, want), "Syntax layouts of a corpus changed.\n")
+  )
+
 // The handler rows and their neighbors in separate processes, so neither
-// unit holds the other's table. Both move line breaks with breaks.lr.
+// unit holds the other's table. Both move line breaks with breaks.lr. The
+// rows compare trees without the layout, and settled.lr lays them out.
 let syntax_handlers_suite :=
   | (tools : u32, layouts : u32, rows : u32) -> (
     let breaks := literal "tests/compiler/syntax/breaks.lr\t";
     let steady := literal "tests/compiler/syntax/steady.lr\t";
-    let replayed := cat (rows, breaks, steady);
+    let replayed := cat (syntax_unlaid 0, breaks, steady);
     let handlers := program (tools, replayed, "tests/compiler/syntax/handlers.lr");
     let targets := literal "lyren/.x/tests/placement/handlers.jsonl";
     let scoped := must_run (handlers, targets, 0);
     let _ := out scoped;
     let rows_line := "handlers: 10 rows, 1 recovered\n";
     let _ := ensure (is (scoped, rows_line), "Handler scopes changed.\n");
+    let settled := "settled: 9 rows at a fixed point, 1 recovered and never laid out\n";
+    let _ := syntax_settled (tools, rows, targets, settled);
     let neighbors := cat (layouts, breaks, steady);
     let scopes := program (tools, neighbors, "tests/compiler/syntax/scopes.lr");
     let near := must_run (scopes, 0, 0);
@@ -270,8 +299,8 @@ let syntax_limits_suite :=
   )
 
 // The bars replay, its layouts and rewrites in separate processes, the syntax rows
-// of the elaboration corpus, the handler scopes, the limits in three
-// processes and drawn sources, whole sources, token spans, brackets, five
+// of the elaboration corpus and their layouts, the handler scopes, the limits in
+// three processes and drawn sources, whole sources, token spans, brackets, five
 // more corpora and the filter, all built from the same library. Only the
 // units that move line breaks take breaks.lr.
 let syntax_suite :=
@@ -279,20 +308,26 @@ let syntax_suite :=
     let library := next_syntax_inputs 0;
     let checked := append (library, literal "tests/compiler/syntax/checks.lr\t");
     let rewrites := append (checked, literal "tests/compiler/syntax/rewrite.lr\t");
-    let layouts := append (rewrites, literal "tests/compiler/syntax/format.lr\t");
+    let treed := append (rewrites, literal "tests/compiler/syntax/trees.lr\t");
+    let layouts := append (treed, literal "tests/compiler/syntax/format.lr\t");
     let rows := append (layouts, literal "tests/compiler/syntax/rows.lr\t");
     let broken := append (rows, literal "tests/compiler/syntax/breaks.lr\t");
-    let formatted := append (checked, literal "tests/compiler/syntax/format.lr\t");
+    let trees := append (checked, literal "tests/compiler/syntax/trees.lr\t");
+    let formatted := append (trees, literal "tests/compiler/syntax/format.lr\t");
     let _ := syntax_bars_suite (tools, rows, broken);
-    let equality := program (tools, rows, "tests/compiler/syntax/elaboration.lr");
-    let settled := must_run (equality, literal "tests/elaboration/cases.jsonl", 0);
+    let unlaid := syntax_unlaid 0;
+    let equality := program (tools, unlaid, "tests/compiler/syntax/elaboration.lr");
+    let cases := literal "tests/elaboration/cases.jsonl";
+    let parsed := must_run (equality, cases, 0);
     let syntax := literal "elaboration: 18 syntax rows, 3 rejected as syntax, ";
-    let tally := append (syntax, literal "49 more next rows settle\n");
-    let _ := out settled;
-    let _ := ensure (same (settled, tally), "Syntax rows changed.\n");
+    let tally := append (syntax, literal "49 more next rows parse\n");
+    let _ := out parsed;
+    let _ := ensure (same (parsed, tally), "Syntax rows changed.\n");
+    let settled := "settled: 64 rows at a fixed point, 3 recovered and never laid out\n";
+    let _ := syntax_settled (tools, rows, cases, settled);
     let _ := syntax_handlers_suite (tools, layouts, rows);
     let _ := syntax_limits_suite (tools, checked);
-    let _ := syntax_sources_suite (tools, layouts);
+    let _ := syntax_sources_suite (tools, formatted, layouts);
     let _ := syntax_tokens_suite (tools, formatted);
     let _ := syntax_brackets_suite (tools, formatted);
     let _ := syntax_corpora_suite (tools, rows);
