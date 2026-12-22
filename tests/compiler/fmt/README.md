@@ -67,9 +67,12 @@ filter that looked into the hole kept a blank line there.
 ## Representative sources
 
 The runner also formats every tracked `.lr` file below `lyren/.x/tests`,
-`lyren/.x/spec`, `lyren/syntax`, `lyren/fmt`, `tests/dependent` and the
+`lyren/.x/spec`, `lyren/syntax`, `lyren/fmt`, `tests/dependent`, the
 `cases` directory of each suite in `tests/compiler`, such as the guard,
-default and recursion cases. A second `lr fmt --next` over each result
+default and recursion cases, and the accepted and rejected typed clauses
+of [tests/compiler/clauses](../clauses/), as
+[04-typed-clauses.md](../../../lyren/.x/spec/04-typed-clauses.md) asks.
+A second `lr fmt --next` over each result
 must print it unchanged. [check.lr](check.lr), built after the syntax
 library and [rewrite.lr](../syntax/rewrite.lr), then judges the first
 result without the layout pass:
