@@ -1,0 +1,72 @@
+// syntax_edit of lyren/.x/tests/syntax.jsonl deletes an inner closing
+// brace, then restores it: the brace of a group in a hole, which leaves
+// the hole open, and of braces in braces. A third edit deletes the
+// parenthesis of a group in a hole, which recovers inside the hole. Each
+// edit must recover with the located tree written from the rules in
+// lyren/syntax/README.md, and keep the next declaration. Restored on the
+// same arena, the source must give the node table of the clean parse byte
+// for byte, spans included, so no state of the broken parse survives. The
+// program lays nothing out, so its unit holds no layout. tokens.lr checks
+// the token spans of the same edit.
+let edits_case :=
+  | (i : u32) : (bytes, bytes, bytes, bytes) -> match i with
+    | 0 -> ("hole", "let s := \"${f {x}}\"\nlet g := 2",
+      "let s := \"${f {x}\"\nlet g := 2",
+      "(unit (let s (error \"${f {x}\")) (let g 2))")
+    | 1 -> ("braces", "let r := f {a := g {b := 1}}\nlet g := 2",
+      "let r := f {a := g {b := 1}\nlet g := 2", check_join
+        "(unit (let r (app f (braces (field a (app g (braces (field b 1))))"
+        " (missing close@27)))) (let g 2))")
+    | 2 -> ("group", "\"${f (x)}\"", "\"${f (x}\"",
+      "(string \"${f (x}\" (hole (app f (group x (missing close@7)))))")
+    | _ -> ("", "", "", "")
+
+let edits_nodes :=
+  | (b : bytes) : u32 -> (load_word b 20) - syntax_node_base
+
+let edits_save :=
+  | (b saved : bytes) (i last : u32) : u32 -> match i < last with
+    | false -> last
+    | true  -> (
+      let _ := put (saved, i, get (b, syntax_node_base + i));
+      edits_save b saved (i + 1) last
+    )
+
+let edits_kept :=
+  | (b saved : bytes) (i last : u32) : bool -> match i < last with
+    | false -> true
+    | true  -> match (get (saved, i)) == (get (b, syntax_node_base + i)) with
+      | true  -> edits_kept b saved (i + 1) last
+      | false -> false
+
+let edits_cases :=
+  | (b out saved : bytes) (i : u32) : u32 -> (
+    let (id, clean, edited, want) := edits_case i;
+    match size id with
+      | 0 -> i
+      | _ -> (
+        let tree := parsed_tree id b out clean true observe_located;
+        let nodes := edits_nodes b;
+        let _ := edits_save b saved 0 nodes;
+        let broken := parsed_tree id b out edited false observe_located;
+        let _ := match check_same broken want 0 with
+          | true  -> 0
+          | false -> show_tree id broken want;
+        let again := parsed_tree id b out clean true observe_located;
+        let _ := check_require id (check_same again tree 0) "restored tree differs";
+        let kept := match nodes == (edits_nodes b) with
+          | true  -> edits_kept b saved 0 nodes
+          | false -> false;
+        let _ := check_require id kept "restored nodes differ";
+        edits_cases b out saved (i + 1)
+      )
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let b := alloc syntax_arena_size;
+    let out := alloc 4096;
+    let edits := edits_cases b out (alloc 4096) 0;
+    let _ := check_require "edits" (edits == 3) "expected 3 edits";
+    check_put "edits: 3 inner closers deleted, recovered and restored\n"
+  )
