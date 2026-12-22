@@ -95,9 +95,28 @@ Type constructors take ordinary terms. `uint 64 3` applies the width, then const
 
 ### Labels, spread and assignment
 
-A group of labeled arguments is one product. Match by label independently of physical order. Reject duplicate explicit fields, unknown labels and missing required fields. Do not curry missing fields. Shorthand requires a unique in-scope value. Evaluate a default only when omitted. Its effects belong to that call and it may read preceding initialized fields.
+Product identity includes component order, the presence and spelling of
+each label, and the component types in their preceding binder contexts.
+Compare components in sequence. Never sort labels for conversion.
+Thus `(x : u32, y : u32)` and `(y : u32, x : u32)` are distinct even
+with identical machine layouts. Neither converts to the positional
+`(u32, u32)`. Reconstruct explicitly to permute fields. This rule
+does not prescribe physical offsets or weaken nominal identity.
 
-A leading `..` at a component spreads a value. Positional spread preserves order. Named spread retains labels. Allow one explicit override, require resolution of competing sources and preserve unused owned fields in the source where partial moves are legal. Spread cannot expose hidden representation. Recompute dependent implicit fields from the replacement. A spread field already present is not a missing default.
+A group of labeled arguments is one product. In construction, calls and
+patterns, explicit fields must follow declaration order. Check labels
+and positions together. Never reorder by expected type. Reject repeated,
+unknown or missing required fields. Do not curry missing fields.
+[Defaults](07-defaults.md#products) may fill gaps in construction.
+They do not change the relative order of supplied fields.
+
+Write both sides even when they have the same spelling. In expressions
+`(x := x, y := y)` reads two values. In a pattern it binds two names.
+`(x, y)` is always positional. Neither `:x` nor `x :=` abbreviates
+`x := x`. A missing right side remains incomplete during editing.
+This supersedes historical shorthand example R165.
+
+A leading `..` at a component spreads a value. Positional spread preserves order. Named spread retains labels and order. Check the resulting sequence after resolving overrides. An override replaces its original slot. Allow one explicit override, require resolution of competing sources and preserve unused owned fields in the source where partial moves are legal. Spread cannot expose hidden representation. Recompute dependent implicit fields from the replacement. A spread field already present is not a missing default.
 
 `(x, y) = (y, x)` reads all right sides before writing, recursively respecting shape. A failure during RHS evaluation leaves the destinations unassigned by this operation, without rolling back unrelated effects. Reject conflicting destinations and invalid dependent lengths. Allow swaps of distinct noncopyable owners. Multiple stores do not constitute an atomic operation.
 

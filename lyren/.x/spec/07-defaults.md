@@ -52,7 +52,8 @@ supplied by declared initializers. Lower that path to the same unit
 operation. An explicitly supplied unit case and an overlapping generated
 one must not compete. Reject duplicate domains at the origin.
 
-1. Check labels, visibility, required fields and dependencies before
+1. Check [label order](02-language.md#labels-spread-and-assignment),
+   visibility, required fields and dependencies before
    execution. A default may depend only on earlier initialized fields.
 2. Evaluate explicit arguments once in source order. Fill omitted fields
    once in declaration order using the actual preceding values. Suppress
@@ -104,5 +105,6 @@ marks [scenarios](../tests/defaults.jsonl) without programs as pending.
 An accepted checker verdict alone does not establish runtime cost.
 For records, use the indicated labeled fields. Check each observation independently
 of diagnostic wording. Compare direct and specialized calls after
-erasure, including effect traces and allocations. Keep the older
-[R165–R168 cases](../../../tests/cases.jsonl) as controls.
+erasure, including effect traces and allocations. The [older cases](../../../tests/cases.jsonl) are historical.
+R165 used shorthand. See [explicit fields](../../../tests/compiler/defaults/cases/ordered.lr)
+and [positional rejection](../../../tests/compiler/defaults/cases/bare_names.lr).

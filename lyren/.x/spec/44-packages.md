@@ -113,8 +113,8 @@ let app := library (source := "app.lr", deps := inputs)
 
 Here `env.deps.backend` is stable across target choices. The selected
 provider still participates in resolution and build keys. Never infer
-a label from a path suffix, package name or function body. Ordinary
-product shorthand and spread rules apply. Reject lists and positional
+a label from a path suffix, package name or function body. Follow the [ordered product rules](02-language.md#labels-spread-and-assignment).
+Write both sides even for `ui := ui`. Reject lists and positional
 fields. In particular, `(catalog.json)` groups one expression and
 `(json := catalog.json,)` declares one field.
 
@@ -125,7 +125,10 @@ fetching either dependency, even if both name the same provider.
 Different labels for the same resolved instance preserve nominal identity.
 A local label alone cannot assert that independent edges share an instance.
 Evaluate expressions in source order and use canonical label order for
-resolution and lock serialization.
+resolution and lock serialization. Canonicalization occurs only after
+checking the source product. A fixed plugin input schema requires its
+declaration order. Two separately inferred dependency products may have
+different types yet describe the same labeled graph.
 
 Go to definition on `env.deps.json` opens the local field. On the right
 side, `catalog.formats.json` navigates to its catalog declaration.
@@ -175,8 +178,7 @@ let app := library (
 
 Go to definition on a field opens its declaration. References and rename
 follow the symbol across members and aliases, excluding unrelated fields
-and literals. Expand shorthand when needed to preserve a local label during
-a binding rename. Show the declared
+and literals. Rename a binding on the right independently of its local label. Show the declared
 origin and constraint on hover, with the locked version for the selected
 configuration when known. Open resolved source is a separate, offline
 operation. Report missing or stale evidence. Do not fetch during editing.

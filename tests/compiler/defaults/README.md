@@ -27,7 +27,7 @@ lists the verdict.
   the run whole, as in `direct accepted entries 0 body - drops end value
   retry_count 3`: `main` returned a `retry_count` that holds 3, and it was
   dropped once after `main` ended. A run that logged lists its entries
-  after `logs`, as row order's `logs c,a,b,d`.
+  after `logs`, as row order's `logs a,c,b,d`.
 - A scenario row states its observation in words, which the replay does
   not parse. The listing keeps the rule of each verdict and each run, so
   rows.txt pins them, and each rejected row has an accepted neighbor below
@@ -42,6 +42,9 @@ lists the verdict.
 
 | Case | Next to | Shows |
 | --- | --- | --- |
+| [ordered](cases/ordered.lr) | order | Same-name fields require explicit labels. |
+| [reversed](cases/reversed.lr) | order | Swapping two u32 fields fails. |
+| [bare_names](cases/bare_names.lr) | order | Positional names cannot fill labeled fields. |
 | [compact](cases/compact.lr) | direct | Both constructor clauses work on one line. |
 | [edge](cases/edge.lr) | range | 255 still fits the u8 constructor. |
 | [byte](cases/byte.lr) | scalar | `u8 256` is rejected as a type. |
@@ -112,7 +115,7 @@ Each of these changes made the comparison fail.
   status`.
 - The evaluator from before records: row depend stops at
   `unsupported 1@73`, `run: did not complete`. Row order run with
-  request `R` lacks `logs c,a,b,d` and differs from rows.txt.
+  request `R` lacks `logs a,c,b,d` and differs from rows.txt.
 - The checker whose default needs a unit entry: row derive is
   `rejected type`, `verdict: differs from the status`.
 
