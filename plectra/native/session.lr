@@ -40,6 +40,17 @@ let model_count :=
 let declaration_cell :=
   | (i : u32) -> 803000 + (3 * i)
 
+// Staging holds the decoded, indexed and encoded copy of the published
+// source from the end of a build until the next stage_input. Only then
+// may an edit reuse its symbols, blocks and function indices.
+let staging_current :=
+  | (b : bytes) -> (get (b, 818030)) == 1
+
+let mark_staging :=
+  | (b : bytes) (current : bool) -> match current with
+    | true  -> put (b, 818030, 1)
+    | false -> put (b, 818030, 0)
+
 let install_word :=
   | (b : bytes) (at : u32) (word : bytes) ->
     copy_range b at word 0 (size word)
@@ -104,7 +115,9 @@ let compile_session :=
     let longest = group_lengths b live 0;
     let sorted = sort_names b longest 0;
     let numbered = number_functions b sorted 0;
-    publish_module b numbered public count
+    let status = publish_module b numbered public count;
+    let _ = mark_staging b true;
+    status
   )
 
 // The arena can hold only one workspace. A region this large must
@@ -120,6 +133,7 @@ let valid_range :=
 
 let stage_input :=
   | (b input : bytes) (offset length : u32) -> (
+    let _ = mark_staging b false;
     let _ = clear_symbols b (value_at (b, 820200));
     let end = copy_range b 1 input offset length;
     let _ = put (b, end, 0);
@@ -162,36 +176,6 @@ let session_start :=
         build_session b input offset length bounded true
       )
 
-// Resubmitting the published source to a settled session would hit
-// every fragment and reproduce the module, omissions and cache. Report
-// that result after one comparison. session_rebuild always recompiles.
-let unchanged_source :=
-  | (b input : bytes) (offset length : u32) -> match true with
-    | _ when differs length (model_size b) -> false
-    | _ when session_settled b ->
-      same_between b (model_start 0) input offset length
-    | _ -> false
-
-let reuse_published :=
-  | (b : bytes) -> (
-    let live = (session_rebuilt b) + (session_reused b);
-    let _ = store (b, 818012, 0);
-    let _ = store (b, 818015, live);
-    0
-  )
-
-let reset_source :=
-  | (b input : bytes) (offset length : u32) ->
-    match unchanged_source b input offset length with
-      | true  -> reuse_published b
-      | false -> build_session b input offset length 0 false
-
-let session_reset :=
-  | (b input : bytes) (offset length : u32) -> match true with
-    | _ when (model_size b) == 0 -> 3
-    | _ when valid_range b input offset length -> reset_source b input offset length
-    | _ -> 2
-
 let session_rebuild :=
   | (b : bytes) -> match model_size b with
     | 0 -> 3
@@ -202,77 +186,9 @@ let session_rebuild :=
         | _ -> compile_session b first
     )
 
-// Compare a decoded replacement name with a raw declaration without
-// modifying the published source. It has already passed Wire validation.
-let matches_declaration :=
-  | (b : bytes) (p name : u32) : bool -> match get (b, p) with
-    | 34 -> (get (b, name)) == 0
-    | _  -> (
-      let (letter, width) = match get (b, p) with
-        | 92 -> (ascii_escape b p, 6)
-        | _  -> (get (b, p), 1);
-      match letter == (get (b, name)) with
-        | true  -> matches_declaration b (p + width) (name + 1)
-        | false -> false
-    )
-
-let find_declaration :=
-  | (b : bytes) (name n : u32) : u32 -> match n with
-    | 0 -> 0
-    | _ -> (
-      let p = value_at (b, declaration_cell (n - 1));
-      match matches_declaration b p name with
-        | true  -> p
-        | false -> find_declaration b name (n - 1)
-    )
-
+// Return the brace that opens the innermost object around p. Edits and
+// replacements only call this inside a validated model.
 let opening_brace :=
   | (b : bytes) (p : u32) : u32 -> match get (b, p) with
     | 123 -> p
     | _   -> opening_brace b (p - 1)
-
-// Wire names cannot contain braces and function objects do not nest.
-// Pending keys are unused until the complete splice has passed validation.
-let splice_function :=
-  | (b input : bytes) (offset length p : u32) -> (
-    let first = opening_brace b p;
-    let after = (seek b p 125) + 1;
-    let model = model_start 0;
-    let total = ((model_size b) - (after - first)) + length;
-    match (session_capacity b) < total with
-      | true  -> 2
-      | false -> (
-        let at = pending_start 0;
-        let edit = copy_range b at b model (first - model);
-        let tail = copy_range b edit input offset length;
-        let remaining = (model + (model_size b)) - after;
-        let _ = copy_range b tail b after remaining;
-        build_session b b at total 0 false
-      )
-  )
-
-// Splice just the object. Retaining the caller's surrounding whitespace
-// would grow the stored model on every repetition of the same edit.
-let replace_function :=
-  | (b input : bytes) (offset length : u32) -> (
-    let start = stage_input b input offset length;
-    let (end, slot) = read_function b start;
-    match end == (length + 1) with
-      | false -> 1
-      | true  -> (
-        let name = spelling b slot;
-        let p = find_declaration b name (model_count b);
-        let object = offset + (start - 1);
-        let width = ((seek b start 125) - start) + 1;
-        match p with
-          | 0 -> 3
-          | _ -> splice_function b input object width p
-      )
-  )
-
-let session_replace :=
-  | (b input : bytes) (offset length : u32) -> match true with
-    | _ when (model_size b) == 0 -> 3
-    | _ when valid_range b input offset length ->
-      replace_function b input offset length
-    | _ -> 2

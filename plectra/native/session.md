@@ -10,14 +10,18 @@ P=plectra/native
 Q=tests/compiler/plectra-native
 cat plectra/wire.lr "$P/session_wire.lr" \
   "$P"/{index,order,instructions,module,session_verify}.lr \
-  "$P"/{session_cache,session_module,session}.lr > "$D/lib.lr"
-cat "$D/lib.lr" "$Q/session.lr" > "$D/unit.lr"
-cat "$D/lib.lr" "$Q/session_bounds.lr" > "$D/bounds.lr"
-cat "$D/lib.lr" "$Q/session_limits.lr" > "$D/large.lr"
-cat "$D/lib.lr" "$Q/session_probe.lr" > "$D/probe.lr"
+  "$P"/{session_cache,session_module,session,session_edit}.lr > "$D/lib.lr"
+cat "$D/lib.lr" "$P/session_replace.lr" > "$D/checks.lr"
+cat "$D/checks.lr" "$Q/session.lr" > "$D/unit.lr"
+cat "$D/checks.lr" "$Q/session_bounds.lr" > "$D/bounds.lr"
+cat "$D/checks.lr" "$Q/session_edits.lr" > "$D/edits.lr"
+cat "$D/checks.lr" "$Q/session_limits.lr" > "$D/large.lr"
+cat "$D/checks.lr" "$Q/session_probe.lr" > "$D/probe.lr"
 ```
 
-[plectra.lr](../../.x/plectra.lr) holds the same list for the checks.
+[plectra.lr](../../.x/plectra.lr) holds the same lists. Append
+`session_replace.lr` only to call `session_replace`. C0 reads at most
+81,919 source bytes, and the timed benchmark only fits without it.
 Keep the [standalone compiler](README.md) unchanged. Leave out
 `verify.lr` and `main.lr` in session builds. The one-shot verifier traps on
 a rejected module. The recoverable reader supplies the same symbol layout
@@ -32,7 +36,7 @@ An update consumes its input synchronously and keeps its own source copy.
 | Call | Operation |
 | --- | --- |
 | `session_start b limit input offset length` | Build cold with a u32 limit |
-| `session_reset b input offset length` | Replace the module with reuse, or keep a settled one |
+| `session_reset b input offset length` | Replace the module with reuse, patch one function or keep it |
 | `session_replace b input offset length` | Replace one function by decoded name |
 | `session_rebuild b` | Recompile the published source with reuse |
 
@@ -84,8 +88,34 @@ fragment is retained. A build with only hits does too. Retention limit
 zero never settles. Resubmitting the byte-identical published source to a
 settled session would hit every fragment and change nothing. So
 `session_reset` compares the input with the stored model and reports zero
-rebuilt and every live function reused, without rescanning. Any other
-input, and `session_rebuild`, takes the full path.
+rebuilt and every live function reused, without rescanning.
+
+## Editing one function in place
+
+[session_edit.lr](session_edit.lr) handles a settled reset whose input
+has the stored length but differs from the model. The comparison that
+looks for an unchanged source also finds the first difference. The
+enclosing function object must contain every difference. The bytes
+after it must match the model.
+
+Staging still holds the last build's decoded source, symbols, blocks and
+function indices. Only stage_input discards it. The session copies the
+new object over the old one in staging and reads it with the session
+reader. It must decode to the same symbol and arity, resolve every name
+to an existing symbol and end where the old object ended. Each callee
+must already be live, and the encoded calls must name the same indices
+in the same order. The live set and every index then stay the same, so
+every other live function would hit the cache. The edited function is
+prepared and committed exactly as a full build would. Its body entry is
+written over the old one, which must have the same size. A dead function
+cannot change the module, so the session reports what it reports for an
+unchanged reset.
+
+Any failed condition, including an invalid object, falls back to the
+full path before the cache, module or model changes. Only the full path
+rejects input. A length change, an edit to the exports or several
+objects, a new callee or a wider body take it too, as does
+`session_rebuild`. Replacement always takes the full path.
 
 The 961,100-byte workspace fits the current C0 arena. Session input and
 the complete edited source are each limited to **108,000 bytes**. The
@@ -112,6 +142,7 @@ resource cases in separate invocations to give each a fresh fuel budget.
 ```
 "$D/unit" < /dev/null
 "$D/bounds" < /dev/null
+"$D/edits" < /dev/null
 "$D/large" < /dev/null
 printf S | "$D/large"
 "$D/probe" < plectra/examples/poly.json > "$D/session.wasm"
@@ -128,7 +159,14 @@ still accepts the next edit after a failed update. The bounds suite calls
 each update on an empty session, clamps the limit to 24 bits and rejects
 ranges past the buffer or across the stored model. It fills the model
 to capacity, so a longer replacement must fail and an equally long one
-must fit. The resource cases exercise 8,500 constants, the input
+must fit. The edit suite resets each same-length edit twice from the
+same cold start, the second time after a rejected update has discarded
+staging. Status, module bytes and all four counters must agree with and
+without eviction. It covers live, dead and recursive bodies, a moved
+name field, an escaped name and each fallback named above. Successive
+edits, a revert that hits the cache, a later rebuild and a later
+replacement must agree with a cold build. The resource cases exercise
+8,500 constants, the input
 boundary, byte-budget eviction and an allocation-free snapshot. The
 probe accepts one module on stdin. Its warm pass calls `session_rebuild`,
 so it still restores every fragment. Success requires cold and warm bytes

@@ -1,0 +1,283 @@
+// lint: width=88
+// A reset that keeps the source length and changes one function object
+// can reuse what the last build derived from every other function.
+// Each check below runs before the cache, module or model changes. If
+// any fails, the reset takes the full path, which alone decides whether
+// the input is valid. Nothing here can reject an update.
+
+// Keep the published spelling of the edited name while its object is
+// overwritten in staging. A name has at most 96 bytes plus NUL, which
+// fits below the sort heads at 819210.
+let saved_name :=
+  | (_ : u32) -> 818100
+
+let matching_prefix :=
+  | (a : bytes) (p : u32) (b : bytes) (q n i : u32) : u32 -> match true with
+    | _ when i == n -> n
+    | _ when differs (get (a, p + i)) (get (b, q + i)) -> i
+    | _ -> matching_prefix a p b q n (i + 1)
+
+let save_name :=
+  | (b : bytes) (p at : u32) : u32 -> (
+    let letter = get (b, p);
+    let _ = put (b, at, letter);
+    match letter with
+      | 0 -> at
+      | _ -> save_name b (p + 1) (at + 1)
+  )
+
+// Declaration offsets are kept in symbol order. Return the cell of the
+// one whose name lies in [first, after), or zero.
+let declaration_inside :=
+  | (b : bytes) (first after n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (
+      let cell = declaration_cell (n - 1);
+      let name = value_at (b, cell);
+      match (name - first) < (after - first) with
+        | true  -> cell
+        | false -> declaration_inside b first after (n - 1)
+    )
+
+let leb_value :=
+  | (b : bytes) (p value weight : u32) : (u32, u32) -> (
+    let x = get (b, p);
+    match x < 128 with
+      | true  -> (p + 1, value + (x * weight))
+      | false -> leb_value b (p + 1) (value + ((x - 128) * weight)) (weight * 128)
+  )
+
+let skip_leb :=
+  | (b : bytes) (p : u32) : u32 -> match (get (b, p)) < 128 with
+    | true  -> p + 1
+    | false -> skip_leb b (p + 1)
+
+// The writer emits the type, function, export and code sections in
+// that order. Return the start of the code section payload.
+let code_section :=
+  | (b : bytes) (p : u32) : u32 -> (
+    let (payload, length) = leb_value b (p + 1) 0 1;
+    match get (b, p) with
+      | 10 -> payload
+      | _  -> code_section b (payload + length)
+  )
+
+// Return the size prefix of the body entry with this function index.
+let body_entry :=
+  | (b : bytes) (p i : u32) : u32 -> match i with
+    | 0 -> p
+    | _ -> (
+      let (payload, length) = leb_value b p 0 1;
+      body_entry b (payload + length) (i - 1)
+    )
+
+let code_after_locals :=
+  | (b : bytes) (p : u32) -> match get (b, p) with
+    | 0 -> p + 1
+    | _ -> (skip_leb b (p + 1)) + 1
+
+// Every encoded instruction but add, sub and mul has one LEB128
+// immediate. Return the position of the next call target, or end.
+let next_call :=
+  | (b : bytes) (p end : u32) : u32 -> match true with
+    | _ when p == end                 -> end
+    | _ when (get (b, p)) == 16       -> p + 1
+    | _ when ((get (b, p)) - 106) < 3 -> next_call b (p + 1) end
+    | _                               -> next_call b (skip_leb b (p + 1)) end
+
+// Equal call sequences keep the live set and every function index. The
+// old range ends at the final 0x0b, so its local.get of the result is
+// skipped like any other instruction. LEB128 ends at the first byte
+// below 128, so equal bytes over the old width imply equal widths.
+let same_calls :=
+  | (b : bytes) (p old_end q new_end : u32) : bool -> (
+    let old_call = next_call b p old_end;
+    let new_call = next_call b q new_end;
+    let width = (skip_leb b old_call) - old_call;
+    match true with
+      | _ when old_call == old_end -> new_call == new_end
+      | _ when new_call == new_end -> false
+      | _ when same_range b old_call new_call width ->
+        same_calls b (old_call + width) old_end (new_call + width) new_end
+      | _ -> false
+  )
+
+let reuse_published :=
+  | (b : bytes) -> (
+    let live = (session_rebuilt b) + (session_reused b);
+    let _ = store (b, 818012, 0);
+    let _ = store (b, 818015, live);
+    0
+  )
+
+// The new body has passed validation. Overwrite the old entry only if
+// it has the same size and calls the same functions in the same order.
+// The fragment is prepared exactly as session_sections would. Every
+// other live function would hit, so this is the only pending entry.
+let patch_body :=
+  | (b : bytes) (slot index live : u32) -> (
+    let (length, end, added, miss) = prepare_fragment b slot (pending_start 0);
+    let code = code_section b ((module_start 0) + 8);
+    let (entries, _) = leb_value b code 0 1;
+    let entry = body_entry b entries index;
+    let (payload, old_length) = leb_value b entry 0 1;
+    let start = block_start b slot;
+    let stop = start + (value_at (b, (spelling b slot) - 6));
+    let old_code = code_after_locals b payload;
+    let last = (payload + old_length) - 1;
+    match true with
+      | _ when differs length old_length -> false
+      | _ when same_calls b old_code last start stop -> (
+        let _ = commit_fragments b end added miss;
+        let written = append_body b entry slot;
+        let _ = append_byte b written 11;
+        let _ = store (b, 818012, miss);
+        let _ = store (b, 818015, live - miss);
+        true
+      )
+      | _ -> false
+  )
+
+// A live function keeps its index only if every callee is already live,
+// so discover_calls must not queue another. Its count of values sizes
+// the locals. A dead function cannot change the module or the cache.
+let rebuild_body :=
+  | (b : bytes) (slot index : u32) -> (
+    let live = (session_rebuilt b) + (session_reused b);
+    let start = block_start b slot;
+    let (total, count) = discover_calls b start live 0;
+    let _ = store (b, start - 3, count);
+    match total == live with
+      | true  -> patch_body b slot index live
+      | false -> false
+  )
+
+// Index the staged object as index_functions would. bind_definition
+// copies the export flag over the reachability mark, so restore it.
+// Callers encode this function through the index stored before its
+// name, which may have moved within the object.
+let bind_object :=
+  | (b : bytes) (staged slot index reach : u32) -> (
+    let fields = after_token b staged 123;
+    let _ = definition b fields 0 0 0;
+    let _ = put (b, slot + 7, reach);
+    let _ = store (b, (spelling b slot) - 3, index);
+    match reach with
+      | 0 -> (
+        let _ = reuse_published b;
+        true
+      )
+      | _ -> rebuild_body b slot index
+  )
+
+// Point the symbol at a stable copy of its name before staging the new
+// object. Clear the low byte of its block pointer, which the reader
+// would otherwise take for a duplicate definition. The object must read
+// back as the same symbol and arity without interning another name.
+let read_object :=
+  | (b input : bytes) (source staged width slot : u32) -> (
+    let index = function_index b slot;
+    let reach = get (b, slot + 7);
+    let _ = save_name b (spelling b slot) (saved_name 0);
+    let _ = store (b, slot, saved_name 0);
+    let _ = mark_staging b false;
+    let _ = copy_range b staged input source width;
+    let symbols = value_at (b, 820200);
+    let _ = put (b, slot + 4, 0);
+    let (end, id) = read_function b staged;
+    match true with
+      | _ when differs id slot                          -> false
+      | _ when differs end (spaces (b, staged + width)) -> false
+      | _ when differs symbols (value_at (b, 820200))   -> false
+      | _ -> bind_object b staged slot index reach
+  )
+
+// Staging mirrors the model one byte later. Publish the source and the
+// new declaration offset only after the module is final.
+let publish_object :=
+  | (b input : bytes) (source first width cell : u32) -> (
+    let model = model_start 0;
+    let staged = 1 + (first - model);
+    let slot = lookup b (1 + ((value_at (b, cell)) - model));
+    match true with
+      | _ when slot == 0 -> false
+      | _ when read_object b input source staged width slot -> (
+        let _ = copy_range b first input source width;
+        let _ = store (b, cell, model + ((spelling b slot) - 1));
+        let _ = mark_staging b true;
+        true
+      )
+      | _ -> false
+  )
+
+// The first difference lies in the object from first through after.
+// The rest of the input must match the model byte for byte.
+let replace_object :=
+  | (b input : bytes) (offset first after : u32) -> (
+    let model = model_start 0;
+    let tail = after + 1;
+    let end = model + (model_size b);
+    let rest = offset + (tail - model);
+    let cell = declaration_inside b first tail (model_count b);
+    match true with
+      | _ when cell == 0 -> false
+      | _ when same_between b tail input rest (end - tail) ->
+        publish_object b input (offset + (first - model)) first (tail - first) cell
+      | _ -> false
+  )
+
+// Wire objects do not nest and names cannot hold braces. Any brace
+// before the first difference other than the module's opens a function.
+let edit_object :=
+  | (b input : bytes) (offset at brace : u32) -> (
+    let first = opening_brace b at;
+    let after = seek b first 125;
+    match true with
+      | _ when first == brace -> false
+      | _ when after < at     -> false
+      | _ -> replace_object b input offset first after
+  )
+
+// A difference at or before the module's brace has no object around it.
+let edit_in_place :=
+  | (b input : bytes) (offset lo : u32) -> (
+    let brace = spaces (b, model_start 0);
+    let at = (model_start 0) + lo;
+    match at < (brace + 1) with
+      | true  -> false
+      | false -> edit_object b input offset at brace
+  )
+
+let rebuild_source :=
+  | (b input : bytes) (offset length : u32) ->
+    build_session b input offset length 0 false
+
+let edit_or_rebuild :=
+  | (b input : bytes) (offset length lo : u32) ->
+    match edit_in_place b input offset lo with
+      | true  -> 0
+      | false -> rebuild_source b input offset length
+
+// Resubmitting the published source to a settled session would hit
+// every fragment and reproduce the module, omissions and cache. Report
+// that result after one comparison. session_rebuild always recompiles.
+let settled_reset :=
+  | (b input : bytes) (offset length : u32) -> (
+    let lo = matching_prefix b (model_start 0) input offset length 0;
+    match true with
+      | _ when lo == length      -> reuse_published b
+      | _ when staging_current b -> edit_or_rebuild b input offset length lo
+      | _                        -> rebuild_source b input offset length
+  )
+
+let reset_source :=
+  | (b input : bytes) (offset length : u32) -> match true with
+    | _ when differs length (model_size b) -> rebuild_source b input offset length
+    | _ when session_settled b             -> settled_reset b input offset length
+    | _                                    -> rebuild_source b input offset length
+
+let session_reset :=
+  | (b input : bytes) (offset length : u32) -> match true with
+    | _ when (model_size b) == 0 -> 3
+    | _ when valid_range b input offset length -> reset_source b input offset length
+    | _ -> 2
