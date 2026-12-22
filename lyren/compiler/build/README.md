@@ -35,7 +35,7 @@ let main :=
 ```
 
 The program writes the same records as the dedicated reader. For the
-[package example](../../../tests/compiler/workspace/data/build/literal.lr)
+[package example](../../../tests/compiler/build/modules/literal.lr)
 and the request `demo`, `arm64`, `arm64` they are
 
 ```text
@@ -46,9 +46,10 @@ depends	app	//demo:core
 ```
 
 The planner reads these rows unchanged. The
-[workspace suite](../../../tests/compiler/workspace/ordinary.lr) compares
+[configuration suite](../../../tests/compiler/build/ordinary.lr) compares
 them with the dedicated reader's rows for the equivalent manifest and
-plans `//demo:app` from them.
+plans `//demo:app` from them. It is member 32 of the
+[native replay](../../../tests/compiler/suites.lr).
 
 ## Host and target
 
@@ -56,7 +57,7 @@ Each architecture field is `x86_64` or `arm64`. Any other request stops
 with C1 before the module runs. The evaluating host and the product
 target are separate fields, so a module can select by `target_arch`
 without regard to the machine that plans it. Only the selected arm of a
-match runs. The [target example](../../../tests/compiler/workspace/data/build/target.lr)
+match runs. The [target example](../../../tests/compiler/build/modules/target.lr)
 publishes `start_arm64.lr` for the request `demo`, `x86_64`, `arm64` and
 `start_x86_64.lr` when the pair is reversed.
 
@@ -86,6 +87,27 @@ any depth and the trapping bodies of host imports, which plain C0 never
 binds. The host itself reads the request before the root runs and writes
 rows only after it returns. Publication checks every name and path first,
 so a rejected value leaves no rows.
+
+In C0 a module can reach the outside world only through stream I/O or
+the trusted host imports of the
+[native backend](../backends/native/), which only the process binder
+links. The [effect cases](../../../tests/compiler/build/effects.lr) join
+the real import files before a module and expect C14 at the primitive
+that a helper reaches.
+
+| Scenario | Helper | C14 names |
+| --- | --- | --- |
+| clock | reads the monotonic clock | `host_monotonic` |
+| spawn | forks and executes a generator | `host_fork` |
+| ambient | reads HOME from `/proc/self/environ` | `host_open` |
+| random | reads `/dev/urandom` | `host_open` |
+| network | runs curl on an undeclared URL | `host_fork` |
+
+No import exists for entropy or the network, so those two attempts are
+rejected as a host read and a process launch. The diagnostic does not
+name the category. Declaring the imports is harmless while the root
+cannot reach them. A clock read in an arm that only x86_64 targets take
+is rejected for every request.
 
 ## Limits
 
