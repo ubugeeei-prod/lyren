@@ -37,7 +37,9 @@ shows its own verdicts, so the results of the two checkers are never
 merged. Rows inference_partial and inference_arrow and cases
 full_application and arrow_mismatch take the dependent pipeline. Through
 the next-dialect checker the same split stops as `unsupported clauses`,
-which case several_inputs records.
+which case several_inputs records. Cases dependent_alias and
+opaque_result put the rules of rows inference_alias and inference_result
+to the dependent checker too, so two independent checkers agree on them.
 
 The comparator reads those lines, the scenario rows, the readings, the
 adjacent [cases.jsonl](cases.jsonl) and the programs, and its output must
@@ -111,6 +113,8 @@ a rejection.
 | [written_arrow](cases/written_arrow.lr) | inference_arrow | A written `meters -> u32` would choose a candidate, which this checker does not yet do: unsupported, never a rejection. |
 | [expected_domain](cases/expected_domain.lr) | inference_arrow | Passing the set where an input expects `meters -> u32` is unsupported for the same reason. |
 | [dispatch](cases/dispatch.lr) | inference_head | Runs: the checker accepts `describe (seconds 5)`, and the evaluator stops at the call rather than give the meters candidate's 1. |
+| [dependent_alias](cases/dependent_alias.lr) | inference_alias | Dependent: the same u32 and `word` clauses overlap, E40, as the next-dialect checker's coverage error says. |
+| [opaque_result](cases/opaque_result.lr) | inference_result | Dependent: an input of opaque type matches neither candidate, E43, although the bool result fits one: a result type does not choose. |
 | [unknown_result](cases/unknown_result.lr) | inference_result | A signature that differs only in effects is an effect error, although the comparison stopped before it solved the unknown result. |
 | [mismatched_result](cases/mismatched_result.lr) | inference_result | A result of another type stays a type error. |
 | [most_candidates](cases/most_candidates.lr) | inference_head | A set holds 32 candidates, and the last one is selected. |
@@ -152,5 +156,5 @@ printf C | cat - image | ./checker
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite in 13.0 s,
-including eight compilations, 31 programs and one run. Building the
+including eight compilations, 33 programs and one run. Building the
 dependent checker's unit takes the largest share.
