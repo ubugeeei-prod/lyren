@@ -373,7 +373,11 @@ U+00E9, with e and U+0301 from `syntax_grapheme`, and with か and the
 combining U+3099. Each pads its header by one space, since each is one
 grapheme. Two keep a leading byte order mark as the first bytes of the
 layout, before `let x := 1` and before a comment that starts the source.
-The runner checks `lexical: 8 layouts at a fixed point`.
+Two keep the spelling of `1.25e-2` and `2.5E+10` while spacing the
+code around them. Last, for `syntax_grapheme`, e and U+0301 is one name
+of 3 bytes, 2 scalars, which the program counts as the bytes that
+continue none, and 1 grapheme by the layout's count. The runner checks
+`lexical: 10 layouts at a fixed point, a grapheme of 2 scalars`.
 
 ## Brackets
 
