@@ -4,9 +4,12 @@ This client runs the [solver scenarios](../elaboration/solver.jsonl)
 against the [standalone solver](../../tono/) as a separate process. It
 includes no solver, compiler, kernel or backend source. Its own formula
 language covers sums and products of names and numerals compared with
-`<` or `<=`, at sort `nat` or `u8_wrapping`. It talks to the solver only
-through the session wire format and evaluates formulas itself, so a
-countermodel is checked without trusting the solver.
+`<` or `<=`, at sort `nat` or `u8_wrapping`, and at sort `proposition`
+names, `false`, `not`, `and`, `or` and right-associative `->`. It talks
+to the solver only through the session wire format and evaluates formulas
+itself, so a countermodel is checked without trusting the solver. For a
+Kripke model it computes forcing at the root of the frame shapes the wire
+contract documents.
 
 ## Phases
 
@@ -60,8 +63,10 @@ A fixture countermodel must refute its row before any other check.
 
 [report.txt](report.txt) is the exact report. The third column is the
 logical cost of the deciding result, or the replay reason for an
-invalid certificate. Rows at sorts `proposition` and `abstract` are
-unsupported until those theories exist.
+invalid certificate. `classical` is open only because the client's own
+forcing check confirms the returned Kripke model; a proposition the
+theory can neither refute nor prove is unknown. Rows at sort `abstract`
+are unsupported until a path theory exists.
 
 ## Kernel checks
 
@@ -78,5 +83,7 @@ input is one little-endian frame index followed by the phase B frames.
 entry. Each case keeps its command words beside the exact output words:
 an ill-typed sum, an unknown opcode, a certificate with the right and the
 wrong multiplier, a header without nodes, a pop without a push, a repeated
-stable identity and an arena below the minimum. A mismatch traps after
-printing the name of the case.
+stable identity, `not (not p)` refuted for p by a two-world chain, p
+entailing `not (not p)` without any countermodel, connectives under
+version 1 and an arena below the minimum. A mismatch traps after printing
+the name of the case.

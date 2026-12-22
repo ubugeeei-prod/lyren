@@ -1,0 +1,196 @@
+// lint: width=88
+// Propositions for rows of sort proposition: names, false, not, and, or
+// and right-associative ->. Emission uses connective commands. Evaluation
+// computes Kripke forcing at the world in context word 8 for the frame in
+// word 9, with each name holding the set of worlds where it is true.
+//
+// Frames follow the wire contract: 0 one world, 1 a chain of two, 2 a
+// chain of three, 3 a root below two incomparable worlds.
+let reachable :=
+  | (frame w v : u32) : bool -> match true with
+    | _ when w == v -> true
+    | _ when frame == 0 -> false
+    | _ when w == 0 -> v < (frame_size frame)
+    | _ when frame == 2 -> match w with
+      | 1 -> v == 2
+      | _ -> false
+    | _ -> false
+
+let frame_size :=
+  | (frame : u32) : u32 -> match frame with
+    | 0 -> 1
+    | 1 -> 2
+    | _ -> 3
+
+let world :=
+  | (ctx : bytes) -> load_word ctx 8
+
+let at_world :=
+  | (ctx : bytes) (w : u32) : u32 -> store_word ctx 8 w
+
+let keyword :=
+  | (text : bytes) (start stop : u32) (literal : bytes) : bool ->
+    match (stop - start) == (size literal) with
+      | true  -> same_text text start literal 0
+      | false -> false
+
+let truth :=
+  | (value : bool) : u32 -> match value with
+    | true  -> 1
+    | false -> 0
+
+let connective :=
+  | (ctx commands : bytes) (kind x y : u32) : u32 -> match mode ctx with
+    | 1 -> (
+      let _ := emit ctx commands 13;
+      emit_term ctx commands kind x y 0 2
+    )
+    | _ -> 0
+
+// A name is an atom unless it spells a keyword. Its value at a world is
+// whether that world belongs to its set.
+let atom_value :=
+  | (text ctx commands : bytes) (start stop : u32) : u32 -> (
+    let found := name_value text ctx commands start stop;
+    let shifted := found / (power_of_two (world ctx));
+    match mode ctx with
+      | 2 -> truth ((shifted % 2) == 1)
+      | _ -> found
+  )
+
+let power_of_two :=
+  | (n : u32) : u32 -> match n with
+    | 0 -> 1
+    | _ -> 2 * (power_of_two (n - 1))
+
+// Evaluate the form at p in every world v above the current one. Return
+// the position after it and 1 when none of those worlds forces it.
+let refuted_above :=
+  | (text ctx commands : bytes) (p stop v here : u32) : (u32, u32) -> (
+    let frame := load_word ctx 9;
+    let _ := at_world ctx v;
+    let (next, value) := parse_unary text ctx commands p stop;
+    let _ := at_world ctx here;
+    let counted := match reachable frame here v with
+      | true  -> value == 1
+      | false -> false;
+    match true with
+      | _ when counted -> (next, 0)
+      | _ when (v + 1) == (frame_size frame) -> (next, 1)
+      | _ -> refuted_above text ctx commands p stop (v + 1) here
+  )
+
+let parse_unary :=
+  | (text ctx commands : bytes) (p stop : u32) : (u32, u32) -> (
+    let start := skip_spaces text p stop;
+    let (kind, after) := token_kind text start stop;
+    match true with
+      | _ when kind == 5 -> (
+        let (inner, value) := parse_implication text ctx commands after stop;
+        let close := skip_spaces text inner stop;
+        let (closing, finish) := token_kind text close stop;
+        match closing with
+          | 6 -> (finish, value)
+          | _ -> (finish, unsupported ctx)
+      )
+      | _ when kind == 1 -> name_or_keyword text ctx commands start after stop
+      | _ -> (after, unsupported ctx)
+  )
+
+let name_or_keyword :=
+  | (text ctx commands : bytes) (start after stop : u32) : (u32, u32) -> match true with
+    | _ when keyword text start after "not" -> negation text ctx commands after stop
+    | _ when keyword text start after "false" ->
+      (after, connective ctx commands 9 0 0)
+    | _ -> (after, atom_value text ctx commands start after)
+
+let negation :=
+  | (text ctx commands : bytes) (p stop : u32) : (u32, u32) -> match mode ctx with
+    | 2 -> refuted_above text ctx commands p stop 0 (world ctx)
+    | _ -> (
+      let (next, inner) := parse_unary text ctx commands p stop;
+      (next, connective ctx commands 10 inner 0)
+    )
+
+let conjunction_tail :=
+  | (text ctx commands : bytes) (p stop left : u32) : (u32, u32) -> (
+    let start := skip_spaces text p stop;
+    let (_, after) := token_kind text start stop;
+    match keyword text start after "and" with
+      | false -> (p, left)
+      | true  -> (
+        let (next, right) := parse_unary text ctx commands after stop;
+        let value := match mode ctx with
+          | 2 -> left * right
+          | _ -> connective ctx commands 11 left right;
+        conjunction_tail text ctx commands next stop value
+      )
+  )
+
+let disjunction_tail :=
+  | (text ctx commands : bytes) (p stop left : u32) : (u32, u32) -> (
+    let start := skip_spaces text p stop;
+    let (_, after) := token_kind text start stop;
+    match keyword text start after "or" with
+      | false -> (p, left)
+      | true  -> (
+        let (middle, first_value) := parse_unary text ctx commands after stop;
+        let (next, right) := conjunction_tail text ctx commands middle stop first_value;
+        let value := match mode ctx with
+          | 2 -> truth (0 < (left + right))
+          | _ -> connective ctx commands 12 left right;
+        disjunction_tail text ctx commands next stop value
+      )
+  )
+
+let parse_disjunction :=
+  | (text ctx commands : bytes) (p stop : u32) : (u32, u32) -> (
+    let (middle, first_value) := parse_unary text ctx commands p stop;
+    let (next, left) := conjunction_tail text ctx commands middle stop first_value;
+    disjunction_tail text ctx commands next stop left
+  )
+
+// An implication is forced where every world above that forces the
+// antecedent forces the consequent. Evaluate both sides at each world.
+let implication_above :=
+  | (text ctx commands : bytes) (p stop v here : u32) : (u32, u32) -> (
+    let frame := load_word ctx 9;
+    let _ := at_world ctx v;
+    let (middle, premise) := parse_disjunction text ctx commands p stop;
+    let arrow := skip_spaces text middle stop;
+    let (_, after) := token_kind text arrow stop;
+    let (next, conclusion) := parse_implication text ctx commands after stop;
+    let _ := at_world ctx here;
+    let broken := match reachable frame here v with
+      | true  -> conclusion < premise
+      | false -> false;
+    match true with
+      | _ when broken -> (next, 0)
+      | _ when (v + 1) == (frame_size frame) -> (next, 1)
+      | _ -> implication_above text ctx commands p stop (v + 1) here
+  )
+
+let parse_implication :=
+  | (text ctx commands : bytes) (p stop : u32) : (u32, u32) -> (
+    let (middle, left) := parse_disjunction text ctx commands p stop;
+    let arrow := skip_spaces text middle stop;
+    let (kind, after) := token_kind text arrow stop;
+    match true with
+      | _ when kind < 10 -> (middle, left)
+      | _ when 10 < kind -> (middle, left)
+      | _ when (mode ctx) == 2 ->
+        implication_above text ctx commands p stop 0 (world ctx)
+      | _ -> (
+        let (next, right) := parse_implication text ctx commands after stop;
+        (next, connective ctx commands 13 left right)
+      )
+  )
+
+// The whole text must be one proposition.
+let parse_proposition :=
+  | (text ctx commands : bytes) (p stop : u32) : u32 -> (
+    let (next, value) := parse_implication text ctx commands p stop;
+    match (skip_spaces text next stop) == stop with
+      | true  -> value
+      | false -> unsupported ctx
+  )
