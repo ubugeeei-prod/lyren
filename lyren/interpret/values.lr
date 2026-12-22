@@ -356,6 +356,18 @@ let position_use :=
     | _ when k == 1 -> 2
     | _ -> 0
 
+// Whether the node awaits the name itself, as name.await does, which
+// consumes the future the name holds.
+let awaits_name :=
+  | (b : bytes) (name node : u32) : bool -> (
+    let atom := first_child b node;
+    match true with
+      | _ when opposite ((node_kind b node) == tree_select) -> false
+      | _ when opposite ((node_kind b atom) == tree_name) -> false
+      | _ when opposite (same_name b name atom) -> false
+      | _ -> (word_code b (next_sibling b atom)) == word_await
+  )
+
 // A use of the name is placed only as an argument: k counts the children
 // of the application whose head is head, so the head itself is child 0.
 let use_here :=
@@ -384,6 +396,7 @@ let use_walk :=
       | _ when (node_kind b place) == tree_name -> match same_name b name place with
         | false -> 1
         | true  -> use_here b v head k node
+      | _ when awaits_name b name place -> 2
       | _ when depth == lend_depth -> 0
       | _ when (node_kind b place) == tree_apply ->
         use_walk b v inner name node inner 0 (depth + 1) 1
@@ -439,9 +452,10 @@ let owner_named :=
       )
 
 // Whether the expression at node names a place of the running frame that
-// no capture can keep: one that holds a future, named anywhere in the
+// no capture can keep: an owner of a resource or a future as owner_named
+// finds, or a view or lent input of a future, named anywhere in the
 // expression's source, even in a text or as a shadowing input, which
-// takes a step per byte, or an owner of a resource as owner_named finds.
+// takes a step per byte.
 let names_owned :=
   | (b v : bytes) (node index : u32) : bool ->
     match index == (run_binding_count v) with
@@ -455,12 +469,12 @@ let names_owned :=
         let named := match true with
           | _ when name == 0 -> false
           | _ when state == 3 -> false
-          | _ when holds_future v value -> (
+          | _ when opposite (unshareable v state value) -> false
+          | _ when state == held_owner -> owner_named b v node name index
+          | _ -> (
             let _ := store_word v 24 ((load_word v 24) + (stop - start));
             spelled_in b name start stop
-          )
-          | _ when unshareable v state value -> owner_named b v node name index
-          | _ -> false;
+          );
         match named with
           | true  -> true
           | false -> names_owned b v node (index + 1)

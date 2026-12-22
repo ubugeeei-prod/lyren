@@ -92,7 +92,7 @@ Each case changes one thing next to a row or another case.
 | [future_capture](cases/future_capture.lr) | capture_escape | A future runs its body with its capture only when awaited, after main's earlier log. |
 | [capture_unused](cases/capture_unused.lr) | capture | A handle the clause never names stays with its frame, which drops it. |
 | [capture_resource](cases/capture_resource.lr) | capture_unused | A clause that consumes a handle of its surroundings owns it from where it is made, so the frame that drops the never-called clause, `ignore`'s, drops the handle. |
-| [capture_future](cases/capture_future.lr) | capture_resource | A clause that awaits a future of its surroundings stays unsupported too, since sharing it would let a second call await it again. |
+| [capture_future](cases/capture_future.lr) | capture_resource | A clause that awaits a future of its surroundings owns it, so the second call finds it moved: `invalid 1`, where sharing it once let the call await it again. The checker accepts it. |
 | [partial_once](cases/partial_once.lr) | argument_order | A partial application runs its supplied argument once, though it is called twice. |
 | [partial_clause](cases/partial_clause.lr) | partial_once | A clause value can be applied partially too. |
 | [partial_chain](cases/partial_chain.lr) | partial_once | A partial application of a partial application keeps both arguments in order. |
@@ -135,6 +135,7 @@ Each case changes one thing next to a row or another case.
 | [future_unawaited](cases/future_unawaited.lr) | future_own | An unstarted future still owns its handle and drops it when it is dropped. |
 | [capture_two_owners](cases/capture_two_owners.lr) | capture_consume | Two owned captures would need their release order, so this stays `unsupported 5`. |
 | [capture_lend_consume](cases/capture_lend_consume.lr) | capture_consume | One consuming use among lending ones moves the handle into the clause. |
+| [future_once](cases/future_once.lr) | capture_future | A clause that owns a future of its surroundings awaits it once. |
 
 ## Controls
 
@@ -227,6 +228,9 @@ Each of these changes made the replay fail when its cases were added.
   capture_twice then drops it twice: `invalid 2`.
 - Letting two owners move into one clause value. Case capture_two_owners
   then completes.
+- Not taking `.await` of a captured future as a consuming use. Cases
+  capture_future and future_once then stop as `unsupported 5`, as before
+  futures could be owned captures.
 
 ## Run on Apple silicon
 
@@ -250,4 +254,4 @@ printf L | cat - image | ./evaluator
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite in 9.7 s,
-including five compilations and 64 programs.
+including five compilations and 65 programs.
