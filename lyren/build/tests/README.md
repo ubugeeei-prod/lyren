@@ -26,6 +26,14 @@ The workspace fixture stages [coda.lr](coda.lr) as its own program.
 It builds the Coda compiler and RPN sample with the packaged `lr` and
 runs the native Coda replay against them.
 
+The workspace fixture runs [projects.lr](projects.lr) as its own
+program. It creates both templates with `lr new` and `lr init`, runs
+their check task and answers the `lr new` prompts on stdin. Each
+rejected request, including a closed stdin, an empty or overlong answer
+and an unknown template, must create nothing. Like the request checks
+below it observes only exit status, streams and files, so it also runs
+against the Darwin package.
+
 The workspace fixture also runs [requests.lr](requests.lr) as its
 own program. It rejects product edges into `.x`, including symlink
 aliases and members, dependency cycles and symlinked output directories
