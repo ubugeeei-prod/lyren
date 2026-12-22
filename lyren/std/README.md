@@ -196,6 +196,36 @@ says only that none of those bytes count. The
 [transfer programs](../.x/tests/services/README.md) check
 services_read, services_write and services_bad_count.
 
+## Deterministic generators
+
+[random.lr](random.lr) implements random.seed, random.step and
+random.rng.fill_bytes of
+[library profile 1](../.x/spec/19-services.md#required-operation-contracts)
+for one pinned generator, as plain S0 outside the manifest. There is no
+default algorithm, implicit seed, host entropy or clock: a caller names
+the generator and gives every seed byte.
+
+| Operation | Contract | Result |
+| --- | --- | --- |
+| `seed g material` | random.seed: exactly `seed_bytes g` bytes, least significant first | `seeded` with a `deterministic` state, or `seed_failed (seed_length (needed, given))` |
+| `generator_step s` | random.step, pure | `stepped (word, successor)` |
+| `source_of s` | a byte stream of s with nothing held back | `byte_source` |
+| `fill_bytes region b` | random.rng.fill_bytes into the whole region | the successor `byte_source` |
+
+The one generator, `counter32`, is the test-only fixture of the profile,
+version 1: its four-byte little-endian seed is the first word, and each
+step emits the word and adds one modulo 2^32. It is not a production
+generator. A stream serializes words least significant byte first and
+keeps the bytes of a word that a region had no room for, so reads of 3
+and then 5 bytes from seed `ff ff ff ff` give `ff ff ff` and then
+`ff 00 00 00 00`. An empty region steps nothing. States and streams are
+values: reading one stream twice gives the same bytes. A deterministic
+stream cannot fail, so fill_bytes returns its successor rather than a
+result. `generator_step` is random.step under another name, because
+traversal.lr already declares `step`. The
+[counter program](../.x/tests/services/README.md) checks
+services_counter.
+
 ## Atomic orders
 
 [sync/atomic.lr](sync/atomic.lr) states the order rules of

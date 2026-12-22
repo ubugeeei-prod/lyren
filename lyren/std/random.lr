@@ -1,0 +1,89 @@
+// Deterministic generators, following random.seed, random.step and
+// random.rng.fill_bytes of lyren/.x/spec/19-services.md. A generator is a
+// pinned, pure transition: no default algorithm, implicit seed, entropy or
+// clock. The one generator is the test-only counter32 fixture, version 1:
+// a four-byte little-endian seed is its first word, each step emits the
+// word and adds one modulo 2^32. It is not a production random generator.
+
+let generator := (
+  | counter32
+)
+
+// random.step's state: the generator and the word it emits next.
+let deterministic := new (generator, u32)
+
+let seed_error := (
+  | seed_length (u32, u32)
+)
+
+// The seed, or the length the generator needs and the length given.
+let seed_result := (
+  | seeded deterministic
+  | seed_failed seed_error
+)
+
+// One emitted word and the successor state.
+let stepped := new (u32, deterministic)
+
+// random.rng.fill_bytes reads a stream of the emitted words, least
+// significant byte first. It keeps the bytes of the last word that no
+// call has taken yet: the generator, that word shifted down past the
+// bytes already taken, and how many bytes remain.
+let byte_source := new (deterministic, u32, u32)
+
+let seed_bytes :=
+  | (pinned : generator) : u32 -> match pinned with
+    | counter32 -> 4
+
+// random.seed: the state of exactly the generator's seed bytes, read
+// least significant first.
+let seed :=
+  | (pinned : generator) (material : bytes) : seed_result -> (
+    let needed := seed_bytes pinned;
+    match (size material) == needed with
+      | false -> seed_failed (seed_length (needed, size material))
+      | true  -> (
+        let low := (get (material, 0)) + ((get (material, 1)) * 256);
+        let high := (get (material, 2)) + ((get (material, 3)) * 256);
+        seeded (deterministic (pinned, low + (high * 65536)))
+      )
+  )
+
+// random.step: emit the next word and return the successor. Addition
+// wraps, so the word after 4294967295 is 0.
+let generator_step :=
+  | (state : deterministic) : stepped -> (
+    let deterministic (pinned, word) := state;
+    match pinned with
+      | counter32 -> stepped (word, deterministic (pinned, word + 1))
+  )
+
+// A byte stream of state with nothing held back.
+let source_of :=
+  | (state : deterministic) : byte_source -> byte_source (state, 0, 0)
+
+let fill_bytes_from :=
+  | (region : bytes) (index : u32) (source : byte_source) : byte_source -> (
+    let byte_source (state, held, count) := source;
+    match index < (size region) with
+      | false -> source
+      | true  -> match count with
+        | 0 -> (
+          let stepped (word, after) := generator_step state;
+          fill_bytes_from region index (byte_source (after, word, 4))
+        )
+        | _ -> (
+          let _ := put (region, index, held % 256);
+          let rest := byte_source (state, held / 256, count - 1);
+          fill_bytes_from region (index + 1) rest
+        )
+  )
+
+// random.rng.fill_bytes: fill the whole region and return the successor
+// stream. The bytes of a word that the region had no room for stay in
+// it for the next call. An empty region steps nothing. A deterministic
+// stream cannot fail, so this returns no error.
+let fill_bytes :=
+  | (region : bytes) (source : byte_source) : byte_source -> (
+    fill_bytes_from region 0 source
+  )

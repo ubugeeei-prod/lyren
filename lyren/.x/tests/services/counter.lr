@@ -1,0 +1,150 @@
+// row services_counter: counter32 seed ffffffff and reads of 3 then 5 bytes
+// The seed is the first word. A read of three bytes takes three of its
+// bytes and keeps the fourth, so the read of five starts with it and
+// then takes the next word, 0. Adjacent cases: reads across several
+// words, a word with distinct bytes and its successor, an empty read
+// that steps nothing, the same state read twice, steps that wrap, and
+// seeds of the wrong length.
+
+let print_hex_digit :=
+  | (digit : u32) : u32 -> match digit < 10 with
+    | true  -> write (48 + digit)
+    | false -> write (87 + digit)
+
+let print_hex_from :=
+  | (region : bytes) (index : u32) : u32 -> match index < (size region) with
+    | false -> 0
+    | true  -> (
+      let byte := get (region, index);
+      let _ := print_hex_digit (byte / 16);
+      let _ := print_hex_digit (byte % 16);
+      print_hex_from region (index + 1)
+    )
+
+// Fill a region of count bytes, print it in hex and return the stream.
+let read_bytes :=
+  | (count : u32) (source : byte_source) : byte_source -> (
+    let region := alloc count;
+    let after := fill_bytes region source;
+    let _ := print (bytes " ");
+    let _ := match count with
+      | 0 -> print (bytes "(none)")
+      | _ -> print_hex_from region 0;
+    after
+  )
+
+let seed_of :=
+  | (material : bytes) : deterministic -> match seed counter32 material with
+    | seeded state -> state
+    | seed_failed _ -> deterministic (counter32, 0)
+
+let label :=
+  | (text : bytes) : u32 -> (
+    let _ := print text;
+    print (bytes ":")
+  )
+
+let row :=
+  | (_ : u32) : u32 -> (
+    let _ := label (bytes "row");
+    let first := read_bytes 3 (source_of (seed_of (bytes "\xff\xff\xff\xff")));
+    let _ := read_bytes 5 first;
+    write 10
+  )
+
+let crossing :=
+  | (_ : u32) : u32 -> (
+    let _ := label (bytes "zero seed, 8 then 6");
+    let first := read_bytes 8 (source_of (seed_of (bytes "\x00\x00\x00\x00")));
+    let _ := read_bytes 6 first;
+    write 10
+  )
+
+let distinct :=
+  | (_ : u32) : u32 -> (
+    let _ := label (bytes "seed 01020304, 4 then 4");
+    let first := read_bytes 4 (source_of (seed_of (bytes "\x01\x02\x03\x04")));
+    let _ := read_bytes 4 first;
+    write 10
+  )
+
+let singles :=
+  | (_ : u32) : u32 -> (
+    let _ := label (bytes "single bytes");
+    let first := read_bytes 1 (source_of (seed_of (bytes "\xfe\xff\xff\xff")));
+    let second := read_bytes 1 first;
+    let third := read_bytes 1 second;
+    let fourth := read_bytes 1 third;
+    let fifth := read_bytes 1 fourth;
+    let _ := read_bytes 4 fifth;
+    write 10
+  )
+
+let empty_read :=
+  | (_ : u32) : u32 -> (
+    let _ := label (bytes "empty read first");
+    let first := read_bytes 0 (source_of (seed_of (bytes "\x07\x00\x00\x00")));
+    let _ := read_bytes 4 first;
+    write 10
+  )
+
+// A stream is a value: reading the same one twice gives the same bytes.
+let replayed :=
+  | (_ : u32) : u32 -> (
+    let _ := label (bytes "same stream twice");
+    let first := read_bytes 2 (source_of (seed_of (bytes "\x10\x20\x30\x40")));
+    let _ := read_bytes 3 first;
+    let _ := read_bytes 3 first;
+    write 10
+  )
+
+let print_step :=
+  | (state : deterministic) : deterministic -> (
+    let stepped (word, after) := generator_step state;
+    let _ := print (bytes " ");
+    let _ := print_decimal word;
+    after
+  )
+
+let wrapping :=
+  | (_ : u32) : u32 -> (
+    let _ := label (bytes "steps from fffffffe");
+    let first := print_step (seed_of (bytes "\xfe\xff\xff\xff"));
+    let second := print_step first;
+    let _ := print_step second;
+    write 10
+  )
+
+let print_seed_error :=
+  | (failure : seed_error) : u32 -> match failure with
+    | seed_length (needed, given) -> (
+      let _ := print (bytes "needs ");
+      let _ := print_decimal needed;
+      let _ := print (bytes ", given ");
+      print_decimal given
+    )
+
+let wrong_seed :=
+  | (material : bytes) : u32 -> (
+    let _ := print (bytes "seed of ");
+    let _ := print_decimal (size material);
+    let _ := print (bytes " bytes: ");
+    let _ := match seed counter32 material with
+      | seeded _            -> print (bytes "seeded")
+      | seed_failed failure -> print_seed_error failure;
+    write 10
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let _ := row 0;
+    let _ := crossing 0;
+    let _ := distinct 0;
+    let _ := singles 0;
+    let _ := empty_read 0;
+    let _ := replayed 0;
+    let _ := wrapping 0;
+    let _ := wrong_seed (bytes "\xff\xff\xff");
+    let _ := wrong_seed (bytes "\x01\x02\x03\x04\x05");
+    wrong_seed (bytes "")
+  )
