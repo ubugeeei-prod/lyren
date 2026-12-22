@@ -76,20 +76,23 @@ let list_editors :=
     list_rows (found_mask (places, 0, 0), 0)
   )
 
-// A row holds the editor, the action, the target path and its contents.
+// A row holds the editor, the action, the target path and the complete
+// contents to write. For a block those are the user's file with the block.
 let plan_files :=
-  | (rows : bytes) (count editor dir driver index : u32) : u32 ->
-    match index == (file_count editor) with
+  | (rows : bytes) (count editor index : u32) (places : editor_places) (driver : u32) :
+    u32 -> match index == (file_count editor) with
       | true  -> count
       | false -> (
-        let (leaf, wanted) := editor_file (index, driver);
-        let path := below (dir, leaf);
+        let (path, wanted, style) := editor_target editor index places driver;
+        let (action, contents) := match style with
+          | 0 -> (target_action (observed path, wanted), wanted)
+          | _ -> block_action (observed path, wanted, style);
         let at := count * 16;
         let _ := store_word (rows, at, editor);
-        let _ := store_word (rows, at + 4, target_action (observed path, wanted));
+        let _ := store_word (rows, at + 4, action);
         let _ := store_word (rows, at + 8, path);
-        let _ := store_word (rows, at + 12, wanted);
-        plan_files rows (count + 1) editor dir driver (index + 1)
+        let _ := store_word (rows, at + 12, contents);
+        plan_files rows (count + 1) editor (index + 1) places driver
       )
 
 let plan_editors :=
@@ -99,16 +102,16 @@ let plan_editors :=
       | false -> (
         let next := match selected (mask, editor) with
           | false -> count
-          | true  -> (
-            let dir := package_dir (editor, places);
-            plan_files rows count editor dir (driver_beside 0) 0
-          );
+          | true  -> plan_files rows count editor 0 places (driver_beside 0);
         plan_editors rows next mask (editor + 1) places
       )
 
 let blocked_reason :=
   | 3 -> " exists and was not written by lr editor setup."
-  | _ -> " is a symbolic link, a directory, unreadable or over 1 MiB."
+  | 4 -> " is a symbolic link, a directory, unreadable or over 1 MiB."
+  | 5 -> " has an incomplete or repeated lr editor setup block."
+  | 6 -> " already configures Lyren outside the lr editor setup block."
+  | _ -> " is over 256 KiB, the limit for a file that setup edits."
 
 // Report every conflict before stopping, so one run lists them all.
 let conflicts :=
