@@ -42,17 +42,17 @@ reading is listed as pending, and a program without a reading fails.
 | judgments_bad_add | `let sum := true + 2` | A type error at `true`: addition takes two octets, and a truth value is none. |
 | judgments_guard | A match on a `u8` input with `true` and `false` arms | A type error at `true`: Lyren chooses with a match on a truth value, and an octet is none. |
 | judgments_sort | A match on `true` with a `u8` arm and a `bool` arm | A type error at the second arm, whose sort differs. |
+| judgments_wrap | `u8 255 + u8 1`, returned by `main` | Accepted, and the run returns 0: an octet addition wraps modulo 256. |
 | judgments_select | A match on `false` whose arms log `left` and `right` | Accepted, and the run logs only `right`: the left branch never runs. |
 
 A rejection must name the `type` rule. A recovered tree, a missing
 feature and an exhausted limit never pass as a rejection.
 
-Row `judgments_wrap` is still pending, though the evaluator now adds:
-the checker accepts `u8 255 + 1` as an octet, and case `plus_numeral`
-runs to zero. Rows `judgments_path`, `judgments_cycle`,
-`judgments_ledger` and `judgments_dependency` concern conversion and the
-[kernel ledger](../../../lyren/.x/spec/12-kernel.md), which this
-checker does not keep.
+The value of a run is pinned by rows.txt, so `judgments_wrap` fails if
+the evaluator ever returns 256. Rows `judgments_path`,
+`judgments_cycle`, `judgments_ledger` and `judgments_dependency` concern
+conversion and the [kernel ledger](../../../lyren/.x/spec/12-kernel.md),
+which this checker does not keep.
 
 An accepted program must run to completion, unless its case expects
 `"run": "unsupported"`. Then the evaluator must report the run
@@ -83,13 +83,17 @@ changes once the evaluator can run it.
 | [plus_numerals](cases/plus_numerals.lr) | judgments_bad_add | `4294967295 + 1` is unsupported: full Lyren keeps the exact sum, so it never wraps as a `u32` here. |
 | [plus_numeral_first](cases/plus_numeral_first.lr) | judgments_bad_add | `1 + u8 2` is unsupported: the left operand gives the type, and a numeral has none yet. |
 | [difference](cases/difference.lr) | judgments_bad_add | `u8 2 - u8 1` is unsupported: no operator other than `+` is read yet. |
+| [plus_effects](cases/plus_effects.lr) | judgments_bad_add | The effects of an operand join the addition: a top-level `u8` that adds a logging call is an effect error at the call. |
 | [plus_numeral](cases/plus_numeral.lr) | judgments_wrap | `let wrapped : u8 := u8 255 + 1` checks, the numeral as an octet, and the run wraps to 0. |
 | [plus_range](cases/plus_range.lr) | judgments_wrap | `u8 255 + 256` is a type error at the numeral: no octet holds 256. |
+| [plus_word](cases/plus_word.lr) | judgments_wrap | A `u32` input adds a numeral as a `u32`: the run of 4294967295 + 1 wraps to 0. |
 | [truth](cases/truth.lr) | judgments_guard | A truth value chooses between two octets. |
 | [chosen](cases/chosen.lr) | judgments_guard | Under `: u8` both branches check as octets, so bare `1` and `2` choose as `u8 1` and `u8 2` do: the run returns 1. |
 | [chosen_value](cases/chosen_value.lr) | judgments_guard | The written type of `let chosen : u8 := match ...` reaches both branches the same way. |
 | [chosen_argument](cases/chosen_argument.lr) | judgments_guard | So does the octet input of `keep (match false with ...)`: the run returns 2. |
 | [chosen_range](cases/chosen_range.lr) | judgments_range | Under `: u8` a branch of 256 is rejected at the numeral, not at the match. |
+| [chosen_payload](cases/chosen_payload.lr) | judgments_guard | Under `: u8` the arm that binds an option's payload returns it, and the arm of `none` checks 0 as an octet: the run returns 7. |
+| [chosen_payload_word](cases/chosen_payload_word.lr) | judgments_sort | A `u32` payload under `: u8` is a type error at the arm that returns it. |
 | [later_octet](cases/later_octet.lr) | judgments_sort | After a branch of `u8 1` the numeral 2 checks as an octet, so the branches share their sort and the run returns 2. |
 | [later_range](cases/later_range.lr) | judgments_sort | After a branch of `u8 1`, 256 fits no branch: rejected at the numeral. |
 | [later_effects](cases/later_effects.lr) | judgments_sort | A first branch of a pure function fixes that sort, so a branch that logs is a type error. Accepting it would let `main` log under a pure type. |
@@ -176,6 +180,8 @@ Each of these changes made the comparator fail.
   `plus_truth replay FAIL verdict: differs from the status`.
 - Typing a numeral on the left as a `u32`, as a lone numeral is:
   `plus_numerals replay FAIL verdict: differs from the status`.
+- An evaluator that does not reduce an octet sum modulo 256: rows.txt
+  differs at `judgments_wrap accepted entries 0 body - drops - value 256`.
 - Adding `"run": "unsupported"` to case zero, whose run completes: `zero
   replay FAIL run: differs from the case`. Before the evaluator added,
   case plus, then expecting an unsupported run, read
@@ -207,6 +213,6 @@ printf L | cat - image | ./evaluator
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite in about
-13 s of wall time and 3.5 s of user time, including four compilations,
-40 fixtures, the 432 programs of the numeral matrix and the cyclic
-image.
+13 to 17 s of wall time and 3.6 s of user time, including four
+compilations, 45 fixtures, the 432 programs of the numeral matrix and
+the cyclic image.
