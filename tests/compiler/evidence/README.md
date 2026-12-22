@@ -138,10 +138,10 @@ from the same trimmed core as the acceptance rows, then [goals.lr](goals.lr)
 sends every row of [cases.jsonl](../../dependent/goals/cases.jsonl). A row
 names a fixture or carries its source, gives the cursor byte offset and
 ends with the exact JSON object that the reporter must write. Each run
-must exit 0 with empty stderr. All 21 rows must pass. With the acceptance
-rows these checks would leave little of the 81,919 bytes that C0 binds,
-so [reports.lr](reports.lr) runs them in a unit of their own, with the
-row helpers of [binders.lr](binders.lr).
+must exit 0 with empty stderr. All 29 rows must pass. With the acceptance
+rows these checks would pass the 81,919 bytes that C0 binds, so
+[reports.lr](reports.lr) runs them in a unit of their own, with the row
+helpers of [binders.lr](binders.lr).
 
 | Rows | What they pin |
 | --- | --- |
@@ -150,13 +150,28 @@ row helpers of [binders.lr](binders.lr).
 | `declaration`, `keyword`, `between`, `commented_keyword` | A declaration's header, from its `let`, has an empty scope. Spacing before `let`, or a comment between `let` and the name, leaves the previous declaration in place. |
 | `declared`, `signed_binder`, `introduced` | A written signature is the declaration's goal. Each binder of its clause expects the rest of it. |
 | `group_body`, `usage`, `shadowed`, `second_arm` | Grouped lines, written usage, a hidden outer binder and a fresh clause scope |
-| `mismatch`, `after_error`, `unparsed`, `comment` | Partial state after E38, E31 and E30, including errors before the cursor |
+| `mismatch`, `within_error`, `unparsed`, `comment` | Partial state after E38, E31 and E30 in the cursor's own declaration |
+| `skipped`, `cascade`, `unparsed_before`, `skipped_byte`, `skipped_depth` | A declaration rejected before the cursor's one is skipped after E38, E32 for a skipped name, E31, E30 and nesting E39. |
+| `skipped_reference` | The error of the last check closes the recovery. |
+| `eight_skips`, `ninth_skip` | Eight skips still reach the cursor. A ninth rejection keeps that check's error and partial state. |
 | `s0` | Source that selects S0 reports no goals. |
 
 A unit of 65,535 bytes checks and one byte more reports E39 at offset
 65,535 without a scope. A request of three bytes and a cursor past the
 source each exit 1 with empty stdout. Built with the checker before the
 probe, the first row already reports a scope of garbage and fails.
+
+Three more parts bound recovery. At the source limit a rejected first
+declaration is skipped for `let b := u32` at its end. In 65,600 bytes,
+with `b` past the limit, nothing is checked again. With the rejected
+declaration's line after offset 32,750 the reads come to exactly 98,304
+bytes and it is skipped. One byte later it is not, and the reply keeps
+the first check's error and types. 606 identity declarations fill the
+arena, now at the last one, and the reply must keep that capacity error
+(E39) without a recovery, wherever the arena fills. Built
+without the byte bound, the reporter fails the limit and budget parts,
+and without the arena rule the arena part. Without any recovery,
+`skipped` already fails.
 
 ## The VS Code companion
 
@@ -179,8 +194,11 @@ carry the source, output and time limits from `limits.lr`, the worker
 heap cap, the byte-stream import check, the checker's E38 title and the
 ticket test that keeps an old reply out of the view. Its reveal command
 must check that the offset is a natural number and that the editor
-still shows the answer's version. Appending one `innerHTML` assignment
-makes the check fail.
+still shows the answer's version. After recovery only the last check's
+error may label the goal as where checking stopped, and the skipped
+declarations get a branch of their own. Appending one `innerHTML`
+assignment makes the check fail, and so does the tree from before
+recovery.
 
 Finally [vsix.lr](vsix.lr) packs those files as a VSIX twice with
 identical bytes. A CRC tool built from the packager's `crc.lr` and

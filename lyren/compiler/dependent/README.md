@@ -332,6 +332,70 @@ scope and expected type. Only the reporter sets the cursor and reads the
 slot. Elsewhere the cursor is zero, which no syntax node starts at, or
 bytes of a request already consumed, and nothing reads what the probe
 writes there.
+
+### Skipping rejected declarations
+
+A declaration rejected before the cursor's one would leave the cursor
+without a context, so the reporter skips it, as Lean goes on to the next
+command after a failed one. It finds declarations lexically: each starts
+with `let` at the start of a line, and a rejected one ends where the next
+one starts. The reporter replaces that declaration's bytes, except line
+feeds, with spaces, clears the registers, the global buckets and the
+probe as the solver bridge does, and checks again up to the end of the
+cursor's declaration. Offsets and lines stay where they were.
+
+```lr
+let a : type 0 := 7
+
+let b := | (x : u32) : u32 -> x
+```
+
+On the last `x` the first check stops at `7` with E38. The second check
+runs without `a` and reaches `x`:
+
+```json
+{"status":"rejected","cursor":51,"error":{"code":38,"offset":18},
+ "recovery":{"skipped":[{"start":0,"code":38,"offset":18}]},
+ "name":{"start":51,"text":"x","type":"u32"},
+ "context":{"kind":"name","start":51,"name":"x","type":"u32",
+  "hypotheses":[{"names":["x"],"type":"u32"}],"goal":"u32"}}
+```
+
+- `status` and `error` still describe the whole unit. The first check's
+  types went with its arena, so after a skip the error keeps only its
+  code and offset. The unit stays rejected, so nothing it skipped can
+  justify a proof.
+- `recovery.skipped` lists each skipped declaration's `let` offset with
+  the code and offset that stopped its check. A skipped declaration is
+  out of scope below it, so a use of its name skips that declaration too
+  (E32). If the last check also stopped, `recovery.error` carries its
+  error with types, and `name` and `context` are its partial state.
+- Every check runs before the first byte of output. A trap, such as the
+  checker's fuel, leaves no partial reply.
+
+Recovery keeps the last check's state and stops when
+
+- the error lies in the cursor's own declaration or after it,
+- the check already reached the cursor's declaration, as when the kernel
+  rejects a unit after a complete pass,
+- a skip would not lie past the previous one,
+- the arena is full, since it would fill again,
+- eight declarations are skipped, or
+- the next check could take the bytes read past 98,304. A rejected check
+  counts up to where it stopped and the next one up to the end of the
+  cursor's declaration. Past the source limit the first check stops at
+  65,535, so nothing is checked again.
+
+A local `let` at the start of a line also counts as a declaration's
+start, so a check after a skip can end inside the declaration that holds
+it. Its context is then the partial state before that point, and
+`recovery.error` says where the check stopped.
+
+On darwin-01 a unit of 63,913 bytes, a rejected first line and 2,500
+declarations after it takes 0.47 s natively with one skip. With a valid
+first line it takes 0.46 s. The 98,304-byte bound limits a request to one
+and a half times the source limit. Without it, eight rejected
+declarations at the end of a 64 KB unit ran out of fuel after 1.3 s.
 [Suite 37](../../../tests/compiler/evidence/README.md#goals-at-a-cursor)
 replays the cases.
 
