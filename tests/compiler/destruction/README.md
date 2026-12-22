@@ -83,26 +83,36 @@ destruction_partial.
 
 The rows and cases are single examples. [loans.lr](loans.lr) checks the
 loan rules over every program that lends one handle `h` to a call of one
-to three arguments, each `h` for a `ref`, a `mut` or an owned input, or
+or two arguments, each `h` for a `ref`, a `mut` or an owned input, or
 `(peek h)`, `(bump h)` or `(close h)`, whose own call reads, writes or
-takes `h`: 258 programs. A model written from the specification, not from
+takes `h`: 42 programs. A model written from the specification, not from
 the checker, follows `h` through the arguments: a direct argument lends
 it until the call returns, an exclusive loan takes effect as the call
 starts, and an argument's own call ends before that. It names the first
 argument that breaks a rule. The checker must print `accepted` when
 there is none, and otherwise `rejected ownership` at that argument's `h`.
 Each program runs in a child of the suite, since the suite's arena never
-frees. The model rejects 202 of the 258 programs: of the programs with
-one, two and three arguments it accepts 6, 15 and 35.
+frees. The model rejects 21 of the 42 programs: it accepts all 6 with
+one argument and 15 with two.
 
-The same 258 shapes run again with `h` a `u32`, which copies. An owned
-input and `(take h)` then copy `h`, a read that ends at once, so they
-pass while `h` is lent, even exclusively by the same call, and nothing
-moves `h`. The model rejects 72 of these: it accepts 6, 31 and 149. The
+- The same 42 shapes run again with `h` a `u32`, which copies. An owned
+  input and `(take h)` then copy `h`, a read that ends at once, so they
+  pass while `h` is lent, even exclusively by the same call, and nothing
+  moves `h`. The model rejects 5 of these: it accepts 6 and 31.
+- Matches add 198 programs: one or two arguments, at least one of them
+  `(match flag with | true -> A | false -> B)` with each arm `0`,
+  `peek h` or `close h`. The arms are alternatives that both start from
+  what `h` held before the match, and `h` counts as moved after it when
+  either arm took it. The model rejects 96 of them.
+
+Every state of `h` that a call can reach, nothing, shared, reserved or
+moved, is reached after one argument. A third argument, which #824 and
+#831 tried with 432 more programs, added little but 5 seconds to a
+native CI job that runs within a minute of its 8-minute limit. The
 suite prints the counts:
 
 ```text
-258 programs lending a handle, 202 of them rejected, and 258 programs lending a u32, 72 of them rejected, agree with the model
+42 programs lending a handle, 21 of them rejected, 42 programs lending a u32, 5 of them rejected, and 198 programs with a match, 96 of them rejected, agree with the model
 ```
 
 ## Controls
@@ -133,7 +143,9 @@ that disagrees and prints that program. Without the same-call conflict,
 says `rejected ownership@263`. Rejecting every second loan rejects
 `call h h` for two `ref` inputs, which the model accepts. Without the
 rule that a copyable place copies, the handle programs pass and the first
-`u32` program the model accepts is rejected.
+`u32` program the model accepts is rejected. When `copy_states` never adds
+an arm's moves to the union, a match whose arm closes `h` followed by `h`
+is accepted, while the model says `rejected ownership@317`.
 
 ## Run on Apple silicon
 
@@ -157,6 +169,7 @@ printf D | cat - image | ./evaluator
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite, five
-compilations, 19 programs and the 516 of the loan matrix included, in
-4.5 s of user time and 14.5 s of wall time while other builds shared
-the machine.
+compilations, 19 programs and the 282 of the loan matrix included, in
+3.7 s of user time and 12.4 s of wall time while other builds shared
+the machine. On Linux CI the 516 programs of #831 took the suite from
+3.7 to 8.9 seconds.
