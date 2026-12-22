@@ -103,14 +103,17 @@ let adapter_leaf :=
   | (_ : u32) -> ""
 
 // Units: 0 the solver process, 1 the client, 2 the wire checks, 3 the
-// kernel adapter. The process and the wire checks append one entry file
-// to the library.
+// kernel adapter, 4 the input filter. The process and the wire checks
+// append one entry file to the library.
 let unit_leaf :=
   | (unit i : u32) : bytes -> match true with
     | _ when unit == 1 -> client_leaf i
     | _ when unit == 3 -> match size (adapter_leaf i) with
       | 0 -> ""
       | _ -> append_bytes ("lyren/compiler/dependent/", adapter_leaf i)
+    | _ when unit == 4 -> match i with
+      | 0 -> "lyren/cli/native/bind_input.lr"
+      | _ -> ""
     | _ when i < 7 -> library_leaf i
     | _ when 7 < i -> ""
     | _ when unit == 0 -> "tono/main.lr"
@@ -142,16 +145,38 @@ let stream_unit :=
       )
   )
 
-let build :=
-  | (dir seed compiler : bytes) (unit : u32) (name : bytes) -> (
+let unit_source :=
+  | (dir : bytes) (unit : u32) (name : bytes) -> (
     let source := append_bytes (dir, append_bytes (name, ".lr"));
-    let image := append_bytes (dir, append_bytes (name, ".b0"));
-    let exe := append_bytes (dir, name);
     let fd := checked source (open_file (source, 577, 384));
     let _ := stream_unit fd (alloc 65535) unit 0;
+    source
+  )
+
+// Compile a unit source with C0, then lower its image to an executable.
+let lower_unit :=
+  | (dir seed compiler source name : bytes) -> (
+    let image := append_bytes (dir, append_bytes (name, ".b0"));
+    let exe := append_bytes (dir, name);
     let _ := run dir compiler source image false 0;
     let _ := run dir seed image exe true 0;
     exe
+  )
+
+let build :=
+  | (dir seed compiler : bytes) (unit : u32) (name : bytes) ->
+    lower_unit dir seed compiler (unit_source dir unit name) name
+
+// The adapter joins the whole checker core, beyond C0's 81,919 source
+// bytes. The workspace's input filter first drops indentation and
+// whole-line comments; every token and line break stays.
+let build_adapter :=
+  | (dir seed compiler : bytes) -> (
+    let trim := build dir seed compiler 4 "trim";
+    let joined := unit_source dir 3 "adapter-joined";
+    let source := append_bytes (dir, "adapter.lr");
+    let _ := run dir trim joined source false 0;
+    lower_unit dir seed compiler source "adapter"
   )
 
 // Each phase input is the phase byte, the scenarios, a NUL byte and the
@@ -250,7 +275,7 @@ let stage :=
       | 4 -> run_phase dir "A" "" "outputs"
       | 5 -> run_phase dir "B" (source_file (append_bytes (dir, "outputs"))) "second"
       | 6 -> check_report dir
-      | 7 -> size (build dir seed compiler 3 "adapter")
+      | 7 -> size (build_adapter dir seed compiler)
       | _ -> check_kernel dir
   )
 
