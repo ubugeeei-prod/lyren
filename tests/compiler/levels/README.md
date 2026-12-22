@@ -41,11 +41,17 @@ beyond finding the program's file.
 | [successor_schema](cases/successor_schema.lr) | cycle | `type u` checks in `type (u + 1)`. |
 | [small_nat](cases/small_nat.lr) | larger | `nat` checks in `type 0`. |
 | [pi_same_level](cases/pi_same_level.lr) | pi | Quantifying over `type u` does not fit `type u`. |
-| [absorb_lower](cases/absorb_lower.lr) | absorb | max(u + 1, u, 1) is never u. |
-| [zero_absorbed](cases/zero_absorbed.lr) | zero | max(u + 1, 1) is u + 1. |
-| [same_variable](cases/same_variable.lr) | zero | max(u, u) is u. |
+| [order_conversion](cases/order_conversion.lr) | order | Conversion identifies `max u v` with `max v u`. |
+| [absorb_formation](cases/absorb_formation.lr) | absorb | Function type formation takes max (u + 1) (max u 1), which is u + 1. |
+| [absorb_lower](cases/absorb_lower.lr) | absorb | That maximum is never u. |
+| [zero_formation](cases/zero_formation.lr) | zero | `a -> type 0` for `a : type u` is formed in `max u 1`, not `u`. |
+| [zero_absorbed](cases/zero_absorbed.lr) | zero | max (u + 1) 1 is u + 1. |
+| [same_variable](cases/same_variable.lr) | zero | max u u is u. |
+| [offset_partial](cases/offset_partial.lr) | offset | The successor raises v too, so max (u + 1) v differs. |
+| [max_argument](cases/max_argument.lr) | offset | A schema applied to `max u v` substitutes the maximum. |
 | [explicit_instances](cases/explicit_instances.lr) | identity | One module uses one schema at levels 1 and 2. |
 | [level_argument](cases/level_argument.lr) | storage | A level cannot fill a runtime input. |
+| [max_value](cases/max_value.lr) | storage | A maximum cannot be a runtime value. |
 | [late_schema](cases/late_schema.lr) | internal | A level binder after an ordinary input is rejected. |
 | [fuel_within](cases/fuel_within.lr) | fuel | The same comparison at 32 nested function types is decided equal. |
 | [fuel_unequal](cases/fuel_unequal.lr) | fuel | Within the guard, two and three nested function types are rejected. |
@@ -65,6 +71,8 @@ Each of these changes to the checker made the replay fail.
   `levels_fuel has an unexpected result`.
 - Reading E39 as a rejection in the replay:
   `levels_fuel has an unexpected result`.
+- Shifting a maximum as if it were a single level:
+  `levels_offset has an unexpected result`.
 
 ## Run on Apple silicon
 
@@ -80,5 +88,5 @@ printf D | cat - lyren/.x/tests/levels/levels_zero.lr | ./cli
 ```
 
 On darwin-01 a replica of the suite whose `build` links Mach-O objects
-with the system linker took 3.4 to 3.8 s, including the compilation of the CLI
-filter and 20 programs.
+with the system linker took 5.8 to 6.8 s, including the compilation of
+the CLI filter and 27 programs.

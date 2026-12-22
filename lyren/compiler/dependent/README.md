@@ -143,7 +143,7 @@ result      = "forall" group+ "->" result | application
 application = atom+
 atom        = name | decimal | "true" | "false" | "u32" | "bool"
             | "type" rank | "(" expr ")" | rank
-rank        = decimal | name | "succ" rank | "(" rank ["+" decimal] ")"
+rank        = decimal | name | "max" rank rank | "(" rank ["+" decimal] ")"
 name        = [a-z_][a-z0-9_]*
 decimal     = [0-9]+
 ```
@@ -152,9 +152,9 @@ Use non-NUL ASCII, space, tab, CR, LF and `//` line comments. Keywords and
 a lone `_` are reserved. Newlines have no grammatical role. Application
 associates left, arrows right. Parenthesize an arrow in a clause result,
 as in `: (a -> a) -> f`. Parentheses also group one argument, so
-`id 1 (type 0) bool` supplies three arguments. Use `(u + 1)` or `succ u`
-for a successor. The right side of a `: level` alias also accepts `u + 1`
-without parentheses.
+`id 1 (type 0) bool` supplies three arguments. Use `(u + 1)` for a
+successor and `max u v` for a maximum, as in `type (max u (v + 1))`. The
+right side of a `: level` alias also accepts `u + 1` without parentheses.
 
 ## Checking rules
 
@@ -172,9 +172,13 @@ without parentheses.
   expected, so `let n := 7` gives `n : u32`. Use `let zero : level := 0`
   for a named level.
 - `type u` inhabits `type (u + 1)`. `u32` and `bool` inhabit `type 0`.
-  Pi formation takes the maximum of the domain and codomain levels.
-  Conversion checks equality of those symbolic maxima. Universes are
-  non-cumulative, so neither `id 0 (type 0)` nor `id 1 u32` checks.
+  Pi formation takes the maximum of the domain and codomain levels, the
+  same level that `max` writes. A maximum drops a level that the other
+  one bounds for every assignment, so `max (u + 1) (max u 1)` is `u + 1`,
+  while `max u 1` stays apart from `u`. A successor raises both levels,
+  so `(max u v) + 1` is `max (u + 1) (v + 1)`. Conversion checks equality
+  of these symbolic maxima, and types print one as `(max u v)`. Universes
+  are non-cumulative, so neither `id 0 (type 0)` nor `id 1 u32` checks.
 - Each ordinary argument must inhabit the next domain. The checker
   substitutes it into the codomain and the function body, freshening
   remaining binders and reducing applications exposed by substitution.
