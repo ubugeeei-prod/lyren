@@ -131,6 +131,32 @@ let x64_pack_argument :=
       )
   )
 
+// The B0 machine's data starts here: the first word of a bytes value is an
+// offset from it.
+let x64_data_base := 16777216
+
+// Place a span from the two words of a bytes value at word k, words - k
+// below the operand stack's top: the address of its first byte, the data
+// base plus its offset, then its length, zero above. Every bytes value of
+// C0 code, a literal included, is a region of its arena, which the data
+// holds, so neither word is checked.
+let x64_pack_span :=
+  | (out : bytes, at : u32, pieces : c_pieces, k : u32, words : u32)
+    : (bool, u32) -> (
+    let displacement := 256 - (4 * (words - k));
+    let (address_from, address_home) := x64_piece (pieces, 0);
+    let (length_from, length_home) := x64_piece (pieces, 8);
+    let offset := x64_byte (out, x64_three (out, at, 68, 139, 91), displacement);
+    let based := x64_word (out, x64_three (out, offset, 73, 129, 195), x64_data_base);
+    let (addressed, placed) :=
+      x64_place_word (out, based, address_home, address_from, 0, 8);
+    let length := x64_three (out, placed, 68, 139, 91);
+    let counted := x64_byte (out, length, displacement + 4);
+    match addressed with
+      | true  -> x64_place_word (out, counted, length_home, length_from, 8, 8)
+      | false -> (false, counted)
+  )
+
 let x64_pack_all :=
   | (out : bytes, at : u32, params : c_params, passed : c_passed, first : u32,
      words : u32) : (bool, u32) -> match passed with
@@ -144,12 +170,20 @@ let x64_pack_all :=
           | true  -> x64_pack_all (out, packed, rest, later, first + here, words)
           | false -> (false, packed)
       )
+      | c_bytes_param rest    -> (
+        let (fine, packed) := x64_pack_span (out, at, pieces, first, words);
+        match fine with
+          | true  -> x64_pack_all (out, packed, rest, later, first + 2, words)
+          | false -> (false, packed)
+      )
 
+// The words of the parameters: those of each member, two for a span.
 let x64_words :=
   | (params : c_params, n : u32) : u32 -> match params with
     | c_params_end          -> n
     | c_param (value, rest) ->
       x64_words (rest, x64_member_words (c_value_members value, n))
+    | c_bytes_param rest    -> x64_words (rest, n + 2)
 
 // Push r11d, a result member zero above its width, as one word: mov [rbx],
 // r11d, then add ebx, 4. A Boolean must be 0 or 1.
