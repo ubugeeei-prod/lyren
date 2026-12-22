@@ -42,6 +42,7 @@ lists the verdict.
 
 | Case | Next to | Shows |
 | --- | --- | --- |
+| [compact](cases/compact.lr) | direct | Both constructor clauses work on one line. |
 | [edge](cases/edge.lr) | range | 255 still fits the u8 constructor. |
 | [byte](cases/byte.lr) | scalar | `u8 256` is rejected as a type. |
 | [kept](cases/kept.lr) | apply_scalar | The u8 value itself can be used. |

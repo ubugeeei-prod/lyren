@@ -32,7 +32,7 @@ Scope — Book pp. 25–28, 45, 294, R229–R240
 
 Pure let bindings can generalize, a mutable cell cannot acquire unrelated types, and coord () should use defaults. No capitalization rule or implicit spelling correction is intended.
 
-[Construction and default derivation](07-defaults.md) settle the semantic order. Track the proposed declaration spelling, implementation and [acceptance cases](../tests/defaults.jsonl).
+[Construction and default derivation](07-defaults.md) settle the evaluation order and the `new representation with` spelling. Track remaining [scenario coverage](../../../tests/compiler/defaults/rows.txt) and generic specialization separately.
 
 Scope — Book pp. 20–24, 32–39, 285, R116, R124, R141, R158–R171
 

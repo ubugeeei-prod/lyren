@@ -18,8 +18,12 @@ let custom := retry_count 5
 let saved := u8 3
 ```
 
-The proposed surface spelling uses the existing word `with` immediately
-after the representation of a nominal declaration. It introduces one
+In the next dialect, write `new representation with` followed by one or
+more clauses to define custom constructors. The existing word `with`
+ends the representation even when it is a type application. The parser
+can find this boundary without resolving names or counting type arguments.
+The clauses follow the ordinary [bar rules](05-bars.md), so the same
+declaration fits on one line. Together they form one
 ordinary [clause expression](04-typed-clauses.md#one-lexical-overload-set).
 Check each body against the representation and seal its result as the
 declared type at the declaration site. Here the two inputs are unit and
@@ -93,9 +97,12 @@ the same target as direct construction with no extra allocation or lookup.
 
 ## Acceptance
 
-[Cases](../tests/defaults.jsonl) are pending independent scenarios using
-the declarations above unless a setup replaces them. For records, use
-the indicated labeled fields. Check the observation without depending
-on diagnostic wording. Compare direct and specialized calls after
+[Suite 39](../../../tests/compiler/defaults/README.md) checks the linked
+[programs](../tests/defaults/) and runs accepted scenario programs in the
+reference evaluator. Its [listing](../../../tests/compiler/defaults/rows.txt)
+marks [scenarios](../tests/defaults.jsonl) without programs as pending.
+An accepted checker verdict alone does not establish runtime cost.
+For records, use the indicated labeled fields. Check each observation independently
+of diagnostic wording. Compare direct and specialized calls after
 erasure, including effect traces and allocations. Keep the older
 [R165–R168 cases](../../../tests/cases.jsonl) as controls.
