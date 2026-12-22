@@ -157,6 +157,9 @@ occurrences and every run must restore the original arena cursor.
 | 76 | Raise that number to 4,294,967,296 | 1, E38@4 and LF |
 | 77–78 | Recheck each boolean literal with a full arena | 0, K |
 | 79 | Replace true with the successor syntax tag | 1, E38@4 and LF |
+| 80 | Recheck 4,294,967,296 at `nat` | 0, K |
+| 81 | Remove the `nat` mark from `7` declared as `nat` | 1, E38@4 and LF |
+| 82 | Mark the `u32` result of a function as `nat` | 1, E38@4 and LF |
 
 The kernel checks both arms before comparing their signatures. It opens
 the right prefix under the left binder identities, including named levels.

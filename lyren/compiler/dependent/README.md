@@ -153,8 +153,11 @@ without parentheses.
   [the level rules](../../.x/spec/types.md#levels-and-dependent-terms).
   They can be specialized one at a time or aliased. An ordinary Pi cannot
   quantify over levels or return a schema. Levels cannot be passed as
-  values. Numerals in level positions denote constants. Elsewhere they
-  inhabit `u32`. Use `let zero : level := 0` for a named level.
+  values. Numerals in level positions denote constants. A numeral checked
+  against `nat` keeps its exact value there, as in `let big : nat :=
+  4294967296`. Elsewhere it inhabits `u32`, including when nothing is
+  expected, so `let n := 7` gives `n : u32`. Use `let zero : level := 0`
+  for a named level.
 - `type u` inhabits `type (u + 1)`. `u32` and `bool` inhabit `type 0`.
   Pi formation takes the maximum of the domain and codomain levels.
   Conversion checks equality of those symbolic maxima. Universes are
@@ -264,6 +267,12 @@ Each argument must still satisfy its domain. The kernel repeats the
 substitution and compares the result with the retained value. It checks
 that value against its recorded type even when a later call discards it.
 
+A numeral checked against `nat` is a copy whose second field holds that
+type. The kernel derives `nat` for such a numeral, since every numeral
+denotes a natural number, and `u32` for any other numeral that fits.
+Neither the mark nor its absence can make a numeral fit a type it does
+not inhabit.
+
 It uses the remaining arena as scratch and releases those records before
 the editor or specializer reads the result. Invalid evidence reports E38
 at the definition name. Exhausting the arena or depth budget reports E39.
@@ -304,10 +313,11 @@ up to 44,720 records after the header and source buffer, followed by
 Display uses ellipses for large terms, long names and long numerals.
 Conversion retains the full values. Parsing,
 checking and conversion share a depth guard of 40 nested operations.
-Value literals must fit u32. Universe levels have no fixed numerical
-ceiling. Offsets below one billion are immediate. Larger offsets use
-base 10^9 limbs in the same bounded arena. Normalization can
-consume substantial space, and native programs also have an instruction budget.
+A `u32` literal must fit 32 bits. Neither `nat` literals nor universe
+levels have a fixed numerical ceiling. Offsets below one billion are
+immediate. Larger offsets use base 10^9 limbs in the same bounded arena.
+Normalization can consume substantial space, and native programs also
+have an instruction budget.
 
 This fragment requires explicit arguments and universe levels. It omits
 implicit insertion, bare `type` inference, usage inference, eta conversion,
