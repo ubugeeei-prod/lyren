@@ -40,10 +40,11 @@ let use_binding :=
 // call is checked. An exclusive loan takes effect as the call starts: a
 // reader inside an argument's own call, which is checked deeper, has
 // ended by then, but another argument of the same call lives as long and
-// conflicts. Return the binding plus one when this is the place's first
-// loan, else zero.
+// conflicts. lent lists the call's first loans so far, each binding plus
+// one, linked through the word 3 bytes after the loan byte. Return the
+// list with this place in front when this is its first loan.
 let lend_argument :=
-  | (b e : bytes) (callee argument : u32) : u32 -> (
+  | (b e : bytes) (callee argument lent : u32) : u32 -> (
     let domain := type_kind e (resolve e (type_first e (resolve e callee)));
     let place := unwrapped b argument;
     let found := match (node_kind b place) == tree_name with
@@ -56,24 +57,27 @@ let lend_argument :=
       | 9 -> exclusive
       | _ -> 0;
     match true with
-      | _ when found == 0 -> 0
-      | _ when loan == 0 -> 0
+      | _ when found == 0 -> lent
+      | _ when loan == 0 -> lent
       | _ when (get (e, row)) == exclusive ->
         reject_rule e rule_ownership (node_start b argument)
-      | _ when 0 < (get (e, row)) -> 0
+      | _ when 0 < (get (e, row)) -> lent
       | _ -> (
         let _ := put (e, row, loan);
+        let _ := store_word e (row + 3) lent;
         found
       )
   )
 
-// A loan ends when its call returns.
-let end_loan :=
+// A call's loans end when it returns, after its last argument. The walk
+// is a tail call, so it nests no native frames.
+let end_loans :=
   | (e : bytes) (lent result : u32) : u32 -> match lent with
     | 0 -> result
     | _ -> (
-      let _ := put (e, (binding_row (lent - 1)) + 9, 0);
-      result
+      let row := (binding_row (lent - 1)) + 9;
+      let _ := put (e, row, 0);
+      end_loans e (load_word e (row + 3)) result
     )
 
 // A declared value is shared by every use. A noncopyable one can be
