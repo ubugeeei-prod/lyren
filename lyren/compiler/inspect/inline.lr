@@ -1,0 +1,313 @@
+// Inline small leaf functions into their callers in a B0 image that C0
+// emitted, and carry the image's sidecar through the change. Standard
+// input holds a request byte, the sidecar and the image. Request i writes
+// the new image and s writes its sidecar. Both follow one plan, so the
+// sidecar describes exactly the image that request i writes.
+//
+// A Call pushes the next index on the return stack and jumps, and Return
+// pops it. A copy of the callee without its final Return, put where the
+// Call was, runs the same operations on the operand stack and memory,
+// then falls through to the record after the Call. Each inlined call
+// skips the Call, the Return and one return stack entry and nothing else,
+// so a program that halts within its fuel writes the same bytes.
+
+// A callee is inlined at every call when it has at most 48 records,
+// calls only the runtime, branches only within itself and is entered only
+// by calls to its first record from other functions.
+let inline_limit := 48
+
+let function_capacity := 4096
+
+let site_capacity := 4096
+
+// A function entry takes eight words and uses seven: start, stop,
+// subject, qualifies, blocked, sites and the records of dropped functions
+// before it. A site entry holds three: the Call's record, the callee and
+// the records that earlier sites added.
+let function_word :=
+  | (functions : bytes) (k i : u32) : u32 -> table_word functions ((k * 32) + (i * 4))
+
+let set_function_word :=
+  | (functions : bytes) (k i value : u32) : u32 ->
+    set_table_word functions ((k * 32) + (i * 4)) value
+
+let site_word :=
+  | (sites : bytes) (j i : u32) : u32 -> table_word sites ((j * 12) + (i * 4))
+
+let set_site_word :=
+  | (sites : bytes) (j i value : u32) : u32 ->
+    set_table_word sites ((j * 12) + (i * 4)) value
+
+// Plan words: counts, the runtime's end, added and dropped records, then
+// the output request and the running checksum sums.
+let plan_functions := 0
+
+let plan_sites := 1
+
+let plan_runtime := 2
+
+let plan_records := 3
+
+let plan_added := 4
+
+let plan_dropped := 5
+
+let plan_request := 6
+
+let plan_low := 7
+
+let plan_high := 8
+
+let plan_word :=
+  | (plan : bytes) (i : u32) : u32 -> table_word plan (i * 4)
+
+let set_plan_word :=
+  | (plan : bytes) (i value : u32) : u32 -> set_table_word plan (i * 4) value
+
+let opcode_at :=
+  | (image : bytes) (i : u32) : u32 -> get (image, 4 + (i * 5))
+
+let operand_at :=
+  | (image : bytes) (i : u32) : u32 -> table_word image (5 + (i * 5))
+
+// Opcodes up to 19, operands only on Const and the three branches, and
+// branch targets inside the image.
+let records_valid :=
+  | (image : bytes) (i n : u32) : bool -> match i == n with
+    | true  -> true
+    | false -> (
+      let op := opcode_at image i;
+      let operand := operand_at image i;
+      let valid := match true with
+        | _ when 19 < op       -> false
+        | _ when op == 1       -> true
+        | _ when (op - 12) < 3 -> operand < n
+        | _                    -> operand == 0;
+      match valid with
+        | true  -> records_valid image (i + 1) n
+        | false -> false
+    )
+
+let add_function :=
+  | (functions : bytes) (count start stop subject : u32) : u32 -> (
+    let _ := set_function_word functions count 0 start;
+    let _ := set_function_word functions count 1 stop;
+    let _ := set_function_word functions count 2 subject;
+    count + 1
+  )
+
+// One function per body row of subject k. An inlined row means the image
+// went through this pass already.
+let collect_rows :=
+  | (sidecar functions : bytes) (k r stop count : u32) : u32 -> match r == stop with
+    | true  -> count
+    | false -> (
+      let kind := row_word sidecar r 0;
+      let start := row_word sidecar r 1;
+      let next := match true with
+        | _ when kind == removed_row        -> count
+        | _ when kind == inlined_row        -> refuse "unsupported sidecar"
+        | _ when count == function_capacity -> refuse "inline limit"
+        | _ -> add_function functions count start (row_word sidecar r 2) k;
+      collect_rows sidecar functions k (r + 1) stop next
+    )
+
+// Subject k's functions start at word k of firsts, the last word holds
+// the count.
+let collect_functions :=
+  | (sidecar functions firsts : bytes) (k count : u32) : u32 -> (
+    let _ := set_table_word firsts (k * 4) count;
+    match k == (meta_word sidecar meta_subjects) with
+      | true  -> count
+      | false -> (
+        let first := subject_word sidecar k 3;
+        let next := collect_rows sidecar functions k first (rows_stop sidecar k) count;
+        collect_functions sidecar functions firsts (k + 1) next
+      )
+  )
+
+let returns_from :=
+  | (image : bytes) (i stop : u32) : bool -> match i == stop with
+    | true  -> false
+    | false -> match (opcode_at image i) == 15 with
+      | true  -> true
+      | false -> returns_from image (i + 1) stop
+
+let sole_return :=
+  | (image : bytes) (start stop : u32) : bool -> match start < stop with
+    | false -> false
+    | true  -> match (opcode_at image (stop - 1)) == 15 with
+      | true  -> match returns_from image start (stop - 1) with
+        | true  -> false
+        | false -> true
+      | false -> false
+
+// The functions tile the records after the runtime, each ending in its
+// sole Return, as C0 lays them out.
+let layout_fits :=
+  | (image functions : bytes) (k count expected n : u32) : bool ->
+    match k == count with
+      | true  -> expected == n
+      | false -> (
+        let start := function_word functions k 0;
+        let stop := function_word functions k 1;
+        let closed := match start == expected with
+          | true  -> sole_return image start stop
+          | false -> false;
+        match closed with
+          | true  -> layout_fits image functions (k + 1) count stop n
+          | false -> false
+      )
+
+// The records from i up to stop call only the runtime and branch only
+// within the function that ends at stop.
+let leaf_records :=
+  | (image : bytes) (i start stop runtime : u32) : bool -> match i == stop with
+    | true  -> true
+    | false -> (
+      let op := opcode_at image i;
+      let target := operand_at image i;
+      let inside := match target < start with
+        | true  -> false
+        | false -> target < stop;
+      let fine := match true with
+        | _ when op == 14      -> target < runtime
+        | _ when (op - 12) < 2 -> inside
+        | _                    -> true;
+      match fine with
+        | true  -> leaf_records image (i + 1) start stop runtime
+        | false -> false
+    )
+
+let mark_qualified :=
+  | (image functions : bytes) (k count runtime : u32) : u32 -> match k == count with
+    | true  -> 0
+    | false -> (
+      let start := function_word functions k 0;
+      let stop := function_word functions k 1;
+      let small := (stop - start) < (inline_limit + 1);
+      let qualifies := match small with
+        | true  -> leaf_records image start start stop runtime
+        | false -> false;
+      let _ := match qualifies with
+        | true  -> set_function_word functions k 3 1
+        | false -> 0;
+      mark_qualified image functions (k + 1) count runtime
+    )
+
+// The function holding record t after the runtime, by bisection: start
+// of low is at most t, start of high is past it or high is the count.
+let function_at :=
+  | (functions : bytes) (low high t : u32) : u32 -> match (low + 1) < high with
+    | false -> low
+    | true  -> (
+      let middle := (low + high) / 2;
+      match t < (function_word functions middle 0) with
+        | true  -> function_at functions low middle t
+        | false -> function_at functions middle high t
+    )
+
+// A branch, or a call from the runtime or into the middle, enters
+// function k some other way than a call that a copy can replace.
+let block_entry :=
+  | (functions : bytes) (i op target count runtime : u32) : u32 -> (
+    let k := function_at functions 0 count target;
+    let start := function_word functions k 0;
+    let inside := match i < start with
+      | true  -> false
+      | false -> i < (function_word functions k 1);
+    let entry := match op == 14 with
+      | true  -> target == start
+      | false -> false;
+    let replaceable := match entry with
+      | true  -> runtime < (i + 1)
+      | false -> false;
+    match true with
+      | _ when inside      -> 0
+      | _ when replaceable -> 0
+      | _                  -> set_function_word functions k 4 1
+  )
+
+let mark_blocked :=
+  | (image functions : bytes) (i n count runtime : u32) : u32 -> match i == n with
+    | true  -> 0
+    | false -> (
+      let op := opcode_at image i;
+      let target := operand_at image i;
+      let branch := match (op - 12) < 3 with
+        | true  -> runtime < (target + 1)
+        | false -> false;
+      let _ := match branch with
+        | true  -> block_entry functions i op target count runtime
+        | false -> 0;
+      mark_blocked image functions (i + 1) n count runtime
+    )
+
+let inlinable :=
+  | (functions : bytes) (k : u32) : bool ->
+    match (function_word functions k 3) == 1 with
+      | true  -> (function_word functions k 4) == 0
+      | false -> false
+
+let copy_length :=
+  | (functions : bytes) (k : u32) : u32 ->
+    ((function_word functions k 1) - (function_word functions k 0)) - 1
+
+let add_site :=
+  | (functions sites plan : bytes) (i k : u32) : u32 -> (
+    let j := plan_word plan plan_sites;
+    let added := plan_word plan plan_added;
+    let _ := match j == site_capacity with
+      | true  -> refuse "inline limit"
+      | false -> 0;
+    let _ := set_site_word sites j 0 i;
+    let _ := set_site_word sites j 1 k;
+    let _ := set_site_word sites j 2 added;
+    let _ := set_function_word functions k 5 ((function_word functions k 5) + 1);
+    let _ := set_plan_word plan plan_added ((added + (copy_length functions k)) - 1);
+    set_plan_word plan plan_sites (j + 1)
+  )
+
+// Every call to the first record of an inlinable function, in record
+// order. Inlinable functions call only the runtime, so no site lies
+// inside one.
+let collect_sites :=
+  | (image functions sites plan : bytes) (i n : u32) : u32 -> match i == n with
+    | true  -> 0
+    | false -> (
+      let runtime := plan_word plan plan_runtime;
+      let target := operand_at image i;
+      let call := match (opcode_at image i) == 14 with
+        | true  -> runtime < (target + 1)
+        | false -> false;
+      let k := match call with
+        | true  -> function_at functions 0 (plan_word plan plan_functions) target
+        | false -> 0;
+      let entry := match call with
+        | true  -> target == (function_word functions k 0)
+        | false -> false;
+      let _ := match entry with
+        | true  -> match inlinable functions k with
+          | true  -> add_site functions sites plan i k
+          | false -> 0
+        | false -> 0;
+      collect_sites image functions sites plan (i + 1) n
+    )
+
+// An inlinable function with a site loses its own records.
+let dropped_function :=
+  | (functions : bytes) (k : u32) : bool -> match inlinable functions k with
+    | true  -> 0 < (function_word functions k 5)
+    | false -> false
+
+// Each entry keeps the records of dropped functions before it.
+let mark_dropped :=
+  | (functions plan : bytes) (k count dropped : u32) : u32 -> match k == count with
+    | true  -> set_plan_word plan plan_dropped dropped
+    | false -> (
+      let _ := set_function_word functions k 6 dropped;
+      let next := match dropped_function functions k with
+        | true  -> (dropped + (copy_length functions k)) + 1
+        | false -> dropped;
+      mark_dropped functions plan (k + 1) count next
+    )

@@ -9,11 +9,12 @@ for the images C0 emits, one declared function at a time.
 | Tool | Standard input | Standard output |
 | --- | --- | --- |
 | [origins.lr](origins.lr) | an S0 unit | the sidecar of the image C0 emits for it |
+| [inline.lr](inline.lr) | a request, a sidecar and its image | the inlined image or its sidecar |
 | [lookup.lr](lookup.lr) | a query, a sidecar and an image | one subject's records, or one refusal |
 
-The image itself comes from C0 unchanged, and the sidecar never changes
-it. A stripped image runs as before. Its sidecar can be kept, shipped or
-dropped separately.
+The image itself comes from C0 or the pass, and the sidecar never
+changes it. A stripped image runs as before. Its sidecar can be kept,
+shipped or dropped separately.
 
 ## Example
 
@@ -56,8 +57,7 @@ removed
 
 A sidecar is ASCII text in LF-terminated lines. Numbers are decimal
 without a leading zero and at most 4294967295. Ranges are half-open
-record indices of the B0 image, and each describes the records of one
-whole function.
+record indices of the B0 image.
 
 | Line | Meaning |
 | --- | --- |
@@ -67,12 +67,14 @@ whole function.
 | `runtime 0 STOP` | Code before the first function, which no declaration owns. |
 | `subject OFFSET NAME` | A declared function: its name's byte offset and spelling. |
 | `body START STOP` | Records of one clause group of the subject. |
-| `removed` | A clause group of the subject with no retained record. |
+| `inlined START STOP CALLER` | A copy of a group inside a function of the subject at CALLER. |
+| `removed` | A clause group of the subject with no body of its own. |
 | `end` | The last line. |
 
-Subjects follow ascending name offsets, which is declaration order. Each
-has one row for every function C0 compiled for it: one per clause group.
-Its ranges come first, in ascending order, then its removed rows.
+Subjects follow ascending name offsets, which is declaration order. C0
+gives each clause group one row, a body or removed. Its ranges come
+first, ordered by start, then its removed rows. A range can contain the
+next one when a group was inlined into a sibling group of the same name.
 
 ### Image identity
 
@@ -112,6 +114,59 @@ then the subject.
 N is the input offset where the offending line starts. A refusal never
 picks the nearest subject or a neighbouring range.
 
+## Inlining
+
+The pass reads a request byte, `i` for the image or `s` for its sidecar,
+then the sidecar `origins` wrote and the image it describes. It inlines a
+function at every call when the function
+
+- has at most 48 records,
+- calls only the runtime and branches only within itself, and
+- is entered only by calls to its first record from other functions.
+
+A Call pushes the next index on the return stack and Return pops it. A
+copy of the function without its final Return, put where the Call was,
+runs the same operations on the operand stack and memory and falls
+through to the record after the Call. Branches move with the copy, so a
+branch to the Return lands on that record. Each inlined call skips the
+Call, the Return and one return stack entry. Fuel and return stack depth
+shrink and nothing else changes, so a program that halts within its fuel
+writes the same bytes. A function whose calls were all inlined loses its
+own records.
+
+Both requests check everything and plan every site before the first
+output byte, and both write through one emitter. Request `s` runs it into
+the Adler-32 sums, so its identity is that of the image `i` writes. For
+`scale.lr` the pass writes 1,424 bytes, and a lookup of `double` answers
+
+```text
+image 1424 1165236464
+subject 137 double
+inlined 228 247 225
+inlined 251 270 225
+removed
+```
+
+Both copies sit in `main`, whose name is at 225, and hold the 19
+records `double` had before its Return. Its own body is gone.
+
+| Refusal | When |
+| --- | --- |
+| `malformed request@0` | The first byte is neither `i` nor `s`. |
+| `malformed sidecar@N`, `sidecar limit@N`, `rejected target` | As for the lookup. |
+| `image limit`, `rejected identity` | As for the lookup. |
+| `malformed image` | Bad framing, or an invalid opcode, reserved operand or target. |
+| `unexpected function layout` | The bodies do not tile the records after the runtime, each ending in its sole Return. |
+| `unsupported sidecar` | The sidecar has inlined rows: the pass runs once. |
+| `inline limit` | More than 4,096 functions or sites, or more than 65,536 records out. |
+
+On Apple silicon the pass inlined 17 calls of 7 functions in C0's own
+image, among them 4 calls of the lexer's `letter`. Request `i` took
+0.33 s and wrote 80,119 bytes, request `s` 0.20 s. The inlined C0
+compiled its own source to exactly the checked-in image, and in three
+alternating runs took 0.31 s against 0.48 s for the original. That
+compares one workload and sets no performance claim.
+
 ## Limits and cost
 
 | Bound | Value |
@@ -147,19 +202,19 @@ lower it as an ordinary program.
 | Tool | Files |
 | --- | --- |
 | `origins` | the [seven C0 core files](../../bootstrap/c0/core/), `identity.lr`, `origins.lr` |
+| `inline` | `identity.lr`, `sidecar.lr`, `inline.lr`, `inline_main.lr` |
 | `lookup` | `identity.lr`, `sidecar.lr`, `lookup.lr` |
 
-[Suite 42](../../../tests/compiler/inspection/) builds both and replays
-the [inspection scenarios](../../.x/tests/inspection.jsonl).
+[Suite 42](../../../tests/compiler/inspection/) builds all three and
+replays the [inspection scenarios](../../.x/tests/inspection.jsonl).
 
 ## Not yet
 
 - A subject is a whole declaration. C0 records no source offset for an
   instruction, so a statement or a line inside a function has no span of
   its own yet.
-- No pass copies or moves a function's records after C0, so ranges stay
-  one per clause group. Inlining, specialization and suspension states
-  still have to carry the relation.
+- Inlining runs once, on leaf functions. Specialization and suspension
+  states do not carry the relation yet.
 - Ranges count B0 records. Native lowering, load bias, DWARF 5 and
   source maps for Wasm are not connected.
 - Variable locations and value reconstruction, the `lr inspect` command
