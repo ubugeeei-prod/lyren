@@ -23,7 +23,7 @@ the planned component renames the workspace can look like this.
 ```lr
 let env.std.build.(workspace, member)
 
-let root := workspace (
+let {public} root := workspace (
   members := [
     member "lyren",
     member "coda",
@@ -41,11 +41,17 @@ let core := library (source := "core.lr",)
 
 let app := binary (
   source := "main.lr",
-  deps := [core],
+  deps := (core := core,),
 )
 
-let project := package (targets := [core, app],)
+let {public} project := package (targets := [core, app],)
 ```
+
+Here `targets` enumerates build outputs. The [labeled dependency product](44-packages.md#dependency-labels)
+gives the application a local import path, `env.deps.core`. In
+`core := core`, the left side declares the label and the right side
+refers to the library binding above. Renaming the binding alone leaves
+the import path intact.
 
 Evaluate member paths relative to the declaring module. A checkout
 location is not package identity. A standalone build resolves declared

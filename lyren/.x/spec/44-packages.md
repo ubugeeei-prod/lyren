@@ -93,6 +93,46 @@ build keys separate. Lease live inputs and pin explicitly retained offline
 closures. Apply [artifact eviction](34-artifacts.md) only to unpinned
 reconstructible data. Never delete a source checkout, user output or lock.
 
+## Dependency labels
+
+In the [target build library](33-build.md), `deps` takes an ordinary
+labeled product. Each active field declares one local edge. Its label
+`k` selects the dependency's public interface at `env.deps.k`. Its value
+is a typed dependency expression evaluated under the usual configuration
+rules. A local target, a catalog field, a supplied input and a helper
+result all use this rule.
+
+```lr
+let inputs := (
+  json := catalog.formats.json,
+  backend := choose_backend target,
+)
+
+let app := library (source := "app.lr", deps := inputs)
+```
+
+Here `env.deps.backend` is stable across target choices. The selected
+provider still participates in resolution and build keys. Never infer
+a label from a path suffix, package name or function body. Ordinary
+product shorthand and spread rules apply. Reject lists and positional
+fields. In particular, `(catalog.json)` groups one expression and
+`(json := catalog.json,)` declares one field.
+
+Check duplicate labels within each product even for disabled features.
+Combine the base and active feature edges into one namespace per target.
+Reject simultaneous contributions to the same normalized label before
+fetching either dependency, even if both name the same provider.
+Different labels for the same resolved instance preserve nominal identity.
+A local label alone cannot assert that independent edges share an instance.
+Evaluate expressions in source order and use canonical label order for
+resolution and lock serialization.
+
+Go to definition on `env.deps.json` opens the local field. On the right
+side, `catalog.formats.json` navigates to its catalog declaration.
+Renaming the catalog field updates those references while preserving the
+local label. Renaming the local label updates its resolved import paths
+and requires rechecking the affected lock edges.
+
 ## Typed workspace catalogs
 
 This section and the distribution rules below target the full language.
@@ -103,8 +143,8 @@ A catalog is an ordinary typed product of dependency specifications in
 the workspace configuration. A member receives the product through the
 declared workspace context. Resolve fields by declaration identity. There
 is no string substitution, implicit nearest catalog or registry lookup
-during name resolution. Nested products support named groups. For example,
-these fragments illustrate the proposed build library surface.
+during name resolution. Nested products support named groups. The following fragments
+use the same [dependency labels](#dependency-labels) as local targets.
 
 ```lr
 let catalog := (
@@ -112,7 +152,7 @@ let catalog := (
   trace := github "acme/trace" "2.0.0",
 )
 
-let root := workspace (catalog := catalog, members := [member "app"])
+let {public} root := workspace (catalog := catalog, members := [member "app"])
 ```
 
 In the member configuration, a feature descriptor can select a dependency
@@ -122,21 +162,21 @@ and its source unit together. Here the feature belongs to the member.
 let env.workspace.catalog
 
 let tracing := feature (
-  deps := [catalog.trace],
+  deps := (trace := catalog.trace,),
   sources := ["trace.lr"],
 )
 
 let app := library (
   source := "app.lr",
-  deps := [catalog.json],
+  deps := (json := catalog.json,),
   features := (tracing := tracing,),
 )
 ```
 
 Go to definition on a field opens its declaration. References and rename
 follow the symbol across members and aliases, excluding unrelated fields
-and literals. A rename that changes an implicit dependency label must
-preserve the old label explicitly or request an API edit. Show the declared
+and literals. Expand shorthand when needed to preserve a local label during
+a binding rename. Show the declared
 origin and constraint on hover, with the locked version for the selected
 configuration when known. Open resolved source is a separate, offline
 operation. Report missing or stale evidence. Do not fetch during editing.
@@ -197,7 +237,7 @@ let ui := supplied (github "acme/ui" (range "3.2.0" "4.0.0"))
 
 let inspector := library (
   source := "inspector.lr",
-  deps := [ui],
+  deps := (ui := ui,),
 )
 ```
 
@@ -209,16 +249,18 @@ Only the consumer chooses which edge satisfies the input.
 let env.std.build.(library, provide)
 let env.workspace.catalog
 
-let ui := catalog.ui
-let inspector := provide catalog.inspector (ui := ui,)
+let frontend := catalog.ui
+let inspector := provide catalog.inspector (ui := frontend,)
 
 let app := library (
   source := "app.lr",
-  deps := [ui, inspector],
+  deps := (frontend := frontend, inspector := inspector),
 )
 ```
 
-The field on the left names the plugin input. The value on the right
+The app uses `env.deps.frontend` and the plugin uses `env.deps.ui` for
+the same instance. In `provide`, the field on the left names the plugin
+input. The value on the right
 refers to a direct dependency of the consumer or to a supplied input
 explicitly forwarded by that consumer. An alias keeps the same edge.
 Two unrelated edges with equal constraints do not assert sharing.
