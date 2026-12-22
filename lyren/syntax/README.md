@@ -9,7 +9,9 @@ siblings. S0, C0 and the [dependent checker](../compiler/dependent/)
 keep their own parsers.
 
 Concatenate the sources in this order with one LF between files and
-compile with C0. Append [main.lr](main.lr) for the filter.
+compile with C0. Append [main.lr](main.lr) for the filter. A unit over
+C0's 81,919 source bytes goes through
+[bind_input.lr](../build/native/bind_input.lr) first.
 
 1. [arena.lr](arena.lr) holds the registers, the token and node tables
    and every limit.
@@ -63,9 +65,20 @@ sum         = ("|" atom*)+                   -- the first header ends at | or )
 ```
 
 Tokenize `||` and `|>` before a bare bar. Keywords are `let`, `match`,
-`with` and `when`. Names are ASCII letters, digits and underscores, not
-starting with a digit. A string ends at the next unescaped quote on its
-line. Whitespace and `//` line comments separate tokens.
+`with` and `when`. A name starts with a letter or an underscore and
+continues with letters, digits, underscores and combining marks. Besides
+ASCII, letters are the Latin-1 and Latin Extended, Greek, Cyrillic, kana,
+Han, Hangul and Deseret ranges, so `α` and `naïve` are names. A string
+ends at the next unescaped quote on its line. Whitespace and `//` line
+comments separate tokens.
+
+The [source profile](../.x/spec/03-syntax.md) reserves glyphs for
+canonical tokens: `→` reads as `->`, `≤` and `≥` as `<=` and `>=`, `∧`
+and `∨` as `&&` and `||`, and `¬` as `!`. `∀` and `∃` read as the names
+`forall` and `exist`. The tree shows the canonical token and the layout
+keeps the glyph. So `| x → a ∨ b | y → y` has two clauses: the glyph for
+`||` is never a bar. Each malformed UTF-8 byte is one error token, and
+any other scalar outside these sets is one error token.
 
 1. A clause body passes its bar stop to every operand and tests for it
    before consulting precedence. `| x -> f x + n | y -> 2` has two
@@ -194,7 +207,8 @@ uncertain region is never rewritten.
   at the margin.
 - Two or more sibling clauses align their arrows when every header, from
   the bar up to the arrow, stays on its line and the widest takes at
-  most 88 bytes. A comment inside a header keeps the list unaligned.
+  most 88 columns, one per scalar. A comment inside a header keeps the
+  list unaligned.
 - A group that contains a clause list, a match, a sequence or a sum puts
   each element on its own line one level in and closes on the line that
   opened it. Each constructor of a sum starts its own line, with the bars
@@ -251,10 +265,10 @@ reaches the token limit near 52 KB.
 
 ## Not yet
 
-Comparison chains, declared precedence graphs, multiline strings,
-exponents in numbers, Unicode names and token aliases such as `→` are
-missing. Non-ASCII bytes become error tokens. The layout does not wrap
-long lines.
+Comparison chains, declared precedence graphs, multiline strings and
+exponents in numbers are missing. Names use the ranges above, not the
+full Unicode identifier properties, and are not normalized to NFC. The
+layout counts one column per scalar and does not wrap long lines.
 Neither `lr fmt` nor the editor reads these trees yet. The
 [next-dialect checker](../elaborate/) checks complete trees of
 declarations.
