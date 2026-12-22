@@ -1,8 +1,9 @@
-# Traversal programs
+# Service programs
 
-These programs run the traversal rows of
+These programs run the traversal and transfer rows of
 [services.jsonl](../services.jsonl) through the
-[traversal library](../../../std/traversal/). Each one is joined after
+[traversal library](../../../std/traversal/) and the
+[exact transfers](../../../std/io.lr). Each one is joined after
 `arithmetic.lr`, the library and [io.lr](io.lr), compiled with C0 and run
 natively. Its output must match the `.out` file of the same name. The
 [CLI suite](../../../build/tests/executable.lr) builds every program
@@ -18,6 +19,9 @@ status 0, an empty stderr and exactly that output.
 | [arena.lr](arena.lr) | services_arena, run-time part only | `collected 4,16,36` in three caller words |
 | [differential.lr](differential.lr) | all of the above | 864 trials agree with a direct scan |
 | [space.lr](space.lr) | none | 92,683 pulls in C0's arena |
+| [read.lr](read.lr) | services_read | `premature end after 3` after reads of 2, 1 and 0 at offsets 0, 2 and 3 |
+| [write.lr](write.lr) | services_write | `write stalled after 2`, the writer holding `wx` |
+| [bad_count.lr](bad_count.lr) | services_bad_count | `count 6 rejected after 0` for a five-byte region |
 
 The first line of a row program names its row and repeats its scenario.
 Each program also runs adjacent cases: empty and reversed spans, a
@@ -35,6 +39,20 @@ Mutating the library to pull once more when its slots are full gives
 4,446 disagreements, and letting a span emit its end gives 7,158.
 [space.lr](space.lr) traps, without output, once each pull allocates
 twelve bytes.
+
+The transfer programs also join the
+[exact transfers](../../../std/io.lr) and
+[transfer_io.lr](transfer_io.lr) after io.lr. Each case drives one
+transfer with a scripted provider: `moves n` copies up to n bytes
+between the offered range and the provider's buffer and reports n,
+which may exceed the offer, and `fails c` reports failure code c. A line
+lists each call with the offset it was offered, the outcome, and the
+region a reader filled or the bytes a writer kept, with a dot for a zero
+byte. The expected lines were derived by hand from the rules in io.lr
+before the first run. Controls: treating zero progress as completion
+prints `complete` for the services_read row; dropping the count check
+leaves four bad_count cases at `script ended`; offering offset zero to
+every read leaves `[cb...]` in the row's region.
 
 ## Replay
 
@@ -57,18 +75,23 @@ for name in span sink bounded zero arena differential space; do
 done
 ```
 
+For read, write and bad_count, add `lyren/std/io.lr` and
+`lyren/.x/tests/services/transfer_io.lr` to the end of `lib`.
 A C0 rejection appears as `E<code>@<offset>` at the start of the `.b0`
 file. The differential program takes about 0.22 s and the space program
 about 0.42 s of user time on an M-series Mac, within the native fuel.
 
 ## Not covered
 
-The rows services_alloc, services_read, services_write,
-services_bad_count, services_target, services_runtime, services_clock,
-services_counter and services_io have no program. services_alloc and
-the no_alloc and no_heap parts of services_bounded and services_arena
-are static capability checks. C0 performs none, and the
-[generator](../../../generate/README.md) checks them only for the
+The rows services_alloc, services_target, services_runtime,
+services_clock, services_counter and services_io have no program.
+services_alloc and the no_alloc and no_heap parts of services_bounded
+and services_arena are static capability checks. C0 performs none, and
+the [generator](../../../generate/README.md) checks them only for the
 next-dialect programs it translates, which these are not. So these
 programs show only that `fill_into` and `collect_in` stay in the
 caller's region.
+
+The transfer programs check the progress protocol with the programs'
+own providers, not an OS reader or writer. S0 cannot hold the region
+exclusively during a call, and the providers' effects are not tracked.
