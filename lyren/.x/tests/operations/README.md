@@ -23,13 +23,21 @@ release product and requires status 0, an empty stderr and exactly the
 | [region.lr](region.lr) | operations_region, run-time part | `refused other_pool` for a release through a second pool of the same type |
 | [channel.lr](channel.lr) | operations_channel | `send 4: failed, returned 4, receiver closed` |
 | [find.lr](find.lr) | none: "Find and any stop at the first success" | `found 16, pulls: 5` over the squares of [0, 100) |
+| [chain.lr](chain.lr) | none: "Chain exhausts the pipeline input first" | `collected 0,1,10,11, input pulls: 3, other pulls: 3` |
 
-find.lr has no row of its own. It checks the rule with a counted stage
-outermost: a search over a long span stops at its match, a match before
-an overflowing item never pulls that item, a miss pulls to the end, and
-any answers true at the first pull and false after draining a take of
-two. A find that keeps pulling after a match reports `not found, pulls:
-101` for the first case.
+find.lr and chain.lr have no row of their own. find.lr checks its rule
+with a counted stage outermost: a search over a long span stops at its
+match, a match before an overflowing item never pulls that item, a miss
+pulls to the end, and any answers true at the first pull and false
+after draining a take of two. A find that keeps pulling after a match
+reports `not found, pulls: 101` for the first case.
+
+chain.lr counts each side separately under a take: a take of two never
+pulls the other traversal, a take of three pulls it once in the pull
+that sees the input end, an empty input or other switches at once, a
+filtered input skips before switching, and an input that fails stops
+the chain before the other is pulled. A chain that pulls the other
+first collects 0 to 8 from the other and never pulls the input.
 
 Each program also runs adjacent cases. take: one item of the failing
 source fails after one pull, two and three items stop without another

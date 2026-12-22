@@ -34,6 +34,7 @@ skip, so each pull does a bounded amount of work.
 | `map change t` | iter.map; a result past u32 stops the traversal | lazy |
 | `counting tally t` | adds one to the word in tally on every pull | lazy |
 | `take n t` | iter.take: at most n items; a spent budget ends without polling t | lazy |
+| `chain other t` | iter.chain: every item of t, then every item of other | lazy |
 | `count_items t` | iter.count, pulling every item | `tallied`, `count_failed` |
 | `fold_left step initial t` | iter.fold with `minus_item` or `append_digit`, left to right | `sunk`, `sink_failed` |
 | `find_item test t` | iter.find: the first item that passes, pulling nothing after it | `first_match`, `no_match`, `search_failed` |
@@ -44,11 +45,15 @@ skip, so each pull does a bounded amount of work.
 | `collect_as sink t` | iter.collect_as with `sum_sink` or `product_sink` | `sunk`, `sink_failed` |
 | `fill_into slots t` | iter.fill_into the caller's size / 4 word slots | `filled` with the residual, `drained`, `fill_failed` |
 
-Every stage but take is stateless, so the successor shares the pipeline
-and only the cursor moves. A pull returns a product and stores nothing;
-building a pipeline places its constructors in the arena once. `take`
-also places a budget word there and spends one unit per emitted item,
-not per pull, so a filtered skip costs nothing. A consumer stops at
+Every stage but take and chain is stateless, so the successor shares the
+pipeline and only the cursor moves. A pull returns a product and stores
+nothing; building a pipeline places its constructors in the arena once.
+`take` also places a budget word there and spends one unit per emitted
+item, not per pull, so a filtered skip costs nothing. `chain` places two
+words: whether its input has ended and where `other` starts. The pull
+that sees the input end pulls `other` from that start, so the shared
+cursor moves over to `other` and nothing is emitted for the end. A
+consumer stops at
 `done`, at a failure, or when it has what it needs, and never pulls
 again. `fill_into` checks its capacity before each pull, so zero slots
 pull nothing and full slots return the residual without polling it:
@@ -72,8 +77,9 @@ partner for. Words need no release, so reporting that item is all that
 releasing it means here. [zip.lr](zip.lr) joins after traversal.lr.
 
 The [operations programs](../../.x/tests/operations/README.md) check
-take, count, fold and zip against their rows, and find and any against
-the rule that both stop at the first success.
+take, count, fold and zip against their rows, find and any against the
+rule that both stop at the first success, and chain against the rule
+that it exhausts the pipeline input first.
 
 ## Limits
 
@@ -81,10 +87,11 @@ S0 has no type parameters and passes no functions, so items are words
 and a filter or transform is a value of `word_test` or `word_map`: a
 closure becomes data, and the set of stages is fixed here. Neither is a
 dictionary: a user-defined sink, fold step or source needs a new
-constructor. The budget of `take` is shared by every successor, so an
-older state pulled again sees the spent budget. A zip is not a
+constructor. The budget of `take` and the state of `chain` are shared by
+every successor, so an older state pulled again sees them as they are
+now. A zip is not a
 traversal, so it does not compose with the other stages or consumers.
-Enumerate and chain are not provided.
+Enumerate is not provided.
 
 These are run-time behaviors. None of the static guarantees of the
 contract is checked: nothing stops a program from pulling the same state
