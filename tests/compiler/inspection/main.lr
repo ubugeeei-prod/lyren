@@ -1,5 +1,6 @@
-// origins, the inliner, the checksum probe, the size view and the trace.
-let toolset := new (bytes, bytes, bytes, bytes, bytes)
+// origins, the inliner, the checksum probe, the size view, the entry
+// trace and its report.
+let toolset := new (bytes, bytes, bytes, bytes, bytes, bytes)
 
 // The passes and the size view share identity.lr, sidecar.lr and
 // functions.lr. Both passes write through emit.lr.
@@ -24,10 +25,19 @@ let build_passes :=
     (inline, size_view, compile (dir, profile_unit, "profile"))
   )
 
+// The report adds report.lr to the head that build_passes wrote.
+let build_report :=
+  | (dir : bytes) : bytes -> (
+    let unit := scratch dir "report.lr";
+    let head := scratch dir "inspect-head.lr";
+    let _ := join (alloc 81920, unit, head, alloc 0, tool_source "report.lr");
+    compile (dir, unit, "report")
+  )
+
 let run_group :=
   | (place : bench) (kit : toolset) (group : u32) : u32 -> (
     let bench (dir, _, fd) := place;
-    let toolset (origins, inline, adler, size_view, profile) := kit;
+    let toolset (origins, inline, adler, size_view, profile, report) := kit;
     match group with
       | 0 -> adler_cases dir adler fd
       | 1 -> (
@@ -38,7 +48,7 @@ let run_group :=
       | 3 -> self_inline place origins inline
       | 4 -> loss_case place
       | 5 -> size_cases place size_view origins inline
-      | _ -> profile_cases place origins inline profile
+      | _ -> profile_cases place origins inline profile report
   )
 
 // One process per group, forked from this small arena and awaited before
@@ -70,9 +80,10 @@ let main :=
     let dir := append_bytes (path_arg 2, "/");
     let (origins, lookup, adler) := build_tools dir;
     let (inline, size_view, profile) := build_passes dir;
+    let report := build_report dir;
     let cases_path := scratch dir "inspection-cases.out";
     let fd := checked (open_file (cases_path, 577, 384), cases_path);
-    let kit := toolset (origins, inline, adler, size_view, profile);
+    let kit := toolset (origins, inline, adler, size_view, profile, report);
     let _ := groups (bench (dir, lookup, fd)) kit 0;
     let _ := checked (host_close fd, cases_path);
     let cases := load cases_path 65536;

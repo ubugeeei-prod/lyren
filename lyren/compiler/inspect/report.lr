@@ -1,0 +1,175 @@
+// A profile from a run of an image that profile.lr instrumented. Standard
+// input holds the image's sidecar, then exactly the bytes of the image it
+// names, then everything the run wrote. A byte from 128 up is one entry
+// of function byte - 128, a byte below 128 is the program's own.
+//
+// Before it counts, the report checks the pair and that every function of
+// the sidecar starts with Const 128 + k and Write, so the bytes name these
+// functions. With more than 128 functions one byte would name two, so
+// such an image is refused. A subject gets its entries out of all entries
+// of the run, or removed when it has no code to enter, which differs from
+// zero entries. The trace carries no identity of its own: a run of
+// another image with as many functions would count the same way.
+
+let report_limit := 128
+
+// A run longer than this is refused, which bounds the work.
+let run_limit := 16777216
+
+// Exactly n bytes of the image, or fewer at the end of input.
+let read_exactly :=
+  | (image : bytes) (i n : u32) : u32 -> match i == n with
+    | true  -> n
+    | false -> (
+      let x := read 0;
+      match x == end_of_input with
+        | true  -> i
+        | false -> (
+          let _ := put (image, i, x);
+          read_exactly image (i + 1) n
+        )
+    )
+
+// Whether function k from on starts with the two records of its entry.
+let entries_in_place :=
+  | (image functions : bytes) (k count : u32) : bool -> match k == count with
+    | true  -> true
+    | false -> (
+      let start := function_word functions k 0;
+      let marked := match (opcode_at image start) == 1 with
+        | true  -> (operand_at image start) == (128 + (k % 128))
+        | false -> false;
+      let writes := match marked with
+        | true  -> (opcode_at image (start + 1)) == 19
+        | false -> false;
+      match writes with
+        | true  -> entries_in_place image functions (k + 1) count
+        | false -> false
+    )
+
+// Words of counts: the entries of function k at word k, the program's own
+// bytes at word 128 and the trace bytes that name no function at 129.
+let own_word := 128
+
+let unowned_word := 129
+
+let bump :=
+  | (counts : bytes) (slot : u32) : u32 ->
+    set_table_word counts (slot * 4) ((table_word counts (slot * 4)) + 1)
+
+let count_run :=
+  | (counts : bytes) (functions n : u32) : u32 -> (
+    let x := read 0;
+    match true with
+      | _ when x == end_of_input       -> n
+      | _ when n == run_limit          -> refuse "run limit"
+      | _ when x < 128                 -> (
+        let _ := bump counts own_word;
+        count_run counts functions (n + 1)
+      )
+      | _ when (x - 128) < functions   -> (
+        let _ := bump counts (x - 128);
+        count_run counts functions (n + 1)
+      )
+      | _                              -> (
+        let _ := bump counts unowned_word;
+        count_run counts functions (n + 1)
+      )
+  )
+
+let entries_from :=
+  | (counts : bytes) (k stop total : u32) : u32 -> match k == stop with
+    | true  -> total
+    | false -> entries_from counts (k + 1) stop (total + (table_word counts (k * 4)))
+
+// entered N of TOTAL for a subject with code, removed for one without.
+let say_entries :=
+  | (counts firsts : bytes) (k total : u32) : u32 -> (
+    let first := table_word firsts (k * 4);
+    let last := table_word firsts ((k + 1) * 4);
+    match first == last with
+      | true  -> say "removed\n"
+      | false -> (
+        let _ := say "entered ";
+        let _ := say_number (entries_from counts first last 0);
+        let _ := say " of ";
+        let _ := say_number total;
+        write 10
+      )
+  )
+
+let say_profile :=
+  | (sidecar counts firsts : bytes) (k total : u32) : u32 ->
+    match k == (meta_word sidecar meta_subjects) with
+      | true  -> 0
+      | false -> (
+        let _ := say_subject sidecar k;
+        let _ := say_entries counts firsts k total;
+        say_profile sidecar counts firsts (k + 1) total
+      )
+
+// The identity, the entries with their denominator, the program's own
+// bytes and the trace bytes that name no function, then every subject.
+let say_report :=
+  | (sidecar counts firsts : bytes) (functions : u32) : u32 -> (
+    let total := entries_from counts 0 functions 0;
+    let checksum := meta_word sidecar meta_checksum;
+    let _ := say "image ";
+    let _ := say_pair (meta_word sidecar meta_image_bytes) checksum;
+    let _ := say "entries ";
+    let _ := say_number total;
+    let _ := say "\nown ";
+    let _ := say_number (table_word counts (own_word * 4));
+    let _ := say "\nunowned ";
+    let _ := say_number (table_word counts (unowned_word * 4));
+    let _ := write 10;
+    say_profile sidecar counts firsts 0 total
+  )
+
+// The checks of the passes, then that the image carries the entries.
+let check_traced :=
+  | (sidecar image functions firsts : bytes) (n : u32) : u32 -> (
+    let records := (n - 4) / 5;
+    let runtime := meta_word sidecar meta_runtime;
+    let whole := match n == (meta_word sidecar meta_image_bytes) with
+      | true  -> image_framed image n
+      | false -> false;
+    let _ := match whole with
+      | true  -> 0
+      | false -> refuse "malformed image";
+    let _ := match identity_matches sidecar image n with
+      | true  -> 0
+      | false -> refuse "rejected identity";
+    let _ := match records_valid image 0 records with
+      | true  -> 0
+      | false -> refuse "malformed image";
+    let _ := match inlined_rows sidecar 0 with
+      | true  -> refuse "unsupported sidecar"
+      | false -> 0;
+    let count := collect_functions sidecar functions firsts 0 0;
+    let _ := match layout_fits image functions 0 count runtime records with
+      | true  -> 0
+      | false -> refuse "unexpected function layout";
+    let _ := match report_limit < count with
+      | true  -> refuse "trace ambiguous"
+      | false -> 0;
+    match entries_in_place image functions 0 count with
+      | true  -> count
+      | false -> refuse "not instrumented"
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let cell := alloc 4;
+    let line := alloc line_capacity;
+    let sidecar := read_sidecar line cell 0;
+    let expected := meta_word sidecar meta_image_bytes;
+    let image := alloc expected;
+    let n := read_exactly image 0 expected;
+    let functions := alloc (function_capacity * 32);
+    let firsts := alloc ((subject_capacity + 1) * 4);
+    let count := check_traced sidecar image functions firsts n;
+    let counts := alloc (130 * 4);
+    let _ := count_run counts count 0;
+    say_report sidecar counts firsts count
+  )
