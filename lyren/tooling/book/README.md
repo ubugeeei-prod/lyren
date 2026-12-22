@@ -110,10 +110,12 @@ stdout as `search.html` only on success. The maximum module size is
 262,144 bytes. Keep the file local. It needs no network or storage.
 
 Tab to the search field and type `衛生`. Expect three results, R039,
-R245 and R263. Tab to a link and press Enter to reach its rule. Type
-`所有` instead to list 12 rules. Three have it in the title. The others
-mention it in the statement, premise or example. The field also matches
-code and outcomes. Clear the field to hide all the result links.
+R245 and R263. Press Enter to move focus to the first result, then
+Enter again to reach its rule. Enter that commits Japanese input
+conversion stays in the field. Type `所有` instead to list 12 rules.
+Three have it in the title. The others mention it in the statement,
+premise or example. The field also matches code and outcomes. Clear
+the field to hide all the result links.
 The section index and full text stay available even if Wasm cannot
 start. The native tests exercise the event bytes, the whole chapter
 and link destinations. Keyboard navigation and announcements need a
@@ -403,9 +405,10 @@ several seconds.
 
 Type `read_exact` in 名前・トレイトで絞り込む to keep four entries, or
 `io::Read` to keep the 15 whose trait label contains it. Groups with no
-remaining entry collapse. The field sits outside the form, so Enter
-never submits it, and it appears only after the filter's first
-successful run. If a filter call fails, every entry is shown again and
+remaining entry collapse. Press Enter in the field to move focus to
+the first visible checkbox, skipping the group links in between.
+The field sits outside the form, so Enter never submits it, and it
+appears only after the filter's first successful run. If a filter call fails, every entry is shown again and
 the field is withdrawn. The two handlers start independently.
 Use the original draft for presets and clipboard controls.
 
