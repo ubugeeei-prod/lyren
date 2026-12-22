@@ -53,13 +53,20 @@ cat "$core"/{lexer,image,signatures,expressions,variants,emit,clauses}.lr \
 "$work/wasm1" < "$work/checker.b0" > "$work/checker.wasm"
 "$work/wasm1" < "$work/backend.b0" > "$work/backend.wasm"
 "$work/wasm1" < "$work/locate.b0" > "$work/locate.wasm"
+for f in lyren/lsp/common.lr lyren/cli/messages.lr "$page/codes.lr"
+do cat "$f"; echo; done > "$work/codes.lr"
+"$work/c0" < "$work/codes.lr" > "$work/codes.b0"
+"$seed" < "$work/codes.b0" > "$work/codes"
+chmod 700 "$work/codes"
+"$work/codes" > "$work/codes.txt"
 for f in lyren/std/utf8.lr "$doc"/{document,check,html}.lr \
-  lyren/tooling/book/module.lr "$page"/{limits,catalog,inputs,worker,script,page}.lr
+  lyren/tooling/book/module.lr \
+  "$page"/{limits,catalog,inputs,reference,worker,script,page}.lr
 do cat "$f"; echo; done > "$work/page.lr"
 "$work/c0" < "$work/page.lr" > "$work/page.b0"
 "$seed" < "$work/page.b0" > "$work/page"
 chmod 700 "$work/page"
-for f in "$work"/{compiler,checker,backend,locate}.wasm \
+for f in "$work"/{compiler,checker,backend,locate}.wasm "$work/codes.txt" \
   "$page"/examples/{uppercase,count,clauses}.lr \
   lyren/compiler/examples/{tree,example}.lr "$page/examples/unknown.lr"
 do wc -c < "$f" | tr -d ' '; cat "$f"; done > "$work/frames"
@@ -72,14 +79,16 @@ each B0 program to an object and link it with `/usr/bin/ld` instead of
 running the seed on it.
 
 The generator reads the compiler, checker, backend and locate modules,
-then one program per example in the order of [catalog.lr](catalog.lr).
-A frame is a decimal byte count, LF and exactly that many bytes. The
-generator checks every frame before it writes the first byte of HTML.
-Each program must be UTF-8 and at most 81,919 bytes. Each module must
-have the wasm1 envelope that the [book packager](../book/module.lr)
-checks: the byte I/O imports, one `run` export and fixed memory. The
-engine still validates instructions. A malformed or missing frame or a
-trailing byte exits with status 1 and no output.
+the code table that [codes.lr](codes.lr) prints, then one program per
+example in the order of [catalog.lr](catalog.lr). A frame is a decimal
+byte count, LF and exactly that many bytes. The generator checks every
+frame before it writes the first byte of HTML. Each program must be
+UTF-8 and at most 81,919 bytes. Each module must have the wasm1 envelope
+that the [book packager](../book/module.lr) checks: the byte I/O imports,
+one `run` export and fixed memory. The engine still validates
+instructions. Each table row is a one- or two-digit code, TAB, a title,
+TAB, a hint and LF, in printable ASCII. A malformed or missing frame or
+a trailing byte exits with status 1 and no output.
 
 ## Examples
 
@@ -111,7 +120,9 @@ browser asks before you leave the page. Loading an example stops a run
 in progress.
 
 A rejection reports the C0 code, line and column, as `lr --ai check`
-would. Go to the error selects the name or numeral at that place, or the
+would, followed by the title and hint that lr check shows for that code.
+Diagnostic codes, below the limits, lists all 34 codes C0 can report.
+Go to the error selects the name or numeral at that place, or the
 character there. For E19 C0 reports the token after the unknown name, so
 the locator points at the name itself, like the lr check renderer. The
 offsets refer to the program that was compiled, so the button disappears
@@ -145,12 +156,14 @@ Linux in the native job.
   menu lists the examples in order. The editor and every example template
   match their file and input after unescaping, with no raw angle bracket.
   Every control and the stated limits precede the modules.
+* The code list has one row for each of the 34 codes, from E1 to E57,
+  with the message table's titles and hints escaped as text.
 * A page built around one small module decodes, block by block, to that
   module with an independent base64 encoder. The scripts use the stated
   limits.
 * An empty input, an oversized count, invalid UTF-8, a trailing byte, a
-  missing or short frame, source in a module slot and a WASI command
-  each fail without output.
+  missing or short frame, source in a module slot, a WASI command, a
+  table row without a hint and an empty table each fail without output.
 
 No browser or Wasm engine runs in CI. The scripts and the engine's
 handling of the modules need a browser check: open the page from disk,

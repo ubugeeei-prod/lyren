@@ -36,6 +36,9 @@ let check_locator :=
     malformed_replies dir locator
   )
 
+// The generator, a reusable chunk for frames and the code table.
+let page_tools := new (bytes, bytes, bytes)
+
 let generate :=
   | (dir generator frames name : bytes) -> (
     let page := scratch_file dir name;
@@ -46,14 +49,15 @@ let generate :=
 // A trivial program gives a small wasm1 module. In every slot it keeps
 // the whole page small enough to read and decode here.
 let check_small :=
-  | (dir generator chunk : bytes) -> (
+  | (dir : bytes) (tools : page_tools) -> (
+    let page_tools (generator, chunk, codes) := tools;
     let source := scratch_file dir "playground-small.lr";
     let _ := save (source, "let main :=\n  | (_ : u32) -> 0\n");
     let image := c0_image dir source "playground-small";
     let module := wasm_module dir image "playground-small";
     let modules := page_modules (module, module, module, module);
     let frames := scratch_file dir "playground-small-frames";
-    let _ := page_frames frames chunk modules;
+    let _ := page_frames frames chunk codes modules;
     let page := generate dir generator frames "playground-small.html";
     check_small_page (whole_file page) (whole_file module)
   )
@@ -64,7 +68,8 @@ let refuse :=
 // Each malformed input leaves stdout empty, so no partial page escapes.
 // A count above the compiler's bound fails before the module is read.
 let refuse_frames :=
-  | (dir generator chunk : bytes) (modules : page_modules) -> (
+  | (dir : bytes) (tools : page_tools) (modules : page_modules) -> (
+    let page_tools (generator, chunk, codes) := tools;
     let count := example_count_expected;
     let first := example_file 0;
     let frames := scratch_file dir "playground-refused";
@@ -74,29 +79,44 @@ let refuse_frames :=
     let _ := refuse dir generator frames;
     let invalid := scratch_file dir "playground-invalid.lr";
     let _ := save (invalid, "let \xff\n");
-    let _ := write_frames frames chunk invalid modules count 0 "";
+    let _ := write_frames frames chunk invalid codes modules count 0 "";
     let _ := refuse dir generator frames;
-    let _ := write_frames frames chunk first modules count 0 "\n";
+    let _ := write_frames frames chunk first codes modules count 0 "\n";
     let _ := refuse dir generator frames;
-    let _ := write_frames frames chunk first modules (count - 1) 0 "";
+    let _ := write_frames frames chunk first codes modules (count - 1) 0 "";
     let _ := refuse dir generator frames;
-    let _ := write_frames frames chunk first modules count 1 "";
+    let _ := write_frames frames chunk first codes modules count 1 "";
+    refuse dir generator frames
+  )
+
+// A table row needs a code, a title and a hint, and the table a row.
+let refuse_codes :=
+  | (dir : bytes) (tools : page_tools) (modules : page_modules) -> (
+    let page_tools (generator, chunk, _) := tools;
+    let frames := scratch_file dir "playground-refused";
+    let table := scratch_file dir "playground-bad-codes.txt";
+    let _ := save (table, "11\tType mismatch\n");
+    let _ := page_frames frames chunk table modules;
+    let _ := refuse dir generator frames;
+    let _ := save (table, "");
+    let _ := page_frames frames chunk table modules;
     refuse dir generator frames
   )
 
 // A slot accepts only the wasm1 envelope, not source or a WASI command.
 let refuse_modules :=
-  | (dir generator chunk : bytes) (modules : page_modules) -> (
+  | (dir : bytes) (tools : page_tools) (modules : page_modules) -> (
+    let page_tools (generator, chunk, codes) := tools;
     let frames := scratch_file dir "playground-refused";
     let page_modules (compiled, checker, backend, _) := modules;
     let misplaced := page_modules (example_file 0, checker, backend, compiled);
-    let _ := page_frames frames chunk misplaced;
+    let _ := page_frames frames chunk codes misplaced;
     let _ := refuse dir generator frames;
     let command := scratch_file dir "playground-command.wasm";
     let wasi := scratch_file dir "wasm/wasi1";
     let _ := run (dir, wasi, image_file dir "playground-locate", command, false, 0);
     let commands := page_modules (compiled, checker, backend, command);
-    let _ := page_frames frames chunk commands;
+    let _ := page_frames frames chunk codes commands;
     refuse dir generator frames
   )
 
@@ -109,14 +129,16 @@ let main :=
     let _ := check_locator dir buf;
     let _ := run_examples dir 0;
     let generator := compile (dir, generator_unit dir buf, "playground-page");
-    let chunk := alloc 8192;
+    let tools := page_tools (generator, alloc 8192, code_table dir buf);
+    let page_tools (_, chunk, codes) := tools;
     let frames := scratch_file dir "playground-frames";
-    let _ := page_frames frames chunk modules;
+    let _ := page_frames frames chunk codes modules;
     let page := generate dir generator frames "playground.html";
     let again := generate dir generator frames "playground-again.html";
     let _ := identical (page, again);
     let _ := check_markup (page_prefix page);
-    let _ := check_small dir generator chunk;
-    let _ := refuse_frames dir generator chunk modules;
-    refuse_modules dir generator chunk modules
+    let _ := check_small dir tools;
+    let _ := refuse_frames dir tools modules;
+    let _ := refuse_codes dir tools modules;
+    refuse_modules dir tools modules
   )
