@@ -31,23 +31,31 @@ in this order. Each file shares the same arena.
    It shares substitution and conversion with the checker.
 5. [check.lr](check.lr) selects clauses, checks arguments and declarations,
    then submits every definition to the kernel, including both overload arms.
-6. [facts.lr](facts.lr) iterates checked occurrences and prints normal forms.
+6. [facts.lr](facts.lr) iterates checked occurrences.
 
+[display.lr](display.lr) renders normal forms and diagnostic details as the
+separate `//compiler:display` library. Only units that print types link it.
 Append [main.lr](main.lr) for the standalone checker. For
 [specialization](specialize.md), append `specialize.lr` and `specialize_main.lr`.
 The [editor](../../lsp/README.md) router selects the grammar with
 [dialect.lr](dialect.lr). The renderer uses `common.lr`, `response.lr`,
-the checker and `render.lr`.
+the checker, `display.lr` and `render.lr`.
 The overload test joins `dialect.lr`, the checker and `overload_tests.lr`.
 It locates the selected function through the same checked occurrences
 used by hover.
 
 The packaged [CLI entry](executable.lr) links `dialect.lr`, the checker
-sources above and `specialize.lr`. It reads a single request byte followed
-by raw source. A selects the grammar automatically, D forces dependent
-checking and T requests checked occurrences. An LF requests executable
-specialization. For workspace builds the first file separator supplies
-that LF, so the first source byte is at offset zero.
+sources above, `display.lr` and `specialize.lr`. It reads a single request
+byte followed by raw source. A selects the grammar automatically, D forces
+dependent checking and T requests checked occurrences. An LF requests
+executable specialization. For workspace builds the first file separator
+supplies that LF, so the first source byte is at offset zero.
+
+These units sit at the limits of C0. The overload test compiles the
+dialect scan, the checker and its own cases as one plain unit, so the
+checker leaves rendering to `display.lr`. Larger tool units drop
+indentation and whole-line comments before C0, which leaves the image
+unchanged.
 
 S delegates the original source to S0 before checking. Successful checks
 return D, followed by TSV for T. Successful specialization returns an S0
