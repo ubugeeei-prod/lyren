@@ -45,7 +45,7 @@ files.
 Append [main.lr](main.lr) for the filter. Drop indentation and
 whole-line comments with [bind_input.lr](../build/native/bind_input.lr)
 before compiling, as the workspace builder does. Trimmed, the filter
-takes 80,612 of C0's 81,919 input bytes and the parse filter 52,293.
+takes 80,671 of C0's 81,919 input bytes and the parse filter 52,293.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -223,8 +223,9 @@ whole subject. Any arm may have a guard.
   synthesized once and takes the candidate whose input has its head, and
   the call adds that candidate's effects. A numeral that two candidates
   take is ambiguous, even 256 or `(256)` between `u8` and `u32`, and so
-  is an argument whose type is still unknown: neither range nor a result
-  annotation chooses. A set has no type of its own, so a value that names
+  is an argument whose type is still unknown or that is itself a set:
+  neither range nor a result annotation chooses. A set has no type of its
+  own, so a value that names
   one without applying it is ambiguous, unless a function type is
   expected of it, as the written type of the value, a function input or
   a function result annotation is. That type supplies the input that
