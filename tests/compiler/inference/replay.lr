@@ -24,6 +24,19 @@ let dependent_rows :=
 let dependent_cases :=
   | (_ : u32) : bytes -> "full_application arrow_mismatch"
 
+// The cases that the reference evaluator also runs once the checker
+// accepts them.
+let running_cases :=
+  | (_ : u32) : bytes -> "dispatch"
+
+// How a fixture is judged: by the next-dialect filters, by the dependent
+// checker or by the filters and then the reference evaluator.
+let judged_next := 0
+
+let judged_dependent := 1
+
+let judged_and_run := 2
+
 let inference_cases :=
   | (_ : u32) : bytes -> (
     let heads := "seconds annotated_result candidate_effects logged_candidate ";
@@ -44,6 +57,9 @@ let syntax_source :=
 
 let checker_source :=
   | (leaf : bytes) : bytes -> append_bytes ("lyren/elaborate/", leaf)
+
+let evaluator_source :=
+  | (leaf : bytes) : bytes -> append_bytes ("lyren/interpret/", leaf)
 
 // join reads each part whole into the 64 KiB buffer, so the parser and
 // each filter are joined in parts.
@@ -147,6 +163,26 @@ let comparator_sources :=
     full
   )
 
+// The loader, the evaluator, its report and its filter, as the recursion
+// replay joins them.
+let evaluator_sources :=
+  | (dir buffer loader : bytes) : bytes -> (
+    let values := append_bytes (dir, "inference-values.lr");
+    let arena := evaluator_source "arena.lr";
+    let _ := join (buffer, values, loader, arena, evaluator_source "values.lr");
+    let evaluator := append_bytes (dir, "inference-evaluator.lr");
+    let evaluate := evaluator_source "evaluate.lr";
+    let _ := join (buffer, evaluator, values, evaluate, evaluator_source "guards.lr");
+    let entry := append_bytes (dir, "inference-run-entry.lr");
+    let runs := evaluator_source "run.lr";
+    let observing := evaluator_source "observe.lr";
+    let _ := join (buffer, entry, runs, observing, evaluator_source "main.lr");
+    let full := append_bytes (dir, "inference-evaluator-full.lr");
+    let records := evaluator_source "records.lr";
+    let _ := join (buffer, full, evaluator, records, entry);
+    full
+  )
+
 // The CLI filter of the dependent checker, as suite 46 builds it: the
 // grammar scan, the trimmed checker core, the specializer and the entry.
 let dependent_sources :=
@@ -174,7 +210,7 @@ let trimmed_tool :=
 // Build every tool in a child so its buffers stay out of this arena. The
 // dependent unit already holds a trimmed core.
 let build_tools :=
-  | (dir parse groups checker comparator dependent : bytes) : u32 -> (
+  | (dir parse groups checker evaluator comparator dependent : bytes) : u32 -> (
     let pid := checked (host_fork 0, "tools fork");
     match pid with
       | 0 -> (
@@ -182,6 +218,7 @@ let build_tools :=
         let _ := trimmed_tool dir trim parse "inference-parse";
         let _ := trimmed_tool dir trim groups "inference-groups";
         let _ := trimmed_tool dir trim checker "inference-check";
+        let _ := trimmed_tool dir trim evaluator "inference-evaluate";
         let _ := trimmed_tool dir trim comparator "inference-compare";
         let _ := compile (dir, dependent, "inference-dependent");
         process_exit 0
@@ -233,20 +270,29 @@ let stage :=
 
 // Write the fixture's tree image and run the group filter on it with
 // request G and, once it accepts the groups, the checker's filter with
-// request C.
+// request C. A fixture that runs goes on to the evaluator with request R
+// once the checker accepts it, and its observation follows the verdict.
 let run_fixture :=
-  | (dir buffer : bytes) (listing : u32) (id path : bytes) : u32 -> (
+  | (dir buffer : bytes) (listing : u32) (id path : bytes) (runs : bool) : u32 -> (
     let image := append_bytes (dir, "inference-image");
     let parse := append_bytes (dir, "inference-parse");
     let _ := run (dir, parse, request_input dir buffer "I" path, image, false, 0);
     let _ := write_part (listing, id, 0, size id);
     let _ := write_part (listing, " ", 0, 1);
-    let _ := match stage dir buffer listing "inference-groups" "G" image with
+    let checked_unit := match stage dir buffer listing "inference-groups" "G" image with
       | false -> false
       | true  -> (
         let _ := write_part (listing, "; ", 0, 2);
         stage dir buffer listing "inference-check" "C" image
       );
+    let _ := match checked_unit with
+      | true  -> match runs with
+        | true  -> (
+          let _ := write_part (listing, " ", 0, 1);
+          stage dir buffer listing "inference-evaluate" "R" image
+        )
+        | false -> false
+      | false -> false;
     write_part (listing, "\n", 0, 1)
   )
 
@@ -287,17 +333,18 @@ let dependent_fixture :=
   )
 
 let run_fixtures :=
-  | (dir buffer base names : bytes) (dependent : bool) (listing i : u32) : u32 ->
+  | (dir buffer base names : bytes) (judged listing i : u32) : u32 ->
     match i < (size names) with
       | false -> 0
       | true  -> (
         let stop := name_stop names i;
         let id := copy_name names (alloc (stop - i)) i 0;
         let path := append_bytes (base, append_bytes (id, ".lr"));
-        let _ := match dependent with
+        let runs := judged == judged_and_run;
+        let _ := match judged == judged_dependent with
           | true  -> dependent_fixture dir buffer listing id path
-          | false -> run_fixture dir buffer listing id path;
-        run_fixtures dir buffer base names dependent listing (stop + 1)
+          | false -> run_fixture dir buffer listing id path runs;
+        run_fixtures dir buffer base names judged listing (stop + 1)
       )
 
 let append_fixtures :=
@@ -321,10 +368,11 @@ let comparator_input :=
     let fd := checked (open_file (path, 577, 384), path);
     let rows := "lyren/.x/tests/inference/";
     let cases := "tests/compiler/inference/cases/";
-    let _ := run_fixtures dir buffer rows (inference_rows 0) false fd 0;
-    let _ := run_fixtures dir buffer rows (dependent_rows 0) true fd 0;
-    let _ := run_fixtures dir buffer cases (inference_cases 0) false fd 0;
-    let _ := run_fixtures dir buffer cases (dependent_cases 0) true fd 0;
+    let _ := run_fixtures dir buffer rows (inference_rows 0) judged_next fd 0;
+    let _ := run_fixtures dir buffer rows (dependent_rows 0) judged_dependent fd 0;
+    let _ := run_fixtures dir buffer cases (inference_cases 0) judged_next fd 0;
+    let _ := run_fixtures dir buffer cases (dependent_cases 0) judged_dependent fd 0;
+    let _ := run_fixtures dir buffer cases (running_cases 0) judged_and_run fd 0;
     let _ := source_part (fd, buffer, "lyren/.x/tests/inference.jsonl");
     let _ := source_part (fd, buffer, "tests/compiler/inference/readings.jsonl");
     let _ := source_part (fd, buffer, "tests/compiler/inference/cases.jsonl");
@@ -332,6 +380,7 @@ let comparator_input :=
     let _ := append_fixtures fd buffer rows (dependent_rows 0) 0;
     let _ := append_fixtures fd buffer cases (inference_cases 0) 0;
     let _ := append_fixtures fd buffer cases (dependent_cases 0) 0;
+    let _ := append_fixtures fd buffer cases (running_cases 0) 0;
     let _ := checked (host_close fd, path);
     path
   )
@@ -368,9 +417,10 @@ let main :=
     let parse := parse_sources dir buffer parser;
     let groups := group_sources dir buffer loader;
     let checker := checker_sources dir buffer loader;
+    let evaluator := evaluator_sources dir buffer loader;
     let comparator := comparator_sources dir buffer parser shared;
     let dependent := dependent_sources dir buffer;
-    let _ := build_tools dir parse groups checker comparator dependent;
+    let _ := build_tools dir parse groups checker evaluator comparator dependent;
     let input := comparator_input dir buffer;
     let rows := append_bytes (dir, "inference-rows.out");
     let compare := append_bytes (dir, "inference-compare");

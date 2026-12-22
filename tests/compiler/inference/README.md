@@ -47,10 +47,22 @@ at the offset, as in `rejected type at 256`, and keeps a diagnostic's
 message after a colon, so rows.txt pins where each judgment fell and
 which candidates the dependent checker offered.
 
-The evaluator runs no overload set yet, so the suite runs no program.
-An accepted row shows its selection through types instead: in
-inference_head the two candidates have different results, and only the
-meters candidate's fits the caller's annotation.
+The [reference evaluator](../../../lyren/interpret/) reads no selection
+of the checker's yet, so an accepted row shows its selection through
+types instead: in inference_head the two candidates have different
+results, and only the meters candidate's fits the caller's annotation.
+The cases that [replay.lr](replay.lr) lists as running go on to the
+evaluator with request `R` once the checker accepts them, and its
+observation follows the verdict. Case dispatch calls the seconds
+candidate, and the evaluator stops at the call as unsupported instead
+of running the first clause, so its expectation names that run:
+
+```text
+dispatch accepted; accepted unsupported 2@144
+```
+
+An expectation's `run` key names the first word of the run, which must
+match.
 
 ## Readings
 
@@ -98,6 +110,7 @@ a rejection.
 | [several_inputs](cases/several_inputs.lr) | inference_partial | Candidates that split at their second input are unsupported here, so the dependent checker decides the row. |
 | [written_arrow](cases/written_arrow.lr) | inference_arrow | A written `meters -> u32` would choose a candidate, which this checker does not yet do: unsupported, never a rejection. |
 | [expected_domain](cases/expected_domain.lr) | inference_arrow | Passing the set where an input expects `meters -> u32` is unsupported for the same reason. |
+| [dispatch](cases/dispatch.lr) | inference_head | Runs: the checker accepts `describe (seconds 5)`, and the evaluator stops at the call rather than give the meters candidate's 1. |
 | [unknown_result](cases/unknown_result.lr) | inference_result | A signature that differs only in effects is an effect error, although the comparison stopped before it solved the unknown result. |
 | [mismatched_result](cases/mismatched_result.lr) | inference_result | A result of another type stays a type error. |
 | [most_candidates](cases/most_candidates.lr) | inference_head | A set holds 32 candidates, and the last one is selected. |
@@ -122,6 +135,8 @@ Each of these changes made the replay fail.
   status`.
 - Reading every exit 1 of the dependent checker as acceptance: row
   inference_partial, `verdict: differs from the status`.
+- The evaluator before it stopped at a set: case dispatch ran to
+  `value 1`, `verdict: names another rule`.
 
 ## Run on Apple silicon
 
@@ -136,6 +151,6 @@ printf C | cat - image | ./checker
 ```
 
 On darwin-01 a replica of the suite's harness, whose `build` links
-Mach-O objects with the system linker, ran the whole suite in 16.5 s,
-including seven compilations and 30 programs. Building the dependent
-checker's unit takes most of the time added to the 8.3 s before it.
+Mach-O objects with the system linker, ran the whole suite in 13.0 s,
+including eight compilations, 31 programs and one run. Building the
+dependent checker's unit takes the largest share.
