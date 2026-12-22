@@ -192,11 +192,23 @@ let verify_trees :=
     observe_file (dir, stage, limit, 1, "E39@736\n")
   )
 
-let placement_program :=
+let specialize_fixture :=
+  | (leaf : bytes) -> append_bytes ("tests/dependent/specialize/", leaf)
+
+// Run the function stage on a fixture and require its exact S0.
+let emit_fixture :=
+  | (dir input golden : bytes) -> (
+    let stage := append_bytes (dir, "evidence-function");
+    let body := append_bytes (dir, "fixture-body.lr");
+    let _ := run (dir, stage, specialize_fixture input, body, false, 0);
+    let _ := identical (specialize_fixture golden, body);
+    body
+  )
+
+let fixture_program :=
   | (dir body driver name : bytes) -> (
-    let source := append_bytes (dir, "placement-program.lr");
-    let path := append_bytes ("tests/dependent/specialize/", driver);
-    let _ := join (alloc 4096, source, body, "", path);
+    let source := append_bytes (dir, "fixture-program.lr");
+    let _ := join (alloc 4096, source, body, "", specialize_fixture driver);
     compile (dir, source, name)
   )
 
@@ -205,17 +217,23 @@ let placement_program :=
 // local suffices. Check the S0, every byte value and the order of calls.
 let verify_placement :=
   | (dir : bytes) -> (
-    let stage := append_bytes (dir, "evidence-function");
-    let input := "tests/dependent/specialize/placement.lr";
-    let body := append_bytes (dir, "placement-body.lr");
-    let _ := run (dir, stage, input, body, false, 0);
-    let _ := identical ("tests/dependent/specialize/placement_s0.lr", body);
+    let body := emit_fixture dir "placement.lr" "placement_s0.lr";
 
-    let values := placement_program dir body "placement_check.lr" "placement-check";
+    let values := fixture_program dir body "placement_check.lr" "placement-check";
     let _ := observe (dir, values, "", 0, "");
 
-    let order := placement_program dir body "placement_trace.lr" "placement-trace";
+    let order := fixture_program dir body "placement_trace.lr" "placement-trace";
     observe (dir, order, "", 0, "fffkfffffffffffk<")
+  )
+
+// The prefix of k and the root reach 12 nested calls yet print in place.
+// The 24-call argument becomes two locals of exactly 12 calls. C0 must
+// accept that depth and the program must keep every call.
+let verify_nesting :=
+  | (dir : bytes) -> (
+    let body := emit_fixture dir "nesting.lr" "nesting_s0.lr";
+    let program := fixture_program dir body "nesting_check.lr" "nesting-check";
+    observe (dir, program, "", 0, "")
   )
 
 // A shared index is checked before the specializer erases its type.
@@ -264,6 +282,7 @@ let main :=
     let _ := verify_indices dir;
     let _ := verify_trees dir;
     let _ := verify_placement dir;
+    let _ := verify_nesting dir;
 
     replay_cases (dir, 0)
   )

@@ -223,6 +223,22 @@ a tree of single uses. The other fixtures and benchmark cases emit the same
 S0 bytes as before. Only the cuts in `deep.lr` move. Its two locals now
 hold the innermost 24 of its 32 calls.
 
+### Nesting at the limit
+
+[nesting.lr](../../../tests/dependent/specialize/nesting.lr) reaches 12
+nested calls three ways. The first argument of `k` nests 11 calls, so the
+prefix of `k` and the root nest 12 and still print in place. The second
+argument nests 24 calls and becomes two locals of exactly 12. Compare the
+output with
+[nesting_s0.lr](../../../tests/dependent/specialize/nesting_s0.lr), then
+append [nesting_check.lr](../../../tests/dependent/specialize/nesting_check.lr)
+and build the result. It checks `3*x - y + 9` at every byte of `x` and at
+`4294967295` and succeeds silently. A lost call, exchanged inputs or
+exchanged arguments change that value.
+
+In a minimal unit, C0 built from this checkout accepts 23 nested calls as
+a local's initializer and rejects 24 with `E20`. The pass stops at 12.
+
 On Darwin arm64, seven alternating launches per version gave these median
 times and peak RSS readings for the native function stage. Each launch
 read the concatenated unit and wrote S0 to a file. zsh measured wall time
