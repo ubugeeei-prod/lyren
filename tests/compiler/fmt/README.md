@@ -39,9 +39,12 @@ and before the result type, with the arms of a match. A header that
 continues and still leaves no room moves its body below it, while one
 pattern longer than the limit keeps its line. A string of 76 two-byte
 graphemes and a code line that only a trailing comment pushes past 88
-stay, and so does a chain of additions with no group to break. On main
-before the width pass, six of these lines took 89 to 121 columns, and
-before header continuation three headers took 91 to 107.
+stay, and so does a chain of additions with no group to break. A string
+keeps every byte, so an application whose only group lies in the hole of
+a string stays on its line too; a copy of the filter that visited the
+expressions in holes broke that line after the string. On main before
+the width pass, six of these lines took 89 to 121 columns, and before
+header continuation three headers took 91 to 107.
 
 The record fixture breaks a record type after `new`, a record value with
 a signature, written over three lines, and one without a trailing
