@@ -1,0 +1,149 @@
+// lint: width=88
+// Operation 49 creates the files of a new project. Stdin holds 1 when lr
+// new creates the directory or 0 when lr init fills the current one, the
+// absolute directory, NUL and the scaffold filter's reply: path LF
+// contents NUL per file. Every name is resolved before the first file is
+// created, so a late conflict leaves no earlier files.
+
+let fail :=
+  | (message : bytes) : u32 -> failure (literal message)
+
+let ensure :=
+  | (ok : bool, message : bytes) : u32 -> match ok with
+    | true  -> 0
+    | false -> fail message
+
+// new_project checks that the frame ends with NUL, which stops this scan
+// and line_end inside every record.
+let project_end :=
+  | (b : bytes, i : u32) : u32 -> match get (b, i) with
+    | 0 -> i
+    | _ -> project_end (b, i + 1)
+
+let unique_file :=
+  | (files : bytes, end : u32, path : u32) : u32 -> match end with
+    | 0 -> 0
+    | _ when same (load_word (files, end - 8), path) -> fail "Duplicate project file."
+    | _ -> unique_file (files, end - 8, path)
+
+let project_files :=
+  | (dir : u32, data : u32, b : bytes, i : u32, files : bytes, n : u32) : u32 ->
+    match i == (length data) with
+      | true -> n
+      | false -> (
+        let split := line_end (b, i);
+
+        let named := match i < split with
+          | true  -> (get (b, split)) == 10
+          | false -> false;
+
+        let _ := ensure (named, "Missing project file name.");
+
+        let end := project_end (b, split + 1);
+
+        let path := join (dir, slice (data, i, split));
+
+        let _ := unique_file (files, n, path);
+
+        let _ := match path_status path with
+          | absent_path  -> 0
+          | present_path -> invalid (path, "Refusing to overwrite file.")
+          | blocked_path -> invalid (path, "Cannot access project file.");
+
+        let _ := store_word (files, n, path);
+
+        let _ := store_word (files, n + 4, slice (data, split + 1, end));
+
+        project_files (dir, data, b, end + 1, files, n + 8)
+      )
+
+// Run /bin/mkdir with these arguments, without an environment or input.
+let run_mkdir :=
+  | (args : u32) : u32 -> (
+    let src := io_result (host_memfd "empty\x00");
+
+    let (status, _, _) := captured (buffer args, src);
+
+    let _ := io_result (host_close src);
+
+    match status with
+      | 0 -> 0
+      | _ -> fail "Cannot create a project directory."
+  )
+
+// Every project path is absolute, so its leaf starts after a slash.
+let make_parent :=
+  | (path : u32) : u32 -> (
+    let leaf := leaf_start (buffer path, length path);
+
+    let parent := slice (path, 0, leaf - 1);
+
+    match leaf with
+      | 1 -> 0
+      | _ -> run_mkdir (append (literal "/bin/mkdir\x00-p\x00--\x00", parent))
+  )
+
+// O_CREAT | O_EXCL keeps a competing creator's file intact. A failed
+// write may leave the files already created by this invocation.
+let create_files :=
+  | (files : bytes, i : u32, end : u32) : u32 -> match i == end with
+    | true -> 0
+    | false -> (
+      let path := load_word (files, i);
+
+      let _ := make_parent path;
+
+      let fd := io_result (host_open (193, 384, buffer path));
+
+      let _ := emit_data (fd, load_word (files, i + 4));
+
+      let _ := io_result (host_close fd);
+
+      create_files (files, i + 8, end)
+    )
+
+let create_project :=
+  | (dir : u32, data : u32, fresh : u32) : u32 -> (
+    let _ := match fresh with
+      | 0 -> 0
+      | _ -> match path_status dir with
+        | absent_path  -> 0
+        | present_path -> invalid (dir, "Project already exists.")
+        | blocked_path -> invalid (dir, "Cannot access project folder.");
+
+    // Each record uses at least three bytes for a name, LF and NUL.
+    let files := alloc (((length data) / 3) * 8);
+
+    let end := project_files (dir, data, buffer data, 0, files, 0);
+
+    let _ := ensure (0 < end, "Empty project template.");
+
+    let _ := match fresh with
+      | 0 -> 0
+      | _ -> run_mkdir (append (literal "/bin/mkdir\x00--\x00", dir));
+
+    create_files (files, 0, end)
+  )
+
+let new_project :=
+  | (_ : u32) : u32 -> (
+    let frame := standard_input 0;
+
+    let b := buffer frame;
+
+    let n := length frame;
+
+    let closed := match n < 2 with
+      | true  -> false
+      | false -> (get (b, n - 1)) == 0;
+
+    let _ := ensure (closed, "Unterminated project file.");
+
+    let split := project_end (b, 1);
+
+    let dir := slice (frame, 1, split);
+
+    let data := slice (frame, split + 1, n);
+
+    create_project (dir, data, (get (b, 0)) - 48)
+  )
