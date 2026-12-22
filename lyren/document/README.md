@@ -40,7 +40,9 @@ Use the status names in [snapshot.lr](snapshot.lr) to distinguish failures.
 * `reload (old, dst, text, number)` does the same with the previous line
   index as a reuse source. The caller chooses the version, as for the
   prototype's optional previous document. The bytes between the longest
-  shared prefix and suffix count as the replaced range.
+  shared prefix and suffix count as the replaced range. That range can
+  split a CRLF, as when `a\r\n` becomes `a\n`, which no edit can address.
+  The line whose break changed gets a fresh ID.
 * `edit (old, dst, number, start, end, replacement)` checks the base version
   and both absolute UTF-16 offsets. It replaces the half-open range and
   increments the version once, including on a no-op. A stale version, reversed

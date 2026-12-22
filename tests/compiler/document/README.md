@@ -14,7 +14,7 @@ and model means [model.lr](../../../lyren/test/model.lr).
 | Program | Additional sources in order | Standard input |
 | --- | --- | --- |
 | Matrix | runtime, compare.lr, matrix.lr | Empty |
-| Ranges | runtime, compare.lr, ranges.lr | Empty |
+| Ranges | runtime, compare.lr, ranges.lr | One byte per run, `e` or `r` |
 | Formatted ranges | runtime, compare.lr, formats.lr | Empty |
 | Direct cases | runtime, checks.lr, cases.lr | Empty |
 | Recorded lines | model, runtime, checks.lr, lines.lr | lines.jsonl |
@@ -47,13 +47,21 @@ A line wholly before or after the change must keep the ID found at its old
 offset. Any other line must have a fresh ID or one from an old line with the
 same bytes. No two lines of the result may share an ID.
 
-* [cases.lr](cases.lr) has twelve groups covering the prototype assertions,
+The ranges program also checks the adoption order with the same scans. A
+line was replaced when it overlaps the change. Among replaced lines with
+the same bytes, a later one may only adopt a later old line. Once one is
+fresh, every later one is fresh, and a fresh one leaves no replaced old line
+with its bytes unadopted.
+
+* [cases.lr](cases.lr) has thirteen groups covering the prototype assertions,
   the [hover range](../lsp/facts.lr), editor line addresses, stale and
   invalid edits, nine malformed UTF-8 inputs on open and edit, version
   overflow, duplicate lines, no-op edits, alias rejection, reloads, binding
   keys, recovery and conservative formatting. Adoption order has its own
   group. Equal replaced lines must keep their IDs in order, including blank
   lines around a reloaded block and two kinds that share a hash bucket.
+  Another group reloads texts that differ only in a CR or an LF of a line
+  break, which no edit can address.
 * [lines.lr](lines.lr) uses the existing model reader to check 16 explicit
   [records](lines.jsonl). Changing a token boundary, formatted byte, hole
   label or record count should fail.
@@ -68,13 +76,13 @@ same bytes. No two lines of the result may share an ID.
 
 ## Range replacements
 
-[ranges.lr](ranges.lr) tries every start and end offset from zero through
-one past EOF with six replacements. Reversed ranges, split scalars, split
-CRLF pairs and offsets outside the text are attempted as well. An oracle
-walks each text from its first byte, without the line index, to predict
-the edit status and every line, character and byte offset. Each accepted
-edit must match those positions, the spliced bytes, a fresh parse and the
-line identity rules above.
+In mode `e`, [ranges.lr](ranges.lr) tries every start and end offset from
+zero through one past EOF with six replacements. Reversed ranges, split
+scalars, split CRLF pairs and offsets outside the text are attempted as
+well. An oracle walks each text from its first byte, without the line index,
+to predict the edit status and every line, character and byte offset. Each
+accepted edit must match those positions, the spliced bytes, a fresh parse
+and the line identity and order rules above.
 
 A second walk maps every editor line and character back with `offset_at`.
 One character past each line's content, the line after the last and the
@@ -94,6 +102,27 @@ Every accepted edit is then reversed. A replacement can pair a CR with an
 LF on either side, as when `\r` replaces `a\r\nb\rc` in the first fixture
 and leaves `\r\n`. The inverse would need an offset inside that new CRLF,
 so the harness expects `split_crlf` there instead.
+
+Mode `r` reloads instead. It replaces every byte range between two scalar
+boundaries with the same six texts. The boundaries include the gap inside
+each CRLF, so a reload can split a line break that no edit can reach.
+A fifth text, `x\r\nx\nx\r\nx\n\n`, repeats lines with both breaks. Each
+fixture also reloads with a new first and last byte, which replaces every
+line. The oracle derives the replaced range from the two texts as the bytes
+between their longest shared prefix and the longest shared suffix that
+leaves the prefix alone. Each reload must give the spliced text, the new
+version, the same tree as a fresh parse and the identity and order rules
+above for that range. Before ordered adoption, the framed reload of the
+fifth text failed the order rule.
+
+| Fixture | Boundaries | Reloads |
+| --- | ---: | ---: |
+| LF, CRLF and a lone CR | 8 | 216 |
+| Emoji, CRLF and Han | 5 | 90 |
+| CR before CRLF and LF | 5 | 90 |
+| Two broken bindings | 17 | 918 |
+| Equal lines with both breaks | 12 | 468 |
+| Total | 47 | 1,782 |
 
 ## Formatter replay
 
