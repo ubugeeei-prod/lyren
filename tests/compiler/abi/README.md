@@ -151,6 +151,8 @@ below C0's source limit.
 | Both | [outer.lr](outer.lr) | An 88-byte caller of `outer`'s export adapter passing 20, and a 19-byte provider of `inner`, whose first block jumps to an import adapter. The provider returns twice its argument when rsp + 8 is a multiple of 16 on entry, as at any psABI call, and 1000 otherwise. `outer` adds one. | Expecting 41 exits 0, expecting 42 exits 3 |
 | Export | [grow.lr](grow.lr) | A 129-byte caller passing x 3, y 5 and width 100 in rdi, height 200 in esi with ff in the upper half of rsi, the padding of the second eightbyte, and 7 in edx with ff above it, with the sentinels. `grow` returns x, y + 1, width + 7 and height + 14. It exits 0 when the sentinels survive, rax holds 3, 6 and 107 and edx the expected height, and 3 otherwise. | Expecting d6 exits 0, expecting d7 exits 3 |
 | Import | [grow_call.lr](grow_call.lr) | A 28-byte provider that adds 0x10000 and the amount shifted by 32 to rdi for rax, and returns the height plus twice the amount and an increment in edx. main writes each member. | Increment 0 writes 03 06 6b d6, increment 1 writes 03 06 6b d7 |
+| Export | [grow.lr](grow.lr) | The grow caller with y 65535, so `grow`'s y + 1 does not fit the record's half. | The adapter traps before it returns: exit 1 |
+| Import | [measure_call.lr](measure_call.lr) | The measure provider with `mov al, 2` in place of `setb al`, so below is 2. | The adapter traps at the Boolean: exit 1, nothing written |
 
 The second run of each pair shows that the comparison or the provider
 actually runs: a test that never compares, or a stub body returning 01 28
