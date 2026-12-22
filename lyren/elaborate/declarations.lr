@@ -7,6 +7,9 @@ let kind_function := 2
 
 let kind_value := 3
 
+// A name imported from the standard library, which has no type of its own.
+let kind_library := 4
+
 // Type expressions use ordinary tree nodes: a name, an application of
 // option, ref or mut, a parenthesized type and the arrow with its effects.
 let type_of_tree :=
@@ -391,8 +394,43 @@ let elaborate_declaration :=
       | _ when 0 < aliased -> (kind_nominal, aliased)
       | _ when (node_kind b value) == tree_clauses ->
         (kind_function, check_function b e value)
+      | _ when imported b e index -> (kind_library, 0)
       | _ -> (kind_value, check_value b e value)
   )
+
+// A default call constructs through the unit entry of the nominal type its
+// declaration fixed. That type's declaration is the origin of the derived
+// dictionary, also through an alias. A type without a unit entry has no
+// default, and a scalar has no implicit zero. An unknown type is ambiguous
+// in a value. Elsewhere generalizing the declaration could fix it, which
+// this checker lacks. An entry with effects would need them at the call.
+let resolve_default :=
+  | (b e : bytes) (kind row : u32) : u32 -> (
+    let at := node_start b (load_word e row);
+    let target := resolve e (load_word e (row + 4));
+    let nominal := (type_kind e target) == type_nominal;
+    let entry := match nominal with
+      | true  -> constructor_for e (constructors_of e target) (prim type_unit)
+      | false -> 0;
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when 0 < (load_word e (row + 8)) -> 0
+      | _ when (type_kind e target) == type_meta -> match kind == kind_value with
+        | true  -> reject_rule e rule_type at
+        | false -> unsupported e missing_generic at
+      | _ when entry == 0 -> reject_rule e rule_type at
+      | _ when 0 < (type_effects e (type_first e entry)) ->
+        unsupported e missing_effect_set at
+      | _ -> store_word e (row + 8) ((type_first e target) + 1)
+  )
+
+let resolve_defaults :=
+  | (b e : bytes) (kind i : u32) : u32 -> match i < (resolution_count e) with
+    | false -> 0
+    | true  -> (
+      let _ := resolve_default b e kind (resolution_row i);
+      resolve_defaults b e kind (i + 1)
+    )
 
 // The type a signature writes, or zero without one.
 let written_type :=
@@ -475,6 +513,7 @@ let check_fresh :=
     let saved_variable := effect_variable_of e;
     let saved_base := load_word e 64;
     let saved_top := load_word e 60;
+    let calls := resolution_count e;
     let _ := store_word e 20 (binding_count e);
     let _ := store_word e 24 outside_guard;
     let _ := store_word e 28 0;
@@ -484,6 +523,7 @@ let check_fresh :=
     let _ := set_declaration e index 1 0 written;
     let (kind, found) := elaborate_declaration b e index;
     let ty := check_signature b e index found written;
+    let _ := resolve_defaults b e kind calls;
     let _ := store_word e 20 floor;
     let _ := store_word e 24 saved_guard;
     let _ := store_word e 28 saved_effects;
@@ -530,12 +570,14 @@ let check_declaration :=
 
 // A nominal declaration used as a value is its representation
 // constructor. Constructor clauses replace it, and a value that selects
-// among them is not part of this fragment.
+// among them is not part of this fragment, nor is default as a value.
 let declaration_value_type :=
   | (b e : bytes) (index at : u32) : u32 -> (
     let ty := check_declaration b e index;
     let nominal := (declaration_kind e index) == kind_nominal;
     match true with
+      | _ when (declaration_kind e index) == kind_library ->
+        unsupported e missing_generic at
       | _ when opposite nominal -> ty
       | _ when 0 < (constructors_of e ty) -> unsupported e missing_clause_set at
       | _ -> new_type e type_arrow (type_second e ty) ty 0 0

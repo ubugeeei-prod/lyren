@@ -37,10 +37,15 @@ files.
 Append [main.lr](main.lr) for the filter. Drop indentation and
 whole-line comments with [bind_input.lr](../build/native/bind_input.lr)
 before compiling, as the workspace builder does. Trimmed, the filter
-takes 63,375 of C0's 81,919 input bytes and the parse filter 39,876.
+takes 69,024 of C0's 81,919 input bytes and the parse filter 39,871.
 Each filter reads a request byte first. Request `I` of the parse filter
 writes the image of its source, and request `C` of the checker prints
-`accepted` or the verdict and its source offset.
+`accepted` or the verdict and its source offset. Request `E` writes, for
+a unit that `C` accepts, the resolutions that the reference evaluator
+reads after the same image: `LTR1`, the number of `default` calls, then
+each call's node and the name node of the nominal declaration whose unit
+entry it runs, as little-endian words. Any other unit makes `E` write
+nothing and trap.
 
 ```text
 $ printf I | cat - lyren/.x/tests/guards/log.lr | parse > log.image
@@ -74,6 +79,7 @@ used that way.
 | `let alias := retry_count` | The same nominal type and constructors. |
 | `let f := \| (x : t) : r -> body` | One clause with typed inputs. |
 | `let v : t := e` | A value. Top-level initialization has no effect. |
+| `let env.std.default.(default)` | Imports `default`, the only library name a unit can import yet. |
 
 A type is `bool`, `u32`, `u8`, `string`, `()`, a nominal type,
 `option t`, `ref t`, `mut t`, `cell t` or a function `a -> b`. A
@@ -139,6 +145,17 @@ parenthesized expression, a sequence `(a; b)`, a clause value such as
   and gives the nominal type. A nominal identity belongs to its
   declaration: an alias keeps it, and a second `new` with the same
   clauses is another type.
+- **Generic default.** `default ()` takes unit and constructs the type
+  its context fixes, which often becomes known only after the call, as
+  from a signature or the `option` around it. The end of the declaration
+  resolves each call. The target must be a nominal type with a unit
+  entry, whose declaration is the origin of the derived dictionary, also
+  through an alias, and the call runs that entry. The availability of a
+  default never chooses the target: an unknown target in a value is
+  rejected as ambiguous, a type without a unit entry has no default and
+  a scalar has no implicit zero. An unknown target in a function would
+  need generalization, and an entry with effects would need them at the
+  call, so both are unsupported. `default` itself is no value.
 - **Effects.** A call adds the effects of the arrow it saturates,
   wherever a callee performed them. A clause infers its effects unless
   its result names them, as in `: bool / log`, which bounds the body. A
@@ -178,8 +195,8 @@ or an exhausted limit is never a rejection.
 | Verdict | Detail |
 | --- | --- |
 | `rejected` | `effect`, `ownership`, `type`, `scope` or `coverage` |
-| `unsupported` | `tree`, `binder`, `recursion`, `clauses`, `pattern`, `expression`, `type`, `effects` or `sync` |
-| `limit` | `declarations`, `bindings`, `types`, `steps`, `depth`, `snapshots`, `nesting` or `solutions` |
+| `unsupported` | `tree`, `binder`, `recursion`, `clauses`, `pattern`, `expression`, `type`, `effects`, `sync`, `import` or `generic` |
+| `limit` | `declarations`, `bindings`, `types`, `steps`, `depth`, `snapshots`, `nesting`, `solutions` or `resolutions` |
 
 ## Limits and cost
 
@@ -193,6 +210,7 @@ or an exhausted limit is never a rejection.
 | `snapshots` | 4,096 bytes of moved states for match arms |
 | `nesting` | 8 declarations checked within one another |
 | `solutions` | 128 solved effect variables in the calls being checked |
+| `resolutions` | 256 `default` calls in a unit |
 
 A declaration is checked on its first use, so a use of a later
 declaration nests its check inside the user's. Each level takes about 13
@@ -201,7 +219,7 @@ trapped before the `nesting` limit existed. Within the parser's own
 nesting limits, the deepest expression inside eight nested checks still
 ends with a verdict.
 
-The arena takes 99,456 bytes beside the syntax arena. On Apple silicon
+The arena takes 102,528 bytes beside the syntax arena. On Apple silicon
 a 54,776-byte unit of 400 functions, each matching an option with a
 guarded arm, took 0.48 s of user time to read, parse and check in one
 process. Parsing alone took 0.30 s. Before declaration names were
@@ -213,11 +231,11 @@ Effect rows of several variables, recursion without a signature,
 certified termination, reading a cell, `sync`, isolated local state,
 written future types, failure handlers, randomness, usage annotations,
 linear values, one-shot clause values, destructors, products, sums,
-selections other than `.await` and `cell.set`, local
-`let`, field defaults, the generic `default`, a constructor set used as
-a value and functions with several clauses are missing, although the
-parser reads several of them. A `u32` numeral is not range checked. The
-checker never runs a program. The
+selections other than `.await` and `cell.set`, local `let`, field
+defaults, other imports, visibility, abstract types with default
+evidence, a constructor set used as a value and functions with several
+clauses are missing, although the parser reads several of them. A `u32`
+numeral is not range checked. The checker never runs a program. The
 [reference evaluator](../interpret/) runs what it accepted, and the
 [guard replay](../../tests/compiler/guards/README.md) and the
 [construction replay](../../tests/compiler/defaults/README.md) use both.

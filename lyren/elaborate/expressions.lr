@@ -330,6 +330,35 @@ let await_future :=
       )
   )
 
+// Whether a head names the default that env.std.default provides. A local
+// of the same name wins.
+let names_default :=
+  | (b e : bytes) (head : u32) : bool -> (
+    let declared := match (node_kind b head) == tree_name with
+      | false -> 0
+      | true  -> match find_local b e head with
+        | 0 -> find_declaration b e head
+        | _ -> 0;
+    match declared with
+      | 0 -> false
+      | _ -> imported b e (declared - 1)
+  )
+
+// default () constructs the type that its context expects through that
+// type's unit entry. The type often becomes known only after the call, as
+// from a signature, so the call records an unknown type, and the end of
+// the declaration resolves it.
+let default_call :=
+  | (b e : bytes) (node argument : u32) : u32 -> (
+    let target := fresh_meta e (node_start b node);
+    match check_against b e argument (prim type_unit) use_consume with
+      | false -> reject_rule e rule_type (node_start b argument)
+      | true  -> (
+        let _ := add_resolution e node target (node_start b node);
+        apply_arguments b e target (next_sibling b argument)
+      )
+  )
+
 // Calling a function value lends it, so a function is never consumed by
 // being called. A nominal type with constructors constructs from its first
 // argument, and the value takes any further ones. The call's solutions of
@@ -341,10 +370,17 @@ let synth_apply :=
     let argument := next_sibling b head;
     let base := load_word e 64;
     let top := load_word e 60;
-    let nominal := constructing_type b e head;
+    let generic := names_default b e head;
+    let nominal := match generic with
+      | true  -> 0
+      | false -> constructing_type b e head;
     let retained := prelude_head b e head word_future;
     let result := match true with
       | _ when retained -> retain b e argument
+      | _ when generic -> (
+        let _ := store_word e 64 top;
+        default_call b e node argument
+      )
       | _ when nominal == 0 -> (
         let callee := synth b e head use_shared;
         let _ := store_word e 64 top;
