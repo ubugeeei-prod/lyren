@@ -14,7 +14,10 @@ cat plectra/wire.lr "$P/session_wire.lr" \
 cat "$D/lib.lr" "$P/session_replace.lr" > "$D/checks.lr"
 cat "$D/checks.lr" "$Q/session.lr" > "$D/unit.lr"
 cat "$D/checks.lr" "$Q/session_bounds.lr" > "$D/bounds.lr"
-cat "$D/checks.lr" "$Q/session_edits.lr" > "$D/edits.lr"
+cat "$D/checks.lr" "$Q/edit_fixtures.lr" > "$D/fixtures.lr"
+cat "$D/fixtures.lr" "$Q/session_edits.lr" > "$D/edits.lr"
+cat "$D/fixtures.lr" "$Q/session_shifts.lr" > "$D/shifts.lr"
+cat "$D/fixtures.lr" "$Q/session_moves.lr" > "$D/moves.lr"
 cat "$D/checks.lr" "$Q/session_limits.lr" > "$D/large.lr"
 cat "$D/checks.lr" "$Q/session_probe.lr" > "$D/probe.lr"
 ```
@@ -93,29 +96,38 @@ rebuilt and every live function reused, without rescanning.
 ## Editing one function in place
 
 [session_edit.lr](session_edit.lr) handles a settled reset whose input
-has the stored length but differs from the model. The comparison that
+differs from the model inside one function object. The comparison that
 looks for an unchanged source also finds the first difference. The
-enclosing function object must contain every difference. The bytes
-after it must match the model.
+enclosing function object must contain every difference, so the input
+must end with the bytes that follow that object in the model. Whatever
+lies between is the new object, which may be longer or shorter.
 
 Staging still holds the last build's decoded source, symbols, blocks and
-function indices. Only stage_input discards it. The session copies the
-new object over the old one in staging and reads it with the session
-reader. It must decode to the same symbol and arity, resolve every name
-to an existing symbol and end where the old object ended. Each callee
-must already be live, and the encoded calls must name the same indices
-in the same order. The live set and every index then stay the same, so
-every other live function would hit the cache. The edited function is
-prepared and committed exactly as a full build would. Its body entry is
-written over the old one, which must have the same size. A dead function
-cannot change the module, so the session reports what it reports for an
-unchanged reset.
+function indices. Only stage_input discards it. When the length changes,
+the session first moves the rest of staging and its final NUL, so that
+staging still mirrors the new source one byte later. Symbols behind the
+object point at their moved names and bodies. The session then copies
+the new object over the old one in staging and reads it with the
+session reader. It must decode to the same symbol and arity, resolve
+every name to an existing symbol and end where the input says. Each
+callee must already be live, and the encoded calls must name the same
+indices in the same order. The live set and every index then stay the
+same, so every other live function would hit the cache. The edited
+function is prepared and committed exactly as a full build would. Its
+body entry is written over the old one, which must have the same size.
+A dead function cannot change the module, so the session reports what
+it reports for an unchanged reset. Publishing copies the new object into
+the model. After a length change it also copies the rest of the input
+and moves the declaration offsets behind the object.
 
 Any failed condition, including an invalid object, falls back to the
 full path before the cache, module or model changes. Only the full path
-rejects input. A length change, an edit to the exports or several
-objects, a new callee or a wider body take it too, as does
-`session_rebuild`. Replacement always takes the full path.
+rejects input. An edit to the exports or several objects, an input that
+only extends or truncates the model, a new callee or a wider body take
+it too, as does `session_rebuild`. Replacement always takes the full
+path. A length change adds two passes over the bytes after the object,
+one through staging and one into the model, but no other function is
+read, indexed or encoded again.
 
 The 961,100-byte workspace fits the current C0 arena. Session input and
 the complete edited source are each limited to **108,000 bytes**. The
@@ -143,6 +155,8 @@ resource cases in separate invocations to give each a fresh fuel budget.
 "$D/unit" < /dev/null
 "$D/bounds" < /dev/null
 "$D/edits" < /dev/null
+"$D/shifts" < /dev/null
+"$D/moves" < /dev/null
 "$D/large" < /dev/null
 printf S | "$D/large"
 "$D/probe" < plectra/examples/poly.json > "$D/session.wasm"
@@ -159,19 +173,29 @@ still accepts the next edit after a failed update. The bounds suite calls
 each update on an empty session, clamps the limit to 24 bits and rejects
 ranges past the buffer or across the stored model. It fills the model
 to capacity, so a longer replacement must fail and an equally long one
-must fit. The edit suite resets each same-length edit twice from the
-same cold start, the second time after a rejected update has discarded
-staging. Status, module bytes and all four counters must agree with and
-without eviction. It covers live, dead and recursive bodies, a moved
-name field, an escaped name and each fallback named above. Successive
-edits, a revert that hits the cache, a later rebuild and a later
-replacement must agree with a cold build. The resource cases exercise
-8,500 constants, the input
-boundary, byte-budget eviction and an allocation-free snapshot. The
-probe accepts one module on stdin. Its warm pass calls `session_rebuild`,
-so it still restores every fragment. Success requires cold and warm bytes
-to agree with zero warm rebuilds. It emits the warm Wasm or a single `R`
-on rejection. It does not execute Wasm.
+must fit.
+
+The edit, shift and move suites share edit_fixtures.lr. They reset each
+edit twice from the same cold start, the second time after a rejected
+update has discarded staging. Status, module bytes and all four counters
+must agree with and without eviction. Only a full build rewrites the
+module header, so a mark over its first byte shows that the first reset
+took the expected path. The edit suite keeps the length. It covers live,
+dead and recursive bodies, a moved name field, an escaped name and each
+fallback named above. Successive edits, a revert that hits the cache and
+a later rebuild must agree with a cold build. The shift suite changes
+the length, including a name that the moved tail overwrites in staging.
+The move suite checks that declarations follow their objects. A
+replacement must find a name moved within its object. After successive
+edits that moved every later object, a rebuild, a cold start and a
+replacement must agree.
+
+The resource cases exercise 8,500 constants, the input boundary,
+byte-budget eviction and an allocation-free snapshot. The probe accepts
+one module on stdin. Its warm pass calls `session_rebuild`, so it still
+restores every fragment. Success requires cold and warm bytes to agree
+with zero warm rebuilds. It emits the warm Wasm or a single `R` on
+rejection. It does not execute Wasm.
 
 ## Differential cases
 

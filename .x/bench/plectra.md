@@ -100,10 +100,11 @@ module three times in the following order.
 | Unchanged | Reset of the settled source, one comparison | Zero |
 | Cold | Start with a fresh cache | All |
 
-An edit that keeps the module length patches `f0`
+Every edit patches `f0`
 [in place](../../plectra/native/session.md#editing-one-function-in-place).
-The samples for 0 and 10 add or remove a character. Only those two edits
-of the 31 take the full path, so they set the p95.
+The samples for 0 and 10 add or remove a character, so they also move
+the rest of the staged source and the model. Those two of the 31 edits
+set the p95.
 
 The warm cache retains the original functions and one new entry per edit
 under the 4,096-entry limit. Every build checks hits, misses, omissions,
