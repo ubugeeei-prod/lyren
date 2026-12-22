@@ -81,7 +81,9 @@ U+0300 to U+036F, except the default ignorable U+034F. Besides
 ASCII, letters are the Latin-1 and Latin Extended, Greek, Cyrillic, kana,
 Han, Hangul and Deseret ranges, so `α` and `naïve` are names. A string
 ends at the next unescaped quote on its line outside its holes.
-Whitespace and `//` line comments separate tokens.
+Whitespace and `//` line comments separate tokens. A byte order mark
+that starts the source is trivia too. Anywhere else U+FEFF is one error
+token.
 
 A hole opens at `${` in a string and closes at its matching brace.
 Braces inside it nest, and a quote opens an embedded string with holes of
@@ -308,7 +310,8 @@ uncertain region is never rewritten.
   declaration below it, and a token after a comment starts a new line.
   A blank line after a comment stays, so a `///` block never gains or
   loses the declaration it documents. Other blank lines go.
-- A source with a CRLF keeps CRLF line breaks.
+- A source with a CRLF keeps CRLF line breaks, and a source that starts
+  with a byte order mark keeps it as the first bytes of the layout.
 
 For example, `(match a with | x -> f x; g y)` becomes
 
