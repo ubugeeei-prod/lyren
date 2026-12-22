@@ -12,15 +12,20 @@ cat plectra/wire.lr "$P/session_wire.lr" \
   "$P"/{index,order,instructions,module,session_verify}.lr \
   "$P"/{session_cache,session_module,session,session_edit}.lr > "$D/lib.lr"
 cat "$D/lib.lr" "$P/session_replace.lr" > "$D/checks.lr"
-cat "$D/checks.lr" "$Q/session.lr" > "$D/unit.lr"
+cat "$D/checks.lr" "$Q/lifecycle_fixtures.lr" > "$D/lifecycle.lr"
+cat "$D/lifecycle.lr" "$Q/session.lr" > "$D/unit.lr"
+cat "$D/lifecycle.lr" "$Q/session_reuse.lr" > "$D/reuse.lr"
 cat "$D/checks.lr" "$Q/session_bounds.lr" > "$D/bounds.lr"
-cat "$D/checks.lr" "$Q/edit_fixtures.lr" > "$D/fixtures.lr"
-cat "$D/fixtures.lr" "$Q/session_edits.lr" > "$D/edits.lr"
-cat "$D/fixtures.lr" "$Q/session_shifts.lr" > "$D/shifts.lr"
-cat "$D/fixtures.lr" "$Q/session_moves.lr" > "$D/moves.lr"
+cat "$D/checks.lr" "$Q/edit_fixtures.lr" > "$D/editing.lr"
+cat "$D/editing.lr" "$Q/session_edits.lr" > "$D/edits.lr"
+cat "$D/editing.lr" "$Q/session_shifts.lr" > "$D/shifts.lr"
+cat "$D/editing.lr" "$Q/session_moves.lr" > "$D/moves.lr"
 cat "$D/checks.lr" "$Q/session_limits.lr" > "$D/large.lr"
 cat "$D/checks.lr" "$Q/session_probe.lr" > "$D/probe.lr"
 ```
+
+Suites that share helpers keep them in a fixture file between checks.lr
+and their entry, so that each unit stays within the C0 source limit.
 
 [plectra.lr](../../.x/plectra.lr) holds the same lists. Append
 `session_replace.lr` only to call `session_replace`. C0 reads at most
@@ -153,6 +158,7 @@ resource cases in separate invocations to give each a fresh fuel budget.
 
 ```
 "$D/unit" < /dev/null
+"$D/reuse" < /dev/null
 "$D/bounds" < /dev/null
 "$D/edits" < /dev/null
 "$D/shifts" < /dev/null
@@ -164,9 +170,11 @@ cmp plectra/examples/poly.wasm "$D/session.wasm"
 printf '{}' | "$D/probe"
 ```
 
-The lifecycle suite uses hand-encoded Wasm, including the changed arithmetic
-opcode and shifted call index. It covers rollback after invalid edits,
-unknown and injected functions, renumbering, FIFO eviction, canonical
+The lifecycle and reuse suites share lifecycle_fixtures.lr, which holds
+small polynomial modules and hand-encoded Wasm, including the changed
+arithmetic opcode and shifted call index. The lifecycle suite covers
+snapshots, rollback after invalid edits, unknown and injected functions
+and renumbering. The reuse suite covers FIFO eviction, canonical
 spellings and a hash collision. Evicting and limit-zero sessions repeat
 an identical reset on the full path. A settled one keeps its module and
 still accepts the next edit after a failed update. The bounds suite calls
