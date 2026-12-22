@@ -40,6 +40,8 @@ OS reported zero for every sample. Compilation is outside the timer.
 
 See reports/native.md for the table, native.csv for machine-readable
 results and the per-language JSON files for the individual measurements.
+The same report then times [Plectra sessions](plectra.md) and appends
+their percentiles. reports/plectra.jsonl holds the two raw rows.
 compare.log lists baseline versions and skips. The earlier Rust harness
 timed pipes and measured memory in the same launch. Avoid combining
 samples collected by the two methods into one time series.

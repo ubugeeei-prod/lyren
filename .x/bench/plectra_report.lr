@@ -1,0 +1,80 @@
+// lint: width=88
+// Subtract before rounding. Borrow a second unconditionally so even a
+// nanosecond rollover stays unsigned. The clock returns low seconds.
+let elapsed_us :=
+  | (start ns stop end : u32) -> (
+    let seconds = stop - start;
+    let _ = bench_require (seconds < 3600);
+    let _ = bench_require (ns < 1000000000);
+    let _ = bench_require (end < 1000000000);
+    let _ = match seconds with
+      | 0 -> bench_require (ns < (end + 1))
+      | _ -> 0;
+    let nanos = (1000000000 + end) - ns;
+    let rounded = (nanos + 500) / 1000;
+    ((seconds * 1000000) + rounded) - 1000000
+  )
+
+// Wire cells hold 24 bits. A fourth byte preserves long intervals.
+let put_us :=
+  | (b : bytes) (i us : u32) -> (
+    let at = 4 * i;
+    let _ = store (b, at, us % 16777216);
+    put (b, at + 3, us / 16777216)
+  )
+
+let get_us :=
+  | (b : bytes) (i : u32) -> (
+    let at = 4 * i;
+    let high = get (b, at + 3);
+    (value_at (b, at)) + (high * 16777216)
+  )
+
+let insert_us :=
+  | (b : bytes) (i us : u32) : u32 -> match i with
+    | 0 -> put_us b 0 us
+    | _ -> (
+      let previous = get_us b (i - 1);
+      match us < previous with
+        | false -> put_us b i us
+        | true  -> (
+          let _ = put_us b i previous;
+          insert_us b (i - 1) us
+        )
+    )
+
+let print_field :=
+  | (label : bytes) (value : u32) -> (
+    let _ = emit (label, 0);
+    decimal value
+  )
+
+let print_ms :=
+  | (us : u32) -> (
+    let _ = decimal (us / 1000);
+    let _ = write 46;
+    let _ = write (48 + ((us / 100) % 10));
+    let _ = write (48 + ((us / 10) % 10));
+    write (48 + (us % 10))
+  )
+
+// The original 31-sample report selects zero-based ranks 15 and 29.
+let percentiles :=
+  | (label samples : bytes) -> (
+    let _ = emit (label, 0);
+    let _ = print_ms (get_us samples 15);
+    let _ = write 44;
+    let _ = print_ms (get_us samples 29);
+    write 93
+  )
+
+let bench_report :=
+  | (count : u32) (cold edit unchanged : bytes) -> (
+    let _ = print_field "{\"count\":" count;
+    let _ = print_field ",\"size\":" (bench_size count);
+    let _ = emit (",\"unit\":\"ms [p50,p95]\"", 0);
+    let _ = percentiles ",\"coldCache\":[" cold;
+    let _ = percentiles ",\"edit\":[" edit;
+    let _ = percentiles ",\"unchanged\":[" unchanged;
+    emit ("}\n", 0)
+  )

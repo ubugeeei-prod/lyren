@@ -77,13 +77,13 @@ The executable runs without `lr`. Linux emits a standalone static ELF. On macOS 
 ## Run the checks
 
 The [native replay](tests/compiler/native/) starts with the fixed Linux lowerer.
-The Plectra prototype checks use Node.js 24. Rust is optional for the
+The Plectra and document checks run in Lyren. Rust is optional for the
 [benchmark comparison](.x/compare.lr).
 
 Build the native workspace driver on Linux x86-64 in a trusted checkout
 with Bash, procfs and GNU coreutils. Keep the private `workspace-tools`
-directory beside the `lr` symlink. The commands through `cmp` need no Rust
-or Node.js. This driver supports repository tasks, local builds,
+directory beside the `lr` symlink. The commands through `cmp` need no
+Rust. This driver supports repository tasks, local builds,
 [pinned tools](lyren/cli/native/tools/) and [editor sessions](lyren/lsp/native/).
 
 ```bash

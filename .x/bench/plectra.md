@@ -1,0 +1,108 @@
+# Plectra session benchmark
+
+The [native report](native.lr) builds this benchmark after the process
+comparison on each main build. It records two JSON lines in
+`reports/plectra.jsonl` and appends them to `native.md`. The benchmark
+uses the [native session library](../../plectra/native/session.md) and
+takes no arguments or input.
+
+## Build and run by hand
+
+Use Bash from the repository root. Follow [Run the
+checks](../../README.md#run-the-checks) through the build of `bind` and
+`link` in a private directory named by `work`. The binder uses the current
+compiler sources through `clauses.lr` followed by `process_entry.lr`.
+The linker uses `linux_x64.lr` followed by `linux_process.lr`.
+
+```bash
+set -e
+n=lyren/compiler/backends/native
+p=plectra/native
+cat plectra/wire.lr "$p/session_wire.lr" \
+  "$p"/{index,order,instructions,module,session_verify}.lr \
+  "$p"/{session_cache,session_module,session}.lr \
+  .x/bench/{plectra_workload,plectra_report}.lr > "$work/common.lr"
+cat "$n"/{process,host_process,report_process}.lr \
+  "$work/common.lr" .x/bench/plectra.lr > "$work/plectra.lr"
+"$work/bind" < "$work/plectra.lr" > "$work/plectra.lrp"
+test "$(head -c 4 "$work/plectra.lrp")" = LRP4
+"$work/link" < "$work/plectra.lrp" > "$work/plectra"
+chmod 700 "$work/plectra"
+"$work/plectra" > "$work/plectra.jsonl"
+```
+
+[plectra.lr](../plectra.lr) holds the same file order for the report.
+Use the three import files alone as the prefix. The general report
+driver also defines `same`, which conflicts with the Wire library.
+
+Require exit zero before publishing the two JSON lines. Check `count`
+and `size` in this order.
+
+| Functions | Wasm bytes | Maximum Wire bytes |
+| ---: | ---: | ---: |
+| 64 | 1,617 | 4,564 |
+| 1,024 | 27,466 | 74,620 |
+
+Each row has `unit` equal to `ms [p50,p95]` and three numeric pairs named
+`coldCache`, `edit` and `unchanged`. Each pair must be nonnegative and in
+ascending order, allowing ties.
+
+## What the numbers cover
+
+The workload matches the removed JavaScript benchmark. Every function is
+exported. Each takes one i32 and returns its sum with a constant. Only
+the constant in `f0` changes. Four warmups use −4 through −1. The next
+31 rounds use 0 through 30. Each round submits the same complete Wire
+module three times in the following order.
+
+| Build | Session operation | Expected rebuilt functions |
+| --- | --- | --- |
+| Edit | Start on round zero, then reset with reuse | All once, then one |
+| Unchanged | Reset with reuse | Zero |
+| Cold | Start with a fresh cache | All |
+
+The warm cache retains the original functions and one new entry per edit
+under the 4,096-entry limit. Every build checks hits, misses, omissions,
+cache size, Wasm length and the signed immediate in the first body.
+Unchanged and cold modules must each match the saved edit byte for byte.
+
+The monotonic clock brackets each session call. This includes Wire
+validation, indexing, cache work and Wasm assembly. A cold start includes
+clearing prior entries. Input generation, snapshot comparisons, process
+setup and checkpoint transfers are outside the intervals. The report
+rounds to microseconds and selects sorted indices 15 and 29.
+[Historical measurements](../../plectra/measurement.jsonl) came from the
+in-memory JavaScript compiler on Node.js and are not comparable.
+
+Each round runs in one forked child to stay within native instruction
+limits. The parent waits before starting the next round. One anonymous
+memory file holds 12 bytes of measurements and a 961,100-byte session.
+The child saves the warm workspace before the cold start. The next child
+restores it in the same executable. The checkpoint contains buffer offsets
+and never crosses a build boundary. Wire input and a saved Wasm module
+share disjoint ranges of the 108,000-byte input window. A failed round
+stops the run before either report is printed.
+
+## Untimed native checks
+
+The [session suite](../plectra_sessions.lr) in the bootstrap job builds
+the check entry with the same common source and no process imports.
+
+```bash
+cat "$work/common.lr" .x/bench/plectra_check.lr > "$work/check.lr"
+"$work/c0" < "$work/check.lr" > "$work/check.b0"
+"$seed" < "$work/check.b0" > "$work/check"
+chmod 700 "$work/check"
+printf 'S\004' | "$work/check"
+printf 'L\042' | "$work/check"
+```
+
+On Apple silicon, lower the same B0 with the Darwin ARM64 lowerer and
+link the object with libSystem. The checks need no clock. Supply `S` for
+64 functions or `L` for 1,024 and one raw round byte from 1 through 34.
+The examples cross zero and finish at 30. Each invocation primes the
+preceding value, checks one edit, unchanged and cold, rejects invalid
+Wire and detects a corrupted snapshot. It also checks clock arithmetic
+and rank selection. Success is silent. A missing selector or round zero
+must exit nonzero. Only the timed Linux run checks continuity across
+the full 35-round series.
