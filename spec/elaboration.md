@@ -126,6 +126,71 @@ An omitted parameter creates a scoped unknown. It does not imply erasure.
    and its scope. Require explicit evidence or an annotation. An editor
    may show a partial result. No unresolved term enters a published build.
 
+## Borrowed views
+
+**One public contract.** The first public implementation of implicit views
+must support checked user projections as well as built-ins (D). Built-ins
+alone (A) are an internal compiler milestone. A has no public syntax,
+feature switch, edition, package setting or compatibility guarantee.
+Do not ship A as a subset of this feature. Until D passes, keep implicit
+view insertion internal. Existing explicit calls and ordinary borrowing
+retain their own contracts.
+
+### Application
+
+After selecting a callee independently, check each argument against its
+known domain. Prefer ordinary conversion and ordinary borrowing. If those
+do not suffice, a fixed borrowed target may request one direct projection.
+A blocked source or target postpones insertion. Never use a projection to
+choose an overload, infer a missing target head or specialize a generic
+body based on its eventual callers. There is no new subtyping relation.
+
+- An exclusive loan can be reborrowed for reading. Shared access can never
+  become exclusive. The parent must respect the new loan until its last use.
+- Given an initialized array place, a slice view borrows its elements in
+  order with the same element type and length. Exclusive access requires
+  an exclusive place. Borrowing the place and forming the slice is a single
+  adjustment. No payload copy, allocation or ownership transfer occurs.
+  Constructing length metadata is allowed.
+- A user-defined view must directly produce the required borrowed target.
+  Do not chain two views, including a custom projection followed by an
+  array-to-slice view. Keep ordinary explicit calls available for composition.
+  Evaluate the argument once. Record the projection and loan in checked
+  output shared by check, build and hover.
+
+### Evidence and coherence
+
+Built-ins have fixed identities and cannot be overridden. For user views,
+require a unique designated projection from the source type's defining
+interface for the source, target and access mode. Ordinary imports cannot
+install an implicit conversion. Resolve transparent aliases and preserve
+nominal identities. Reject competing registrations even if only one proof
+search succeeds. An explicit function call needs no implicit selection.
+
+Check the projection implementation and evidence independently of selection.
+For every admissible input loan, the result must be a valid, initialized
+view derived from that storage, with no longer lifetime and no stronger
+permission. Preserve provenance, alignment, bounds, exclusive access,
+ownership, outstanding linear duties and destruction behavior. Require
+total operation without allocation, payload copies, mutation, suspension,
+failure or observable effects. Reject missing or unchecked evidence.
+Proof search cannot justify executing arbitrary code to pick a view.
+
+Keep semantic evidence distinct from a machine-cost claim. Compare lowering
+against the same explicit projection, including metadata construction and
+any required checks. Erase only irrelevant evidence. No implicit heap
+fallback, extra dynamic dispatch or duplicated evaluation is permitted.
+
+### Release gate
+
+Run the [view cases](../tests/elaboration/README.md#borrowed-views) through
+the shared checker and inspect the selected core operations. Missing user
+view support is unsupported even on negative tests. Require positive and
+negative user cases, independently checked evidence, agreement across
+tools and lowering comparisons before public exposure. Registration syntax
+and the representation of certificates remain implementation work. Test
+contexts specify those inputs without reserving new source keywords.
+
 ## Runtime indices
 
 An immutable value bound by ordinary sequencing may index a type even
