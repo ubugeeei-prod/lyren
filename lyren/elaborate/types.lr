@@ -31,6 +31,10 @@ let type_constructor := 12
 // word is the variable, counted from one.
 let type_effect_variable := 13
 
+// A future holds the type of its result and, like an arrow, the effects
+// that awaiting it runs.
+let type_future := 14
+
 let prim :=
   | (kind : u32) : u32 -> elaborate_type_base + ((kind - 1) * 16)
 
@@ -107,7 +111,8 @@ let resolve :=
         | _ -> resolve e (type_first e t)
 
 // Copying needs a capability. Scalars, shared loans and functions copy. A
-// nominal type, an exclusive loan and an unsolved type never copy.
+// nominal type, an exclusive loan, a future, which has one owner, and an
+// unsolved type never copy.
 let copyable :=
   | (e : bytes) (t : u32) : bool -> (
     let r := resolve e t;
@@ -117,11 +122,13 @@ let copyable :=
       | _ when kind == type_option -> copyable e (type_first e r)
       | _ when kind == type_mut -> false
       | _ when kind == type_meta -> false
+      | _ when kind == type_future -> false
       | _ -> true
   )
 
 // Two types of the same kind agree when their parts agree. A nominal type
-// agrees only with its own declaration, and two arrows need equal effects.
+// agrees only with its own declaration, and arrows and futures also need
+// their effects to fit.
 let unify_same :=
   | (e : bytes) (left right : u32) : bool -> (
     let kind := type_kind e left;
@@ -131,9 +138,17 @@ let unify_same :=
       | _ when kind == type_nominal -> same_first
       | _ when kind == type_effect_variable -> same_first
       | _ when kind == type_arrow -> unify_arrows e left right
+      | _ when kind == type_future -> unify_futures e left right
       | _ when type_nominal < kind -> unify e (type_first e left) (type_first e right)
       | _ -> true
   )
+
+// The left future is the expected one.
+let unify_futures :=
+  | (e : bytes) (left right : u32) : bool ->
+    match unify e (type_first e left) (type_first e right) with
+      | true  -> unify_effects e (type_effects e left) (type_effects e right)
+      | false -> false
 
 // The left arrow is the expected one, as an input's type is at a call. The
 // expected arrow's callers pass inputs of its domain, so the found arrow's

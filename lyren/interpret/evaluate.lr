@@ -20,7 +20,27 @@ let evaluate_node :=
     | 8  -> evaluate_group b v node how
     | 12 -> plain_value v value_closure node (node_start b node)
     | 17 -> evaluate_match b v node
+    | 26 -> evaluate_select b v node
     | _  -> lacking v lacking_expression (node_start b node)
+
+// Only the postfix await of a future is a selection here. It runs the
+// retained computation in a frame of its own, which sees the unit's
+// declarations but no local of the place that made the future.
+let evaluate_select :=
+  | (b v : bytes) (node : u32) : u32 -> (
+    let atom := first_child b node;
+    let at := node_start b node;
+    let awaited := (word_code b (next_sibling b atom)) == word_await;
+    let future := match awaited with
+      | true  -> evaluate b v atom take_consume
+      | false -> 0;
+    let retained := (value_kind v future) == value_future;
+    let running := (load_word v 40) - 1;
+    match true with
+      | _ when opposite awaited -> lacking v lacking_expression at
+      | _ when opposite retained -> lacking v lacking_call at
+      | _ -> enter_frame b v running (run_binding_count v) (value_first v future)
+  )
 
 // A scan of the declarations takes one step per entry.
 let scan_declarations :=
@@ -109,6 +129,7 @@ let prelude_run_value :=
       | 6  -> plain_value v value_prelude word_u32 at
       | 18 -> plain_value v value_prelude word_u8 at
       | 15 -> plain_value v value_prelude word_fail at
+      | 20 -> plain_value v value_prelude word_future at
       | _  -> lacking v lacking_expression at
   )
 
@@ -411,8 +432,10 @@ let evaluate_apply :=
     let argument := next_sibling b head;
     let at := node_start b node;
     let callee := evaluate b v head take_loan;
+    let retains := (value_first v callee) == word_future;
     match value_kind v callee with
       | 8  -> call_function b v (value_first v callee) argument at
+      | 9 when retains -> plain_value v value_future argument at
       | 9  -> call_prelude b v (value_first v callee) argument at
       | 10 -> construct b v (value_first v callee) argument at
       | 11 -> call_closure b v (value_first v callee) argument at
