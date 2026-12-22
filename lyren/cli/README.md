@@ -92,6 +92,12 @@ source byte offset after the at sign.
 | C9 | Missing schema projection or incorrect namespace |
 | C11 | Invalid linker backend, reference, task action or dependencies |
 
+A workspace command reads its uncached member manifests with one
+[batch reader](manifests_entry.lr) process. Each input frame is a
+manifest's decimal byte count, LF and contents. Each reply is that
+manifest's records followed by an empty line. A rejected manifest ends
+the output with the same diagnostic as the single reader.
+
 ## Plan one target
 
 Compile [plan.lr](plan.lr) with C0. Its input begins with a label and LF,
