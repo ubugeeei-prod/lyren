@@ -16,6 +16,8 @@ release product and requires status 0, an empty stderr and exactly the
 | [take.lr](take.lr) | operations_zero, run-time part | `collected nothing`, 0 source pulls, over a source whose first pull overflows |
 | [count.lr](count.lr) | operations_count | `counted 5`, all 6 pulls of a counted exact span |
 | [fold.lr](fold.lr) | operations_fold | `sunk 5` for 10 − 3 − 2 |
+| [zip.lr](zip.lr) | operations_short | `emitted (1,97)`, then `right ended, released 2` after two pulls of each side |
+| [zip.lr](zip.lr) | operations_skip | `skipped`, then `emitted (1,97)` with one left pull and two right pulls |
 | [push.lr](push.lr) | operations_push | `full, returned 9, region unchanged` at capacity 2 |
 | [split.lr](split.lr) | operations_split | `10,20,30 \| nothing` for split_at 3 of three words |
 
@@ -32,7 +34,11 @@ push: a pop makes room for the next push, popping an empty vector
 reports it, a 4-byte region has capacity zero and returns its first
 item, and a 3-byte one holds no vector. split: indices 0 and 1, index 4
 refused, a suffix split again from its own start, a get inside and past
-it, and an empty slice split at 0.
+it, and an empty slice split at 0. zip: an empty left ends without
+polling right, an overflow on the left stops before right, and two
+sides of equal length pair up before left ends. The zip program joins
+[zip.lr](../../../std/traversal/zip.lr) after the library and prints one
+line per pull of the zip.
 
 Each row's expectation was derived by hand from the pull rules in the
 [traversal README](../../../std/traversal/README.md) before the first
@@ -41,13 +47,16 @@ spent prints one source pull and the overflow for the operations_zero
 case; a count that stops at the first skip counts 1 of the filtered
 items; a split that refuses an index equal to the length refuses the
 row; a push that accepts one item past capacity traps after the second
-line.
+line; a zip that drops the left item on a right skip ends the
+operations_skip case without an emission.
 
 ## Not covered
 
 operations_zero also asks to discharge retained obligations, and C0
 cannot observe a source's release. operations_push asks for an owned x;
-words are copied, so returning x unchanged is the observable part. The
-zip, zip_exact and filter rows need a pair item and exact-length
-evidence, and the text, map, region and channel rows need APIs that std
-does not have yet.
+words are copied, so returning x unchanged is the observable part, and
+the release of operations_short is the reported unmatched item. The
+zip_exact and filter rows need exact-length evidence, a static property
+that S0 cannot state. operations_utf runs in the
+[std suite](../../../std/spec.lr). The key, region, channel and
+manifest rows need APIs that std does not have yet.
