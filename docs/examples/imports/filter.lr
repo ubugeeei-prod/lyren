@@ -1,0 +1,55 @@
+// lint: width=88
+// Narrow the directory to entries whose text contains the query. Unlike
+// the rule search, an empty query keeps the whole list visible.
+let text_matches :=
+  | (term : search_term) (text : dom_string) : bool -> match text with
+    | dom_null      -> false
+    | dom_text data -> matches_label term data
+
+let entry_matches :=
+  | (term : search_term) (text : dom_string) : bool -> match term with
+    | no_query            -> true
+    | substring (_, _, _) -> text_matches term text
+
+// Read every entry before writing, so a malformed last entry cannot
+// expose a partial filter.
+let plan_entries :=
+  | (term : search_term) (shown : bytes) (i count : u32) : u32 ->
+    match i == (size shown) with
+      | true  -> count
+      | false -> (
+        let text := dom_node_get_text_content (dom_node (3 + i));
+        let hit := match entry_matches term text with
+          | true  -> 1
+          | false -> 0;
+        let _ := put (shown, i, hit);
+        plan_entries term shown (i + 1) (count + hit)
+      )
+
+let show_entries :=
+  | (shown : bytes) (i : u32) : u32 -> match i == (size shown) with
+    | true  -> 0
+    | false -> (
+      let entry := dom_html_element (3 + i);
+      let hidden := (get (shown, i)) == 0;
+      let _ := dom_html_element_set_hidden (entry, hidden);
+      show_entries shown (i + 1)
+    )
+
+let main :=
+  | (_ : u32) -> (
+    let query := dom_input_get_value (dom_input 1);
+    let term := search_for query;
+    let entries := read_length 0;
+    let _ := match max_entries < entries with
+      | true  -> write 256
+      | false -> 0;
+    let shown := alloc entries;
+    let count := plan_entries term shown 0 0;
+    let _ := match read 0 with
+      | 4294967295 -> 0
+      | _          -> write 256;
+    let _ := show_entries shown 0;
+    let _ := dom_node_set_text_content (dom_node 2, count_text count);
+    0
+  )
