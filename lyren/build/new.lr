@@ -1,0 +1,72 @@
+let scaffold : (u32, u32, bool) -> u32 =
+  | (id, new, minimal) -> (
+    let input := match minimal with
+      | true -> append (literal "\x00", id)
+      | false -> id;
+    let reply = run_image (tool "scaffold", append (input, lf 0));
+    let data = match reply < 2147483648 with
+      | true -> reply
+      | false -> (
+        let start := literal "Start the project name with a lowercase letter and ";
+        let rest := literal "use lowercase letters, digits, underscores or hyphens.";
+        fatal (0, 0, append (start, rest))
+      );
+    let dir = match new with
+      | 1 -> join (current_path 0, id)
+      | _ -> current_path 0;
+    let created = create_project (dir, data, new);
+    out (append (dir, lf 0))
+  )
+
+// Read only through LF. The project name has the same bound as the filter.
+let project_answer :=
+  | (b : bytes, i : u32) : u32 -> (
+    let n := io_result (host_read (0, i, 1, b));
+    let _ := ensure (n == 1, "Project creation cancelled.");
+    match get (b, i) with
+      | 10 -> (
+        let h := reserve i;
+        let _ := write_all (data_fd 0, b, 0, i);
+        h
+      )
+      | 0 -> fail "Invalid answer."
+      | _ when i == 64 -> fail "Answer too long."
+      | _ -> project_answer (b, i + 1)
+  )
+
+let project_prompt :=
+  | (message : bytes) -> (
+    let _ := note message;
+    project_answer (alloc 65, 0)
+  )
+
+let minimal_template :=
+  | (mode : u32) -> (
+    let minimal := matches mode "minimal";
+    let _ := match minimal with
+      | true -> 0
+      | false -> ensure (matches mode "app", "Expected app or minimal.");
+    minimal
+  )
+
+let new_project_command :=
+  | (path : u32) -> match true with
+    | _ when path == 0 -> (
+      let _ := match ai 0 with
+        | true -> fail "Expected lr new NAME."
+        | false -> 0;
+      let id := project_prompt "Project name: ";
+      let _ := ensure (0 < (length id), "Expected a project name.");
+      let mode := project_prompt "Template (app or minimal) [app]: ";
+      let minimal := match length mode with
+        | 0 -> false
+        | _ -> minimal_template mode;
+      let _ := scaffold (id, 1, minimal);
+      log (cat (literal "Next: cd ", id, literal " && lr run check\n"))
+    )
+    | _ when (option 3) == 0 -> scaffold (path, 1, false)
+    | _ -> (
+      let _ := ensure (is (option 3, "--template"), "Expected --template.");
+      let _ := ensure ((option 5) == 0, "Unexpected project option.");
+      scaffold (path, 1, minimal_template (option 4))
+    )

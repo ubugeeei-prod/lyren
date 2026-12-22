@@ -1,0 +1,39 @@
+# Native workspace regression driver
+
+The Linux [fixture builder](../../../.x/workspace.lr) uses the same compiler,
+binder and linker as the [report driver](../../../.x/checks.md).
+It replaces [quiet.lr](../native/quiet.lr) with [trace.lr](trace.lr)
+to observe actual planner, interface and lint calls. Both builds use
+[workspace_host.lr](../native/workspace_host.lr) for tool lookup and cache
+keys. Linux executes generated programs from anonymous files using procfs.
+On Darwin the [builder](../../../.x/darwin_pack.lr) links Mach-O objects
+with the system linker.
+
+## What the fixture checks
+
+* [diagnostics.lr](diagnostics.lr) checks source spans, escaped paths,
+  one JSON object per diagnostic, malformed input, usage and dependent checks.
+* [workspace.lr](workspace.lr) checks binary stdin and stdout,
+  frozen builds and reuse.
+* [cache.lr](cache.lr) checks ordered tool calls, damaged artifacts,
+  changed sources and exports, lint cache and library inspection.
+* [contracts.lr](contracts.lr) checks entry ownership, private names,
+  version pins and package graph isolation.
+* [filter_io.lr](filter_io.lr) checks copy boundaries, EOF, exit
+  status and partial output before a trap.
+
+The workspace fixture also runs [requests.lr](requests.lr) as its
+own program. It rejects product edges into `.x`, including symlink
+aliases and members, dependency cycles and symlinked output directories
+before any product action. It checks that adding invalid development
+configurations leaves a warm build untouched, that a build requested
+from inside nested `.x` directories ignores them, that `lr test .x`
+reports them, and that a manifest edit which keeps the plan replans
+without rerunning the action. It observes
+exit status, diagnostics and files on disk rather than the trace, so it
+also runs against the Darwin package.
+
+The [check job](../../../.github/workflows/check.yml) builds the fixture
+executable before running the packaged CLI. Each invocation gets a fresh
+directory. The trace records execution separately from reading a tool identity
+for a cache key, so a warm build can assert which work it skipped.
