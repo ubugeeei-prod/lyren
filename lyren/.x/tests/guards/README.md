@@ -27,6 +27,7 @@ declaration whose call dropped each resource.
 | hidden | [hidden.lr](hidden.lr): `probe` passes a logging clause to `apply` | rejected effect | |
 | failure | [failure.lr](failure.lr): `probe` calls `fail` in a branch that never runs | rejected effect | |
 | partial | [partial.lr](partial.lr): `probe` calls itself in a branch that never runs, with a signature that admits `diverge` | rejected effect | |
+| suspend | [suspend.lr](suspend.lr): `probe` awaits a future of `true` that it makes | rejected effect | |
 
 These rows are pending until the checker has the feature in the second
 column.
@@ -35,5 +36,4 @@ column.
 | --- | --- |
 | capture | Usage annotations such as `(probe @ 1 : ...)`, which the parser reads |
 | cell | Cells and their `state` writes |
-| suspend | Futures and `await` |
 | implicit | Default fields such as `(seed : u32 := random ())`, which the parser reads |

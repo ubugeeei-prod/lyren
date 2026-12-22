@@ -76,6 +76,9 @@ Each case changes one thing next to a scenario row.
 | [total_recursion](cases/total_recursion.lr) | partial | A recursion cannot claim a total signature, since nothing certifies its termination. |
 | [unannotated_recursion](cases/unannotated_recursion.lr) | partial | A recursion without a written signature is unsupported, not rejected. |
 | [body_diverge](cases/body_diverge.lr) | partial | A body may call a recursion that might not end, and this one ends. |
+| [unawaited](cases/unawaited.lr) | suspend | Making a future does not run it, so a guard may make a logging one and drop it. |
+| [body_await](cases/body_await.lr) | suspend | A body may await, and the future gives its value. |
+| [latent_await](cases/latent_await.lr) | suspend | Awaiting runs the future's `log` too, which a body bound to `async` rejects. |
 
 ## Controls
 
@@ -104,6 +107,11 @@ Each of these changes made the replay fail when it was added.
 - Leaving every recursion unsupported. Row partial is then unsupported.
 - Removing `fail` from the prelude. Row failure is then rejected for
   scope.
+- Awaiting without `async`. Row suspend is then accepted.
+- Awaiting without the future's latent effects. Case latent_await is
+  then accepted.
+- Adding a retained computation's effects where the future is made.
+  Case unawaited is then rejected for effect.
 
 ## Run on Apple silicon
 
@@ -126,6 +134,6 @@ printf C | cat - image | ./checker
 printf R | cat - image | ./evaluator
 ```
 
-The trimmed units have 39,674, 59,426, 39,370 and 52,908 of C0's
-81,919 input bytes. The whole suite took 8.2 s on Darwin, including
-four compilations, 39 parses, 39 checks and 17 runs.
+The trimmed units have 39,876, 61,725, 40,560 and 53,121 of C0's
+81,919 input bytes. The whole suite took 6.8 s on Darwin, including
+four compilations, 43 parses, 43 checks and 19 runs.
