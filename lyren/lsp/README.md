@@ -163,17 +163,22 @@ whose facts the editor does not read yet.
 
 Hover over a string literal shows its contents as the
 [syntax library](../syntax/README.md#literal-contents) reads them, in
-plain text over the UTF-16 range of the token: the byte count, then the
-contents spelled as a literal. Escapes are decoded and shown again, and
-so are controls and the characters that the quick fixes below replace
-or delete, as `\u{H}`. So `"a\tb\u{202e}é"` shows `Contents: 8 bytes`
-and that literal, `raw "\n${x}"` shows 6 bytes spelled `"\\n${x}"`,
-and a multiline string shows its lines without the framing line breaks
-and closing indentation. The string after the name `bytes` reads as a
-byte literal, which also takes `\xHH`, and its octets need not be UTF-8,
-so every byte outside printable ASCII shows as `\xHH`: `bytes "a\u{e9}"`
-shows 3 bytes spelled `"a\xC3\xA9"`. A literal over 4,096 bytes shows
-its first 4,096 and an ellipsis.
+plain text over the UTF-16 range of the token: the counts of bytes and
+scalars, then the contents spelled as a literal. Escapes are decoded and
+shown again, and so are controls and the characters that the quick fixes
+below replace or delete, as `\u{H}`. So `"a\tb\u{202e}é"` shows
+`Contents: 8 bytes, 5 scalars` and that literal, `raw "\n${x}"` shows 6
+bytes spelled `"\\n${x}"`, and a multiline string shows its lines without
+the framing line breaks and closing indentation. The counts tell apart
+texts that look alike: `"e\u{301}"`, an e and a combining acute, shows
+3 bytes and 2 scalars, while the precomposed `"\u{e9}"` shows 2 bytes
+and 1 scalar. Both are one grapheme, which the hover does not count,
+since the syntax library has no segmentation of the pinned Unicode
+profile. The string after the name `bytes` reads as a byte literal,
+which also takes `\xHH`, and its octets need not be UTF-8, so it counts
+bytes alone and every byte outside printable ASCII shows as `\xHH`:
+`bytes "a\u{e9}"` shows 3 bytes spelled `"a\xC3\xA9"`. A literal over
+4,096 bytes shows its first 4,096 and an ellipsis, without counts.
 
 Hover over a numeral shows its IEEE bits as the syntax library's
 [numeral reading](../syntax/README.md#numeral-bits) gives them, rounded
