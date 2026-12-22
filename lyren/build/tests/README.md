@@ -22,6 +22,10 @@ with the system linker.
 * [filter_io.lr](filter_io.lr) checks copy boundaries, EOF, exit
   status and partial output before a trap.
 
+The workspace fixture stages [coda.lr](coda.lr) as its own program.
+It builds the Coda compiler and RPN sample with the packaged `lr` and
+runs the native Coda replay against them.
+
 The workspace fixture also runs [requests.lr](requests.lr) as its
 own program. It rejects product edges into `.x`, including symlink
 aliases and members, dependency cycles and symlinked output directories
