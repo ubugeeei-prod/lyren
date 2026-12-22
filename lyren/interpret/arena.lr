@@ -4,7 +4,8 @@
 // resolution tables. Every table has a limit that ends the run with an
 // outcome, so a failed run publishes nothing.
 //
-//   0   outcome: 0 while running, then invalid, unsupported or limit
+//   0   outcome, a byte: 0 while running, then invalid, unsupported or limit
+//   1   a byte that turns 1 once evaluation halts, at a raise or an outcome
 //   4   the broken obligation, the missing feature or the exceeded limit
 //   8   source offset of the outcome
 //   12  next free value record
@@ -31,10 +32,10 @@ let run_resource_limit := 2048
 
 let run_value_limit := 4096
 
-// Native B0 code runs on a fixed fuel, about 1.1 s on Apple silicon, and
-// stops without a line once it is spent. A step of calls or matches costs
-// about 16 us of it, so 40,000 steps end a run with a limit and leave room
-// for loading the image.
+// Native B0 code runs on a fixed fuel of B0 records and stops without a
+// line once it is spent. It lasts between 70,000 and 80,000 steps of calls
+// or matches, so 40,000 steps end a run with a limit and leave about half
+// of it, which covers loading the image.
 let run_step_limit := 40000
 
 let run_depth_limit := 31
@@ -109,7 +110,7 @@ let exceeded_steps := 6
 let exceeded_depth := 7
 
 let outcome :=
-  | (v : bytes) : u32 -> load_word v 0
+  | (v : bytes) : u32 -> get (v, 0)
 
 let outcome_detail :=
   | (v : bytes) : u32 -> load_word v 4
@@ -120,6 +121,13 @@ let outcome_offset :=
 let run_failed :=
   | (v : bytes) : bool -> 0 < (outcome v)
 
+// Every evaluation asks whether the run has halted, so one byte answers.
+let run_halted :=
+  | (v : bytes) : bool -> (get (v, 1)) == 1
+
+let halt :=
+  | (v : bytes) : u32 -> put (v, 1, 1)
+
 // Keep the first outcome. Later code only unwinds.
 let run_fail :=
   | (v : bytes) (kind detail at : u32) : u32 -> match run_failed v with
@@ -127,7 +135,8 @@ let run_fail :=
     | false -> (
       let _ := store_word v 4 detail;
       let _ := store_word v 8 at;
-      let _ := store_word v 0 kind;
+      let _ := put (v, 0, kind);
+      let _ := halt v;
       0
     )
 
@@ -143,17 +152,13 @@ let raised_offset :=
   | (v : bytes) : u32 -> load_word v 60
 
 // Evaluate nothing more once a failure is raised or the run has ended.
-let run_halted :=
-  | (v : bytes) : bool -> match run_failed v with
-    | true  -> true
-    | false -> 0 < (raised v)
-
 let raise :=
   | (v : bytes) (failure at : u32) : u32 -> match run_halted v with
     | true  -> 0
     | false -> (
       let _ := store_word v 60 at;
       let _ := store_word v 56 failure;
+      let _ := halt v;
       0
     )
 

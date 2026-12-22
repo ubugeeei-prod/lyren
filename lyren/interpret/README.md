@@ -35,7 +35,7 @@ resolutions that the checker's request `E` wrote for the same image
 follow the image. Each must name an application in the image and a
 nominal declaration of the unit, the table must end the input and hold at
 most 256 records, or nothing runs and the filter prints
-`unsupported tree`. Trimmed, the filter takes 62,320 bytes and 15,096
+`unsupported tree`. Trimmed, the filter takes 62,353 bytes and 15,128
 of C0's 21,999 tokens.
 
 ```text
@@ -248,12 +248,16 @@ a step per declaration of the unit, so a main that called each of 500
 functions once stopped at the step limit. On darwin-01 a unit of 1,000
 such functions now runs to its value in 0.18 s of user time.
 
-Native B0 code runs on a fixed fuel and stops without a line once it is
-spent. A step of calls or matches takes about 16 us of it on darwin-01,
-so 40,000 steps take about 0.65 s of user time, while 200,000 would
-outlast the fuel: with shared values, 22,220 calls ran out of it and
-printed nothing. Before values were shared, the 4,096 records ended
-such a run first.
+Native B0 code runs on a fixed fuel of B0 records and stops without a
+line once it is spent. With call_budget of the execution suite, a limit
+of 70,000 steps still ends the run and one of 80,000 never prints, with
+either lowerer, so the 40,000 steps leave about half of the fuel.
+200,000 would outlast it: with shared values, 22,220 calls ran out of it
+and printed nothing. Before values were shared, the 4,096 records ended
+such a run first. On darwin-01, 40,000 steps take 0.26 s of user time
+when the repository's Darwin lowerer builds the filter, and 0.65 s with
+the older seed lowerer. Asking whether the run has halted reads one
+byte, which every evaluation does several times.
 
 ## Not yet
 
