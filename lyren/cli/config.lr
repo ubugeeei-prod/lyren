@@ -27,22 +27,48 @@ let check : (bool, u32, u32) -> u32 =
     | true -> 0
     | false -> error why
 
+// Store source byte x at position i, or reject it with C1.
+let accept : (bytes, u32, u32) -> u32 =
+  | (b, i, x) -> (
+    let room = check (i < 32768, 1, i);
+    let printable = match (x - 32) < 95 with
+      | true -> true
+      | false -> match x == 13 with
+        | true -> true
+        | false -> (x - 9) < 2;
+    let valid = check (printable, 1, i);
+    put (b, i, x)
+  )
+
 let ingest : (bytes, u32) -> u32 =
   | (b, i) -> (
     let x = read 0;
     match x == 4294967295 with
       | true -> 0
       | false -> (
-        let room = check (i < 32768, 1, i);
-        let printable = match (x - 32) < 95 with
-          | true -> true
-          | false -> match x == 13 with
-            | true -> true
-            | false -> (x - 9) < 2;
-        let valid = check (printable, 1, i);
-        let saved = put (b, i, x);
+        let saved = accept (b, i, x);
         ingest (b, i + 1)
       )
+  )
+
+let zero_range : (bytes, u32, u32) -> u32 =
+  | (b, i, end) -> match i == end with
+    | true -> 0
+    | false -> (
+      let cleared = put (b, i, 0);
+      zero_range (b, i + 1, end)
+    )
+
+// A batch reuses one buffer. Clear exactly what a manifest of n bytes
+// wrote: its source, the import and feature marks, its rows up to end
+// with their spellings and the name index nodes at offsets 0 through n.
+let clear_config : (bytes, u32, u32) -> u32 =
+  | (b, n, end) -> (
+    let source = zero_range (b, 1, n + 1);
+    let marks = zero_range (b, 32800, 32925);
+    let rows = zero_range (b, 33000, end);
+    let spellings = zero_range (b, 70000, 70000 + (end - 33000));
+    zero_range (b, 120000, 120006 + (n * 6))
   )
 
 let comment : (bytes, u32) -> u32 =
@@ -454,6 +480,12 @@ let validate_task : (bytes, u32) -> u32 =
 let read_config : bytes -> u32 =
   | b -> (
     let input = ingest (b, 1);
+    parse_config b
+  )
+
+// Validate the source stored from position 1. Return the end of its rows.
+let parse_config : bytes -> u32 =
+  | b -> (
     let start = imports (b, skip (b, 1));
     let end = declarations (b, 33000, start);
     let validated = visit (b, 33000, end, false);
