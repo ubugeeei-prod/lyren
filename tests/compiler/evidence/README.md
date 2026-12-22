@@ -185,7 +185,8 @@ makes the check fail.
 Finally [vsix.lr](vsix.lr) packs those files as a VSIX twice with
 identical bytes. A CRC tool built from the packager's `crc.lr` and
 [crc_main.lr](crc_main.lr) must first print the published CRC-32 of
-`123456789`, the empty input, `a` and the quick brown fox. A ZIP reader
+`123456789`, the empty input, `a` and the quick brown fox. It reads up to
+the 512 KiB module budget into one buffer without copying it. A ZIP reader
 of the test's own then walks back from the end record: six stored
 entries in order, the fixed time and date, matching local and central
 headers, contiguous data ending at the directory, each extension file
