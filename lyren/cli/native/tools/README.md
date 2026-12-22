@@ -91,6 +91,7 @@ the CLI diagnostic renderer for human or JSON output.
 | 30 | Forward the original CLI argument tail and working directory. |
 | 36 | Run one explicit native suite path with empty stdin. |
 | 43 | Verify the pinned checker, then validate its status and diagnostic. |
+| 44 | Run xcrun as for 24, then check its macOS SDK path. |
 
 For operation 26 a leading equals byte distinguishes an empty value from
 an absent variable. Only ENOENT yields the missing kind for operation 27.
@@ -99,7 +100,8 @@ operation 31. Operation 25 rereads stdout only after the linker exits
 successfully. Operation 30 preserves the driver's exit code. Operation 36
 drains stdout up to 16 MiB and keeps the last 4096 bytes on failure.
 Operation 43 prints nothing for an accepted source and the checker's
-`E<code>@<offset>` line without its LF for a rejection.
+`E<code>@<offset>` line without its LF for a rejection. Operation 44
+leaves exactly one LF after the path.
 
 Only an explicitly requested, unbound bare task or adapter name searches
 PATH. Relative components resolve in the requested directory. A permission
