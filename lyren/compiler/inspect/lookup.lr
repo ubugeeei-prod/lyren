@@ -1,0 +1,130 @@
+// Answer one inspection query. Standard input holds the query line, then
+// the sidecar, then the image up to the end of input. The query is the
+// decimal byte offset of a declared name, as lr types and the cost report
+// print it. The byte after the query tells the parts apart: a sidecar
+// starts with l, an image starts with L.
+//
+// All checks run before the first byte of the answer: the query, the
+// framing and bounds of the sidecar and the image, the image identity and
+// the subject. A refusal is one line and a trap.
+
+// A digit after a leading zero would pad the offset.
+let padded_query :=
+  | (value count : u32) : bool -> match count with
+    | 0 -> false
+    | _ -> value == 0
+
+// The query: 1 to 5 decimal digits without a leading zero, then LF.
+let read_query :=
+  | (cell : bytes) (value count : u32) : u32 -> (
+    let x := read 0;
+    let digit := x - 48;
+    match true with
+      | _ when x == 10                   -> match count with
+        | 0 -> refuse_at "malformed query@" count
+        | _ -> (
+          let _ := set_table_word cell 0 (count + 1);
+          value
+        )
+      | _ when 9 < digit                 -> refuse_at "malformed query@" count
+      | _ when count == 5                -> refuse_at "malformed query@" count
+      | _ when padded_query value count -> refuse_at "malformed query@" count
+      | _ -> read_query cell ((value * 10) + digit) (count + 1)
+  )
+
+let say_span :=
+  | (text : bytes) (i stop : u32) : u32 -> match i == stop with
+    | true  -> 0
+    | false -> (
+      let _ := write (get (text, i));
+      say_span text (i + 1) stop
+    )
+
+let say_pair :=
+  | (x y : u32) : u32 -> (
+    let _ := say_number x;
+    let _ := write 32;
+    let _ := say_number y;
+    write 10
+  )
+
+let say_row :=
+  | (sidecar : bytes) (r : u32) : u32 ->
+    match (row_word sidecar r 0) == removed_row with
+      | true  -> say "removed\n"
+      | false -> (
+        let _ := say "body ";
+        say_pair (row_word sidecar r 1) (row_word sidecar r 2)
+      )
+
+let say_rows :=
+  | (sidecar : bytes) (r stop : u32) : u32 -> match r == stop with
+    | true  -> 0
+    | false -> (
+      let _ := say_row sidecar r;
+      say_rows sidecar (r + 1) stop
+    )
+
+// A subject's rows run up to the next subject's first row.
+let rows_stop :=
+  | (sidecar : bytes) (k : u32) : u32 ->
+    match (k + 1) == (meta_word sidecar meta_subjects) with
+      | true  -> meta_word sidecar meta_rows
+      | false -> subject_word sidecar (k + 1) 3
+
+// The verified identity, the subject and its rows in sidecar order.
+let answer :=
+  | (sidecar : bytes) (k : u32) : u32 -> (
+    let name_at := names_at + (subject_word sidecar k 1);
+    let name_stop := name_at + (subject_word sidecar k 2);
+    let _ := say "image ";
+    let total := meta_word sidecar meta_image_bytes;
+    let _ := say_pair total (meta_word sidecar meta_checksum);
+    let _ := say "subject ";
+    let _ := say_number (subject_word sidecar k 0);
+    let _ := write 32;
+    let _ := say_span sidecar name_at name_stop;
+    let _ := write 10;
+    say_rows sidecar (subject_word sidecar k 3) (rows_stop sidecar k)
+  )
+
+let answer_checked :=
+  | (sidecar image : bytes) (n offset : u32) : u32 -> (
+    let k := subject_index sidecar offset;
+    match image_framed image n with
+      | false -> refuse "malformed image"
+      | true  -> match identity_matches sidecar image n with
+        | false -> refuse "rejected identity"
+        | true  -> match k < (meta_word sidecar meta_subjects) with
+          | true  -> answer sidecar k
+          | false -> refuse_at "unknown subject " offset
+  )
+
+// An image without a sidecar runs, but nothing can be said about it.
+let answer_stripped :=
+  | (image : bytes) : u32 -> (
+    let n := read_image image 1;
+    match image_framed image n with
+      | true  -> say "unavailable\n"
+      | false -> refuse "malformed image"
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let cell := alloc 4;
+    let offset := read_query cell 0 0;
+    let first := read 0;
+    let line := alloc line_capacity;
+    let image := alloc image_capacity;
+    match true with
+      | _ when first == end_of_input -> refuse "missing image"
+      | _ when first == 76           -> (
+        let _ := put (image, 0, first);
+        answer_stripped image
+      )
+      | _                            -> (
+        let _ := put (line, 0, first);
+        let sidecar := read_sidecar line cell 1;
+        answer_checked sidecar image (read_image image 0) offset
+      )
+  )
