@@ -249,17 +249,29 @@ let unselected :=
     false
   )
 
+// A guard never covers the input of its clause, and every input type of
+// this fragment is inhabited, so each head of a clause list needs an
+// unguarded clause. A lone guarded clause, or a guard still open where a
+// list ends, leaves its head uncovered, since chapter 42 checks the group
+// of each head apart.
+let clause_coverage :=
+  | (b e : bytes) (guard ty : u32) : u32 -> match guard with
+    | 0 -> ty
+    | _ -> reject_rule e rule_coverage (node_start b guard)
+
 // The candidates of an overload set or the constructors of a nominal type,
 // one per clause. A clause takes one input, is checked as a function with
 // the expected result, or any result when zero, and carries over no effect
 // from another clause. A clause whose input has the head of an earlier one
 // could never be selected, as when an alias names the same nominal type,
-// so it is a coverage error. A clause compares its head with every earlier
+// so it is a coverage error. Once a guard is open, that earlier clause may
+// be the guarded one, and a group of several clauses is not in this
+// fragment: unsupported. A clause compares its head with every earlier
 // one, so the candidate limit keeps that work and each selection short.
 // Candidates of several inputs are not in this fragment yet.
 let candidates :=
-  | (b e : bytes) (clause expected list count : u32) : u32 -> match true with
-    | _ when clause == 0 -> list
+  | (b e : bytes) (clause expected list count open : u32) : u32 -> match true with
+    | _ when clause == 0 -> clause_coverage b e open list
     | _ when elaborate_failed e -> 0
     | _ when count == elaborate_candidate_limit ->
       exhausted e limit_candidates (node_start b clause)
@@ -268,15 +280,15 @@ let candidates :=
       let first := first_child b (first_child b clause);
       let _ := store_word e 28 0;
       let _ := store_word e 52 0;
-      let arrow := check_clause b e clause expected;
+      let (arrow, pending) := check_clause b e clause expected open;
       let _ := match true with
         | _ when elaborate_failed e -> 0
         | _ when 0 < (next_sibling b first) -> unsupported e missing_clause_set at
-        | _ when 0 < (constructor_for e list (type_first e arrow)) ->
-          reject_rule e rule_coverage at
-        | _ -> 0;
+        | _ when (constructor_for e list (type_first e arrow)) == 0 -> 0
+        | _ when 0 < open -> unsupported e missing_clause_set at
+        | _ -> reject_rule e rule_coverage at;
       let next := new_type e type_candidate arrow list 0 at;
-      candidates b e (next_sibling b clause) expected next (count + 1)
+      candidates b e (next_sibling b clause) expected next (count + 1) pending
     )
 
 // The candidates whose input is an integer type, which a numeral may
