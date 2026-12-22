@@ -1,8 +1,9 @@
-// The IEEE bits of a decimal numeral, after lyren/syntax/arena.lr. The
-// numeral reads as an exact signed rational: an optional minus, digits
-// with at most one point and an optional exponent after e or E. It is
-// converted once to binary16, binary32, binary64 or binary128 in the
-// rounding mode the caller names, which for a literal is to nearest with
+// The IEEE bits of a numeral, after lyren/syntax/arena.lr. The numeral
+// reads as an exact signed rational: an optional minus, digits with at
+// most one point and an optional exponent after e or E, or after 0x hex
+// digits and an optional binary exponent after p or P. It is converted
+// once to binary16, binary32, binary64 or binary128 in the rounding mode
+// the caller names, which for a literal is to nearest with
 // ties to even, keeping subnormals and the sign of zero. Past the largest
 // finite value it rounds to infinity to nearest or when the mode rounds
 // its magnitude up, and to the largest finite value otherwise. The
@@ -16,7 +17,8 @@
 //
 // The arithmetic works on unsigned integers of numeral_bytes bytes, least
 // significant byte first. A numeral that needs more precision than that,
-// or more than 380 digits or an exponent past 380, has no bits here:
+// more than 380 digits or an exponent past 380, or in hex more than 311
+// digits or a power of two that may take n or d to 2^1264, has no bits:
 // numeral_bits returns false and writes nothing, never a rounded guess.
 // out keeps its write position in its first word and an overflow flag in
 // its second, as lyren/syntax/output.lr does, so the text starts at byte 8.
@@ -211,28 +213,55 @@ let numeral_power :=
       numeral_power x (k - chunk) top
     )
 
-// Read digits from i into n, with at most one point. Return where they
-// stop, how many digits there were and how many follow the point.
+// x := x * 2^k, sixteen bits at a time.
+let numeral_double :=
+  | (x : bytes) (k top : u32) : u32 -> match k with
+    | 0 -> 0
+    | _ -> (
+      let chunk := match k < 16 with
+        | true  -> k
+        | false -> 16;
+      let _ := numeral_scale x 0 (numeral_pow2 chunk) 0 top;
+      numeral_double x (k - chunk) top
+    )
+
+// The value of c as a digit in radix 10 or 16, or radix for another byte.
+let numeral_figure :=
+  | (c radix : u32) : u32 -> match true with
+    | _ when (c - 48) < 10 -> c - 48
+    | _ when radix == 10 -> radix
+    | _ when (c - 97) < 6 -> c - 87
+    | _ when (c - 65) < 6 -> c - 55
+    | _ -> radix
+
+// Read digits in radix 10 or 16 from i into n, with at most one point.
+// Return where they stop, how many digits there were and how many follow
+// the point. Reading stops after 381 decimal or 311 hex digits, which
+// numeral_bytes still hold, so n never overflows.
 let numeral_mantissa :=
-  | (b n : bytes) (i end digits fraction : u32) (point : bool) : (u32, u32, u32) ->
-    match i < end with
-      | false -> (i, digits, fraction)
-      | true  -> (
-        let c := source_byte b i;
-        let after := match point with
-          | true  -> fraction + 1
-          | false -> fraction;
-        match true with
-          | _ when 380 < digits -> (i, digits, fraction)
-          | _ when (c - 48) < 10 -> (
-            let _ := numeral_scale n 0 10 (c - 48) (numeral_span (digits + 1));
-            numeral_mantissa b n (i + 1) end (digits + 1) after point
-          )
-          | _ when c == 46 -> match point with
-            | true  -> (i, digits, fraction)
-            | false -> numeral_mantissa b n (i + 1) end digits fraction true
-          | _ -> (i, digits, fraction)
-      )
+  | (b n : bytes) (i end digits fraction radix : u32) (point : bool)
+    : (u32, u32, u32) -> match i < end with
+    | false -> (i, digits, fraction)
+    | true  -> (
+      let c := source_byte b i;
+      let v := numeral_figure c radix;
+      let after := match point with
+        | true  -> fraction + 1
+        | false -> fraction;
+      let most := match radix with
+        | 16 -> 310
+        | _  -> 380;
+      match true with
+        | _ when most < digits -> (i, digits, fraction)
+        | _ when v < radix -> (
+          let _ := numeral_scale n 0 radix v (numeral_span (digits + 1));
+          numeral_mantissa b n (i + 1) end (digits + 1) after radix point
+        )
+        | _ when c == 46 -> match point with
+          | true  -> (i, digits, fraction)
+          | false -> numeral_mantissa b n (i + 1) end digits fraction radix true
+        | _ -> (i, digits, fraction)
+    )
 
 let numeral_digits :=
   | (b : bytes) (i end value : u32) : (u32, u32) -> match i < end with
@@ -245,19 +274,22 @@ let numeral_digits :=
         | _ -> (i, value)
     )
 
-// An exponent at i after e or E: an optional sign and at least one digit.
-// Return where it stops, its size and whether it is negative. Without
-// one, return i itself.
+// An exponent at i after e or E, or in hex after p or P: an optional sign
+// and at least one decimal digit. Return where it stops, its size and
+// whether it is negative. Without one, return i itself.
 let numeral_exponent :=
-  | (b : bytes) (i end : u32) : (u32, u32, bool) -> (
+  | (b : bytes) (i end : u32) (hex : bool) : (u32, u32, bool) -> (
     let c := source_byte b i;
     let sign := match (i + 1) < end with
       | true  -> source_byte b (i + 1)
       | false -> 0;
-    let marked := match c with
-      | 101 -> i < end
-      | 69  -> i < end
-      | _   -> false;
+    let mark := match hex with
+      | true  -> 112
+      | false -> 101;
+    let marked := match true with
+      | _ when c == mark -> i < end
+      | _ when c == (mark - 32) -> i < end
+      | _ -> false;
     let first := match sign with
       | 43 -> i + 2
       | 45 -> i + 2
@@ -540,9 +572,10 @@ let numeral_bits :=
 // Read the numeral from start to end, times 10^shift, as the exact
 // rational n / d of the integers of work, and empty out. n takes the
 // digits and d starts at one; the power of ten that the point, the
-// exponent and the shift leave multiplies one of them. Return whether the
-// numeral is well formed within the bounds, its sign and the byte spans
-// of n and d.
+// exponent and the shift leave multiplies one of them, and in hex 10^shift
+// multiplies n and the power of two that the point and the exponent leave
+// one of them. Return whether the numeral is well formed within the
+// bounds, its sign and the byte spans of n and d.
 let numeral_read :=
   | (b out : bytes) (work : (bytes, bytes, bytes, bytes, bytes, bytes))
     (start end shift : u32) : (bool, bool, u32, u32) -> (
@@ -556,29 +589,36 @@ let numeral_read :=
     let first := match sign with
       | true  -> start + 1
       | false -> start;
-    let (stop, digits, fraction) := numeral_mantissa b n first end 0 0 false;
-    let (last, power, negative) := numeral_exponent b stop end;
-    let up := match negative with
-      | true  -> shift
-      | false -> power + shift;
-    let down := match negative with
-      | true  -> fraction + power
-      | false -> fraction;
-    let fits := match true with
-      | _ when digits == 0 -> false
-      | _ when last < end -> false
-      | _ when 380 < (digits + up) -> false
-      | _ -> down < 381;
-    let (tn, td) := match fits with
-      | true  -> numeral_ratio n d digits up down
-      | false -> (1, 1);
+    let hex := match source_byte b first with
+      | 48 when (first + 2) < end -> (source_byte b (first + 1)) == 120
+      | _ -> false;
+    let (radix, digit) := match hex with
+      | true  -> (16, first + 2)
+      | false -> (10, first);
+    let (stop, digits, fraction) := numeral_mantissa b n digit end 0 0 radix false;
+    let (last, power, negative) := numeral_exponent b stop end hex;
+    let (up, down) := match negative with
+      | true  -> (0, power)
+      | false -> (power, 0);
+    let formed := match digits == 0 with
+      | true  -> false
+      | false -> last == end;
+    let (fits, tn, td) := match formed with
+      | false -> (false, 1, 1)
+      | true  -> match hex with
+        | true  -> numeral_twos n d digits shift up ((fraction * 4) + down)
+        | false -> numeral_ratio n d digits (up + shift) (fraction + down);
     (fits, sign, tn, td)
   )
 
 // Scale n, which has digits digits, by 10^up over 10^down, multiplying n
-// or d by what is left of either power. Return the spans of n and d.
+// or d by what is left of either power, unless n would pass 380 digits or
+// d 10^380. Return whether it fits and the spans of n and d.
 let numeral_ratio :=
-  | (n d : bytes) (digits up down : u32) : (u32, u32) -> (
+  | (n d : bytes) (digits up down : u32) : (bool, u32, u32) -> (
+    let fits := match 380 < (digits + up) with
+      | true  -> false
+      | false -> down < 381;
     let _ := put (d, 0, 1);
     let tn := match down < up with
       | true  -> numeral_span ((digits + up) - down)
@@ -586,8 +626,38 @@ let numeral_ratio :=
     let td := match up < down with
       | true  -> numeral_span ((down - up) + 1)
       | false -> 1;
-    let _ := match down < up with
-      | true  -> numeral_power n (up - down) tn
-      | false -> numeral_power d (down - up) td;
-    (tn, td)
+    let _ := match fits with
+      | false -> 0
+      | true  -> match down < up with
+        | true  -> numeral_power n (up - down) tn
+        | false -> numeral_power d (down - up) td;
+    (fits, tn, td)
+  )
+
+// Scale n, which has digits hex digits, by 10^shift and by 2^up over
+// 2^down, multiplying n or d by what is left of the power of two, unless
+// n or d could reach 2^1264. Return whether it fits and their spans.
+let numeral_twos :=
+  | (n d : bytes) (digits shift up down : u32) : (bool, u32, u32) -> (
+    let left := match down < up with
+      | true  -> up - down
+      | false -> 0;
+    let right := match up < down with
+      | true  -> down - up
+      | false -> 0;
+    let bits := ((digits + shift) * 4) + left;
+    let fits := match bits < 1264 with
+      | true  -> right < 1264
+      | false -> false;
+    let tn := numeral_room bits;
+    let td := numeral_room right;
+    let _ := put (d, 0, 1);
+    let _ := match fits with
+      | false -> 0
+      | true  -> (
+        let _ := numeral_power n shift tn;
+        let _ := numeral_double n left tn;
+        numeral_double d right td
+      );
+    (fits, tn, td)
   )
