@@ -20,7 +20,8 @@ these files in this order with one LF between files.
    adds integers.
 3. [evaluate.lr](evaluate.lr) evaluates names, calls, groups and
    sequences in frames of bindings.
-4. [guards.lr](guards.lr) runs matches and their guards.
+4. [guards.lr](guards.lr) runs matches and their guards, and selects
+   the clause that an argument takes.
 5. [records.lr](records.lr) constructs nominal values, through their
    constructor clauses or, for a record, field by field, writes cells
    and drops values.
@@ -37,7 +38,7 @@ resolutions that the checker's request `E` wrote for the same image
 follow the image. Each must name an application in the image and a
 nominal declaration of the unit, the table must end the input and hold at
 most 256 records, or nothing runs and the filter prints
-`unsupported tree`. Trimmed, the filter takes 74,628 bytes and 18,065
+`unsupported tree`. Trimmed, the filter takes 78,385 bytes and 18,986
 of C0's 21,999 tokens.
 
 ```text
@@ -125,12 +126,22 @@ the caller's scope, then runs the clause in a frame of its own. As
 - Arguments left over apply to the call's value, as application
   associates left. `make (note "a" 5) (note "b" 9)` runs `make`'s body
   before it evaluates the second argument, and logs `a,made,b`.
-- A callee of several clauses is an overload set, whose candidate the
-  checker selected by the static type of an input. This evaluator reads
-  no such selection yet, so the call is unsupported, before any argument
-  runs, rather than guessed: running the first clause would give another
-  candidate's value. The [inference replay](../../tests/compiler/inference/)
-  pins this with case dispatch.
+- A callee of several clauses is an overload set, whose candidates each
+  take one input. The checker selected the one whose input has the head
+  of the argument's static type, which the image does not carry. So the
+  argument runs first, as any argument does, and its value selects the
+  candidate whose input may take it, by a class that every type of one
+  head shares: unit, a Boolean, a number of either width, text, an
+  option, a function, a cell, or a nominal value of one declaration,
+  read through aliases and through `ref` and `mut`. Where one candidate
+  alone may take the value, it is the checker's choice. A value that two
+  candidates may take, as a number that a `u8` and a `u32` input both
+  take, selects none, and the call is unsupported 2 rather than guessed.
+  So is a set whose candidates do not all lend, or all take, their
+  argument, before it runs, since how it runs depends on the candidate.
+  The [inference replay](../../tests/compiler/inference/) pins the
+  choice with case dispatch, where the first clause would give another
+  candidate's value.
 
 ## Addition
 
@@ -225,16 +236,17 @@ and `own`'s frame dropped the handle after the call.
 A nominal value is a new resource that holds its representation. A plain
 `new u32` takes the representation as given. With constructor clauses,
 as in `new u8 with | () -> 3 | (n : u8) -> n`, the argument selects the
-clause whose input takes its kind: `()` takes unit, `u8` and `u32` take a
-number, and a nominal input the value of its declaration. That clause
-runs in a frame of the nominal declaration, which owns the argument, and
-its body gives the representation. `main` reports such a value with its
-declaration and representation, as `value retry_count 3`. The scalar
-constructors `u32` and `u8` give their numeral.
+clause as it selects a candidate of an overload set, see [Calls](#calls):
+`()` takes unit, `u8` and `u32` take a number, an `option` input takes
+`none` and `some`, and a nominal input the value of its declaration.
+That clause runs in a frame of the nominal declaration, which owns the
+argument, and its body gives the representation. `main` reports such a
+value with its declaration and representation, as `value retry_count
+3`. The scalar constructors `u32` and `u8` give their numeral.
 
 The checker selects a clause by the argument's type, which this
-evaluator does not keep. When the kind fits two clauses, as a number fits
-both a u8 and a u32 input, the call is unsupported rather than guessed.
+evaluator does not keep. When a number fits two clauses, as it fits both
+a u8 and a u32 input, the call is unsupported rather than guessed.
 
 A `default ()` call that the checker resolved constructs its target
 exactly as applying that type to `()` does, through the same unit entry
@@ -352,6 +364,8 @@ kept inside other values, the exclusivity of a `mut` loan taken as a
 value, products other than records, field projection, sums beyond
 `option`, local `let`, effects other than `log` and `fail`, handlers of
 a failure, destructors with effects, constructor clauses and top-level
-values that hold resources are missing. The
-[execution suite](../../tests/compiler/execution/) keeps a clause value
-that consumes two owners' handles as an unsupported run.
+values that hold resources are missing, and so is the checker's choice
+between candidates that one value class does not tell apart, as `u8`
+and `u32` inputs. The [execution suite](../../tests/compiler/execution/)
+keeps a clause value that consumes two owners' handles, and such a call
+of a set, as unsupported runs.

@@ -2,7 +2,12 @@
 // The subject is evaluated once and a hidden binding owns it. An arm's
 // binders start as views, so a failed guard leaves the original owner
 // intact and destroys nothing. Only an arm whose guard holds commits its
-// moves before the body runs.
+// moves before the body runs. Below them, an argument selects the clause
+// of an overload set or of a constructor that takes it.
+
+// The first input pattern of a clause.
+let first_input :=
+  | (b : bytes) (clause : u32) : u32 -> first_child b (first_child b clause)
 
 // The guard slot of a clause, or zero.
 let clause_guard :=
@@ -142,3 +147,149 @@ let evaluate_match :=
     let _ := release v base at;
     result
   )
+
+// An input typed ref t or mut t lends its argument. Any other input takes
+// it.
+let input_mode :=
+  | (b : bytes) (pattern : u32) : u32 -> match input_word b pattern with
+    | 9  -> take_loan
+    | 10 -> take_loan
+    | _  -> take_consume
+
+// Whether every clause from clause on takes its first input as mode says,
+// so that an argument runs alike whichever candidate it selects.
+let lends_alike :=
+  | (b : bytes) (clause mode : u32) : bool -> match clause with
+    | 0 -> true
+    | _ -> match (input_mode b (first_input b clause)) == mode with
+      | false -> false
+      | true  -> lends_alike b (next_sibling b clause) mode
+
+// The checker selects a candidate of an overload set, or a constructor
+// clause, as the one whose input has the head of the argument's type. The
+// evaluator keeps no types, so it reads a class off the argument's value,
+// which every type of that head shares: unit, a Boolean, a number of
+// either width, text, an option, a function, a cell, or a nominal value of
+// one declaration. Some and none are options, whatever can be called is a
+// function, and a loan has the class of what it lends.
+let value_class :=
+  | (v : bytes) (value : u32) : u32 -> match value_kind v value with
+    | 6  -> value_some
+    | 9  -> value_function
+    | 10 -> value_function
+    | 11 -> value_function
+    | 17 -> value_function
+    | 19 -> value_class v (value_first v value)
+    | _  -> value_kind v value
+
+// The class of the scalar that a prelude word names, or zero.
+let word_class :=
+  | (word : u32) : u32 -> match word with
+    | 5  -> value_bool
+    | 6  -> value_u32
+    | 7  -> value_string
+    | 18 -> value_u32
+    | 27 -> value_string
+    | _  -> 0
+
+// The class of a written type, and for a nominal type its declaration
+// plus one. () is unit, (t) is t and an arrow a function. Zero is a type
+// the evaluator does not read, which may admit any value. Each step into
+// an alias, a group, a ref or a mut takes one of eight hops.
+let type_class :=
+  | (b v : bytes) (ty hops : u32) : (u32, u32) -> (
+    let kind := node_kind b ty;
+    let arrow := match kind == tree_infix with
+      | true  -> (node_detail b ty) == 10
+      | false -> false;
+    let grouped := match kind == tree_group with
+      | true  -> (node_detail b ty) == 40
+      | false -> false;
+    match true with
+      | _ when hops == 8 -> (0, 0)
+      | _ when kind == tree_name -> named_class b v ty hops
+      | _ when kind == tree_apply -> applied_class b v ty hops
+      | _ when arrow -> (value_function, 0)
+      | _ when opposite grouped -> (0, 0)
+      | _ when (first_child b ty) == 0 -> (value_unit, 0)
+      | _ -> type_class b v (first_child b ty) (hops + 1)
+  )
+
+// A declared name has the class of what it declares: a nominal type its
+// own, and an alias that of the type it names, since the checker reads a
+// declaration before a prelude word. A prelude word names a scalar.
+let named_class :=
+  | (b v : bytes) (ty hops : u32) : (u32, u32) -> (
+    let found := lookup_declaration b v ty;
+    let declared := match found with
+      | 0 -> 0
+      | _ -> run_declaration_value v (found - 1);
+    let nominal := match found with
+      | 0 -> false
+      | _ -> declares_nominal b declared;
+    match true with
+      | _ when nominal -> (value_nominal, found)
+      | _ when 0 < found -> type_class b v declared (hops + 1)
+      | _ -> (word_class (word_code b ty), 0)
+  )
+
+// option t and cell t, and ref t and mut t, which lend a place of type t.
+let applied_class :=
+  | (b v : bytes) (ty hops : u32) : (u32, u32) -> (
+    let head := first_child b ty;
+    match word_code b head with
+      | 8  -> (value_some, 0)
+      | 9  -> type_class b v (next_sibling b head) (hops + 1)
+      | 10 -> type_class b v (next_sibling b head) (hops + 1)
+      | 22 -> (value_cell, 0)
+      | _  -> (0, 0)
+  )
+
+// The class of value an input admits: () admits unit, and a typed binder
+// what its type's class does. Any other pattern may take any value.
+let input_class :=
+  | (b v : bytes) (pattern : u32) : (u32, u32) -> (
+    let inner := first_child b pattern;
+    let typed := match inner with
+      | 0 -> false
+      | _ -> (node_kind b inner) == tree_ascription;
+    let empty := match inner with
+      | 0 -> (node_kind b pattern) == tree_group
+      | _ -> false;
+    match true with
+      | _ when typed -> type_class b v (next_sibling b (first_child b inner)) 0
+      | _ when empty -> (value_unit, 0)
+      | _ -> (0, 0)
+  )
+
+// Whether an input may take the value, a loan as what it lends.
+let takes_value :=
+  | (b v : bytes) (pattern value : u32) : bool -> (
+    let (class, declared) := input_class b v pattern;
+    match true with
+      | _ when class == 0 -> true
+      | _ when opposite (class == (value_class v value)) -> false
+      | _ when class == value_nominal ->
+        declared == ((value_first v (lent_value v value)) + 1)
+      | _ -> true
+  )
+
+// The clause from clause on that alone may take the value, or zero. A
+// number that a u8 and a u32 input both take selects neither, since the
+// evaluator keeps no type of the argument, and neither does a value that
+// an input of a type it does not read may take as well.
+let select_clause :=
+  | (b v : bytes) (clause value found : u32) : u32 -> match clause with
+    | 0 -> found
+    | _ -> match takes_value b v (first_input b clause) value with
+      | false -> select_clause b v (next_sibling b clause) value found
+      | true  -> match found with
+        | 0 -> select_clause b v (next_sibling b clause) value clause
+        | _ -> 0
+
+// The clause a call runs: a lone clause, or the candidate of an overload
+// set that the argument bound at base selects.
+let chosen_clause :=
+  | (b v : bytes) (clause base : u32) : u32 -> match next_sibling b clause with
+    | 0 -> clause
+    | _ -> select_clause b v clause (run_binding_value v base) 0

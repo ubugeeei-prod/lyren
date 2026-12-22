@@ -190,11 +190,6 @@ let take_capture :=
       | _ -> value
   )
 
-let nominal_declaration :=
-  | (b : bytes) (value : u32) : bool -> match (node_kind b value) == tree_apply with
-    | false -> false
-    | true  -> (word_code b (first_child b value)) == word_new
-
 // A top-level value is evaluated in the scope of the unit, which has no
 // local and no capture. It runs no effect, and one that holds a resource
 // is not supported yet.
@@ -218,8 +213,7 @@ let made_declared :=
     let callable := (node_kind b value) == tree_clauses;
     match true with
       | _ when callable -> plain_value v value_function index at
-      | _ when nominal_declaration b value -> plain_value v value_constructor index at
-      | _ when record_declaration b value -> plain_value v value_constructor index at
+      | _ when declares_nominal b value -> plain_value v value_constructor index at
       | _ -> declared_constant b v value at
   )
 
@@ -309,14 +303,6 @@ let evaluate_sequence :=
       | _ when trailing == 1 -> discard b v value element
       | _ -> value
   )
-
-// An input typed ref t or mut t lends its argument. Any other input takes
-// it.
-let input_mode :=
-  | (b : bytes) (pattern : u32) : u32 -> match input_word b pattern with
-    | 9  -> take_loan
-    | 10 -> take_loan
-    | _  -> take_consume
 
 // The expression inside parentheses around a single expression, or the
 // node itself, as the checker reads a place.
@@ -558,33 +544,55 @@ let apply_rest :=
 // exclusive_alone, the call never starts and the caller drops the
 // arguments it already gave.
 //
-// A callee of several clauses is an overload set. The checker chose one
-// candidate by the static type of an input, and this evaluator reads no
-// such choice yet, so running the first clause could give another
-// candidate's value. The call stops as unsupported before any argument.
+// A callee of several clauses is an overload set, whose candidates each
+// take one input. The checker chose the candidate whose input has the
+// head of the argument's type. The argument runs first, as any argument
+// does, and then its value selects the candidate, as select_clause reads
+// it. A value that two candidates may take, as a number that a u8 and a
+// u32 input both take, selects none, and the call stops as unsupported
+// rather than guess. So does a set whose candidates do not all lend, or
+// all take, their argument, before it runs.
 let call_clause :=
   | (b v : bytes) (callee argument at : u32) : u32 -> (
     let clause := callee_clause b v callee;
-    match next_sibling b clause with
-      | 0 -> call_chosen b v callee clause argument at
-      | _ -> lacking v lacking_call at
+    let alike := match next_sibling b clause with
+      | 0 -> true
+      | _ -> lends_alike b clause (input_mode b (first_input b clause));
+    match alike with
+      | true  -> call_chosen b v callee clause argument at
+      | false -> lacking v lacking_call at
   )
 
+// The chosen clause runs from this function, so that a call of a set
+// takes no more native frames per level than any other call, see
+// run_enter. Without a chosen clause the call is unsupported, and the
+// caller drops the arguments it gave.
 let call_chosen :=
   | (b v : bytes) (callee clause argument at : u32) : u32 -> (
-    let inputs := first_child b (first_child b clause);
+    let inputs := first_input b clause;
     let base := run_binding_count v;
     let rest := bind_supplied b v inputs (callee_supplied v callee) at;
     let (missing, left) := pass_arguments b v rest argument;
+    let saturated := match run_halted v with
+      | true  -> false
+      | false -> missing == 0;
+    let chosen := match saturated with
+      | true  -> chosen_clause b v clause base
+      | false -> clause;
     match true with
       | _ when run_halted v -> release v base at
       | _ when 0 < missing -> apply_partially b v callee base at
-      | _ when opposite (exclusive_alone b v inputs base base at) -> release v base at
+      | _ when chosen == 0 -> (
+        let _ := lacking v lacking_call at;
+        release v base at
+      )
+      | _ when opposite (exclusive_alone b v (first_input b chosen) base base at) ->
+        release v base at
       | _ -> (
         let index := callee_index v callee;
         let captures := callee_captures v callee;
-        let _ := name_inputs b v inputs base;
-        let result := enter_frame b v index base captures (clause_body b clause);
+        let _ := name_inputs b v (first_input b chosen) base;
+        let result := enter_frame b v index base captures (clause_body b chosen);
         match left with
           | 0 -> result
           | _ -> apply_rest b v result left at
