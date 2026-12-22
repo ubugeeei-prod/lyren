@@ -41,7 +41,7 @@ files.
 Append [main.lr](main.lr) for the filter. Drop indentation and
 whole-line comments with [bind_input.lr](../build/native/bind_input.lr)
 before compiling, as the workspace builder does. Trimmed, the filter
-takes 81,766 of C0's 81,919 input bytes and the parse filter 45,701.
+takes 81,884 of C0's 81,919 input bytes and the parse filter 45,701.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -239,10 +239,13 @@ parenthesized expression, a sequence `(a; b)`, a clause value such as
 - **Ownership.** A nominal value, an option of one, an exclusive loan
   and an unsolved type never copy. A consuming use moves the place, and
   any later use of it is rejected. A `ref` input lends its argument, a
-  `mut` input lends it exclusively and a call lends the function. A
-  match owns its subject. Arms are alternatives: each starts from the
-  moved states before the match, and afterwards a place counts as moved
-  if any arm moved it. A declared value can be lent but never moved out.
+  `mut` input lends it exclusively and a call lends the function. An
+  exclusive loan given to a `ref` input is reborrowed for reading, unless
+  the input takes that loan whole, as `ref (mut t)` does, and a shared
+  loan given to a `mut` input is a type error. A match owns its
+  subject. Arms are alternatives: each starts from the moved states
+  before the match, and afterwards a place counts as moved if any arm
+  moved it. A declared value can be lent but never moved out.
 - **Loans.** A local lent to a call, perhaps in parentheses, stays lent
   until the call returns, after its later arguments. While it is lent it
   may be lent shared again or copied: moving it and lending it
