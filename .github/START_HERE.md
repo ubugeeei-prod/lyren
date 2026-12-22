@@ -5,6 +5,11 @@ describes the target. The bootstrap, dependent checker and next-dialect
 checker support different fragments. A rule can have a passing reference
 test and still be missing from the compiler.
 
+Check [roles and review](CONTRIBUTING.md#roles-and-review) before choosing
+scope and [how to land changes](CONTRIBUTING.md#commit-and-merge-policy)
+before publishing. Leave [reproducible decisions](CONTRIBUTING.md#keep-decisions-reproducible)
+in the checkout so the next person can continue without chat history.
+
 ## Choose a workflow
 
 The [project guide](../AGENTS.md#select-the-work) links the same workflows

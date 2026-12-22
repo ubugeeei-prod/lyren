@@ -23,6 +23,64 @@ Use the [project workflows](../AGENTS.md) for component-specific checks.
 When a fix required a previously undocumented step, leave the reproducer
 and the step in the owning guide or test with the change.
 
+## Roles and review
+
+| Project role | People | Responsibility |
+| --- | --- | --- |
+| Owner | ubugeeei | Reviews consequential Write contributions personally or delegates that review to an AI. |
+| Maintainers | mizchi, t3tra | Maintain components, guide contributors and review changes. |
+| Write contributors | wogikaze, tanahiro | Support development with focused implementation, tests, fixes and documentation. |
+
+Classify a change by its effect, including work done through an agent.
+For Write contributors, the following distinction applies before landing on
+`main`, even if someone else presses merge or pushes the commit.
+
+| Routine work under the usual checks | Requires prior review by ubugeeei or an AI designated by ubugeeei |
+| --- | --- |
+| Correct a typo or document an existing rule | Decide a language rule or change project policy |
+| Add a regression for specified behavior | Change the acceptance contract or weaken a test gate |
+| Fix a local implementation to match its contract | Change a public API, ABI, shared format or cross-component architecture |
+| Improve a local test runner without changing coverage | Change trust boundaries, CI permissions or the release process |
+
+These examples are illustrative. A one-line change can affect every user.
+For mixed or uncertain scope, flag the impact and leave the change pending
+review. Routine work needs no extra owner sign-off under this rule.
+
+Record the reviewer's identity, reviewed commit, scope and explicit approval
+in the PR or linked handoff before landing. A passing build, silence or the
+author's own AI review cannot substitute for that decision. A maintainer
+review alone does not replace the owner's review for these contributions.
+Recheck the diff after rebasing and renew approval if the substance changed.
+The [independent human review requirement](ENGINEERING.md) for stronger
+assurance claims still applies even when an AI approved landing.
+
+## Commit and merge policy
+
+Write every commit in English using [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
+For example, use `fix(syntax): reject byte escapes in strings`.
+Check every commit on the branch. A compliant PR title alone is insufficient.
+
+1. Fetch the latest `main`. Inspect the incoming commits and combined diff
+   with `git log --oneline origin/main..HEAD` and `git diff origin/main...HEAD`.
+   `git rev-list --merges origin/main..HEAD` must print nothing.
+2. Rebase your work onto the latest base when needed. Resolve conflicts,
+   inspect the result and rerun affected checks. Preserve others' work.
+3. Confirm any required review above. Use **Rebase and merge** for PRs.
+   Do not squash-merge or create merge commits. If rebase is unavailable,
+   resolve the blocker before landing. Authorized direct updates must
+   fast-forward with a linear series of commits. Never force-push to main.
+
+## Keep decisions reproducible
+
+Before landing, ask whether a contributor with a fresh checkout could
+repeat the work and explain the result without access to the original chat.
+Record the decision, reason, scope and a concrete example in the owning
+guide or spec. Add a regression for behavior changes. Document any missing
+prerequisite, command, expected result and recovery step where the next
+contributor will look. Link the source from the handoff instead of copying
+a second rule. Identify unresolved questions and who can decide them.
+Keep sensitive evidence in the [private reporting process](SECURITY.md).
+
 ## Breaking changes during pre-alpha
 
 Choose the clearest sound design even when it breaks earlier drafts.

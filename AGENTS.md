@@ -6,6 +6,13 @@ component README. Follow [contributing](.github/CONTRIBUTING.md),
 These rules apply to direct commits as well as pull requests. Keep repository
 instructions, specifications, tests and commit messages in English.
 
+Check [roles and review](.github/CONTRIBUTING.md#roles-and-review) for the
+person you represent. Hold consequential Write contributions for explicit
+review by ubugeeei or their designated AI. Follow the
+[commit and merge policy](.github/CONTRIBUTING.md#commit-and-merge-policy).
+Use Conventional Commits throughout and Rebase and merge for PRs.
+Never create a merge commit.
+
 ## Select the work
 
 Open the relevant workflow below. The links work for humans and agents.
