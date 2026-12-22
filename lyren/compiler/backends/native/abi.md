@@ -137,9 +137,11 @@ function's flattened argument or result, in declaration order.
 1. Save rbx and rbp, which SysV preserves and the B0 machine uses. Set
    the operand and return stacks to their bases and r10 to the exit
    status 1 stub, the values of `elf_registers`.
-2. Copy each argument member from its register bits into a word on the
-   operand stack, zero above its width. A Boolean must be 0 or 1. Only
-   then set the fuel in r8, which can hold an argument.
+2. Copy each argument member into a word on the operand stack, zero above
+   its width: from its register bits, or from its bytes in the caller's
+   stack area, 24 bytes above rsp once the return address, rbx and rbp
+   lie below it. A Boolean must be 0 or 1. Only then set the fuel in r8,
+   which can hold an argument.
 3. Push the return address after the jump, as a B0 call does, and jump
    to `entry`.
 4. Require exactly the result's words on the operand stack. Merge each
@@ -149,25 +151,29 @@ function's flattened argument or result, in declaration order.
 A failed check or a trap in the function exits with status 1, as any trap
 of the image does. The result is the code's length, `x64_unlowered` for
 a signature `c_lower` refuses, or `x64_unsupported` for no result, a
-result in memory, a piece outside the core registers, a member wider
-than a word or more than 32 result words.
+result in memory, a piece in a floating register, a member wider than a
+word or more than 32 result words.
 
 `x64_import (result, params, callee, out)` emits the other direction: a
 B0 call of the function that stands for a foreign one, with its first
 block redirected to the adapter, calls the C function at `callee`.
 
 1. Require the argument words on the operand stack, then save r8 and r10,
-   which the callee may change. Two pushes keep rsp 16-byte aligned.
-2. Clear rdi, rsi, rdx, rcx, r8 and r9, then merge each argument word
-   into its register bits after checking that it fits its member. r11
-   holds each word, since no SysV argument uses it.
-3. Pop the argument words, call `callee`, then restore r10 and r8. rbx
-   and rbp survive, since SysV preserves them.
+   which the callee may change.
+2. Clear rdi, rsi, rdx, rcx, r8 and r9. Reserve the outgoing stack area,
+   rounded up to 16 bytes, so that rsp stays 16-byte aligned after the
+   two pushes. Then check each argument word against its member and
+   place it: merged into its register bits, or stored at its bytes of the
+   area. r11 holds each word, since no SysV argument uses it.
+3. Pop the argument words, call `callee`, release the area, then restore
+   r10 and r8. rbx and rbp survive, since SysV preserves them.
 4. Push each result member from its bits of rax or rdx, zero above its
    width. A Boolean must be 0 or 1. Return as a B0 return does.
 
 Unsupported signatures are the same as for exports, with more than 32
-argument words in place of result words.
+argument words in place of result words. A record over 16 bytes takes
+the stack path member by member in both directions, but no peer in suite
+44 passes one yet.
 
 ## Objects
 

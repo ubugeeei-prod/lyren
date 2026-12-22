@@ -112,18 +112,19 @@ adapter reads memory through a lifted span yet, and `abi_status` checks
 the slot rules with a status the probe supplies, not one a foreign
 callee returned.
 
-## ly_change and ly_add across the SysV boundary on x86-64
+## Calls across the SysV boundary on x86-64
 
 After the listings, the replay runs ly_change and ly_add of the
 [peer fixtures](../../../lyren/.x/tests/interop/README.md) on the
-processor in both directions, as the fixtures ask. A test binder, the C0
-core sources followed by [export_entry.lr](export_entry.lr), compiles a
-program and writes the relocated B0 index of its subject, `change` or
-else `add`, and the widths of its input and result before the image. The
-backend under test, `lower3`, turns the image into an ordinary static
-ELF. Then [adapter.lr](adapter.lr), linked with the modules, checks the
-widths against the subject's C signature and links the ELF with a peer
-written from the psABI, not from `c_lower`.
+processor in both directions, as the fixtures ask, and `seven`, whose
+seventh argument travels on the stack. A test binder, the C0 core sources
+followed by [export_entry.lr](export_entry.lr), compiles a program and
+writes the relocated B0 index of its subject, the first of `change`,
+`add` and `seven` that it defines, and the widths of its input and result
+before the image. The backend under test, `lower3`, turns the image into
+an ordinary static ELF. Then [adapter.lr](adapter.lr), linked with the
+modules, checks the widths against the subject's C signature and links
+the ELF with a peer written from the psABI, not from `c_lower`.
 
 | Direction | Program | Peer | Runs |
 | --- | --- | --- | --- |
@@ -131,6 +132,8 @@ written from the psABI, not from `c_lower`.
 | Import | [call.lr](call.lr) | A 25-byte provider of ly_change that adds an increment to the count. `change`'s first block jumps to the adapter that `x64_import` emits, which calls the provider. main writes the tag and the count's low byte. | Increment 2 writes 00 2a, increment 3 writes 00 2b |
 | Export | [add.lr](add.lr) | A 91-byte caller with 2^32 - 1 in edi, 2 in esi and the same sentinels. It exits 0 when they survive and eax holds the expected sum, and 3 otherwise. | Expecting 1 exits 0, expecting 2 exits 3 |
 | Import | [add_call.lr](add_call.lr) | A 5-byte provider, `lea eax, [rdi + rsi + increment]`. main writes the low byte of the sum of 2^32 - 1 and 2. | Increment 0 writes 01, increment 1 writes 02 |
+| Export | [seven.lr](seven.lr) | A 125-byte caller passing 1 to 6 in registers and 7 on the stack, after `sub rsp, 8` so that rsp is aligned at the call. `seven` weighs them a + 2b + ... + 7g, which any two swapped arguments change. | Expecting 140 exits 0, expecting 141 exits 3 |
+| Import | [seven_call.lr](seven_call.lr) | A 39-byte provider computing the same weights, the seventh from the stack above its return address, plus an increment. | Increment 0 writes 8c, increment 1 writes 8d |
 
 The second run of each pair shows that the comparison or the provider
 actually runs: a test that never compares, or a stub body returning 01 28
