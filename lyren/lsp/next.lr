@@ -1,0 +1,41 @@
+// Requests of a next-dialect session. The router joins this file before
+// server.lr, so its snapshots and requests can ask which dialect a source
+// takes and which outline a client wants.
+
+// Main copies the session flags to the first byte: 1 for Markdown hover,
+// 2 for inlay hints and 4 for next-dialect sources. The flags stay zero
+// in a plain session.
+let next_session :=
+  | (b : bytes) : bool -> 3 < (get (b, 0))
+
+// The client records the dialect for the session. A manifest keeps its
+// own reader, and every other source in a next-dialect session parses in
+// that dialect without consulting its contents.
+let next_source :=
+  | (b : bytes, uri : u32) : bool -> match next_session b with
+    | false -> false
+    | true  -> match config_uri (b, uri) with
+      | true  -> false
+      | false -> true
+
+// A next-dialect session reads document symbols (request S) and folding
+// ranges (request R) from the tree image. Other sessions have neither.
+let outline_request :=
+  | (b : bytes, method : u32) : u32 -> match next_session b with
+    | false -> 0
+    | true  -> match true with
+      | _ when document_method (b, method, "documentSymbol") -> 83
+      | _ when document_method (b, method, "foldingRange")   -> 82
+      | _                                                    -> 0
+
+// Operation 16 asks the host for an outline reply, which lsp_syntax writes
+// whole from the request byte and the encoded ID. A manifest has no tree.
+let outline :=
+  | (b : bytes, uri : u32, id : u32, asked : u32) : u32 ->
+    match next_source (b, uri) with
+      | false -> success (b, 1, id, bytes "null")
+      | true  -> (
+        let _ := write 16;
+        let _ := write asked;
+        identifier (b, id)
+      )
