@@ -1,0 +1,171 @@
+// lint: width=88
+// Documentation is a source view. No code in the input is evaluated.
+let emit :=
+  | (s : bytes, i : u32) : u32 -> match i == (size s) with
+    | true -> 0
+    | false -> (
+      let _ := write (get (s, i));
+      emit (s, i + 1)
+    )
+
+let text :=
+  | (s : bytes) -> emit (s, 0)
+
+let escaped :=
+  | (b : bytes, i : u32, end : u32) : u32 -> match i == end with
+    | true -> 0
+    | false -> (
+      let _ := match get (b, i) with
+        | 38 -> text "&amp;"
+        | 60 -> text "&lt;"
+        | 62 -> text "&gt;"
+        | _  -> write (get (b, i));
+      escaped (b, i + 1, end)
+    )
+
+let line_end :=
+  | (b : bytes, i : u32) : u32 -> match get (b, i) with
+    | 0  -> i
+    | 10 -> i
+    | 13 -> i
+    | _  -> line_end (b, i + 1)
+
+let next_line :=
+  | (b : bytes, end : u32) -> match get (b, end) with
+    | 0 -> end
+    | 13 when (get (b, end + 1)) == 10 -> end + 2
+    | _ -> end + 1
+
+let space :=
+  | (x : u32) -> match x with
+    | 9 -> true
+    | _ -> x == 32
+
+let skip :=
+  | (b : bytes, i : u32) : u32 -> match space (get (b, i)) with
+    | true  -> skip (b, i + 1)
+    | false -> i
+
+// The input has four zero bytes of lookahead.
+let marker :=
+  | (b : bytes, i : u32) -> match get (b, i) with
+    | 47 when (get (b, i + 1)) == 47 -> match get (b, i + 2) with
+      | 47 -> match get (b, i + 3) with
+        | 47 -> false
+        | _  -> true
+      | _ -> false
+    | _ -> false
+
+let declaration :=
+  | (b : bytes, i : u32) -> match get (b, i) with
+    | 108 when (get (b, i + 1)) == 101 -> match get (b, i + 2) with
+      | 116 -> space (get (b, i + 3))
+      | _ -> false
+    | _ -> false
+
+let letter :=
+  | (x : u32) -> match true with
+    | _ when (x - 97) < 26 -> true
+    | _ when (x - 65) < 26 -> true
+    | _ -> x == 95
+
+let name_end :=
+  | (b : bytes, i : u32) : u32 -> match get (b, i) with
+    | _ when letter (get (b, i)) -> name_end (b, i + 1)
+    | _ when ((get (b, i)) - 48) < 10 -> name_end (b, i + 1)
+    | _ -> i
+
+// Stop before the definition. Keep a same-line type annotation.
+let signature_end :=
+  | (b : bytes, i : u32, last : u32) : u32 -> match get (b, i) with
+    | 0  -> last
+    | 10 -> last
+    | 13 -> last
+    | 61 -> last
+    | 58 when (get (b, i + 1)) == 61 -> last
+    | 47 when (get (b, i + 1)) == 47 -> last
+    | _ when space (get (b, i)) -> signature_end (b, i + 1, last)
+    | _ -> signature_end (b, i + 1, i + 1)
+
+let comments :=
+  | (b : bytes, i : u32, stop : u32) : u32 -> (
+    let start := match get (b, i + 3) with
+      | 32 -> i + 4
+      | _  -> i + 3;
+    let end := line_end (b, start);
+    let _ := escaped (b, start, end);
+    let next := next_line (b, end);
+    match next == stop with
+      | true -> 0
+      | false -> (
+        let _ := write 10;
+        comments (b, next, stop)
+      )
+  )
+
+let section :=
+  | (b : bytes, first : u32, at : u32) -> (
+    let start := skip (b, at + 3);
+    match letter (get (b, start)) with
+      | false -> 0
+      | true -> (
+        let end := name_end (b, start);
+        let _ := text "<section><h2><code>";
+        let _ := escaped (b, start, end);
+        let _ := text "</code></h2><pre><code>";
+        let _ := escaped (b, at, signature_end (b, end, end));
+        let _ := text "</code></pre><pre>";
+        let _ := comments (b, first, at);
+        text "</pre></section>\n"
+      )
+  )
+
+// Only consecutive, left-aligned doc lines attach to a top-level let.
+// Retain their starting offset rather than copying or rescanning prefixes.
+let scan :=
+  | (b : bytes, i : u32, first : u32) : u32 -> match get (b, i) with
+    | 0 -> text "</main>\n"
+    | _ -> (
+      let next := next_line (b, line_end (b, i));
+      match marker (b, i) with
+        | true -> scan (b, next, first)
+        | false -> (
+          let _ := match true with
+            | _ when first == i -> 0
+            | _ when declaration (b, i) -> section (b, first, i)
+            | _ -> 0;
+          scan (b, next, next)
+        )
+    )
+
+let reject :=
+  | (reason : bytes) -> (
+    let _ := text reason;
+    write 256
+  )
+
+let collect :=
+  | (b : bytes, i : u32) : u32 -> (
+    let x := read 0;
+    match x with
+      | 4294967295 -> i
+      | 0 -> reject "NUL in documentation input.\n"
+      | _ when i == 81919 -> reject "Documentation input exceeds 81919 bytes.\n"
+      | _ -> (
+        let _ := put (b, i, x);
+        collect (b, i + 1)
+      )
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let b := alloc 81923;
+    let end := collect (b, 0);
+    let _ := put (b, end, 0);
+    let _ := put (b, end + 1, 0);
+    let _ := put (b, end + 2, 0);
+    let _ := put (b, end + 3, 0);
+    let _ := text "<!doctype html>\n<meta charset=utf-8>\n";
+    let _ := text "<title>Lyren API</title>\n<main><h1>Lyren API</h1>\n";
+    scan (b, 0, 0)
+  )
