@@ -59,8 +59,12 @@ exclusive. The next three show the order of destruction that
 destruction_order starts from, with no custom destructor: an owner's
 own resource first, then its fields from the last one declared, and a
 call's owners from the last one acquired. parenthesized_readers runs two
-shared loans of one stream, one of them in parentheses. The next three
-fail before and after the stream is published, next to
+shared loans of one stream, one of them in parentheses. The next four
+consume a buffer on one path only. A frame drops the buffer only where
+an arm kept it, as destruction_conditional asks of a field. After two
+matches whose inner arm consumed it, the buffer is not definitely live,
+as destruction_join asks. The next three fail before and after the
+stream is published, next to
 destruction_partial. The last five check the owners of the other uses:
 a match owns its subject, a declared value is shared by every use, and a
 future or a clause value owns what its body takes from the moment it is
@@ -88,6 +92,10 @@ read `unsupported 1` and `unsupported 5`.
 | [nested_fields](cases/nested_fields.lr) | order | A field that owns fields drops them the same way: `outer,third,inner,second,first`. |
 | [inputs_order](cases/inputs_order.lr) | order | `keep (first 1) (second 2)` destroys `second`, then `first`. |
 | [parenthesized_readers](cases/parenthesized_readers.lr) | overlap | `compare (stream) stream` runs and destroys the stream once. |
+| [retained_buffer](cases/retained_buffer.lr) | conditional | The arm that keeps the buffer leaves it to the frame, which destroys the later file first: `file_handle,byte_buffer`. |
+| [consumed_buffer](cases/consumed_buffer.lr) | conditional | The arm that consumes the buffer destroys it in `consume`, and the frame destroys only the file: `byte_buffer,file_handle`. |
+| [nested_join](cases/nested_join.lr) | join | An inner arm consumed the buffer, so consuming it after both matches is rejected. Run anyway down that arm: invalid 1. |
+| [nested_paths](cases/nested_paths.lr) | join | Every path through both matches consumes the buffer once. |
 | [failing_initializer](cases/failing_initializer.lr) | partial | The buffer's initializer fails: the record's frame destroys only the file. |
 | [published_failure](cases/published_failure.lr) | partial | A failure after construction destroys the whole stream, then its buffer and its file. |
 | [failing_third](cases/failing_third.lr) | partial | Two fields are made before the third fails: they are released from the last one made, `second,first`, and no `triple` is destroyed. |
@@ -191,7 +199,7 @@ printf D | cat - image | ./evaluator
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite, five
-compilations, 29 programs and the 282 of the loan matrix included, in
-3.8 s of user time and 13.6 s of wall time while other builds shared
+compilations, 33 programs and the 282 of the loan matrix included, in
+3.8 s of user time and 15.0 s of wall time while other builds shared
 the machine. On Linux CI the 516 programs of #831 took the suite from
 3.7 to 8.9 seconds.
