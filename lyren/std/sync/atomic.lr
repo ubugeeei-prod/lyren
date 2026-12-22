@@ -1,0 +1,85 @@
+// Atomic memory orders for the dependent checker. Memory model 1 makes the
+// order a comptime argument whose legality depends on the operation, so
+// each operation type asks for evidence that the table permits its orders.
+//
+// The fragment has no data declarations. An order therefore selects one of
+// five alternatives, always in the order relaxed, acquire, release,
+// acq_rel, seq_cst, and a table is one alternative per order.
+let order := forall (r : type 2) -> r -> r -> r -> r -> r -> r
+
+let relaxed : order :=
+  | (r : type 2) (a b c d e : r) : r -> a
+
+let acquire : order :=
+  | (r : type 2) (a b c d e : r) : r -> b
+
+let release : order :=
+  | (r : type 2) (a b c d e : r) : r -> c
+
+let acq_rel : order :=
+  | (r : type 2) (a b c d e : r) : r -> d
+
+let seq_cst : order :=
+  | (r : type 2) (a b c d e : r) : r -> e
+
+// A permitted order reduces its table to unit, which trivial inhabits.
+// A forbidden one reduces to empty, which no closed term inhabits. An
+// order that is not yet known leaves the table unreduced, so it is
+// rejected as well unless the caller forwards its own evidence.
+let unit := forall (p : type 0) -> p -> p
+
+let empty := forall (p : type 0) -> p
+
+let trivial : unit :=
+  | (p : type 0) (x : p) : p -> x
+
+let load_order :=
+  | (o : order) : type 1 -> o (type 1) unit unit empty empty unit
+
+let store_order :=
+  | (o : order) : type 1 -> o (type 1) unit empty unit empty unit
+
+let fence_order :=
+  | (o : order) : type 1 -> o (type 1) empty unit unit unit unit
+
+// A failed comparison only reads. Its order is a load order no stronger
+// than the read half of the success order.
+let relaxed_failure :=
+  | (o : order) : type 1 -> o (type 1) unit empty empty empty empty
+
+let acquire_failure :=
+  | (o : order) : type 1 -> o (type 1) unit unit empty empty empty
+
+let exchange_orders :=
+  | (success failure : order) : type 1 ->
+    success (type 1)
+      (relaxed_failure failure)
+      (acquire_failure failure)
+      (relaxed_failure failure)
+      (acquire_failure failure)
+      (load_order failure)
+
+// Operation types over an abstract cell holding a u32. The caller supplies
+// the operations, as the fragment has no primitives or effects. Swap and
+// the fetch operations accept every order and return the previous value.
+// Compare and exchange covers the strong and the weak form. It returns
+// the previous value tagged success or failure.
+let outcome := forall (r : type 0) -> (u32 -> r) -> (u32 -> r) -> r
+
+let atomic_load :=
+  | (cell : type 0) ->
+    forall (a : cell) (o : order) (legal : load_order o) -> u32
+
+let atomic_store :=
+  | (cell : type 0) ->
+    forall (a : cell) (value : u32) (o : order) (legal : store_order o) -> unit
+
+let atomic_rmw :=
+  | (cell : type 0) -> forall (a : cell) (operand : u32) (o : order) -> u32
+
+let atomic_fence := forall (o : order) (legal : fence_order o) -> unit
+
+let atomic_exchange :=
+  | (cell : type 0) ->
+    forall (a : cell) (expected desired : u32) (success failure : order)
+      (legal : exchange_orders success failure) -> outcome
