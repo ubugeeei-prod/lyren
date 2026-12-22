@@ -49,18 +49,23 @@ let generate :=
   )
 
 // A trivial program gives a small wasm1 module. In every slot it keeps
-// the whole page small enough to read and decode here.
-let check_small :=
-  | (dir : bytes) (tools : page_tools) -> (
-    let page_tools (generator, chunk, texts) := tools;
+// the whole page small enough to read and decode here. The refusals need
+// only the envelope, so they use it too and write small frames.
+let small_modules :=
+  | (dir : bytes) (spare : spare_pair) -> (
     let source := scratch_file dir "playground-small.lr";
     let _ := save (source, "let main :=\n  | (_ : u32) -> 0\n");
     let image := c0_image dir source "playground-small";
-    let module := wasm_module dir image "playground-small";
-    let modules :=
-      page_modules (module, module, module, module, module, module, module);
+    let module := wasm_module dir image "playground-small" spare;
+    page_modules (module, module, module, module, module, module, module)
+  )
+
+let check_small :=
+  | (dir : bytes) (tools : page_tools) (small : page_modules) -> (
+    let page_tools (generator, chunk, texts) := tools;
+    let page_modules (module, _, _, _, _, _, _) := small;
     let frames := scratch_file dir "playground-small-frames";
-    let _ := page_frames frames chunk modules texts;
+    let _ := page_frames frames chunk small texts;
     let page := generate dir generator frames "playground-small.html";
     check_small_page (whole_file page) (whole_file module)
   )
@@ -152,12 +157,34 @@ let refuse_modules :=
     refuse_last dir tools modules command
   )
 
+// Two generations from the same frames must agree.
+let check_page :=
+  | (dir : bytes) (tools : page_tools) (modules : page_modules) -> (
+    let page_tools (generator, chunk, texts) := tools;
+    let frames := scratch_file dir "playground-frames";
+    let _ := page_frames frames chunk modules texts;
+    let page := generate dir generator frames "playground.html";
+    let again := generate dir generator frames "playground-again.html";
+    let _ := identical (page, again);
+    check_markup (page_prefix page)
+  )
+
+let check_refusals :=
+  | (dir : bytes) (tools : page_tools) (spare : spare_pair) -> (
+    let small := small_modules dir spare;
+    let _ := check_small dir tools small;
+    let _ := refuse_frames dir tools small;
+    let _ := refuse_texts dir tools small;
+    refuse_modules dir tools small
+  )
+
 let main :=
   | (_ : u32) -> (
     let _ := select_output 2;
     let dir := append_bytes (path_arg 2, "/");
     let buf := alloc 65535;
-    let modules := playground_modules dir buf;
+    let spare := spare_pair (alloc 8192, alloc 8192);
+    let modules := playground_modules dir buf spare;
     let chunk := alloc 8192;
     let _ := check_locator dir buf;
     let _ := check_share dir (native_tool dir "playground-share") chunk;
@@ -166,14 +193,6 @@ let main :=
     let codes := code_table dir buf;
     let texts := page_texts (codes, worker_frame dir buf, page_script_frame dir buf);
     let tools := page_tools (generator, chunk, texts);
-    let frames := scratch_file dir "playground-frames";
-    let _ := page_frames frames chunk modules texts;
-    let page := generate dir generator frames "playground.html";
-    let again := generate dir generator frames "playground-again.html";
-    let _ := identical (page, again);
-    let _ := check_markup (page_prefix page);
-    let _ := check_small dir tools;
-    let _ := refuse_frames dir tools modules;
-    let _ := refuse_texts dir tools modules;
-    refuse_modules dir tools modules
+    let _ := check_page dir tools modules;
+    check_refusals dir tools spare
   )
