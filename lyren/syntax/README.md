@@ -513,7 +513,9 @@ the ranges above, not the full Unicode identifier properties, and are
 not normalized to NFC. The layout knows no grapheme rule beyond the
 combining marks, counts one column for a wide character and does not
 wrap long lines.
-[lr fmt --next](../fmt/README.md#next-dialect) prints the layout, and
+[lr fmt --next](../fmt/README.md#next-dialect) prints the layout after
+[breaking the lines](../fmt/README.md#line-width) that pass 88 columns
+between `syntax_lay_out` and `syntax_write`, and
 [the editor](../lsp/README.md#next-dialect-sources) reports syntax errors
 from these trees. The
 [next-dialect checker](../elaborate/) checks complete trees of
