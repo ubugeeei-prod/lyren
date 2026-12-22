@@ -42,7 +42,7 @@ files.
 Append [main.lr](main.lr) for the filter. Drop indentation and
 whole-line comments with [bind_input.lr](../build/native/bind_input.lr)
 before compiling, as the workspace builder does. Trimmed, the filter
-takes 81,731 of C0's 81,919 input bytes and the parse filter 52,293.
+takes 81,881 of C0's 81,919 input bytes and the parse filter 52,293.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -180,10 +180,13 @@ whole subject. Any arm may have a guard.
 - **Generalization.** Full Lyren generalizes a pure binding whose type
   keeps an unknown, as `let v := none`, and each use instantiates it.
   This checker has no generalization, so a use of such a declaration
-  whose value, option or nominal representation is still unknown is
-  unsupported `generic`, never checked at the first use's type. The
-  declaration alone still checks. An unknown inside a function type is
-  not looked for yet.
+  whose value, option, nominal representation or function result is
+  still unknown is unsupported `generic`, never checked at the first
+  use's type: `let f := | (x : u32) -> none` used at `option u32` and
+  `option bool` is no type error. The declaration alone still checks,
+  and a result annotation leaves nothing unknown. The search follows a
+  function's result through any number of inputs as a loop, so a
+  function of 50 inputs ends with `generic`, not `limit depth`.
 - **Futures.** `future e` retains `e` without running it, so making a
   future has no effect and the effects of `e` stay latent in its type.
   Its moves happen when it is made, since a future owns its captures. A

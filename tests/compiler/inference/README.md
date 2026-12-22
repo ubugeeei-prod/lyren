@@ -124,6 +124,10 @@ a rejection.
 | [generic_value](cases/generic_value.lr) | inference_result | `let v := none` used at option u32 and option bool: full Lyren generalizes v, which this checker cannot, so the first use is unsupported `generic`, never a rejection at the first use's type. |
 | [typed_value](cases/typed_value.lr) | inference_result | With `: option u32` written, v holds no unknown and both uses copy it. |
 | [unused_generic](cases/unused_generic.lr) | inference_result | The same binding alone checks: only a use needs an instantiation. |
+| [generic_result](cases/generic_result.lr) | inference_result | `let f := \| (x : u32) -> none` used at option u32 and option bool: f's result keeps an unknown, so the first use is unsupported `generic`, never a type error at the second. |
+| [typed_result](cases/typed_result.lr) | inference_result | With `: option u32` written, f holds no unknown and both uses check. |
+| [cell_result](cases/cell_result.lr) | inference_result | A function whose result is a cell holds no cell itself, so a top-level value of its type needs no `sync`. |
+| [wide_result](cases/wide_result.lr) | inference_result | The unknown result behind fifty inputs, more than the depth limit, is found by a loop: unsupported `generic`, never `limit depth`. |
 | [most_candidates](cases/most_candidates.lr) | inference_head | A set holds 32 candidates, and the last one is selected. |
 | [many_candidates](cases/many_candidates.lr) | inference_head | A 33rd candidate ends the check with `limit candidates`. |
 | [full_application](cases/full_application.lr) | inference_partial | Dependent: with the second input supplied, `combine 1 true` selects the bool group. |
@@ -176,6 +180,11 @@ Each of these changes made the replay fail.
 - The checker before it left a use of a generalizable binding
   unsupported: case generic_value is rejected for `ownership`, `verdict:
   differs from the status`.
+- Not looking into a function's result for an unknown: case
+  generic_result is rejected for `type`, `verdict: differs from the
+  status`.
+- Looking into a function's result for a cell too: case cell_result is
+  unsupported `sync`, `verdict: differs from the status`.
 - Letting a guarded clause cover its input: row inference_guard is
   accepted, `verdict: differs from the status`.
 - Rejecting a repeated head as unreachable while a guard is open: case
@@ -198,5 +207,5 @@ printf C | cat - image | ./checker
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite in 11 to 16 s
-of wall time, including eight compilations, 59 programs and two runs.
+of wall time, including eight compilations, 63 programs and two runs.
 Building the dependent checker's unit takes the largest share.
