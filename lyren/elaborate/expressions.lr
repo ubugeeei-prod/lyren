@@ -49,8 +49,9 @@ let synth_sequence :=
       | _ -> synth_sequence b e (next_sibling b element) trailing
   )
 
-// The prelude's values: true, false, none, the constructor some and
-// log : string -> () / log.
+// The prelude's values: true, false, none, the constructor some,
+// log : string -> () / log and the scalar constructors u32 and u8, which
+// take a numeral, as in u8 3.
 let prelude_value :=
   | (b e : bytes) (node : u32) : u32 -> match word_code b node with
     | 3  -> prim type_bool
@@ -62,11 +63,35 @@ let prelude_value :=
       new_type e type_arrow payload wrapped 0 (node_start b node)
     )
     | 12 -> new_type e type_arrow (prim type_string) (prim type_unit) effect_log 0
+    | 6  -> new_type e type_arrow (prim type_u32) (prim type_u32) 0 0
+    | 18 -> new_type e type_arrow (prim type_u8) (prim type_u8) 0 0
     | _  -> reject_rule e rule_scope (node_start b node)
+
+// The decimal digits of [i, end) spell at most 255.
+let fits_byte :=
+  | (b : bytes) (i end value : u32) : bool -> match true with
+    | _ when 255 < value -> false
+    | _ when i == end -> true
+    | _ when ((source_byte b i) - 48) < 10 ->
+      fits_byte b (i + 1) end ((value * 10) + ((source_byte b i) - 48))
+    | _ -> false
+
+// A numeral checked against u8 must fit a byte, so u8 256 is a type error
+// at the numeral. Any other expression unifies with the expected type,
+// and a numeral then gives u32.
+let check_against :=
+  | (b e : bytes) (node expected how : u32) : bool -> (
+    let byte := match (node_kind b node) == tree_number with
+      | true  -> (type_kind e (resolve e expected)) == type_u8
+      | false -> false;
+    match byte with
+      | true  -> fits_byte b (node_start b node) (node_end b node) 0
+      | false -> unify e expected (synth b e node how)
+  )
 
 let synth_declared :=
   | (b e : bytes) (index how at : u32) : u32 -> (
-    let ty := declaration_value_type b e index;
+    let ty := declaration_value_type b e index at;
     let _ := use_declared e ty how at;
     ty
   )
@@ -116,7 +141,7 @@ let pass_argument :=
         let lent := synth b e argument use_exclusive;
         unify e (type_first e d) (lent_type e lent type_mut)
       )
-      | _ -> unify e d (synth b e argument use_consume)
+      | _ -> check_against b e argument d use_consume
   )
 
 // Apply a function type to one argument. Each arrow carries the effects
@@ -144,11 +169,86 @@ let apply_arguments :=
       apply_arguments b e result (next_sibling b argument)
     )
 
+// The only constructor whose input is a number, or zero when none or
+// several take one.
+let numeric_constructor :=
+  | (e : bytes) (constructor chosen : u32) : u32 -> match constructor with
+    | 0 -> chosen
+    | _ -> (
+      let kind := type_kind e (resolve e (type_first e (type_first e constructor)));
+      let numeric := match kind == type_u8 with
+        | true  -> true
+        | false -> kind == type_u32;
+      let next := type_second e constructor;
+      match true with
+        | _ when opposite numeric -> numeric_constructor e next chosen
+        | _ when chosen == 0      -> numeric_constructor e next constructor
+        | _                       -> 0
+    )
+
+// Check the argument against the chosen constructor's input and add the
+// effects of running it.
+let run_constructor :=
+  | (b e : bytes) (chosen argument found : u32) : bool -> (
+    let arrow := type_first e chosen;
+    let fits := match found with
+      | 0 -> check_against b e argument (type_first e arrow) use_consume
+      | _ -> unify e (type_first e arrow) found;
+    let _ := match fits with
+      | true  -> add_effects e (type_effects e arrow)
+      | false -> 0;
+    fits
+  )
+
+// A numeral selects the one constructor whose input is a number and
+// checks there, so retry_count 256 fails at u8 and never reaches the unit
+// constructor. Any other argument selects the constructor whose input has
+// its head. Either way the value has the nominal type.
+let construct :=
+  | (b e : bytes) (nominal argument : u32) : u32 -> (
+    let list := constructors_of e nominal;
+    let found := match (node_kind b argument) == tree_number with
+      | true  -> 0
+      | false -> synth b e argument use_consume;
+    let chosen := match found with
+      | 0 -> numeric_constructor e list 0
+      | _ -> constructor_for e list found;
+    let fits := match chosen with
+      | 0 -> false
+      | _ -> run_constructor b e chosen argument found;
+    match fits with
+      | true  -> nominal
+      | false -> reject_rule e rule_type (node_start b argument)
+  )
+
+// The nominal type a head constructs through its clauses, or zero. A
+// local of the same name wins.
+let constructing_type :=
+  | (b e : bytes) (head : u32) : u32 -> (
+    let nominal := match (node_kind b head) == tree_name with
+      | false -> 0
+      | true  -> match find_local b e head with
+        | 0 -> nominal_named b e head
+        | _ -> 0;
+    match nominal with
+      | 0 -> 0
+      | _ -> match constructors_of e nominal with
+        | 0 -> 0
+        | _ -> nominal
+  )
+
 // Calling a function value lends it, so a function is never consumed by
-// being called.
+// being called. A nominal type with constructors constructs from its first
+// argument, and the value takes any further ones.
 let synth_apply :=
   | (b e : bytes) (node : u32) : u32 -> (
     let head := first_child b node;
-    let callee := synth b e head use_shared;
-    apply_arguments b e callee (next_sibling b head)
+    let argument := next_sibling b head;
+    let nominal := constructing_type b e head;
+    match nominal with
+      | 0 -> apply_arguments b e (synth b e head use_shared) argument
+      | _ -> (
+        let value := construct b e nominal argument;
+        apply_arguments b e value (next_sibling b argument)
+      )
   )
