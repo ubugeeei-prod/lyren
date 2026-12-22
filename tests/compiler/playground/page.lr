@@ -1,10 +1,11 @@
 // lint: width=88
 // Read generated pages with checks that share no code with the generator.
-// Every element the scripts use comes before the first module.
+// Every element the scripts use and every example come before the first
+// module.
 let page_prefix :=
   | (path : bytes) -> (
     let fd := checked (open_file (path, 0, 0), path);
-    let head := alloc 8192;
+    let head := alloc 16384;
     let n := checked (transfer (true, fd, head, 0), path);
     let _ := checked (host_close fd, path);
     let _ := require (n == (size head), path);
@@ -29,12 +30,12 @@ let reference_byte :=
     | _ when (get (html, i + 1)) == 35 -> reference_digits html i
     | _                                -> 256
 
-// Compare textarea text with the program. A raw angle bracket would let
-// the program become markup, so it never matches a program byte.
-let textarea_matches :=
-  | (html program : bytes) (i end j : u32) : bool -> match true with
-    | _ when i == end            -> j == (size program)
-    | _ when j == (size program) -> false
+// Compare element text with the original. A raw angle bracket would let
+// the text become markup, so it never matches an original byte.
+let escaped_matches :=
+  | (html text : bytes) (i end j : u32) : bool -> match true with
+    | _ when i == end         -> j == (size text)
+    | _ when j == (size text) -> false
     | _ -> (
       let x := get (html, i);
       let (byte, width) := match x with
@@ -42,27 +43,69 @@ let textarea_matches :=
         | 60 -> (256, 1)
         | 62 -> (256, 1)
         | _  -> (x, 1);
-      match byte == (get (program, j)) with
-        | true  -> textarea_matches html program (i + width) end (j + 1)
+      match byte == (get (text, j)) with
+        | true  -> escaped_matches html text (i + width) end (j + 1)
         | false -> false
+    )
+
+// Check the text between the next opening tag and its closing tag.
+// Return the offset after the closing tag.
+let element_text :=
+  | (html opening closing text : bytes) (from : u32) -> (
+    let first := (find_text html opening from) + (size opening);
+    let last := find_text html closing first;
+    let _ := require (escaped_matches html text first last 0, opening);
+    last + (size closing)
+  )
+
+// The menu lists every example in catalog order, with nothing between.
+let check_options :=
+  | (html : bytes) (i at : u32) : u32 -> match i == example_count_expected with
+    | true  -> at
+    | false -> (
+      let option := example_option i;
+      let _ := require (prefix_at html option at 0, option);
+      check_options html (i + 1) (at + (size option))
+    )
+
+// Every example keeps its program and input as written.
+let check_templates :=
+  | (html : bytes) (i from : u32) : u32 -> match i == example_count_expected with
+    | true  -> from
+    | false -> (
+      let id := append_bytes ("<template id=\"example-", digits i);
+      let closing := "</template>\n";
+      let source := whole_file (example_file i);
+      let opening := append_bytes (id, "-program\">");
+      let program := element_text html opening closing source from;
+      let stdin := append_bytes (id, "-input\">");
+      let input := element_text html stdin closing (example_stdin i) program;
+      check_templates html (i + 1) input
     )
 
 let control :=
   | (name state : bytes) -> concat "<button type=\"button\" id=\"" name state
 
-// The editor starts with the program and the actions wait for the
-// modules. The modules follow the main element.
+let check_editor :=
+  | (head : bytes) -> (
+    let menu := (find_text head "<select id=\"example\">\n" 0) + 22;
+    let options := check_options head 0 menu;
+    let reset := "</select>\n<button type=\"button\" id=\"reset\">Reset</button>";
+    let _ := require (prefix_at head reset options 0, "reset");
+    let source := whole_file (example_file 0);
+    let area := "\" autocomplete=\"off\">\n";
+    let program := element_text head area "</textarea>" source options;
+    element_text head area "</textarea>" (example_stdin 0) program
+  )
+
+// The editor starts with the first example and the actions wait for the
+// modules. The examples and then the modules follow the main element.
 let check_markup :=
-  | (head program : bytes) -> (
+  | (head : bytes) -> (
     let doctype := "<!doctype html>\n<html lang=\"en\">";
     let _ := require (prefix_at head doctype 0 0, "page start");
-    let area := find_text head "<textarea id=\"source\"" 0;
-    let first := (find_text head ">\n" area) + 2;
-    let last := find_text head "</textarea>" first;
-    let _ := require (textarea_matches head program first last 0, "program text");
-    let input := find_text head "<textarea id=\"stdin\"" last;
-    let sample := find_text head ">\nhello, playground\n</textarea>" input;
-    let check := find_text head (control "check" "\" disabled>") sample;
+    let editor := check_editor head;
+    let check := find_text head (control "check" "\" disabled>") editor;
     let action := find_text head (control "run" "\" disabled>") check;
     let stop := find_text head (control "stop" "\" disabled>") action;
     let status := find_text head "<p id=\"status\" role=\"status\">" stop;
@@ -70,8 +113,10 @@ let check_markup :=
     let output := find_text head "<pre id=\"output\"" location;
     let limits := "<li>Standard output: 65536 bytes. Each action: 10 seconds</li>";
     let stated := find_text head limits output;
+    let examples := (find_text head "</main>\n" stated) + 8;
+    let modules := check_templates head 0 examples;
     let block := "<script type=\"application/octet-stream\" id=\"wasm-compiler\">";
-    find_text head (append_bytes ("</main>\n", block)) stated
+    require (prefix_at head block modules 0, "first module")
   )
 
 let base64_digit :=
