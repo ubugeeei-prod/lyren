@@ -62,11 +62,17 @@ Linux x86-64 runner. Times are in ms as p50 and p95.
 | [f9fbe00][f9] | 1,024 | 81.418, 84.212 | 73.631, 76.291 | 5.729, 6.008 |
 | [b56783b][b5] | 64 | 6.279, 7.971 | 0.765, 5.628 | 0.707, 1.457 |
 | [b56783b][b5] | 1,024 | 98.765, 100.809 | 8.085, 87.281 | 11.343, 11.619 |
+| [067bc0e][06] | 64 | 5.428, 5.561 | 0.622, 4.833 | 0.377, 0.396 |
+| [067bc0e][06] | 1,024 | 84.161, 86.168 | 6.522, 75.096 | 5.956, 6.088 |
+| [18121ca][18] | 64 | 5.291, 5.481 | 0.613, 1.147 | 0.366, 0.407 |
+| [18121ca][18] | 1,024 | 84.149, 85.311 | 6.482, 15.418 | 5.915, 6.031 |
 
 [c6]: https://github.com/ubugeeei-prod/lyren/actions/runs/50942060368
 [60]: https://github.com/ubugeeei-prod/lyren/actions/runs/50947449589
 [f9]: https://github.com/ubugeeei-prod/lyren/actions/runs/50954822254
 [b5]: https://github.com/ubugeeei-prod/lyren/actions/runs/50957935041
+[06]: https://github.com/ubugeeei-prod/lyren/actions/runs/50965114109
+[18]: https://github.com/ubugeeei-prod/lyren/actions/runs/50967394578
 
 At c6daa66 an edit or unchanged build still took about 89% of a cold
 build. Validation, indexing, sorting and assembly scanned the whole
@@ -85,6 +91,14 @@ was about 20% slower in that run: cold builds, whose code did not
 change, took longer for both sizes. The unchanged p50 also doubled
 because the new prefix comparison stepped one byte per call. It now
 steps four bytes again.
+
+At 067bc0e, with four-byte comparisons restored, the unchanged p50 is
+back to 7% of a cold build. The two edits that change the length still
+take the full path and hold the edit p95 at 89% of a cold build. At
+18121ca they move the rest of the staged source and the model and patch
+`f0` in place. The 1,024-function edit p95 fell from 75 to 15 ms, 18%
+of a cold build, and the 64-function p95 from 4.8 to 1.1 ms. Cold and
+unchanged builds did not change.
 
 ## What the numbers cover
 
