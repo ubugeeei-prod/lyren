@@ -269,11 +269,6 @@ let migration :=
   | 3 -> ("tests/cases.jsonl", 1386)
   | _ -> ("", default_limit)
 
-let same_path :=
-  | (path : bytes, name : bytes) -> match (size path) == (size name) with
-    | true  -> equal_prefix (path, name, size name)
-    | false -> false
-
 let check_lines :=
   | (path : bytes, lines : u32, limit : u32) -> match true with
     | _ when lines == limit -> 0
@@ -303,6 +298,64 @@ let check_migration :=
       | _ -> expect_exit (pid, 0, path)
   )
 
+// The path of names[from, stop) as its own region, for a message or a
+// child. The walk below copies a path only on these rare paths.
+let tracked_path :=
+  | (names : bytes, from : u32, stop : u32) : bytes ->
+    field (alloc (stop - from), names, from, 0)
+
+let same_bytes :=
+  | (names : bytes, from : u32, name : bytes, i : u32) : bool -> match true with
+    | _ when i == (size name) -> true
+    | _ when (get (names, from + i)) == (get (name, i)) ->
+      same_bytes (names, from, name, i + 1)
+    | _ -> false
+
+let same_span :=
+  | (names : bytes, from : u32, stop : u32, name : bytes) : bool ->
+    match (stop - from) == (size name) with
+      | true  -> same_bytes (names, from, name, 0)
+      | false -> false
+
+// Copy names[from, stop) and a NUL into the start of the reused buffer.
+let nul_path :=
+  | (names : bytes, from : u32, stop : u32, target : bytes, at : u32) : bytes ->
+    match from == stop with
+      | true -> (
+        let _ := put (target, at, 0);
+
+        target
+      )
+      | false -> (
+        let _ := put (target, at, get (names, from));
+
+        nul_path (names, from + 1, stop, target, at + 1)
+      )
+
+// file_lines for a listed path. One NUL-terminated buffer of 4096 bytes
+// serves every file, because the arena is never freed and a copy per
+// file grows with the tree until the walk traps.
+let span_lines :=
+  | (names : bytes, from : u32, stop : u32, scratch : bytes, buf : bytes) : u32 -> (
+    let _ := match (stop - from) < (size scratch) with
+      | true  -> 0
+      | false -> checked (0 - 36, tracked_path (names, from, stop));
+
+    let fd := host_open (0, 0, nul_path (names, from, stop, scratch, 0));
+
+    let opened := match host_error fd with
+      | true  -> checked (fd, tracked_path (names, from, stop))
+      | false -> fd;
+
+    let lines := physical_lines (opened, buf, 0, 0);
+
+    let closed := close_file (opened, lines);
+
+    match host_error closed with
+      | true  -> checked (closed, tracked_path (names, from, stop))
+      | false -> closed
+  )
+
 // Advance the ceiling list only on an exact match. A removed or renamed
 // file leaves an unused entry and fails the check.
 let check_tracked :=
@@ -311,6 +364,7 @@ let check_tracked :=
     i : u32,
     end : u32,
     buf : bytes,
+    scratch : bytes,
     used : u32
   ) : u32 -> match i == end with
     | true -> (
@@ -321,25 +375,25 @@ let check_tracked :=
     | false -> (
       let stop := delimiter (names, i, end, 0);
 
-      let path := field (alloc (stop - i), names, i, 0);
-
       let (name, limit) := migration used;
 
-      let next := match same_path (path, name) with
+      let next := match same_span (names, i, stop, name) with
         | true -> (
-          let _ := check_migration (path, buf, limit);
+          let _ := check_migration (tracked_path (names, i, stop), buf, limit);
 
           used + 1
         )
         | false -> (
-          let lines := file_lines (path, buf);
+          let lines := span_lines (names, i, stop, scratch, buf);
 
-          let _ := check_lines (path, lines, default_limit);
+          let _ := match default_limit < lines with
+            | true  -> check_lines (tracked_path (names, i, stop), lines, default_limit)
+            | false -> 0;
 
           used
         );
 
-      check_tracked (names, stop + 1, end, buf, next)
+      check_tracked (names, stop + 1, end, buf, scratch, next)
     )
 
 // Both producers emit NUL-separated paths. read_file rejects truncation.
@@ -374,7 +428,7 @@ let tracked_files :=
 
         let n := path_list (dir, "/usr/bin/git", files, names);
 
-        process_exit (check_tracked (names, 0, n, alloc 8192, 0))
+        process_exit (check_tracked (names, 0, n, alloc 8192, alloc 4096, 0))
       )
       | _ -> expect_exit (pid, 0, "tracked files")
   )
