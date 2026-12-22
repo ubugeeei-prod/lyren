@@ -71,14 +71,16 @@ as destruction_join asks. The next three fail before and after the
 stream is published, next to destruction_partial. The next two write a
 cell, as chapter 26 writes a field: the write destroys the old contents
 once, where it runs, and new contents that fail store and drop nothing.
-The last five check
-the owners of the other uses: a match owns its subject, a declared value
-is shared by every use, and a future or a clause value owns what its
-body takes from the moment it is made. The evaluator cannot run a
-declared value that holds a resource, so those witnesses read
-`unsupported 1`. A future or a clause value takes the handle its body
-consumes, as the checker moves it, so the witnesses of future_move and
-closure_move read `invalid 1` at the use the checker rejects.
+The last eight check the owners of the other uses: a match owns its
+subject, a declared value is shared by every use, and a future or a
+clause value owns what its body takes from the moment it is made. The
+evaluator cannot run a declared value that holds a resource, so those
+witnesses read `unsupported 1`. A future or a clause value takes the
+handle its body consumes, as the checker moves it, so the witnesses of
+future_move and closure_move read `invalid 1` at the use the checker
+rejects. The last three surround destruction_cancel: a cancelled future
+destroys what it took where it is dropped, an awaited one leaves that to
+its body, and one that only reads takes nothing.
 
 | Case | Next to | Shows |
 | --- | --- | --- |
@@ -117,6 +119,9 @@ closure_move read `invalid 1` at the use the checker rejects.
 | [declared_exclusive](cases/declared_exclusive.lr) | overlap | Nor can it be lent to a `mut` input. |
 | [future_move](cases/future_move.lr) | cancel | `future (close h)` takes `h` when it is made, though never awaited, so `size h` after it is rejected. |
 | [closure_move](cases/closure_move.lr) | cancel | A clause value whose body closes `h` takes it when it is made, though never called. |
+| [cancelled_part](cases/cancelled_part.lr) | cancel | The cancelled future destroys the file it took at `;`, before the frame destroys the buffer acquired later: `file_handle,byte_buffer`. |
+| [awaited_owner](cases/awaited_owner.lr) | cancel | Awaited, the future's body consumes the stream, and `close` destroys it once. |
+| [cancelled_view](cases/cancelled_view.lr) | cancel | A future that only reads the stream takes no duty: cancelling it destroys nothing, and `start`'s frame destroys the stream once. |
 
 ## Loan matrix
 
@@ -232,7 +237,7 @@ printf D | cat - image | ./evaluator
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite, five
-compilations, 38 programs and the 344 of the loan matrix included, in
-4.2 s of user time and 19.7 s of wall time while other builds shared
+compilations, 42 programs and the 344 of the loan matrix included, in
+4.2 s of user time and 24.6 s of wall time while other builds shared
 the machine. On Linux CI the 516 programs of #831 took the suite from
 3.7 to 8.9 seconds.
