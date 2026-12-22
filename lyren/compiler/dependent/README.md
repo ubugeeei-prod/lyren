@@ -183,8 +183,11 @@ right side of a `: level` alias also accepts `u + 1` without parentheses.
   one bounds for every assignment, so `max (u + 1) (max u 1)` is `u + 1`,
   while `max u 1` stays apart from `u`. A successor raises both levels,
   so `(max u v) + 1` is `max (u + 1) (v + 1)`. Conversion checks equality
-  of these symbolic maxima, and types print one as `(max u v)`. Universes
-  are non-cumulative, so neither `id 0 (type 0)` nor `id 1 u32` checks.
+  of these symbolic maxima. Each maximum is kept as a chain with one
+  level per base, the constant first and then the variables in the order
+  their binders were opened, so `max v u` and `max u v` print alike as
+  `(max u v)` and `max u 1` prints as `(max 1 u)`. Universes are
+  non-cumulative, so neither `id 0 (type 0)` nor `id 1 u32` checks.
 - Each ordinary argument must inhabit the next domain. The checker
   substitutes it into the codomain and the function body, freshening
   remaining binders and reducing applications exposed by substitution.
