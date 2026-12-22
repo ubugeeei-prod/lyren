@@ -1,0 +1,258 @@
+// The runtime of a generated program. A machine records the providers,
+// every slot they granted and the provider that serves the next request.
+// The providers count: each grant, failed request and payload cleanup
+// prints one event. A slot is never reused, so at the end the machine
+// can check that each slot was initialized once, dropped at most once
+// and, after a success, owned exactly once by the result.
+//
+//   0   selected provider
+//   4   slots granted
+//   8   heap requests granted
+//
+// Providers start at 64 with 32 bytes each: the remaining capacity, the
+// label length and up to 24 label bytes. The heap is provider zero.
+// Slots start at 576 with 16 bytes each: the provider, the layout, the
+// tag and the state, then two payload words. A handle is a slot number
+// counted from one.
+let machine_provider_limit := 16
+
+let machine_slot_limit := 4096
+
+let machine_provider_base := 64
+
+let machine_slot_base := 576
+
+let machine_size := 66112
+
+let slot_live := 1
+
+let slot_dropped := 2
+
+let slot_claimed := 3
+
+let word_at :=
+  | (m : bytes) (p : u32) : u32 -> (
+    let low := (get (m, p)) + ((get (m, p + 1)) * 256);
+    let high := (get (m, p + 2)) + ((get (m, p + 3)) * 256);
+    low + (high * 65536)
+  )
+
+let set_word :=
+  | (m : bytes) (p n : u32) : u32 -> (
+    let _ := put (m, p, n % 256);
+    let _ := put (m, p + 1, (n / 256) % 256);
+    let _ := put (m, p + 2, (n / 65536) % 256);
+    put (m, p + 3, n / 16777216)
+  )
+
+let machine_text :=
+  | (text : bytes) (i : u32) : u32 -> match i < (size text) with
+    | false -> 0
+    | true  -> (
+      let _ := write (get (text, i));
+      machine_text text (i + 1)
+    )
+
+let machine_decimal :=
+  | (n : u32) : u32 -> (
+    let _ := match n < 10 with
+      | true  -> 0
+      | false -> machine_decimal (n / 10);
+    write (48 + (n % 10))
+  )
+
+// A broken ownership invariant stops the program with its reason.
+let machine_fault :=
+  | (reason : bytes) : u32 -> (
+    let _ := machine_text "fault: " 0;
+    let _ := machine_text reason 0;
+    let _ := write 10;
+    write 256
+  )
+
+let provider_record :=
+  | (provider : u32) : u32 -> machine_provider_base + (provider * 32)
+
+let copy_label :=
+  | (m label : bytes) (at i : u32) : u32 -> match i < (size label) with
+    | false -> 0
+    | true  -> (
+      let _ := put (m, at + i, get (label, i));
+      copy_label m label at (i + 1)
+    )
+
+let provider_add :=
+  | (m : bytes) (provider : u32) (label : bytes) (capacity : u32) : u32 -> (
+    let record := provider_record provider;
+    match true with
+      | _ when machine_provider_limit < (provider + 1) ->
+        machine_fault "too many providers"
+      | _ when 24 < (size label) -> machine_fault "provider label too long"
+      | _ -> (
+        let _ := set_word m record capacity;
+        let _ := set_word m (record + 4) (size label);
+        copy_label m label (record + 8) 0
+      )
+  )
+
+let machine_new :=
+  | (_ : u32) : bytes -> (
+    let m := alloc machine_size;
+    let _ := provider_add m 0 "heap" machine_slot_limit;
+    m
+  )
+
+// Select the provider for later requests and return the previous one.
+let provider_select :=
+  | (m : bytes) (provider : u32) : u32 -> (
+    let previous := word_at m 0;
+    let _ := set_word m 0 provider;
+    previous
+  )
+
+let print_label :=
+  | (m : bytes) (record i : u32) : u32 -> match i < (word_at m (record + 4)) with
+    | false -> 0
+    | true  -> (
+      let _ := write (get (m, (record + 8) + i));
+      print_label m record (i + 1)
+    )
+
+// An event names the provider, then + for a grant, ! for a failed
+// request or - for a cleanup, then the payload: N when it holds a handle,
+// otherwise its first word.
+let print_event :=
+  | (m : bytes) (provider sign layout first : u32) : u32 -> (
+    let _ := print_label m (provider_record provider) 0;
+    let _ := write sign;
+    let _ := match (layout / 2) % 2 with
+      | 1 -> write 78
+      | _ -> match (layout / 8) % 2 with
+        | 1 -> write 78
+        | _ -> machine_decimal first;
+    write 10
+  )
+
+let slot_record :=
+  | (handle : u32) : u32 -> machine_slot_base + ((handle - 1) * 16)
+
+// A destination starts uninitialized and is written once.
+let fill_slot :=
+  | (m : bytes) (slot provider layout tag first second : u32) : u32 -> (
+    let _ := match get (m, slot + 3) with
+      | 0 -> 0
+      | _ -> machine_fault "a slot was initialized twice";
+    let _ := put (m, slot, provider);
+    let _ := put (m, slot + 1, layout);
+    let _ := put (m, slot + 2, tag);
+    let _ := put (m, slot + 3, slot_live);
+    let _ := set_word m (slot + 4) first;
+    set_word m (slot + 8) second
+  )
+
+// Request one slot from the selected provider and initialize it with the
+// payload. A provider without capacity reports the failure. Nothing falls
+// back to the heap.
+let slot_place :=
+  | (m : bytes) (layout tag first second : u32) : (u32, u32) -> (
+    let provider := word_at m 0;
+    let record := provider_record provider;
+    let capacity := word_at m record;
+    let granted := word_at m 4;
+    let slot := machine_slot_base + (granted * 16);
+    match true with
+      | _ when capacity == 0 -> (
+        let _ := print_event m provider 33 layout first;
+        (1, 0)
+      )
+      | _ when granted == machine_slot_limit -> (
+        let _ := machine_fault "slot table full";
+        (1, 0)
+      )
+      | _ -> (
+        let _ := set_word m record (capacity - 1);
+        let _ := set_word m 4 (granted + 1);
+        let _ := match provider with
+          | 0 -> set_word m 8 ((word_at m 8) + 1)
+          | _ -> 0;
+        let _ := fill_slot m slot provider layout tag first second;
+        let _ := print_event m provider 43 layout first;
+        (0, granted + 1)
+      )
+  )
+
+let granted_handle :=
+  | (m : bytes) (handle : u32) : bool -> match handle == 0 with
+    | true  -> false
+    | false -> handle < ((word_at m 4) + 1)
+
+// Clean up the payload of a live slot, then its owned fields in reverse
+// declaration order. A bump provider does not take the slot back.
+let slot_drop :=
+  | (m : bytes) (handle : u32) : u32 -> (
+    let slot := slot_record handle;
+    match true with
+      | _ when opposite_live m handle -> machine_fault "drop of a slot that is not live"
+      | _ -> (
+        let layout := get (m, slot + 1);
+        let _ := put (m, slot + 3, slot_dropped);
+        let _ := print_event m (get (m, slot)) 45 layout (word_at m (slot + 4));
+        let _ := match (layout / 8) % 2 with
+          | 1 -> slot_drop m (word_at m (slot + 8))
+          | _ -> 0;
+        match (layout / 2) % 2 with
+          | 1 -> slot_drop m (word_at m (slot + 4))
+          | _ -> 0
+      )
+  )
+
+let opposite_live :=
+  | (m : bytes) (handle : u32) : bool -> match granted_handle m handle with
+    | false -> true
+    | true  -> match get (m, (slot_record handle) + 3) with
+      | 1 -> false
+      | _ -> true
+
+// Claim the slots the result owns. Reaching a slot twice, or one that is
+// no longer live, breaks unique ownership.
+let claim :=
+  | (m : bytes) (handle : u32) : u32 -> (
+    let slot := slot_record handle;
+    match true with
+      | _ when opposite_live m handle -> machine_fault "result reaches a slot twice"
+      | _ -> (
+        let layout := get (m, slot + 1);
+        let _ := put (m, slot + 3, slot_claimed);
+        let _ := match (layout / 2) % 2 with
+          | 1 -> claim m (word_at m (slot + 4))
+          | _ -> 0;
+        match (layout / 8) % 2 with
+          | 1 -> claim m (word_at m (slot + 8))
+          | _ -> 0
+      )
+  )
+
+let no_live_slot :=
+  | (m : bytes) (index : u32) : u32 -> match index < (word_at m 4) with
+    | false -> 0
+    | true  -> match get (m, (machine_slot_base + (index * 16)) + 3) with
+      | 1 -> machine_fault "a live slot has no owner"
+      | _ -> no_live_slot m (index + 1)
+
+// After a success the result owns every live slot. After a failure no
+// slot is live. Final teardown is not run, so it prints no events.
+let machine_finish :=
+  | (m : bytes) (outcome result held : u32) : u32 -> (
+    let _ := match outcome with
+      | 0 -> match held with
+        | 1 -> claim m result
+        | _ -> 0
+      | _ -> 0;
+    let _ := no_live_slot m 0;
+    let _ := machine_text "heap " 0;
+    let _ := machine_decimal (word_at m 8);
+    let _ := write 10;
+    match outcome with
+      | 0 -> machine_text "success\n" 0
+      | _ -> machine_text "fail oom\n" 0
+  )

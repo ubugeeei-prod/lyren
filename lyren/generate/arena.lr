@@ -1,0 +1,347 @@
+// One generation owns one arena beside the syntax arena. Registers come
+// first, then the declaration table and its name buckets, the local and
+// unwind stacks and the output. Every table has a limit that ends the run
+// with a verdict, so a failed run prints no program.
+//
+//   0   verdict: 0 while generating, then rejected, unsupported or limit
+//   4   the violated rule, the missing feature or the exceeded limit
+//   8   source offset of the verdict
+//   12  output bytes
+//   16  declaration count
+//   20  local count
+//   24  local floor: a lookup sees only locals at or above it
+//   28  unwind entries
+//   32  unwind floor: a failure unwinds only entries at or above it
+//   36  variables of the current function
+//   40  groups the current function left open
+//   44  1 while a function is typed without output
+//   48  steps taken
+//   52  nesting depth
+//   56  provider count
+//   60  functions typed within one another
+let generate_declaration_limit := 256
+
+let generate_bucket_count := 256
+
+let generate_local_limit := 128
+
+let generate_unwind_limit := 256
+
+let generate_variable_limit := 28
+
+let generate_group_limit := 24
+
+let generate_step_limit := 200000
+
+// B0 code has 255 native frames. A level of depth takes at most six of
+// them and a function typed inside its caller about eight, so the two
+// limits together stay clear of the frame limit.
+let generate_depth_limit := 28
+
+let generate_nesting_limit := 4
+
+let generate_output_limit := 49152
+
+let generate_declaration_base := 64
+
+let generate_bucket_base := 6208
+
+let generate_local_base := 7232
+
+let generate_unwind_base := 9280
+
+let generate_output_base := 11328
+
+let generate_arena_size := 60480
+
+// Verdicts. A rejection names the violated rule. Unsupported input and an
+// exhausted limit are never rejections, so a test cannot pass by reaching
+// a missing feature.
+let generation_rejected := 1
+
+let generation_unsupported := 2
+
+let generation_limit := 3
+
+let violated_ownership := 2
+
+let violated_type := 3
+
+let violated_scope := 4
+
+let lacking_tree := 1
+
+let lacking_declaration := 2
+
+let lacking_recursion := 3
+
+let lacking_input := 4
+
+let lacking_field := 5
+
+let lacking_expression := 6
+
+let lacking_instance := 7
+
+let lacking_entry := 8
+
+let lacking_name := 9
+
+let exceeded_declarations := 1
+
+let exceeded_locals := 2
+
+let exceeded_unwinding := 3
+
+let exceeded_steps := 4
+
+let exceeded_depth := 5
+
+let exceeded_variables := 6
+
+let exceeded_groups := 7
+
+let exceeded_output := 8
+
+let exceeded_providers := 9
+
+let exceeded_nesting := 10
+
+let generation_verdict :=
+  | (g : bytes) : u32 -> load_word g 0
+
+let generation_failed :=
+  | (g : bytes) : bool -> 0 < (generation_verdict g)
+
+// Keep the first verdict. Later code only unwinds, so a rejection is never
+// replaced by a consequence of the same error.
+let generation_fail :=
+  | (g : bytes) (kind detail at : u32) : u32 -> match generation_failed g with
+    | true  -> 0
+    | false -> (
+      let _ := store_word g 4 detail;
+      let _ := store_word g 8 at;
+      let _ := store_word g 0 kind;
+      0
+    )
+
+let refuse :=
+  | (g : bytes) (rule at : u32) : u32 -> generation_fail g generation_rejected rule at
+
+let lacking :=
+  | (g : bytes) (feature at : u32) : u32 ->
+    generation_fail g generation_unsupported feature at
+
+let exceeded :=
+  | (g : bytes) (limit at : u32) : u32 -> generation_fail g generation_limit limit at
+
+let clear_registers :=
+  | (g : bytes) (i stop : u32) : u32 -> match i < stop with
+    | false -> 0
+    | true  -> (
+      let _ := store_word g i 0;
+      clear_registers g (i + 4) stop
+    )
+
+// Every loop and recursive descent takes a step first, so a defect turns
+// into a limit verdict instead of a hang.
+let generation_step :=
+  | (g : bytes) (at : u32) : bool -> (
+    let taken := (load_word g 48) + 1;
+    let _ := store_word g 48 taken;
+    match true with
+      | _ when generation_failed g -> false
+      | _ when generate_step_limit < taken -> (
+        let _ := exceeded g exceeded_steps at;
+        false
+      )
+      | _ -> true
+  )
+
+// The depth bounds the native call depth of every recursive walk.
+let generation_descend :=
+  | (g : bytes) (at : u32) : bool -> (
+    let depth := load_word g 52;
+    match true with
+      | _ when generation_failed g -> false
+      | _ when depth < generate_depth_limit -> (
+        let _ := store_word g 52 (depth + 1);
+        true
+      )
+      | _ -> (
+        let _ := exceeded g exceeded_depth at;
+        false
+      )
+  )
+
+let generation_ascend :=
+  | (g : bytes) (result : u32) : u32 -> (
+    let _ := store_word g 52 ((load_word g 52) - 1);
+    result
+  )
+
+// Declarations are 24-byte records: the name node, the value node, the
+// meaning, the kind and state bytes, the next declaration in the same name
+// bucket as two bytes counting from one, then two field types.
+let declaration_record :=
+  | (index : u32) : u32 -> generate_declaration_base + (index * 24)
+
+let declared_count :=
+  | (g : bytes) : u32 -> load_word g 16
+
+let declared_name :=
+  | (g : bytes) (index : u32) : u32 -> load_word g (declaration_record index)
+
+let declared_value :=
+  | (g : bytes) (index : u32) : u32 -> load_word g ((declaration_record index) + 4)
+
+let declared_meaning :=
+  | (g : bytes) (index : u32) : u32 -> load_word g ((declaration_record index) + 8)
+
+let declared_kind :=
+  | (g : bytes) (index : u32) : u32 -> get (g, (declaration_record index) + 12)
+
+let declared_state :=
+  | (g : bytes) (index : u32) : u32 -> get (g, (declaration_record index) + 13)
+
+let declared_field :=
+  | (g : bytes) (index field : u32) : u32 ->
+    load_word g (((declaration_record index) + 12) + (field * 4))
+
+let declare_meaning :=
+  | (g : bytes) (index kind meaning : u32) : u32 -> (
+    let record := declaration_record index;
+    let _ := store_word g (record + 8) meaning;
+    put (g, record + 12, kind)
+  )
+
+let declare_state :=
+  | (g : bytes) (index state : u32) : u32 ->
+    put (g, (declaration_record index) + 13, state)
+
+let declare_fields :=
+  | (g : bytes) (index first second : u32) : u32 -> (
+    let record := declaration_record index;
+    let _ := store_word g (record + 16) first;
+    store_word g (record + 20) second
+  )
+
+let bucket_record :=
+  | (bucket : u32) : u32 -> generate_bucket_base + (bucket * 4)
+
+let bucket_head :=
+  | (g : bytes) (bucket : u32) : u32 -> load_word g (bucket_record bucket)
+
+let declared_next :=
+  | (g : bytes) (index : u32) : u32 -> (
+    let record := declaration_record index;
+    (get (g, record + 14)) + ((get (g, record + 15)) * 256)
+  )
+
+// Link a new declaration at the head of its bucket. Return its index, or
+// the limit after a verdict.
+let add_declared :=
+  | (g : bytes) (name value bucket at : u32) : u32 -> (
+    let index := declared_count g;
+    match index < generate_declaration_limit with
+      | false -> exceeded g exceeded_declarations at
+      | true  -> (
+        let record := declaration_record index;
+        let next := bucket_head g bucket;
+        let _ := store_word g record name;
+        let _ := store_word g (record + 4) value;
+        let _ := store_word g (record + 8) 0;
+        let _ := store_word g (record + 12) 0;
+        let _ := put (g, record + 14, next % 256);
+        let _ := put (g, record + 15, next / 256);
+        let _ := declare_fields g index 0 0;
+        let _ := store_word g (bucket_record bucket) (index + 1);
+        let _ := store_word g 16 (index + 1);
+        index
+      )
+  )
+
+// Locals are 16-byte records on a stack: the name node, the type, the
+// operand that holds the value and the unwind entry of an owned value. A
+// moved local keeps its record with its entry cleared.
+let local_record :=
+  | (index : u32) : u32 -> generate_local_base + (index * 16)
+
+let local_count :=
+  | (g : bytes) : u32 -> load_word g 20
+
+let local_floor :=
+  | (g : bytes) : u32 -> load_word g 24
+
+let local_name :=
+  | (g : bytes) (index : u32) : u32 -> load_word g (local_record index)
+
+let local_type :=
+  | (g : bytes) (index : u32) : u32 -> load_word g ((local_record index) + 4)
+
+let local_operand :=
+  | (g : bytes) (index : u32) : u32 -> load_word g ((local_record index) + 8)
+
+let local_entry :=
+  | (g : bytes) (index : u32) : u32 -> load_word g ((local_record index) + 12)
+
+let push_local :=
+  | (g : bytes) (name ty operand entry at : u32) : u32 -> (
+    let index := local_count g;
+    match index < generate_local_limit with
+      | false -> exceeded g exceeded_locals at
+      | true  -> (
+        let record := local_record index;
+        let _ := store_word g record name;
+        let _ := store_word g (record + 4) ty;
+        let _ := store_word g (record + 8) operand;
+        let _ := store_word g (record + 12) entry;
+        store_word g 20 (index + 1)
+      )
+  )
+
+// The unwind stack lists what a failure must undo, in acquisition order:
+// an owned handle to drop or a provider binding to restore. A moved handle
+// leaves a dead entry behind. Each entry is two words: the action and the
+// operand. Entries count from one, so zero names no entry.
+let unwind_drop := 1
+
+let unwind_restore := 2
+
+let unwind_record :=
+  | (entry : u32) : u32 -> generate_unwind_base + ((entry - 1) * 8)
+
+let unwind_count :=
+  | (g : bytes) : u32 -> load_word g 28
+
+let unwind_floor :=
+  | (g : bytes) : u32 -> load_word g 32
+
+let unwind_action :=
+  | (g : bytes) (entry : u32) : u32 -> load_word g (unwind_record entry)
+
+let unwind_operand :=
+  | (g : bytes) (entry : u32) : u32 -> load_word g ((unwind_record entry) + 4)
+
+// Push an action and return its entry, or zero after a verdict.
+let push_unwind :=
+  | (g : bytes) (action operand at : u32) : u32 -> (
+    let entry := (unwind_count g) + 1;
+    match generate_unwind_limit < entry with
+      | true  -> exceeded g exceeded_unwinding at
+      | false -> (
+        let record := unwind_record entry;
+        let _ := store_word g record action;
+        let _ := store_word g (record + 4) operand;
+        let _ := store_word g 28 entry;
+        entry
+      )
+  )
+
+let forget_entry :=
+  | (g : bytes) (entry : u32) : u32 -> match entry with
+    | 0 -> 0
+    | _ -> store_word g (unwind_record entry) 0
+
+let pop_unwind :=
+  | (g : bytes) (count : u32) : u32 -> store_word g 28 ((unwind_count g) - count)

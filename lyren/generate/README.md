@@ -1,0 +1,202 @@
+# Next-dialect code generation
+
+This library translates a complete next-dialect unit from the
+[syntax library](../syntax/) to S0 source, which C0 compiles to B0 and
+the native backends to machine code. It covers the fragment that
+[construction in place](../.x/spec/25-placement.md) needs: recursive
+sums, constructors, nullary functions, local bindings, `u32` and
+`alloc.in` with preallocated providers. The generated program requests
+each payload slot from the selected provider, in evaluation order, and
+undoes what it holds on every failure. The
+[next-dialect checker](../elaborate/) does not read sums or providers
+yet, so the generator resolves this fragment itself and refuses
+everything else.
+
+The generator parses its input itself. The checker's tree image mirrors
+twenty node kinds, and code generation also reads local bindings,
+constructor lists and selections. Concatenate the five parser sources
+`arena.lr`, `lexer.lr`, `expressions.lr`, `groups.lr` and `clauses.lr`,
+then these files in this order with one LF between files.
+
+1. [arena.lr](arena.lr) holds the registers, tables, limits and verdicts.
+2. [emit.lr](emit.lr) writes the output and counts frame words.
+3. [declarations.lr](declarations.lr) collects names and reads sums,
+   constructors and their fields.
+4. [expressions.lr](expressions.lr) lowers names, literals, groups and
+   sequences, and emits the steps that can fail.
+5. [applications.lr](applications.lr) lowers constructors, calls, `u32`
+   and `alloc.in`.
+6. [functions.lr](functions.lr) types and emits functions, providers and
+   the entry, and provides `generate_unit`.
+
+Append [main.lr](main.lr) for the filter. The unit exceeds C0's 81,919
+input bytes, so drop indentation and whole-line comments with
+[bind_input.lr](../build/native/bind_input.lr) first. The filter reads
+a unit on standard input and prints the program, or one verdict line
+and traps, so no partial program escapes. Join
+[runtime.lr](runtime.lr) and the program with one LF and compile the
+result with C0.
+
+## Example
+
+The chapter's tree, with a counting arena of three slots:
+
+```lr
+let tree :=
+  | a -> (
+    | leaf a
+    | node (tree a, tree a)
+  )
+
+let sample :=
+  | -> node (leaf 1, leaf 2)
+
+let r := arena 3
+
+let main :=
+  | -> alloc.in r (sample ())
+```
+
+`sample` becomes this function. Both leaves are built before the parent
+requests its slot, and a failed request drops the fields it held right to
+left.
+
+```lr
+let lr_sample :=
+  | (m : bytes) : (u32, u32) -> (
+    let (v1, v2) := slot_place m 1 0 1 0;
+    match v1 with
+      | 1 -> (1, 0)
+      | _ -> (
+        let (v3, v4) := slot_place m 1 0 2 0;
+        match v3 with
+          | 1 -> (
+            let _ := slot_drop m v2;
+            (1, 0)
+          )
+          | _ -> (
+            let (v5, v6) := slot_place m 15 1 v2 v4;
+            match v5 with
+              | 1 -> (
+                let _ := slot_drop m v4;
+                let _ := slot_drop m v2;
+                (1, 0)
+              )
+              | _ -> (
+                (0, v6)
+              )
+          )
+      )
+  )
+```
+
+The program prints `r+1`, `r+2`, `r+N`, `heap 0` and `success`. With
+two slots it prints `r+1`, `r+2`, `r!N`, `r-2`, `r-1`, `heap 0` and
+`fail oom`.
+
+## Fragment
+
+| Declaration | Meaning |
+| --- | --- |
+| `let t := \| a -> ( \| c a \| d (t a, t a) )` | A sum with at most one type parameter. |
+| `let f := \| -> body` | A nullary function. |
+| `let r := arena 3` | A preallocated counting provider with three slots. |
+| `let main := \| -> body` | The entry, a nullary function. |
+
+Every constructor has one field or a parenthesized pair of them. A field
+is the type parameter, `u32` or a declared sum, applied or not. A field
+of the parameter holds one word, so the parameter is instantiated at
+`u32` only.
+
+An expression is a `u32` literal, a local, `c e` or `c (e, e)` for a
+constructor, `f ()`, `u32 e`, `alloc.in r e`, a parenthesized
+expression or a sequence of `let x := e;` and `let _ := e;` bindings and
+discarded expressions that ends with an expression.
+
+## Lowering
+
+Every generated function takes the machine and returns a status and a
+value. Status 1 means it failed and already dropped what it held.
+
+- **Order.** Evaluate a constructor's fields once, left to right, then
+  request one slot from the selected provider and move the fields into
+  it. A field is a word or a handle, so nothing larger is staged.
+- **Unwinding.** An owned field, an owned local and an installed
+  provider each push an entry. A request or a call that fails opens a
+  group whose first arm undoes the live entries newest first: it drops
+  handles and restores providers, then returns the failure. The rest of
+  the function nests in the second arm.
+- **Providers.** `alloc.in r e` installs `r`, evaluates `e` right there
+  and restores the previous provider on success and in every failure
+  arm. Nothing delays `e` in a thunk, wraps its value or moves a value
+  that `e` merely names to `r`.
+- **Ownership.** A use of an owned local moves it and clears its entry,
+  and a second use is rejected. An owned local still held when its scope
+  ends is dropped there. A discarded owned value is dropped at once.
+- **Types.** A function is typed by lowering it without output, a callee
+  on its first call, then lowered again with output. Both passes follow
+  the same path.
+
+## Runtime
+
+A machine holds the providers, the slots they granted and the provider
+that serves the next request. The heap is provider zero. A request on a
+provider without capacity fails and never falls back to the heap. Each
+grant, failed request and payload cleanup prints one event: the
+provider's name, `+`, `!` or `-`, then `N` for a payload that holds a
+handle or its first word otherwise. Dropping a node reports it, then
+drops its fields right to left.
+
+Slots are never reused, so the machine checks ownership as it runs. A
+request fills a fresh slot exactly once, and dropping a slot that is not
+live is a fault. At the end the result must own every live slot exactly
+once after a success, and no slot may be live after a failure. A fault
+prints its reason and traps. The final teardown runs no drops, so it
+prints no events. Then the machine prints `heap` with the number of heap
+grants, and `success` or `fail oom`.
+
+## Verdicts
+
+The first verdict wins and the filter prints it with its source offset,
+as in `rejected type@312`. A missing feature or an exhausted limit is
+never a rejection.
+
+| Verdict | Detail |
+| --- | --- |
+| `rejected` | `scope`, `type` or `ownership` |
+| `unsupported` | `tree`, `declaration`, `recursion`, `input`, `field`, `expression`, `instance`, `entry` or `name` |
+| `limit` | the number of the exceeded limit below |
+
+## Limits and cost
+
+| Limit | Bound |
+| --- | --- |
+| 1 | 256 declarations, constructors included, in 256 name buckets |
+| 2 | 128 locals in scope |
+| 3 | 256 unwind entries |
+| 4 | 200,000 steps |
+| 5 | depth 28: nested expressions and bindings |
+| 6 | 56 frame words per generated function, counting every binding |
+| 7 | 24 open groups per generated function |
+| 8 | 49,152 bytes of output |
+| 9 | 15 providers |
+| 10 | 4 functions typed within one another |
+
+B0 code has 255 native frames. A level of depth takes at most six and a
+nested typing about eight, so the depth and nesting limits keep the
+generator clear of a silent native trap. The frame-word and group limits
+keep each generated function within C0's 62 frame words and nesting.
+
+The arena takes 60,480 bytes beside the syntax arena. The trimmed unit
+has 77,670 of C0's 81,919 input bytes and 18,984 of its 21,999 tokens.
+The runtime holds 4,096 slots in 66,112 bytes and walks trees
+recursively for drops and the final check.
+
+## Not yet
+
+The block form `let _ := with alloc r;`, failure handlers, functions
+with inputs, constructors without a payload, other instantiations of a
+type parameter, matches, region and escape checks, `no_heap` and
+`no_alloc`, `box.init`, pinning, cancellation and direct arrays are
+missing. Recursive functions are unsupported. See the
+[placement replay](../../tests/compiler/placement/README.md).
