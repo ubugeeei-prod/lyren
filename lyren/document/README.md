@@ -63,8 +63,9 @@ Use the status names in [snapshot.lr](snapshot.lr) to distinguish failures.
   the destination keeps its contents. The line capacity and the ID space are
   checked while the index is built. From the start of the build until it
   succeeds, the destination reads as an empty revision at version
-  4294967295, from which every edit fails. A build that stops on either
-  limit leaves it so, never as new rows under an old line count.
+  4294967295 with no adoption cost, from which every edit fails. A build
+  that stops on either limit leaves it so, never as new rows under an old
+  line count.
 
 Use only slots created by `new_snapshot (byte_capacity, line_capacity)`.
 Treat their buffers as read-only while published. Never pass a destination
