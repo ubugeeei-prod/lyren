@@ -55,7 +55,10 @@ body        = arrow                  -- a bare bar ends the body
 arrow       = infix ["->" arrow]
 infix       = callback (operator callback)*
 callback    = operand ["with" clauses]         -- with ends a slot instead
-operand     = "match" slot "with" clauses | ("-" | "!") operand | binder+
+operand     = "match" slot "with" clauses | scope | ("-" | "!") operand
+            | binder+
+scope       = "with" handler "(" [elements] ")"
+handler     = (name | group) ("." (name | number | group))*
 binder      = selection ["@" quantity]        -- @ only after a plain name
 selection   = atom ("." (name | number | group))*
 atom        = name | number | string | group
@@ -63,7 +66,8 @@ quantity    = "0" | "1" | name | "(" quantity ")"
 group       = "(" [elements] ")" | "{" [elements] "}"
 elements    = element ("," element)* [","] | element (";" element)* [";"]
 element     = binding | sum | expression [":" expression] [":=" expression]
-binding     = "let" atom+ [":" expression] ":=" ["with"] expression -- then ";"
+binding     = "let" atom+ [":" expression] ":=" value      -- then ";"
+value       = scope | ["with"] expression    -- rule 13 picks the reading
 sum         = ("|" atom*)+                   -- the first header ends at | or )
 ```
 
@@ -113,9 +117,9 @@ any other scalar outside these sets is one error token.
    around a quantity add no arithmetic.
 8. A `let` at the start of a group element is a local binding, and a
    semicolon ends it, as in `(let x := 1; x + 1)`. Elsewhere a `let`
-   starts the next declaration. A `with` right after `:=` passes the
-   rest of the sequence as the final callback of the value, as in
-   `(let _ := with alloc r; sample ())`, which
+   starts the next declaration. Unless it starts a scope (rule 13), a
+   `with` right after `:=` passes the rest of the sequence as the final
+   callback of the value, as in `(let _ := with alloc r; sample ())`, which
    [the language chapter](../.x/spec/02-language.md) reads as
    `alloc r (| _ -> sample ())`. The binding keeps `with` as its detail
    and its tree prints `(with (_) (app alloc r))`.
@@ -149,6 +153,18 @@ any other scalar outside these sets is one error token.
     [new its constructors](../.x/spec/07-defaults.md#direct-construction).
     The list owns every later bar, as the arms of a match do. In a slot,
     such as a match subject, `with` still ends the slot.
+13. A `with` that starts an operand opens a
+    [handler scope](../.x/spec/28-computation.md#handler-values): a
+    handler, which is a name or a group, then a parenthesized body, as in
+    `with (alloc r) (leaf 42)`. The tree is `(scope (group (app alloc r))
+    (group (app leaf 42)))`. The body ends the scope, so `with h (f) x`
+    keeps `x` as an error. After `let x :=` the token after the handler
+    selects the form, independent of line breaks and types: a
+    parenthesized body makes a scope that the binding names, as in
+    `let x := with local (leaf 1);`, and anything else keeps the callback
+    binding of rule 8. So `let _ := with f (a);` scopes `f` around `a`,
+    while `let _ := with (f (a));` passes the rest to `f (a)`. The handler
+    is read once, so neither reading scans ahead.
 
 Infix operators bind, from the loosest: the path former `=`, `|>`, `||`,
 `&&`, the comparisons, `|`, `^`, `&`, `+` and `-`, then `*`, `/` and
@@ -179,6 +195,8 @@ before it.
 | `(\| x \| y -> 1)` | a sum of `x` and `y` keeps `-> 1` as an error |
 | `(let x := 1)` | the binding keeps `(missing body)` |
 | `(let x := with; x)` | the binding keeps `(missing value)` after `with` |
+| `with (alloc r)` | the scope keeps `(missing body)` |
+| `with 3 (x)` | the scope keeps `(missing handler)` and `(missing body)`, then an error |
 | `let f := (a;` then `let g := 0` | the group closes before `let g`, which stays a declaration |
 
 A local binding that reaches the end of input or another `let` without
@@ -186,8 +204,8 @@ its semicolon was never local. The parser returns to that `let`, ends the
 group there with a missing close and reads the `let` as the next
 declaration. Each `let` is reread at most once, so the work stays linear.
 
-Other missing nodes name `with`, `arms`, `name`, `define` for `:=` and
-`value`. A token that cannot continue the current list becomes an
+Other missing nodes name `with`, `arms`, `name`, `define` for `:=`,
+`value` and `handler`. A token that cannot continue the current list becomes an
 `(error ...)` node together with the operand after it. Any closing
 delimiter or `let` ends a group. A recovered tree never counts as a
 parse: `syntax_complete` is false whenever the tree has a missing or
@@ -207,6 +225,7 @@ spelling. Every other node is a parenthesized list.
 | Typed element, result, signature | `(: x t)` |
 | Clause list, clause, guard | `(clauses ...)`, `(clause (x y) (when g) body)` |
 | Match | `(match subject (clauses ...))` |
+| Handler scope | `(scope handler body)` |
 | Usage | `(@ x 1)` |
 | Path | `(= x y)` |
 | Field, update, rename | `(field x 1)`, `(update x 2)`, `(rename local answer)` |
@@ -279,8 +298,12 @@ next source. The filter prints `L<reason>@<offset>` and traps.
 | 8 | 200,000 bytes of filter output, a tree or a layout |
 
 The nesting limit bounds the native call depth of the descent: 15
-nested parentheses, 10 nested callbacks or 15 nested matches. The height
-limit bounds every consumer that walks the tree. Every parser loop takes
+nested parentheses, 10 nested callbacks, 15 nested matches or 15 nested
+scopes. A handler that starts with a binding, as in
+`(let x := with (let x := with (x); x); x)`, nests one level per handler,
+so the height stops the 21st and the nesting limit stops deeper input
+while it descends. The height limit bounds every consumer that walks the
+tree. Every parser loop takes
 a step before it reads a token and advances by at least one token or
 ends, so the step budget only turns a defect into a failure.
 
@@ -303,4 +326,11 @@ layout counts one column per scalar and does not wrap long lines.
 from these trees. The
 [next-dialect checker](../elaborate/) checks complete trees of
 declarations.
+The checker, the evaluator and the generator do not read a scope yet, and
+the tree image's kind table stops before it. The editor reports a scope's
+missing body with the message for a clause body. The `cleanup` row of
+[usage.jsonl](../../tests/elaboration/usage.jsonl), written before the
+handler rules, spells `let _ := with defer (finish x);`, which rule 13
+reads as a scope around `finish x`. Its callback reading needs
+`with (defer (finish x));`, and the row awaits that decision.
 See [the syntax tests](../../tests/compiler/syntax/README.md).
