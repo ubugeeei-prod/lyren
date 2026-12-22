@@ -66,13 +66,16 @@ consume a buffer on one path only. A frame drops the buffer only where
 an arm kept it, as destruction_conditional asks of a field. After two
 matches whose inner arm consumed it, the buffer is not definitely live,
 as destruction_join asks. The next three fail before and after the
-stream is published, next to
-destruction_partial. The last five check the owners of the other uses:
-a match owns its subject, a declared value is shared by every use, and a
-future or a clause value owns what its body takes from the moment it is
-made. The evaluator cannot run a declared value that holds a resource,
-nor make a future or clause value that names one, so these witnesses
-read `unsupported 1` and `unsupported 5`.
+stream is published, next to destruction_partial. The next two write a
+cell, as chapter 26 writes a field: the write destroys the old contents
+once, where it runs, and new contents that fail store and drop nothing.
+The last five check
+the owners of the other uses: a match owns its subject, a declared value
+is shared by every use, and a future or a clause value owns what its
+body takes from the moment it is made. The evaluator cannot run a
+declared value that holds a resource, nor make a future or a clause
+value that takes one, so these witnesses read `unsupported 1` and
+`unsupported 5`.
 
 | Case | Next to | Shows |
 | --- | --- | --- |
@@ -102,6 +105,8 @@ read `unsupported 1` and `unsupported 5`.
 | [failing_initializer](cases/failing_initializer.lr) | partial | The buffer's initializer fails: the record's frame destroys only the file. |
 | [published_failure](cases/published_failure.lr) | partial | A failure after construction destroys the whole stream, then its buffer and its file. |
 | [failing_third](cases/failing_third.lr) | partial | Two fields are made before the third fails: they are released from the last one made, `second,first`, and no `triple` is destroyed. |
+| [replaced_contents](cases/replaced_contents.lr) | restore | `cell.set` destroys the old handle in `swap`, where it runs, and the cell destroys the new one with `own`: drops `swap,own`. |
+| [failed_replacement](cases/failed_replacement.lr) | restore | New contents that fail leave the old handle in the cell, which `own`'s frame destroys as the failure unwinds: `first,reason`. |
 | [lent_subject](cases/lent_subject.lr) | borrow | A match in an argument takes the stream lent to the call. Run anyway, `measure` reads a dropped stream: invalid 5. |
 | [declared_move](cases/declared_move.lr) | borrow | A declared handle cannot move into `consume`. |
 | [declared_exclusive](cases/declared_exclusive.lr) | overlap | Nor can it be lent to a `mut` input. |
@@ -211,7 +216,7 @@ printf D | cat - image | ./evaluator
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite, five
-compilations, 34 programs and the 302 of the loan matrix included, in
-3.9 s of user time and 14.0 s of wall time while other builds shared
+compilations, 36 programs and the 302 of the loan matrix included, in
+4.0 s of user time and 21.1 s of wall time while other builds shared
 the machine. On Linux CI the 516 programs of #831 took the suite from
 3.7 to 8.9 seconds.
