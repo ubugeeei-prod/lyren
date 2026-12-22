@@ -40,7 +40,7 @@ files.
 Append [main.lr](main.lr) for the filter. Drop indentation and
 whole-line comments with [bind_input.lr](../build/native/bind_input.lr)
 before compiling, as the workspace builder does. Trimmed, the filter
-takes 80,226 of C0's 81,919 input bytes and the parse filter 39,871.
+takes 80,326 of C0's 81,919 input bytes and the parse filter 39,871.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -131,10 +131,12 @@ parenthesized expression, a sequence `(a; b)`, a clause value such as
   other way round: where a caller of a logging test is expected, a
   function that needs a pure test does not fit.
 - **Recursion.** A recursive use sees the written signature. Nothing in
-  this fragment shrinks structurally, so termination is never certified
-  and the signature must admit `diverge` on the arrow its clause
-  saturates. A recursion without a signature is unsupported, since it
-  would need monomorphic inference of the group.
+  this fragment shrinks structurally, since it reads no sums, so the
+  checker certifies no termination and the signature must admit
+  `diverge` on the arrow its clause saturates. The
+  [group filter](#recursive-groups) certifies structural descent over
+  sums before the checker runs. A recursion without a signature is
+  unsupported, since it would need monomorphic inference of the group.
 - **Futures.** `future e` retains `e` without running it, so making a
   future has no effect and the effects of `e` stay latent in its type.
   Its moves happen when it is made, since a future owns its captures. A
@@ -221,9 +223,9 @@ or an exhausted limit is never a rejection.
 
 | Verdict | Detail |
 | --- | --- |
-| `rejected` | `effect`, `ownership`, `type`, `scope`, `coverage`, `positivity` or `literal` |
+| `rejected` | `effect`, `ownership`, `type`, `scope`, `coverage`, `positivity`, `literal` or `termination` |
 | `unsupported` | `tree`, `binder`, `recursion`, `clauses`, `pattern`, `expression`, `type`, `effects`, `sync`, `import` or `generic` |
-| `limit` | `declarations`, `bindings`, `types`, `steps`, `depth`, `snapshots`, `nesting`, `solutions`, `resolutions` or `references` |
+| `limit` | `declarations`, `bindings`, `types`, `steps`, `depth`, `snapshots`, `nesting`, `solutions`, `resolutions`, `references` or `calls` |
 
 ## Limits and cost
 
@@ -239,6 +241,7 @@ or an exhausted limit is never a rejection.
 | `solutions` | 128 solved effect variables in the calls being checked |
 | `resolutions` | 256 `default` calls in a unit |
 | `references` | 8,192 references between declarations, in the group filter |
+| `calls` | 512 size-change graphs and 65,536 steps of their closure per group, in the group filter |
 
 A declaration is checked on its first use, so a use of a later
 declaration nests its check inside the user's. Each level takes about 13
@@ -258,13 +261,14 @@ hashed, the same unit ran out of native fuel after 1.2 s.
 The group filter checks what
 [recursive groups and productivity](../.x/spec/08-recursion.md) asks
 of a unit after name resolution and before any type: it finds the
-recursive groups and checks that each group of types is strictly
-positive. A unit goes on to the checker only once the filter accepts
-it. Concatenate `lyren/syntax/arena.lr`, `tree.lr`, `words.lr`,
-`print.lr`, `arena.lr`, `scope.lr` and `report.lr`, which give it the
-checker's declaration table, scope rules, limits and verdicts without
-any type, then these files and [recursion.lr](recursion.lr) for the
-filter. Trimmed, it takes 61,480 bytes.
+recursive groups, checks that each group of types is strictly positive
+and decides whether each group of functions terminates. A unit goes on
+to the checker only once the filter accepts it. Concatenate
+`lyren/syntax/arena.lr`, `tree.lr`, `words.lr`, `print.lr`, `arena.lr`,
+`scope.lr` and `report.lr`, which give it the checker's declaration
+table, scope rules, limits and verdicts without any type, then these
+files and [recursion.lr](recursion.lr) for the filter. Trimmed, it takes
+75,332 bytes.
 
 1. [groups.lr](groups.lr) holds the filter's arena and reads what each
    declaration is: a sum, which declares its constructors as names of
@@ -280,9 +284,11 @@ filter. Trimmed, it takes 61,480 bytes.
    recursive group when a member names a member, itself included.
 4. [positivity.lr](positivity.lr) checks each group that holds a sum, a
    record or a nominal type.
+5. [termination.lr](termination.lr) reads the calls of each group of
+   functions as size-change graphs and closes them.
 
-Request `G` prints `accepted` followed by each group of types, as in
-`accepted inductive nat inductive tree`, or the verdict with its detail
+Request `G` prints `accepted` followed by each decided group, as in
+`accepted inductive nat total even,odd`, or the verdict with its detail
 and source offset.
 
 ```text
@@ -319,19 +325,48 @@ positively.
 
 A rejection carries the offset of the offending occurrence. A field
 typed only by its initializer could hide the group, so any occurrence in
-that initializer offends. Its limits are the checker's, and 8,192
-references between declarations, recorded once per declaration. Its own
-arena takes 71,744 bytes beside the syntax arena and the checker's. The
-search visits each declaration and follows each reference once. On
-Apple silicon, 200 functions naming 40 others each, 8,000 references,
-took 0.29 s of user time to read, parse and check, and 210 of them end
-with `limit references`. A chain of 24 member aliases unfolded one
-inside another ends with `limit depth`, while 23 are accepted.
+that initializer offends.
+
+A group of functions is total when the filter certifies it, and
+otherwise it retains `diverge`: such a definition may run, yet it never
+reduces during conversion. A member whose written signature names no
+`diverge` on the arrow its clause saturates asks to be total, and a
+group that cannot be certified rejects it for `termination` at the call
+that starts a failing loop or at the escaping use.
+
+- **Sizes.** An input has its own size. Decomposing it with a
+  constructor of an inductive sum gives payloads that are strictly
+  smaller, and a name that binds the whole subject or a local `let` of a
+  sized name keeps the size. A rebuilt value, a call's result and
+  anything else relate to no input. A payload of a coinductive sum is no
+  smaller, since its value may go on forever.
+- **Graphs.** Each call of a member records how the callee's first four
+  inputs relate to the caller's: smaller, equal or unknown. The graphs
+  are closed under composition, and every idempotent graph of a member
+  back to itself must shrink one input on its diagonal.
+- **Escapes.** A member used other than in a full call, as an argument
+  or by partial application, may be called from anywhere, so its group
+  is not certified. A value in a group runs before the program and
+  cannot retain `diverge`, so its group must be certified.
+
+Its limits are the checker's, 8,192 references between declarations,
+recorded once per declaration, and per group of functions 512 graphs and
+65,536 steps of their closure, each meeting of two graphs, entry and
+comparison taking one. Its own arena takes 86,108 bytes beside the
+syntax arena and the checker's. The search visits each declaration and
+follows each reference once. On Apple silicon, 200 functions naming 40
+others each, 8,000 references, took 0.29 s of user time to read, parse
+and check, and 210 of them end with `limit references`. A chain of 24
+member aliases unfolded one inside another ends with `limit depth`,
+while 23 are accepted. A ring of 10 functions, each calling the next on
+the same input, retains `diverge` after 0.18 s, and a ring of 14 ends
+with `limit calls` after 0.19 s.
 
 ## Not yet
 
 Effect rows of several variables, recursion without a signature,
-certified termination, reading a cell, `sync`, isolated local state,
+the group filter's certificates in the checker, reading a cell, `sync`,
+isolated local state,
 written future types, failure handlers, randomness, usage annotations,
 linear values, one-shot clause values, destructors, products other than
 records, positional and spread record arguments, field projection, sums,

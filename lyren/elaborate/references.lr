@@ -2,6 +2,24 @@
 // rules: a local wins over a declaration, and a declaration over the
 // prelude. Clause inputs, arm patterns and local bindings bring locals into
 // scope, so a name they shadow never counts as a reference.
+//
+// The same walk reads the calls of a recursive function group when
+// register 28 holds one: a call of a member records its size-change graph
+// and any other use of a member is an escape. In this filter a binding's
+// type word holds its size: zero when its value has no known relation to
+// an input of the function being read, else that input's position plus
+// one, doubled, plus one when the value is strictly smaller.
+let pass_references := 0
+
+let pass_calls := 1
+
+let size_of :=
+  | (e : bytes) (index : u32) : u32 -> binding_type e index
+
+let strictly_smaller :=
+  | (sized : u32) : u32 -> match sized with
+    | 0 -> 0
+    | _ -> ((sized / 2) * 2) + 1
 
 // Record that the declaration being read refers to target, once per
 // declaration. A constructor stands for the sum that declares it.
@@ -32,34 +50,55 @@ let referent :=
       | 0 -> find_declaration b e node
       | _ -> 0
 
+// The function of the group whose calls are being read that a name
+// refers to, plus one, or zero.
+let member_named :=
+  | (b e g : bytes) (node : u32) : u32 -> (
+    let found := referent b e node;
+    let root := load_word g 32;
+    match true with
+      | _ when (load_word g 28) == pass_references -> 0
+      | _ when found == 0 -> 0
+      | _ when opposite ((form_of g (found - 1)) == form_function) -> 0
+      | _ when in_group g (found - 1) root -> found
+      | _ -> 0
+  )
+
+// While calls are read, a use of a member that is no call lets the
+// function escape, and the first such use is kept.
 let refer :=
   | (b e g : bytes) (node : u32) : u32 -> (
     let found := referent b e node;
-    match found with
-      | 0 -> 0
+    let escaping := 0 < (member_named b e g node);
+    match true with
+      | _ when escaping -> match load_word g 40 with
+        | 0 -> store_word g 40 node
+        | _ -> 0
+      | _ when (load_word g 28) == pass_calls -> 0
+      | _ when found == 0 -> 0
       | _ -> refer_to e g (found - 1) (node_start b node)
   )
 
 let bind_name :=
-  | (b e : bytes) (node : u32) : u32 -> match wildcard b node with
+  | (b e : bytes) (node sized : u32) : u32 -> match wildcard b node with
     | true  -> 0
-    | false -> push_binding b e node 0
+    | false -> push_binding b e node sized
 
 // Bind the names a pattern introduces: a name, the left side of an
 // ascription, a usage's name and the members of a group or a product.
 let bind_pattern :=
-  | (b e : bytes) (pattern : u32) : u32 -> match node_kind b pattern with
-    | 1  -> bind_name b e pattern
-    | 11 -> bind_pattern b e (first_child b pattern)
-    | 21 -> bind_pattern b e (first_child b pattern)
-    | _  -> bind_patterns b e (first_child b pattern)
+  | (b e : bytes) (pattern sized : u32) : u32 -> match node_kind b pattern with
+    | 1  -> bind_name b e pattern sized
+    | 11 -> bind_pattern b e (first_child b pattern) sized
+    | 21 -> bind_pattern b e (first_child b pattern) sized
+    | _  -> bind_patterns b e (first_child b pattern) sized
 
 let bind_patterns :=
-  | (b e : bytes) (pattern : u32) : u32 -> match pattern with
+  | (b e : bytes) (pattern sized : u32) : u32 -> match pattern with
     | 0 -> 0
     | _ -> (
-      let _ := bind_pattern b e pattern;
-      bind_patterns b e (next_sibling b pattern)
+      let _ := bind_pattern b e pattern sized;
+      bind_patterns b e (next_sibling b pattern) sized
     )
 
 // Whether a pattern's name is a constructor: one that a sum of the unit
@@ -78,31 +117,68 @@ let constructs :=
       | _ -> (form_of g (found - 1)) == form_constructor
   )
 
+// Decomposing a value strictly shrinks it, unless its constructor belongs
+// to a coinductive group, whose values may go on forever.
+let payload_size :=
+  | (b e g : bytes) (constructor sized : u32) : u32 -> (
+    let found := referent b e constructor;
+    let sum := match found with
+      | 0 -> 0
+      | _ -> declaring_sum g (found - 1);
+    let root := match found with
+      | 0 -> 0
+      | _ -> component_of g sum;
+    match true with
+      | _ when found == 0 -> strictly_smaller sized
+      | _ when root == 0 -> strictly_smaller sized
+      | _ when (group_status g (root - 1)) == group_coinductive -> 0
+      | _ -> strictly_smaller sized
+  )
+
 // Bind the names an arm's payload introduces. A constructor inside it, as
 // cons in some (cons (h, t)), binds nothing and refers to its sum.
 let bind_payload :=
-  | (b e g : bytes) (pattern : u32) : u32 -> (
+  | (b e g : bytes) (pattern sized : u32) : u32 -> (
     let head := first_child b pattern;
     match node_kind b pattern with
       | 1 -> match constructs b e g pattern with
         | true  -> refer b e g pattern
-        | false -> bind_name b e pattern
+        | false -> bind_name b e pattern sized
       | 7 -> match constructs b e g head with
         | true  -> (
           let _ := refer b e g head;
-          bind_payloads b e g (next_sibling b head)
+          let inner := payload_size b e g head sized;
+          bind_payloads b e g (next_sibling b head) inner
         )
-        | false -> bind_payloads b e g head
-      | _ -> bind_payloads b e g head
+        | false -> bind_payloads b e g head sized
+      | _ -> bind_payloads b e g head sized
   )
 
 let bind_payloads :=
-  | (b e g : bytes) (pattern : u32) : u32 -> match pattern with
+  | (b e g : bytes) (pattern sized : u32) : u32 -> match pattern with
     | 0 -> 0
     | _ -> (
-      let _ := bind_payload b e g pattern;
-      bind_payloads b e g (next_sibling b pattern)
+      let _ := bind_payload b e g pattern sized;
+      bind_payloads b e g (next_sibling b pattern) sized
     )
+
+// The size of an expression that names a local, possibly in parentheses.
+// Anything else, a rebuilt value or a call's result among them, has none.
+let size_at :=
+  | (b e : bytes) (node : u32) : u32 -> (
+    let inner := first_child b node;
+    let grouped := match (node_kind b node) == tree_group with
+      | true  -> match inner with
+        | 0 -> false
+        | _ -> (next_sibling b inner) == 0
+      | false -> false;
+    let found := find_local b e node;
+    match true with
+      | _ when grouped -> size_at b e inner
+      | _ when opposite ((node_kind b node) == tree_name) -> 0
+      | _ when found == 0 -> 0
+      | _ -> size_of e (found - 1)
+  )
 
 // Walk an expression, a type or a declaration's value and record its
 // references. Every walk takes a step and a level of depth first.
@@ -121,8 +197,9 @@ let walk :=
 let walk_node :=
   | (b e g : bytes) (node : u32) : u32 -> match node_kind b node with
     | 1  -> refer b e g node
+    | 7  -> walk_apply b e g node
     | 10 -> walk_sequence b e g (first_child b node) (binding_count e)
-    | 12 -> walk_clauses b e g (first_child b node)
+    | 12 -> walk_clauses b e g node (first_child b node)
     | 17 -> walk_match b e g node
     | 24 -> walk_alternatives b e g (first_child b node)
     | 25 -> walk_assignment b e g node
@@ -137,8 +214,23 @@ let walk_children :=
       walk_children b e g (next_sibling b node)
     )
 
+// A call of a member of the group whose calls are read records its graph,
+// and its arguments are walked as usual.
+let walk_apply :=
+  | (b e g : bytes) (node : u32) : u32 -> (
+    let head := first_child b node;
+    let callee := member_named b e g head;
+    match callee with
+      | 0 -> walk_children b e g head
+      | _ -> (
+        let _ := record_call b e g node (callee - 1);
+        walk_children b e g (next_sibling b head)
+      )
+  )
+
 // A local binding scopes over the rest of its sequence: its value and
-// type first, then its names.
+// type first, then its names, which keep the size of a value that names a
+// local.
 let walk_sequence :=
   | (b e g : bytes) (element mark : u32) : u32 -> match element with
     | 0 -> pop_bindings e mark
@@ -146,12 +238,18 @@ let walk_sequence :=
       let patterns := first_child b element;
       let _ := match (node_kind b element) == tree_binding with
         | true  -> (
+          let value := last_child b patterns;
           let _ := walk_children b e g (next_sibling b patterns);
-          bind_patterns b e (first_child b patterns)
+          bind_patterns b e (first_child b patterns) (size_at b e value)
         )
         | false -> walk b e g element;
       walk_sequence b e g (next_sibling b element) mark
     )
+
+let last_child :=
+  | (b : bytes) (node : u32) : u32 -> match next_sibling b node with
+    | 0 -> node
+    | _ -> last_child b (next_sibling b node)
 
 // The type of a typed input, which may name an earlier input.
 let walk_input_type :=
@@ -165,59 +263,77 @@ let walk_input_type :=
       | false -> 0
   )
 
-// Inputs come into scope from left to right.
+// Inputs come into scope from left to right. Those of a function whose
+// calls are read have the size of their position, counted from one. An
+// implicit input such as {e : effect} takes no argument and has none.
 let bind_inputs :=
-  | (b e g : bytes) (pattern : u32) : u32 -> match pattern with
+  | (b e g : bytes) (pattern position : u32) : u32 -> match pattern with
     | 0 -> 0
     | _ -> (
+      let explicit := opposite ((node_detail b pattern) == 123);
+      let sized := match position with
+        | 0 -> 0
+        | _ -> position * 2;
+      let next := match true with
+        | _ when position == 0 -> 0
+        | _ when explicit -> position + 1
+        | _ -> position;
       let _ := walk_input_type b e g pattern;
-      let _ := bind_pattern b e pattern;
-      bind_inputs b e g (next_sibling b pattern)
+      let _ := match explicit with
+        | true  -> bind_pattern b e pattern sized
+        | false -> bind_pattern b e pattern 0;
+      bind_inputs b e g (next_sibling b pattern) next
     )
 
-// Each clause binds its inputs for its result type, guard and body.
+// Each clause binds its inputs for its result type, guard and body. Only
+// the clauses of the function whose calls are read give their inputs a
+// size.
 let walk_clauses :=
-  | (b e g : bytes) (clause : u32) : u32 -> match clause with
+  | (b e g : bytes) (list clause : u32) : u32 -> match clause with
     | 0 -> 0
     | _ -> (
       let mark := binding_count e;
       let patterns := first_child b clause;
-      let _ := bind_inputs b e g (first_child b patterns);
+      let first := match list == (load_word g 36) with
+        | true  -> 1
+        | false -> 0;
+      let _ := bind_inputs b e g (first_child b patterns) first;
       let _ := walk_children b e g (next_sibling b patterns);
       let _ := pop_bindings e mark;
-      walk_clauses b e g (next_sibling b clause)
+      walk_clauses b e g list (next_sibling b clause)
     )
 
-// An arm's constructor refers to its sum, and its payload patterns bind.
-// A lone name binds the whole subject.
+// An arm's constructor refers to its sum, and its payload patterns bind
+// values smaller than the subject. A lone name binds the whole subject.
 let bind_arm :=
-  | (b e g : bytes) (first : u32) : u32 -> (
+  | (b e g : bytes) (first sized : u32) : u32 -> (
     let rest := next_sibling b first;
     match true with
       | _ when constructs b e g first -> (
         let _ := refer b e g first;
-        bind_payloads b e g rest
+        bind_payloads b e g rest (payload_size b e g first sized)
       )
-      | _ -> bind_payloads b e g first
+      | _ -> bind_payloads b e g first sized
   )
 
 let walk_arms :=
-  | (b e g : bytes) (arm : u32) : u32 -> match arm with
+  | (b e g : bytes) (arm sized : u32) : u32 -> match arm with
     | 0 -> 0
     | _ -> (
       let mark := binding_count e;
       let patterns := first_child b arm;
-      let _ := bind_arm b e g (first_child b patterns);
+      let _ := bind_arm b e g (first_child b patterns) sized;
       let _ := walk_children b e g (next_sibling b patterns);
       let _ := pop_bindings e mark;
-      walk_arms b e g (next_sibling b arm)
+      walk_arms b e g (next_sibling b arm) sized
     )
 
 let walk_match :=
   | (b e g : bytes) (node : u32) : u32 -> (
     let subject := first_child b node;
     let _ := walk b e g subject;
-    walk_arms b e g (first_child b (next_sibling b subject))
+    let arms := first_child b (next_sibling b subject);
+    walk_arms b e g arms (size_at b e subject)
   )
 
 // A constructor's payload is a list of types after its name.
@@ -264,7 +380,7 @@ let walk_fields :=
       let _ := match assigned with
         | true  -> walk b e g (next_sibling b place)
         | false -> 0;
-      let _ := bind_name b e label;
+      let _ := bind_name b e label 0;
       walk_fields b e g (next_sibling b element)
     )
 

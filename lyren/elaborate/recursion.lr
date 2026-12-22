@@ -2,7 +2,8 @@
 // parse filter, from standard input. G checks the unit's recursive groups
 // after name resolution and before any type, and prints one line: the
 // verdict with its detail and source offset, or accepted followed by each
-// recursive group of types, as in accepted inductive tree.
+// recursive group and what its checks found, as in
+// accepted inductive nat total size.
 let print_name :=
   | (b : bytes) (node : u32) : u32 -> (
     let start := syntax_source_base + (node_start b node);
@@ -31,9 +32,11 @@ let print_members :=
 let group_word_of :=
   | (status : u32) : bytes -> match status with
     | 2 -> "inductive"
-    | _ -> "coinductive"
+    | 3 -> "coinductive"
+    | 4 -> "total"
+    | _ -> "diverge"
 
-// Each group of types in the order of its root, with its members in the
+// Each decided group in the order of its root, with its members in the
 // order of their visits.
 let print_groups :=
   | (b e g : bytes) (root stop : u32) : u32 -> match root < stop with
@@ -54,9 +57,10 @@ let print_groups :=
       print_groups b e g (root + 1) stop
     )
 
-// Check the recursive groups of a parsed unit without running it. A
-// recovered tree is unsupported, never rejected. Return the verdict, zero
-// when every group is accepted.
+// Check the recursive groups of a parsed unit without running it: their
+// positivity first, so a function's calls know which values are finite,
+// then their termination. A recovered tree is unsupported, never
+// rejected. Return the verdict, zero when every group is accepted.
 let group_unit :=
   | (b e g : bytes) (root : u32) : u32 -> (
     let _ := elaborate_reset e;
@@ -65,19 +69,22 @@ let group_unit :=
       | _ when root == 0 -> unsupported e missing_complete_tree 0
       | _ when opposite (syntax_complete b) -> unsupported e missing_complete_tree 0
       | _ when (node_detail b root) == 0 -> unsupported e missing_expression 0
-      | _ -> (
-        let _ := collect_declarations b e (first_child b root);
-        let _ := match elaborate_failed e with
-          | true  -> 0
-          | false -> classify_declarations b e g;
-        let _ := match elaborate_failed e with
-          | true  -> 0
-          | false -> read_all_references b e g 0;
-        let _ := match elaborate_failed e with
-          | true  -> 0
-          | false -> find_components e g;
-        check_groups b e g 0 (declaration_count e)
-      );
+      | _ -> collect_declarations b e (first_child b root);
+    let _ := match elaborate_failed e with
+      | true  -> 0
+      | false -> classify_declarations b e g;
+    let _ := match elaborate_failed e with
+      | true  -> 0
+      | false -> read_all_references b e g 0;
+    let _ := match elaborate_failed e with
+      | true  -> 0
+      | false -> find_components e g;
+    let _ := match elaborate_failed e with
+      | true  -> 0
+      | false -> check_groups b e g 0 (declaration_count e);
+    let _ := match elaborate_failed e with
+      | true  -> 0
+      | false -> check_terminations b e g 0 (declaration_count e);
     verdict e
   )
 
