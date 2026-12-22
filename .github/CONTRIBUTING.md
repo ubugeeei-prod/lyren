@@ -111,3 +111,11 @@ the feature makes the rule clearer. Exercise that path with the current
 `lr`, compare observable output and check the cost on large inputs.
 Keep the bootstrap path reproducible and document any remaining stage
 restriction at the point where it matters.
+
+Treat Lyren source as an example readers can copy. Revisit the standard
+library, examples, documentation and generated projects when a new
+construct makes their intent clearer. For example, the
+[line limit rule](../.x/lint/lines.lr) uses typed clauses so callers can
+emit text and numbers without managing a byte offset. Run each example
+with the compiler stage its readers use. Preserve fixtures that exercise
+older syntax or intentionally invalid input.
