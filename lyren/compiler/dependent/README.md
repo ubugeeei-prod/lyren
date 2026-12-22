@@ -246,7 +246,11 @@ Each use instantiates the schema afresh.
 
 A filled type must inhabit its domain (E37). The argument is then checked
 against the filled domain (E37). An implicit input that no rule
-determines is never guessed: the argument reports E36. The filled values
+determines is never guessed: the argument reports E36. A first-class use
+of such a function where an explicit function type is expected, as in
+`let on_nat : forall (x : nat) -> nat := id` or as an argument, reads its
+implicit inputs off that type's domain in the same way. Without an
+expected function type it keeps its schema. The filled values
 become ordinary arguments of the call, so the kernel rechecks them with
 the call's other inputs. A level can no longer be passed positionally to
 an implicit `{u : level}`. Write `(u : level)` for that. Bare `type`
