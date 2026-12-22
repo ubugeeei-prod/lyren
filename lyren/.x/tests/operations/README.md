@@ -24,8 +24,9 @@ release product and requires status 0, an empty stderr and exactly the
 | [channel.lr](channel.lr) | operations_channel | `send 4: failed, returned 4, receiver closed` |
 | [find.lr](find.lr) | none: "Find and any stop at the first success" | `found 16, pulls: 5` over the squares of [0, 100) |
 | [chain.lr](chain.lr) | none: "Chain exhausts the pipeline input first" | `collected 0,1,10,11, input pulls: 3, other pulls: 3` |
+| [enumerate.lr](enumerate.lr) | none: iter.enumerate, `iter[(nat,A),E]` | `(0,4) skip (1,16) skip (2,36) done, pulls: 6` |
 
-find.lr and chain.lr have no row of their own. find.lr checks its rule
+find.lr, chain.lr and enumerate.lr have no row of their own. find.lr checks its rule
 with a counted stage outermost: a search over a long span stops at its
 match, a match before an overflowing item never pulls that item, a miss
 pulls to the end, and any answers true at the first pull and false
@@ -38,6 +39,16 @@ that sees the input end, an empty input or other switches at once, a
 filtered input skips before switching, and an input that fails stops
 the chain before the other is pulled. A chain that pulls the other
 first collects 0 to 8 from the other and never pulls the input.
+
+enumerate.lr joins [enumerate.lr](../../../std/traversal/enumerate.lr)
+after the library and prints every pull of an enumeration, with a
+counted stage under it. Skips keep the index, an empty span ends at its
+first pull, an overflow stops at its word after numbering the item
+before it, a take of two ends after two indices, and an older state
+pulled twice numbers its item 1 both times. A state built at index
+4294967294 numbers one item, then stops with `exhausted` and no further
+source pull. An enumeration that counts skips numbers the squares 0, 2
+and 4.
 
 Each program also runs adjacent cases. take: one item of the failing
 source fails after one pull, two and three items stop without another

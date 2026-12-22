@@ -40,6 +40,7 @@ skip, so each pull does a bounded amount of work.
 | `find_item test t` | iter.find: the first item that passes, pulling nothing after it | `first_match`, `no_match`, `search_failed` |
 | `any_item test t` | iter.any with the pulls of find_item | `answered`, `answer_failed` |
 | `zip right left` | iter.zip in [zip.lr](zip.lr); `next_pair` pulls it | `pair_emitted` with both items, `pair_skipped`, `pair_done`, `pair_unmatched`, `pair_overflowed` |
+| `enumerate t` | iter.enumerate in [enumerate.lr](enumerate.lr); `next_indexed` pulls it | `index_emitted` with the index and the item, `index_skipped`, `index_done`, `index_overflowed`, `index_exhausted` |
 | `collect t` | iter.collect into a region that doubles when full | `collected`, `collect_failed` |
 | `collect_in region t` | iter.collect_in the caller's region of size / 4 words | the same, `region_full` when it overflows |
 | `collect_as sink t` | iter.collect_as with `sum_sink` or `product_sink` | `sunk`, `sink_failed` |
@@ -76,10 +77,20 @@ stops at the first end: `pair_done` when `left` ends, without polling
 partner for. Words need no release, so reporting that item is all that
 releasing it means here. [zip.lr](zip.lr) joins after traversal.lr.
 
+`enumerate t` numbers the items of `t` from zero. Its state is the
+traversal and the index of its next item, so the index costs one word in
+each state and nothing in the arena, and pulling an older state again
+numbers its item as before. A pull pulls `t` once; a skip keeps the
+index and only an emission takes one. The index is a word, so an
+enumeration numbers at most 4294967295 items, indices 0 to 4294967294,
+and the pull after that stops with `index_exhausted` without polling
+`t`. [enumerate.lr](enumerate.lr) joins after traversal.lr.
+
 The [operations programs](../../.x/tests/operations/README.md) check
 take, count, fold and zip against their rows, find and any against the
-rule that both stop at the first success, and chain against the rule
-that it exhausts the pipeline input first.
+rule that both stop at the first success, chain against the rule
+that it exhausts the pipeline input first, and enumerate against its
+numbering.
 
 ## Limits
 
@@ -89,9 +100,9 @@ closure becomes data, and the set of stages is fixed here. Neither is a
 dictionary: a user-defined sink, fold step or source needs a new
 constructor. The budget of `take` and the state of `chain` are shared by
 every successor, so an older state pulled again sees them as they are
-now. A zip is not a
-traversal, so it does not compose with the other stages or consumers.
-Enumerate is not provided.
+now. A zip and an enumeration yield pairs, which are not words, so
+neither is a traversal and neither composes with the other stages or
+consumers.
 
 These are run-time behaviors. None of the static guarantees of the
 contract is checked: nothing stops a program from pulling the same state
