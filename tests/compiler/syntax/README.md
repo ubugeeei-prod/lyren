@@ -12,6 +12,7 @@ in their documented order, then [checks.lr](checks.lr).
 | Equality | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [elaboration.lr](elaboration.lr) | [cases.jsonl](../../elaboration/cases.jsonl) |
 | Limits | [limits.lr](limits.lr) | One byte per run, `n`, `s` or `t` |
 | Sources | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [sources.lr](sources.lr) | The [dependent fixtures](../../dependent/), each followed by NUL |
+| Tokens | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [tokens.lr](tokens.lr) | None |
 
 The runner also builds the [filter](../../../lyren/syntax/main.lr) from
 the library. Through it, it checks a tree, a layout, a recovered source
@@ -105,6 +106,30 @@ It then reads the 11 top-level fixtures in
 to the same tree and format to itself. The runner checks the summary
 line, `sources: 29 cases, 9 layouts, 11 files at a fixed point`.
 
+## Tokens
+
+[tokens.lr](tokens.lr) lists the token table, each kind with its byte
+span, for 18 sources written from the
+[source profile](../../../lyren/.x/spec/03-syntax.md). Malformed UTF-8
+gives one error token per byte: a lone `ff` between two names, as in
+`syntax_invalid` of [syntax.jsonl](../../../lyren/.x/tests/syntax.jsonl),
+a sequence cut short by the end, an overlong form and a surrogate.
+U+202E between two letters is one error token, so no name contains it,
+and a combining acute stays in its name. `→` and `->` are the same token.
+
+The rest read holes in strings. `"a${"b${1}"}"` from `syntax_nested` and
+`"x=${1 + 2}"` are one string each. Braces nest in a hole, `\$` keeps
+`${` as text, and a brace outside a hole is text. A hole left open, a
+line comment in a hole, a line break in a hole and an embedded string
+that consumes the closing brace each make the literal one error token.
+Two literals with holes in one application stay two tokens.
+
+One literal with 8,000 holes in a row stays one token, so the lexer
+leaves each hole before the next. `let s := "${"a"}" // kept` must lay
+out to itself: a lexer that split the holes made the layout put spaces
+into the literal. The runner checks the summary line,
+`tokens: 18 cases, 8000 holes in one literal, 1 layout`.
+
 ## Limits
 
 Each limit accepts its last valid input, then fails one step past it with
@@ -119,6 +144,7 @@ exercise the recursion of both passes.
 | `n` | Nested matches | 15 | Depth |
 | `n` | All nine operator levels in parentheses | 10 | Depth |
 | `n` | Function type arrows | 30 | Depth |
+| `n` | Nested holes `"${"${x}"}"` | 32 | Depth |
 | `n` | `x + x + ...` | 62 operators | Height |
 | `s` | Source bytes | 65,535 | Source |
 | `s` | `f $ $ ...` | 1,024 error tokens | Repairs |
