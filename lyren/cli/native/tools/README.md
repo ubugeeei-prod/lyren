@@ -93,6 +93,7 @@ the CLI diagnostic renderer for human or JSON output.
 | 43 | Verify the pinned checker, then validate its status and diagnostic. |
 | 44 | Run xcrun as for 24, then check its macOS SDK path. |
 | 45 | Run the Darwin linker between two Mach-O checks, then publish. |
+| 46 | Link a lowered Darwin program privately, run it and remove it. |
 
 For operation 26 a leading equals byte distinguishes an empty value from
 an absent variable. Only ENOENT yields the missing kind for operation 27.
@@ -106,6 +107,15 @@ leaves exactly one LF after the path. Operation 45 requires an argument
 tail ending in `-o NAME.link NAME.o`. Before linking, NAME.o must be an
 arm64 Mach-O object. Afterwards NAME.link must be an arm64 executable,
 and only then does `/bin/mv -f` replace NAME. Linux helpers refuse it.
+
+Operation 46 reads a little-endian object length, the object and the
+program's input on stdin. It writes the object into a new directory from
+`mktemp -d /private/tmp/lr.XXXXXXXX`. A child performs the operation 45
+checks around `/usr/bin/ld` and execs the program on the remaining input,
+with the response as stdout and without fd 3. The parent then removes the
+three known files and the directory and exits with the program's status.
+A link failure reaches the driver on fd 3. A failing program is a result
+the driver flags, as for a failing filter. Linux helpers refuse it.
 
 Only an explicitly requested, unbound bare task or adapter name searches
 PATH. Relative components resolve in the requested directory. A permission

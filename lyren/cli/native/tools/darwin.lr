@@ -92,11 +92,14 @@ let query_realpath :=
       | _ -> invalid (path, "Cannot resolve tool path.")
   )
 
+let macho_file :=
+  | (dir : u32, name : u32, kind : u32) : u32 ->
+    macho_path (cat (dir, literal "/", name), kind)
+
 // Require more than 32 bytes, the arm64 Mach-O magic and CPU type, and
 // the file type kind (1 for an object, 2 for an executable).
-let macho_file :=
-  | (dir : u32, name : u32, kind : u32) : u32 -> (
-    let path := cat (dir, literal "/", name);
+let macho_path :=
+  | (path : u32, kind : u32) : u32 -> (
     let fd := host_open (133120, 0, buffer path);
     let header := alloc 33;
     let n := match fd < 2147483648 with
@@ -143,6 +146,102 @@ let darwin_link :=
     match status with
       | 0 -> 0
       | _ -> invalid (target, "Cannot publish the linked program.")
+  )
+
+// Operation 46 links a lowered program in a private directory and runs it
+// for the driver. Stdin holds the object's length as a little-endian
+// word, the object and then the program's input. A child links and execs
+// the program, so the parent can remove the directory and its three known
+// files after any failure. It exits with the program's status. Link errors
+// reach the driver on fd 3, which the program never inherits.
+let lowered_program :=
+  | (_ : u32) -> (
+    let header := alloc 4;
+    let _ := read_all (0, header, 0, 4);
+    let mktemp := literal "/usr/bin/mktemp\x00-d\x00/private/tmp/lr.XXXXXXXX";
+    let (made, line) := inspect (mktemp, false);
+    let _ := match made with
+      | 0 -> 0
+      | _ -> failure (literal "Cannot create a program directory.");
+    let dir := slice (line, 0, (length line) - 1);
+    let program := append (dir, literal "/program");
+    let object := append (program, literal ".o");
+    let fd := io_result (host_open (133697, 384, buffer object));
+    let _ := copy_input (fd, load_word (header, 0), alloc 32768);
+    let _ := io_result (host_close fd);
+    let pid := io_result (host_fork 0);
+    match pid with
+      | 0 -> link_and_run program
+      | _ -> (
+        let status := io_result (host_wait pid);
+        let staged := append (program, literal ".link");
+        let files := separate (program, separate (object, staged));
+        let _ := inspect (append (literal "/bin/rm\x00-f\x00", files), false);
+        let _ := inspect (append (literal "/bin/rmdir\x00", dir), false);
+        match status % 128 with
+          | 0 -> process_exit (status / 256)
+          | _ -> process_exit (128 + (status % 128))
+      )
+  )
+
+// Copy n bytes of stdin to fd in pieces. An object can exceed the arena.
+let copy_input :=
+  | (fd : u32, n : u32, b : bytes) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (
+      let k := chunk (n, size b);
+      let _ := read_all (0, b, 0, k);
+      let _ := write_all (fd, b, 0, k);
+      copy_input (fd, n - k, b)
+    )
+
+// Check the object, link it against the active SDK with the inherited
+// environment, check the executable and replace the program, as operation
+// 45 does. Then close fd 3 and exec the program on the rest of stdin.
+let link_and_run :=
+  | (program : u32) : u32 -> (
+    let object := append (program, literal ".o");
+    let staged := append (program, literal ".link");
+    let _ := macho_path (object, 1);
+    let ld := "/usr/bin/ld\x00-arch\x00arm64\x00-platform_version\x00macos\x00";
+    let flags := cat (literal ld, literal "13.0\x0013.0\x00-syslibroot\x00", sdk_dir 0);
+    let files := separate (staged, object);
+    let args := cat (flags, literal "\x00-lSystem\x00-o\x00", files);
+    let (linked, _) := inspect (args, true);
+    let _ := match linked with
+      | 0 -> macho_path (staged, 2)
+      | _ -> invalid (staged, "The system linker failed.");
+    let cmd := append (literal "/bin/mv\x00-f\x00", separate (staged, program));
+    let (moved, _) := inspect (cmd, false);
+    let _ := match moved with
+      | 0 -> 0
+      | _ -> invalid (program, "Cannot publish the linked program.");
+    let _ := io_result (host_close 3);
+    let _ := host_exec (buffer program);
+    process_exit 127
+  )
+
+// xcrun prints one absolute path. Reject control bytes and allow one
+// trailing LF before the path enters the linker's argv.
+let sdk_dir :=
+  | (_ : u32) : u32 -> (
+    let query := literal "/usr/bin/xcrun\x00--sdk\x00macosx\x00--show-sdk-path";
+    let (status, reply) := inspect (query, true);
+    let b := buffer reply;
+    let end := sdk_end (b, 0);
+    let count := match get (b, end) with
+      | 10 -> end + 1
+      | _  -> end;
+    let absolute := match status with
+      | 0 -> (get (b, 0)) == 47
+      | _ -> false;
+    let single := match absolute with
+      | true  -> count == (length reply)
+      | false -> false;
+    let _ := match single with
+      | true  -> 0
+      | false -> failure (literal "Expected an absolute macOS SDK path from xcrun.");
+    slice (reply, 0, end)
   )
 
 // Consume whole NUL-delimited names. A newline in a name invalidates
