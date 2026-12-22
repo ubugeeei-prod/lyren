@@ -84,8 +84,10 @@ the checker.
 | [wide_ring](cases/wide_ring.lr) | runtime | Fourteen end with `limit calls` at the group's root `f0` before native fuel runs out. |
 | [value_cycle](cases/value_cycle.lr) | same | `let count : u32 := count`: values alone must terminate too. |
 | [value_pair](cases/value_pair.lr) | same | Two values that need each other. |
-| [cyclic_stream](cases/cyclic_stream.lr) | guard | A stream value that names itself in its lazy tail is left undecided. |
-| [stream_helper](cases/stream_helper.lr) | guard | So is a group of a stream value and a function that returns it. |
+| [cyclic_stream](cases/cyclic_stream.lr) | guard | A stream value that names itself in its lazy tail is productive. |
+| [stream_helper](cases/stream_helper.lr) | guard | So is a stream value that delays a call of a function returning it. |
+| [stream_pair](cases/stream_pair.lr) | bad_stream | Two stream values that are each other loop without a constructor. |
+| [strict_value](cases/strict_value.lr) | forced | A stream value in a strict field of its own constructor. |
 | [fifth_input](cases/fifth_input.lr) | subterm | A descent in the fifth input, which no graph keeps, is unsupported, not rejected. |
 | [wide_first](cases/wide_first.lr) | subterm | The same five inputs with the descent in the first are total. |
 | [guarded](cases/guarded.lr) | guard | `cons (1, ones ())` delays the call in its lazy tail: productive. |
@@ -134,6 +136,8 @@ Each of these changes made the replay fail.
 - Rejecting a failing loop in spite of a member wider than its graphs:
   case fifth_input is `rejected termination at skip`, `verdict: differs
   from the status`.
+- Counting the name of a value in a delayed place as an edge: case
+  cyclic_stream becomes `rejected productivity at ones`.
 
 ## Run on Apple silicon
 
@@ -161,8 +165,8 @@ printf C | cat - image | ./checker
 printf R | cat - image | ./evaluator
 ```
 
-The trimmed group filter takes 80,678 of C0's 81,919 input bytes. On
+The trimmed group filter takes 80,827 of C0's 81,919 input bytes. On
 darwin-01 a replica of the suite's harness, whose `build` links Mach-O
 objects with the system linker, ran the whole suite in 11.7 s while
-other builds shared the machine, including six compilations and 56
+other builds shared the machine, including six compilations and 58
 programs.
