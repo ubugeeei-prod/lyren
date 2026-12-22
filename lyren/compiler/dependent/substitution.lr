@@ -2,7 +2,7 @@
 // itself is returned verbatim. Rebuild neutral applications through apply
 // because substituting a function can expose a new beta redex.
 let replacement :=
-  | (b : bytes, env : u32, key : u32) : u32 -> match env with
+  | (b : bytes) (env key : u32) : u32 -> match env with
     | 0 -> 0
     | _ when (get (b, env)) == 32 -> (
       let lambda := first (b, env);
@@ -11,7 +11,7 @@ let replacement :=
         | false -> 0
     )
     | _ when (first (b, env)) == key -> second (b, env)
-    | _ -> replacement (b, third (b, env), key)
+    | _ -> replacement b (third (b, env)) key
 
 // A single neutral needs just one identity test. Literals and primitive
 // types cannot contain a key. Charge the usual substitution depth even
@@ -26,7 +26,7 @@ let atomic_instance :=
   )
 
 let instance :=
-  | (b : bytes, binder : u32, arg : u32) : u32 -> (
+  | (b : bytes) (binder arg : u32) : u32 -> (
     let key := first (b, binder);
     let body := third (b, binder);
     let kind := get (b, body);
@@ -34,12 +34,12 @@ let instance :=
       | 1 -> atomic_instance b body key arg
       | 2 -> atomic_instance b body key arg
       | _ when (kind - 5) < 4 -> atomic_instance b body key arg
-      | _ -> subst (b, node (b, 25, 0, key, arg, 0), body)
+      | _ -> subst b (node (b, 25, 0, key, arg, 0)) body
   )
 
 let apply :=
-  | (b : bytes, head : u32, arg : u32) : u32 -> match get (b, head) with
-    | 12 -> instance (b, head, arg)
+  | (b : bytes) (head arg : u32) : u32 -> match get (b, head) with
+    | 12 -> instance b head arg
     | _  -> node (b, 10, 0, head, arg, 0)
 
 // Semantic applications have two spare words. Cache one operation per
@@ -60,13 +60,13 @@ let application_key :=
   )
 
 let cached_application :=
-  | (b : bytes, term : u32, key : u32) : u32 ->
+  | (b : bytes) (term key : u32) : u32 ->
     match (third (b, term)) == (application_key b key) with
       | true  -> load32 (b, term + 4)
       | false -> 0
 
 let save_application :=
-  | (b : bytes, term : u32, key : u32, result : u32) : u32 -> match result with
+  | (b : bytes) (term key result : u32) : u32 -> match result with
     | 0 -> 0
     | _ -> (
       let _ := store32 (b, term + 4, result);
@@ -75,19 +75,19 @@ let save_application :=
     )
 
 let subst_application :=
-  | (b : bytes, env : u32, term : u32) : u32 -> (
-    let cached := cached_application (b, term, env);
+  | (b : bytes) (env term : u32) : u32 -> (
+    let cached := cached_application b term env;
     match cached with
       | 0 -> (
-        let head := subst (b, env, first (b, term));
-        let arg := subst (b, env, second (b, term));
-        save_application (b, term, env, apply (b, head, arg))
+        let head := subst b env (first (b, term));
+        let arg := subst b env (second (b, term));
+        save_application b term env (apply b head arg)
       )
       | _ -> cached
   )
 
 let parameter :=
-  | (b : bytes, key : u32, domain : u32) : u32 -> match get (b, domain) with
+  | (b : bytes) (key domain : u32) : u32 -> match get (b, domain) with
     | 4 -> level b key 0
     | _ -> key
 
@@ -97,47 +97,47 @@ let parameter :=
 // usage, zero when unrestricted, and byte two marks braces and an
 // inferred zero. A fresh key keeps all of them and the original spelling.
 let rebind :=
-  | (b : bytes, env : u32, term : u32) : u32 -> (
-    let domain := subst (b, env, second (b, term));
+  | (b : bytes) (env term : u32) : u32 -> (
+    let domain := subst b env (second (b, term));
 
     let old := first (b, term);
 
-    let key := node (b, 1, 0, 0, subst (b, env, second (b, old)), third (b, old));
+    let key := node (b, 1, 0, 0, subst b env (second (b, old)), third (b, old));
 
     let flags := mark_braces (b, key, get (b, old + 2));
 
-    let inner := node (b, 25, 0, old, parameter (b, key, domain), env);
-    node (b, get (b, term), 0, key, domain, subst (b, inner, third (b, term)))
+    let inner := node (b, 25, 0, old, parameter b key domain, env);
+    node (b, get (b, term), 0, key, domain, subst b inner (third (b, term)))
   )
 
 let subst :=
-  | (b : bytes, env : u32, term : u32) : u32 -> (
+  | (b : bytes) (env term : u32) : u32 -> (
     let depth := enter b;
 
     let result := match get (b, term) with
       | _ when failed b -> 0
       | 1  -> (
-        let value := replacement (b, env, term);
+        let value := replacement b env term;
         match value with
           | 0 -> term
           | _ -> value
       )
-      | 3  -> universe b (subst (b, env, first (b, term)))
-      | 10 -> subst_application (b, env, term)
-      | 11 -> rebind (b, env, term)
-      | 12 -> rebind (b, env, term)
+      | 3  -> universe b (subst b env (first (b, term)))
+      | 10 -> subst_application b env term
+      | 11 -> rebind b env term
+      | 12 -> rebind b env term
       | 15 -> match first (b, term) with
         | 0 -> term
         | _ -> (
-          let value := replacement (b, env, first (b, term));
+          let value := replacement b env (first (b, term));
           match value with
             | 0 -> term
             | _ -> shift b value (second (b, term))
         )
       | 16 -> maximum b
-        (subst (b, env, first (b, term)))
-        (subst (b, env, second (b, term)))
-      | 17 -> rebind (b, env, term)
+        (subst b env (first (b, term)))
+        (subst b env (second (b, term)))
+      | 17 -> rebind b env term
       | _  -> term;
     leave (b, result)
   )
@@ -145,7 +145,7 @@ let subst :=
 let opened :=
   | (b : bytes) (env term : u32) -> match env with
     | 0 -> term
-    | _ -> subst (b, env, term)
+    | _ -> subst b env term
 
 // Open matching lambdas together. Carry both renamings down the
 // telescope so substitution visits the final body just once per side.
@@ -159,7 +159,7 @@ let compare_open :=
       let _ := leave (b, 0);
       same
     )
-    | _ -> convertible (b, opened b left x, opened b right y)
+    | _ -> convertible b (opened b left x) (opened b right y)
 
 // A reconstructed signature can already use the value's binder.
 // That identity only suffices outside pending substitutions.
@@ -181,12 +181,12 @@ let same_input :=
       | _ when usage == theirs -> true
       | _ when usage == 0      -> false
       | _ when theirs == 0     -> false
-      | _                      -> convertible (b, usage, theirs);
+      | _                      -> convertible b usage theirs;
     match (braces (b, p)) == (braces (b, q)) with
       | false -> false
       | true  -> match same_usage with
         | false -> false
-        | true  -> convertible (b, domain, other)
+        | true  -> convertible b domain other
   )
 
 let same_binder :=
@@ -196,9 +196,9 @@ let same_binder :=
     match same_input b left x right y domain other with
       | false -> false
       | true  -> match shared_binder b left x right y with
-        | true  -> convertible (b, third (b, x), third (b, y))
+        | true  -> convertible b (third (b, x)) (third (b, y))
         | false -> (
-          let key := parameter (b, fresh b, domain);
+          let key := parameter b (fresh b) domain;
           let lhs := node (b, 25, 0, first (b, x), key, left);
           let rhs := node (b, 25, 0, first (b, y), key, right);
           compare_open b lhs (third (b, x)) rhs (third (b, y))
@@ -210,25 +210,25 @@ let same_binder :=
 // recursion budget, so it must establish equality again.
 let same_application :=
   | (b : bytes) (x y depth : u32) : bool -> (
-    let prior := cached_application (b, x, y);
+    let prior := cached_application b x y;
     match prior < depth with
       | false -> true
       | true  -> match equal_children b x y with
         | false -> false
         | true  -> (
-          let _ := save_application (b, x, y, depth);
+          let _ := save_application b x y depth;
           true
         )
   )
 
 let equal_children :=
   | (b : bytes) (x y : u32) : bool ->
-    match convertible (b, first (b, x), first (b, y)) with
+    match convertible b (first (b, x)) (first (b, y)) with
       | false -> false
-      | true  -> convertible (b, second (b, x), second (b, y))
+      | true  -> convertible b (second (b, x)) (second (b, y))
 
 let convertible :=
-  | (b : bytes, x : u32, y : u32) : bool -> (
+  | (b : bytes) (x y : u32) : bool -> (
     let depth := enter b;
 
     let answer := match true with
