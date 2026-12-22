@@ -1,8 +1,10 @@
 // Suite 39 builds the next-dialect checker's filter from lyren/elaborate
 // and runs it on the tree image that the parse filter writes for every
-// construction fixture, as a user would. A separate comparator then
-// checks each verdict against lyren/.x/tests/defaults.jsonl or the
-// adjacent cases, and its listing must match rows.txt.
+// construction fixture, as a user would. The reference evaluator in
+// lyren/interpret then runs the same image of each accepted scenario
+// program. A separate comparator checks each verdict and run against
+// lyren/.x/tests/defaults.jsonl or the adjacent cases, and its listing
+// must match rows.txt.
 //
 // Each name below is a fixture file and the id of its row. A row of
 // defaults.jsonl without a fixture is listed as pending.
@@ -15,7 +17,7 @@ let default_rows :=
 let default_cases :=
   | (_ : u32) : bytes -> (
     let neighbors := "edge byte kept representation unit_entry distinct ";
-    append_bytes (neighbors, "identity twin marked body")
+    append_bytes (neighbors, "identity twin marked body widen")
   )
 
 let syntax_source :=
@@ -23,6 +25,9 @@ let syntax_source :=
 
 let checker_source :=
   | (leaf : bytes) : bytes -> append_bytes ("lyren/elaborate/", leaf)
+
+let evaluator_source :=
+  | (leaf : bytes) : bytes -> append_bytes ("lyren/interpret/", leaf)
 
 // join reads each part whole into the 64 KiB buffer, so the parser and
 // the checker are joined separately before each unit.
@@ -48,7 +53,7 @@ let shared_sources :=
   )
 
 // The parser's arena and the tree image loader stand in for the parser
-// in the checker's filter.
+// in the checker's and the evaluator's filters.
 let loader_sources :=
   | (dir buffer shared : bytes) : bytes -> (
     let loader := append_bytes (dir, "defaults-loader.lr");
@@ -78,6 +83,24 @@ let filter_sources :=
     full
   )
 
+// The loader, the evaluator, its report and its filter.
+let evaluator_sources :=
+  | (dir buffer loader : bytes) : bytes -> (
+    let values := append_bytes (dir, "defaults-values.lr");
+    let arena := evaluator_source "arena.lr";
+    let _ := join (buffer, values, loader, arena, evaluator_source "values.lr");
+    let evaluator := append_bytes (dir, "defaults-evaluator.lr");
+    let evaluate := evaluator_source "evaluate.lr";
+    let _ := join (buffer, evaluator, values, evaluate, evaluator_source "guards.lr");
+    let entry := append_bytes (dir, "defaults-entry.lr");
+    let runs := evaluator_source "run.lr";
+    let observing := evaluator_source "observe.lr";
+    let _ := join (buffer, entry, runs, observing, evaluator_source "main.lr");
+    let full := append_bytes (dir, "defaults-evaluator-full.lr");
+    let _ := join (buffer, full, evaluator, "", entry);
+    full
+  )
+
 // The parser and the parse filter, which writes the tree image.
 let parse_sources :=
   | (dir buffer parser : bytes) : bytes -> (
@@ -98,25 +121,31 @@ let comparator_sources :=
     full
   )
 
-// Drop indentation and whole-line comments first, as the workspace
-// builder does, so no unit reaches C0's 81,919 input bytes. The compiled
-// image is the same. Trim in a child so its buffers stay out of this
-// arena.
-let trim_sources :=
-  | (dir parse_full filter_full compare_full : bytes) : u32 -> (
-    let pid := checked (host_fork 0, "trim fork");
+// Drop indentation and whole-line comments, as the workspace builder
+// does, so no unit reaches C0's 81,919 input bytes, then compile the
+// tool. The compiled image is the same.
+let trimmed_tool :=
+  | (dir trim full name : bytes) : u32 -> (
+    let unit := append_bytes (dir, append_bytes (name, ".lr"));
+    let _ := run (dir, trim, full, unit, false, 0);
+    let _ := compile (dir, unit, name);
+    0
+  )
+
+// Build every tool in a child so its buffers stay out of this arena.
+let build_tools :=
+  | (dir parse filter evaluator comparator : bytes) : u32 -> (
+    let pid := checked (host_fork 0, "tools fork");
     match pid with
       | 0 -> (
         let trim := compile (dir, "lyren/build/native/bind_input.lr", "defaults-trim");
-        let parse := append_bytes (dir, "defaults-parse.lr");
-        let _ := run (dir, trim, parse_full, parse, false, 0);
-        let filter := append_bytes (dir, "defaults-filter.lr");
-        let _ := run (dir, trim, filter_full, filter, false, 0);
-        let comparator := append_bytes (dir, "defaults-compare.lr");
-        let _ := run (dir, trim, compare_full, comparator, false, 0);
+        let _ := trimmed_tool dir trim parse "defaults-parse";
+        let _ := trimmed_tool dir trim filter "defaults-check";
+        let _ := trimmed_tool dir trim evaluator "defaults-evaluate";
+        let _ := trimmed_tool dir trim comparator "defaults-compare";
         process_exit 0
       )
-      | _ -> expect_exit (pid, 0, "defaults trim")
+      | _ -> expect_exit (pid, 0, "defaults tools")
   )
 
 let name_stop :=
@@ -145,31 +174,55 @@ let request_input :=
     file
   )
 
+let accepted_verdict :=
+  | (said : bytes) (n : u32) : bool -> match n < 8 with
+    | true  -> false
+    | false -> equal_prefix (said, "accepted", 8)
+
 // Write the fixture's tree image with the parse filter, run the checker's
-// filter on it with request C and append its verdict to the open listing
-// after the fixture's id.
+// filter on it with request C and write its verdict to the open listing
+// after the fixture's id. When the checker accepted a scenario program,
+// the evaluator runs the same image with request R and its observation
+// follows the verdict on the same line.
 let run_fixture :=
-  | (dir buffer filter : bytes) (listing : u32) (id path : bytes) : u32 -> (
+  | (dir buffer : bytes) (scenario : bool) (listing : u32) (id path : bytes) : u32 -> (
     let image := append_bytes (dir, "defaults-image");
     let parse := append_bytes (dir, "defaults-parse");
     let _ := run (dir, parse, request_input dir buffer "I" path, image, false, 0);
-    let said := append_bytes (dir, "defaults-verdict");
-    let _ := run (dir, filter, request_input dir buffer "C" image, said, false, 0);
+    let verdict := append_bytes (dir, "defaults-verdict");
+    let checker := append_bytes (dir, "defaults-check");
+    let _ := run (dir, checker, request_input dir buffer "C" image, verdict, false, 0);
+    let said := alloc 256;
+    let n := checked (read_file (verdict, said), verdict);
+    let _ := require (0 < n, "empty verdict");
     let _ := write_part (listing, id, 0, size id);
     let _ := write_part (listing, " ", 0, 1);
-    source_part (listing, buffer, said)
+    let _ := write_part (listing, said, 0, n - 1);
+    let runs := match scenario with
+      | true  -> accepted_verdict said n
+      | false -> false;
+    match runs with
+      | false -> write_part (listing, "\n", 0, 1)
+      | true  -> (
+        let observed := append_bytes (dir, "defaults-observed");
+        let running := request_input dir buffer "R" image;
+        let evaluator := append_bytes (dir, "defaults-evaluate");
+        let _ := run (dir, evaluator, running, observed, false, 0);
+        let _ := write_part (listing, " ", 0, 1);
+        source_part (listing, buffer, observed)
+      )
   )
 
 let run_fixtures :=
-  | (dir buffer filter : bytes) (listing : u32) (base names : bytes) (i : u32) : u32 ->
+  | (dir buffer base names : bytes) (scenario : bool) (listing i : u32) : u32 ->
     match i < (size names) with
       | false -> 0
       | true  -> (
         let stop := name_stop names i;
         let id := copy_name names (alloc (stop - i)) i 0;
         let path := append_bytes (base, append_bytes (id, ".lr"));
-        let _ := run_fixture dir buffer filter listing id path;
-        run_fixtures dir buffer filter listing base names (stop + 1)
+        let _ := run_fixture dir buffer scenario listing id path;
+        run_fixtures dir buffer base names scenario listing (stop + 1)
       )
 
 let append_fixtures :=
@@ -184,16 +237,17 @@ let append_fixtures :=
         append_fixtures fd buffer base names (stop + 1)
       )
 
-// The filter's verdicts come first, then the rows, then every fixture.
-// Each fixture names its row in its first line.
+// The verdicts and runs come first, then the rows, then every fixture.
+// Each fixture names its row in its first line. Adjacent cases are only
+// checked.
 let comparator_input :=
-  | (dir buffer filter : bytes) : bytes -> (
+  | (dir buffer : bytes) : bytes -> (
     let path := append_bytes (dir, "defaults-input");
     let fd := checked (open_file (path, 577, 384), path);
     let rows := "lyren/.x/tests/defaults/";
     let cases := "tests/compiler/defaults/cases/";
-    let _ := run_fixtures dir buffer filter fd rows (default_rows 0) 0;
-    let _ := run_fixtures dir buffer filter fd cases (default_cases 0) 0;
+    let _ := run_fixtures dir buffer rows (default_rows 0) true fd 0;
+    let _ := run_fixtures dir buffer cases (default_cases 0) false fd 0;
     let _ := source_part (fd, buffer, "lyren/.x/tests/defaults.jsonl");
     let _ := source_part (fd, buffer, "tests/compiler/defaults/cases.jsonl");
     let _ := append_fixtures fd buffer rows (default_rows 0) 0;
@@ -230,18 +284,16 @@ let main :=
     let buffer := alloc 65536;
     let parser := parser_sources dir buffer;
     let shared := shared_sources dir buffer;
-    let parse_full := parse_sources dir buffer parser;
-    let filter_full := filter_sources dir buffer (loader_sources dir buffer shared);
-    let compare_full := comparator_sources dir buffer parser shared;
-    let _ := trim_sources dir parse_full filter_full compare_full;
-    let _ := compile (dir, append_bytes (dir, "defaults-parse.lr"), "defaults-parse");
-    let filter_source := append_bytes (dir, "defaults-filter.lr");
-    let filter := compile (dir, filter_source, "defaults-check");
-    let compare_source := append_bytes (dir, "defaults-compare.lr");
-    let comparator := compile (dir, compare_source, "defaults-compare");
-    let input := comparator_input dir buffer filter;
+    let loader := loader_sources dir buffer shared;
+    let parse := parse_sources dir buffer parser;
+    let filter := filter_sources dir buffer loader;
+    let evaluator := evaluator_sources dir buffer loader;
+    let comparator := comparator_sources dir buffer parser shared;
+    let _ := build_tools dir parse filter evaluator comparator;
+    let input := comparator_input dir buffer;
     let rows := append_bytes (dir, "defaults-rows.out");
-    let _ := compare_or_report dir comparator input rows;
+    let compare := append_bytes (dir, "defaults-compare");
+    let _ := compare_or_report dir compare input rows;
     let _ := identical ("tests/compiler/defaults/rows.txt", rows);
-    show "construction rows passed against the next-dialect checker\n"
+    show "construction rows passed against the checker and the evaluator\n"
   )
