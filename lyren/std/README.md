@@ -169,6 +169,33 @@ items and returns their count. It makes no claim about threads, memory
 orders or progress. The [operations programs](../.x/tests/operations/README.md)
 check operations_channel.
 
+## Exact transfers
+
+[io.lr](io.lr) implements the progress rules of io.read_exact and
+io.writer.write_all of
+[library profile 1](../.x/spec/19-services.md#required-operation-contracts)
+as plain S0 outside the manifest. S0 passes no functions, so the library
+cannot call a reader or writer. It keeps the protocol instead, and the
+caller makes the calls.
+
+| Operation | Contract | Result |
+| --- | --- | --- |
+| `read_exact region`, `write_all region` | a transfer of the whole region | `transfer_pending`, or `transfer_complete` at once for an empty region |
+| `next_range t` | what the next call is offered | `byte_range` of the region, the first unmoved byte and the rest of the count |
+| `progressed n t` | account for a call that reported n bytes | `transfer_pending` with the rest, `transfer_complete`, or `transfer_stopped` |
+| `provider_error code t` | account for a call that failed | `transfer_stopped` with `provider_failed` |
+
+A report above the offered count stops the transfer as
+`count_rejected` with the prefix and the count, before any arithmetic
+trusts it. Zero progress stops a read as `premature_end` and a write as
+`write_stalled`. Every failure carries the prefix that has moved, and a
+later call is always offered the bytes after it, never offset zero
+again. The library moves no bytes itself: whether a reader really
+wrote what it reported is the caller's concern, so a rejected count
+says only that none of those bytes count. The
+[transfer programs](../.x/tests/services/README.md) check
+services_read, services_write and services_bad_count.
+
 ## Atomic orders
 
 [sync/atomic.lr](sync/atomic.lr) states the order rules of

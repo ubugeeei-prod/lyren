@@ -1,0 +1,91 @@
+// Exact transfers of bytes, following io.read_exact and
+// io.writer.write_all of lyren/.x/spec/19-services.md. S0 passes no
+// functions, so the library cannot call a reader or writer itself. An
+// exact transfer is their progress protocol instead: it names the bytes
+// of a caller's region that remain, the caller makes one read or write of
+// exactly those bytes and reports the count it returned, and the library
+// checks that count and either asks for the rest or says why it stopped.
+
+let transfer_side := (
+  | reading
+  | writing
+)
+
+// The bytes [offset, end) of the region still have to move.
+let exact_transfer := new (transfer_side, bytes, u32, u32)
+
+// Every failure keeps the prefix that has moved. count_rejected also
+// names the count a provider reported beyond the bytes it was offered,
+// and provider_failed the provider's own failure code.
+let progress_error := (
+  | premature_end u32
+  | write_stalled u32
+  | count_rejected (u32, u32)
+  | provider_failed (u32, u32)
+)
+
+let transfer_state := (
+  | transfer_pending exact_transfer
+  | transfer_complete
+  | transfer_stopped progress_error
+)
+
+// The bytes one read or write must be offered: the region, the index of
+// the first byte and the count.
+let byte_range := new (bytes, u32, u32)
+
+// A transfer of the whole region. An empty region is complete at once,
+// so it never calls its provider.
+let exact_over :=
+  | (side : transfer_side) (region : bytes) : transfer_state -> (
+    let end := size region;
+    match end with
+      | 0 -> transfer_complete
+      | _ -> transfer_pending (exact_transfer (side, region, 0, end))
+  )
+
+// io.read_exact: fill the whole region.
+let read_exact :=
+  | (region : bytes) : transfer_state -> exact_over reading region
+
+// io.writer.write_all: write the whole region.
+let write_all :=
+  | (region : bytes) : transfer_state -> exact_over writing region
+
+// What the next call must be offered. It starts where the moved prefix
+// ends, never at offset zero again.
+let next_range :=
+  | (transfer : exact_transfer) : byte_range -> (
+    let exact_transfer (_, region, offset, end) := transfer;
+    byte_range (region, offset, end - offset)
+  )
+
+// Zero progress after offset bytes: the end of a read's input, or a
+// write that cannot continue.
+let stalled :=
+  | (side : transfer_side) (offset : u32) : progress_error -> match side with
+    | reading -> premature_end offset
+    | writing -> write_stalled offset
+
+// Account for one call that reported moving count bytes of next_range. A
+// count above the offered bytes is rejected without being trusted.
+let progressed :=
+  | (count : u32) (transfer : exact_transfer) : transfer_state -> (
+    let exact_transfer (side, region, offset, end) := transfer;
+    let left := end - offset;
+    match true with
+      | _ when left < count  -> transfer_stopped (count_rejected (offset, count))
+      | _ when count == 0    -> transfer_stopped (stalled side offset)
+      | _ when count == left -> transfer_complete
+      | _                    -> (
+        let moved := exact_transfer (side, region, offset + count, end);
+        transfer_pending moved
+      )
+  )
+
+// Account for one call that failed with the provider's code.
+let provider_error :=
+  | (code : u32) (transfer : exact_transfer) : transfer_state -> (
+    let exact_transfer (_, _, offset, _) := transfer;
+    transfer_stopped (provider_failed (offset, code))
+  )
