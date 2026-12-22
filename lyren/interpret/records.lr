@@ -60,14 +60,16 @@ let given_field :=
       | false -> given_field b (next_sibling b element) label
 
 // Evaluate the explicit values once, in source order, in the caller's
-// scope, and bind each as a view under its label.
+// scope, and bind each as an owner under its label until the record
+// takes it.
 let given_values :=
-  | (b v : bytes) (element : u32) : u32 -> match element with
-    | 0 -> 0
+  | (b v : bytes) (element : u32) : u32 -> match true with
+    | _ when element == 0 -> 0
+    | _ when run_halted v -> 0
     | _ -> (
       let label := first_child b element;
       let value := evaluate b v (next_sibling b label) take_consume;
-      let _ := bind_value v label value held_view (node_start b element);
+      let _ := bind_value v label value held_owner (node_start b element);
       given_values b v (next_sibling b element)
     )
 
@@ -75,15 +77,16 @@ let given_values :=
 // and an omitted one runs its initializer, which sees the fields bound
 // before it.
 let omitted_values :=
-  | (b v : bytes) (element given : u32) : u32 -> match element with
-    | 0 -> 0
+  | (b v : bytes) (element given : u32) : u32 -> match true with
+    | _ when element == 0 -> 0
+    | _ when run_halted v -> 0
     | _ -> (
       let label := field_label b element;
       let _ := match given_field b given label with
         | 0 -> (
           let initializer := field_initializer b element;
           let value := evaluate b v initializer take_consume;
-          bind_value v label value held_view (node_start b initializer)
+          bind_value v label value held_owner (node_start b initializer)
         )
         | _ -> 0;
       omitted_values b v (next_sibling b element) given
@@ -108,10 +111,25 @@ let count_chain :=
     | 0 -> n
     | _ -> count_chain v (value_second v field) (n + 1)
 
-// Construct a record from the call's labeled argument, or from (). The
-// initializers run in a frame of the record's declaration that sees only
-// its fields, so their drops count for that declaration. The record takes
-// every field value, and the views go without a drop.
+// The record takes every field value, so no binding from index on drops
+// one.
+let give_up_fields :=
+  | (v : bytes) (index : u32) : u32 -> match index == (run_binding_count v) with
+    | true  -> 0
+    | false -> (
+      let _ := set_held v index held_moved;
+      give_up_fields v (index + 1)
+    )
+
+let take_fields :=
+  | (b v : bytes) (fields base : u32) : u32 -> (
+    let chain := field_chain b v fields;
+    let _ := give_up_fields v base;
+    chain
+  )
+
+// Construct a record from the call's labeled argument, or from (). When
+// an explicit value halts, the caller drops the values it gave.
 let construct_record :=
   | (b v : bytes) (index argument at : u32) : u32 -> (
     let fields := first_child b (tuple_in b (run_declaration_value v index));
@@ -121,12 +139,25 @@ let construct_record :=
       | _ -> first_child b inner;
     let base := run_binding_count v;
     let _ := given_values b v given;
+    match run_halted v with
+      | true  -> release v base at
+      | false -> fill_record b v index fields given base at
+  )
+
+// The initializers run in a frame of the record's declaration that sees
+// only its fields, so their drops count for that declaration. When one
+// halts, that frame drops every field value it holds, and the record
+// never exists.
+let fill_record :=
+  | (b v : bytes) (index fields given base at : u32) : u32 -> (
     let floor := load_word v 20;
     let running := load_word v 40;
     let _ := store_word v 20 base;
     let _ := store_word v 40 (index + 1);
     let _ := omitted_values b v fields given;
-    let chain := field_chain b v fields;
+    let chain := match run_halted v with
+      | true  -> 0
+      | false -> take_fields b v fields base;
     let _ := release v base at;
     let _ := store_word v 20 floor;
     let _ := store_word v 40 running;

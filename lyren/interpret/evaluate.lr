@@ -64,7 +64,8 @@ let cell_member :=
 
 // cell.set lends the cell and replaces its contents in place, which drops
 // the old contents in the running call. A cell made for the write alone
-// is dropped after it.
+// is dropped after it. When the new contents halt, nothing is written,
+// and such a cell is dropped at once.
 let write_cell :=
   | (b v : bytes) (argument at : u32) : u32 -> (
     let contents := next_sibling b argument;
@@ -81,9 +82,12 @@ let write_cell :=
     let writable := match pair with
       | true  -> (value_kind v target) == value_cell
       | false -> false;
-    match writable with
-      | false -> lacking v lacking_call at
-      | true  -> (
+    match true with
+      | _ when run_halted v -> match made with
+        | true  -> drop_value v target at
+        | false -> 0
+      | _ when opposite writable -> lacking v lacking_call at
+      | _ -> (
         let previous := value_first v target;
         let _ := store_word v (target + 4) replacement;
         let _ := drop_value v previous at;
@@ -221,12 +225,14 @@ let discard :=
   )
 
 // Earlier elements are discarded, which drops what they hold. A trailing
-// semicolon discards the last one too.
+// semicolon discards the last one too. A later element runs only after
+// the earlier ones complete.
 let evaluate_sequence :=
   | (b v : bytes) (element trailing : u32) : u32 -> (
     let value := evaluate b v element take_consume;
     let later := next_sibling b element;
     match true with
+      | _ when run_halted v -> 0
       | _ when 0 < later -> (
         let _ := discard b v value element;
         evaluate_sequence b v later trailing
@@ -277,9 +283,9 @@ let braced :=
     | true  -> (node_detail b pattern) == 123
     | false -> false
 
-// Bind each argument as a hidden binding in the caller's scope, so no
-// argument sees an input of the callee. Return whether every input got
-// exactly one argument.
+// Bind each argument, left to right, as a hidden binding in the caller's
+// scope, so no argument sees an input of the callee. Return whether every
+// input got exactly one argument. An argument that halts stops the rest.
 let pass_arguments :=
   | (b v : bytes) (pattern argument : u32) : bool -> match true with
     | _ when pattern == 0 -> argument == 0
@@ -289,8 +295,12 @@ let pass_arguments :=
       let mode := input_mode b pattern;
       let state := argument_state b v argument mode;
       let value := evaluate b v argument mode;
-      let _ := bind_value v 0 value state (node_start b argument);
-      pass_arguments b v (next_sibling b pattern) (next_sibling b argument)
+      match run_halted v with
+        | true  -> false
+        | false -> (
+          let _ := bind_value v 0 value state (node_start b argument);
+          pass_arguments b v (next_sibling b pattern) (next_sibling b argument)
+        )
     )
 
 // Name the hidden arguments after the inputs. Unit and a wildcard stay
@@ -340,14 +350,17 @@ let enter_frame :=
   )
 
 // Call one clause in a frame of its own. Its drops count for the
-// declaration at index.
+// declaration at index. When an argument halts, the call never starts and
+// the caller drops the arguments it already gave.
 let call_clause :=
   | (b v : bytes) (index clause argument at : u32) : u32 -> (
     let first := first_child b (first_child b clause);
     let base := run_binding_count v;
-    match pass_arguments b v first argument with
-      | false -> lacking v lacking_call at
-      | true  -> (
+    let passed := pass_arguments b v first argument;
+    match true with
+      | _ when run_halted v -> release v base at
+      | _ when opposite passed -> lacking v lacking_call at
+      | _ -> (
         let _ := name_inputs b v first base;
         enter_frame b v index base (clause_body b clause)
       )
@@ -371,7 +384,7 @@ let call_closure :=
 // The prelude's some wraps its argument and cell makes a cell that owns
 // it. log records its string as an event and gives unit. The scalar
 // constructors u32 and u8 give their numeral, which the checker held to
-// the type. A run stops at fail with an unsupported outcome.
+// the type. fail raises its argument, which then belongs to the failure.
 let call_prelude :=
   | (b v : bytes) (word argument at : u32) : u32 -> (
     let single := match argument with
@@ -382,9 +395,10 @@ let call_prelude :=
       | false -> 0;
     match true with
       | _ when opposite single -> lacking v lacking_call at
+      | _ when run_halted v -> 0
       | _ when word == word_some -> plain_value v value_some value at
       | _ when word == word_cell -> plain_value v value_cell value at
-      | _ when word == word_fail -> lacking v lacking_failure at
+      | _ when word == word_fail -> raise v value at
       | _ when word == word_log -> (
         let _ := observe v event_log value 0 at;
         plain_value v value_unit 0 at
@@ -478,9 +492,10 @@ let construct :=
       | _ when record -> construct_record b v index argument at
       | _ when clauses == 0 -> evaluate b v argument take_consume
       | _ -> run_constructor b v index clauses argument at;
-    match single with
-      | false -> lacking v lacking_call at
-      | true  -> (
+    match true with
+      | _ when opposite single -> lacking v lacking_call at
+      | _ when run_halted v -> 0
+      | _ -> (
         let resource := make_resource v at;
         new_value v value_nominal index representation resource at
       )

@@ -32,7 +32,8 @@ resolutions that the checker's request `E` wrote for the same image
 follow the image. Each must name an application in the image and a
 nominal declaration of the unit, the table must end the input and hold at
 most 256 records, or nothing runs and the filter prints
-`unsupported tree`. Trimmed, the filter takes 50,353 bytes.
+`unsupported tree`. Trimmed, the filter takes 52,419 bytes and 12,726
+of C0's 21,999 tokens.
 
 ```text
 $ printf I | cat - lyren/.x/tests/guards/fallback.lr | parse > fallback.image
@@ -108,6 +109,38 @@ record holds the field values and drops them, in order, after its own
 resource. `main` reports a record by label, as in
 `value size (width 512, height 512)`.
 
+## Failure
+
+`fail x` raises `x` as the declared failure of the call, as
+[effects and handlers](../.x/spec/21-resources.md#effects-and-handlers)
+describe. No handler runs in this fragment, so the failure unwinds to
+main's caller, and the run reports what
+[checked execution](../.x/spec/30-execution.md#integrated-mode) calls an
+expected program failure:
+
+```text
+$ printf L | cat - sequence_stop.image | interpret
+entries 0 body - drops - logs before failed "stop"@217
+```
+
+- Evaluation stops at the raise. A sequence runs its next element, a
+  call its next argument and its body, and a match its arms only after
+  what comes before completes, so the log after the failure never runs.
+- Failure is an exit for ownership. Each frame the failure leaves drops
+  what its owners still hold, in reverse order of acquisition, and those
+  drops count for the frame's declaration. When an argument fails, the
+  call never starts, and the caller drops the arguments it already gave.
+  When a record's initializer fails, the record's frame drops the field
+  values it holds, and the record never exists.
+- The failure owns its value. After main's frame is gone the run drops
+  it, so `fail (reason 7)` reports `drops end failed reason 7@199`.
+- The events before the raise stay. The line ends with the failure
+  instead of main's value and with the offset of the `fail` that raised
+  it.
+
+A raise is not an outcome: an invalid drop or a leak found while the
+failure unwinds still ends the run as `invalid`.
+
 ## Outcomes
 
 A run that does not complete prints its outcome, its detail and the
@@ -116,12 +149,14 @@ source offset, as in `invalid 2@318`.
 | Outcome | Detail |
 | --- | --- |
 | `invalid` | 1 a moved value was used, 2 a resource was dropped twice, 3 one leaked, 4 no arm matched |
-| `unsupported` | 1 an expression, 2 a call, 3 a loan used as a value, 4 no `main` of unit, 5 a raised failure |
+| `unsupported` | 1 an expression, 2 a call, 3 a loan used as a value, 4 no `main` of unit |
 | `limit` | 1 declarations, 2 bindings, 3 events, 4 resources, 5 values, 6 steps, 7 depth |
 
 An invalid outcome means the checker accepted a unit it should have
 rejected. A missing feature and an exhausted limit never count as a
-completed run.
+completed run or a failure. Once a run raised a failure or ended, a
+missing feature that only reflects the value it did not give is no new
+outcome.
 
 ## Limits and cost
 
@@ -144,7 +179,8 @@ freed during a run, and a top-level value is evaluated again at each use.
 Partial application, clause values and futures that use a local of
 their surroundings, suspension itself, loans as values, products other
 than records, field projection, sums beyond `option`, local `let`,
-effects other than `log`, failure and its
-handlers, destructors with effects, constructor clauses and top-level
-values that hold resources are missing. A run stops at a raised failure
-with an unsupported outcome.
+effects other than `log` and `fail`, handlers of a failure, destructors
+with effects, constructor clauses and top-level values that hold
+resources are missing. The [execution suite](../../tests/compiler/execution/)
+keeps a clause value that uses an input of its surroundings as an
+unsupported run.
