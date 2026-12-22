@@ -1,0 +1,202 @@
+// lint: width=88
+// Render checked types for type queries, hover and diagnostics. Units
+// that only inspect occurrences need facts.lr alone.
+
+// Allocate the vocabulary once per query. Byte literals consume arena
+// space on each evaluation, even when the same type occurs many times.
+let type_symbols :=
+  | (_ : u32) : bytes ->
+    "... + | (forall ( : ) -> type levelu32booltruefalsemax(, "
+
+// Render normal forms, never unchecked source annotations. A budget
+// bounds expansion of shared terms. Identifier bytes are plain ASCII.
+let show_id :=
+  | (b : bytes, pool : bytes, id : u32) : u32 -> (
+    let n := first (b, id);
+
+    let start := 64 + (at_pos (b, id));
+    match true with
+      | _ when id == 0 -> write 95
+      | _ when 96 < n -> print_slice (pool, 0, 3)
+      | _ -> print_slice (b, start, n)
+  )
+
+let padded :=
+  | (n : u32, place : u32) : u32 -> match place with
+    | 0 -> 0
+    | _ -> (
+      let digit := write (48 + (n / place));
+      padded (n % place, place / 10)
+    )
+
+let show_nat :=
+  | (b : bytes, pool : bytes, n : u32, left : u32) : u32 -> match true with
+    | _ when n < 1000000000 -> print_num n
+    | _ when left == 0 -> print_slice (pool, 0, 3)
+    | _ -> (
+      let (low, high) := split_nat (b, n);
+
+      let prefix := show_nat (b, pool, high, left - 1);
+      padded (low, 100000000)
+    )
+
+let show_rank :=
+  | (b : bytes, pool : bytes, base : u32, n : u32) : u32 -> match true with
+    | _ when base == 0 -> show_nat (b, pool, n, 12)
+    | _ when n == 0 -> show_id (b, pool, third (b, base))
+    | _ -> (
+      let open := write 40;
+
+      let variable := show_id (b, pool, third (b, base));
+
+      let plus := print_slice (pool, 3, 3);
+
+      let amount := show_nat (b, pool, n, 12);
+      write 41
+    )
+
+let show_binder :=
+  | (b : bytes, pool : bytes, p : u32, kind : u32) : u32 -> (
+    let id := third (b, first (b, p));
+
+    let prefix := match kind with
+      | 12 -> print_slice (pool, 6, 3)
+      | _ when id == 0 -> write 40
+      | _ -> print_slice (pool, 9, 8);
+
+    let param := match id with
+      | 0 -> 0
+      | _ -> (
+        let label := show_id (b, pool, id);
+        print_slice (pool, 17, 3)
+      );
+
+    let domain := show_term (b, pool, second (b, p));
+
+    let arrow := print_slice (pool, 20, 5);
+    show_term (b, pool, third (b, p))
+  )
+
+let show_term :=
+  | (b : bytes, pool : bytes, p : u32) : u32 -> match load32 (b, 44) with
+    | 0 -> print_slice (pool, 0, 3)
+    | _ -> (
+      let left := store32 (b, 44, (load32 (b, 44)) - 1);
+
+      let kind := get (b, p);
+
+      let x := first (b, p);
+
+      let y := second (b, p);
+      match kind with
+        | 1  -> show_id (b, pool, third (b, p))
+        | 2  -> show_nat (b, pool, x, 12)
+        | 3  -> (
+          let prefix := print_slice (pool, 25, 5);
+          show_term (b, pool, x)
+        )
+        | 4  -> print_slice (pool, 30, 5)
+        | 5  -> print_slice (pool, 35, 3)
+        | 6  -> print_slice (pool, 38, 4)
+        | 7  -> print_slice (pool, 42, 4)
+        | 8  -> print_slice (pool, 46, 5)
+        | 10 -> (
+          let open := write 40;
+
+          let fn := show_term (b, pool, x);
+
+          let space := write 32;
+
+          let arg := show_term (b, pool, y);
+          write 41
+        )
+        | 15 -> show_rank (b, pool, x, y)
+        | 16 -> (
+          let open := print_slice (pool, 51, 4);
+
+          let left_rank := show_term (b, pool, x);
+
+          let comma := print_slice (pool, 55, 2);
+
+          let right_rank := show_term (b, pool, y);
+          write 41
+        )
+        | 29 -> (
+          let option := show_term (b, pool, x);
+
+          let gap := print_slice (pool, 5, 3);
+          show_term (b, pool, y)
+        )
+        | _  -> show_binder (b, pool, p, kind)
+    )
+
+let display_type :=
+  | (b : bytes, pool : bytes, p : u32) : u32 -> (
+    let budget := store32 (b, 44, 32);
+    show_term (b, pool, p)
+  )
+
+let type_rows :=
+  | (b : bytes, pool : bytes, last : u32) : u32 -> (
+    let (p, start, n, ty) := next_fact (b, last);
+    match p with
+      | 0 -> 0
+      | _ -> (
+        let offset := print_num start;
+
+        let tab := write 9;
+
+        let label := print_slice (b, 64 + start, n);
+
+        let sep := write 9;
+
+        let value := display_type (b, pool, ty);
+
+        let lf := write 10;
+        type_rows (b, pool, p)
+      )
+  )
+
+let write_facts :=
+  | (b : bytes) : u32 -> type_rows (b, type_symbols 0, 0)
+
+// CLI checks and executable builds report the same instantiated types.
+let show_mismatch :=
+  | (b pool : bytes) (expected actual : u32) -> match get (b, expected) with
+    | 29 -> (
+      let _ := print_text " at input ";
+      let _ := print_num ((third (b, expected)) + 1);
+      let _ := print_text ". Candidates are ";
+      let _ := display_type (b, pool, expected);
+      match actual with
+        | 0 -> 0
+        | _ -> (
+          let _ := print_text ". Found ";
+          display_type (b, pool, actual)
+        )
+    )
+    | _ -> (
+      let _ := print_text " Expected ";
+      let _ := display_type (b, pool, expected);
+      let _ := print_text ", found ";
+      display_type (b, pool, actual)
+    )
+
+let mismatch :=
+  | (b : bytes) -> (
+    let expected := load32 (b, 36);
+    match expected with
+      | 0 -> 0
+      | _ -> (
+        let _ := show_mismatch b (type_symbols 0) expected (load32 (b, 40));
+        write 46
+      )
+  )
+
+let cli_error :=
+  | (b : bytes) : u32 -> (
+    let _ := error_position (load32 (b, 28)) (load32 (b, 32));
+    let _ := mismatch b;
+    let _ := write 10;
+    write 256
+  )
