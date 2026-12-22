@@ -77,10 +77,11 @@ too few, and kept the long string on its line.
 The runner also formats every tracked `.lr` file below `lyren/.x/tests`,
 `lyren/.x/spec`, `lyren/syntax`, `lyren/fmt`, `tests/dependent`, the
 `cases` directory of each suite in `tests/compiler`, such as the guard,
-default and recursion cases, and the accepted and rejected typed clauses
-of [tests/compiler/clauses](../clauses/), as
-[04-typed-clauses.md](../../../lyren/.x/spec/04-typed-clauses.md) asks.
-A second `lr fmt --next` over each result
+default and recursion cases, the accepted and rejected typed clauses of
+[tests/compiler/clauses](../clauses/), as
+[04-typed-clauses.md](../../../lyren/.x/spec/04-typed-clauses.md) asks,
+and the R rule examples of [tests/cases](../../cases/), whichever dialect
+each one keeps. A second `lr fmt --next` over each result
 must print it unchanged. [check.lr](check.lr), built after the syntax
 library, then judges the first result without the layout pass:
 
