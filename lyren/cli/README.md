@@ -181,7 +181,7 @@ The Mac replay includes a separate native path to arm64 Mach-O objects.
 
 ### Native workspace driver
 
-Build the package on [Linux x86-64](../../README.md#run-the-checks) or
+Build the package on [Linux x86-64](../../docs/checks.md) or
 [Apple silicon](native_darwin.md#workspace-integration). Add the directory
 containing the `lr` symlink to PATH and keep its `workspace-tools` directory
 beside it. The driver links the platform process imports and CLI sources
@@ -469,7 +469,7 @@ backends. Only the CLI's extended plan supports the driver selector.
 The driver runs on every build. A launch error, nonzero status or rejected
 output stops publication before the CLI writes the executable or cache key.
 The [focused replay](tests/linker.lr) runs in the native Linux x86-64 WASI
-test driver. First [build the report driver](../../README.md#run-the-checks)
+test driver. First [build the report driver](../../docs/checks.md)
 from the repository root through the `probes pack` step. In that same Bash
 session, use the staged driver and a fresh private directory.
 
@@ -572,7 +572,7 @@ rejects malformed input and enforces a 350 KiB limit on the catalog.
 ## Native workspace regression driver
 
 The Linux [fixture builder](../../.x/workspace.lr) uses the same compiler,
-binder and linker as the [report driver](../../README.md#run-the-checks).
+binder and linker as the [report driver](../../docs/checks.md).
 It replaces [quiet.lr](native/quiet.lr) with [trace.lr](tests/trace.lr)
 to observe actual planner, interface and lint calls. Both builds use
 [workspace_host.lr](native/workspace_host.lr) for tool lookup and cache

@@ -23,7 +23,7 @@ Lyren combines low-latency systems programming, functional programming and machi
 2. Find the [70 design entries](decisions.md). D01–D53 record adopted directions. D54–D70 retain the recommendation status of the original ledger. Later specific observations can settle a narrower question.
 3. Look up the [269 rules](rules.md). Each R identifier links its [law](index.json), original page, input and expected observation. These are finite requirements. The remaining corpus adds boundary and scenario cases. A fixture is not proof that an adapter executes it.
 4. Check the [decision queue](open.md). Within the full draft use specific revisions and recorded rules over earlier illustrative examples. Where requirements conflict, keep both examples, document the conflict and settle it explicitly before treating one as normative. A recommendation, performance target or open algorithm is not a stable promise.
-5. For a change, update the English chapter, affected rule and evidence together. Retain prior observations for supported editions. Run [the checks](../README.md#run-the-checks). Record unsupported cases rather than inferring success from the absence of a diagnostic.
+5. For a change, update the English chapter, affected rule and evidence together. Retain prior observations for supported editions. Run [the checks](../docs/checks.md). Record unsupported cases rather than inferring success from the absence of a diagnostic.
 
 The [core](core.lr) and [contract](contracts.lr) fragments express part of the specification in Lyren. Independent checking and full positive and negative coverage are ongoing [work](https://github.com/ubugeeei-prod/lyren/issues/22).
 

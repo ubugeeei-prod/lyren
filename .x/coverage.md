@@ -1,6 +1,6 @@
 # Specification and corpus report
 
-For a manual report, build the [native workspace driver](../README.md#run-the-checks)
+For a manual report, build the [native workspace driver](../docs/checks.md)
 through `probes pack`. Build the [runner and adapter](../tests/corpus/README.md)
 in the same private directory. Run
 `"$work/runner" "$work" --verify` separately to check fixtures. Run the
@@ -36,7 +36,7 @@ holds 8,192 distinct IDs. Extend `family_id` and `label` for new families.
 
 ## CI report driver
 
-Follow the [Linux build steps](../README.md#run-the-checks) in a trusted checkout.
+Follow the [Linux build steps](../docs/checks.md) in a trusted checkout.
 Build one LRP4 unit by concatenating the three process imports,
 [`records.lr`](../lyren/cli/native/records.lr), [`native_host.lr`](native_host.lr)
 and the following files in order. Use the raw bytes without extra separators.
