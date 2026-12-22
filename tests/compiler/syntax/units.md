@@ -20,7 +20,8 @@ unit carries only what its program uses.
 | Limits | [limits.lr](limits.lr) | One byte per run, `n`, `s`, `t` or `h` |
 | Drawn | [kept.lr](kept.lr), [drawn.lr](drawn.lr), without the observation | None |
 | Sources | [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [sources.lr](sources.lr) | None |
-| Aligned | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [aligned.lr](aligned.lr) | The [dependent fixtures](../../dependent/), each followed by NUL |
+| Aligned | [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [aligned.lr](aligned.lr) | None |
+| Fixtures | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [fixtures.lr](fixtures.lr) | The [dependent fixtures](../../dependent/), each followed by NUL |
 | Tokens | [tokens.lr](tokens.lr), without the layout or the observation | None |
 | Contents | [text.lr](../../../lyren/syntax/text.lr), [contents.lr](contents.lr), without the layout or the observation | None |
 | Bits | [rewrite.lr](rewrite.lr), [rows.lr](rows.lr), [numerals.lr](../../../lyren/syntax/numerals.lr), [bits.lr](bits.lr), after the arena, the lexer and the output buffer alone | [bits.jsonl](../../../lyren/.x/tests/bits.jsonl) |
@@ -87,5 +88,8 @@ left constructors at 81,429, so the repair limit of unnamed constructors
 moved to limits.lr: at d3e14335 constructors takes 80,409, limits
 78,971, aligned 81,094 and holes 81,028. The step budget and the token
 limit of holes then moved to a fourth limits process, `h`: at b508421c
-holes takes 79,557 and limits 79,788.
+holes takes 79,557 and limits 79,788. The whole fixture files then left
+aligned.lr for [fixtures.lr](fixtures.lr), and aligned, which no longer
+reads input, dropped rewrite.lr: at 2b5b5184 aligned takes 78,824 and
+fixtures 78,235.
 Measure the trimmed unit of each program before the library grows.

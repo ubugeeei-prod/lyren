@@ -154,12 +154,14 @@ single clause, a header broken by a comment and a header one byte past
 per line, headers aligned by scalars with `α` and `→` kept, and the
 constructor clauses of a `new` declaration, one level below it, and a
 block that a `with` binding scopes over. Seven more lay out the
-[brackets](#brackets) forms.
+[brackets](#brackets) forms. The runner checks the summary line,
+`aligned: 16 layouts at a fixed point`.
 
-It then reads the 11 top-level fixtures in
-[tests/dependent](../../dependent/). Each must parse completely, lay out
-to the same tree and format to itself. The runner checks the summary
-line, `aligned: 16 layouts, 11 files at a fixed point`.
+[fixtures.lr](fixtures.lr) reads the 11 top-level fixtures in
+[tests/dependent](../../dependent/) in a third process. Each must parse
+completely, lay out to the same tree and format to itself, and a broken
+source appended to them fails it. The runner checks the summary line,
+`fixtures: 11 files at a fixed point`.
 
 ## Tokens
 
