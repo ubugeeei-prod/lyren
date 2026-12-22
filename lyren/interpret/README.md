@@ -102,6 +102,12 @@ the caller's scope, then runs the clause in a frame of its own. As
 - Arguments left over apply to the call's value, as application
   associates left. `make (note "a" 5) (note "b" 9)` runs `make`'s body
   before it evaluates the second argument, and logs `a,made,b`.
+- A callee of several clauses is an overload set, whose candidate the
+  checker selected by the static type of an input. This evaluator reads
+  no such selection yet, so the call is unsupported, before any argument
+  runs, rather than guessed: running the first clause would give another
+  candidate's value. The [inference replay](../../tests/compiler/inference/)
+  pins this with case dispatch.
 
 ## Captures
 
