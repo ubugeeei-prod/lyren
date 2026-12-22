@@ -154,7 +154,7 @@ line, `sources: 29 cases, 9 layouts, 11 files at a fixed point`.
 ## Tokens
 
 [tokens.lr](tokens.lr) lists the token table, each kind with its byte
-span, for 49 sources written from the
+span, for 54 sources written from the
 [source profile](../../../lyren/.x/spec/03-syntax.md). Malformed UTF-8
 gives one error token per byte: a lone `ff` between two names, as in
 `syntax_invalid` of [syntax.jsonl](../../../lyren/.x/tests/syntax.jsonl),
@@ -187,6 +187,13 @@ multiline string can be raw. A raw string open at the end of input is an
 error token. `raw x`, `raws "x"` and `raw` before a quote on the next
 line keep `raw` or `raws` a name.
 
+Five read holes in multiline strings. A hole holding a string is one
+token with its literal, and a multiline string embedded in a hole closes
+itself, so its closing line followed by `}` does not close the string
+around it. `\${` stays text. A hole open at the end of its line makes the
+literal one error token up to that line break, and the closing run after
+it is an error of its own. A raw multiline string reads `${` as text.
+
 One case puts U+034F, the combining grapheme joiner, between two
 letters. It is a default ignorable, which the profile keeps out of
 identifiers, so it is one error token between two names. Four read a
@@ -215,7 +222,7 @@ observation and [checks.lr](checks.lr) alone. The runner checks its
 summary line:
 
 ```text
-tokens: 49 cases, 8000 holes and 15000 lines in one literal, 10000 unclosed, 1 edit
+tokens: 54 cases, 8000 holes and 15000 lines in one literal, 10000 unclosed, 1 edit
 ```
 
 [lexical.lr](lexical.lr) lays out those lexical forms in a process of its
@@ -299,6 +306,7 @@ exercise the recursion of both passes.
 | `n` | All nine operator levels in parentheses | 10 | Depth |
 | `n` | Function type arrows | 30 | Depth |
 | `n` | Nested holes `"${"${x}"}"` | 32 | Depth |
+| `n` | Nested holes in multiline strings | 32 | Depth |
 | `n` | `x + x + ...` | 62 operators | Height |
 | `n` | Nested scopes `with h (...)` | 15 | Depth |
 | `n` | Nested brackets | 15 | Depth |

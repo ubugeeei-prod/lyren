@@ -105,8 +105,14 @@ is one error token. Without a closing line the rest of the input is one
 error token. Reading the lines after an unclosed run as code would let
 every later run scan to the end again, and 10,000 lines of `a """` then
 ran out of native fuel. A run of three or more on one line, as in
-`"""x"""`, stays one error token. A multiline string reads no holes yet.
-Its lines are text up to the closing line.
+`"""x"""`, stays one error token.
+
+A hole in a multiline string reads as in an ordinary one and must close
+on its line, so a multiline string embedded in the hole closes itself
+before the hole does, not the string around it. A hole left open makes
+the literal one error token up to where the hole failed. `\$` keeps `${`
+as text, and a raw multiline string has no holes. The lines of an
+embedded string must carry the closing indentation of the outer one too.
 
 The name `raw` followed by a quote, after optional spaces and tabs on the
 same line, makes that string raw, and one string token covers both, as
