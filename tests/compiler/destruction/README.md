@@ -43,10 +43,11 @@ program without a row fails the replay.
 ## Adjacent cases
 
 Each of the first ten programs lends one stream, or one count, to a
-single call. The last three show the order of destruction that
+single call. The next three show the order of destruction that
 destruction_order starts from, with no custom destructor: an owner's
 own resource first, then its fields from the last one declared, and a
-call's owners from the last one acquired.
+call's owners from the last one acquired. The last one runs two shared
+loans of one stream, one of them in parentheses.
 
 | Case | Next to | Shows |
 | --- | --- | --- |
@@ -63,13 +64,16 @@ call's owners from the last one acquired.
 | [field_order](cases/field_order.lr) | order | `pair` with fields `a` then `b` destroys `pair`, then `b`, then `a`. |
 | [nested_fields](cases/nested_fields.lr) | order | A field that owns fields drops them the same way: `outer,third,inner,second,first`. |
 | [inputs_order](cases/inputs_order.lr) | order | `keep (first 1) (second 2)` destroys `second`, then `first`. |
+| [parenthesized_readers](cases/parenthesized_readers.lr) | overlap | `compare (stream) stream` runs and destroys the stream once. |
 
 ## Controls
 
 Each of these changes made the replay fail. Dropping a record's fields
 in declaration order, as the evaluator did before request `D` existed,
-stops at case field_order with `run: destroyed another order`. The others
-change `lend_argument` and `end_loan`.
+stops at case field_order with `run: destroyed another order`. Lending
+only a bare name, as the evaluator did before, makes
+parenthesized_readers drop the stream twice, `run: did not complete`.
+The others change `lend_argument` and `end_loan`.
 
 - Never rejecting a shared loan to the call that holds the exclusive
   one: row overlap is accepted, `verdict: differs from the status`.
@@ -102,5 +106,6 @@ printf R | cat - image | ./evaluator
 ```
 
 On darwin-01 a replica of the suite's harness, whose `build` links
-Mach-O objects with the system linker, ran the whole suite in 8.6 s,
-including five compilations and 15 programs.
+Mach-O objects with the system linker, ran the whole suite, five
+compilations and 16 programs included, in 2.3 s of user time. It took
+8.6 to 17.8 s of wall time while other builds shared the machine.

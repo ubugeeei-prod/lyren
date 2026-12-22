@@ -34,7 +34,7 @@ resolutions that the checker's request `E` wrote for the same image
 follow the image. Each must name an application in the image and a
 nominal declaration of the unit, the table must end the input and hold at
 most 256 records, or nothing runs and the filter prints
-`unsupported tree`. Trimmed, the filter takes 58,601 bytes and 14,241
+`unsupported tree`. Trimmed, the filter takes 59,077 bytes and 14,353
 of C0's 21,999 tokens.
 
 ```text
@@ -55,10 +55,11 @@ resource and moves. Every other value is shared by all of its uses. Each
 call has a frame of bindings. An owner drops what it still holds when its
 frame ends, in reverse order of acquisition, and a view never does.
 
-- An argument for a `ref` or `mut` input is lent: a place stays with its
-  owner and the callee's binding is a view. Any other argument moves, and
-  the callee owns it. An implicit input such as `{e : effect}` takes no
-  argument, since effects are not values.
+- An argument for a `ref` or `mut` input is lent: a place, in
+  parentheses too, stays with its owner and the callee's binding is a
+  view. Any other argument moves, and the callee owns it. An implicit
+  input such as `{e : effect}` takes no argument, since effects are not
+  values.
 - A clause value runs in a frame of its own, like a declared function,
   and its drops count for the declaration that calls it.
 - `future e` keeps `e` unevaluated. `.await` runs it in a frame of its
