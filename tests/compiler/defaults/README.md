@@ -131,8 +131,8 @@ replay.lr.
 cat lyren/syntax/{arena,lexer,expressions,groups,clauses}.lr \
   lyren/elaborate/parse.lr > parse.lr
 cat lyren/syntax/arena.lr lyren/elaborate/{tree,words,print,arena}.lr \
-  lyren/elaborate/{types,scope,effects,expressions,guards,declarations}.lr \
-  lyren/elaborate/{report,records,main}.lr > filter.lr
+  lyren/elaborate/{types,scope,ownership,effects,expressions}.lr \
+  lyren/elaborate/{guards,declarations,report,records,main}.lr > filter.lr
 cat lyren/syntax/arena.lr lyren/elaborate/{tree,words,print}.lr \
   lyren/interpret/{arena,values,evaluate,guards,records,run,observe,main}.lr \
   > evaluator.lr
@@ -142,5 +142,5 @@ cat lyren/syntax/{arena,lexer,expressions,groups,clauses}.lr \
 ```
 
 Trim each unit with `bind_input.lr`, compile it with C0, lower it and
-link it. On darwin-01 the trimmed filter takes 77,896 bytes, the parse
+link it. On darwin-01 the trimmed filter takes 77,900 bytes, the parse
 filter 39,871, the evaluator 50,353 and the comparator 50,404.

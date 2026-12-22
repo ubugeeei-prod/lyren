@@ -78,12 +78,12 @@ on one program.
 ```text
 cat lyren/syntax/{arena,lexer,expressions,groups,clauses}.lr > parser.lr
 cat lyren/syntax/arena.lr lyren/elaborate/{tree,words,print}.lr > loader.lr
-cat loader.lr lyren/elaborate/{arena,types,scope,effects}.lr > base.lr
 cat parser.lr lyren/elaborate/parse.lr | trim > parse.lr
-cat base.lr lyren/elaborate/{report,groups,references,components}.lr \
-  lyren/elaborate/{positivity,recursion}.lr | trim > groups.lr
-cat base.lr lyren/elaborate/{expressions,guards,declarations}.lr \
-  lyren/elaborate/{report,records,main}.lr | trim > checker.lr
+cat loader.lr lyren/elaborate/{arena,scope,report,groups,references}.lr \
+  lyren/elaborate/{components,positivity,recursion}.lr | trim > groups.lr
+cat loader.lr lyren/elaborate/{arena,types,scope,ownership,effects}.lr \
+  lyren/elaborate/{expressions,guards,declarations,report,records,main}.lr \
+  | trim > checker.lr
 cat parser.lr lyren/elaborate/{words,print}.lr tests/compiler/guards/rows.lr \
   tests/compiler/recursion/check.lr | trim > compare.lr
 # c0, lower and ld each unit, then:
@@ -91,7 +91,7 @@ printf I | cat - lyren/.x/tests/recursion/recursion_alias.lr | ./parse > image
 printf G | cat - image | ./groups
 ```
 
-The trimmed group filter takes 71,169 of C0's 81,919 input bytes. On
+The trimmed group filter takes 61,267 of C0's 81,919 input bytes. On
 darwin-01 a replica of the suite's harness, whose `build` links Mach-O
 objects with the system linker, ran the whole suite in 11 s, including
 five compilations and 18 programs.
