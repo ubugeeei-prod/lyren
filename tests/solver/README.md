@@ -80,22 +80,23 @@ by contract (reason 7), even with a path between the two sides in scope.
 session; `uniqueness` keeps two proofs of one path apart.
 
 The `bounds_` rows need two natural facts at once. `bounds_chain`
-derives `i < n` from `i < j` and `j <= n`, `bounds_sum` derives
-`i + j < 2 * n` from `i < n` and `j < n`, and `bounds_schedule` finds the
-same pair proof in reverse completion order. `bounds_gap` replaces the
-second fact by `n <= j`; no pair combines into the goal, and the client
-checks the returned assignment itself.
+derives `i < n` from `i < j` and `j <= n`, `bounds_strict` from `i < j`
+and `j < n`, `bounds_sum` derives `i + j < 2 * n` from `i < n` and
+`j < n`, and `bounds_schedule` finds the chain's pair proof in reverse
+completion order. `bounds_gap` replaces the second fact by `n <= j`; no
+pair combines into the goal, and the client checks the returned
+assignment itself.
 
 ## Kernel checks
 
 [kernel.txt](kernel.txt) lists, per phase B frame, what the kernel
 adapter observed for its replay: `K` after kernel acceptance (closed,
-weaken, independent, explicit, symmetry, chain, proofs_joined), the
-checker diagnostic for the other goal (E38) and the popped premise (E32),
-and refusals for the cyclic premise (U2), the unknown rule (U3), the
-large numerals of `double` (U7) and the two premises of `bounds_chain`
-and `bounds_sum` (U5). The input is one little-endian frame index
-followed by the phase B frames.
+weaken, independent, explicit, symmetry, chain, proofs_joined,
+bounds_chain, bounds_strict), the checker diagnostic for the other goal
+(E38) and the popped premise (E32), and refusals for the cyclic premise
+(U2), the unknown rule (U3), the large numerals of `double` (U7) and the
+pair of `bounds_sum`, which is no chain (U4). The input is one
+little-endian frame index followed by the phase B frames.
 
 ## Wire checks
 
