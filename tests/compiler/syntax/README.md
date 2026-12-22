@@ -324,7 +324,7 @@ summary line:
 tokens: 113 cases, 8000 holes and 15000 lines in one literal, 10000 unclosed, 1 edit, 2000 random
 ```
 
-[contents.lr](contents.lr) reads the contents of 28 literals and 6 byte
+[contents.lr](contents.lr) reads the contents of 37 literals and 6 byte
 literals with [text.lr](../../../lyren/syntax/text.lr). Nine use the
 bytes of rule cases and the text or hex that
 [cases.jsonl](../../cases.jsonl) expects: R214 and R219 keep the
@@ -346,7 +346,14 @@ written to the end of the source and checks text.lr on its own. Every literal
 without contents must leave the output empty, and `"ab\x41"` and
 `"ab"` before `ff` check that after text. The main text.lr, which copied
 source bytes unchecked, fails `malformed`, and a copy that kept the text
-before a failure fails `malformed` with `partial text`.
+before a failure fails `malformed` with `partial text`. Nine more hold
+the escape rules of the source profile at their bounds: `\r` is a
+carriage return, U+D7FF, U+E000 and the six digits of `\u{01F600}`
+decode, while U+DFFF, U+110000, `\u{}`, an unclosed `\u{41` and `\u41`
+have no contents. Copies of text.lr without `\r` or without the bound
+at U+10FFFF passed the 28 earlier literals and the drawn ones, the
+second decoding U+110000 to the malformed `f4 90 80 80`, and fail
+`carriage_return` and `past_max_escape`.
 For `syntax_text`, the precomposed U+00E9 and e with U+0301 read as their
 own bytes and the program requires the two contents to differ, since
 strings are never normalized.
@@ -374,7 +381,7 @@ nonblank line falls short of the closing indentation. A copy of text.lr
 that read such a short line instead of refusing it passed every case
 above and failed on a line of one space under a closing line of two. The
 runner checks
-`contents: 28 literals and 6 byte literals, 9 of them rule cases, 1000 drawn, 686 with contents, 1000 multiline, 660 with contents`.
+`contents: 37 literals and 6 byte literals, 9 of them rule cases, 1000 drawn, 686 with contents, 1000 multiline, 660 with contents`.
 
 [bits.lr](bits.lr), [agree.lr](agree.lr) and [decimals.lr](decimals.lr)
 check the values of numerals; [numerals.md](numerals.md) describes them.
