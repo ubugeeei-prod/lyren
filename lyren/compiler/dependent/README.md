@@ -147,7 +147,8 @@ binder      = name ["@" quantity]
 quantity    = "0" | "1" | name | "(" quantity ")"
 expr        = clause [clause] | "forall" group+ "->" expr | application ["->" expr]
 result      = "forall" group+ "->" result | application
-application = atom+
+application = atom argument*
+argument    = atom | "{" name ":=" expr "}"
 atom        = name | decimal | "true" | "false" | "u32" | "bool"
             | "type" rank | "(" expr ")" | rank
 rank        = decimal | name | "max" rank rank | "(" rank ["+" decimal] ")"
@@ -251,6 +252,13 @@ the call's other inputs. A level can no longer be passed positionally to
 an implicit `{u : level}`. Write `(u : level)` for that. Bare `type`
 without a level, generalization and constraints between unknown levels
 are not supported.
+
+A [named argument](../../.x/spec/10-elaboration.md#binding-update-and-equality)
+such as `keep {u := 2} 3` or `id {u := 1} {a := type 0} nat` fills the
+next input instead. That input must be implicit and carry the same name,
+else E36. A level is read as written, and a type is checked against the
+input's domain (E37). The label's fact is that domain. A named argument
+only follows a function, so `{a := u32}` alone is a syntax error (E31).
 
 ## Usage annotations
 
@@ -539,8 +547,8 @@ fourteen exhaust the arena (E39). The
 [level replay](../../../tests/compiler/levels/README.md) pins both.
 
 This fragment requires written universe levels. It fills implicit inputs
-only from the next explicit argument's type, as described under
-[implicit inputs](#implicit-inputs). It omits bare `type` inference,
+from named arguments or from the next explicit argument's type, as
+described under [implicit inputs](#implicit-inputs). It omits bare `type` inference,
 usage inference beyond zero, eta conversion, local lets, patterns,
 recursion, arithmetic on values, data declarations and code generation.
 The checking rules run entirely in Lyren.
