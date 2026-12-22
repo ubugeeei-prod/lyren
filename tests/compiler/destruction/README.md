@@ -93,11 +93,16 @@ argument that breaks a rule. The checker must print `accepted` when
 there is none, and otherwise `rejected ownership` at that argument's `h`.
 Each program runs in a child of the suite, since the suite's arena never
 frees. The model rejects 202 of the 258 programs: of the programs with
-one, two and three arguments it accepts 6, 15 and 35. The suite prints
-the counts:
+one, two and three arguments it accepts 6, 15 and 35.
+
+The same 258 shapes run again with `h` a `u32`, which copies. An owned
+input and `(take h)` then copy `h`, a read that ends at once, so they
+pass while `h` is lent, even exclusively by the same call, and nothing
+moves `h`. The model rejects 72 of these: it accepts 6, 31 and 149. The
+suite prints the counts:
 
 ```text
-258 loan programs, 202 of them rejected, agree with the model
+258 programs lending a handle, 202 of them rejected, and 258 programs lending a u32, 72 of them rejected, agree with the model
 ```
 
 ## Controls
@@ -126,7 +131,9 @@ row first. Run before the rows, it fails on its own at the first program
 that disagrees and prints that program. Without the same-call conflict,
 `call h h` for a `mut` and a `ref` input is accepted, while the model
 says `rejected ownership@263`. Rejecting every second loan rejects
-`call h h` for two `ref` inputs, which the model accepts.
+`call h h` for two `ref` inputs, which the model accepts. Without the
+rule that a copyable place copies, the handle programs pass and the first
+`u32` program the model accepts is rejected.
 
 ## Run on Apple silicon
 
@@ -150,6 +157,6 @@ printf D | cat - image | ./evaluator
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite, five
-compilations, 19 programs and the 258 of the loan matrix included, in
-3.5 s of user time and 11.8 s of wall time while other builds shared
+compilations, 19 programs and the 516 of the loan matrix included, in
+4.5 s of user time and 14.5 s of wall time while other builds shared
 the machine.
