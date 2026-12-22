@@ -25,7 +25,10 @@ let filtered :=
 let decimal_value :=
   | (b : bytes, i : u32, end : u32, value : u32) : u32 -> match i == end with
     | true  -> value
-    | false -> decimal_value (b, i + 1, end, (value * 10) + ((get (b, i)) - 48))
+    | false -> (
+      let digit := (get (b, i)) - 48;
+      decimal_value (b, i + 1, end, (value * 10) + digit)
+    )
 
 // Count the offset of a rejection from the start of the module. An offset
 // inside the prelude, such as a host function that the root reaches,
@@ -41,11 +44,21 @@ let relocated :=
     cat (slice (reply, 0, at + 1), digits moved, lf 0)
   )
 
+// Name the tool, its raw wait status and at most 64 bytes of its reply.
+let broken_tool :=
+  | (leaf : bytes, status : u32, reply : u32) : u32 -> (
+    let shown := match (length reply) < 65 with
+      | true  -> reply
+      | false -> slice (reply, 0, 64);
+    let head := cat (literal leaf, literal " failed with wait status ", digits status);
+    failure (cat (head, literal ": ", shown))
+  )
+
 // A rejection is exit 1 and one line: C or E, the code, @, the offset and
 // LF. Print it located in the module and exit 1 like the filter. Any other
 // failure means a broken package.
 let settled :=
-  | (status : u32, reply : u32, prelude : u32) : u32 -> (
+  | (leaf : bytes, status : u32, reply : u32, prelude : u32) : u32 -> (
     let n := length reply;
     let b := buffer reply;
     let rejection := match n < 24 with
@@ -60,7 +73,7 @@ let settled :=
         let _ := out (relocated (reply, prelude));
         process_exit 1
       )
-      | _ -> failure (literal "The configuration front end or C0 failed.")
+      | _ -> broken_tool (leaf, status, reply)
   )
 
 let compiled_module :=
@@ -69,8 +82,8 @@ let compiled_module :=
     let prelude := file (helper_sibling "configure.lr");
     let unit := append (prelude, source);
     let (checked, entry) := filtered ("configure", unit);
-    let _ := settled (checked, entry, length prelude);
+    let _ := settled ("configure", checked, entry, length prelude);
     let (compiled, program) := filtered ("c0", cat (unit, lf 0, entry));
-    let _ := settled (compiled, program, length prelude);
+    let _ := settled ("c0", compiled, program, length prelude);
     out program
   )
