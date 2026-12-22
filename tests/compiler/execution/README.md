@@ -90,7 +90,7 @@ Each case changes one thing next to a row or another case.
 | [capture_nested](cases/capture_nested.lr) | capture_escape | A clause made inside a running clause captures what that one captured. |
 | [future_capture](cases/future_capture.lr) | capture_escape | A future runs its body with its capture only when awaited, after main's earlier log. |
 | [capture_unused](cases/capture_unused.lr) | capture | A handle the clause never names stays with its frame, which drops it. |
-| [capture_resource](cases/capture_resource.lr) | execution_ffi | A clause that names a handle of its surroundings stays unsupported, since the evaluator cannot tell whether it lends or consumes it. |
+| [capture_resource](cases/capture_resource.lr) | execution_ffi | A clause that consumes a handle of its surroundings stays unsupported, since the checker moves it into the clause where it is made, and the evaluator does not model that. |
 | [capture_future](cases/capture_future.lr) | capture_resource | A clause that awaits a future of its surroundings stays unsupported too, since sharing it would let a second call await it again. |
 | [partial_once](cases/partial_once.lr) | argument_order | A partial application runs its supplied argument once, though it is called twice. |
 | [partial_clause](cases/partial_clause.lr) | partial_once | A clause value can be applied partially too. |
@@ -118,6 +118,15 @@ Each case changes one thing next to a row or another case.
 | [loan_cell](cases/loan_cell.lr) | cell_view | `cell.set` writes through a returned loan of a cell. |
 | [capture_temporary](cases/capture_temporary.lr) | capture_view | A clause value keeps a view of a lent temporary, which the callee's frame drops. |
 | [partial_temporary](cases/partial_temporary.lr) | partial_view | A partial application that would keep a lent temporary stays `unsupported 5`. |
+| [capture_lend](cases/capture_lend.lr) | capture_resource | A clause that only lends an owner's handle to a `ref` input keeps a view, and the owner's frame drops the handle. |
+| [lend_then_move](cases/lend_then_move.lr) | capture_lend | The owner still holds the handle after the clause ran, and moves it on. |
+| [lend_escape](cases/lend_escape.lr) | capture_lend | A returned lending clause reads the handle its maker's frame dropped: `invalid 5`. The checker accepts it. |
+| [lend_shadow](cases/lend_shadow.lr) | capture_lend | The clause's input spells the callee, so it stays `unsupported 5`. |
+| [lend_match](cases/lend_match.lr) | capture_lend | An arm's pattern inside the body could bind the callee, so it stays `unsupported 5`. |
+| [lend_cell](cases/lend_cell.lr) | cell_view | A clause writes an owner's cell through `cell.set`, which only lends it. |
+| [future_lend](cases/future_lend.lr) | future_view | A future that only lends an owner's handle is awaited while the handle lives. |
+| [lend_nested](cases/lend_nested.lr) | capture_lend | A use five expressions deep is beyond the walk: `unsupported 5`. |
+| [lend_frames](cases/lend_frames.lr) | depth_within | The walk at the depth limit fits in B0's native frames, and the call then ends with `limit 7`. |
 
 ## Controls
 
@@ -185,6 +194,19 @@ Each of these changes made the replay fail when its cases were added.
   run ends `invalid 2`.
 - Not dropping a lent temporary when its call ends. Case
   capture_temporary then leaks the handle: `invalid 3`.
+- Before the lending walk, cases capture_lend, lend_then_move,
+  lend_escape, lend_cell, future_lend and lend_frames stopped as
+  `unsupported 5`.
+- Taking every argument of a declared function as a lending use. Case
+  capture_resource then completes with the handle dropped by `spend`.
+- Not checking the clause value's own inputs. In case lend_shadow the
+  input `probe`, which is `use`, then consumes a view: `drops check
+  value 1`, where the checker moved the handle into the clause.
+- Walking into patterns. Case lend_match then completes the same way.
+- Walking nine expressions deep. Case lend_nested then completes.
+- Walking with three native frames per expression, as a first draft
+  did. Case lend_frames then traps natively at the depth limit, and the
+  evaluator's filter exits 1 with no line.
 
 ## Run on Apple silicon
 
@@ -207,5 +229,5 @@ printf L | cat - image | ./evaluator
 ```
 
 On darwin-01 a replica of the suite's harness, whose `build` links
-Mach-O objects with the system linker, ran the whole suite in 12.3 s,
-including five compilations and 48 programs.
+Mach-O objects with the system linker, ran the whole suite in 9.8 s,
+including five compilations and 57 programs.
