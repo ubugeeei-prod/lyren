@@ -415,6 +415,11 @@ eight-byte header, and returns whether the literal has contents there.
 - A literal with a hole has no contents here, and neither has one with
   another escape, `\xHH` among them, which only a byte literal may hold.
 
+`syntax_byte_contents` reads the string after the name `bytes` the same
+way and also takes `\xHH`, two hex digits, as one octet. A scalar escape
+there is UTF-8 too, so R203 reads `ff`, R208 `00 7f ff` and R207 the four
+bytes of U+1F600.
+
 ## Not yet
 
 Declared precedence graphs, spreads and ranges with `..` and exponents
