@@ -49,6 +49,8 @@ lists the verdict.
 | [marked](cases/marked.lr) | literal | `u8 7` names its type and selects the u8 input. |
 | [body](cases/body.lr) | direct | A constructor body of 300 does not fit u8. |
 | [widen](cases/widen.lr) | scalar | The u8 that `u8 3` gives is not returned as a u32. |
+| [concealed](cases/concealed.lr) | effects | A signature without `log` cannot hide a constructor's log. |
+| [admitted](cases/admitted.lr) | effects | A signature that names the constructor's log agrees. |
 
 ## Controls
 
@@ -63,6 +65,8 @@ Each of these changes made the comparison fail.
   complete`.
 - The evaluator from before constructor clauses: row direct reports
   `value other` and row scalar `unsupported 1@63`.
+- The checker from before signatures had to agree accepts case
+  concealed: `verdict: differs from the status`.
 
 ## Run on Apple silicon
 
@@ -90,5 +94,5 @@ cat lyren/syntax/{arena,lexer,expressions,groups,clauses}.lr \
 ```
 
 Trim each unit with `bind_input.lr`, compile it with C0, lower it and
-link it. On darwin-01 the trimmed filter takes 56,576 bytes, the parse
+link it. On darwin-01 the trimmed filter takes 56,724 bytes, the parse
 filter 39,669, the evaluator 39,224 and the comparator 49,633.
