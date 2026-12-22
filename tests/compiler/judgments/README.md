@@ -1,0 +1,100 @@
+# Judgment scenario replay
+
+Suite 45 checks the [judgment scenarios](../../../lyren/.x/tests/judgments.jsonl)
+of [formal judgments and evidence](../../../lyren/.x/spec/41-semantics.md)
+as a user would, with the [next-dialect checker](../../../lyren/elaborate/)
+and the [reference evaluator](../../../lyren/interpret/).
+[replay.lr](replay.lr) builds the parse filter, the checker's filter, the
+evaluator's filter and a comparator made of the parser, the shared row
+reading of [rows.lr](../guards/rows.lr) and [check.lr](check.lr). Each
+unit goes through `bind_input.lr`, which drops indentation and
+whole-line comments.
+
+For every [scenario program](../../../lyren/.x/tests/judgments/) and
+[adjacent program](cases/), the suite writes its tree image with request
+`I` of the parse filter and checks it with request `C`. The evaluator
+runs every program that the checker accepts with request `L`, which also
+lists the log entries in the order they ran:
+
+```text
+judgments_select accepted entries 0 body - drops - logs right value 2
+```
+
+The comparator's output must match [rows.txt](rows.txt). It never
+chooses a program or an answer by id. It names the source at a
+rejection's offset, as in `rejected type at true`, so rows.txt pins where
+each judgment failed, and it keeps each run whole.
+
+## Readings
+
+A scenario row states its expectation in words, such as `none` or
+`select right without stepping left`, and the comparator never parses
+them. [readings.jsonl](readings.jsonl) states the verdict those words
+call for in the checker's fragment. Each reading cites the row's
+`scenario` and `expect` word for word under `scenario` and `says`, and
+the replay fails when a row changes under its reading. A row without a
+reading is listed as pending, and a program without a reading fails.
+
+| Row | Program | Reading |
+| --- | --- | --- |
+| judgments_max | `let largest : u8 := 255`, returned by `main` | Accepted, and the run returns 255: the numeral checks as an octet. |
+| judgments_range | `let beyond : u8 := 256` | A type error: no octet holds 256. |
+| judgments_guard | A match on a `u8` input with `true` and `false` arms | A type error at `true`: Lyren chooses with a match on a truth value, and an octet is none. |
+| judgments_sort | A match on `true` with a `u8` arm and a `bool` arm | A type error at the second arm, whose sort differs. |
+| judgments_select | A match on `false` whose arms log `left` and `right` | Accepted, and the run logs only `right`: the left branch never runs. |
+
+A rejection must name the `type` rule. A recovered tree, a missing
+feature and an exhausted limit never pass as a rejection.
+
+Rows `judgments_bad_add` and `judgments_wrap` stay pending until the
+checker reads infix arithmetic: case `plus` shows that `u8 1 + u8 2` is
+unsupported today. Rows `judgments_path`, `judgments_cycle`,
+`judgments_ledger` and `judgments_dependency` concern conversion and the
+[kernel ledger](../../../lyren/.x/spec/12-kernel.md), which this
+checker does not keep.
+
+## Adjacent cases
+
+| Case | Next to | Shows |
+| --- | --- | --- |
+| [zero](cases/zero.lr) | judgments_max | The smallest octet checks and runs. |
+| [word](cases/word.lr) | judgments_max | 4294967295 checks as a `u32` and runs. |
+| [argument](cases/argument.lr) | judgments_range | An octet input rejects the argument 256 at the numeral. |
+| [negative](cases/negative.lr) | judgments_range | `-1` at `u8` is unsupported: the checker does not read a minus yet. |
+| [plus](cases/plus.lr) | judgments_bad_add | `u8 1 + u8 2` is unsupported: no infix operator is read yet. |
+| [truth](cases/truth.lr) | judgments_guard | A truth value chooses between two octets. |
+| [left](cases/left.lr) | judgments_select | On `true` the run logs only `left`, so the selection follows the flag. |
+
+## Controls
+
+Each of these changes made the comparator fail.
+
+- Reading `judgments_range` as accepted: `verdict: differs from the
+  status`.
+- Citing `some truth` for `judgments_max`: `reading: cites another row`.
+- Dropping the reading of `judgments_select`, whose program stays:
+  `fixture: has no reading`.
+
+## Run on Apple silicon
+
+Build each unit like any C0 unit after trimming it, then run the filters
+on one program.
+
+```text
+cat lyren/syntax/{arena,lexer,expressions,groups,clauses}.lr > parser.lr
+cat lyren/syntax/arena.lr lyren/elaborate/{tree,words,print}.lr > loader.lr
+cat parser.lr lyren/elaborate/parse.lr | trim > parse.lr
+cat loader.lr lyren/elaborate/{arena,types,scope,ownership,effects}.lr \
+  lyren/elaborate/{expressions,guards,declarations,report,records,main}.lr \
+  | trim > checker.lr
+cat loader.lr lyren/interpret/{arena,values,evaluate,guards,records}.lr \
+  lyren/interpret/{run,observe,main}.lr | trim > evaluator.lr
+# c0, lower and ld each unit, then:
+printf I | cat - lyren/.x/tests/judgments/judgments_select.lr | ./parse > image
+printf C | cat - image | ./checker
+printf L | cat - image | ./evaluator
+```
+
+On darwin-01 a replica of the suite's harness, whose `build` links
+Mach-O objects with the system linker, ran the whole suite in about 7 s,
+including four compilations and twelve programs.
