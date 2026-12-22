@@ -10,10 +10,12 @@ probes print each row's id followed by checked or pending. A checked row
 spells what the engine observes in the words of its row: a size as `one
 byte` or `size 16 alignment 8`, where none lives as `explicit tag`, `sole
 none` or `zero means none`, and a decoded byte as `some (some 253)` or
-`reject before typed construction`. The spelling must equal the row's
-`expect` exactly, otherwise the probe prints the observation and traps.
-Then the probes print the same observations for adjacent types and the
-number of checked rows. The listing must match [rows.txt](rows.txt).
+`reject before typed construction`, and a declared witness as `accept
+codec` or `reject codec`. The spelling must equal the row's `expect`
+exactly, otherwise the probe prints the observation and traps. Then the
+probes print the same observations for adjacent types, the verdicts of
+adjacent witnesses with their reasons and the number of checked rows.
+The listing must match [rows.txt](rows.txt).
 
 | Row | Probe |
 | --- | --- |
@@ -27,12 +29,19 @@ number of checked rows. The listing must match [rows.txt](rows.txt).
 | `layout_zero` | Whether none of `option reference` on wasm32 is offset zero |
 | `layout_raw` | Whether none of `option pointer` on sysv64 is address zero |
 | `layout_uninit` | Whether `option (uninit (fin 254))` uses a payload niche |
+| `layout_atomic` | Witness for code 254 in the byte of `atomic (fin 254)` |
+| `layout_padding` | Witness for code 0 in byte 1 of `option (uint 64)`, between tag and payload |
+| `layout_nan` | Witness for the quiet NaN 0x7fc00000 in `float 32` |
 
 Rows use sysv64 unless they name a target. The adjacent types show the
 other side of each rule. A reference on wasm32 and a raw pointer need a
 tag. `fin 254` alone lends code 254 to none, an atomic cell over it lends
 nothing, a boolean lends 2, and `uint 64` keeps eight-byte alignment on
-wasm32.
+wasm32. The adjacent witnesses accept a spare code of `fin 254`, the
+code left after `option (fin 254)`, a spare tag code and zero of a sysv64
+reference. They reject the code already meaning none, the inactive
+payload of a tagged option, uninit storage, zero of a wasm32 reference
+and half of the carrier of `option reference`.
 
 With empty stdin, the probes compute the five digits of the independent
 [codec model](../../../lyren/.x/tests/niches.lr) with the engine instead:
@@ -45,8 +54,6 @@ runs alone.
 
 ## Pending rows
 
-- Declared codecs that must be rejected, which need representation
-  witnesses: `layout_atomic`, `layout_padding` and `layout_nan`
 - Destruction, interface identity and the C boundary: `layout_inactive`,
   `layout_sealed` and `layout_abi`
 - Proof-directed optimization: `layout_bounds`, `layout_stale`,

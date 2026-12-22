@@ -158,6 +158,82 @@ let layout_of :=
     | atomic inner -> without_niche (layout_of (t, inner))
     | option inner -> option_layout (t, inner)
 
+// A declared witness claims that no live value of r holds code in the
+// scalar of width bytes at byte offset at, so that an enclosing sum could
+// use it. Accept only an always-initialized scalar whose live values never
+// hold the code. Verdicts: 0 accepts, 1 the code is a live value, 2 the
+// bytes lie in an atomic cell, 3 padding or storage inactive in some
+// value, 4 storage that need not be initialized, 5 no whole scalar.
+let spare_verdict :=
+  | (start : u32, spare : u32, code : u32) : u32 -> match true with
+    | _ when code < start           -> 1
+    | _ when (code - start) < spare -> 0
+    | _                             -> 1
+
+// A scalar representation is one scalar over all of its bytes.
+let scalar_verdict :=
+  | (whole : layout, at : u32, width : u32, code : u32) : u32 -> (
+    let layout (extent, _, _, _, start, spare) := whole;
+    match at == 0 with
+      | false -> 5
+      | true  -> match width == extent with
+        | false -> 5
+        | true  -> spare_verdict (start, spare, code)
+  )
+
+let overlaps :=
+  | (at : u32, width : u32, start : u32, length : u32) : bool ->
+    match at < (start + length) with
+      | true  -> start < (at + width)
+      | false -> false
+
+// Without a tag, only the carrier of the payload's niche is initialized in
+// none. Part of the carrier is no whole scalar. With a tag, the payload
+// area is inactive in none and the bytes before it are padding.
+let option_verdict :=
+  | (t : target, payload : representation, at : u32, width : u32, code : u32)
+    : u32 -> (
+    let inner := layout_of (t, payload);
+    let (codec, _) := codec_of (inhabited payload, inner);
+    let layout (_, _, niche, carrier, start, spare) := inner;
+    let exact := match at == niche with
+      | true  -> width == carrier
+      | false -> false;
+    match codec with
+      | 0 -> 5
+      | 1 -> match exact with
+        | true  -> spare_verdict (start + 1, spare - 1, code)
+        | false -> match overlaps (at, width, niche, carrier) with
+          | true  -> 5
+          | false -> 3
+      | _ -> match at with
+        | 0 -> match width == 1 with
+          | true  -> spare_verdict (2, 254, code)
+          | false -> 5
+        | _ -> 3
+  )
+
+let witness_verdict :=
+  | (t : target, r : representation, at : u32, width : u32, code : u32)
+    : u32 -> (
+    let layout (extent, _, _, _, _, _) := layout_of (t, r);
+    let outside := match extent < at with
+      | true  -> true
+      | false -> (extent - at) < width;
+    match outside with
+      | true  -> 5
+      | false -> match r with
+        | fin n        -> scalar_verdict (fin_layout n, at, width, code)
+        | uint bits    -> scalar_verdict (scalar bits, at, width, code)
+        | boolean      -> scalar_verdict (layout_of (t, boolean), at, width, code)
+        | float bits   -> scalar_verdict (scalar bits, at, width, code)
+        | reference    -> scalar_verdict (reference_layout t, at, width, code)
+        | pointer      -> scalar_verdict (layout_of (t, pointer), at, width, code)
+        | uninit _     -> 4
+        | atomic _     -> 2
+        | option inner -> option_verdict (t, inner, at, width, code)
+  )
+
 let little_endian :=
   | (b : bytes, at : u32, k : u32) : u32 -> match k with
     | 0 -> 0
