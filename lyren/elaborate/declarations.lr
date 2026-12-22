@@ -96,19 +96,23 @@ let type_name :=
       | _ -> unknown_name b e node at
   )
 
+// option t, ref t, mut t and cell t: the head word names the kind of the
+// record, which holds the type of its one argument.
 let type_application :=
   | (b e : bytes) (node : u32) : u32 -> (
     let head := first_child b node;
     let argument := next_sibling b head;
     let at := node_start b node;
-    match (next_sibling b argument) == 0 with
-      | false -> unsupported e missing_type_form at
-      | true  -> match word_code b head with
-        | 8  -> new_type e type_option (type_of_tree b e argument) 0 0 at
-        | 9  -> new_type e type_ref (type_of_tree b e argument) 0 0 at
-        | 10 -> new_type e type_mut (type_of_tree b e argument) 0 0 at
-        | 22 -> new_type e type_cell (type_of_tree b e argument) 0 0 at
-        | _  -> unsupported e missing_type_form at
+    let kind := match word_code b head with
+      | 8  -> type_option
+      | 9  -> type_ref
+      | 10 -> type_mut
+      | 22 -> type_cell
+      | _  -> 0;
+    match true with
+      | _ when kind == 0 -> unsupported e missing_type_form at
+      | _ when 0 < (next_sibling b argument) -> unsupported e missing_type_form at
+      | _ -> new_type e kind (type_of_tree b e argument) 0 0 at
   )
 
 // The effects of a function type follow its last result: a -> b / log.
@@ -123,9 +127,9 @@ let effect_of_tree :=
     let variable := match (type_kind e ty) == type_effect_variable with
       | true  -> type_first e ty
       | false -> 0;
-    match true with
-      | _ when 0 < variable -> variable * 256
-      | _ -> named_effect b e node
+    match variable with
+      | 0 -> named_effect b e node
+      | _ -> variable * 256
   )
 
 let named_effect :=
@@ -169,7 +173,8 @@ let bind_effect :=
   )
 
 // An input is a typed binder (x : t) or unit. Return its type, or zero
-// for an implicit effect binder, which is braced.
+// for an implicit effect binder, which is braced. Any other pattern, as
+// an untyped binder, is unsupported.
 let bind_parameter :=
   | (b e : bytes) (pattern : u32) : u32 -> (
     let at := node_start b pattern;
@@ -191,8 +196,7 @@ let bind_parameter :=
         | false -> unsupported e missing_binder_type at
       | _ when opposite parenthesized -> unsupported e missing_binder_type at
       | _ when inner == 0 -> prim type_unit
-      | _ when opposite typed -> unsupported e missing_binder_type at
-      | _ when (node_kind b binder) == tree_name -> (
+      | _ when named -> (
         let ty := type_of_tree b e (next_sibling b binder);
         let _ := match wildcard b binder with
           | true  -> 0
