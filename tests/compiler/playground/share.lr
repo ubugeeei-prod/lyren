@@ -26,22 +26,6 @@ let save_parts :=
     checked (host_close fd, path)
   )
 
-// Each example and its input come back unchanged.
-let round_trips :=
-  | (dir codec : bytes) (i : u32) : u32 -> match i == example_count_expected with
-    | true  -> 0
-    | false -> (
-      let program := whole_file (example_file i);
-      let input := example_stdin i;
-      let fragment := scratch_file dir "playground-fragment";
-      let request := scratch_file dir "playground-share-request";
-      let _ := save (request, encode_request program input);
-      let _ := run (dir, codec, request, fragment, false, 0);
-      let reply := decoded_reply program input;
-      let _ := observe (dir, codec, append_bytes ("D", whole_file fragment), 0, reply);
-      round_trips dir codec (i + 1)
-    )
-
 // The digits 62 and 63 are - and _. A program longer than its declared
 // length, a length over the limit and text that is not UTF-8 all fail.
 let check_encoding :=
@@ -86,6 +70,26 @@ let decode_file :=
     checked (host_close fd, path)
   )
 
+// Each example and its input come back unchanged. The request and the
+// fragment stay in files, so the arena keeps one program and the reply
+// expected for it.
+let round_trips :=
+  | (dir codec chunk : bytes) (i : u32) : u32 ->
+    match i == example_count_expected with
+      | true  -> 0
+      | false -> (
+        let program := example_program (example_file i) chunk;
+        let input := example_stdin i;
+        let request := scratch_file dir "playground-share-request";
+        let fragment := scratch_file dir "playground-fragment";
+        let header := append_bytes ("E", quad (size program));
+        let _ := save_parts request header program input;
+        let _ := run (dir, codec, request, fragment, false, 0);
+        let _ := decode_file request fragment chunk;
+        let _ := observe_file (dir, codec, request, 0, decoded_reply program input);
+        round_trips dir codec chunk (i + 1)
+      )
+
 // C0's 81,919-byte limit holds in both directions. Such a program takes
 // 109,226 digits. One digit more is refused before decoding. Large data
 // goes through files, and the refused digits reuse the program's buffer,
@@ -119,6 +123,6 @@ let check_share :=
   | (dir codec chunk : bytes) -> (
     let _ := check_encoding dir codec;
     let _ := check_decoding dir codec;
-    let _ := round_trips dir codec 0;
+    let _ := round_trips dir codec chunk 0;
     check_share_limits dir codec chunk
   )

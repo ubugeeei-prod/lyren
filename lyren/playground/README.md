@@ -270,8 +270,9 @@ Linux in the native job.
   non-ASCII byte each fail without output.
 
 The suite runs in 1 MiB of B0 memory and never frees any, so it compares
-modules and measures examples with buffers it allocates once, and its
-refusals write small frames.
+modules and measures and reads examples with buffers it allocates once,
+its share round trips stream through files, and its refusals write small
+frames.
 
 No browser or Wasm engine runs in CI. The scripts and the engine's
 handling of the modules need a browser check: open the page from disk,
