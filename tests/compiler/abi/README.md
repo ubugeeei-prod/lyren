@@ -155,6 +155,10 @@ below C0's source limit.
 | Import | [measure_call.lr](measure_call.lr) | The measure provider with `mov al, 2` in place of `setb al`, so below is 2. | The adapter traps at the Boolean: exit 1, nothing written |
 | Export | [add64.lr](add64.lr) | A 106-byte caller passing 2^32 + 2^32 - 1 in rdi and 1 in rsi, with the sentinels. `add64` adds the low words and carries into the high ones. It exits 0 when the sentinels survive and rax is 2^33 with the expected byte in bits 32 to 39, and 3 otherwise. | Expecting 2 exits 0, expecting 3 exits 3 |
 | Import | [add64_call.lr](add64_call.lr) | A 9-byte provider, `lea rax, [rdi + rsi]` plus an increment. main writes the low bytes of the result's low and high words. | Increment 0 writes 00 02, increment 1 writes 01 02 |
+| Export | [negate.lr](negate.lr) | A 111-byte caller that puts 1.5 in xmm0 with `movq` and the sentinels. `negate` adds 2^31 to the double's high word. It exits 0 when the sentinels survive and xmm0 holds -1.5 with the expected top byte, and 3 otherwise. | Expecting bf exits 0, expecting c0 exits 3 |
+| Import | [negate_call.lr](negate_call.lr) | A 20-byte provider, `xorpd xmm0` with the sign bit moved into xmm1, whose low byte is an increment. main writes the low byte of the result's low word and the top byte of its high word. | Increment 0 writes 00 bf, increment 1 writes 01 bf |
+| Export | [swap.lr](swap.lr) | A 111-byte caller that puts the floats 1 and 2 together in xmm0. `swap` returns them the other way round. It exits 0 when the sentinels survive and xmm0 holds 2 and 1 with the expected top byte, and 3 otherwise. | Expecting 3f exits 0, expecting 3e exits 3 |
+| Import | [swap_call.lr](swap_call.lr) | A 19-byte provider, `rol` of xmm0's eightbyte by 32 through rax, plus an increment. main writes the first float's low and top bytes and the second's top byte. | Increment 0 writes 00 40 3f, increment 1 writes 01 40 3f |
 
 The second run of each pair shows that the comparison or the provider
 actually runs: a test that never compares, or a stub body returning 01 28
