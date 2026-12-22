@@ -8,10 +8,81 @@ let sort :=
       | _ -> reject (b, 35, pos)
   )
 
+// The word at 56 multiplies each use of a local: 0 in types and erased
+// arguments, 1, 2 for unrestricted, or the key of a usage parameter q.
+// Push a multiplier and return the one it replaces for the matching pop.
+let push_multiplier :=
+  | (b : bytes, m : u32) : u32 -> (
+    let outer := load32 (b, 56);
+    let _ := store32 (b, 56, m);
+    outer
+  )
+
+let pop_multiplier :=
+  | (b : bytes, outer : u32) : u32 -> store32 (b, 56, outer)
+
+// Scale the multiplier by the usage of the input an argument fills. A
+// literal 0 or 1 multiplies directly. Products we cannot name are
+// unrestricted.
+let scaled :=
+  | (b : bytes, usage : u32) : u32 -> (
+    let m := load32 (b, 56);
+    match true with
+      | _ when m == 0                -> 0
+      | _ when usage == 0            -> 2
+      | _ when (get (b, usage)) == 2 -> m * (first (b, usage))
+      | _ when m == 1                -> usage
+      | _ when m == usage            -> m
+      | _                            -> 2
+  )
+
+// A local entry sums its runtime demand in the third field. Uses on one
+// path add up. A single use of q stays symbolic, and every other sum is
+// unrestricted.
+let demand :=
+  | (b : bytes, local : u32) : u32 -> (
+    let m := load32 (b, 56);
+    match true with
+      | _ when local == 0             -> 0
+      | _ when m == 0                 -> 0
+      | _ when (third (b, local)) == 0 -> store32 (b, local + 16, m)
+      | _                             -> store32 (b, local + 16, 2)
+  )
+
+// A written usage limits the demand of the whole body: none for 0,
+// exactly one for 1 and one use at multiplier q for q.
+let honoured :=
+  | (b : bytes, usage : u32, uses : u32) : bool -> match true with
+    | _ when usage == 0            -> true
+    | _ when (get (b, usage)) == 2 -> uses == (first (b, usage))
+    | _                            -> uses == usage
+
+// Resolve a written usage in the scope before its binder, so neither the
+// binder nor a later one can supply it. A name must have type usage.
+// Levels are always erased.
+let usage_of :=
+  | (b : bytes) (env written : u32) (schema : bool) : u32 -> (
+    let annotated := first (b, written);
+    let pos := at_pos (b, annotated);
+    match get (b, written) with
+      | 33 when schema -> reject (b, 48, pos)
+      | 33 -> match get (b, annotated) with
+        | 2 -> annotated
+        | _ -> (
+          let entry := resolve (b, env, annotated);
+          match get (b, second (b, entry)) with
+            | 35 -> first (b, entry)
+            | _  -> reject (b, 48, pos)
+        )
+      | _  -> 0
+  )
+
+// Annotations are types. Names in them demand no runtime value.
 let annotation :=
   | (b : bytes, env : u32, term : u32) : u32 -> (
+    let outer := push_multiplier (b, 0);
     let entry := infer (b, env, term);
-
+    let _ := pop_multiplier (b, outer);
     let rank := sort (b, entry, at_pos (b, term));
     entry
   )
@@ -23,15 +94,19 @@ let arity :=
     | _  -> n
 
 // Both arms have fresh binders. Keep the left identities and rename
-// only the next right domain into that scope.
+// only the next right domain into that scope. Clauses split only at an
+// explicit input.
 let split_input :=
   | (b : bytes) (x y renaming arm n : u32) : u32 -> (
     let left := second (b, x);
     let right := opened b renaming (second (b, y));
+    let implicit := (braces (b, first (b, x))) + (braces (b, first (b, y)));
     match true with
       | _ when failed b -> 0
-      | _ when distinct_heads (b, left, right) -> n
-      | _ when convertible (b, left, right) -> (
+      | _ when distinct_heads (b, left, right) -> match implicit with
+        | 0 -> n
+        | _ -> reject (b, 41, at_pos (b, second (b, arm)))
+      | _ when same_input b 0 x renaming y left right -> (
         let tail := third (b, arm);
         match get (b, tail) with
           | 12 -> (
@@ -178,12 +253,20 @@ let applied :=
       | _  -> typed (b, apply (b, head, value), result)
   )
 
+// Positional arguments fill explicit inputs only, so an implicit input
+// rejects them until implicit arguments can be supplied.
 let argument :=
   | (b : bytes, env : u32, fn : u32, arg : u32) : u32 -> (
     let ty := second (b, fn);
+    let key := first (b, ty);
     match get (b, ty) with
       | 17 -> rank_of (b, env, arg)
-      | 11 -> checked (b, env, arg, second (b, ty), 37)
+      | 11 when (braces (b, key)) == 0 -> (
+        let outer := push_multiplier (b, scaled (b, second (b, key)));
+        let value := checked (b, env, arg, second (b, ty), 37);
+        let _ := pop_multiplier (b, outer);
+        value
+      )
       | _  -> reject (b, 36, at_pos (b, arg))
   )
 
@@ -198,8 +281,13 @@ let call :=
         | 2 -> infer (b, env, arg)
         | _ -> reject (b, 36, at_pos (b, arg))
       | 29 -> match third (b, ty) with
+        // The argument selects the arm, so it cannot assume either usage.
         | 0 -> (
+          let outer := push_multiplier (b, scaled (b, 0));
+
           let actual := infer (b, env, arg);
+
+          let _ := pop_multiplier (b, outer);
 
           let selected := choose (b, head, fn, second (b, actual), at_pos (b, arg));
           applied b env selected (first (b, actual))
@@ -222,6 +310,7 @@ let call :=
 // A telescope shares its outer environment for duplicate detection.
 // Adjacent grouped parameters reuse the original checked domain even if
 // one of the names shadows a top-level definition used in that domain.
+// A clause input with a written usage must meet it once the body checks.
 let telescope :=
   | (
     b : bytes,
@@ -239,7 +328,11 @@ let telescope :=
 
     let id := first (b, term);
 
-    let input := second (b, term);
+    let written := second (b, term);
+
+    let input := match get (b, written) with
+      | 33 -> second (b, written)
+      | _  -> written;
 
     let tail := third (b, term);
 
@@ -251,6 +344,8 @@ let telescope :=
 
     let schema := (get (b, input)) == 4;
 
+    let usage := usage_of b env written schema;
+
     let entry := match true with
       | _ when previous == input -> cached
       | _ when schema -> match prefix with
@@ -260,7 +355,9 @@ let telescope :=
 
     let domain := first (b, entry);
 
-    let key := node (b, 1, 0, 0, 0, id);
+    let key := node (b, 1, 0, 0, usage, id);
+
+    let implicit := mark_braces (b, key, braces (b, term));
 
     let fact := remember (b, id, domain);
 
@@ -282,6 +379,11 @@ let telescope :=
       | _ when (get (b, tail)) == kind ->
         telescope (b, outer, inner, tail, schema, input, entry, target)
       | _ -> contextual (b, inner, tail, target);
+
+    let met := match kind with
+      | 12 when honoured (b, usage, third (b, local)) -> 0
+      | 12 -> reject (b, 49, at_pos (b, id))
+      | _  -> 0;
 
     let value := node (b, kind, 0, key, domain, first (b, body));
 
@@ -318,7 +420,9 @@ let synthesize :=
     let result := match get (b, term) with
       | _ when failed b -> 0
       | 1  -> (
-        let entry := resolve (b, env, term);
+        let local := lookup (b, env, 0, term);
+        let _ := demand (b, local);
+        let entry := resolved (b, term, local);
         match get (b, second (b, entry)) with
           | 4 -> reject (b, 34, pos)
           | _ -> entry
@@ -335,7 +439,12 @@ let synthesize :=
       | 7  -> typed (b, term, node (b, 6, pos, 0, 0, 0))
       | 8  -> typed (b, term, node (b, 6, pos, 0, 0, 0))
       | 10 -> call (b, env, first (b, term), second (b, term))
-      | 11 -> telescope (b, env, env, term, false, 0, 0, 0)
+      | 11 -> (
+        let outer := push_multiplier (b, 0);
+        let pi := telescope (b, env, env, term, false, 0, 0, 0);
+        let _ := pop_multiplier (b, outer);
+        pi
+      )
       | 27 -> check_clauses (b, env, term, expected)
       | 13 -> (
         let ty := first (b, annotation (b, env, first (b, term)));
@@ -400,6 +509,9 @@ let check_declarations :=
     let valid := validate_source (b, 0, n);
 
     let cursor := store32 (b, 20, 65600);
+
+    // Declaration bodies are runtime positions. The editor reuses arenas.
+    let runtime := store32 (b, 56, 1);
     match failed b with
       | true  -> 0
       | false -> (

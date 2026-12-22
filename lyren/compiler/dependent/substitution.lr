@@ -94,13 +94,18 @@ let parameter :=
 
 // Freshen under every binder, including remaining level parameters.
 // Even two uses of the same partially applied definition stay independent.
+// A binder key is a neutral record. Its second field holds the written
+// usage, zero when unrestricted, and byte two marks braces. A fresh key
+// keeps both and the original spelling.
 let rebind :=
   | (b : bytes, env : u32, term : u32) : u32 -> (
     let domain := subst (b, env, second (b, term));
 
     let old := first (b, term);
 
-    let key := node (b, 1, 0, 0, 0, third (b, old));
+    let key := node (b, 1, 0, 0, subst (b, env, second (b, old)), third (b, old));
+
+    let implicit := mark_braces (b, key, braces (b, old));
 
     let inner := node (b, 25, 0, old, parameter (b, key, domain), env);
     node (b, get (b, term), 0, key, domain, subst (b, inner, third (b, term)))
@@ -166,11 +171,32 @@ let shared_binder :=
     | 0 -> (first (b, x)) == (first (b, y))
     | _ -> false
 
+// Binders also agree on braces and usage. Compare a usage parameter
+// under the same renaming as the domains. Zero marks an unrestricted
+// binder, so any written usage differs from it.
+let same_input :=
+  | (b : bytes) (left x right y domain other : u32) : bool -> (
+    let p := first (b, x);
+    let q := first (b, y);
+    let usage := opened b left (second (b, p));
+    let theirs := opened b right (second (b, q));
+    let same_usage := match true with
+      | _ when usage == theirs -> true
+      | _ when usage == 0      -> false
+      | _ when theirs == 0     -> false
+      | _                      -> convertible (b, usage, theirs);
+    match (braces (b, p)) == (braces (b, q)) with
+      | false -> false
+      | true  -> match same_usage with
+        | false -> false
+        | true  -> convertible (b, domain, other)
+  )
+
 let same_binder :=
   | (b : bytes) (left x right y : u32) : bool -> (
     let domain := opened b left (second (b, x));
     let other := opened b right (second (b, y));
-    match convertible (b, domain, other) with
+    match same_input b left x right y domain other with
       | false -> false
       | true  -> match shared_binder b left x right y with
         | true  -> convertible (b, third (b, x), third (b, y))
@@ -225,6 +251,8 @@ let convertible :=
         | 10 -> same_application b x y depth
         | 11 -> same_binder b 0 x 0 y
         | 12 -> same_binder b 0 x 0 y
+        | 34 -> true
+        | 35 -> true
         | _  -> (get (b, x)) < 9
       | _ -> false;
 
