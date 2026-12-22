@@ -111,10 +111,27 @@ let config_uri : (bytes, u32) -> bool =
       | _ -> false
   )
 
+// Main copies the session flags to the first byte: 1 for Markdown hover,
+// 2 for inlay hints and 4 for next-dialect sources. The flags stay zero
+// in a plain session.
+let next_session :=
+  | (b : bytes) : bool -> 3 < (get (b, 0))
+
+// The client records the dialect for the session. A manifest keeps its
+// own reader, and every other source in a next-dialect session parses in
+// that dialect without consulting its contents.
+let next_source :=
+  | (b : bytes, uri : u32) : bool -> match next_session b with
+    | false -> false
+    | true  -> match config_uri (b, uri) with
+      | true  -> false
+      | false -> true
+
 let snapshot : (bytes, u32, u32, u32, u32) -> u32 =
   | (b, uri, version, src, end) -> (
     let check = match true with
       | _ when config_uri (b, uri) -> 7
+      | _ when next_source (b, uri) -> 15
       | _ when dependent_source (b, src, end) -> 8
       | _ when suite_at (b, src, end, bytes "env.test (", true) -> 14
       | _ -> 6;
@@ -198,16 +215,41 @@ let document_method :=
       | false -> false
   )
 
-// The host keeps the state that initialize writes: 1 for plain hover, 6
-// for Markdown, and 7 or 8 for either with inlay hints. A client opts in
-// to hints with initializationOptions.inlayHints set to true.
-let hinted_state :=
-  | (markdown : bool) : u32 -> match markdown with
-    | true  -> 8
-    | false -> 7
+let flag :=
+  | (set : bool, value : u32) : u32 -> match set with
+    | true  -> value
+    | false -> 0
 
+// The host keeps the state that initialize writes: 1 for a plain session,
+// or 16 plus its flags. A client opts in to inlay hints by setting
+// initializationOptions.inlayHints to true, and to next-dialect sources
+// by setting initializationOptions.dialect to "next".
+let session_state :=
+  | (markdown : bool, hinted : bool, next : bool) : u32 -> (
+    let flags := ((flag (markdown, 1)) + (flag (hinted, 2))) + (flag (next, 4));
+    match flags with
+      | 0 -> 1
+      | _ -> 16 + flags
+  )
+
+// Any other dialect is no recorded choice the server could honor, so the
+// session stays uninitialized rather than guess.
 let initialize :=
   | (b : bytes, id : u32, params : u32) -> (
+    let options := field (b, params, bytes "initializationOptions");
+    let dialect := field (b, options, bytes "dialect");
+    let next := matches (b, dialect, bytes "next");
+    let known := match kind (b, dialect) with
+      | 0   -> true
+      | 110 -> true
+      | _   -> next;
+    match known with
+      | false -> failure (b, 0, id, 32602, bytes "Unknown dialect")
+      | true  -> capabilities (b, id, params, options, next)
+  )
+
+let capabilities :=
+  | (b : bytes, id : u32, params : u32, options : u32, next : bool) : u32 -> (
     let caps := field (b, params, bytes "capabilities");
     let doc := field (b, caps, bytes "textDocument");
     let info := field (b, doc, bytes "hover");
@@ -216,13 +258,8 @@ let initialize :=
       | 91 when (formats + 12) < (following (b, formats)) ->
         matches (b, formats + 12, bytes "markdown")
       | _ -> false;
-    let options := field (b, params, bytes "initializationOptions");
     let hinted := (kind (b, field (b, options, bytes "inlayHints"))) == 116;
-    let state := match true with
-      | _ when hinted    -> hinted_state preferred
-      | _ when preferred -> 6
-      | _                -> 1;
-    let _ := write state;
+    let _ := write (session_state (preferred, hinted, next));
     let _ := envelope (b, id);
     let _ := emit ",\"result\":{\"capabilities\":{\"positionEncoding\":\"utf-16\"";
     let _ := emit ",\"textDocumentSync\":{\"openClose\":true,\"change\":2}";
@@ -235,18 +272,14 @@ let initialize :=
     emit ",\"documentFormattingProvider\":true,\"hoverProvider\":true}}}"
   )
 
-// Main copies states 6 to 8 to the first byte. It stays zero in state 1.
 let markdown_state :=
-  | (b : bytes) : bool -> match get (b, 0) with
-    | 6 -> true
-    | 8 -> true
-    | _ -> false
+  | (b : bytes) : bool -> ((get (b, 0)) % 2) == 1
 
 // Inlay hints exist only after a client opts in.
 let hint_request :=
-  | (b : bytes, method : u32) : bool -> match 6 < (get (b, 0)) with
-    | true  -> document_method (b, method, "inlayHint")
-    | false -> false
+  | (b : bytes, method : u32) : bool -> match ((get (b, 0)) / 2) % 2 with
+    | 1 -> document_method (b, method, "inlayHint")
+    | _ -> false
 
 // Each entry holds a four-digit JSON Unicode escape and an ASCII name.
 // Only scan as far back as the longest mnemonic.
@@ -416,6 +449,19 @@ let query_kind_of :=
     | _ when document_method (b, method, "documentHighlight") -> 3
     | _                                                       -> 4
 
+let fact_request :=
+  | (b : bytes, method : u32) : bool -> match (query_kind_of (b, method)) < 4 with
+    | true  -> true
+    | false -> hint_request (b, method)
+
+// A manifest has no facts to show. A next-dialect source has neither
+// facts nor a layout in the editor yet, so formatting it changes nothing.
+let unanswered :=
+  | (b : bytes, uri : u32, method : u32) : bool -> match true with
+    | _ when next_source (b, uri) -> true
+    | _ when config_uri (b, uri)  -> fact_request (b, method)
+    | _                           -> false
+
 let event : (bytes, u32, u32, u32, u32, u32) -> u32 =
   | (b, method, id, params, file, uri) -> (
     let n = packet (b, 519996, 131076);
@@ -426,14 +472,10 @@ let event : (bytes, u32, u32, u32, u32, u32) -> u32 =
         | 0 -> failure (b, 1, id, 32602, bytes "Document is not open")
         | _ when document_method (b, method, "completion") ->
           math_reply (b, id, params, 519996 + n)
+        | _ when unanswered (b, uri, method) -> success (b, 1, id, bytes "null")
         | _ when (query_kind_of (b, method)) < 4 ->
-          match config_uri (b, uri) with
-            | true  -> success (b, 1, id, bytes "null")
-            | false -> query (b, id, params, 519996 + n, uri, query_kind_of (b, method))
-        | _ when hint_request (b, method) ->
-          match config_uri (b, uri) with
-            | true  -> success (b, 1, id, bytes "null")
-            | false -> hint_query (b, id, params, 519996 + n)
+          query (b, id, params, 519996 + n, uri, query_kind_of (b, method))
+        | _ when hint_request (b, method) -> hint_query (b, id, params, 519996 + n)
         | _ -> (let action = write 10; identifier (b, id))
       | _ when document_method (b, method, "didClose") -> write 9
       | _ when document_method (b, method, "didOpen") -> (
@@ -570,9 +612,9 @@ let tool_reply :=
       )
   )
 
-// Lifecycle states occupy 0 through 2, or 6 through 8 once initialize
-// chose Markdown or inlay hints. The host also sends completed formatter
-// and S0 type queries here for their JSON-RPC replies.
+// Lifecycle states occupy 0 through 2, or 16 through 23 once initialize
+// set session flags. The host also sends completed formatter and S0 type
+// queries here for their JSON-RPC replies.
 let main :=
   | (_ : u32) -> (
     let b := alloc 790000;
@@ -581,6 +623,6 @@ let main :=
       | 10 -> tool_reply (b, tag)
       | 11 -> tool_reply (b, tag)
       | 12 -> tool_reply (b, tag)
-      | _ when (tag - 6) < 3 -> (let _ := put (b, 0, tag); route_request (b, 1))
+      | _ when (tag - 16) < 8 -> (let _ := put (b, 0, tag - 16); route_request (b, 1))
       | _ -> route_request (b, tag)
   )

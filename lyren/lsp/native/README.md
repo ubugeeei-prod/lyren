@@ -3,21 +3,25 @@
 `lsp` is a standalone x86-64 process. It reads standard input and writes
 framed replies directly to standard output. Diagnostics about the transport
 go to standard error. Start it by absolute path with no arguments for
-ordinary checks. Use a trusted, private workspace tool directory. The
-default session needs only the seven fixed sibling executables below.
+ordinary checks. Use a trusted, private workspace tool directory. A
+session needs only the fixed sibling executables below, and the two
+next-dialect filters only after a client chooses that dialect.
 
 ## Stage the tools
 
 The [native workspace builder](../../../.x/workspace.lr) stages the host
-and its seven filters. Each row goes through C0 and the native file filter
+and its nine filters. Each row goes through C0 and the native file filter
 lowerer. All paths in this table are relative to `lyren/`. Both editor
 filters start with `lsp/common.lr` and `lsp/response.lr`. For the router
-only, insert `compiler/dependent/dialect.lr` between those files.
+only, insert `compiler/dependent/dialect.lr` between those files. The two
+next-dialect filters stay out of the tool archive, as the host does.
 
 | Executable | Concatenation order |
 | --- | --- |
 | `lsp_server` | router prefix, `lsp/json.lr`, `lsp/docs.lr`, `lsp/tool_reply.lr`, `lsp/hints.lr`, `lsp/server.lr` |
 | `lsp_render` | shared prefix, [checker sources][checker], `lsp/render.lr` |
+| `lsp_parse` | `syntax/arena.lr`, `syntax/lexer.lr`, `syntax/expressions.lr`, `syntax/groups.lr`, `syntax/clauses.lr`, `elaborate/parse.lr` |
+| `lsp_syntax` | `syntax/arena.lr`, `elaborate/tree.lr`, `lsp/syntax.lr` |
 | `check` | [C0 sources](../../bootstrap/c0/core/), `compiler/check_entry.lr` |
 | `types` | [C0 sources](../../bootstrap/c0/core/), `compiler/types.lr` |
 | `config` | `build/manifest.lr`, `build/config.lr`, `build/config_entry.lr` |
@@ -59,6 +63,12 @@ tests/compiler/lsp/hints.lr
 tests/compiler/lsp/main.lr
 ```
 
+For `lsp_next_tests`, append `client.lr`, `documents.lr` and
+[next.lr](../../../tests/compiler/lsp/next.lr) from the same directory to
+another copy of the prefix. It opens next-dialect sessions over the same
+pipes: the recovery rows of the bars scenarios, a deleted and restored
+brace, UTF-16 ranges, each parser limit and the null queries.
+
 Check that each binding table starts with `LRP4`. Older binders can produce
 `LRP2` and leave the scratch and anonymous-file calls as traps. Build the
 binder from [the core sources](../../bootstrap/c0/core/) followed by
@@ -84,8 +94,10 @@ slash. Run `"$dir/lsp_tests" "$dir"` under the CI job's timeout. Success
 prints `Native LSP tests passed.` and exits zero. The client leaves stdin
 open while awaiting each reply, checks framing and EOF, and checks the
 child exit status. It also sends synthetic hover facts directly to the
-two filters to test UTF-16 locations and malformed rows. For a standalone
-smoke test, pipe the following bytes to the installed host.
+two filters to test UTF-16 locations and malformed rows. Run
+`"$dir/lsp_next_tests" "$dir"` the same way, which prints
+`Next-dialect LSP tests passed.` For a standalone smoke test, pipe the
+following bytes to the installed host.
 
 ```
 printf 'Content-Length: 46\r\n\r\n{"jsonrpc":"2.0","id":1,"method":"initialize"}' |
