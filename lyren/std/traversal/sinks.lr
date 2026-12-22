@@ -255,3 +255,107 @@ let any_item :=
       | no_match              -> answered false
       | search_failed failure -> answer_failed failure
   )
+
+// What a consumer that returns one item found: the item, none, or why
+// the source stopped first.
+let item_result := (
+  | some_item u32
+  | no_item
+  | item_failed traversal_failure
+)
+
+// The item kept so far, if seen, as an item_result at the end.
+let kept_item :=
+  | (seen : bool) (word : u32) : item_result -> match seen with
+    | true  -> some_item word
+    | false -> no_item
+
+let last_from :=
+  | (seen : bool) (latest : u32) (source : traversal) : item_result -> (
+    let step (kind, word, rest) := next source;
+    match kind with
+      | done       -> kept_item seen latest
+      | skipped    -> last_from seen latest rest
+      | emitted    -> last_from true word rest
+      | overflowed -> item_failed (item_overflow word)
+  )
+
+// iter.last pulls every item, as count does, and keeps the last one.
+let last_item :=
+  | (source : traversal) : item_result -> last_from false 0 source
+
+// iter.nth: pass over n items and return the next one, pulling nothing
+// after it. A filter's skip is not an item.
+let nth_item :=
+  | (n : u32) (source : traversal) : item_result -> (
+    let step (kind, word, rest) := next source;
+    match kind with
+      | done       -> no_item
+      | skipped    -> nth_item n rest
+      | emitted    -> match n with
+        | 0 -> some_item word
+        | _ -> nth_item (n - 1) rest
+      | overflowed -> item_failed (item_overflow word)
+  )
+
+let position_from :=
+  | (test : word_test) (index : u32) (source : traversal) : item_result -> (
+    let step (kind, word, rest) := next source;
+    match kind with
+      | done       -> no_item
+      | skipped    -> position_from test index rest
+      | emitted    -> match passes test word with
+        | true  -> some_item index
+        | false -> position_from test (index + 1) rest
+      | overflowed -> item_failed (item_overflow word)
+  )
+
+// iter.position: the index among the items of the first one that passes
+// test, stopping there like find_item. The index is a word.
+let position_of :=
+  | (test : word_test) (source : traversal) : item_result ->
+    position_from test 0 source
+
+// iter.all: whether every item passes test. It stops at the first item
+// that fails, and an empty traversal answers true.
+let all_items :=
+  | (test : word_test) (source : traversal) : any_result -> (
+    let step (kind, word, rest) := next source;
+    match kind with
+      | done       -> answered true
+      | skipped    -> all_items test rest
+      | emitted    -> match passes test word with
+        | true  -> all_items test rest
+        | false -> answered false
+      | overflowed -> answer_failed (item_overflow word)
+  )
+
+// Keep the larger word when largest holds, else the smaller.
+let extreme :=
+  | (largest : bool) (best word : u32) : u32 -> match largest with
+    | true  -> match best < word with
+      | true  -> word
+      | false -> best
+    | false -> match word < best with
+      | true  -> word
+      | false -> best
+
+let extreme_from :=
+  | (largest seen : bool) (best : u32) (source : traversal) : item_result -> (
+    let step (kind, word, rest) := next source;
+    match kind with
+      | done       -> kept_item seen best
+      | skipped    -> extreme_from largest seen best rest
+      | emitted    -> match seen with
+        | false -> extreme_from largest true word rest
+        | true  -> extreme_from largest true (extreme largest best word) rest
+      | overflowed -> item_failed (item_overflow word)
+  )
+
+// iter.max and iter.min pull every item. Equal words cannot be told
+// apart, so which of them is kept does not matter.
+let max_item :=
+  | (source : traversal) : item_result -> extreme_from true false 0 source
+
+let min_item :=
+  | (source : traversal) : item_result -> extreme_from false false 0 source

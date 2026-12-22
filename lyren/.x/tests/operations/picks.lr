@@ -1,0 +1,110 @@
+// rule: iter.last, nth, position, all, max and min (20-std-crosswalk.md, Iterator)
+// No row covers these consumers. Over the span [2, 7) under a counted
+// stage, last gives 6 after all 6 pulls, nth 2 gives 4 after 3 pulls,
+// position of the first item of at least 5 is 3 after 4 pulls, all below
+// 10 answers true after 6 pulls and all below 4 false after 3, max gives
+// 6 and min 2. Adjacent cases: empty spans, filters whose skips are not
+// items, a missing position, an nth past the end, a listing out of order,
+// a reversed span, overflows, which stop each consumer, and the max of
+// 200000 words, whose pulls allocate nothing.
+
+let print_item :=
+  | (result : item_result) : u32 -> match result with
+    | some_item word     -> print_decimal word
+    | no_item            -> print (bytes "none")
+    | item_failed failure -> (
+      let _ := print (bytes "failed: ");
+      print_failure failure
+    )
+
+let print_answer :=
+  | (result : any_result) : u32 -> match result with
+    | answered every        -> match every with
+      | true  -> print (bytes "true")
+      | false -> print (bytes "false")
+    | answer_failed failure -> (
+      let _ := print (bytes "failed: ");
+      print_failure failure
+    )
+
+let what := (
+  | last_of
+  | nth_of u32
+  | position_where word_test
+  | max_of
+  | min_of
+)
+
+let picked :=
+  | (choice : what) (source : traversal) : item_result -> match choice with
+    | last_of             -> last_item source
+    | nth_of n            -> nth_item n source
+    | position_where test -> position_of test source
+    | max_of              -> max_item source
+    | min_of              -> min_item source
+
+// One consumer over a counted source, then the pulls it made.
+let pick_line :=
+  | (label : bytes) (choice : what) (source : traversal) : u32 -> (
+    let tally := new_tally 0;
+    let _ := print label;
+    let _ := print (bytes ": ");
+    let _ := print_item (picked choice (counting tally source));
+    print_pulls tally
+  )
+
+let all_line :=
+  | (label : bytes) (test : word_test) (source : traversal) : u32 -> (
+    let tally := new_tally 0;
+    let _ := print label;
+    let _ := print (bytes ": ");
+    let _ := print_answer (all_items test (counting tally source));
+    print_pulls tally
+  )
+
+let scattered :=
+  | (_ : u32) : bytes -> (
+    let region := alloc 16;
+    let _ := write_word region 0 30;
+    let _ := write_word region 1 10;
+    let _ := write_word region 2 40;
+    let _ := write_word region 3 20;
+    region
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let five := span 2 7;
+    let empty := span 4 4;
+    let evens := filter (multiple_of 2) (span 1 10);
+    let overflowing := map (scaled 2147483648) (span 0 4);
+    let listing := each_word (scattered 0);
+    let _ := pick_line (bytes "last") last_of five;
+    let _ := pick_line (bytes "last of empty") last_of empty;
+    let _ := pick_line (bytes "last of evens") last_of evens;
+    let _ := pick_line (bytes "nth 2") (nth_of 2) five;
+    let _ := pick_line (bytes "nth 2 of evens") (nth_of 2) evens;
+    let _ := pick_line (bytes "nth 5") (nth_of 5) five;
+    let _ := pick_line (bytes "position at least 5") (position_where (at_least 5)) five;
+    let _ := pick_line (bytes "position at least 9") (position_where (at_least 9)) five;
+    let eight := position_where (at_least 8);
+    let _ := pick_line (bytes "position of 8 in evens") eight evens;
+    let _ := all_line (bytes "all below 10") (below 10) five;
+    let _ := all_line (bytes "all below 4") (below 4) five;
+    let _ := all_line (bytes "all of empty") (below 0) empty;
+    let _ := pick_line (bytes "max") max_of five;
+    let _ := pick_line (bytes "min") min_of five;
+    let _ := pick_line (bytes "max of words") max_of listing;
+    let _ := pick_line (bytes "min of words") min_of listing;
+    let _ := pick_line (bytes "max of empty") max_of empty;
+    let _ := match reverse five with
+      | reversed back    -> pick_line (bytes "min reversed") min_of back
+      | not_double_ended -> print (bytes "not double-ended\n");
+    let _ := pick_line (bytes "max overflow") max_of overflowing;
+    let _ := pick_line (bytes "last overflow") last_of overflowing;
+    let _ := all_line (bytes "all overflow") (at_least 0) overflowing;
+    let _ := pick_line (bytes "nth 1 before overflow") (nth_of 1) overflowing;
+    let _ := print (bytes "max of 200000 uncounted: ");
+    let _ := print_item (max_item (span 0 200000));
+    write 10
+  )
