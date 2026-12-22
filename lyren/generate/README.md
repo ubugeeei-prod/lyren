@@ -4,11 +4,11 @@ This library translates a complete next-dialect unit from the
 [syntax library](../syntax/) to S0 source, which C0 compiles to B0 and
 the native backends to machine code. It covers the fragment that
 [construction in place](../.x/spec/25-placement.md) needs: recursive
-sums, constructors, nullary functions, local bindings, `u32`, `alloc.in`
-with preallocated providers and the handlers `alloc` and `attempt` of
-`let _ := with h;`. The generated program requests
-each payload slot from the selected provider, in evaluation order, and
-undoes what it holds on every failure. The
+sums, constructors, functions with typed inputs, local bindings, `u32`,
+providers as values, `alloc.in` with preallocated providers and the
+handlers `alloc` and `attempt` of `let _ := with h;`. The generated
+program requests each payload slot from the selected provider, in
+evaluation order, and undoes what it holds on every failure. The
 [next-dialect checker](../elaborate/) does not read sums or providers
 yet, so the generator resolves this fragment itself and refuses
 everything else.
@@ -109,16 +109,20 @@ two slots it prints `r+1`, `r+2`, `r!N`, `r-2`, `r-1`, `heap 0` and
 | --- | --- |
 | `let t := \| a -> ( \| c a \| d (t a, t a) )` | A sum with at most one type parameter. |
 | `let f := \| -> body` | A nullary function. |
+| `let f := \| (p : provider) (t : tree u32) -> body` | A function with typed inputs. |
 | `let r := arena 3` | A preallocated counting provider with three slots. |
 | `let main := \| -> body` | The entry, a nullary function. |
+
+An input's type is `u32`, `provider` or a declared sum, applied or not.
 
 Every constructor has one field or a parenthesized pair of them. A field
 is the type parameter, `u32` or a declared sum, applied or not. A field
 of the parameter holds one word, so the parameter is instantiated at
 `u32` only.
 
-An expression is a `u32` literal, a local, `c e` or `c (e, e)` for a
-constructor, `f ()`, `u32 e`, `alloc.in r e`, a parenthesized
+An expression is a `u32` literal, a local, a declared provider, `c e` or
+`c (e, e)` for a constructor, `f ()` or `f a b` with every argument,
+`u32 e`, `alloc.in p e` for any provider expression `p`, a parenthesized
 expression or a sequence of `let x := e;` and `let _ := e;` bindings and
 discarded expressions that ends with an expression. In a sequence,
 `let _ := with alloc r;` and `let _ := with attempt;` hand the rest of
@@ -151,6 +155,13 @@ value. Status 1 means it failed and already dropped what it held.
 - **Ownership.** A use of an owned local moves it and clears its entry,
   and a second use is rejected. An owned local still held when its scope
   ends is dropped there. A discarded owned value is dropped at once.
+- **Calls.** Arguments are evaluated once, left to right, under the
+  caller's provider, before the callee runs. Each waits on the unwind
+  stack, an owned one as a live entry and a copy as a dead one, so the
+  call reads them in order from the top. From the call on the callee owns
+  them: their entries leave before the failure arm, and the callee drops
+  an owned input on every exit where it still holds it, the last input
+  first. A declared provider used as a value is its number.
 - **Types.** A function is typed by lowering it without output, a callee
   on its first call, then lowered again with output. Both passes follow
   the same path.
@@ -206,7 +217,7 @@ generator clear of a silent native trap. The frame-word and group limits
 keep each generated function within C0's 62 frame words and nesting.
 
 The arena takes 60,480 bytes beside the syntax arena. The trimmed unit
-has 51,057 of C0's 81,919 input bytes and 12,507 of its 21,999 tokens.
+has 55,831 of C0's 81,919 input bytes and 13,652 of its 21,999 tokens.
 While it still parsed its input it had 81,179 bytes and 19,799 tokens.
 The runtime holds 4,096 slots in 66,112 bytes and walks trees
 recursively for drops and the final check.
@@ -214,8 +225,9 @@ recursively for drops and the final check.
 ## Not yet
 
 Other handlers, a named binding of a handler, results kept or returned,
-functions with inputs, constructors without a payload, other
-instantiations of a type parameter, matches, region and escape checks,
+partial application and several clauses, constructors without a
+payload, other instantiations of a type parameter, matches, region and
+escape checks,
 `no_heap` and `no_alloc`, `box.init`, pinning, cancellation and direct
 arrays are missing. Recursive functions are unsupported. See the
 [placement replay](../../tests/compiler/placement/README.md).

@@ -21,13 +21,14 @@ and runs it natively. The printed events must spell the row's expect.
 | provider | `alloc.in r (u32 3)` without slots | no events, heap 0, success |
 | block | `let _ := with alloc r;` then `sample ()` | `r+1 r+2 r+N`, heap 0, success |
 | restore | [realized](../../../../tests/compiler/placement/scenarios.jsonl) with `attempt` under `with alloc s` | `r!1 s+7`, heap 0, success |
+| strict | realized as `store r (leaf 42)` under `with alloc s` | `s+42 r+0 r+N`, heap 0, success |
+| provider_once | realized as `alloc.in (pick ()) (sample ())` | `probe!0 r+1 r+2 r+N`, heap 0, success |
 
 These rows are pending until the generator or a checker has the feature
 in the second column.
 
 | Rows | Missing |
 | --- | --- |
-| strict, provider_once | Functions with inputs and a provider computed by a call |
 | no_heap, no_alloc | Build restrictions on reachable work |
 | escape, rehome, lifetime | Region inference for handles and providers |
 | direct_array | Arrays and direct initialization of a 1 MiB buffer |

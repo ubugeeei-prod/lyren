@@ -10,10 +10,12 @@ let kind_function := 3
 
 let kind_provider := 4
 
-// Types are words: u32, a sum's type parameter, a sum given by its
-// declaration index, or the result of a failure handler around one of
-// them. A provider is never a value.
+// Types are words: u32, a provider, a sum's type parameter, a sum given
+// by its declaration index, or the result of a failure handler around
+// one of them. A provider value is its number, so it copies.
 let type_word := 1
+
+let type_provider := 2
 
 let type_parameter := 3
 
@@ -226,27 +228,42 @@ let sum_parameter :=
       | _ -> lacking g lacking_field at
   )
 
-// A field names the sum's parameter, u32 or a declared sum, applied or
-// not. A field of the parameter holds one word, so the parameter is
-// instantiated at u32 only.
-let field_type :=
-  | (g b : bytes) (parameter node : u32) : u32 -> (
+// A written type is u32, provider or a declared sum, applied or not. A
+// sum's arguments are not read: its parameter holds a word. feature names
+// what is unsupported when the type is not one of these.
+let value_type :=
+  | (g b : bytes) (node feature : u32) : u32 -> (
     let head := match (node_kind b node) == tree_apply with
       | true  -> first_child b node
       | false -> node;
     let declared := find_declared g b head;
     let at := node_start b node;
-    let is_parameter := match parameter with
-      | 0 -> false
-      | _ -> same_spelling b head parameter;
+    let rest := packed 105 100 101 114;
+    let provider_word := spelled b head 8 (packed 112 114 111 118) rest;
     match true with
-      | _ when opposite ((node_kind b head) == tree_name) -> lacking g lacking_field at
-      | _ when is_parameter -> type_parameter
+      | _ when opposite ((node_kind b head) == tree_name) -> lacking g feature at
       | _ when 0 < declared -> match (declared_kind g (declared - 1)) == kind_sum with
         | true  -> sum_type (declared - 1)
-        | false -> lacking g lacking_field at
+        | false -> lacking g feature at
       | _ when spelled b head 3 (packed 117 51 50 0) 0 -> type_word
+      | _ when provider_word -> type_provider
       | _ -> refuse g violated_scope at
+  )
+
+// A field names the sum's parameter or a written type other than a
+// provider. A field of the parameter holds one word, so the parameter is
+// instantiated at u32 only.
+let field_type :=
+  | (g b : bytes) (parameter node : u32) : u32 -> (
+    let is_parameter := match parameter with
+      | 0 -> false
+      | _ -> same_spelling b node parameter;
+    let ty := match is_parameter with
+      | true  -> type_parameter
+      | false -> value_type g b node lacking_field;
+    match ty == type_provider with
+      | true  -> lacking g lacking_field (node_start b node)
+      | false -> ty
   )
 
 // A payload is one field type, or a parenthesized pair of them. Return

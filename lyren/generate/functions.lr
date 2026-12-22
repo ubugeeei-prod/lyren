@@ -51,7 +51,7 @@ let lower_function :=
     ty
   )
 
-// Only one nullary clause is read: | -> body.
+// One clause is read, with typed inputs or none: | (x : t) -> body.
 let function_body :=
   | (g b : bytes) (index : u32) : u32 -> (
     let clause := first_child b (declared_value g index);
@@ -61,11 +61,56 @@ let function_body :=
     let at := node_start b clause;
     match true with
       | _ when 0 < (next_sibling b clause) -> lacking g lacking_input at
-      | _ when 0 < (first_child b patterns) -> lacking g lacking_input at
       | _ when kind == tree_result -> lacking g lacking_input at
       | _ when kind == tree_guard -> lacking g lacking_input at
-      | _ -> emit_function g b index body
+      | _ -> emit_function g b index (first_child b patterns) body
   )
+
+// Inputs become the parameters v1, v2 and so on of the generated
+// function, bound as locals. An owned input belongs to the callee, which
+// drops it on every exit where it still holds it. Return the count.
+let bind_inputs :=
+  | (g b : bytes) (pattern count : u32) : u32 -> match pattern with
+    | 0 -> count
+    | _ -> (
+      let (name, ty) := input_type g b pattern;
+      let number := count + 1;
+      let at := node_start b pattern;
+      let entry := match owned ty with
+        | true  -> push_unwind g unwind_drop number at
+        | false -> 0;
+      let _ := push_local g name ty number entry at;
+      bind_inputs g b (next_sibling b pattern) number
+    )
+
+let emit_parameters :=
+  | (g : bytes) (number count : u32) : u32 -> match number < count with
+    | false -> 0
+    | true  -> (
+      let _ := match number with
+        | 0 -> emit_text g " (v1"
+        | _ -> emit_text g " v";
+      let _ := match number with
+        | 0 -> 0
+        | _ -> emit_decimal g (number + 1);
+      let _ := match (number + 1) == count with
+        | true  -> emit_text g " : u32)"
+        | false -> 0;
+      emit_parameters g (number + 1) count
+    )
+
+// An owned input still held when the body is done is dropped then, after
+// the value of the body is computed, the last input first.
+let drop_inputs :=
+  | (g : bytes) (top floor at : u32) : u32 -> match floor < top with
+    | false -> 0
+    | true  -> (
+      let index := top - 1;
+      let _ := match local_entry g index with
+        | 0 -> 0
+        | _ -> emit_statement g unwind_drop (local_operand g index) at;
+      drop_inputs g index floor at
+    )
 
 // Close the groups above base, innermost first.
 let close_groups :=
@@ -82,11 +127,19 @@ let close_groups :=
 // its value. Status 1 means the function failed and dropped what it held.
 // A handler's result cannot leave a function yet.
 let emit_function :=
-  | (g b : bytes) (index body : u32) : u32 -> (
+  | (g b : bytes) (index first body : u32) : u32 -> (
+    let floor := local_count g;
     let _ := emit_text g "\nlet lr_";
     let _ := emit_spelling g b (declared_name g index);
-    let _ := emit_text g " :=\n  | (m : bytes) : (u32, u32) -> (";
+    let _ := emit_text g " :=\n  | (m : bytes)";
+    let inputs := bind_inputs g b first 0;
+    let _ := emit_parameters g 0 inputs;
+    let _ := store_word g 36 inputs;
+    let _ := emit_text g " : (u32, u32) -> (";
     let (ty, operand) := lower g b body;
+    let _ := drop_inputs g (local_count g) floor (node_start b body);
+    let _ := store_word g 20 floor;
+    let _ := store_word g 28 (unwind_floor g);
     let _ := emit_line g 0;
     let _ := emit_text g "(0, ";
     let _ := emit_operand g b operand;
@@ -100,7 +153,7 @@ let emit_function :=
 
 // arena n declares a preallocated counting provider with n slots of one
 // payload each. Providers count from one, since the heap is zero.
-let provider_value :=
+let arena_value :=
   | (b : bytes) (value : u32) : bool -> match (node_kind b value) == tree_apply with
     | false -> false
     | true  -> spelled b (first_child b value) 5 (packed 97 114 101 110) 97
@@ -143,7 +196,7 @@ let classify :=
         | _ when generation_failed g -> 0
         | _ when kind == kind_sum -> declare_sum g b index
         | _ when 0 < kind -> 0
-        | _ when provider_value b value -> declare_provider g b index value
+        | _ when arena_value b value -> declare_provider g b index value
         | _ when (node_kind b value) == tree_clauses ->
           declare_meaning g index kind_function 0
         | _ -> lacking g lacking_declaration (node_start b value);
@@ -214,15 +267,21 @@ let emit_main :=
     emit_text g "\n  )\n"
   )
 
+// The entry is a function main without inputs.
 let emit_entry :=
   | (g b : bytes) : u32 -> (
     let found := find_main g b 0;
     let kind := match found with
       | 0 -> 0
       | _ -> declared_kind g (found - 1);
+    let clause := match kind == kind_function with
+      | false -> 0
+      | true  -> first_child b (declared_value g (found - 1));
+    let inputs := child_of b (child_of b clause);
     match true with
       | _ when generation_failed g -> 0
       | _ when opposite (kind == kind_function) -> lacking g lacking_entry 0
+      | _ when 0 < inputs -> lacking g lacking_entry (node_start b inputs)
       | _ -> emit_main g b (declared_meaning g (found - 1))
   )
 
