@@ -45,7 +45,7 @@ files.
 Append [main.lr](main.lr) for the filter. Drop indentation and
 whole-line comments with [bind_input.lr](../build/native/bind_input.lr)
 before compiling, as the workspace builder does. Trimmed, the filter
-takes 80,983 of C0's 81,919 input bytes and the parse filter 52,293.
+takes 81,825 of C0's 81,919 input bytes and the parse filter 52,293.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -239,12 +239,16 @@ whole subject. Any arm may have a guard.
   clause. A domain that no candidate takes or that is still unknown, and
   an expected type that is no function, choose nothing: unsupported. A
   clause may have a guard, checked as in a match arm before its body. A
-  guard covers nothing, so a head whose clauses all have guards is a
-  coverage error, as is a lone guarded clause: chapter 42 checks each
-  group of one head apart. A later clause of a head seen before could
-  complete such a group, as `| (x : u8) when small x -> 1 | (y : u8) -> 2`
-  does, and a group of several clauses is not in this fragment, so once a
-  guard is open a repeated head is unsupported.
+  guard covers nothing, so chapter 42 checks the group of each head
+  apart: a later clause of a head that only guarded clauses have reached
+  joins that group, in source order, as one function whose clauses'
+  arrows must agree, and an unguarded one completes it, as
+  `| (x : u8) when small x -> 1 | (y : u8) -> 2` does. A group that no
+  unguarded clause completes, a lone guarded clause included, is a
+  coverage error at its last guard, and a clause after an unguarded one
+  of its head is unreachable. A group whose clauses' effects the first
+  clause's do not cover is unsupported. Clauses that all share one head
+  are one ordinary function, as chapter 04 prefers, not a set.
 - **Records.** A field is `name : type`, `name : type := value` or
   `name := value`, whose initializer then fixes the type. Each
   initializer is checked once, in declaration order, with the earlier
@@ -577,8 +581,9 @@ selections other than `.await` and `cell.set`, local `let`, other
 imports, scopes beyond one module and on local bindings, abstract types
 with default evidence, a constructor
 set used as a value, candidates of several inputs, literal clauses,
-groups of several clauses for one head and running an overload set,
-also one that an expected type chose, are missing, although the
+joining the effects of a group's clauses and running an overload set or
+a function of several clauses, also a candidate that an expected type
+chose, are missing, although the
 parser reads several of them. A minus
 before a numeral, which full Lyren reads as part of the literal, and a
 fraction of zeros such as `2.0`, which spells an integer, are not

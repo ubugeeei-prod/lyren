@@ -153,12 +153,17 @@ a rejection.
 | [type_binder](cases/type_binder.lr) | inference_export | The binder `n` in a written type shadows the private `n`: unsupported, never a rejection for naming it. |
 | [lone_guard](cases/lone_guard.lr) | inference_guard | A function of one guarded clause covers no input: a coverage error at the guard. |
 | [always_guard](cases/always_guard.lr) | inference_guard | So is `when true`: a guard that always holds still covers nothing. |
-| [guard_fallback](cases/guard_fallback.lr) | inference_guard | An unguarded u8 clause after the guarded one completes the u8 group, which this checker does not select among: unsupported, never a rejection. |
+| [guard_fallback](cases/guard_fallback.lr) | inference_guard | An unguarded u8 clause after the guarded one completes the u8 group, so the set is accepted. |
 | [guard_unreachable](cases/guard_unreachable.lr) | inference_guard | After an unguarded u8 clause, a guarded u8 clause could never be selected: a coverage error. |
-| [both_guarded](cases/both_guarded.lr) | inference_guard | Two guarded u8 clauses leave the group incomplete in full Lyren, but a repeated head after an open guard stops this checker first: unsupported, never accepted. |
+| [both_guarded](cases/both_guarded.lr) | inference_guard | Two guarded u8 clauses form one group that nothing completes: a coverage error at the last guard. |
 | [guard_type](cases/guard_type.lr) | inference_guard | A guard is a Boolean, checked before coverage: `when x` for a u8 `x` is a type error. |
 | [guard_effect](cases/guard_effect.lr) | inference_guard | A guard is pure: one that calls a logging function is an effect error. |
 | [guarded_body](cases/guarded_body.lr) | inference_guard | The body after a guard checks against the clause's `u32` annotation, so `true` is a type error. |
+| [group_function](cases/group_function.lr) | inference_guard | Clauses of one head are one ordinary function, so it is a value of its own and takes `pick 5`. |
+| [group_result](cases/group_result.lr) | inference_guard | Being one function, a group whose clauses return bool and a numeral is a type error. |
+| [group_effects](cases/group_effects.lr) | inference_guard | A fallback that logs after a pure guarded clause needs the group's effects joined, which this checker lacks: unsupported. |
+| [group_apart](cases/group_apart.lr) | inference_guard | A bool clause between the u8 clauses leaves them one group, completed by the last. |
+| [group_call](cases/group_call.lr) | inference_guard | Runs: the checker accepts `pick 5`, and the evaluator, which runs no function of several clauses yet, stops at the call. |
 | [hole_render](cases/hole_render.lr) | holes | Chapter 14 infers a hole's expression like any other, and 1 checks, but how a hole renders is not in this fragment: unsupported, never accepted. |
 | [hole_scope](cases/hole_scope.lr) | holes | An unknown name in a hole is a scope error. |
 | [hole_later](cases/hole_later.lr) | holes | Every hole is checked, so the second one's unknown name rejects the literal. |
@@ -212,9 +217,13 @@ Each of these changes made the replay fail.
   status`.
 - Letting a guarded clause cover its input: row inference_guard is
   accepted, `verdict: differs from the status`.
-- Rejecting a repeated head as unreachable while a guard is open: case
+- Never closing a group, even with an unguarded clause: case
   guard_fallback is rejected for `coverage`, `verdict: differs from the
   status`.
+- Joining a group without comparing its arrows: case group_result is
+  accepted, `verdict: differs from the status`.
+- Keeping clauses of one head a set: case group_function is rejected as
+  `ambiguous` at `pick`, `verdict: differs from the status`.
 - Skipping the check of a clause guard: case guard_type is rejected for
   `coverage` instead of `type`, `verdict: names another rule`.
 - Comparing an argument that is itself a set with the candidates' heads:
@@ -239,5 +248,5 @@ printf C | cat - image | ./checker
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite in 11 to 16 s
-of wall time, including eight compilations, 77 programs and three runs.
+of wall time, including eight compilations, 82 programs and four runs.
 Building the dependent checker's unit takes the largest share.
