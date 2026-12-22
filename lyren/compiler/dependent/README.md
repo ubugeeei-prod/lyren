@@ -308,7 +308,12 @@ running it and writes one line of JSON. The line is wrapped here.
   stays with its name, as in `n @ 0`. An inner binder with the same
   spelling marks the outer one with `✝`, since source can no longer name it.
 - `goal` is the expected type. A call head or an annotation that the
-  checker synthesizes has none.
+  checker synthesizes has none. At a binder it is the function type that
+  the clause must still have from that binder on, as before an
+  introduction, and in a declaration header it is the written signature.
+  Without a signature neither has a goal. In the proof example's
+  `identity`, the binder `x` has the hypothesis `t : type 0` and the goal
+  `(t) -> t`.
 
 After a rejection the context is the state the checker reached before
 the error, which can lie before the cursor. It stays local to that
