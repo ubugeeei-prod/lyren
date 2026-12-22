@@ -78,7 +78,7 @@ stops today.
 | [logged_bound](cases/logged_bound.lr) | same | `/ log` without `diverge` still asks for one. |
 | [initial](cases/initial.lr) | runtime | A value in a group cannot retain `diverge`. |
 | [ring](cases/ring.lr) | runtime | Eight functions passing `n` on retain `diverge`, which the checker accepts. |
-| [wide_ring](cases/wide_ring.lr) | runtime | Fourteen end with `limit calls` before native fuel runs out. |
+| [wide_ring](cases/wide_ring.lr) | runtime | Fourteen end with `limit calls` at the group's root `f0` before native fuel runs out. |
 
 ## Controls
 
@@ -126,7 +126,7 @@ printf C | cat - image | ./checker
 printf R | cat - image | ./evaluator
 ```
 
-The trimmed group filter takes 78,063 of C0's 81,919 input bytes. On
+The trimmed group filter takes 78,229 of C0's 81,919 input bytes. On
 darwin-01 a replica of the suite's harness, whose `build` links Mach-O
 objects with the system linker, ran the whole suite in 9.0 s, including
 six compilations and 37 programs.
