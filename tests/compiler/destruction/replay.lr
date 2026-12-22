@@ -1,0 +1,298 @@
+// Suite 48 checks the destruction scenarios of
+// lyren/.x/tests/destruction.jsonl as a user would. The parse filter
+// writes each program's tree image, the next-dialect checker checks it,
+// and the reference evaluator runs each program the checker accepts. A
+// separate comparator checks each line against the row's expect field, or
+// the adjacent case's, and its listing must match rows.txt.
+//
+// Each name below is a fixture file and the id of its row. A row without
+// a fixture is listed as pending.
+let destruction_rows :=
+  | (_ : u32) : bytes -> "destruction_reserve destruction_overlap"
+
+let destruction_cases :=
+  | (_ : u32) : bytes -> (
+    let shared := "readers writers reader_first parenthesized moved_while_lent ";
+    let reserved := "nested_writer nested_move copied_count sequenced outer_reader";
+    append_bytes (shared, reserved)
+  )
+
+let syntax_source :=
+  | (leaf : bytes) : bytes -> append_bytes ("lyren/syntax/", leaf)
+
+let checker_source :=
+  | (leaf : bytes) : bytes -> append_bytes ("lyren/elaborate/", leaf)
+
+let evaluator_source :=
+  | (leaf : bytes) : bytes -> append_bytes ("lyren/interpret/", leaf)
+
+// join reads each part whole into the 64 KiB buffer, so the parser and
+// each filter are joined in parts.
+let parser_sources :=
+  | (dir buffer : bytes) : bytes -> (
+    let reader := append_bytes (dir, "destruction-reader.lr");
+    let lexer := syntax_source "lexer.lr";
+    let expressions := syntax_source "expressions.lr";
+    let _ := join (buffer, reader, syntax_source "arena.lr", lexer, expressions);
+    let parser := append_bytes (dir, "destruction-parser.lr");
+    let groups := syntax_source "groups.lr";
+    let _ := join (buffer, parser, reader, groups, syntax_source "clauses.lr");
+    parser
+  )
+
+// The checker's name words and printing, which the comparator shares.
+let shared_sources :=
+  | (dir buffer : bytes) : bytes -> (
+    let shared := append_bytes (dir, "destruction-shared.lr");
+    let words := checker_source "words.lr";
+    let _ := join (buffer, shared, words, "", checker_source "print.lr");
+    shared
+  )
+
+// The parser's arena and the tree image loader stand in for the parser
+// in both filters.
+let loader_sources :=
+  | (dir buffer shared : bytes) : bytes -> (
+    let loader := append_bytes (dir, "destruction-loader.lr");
+    let tree := checker_source "tree.lr";
+    let _ := join (buffer, loader, syntax_source "arena.lr", tree, shared);
+    loader
+  )
+
+// The loader, the checker, its verdicts and its filter, in the order and
+// the parts of the guard replay.
+let checker_sources :=
+  | (dir buffer loader : bytes) : bytes -> (
+    let types := append_bytes (dir, "destruction-types.lr");
+    let arena := checker_source "arena.lr";
+    let _ := join (buffer, types, loader, arena, checker_source "types.lr");
+    let rules := append_bytes (dir, "destruction-rules.lr");
+    let scope := checker_source "scope.lr";
+    let ownership := checker_source "ownership.lr";
+    let _ := join (buffer, rules, scope, ownership, checker_source "effects.lr");
+    let terms := append_bytes (dir, "destruction-terms.lr");
+    let _ := join (buffer, terms, rules, "", checker_source "expressions.lr");
+    let checks := append_bytes (dir, "destruction-checks.lr");
+    let guards := checker_source "guards.lr";
+    let declarations := checker_source "declarations.lr";
+    let report := checker_source "report.lr";
+    let _ := join (buffer, checks, guards, declarations, report);
+    let output := append_bytes (dir, "destruction-output.lr");
+    let records := checker_source "records.lr";
+    let _ := join (buffer, output, checks, records, checker_source "main.lr");
+    let full := append_bytes (dir, "destruction-checker-full.lr");
+    let _ := join (buffer, full, types, terms, output);
+    full
+  )
+
+// The loader, the evaluator, its report and its filter.
+let evaluator_sources :=
+  | (dir buffer loader : bytes) : bytes -> (
+    let values := append_bytes (dir, "destruction-values.lr");
+    let arena := evaluator_source "arena.lr";
+    let _ := join (buffer, values, loader, arena, evaluator_source "values.lr");
+    let evaluator := append_bytes (dir, "destruction-evaluator.lr");
+    let evaluate := evaluator_source "evaluate.lr";
+    let _ := join (buffer, evaluator, values, evaluate, evaluator_source "guards.lr");
+    let entry := append_bytes (dir, "destruction-entry.lr");
+    let runs := evaluator_source "run.lr";
+    let observing := evaluator_source "observe.lr";
+    let _ := join (buffer, entry, runs, observing, evaluator_source "main.lr");
+    let full := append_bytes (dir, "destruction-evaluator-full.lr");
+    let records := evaluator_source "records.lr";
+    let _ := join (buffer, full, evaluator, records, entry);
+    full
+  )
+
+let parse_sources :=
+  | (dir buffer parser : bytes) : bytes -> (
+    let full := append_bytes (dir, "destruction-parse-full.lr");
+    let _ := join (buffer, full, parser, "", checker_source "parse.lr");
+    full
+  )
+
+// The parser, the shared part, the row reading and the comparison.
+let comparator_sources :=
+  | (dir buffer parser shared : bytes) : bytes -> (
+    let tests := append_bytes (dir, "destruction-compare-tests.lr");
+    let rows := "tests/compiler/guards/rows.lr";
+    let check := "tests/compiler/destruction/check.lr";
+    let _ := join (buffer, tests, shared, rows, check);
+    let full := append_bytes (dir, "destruction-compare-full.lr");
+    let _ := join (buffer, full, parser, "", tests);
+    full
+  )
+
+// Drop indentation and whole-line comments, as the workspace builder
+// does, so no unit reaches C0's 81,919 input bytes, then compile the
+// tool. The compiled image is the same.
+let trimmed_tool :=
+  | (dir trim full name : bytes) : u32 -> (
+    let unit := append_bytes (dir, append_bytes (name, ".lr"));
+    let _ := run (dir, trim, full, unit, false, 0);
+    let _ := compile (dir, unit, name);
+    0
+  )
+
+// Build every tool in a child so its buffers stay out of this arena.
+let build_tools :=
+  | (dir parse checker evaluator comparator : bytes) : u32 -> (
+    let pid := checked (host_fork 0, "tools fork");
+    match pid with
+      | 0 -> (
+        let filter := "lyren/build/native/bind_input.lr";
+        let trim := compile (dir, filter, "destruction-trim");
+        let _ := trimmed_tool dir trim parse "destruction-parse";
+        let _ := trimmed_tool dir trim checker "destruction-check";
+        let _ := trimmed_tool dir trim evaluator "destruction-evaluate";
+        let _ := trimmed_tool dir trim comparator "destruction-compare";
+        process_exit 0
+      )
+      | _ -> expect_exit (pid, 0, "destruction tools")
+  )
+
+let name_stop :=
+  | (names : bytes) (i : u32) : u32 -> match i < (size names) with
+    | false -> i
+    | true  -> match get (names, i) with
+      | 32 -> i
+      | _  -> name_stop names (i + 1)
+
+let copy_name :=
+  | (names leaf : bytes) (start i : u32) : bytes -> match i < (size leaf) with
+    | false -> leaf
+    | true  -> (
+      let _ := put (leaf, i, get (names, start + i));
+      copy_name names leaf start (i + 1)
+    )
+
+// A filter's input: the request byte, then the file at path.
+let request_input :=
+  | (dir buffer request path : bytes) : bytes -> (
+    let file := append_bytes (dir, "destruction-request");
+    let fd := checked (open_file (file, 577, 384), file);
+    let _ := write_part (fd, request, 0, 1);
+    let _ := source_part (fd, buffer, path);
+    let _ := checked (host_close fd, file);
+    file
+  )
+
+// Run a filter on the image with a request and append its line, without
+// the line break, to the listing. Return whether it accepted.
+let stage :=
+  | (dir buffer : bytes) (listing : u32) (tool request image : bytes) : bool -> (
+    let said := append_bytes (dir, "destruction-said");
+    let exe := append_bytes (dir, tool);
+    let _ := run (dir, exe, request_input dir buffer request image, said, false, 0);
+    let line := alloc 1024;
+    let n := checked (read_file (said, line), said);
+    let _ := require (0 < n, "empty verdict");
+    let _ := write_part (listing, line, 0, n - 1);
+    match n < 8 with
+      | true  -> false
+      | false -> equal_prefix (line, "accepted", 8)
+  )
+
+// Write the fixture's tree image and check it with request C. When the
+// checker accepts, the evaluator runs it with request R, and its
+// observation follows the verdict.
+let run_fixture :=
+  | (dir buffer : bytes) (listing : u32) (id path : bytes) : u32 -> (
+    let image := append_bytes (dir, "destruction-image");
+    let parse := append_bytes (dir, "destruction-parse");
+    let _ := run (dir, parse, request_input dir buffer "I" path, image, false, 0);
+    let _ := write_part (listing, id, 0, size id);
+    let _ := write_part (listing, " ", 0, 1);
+    let accepted := stage dir buffer listing "destruction-check" "C" image;
+    let _ := match accepted with
+      | false -> false
+      | true  -> (
+        let _ := write_part (listing, " ", 0, 1);
+        stage dir buffer listing "destruction-evaluate" "R" image
+      );
+    write_part (listing, "\n", 0, 1)
+  )
+
+let run_fixtures :=
+  | (dir buffer base names : bytes) (listing i : u32) : u32 ->
+    match i < (size names) with
+      | false -> 0
+      | true  -> (
+        let stop := name_stop names i;
+        let id := copy_name names (alloc (stop - i)) i 0;
+        let path := append_bytes (base, append_bytes (id, ".lr"));
+        let _ := run_fixture dir buffer listing id path;
+        run_fixtures dir buffer base names listing (stop + 1)
+      )
+
+let append_fixtures :=
+  | (fd : u32) (buffer base names : bytes) (i : u32) : u32 ->
+    match i < (size names) with
+      | false -> 0
+      | true  -> (
+        let stop := name_stop names i;
+        let leaf := copy_name names (alloc (stop - i)) i 0;
+        let path := append_bytes (base, append_bytes (leaf, ".lr"));
+        let _ := source_part (fd, buffer, path);
+        append_fixtures fd buffer base names (stop + 1)
+      )
+
+// The filters' lines come first, then the rows, then every fixture. Each
+// fixture names its row in its first line.
+let comparator_input :=
+  | (dir buffer : bytes) : bytes -> (
+    let path := append_bytes (dir, "destruction-input");
+    let fd := checked (open_file (path, 577, 384), path);
+    let rows := "lyren/.x/tests/destruction/";
+    let cases := "tests/compiler/destruction/cases/";
+    let _ := run_fixtures dir buffer rows (destruction_rows 0) fd 0;
+    let _ := run_fixtures dir buffer cases (destruction_cases 0) fd 0;
+    let _ := source_part (fd, buffer, "lyren/.x/tests/destruction.jsonl");
+    let _ := source_part (fd, buffer, "tests/compiler/destruction/cases.jsonl");
+    let _ := append_fixtures fd buffer rows (destruction_rows 0) 0;
+    let _ := append_fixtures fd buffer cases (destruction_cases 0) 0;
+    let _ := checked (host_close fd, path);
+    path
+  )
+
+// A failed comparison prints its listing up to the failure before this
+// suite stops, so the log shows the row and the reason.
+let compare_or_report :=
+  | (dir exe input output : bytes) : u32 -> (
+    let error := append_bytes (dir, "stderr");
+    let pid := spawn (arg (exe, no_args), input, output, error, false);
+    let code := match wait_process pid with
+      | failed n -> 1
+      | signaled n -> 1
+      | exited n -> n;
+    match code with
+      | 0 -> 0
+      | _ -> (
+        let listing := alloc 8192;
+        let n := checked (read_file (output, listing), output);
+        let _ := write_part (2, listing, 0, n);
+        fail "destruction replay failed"
+      )
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let _ := select_output 2;
+    let _ := require ((argc 0) == 3, "usage: destruction LOWER0 DIR");
+    let dir := append_bytes (path_arg 2, "/");
+    let buffer := alloc 65536;
+    let parser := parser_sources dir buffer;
+    let shared := shared_sources dir buffer;
+    let loader := loader_sources dir buffer shared;
+    let parse := parse_sources dir buffer parser;
+    let checker := checker_sources dir buffer loader;
+    let evaluator := evaluator_sources dir buffer loader;
+    let comparator := comparator_sources dir buffer parser shared;
+    let _ := build_tools dir parse checker evaluator comparator;
+    let input := comparator_input dir buffer;
+    let rows := append_bytes (dir, "destruction-rows.out");
+    let compare := append_bytes (dir, "destruction-compare");
+    let _ := compare_or_report dir compare input rows;
+    let _ := identical ("tests/compiler/destruction/rows.txt", rows);
+    show "destruction rows passed against the checker and the evaluator\n"
+  )

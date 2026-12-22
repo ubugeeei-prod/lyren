@@ -1,0 +1,94 @@
+# Destruction scenario replay
+
+Suite 48 checks the
+[destruction scenarios](../../../lyren/.x/tests/destruction.jsonl) of
+[partial moves and destruction](../../../lyren/.x/spec/26-destruction.md)
+as a user would. [replay.lr](replay.lr) builds the parse filter, the
+[next-dialect checker](../../../lyren/elaborate/README.md)'s filter, the
+[reference evaluator](../../../lyren/interpret/)'s filter and a
+comparator made of the parser, the shared row reading of
+[rows.lr](../guards/rows.lr) and [check.lr](check.lr). Each unit goes
+through `bind_input.lr`, which drops indentation and whole-line comments.
+
+For every [scenario program](../../../lyren/.x/tests/destruction/) and
+[adjacent program](cases/), the suite writes its tree image with request
+`I` of the parse filter and checks it with request `C`. When the checker
+accepts, the evaluator runs the program with request `R`. The line keeps
+the verdict and the run:
+
+```text
+destruction_reserve accepted entries 0 body - drops grow,grow,grow value 4
+```
+
+The comparator reads those lines, the scenario rows, the adjacent
+[cases.jsonl](cases.jsonl) and the programs, and its output must match
+[rows.txt](rows.txt). It never chooses a program or an answer by id: for
+each row it reads `expect` and the line of the program whose first line
+names that id. A row without a program is listed as pending, and a
+program without a row fails the replay.
+
+- The verdict must spell the status. A recovered tree, a missing feature
+  and an exhausted limit never pass as a rejection.
+- An adjacent case may also name the rule of a rejection, the missing
+  feature of an unsupported program or the exhausted limit.
+- Every accepted program must also complete its run.
+- A row states its observation in words, which the replay does not
+  parse. The listing keeps each verdict without its offset and names the
+  line, the column and the name where it arose, as in
+  `rejected ownership at 18:51 stream`, so rows.txt pins which use of a
+  place each rejection found, even where one call names it twice.
+
+## Adjacent cases
+
+Each program lends one stream, or one count, to a single call.
+
+| Case | Next to | Shows |
+| --- | --- | --- |
+| [readers](cases/readers.lr) | overlap | Two `ref` inputs of one call share the stream. |
+| [writers](cases/writers.lr) | overlap | Two `mut` inputs of one call conflict at the second. |
+| [reader_first](cases/reader_first.lr) | overlap | A `mut` input after a `ref` one conflicts too. |
+| [parenthesized](cases/parenthesized.lr) | overlap | `(stream)` lends the same place as `stream`. |
+| [moved_while_lent](cases/moved_while_lent.lr) | borrow | The stream cannot move into the call it is lent to. |
+| [nested_writer](cases/nested_writer.lr) | reserve | An argument's own call may not lend the reserved stream exclusively. |
+| [nested_move](cases/nested_move.lr) | reserve | Nor may it take the stream. |
+| [copied_count](cases/copied_count.lr) | reserve | Copying a reserved `u32` only reads it. |
+| [sequenced](cases/sequenced.lr) | reserve | After `size stream` returns, `close stream` may take the stream. |
+| [outer_reader](cases/outer_reader.lr) | reserve | A stream lent to `measure` cannot move inside its argument. |
+
+## Controls
+
+Each of these changes to `lend_argument` made the replay fail.
+
+- Never rejecting a shared loan to the call that holds the exclusive
+  one: row overlap is accepted, `verdict: differs from the status`.
+- Rejecting every loan of a place that is lent already, the reader
+  inside an argument's own call included: row reserve is rejected,
+  `verdict: differs from the status`.
+- Never ending a loan: case sequenced is rejected, `verdict: differs
+  from the status`.
+- Not looking inside parentheses: case parenthesized is accepted,
+  `verdict: differs from the status`.
+
+## Run on Apple silicon
+
+Build each unit like any C0 unit after trimming it, then run the filters
+on one program.
+
+```text
+cat lyren/syntax/{arena,lexer,expressions,groups,clauses}.lr > parser.lr
+cat lyren/syntax/arena.lr lyren/elaborate/{tree,words,print}.lr > loader.lr
+cat parser.lr lyren/elaborate/parse.lr | trim > parse.lr
+cat loader.lr lyren/elaborate/{arena,types,scope,ownership,effects}.lr \
+  lyren/elaborate/{expressions,guards,declarations,report,records,main}.lr \
+  | trim > checker.lr
+cat loader.lr lyren/interpret/{arena,values,evaluate,guards,records}.lr \
+  lyren/interpret/{run,observe,main}.lr | trim > evaluator.lr
+# c0, lower and ld each unit, then:
+printf I | cat - lyren/.x/tests/destruction/destruction_overlap.lr | ./parse > image
+printf C | cat - image | ./checker
+printf R | cat - image | ./evaluator
+```
+
+On darwin-01 a replica of the suite's harness, whose `build` links
+Mach-O objects with the system linker, ran the whole suite in 5.9 s on a
+second run, including five compilations and 12 programs.

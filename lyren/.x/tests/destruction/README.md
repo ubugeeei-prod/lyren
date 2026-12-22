@@ -1,0 +1,32 @@
+# Destruction scenario programs
+
+Each program realizes one row of [destruction.jsonl](../destruction.jsonl)
+under [partial moves and destruction](../../spec/26-destruction.md).
+Its first line names the row. The
+[destruction replay](../../../../tests/compiler/destruction/README.md)
+checks each program with the
+[next-dialect checker](../../../elaborate/README.md#rules), and the
+[reference evaluator](../../../interpret/) runs each program the checker
+accepts.
+
+The rows start from the file example: a `file_stream` record of two owned
+fields, `file` and `buffer`. Its custom destructor is not part of the
+checker's fragment, which has no form that declares one, and neither row
+below depends on it: both are about loans of the whole stream.
+
+| Row | Program | Checked |
+| --- | --- | --- |
+| destruction_reserve | [destruction_reserve.lr](destruction_reserve.lr): `reserve stream (size stream)`, a `mut` input and a count that `size` reads through a `ref` input | accepted, `size`'s loan ends before `reserve` starts, and `grow` drops the stream and both fields |
+| destruction_overlap | [destruction_overlap.lr](destruction_overlap.lr): `append stream stream` for a `mut` and a `ref` input | rejected ownership at the second `stream`, whose shared loan lasts as long as the call |
+
+These rows are pending until the feature in the second column exists.
+
+| Row | Missing |
+| --- | --- |
+| destruction_inside, destruction_required, destruction_transitive, destruction_opaque, destruction_branch, destruction_defer, destruction_order, destruction_conditional, destruction_escape | A form that declares a custom destructor, which the specification leaves open, and field projection. |
+| destruction_private, destruction_outside, destruction_change, destruction_lto | Modules, visibility and published move grants. |
+| destruction_parent, destruction_child, destruction_dependent | Nested and dependent fields. |
+| destruction_read, destruction_restore, destruction_join, destruction_borrow, destruction_disjoint | Field projection and the per-field liveness it moves. |
+| destruction_partial, destruction_cancel | Failure before publication and cancellation. |
+| destruction_linear | Linear values. |
+| destruction_indices, destruction_split | Arrays, indexed places and checked splits. |
