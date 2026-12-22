@@ -1,0 +1,252 @@
+// Token kinds. Single-byte punctuation uses its own ASCII code, so a bare
+// bar is 124 and an opening parenthesis is 40. Compound tokens and words
+// take the small codes below.
+let token_eof := 0
+
+let token_name := 1
+
+let token_number := 2
+
+let token_string := 3
+
+let token_error := 4
+
+let token_let := 5
+
+let token_match := 6
+
+let token_with := 7
+
+let token_when := 8
+
+let token_define := 9
+
+let token_arrow := 10
+
+let token_or := 11
+
+let token_pipe := 12
+
+let token_equal := 13
+
+let token_unequal := 14
+
+let token_at_most := 15
+
+let token_at_least := 16
+
+let token_and := 17
+
+let token_bar := 124
+
+let lex_space :=
+  | (9 : u32)  -> true
+  | (10 : u32) -> true
+  | (13 : u32) -> true
+  | (32 : u32) -> true
+  | (_ : u32)  -> false
+
+let lex_letter :=
+  | (c : u32) : bool -> match true with
+    | _ when (c - 97) < 26 -> true
+    | _ when (c - 65) < 26 -> true
+    | _ -> c == 95
+
+let lex_digit :=
+  | (c : u32) : bool -> (c - 48) < 10
+
+let lex_line_end :=
+  | (b : bytes) (i n : u32) : u32 -> match i == n with
+    | true  -> n
+    | false -> match source_byte b i with
+      | 10 -> i
+      | _  -> lex_line_end b (i + 1) n
+
+// Whitespace and line comments separate tokens. The bytes between two
+// token spans are exactly this trivia, so the spans keep the source whole.
+let lex_trivia :=
+  | (b : bytes) (i n : u32) : u32 -> match i == n with
+    | true  -> n
+    | false -> (
+      let c := source_byte b i;
+      let comment := match c == 47 with
+        | true  -> (source_byte b (i + 1)) == 47
+        | false -> false;
+      match true with
+        | _ when lex_space c -> lex_trivia b (i + 1) n
+        | _ when comment -> lex_trivia b (lex_line_end b (i + 2) n) n
+        | _ -> i
+    )
+
+let lex_word_end :=
+  | (b : bytes) (i n : u32) : u32 -> match i == n with
+    | true  -> n
+    | false -> (
+      let c := source_byte b i;
+      match true with
+        | _ when lex_letter c -> lex_word_end b (i + 1) n
+        | _ when lex_digit c -> lex_word_end b (i + 1) n
+        | _ -> i
+    )
+
+let lex_digits_end :=
+  | (b : bytes) (i n : u32) : u32 -> match i == n with
+    | true  -> n
+    | false -> match lex_digit (source_byte b i) with
+      | true  -> lex_digits_end b (i + 1) n
+      | false -> i
+
+// Four ASCII codes as one little-endian word. Reading the word after a
+// short name stays inside the arena because the token table follows the
+// source, and the comparison masks those bytes.
+let packed :=
+  | (first second third fourth : u32) : u32 -> (
+    let low := first + (second * 256);
+    let high := third + (fourth * 256);
+    low + (high * 65536)
+  )
+
+// Compare words without string literals, which would allocate per token.
+// The codes spell let, with, when and the first four bytes of match.
+let word_kind :=
+  | (b : bytes) (start end : u32) : u32 -> (
+    let word := load_word b (syntax_source_base + start);
+    let third := word % 16777216;
+    match end - start with
+      | 3 when third == (packed 108 101 116 0) -> token_let
+      | 4 when word == (packed 119 105 116 104) -> token_with
+      | 4 when word == (packed 119 104 101 110) -> token_when
+      | 5 when word == (packed 109 97 116 99) -> match source_byte b (start + 4) with
+        | 104 -> token_match
+        | _   -> token_name
+      | _ -> token_name
+  )
+
+let lex_line_break :=
+  | (c : u32) : bool -> match c with
+    | 10 -> true
+    | 13 -> true
+    | _  -> false
+
+// Text ends at the next unescaped quote on its line. A line break or the
+// end of input before it leaves an error token, never a repaired string.
+let lex_text :=
+  | (b : bytes) (i n : u32) : (u32, u32) -> match i == n with
+    | true  -> (token_error, n)
+    | false -> (
+      let c := source_byte b i;
+      let escaped := source_byte b (i + 1);
+      match true with
+        | _ when c == 34 -> (token_string, i + 1)
+        | _ when lex_line_break c -> (token_error, i)
+        | _ when c == 92 -> match true with
+          | _ when (i + 1) == n -> (token_error, n)
+          | _ when lex_line_break escaped -> (token_error, i + 1)
+          | _ -> lex_text b (i + 2) n
+        | _ -> lex_text b (i + 1) n
+    )
+
+let lex_quotes_end :=
+  | (b : bytes) (i n : u32) : u32 -> match i == n with
+    | true  -> n
+    | false -> match source_byte b i with
+      | 34 -> lex_quotes_end b (i + 1) n
+      | _  -> i
+
+// Three quotes open a multiline string, which this parser does not read.
+// Keep the whole run as one error token instead of guessing its contents.
+let lex_quote :=
+  | (b : bytes) (i n : u32) : (u32, u32) -> (
+    let second := (source_byte b (i + 1)) == 34;
+    let third := (source_byte b (i + 2)) == 34;
+    let run := match second with
+      | true  -> third
+      | false -> false;
+    match run with
+      | true  -> (token_error, lex_quotes_end b i n)
+      | false -> lex_text b (i + 1) n
+  )
+
+// Compound punctuation wins over its first byte, so || and |> are never
+// read as a bare bar followed by another token.
+let lex_pair :=
+  | (c d : u32) : u32 -> match c with
+    | 58 when d == 61   -> token_define
+    | 45 when d == 62   -> token_arrow
+    | 124 when d == 124 -> token_or
+    | 124 when d == 62  -> token_pipe
+    | 61 when d == 61   -> token_equal
+    | 33 when d == 61   -> token_unequal
+    | 60 when d == 61   -> token_at_most
+    | 62 when d == 61   -> token_at_least
+    | 38 when d == 38   -> token_and
+    | _ -> 0
+
+let lex_single :=
+  | (c : u32) : bool -> match c with
+    | 33  -> true
+    | 37  -> true
+    | 38  -> true
+    | 40  -> true
+    | 41  -> true
+    | 42  -> true
+    | 43  -> true
+    | 44  -> true
+    | 45  -> true
+    | 46  -> true
+    | 47  -> true
+    | 58  -> true
+    | 59  -> true
+    | 60  -> true
+    | 61  -> true
+    | 62  -> true
+    | 64  -> true
+    | 91  -> true
+    | 93  -> true
+    | 94  -> true
+    | 123 -> true
+    | 124 -> true
+    | 125 -> true
+    | _   -> false
+
+// Any other byte, including each byte of a non-ASCII scalar, becomes a
+// one-byte error token that the parser keeps in the tree.
+let lex_punctuation :=
+  | (b : bytes) (i n : u32) : (u32, u32) -> (
+    let c := source_byte b i;
+    let pair := match (i + 1) == n with
+      | true  -> 0
+      | false -> lex_pair c (source_byte b (i + 1));
+    match true with
+      | _ when 0 < pair -> (pair, i + 2)
+      | _ when lex_single c -> (c, i + 1)
+      | _ -> (token_error, i + 1)
+  )
+
+let lex_token :=
+  | (b : bytes) (i n : u32) : (u32, u32) -> (
+    let c := source_byte b i;
+    match true with
+      | _ when lex_letter c -> (
+        let end := lex_word_end b (i + 1) n;
+        (word_kind b i end, end)
+      )
+      | _ when lex_digit c -> (token_number, lex_digits_end b (i + 1) n)
+      | _ when c == 34 -> lex_quote b i n
+      | _ -> lex_punctuation b i n
+  )
+
+// The table ends with one end token at the source length.
+let lex_tokens :=
+  | (b : bytes) (i n : u32) : u32 -> (
+    let start := lex_trivia b i n;
+    match start == n with
+      | true  -> add_token b token_eof n n
+      | false -> (
+        let (kind, end) := lex_token b start n;
+        let _ := add_token b kind start end;
+        match syntax_failed b with
+          | true  -> 0
+          | false -> lex_tokens b end n
+      )
+  )
