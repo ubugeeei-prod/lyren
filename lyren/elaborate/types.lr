@@ -225,7 +225,9 @@ let unify_arrows :=
 // Solve a metavariable or compare structure. The depth limit stops a cyclic
 // solution, which this unifier does not rule out, with a limit verdict. A
 // missing type, left by an earlier verdict, unifies with nothing, and an
-// overload set only with itself, so no unknown stands for a set.
+// overload set only with itself or, found where a function is expected,
+// through the candidate the expected domain chooses, so no unknown stands
+// for a set.
 let unify :=
   | (e : bytes) (first second : u32) : bool -> match descend e 0 with
     | false -> false
@@ -237,7 +239,7 @@ let unify :=
         | _ when right == 0 -> false
         | _ when left == right -> true
         | _ when (type_kind e left) == type_candidate -> unselected e
-        | _ when (type_kind e right) == type_candidate -> unselected e
+        | _ when (type_kind e right) == type_candidate -> select_by_domain e left right
         | _ when (type_kind e left) == type_meta -> (
           let _ := store_word e (left + 4) right;
           true
@@ -264,14 +266,27 @@ let same_shape :=
     agreed
   )
 
-// Where a set meets another type, an expected function type would choose
-// one of its candidates, as chapter 42 asks of an argument or a result.
-// This fragment does not choose that way yet, so the check stops as
-// unsupported instead of rejecting the program.
+// Where a set meets a type that chooses none of its candidates, as an
+// unknown, the check stops as unsupported instead of rejecting the program.
 let unselected :=
   | (e : bytes) : bool -> (
     let _ := unsupported e missing_clause_set 0;
     false
+  )
+
+// An expected function type supplies the input that splits a set, as
+// chapter 42 asks of a written type, an argument or a result: it chooses
+// the candidate whose input has the head of its domain, and that arrow
+// must then agree with it. A domain still unknown or that no candidate
+// takes, and an expected type that is no function, choose nothing.
+let select_by_domain :=
+  | (e : bytes) (expected list : u32) : bool -> (
+    let chosen := match (type_kind e expected) == type_arrow with
+      | true  -> constructor_for e list (type_first e expected)
+      | false -> 0;
+    match chosen with
+      | 0 -> unselected e
+      | _ -> unify e expected (type_first e chosen)
   )
 
 // A guard never covers the input of its clause, and every input type of

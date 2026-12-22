@@ -42,7 +42,7 @@ files.
 Append [main.lr](main.lr) for the filter. Drop indentation and
 whole-line comments with [bind_input.lr](../build/native/bind_input.lr)
 before compiling, as the workspace builder does. Trimmed, the filter
-takes 81,567 of C0's 81,919 input bytes and the parse filter 52,293.
+takes 81,849 of C0's 81,919 input bytes and the parse filter 52,293.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -222,10 +222,14 @@ whole subject. Any arm may have a guard.
   take is ambiguous, even 256 or `(256)` between `u8` and `u32`, and so
   is an argument whose type is still unknown: neither range nor a result
   annotation chooses. A set has no type of its own, so a value that names
-  one without applying it is ambiguous. Where an expected function type
-  would choose a candidate by its domain, as a written type of the value,
-  a function input or a result annotation does, the check stops as
-  unsupported, since this fragment does not choose that way yet. A
+  one without applying it is ambiguous, unless a function type is
+  expected of it, as the written type of the value, a function input or
+  a function result annotation is. That type supplies the input that
+  splits the set: its domain chooses the candidate whose input has the
+  same head, and the candidate's arrow, effects included, must then fit
+  it, so `let chosen : meters -> u32 := describe` takes the meters
+  clause. A domain that no candidate takes or that is still unknown, and
+  an expected type that is no function, choose nothing: unsupported. A
   clause may have a guard, checked as in a match arm before its body. A
   guard covers nothing, so a head whose clauses all have guards is a
   coverage error, as is a lone guarded clause: chapter 42 checks each
@@ -563,8 +567,8 @@ selections other than `.await` and `cell.set`, local `let`, other
 imports, scopes beyond one module and on local bindings, abstract types
 with default evidence, a constructor
 set used as a value, candidates of several inputs, literal clauses,
-groups of several clauses for one head, selection by an expected
-function type and running an overload set are missing, although the
+groups of several clauses for one head and running an overload set,
+also one that an expected type chose, are missing, although the
 parser reads several of them. A minus
 before a numeral, which full Lyren reads as part of the literal, and a
 fraction of zeros such as `2.0`, which spells an integer, are not

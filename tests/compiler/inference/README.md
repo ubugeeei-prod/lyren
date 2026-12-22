@@ -57,7 +57,8 @@ The cases that [replay.lr](replay.lr) lists as running go on to the
 evaluator with request `R` once the checker accepts them, and its
 observation follows the verdict. Case dispatch calls the seconds
 candidate, and the evaluator stops at the call as unsupported instead
-of running the first clause, so its expectation names that run:
+of running the first clause, so its expectation names that run. So does
+case chosen_call, which calls the candidate a written type chose:
 
 ```text
 dispatch accepted; accepted unsupported 2@144
@@ -114,8 +115,14 @@ a rejection.
 | [unknown_argument](cases/unknown_argument.lr) | inference_result | An input whose type is unknown selects nothing. |
 | [bare](cases/bare.lr) | inference_partial | Naming a set without an input or an expected domain is ambiguous. |
 | [several_inputs](cases/several_inputs.lr) | inference_partial | Candidates that split at their second input are unsupported here, so the dependent checker decides the row. |
-| [written_arrow](cases/written_arrow.lr) | inference_arrow | A written `meters -> u32` would choose a candidate, which this checker does not yet do: unsupported, never a rejection. |
-| [expected_domain](cases/expected_domain.lr) | inference_arrow | Passing the set where an input expects `meters -> u32` is unsupported for the same reason. |
+| [written_arrow](cases/written_arrow.lr) | inference_arrow | A written `meters -> u32` supplies the input that splits the set, so its domain chooses the meters candidate. |
+| [expected_domain](cases/expected_domain.lr) | inference_arrow | So does an input that expects `meters -> u32` when the set is passed to it. |
+| [chosen_by_result](cases/chosen_by_result.lr) | inference_arrow | And a result annotation `(seconds -> bool)`, which chooses the seconds candidate. |
+| [chosen_result](cases/chosen_result.lr) | inference_arrow | `meters -> bool` chooses the meters candidate by its domain, whose u32 result is then a type error. |
+| [chosen_effects](cases/chosen_effects.lr) | inference_arrow | A pure `meters -> u32` chooses a meters candidate that logs: an effect error. |
+| [unmatched_domain](cases/unmatched_domain.lr) | inference_arrow | No candidate takes the bool of `bool -> u32`: unsupported, never another candidate. |
+| [unchosen_value](cases/unchosen_value.lr) | inference_arrow | A written u32 has no domain, so it chooses nothing: unsupported. |
+| [chosen_call](cases/chosen_call.lr) | inference_arrow | Runs: the checker accepts a call of the chosen candidate, and the evaluator, which reads no selection, stops at the set. |
 | [dispatch](cases/dispatch.lr) | inference_head | Runs: the checker accepts `describe (seconds 5)`, and the evaluator stops at the call rather than give the meters candidate's 1. |
 | [dependent_alias](cases/dependent_alias.lr) | inference_alias | Dependent: the same u32 and `word` clauses overlap, E40, as the next-dialect checker's coverage error says. |
 | [opaque_result](cases/opaque_result.lr) | inference_result | Dependent: an input of opaque type matches neither candidate, E43, although the bool result fits one: a result type does not choose. |
@@ -153,9 +160,10 @@ a rejection.
 | [guarded_body](cases/guarded_body.lr) | inference_guard | The body after a guard checks against the clause's `u32` annotation, so `true` is a type error. |
 
 Row inference_range stays pending until the next-dialect checker reads
-u64. That checker selects by an expected function type nowhere yet, so
-the arrow row is decided by the dependent checker alone. The other three
-rows need imports, edit sessions and previews.
+u64. That checker chooses a candidate by an expected function type only
+in sets of one input each, so the arrow row, whose candidates split at
+their second input, is decided by the dependent checker alone. The other
+three rows need imports, edit sessions and previews.
 
 ## Controls
 
@@ -185,6 +193,11 @@ Each of these changes made the replay fail.
   status`.
 - Looking into a function's result for a cell too: case cell_result is
   unsupported `sync`, `verdict: differs from the status`.
+- Never letting an expected function type choose: case written_arrow is
+  unsupported, `verdict: differs from the status`.
+- Choosing a set's first candidate whatever the domain: case
+  written_arrow is rejected for `type`, `verdict: differs from the
+  status`.
 - Letting a guarded clause cover its input: row inference_guard is
   accepted, `verdict: differs from the status`.
 - Rejecting a repeated head as unreachable while a guard is open: case
@@ -207,5 +220,5 @@ printf C | cat - image | ./checker
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite in 11 to 16 s
-of wall time, including eight compilations, 63 programs and two runs.
+of wall time, including eight compilations, 69 programs and three runs.
 Building the dependent checker's unit takes the largest share.
