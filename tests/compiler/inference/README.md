@@ -121,6 +121,8 @@ a rejection.
 | [expected_domain](cases/expected_domain.lr) | inference_arrow | So does an input that expects `meters -> u32` when the set is passed to it. |
 | [chosen_by_result](cases/chosen_by_result.lr) | inference_arrow | And a result annotation `(seconds -> bool)`, which chooses the seconds candidate. |
 | [chosen_result](cases/chosen_result.lr) | inference_arrow | `meters -> bool` chooses the meters candidate by its domain, whose u32 result is then a type error. |
+| [chosen_group](cases/chosen_group.lr) | inference_arrow | `u8 -> u32` chooses the u8 candidate, the group of a guarded clause and its fallback, checked as one function. |
+| [chosen_group_result](cases/chosen_group_result.lr) | inference_arrow | `u8 -> bool` chooses the same group by its domain, whose u32 result is then a type error. |
 | [chosen_effects](cases/chosen_effects.lr) | inference_arrow | A pure `meters -> u32` chooses a meters candidate that logs: an effect error. |
 | [unmatched_domain](cases/unmatched_domain.lr) | inference_arrow | No candidate takes the bool of `bool -> u32`: unsupported, never another candidate. |
 | [unchosen_value](cases/unchosen_value.lr) | inference_arrow | A written u32 has no domain, so it chooses nothing: unsupported. |
@@ -260,5 +262,5 @@ printf C | cat - image | ./checker
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite in 14 to 20 s
-of wall time, including eight compilations, 87 programs and four runs.
+of wall time, including eight compilations, 89 programs and four runs.
 Building the dependent checker's unit takes the largest share.
