@@ -9,8 +9,8 @@ Default standalone native programs and the compiler distribution must be statica
 Keep one repository. Keep the seed, self-hosting C0 core and Linux handoff in [bootstrap](../lyren/bootstrap/), the [S0 dialect](s0/) here, compiler passes and target backends in [compiler](../lyren/compiler/), the standalone IR in [Plectra](../plectra/), document services in [tooling](../lyren/tooling/), rules and Lyren models in this directory, fixtures in [tests](../tests/) and reproducible checks in [.x](../.x/). The [CLI](../lyren/cli/) and [language server](../lyren/lsp/) are separate applications. Keep shared semantics out of individual CLI and editor adapters. Use Lyren for new tool implementations. Preserve observations while retiring temporary host programs, including scripts embedded in documentation.
 
 The [Linux handoff](../lyren/compiler/standalone/) already produces standalone
-C0 tools. The [workspace CLI](../lyren/cli/#run-lr) still runs B0 tools
-through a Rust adapter. C1 through C3 are planned stages.
+C0 tools. The [native workspace CLI](../lyren/cli/) can run without Rust.
+Its configuration reader still accepts a restricted subset. C1 through C3 are planned stages.
 
 | Stage | Scope and acceptance |
 | --- | --- |
@@ -39,6 +39,9 @@ Write ELF64 directly first. Relocatable ELF, Mach-O and PE/COFF are follow-on ta
 The proposed development container has a read-only index with magic, version, target identity and count. Each entry stores kind, flags, offset, stored length, expanded length and content digest. Validate bounds and limits before decoding. Reject unknown mandatory sections and skip unknown optional ones. Load signatures on lookup, transparent bodies on reduction, evidence on rechecking, IR on optimization, code on linking and source maps on demand. Wire bytes and retention policy remain open [#76](https://github.com/ubugeeei-prod/lyren/issues/76).
 
 ## Incremental builds
+
+The [self-hosted build contract](../lyren/.x/spec/build.md) defines how
+ordinary Lyren configuration produces a checked graph before execution.
 
 1. Request an artifact for a pinned revision. Record exactly the observations read by each query, including unsuccessful lookups, searched scopes, selected operations, configuration and source locations when observable.
 2. Validate dependencies in observation order. On a changed branch input, recompute and replace obsolete edges. Treat mutually recursive groups as units. Publish complete results and edges together. A cancelled calculation cannot overwrite a newer snapshot.
