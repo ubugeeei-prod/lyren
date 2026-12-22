@@ -96,10 +96,6 @@ let query_realpath :=
       | _ -> invalid (path, "Cannot resolve tool path.")
   )
 
-let macho_file :=
-  | (dir : u32, name : u32, kind : u32) : u32 ->
-    macho_path (cat (dir, literal "/", name), kind)
-
 // Require more than 32 bytes, the arm64 Mach-O magic and CPU type, and
 // the file type kind (1 for an object, 2 for an executable).
 let macho_path :=
@@ -124,32 +120,28 @@ let macho_path :=
       | false -> invalid (path, "Expected an arm64 Mach-O file of the requested type.")
   )
 
-// Operation 45 runs the system linker as operation 12 runs a task. Its
-// arguments end with -o NAME.link NAME.o in the working directory. Check
-// the object before linking and the executable afterwards, then replace
-// NAME. A failed link or check leaves any earlier NAME in place.
-let darwin_link :=
-  | (_ : u32) -> (
-    let dir := arg 2;
-    let last := (argc 0) - 1;
-    let output := arg (last - 1);
-    let n := length output;
-    let layout := match arg_is (last - 2, "-o") with
-      | false -> false
-      | true  -> match n < 6 with
-        | true  -> false
-        | false -> is (slice (output, n - 5, n), ".link");
-    let _ := io_ensure (layout, "Invalid Darwin link request.\n");
-    let _ := macho_file (dir, arg last, 1);
-    let _ := command 12;
-    let _ := macho_file (dir, output, 2);
-    let source := cat (dir, literal "/", output);
-    let target := cat (dir, literal "/", slice (output, 0, n - 5));
-    let cmd := append (literal "/bin/mv\x00-f\x00", separate (source, target));
-    let (status, _) := inspect (cmd, false);
-    match status with
+// Operation 45 links PROGRAM.o against the active SDK with the inherited
+// environment. Check the object before linking and the executable after,
+// then replace PROGRAM. A failed link or check leaves any earlier PROGRAM
+// in place. Operation 46 links the same way before it runs the program.
+let link_object :=
+  | (program : u32) : u32 -> (
+    let object := append (program, literal ".o");
+    let staged := append (program, literal ".link");
+    let _ := macho_path (object, 1);
+    let ld := "/usr/bin/ld\x00-arch\x00arm64\x00-platform_version\x00macos\x00";
+    let flags := cat (literal ld, literal "13.0\x0013.0\x00-syslibroot\x00", sdk_dir 0);
+    let files := separate (staged, object);
+    let args := cat (flags, literal "\x00-lSystem\x00-o\x00", files);
+    let (linked, _) := inspect (args, true);
+    let _ := match linked with
+      | 0 -> macho_path (staged, 2)
+      | _ -> invalid (staged, "The system linker failed.");
+    let cmd := append (literal "/bin/mv\x00-f\x00", separate (staged, program));
+    let (moved, _) := inspect (cmd, false);
+    match moved with
       | 0 -> 0
-      | _ -> invalid (target, "Cannot publish the linked program.")
+      | _ -> invalid (program, "Cannot publish the linked program.")
   )
 
 // Operation 46 links a lowered program in a private directory and runs it
@@ -199,27 +191,11 @@ let copy_input :=
       copy_input (fd, n - k, b)
     )
 
-// Check the object, link it against the active SDK with the inherited
-// environment, check the executable and replace the program, as operation
-// 45 does. Then close fd 3 and exec the program on the rest of stdin.
+// Link and replace the program as operation 45 does. Then close fd 3 and
+// exec the program on the rest of stdin.
 let link_and_run :=
   | (program : u32) : u32 -> (
-    let object := append (program, literal ".o");
-    let staged := append (program, literal ".link");
-    let _ := macho_path (object, 1);
-    let ld := "/usr/bin/ld\x00-arch\x00arm64\x00-platform_version\x00macos\x00";
-    let flags := cat (literal ld, literal "13.0\x0013.0\x00-syslibroot\x00", sdk_dir 0);
-    let files := separate (staged, object);
-    let args := cat (flags, literal "\x00-lSystem\x00-o\x00", files);
-    let (linked, _) := inspect (args, true);
-    let _ := match linked with
-      | 0 -> macho_path (staged, 2)
-      | _ -> invalid (staged, "The system linker failed.");
-    let cmd := append (literal "/bin/mv\x00-f\x00", separate (staged, program));
-    let (moved, _) := inspect (cmd, false);
-    let _ := match moved with
-      | 0 -> 0
-      | _ -> invalid (program, "Cannot publish the linked program.");
+    let _ := link_object program;
     let _ := io_result (host_close 3);
     let _ := host_exec (buffer program);
     process_exit 127

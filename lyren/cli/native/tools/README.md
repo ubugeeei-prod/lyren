@@ -93,8 +93,7 @@ the CLI diagnostic renderer for human or JSON output.
 | 30 | Forward the original CLI argument tail and working directory. |
 | 36 | Run one explicit native suite path with empty stdin. |
 | 43 | Verify the pinned checker, then validate its status and diagnostic. |
-| 44 | Run xcrun as for 24, then check its macOS SDK path. |
-| 45 | Run the Darwin linker between two Mach-O checks, then publish. |
+| 45 | Link PROGRAM.o for the active SDK between two Mach-O checks, then publish. |
 | 46 | Link a lowered Darwin program privately, run it and remove it. |
 | 48 | Check an ordinary `.config.lr` and compile its evaluation program. |
 | 49 | Create the files of `lr new` or `lr init` after resolving all names. |
@@ -110,11 +109,13 @@ of its rows. Operation 25 rereads stdout only after the linker exits
 successfully. Operation 30 preserves the driver's exit code. Operation 36
 drains stdout up to 16 MiB and keeps the last 4096 bytes on failure.
 Operation 43 prints nothing for an accepted source and the checker's
-`E<code>@<offset>` line without its LF for a rejection. Operation 44
-leaves exactly one LF after the path. Operation 45 requires an argument
-tail ending in `-o NAME.link NAME.o`. Before linking, NAME.o must be an
-arm64 Mach-O object. Afterwards NAME.link must be an arm64 executable,
-and only then does `/bin/mv -f` replace NAME. Linux helpers refuse it.
+`E<code>@<offset>` line without its LF for a rejection. Operation 45
+takes the absolute PROGRAM path. It asks xcrun for the SDK path and
+refuses one that is not absolute or holds a control byte. Before linking,
+PROGRAM.o must be an arm64 Mach-O object. `/usr/bin/ld` runs with the
+inherited environment. Afterwards PROGRAM.link must be an arm64
+executable, and only then does `/bin/mv -f` replace PROGRAM. Linux
+helpers refuse it.
 
 Operation 46 reads a little-endian object length, the object and the
 program's input on stdin. It writes the object into a new directory from
