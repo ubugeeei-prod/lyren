@@ -50,6 +50,16 @@ The planner reads these rows unchanged. The
 them with the dedicated reader's rows for the equivalent manifest and
 plans `//demo:app` from them.
 
+## Host and target
+
+Each architecture field is `x86_64` or `arm64`. Any other request stops
+with C1 before the module runs. The evaluating host and the product
+target are separate fields, so a module can select by `target_arch`
+without regard to the machine that plans it. Only the selected arm of a
+match runs. The [target example](../../../tests/compiler/workspace/data/build/target.lr)
+publishes `start_arm64.lr` for the request `demo`, `x86_64`, `arm64` and
+`start_x86_64.lr` when the pair is reversed.
+
 ## Root selection
 
 The root is the one top-level function of type `request -> package`.

@@ -32,20 +32,30 @@ let configure_output :=
   )
 
 // The entry follows the unit, so the program evaluates exactly what the
-// front end checked.
-let evaluated :=
-  | (dir : bytes, module : bytes, code : u32) : bytes -> (
+// front end checked. One program can answer several pinned requests.
+let evaluation_program :=
+  | (dir : bytes, module : bytes) : bytes -> (
     let _ := configure_output (dir, module, 0);
     let unit := append_bytes (dir, "configured.lr");
     let entry := append_bytes (dir, "entry.lr");
     let program := append_bytes (dir, "evaluation.lr");
     let _ := join (alloc 32768, program, unit, alloc 0, entry);
-    let evaluator := compile (dir, program, "evaluate");
+    compile (dir, program, "evaluate")
+  )
+
+let pinned_run :=
+  | (dir : bytes, program : bytes, request : bytes, code : u32) : bytes -> (
     let pinned := append_bytes (dir, "request");
     let rows := append_bytes (dir, "rows");
-    let _ := save (pinned, "demo\tarm64\tarm64\n");
-    let _ := run (dir, evaluator, pinned, rows, false, code);
+    let _ := save (pinned, request);
+    let _ := run (dir, program, pinned, rows, false, code);
     fixture rows
+  )
+
+let evaluated :=
+  | (dir : bytes, module : bytes, code : u32) : bytes -> (
+    let program := evaluation_program (dir, module);
+    pinned_run (dir, program, "demo\tarm64\tarm64\n", code)
   )
 
 let evaluated_rows :=
@@ -137,4 +147,29 @@ let value_errors :=
     let _ := same_rows (reached, rejection ("C14@", at), "stream write");
     let spaced := replace (literal, "\"core.lr\"", "\"core lib.lr\"");
     same_rows (evaluated (dir, spaced, 1), "C5@0\n", "invalid path")
+  )
+
+// The dedicated reader's rows for a package with one start binary.
+let start_rows :=
+  | (dir : bytes, source : bytes) : bytes -> (
+    let head := "let env.workspace.schema.(package, edition, binary)\n\n";
+    let named := "let demo : package = (\n  edition = edition.s0_7,\n)\n\n";
+    let app := concat ("let app : binary = (\n  source = \"", source, "\",\n)\n");
+    tool_result (dir, append_bytes (dir, "config"), concat (head, named, app))
+  )
+
+// host_target: evaluated on x86_64 for arm64, the module selects only the
+// arm64 source. The same program selects the other arm when the pair is
+// reversed, so the choice follows the target and not the evaluating host.
+let host_targets :=
+  | (dir : bytes) : u32 -> (
+    let program := evaluation_program (dir, module_data "target.lr");
+    let arm := start_rows (dir, "start_arm64.lr");
+    let on_x86 := pinned_run (dir, program, "demo\tx86_64\tarm64\n", 0);
+    let _ := same_rows (on_x86, arm, "host_target");
+    let x86 := start_rows (dir, "start_x86_64.lr");
+    let on_arm := pinned_run (dir, program, "demo\tarm64\tx86_64\n", 0);
+    let _ := same_rows (on_arm, x86, "reversed target");
+    let unknown := pinned_run (dir, program, "demo\tx86_64\triscv64\n", 1);
+    same_rows (unknown, "C1@0\n", "unknown target")
   )
