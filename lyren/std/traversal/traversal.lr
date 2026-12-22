@@ -20,13 +20,18 @@ let word_map := (
   | increased_by u32
 )
 
-// A source ends where its span ends. A counted stage adds one to the
-// little-endian word in its tally on every pull through it.
+// A span ends at its bound and a listing after the given number of words
+// of its region, with the cursor as the next word. A counted stage adds
+// one to the little-endian word in its tally on every pull through it. A
+// taking stage holds the items it may still emit in the word of its
+// budget.
 let pipeline := (
   | span_until u32
+  | listed (bytes, u32)
   | filtered (word_test, pipeline)
   | mapped (word_map, pipeline)
   | counted (bytes, pipeline)
+  | taking (bytes, pipeline)
 )
 
 let traversal := new (pipeline, u32)
@@ -47,6 +52,10 @@ let step := new (pulled, u32, traversal)
 let span :=
   | (low high : u32) : traversal -> traversal (span_until high, low)
 
+// iter.from over a slice: the whole words of region, first to last.
+let each_word :=
+  | (region : bytes) : traversal -> traversal (listed (region, (size region) / 4), 0)
+
 let filter :=
   | (test : word_test) (source : traversal) : traversal -> (
     let traversal (stages, cursor) := source;
@@ -65,6 +74,17 @@ let counting :=
   | (tally : bytes) (source : traversal) : traversal -> (
     let traversal (stages, cursor) := source;
     traversal (counted (tally, stages), cursor)
+  )
+
+// iter.take: at most n items of source. Building the stage places its
+// budget word in the arena; each emitted item spends one. A spent budget
+// ends the traversal without pulling source, so take 0 polls nothing.
+let take :=
+  | (n : u32) (source : traversal) : traversal -> (
+    let budget := alloc 4;
+    let _ := write_word budget 0 n;
+    let traversal (stages, cursor) := source;
+    traversal (taking (budget, stages), cursor)
   )
 
 let passes :=
@@ -113,12 +133,18 @@ let pull_from :=
     | span_until high         -> match cursor < high with
       | true  -> step (emitted, cursor, traversal (stages, cursor + 1))
       | false -> step (done, 0, traversal (stages, cursor))
+    | listed (region, count)  -> match cursor < count with
+      | true  -> step (emitted, read_word region cursor, traversal (stages, cursor + 1))
+      | false -> step (done, 0, traversal (stages, cursor))
     | filtered (test, inner)  -> keep test stages (pull_from inner cursor)
     | mapped (change, inner)  -> change_item change stages (pull_from inner cursor)
     | counted (tally, inner)  -> (
       let _ := bump tally;
       rewrap stages (pull_from inner cursor)
     )
+    | taking (budget, inner)  -> match read_word budget 0 with
+      | 0 -> step (done, 0, traversal (stages, cursor))
+      | _ -> spend budget stages (pull_from inner cursor)
 
 // Give the successor the outer pipeline again, since the inner stages
 // advanced only the shared cursor.
@@ -141,6 +167,19 @@ let keep :=
       | done       -> step (done, 0, successor)
       | skipped    -> step (skipped, 0, successor)
       | overflowed -> step (overflowed, word, successor)
+  )
+
+// An emitted item spends one unit of the budget. A skip spends nothing,
+// so take counts items rather than pulls.
+let spend :=
+  | (budget : bytes) (stages : pipeline) (result : step) : step -> (
+    let step (kind, word, traversal (_, cursor)) := result;
+    let _ := match kind with
+      | emitted    -> write_word budget 0 ((read_word budget 0) - 1)
+      | done       -> 0
+      | skipped    -> 0
+      | overflowed -> 0;
+    step (kind, word, traversal (stages, cursor))
   )
 
 let change_item :=

@@ -154,3 +154,59 @@ let fill_from :=
 // caller's region, from the first. Zero slots return before any pull.
 let fill_into :=
   | (slots : bytes) (source : traversal) : fill -> fill_from slots 0 source
+
+// What iter.count saw: the number of items, or why it stopped.
+let item_count := (
+  | tallied u32
+  | count_failed traversal_failure
+)
+
+let count_from :=
+  | (total : u32) (source : traversal) : item_count -> (
+    let step (kind, word, rest) := next source;
+    match kind with
+      | done       -> tallied total
+      | skipped    -> count_from total rest
+      | emitted    -> match checked_add (total, 1) with
+        | exact more -> count_from more rest
+        | overflow   -> count_failed (sink_overflow word)
+      | overflowed -> count_failed (item_overflow word)
+  )
+
+// iter.count pulls every item. A span knows its length, but counting it
+// still runs every pull, stage effect and failure of the source.
+let count_items :=
+  | (source : traversal) : item_count -> count_from 0 source
+
+// The first-order form of a fold step (B, A) -> B / F: subtract the item
+// from the total, or append it as a decimal digit. Both check their
+// arithmetic, so a step that leaves u32 fails as sink_overflow.
+let word_fold := (
+  | minus_item
+  | append_digit
+)
+
+let fold_step :=
+  | (step_kind : word_fold) (total word : u32) : checked_u32 -> match step_kind with
+    | minus_item   -> checked_sub (total, word)
+    | append_digit -> match checked_mul (total, 10) with
+      | exact tens -> checked_add (tens, word)
+      | overflow   -> overflow
+
+let fold_left_from :=
+  | (step_kind : word_fold) (total : u32) (source : traversal) : folded -> (
+    let step (kind, word, rest) := next source;
+    match kind with
+      | done       -> sunk total
+      | skipped    -> fold_left_from step_kind total rest
+      | emitted    -> match fold_step step_kind total word with
+        | exact updated -> fold_left_from step_kind updated rest
+        | overflow      -> sink_failed (sink_overflow word)
+      | overflowed -> sink_failed (item_overflow word)
+  )
+
+// iter.fold: start at initial and apply the step to each item in emission
+// order, so the fold is left associative.
+let fold_left :=
+  | (step_kind : word_fold) (initial : u32) (source : traversal) : folded ->
+    fold_left_from step_kind initial source
