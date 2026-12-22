@@ -1,0 +1,237 @@
+// lint: width=88
+// Each scenario applies its setup to a fresh package copy and sends the
+// request named in build.jsonl. When the driver cannot complete the same
+// request on an adjacent valid case, the scenario is unsupported. A parse
+// failure, trap or missing command never passes a rejection scenario.
+let verdict := (
+  | passed u32
+  | failed u32
+  | unsupported u32
+)
+
+// The tools under test, the scenario root and the build and plan runs
+// on the unmodified package example.
+let replay := new (u32, u32, run, run)
+
+let summary :=
+  | (label : bytes) (result : run) : u32 ->
+    cat (literal label, literal " ", outcome_text result)
+
+let not :=
+  | (value : bool) : bool -> match value with
+    | true  -> false
+    | false -> true
+
+let not_accepted :=
+  | (result : run) : bool -> not (accepted result)
+
+// Keep the scenario's own outcome beside the reason it cannot decide.
+let undecided :=
+  | (reason : u32) (result : run) : verdict ->
+    unsupported (cat (reason, literal "; scenario ", outcome_text result))
+
+let request_args :=
+  | (plan : bool) : bytes -> match plan with
+    | true  -> "--ai\tplan"
+    | false -> "--ai\tbuild"
+
+// Return zero when the literal package completes the request, otherwise
+// the observed baseline outcome.
+let baseline_gate :=
+  | (state : replay) (plan : bool) : u32 -> (
+    let replay (_, _, built, planned) := state;
+    match true with
+      | _ when not_accepted built   -> summary "baseline build" built
+      | _ when not plan             -> 0
+      | _ when not_accepted planned -> summary "baseline plan" planned
+      | _ -> 0
+  )
+
+// A positive scenario may use constructs the literal package does not.
+// When the configuration check rejects them, the scenario is undecided.
+let checked :=
+  | (tools dir : u32) : u32 -> (
+    let result := request tools dir "--ai\tcheck\t.config.lr";
+    match accepted result with
+      | true  -> 0
+      | false -> summary "configuration check" result
+  )
+
+let side_effect := (
+  | no_side_effect
+  | spawned_file
+  | escaped_file
+)
+
+// A rejected plan may not have run a process or written the escaping
+// output. Search the whole private directory above the scenario root.
+let forbidden :=
+  | (root dir : u32) (effect : side_effect) : bool -> match effect with
+    | no_side_effect -> false
+    | spawned_file   -> exists (under (dir, "spawned.lr"))
+    | escaped_file   -> (
+      let anywhere := literal "find\t..\t-name\tescaped";
+      0 < (length (must_run (anywhere, 0, root)))
+    )
+
+// Count a rejection only with a structured error and no product action.
+let rejection :=
+  | (root dir : u32) (result : run) (effect : side_effect) : verdict -> (
+    let built := product_count dir;
+    let observed := cat (outcome_text result, literal ", products ", digits built);
+    let effects := append (observed, literal ", side effect");
+    match true with
+      | _ when (rejection_code result) == 0 -> failed observed
+      | _ when 0 < built                   -> failed observed
+      | _ when forbidden root dir effect   -> failed effects
+      | _ -> passed observed
+  )
+
+// The adjacent valid case uses the same constructs and request. Only its
+// success attributes the scenario's rejection to the property under test.
+let rejected :=
+  | (state : replay) (case valid : bytes)
+    (plan : bool) (effect : side_effect) : verdict -> (
+    let replay (tools, root, _, _) := state;
+    let args := request_args plan;
+    let gate := baseline_gate state plan;
+    let adjacent := request tools (prepared root valid) args;
+    let dir := prepared root case;
+    let result := request tools dir args;
+    match true with
+      | _ when 0 < gate              -> undecided gate result
+      | _ when not_accepted adjacent ->
+        undecided (summary "adjacent valid case" adjacent) result
+      | _ -> rejection root dir result effect
+  )
+
+// The literal package is the adjacent valid case of a missing or extra root.
+let rejected_root :=
+  | (state : replay) (case : bytes) : verdict -> (
+    let replay (tools, root, _, _) := state;
+    let gate := baseline_gate state false;
+    let dir := prepared root case;
+    let result := request tools dir "--ai\tbuild";
+    match gate with
+      | 0 -> rejection root dir result no_side_effect
+      | _ -> undecided gate result
+  )
+
+// Accept the build and print the same normalized plan as the literal
+// package. Like the baseline, the plan is taken before any build.
+let same_graph :=
+  | (state : replay) (case : bytes) : verdict -> (
+    let replay (tools, root, _, baseline) := state;
+    let gate := baseline_gate state true;
+    let dir := prepared root case;
+    let check := checked tools dir;
+    let planned := request tools dir "--ai\tplan";
+    let built := request tools dir "--ai\tbuild";
+    match true with
+      | _ when 0 < gate  -> undecided gate built
+      | _ when 0 < check -> undecided check built
+      | _ -> compared_graph planned built baseline
+  )
+
+let compared_graph :=
+  | (planned built baseline : run) : verdict -> (
+    let unchanged := same (run_output planned, run_output baseline);
+    match true with
+      | _ when not_accepted planned -> failed (summary "plan" planned)
+      | _ when not_accepted built   -> failed (summary "build" built)
+      | _ when unchanged            -> passed (literal "same normalized plan")
+      | _ -> failed (literal "normalized plan differs from the literal package")
+  )
+
+// Count the plan lines naming each source. The selected one must appear
+// and the rejected branch must not.
+let selected :=
+  | (plan : u32) (wanted unwanted : bytes) : verdict -> (
+    let hits := mentions (plan, wanted);
+    let misses := mentions (plan, unwanted);
+    let counts := cat (digits hits, literal " selected, ", digits misses);
+    let observed := append (counts, literal " rejected");
+    match true with
+      | _ when hits == 0  -> failed observed
+      | _ when 0 < misses -> failed observed
+      | _ -> passed observed
+  )
+
+// Plan on an x86_64 host for an arm64 target, so host and target differ.
+// Other hosts cannot set up this scenario.
+let host_target :=
+  | (state : replay) : verdict -> (
+    let replay (tools, root, _, _) := state;
+    let args := "--ai\tplan\t--target\tarm64";
+    let base := request tools (fresh root "host_target.base") args;
+    let dir := prepared root "host_target";
+    let check := checked tools dir;
+    let planned := request tools dir args;
+    let name := must_run (literal "uname\t-m", 0, 0);
+    let machine := slice (name, 0, (length name) - 1);
+    match true with
+      | _ when not (is (machine, "x86_64")) ->
+        undecided (append (literal "planning host ", machine)) planned
+      | _ when not_accepted base -> undecided (summary "baseline plan" base) planned
+      | _ when 0 < check         -> undecided check planned
+      | _ when not_accepted planned -> failed (summary "plan" planned)
+      | _ -> selected (run_output planned) "core_arm64.lr" "core_x86_64.lr"
+  )
+
+// A described generator is one plan node. Planning must not run it.
+let pinned_tool :=
+  | (state : replay) : verdict -> (
+    let replay (tools, root, _, _) := state;
+    let gate := baseline_gate state true;
+    let dir := prepared root "tool";
+    let check := checked tools dir;
+    let planned := request tools dir "--ai\tplan";
+    match true with
+      | _ when 0 < gate  -> undecided gate planned
+      | _ when 0 < check -> undecided check planned
+      | _ -> generator_plan dir planned
+  )
+
+let generator_plan :=
+  | (dir : u32) (planned : run) : verdict -> (
+    let nodes := mentions (run_output planned, "/usr/bin/touch");
+    let ran := exists (under (dir, "generated.lr"));
+    let observed := append (digits nodes, literal " generator nodes");
+    match true with
+      | _ when not_accepted planned -> failed (summary "plan" planned)
+      | _ when ran                  -> failed (append (observed, literal ", executed"))
+      | _ when nodes == 1           -> passed (append (observed, literal ", not run"))
+      | _ -> failed observed
+  )
+
+// A valid development configuration is both the adjacent case and the
+// baseline of an explicit test request.
+let explicit_test :=
+  | (state : replay) : verdict -> (
+    let replay (tools, root, _, _) := state;
+    let args := "--ai\ttest\t.x";
+    let valid := request tools (prepared root "explicit_test.valid") args;
+    let dir := prepared root "explicit_test";
+    let result := request tools dir args;
+    match accepted valid with
+      | true  -> rejection root dir result no_side_effect
+      | false -> undecided (summary "valid development test" valid) result
+  )
+
+// core depends on a library whose source is a symlink into .x/tests.
+let back_edge :=
+  | (state : replay) : verdict -> (
+    let replay (tools, root, _, _) := state;
+    let args := "--ai\tbuild";
+    let gate := baseline_gate state false;
+    let adjacent := request tools (prepared root "back_edge.valid") args;
+    let dir := prepared root "back_edge";
+    let link := literal "ln\t-s\t.x/tests/helper.lr\thelper.lr";
+    let _ := must_run (link, 0, dir);
+    let result := request tools dir args;
+    match true with
+      | _ when 0 < gate              -> undecided gate result
+      | _ when not_accepted adjacent ->
+        undecided (summary "adjacent valid case" adjacent) result
+      | _ -> rejection root dir result no_side_effect
+  )
