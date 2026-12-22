@@ -33,11 +33,13 @@ files.
 9. [print.lr](print.lr) writes text and decimals. The evaluator and the
    guard replay share it.
 10. [report.lr](report.lr) prints a verdict.
+11. [records.lr](records.lr) checks record declarations with field
+    initializers and the construction of records by label.
 
 Append [main.lr](main.lr) for the filter. Drop indentation and
 whole-line comments with [bind_input.lr](../build/native/bind_input.lr)
 before compiling, as the workspace builder does. Trimmed, the filter
-takes 70,463 of C0's 81,919 input bytes and the parse filter 39,871.
+takes 77,222 of C0's 81,919 input bytes and the parse filter 39,871.
 Each filter reads a request byte first. Request `I` of the parse filter
 writes the image of its source, and request `C` of the checker prints
 `accepted` or the verdict and its source offset. Request `E` writes, for
@@ -80,6 +82,7 @@ used that way.
 | `let f := \| (x : t) : r -> body` | One clause with typed inputs. |
 | `let v : t := e` | A value. Top-level initialization has no effect. |
 | `let env.std.default.(default)` | Imports `default`, the only library name a unit can import yet. |
+| `let size := (width : u32 := 3, height : u32 := width,)` | A record: a nominal type over labeled fields, each with an optional initializer. |
 
 A type is `bool`, `u32`, `u8`, `string`, `()`, a nominal type,
 `option t`, `ref t`, `mut t`, `cell t` or a function `a -> b`. A
@@ -145,6 +148,15 @@ parenthesized expression, a sequence `(a; b)`, a clause value such as
   and gives the nominal type. A nominal identity belongs to its
   declaration: an alias keeps it, and a second `new` with the same
   clauses is another type.
+- **Records.** A field is `name : type`, `name : type := value` or
+  `name := value`, whose initializer then fixes the type. Each
+  initializer is checked once, in declaration order, with the earlier
+  fields in scope, so reading a later field or its own is a scope error,
+  and it may not move an earlier field away. A record is constructed by
+  label, as in `size (width := 512,)`, or from `()`. An unknown label, a
+  label given twice, a value of another type and a required field left
+  out are type errors. A field left out runs its initializer, whose
+  effects join the call, and a given field suppresses it.
 - **Generic default.** `default ()` takes unit and constructs the type
   its context fixes. The target must be a nominal type with a unit
   entry, whose declaration is the origin of the derived dictionary, also
@@ -233,11 +245,13 @@ hashed, the same unit ran out of native fuel after 1.2 s.
 Effect rows of several variables, recursion without a signature,
 certified termination, reading a cell, `sync`, isolated local state,
 written future types, failure handlers, randomness, usage annotations,
-linear values, one-shot clause values, destructors, products, sums,
-selections other than `.await` and `cell.set`, local `let`, field
-defaults, other imports, visibility, abstract types with default
-evidence, a constructor set used as a value and functions with several
-clauses are missing, although the parser reads several of them. A `u32`
+linear values, one-shot clause values, destructors, products other than
+records, positional and spread record arguments, field projection, sums,
+selections other than `.await` and `cell.set`, local `let`, other
+imports, visibility, abstract types with default evidence, a constructor
+set used as a value and functions with several clauses are missing,
+although the parser reads several of them. The evaluator does not run
+records yet. A `u32`
 numeral is not range checked. The checker never runs a program. The
 [reference evaluator](../interpret/) runs what it accepted, and the
 [guard replay](../../tests/compiler/guards/README.md) and the

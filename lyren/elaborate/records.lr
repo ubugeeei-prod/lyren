@@ -1,0 +1,238 @@
+// Records: a declaration of labeled fields with optional initializers,
+// as in
+//
+//   let size := (
+//     width : u32 := 3,
+//     height : u32 := width,
+//   )
+//
+// declares a nominal type whose representation is that record, and
+// size (width := 512,) constructs one. A record type holds its first
+// field and its field count. A field holds its element in the tree, its
+// type and the next field, and its second byte keeps the effects of its
+// initializer.
+let type_record := 16
+
+let type_field := 17
+
+let field_element :=
+  | (e : bytes) (field : u32) : u32 -> type_first e field
+
+let field_type :=
+  | (e : bytes) (field : u32) : u32 -> type_second e field
+
+let next_field :=
+  | (e : bytes) (field : u32) : u32 -> load_word e (field + 12)
+
+let initializer_effects :=
+  | (e : bytes) (field : u32) : u32 -> get (e, field + 1)
+
+// A field is `name : type`, `name : type := value` or `name := value`.
+// Return its name node, or zero for any other element.
+let field_name :=
+  | (b : bytes) (element : u32) : u32 -> (
+    let place := match (node_kind b element) == tree_assignment with
+      | true  -> first_child b element
+      | false -> element;
+    let name := match (node_kind b place) == tree_ascription with
+      | true  -> first_child b place
+      | false -> place;
+    let labeled := match (node_kind b element) == tree_assignment with
+      | true  -> true
+      | false -> (node_kind b place) == tree_ascription;
+    match labeled with
+      | true  -> match (node_kind b name) == tree_name with
+        | true  -> name
+        | false -> 0
+      | false -> 0
+  )
+
+let field_initializer :=
+  | (b : bytes) (element : u32) : u32 -> (
+    let assigned := (node_kind b element) == tree_assignment;
+    match assigned with
+      | true  -> next_sibling b (first_child b element)
+      | false -> 0
+  )
+
+// The fields of a parenthesized product with a comma, or zero when the
+// value declares no record.
+let record_elements :=
+  | (b : bytes) (value : u32) : u32 -> (
+    let inner := first_child b value;
+    let product := match (node_kind b value) == tree_group with
+      | true  -> (node_kind b inner) == tree_tuple
+      | false -> false;
+    let first := match product with
+      | true  -> first_child b inner
+      | false -> 0;
+    match true with
+      | _ when first == 0 -> 0
+      | _ when (field_name b first) == 0 -> 0
+      | _ -> first
+  )
+
+let record_value :=
+  | (b : bytes) (value : u32) : bool -> 0 < (record_elements b value)
+
+// The type a field states, or an unknown that its initializer fixes.
+let stated_type :=
+  | (b e : bytes) (element : u32) : u32 -> (
+    let place := match (node_kind b element) == tree_assignment with
+      | true  -> first_child b element
+      | false -> element;
+    match (node_kind b place) == tree_ascription with
+      | true  -> type_of_tree b e (next_sibling b (first_child b place))
+      | false -> fresh_meta e (node_start b element)
+  )
+
+// Check an initializer on its own, so its effects are its own. The earlier
+// fields are bound, so it can read them, and a later one is unknown.
+let check_initializer :=
+  | (b e : bytes) (value ty : u32) : u32 -> match value with
+    | 0 -> 0
+    | _ -> (
+      let saved_effects := effects e;
+      let saved_variable := effect_variable_of e;
+      let _ := store_word e 28 0;
+      let _ := store_word e 52 0;
+      let _ := match check_against b e value ty use_consume with
+        | true  -> 0
+        | false -> reject_rule e rule_type (node_start b value);
+      let word := body_effects e;
+      let _ := store_word e 28 saved_effects;
+      let _ := store_word e 52 saved_variable;
+      match effect_variable word with
+        | 0 -> word
+        | _ -> unsupported e missing_effect_set (node_start b value)
+    )
+
+// Bind each field after checking its initializer, in declaration order. A
+// second field of the same name is a scope error.
+let record_fields :=
+  | (b e : bytes) (element mark : u32) : u32 -> match element with
+    | 0 -> 0
+    | _ -> match field_name b element with
+      | 0 -> unsupported e missing_type_form (node_start b element)
+      | _ -> record_field b e element mark
+
+let record_field :=
+  | (b e : bytes) (element mark : u32) : u32 -> (
+    let name := field_name b element;
+    let ty := stated_type b e element;
+    let word := check_initializer b e (field_initializer b element) ty;
+    let earlier := find_binding b e name (binding_count e);
+    let _ := match mark < earlier with
+      | true  -> reject_rule e rule_scope (node_start b name)
+      | false -> 0;
+    let _ := push_binding b e name ty;
+    let rest := record_fields b e (next_sibling b element) mark;
+    let field := new_type e type_field element ty rest (node_start b element);
+    let _ := match field with
+      | 0 -> 0
+      | _ -> put (e, field + 1, word);
+    field
+  )
+
+// No initializer may move an earlier field out of the record.
+let fields_kept :=
+  | (b e : bytes) (i : u32) : u32 -> match i == (binding_count e) with
+    | true  -> 0
+    | false -> match binding_moved e i with
+      | true  -> reject_rule e rule_ownership (node_start b (binding_name e i))
+      | false -> fields_kept b e (i + 1)
+
+let count_fields :=
+  | (e : bytes) (field n : u32) : u32 -> match field with
+    | 0 -> n
+    | _ -> count_fields e (next_field e field) (n + 1)
+
+// A record declaration is a nominal type over its fields.
+let record_type :=
+  | (b e : bytes) (index value : u32) : u32 -> (
+    let mark := binding_count e;
+    let first := record_fields b e (record_elements b value) mark;
+    let _ := fields_kept b e mark;
+    let _ := pop_bindings e mark;
+    let at := node_start b value;
+    let record := new_type e type_record first (count_fields e first 0) 0 at;
+    new_type e type_nominal index record 0 at
+  )
+
+// The explicit field among elements whose label is name, or zero.
+let explicit_field :=
+  | (b : bytes) (element name : u32) : u32 -> match element with
+    | 0 -> 0
+    | _ -> match same_name b (first_child b element) name with
+      | true  -> element
+      | false -> explicit_field b (next_sibling b element) name
+
+// The field of the record labeled name, or zero.
+let field_named :=
+  | (b e : bytes) (field name : u32) : u32 -> match field with
+    | 0 -> 0
+    | _ -> match same_name b (field_name b (field_element e field)) name with
+      | true  -> field
+      | false -> field_named b e (next_field e field) name
+
+// Each explicit field is `label := value`, names a field of the record
+// once, and its value checks against that field's type in source order.
+let check_explicit :=
+  | (b e : bytes) (record first element : u32) : u32 -> match element with
+    | 0 -> 0
+    | _ -> (
+      let label := first_child b element;
+      let labeled := match (node_kind b element) == tree_assignment with
+        | true  -> (node_kind b label) == tree_name
+        | false -> false;
+      let field := match labeled with
+        | true  -> field_named b e (type_first e record) label
+        | false -> 0;
+      let value := next_sibling b label;
+      let _ := match true with
+        | _ when opposite labeled ->
+          unsupported e missing_expression (node_start b element)
+        | _ when field == 0 -> reject_rule e rule_type (node_start b label)
+        | _ when opposite ((explicit_field b first label) == element) ->
+          reject_rule e rule_type (node_start b label)
+        | _ when check_against b e value (field_type e field) use_consume -> 0
+        | _ -> reject_rule e rule_type (node_start b value);
+      check_explicit b e record first (next_sibling b element)
+    )
+
+// A field the call leaves out runs its initializer, whose effects join the
+// call. A required field has none, so leaving it out is a type error.
+let fill_omitted :=
+  | (b e : bytes) (field first at : u32) : u32 -> match field with
+    | 0 -> 0
+    | _ -> (
+      let element := field_element e field;
+      let given := explicit_field b first (field_name b element);
+      let _ := match true with
+        | _ when 0 < given -> 0
+        | _ when 0 < (field_initializer b element) ->
+          add_effects e (initializer_effects e field)
+        | _ -> reject_rule e rule_type at;
+      fill_omitted b e (next_field e field) first at
+    )
+
+// A record is constructed from its fields by label, as in
+// size (width := 512,), or from none, as in size ().
+let check_record :=
+  | (b e : bytes) (node record : u32) : bool -> (
+    let inner := first_child b node;
+    let parenthesized := match (node_kind b node) == tree_group with
+      | true  -> (node_detail b node) == 40
+      | false -> false;
+    let first := match (node_kind b inner) == tree_tuple with
+      | true  -> first_child b inner
+      | false -> 0;
+    let at := node_start b node;
+    let _ := match true with
+      | _ when opposite parenthesized -> unsupported e missing_expression at
+      | _ when inner == 0 -> 0
+      | _ when first == 0 -> unsupported e missing_expression at
+      | _ -> check_explicit b e record first first;
+    let _ := fill_omitted b e (type_first e record) first at;
+    opposite (elaborate_failed e)
+  )
