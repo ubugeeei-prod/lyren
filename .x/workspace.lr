@@ -251,6 +251,16 @@ let lsp_sources :=
 let next_syntax_path :=
   | (leaf : bytes) -> append (literal "lyren/syntax/", literal leaf)
 
+// The next-dialect parser after its arena, in the documented order, each
+// path followed by TAB.
+let next_parser :=
+  | (arena : u32) -> (
+    let lexed := append (arena, next_syntax_path "lexer.lr\t");
+    let operands := append (lexed, next_syntax_path "expressions.lr\t");
+    let grouping := append (operands, next_syntax_path "groups.lr\t");
+    append (grouping, next_syntax_path "clauses.lr\t")
+  )
+
 // The editor's next-dialect filters stay out of the tool archive, like
 // lsp itself. The parse filter writes the tree images that lsp_syntax
 // reads. Both start with the syntax arena.
@@ -261,13 +271,7 @@ let next_editor_spec :=
     let arena := next_syntax_path "arena.lr\t";
     let elaborate := literal "lyren/elaborate/";
     match i with
-      | 0 -> (
-        let lexed := append (arena, next_syntax_path "lexer.lr\t");
-        let operands := append (lexed, next_syntax_path "expressions.lr\t");
-        let grouping := append (operands, next_syntax_path "groups.lr\t");
-        let parser := append (grouping, next_syntax_path "clauses.lr\t");
-        ("lsp_parse", cat (parser, elaborate, literal "parse.lr"))
-      )
+      | 0 -> ("lsp_parse", cat (next_parser arena, elaborate, literal "parse.lr"))
       | _ -> (
         let loader := cat (arena, elaborate, literal "tree.lr\t");
         ("lsp_syntax", cat (loader, lsp_path "syntax.lr\t", lsp_path "outline.lr"))
@@ -282,6 +286,20 @@ let next_editor :=
       let _ := assemble (dir, name, sources);
       next_editor (dir, i + 1)
     )
+
+// The whole syntax library: the parser, its observation and its layout.
+// The formatter and the syntax tests start with it.
+let next_syntax_inputs :=
+  | (_ : u32) -> (
+    let parser := next_parser (next_syntax_path "arena.lr\t");
+    let observer := append (parser, next_syntax_path "observe.lr\t");
+    append (observer, next_syntax_path "layout.lr\t")
+  )
+
+// lr fmt --next runs the fmt_next filter. Like the editor's next-dialect
+// filters, it stays out of the tool archive.
+let next_formatter :=
+  | (_ : u32) -> append (next_syntax_inputs 0, literal "lyren/fmt/next.lr")
 
 let editor_module :=
   | (leaf : bytes) -> append (literal "lyren/editors/", literal leaf)
@@ -429,6 +447,7 @@ let build_tools :=
     let _ = install_tool_host (work, dir);
     let _ = stage_process (work, dir, "lsp", lsp_sources 0);
     let _ := next_editor (dir, 0);
+    let _ := assemble (dir, "fmt_next", next_formatter 0);
     let _ := stage_process (work, dir, "editor", editor_sources 0);
     let driver = stage_process (work, dir, "lr", driver_sources trace);
     (dir, driver)
