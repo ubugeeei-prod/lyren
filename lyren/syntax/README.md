@@ -441,6 +441,15 @@ eight-byte header, and returns whether the literal has contents there.
   `\n${x}`.
 - A literal with a hole has no contents here, and neither has one with
   another escape, `\xHH` among them, which only a byte literal may hold.
+- Every source byte must belong to valid UTF-8, raw strings and byte
+  literals included, since a `str` borrows valid UTF-8 and the
+  [data chapter](../.x/spec/14-data.md) validates the whole sequence
+  before a text view. A stray `ff`, an overlong form, an encoded
+  surrogate or a sequence cut short by the closing quote is malformed
+  source and gives no contents, while an escape writes any octet.
+
+A literal without contents leaves `out` empty, never the text before the
+failure.
 
 `syntax_byte_contents` reads the string after the name `bytes` the same
 way and also takes `\xHH`, two hex digits, as one octet. A scalar escape
@@ -483,7 +492,9 @@ numeral is bounded and never a rounded guess.
 
 Declared precedence graphs, ranges with `..` and hex numbers such as
 `0x1.8p+1` from R189 are missing, and no consumer asks for numeral bits
-yet. The tree
+yet. The lexer still takes malformed UTF-8 inside a string or a comment
+without an error token, so only the contents reject such a string; the
+largest syntax test unit has no room for the check yet. The tree
 keeps a string with holes, lines or the
 raw prefix as one leaf. It does not parse the expressions in holes. No
 consumer reads literal contents yet: the next-dialect checker reports a
