@@ -274,7 +274,7 @@ or an exhausted limit is never a rejection.
 | `bindings` | 512 |
 | `types` | 4,096 records of 16 bytes |
 | `steps` | 400,000 |
-| `depth` | 48 nested checks of expressions, unifications and type expressions |
+| `depth` | 48 nested checks of expressions, unifications, type expressions and parameter summaries |
 | `snapshots` | 4,096 bytes of moved states for match arms |
 | `nesting` | 8 declarations checked within one another |
 | `solutions` | 128 solved effect variables in the calls being checked |
@@ -317,7 +317,7 @@ to the checker only once the filter accepts it. Concatenate
 `scope.lr` and `report.lr`, which give it the checker's declaration
 table, scope rules, limits and verdicts without any type, then these
 files and [recursion.lr](recursion.lr) for the filter. Trimmed, it takes
-80,196 bytes.
+80,319 bytes.
 
 1. [groups.lr](groups.lr) holds the filter's arena and reads what each
    declaration is: a sum, which declares its constructors as names of
@@ -408,9 +408,13 @@ follows each reference once. On Apple silicon, 200 functions naming 40
 others each, 8,000 references, took 0.29 s of user time to read, parse
 and check, and 210 of them end with `limit references`. A chain of 24
 member aliases unfolded one inside another ends with `limit depth`,
-while 23 are accepted. A ring of 10 functions, each calling the next on
-the same input, retains `diverge` after 0.18 s, and a ring of 14 ends
-with `limit calls` after 0.19 s.
+while 23 are accepted. A summary that needs another's takes a level of
+depth of its own, so 15 types whose summaries each need the next one's
+are accepted and a 16th ends with `limit depth`. Before it did, a chain
+of 22 overflowed the native frames and stopped without a verdict. A ring
+of 10 functions, each calling the next on the same input, retains
+`diverge` after 0.18 s, and a ring of 14 ends with `limit calls` after
+0.19 s.
 
 ### Binding scopes
 
