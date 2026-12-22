@@ -66,6 +66,8 @@ checker does not keep.
 | [plus](cases/plus.lr) | judgments_bad_add | `u8 1 + u8 2` is unsupported: no infix operator is read yet. |
 | [truth](cases/truth.lr) | judgments_guard | A truth value chooses between two octets. |
 | [left](cases/left.lr) | judgments_select | On `true` the run logs only `left`, so the selection follows the flag. |
+| [untaken](cases/untaken.lr) | judgments_select | On `false` a left branch that would raise a failure never runs: the run returns 2. |
+| [taken](cases/taken.lr) | judgments_select | On `true` the same branch runs and the run ends with `failed "left"` at `fail`. |
 
 ## Controls
 
@@ -98,5 +100,5 @@ printf L | cat - image | ./evaluator
 ```
 
 On darwin-01 a replica of the suite's harness, whose `build` links
-Mach-O objects with the system linker, ran the whole suite in about 7 s,
-including four compilations and twelve programs.
+Mach-O objects with the system linker, ran the whole suite in about
+19 s, including four compilations and sixteen programs.
