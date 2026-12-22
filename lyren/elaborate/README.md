@@ -41,7 +41,7 @@ files.
 Append [main.lr](main.lr) for the filter. Drop indentation and
 whole-line comments with [bind_input.lr](../build/native/bind_input.lr)
 before compiling, as the workspace builder does. Trimmed, the filter
-takes 81,811 of C0's 81,919 input bytes and the parse filter 45,701.
+takes 81,828 of C0's 81,919 input bytes and the parse filter 45,701.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -121,12 +121,14 @@ parenthesized expression, a sequence `(a; b)`, a clause value such as
   the whole unit. The group filter checks what it asks of the binding's
   interface.
 - **Types.** Arguments, arm results and annotations unify. A clause
-  result annotation fixes the type. A guard must be Boolean. A numeral
-  checked against `u8` or `u32`, as an argument, a constructor body or a
-  typed value, must spell an integer within the type, so `u8 256`,
-  `u32 4294967296` and `1.5` are type errors. Its digits compare with
-  the largest value one at a time, so a numeral of any length is
-  checked exactly and never truncated. Elsewhere it is a `u32`, and a
+  result annotation fixes the type before its body is checked, so the
+  body is checked against it. A guard must be Boolean. A numeral
+  checked against `u8` or `u32`, as an argument, a constructor body, a
+  typed value or the body of `| () : u8 -> 255`, must spell an integer
+  within the type, so `u8 256`, `u32 4294967296` and `1.5` are type
+  errors. Its digits compare with the largest value one at a time, so a
+  numeral of any length is checked exactly and never truncated.
+  Elsewhere it is a `u32`, and a
   numeral that no `u32` holds, such as `4294967296` or `1.5`, is
   unsupported: full Lyren keeps its exact value until a type is chosen,
   and this fragment has no such type. A text literal checked against
@@ -206,10 +208,11 @@ parenthesized expression, a sequence `(a; b)`, a clause value such as
   field has an initializer. Its declaration is the origin of the derived
   dictionary, also through an alias, and the call runs that operation,
   with all initializers' effects for a record. Checked against a
-  known nominal type, as an argument is, the call resolves at once and
-  the entry's effects join the computation that makes it, so a guard
-  that calls `default ()` for a type whose unit entry is random is
-  impure. A target fixed only after the call, as by a signature or the
+  known nominal type, as an argument or the body of a clause with a
+  result annotation is, the call resolves at once and the entry's effects
+  join the computation that makes it, so a guard that calls `default ()`
+  for a type whose unit entry is random is impure. A target fixed only
+  after the call, as by a declaration's written signature or the
   `option` around it, is resolved at the end of the declaration, where
   an entry with effects is unsupported. The availability of a default
   never chooses the target: an unknown target in a value is rejected as
@@ -468,8 +471,11 @@ fraction of zeros such as `2.0`, which spells an integer, are not
 checked as numerals: the first is unsupported and the second is
 rejected like any fraction. A numeral without an expected type is a
 `u32` at once, where full Lyren solves its constraints before it
-defaults the literal, so `some 3` checked against `option u8` is still
-a type error. A loan ends when its call returns even if the result
+defaults the literal. An expected type reaches neither the argument of
+`some`, the arms of a match nor the end of a sequence, so `some 3`
+checked against `option u8`, `match c with | true -> 1 | false -> 2`
+in the body of `: u8` and `(log "x"; 255)` there are still type
+errors. A loan ends when its call returns even if the result
 keeps it, as a `ref` result, an option of a loan or a partial
 application can, and a clause value or a future that uses a place keeps
 no loan of it: both need regions. The checker never runs a program. The

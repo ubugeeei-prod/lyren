@@ -66,7 +66,8 @@ lists the verdict.
 | [through_alias](cases/through_alias.lr) | generic | An alias leads `default ()` to the same unit entry. |
 | [argument](cases/argument.lr) | generic | `default 5` is rejected, since default takes unit. |
 | [generalized](cases/generalized.lr) | unknown | A function that leaves the target open needs generalization: unsupported. |
-| [logged_entry](cases/logged_entry.lr) | effects | A logging entry whose target a result annotation fixes after the call: unsupported. |
+| [logged_entry](cases/logged_entry.lr) | effects | A result annotation fixes the target before the body, so the call resolves where it stands and the entry's log falls within `main`'s `/ log`. |
+| [logged_signature](cases/logged_signature.lr) | effects | A logging entry whose target only `main`'s signature fixes, after the call: unsupported. |
 | [other_path](cases/other_path.lr) | generic | Only `env.std.default` can be imported: unsupported. |
 | [awaited](cases/awaited.lr) | generic | A value read with `.await` is checked, not imported: a top-level await is an effect. |
 | [calm](cases/calm.lr) | guard | A pure unit entry may run in a guard. |

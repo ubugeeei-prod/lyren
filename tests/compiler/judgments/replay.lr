@@ -16,8 +16,8 @@ let judgment_rows :=
 
 let judgment_cases :=
   | (_ : u32) : bytes -> (
-    let octets := "zero word grouped untyped_word ";
-    let ranges := "argument beyond grouped_range grouped_choice half ";
+    let octets := "zero word grouped untyped_word returned ";
+    let ranges := "argument beyond grouped_range grouped_choice half returned_range ";
     let unsupported := "negative untyped_beyond untyped_half plus ";
     let choices := "truth left untaken taken";
     append_bytes (append_bytes (octets, ranges), append_bytes (unsupported, choices))
@@ -281,12 +281,13 @@ let compare_or_report :=
   )
 
 // The numeral matrix checks each spelling below at u8, at u32 and without
-// an expected type, bare and in parentheses. Its model compares digit
-// strings and never computes a value, unlike the checker's fits_bound: an
-// integer fits a type when its digits without leading zeros are fewer
-// than the largest value's, or as many and not greater at the first
-// difference. A dot makes a fraction, which no integer type holds and
-// nothing rounds. Without an expected type a numeral is a u32 when it
+// an expected type, in three forms: a value, the value in parentheses and
+// the body of a clause whose result annotation gives the type. Its model
+// compares digit strings and never computes a value, unlike the checker's
+// fits_bound: an integer fits a type when its digits without leading zeros
+// are fewer than the largest value's, or as many and not greater at the
+// first difference. A dot makes a fraction, which no integer type holds
+// and nothing rounds. Without an expected type a numeral is a u32 when it
 // fits one. Full Lyren keeps the exact value of any other, which this
 // fragment cannot, so it is unsupported.
 let numeral_spellings :=
@@ -345,37 +346,45 @@ let numeral_fits :=
       | _ -> not_greater spelling largest start 0
   )
 
-// let n : u8 := 255, or let n := (255) without a written type.
+// A program of each form and where its numeral starts: form 0 is
+// let n : u8 := 255, form 1 puts the value in parentheses and form 2 is a
+// clause, let n := | () : u8 -> 255. Without a written type there is no
+// annotation, as in let n := 255.
 let numeral_program :=
-  | (spelling written : bytes) (grouped : bool) : bytes -> (
-    let head := match size written with
-      | 0 -> "let n := "
-      | _ -> append_bytes ("let n : ", append_bytes (written, " := "));
-    let value := match grouped with
-      | true  -> append_bytes ("(", append_bytes (spelling, ")"))
-      | false -> spelling;
-    append_bytes (head, append_bytes (value, "\n"))
+  | (spelling written : bytes) (form : u32) : (bytes, u32) -> (
+    let typed := match size written with
+      | 0 -> ""
+      | _ -> append_bytes (" : ", written);
+    let head := match form with
+      | 2 -> append_bytes ("let n :=\n  | ()", append_bytes (typed, " -> "))
+      | _ -> append_bytes ("let n", append_bytes (typed, " := "));
+    let (opening, closing) := match form with
+      | 1 -> ("(", ")")
+      | _ -> ("", "");
+    let value := append_bytes (opening, append_bytes (spelling, closing));
+    let text := append_bytes (head, append_bytes (value, "\n"));
+    (text, (size head) + (size opening))
   )
 
-// What the checker must print: a written type rejects at its colon, and
-// a numeral without one is unsupported at its first digit.
+// What the checker must print. A typed value rejects at the colon of its
+// type and a clause at its body. Without a written type the numeral is
+// unsupported where it starts.
 let numeral_expected :=
-  | (spelling written : bytes) (grouped : bool) : bytes -> (
-    let digit := match grouped with
-      | true  -> "10\n"
-      | false -> "9\n";
+  | (spelling written : bytes) (form start : u32) : bytes -> (
+    let at := append_bytes (digits start, "\n");
     match true with
       | _ when numeral_fits spelling written -> "accepted\n"
-      | _ when 0 < (size written) -> "rejected type@6\n"
-      | _ -> append_bytes ("unsupported expression@", digit)
+      | _ when (size written) == 0 -> append_bytes ("unsupported expression@", at)
+      | _ when form == 2 -> append_bytes ("rejected type@", at)
+      | _ -> "rejected type@6\n"
   )
 
 // Parse and check one program and compare the verdict with the model's.
 // A disagreement stops the suite with the program and both verdicts.
 let check_numeral :=
-  | (dir buffer spelling written : bytes) (grouped : bool) : u32 -> (
-    let text := numeral_program spelling written grouped;
-    let expected := numeral_expected spelling written grouped;
+  | (dir buffer spelling written : bytes) (form : u32) : u32 -> (
+    let (text, start) := numeral_program spelling written form;
+    let expected := numeral_expected spelling written form start;
     let path := append_bytes (dir, "numeral.lr");
     let image := append_bytes (dir, "numeral-image");
     let said := append_bytes (dir, "numeral-said");
@@ -403,7 +412,7 @@ let check_numeral :=
 // buffers stay out of this arena, which never frees. Give how many
 // programs ran.
 let check_spellings :=
-  | (dir buffer spellings written : bytes) (grouped : bool) (i count : u32) : u32 ->
+  | (dir buffer spellings written : bytes) (form i count : u32) : u32 ->
     match i < (size spellings) with
       | false -> count
       | true  -> (
@@ -412,11 +421,11 @@ let check_spellings :=
         let pid := checked (host_fork 0, "numeral fork");
         let _ := match pid with
           | 0 -> (
-            let _ := check_numeral dir buffer spelling written grouped;
+            let _ := check_numeral dir buffer spelling written form;
             process_exit 0
           )
           | _ -> expect_exit (pid, 0, "numeral program");
-        check_spellings dir buffer spellings written grouped (stop + 1) (count + 1)
+        check_spellings dir buffer spellings written form (stop + 1) (count + 1)
       )
 
 // How many spellings from i on the model accepts at the written type.
@@ -433,14 +442,15 @@ let model_accepts :=
         model_accepts spellings written (stop + 1) (accepted + fits)
       )
 
-// One written type, or none, with the numeral bare and in parentheses.
-// Both forms hold the same numeral, so the model accepts each twice.
+// One written type, or none, in each form. Every form holds the same
+// numeral, so the model accepts it in all three or in none.
 let check_written :=
   | (dir buffer spellings written : bytes) : (u32, u32) -> (
-    let bare := check_spellings dir buffer spellings written false 0 0;
-    let grouped := check_spellings dir buffer spellings written true 0 0;
+    let values := check_spellings dir buffer spellings written 0 0 0;
+    let grouped := check_spellings dir buffer spellings written 1 0 0;
+    let returned := check_spellings dir buffer spellings written 2 0 0;
     let accepted := model_accepts spellings written 0 0;
-    (bare + grouped, accepted + accepted)
+    ((values + grouped) + returned, (accepted + accepted) + accepted)
   )
 
 let numeral_matrix :=
