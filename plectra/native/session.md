@@ -16,6 +16,7 @@ cat "$D/checks.lr" "$Q/lifecycle_fixtures.lr" > "$D/lifecycle.lr"
 cat "$D/lifecycle.lr" "$Q/session.lr" > "$D/unit.lr"
 cat "$D/lifecycle.lr" "$Q/session_reuse.lr" > "$D/reuse.lr"
 cat "$D/checks.lr" "$Q/session_bounds.lr" > "$D/bounds.lr"
+cat "$D/checks.lr" "$Q/session_capacity.lr" > "$D/capacity.lr"
 cat "$D/checks.lr" "$Q/edit_fixtures.lr" > "$D/editing.lr"
 cat "$D/editing.lr" "$Q/edit_paths.lr" > "$D/paths.lr"
 cat "$D/paths.lr" "$Q/session_edits.lr" > "$D/edits.lr"
@@ -136,8 +137,9 @@ only extends or truncates the model, a new callee or a code section size
 that needs another LEB128 byte take it too, as does `session_rebuild`.
 Replacement always takes the full path. A length change adds two passes
 over the bytes after the object, one through staging and one into the
-model, and a resized body moves the later code entries. No other
-function is read, indexed or encoded again.
+model, and a scan of every symbol and declaration offset. A resized body
+moves the later code entries. No other function is read, indexed or
+encoded again.
 
 The 862,800-byte workspace fits the current C0 arena. Session input and
 the complete edited source are each limited to **108,000 bytes**. The
@@ -177,6 +179,7 @@ resource cases in separate invocations to give each a fresh fuel budget.
 "$D/shifts" < /dev/null
 "$D/bodies" < /dev/null
 "$D/moves" < /dev/null
+"$D/capacity" < /dev/null
 "$D/large" < /dev/null
 printf S | "$D/large"
 printf N | "$D/large"
@@ -207,15 +210,26 @@ module header, so a mark over its first byte shows that the first reset
 took the expected path. The edit suite keeps the length. It covers live,
 dead and recursive bodies, a moved name field, an escaped name, a wider
 constant and each fallback named above. The shift suite changes the
-length, including a name that the moved tail overwrites in staging. The
-body suite grows the first and last entries, shrinks one in between,
-resizes two in a row and needs a second byte for the section size.
+length, including a name that the moved tail overwrites in staging, and
+extends or truncates the module. The body suite grows the first and
+last entries, shrinks one in between, resizes two in a row and needs a
+second byte for the section size.
 
 The move suite chains edits on the same base module. Successive edits,
 a revert that hits the cache and a later rebuild must agree with a cold
 build. A replacement must find a name moved within its object. After
 successive edits that moved every later object, a rebuild, a cold start
 and a replacement must agree.
+
+The capacity suite fills the input window to one byte below capacity,
+with spaces between the first object and the last two. A reset two
+bytes longer fails with status 2 and keeps the module, counters, cache,
+model and staging. One byte longer, the first object grows in place
+until staging and the model end at their last byte. A mark on the
+module header, which follows the model, must survive, and the result
+must match the full path. Edits of the last object through the moved
+symbols, a shrink that hits the cache, a rebuild and a cold start must
+then agree.
 
 The resource cases exercise 8,500 constants, the input boundary,
 byte-budget eviction and an allocation-free snapshot. With N, 2,400
