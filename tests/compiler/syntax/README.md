@@ -245,7 +245,7 @@ summary line:
 tokens: 57 cases, 8000 holes and 15000 lines in one literal, 10000 unclosed, 1 edit, 2000 random
 ```
 
-[contents.lr](contents.lr) reads the contents of 18 literals and 5 byte
+[contents.lr](contents.lr) reads the contents of 20 literals and 5 byte
 literals with [text.lr](../../../lyren/syntax/text.lr). Nine use the
 bytes of rule cases and the text or hex that
 [cases.jsonl](../../cases.jsonl) expects: R214 and R219 keep the
@@ -258,8 +258,10 @@ and a blank line in multiline strings, a raw multiline string, an empty
 one and an escape inside one, and `\xFF` in a byte literal. `\x41` in
 text, a surrogate, seven digits, a hole and `\xf` with one digit have no
 contents. A copy of text.lr that kept the closing indentation fails R215.
-The runner checks
-`contents: 18 literals and 5 byte literals, 9 of them rule cases`.
+For `syntax_text`, the precomposed U+00E9 and e with U+0301 read as their
+own bytes and the program requires the two contents to differ, since
+strings are never normalized. The runner checks
+`contents: 20 literals and 5 byte literals, 9 of them rule cases`.
 
 [lexical.lr](lexical.lr) lays out those lexical forms in a process of its
 own. `let s := "${"a"}" // kept` must lay out to itself: a lexer that
