@@ -41,7 +41,7 @@ files.
 Append [main.lr](main.lr) for the filter. Drop indentation and
 whole-line comments with [bind_input.lr](../build/native/bind_input.lr)
 before compiling, as the workspace builder does. Trimmed, the filter
-takes 81,665 of C0's 81,919 input bytes and the parse filter 45,701.
+takes 81,764 of C0's 81,919 input bytes and the parse filter 45,701.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -161,6 +161,13 @@ parenthesized expression, a sequence `(a; b)`, a clause value such as
   [group filter](#recursive-groups) certifies structural descent over
   sums before the checker runs. A recursion without a signature is
   unsupported, since it would need monomorphic inference of the group.
+- **Generalization.** Full Lyren generalizes a pure binding whose type
+  keeps an unknown, as `let v := none`, and each use instantiates it.
+  This checker has no generalization, so a use of such a declaration
+  whose value, option or nominal representation is still unknown is
+  unsupported `generic`, never checked at the first use's type. The
+  declaration alone still checks. An unknown inside a function type is
+  not looked for yet.
 - **Futures.** `future e` retains `e` without running it, so making a
   future has no effect and the effects of `e` stay latent in its type.
   Its moves happen when it is made, since a future owns its captures. A

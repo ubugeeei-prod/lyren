@@ -120,6 +120,9 @@ a rejection.
 | [opaque_result](cases/opaque_result.lr) | inference_result | Dependent: an input of opaque type matches neither candidate, E43, although the bool result fits one: a result type does not choose. |
 | [unknown_result](cases/unknown_result.lr) | inference_result | A signature that differs only in effects is an effect error, although the comparison stopped before it solved the unknown result. |
 | [mismatched_result](cases/mismatched_result.lr) | inference_result | A result of another type stays a type error. |
+| [generic_value](cases/generic_value.lr) | inference_result | `let v := none` used at option u32 and option bool: full Lyren generalizes v, which this checker cannot, so the first use is unsupported `generic`, never a rejection at the first use's type. |
+| [typed_value](cases/typed_value.lr) | inference_result | With `: option u32` written, v holds no unknown and both uses copy it. |
+| [unused_generic](cases/unused_generic.lr) | inference_result | The same binding alone checks: only a use needs an instantiation. |
 | [most_candidates](cases/most_candidates.lr) | inference_head | A set holds 32 candidates, and the last one is selected. |
 | [many_candidates](cases/many_candidates.lr) | inference_head | A 33rd candidate ends the check with `limit candidates`. |
 | [full_application](cases/full_application.lr) | inference_partial | Dependent: with the second input supplied, `combine 1 true` selects the bool group. |
@@ -162,6 +165,9 @@ Each of these changes made the replay fail.
 - The checker before it read an integer scalar it lacks as a value: case
   wide_argument is rejected for `scope`, `verdict: differs from the
   status`.
+- The checker before it left a use of a generalizable binding
+  unsupported: case generic_value is rejected for `ownership`, `verdict:
+  differs from the status`.
 
 ## Run on Apple silicon
 
@@ -177,5 +183,5 @@ printf C | cat - image | ./checker
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite in 11 to 15 s
-of wall time, including eight compilations, 47 programs and two runs.
+of wall time, including eight compilations, 50 programs and two runs.
 Building the dependent checker's unit takes the largest share.
