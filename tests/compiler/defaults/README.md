@@ -8,8 +8,10 @@ parse filter, the checker's filter and the evaluator's filter. The last
 two load the parse filter's tree image instead of parsing. For every
 [scenario program](../../../lyren/.x/tests/defaults/) and every
 [adjacent program](cases/) it writes the image with request `I` and runs
-the checker on it with request `C`, then the evaluator on the image of
-each accepted scenario program with request `R`. A separate comparator,
+the checker on it with request `C`. For each accepted scenario program,
+the checker's request `E` then writes the resolutions of its `default`
+calls, and the evaluator runs the image with them with request `R`. A
+separate comparator,
 the parser with the shared row reading of [rows.lr](../guards/rows.lr)
 and [check.lr](check.lr), reads those verdicts and runs, the rows, the
 adjacent [cases.jsonl](cases.jsonl) and the programs. Its listing must
@@ -29,8 +31,9 @@ lists the verdict.
   not parse. The listing keeps the rule of each verdict and each run, so
   rows.txt pins them, and each rejected row has an accepted neighbor below
   that differs in one place.
-- An adjacent case names the rule of its rejection in `rule`. Adjacent
-  cases are only checked.
+- An adjacent case names the rule of its rejection in `rule` and the
+  missing feature of an unsupported program in `feature`. Adjacent cases
+  are only checked.
 - A row without a program is listed as pending, and a program without
   a row fails the replay.
 
@@ -49,6 +52,16 @@ lists the verdict.
 | [marked](cases/marked.lr) | literal | `u8 7` names its type and selects the u8 input. |
 | [body](cases/body.lr) | direct | A constructor body of 300 does not fit u8. |
 | [widen](cases/widen.lr) | scalar | The u8 that `u8 3` gives is not returned as a u32. |
+| [unimported](cases/unimported.lr) | generic | Without its import `default` is an unknown name. |
+| [no_entry](cases/no_entry.lr) | generic | A plain `new u8` has no unit entry, so no default. |
+| [no_zero](cases/no_zero.lr) | unknown | `u32` has no implicit zero. |
+| [optional](cases/optional.lr) | generic | `some (default ())` at `option retry_count` resolves after the call. |
+| [through_alias](cases/through_alias.lr) | generic | An alias leads `default ()` to the same unit entry. |
+| [argument](cases/argument.lr) | generic | `default 5` is rejected, since default takes unit. |
+| [generalized](cases/generalized.lr) | unknown | A function that leaves the target open needs generalization: unsupported. |
+| [logged_entry](cases/logged_entry.lr) | effects | A unit entry that logs needs its effect at the call: unsupported. |
+| [other_path](cases/other_path.lr) | generic | Only `env.std.default` can be imported: unsupported. |
+| [awaited](cases/awaited.lr) | generic | A value read with `.await` is checked, not imported: a top-level await is an effect. |
 
 ## Controls
 
@@ -63,16 +76,24 @@ Each of these changes made the comparison fail.
   complete`.
 - The evaluator from before constructor clauses: row direct reports
   `value other` and row scalar `unsupported 1@63`.
+- The checker from before the generic default: rows generic and unknown
+  are `unsupported expression` at the import, `verdict: differs from the
+  status`.
+- Row generic run without its resolutions stops at `unsupported 1@238`,
+  the name `default`: `run: did not complete`.
+- Expecting feature `import` for case generalized: `verdict: names
+  another rule`.
 
 ## Run on Apple silicon
 
 Build the units like any C0 unit after trimming them. Write each
 program's image with request `I` of the parse filter, run the checker's
 filter on it with request `C` and prefix each verdict with the program's
-id. For an accepted scenario program, run the evaluator's filter on the
-same image with request `R` and put its line after `accepted`. The
-comparator reads those lines, `defaults.jsonl`, `cases.jsonl` and the
-programs, in the order of `default_rows` and `default_cases` in
+id. For an accepted scenario program, write its resolutions with request
+`E` of the checker's filter, run the evaluator's filter on request `R`,
+the same image and the resolutions, and put its line after `accepted`.
+The comparator reads those lines, `defaults.jsonl`, `cases.jsonl` and
+the programs, in the order of `default_rows` and `default_cases` in
 replay.lr.
 
 ```text
@@ -90,5 +111,5 @@ cat lyren/syntax/{arena,lexer,expressions,groups,clauses}.lr \
 ```
 
 Trim each unit with `bind_input.lr`, compile it with C0, lower it and
-link it. On darwin-01 the trimmed filter takes 63,375 bytes, the parse
-filter 39,669, the evaluator 42,333 and the comparator 49,633.
+link it. On darwin-01 the trimmed filter takes 69,024 bytes, the parse
+filter 39,871, the evaluator 45,384 and the comparator 50,404.
