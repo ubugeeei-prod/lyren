@@ -160,15 +160,17 @@ let adjacent_line :=
   )
 
 // Print each row's id with checked, pending or the observation that
-// differs from its expect, which traps. Each program defines probe.
+// differs from its expect, which traps. Each program defines probe, which
+// also receives the bytes after the rows.
 let replay_rows :=
-  | (rows : bytes, i : u32, checked : u32) : u32 -> match i < (size rows) with
+  | (rows : bytes, i : u32, checked : u32, extra : bytes) : u32 ->
+    match i < (size rows) with
     | false -> checked
     | true  -> (
       let stop := line_end (rows, i);
       let id := string_field (rows, i, stop, "\"id\":\"");
       let wanted := string_field (rows, i, stop, "\"expect\":\"");
-      let seen := probe id;
+      let seen := probe (id, extra);
       let _ := print (id, 0);
       let counted := match true with
         | _ when (size seen) == 0         -> (
@@ -184,9 +186,10 @@ let replay_rows :=
           let _ := print (seen, 0);
           write 256
         );
-      replay_rows (rows, stop + 1, checked + counted)
+      replay_rows (rows, stop + 1, checked + counted, extra)
     )
 
+// Read stdin into the buffer. More than it holds traps.
 let input_bytes :=
   | (buffer : bytes, n : u32) : u32 -> (
     let x := read 0;
@@ -198,14 +201,28 @@ let input_bytes :=
       )
   )
 
+// The first NUL byte, or the end. Rows are text, so the first NUL ends
+// them.
+let rows_end :=
+  | (input : bytes, k : u32) : u32 -> match true with
+    | _ when k == (size input)     -> k
+    | _ when (get (input, k)) == 0 -> k
+    | _                            -> rows_end (input, k + 1)
+
 // Replay the rows on stdin, then the program's adjacent lines, then the
-// count of checked rows.
+// count of checked rows. A NUL byte after the rows starts extra bytes, an
+// object for instance, which the probes receive.
 let replay_listing :=
   | (_ : u32) : u32 -> (
-    let buffer := alloc 16384;
+    let buffer := alloc 65536;
     let n := input_bytes (buffer, 0);
-    let checked := replay_rows (copy_out (buffer, 0, n), 0, 0);
-    let _ := adjacent_rows (0, 0);
+    let input := copy_out (buffer, 0, n);
+    let stop := rows_end (input, 0);
+    let extra := match stop == n with
+      | true  -> alloc 0
+      | false -> copy_out (input, stop + 1, n);
+    let checked := replay_rows (copy_out (input, 0, stop), 0, 0, extra);
+    let _ := adjacent_rows (0, 0, extra);
     let _ := print ("checked ", 0);
     let _ := print (decimal checked, 0);
     write 10

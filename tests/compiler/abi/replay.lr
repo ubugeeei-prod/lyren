@@ -1,8 +1,9 @@
-// Suite 44 compiles two probe programs of the C profile modules from this
+// Suite 44 compiles three probe programs of the C profile modules from this
 // checkout and replays lyren/.x/tests/abi.jsonl through each: records and
-// calls, then spans and status results. Each listing of checked and
-// pending rows and adjacent observations must match its file. Two units
-// keep each below C0's source limit.
+// calls, spans and status results, then objects offered to a binding,
+// which also reads the checked-in seed ELF after the rows. Each listing of
+// checked and pending rows and adjacent observations must match its file.
+// Separate units keep each below C0's source limit.
 let abi_part :=
   | (fd : u32, buffer : bytes, path : bytes) : u32 -> (
     let _ := source_part (fd, buffer, path);
@@ -42,10 +43,37 @@ let span_probes :=
     compile (dir, unit, "abi-spans")
   )
 
+let object_probes :=
+  | (dir : bytes) : bytes -> (
+    let unit := append_bytes (dir, "abi-objects.lr");
+    let buffer := alloc 65536;
+    let fd := unit_file unit;
+    let _ := abi_part (fd, buffer, "lyren/compiler/backends/native/abi.lr");
+    let _ := abi_part (fd, buffer, "lyren/compiler/backends/native/abi_objects.lr");
+    let _ := abi_part (fd, buffer, "tests/compiler/abi/words.lr");
+    let _ := abi_part (fd, buffer, "tests/compiler/abi/objects.lr");
+    let _ := checked (host_close fd, unit);
+    compile (dir, unit, "abi-objects")
+  )
+
+// The rows, a NUL byte, then the seed ELF built for x86_64-linux-none.
+let object_input :=
+  | (dir : bytes) : bytes -> (
+    let input := append_bytes (dir, "abi-objects.in");
+    let buffer := alloc 65536;
+    let fd := unit_file input;
+    let _ := source_part (fd, buffer, "lyren/.x/tests/abi.jsonl");
+    let _ := write_part (fd, "\x00", 0, 1);
+    let _ := source_part (fd, buffer, "lyren/bootstrap/b0/mlir/linux0.static");
+    let _ := checked (host_close fd, input);
+    input
+  )
+
 let listing :=
-  | (dir : bytes, program : bytes, output : bytes, expected : bytes) : u32 -> (
+  | (dir : bytes, program : bytes, input : bytes, output : bytes, expected : bytes)
+    : u32 -> (
     let rows := append_bytes (dir, output);
-    let _ := run (dir, program, "lyren/.x/tests/abi.jsonl", rows, false, 0);
+    let _ := run (dir, program, input, rows, false, 0);
     identical (expected, rows)
   )
 
@@ -54,9 +82,17 @@ let main :=
     let _ := select_output 2;
     let _ := require ((argc 0) == 3, "usage: abi LOWER0 DIR");
     let dir := append_bytes (path_arg 2, "/");
+    let rows := "lyren/.x/tests/abi.jsonl";
+    let expected := "tests/compiler/abi/";
     let records := record_probes dir;
     let spans := span_probes dir;
-    let _ := listing (dir, records, "abi-rows.out", "tests/compiler/abi/rows.txt");
-    let _ := listing (dir, spans, "abi-spans.out", "tests/compiler/abi/spans.txt");
+    let objects := object_probes dir;
+    let objects_in := object_input dir;
+    let records_txt := append_bytes (expected, "rows.txt");
+    let spans_txt := append_bytes (expected, "spans.txt");
+    let objects_txt := append_bytes (expected, "objects.txt");
+    let _ := listing (dir, records, rows, "abi-rows.out", records_txt);
+    let _ := listing (dir, spans, rows, "abi-spans.out", spans_txt);
+    let _ := listing (dir, objects, objects_in, "abi-objects.out", objects_txt);
     show "abi rows passed\n"
   )

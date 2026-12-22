@@ -1,19 +1,22 @@
 # C boundary probes
 
 Suite 44 of the [native replay](../native/) runs [replay.lr](replay.lr).
-It builds two programs from the [C profile modules](../../../lyren/compiler/backends/native/abi.md),
+It builds three programs from the [C profile modules](../../../lyren/compiler/backends/native/abi.md),
 each compiled by the suite's C0 and run once with
-[abi.jsonl](../../../lyren/.x/tests/abi.jsonl) on stdin. Each run must exit
-0 with empty stderr and its listing must match its file. Two units keep
-each below C0's source limit.
+[abi.jsonl](../../../lyren/.x/tests/abi.jsonl) on stdin. The object
+program's stdin continues with one NUL byte and the checked-in seed
+[linux0.static](../../../lyren/bootstrap/b0/mlir/), an ELF64 x86-64
+executable. Each run must exit 0 with empty stderr and its listing must
+match its file. Separate units keep each below C0's source limit.
 
 | Program | Sources after [words.lr](words.lr) | Listing |
 | --- | --- | --- |
 | Records and calls | abi.lr, abi_calls.lr, [calls.lr](calls.lr), [probes.lr](probes.lr) | [rows.txt](rows.txt) |
 | Spans and status results | abi.lr, abi_spans.lr, abi_status.lr, [status.lr](status.lr), [spans.lr](spans.lr) | [spans.txt](spans.txt) |
+| Objects | abi.lr, abi_objects.lr, [objects.lr](objects.lr) | [objects.txt](objects.txt) |
 
 Each program prints every row's id followed by checked or pending. A row
-checked by one program is pending in the other. A checked row spells
+checked by one program is pending in the others. A checked row spells
 what the modules observe in the words of its row and must equal the
 row's expect exactly. Otherwise the probes print the observation and
 trap. A probe runs on both named native targets and prints one
@@ -33,6 +36,7 @@ each program prints its adjacent cases and the number of rows it checked.
 | `abi_empty` | Spans | A null span of no u8 |
 | `abi_overflow` | Spans | 1073741824 u32 at the board's SRAM 0x20000000 |
 | `abi_status` | Spans | Status -1 taken from a callee of the header with every slot byte 0xa5: whether the slot keeps the sentinel and whether a value comes out |
+| `abi_target` | Objects | linux0.static, which must serve x86_64-linux-none, offered to a thumbv7m-none-eabi binding |
 
 `change` is the provider of the [peer fixtures](../../../lyren/.x/tests/interop/README.md)
 written in S0. It flips the low bit of the tag and adds 2 to the count,
@@ -43,6 +47,8 @@ reason: a null address with elements, a byte length beyond 32 bits or a
 device region. A refusal for any other reason keeps its words and traps.
 On the board a null u8 span lies in read-only flash, so a lifting without
 the null rule would still reject it, as RAM of the wrong permission.
+Likewise `abi_target` passes only when the class or the machine refuses
+the object, never its flags.
 
 The adjacent records show tail padding, flat placement of (u8,u8,u32)
 where nested pairs would take 12 bytes, the address width and members
@@ -86,6 +92,12 @@ signatures: the output pointer after one u32, none without a payload,
 the pointer on the stack after six u32 on x86-64, and 127 parameters
 plus the pointer refused.
 
+The adjacent objects offer the seed to both targets, its header patched
+into a shared object and cut to 63 bytes, then ELF32 headers built byte
+by byte from the Arm ELF fields: relocatable and executable EABI5, the
+soft-float and hard-float flags, EABI4, big endian, i386, a shared
+object, header version 0 and a Mach-O magic.
+
 Expected values come from the row's expect and, for adjacent cases, from
 the rules in [35-abi.md](../../../lyren/.x/spec/35-abi.md#native), the
 [board contract](../../../lyren/.x/spec/36-freestanding.md#board-contract),
@@ -106,6 +118,6 @@ returned.
 
 - Ownership, callbacks and failure: `abi_owner`, `abi_release`,
   `abi_callback`, `abi_throw`, `abi_panic` and `abi_quiesce`
-- Foreign peers and bindings: `abi_target`, `abi_zig`, `abi_cpp`,
-  `abi_mismatch`, `abi_archive`, `abi_lto` and `abi_excluded`
+- Foreign peers and bindings: `abi_zig`, `abi_cpp`, `abi_mismatch`,
+  `abi_archive`, `abi_lto` and `abi_excluded`
 - WebAssembly: `abi_wasm`, `abi_grow`, `abi_wit` and `abi_version`
