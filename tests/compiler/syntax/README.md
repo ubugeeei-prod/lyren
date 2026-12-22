@@ -157,7 +157,7 @@ line, `sources: 29 cases, 9 layouts, 11 files at a fixed point`.
 ## Tokens
 
 [tokens.lr](tokens.lr) lists the token table, each kind with its byte
-span, for 57 sources written from the
+span, for 61 sources written from the
 [source profile](../../../lyren/.x/spec/03-syntax.md). Malformed UTF-8
 gives one error token per byte: a lone `ff` between two names, as in
 `syntax_invalid` of [syntax.jsonl](../../../lyren/.x/tests/syntax.jsonl),
@@ -209,6 +209,9 @@ it is one error token, and its first two bytes alone are two. The last
 four read Japanese names: `ユーザー` with its prolonged sound mark, `人々`
 with its iteration mark and か followed by the combining U+3099 are one
 name each, while U+30A0 after ア is punctuation and one error token.
+Four more read `Ґа` from the Cyrillic supplement, `ết` from Latin
+Extended Additional and `Άλ` with an accented Greek capital as one name
+each, while the Greek tonos U+0384, a symbol, is an error token.
 
 One literal with 8,000 holes in a row stays one token, so the lexer
 leaves each hole before the next, and so does one multiline string of
@@ -242,7 +245,7 @@ observation and [checks.lr](checks.lr) alone. The runner checks its
 summary line:
 
 ```text
-tokens: 57 cases, 8000 holes and 15000 lines in one literal, 10000 unclosed, 1 edit, 2000 random
+tokens: 61 cases, 8000 holes and 15000 lines in one literal, 10000 unclosed, 1 edit, 2000 random
 ```
 
 [contents.lr](contents.lr) reads the contents of 20 literals and 5 byte

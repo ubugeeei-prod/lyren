@@ -83,10 +83,11 @@ Tokenize `||` and `|>` before a bare bar. Keywords are `let`, `match`,
 continues with letters, digits, underscores and combining marks from
 U+0300 to U+036F, except the default ignorable U+034F, and the combining
 kana voicing marks U+3099 and U+309A. Besides ASCII, letters are the
-Latin-1 and Latin Extended, Greek, Cyrillic, kana, Han, Hangul and Deseret
-ranges with the kana and Han marks that XID_Start admits, so `α`, `naïve`,
-`ユーザー` and `人々` are names. A string
-ends at the next unescaped quote on its line outside its holes.
+Latin-1, Latin Extended and Latin Extended Additional, Greek with its
+accented capitals, Cyrillic with its supplement, kana, Han, Hangul and
+Deseret ranges with the kana and Han marks that XID_Start admits, so `α`,
+`naïve`, `Ґа`, `ết`, `Άλ`, `ユーザー` and `人々` are names. A string ends
+at the next unescaped quote on its line outside its holes.
 Whitespace and `//` line comments separate tokens. A byte order mark
 that starts the source is trivia too. Anywhere else U+FEFF is one error
 token.
