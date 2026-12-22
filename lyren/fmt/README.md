@@ -83,10 +83,16 @@ break. It counts graphemes, as arrow alignment does. A trailing comment
 does not count, as in the [width rule](../../.x/lint/code_width.lr).
 
 - A clause list whose lines do not all fit gives up its arrow alignment.
-- A clause whose line still passes the limit moves its body to the next
-  line, one level past the bar, and the lines inside the body move one
-  level in with it. A body that is a group stays on the bar's line and
-  breaks like any other group.
+- A clause header that passes the limit fills its line pattern by
+  pattern, then with the result type and the guard. The item that would
+  end past the limit starts a continuation line one level past the bar,
+  unless it is the first after the bar. The last line keeps the arrow,
+  and the opening delimiter of a body that is a group. The lines inside
+  the body move one level in, below the line that now introduces them.
+- A clause whose arrow's line still passes the limit moves its body to
+  the next line, one level past that line, and the lines inside the body
+  move one level in with it. A body that is a group stays on the arrow's
+  line and breaks like any other group.
 - A group that stays on its line breaks once that line passes the limit.
   Its content, or each component of a product, starts a line one level
   past the line that opened it, and the closing delimiter starts a line
@@ -98,6 +104,7 @@ For example, [wide.lr](../../tests/compiler/fmt/wide.lr) holds
 ```text
 let hangs := | (value : u32) -> combine value (value + 1) (value + 2) (value + 3) (value + 4) value1
 let record := | () -> (port := 8080, retries := default_retry_count, timeout := default_timeout_in_milliseconds,)
+let boundary := | (count : u32) (format : integer) (x y : u32) (expected : (u32, u32, u32, u32)) : u32 -> match check_divisor y with | zero_divisor -> mismatch format x y | nonzero evidence -> count + 1
 ```
 
 among other declarations, and `lr fmt --next` prints them as
@@ -113,21 +120,26 @@ let record :=
     retries := default_retry_count,
     timeout := default_timeout_in_milliseconds,
   )
+
+let boundary :=
+  | (count : u32) (format : integer) (x y : u32) (expected : (u32, u32, u32, u32))
+    : u32 -> match check_divisor y with
+      | zero_divisor     -> mismatch format x y
+      | nonzero evidence -> count + 1
 ```
 
-A clause header, a guard and an expression without a group keep their
-line however long it is. The decisions read only the tree, the tokens
-and the comments, never the whitespace of the source, so the result is
-still a fixed point and a line break between two tokens still never
-changes it.
+A single pattern, result type or guard longer than the limit and an
+expression without a group keep their line. The decisions read only the
+tree, the tokens and the comments, never the whitespace of the source,
+so the result is still a fixed point and a line break between two
+tokens still never changes it.
 
 On Apple silicon the packaged filter took 0.095 s for
 [lexer.lr](../syntax/lexer.lr), 22,657 bytes, and 0.23 s for it joined
-with expressions.lr and numerals.lr into 58,533 bytes, whose 59,636-byte
+with expressions.lr and numerals.lr into 58,533 bytes, whose 59,726-byte
 layout formats to itself. Without the width pass these took 0.081 s and
-0.20 s, and the layout kept 9 lines over 88 columns instead of 2, both
-clause headers. Its trimmed unit is 76,992 bytes of C0's 81,919, of
-which the width pass takes 5,179. The tree printer
-[observe.lr](../syntax/observe.lr), 7,142 trimmed bytes that the filter
-never calls, is the first room to reclaim. The filter stays out of the
-tool archive.
+0.20 s, and the layout kept 9 lines over 88 columns instead of none.
+Its trimmed unit is 79,004 bytes of C0's 81,919, of which the width
+pass takes 7,204. The tree printer [observe.lr](../syntax/observe.lr),
+7,142 trimmed bytes that the filter never calls, is the first room to
+reclaim. The filter stays out of the tool archive.

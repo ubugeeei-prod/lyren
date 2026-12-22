@@ -31,10 +31,15 @@ exactly 88 columns stays, and one of 89 moves its body. A body that is
 a match takes its arms one level in with it. A list whose first arm
 would pass 88 columns aligned gives up the alignment, which suffices.
 A group body breaks one component per line, nested groups break in
-turn, and a callback argument moves with its body. A string of 76
-two-byte graphemes and a code line that only a trailing comment pushes
-past 88 stay, and so does a chain of additions with no group to break. On main
-before the width pass, six of these lines took 89 to 121 columns.
+turn, and a callback argument moves with its body. Long headers
+continue before a pattern, with a group body one level further in,
+and before the result type, with the arms of a match. A header that
+continues and still leaves no room moves its body below it, while one
+pattern longer than the limit keeps its line. A string of 76 two-byte
+graphemes and a code line that only a trailing comment pushes past 88
+stay, and so does a chain of additions with no group to break. On main
+before the width pass, six of these lines took 89 to 121 columns, and
+before header continuation three headers took 91 to 107.
 
 ## Representative sources
 
