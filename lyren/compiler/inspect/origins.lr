@@ -181,34 +181,72 @@ let origin_words :=
   | (_ : u32) : (bytes, bytes, bytes) -> ("subject ", "body ", "removed\n")
 
 let origin_subject :=
-  | (table names subject : bytes) (k : u32) : u32 ->
-    match origin_sibling table k (origin_field table k 0) with
-      | true  -> 0
-      | false -> (
-        let at := origin_field table k 4;
-        let _ := origin_say subject;
-        let _ := print_num (origin_field table k 0);
-        let _ := write 32;
-        let _ := flush (names, at, at + (origin_field table k 3));
-        write 10
-      )
+  | (table names subject : bytes) (k : u32) : u32 -> (
+    let at := origin_field table k 4;
+    let _ := origin_say subject;
+    let _ := print_num (origin_field table k 0);
+    let _ := write 32;
+    let _ := flush (names, at, at + (origin_field table k 3));
+    write 10
+  )
 
+// Whether function k + 1 comes from the same declaration as function k.
+let origin_next_sibling :=
+  | (table : bytes) (k : u32) : bool ->
+    (origin_field table k 0) == (origin_field table (k + 1) 0)
+
+// The functions of the subject whose first function is k, up to the next
+// subject.
+let origin_group_end :=
+  | (table : bytes) (n k : u32) : u32 -> match (k + 1) == n with
+    | true  -> n
+    | false -> match origin_next_sibling table k with
+      | true  -> origin_group_end table n (k + 1)
+      | false -> k + 1
+
+let origin_live :=
+  | (b : bytes) (start : u32) : bool -> (get (b, 262144 + start)) == 1
+
+// The surviving functions of a subject, in record order.
+let origin_bodies :=
+  | (b table body : bytes) (k stop : u32) : u32 -> match k == stop with
+    | true  -> 0
+    | false -> (
+      let start := origin_field table k 1;
+      let _ := match origin_live b start with
+        | true  -> (
+          let moved := word (b, start * 4);
+          let _ := origin_say body;
+          origin_pair moved (moved + (origin_field table k 2))
+        )
+        | false -> 0;
+      origin_bodies b table body (k + 1) stop
+    )
+
+// Then one removed row for each function the reachability pass dropped.
+let origin_removed :=
+  | (b table removed : bytes) (k stop : u32) : u32 -> match k == stop with
+    | true  -> 0
+    | false -> (
+      let _ := match origin_live b (origin_field table k 1) with
+        | true  -> 0
+        | false -> origin_say removed;
+      origin_removed b table removed (k + 1) stop
+    )
+
+// A subject's ranges precede its removed rows, even when C0 dropped an
+// earlier clause group and kept a later one.
 let origin_rows :=
   | (b table names : bytes) (words : (bytes, bytes, bytes)) (n k : u32) : u32 ->
     match k == n with
       | true  -> 0
       | false -> (
         let (subject, body, removed) := words;
-        let start := origin_field table k 1;
+        let stop := origin_group_end table n k;
         let _ := origin_subject table names subject k;
-        let _ := match (get (b, 262144 + start)) == 1 with
-          | false -> origin_say removed
-          | true  -> (
-            let moved := word (b, start * 4);
-            let _ := origin_say body;
-            origin_pair moved (moved + (origin_field table k 2))
-          );
-        origin_rows b table names words n (k + 1)
+        let _ := origin_bodies b table body k stop;
+        let _ := origin_removed b table removed k stop;
+        origin_rows b table names words n stop
       )
 
 // Rows follow declaration order, which is also the order of name offsets.

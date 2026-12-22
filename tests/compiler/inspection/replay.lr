@@ -232,6 +232,19 @@ let kept_case :=
     require (has_range answer, "inspection: a called function was removed")
   )
 
+// C0 drops the first clause group of width and keeps the second. The kept
+// range still comes first, then the dropped group as removed.
+let overload_case :=
+  | (place : bench) (source image sidecar : bytes) : u32 -> (
+    let width_at := declared_at source "width";
+    let answer := lookup_case place "overload" sidecar image width_at 0;
+    let removed_at := find_text answer "\nremoved\n" 0;
+    let ordered := match removed_at < (size answer) with
+      | true  -> (find_text answer "\nbody " 0) < removed_at
+      | false -> false;
+    require (ordered, "inspection: a clause group lost its row")
+  )
+
 // Another build's image: the same length with other bytes, then another
 // length. Neither may be symbolized with the scale sidecar.
 let mismatch_cases :=
@@ -403,6 +416,29 @@ let row_status :=
       row_status rows cases fd (stop + 1)
     )
 
+// The scale build with its edited and kept neighbours, then the overload.
+let build_cases :=
+  | (place : bench) (origins : bytes) : u32 -> (
+    let bench (dir, _, fd) := place;
+    let source := load (fixture "scale.lr") 8192;
+    let (image, sidecar) := compiled dir origins "scale.lr";
+    let (edited, _) := compiled dir origins "scale_edit.lr";
+    let (longer, kept_sidecar) := compiled dir origins "kept.lr";
+    let _ := stripped_run dir "scale.lr" "@\n" fd;
+    let _ := stripped_run dir "kept.lr" "0\n" fd;
+    let _ := subject_cases place source image sidecar;
+    let _ := kept_case place (load (fixture "kept.lr") 8192) longer kept_sidecar;
+    let overload := load (fixture "overload.lr") 8192;
+    let (overload_image, overload_sidecar) := compiled dir origins "overload.lr";
+    let _ := overload_case place overload overload_image overload_sidecar;
+    let _ := mismatch_cases place source sidecar image edited longer;
+    let _ := unresolved_cases place source sidecar image;
+    let request := probe (sidecar, image, declared_at source "double");
+    let _ := query_cases place request;
+    let _ := sidecar_cases place request;
+    image_cases place request
+  )
+
 // Run every case into one file, then list the rows in front of it.
 let main :=
   | (_ : u32) -> (
@@ -414,20 +450,7 @@ let main :=
     let fd := checked (open_file (cases_path, 577, 384), cases_path);
     let place := bench (dir, lookup, fd);
     let _ := adler_cases dir adler fd;
-    let source := load (fixture "scale.lr") 8192;
-    let (image, sidecar) := compiled dir origins "scale.lr";
-    let (edited, _) := compiled dir origins "scale_edit.lr";
-    let (longer, kept_sidecar) := compiled dir origins "kept.lr";
-    let _ := stripped_run dir "scale.lr" "@\n" fd;
-    let _ := stripped_run dir "kept.lr" "0\n" fd;
-    let _ := subject_cases place source image sidecar;
-    let _ := kept_case place (load (fixture "kept.lr") 8192) longer kept_sidecar;
-    let _ := mismatch_cases place source sidecar image edited longer;
-    let _ := unresolved_cases place source sidecar image;
-    let request := probe (sidecar, image, declared_at source "double");
-    let _ := query_cases place request;
-    let _ := sidecar_cases place request;
-    let _ := image_cases place request;
+    let _ := build_cases place origins;
     let _ := name_bounds place origins;
     let _ := checked (host_close fd, cases_path);
     let cases := load cases_path 65536;

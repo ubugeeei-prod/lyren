@@ -13,6 +13,7 @@ and status to a listing.
 | [scale.lr](scale.lr) | `double` called twice, `unused` never; prints `@` |
 | [scale_edit.lr](scale_edit.lr) | One constant changed: the same image length, other bytes |
 | [kept.lr](kept.lr) | `main` calls `unused`, which therefore stays |
+| [overload.lr](overload.lr) | Two clause groups of `width`; C0 drops the first |
 
 The cases cover these observations.
 
@@ -25,6 +26,8 @@ The cases cover these observations.
 - **Ranges.** `double` and `main` keep their records. `unused` answers
   `removed` and no range, although C0's relocation entry for it points at
   the first record of `main`. In the kept build `unused` has a range.
+  When C0 drops the first clause group of `width` and keeps the second,
+  the kept range still precedes the removed row, as the format requires.
 - **Identity.** The scale sidecar with the edited image and with the kept
   image, which is longer, is refused with `rejected identity`.
 - **Refusals.** A name that is not declared, a malformed query, six
