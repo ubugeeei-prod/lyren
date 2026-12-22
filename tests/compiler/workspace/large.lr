@@ -81,9 +81,9 @@ let workspace_archive :=
   )
 
 let large_workspace :=
-  | (driver : u32, work : u32) -> (
+  | (driver : u32, work : u32, name : bytes) -> (
     let archive := workspace_archive driver work "1000\n";
-    let dir := under (work, "large workspace");
+    let dir := under (work, name);
     let _ := system_call ("/bin/mkdir\t", dir);
     let _ := directories dir 0 (literal "/bin/mkdir");
     let b := buffer archive;
@@ -183,6 +183,32 @@ let oversized_root :=
     ensure ((optional stamp) == 0, "Failed lint published keys.\n")
   )
 
+let extra_libraries :=
+  | (_ : u32) -> (
+    let first := "\nlet x1 : library = (\n  source = \"lib.lr\",\n)\n";
+    let second := "\nlet x2 : library = (\n  source = \"lib.lr\",\n)\n";
+    append (literal first, literal second)
+  )
+
+// Two more libraries in each of 600 unrelated manifests exceed what one
+// batch reader's arena holds. Listing tasks reads every member manifest
+// without the planner's size limit, so the walk must resume in a new
+// reader. More rewrites would exhaust this program's own arena.
+let heavy_members :=
+  | (dir driver more i : u32) : u32 -> match i with
+    | 604 -> run_case dir (append (driver, literal "\ttasks")) 0 "" ""
+    | _ -> (
+      let path := join (dir, under (member_name i, ".config.lr"));
+      let _ := save (path, append (file path, more));
+      heavy_members dir driver more (i + 1)
+    )
+
+let heavy_graph :=
+  | (driver work : u32) -> (
+    let dir := large_workspace (driver, work, "heavy workspace");
+    heavy_members dir driver (extra_libraries 0) 4
+  )
+
 // Keep all 2,001 inputs for successful cold and warm lint. The first 250
 // members each get six more targets beside their original one.
 let extra_targets :=
@@ -227,7 +253,7 @@ let cached_style :=
 // Keep the archive and the generated targets in separate invocation arenas.
 let full_graph :=
   | (driver work : u32) -> (
-    let dir := large_workspace (driver, work);
+    let dir := large_workspace (driver, work, "large workspace");
     let build := append (driver, literal "\tbuild\t//app:main");
     let test := append (driver, literal "\ttest\t//app:main");
     let artifact := under (dir, ".work/dev/app/main.b0");
@@ -236,22 +262,28 @@ let full_graph :=
     oversized_root dir (style_task dir driver)
   )
 
+// Run each graph in a forked child, so each tree has its own arena.
+let isolated :=
+  | (driver work : u32) (heavy : bool) -> (
+    let pid := io_result (host_fork 0);
+    match pid with
+      | 0 -> (
+        let _ := match heavy with
+          | true  -> heavy_graph driver work
+          | false -> full_graph driver work;
+        process_exit 0
+      )
+      | _ -> ensure ((io_result (host_wait pid)) == 0, "Workspace check failed.\n")
+  )
+
 let main :=
   | (_ : u32) -> (
     let _ := initialize_driver 0;
     let driver := under (arg 1, "lr");
     let work := arg 2;
-    let pid := io_result (host_fork 0);
-    match pid with
-      | 0 -> (
-        let _ := full_graph driver work;
-        process_exit 0
-      )
-      | _ -> (
-        let status := io_result (host_wait pid);
-        let _ := ensure (status == 0, "Full workspace check failed.\n");
-        let dir := under (work, "large workspace");
-        let _ := cached_style dir driver work;
-        out (literal "1000-member workspace passed.\n")
-      )
+    let _ := isolated driver work false;
+    let _ := isolated driver work true;
+    let dir := under (work, "large workspace");
+    let _ := cached_style dir driver work;
+    out (literal "1000-member workspace passed.\n")
   )

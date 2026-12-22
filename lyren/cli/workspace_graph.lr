@@ -217,21 +217,27 @@ let package_row :=
   )
 
 // Consecutive misses share one reader process. The queue holds their
-// count and frame stream, then three words per miss: the binding offset
-// in the root rows, the manifest path and its source.
+// count, then three words per miss: the binding offset in the root rows,
+// the manifest path and its source.
 let queue_miss :=
   | (queue : bytes) (first input data : u32) : u32 -> (
     let i := load_word (queue, 0);
-    let at := 8 + (i * 12);
-    let _ := match i with
-      | 0 -> store_word (queue, 4, io_result (host_memfd "manifests\x00"))
-      | _ -> 0;
+    let at := 4 + (i * 12);
     let _ := store_word (queue, at, first);
     let _ := store_word (queue, at + 4, input);
     let _ := store_word (queue, at + 8, data);
-    let _ := emit_data (load_word (queue, 4), cat (digits (length data), lf 0, data));
     store_word (queue, 0, i + 1)
   )
+
+// Frame each queued source from i on.
+let queue_frames :=
+  | (queue : bytes) (fd i : u32) : u32 -> match i == (load_word (queue, 0)) with
+    | true  -> 0
+    | false -> (
+      let data := load_word (queue, 12 + (i * 12));
+      let _ := emit_data (fd, cat (digits (length data), lf 0, data));
+      queue_frames queue fd (i + 1)
+    )
 
 // Every row is a nonempty line, so a reply ends at its first empty line.
 // The buffer ends with NUL, which no reply contains.
@@ -246,25 +252,23 @@ let reply_end :=
         | _ -> reply_end (text, end + 1)
     )
 
-// Check, stage and append reply i, then the rest in queue order. A
-// rejection stops the reader, so the first incomplete reply belongs to
-// the rejected manifest. Report it exactly as a single read would.
+// Check, stage and append reply i, then the rest in queue order. Return
+// the index of the first incomplete reply, or the queue count.
 let take_reply :=
   | (prefix : (u32, u32)) (queue b text : bytes)
     (folder output start i graph : u32) (pending : bytes) : u32 ->
     match i == (load_word (queue, 0)) with
-      | true  -> 0
+      | true  -> i
       | false -> (
-        let at := 8 + (i * 12);
+        let at := 4 + (i * 12);
         let first := load_word (queue, at);
-        let input := load_word (queue, at + 4);
-        let data := load_word (queue, at + 8);
         let end := reply_end (text, start);
-        let rows := slice (output, start, end);
         match get (text, end) with
-          | 0 -> fatal (input, data, rows)
+          | 0 -> i
           | _ -> (
-            let staged := stamped prefix input data rows;
+            let rows := slice (output, start, end);
+            let data := load_word (queue, at + 8);
+            let staged := stamped prefix (load_word (queue, at + 4)) data rows;
             let _ := package_row text start b first;
             let _ := stage (pending, append (folder, column (b, first)), staged);
             let _ := emit_data (graph, rows);
@@ -272,24 +276,39 @@ let take_reply :=
           )
       )
 
-// Read every queued manifest in one process. The high bit of the result
-// marks a failed run. Publication resolves each staged slot again.
+// Read the queued manifests from s on in one process. The high bit of the
+// result marks a failed run. C0 never frees its arena, so a long batch can
+// stop at a manifest that reads fine alone. Start a new reader there. A
+// manifest that fails as the first frame is rejected with exactly what a
+// single read prints. Publication resolves each staged slot again.
 let flush_misses :=
-  | (inputs : member_inputs) (queue : bytes) (b : bytes) (graph : u32)
-    (pending : bytes) : u32 -> match load_word (queue, 0) with
-    | 0 -> 0
-    | _ -> (
-      let member_inputs (reader, dir, folder, cached) := inputs;
-      let manifest_reader (image, prefix) := reader;
-      let frames := load_word (queue, 4);
-      let _ := position_fd (frames, 0);
-      let result := filter_fd (buffer (image_path (image, image_table)), frames);
-      let output := result % 2147483648;
-      let text := buffer output;
-      let _ := take_reply prefix queue b text folder output 0 0 graph pending;
-      let _ := store_word (queue, 0, 0);
-      filter_output result
-    )
+  | (inputs : member_inputs) (queue : bytes) (b : bytes) (graph s : u32)
+    (pending : bytes) : u32 -> (
+    let count := load_word (queue, 0);
+    match s == count with
+      | true  -> store_word (queue, 0, 0)
+      | false -> (
+        let member_inputs (reader, dir, folder, cached) := inputs;
+        let manifest_reader (image, prefix) := reader;
+        let fd := io_result (host_memfd "manifests\x00");
+        let _ := queue_frames queue fd s;
+        let _ := position_fd (fd, 0);
+        let result := filter_fd (buffer (image_path (image, image_table)), fd);
+        let output := result % 2147483648;
+        let text := buffer output;
+        let next := take_reply prefix queue b text folder output 0 s graph pending;
+        match true with
+          | _ when next == s -> (
+            let at := 4 + (s * 12);
+            fatal (load_word (queue, at + 4), load_word (queue, at + 8), output)
+          )
+          | _ when next < count -> flush_misses inputs queue b graph next pending
+          | _ -> (
+            let _ := store_word (queue, 0, 0);
+            filter_output result
+          )
+      )
+  )
 
 // Report a member path the walk could not open. ENOENT names the
 // manifest. Any other failure, including an unusable or overlong path,
@@ -327,7 +346,7 @@ let package :=
       | _ -> 4294967295;
     match fd < 2147483648 with
       | false -> (
-        let _ := flush_misses inputs queue b graph pending;
+        let _ := flush_misses inputs queue b graph 0 pending;
         rejected_member (member, fd, leaf)
       )
       | true  -> (
@@ -337,7 +356,7 @@ let package :=
         // for its buffer, so the reader and its diagnostics see the whole file.
         match entry_matches buffers prefix n sn en with
           | true  -> (
-            let _ := flush_misses inputs queue b graph pending;
+            let _ := flush_misses inputs queue b graph 0 pending;
             let _ := put (entry, en, 0);
             let _ := package_row entry 16 b first;
             write_all (graph, entry, 16, en - 16)
@@ -383,7 +402,7 @@ let workspace_graph :=
     let leaf := "/.config.lr";
     let buffers := member_buffers (leaf, file_name, source, slot, entry, key, queue);
     let _ := members inputs buffers rows 0 graph pending;
-    let _ := flush_misses inputs queue rows graph pending;
+    let _ := flush_misses inputs queue rows graph 0 pending;
     read_fd graph
   )
 
