@@ -82,11 +82,19 @@ Each case changes one thing next to a row or another case.
 | [record_failure](cases/record_failure.lr) | argument_failure | A failing initializer leaves the record unmade, and its frame drops the earlier field. |
 | [log_argument](cases/log_argument.lr) | sequence_stop | An operation whose argument fails never happens. |
 | [cell_write](cases/cell_write.lr) | argument_failure | A cell made for a write whose contents fail is dropped by its maker. |
-| [capture](cases/capture.lr) | execution_ffi | A clause value that uses an input of its surroundings stays unsupported, apart from any failure. |
+| [capture](cases/capture.lr) | argument_order | A clause value uses an input of its surroundings, captured where it is made. |
+| [capture_binder](cases/capture_binder.lr) | capture | An arm's binder is a place it can capture too. |
+| [capture_escape](cases/capture_escape.lr) | capture | A returned clause value keeps its capture after its maker's frame is gone. |
+| [capture_caller](cases/capture_caller.lr) | capture_escape | The caller's local of the same name only becomes the argument. |
+| [capture_shadow](cases/capture_shadow.lr) | capture_escape | The clause's own input shadows its capture. |
+| [capture_nested](cases/capture_nested.lr) | capture_escape | A clause made inside a running clause captures what that one captured. |
+| [future_capture](cases/future_capture.lr) | capture_escape | A future runs its body with its capture only when awaited, after main's earlier log. |
+| [capture_unused](cases/capture_unused.lr) | capture | A handle the clause never names stays with its frame, which drops it. |
+| [capture_resource](cases/capture_resource.lr) | execution_ffi | A clause that names a handle of its surroundings stays unsupported, since the evaluator cannot tell whether it lends or consumes it. |
 
 ## Controls
 
-Each of these changes made the replay fail when the suite was added.
+Each of these changes made the replay fail when its cases were added.
 
 - Letting a raise go on evaluating. The evaluator then traps on a
   failure case.
@@ -94,8 +102,15 @@ Each of these changes made the replay fail when the suite was added.
   its value and ends `invalid 3`.
 - Keeping a record's initialized fields as views. Case record_failure
   then leaks the first handle.
-- On the previous evaluator, every failure case reported
-  `unsupported 5` without its earlier logs.
+- Before failures were delivered, every failure case stopped as an
+  unsupported run without its earlier logs.
+- Capturing a handle without the check. Case capture_resource then
+  completes with the handle dropped by `spend`.
+- Looking up captures before the clause's own bindings. Case
+  capture_shadow then gives 5.
+- Before captures, the cases that use a capture stopped as
+  `unsupported 1`, and capture_resource, whose clause is never called,
+  completed with the handle dropped by `spend`.
 
 ## Run on Apple silicon
 
@@ -118,5 +133,5 @@ printf L | cat - image | ./evaluator
 ```
 
 On darwin-01 a replica of the suite's harness, whose `build` links
-Mach-O objects with the system linker, ran the whole suite in 7.0 s,
-including five compilations and 13 programs.
+Mach-O objects with the system linker, ran the whole suite in 8.4 s,
+including five compilations and 21 programs.
