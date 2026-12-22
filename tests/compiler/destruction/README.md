@@ -56,9 +56,12 @@ single call. The next three show the order of destruction that
 destruction_order starts from, with no custom destructor: an owner's
 own resource first, then its fields from the last one declared, and a
 call's owners from the last one acquired. parenthesized_readers runs two
-shared loans of one stream, one of them in parentheses. The last three
+shared loans of one stream, one of them in parentheses. The next three
 fail before and after the stream is published, next to
-destruction_partial.
+destruction_partial. The last three check the owners of the other uses:
+a match owns its subject, and a declared value is shared by every use.
+The evaluator cannot run a declared value that holds a resource, so
+their witnesses are `unsupported 1`.
 
 | Case | Next to | Shows |
 | --- | --- | --- |
@@ -79,6 +82,9 @@ destruction_partial.
 | [failing_initializer](cases/failing_initializer.lr) | partial | The buffer's initializer fails: the record's frame destroys only the file. |
 | [published_failure](cases/published_failure.lr) | partial | A failure after construction destroys the whole stream, then its buffer and its file. |
 | [failing_third](cases/failing_third.lr) | partial | Two fields are made before the third fails: they are released from the last one made, `second,first`, and no `triple` is destroyed. |
+| [lent_subject](cases/lent_subject.lr) | borrow | A match in an argument takes the stream lent to the call. Run anyway, `measure` reads a dropped stream: invalid 5. |
+| [declared_move](cases/declared_move.lr) | borrow | A declared handle cannot move into `consume`. |
+| [declared_exclusive](cases/declared_exclusive.lr) | overlap | Nor can it be lent to a `mut` input. |
 
 ## Loan matrix
 
@@ -170,7 +176,7 @@ printf D | cat - image | ./evaluator
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite, five
-compilations, 20 programs and the 282 of the loan matrix included, in
+compilations, 23 programs and the 282 of the loan matrix included, in
 3.7 s of user time and 12.4 s of wall time while other builds shared
 the machine. On Linux CI the 516 programs of #831 took the suite from
 3.7 to 8.9 seconds.
