@@ -8,10 +8,13 @@ lr editor
 lr editor setup --dry-run
 lr editor setup
 lr editor setup neovim helix
+lr editor remove --dry-run
+lr editor remove
 ```
 
-Without names, setup selects the editors found in the current home. Names
-select exactly those editors, even when they were not found.
+Without names, setup selects the editors found in the current home and
+removal every supported editor. Names select exactly those editors, even
+when they were not found.
 
 | Editor | Found when one of these exists | Setup writes |
 | --- | --- | --- |
@@ -113,8 +116,8 @@ exactly the editors above.
 
 ## How setup protects your files
 
-- **Opt-in.** Only `lr editor setup` writes. No other command, build or
-  server touches editor files.
+- **Opt-in.** Only `lr editor setup` and `lr editor remove` write. No other
+  command, build or server touches editor files.
 - **Preview.** `--dry-run` prints the same plan and writes nothing.
 - **Ownership.** Every file that setup creates begins with a line saying
   that `lr editor setup` wrote it. Setup replaces such a file only when that
@@ -159,8 +162,28 @@ bytes long. Setup ignores an XDG variable that is unset, empty, relative,
 longer than 2048 bytes or contains a control byte, as the XDG base
 directory specification requires for relative values.
 
-To remove the integration, delete the `pack/lyren` directories, the Emacs
-`lyren` directory and the lines between the markers, markers included.
+## Remove what setup wrote
+
+`lr editor remove [--dry-run] [EDITOR...]` takes back exactly what setup
+wrote and reports each change as `removed` or `updated`:
+
+- It deletes a file only when its first line is setup's ownership line.
+  Someone else's file, a symbolic link or an unreadable file at a target
+  stays and is reported as `kept`.
+- It cuts setup's block out of `languages.toml` or the Emacs init file and
+  keeps every other byte. A block at the end also takes the blank line that
+  setup put before it, so a file that ended with LF gets its original
+  bytes back. A file that held only the block is deleted.
+- It removes the exact registry entry setup wrote, with the comma that
+  joined it. An entry that the editor has rewritten is left to the editor's
+  Extensions view and stops the run.
+- A missing, repeated or misordered marker stops the run before any change,
+  as in setup.
+- It deletes only setup's own directories, such as `pack/lyren`, the Emacs
+  `lyren` folder or `lyren.lyren-0.1.0`, and only when they are empty.
+
+A second run prints `Nothing to remove.` The JetBrains bundle goes too, so
+remove it from Settings, Editor, TextMate Bundles as well.
 
 ## Implementation
 
@@ -178,9 +201,12 @@ LRP4 process prefix and these files:
   [sublime.lr](sublime.lr) generate their text.
 - [setup.lr](setup.lr) parses arguments, plans every target, reports
   conflicts and writes.
+- [remove.lr](remove.lr) plans and applies the removal.
 
 The [native workspace fixture](../../cli/tests/workspace.lr) runs
-[editor.lr](../../cli/tests/editor.lr) against the packaged `lr` in private
+[editor.lr](../../cli/tests/editor.lr) and
+[editor_remove.lr](../../cli/tests/editor_remove.lr) as one program
+against the packaged `lr` in private
 homes below its work directory. Each case starts `lr` through `env -i` with
 an explicit `HOME`, compares the exit status and both streams, and reads
 the files on disk. It covers detection, dry runs, creation, a second run,
@@ -190,5 +216,7 @@ missing and relative `HOME`, a broken manifest in the working directory,
 incomplete block, a user's own Lyren server, Emacs with `~/.emacs` and
 with only `$XDG_CONFIG_HOME/emacs`, and VS Code and Cursor registries with
 and without entries, a missing registry, another `lyren.lyren`, a
-registry that is not an array, Sublime Text with both directory layouts
-and the JetBrains bundle.
+registry that is not an array, Sublime Text with both directory layouts,
+the JetBrains bundle, and removal: a dry run, byte-identical user files
+afterwards, pruned directories, a second run, a kept user file and an
+incomplete block.
