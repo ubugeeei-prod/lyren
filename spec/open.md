@@ -36,35 +36,25 @@ Scope — Book pp. 20–24, 32–39, 285, R116, R124, R141, R158–R171
 
 ## [#67](https://github.com/ubugeeei-prod/lyren/issues/67) Specify universe quantification, conversion and proof-search limits
 
-Non-cumulative levels and independently checked proof terms are intended. Level-polymorphic signatures do not establish an internal type of all levels.
-
-Separate level schemas from internal quantification. Define conversion, opacity, termination and search budgets. Settle how logical connectives elaborate when boolean and proposition readings are both possible.
+[Universe schemas and conversion](../lyren/.x/spec/levels.md) specify inference, canonical level expressions and blocked judgments. Finish logical connective resolution and exact solver scheduling and costs.
 
 Scope — Book pp. 34, 95–101, 117–119, R035–R036, R059–R064
 
 ## [#68](https://github.com/ubugeeei-prod/lyren/issues/68) Define the cubical kernel and transport of resource-bearing types
 
-The design includes paths, univalence and HITs. An equivalence of ordinary types does not grant permission to duplicate a linear handle.
-
-Choose face and composition rules, computation of transport and ua, higher-constructor boundary checking, and the evidence required to preserve usage, regions, destruction and effects. Specify the rejected fragment until then.
+[Checked transport](../lyren/.x/spec/transport.md) specifies resource obligations and higher boundary checks. Complete the face algebra, composition calculus and computation of ua.
 
 Scope — Book pp. 117–125, 289, R061–R064
 
 ## [#69](https://github.com/ubugeeei-prod/lyren/issues/69) Settle recursive representation, positivity and productivity
 
-[Construction in place](../lyren/.x/spec/placement.md) settles the default
-recursive sum layout, effect handling, region constraints and initialization
-order. Track [placement cases](../lyren/.x/tests/placement.jsonl), explicit
-layout overrides, strict positivity, productivity and kernel reduction.
+[Placement](../lyren/.x/spec/placement.md) and [recursive groups](../lyren/.x/spec/recursion.md) specify default layout, strict positivity, structural descent and productive observations. Track explicit layout overrides and kernel implementation.
 
 Scope — Book pp. 18–19, 41, 56, 90, R043–R048
 
 ## [#70](https://github.com/ubugeeei-prod/lyren/issues/70) Formalize place conflicts, provenance and partial initialization
 
-[Address derivation](../lyren/.x/spec/provenance.md) and
-[access cases](../lyren/.x/tests/provenance.jsonl) cover integer round trips,
-reuse, foreign loans, zero-length views and device mappings. Complete the
-alias model, field moves, unwind rules and optimizer validation.
+[Pointer authority](../lyren/.x/spec/provenance.md) and [destruction](../lyren/.x/spec/destruction.md) specify access checks, loan conflicts, partial moves and exit cleanup. Finish public grant syntax, the raw alias model and optimizer validation.
 
 Scope — Book pp. 50–54, 62–84, R007–R019, R069–R093
 

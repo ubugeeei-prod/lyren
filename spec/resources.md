@@ -39,7 +39,7 @@ Check higher-order forwarding and callback invocation separately.
 | `no_drop.into_inner slot` | Consume the wrapper and recover its owner exactly once. Use an optional slot and replace with none for repeated attempts. |
 | Fallible or asynchronous close | Expose the result or perform it in an explicit resource scope. Ordinary destruction cannot silently ignore mandatory close results. |
 
-Register delayed cleanup with `let _ = with defer ...;`. Execute nested cleanups in reverse acquisition order on success, failure and early exit. A transaction closes before its connection. Register the whole await expression when cleanup must suspend. Do not destroy an uninitialized slot or destroy a moved payload twice. A partial move cannot remove fields required by a custom destructor.
+Register delayed cleanup with `let _ = with defer ...;`. Execute nested cleanups in reverse acquisition order on success, failure and early exit. A transaction closes before its connection. Register the whole await expression when cleanup must suspend. Do not destroy an uninitialized slot or destroy a moved payload twice. A partial move cannot remove fields required by a custom destructor. See [inferred requirements and public move permissions](../lyren/.x/spec/destruction.md).
 
 `ref a` borrows for sharing. `mut a` in a parameter requests exclusive access. `mut e` in a value creates a mutable place. Infer automatic borrowing at argument positions according to the required type. A short exclusive reborrow suspends conflicting access to the parent without consuming it. A reserved exclusive borrow can permit temporary reads that end before activation. This also applies beyond the first argument.
 
