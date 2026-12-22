@@ -52,12 +52,15 @@ prints it unchanged. A blank line after a comment stays, so
 [lr docs](../build/docs.md) finds the same documented declarations
 before and after formatting.
 
-A source that parses only with repairs comes back byte for byte, exit 0,
-so the formatter never rewrites text around a region it could not parse.
-An S0 declaration written with `=` does not parse as the next dialect,
-so such a file comes back unchanged. S0 revision 7 code that also parses
-as the next dialect is laid out by its rules, since `--next` asks for
-them. A [limit](../syntax/README.md#limits-and-cost) stops
+The formatter never rewrites text it could not parse. A declaration with
+a missing or error node comes back byte for byte, with the whitespace and
+comments before it, while the complete declarations around it are laid
+out, exit 0. One unfinished arm therefore no longer keeps a whole file
+unformatted. A recovered expression comes back unchanged. An S0
+declaration written with `=` does not parse as the next dialect and
+stays as written; S0 revision 7 code that also parses as the next
+dialect is laid out by its rules, since `--next` asks for them. A
+[limit](../syntax/README.md#limits-and-cost) stops
 the filter before it writes any layout. `lr` then prints one line and
 exits with status 1:
 
@@ -75,7 +78,7 @@ bytes`, even when its source is short: indentation can make a layout
 much longer than its source.
 
 On Apple silicon the filter took 0.16 s for the largest representative
-source, 15,566 bytes, and 0.48 s for five of them joined into 52,203
+source, 15,566 bytes, and 0.50 s for five of them joined into 52,203
 bytes, whose 52,727-byte layout formats to itself. Its trimmed unit is
-57,915 bytes, 18,597 C0 instructions and 14,180 tokens. It would pack
-into about 12.9 KB, more than the tool archive had left.
+59,296 bytes, 18,951 C0 instructions and 14,504 tokens. It would pack
+into about 13 KB, more than the tool archive had left.

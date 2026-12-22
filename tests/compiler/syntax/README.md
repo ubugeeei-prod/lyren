@@ -14,8 +14,8 @@ in their documented order, then [checks.lr](checks.lr).
 | Sources | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [sources.lr](sources.lr) | The [dependent fixtures](../../dependent/), each followed by NUL |
 
 The runner also builds the [filter](../../../lyren/syntax/main.lr) from
-the library. Through it, it checks a tree, a layout, a recovered source
-that comes back unchanged and a depth failure.
+the library. Through it, it checks a tree, a layout, a recovered
+expression that comes back unchanged and a depth failure.
 
 ## Replay
 
@@ -38,9 +38,13 @@ All 21 rows must appear exactly once.
 
 ## Layout
 
-[format.lr](format.lr) formats each row. A recover row must not be laid
-out. Each of the 16 parse rows must match a layout written from the
-layout rules, as in the `resume` row:
+[format.lr](format.lr) formats each row. A recover row that is an
+expression must not be laid out. The `next` row is a unit, so its
+complete `g` is laid out and its broken `f` keeps its bytes:
+`let f := | x -> x | y`, a blank line and `let g := 0`. That layout must
+parse to the same recovered tree and format to itself. Each of the 16
+parse rows must match a layout written from the layout rules, as in the
+`resume` row:
 
 ```text
 match a with
@@ -142,7 +146,7 @@ ld -arch arm64 -platform_version macos 13.0 13.0 \
 ./bars < lyren/.x/tests/bars.jsonl
 ```
 
-It prints `bars: 21 rows, 5 rewrites each, 16 layouts at a fixed point`.
+It prints `bars: 21 rows, 5 rewrites each, 17 layouts at a fixed point`.
 On Apple silicon the replay took 0.15 s and the equality replay 0.23 s.
 The limit modes took 0.02 s, 0.07 s and 0.58 s, the last about half of
 the native instruction budget.

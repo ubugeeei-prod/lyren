@@ -119,21 +119,30 @@ let fmt_attached :=
     ensure (same (before, after), "Formatting changed the documentation.\n")
   )
 
-let fmt_kept :=
-  | (lr : u32, work : u32, text : bytes) : u32 -> (
+let fmt_recovers :=
+  | (lr : u32, work : u32, text : bytes, want : bytes) : u32 -> (
     let path := under (work, "fmt-kept.lr");
     let _ := save (path, literal text);
-    fmt_expect (fmt_next (lr, path), literal text)
+    fmt_expect (fmt_next (lr, path), literal want)
   )
 
-// A recovered source comes back byte for byte, including the complete
-// declarations around the region that failed.
+let fmt_kept :=
+  | (lr : u32, work : u32, text : bytes) : u32 -> fmt_recovers (lr, work, text, text)
+
+// A declaration that did not parse completely keeps its bytes and the
+// text before it, and the complete declarations around it are laid out.
+// A recovered expression comes back as read.
 let fmt_recovered :=
   | (lr : u32, work : u32) : u32 -> (
-    let whole := literal "tests/compiler/fmt/recovered.lr";
-    let _ := fmt_expect (fmt_next (lr, whole), file whole);
+    let source := literal "tests/compiler/fmt/recovered.lr";
+    let laid := literal "tests/compiler/fmt/recovered.out";
+    let want := file laid;
+    let _ := fmt_expect (fmt_next (lr, source), want);
+    let _ := fmt_expect (fmt_next (lr, laid), want);
+    let junk := "let f := (a +\nlet g:=1\nlet h := 2 )\nlet i:=| x->x";
+    let around := "let f := (a +\n\nlet g := 1\nlet h := 2 )\n\nlet i :=\n  | x -> x\n";
+    let _ := fmt_recovers (lr, work, junk, around);
     let _ := fmt_kept (lr, work, "| x -> x | y");
-    let _ := fmt_kept (lr, work, "let f := (a;\nlet g := 0");
     let _ := fmt_kept (lr, work, "new u8 with");
     let _ := fmt_kept (lr, work, "x \xff y");
     // An S0 declaration written with = does not parse as the next dialect.
@@ -284,8 +293,9 @@ let corpus_count :=
   | (verdict : u32) (counts : bytes) : u32 -> (
     let slot := match true with
       | _ when is (verdict, "laid out\n") -> 0
-      | _ when is (verdict, "kept\n") -> 4
-      | _ when is (verdict, "large\n") -> 8
+      | _ when is (verdict, "recovered\n") -> 4
+      | _ when is (verdict, "kept\n") -> 8
+      | _ when is (verdict, "large\n") -> 12
       | _ -> fail "The checker printed an unknown verdict.\n";
     store_word (counts, slot, (load_word (counts, slot)) + 1)
   )
@@ -309,14 +319,16 @@ let corpus_tally :=
 let corpus :=
   | (lr checker work : u32) : u32 -> (
     let names := corpus_list 0;
-    let counts := alloc 12;
+    let counts := alloc 16;
     let _ := corpus_scan lr checker work names (buffer names) counts 0;
     let laid := corpus_tally counts 0 " laid out, ";
-    let kept := corpus_tally counts 4 " kept, ";
-    let large := corpus_tally counts 8 " over 24 KiB\n";
+    let recovered := corpus_tally counts 4 " recovered, ";
+    let kept := corpus_tally counts 8 " kept, ";
+    let large := corpus_tally counts 12 " over 24 KiB\n";
     let _ := ensure (0 < (load_word (counts, 0)), "No source was laid out.\n");
-    let _ := ensure (0 < (load_word (counts, 4)), "No source was kept.\n");
-    out (cat (literal "fmt: sources at a fixed point, ", laid, append (kept, large)))
+    let _ := ensure (0 < (load_word (counts, 4)), "No source was recovered.\n");
+    let tally := cat (laid, recovered, append (kept, large));
+    out (append (literal "fmt: sources at a fixed point, ", tally))
   )
 
 let main :=

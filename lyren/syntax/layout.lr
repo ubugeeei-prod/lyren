@@ -1,9 +1,9 @@
-// Lay out a complete tree. Every token and comment is written back byte
-// for byte in source order, and only the whitespace between them changes,
-// so no group, literal or comment can change. A token row keeps the
-// separator before the token in its second byte, the indentation of its
-// line in its third and the spaces that align an arrow in its fourth.
-// Indentation is two spaces per level.
+// Lay out a tree. Every token and comment is written back byte for byte in
+// source order, and only the whitespace between them changes, so no group,
+// literal or comment can change. A token row keeps the separator before the
+// token in its second byte, the indentation of its line in its third and
+// the spaces that align an arrow in its fourth. Indentation is two spaces
+// per level. A kept token takes the source bytes before it as they are.
 let layout_space := 0
 
 let layout_glue := 1
@@ -11,6 +11,8 @@ let layout_glue := 1
 let layout_line := 2
 
 let layout_blank := 3
+
+let layout_kept := 4
 
 // Registers of the layout pass: the indentation of the current line, a
 // blank line already written before the next token, and CRLF output.
@@ -251,15 +253,59 @@ let layout_prefix :=
     layout_children b operand line
   )
 
-// One blank line separates top-level declarations.
+let layout_repair :=
+  | (b : bytes) (node : u32) : bool -> match true with
+    | _ when (node_kind b node) == tree_error   -> true
+    | _ when (node_kind b node) == tree_missing -> true
+    | _ -> false
+
+// Whether a node of a list, or any node below one, is missing or an error.
+// Like layout_broken, it takes one native frame per level of the tree.
+let layout_repaired :=
+  | (b : bytes) (node : u32) : bool -> match node with
+    | 0 -> false
+    | _ -> match layout_repair b node with
+      | true  -> true
+      | false -> match layout_repaired b (first_child b node) with
+        | true  -> true
+        | false -> layout_repaired b (next_sibling b node)
+
+// The last token inside a node, the one before the first token at or
+// after its end.
+let last_token :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let after := token_at b (node_end b node) 0 (token_count b);
+    after - 1
+  )
+
+let layout_keep :=
+  | (b : bytes) (token last : u32) : u32 -> match last < token with
+    | true  -> 0
+    | false -> (
+      let _ := set_layout b token layout_kept 0;
+      layout_keep b (token + 1) last
+    )
+
+// One blank line separates top-level declarations. A declaration with a
+// missing or error node keeps its bytes and the whitespace and comments
+// before it, so the layout never rewrites text it could not parse. The
+// declarations around it are laid out as usual.
 let layout_declarations :=
   | (b : bytes) (declaration : u32) (leading : bool) : u32 -> match declaration with
     | 0 -> 0
     | _ -> (
-      let _ := match leading with
-        | true  -> 0
-        | false -> set_layout b (first_token b declaration) layout_blank 0;
-      let _ := layout_children b (first_child b declaration) 0;
+      let first := first_token b declaration;
+      let repaired := match layout_repair b declaration with
+        | true  -> true
+        | false -> layout_repaired b (first_child b declaration);
+      let _ := match repaired with
+        | true  -> layout_keep b first (last_token b declaration)
+        | false -> (
+          let _ := match leading with
+            | true  -> 0
+            | false -> set_layout b first layout_blank 0;
+          layout_children b (first_child b declaration) 0
+        );
       layout_declarations b (next_sibling b declaration) false
     )
 
@@ -396,21 +442,31 @@ let layout_separator :=
       | _ -> layout_newline b out kept (layout_target b token)
   )
 
-// Write the comments in the trivia before each token, its separator and
-// its bytes. The end token only flushes the comments before it and ends
-// the text with a line break.
+// The comments in the trivia before a token and the separator the layout
+// gives it. The end token takes no separator.
+let layout_gap :=
+  | (b out : bytes) (i previous start : u32) : u32 -> (
+    let trivia := layout_comments b out previous start i 0 false;
+    match true with
+      | _ when (token_kind b i) == token_eof -> 0
+      | _ when (output_length out) == 0      -> 0
+      | _ -> layout_separator b out i trivia
+  )
+
+// Write the trivia before each token and its bytes. A kept token takes the
+// source bytes before it as they are. The end token only flushes the
+// comments before it and ends the text with a line break.
 let layout_tokens :=
   | (b out : bytes) (i previous : u32) : u32 -> (
     let start := token_start b i;
-    let trivia := layout_comments b out previous start i 0 false;
+    let _ := match (token_layout b i) == layout_kept with
+      | true  -> emit_span out b previous start
+      | false -> layout_gap b out i previous start;
     match (token_kind b i) == token_eof with
       | true  -> match output_length out with
         | 0 -> 0
         | _ -> layout_break b out
       | false -> (
-        let _ := match output_length out with
-          | 0 -> 0
-          | _ -> layout_separator b out i trivia;
         let _ := store_word b layout_blank_written 0;
         let _ := emit_span out b start (token_end b i);
         layout_tokens b out (i + 1) (token_end b i)
@@ -426,11 +482,18 @@ let layout_uses_crlf :=
         | _  -> layout_uses_crlf b (i + 1) n
       | _  -> layout_uses_crlf b (i + 1) n
 
-// Write the layout of the last parse into out. Only a complete tree is
-// laid out: return false for a recovered tree, which the caller keeps
-// unchanged, and for text that outgrows the buffer.
+// A complete tree is laid out, and so is a unit of declarations around
+// the ones that did not parse completely. A recovered expression is not.
+let layout_laid :=
+  | (b : bytes) (root : u32) : bool -> match syntax_complete b with
+    | true  -> true
+    | false -> (node_detail b root) == 1
+
+// Write the layout of the last parse into out. Return false for a tree
+// that is not laid out, which the caller keeps unchanged, and for text
+// that outgrows the buffer.
 let syntax_format :=
-  | (b out : bytes) (root : u32) : bool -> match syntax_complete b with
+  | (b out : bytes) (root : u32) : bool -> match layout_laid b root with
     | false -> false
     | true  -> (
       let crlf := match layout_uses_crlf b 0 (source_length b) with

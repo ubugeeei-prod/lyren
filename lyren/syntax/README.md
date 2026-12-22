@@ -25,7 +25,8 @@ C0's 81,919 source bytes goes through
 
 The filter reads a request byte, then the source, on standard input.
 Request `T` prints `parsed` or `recovered`, then the tree. Request `F`
-prints the [layout](#layout), or a recovered source unchanged.
+prints the [layout](#layout), which keeps the bytes of every declaration
+that did not parse completely, or a recovered expression unchanged.
 
 ```text
 $ printf 'T| x -> x |> f | y -> y' | syntax
@@ -215,9 +216,12 @@ every byte.
 
 The formatter writes every token and comment back byte for byte and
 changes only the whitespace between them, so grouping, literals and
-comments survive and the formatted source parses to the same tree. Only a
-complete tree is laid out. A recovered source stays unchanged, so an
-uncertain region is never rewritten.
+comments survive and the formatted source parses to the same tree. An
+uncertain region is never rewritten. In a unit, a declaration with a
+missing or error node keeps every byte, together with the whitespace and
+comments before it, and the complete declarations around it are laid
+out. Recovery never consumes the next `let`, so these boundaries hold. A
+recovered expression stays unchanged.
 
 - A level is two spaces. A clause list puts each bar on its own line one
   level below the line that introduces it: the declaration, the line of

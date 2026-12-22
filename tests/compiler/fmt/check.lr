@@ -1,13 +1,16 @@
 // Check one run of lr fmt --next without the layout pass. Standard input
-// holds a path, a source and the formatted text, each ended by NUL. A
-// complete source must keep its tree before name resolution and every
-// byte other than whitespace between tokens, so no token, comment or
-// literal may change. A recovered source must come back byte for byte.
-// Print "laid out" or "kept", or else the path and the failed check, then
-// trap. Build it after the syntax library and tests/compiler/syntax/rewrite.lr.
+// holds a path, a source and the formatted text, each ended by NUL. The
+// formatted text must keep the tree before name resolution, with every
+// missing and error node, and every byte other than whitespace between
+// tokens, so no token, comment or literal may change. In a unit a
+// declaration that did not parse completely keeps all its bytes, and a
+// recovered expression comes back byte for byte. Print "laid out",
+// "recovered" or "kept", or else the path and the failed check, then trap.
+// Build it after the syntax library and tests/compiler/syntax/rewrite.lr.
 //
-// The parse arena, the input and two trees share one 983,040-byte arena,
-// so runner.lr sends sources of at most 24 KiB.
+// The parse arena, the input, two trees and the recorded declarations
+// share one 983,040-byte arena, so runner.lr sends sources of at most
+// 24 KiB.
 let check_input_room := 81920
 
 let check_tree_room := 49152
@@ -135,31 +138,128 @@ let check_observe :=
       | false -> load_word out 0
   )
 
-// A complete source: the formatted text parses completely to the same
-// tree and keeps every byte but layout whitespace.
-let check_laid_out :=
+// Parse the formatted text and require the tree of the source, before
+// name resolution and with every missing and error node. Return its root.
+let check_reparse :=
   | (b input : bytes) (root path_end source_end output_end : u32) : u32 -> (
     let first := alloc check_tree_room;
     let second := alloc check_tree_room;
     let first_end := check_observe b first input root path_end;
     let again := check_parse b input (source_end + 1) output_end;
-    let complete := match syntax_failed b with
-      | true  -> false
-      | false -> syntax_complete b;
-    let _ := check_require input path_end complete "formatted text recovered";
+    let parsed := opposite (syntax_failed b);
+    let _ := check_require input path_end parsed "formatted text hit a limit";
     let second_end := check_observe b second input again path_end;
-    let same_size := first_end == second_end;
-    let same_tree := match same_size with
+    let same_tree := match first_end == second_end with
       | true  -> check_same_tree first second output_start first_end
       | false -> false;
     let _ := check_require input path_end same_tree "tree changed";
+    again
+  )
+
+// Every byte but layout whitespace survives in order.
+let check_text :=
+  | (input : bytes) (path_end source_end output_end : u32) : u32 -> (
     let text_start := source_end + 1;
     let kept := check_bytes input (path_end + 1) source_end 0 text_start output_end 0;
-    let _ := check_require input path_end kept "a token, comment or literal changed";
+    check_require input path_end kept "a token, comment or literal changed"
+  )
+
+// A complete source: the formatted text parses completely to the same tree
+// and keeps every byte but layout whitespace.
+let check_laid_out :=
+  | (b input : bytes) (root path_end source_end output_end : u32) : u32 -> (
+    let _ := check_reparse b input root path_end source_end output_end;
+    let complete := syntax_complete b;
+    let _ := check_require input path_end complete "formatted text recovered";
+    let _ := check_text input path_end source_end output_end;
     check_line "laid out"
   )
 
-// A recovered source is never laid out. It must come back as it was read.
+let check_repair :=
+  | (b : bytes) (node : u32) : bool -> match true with
+    | _ when (node_kind b node) == tree_error   -> true
+    | _ when (node_kind b node) == tree_missing -> true
+    | _ -> false
+
+// Whether a node of a list, or any node below one, is missing or an error.
+let check_below :=
+  | (b : bytes) (node : u32) : bool -> match node with
+    | 0 -> false
+    | _ -> match check_repair b node with
+      | true  -> true
+      | false -> match check_below b (first_child b node) with
+        | true  -> true
+        | false -> check_below b (next_sibling b node)
+
+let check_repaired :=
+  | (b : bytes) (node : u32) : bool -> match check_repair b node with
+    | true  -> true
+    | false -> check_below b (first_child b node)
+
+// Record each top-level node that did not parse completely as three words:
+// its index among the declarations, its start and its end.
+let check_repairs :=
+  | (b list input : bytes) (node index count path_end : u32) : u32 -> match node with
+    | 0 -> count
+    | _ -> match check_repaired b node with
+      | false -> (
+        let next := next_sibling b node;
+        check_repairs b list input next (index + 1) count path_end
+      )
+      | true  -> (
+        let at := count * 12;
+        let room := (at + 12) < (size list);
+        let _ := check_require input path_end room "too many recovered declarations";
+        let _ := store_word list at index;
+        let _ := store_word list (at + 4) (node_start b node);
+        let _ := store_word list (at + 8) (node_end b node);
+        let next := next_sibling b node;
+        check_repairs b list input next (index + 1) (count + 1) path_end
+      )
+
+let check_child :=
+  | (b : bytes) (child index : u32) : u32 -> match index with
+    | 0 -> child
+    | _ -> check_child b (next_sibling b child) (index - 1)
+
+// Each recorded node of the source keeps its bytes in the formatted text,
+// where the tree comparison already put it at the same index.
+let check_spans :=
+  | (b list input : bytes) (root k count source output : u32) : bool ->
+    match k == count with
+      | true  -> true
+      | false -> (
+        let at := k * 12;
+        let node := check_child b (first_child b root) (load_word list at);
+        let start := source + (load_word list (at + 4));
+        let length := (load_word list (at + 8)) - (load_word list (at + 4));
+        let moved := output + (node_start b node);
+        let same_length := ((node_end b node) - (node_start b node)) == length;
+        let kept := match same_length with
+          | true  -> check_same_region input start (start + length) moved
+          | false -> false;
+        match kept with
+          | true  -> check_spans b list input root (k + 1) count source output
+          | false -> false
+      )
+
+// A recovered unit: the complete declarations are laid out, so the text
+// parses to the same recovered tree and keeps every byte but layout
+// whitespace. A declaration that did not parse completely keeps them all.
+let check_recovered :=
+  | (b input : bytes) (root path_end source_end output_end : u32) : u32 -> (
+    let list := alloc 12288;
+    let first := first_child b root;
+    let count := check_repairs b list input first 0 0 path_end;
+    let again := check_reparse b input root path_end source_end output_end;
+    let source := path_end + 1;
+    let spans := check_spans b list input again 0 count source (source_end + 1);
+    let _ := check_require input path_end spans "a recovered declaration changed";
+    let _ := check_text input path_end source_end output_end;
+    check_line "recovered"
+  )
+
+// A recovered expression is never laid out. It comes back as it was read.
 let check_unchanged :=
   | (input : bytes) (path_end source_end output_end : u32) : u32 -> (
     let source_size := source_end - (path_end + 1);
@@ -181,9 +281,12 @@ let main :=
     let _ := check_require input path_end ((output_end + 1) == total) "extra field";
     let b := alloc syntax_arena_size;
     let root := check_parse b input (path_end + 1) source_end;
+    let declared := (node_detail b root) == 1;
     match true with
       | _ when syntax_failed b -> check_fail input path_end "source hit a limit"
       | _ when syntax_complete b ->
         check_laid_out b input root path_end source_end output_end
+      | _ when declared ->
+        check_recovered b input root path_end source_end output_end
       | _ -> check_unchanged input path_end source_end output_end
   )

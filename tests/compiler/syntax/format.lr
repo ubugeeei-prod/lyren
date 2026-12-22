@@ -26,6 +26,7 @@ let format_expected :=
     | _ when check_same id "sum" 0 -> "| a -> (a | b)\n"
     | _ when check_same id "sequence" 0 ->
       "(\n  match a with\n    | x -> f x;\n  g y\n)\n"
+    | _ when check_same id "next" 0 -> "let f := | x -> x | y\n\nlet g := 0\n"
     | _ -> ""
 
 let format_copy :=
@@ -109,15 +110,34 @@ let format_complete :=
     format_same id (format_of id b out noted) noted
   )
 
-// A recovered tree is never laid out. The caller keeps the source as it is.
+// A recovered unit is laid out around the declarations that did not parse
+// completely, which keep their bytes. The layout parses to the same
+// recovered tree and formats to itself.
+let format_recovered :=
+  | (id b out text plain : bytes) : u32 -> (
+    let _ := format_same id text (format_expected id);
+    let root := syntax_parse_text b text;
+    let _ := check_require id (0 < root) "formatted text failed";
+    let _ := syntax_observe b out observe_spelled root;
+    let _ := check_require id (check_same (format_copy out) plain 0) "tree changed";
+    format_same id (format_of id b out text) text
+  )
+
+// A recovered expression is never laid out. The caller keeps it as it is.
 let format_row :=
   | (id b out source : bytes) (complete : bool) (plain : bytes) : u32 ->
     match complete with
       | true  -> format_complete id b out source plain
       | false -> (
         let root := syntax_parse_text b source;
+        let declared := (node_detail b root) == 1;
         let formatted := syntax_format b out root;
-        check_require id (opposite formatted) "laid out a recovered tree"
+        match declared with
+          | true  -> (
+            let _ := check_require id formatted "kept a recovered unit whole";
+            format_recovered id b out (format_copy out) plain
+          )
+          | false -> check_require id (opposite formatted) "laid out a recovered tree"
       )
 
 let show_tree :=
