@@ -241,7 +241,8 @@ so the suffix of `42u32` from R190 never reads as `u32` applied to 42.
 A mark without digits is a suffix, so `1e` is one error token and `1e-`
 an error token before `-`. `1p2`, `1_000` and `1é` are suffixed too,
 while `0x1f` is one number. In `1. x` the point without digits stays a
-dot. Eight more read hex numerals: R189's `0x1.8p+1` and `0xAbP-4` are
+dot, and R193's `0..10`, like `1.5..2`, ends its number before the two
+dots, which are one token. Eight more read hex numerals: R189's `0x1.8p+1` and `0xAbP-4` are
 one number each, and `0x1e+1` is the number `0x1e`, a plus and 1, since
 `e` is a hex digit. `0X1f`, a bare `0x`, `0x1p-` before its minus and
 `0x1fu8` are one error token each, and in `0x1.x` the point stays a dot.
@@ -326,16 +327,17 @@ observation and [checks.lr](checks.lr) alone. The runner checks its
 summary line:
 
 ```text
-tokens: 118 cases, 8000 holes and 15000 lines in one literal, 10000 unclosed, 1 edit, 2000 random
+tokens: 120 cases, 8000 holes and 15000 lines in one literal, 10000 unclosed, 1 edit, 2000 random
 ```
 
-[contents.lr](contents.lr) reads the contents of 37 literals and 6 byte
-literals with [text.lr](../../../lyren/syntax/text.lr). Nine use the
+[contents.lr](contents.lr) reads the contents of 38 literals and 6 byte
+literals with [text.lr](../../../lyren/syntax/text.lr). Ten use the
 bytes of rule cases and the text or hex that
 [cases.jsonl](../../cases.jsonl) expects: R214 and R219 keep the
 backslashes of raw strings (`syntax_raw`), R215, R217 and R218 lose the
 framing and the closing indentation of multiline strings and keep the
-interior run of `syntax_quotes`, and R216 is empty. As byte literals
+interior run of `syntax_quotes`, R216 is empty, and the `"\q"` of
+R222, an unknown escape, has no contents. As byte literals
 R203 reads `ff`, R208 `00 7f ff` and R207 the UTF-8 of U+1F600. The
 others decode every text escape, NUL twice, U+00E9 and U+10FFFF, a CRLF
 and a blank line in multiline strings, a raw multiline string, an empty
@@ -386,7 +388,7 @@ nonblank line falls short of the closing indentation. A copy of text.lr
 that read such a short line instead of refusing it passed every case
 above and failed on a line of one space under a closing line of two. The
 runner checks
-`contents: 37 literals and 6 byte literals, 9 of them rule cases, 1000 drawn, 686 with contents, 1000 multiline, 660 with contents`.
+`contents: 38 literals and 6 byte literals, 10 of them rule cases, 1000 drawn, 686 with contents, 1000 multiline, 660 with contents`.
 
 [bits.lr](bits.lr), [agree.lr](agree.lr) and [decimals.lr](decimals.lr)
 check the values of numerals; [numerals.md](numerals.md) describes them.
