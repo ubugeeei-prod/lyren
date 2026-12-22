@@ -97,6 +97,7 @@ Each case changes one thing next to a row or another case.
 | [partial_failure](cases/partial_failure.lr) | argument_failure | A supplied argument that fails makes no partial application, and its caller never starts. |
 | [partial_resource](cases/partial_resource.lr) | capture_resource | A partial application that would keep a handle stays unsupported. |
 | [over_order](cases/over_order.lr) | argument_order | Arguments left over apply to the call's value, after its body ran. |
+| [lookup_cost](cases/lookup_cost.lr) | argument_order | 1,110 calls beside 200 unused declarations stay inside the step budget, since a lookup compares one name bucket. |
 
 ## Controls
 
@@ -123,6 +124,8 @@ Each of these changes made the replay fail when its cases were added.
   gives a clause value instead of 5.
 - Before partial application, every partial case but partial_failure
   stopped as `unsupported 2`.
+- Charging each lookup a step per declaration of the unit, as before
+  name buckets. Case lookup_cost then ends `limit 6`.
 
 ## Run on Apple silicon
 
@@ -145,5 +148,5 @@ printf L | cat - image | ./evaluator
 ```
 
 On darwin-01 a replica of the suite's harness, whose `build` links
-Mach-O objects with the system linker, ran the whole suite in 8.6 s,
-including five compilations and 27 programs.
+Mach-O objects with the system linker, ran the whole suite in 8.9 s,
+including five compilations and 28 programs.
