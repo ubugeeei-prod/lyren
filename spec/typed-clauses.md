@@ -122,8 +122,8 @@ Print one space on each side of `@`. Preserve explicit quantities in
 source, show inferred quantities in expanded queries, and keep binder
 identities intact when renaming a usage parameter. The preliminary
 prefix spelling `(0 x : a)` is superseded. Do not accept it as a second
-quantity spelling. Migrate only confirmed old quantity binders, including
-inside function types. Preserve literal patterns and grouped names.
+quantity spelling. Preserve literal patterns and grouped names, including
+inside function types.
 This decision does not change S0 or the explicit dependent checker.
 
 See [usage contracts](elaboration.md#usage-inference-and-polymorphism)
@@ -271,10 +271,15 @@ Keep unsupported cases visible in the conformance report.
 
 ## Edition boundary
 
+[Pre-alpha policy](../CONTRIBUTING.md#breaking-changes-during-pre-alpha)
+allows direct replacement. Historical cases document changes in meaning.
+They impose no requirement to ship an old parser or a migration tool.
+
 The earlier draft uses `let user_id := u64` for a fresh nominal identity.
 In the next dialect that spelling creates a transparent alias. Introduce a fresh
 identity explicitly with `let user_id := new u64`. In S0 the available
-integer type is u32. Opacity controls unfolding separately. A migration must use the old parsed
+integer type is u32. Opacity controls unfolding separately.
+If a migration is provided, use the old parsed
 declaration kind, preserve constructor defaults and public identity, and
 stop on ambiguous input. Never reinterpret legacy files by guessing the
 dialect from the right-hand side. Keep the [distinct roles of `:=`](elaboration.md#binding-update-and-equality)

@@ -12,6 +12,21 @@ and one failure path where applicable. Revise any part that forces the
 reader to guess why it works. In the pull request, explain a design
 choice that helps the reader and share what you verified.
 
+## Breaking changes during pre-alpha
+
+Choose the clearest sound design even when it breaks earlier drafts.
+Backward compatibility is optional during pre-alpha. Replace superseded
+syntax, APIs and internal formats directly. Avoid parallel spellings,
+edition switches, compatibility shims and migration tools whose only
+purpose is to keep an old draft working.
+
+Update affected in-tree consumers, examples, specifications and tests
+together. Keep regression cases for distinctions that still matter.
+Stage labels describe implementation progress. They do not promise future
+support. Keep the bootstrap reproducible and invalidate stale artifacts
+when their interpretation changes. Revisit compatibility before declaring
+a stable interface.
+
 ## Review the design
 
 - **Structure.** Give each definition one job. Keep a rule in one place
