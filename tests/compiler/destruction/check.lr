@@ -131,6 +131,27 @@ let sign_at :=
       | true  -> i
       | false -> sign_at input (i + 1) stop
 
+// The checker's verdict ends at "; " where the evaluator ran a program
+// rejected for ownership as a witness, or with the line.
+let part_end :=
+  | (input : bytes) (i stop : u32) : u32 -> match (i + 1) < stop with
+    | false -> stop
+    | true  -> match (get (input, i)) == 59 with
+      | true  -> i
+      | false -> part_end input (i + 1) stop
+
+// A rejected case may name what the evaluator met when it ran the program
+// anyway, as invalid 5 for a loan used after its owner was dropped.
+let compare_witness :=
+  | (input : bytes) (start stop witness witness_end : u32) : u32 -> (
+    let (expected, expected_end) := text_field input "\"witness\"" start stop;
+    let sign := sign_at input witness witness_end;
+    match true with
+      | _ when expected == expected_end -> 0
+      | _ when same_spans input witness sign expected expected_end -> 0
+      | _ -> fail_replay "witness" "differs from the run"
+  )
+
 // The line and the column of target, both from one, in a fixture read
 // from i, where the current line starts at start.
 let position :=
@@ -179,9 +200,20 @@ let check_row :=
       )
       | _ when said == said_end -> fail_replay "verdict" "missing for a fixture"
       | _ -> (
-        let _ := compare_verdict input start stop said said_end;
+        let verdict_end := part_end input said said_end;
+        let witness := match verdict_end < said_end with
+          | true  -> verdict_end + 2
+          | false -> said_end;
+        let _ := compare_verdict input start stop said verdict_end;
+        let _ := compare_witness input start stop witness said_end;
         let fixture_stop := fixture_end input found n;
-        let _ := print_verdict input said said_end found fixture_stop;
+        let _ := print_verdict input said verdict_end found fixture_stop;
+        let _ := match witness < said_end with
+          | false -> 0
+          | true  -> (
+            let _ := print_text "; " 0;
+            print_verdict input witness said_end found fixture_stop
+          );
         let _ := write 10;
         1
       )

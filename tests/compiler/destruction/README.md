@@ -14,12 +14,20 @@ For every [scenario program](../../../lyren/.x/tests/destruction/) and
 [adjacent program](cases/), the suite writes its tree image with request
 `I` of the parse filter and checks it with request `C`. When the checker
 accepts, the evaluator runs the program with request `D`, which also
-names the declaration of each value destroyed, in order. The line keeps
+names the declaration of each value destroyed, in order. When the
+checker rejects it for ownership, the evaluator runs it anyway, after
+`; `, as an independent witness of what the rule prevents. The line keeps
 the verdict and the run:
 
 ```text
 destruction_reserve accepted entries 0 body - drops grow,grow,grow destroys file_stream,byte_buffer,file_handle value 4
+outer_reader rejected ownership@530; invalid 5@449
 ```
+
+A witness shows a violation only where the fragment can observe one. A
+loan used after its owner was consumed and dropped stops the run with
+invalid 5. Nothing writes through an exclusive loan yet, so a reader that
+overlaps one, as in destruction_overlap, runs to the end.
 
 The comparator reads those lines, the scenario rows, the adjacent
 [cases.jsonl](cases.jsonl) and the programs, and its output must match
@@ -33,7 +41,8 @@ program without a row fails the replay.
 - An adjacent case may also name the rule of a rejection, the missing
   feature of an unsupported program or the exhausted limit.
 - Every accepted program must also complete its run. An adjacent case
-  may name what its run destroyed, in order, after `destroys`.
+  may name what its run destroyed, in order, after `destroys`, and a
+  rejected one the outcome of its witness, as `"witness": "invalid 5"`.
 - A row states its observation in words, which the replay does not
   parse. The listing keeps each verdict without its offset and names the
   line, the column and the name where it arose, as in
@@ -55,12 +64,12 @@ loans of one stream, one of them in parentheses.
 | [writers](cases/writers.lr) | overlap | Two `mut` inputs of one call conflict at the second. |
 | [reader_first](cases/reader_first.lr) | overlap | A `mut` input after a `ref` one conflicts too. |
 | [parenthesized](cases/parenthesized.lr) | overlap | `(stream)` lends the same place as `stream`. |
-| [moved_while_lent](cases/moved_while_lent.lr) | borrow | The stream cannot move into the call it is lent to. |
+| [moved_while_lent](cases/moved_while_lent.lr) | borrow | The stream cannot move into the call it is lent to. Run anyway, `keep` reads its view after closing the stream: invalid 5. |
 | [nested_writer](cases/nested_writer.lr) | reserve | An argument's own call may not lend the reserved stream exclusively. |
-| [nested_move](cases/nested_move.lr) | reserve | Nor may it take the stream. |
+| [nested_move](cases/nested_move.lr) | reserve | Nor may it take the stream. Run anyway, `reserve` writes to a dropped stream: invalid 5. |
 | [copied_count](cases/copied_count.lr) | reserve | Copying a reserved `u32` only reads it. |
 | [sequenced](cases/sequenced.lr) | reserve | After `size stream` returns, `close stream` may take the stream. |
-| [outer_reader](cases/outer_reader.lr) | reserve | A stream lent to `measure` cannot move inside its argument. |
+| [outer_reader](cases/outer_reader.lr) | reserve | A stream lent to `measure` cannot move inside its argument. Run anyway, `measure` reads a dropped stream: invalid 5. |
 | [field_order](cases/field_order.lr) | order | `pair` with fields `a` then `b` destroys `pair`, then `b`, then `a`. |
 | [nested_fields](cases/nested_fields.lr) | order | A field that owns fields drops them the same way: `outer,third,inner,second,first`. |
 | [inputs_order](cases/inputs_order.lr) | order | `keep (first 1) (second 2)` destroys `second`, then `first`. |
@@ -73,7 +82,9 @@ in declaration order, as the evaluator did before request `D` existed,
 stops at case field_order with `run: destroyed another order`. Lending
 only a bare name, as the evaluator did before, makes
 parenthesized_readers drop the stream twice, `run: did not complete`.
-The others change `lend_argument` and `end_loan`.
+Using a view without asking whether its resource lives, as the evaluator
+did before invalid 5, lets moved_while_lent run to `value 4`, `witness:
+differs from the run`. The others change `lend_argument` and `end_loan`.
 
 - Never rejecting a shared loan to the call that holds the exclusive
   one: row overlap is accepted, `verdict: differs from the status`.
