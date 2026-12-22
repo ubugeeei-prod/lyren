@@ -1,17 +1,17 @@
-# Plectra
+# Coda
 
 Build the verifier, [Wasm compiler and RPN front end](native/) with
 the [native workspace driver](../lyren/cli/). From the repository root
 on Linux x86-64 run the following commands.
 
 ```
-lr build //plectra:verify --profile release
-lr build //plectra:compile --profile release
-lr build //plectra:rpn --profile release
-P=.work/release/plectra
-"$P/verify" < plectra/examples/poly.json
-"$P/compile" < plectra/examples/poly.json > "$P/poly.wasm"
-cmp "$P/poly.wasm" plectra/examples/poly.wasm
+lr build //coda:verify --profile release
+lr build //coda:compile --profile release
+lr build //coda:rpn --profile release
+P=.work/release/coda
+"$P/verify" < coda/examples/poly.json
+"$P/compile" < coda/examples/poly.json > "$P/poly.wasm"
+cmp "$P/poly.wasm" coda/examples/poly.wasm
 ```
 
 The verifier reads one complete JSON module from stdin. Success produces
@@ -74,7 +74,7 @@ can change indices. The Linux bootstrap job checks rollback,
 renumbering, eviction, resource limits and exact poly.wasm with
 hand-encoded expectations.
 
-The [session benchmark](../.x/bench/plectra.md) times a cold build, a
+The [session benchmark](../.x/bench/coda.md) times a cold build, a
 one-function edit and an unchanged rebuild for 64 and 1,024 functions.
 Each main build reports the median and 95th percentile of 31 samples per
 cohort after four warmups. [Historical measurements](measurement.jsonl)

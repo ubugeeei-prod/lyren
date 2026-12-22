@@ -114,8 +114,8 @@ These work items track implementation or evidence independently of the decisions
 - [#13](https://github.com/ubugeeei-prod/lyren/issues/13) feat(compiler): extend C3 to paths and universes
 - [#14](https://github.com/ubugeeei-prod/lyren/issues/14) test(bootstrap): compare successive compiler generations
 - [#15](https://github.com/ubugeeei-prod/lyren/issues/15) feat(syntax): share lossless parsing and name resolution
-- [#16](https://github.com/ubugeeei-prod/lyren/issues/16) feat(compiler): lower checked runtime terms to Plectra
-- [#17](https://github.com/ubugeeei-prod/lyren/issues/17) feat(ir): extend Plectra beyond single-block i32
+- [#16](https://github.com/ubugeeei-prod/lyren/issues/16) feat(compiler): lower checked runtime terms to Coda
+- [#17](https://github.com/ubugeeei-prod/lyren/issues/17) feat(ir): extend Coda beyond single-block i32
 - [#18](https://github.com/ubugeeei-prod/lyren/issues/18) feat(tooling): share incremental queries with the editor and formatter
 - [#19](https://github.com/ubugeeei-prod/lyren/issues/19) feat(build): persist content-addressed incremental artifacts
 - [#20](https://github.com/ubugeeei-prod/lyren/issues/20) feat(packages): lock dependencies and enforce edition boundaries
@@ -123,7 +123,7 @@ These work items track implementation or evidence independently of the decisions
 - [#22](https://github.com/ubugeeei-prod/lyren/issues/22) test(spec): track executable coverage across all draft rules
 - [#24](https://github.com/ubugeeei-prod/lyren/issues/24) refactor(tests): move the corpus runner, reference adapter and literal checks to Lyren
 - [#25](https://github.com/ubugeeei-prod/lyren/issues/25) refactor(tests): port build and compatibility models to Lyren
-- [#26](https://github.com/ubugeeei-prod/lyren/issues/26) refactor(ir): port standalone Plectra and its tools to Lyren
+- [#26](https://github.com/ubugeeei-prod/lyren/issues/26) refactor(ir): port standalone Coda and its tools to Lyren
 - [#27](https://github.com/ubugeeei-prod/lyren/issues/27) refactor(tooling): port the document model and edit tests to Lyren
 - [#28](https://github.com/ubugeeei-prod/lyren/issues/28) build: replace shell replay with a Lyren driver
 - [#29](https://github.com/ubugeeei-prod/lyren/issues/29) build(bootstrap): replace the host seed with a reproducible Lyren image

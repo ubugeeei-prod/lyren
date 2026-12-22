@@ -17,7 +17,7 @@ Start with the [development profiles and conformance gates](profile.md) for deci
 | [Effects, resources and concurrency](resources.md) | Who owns a place, when can a task suspend, and what happens on failure or cancellation? |
 | [Numbers and text](data.md) | What do exact literals, machine operations, Unicode views and interpolation preserve? |
 | [Modules and library contracts](library.md) | How do projection, visibility, dictionaries and iterator consumers compose? See the [operation index](std-crosswalk.md). |
-| [Implementation and compatibility](toolchain.md) | What must bootstrap, Plectra, packages, builds, editors and releases preserve? |
+| [Implementation and compatibility](toolchain.md) | What must bootstrap, Coda, packages, builds, editors and releases preserve? |
 
 ## How to use a contract
 

@@ -49,7 +49,7 @@ track [coverage](.x/coverage.md), resource use and [source languages](.x/languag
 ## Read the design
 
 - [Design notes](docs/design.md) · [Specification](lyren/.x/spec/) · [Decisions](lyren/.x/spec/decisions.md) · [Open questions](lyren/.x/spec/open.md)
-- [Compiler](lyren/compiler/) · [Standard library](lyren/std/) · [Editor](lyren/lsp/) · [Plectra](plectra/)
+- [Compiler](lyren/compiler/) · [Standard library](lyren/std/) · [Editor](lyren/lsp/) · [Coda](coda/)
 - [Performance goals](docs/performance.md) · [Benchmarks](.x/bench/) · [Contributing](CONTRIBUTING.md)
 - Japanese design book ([PDF](docs/book/language-design.pdf) · [HTML](docs/book/language-design.html), download and open locally)
 
