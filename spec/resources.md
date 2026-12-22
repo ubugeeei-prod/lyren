@@ -24,6 +24,10 @@ An update to region r has effect `state r`. Hide it at a function boundary only 
 
 ## Usage and lifetime
 
+[Inferred usage contracts](elaboration.md#usage-inference-and-polymorphism)
+distinguish consuming moves, retained borrows and mandatory cleanup.
+Check higher-order forwarding and callback invocation separately.
+
 | Operation | Obligation |
 | --- | --- |
 | Consume an owned value | Invalidate its old place unless it is copyable. Borrowed reads do not count as consuming uses. |

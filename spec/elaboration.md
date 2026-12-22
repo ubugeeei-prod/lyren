@@ -572,6 +572,68 @@ an ABI transition or a verified compatible wrapper. Invalidate dependent
 lowering when the interface changes. Preserve the same contract across
 optimization profiles. See the [acceptance cases](../tests/elaboration/README.md#erasure).
 
+### Usage inference and polymorphism
+
+Adopt a common usage model with inference at the surface. An omitted
+annotation asks for inference. It never grants copying or forgetting.
+Explicit and implicit binders use the same judgment. A binder can demand
+erasure, exactly one consumption, or a quantified usage shared with another
+binder. The spelling of new annotations is pending. The existing zero
+examples retain their meaning. No special syntax for every grade is required.
+
+| Contract | Permitted consuming uses per reachable exit |
+| --- | --- |
+| Zero | None. No runtime demand, including reads or cleanup of the erased input. |
+| Linear | Exactly one. Transfer the duty or discharge it by a permitted action. |
+| Affine | At most one. Leaving it unused requires permitted disposal. |
+| Unrestricted | Arbitrarily many, subject to the required copy and drop capabilities. |
+
+Use these as contracts, not a four-element list of exact counts.
+Track lower and upper bounds internally. Sequence adds counts on the
+same path. Alternative exits take the minimum lower and maximum upper
+bound. Never sum mutually exclusive branches. For each exit check both
+the lower and upper bound against the contract. Keep enough path and
+place information to reject a repeated move even before a later divergent
+call. Only rule out an impossible exit with checked evidence.
+
+A read through a borrow consumes no owner, yet still requires runtime
+access. A retained owner with zero explicit moves may need a destructor.
+Neither case establishes erasure. Ordinary automatic disposal cannot
+satisfy a linear promise. An explicit permitted drop, transfer to a new
+owner or registered cleanup that actually consumes the resource once
+can satisfy it. A linear binder constrains this call. A linear value
+carries its outstanding duty across storage, return and capture.
+Forwarding a linear value is one consumption here and creates a duty
+at the destination. Never turn it into a freely discardable payload.
+
+Infer ordinary uses before requesting annotations. A generic identity
+forwards once. Duplication requires a copy capability. Generic discard
+requires permission to drop. Check implicit cleanup, failure, cancellation
+and skipped callbacks. A signature may strengthen the required contract
+only if the implementation checks against it. At a boundary without a
+body require an explicit witness for any promised exact use.
+
+### Higher-order use
+
+For direct forwarding in `let apply := | f x -> f x`, infer a shared
+usage parameter for the demand of f on its input and the demand on x,
+when the parameter is independent of the environment and the forwarded
+value has no other use. Instantiate at each call. Recheck the body for
+every admitted usage, including zero, without assuming copy or drop for
+an arbitrary type. Keep conditional capability obligations. A symbolic
+quantity is a constraint on uses, not a runtime branch discriminator.
+Reject inconsistent constraints. Request an annotation if no unique
+contract or valid generalization is available.
+
+Distinguish invoking f, consuming its captures, using its input, and
+evaluating the argument expression. In strict `f (g x)`, g runs once
+on the path that reaches it even if f ignores or copies its result.
+Do not multiply argument evaluation counts by result demand. Preserve
+observable effects, failure and destruction across specialization.
+Only lift a callback count from a length when traversal, early exit and
+cancellation contracts justify that count. A lazy map alone promises
+no calls. See [usage scenarios](../tests/elaboration/README.md#usage).
+
 ## Acceptance and trust
 
 Before erasure, rederive types of explicit terms in lexical scope, including
