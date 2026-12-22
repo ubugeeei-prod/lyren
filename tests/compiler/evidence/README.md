@@ -134,8 +134,10 @@ the other type.
 ## Goals at a cursor
 
 Suite 37 builds the [goal reporter](../../../lyren/compiler/dependent/README.md#goals-at-a-cursor)
-from the same trimmed core as the acceptance rows, then [goals.lr](goals.lr)
-sends every row of [cases.jsonl](../../dependent/goals/cases.jsonl). A row
+from the same core as the acceptance rows and trims the whole unit,
+including the grammar scan and the reporter, to fit C0's 81,919 bytes.
+Then [goals.lr](goals.lr) sends every row of
+[cases.jsonl](../../dependent/goals/cases.jsonl). A row
 names a fixture or carries its source, gives the cursor byte offset and
 ends with the exact JSON object that the reporter must write. Each run
 must exit 0 with empty stderr. All 29 rows must pass. With the acceptance

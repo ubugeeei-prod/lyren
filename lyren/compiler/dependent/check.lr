@@ -250,10 +250,10 @@ let contextual :=
 let infer :=
   | (b : bytes, env : u32, term : u32) : u32 -> contextual (b, env, term, 0)
 
-let checked :=
-  | (b : bytes, env : u32, term : u32, expected : u32, code : u32) : u32 -> (
-    let entry := contextual (b, env, term, expected);
-
+// The value of the checked entry of term if its type converts to the
+// expected one, else a mismatch with that code.
+let fits :=
+  | (b : bytes) (term entry expected code : u32) : u32 -> (
     let actual := second b entry;
     match true with
       | _ when convertible b actual expected -> first b entry
@@ -265,6 +265,10 @@ let checked :=
         reject (b, code, at_pos b term)
       )
   )
+
+let checked :=
+  | (b : bytes, env : u32, term : u32, expected : u32, code : u32) : u32 ->
+    fits b term (contextual (b, env, term, expected)) expected code
 
 // Keep a transparent call's result even if the caller later discards it.
 // The substitution and result point to each other. Only the result
@@ -291,20 +295,74 @@ let applied :=
       | _  -> typed b (apply b head value) result
   )
 
-// Positional arguments fill explicit inputs only, so an implicit input
-// rejects them until implicit arguments can be supplied. An input with
-// an inferred zero takes its argument like an @ 0 input.
+// A type that fills an implicit input must inhabit its domain (E37).
+let inhabits :=
+  | (b : bytes) (arg value domain : u32) : u32 -> (
+    let rank := sort_of b value;
+    match rank with
+      | 0 -> 0
+      | _ -> fits b arg (typed b value (universe b rank)) domain 37
+  )
+
+// Fill the implicit inputs before an explicit one from the type actual of
+// its argument arg, so each use instantiates the schema afresh. A level
+// needs no check, a type must inhabit its domain. Each value becomes an
+// ordinary argument, which the kernel rechecks. Zero if an input has no
+// solution.
+let implicit_inputs :=
+  | (b : bytes) (env fn arg actual : u32) : u32 -> (
+    let ty := second b fn;
+    match true with
+      | _ when failed b -> 0
+      | _ when implicit_input b ty -> (
+        let found := solution b (first b ty) (third b ty) actual;
+
+        let value := match get (b, ty) with
+          | 17 -> found
+          | _  -> inhabits b arg found (second b ty);
+        match value with
+          | 0 -> 0
+          | _ -> implicit_inputs b env (applied b env fn value) arg actual
+      )
+      | _ -> fn
+  )
+
+// An input with an inferred zero takes its argument like an @ 0 input.
+let multiplier :=
+  | (b : bytes) (key : u32) : u32 -> match zero_inferred (b, key) with
+    | true  -> 0
+    | false -> scaled (b, second b key)
+
+// A positional argument fills the first explicit input. Infer it once at
+// that input's multiplier, since inference records each occurrence, then
+// fill the implicit inputs before it and check it against the filled
+// domain (E37). An implicit input it does not determine rejects it (E36).
+let implicit_call :=
+  | (b : bytes) (env fn arg : u32) : u32 -> (
+    let explicit := explicit_after b (second b fn);
+    match explicit with
+      | 0 -> reject (b, 36, at_pos b arg)
+      | _ -> (
+        let outer := push_multiplier (b, multiplier b (first b explicit));
+        let entry := infer (b, env, arg);
+        let _ := pop_multiplier (b, outer);
+
+        let filled := implicit_inputs b env fn arg (second b entry);
+        match filled with
+          | 0 -> reject (b, 36, at_pos b arg)
+          | _ -> applied b env filled (fits b arg entry (second b (second b filled)) 37)
+      )
+  )
+
+// Positional arguments fill explicit inputs only.
 let argument :=
   | (b : bytes, env : u32, fn : u32, arg : u32) : u32 -> (
     let ty := second b fn;
     let key := first b ty;
-    let m := match zero_inferred (b, key) with
-      | true  -> 0
-      | false -> scaled (b, second b key);
     match get (b, ty) with
-      | 17 -> rank_of b env arg
+      | 17 when (braces (b, key)) == 0 -> rank_of b env arg
       | 11 when (braces (b, key)) == 0 -> (
-        let outer := push_multiplier (b, m);
+        let outer := push_multiplier (b, multiplier b key);
         let value := checked (b, env, arg, second b ty, 37);
         let _ := pop_multiplier (b, outer);
         value
@@ -346,6 +404,7 @@ let call :=
           let right := applied b env (second b arms) value;
           alternatives (b, left, right, (third b ty) - 1)
         )
+      | _ when implicit_input b ty -> implicit_call b env fn arg
       | _  -> applied b env fn (argument (b, env, fn, arg))
   )
 
