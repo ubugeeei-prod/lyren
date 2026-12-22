@@ -52,7 +52,10 @@ program without a row fails the replay.
 ## Adjacent cases
 
 Each of the first ten programs lends one stream, or one count, to a
-single call. The next three show the order of destruction that
+single call. The next four pass an exclusive loan on: a `ref` input
+reborrows it for reading until its call returns, so the reader conflicts
+with an exclusive loan to the same call, and a shared loan never becomes
+exclusive. The next three show the order of destruction that
 destruction_order starts from, with no custom destructor: an owner's
 own resource first, then its fields from the last one declared, and a
 call's owners from the last one acquired. parenthesized_readers runs two
@@ -77,6 +80,10 @@ read `unsupported 1` and `unsupported 5`.
 | [copied_count](cases/copied_count.lr) | reserve | Copying a reserved `u32` only reads it. |
 | [sequenced](cases/sequenced.lr) | reserve | After `size stream` returns, `close stream` may take the stream. |
 | [outer_reader](cases/outer_reader.lr) | reserve | A stream lent to `measure` cannot move inside its argument. Run anyway, `measure` reads a dropped stream: invalid 5. |
+| [reborrowed_reader](cases/reborrowed_reader.lr) | reserve | `grow` holds the stream exclusively, and `size stream` reborrows it for reading. |
+| [read_then_write](cases/read_then_write.lr) | reserve | After that reader returns, `append stream` takes the exclusive loan on. |
+| [reborrowed_overlap](cases/reborrowed_overlap.lr) | overlap | `append stream stream` lends the exclusive loan exclusively, then reads it: rejected at the second `stream`. |
+| [strengthened](cases/strengthened.lr) | overlap | A shared loan given to a `mut` input is a type error. |
 | [field_order](cases/field_order.lr) | order | `pair` with fields `a` then `b` destroys `pair`, then `b`, then `a`. |
 | [nested_fields](cases/nested_fields.lr) | order | A field that owns fields drops them the same way: `outer,third,inner,second,first`. |
 | [inputs_order](cases/inputs_order.lr) | order | `keep (first 1) (second 2)` destroys `second`, then `first`. |
@@ -135,7 +142,11 @@ only a bare name, as the evaluator did before, makes
 parenthesized_readers drop the stream twice, `run: did not complete`.
 Using a view without asking whether its resource lives, as the evaluator
 did before invalid 5, lets moved_while_lent run to `value 4`, `witness:
-differs from the run`. The others change `lend_argument` and `end_loan`.
+differs from the run`. Giving an exclusive loan to a `ref` input whole,
+as the checker did before it reborrowed one, rejects case
+reborrowed_reader as a type error, and letting a shared loan pass to a
+`mut` input accepts case strengthened: both stop with `verdict: differs
+from the status`. The others change `lend_argument` and `end_loan`.
 
 - Never rejecting a shared loan to the call that holds the exclusive
   one: row overlap is accepted, `verdict: differs from the status`.
@@ -180,7 +191,7 @@ printf D | cat - image | ./evaluator
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite, five
-compilations, 25 programs and the 282 of the loan matrix included, in
-3.7 s of user time and 12.4 s of wall time while other builds shared
+compilations, 29 programs and the 282 of the loan matrix included, in
+3.8 s of user time and 13.6 s of wall time while other builds shared
 the machine. On Linux CI the 516 programs of #831 took the suite from
 3.7 to 8.9 seconds.
