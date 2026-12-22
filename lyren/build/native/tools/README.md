@@ -57,8 +57,8 @@ generator with empty input and save its 771-byte stdout as mode 0700.
 For `lr-tools`, use `tool_source` to combine the common prefix,
 `lyren/std/utf8.lr`, the generated checker binding, `argv.lr`, `policy.lr`,
 `query.lr`, `output.lr`, `command.lr`, `checker.lr`, `store.lr`,
-`module.lr`, the driver's `native/paths.lr`, `project.lr` and `main.lr`
-in order.
+`module.lr`, the driver's `native/paths.lr`, `select.lr`, `project.lr` and
+`main.lr` in order.
 
 The builder hard-links `check` as `lyren-check` and embeds the final
 executable's SHA-256 digest in `lr-tools`. For an S0 check the driver
@@ -100,6 +100,7 @@ the CLI diagnostic renderer for human or JSON output.
 | 47 | Print the active SDK path that operation 45 links against. |
 | 48 | Check an ordinary `.config.lr` and compile its evaluation program. |
 | 49 | Run `lr new` or `lr init` with inherited streams. |
+| 50 | Resolve the manifest's tool pins, or list the store and bundled lr. |
 
 For operation 26 a leading equals byte distinguishes an empty value from
 an absent variable. Only ENOENT yields the missing kind for operation 27.
@@ -109,7 +110,13 @@ prints a tab-separated tool, version and executable for each release
 whose directory, `bin` directory and executable pass the operation 27
 checks. An inspection error stops the walk, and the driver prints none
 of its rows. Operation 25 rereads stdout only after the linker exits
-successfully. Operation 30 preserves the driver's exit code. Operation 36
+successfully. Operation 30 preserves the driver's exit code.
+Operation 50 reads LR_HOME and the pin rows on stdin and checks each
+pin as operation 31 checks a release. Mode 0 prints the pins for `lr
+toolchain show`. Modes 1 and 2 stop at the first missing or unusable
+pin, and mode 2 prints the ID, executable and `bin` directory that the
+driver binds, with empty fields for the bundled lr. Mode 3 prints the
+bundled lr and then operation 31's rows for `lr toolchain list`. Operation 36
 drains stdout up to 16 MiB and keeps the last 4096 bytes on failure.
 Operation 43 prints nothing for an accepted source and the checker's
 `E<code>@<offset>` line without its LF for a rejection. Operation 45
