@@ -1,0 +1,197 @@
+// Inlay hints show the type of a name that a let declares without one.
+// The rows of lr types, or of the renderer for dependent source, give
+// the type of every occurrence in source order. A row gets a hint when
+// the snapshot spells let and blanks before its name, then blanks and
+// `:=` or `=` after it. Clauses spell their own types and get none.
+
+// A reply shows at most this many hints. A label shows at most this
+// many bytes of a type, then an ellipsis.
+let hint_limit := 4096
+
+let label_limit := 40
+
+// The JSON pieces of one reply, allocated once: the position key, the
+// label key, the end of a hint, an ellipsis and the keys of a point.
+let hint_text := new (bytes, bytes, bytes, bytes, point_keys)
+
+let hint_pieces :=
+  | (_ : u32) : hint_text -> hint_text (
+    "{\"position\":",
+    ",\"label\":\": ",
+    "\",\"kind\":1,\"paddingLeft\":true}",
+    "\\u2026",
+    point_pieces 0
+  )
+
+// Let must start a word: the byte before it cannot continue a name.
+let let_before :=
+  | (b : bytes, name : u32) : bool -> (
+    let gap := before_gap (b, name);
+    let start := gap - 3;
+    match true with
+      | _ when gap == name                    -> false
+      | _ when gap < 270007                   -> false
+      | _ when start == 270004                -> spells_let (b, start)
+      | _ when name_byte (get (b, start - 1)) -> false
+      | _                                     -> spells_let (b, start)
+  )
+
+// Blanks and `:=` or `=` follow the name. Return where the value starts,
+// or zero for a type annotation or anything else.
+let value_start :=
+  | (b : bytes, i : u32, end : u32) : u32 -> (
+    let k := skip_blanks (b, i, end);
+    let colon := match (get (b, k)) == 58 with
+      | true  -> 1
+      | false -> 0;
+    let equals := k + colon;
+    match true with
+      | _ when (end - k) < 2           -> 0
+      | _ when (get (b, equals)) == 61 -> equals + 1
+      | _                              -> 0
+  )
+
+let skip_layout :=
+  | (b : bytes, i : u32, end : u32) : u32 -> match true with
+    | _ when i == end               -> i
+    | _ when (get (b, i)) == 32     -> skip_layout (b, i + 1, end)
+    | _ when (get (b, i)) == 13     -> skip_layout (b, i + 1, end)
+    | _ when ((get (b, i)) - 9) < 2 -> skip_layout (b, i + 1, end)
+    | _                             -> i
+
+// A value that starts with a bar is a clause, even on the next line.
+let opens_clause :=
+  | (b : bytes, value : u32, end : u32) : bool -> (
+    let v := skip_layout (b, value, end);
+    match v == end with
+      | true  -> false
+      | false -> (get (b, v)) == 124
+  )
+
+let declares :=
+  | (b : bytes, name : u32, width : u32, end : u32) : bool -> (
+    let value := match let_before (b, name) with
+      | true  -> value_start (b, name + width, end)
+      | false -> 0;
+    match true with
+      | _ when value == 0                   -> false
+      | _ when opens_clause (b, value, end) -> false
+      | _                                   -> true
+  )
+
+// A row holds an offset, a name and a type, separated by tabs. Return
+// the address after the name when the row gets a hint, or zero. The type
+// must not be empty, and the snapshot must spell the name at the offset.
+let hint_end :=
+  | (b : bytes, n : u32, initial : u32, label : u32, label_end : u32) : u32 -> (
+    let at := magnitude (b, 410000, initial, 0);
+    let width := label - (initial + 1);
+    let spelled := match true with
+      | _ when label_end < (label + 2) -> false
+      | _ when width == 0              -> false
+      | _ when n < at                  -> false
+      | _ when (n - at) < width        -> false
+      | _ -> equal (b, 270004 + at, b, initial + 1, width);
+    let declared := match spelled with
+      | true  -> declares (b, 270004 + at, width, 270004 + n)
+      | false -> false;
+    match declared with
+      | true  -> (270004 + at) + width
+      | false -> 0
+  )
+
+// A long type keeps its first label_limit bytes, cut before a
+// continuation byte, and an ellipsis.
+let hint_label :=
+  | (b : bytes, label : u32, label_end : u32, ellipsis : bytes) : u32 ->
+    match (label_end - label) < (label_limit + 1) with
+      | true  -> escaped (b, label, label_end - label)
+      | false -> (
+        let cut := scalar_start (b, label, label + label_limit);
+        let _ := escaped (b, label, cut - label);
+        emit ellipsis
+      )
+
+let hint_item :=
+  | (
+    b : bytes, at : place, label : u32, label_end : u32, text : hint_text,
+    comma : bool
+  ) : u32 -> (
+    let hint_text (position_key, label_key, close, ellipsis, keys) := text;
+    let _ := match comma with
+      | true  -> write 44
+      | false -> 0;
+    let _ := emit position_key;
+    let _ := text_point (at, keys);
+    let _ := emit label_key;
+    let _ := hint_label (b, label, label_end, ellipsis);
+    emit close
+  )
+
+// What one reply walks: the size of the snapshot, the first and last
+// requested lines and the JSON pieces.
+let hint_scan := new (u32, u32, u32, hint_text)
+
+// Show the hint of one row on a requested line. Return the place after
+// its name and the number of hints shown. A row without a hint, or one
+// before the previous hint, leaves the place where it was.
+let hint_row :=
+  | (
+    b : bytes, scan : hint_scan, end : u32, from : place, shown : u32
+  ) : (place, u32) -> (
+    let hint_scan (n, first, last, text) := scan;
+    let initial := find (b, 410000, end, 9);
+    let label := find (b, initial + 1, end, 9);
+    let label_end := find (b, label + 1, end, 9);
+    let after := hint_end (b, n, initial, label, label_end);
+    let place (here, _, _) := from;
+    let to := match true with
+      | _ when after == 0   -> from
+      | _ when after < here -> from
+      | _                   -> advance_place (b, from, after);
+    let place (moved, line, _) := to;
+    let shows := match true with
+      | _ when moved == here -> false
+      | _ when line < first  -> false
+      | _ when last < line   -> false
+      | _                    -> true;
+    let _ := match shows with
+      | true  -> hint_item (b, to, label + 1, label_end, text, 0 < shown)
+      | false -> 0;
+    match shows with
+      | true  -> (to, shown + 1)
+      | false -> (to, shown)
+  )
+
+// Rows come in source order, so the place only moves forward and one
+// reply walks the snapshot once. It stops after the last requested line.
+let hint_rows :=
+  | (b : bytes, scan : hint_scan, left : u32, from : place, shown : u32) : u32 -> (
+    let end := fact_line (b, 410000, left);
+    match true with
+      | _ when end == 0            -> shown
+      | _ when shown == hint_limit -> shown
+      | _ -> (
+        let rest := left - ((end - 410000) + 1);
+        let (to, count) := hint_row (b, scan, end, from, shown);
+        let hint_scan (_, _, last, _) := scan;
+        let place (_, line, _) := to;
+        match last < line with
+          | true  -> count
+          | false -> hint_rows (b, scan, rest, to, count)
+      )
+  )
+
+// The router wrote the first and last requested lines after the request
+// ID, each after a tab.
+let hint_reply :=
+  | (b : bytes, n : u32, left : u32, context : u32) : u32 -> (
+    let tab := find (b, 1, 1 + context, 9);
+    let gap := find (b, tab + 1, 1 + context, 9);
+    let first := magnitude (b, tab + 1, gap, 0);
+    let last := magnitude (b, gap + 1, 1 + context, 0);
+    let scan := hint_scan (n, first, last, hint_pieces 0);
+    let _ := emit ",\"result\":[";
+    let _ := hint_rows (b, scan, left, place (270004, 0, 0), 0);
+    emit "]}"
+  )

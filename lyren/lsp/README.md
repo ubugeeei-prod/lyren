@@ -84,6 +84,18 @@ only. A reply lists at most 4,096 occurrences. Each one continues the
 line and column count of the previous one, so a reply costs one pass
 over the source.
 
+Inlay hints are opt-in. A client that sets `inlayHints` to `true` in its
+`initializationOptions` gets `inlayHintProvider`, and
+`textDocument/inlayHint` then shows the type of each name that a `let`
+declares without one. The hint sits right after the name and reads as
+the annotation would, so `let answer := id u32 42` shows `: u32` after
+`answer`. It has kind Type and padding on its left. Clauses spell their
+own types, and patterns, typed lets and parameters get no hint. A reply
+covers the requested lines, shows at most 4,096 hints and cuts a type
+after 40 bytes with an ellipsis. The rows are those of hover, so a
+rejected snapshot has no hints. Without the option the method is not
+found.
+
 The current server handles one request at a time. It has no indexing,
 cross-file resolution, identifier completion or rename. Frames are limited
 to 8 MiB and headers to 8 KiB. The individual Lyren tools have smaller
@@ -105,10 +117,14 @@ Both S0 filters start with `common.lr`. Join files with newlines.
 They share UTF-16 coordinates, hover ranges and snapshot framing.
 
 * For the router append `../compiler/dependent/dialect.lr`, `response.lr`,
-  `json.lr`, `docs.lr`, `tool_reply.lr` and `server.lr`.
+  `json.lr`, `docs.lr`, `tool_reply.lr`, `hints.lr` and `server.lr`.
   It handles JSON-RPC, lifecycle, document versions and incremental edits.
   It also renders formatter replies and every hover from tool rows.
-  `docs.lr` reads the `///` block above a declaration as text.
+  `docs.lr` reads the `///` block above a declaration as text, and
+  `hints.lr` keeps the rows of lets without a type. The joined router
+  exceeds the 81,919 bytes that C0 reads, so drop indentation and
+  comment lines first with [bind_input.lr](../build/native/bind_input.lr),
+  as the workspace builder does.
 * Append `response.lr`, the [checker sources][checker] and `render.lr` for diagnostics
   and the rows of dependent hover. The [CLI filter][checker] links the same
   checker with the specializer and has its own request protocol.
@@ -123,7 +139,10 @@ is empty. A stored snapshot starts with the four-byte document version.
 Phase 255 asks for a parse-error response.
 
 Empty replies require no action. Replies starting with 0, 1 or 2 set
-the lifecycle state and carry a response. Operations 3 and 4 exit after
+the lifecycle state and carry a response. Initialize may instead start
+its reply with 6 for Markdown hover, or 7 and 8 for plain and Markdown
+hover with inlay hints. The host keeps that state across replies that
+start with 1. Operations 3 and 4 exit after
 or before shutdown. Operations 6–8 carry new snapshots and select the S0,
 config or dependent checker respectively. Operation 14 carries a standalone
 suite. The host keeps lint and optional template diagnostics for suites
@@ -134,10 +153,12 @@ Operation 10 requests formatting and carries a JSON-encoded request ID.
 Operations 12 and 13 ask about the name under the cursor in S0 and
 dependent source respectively. Both carry a little-endian u32 followed by
 the JSON-encoded request ID. Its low 17 bits are the zero-based cursor
-byte offset. Bit 17 asks for Markdown, bits 18 and 19 give the query
-(hover 0, definition 1, references 2, highlights 3) and bit 20 includes
-the declaration in references. For definition and references the ID is
-followed by a tab and the JSON-encoded document URI. The router scans the
+byte offset. Bit 17 asks for Markdown, bits 18 to 20 give the query
+(hover 0, definition 1, references 2, highlights 3, inlay hints 4) and
+bit 21 includes the declaration in references. For definition and
+references the ID is followed by a tab and the JSON-encoded document
+URI. Inlay hints have no cursor. Their ID is followed by the first and
+last requested lines in decimal, each after a tab. The router scans the
 current snapshot for each request, so edits can change the grammar.
 
 For replies, the host sends operations 10–12 to the router and 6–9 to the
@@ -155,7 +176,8 @@ Two columns follow: the byte offset of the name that introduces it, a
 declaration or a binder, and the clause a use selected, or 0. A name with
 two signatures then lists each one in a column. For references and
 highlights the renderer instead writes the offset and spelling of every
-occurrence with that origin.
+occurrence with that origin, and for inlay hints the `lr types` row of
+every occurrence.
 The facts packet is empty on analysis failure. The router reads one TSV
 row at a time, with a 256 KiB limit per row including LF, and checks the
 spelling against the source, also at the declaration offset. It returns
