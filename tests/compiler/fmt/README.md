@@ -28,11 +28,11 @@ written too.
 
 The runner also formats every tracked `.lr` file below `lyren/.x/tests`,
 `lyren/.x/spec`, `lyren/syntax`, `lyren/fmt`, `tests/dependent` and the
-guard and default cases in `tests/compiler`. A second `lr fmt --next`
-over each result must print it unchanged. [check.lr](check.lr), built
-after the syntax library and
-[rewrite.lr](../syntax/rewrite.lr), then judges the first result without
-the layout pass:
+`cases` directory of each suite in `tests/compiler`, such as the guard,
+default and recursion cases. A second `lr fmt --next` over each result
+must print it unchanged. [check.lr](check.lr), built after the syntax
+library and [rewrite.lr](../syntax/rewrite.lr), then judges the first
+result without the layout pass:
 
 - A complete source must parse completely after formatting, to the same
   tree before name resolution.
@@ -44,7 +44,7 @@ the layout pass:
 The checker keeps the parse arena, its input and both trees in one
 983,040-byte arena, so sources over 24 KiB only take the second pass.
 The runner prints the tally. When this was written it read
-`fmt: sources at a fixed point, 283 laid out, 26 kept, 0 over 24 KiB`.
+`fmt: sources at a fixed point, 308 laid out, 26 kept, 0 over 24 KiB`.
 The kept sources declare with `=`, as S0 and older drafts do, which the
 next dialect does not parse. S0 revision 7 sources, such as the syntax
 library itself, parse as the next dialect and lay out like it.
@@ -67,7 +67,7 @@ input. A tab is whitespace between tokens like a space, so a tab variant
 must also get the verdict of its source and, once laid out, exactly the
 source's layout.
 
-When this was written the tally read `fmt: variants at a fixed point, 282
+When this was written the tally read `fmt: variants at a fixed point, 307
 laid out, 26 kept, 0 too large to check, 1 refused at a limit`. A layout
 that keeps a token on the line of the comment before it passes every
 other check here and fails on a comment variant with `formatted text
@@ -81,7 +81,7 @@ then build check.lr and respace.lr after the seven `lyren/syntax`
 sources and `tests/compiler/syntax/rewrite.lr` like any C0 unit. The
 runner's `main` assembles both with the Linux filter, so replace it with
 one that takes their paths as the third and fourth arguments. On Apple
-silicon both scans over 309 sources took 35 s, mostly in process
+silicon both scans over 334 sources took 37 s, mostly in process
 start-up. A source starts `lr` twice in the first scan and the checker
 once, and in the second a tab variant starts both one more time. Each
 `lr` starts its filter.
