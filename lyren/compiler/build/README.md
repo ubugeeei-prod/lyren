@@ -103,7 +103,10 @@ the module with C14 before any program is built. This covers helpers at
 any depth and the trapping bodies of host imports, which plain C0 never
 binds. The host itself reads the request before the root runs and writes
 rows only after it returns. Publication checks every name and path first,
-so a rejected value leaves no rows.
+so a rejected value leaves no rows. A trap or exhausted fuel ends the
+program before publication. It prints nothing and exits 1, so it stays
+distinct from a C diagnostic. A diverging root runs out of the native
+fuel after about two seconds on Apple silicon.
 
 In C0 a module can reach the outside world only through stream I/O or
 the trusted host imports of the
