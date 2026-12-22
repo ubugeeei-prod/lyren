@@ -29,6 +29,10 @@ changing its ID to an unknown one must trap with empty stdout.
 A rule with a fixture can still be skipped. A passing rejection means the
 adapter matched a rejection expectation. No compiler is invoked on the
 corpus by this adapter. The denominator includes unsupported cases.
+`probes corpus` then runs the
+[compiler adapter](../tests/corpus/README.md#compiler-adapter) with the
+lr that `probes pack` staged, records compiler.log and appends its
+totals to the report. Those totals never fail the step.
 
 The reader accepts LF lines up to 1,023 bytes, IDs up to 12 bytes, and
 246 groups with Markdown-safe names up to 111 bytes. Its fixed table

@@ -152,7 +152,7 @@ let coverage_input :=
   )
 
 let render_coverage :=
-  | (dir : u32, data : u32) : u32 -> (
+  | (dir : u32, data : u32, compiler : u32) : u32 -> (
     let seed := native_seed 0;
     let image := compiler_image 0;
     let c0 := stage_exe (dir, "coverage-c0", run (seed, image));
@@ -160,7 +160,32 @@ let render_coverage :=
     let path := stage_file (dir, "coverage.b0", ir);
     let program := stage_exe (dir, "coverage", run (seed, path));
     let input := stage_file (dir, "coverage.in", coverage_input data);
-    record ("coverage.md", run (program, input))
+    record ("coverage.md", append (run (program, input), compiler))
+  )
+
+// The compiler adapter checks fragments with the lr that pack staged. It
+// measures coverage and does not fail the step, so a missing lr only
+// turns every case into a skip.
+let compiler_cases :=
+  | (tmp : u32, runner : u32) : u32 -> (
+    let entry := from_tree (0, 0, "cat\ttests/corpus/compiler.lr");
+    let body := append (host_sources 0, with_json (0, entry));
+    let src := stage_file (tmp, "compiler.lr", body);
+    let bound := run (join (tmp, literal "bind"), src);
+    let table := stage_file (tmp, "compiler.lrp", bound);
+    let linked := run (join (tmp, literal "link"), table);
+    let adapter := stage_exe (tmp, "compiler", linked);
+    let lr := join (tmp, literal "workspace-tools/lr");
+    let tail := cat (adapter, literal "\t", lr);
+    let argv := cat (runner, literal "\t--adapter\t", cat (tail, literal "\t", tmp));
+    let _ := capture (argv, 0);
+    let _ := log (stream 2);
+    let data := stream 1;
+    let _ := record ("compiler.log", data);
+    let path := stage_file (tmp, "compiler.log", data);
+    let totals := command (append (literal "tail\t-n1\t", path));
+    let lead := "\nThe compiler adapter runs `lr check --dependent`. Totals:\n\n```\n";
+    cat (literal lead, totals, literal "```\n\ncompiler.log lists the other cases.\n")
   )
 
 let corpus_c0 :=
@@ -188,14 +213,19 @@ let corpus_tool :=
     seed_program (tmp, c0, leaf, with_json (dir, contents))
   )
 
-let runner_source :=
+let host_sources :=
   | (dir : u32) : u32 -> (
     let process := "cat\tlyren/compiler/backends/native/process.lr";
     let extra := "cat\tlyren/compiler/backends/native/host_process.lr";
     let api := "cat\tlyren/build/native/host.lr";
     let base := from_tree (dir, 0, process);
     let host := from_tree (dir, 0, extra);
-    let host_src := cat (base, host, from_tree (dir, 0, api));
+    cat (base, host, from_tree (dir, 0, api))
+  )
+
+let runner_source :=
+  | (dir : u32) : u32 -> (
+    let host_src := host_sources dir;
     let compare := "cat\t.x/audit.lr\ttests/corpus/compare.lr";
     let request := "cat\ttests/corpus/request.lr\ttests/corpus/verify.lr";
     let entry := "cat\ttests/corpus/run.lr";
@@ -285,7 +315,8 @@ let corpus :=
     let _ := log (stream 2);
     let data := stream 1;
     let _ := record ("adapter.log", data);
-    let _ := render_coverage (dir, data);
+    let compiler := compiler_cases (dir, runner);
+    let _ := render_coverage (dir, data, compiler);
     match status with
       | 0 -> 0
       | 2 -> 0

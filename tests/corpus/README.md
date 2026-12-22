@@ -64,3 +64,27 @@ and response at 65,536 bytes. The [JSON reader](../../lyren/lsp/json.lr)
 checks nesting, duplicate keys, UTF-8 and trailing input. Each reply is
 decoded in a separate process so a malformed reply counts as a single
 error. The [protocol](../README.md) describes filtering and exit codes.
+
+## Compiler adapter
+
+[compiler.lr](compiler.lr) answers check observations of expression and
+module fragments with `lr --ai check --dependent`. It writes the decoded
+source, the diagnostics and the output to its scratch directory. Every
+other observation and every scenario, whose setup is prose, returns
+unsupported. Exit 0 is acceptance. Exit 1 is a rejection unless the
+first diagnostic is E30 or E31, which are syntax errors, or E32, an
+unknown name. Those, a crash and a timeout count as unsupported, so a
+missing feature never passes a negative case.
+
+```
+n=lyren/compiler/backends/native
+cat "$n"/{process,host_process}.lr lyren/build/native/host.lr \
+  lyren/lsp/{common,json}.lr tests/corpus/compiler.lr |
+  "$work/bind" | "$work/link" > "$work/compiler"
+chmod 700 "$work/compiler"
+"$work/runner" "$work" --adapter "$work/compiler" "$work/lr" "$work"
+```
+
+A rejection still does not show its reason. `0b102` and `42u32` pass
+because lr reads a second argument (E36), not because it checks the
+literal.
