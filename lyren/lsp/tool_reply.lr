@@ -473,12 +473,14 @@ let row_declaration :=
       | false -> declared_name (b, tabs, end, n, name, width)
   )
 
-let hover_result :=
-  | (b : bytes, start : u32, name : u32, tab : u32, end : u32, n : u32) -> (
+// The row under the cursor: its offset, the address of its name, the tab
+// after the name and the end of the row.
+let hovered_row := new (u32, u32, u32, u32)
+
+let hover_text :=
+  | (b : bytes, row : hovered_row, tabs : row_tabs, declared : u32, rich : bool) -> (
+    let hovered_row (start, name, tab, end) := row;
     let width := tab - name;
-    let rich := (get (b, 0)) == 1;
-    let tabs := columns (b, tab, end);
-    let declared := row_declaration (b, tabs, end, n, name, width);
     let _ := hover_header rich;
     let _ := escaped (b, name, width);
     let _ := signature (b, tab, tabs, end, rich);
@@ -486,6 +488,37 @@ let hover_result :=
     let _ := clause_note (selected_clause (b, tabs, end), rich);
     let _ := doc_comment (b, declared, rich);
     hover_range (b, start, width)
+  )
+
+// A definition is the declaration's own name in the same document. Its
+// URI follows the request ID and a tab in the context packet. A local or
+// an unresolved name has no definition.
+let definition_result :=
+  | (b : bytes, declared : u32, width : u32, context : u32) -> (
+    let tab := find (b, 1, 1 + context, 9);
+    match true with
+      | _ when declared == 0          -> emit ",\"result\":null}"
+      | _ when tab == (1 + context)   -> emit ",\"result\":null}"
+      | _ -> (
+        let _ := emit ",\"result\":{\"uri\":";
+        let _ := send (b, tab + 1, context - tab);
+        let _ := emit ",\"range\":{\"start\":";
+        let _ := coordinate (b, 270004, declared, 0, 0);
+        let _ := emit ",\"end\":";
+        let _ := coordinate (b, 270004, declared + width, 0, 0);
+        emit "}}}"
+      )
+  )
+
+let answer_row :=
+  | (b : bytes, row : hovered_row, n : u32, context : u32) -> (
+    let hovered_row (_, name, tab, end) := row;
+    let flags := get (b, 0);
+    let tabs := columns (b, tab, end);
+    let declared := row_declaration (b, tabs, end, n, name, tab - name);
+    match flags with
+      | 2 -> definition_result (b, declared, tab - name, context)
+      | _ -> hover_text (b, row, tabs, declared, flags == 1)
   )
 
 // The offset must be inside this snapshot before we add the name width.
@@ -512,7 +545,7 @@ let fact_matches :=
     )
 
 let hover_rows :=
-  | (b : bytes, cursor : u32, n : u32, left : u32) : u32 -> (
+  | (b : bytes, cursor : u32, n : u32, left : u32, context : u32) : u32 -> (
     let end := fact_line (b, 410000, left);
     match end with
       | 0 -> emit ",\"result\":null}"
@@ -521,9 +554,11 @@ let hover_rows :=
         let start := magnitude (b, 410000, initial, 0);
         let name := initial + 1;
         let tab := find (b, name, end, 9);
+        let row := hovered_row (start, name, tab, end);
+        let rest := left - ((end - 410000) + 1);
         match fact_matches (b, cursor, n, start, name, tab, end) with
-          | true  -> hover_result (b, start, name, tab, end, n)
-          | false -> hover_rows (b, cursor, n, left - ((end - 410000) + 1))
+          | true  -> answer_row (b, row, n, context)
+          | false -> hover_rows (b, cursor, n, rest, context)
       )
   )
 
@@ -531,10 +566,8 @@ let tool_reply :=
   | (b : bytes, op : u32) -> (
     let cursor := match op with
       | 12 -> (
-        let (pos, rich) := hover_cursor 0;
-        let _ := match rich with
-          | true  -> put (b, 0, 1)
-          | false -> 0;
+        let (pos, flags) := hover_cursor 0;
+        let _ := put (b, 0, flags);
         pos
       )
       | _  -> 0;
@@ -542,8 +575,9 @@ let tool_reply :=
     match op with
       | 12 -> (
         let left := read_word 0;
-        let _ := response (b, id);
-        hover_rows (b, cursor, n, left)
+        // A definition's context holds the ID, a tab and the URI.
+        let _ := response (b, (find (b, 1, 1 + id, 9)) - 1);
+        hover_rows (b, cursor, n, left, id)
       )
       | _ -> (
         let m := packet (b, 410000, 262144);
