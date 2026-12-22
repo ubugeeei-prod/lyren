@@ -49,7 +49,6 @@ Prefer clause patterns when they can express the cases directly.
 Binding the input just to match it again hides the rule.
 
 ```lr
-// lint: width=88
 let is_empty :=
   | (0 : u32)        -> true
   | (_ : u32)        -> false
@@ -91,9 +90,8 @@ bindings that merely pass a result along.
   at increasing indentation (L2).
 - Aim for **88 columns** of code. Break long calls at argument boundaries.
   Keep a line intact when wrapping would change exact bytes in a fixture.
-- L6 is opt-in. Put `// lint: width=88` exactly on the first line to enable
-  it. It warns on code beyond byte column 88. Comments, quoted text and
-  trailing whitespace alone do not trigger it.
+- The workspace task `lint_code_width` runs the [width rule](../.x/lint/code_width.lr).
+  No source directive is needed. Keep new files free of lint headers.
 
 ## Read what ships
 

@@ -38,7 +38,8 @@ built-in linter.
 [tabs.lr](tests/rules/tabs.lr) reports every TAB byte. Try it on one
 file with `lr exec lyren/cli/tests/rules/tabs.lr < FILE`. This
 repository's own [line rule](../../.x/lint/lines.lr) reports L7, and its
-`lines` task is part of `lr run check`.
+[width rule](../../.x/lint/code_width.lr) reports L8. The
+`lint_file_length` and `lint_code_width` tasks both run under `lr run check`.
 
 ## Trust and limits
 

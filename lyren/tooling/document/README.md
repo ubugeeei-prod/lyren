@@ -19,7 +19,6 @@ scratch slot for the next revision. This example keeps the broken text in
 `old` and publishes a repaired revision only after a successful edit.
 
 ```lr
-// lint: width=88
 let main :=
   | (_ : u32) -> (
     let old := new_snapshot (128, 8);
