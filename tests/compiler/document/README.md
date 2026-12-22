@@ -75,6 +75,8 @@ adoption limit, which no fixture here reaches.
   backend's instruction budget. Mode `d` exercises 65,535 pending closers,
   `l` exercises 4,096 lines and overflow recovery, and `s` alternates
   4,096 edits between two small slots and checks collisions and ID overflow.
+  After the line and ID overflows, the destination must read as an empty
+  revision at version 4294967295 that no edit can start from.
   Mode `e` replaces 512, 1,024, 2,048 and 4,096 empty lines with the same
   text. Every ID must stay on its line, and `adoption_cost` must equal the
   hand-derived `5 * m - 2`. Before ordered adoption, 256 lines exhausted the
