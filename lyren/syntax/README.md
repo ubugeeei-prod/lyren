@@ -61,8 +61,9 @@ scope       = "{" name {"." name} "}"
 selection   = name ("." (name | number | group))+
 expression  = clauses | arrow
 clauses     = clause+
-clause      = "|" atom* [":" slot] ["when" slot] "->" body
+clause      = "|" atom* [":" result] ["when" slot] "->" body
 slot        = infix                  -- a bar is infix, -> ends the slot
+result      = infix                  -- a bare bar or -> ends the result
 body        = arrow                  -- a bare bar ends the body
 arrow       = infix ["->" arrow]
 infix       = callback (operator callback)*
@@ -85,7 +86,7 @@ element     = binding | sum | spread
 spread      = ".." expression                -- a product component only
 binding     = "let" atom+ [":" expression] ":=" value      -- then ";"
 value       = scope | ["with"] expression    -- rule 13 picks the reading
-sum         = ("|" atom*)+                   -- the first header ends at | or )
+sum         = ("|" atom* [":" result])+      -- the first ends at | or )
 ```
 
 Tokenize `||` and `|>` before a bare bar. Keywords are `let`, `match`,
@@ -174,8 +175,11 @@ any other scalar outside these sets is one error token.
 2. A group opens a fresh context, so `(x | y)` is one infix node. A clause
    list inside the group sets its own stop, as in a callback
    `(| y -> (x | y))`.
-3. A match subject, a guard and a result type are slots. A bar there is
-   infix, and `with` or the arrow ends the slot.
+3. A match subject, a guard and a result type are slots, and `with` or
+   the arrow ends each. A bar in a subject or a guard is infix. A bare
+   bar ends a result type, as it ends a body, so a union result is
+   grouped, `| x : (nat | string) -> x`, and `| x : nat | string -> x`
+   leaves the first clause without its arrow.
 4. An ungrouped clause list owns every following bar until its expression
    ends, so `match a with | x -> match b with | y -> 0 | z -> 1` gives
    the inner match both arms. Grouping the inner match resumes the outer
@@ -200,10 +204,16 @@ any other scalar outside these sets is one error token.
    and its tree prints `(with (_) (app alloc r))`.
 9. Leading bars in a constructor list keep the declaration grammar, which
    parenthesizes a sum. When a group element starts with a bar, the token
-   after its first header decides: an arrow, a guard or a result type
-   continues a clause list, and another bar or a closing delimiter makes
-   the constructors of a sum, as in `( | none | some a )`. Both readings
-   share the header already read, so nothing is scanned twice.
+   after its first header and its result type decides: an arrow or a
+   guard continues a clause list, and another bar or a closing delimiter
+   makes the constructors of a sum, as in `( | none | some a )`. A
+   constructor may state a result that refines the indices of its family,
+   as [the language chapter](../.x/spec/02-language.md) writes
+   `( | nil : ilist a 0 | cons (a, ilist a n) : ilist a (succ n) )`. Both
+   readings share the header and the result already read, so nothing is
+   scanned twice. A constructor needs a name: `( | : t )` keeps
+   `(missing header)`, and a stray token in a sum leaves the next bar a
+   sibling constructor.
 10. The tree keeps the roles of `:=` from
     [binding, update and equality](../.x/spec/10-elaboration.md#binding-update-and-equality).
     After `let` it binds. In a group an element followed by `:=` assigns,
@@ -369,6 +379,7 @@ spelling. Every other node is a parenthesized list.
 | Declaration, unit | `(let f value)`, `(unit ...)` |
 | Local binding | `(let (x) value)`, its patterns in a list, or `(with (x) value)` |
 | Sum | `(sum (none) (some a))`, each constructor's atoms in a list |
+| Constructor result | `(sum ((nil) (: (app ilist a 0))))`, atoms and result listed |
 
 A node record keeps its kind, a detail byte, its height and its byte
 span, so the tree, the token table and the source together reproduce
@@ -587,7 +598,9 @@ keeps a string with lines or the raw prefix as one leaf, and a string
 with holes as one token with a child per hole. No consumer reads
 literal contents or hole trees yet: the next-dialect checker reports a
 raw literal and a hole unsupported, and the reference evaluator logs a
-string's source bytes. Names use
+string's source bytes. No consumer reads a constructor's result either:
+the next-dialect checker reports a sum declaration unsupported, and the
+recursion groups of lyren/elaborate read the payloads only. Names use
 the ranges above, not the full Unicode identifier properties, and are
 not normalized to NFC. The layout knows no grapheme rule beyond the
 combining marks, gives an emoji one column and does not wrap long

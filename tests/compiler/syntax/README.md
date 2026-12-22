@@ -457,6 +457,29 @@ kept the repair count failed the restored parse, and one that kept the
 node cursor failed the parse. The runner checks
 `edits: 3 inner closers deleted, recovered and restored`.
 
+## Constructors
+
+[constructors.lr](constructors.lr) pins 18 located trees written from
+rules 3 and 9 of the [syntax library](../../../lyren/syntax/README.md), in
+a process of its own. The indexed family of
+[the language chapter](../../../lyren/.x/spec/02-language.md) and D04
+states `nil : ilist a 0` and `cons (a, ilist a n) : ilist a (succ n)`:
+on one line, as the whole declaration from the book with its signature,
+with a result on only some constructors and split on its indices. A
+union result must be grouped, a guard keeps its infix bar, an arrow ends
+a result, and a match arm with a result and no arrow leaves the next bar
+a sibling. Six cases must recover: a result after a bare bar, a later
+one, a bare arrow, a stray arrow before another constructor, a missing
+result type and a trailing bar. Every complete case lays out at a fixed
+point. Two written layouts keep each result on the line of its
+constructor, and a third aligns the arrows of the family split on its
+indices. Each constructor without a name keeps one repair, so 1,024 of
+them recover and 1,025 fail with reason 5 and no tree, after which the
+arena reads every case again. The same file built from the parser
+before this rule fails the indexed case, and a copy of clauses.lr that
+counted no repair for a missing name fails the first unnamed case. The
+runner checks `constructors: 18 cases, 3 layouts and the repair limit`.
+
 ## Corpora
 
 [corpora.lr](corpora.lr) reads every next-dialect row of the binder,

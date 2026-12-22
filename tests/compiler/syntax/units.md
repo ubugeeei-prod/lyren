@@ -30,6 +30,7 @@ unit carries only what its program uses.
 | Brackets | [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [brackets.lr](brackets.lr) | None |
 | Holes | [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [holes.lr](holes.lr) | None |
 | Edits | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [rows.lr](rows.lr), [edits.lr](edits.lr), without the layout | None |
+| Constructors | [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [constructors.lr](constructors.lr) | None |
 | Corpora | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [rows.lr](rows.lr), [corpora.lr](corpora.lr) | One of five [elaboration corpora](../../elaboration/) per run |
 
 ## Room
@@ -78,5 +79,8 @@ and format_copy to checks.lr. At 3be8d773 layouts takes 74,948 instead of
 dropped every comment fails relaid's comment rewrite with `layout changed
 more than whitespace`. brackets, at 81,121, was then the tightest unit,
 so its seven written layouts moved to aligned.lr: at cba43614 brackets
-takes 79,881 and aligned 80,258.
+takes 79,881 and aligned 80,258. Constructor results then added 625
+bytes to the library: at 7d1ede63 aligned takes 80,621, holes 80,555,
+settled 80,433, brackets 80,244, scopes 80,235 and corpora 80,204, and
+constructors takes 80,956.
 Measure the trimmed unit of each program before the library grows.
