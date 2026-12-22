@@ -542,19 +542,34 @@ let binder_of :=
       | _ -> 0
   )
 
-// The width a type written after a binder names: u8 or u32 itself. The
-// checker accepted an addition of the binder's value, so a name u8 or
-// u32 that follows the binder is its type, never a value.
+// The width a type written after a binder names. The checker accepted an
+// addition of the binder's value, so a name that follows the binder and
+// names u8 or u32 is its type, never a value: a function value could not
+// be added.
 let written_width :=
-  | (b : bytes) (binder : u32) : u32 -> (
-    let written := match binder with
-      | 0 -> 0
-      | _ -> next_sibling b binder;
-    let word := match true with
-      | _ when written == 0 -> 0
-      | _ when opposite ((node_kind b written) == tree_name) -> 0
-      | _ -> word_code b written;
+  | (b v : bytes) (binder : u32) : u32 -> match binder with
+    | 0 -> 0
+    | _ -> scalar_width b v (next_sibling b binder) 0
+
+// The width of u8 or u32, or of a transparent alias of either: a
+// declaration whose value is that name, which takes the place of the
+// prelude's word, as it does for the checker. A chain of aliases is
+// followed eight deep, a step per lookup.
+let scalar_width :=
+  | (b v : bytes) (written hops : u32) : u32 -> (
+    let named := match written with
+      | 0 -> false
+      | _ -> (node_kind b written) == tree_name;
+    let found := match named with
+      | true  -> lookup_declaration b v written
+      | false -> 0;
+    let word := match named with
+      | true  -> word_code b written
+      | false -> 0;
     match true with
+      | _ when hops == 8 -> 0
+      | _ when 0 < found ->
+        scalar_width b v (run_declaration_value v (found - 1)) (hops + 1)
       | _ when word == word_u8 -> 8
       | _ when word == word_u32 -> 32
       | _ -> 0
@@ -579,9 +594,10 @@ let addition_width :=
     let added := match (node_kind b place) == tree_infix with
       | true  -> (node_detail b place) == 43
       | false -> false;
+    let named := (node_kind b place) == tree_name;
     match true with
       | _ when added -> addition_width b v head
-      | _ when (node_kind b place) == tree_name -> written_width b (binder_of b v place)
+      | _ when named -> written_width b v (binder_of b v place)
       | _ when word == word_u8 -> 8
       | _ when word == word_u32 -> 32
       | _ -> 0

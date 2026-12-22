@@ -141,7 +141,8 @@ Each case changes one thing next to a row or another case.
 | [add_chain](cases/add_chain.lr) | add_order | Addition associates left, and each octet sum wraps. |
 | [add_input](cases/add_input.lr) | add_order | `x + 1` for an input written `x : u8` wraps 255 + 1 to 0. |
 | [add_capture](cases/add_capture.lr) | add_input | A capture of that input adds as an octet too. |
-| [add_alias](cases/add_alias.lr) | add_input | Through the alias `meters` the evaluator cannot see the width: `unsupported 1`. |
+| [add_alias](cases/add_alias.lr) | add_input | The alias `meters` unfolds to u32, so the largest u32 plus one is 0. |
+| [add_alias_octet](cases/add_alias_octet.lr) | add_alias | Two aliases unfold to u8, so 255 + 1 is 0, not 256. |
 | [partial_owned_twice](cases/partial_owned_twice.lr) | partial_resource | A second call of an owning partial application finds its handle moved: `invalid 1`. The checker accepts it. |
 | [partial_unapplied](cases/partial_unapplied.lr) | partial_resource | A never-applied owning partial application drops its handle when it is dropped. |
 
@@ -269,4 +270,4 @@ printf L | cat - image | ./evaluator
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite in 9.7 s,
-including five compilations and 73 programs.
+including five compilations and 74 programs.
