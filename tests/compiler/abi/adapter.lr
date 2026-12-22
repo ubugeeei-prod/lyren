@@ -1,20 +1,23 @@
 // Test-only linker of suite 44 after abi.lr, abi_calls.lr, abi_x64.lr and
 // abi_x64_import.lr. Stdin holds a mode byte, a subject byte, a parameter
-// byte, the binder's three words (the subject's B0 index and the widths of
-// its input and result), then the ELF that the ordinary Linux lowerer built
-// around the subject. Stdout gets that ELF linked with a peer written from
-// the System V AMD64 psABI rather than from c_lower:
+// byte, the binder's four words (the subject's B0 index, the widths of its
+// input and result and inner's index), then the ELF that the ordinary Linux
+// lowerer built around the subject. Stdout gets that ELF linked with peers
+// written from the System V AMD64 psABI rather than from c_lower:
 //
 // - Mode e: a caller becomes the entry point and calls the subject's
 //   export adapter. The parameter is the value the caller expects back.
 // - Mode i: the subject's first block jumps to its import adapter, which
 //   calls a provider. The parameter is the provider's increment.
+// - Mode n: both at once, for outer, which calls inner: a caller of outer's
+//   export adapter, and inner's first block jumps to an import adapter
+//   calling a provider. The parameter is the value the caller expects.
 //
 // The subject is c for change, ly_change of the peer fixtures, a for add,
 // their ly_add, s for seven, whose seventh word goes on the stack, m for
-// measure, whose result goes through memory, or t for tally, whose record
-// argument goes on the stack. A trap in an adapter or in Lyren code exits
-// with status 1.
+// measure, whose result goes through memory, t for tally, whose record
+// argument goes on the stack, or o for outer. A trap in an adapter or in
+// Lyren code exits with status 1.
 
 let hex_nibble :=
   | (character : u32) : u32 -> match character < 58 with
@@ -154,6 +157,27 @@ let tally_caller :=
     code_with (text, 103, expected)
   )
 
+// The outer caller, 88 bytes: 20 in edi and the sentinels in rbx and rbp,
+// with the adapter at offset 88, a displacement of 58. It exits 0 when the
+// sentinels survive and eax equals the expected value at offset 61, and 3
+// otherwise.
+let outer_caller :=
+  | (expected : u32) : bytes -> (
+    let load := "bf1400000048bb111111111111111148bd2222222222222222";
+    let call := "e83a000000";
+    let saved := "48b911111111111111114839cb751f48b922222222222222224839cd7510";
+    let checks := "3d290000007509";
+    let exits := "31ffb83c0000000f05bf03000000b83c0000000f05";
+    let text := glued (glued (load, call), glued (saved, glued (checks, exits)));
+    code_with (text, 61, expected)
+  )
+
+// The inner provider, 19 bytes: twice edi when rsp + 8 is a multiple of
+// 16 on entry, as the psABI requires at the call, and 1000 otherwise.
+let inner_provider :=
+  | (_ : u32) : bytes ->
+    decode_hex (alloc 19, "488d442408a80f75048d043fc3b8e8030000c3", 0)
+
 // The ly_change provider, 25 bytes: the count from bits 32 to 63 of rdi
 // plus the increment at offset 9, wrapping, back in bits 32 to 63 of rax,
 // and the tag from dil with its low bit flipped in al. The padding bits of
@@ -238,8 +262,8 @@ let measured :=
 
 // The C signature of a subject: change passes and returns the header, add
 // passes two u32 and seven passes seven, and both return one, measure
-// passes two and returns its record, and tally passes that record and
-// returns one u32.
+// passes two and returns its record, tally passes that record and returns
+// one u32, and outer, like inner, passes and returns one.
 let subject_signature :=
   | (subject : u32) : (c_result, c_params) -> (
     let word := c_returning (c_scalar (c_unsigned 32));
@@ -250,6 +274,7 @@ let subject_signature :=
         (c_returning header, c_param (header, c_params_end))
       )
       | 109 -> (c_returning (measured 0), words_of (2, c_params_end))
+      | 111 -> (word, words_of (1, c_params_end))
       | 115 -> (word, words_of (7, c_params_end))
       | 116 -> (word, c_param (measured 0, c_params_end))
       | _   -> (word, words_of (2, c_params_end))
@@ -310,8 +335,19 @@ let link_export :=
     linked (elf, caller, adapter, made)
   )
 
+// The first block of the function at index jumps to an adapter instead:
+// mov eax, the adapter's address, then jmp rax.
+let redirect :=
+  | (elf : bytes, index : u32, adapter_at : u32) : u32 -> (
+    let block := 320 + (64 * index);
+    let _ := put (elf, block, 184);
+    let _ := c_put_word (elf, block + 1, adapter_at);
+    let _ := put (elf, block + 5, 255);
+    put (elf, block + 6, 224)
+  )
+
 // The provider after the image, then the adapter, to which the subject's
-// first block jumps: mov eax, the adapter's address, then jmp rax.
+// first block jumps.
 let link_import :=
   | (elf : bytes, subject : u32, increment : u32, index : u32) : u32 -> (
     let (result, params) := subject_signature subject;
@@ -322,19 +358,41 @@ let link_import :=
       | 116 -> tally_provider increment
       | _   -> add_provider increment;
     let provider_at := 4194304 + (size elf);
-    let adapter_at := provider_at + (size provider);
     let adapter := alloc 4096;
     let made := x64_import (result, params, provider_at, adapter);
-    let block := 320 + (64 * index);
-    let _ := put (elf, block, 184);
-    let _ := c_put_word (elf, block + 1, adapter_at);
-    let _ := put (elf, block + 5, 255);
-    let _ := put (elf, block + 6, 224);
+    let _ := redirect (elf, index, provider_at + (size provider));
     linked (elf, provider, adapter, made)
   )
 
-// The binder's widths must match the C signature's words, and the ELF's
-// text must cover the whole file.
+// outer's caller after the image as the entry, then outer's export
+// adapter, inner's provider and inner's import adapter, to which inner's
+// first block jumps. The provider runs with whatever rsp the B0 code that
+// the export adapter entered leaves.
+let link_nested :=
+  | (elf : bytes, expected : u32, index : u32, inner : u32) : u32 -> (
+    let (result, params) := subject_signature 111;
+    let caller := outer_caller expected;
+    let caller_at := 4194304 + (size elf);
+    let entry := 4194624 + (64 * index);
+    let exported := alloc 4096;
+    let export_at := caller_at + (size caller);
+    match x64_export (result, params, entry, export_at, exported) with
+      | x64_code length -> (
+        let provider := inner_provider 0;
+        let provider_at := export_at + length;
+        let imported := alloc 4096;
+        let made := x64_import (result, params, provider_at, imported);
+        let _ := redirect (elf, inner, provider_at + (size provider));
+        let _ := c_put_word (elf, 24, caller_at);
+        let first := glued (glued (caller, copied (exported, 0, length)), provider);
+        linked (elf, first, imported, made)
+      )
+      | x64_unlowered   -> write 256
+      | x64_unsupported -> write 256
+  )
+
+// The binder's widths must match the C signature's words, the ELF's text
+// must cover the whole file, and mode n needs inner.
 let main :=
   | (_ : u32) -> (
     let buffer := alloc 262144;
@@ -343,8 +401,9 @@ let main :=
     let subject := get (buffer, 1);
     let parameter := get (buffer, 2);
     let index := c_word (buffer, 3);
+    let inner := c_word (buffer, 15);
     let (result, params) := subject_signature subject;
-    let elf := copied (buffer, 15, n);
+    let elf := copied (buffer, 19, n);
     let inputs_match := (c_word (buffer, 7)) == (param_words (params, 0));
     let usable := match inputs_match with
       | true  -> match (c_word (buffer, 11)) == (result_words result) with
@@ -354,7 +413,8 @@ let main :=
     match usable with
       | false -> write 256
       | true  -> match mode with
-        | 101 -> link_export (elf, subject, parameter, index)
-        | 105 -> link_import (elf, subject, parameter, index)
-        | _   -> write 256
+        | 101                -> link_export (elf, subject, parameter, index)
+        | 105                -> link_import (elf, subject, parameter, index)
+        | 110 when 0 < inner -> link_nested (elf, parameter, index, inner)
+        | _                  -> write 256
   )

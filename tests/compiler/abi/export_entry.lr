@@ -1,9 +1,10 @@
 // Test-only binder of suite 44, joined after the C0 core sources as
 // lyren/compiler/backends/native/process_entry.lr is. It compiles the unit
 // on stdin with main and a subject as roots: the first candidate below
-// that the unit defines. Then it writes the subject's relocated B0 index
-// and the widths in words of its input and its result, each a
-// little-endian word, then the image. A unit with no subject fails.
+// that the unit defines. Then it writes the subject's relocated B0 index,
+// the widths in words of its input and its result and the relocated index
+// of inner, or 0 without one, each a little-endian word, then the image.
+// A unit with no subject fails.
 let abi_export_symbol : (bytes, bytes, u32, u32) -> u32 =
   | (b, name, i, start) -> match i == (size name) with
     | true -> (
@@ -33,6 +34,7 @@ let abi_candidate : u32 -> bytes =
     | 2 -> bytes "seven"
     | 3 -> bytes "measure"
     | 4 -> bytes "tally"
+    | 5 -> bytes "outer"
     | _ -> bytes ""
 
 let abi_subject : (bytes, u32) -> u32 =
@@ -48,12 +50,25 @@ let abi_subject : (bytes, u32) -> u32 =
       )
   )
 
+// The first instruction of inner, which the subject may call so that an
+// import adapter can stand for it, or 0.
+let abi_inner_start : bytes -> u32 =
+  | b -> (
+    let id = abi_defined (b, bytes "inner");
+    match id with
+      | 0 -> 0
+      | _ -> word (b, id + 16)
+  )
+
+// Shaking keeps inner, since the subject reaches it, and leaves the new
+// index of each kept function at four times its old one.
 let main : u32 -> u32 =
   | _ -> (
     let b = alloc 978000;
     let count = analyze (b, true);
     let id = abi_subject (b, 0);
     let start = word (b, id + 16);
+    let inner_start = abi_inner_start b;
     let widths = alloc 8;
     let input = save (widths, 0, width (b, word (b, id + 8)));
     let result = save (widths, 4, width (b, word (b, id + 12)));
@@ -63,5 +78,8 @@ let main : u32 -> u32 =
     let n = shake (b, count, roots, 2);
     let relocated = flush (b, 4 * start, (4 * start) + 4);
     let measured = flush (widths, 0, 8);
+    let companion = match inner_start with
+      | 0 -> flush (alloc 4, 0, 4)
+      | _ -> flush (b, 4 * inner_start, (4 * inner_start) + 4);
     flush (b, 550380, 550384 + (5 * n))
   )

@@ -140,17 +140,21 @@ function's flattened argument or result, in declaration order.
 2. Copy each argument member into a word on the operand stack, zero above
    its width: from its register bits, or from its bytes in the caller's
    stack area, 24 bytes above rsp once the return address, rbx and rbp
-   lie below it. A Boolean must be 0 or 1. For a result through memory,
-   then push rdi, which holds the address of the caller's result area,
-   since the function's code can change it. Only then set the fuel in r8,
-   which can hold an argument.
+   lie below it. A Boolean must be 0 or 1. Then take 8 more bytes of
+   stack, so that the B0 code runs with rsp 16-byte aligned, as at the
+   process entry, and an import adapter it reaches calls C code aligned:
+   for a result through memory push rdi, which holds the address of the
+   caller's result area and which the function's code can change, and
+   otherwise `sub rsp, 8`. Only then set the fuel in r8, which can hold an
+   argument.
 3. Push the return address after the jump, as a B0 call does, and jump
    to `entry`.
 4. Require exactly the result's words on the operand stack and check each
-   against its member. Merge each into its bits of rax or rdx, or pop the
-   area's address into rax, which must return it, and store each word at
-   its member's offset there, in 1, 2 or 4 bytes. Padding keeps the
-   caller's bytes. Restore rbp and rbx and return.
+   against its member. Release the 8 bytes and merge each word into its
+   bits of rax or rdx, or pop the area's address into rax, which must
+   return it, and store each word at its member's offset there, in 1, 2 or
+   4 bytes. Padding keeps the caller's bytes. Restore rbp and rbx and
+   return.
 
 A failed check or a trap in the function exits with status 1, as any trap
 of the image does. The result is the code's length, `x64_unlowered` for
@@ -162,7 +166,8 @@ result words.
 [abi_x64_import.lr](abi_x64_import.lr), which follows abi_x64.lr, emits
 the other direction: a B0 call of the function that stands for a foreign
 one, with its first block redirected to the adapter, calls the C function
-at `callee`.
+at `callee`. The B0 code, entered at the process entry or through an
+export adapter, leaves rsp 16-byte aligned.
 
 1. Require the argument words on the operand stack. For a result through
    memory, reserve its area, rounded up to 16 bytes. Then save r8 and r10,
