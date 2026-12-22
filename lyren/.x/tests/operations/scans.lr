@@ -1,0 +1,144 @@
+// rule: iter.map_while, scan and step_by (20-std-crosswalk.md, Iterator)
+// No row covers these adapters. map_while of a scale by 10^9 over [1, 6)
+// collects 1 to 4 times 10^9 and ends at 5, whose product leaves u32,
+// where map fails; scan appends the digits of [1, 5) as 1, 12, 123, 1234;
+// step_by 2 of [0, 7) collects 0, 2, 4, 6. A counted stage under each
+// adapter counts its input's pulls. Adjacent cases: squares at the edge
+// of u32, filters, a scan that underflows, a stage pulled after its end,
+// step_by 1, 0 and past the end, exact lengths, refused reversals.
+
+let counted_line :=
+  | (label : bytes) (tally : bytes) (source : traversal) : u32 -> (
+    let _ := print label;
+    let _ := print (bytes ": ");
+    let _ := print_gathered (collect source);
+    print_pulls tally
+  )
+
+let print_exactness :=
+  | (evidence : exactness) : u32 -> match evidence with
+    | exactly count -> (
+      let _ := print (bytes "exactly ");
+      print_decimal count
+    )
+    | not_exact     -> print (bytes "not exact")
+
+let exact_line :=
+  | (label : bytes) (source : traversal) : u32 -> (
+    let _ := print label;
+    let _ := print (bytes ": ");
+    let _ := print_exactness (exact_remaining source);
+    write 10
+  )
+
+let refused_line :=
+  | (label : bytes) (source : traversal) : u32 -> (
+    let _ := print label;
+    let _ := print (bytes ": ");
+    let _ := match reverse source with
+      | reversed _       -> print (bytes "reversed")
+      | not_double_ended -> print (bytes "not double-ended");
+    let _ := match double_ended source with
+      | ends_ready _ -> print (bytes ", ends")
+      | ends_refused -> print (bytes ", no ends");
+    write 10
+  )
+
+let pulled_once :=
+  | (source : traversal) : traversal -> (
+    let step (_, _, rest) := next source;
+    rest
+  )
+
+let chosen_stage := (
+  | map_until_overflow word_map
+  | scan_from (word_fold, u32)
+  | every u32
+)
+
+let staged :=
+  | (choice : chosen_stage) (source : traversal) : traversal -> match choice with
+    | map_until_overflow change   -> map_while change source
+    | scan_from (step_kind, from) -> scan step_kind from source
+    | every n                     -> match step_by n source with
+      | striding strided_source -> strided_source
+      | zero_stride             -> span 0 0
+
+// The stage over a counted source, collected, then the source's pulls.
+let stage_line :=
+  | (label : bytes) (choice : chosen_stage) (source : traversal) : u32 -> (
+    let tally := new_tally 0;
+    counted_line label tally (staged choice (counting tally source))
+  )
+
+let maps :=
+  | (_ : u32) : u32 -> (
+    let billion := scaled 1000000000;
+    let tally := new_tally 0;
+    let ending := map_while billion (counting tally (span 1 6));
+    let _ := counted_line (bytes "map_while billion") tally ending;
+    let _ := counted_line (bytes "again") tally ending;
+    let failing := new_tally 0;
+    let mapped_all := map billion (counting failing (span 1 6));
+    let _ := counted_line (bytes "map billion") failing mapped_all;
+    let squares := map_until_overflow squared;
+    let _ := stage_line (bytes "map_while squared") squares (span 65534 65538);
+    let evens := filter (multiple_of 2) (span 65530 65540);
+    let _ := stage_line (bytes "map_while squared of evens") squares evens;
+    let _ := exact_line (bytes "exact map_while") (map_while billion (span 1 6));
+    exact_line (bytes "exact map_while after its end") ending
+  )
+
+let scans :=
+  | (_ : u32) : u32 -> (
+    let digits_from_0 := scan_from (append_digit, 0);
+    let _ := stage_line (bytes "scan digits") digits_from_0 (span 1 5);
+    let minus_from_10 := scan_from (minus_item, 10);
+    let _ := stage_line (bytes "scan minus from 10") minus_from_10 (span 1 5);
+    let tally := new_tally 0;
+    let short := scan minus_item 5 (counting tally (span 1 5));
+    let _ := counted_line (bytes "scan minus from 5") tally short;
+    let _ := counted_line (bytes "again") tally short;
+    let evens := filter (multiple_of 2) (span 1 7);
+    let _ := stage_line (bytes "scan digits of evens") digits_from_0 evens;
+    let last := scan_from (append_digit, 429496729);
+    let _ := stage_line (bytes "scan digits from 429496729") last (span 5 7);
+    let _ := exact_line (bytes "exact scan") (scan append_digit 0 (span 1 5));
+    exact_line (bytes "exact scan after its end") short
+  )
+
+let print_stride :=
+  | (label : bytes) (n : u32) (source : traversal) : u32 -> match step_by n source with
+    | striding _  -> stage_line label (every n) source
+    | zero_stride -> (
+      let _ := print label;
+      print (bytes ": zero stride\n")
+    )
+
+let strides :=
+  | (_ : u32) : u32 -> (
+    let _ := print_stride (bytes "step_by 2") 2 (span 0 7);
+    let _ := print_stride (bytes "step_by 3") 3 (span 1 11);
+    let _ := print_stride (bytes "step_by 1") 1 (span 2 5);
+    let _ := print_stride (bytes "step_by 0") 0 (span 2 5);
+    let _ := print_stride (bytes "step_by 5 of two") 5 (span 0 2);
+    let evens := filter (multiple_of 2) (span 1 13);
+    let _ := print_stride (bytes "step_by 2 of evens") 2 evens;
+    let _ := print_stride (bytes "step_by 2 of empty") 2 (span 4 4);
+    let two := staged (every 2) (span 0 7);
+    let _ := exact_line (bytes "exact step_by 2 of 7") two;
+    let _ := exact_line (bytes "exact step_by 3 of 10") (staged (every 3) (span 1 11));
+    let _ := exact_line (bytes "exact step_by 2 after a pull") (pulled_once two);
+    let small := staged (every 2) (filter (below 9) (span 0 9));
+    exact_line (bytes "exact step_by 2 of a filter") small
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let _ := maps 0;
+    let _ := scans 0;
+    let _ := strides 0;
+    let _ := refused_line (bytes "map_while") (map_while squared (span 0 3));
+    let _ := refused_line (bytes "scan") (scan append_digit 0 (span 0 3));
+    refused_line (bytes "step_by") (staged (every 2) (span 0 3))
+  )

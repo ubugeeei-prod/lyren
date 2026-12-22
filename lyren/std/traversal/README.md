@@ -38,6 +38,9 @@ skip, so each pull does a bounded amount of work.
 | `chain other t` | iter.chain: every item of t, then every item of other | lazy |
 | `skip n t` | iter.skip: every item of t after the first n, each dropped item a skip | lazy |
 | `take_while test t`, `skip_while test t` | iter.take_while: items while they pass, ending at the first that fails; iter.skip_while: items from the first that fails on | lazy |
+| `map_while change t` | iter.map_while: transformed items until a transform leaves u32, which ends the traversal | lazy |
+| `scan step initial t` | iter.scan: the running result of a fold step after each item, ending when it leaves u32 | lazy |
+| `step_by n t` | iter.step_by: the first item and every nth after it | `striding` with a traversal, or `zero_stride` for n = 0 |
 | `count_items t` | iter.count, pulling every item | `tallied`, `count_failed` |
 | `fold_left step initial t` | iter.fold with `minus_item` or `append_digit`, left to right | `sunk`, `sink_failed` |
 | `find_item test t` | iter.find: the first item that passes, pulling nothing after it | `first_match`, `no_match`, `search_failed` |
@@ -62,10 +65,10 @@ skip, so each pull does a bounded amount of work.
 | `math_sum sink identity t` | math.sum: the sink's operation from the caller's identity, left to right | `sunk`, `sink_failed` |
 | `fill_into slots t` | iter.fill_into the caller's size / 4 word slots | `filled` with the residual, `drained`, `fill_failed` |
 
-Every stage but take, chain, skip, take_while and skip_while is
-stateless, so the successor shares the pipeline and only the cursor
-moves. A pull returns a product and stores
-nothing; building a pipeline places its constructors in the arena once.
+Every stage but take, chain, skip, take_while, skip_while, map_while,
+scan and step_by is stateless, so the successor shares the pipeline and
+only the cursor moves. A pull returns a product and stores nothing;
+building a pipeline places its constructors in the arena once.
 `take` also places a budget word there and spends one unit per emitted
 item, not per pull, so a filtered skip costs nothing. `chain` places two
 words: whether its input has ended and where `other` starts. The pull
@@ -76,7 +79,10 @@ each of which comes out as a skip, so a pull still does a bounded amount
 of work. `take_while` and `skip_while` place one word that records the
 first failure of their test: take_while drops that item and ends without
 polling its input again, and skip_while emits it and every item after
-it, whether they pass or not. A consumer stops at
+it, whether they pass or not. map_while and scan record their end the
+same way, scan keeps its running result in a second word, and step_by
+its step and the items left to drop before the next emission; those
+items come out as skips. A consumer stops at
 `done`, at a failure, or when it has what it needs, and never pulls
 again. `fill_into` checks its capacity before each pull, so zero slots
 pull nothing and full slots return the residual without polling it:
@@ -132,6 +138,8 @@ adds its input's rest to all of other, or after the switch gives other's
 rest. skip takes the items it must still drop from an exact input, down
 to 0; take_while and skip_while are not exact until their test has
 failed, then take_while is exactly 0 and skip_while its input's rest.
+map_while and scan are exact only once they have ended, and step_by of
+an exact input counts the item after the drop and every nth after it.
 `zip_exact right left` compares both counts first and returns
 `lengths_differ` or `length_unknown` without pulling either side, so a
 zip it returns never ends with `pair_unmatched` unless a transform
@@ -164,8 +172,8 @@ its end to the cursor it had reached, and filters, transforms and
 counters wrap the turned source again, so `reverse` of a reversal gives
 the original order. The scalars of checked text count down too: a pull
 steps back over at most three continuation bytes to the leading byte
-before the cursor and decodes forward from it. take, chain, skip,
-take_while and skip_while keep state that counts from the front, so a
+before the cursor and decodes forward from it. The stages that keep
+state count from the front, so a
 traversal with any of them is not
 double-ended; reversing it is refused rather than guessed. Building a
 reversal places one constructor per

@@ -33,13 +33,14 @@ release product and requires status 0, an empty stderr and exactly the
 | [enumerate.lr](enumerate.lr) | none: iter.enumerate, `iter[(nat,A),E]` | `(0,4) skip (1,16) skip (2,36) done, pulls: 6` |
 | [chars.lr](chars.lr) | none: text.chars | `6 bytes, 5 scalars` and `collected 104,233,108,108,111` for "héllo" |
 | [reverse.lr](reverse.lr) | none: iter.reverse, `double_ended[A,E]` | `collected 6,5,4,3,2` for the span [2, 7), `not double-ended` for take and chain |
+| [scans.lr](scans.lr) | none: iter.map_while, scan, step_by | `collected 1,12,123,1234` for scan of digits over [1, 5), `0,2,4,6` for step_by 2 of [0, 7) |
 | [skips.lr](skips.lr) | none: iter.skip, take_while, skip_while | `collected 4,5,6, pulls: 6` for skip 2 of the span [2, 7) |
 | [compare.lr](compare.lr) | none: iter.cmp, eq, is_sorted | `less, pulls: 4 and 4` for [1, 4) against [1, 5) |
 | [picks.lr](picks.lr) | none: iter.last, nth, position, all, max, min | `6, pulls: 6` for last and `4, pulls: 3` for nth 2 of the span [2, 7) |
 | [ends.lr](ends.lr) | none: DoubleEndedIterator next_back, nth_back, rfold, rfind | `f2 b6 f3 b5 f4 b- f-` for alternate pulls of the span [2, 7), `sunk 321` for rfold |
 
 find.lr, chain.lr, enumerate.lr, chars.lr, reverse.lr, skips.lr,
-compare.lr, picks.lr and ends.lr have no row of their own. find.lr checks its rule
+scans.lr, compare.lr, picks.lr and ends.lr have no row of their own. find.lr checks its rule
 with a counted stage outermost: a search over a long span stops at its
 match, a match before an overflowing item never pulls that item, a miss
 pulls to the end, and any answers true at the first pull and false
@@ -109,6 +110,25 @@ then 2 for the rest of [2, 7). None of the three reverses or has ends.
 Controls: a skip that never spends its budget collects nothing, a
 take_while that emits the failing item collects 5 and 8 too, and a
 skip_while that never records the failure drops 2.
+
+scans.lr joins the same files as skips.lr and counts the input's pulls
+in the same way. map_while of a scale by 10^9 over [1, 6) collects 1 to
+4 times 10^9 and ends at 5 after five pulls, where map fails with an
+item overflow at 5; collecting it again pulls nothing. map_while of
+squares over [65534, 65538) stops at 65536, whose square is 2^32, and
+over the even words of [65530, 65540) at the same word after seven
+pulls. scan appends the digits of [1, 5) as 1, 12, 123, 1234, subtracts
+them from 10 as 9, 7, 4, 0, and from 5 ends after 4 and 2, when 2 - 3
+leaves u32; over the evens of [1, 7) it gives 2, 24, 246, and from
+429496729 it emits 4294967295 and then ends. step_by 2 of [0, 7) gives
+0, 2, 4, 6, step_by 3 of [1, 11) gives 1, 4, 7, 10, step_by 1 everything,
+step_by 5 of two items the first, and over the evens of [1, 13) step 2
+gives 2, 6, 10; step_by 0 is refused as `zero stride`. Exact lengths:
+map_while and scan only after their end (0); step_by 2 of seven items 4,
+step_by 3 of ten 4, and 3 after the first pull; a filter loses it. None
+of the three reverses or has ends. Controls: a scan that keeps no
+running result changes six lines, a map_while that fails instead of
+ending three, and a step_by that drops n items between emissions five.
 
 compare.lr joins reverse.lr after the library and counts the pulls of
 each side under its own counted stage. [1, 4) equals itself after four
