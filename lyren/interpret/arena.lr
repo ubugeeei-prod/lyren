@@ -1,7 +1,8 @@
 // The reference evaluator runs a unit the checker accepted. One run owns
 // one arena beside the syntax arena: registers, then the declaration,
-// binding, event, resource and value tables. Every table has a limit that
-// ends the run with an outcome, so a failed run publishes nothing.
+// binding, event, resource, value and resolution tables. Every table has a
+// limit that ends the run with an outcome, so a failed run publishes
+// nothing.
 //
 //   0   outcome: 0 while running, then invalid, unsupported or limit
 //   4   the broken obligation, the missing feature or the exceeded limit
@@ -16,6 +17,7 @@
 //   40  declaration whose call is running, plus one
 //   44  declaration count
 //   48  the value main gave
+//   52  resolutions read from the checker
 let run_declaration_limit := 1024
 
 let run_binding_limit := 512
@@ -40,7 +42,11 @@ let run_resource_base := 22592
 
 let run_value_base := 24640
 
-let run_arena_size := 90176
+let run_resolution_limit := 256
+
+let run_resolution_base := 90176
+
+let run_arena_size := 92224
 
 // Outcomes. A completed run has none. An invalid run broke an ownership
 // obligation that the checker should have ruled out. A missing feature
@@ -170,6 +176,28 @@ let add_run_declaration :=
         store_word v 44 (index + 1)
       )
   )
+
+// Resolutions are 8-byte records that the checker wrote: a default call's
+// node and the nominal declaration whose unit entry it runs.
+let run_resolution_row :=
+  | (index : u32) : u32 -> run_resolution_base + (index * 8)
+
+let add_run_resolution :=
+  | (v : bytes) (node index : u32) : u32 -> (
+    let count := load_word v 52;
+    let row := run_resolution_row count;
+    let _ := store_word v row node;
+    let _ := store_word v (row + 4) index;
+    store_word v 52 (count + 1)
+  )
+
+// The declaration a call resolved to, plus one, or zero.
+let resolved_declaration :=
+  | (v : bytes) (node i : u32) : u32 -> match i == (load_word v 52) with
+    | true  -> 0
+    | false -> match (load_word v (run_resolution_row i)) == node with
+      | true  -> (load_word v ((run_resolution_row i) + 4)) + 1
+      | false -> resolved_declaration v node (i + 1)
 
 // Bindings are 16-byte records on a stack: the name node, the value and
 // the state. An owner drops its value when its scope ends. A view only

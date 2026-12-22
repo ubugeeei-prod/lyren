@@ -24,7 +24,12 @@ these files in this order with one LF between files.
 6. [observe.lr](observe.lr) reports a run in one line.
 
 Append [main.lr](main.lr) for the filter. Request `R` runs the unit in
-the image that follows it. Trimmed, the filter takes 42,333 bytes.
+the image that follows it. When the unit calls `default`, the
+resolutions that the checker's request `E` wrote for the same image
+follow the image. Each must name an application in the image and a
+nominal declaration of the unit, the table must end the input and hold at
+most 256 records, or nothing runs and the filter prints
+`unsupported tree`. Trimmed, the filter takes 45,384 bytes.
 
 ```text
 $ printf I | cat - lyren/.x/tests/guards/fallback.lr | parse > fallback.image
@@ -85,6 +90,12 @@ The checker selects a clause by the argument's type, which this
 evaluator does not keep. When the kind fits two clauses, as a number fits
 both a u8 and a u32 input, the call is unsupported rather than guessed.
 
+A `default ()` call that the checker resolved constructs its target
+exactly as applying that type to `()` does, through the same unit entry
+and with no dictionary in between, so `default ()` at `retry_count`
+reports `value retry_count 3` like `retry_count ()`. Without its
+resolution the name `default` has no value and the run is unsupported.
+
 ## Outcomes
 
 A run that does not complete prints its outcome, its detail and the
@@ -111,8 +122,9 @@ completed run.
 | values | 4,096 records of 16 bytes |
 | steps | 200,000, plus one per declaration a name lookup scans |
 | depth | 40 nested evaluations |
+| resolutions | 256 resolved `default` calls, read before the run |
 
-The arena takes 90,176 bytes beside the syntax arena. A value is never
+The arena takes 92,224 bytes beside the syntax arena. A value is never
 freed during a run, and a top-level value is evaluated again at each use.
 
 ## Not yet

@@ -51,10 +51,85 @@ let check_leaks :=
       | 1 -> broken v broken_leaked at
       | _ -> check_leaks v (resource + 1) at
 
-let run_unit :=
+let prepare_run :=
   | (b v : bytes) (root : u32) : u32 -> (
     let _ := run_reset v;
-    let _ := collect_run b v (first_child b root);
+    match root with
+      | 0 -> 0
+      | _ -> collect_run b v (first_child b root)
+  )
+
+// A node of the image: inside the node records, on a record boundary and
+// of the given kind.
+let image_node :=
+  | (b : bytes) (node kind : u32) : bool -> match true with
+    | _ when node < syntax_node_base -> false
+    | _ when opposite (node < (load_word b 20)) -> false
+    | _ when 0 < ((node - syntax_node_base) % 20) -> false
+    | _ -> (node_kind b node) == kind
+
+// The nominal declaration whose name node this is, plus one, or zero.
+let named_nominal :=
+  | (b v : bytes) (name i : u32) : u32 -> match i == (run_declaration_count v) with
+    | true  -> 0
+    | false -> match (run_declaration_name v i) == name with
+      | false -> named_nominal b v name (i + 1)
+      | true  -> (
+        let value := run_declaration_value v i;
+        let nominal := match (node_kind b value) == tree_apply with
+          | true  -> (word_code b (first_child b value)) == word_new
+          | false -> false;
+        match nominal with
+          | true  -> i + 1
+          | false -> 0
+      )
+
+// Each record must name an application of the image and a nominal
+// declaration of the unit.
+let read_resolutions :=
+  | (b v : bytes) (count : u32) : bool -> match count with
+    | 0 -> true
+    | _ -> (
+      let node := read_image_word 0;
+      let name := read_image_word 0;
+      let declared := match image_node b name tree_name with
+        | true  -> named_nominal b v name 0
+        | false -> 0;
+      match true with
+        | _ when opposite (image_node b node tree_apply) -> false
+        | _ when declared == 0 -> false
+        | _ -> (
+          let _ := add_run_resolution v node (declared - 1);
+          read_resolutions b v (count - 1)
+        )
+    )
+
+// The checker's request E may follow the image with the resolutions of
+// its default calls: "LTR1", a count within the limit and the records,
+// then the end of the input. Without them a unit runs no default call.
+// Anything else is a malformed input, which runs nothing.
+let load_resolutions :=
+  | (b v : bytes) : bool -> match read 0 with
+    | 4294967295 -> true
+    | 76 -> (
+      let magic := match (read 0) == 84 with
+        | true  -> match (read 0) == 82 with
+          | true  -> (read 0) == 49
+          | false -> false
+        | false -> false;
+      let count := read_image_word 0;
+      let read_all := match true with
+        | _ when opposite magic -> false
+        | _ when run_resolution_limit < count -> false
+        | _ -> read_resolutions b v count;
+      match read_all with
+        | true  -> (read 0) == 4294967295
+        | false -> false
+    )
+    | _ -> false
+
+let run_unit :=
+  | (b v : bytes) : u32 -> (
     let entry := find_main b v 0;
     let clause := match entry with
       | 0 -> 0
