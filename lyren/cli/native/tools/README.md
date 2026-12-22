@@ -87,6 +87,7 @@ the CLI diagnostic renderer for human or JSON output.
 | 31 | Return byte-sorted entries, skipping names with a newline. |
 | 12 | Run a declared task with inherited streams. |
 | 24 | Supply binary stdin and collect stdout in anonymous files. |
+| 25 | Run a custom linker as for 24, then check its x86-64 ELF stdout. |
 | 30 | Forward the original CLI argument tail and working directory. |
 | 36 | Run one explicit native suite path with empty stdin. |
 | 43 | Verify the pinned checker and capture its status and diagnostics. |
@@ -94,7 +95,8 @@ the CLI diagnostic renderer for human or JSON output.
 For operation 26 a leading equals byte distinguishes an empty value from
 an absent variable. Only ENOENT yields the missing kind for operation 27.
 The CLI applies identifier and release rules to the entries returned by
-operation 31. Operation 30 preserves the driver's exit code. Operation 36
+operation 31. Operation 25 rereads stdout only after the linker exits
+successfully. Operation 30 preserves the driver's exit code. Operation 36
 drains stdout up to 16 MiB and keeps the last 4096 bytes on failure.
 
 Only an explicitly requested, unbound bare task or adapter name searches

@@ -81,3 +81,84 @@ let suite_detail :=
 
     cat (detail, literal " ", literal b)
   )
+
+// A custom Linux linker writes its executable to stdout, the driver's
+// seekable response file. After the linker exits, read the ELF header and
+// program headers back in place. Only bounded windows enter the arena.
+let read_at :=
+  | (b : bytes, at : u32) : bytes -> (
+    let _ := position_fd (1, at);
+
+    let _ := read_all (1, b, 0, size b);
+
+    b
+  )
+
+// The ELF64 offset and size must fit in their low words, and the code
+// must lie within the file.
+let code_segment :=
+  | (row : bytes, n : u32) : bool -> (
+    let offset := load_word (row, 8);
+
+    match true with
+      | _ when 0 < (load_word (row, 12)) -> false
+      | _ when 0 < (load_word (row, 36)) -> false
+      | _ when n < offset                -> false
+      | _ -> ((load_word (row, 32)) - 1) < (n - offset)
+  )
+
+// Decide on the first loadable segment with the execute flag.
+let executable_load :=
+  | (row : bytes) (at left n : u32) : bool -> match left with
+    | 0 -> false
+    | _ -> (
+      let segment := read_at (row, at);
+
+      match load_word (segment, 0) with
+        | 1 when ((get (segment, 4)) % 2) == 1 -> code_segment (segment, n)
+        | _ -> executable_load row (at + 56) (left - 1) n
+    )
+
+let elf_header :=
+  | (b : bytes) : bool -> match equal_chunk (b, 0, "\x7fELF\x02\x01\x01", 0, 7) with
+    | false -> false
+    | true  -> match equal_chunk (b, 16, "\x02\x00\x3e\x00\x01\x00\x00\x00", 0, 8) with
+      | false -> false
+      | true  -> equal_chunk (b, 52, "\x40\x00\x38\x00", 0, 4)
+
+// The program header table starts after the header and fits in the file.
+let elf_table :=
+  | (b : bytes, n : u32) : bool -> (
+    let offset := load_word (b, 32);
+
+    let count := (load_word (b, 56)) % 65536;
+
+    match true with
+      | _ when 0 < (load_word (b, 36))     -> false
+      | _ when offset < 64                 -> false
+      | _ when (n - 1) < offset            -> false
+      | _ when count == 0                  -> false
+      | _ when (n - offset) < (count * 56) -> false
+      | _ -> executable_load (alloc 40) offset count n
+  )
+
+let linked_elf :=
+  | (_ : u32) : u32 -> (
+    let n := extent 1;
+
+    let valid := match n < 64 with
+      | true  -> false
+      | false -> (
+        let b := read_at (alloc 64, 0);
+
+        match elf_header b with
+          | true  -> elf_table (b, n)
+          | false -> false
+      );
+
+    let message := "Expected an x86-64 ELF executable from the linker.\n";
+
+    match valid with
+      | true  -> 0
+      | false -> failure (literal message)
+  )
