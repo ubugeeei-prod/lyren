@@ -232,7 +232,9 @@ them back without evaluating. Any edit evaluates and plans again.
 - A function cannot be passed as an argument in C0. A map over targets is
   written for the one function it applies.
 - The front end reserves `main` and the entry's local name. Module names
-  share C0's global namespace with the library and the host.
+  share C0's global namespace with the library and the host, including
+  the host's locals, so a top-level name that equals one fails with E17
+  at offset 0. The host avoids common words such as `other` for them.
 - C0 keeps each value in the frame of the function that binds it, at most
   62 words. A root that binds many tasks stops with E16, so build long
   task lists in helper functions, as in the
