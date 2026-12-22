@@ -139,8 +139,10 @@ the checker never rejects one.
 | N32 | Warning | A [checker limit](../elaborate/README.md#limits-and-cost) stopped it, as in `Not checked: the checker's nesting limit was reached` |
 | N33 | Warning | The checker gave no verdict, as after a trap |
 
-A missing `)` or `}` also carries related information at the token that
-opened its group, which may lie lines before the end of the group. In
+A missing `)`, `]` or `}` also carries related information at the token
+that opened its group, which may lie lines before the end of the group.
+Each names its own closer, so `a[1` and `[2, 3` lack `]`, which
+"The brackets open here" points back to. In
 `let f := (1 +` and `  (2` on the next line, both closes are missing
 at line 1, character 4. One points to the `(` at line 1, character 2,
 and the other to the `(` at line 0, character 9. Only a client that sets
@@ -236,7 +238,7 @@ limit or a manifest gives `null`.
 `textDocument/codeAction` offers quick fixes in a next-dialect session.
 For each missing node inside the requested range whose token has one
 spelling, a fix inserts it at the node's position: `->` after a header,
-the `)` or `}` of a group, `:=` after a name, the comma of a one-field
+the `)`, `]` or `}` of a group, `:=` after a name, the comma of a one-field
 product and the semicolon after an update. A missing header, body,
 operand or value needs its author, and so does `with`, since the match
 subject before it may have taken a bar.
