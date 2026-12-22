@@ -11,8 +11,8 @@ match its file. Separate units keep each below C0's source limit.
 
 | Program | Sources after [words.lr](words.lr) | Listing |
 | --- | --- | --- |
-| Records and calls | abi.lr, abi_calls.lr, [calls.lr](calls.lr), [probes.lr](probes.lr) | [rows.txt](rows.txt) |
-| Spans and status results | abi.lr, abi_spans.lr, abi_status.lr, [status.lr](status.lr), [spans.lr](spans.lr) | [spans.txt](spans.txt) |
+| Records and calls | abi.lr, abi_records.lr, abi_calls.lr, [calls.lr](calls.lr), [probes.lr](probes.lr) | [rows.txt](rows.txt) |
+| Spans and status results | abi.lr, abi_records.lr, abi_spans.lr, abi_status.lr, [status.lr](status.lr), [spans.lr](spans.lr) | [spans.txt](spans.txt) |
 | Objects | abi.lr, abi_objects.lr, [objects.lr](objects.lr) | [objects.txt](objects.txt) |
 
 Each program prints every row's id followed by checked or pending. A row
