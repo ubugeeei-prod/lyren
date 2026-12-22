@@ -22,9 +22,15 @@ wasm32, both little endian.
 | `uint w`, `float w` | w / 8 bytes aligned to their size, no spare code. NaNs are values. |
 | `boolean` | One byte, codes from 2 on are spare. |
 | `reference` | A thin nonnull reference. On sysv64 eight bytes with code 0 spare. On wasm32 four bytes with none, because linear memory admits offset zero. |
+| `box r` | An owning pointer, laid out like a reference. Dropping it releases one allocation. |
 | `pointer` | A raw nullable pointer of the target width, no spare code. |
 | `uninit r`, `atomic r` | The layout of r without its niche. |
+| `pair (a, b)` | a at offset 0, then b at the next offset meeting its alignment, size rounded up to the larger alignment. The niche is that of the field with the most spare codes, the first on a tie. |
 | `option r` | See below. |
+
+The specification fixes how a product lends its niche, not where its
+fields go. Pairs keep declaration order until a placement rule is
+settled.
 
 Option declares none before some. `option_codec` chooses its encoding and
 `option_layout` applies it.
@@ -38,12 +44,24 @@ Option declares none before some. `option_codec` chooses its encoding and
    The payload follows at its own alignment and the size rounds up to it.
    Tag codes from 2 on are spare.
 
-`read_value (target, r, bytes)` validates foreign bytes before any typed
-value exists. The buffer must hold exactly one value. It returns
-`(kind, somes, value)`: kind 0 rejects the bytes, 1 is none, 2 is a fin
-value and 3 means that the representation has no reader yet. `somes`
-counts the applications of some around that core, so byte 254 of
-`option (option (fin 254))` reads as `(1, 1, 0)`, some none.
+[read.lr](read.lr) reads foreign bytes before any typed value exists.
+`read_masked (target, r, bytes, mask)` takes a mask of the same length
+that marks each initialized byte. An empty mask means that every byte is
+initialized, and `read_value (target, r, bytes)` passes one. The buffer
+must hold exactly one value. The result is `(kind, somes, value)`: kind 0
+rejects the bytes, 1 is none, 2 is a fin value, 3 means that the
+representation has no reader yet and 4 that reading would touch an
+uninitialized byte. `somes` counts the applications of some around that
+core, so byte 254 of `option (option (fin 254))` reads as `(1, 1, 0)`,
+some none.
+
+An option selects its alternative from its carrier or tag alone and reads
+the payload only for some. `drop_value (target, r, bytes, mask)` follows
+the same path to drop the initialized fields of the active alternative.
+It returns `(status, boxes)`: status 0 succeeds with the number of boxes
+released, 1 rejects the bytes and 4 would touch an uninitialized byte.
+None releases nothing and reads nothing past its carrier, so its payload
+may be uninitialized.
 
 `witness_verdict (target, r, offset, width, code)` checks a declared
 representation witness: the claim that no live value of r holds code in
@@ -67,11 +85,12 @@ the [acceptance scenarios](../../.x/tests/layout.jsonl) and on the
 
 ## Limits
 
-Products, field order and sums other than option are not modeled.
-Witnesses are checked one at a time, and no layout yet uses an accepted
-witness to place a code. A layout records one niche, so a carrier with
-several scalars offers only its first. Readers exist for fin and option
-alone. Integer and floating widths are trusted to be 8, 16, 32 or 64 bits.
+Sums other than option, products wider than a pair and field reordering
+are not modeled. Witnesses are checked one at a time, and no layout yet
+uses an accepted witness to place a code. A layout records one niche, so
+a pair offers only the niche of the field it lends. Readers decode fin and
+option alone. Drops count box releases. Destructors of other types,
+moved places and partial moves are not modeled. Integer and floating widths are trusted to be 8, 16, 32 or 64 bits.
 Another width still aligns to at least one byte, so no layout divides by
 zero. Spare counts and codes are 32-bit: four-byte fin wraps 256^4 - n
 correctly, and an eight-byte carrier matches a code only when its upper
