@@ -1,11 +1,13 @@
-// Replay the syntax rows of tests/elaboration/cases.jsonl, read on
-// standard input. Those rows check elaboration, which stays pending, so
-// this replay claims only the distinctions that the binding, update and
+// Replay tests/elaboration/cases.jsonl, read on standard input. Those rows
+// check elaboration, which stays pending, so this replay claims only the
+// tree. The syntax rows keep the distinctions that the binding, update and
 // equality section of lyren/.x/spec/10-elaboration.md asks the lossless
 // tree to keep. Each tree below was written from that section before the
 // parser ran. The section rejects three rows as syntax: a chain of paths
-// and two parenthesized fields without the singleton comma. syntax_float
-// and syntax_rename select with a dot, which the parser does not read.
+// and two parenthesized fields without the singleton comma.
+//
+// Every other next-dialect row must parse completely and settle, except
+// greek, whose Unicode names the parser does not read.
 let equality_expected :=
   | (id : bytes) : (u32, bool, bytes) -> match true with
     | _ when check_same id "syntax_reflexivity" 0 -> (0, true,
@@ -47,7 +49,13 @@ let equality_expected :=
     | _ when check_same id "syntax_explicit" 0 -> (15, true, check_join
       "(unit (let id (: (-> (braces (: a (app type 0))) (-> a a)))"
       " (clauses (clause (x) x))) (let n (app id (braces (field a nat)) 42)))")
-    | _ -> (16, false, "")
+    | _ when check_same id "syntax_float" 0 -> (16, true, check_join
+      "(unit (let x (. f64 nan)) (let b (: bool) (app (. ieee equal) x x))"
+      " (let h (: (= x x)) refl))")
+    | _ when check_same id "syntax_rename" 0 -> (17, true, check_join
+      "(unit (let ops (group (tuple (field answer true) ,)))"
+      " (let (. ops (group (rename local answer)))) (let value (: bool) local))")
+    | _ -> (18, false, "")
 
 let equality_swap :=
   | (_ : u32) : bytes -> (
@@ -74,36 +82,66 @@ let equality_bit :=
     | 0 -> bit
     | _ -> equality_bit (index - 1) (bit * 2)
 
-// Rows outside the table, including every row that is not a syntax row,
-// stay unclaimed.
+// A next-dialect row outside the table must parse completely and settle.
+// Only greek is skipped: the parser reads ASCII names only.
+let equality_other :=
+  | (b out rows : bytes) (id : bytes) (i end : u32) : u32 -> (
+    let dialect := row_field rows "\"dialect\"" i end;
+    let next := match check_same dialect "next" 0 with
+      | true  -> opposite (check_same id "greek" 0)
+      | false -> false;
+    match next with
+      | false -> 0
+      | true  -> (
+        let _ := settles id b out (row_field rows "\"source\"" i end);
+        1
+      )
+  )
+
+// Return the bits of the claimed rows and the number of other rows.
 let equality_rows :=
-  | (b out rows : bytes) (i seen : u32) : u32 -> match i < (size rows) with
-    | false -> seen
-    | true  -> (
-      let end := row_line_end rows i;
-      let id := match end == i with
-        | true  -> ""
-        | false -> row_field rows "\"id\"" i end;
-      let (index, complete, want) := equality_expected id;
-      let claimed := match index < 16 with
-        | false -> 0
-        | true  -> (
-          let source := row_field rows "\"source\"" i end;
-          let _ := equality_row b out id source complete want;
-          let bit := equality_bit index 1;
-          let _ := check_require id (((seen / bit) % 2) == 0) "duplicate id";
-          bit
-        );
-      equality_rows b out rows (end + 1) (seen + claimed)
-    )
+  | (b out rows : bytes) (i seen others : u32) : (u32, u32) ->
+    match i < (size rows) with
+      | false -> (seen, others)
+      | true  -> (
+        let end := row_line_end rows i;
+        let id := match end == i with
+          | true  -> ""
+          | false -> row_field rows "\"id\"" i end;
+        let (index, complete, want) := equality_expected id;
+        let claimed := match index < 18 with
+          | false -> 0
+          | true  -> (
+            let source := row_field rows "\"source\"" i end;
+            let _ := equality_row b out id source complete want;
+            let bit := equality_bit index 1;
+            let _ := check_require id (((seen / bit) % 2) == 0) "duplicate id";
+            bit
+          );
+        let other := match true with
+          | _ when end == i -> 0
+          | _ when index < 18 -> 0
+          | _ -> equality_other b out rows id i end;
+        equality_rows b out rows (end + 1) (seen + claimed) (others + other)
+      )
+
+let equality_count :=
+  | (n : u32) : u32 -> (
+    let _ := match n < 10 with
+      | true  -> 0
+      | false -> equality_count (n / 10);
+    write (48 + (n % 10))
+  )
 
 let main :=
   | (_ : u32) -> (
-    let buffer := alloc 65536;
+    let buffer := alloc 20480;
     let rows := rewrite_exact buffer (row_read buffer 0);
     let b := alloc syntax_arena_size;
     let out := alloc 8192;
-    let seen := equality_rows b out rows 0 0;
-    let _ := check_require "rows" (seen == 65535) "expected all 16 syntax rows";
-    check_put "elaboration: 16 syntax rows, 3 rejected as syntax\n"
+    let (seen, others) := equality_rows b out rows 0 0 0;
+    let _ := check_require "rows" (seen == 262143) "expected all 18 syntax rows";
+    let _ := check_put "elaboration: 18 syntax rows, 3 rejected as syntax, ";
+    let _ := equality_count others;
+    check_put " more next rows settle\n"
   )
