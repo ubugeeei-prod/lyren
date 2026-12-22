@@ -29,6 +29,7 @@ It carries no public stability promise.
 | [Deterministic inference and exported overloads](42-inference.md) | [inference](../tests/inference.jsonl) |
 | [Standard operation families](43-operations.md) | [operations](../tests/operations.jsonl) |
 | [Resolution and distribution](44-packages.md) | [packages](../tests/packages.jsonl) |
+| [API compatibility](44-packages.md#api-compatibility-and-release-increments) | [compatibility](../tests/compatibility.jsonl) |
 | [Inspection, debugging and profiling](45-inspection.md) | [inspection](../tests/inspection.jsonl) |
 | [Coda execution](../../../coda/.x/spec/semantics.md) | [Coda cases](../../../coda/.x/tests/semantics.jsonl) |
 
@@ -88,3 +89,8 @@ still needs independent layout probes, concurrency replay and code audits.
   Enumerate direct then transitive domains (empty, v1, v2, both).
   Zero means failure and digits one through four encode 11, 12, 21, 22.
   This exercises the duplicate-first objective on two versions only.
+* [compatibility.lr](../tests/compatibility.lr) emits
+  `1111111100001011012112222012222`. The first 16 digits check both
+  refinement implications at one input and outcome. The next nine
+  combine pairs of verdicts. The last six map a verdict and an addition
+  flag to the minimum stable release increment.

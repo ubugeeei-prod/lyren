@@ -280,6 +280,108 @@ access policy. Supplying a binding grants neither credentials nor access
 to private definitions. See [module identity](18-interfaces.md#loading-and-coherence)
 and the [acceptance cases](../tests/packages.jsonl).
 
+## API compatibility and release increments
+
+This is the target publication contract. See the [acceptance cases](../tests/compatibility.jsonl)
+and [finite model](../tests/compatibility.lr). A compatibility judgment
+compares two valid releases of one logical package. It covers published
+obligations only. It does not decide equivalence of arbitrary programs.
+
+### Comparison boundary
+
+Use the authenticated release history for the origin and name. For a
+stable candidate compare against all earlier stable releases in the same
+major line, including withdrawn versions still usable from locks. A
+checked chain of implications may discharge earlier comparisons. For a
+maintenance release exclude later versions. An incomplete history yields
+`unknown`. Validate identity, version uniqueness, trust and evidence
+before comparing. Invalid inputs fail publication even with a major bump.
+
+Hold the client language edition and supported checker profile fixed.
+Quantify over previously supported targets, feature combinations, supplied
+bindings and client-visible paths. Removing support is a break. Compare
+typed exported interfaces after re-export resolution. Preserve the
+equivalence classes of names for the same declaration. Use an explicit
+correspondence of old and new declaration origins for this upgrade only.
+It never makes two coexisting [instances](18-interfaces.md#loading-and-coherence)
+interchangeable. Recheck changes to dependencies observable through the API.
+
+### Preservation obligations
+
+* Preserve access, public names, nominal identities, parameter labels,
+  binder modes, universe constraints, accepted calls and legal patterns.
+  A new reachable constructor breaks an old exhaustive match on a closed
+  sum. A changed private representation is allowed when all observable
+  obligations hold. Include public reductions used in definitional equality.
+* Preserve [inference](42-inference.md), implicit arguments, selected
+  declarations and dictionaries for previously accepted uses. A newly
+  ambiguous use or changed selection is a break even if the result type is
+  unchanged. Check additions against prior negative lookups. Passing a
+  sample of downstream builds cannot establish universal preservation.
+* Preserve ownership, borrowing, lifetimes, effects, capabilities, safety
+  requirements and all previously legal caller contexts, including
+  higher-order uses. An added allocation requirement breaks a pure API.
+  A smaller effect row still requires a check of inferred and exact types.
+* Preserve termination, permitted exits, cancellation and cleanup promises.
+  Compare each published [cost bound](31-cost.md) on the old domain for
+  the same target and phase. A weaker published upper bound is a break.
+  An unpromised benchmark change alone has no version consequence.
+* For each promised [external ABI](35-abi.md), preserve symbol, calling
+  convention, layout, ownership and failure policy for existing binaries.
+  An internal calling convention may change under recompilation.
+
+For an old legal input `x` and observable outcome `y`, including state
+transitions and exceptional exits, require both implications.
+
+```text
+P_old(x)              => P_new(x)
+P_old(x) and Q_new(x,y) => Q_old(x,y)
+```
+
+The new implementation must separately satisfy its own contract. A false
+postcondition cannot excuse divergence under a termination guarantee.
+Transport dependent inputs and outcomes along checked correspondences.
+A propositional equality cannot restore a lost definitional reduction.
+Submit evidence for the exact outstanding goal to the [kernel](12-kernel.md).
+Bind evidence to both interface digests, the comparison environment and
+the rule revision. Changed inputs invalidate replay. A valid proof closes
+only its named obligation. It cannot waive a missing export or ABI break.
+
+### Verdict and publication
+
+For every obligation produce `compatible` with checked evidence,
+`breaking` with a definite rule violation or checked counterexample, or
+`unknown` with the remaining goal. Missing evidence, unsupported analysis
+and logical budget exhaustion are unknown. An interrupted process publishes
+no result. Combine results in the order breaking, unknown, compatible,
+taking the first present verdict. Retain all findings in stable order by
+configuration, public path and rule. Never depend on diagnostic wording.
+
+| Combined verdict | Minimum increment |
+| --- | --- |
+| compatible, no public addition | patch |
+| compatible, additive public API | minor |
+| breaking | major |
+| unknown after checking supplied evidence | major |
+
+New callable surface, a new public guarantee or a newly supported target
+counts as an addition. A private fix restoring an existing guarantee is a
+patch. A higher increment is permitted. Check each baseline against the
+proposed numeric version. For example, a compatible addition since 1.2.0
+already present in 1.3.0 permits 1.3.1. An unresolved comparison requires
+a new major line, even though the verdict remains unknown. A new major
+does not assert compatibility. The first stable release establishes its
+baseline. Before 1.0 and for exact-only previews, report findings without
+imposing a stable release promise. Keep the [pre-alpha policy](34-artifacts.md#evolution).
+
+Run this gate during publication. Never expand a consumer's version range,
+rewrite its lock, grant authority or fetch history during ordinary builds.
+An explicit update still checks the selected graph and the consumer's
+trust policy. The internal implementation stages are B (surface diff),
+C (typed and ABI checks) and D (contract refinement and checked evidence).
+They are not user-selectable modes. Earlier stages must leave unsupported
+obligations unknown. Only D constitutes the target publication check.
+
 ## Origins, publication and private distribution
 
 GitHub Releases is the preferred adapter. No central service or account is
