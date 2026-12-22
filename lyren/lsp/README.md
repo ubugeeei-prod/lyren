@@ -95,9 +95,10 @@ Both S0 filters start with `common.lr`. Join files with newlines.
 They share UTF-16 coordinates, hover ranges and snapshot framing.
 
 * For the router append `../compiler/dependent/dialect.lr`, `response.lr`,
-  `json.lr`, `tool_reply.lr` and `server.lr`.
+  `json.lr`, `docs.lr`, `tool_reply.lr` and `server.lr`.
   It handles JSON-RPC, lifecycle, document versions and incremental edits.
   It also renders formatter replies and every hover from tool rows.
+  `docs.lr` reads the `///` block above a declaration as text.
 * Append `response.lr`, the [checker sources][checker] and `render.lr` for diagnostics
   and the rows of dependent hover. The [CLI filter][checker] links the same
   checker with the specializer and has its own request protocol.

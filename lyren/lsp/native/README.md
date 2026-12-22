@@ -16,7 +16,7 @@ only, insert `compiler/dependent/dialect.lr` between those files.
 
 | Executable | Concatenation order |
 | --- | --- |
-| `lsp_server` | router prefix, `lsp/json.lr`, `lsp/tool_reply.lr`, `lsp/server.lr` |
+| `lsp_server` | router prefix, `lsp/json.lr`, `lsp/docs.lr`, `lsp/tool_reply.lr`, `lsp/server.lr` |
 | `lsp_render` | shared prefix, [checker sources][checker], `lsp/render.lr` |
 | `check` | [C0 sources](../../bootstrap/c0/core/), `compiler/check_entry.lr` |
 | `types` | [C0 sources](../../bootstrap/c0/core/), `compiler/types.lr` |
