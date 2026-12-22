@@ -14,22 +14,36 @@ let session_program :=
     plectra_program (tools, id, append (plectra_check_inputs 0, test))
   )
 
-// Suites that share sources and helpers keep them in one fixture file,
-// so that each unit stays within the C0 source limit.
-let fixture_check :=
-  | (tools : u32, fixtures : bytes, entry : bytes) -> (
+let native_test :=
+  | (leaf : bytes) -> (
     let dir := literal "tests/compiler/plectra-native/";
-    let shared := cat (dir, literal fixtures, literal "\t");
-    let inputs := append (plectra_check_inputs 0, shared);
-    plectra_program (tools, "plectra-session", cat (inputs, dir, literal entry))
+    cat (dir, literal leaf, literal "\t")
+  )
+
+// Suites that share sources and helpers keep them in fixture files, so
+// that each unit stays within the C0 source limit.
+let fixture_check :=
+  | (tools : u32, fixtures : u32, entry : bytes) -> (
+    let test := append (literal "tests/compiler/plectra-native/", literal entry);
+    let inputs := append (plectra_check_inputs 0, fixtures);
+    plectra_program (tools, "plectra-session", append (inputs, test))
   )
 
 let lifecycle_check :=
   | (tools : u32, entry : bytes) ->
-    fixture_check (tools, "lifecycle_fixtures.lr", entry)
+    fixture_check (tools, native_test "lifecycle_fixtures.lr", entry)
+
+// Chained edits need only the base module. Single edits also compare
+// each reset with the full path.
+let move_check :=
+  | (tools : u32, entry : bytes) ->
+    fixture_check (tools, native_test "edit_fixtures.lr", entry)
 
 let edit_check :=
-  | (tools : u32, entry : bytes) -> fixture_check (tools, "edit_fixtures.lr", entry)
+  | (tools : u32, entry : bytes) -> (
+    let paths := append (native_test "edit_fixtures.lr", native_test "edit_paths.lr");
+    fixture_check (tools, paths, entry)
+  )
 
 let require_silent :=
   | (output : u32, message : bytes) -> ensure ((length output) == 0, message)
@@ -146,7 +160,9 @@ let main :=
     let _ := require_silent (must_run (edits, 0, 0), "Session edit check failed.\n");
     let shifts := edit_check (tools, "session_shifts.lr");
     let _ := require_silent (must_run (shifts, 0, 0), "Session shift check failed.\n");
-    let moves := edit_check (tools, "session_moves.lr");
+    let bodies := edit_check (tools, "session_bodies.lr");
+    let _ := require_silent (must_run (bodies, 0, 0), "Session body check failed.\n");
+    let moves := move_check (tools, "session_moves.lr");
     let _ := require_silent (must_run (moves, 0, 0), "Session move check failed.\n");
     let limits := session_check (tools, "session_limits.lr");
     let budget := must_run (limits, 0, 0);

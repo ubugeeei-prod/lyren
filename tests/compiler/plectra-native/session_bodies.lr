@@ -1,0 +1,74 @@
+// lint: width=88
+// An in-place edit may change the size of its encoded body. Later code
+// entries move and the section size changes. See edit_paths.lr.
+
+let grown_double :=
+  | (_ : u32) -> "\"double\",\"args\":1,\"body\":[[\"add\",0,0],[\"add\",1,1]"
+
+let short_main :=
+  | (_ : u32) -> "],\"ret\":1"
+
+// Bodies sort as double, main, spin and square. Growing double moves
+// three later entries, shrinking main moves two and growing square moves
+// none. A second call to spin changes the calls, so it must fall back.
+let body_cases :=
+  | (b : bytes) (length : u32) -> (
+    let double = "\"double\",\"args\":1,\"body\":[[\"add\",0,0]";
+    let _ = compare_edit b 100 length double (grown_double 0);
+    let tail = ",[\"const\",63],[\"add\",1,2]],\"ret\":3";
+    let _ = compare_edit b 125 length tail (short_main 0);
+    let square = "\"mul\",0,0]],\"ret\":1";
+    let _ = compare_edit b 150 length square "\"mul\",0,0],[\"mul\",1,1]],\"ret\":2";
+    let spin = "\"spin\",0,1]],\"ret\":2";
+    let twice = "\"spin\",0,1],[\"call\",\"spin\",2,2]],\"ret\":3";
+    compare_fallback b 175 length spin twice
+  )
+
+let repeat_word :=
+  | (b word : bytes) (at n : u32) : u32 -> match n with
+    | 0 -> at
+    | _ -> repeat_word b word (install_word b at word) (n - 1)
+
+// The base module's code section holds 68 bytes. Sixteen more constants
+// in main add 64, so its size needs a second LEB128 byte. That moves
+// every entry, so the edit must fall back.
+let width_cases :=
+  | (b : bytes) (length : u32) -> (
+    let add = "[\"add\",1,2]";
+    let constant = ",[\"const\",1]";
+    let room = (size add) + (16 * (size constant));
+    let constants = alloc (room + 1);
+    let tail = repeat_word constants constant (install_word constants 0 add) 16;
+    let _ = install_word constants tail "]";
+    compare_fallback b 200 length "[\"add\",1,2]]" constants
+  )
+
+// Two resized bodies in a row must still agree with a cold build.
+let sequence_cases :=
+  | (b : bytes) (length : u32) -> (
+    let base = base_at b;
+    let other = other_at b;
+    let double = "\"double\",\"args\":1,\"body\":[[\"add\",0,0]";
+    let grown = derive b base length other double (grown_double 0);
+    let tail = ",[\"const\",63],[\"add\",1,2]],\"ret\":3";
+    let both = derive b other grown (edit_at b) tail (short_main 0);
+    let _ = require 300 0 (start_at b 8 base length);
+    let _ = mark_header b;
+    let _ = require 301 0 (reset_at b other grown);
+    let _ = require 302 0 (reset_at b (edit_at b) both);
+    let _ = require 303 0 (header_writes b);
+    let _ = require_stats b 304 1 3 1 6;
+    let module = session_size b;
+    let _ = copy_range b (saved_at b) b (module_start 0) module;
+    let _ = require 308 0 (start_at b 8 (edit_at b) both);
+    require_module b 309 (saved_at b) module
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let b = session_workspace 0;
+    let length = base_module b;
+    let _ = body_cases b length;
+    let _ = width_cases b length;
+    sequence_cases b length
+  )
