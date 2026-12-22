@@ -10,6 +10,7 @@ real compiler pipeline as WebAssembly and runs it in a worker.
 | backend | [lower.lr and wasm1.lr](../../compiler/backends/wasm/) | Run: B0 to a wasm1 module |
 | locate | [locate.lr](locate.lr) | Place a rejection in the editor |
 | inspect | [inspect.lr](inspect.lr) | Summarize the image and module that Run built |
+| share | [share.lr](share.lr) | Encode and decode a shared address |
 
 Each module is a B0 image lowered by the wasm1 backend. Run passes the
 program to the compiler, the image to the backend and standard input to
@@ -56,6 +57,10 @@ cat "$core"/{lexer,image,signatures,expressions,variants,emit,clauses}.lr \
 "$work/wasm1" < "$work/locate.b0" > "$work/locate.wasm"
 "$work/c0" < "$page/inspect.lr" > "$work/inspect.b0"
 "$work/wasm1" < "$work/inspect.b0" > "$work/inspect.wasm"
+{ cat lyren/std/utf8.lr; echo; cat "$doc/buffer.lr"; echo; cat "$page/share.lr"; } \
+  > "$work/share.lr"
+"$work/c0" < "$work/share.lr" > "$work/share.b0"
+"$work/wasm1" < "$work/share.b0" > "$work/share.wasm"
 for f in lyren/lsp/common.lr lyren/cli/messages.lr "$page/codes.lr"
 do cat "$f"; echo; done > "$work/codes.lr"
 "$work/c0" < "$work/codes.lr" > "$work/codes.b0"
@@ -63,7 +68,7 @@ do cat "$f"; echo; done > "$work/codes.lr"
 chmod 700 "$work/codes"
 "$work/codes" > "$work/codes.txt"
 for f in lyren/std/utf8.lr "$doc"/{document,check,html}.lr "$page/limits.lr" \
-  "$page"/{worker,script,scripts}.lr
+  "$page"/{worker,sharing,script,scripts}.lr
 do cat "$f"; echo; done > "$work/scripts.lr"
 "$work/c0" < "$work/scripts.lr" > "$work/scripts.b0"
 "$seed" < "$work/scripts.b0" > "$work/scripts"
@@ -75,7 +80,7 @@ do cat "$f"; echo; done > "$work/page.lr"
 "$work/c0" < "$work/page.lr" > "$work/page.b0"
 "$seed" < "$work/page.b0" > "$work/page"
 chmod 700 "$work/page"
-for f in "$work"/{compiler,checker,backend,locate,inspect}.wasm \
+for f in "$work"/{compiler,checker,backend,locate,inspect,share}.wasm \
   "$work"/{codes.txt,scripts.html} "$page"/examples/{uppercase,count,clauses}.lr \
   lyren/compiler/examples/{tree,example}.lr "$page/examples/unknown.lr"
 do wc -c < "$f" | tr -d ' '; cat "$f"; done > "$work/frames"
@@ -87,8 +92,8 @@ On Apple silicon use the native C0 and lowerer from the
 each B0 program to an object and link it with `/usr/bin/ld` instead of
 running the seed on it.
 
-The generator reads the compiler, checker, backend, locate and inspect
-modules, the code table that [codes.lr](codes.lr) prints, the scripts
+The generator reads the compiler, checker, backend, locate, inspect and
+share modules, the code table that [codes.lr](codes.lr) prints, the scripts
 that [scripts.lr](scripts.lr) writes, then one program per example in
 the order of [catalog.lr](catalog.lr). A frame is a decimal byte count,
 LF and exactly that many bytes. The generator checks every frame before
@@ -122,12 +127,12 @@ comes with it. Its order is the menu order and the frame order.
 
 ## Use the page
 
-Open `playground.html` in a browser from disk. Check, Run and Stop start
-disabled and become available when all five modules compile. Each action
-starts a fresh worker. Stop and the 10-second limit terminate it. The
-result shows standard output as UTF-8 text, the number of bytes written
-and how the run ended: it finished, it trapped or it reached the
-65,536-byte output limit.
+Open `playground.html` in a browser from disk. Check, Run, Share and
+Stop start disabled and become available when all six modules compile.
+Check and Run each start a fresh worker. Stop and the 10-second limit
+terminate it. The result shows standard output as UTF-8 text, the number
+of bytes written and how the run ended: it finished, it trapped or it
+reached the 65,536-byte output limit.
 
 After Run builds a module, Generated code shows the B0 image's size and
 instruction count, the module's size and defined functions, and the
@@ -136,11 +141,21 @@ other tools. The inspector reads the module once, section by section,
 and rejects a section out of order or shorter than its size. If it
 fails, the summary stays empty and the run still goes ahead.
 
-The editor starts with the first example. Choosing another example or
-Reset restores that example's program and input. When either differs
-from the loaded example, the page asks before replacing it, and the
-browser asks before you leave the page. Loading an example stops a run
-in progress.
+The editor starts with the first example. Choosing another example
+restores its program and input, and Reset restores the program and
+input last loaded. When either differs from them, the page asks before
+replacing it, and the browser asks before you leave the page. Loading
+stops a run in progress.
+
+Share writes the program and its input into the address, as
+`#program=TEXT&input=TEXT` with URL-safe base64, and shows the address to
+copy. The page sends it nowhere. Opening such an address, or changing to
+one, only fills the editor and selects Shared program. Nothing runs until
+you choose Check or Run, and changed text is replaced only after the same
+question. The share module checks the whole address before the editor
+changes: an unknown key, a digit outside the alphabet, nonzero spare
+bits, text that is not UTF-8 or a program over 81,919 bytes leaves the
+editor as it was. Input is limited to 65,536 bytes.
 
 A rejection reports the C0 code, line and column, as `lr --ai check`
 would, followed by the title and hint that lr check shows for that code.
@@ -165,7 +180,7 @@ never markup, so neither output nor diagnostics can inject HTML.
 ## Checks
 
 The native suite in [tests/compiler/playground](../../../tests/compiler/playground/)
-builds all five modules and the generator from this checkout. It runs on
+builds all six modules and the generator from this checkout. It runs on
 Linux in the native job.
 
 * Five real C0 rejections, including CR LF lines and characters needing one
@@ -176,6 +191,11 @@ Linux in the native job.
   the fixed sections that the wasm1 backend writes, then a 205-byte code
   section, 330 bytes in all. A bad image or module, a custom section, and
   a missing or short section each exit 1 without output.
+* The native share codec encodes known strings, including digits 62 and
+  63 as `-` and `_`, and gives back every example with its input. A
+  program of 81,919 bytes round-trips in 109,226 digits and one digit
+  more is refused. Bad keys, digits, lengths and spare bits, text that
+  is not UTF-8 and a missing input part each exit 1 without output.
 * Run needs `main` and Check does not. Both reject an empty program.
 * Every example that runs gives the output in the table on its input,
   natively. C0 rejects the last one where the table says.
