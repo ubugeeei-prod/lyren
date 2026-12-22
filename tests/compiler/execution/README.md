@@ -104,6 +104,13 @@ Each case changes one thing next to a row or another case.
 | [depth_records](cases/depth_records.lr) | record_failure | Records whose initializers construct the next one, 28 deep, end with `limit 7` too. |
 | [call_values](cases/call_values.lr) | lookup_cost | 5,555 calls fit in the 4,096 value records, since a callee and a discarded unit are shared. |
 | [call_budget](cases/call_budget.lr) | call_values | 22,220 calls end with `limit 6` while native fuel is left, instead of stopping without a line. |
+| [capture_view](cases/capture_view.lr) | capture_resource | A clause that names a view of a handle keeps it, since nothing can consume a loan, and the owner's frame drops the handle once. |
+| [capture_dangling](cases/capture_dangling.lr) | capture_view | A returned clause keeps its view after the owner dropped the handle, and calling it reads the dropped handle: `invalid 5`. The checker accepts it. |
+| [view_subject](cases/view_subject.lr) | capture_view | A captured view as a match subject would make the loan a value: `unsupported 3`, as for the view itself. |
+| [future_view](cases/future_view.lr) | future_capture | A future keeps a view too, and lends it only when awaited, after its maker's log. |
+| [cell_view](cases/cell_view.lr) | cell_write | A clause writes through its view of a cell, and the old handle drops in the call that runs the clause. |
+| [partial_view](cases/partial_view.lr) | partial_resource | A partial application keeps a lent argument as a view, so the later call drops nothing. |
+| [partial_dangling](cases/partial_dangling.lr) | partial_view | A returned partial application keeps its view after the owner dropped the handle: `invalid 5`. |
 
 ## Controls
 
@@ -144,6 +151,17 @@ Each of these changes made the replay fail when its cases were added.
   values were shared.
 - Keeping 200,000 steps with shared values. Case call_budget then spends
   the native fuel, and the evaluator's filter exits 1 with no line.
+- Treating a view like an owner when a clause value, a future or a
+  partial application is made. Cases capture_view, future_view,
+  cell_view and partial_view then end `unsupported 5`, as before views
+  could be kept.
+- Binding each supplied argument as an owner. Case partial_view then
+  drops the handle in `keep` and again in `own`, and ends `invalid 2`.
+- Reading a captured resource without checking that it lives. Case
+  capture_dangling then completes with `value 5`.
+- Letting a consuming use take a captured view. In case view_subject the
+  match then drops the handle as it ends, own's frame drops it again,
+  and the run ends `invalid 2`.
 
 ## Run on Apple silicon
 
@@ -166,5 +184,5 @@ printf L | cat - image | ./evaluator
 ```
 
 On darwin-01 a replica of the suite's harness, whose `build` links
-Mach-O objects with the system linker, ran the whole suite in 9.2 s,
-including five compilations and 34 programs.
+Mach-O objects with the system linker, ran the whole suite in 10.1 s,
+including five compilations and 41 programs.

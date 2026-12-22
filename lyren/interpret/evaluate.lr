@@ -159,12 +159,19 @@ let take_binding :=
   )
 
 // A captured place shares the value it had when the capture was taken. A
-// body never names a captured place that holds a resource or a future,
-// so any use only reads the value.
+// body never names a captured owner of a resource, so a resource that a
+// capture holds is lent, and it is used like a view's.
 let take_capture :=
-  | (v : bytes) (capture at : u32) : u32 -> match value_second v capture with
-    | 0 -> broken v broken_moved at
-    | _ -> value_second v capture
+  | (v : bytes) (capture how at : u32) : u32 -> (
+    let value := value_second v capture;
+    let lent := bears_resource v value;
+    match true with
+      | _ when value == 0 -> broken v broken_moved at
+      | _ when opposite lent -> value
+      | _ when dropped_resource v value -> broken v broken_dangling at
+      | _ when how == take_consume -> lacking v lacking_loan at
+      | _ -> value
+  )
 
 let nominal_declaration :=
   | (b : bytes) (value : u32) : bool -> match (node_kind b value) == tree_apply with
@@ -248,7 +255,7 @@ let evaluate_name :=
       | _ -> 0;
     match true with
       | _ when 0 < found -> take_binding v (found - 1) how at
-      | _ when 0 < captured -> take_capture v captured at
+      | _ when 0 < captured -> take_capture v captured how at
       | _ -> global_value b v node
   )
 
@@ -369,13 +376,14 @@ let pass_arguments :=
     )
 
 // Bind the arguments that a partial application supplied, in order, to
-// the first inputs, and give the first input after them.
+// the first inputs, as owners or views as they were bound when supplied,
+// and give the first input after them.
 let bind_supplied :=
   | (b v : bytes) (pattern supplied at : u32) : u32 -> match true with
     | _ when supplied == 0 -> pattern
     | _ when braced b pattern -> bind_supplied b v (next_sibling b pattern) supplied at
     | _ -> (
-      let _ := bind_value v 0 (value_first v supplied) held_owner at;
+      let _ := bind_value v 0 (value_first v supplied) (value_third v supplied) at;
       bind_supplied b v (next_sibling b pattern) (value_second v supplied) at
     )
 
@@ -459,23 +467,26 @@ let callee_supplied :=
     | _  -> 0
 
 // The bound arguments from index down to base as supplied arguments, in
-// source order, and whether any of them has one owner.
+// source order, and whether any of them is one that no partial
+// application can keep.
 let supplied_from :=
   | (v : bytes) (index base supplied at : u32) (held : bool) : (u32, bool) ->
     match index == base with
       | true  -> (supplied, held)
       | false -> (
         let value := run_binding_value v (index - 1);
-        let earlier := new_value v value_supplied value supplied 0 at;
+        let state := run_binding_state v (index - 1);
+        let earlier := new_value v value_supplied value supplied state at;
         let holds := match held with
           | true  -> true
-          | false -> single_owner v value;
+          | false -> unshareable v state value;
         supplied_from v (index - 1) base earlier at holds
       )
 
 // Too few arguments: the call does not start, and a partial application
 // of the same function or clause value keeps every argument supplied so
-// far. It shares them, so none may hold a resource or be a future.
+// far. It shares them, so none may own a resource or hold a future, but
+// a place lent to the call stays lent to every later call.
 let apply_partially :=
   | (b v : bytes) (callee base at : u32) : u32 -> (
     let core := match value_kind v callee with
