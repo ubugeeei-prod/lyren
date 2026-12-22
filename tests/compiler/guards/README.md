@@ -128,8 +128,9 @@ one program with the filters.
 cat lyren/syntax/{arena,lexer,expressions,groups,clauses}.lr > parser.lr
 cat lyren/syntax/arena.lr lyren/elaborate/{tree,words,print}.lr > loader.lr
 cat parser.lr lyren/elaborate/parse.lr | trim > parse.lr
-cat loader.lr lyren/elaborate/{arena,types,scope,effects,expressions}.lr \
-  lyren/elaborate/{guards,declarations,report,records,main}.lr | trim > checker.lr
+cat loader.lr lyren/elaborate/{arena,types,scope,ownership,effects}.lr \
+  lyren/elaborate/{expressions,guards,declarations,report,records,main}.lr \
+  | trim > checker.lr
 cat loader.lr lyren/interpret/{arena,values,evaluate}.lr \
   lyren/interpret/{guards,records,run,observe,main}.lr | trim > evaluator.lr
 cat parser.lr lyren/elaborate/{words,print}.lr \
