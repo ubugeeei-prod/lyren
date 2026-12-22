@@ -117,45 +117,57 @@ let same_line :=
   )
 
 // The latest replaced line before this one with the same bytes. Every new
-// line from kept up to the current one replaced old bytes.
+// line from kept up to the current one replaced old bytes. Each walk gives
+// up, finding nothing, once its cost exceeds the limit. The cost only grows,
+// so no later walk of the same build can adopt a line either.
 let previous_equal :=
   | (
-    doc : revision, link : u32, kept : u32, start : u32, stop : u32, cost : u32
-  ) : (u32, u32) -> match link < (kept + 1) with
-    | true  -> (0, cost)
-    | false -> (
+    doc : revision, link : u32, kept : u32, start : u32, stop : u32,
+    cost : u32, limit : u32
+  ) : (u32, u32) -> match true with
+    | _ when link < (kept + 1) -> (0, cost)
+    | _ when limit < cost -> (0, cost)
+    | _ -> (
       let line := link - 1;
       let (equal, units) := same_line (doc, line, source doc, start, stop);
       let spent := cost + units;
       match equal with
         | true  -> (link, spent)
-        | false -> previous_equal (doc, earlier (doc, line), kept, start, stop, spent)
+        | false -> (
+          let next := earlier (doc, line);
+          previous_equal (doc, next, kept, start, stop, spent, limit)
+        )
     )
 
 // Walk down a bucket to its earliest line at or after kept.
 let lowest :=
   | (
-    old : revision, link : u32, kept : u32, found : u32, cost : u32
-  ) : (u32, u32) -> match link < (kept + 1) with
-    | true  -> (found, cost)
-    | false -> lowest (old, earlier (old, link - 1), kept, link, cost + 1)
+    old : revision, link : u32, kept : u32, found : u32, cost : u32, limit : u32
+  ) : (u32, u32) -> match true with
+    | _ when limit < cost -> (0, cost)
+    | _ when link < (kept + 1) -> (found, cost)
+    | _ -> lowest (old, earlier (old, link - 1), kept, link, cost + 1, limit)
 
 // Walk up a bucket from link to the first old line before resume with the
 // same bytes.
 let next_equal :=
   | (
     old : revision, text : bytes, link : u32, resume : u32,
-    start : u32, stop : u32, cost : u32
+    start : u32, stop : u32, cost : u32, limit : u32
   ) : (u32, u32) -> match link with
     | 0 -> (0, cost)
     | _ when resume < link -> (0, cost)
+    | _ when limit < cost -> (0, cost)
     | _ -> (
       let line := link - 1;
       let (equal, units) := same_line (old, line, text, start, stop);
       let spent := cost + units;
       match equal with
         | true  -> (link, spent)
-        | false -> next_equal (old, text, later (old, line), resume, start, stop, spent)
+        | false -> (
+          let next := later (old, line);
+          next_equal (old, text, next, resume, start, stop, spent, limit)
+        )
     )
 
 // Old lines in [kept, resume) were replaced. The k-th replaced line with
@@ -167,19 +179,19 @@ let next_equal :=
 let adopt :=
   | (
     old : revision, doc : revision, kept : u32, resume : u32,
-    start : u32, stop : u32, hash : u32, cost : u32
+    start : u32, stop : u32, hash : u32, cost : u32, limit : u32
   ) : (u32, u32) -> (
     let head := half (heads doc, bucket (doc, hash));
-    let (twin, spent) := previous_equal (doc, head, kept, start, stop, cost);
+    let (twin, spent) := previous_equal (doc, head, kept, start, stop, cost, limit);
     let prior := match twin with
       | 0 -> 0
       | _ -> origin (doc, twin - 1);
     let top := half (heads old, bucket (old, hash));
     let (link, steps) := match true with
-      | _ when twin == 0  -> lowest (old, top, kept, 0, spent)
+      | _ when twin == 0  -> lowest (old, top, kept, 0, spent, limit)
       | _ when prior == 0 -> (0, spent)
       | _                 -> (later (old, prior - 1), spent);
-    next_equal (old, source doc, link, resume, start, stop, steps)
+    next_equal (old, source doc, link, resume, start, stop, steps, limit)
   )
 
 let reuse_line :=
@@ -228,11 +240,12 @@ let save_line :=
 
 // Kept lines and lines from byte from on reuse their old line by position,
 // without a comparison. Each line from byte from on advances resume. The
-// header records the cost of adopting the lines in between.
+// lines in between may adopt old lines until their cost exceeds the limit.
+// The header records that cost.
 let index_lines :=
   | (
     old : revision, doc : revision, kept : u32, resume : u32, from : u32,
-    line : u32, start : u32, end : u32, units : u32, cost : u32
+    limit : u32, line : u32, start : u32, end : u32, units : u32, cost : u32
   ) : u32 -> (
     let index := rows doc;
     let p := line_record line;
@@ -252,7 +265,7 @@ let index_lines :=
           | _ when line < kept -> (line + 1, cost)
           | _ when after_change -> (resume + 1, cost)
           | _ when kept == resume -> (0, cost)
-          | _ -> adopt (old, doc, kept, resume, start, stop, hash, cost);
+          | _ -> adopt (old, doc, kept, resume, start, stop, hash, cost, limit);
         let node := match link with
           | 0 -> fresh_line (doc, start, stop)
           | _ -> reuse_line (old, doc, link - 1, start);
@@ -265,7 +278,7 @@ let index_lines :=
           | _ -> (
             let _ := save_line (doc, line, hash, link, node);
             index_lines (
-              old, doc, kept, next_resume, from, line + 1, stop, end, next, spent
+              old, doc, kept, next_resume, from, limit, line + 1, stop, end, next, spent
             )
           )
       )
@@ -274,14 +287,22 @@ let index_lines :=
 let build_index :=
   | (
     old : revision, doc : revision, number : u32, last : u32, end : u32,
-    window : (u32, u32, u32)
+    window : (u32, u32, u32), limit : u32
   ) -> (
     let (kept, resume, from) := window;
     let _ := clear_bytes (heads doc, 0, size (heads doc));
     let _ := set_wide (rows doc, 0, number);
     let _ := set_wide (rows doc, 4, last);
-    index_lines (old, doc, kept, resume, from, 0, 0, end, 0, 0)
+    index_lines (old, doc, kept, resume, from, limit, 0, 0, end, 0, 0)
   )
+
+// A build may spend four units per byte of the old and the new text on
+// adoption. Replacing m blank lines with themselves, where each unit buys
+// the least text, costs 5 * m - 2 of the 8 * m allowed. Many distinct lines
+// in one bucket would need quadratically many units, so later replaced
+// lines are parsed afresh instead. The whole edit stays linear.
+let adoption_limit :=
+  | (old : revision, length : u32) -> 4 * ((byte_count old) + length)
 
 let fits_snapshot :=
   | (doc : revision, n : u32) -> match n < 65536 with
@@ -318,7 +339,7 @@ let document :=
     let status := load_text (doc, text);
     let end := size text;
     match status == accepted with
-      | true  -> build_index (doc, doc, number, 0, end, (0, 0, end + 1))
+      | true  -> build_index (doc, doc, number, 0, end, (0, 0, end + 1), 0)
       | false -> status
   )
 
@@ -332,7 +353,8 @@ let reload :=
         match status == accepted with
           | true  -> (
             let window := reload_window (old, doc, end);
-            build_index (old, doc, number, last_id old, end, window)
+            let limit := adoption_limit (old, end);
+            build_index (old, doc, number, last_id old, end, window, limit)
           )
           | false -> status
       )
@@ -353,7 +375,8 @@ let splice :=
         let at := copy_span (replacement, out, 0, added, start);
         let _ := copy_span (text, out, end, n, at);
         let window := edit_window (old, doc, start, end, added, length);
-        build_index (old, doc, (version old) + 1, last_id old, length, window)
+        let limit := adoption_limit (old, length);
+        build_index (old, doc, (version old) + 1, last_id old, length, window, limit)
       )
       | _ -> full_snapshot
   )

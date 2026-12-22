@@ -18,7 +18,7 @@ and model means [model.lr](../../../lyren/test/model.lr).
 | Formatted ranges | runtime, compare.lr, formats.lr | Empty |
 | Direct cases | runtime, checks.lr, cases.lr | Empty |
 | Recorded lines | model, runtime, checks.lr, lines.lr | lines.jsonl |
-| Limits | runtime, checks.lr, limits.lr | One byte per run, `d`, `e`, `l` or `s` |
+| Limits | runtime, checks.lr, compare.lr, limits.lr | One byte per run, `c`, `d`, `e`, `l` or `s` |
 | Formatter | filter.lr | UTF-8 document |
 
 Each invocation must exit zero. A suite comparison failure prints a diagnostic
@@ -51,7 +51,8 @@ The ranges program also checks the adoption order with the same scans. A
 line was replaced when it overlaps the change. Among replaced lines with
 the same bytes, a later one may only adopt a later old line. Once one is
 fresh, every later one is fresh, and a fresh one leaves no replaced old line
-with its bytes unadopted.
+with its bytes unadopted. The last rule holds only within the library's
+adoption limit, which no fixture here reaches.
 
 * [cases.lr](cases.lr) has thirteen groups covering the prototype assertions,
   the [hover range](../lsp/facts.lr), editor line addresses, stale and
@@ -73,6 +74,12 @@ with its bytes unadopted.
   text. Every ID must stay on its line, and `adoption_cost` must equal the
   hand-derived `5 * m - 2`. Before ordered adoption, 256 lines exhausted the
   backend's fuel.
+  Mode `c` derives 2,000 distinct lines `abcd` that share one bucket from
+  the line hash, then reloads them with a new first and last byte. The cost
+  must pass the documented limit, four units per byte of both texts, by at
+  most one visit and one 5-byte comparison. The result must equal a fresh
+  parse. Early lines keep their IDs, later ones get fresh ascending IDs.
+  Without the limit, this run exhausted the backend's fuel.
 
 ## Range replacements
 
