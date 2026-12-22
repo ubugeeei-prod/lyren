@@ -1,3 +1,103 @@
+// Nominal values are new resources, each made from its representation:
+// what a constructor clause gives, its record fields or the argument as
+// given. Construction runs as the checker reads it.
+
+// The constructor clauses of a nominal declaration, after with or grouped
+// as one argument, or zero when it keeps its representation constructor.
+let constructor_list :=
+  | (b : bytes) (declared : u32) : u32 -> (
+    let matrix := next_sibling b (next_sibling b (first_child b declared));
+    let grouped := match (node_kind b matrix) == tree_group with
+      | true  -> first_child b matrix
+      | false -> matrix;
+    match (node_kind b grouped) == tree_clauses with
+      | true  -> first_child b grouped
+      | false -> 0
+  )
+
+// The kind of value an input takes, and for a nominal input the
+// declaration it names plus one: () takes unit, u8 and u32 a number.
+let input_kind :=
+  | (b v : bytes) (pattern : u32) : (u32, u32) -> (
+    let inner := first_child b pattern;
+    let ty := match inner with
+      | 0 -> 0
+      | _ -> next_sibling b (first_child b inner);
+    match true with
+      | _ when inner == 0 -> (value_unit, 0)
+      | _ -> match word_code b ty with
+        | 5  -> (value_bool, 0)
+        | 6  -> (value_u32, 0)
+        | 7  -> (value_string, 0)
+        | 18 -> (value_u32, 0)
+        | _  -> (value_nominal, lookup_declaration b v ty)
+  )
+
+let takes_value :=
+  | (b v : bytes) (pattern value : u32) : bool -> (
+    let (kind, declared) := input_kind b v pattern;
+    match true with
+      | _ when opposite (kind == (value_kind v value)) -> false
+      | _ when kind == value_nominal -> declared == ((value_first v value) + 1)
+      | _ -> true
+  )
+
+// The checker selected one clause by the argument's type. The value's kind
+// finds the same clause when only that clause takes the kind. A number
+// that a u8 and a u32 input could both take finds none, since the
+// evaluator does not know the argument's type.
+let select_clause :=
+  | (b v : bytes) (clause value found : u32) : u32 -> match clause with
+    | 0 -> found
+    | _ -> match takes_value b v (first_child b (first_child b clause)) value with
+      | false -> select_clause b v (next_sibling b clause) value found
+      | true  -> match found with
+        | 0 -> select_clause b v (next_sibling b clause) value clause
+        | _ -> 0
+
+// Run the selected clause in a frame of the nominal declaration, which
+// owns the argument there and sees no capture. Its body gives the
+// representation.
+let run_constructor :=
+  | (b v : bytes) (index clauses argument at : u32) : u32 -> (
+    let base := run_binding_count v;
+    let value := evaluate b v argument take_consume;
+    let clause := select_clause b v clauses value 0;
+    match clause with
+      | 0 -> lacking v lacking_call at
+      | _ -> (
+        let _ := bind_value v 0 value held_owner at;
+        let _ := name_inputs b v (first_child b (first_child b clause)) base;
+        enter_frame b v index base 0 (clause_body b clause)
+      )
+  )
+
+// A nominal value takes its representation, from its constructor clause,
+// from its record fields or as given, and becomes a new resource.
+let construct :=
+  | (b v : bytes) (index argument at : u32) : u32 -> (
+    let single := match argument with
+      | 0 -> false
+      | _ -> (next_sibling b argument) == 0;
+    let declared := run_declaration_value v index;
+    let record := record_declaration b declared;
+    let clauses := match record with
+      | true  -> 0
+      | false -> constructor_list b declared;
+    let representation := match true with
+      | _ when opposite single -> 0
+      | _ when record -> construct_record b v index argument at
+      | _ when clauses == 0 -> evaluate b v argument take_consume
+      | _ -> run_constructor b v index clauses argument at;
+    match true with
+      | _ when opposite single -> lacking v lacking_call at
+      | _ when run_halted v -> 0
+      | _ -> (
+        let resource := make_resource v at;
+        new_value v value_nominal index representation resource at
+      )
+  )
+
 // Records run as the checker reads them. A record value holds its first
 // field and its field count. A field holds its value, the next field and
 // the field's element in the declaration, which names it.
