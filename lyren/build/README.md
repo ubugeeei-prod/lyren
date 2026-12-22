@@ -66,7 +66,7 @@ still uses the reader.
 An ordinary module with no workspace above it is a standalone package:
 the one member, named `package` at `.`, of a root in its own directory.
 Its labels are `//package:TARGET` wherever the directory is. That root
-has no pins and the `dev`, `release` and `b0` profiles of a new project.
+has no pins and the native `dev` and `release` profiles.
 `lr build` without a label builds every binary of the workspace or
 package in graph order with `dev`. Each one uses the plan, key and
 product of its own label, so a later labeled request reuses them. A
