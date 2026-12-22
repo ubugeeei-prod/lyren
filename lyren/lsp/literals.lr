@@ -137,22 +137,48 @@ let say_octets :=
       say_octets out (i + 1) end
     )
 
-// The hover of a literal: its byte count and its contents spelled as a
-// literal, or the first 4,096 bytes and an ellipsis, over the UTF-16
-// range of the token.
+// The scalars of valid UTF-8 from i to end: every byte that continues
+// none, so e and U+0301 count two where the precomposed U+00E9 counts one.
+let scalar_count :=
+  | (out : bytes) (i end count : u32) : u32 -> match i < end with
+    | false -> count
+    | true  -> match ((get (out, i)) - 128) < 64 with
+      | true  -> scalar_count out (i + 1) end count
+      | false -> scalar_count out (i + 1) end (count + 1)
+
+let say_count :=
+  | (n : u32) (one many : bytes) : u32 -> (
+    let _ := say_decimal n;
+    match n with
+      | 1 -> say_text one 0
+      | _ -> say_text many 0
+  )
+
+// The size of complete contents: bytes, then scalars for text. The octets
+// of a byte literal need not be UTF-8, so they have bytes alone.
+let say_size :=
+  | (out : bytes) (end : u32) (octets : bool) : u32 -> (
+    let _ := say_text "Contents: " 0;
+    let _ := say_count (end - 8) " byte" " bytes";
+    match octets with
+      | true  -> 0
+      | false -> (
+        let _ := say_text ", " 0;
+        say_count (scalar_count out 8 end 0) " scalar" " scalars"
+      )
+  )
+
+// The hover of a literal: its size and its contents spelled as a literal,
+// or the first 4,096 bytes and an ellipsis, over the UTF-16 range of the
+// token.
 let say_literal :=
   | (b out : bytes) (node : u32) (octets : bool) : u32 -> (
     let end := load_word out 0;
     let cut := (load_word out 4) == 1;
     let _ := say_text "{\"contents\":{\"kind\":\"plaintext\",\"value\":\"" 0;
-    let _ := match true with
-      | _ when cut          -> say_text "Contents: the first 4096 bytes" 0
-      | _ when end == 9     -> say_text "Contents: 1 byte" 0
-      | _ -> (
-        let _ := say_text "Contents: " 0;
-        let _ := say_decimal (end - 8);
-        say_text " bytes" 0
-      );
+    let _ := match cut with
+      | true  -> say_text "Contents: the first 4096 bytes" 0
+      | false -> say_size out end octets;
     let _ := say_text "\\n\\\"" 0;
     let _ := match octets with
       | true  -> say_octets out 8 end
