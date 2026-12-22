@@ -24,7 +24,8 @@ let word_map := (
 // of its region, with the cursor as the next word. A counted stage adds
 // one to the little-endian word in its tally on every pull through it. A
 // taking stage holds the items it may still emit in the word of its
-// budget.
+// budget. A chained stage keeps in its state whether the input has ended
+// and where the other traversal starts.
 let pipeline := (
   | span_until u32
   | listed (bytes, u32)
@@ -32,6 +33,7 @@ let pipeline := (
   | mapped (word_map, pipeline)
   | counted (bytes, pipeline)
   | taking (bytes, pipeline)
+  | chained (bytes, pipeline, pipeline)
 )
 
 let traversal := new (pipeline, u32)
@@ -85,6 +87,18 @@ let take :=
     let _ := write_word budget 0 n;
     let traversal (stages, cursor) := source;
     traversal (taking (budget, stages), cursor)
+  )
+
+// iter.chain: every item of input, the pipeline input, then every item
+// of other. Building the stage places a state of two words in the arena:
+// whether input has ended and the cursor other starts from.
+let chain :=
+  | (other input : traversal) : traversal -> (
+    let state := alloc 8;
+    let traversal (other_stages, other_cursor) := other;
+    let traversal (input_stages, cursor) := input;
+    let _ := write_word state 1 other_cursor;
+    traversal (chained (state, input_stages, other_stages), cursor)
   )
 
 let passes :=
@@ -145,6 +159,9 @@ let pull_from :=
     | taking (budget, inner)  -> match read_word budget 0 with
       | 0 -> step (done, 0, traversal (stages, cursor))
       | _ -> spend budget stages (pull_from inner cursor)
+    | chained (state, input, other) -> match read_word state 0 with
+      | 0 -> switch_at_end state stages other (pull_from input cursor)
+      | _ -> rewrap stages (pull_from other cursor)
 
 // Give the successor the outer pipeline again, since the inner stages
 // advanced only the shared cursor.
@@ -180,6 +197,21 @@ let spend :=
       | skipped    -> 0
       | overflowed -> 0;
     step (kind, word, traversal (stages, cursor))
+  )
+
+// When the input ends, record it and pull the other traversal from its
+// start in the same pull, so the end of the input is never emitted.
+let switch_at_end :=
+  | (state : bytes) (stages other : pipeline) (result : step) : step -> (
+    let step (kind, _, _) := result;
+    match kind with
+      | done       -> (
+        let _ := write_word state 0 1;
+        rewrap stages (pull_from other (read_word state 1))
+      )
+      | skipped    -> rewrap stages result
+      | emitted    -> rewrap stages result
+      | overflowed -> rewrap stages result
   )
 
 let change_item :=
