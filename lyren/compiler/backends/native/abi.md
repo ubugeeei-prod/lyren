@@ -149,6 +149,18 @@ eight-byte member, an integer or an address, is two words, low then high,
 as `c_read_image` gives them, so a Lyren function takes and returns a u64
 as `(u32, u32)`.
 
+S0 has no unit type, so every function takes and returns at least one
+word. A function bound to an empty C parameter list, `(void)` in C, takes
+one u32 word, and one bound to a void result returns one. Neither word
+crosses the boundary: the adapter passes 0 into Lyren code and drops the
+word that comes out of it. `x64_input_words` and `x64_result_words` count
+these words with the others.
+
+| Placeholder | Export adapter | Import adapter |
+| --- | --- | --- |
+| Empty parameter list | Pushes 0 and reads no register | Drops the word and passes nothing |
+| Void result | Requires the word and drops it; rax holds no result | Pushes 0, whatever rax holds |
+
 1. Save rbx and rbp, which SysV preserves and the B0 machine uses. Set
    the operand and return stacks to their bases and r10 to the exit
    status 1 stub, the values of `elf_registers`. Unless `main` or an
@@ -190,8 +202,8 @@ it.
 
 A failed check or a trap in the function exits with status 1, as any trap
 of the image does. The result is the code's length, `x64_unlowered` for
-a signature `c_lower` refuses, or `x64_unsupported` for no result or
-more than 32 result words.
+a signature `c_lower` refuses, or `x64_unsupported` for more than 32
+result words.
 
 `x64_import (result, params, callee, out)` in
 [abi_x64_import.lr](abi_x64_import.lr), which follows abi_x64.lr, emits

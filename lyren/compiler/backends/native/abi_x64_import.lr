@@ -173,14 +173,6 @@ let x64_pack_all :=
           | false -> (false, packed)
       )
 
-// The words of the parameters: those of each member, two for a span.
-let x64_words :=
-  | (params : c_params, n : u32) : u32 -> match params with
-    | c_params_end          -> n
-    | c_param (value, rest) ->
-      x64_words (rest, x64_member_words (c_value_members value, n))
-    | c_bytes_param rest    -> x64_words (rest, n + 2)
-
 // Push r11d, a result member zero above its width, as one word: mov [rbx],
 // r11d, then add ebx, 4. A Boolean must be 0 or 1.
 let x64_push_r11 :=
@@ -281,34 +273,44 @@ let x64_unpack_area :=
       x64_unpack_area (out, pushed, later, laid, i + 1)
     )
 
+// Push each result member from its home, or for a void result the word
+// that stands for it: mov dword [rbx], 0, then add ebx, 4.
+let x64_unpack_result :=
+  | (out : bytes, at : u32, result : c_result, returned : c_returned)
+    : (bool, u32) -> match result with
+    | c_void            -> (
+      let zero := x64_word (out, x64_two (out, at, 199, 3), 0);
+      (true, x64_three (out, zero, 131, 195, 4))
+    )
+    | c_returning value -> (
+      let fields := c_value_members value;
+      match c_lay_out (linux_sysv64, fields) with
+        | c_refused _     -> (false, at)
+        | c_laid_out laid -> match returned with
+          | c_returns_in pieces -> x64_unpack (out, at, fields, laid, pieces, 0)
+          | c_returns_through _ -> x64_unpack_area (out, at, fields, laid, 0)
+          | c_returns_nothing   -> (false, at)
+    )
+
 // Make room for the result's words below the return stack and push them,
 // from rax and rdx or from the result area, which is then released. Then
 // return as a B0 return does.
 let x64_import_return :=
-  | (out : bytes, at : u32, value : c_value, returned : c_returned, kept : u32)
+  | (out : bytes, at : u32, result : c_result, returned : c_returned, kept : u32)
     : x64_adapter -> (
-    let fields := c_value_members value;
-    let words := x64_member_words (fields, 0);
-    let limit := x64_return_base - (4 * words);
+    let limit := x64_return_base - (4 * (x64_result_words result));
     let compared := x64_word (out, x64_two (out, at, 129, 251), limit);
     let roomy := x64_guard (out, compared, 118);
-    match c_lay_out (linux_sysv64, fields) with
-      | c_refused _     -> x64_unsupported
-      | c_laid_out laid -> (
-        let (fine, unpacked) := match returned with
-          | c_returns_in pieces -> x64_unpack (out, roomy, fields, laid, pieces, 0)
-          | c_returns_through _ -> x64_unpack_area (out, roomy, fields, laid, 0)
-          | c_returns_nothing   -> (false, roomy);
-        let pushed := x64_adjust_rsp (out, unpacked, 196, kept);
-        let lowest := x64_return_base + 4;
-        let above := x64_word (out, x64_two (out, pushed, 129, 253), lowest);
-        let checked := x64_guard (out, above, 115);
-        let rewound := x64_three (out, checked, 131, 237, 4);
-        let loaded := x64_three (out, rewound, 139, 69, 0);
-        match fine with
-          | true  -> x64_code (x64_two (out, loaded, 255, 224))
-          | false -> x64_unsupported
-      )
+    let (fine, unpacked) := x64_unpack_result (out, roomy, result, returned);
+    let pushed := x64_adjust_rsp (out, unpacked, 196, kept);
+    let lowest := x64_return_base + 4;
+    let above := x64_word (out, x64_two (out, pushed, 129, 253), lowest);
+    let checked := x64_guard (out, above, 115);
+    let rewound := x64_three (out, checked, 131, 237, 4);
+    let loaded := x64_three (out, rewound, 139, 69, 0);
+    match fine with
+      | true  -> x64_code (x64_two (out, loaded, 255, 224))
+      | false -> x64_unsupported
   )
 
 // The bytes of the outgoing stack area that the pieces use.
@@ -334,15 +336,17 @@ let x64_adjust_rsp :=
 
 // The area for a result through memory, in whole 16 bytes, or none.
 let x64_result_area :=
-  | (value : c_value, returned : c_returned) : u32 -> match returned with
+  | (result : c_result, returned : c_returned) : u32 -> match returned with
     | c_returns_in _      -> 0
     | c_returns_nothing   -> 0
-    | c_returns_through _ -> match c_lay_out (linux_sysv64, c_value_members value) with
-      | c_refused _     -> 0
-      | c_laid_out laid -> (
-        let c_layout (extent, _, _) := laid;
-        c_round_up (extent, 16)
-      )
+    | c_returns_through _ -> match result with
+      | c_void            -> 0
+      | c_returning value -> match c_lay_out (linux_sysv64, c_value_members value) with
+        | c_refused _     -> 0
+        | c_laid_out laid -> (
+          let c_layout (extent, _, _) := laid;
+          c_round_up (extent, 16)
+        )
 
 // lea rdi, [rsp + displacement]: the result area's address, which SysV
 // passes in rdi, or nothing without one.
@@ -363,11 +367,11 @@ let x64_point_rdi :=
 // pushes rsp stays aligned at the call, and the result area lies above the
 // saved pair.
 let x64_import_body :=
-  | (value : c_value, params : c_params, passed : c_passed, returned : c_returned,
+  | (result : c_result, params : c_params, passed : c_passed, returned : c_returned,
      callee : u32, out : bytes) : x64_adapter -> (
-    let words := x64_words (params, 0);
+    let words := x64_input_words params;
     let area := c_round_up (x64_stack_extent (passed, 0), 16);
-    let kept := x64_result_area (value, returned);
+    let kept := x64_result_area (result, returned);
     let depth := x64_operand_base + (4 * words);
     let compared := x64_word (out, x64_two (out, 0, 129, 251), depth);
     let present := x64_guard (out, compared, 115);
@@ -386,16 +390,9 @@ let x64_import_body :=
     let restored := x64_two (out, x64_two (out, released, 65, 90), 65, 88);
     match true with
       | _ when 32 < words -> x64_unsupported
-      | _ when fine       -> x64_import_return (out, restored, value, returned, kept)
+      | _ when fine       -> x64_import_return (out, restored, result, returned, kept)
       | _                 -> x64_unsupported
   )
-
-let x64_import_lowered :=
-  | (result : c_result, params : c_params, returned : c_returned, passed : c_passed,
-     callee : u32, out : bytes) : x64_adapter -> match result with
-    | c_returning value ->
-      x64_import_body (value, params, passed, returned, callee, out)
-    | c_void            -> x64_unsupported
 
 // The import adapter for a foreign function at callee: its length, or why
 // none exists, as for exports. Out needs about 25 bytes per member and 70
@@ -404,6 +401,6 @@ let x64_import :=
   | (result : c_result, params : c_params, callee : u32, out : bytes) : x64_adapter ->
     match c_lower (linux_sysv64, result, params) with
       | c_lowered (returned, passed) ->
-        x64_import_lowered (result, params, returned, passed, callee, out)
+        x64_import_body (result, params, passed, returned, callee, out)
       | c_too_many_params            -> x64_unlowered
       | c_unlowered _                -> x64_unlowered

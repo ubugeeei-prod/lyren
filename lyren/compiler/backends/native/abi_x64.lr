@@ -6,7 +6,10 @@
 // abi_x64_import.lr emits those with the helpers here. Each member of each
 // parameter, then of the result, is one word of the function's flattened
 // argument or result, in declaration order, and an eight-byte member is
-// two, low then high, as c_read_image gives them.
+// two, low then high, as c_read_image gives them. S0 has no unit type, so
+// a function bound to an empty C parameter list takes one u32 word and one
+// bound to a void result returns one. Neither word crosses the boundary:
+// an adapter passes 0 into Lyren code and drops the word coming out.
 
 // The B0 machine of that image. The operand and return stacks start at
 // these addresses, a trap jumps to the exit status 1 stub, and fuel starts
@@ -28,8 +31,7 @@ let x64_arena_cursor := 16777224
 let x64_arena_end := 1048576
 
 // The length of one adapter's code, a signature c_lower refuses, or one
-// this emitter does not support yet: no result or more than 32 argument or
-// result words.
+// this emitter does not support yet: more than 32 argument or result words.
 let x64_adapter := (
   | x64_code u32
   | x64_unlowered
@@ -144,6 +146,28 @@ let x64_member_words :=
     | c_member (_, ty, later) -> match c_type_size (linux_sysv64, ty) with
       | 8 -> x64_member_words (later, n + 2)
       | _ -> x64_member_words (later, n + 1)
+
+// The words of the parameters from n on: those of each member, two for a
+// span.
+let x64_words :=
+  | (params : c_params, n : u32) : u32 -> match params with
+    | c_params_end          -> n
+    | c_param (value, rest) ->
+      x64_words (rest, x64_member_words (c_value_members value, n))
+    | c_bytes_param rest    -> x64_words (rest, n + 2)
+
+// The words of a function's input and of its result, counting the one word
+// that stands for an empty parameter list or a void result.
+let x64_input_words :=
+  | (params : c_params) : u32 -> match params with
+    | c_params_end    -> 1
+    | c_param _       -> x64_words (params, 0)
+    | c_bytes_param _ -> x64_words (params, 0)
+
+let x64_result_words :=
+  | (result : c_result) : u32 -> match result with
+    | c_void            -> 1
+    | c_returning value -> x64_member_words (c_value_members value, 0)
 
 // The core register of a home, or 16 for a floating register or the stack.
 let x64_core :=
@@ -308,6 +332,15 @@ let x64_arguments :=
             | true  -> x64_arguments (out, next, rest, later)
             | false -> (false, next)
         )
+
+// The words of the arguments, or for an empty parameter list the word that
+// stands for it: xor eax, eax, then push eax.
+let x64_inputs :=
+  | (out : bytes, at : u32, params : c_params, passed : c_passed) : (bool, u32) ->
+    match params with
+    | c_params_end    -> (true, x64_push_word (out, x64_two (out, at, 49, 192)))
+    | c_param _       -> x64_arguments (out, at, params, passed)
+    | c_bytes_param _ -> x64_arguments (out, at, params, passed)
 
 // Fuel, then a B0 call: the return address after these instructions, 7, 3,
 // 5 and 2 bytes long, goes on the return stack before the jump.
@@ -490,23 +523,35 @@ let x64_written :=
     )
     | c_returns_nothing   -> (false, at)
 
+// The words of a result, at most 32, where c_lower put them. The word that
+// stands for a void result goes nowhere: release the 8 bytes and require
+// that one word.
+let x64_result_written :=
+  | (out : bytes, at : u32, result : c_result, returned : c_returned)
+    : (bool, u32) -> match result with
+    | c_void            -> (
+      let released := x64_byte (out, x64_three (out, at, 72, 131, 196), 8);
+      (true, x64_exactly (out, released, 1))
+    )
+    | c_returning value -> (
+      let fields := c_value_members value;
+      let words := x64_member_words (fields, 0);
+      match c_lay_out (linux_sysv64, fields) with
+        | c_refused _     -> (false, at)
+        | c_laid_out laid -> match 32 < words with
+          | true  -> (false, at)
+          | false -> x64_written (out, at, fields, laid, returned, words)
+    )
+
 // After the call: the operand stack must hold exactly the result's words.
 // Write them, restore rbp and rbx and return.
 let x64_return :=
-  | (out : bytes, at : u32, value : c_value, returned : c_returned)
+  | (out : bytes, at : u32, result : c_result, returned : c_returned)
     : x64_adapter -> (
-    let fields := c_value_members value;
-    let words := x64_member_words (fields, 0);
-    match c_lay_out (linux_sysv64, fields) with
-      | c_refused _     -> x64_unsupported
-      | c_laid_out laid -> match 32 < words with
-        | true  -> x64_unsupported
-        | false -> (
-          let (fine, written) := x64_written (out, at, fields, laid, returned, words);
-          match fine with
-            | true  -> x64_code (x64_three (out, written, 93, 91, 195))
-            | false -> x64_unsupported
-        )
+    let (fine, written) := x64_result_written (out, at, result, returned);
+    match fine with
+      | true  -> x64_code (x64_three (out, written, 93, 91, 195))
+      | false -> x64_unsupported
   )
 
 // B0 code runs with rsp 16-byte aligned, as the process entry leaves it,
@@ -518,24 +563,18 @@ let x64_return :=
 // function's code may change: push rdi as those 8 bytes, and pop it after
 // the call. Otherwise sub rsp, 8.
 let x64_body :=
-  | (value : c_value, params : c_params, passed : c_passed, returned : c_returned,
+  | (result : c_result, params : c_params, passed : c_passed, returned : c_returned,
      entry : u32, base : u32, out : bytes) : x64_adapter -> (
     let entered := x64_enter (out, 0);
-    let (fine, pushed) := x64_arguments (out, entered, params, passed);
+    let (fine, pushed) := x64_inputs (out, entered, params, passed);
     let kept := match returned with
       | c_returns_through _ -> x64_byte (out, pushed, 87)
       | c_returns_in _      -> x64_byte (out, x64_three (out, pushed, 72, 131, 236), 8)
-      | c_returns_nothing   -> pushed;
+      | c_returns_nothing   -> x64_byte (out, x64_three (out, pushed, 72, 131, 236), 8);
     match fine with
       | false -> x64_unsupported
-      | true  -> x64_return (out, x64_call (out, kept, entry, base), value, returned)
+      | true  -> x64_return (out, x64_call (out, kept, entry, base), result, returned)
   )
-
-let x64_lowered :=
-  | (result : c_result, params : c_params, returned : c_returned, passed : c_passed,
-     entry : u32, base : u32, out : bytes) : x64_adapter -> match result with
-    | c_returning value -> x64_body (value, params, passed, returned, entry, base, out)
-    | c_void            -> x64_unsupported
 
 // The adapter for a function whose first block is at entry, emitted into
 // out as loaded at base. Out needs about 20 bytes per member and 60 more.
@@ -543,6 +582,6 @@ let x64_export :=
   | (result : c_result, params : c_params, entry : u32, base : u32, out : bytes)
     : x64_adapter -> match c_lower (linux_sysv64, result, params) with
     | c_lowered (returned, passed) ->
-      x64_lowered (result, params, returned, passed, entry, base, out)
+      x64_body (result, params, passed, returned, entry, base, out)
     | c_too_many_params            -> x64_unlowered
     | c_unlowered _                -> x64_unlowered
