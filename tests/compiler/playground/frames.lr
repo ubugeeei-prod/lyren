@@ -1,0 +1,58 @@
+// lint: width=88
+// Write generator input without holding a module in memory. A frame is
+// the decimal byte count, LF and the file's bytes. Pass a positive extra
+// count to declare more bytes than the file holds.
+let file_size :=
+  | (path chunk : bytes) -> (
+    let fd := checked (open_file (path, 0, 0), path);
+    let n := measure (fd, chunk, 0);
+    let _ := checked (host_close fd, path);
+    n
+  )
+
+let copy_stream :=
+  | (from to : u32) (chunk : bytes) : u32 -> (
+    let n := checked (transfer (true, from, chunk, 0), "frame source");
+    let _ := write_part (to, chunk, 0, n);
+    match n < (size chunk) with
+      | true  -> 0
+      | false -> copy_stream from to chunk
+  )
+
+let write_frame :=
+  | (fd : u32) (chunk path : bytes) (extra : u32) -> (
+    let count := append_bytes (digits ((file_size path chunk) + extra), "\n");
+    let _ := write_part (fd, count, 0, size count);
+    let source := checked (open_file (path, 0, 0), path);
+    let _ := copy_stream source fd chunk;
+    checked (host_close source, path)
+  )
+
+// The program and modules in input order, then the bytes after the last
+// frame, which the generator must reject.
+let write_frames :=
+  | (path chunk program : bytes) (modules : page_modules) (tail : bytes) -> (
+    let page_modules (compiled, checker, backend, locator) := modules;
+    let fd := checked (open_file (path, 577, 384), path);
+    let _ := write_frame fd chunk program 0;
+    let _ := write_frame fd chunk compiled 0;
+    let _ := write_frame fd chunk checker 0;
+    let _ := write_frame fd chunk backend 0;
+    let _ := write_frame fd chunk locator 0;
+    let _ := write_part (fd, tail, 0, size tail);
+    checked (host_close fd, path)
+  )
+
+// Declare one byte more than the last module holds, so its frame ends
+// at EOF.
+let write_short_frames :=
+  | (path chunk program : bytes) (modules : page_modules) -> (
+    let page_modules (compiled, checker, backend, locator) := modules;
+    let fd := checked (open_file (path, 577, 384), path);
+    let _ := write_frame fd chunk program 0;
+    let _ := write_frame fd chunk compiled 0;
+    let _ := write_frame fd chunk checker 0;
+    let _ := write_frame fd chunk backend 0;
+    let _ := write_frame fd chunk locator 1;
+    checked (host_close fd, path)
+  )

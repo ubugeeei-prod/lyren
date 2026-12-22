@@ -1,0 +1,129 @@
+// lint: width=88
+// Build the playground from source, then check its locator, its page and
+// the generator's refusals. No browser runs here, so the page scripts are
+// checked as text and the modules by their wasm1 envelope.
+let example_program :=
+  | (_ : u32) -> "lyren/tooling/playground/examples/uppercase.lr"
+
+let image_file :=
+  | (dir name : bytes) -> scratch_file dir (append_bytes (name, ".b0"))
+
+let native_tool :=
+  | (dir name : bytes) -> (
+    let program := scratch_file dir name;
+    let lower := scratch_file dir "lower3";
+    let _ := build (dir, lower, image_file dir name, program);
+    program
+  )
+
+// The lr check renderer, built from the files the workspace packages.
+let renderer_tool :=
+  | (dir buf : bytes) -> (
+    let unit := scratch_file dir "playground-renderer.lr";
+    let common := "lyren/lsp/common.lr";
+    let messages := "lyren/cli/messages.lr";
+    let _ := join (buf, unit, common, messages, "lyren/cli/diagnostics.lr");
+    compile (dir, unit, "playground-renderer")
+  )
+
+// Uses the images that playground_modules already built.
+let check_locator :=
+  | (dir buf : bytes) -> (
+    let compiler := scratch_file dir "c3";
+    let checker := native_tool dir "playground-checker";
+    let locator := native_tool dir "playground-locate";
+    let tools := case_tools (compiler, checker, locator, renderer_tool dir buf);
+    let _ := place_cases dir tools;
+    let _ := entry_cases dir tools;
+    malformed_replies dir locator
+  )
+
+// The starting program compiles with C0 and runs on the default input.
+let check_example :=
+  | (dir : bytes) -> (
+    let program := compile (dir, example_program 0, "playground-example");
+    observe (dir, program, "hello, playground\n", 0, "HELLO, PLAYGROUND\n")
+  )
+
+let generate :=
+  | (dir generator frames name : bytes) -> (
+    let page := scratch_file dir name;
+    let _ := run (dir, generator, frames, page, false, 0);
+    page
+  )
+
+// A trivial program gives a small wasm1 module. In every slot it keeps
+// the whole page small enough to read and decode here.
+let check_small :=
+  | (dir generator chunk : bytes) -> (
+    let source := scratch_file dir "playground-small.lr";
+    let _ := save (source, "let main :=\n  | (_ : u32) -> 0\n");
+    let image := c0_image dir source "playground-small";
+    let module := wasm_module dir image "playground-small";
+    let modules := page_modules (module, module, module, module);
+    let frames := scratch_file dir "playground-small-frames";
+    let _ := write_frames frames chunk (example_program 0) modules "";
+    let page := generate dir generator frames "playground-small.html";
+    check_small_page (whole_file page) (whole_file module)
+  )
+
+let refuse :=
+  | (dir generator frames : bytes) -> observe_file (dir, generator, frames, 1, "")
+
+// Each malformed input leaves stdout empty, so no partial page escapes.
+let refuse_frames :=
+  | (dir generator chunk : bytes) (modules : page_modules) -> (
+    let program := example_program 0;
+    let frames := scratch_file dir "playground-refused";
+    let _ := save (frames, "");
+    let _ := refuse dir generator frames;
+    let _ := save (frames, "81920\n");
+    let _ := refuse dir generator frames;
+    let invalid := scratch_file dir "playground-invalid.lr";
+    let _ := save (invalid, "let \xff\n");
+    let _ := write_frames frames chunk invalid modules "";
+    let _ := refuse dir generator frames;
+    let _ := write_frames frames chunk program modules "\n";
+    let _ := refuse dir generator frames;
+    let _ := write_short_frames frames chunk program modules;
+    refuse dir generator frames
+  )
+
+// A slot accepts only the wasm1 envelope, not source or a WASI command.
+let refuse_modules :=
+  | (dir generator chunk : bytes) (modules : page_modules) -> (
+    let program := example_program 0;
+    let frames := scratch_file dir "playground-refused";
+    let page_modules (compiled, checker, backend, _) := modules;
+    let misplaced := page_modules (program, checker, backend, compiled);
+    let _ := write_frames frames chunk program misplaced "";
+    let _ := refuse dir generator frames;
+    let command := scratch_file dir "playground-command.wasm";
+    let wasi := scratch_file dir "wasm/wasi1";
+    let _ := run (dir, wasi, image_file dir "playground-locate", command, false, 0);
+    let commands := page_modules (compiled, checker, backend, command);
+    let _ := write_frames frames chunk program commands "";
+    refuse dir generator frames
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let _ := select_output 2;
+    let dir := append_bytes (path_arg 2, "/");
+    let buf := alloc 65535;
+    let modules := playground_modules dir buf;
+    let _ := check_locator dir buf;
+    let _ := check_example dir;
+    let generator := compile (dir, generator_unit dir buf, "playground-page");
+    let chunk := alloc 8192;
+    let frames := scratch_file dir "playground-frames";
+    let program := example_program 0;
+    let _ := write_frames frames chunk program modules "";
+    let page := generate dir generator frames "playground.html";
+    let again := generate dir generator frames "playground-again.html";
+    let _ := identical (page, again);
+    let _ := check_markup (page_prefix page) (whole_file program);
+    let _ := check_small dir generator chunk;
+    let _ := refuse_frames dir generator chunk modules;
+    refuse_modules dir generator chunk modules
+  )
