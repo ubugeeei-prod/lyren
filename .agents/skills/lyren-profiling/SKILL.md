@@ -14,11 +14,17 @@ instructions or tokens of a unit. Those are build limits, checked by the
 
 ## Know what can be attributed
 
-The seed emits a static x86-64 ELF with no sections and no symbols. Code
-moves between blocks with `jmp *%rax`, never `call` or `ret`, and the
-entry point is 0x400120. Callgrind therefore charges every instruction to
-that one address. Report costs per process and per input, not per
-function, until the seed can emit an address map.
+A tool that the seed lowers, such as c0, bind, link or a trimmed filter,
+is a static x86-64 ELF with no sections and no symbols. Code moves between
+blocks with `jmp *%rax`, never `call` or `ret`, so callgrind charges the
+whole run to the entry point 0x400120. Every B0 record still owns one
+64-byte slot from 0x400140, and a fused span owns that many slots, so
+an address gives its record. [Attribute](#attribute-a-seed-lowered-tool)
+the cost to B0 functions that way. A tool that `link` builds, such as lr
+or the corpus runner, uses variable widths. Report it per process.
+
+The seed itself is an ordinary ELF built with `-s`. [Rebuild it with
+symbols](#profile-the-seed) to see its functions.
 
 | Metric | Tool | Use |
 | --- | --- | --- |
@@ -130,6 +136,76 @@ profile link "$work/link" "$in/adapter.lrp"
 
 Check the digests first. The `seed` output must equal `$work/check`, and
 the digests of unchanged inputs must match between revisions.
+
+## Attribute a seed-lowered tool
+
+Run callgrind with `--dump-instr=yes` and pass the B0 image the tool was
+lowered from, such as `lyren/bootstrap/c0/core/compiler.b0` for c0. This
+needs GNU od and prints self Ir per B0 function, named by the record of
+its first instruction. Function starts are the entry jump and the Call
+targets.
+
+```bash
+attribute() {
+  local image=$1 profile=$2
+  od -An -v -tu1 -w5 -j4 "$image" |
+    awk 'NR == 1 || $1 == 14 {print $2 + 256 * $3 + 65536 * $4 + 16777216 * $5}' |
+    sort -nu > "$profile.starts"
+  awk 'function hex(s,  i, v) {
+      for (i = 3; i <= length(s); i++)
+        v = v * 16 + index("0123456789abcdef", substr(s, i, 1)) - 1
+      return v
+    }
+    /^calls=/ {skip = 1; next}
+    /^(0x[0-9a-f]+|[+-][0-9]+|\*) / {
+      if ($1 ~ /^0x/) pos = hex($1); else if ($1 != "*") pos += $1
+      if (skip) {skip = 0; next}
+      if (pos >= 4194624) cost[int((pos - 4194624) / 64)] += $3
+    }
+    END {for (r in cost) print r, cost[r]}' "$profile" | sort -n |
+    awk -v starts="$profile.starts" '
+      BEGIN {while ((getline s < starts) > 0) list[n++] = s; k = 0}
+      {while (k + 1 < n && list[k + 1] <= $1) k++; sum[list[k]] += $2; total += $2}
+      END {for (f in sum) printf "%d\t%d\t%.1f%%\n", f, sum[f], 100 * sum[f] / total}' |
+    sort -t "$(printf '\t')" -k2,2nr
+}
+valgrind --tool=callgrind --dump-instr=yes --callgrind-out-file="$PROFILE_DIR/c0.cl" \
+  "$work/c0" < "$in/check-trimmed.lr" > /dev/null
+attribute lyren/bootstrap/c0/core/compiler.b0 "$PROFILE_DIR/c0.cl" | head
+```
+
+The rows add up to the cachegrind total except a few prologue
+instructions. To read a hot function, list its records. C0 does not emit
+functions in declaration order, so identify them by their bodies.
+
+```bash
+od -An -v -tu1 -w5 -j4 lyren/bootstrap/c0/core/compiler.b0 |
+  awk -v from=4 -v to=65 'NR - 1 >= from && NR - 1 < to {
+    print NR - 1, $1, $2 + 256 * $3 + 65536 * $4 + 16777216 * $5}'
+```
+
+Opcodes are listed in the [B0 draft](../../../lyren/bootstrap/b0/README.md).
+
+## Profile the seed
+
+Follow the [Linux x86-64 build](../../../lyren/bootstrap/b0/mlir/README.md#linux-x86-64)
+with LLVM 17, for example the Debian packages mlir-17-tools, clang-17 and
+lld-17. Drop `-s` from the ld.lld command and write `$sym/linux0.sym`
+in a scratch directory `$sym`. Check that the backend
+image matches the fixture. Another clang does not reproduce the pinned
+bytes, so check that the rebuilt seed writes the same ELF as the pinned
+one for your input and that its Ir stays close. Generated functions are
+named `f` followed by the record of their first instruction. The
+runtime operations keep their names, such as `push`, `pop` and
+`require`.
+
+```bash
+valgrind --tool=callgrind --callgrind-out-file="$PROFILE_DIR/seed.cl" \
+  "$sym/linux0.sym" < "$in/check.b0" > "$PROFILE_DIR/seed.elf"
+cmp "$PROFILE_DIR/seed.elf" "$work/check"
+callgrind_annotate "$PROFILE_DIR/seed.cl" | head -30
+callgrind_annotate --inclusive=yes "$PROFILE_DIR/seed.cl" | head -30
+```
 
 ## Compare revisions
 
