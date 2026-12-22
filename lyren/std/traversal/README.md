@@ -50,6 +50,9 @@ skip, so each pull does a bounded amount of work.
 | `nth_item n t`, `position_of test t` | iter.nth: the item after n others; iter.position: the index of the first item that passes; both stop there | the same |
 | `compare_items other t`, `equal_items other t` | iter.cmp and iter.eq: the items of t against those of other in order, stopping at the first difference | `ordered` with `less`, `equal` or `greater`, or `compare_failed`; `answered`, `answer_failed` |
 | `is_sorted t` | iter.is_sorted: no item smaller than the one before it, stopping at the first that is | `answered`, `answer_failed` |
+| `reduce_items step t` | iter.reduce: the fold of the items with `minus_item` or `append_digit` from the first item | `some_item`, `no_item` for an empty traversal, `item_failed` |
+| `partition test t` | iter.partition: the items that pass and those that do not, in two regions that grow | `partitioned (yes, no)`, `partition_failed` |
+| `unzip pairs` | iter.unzip of a zip in [zip.lr](zip.lr): the left and the right items in two regions that grow | `unzipped_into (lefts, rights)`, `unzip_failed` |
 | `zip right left` | iter.zip in [zip.lr](zip.lr); `next_pair` pulls it | `pair_emitted` with both items, `pair_skipped`, `pair_done`, `pair_unmatched`, `pair_overflowed` |
 | `exact_remaining t` | the exact-length evidence of t in [exact.lr](exact.lr), without pulling | `exactly n`, `not_exact` |
 | `zip_exact right left` | iter.zip_exact: a zip whose sides certify the same count | `zipped_exactly (zip, n)`, `lengths_differ (left, right)`, `length_unknown` |
@@ -124,7 +127,8 @@ right skip keeps the left item for the next pull, which pulls only
 stops at the first end: `pair_done` when `left` ends, without polling
 `right`, and `pair_unmatched` with the left item that `right` had no
 partner for. Words need no release, so reporting that item is all that
-releasing it means here. [zip.lr](zip.lr) joins after traversal.lr.
+releasing it means here. [zip.lr](zip.lr) joins after traversal.lr and
+sinks.lr, whose regions `unzip` fills.
 
 `exact_remaining t` reads the exact-length evidence of 43-operations.md
 from the pipeline, without pulling it: how many items `t` emits before
@@ -214,7 +218,7 @@ constructor. The budget of `take` and the state of `chain` are shared by
 every successor, so an older state pulled again sees them as they are
 now. A zip and an enumeration yield pairs, which are not words, so
 neither is a traversal and neither composes with the other stages or
-consumers.
+consumers; only `unzip` consumes a zip.
 
 These are run-time behaviors. None of the static guarantees of the
 contract is checked: nothing stops a program from pulling the same state

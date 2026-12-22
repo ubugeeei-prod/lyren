@@ -435,3 +435,58 @@ let sorted_from :=
 // stops at the first that is.
 let is_sorted :=
   | (source : traversal) : any_result -> sorted_from false 0 source
+
+let reduce_from :=
+  | (step_kind : word_fold) (seen : bool) (total : u32) (source : traversal)
+    : item_result -> (
+    let step (kind, word, rest) := next source;
+    match kind with
+      | done       -> kept_item seen total
+      | skipped    -> reduce_from step_kind seen total rest
+      | overflowed -> item_failed (item_overflow word)
+      | emitted    -> match seen with
+        | false -> reduce_from step_kind true word rest
+        | true  -> match fold_step step_kind total word with
+          | exact updated -> reduce_from step_kind true updated rest
+          | overflow      -> item_failed (sink_overflow word)
+  )
+
+// iter.reduce: fold the items with step from the first one, which is the
+// initial total, so an empty traversal has no result.
+let reduce_items :=
+  | (step_kind : word_fold) (source : traversal) : item_result ->
+    reduce_from step_kind false 0 source
+
+// What iter.partition gathered: the items that passed the test and those
+// that did not, each in emission order, or why it stopped.
+let parted := (
+  | partitioned (words, words)
+  | partition_failed traversal_failure
+)
+
+let partition_from :=
+  | (test : word_test) (yes no : bytes) (yes_count no_count : u32) (source : traversal)
+    : parted -> (
+    let step (kind, word, rest) := next source;
+    match kind with
+      | done       -> partitioned (words (yes, yes_count), words (no, no_count))
+      | skipped    -> partition_from test yes no yes_count no_count rest
+      | overflowed -> partition_failed (item_overflow word)
+      | emitted    -> match passes test word with
+        | true  -> (
+          let target := room_for growing yes yes_count;
+          let _ := write_word target yes_count word;
+          partition_from test target no (yes_count + 1) no_count rest
+        )
+        | false -> (
+          let target := room_for growing no no_count;
+          let _ := write_word target no_count word;
+          partition_from test yes target yes_count (no_count + 1) rest
+        )
+  )
+
+// iter.partition: every item in one of two new regions that grow as
+// needed, by whether it passes test. It loops in one function, as gather.
+let partition :=
+  | (test : word_test) (source : traversal) : parted ->
+    partition_from test (alloc 16) (alloc 16) 0 0 source
