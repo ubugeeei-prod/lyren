@@ -45,6 +45,7 @@ skip, so each pull does a bounded amount of work.
 | `collect t` | iter.collect into a region that doubles when full | `collected`, `collect_failed` |
 | `collect_in region t` | iter.collect_in the caller's region of size / 4 words | the same, `region_full` when it overflows |
 | `collect_as sink t` | iter.collect_as with `sum_sink` or `product_sink` | `sunk`, `sink_failed` |
+| `math_sum sink identity t` | math.sum: the sink's operation from the caller's identity, left to right | `sunk`, `sink_failed` |
 | `fill_into slots t` | iter.fill_into the caller's size / 4 word slots | `filled` with the residual, `drained`, `fill_failed` |
 
 Every stage but take and chain is stateless, so the successor shares the
@@ -67,7 +68,12 @@ is four bytes, least significant first.
 every pull, stage effect and failure, as 43-operations.md requires.
 `fold_left` applies its step in emission order from the initial value;
 both steps check their arithmetic and fail as `sink_overflow` at the
-item they could not take.
+item they could not take. `math_sum` folds a sink's checked addition or
+multiplication from the identity the caller gives, as math.sum asks,
+and `collect_as` is `math_sum` from the sink's own 0 or 1. Nothing
+checks that the given identity is one: from 10 the even squares of
+[2, 7) sum to 66. Both keep emission order, so no reordering law is
+needed.
 
 `zip right left` pairs items of `left`, the pipeline input, with items
 of `right`. A pull of the zip first pulls `left`, then `right` once. A
