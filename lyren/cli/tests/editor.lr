@@ -44,7 +44,7 @@ let editor_absent :=
   | (path : u32, message : bytes) : u32 -> ensure ((optional path) == 0, message)
 
 // found holds y or n for each editor, in listing order: neovim, vim,
-// helix, emacs, vscode, vscodium, cursor and windsurf.
+// helix, emacs, vscode, vscodium, cursor, windsurf, sublime and jetbrains.
 let editor_found_cell :=
   | (found : bytes, i : u32) : u32 -> match get (found, i) with
     | 121 -> literal "yes    "
@@ -71,10 +71,15 @@ let editor_listing :=
     let codium := editor_code_row ("vscodium  ", found, 5);
     let cursor := editor_code_row ("cursor    ", found, 6);
     let windsurf := editor_code_row ("windsurf  ", found, 7);
+    let sublime := literal "syntax, comments, indentation; no lr lsp\n";
+    let ninth := cat (literal "sublime   ", editor_found_cell (found, 8), sublime);
+    let bundle := literal "TextMate bundle to add in Settings; no lr lsp\n";
+    let tenth := cat (literal "jetbrains ", editor_found_cell (found, 9), bundle);
     let tail := literal "Preview with lr editor setup --dry-run [EDITOR...].\n";
     let vims := cat (head, first, append (shared, second));
     let forks := cat (code, codium, append (cursor, windsurf));
-    cat (vims, append (third, fourth), append (forks, tail))
+    let others := cat (ninth, tenth, tail);
+    cat (vims, append (third, fourth), append (forks, others))
   )
 
 let editor_row :=
@@ -129,7 +134,7 @@ let editor_server_file :=
 let editor_fresh_home :=
   | (lr : u32, home : u32) : u32 -> (
     let env := editor_env home;
-    let empty := editor_listing "nnnnnnnn";
+    let empty := editor_listing "nnnnnnnnnn";
     let _ := editor_expect (editor_run (lr, env, "", 0), 0, empty, 0);
     let _ := editor_expect (editor_run (lr, env, "\tlist", 0), 0, empty, 0);
     let none := literal "lr: No supported editor was found. ";
@@ -168,7 +173,7 @@ let editor_install :=
     let _ := editor_file_is (under (nvim, "lsp/lyren.lua"), server, "Wrong server.\n");
     let again := editor_plan ("unchanged  ", nvim, vim);
     let _ := editor_expect (editor_run (lr, env, "\tsetup", 0), 0, again, 0);
-    let found := editor_listing "yynnnnnn";
+    let found := editor_listing "yynnnnnnnn";
     editor_expect (editor_run (lr, env, "", 0), 0, found, 0)
   )
 
@@ -237,7 +242,7 @@ let editor_project :=
     let _ := system_call ("mkdir\t", project);
     let _ := save (under (project, ".config.lr"), literal "let broken :=\n");
     let env := editor_env home;
-    let empty := editor_listing "nnnnnnnn";
+    let empty := editor_listing "nnnnnnnnnn";
     let _ := editor_expect (editor_run (lr, env, "", project), 0, empty, 0);
     let ai := cat (literal "-i\t", env, append (lr, literal "\t--ai\teditor"));
     let status := capture_in (ai, 0, 0);
@@ -371,7 +376,7 @@ let editor_emacs :=
     let _ := editor_file_is (init, extended, "Emacs init not extended.\n");
     let packaged := under (tools, "lr");
     let _ := editor_emacs_mode (mode, packaged);
-    let four := editor_listing "yyyynnnn";
+    let four := editor_listing "yyyynnnnnn";
     let _ := editor_expect (editor_run (lr, env, "", 0), 0, four, 0);
     let xdg := under (xdg_home, ".config/emacs");
     let _ := system_call ("mkdir\t-p\t", xdg);
@@ -485,6 +490,69 @@ let editor_code_registries :=
     editor_file_is (older, literal "{}", "Setup changed a damaged registry.\n")
   )
 
+// Three created files of one editor, in the order setup writes them.
+let editor_three :=
+  | (name : bytes, folder : u32, leaves : (bytes, bytes, bytes)) : u32 -> (
+    let (first, second, third) := leaves;
+    let made := "created    ";
+    let one := editor_row (name, made, folder, first);
+    let two := editor_row (name, made, folder, second);
+    cat (one, two, editor_row (name, made, folder, third))
+  )
+
+let editor_sublime_files :=
+  | (_ : u32) : (bytes, bytes, bytes) ->
+    ("Lyren.tmLanguage", "Comments.tmPreferences", "Lyren.sublime-settings")
+
+let editor_bundle_files :=
+  | (_ : u32) : (bytes, bytes, bytes) ->
+    ("package.json", "language-configuration.json", "syntaxes/lyren.tmLanguage.json")
+
+let editor_starts :=
+  | (path : u32, first : u32, message : bytes) : u32 -> (
+    let contents := optional path;
+    let n := length first;
+    let fits := match n < ((length contents) + 1) with
+      | true  -> same (slice (contents, 0, n), first)
+      | false -> false;
+    ensure (fits, message)
+  )
+
+// Without names, setup finds Sublime Text below $XDG_CONFIG_HOME and a
+// JetBrains configuration, and writes Packages/Lyren and the bundle. On a
+// home with ~/Library/Application Support, Sublime Text lives there.
+let editor_textmate :=
+  | (lr : u32, work : u32) : u32 -> (
+    let home := under (work, "editor-textmate");
+    let sublime := under (home, ".config/sublime-text");
+    let _ := system_call ("mkdir\t-p\t", sublime);
+    let _ := system_call ("mkdir\t-p\t", under (home, ".config/JetBrains"));
+    let folder := under (sublime, "Packages/Lyren");
+    let package := editor_three ("sublime   ", folder, editor_sublime_files 0);
+    let bundle := under (home, ".local/share/lyren/textmate/lyren.lyren-0.1.0");
+    let jet := editor_three ("jetbrains ", bundle, editor_bundle_files 0);
+    let rows := cat (package, jet, editor_restart 0);
+    let _ := editor_expect (editor_run (lr, editor_env home, "\tsetup", 0), 0, rows, 0);
+    let declaration := literal "<?xml version=\"1.0\" encoding=\"UTF-8\"?>";
+    let note := literal "<!-- Written by lr editor setup, ";
+    let ending := literal "which replaces it on each run. -->\n";
+    let plist := cat (declaration, note, ending);
+    let grammar := under (folder, "Lyren.tmLanguage");
+    let _ := editor_starts (grammar, plist, "No plist owner.\n");
+    let settings := under (folder, "Lyren.sublime-settings");
+    let _ := editor_starts (settings, editor_owner "//", "No settings owner.\n");
+    let owner := literal "{\"//\": \"Written by lr editor setup, ";
+    let json := append (owner, literal "which replaces it on each run.\",\n");
+    let _ := editor_starts (under (bundle, "package.json"), json, "No bundle owner.\n");
+    let mac := under (work, "editor-mac");
+    let support := under (mac, "Library/Application Support/Sublime Text");
+    let _ := system_call ("mkdir\t-p\t", support);
+    let mac_folder := under (support, "Packages/Lyren");
+    let made := editor_three ("sublime   ", mac_folder, editor_sublime_files 0);
+    let mac_rows := append (made, editor_restart 0);
+    editor_expect (editor_run (lr, editor_env mac, "\tsetup", 0), 0, mac_rows, 0)
+  )
+
 let main :=
   | (_ : u32) -> (
     let _ := initialize_driver 0;
@@ -499,6 +567,7 @@ let main :=
     let _ := editor_helix (lr, tools, home);
     let _ := editor_emacs (lr, tools, home, under (work, "editor-emacs"));
     let _ := editor_code (lr, under (work, "editor-code"));
+    let _ := editor_textmate (lr, work);
     let other := under (work, "editor-xdg");
     let _ := system_call ("mkdir\t", other);
     let _ := editor_environment (lr, other);

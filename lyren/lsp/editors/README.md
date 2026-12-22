@@ -23,6 +23,8 @@ select exactly those editors, even when they were not found.
 | `vscodium` | `~/.vscode-oss/extensions` | the same below `~/.vscode-oss/extensions` |
 | `cursor` | `~/.cursor/extensions` | the same below `~/.cursor/extensions` |
 | `windsurf` | `~/.windsurf/extensions` | the same below `~/.windsurf/extensions` |
+| `sublime` | the Sublime Text 4 directory | `Packages/Lyren` in that directory |
+| `jetbrains` | the JetBrains configuration directory | a TextMate bundle in `$XDG_DATA_HOME/lyren/textmate` |
 
 `XDG_CONFIG_HOME` defaults to `~/.config` and `XDG_DATA_HOME` to
 `~/.local/share`. Setup follows each editor's own lookup order:
@@ -32,6 +34,10 @@ select exactly those editors, even when they were not found.
 - Emacs keeps `~/.emacs.d` when it, `~/.emacs` or `~/.emacs.el` exists, and
   otherwise uses `$XDG_CONFIG_HOME/emacs` once that exists. The init file is
   `~/.emacs.el`, then `~/.emacs`, then `init.el` in that directory.
+- On a home with `~/Library/Application Support`, as every Mac home has,
+  Sublime Text uses `Sublime Text` and JetBrains IDEs `JetBrains` there.
+  Elsewhere they use `$XDG_CONFIG_HOME/sublime-text` and
+  `$XDG_CONFIG_HOME/JetBrains`.
 
 ## What works after setup
 
@@ -86,8 +92,24 @@ the editor's own Extensions view, which deletes the folder and the entry.
 Close the editor before running setup, so it does not rewrite the registry
 at the same time.
 
-Setup supports no other editor yet. `lr editor` lists exactly the editors
-above.
+Sublime Text loads `Packages/Lyren` with a TextMate grammar
+`Lyren.tmLanguage` for the same words, numerals, strings and comments,
+`Comments.tmPreferences` for Toggle Comment and `Lyren.sublime-settings`
+for two-space indentation with spaces. Sublime Text reaches language servers
+only through the LSP package from Package Control, which setup does not
+install or configure, so there is no `lr lsp` in Sublime Text.
+
+JetBrains IDEs read TextMate bundles in the VS Code extension format, but
+register a bundle only in their settings. Setup writes the same three files
+as the VS Code extension to
+`$XDG_DATA_HOME/lyren/textmate/lyren.lyren-0.1.0`. Add that folder once in
+Settings, Editor, TextMate Bundles. Later runs update it in place. The
+bundle gives highlighting and brackets, not `lr lsp`.
+
+Zed is not supported. Zed adds a language only through an extension with a
+tree-sitter grammar and compiled WebAssembly code, which Zed builds from a
+grammar repository. Setup supports no other editor. `lr editor` lists
+exactly the editors above.
 
 ## How setup protects your files
 
@@ -152,8 +174,8 @@ LRP4 process prefix and these files:
   target and observes it without following links.
 - [blocks.lr](blocks.lr) places a block in a user's file and an entry in an
   extension registry.
-- [helix.lr](helix.lr), [emacs.lr](emacs.lr) and [vscode.lr](vscode.lr)
-  generate their text.
+- [helix.lr](helix.lr), [emacs.lr](emacs.lr), [vscode.lr](vscode.lr) and
+  [sublime.lr](sublime.lr) generate their text.
 - [setup.lr](setup.lr) parses arguments, plans every target, reports
   conflicts and writes.
 
@@ -167,5 +189,6 @@ missing and relative `HOME`, a broken manifest in the working directory,
 `--ai`, a Helix block appended to and replaced inside a user's file, an
 incomplete block, a user's own Lyren server, Emacs with `~/.emacs` and
 with only `$XDG_CONFIG_HOME/emacs`, and VS Code and Cursor registries with
-and without entries, a missing registry, another `lyren.lyren` and a
-registry that is not an array.
+and without entries, a missing registry, another `lyren.lyren`, a
+registry that is not an array, Sublime Text with both directory layouts
+and the JetBrains bundle.

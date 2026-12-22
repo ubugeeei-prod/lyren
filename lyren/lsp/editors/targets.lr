@@ -144,7 +144,7 @@ let either_exists :=
     | true  -> true
     | false -> path_exists secondary
 
-let editor_count := 8
+let editor_count := 10
 
 let editor_name :=
   | 0 -> "neovim"
@@ -154,14 +154,29 @@ let editor_name :=
   | 4 -> "vscode"
   | 5 -> "vscodium"
   | 6 -> "cursor"
-  | _ -> "windsurf"
+  | 7 -> "windsurf"
+  | 8 -> "sublime"
+  | _ -> "jetbrains"
 
 let editor_offer :=
   | 0 -> "lr lsp (0.11+), filetype, syntax, comments"
   | 1 -> "filetype, syntax, comments"
   | 2 -> "lr lsp, filetype, comments"
   | 3 -> "lr lsp (29+), major mode, syntax, comments"
+  | 8 -> "syntax, comments, indentation; no lr lsp"
+  | 9 -> "TextMate bundle to add in Settings; no lr lsp"
   | _ -> "language, syntax, brackets, comments; no lr lsp"
+
+// macOS keeps application data below ~/Library/Application Support, which
+// every Mac home has. Other hosts use $XDG_CONFIG_HOME.
+let application_dir :=
+  | (places : editor_places, mac : bytes, other : bytes) : u32 -> (
+    let editor_places (home, config, _) := places;
+    let support := below (home, "Library/Application Support");
+    match path_exists support with
+      | true  -> below (support, mac)
+      | false -> below (config, other)
+  )
 
 // VS Code and its forks keep user extensions below one dot directory.
 let vscode_home :=
@@ -230,6 +245,8 @@ let editor_found :=
         | false -> path_exists (below (config, "vim/vimrc"))
       | 2 -> path_exists (below (config, "helix"))
       | 3 -> emacs_found (home, config)
+      | 8 -> path_exists (application_dir (places, "Sublime Text", "sublime-text"))
+      | 9 -> path_exists (application_dir (places, "JetBrains", "JetBrains"))
       | _ -> path_exists (below (home, vscode_home editor))
   )
 
@@ -248,6 +265,8 @@ let file_count :=
   | 1 -> 3
   | 2 -> 1
   | 3 -> 2
+  | 8 -> 3
+  | 9 -> 3
   | _ -> 4
 
 // Vim shares the first three files. Only Neovim starts lr lsp.
@@ -273,6 +292,29 @@ let vscode_target :=
       | _ -> (below (extensions, "extensions.json"), vscode_entry folder, 3)
   )
 
+let sublime_target :=
+  | (index : u32, places : editor_places) : (u32, u32, u32) -> (
+    let root := application_dir (places, "Sublime Text", "sublime-text");
+    let folder := below (root, "Packages/Lyren");
+    match index with
+      | 0 -> (below (folder, "Lyren.tmLanguage"), sublime_grammar 0, 0)
+      | 1 -> (below (folder, "Comments.tmPreferences"), sublime_comments 0, 0)
+      | _ -> (below (folder, "Lyren.sublime-settings"), sublime_settings 0, 0)
+  )
+
+// JetBrains IDEs read TextMate bundles in the VS Code extension format but
+// register them only in Settings. The bundle stays in Lyren's own data
+// directory, so a later setup updates it in place.
+let jetbrains_target :=
+  | (index : u32, places : editor_places) : (u32, u32, u32) -> (
+    let editor_places (_, _, data) := places;
+    let bundle := below (data, "lyren/textmate/lyren.lyren-0.1.0");
+    match index with
+      | 0 -> (below (bundle, "package.json"), vscode_manifest 0, 0)
+      | 1 -> (below (bundle, "language-configuration.json"), vscode_language 0, 0)
+      | _ -> (below (bundle, "syntaxes/lyren.tmLanguage.json"), vscode_grammar 0, 0)
+  )
+
 // A target is a path, the text setup writes and a style: 0 for a file that
 // setup owns, 1 or 2 for a block in a file the user owns and 3 for an
 // entry in an editor's extension registry.
@@ -289,6 +331,8 @@ let editor_target :=
           | 0 -> (mode, emacs_mode driver, 0)
           | _ -> (emacs_init places, emacs_block mode, 2)
       )
+      | 8 -> sublime_target (index, places)
+      | 9 -> jetbrains_target (index, places)
       | _ when 3 < editor -> vscode_target editor index places
       | _ -> (
         let (leaf, wanted) := editor_file (index, driver);
