@@ -23,7 +23,8 @@ let syntax_sources :=
   | (_ : u32) -> (
     let reader := append (syntax_file "arena.lr", syntax_file "lexer.lr");
     let parser := append (syntax_file "expressions.lr", syntax_file "clauses.lr");
-    cat (reader, parser, syntax_file "observe.lr")
+    let printers := append (syntax_file "observe.lr", syntax_file "layout.lr");
+    cat (reader, parser, printers)
   )
 
 // Reuse a single executable slot. Each invocation gets a fresh arena.
@@ -65,26 +66,41 @@ let format_examples :=
     ensure (is (actual, want), "Recovery changed adjacent lines.\n")
   )
 
-// The bars replay, its limits and the filter built from the same library.
-// A depth failure must print only its reason and offset.
-let syntax_suite :=
-  | (tools : u32) -> (
-    let library := syntax_sources 0;
-    let checked := append (library, literal "tests/compiler/syntax/checks.lr\t");
-    let rewrites := append (checked, literal "tests/compiler/syntax/rewrite.lr\t");
-    let replay := program (tools, rewrites, "tests/compiler/syntax/bars.lr");
-    let _ := out (must_run (replay, literal "lyren/.x/tests/bars.jsonl", 0));
-    let limits := program (tools, checked, "tests/compiler/syntax/limits.lr");
-    let _ := out (must_run (limits, 0, 0));
-    let filter := program (tools, library, "lyren/syntax/main.lr");
+// The filter prints a tree, lays out tight arms, keeps a recovered source
+// byte for byte and reports a depth failure with only its reason and
+// offset.
+let syntax_filter :=
+  | (tools : u32, filter : u32) -> (
     let tree := run_filter (filter, literal "T| x -> x |> f | y -> y");
     let want := "parsed\n(clauses (clause (x) (|> x f)) (clause (y) y))\n";
     let _ := ensure (is (tree, want), "Syntax filter changed the pipe tree.\n");
+    let arms := run_filter (filter, literal "Fmatch x with|a->0|b->1");
+    let laid := "match x with\n  | a -> 0\n  | b -> 1\n";
+    let _ := ensure (is (arms, laid), "Syntax filter changed the arm layout.\n");
+    let kept := run_filter (filter, literal "F| x -> x | y");
+    let _ := ensure (is (kept, "| x -> x | y"), "Syntax filter changed a recovery.\n");
     let input := under (tools, "deep-syntax");
     let _ := save (input, literal "T((((((((((((((((((((x))))))))))))))))))))");
     let code := capture_in (filter, input, 0);
     let _ := ensure (code == 1, "Syntax filter accepted 20 nested groups.\n");
     ensure (is (stream 1, "L4@16\n"), "Syntax filter misreported its depth.\n")
+  )
+
+// The bars replay with its layouts, the limits in three processes and the
+// filter, all built from the same library.
+let syntax_suite :=
+  | (tools : u32) -> (
+    let library := syntax_sources 0;
+    let checked := append (library, literal "tests/compiler/syntax/checks.lr\t");
+    let rewrites := append (checked, literal "tests/compiler/syntax/rewrite.lr\t");
+    let layouts := append (rewrites, literal "tests/compiler/syntax/format.lr\t");
+    let replay := program (tools, layouts, "tests/compiler/syntax/bars.lr");
+    let _ := out (must_run (replay, literal "lyren/.x/tests/bars.jsonl", 0));
+    let limits := program (tools, checked, "tests/compiler/syntax/limits.lr");
+    let _ := out (run_filter (limits, literal "n"));
+    let _ := out (run_filter (limits, literal "s"));
+    let _ := out (run_filter (limits, literal "t"));
+    syntax_filter (tools, program (tools, library, "lyren/syntax/main.lr"))
   )
 
 let main :=
