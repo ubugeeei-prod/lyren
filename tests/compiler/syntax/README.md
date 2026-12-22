@@ -230,12 +230,16 @@ under `+`, and the `xs[0]` reads of `frame_length` without its shift.
 Brackets in clause headers are atoms. Four broken inputs keep a missing
 close inside an index, an unclosed literal and a literal closed by `)`,
 and `let xs[0] := 1` misses its `:=`, since a declaration name takes no
-index.
+index. Three more read rule 15: `(request ()?; finish x)` from
+[usage.jsonl](../../elaboration/usage.jsonl) tries `request ()`,
+`-f x?? + g y? * 2` puts each `?` inside the prefix and the operators,
+and a lone `?` is an error.
 
-Three layouts follow: `visit [7,8] f` keeps the space before its
-argument, `ref xs[ 0 ]` keeps the index against `xs` and a sequence of a
-literal binding and an index breaks like any sequence. The runner checks
-the summary line, `brackets: 18 cases, 3 layouts at a fixed point`.
+Four layouts follow: `visit [7,8] f` keeps the space before its
+argument, `ref xs[ 0 ]` keeps the index against `xs`, a sequence of a
+literal binding and an index breaks like any sequence, and
+`request () ?` loses the space before its `?`. The runner checks the
+summary line, `brackets: 21 cases, 4 layouts at a fixed point`.
 
 ## Limits
 

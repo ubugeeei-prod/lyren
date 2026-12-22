@@ -57,8 +57,8 @@ body        = arrow                  -- a bare bar ends the body
 arrow       = infix ["->" arrow]
 infix       = callback (operator callback)*
 callback    = operand ["with" clauses]         -- with ends a slot instead
-operand     = "match" slot "with" clauses | scope | ("-" | "!") operand
-            | binder+
+operand     = "match" slot "with" clauses | ("-" | "!") operand
+            | (scope | binder+) "?"*
 scope       = "with" handler "(" [elements] ")"
 handler     = (name | group) ("." (name | number | group))*
 binder      = postfix ["@" quantity]          -- @ only after a plain name
@@ -206,6 +206,12 @@ any other scalar outside these sets is one error token.
     chapters and the rule corpus spell both readings this way, and the
     layout keeps an index against its operand and a space before a
     bracket argument. A declaration name and a handler take no index.
+15. A postfix `?` [takes the success payload or requests
+    failure](../.x/spec/21-resources.md). It applies to a whole
+    application or scope, so `request ()?` tries `request ()`, and it
+    binds tighter than a prefix or infix operator: `-f x? + 1` reads as
+    `(+ (- (? (app f x))) 1)`. Several may follow one another. The layout
+    keeps each `?` against what it tries.
 
 Infix operators bind, from the loosest: the path former `=`, `|>`, `||`,
 `&&`, the comparisons, `|`, `^`, `&`, `+` and `-`, then `*`, `/` and
@@ -272,6 +278,7 @@ spelling. Every other node is a parenthesized list.
 | Path | `(= x y)` |
 | Field, update, rename | `(field x 1)`, `(update x 2)`, `(rename local answer)` |
 | Selection, index, prefix | `(. ieee equal)`, `(index xs (brackets i))`, `(- 0.0)` |
+| Postfix `?` | `(? (app request (group)))` |
 | Declaration, unit | `(let f value)`, `(unit ...)` |
 | Local binding | `(let (x) value)`, its patterns in a list, or `(with (x) value)` |
 | Sum | `(sum (none) (some a))`, each constructor's atoms in a list |
@@ -378,8 +385,8 @@ from these trees. The
 [next-dialect checker](../elaborate/) checks complete trees of
 declarations.
 The checker, the evaluator and the generator do not read a scope,
-brackets or an index yet, and the tree image's kind table stops before
-them. The editor reports a scope's missing body with the message for a
+brackets, an index or `?` yet, and the tree image's kind table stops
+before them. The editor reports a scope's missing body with the message for a
 clause body and an open bracket as an open parenthesis. Byte ranges such
 as `s[i..j]` need a `..` token. The `cleanup` row of
 [usage.jsonl](../../tests/elaboration/usage.jsonl), written before the
