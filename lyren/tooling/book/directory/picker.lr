@@ -30,8 +30,38 @@ let connect_picker :=
     let _ := emit "    throw error\n";
     let _ := emit "  }\n}\n";
     let _ := emit "byId('picker').reset()\n";
-    let _ := emit "controls.addEventListener('change', e => invoke(e.target))\n";
-    emit "invoke(root)\n</script>\n"
+    emit "controls.addEventListener('change', e => invoke(e.target))\n"
+  )
+
+// Cache the immutable entry text once. Wasm supplies every hidden flag
+// and the count. On failure every entry is shown again and the filter
+// is withdrawn, so the list stays complete and selectable. The first
+// run is queued before the picker starts, so neither failure can keep
+// the other handler from starting.
+let connect_filter :=
+  | (buf : bytes) (n : u32) -> (
+    let _ := browser_handler "runFilter" "filterModule" buf n;
+    let _ := emit "const panel = byId('filter-panel')\n";
+    let _ := emit "const query = byId('filter')\n";
+    let _ := emit "const shown = byId('shown')\n";
+    let _ := emit "const entries = document.querySelectorAll('#controls li')\n";
+    let _ := emit "const labels = lengthBytes(entries.length)\n";
+    let _ := emit "for (const entry of entries)\n";
+    let _ := emit "  labels.push(...field(entry.textContent))\n";
+    let _ := emit "function filter() {\n";
+    let _ := emit "  try {\n";
+    let _ := emit "    const output = runFilter(field(query.value).concat(labels))\n";
+    let _ := emit "    const text = decoder.decode(output.subarray(entries.length))\n";
+    let _ := emit "    entries.forEach((entry, i) => { entry.hidden = !!output[i] })\n";
+    let _ := emit "    shown.textContent = text\n";
+    let _ := emit "    panel.hidden = false\n";
+    let _ := emit "  } catch (error) {\n";
+    let _ := emit "    entries.forEach(entry => { entry.hidden = false })\n";
+    let _ := emit "    panel.hidden = true\n";
+    let _ := emit "    throw error\n";
+    let _ := emit "  }\n}\n";
+    let _ := emit "query.addEventListener('input', filter)\n";
+    emit "queueMicrotask(filter)\n"
   )
 
 let picker_style :=
@@ -49,7 +79,21 @@ let picker_style :=
     let _ := emit "color:white;padding:.6rem 1rem;display:flex;flex-wrap:wrap;\n";
     let _ := emit "gap:0 1rem;justify-content:space-between}\n";
     let _ := emit ".summary a{color:#fbe1a9}\n";
+    let _ := emit "#filter{width:100%;font:inherit;padding:.4rem}\n";
+    let _ := emit "section:not(:has(li:not([hidden]))){display:none}\n";
     emit "@media(max-height:24rem){.summary{position:static}}\n"
+  )
+
+// The filter stays outside the form, so Enter never submits it, and it
+// works even while the selection controls are disabled.
+let filter_panel :=
+  | (_ : u32) -> (
+    let _ := emit "<div id=\"filter-panel\" role=\"search\" hidden>\n";
+    let _ := emit "<label for=\"filter\">";
+    let _ := emit "名前・トレイトで絞り込む</label>\n";
+    let _ := emit (filter_input 0);
+    let _ := emit "<p role=\"status\" aria-atomic=\"true\">";
+    emit "表示中　<span id=\"shown\">0</span> 件</p>\n</div>\n"
   )
 
 let picker_form :=
@@ -86,21 +130,31 @@ let check_widths :=
       check_widths b (following (b, row)) end
     )
 
-let main :=
+let read_handler :=
   | (_ : u32) -> (
     let length_bytes := module_length 0 0;
     let wasm := alloc length_bytes;
-    let n := read_module wasm 0 length_bytes;
+    let _ := read_module wasm 0 length_bytes;
+    wasm
+  )
+
+// The checkbox handler comes first, then the filter, then the draft.
+let main :=
+  | (_ : u32) -> (
+    let picker := read_handler 0;
+    let filter := read_handler 0;
     let data := read_directory 688;
     let directory (b, first, end) := data;
     let _ := check_widths b first end;
     let _ := directory_start 0;
     let _ := picker_style 0;
     let _ := directory_heading 0;
+    let _ := filter_panel 0;
     let _ := picker_form 0;
     let _ := directory_index data;
     let _ := write_rows b first end 0 (entry_list checkboxes);
     let _ := emit "</fieldset>\n</form>\n</main>\n";
-    let _ := connect_picker wasm n;
-    emit "</body>\n</html>\n"
+    let _ := connect_picker picker (size picker);
+    let _ := connect_filter filter (size filter);
+    emit "invoke(root)\n</script>\n</body>\n</html>\n"
   )

@@ -25,7 +25,8 @@ sources in order for both passes.
 
 1. `lyren/std/utf8.lr` and `lyren/std/doc/find.lr`
 2. The probe on the first pass, the selected direct bindings on the second
-3. `lyren/std/web/text.lr`, `frame.lr` and `search_target.lr` in that directory
+3. `lyren/std/web/text.lr`, `frame.lr`, `search_target.lr` and `count.lr`
+   in that directory
 4. `docs/examples/rule_search.lr`
 
 The [replay](../../../tests/compiler/book/hooks.lr) compares the discovered

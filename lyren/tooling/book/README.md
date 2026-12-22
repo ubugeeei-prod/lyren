@@ -356,6 +356,24 @@ statement, individual definitions and decimal count. The key grammar
 excludes NUL. Keep the order in an input value and assign the other
 three fields as text. A malformed frame traps before any output.
 
+### Link the filter handler
+
+The filter narrows the list to entries whose text contains the query.
+It reuses the reviewed search surface, so link it like the
+[rule search](../../std/web/search_target.md) with `search.webidl`
+and `search_bindings.lr`. Use the same first step as the prefix.
+For the client, join `lyren/std/web/{text,frame,filter_target,count}.lr`
+and `docs/examples/imports/filter.lr`.
+
+Each event sends the query, the entry count and the text of every
+entry in DOM order. Counts and lengths are two-byte little-endian
+integers. Length 65535 denotes null text. The handler accepts a
+256-byte query and up to 688 entries of at most 255 bytes, so an event
+never exceeds 177,076 bytes. It replies with one flag per entry
+(1 hides it) and the decimal number shown. An empty query shows every
+entry. ASCII letters match either case. A malformed or excess frame
+traps before any flag.
+
 ### Build the offline picker
 
 Expand `directory/control.lr` alone with the [template filter](../../compiler/macros/).
@@ -368,10 +386,11 @@ Pass the following bytes on stdin in order.
 
 1. The decimal byte count of the checkbox handler module and one LF
 2. The exact module bytes
-3. The unmodified HTML draft
+3. The same two parts for the filter handler module
+4. The unmodified HTML draft
 
 Keep stdout as `picker.html` beside the draft on success. The builder
-checks the module envelope, all 688 entries and the key width before
+checks both module envelopes, all 688 entries and the key width before
 writing HTML. The controls start disabled. A successful initial Wasm
 call enables them. If a later call fails, the list stays readable and
 the last successful statements stay on the page. Reload to start over.
@@ -380,8 +399,15 @@ Select `std.iter.map` and then `std.option.map`. Follow 取り込み文を表示
 to see the grouped and individual forms. Check `env.std` to update
 both without changing selection order. The page runs one synchronous
 Wasm instance per change. Large selections can pause the page for
-several seconds. Use the original draft for presets, filtering and
-clipboard controls.
+several seconds.
+
+Type `read_exact` in 名前・トレイトで絞り込む to keep four entries, or
+`io::Read` to keep the 15 whose trait label contains it. Groups with no
+remaining entry collapse. The field sits outside the form, so Enter
+never submits it, and it appears only after the filter's first
+successful run. If a filter call fails, every entry is shown again and
+the field is withdrawn. The two handlers start independently.
+Use the original draft for presets and clipboard controls.
 
 ## Mini examples
 

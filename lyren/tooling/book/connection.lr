@@ -25,7 +25,26 @@ let read_module :=
       read_module buf (i + 1) n
     )
 
-// Offline clients supply a byte stream and commit only on success.
+// Each event runs in a fresh instance of a compiled module. Offline
+// clients supply a byte stream and commit only on success. The names
+// are fixed identifiers chosen by the page, never input data.
+let browser_runner :=
+  | (name compiled : bytes) -> (
+    let _ := markup "function ";
+    let _ := markup name;
+    let _ := markup "(input) {\n";
+    let _ := markup "  let cursor = 0\n";
+    let _ := markup "  const output = []\n";
+    let _ := markup "  const env = {\n";
+    let _ := markup "    read: () => input[cursor++] ?? -1,\n";
+    let _ := markup "    write: byte => output.push(byte)\n";
+    let _ := markup "  }\n";
+    let _ := markup "  new WebAssembly.Instance(";
+    let _ := markup compiled;
+    let _ := markup ", {env}).exports.run()\n";
+    markup "  return new Uint8Array(output)\n}\n"
+  )
+
 let browser_module :=
   | (buf : bytes) (n : u32) -> (
     let _ := markup "<script type=\"module\">\n";
@@ -36,15 +55,18 @@ let browser_module :=
     let _ := markup "const module = new WebAssembly.Module(bytes)\n";
     let _ := markup "const options = {fatal: true, ignoreBOM: true}\n";
     let _ := markup "const decoder = new TextDecoder('utf-8', options)\n";
-    let _ := markup "function run(input) {\n";
-    let _ := markup "  let cursor = 0\n";
-    let _ := markup "  const output = []\n";
-    let _ := markup "  const env = {\n";
-    let _ := markup "    read: () => input[cursor++] ?? -1,\n";
-    let _ := markup "    write: byte => output.push(byte)\n";
-    let _ := markup "  }\n";
-    let _ := markup "  new WebAssembly.Instance(module, {env}).exports.run()\n";
-    markup "  return new Uint8Array(output)\n}\n"
+    browser_runner "run" "module"
+  )
+
+// A second handler in the same script gets its own module and runner.
+let browser_handler :=
+  | (name compiled buf : bytes) (n : u32) -> (
+    let _ := markup "const ";
+    let _ := markup compiled;
+    let _ := markup " = new WebAssembly.Module(Uint8Array.from(atob('";
+    let _ := base64 buf 0 n;
+    let _ := markup "'),\n  c => c.charCodeAt(0)))\n";
+    browser_runner name compiled
   )
 
 // Frame UTF-8 strings for the bounded readers in std/web/frame.lr.

@@ -41,6 +41,45 @@ let picker_controls :=
     require ((occurrences html "<script " 0 n 0) == 1, "Picker connection")
   )
 
+// The filter sits outside the form and starts hidden. Both handlers
+// start even if the other fails.
+let filter_controls :=
+  | (html : bytes) -> (
+    let n := size html;
+    let panel := find_text html "<div id=\"filter-panel\" role=\"search\" hidden>" 0;
+    let form := find_text html "<form id=\"picker\"" panel;
+    let field := "<input id=\"filter\" type=\"search\" maxlength=\"64\"";
+    let _ := find_text html field panel;
+    let _ := require ((find_text html "id=\"shown\"" panel) < form, "Filter status");
+    let modules := occurrences html "new WebAssembly.Module(" 0 n 0;
+    let _ := require (modules == 2, "Two handlers");
+    let filter := find_text html "queueMicrotask(filter)\n" 0;
+    find_text html "invoke(root)\n</script>" filter
+  )
+
+let write_handler :=
+  | (fd : u32) (path : bytes) -> (
+    let payload := whole_file path;
+    let header := append_bytes (digits (size payload), "\n");
+    let _ := write_part (fd, header, 0, size header);
+    write_part (fd, payload, 0, size payload)
+  )
+
+// Stream both modules and then the draft without joining copies.
+let handlers_input :=
+  | (dir buf file : bytes) (complete : bool) -> (
+    let dst := checked (open_file (file, 577, 384), file);
+    let _ := write_handler dst (append_bytes (dir, "picker.wasm"));
+    let _ := match complete with
+      | true  -> write_handler dst (append_bytes (dir, "filter.wasm"))
+      | false -> write_part (dst, "8\n\x00asm\x01\x00\x00\x00", 0, 10);
+    let draft := "docs/book/language-design.html";
+    let src := checked (open_file (draft, 0, 0), draft);
+    let _ := append_draft buf src dst;
+    let _ := checked (host_close src, draft);
+    checked (host_close dst, file)
+  )
+
 let main :=
   | (_ : u32) -> (
     let _ := select_output 2;
@@ -49,14 +88,16 @@ let main :=
     let tool := picker_packager dir buf;
     let _ := observe (dir, tool, "262145\n", 1, "");
     let _ := observe (dir, tool, "8\n\x00asm", 1, "");
-    let wasm := append_bytes (dir, "picker.wasm");
-    let payload := whole_file wasm;
-    let header := append_bytes (digits (size payload), "\n");
+    let broken := append_bytes (dir, "picker-broken-filter");
+    let _ := handlers_input dir buf broken false;
+    let _ := observe_file (dir, tool, broken, 1, "");
     let input := append_bytes (dir, "picker-input");
-    let _ := draft_input input buf header payload;
+    let _ := handlers_input dir buf input true;
     let page := append_bytes (dir, "picker.html");
     let _ := run (dir, tool, input, page, false, 0);
-    let _ := picker_controls (whole_file page);
+    let html := whole_file page;
+    let _ := picker_controls html;
+    let _ := filter_controls html;
     let copy := append_bytes (dir, "picker-copy.html");
     let _ := run (dir, tool, input, copy, false, 0);
     identical (page, copy)
