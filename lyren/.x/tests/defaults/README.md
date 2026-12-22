@@ -21,23 +21,27 @@ representation, so `retry_count containing 3` reads `retry_count 3`.
 | --- | --- | --- |
 | direct | [direct.lr](direct.lr): `main` returns `retry_count ()` | accepted, value `retry_count 3` |
 | literal | [literal.lr](literal.lr): `main` returns `retry_count 5` | accepted, value `retry_count 5` |
+| generic | [generic.lr](generic.lr): `a : retry_count := default ()`, and `main` returns `default ()` at `retry_count` | accepted, the same run as direct |
 | scalar | [scalar.lr](scalar.lr): `main` returns `saved := u8 3` as a `u8` | accepted, value `3` |
 | alias | [alias.lr](alias.lr): `main` returns `alias ()` | accepted, value `retry_count 3` |
 | apply_scalar | [apply_scalar.lr](apply_scalar.lr): `saved ()` | rejected type |
 | range | [range.lr](range.lr): `retry_count 256` | rejected type |
 | plain | [plain.lr](plain.lr): `count ()` after `new u8` | rejected type |
+| unknown | [unknown.lr](unknown.lr): `made := default ()` with no type | rejected type |
 | duplicate | [duplicate.lr](duplicate.lr): two `()` entries | rejected coverage |
 | bypass | [bypass.lr](bypass.lr): `only 5` with only a unit entry | rejected type |
 
 Each nominal value `main` returns is dropped once after `main` ends, which
-the run reports as `drops end`.
+the run reports as `drops end`. The checker resolves each `default ()` to
+the unit entry of the type its declaration fixes, and the evaluator runs
+that entry as `retry_count ()` does.
 
 These rows are pending until the checker or a runner has the feature in
 the second column.
 
 | Rows | Missing |
 | --- | --- |
-| generic, abstract, unknown, generic_missing | The generic `default` and its evidence |
+| abstract, generic_missing | Abstract result types with default evidence supplied through the generic interface |
 | derive, owned, shared, effects, self, consume, guard | Derived dictionaries, ownership of results and effects through them |
 | sealed, private, foreign | Visibility of constructors and representations across modules |
 | order, override, depend, missing, cycle, failure | Labeled products with field initializers and an evaluator |
