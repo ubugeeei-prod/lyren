@@ -37,7 +37,7 @@ files.
 Append [main.lr](main.lr) for the filter. Drop indentation and
 whole-line comments with [bind_input.lr](../build/native/bind_input.lr)
 before compiling, as the workspace builder does. Trimmed, the filter
-takes 61,725 of C0's 81,919 input bytes and the parse filter 39,876.
+takes 63,375 of C0's 81,919 input bytes and the parse filter 39,876.
 Each filter reads a request byte first. Request `I` of the parse filter
 writes the image of its source, and request `C` of the checker prints
 `accepted` or the verdict and its source offset.
@@ -76,13 +76,15 @@ used that way.
 | `let v : t := e` | A value. Top-level initialization has no effect. |
 
 A type is `bool`, `u32`, `u8`, `string`, `()`, a nominal type,
-`option t`, `ref t`, `mut t` or a function `a -> b`. A function may name
-the effects of the call that saturates it after its result:
-`a -> b / log`. The effect names are `log`, `state`, `async`, `fail`,
-`diverge` and `random`. The prelude supplies `true`, `false`, `some`,
-`none`, `log : string -> () / log`, `fail : a -> b / fail`, which raises
-its input and never returns, and the scalar constructors
-`u32 : u32 -> u32` and `u8 : u8 -> u8`, as in `u8 3`.
+`option t`, `ref t`, `mut t`, `cell t` or a function `a -> b`. A
+function may name the effects of the call that saturates it after its
+result: `a -> b / log`. The effect names are `log`, `state`, `async`,
+`fail`, `diverge` and `random`. The prelude supplies `true`, `false`,
+`some`, `none`, `cell : a -> cell a`,
+`cell.set : ref (cell a) -> a -> () / state`,
+`log : string -> () / log`, `fail : a -> b / fail`, which raises its
+input and never returns, and the scalar constructors `u32 : u32 -> u32`
+and `u8 : u8 -> u8`, as in `u8 3`.
 
 An implicit input `{e : effect}` binds an effect variable, which a
 function type in the same clause may name: `(f : a -> b / e)` and the
@@ -119,6 +121,12 @@ parenthesized expression, a sequence `(a; b)`, a clause value such as
   Its moves happen when it is made, since a future owns its captures. A
   future has one owner and never copies. `.await` consumes it and adds
   `async` and its latent effects.
+- **Cells.** A cell owns its contents and never copies. `cell.set`
+  needs only a shared loan, yet it replaces the contents, so it adds
+  `state`: shared access does not make interior mutation pure. A cell's
+  contents agree both ways when cell types unify. Every thread shares a
+  top-level value, so one that holds a cell would need `sync`, which is
+  unsupported.
 - **Construction.** Constructor clauses after `with` take one input
   each, and each body checks against the representation. They replace
   the representation constructor, so a type with only a unit entry
@@ -170,7 +178,7 @@ or an exhausted limit is never a rejection.
 | Verdict | Detail |
 | --- | --- |
 | `rejected` | `effect`, `ownership`, `type`, `scope` or `coverage` |
-| `unsupported` | `tree`, `binder`, `recursion`, `clauses`, `pattern`, `expression`, `type` or `effects` |
+| `unsupported` | `tree`, `binder`, `recursion`, `clauses`, `pattern`, `expression`, `type`, `effects` or `sync` |
 | `limit` | `declarations`, `bindings`, `types`, `steps`, `depth`, `snapshots`, `nesting` or `solutions` |
 
 ## Limits and cost
@@ -202,9 +210,10 @@ hashed, the same unit ran out of native fuel after 1.2 s.
 ## Not yet
 
 Effect rows of several variables, recursion without a signature,
-certified termination, cells, written future types, failure handlers,
-randomness, usage annotations, linear values, one-shot clause values,
-destructors, products, sums, selections other than `.await`, local
+certified termination, reading a cell, `sync`, isolated local state,
+written future types, failure handlers, randomness, usage annotations,
+linear values, one-shot clause values, destructors, products, sums,
+selections other than `.await` and `cell.set`, local
 `let`, field defaults, the generic `default`, a constructor set used as
 a value and functions with several clauses are missing, although the
 parser reads several of them. A `u32` numeral is not range checked. The

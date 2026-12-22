@@ -65,10 +65,10 @@ let synth_sequence :=
       | _ -> synth_sequence b e (next_sibling b element) trailing
   )
 
-// The prelude's values: true, false, none, the constructor some,
-// log : string -> () / log, fail : a -> b / fail, which raises its input
-// and never returns, and the scalar constructors u32 and u8, which take a
-// numeral, as in u8 3.
+// The prelude's values: true, false, none, the constructors some and
+// cell : a -> cell a, log : string -> () / log, fail : a -> b / fail,
+// which raises its input and never returns, and the scalar constructors
+// u32 and u8, which take a numeral, as in u8 3.
 let prelude_value :=
   | (b e : bytes) (node : u32) : u32 -> match word_code b node with
     | 3  -> prim type_bool
@@ -78,6 +78,11 @@ let prelude_value :=
       let payload := fresh_meta e 0;
       let wrapped := new_type e type_option payload 0 0 0;
       new_type e type_arrow payload wrapped 0 (node_start b node)
+    )
+    | 22 -> (
+      let contents := fresh_meta e 0;
+      let made := new_type e type_cell contents 0 0 0;
+      new_type e type_arrow contents made 0 (node_start b node)
     )
     | 12 -> new_type e type_arrow (prim type_string) (prim type_unit) effect_log 0
     | 15 -> new_type e type_arrow (fresh_meta e 0) (fresh_meta e 0) effect_fail 0
@@ -282,14 +287,31 @@ let retain :=
     new_type e type_future ty 0 latent at
   )
 
-// A selection after a dot. Only the postfix await of a future is part of
-// this fragment.
+// A selection after a dot. The postfix await of a future and the
+// prelude's cell.set are part of this fragment.
 let synth_select :=
   | (b e : bytes) (node : u32) : u32 -> (
     let atom := first_child b node;
-    match (word_code b (next_sibling b atom)) == word_await with
-      | true  -> await_future b e atom (node_start b node)
-      | false -> unsupported e missing_expression (node_start b node)
+    let member := word_code b (next_sibling b atom);
+    let at := node_start b node;
+    let writes := match member == word_set with
+      | true  -> prelude_head b e atom word_cell
+      | false -> false;
+    match true with
+      | _ when member == word_await -> await_future b e atom at
+      | _ when writes -> cell_write e at
+      | _ -> unsupported e missing_expression at
+  )
+
+// cell.set : ref (cell a) -> a -> () / state replaces the contents and
+// drops the old ones. A shared loan suffices, so the write is an effect
+// on state that the loan alone does not reveal.
+let cell_write :=
+  | (e : bytes) (at : u32) : u32 -> (
+    let contents := fresh_meta e at;
+    let lent := new_type e type_ref (new_type e type_cell contents 0 0 at) 0 0 at;
+    let replace := new_type e type_arrow contents (prim type_unit) effect_state at;
+    new_type e type_arrow lent replace 0 at
   )
 
 // Awaiting consumes the future, runs its latent effects and may suspend.

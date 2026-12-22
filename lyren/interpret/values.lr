@@ -1,7 +1,8 @@
 // Values are 16-byte records: the kind, then three words. A nominal value
 // holds its declaration, its representation and its resource. A string
 // is a span of the source. A function is a declaration with clauses, and
-// a prelude value one of the words some, log, fail, future, u32 and u8.
+// a prelude value one of some, log, fail, future, cell, cell.set, u32 and
+// u8.
 let value_bool := 1
 
 let value_u32 := 2
@@ -26,6 +27,10 @@ let value_closure := 11
 
 // A future holds the computation it retains, unevaluated.
 let value_future := 12
+
+// A cell holds its contents, which a write replaces in place, so every
+// loan of the cell sees the write.
+let value_cell := 13
 
 let value_kind :=
   | (v : bytes) (value : u32) : u32 -> get (v, value)
@@ -59,19 +64,20 @@ let new_value :=
 let plain_value :=
   | (v : bytes) (kind first at : u32) : u32 -> new_value v kind first 0 0 at
 
-// Only a value that holds a resource moves. Every other value is shared
-// by all of its uses, so it needs no copy.
+// Only a cell and a value that holds a resource move. Every other value
+// is shared by all of its uses, so it needs no copy.
 let bears_resource :=
   | (v : bytes) (value : u32) : bool -> match value_kind v value with
-    | 5 -> true
-    | 7 -> bears_resource v (value_first v value)
-    | _ -> false
+    | 5  -> true
+    | 7  -> bears_resource v (value_first v value)
+    | 13 -> true
+    | _  -> false
 
 // Destroy a value: drop its resource once and then its payload. A drop
 // records the resource and the declaration whose call is running.
 let drop_value :=
   | (v : bytes) (value at : u32) : u32 -> match value_kind v value with
-    | 5 -> (
+    | 5  -> (
       let resource := value_third v value;
       match resource_state v resource with
         | 1 -> (
@@ -80,8 +86,9 @@ let drop_value :=
         )
         | _ -> broken v broken_dropped at
     )
-    | 7 -> drop_value v (value_first v value) at
-    | _ -> 0
+    | 7  -> drop_value v (value_first v value) at
+    | 13 -> drop_value v (value_first v value) at
+    | _  -> 0
 
 // The decimal value of a number token. The checker gives every number
 // the type u32, so a longer literal wraps here.
