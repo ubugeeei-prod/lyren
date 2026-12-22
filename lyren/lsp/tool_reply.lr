@@ -460,25 +460,29 @@ let advance_place :=
       )
   )
 
-// The JSON pieces of one reply, allocated once. A literal takes arena
-// space each time it is evaluated, and a document can hold thousands of
-// names. Highlights carry no URI.
-let reference_text := new (bytes, bytes, bytes, bytes, bytes, bytes)
+// The keys of a point. A literal takes arena space each time it is
+// evaluated, and a document can hold thousands of names, so a reply
+// that lists them allocates its JSON pieces once.
+let point_keys := new (bytes, bytes)
+
+let point_pieces :=
+  | (_ : u32) : point_keys -> point_keys ("{\"line\":", ",\"character\":")
+
+// The pieces of one reference reply. Highlights carry no URI.
+let reference_text := new (bytes, bytes, bytes, bytes, point_keys)
 
 let reference_pieces :=
   | true  -> reference_text (
-    "", "{\"range\":{\"start\":", ",\"end\":", "},\"kind\":1}",
-    "{\"line\":", ",\"character\":"
+    "", "{\"range\":{\"start\":", ",\"end\":", "},\"kind\":1}", point_pieces 0
   )
   | false -> reference_text (
-    "{\"uri\":", ",\"range\":{\"start\":", ",\"end\":", "}}",
-    "{\"line\":", ",\"character\":"
+    "{\"uri\":", ",\"range\":{\"start\":", ",\"end\":", "}}", point_pieces 0
   )
 
 let text_point :=
-  | (at : place, text : reference_text) : u32 -> (
+  | (at : place, keys : point_keys) : u32 -> (
     let place (_, line, col) := at;
-    let reference_text (_, _, _, _, line_key, column_key) := text;
+    let point_keys (line_key, column_key) := keys;
     let _ := emit line_key;
     let _ := decimal line;
     let _ := emit column_key;
@@ -493,16 +497,16 @@ let reference_list := new (u32, u32, u32, u32, u32, reference_text)
 let reference_item :=
   | (b : bytes, list : reference_list, start : place, stop : place, comma : bool) -> (
     let reference_list (_, _, _, uri, uri_end, text) := list;
-    let reference_text (head, range, end_key, close, _, _) := text;
+    let reference_text (head, range, end_key, close, keys) := text;
     let _ := match comma with
       | true  -> write 44
       | false -> 0;
     let _ := emit head;
     let _ := send (b, uri, uri_end - uri);
     let _ := emit range;
-    let _ := text_point (start, text);
+    let _ := text_point (start, keys);
     let _ := emit end_key;
-    let _ := text_point (stop, text);
+    let _ := text_point (stop, keys);
     emit close
   )
 
@@ -570,10 +574,10 @@ let reference_reply :=
       | false -> emit ",\"result\":null}"
       | true  -> (
         let skip := match true with
-          | _ when dependent -> 0
-          | _ when highlight -> 0
-          | _ when 7 < flags -> 0
-          | _                -> declared;
+          | _ when dependent  -> 0
+          | _ when highlight  -> 0
+          | _ when 15 < flags -> 0
+          | _                 -> declared;
         let uri := match highlight with
           | true  -> tab
           | false -> tab + 1;
@@ -585,33 +589,5 @@ let reference_reply :=
         let _ := emit ",\"result\":[";
         let _ := reference_items (b, 0, list, place (270004, 0, 0), false);
         emit "]}"
-      )
-  )
-
-let tool_reply :=
-  | (b : bytes, op : u32) -> (
-    let cursor := match op with
-      | 12 -> (
-        let (pos, flags) := hover_cursor 0;
-        let _ := put (b, 0, flags);
-        pos
-      )
-      | _  -> 0;
-    let (id, n) := response_input (b, op);
-    match op with
-      | 12 -> (
-        let left := read_word 0;
-        // A definition or references context holds the ID, a tab and the
-        // URI.
-        let _ := response (b, (find (b, 1, 1 + id, 9)) - 1);
-        match query_kind (get (b, 0)) with
-          | 2 -> reference_reply (b, cursor, n, left, id)
-          | 3 -> reference_reply (b, cursor, n, left, id)
-          | _ -> hover_rows (b, cursor, n, left, id)
-      )
-      | _ -> (
-        let m := packet (b, 410000, 262144);
-        let _ := response (b, id);
-        format_result (b, op, n, m)
       )
   )

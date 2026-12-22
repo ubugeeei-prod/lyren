@@ -173,6 +173,14 @@ let success : (bytes, u32, u32, bytes) -> u32 =
     write 125
   )
 
+// The host keeps the state that initialize writes: 1 for plain hover, 6
+// for Markdown, and 7 or 8 for either with inlay hints. A client opts in
+// to hints with initializationOptions.inlayHints set to true.
+let hinted_state :=
+  | (markdown : bool) : u32 -> match markdown with
+    | true  -> 8
+    | false -> 7
+
 let initialize :=
   | (b : bytes, id : u32, params : u32) -> (
     let caps := field (b, params, bytes "capabilities");
@@ -183,17 +191,37 @@ let initialize :=
       | 91 when (formats + 12) < (following (b, formats)) ->
         matches (b, formats + 12, bytes "markdown")
       | _ -> false;
-    let _ := match preferred with
-      | true  -> write 6
-      | false -> write 1;
+    let options := field (b, params, bytes "initializationOptions");
+    let hinted := (kind (b, field (b, options, bytes "inlayHints"))) == 116;
+    let state := match true with
+      | _ when hinted    -> hinted_state preferred
+      | _ when preferred -> 6
+      | _                -> 1;
+    let _ := write state;
     let _ := envelope (b, id);
     let _ := emit ",\"result\":{\"capabilities\":{\"positionEncoding\":\"utf-16\"";
     let _ := emit ",\"textDocumentSync\":{\"openClose\":true,\"change\":2}";
     let _ := emit ",\"completionProvider\":{\"triggerCharacters\":[\"\\\\\"]}";
     let _ := emit ",\"definitionProvider\":true,\"referencesProvider\":true";
     let _ := emit ",\"documentHighlightProvider\":true";
+    let _ := match hinted with
+      | true  -> emit ",\"inlayHintProvider\":true"
+      | false -> 0;
     emit ",\"documentFormattingProvider\":true,\"hoverProvider\":true}}}"
   )
+
+// Main copies states 6 to 8 to the first byte. It stays zero in state 1.
+let markdown_state :=
+  | (b : bytes) : bool -> match get (b, 0) with
+    | 6 -> true
+    | 8 -> true
+    | _ -> false
+
+// Inlay hints exist only after a client opts in.
+let hint_request :=
+  | (b : bytes, method : u32) : bool -> match 6 < (get (b, 0)) with
+    | true  -> matches (b, method, bytes "textDocument/inlayHint")
+    | false -> false
 
 // Each entry holds a four-digit JSON Unicode escape and an ASCII name.
 // Only scan as far back as the longest mnemonic.
@@ -280,17 +308,17 @@ let math_reply :=
   )
 
 // The flag bits for one query: Markdown for a hover, the query kind
-// (hover 0, definition 1, references 2, highlights 3) and whether
-// references include the declaration.
+// (hover 0, definition 1, references 2, highlights 3, inlay hints 4)
+// and whether references include the declaration.
 let query_flags :=
   | (b : bytes, params : u32, asked : u32) : u32 -> (
     let markdown := match asked with
-      | 0 when (get (b, 0)) == 6 -> 1
+      | 0 when markdown_state b -> 1
       | _ -> 0;
     let context := field (b, params, bytes "context");
     let declaration := field (b, context, bytes "includeDeclaration");
     let include := match kind (b, declaration) with
-      | 116 -> 8
+      | 116 -> 16
       | _   -> 0;
     (markdown + (asked * 2)) + include
   )
@@ -324,6 +352,33 @@ let query :=
       )
   )
 
+// Inlay hints read every row of the snapshot. Their cursor word holds
+// only the flags, and the first and last requested lines follow the
+// request ID, each after a tab.
+let hint_query :=
+  | (b : bytes, id : u32, params : u32, end : u32) : u32 -> (
+    let range := field (b, params, bytes "range");
+    let start := field (b, range, bytes "start");
+    let stop := field (b, range, bytes "end");
+    let first := unsigned (b, field (b, start, bytes "line"));
+    let last := unsigned (b, field (b, stop, bytes "line"));
+    match true with
+      | _ when 2147483647 < first -> failure (b, 1, id, 32602, bytes "Invalid range")
+      | _ when 2147483647 < last  -> failure (b, 1, id, 32602, bytes "Invalid range")
+      | _ -> (
+        let op := match dependent_source (b, 520000, end) with
+          | true  -> 13
+          | false -> 12;
+        let _ := write op;
+        let _ := write_word ((query_flags (b, params, 4)) * 131072);
+        let _ := identifier (b, id);
+        let _ := write 9;
+        let _ := decimal first;
+        let _ := write 9;
+        decimal last
+      )
+  )
+
 // The four queries about the name under the cursor, numbered as their
 // kind, or 4 for any other method.
 let query_kind_of :=
@@ -348,6 +403,10 @@ let event : (bytes, u32, u32, u32, u32, u32) -> u32 =
           match config_uri (b, uri) with
             | true  -> success (b, 1, id, bytes "null")
             | false -> query (b, id, params, 519996 + n, uri, query_kind_of (b, method))
+        | _ when hint_request (b, method) ->
+          match config_uri (b, uri) with
+            | true  -> success (b, 1, id, bytes "null")
+            | false -> hint_query (b, id, params, 519996 + n)
         | _ -> (let action = write 10; identifier (b, id))
       | _ when matches (b, method, bytes "textDocument/didClose") -> write 9
       | _ when matches (b, method, bytes "textDocument/didOpen") -> (
@@ -394,6 +453,7 @@ let request : (bytes, u32, u32, u32, u32, u32) -> u32 =
         document (b, phase, method, id, params)
       | _ when (query_kind_of (b, method)) < 4 ->
         document (b, phase, method, id, params)
+      | _ when hint_request (b, method) -> document (b, phase, method, id, params)
       | _ -> failure (b, state, id, 32601, bytes "Method not found")
   )
 
@@ -452,8 +512,40 @@ let route_request :=
       )
   )
 
-// Lifecycle states occupy 0 through 2. The host also sends completed
-// formatter and S0 type queries here for their JSON-RPC replies.
+// The formatter's text or error comes back as operation 10 or 11, and
+// the rows of a query as 12.
+let tool_reply :=
+  | (b : bytes, op : u32) -> (
+    let cursor := match op with
+      | 12 -> (
+        let (pos, flags) := hover_cursor 0;
+        let _ := put (b, 0, flags);
+        pos
+      )
+      | _  -> 0;
+    let (id, n) := response_input (b, op);
+    match op with
+      | 12 -> (
+        let left := read_word 0;
+        // After the ID and a tab, a definition or references context
+        // holds the URI and a hints context the requested lines.
+        let _ := response (b, (find (b, 1, 1 + id, 9)) - 1);
+        match query_kind (get (b, 0)) with
+          | 2 -> reference_reply (b, cursor, n, left, id)
+          | 3 -> reference_reply (b, cursor, n, left, id)
+          | 4 -> hint_reply (b, n, left, id)
+          | _ -> hover_rows (b, cursor, n, left, id)
+      )
+      | _ -> (
+        let m := packet (b, 410000, 262144);
+        let _ := response (b, id);
+        format_result (b, op, n, m)
+      )
+  )
+
+// Lifecycle states occupy 0 through 2, or 6 through 8 once initialize
+// chose Markdown or inlay hints. The host also sends completed formatter
+// and S0 type queries here for their JSON-RPC replies.
 let main :=
   | (_ : u32) -> (
     let b := alloc 790000;
@@ -462,6 +554,6 @@ let main :=
       | 10 -> tool_reply (b, tag)
       | 11 -> tool_reply (b, tag)
       | 12 -> tool_reply (b, tag)
-      | 6 -> (let _ := put (b, 0, tag); route_request (b, 1))
+      | _ when (tag - 6) < 3 -> (let _ := put (b, 0, tag); route_request (b, 1))
       | _ -> route_request (b, tag)
   )
