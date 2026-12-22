@@ -37,7 +37,7 @@ files.
 Append [main.lr](main.lr) for the filter. Drop indentation and
 whole-line comments with [bind_input.lr](../build/native/bind_input.lr)
 before compiling, as the workspace builder does. Trimmed, the filter
-takes 56,588 of C0's 81,919 input bytes and the parse filter 39,555.
+takes 56,724 of C0's 81,919 input bytes and the parse filter 39,669.
 Each filter reads a request byte first. Request `I` of the parse filter
 writes the image of its source, and request `C` of the checker prints
 `accepted` or the verdict and its source offset.
@@ -96,10 +96,10 @@ have a guard.
   prelude. An unknown name and a second declaration of a name are
   rejected.
 - **Types.** Arguments, arm results and annotations unify. A clause
-  result annotation fixes the type. A guard must be Boolean. Two
-  function types agree only with equal effects, so a declaration whose
-  inferred effects differ from its signature is rejected as a type
-  mismatch. A numeral checked against `u8`, as an argument or a
+  result annotation fixes the type. A guard must be Boolean. A
+  signature and the type its declaration infers agree only with equal
+  effects at every arrow, so a signature that omits or adds an effect is
+  a type mismatch. A numeral checked against `u8`, as an argument or a
   constructor body, must fit a byte. Elsewhere it is a `u32`.
 - **Construction.** Constructor clauses after `with` take one input
   each, and each body checks against the representation. They replace
