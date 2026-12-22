@@ -92,11 +92,22 @@ and the length goes to the stack, where the record would go whole. Its
 pieces are those of one argument, the address from byte 0 and the length
 from the address's width on.
 
+A parameter can be `c_callback_param (result, params, later)` as well, a
+callback whose own signature has `result` and `params`. It is lowered as
+two consecutive parameters too, its code pointer, then its context, a
+data address. A code pointer is a thin pointer of the target's width and
+takes the same homes as an address, while the parameter keeps it apart
+from data. Its pieces are those of one argument, the code pointer from
+byte 0 and the context from the address's width on. Lowering the
+signature does not lower the callback's own: each invocation passes the
+context first, so `c_invocation_params params` gives the parameters to
+lower for the call of the callback.
+
 `c_lowered` holds the result and the pieces of each argument in order.
 `c_unlowered` names the position, 0 for the result or the C parameter,
 with the record refusal, and `c_too_many_params` refuses more than 127
-parameters, the C17 limit for one function, counting a span as two. The
-recursion over parameters is bounded by that limit.
+parameters, the C17 limit for one function, counting a span or a
+callback as two. The recursion over parameters is bounded by that limit.
 
 ## Spans
 
@@ -200,6 +211,11 @@ bytes value never reach the caller's memory, and the bytes stay in the
 arena after the call. The address itself is trusted as the caller gives
 it.
 
+A callback from C becomes four words in step 2, its code pointer and its
+context, each low then high, as the members of a record of two addresses
+would. Neither is checked there: a null code pointer is refused when Lyren
+code invokes it, so a callback that is never invoked may be null.
+
 A failed check or a trap in the function exits with status 1, as any trap
 of the image does. The result is the code's length, `x64_unlowered` for
 a signature `c_lower` refuses, or `x64_unsupported` for more than 32
@@ -237,8 +253,18 @@ export adapter, leaves rsp 16-byte aligned.
    released. The address in rax is not used. A Boolean must be 0 or 1.
    Return as a B0 return does.
 
+`x64_invoke (result, params, out)` emits the same adapter for a callback
+whose own signature has `result` and `params`, which Lyren code received
+as four words. The function standing for it takes the callback, then the
+callback's arguments. The adapter lowers `c_invocation_params params`,
+places the context and the arguments, then, before popping the words,
+assembles the code pointer from the first two in r11 and traps if it is
+null. It calls r11 instead of `callee`.
+
 Unsupported signatures are the same as for exports, with more than 32
-argument words in place of result words. A record over 16 bytes takes the stack
+argument words in place of result words. An import adapter does not pass
+a callback to C yet: Lyren code has no code pointer of its own to give.
+A record over 16 bytes takes the stack
 path member by member in both directions; its padding is neither read
 nor written. Floating values cross as their bits: a Lyren function holds
 a double as two words and a float as one, since S0 has no floating type.
@@ -291,11 +317,12 @@ Compare its listing with `objects.txt`.
 The linked executables run only on Linux x86-64, but their bytes can be
 checked anywhere. Build three more programs the same way: the test binder
 from the seven C0 core sources followed by `$t/export_entry.lr`, the peers
-from `$t/peers.lr` alone, and the test linker from `abi.lr`,
-`abi_calls.lr`, `abi_x64.lr`, `abi_x64_import.lr` and `$t/adapter.lr`, and
-a Linux lowerer from `linux_x64.lr` and `lower_entry.lr`. Then, for a
-subject program, a mode, a subject byte and a parameter byte as in
-`$t/replay.lr`:
+from `$t/peers.lr` alone, the test linker from `abi.lr`, `abi_calls.lr`,
+`abi_x64.lr`, `abi_x64_import.lr` and `$t/adapter.lr`, trimmed by a build
+of `lyren/build/native/bind_input.lr` first since its comments take it
+past C0's input limit, and a Linux lowerer from `linux_x64.lr` and
+`lower_entry.lr`. Then, for a subject program, a mode, a subject byte and
+a parameter byte as in `$t/replay.lr`:
 
 ```
 "$work/binder" < $t/grow.lr > "$work/grow.bound"
@@ -315,8 +342,12 @@ change that must not alter an adapter can compare the linked files with
 
 Records are flat. Nested records, arrays, unions, bitfields and packing
 are not modeled. Owned spans, which add a context and a release function,
-are not lifted yet. A span crosses as a bytes value of u8 only, borrowed
-for the call: into C as its own bytes, and from C as a copy. The export
+are not lifted yet. A callback crosses from C into Lyren code, which
+holds it as four words and can invoke it, but nothing registers one with
+a lifetime, revokes it or waits for calls in flight, and a code pointer
+is not a member type of records. A span crosses as a bytes value of u8
+only, borrowed for the call: into C as its own bytes, and from C as a
+copy. The export
 adapter applies the checks of `c_lift_span` that need no regions, since
 a Linux process has no region list. Names are compared byte for byte, with no
 normalization. The checks do not consult the native representation

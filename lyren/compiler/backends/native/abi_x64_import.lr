@@ -153,6 +153,8 @@ let x64_pack_span :=
       | false -> (false, counted)
   )
 
+// Place every argument from word first on. Passing a callback to C is not
+// supported yet: Lyren code has no code pointer of its own to pass.
 let x64_pack_all :=
   | (out : bytes, at : u32, params : c_params, passed : c_passed, first : u32,
      words : u32) : (bool, u32) -> match passed with
@@ -172,6 +174,7 @@ let x64_pack_all :=
           | true  -> x64_pack_all (out, packed, rest, later, first + 2, words)
           | false -> (false, packed)
       )
+      | c_callback_param _    -> (false, at)
 
 // Push r11d, a result member zero above its width, as one word: mov [rbx],
 // r11d, then add ebx, 4. A Boolean must be 0 or 1.
@@ -358,18 +361,52 @@ let x64_point_rdi :=
       x64_word (out, lea, displacement)
     )
 
+// Where an import adapter's call goes: a foreign function at a fixed
+// address, or the code pointer of a callback, whose two words come first
+// on the operand stack.
+let x64_callee := (
+  | x64_fixed u32
+  | x64_through
+)
+
+// The words before the arguments of the C call: the code pointer's.
+let x64_callee_words :=
+  | (callee : x64_callee) : u32 -> match callee with
+    | x64_fixed _ -> 0
+    | x64_through -> 2
+
+// Before the words are popped, r11 from the code pointer of a callback,
+// which must not be null: test r11, r11, then trap at zero.
+let x64_target :=
+  | (out : bytes, at : u32, callee : x64_callee, words : u32) : u32 -> match callee with
+    | x64_fixed _ -> at
+    | x64_through -> (
+      let loaded := x64_argument_r11 (out, at, c_address, 8, 256 - (4 * words));
+      x64_guard (out, x64_three (out, loaded, 77, 133, 219), 117)
+    )
+
+// mov eax, the fixed address, then call rax, or call r11.
+let x64_call_foreign :=
+  | (out : bytes, at : u32, callee : x64_callee) : u32 -> match callee with
+    | x64_fixed address -> (
+      let loaded := x64_word (out, x64_byte (out, at, 184), address);
+      x64_two (out, loaded, 255, 208)
+    )
+    | x64_through       -> x64_three (out, at, 65, 255, 211)
+
 // Require the argument words, reserve the area of a result through memory,
 // save r8 and r10, clear the argument registers, reserve the outgoing
-// stack area, place the words and the result area's address, pop the
-// words, call the foreign function, release the outgoing area, then restore
-// r10 and r8. B0 code runs with rsp 16-byte aligned, as the process entry
-// and x64_body leave it. Each area takes whole 16 bytes, so with the two
-// pushes rsp stays aligned at the call, and the result area lies above the
-// saved pair.
+// stack area, place the words and the result area's address, take the
+// code pointer of a callback, pop the words, call the foreign function,
+// release the outgoing area, then restore r10 and r8. B0 code runs with
+// rsp 16-byte aligned, as the process entry and x64_body leave it. Each
+// area takes whole 16 bytes, so with the two pushes rsp stays aligned at
+// the call, and the result area lies above the saved pair.
 let x64_import_body :=
   | (result : c_result, params : c_params, passed : c_passed, returned : c_returned,
-     callee : u32, out : bytes) : x64_adapter -> (
-    let words := x64_input_words params;
+     callee : x64_callee, out : bytes) : x64_adapter -> (
+    let first := x64_callee_words callee;
+    let words := first + (x64_input_words params);
     let area := c_round_up (x64_stack_extent (passed, 0), 16);
     let kept := x64_result_area (result, returned);
     let depth := x64_operand_base + (4 * words);
@@ -379,13 +416,13 @@ let x64_import_body :=
     let saved := x64_two (out, x64_two (out, room, 65, 80), 65, 82);
     let cleared := x64_clear_arguments (out, saved);
     let reserved := x64_adjust_rsp (out, cleared, 236, area);
-    let (fine, packed) := x64_pack_all (out, reserved, params, passed, 0, words);
+    let (fine, packed) := x64_pack_all (out, reserved, params, passed, first, words);
     let pointed := x64_point_rdi (out, packed, kept, area + 16);
+    let targeted := x64_target (out, pointed, callee, words);
     let popped := match words < 32 with
-      | true  -> x64_three (out, pointed, 131, 235, 4 * words)
-      | false -> x64_word (out, x64_two (out, pointed, 129, 235), 4 * words);
-    let loaded := x64_word (out, x64_byte (out, popped, 184), callee);
-    let called := x64_two (out, loaded, 255, 208);
+      | true  -> x64_three (out, targeted, 131, 235, 4 * words)
+      | false -> x64_word (out, x64_two (out, targeted, 129, 235), 4 * words);
+    let called := x64_call_foreign (out, popped, callee);
     let released := x64_adjust_rsp (out, called, 196, area);
     let restored := x64_two (out, x64_two (out, released, 65, 90), 65, 88);
     match true with
@@ -401,6 +438,21 @@ let x64_import :=
   | (result : c_result, params : c_params, callee : u32, out : bytes) : x64_adapter ->
     match c_lower (linux_sysv64, result, params) with
       | c_lowered (returned, passed) ->
-        x64_import_body (result, params, passed, returned, callee, out)
+        x64_import_body (result, params, passed, returned, x64_fixed callee, out)
       | c_too_many_params            -> x64_unlowered
       | c_unlowered _                -> x64_unlowered
+
+// The adapter for an invocation from Lyren code of a callback whose own
+// signature has result and params. The B0 call passes the callback, its
+// code pointer and its context, two words each, then the arguments, and
+// the adapter calls the code pointer with the context first. Out needs as
+// much as for x64_import.
+let x64_invoke :=
+  | (result : c_result, params : c_params, out : bytes) : x64_adapter -> (
+    let invoked := c_invocation_params params;
+    match c_lower (linux_sysv64, result, invoked) with
+      | c_lowered (returned, passed) ->
+        x64_import_body (result, invoked, passed, returned, x64_through, out)
+      | c_too_many_params            -> x64_unlowered
+      | c_unlowered _                -> x64_unlowered
+  )
