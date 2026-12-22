@@ -1,6 +1,7 @@
 // Nominal values are new resources, each made from its representation:
 // what a constructor clause gives, its record fields or the argument as
-// given. Construction runs as the checker reads it.
+// given. Construction runs as the checker reads it, and destruction, at
+// the end, in the reverse order.
 
 // The constructor clauses of a nominal declaration, after with or grouped
 // as one argument, or zero when it keeps its representation constructor.
@@ -281,3 +282,62 @@ let fill_record :=
     let _ := store_word v 64 captures;
     new_value v value_record chain (count_chain v chain 0) 0 at
   )
+
+// Destroy a value: drop its resource once and then its payload, which for
+// a nominal value is its representation. An owner's custom destructor
+// would run at its resource, so a record then drops what is left, its
+// fields, in reverse declaration order. A clause value or a future drops
+// what its own captures still own. A drop records the value and the
+// declaration whose call is running.
+let drop_value :=
+  | (v : bytes) (value at : u32) : u32 -> match value_kind v value with
+    | 5  -> (
+      let resource := value_third v value;
+      let _ := match resource_state v resource with
+        | 1 -> (
+          let _ := set_resource v resource resource_dropped;
+          observe v event_drop value (load_word v 40) at
+        )
+        | _ -> broken v broken_dropped at;
+      drop_value v (value_second v value) at
+    )
+    | 7  -> drop_value v (value_first v value) at
+    | 11 -> drop_owned v (value_second v value) (value_third v value) at
+    | 12 -> drop_owned v (value_second v value) (value_third v value) at
+    | 13 -> drop_value v (value_first v value) at
+    | 14 -> drop_fields v (value_first v value) (value_second v value) at
+    | _  -> 0
+
+// Drop what the captures from capture up to stop still own, newest first,
+// which is the reverse order of acquisition, and leave them empty.
+let drop_owned :=
+  | (v : bytes) (capture stop at : u32) : u32 -> match true with
+    | _ when capture == stop -> 0
+    | _ when capture == 0 -> 0
+    | _ -> (
+      let held := value_second v capture;
+      let _ := match (value_kind v capture) == value_owned with
+        | true  -> (
+          let _ := store_word v (capture + 8) 0;
+          drop_value v held at
+        )
+        | false -> 0;
+      drop_owned v (value_third v capture) stop at
+    )
+
+// The field at position i of a record's chain, counting from zero.
+let field_at :=
+  | (v : bytes) (field i : u32) : u32 -> match i with
+    | 0 -> field
+    | _ -> field_at v (value_second v field) (i - 1)
+
+// Drop the first count fields of a chain from the last to the first. Each
+// step walks the chain again, so the native stack stays flat however many
+// fields a record has.
+let drop_fields :=
+  | (v : bytes) (first count at : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := drop_value v (value_first v (field_at v first (count - 1))) at;
+      drop_fields v first (count - 1) at
+    )

@@ -16,12 +16,14 @@ these files in this order with one LF between files.
 
 1. [arena.lr](arena.lr) holds the registers, tables, limits, outcomes and
    events.
-2. [values.lr](values.lr) makes values and resources and drops them.
+2. [values.lr](values.lr) makes values, resources and captures, and
+   adds integers.
 3. [evaluate.lr](evaluate.lr) evaluates names, calls, groups and
    sequences in frames of bindings.
 4. [guards.lr](guards.lr) runs matches and their guards.
 5. [records.lr](records.lr) constructs nominal values, through their
-   constructor clauses or, for a record, field by field.
+   constructor clauses or, for a record, field by field, and drops
+   values.
 6. [run.lr](run.lr) calls `main` and checks that nothing leaked.
 7. [observe.lr](observe.lr) reports a run in one line.
 
@@ -35,7 +37,7 @@ resolutions that the checker's request `E` wrote for the same image
 follow the image. Each must name an application in the image and a
 nominal declaration of the unit, the table must end the input and hold at
 most 256 records, or nothing runs and the filter prints
-`unsupported tree`. Trimmed, the filter takes 72,339 bytes and 17,576
+`unsupported tree`. Trimmed, the filter takes 72,340 bytes and 17,576
 of C0's 21,999 tokens.
 
 ```text
