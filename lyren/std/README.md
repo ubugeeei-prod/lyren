@@ -2,8 +2,9 @@
 
 This package exercises the same manifest and test runner as application
 packages. Run `lr test //std:spec` at the workspace root or in a member.
-The suite links the local utf8 and arithmetic libraries before evaluating
-its named cases. It is also a dependency of the workspace check task.
+The suite links the local utf8, arithmetic and division libraries before
+evaluating its named cases. It is also a dependency of the workspace
+check task.
 
 | Function | Contract |
 | --- | --- |
