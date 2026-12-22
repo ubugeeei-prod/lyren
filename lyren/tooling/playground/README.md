@@ -9,6 +9,7 @@ real compiler pipeline as WebAssembly and runs it in a worker.
 | checker | C0 core and [check_entry.lr](../../compiler/check_entry.lr) | Check: analysis, fragments allowed |
 | backend | [lower.lr and wasm1.lr](../../compiler/backends/wasm/) | Run: B0 to a wasm1 module |
 | locate | [locate.lr](locate.lr) | Place a rejection in the editor |
+| inspect | [inspect.lr](inspect.lr) | Summarize the image and module that Run built |
 
 Each module is a B0 image lowered by the wasm1 backend. Run passes the
 program to the compiler, the image to the backend and standard input to
@@ -53,6 +54,8 @@ cat "$core"/{lexer,image,signatures,expressions,variants,emit,clauses}.lr \
 "$work/wasm1" < "$work/checker.b0" > "$work/checker.wasm"
 "$work/wasm1" < "$work/backend.b0" > "$work/backend.wasm"
 "$work/wasm1" < "$work/locate.b0" > "$work/locate.wasm"
+"$work/c0" < "$page/inspect.lr" > "$work/inspect.b0"
+"$work/wasm1" < "$work/inspect.b0" > "$work/inspect.wasm"
 for f in lyren/lsp/common.lr lyren/cli/messages.lr "$page/codes.lr"
 do cat "$f"; echo; done > "$work/codes.lr"
 "$work/c0" < "$work/codes.lr" > "$work/codes.b0"
@@ -66,7 +69,7 @@ do cat "$f"; echo; done > "$work/page.lr"
 "$work/c0" < "$work/page.lr" > "$work/page.b0"
 "$seed" < "$work/page.b0" > "$work/page"
 chmod 700 "$work/page"
-for f in "$work"/{compiler,checker,backend,locate}.wasm "$work/codes.txt" \
+for f in "$work"/{compiler,checker,backend,locate,inspect}.wasm "$work/codes.txt" \
   "$page"/examples/{uppercase,count,clauses}.lr \
   lyren/compiler/examples/{tree,example}.lr "$page/examples/unknown.lr"
 do wc -c < "$f" | tr -d ' '; cat "$f"; done > "$work/frames"
@@ -78,17 +81,17 @@ On Apple silicon use the native C0 and lowerer from the
 each B0 program to an object and link it with `/usr/bin/ld` instead of
 running the seed on it.
 
-The generator reads the compiler, checker, backend and locate modules,
-the code table that [codes.lr](codes.lr) prints, then one program per
-example in the order of [catalog.lr](catalog.lr). A frame is a decimal
-byte count, LF and exactly that many bytes. The generator checks every
-frame before it writes the first byte of HTML. Each program must be
-UTF-8 and at most 81,919 bytes. Each module must have the wasm1 envelope
-that the [book packager](../book/module.lr) checks: the byte I/O imports,
-one `run` export and fixed memory. The engine still validates
-instructions. Each table row is a one- or two-digit code, TAB, a title,
-TAB, a hint and LF, in printable ASCII. A malformed or missing frame or
-a trailing byte exits with status 1 and no output.
+The generator reads the compiler, checker, backend, locate and inspect
+modules, the code table that [codes.lr](codes.lr) prints, then one
+program per example in the order of [catalog.lr](catalog.lr). A frame is
+a decimal byte count, LF and exactly that many bytes. The generator
+checks every frame before it writes the first byte of HTML. Each program
+must be UTF-8 and at most 81,919 bytes. Each module must have the wasm1
+envelope that the [book packager](../book/module.lr) checks: the byte
+I/O imports, one `run` export and fixed memory. The engine still
+validates instructions. Each table row is a one- or two-digit code, TAB,
+a title, TAB, a hint and LF, in printable ASCII. A malformed or missing
+frame or a trailing byte exits with status 1 and no output.
 
 ## Examples
 
@@ -107,11 +110,18 @@ comes with it. Its order is the menu order and the frame order.
 ## Use the page
 
 Open `playground.html` in a browser from disk. Check, Run and Stop start
-disabled and become available when all four modules compile. Each action
+disabled and become available when all five modules compile. Each action
 starts a fresh worker. Stop and the 10-second limit terminate it. The
 result shows standard output as UTF-8 text, the number of bytes written
 and how the run ended: it finished, it trapped or it reached the
 65,536-byte output limit.
+
+After Run builds a module, Generated code shows the B0 image's size and
+instruction count, the module's size and defined functions, and the
+size of each section. Two links download the image and the module for
+other tools. The inspector reads the module once, section by section,
+and rejects a section out of order or shorter than its size. If it
+fails, the summary stays empty and the run still goes ahead.
 
 The editor starts with the first example. Choosing another example or
 Reset restores that example's program and input. When either differs
@@ -142,13 +152,17 @@ never markup, so neither output nor diagnostics can inject HTML.
 ## Checks
 
 The native suite in [tests/compiler/playground](../../../tests/compiler/playground/)
-builds all four modules and the generator from this checkout. It runs on
+builds all five modules and the generator from this checkout. It runs on
 Linux in the native job.
 
 * Five real C0 rejections, including CR LF lines and characters needing one
   or two UTF-16 units, are placed by the native locator built from the
   page's B0 image. The lr check renderer must report the same line,
   column and offset. Malformed replies exit 1 without output.
+* The native inspector summarizes a one-instruction image and its module:
+  the fixed sections that the wasm1 backend writes, then a 205-byte code
+  section, 330 bytes in all. A bad image or module, a custom section, and
+  a missing or short section each exit 1 without output.
 * Run needs `main` and Check does not. Both reject an empty program.
 * Every example that runs gives the output in the table on its input,
   natively. C0 rejects the last one where the table says.

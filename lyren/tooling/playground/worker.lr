@@ -43,6 +43,21 @@ let worker_rejection :=
     markup "  return {kind: 'rejected', where: JSON.parse(text)}\n}\n\n"
   )
 
+// The inspector reads the image's length as a little-endian u32, the
+// image, then the module.
+let worker_inspection :=
+  | (_ : u32) -> (
+    let _ := markup "function inspect(module, image, lowered) {\n";
+    let _ := markup "  const start = 4 + image.length\n";
+    let _ := markup "  const input = new Uint8Array(start + lowered.length)\n";
+    let _ := markup "  new DataView(input.buffer).setUint32(0, image.length, true)\n";
+    let _ := markup "  input.set(image, 4)\n";
+    let _ := markup "  input.set(lowered, start)\n";
+    let _ := markup "  const summary = run(module, input, 4096)\n";
+    let _ := markup "  if (summary.error !== null) return ''\n";
+    markup "  return new TextDecoder().decode(summary.bytes)\n}\n\n"
+  )
+
 let worker_limit :=
   | (opening : bytes) (limit : u32) (closing : bytes) -> (
     let _ := markup opening;
@@ -68,10 +83,14 @@ let worker_perform :=
     let _ := markup "    const error = lowered.error\n";
     let _ := markup "    return {kind: 'failed', stage: 'backend', error}\n";
     let _ := markup "  }\n";
-    let _ := markup "  const program = new WebAssembly.Module(lowered.bytes)\n";
+    let _ := markup "  const image = compiled.bytes\n";
+    let _ := markup "  const wasm = lowered.bytes\n";
+    let _ := markup "  const inspection = inspect(modules.inspect, image, wasm)\n";
+    let _ := markup "  const program = new WebAssembly.Module(wasm)\n";
     let _ := worker_limit "  const result = run(program, input, " output_limit ")\n";
     let _ := markup "  const output = result.bytes\n";
-    markup "  return {kind: 'ran', output, error: result.error}\n}\n\n"
+    let _ := markup "  const error = result.error\n";
+    markup "  return {kind: 'ran', output, error, inspection, image, wasm}\n}\n\n"
   )
 
 // The page reads this block as text and starts it from a Blob URL, which
@@ -81,6 +100,7 @@ let worker_script :=
     let _ := markup "<script type=\"text/plain\" id=\"worker\">\n'use strict'\n";
     let _ := worker_run 0;
     let _ := worker_rejection 0;
+    let _ := worker_inspection 0;
     let _ := worker_perform 0;
     let _ := markup "addEventListener('message', event => {\n";
     let _ := markup "  let reply\n";

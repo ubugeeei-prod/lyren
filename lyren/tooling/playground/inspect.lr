@@ -1,0 +1,207 @@
+// lint: width=88
+// Summarize what Run built. The input is the B0 image's byte count as a
+// little-endian u32, the image, then the WebAssembly module. The summary
+// names the instruction count, the module size and the size of each
+// section. The module streams through once, so its size is not limited
+// by this program's memory. Every section is checked before any output.
+
+let input_byte :=
+  | (_ : u32) -> (
+    let x := read 0;
+    match x with
+      | 4294967295 -> write 256
+      | _          -> x
+  )
+
+let skip :=
+  | (n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (
+      let _ := input_byte 0;
+      skip (n - 1)
+    )
+
+let expect_byte :=
+  | (expected : u32) -> match (input_byte 0) == expected with
+    | true  -> 0
+    | false -> write 256
+
+// An unsigned LEB128 u32 has at most five bytes, and the fifth holds only
+// four bits. Return the value and the number of bytes.
+let leb :=
+  | (value scale width : u32) : (u32, u32) -> (
+    let octet := input_byte 0;
+    let next := value + ((octet % 128) * scale);
+    match true with
+      | _ when width == 4  -> match octet < 16 with
+        | true  -> (next, 5)
+        | false -> (write 256, 0)
+      | _ when octet < 128 -> (next, width + 1)
+      | _                  -> leb next (scale * 128) (width + 1)
+  )
+
+// A B0 image is LB0, version 1 and at least one five-byte instruction.
+let image_size :=
+  | (_ : u32) -> (
+    let low := (input_byte 0) + ((input_byte 0) * 256);
+    let high := (input_byte 0) + ((input_byte 0) * 256);
+    let length := low + (high * 65536);
+    let _ := match true with
+      | _ when length < 9               -> write 256
+      | _ when ((length - 4) % 5) == 0 -> 0
+      | _                               -> write 256;
+    let _ := expect_byte 76;
+    let _ := expect_byte 66;
+    let _ := expect_byte 48;
+    let _ := expect_byte 1;
+    let _ := skip (length - 4);
+    length
+  )
+
+let module_header :=
+  | (_ : u32) -> (
+    let _ := expect_byte 0;
+    let _ := expect_byte 97;
+    let _ := expect_byte 115;
+    let _ := expect_byte 109;
+    let _ := expect_byte 1;
+    let _ := expect_byte 0;
+    let _ := expect_byte 0;
+    expect_byte 0
+  )
+
+let put_word :=
+  | (table : bytes) (at value : u32) -> (
+    let _ := put (table, at, value % 256);
+    let _ := put (table, at + 1, (value / 256) % 256);
+    let _ := put (table, at + 2, (value / 65536) % 256);
+    put (table, at + 3, value / 16777216)
+  )
+
+let get_word :=
+  | (table : bytes) (at : u32) -> (
+    let low := (get (table, at)) + ((get (table, at + 1)) * 256);
+    let high := (get (table, at + 2)) + ((get (table, at + 3)) * 256);
+    low + (high * 65536)
+  )
+
+// The function section starts with its count of defined functions.
+let function_count :=
+  | (length : u32) -> (
+    let (count, width) := leb 0 1 0;
+    match length < width with
+      | true  -> write 256
+      | false -> (
+        let _ := skip (length - width);
+        count
+      )
+  )
+
+// Sections come at most once and in increasing ID order. The wasm1
+// backend writes no custom section, so ID 0 is rejected with the rest.
+// Each slot holds a section's size plus one, or zero when it is absent.
+let sections :=
+  | (sizes : bytes) (previous total functions : u32) : (u32, u32) -> (
+    let id := read 0;
+    match true with
+      | _ when id == 4294967295     -> (total, functions)
+      | _ when id < (previous + 1) -> (write 256, 0)
+      | _ when 11 < id             -> (write 256, 0)
+      | _ -> (
+        let (length, width) := leb 0 1 0;
+        let count := match id with
+          | 3 -> function_count length
+          | _ -> skip length;
+        let _ := put_word sizes ((id - 1) * 4) (length + 1);
+        sections sizes id ((total + 1) + (width + length)) (functions + count)
+      )
+  )
+
+let section_name :=
+  | 1  -> "type"
+  | 2  -> "import"
+  | 3  -> "function"
+  | 4  -> "table"
+  | 5  -> "memory"
+  | 6  -> "global"
+  | 7  -> "export"
+  | 8  -> "start"
+  | 9  -> "element"
+  | 10 -> "code"
+  | _  -> "data"
+
+let emit_text :=
+  | (text : bytes) (i : u32) : u32 -> match i == (size text) with
+    | true  -> 0
+    | false -> (
+      let _ := write (get (text, i));
+      emit_text text (i + 1)
+    )
+
+let digit_count :=
+  | (n : u32) : u32 -> match n < 10 with
+    | true  -> 1
+    | false -> 1 + (digit_count (n / 10))
+
+let decimal :=
+  | (n : u32) : u32 -> (
+    let _ := match n < 10 with
+      | true  -> 0
+      | false -> decimal (n / 10);
+    write (48 + (n % 10))
+  )
+
+let spaces :=
+  | (n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (
+      let _ := write 32;
+      spaces (n - 1)
+    )
+
+// A name padded to ten columns, then a size right aligned in eight.
+let section_row :=
+  | (name : bytes) (bytes_in : u32) -> (
+    let _ := emit_text name 0;
+    let _ := spaces ((18 - (size name)) - (digit_count bytes_in));
+    let _ := decimal bytes_in;
+    write 10
+  )
+
+let section_rows :=
+  | (sizes : bytes) (id : u32) : u32 -> match id with
+    | 12 -> 0
+    | _ -> (
+      let stored := get_word sizes ((id - 1) * 4);
+      let _ := match stored with
+        | 0 -> 0
+        | _ -> section_row (section_name id) (stored - 1);
+      section_rows sizes (id + 1)
+    )
+
+let summary :=
+  | (image total functions : u32) -> (
+    let instructions := (image - 4) / 5;
+    let _ := emit_text "B0 image: " 0;
+    let _ := decimal image;
+    let _ := emit_text " bytes, " 0;
+    let _ := decimal instructions;
+    let _ := match instructions with
+      | 1 -> emit_text " instruction" 0
+      | _ -> emit_text " instructions" 0;
+    let _ := emit_text "\nWebAssembly module: " 0;
+    let _ := decimal total;
+    let _ := emit_text " bytes, " 0;
+    let _ := decimal functions;
+    emit_text " defined functions\n\nSection      Bytes\n" 0
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let image := image_size 0;
+    let _ := module_header 0;
+    let sizes := alloc 44;
+    let (total, functions) := sections sizes 0 8 0;
+    let _ := summary image total functions;
+    section_rows sizes 1
+  )
