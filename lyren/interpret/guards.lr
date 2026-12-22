@@ -192,10 +192,11 @@ let word_class :=
     | 27 -> value_string
     | _  -> 0
 
-// The class of a written type, and for a nominal type its declaration
-// plus one. () is unit, (t) is t and an arrow a function. Zero is a type
-// the evaluator does not read, which may admit any value. Each step into
-// an alias, a group, a ref or a mut takes one of eight hops.
+// The class of a written type and its head within the class: for a
+// nominal type its declaration plus one, for a scalar the prelude word
+// that names it. () is unit, (t) is t and an arrow a function. Zero is a
+// type the evaluator does not read, which may admit any value. Each step
+// into an alias, a group, a ref or a mut takes one of eight hops.
 let type_class :=
   | (b v : bytes) (ty hops : u32) : (u32, u32) -> (
     let kind := node_kind b ty;
@@ -230,7 +231,7 @@ let named_class :=
     match true with
       | _ when nominal -> (value_nominal, found)
       | _ when 0 < found -> type_class b v declared (hops + 1)
-      | _ -> (word_class (word_code b ty), 0)
+      | _ -> (word_class (word_code b ty), word_code b ty)
   )
 
 // option t and cell t, and ref t and mut t, which lend a place of type t.
@@ -274,22 +275,122 @@ let takes_value :=
       | _ -> true
   )
 
-// The clause from clause on that alone may take the value, or zero. A
-// number that a u8 and a u32 input both take selects neither, since the
-// evaluator keeps no type of the argument, and neither does a value that
-// an input of a type it does not read may take as well.
-let select_clause :=
-  | (b v : bytes) (clause value found : u32) : u32 -> match clause with
-    | 0 -> found
-    | _ -> match takes_value b v (first_input b clause) value with
-      | false -> select_clause b v (next_sibling b clause) value found
-      | true  -> match found with
-        | 0 -> select_clause b v (next_sibling b clause) value clause
-        | _ -> 0
+// Whether the first inputs of two clauses have one head: a class that the
+// evaluator reads, and the same declaration or scalar word in it.
+let one_head :=
+  | (b v : bytes) (left right : u32) : bool -> (
+    let (class, head) := input_class b v (first_input b left);
+    let (other, other_head) := input_class b v (first_input b right);
+    match true with
+      | _ when class == 0 -> false
+      | _ when opposite (class == other) -> false
+      | _ -> head == other_head
+  )
 
-// The clause a call runs: a lone clause, or the candidate of an overload
-// set that the argument bound at base selects.
+// The clauses of one head are one function, as chapter 04 makes them, so
+// the value selects that head's group and its first clause, found, when
+// every clause from clause on that may take the value has the head of
+// found. Otherwise it gives zero: a number that a u8 and a u32 input both
+// take selects neither, since the evaluator keeps no type of the
+// argument, and neither does a value that an input of a type it does not
+// read may take as well.
+let select_clause :=
+  | (b v : bytes) (clause value found : u32) : u32 -> (
+    let takes := match clause with
+      | 0 -> false
+      | _ -> takes_value b v (first_input b clause) value;
+    let later := next_sibling b clause;
+    match true with
+      | _ when clause == 0 -> found
+      | _ when opposite takes -> select_clause b v later value found
+      | _ when found == 0 -> select_clause b v later value clause
+      | _ when one_head b v found clause -> select_clause b v later value found
+      | _ -> 0
+  )
+
+// The first clause of the group a call runs: a lone clause, or the group
+// of an overload set that the argument bound at base selects.
 let chosen_clause :=
   | (b v : bytes) (clause base : u32) : u32 -> match next_sibling b clause with
     | 0 -> clause
     | _ -> select_clause b v clause (run_binding_value v base) 0
+
+// Name the hidden arguments from index on after the inputs of a clause.
+// Unit and a wildcard stay hidden.
+let name_inputs :=
+  | (b v : bytes) (pattern index : u32) : u32 -> match pattern with
+    | 0 -> 0
+    | _ when braced b pattern -> name_inputs b v (next_sibling b pattern) index
+    | _ -> (
+      let inner := first_child b pattern;
+      let binder := match inner with
+        | 0 -> 0
+        | _ -> first_child b inner;
+      let _ := match binder with
+        | 0 -> 0
+        | _ when wildcard b binder -> 0
+        | _ -> store_word v (run_binding_row index) binder;
+      name_inputs b v (next_sibling b pattern) (index + 1)
+    )
+
+// Of the group whose first clause is first, the clause whose guard holds
+// first, in source order, or that has none, as chapter 06 executes a
+// clause with when: each clause names the argument bound at base after its
+// own inputs and runs its guard once, in the callee's frame. A failed
+// guard destroys nothing, so the next clause finds the argument intact.
+// Gives zero when a guard halts the run, and when no clause passes, which
+// the checker's coverage rules out, the run ends invalid 4. A guarded
+// group reports the clause it selected, as a guarded match does.
+let passing_clause :=
+  | (b v : bytes) (index base captures first clause : u32) : u32 -> (
+    let member := match true with
+      | _ when clause == 0 -> false
+      | _ when clause == first -> true
+      | _ -> one_head b v first clause;
+    let slot := match member with
+      | true  -> clause_guard b clause
+      | false -> 0;
+    let _ := match member with
+      | true  -> name_inputs b v (first_input b clause) base
+      | false -> 0;
+    let passed := match true with
+      | _ when opposite member -> false
+      | _ when slot == 0 -> true
+      | _ -> guard_in_frame b v index base captures slot;
+    let guarded := 0 < (clause_guard b first);
+    match true with
+      | _ when run_halted v -> 0
+      | _ when clause == 0 -> broken v broken_uncovered (node_start b first)
+      | _ when opposite passed ->
+        passing_clause b v index base captures first (next_sibling b clause)
+      | _ when guarded -> (
+        let _ := observe v event_arm clause 0 (node_start b clause);
+        clause
+      )
+      | _ -> clause
+  )
+
+// Run a clause's guard once and record its entry, in a frame of the
+// callee from base, which sees the clause's inputs and the callee's
+// captures. The guard takes a level of its own, as a construction does,
+// since it nests more native frames than a level of a call.
+let guard_in_frame :=
+  | (b v : bytes) (index base captures slot : u32) : bool -> (
+    let floor := load_word v 20;
+    let running := load_word v 40;
+    let outer := load_word v 64;
+    let _ := store_word v 20 base;
+    let _ := store_word v 40 (index + 1);
+    let _ := store_word v 64 captures;
+    let entered := run_enter v (node_start b slot);
+    let holds := match entered with
+      | true  -> guard_holds b v slot
+      | false -> false;
+    let _ := match entered with
+      | true  -> run_leave v 0
+      | false -> 0;
+    let _ := store_word v 20 floor;
+    let _ := store_word v 40 running;
+    let _ := store_word v 64 outer;
+    holds
+  )
