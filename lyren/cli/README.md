@@ -123,6 +123,15 @@ Only libraries can be imported. The prototype accepts up to 65534 input
 bytes including the label. Names are case sensitive. Empty path segments,
 backslashes, absolute paths and dot segments are invalid.
 
+A `.x` directory is a [development scope](../.x/spec/build.md#development-scopes).
+No member or source path may contain a `.x` segment. `.X` is rejected too
+because it names the same directory on a case-insensitive host. The
+workspace driver applies the same rule to every path it resolves below
+the workspace root, including manifests, sources, caches and outputs.
+Symlinks remain invalid, so an alias cannot reach a development file
+either. Workspace discovery still starts at the working directory, so
+run product commands from outside `.x`.
+
 | Diagnostic | Meaning |
 | --- | --- |
 | E1 | Malformed record, label, path or input length |
@@ -131,6 +140,7 @@ backslashes, absolute paths and dot segments are invalid.
 | E4 | Cycle reachable from the requested target |
 | E5 | Non-library dependency or unsupported library build protocol or profile |
 | E6 | Unknown profile or output format |
+| E7 | Member or source path enters a development scope |
 
 Discard output on any trap. The planner has no filesystem access.
 
@@ -592,6 +602,13 @@ with the system linker.
   version pins and package graph isolation.
 * [filter_io.lr](tests/filter_io.lr) checks copy boundaries, EOF, exit
   status and partial output before a trap.
+
+The workspace fixture also runs [scopes.lr](tests/scopes.lr) as its own
+program. It rejects product edges into `.x`, including symlink aliases
+and members, before any product action, and checks that adding invalid
+development configurations leaves a warm build untouched. It observes
+exit status, diagnostics and files on disk rather than the trace, so it
+also runs against the Darwin package.
 
 The [check job](../../.github/workflows/check.yml) builds the fixture
 executable before running the packaged CLI. Each invocation gets a fresh
