@@ -33,7 +33,7 @@ release product and requires status 0, an empty stderr and exactly the
 | [enumerate.lr](enumerate.lr) | none: iter.enumerate, `iter[(nat,A),E]` | `(0,4) skip (1,16) skip (2,36) done, pulls: 6` |
 | [chars.lr](chars.lr) | none: text.chars | `6 bytes, 5 scalars` and `collected 104,233,108,108,111` for "héllo" |
 | [reverse.lr](reverse.lr) | none: iter.reverse, `double_ended[A,E]` | `collected 6,5,4,3,2` for the span [2, 7), `not double-ended` for take and chain |
-| [ends.lr](ends.lr) | none: DoubleEndedIterator.next_back | `f2 b6 f3 b5 f4 b- f-` for alternate pulls of the span [2, 7) |
+| [ends.lr](ends.lr) | none: DoubleEndedIterator next_back, nth_back, rfold, rfind | `f2 b6 f3 b5 f4 b- f-` for alternate pulls of the span [2, 7), `sunk 321` for rfold |
 
 find.lr, chain.lr, enumerate.lr, chars.lr, reverse.lr and ends.lr have no row of their own. find.lr checks its rule
 with a counted stage outermost: a search over a long span stops at its
@@ -102,11 +102,21 @@ alternately, and the reversed scalars start their front at o.
 "kayak", "héh" and a smile, x, smile compare equal from both ends, "hée"
 and "ab" do not, and the empty text does. take, chain and a filter over
 a take are refused. An overflow at either end reports its word and the
-ends still meet. 200000 alternating pulls over [0, 200000) emit every
+ends still meet. From the back, rfind of an even word in [1, 10) finds
+8 and leaves [1, 8); no word reaches 20; an overflow fails the search.
+nth_back 2 of [2, 7) is 4 and leaves [2, 4), nth_back 2 of the even
+words of [1, 10) is also 4 because skips are not items, and nth_back 5
+finds nothing. rfold appends the digits of [1, 4) as 321, subtracts them
+from 10 to 4, and fails at 3 from 2. remaining gives 3, 4, 5 after a
+pull at each end of [2, 7), 5 down to 2 for a reversed span after its
+front pull, and 233, 108, 108 for "héllo" without its o and h. 200000
+alternating pulls over [0, 200000) emit every
 item once and end at 100000; they allocate nothing, since a pull that
 allocates 8 bytes traps on the way. Controls: a back pull that does not
-move the back changes 13 of the 21 lines, and a span whose back pull
-keeps its bound changes 6.
+move the back changes 25 of the 33 lines, a span whose back pull keeps
+its bound changes 18, and nth_back counting skips, rfind returning the
+ends before its item, and remaining keeping the source's bound each
+change one line.
 
 deque.lr joins [deque.lr](../../../std/deque.lr) after the library and
 has no row either. In a ring of three slots, items pushed at the back
