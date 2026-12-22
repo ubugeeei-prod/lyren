@@ -1,9 +1,10 @@
 // Probe lyren/compiler/layout/layout.lr. With lyren/.x/tests/layout.jsonl on
-// stdin, print each row's id, a tab and checked or pending, then the count.
-// A checked row spells the engine's observation in the words of its row,
-// which must equal the row's expect exactly. A difference prints the
-// observation and traps. With empty stdin, compute the five digits of the
-// independent model niches.lr with the engine instead.
+// stdin, print each row's id, a tab and checked or pending, then what the
+// engine observes on adjacent types, then the count. A checked row spells
+// the engine's observation in the words of its row, which must equal the
+// row's expect exactly. A difference prints the observation and traps.
+// With empty stdin, compute the five digits of the independent model
+// niches.lr with the engine instead.
 let copy_into :=
   | (part : bytes, b : bytes, start : u32, i : u32) : bytes ->
     match i == (size part) with
@@ -99,13 +100,40 @@ let byte_words :=
     | 2 -> "two bytes"
     | _ -> joined (decimal n, " bytes")
 
+let shape_words :=
+  | (t : target, r : representation) : bytes -> (
+    let layout (extent, align, _, _, _, _) := layout_of (t, r);
+    let sized := joined ("size ", decimal extent);
+    joined (sized, joined (" alignment ", decimal align))
+  )
+
+let code_words :=
+  | (code : u32) : bytes -> match code with
+    | 0 -> "zero"
+    | _ -> decimal code
+
+// Where none of an option over payload lives.
 let codec_words :=
-  | (payload : representation) : bytes -> (
-    let (codec, code) := option_codec (sysv64, payload);
+  | (t : target, payload : representation) : bytes -> (
+    let (codec, code) := option_codec (t, payload);
     match codec with
       | 0 -> "sole none"
-      | 1 -> joined ("none is ", decimal code)
+      | 1 -> joined (code_words code, " means none")
       | _ -> "explicit tag"
+  )
+
+let zero_is_none :=
+  | (t : target, payload : representation) : bool -> (
+    let (codec, code) := option_codec (t, payload);
+    match codec with
+      | 1 -> code == 0
+      | _ -> false
+  )
+
+let payload_niche :=
+  | (t : target, payload : representation) : bool -> (
+    let (codec, _) := option_codec (t, payload);
+    codec == 1
   )
 
 let spelled :=
@@ -134,28 +162,81 @@ let listed :=
 let two_layers :=
   | (code : u32) : bytes -> reading_words (option (option (fin 254)), code)
 
+// Size and alignment of option over payload, then where its none lives.
+let option_words :=
+  | (t : target, payload : representation) : bytes ->
+    listed (shape_words (t, option payload), codec_words (t, payload))
+
+let wasm_zero :=
+  | (_ : u32) : bytes -> match zero_is_none (wasm32, reference) with
+    | true  -> "implicit null niche"
+    | false -> "no implicit null niche"
+
+let raw_zero :=
+  | (_ : u32) : bytes -> match zero_is_none (sysv64, pointer) with
+    | true  -> "zero means none"
+    | false -> "cannot use zero for none"
+
+let uninit_niche :=
+  | (_ : u32) : bytes -> match payload_niche (sysv64, uninit (fin 254)) with
+    | true  -> "payload niche"
+    | false -> "no payload niche"
+
 // The probe that answers each supported row. The others are pending.
 let probe :=
   | (id : bytes) : bytes -> match true with
-    | _ when same (id, "layout_never")   -> (
+    | _ when same (id, "layout_never")     -> (
       let empty := fin 0;
-      listed (codec_words empty, byte_words (extent_of (option empty)))
+      listed (codec_words (sysv64, empty), byte_words (extent_of (option empty)))
     )
-    | _ when same (id, "layout_single")  -> (
+    | _ when same (id, "layout_single")    -> (
       let singleton := fin 1;
-      listed (byte_words (extent_of (option singleton)), codec_words singleton)
+      let extent := byte_words (extent_of (option singleton));
+      listed (extent, codec_words (sysv64, singleton))
     )
-    | _ when same (id, "layout_two")     -> two_layers 253
-    | _ when same (id, "layout_inner")   -> two_layers 254
-    | _ when same (id, "layout_outer")   -> two_layers 255
-    | _ when same (id, "layout_invalid") -> reading_words (option (fin 254), 255)
-    | _ when same (id, "layout_third")   -> (
+    | _ when same (id, "layout_two")       -> two_layers 253
+    | _ when same (id, "layout_inner")     -> two_layers 254
+    | _ when same (id, "layout_outer")     -> two_layers 255
+    | _ when same (id, "layout_invalid")   -> reading_words (option (fin 254), 255)
+    | _ when same (id, "layout_third")     -> (
       let third := option (option (option (fin 254)));
       byte_words (extent_of third)
     )
-    | _ when same (id, "layout_last")    -> byte_words (extent_of (option (fin 255)))
-    | _ when same (id, "layout_full")    -> byte_words (extent_of (option (fin 256)))
-    | _                                  -> ""
+    | _ when same (id, "layout_last")      -> byte_words (extent_of (option (fin 255)))
+    | _ when same (id, "layout_full")      -> byte_words (extent_of (option (fin 256)))
+    | _ when same (id, "layout_u64")       -> shape_words (sysv64, option (uint 64))
+    | _ when same (id, "layout_reference") -> option_words (sysv64, reference)
+    | _ when same (id, "layout_zero")      -> wasm_zero 0
+    | _ when same (id, "layout_raw")       -> raw_zero 0
+    | _ when same (id, "layout_uninit")    -> uninit_niche 0
+    | _                                    -> ""
+
+// Neighbors of the rows that keep their niche, or lose it for a reason the
+// rows do not show.
+let adjacent :=
+  | (i : u32) : (bytes, bytes) -> match i with
+    | 0 -> ("option reference on wasm32", option_words (wasm32, reference))
+    | 1 -> ("option pointer on sysv64", option_words (sysv64, pointer))
+    | 2 -> ("option (fin 254)", option_words (sysv64, fin 254))
+    | 3 -> ("option (atomic (fin 254))", option_words (sysv64, atomic (fin 254)))
+    | 4 -> ("option boolean", option_words (sysv64, boolean))
+    | 5 -> ("option (uint 64) on wasm32", option_words (wasm32, uint 64))
+    | _ -> ("", "")
+
+let adjacent_rows :=
+  | (i : u32) : u32 -> (
+    let (label, seen) := adjacent i;
+    match size label with
+      | 0 -> 0
+      | _ -> (
+        let _ := print ("adjacent\t", 0);
+        let _ := print (label, 0);
+        let _ := print ("\t", 0);
+        let _ := print (seen, 0);
+        let _ := write 10;
+        adjacent_rows (i + 1)
+      )
+  )
 
 let replay_rows :=
   | (rows : bytes, i : u32, checked : u32) : u32 -> match i < (size rows) with
@@ -265,6 +346,7 @@ let main :=
       | 0 -> model_digits 0
       | _ -> (
         let checked := replay_rows (copy_out (buffer, 0, n), 0, 0);
+        let _ := adjacent_rows 0;
         let _ := print ("checked ", 0);
         let _ := print (decimal checked, 0);
         write 10
