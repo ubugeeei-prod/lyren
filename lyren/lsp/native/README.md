@@ -69,8 +69,8 @@ For `lsp_next_tests`, append `client.lr`, `documents.lr` and
 [next.lr](../../../tests/compiler/lsp/next.lr) from the same directory to
 another copy of the prefix. It opens next-dialect sessions over the same
 pipes: the recovery rows of the bars scenarios, a deleted and restored
-brace, UTF-16 ranges, each parser limit, the null queries, document
-symbols, folding ranges and selection ranges.
+brace, UTF-16 ranges, each parser limit, the null queries, formatting,
+document symbols, folding ranges, selection ranges and quick fixes.
 
 Check that each binding table starts with `LRP4`. Older binders can produce
 `LRP2` and leave the scratch and anonymous-file calls as traps. Build the

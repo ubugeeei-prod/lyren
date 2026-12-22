@@ -19,8 +19,8 @@ let next_source :=
       | false -> true
 
 // A next-dialect session reads document symbols (request S), folding
-// ranges (request R) and selection ranges (request P) from the tree
-// image. Other sessions have none of them.
+// ranges (request R), selection ranges (request P) and quick fixes
+// (request A) from the tree image. Other sessions have none of them.
 let outline_request :=
   | (b : bytes, method : u32) : u32 -> match next_session b with
     | false -> 0
@@ -28,7 +28,41 @@ let outline_request :=
       | _ when document_method (b, method, "documentSymbol") -> 83
       | _ when document_method (b, method, "foldingRange")   -> 82
       | _ when document_method (b, method, "selectionRange") -> 80
+      | _ when document_method (b, method, "codeAction")     -> 65
       | _                                                    -> 0
+
+let usable :=
+  | (at : u32) : bool -> match at with
+    | 0          -> false
+    | 4294967295 -> false
+    | _          -> true
+
+// Both ends of the requested range lie in the text, off a surrogate pair,
+// and the start comes no later than the end.
+let range_valid :=
+  | (b : bytes, range : u32, end : u32) : bool -> (
+    let start := position (b, 520000, end, field (b, range, bytes "start"));
+    let stop := position (b, 520000, end, field (b, range, bytes "end"));
+    match usable start with
+      | false -> false
+      | true  -> match usable stop with
+        | false -> false
+        | true  -> start < (stop + 1)
+  )
+
+// The byte offsets of both ends of the range, then the URI as JSON that
+// the quick fixes edit, each after a tab.
+let range_offsets :=
+  | (b : bytes, range : u32, end : u32, uri : u32) : u32 -> (
+    let start := position (b, 520000, end, field (b, range, bytes "start"));
+    let stop := position (b, 520000, end, field (b, range, bytes "end"));
+    let _ := write 9;
+    let _ := decimal (start - 520000);
+    let _ := write 9;
+    let _ := decimal (stop - 520000);
+    let _ := write 9;
+    quote (b, (start_at (b, uri)) + 1, length (b, uri))
+  )
 
 // Every position must lie in the text, off a surrogate pair, before any
 // of them reaches the host. A request names at most 64.
@@ -54,15 +88,18 @@ let position_offsets :=
 
 // Operation 16 asks the host for an outline reply, which lsp_syntax writes
 // whole from the request byte and the encoded ID. A selection request
-// adds the offsets of its positions. A manifest has no tree.
+// adds the offsets of its positions and a quick fix request those of its
+// range and the URI. A manifest has no tree.
 let outline :=
   | (b : bytes, uri : u32, id : u32, asked : u32, params : u32, end : u32) : u32 -> (
     let positions := field (b, params, bytes "positions");
     let last := following (b, positions);
+    let range := field (b, params, bytes "range");
     let valid := match asked with
       | 80 -> match kind (b, positions) with
         | 91 -> positions_valid (b, positions + 12, last, end, 0)
         | _  -> false
+      | 65 -> range_valid (b, range, end)
       | _  -> true;
     match valid with
       | false -> invalid_position (b, id)
@@ -74,6 +111,7 @@ let outline :=
           let _ := identifier (b, id);
           match asked with
             | 80 -> position_offsets (b, positions + 12, last, end)
+            | 65 -> range_offsets (b, range, end, uri)
             | _  -> 0
         )
   )
