@@ -1,0 +1,161 @@
+// Constructor results. The indexed family of lyren/.x/spec/02-language.md
+// and D04 states a result per constructor, as in nil : ilist a 0. Each
+// located tree was written from the rules in lyren/syntax/README.md
+// before the parser ran: a bar ends a result type, as it ends a clause
+// body, while a bar in a guard stays infix. The token after the first
+// header and its result decides between a clause list and a sum, so a
+// union result is grouped and an arrow ends a result. A constructor needs
+// a name, and a stray token in a sum leaves the next bar a sibling.
+// Every complete tree must also lay out at a fixed point that parses back
+// to the same tree, and the written layouts keep each result on the line
+// of its constructor.
+let constructors_case :=
+  | (i : u32) : (bytes, bytes, bool, bytes) -> match i with
+    | 0  -> ("indexed", constructors_line 0, true, check_join (check_join
+      "(group (sum ((nil) (: (app ilist a 0)))"
+      " ((cons (group (tuple a (app ilist a n))))")
+      " (: (app ilist a (group (app succ n)))))))")
+    | 1  -> ("declared", constructors_family 0, true, check_join (check_join
+      "(unit (let ilist (: (-> type (-> nat type))) (group (sum"
+      " ((nil) (: (app ilist a 0))) ((cons (group (tuple a (app ilist a n))))")
+      " (: (app ilist a (group (app succ n)))))))))")
+    | 2  -> ("partial", "( | none | some a : option a )", true,
+      "(group (sum (none) ((some a) (: (app option a)))))")
+    | 3  -> ("first", "( | nil : ilist a 0 | cons (a, ilist a n) )", true, check_join
+      "(group (sum ((nil) (: (app ilist a 0)))"
+      " (cons (group (tuple a (app ilist a n))))))")
+    | 4  -> ("cases", constructors_cases_source 0, true, check_join (check_join
+      "(unit (let ilist (clauses (clause (a 0) (group (sum (nil))))"
+      " (clause (a (group (app succ n)))")
+      " (group (sum (cons (group (tuple a (app ilist a n))))))))))")
+    | 5  -> ("union", "| x : nat | string -> x", false, check_join
+      "(clauses (clause (x) (: nat) (missing arrow@9) (missing body@9))"
+      " (clause (string) x))")
+    | 6  -> ("grouped", "| x : (nat | string) -> x", true,
+      "(clauses (clause (x) (: (group (| nat string))) x))")
+    | 7  -> ("guard", "| x when a | b -> x", true,
+      "(clauses (clause (x) (when (| a b)) x))")
+    | 8  -> ("typed", "| x : nat when a | b -> x", true,
+      "(clauses (clause (x) (: nat) (when (| a b)) x))")
+    | 9  -> ("callback", "( | x : nat -> x | y -> y )", true,
+      "(group (clauses (clause (x) (: nat) x) (clause (y) y)))")
+    | 10 -> ("arrow", "( | mk : a -> t a )", true,
+      "(group (clauses (clause (mk) (: a) (app t a))))")
+    | 11 -> ("match", "match v with | x : nat | y -> y", false, check_join
+      "(match v (clauses (clause (x) (: nat) (missing arrow@22) (missing body@22))"
+      " (clause (y) y)))")
+    | 12 -> ("unnamed", "( | : t )", false, "(group (sum ((missing header@3) (: t))))")
+    | 13 -> ("later", "( | a | : t )", false,
+      "(group (sum (a) ((missing header@7) (: t))))")
+    | 14 -> ("bare", "( | a | -> x )", false,
+      "(group (sum (a) (missing header@7) (error -> x)))")
+    | 15 -> ("stray", "( | a | b -> c | d )", false,
+      "(group (sum (a) (b) (error -> c) (d)))")
+    | 16 -> ("open", "( | a : )", false, "(group (sum ((a) (: (missing operand@7)))))")
+    | 17 -> ("trailing", "( | a : t | )", false,
+      "(group (sum ((a) (: t)) (missing header@11)))")
+    | _  -> ("", "", false, "")
+
+// The constructors of the family on one line.
+let constructors_line :=
+  | (_ : u32) : bytes ->
+    check_join "( | nil : ilist a 0 " "| cons (a, ilist a n) : ilist a (succ n) )"
+
+// The declaration of lyren/.x/book/language-design.html, with a stated
+// result for each constructor.
+let constructors_family :=
+  | (_ : u32) : bytes -> (
+    let head := "let ilist : type -> nat -> type := (\n  | nil : ilist a 0\n";
+    check_join head "  | cons (a, ilist a n) : ilist a (succ n)\n)\n"
+  )
+
+// The same family split on its indices, where each result is recoverable.
+let constructors_cases_source :=
+  | (_ : u32) : bytes -> (
+    let head := "let ilist :=\n  | a 0 -> (\n    | nil\n  )\n";
+    check_join head "  | a (succ n) -> (\n    | cons (a, ilist a n)\n  )\n"
+  )
+
+let constructors_layout :=
+  | (i : u32) : (bytes, bytes, bytes) -> match i with
+    | 0 -> ("indexed",
+      check_join "let ilist : type -> nat -> type := " (constructors_line 0),
+      constructors_family 0)
+    | 1 -> ("partial", "let o := ( | none | some a : option a )",
+      "let o := (\n  | none\n  | some a : option a\n)\n")
+    | 2 -> ("cases", constructors_cases_source 0, check_join
+      "let ilist :=\n  | a 0        -> (\n    | nil\n  )\n"
+      "  | a (succ n) -> (\n    | cons (a, ilist a n)\n  )\n")
+    | _ -> ("", "", "")
+
+let constructors_cases :=
+  | (b out : bytes) (i : u32) : u32 -> (
+    let (id, source, complete, want) := constructors_case i;
+    match size id with
+      | 0 -> i
+      | _ -> (
+        let seen := parsed_tree id b out source complete observe_located;
+        let _ := match check_same seen want 0 with
+          | true  -> 0
+          | false -> show_tree id seen want;
+        let _ := match complete with
+          | true  -> settles id b out source
+          | false -> 0;
+        constructors_cases b out (i + 1)
+      )
+  )
+
+let constructors_layouts :=
+  | (b out : bytes) (i : u32) : u32 -> (
+    let (id, source, want) := constructors_layout i;
+    match size id with
+      | 0 -> i
+      | _ -> (
+        let text := format_of id b out source;
+        let _ := format_same id text want;
+        let _ := format_same id (format_of id b out text) text;
+        constructors_layouts b out (i + 1)
+      )
+  )
+
+let constructors_repeat :=
+  | (text : bytes) (at count : u32) : u32 -> match count with
+    | 0 -> at
+    | _ -> constructors_repeat text (copy_into text "| : t " at 0) (count - 1)
+
+// ( | : t | : t ... ) with count constructors, none of them named.
+let constructors_unnamed :=
+  | (count : u32) : bytes -> (
+    let text := alloc ((count * 6) + 2);
+    let _ := put (text, 0, 40);
+    let _ := put (text, constructors_repeat text 1 count, 41);
+    text
+  )
+
+// Each unnamed constructor keeps one repair, so 1024 of them recover and
+// the next stops the parse at the repair limit with no tree. The same
+// arena then reads every case again.
+let constructors_repairs :=
+  | (b out : bytes) : u32 -> (
+    let kept := syntax_parse_text b (constructors_unnamed 1024);
+    let _ := check_require "repairs" (0 < kept) "rejected 1024 repairs";
+    let _ := check_require "repairs" (opposite (syntax_complete b)) "complete";
+    let past := syntax_parse_text b (constructors_unnamed 1025);
+    let _ := check_require "repairs" (past == 0) "accepted 1025 repairs";
+    let reason := syntax_failure b;
+    let _ := check_require "repairs" (reason == failed_repairs) "wrong reason";
+    constructors_cases b out 0
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let b := alloc syntax_arena_size;
+    let out := alloc 4096;
+    let cases := constructors_cases b out 0;
+    let _ := check_require "constructors" (cases == 18) "expected 18 cases";
+    let layouts := constructors_layouts b out 0;
+    let _ := check_require "constructors" (layouts == 3) "expected 3 layouts";
+    let again := constructors_repairs b out;
+    let _ := check_require "constructors" (again == 18) "expected 18 cases again";
+    check_put "constructors: 18 cases, 3 layouts and the repair limit\n"
+  )

@@ -35,16 +35,24 @@ let parse_header :=
       | _ -> parse_missing b missing_header
   )
 
-// A result type and a guard are separate slots before the arrow. A bar
-// there is infix, as in a match subject, and the arrow ends the slot.
+// A result type and a guard are separate slots before the arrow, which
+// ends either. A bar in a guard is infix, as in a match subject, while a
+// bar ends a result type, so a union result is grouped: | x : (a | b) ->.
 let parse_slot :=
-  | (b : bytes) (kind : u32) : u32 -> (
+  | (b : bytes) (kind mode : u32) : u32 -> (
     let start := cursor_start b;
     let _ := cursor_skip b;
-    let value := parse_infix b mode_slot 0;
+    let value := parse_infix b mode 0;
     let node := new_node b kind 0 start (cursor_after b);
     adopt b node value
   )
+
+// The result type of a clause or a constructor where a colon follows its
+// header, or zero.
+let parse_result :=
+  | (b : bytes) : u32 -> match (cursor_kind b) == 58 with
+    | true  -> parse_slot b tree_result mode_result
+    | false -> 0
 
 // A nested clause value at the start of a body must be grouped, so a bar
 // right after the arrow begins a sibling and leaves this body missing.
@@ -59,17 +67,15 @@ let parse_clause :=
   | (b : bytes) : u32 -> (
     let start := cursor_start b;
     let _ := cursor_skip b;
-    parse_clause_rest b start (parse_header b)
+    let header := parse_header b;
+    parse_clause_rest b start header (parse_result b)
   )
 
-// The slots, the arrow and the body after a header read from start.
+// The guard, the arrow and the body after a header and its result type.
 let parse_clause_rest :=
-  | (b : bytes) (start header : u32) : u32 -> (
-    let result := match (cursor_kind b) == 58 with
-      | true  -> parse_slot b tree_result
-      | false -> 0;
+  | (b : bytes) (start header result : u32) : u32 -> (
     let guard := match (cursor_kind b) == token_when with
-      | true  -> parse_slot b tree_guard
+      | true  -> parse_slot b tree_guard mode_slot
       | false -> 0;
     let slots := attach b (attach b header result) guard;
     let _ := match skip_kind b token_arrow with
@@ -116,13 +122,32 @@ let parse_clauses :=
     parse_clauses_from b start (parse_clause b)
   )
 
-// A constructor is a bar and a header of atoms, its name and payload.
+// A constructor is a bar, a header of atoms, its name and payload, and a
+// result type that may refine the indices of its family, as in
+// | nil : ilist a 0. A header without atoms, before a colon or an arrow,
+// leaves the name missing right after the bar, which is one byte.
+let constructor :=
+  | (b : bytes) (start header result : u32) : u32 -> (
+    let at := start + 1;
+    let empty := match first_child b header with
+      | 0 -> (node_kind b header) == tree_patterns
+      | _ -> false;
+    let named := match empty with
+      | false -> header
+      | true  -> (
+        let _ := count_repair b at;
+        new_node b tree_missing missing_header at at
+      );
+    let _ := attach b named result;
+    adopt b (new_node b tree_alternative 0 start (cursor_after b)) named
+  )
+
 let parse_alternative :=
   | (b : bytes) : u32 -> (
     let start := cursor_start b;
     let _ := cursor_skip b;
     let header := parse_header b;
-    adopt b (new_node b tree_alternative 0 start (cursor_after b)) header
+    constructor b start header (parse_result b)
   )
 
 let parse_more_alternatives :=
@@ -136,17 +161,18 @@ let parse_more_alternatives :=
       | true  -> (
         let next := match kind == token_bar with
           | true  -> parse_alternative b
-          | false -> parse_junk b mode_slot;
+          | false -> parse_junk b mode_result;
         let _ := link_after b last next;
         parse_more_alternatives b next
       )
   )
 
-// The token after a group's first header decides what its leading bar
-// opens. An arrow, a guard or a result type continues a clause list.
+// The token after a group's first header and its result type decides
+// what the leading bar opens. An arrow or a guard continues a clause list.
 // Another bar or a closing delimiter makes it the constructor list of a
-// sum, as in ( | none | some a ). Both readings consume the same header,
-// so nothing is read twice and no arrow is scanned for further ahead.
+// sum, as in ( | none | some a ) or ( | nil : ilist a 0 | cons ... ).
+// Both readings consume the same header and result, so nothing is read
+// twice and no arrow is scanned for further ahead.
 let opens_constructors :=
   | (kind : u32) : bool -> match kind with
     | 41  -> true
@@ -162,11 +188,11 @@ let parse_bar_list :=
       let start := cursor_start b;
       let _ := cursor_skip b;
       let header := parse_header b;
+      let result := parse_result b;
       let list := match opens_constructors (cursor_kind b) with
-        | false -> parse_clauses_from b start (parse_clause_rest b start header)
+        | false -> parse_clauses_from b start (parse_clause_rest b start header result)
         | true  -> (
-          let end := cursor_after b;
-          let first := adopt b (new_node b tree_alternative 0 start end) header;
+          let first := constructor b start header result;
           let _ := parse_more_alternatives b first;
           adopt b (new_node b tree_sum 0 start (cursor_after b)) first
         );
