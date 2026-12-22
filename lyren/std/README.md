@@ -9,6 +9,7 @@ its named cases. It is also a dependency of the workspace check task.
 | --- | --- |
 | utf8_valid_prefix | Returns the byte length of the longest well-formed UTF-8 prefix. Compare with the input length to check a whole buffer. |
 | checked_add, checked_sub, checked_mul | Return exact n on success or overflow when the unsigned 32-bit result is out of range. |
+| checked_shl, checked_shr | Return shifted n for a count below 32 or invalid_shift for any other count. Bits moved past either end are discarded. |
 
 The UTF-8 scanner accepts embedded NUL. It stops at the leading byte of a
 truncated or invalid sequence. It rejects overlong encodings, surrogates,
