@@ -217,6 +217,107 @@ let typed_members :=
     ensure (is (printed, "A"), "The module member's product did not print A.\n")
   )
 
+// Return stdout of a request that must succeed.
+let printed_by :=
+  | (driver dir : u32) (args : bytes) : u32 -> (
+    let (status, printed, err) := typed_session driver dir args;
+    match status with
+      | 0 -> printed
+      | _ -> (
+        let _ := log err;
+        fail "A member task request failed.\n"
+      )
+  )
+
+let prints :=
+  | (driver dir : u32) (args : bytes) (expected : bytes) -> (
+    let printed := printed_by driver dir args;
+    match is (printed, expected) with
+      | true  -> 0
+      | false -> (
+        let _ := log printed;
+        fail "Unexpected member task output.\n"
+      )
+  )
+
+let refuses :=
+  | (driver dir : u32) (args : bytes) (code : bytes) -> (
+    let (status, _, err) := typed_session driver dir args;
+    let _ := ensure (status == 1, "An invalid task selection ran.\n");
+    reports (err, code)
+  )
+
+let present :=
+  | (dir : u32, leaf : bytes) -> (
+    let fd := host_open (0, 0, buffer (under (dir, leaf)));
+    let _ := ensure (fd < 2147483648, "A member task did not build.\n");
+    host_close fd
+  )
+
+// Members own the tasks listed with them, named MEMBER#TASK after the
+// root's tasks. app#check waits for app#build. -r selects a name in every
+// member that lists it, in member order, as one plan.
+let member_tasks :=
+  | (driver work : u32) -> (
+    let dir := typed_copy work "member tasks" "members.lr";
+    let _ := prints driver dir "\ttasks" "lint\napp#build\napp#check\nshared#build\n";
+    let build := "app#build\tbuild\t//app:run\tdev\n";
+    let check := append (literal build, literal "app#check\ttest\t//app:run\n");
+    let checked := printed_by driver dir "\trun\tapp#check\t--dry-run";
+    let _ := ensure (same (checked, check), "Wrong app#check plan.\n");
+    let why := printed_by driver dir "\trun\tapp#check\t--explain";
+    let _ := reports (why, "Plan for app#check (run each task once in order");
+    let _ := reports (why, "  app#check  ->  test //app:run  (after app#build)\n");
+    let facade := literal "shared#build\tbuild\t//shared:facade\tdev\n";
+    let every := printed_by driver dir "\trun\t-r\tbuild\t--dry-run";
+    let _ := ensure (same (every, append (literal build, facade)), "Wrong -r plan.\n");
+    let all := printed_by driver dir "\trun\t-r\tbuild\t--explain";
+    let _ := reports (all, "Plan for -r build (run each task once in order");
+    let _ := reports (all, "shared#build  ->  build //shared:facade using profile dev");
+    let _ := prints driver dir "\trun\t-r\tcheck" "A";
+    let _ := prints driver dir "\trun\tapp#check" "A";
+    let _ := prints driver dir "\trun\t-r\tbuild" "";
+    let _ := present (dir, ".work/dev/app/run.b0");
+    let _ := present (dir, ".work/dev/shared/facade.b0lib");
+    let _ := refuses driver dir "\t--ai\trun\tapp#nope" "\"code\":\"C8\"";
+    let _ := refuses driver dir "\t--ai\trun\t-r\tnope" "\"code\":\"C8\"";
+    refuses driver dir "\t--ai\trun\t-r" "\"code\":\"C9\""
+  )
+
+let members_edited :=
+  | (old : bytes, new : bytes) : u32 -> (
+    let source := file (literal "lyren/build/tests/typed/members.lr");
+    replaced (source, old, new)
+  )
+
+// lr run -r plans every selected task before the first runs. When the
+// last member's build names a missing target, the command fails before
+// the first member's build, so no .work appears.
+let planned_first :=
+  | (driver work : u32) -> (
+    let dir := typed_copy work "invalid member plan" "members.lr";
+    let missing := members_edited ("//shared:facade", "//shared:missing");
+    let _ := save (under (dir, ".config.lr"), missing);
+    let _ := refuses driver dir "\t--ai\trun\t-r\tbuild" "\"message\":\"E2\"";
+    let made := host_open (0, 0, buffer (under (dir, ".work")));
+    ensure (made == 4294967294, "lr run -r ran a step of an invalid plan.\n")
+  )
+
+// A member's task waits only for tasks that the same member lists (C8)
+// and lists each name once (C6), and its builds use listed profiles (C8).
+let member_rejections :=
+  | (driver work : u32) -> (
+    let alone := "facade\", dev), no_tasks)";
+    let root_lint := "facade\", dev), more_tasks (lint, no_tasks))";
+    let foreign := members_edited (alone, root_lint);
+    let _ := rejected_root driver work "foreign wait" foreign "\"code\":\"C8\"";
+    let listed := "more_tasks (app_check, no_tasks)";
+    let twice := members_edited (listed, "more_tasks (app_build, no_tasks)");
+    let _ := rejected_root driver work "member duplicate" twice "\"code\":\"C6\"";
+    let profiles := members_edited ("more_profiles (dev, no_profiles)", "no_profiles");
+    rejected_root driver work "member profile" profiles "\"code\":\"C8\""
+  )
+
 let main :=
   | (_ : u32) -> (
     let _ := initialize_driver 0;
@@ -227,5 +328,9 @@ let main :=
     let _ := warm_root driver typed;
     let _ := rejections driver work;
     let _ := typed_members driver manifest typed;
+    let _ := member_tasks driver work;
+    let _ := planned_first driver work;
+    let _ := member_rejections driver work;
+    let _ := refuses driver manifest "\t--ai\trun\t-r\tbuild" "\"code\":\"C8\"";
     out (literal "Typed workspace checks passed.\n")
   )

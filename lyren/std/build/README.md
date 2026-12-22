@@ -44,7 +44,7 @@ declaration type registers anything by itself.
 
 | Name | Type |
 | --- | --- |
-| `member` | `(bytes, bytes) -> member`, a package name and its directory |
+| `member` | `(bytes, bytes, tasks) -> member`: name, directory, its tasks |
 | `no_members`, `more_members` | Empty list, `(member, members) -> members` |
 | `native`, `b0`, `wasm1`, ... | Constructors of `backend`, named as manifest backends |
 | `profile` | `(bytes, backend) -> profile` |
@@ -74,7 +74,7 @@ let {public} demo :=
     let steps := more_tasks (lint, more_tasks (build, no_tasks));
     let check := task ("check", group, steps);
     workspace (
-      more_members (member ("app", "app"), no_members),
+      more_members (member ("app", "app", no_tasks), no_members),
       more_profiles (dev, no_profiles),
       more_tasks (check, steps)
     )
@@ -86,3 +86,27 @@ lints, then builds `//app:main` with `dev`. The backends are `native`,
 `darwin_arm64`, `linux_x64`, `b0`, `wasm1`, `wasip1` and `llvm_ir`. A
 workspace pins no tools yet, and its profiles take no linker or Wasm
 features.
+
+A member lists the tasks that it owns. `lr tasks` and `lr run` name them
+`MEMBER#TASK`, and a member's task waits only for tasks of the same
+member. `lr run -r NAME` selects `NAME` in every member that lists it, in
+member order, as one plan. Every step of that plan is planned before the
+first runs, so an invalid step stops the command before any effect.
+
+```lr
+let {public} demo :=
+  | (_ : request) -> (
+    let dev := profile ("dev", native);
+    let build := task ("build", build_target ("//app:main", dev), no_tasks);
+    let test := task ("test", test_target "//app:main", more_tasks (build, no_tasks));
+    let app := member ("app", "app", more_tasks (build, more_tasks (test, no_tasks)));
+    workspace (
+      more_members (app, no_members),
+      more_profiles (dev, no_profiles),
+      no_tasks
+    )
+  )
+```
+
+Here `lr tasks` lists `app#build` and `app#test`. Both `lr run app#test`
+and `lr run -r test` build `//app:main`, then run it.
