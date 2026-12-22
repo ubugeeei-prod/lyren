@@ -41,7 +41,7 @@ files.
 Append [main.lr](main.lr) for the filter. Drop indentation and
 whole-line comments with [bind_input.lr](../build/native/bind_input.lr)
 before compiling, as the workspace builder does. Trimmed, the filter
-takes 81,857 of C0's 81,919 input bytes and the parse filter 45,701.
+takes 81,895 of C0's 81,919 input bytes and the parse filter 45,701.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -124,6 +124,7 @@ parenthesized expression, a sequence `(a; b)`, a clause value such as
   the largest value one at a time, so a numeral of any length is
   checked exactly and never truncated. Elsewhere it is a `u32`. A text
   literal checked against `str` borrows it. Elsewhere it is a `string`.
+  Parentheses change neither literal, so `(255)` checks as an octet.
 - **Text.** Both text types allow the escapes `\\`, `\"`, `\'`, `\$`,
   `\n`, `\r`, `\t`, `\0` and `\u{H}` with one to six hex digits that
   name a scalar, outside the surrogates. Any other escape, `\xHH`
@@ -176,8 +177,8 @@ parenthesized expression, a sequence `(a; b)`, a clause value such as
   there, so `widen (u8 256)` fails at the numeral. Any other argument is
   synthesized once and takes the candidate whose input has its head, and
   the call adds that candidate's effects. A numeral that two candidates
-  take is ambiguous, even 256 between `u8` and `u32`, and so is an
-  argument whose type is still unknown: neither range nor a result
+  take is ambiguous, even 256 or `(256)` between `u8` and `u32`, and so
+  is an argument whose type is still unknown: neither range nor a result
   annotation chooses. A set has no type of its own, so a value that names
   one without applying it is ambiguous. Where an expected function type
   would choose a candidate by its domain, as a written type of the value,
@@ -415,16 +416,15 @@ imports, visibility, abstract types with default evidence, a constructor
 set used as a value, candidates of several inputs, literal and guarded
 clauses, selection by an expected function type and running an overload
 set are missing, although the parser reads several of them. A minus
-before a numeral, which full Lyren reads as part of the literal, a
-numeral in parentheses, and a fraction of zeros such as `2.0`, which
-spells an integer, are not checked as numerals: the first two are
-unsupported or a type mismatch, and the last is rejected like any
-fraction. A numeral without an expected type is a `u32` even beyond its
-range, where full Lyren infers an exact integer. A loan ends when its
-call returns even if the result keeps it, as a `ref` result, an option
-of a loan or a partial application can, and a clause value or a future
-that uses a place keeps no loan of it: both need regions. The checker
-never runs a program. The
+before a numeral, which full Lyren reads as part of the literal, and a
+fraction of zeros such as `2.0`, which spells an integer, are not
+checked as numerals: the first is unsupported and the second is
+rejected like any fraction. A numeral without an expected type is a
+`u32` even beyond its range, where full Lyren infers an exact integer.
+A loan ends when its call returns even if the result keeps it, as a
+`ref` result, an option of a loan or a partial application can, and a
+clause value or a future that uses a place keeps no loan of it: both
+need regions. The checker never runs a program. The
 [reference evaluator](../interpret/) runs what it accepted, and the
 [guard replay](../../tests/compiler/guards/README.md), the
 [construction replay](../../tests/compiler/defaults/README.md), the
