@@ -35,7 +35,7 @@ resolutions that the checker's request `E` wrote for the same image
 follow the image. Each must name an application in the image and a
 nominal declaration of the unit, the table must end the input and hold at
 most 256 records, or nothing runs and the filter prints
-`unsupported tree`. Trimmed, the filter takes 71,547 bytes and 17,376
+`unsupported tree`. Trimmed, the filter takes 72,339 bytes and 17,576
 of C0's 21,999 tokens.
 
 ```text
@@ -130,8 +130,10 @@ right one, and reduces the sum modulo two to the width, as
 `u32 4294967295 + 1` is 0. The checker types the addition by its left
 operand, while the evaluator keeps one kind for `u8` and `u32` values,
 so it adds only when the left operand shows the width: an application
-of the prelude's `u8` or `u32`, or another addition. `x + 1` for an
-input `x : u8` stays unsupported 1 rather than guess the width.
+of the prelude's `u8` or `u32`, another addition, or a local or capture
+whose binder is written `u8` or `u32`, as the input of `| (x : u8) ->
+x + 1`. Through an alias such as `let meters := u32`, which it does not
+unfold, the addition stays unsupported 1 rather than guess the width.
 
 ## Captures
 
