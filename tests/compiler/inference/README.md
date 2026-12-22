@@ -164,7 +164,7 @@ a rejection.
 | [group_result](cases/group_result.lr) | inference_guard | Being one function, a group whose clauses return bool and a numeral is a type error. |
 | [group_effects](cases/group_effects.lr) | inference_guard | A fallback that logs after a pure guarded clause needs the group's effects joined, which this checker lacks: unsupported. |
 | [group_apart](cases/group_apart.lr) | inference_guard | A bool clause between the u8 clauses leaves them one group, completed by the last. |
-| [group_call](cases/group_call.lr) | inference_guard | Runs: the checker accepts `pick 5`, and the evaluator, which runs no group of one head yet, stops at the call. |
+| [group_call](cases/group_call.lr) | inference_guard | Runs: the checker accepts `pick 5`, and the evaluator runs the group as one function: the guard runs once, `entries 1`, and holds, `value 1`. |
 | [long_group](cases/long_group.lr) | inference_guard | The candidate limit counts clauses: one group of 32, 31 of them guarded, checks. |
 | [longer_group](cases/longer_group.lr) | inference_guard | A 33rd clause ends the check with `limit candidates`, although the clauses form one group. |
 | [hole_render](cases/hole_render.lr) | holes | Chapter 14 infers a hole's expression like any other, and 1 checks, but how a hole renders is not in this fragment: unsupported, never accepted. |

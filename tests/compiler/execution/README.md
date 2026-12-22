@@ -159,6 +159,16 @@ Each case changes one thing next to a row or another case.
 | [set_constructor](cases/set_constructor.lr) | set_option | A constructor clause is selected as a candidate is, so `none` selects the clause that takes an option. |
 | [set_depth](cases/set_depth.lr) | depth_within | A chain of 28 sets selects the u32 candidate at every level and gives the leaf's value. |
 | [set_frames](cases/set_frames.lr) | depth_calls | A chain of 34 sets ends with `limit 7`: selecting at the deepest level stays within B0's native frames. |
+| [group_hit](cases/group_hit.lr) | set_order | Two clauses of one head are one function: the first one's guard runs once and holds, and its body takes the handle. |
+| [group_fallback](cases/group_fallback.lr) | group_hit | The guard fails and destroys nothing, so the next clause finds the handle intact under its own binder. |
+| [group_order](cases/group_order.lr) | group_fallback | Two guards run in source order until one holds: two entries and the second clause's 2. |
+| [group_apart](cases/group_apart.lr) | group_fallback | A group's clauses on either side of another head's clause still form one group. |
+| [group_constructor](cases/group_constructor.lr) | set_constructor | Constructor clauses of one head run their guards the same way. |
+| [group_value](cases/group_value.lr) | set_closure | A clause value of one head is a group too. |
+| [group_widths](cases/group_widths.lr) | set_widths | A u8 group beside a u32 candidate: a number may take both heads, so `unsupported 2`. |
+| [group_depth](cases/group_depth.lr) | set_depth | A chain of 12 groups whose guard calls the next group holds at every level. |
+| [group_frames](cases/group_frames.lr) | set_frames | A chain of 34 such groups ends with `limit 7`, since a guard takes a level of its own. |
+| [group_implicit](cases/group_implicit.lr) | group_hit | A lone clause whose first input is `{e : effect}` is a group of its own and runs. |
 
 ## Controls
 
@@ -276,6 +286,20 @@ Each of these changes made the replay fail when its cases were added.
 - Selecting the candidate in a function of its own on the call's path,
   as a first draft did. Cases depth_within, depth_calls and lend_frames
   then trap natively, and the evaluator's filter exits 1 with no line.
+- Before groups ran, every group case stopped as `unsupported 2`, since
+  two clauses of one head both take the argument.
+- Running a group's first clause without its guard. Case group_hit then
+  records no entry.
+- Naming the argument after the first clause's binder alone. In case
+  group_fallback the second clause's `y` then names nothing, and the run
+  stops as unsupported.
+- Running a guard without a level of its own. Case group_frames then
+  traps natively, and the evaluator's filter exits 1 with no line; 20
+  such groups still complete.
+- Counting a clause as its group's only when its head reads as one, as
+  a first draft did. Case group_implicit then does not complete, nor
+  does the guard replay's poly, whose apply starts with an implicit
+  input.
 
 ## Run on Apple silicon
 
@@ -298,5 +322,5 @@ printf L | cat - image | ./evaluator
 ```
 
 On darwin-01 a replica of the suite's harness, whose `build` links
-Mach-O objects with the system linker, ran the whole suite in 10.4 s,
-including five compilations and 88 programs.
+Mach-O objects with the system linker, ran the whole suite in 11.8 s,
+including five compilations and 98 programs.

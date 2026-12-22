@@ -21,7 +21,7 @@ these files in this order with one LF between files.
 3. [evaluate.lr](evaluate.lr) evaluates names, calls, groups and
    sequences in frames of bindings.
 4. [guards.lr](guards.lr) runs matches and their guards, and selects
-   the clause that an argument takes.
+   the clause that an argument takes, through the guards of its group.
 5. [records.lr](records.lr) constructs nominal values, through their
    constructor clauses or, for a record, field by field, writes cells
    and drops values.
@@ -38,7 +38,7 @@ resolutions that the checker's request `E` wrote for the same image
 follow the image. Each must name an application in the image and a
 nominal declaration of the unit, the table must end the input and hold at
 most 256 records, or nothing runs and the filter prints
-`unsupported tree`. Trimmed, the filter takes 78,385 bytes and 18,986
+`unsupported tree`. Trimmed, the filter takes 80,516 bytes and 19,484
 of C0's 21,999 tokens.
 
 ```text
@@ -126,22 +126,33 @@ the caller's scope, then runs the clause in a frame of its own. As
 - Arguments left over apply to the call's value, as application
   associates left. `make (note "a" 5) (note "b" 9)` runs `make`'s body
   before it evaluates the second argument, and logs `a,made,b`.
-- A callee of several clauses is an overload set, whose candidates each
-  take one input. The checker selected the one whose input has the head
-  of the argument's static type, which the image does not carry. So the
+- A callee of several clauses takes one input, and its clauses form a
+  group for each head of that input's type, an overload set when there
+  are several heads. The checker selected the group whose head the
+  argument's static type has, which the image does not carry. So the
   argument runs first, as any argument does, and its value selects the
-  candidate whose input may take it, by a class that every type of one
-  head shares: unit, a Boolean, a number of either width, text, an
-  option, a function, a cell, or a nominal value of one declaration,
-  read through aliases and through `ref` and `mut`. Where one candidate
-  alone may take the value, it is the checker's choice. A value that two
-  candidates may take, as a number that a `u8` and a `u32` input both
-  take, selects none, and the call is unsupported 2 rather than guessed.
-  So is a set whose candidates do not all lend, or all take, their
-  argument, before it runs, since how it runs depends on the candidate.
-  The [inference replay](../../tests/compiler/inference/) pins the
-  choice with case dispatch, where the first clause would give another
+  group whose input may take it, by a class that every type of one head
+  shares: unit, a Boolean, a number of either width, text, an option, a
+  function, a cell, or a nominal value of one declaration, read through
+  aliases and through `ref` and `mut`. Where one head alone may take the
+  value, it is the checker's choice. A value that two heads may take, as
+  a number that a `u8` and a `u32` input both take, selects none, and
+  the call is unsupported 2 rather than guessed. So is a set whose
+  clauses do not all lend, or all take, their argument, before it runs,
+  since how it runs depends on the clause. The
+  [inference replay](../../tests/compiler/inference/) pins the choice
+  with case dispatch, where the first clause would give another
   candidate's value.
+- The clauses of a group are one function, as
+  [clauses](../.x/spec/04-typed-clauses.md) make them, in source order,
+  also around another head's clauses. Each names the argument after its
+  own binder and runs its guard once, in the callee's frame, and its
+  entry is recorded. A failed guard destroys nothing, so the next clause
+  finds the argument intact. The first clause whose guard holds, or that
+  has none, runs, and a guarded group reports it as a guarded match
+  reports its arm, so `pick (handle 1)` with a failing guard runs the
+  fallback: `entries 1 body spend drops spend value 7`. A guard takes a
+  level of its own, since it nests more native frames than a call.
 
 ## Addition
 
@@ -245,8 +256,11 @@ value with its declaration and representation, as `value retry_count
 3`. The scalar constructors `u32` and `u8` give their numeral.
 
 The checker selects a clause by the argument's type, which this
-evaluator does not keep. When a number fits two clauses, as it fits both
-a u8 and a u32 input, the call is unsupported rather than guessed.
+evaluator does not keep. When a number fits two heads, as it fits both a
+u8 and a u32 input, the call is unsupported rather than guessed.
+Constructor clauses of one head are a group too, whose guards run in
+the nominal declaration's frame, as in `new u32 with | (n : u32) when
+big n -> 3 | (m : u32) -> m`.
 
 A `default ()` call that the checker resolved constructs its target
 exactly as applying that type to `()` does, through the same unit entry
@@ -326,7 +340,7 @@ outcome.
 | resources | 2,048 |
 | values | 4,096 records of 16 bytes |
 | steps | 40,000, within the native fuel of B0 code, counting one per declaration of its name's bucket or capture a name lookup compares, one per source byte a capture check scans and one per node the lending walk visits |
-| depth | 31 nested evaluations, constructions and applications of leftover arguments, within B0's 255 native frames |
+| depth | 31 nested evaluations, constructions, guards of a group's clauses and applications of leftover arguments, within B0's 255 native frames |
 | resolutions | 256 resolved `default` calls, read before the run |
 
 The arena takes 104,516 bytes beside the syntax arena. A value is never
@@ -365,7 +379,7 @@ value, products other than records, field projection, sums beyond
 `option`, local `let`, effects other than `log` and `fail`, handlers of
 a failure, destructors with effects, constructor clauses and top-level
 values that hold resources are missing, and so is the checker's choice
-between candidates that one value class does not tell apart, as `u8`
-and `u32` inputs. The [execution suite](../../tests/compiler/execution/)
-keeps a clause value that consumes two owners' handles, and such a call
-of a set, as unsupported runs.
+between heads that one value class does not tell apart, as `u8` and
+`u32` inputs. The [execution suite](../../tests/compiler/execution/)
+keeps a clause value that consumes two owners' handles, and such calls
+of a set and of a group, as unsupported runs.
