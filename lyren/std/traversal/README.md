@@ -29,17 +29,23 @@ skip, so each pull does a bounded amount of work.
 | Operation | Contract | Result |
 | --- | --- | --- |
 | `span low high` | iter.from of the words low up to but excluding high | empty when high does not exceed low |
+| `each_word region` | iter.from over the whole words of region, first to last | empty below four bytes |
 | `filter test t` | iter.filter, dropping items that fail test | lazy |
 | `map change t` | iter.map; a result past u32 stops the traversal | lazy |
 | `counting tally t` | adds one to the word in tally on every pull | lazy |
+| `take n t` | iter.take: at most n items; a spent budget ends without polling t | lazy |
+| `count_items t` | iter.count, pulling every item | `tallied`, `count_failed` |
+| `fold_left step initial t` | iter.fold with `minus_item` or `append_digit`, left to right | `sunk`, `sink_failed` |
 | `collect t` | iter.collect into a region that doubles when full | `collected`, `collect_failed` |
 | `collect_in region t` | iter.collect_in the caller's region of size / 4 words | the same, `region_full` when it overflows |
 | `collect_as sink t` | iter.collect_as with `sum_sink` or `product_sink` | `sunk`, `sink_failed` |
 | `fill_into slots t` | iter.fill_into the caller's size / 4 word slots | `filled` with the residual, `drained`, `fill_failed` |
 
-Every stage is stateless, so the successor shares the pipeline and only
-the cursor moves. A pull returns a product and stores nothing; building a
-pipeline places its constructors in the arena once. A consumer stops at
+Every stage but take is stateless, so the successor shares the pipeline
+and only the cursor moves. A pull returns a product and stores nothing;
+building a pipeline places its constructors in the arena once. `take`
+also places a budget word there and spends one unit per emitted item,
+not per pull, so a filtered skip costs nothing. A consumer stops at
 `done`, at a failure, or when it has what it needs, and never pulls
 again. `fill_into` checks its capacity before each pull, so zero slots
 pull nothing and full slots return the residual without polling it:
@@ -47,14 +53,23 @@ pull nothing and full slots return the residual without polling it:
 the end. A failure keeps the length of the initialized prefix. A word
 is four bytes, least significant first.
 
+`count_items` never trusts a known length: a span's count still runs
+every pull, stage effect and failure, as 43-operations.md requires.
+`fold_left` applies its step in emission order from the initial value;
+both steps check their arithmetic and fail as `sink_overflow` at the
+item they could not take. The
+[operations programs](../../.x/tests/operations/README.md) check these
+three against their rows.
+
 ## Limits
 
 S0 has no type parameters and passes no functions, so items are words
 and a filter or transform is a value of `word_test` or `word_map`: a
 closure becomes data, and the set of stages is fixed here. Neither is a
-dictionary: a user-defined sink or source needs a new constructor. A
-stateful stage such as take or enumerate needs state beside the cursor
-and is not provided.
+dictionary: a user-defined sink, fold step or source needs a new
+constructor. The budget of `take` is shared by every successor, so an
+older state pulled again sees the spent budget. Enumerate, zip and
+chain are not provided.
 
 These are run-time behaviors. None of the static guarantees of the
 contract is checked: nothing stops a program from pulling the same state
