@@ -125,6 +125,12 @@ one argument and 15 with two.
   input and `(take h)` then copy `h`, a read that ends at once, so they
   pass while `h` is lent, even exclusively by the same call, and nothing
   moves `h`. The model rejects 5 of these: it accepts 6 and 31.
+- With `h` an exclusive loan, `(h : mut handle)`, the 20 shapes whose
+  arguments only lend it run again: `h` for a `ref` or a `mut` input,
+  `(peek h)` and `(bump h)`. A `ref` input reborrows `h` for reading and
+  a `mut` input reborrows it exclusively, by the rules of an owner's
+  loans, so the model is the same and rejects 5 of them, all with two
+  arguments.
 - Matches add 198 programs: one or two arguments, at least one of them
   `(match flag with | true -> A | false -> B)` with each arm `0`,
   `peek h` or `close h`. The arms are alternatives that both start from
@@ -138,7 +144,7 @@ native CI job that runs within a minute of its 8-minute limit. The
 suite prints the counts:
 
 ```text
-42 programs lending a handle, 21 of them rejected, 42 programs lending a u32, 5 of them rejected, and 198 programs with a match, 96 of them rejected, agree with the model
+42 programs lending a handle, 21 of them rejected, 42 programs lending a u32, 5 of them rejected, 20 programs reborrowing a mut handle, 5 of them rejected, and 198 programs with a match, 96 of them rejected, agree with the model
 ```
 
 ## Controls
@@ -175,7 +181,10 @@ says `rejected ownership@263`. Rejecting every second loan rejects
 rule that a copyable place copies, the handle programs pass and the first
 `u32` program the model accepts is rejected. When `copy_states` never adds
 an arm's moves to the union, a match whose arm closes `h` followed by `h`
-is accepted, while the model says `rejected ownership@317`.
+is accepted, while the model says `rejected ownership@317`. Without the
+reborrow for reading, the handle and `u32` programs pass and the first
+reborrow program, `call h` for a `ref` input with `h` a `mut handle`, is
+a type error, while the model accepts it.
 
 ## Run on Apple silicon
 
@@ -199,7 +208,7 @@ printf D | cat - image | ./evaluator
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite, five
-compilations, 33 programs and the 282 of the loan matrix included, in
-3.8 s of user time and 15.0 s of wall time while other builds shared
+compilations, 33 programs and the 302 of the loan matrix included, in
+3.9 s of user time and 15.4 s of wall time while other builds shared
 the machine. On Linux CI the 516 programs of #831 took the suite from
 3.7 to 8.9 seconds.
