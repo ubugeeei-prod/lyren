@@ -1,0 +1,156 @@
+// Consumers of traversals. Each one pulls until the traversal is done,
+// fails, or the consumer has what it needs, and never pulls again after
+// that. Words live four bytes each, least significant byte first.
+
+// The first count words of a region.
+let words := new (bytes, u32)
+
+let word_count :=
+  | (items : words) : u32 -> (
+    let words (_, count) := items;
+    count
+  )
+
+let word_at :=
+  | (items : words) (index : u32) : u32 -> (
+    let words (region, _) := items;
+    read_word region index
+  )
+
+// Why a consumer stopped early: a transform overflowed on the word, a
+// sink could not add the word, or a fixed region was full of the given
+// number of words when another arrived.
+let traversal_failure := (
+  | item_overflow u32
+  | sink_overflow u32
+  | region_full u32
+)
+
+let gathered := (
+  | collected words
+  | collect_failed traversal_failure
+)
+
+// A dynamic collection doubles its region when it fills. A fixed one
+// stays in the caller's region.
+let room := (
+  | growing
+  | fixed
+)
+
+let copy_words :=
+  | (from into : bytes) (count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let index := count - 1;
+      let _ := write_word into index (read_word from index);
+      copy_words from into index
+    )
+
+let doubled_region :=
+  | (region : bytes) (count : u32) : bytes -> (
+    let wider := alloc ((size region) * 2);
+    let _ := copy_words region wider count;
+    wider
+  )
+
+// Store word at index count, first making room for it when allowed. Only
+// a fixed region can be full; a growing one fails by trapping when the
+// arena is exhausted.
+let gather_word :=
+  | (policy : room) (region : bytes) (count word : u32) (rest : traversal)
+    : gathered -> match count < ((size region) / 4) with
+    | true  -> (
+      let _ := write_word region count word;
+      gather policy region (count + 1) rest
+    )
+    | false -> match policy with
+      | fixed   -> collect_failed (region_full count)
+      | growing -> (
+        let wider := doubled_region region count;
+        gather_word policy wider count word rest
+      )
+
+let gather :=
+  | (policy : room) (region : bytes) (count : u32) (source : traversal)
+    : gathered -> (
+    let step (kind, word, rest) := next source;
+    match kind with
+      | done       -> collected (words (region, count))
+      | skipped    -> gather policy region count rest
+      | emitted    -> gather_word policy region count word rest
+      | overflowed -> collect_failed (item_overflow word)
+  )
+
+// iter.collect: every item in a new region that grows as needed.
+let collect :=
+  | (source : traversal) : gathered -> gather growing (alloc 16) 0 source
+
+// iter.collect_in: every item in the caller's region, which is never
+// replaced. A region holds size / 4 words.
+let collect_in :=
+  | (region : bytes) (source : traversal) : gathered -> gather fixed region 0 source
+
+// The first-order form of a sink dictionary for iter.collect_as. Both
+// sinks check their arithmetic: the empty sum is 0, the empty product 1.
+let sink := (
+  | sum_sink
+  | product_sink
+)
+
+let folded := (
+  | sunk u32
+  | sink_failed traversal_failure
+)
+
+let absorbed :=
+  | (target : sink) (total word : u32) : checked_u32 -> match target with
+    | sum_sink     -> checked_add (total, word)
+    | product_sink -> checked_mul (total, word)
+
+let fold_from :=
+  | (target : sink) (total : u32) (source : traversal) : folded -> (
+    let step (kind, word, rest) := next source;
+    match kind with
+      | done       -> sunk total
+      | skipped    -> fold_from target total rest
+      | emitted    -> match absorbed target total word with
+        | exact updated -> fold_from target updated rest
+        | overflow      -> sink_failed (sink_overflow word)
+      | overflowed -> sink_failed (item_overflow word)
+  )
+
+let collect_as :=
+  | (target : sink) (source : traversal) : folded -> match target with
+    | sum_sink     -> fold_from target 0 source
+    | product_sink -> fold_from target 1 source
+
+// What iter.fill_into initialized. `filled` stops at capacity without
+// pulling, so its residual may still be empty. `drained` saw the end.
+// `fill_failed` keeps the initialized prefix length beside the failure.
+let fill := (
+  | filled (u32, traversal)
+  | drained u32
+  | fill_failed (u32, traversal_failure)
+)
+
+let fill_from :=
+  | (slots : bytes) (count : u32) (source : traversal)
+    : fill -> match count < ((size slots) / 4) with
+    | false -> filled (count, source)
+    | true  -> (
+      let step (kind, word, rest) := next source;
+      match kind with
+        | done       -> drained count
+        | skipped    -> fill_from slots count rest
+        | emitted    -> (
+          let _ := write_word slots count word;
+          fill_from slots (count + 1) rest
+        )
+        | overflowed -> fill_failed (count, item_overflow word)
+    )
+
+// iter.fill_into: store items into the size / 4 word slots of the
+// caller's region, from the first. Zero slots return before any pull.
+let fill_into :=
+  | (slots : bytes) (source : traversal) : fill -> fill_from slots 0 source

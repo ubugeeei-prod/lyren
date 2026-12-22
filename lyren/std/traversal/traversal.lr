@@ -1,0 +1,163 @@
+// Pull traversals of words, following the iter contracts of
+// 19-services.md. A traversal is an immutable pipeline and the cursor of
+// its source. Every stage is stateless, so a pull computes the next
+// cursor and returns it in a product, without storing anything: only
+// building a pipeline places constructors in the arena.
+
+// The first-order form of a predicate `ref u32 -> bool`. S0 cannot pass a
+// function, so a filter names its test as data.
+let word_test := (
+  | multiple_of u32
+  | below u32
+  | at_least u32
+)
+
+// The first-order form of a transform `u32 -> u32 / fail overflow`. A
+// transform never wraps: a result past u32 stops the traversal.
+let word_map := (
+  | squared
+  | scaled u32
+  | increased_by u32
+)
+
+// A source ends where its span ends. A counted stage adds one to the
+// little-endian word in its tally on every pull through it.
+let pipeline := (
+  | span_until u32
+  | filtered (word_test, pipeline)
+  | mapped (word_map, pipeline)
+  | counted (bytes, pipeline)
+)
+
+let traversal := new (pipeline, u32)
+
+// What a pull produced. The word is the item for `emitted` and the word
+// whose transform overflowed for `overflowed`, and zero otherwise.
+let pulled := (
+  | done
+  | skipped
+  | emitted
+  | overflowed
+)
+
+let step := new (pulled, u32, traversal)
+
+// The words low, low + 1 up to but excluding high. A span whose high does
+// not exceed its low is empty.
+let span :=
+  | (low high : u32) : traversal -> traversal (span_until high, low)
+
+let filter :=
+  | (test : word_test) (source : traversal) : traversal -> (
+    let traversal (stages, cursor) := source;
+    traversal (filtered (test, stages), cursor)
+  )
+
+let map :=
+  | (change : word_map) (source : traversal) : traversal -> (
+    let traversal (stages, cursor) := source;
+    traversal (mapped (change, stages), cursor)
+  )
+
+// Count the pulls of source in the first four bytes of tally, starting
+// from the word already there.
+let counting :=
+  | (tally : bytes) (source : traversal) : traversal -> (
+    let traversal (stages, cursor) := source;
+    traversal (counted (tally, stages), cursor)
+  )
+
+let passes :=
+  | (test : word_test) (word : u32) : bool -> match test with
+    | multiple_of divisor -> match divisor with
+      | 0 -> word == 0
+      | _ -> (word % divisor) == 0
+    | below limit         -> word < limit
+    | at_least limit      -> match word < limit with
+      | true  -> false
+      | false -> true
+
+let transformed :=
+  | (change : word_map) (word : u32) : checked_u32 -> match change with
+    | squared            -> checked_mul (word, word)
+    | scaled factor      -> checked_mul (word, factor)
+    | increased_by delta -> checked_add (word, delta)
+
+let read_word :=
+  | (region : bytes) (index : u32) : u32 -> (
+    let first := index * 4;
+    let low := (get (region, first)) + ((get (region, first + 1)) * 256);
+    let high := (get (region, first + 2)) + ((get (region, first + 3)) * 256);
+    low + (high * 65536)
+  )
+
+let write_word :=
+  | (region : bytes) (index word : u32) : u32 -> (
+    let first := index * 4;
+    let _ := put (region, first, word % 256);
+    let _ := put (region, first + 1, (word / 256) % 256);
+    let _ := put (region, first + 2, (word / 65536) % 256);
+    let _ := put (region, first + 3, word / 16777216);
+    word
+  )
+
+// A tally wraps at 2^32 pulls, past any traversal C0 can run.
+let bump :=
+  | (tally : bytes) : u32 -> write_word tally 0 ((read_word tally 0) + 1)
+
+let pulls :=
+  | (tally : bytes) : u32 -> read_word tally 0
+
+let pull_from :=
+  | (stages : pipeline) (cursor : u32) : step -> match stages with
+    | span_until high         -> match cursor < high with
+      | true  -> step (emitted, cursor, traversal (stages, cursor + 1))
+      | false -> step (done, 0, traversal (stages, cursor))
+    | filtered (test, inner)  -> keep test stages (pull_from inner cursor)
+    | mapped (change, inner)  -> change_item change stages (pull_from inner cursor)
+    | counted (tally, inner)  -> (
+      let _ := bump tally;
+      rewrap stages (pull_from inner cursor)
+    )
+
+// Give the successor the outer pipeline again, since the inner stages
+// advanced only the shared cursor.
+let rewrap :=
+  | (stages : pipeline) (result : step) : step -> (
+    let step (kind, word, traversal (_, cursor)) := result;
+    step (kind, word, traversal (stages, cursor))
+  )
+
+// A rejected item becomes a skip, so one pull does a bounded amount of
+// work however many items the test rejects in a row.
+let keep :=
+  | (test : word_test) (stages : pipeline) (result : step) : step -> (
+    let step (kind, word, traversal (_, cursor)) := result;
+    let successor := traversal (stages, cursor);
+    match kind with
+      | emitted    -> match passes test word with
+        | true  -> step (emitted, word, successor)
+        | false -> step (skipped, 0, successor)
+      | done       -> step (done, 0, successor)
+      | skipped    -> step (skipped, 0, successor)
+      | overflowed -> step (overflowed, word, successor)
+  )
+
+let change_item :=
+  | (change : word_map) (stages : pipeline) (result : step) : step -> (
+    let step (kind, word, traversal (_, cursor)) := result;
+    let successor := traversal (stages, cursor);
+    match kind with
+      | emitted    -> match transformed change word with
+        | exact value -> step (emitted, value, successor)
+        | overflow    -> step (overflowed, word, successor)
+      | done       -> step (done, 0, successor)
+      | skipped    -> step (skipped, 0, successor)
+      | overflowed -> step (overflowed, word, successor)
+  )
+
+let next :=
+  | (source : traversal) : step -> (
+    let traversal (stages, cursor) := source;
+    pull_from stages cursor
+  )
