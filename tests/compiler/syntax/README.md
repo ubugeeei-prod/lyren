@@ -212,7 +212,12 @@ while `braw "x"` is a name and an ordinary string.
 
 One case puts U+034F, the combining grapheme joiner, between two
 letters. It is a default ignorable, which the profile keeps out of
-identifiers, so it is one error token between two names. Four read a
+identifiers, so it is one error token between two names. Five more
+hold the same rule for other default ignorables: a zero width space or
+joiner and a soft hyphen between letters, and the variation selector
+U+FE0F after one, which XID_Continue admits, are one error token each,
+and so is the Hangul filler U+3164, which XID_Start admits. A lexer that
+took the Hangul compatibility jamo into names failed `hangul_filler`. Four read a
 byte order mark: at the start it is trivia, so `let` starts at byte 3
 and a source of only the mark has just the end token there. After a name
 it is one error token, and its first two bytes alone are two. The last
@@ -321,7 +326,7 @@ observation and [checks.lr](checks.lr) alone. The runner checks its
 summary line:
 
 ```text
-tokens: 113 cases, 8000 holes and 15000 lines in one literal, 10000 unclosed, 1 edit, 2000 random
+tokens: 118 cases, 8000 holes and 15000 lines in one literal, 10000 unclosed, 1 edit, 2000 random
 ```
 
 [contents.lr](contents.lr) reads the contents of 37 literals and 6 byte
