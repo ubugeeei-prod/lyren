@@ -475,15 +475,12 @@ error token. None of them may be laid out. Every complete case lays out
 at a fixed point, and two layouts keep the bytes of a hole and keep a
 match in a hole from breaking the group around it.
 
-Two bounds follow. Four holes of 30 additions between two names take more
-steps than the 80 that the four tokens of the main table allow, so the
-parse completes only while the tokens of each hole stay in the step
-budget. A product of 8,188 commas in a hole fits the token limit and
-8,189 fail with reason 2, after which the arena parses `"${x}"` again.
-Copies of the library that left the hole tokens out of the budget, read
-strings as leaves, laid out a clause list in a hole or let a match in a
-hole break its group each failed one of these checks. The runner checks
-`holes: 21 cases, 2 layouts, a shared step budget and the token limit`.
+Copies of the library that read strings as leaves, laid out a clause
+list in a hole or let a match in a hole break its group each failed one
+of these checks. The runner checks
+`holes: 21 cases, 2 layouts at a fixed point`. The step budget and the
+token limit of holes run with the other [limits](#limits) in their own
+process.
 
 [edits.lr](edits.lr) follows `syntax_edit` at the tree level, without the
 layout. It deletes the inner closing brace of `let s := "${f {x}}"`,
@@ -568,6 +565,15 @@ exercise the recursion of both passes.
 | `s` | `f $ $ ...` | 1,024 error tokens | Repairs |
 | `s` | `( \| : t \| : t ... )` | 1,024 missing constructor names | Repairs |
 | `t` | `(x, x, ...)` | 16,384 tokens | Tokens |
+| `h` | `"${(x, x, ...)}"`, whose hole's tokens count while it is read | 8,188 commas | Tokens |
+
+In `h`, four holes of 30 additions between two names also take more
+steps than the 80 that the four tokens of the main table allow, so the
+parse completes only while the tokens of each hole stay in the step
+budget. A copy of arena.lr that left the hole tokens out of the budget
+rejects that source. Each mode runs in its own process, within the
+native instruction budget: with the holes in `s`, that process took
+0.73 s of the roughly 1.1 s that a native program may run.
 
 ## Drawn sources
 

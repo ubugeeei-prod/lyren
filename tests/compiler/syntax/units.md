@@ -17,7 +17,7 @@ unit carries only what its program uses.
 | Handlers | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [rows.lr](rows.lr), [breaks.lr](breaks.lr), [steady.lr](steady.lr), [handlers.lr](handlers.lr), without the layout | [handlers.jsonl](../../../lyren/.x/tests/placement/handlers.jsonl) |
 | Settled | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [rows.lr](rows.lr), [settled.lr](settled.lr) | [cases.jsonl](../../elaboration/cases.jsonl), then [handlers.jsonl](../../../lyren/.x/tests/placement/handlers.jsonl) |
 | Scopes | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [breaks.lr](breaks.lr), [steady.lr](steady.lr), [scopes.lr](scopes.lr) | None |
-| Limits | [limits.lr](limits.lr) | One byte per run, `n`, `s` or `t` |
+| Limits | [limits.lr](limits.lr) | One byte per run, `n`, `s`, `t` or `h` |
 | Drawn | [kept.lr](kept.lr), [drawn.lr](drawn.lr), without the observation | None |
 | Sources | [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [sources.lr](sources.lr) | None |
 | Aligned | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [aligned.lr](aligned.lr) | The [dependent fixtures](../../dependent/), each followed by NUL |
@@ -85,5 +85,7 @@ settled 80,433, brackets 80,244, scopes 80,235 and corpora 80,204, and
 constructors takes 80,956. Hexadecimal numerals added 473 more, which
 left constructors at 81,429, so the repair limit of unnamed constructors
 moved to limits.lr: at d3e14335 constructors takes 80,409, limits
-78,971, aligned 81,094 and holes 81,028.
+78,971, aligned 81,094 and holes 81,028. The step budget and the token
+limit of holes then moved to a fourth limits process, `h`: at b508421c
+holes takes 79,557 and limits 79,788.
 Measure the trimmed unit of each program before the library grows.
