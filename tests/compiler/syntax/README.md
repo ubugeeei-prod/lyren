@@ -427,18 +427,25 @@ instead. Every parse must keep these:
   leaves no tree, after which the same arena parses `x`;
 - the repair count equals the missing and error nodes;
 - a recovered tree is never laid out;
-- a complete tree lays out to text that parses to the same nodes in the
-  same order, apart from their spans, and lays out to itself.
+- a complete tree lays out to text that changes only whitespace, so the
+  other bytes, comments among them, come back in order;
+- that text parses to the same nodes in the same order, apart from their
+  spans, and lays out to itself.
 
-A copy whose layout puts a space before an index fails the last rule on
-`0 |> xs |> 0? -> 0 - _ - true - true == x _ [0]`, and a copy whose
-missing nodes count no repair fails the second on
-`9<(..with(h)( "s") <=( |x->x))`. The loop allocates nothing, since the
+The noise includes a line comment `//c` and a documentation comment
+`///d`, each with its line break. A copy whose layout puts a space
+before an index fails the last rule on
+`0 |> xs |> 0? -> 0 - _ - true - true == x _ [0]`, a copy whose missing
+nodes count no repair fails the second on
+`9<(..with(h)( "s") <=( |x->x))`, and a copy whose layout drops every
+comment fails the fourth on `f ^ 9 <=0 -> ///d` and `y < x`, although
+its trees and fixed points hold. The loop allocates nothing, since the
 arena fills most of the native heap, and 1,000 rounds leave room in the
 native fuel: 1,500 finish. A digit joined to a name, as `0y` or `9xs`, is
 a numeric suffix and one error token, so the four sources that hold one
 recover instead of reading two arguments. The runner checks
-`drawn: 1000 sources, 410 complete and laid out, 560 recovered, 30 at the depth limit`.
+`drawn: 1000 sources, 418 complete and laid out, 552 recovered, 30 at the depth limit`.
+The unit takes 81,411 of C0's 81,919 bytes.
 
 ## Run on Apple silicon
 
