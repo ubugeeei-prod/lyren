@@ -1,0 +1,105 @@
+// lint: width=88
+// The extension host script, extension.js. It keeps the shared limits and
+// the checker's own titles and hints, then helpers that only move bytes
+// and text. Nothing it shows is parsed as markup: tree labels are text.
+let host_constant :=
+  | (name : bytes) (value : u32) -> (
+    let _ := emit "const ";
+    let _ := emit name;
+    let _ := emit " = ";
+    let _ := decimal value;
+    emit "\n"
+  )
+
+let host_prelude :=
+  | (_ : u32) -> (
+    let _ := emit "'use strict'\n";
+    let _ := emit "// Generated from lyren/tooling/goals. Edit the Lyren sources.\n";
+    let _ := emit "const vscode = require('vscode')\n";
+    let _ := emit "const {Worker} = require('worker_threads')\n\n";
+    let _ := emit "const VIEW = 'lyrenGoals.view'\n";
+    let _ := host_constant "SOURCE_LIMIT" source_limit;
+    let _ := host_constant "OUTPUT_LIMIT" output_limit;
+    let _ := host_constant "SETTLE_MS" settle_delay;
+    let _ := host_constant "DEADLINE_MS" check_deadline;
+    let _ := emit "const TOO_LONG = 'The checker reads at most ";
+    let _ := decimal source_limit;
+    emit " bytes.'\n"
+  )
+
+// One row per code that the dependent checker reports, with the title
+// and hint that lr check and the editor show for it.
+let advice_row :=
+  | (code : u32) -> (
+    let (title, hint) := dependent_advice code;
+    let _ := emit "  ";
+    let _ := decimal code;
+    let _ := emit ": [";
+    let _ := quote (title, 0, size title);
+    let _ := emit ", ";
+    let _ := quote (hint, 0, size hint);
+    emit "],\n"
+  )
+
+let advice_rows :=
+  | (code last : u32) : u32 -> (
+    let _ := advice_row code;
+    match code == last with
+      | true  -> 0
+      | false -> advice_rows (code + 1) last
+  )
+
+let host_advice :=
+  | (_ : u32) -> (
+    let _ := emit "const ADVICE = {\n";
+    let _ := advice_rows 30 44;
+    let _ := advice_rows 48 49;
+    let _ := emit "}\n";
+    let _ := emit "const STOPPED = {\n";
+    let _ := emit "  deadline: 'The check took longer than ";
+    let _ := decimal (check_deadline / 1000);
+    let _ := emit " seconds and was stopped.',\n";
+    let _ := emit "  output: 'The checker wrote more than its output limit.',\n";
+    let _ := emit "  trap: 'The checker stopped without an answer.',\n";
+    emit "}\n\n"
+  )
+
+let host_documents :=
+  | (_ : u32) -> (
+    let _ := emit "const encoder = new TextEncoder()\n";
+    let _ := emit "const decoder = new TextDecoder()\n\n";
+    let _ := emit "// Follow the language id that the base extension sets, and\n";
+    let _ := emit "// recognize .lr files by name without it. lr reads manifests.\n";
+    let _ := emit "function lyren(document) {\n";
+    let _ := emit "  return document.languageId === 'lyren' ||\n";
+    let _ := emit "    document.uri.path.endsWith('.lr')\n";
+    let _ := emit "}\n\n";
+    let _ := emit "function manifest(document) {\n";
+    let _ := emit "  return document.uri.path.endsWith('/.config.lr')\n";
+    emit "}\n\n"
+  )
+
+// The checker accepts ASCII only, so an offset it reports into the text it
+// checked also counts UTF-16 units. Lines and columns start at one.
+let host_places :=
+  | (_ : u32) -> (
+    let _ := emit "function place(text, offset) {\n";
+    let _ := emit "  const before = text.slice(0, offset)\n";
+    let _ := emit "  const line = before.split('\\n').length\n";
+    let _ := emit "  return `${line}:${offset - before.lastIndexOf('\\n')}`\n";
+    emit "}\n\n"
+  )
+
+// Refuse a module that could reach anything but its two byte streams.
+let host_module :=
+  | (_ : u32) -> (
+    let _ := emit "function byteFilter(checker) {\n";
+    let _ := emit "  const imports = WebAssembly.Module.imports(checker)\n";
+    let _ := emit "    .map(entry => `${entry.module}.${entry.name}:${entry.kind}`)\n";
+    let _ := emit "  const exports = WebAssembly.Module.exports(checker)\n";
+    let _ := emit "    .map(entry => `${entry.name}:${entry.kind}`)\n";
+    let _ := emit "  const streams = imports.join() ===\n";
+    let _ := emit "    'env.read:function,env.write:function'\n";
+    let _ := emit "  return streams && exports.includes('run:function')\n";
+    emit "}\n\n"
+  )
