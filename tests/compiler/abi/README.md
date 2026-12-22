@@ -116,15 +116,16 @@ callee returned.
 
 After the listings, the replay runs ly_change and ly_add of the
 [peer fixtures](../../../lyren/.x/tests/interop/README.md) on the
-processor in both directions, as the fixtures ask, and `seven`, whose
-seventh argument travels on the stack. A test binder, the C0 core sources
+processor in both directions, as the fixtures ask, then `seven`, whose
+seventh argument travels on the stack, and `measure`, whose 20-byte
+result travels through memory. A test binder, the C0 core sources
 followed by [export_entry.lr](export_entry.lr), compiles a program and
 writes the relocated B0 index of its subject, the first of `change`,
-`add` and `seven` that it defines, and the widths of its input and result
-before the image. The backend under test, `lower3`, turns the image into
-an ordinary static ELF. Then [adapter.lr](adapter.lr), linked with the
-modules, checks the widths against the subject's C signature and links
-the ELF with a peer written from the psABI, not from `c_lower`.
+`add`, `seven` and `measure` that it defines, and the widths of its input
+and result before the image. The backend under test, `lower3`, turns the
+image into an ordinary static ELF. Then [adapter.lr](adapter.lr), linked
+with the modules, checks the widths against the subject's C signature and
+links the ELF with a peer written from the psABI, not from `c_lower`.
 
 | Direction | Program | Peer | Runs |
 | --- | --- | --- | --- |
@@ -134,12 +135,17 @@ the ELF with a peer written from the psABI, not from `c_lower`.
 | Import | [add_call.lr](add_call.lr) | A 5-byte provider, `lea eax, [rdi + rsi + increment]`. main writes the low byte of the sum of 2^32 - 1 and 2. | Increment 0 writes 01, increment 1 writes 02 |
 | Export | [seven.lr](seven.lr) | A 125-byte caller passing 1 to 6 in registers and 7 on the stack, after `sub rsp, 8` so that rsp is aligned at the call. `seven` weighs them a + 2b + ... + 7g, which any two swapped arguments change. | Expecting 140 exits 0, expecting 141 exits 3 |
 | Import | [seven_call.lr](seven_call.lr) | A 39-byte provider computing the same weights, the seventh from the stack above its return address, plus an increment. | Increment 0 writes 8c, increment 1 writes 8d |
+| Export | [measure.lr](measure.lr) | A 182-byte caller that fills 32 bytes of its stack with a5, passes their address in rdi, 30 in esi and 7 in edx, with the sentinels. It exits 0 when they survive, rax returns the address, the record holds 37, 23, the expected product, 4, the half 2 at offset 16 and false at 18, and the four bytes after it are still a5, and 3 otherwise. | Expecting 210 exits 0, expecting 211 exits 3 |
+| Import | [measure_call.lr](measure_call.lr) | A 48-byte provider that stores the six members of `measure (7, 30)` at rdi, the sum plus an increment, the remainder with `mov [rdi + 16], dx` and below with `setb`, and returns rdi in rax. main writes each member's low byte and the remainder's high byte, which a load wider than the half would push past 255 and trap. | Increment 0 writes 25 e9 d2 00 07 00 01, increment 1 writes 26 e9 d2 00 07 00 01 |
 
 The second run of each pair shows that the comparison or the provider
 actually runs: a test that never compares, or a stub body returning 01 28
 or 00, cannot pass. A trap in an adapter or in Lyren code exits
 1. This is the hardware side of `abi_reg`: the register bits there are
 what a SysV caller and a SysV callee actually exchange with Lyren code.
+`seven` and `measure` are the hardware side of the listing's adjacent
+calls with a stack argument and with a result through rdi returned in
+rax.
 
 Every step shares one 64 KiB scratch buffer. C0 never frees its
 983,040-byte arena, and running out of it also exits 1 without a
