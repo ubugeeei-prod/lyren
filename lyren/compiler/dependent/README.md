@@ -492,7 +492,11 @@ A `u32` literal must fit 32 bits. Neither `nat` literals nor universe
 levels have a fixed numerical ceiling. Offsets below one billion are
 immediate. Larger offsets use base 10^9 limbs in the same bounded arena.
 Normalization can consume substantial space, and native programs also
-have an instruction budget.
+have an instruction budget. Substitution copies a shared subterm at each
+of its uses, so when `wrap a = a -> a` is applied through `twice`, the
+copies double with each application: ten check in 0.11 s on darwin-01
+and eleven exhaust the arena (E39). The
+[level replay](../../../tests/compiler/levels/README.md) pins both.
 
 This fragment requires explicit arguments and universe levels. It omits
 implicit insertion, bare `type` inference, usage inference beyond zero,
