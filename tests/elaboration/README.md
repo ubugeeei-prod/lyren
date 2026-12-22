@@ -144,3 +144,25 @@ and compare each closed Boolean with its runtime result. In the negative
 law cases a syntax error or missing library definition cannot satisfy the
 oracle. The required failures are mismatched relation indices and attempted
 substitution without a path.
+
+## Erasure
+
+[erasure.jsonl](erasure.jsonl) exercises the [zero-use rules](../../spec/elaboration.md#inferred-erasure-and-explicit-zero).
+Use fresh next-dialect modules. Inspect the checked `target` interface
+before specialization. Each `zero` list names exactly the erased declared
+inputs of that definition. Check both the expanded preview and serialized
+interface. Verify retained arguments in the core, independently of later
+machine-code optimization. Rejections require the stated semantic cause.
+
+When `previous` is present, publish that source first. Compare its public
+`target` contract with the new source. Both modules must type check in
+isolation. Compare the erasure portion of the interface, then replay the
+old client against the new interface. A source-level success cannot
+satisfy a compatibility observation alone.
+
+For `strict_read` inject a reader recording its calls. Require one read
+before the result, including when no value reaches the erased parameter.
+For `bound` compare the generated operation with an already justified
+direct load. Neither the proof nor a redundant bound check should remain.
+Run under development and release settings. Unavailable preview, replay,
+proof or lowering support is pending, never a passing observation.

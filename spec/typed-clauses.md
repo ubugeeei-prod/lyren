@@ -66,7 +66,9 @@ in the remaining type. When the codomain ignores its input, this gives
 an ordinary arrow. Applying a type argument works the same way. A
 polymorphic definition needs no special declaration syntax. Implicit
 arguments, when available, describe how an application is filled in.
-They do not imply erasure or change its meaning.
+They do not imply erasure or change its meaning. The next dialect
+[infers relevance and checks explicit zero binders](elaboration.md#inferred-erasure-and-explicit-zero).
+A typed literal pattern such as `(0 : u32)` remains a pattern.
 
 The [dependent checker](../lyren/compiler/dependent/) accepts `id 0 u32 42`
 and `id 1 (type 0) u32`. Each space applies the next input. A leading

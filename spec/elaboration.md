@@ -492,6 +492,86 @@ abandoned continuations. An ordinary type equivalence grants no permission
 to reinterpret storage, duplicate ownership, change destruction or extend
 a lifetime. Reject unsupported transports on resource-bearing types.
 
+### Inferred erasure and explicit zero
+
+Infer runtime relevance per binder. An explicit zero is a checked upper
+bound of zero runtime uses. Parentheses or braces determine how the caller
+supplies an argument, independently of relevance.
+
+| Binder | Argument | Runtime contract |
+| --- | --- | --- |
+| `(x : a)` | explicit | inferred |
+| `{x : a}` | implicit | inferred |
+| `(0 x : a)` | explicit | erased |
+| `{0 x : a}` | implicit | erased |
+
+In binder position recognize the quantity only before a binder name.
+`(0 : u32)` remains a literal pattern. Keep the quantity when formatting,
+renaming or inserting implicit arguments. A zero is neither a default
+value nor a requirement that the argument be known at compile time.
+
+```lr
+let at :=
+  | {0 n : nat} (xs : ref (array u8 n)) (i : nat) {0 h : i < n} : u8 ->
+    xs[i]
+
+let invalid :=
+  | (0 n : nat) : nat -> n
+```
+
+The first body needs the address and index. Check the bound before
+erasing the proof. The second body would have to return unavailable data.
+Reject it even if all callers currently pass constants.
+
+### Checking relevance
+
+1. Elaborate the whole declaration, including inserted operations and
+   evidence. Check even terms that will disappear. Solve usage constraints
+   across recursive groups before publishing their interfaces.
+2. Track demand backwards from retained results, control flow, effects,
+   layout operations, captures and destruction. Type occurrences and
+   forwarding solely to verified zero parameters do not demand a runtime
+   value. A hidden dictionary used for execution does. When zero use
+   cannot be established, retain an inferred argument if otherwise legal.
+   Reject an explicit zero obligation that cannot be discharged.
+3. Check relevance before optional optimization. Inlining, profiling,
+   proof-search fuel, current callers and dead-code elimination cannot
+   establish a contract. Reconstructing an index from retained data needs
+   a checked justification independent of the erased input.
+4. Remove zero arguments from runtime calls and closure environments.
+   Never silently drop an observable argument computation. Preserve strict
+   evaluation order, failure and divergence at the call site. A caller
+   may sequence a read and then supply its stable result as an index.
+   Reject a use that would discard an outstanding linear obligation,
+   bypass destruction or extend a loan. Recheck the residual program.
+
+Proof irrelevance concerns paths between inhabitants of a proposition.
+It grants no runtime permission. A proof used only to discharge a bound
+can disappear. A path driving a nontrivial transport can determine a
+retained result. For example, transporting true along the universe path
+for Boolean negation produces false. Never erase a path solely because
+it is called a proof. Keep computation when no validated replacement
+exists.
+
+### Published contracts
+
+Record the inferred or checked quantity on every exported binder, including
+implicit parameters and nested function domains. Show it in expanded
+`^?` output. Serialize normalized quantities separately from the source
+annotation. Pin them in the public interface fingerprint and check imports
+against that interface, including across opaque and separate compilation
+boundaries. A missing body requires an explicit contract or a conservative
+retained argument. Never assume an unseen implementation erases an input.
+
+Replacing an inferred zero by an explicit zero preserves that contract.
+Changing a published zero to retained breaks callers that supplied only
+erased evidence. A retained-to-zero change also needs interface review:
+recheck calls, obligations, observable argument evaluation and higher-order
+compatibility. Any change in a fixed external calling convention requires
+an ABI transition or a verified compatible wrapper. Invalidate dependent
+lowering when the interface changes. Preserve the same contract across
+optimization profiles. See the [acceptance cases](../tests/elaboration/README.md#erasure).
+
 ## Acceptance and trust
 
 Before erasure, rederive types of explicit terms in lexical scope, including
