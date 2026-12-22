@@ -193,9 +193,8 @@ let utf16_ranges :=
     let first := "let \xce\xb1 := (\xf0\x9f\x98\x83 \xe2\x98\x83 x\\r\\n";
     let second := "\\r\\nlet b := \\\"abc\\r\\n\\r\\nlet c := \\\"\\\"\\\"";
     let _ := open_document (c, "x", "1", append (literal first, literal second));
-    let unsupported := "Unsupported character";
-    let emoji := next_item (0, 10, 12, "15", unsupported);
-    let snowman := next_item (0, 13, 14, "15", unsupported);
+    let emoji := next_item (0, 10, 12, "15", "Unsupported character U+1F603");
+    let snowman := next_item (0, 13, 14, "15", "Unsupported character U+2603");
     let close := next_unclosed ("x", 0, 16, 0, 9, false);
     let open := next_item (2, 9, 13, "15", "Unterminated string");
     let quotes := next_item (4, 9, 12, "15", "Multiline strings are not supported yet");
@@ -209,6 +208,33 @@ let utf16_ranges :=
     let unclosed := next_unclosed ("y", 0, 16, 0, 14, false);
     let _ := open_document (c, "y", "1", marked);
     let _ := exact (receive c, next_published ("y", 1, unclosed));
+    finish (c, 0)
+  )
+
+// An unsupported character names itself when it is printable ASCII and
+// its code point otherwise, so a no-break space, a bidirectional control
+// or a scalar past U+FFFF shows what the eye cannot. A backslash keeps its
+// JSON escape. The router refuses a frame that is not UTF-8, so no
+// malformed byte reaches the parser from an editor.
+let invalid_characters :=
+  | (path : bytes) -> (
+    let c := next_client path;
+    let text := "x $ \\\\ \\u00a0 \\u202e \\u007f \\udbff\\udfff y";
+    let _ := open_document (c, "x", "1", literal text);
+    let dollar := next_item (0, 2, 3, "15", "Unsupported character $");
+    let slash := next_item (0, 4, 5, "15", "Unsupported character \\\\");
+    let space := next_item (0, 6, 7, "15", "Unsupported character U+00A0");
+    let control := next_item (0, 8, 9, "15", "Unsupported character U+202E");
+    let delete := next_item (0, 10, 11, "15", "Unsupported character U+007F");
+    let last := next_item (0, 12, 14, "15", "Unsupported character U+10FFFF");
+    let ascii := cat (dollar, literal ",", append (slash, literal ","));
+    let wide := cat (space, literal ",", cat (control, literal ",", delete));
+    let items := cat (ascii, wide, append (literal ",", last));
+    let _ := next_errors (receive c, items, 6);
+    let _ := change (c, "x", 2, replacement "x \xff y");
+    let _ := contains (receive c, "\"code\":-32700");
+    let _ := change (c, "x", 3, replacement "x y");
+    let _ := next_errors (receive c, 0, 0);
     finish (c, 0)
   )
 
@@ -311,7 +337,7 @@ let next_queries :=
     let c := launch path;
     let _ := submit (c, next_options 0);
     let _ := contains (receive c, "\"inlayHintProvider\":true");
-    let nul := next_item (0, 9, 10, "15", "Unsupported character");
+    let nul := next_item (0, 9, 10, "15", "Unsupported character U+0000");
     let _ := open_document (c, "x", "1", literal "let a := \\u0000");
     let _ := exact (receive c, next_published ("x", 1, nul));
     let unchanged := literal "{\"jsonrpc\":\"2.0\",\"id\":\"format\",\"result\":[]}";
@@ -607,6 +633,7 @@ let main :=
     let _ := brace_edits path;
     let _ := unclosed_groups path;
     let _ := utf16_ranges path;
+    let _ := invalid_characters path;
     let _ := bounded_inputs path;
     let _ := next_queries path;
     let _ := next_formatting path;

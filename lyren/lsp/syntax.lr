@@ -132,8 +132,8 @@ let put_position :=
     put_point out line column
   )
 
-// Write an item up to its message. The caller writes the message, which
-// holds no quote, backslash or control byte, and closes it with item_end.
+// Write an item up to its message. The caller writes the message as the
+// content of a JSON string and closes it with item_end.
 let item_start :=
   | (out b : bytes) (code start end : u32) : u32 -> (
     let count := load_word out 8;
@@ -280,14 +280,71 @@ let quote_run :=
 // The lexer keeps any byte it cannot read as an error token. A quote
 // starts one when its text meets a line break or the end of the source,
 // and a run of three or more quotes would open a multiline string.
-let invalid_message :=
-  | (b : bytes) (start end : u32) : bytes -> match source_byte b start with
-    | 34 -> match 2 < (end - start) with
-      | true  -> match quote_run b start end with
-        | true  -> "Multiline strings are not supported yet"
-        | false -> "Unterminated string"
+let string_message :=
+  | (b : bytes) (start end : u32) : bytes -> match 2 < (end - start) with
+    | true  -> match quote_run b start end with
+      | true  -> "Multiline strings are not supported yet"
       | false -> "Unterminated string"
-    | _  -> "Unsupported character"
+    | false -> "Unterminated string"
+
+// The last digits of n in uppercase hexadecimal.
+let put_hex :=
+  | (out : bytes) (n digits : u32) : u32 -> (
+    let _ := match digits < 2 with
+      | true  -> 0
+      | false -> put_hex out (n / 16) (digits - 1);
+    let digit := n % 16;
+    match digit < 10 with
+      | true  -> put_byte out (48 + digit)
+      | false -> put_byte out (55 + digit)
+  )
+
+let put_code_point :=
+  | (out : bytes) (value : u32) : u32 -> (
+    let _ := put_text out "Unsupported character U+" 0;
+    let digits := match true with
+      | _ when value < 65536   -> 4
+      | _ when value < 1048576 -> 5
+      | _                      -> 6;
+    put_hex out value digits
+  )
+
+// The value of a sequence that the lexer has checked, from the bits of
+// its lead and then six from each continuation byte.
+let scalar_at :=
+  | (b : bytes) (i end value : u32) : u32 -> match i < end with
+    | false -> value
+    | true  -> scalar_at b (i + 1) end ((value * 64) + ((source_byte b i) - 128))
+
+// A byte the lexer cannot read alone: printable ASCII names itself, a
+// backslash in its JSON escape, any other ASCII byte its code point and
+// a byte that starts no UTF-8 sequence its value.
+let put_byte_message :=
+  | (out : bytes) (c : u32) : u32 -> match true with
+    | _ when 127 < c -> (
+      let _ := put_text out "Invalid UTF-8 byte 0x" 0;
+      put_hex out c 2
+    )
+    | _ when c == 92 -> put_text out "Unsupported character \\\\" 0
+    | _ when c == 34 -> put_code_point out c
+    | _ when (c - 33) < 94 -> (
+      let _ := put_text out "Unsupported character " 0;
+      put_byte out c
+    )
+    | _ -> put_code_point out c
+
+// A scalar outside names and aliases names its code point, so a no-break
+// space or a bidirectional control shows what the eye cannot.
+let put_unsupported :=
+  | (out b : bytes) (start end : u32) : u32 -> (
+    let lead := source_byte b start;
+    match end - start with
+      | 1 -> put_byte_message out lead
+      | 2 -> put_code_point out (scalar_at b (start + 1) end (lead - 192))
+      | 3 -> put_code_point out (scalar_at b (start + 1) end (lead - 224))
+      | 4 -> put_code_point out (scalar_at b (start + 1) end (lead - 240))
+      | _ -> put_text out "Unsupported character" 0
+  )
 
 // A short token can appear in the message when it needs no JSON escape.
 let plain_token :=
@@ -315,7 +372,13 @@ let report_error :=
       | true  -> plain_token b start end
       | false -> false;
     match node_detail b node with
-      | 4 -> item out b 15 start end (invalid_message b start end)
+      | 4 -> match source_byte b start with
+        | 34 -> item out b 15 start end (string_message b start end)
+        | _  -> (
+          let _ := item_start out b 15 start end;
+          let _ := put_unsupported out b start end;
+          item_end out
+        )
       | _ -> (
         let _ := item_start out b 14 start end;
         let _ := put_text out "Unexpected token" 0;

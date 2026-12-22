@@ -136,7 +136,7 @@ none.
 | --- | --- |
 | N1 to N13 | Missing clause header, arrow, body, operand, closing delimiter, `with`, arms, name, `:=`, value, quantity, comma or semicolon |
 | N14 | A token that cannot continue the expression, as the second `:=` in `let x := 1 := 2` |
-| N15 | An invalid token: an unsupported character, an unterminated string or a multiline string |
+| N15 | An invalid token: an unsupported character, an unterminated string or a multiline string. A printable ASCII character names itself, as in `Unsupported character $`, and any other its code point, as in `Unsupported character U+00A0` for a no-break space or `U+202E` for a bidirectional control |
 | N20 | The parser stopped without a result |
 | N21 to N28 | A [parser limit](../syntax/README.md#limits-and-cost), numbered 20 plus its reason, at the offset where the parse failed |
 
