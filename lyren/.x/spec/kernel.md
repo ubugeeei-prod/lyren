@@ -27,7 +27,7 @@ theory candidate or explicit rule application, successful or not. Visit
 local evidence newest first in lexical binder order, then reflexivity,
 then applicable built-in theories in this order: propositional, congruence,
 linear natural, integer, rational, fixed-width, polynomial, constructor.
-Use the [solver's pinned row order](../../../solver/README.md) for natural
+Use the [solver's pinned row order](../../../tono/README.md) for natural
 goals (no premise, then each premise in insertion order). Charge one
 per attempted complete assignment in finite enumeration. Charge shared
 subgoals as if visited without a cache. A theory profile must publish its

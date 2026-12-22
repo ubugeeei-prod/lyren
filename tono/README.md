@@ -1,4 +1,4 @@
-# Independent solver
+# Tono
 
 **Pre-alpha.** A standalone, proof-producing solver for the
 [solver contract](../lyren/.x/spec/solver.md). It imports no Lyren syntax,
@@ -29,7 +29,7 @@ lower and link as for any C0 unit. M names the directory holding the
 native compiler and lowerer.
 
 ```sh
-cat solver/{words,terms,linear,replay,search,session,main}.lr > .work/solver.lr
+cat tono/{words,terms,linear,replay,search,session,main}.lr > .work/solver.lr
 "$M/compiler" < .work/solver.lr > .work/solver.b0
 "$M/lower" < .work/solver.b0 > .work/solver.o
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
