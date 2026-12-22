@@ -137,6 +137,16 @@ snapshot shows at most 200 syntax errors. Hover, definition, references,
 highlights, inlay hints and formatting answer `null` for a next-dialect
 source, whose facts and layout the editor does not read yet.
 
+The same tree, even a recovered one, answers `textDocument/documentSymbol`
+and `textDocument/foldingRange`, which only a next-dialect session offers.
+Each top-level declaration is a symbol over its whole span that selects
+its name, after a scope such as `{public}`. Its kind reads the syntax
+alone: clauses make a Function, `new` a Struct, a group of constructors
+an Enum, a selection such as `let env.std.default.(default)` a Module,
+and any other value a Constant. A declaration over several lines folds
+after its first line. A reply lists at most 4,096 entries. A parse limit
+or a manifest gives `null`.
+
 ## Bootstrap interface
 
 Within a frame the B0 router accepts at most 256 KiB of JSON, 20,000
@@ -163,8 +173,9 @@ They share UTF-16 coordinates, hover ranges and snapshot framing.
 Next-dialect sources need two more filters. `lsp_parse` is the
 [parse filter](../elaborate/parse.lr) after the five parser sources of
 the [syntax library](../syntax/). `lsp_syntax` joins
-`../syntax/arena.lr`, `../elaborate/tree.lr` and [syntax.lr](syntax.lr),
-so it loads the tree image that `lsp_parse` writes and never parses.
+`../syntax/arena.lr`, `../elaborate/tree.lr`, [syntax.lr](syntax.lr) and
+[outline.lr](outline.lr), so it loads the tree image that `lsp_parse`
+writes and never parses.
 
 [checker]: ../compiler/dependent/README.md#checker-source-order
 
@@ -191,7 +202,10 @@ and the text to `lsp_parse`, then request I and its tree image to
 `lsp_syntax`. After a limit failure it sends request F, a count byte,
 the first 32 bytes at most of the failure and the text instead.
 `lsp_syntax` writes the diagnostic items, which the renderer copies
-before the lint warnings.
+before the lint warnings. Operation 16 asks for an outline: a request
+byte, S for symbols or R for folding ranges, then the JSON-encoded
+request ID. The host sends `lsp_syntax` that byte, the ID as a packet and
+the tree image if the parse succeeded, and its output is the whole reply.
 Operation 9 drops the snapshot.
 Operation 10 requests formatting and carries a JSON-encoded request ID.
 Operations 12 and 13 ask about the name under the cursor in S0 and

@@ -291,6 +291,108 @@ let dialect_choice :=
     finish (plain, 0)
   )
 
+// An outline request for document x. The ID is already JSON.
+let outline_with :=
+  | (c : client, method : bytes, id : u32) -> (
+    let head := cat (literal "{\"jsonrpc\":\"2.0\",\"id\":", id, literal ",\"method\"");
+    let call := cat (head, literal ":\"textDocument/", literal method);
+    let params := literal "\",\"params\":{\"textDocument\":{\"uri\":\"x\"}}}";
+    let _ := submit (c, append (call, params));
+    receive c
+  )
+
+let next_outline :=
+  | (c : client, method : bytes, id : bytes) -> outline_with (c, method, literal id)
+
+let next_symbol :=
+  | (name : bytes, kind : bytes, range : u32, selection : u32) -> (
+    let head := cat (literal "{\"name\":\"", literal name, literal "\",\"kind\":");
+    let ranges := cat (literal ",\"range\":", range, literal ",\"selectionRange\":");
+    cat (append (head, literal kind), ranges, append (selection, literal "}"))
+  )
+
+let line_span :=
+  | (line : u32, start : u32, end : u32) ->
+    span (point (line, start), point (line, end))
+
+let outline_result :=
+  | (id : bytes, items : u32) -> (
+    let rpc := literal "{\"jsonrpc\":\"2.0\",\"id\":";
+    let head := cat (rpc, literal id, literal ",\"result\":");
+    cat (head, items, literal "}")
+  )
+
+let expect_outline :=
+  | (c : client, method : bytes, id : bytes, items : u32) ->
+    exact (next_outline (c, method, id), outline_result (id, items))
+
+let outline_source :=
+  | (_ : u32) -> (
+    let answer := literal "let {public} answer := 42\\n\\nlet id :=\\n  | x -> x\\n\\n";
+    let types := literal "let handle := new u32\\n\\nlet option := (\\n  | none\\n";
+    cat (answer, types, literal "  | some a\\n)")
+  )
+
+// documentSymbol lists each top-level declaration by its syntax: a scope
+// stays outside the name, clauses make a function, new a nominal type and
+// a group of constructors a sum. foldingRange folds the declarations over
+// several lines. Both follow the latest version, keep a recovered tree,
+// stream a long ID and answer null after a parse limit or for a manifest.
+let outline_queries :=
+  | (path : bytes) -> (
+    let c := next_client path;
+    let _ := open_document (c, "x", "1", outline_source 0);
+    let _ := exact (receive c, next_published ("x", 1, 0));
+    let scoped := line_span (0, 13, 19);
+    let answer := next_symbol ("answer", "14", line_span (0, 0, 25), scoped);
+    let whole := span (point (2, 0), point (3, 10));
+    let id := next_symbol ("id", "12", whole, line_span (2, 4, 6));
+    let nominal := line_span (5, 0, 21);
+    let handle := next_symbol ("handle", "23", nominal, line_span (5, 4, 10));
+    let sum := span (point (7, 0), point (10, 1));
+    let option := next_symbol ("option", "10", sum, line_span (7, 4, 10));
+    let first := cat (answer, literal ",", append (id, literal ","));
+    let last := cat (handle, literal ",", option);
+    let symbols := cat (literal "[", append (first, last), literal "]");
+    let _ := expect_outline (c, "documentSymbol", "1", symbols);
+    let function := literal "[{\"startLine\":2,\"endLine\":3},";
+    let folds := append (function, literal "{\"startLine\":7,\"endLine\":10}]");
+    let _ := expect_outline (c, "foldingRange", "2", folds);
+
+    let _ := change (c, "x", 2, replacement "let g := (a\\n\\nlet");
+    let _ := receive c;
+    let g := next_symbol ("g", "14", line_span (0, 0, 11), line_span (0, 4, 5));
+    let recovered := cat (literal "[", g, literal "]");
+    let _ := expect_outline (c, "documentSymbol", "3", recovered);
+
+    let letters := next_repeat ("q", 300);
+    let quoted := cat (literal "\"", letters, literal "\"");
+    let long := outline_with (c, "foldingRange", quoted);
+    let echoed := append (letters, literal "\",\"result\":[]}");
+    let _ := contains (long, next_bytes echoed);
+    let _ := change (c, "x", 3, next_text (next_repeat ("(", 40)));
+    let _ := receive c;
+    let null := literal "null";
+    let _ := expect_outline (c, "documentSymbol", "4", null);
+    let config := "file:///.config.lr";
+    let _ := open_document (c, config, "1", literal "invalid");
+    let _ := receive c;
+    let ask := document ("documentSymbol", config, "\"id\":5,");
+    let _ := submit (c, append (ask, literal "}}}"));
+    let _ := exact (receive c, outline_result ("5", null));
+    finish (c, 0)
+  )
+
+// Without the next dialect the outline methods do not exist.
+let plain_outline :=
+  | (path : bytes) -> (
+    let c := initialized path;
+    let _ := open_document (c, "x", "1", literal "let answer : u32 = 42");
+    let _ := receive c;
+    let _ := contains (next_outline (c, "documentSymbol", "1"), "-32601");
+    finish (c, 0)
+  )
+
 let main :=
   | (_ : u32) -> (
     let _ := initialize_driver 0;
@@ -302,5 +404,7 @@ let main :=
     let _ := utf16_ranges path;
     let _ := bounded_inputs path;
     let _ := next_queries path;
+    let _ := outline_queries path;
+    let _ := plain_outline path;
     out (literal "Next-dialect LSP tests passed.\n")
   )

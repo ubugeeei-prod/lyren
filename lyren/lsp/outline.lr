@@ -1,0 +1,271 @@
+// Outline queries over a next-dialect tree image: the symbols and the
+// folding ranges of the top-level declarations. Append this file after
+// syntax.lr. The host sends request S or R, the JSON-encoded request ID as
+// a little-endian length and its bytes, then the image when the parse
+// succeeded. The reply streams out whole: the envelope and the ID first,
+// then the result, which is null without a tree.
+let outline_limit := 4096
+
+let say_text :=
+  | (text : bytes) (i : u32) : u32 -> match i < (size text) with
+    | false -> 0
+    | true  -> (
+      let _ := write (get (text, i));
+      say_text text (i + 1)
+    )
+
+let say_decimal :=
+  | (n : u32) : u32 -> (
+    let _ := match n < 10 with
+      | true  -> 0
+      | false -> say_decimal (n / 10);
+    write (48 + (n % 10))
+  )
+
+// The ID passes straight through, so its length needs no storage. The
+// host always sends the whole ID, and a short one is a broken request.
+let copy_input :=
+  | (n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (
+      let c := read 0;
+      let _ := match c < 256 with
+        | true  -> write c
+        | false -> write 256;
+      copy_input (n - 1)
+    )
+
+// The cursor holds a source offset with its line and UTF-16 column. A
+// symbol needs the start of its declaration and of its name, then their
+// ends, in that order, so for declarations in source order the cursor
+// only moves forward.
+let position_of :=
+  | (b cursor : bytes) (offset : u32) : (u32, u32) -> (
+    let target := match (source_length b) < offset with
+      | true  -> source_length b
+      | false -> offset;
+    let from := load_word cursor 0;
+    let (reached, line, column) := match target < from with
+      | true  -> advance b 0 target 0 0
+      | false -> advance b from target (load_word cursor 4) (load_word cursor 8);
+    let _ := store_word cursor 0 reached;
+    let _ := store_word cursor 4 line;
+    let _ := store_word cursor 8 column;
+    (line, column)
+  )
+
+let say_point :=
+  | (line column : u32) : u32 -> (
+    let _ := say_text "{\"line\":" 0;
+    let _ := say_decimal line;
+    let _ := say_text ",\"character\":" 0;
+    let _ := say_decimal column;
+    write 125
+  )
+
+let say_range :=
+  | (start_line start_column end_line end_column : u32) : u32 -> (
+    let _ := say_text "{\"start\":" 0;
+    let _ := say_point start_line start_column;
+    let _ := say_text ",\"end\":" 0;
+    let _ := say_point end_line end_column;
+    write 125
+  )
+
+// Only a unit has declarations. Junk between them is no symbol.
+let first_declaration :=
+  | (b : bytes) (root : u32) : u32 -> match node_detail b root with
+    | 1 -> first_child b root
+    | _ -> 0
+
+// Check every top-level link before the reply says anything about it.
+let declarations_valid :=
+  | (b : bytes) (node count : u32) : bool -> match node with
+    | 0 -> true
+    | _ -> match true with
+      | _ when opposite (tree_record b node) -> false
+      | _ when syntax_node_limit < count     -> false
+      | _ -> declarations_valid b (next_sibling b node) (count + 1)
+
+// The name of a declaration follows its implicit scope, as in
+// let {public} f. A missing name gives no symbol.
+let declared_name :=
+  | (b : bytes) (declaration : u32) : u32 -> (
+    let first := first_child b declaration;
+    let name := match node_kind b first with
+      | 8 -> next_sibling b first
+      | _ -> first;
+    match node_kind b name with
+      | 1  -> name
+      | 26 -> name
+      | _  -> 0
+  )
+
+// The value after the name, past a signature and a missing :=.
+let declared_value :=
+  | (b : bytes) (node : u32) : u32 -> match node with
+    | 0 -> 0
+    | _ -> match node_kind b node with
+      | 19 -> declared_value b (next_sibling b node)
+      | 5  -> declared_value b (next_sibling b node)
+      | _  -> node
+
+let same_spelling :=
+  | (b text : bytes) (at i : u32) : bool -> match i == (size text) with
+    | true  -> true
+    | false -> match (source_byte b (at + i)) == (get (text, i)) with
+      | true  -> same_spelling b text at (i + 1)
+      | false -> false
+
+let spelled_as :=
+  | (b : bytes) (node : u32) (text : bytes) : bool -> (
+    let width := (node_end b node) - (node_start b node);
+    match width == (size text) with
+      | true  -> same_spelling b text (node_start b node) 0
+      | false -> false
+  )
+
+// The kind a client shows reads the syntax only: clauses make a function,
+// new makes a nominal type, a group of constructors a sum, and a
+// selection imports or renames. Any other value is a constant binding.
+let symbol_kind :=
+  | (b : bytes) (name : u32) : u32 -> (
+    let value := declared_value b (next_sibling b name);
+    let head := first_child b value;
+    match true with
+      | _ when (node_kind b name) == 26  -> 2
+      | _ when value == 0                -> 14
+      | _ when (node_kind b value) == 12 -> 12
+      | _ when (node_kind b value) == 7  -> match spelled_as b head "new" with
+        | true  -> 23
+        | false -> 14
+      | _ when (node_kind b value) == 8  -> match node_kind b head with
+        | 24 -> 10
+        | _  -> 14
+      | _ -> 14
+  )
+
+// A selection spans more than a name. Quote it as JSON, turn line breaks
+// into spaces and cut it after 128 bytes, never inside a scalar.
+let say_name :=
+  | (b : bytes) (i end written : u32) : u32 -> match i < end with
+    | false -> 0
+    | true  -> (
+      let c := source_byte b i;
+      let cut := match 127 < written with
+        | true  -> 63 < (c - 128)
+        | false -> false;
+      match true with
+        | _ when cut -> say_text "\\u2026" 0
+        | _ when c == 34 -> (
+          let _ := say_text "\\\"" 0;
+          say_name b (i + 1) end (written + 1)
+        )
+        | _ when c == 92 -> (
+          let _ := say_text "\\\\" 0;
+          say_name b (i + 1) end (written + 1)
+        )
+        | _ when c < 32 -> (
+          let _ := write 32;
+          say_name b (i + 1) end (written + 1)
+        )
+        | _ -> (
+          let _ := write c;
+          say_name b (i + 1) end (written + 1)
+        )
+    )
+
+// A symbol of a declaration: its whole span and the span of its name.
+let say_symbol :=
+  | (b cursor : bytes) (declaration name count : u32) : u32 -> (
+    let (start_line, start_column) := position_of b cursor (node_start b declaration);
+    let (name_line, name_column) := position_of b cursor (node_start b name);
+    let (after_line, after_column) := position_of b cursor (node_end b name);
+    let (end_line, end_column) := position_of b cursor (node_end b declaration);
+    let _ := match count with
+      | 0 -> 0
+      | _ -> write 44;
+    let _ := say_text "{\"name\":\"" 0;
+    let _ := say_name b (node_start b name) (node_end b name) 0;
+    let _ := say_text "\",\"kind\":" 0;
+    let _ := say_decimal (symbol_kind b name);
+    let _ := say_text ",\"range\":" 0;
+    let _ := say_range start_line start_column end_line end_column;
+    let _ := say_text ",\"selectionRange\":" 0;
+    let _ := say_range name_line name_column after_line after_column;
+    let _ := write 125;
+    count + 1
+  )
+
+let say_symbols :=
+  | (b cursor : bytes) (node count : u32) : u32 -> match true with
+    | _ when node == 0              -> count
+    | _ when count == outline_limit -> count
+    | _ -> (
+      let name := match node_kind b node with
+        | 18 -> declared_name b node
+        | _  -> 0;
+      let written := match name with
+        | 0 -> count
+        | _ -> say_symbol b cursor node name count;
+      say_symbols b cursor (next_sibling b node) written
+    )
+
+// A declaration over several lines folds after its first line.
+let say_fold :=
+  | (b cursor : bytes) (declaration count : u32) : u32 -> (
+    let (first, _) := position_of b cursor (node_start b declaration);
+    let (last, _) := position_of b cursor (node_end b declaration);
+    match first < last with
+      | false -> count
+      | true  -> (
+        let _ := match count with
+          | 0 -> 0
+          | _ -> write 44;
+        let _ := say_text "{\"startLine\":" 0;
+        let _ := say_decimal first;
+        let _ := say_text ",\"endLine\":" 0;
+        let _ := say_decimal last;
+        let _ := write 125;
+        count + 1
+      )
+  )
+
+let say_folds :=
+  | (b cursor : bytes) (node count : u32) : u32 -> match true with
+    | _ when node == 0              -> count
+    | _ when count == outline_limit -> count
+    | _ -> (
+      let written := match node_kind b node with
+        | 18 -> say_fold b cursor node count
+        | _  -> count;
+      say_folds b cursor (next_sibling b node) written
+    )
+
+// Symbols for request S and folding ranges for request R, at most 4,096
+// of either. A failed parse or a malformed image gives null.
+let outline_reply :=
+  | (b : bytes) (request : u32) : u32 -> (
+    let n := read_image_word 0;
+    let _ := say_text "{\"jsonrpc\":\"2.0\",\"id\":" 0;
+    let _ := copy_input n;
+    let _ := say_text ",\"result\":" 0;
+    let root := load_tree b;
+    let first := match root with
+      | 0 -> 0
+      | _ -> first_declaration b root;
+    let valid := match root with
+      | 0 -> false
+      | _ -> declarations_valid b first 0;
+    let cursor := alloc 12;
+    let _ := match valid with
+      | false -> say_text "null" 0
+      | true  -> (
+        let _ := write 91;
+        let _ := match request with
+          | 83 -> say_symbols b cursor first 0
+          | _  -> say_folds b cursor first 0;
+        write 93
+      );
+    write 125
+  )

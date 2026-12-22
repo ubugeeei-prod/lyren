@@ -47,6 +47,7 @@ let render_input :=
       | 10 when 0 < doc -> (op, formatting (data, doc, label, tools))
       | 12 when 0 < doc -> hover op data doc host
       | 13 when 0 < doc -> hover op data doc host
+      | 16 when 0 < doc -> (op, outline_input (data, doc, label, tools))
       | _ when snapshot_operation op -> match (length data) < 4 with
         | true -> (op, io_fail "Short LSP snapshot.\n")
         | false -> (
@@ -56,13 +57,25 @@ let render_input :=
       | _ -> (op, io_fail "Invalid LSP host operation.\n")
   )
 
+let outline_stage :=
+  | (tools : analyzers) : bytes -> (
+    let analyzers (_, _, _, _, _, _, _, _, next) := tools;
+    let next_dialect (_, syntax) := next;
+    syntax
+  )
+
 // The formatter may return either text or an error. Both replies and
-// hover rows go back to the router, which has no dependent checker.
+// hover rows go back to the router, which has no dependent checker. An
+// outline reply comes whole from lsp_syntax.
 let reply_stage :=
-  | (server render : bytes) (op : u32) -> match op with
-    | 10 -> server
-    | 12 -> server
-    | _  -> render
+  | (host : service) (op : u32) : bytes -> (
+    let service (server, render, _, tools) := host;
+    match op with
+      | 10 -> server
+      | 12 -> server
+      | 16 -> outline_stage tools
+      | _  -> render
+  )
 
 // Run the host operation that the router asked for, then the stage that
 // renders its reply. The service fills much of a native frame, so this
@@ -70,8 +83,8 @@ let reply_stage :=
 let perform :=
   | (op data uri slot doc : u32) (host : service) : u32 -> (
     let (mode, fd) := render_input (op, data, uri, slot, doc, host);
-    let service (server, render, label, _) := host;
-    let stage := reply_stage server render mode;
+    let stage := reply_stage host mode;
+    let service (_, _, label, _) := host;
     required (invoke (stage, label, fd))
   )
 

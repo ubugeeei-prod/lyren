@@ -269,6 +269,9 @@ let capabilities :=
     let _ := match hinted with
       | true  -> emit ",\"inlayHintProvider\":true"
       | false -> 0;
+    let _ := match next with
+      | true  -> emit ",\"documentSymbolProvider\":true,\"foldingRangeProvider\":true"
+      | false -> 0;
     emit ",\"documentFormattingProvider\":true,\"hoverProvider\":true}}}"
   )
 
@@ -280,6 +283,16 @@ let hint_request :=
   | (b : bytes, method : u32) : bool -> match ((get (b, 0)) / 2) % 2 with
     | 1 -> document_method (b, method, "inlayHint")
     | _ -> false
+
+// A next-dialect session reads document symbols (request S) and folding
+// ranges (request R) from the tree image. Other sessions have neither.
+let outline_request :=
+  | (b : bytes, method : u32) : u32 -> match next_session b with
+    | false -> 0
+    | true  -> match true with
+      | _ when document_method (b, method, "documentSymbol") -> 83
+      | _ when document_method (b, method, "foldingRange")   -> 82
+      | _                                                    -> 0
 
 // Each entry holds a four-digit JSON Unicode escape and an ASCII name.
 // Only scan as far back as the longest mnemonic.
@@ -462,6 +475,18 @@ let unanswered :=
     | _ when config_uri (b, uri)  -> fact_request (b, method)
     | _                           -> false
 
+// Operation 16 asks the host for an outline reply, which lsp_syntax writes
+// whole from the request byte and the encoded ID. A manifest has no tree.
+let outline :=
+  | (b : bytes, uri : u32, id : u32, asked : u32) : u32 ->
+    match next_source (b, uri) with
+      | false -> success (b, 1, id, bytes "null")
+      | true  -> (
+        let _ := write 16;
+        let _ := write asked;
+        identifier (b, id)
+      )
+
 let event : (bytes, u32, u32, u32, u32, u32) -> u32 =
   | (b, method, id, params, file, uri) -> (
     let n = packet (b, 519996, 131076);
@@ -472,6 +497,8 @@ let event : (bytes, u32, u32, u32, u32, u32) -> u32 =
         | 0 -> failure (b, 1, id, 32602, bytes "Document is not open")
         | _ when document_method (b, method, "completion") ->
           math_reply (b, id, params, 519996 + n)
+        | _ when 0 < (outline_request (b, method)) ->
+          outline (b, uri, id, outline_request (b, method))
         | _ when unanswered (b, uri, method) -> success (b, 1, id, bytes "null")
         | _ when (query_kind_of (b, method)) < 4 ->
           query (b, id, params, 519996 + n, uri, query_kind_of (b, method))
@@ -523,6 +550,8 @@ let request : (bytes, u32, u32, u32, u32, u32) -> u32 =
       | _ when (query_kind_of (b, method)) < 4 ->
         document (b, phase, method, id, params)
       | _ when hint_request (b, method) -> document (b, phase, method, id, params)
+      | _ when 0 < (outline_request (b, method)) ->
+        document (b, phase, method, id, params)
       | _ -> failure (b, state, id, 32601, bytes "Method not found")
   )
 
