@@ -65,14 +65,14 @@ let skip_leb :=
     | false -> skip_leb b (p + 1)
 
 // The writer emits the type, function, export and code sections in
-// that order. Return the start of the code section payload.
+// that order. Return the position of the code section's id.
 let code_section :=
-  | (b : bytes) (p : u32) : u32 -> (
-    let (payload, length) = leb_value b (p + 1) 0 1;
-    match get (b, p) with
-      | 10 -> payload
-      | _  -> code_section b (payload + length)
-  )
+  | (b : bytes) (p : u32) : u32 -> match get (b, p) with
+    | 10 -> p
+    | _  -> (
+      let (payload, length) = leb_value b (p + 1) 0 1;
+      code_section b (payload + length)
+    )
 
 // Return the size prefix of the body entry with this function index.
 let body_entry :=
@@ -122,27 +122,59 @@ let reuse_published :=
     0
   )
 
+// Copy the n bytes before p to the n bytes before at, from the last byte
+// down, so a range can move toward higher offsets over itself.
+let copy_down :=
+  | (b : bytes) (at p n : u32) : u32 -> match n with
+    | 0            -> at
+    | _ when n < 4 -> (
+      let _ = put (b, at - 1, get (b, p - 1));
+      copy_down b (at - 1) (p - 1) (n - 1)
+    )
+    | _ -> (
+      let _ = put (b, at - 1, get (b, p - 1));
+      let _ = put (b, at - 2, get (b, p - 2));
+      let _ = put (b, at - 3, get (b, p - 3));
+      let _ = put (b, at - 4, get (b, p - 4));
+      copy_down b (at - 4) (p - 4) (n - 4)
+    )
+
+let move_range :=
+  | (b : bytes) (to from n : u32) : u32 -> match true with
+    | _ when from == to -> to
+    | _ when from < to  -> copy_down b (to + n) (from + n) n
+    | _                 -> copy_range b to b from n
+
 // The new body has passed validation. Overwrite the old entry only if
-// it has the same size and calls the same functions in the same order.
-// The fragment is prepared exactly as session_sections would. Every
-// other live function would hit, so this is the only pending entry.
+// it calls the same functions in the same order. The fragment is
+// prepared exactly as session_sections would. Every other live function
+// would hit, so this is the only pending entry. The code section comes
+// last, so a body of another size moves only the entries after it and
+// changes the section size, which must keep its LEB128 width.
 let patch_body :=
   | (b : bytes) (slot index live : u32) -> (
     let (length, end, added, miss) = prepare_fragment b slot (pending_start 0);
-    let code = code_section b ((module_start 0) + 8);
+    let section = code_section b ((module_start 0) + 8);
+    let (code, code_size) = leb_value b (section + 1) 0 1;
     let (entries, _) = leb_value b code 0 1;
     let entry = body_entry b entries index;
     let (payload, old_length) = leb_value b entry 0 1;
     let start = block_start b slot;
     let stop = start + (value_at (b, (spelling b slot) - 6));
     let old_code = code_after_locals b payload;
-    let last = (payload + old_length) - 1;
+    let after = payload + old_length;
+    let next = (entry + (leb_width length)) + length;
+    let resized = (code_size + next) - after;
+    let module_end = (module_start 0) + (session_size b);
     match true with
-      | _ when differs length old_length -> false
-      | _ when same_calls b old_code last start stop -> (
+      | _ when differs (leb_width resized) (code - (section + 1)) -> false
+      | _ when same_calls b old_code (after - 1) start stop -> (
         let _ = commit_fragments b end added miss;
+        let _ = move_range b next after (module_end - after);
+        let _ = append_leb b (section + 1) resized;
         let written = append_body b entry slot;
         let _ = append_byte b written 11;
+        let _ = store (b, 818009, ((session_size b) + next) - after);
         let _ = store (b, 818012, miss);
         let _ = store (b, 818015, live - miss);
         true
@@ -182,23 +214,6 @@ let bind_object :=
       | _ -> rebuild_body b slot index
   )
 
-// Copy the n bytes before p to the n bytes before at, from the last byte
-// down, so a range can move toward higher offsets over itself.
-let copy_down :=
-  | (b : bytes) (at p n : u32) : u32 -> match n with
-    | 0            -> at
-    | _ when n < 4 -> (
-      let _ = put (b, at - 1, get (b, p - 1));
-      copy_down b (at - 1) (p - 1) (n - 1)
-    )
-    | _ -> (
-      let _ = put (b, at - 1, get (b, p - 1));
-      let _ = put (b, at - 2, get (b, p - 2));
-      let _ = put (b, at - 3, get (b, p - 3));
-      let _ = put (b, at - 4, get (b, p - 4));
-      copy_down b (at - 4) (p - 4) (n - 4)
-    )
-
 // Add delta, possibly wrapped below zero, to an offset at or after from.
 let shift_cell :=
   | (b : bytes) (cell from delta : u32) -> (
@@ -234,10 +249,7 @@ let resize_staged :=
   | (b : bytes) (staged old_width width : u32) -> (
     let from = staged + old_width;
     let to = staged + width;
-    let n = ((model_size b) + 2) - from;
-    let _ = match from < to with
-      | true  -> copy_down b (to + n) (from + n) n
-      | false -> copy_range b to b from n;
+    let _ = move_range b to from (((model_size b) + 2) - from);
     shift_symbols b (value_at (b, 820200)) from (to - from)
   )
 

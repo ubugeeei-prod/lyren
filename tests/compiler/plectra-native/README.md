@@ -8,7 +8,8 @@ The same job runs the [session checks](../../../plectra/native/session.md)
 in session_bounds.lr, session_limits.lr and session_probe.lr. The
 lifecycle checks in session.lr and session_reuse.lr follow the shared
 lifecycle_fixtures.lr. The edit checks in session_edits.lr,
-session_shifts.lr and session_moves.lr follow edit_fixtures.lr.
+session_shifts.lr and session_bodies.lr follow edit_fixtures.lr and
+edit_paths.lr. session_moves.lr follows edit_fixtures.lr alone.
 It also replays the Wire inputs of these cases and the 94 verifier cases
 through the session probe and compares each result with the compiler.
 

@@ -17,14 +17,16 @@ cat "$D/lifecycle.lr" "$Q/session.lr" > "$D/unit.lr"
 cat "$D/lifecycle.lr" "$Q/session_reuse.lr" > "$D/reuse.lr"
 cat "$D/checks.lr" "$Q/session_bounds.lr" > "$D/bounds.lr"
 cat "$D/checks.lr" "$Q/edit_fixtures.lr" > "$D/editing.lr"
-cat "$D/editing.lr" "$Q/session_edits.lr" > "$D/edits.lr"
-cat "$D/editing.lr" "$Q/session_shifts.lr" > "$D/shifts.lr"
+cat "$D/editing.lr" "$Q/edit_paths.lr" > "$D/paths.lr"
+cat "$D/paths.lr" "$Q/session_edits.lr" > "$D/edits.lr"
+cat "$D/paths.lr" "$Q/session_shifts.lr" > "$D/shifts.lr"
+cat "$D/paths.lr" "$Q/session_bodies.lr" > "$D/bodies.lr"
 cat "$D/editing.lr" "$Q/session_moves.lr" > "$D/moves.lr"
 cat "$D/checks.lr" "$Q/session_limits.lr" > "$D/large.lr"
 cat "$D/checks.lr" "$Q/session_probe.lr" > "$D/probe.lr"
 ```
 
-Suites that share helpers keep them in a fixture file between checks.lr
+Suites that share helpers keep them in fixture files between checks.lr
 and their entry, so that each unit stays within the C0 source limit.
 
 [plectra.lr](../../.x/plectra.lr) holds the same lists. Append
@@ -119,20 +121,23 @@ callee must already be live, and the encoded calls must name the same
 indices in the same order. The live set and every index then stay the
 same, so every other live function would hit the cache. The edited
 function is prepared and committed exactly as a full build would. Its
-body entry is written over the old one, which must have the same size.
-A dead function cannot change the module, so the session reports what
-it reports for an unchanged reset. Publishing copies the new object into
-the model. After a length change it also copies the rest of the input
-and moves the declaration offsets behind the object.
+body entry is written over the old one. The code section comes last, so
+a body of another size only moves the later entries and changes the
+section size, which must keep its LEB128 width. A dead function cannot
+change the module, so the session reports what it reports for an
+unchanged reset. Publishing copies the new object into the model. After
+a length change it also copies the rest of the input and moves the
+declaration offsets behind the object.
 
 Any failed condition, including an invalid object, falls back to the
 full path before the cache, module or model changes. Only the full path
 rejects input. An edit to the exports or several objects, an input that
-only extends or truncates the model, a new callee or a wider body take
-it too, as does `session_rebuild`. Replacement always takes the full
-path. A length change adds two passes over the bytes after the object,
-one through staging and one into the model, but no other function is
-read, indexed or encoded again.
+only extends or truncates the model, a new callee or a code section size
+that needs another LEB128 byte take it too, as does `session_rebuild`.
+Replacement always takes the full path. A length change adds two passes
+over the bytes after the object, one through staging and one into the
+model, and a resized body moves the later code entries. No other
+function is read, indexed or encoded again.
 
 The 862,800-byte workspace fits the current C0 arena. Session input and
 the complete edited source are each limited to **108,000 bytes**. The
@@ -170,6 +175,7 @@ resource cases in separate invocations to give each a fresh fuel budget.
 "$D/bounds" < /dev/null
 "$D/edits" < /dev/null
 "$D/shifts" < /dev/null
+"$D/bodies" < /dev/null
 "$D/moves" < /dev/null
 "$D/large" < /dev/null
 printf S | "$D/large"
@@ -192,20 +198,24 @@ ranges past the buffer or across the stored model. It fills the model
 to capacity, so a longer replacement must fail and an equally long one
 must fit.
 
-The edit, shift and move suites share edit_fixtures.lr. They reset each
+The edit, shift and body suites take the base module from
+edit_fixtures.lr and the comparison from edit_paths.lr. They reset each
 edit twice from the same cold start, the second time after a rejected
 update has discarded staging. Status, module bytes and all four counters
 must agree with and without eviction. Only a full build rewrites the
 module header, so a mark over its first byte shows that the first reset
 took the expected path. The edit suite keeps the length. It covers live,
-dead and recursive bodies, a moved name field, an escaped name and each
-fallback named above. Successive edits, a revert that hits the cache and
-a later rebuild must agree with a cold build. The shift suite changes
-the length, including a name that the moved tail overwrites in staging.
-The move suite checks that declarations follow their objects. A
-replacement must find a name moved within its object. After successive
-edits that moved every later object, a rebuild, a cold start and a
-replacement must agree.
+dead and recursive bodies, a moved name field, an escaped name, a wider
+constant and each fallback named above. The shift suite changes the
+length, including a name that the moved tail overwrites in staging. The
+body suite grows the first and last entries, shrinks one in between,
+resizes two in a row and needs a second byte for the section size.
+
+The move suite chains edits on the same base module. Successive edits,
+a revert that hits the cache and a later rebuild must agree with a cold
+build. A replacement must find a name moved within its object. After
+successive edits that moved every later object, a rebuild, a cold start
+and a replacement must agree.
 
 The resource cases exercise 8,500 constants, the input boundary,
 byte-budget eviction and an allocation-free snapshot. With N, 2,400
