@@ -124,7 +124,7 @@ follows abi.lr and handles the slot in both directions:
 | `c_take_status`, after a foreign call | Reads the payload with `c_read_image`, which can still refuse it | Returns the status without reading the slot, which the callee left untouched |
 | `c_give_status`, returning to a foreign caller | Writes the payload with `c_write_image` and returns 0, or refuses without writing | Returns the status without writing. A failure with status 0 is refused, since the caller would read a slot holding no payload |
 
-## Export adapters on x86-64
+## Adapters on x86-64
 
 [abi_x64.lr](abi_x64.lr) follows abi.lr and abi_calls.lr.
 `x64_export (result, params, entry, base, out)` emits machine code that
@@ -154,9 +154,11 @@ a signature `c_lower` refuses, or `x64_unsupported` for no result, a
 result in memory, a piece in a floating register, a member wider than a
 word or more than 32 result words.
 
-`x64_import (result, params, callee, out)` emits the other direction: a
-B0 call of the function that stands for a foreign one, with its first
-block redirected to the adapter, calls the C function at `callee`.
+`x64_import (result, params, callee, out)` in
+[abi_x64_import.lr](abi_x64_import.lr), which follows abi_x64.lr, emits
+the other direction: a B0 call of the function that stands for a foreign
+one, with its first block redirected to the adapter, calls the C function
+at `callee`.
 
 1. Require the argument words on the operand stack, then save r8 and r10,
    which the callee may change.
