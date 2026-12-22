@@ -205,3 +205,21 @@ For negative rows distinguish parsing, resolution, kind and usage errors.
 A parser that rejects every at-sign has no coverage of the latter three.
 As with the migrated [erasure rows](erasure.jsonl), these examples await
 a next-dialect adapter. The spelling-independent usage cases remain valid.
+
+## Independent solver
+
+[Solver scenarios](solver.jsonl) specify the [solver contract](../../spec/solver.md).
+These are pending semantic fixtures, independent of source and diagnostic
+syntax. Each row starts fresh. Names are arbitrary variables of the stated
+sort. Abstract variables have no extra laws. Use exact natural arithmetic
+or unsigned eight-bit wrapping as indicated. Only the indicated facts are
+available. Use sufficient fuel unless the operation overrides it.
+
+A base names an earlier problem to set up before the operation. Check
+counterexamples against all premises and the negated conclusion.
+
+- `checked` requires successful independent replay and, for Lyren,
+  kernel acceptance of the original goal.
+- `open` leaves an obligation unsolved. A countermodel is optional.
+- `invalid` rejects injected evidence without fallback.
+- `identical` compares successful normalized evidence and logical cost.

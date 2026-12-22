@@ -9,6 +9,7 @@ Lyren combines low-latency systems programming, functional programming and machi
 | Chapter | Questions it answers |
 | --- | --- |
 | [Next dialect decisions](elaboration.md) | How do uniform definitions, automatic generalization, checked evidence and erasure interact? |
+| [Independent proof solver](solver.md) | How are omitted proofs found, replayed and checked across language boundaries? |
 | [Source, binding and evaluation](language.md) | How are values, types, proofs, clauses, labels, updates, continuations and syntax extensions written and evaluated? |
 | [Elaboration, computation and proof](types.md) | What can be inferred, specialized, evaluated at build time or erased? What must the kernel check? |
 | [Effects, resources and concurrency](resources.md) | Who owns a place, when can a task suspend, and what happens on failure or cancellation? |

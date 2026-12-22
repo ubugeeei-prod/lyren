@@ -468,7 +468,8 @@ carry `diverge`. Neither divergence, pending effects, foreign claims,
 proposition. State and prove the behavior of such programs against their
 explicit semantics. Do not execute them during conversion.
 
-Automation, including external solvers, supplies checkable evidence.
+Use the [independent in-house solver](solver.md) for omitted proofs.
+All automation must supply independently checkable evidence.
 Fix candidate order and account in deterministic steps. Exhaustion is
 inconclusive. It cannot establish falsity, select a fallback or accept a
 proof. Preserve explicit proof checking when automatic search is disabled.

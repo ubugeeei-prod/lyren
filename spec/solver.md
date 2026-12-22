@@ -1,0 +1,88 @@
+# Independent proof solver
+
+**Accepted design, pre-alpha.** The default elaborator may call the full
+in-house solver for omitted proof arguments. The first implementation can
+support a smaller set of theories. These are internal milestones.
+[Acceptance cases](../tests/elaboration/solver.jsonl) await an adapter.
+
+## Component boundary
+
+Provide a standalone library in this monorepo. A second language must
+be able to submit a typed problem and replay the resulting certificate
+without importing Lyren syntax, its compiler, its kernel or its backend.
+Require no external solver, process, network, libc or global allocator.
+Accept caller-owned storage and return a bounded failure on exhaustion.
+Support static linking. Target an implementation in Lyren with checked
+correctness results for individual algorithms.
+
+The interface takes a versioned theory signature, typed term graph,
+scoped assumptions with stable identities, goal, permitted rules and
+step budget. A session can extend a context and roll back to a snapshot.
+Rollback removes local facts and all their consequences. One-shot and
+incremental calls on the same logical input must agree.
+
+- The host elaborates names, fixes overloads and tracks metas, levels,
+  usage and branch scope. It translates supported constraints and checks
+  proposed substitutions for scope, occurs checks and typing. A solver
+  answer cannot select an overload or assign an arbitrary type.
+- The solver returns evidence, a candidate countermodel, or unknown with
+  a reason. Each evidence node names its rule, premises and conclusion.
+  Reject malformed graphs, cycles, foreign assumptions and unknown rules.
+- The Lyren adapter reconstructs proof terms from the original context.
+  The kernel checks the exact goal independently. A solver verdict,
+  model or failed search never supplies a proof of negation. Invalid
+  evidence fails the declaration. Unknown leaves the obligation open.
+  Explicit proofs remain checkable with search disabled.
+
+## Automatic search
+
+For an omitted proof such as a bound on array access, first check local
+evidence and conversion. Then run applicable built-in theories, including
+their combinations, without an extra keyword. For natural indices, from
+a local proof of i + 1 < n derive i < n by transitivity with i < i + 1.
+Reconstruct that derivation against the same n and i. Neither perform
+a runtime check nor insert a trusted assertion. An unresolved obligation
+requires evidence before the declaration can be accepted.
+
+Allow explicitly scoped lemmas. Importing an unrelated module cannot
+silently extend the rule set. Erasure alone never requests proof search
+for arbitrary data. Apply [usage checks](elaboration.md#ownership-and-erasure)
+to reconstructed terms. Do not use proof search to decide conversion.
+
+The target includes propositional reasoning, congruence, linear integer
+and rational arithmetic, fixed-width bit vectors, polynomial identities
+and inductive constructors. Select theories by the typed operators in
+the problem. Preserve overflow, signedness and rounding semantics.
+A natural number bound cannot be applied to wrapping addition without
+a checked bridge. Keep floating comparison distinct from Path.
+
+Respect constructive logic. Classical reasoning requires appropriate
+evidence, including decidability where needed. Refuting the negation of
+an arbitrary goal gives only double negation. Path reasoning requires
+checked congruence or transport. Never assume proof uniqueness, reflect
+paths into conversion or unfold opaque bodies.
+
+## Reproducibility
+
+Version theory rules, scheduling and logical step costs. Charge for
+rule attempts, including failed attempts, in stable order. Zero steps
+allow no solver attempts. Stop before exceeding the budget. Never use
+elapsed time or worker arrival order to choose evidence. Cancellation
+and resource exhaustion are inconclusive.
+
+Cache by signature, goal, scoped facts, rules, semantics, versions and
+budget. Include host transparency and relevant dependency identities
+when reusing reconstructed proofs. Replay cached evidence and account
+for its logical cost. A warm cache must not bypass a smaller budget.
+Parallelize independent goals and publish results in stable goal order.
+Keep evidence sharing separate from runtime representation.
+
+## Implementation order
+
+1. Exercise standalone submission, scope rollback and certificate replay
+   with natural bounds and a client independent of the Lyren compiler.
+2. Reconstruct the same proofs in Lyren and test corrupted evidence at
+   the kernel boundary. Compare cold and incremental runs.
+3. Expand theory coverage with a checker and negative cases for each
+   rule. Measure time, memory and certificate size per theory. Keep
+   concrete algorithms replaceable behind the contract.
