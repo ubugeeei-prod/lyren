@@ -51,18 +51,19 @@ program without a row fails the replay.
 
 ## Adjacent cases
 
-Each of the first eleven programs lends one stream, one cell or one
-count to a single call. The next five pass an exclusive loan on: a `ref` input
-reborrows it for reading until its call returns, so the reader conflicts
-with an exclusive loan to the same call, a shared loan never becomes
-exclusive, and an input of type `ref (mut t)` takes the exclusive loan
-whole. wide_readers lends the stream to eight nested calls of 21
-arguments, which the checker walks without a native frame for each
-argument, and three_places lends three places to one call, all of whose
-loans end when it returns. The next three show the order of destruction
-that destruction_order starts from, with no custom destructor: an
-owner's own resource first, then its fields from the last one declared,
-and a call's owners from the last one acquired. parenthesized_readers
+Each of the first twelve programs lends one stream, one cell, one option
+or one count to a single call. The next five pass an exclusive loan on:
+a `ref` input reborrows it for reading until its call returns, so the
+reader conflicts with an exclusive loan to the same call, a shared loan
+never becomes exclusive, and an input of type `ref (mut t)` takes the
+exclusive loan whole. wide_readers lends the stream to eight nested
+calls of 21 arguments, which the checker walks without a native frame
+for each argument, and three_places lends three places to one call, all
+of whose loans end when it returns. The next four show the order of
+destruction that destruction_order starts from, with no custom
+destructor: an owner's own resource first, then its fields from the
+last one declared, a call's owners from the last one acquired, and an
+option's payload in its option's turn. parenthesized_readers
 runs two shared loans of one stream, one of them in parentheses. The
 next four consume a buffer on one path only. A frame drops the buffer
 only where an arm kept it, as destruction_conditional asks of a field.
@@ -94,6 +95,7 @@ its body, and one that only reads takes nothing.
 | [parenthesized](cases/parenthesized.lr) | overlap | `(stream)` lends the same place as `stream`. |
 | [moved_while_lent](cases/moved_while_lent.lr) | borrow | The stream cannot move into the call it is lent to. Run anyway, `keep` reads its view after closing the stream: invalid 5. |
 | [cell_while_lent](cases/cell_while_lent.lr) | borrow | Nor can a cell. Run anyway, `keep` reads its view after dropping the cell and the handle in it: invalid 5. |
+| [option_while_lent](cases/option_while_lent.lr) | borrow | Nor can an option. Run anyway, `keep` reads its view after dropping the option and the handle in it: invalid 5. |
 | [nested_writer](cases/nested_writer.lr) | reserve | An argument's own call may not lend the reserved stream exclusively. |
 | [nested_move](cases/nested_move.lr) | reserve | Nor may it take the stream. Run anyway, `reserve` writes to a dropped stream: invalid 5. |
 | [copied_count](cases/copied_count.lr) | reserve | Copying a reserved `u32` only reads it. |
@@ -109,6 +111,7 @@ its body, and one that only reads takes nothing.
 | [field_order](cases/field_order.lr) | order | `pair` with fields `a` then `b` destroys `pair`, then `b`, then `a`. |
 | [nested_fields](cases/nested_fields.lr) | order | A field that owns fields drops them the same way: `outer,third,inner,second,first`. |
 | [inputs_order](cases/inputs_order.lr) | order | `keep (first 1) (second 2)` destroys `second`, then `first`. |
+| [dropped_option](cases/dropped_option.lr) | order | `keep (some (file_handle 1)) (byte_buffer 2)` destroys the buffer, then the handle in the option. |
 | [parenthesized_readers](cases/parenthesized_readers.lr) | overlap | `compare (stream) stream` runs and destroys the stream once. |
 | [retained_buffer](cases/retained_buffer.lr) | conditional | The arm that keeps the buffer leaves it to the frame, which destroys the later file first: `file_handle,byte_buffer`. |
 | [consumed_buffer](cases/consumed_buffer.lr) | conditional | The arm that consumes the buffer destroys it in `consume`, and the frame destroys only the file: `byte_buffer,file_handle`. |
@@ -186,8 +189,12 @@ only a bare name, as the evaluator did before, makes
 parenthesized_readers drop the stream twice, `run: did not complete`.
 Using a view without asking whether its resource lives, as the evaluator
 did before invalid 5, lets moved_while_lent run to `value 4`, `witness:
-differs from the run`, and not looking inside a cell lets cell_while_lent
-run to `value 5` the same way. Giving an exclusive loan to a `ref` input whole,
+differs from the run`. Not looking inside a cell or an option lets
+cell_while_lent or option_while_lent run to `value 5` the same way. An
+option that never drops its payload stops the replay at
+option_while_lent too, and run alone dropped_option then ends with
+invalid 3, a leaked handle. Giving an exclusive
+loan to a `ref` input whole,
 as the checker did before it reborrowed one, rejects case
 reborrowed_reader as a type error, and letting a shared loan pass to a
 `mut` input accepts case strengthened: both stop with `verdict: differs
@@ -252,7 +259,7 @@ printf D | cat - image | ./evaluator
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite, five
-compilations, 45 programs and the 344 of the loan matrix included, in
-4.3 s of user time and 12.8 s of wall time while other builds shared
+compilations, 47 programs and the 344 of the loan matrix included, in
+4.3 s of user time and 13.7 s of wall time while other builds shared
 the machine. On Linux CI the 516 programs of #831 took the suite from
 3.7 to 8.9 seconds.
