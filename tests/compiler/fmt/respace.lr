@@ -1,30 +1,41 @@
-// Rewrite the spaces of a source outside its literals and comments with
-// tests/compiler/syntax/rewrite.lr. Standard input holds a mode byte and
-// a source of at most 24 KiB. A longer source traps instead of being cut.
-// Each space becomes a line break for n, CRLF for r and a tab for t. For
-// b only a single space between two tokens, neither of them a comment,
-// becomes a line break. Any other mode, such as c, gives a line comment
-// on a line of its own. Build it after the syntax library and rewrite.lr.
-// respaced reserves 14 bytes for each source byte, which the arena holds
-// for 24 KiB.
+// Rewrite the whitespace between the tokens of a source, as the
+// next-dialect lexer reads them, so every literal, multiline string and
+// comment keeps its bytes. Standard input holds a mode byte and a source of
+// at most 24 KiB. A longer source, or one the lexer stops on, traps instead
+// of being cut. Each space between tokens outside a comment becomes a line
+// break for n, CRLF for r and a tab for t. For b only a gap of one space
+// between two tokens becomes a line break. Any other mode, such as c, gives
+// a line comment on a line of its own. Build it after the syntax library.
+// The output is written as it is made, so the lexer's arena is the only
+// buffer.
+let respace_limit := 24576
+
 let respace_read :=
-  | (buffer : bytes) (i : u32) : u32 -> (
+  | (b : bytes) (i : u32) : u32 -> (
     let c := read 0;
     match true with
       | _ when c == 4294967295 -> i
-      | _ when i == (size buffer) -> write 256
+      | _ when i == respace_limit -> write 256
       | _ -> (
-        let _ := put (buffer, i, c);
-        respace_read buffer (i + 1)
+        let _ := put (b, syntax_source_base + i, c);
+        respace_read b (i + 1)
       )
   )
 
-let respace_write :=
+let respace_text :=
   | (text : bytes) (i : u32) : u32 -> match i < (size text) with
     | false -> 0
     | true  -> (
       let _ := write (get (text, i));
-      respace_write text (i + 1)
+      respace_text text (i + 1)
+    )
+
+let respace_span :=
+  | (b : bytes) (i end : u32) : u32 -> match i < end with
+    | false -> 0
+    | true  -> (
+      let _ := write (source_byte b i);
+      respace_span b (i + 1) end
     )
 
 let respace_with :=
@@ -33,47 +44,62 @@ let respace_with :=
   | (116 : u32) : bytes -> "\t"
   | (_ : u32)   : bytes -> "\n// | x -> y\n"
 
-// A space in code with a token byte on each side. A slash after it may
-// start a comment.
-let respace_between :=
-  | (source : bytes) (i : u32) : bool -> match true with
-    | _ when i == 0 -> false
-    | _ when (i + 1) == (size source) -> false
-    | _ when lex_space (get (source, i - 1)) -> false
-    | _ when lex_space (get (source, i + 1)) -> false
-    | _ when (get (source, i + 1)) == 47 -> false
-    | _ -> true
+// Write the gap from i to end with each space outside a comment replaced.
+// A gap holds only whitespace and line comments, so a slash in it starts a
+// comment, which runs to its line break.
+let respace_gap :=
+  | (b replacement : bytes) (i end : u32) (comment : bool) : u32 ->
+    match i < end with
+      | false -> 0
+      | true  -> (
+        let c := source_byte b i;
+        let _ := match true with
+          | _ when comment -> write c
+          | _ when c == 32 -> respace_text replacement 0
+          | _ -> write c;
+        let inside := match true with
+          | _ when c == 10 -> false
+          | _ when c == 47 -> true
+          | _ -> comment;
+        respace_gap b replacement (i + 1) end inside
+      )
 
-// Copy source into target, a line break for each space between tokens.
-let respace_breaks :=
-  | (source target : bytes) (i state : u32) : u32 -> match i < (size source) with
-    | false -> 0
-    | true  -> (
-      let c := get (source, i);
-      let broken := match state with
-        | 0 when c == 32 -> respace_between source i
-        | _ -> false;
-      let byte := match broken with
-        | true  -> 10
-        | false -> c;
-      let _ := put (target, i, byte);
-      respace_breaks source target (i + 1) (rewrite_state source i state)
-    )
+// A gap of one space between two tokens becomes a line break.
+let respace_break :=
+  | (b : bytes) (i end : u32) (between : bool) : u32 -> match between with
+    | false -> respace_span b i end
+    | true  -> match (source_byte b i) == 32 with
+      | true  -> write 10
+      | false -> respace_span b i end
 
-let respace_broken :=
-  | (source : bytes) : bytes -> (
-    let target := alloc (size source);
-    let _ := respace_breaks source target 0 0;
-    target
+// Write the gap before each token, then the token's own bytes.
+let respace_tokens :=
+  | (b : bytes) (mode i previous : u32) : u32 -> (
+    let start := token_start b i;
+    let last := (token_kind b i) == token_eof;
+    let between := match true with
+      | _ when i == 0 -> false
+      | _ when last -> false
+      | _ -> (start - previous) == 1;
+    let _ := match mode with
+      | 98 -> respace_break b previous start between
+      | _  -> respace_gap b (respace_with mode) previous start false;
+    match last with
+      | true  -> 0
+      | false -> (
+        let _ := respace_span b start (token_end b i);
+        respace_tokens b mode (i + 1) (token_end b i)
+      )
   )
 
 let main :=
   | (_ : u32) -> (
     let mode := read 0;
-    let buffer := alloc 24576;
-    let source := rewrite_exact buffer (respace_read buffer 0);
-    let variant := match mode with
-      | 98 -> respace_broken source
-      | _  -> respaced source (respace_with mode);
-    respace_write variant 0
+    let b := alloc syntax_arena_size;
+    let length := respace_read b 0;
+    let _ := syntax_reset b length;
+    let _ := lex_tokens b 0 length;
+    match syntax_failed b with
+      | true  -> write 256
+      | false -> respace_tokens b mode 0 0
   )
