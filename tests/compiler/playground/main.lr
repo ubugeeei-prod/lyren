@@ -37,8 +37,8 @@ let check_locator :=
     check_inspector dir (native_tool dir "playground-inspect")
   )
 
-// The generator, a reusable chunk for frames and the code table.
-let page_tools := new (bytes, bytes, bytes)
+// The generator, a reusable chunk for frames, the code table and scripts.
+let page_tools := new (bytes, bytes, page_texts)
 
 let generate :=
   | (dir generator frames name : bytes) -> (
@@ -51,14 +51,14 @@ let generate :=
 // the whole page small enough to read and decode here.
 let check_small :=
   | (dir : bytes) (tools : page_tools) -> (
-    let page_tools (generator, chunk, codes) := tools;
+    let page_tools (generator, chunk, texts) := tools;
     let source := scratch_file dir "playground-small.lr";
     let _ := save (source, "let main :=\n  | (_ : u32) -> 0\n");
     let image := c0_image dir source "playground-small";
     let module := wasm_module dir image "playground-small";
     let modules := page_modules (module, module, module, module, module);
     let frames := scratch_file dir "playground-small-frames";
-    let _ := page_frames frames chunk codes modules;
+    let _ := page_frames frames chunk modules texts;
     let page := generate dir generator frames "playground-small.html";
     check_small_page (whole_file page) (whole_file module)
   )
@@ -70,7 +70,7 @@ let refuse :=
 // A count above the compiler's bound fails before the module is read.
 let refuse_frames :=
   | (dir : bytes) (tools : page_tools) (modules : page_modules) -> (
-    let page_tools (generator, chunk, codes) := tools;
+    let page_tools (generator, chunk, texts) := tools;
     let count := example_count_expected;
     let first := example_file 0;
     let frames := scratch_file dir "playground-refused";
@@ -80,38 +80,52 @@ let refuse_frames :=
     let _ := refuse dir generator frames;
     let invalid := scratch_file dir "playground-invalid.lr";
     let _ := save (invalid, "let \xff\n");
-    let _ := write_frames frames chunk invalid codes modules count 0 "";
+    let _ := write_frames frames chunk invalid modules texts count 0 "";
     let _ := refuse dir generator frames;
-    let _ := write_frames frames chunk first codes modules count 0 "\n";
+    let _ := write_frames frames chunk first modules texts count 0 "\n";
     let _ := refuse dir generator frames;
-    let _ := write_frames frames chunk first codes modules (count - 1) 0 "";
+    let _ := write_frames frames chunk first modules texts (count - 1) 0 "";
     let _ := refuse dir generator frames;
-    let _ := write_frames frames chunk first codes modules count 1 "";
+    let _ := write_frames frames chunk first modules texts count 1 "";
     refuse dir generator frames
   )
 
-// A table row needs a code, a title and a hint, and the table a row.
-let refuse_codes :=
-  | (dir : bytes) (tools : page_tools) (modules : page_modules) -> (
-    let page_tools (generator, chunk, _) := tools;
+// Replace the code table or the scripts with the given text.
+let refuse_text :=
+  | (dir : bytes) (tools : page_tools) (modules : page_modules) (table : bool)
+    (text : bytes) -> (
+    let page_tools (generator, chunk, page_texts (codes, scripts)) := tools;
+    let replacement := scratch_file dir "playground-bad-text";
+    let _ := save (replacement, text);
+    let texts := match table with
+      | true  -> page_texts (replacement, scripts)
+      | false -> page_texts (codes, replacement);
     let frames := scratch_file dir "playground-refused";
-    let table := scratch_file dir "playground-bad-codes.txt";
-    let _ := save (table, "11\tType mismatch\n");
-    let _ := page_frames frames chunk table modules;
-    let _ := refuse dir generator frames;
-    let _ := save (table, "");
-    let _ := page_frames frames chunk table modules;
+    let _ := page_frames frames chunk modules texts;
     refuse dir generator frames
+  )
+
+// A table row needs a code, a title and a hint, and the table a row. The
+// scripts must be ASCII and start and end as scripts.lr writes them.
+let refuse_texts :=
+  | (dir : bytes) (tools : page_tools) (modules : page_modules) -> (
+    let _ := refuse_text dir tools modules true "11\tType mismatch\n";
+    let _ := refuse_text dir tools modules true "";
+    let worker := "<script type=\"text/plain\" id=\"worker\">\n";
+    let _ := refuse_text dir tools modules false (append_bytes (worker, "</script>"));
+    let _ := refuse_text dir tools modules false "<script>\n</script>\n";
+    let ending := "\xe2\x80\xa6</script>\n";
+    refuse_text dir tools modules false (append_bytes (worker, ending))
   )
 
 // The last slot holds another file, which must still be a wasm1 module.
 let refuse_last :=
   | (dir : bytes) (tools : page_tools) (modules : page_modules) (last : bytes) -> (
-    let page_tools (generator, chunk, codes) := tools;
+    let page_tools (generator, chunk, texts) := tools;
     let page_modules (compiled, checker, backend, locator, _) := modules;
     let replaced := page_modules (compiled, checker, backend, locator, last);
     let frames := scratch_file dir "playground-refused";
-    let _ := page_frames frames chunk codes replaced;
+    let _ := page_frames frames chunk replaced texts;
     refuse dir generator frames
   )
 
@@ -134,16 +148,17 @@ let main :=
     let _ := check_locator dir buf;
     let _ := run_examples dir 0;
     let generator := compile (dir, generator_unit dir buf, "playground-page");
-    let tools := page_tools (generator, alloc 8192, code_table dir buf);
-    let page_tools (_, chunk, codes) := tools;
+    let texts := page_texts (code_table dir buf, page_scripts dir buf);
+    let chunk := alloc 8192;
+    let tools := page_tools (generator, chunk, texts);
     let frames := scratch_file dir "playground-frames";
-    let _ := page_frames frames chunk codes modules;
+    let _ := page_frames frames chunk modules texts;
     let page := generate dir generator frames "playground.html";
     let again := generate dir generator frames "playground-again.html";
     let _ := identical (page, again);
     let _ := check_markup (page_prefix page);
     let _ := check_small dir tools;
     let _ := refuse_frames dir tools modules;
-    let _ := refuse_codes dir tools modules;
+    let _ := refuse_texts dir tools modules;
     refuse_modules dir tools modules
   )

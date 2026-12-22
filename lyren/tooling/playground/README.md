@@ -62,15 +62,21 @@ do cat "$f"; echo; done > "$work/codes.lr"
 "$seed" < "$work/codes.b0" > "$work/codes"
 chmod 700 "$work/codes"
 "$work/codes" > "$work/codes.txt"
-for f in lyren/std/utf8.lr "$doc"/{document,check,html}.lr \
-  lyren/tooling/book/module.lr \
-  "$page"/{limits,catalog,inputs,reference,worker,script,page}.lr
+for f in lyren/std/utf8.lr "$doc"/{document,check,html}.lr "$page/limits.lr" \
+  "$page"/{worker,script,scripts}.lr
+do cat "$f"; echo; done > "$work/scripts.lr"
+"$work/c0" < "$work/scripts.lr" > "$work/scripts.b0"
+"$seed" < "$work/scripts.b0" > "$work/scripts"
+chmod 700 "$work/scripts"
+"$work/scripts" > "$work/scripts.html"
+for f in lyren/std/utf8.lr "$doc"/{document,check,html}.lr "$page/limits.lr" \
+  lyren/tooling/book/module.lr "$page"/{catalog,inputs,reference,page}.lr
 do cat "$f"; echo; done > "$work/page.lr"
 "$work/c0" < "$work/page.lr" > "$work/page.b0"
 "$seed" < "$work/page.b0" > "$work/page"
 chmod 700 "$work/page"
-for f in "$work"/{compiler,checker,backend,locate,inspect}.wasm "$work/codes.txt" \
-  "$page"/examples/{uppercase,count,clauses}.lr \
+for f in "$work"/{compiler,checker,backend,locate,inspect}.wasm \
+  "$work"/{codes.txt,scripts.html} "$page"/examples/{uppercase,count,clauses}.lr \
   lyren/compiler/examples/{tree,example}.lr "$page/examples/unknown.lr"
 do wc -c < "$f" | tr -d ' '; cat "$f"; done > "$work/frames"
 "$work/page" < "$work/frames" > "$work/playground.html"
@@ -82,16 +88,23 @@ each B0 program to an object and link it with `/usr/bin/ld` instead of
 running the seed on it.
 
 The generator reads the compiler, checker, backend, locate and inspect
-modules, the code table that [codes.lr](codes.lr) prints, then one
-program per example in the order of [catalog.lr](catalog.lr). A frame is
-a decimal byte count, LF and exactly that many bytes. The generator
-checks every frame before it writes the first byte of HTML. Each program
-must be UTF-8 and at most 81,919 bytes. Each module must have the wasm1
-envelope that the [book packager](../book/module.lr) checks: the byte
-I/O imports, one `run` export and fixed memory. The engine still
-validates instructions. Each table row is a one- or two-digit code, TAB,
-a title, TAB, a hint and LF, in printable ASCII. A malformed or missing
-frame or a trailing byte exits with status 1 and no output.
+modules, the code table that [codes.lr](codes.lr) prints, the scripts
+that [scripts.lr](scripts.lr) writes, then one program per example in
+the order of [catalog.lr](catalog.lr). A frame is a decimal byte count,
+LF and exactly that many bytes. The generator checks every frame before
+it writes the first byte of HTML. Each program must be UTF-8 and at most
+81,919 bytes. Each module must have the wasm1 envelope that the
+[book packager](../book/module.lr) checks: the byte I/O imports, one
+`run` export and fixed memory. The engine still validates instructions.
+Each table row is a one- or two-digit code, TAB, a title, TAB, a hint
+and LF, in printable ASCII. The scripts must be ASCII and start and end
+as scripts.lr writes them. A malformed or missing frame or a trailing
+byte exits with status 1 and no output.
+
+The scripts are a separate unit because C0 compiles every literal byte
+to about five instructions. Together with the page they came within
+5,000 instructions of C0's 65,536-instruction limit. Apart, each unit
+has room to grow.
 
 ## Examples
 
@@ -166,10 +179,11 @@ Linux in the native job.
 * Run needs `main` and Check does not. Both reject an empty program.
 * Every example that runs gives the output in the table on its input,
   natively. C0 rejects the last one where the table says.
-* Two generations of the page and of every module are identical. The
-  menu lists the examples in order. The editor and every example template
-  match their file and input after unescaping, with no raw angle bracket.
-  Every control and the stated limits precede the modules.
+* Two generations of the page, the scripts and every module are
+  identical. The menu lists the examples in order. The editor and every
+  example template match their file and input after unescaping, with no
+  raw angle bracket. Every control and the stated limits precede the
+  modules.
 * The code list has one row for each of the 34 codes, from E1 to E57,
   with the message table's titles and hints escaped as text.
 * A page built around one small module decodes, block by block, to that
@@ -177,7 +191,9 @@ Linux in the native job.
   limits.
 * An empty input, an oversized count, invalid UTF-8, a trailing byte, a
   missing or short frame, source in a module slot, a WASI command, a
-  table row without a hint and an empty table each fail without output.
+  table row without a hint, an empty table, and scripts that are cut
+  short, start elsewhere or hold a non-ASCII byte each fail without
+  output.
 
 No browser or Wasm engine runs in CI. The scripts and the engine's
 handling of the modules need a browser check: open the page from disk,
