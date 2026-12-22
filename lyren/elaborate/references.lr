@@ -4,8 +4,9 @@
 // scope, so a name they shadow never counts as a reference.
 //
 // The same walk reads the calls of a recursive function group when
-// register 28 holds one: a call of a member records its size-change graph
-// and any other use of a member is an escape. In this filter a binding's
+// register 28 holds one: a call of a member records its size-change graph,
+// unless a lazy field in the place its function returns guards it, and
+// any other use of a member is an escape. In this filter a binding's
 // type word holds its size: zero when its value has no known relation to
 // an input of the function being read, else that input's position plus
 // one, doubled, plus one when the value is strictly smaller. The last two
@@ -124,22 +125,26 @@ let constructs :=
       | _ -> (form_of g (found - 1)) == form_constructor
   )
 
+// Whether a declaration belongs to a coinductive group of types.
+let coinductive_member :=
+  | (g : bytes) (index : u32) : bool -> (
+    let root := component_of g index;
+    match root with
+      | 0 -> false
+      | _ -> (group_status g (root - 1)) == group_coinductive
+  )
+
 // Decomposing a value strictly shrinks it, unless its constructor belongs
 // to a coinductive group, whose values may go on forever.
 let payload_size :=
   | (b e g : bytes) (constructor sized : u32) : u32 -> (
     let found := referent b e constructor;
-    let sum := match found with
-      | 0 -> 0
-      | _ -> declaring_sum g (found - 1);
-    let root := match found with
-      | 0 -> 0
-      | _ -> component_of g sum;
-    match true with
-      | _ when found == 0 -> strictly_smaller sized
-      | _ when root == 0 -> strictly_smaller sized
-      | _ when (group_status g (root - 1)) == group_coinductive -> 0
-      | _ -> strictly_smaller sized
+    let endless := match found with
+      | 0 -> false
+      | _ -> coinductive_member g (declaring_sum g (found - 1));
+    match endless with
+      | true  -> 0
+      | false -> strictly_smaller sized
   )
 
 // Bind the names an arm's payload introduces. A constructor inside it, as
@@ -201,18 +206,27 @@ let walk :=
           | true  -> ascend e (walk_node b e g node)
     )
 
+// A group, the end of a sequence and each arm of a match carry the place
+// that the function whose calls are read returns, see termination.lr.
 let walk_node :=
-  | (b e g : bytes) (node : u32) : u32 -> match node_kind b node with
-    | 1  -> refer b e g node
-    | 7  -> walk_apply b e g node
-    | 10 -> walk_sequence b e g (first_child b node) (binding_count e)
-    | 11 -> walk_ascription b e g node
-    | 12 -> walk_clauses b e g node (first_child b node)
-    | 17 -> walk_match b e g node
-    | 24 -> walk_alternatives b e g (first_child b node)
-    | 25 -> walk_assignment b e g node
-    | 26 -> walk b e g (first_child b node)
-    | _  -> walk_children b e g (first_child b node)
+  | (b e g : bytes) (node : u32) : u32 -> (
+    let returned := place_of g node;
+    match node_kind b node with
+      | 1  -> refer b e g node
+      | 7  -> walk_apply b e g node returned
+      | 8  -> (
+        let _ := carry_place g (first_child b node) returned;
+        walk_children b e g (first_child b node)
+      )
+      | 10 -> walk_sequence b e g (first_child b node) (binding_count e) returned
+      | 11 -> walk_ascription b e g node
+      | 12 -> walk_clauses b e g node (first_child b node)
+      | 17 -> walk_match b e g node returned
+      | 24 -> walk_alternatives b e g (first_child b node)
+      | 25 -> walk_assignment b e g node
+      | 26 -> walk b e g (first_child b node)
+      | _  -> walk_children b e g (first_child b node)
+  )
 
 // An interface reads no binder inside a type, as (n : u32) -> array u8 n,
 // whose name scopes over the rest and may shadow a declaration.
@@ -230,15 +244,21 @@ let walk_children :=
     )
 
 // A call of a member of the group whose calls are read records its graph,
-// and its arguments are walked as usual.
+// unless a lazy field delays it, and its arguments are walked as usual.
+// A constructor in the place returned delays its lazy fields.
 let walk_apply :=
-  | (b e g : bytes) (node : u32) : u32 -> (
+  | (b e g : bytes) (node returned : u32) : u32 -> (
     let head := first_child b node;
     let callee := member_named b e g head;
-    match callee with
-      | 0 -> walk_children b e g head
+    let constructor := match returned with
+      | 0 -> 0
+      | _ -> delaying_constructor b e g head;
+    let delayed := returned == place_delayed;
+    match true with
+      | _ when 0 < constructor -> walk_constructed b e g (constructor - 1) head
+      | _ when callee == 0 -> walk_children b e g head
       | _ -> (
-        let _ := record_call b e g node (callee - 1);
+        let _ := record_call b e g node (callee - 1) delayed;
         walk_children b e g (next_sibling b head)
       )
   )
@@ -247,10 +267,14 @@ let walk_apply :=
 // type first, then its names, which keep the size of a value that names a
 // local.
 let walk_sequence :=
-  | (b e g : bytes) (element mark : u32) : u32 -> match element with
+  | (b e g : bytes) (element mark returned : u32) : u32 -> match element with
     | 0 -> pop_bindings e mark
     | _ -> (
       let patterns := first_child b element;
+      let next := next_sibling b element;
+      let _ := match next with
+        | 0 -> carry_place g element returned
+        | _ -> 0;
       let _ := match (node_kind b element) == tree_binding with
         | true  -> (
           let value := last_child b patterns;
@@ -258,7 +282,7 @@ let walk_sequence :=
           bind_patterns b e (first_child b patterns) (size_at b e value)
         )
         | false -> walk b e g element;
-      walk_sequence b e g (next_sibling b element) mark
+      walk_sequence b e g next mark returned
     )
 
 let last_child :=
@@ -302,7 +326,7 @@ let bind_inputs :=
 
 // Each clause binds its inputs for its result type, guard and body. Only
 // the clauses of the function whose calls are read give their inputs a
-// size.
+// size, and their bodies are the place it returns.
 let walk_clauses :=
   | (b e g : bytes) (list clause : u32) : u32 -> match clause with
     | 0 -> 0
@@ -312,6 +336,7 @@ let walk_clauses :=
       let first := match list == (load_word g 36) with
         | true  -> 1
         | false -> 0;
+      let _ := carry_place g (clause_body b clause) first;
       let _ := bind_inputs b e g (first_child b patterns) first;
       let _ := walk_children b e g (next_sibling b patterns);
       let _ := pop_bindings e mark;
@@ -332,23 +357,24 @@ let bind_arm :=
   )
 
 let walk_arms :=
-  | (b e g : bytes) (arm sized : u32) : u32 -> match arm with
+  | (b e g : bytes) (arm sized returned : u32) : u32 -> match arm with
     | 0 -> 0
     | _ -> (
       let mark := binding_count e;
       let patterns := first_child b arm;
+      let _ := carry_place g (last_child b patterns) returned;
       let _ := bind_arm b e g (first_child b patterns) sized;
       let _ := walk_children b e g (next_sibling b patterns);
       let _ := pop_bindings e mark;
-      walk_arms b e g (next_sibling b arm) sized
+      walk_arms b e g (next_sibling b arm) sized returned
     )
 
 let walk_match :=
-  | (b e g : bytes) (node : u32) : u32 -> (
+  | (b e g : bytes) (node returned : u32) : u32 -> (
     let subject := first_child b node;
     let _ := walk b e g subject;
     let arms := first_child b (next_sibling b subject);
-    walk_arms b e g arms (size_at b e subject)
+    walk_arms b e g arms (size_at b e subject) returned
   )
 
 // A constructor's payload is a list of types after its name.
