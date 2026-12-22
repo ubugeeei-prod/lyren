@@ -11,8 +11,9 @@
 //   calls a provider. The parameter is the provider's increment.
 //
 // The subject is c for change, ly_change of the peer fixtures, a for add,
-// their ly_add, or s for seven, whose seventh word goes on the stack. A
-// trap in an adapter or in Lyren code exits with status 1.
+// their ly_add, s for seven, whose seventh word goes on the stack, or m for
+// measure, whose result goes through memory. A trap in an adapter or in
+// Lyren code exits with status 1.
 
 let hex_nibble :=
   | (character : u32) : u32 -> match character < 58 with
@@ -112,6 +113,27 @@ let seven_caller :=
     code_with (text, 98, expected)
   )
 
+// The measure caller, 182 bytes. It fills 32 bytes at rsp with a5, passes
+// their address in rdi, 30 in esi and 7 in edx, and sentinels in rbx and
+// rbp. The adapter follows at offset 182, a displacement of 111. It exits 0
+// when rbx and rbp survive, rax returns the address, the record holds 37,
+// 23, the expected product at offset 123 of cmp, 4, the half 2 and false,
+// and the four bytes after the record are still a5; 3 otherwise.
+let measure_caller :=
+  | (expected : u32) : bytes -> (
+    let filled := "4883ec2048b8a5a5a5a5a5a5a5a54889042448894424084889442410";
+    let pointed := "48894424184889e7be1e000000ba07000000";
+    let sentinels := "48bb111111111111111148bd2222222222222222";
+    let call := "e86f000000";
+    let saved := "48b911111111111111114839cb755448b922222222222222224839cd7545";
+    let address := "4839e07540833c2425753a837c2404177533817c2408d20000007529";
+    let rest := "837c240c04752266837c241002751a807c2412007513817c2414a5a5a5a57509";
+    let exits := "31ffb83c0000000f05bf03000000b83c0000000f05";
+    let calling := glued (glued (filled, pointed), glued (sentinels, call));
+    let checks := glued (glued (saved, address), glued (rest, exits));
+    code_with (glued (calling, checks), 123, expected)
+  )
+
 // The ly_change provider, 25 bytes: the count from bits 32 to 63 of rdi
 // plus the increment at offset 9, wrapping, back in bits 32 to 63 of rax,
 // and the tag from dil with its low bit flipped in al. The padding bits of
@@ -133,6 +155,17 @@ let seven_provider :=
     let registers := "8d04778d045001d08d0488428d04804401c0428d0488428d0448";
     let stacked := "8b4c24088d04c829c883c000c3";
     code_with (glued (registers, stacked), 37, increment)
+  )
+
+// The measure provider, 48 bytes: from esi and edx it stores the sum plus
+// the increment at offset 5, the difference, the product and the quotient,
+// then the remainder as a half and below as a byte at rdi, and returns
+// rdi in rax.
+let measure_provider :=
+  | (increment : u32) : bytes -> (
+    let sum := "89d18d440e00890789f029c889470489f00fafc189470889f031d2f7f1";
+    let rest := "89470c6689571039ce0f92c08847124889f8c3";
+    code_with (glued (sum, rest), 5, increment)
   )
 
 let read_all :=
@@ -160,8 +193,21 @@ let words_of :=
     | 0 -> tail
     | _ -> words_of (n - 1, c_param (c_scalar (c_unsigned 32), tail))
 
+// What measure returns: u32 sum, difference, product and quotient, a u16
+// remainder at offset 16 and a bool at 18, 20 bytes with alignment 4.
+let measured :=
+  | (_ : u32) : c_value -> (
+    let below := c_member ("below", c_boolean, c_members_end);
+    let remainder := c_member ("remainder", c_unsigned 16, below);
+    let quotient := c_member ("quotient", c_unsigned 32, remainder);
+    let product := c_member ("product", c_unsigned 32, quotient);
+    let difference := c_member ("difference", c_unsigned 32, product);
+    c_struct (c_member ("sum", c_unsigned 32, difference))
+  )
+
 // The C signature of a subject: change passes and returns the header, add
-// passes two u32 and seven passes seven, and both return one.
+// passes two u32 and seven passes seven, and both return one, and measure
+// passes two and returns its record.
 let subject_signature :=
   | (subject : u32) : (c_result, c_params) -> (
     let word := c_returning (c_scalar (c_unsigned 32));
@@ -171,6 +217,7 @@ let subject_signature :=
         let header := c_struct (c_member ("tag", c_unsigned 8, count_member));
         (c_returning header, c_param (header, c_params_end))
       )
+      | 109 -> (c_returning (measured 0), words_of (2, c_params_end))
       | 115 -> (word, words_of (7, c_params_end))
       | _   -> (word, words_of (2, c_params_end))
   )
@@ -217,6 +264,7 @@ let link_export :=
     let (result, params) := subject_signature subject;
     let caller := match subject with
       | 99  -> change_caller expected
+      | 109 -> measure_caller expected
       | 115 -> seven_caller expected
       | _   -> add_caller expected;
     let caller_at := 4194304 + (size elf);
@@ -235,6 +283,7 @@ let link_import :=
     let (result, params) := subject_signature subject;
     let provider := match subject with
       | 99  -> change_provider increment
+      | 109 -> measure_provider increment
       | 115 -> seven_provider increment
       | _   -> add_provider increment;
     let provider_at := 4194304 + (size elf);
