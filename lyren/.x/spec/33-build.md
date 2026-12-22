@@ -2,8 +2,8 @@
 
 [32 · Implementation and compatibility](32-toolchain.md) · [Contents](README.md) · [34 · Development artifacts and incremental reuse](34-artifacts.md)
 
-**Accepted target, pre-alpha.** Today the [workspace driver](../../cli/)
-reads a declaration subset with a [dedicated reader](../../cli/config.lr).
+**Accepted target, pre-alpha.** Today the [workspace driver](../../build/)
+reads a declaration subset with a [dedicated reader](../../build/config.lr).
 The examples below describe the target language. They are not bootstrap
 inputs. See [acceptance scenarios](../tests/build.jsonl).
 

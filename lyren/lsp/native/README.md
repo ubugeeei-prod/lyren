@@ -20,9 +20,9 @@ only, insert `compiler/dependent/dialect.lr` between those files.
 | `lsp_render` | shared prefix, [checker sources][checker], `lsp/render.lr` |
 | `check` | [C0 sources](../../bootstrap/c0/core/), `compiler/check_entry.lr` |
 | `types` | [C0 sources](../../bootstrap/c0/core/), `compiler/types.lr` |
-| `config` | `cli/manifest.lr`, `cli/config.lr`, `cli/config_entry.lr` |
-| `lint` | `tooling/lint.lr` |
-| `fmt` | `tooling/fmt.lr` |
+| `config` | `build/manifest.lr`, `build/config.lr`, `build/config_entry.lr` |
+| `lint` | `lint/lint.lr` |
+| `fmt` | `fmt/fmt.lr` |
 
 [checker]: ../../compiler/dependent/README.md#checker-source-order
 
@@ -34,7 +34,7 @@ executable with mode 0700. Each unit starts with the same four files.
 lyren/compiler/backends/native/process.lr
 lyren/compiler/backends/native/host_process.lr
 lyren/compiler/backends/native/report_process.lr
-lyren/cli/native/records.lr
+lyren/build/native/records.lr
 ```
 
 Append the following files for `lsp`.
@@ -70,7 +70,7 @@ Check both statuses before installing the executable.
 ## Launch and test
 
 The CLI dispatches `lr lsp` to operation 16. The
-[workspace host](../../cli/native/workspace_host.lr) replaces the launcher
+[workspace host](../../build/native/workspace_host.lr) replaces the launcher
 process and preserves descriptors 0, 1 and 2. A successful exec never returns.
 
 Launch with a normalized absolute path. The host checks the spelling of
@@ -102,7 +102,7 @@ input shares one instruction budget. Use the Linux process tests for the
 
 ## Opt in to template diagnostics
 
-In a private build, stage the [template checker](../../cli/templates/),
+In a private build, stage the [template checker](../../build/templates/),
 its three S0 helpers, `macro-facts`, `macro-stage` and the packaged
 [checker entry](../../compiler/dependent/executable.lr) named
 `dependent-cli`. Start the host directly
@@ -155,7 +155,7 @@ and forks a validator per window, retaining any partial scalar. Invalid
 UTF-8 takes precedence over the router's size error. A failed phase-one
 edit discards the whole batch.
 
-The [record store](../../cli/native/records.lr) holds packets in an anonymous
+The [record store](../../build/native/records.lr) holds packets in an anonymous
 file. The dense index retains two offsets per open document. Lookup compares
 URI bytes linearly. Closing swaps in the last entry. At a request boundary
 the host copies only live records when discarded data reaches the live size

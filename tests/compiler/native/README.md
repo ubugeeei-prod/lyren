@@ -29,7 +29,7 @@ are left there for the caller. Nothing is installed or published.
 
 ## Build
 
-Use the [native process bindings](../../../lyren/cli/native/). The
+Use the [native process bindings](../../../lyren/build/native/). The
 standalone host self-test has its own entry point and is excluded here.
 
 Set LOWER0 to the supplied seed path and BUILD and DIR to distinct, fresh
@@ -41,7 +41,7 @@ BUILD=$(mktemp -d)
 DIR=$(mktemp -d)
 C=lyren/bootstrap/c0/core
 N=lyren/compiler/backends/native
-H=lyren/cli/native
+H=lyren/build/native
 T=tests/compiler/native
 
 cat "$C"/{lexer,image,signatures,expressions,variants,emit,clauses}.lr "$N/process_entry.lr" > "$BUILD/bind.lr"

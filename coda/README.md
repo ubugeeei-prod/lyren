@@ -1,7 +1,7 @@
 # Coda
 
 Build the verifier, [Wasm compiler and RPN front end](native/) with
-the [native workspace driver](../lyren/cli/). From the repository root
+the [native workspace driver](../lyren/build/). From the repository root
 on Linux x86-64 run the following commands.
 
 ```

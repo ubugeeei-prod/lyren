@@ -51,7 +51,7 @@ Check the build-time filter separately. Hex pairs below denote input bytes.
 ## Process integration
 
 For Linux process builds, prepend the
-[LRP4 common prefix](../../../lyren/cli/native/tools/README.md) to the
+[LRP4 common prefix](../../../lyren/build/native/tools/README.md) to the
 unit before binding. Check for `LRP4` followed by twenty little-endian
 32-bit import indices and the B0 image. Link with the current Linux
 process linker and repeat the native checks on x86-64 Linux. The library

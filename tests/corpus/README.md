@@ -45,7 +45,7 @@ chmod 700 "$work/c0"
 cat "$c"/{lexer,image,signatures,expressions,variants,emit,clauses}.lr "$n/process_entry.lr" | "$work/c0" | "$seed" > "$work/bind"
 cat "$n"/{linux_x64,linux_process}.lr | "$work/c0" | "$seed" > "$work/link"
 chmod 700 "$work/bind" "$work/link"
-cat "$n"/{process,host_process}.lr lyren/cli/native/host.lr \
+cat "$n"/{process,host_process}.lr lyren/build/native/host.lr \
   lyren/lsp/{common,json}.lr .x/audit.lr tests/corpus/{compare,request,verify,run}.lr |
   "$work/bind" | "$work/link" > "$work/runner"
 chmod 700 "$work/runner"

@@ -37,7 +37,7 @@ below belong in common.lr. Stop on a failed build command.
 ```sh
 C=lyren/bootstrap/c0/core
 N=lyren/compiler/backends/native
-H=lyren/cli/native
+H=lyren/build/native
 T=tests/compiler/curry
 D=.work/curry
 mkdir -p "$D"

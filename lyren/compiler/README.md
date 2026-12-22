@@ -34,8 +34,8 @@ compiler and backend generations. The [standalone build](standalone/) first
 compiles the Linux backend from source, then runs the resulting B0 image
 on itself to produce a native backend. The [saved image](../../tests/bootstrap/lower.b0)
 serves as a comparison fixture. The compiler tests use
-[native suites](../../tests/compiler/suites.lr). The [workspace driver](../cli/#run-lr)
-runs native filters. The [archive tests](../cli/#embedded-tool-archive)
+[native suites](../../tests/compiler/suites.lr). The [workspace driver](../build/#run-lr)
+runs native filters. The [archive tests](../build/#embedded-tool-archive)
 exercise `//driver:pack` independently.
 
 ## Checked S0 occurrences

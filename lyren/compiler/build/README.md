@@ -64,7 +64,7 @@ across packages. A package that lists an imported target stops with C5.
 
 The [app module](../../../tests/compiler/build/modules/app.lr) describes
 the app member of the CLI's
-[package fixture](../../cli/tests/packages/). Its rows equal the dedicated
+[package fixture](../../build/tests/packages/). Its rows equal the dedicated
 reader's rows for the checked-in manifest, and the planner builds the same
 plan for `//app:run` from either source.
 
@@ -166,7 +166,7 @@ dialect declares a workspace yet. The package installs the front end as
 `configure` and the prelude, `lyren/std/build/build.lr` followed by
 `host.lr`, as `configure.lr`.
 
-Operation 48 of the [tool helper](../../cli/native/tools/) joins the
+Operation 48 of the [tool helper](../../build/native/tools/) joins the
 prelude and the module, runs the front end and C0, and returns the
 program. A rejection comes back located in the module: the helper
 subtracts the prelude's length from the offset, and a location inside
@@ -174,7 +174,7 @@ the prelude, such as a host function that writes, becomes offset 0. The
 driver runs the program on the request `MEMBER`, `HOST`, `HOST` and adds
 the rows to the workspace graph. From there the planner and the action
 cache treat them like the reader's rows. The
-[request checks](../../cli/tests/requests.lr) replace the app manifest
+[request checks](../../build/tests/requests.lr) replace the app manifest
 of the CLI's package fixture with the
 [app module](../../../tests/compiler/build/modules/app.lr), and the
 build reuses the manifest's product. After a rejection nothing runs and

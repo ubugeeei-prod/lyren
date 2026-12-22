@@ -31,7 +31,7 @@ Use a TMPDIR that permits execution. Stop on the first error.
 ```sh
 set -e
 LOWER0=lyren/bootstrap/b0/mlir/linux0.static
-H=lyren/cli/native
+H=lyren/build/native
 C=lyren/bootstrap/c0/core
 N=lyren/compiler/backends/native
 T=tests/compiler/llvm
@@ -141,7 +141,7 @@ expected output and ASCII exit code. Operation `d` returns raw B0 for
 binary mode for 59–75. For source cases, compile the named file. For
 slot cases, compile the concatenation of the C0 sources and slot_cases.lr
 and feed the mode to that generator. For profiles, concatenate
-lyren/cli/{manifest,config,config_entry}.lr in that order and run the
+lyren/build/{manifest,config,config_entry}.lr in that order and run the
 compiled checker on the profile text. Operation `c` takes the decimal
 B0 byte length, LF and IR after the selector. It exits silently with
 status 0 on success or 1 on rejection.

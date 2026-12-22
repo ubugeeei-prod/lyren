@@ -41,7 +41,7 @@ All consumers should use the same immutable document revision. Token spelling, c
 | Rename | Binding identity and references | Refuse ambiguous edits |
 | Build | Closed terms, proof and borrow checks | Block affected output |
 
-The [document library](../../tooling/document/) splits text into lines and reuses identical line nodes. Real multiline recovery will need lexical and parser state at splice boundaries. The current formatter edits only simple single-line bindings.
+The [document library](../../document/) splits text into lines and reuses identical line nodes. Real multiline recovery will need lexical and parser state at splice boundaries. The current formatter edits only simple single-line bindings.
 
 ## Incremental work
 

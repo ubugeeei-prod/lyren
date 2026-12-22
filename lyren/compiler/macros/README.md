@@ -174,7 +174,7 @@ Use this tool only for positions known to refer to the expanded unit.
 The filter diagnostic alone does not identify the phase. Expansion errors
 already refer to the input and resource errors can use sentinel positions.
 The ordinary CLI and editor do not yet request this translation. The
-[opt-in checker](../../cli/templates/) performs it automatically.
+[opt-in checker](../../build/templates/) performs it automatically.
 
 ## Native replay
 
@@ -188,12 +188,12 @@ same seven core files followed by process_entry.lr in
 the following concatenation.
 
 1. lyren/compiler/backends/native/{process,host_process,report_process}.lr
-2. lyren/cli/native/host.lr
+2. lyren/build/native/host.lr
 3. tests/compiler/native/{run,elf}.lr
 4. tests/compiler/macros/{rejections,limits,replay,standalone}.lr
 
 Bind the runner and check the LRP4 tag and twenty little-endian import
-indices preceding B0. Use the [Darwin process linker](../../cli/native_darwin.md)
+indices preceding B0. Use the [Darwin process linker](../../build/native_darwin.md)
 or the Linux linker built from linux_x64.lr followed by linux_process.lr.
 
 ~~~text

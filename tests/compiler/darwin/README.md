@@ -1,10 +1,10 @@
 # Darwin arm64 process tests
 
 Start at the repository root with the native compiler, lowerer, binder
-and process linker from [Build lr](../../../lyren/cli/native_darwin.md#build-lr).
+and process linker from [Build lr](../../../lyren/build/native_darwin.md#build-lr).
 Keep `tools`, `native`, `sdk` and the absolute private `work` from that build.
 Use Bash or Zsh with error checking. Discard output from any failed step.
-Run the [LRP1 checks](../../../lyren/cli/native_darwin.md#acceptance-replay)
+Run the [LRP1 checks](../../../lyren/build/native_darwin.md#acceptance-replay)
 with the same linker.
 
 ## Bind and link
@@ -15,7 +15,7 @@ and the shared workspace record store.
 
 ```
 cases=tests/compiler/darwin
-shared=lyren/cli/native
+shared=lyren/build/native
 cat "$native"/{process,host_process}.lr > "$work/imports.lr"
 cat "$work/imports.lr" "$shared/host.lr" "$cases/host.lr" > "$work/host.lr"
 cat "$work/imports.lr" "$cases/clock.lr" > "$work/clock.lr"
@@ -126,12 +126,12 @@ the fourth tag byte to `5` must also fail before any object output.
 
 ## Workspace commands
 
-Follow the [workspace build](../../../lyren/cli/native_darwin.md#workspace-integration).
+Follow the [workspace build](../../../lyren/build/native_darwin.md#workspace-integration).
 Keep the test entry beside `workspace-tools` so the custom linker can
 use its B0 to ELF lowerer. Use a fresh directory for each suite.
 
 ```bash
-cat "$package/api.lr" lyren/cli/tests/{linker,check}.lr .x/wasi_tests.lr \
+cat "$package/api.lr" lyren/build/tests/{linker,check}.lr .x/wasi_tests.lr \
   > "$package/test.lr"
 "$package/bind" < "$package/test.lr" > "$package/test.lrp"
 "$package/link" < "$package/test.lrp" > "$package/test.o"

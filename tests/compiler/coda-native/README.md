@@ -23,7 +23,7 @@ directory D. Assemble these units from the repository root.
 N=lyren/compiler/backends/native
 V=tests/compiler/coda
 Q=tests/compiler/coda-native
-cat "$N"/{process,host_process}.lr lyren/cli/native/host.lr \
+cat "$N"/{process,host_process}.lr lyren/build/native/host.lr \
   "$V"/{fixtures,limits,cases}.lr "$Q/cases.lr" > "$D/common.lr"
 cat "$D/common.lr" "$V/probe_io.lr" "$Q/probe.lr" > "$D/checker.lr"
 cat "$D/common.lr" tests/compiler/native/{run,elf}.lr \

@@ -54,7 +54,7 @@ from the repository root. Change `H` if the staged LRP2 files move.
 
 ```sh
 set -e
-H=lyren/cli/native
+H=lyren/build/native
 C=lyren/bootstrap/c0/core
 N=lyren/compiler/backends/native
 T=tests/compiler/typefacts

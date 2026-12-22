@@ -7,7 +7,7 @@ state, linking and correctness checks. We have no matched Go latency baseline.
 
 ## Mac baseline · 2026-12-21
 
-macOS 26.6.2 arm64, checkout `af91b7618759`, local [CLI](../../lyren/cli/README.md#run-lr)
+macOS 26.6.2 arm64, checkout `af91b7618759`, local [CLI](../../lyren/build/README.md#run-lr)
 `lr192` (1,342,944 bytes,
 SHA-256 `0a68034e4f955ea1bbe12333582adf27c14cc0500af63684506f9ebe2b8dd97d`).
 

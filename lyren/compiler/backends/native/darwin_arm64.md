@@ -8,7 +8,7 @@ exit status before linking. Malformed input traps before the first output
 byte, including bad records after Halt.
 
 For a standalone Mac `lr` with argv, files and buffered streams, see the
-[Darwin process linker and replay](../../../cli/native_darwin.md).
+[Darwin process linker and replay](../../../build/native_darwin.md).
 That entry accepts LRP1 through LRP4. The plain lowerer here accepts only B0.
 
 ## Build and run on Apple silicon

@@ -85,7 +85,7 @@ bindings that merely pass a result along.
   constructors and `match` arms on separate lines. Indent and align sibling
   bars. Align arrows within short groups.
 - Keep parentheses and matches shallow.
-  [Source lint](../lyren/tooling/README.md#source-lint) warns at the fourth
+  [Source lint](../lyren/lint/README.md#source-lint) warns at the fourth
   nested parenthesis in an expression (L1) and the fourth nested `match`
   at increasing indentation (L2).
 - Aim for **88 columns** of code. Break long calls at argument boundaries.

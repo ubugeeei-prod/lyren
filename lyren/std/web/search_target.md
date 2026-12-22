@@ -33,7 +33,7 @@ The [replay](../../../tests/compiler/book/hooks.lr) compares the discovered
 bindings with [the explicit selection](search_bindings.lr). An input
 setter or a focus call would change that comparison.
 
-For [web-link --wasm](../../cli/web/#emit-webassembly), use step 1 as
+For [web-link --wasm](../../build/web/#emit-webassembly), use step 1 as
 the prefix and join steps 3 and 4 for the client. The driver supplies
 step 2 on both passes.
 

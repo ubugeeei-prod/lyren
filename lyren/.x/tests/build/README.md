@@ -86,10 +86,10 @@ therefore makes a scenario unsupported, never passed or failed.
 
 ## Run it
 
-On Linux x86-64 the [workspace fixtures](../../../cli/tests/workspace.lr)
+On Linux x86-64 the [workspace fixtures](../../../build/tests/workspace.lr)
 stage [stage.lr](stage.lr), which stages this replay with the trace
 driver. On Apple silicon, build the
-[workspace package](../../../cli/native_darwin.md#workspace-integration)
+[workspace package](../../../build/native_darwin.md#workspace-integration)
 into `package`, then from the repository root run
 
 ```bash

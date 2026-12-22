@@ -24,7 +24,7 @@ use the native process bindings and the Lyren host library.
 ```sh
 set -e
 test -x "$LOWER0"
-H=lyren/cli/native
+H=lyren/build/native
 C=lyren/bootstrap/c0/core
 N=lyren/compiler/backends/native
 T=tests/compiler/wasm
@@ -107,8 +107,8 @@ cat "$N/process.lr" "$N/host_process.lr" "$H/host.lr" \
     "$T/cases.lr" "$T/module.lr" "$T/profiles.lr" "$T/probe.lr" > "$D/probe.lr"
 { cat "$W/lower.lr"; echo; cat "$W/wasm1.lr"; } > "$D/wasm1.lr"
 { cat "$W/lower.lr"; echo; cat "$W/wasi1.lr"; } > "$D/wasi1.lr"
-cat lyren/cli/manifest.lr lyren/cli/config.lr lyren/cli/config_entry.lr > "$D/config.lr"
-cat lyren/cli/plan.lr > "$D/plan.lr"
+cat lyren/build/manifest.lr lyren/build/config.lr lyren/build/config_entry.lr > "$D/config.lr"
+cat lyren/build/plan.lr > "$D/plan.lr"
 cat "$C"/{lexer,image,signatures,expressions,variants,emit,clauses}.lr "$N/process_entry.lr" > "$D/bind.lr"
 cat "$N/linux_x64.lr" "$N/linux_process.lr" > "$D/link.lr"
 ```

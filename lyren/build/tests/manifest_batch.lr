@@ -1,0 +1,43 @@
+// The batch reader answers each counted manifest with the config tool's
+// rows and an empty line. A long workspace manifest before a short one
+// checks that the reused buffer starts clean. A rejection keeps every
+// earlier reply and ends with what config prints for that file alone.
+let counted :=
+  | (h : u32) -> cat (digits (length h), lf 0, h)
+
+let reply :=
+  | (tools : u32, h : u32) -> append (run_filter (under (tools, "config"), h), lf 0)
+
+// Return stdout from a reader that must reject its input with status 1.
+let rejection :=
+  | (exe : u32, input : u32) -> (
+    let fd := io_result (host_memfd "input\x00");
+    let _ := emit_data (fd, input);
+    let _ := position_fd (fd, 0);
+    let status := capture_fd (exe, fd, 0);
+    let data := stream 1;
+    let _ := ensure ((length (stream 2)) == 0, "Unexpected reader stderr.\n");
+    let _ := ensure (status == 1, "Expected a manifest rejection.\n");
+    data
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let _ := initialize_driver 0;
+    let tools := arg 1;
+    let batch := under (tools, "manifests");
+    let app := file (literal "lyren/build/tests/packages/app/.config.lr");
+    let shared := file (literal "lyren/build/tests/packages/shared/.config.lr");
+    let root := file (literal ".config.lr");
+    let first := reply (tools, shared);
+    let second := reply (tools, root);
+    let third := reply (tools, app);
+    let frames := cat (counted shared, counted root, counted app);
+    let replies := run_filter (batch, frames);
+    let _ := ensure (same (replies, cat (first, second, third)), "Wrong batch.\n");
+    let bad := literal "let bad = nope";
+    let alone := rejection (under (tools, "config"), bad);
+    let partial := rejection (batch, cat (counted app, counted bad, counted shared));
+    let _ := ensure (same (partial, append (third, alone)), "Wrong rejection.\n");
+    out (literal "Manifest batches passed.\n")
+  )

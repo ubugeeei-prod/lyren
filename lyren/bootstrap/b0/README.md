@@ -33,7 +33,7 @@ Use the [fixed Linux lowerer](mlir/#first-boot-with-the-fixed-linux-seed)
 or [bootstrap on Apple silicon](mlir/#apple-silicon). Both paths turn
 the [C0 image](../c0/core/compiler.b0) into a native compiler and check
 the regenerated images and native output. See the [standalone tools](../../compiler/standalone/)
-for packaging and the [driver](../../cli/native.md) for real file input.
+for packaging and the [driver](../../build/native.md) for real file input.
 
 The [native replay](../../../tests/compiler/native/) builds its own
 compiler generations and checks exact output, malformed images and
