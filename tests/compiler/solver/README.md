@@ -13,6 +13,10 @@ process and exits zero with empty stderr.
 4. Pass client phases A and B through the solver process.
 5. Require the phase R report to equal
    [report.txt](../../solver/report.txt) byte for byte.
+6. Build the [kernel adapter](../../../lyren/compiler/dependent/solver.lr)
+   from the dependent checker core and run it once per phase B frame.
+   The joined lines must equal [kernel.txt](../../solver/kernel.txt).
 
 On failure inspect `DIR/phase`, `DIR/frames`, `DIR/outputs`,
-`DIR/second`, `DIR/wire-cases` and `DIR/report`.
+`DIR/second`, `DIR/wire-cases`, `DIR/report`, `DIR/kernel-input` and
+`DIR/kernel`.
