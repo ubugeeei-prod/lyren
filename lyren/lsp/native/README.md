@@ -22,7 +22,7 @@ only, insert `compiler/dependent/dialect.lr` between those files.
 | `types` | [C0 sources](../../bootstrap/c0/core/), `compiler/types.lr` |
 | `config` | `cli/manifest.lr`, `cli/config.lr`, `cli/config_entry.lr` |
 | `lint` | `tooling/lint.lr` |
-| `layout` | `tooling/layout.lr` |
+| `fmt` | `tooling/fmt.lr` |
 
 [checker]: ../../compiler/dependent/README.md#checker-source-order
 

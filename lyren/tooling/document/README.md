@@ -87,7 +87,7 @@ negative, fractional and out-of-domain protocol numbers before conversion.
   for the complete result.
 * `format doc` returns fresh UTF-8. Only plain ASCII assignments with no
   holes can change. Triple quotes and block comment openers protect the
-  entire document. The separate [S0 layout pass](../layout.lr) handles
+  entire document. The separate [S0 layout pass](../fmt.lr) handles
   typed clauses and sums.
 
 ## Cost and limits

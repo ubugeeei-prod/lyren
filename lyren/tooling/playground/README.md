@@ -13,7 +13,7 @@ WebAssembly and runs them in a worker.
 | inspect | [inspect.lr](inspect.lr) | Summarize the image and module that Run built |
 | share | [share.lr](share.lr) | Encode and decode a shared address |
 | lint | [lint.lr](../lint.lr) itself | Lint: the source lint's L1 to L6 |
-| format | [layout.lr](../layout.lr) itself | Format: the S0 layout tool |
+| format | [fmt.lr](../fmt.lr) itself | Format: the S0 formatter |
 
 Each module is a B0 image lowered by the wasm1 backend. Run passes the
 program to the compiler, the image to the backend and standard input to
@@ -66,7 +66,7 @@ cat "$core"/{lexer,image,signatures,expressions,variants,emit,clauses}.lr \
 "$work/wasm1" < "$work/share.b0" > "$work/share.wasm"
 "$work/c0" < lyren/tooling/lint.lr > "$work/lint.b0"
 "$work/wasm1" < "$work/lint.b0" > "$work/lint.wasm"
-"$work/c0" < lyren/tooling/layout.lr > "$work/format.b0"
+"$work/c0" < lyren/tooling/fmt.lr > "$work/format.b0"
 "$work/wasm1" < "$work/format.b0" > "$work/format.wasm"
 for f in lyren/lsp/common.lr lyren/cli/messages.lr "$page/codes.lr"
 do cat "$f"; echo; done > "$work/codes.lr"
