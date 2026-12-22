@@ -84,17 +84,23 @@ let export_binder :=
   )
 
 // The test linker: the modules with adapter.lr, which links an ELF with
-// SysV peers through a subject's export or import adapter.
+// SysV peers through a subject's export or import adapter. With their
+// comments the unit would pass C0's 81,919 input bytes, so bind_input.lr
+// drops indentation and whole-line comments first, as the workspace
+// builder does. The compiled image is the same.
 let adapter_linker :=
   | (dir : bytes, buffer : bytes) : bytes -> (
-    let unit := append_bytes (dir, "abi-adapter.lr");
-    let fd := unit_file unit;
+    let joined := append_bytes (dir, "abi-adapter-joined.lr");
+    let fd := unit_file joined;
     let _ := abi_part (fd, buffer, "lyren/compiler/backends/native/abi.lr");
     let _ := abi_part (fd, buffer, "lyren/compiler/backends/native/abi_calls.lr");
     let _ := abi_part (fd, buffer, "lyren/compiler/backends/native/abi_x64.lr");
     let _ := abi_part (fd, buffer, "lyren/compiler/backends/native/abi_x64_import.lr");
     let _ := abi_part (fd, buffer, "tests/compiler/abi/adapter.lr");
-    let _ := checked (host_close fd, unit);
+    let _ := checked (host_close fd, joined);
+    let trim := compile (dir, "lyren/build/native/bind_input.lr", "abi-trim");
+    let unit := append_bytes (dir, "abi-adapter.lr");
+    let _ := run (dir, trim, joined, unit, false, 0);
     compile (dir, unit, "abi-adapter")
   )
 
@@ -206,7 +212,8 @@ let adapted_runs :=
     let _ := swap_runs tools;
     let _ := digest_runs tools;
     let _ := lifted_runs tools;
-    placeholder_runs tools
+    let _ := placeholder_runs tools;
+    callback_runs tools
   )
 
 // Seven words, the last on the stack: 1 to 7 weigh 140 in either
@@ -382,6 +389,21 @@ let placeholder_runs :=
     let ringing := bound_elf (tools, "bell_call");
     let _ := import_run (tools, ringing, 98, 0, "bell-imported", "\x41\x00");
     import_run (tools, ringing, 98, 1, "bell-plus-one", "\x42\x00")
+  )
+
+// A callback from C, a code pointer then a context: each sums it over 0
+// to 3 through inner's adapter, which calls the code pointer with the
+// context first. The callback reads 10 through the context, so 10 i + 1
+// sums to 64: 64 passes and 65 exits 3. A null code pointer traps at the
+// first invocation, exit 1 rather than a fault, and with n 0 it is never
+// invoked, so 0 comes back.
+let callback_runs :=
+  | (tools : abi_tools) : u32 -> (
+    let summing := bound_elf (tools, "each");
+    let _ := linked_run (tools, summing, (110, 101, 64), "each-invoked", 0, alloc 0);
+    let _ := linked_run (tools, summing, (110, 101, 65), "each-mismatch", 3, alloc 0);
+    let _ := linked_run (tools, summing, (110, 90, 64), "each-null-code", 1, alloc 0);
+    linked_run (tools, summing, (110, 85, 0), "each-null-unused", 0, alloc 0)
   )
 
 let listing :=

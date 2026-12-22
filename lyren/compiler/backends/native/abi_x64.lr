@@ -147,22 +147,33 @@ let x64_member_words :=
       | 8 -> x64_member_words (later, n + 2)
       | _ -> x64_member_words (later, n + 1)
 
+// A callback's pieces hold its code pointer from byte 0 and its context
+// from byte 8, as a record of two addresses would, and Lyren code holds
+// each as two words.
+let x64_callback :=
+  | (_ : u32) : c_value -> (
+    let context := c_member ("context", c_address, c_members_end);
+    c_struct (c_member ("code", c_address, context))
+  )
+
 // The words of the parameters from n on: those of each member, two for a
-// span.
+// span and four for a callback.
 let x64_words :=
   | (params : c_params, n : u32) : u32 -> match params with
-    | c_params_end          -> n
-    | c_param (value, rest) ->
+    | c_params_end                  -> n
+    | c_param (value, rest)         ->
       x64_words (rest, x64_member_words (c_value_members value, n))
-    | c_bytes_param rest    -> x64_words (rest, n + 2)
+    | c_bytes_param rest            -> x64_words (rest, n + 2)
+    | c_callback_param (_, _, rest) -> x64_words (rest, n + 4)
 
 // The words of a function's input and of its result, counting the one word
 // that stands for an empty parameter list or a void result.
 let x64_input_words :=
   | (params : c_params) : u32 -> match params with
-    | c_params_end    -> 1
-    | c_param _       -> x64_words (params, 0)
-    | c_bytes_param _ -> x64_words (params, 0)
+    | c_params_end       -> 1
+    | c_param _          -> x64_words (params, 0)
+    | c_bytes_param _    -> x64_words (params, 0)
+    | c_callback_param _ -> x64_words (params, 0)
 
 let x64_result_words :=
   | (result : c_result) : u32 -> match result with
@@ -313,34 +324,47 @@ let x64_lift_span :=
       | false -> (false, lifted)
   )
 
+// The words of the first parameter from its pieces, and the parameters
+// after it. A callback's code pointer and context pass through unchecked:
+// only an invocation needs the code pointer.
+let x64_parameter :=
+  | (out : bytes, at : u32, params : c_params, pieces : c_pieces)
+    : (bool, u32, c_params) -> match params with
+    | c_params_end                  -> (false, at, params)
+    | c_bytes_param rest            -> (
+      let (fine, next) := x64_lift_span (out, at, pieces);
+      (fine, next, rest)
+    )
+    | c_param (value, rest)         -> (
+      let (fine, next) := x64_argument (out, at, value, pieces);
+      (fine, next, rest)
+    )
+    | c_callback_param (_, _, rest) -> (
+      let (fine, next) := x64_argument (out, at, x64_callback 0, pieces);
+      (fine, next, rest)
+    )
+
 // Every argument's words in order, read before the fuel takes r8.
 let x64_arguments :=
   | (out : bytes, at : u32, params : c_params, passed : c_passed) : (bool, u32) ->
     match passed with
       | c_passed_end                -> (true, at)
-      | c_passed_as (pieces, later) -> match params with
-        | c_params_end           -> (false, at)
-        | c_bytes_param rest     -> (
-          let (fine, next) := x64_lift_span (out, at, pieces);
-          match fine with
-            | true  -> x64_arguments (out, next, rest, later)
-            | false -> (false, next)
-        )
-        | c_param (value, rest)  -> (
-          let (fine, next) := x64_argument (out, at, value, pieces);
-          match fine with
-            | true  -> x64_arguments (out, next, rest, later)
-            | false -> (false, next)
-        )
+      | c_passed_as (pieces, later) -> (
+        let (fine, next, rest) := x64_parameter (out, at, params, pieces);
+        match fine with
+          | true  -> x64_arguments (out, next, rest, later)
+          | false -> (false, next)
+      )
 
 // The words of the arguments, or for an empty parameter list the word that
 // stands for it: xor eax, eax, then push eax.
 let x64_inputs :=
   | (out : bytes, at : u32, params : c_params, passed : c_passed) : (bool, u32) ->
     match params with
-    | c_params_end    -> (true, x64_push_word (out, x64_two (out, at, 49, 192)))
-    | c_param _       -> x64_arguments (out, at, params, passed)
-    | c_bytes_param _ -> x64_arguments (out, at, params, passed)
+    | c_params_end       -> (true, x64_push_word (out, x64_two (out, at, 49, 192)))
+    | c_param _          -> x64_arguments (out, at, params, passed)
+    | c_bytes_param _    -> x64_arguments (out, at, params, passed)
+    | c_callback_param _ -> x64_arguments (out, at, params, passed)
 
 // Fuel, then a B0 call: the return address after these instructions, 7, 3,
 // 5 and 2 bytes long, goes on the return stack before the jump.
