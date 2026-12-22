@@ -79,9 +79,13 @@ Ordinary `lr check`, `lr types` and editor snapshots use the same
 [token scan](dialect.lr). The scan skips line comments, escaped
 quoted bytes and whitespace. It recognizes a ranked `type`, a `: level`
 annotation or `forall (`. S0 has no `@` or braces, so either one selects
-dependent checking at once. S0 declarations can bind these names, including
-forward references. For example, `let level := u32` keeps `: level` an
-S0 annotation and a function called `type` can still take a number.
+dependent checking at once. S0 has no `nat` or `usage` type either, so
+`: nat` and `: usage` count like `: level`. S0 declarations can bind these
+names, including forward references. For example, `let level := u32`
+keeps `: level` an S0 annotation and a function called `type` can still
+take a number. Binding any of `level`, `nat` or `usage` keeps all three
+annotations in S0, as in the [contract fragment](../../.x/spec/contracts.lr)
+that defines `usage`.
 A ranked annotation such as `: type 0` selects dependent checking even in
 mixed input. See [S0 names](../../../tests/dependent/s0_names.lr).
 
