@@ -121,7 +121,7 @@ in-memory JavaScript compiler on Node.js and are not comparable.
 
 Each round runs in one forked child to stay within native instruction
 limits. The parent waits before starting the next round. One anonymous
-memory file holds 12 bytes of measurements and a 961,100-byte session.
+memory file holds 12 bytes of measurements and an 862,800-byte session.
 The child saves the warm workspace before the cold start. The next child
 restores it in the same executable. The checkpoint contains buffer offsets
 and never crosses a build boundary. Wire input and a saved Wasm module
