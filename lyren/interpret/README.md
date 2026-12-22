@@ -35,7 +35,7 @@ resolutions that the checker's request `E` wrote for the same image
 follow the image. Each must name an application in the image and a
 nominal declaration of the unit, the table must end the input and hold at
 most 256 records, or nothing runs and the filter prints
-`unsupported tree`. Trimmed, the filter takes 60,110 bytes and 14,601
+`unsupported tree`. Trimmed, the filter takes 60,460 bytes and 14,685
 of C0's 21,999 tokens.
 
 ```text
@@ -223,7 +223,7 @@ outcome.
 | resources | 2,048 |
 | values | 4,096 records of 16 bytes |
 | steps | 200,000, plus one per declaration of its name's bucket or capture a name lookup compares and one per source byte a capture check scans |
-| depth | 40 nested evaluations |
+| depth | 31 nested evaluations, constructions and applications of leftover arguments, within B0's 255 native frames |
 | resolutions | 256 resolved `default` calls, read before the run |
 
 The arena takes 100,420 bytes beside the syntax arena. A value is never

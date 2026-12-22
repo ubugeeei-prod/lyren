@@ -98,6 +98,9 @@ Each case changes one thing next to a row or another case.
 | [partial_resource](cases/partial_resource.lr) | capture_resource | A partial application that would keep a handle stays unsupported. |
 | [over_order](cases/over_order.lr) | argument_order | Arguments left over apply to the call's value, after its body ran. |
 | [lookup_cost](cases/lookup_cost.lr) | argument_order | 1,110 calls beside 200 unused declarations stay inside the step budget, since a lookup compares one name bucket. |
+| [depth_within](cases/depth_within.lr) | argument_order | A chain of 28 nested calls runs inside the depth limit. |
+| [depth_calls](cases/depth_calls.lr) | depth_within | A chain of 34 ends with `limit 7`, where it used to run out of B0's native frames and print nothing. |
+| [depth_records](cases/depth_records.lr) | record_failure | Records whose initializers construct the next one, 28 deep, end with `limit 7` too. |
 
 ## Controls
 
@@ -126,6 +129,10 @@ Each of these changes made the replay fail when its cases were added.
   stopped as `unsupported 2`.
 - Charging each lookup a step per declaration of the unit, as before
   name buckets. Case lookup_cost then ends `limit 6`.
+- Keeping the depth limit at 40 evaluations. Case depth_calls then traps
+  natively, and the evaluator's filter exits 1 with no line.
+- Not counting a construction as a level. Case depth_records then traps
+  the same way.
 
 ## Run on Apple silicon
 
@@ -148,5 +155,5 @@ printf L | cat - image | ./evaluator
 ```
 
 On darwin-01 a replica of the suite's harness, whose `build` links
-Mach-O objects with the system linker, ran the whole suite in 8.9 s,
-including five compilations and 28 programs.
+Mach-O objects with the system linker, ran the whole suite in 9.1 s,
+including five compilations and 31 programs.
