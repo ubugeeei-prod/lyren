@@ -263,8 +263,8 @@ never stalls.
 
 ## Deterministic generators
 
-[random.lr](random.lr) implements random.seed, random.step and
-random.rng.fill_bytes of
+[random.lr](random.lr) implements random.seed, random.step,
+random.rng.fill_bytes and random.distribution.sample of
 [library profile 1](../.x/spec/19-services.md#required-operation-contracts)
 for one pinned generator, as plain S0 outside the manifest. There is no
 default algorithm, implicit seed, host entropy or clock: a caller names
@@ -276,6 +276,7 @@ the generator and gives every seed byte.
 | `generator_step s` | random.step, pure | `stepped (word, successor)` |
 | `source_of s` | a byte stream of s with nothing held back | `byte_source` |
 | `fill_bytes region b` | random.rng.fill_bytes into the whole region | the successor `byte_source` |
+| `sample d budget s` | random.distribution.sample of `uniform (low, high)` with at most `budget` draws | `sampled (item, successor)`, or `sample_failed` with `empty_range (low, high)` or `draws_exhausted` and the state after the draws |
 
 The one generator, `counter32`, is the test-only fixture of the profile,
 version 1: its four-byte little-endian seed is the first word, and each
@@ -290,6 +291,20 @@ result. `generator_step` is random.step under another name, because
 traversal.lr already declares `step`. The
 [counter program](../.x/tests/services/README.md) checks
 services_counter.
+
+`uniform (low, high)` gives every word of [low, high) the same
+probability. Taking a word modulo the width would favor the 2^32 mod
+width smallest remainders, so `sample` rejects that many of the smallest
+words and draws again, and maps the rest by remainder. A rejected draw
+still steps the state, and a failed sample returns the state after its
+draws, so the next sample resumes there. Rejection is unbounded for a
+source that keeps emitting small words: counter32 from 0 rejects
+2147483647 words before the first item of a width of 2147483649. Each
+call therefore takes a budget, and spending it fails as `draws_exhausted`
+rather than returning a biased item. A width of 2^32 cannot be written
+as a half-open range of words, and there is no other distribution yet.
+The [sample program](../.x/tests/services/README.md) checks the
+rejection, the budgets and the edges of both.
 
 ## Atomic orders
 

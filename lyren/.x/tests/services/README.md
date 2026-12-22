@@ -24,6 +24,7 @@ status 0, an empty stderr and exactly that output.
 | [bad_count.lr](bad_count.lr) | services_bad_count | `count 6 rejected after 0` for a five-byte region |
 | [counter.lr](counter.lr) | services_counter | `ffffff ff00000000` for reads of 3 and 5 bytes from seed `ffffffff` |
 | [stdio.lr](stdio.lr) | services_read and services_write over the process's streams | `premature end after 2` for a read of 5 at the end of [stdio.in](stdio.in) |
+| [sample.lr](sample.lr) | none: random.distribution.sample | `5,6,1,2,3,4` for a die `uniform (1, 7)` from seed 0, which rejects the words 0 to 3 |
 
 The first line of a row program names its row and repeats its scenario.
 Each program also runs adjacent cases: empty and reversed spans, a
@@ -78,6 +79,24 @@ the row, and one that writes the most significant byte first leaves the
 row unchanged but changes five adjacent cases, starting with
 `04030201 04030202`.
 
+[sample.lr](sample.lr) joins random.lr in the same way. No row covers
+sampling, so it follows the uniform item of
+[library profile 1](../../spec/19-services.md#required-operation-contracts):
+2^32 mod 6 is 4, so a die from seed 0 rejects the words 0 to 3 and
+throws 5, 6, 1, 2, 3 and 4. A budget of 4 runs out on the rejected words
+and a budget of 1 then throws 5 from where they ended, and a budget of 0
+draws nothing. A width of 8 divides 2^32 and rejects nothing across the
+wrap, a width of 1 always gives its low end, and the ranges [5, 5) and
+[7, 3) fail as empty without drawing. A width of 2^31 + 1 rejects the
+2147483647 smallest words, so 1000 draws from 0 run out and the word
+2147483647 is the first item; a width of 2^32 - 1 rejects only word 0,
+and the range [4294967290, 4294967295) ends at the last word. 6000
+throws from 0 give each face 1000 times. Every expected line was derived
+by hand before the first run. Controls: sampling without rejection
+throws `1,2,3,4,5,6` from seed 0, and drawing again from the same state
+after a rejection makes every die sample `draws exhausted`; each changes
+7 of the 14 lines.
+
 ## Replay
 
 From the repository root on Apple silicon, set `LOWER` to the seed
@@ -101,7 +120,7 @@ done
 
 For read, write, bad_count and stdio, add `lyren/std/io.lr` and
 `lyren/.x/tests/services/transfer_io.lr` to the end of `lib`, and for
-counter add `lyren/std/random.lr`. Run stdio with
+counter and sample add `lyren/std/random.lr`. Run stdio with
 `< lyren/.x/tests/services/stdio.in` instead of `/dev/null`.
 A C0 rejection appears as `E<code>@<offset>` at the start of the `.b0`
 file. The differential program takes about 0.22 s and the space program

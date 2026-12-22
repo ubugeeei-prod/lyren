@@ -1,0 +1,154 @@
+// rule: random.distribution.sample (19-services.md, required operation contracts)
+// No row covers sampling. A die is uniform (1, 7): 2^32 mod 6 is 4, so
+// from seed 0 the words 0 to 3 are rejected and word 4 gives 1 + 4 mod 6,
+// that is 5. Adjacent cases: budgets that run out and are resumed, a budget
+// of 0, a width that divides 2^32, a width of 1, empty and reversed
+// ranges, the widths 2^31 + 1 and 2^32 - 1 at the edges of rejection, a
+// range ending at the last word, and the faces of 6000 throws.
+
+let seed_of :=
+  | (material : bytes) : deterministic -> match seed counter32 material with
+    | seeded state -> state
+    | seed_failed _ -> deterministic (counter32, 0)
+
+let print_next :=
+  | (state : deterministic) : u32 -> (
+    let stepped (word, _) := generator_step state;
+    let _ := print (bytes ", next word ");
+    print_decimal word
+  )
+
+let print_sample_error :=
+  | (failure : sample_error) : u32 -> match failure with
+    | empty_range (low, high) -> (
+      let _ := print (bytes "empty range ");
+      let _ := print_decimal low;
+      let _ := write 44;
+      print_decimal high
+    )
+    | draws_exhausted -> print (bytes "draws exhausted")
+
+// Print one sample's outcome and return the state after it.
+let print_sample :=
+  | (shape : distribution) (budget : u32) (state : deterministic) : deterministic ->
+    match sample shape budget state with
+      | sampled (item, after) -> (
+        let _ := print_decimal item;
+        after
+      )
+      | sample_failed (failure, after) -> (
+        let _ := print_sample_error failure;
+        after
+      )
+
+let die := | (_ : u32) : distribution -> uniform (1, 7)
+
+// count samples of shape with budgets of 8, then the next word.
+let print_samples :=
+  | (shape : distribution) (count : u32) (state : deterministic) : u32 ->
+    match count with
+      | 0 -> print_next state
+      | _ -> (
+        let after := print_sample shape 8 state;
+        let _ := match count with
+          | 1 -> 0
+          | _ -> write 44;
+        print_samples shape (count - 1) after
+      )
+
+let label :=
+  | (name : bytes) : u32 -> (
+    let _ := print name;
+    print (bytes ": ")
+  )
+
+let once :=
+  | (name : bytes) (shape : distribution) (budget : u32) (state : deterministic) -> (
+    let _ := label name;
+    let after := print_sample shape budget state;
+    let _ := print_next after;
+    write 10
+  )
+
+let several :=
+  | (name : bytes) (shape : distribution) (count : u32) (state : deterministic) -> (
+    let _ := label name;
+    let _ := print_samples shape count state;
+    write 10
+  )
+
+// A spent budget keeps the draws it made, so the next sample resumes
+// after them rather than drawing the rejected words again.
+let resumed :=
+  | (state : deterministic) : u32 -> (
+    let _ := label (bytes "die from 0, budgets 4 then 1");
+    let first := print_sample (die 0) 4 state;
+    let _ := write 44;
+    let second := print_sample (die 0) 1 first;
+    let _ := print_next second;
+    write 10
+  )
+
+// Word i of counts holds how often face i came up.
+let throw_into :=
+  | (counts : bytes) (left : u32) (state : deterministic) : deterministic ->
+    match left with
+      | 0 -> state
+      | _ -> match sample (die 0) 8 state with
+        | sample_failed (_, after) -> after
+        | sampled (face, after) -> (
+          let _ := write_word counts face ((read_word counts face) + 1);
+          throw_into counts (left - 1) after
+        )
+
+let print_faces :=
+  | (counts : bytes) (face : u32) : u32 -> (
+    let _ := print_decimal (read_word counts face);
+    match face with
+      | 6 -> 0
+      | _ -> (
+        let _ := write 44;
+        print_faces counts (face + 1)
+      )
+  )
+
+let faces :=
+  | (state : deterministic) : u32 -> (
+    let counts := alloc 28;
+    let _ := label (bytes "faces of 6000 throws from 0");
+    let after := throw_into counts 6000 state;
+    let _ := print_faces counts 1;
+    let _ := print_next after;
+    write 10
+  )
+
+let edges :=
+  | (zero : deterministic) : u32 -> (
+    let half := uniform (0, 2147483649);
+    let widest := uniform (0, 4294967295);
+    let last := seed_of (bytes "\xff\xff\xff\xff");
+    let accepted := seed_of (bytes "\xff\xff\xff\x7f");
+    let rejected := seed_of (bytes "\xfe\xff\xff\x7f");
+    let _ := once (bytes "half from 0, budget 1000") half 1000 zero;
+    let _ := once (bytes "half from 7fffffff") half 1 accepted;
+    let _ := once (bytes "half from 7ffffffe") half 1 rejected;
+    let _ := once (bytes "widest from 0") widest 2 zero;
+    let _ := once (bytes "widest from ffffffff") widest 1 last;
+    once (bytes "top five from 0") (uniform (4294967290, 4294967295)) 2 zero
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let zero := seed_of (bytes "\x00\x00\x00\x00");
+    let four := seed_of (bytes "\x04\x00\x00\x00");
+    let top := seed_of (bytes "\xfe\xff\xff\xff");
+    let _ := several (bytes "die from 0") (die 0) 6 zero;
+    let _ := resumed zero;
+    let _ := once (bytes "die from 4, budget 0") (die 0) 0 four;
+    let _ := several (bytes "eighths from fffffffe") (uniform (0, 8)) 3 top;
+    let _ := once (bytes "width 1 from 4") (uniform (9, 10)) 1 four;
+    let _ := once (bytes "range 5,5") (uniform (5, 5)) 8 zero;
+    let _ := once (bytes "range 7,3") (uniform (7, 3)) 8 zero;
+    let _ := edges zero;
+    faces zero
+  )
