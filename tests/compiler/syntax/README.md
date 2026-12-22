@@ -14,8 +14,8 @@ in their documented order, then [checks.lr](checks.lr).
 | Handlers | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [handlers.lr](handlers.lr) | [handlers.jsonl](../../../lyren/.x/tests/placement/handlers.jsonl) |
 | Limits | [limits.lr](limits.lr) | One byte per run, `n`, `s` or `t` |
 | Sources | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [sources.lr](sources.lr) | The [dependent fixtures](../../dependent/), each followed by NUL |
-| Tokens | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [tokens.lr](tokens.lr) | None |
-| Brackets | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [brackets.lr](brackets.lr) | None |
+| Tokens | [format.lr](format.lr), [tokens.lr](tokens.lr) | None |
+| Brackets | [format.lr](format.lr), [brackets.lr](brackets.lr) | None |
 | Corpora | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [corpora.lr](corpora.lr) | One of five [elaboration corpora](../../elaboration/) per run |
 
 The runner also builds the [filter](../../../lyren/syntax/main.lr) from
@@ -64,10 +64,12 @@ prints `layouts: 21 bars rows, 16 at a fixed point`.
 
 The two halves ran in one program until the library grew: the replay,
 the layouts and the helpers they share reached 81,526 of C0's 81,919
-input bytes after trimming. Apart, with brackets in the library, the
-replay takes 78,149 and the layouts 77,182, and [format.lr](format.lr)
-keeps only the helpers that the other programs share, which brings them
-to between 74,169 and 79,320.
+input bytes after trimming. Apart, the replay takes 79,652 and the
+layouts 78,828. [format.lr](format.lr) keeps only the helpers that the
+other programs share and needs nothing from [rewrite.lr](rewrite.lr), so
+the tokens and brackets programs, which rewrite no source, leave
+rewrite.lr out: tokens takes 77,965 and brackets 73,185. The others take
+between 76,347 and 79,812.
 
 ## Equality
 
