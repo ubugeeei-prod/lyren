@@ -1,0 +1,90 @@
+// Brackets and indices. Each located tree was written from the rules in
+// lyren/syntax/README.md before the parser ran: a bracket right after an
+// operand indexes it and binds like a selection, and a bracket after a
+// space or comment is an argument. The spellings come from the language
+// chapters and the rule corpus: xs[i], ref xs[0], swap (mut xs[1]) ...,
+// utf8.decode [...] and (3, [7, 5, 12]). Every complete tree must also lay
+// out at a fixed point that parses back to the same tree.
+let brackets_case :=
+  | (i : u32) : (bytes, bytes, bool, bytes) -> match i with
+    | 0  -> ("index", "xs[i]", true, "(index xs (brackets i))")
+    | 1  -> ("argument", "xs [i]", true, "(app xs (brackets i))")
+    | 2  -> ("commented", "xs // c\n[i]", true, "(app xs (brackets i))")
+    | 3  -> ("applied", "ref xs[0]", true, "(app ref (index xs (brackets 0)))")
+    | 4  -> ("grouped", "swap (mut xs[1]) ys", true,
+      "(app swap (group (app mut (index xs (brackets 1)))) ys)")
+    | 5  -> ("literal", "visit [7, 8] consume_once", true,
+      "(app visit (brackets (tuple 7 8)) consume_once)")
+    | 6  -> ("empty", "visit [] consume_once", true,
+      "(app visit (brackets) consume_once)")
+    | 7  -> ("member", "utf8.decode [195]", true,
+      "(app (. utf8 decode) (brackets 195))")
+    | 8  -> ("pair", "(3, [7, 5, 12])", true,
+      "(group (tuple 3 (brackets (tuple 7 5 12))))")
+    | 9  -> ("chain", "m[i][j]", true,
+      "(index (index m (brackets i)) (brackets j))")
+    | 10 -> ("selected", "a.b[i].c", true, "(. (index (. a b) (brackets i)) c)")
+    | 11 -> ("operand", "(f x)[0] + s[1]", true,
+      "(+ (index (group (app f x)) (brackets 0)) (index s (brackets 1)))")
+    | 12 -> ("frame", "some ((widen xs[0]) | widen xs[1])", true, check_join
+      "(app some (group (| (group (app widen (index xs (brackets 0))))"
+      " (app widen (index xs (brackets 1))))))")
+    | 13 -> ("patterns", "| [] -> 0 | [x] -> x", true,
+      "(clauses (clause ((brackets)) 0) (clause ((brackets x)) x))")
+    | 14 -> ("open", "xs[i", false, "(index xs (brackets i (missing close@4)))")
+    | 15 -> ("unclosed", "[7, 8", false, "(brackets (tuple 7 8) (missing close@5))")
+    | 16 -> ("mismatch", "[7)", false, "(brackets 7 (missing close@2)) (error ))")
+    | 17 -> ("declaration", "let xs[0] := 1", false,
+      "(unit (let xs (missing define@6) (brackets 0) (error := 1)))")
+    | _  -> ("", "", false, "")
+
+let brackets_cases :=
+  | (b out : bytes) (i : u32) : u32 -> (
+    let (id, source, complete, want) := brackets_case i;
+    match size id with
+      | 0 -> i
+      | _ -> (
+        let seen := parsed_tree id b out source complete observe_located;
+        let _ := match check_same seen want 0 with
+          | true  -> 0
+          | false -> show_tree id seen want;
+        let _ := match complete with
+          | true  -> settles id b out source
+          | false -> 0;
+        brackets_cases b out (i + 1)
+      )
+  )
+
+// An index keeps its bracket against the operand, and a literal argument
+// keeps its space, so neither layout changes the reading.
+let brackets_layout :=
+  | (i : u32) : (bytes, bytes, bytes) -> match i with
+    | 0 -> ("spaced", "let v := visit [7,8] f", "let v := visit [7, 8] f\n")
+    | 1 -> ("tight", "let w := ref xs[ 0 ]", "let w := ref xs[0]\n")
+    | 2 -> ("sequence", "(let ys := [1, 2]; ys[0])",
+      "(\n  let ys := [1, 2];\n  ys[0]\n)\n")
+    | _ -> ("", "", "")
+
+let brackets_layouts :=
+  | (b out : bytes) (i : u32) : u32 -> (
+    let (id, source, want) := brackets_layout i;
+    match size id with
+      | 0 -> i
+      | _ -> (
+        let text := format_of id b out source;
+        let _ := format_same id text want;
+        let _ := format_same id (format_of id b out text) text;
+        brackets_layouts b out (i + 1)
+      )
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let b := alloc syntax_arena_size;
+    let out := alloc 4096;
+    let cases := brackets_cases b out 0;
+    let _ := check_require "brackets" (cases == 18) "expected 18 cases";
+    let layouts := brackets_layouts b out 0;
+    let _ := check_require "brackets" (layouts == 3) "expected 3 layouts";
+    check_put "brackets: 18 cases, 3 layouts at a fixed point\n"
+  )

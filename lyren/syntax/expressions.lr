@@ -56,6 +56,10 @@ let tree_prefix := 27
 
 let tree_scope := 28
 
+let tree_brackets := 29
+
+let tree_index := 30
+
 // The role of an assignment comes from its group: a field of a product,
 // or an argument by name in braces, an update in a sequence and a rename
 // in a selection.
@@ -157,6 +161,7 @@ let atom_start :=
     | 18  -> true
     | 19  -> true
     | 40  -> true
+    | 91  -> true
     | 123 -> true
     | _   -> false
 
@@ -287,6 +292,7 @@ let parse_atom :=
     | 18  -> token_leaf b tree_name
     | 19  -> token_leaf b tree_name
     | 40  -> parse_group b 41 false
+    | 91  -> parse_group b 93 false
     | 123 -> parse_group b 125 false
     | _   -> (
       let _ := count_repair b (cursor_start b);
@@ -350,7 +356,7 @@ let parse_arguments :=
     | true  -> match step b (cursor_start b) with
       | false -> last
       | true  -> (
-        let argument := parse_usage b (parse_selection b (parse_atom b));
+        let argument := parse_usage b (parse_postfix b (parse_atom b));
         let _ := link_after b last argument;
         parse_arguments b argument
       )
@@ -359,7 +365,7 @@ let parse_arguments :=
 // in order, so f x y reads as (f x) y.
 let parse_application :=
   | (b : bytes) : u32 ->
-    parse_applied b (parse_usage b (parse_selection b (parse_atom b)))
+    parse_applied b (parse_usage b (parse_postfix b (parse_atom b)))
 
 // The arguments after a head that was already read.
 let parse_applied :=
@@ -390,6 +396,35 @@ let parse_selection :=
         let _ := link_after b atom target;
         parse_selection b (adopt b node atom)
       )
+
+// A bracket right after an operand, with no space or comment between,
+// indexes it, as in xs[i]. After a space a bracket starts the next
+// argument, as in visit [7] f, so the spelling alone tells them apart.
+let indexes :=
+  | (b : bytes) : bool -> match (cursor_kind b) == 91 with
+    | false -> false
+    | true  -> (cursor_start b) == (cursor_after b)
+
+let parse_index :=
+  | (b : bytes) (operand : u32) : u32 -> (
+    let subscript := parse_group b 93 false;
+    let node := new_node b tree_index 91 (node_start b operand) (cursor_after b);
+    let _ := link_after b operand subscript;
+    adopt b node operand
+  )
+
+// Selections and indices bind tighter than application and chain from
+// left to right, so widen xs[0] applies widen and a.b[i].c selects c.
+// Each index consumes its bracket, so the loop always advances.
+let parse_postfix :=
+  | (b : bytes) (operand : u32) : u32 -> (
+    let selected := parse_selection b operand;
+    match indexes b with
+      | false -> selected
+      | true  -> match step b (cursor_start b) with
+        | false -> selected
+        | true  -> parse_postfix b (parse_index b selected)
+  )
 
 // A prefix - or ! applies to the operand after it, as in (-0.0). Each one
 // counts toward the nesting limit.
@@ -608,7 +643,7 @@ let parse_handled :=
       let scoped := (cursor_kind b) == 40;
       let first := match scoped with
         | true  -> parse_scope_body b start handler
-        | false -> parse_applied b (parse_usage b handler);
+        | false -> parse_applied b (parse_usage b (parse_postfix b handler));
       let value := leave b (parse_expression_from b mode_arrows first);
       let detail := match scoped with
         | true  -> 0

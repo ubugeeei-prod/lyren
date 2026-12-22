@@ -15,6 +15,7 @@ in their documented order, then [checks.lr](checks.lr).
 | Limits | [limits.lr](limits.lr) | One byte per run, `n`, `s` or `t` |
 | Sources | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [sources.lr](sources.lr) | The [dependent fixtures](../../dependent/), each followed by NUL |
 | Tokens | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [tokens.lr](tokens.lr) | None |
+| Brackets | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [brackets.lr](brackets.lr) | None |
 
 The runner also builds the [filter](../../../lyren/syntax/main.lr) from
 the library. Through it, it checks a tree, a layout, a recovered source
@@ -62,10 +63,10 @@ prints `layouts: 21 bars rows, 16 at a fixed point`.
 
 The two halves ran in one program until the library grew: the replay,
 the layouts and the helpers they share reached 81,526 of C0's 81,919
-input bytes after trimming. Apart, the replay takes 76,892 and the
-layouts 75,925, and [format.lr](format.lr) keeps only the helpers that
-the other programs share, which brings them to between 76,536 and
-78,063.
+input bytes after trimming. Apart, with brackets in the library, the
+replay takes 78,149 and the layouts 77,182, and [format.lr](format.lr)
+keeps only the helpers that the other programs share, which brings them
+to between 74,169 and 79,320.
 
 ## Equality
 
@@ -206,6 +207,26 @@ The runner checks the summary line:
 tokens: 40 cases, 8000 holes and 15000 lines in one literal, 10000 unclosed, 5 layouts, 1 edit
 ```
 
+## Brackets
+
+[brackets.lr](brackets.lr) pins 18 located trees written from rule 14 of
+the [syntax library](../../../lyren/syntax/README.md). `xs[i]` indexes,
+while `xs [i]` and `xs // c` before `[i]` apply `xs` to brackets. The
+spellings come from the language chapters and the
+[rule corpus](../../cases/): `ref xs[0]`, `swap (mut xs[1]) ys`,
+`visit [7, 8] consume_once`, an empty `[]`, `utf8.decode [195]`, the pair
+`(3, [7, 5, 12])`, `m[i][j]`, `a.b[i].c`, a group and a name indexed
+under `+`, and the `xs[0]` reads of `frame_length` without its shift.
+Brackets in clause headers are atoms. Four broken inputs keep a missing
+close inside an index, an unclosed literal and a literal closed by `)`,
+and `let xs[0] := 1` misses its `:=`, since a declaration name takes no
+index.
+
+Three layouts follow: `visit [7,8] f` keeps the space before its
+argument, `ref xs[ 0 ]` keeps the index against `xs` and a sequence of a
+literal binding and an index breaks like any sequence. The runner checks
+the summary line, `brackets: 18 cases, 3 layouts at a fixed point`.
+
 ## Limits
 
 Each limit accepts its last valid input, then fails one step past it with
@@ -223,6 +244,8 @@ exercise the recursion of both passes.
 | `n` | Nested holes `"${"${x}"}"` | 32 | Depth |
 | `n` | `x + x + ...` | 62 operators | Height |
 | `n` | Nested scopes `with h (...)` | 15 | Depth |
+| `n` | Nested brackets | 15 | Depth |
+| `n` | Indices `x[0][0]...` | 61 | Height |
 | `n` | Handlers `(let x := with ...; x)` | 20 | Height, and depth at 64 |
 | `s` | Source bytes | 65,535 | Source |
 | `s` | `f $ $ ...` | 1,024 error tokens | Repairs |
