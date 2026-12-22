@@ -23,13 +23,16 @@ order with one LF between files.
    guards.
 6. [declarations.lr](declarations.lr) reads type expressions, checks
    clauses and declarations and provides `elaborate_unit`.
-7. [report.lr](report.lr) prints a verdict.
+7. [print.lr](print.lr) writes text and decimals, and the guard replay
+   shares it.
+8. [report.lr](report.lr) prints a verdict.
 
 Append [main.lr](main.lr) for the filter. The unit exceeds C0's 81,919
 input bytes, so drop indentation and whole-line comments with
 [bind_input.lr](../build/native/bind_input.lr) before compiling, as the
 workspace builder does. The filter reads a request byte, then the source.
-Request `C` prints `accepted` or the verdict and its source offset.
+Request `C` prints `accepted` or the verdict and its source offset. The
+trimmed filter takes 74,168 of those bytes.
 
 ```text
 $ printf C | cat - lyren/.x/tests/guards/log.lr | elaborate

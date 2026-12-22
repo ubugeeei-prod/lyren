@@ -1,27 +1,34 @@
 # Guard scenario replay
 
 Suite 38 checks the [guard scenarios](../../../lyren/.x/tests/guards.jsonl)
-with the [next-dialect checker](../../../lyren/elaborate/).
-[replay.lr](replay.lr) joins the five parser sources, the checker,
-[rows.lr](rows.lr) and [check.lr](check.lr), drops indentation and
-whole-line comments with `bind_input.lr` and compiles the unit. Its
-standard input holds the scenario rows, the adjacent [cases.jsonl](cases.jsonl),
-the [scenario programs](../../../lyren/.x/tests/guards/) and the
-[adjacent programs](cases/). The output must match [rows.txt](rows.txt).
+with the [next-dialect checker](../../../lyren/elaborate/), as a user would.
+[replay.lr](replay.lr) builds the checker's filter from the five parser
+sources and the checker, and a comparator from the parser,
+[rows.lr](rows.lr) and [check.lr](check.lr). Both units go through
+`bind_input.lr`, which drops indentation and whole-line comments.
 
-The replay never chooses a program or an answer by id. For each row it
-reads `expect`, checks the program whose first line names that id and
-prints the verdict. A row without a program is listed as pending, and a
-program without a row fails the replay.
+The suite runs the filter with request `C` on every
+[scenario program](../../../lyren/.x/tests/guards/) and
+[adjacent program](cases/) and writes `<id> <verdict>` for each. The
+comparator reads those lines, the scenario rows, the adjacent
+[cases.jsonl](cases.jsonl) and the programs. Its output must match
+[rows.txt](rows.txt). The checker never shares a unit with the
+comparison, so neither can lean on the other's code.
 
-- The verdict must equal the status. A rejection must name the rule, an
+The comparator never chooses a program or an answer by id. For each row
+it reads `expect` and the verdict of the program whose first line names
+that id. A row without a program is listed as pending, and a program
+without a row fails the replay.
+
+- The verdict must spell the status. A rejection must name the rule, an
   unsupported verdict the feature and a limit verdict the limit. A
   recovered tree, a missing feature and an exhausted limit never pass as
   a rejection. A key counts only before a colon, so a value such as
   `"status": "limit"` is never read as the key `"limit"`.
 - A scenario row describes a probe, so its rejection must lie inside a
-  `when` slot of the tree. A later consequence, such as a body using a
-  payload the guard already moved, does not count.
+  `when` slot. The comparator parses the program again to find the slots
+  around the verdict's offset. A later consequence, such as a body using
+  a payload the guard already moved, does not count.
 
 ## Adjacent cases
 
@@ -55,22 +62,20 @@ Each of these changes made the replay fail when it was added.
 
 ## Run on Apple silicon
 
-Build the unit like any C0 unit after trimming it.
+Build each unit like any C0 unit after trimming it, then check one
+program with the filter.
 
 ```text
-cat lyren/syntax/{arena,lexer,expressions,groups,clauses}.lr \
-  lyren/elaborate/{arena,types,scope,expressions,guards,declarations,report}.lr \
-  tests/compiler/guards/{rows,check}.lr > full.lr
-trim < full.lr > check.lr
-c0 < check.lr > check.b0
-lower < check.b0 > check.o
-ld -arch arm64 -platform_version macos 13.0 13.0 \
-  -syslibroot "$sdk" -lSystem -o check check.o
-cat lyren/.x/tests/guards.jsonl tests/compiler/guards/cases.jsonl \
-  lyren/.x/tests/guards/*.lr tests/compiler/guards/cases/*.lr | ./check
+cat lyren/syntax/{arena,lexer,expressions,groups,clauses}.lr > parser.lr
+cat parser.lr lyren/elaborate/{arena,types,scope,expressions,guards}.lr \
+  lyren/elaborate/{declarations,print,report,main}.lr | trim > checker.lr
+cat parser.lr lyren/elaborate/print.lr \
+  tests/compiler/guards/{rows,check}.lr | trim > compare.lr
+# c0, lower and ld each unit, then:
+printf C | cat - lyren/.x/tests/guards/log.lr | ./checker
 ```
 
-The trimmed unit has 79,175 of C0's 81,919 input bytes, about 19,160 of
-its 21,999 tokens and 24,835 instructions. The replay of 30 rows and 21
-programs took 0.11 s, and the whole suite 2.9 s including both
-compilations.
+The filter prints `rejected effect@407`. Its trimmed unit has 74,168 of
+C0's 81,919 input bytes, and the comparator's 45,956. The whole suite
+took 3.8 s on Darwin, including both compilations and 21 runs of the
+filter.
