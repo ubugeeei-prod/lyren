@@ -23,6 +23,7 @@ status 0, an empty stderr and exactly that output.
 | [write.lr](write.lr) | services_write | `write stalled after 2`, the writer holding `wx` |
 | [bad_count.lr](bad_count.lr) | services_bad_count | `count 6 rejected after 0` for a five-byte region |
 | [counter.lr](counter.lr) | services_counter | `ffffff ff00000000` for reads of 3 and 5 bytes from seed `ffffffff` |
+| [stdio.lr](stdio.lr) | services_read and services_write over the process's streams | `premature end after 2` for a read of 5 at the end of [stdio.in](stdio.in) |
 
 The first line of a row program names its row and repeats its scenario.
 Each program also runs adjacent cases: empty and reversed spans, a
@@ -54,6 +55,16 @@ before the first run. Controls: treating zero progress as completion
 prints `complete` for the services_read row; dropping the count check
 leaves four bad_count cases at `script ended`; offering offset zero to
 every read leaves `[cb...]` in the row's region.
+
+[stdio.lr](stdio.lr) uses `stdio_transfer`, the standard input and
+output provider of io.lr, and is the one program that reads: the CLI
+suite gives it [stdio.in](stdio.in), the seven bytes `abcdefg` without a
+newline. Reads of 3 and 2 bytes complete, a read of 5 ends as
+`premature end after 2` holding `fg`, an empty region reads nothing, a
+read after the end ends after 0 bytes, and a write_all of `xyz` to
+standard output completes with its bytes in the line. A provider that
+reports the offered count at the end of input turns both premature ends
+into `complete`.
 
 [counter.lr](counter.lr) joins the
 [deterministic generators](../../../std/random.lr) after io.lr and
@@ -88,9 +99,10 @@ for name in span sink bounded zero arena differential space; do
 done
 ```
 
-For read, write and bad_count, add `lyren/std/io.lr` and
+For read, write, bad_count and stdio, add `lyren/std/io.lr` and
 `lyren/.x/tests/services/transfer_io.lr` to the end of `lib`, and for
-counter add `lyren/std/random.lr`.
+counter add `lyren/std/random.lr`. Run stdio with
+`< lyren/.x/tests/services/stdio.in` instead of `/dev/null`.
 A C0 rejection appears as `E<code>@<offset>` at the start of the `.b0`
 file. The differential program takes about 0.22 s and the space program
 about 0.42 s of user time on an M-series Mac, within the native fuel.
@@ -106,6 +118,9 @@ next-dialect programs it translates, which these are not. So these
 programs show only that `fill_into` and `collect_in` stay in the
 caller's region.
 
-The transfer programs check the progress protocol with the programs'
-own providers, not an OS reader or writer. S0 cannot hold the region
-exclusively during a call, and the providers' effects are not tracked.
+read.lr, write.lr and bad_count.lr check the progress protocol with the
+programs' own scripted providers. stdio.lr uses real standard input and
+output, which never return a short count except at the end of input,
+never overreport and never fail without a trap. S0 cannot hold the
+region exclusively during a call, and no provider's effects are
+tracked.

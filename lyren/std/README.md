@@ -226,6 +226,7 @@ caller makes the calls.
 | `next_range t` | what the next call is offered | `byte_range` of the region, the first unmoved byte and the rest of the count |
 | `progressed n t` | account for a call that reported n bytes | `transfer_pending` with the rest, `transfer_complete`, or `transfer_stopped` |
 | `provider_error code t` | account for a call that failed | `transfer_stopped` with `provider_failed` |
+| `stdio_transfer state` | finish a transfer with the process's standard input for a read and standard output for a write | `transfer_complete` or `transfer_stopped` |
 
 A report above the offered count stops the transfer as
 `count_rejected` with the prefix and the count, before any arithmetic
@@ -237,6 +238,13 @@ wrote what it reported is the caller's concern, so a rejected count
 says only that none of those bytes count. The
 [transfer programs](../.x/tests/services/README.md) check
 services_read, services_write and services_bad_count.
+
+`stdio_transfer` is the one provider in std. Each call moves the whole
+offered range through S0's one-byte `read` and `write`, except that a
+read stops where the input ends, so `stdio_transfer (read_exact region)`
+ends as `premature_end` with the bytes the input had. S0 traps on a host
+failure, so this provider never reports a failure code, and a write
+never stalls.
 
 ## Deterministic generators
 
