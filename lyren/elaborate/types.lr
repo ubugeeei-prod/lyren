@@ -47,6 +47,10 @@ let prim :=
 // fields take kinds 16 and 17, see records.lr.
 let type_str := 18
 
+// An overload set holds its candidates like a nominal type's constructors,
+// one per clause. It is no value of its own: an application selects one.
+let type_overload := 19
+
 let str_type :=
   | (_ : u32) : u32 -> prim 6
 
@@ -196,7 +200,8 @@ let unify_arrows :=
 
 // Solve a metavariable or compare structure. The depth limit stops a cyclic
 // solution, which this unifier does not rule out, with a limit verdict. A
-// missing type, left by an earlier verdict, unifies with nothing.
+// missing type, left by an earlier verdict, unifies with nothing, and an
+// overload set only with itself, so no unknown stands for a set.
 let unify :=
   | (e : bytes) (first second : u32) : bool -> match descend e 0 with
     | false -> false
@@ -207,6 +212,8 @@ let unify :=
         | _ when left == 0 -> false
         | _ when right == 0 -> false
         | _ when left == right -> true
+        | _ when (type_kind e left) == type_overload -> false
+        | _ when (type_kind e right) == type_overload -> false
         | _ when (type_kind e left) == type_meta -> (
           let _ := store_word e (left + 4) right;
           true
@@ -231,4 +238,93 @@ let same_shape :=
     let agreed := unify e first second;
     let _ := store_word e 72 0;
     agreed
+  )
+
+// A function of several clauses is an overload set, and each clause is a
+// candidate of its own.
+let overload_set :=
+  | (b e : bytes) (clause : u32) : u32 ->
+    new_type e type_overload (candidates b e clause 0 0 0) 0 0 (node_start b clause)
+
+// The candidates of an overload set or the constructors of a nominal type,
+// one per clause. A clause takes one input, is checked as a function with
+// the expected result, or any result when zero, and carries over no effect
+// from another clause. A clause whose input has the head of an earlier one
+// could never be selected, as when an alias names the same nominal type,
+// so it is a coverage error. A clause compares its head with every earlier
+// one, so the candidate limit keeps that work and each selection short.
+// Candidates of several inputs are not in this fragment yet.
+let candidates :=
+  | (b e : bytes) (clause expected list count : u32) : u32 -> match true with
+    | _ when clause == 0 -> list
+    | _ when elaborate_failed e -> 0
+    | _ when count == elaborate_candidate_limit ->
+      exhausted e limit_candidates (node_start b clause)
+    | _ -> (
+      let at := node_start b clause;
+      let first := first_child b (first_child b clause);
+      let _ := store_word e 28 0;
+      let _ := store_word e 52 0;
+      let arrow := check_clause b e clause expected;
+      let _ := match true with
+        | _ when elaborate_failed e -> 0
+        | _ when 0 < (next_sibling b first) -> unsupported e missing_clause_set at
+        | _ when 0 < (constructor_for e list (type_first e arrow)) ->
+          reject_rule e rule_coverage at
+        | _ -> 0;
+      let next := new_type e type_constructor arrow list 0 at;
+      candidates b e (next_sibling b clause) expected next (count + 1)
+    )
+
+let numeric_kind :=
+  | (kind : u32) : bool -> match kind == type_u8 with
+    | true  -> true
+    | false -> kind == type_u32
+
+// The candidates whose input is a number: the last such one and how many
+// there are.
+let numeric_candidates :=
+  | (e : bytes) (candidate chosen count : u32) : (u32, u32) -> match candidate with
+    | 0 -> (chosen, count)
+    | _ -> (
+      let input := resolve e (type_first e (type_first e candidate));
+      let next := type_second e candidate;
+      match numeric_kind (type_kind e input) with
+        | true  -> numeric_candidates e next candidate (count + 1)
+        | false -> numeric_candidates e next chosen count
+    )
+
+// Apply the candidates of an overload set or the constructors of a nominal
+// type to an argument and give the selected one's result. A numeral
+// selects the one candidate whose input is a number and is checked there,
+// so a u8 input still bounds it. Any other argument is synthesized once
+// and selects the candidate whose input has its head. A numeral that two
+// candidates take is ambiguous, even when only one of them could hold it,
+// and an argument whose type is still unknown leaves every candidate, so
+// it is ambiguous too. The annotation of a result never chooses.
+let apply_candidate :=
+  | (b e : bytes) (list argument : u32) : u32 -> (
+    let at := node_start b argument;
+    let numeral := (node_kind b argument) == tree_number;
+    let found := match numeral with
+      | true  -> 0
+      | false -> resolve e (synth b e argument use_consume);
+    let (chosen, count) := match true with
+      | _ when numeral -> numeric_candidates e list 0 0
+      | _ when (type_kind e found) == type_meta -> (0, 2)
+      | _ -> (constructor_for e list found, 1);
+    let arrow := type_first e chosen;
+    let fits := match true with
+      | _ when chosen == 0 -> false
+      | _ when 1 < count -> false
+      | _ when numeral -> check_against b e argument (type_first e arrow) use_consume
+      | _ -> unify e (type_first e arrow) found;
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when 1 < count -> reject_rule e rule_ambiguous at
+      | _ when opposite fits -> reject_rule e rule_type at
+      | _ -> (
+        let _ := add_effect_word e (call_effects e (type_effects e arrow));
+        type_second e arrow
+      )
   )

@@ -306,6 +306,8 @@ let apply_argument :=
     let arrow := (type_kind e f) == type_arrow;
     match true with
       | _ when elaborate_failed e -> 0
+      | _ when (type_kind e f) == type_overload ->
+        apply_candidate b e (type_first e f) argument
       | _ when opposite arrow -> reject_rule e rule_type at
       | _ when pass_argument b e (type_first e f) argument -> (
         let _ := add_effect_word e (call_effects e (type_effects e f));
@@ -324,57 +326,14 @@ let apply_arguments :=
       end_loan e lent (apply_arguments b e result (next_sibling b argument))
     )
 
-// The only constructor whose input is a number, or zero when none or
-// several take one.
-let numeric_constructor :=
-  | (e : bytes) (constructor chosen : u32) : u32 -> match constructor with
-    | 0 -> chosen
-    | _ -> (
-      let kind := type_kind e (resolve e (type_first e (type_first e constructor)));
-      let numeric := match kind == type_u8 with
-        | true  -> true
-        | false -> kind == type_u32;
-      let next := type_second e constructor;
-      match true with
-        | _ when opposite numeric -> numeric_constructor e next chosen
-        | _ when chosen == 0      -> numeric_constructor e next constructor
-        | _                       -> 0
-    )
-
-// Check the argument against the chosen constructor's input and add the
-// effects of running it.
-let run_constructor :=
-  | (b e : bytes) (chosen argument found : u32) : bool -> (
-    let arrow := type_first e chosen;
-    let fits := match found with
-      | 0 -> check_against b e argument (type_first e arrow) use_consume
-      | _ -> unify e (type_first e arrow) found;
-    let _ := match fits with
-      | true  -> add_effects e (type_effects e arrow)
-      | false -> 0;
-    fits
-  )
-
-// A numeral selects the one constructor whose input is a number and
-// checks there, so retry_count 256 fails at u8 and never reaches the unit
-// constructor. Any other argument selects the constructor whose input has
-// its head. Either way the value has the nominal type.
+// An argument selects a constructor as it selects a candidate of an
+// overload set, so retry_count 256 fails at u8 and never reaches the unit
+// constructor. The value has the nominal type.
 let construct :=
-  | (b e : bytes) (nominal argument : u32) : u32 -> (
-    let list := constructors_of e nominal;
-    let found := match (node_kind b argument) == tree_number with
-      | true  -> 0
-      | false -> synth b e argument use_consume;
-    let chosen := match found with
-      | 0 -> numeric_constructor e list 0
-      | _ -> constructor_for e list found;
-    let fits := match chosen with
-      | 0 -> false
-      | _ -> run_constructor b e chosen argument found;
-    match fits with
-      | true  -> nominal
-      | false -> reject_rule e rule_type (node_start b argument)
-  )
+  | (b e : bytes) (nominal argument : u32) : u32 ->
+    match apply_candidate b e (constructors_of e nominal) argument with
+      | 0 -> 0
+      | _ -> nominal
 
 // The nominal type a head constructs through its clauses, or zero. A
 // local of the same name wins.

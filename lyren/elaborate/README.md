@@ -19,7 +19,8 @@ files.
    effect sets.
 2. [words.lr](words.lr) reads the prelude words and compares names. The
    [reference evaluator](../interpret/) shares it.
-3. [types.lr](types.lr) builds, copies and unifies types.
+3. [types.lr](types.lr) builds, copies and unifies types and selects a
+   candidate of an overload set by the head of its input.
 4. [scope.lr](scope.lr) finds declarations and locals.
 5. [ownership.lr](ownership.lr) decides how a use treats a place, lends
    places to calls and keeps the moved states that match arms start from.
@@ -40,7 +41,7 @@ files.
 Append [main.lr](main.lr) for the filter. Drop indentation and
 whole-line comments with [bind_input.lr](../build/native/bind_input.lr)
 before compiling, as the workspace builder does. Trimmed, the filter
-takes 81,735 of C0's 81,919 input bytes and the parse filter 45,414.
+takes 81,807 of C0's 81,919 input bytes and the parse filter 45,701.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -83,6 +84,7 @@ used that way.
 | `let retry_count := new u8 with \| () -> 3 \| (n : u8) -> n` | A nominal type built only by its constructor clauses. |
 | `let alias := retry_count` | The same nominal type and constructors. |
 | `let f := \| (x : t) : r -> body` | One clause with typed inputs. |
+| `let describe := \| (m : meters) -> 1 \| (s : seconds) -> true` | An overload set: clauses of one input each, selected by the head of that input. |
 | `let v : t := e` | A value. Top-level initialization has no effect. |
 | `let env.std.default.(default)` | Imports `default`, the only library name a unit can import yet. |
 | `let size := (width : u32 := 3, height : u32 := width,)` | A record: a nominal type over labeled fields, each with an optional initializer. |
@@ -155,14 +157,25 @@ parenthesized expression, a sequence `(a; b)`, a clause value such as
   each, and each body checks against the representation. They replace
   the representation constructor, so a type with only a unit entry
   rejects `only 5`. No two take an input of the same head, so a second
-  unit entry is a coverage error. Applying the type selects a clause by
-  its argument: a numeral takes the one numeric input and checks there,
-  so `retry_count 256` fails at `u8` without trying the unit clause, and
-  two numeric inputs leave a bare numeral rejected. Any other argument
-  takes the input of its own head. The call adds that clause's effects
-  and gives the nominal type. A nominal identity belongs to its
-  declaration: an alias keeps it, and a second `new` with the same
-  clauses is another type.
+  unit entry is a coverage error. Applying the type selects a clause as
+  an application selects a candidate of an overload set, below, and gives
+  the nominal type: `retry_count 256` fails at `u8` without trying the
+  unit clause. A nominal identity belongs to its declaration: an alias
+  keeps it, and a second `new` with the same clauses is another type.
+- **Overload sets.** A function of several clauses is a set of
+  candidates, one per clause, each checked as a function of its own. In
+  this fragment each candidate takes one input, and no two inputs share a
+  head: a clause whose input has an earlier one's head could never be
+  selected, so it is a coverage error, also when an alias names the same
+  nominal type. An application selects by its argument. A numeral takes
+  the one candidate whose input is a number and checks there, so
+  `widen (u8 256)` fails at the numeral. Any other argument is
+  synthesized once and takes the candidate whose input has its head, and
+  the call adds that candidate's effects. A numeral that two candidates
+  take is ambiguous, even 256 between `u8` and `u32`, and so is an
+  argument whose type is still unknown: neither range nor a result
+  annotation chooses. A set has no type of its own, so a value that names
+  one without applying it is ambiguous.
 - **Records.** A field is `name : type`, `name : type := value` or
   `name := value`, whose initializer then fixes the type. Each
   initializer is checked once, in declaration order, with the earlier
@@ -234,9 +247,9 @@ or an exhausted limit is never a rejection.
 
 | Verdict | Detail |
 | --- | --- |
-| `rejected` | `effect`, `ownership`, `type`, `scope`, `coverage`, `positivity`, `literal` or `termination` |
+| `rejected` | `effect`, `ownership`, `type`, `scope`, `coverage`, `positivity`, `literal`, `termination` or `ambiguous` |
 | `unsupported` | `tree`, `binder`, `recursion`, `clauses`, `pattern`, `expression`, `type`, `effects`, `sync`, `import` or `generic` |
-| `limit` | `declarations`, `bindings`, `types`, `steps`, `depth`, `snapshots`, `nesting`, `solutions`, `resolutions`, `references` or `calls` |
+| `limit` | `declarations`, `bindings`, `types`, `steps`, `depth`, `snapshots`, `nesting`, `solutions`, `resolutions`, `references`, `calls` or `candidates` |
 
 ## Limits and cost
 
@@ -253,6 +266,15 @@ or an exhausted limit is never a rejection.
 | `resolutions` | 256 `default` calls in a unit |
 | `references` | 8,192 references between declarations, in the group filter |
 | `calls` | 512 size-change graphs and 65,536 steps of their closure per group, in the group filter |
+| `candidates` | 32 candidates of an overload set or constructors of a nominal type |
+
+A clause compares its input's head with every earlier candidate, and
+each selection scans the candidates, uncounted by `steps`. Without this
+bound, 920 overload clauses or 1,000 constructor clauses ran out of
+native fuel without a verdict. With 32, the densest unit the parser
+admits, 5,120 applications that each scan 32 candidates, took 0.36 s of
+user time to read and check on darwin-01, against 0.20 s when one clause
+takes them all.
 
 A declaration is checked on its first use, so a use of a later
 declaration nests its check inside the user's. Each level takes about 13
@@ -383,12 +405,13 @@ linear values, one-shot clause values, destructors, products other than
 records, positional and spread record arguments, field projection, sums,
 selections other than `.await` and `cell.set`, local `let`, other
 imports, visibility, abstract types with default evidence, a constructor
-set used as a value and functions with several clauses are missing,
-although the parser reads several of them. A `u32` numeral is not range
-checked. A loan ends when its call returns even if the result keeps it,
-as a `ref` result, an option of a loan or a partial application can,
-and a clause value or a future that uses a place keeps no loan of it:
-both need regions. The checker never runs a program. The
+set used as a value, candidates of several inputs, literal and guarded
+clauses, selection by an expected function type and running an overload
+set are missing, although the parser reads several of them. A `u32`
+numeral is not range checked. A loan ends when its call returns even if
+the result keeps it, as a `ref` result, an option of a loan or a partial
+application can, and a clause value or a future that uses a place keeps
+no loan of it: both need regions. The checker never runs a program. The
 [reference evaluator](../interpret/) runs what it accepted, and the
 [guard replay](../../tests/compiler/guards/README.md), the
 [construction replay](../../tests/compiler/defaults/README.md), the
