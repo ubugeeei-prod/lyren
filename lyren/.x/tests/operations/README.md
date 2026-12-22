@@ -33,6 +33,7 @@ release product and requires status 0, an empty stderr and exactly the
 | [enumerate.lr](enumerate.lr) | none: iter.enumerate, `iter[(nat,A),E]` | `(0,4) skip (1,16) skip (2,36) done, pulls: 6` |
 | [chars.lr](chars.lr) | none: text.chars | `6 bytes, 5 scalars` and `collected 104,233,108,108,111` for "héllo" |
 | [reverse.lr](reverse.lr) | none: iter.reverse, `double_ended[A,E]` | `collected 6,5,4,3,2` for the span [2, 7), `not double-ended` for take and chain |
+| [peek.lr](peek.lr) | none: iter.peekable, peek, next_if | `1x2 2x3 3x1, pulls: 7` for the runs of 1, 1, 2, 2, 2, 3 |
 | [parts.lr](parts.lr) | none: iter.reduce, partition, unzip | `1234` for reduce of digits over [1, 5), `2,4,6,8 \| 1,3,5,7,9` for partition of [1, 10) |
 | [scans.lr](scans.lr) | none: iter.map_while, scan, step_by | `collected 1,12,123,1234` for scan of digits over [1, 5), `0,2,4,6` for step_by 2 of [0, 7) |
 | [skips.lr](skips.lr) | none: iter.skip, take_while, skip_while | `collected 4,5,6, pulls: 6` for skip 2 of the span [2, 7) |
@@ -41,8 +42,8 @@ release product and requires status 0, an empty stderr and exactly the
 | [ends.lr](ends.lr) | none: DoubleEndedIterator next_back, nth_back, rfold, rfind | `f2 b6 f3 b5 f4 b- f-` for alternate pulls of the span [2, 7), `sunk 321` for rfold |
 
 find.lr, chain.lr, enumerate.lr, chars.lr, reverse.lr, skips.lr,
-scans.lr, parts.lr, compare.lr, picks.lr and ends.lr have no row of
-their own. find.lr checks its rule
+scans.lr, peek.lr, parts.lr, compare.lr, picks.lr and ends.lr have no
+row of their own. find.lr checks its rule
 with a counted stage outermost: a search over a long span stops at its
 match, a match before an overflowing item never pulls that item, a miss
 pulls to the end, and any answers true at the first pull and false
@@ -112,6 +113,19 @@ then 2 for the rest of [2, 7). None of the three reverses or has ends.
 Controls: a skip that never spends its budget collects nothing, a
 take_while that emits the failing item collects 5 and 8 too, and a
 skip_while that never records the failure drops 2.
+
+The peek program joins [peek.lr](../../../std/traversal/peek.lr) after
+the library and counts pulls with a stage under the peekable. The runs of 1, 1, 2, 2, 2, 3 are 1x2 2x3 3x1 after
+seven pulls, one per word and one for the end, so no held word is pulled
+again; an empty span has no run, and 10000 zero words are one run of
+10000 after 10001 pulls. Over [5, 9) a peek and a second peek give 5,
+and two pulls give 5 and 6 after two source pulls. An empty span peeks
+done twice and is done twice. Over the evens of [1, 7) a peek passes the
+skip of 1 and gives 2. An overflow at 2 is peeked twice, taken, and then
+the next pull overflows at 3. next_if below 3 over [1, 5) takes 1 and 2,
+leaves 3 held as `kept`, and the next pull returns it after three source
+pulls. Controls: a peek that does not hold its step changes seven lines,
+and a next_if that takes failing items changes the two run lines.
 
 parts.lr joins zip.lr after the library. reduce appends the digits of
 [1, 5) as 1234 from the first item, subtracts 3 and 2 from 20 to 15,
