@@ -38,6 +38,75 @@ let same_lines :=
         | false -> false
     | _ -> false
 
+// The identity checks below scan every old line instead of the hash table.
+let same_bytes :=
+  | (base : revision, line : u32, text : bytes, start : u32, end : u32) -> (
+    let at := byte_start (base, line);
+    let width := (byte_start (base, line + 1)) - at;
+    match width == (end - start) with
+      | true  -> equal_span (text, source base, start, end, at)
+      | false -> false
+  )
+
+// The ID of the old line starting at byte at, if its bytes are the same.
+let positional_id :=
+  | (
+    base : revision, text : bytes, start : u32, end : u32, at : u32, line : u32
+  ) : u32 -> match true with
+    | _ when line == (line_count base) -> 0
+    | _ when (byte_start (base, line)) < at ->
+      positional_id (base, text, start, end, at, line + 1)
+    | _ when at < (byte_start (base, line)) -> 0
+    | _ when same_bytes (base, line, text, start, end) -> line_id (base, line)
+    | _ -> 0
+
+let adopted :=
+  | (
+    base : revision, text : bytes, start : u32, end : u32, id : u32, line : u32
+  ) : bool -> match true with
+    | _ when line == (line_count base) -> false
+    | _ when (line_id (base, line)) == id -> same_bytes (base, line, text, start, end)
+    | _ -> adopted (base, text, start, end, id, line + 1)
+
+let unique_from :=
+  | (doc : revision, id : u32, line : u32) : bool -> match true with
+    | _ when line == (line_count doc) -> true
+    | _ when (line_id (doc, line)) == id -> false
+    | _ -> unique_from (doc, id, line + 1)
+
+// Old bytes [left, right) became width new bytes. A line wholly before or
+// after them keeps the ID found at its old offset. Any other line has a
+// fresh ID or one from an old line with the same bytes. IDs stay unique.
+let check_identity :=
+  | (
+    base : revision, inc : revision, left : u32, right : u32, width : u32,
+    line : u32
+  ) : bool -> match line == (line_count inc) with
+    | true  -> true
+    | false -> (
+      let start := byte_start (inc, line);
+      let end := byte_start (inc, line + 1);
+      let id := line_id (inc, line);
+      let text := source inc;
+      let before := end < (left + 1);
+      let at := match before with
+        | true  -> start
+        | false -> (start + (right - left)) - width;
+      let outside := match before with
+        | true  -> true
+        | false -> (left + width) < (start + 1);
+      let kept := match outside with
+        | true  -> positional_id (base, text, start, end, at, 0)
+        | false -> 0;
+      let correct := match true with
+        | _ when 0 < kept -> id == kept
+        | _ when (last_id base) < id -> true
+        | _ -> adopted (base, text, start, end, id, 0);
+      match both (correct, unique_from (inc, id, line + 1)) with
+        | true  -> check_identity (base, inc, left, right, width, line + 1)
+        | false -> false
+    )
+
 // Identity is intentionally excluded from structural equality.
 let same_tree :=
   | (a : revision, b : revision) -> (

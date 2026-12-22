@@ -40,7 +40,8 @@ Use the status names in [snapshot.lr](snapshot.lr) to distinguish failures.
   lineage. Pass zero for the default version.
 * `reload (old, dst, text, number)` does the same with the previous line
   index as a reuse source. The caller chooses the version, as for the
-  prototype's optional previous document.
+  prototype's optional previous document. The bytes between the longest
+  shared prefix and suffix count as the replaced range.
 * `edit (old, dst, number, start, end, replacement)` checks the base version
   and both absolute UTF-16 offsets. It replaces the half-open range and
   increments the version once, including on a no-op. A stale version, reversed
@@ -94,11 +95,21 @@ The seed never frees allocations. Formatting measures before allocating
 its exact result, which can exceed the input limit.
 
 Each edit copies text, clears the destination buckets and rescans line
-boundaries. A hash narrows the search, then a full byte comparison protects
-against collisions. Only unmatched lines are tokenized and parsed. A hit
-copies marks, binding bytes and ordered holes, preserving `line_id` across
-moves. IDs are local to a linear revision history. On duplicates the last
-equal previous line wins. Many collisions can make lookup quadratic.
+boundaries. A line wholly before or after the replaced range keeps its bytes
+and terminator, so it reuses the old line in the same place without a
+comparison and keeps its `line_id`. That holds for duplicates too, and for
+a no-op edit every ID survives. Each other line may adopt an equal old line
+from the replaced range, which is how a reload keeps a moved line's ID.
+A hash narrows that search, then a full byte comparison protects against
+collisions. The last equal line is adopted first and each old ID at most
+once, so no two lines of a revision share an ID. Only lines without a match
+are tokenized and parsed. A reuse copies marks, binding bytes and ordered
+holes. IDs are local to a linear revision history. Many equal or colliding
+lines inside one replaced range can make lookup quadratic.
+
+Replacing one character in the middle of a 4,096-line, 40,960-byte document
+took about 88 ms per edit on Apple silicon, against 118 to 128 ms before
+lines outside the edit skipped the comparison. Opening it took about 240 ms.
 
 UTF-8 validation and position conversion work across the scalar range.
 Identifier recognition covers ASCII and selected Latin, Greek, Cyrillic,
