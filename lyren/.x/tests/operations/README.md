@@ -20,6 +20,7 @@ release product and requires status 0, an empty stderr and exactly the
 | [zip.lr](zip.lr) | operations_skip | `skipped`, then `emitted (1,97)` with one left pull and two right pulls |
 | [push.lr](push.lr) | operations_push | `full, returned 9, region unchanged` at capacity 2 |
 | [split.lr](split.lr) | operations_split | `10,20,30 \| nothing` for split_at 3 of three words |
+| [region.lr](region.lr) | operations_region, run-time part | `refused other_pool` for a release through a second pool of the same type |
 
 Each program also runs adjacent cases. take: one item of the failing
 source fails after one pull, two and three items stop without another
@@ -40,6 +41,18 @@ sides of equal length pair up before left ends. The zip program joins
 [zip.lr](../../../std/traversal/zip.lr) after the library and prints one
 line per pull of the zip.
 
+[region.lr](region.lr) runs on the
+[pointer library](../../../std/ptr/README.md) after
+[provenance/io.lr](../provenance/io.lr) instead. Two pools with
+identities 1 and 2 place a block at the same address. A release of the
+first block through the second pool is refused as `other_pool`, its own
+pool releases it, a second release is refused as `dead_origin`, and the
+second pool's block is still released by its pool. The pools' creators
+name the identities, and nothing checks that they differ: with identity
+1 for both, the release through the other pool is allowed and the
+second pool's block is released instead. A provider must therefore get
+a fresh identity from its creator.
+
 Each row's expectation was derived by hand from the pull rules in the
 [traversal README](../../../std/traversal/README.md) before the first
 run. Controls: a take that still polls its source when the budget is
@@ -58,5 +71,7 @@ words are copied, so returning x unchanged is the observable part, and
 the release of operations_short is the reported unmatched item. The
 zip_exact and filter rows need exact-length evidence, a static property
 that S0 cannot state. operations_utf runs in the
-[std suite](../../../std/spec.lr). The key, region, channel and
-manifest rows need APIs that std does not have yet.
+[std suite](../../../std/spec.lr). The row's "reject" for
+operations_region would be static in the full language; here it is a
+refusal at run time. The key, channel and manifest rows need APIs that
+std does not have yet.
