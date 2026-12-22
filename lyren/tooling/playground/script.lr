@@ -13,7 +13,7 @@ let script_state :=
     let _ := markup "const decoder = new TextDecoder()\n";
     let _ := markup "const names = [\n";
     let _ := markup "  'compiler', 'checker', 'backend',\n";
-    let _ := markup "  'locate', 'inspect', 'share',\n";
+    let _ := markup "  'locate', 'inspect', 'share', 'lint',\n";
     let _ := markup "]\n";
     let _ := markup "const code = ui('worker').textContent\n";
     let _ := markup "const blob = new Blob([code], {type: 'text/javascript'})\n";
@@ -29,6 +29,7 @@ let script_controls :=
     let _ := markup "  ui('status').textContent = text\n}\n\n";
     let _ := markup "function busy(running) {\n";
     let _ := markup "  ui('check').disabled = running\n";
+    let _ := markup "  ui('lint').disabled = running\n";
     let _ := markup "  ui('run').disabled = running\n";
     let _ := markup "  ui('share').disabled = running\n";
     let _ := markup "  ui('stop').disabled = !running\n}\n\n";
@@ -40,23 +41,37 @@ let script_controls :=
     markup "  report(text)\n}\n\n"
   )
 
-// Offer the location only until the program changes, since the offsets
-// refer to the text that was compiled. The reference row for the code,
-// when there is one, supplies the title and hint that lr check shows.
+// The reference row for a code, when there is one, supplies the title and
+// hint that lr shows. Offer the location only until the program changes,
+// since the offsets refer to the text that was checked.
 let script_rejection :=
   | (_ : u32) -> (
-    let _ := markup "function rejected(where) {\n";
+    let _ := markup "function explain(where) {\n";
+    let _ := markup "  const place = `line ${where.line}, column ${where.column}`\n";
+    let _ := markup "  const entry = ui(where.code)\n";
+    let _ := markup "  if (!entry) return `${where.code} at ${place}.`\n";
+    let _ := markup "  const hint = entry.nextElementSibling.textContent\n";
+    let _ := markup "  return `${entry.textContent} at ${place}. ${hint}`\n";
+    let _ := markup "}\n\n";
+    let _ := markup "function point(where) {\n";
     let _ := markup "  ui('goto').hidden = false\n";
     let _ := markup "  ui('goto').onclick = () => {\n";
     let _ := markup "    ui('source').focus()\n";
     let _ := markup "    ui('source').setSelectionRange(where.start, where.end)\n";
     let _ := markup "  }\n";
-    let _ := markup "  const place = `line ${where.line}, column ${where.column}`\n";
-    let _ := markup "  const entry = ui(where.code)\n";
-    let _ := markup "  const opening = 'C0 rejected the program with'\n";
-    let _ := markup "  if (!entry) return `${opening} ${where.code} at ${place}.`\n";
-    let _ := markup "  const hint = entry.nextElementSibling.textContent\n";
-    markup "  return `${opening} ${entry.textContent} at ${place}. ${hint}`\n}\n\n"
+    let _ := markup "}\n\n";
+    let _ := markup "function rejected(where) {\n";
+    let _ := markup "  point(where)\n";
+    let _ := markup "  return `C0 rejected the program with ${explain(where)}`\n";
+    let _ := markup "}\n\n";
+    let _ := markup "function linted(data) {\n";
+    let _ := markup "  const found = data.warnings.filter(where => where !== null)\n";
+    let _ := markup "  ui('warnings').textContent = found.map(explain).join('\\n')\n";
+    let _ := markup "  if (data.total === 0) return 'The lint reported nothing.'\n";
+    let _ := markup "  if (found.length > 0) point(found[0])\n";
+    let _ := markup "  const many = `${data.total} warnings`\n";
+    let _ := markup "  const count = data.total === 1 ? 'one warning' : many\n";
+    markup "  return `The lint reported ${count}.`\n}\n\n"
   )
 
 // Each download link owns one Blob URL until the next action revokes it.
@@ -85,6 +100,7 @@ let script_describe :=
     let _ := markup "    return 'C0 accepted the program.'\n";
     let _ := markup "  }\n";
     let _ := markup "  if (data.kind === 'rejected') return rejected(data.where)\n";
+    let _ := markup "  if (data.kind === 'linted') return linted(data)\n";
     let _ := markup "  if (data.kind === 'failed') {\n";
     let _ := markup "    const stage = `The ${data.stage} stopped`\n";
     let _ := markup "    return `${stage} without a diagnostic: ${data.error}`\n";
@@ -110,6 +126,7 @@ let script_start :=
     let _ := markup "function start(action) {\n";
     let _ := markup "  ui('goto').hidden = true\n";
     let _ := markup "  ui('output').textContent = ''\n";
+    let _ := markup "  ui('warnings').textContent = ''\n";
     let _ := markup "  withdraw()\n";
     let _ := markup "  let current\n";
     let _ := markup "  try {\n";
@@ -127,8 +144,12 @@ let script_start :=
     let _ := markup "    if (worker === current) halt(text)\n";
     let _ := markup "  }\n";
     let _ := markup "  busy(true)\n";
-    let _ := markup "  const running = 'Compiling and running.'\n";
-    let _ := markup "  report(action === 'check' ? 'Checking.' : running)\n";
+    let _ := markup "  const doing = {\n";
+    let _ := markup "    check: 'Checking.',\n";
+    let _ := markup "    lint: 'Linting.',\n";
+    let _ := markup "    run: 'Compiling and running.',\n";
+    let _ := markup "  }\n";
+    let _ := markup "  report(doing[action])\n";
     let seconds := time_limit / 1000;
     let _ := markup "  const stopped = 'Stopped after ";
     let _ := decimal seconds;
@@ -147,6 +168,7 @@ let script_ready :=
   | (_ : u32) -> (
     let _ := script_sharing 0;
     let _ := markup "ui('check').addEventListener('click', () => start('check'))\n";
+    let _ := markup "ui('lint').addEventListener('click', () => start('lint'))\n";
     let _ := markup "ui('run').addEventListener('click', () => start('run'))\n";
     let _ := markup "ui('stop').addEventListener('click', () => halt('Stopped.'))\n";
     let _ := markup "ui('source').addEventListener('input', () => {\n";

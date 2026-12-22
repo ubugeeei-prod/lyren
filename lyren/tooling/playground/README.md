@@ -11,6 +11,7 @@ real compiler pipeline as WebAssembly and runs it in a worker.
 | locate | [locate.lr](locate.lr) | Place a rejection in the editor |
 | inspect | [inspect.lr](inspect.lr) | Summarize the image and module that Run built |
 | share | [share.lr](share.lr) | Encode and decode a shared address |
+| lint | [lint.lr](../lint.lr) itself | Lint: the source lint's L1 to L7 |
 
 Each module is a B0 image lowered by the wasm1 backend. Run passes the
 program to the compiler, the image to the backend and standard input to
@@ -61,14 +62,15 @@ cat "$core"/{lexer,image,signatures,expressions,variants,emit,clauses}.lr \
   > "$work/share.lr"
 "$work/c0" < "$work/share.lr" > "$work/share.b0"
 "$work/wasm1" < "$work/share.b0" > "$work/share.wasm"
+"$work/c0" < lyren/tooling/lint.lr > "$work/lint.b0"
+"$work/wasm1" < "$work/lint.b0" > "$work/lint.wasm"
 for f in lyren/lsp/common.lr lyren/cli/messages.lr "$page/codes.lr"
 do cat "$f"; echo; done > "$work/codes.lr"
 "$work/c0" < "$work/codes.lr" > "$work/codes.b0"
 "$seed" < "$work/codes.b0" > "$work/codes"
 chmod 700 "$work/codes"
 "$work/codes" > "$work/codes.txt"
-for f in lyren/std/utf8.lr "$doc"/{document,check,html}.lr "$page/limits.lr" \
-  "$page"/{worker,sharing,script,scripts}.lr
+for f in "$page"/{limits,emit,worker,sharing,script,scripts}.lr
 do cat "$f"; echo; done > "$work/scripts.lr"
 "$work/c0" < "$work/scripts.lr" > "$work/scripts.b0"
 "$seed" < "$work/scripts.b0" > "$work/scripts"
@@ -80,7 +82,7 @@ do cat "$f"; echo; done > "$work/page.lr"
 "$work/c0" < "$work/page.lr" > "$work/page.b0"
 "$seed" < "$work/page.b0" > "$work/page"
 chmod 700 "$work/page"
-for f in "$work"/{compiler,checker,backend,locate,inspect,share}.wasm \
+for f in "$work"/{compiler,checker,backend,locate,inspect,share,lint}.wasm \
   "$work"/{codes.txt,scripts.html} "$page"/examples/{uppercase,count,clauses}.lr \
   lyren/compiler/examples/{tree,example}.lr "$page/examples/unknown.lr"
 do wc -c < "$f" | tr -d ' '; cat "$f"; done > "$work/frames"
@@ -92,24 +94,27 @@ On Apple silicon use the native C0 and lowerer from the
 each B0 program to an object and link it with `/usr/bin/ld` instead of
 running the seed on it.
 
-The generator reads the compiler, checker, backend, locate, inspect and
-share modules, the code table that [codes.lr](codes.lr) prints, the scripts
-that [scripts.lr](scripts.lr) writes, then one program per example in
-the order of [catalog.lr](catalog.lr). A frame is a decimal byte count,
-LF and exactly that many bytes. The generator checks every frame before
-it writes the first byte of HTML. Each program must be UTF-8 and at most
-81,919 bytes. Each module must have the wasm1 envelope that the
-[book packager](../book/module.lr) checks: the byte I/O imports, one
-`run` export and fixed memory. The engine still validates instructions.
-Each table row is a one- or two-digit code, TAB, a title, TAB, a hint
-and LF, in printable ASCII. The scripts must be ASCII and start and end
-as scripts.lr writes them. A malformed or missing frame or a trailing
-byte exits with status 1 and no output.
+The generator reads the compiler, checker, backend, locate, inspect,
+share and lint modules, the code table that [codes.lr](codes.lr) prints,
+the scripts that [scripts.lr](scripts.lr) writes, then one program per
+example in the order of [catalog.lr](catalog.lr). A frame is a decimal
+byte count, LF and exactly that many bytes. The generator checks every
+frame before it writes the first byte of HTML. Each program must be
+UTF-8 and at most 81,919 bytes. Each module must have the wasm1 envelope
+that the [book packager](../book/module.lr) checks: the byte I/O imports,
+one `run` export and fixed memory. The engine still validates
+instructions. Each table row is E or L with one or two digits, TAB, a
+title, TAB, a hint and LF, in printable ASCII. The scripts must be ASCII
+and start and end as scripts.lr writes them. A malformed or missing
+frame or a trailing byte exits with status 1 and no output.
 
 The scripts are a separate unit because C0 compiles every literal byte
 to about five instructions. Together with the page they came within
-5,000 instructions of C0's 65,536-instruction limit. Apart, each unit
-has room to grow.
+5,000 instructions of C0's 65,536-instruction limit. The scripts unit
+writes only fixed text, so it uses the small writer in
+[emit.lr](emit.lr) instead of the document library, which saves about
+5,000 more. The next script change should move the worker script into
+a unit of its own.
 
 ## Examples
 
@@ -127,12 +132,12 @@ comes with it. Its order is the menu order and the frame order.
 
 ## Use the page
 
-Open `playground.html` in a browser from disk. Check, Run, Share and
-Stop start disabled and become available when all six modules compile.
-Check and Run each start a fresh worker. Stop and the 10-second limit
-terminate it. The result shows standard output as UTF-8 text, the number
-of bytes written and how the run ended: it finished, it trapped or it
-reached the 65,536-byte output limit.
+Open `playground.html` in a browser from disk. Check, Lint, Run, Share
+and Stop start disabled and become available when all seven modules
+compile. Check, Lint and Run each start a fresh worker. Stop and the
+10-second limit terminate it. The result shows standard output as UTF-8
+text, the number of bytes written and how the run ended: it finished, it
+trapped or it reached the 65,536-byte output limit.
 
 After Run builds a module, Generated code shows the B0 image's size and
 instruction count, the module's size and defined functions, and the
@@ -159,13 +164,16 @@ editor as it was. Input is limited to 65,536 bytes.
 
 A rejection reports the C0 code, line and column, as `lr --ai check`
 would, followed by the title and hint that lr check shows for that code.
-Diagnostic codes, below the limits, lists all 34 codes C0 can report.
-Go to the error selects the name or numeral at that place, or the
-character there. For E19 C0 reports the token after the unknown name, so
-the locator points at the name itself, like the lr check renderer. The
-offsets refer to the program that was compiled, so the button disappears
-on the first edit. A trap without a diagnostic is reported as a compiler
-failure, never as a location.
+Lint runs the [source lint](../README.md#source-lint) and lists every
+warning the same way, L1 to L6 and L7 past 666 lines. L6 needs the
+`// lint: width=88` first line. Diagnostic codes, below the limits, lists
+the 34 codes C0 can report and the seven lint codes. Go to the location
+selects the name or numeral at the place of a rejection or the first
+warning, or the character there. For E19 C0 reports the token after the
+unknown name, so the locator points at the name itself, like the lr
+check renderer. The offsets refer to the program that was checked, so
+the button disappears on the first edit. A trap without a diagnostic is
+reported as a failure, never as a location.
 
 The page uses only standard elements and no style. Scripts assign text,
 never markup, so neither output nor diagnostics can inject HTML.
@@ -180,13 +188,17 @@ never markup, so neither output nor diagnostics can inject HTML.
 ## Checks
 
 The native suite in [tests/compiler/playground](../../../tests/compiler/playground/)
-builds all six modules and the generator from this checkout. It runs on
+builds all seven modules and the generator from this checkout. It runs on
 Linux in the native job.
 
 * Five real C0 rejections, including CR LF lines and characters needing one
   or two UTF-16 units, are placed by the native locator built from the
   page's B0 image. The lr check renderer must report the same line,
   column and offset. Malformed replies exit 1 without output.
+* The native lint, built from the lint module's B0 image, reports L4 for
+  declarations without a blank line, with LF and with CR LF lines. The
+  locator places it where the lr renderer does. A line or column of zero
+  and a line past the end are refused.
 * The native inspector summarizes a one-instruction image and its module:
   the fixed sections that the wasm1 backend writes, then a 205-byte code
   section, 330 bytes in all. A bad image or module, a custom section, and
@@ -204,8 +216,9 @@ Linux in the native job.
   example template match their file and input after unescaping, with no
   raw angle bracket. Every control and the stated limits precede the
   modules.
-* The code list has one row for each of the 34 codes, from E1 to E57,
-  with the message table's titles and hints escaped as text.
+* The code list has one row for each of the 34 C0 codes, from E1 to E57,
+  then L1 to L7, with the message table's titles and hints escaped as
+  text.
 * A page built around one small module decodes, block by block, to that
   module with an independent base64 encoder. The scripts use the stated
   limits.
@@ -219,4 +232,5 @@ No browser or Wasm engine runs in CI. The scripts and the engine's
 handling of the modules need a browser check: open the page from disk,
 wait for `Ready.`, choose Run on the starting program and look for
 `HELLO, PLAYGROUND` in the output. Then choose A rejected program, Check
-it and use Go to the error.
+it and use Go to the location. Remove the blank line between two
+declarations and choose Lint.

@@ -1,11 +1,12 @@
 // lint: width=88
-// Place one C0 rejection in the playground editor. The input is the reply
-// line Ecode@offset and LF, followed by the program the compiler read.
-// C0 names the byte offset of the token where it stopped, counted from the
-// first byte of the program. The output is one JSON object with the code
-// and the line, byte column and offset that lr check --ai reports, then a
-// UTF-16 range for the editor selection. Any other reply traps, so the page
-// reports a compiler failure instead of a made-up location.
+// Place one C0 rejection or lint warning in the playground editor. The
+// input is one reply line, Ecode@offset or Lrule@line:column, and LF,
+// followed by the program that was checked. C0 names the byte offset of
+// the token where it stopped, counted from the first byte of the program.
+// The output is one JSON object with the code and the line, byte column
+// and offset that lr --ai reports, then a UTF-16 range for the editor
+// selection. Any other reply traps, so the page reports a failure instead
+// of a made-up location.
 
 // C0 rejects a longer program at offset zero, so no later byte is needed.
 let program_limit := 81920
@@ -157,13 +158,15 @@ let emit_field :=
     decimal n
   )
 
-// Locate the whole reply before writing its first byte.
+// Locate the whole reply before writing its first byte. The kind is the
+// code letter, E for C0 and L for the source lint.
 let report :=
-  | (code : u32) (text : bytes) (offset : u32) -> (
-    let at := diagnostic_point code text offset;
+  | (kind code : u32) (text : bytes) (at : u32) -> (
     let (line, line_start, units) := position text at 0 1 0 0;
     let width := selected_units text at;
-    let _ := emit_field "{\"code\":\"E" code;
+    let _ := emit_text "{\"code\":\"" 0;
+    let _ := write kind;
+    let _ := emit_field "" code;
     let _ := emit_field "\",\"line\":" line;
     let _ := emit_field ",\"column\":" ((at - line_start) + 1);
     let _ := emit_field ",\"offset\":" at;
@@ -172,13 +175,52 @@ let report :=
     emit_text "}\n" 0
   )
 
+// The lint names a line and a byte column. Find the line with the same
+// breaks as lr check. Like the lr check renderer, a column past the end
+// of the program stops at the end.
+let line_offset :=
+  | (text : bytes) (i line target : u32) : u32 -> match true with
+    | _ when line == target   -> i
+    | _ when i == (size text) -> write 256
+    | _ -> (
+      let width := line_break_width text i (size text);
+      match width with
+        | 0 -> line_offset text (i + 1) line target
+        | _ -> line_offset text (i + width) (line + 1) target
+    )
+
+let lint_point :=
+  | (text : bytes) (line column : u32) -> (
+    let point := ((line_offset text 0 1 line) + column) - 1;
+    match (size text) < point with
+      | true  -> size text
+      | false -> point
+  )
+
+let program_text :=
+  | (_ : u32) -> (
+    let buffer := alloc program_limit;
+    copy_range buffer 0 (program_bytes buffer 0)
+  )
+
+// C0 replies Ecode@offset and the lint Lrule@line:column. A line and a
+// column count from one.
 let main :=
   | (_ : u32) -> match read 0 with
     | 69 -> (
       let code := decimal_field 64 (digit_value (read 0)) 1;
       let offset := decimal_field 10 (digit_value (read 0)) 1;
-      let buffer := alloc program_limit;
-      let length := program_bytes buffer 0;
-      report code (copy_range buffer 0 length) offset
+      let text := program_text 0;
+      report 69 code text (diagnostic_point code text offset)
+    )
+    | 76 -> (
+      let rule := decimal_field 64 (digit_value (read 0)) 1;
+      let line := decimal_field 58 (digit_value (read 0)) 1;
+      let column := decimal_field 10 (digit_value (read 0)) 1;
+      let text := program_text 0;
+      let _ := match column with
+        | 0 -> write 256
+        | _ -> 0;
+      report 76 rule text (lint_point text line column)
     )
     | _  -> write 256
