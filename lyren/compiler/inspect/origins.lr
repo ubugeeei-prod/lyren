@@ -1,0 +1,238 @@
+// Write the inspection sidecar for the B0 image that C0 emits from the
+// unit on standard input. The unit is compiled as b0_entry.lr compiles
+// it: C0's analysis, then its reachability pass from main. Every function
+// C0 compiled gets one row: its records in that image, or removed.
+
+// C0 state read here, as lexer.lr lays it out: 12-byte token rows from
+// 85,920 holding the token, a cache word and the source offset; main's
+// symbol at 81,944; the first function's start at 81,988; the image
+// header at 550,380 followed by 5-byte records. The reachability pass
+// stores the new index of record i at word 4 * i and sets byte
+// 262,144 + i when record i survives. A removed record maps to the next
+// survivor, so only that byte tells whether a function stayed.
+
+// Each function takes five words: name offset, first record, record
+// count, name length and the name's place in the name pool.
+let origin_limit := 512
+
+let origin_name_limit := 4096
+
+let origin_field :=
+  | (table : bytes) (k i : u32) : u32 -> word (table, (k * 20) + (i * 4))
+
+let origin_store :=
+  | (table : bytes) (k i x : u32) : u32 -> save (table, (k * 20) + (i * 4), x)
+
+let origin_say :=
+  | (text : bytes) : u32 -> flush (text, 0, size text)
+
+// Stop with one line and a trap before any sidecar byte is written.
+let origin_refuse :=
+  | (reason : bytes) : u32 -> (
+    let _ := origin_say reason;
+    write 256
+  )
+
+// Copy a name before the reachability pass overwrites the source.
+let origin_copy :=
+  | (b names : bytes) (from at n : u32) : u32 -> match n with
+    | 0 -> at
+    | _ -> (
+      let _ := put (names, at, get (b, from));
+      origin_copy b names (from + 1) (at + 1) (n - 1)
+    )
+
+// The groups of one clause name share its declaration and its copy.
+let origin_sibling :=
+  | (table : bytes) (n offset : u32) : bool -> match n with
+    | 0 -> false
+    | _ -> (origin_field table (n - 1) 0) == offset
+
+let origin_pool_end :=
+  | (table : bytes) (n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (origin_field table (n - 1) 4) + (origin_field table (n - 1) 3)
+
+// A sidecar reader takes names of at most 255 bytes.
+let origin_name :=
+  | (b table names : bytes) (n offset length : u32) : u32 ->
+    match origin_sibling table n offset with
+      | true  -> origin_field table (n - 1) 4
+      | false -> (
+        let at := origin_pool_end table n;
+        match true with
+          | _ when 255 < length -> origin_refuse "origins: a name exceeds 255 bytes\n"
+          | _ when origin_name_limit < (at + length) -> (
+            origin_refuse "origins: names exceed 4096 bytes\n"
+          )
+          | _ -> (
+            let _ := origin_copy b names offset at length;
+            at
+          )
+      )
+
+// The record count is filled in once the layout has been checked.
+let origin_entry :=
+  | (b table names : bytes) (start row n : u32) : u32 -> match n < origin_limit with
+    | false -> origin_refuse "origins: more than 512 functions\n"
+    | true  -> (
+      let offset := word (b, row + 8);
+      let length := word (b, (word (b, row)) + 4);
+      let at := origin_name b table names n offset length;
+      let _ := origin_store table n 0 offset;
+      let _ := origin_store table n 1 start;
+      let _ := origin_store table n 3 length;
+      let _ := origin_store table n 4 at;
+      n + 1
+    )
+
+// C0 emits a clause name's groups in list order, one function each.
+let origin_groups :=
+  | (b table names : bytes) (g row n : u32) : u32 -> match g with
+    | 0 -> n
+    | _ -> (
+      let next := origin_entry b table names (word (b, g + 16)) row n;
+      origin_groups b table names (word (b, g)) row next
+    )
+
+// A declaration's name follows its let. Clause names own their groups.
+// Other names are functions only when C0 cached a parameter cursor in
+// their let token, as cost.lr reads them too.
+let origin_declared :=
+  | (b table names : bytes) (p n : u32) : u32 -> (
+    let row := p + 12;
+    let id := word (b, row);
+    let first_group := word (b, id + 12);
+    match word (b, id + 8) with
+      | 4294967292                    -> origin_groups b table names first_group row n
+      | _ when (word (b, p + 4)) == 0 -> n
+      | _ -> origin_entry b table names (word (b, id + 16)) row n
+  )
+
+// Token rows hold the token, a cache word and its source offset. A let
+// outside every parenthesis starts a declaration, as in C0's skip_body.
+let origin_walk :=
+  | (b table names : bytes) (p depth n : u32) : u32 -> (
+    let token := word (b, p);
+    match true with
+      | _ when token == 0   -> n
+      | _ when token == 40  -> origin_walk b table names (p + 12) (depth + 1) n
+      | _ when token == 41  -> origin_walk b table names (p + 12) (depth - 1) n
+      | _ when token == 128 -> match depth with
+        | 0 -> origin_walk b table names (p + 24) 0 (origin_declared b table names p n)
+        | _ -> origin_walk b table names (p + 12) depth n
+      | _ -> origin_walk b table names (p + 12) depth n
+  )
+
+let origin_opcode :=
+  | (b : bytes) (at : u32) : u32 -> get (b, 550384 + (at * 5))
+
+// Whether a Return occurs from at up to stop.
+let origin_returns :=
+  | (b : bytes) (at stop : u32) : bool -> match at == stop with
+    | true  -> false
+    | false -> match (origin_opcode b at) == 15 with
+      | true  -> true
+      | false -> origin_returns b (at + 1) stop
+
+let origin_stop :=
+  | (table : bytes) (n k count : u32) : u32 -> match (k + 1) == n with
+    | true  -> count
+    | false -> origin_field table (k + 1) 1
+
+// The functions must tile the code after the runtime in table order, each
+// ending in its sole Return. The reachability pass then keeps or removes
+// each one whole, so a single record count describes both images.
+let origin_check :=
+  | (b table : bytes) (n k expected count : u32) : u32 -> match k == n with
+    | true  -> 0
+    | false -> (
+      let start := origin_field table k 1;
+      let stop := origin_stop table n k count;
+      let ordered := match start == expected with
+        | true  -> start < stop
+        | false -> false;
+      let closed := match ordered with
+        | true  -> (origin_opcode b (stop - 1)) == 15
+        | false -> false;
+      let sole := match closed with
+        | true  -> match origin_returns b start (stop - 1) with
+          | true  -> false
+          | false -> true
+        | false -> false;
+      match sole with
+        | false -> origin_refuse "origins: unexpected function layout\n"
+        | true  -> (
+          let _ := origin_store table k 2 (stop - start);
+          origin_check b table n (k + 1) stop count
+        )
+    )
+
+let origin_pair :=
+  | (x y : u32) : u32 -> (
+    let _ := print_num x;
+    let _ := write 32;
+    let _ := print_num y;
+    write 10
+  )
+
+// Row words, allocated once because every literal evaluation takes arena.
+let origin_words :=
+  | (_ : u32) : (bytes, bytes, bytes) -> ("subject ", "body ", "removed\n")
+
+let origin_subject :=
+  | (table names subject : bytes) (k : u32) : u32 ->
+    match origin_sibling table k (origin_field table k 0) with
+      | true  -> 0
+      | false -> (
+        let at := origin_field table k 4;
+        let _ := origin_say subject;
+        let _ := print_num (origin_field table k 0);
+        let _ := write 32;
+        let _ := flush (names, at, at + (origin_field table k 3));
+        write 10
+      )
+
+let origin_rows :=
+  | (b table names : bytes) (words : (bytes, bytes, bytes)) (n k : u32) : u32 ->
+    match k == n with
+      | true  -> 0
+      | false -> (
+        let (subject, body, removed) := words;
+        let start := origin_field table k 1;
+        let _ := origin_subject table names subject k;
+        let _ := match (get (b, 262144 + start)) == 1 with
+          | false -> origin_say removed
+          | true  -> (
+            let moved := word (b, start * 4);
+            let _ := origin_say body;
+            origin_pair moved (moved + (origin_field table k 2))
+          );
+        origin_rows b table names words n (k + 1)
+      )
+
+// Rows follow declaration order, which is also the order of name offsets.
+let main :=
+  | (_ : u32) -> (
+    let b := alloc 962000;
+    let count := analyze (b, true);
+    let table := alloc (origin_limit * 20);
+    let names := alloc origin_name_limit;
+    let n := origin_walk b table names 85920 0 0;
+    let base := word (b, 81988);
+    let _ := match n with
+      | 0 -> origin_refuse "origins: no functions\n"
+      | _ -> origin_check b table n 0 base count;
+    let roots := alloc 4;
+    let entry := word (b, 81944);
+    let _ := save (roots, 0, word (b, entry + 16));
+    let kept := shake (b, count, roots, 1);
+    let image_stop := 550384 + (kept * 5);
+    let checksum := adler32 b 550380 image_stop;
+    let _ := origin_say "lyren-inspect 1\ntarget b0\nimage ";
+    let _ := origin_pair (image_stop - 550380) checksum;
+    let _ := origin_say "runtime ";
+    let _ := origin_pair 0 base;
+    let _ := origin_rows b table names (origin_words 0) n 0;
+    origin_say "end\n"
+  )

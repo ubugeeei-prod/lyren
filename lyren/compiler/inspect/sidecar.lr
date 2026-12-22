@@ -1,0 +1,512 @@
+// Read an inspection sidecar and the image it describes from standard
+// input. Every loop advances through the input and every table has a
+// fixed capacity, so malformed or oversized input ends in one refusal
+// line and a trap before the caller prints any answer.
+
+// A line holds at most 320 bytes before its LF, so a name fits 255.
+let line_capacity := 320
+
+let name_length_limit := 255
+
+let subject_capacity := 4096
+
+let row_capacity := 8192
+
+let name_capacity := 65536
+
+// The largest B0 image: four header bytes and 65,536 records.
+let image_capacity := 327684
+
+let record_limit := 65536
+
+// The image header LB0 and 1 as one little-endian word.
+let image_magic := 19939916
+
+// A parsed sidecar lives in one table: eight meta words, then 4,096
+// subject entries and 8,192 row entries of four words each, then 65,536
+// name bytes.
+let subjects_at := 32
+
+let rows_at := 65568
+
+let names_at := 196640
+
+let sidecar_bytes := 262176
+
+// Meta words.
+let meta_image_bytes := 0
+
+let meta_checksum := 1
+
+let meta_runtime := 2
+
+let meta_subjects := 3
+
+let meta_rows := 4
+
+let meta_names := 5
+
+let meta_last_stop := 6
+
+let meta_removed := 7
+
+// A subject entry holds the name offset, the name's place and length
+// among the name bytes and its first row. A row entry holds its kind,
+// start and stop. A removed row stands for a function without a retained
+// record.
+let removed_row := 0
+
+let body_row := 1
+
+let end_of_input := 4294967295
+
+// The row keywords, allocated once: every literal evaluation takes arena.
+let keywords := new (bytes, bytes, bytes, bytes)
+
+let row_keywords :=
+  | (_ : u32) : keywords -> keywords ("subject", "body", "removed", "end")
+
+let table_word :=
+  | (table : bytes) (at : u32) : u32 -> (
+    let low := (get (table, at)) + ((get (table, at + 1)) * 256);
+    let high := (get (table, at + 2)) + ((get (table, at + 3)) * 256);
+    low + (high * 65536)
+  )
+
+let set_table_word :=
+  | (table : bytes) (at value : u32) : u32 -> (
+    let _ := put (table, at, value % 256);
+    let _ := put (table, at + 1, (value / 256) % 256);
+    let _ := put (table, at + 2, (value / 65536) % 256);
+    put (table, at + 3, value / 16777216)
+  )
+
+let meta_word :=
+  | (sidecar : bytes) (i : u32) : u32 -> table_word sidecar (i * 4)
+
+let set_meta_word :=
+  | (sidecar : bytes) (i value : u32) : u32 -> set_table_word sidecar (i * 4) value
+
+let subject_word :=
+  | (sidecar : bytes) (k i : u32) : u32 ->
+    table_word sidecar (subjects_at + ((k * 16) + (i * 4)))
+
+let set_subject_word :=
+  | (sidecar : bytes) (k i value : u32) : u32 ->
+    set_table_word sidecar (subjects_at + ((k * 16) + (i * 4))) value
+
+let row_word :=
+  | (sidecar : bytes) (r i : u32) : u32 ->
+    table_word sidecar (rows_at + ((r * 16) + (i * 4)))
+
+let set_row_word :=
+  | (sidecar : bytes) (r i value : u32) : u32 ->
+    set_table_word sidecar (rows_at + ((r * 16) + (i * 4))) value
+
+let image_records :=
+  | (sidecar : bytes) : u32 -> ((meta_word sidecar meta_image_bytes) - 4) / 5
+
+let say_from :=
+  | (text : bytes) (i : u32) : u32 -> match i == (size text) with
+    | true  -> 0
+    | false -> (
+      let _ := write (get (text, i));
+      say_from text (i + 1)
+    )
+
+let say :=
+  | (text : bytes) : u32 -> say_from text 0
+
+let say_number :=
+  | (n : u32) : u32 -> (
+    let _ := match n < 10 with
+      | true  -> 0
+      | false -> say_number (n / 10);
+    write (48 + (n % 10))
+  )
+
+// One verdict line, then a trap, so no partial answer escapes.
+let refuse :=
+  | (reason : bytes) : u32 -> (
+    let _ := say reason;
+    let _ := write 10;
+    write 256
+  )
+
+let refuse_at :=
+  | (reason : bytes) (at : u32) : u32 -> (
+    let _ := say reason;
+    let _ := say_number at;
+    let _ := write 10;
+    write 256
+  )
+
+let malformed_sidecar :=
+  | (at : u32) : u32 -> refuse_at "malformed sidecar@" at
+
+let sidecar_limit :=
+  | (at : u32) : u32 -> refuse_at "sidecar limit@" at
+
+// The cell holds the input offset of the first unread byte. Read up to
+// the next LF into line after its first filled bytes. Returns the line's
+// length, or end_of_input when the input stops first. A line that would
+// pass the capacity is refused at its start.
+let read_line :=
+  | (line cell : bytes) (n : u32) : u32 -> (
+    let x := read 0;
+    match true with
+      | _ when x == end_of_input -> end_of_input
+      | _ when x == 10           -> (
+        let _ := set_table_word cell 0 (((table_word cell 0) + n) + 1);
+        n
+      )
+      | _ when n == (size line)  -> malformed_sidecar (table_word cell 0)
+      | _                        -> (
+        let _ := put (line, n, x);
+        read_line line cell (n + 1)
+      )
+  )
+
+// A complete line, or a refusal at its start.
+let next_line :=
+  | (line cell : bytes) (filled : u32) : u32 -> (
+    let length := read_line line cell filled;
+    match length == end_of_input with
+      | true  -> malformed_sidecar (table_word cell 0)
+      | false -> length
+  )
+
+let same_from :=
+  | (line text : bytes) (k : u32) : bool -> match k == (size text) with
+    | true  -> true
+    | false -> match (get (line, k)) == (get (text, k)) with
+      | true  -> same_from line text (k + 1)
+      | false -> false
+
+// Whether the line is text exactly.
+let line_is :=
+  | (line text : bytes) (length : u32) : bool -> match length == (size text) with
+    | true  -> same_from line text 0
+    | false -> false
+
+// Whether the line starts with text followed by a space.
+let line_has :=
+  | (line text : bytes) (length : u32) : bool -> match (size text) < length with
+    | false -> false
+    | true  -> match (get (line, size text)) == 32 with
+      | true  -> same_from line text 0
+      | false -> false
+
+// Adding a digit keeps the value within 4294967295.
+let digit_fits :=
+  | (value digit : u32) : bool -> match true with
+    | _ when value < 429496729  -> true
+    | _ when value == 429496729 -> digit < 6
+    | _                         -> false
+
+let digits_from :=
+  | (line : bytes) (i stop value where : u32) : (u32, u32) -> (
+    let digit := match i < stop with
+      | true  -> (get (line, i)) - 48
+      | false -> 10;
+    match true with
+      | _ when 9 < digit              -> (value, i)
+      | _ when digit_fits value digit -> (
+        digits_from line (i + 1) stop ((value * 10) + digit) where
+      )
+      | _                             -> (malformed_sidecar where, i)
+  )
+
+// A decimal field without a leading zero. Returns its value and the
+// index after it. Refuses at where, the start of the line.
+let number_field :=
+  | (line : bytes) (at stop where : u32) : (u32, u32) -> (
+    let (value, next) := digits_from line at stop 0 where;
+    let padded := match (next - at) < 2 with
+      | true  -> false
+      | false -> (get (line, at)) == 48;
+    match true with
+      | _ when next == at -> (malformed_sidecar where, next)
+      | _ when padded     -> (malformed_sidecar where, next)
+      | _                 -> (value, next)
+  )
+
+// The single space that separates two fields.
+let space_field :=
+  | (line : bytes) (at stop where : u32) : u32 -> match at < stop with
+    | false -> malformed_sidecar where
+    | true  -> match (get (line, at)) == 32 with
+      | true  -> at + 1
+      | false -> malformed_sidecar where
+
+let line_ends :=
+  | (at stop where : u32) : u32 -> match at == stop with
+    | true  -> 0
+    | false -> malformed_sidecar where
+
+// Two numbers from the given index to the end of the line.
+let number_pair :=
+  | (line : bytes) (from stop where : u32) : (u32, u32) -> (
+    let (first, after_first) := number_field line from stop where;
+    let gap := space_field line after_first stop where;
+    let (second, after_second) := number_field line gap stop where;
+    let _ := line_ends after_second stop where;
+    (first, second)
+  )
+
+// The fixed header. Its first filled bytes were read before the caller
+// knew the input held a sidecar. Revision 1 knows only the target b0, the
+// records of a B0 image.
+let read_header :=
+  | (line cell : bytes) (filled : u32) : u32 -> (
+    let where := table_word cell 0;
+    let length := next_line line cell filled;
+    let _ := match line_is line "lyren-inspect 1" length with
+      | true  -> 0
+      | false -> malformed_sidecar where;
+    let target_at := table_word cell 0;
+    let target := next_line line cell 0;
+    match true with
+      | _ when line_is line "target b0" target -> 0
+      | _ when line_has line "target" target   -> refuse "rejected target"
+      | _                                       -> malformed_sidecar target_at
+  )
+
+// A whole number of records after the header, 1 to 65,536 of them.
+let framed_length :=
+  | (total : u32) : bool -> match total < 9 with
+    | true  -> false
+    | false -> match ((total - 4) % 5) == 0 with
+      | true  -> (((total - 4) / 5) - 1) < record_limit
+      | false -> false
+
+// image BYTES CHECKSUM
+let read_identity :=
+  | (line cell sidecar : bytes) : u32 -> (
+    let where := table_word cell 0;
+    let length := next_line line cell 0;
+    let _ := match line_has line "image" length with
+      | true  -> 0
+      | false -> malformed_sidecar where;
+    let (total, checksum) := number_pair line 6 length where;
+    let _ := match framed_length total with
+      | true  -> set_meta_word sidecar meta_image_bytes total
+      | false -> malformed_sidecar where;
+    set_meta_word sidecar meta_checksum checksum
+  )
+
+// runtime 0 STOP: the code before the first function, never empty.
+let read_runtime :=
+  | (line cell sidecar : bytes) : u32 -> (
+    let where := table_word cell 0;
+    let length := next_line line cell 0;
+    let _ := match line_has line "runtime" length with
+      | true  -> 0
+      | false -> malformed_sidecar where;
+    let (start, stop) := number_pair line 8 length where;
+    let inside := match start == 0 with
+      | true  -> (stop - 1) < (image_records sidecar)
+      | false -> false;
+    match inside with
+      | true  -> set_meta_word sidecar meta_runtime stop
+      | false -> malformed_sidecar where
+  )
+
+// A name is 1 to 255 printable bytes without a space.
+let name_from :=
+  | (line : bytes) (i stop : u32) : bool -> match i == stop with
+    | true  -> true
+    | false -> match ((get (line, i)) - 33) < 94 with
+      | true  -> name_from line (i + 1) stop
+      | false -> false
+
+let copy_name :=
+  | (line sidecar : bytes) (i stop at : u32) : u32 -> match i == stop with
+    | true  -> at
+    | false -> (
+      let _ := put (sidecar, names_at + at, get (line, i));
+      copy_name line sidecar (i + 1) stop (at + 1)
+    )
+
+// The previous subject, if any, owns at least one row.
+let subject_closed :=
+  | (sidecar : bytes) : bool -> (
+    let n := meta_word sidecar meta_subjects;
+    match n with
+      | 0 -> true
+      | _ -> (subject_word sidecar (n - 1) 3) < (meta_word sidecar meta_rows)
+  )
+
+// Offsets ascend, so a subject appears once and bisection finds it.
+let subject_follows :=
+  | (sidecar : bytes) (offset : u32) : bool -> (
+    let n := meta_word sidecar meta_subjects;
+    match n with
+      | 0 -> true
+      | _ -> (subject_word sidecar (n - 1) 0) < offset
+  )
+
+let open_subject :=
+  | (sidecar : bytes) (offset used length : u32) : u32 -> (
+    let n := meta_word sidecar meta_subjects;
+    let _ := set_subject_word sidecar n 0 offset;
+    let _ := set_subject_word sidecar n 1 used;
+    let _ := set_subject_word sidecar n 2 length;
+    let _ := set_subject_word sidecar n 3 (meta_word sidecar meta_rows);
+    let _ := set_meta_word sidecar meta_names (used + length);
+    let _ := set_meta_word sidecar meta_last_stop (meta_word sidecar meta_runtime);
+    let _ := set_meta_word sidecar meta_removed 0;
+    set_meta_word sidecar meta_subjects (n + 1)
+  )
+
+// subject OFFSET NAME
+let read_subject :=
+  | (line sidecar : bytes) (length where : u32) : u32 -> (
+    let (offset, after) := number_field line 8 length where;
+    let name_at := space_field line after length where;
+    let name_length := length - name_at;
+    let used := meta_word sidecar meta_names;
+    let full := (meta_word sidecar meta_subjects) == subject_capacity;
+    let named := match (name_length - 1) < name_length_limit with
+      | true  -> name_from line name_at length
+      | false -> false;
+    let _ := match true with
+      | _ when full                                 -> sidecar_limit where
+      | _ when name_capacity < (used + name_length) -> sidecar_limit where
+      | _ when subject_closed sidecar               -> 0
+      | _                                           -> malformed_sidecar where;
+    let _ := match subject_follows sidecar offset with
+      | true  -> 0
+      | false -> malformed_sidecar where;
+    let _ := match named with
+      | true  -> copy_name line sidecar name_at length used
+      | false -> malformed_sidecar where;
+    open_subject sidecar offset used name_length
+  )
+
+let add_row :=
+  | (sidecar : bytes) (kind start stop where : u32) : u32 -> (
+    let r := meta_word sidecar meta_rows;
+    let _ := match true with
+      | _ when (meta_word sidecar meta_subjects) == 0 -> malformed_sidecar where
+      | _ when r == row_capacity                      -> sidecar_limit where
+      | _                                             -> 0;
+    let _ := set_row_word sidecar r 0 kind;
+    let _ := set_row_word sidecar r 1 start;
+    let _ := set_row_word sidecar r 2 stop;
+    set_meta_word sidecar meta_rows (r + 1)
+  )
+
+// A range lies after the runtime and after the subject's previous range,
+// within the image, and before any removed row of the subject.
+let range_fits :=
+  | (sidecar : bytes) (start stop : u32) : bool -> match true with
+    | _ when (meta_word sidecar meta_removed) == 1      -> false
+    | _ when start < (meta_word sidecar meta_last_stop) -> false
+    | _ when stop < (start + 1)                         -> false
+    | _ -> stop < ((image_records sidecar) + 1)
+
+// body START STOP
+let read_body :=
+  | (line sidecar : bytes) (length where : u32) : u32 -> (
+    let (start, stop) := number_pair line 5 length where;
+    let _ := match range_fits sidecar start stop with
+      | true  -> set_meta_word sidecar meta_last_stop stop
+      | false -> malformed_sidecar where;
+    add_row sidecar body_row start stop where
+  )
+
+let read_removed :=
+  | (sidecar : bytes) (where : u32) : u32 -> (
+    let _ := set_meta_word sidecar meta_removed 1;
+    add_row sidecar removed_row 0 0 where
+  )
+
+// The index of the subject declared at offset, by bisection over the
+// ascending offsets, or the subject count when none is.
+let find_subject :=
+  | (sidecar : bytes) (low high offset : u32) : u32 -> match low < high with
+    | false -> meta_word sidecar meta_subjects
+    | true  -> (
+      let middle := (low + high) / 2;
+      let found := subject_word sidecar middle 0;
+      match true with
+        | _ when found == offset -> middle
+        | _ when found < offset  -> find_subject sidecar (middle + 1) high offset
+        | _                      -> find_subject sidecar low middle offset
+    )
+
+let subject_index :=
+  | (sidecar : bytes) (offset : u32) : u32 ->
+    find_subject sidecar 0 (meta_word sidecar meta_subjects) offset
+
+// end closes the last subject, which must own a row.
+let close_sidecar :=
+  | (sidecar : bytes) (where : u32) : u32 -> match subject_closed sidecar with
+    | true  -> 0
+    | false -> malformed_sidecar where
+
+// One subject or row line.
+let read_entry :=
+  | (line sidecar : bytes) (words : keywords) (length where : u32) : u32 -> (
+    let keywords (subject, body, removed, _) := words;
+    match true with
+      | _ when line_has line subject length -> read_subject line sidecar length where
+      | _ when line_has line body length    -> read_body line sidecar length where
+      | _ when line_is line removed length  -> read_removed sidecar where
+      | _                                   -> malformed_sidecar where
+  )
+
+// Subject and row lines up to end.
+let read_entries :=
+  | (line cell sidecar : bytes) (words : keywords) : u32 -> (
+    let keywords (_, _, _, end_key) := words;
+    let where := table_word cell 0;
+    let length := next_line line cell 0;
+    match line_is line end_key length with
+      | true  -> close_sidecar sidecar where
+      | false -> (
+        let _ := read_entry line sidecar words length where;
+        read_entries line cell sidecar words
+      )
+  )
+
+// Read a whole sidecar into a fresh table. The header's first filled
+// bytes are already in line.
+let read_sidecar :=
+  | (line cell : bytes) (filled : u32) : bytes -> (
+    let sidecar := alloc sidecar_bytes;
+    let _ := read_header line cell filled;
+    let _ := read_identity line cell sidecar;
+    let _ := read_runtime line cell sidecar;
+    let _ := read_entries line cell sidecar (row_keywords 0);
+    sidecar
+  )
+
+// The image follows the sidecar up to the end of input. Reading stops at
+// the first byte past the largest B0 image.
+let read_image :=
+  | (image : bytes) (n : u32) : u32 -> (
+    let x := read 0;
+    match true with
+      | _ when x == end_of_input -> n
+      | _ when n == (size image) -> refuse "image limit"
+      | _                        -> (
+        let _ := put (image, n, x);
+        read_image image (n + 1)
+      )
+  )
+
+// The header, then 1 to 65,536 whole records.
+let image_framed :=
+  | (image : bytes) (n : u32) : bool -> match framed_length n with
+    | true  -> (table_word image 0) == image_magic
+    | false -> false
+
+// The image must be the one the sidecar was written for: same length,
+// same checksum.
+let identity_matches :=
+  | (sidecar image : bytes) (n : u32) : bool ->
+    match n == (meta_word sidecar meta_image_bytes) with
+      | true  -> (adler32 image 0 n) == (meta_word sidecar meta_checksum)
+      | false -> false
