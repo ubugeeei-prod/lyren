@@ -2,10 +2,9 @@
 
 [24 · Validity, layout and optimization 1](24-layout.md) · [Contents](README.md) · [26 · Partial moves and destruction](26-destruction.md)
 
-**Accepted next-dialect design.** Use ordinary strict calls, a one-shot
-lazy argument for scoped construction, the allocation effect and inferred
-regions. The API spellings below are proposals. The observable order,
-failure paths and direct initialization guarantees are normative.
+**Accepted next-dialect design.** Use [first-class handlers](28-computation.md#handler-values)
+to select the allocation provider. A scope can protect one expression or
+the remaining block. Both forms forward the final destination.
 
 ```lr
 let tree :=
@@ -17,20 +16,28 @@ let tree :=
 let sample :=
   | -> node (leaf 1, leaf 2)
 
-let a := alloc.in r (leaf 42)
+let a := with (alloc r) (leaf 42)
 let b := (
-  let _ := with alloc r;
+  let _ := with (alloc r);
   sample ()
 )
 ```
 
 ## Scope and evaluation
 
-Evaluate the provider once. Delay the second operand of alloc.in without
-evaluating it or allocating a thunk on the heap. Install the provider
-before forcing the operand exactly once on entry. Forward the result
-destination. Restore the previous binding on every exit. The block form
-uses the same handler. Nested calls inherit the nearest provider unless
+Evaluate `alloc r` once to make a handler. Install it before evaluating
+the body once. No heap thunk or intermediate payload is required.
+Restore the previous provider on every exit. For example, given two
+slots and a provider that permits repeated use, the following constructs
+two leaves in `r` with the previous provider restored between calls.
+
+```lr
+let local := alloc r
+let first := with local (leaf 1)
+let second := with local (leaf 2)
+```
+
+Nested calls inherit the nearest provider unless
 they explicitly select another. Creating a future does not run its body
 or extend a borrowed provider's lifetime.
 
@@ -40,7 +47,7 @@ allocations. In particular these expressions differ.
 
 ```lr
 let x := leaf 42
-let y := alloc.in r x
+let y := with (alloc r) (x)
 ```
 
 The first binding constructs once under the previous provider. The second
@@ -114,4 +121,8 @@ request, a bang a failed one and a minus logical payload cleanup before
 exit. Label leaves by value and parents by N. Exclude final teardown on
 success. Compare traces and inspect generated code at zero and release
 optimization, including through separate compilation. Scenario rows state
-the required semantic observation. The adapter is pending.
+the required semantic observation. [Suite 41](../../../tests/compiler/placement/)
+replays the earlier stage spelling. Its `alloc.in r e` corresponds to
+`with (alloc r) (e)`. The target has no special lazy call to `alloc.in`.
+[Handler cases](../tests/placement/handlers.jsonl) track the new syntax
+separately until the parser and generator support it.

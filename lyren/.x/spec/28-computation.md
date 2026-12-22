@@ -79,6 +79,39 @@ pure bindings. Require an annotation at an escaping boundary if no unique
 representable principal contract exists. Never silently close an unknown
 callback row to pure. Separate row parameters erase after checking.
 
+## Handler values
+
+A handler is an ordinary value. Constructing, binding or passing one does
+not install it. Its type retains the handled instances, input and result
+types, residual effects, capture lifetimes and usage requirements. Reuse
+requires reusable captures and a reusable handler. Each invocation still
+has its own one-shot continuation. Reject a handler that outlives a loan
+in its environment, even if it has never been installed.
+
+```lr
+let local := alloc r
+let one := with local (leaf 42)
+let two := (
+  let _ := with local;
+  leaf 42
+)
+```
+
+In prefix position, `with` takes a handler name or grouped expression,
+then a parenthesized body. In a sequence, `let _ := with h;` protects the
+remaining sequence. Select the form by the body or semicolon after the
+handler, independent of indentation and types. Group a computed handler
+as in `with (alloc r) (leaf 42)`. Keep the infix uses after a match
+subject and after a nominal representation distinct.
+
+Evaluate the handler expression once in the surrounding environment.
+On failure, skip the body. Otherwise install the handler, run the body
+under it, and restore the surrounding environment on every exit. Nesting
+composes scopes from outside to inside. The nearest matching handler
+receives each request. Installing a handler does not relocate earlier
+results or implicitly make ordinary function arguments lazy. See
+[allocation and destination passing](25-placement.md).
+
 A complete handler removes exactly the instances it handles from the
 protected computation. Charge effects of the handler clauses themselves
 in the surrounding scope. Delegation reintroduces the operation. A resumed

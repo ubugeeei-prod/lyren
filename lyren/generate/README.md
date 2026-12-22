@@ -1,5 +1,9 @@
 # Next-dialect code generation
 
+The current stage uses `alloc.in r e` and `let _ := with alloc r;`.
+See [the target forms](../.x/spec/25-placement.md) for the migration to
+first-class handlers. Suite 41 checks the stage forms only.
+
 This library translates a complete next-dialect unit from the
 [syntax library](../syntax/) to S0 source, which C0 compiles to B0 and
 the native backends to machine code. It covers the fragment that
