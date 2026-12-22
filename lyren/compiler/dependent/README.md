@@ -258,7 +258,10 @@ such as `keep {u := 2} 3` or `id {u := 1} {a := type 0} nat` fills the
 next input instead. That input must be implicit and carry the same name,
 else E36. A level is read as written, and a type is checked against the
 input's domain (E37). The label's fact is that domain. A named argument
-only follows a function, so `{a := u32}` alone is a syntax error (E31).
+may also skip one implicit level `u` when the named input follows it and
+has the domain `type u`: in `id {a := nat} 42`, `u` is the level of
+`nat`'s type and `nat` then fills `a`. A named argument only follows a
+function, so `{a := u32}` alone is a syntax error (E31).
 
 ## Usage annotations
 

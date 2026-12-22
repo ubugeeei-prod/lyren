@@ -62,7 +62,8 @@ beyond finding the program's file.
 | [named_level](cases/named_level.lr) | identity | `{u := 2}` names the level that no argument type fixes. |
 | [named_instances](cases/named_instances.lr) | identity | `id {u := 1} {a := type 0} nat` states the instance of `id nat`. |
 | [named_universe](cases/named_universe.lr) | identity | With u as 1, the named `type 1` does not inhabit `type 1`. |
-| [named_order](cases/named_order.lr) | identity | A named argument fills the next implicit input, here u, not a. |
+| [named_skip](cases/named_skip.lr) | identity | Spec chapter 2's `id {a := nat} 42` skips u, which nat's type fixes as 0. |
+| [named_order](cases/named_order.lr) | identity | `{a := u32}` cannot skip a u that a's domain `type 0` leaves open. |
 | [named_explicit](cases/named_explicit.lr) | identity | A named argument cannot fill an explicit input. |
 | [level_argument](cases/level_argument.lr) | storage | A level cannot fill a runtime input. |
 | [max_value](cases/max_value.lr) | storage | A maximum cannot be a runtime value. |
