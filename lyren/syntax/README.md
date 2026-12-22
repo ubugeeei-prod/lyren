@@ -53,7 +53,8 @@ clause      = "|" atom* [":" slot] ["when" slot] "->" body
 slot        = infix                  -- a bar is infix, -> ends the slot
 body        = arrow                  -- a bare bar ends the body
 arrow       = infix ["->" arrow]
-infix       = operand (operator operand)*
+infix       = callback (operator callback)*
+callback    = operand ["with" clauses]         -- with ends a slot instead
 operand     = "match" slot "with" clauses | ("-" | "!") operand | binder+
 binder      = selection ["@" quantity]        -- @ only after a plain name
 selection   = atom ("." (name | number | group))*
@@ -127,6 +128,14 @@ any other scalar outside these sets is one error token.
     `let ops.(local := answer)`, a declaration that takes no `:=` of its
     own. Digits after a dot belong to a number, so `0.0` is one literal.
     A prefix `-` or `!` applies to the operand after it, as in `(-0.0)`.
+12. Outside a slot, `with` after an operand passes the clause list that
+    follows as one more argument, like the
+    [postfix callback](../.x/spec/02-language.md#control-as-application)
+    `each xs with | x -> body`. The tree is `(app each xs (clauses ...))`,
+    and `new u8 with | () -> 3` gives
+    [new its constructors](../.x/spec/07-defaults.md#direct-construction).
+    The list owns every later bar, as the arms of a match do. In a slot,
+    such as a match subject, `with` still ends the slot.
 
 Infix operators bind, from the loosest: the path former `=`, `|>`, `||`,
 `&&`, the comparisons, `|`, `^`, `&`, `+` and `-`, then `*`, `/` and
@@ -147,6 +156,7 @@ before it.
 | --- | --- |
 | `\| x -> x \| y` | the sibling keeps `(missing arrow)` and `(missing body)` |
 | `match x with \| a -> n \|` | the sibling keeps `(missing header)`, arrow and body |
+| `new u8 with` | the application keeps `(missing arms)` |
 | `\| x -> (x \| ) \| y -> 0` | `(missing operand)` stays inside the group |
 | `\| x -> \| y -> 1` | the first clause keeps `(missing body)` |
 | `(a` | the group keeps `(missing close)` |
