@@ -5,11 +5,12 @@ CLI, then checks the example and all 47 cases below. The expectations
 use literal diagnostics, hand-encoded sections and the checked-in
 polynomial. They share no instruction encoders with the compiler.
 The same job runs the [session checks](../../../plectra/native/session.md)
-in session_bounds.lr, session_limits.lr and session_probe.lr. The
-lifecycle checks in session.lr and session_reuse.lr follow the shared
-lifecycle_fixtures.lr. The edit checks in session_edits.lr,
-session_shifts.lr and session_bodies.lr follow edit_fixtures.lr and
-edit_paths.lr. session_moves.lr follows edit_fixtures.lr alone.
+in session_bounds.lr, session_capacity.lr, session_limits.lr and
+session_probe.lr. The lifecycle checks in session.lr and
+session_reuse.lr follow the shared lifecycle_fixtures.lr. The edit
+checks in session_edits.lr, session_shifts.lr and session_bodies.lr
+follow edit_fixtures.lr and edit_paths.lr. session_moves.lr follows
+edit_fixtures.lr alone.
 It also replays the Wire inputs of these cases and the 94 verifier cases
 through the session probe and compares each result with the compiler.
 
