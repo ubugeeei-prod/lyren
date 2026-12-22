@@ -228,8 +228,12 @@ included. A name byte right after a number joins it in one error token,
 so the suffix of `42u32` from R190 never reads as `u32` applied to 42.
 A mark without digits is a suffix, so `1e` is one error token and `1e-`
 an error token before `-`. `1p2`, `1_000` and `1é` are suffixed too,
-and `0x1f` is one error token, since hex has no reading here yet. In
-`1. x` the point without digits stays a dot.
+while `0x1f` is one number. In `1. x` the point without digits stays a
+dot. Eight more read hex numerals: R189's `0x1.8p+1` and `0xAbP-4` are
+one number each, and `0x1e+1` is the number `0x1e`, a plus and 1, since
+`e` is a hex digit. `0X1f`, a bare `0x`, `0x1p-` before its minus and
+`0x1fu8` are one error token each, and in `0x1.x` the point stays a dot.
+The main lexer read `0x1f` as one error token and failed `hex`.
 
 Six read malformed UTF-8 in literals. A stray `ff` in text, in a raw
 string, in a hole and in a multiline string ends an error token right
@@ -293,7 +297,7 @@ observation and [checks.lr](checks.lr) alone. The runner checks its
 summary line:
 
 ```text
-tokens: 91 cases, 8000 holes and 15000 lines in one literal, 10000 unclosed, 1 edit, 2000 random
+tokens: 99 cases, 8000 holes and 15000 lines in one literal, 10000 unclosed, 1 edit, 2000 random
 ```
 
 [contents.lr](contents.lr) reads the contents of 28 literals and 6 byte

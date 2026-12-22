@@ -146,6 +146,35 @@ let bits_flag_case :=
       numeral_underflow + numeral_inexact)
     | 20 -> ("tiny_below", 32, bits_scaled 67108859 152, "007fffff",
       numeral_underflow + numeral_inexact)
+    | _  -> bits_hex_case i
+
+// Hex numerals, R189 first: 0x1.8p+1 is 24 times 2^-3, so 3. Hex digits
+// take either case and e is one of them, while p or P marks the binary
+// exponent. Hex 1.99999a times 2^-4 is the binary32 nearest 0.1 exactly,
+// 2^-1074 the smallest binary64 subnormal and half of it a tie that rounds
+// to the even zero. Hex 1.fffffffffffff8 times 2^1023 ties between the
+// largest binary64 and 2^1024 and overflows. 2^1259 overflows binary16,
+// while 2^1264 lies past the bound of n here. 0X, a bare 0x and a p
+// without digits are malformed.
+let bits_hex_case :=
+  | (i : u32) : (bytes, u32, bytes, bytes, u32) -> match i with
+    | 21 -> ("hex_point", 64, "0x1.8p+1", "4008000000000000", 0)
+    | 22 -> ("hex_integer", 32, "0xff", "437f0000", 0)
+    | 23 -> ("hex_cases", 32, "0xAbP-4", "412b0000", 0)
+    | 24 -> ("hex_e_digit", 32, "0x1e1", "43f08000", 0)
+    | 25 -> ("hex_tenth", 32, "0x1.99999ap-4", "3dcccccd", 0)
+    | 26 -> ("hex_largest", 32, "0x1.fffffep+127", "7f7fffff", 0)
+    | 27 -> ("hex_subnormal", 64, "0x1p-1074", "0000000000000001", 0)
+    | 28 -> ("hex_tie_zero", 64, "0x1p-1075", "0000000000000000",
+      numeral_underflow + numeral_inexact)
+    | 29 -> ("hex_negative", 16, "-0x1p-24", "8001", 0)
+    | 30 -> ("hex_overflow", 64, "0x1.fffffffffffff8p+1023", "7ff0000000000000",
+      numeral_overflow + numeral_inexact)
+    | 31 -> ("hex_huge", 16, "0x1p+1259", "7c00", numeral_overflow + numeral_inexact)
+    | 32 -> ("hex_bound", 16, "0x1p+1264", "", 0)
+    | 33 -> ("hex_capital_x", 32, "0X1p0", "", 0)
+    | 34 -> ("hex_bare", 32, "0x", "", 0)
+    | 35 -> ("hex_bare_exponent", 32, "0x1p", "", 0)
     | _  -> ("", 0, "", "", 0)
 
 // The bits seen must be want, or nothing for a conversion without bits, and
@@ -467,7 +496,8 @@ let bits_decimal_digits :=
 
 // Draw count integers with the ZX81 generator: any u32, one in [2^24,
 // 2^25), where every odd one is a tie, or one below 2^24, which is exact,
-// each with a drawn sign and rounding mode. Return how many were checked.
+// each with a drawn sign and rounding mode, spelled in decimal or in hex
+// with a drawn point. Return how many were checked.
 let bits_integers :=
   | (b out : bytes) (work : (bytes, bytes, bytes, bytes, bytes, bytes))
     (count done state : u32) : u32 -> match count with
@@ -486,9 +516,56 @@ let bits_integers :=
         | true  -> 2147483648
         | false -> 0;
       let want := (bits_integer n mode negative) + sign;
-      let literal := bits_decimal n negative;
+      let literal := match (kind / 30) % 2 with
+        | 0 -> bits_decimal n negative
+        | _ -> bits_hex_literal n (1 + ((kind / 60) % 7)) negative;
       let _ := bits_expect b out work literal mode want (bits_integer_flags n);
       bits_integers b out work (count - 1) (done + 1) kind
+    )
+
+// n in hex after a minus when negative, as its eight digits with a point
+// after k of them, 0 < k < 8, and the binary exponent that takes the point
+// back, so 0x1234.5678p+16 for 0x12345678 and k = 4.
+let bits_hex_literal :=
+  | (n k : u32) (negative : bool) : bytes -> (
+    let sign := match negative with
+      | true  -> 1
+      | false -> 0;
+    let power := 4 * (8 - k);
+    let wide := match power < 10 with
+      | true  -> 1
+      | false -> 2;
+    let text := alloc ((sign + 13) + wide);
+    let _ := match negative with
+      | true  -> put (text, 0, 45)
+      | false -> 0;
+    let _ := put (text, sign, 48);
+    let _ := put (text, sign + 1, 120);
+    let _ := bits_hex_point text (bits_hex n) (sign + 2) 0 k;
+    let _ := put (text, sign + 11, 112);
+    let _ := put (text, sign + 12, 43);
+    let _ := match wide with
+      | 1 -> put (text, sign + 13, 48 + power)
+      | _ -> (
+        let _ := put (text, sign + 13, 48 + (power / 10));
+        put (text, sign + 14, 48 + (power % 10))
+      );
+    text
+  )
+
+// Copy the eight digits from i to text at at, with a point after k.
+let bits_hex_point :=
+  | (text digits : bytes) (at i k : u32) : u32 -> match i < 8 with
+    | false -> i
+    | true  -> (
+      let place := match i < k with
+        | true  -> at + i
+        | false -> (at + i) + 1;
+      let _ := put (text, place, get (digits, i));
+      let _ := match i == k with
+        | true  -> put (text, at + k, 46)
+        | false -> 0;
+      bits_hex_point text digits at (i + 1) k
     )
 
 let main :=
@@ -501,7 +578,7 @@ let main :=
     let count := bits_rows rows b out work 0 0;
     let _ := check_require "bits" (count == 11) "expected 11 rows";
     let cases := bits_cases b out work 0;
-    let _ := check_require "bits" (cases == 21) "expected 21 cases";
+    let _ := check_require "bits" (cases == 36) "expected 36 cases";
     let modes := bits_mode_cases b out work 0;
     let _ := check_require "bits" (modes == 23) "expected 23 mode cases";
     let digits := alloc 160;
@@ -510,8 +587,9 @@ let main :=
     let _ := check_require "bits" (powers == 151) "expected 151 powers";
     let integers := bits_integers b out work 1000 0 1;
     let _ := check_require "bits" (integers == 1000) "expected 1000 integers";
-    let counted := "bits: 11 literal vectors, 21 cases and 23 in other modes, ";
+    let counted := "bits: 11 literal vectors, 36 cases and 23 in other modes, ";
     let widths := "binary16 to binary128, 151 powers of one half, ";
-    let oracles := "1000 signed integers in drawn modes, all with their flags\n";
+    let drawn := "1000 signed integers in drawn modes, in decimal or hex, ";
+    let oracles := check_join drawn "all with their flags\n";
     check_put (check_join counted (check_join widths oracles))
   )

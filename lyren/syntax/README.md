@@ -150,11 +150,15 @@ needs a digit so `0..10` keeps its dots, and an optional exponent after
 [data chapter](../.x/spec/14-data.md) rejects token suffixes, so name
 bytes right after a number join it in one error token: `42u32` is one
 error, never `u32` applied to 42, and so are `1e` without exponent digits
-and `1_000`. Hex has no reading yet, so `0x1f` is one error token too,
-never 0 applied to a name. The checker still reads decimal digits only,
-so an exponent, like a fraction, leaves an untyped numeral unsupported
-and fails the range check against u8 or u32, even where the exact value,
-as of `1e5`, fits.
+and `1_000`. A hex number, R189's `0x1.8p+1`, starts with `0x` and a hex
+digit of either case, may have a fraction after a point that a hex digit
+follows, and may end in a binary exponent after `p` or `P` with an
+optional sign and decimal digits. `e` is a hex digit there, so `0x1e5` is
+one number. `0X1f`, `0x` and `0x1p` join their name bytes in one error
+token, never 0 applied to a name. The checker still reads decimal digits
+only, so an exponent, like a fraction or hex, leaves an untyped numeral
+unsupported and fails the range check against u8 or u32, even where the
+exact value, as of `1e5` or `0xff`, fits.
 
 The layout keeps every byte of a string token, so the indentation inside
 a multiline string never moves. A header that holds one leaves its line,
@@ -496,9 +500,12 @@ bytes of U+1F600.
 ## Numeral bits
 
 `numeral_bits b out work start end width mode` in [numerals.lr](numerals.lr)
-reads the source from `start` to `end` as an exact signed decimal: an
+reads the source from `start` to `end` as an exact signed rational: an
 optional minus, digits with at most one point and an optional exponent
-after `e` or `E` with an optional sign. It writes the IEEE bits of
+after `e` or `E` with an optional sign, or after `0x` hex digits with at
+most one point and an optional binary exponent after `p` or `P`, each hex
+digit after the point worth four binary places. So R189's `0x1.8p+1` is
+24·2^-3, 3, exactly. It writes the IEEE bits of
 binary16, binary32, binary64 or binary128, as `width` names, rounded once
 in `mode`, into `out` as lowercase hex after its eight-byte header, most
 significant digit first, and returns true with the
@@ -545,7 +552,9 @@ about 0.66 ms on Apple silicon, and the 81-digit `bits_double_round`
 about 1 ms, where a version that swept all 160 bytes per step took over
 10 ms, and one that allocated its integers per numeral stopped before
 400 conversions. A numeral with more than 380 digits, an exponent that moves
-the point more than 380 places, a value whose quotient would not fit
+the point more than 380 places, a hex numeral of more than 311 digits or
+whose power of two could take either integer to 2^1264, such as
+`0x1p+1264`, a value whose quotient would not fit
 those integers, such as `1e-380` in binary128, a malformed numeral or
 another width returns false and leaves `out` empty. So the work per
 numeral is bounded and never a rounded guess.
@@ -579,10 +588,11 @@ power of two as wide as 65535 bits is built.
 
 ## Not yet
 
-Declared precedence graphs, ranges with `..` and hex numbers such as
-`0x1.8p+1` from R189 are missing, and no consumer asks for numeral bits
-yet. lexer.lr is at the 666-line limit, so the next lexical form needs
-a second lexer file, which every parser unit list then names. The tree
+Declared precedence graphs and ranges with `..` are missing, and only
+the editor's hover asks for numeral bits. lexer.lr is two lines short of
+the 666-line limit, so the next lexical form, such as a character
+literal, needs a second lexer file, which every parser unit list then
+names. The tree
 keeps a string with lines or the raw prefix as one leaf, and a string
 with holes as one token with a child per hole. No consumer reads
 literal contents or hole trees yet: the next-dialect checker reports a
