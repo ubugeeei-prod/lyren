@@ -42,9 +42,12 @@ program without a row fails the replay.
 
 The checker does not read sums yet, so a program whose groups pass stops
 there as unsupported. Rows `recursion_tree`, `recursion_field`,
-`recursion_subterm` and `recursion_mutual_down` stay pending until it
-reads them, and the adjacent cases record where each accepted group
-stops today.
+`recursion_subterm`, `recursion_mutual_down`, `recursion_guard` and
+`recursion_mutual_stream` stay pending until it reads them, and the
+adjacent cases record where each accepted group stops today. Rows
+`recursion_forced`, `recursion_helper` and `recursion_bad_stream` are
+rejected by the group filter for `productivity`, which needs no sum in
+the checker.
 
 ## Adjacent cases
 
@@ -77,6 +80,16 @@ stops today.
 | [unannotated](cases/unannotated.lr) | runtime | Without a signature nothing asks for a total function. |
 | [logged_bound](cases/logged_bound.lr) | same | `/ log` without `diverge` still asks for one. |
 | [initial](cases/initial.lr) | runtime | A value in a group cannot retain `diverge`. |
+| [guarded](cases/guarded.lr) | guard | `cons (1, ones ())` delays the call in its lazy tail: productive. |
+| [mutual_guarded](cases/mutual_guarded.lr) | mutual_stream | `first` calls `second` at once, `second` delays `first`: no unguarded loop. |
+| [unfolded_stream](cases/unfolded_stream.lr) | guard | The place returned runs through a sequence's end and a second constructor. |
+| [strict_field](cases/strict_field.lr) | forced | A strict field of a coinductive constructor delays nothing. |
+| [lazy_parameter](cases/lazy_parameter.lr) | helper | A visible helper's `lazy` input is no guard. |
+| [shadowed_cons](cases/shadowed_cons.lr) | helper | An input named `cons` is no constructor. |
+| [passed_stream](cases/passed_stream.lr) | forced | A constructor passed to a helper is not in the place returned. |
+| [descending_skip](cases/descending_skip.lr) | bad_stream | An unguarded loop is rejected even when it shrinks `n`. |
+| [diverging_stream](cases/diverging_stream.lr) | bad_stream | The loop of row bad_stream under `/ diverge` retains it. |
+| [endless_step](cases/endless_step.lr) | guard | A call of `spin`, which may diverge, is left to the checker's effects. |
 
 ## Controls
 
@@ -97,6 +110,15 @@ Each of these changes made the replay fail.
   accepted, `verdict: differs from the status`.
 - Checking a summary without a level of depth: case deep_summaries is
   accepted, `verdict: differs from the status`.
+- Delaying every field of a coinductive constructor: case strict_field
+  becomes `accepted coinductive stream productive ones`.
+- Letting a constructor delay outside the place returned: case
+  passed_stream becomes `accepted coinductive stream productive ones`.
+- Finding constructors without the locals in scope: case shadowed_cons
+  becomes `accepted coinductive stream productive ones`.
+- Admitting unguarded loops that shrink, as termination does: case
+  descending_skip becomes `accepted inductive nat coinductive stream
+  productive count`.
 
 ## Run on Apple silicon
 
@@ -124,8 +146,8 @@ printf C | cat - image | ./checker
 printf R | cat - image | ./evaluator
 ```
 
-The trimmed group filter takes 77,534 of C0's 81,919 input bytes. On
+The trimmed group filter takes 81,315 of C0's 81,919 input bytes. On
 darwin-01 a replica of the suite's harness, whose `build` links Mach-O
-objects with the system linker, ran the whole suite in 12.2 s while
-other builds shared the machine, including six compilations and 35
+objects with the system linker, ran the whole suite in 11.6 s while
+other builds shared the machine, including six compilations and 48
 programs.

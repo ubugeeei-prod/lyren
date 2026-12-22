@@ -42,7 +42,7 @@ files.
 Append [main.lr](main.lr) for the filter. Drop indentation and
 whole-line comments with [bind_input.lr](../build/native/bind_input.lr)
 before compiling, as the workspace builder does. Trimmed, the filter
-takes 81,881 of C0's 81,919 input bytes and the parse filter 52,293.
+takes 81,797 of C0's 81,919 input bytes and the parse filter 52,293.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -310,7 +310,7 @@ or an exhausted limit is never a rejection.
 
 | Verdict | Detail |
 | --- | --- |
-| `rejected` | `effect`, `ownership`, `type`, `scope`, `coverage`, `positivity`, `literal`, `termination` or `ambiguous` |
+| `rejected` | `effect`, `ownership`, `type`, `scope`, `coverage`, `positivity`, `literal`, `termination`, `ambiguous` or `productivity` |
 | `unsupported` | `tree`, `binder`, `recursion`, `clauses`, `pattern`, `expression`, `type`, `effects`, `sync`, `import`, `generic` or `visibility` |
 | `limit` | `declarations`, `bindings`, `types`, `steps`, `depth`, `snapshots`, `nesting`, `solutions`, `resolutions`, `references`, `calls` or `candidates` |
 
@@ -373,7 +373,8 @@ The group filter checks what
 [recursive groups and productivity](../.x/spec/08-recursion.md) asks
 of a unit after name resolution and before any type: it finds the
 recursive groups, checks that each group of types is strictly positive
-and decides whether each group of functions terminates. It checks the
+and decides whether each group of functions terminates or, when it
+returns a stream, is productive. It checks the
 [binding scopes](#binding-scopes) first. A unit goes on
 to the checker only once the filter accepts it. Concatenate
 `lyren/syntax/arena.lr`, `tree.lr`, `words.lr`, `print.lr`, `arena.lr`,
@@ -381,7 +382,7 @@ to the checker only once the filter accepts it. Concatenate
 table, scope rules, limits and verdicts without any type, then these
 files and [recursion.lr](recursion.lr) for the filter. The checker's
 effect sets, moved states and default resolutions stay in its own files,
-so this unit does not carry them. Trimmed, it takes 77,534 bytes.
+so this unit does not carry them. Trimmed, it takes 81,315 bytes.
 
 1. [groups.lr](groups.lr) holds the filter's arena and reads what each
    declaration is: a sum, which declares its constructors as names of
@@ -402,8 +403,8 @@ so this unit does not carry them. Trimmed, it takes 77,534 bytes.
    functions as size-change graphs and closes them.
 
 Request `G` prints `accepted` followed by each decided group, as in
-`accepted inductive nat total even,odd`, or the verdict with its detail
-and source offset.
+`accepted inductive nat total even,odd` or `accepted coinductive stream
+productive ones`, or the verdict with its detail and source offset.
 
 ```text
 $ printf I | cat - lyren/.x/tests/recursion/recursion_negative.lr | parse > negative.image
@@ -462,6 +463,33 @@ that starts a failing loop or at the escaping use.
   or by partial application, may be called from anywhere, so its group
   is not certified. A value in a group runs before the program and
   cannot retain `diverge`, so its group must be certified.
+
+A group whose members are all functions with a written result that is
+a sum of a coinductive group, as `stream` or `stream a`, need not end:
+each observation must yield a constructor, which chapter 08 calls
+productive and which the filter checks instead of termination, as D56
+asks. A member that asks to be total is rejected for `productivity`.
+
+- **The place returned.** A clause body is the place its function
+  returns, and the place runs through a group, the end of a sequence and
+  every arm of a match. A constructor of a coinductive sum there delays
+  each argument in a field typed `lazy t` until the next observation,
+  and such an argument is in the place again, so `cons (1, cons (2, f
+  ()))` delays both.
+- **Guards.** A call of a member that stands in a delayed place is
+  guarded and records no graph. Any other call is an unguarded edge: one
+  in a strict field, in a `let`, a match subject or the argument of any
+  other function, even one with a `lazy` input or a local that shares a
+  constructor's name.
+- **No loop.** The unguarded edges may form no loop at all, even one
+  that shrinks an input, since chapter 08 admits a group only when
+  deleting its guarded edges leaves no cycle. An escaping member fails
+  the group as before.
+
+As for termination, only the group's own calls are decided. A call of a
+function that may diverge before the constructor, as `cons (spin 1,
+ones ())`, is an effect, which the checker requires the signature to
+name.
 
 Its limits are the checker's, 8,192 references between declarations,
 recorded once per declaration, and per group of functions 512 graphs and
