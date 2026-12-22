@@ -68,6 +68,11 @@ frame ends, in reverse order of acquisition, and a view never does.
   whose resource was dropped, as when a callee consumes the owner it was
   also lent or a clause value keeps the view longer than the owner, ends
   the run as invalid 5.
+- A `mut` input holds what it lends alone once its call starts. A call
+  whose other input holds the same resource, lent or owned, as
+  `append stream stream` for a `mut` and a `ref` input, never starts:
+  invalid 6 at the call. A reader inside an argument's own call has
+  ended by then, and a copied `u32` holds no resource.
 - A consuming use of a view, as a result or a match subject, gives a
   loan: a value that lends the view's value and drops nothing. An
   argument or a subject binds a loan as a view, so a function can return
@@ -289,7 +294,7 @@ source offset, as in `invalid 2@318`.
 
 | Outcome | Detail |
 | --- | --- |
-| `invalid` | 1 a moved value was used, 2 a resource was dropped twice, 3 one leaked, 4 no arm matched, 5 a view was used after what it lends was dropped |
+| `invalid` | 1 a moved value was used, 2 a resource was dropped twice, 3 one leaked, 4 no arm matched, 5 a view was used after what it lends was dropped, 6 a call would start with an exclusive loan of a resource that another input holds |
 | `unsupported` | 1 an expression, 2 a call, 3 a loan that another value would keep, 4 no `main` of unit, 5 a capture or a supplied argument that owns a resource or holds a future |
 | `limit` | 1 declarations, 2 bindings, 3 events, 4 resources, 5 values, 6 steps, 7 depth |
 
