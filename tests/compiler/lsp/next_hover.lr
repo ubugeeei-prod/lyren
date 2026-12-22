@@ -86,6 +86,64 @@ let long_hover :=
     finish (c, 0)
   )
 
+// One line of a numeral's hover: a width, its bits and the flags.
+let bits_line :=
+  | (width : bytes, hex : bytes, flags : bytes) : u32 -> (
+    let named := append (literal "\\nbinary", literal width);
+    cat (named, append (literal " ", literal hex), append (literal " ", literal flags))
+  )
+
+let rounded :=
+  | (numeral : bytes, lines : u32) : bytes -> (
+    let head := append (literal numeral, literal " rounded to nearest, ties to even");
+    next_bytes (append (head, lines))
+  )
+
+// A numeral shows its IEEE bits at each width, rounded once from its exact
+// value as numerals.lr reads it: 0.1 is inexact at all four widths, 1 is
+// exact, and 65520 overflows binary16 to infinity but fits the others.
+// numerals.lr reads at most 380 digits, so a numeral of 381 shows
+// nothing, while one of 380 still shows its bits.
+let numeral_hovers :=
+  | (path : bytes) -> (
+    let c := next_client path;
+    let text := "let x := 0.1\\n\\nlet y := 1\\n\\nlet z := 65520";
+    let _ := open_document (c, "x", "1", literal text);
+    let _ := receive c;
+    let tenth_half := bits_line ("16", "2e66", "inexact");
+    let tenth_single := bits_line ("32", "3dcccccd", "inexact");
+    let tenth_double := bits_line ("64", "3fb999999999999a", "inexact");
+    let tenth_quad := bits_line ("128", "3ffb999999999999999999999999999a", "inexact");
+    let tenth := cat (tenth_half, tenth_single, append (tenth_double, tenth_quad));
+    let tenth_token := span (point (0, 9), point (0, 12));
+    let _ := shows (c, "1", point (0, 10), rounded ("0.1", tenth), tenth_token);
+    let one_half := bits_line ("16", "3c00", "exact");
+    let one_single := bits_line ("32", "3f800000", "exact");
+    let one_double := bits_line ("64", "3ff0000000000000", "exact");
+    let one_quad := bits_line ("128", "3fff0000000000000000000000000000", "exact");
+    let one := cat (one_half, one_single, append (one_double, one_quad));
+    let one_token := span (point (2, 9), point (2, 10));
+    let _ := shows (c, "2", point (2, 9), rounded ("1", one), one_token);
+    let large_half := bits_line ("16", "7c00", "inexact, overflow");
+    let large_single := bits_line ("32", "477ff000", "exact");
+    let large_double := bits_line ("64", "40effe0000000000", "exact");
+    let large_quad := bits_line ("128", "400effe0000000000000000000000000", "exact");
+    let large := cat (large_half, large_single, append (large_double, large_quad));
+    let large_token := span (point (4, 9), point (4, 14));
+    let _ := shows (c, "3", point (4, 11), rounded ("65520", large), large_token);
+    let head := literal "let w := ";
+    let over := append (head, next_repeat ("1", 381));
+    let _ := change (c, "x", 2, next_text over);
+    let _ := receive c;
+    let _ := shows_nothing (c, "4", point (0, 12));
+    let bound := append (head, next_repeat ("1", 380));
+    let _ := change (c, "x", 3, next_text bound);
+    let _ := receive c;
+    let widest := hover_at (c, "5", point (0, 12));
+    let _ := contains (widest, " rounded to nearest, ties to even");
+    finish (c, 0)
+  )
+
 // The string after the name bytes is a byte literal: \xHH is one octet,
 // and each byte outside printable ASCII shows as \xHH, since the octets
 // need not be UTF-8, so \u{e9} shows its two bytes. The name itself shows

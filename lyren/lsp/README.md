@@ -173,7 +173,16 @@ and closing indentation. The string after the name `bytes` reads as a
 byte literal, which also takes `\xHH`, and its octets need not be UTF-8,
 so every byte outside printable ASCII shows as `\xHH`: `bytes "a\u{e9}"`
 shows 3 bytes spelled `"a\xC3\xA9"`. A literal over 4,096 bytes shows
-its first 4,096 and an ellipsis. Hover anywhere else, or over a literal with a
+its first 4,096 and an ellipsis.
+
+Hover over a numeral shows its IEEE bits as the syntax library's
+[numeral reading](../syntax/README.md#numeral-bits) gives them, rounded
+once to nearest, ties to even, from the exact decimal value: one line for
+each of binary16, binary32, binary64 and binary128, with the bits in hex
+and `exact` or `inexact` and any underflow or overflow. So `0.1` shows
+`binary32 3dcccccd inexact`, and `65520` shows `binary16 7c00 inexact,
+overflow`. A width that numerals.lr cannot read is left out. A numeral it
+reads at no width, as one of more than 380 digits, answers `null`. Hover anywhere else, or over a literal with a
 hole or a rejected escape, answers `null`, since such a literal has no
 contents before it runs.
 
@@ -252,8 +261,9 @@ Next-dialect sources need three more filters. `lsp_parse` is the
 the [syntax library](../syntax/). `lsp_syntax` joins
 `../syntax/arena.lr`, `../elaborate/tree.lr`, [syntax.lr](syntax.lr),
 [verdicts.lr](verdicts.lr), [outline.lr](outline.lr),
-[fixes.lr](fixes.lr), `../syntax/text.lr` and [literals.lr](literals.lr),
-so it loads the tree image that `lsp_parse` writes and never parses. `lsp_check` is the
+[fixes.lr](fixes.lr), `../syntax/text.lr`, `../syntax/numerals.lr` and
+[literals.lr](literals.lr), so it loads the tree image that `lsp_parse`
+writes and never parses. `lsp_check` is the
 [checker filter](../elaborate/README.md) in the order of its README.
 
 [checker]: ../compiler/dependent/README.md#checker-source-order
