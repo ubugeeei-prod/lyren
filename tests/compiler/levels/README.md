@@ -58,8 +58,8 @@ beyond finding the program's file.
 | [late_schema](cases/late_schema.lr) | internal | A level binder after an ordinary input is rejected. |
 | [fuel_within](cases/fuel_within.lr) | fuel | The same comparison at 32 nested function types is decided equal. |
 | [fuel_unequal](cases/fuel_unequal.lr) | fuel | Within the guard, two and three nested function types are rejected. |
-| [fuel_arena_within](cases/fuel_arena_within.lr) | fuel | Ten applications of `wrap a = a -> a` fit the arena. |
-| [fuel_arena](cases/fuel_arena.lr) | fuel | Eleven exhaust it, since substitution copies both uses of `a`. The arena is another limit, so the check is blocked. |
+| [fuel_arena_within](cases/fuel_arena_within.lr) | fuel | Thirteen applications of `wrap a = a -> a` fit the arena. |
+| [fuel_arena](cases/fuel_arena.lr) | fuel | Fourteen exhaust it, since the kernel reconstructs the type of `a` at both uses. The arena is another limit, so the check is blocked. |
 
 ## Controls
 
@@ -81,6 +81,9 @@ Each of these changes to the checker made the replay fail.
 - Keeping the written order of a maximum: the listing differs at
   `levels_order`, whose interface prints `type (max v u)` for `t`, and at
   `levels_zero`, which reports `type (max u 1)`.
+- Copying every application and binder that a substitution reaches, even
+  without a binding that can occur in it:
+  `fuel_arena_within has an unexpected result`.
 
 ## Run on Apple silicon
 

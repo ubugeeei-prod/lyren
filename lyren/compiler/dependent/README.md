@@ -492,10 +492,14 @@ A `u32` literal must fit 32 bits. Neither `nat` literals nor universe
 levels have a fixed numerical ceiling. Offsets below one billion are
 immediate. Larger offsets use base 10^9 limbs in the same bounded arena.
 Normalization can consume substantial space, and native programs also
-have an instruction budget. Substitution copies a shared subterm at each
-of its uses, so when `wrap a = a -> a` is applied through `twice`, the
-copies double with each application: ten check in 0.11 s on darwin-01
-and eleven exhaust the arena (E39). The
+have an instruction budget. Substitution leaves an application or binder
+as it is when no binding can occur in it, since a key is allocated before
+every term that contains it. Opening `a -> a` with a fresh key therefore
+keeps a shared `a`. A substitution that reaches the variable still copies
+each use, and the kernel reconstructs the type of a shared term at each
+use. When `wrap a = a -> a` is applied through `twice`, the work doubles
+with each application: thirteen check in 0.22 s on darwin-01 and
+fourteen exhaust the arena (E39). The
 [level replay](../../../tests/compiler/levels/README.md) pins both.
 
 This fragment requires explicit arguments and universe levels. It omits
