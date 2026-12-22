@@ -62,6 +62,22 @@ frame ends, in reverse order of acquisition, and a view never does.
 - After `main` returns, its value is dropped and every resource must have
   been dropped exactly once.
 
+## Construction
+
+A nominal value is a new resource that holds its representation. A plain
+`new u32` takes the representation as given. With constructor clauses,
+as in `new u8 with | () -> 3 | (n : u8) -> n`, the argument selects the
+clause whose input takes its kind: `()` takes unit, `u8` and `u32` take a
+number, and a nominal input the value of its declaration. That clause
+runs in a frame of the nominal declaration, which owns the argument, and
+its body gives the representation. `main` reports such a value with its
+declaration and representation, as `value retry_count 3`. The scalar
+constructors `u32` and `u8` give their numeral.
+
+The checker selects a clause by the argument's type, which this
+evaluator does not keep. When the kind fits two clauses, as a number fits
+both a u8 and a u32 input, the call is unsupported rather than guessed.
+
 ## Outcomes
 
 A run that does not complete prints its outcome, its detail and the
