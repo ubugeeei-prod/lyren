@@ -1,0 +1,374 @@
+// Parse sources drawn from expression pieces and check what every parse
+// must keep, whatever its input. A parse ends within its step budget. A
+// failure is a documented nesting limit, leaves no tree and lets the next
+// source parse. The repair count equals the missing and error nodes, so a
+// tree is complete exactly when it holds neither. A recovered tree is
+// never laid out. A complete tree lays out to text that parses to the
+// same tree and lays out to itself.
+//
+// The draw alternates operands with operators, postfixes and closing
+// delimiters, so many sources are complete, and one piece in sixteen is
+// noise that may break any rule. Pieces join with or without a space, so
+// neighbors also form tokens such as x0, xs[0] or f( by accident. The
+// loop allocates nothing and evaluates its messages only on failure: the
+// arena fills most of the native heap. A thousand rounds stay within the
+// native fuel with room: 1,500 still finish and 2,000 do not.
+let drawn_slot := 6
+
+let drawn_depth := 6
+
+// Slots 0 to 8 are operands, 9 to 20 operators, 21 to 23 postfixes, 24
+// and 25 prefixes, 26 to 29 openers, 30 the separator and the rest only
+// noise.
+let drawn_pieces :=
+  | (_ : u32) : bytes -> check_join (check_join
+    "x     0     y     9     \"s\"   f     xs    true  _     +     *     **    "
+    "<     <<    &&    ==    |>    -     ->    ^     <=    ?     .x    [0]   ")
+    (check_join "-     !     (     [     {     (..   ,     ;     ..    .     :=    "
+      ":     |     let   with  match when  @     \n     =     )     ]     }     ")
+
+let drawn_separator := 30
+
+// The ZX81 generator keeps every product within u32.
+let drawn_next :=
+  | (state : u32) : u32 -> ((state * 75) + 74) % 65537
+
+let drawn_skip :=
+  | (state draws : u32) : u32 -> match draws with
+    | 0 -> state
+    | _ -> drawn_skip (drawn_next state) (draws - 1)
+
+let drawn_closer :=
+  | (slot : u32) : u32 -> match slot with
+    | 27 -> 93
+    | 28 -> 125
+    | _  -> 41
+
+// A slot past the table that closes the innermost delimiter.
+let drawn_closing := 255
+
+// Pick the next slot. An operand comes when one is wanted, otherwise an
+// operator, a postfix, an application, a closer or a separator.
+let drawn_pick :=
+  | (wanted : bool) (choice depth pick slots : u32) : u32 -> match wanted with
+    | true  -> match true with
+      | _ when choice < 10 -> pick % 9
+      | _ when choice < 12 -> 24 + (pick % 2)
+      | _ when choice < 15 -> match depth < drawn_depth with
+        | true  -> 26 + (pick % 4)
+        | false -> pick % 9
+      | _ -> pick % slots
+    | false -> match true with
+      | _ when choice < 6 -> 9 + (pick % 12)
+      | _ when choice < 8 -> 21 + (pick % 3)
+      | _ when choice < 10 -> pick % 9
+      | _ when choice < 13 -> match 0 < depth with
+        | true  -> drawn_closing
+        | false -> 9 + (pick % 12)
+      | _ when choice < 15 -> match 0 < depth with
+        | true  -> drawn_separator
+        | false -> 9 + (pick % 12)
+      | _ -> pick % slots
+
+// Whether an operand is wanted after slot. Noise keeps the state.
+let drawn_wants :=
+  | (wanted : bool) (slot : u32) : bool -> match true with
+    | _ when slot < 9 -> false
+    | _ when slot < 21 -> true
+    | _ when slot < 24 -> false
+    | _ when slot < 31 -> true
+    | _ when slot == drawn_closing -> false
+    | _ -> wanted
+
+let drawn_piece :=
+  | (b pieces : bytes) (i end at : u32) : u32 -> match i < end with
+    | false -> at
+    | true  -> match (get (pieces, i)) == 32 with
+      | true  -> at
+      | false -> (
+        let _ := put (b, syntax_source_base + at, get (pieces, i));
+        drawn_piece b pieces (i + 1) end (at + 1)
+      )
+
+let drawn_space :=
+  | (b : bytes) (at next : u32) : u32 -> match ((next / 64) % 2) == 0 with
+    | true  -> at
+    | false -> (
+      let _ := put (b, syntax_source_base + at, 32);
+      at + 1
+    )
+
+// Write the closer of the innermost open delimiter.
+let drawn_pop :=
+  | (b closers : bytes) (at depth : u32) : u32 -> (
+    let _ := put (b, syntax_source_base + at, get (closers, depth - 1));
+    at + 1
+  )
+
+// Close every open delimiter, innermost first.
+let drawn_close :=
+  | (b closers : bytes) (at depth : u32) : u32 -> match depth with
+    | 0 -> at
+    | _ -> drawn_close b closers (drawn_pop b closers at depth) (depth - 1)
+
+// An opener pushes its closer while the nesting stays within drawn_depth.
+let drawn_deeper :=
+  | (closers : bytes) (slot depth : u32) : u32 -> match true with
+    | _ when slot == drawn_closing -> depth - 1
+    | _ when slot < 26 -> depth
+    | _ when 29 < slot -> depth
+    | _ when depth < drawn_depth -> (
+      let _ := put (closers, depth, drawn_closer slot);
+      depth + 1
+    )
+    | _ -> depth
+
+// Write left more pieces into the arena's source, then an operand if one
+// is wanted and every closer, and return the length. Each piece takes one
+// draw, so the next source starts left draws later.
+let drawn_source :=
+  | (b pieces closers : bytes) (left at state depth : u32) (wanted : bool)
+    : u32 -> (
+    let next := drawn_next state;
+    match left with
+      | 0 -> (
+        let last := match wanted with
+          | true  -> drawn_piece b pieces 0 drawn_slot at
+          | false -> at;
+        drawn_close b closers last depth
+      )
+      | _ -> (
+        let choice := (next / 128) % 16;
+        let slots := (size pieces) / drawn_slot;
+        let slot := drawn_pick wanted choice depth (next % 64) slots;
+        let start := slot * drawn_slot;
+        let written := match slot == drawn_closing with
+          | true  -> drawn_pop b closers at depth
+          | false -> drawn_piece b pieces start (start + drawn_slot) at;
+        let spaced := drawn_space b written next;
+        let deeper := drawn_deeper closers slot depth;
+        let after := drawn_wants wanted slot;
+        drawn_source b pieces closers (left - 1) spaced next deeper after
+      )
+  )
+
+let drawn_repairs :=
+  | (b : bytes) (node last found : u32) : u32 -> match node < last with
+    | false -> found
+    | true  -> (
+      let kind := node_kind b node;
+      let repaired := match kind == tree_error with
+        | true  -> true
+        | false -> kind == tree_missing;
+      let more := match repaired with
+        | true  -> found + 1
+        | false -> found;
+      drawn_repairs b (node + 20) last more
+    )
+
+let drawn_nodes :=
+  | (b : bytes) : u32 -> (load_word b 20) - syntax_node_base
+
+// Keep the node table of the last parse.
+let drawn_save :=
+  | (b saved : bytes) (i last : u32) : u32 -> match i < last with
+    | false -> last
+    | true  -> (
+      let _ := put (saved, i, get (b, syntax_node_base + i));
+      drawn_save b saved (i + 1) last
+    )
+
+// The same nodes in the same order: kind, detail, height and links. Only
+// the spans may move with the layout.
+let drawn_kept :=
+  | (b saved : bytes) (i last : u32) : bool -> match i < last with
+    | false -> true
+    | true  -> (
+      let field := i % 20;
+      let span := match field < 3 with
+        | true  -> false
+        | false -> field < 12;
+      let same := match span with
+        | true  -> true
+        | false -> (get (saved, i)) == (get (b, syntax_node_base + i));
+      match same with
+        | true  -> drawn_kept b saved (i + 1) last
+        | false -> false
+    )
+
+let drawn_text :=
+  | (b out : bytes) (i last : u32) : u32 -> match i < last with
+    | false -> last
+    | true  -> (
+      let _ := put (b, syntax_source_base + i, get (out, output_start + i));
+      drawn_text b out (i + 1) last
+    )
+
+let drawn_same :=
+  | (left right : bytes) (i last : u32) : bool -> match i < last with
+    | false -> true
+    | true  -> (
+      let at := output_start + i;
+      match (get (left, at)) == (get (right, at)) with
+        | true  -> drawn_same left right (i + 1) last
+        | false -> false
+    )
+
+let drawn_fail :=
+  | (b : bytes) (length : u32) (what : bytes) : u32 -> (
+    let _ := check_span b syntax_source_base (syntax_source_base + length);
+    let _ := write 10;
+    check_fail "drawn" what
+  )
+
+// Parse length bytes of the arena's source, which must give a complete
+// tree, and return its root.
+let drawn_complete :=
+  | (b : bytes) (length : u32) : u32 -> (
+    let root := syntax_parse b length;
+    let complete := match root with
+      | 0 -> false
+      | _ -> syntax_complete b;
+    match complete with
+      | true  -> root
+      | false -> drawn_fail b length "no complete tree"
+  )
+
+// Lay out a complete tree, parse the layout in the same arena and lay it
+// out again.
+let drawn_settles :=
+  | (b saved laid again : bytes) (length root : u32) : u32 -> (
+    let nodes := drawn_nodes b;
+    let _ := match nodes < (size saved) with
+      | true  -> drawn_save b saved 0 nodes
+      | false -> drawn_fail b length "too many nodes";
+    let _ := match syntax_format b laid root with
+      | true  -> 0
+      | false -> drawn_fail b length "no layout";
+    let text := drawn_text b laid 0 (output_length laid);
+    let again_root := drawn_complete b text;
+    let kept := match nodes == (drawn_nodes b) with
+      | true  -> drawn_kept b saved 0 nodes
+      | false -> false;
+    let _ := match kept with
+      | true  -> 0
+      | false -> drawn_fail b text "layout changed the tree";
+    let _ := match syntax_format b again again_root with
+      | true  -> 0
+      | false -> drawn_fail b text "no second layout";
+    let fixed := match text == (output_length again) with
+      | true  -> drawn_same laid again 0 text
+      | false -> false;
+    match fixed with
+      | true  -> 0
+      | false -> drawn_fail b text "layout moved"
+  )
+
+// A failure must be a nesting limit, and the arena must parse x after it.
+let drawn_after :=
+  | (b : bytes) (length : u32) : u32 -> (
+    let reason := syntax_failure b;
+    let limit := match reason == failed_depth with
+      | true  -> true
+      | false -> reason == failed_height;
+    let _ := match limit with
+      | true  -> 0
+      | false -> drawn_fail b length "unexpected failure";
+    let _ := put (b, syntax_source_base, 120);
+    drawn_complete b 1
+  )
+
+// Return the outcome: 0 complete, 1 recovered, 2 at a limit.
+let drawn_round :=
+  | (b saved laid again : bytes) (length : u32) : u32 -> (
+    let root := syntax_parse b length;
+    match root with
+      | 0 -> (
+        let _ := drawn_after b length;
+        2
+      )
+      | _ -> (
+        let found := drawn_repairs b syntax_node_base (load_word b 20) 0;
+        let _ := match found == (repairs b) with
+          | true  -> 0
+          | false -> drawn_fail b length "repairs and nodes disagree";
+        match syntax_complete b with
+          | false -> match syntax_format b laid root with
+            | false -> 1
+            | true  -> drawn_fail b length "laid out a recovered tree"
+          | true  -> (
+            let _ := drawn_settles b saved laid again length root;
+            0
+          )
+      )
+  )
+
+let drawn_fill :=
+  | (b : bytes) (at count c : u32) : u32 -> match count with
+    | 0 -> at
+    | _ -> (
+      let _ := put (b, syntax_source_base + at, c);
+      drawn_fill b (at + 1) (count - 1) c
+    )
+
+// Nest count groups around x. Fifteen groups still parse and sixteen
+// reach the depth limit, so failures and the parse after them occur too.
+let drawn_nested :=
+  | (b : bytes) (count : u32) : u32 -> (
+    let opened := drawn_fill b 0 count 40;
+    let _ := put (b, syntax_source_base + opened, 120);
+    drawn_fill b (opened + 1) count 41
+  )
+
+// Count the outcomes of left more rounds onto complete, recovered and
+// limited, in that order. Every twentieth round nests groups instead.
+let drawn_rounds :=
+  | (b pieces closers saved laid again : bytes) (left state : u32)
+    (complete recovered limited : u32) : (u32, u32, u32) -> match left with
+    | 0 -> (complete, recovered, limited)
+    | _ -> (
+      let pieces_drawn := 1 + (state % 24);
+      let length := match (state % 20) == 0 with
+        | true  -> drawn_nested b (12 + ((state / 20) % 8))
+        | false -> drawn_source b pieces closers pieces_drawn 0 state 0 true;
+      let next := drawn_skip state (pieces_drawn + 1);
+      let outcome := drawn_round b saved laid again length;
+      let rest := left - 1;
+      match outcome with
+        | 0 -> drawn_rounds b pieces closers saved laid again rest next
+          (complete + 1) recovered limited
+        | 1 -> drawn_rounds b pieces closers saved laid again rest next
+          complete (recovered + 1) limited
+        | _ -> drawn_rounds b pieces closers saved laid again rest next
+          complete recovered (limited + 1)
+    )
+
+let drawn_count :=
+  | (out : bytes) (n : u32) : u32 -> (
+    let _ := reset_output out;
+    let _ := emit_decimal out n;
+    check_span out output_start (load_word out 0)
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let b := alloc syntax_arena_size;
+    let pieces := drawn_pieces 0;
+    let closers := alloc 16;
+    let saved := alloc 8192;
+    let laid := alloc 4096;
+    let again := alloc 4096;
+    let tally := drawn_rounds b pieces closers saved laid again 1000 1 0 0 0;
+    let (complete, recovered, limited) := tally;
+    let _ := check_require "drawn" (300 < complete) "too few complete sources";
+    let _ := check_require "drawn" (300 < recovered) "too few recovered sources";
+    let _ := check_require "drawn" (0 < limited) "no source at the limit";
+    let out := alloc 64;
+    let _ := check_put "drawn: 1000 sources, ";
+    let _ := drawn_count out complete;
+    let _ := check_put " complete and laid out, ";
+    let _ := drawn_count out recovered;
+    let _ := check_put " recovered, ";
+    let _ := drawn_count out limited;
+    check_put " at the depth limit\n"
+  )
