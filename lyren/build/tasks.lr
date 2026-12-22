@@ -169,14 +169,23 @@ let schedule : (bytes, u32, u32) -> u32 =
       )
   )
 
-let main : u32 -> u32 =
-  | _ -> (
-    let b = config_buffer 0;
-    let pass := request (b, 110000);
-    let start := match pass with
-      | 4 -> 110001
-      | _ -> 110000;
-    let end = read_config b;
+let plan_header :=
+  | (b : bytes, start : u32) : u32 -> (
+    let _ := say "Plan for ";
+    let _ := name_out (b, start);
+    say " (run each task once in order and stop on failure)\n"
+  )
+
+// The first byte of the manifest is already read.
+let manifest_tasks :=
+  | (b : bytes, pass : u32, start : u32, first : u32) : u32 -> (
+    let _ := match first with
+      | 4294967295 -> 0
+      | _ -> (
+        let _ := accept (b, 1, first);
+        ingest (b, 2)
+      );
+    let end = parse_config b;
     match get (b, start) with
       | 0 when pass == 4 -> error (9, 1)
       | 0 -> list_tasks (b, 33018, end)
@@ -185,12 +194,204 @@ let main : u32 -> u32 =
         let task = check ((get (b, row)) == 9, 8, 1);
         let valid = schedule (b, row, 2);
         let _ := match pass with
-          | 4 -> (
-            let _ := say "Plan for ";
-            let _ := name_out (b, start);
-            say " (run each task once in order and stop on failure)\n"
-          )
+          | 4 -> plan_header (b, start)
           | _ -> 0;
         schedule (b, row, pass)
       )
+  )
+
+// An evaluated workspace root sends its task section in place of a
+// manifest. The rows occupy 1.. like a source. A task row holds task, the
+// name and then the fields that --dry-run prints. The after rows that
+// follow it name the task again and one task that must finish first, in
+// order. Byte 200000 + offset holds the visit state of the task row at
+// that offset, as the spare byte of a declaration does above.
+let row_end :=
+  | (b : bytes, i : u32) : u32 -> match get (b, i) with
+    | 0  -> i
+    | 10 -> i + 1
+    | _  -> row_end (b, i + 1)
+
+// A field ends at a tab or at the end of its row.
+let field_end :=
+  | (b : bytes, i : u32) : u32 -> match get (b, i) with
+    | 0  -> i
+    | 9  -> i
+    | 10 -> i
+    | _  -> field_end (b, i + 1)
+
+let next_field :=
+  | (b : bytes, i : u32) : u32 -> (
+    let end := field_end (b, i);
+    match get (b, end) with
+      | 9 -> end + 1
+      | _ -> end
+  )
+
+let field_out :=
+  | (b : bytes, i : u32) : u32 -> copy (b, i, field_end (b, i))
+
+let same_task_name :=
+  | (b : bytes, i : u32, j : u32) : bool -> (
+    let x := get (b, i);
+    match name_byte x with
+      | true  -> match x == (get (b, j)) with
+        | true  -> same_task_name (b, i + 1, j + 1)
+        | false -> false
+      | false -> match name_byte (get (b, j)) with
+        | true  -> false
+        | false -> true
+  )
+
+let named_row :=
+  | (b : bytes, i : u32, name : u32) : bool -> match is (b, i, "task") with
+    | true  -> same_task_name (b, i + 5, name)
+    | false -> false
+
+// Return the task row with the name at offset name, or 0.
+let task_row :=
+  | (b : bytes, i : u32, name : u32) : u32 -> match get (b, i) with
+    | 0 -> 0
+    | _ when named_row (b, i, name) -> i
+    | _ -> task_row (b, row_end (b, i), name)
+
+let row_names :=
+  | (b : bytes, i : u32) : u32 -> match get (b, i) with
+    | 0 -> 0
+    | _ -> (
+      let _ := match is (b, i, "task") with
+        | true  -> (
+          let _ := name_out (b, i + 5);
+          write 10
+        )
+        | false -> 0;
+      row_names (b, row_end (b, i))
+    )
+
+// Quote each argument as a manifest does. Arguments may be empty.
+let quoted_arguments :=
+  | (b : bytes, i : u32) : u32 -> (
+    let end := field_end (b, i);
+    let _ := say " \"";
+    let _ := copy (b, i, end);
+    let _ := write 34;
+    match get (b, end) with
+      | 9 -> quoted_arguments (b, end + 1)
+      | _ -> 0
+  )
+
+let after_names :=
+  | (b : bytes, i : u32, first : bool) : u32 -> match is (b, i, "after") with
+    | false -> match first with
+      | true  -> 0
+      | false -> write 41
+    | true  -> (
+      let _ := match first with
+        | true  -> say "  (after "
+        | false -> say ", ";
+      let _ := field_out (b, next_field (b, i + 6));
+      after_names (b, row_end (b, i), false)
+    )
+
+// Explain an action exactly as explain_task explains the manifest's task.
+let action_text :=
+  | (b : bytes, verb : u32) : u32 -> (
+    let first := next_field (b, verb);
+    match true with
+      | _ when is (b, verb, "group") -> say "finish group"
+      | _ when is (b, verb, "lint")  -> match get (b, first) with
+        | 10 -> say "lint workspace"
+        | _  -> (
+          let _ := say "lint workspace with ";
+          field_out (b, first)
+        )
+      | _ when is (b, verb, "build") -> (
+        let _ := say "build ";
+        let _ := field_out (b, first);
+        let _ := say " using profile ";
+        field_out (b, next_field (b, first))
+      )
+      | _ when is (b, verb, "test")  -> (
+        let _ := say "test ";
+        field_out (b, first)
+      )
+      | _ -> (
+        let _ := say "exec";
+        quoted_arguments (b, first)
+      )
+  )
+
+let explained_row :=
+  | (b : bytes, row : u32) : u32 -> (
+    let _ := say "  ";
+    let _ := name_out (b, row + 5);
+    let _ := say "  ->  ";
+    let _ := action_text (b, next_field (b, row + 5));
+    let _ := after_names (b, row_end (b, row), true);
+    write 10
+  )
+
+// Visit the tasks that must finish first, then the task itself, as
+// schedule does for a manifest.
+let row_schedule :=
+  | (b : bytes, row : u32, pass : u32) : u32 -> (
+    let slot := 200000 + row;
+    let state := get (b, slot);
+    match state with
+      | 1 -> error (10, 1)
+      | _ when state == pass -> 0
+      | _ -> (
+        let _ := put (b, slot, 1);
+        let _ := row_prerequisites (b, row_end (b, row), row, pass);
+        let _ := put (b, slot, pass);
+        match pass with
+          | 2 -> 0
+          | 4 -> explained_row (b, row)
+          | _ -> copy (b, row + 5, row_end (b, row))
+      )
+  )
+
+let row_prerequisites :=
+  | (b : bytes, i : u32, row : u32, pass : u32) : u32 ->
+    match is (b, i, "after") with
+      | false -> 0
+      | true  -> (
+        let owner := check (same_task_name (b, i + 6, row + 5), 2, 1);
+        let needed := task_row (b, 1, next_field (b, i + 6));
+        let known := check (0 < needed, 8, 1);
+        let _ := row_schedule (b, needed, pass);
+        row_prerequisites (b, row_end (b, i), row, pass)
+      )
+
+let section_tasks :=
+  | (b : bytes, pass : u32, start : u32) : u32 -> (
+    let _ := ingest (b, 1);
+    match get (b, start) with
+      | 0 when pass == 4 -> error (9, 1)
+      | 0 -> row_names (b, 1)
+      | _ -> (
+        let row := task_row (b, 1, start);
+        let known := check (0 < row, 8, 1);
+        let valid := row_schedule (b, row, 2);
+        let _ := match pass with
+          | 4 -> plan_header (b, start)
+          | _ -> 0;
+        row_schedule (b, row, pass)
+      )
+  )
+
+// A first-boot manifest begins with its schema projection. The task
+// section of an evaluated root begins with the empty line that ends its
+// graph rows.
+let main : u32 -> u32 =
+  | _ -> (
+    let b = config_buffer 0;
+    let pass := request (b, 110000);
+    let start := match pass with
+      | 4 -> 110001
+      | _ -> 110000;
+    let first := read 0;
+    match first with
+      | 10 -> section_tasks (b, pass, start)
+      | _  -> manifest_tasks (b, pass, start, first)
   )

@@ -43,7 +43,8 @@ let module_prefix :=
 
 // The root uses the config tool and every member the batch reader. Keep
 // each handle with its key prefix so a cache miss always runs the reader
-// that was stamped.
+// that was stamped. Image 0 stands for the configuration service, which
+// evaluates an ordinary root module.
 let manifest_reader := new (u32, (u32, u32))
 
 let tool_reader :=
@@ -51,6 +52,11 @@ let tool_reader :=
     let image := tool unit;
     manifest_reader (image, hash_start image)
   )
+
+let root_reader :=
+  | (first_boot : bool) -> match first_boot with
+    | true  -> tool_reader "config"
+    | false -> manifest_reader (0, module_prefix (1, 1))
 
 let manifest :=
   | (reader : manifest_reader) (slot path source : u32) (window : bytes) -> (
@@ -65,11 +71,14 @@ let manifest :=
       | _ -> (rows, 0)
   )
 
-// Run the reader and stamp its rows with the key of this exact input.
+// Run the reader and stamp its rows with the key of this exact input. A
+// root module is evaluated like the standalone member package.
 let read_manifest :=
   | (reader : manifest_reader) (path source : u32) : (u32, u32) -> (
     let manifest_reader (image, prefix) := reader;
-    let data := invoke_image image source path source;
+    let data := match image with
+      | 0 -> evaluated path source (module_request (literal "package"))
+      | _ -> invoke_image image source path source;
     (data, stamped prefix path source data)
   )
 
@@ -179,15 +188,15 @@ let nearest_root :=
           | 0 -> false
           | _ -> first_boot_manifest (buffer source, length source);
 
-        // An ordinary module declares a package, never a workspace, so the
-        // walk passes it like a package manifest without evaluating it.
-        let (config, entry) := match reader with
-          | true  -> (
+        // An ordinary module is the root only when it returns a workspace.
+        // Otherwise the walk passes it like a package manifest.
+        let (config, entry) := match source with
+          | 0 -> (0, 0)
+          | _ -> (
             let slot := relative_path (dir, root_slot 0);
 
-            manifest (tool_reader "config") slot path source (alloc 0)
-          )
-          | false -> (0, 0);
+            manifest (root_reader reader) slot path source (alloc 0)
+          );
 
         let ordinary := match reader with
           | true  -> false
@@ -198,9 +207,16 @@ let nearest_root :=
           | _ -> candidate;
 
         match column_is (buffer config, 0, "workspace") with
-          | true  -> (dir, source, config, entry)
+          | true  -> (dir, root_source (reader, source, config), config, entry)
           | false -> nearest_root (parent_dir dir, nearest, allow_missing)
       )
+
+// An evaluated root lists its tasks after the empty line that ends its
+// graph rows. The task reader reads that section in place of a manifest.
+let root_source :=
+  | (first_boot : bool, source : u32, config : u32) : u32 -> match first_boot with
+    | true  -> source
+    | false -> slice (config, reply_end (buffer config, 0), length config)
 
 // The reader, directory and cache folder records stay constant for the
 // walk. The slot prefix length is zero when the cache folder is rejected,
@@ -489,8 +505,8 @@ let members :=
 let workspace_graph :=
   | (dir : u32, data : u32, pending : bytes) -> (
     let graph := io_result (host_memfd "graph\x00");
-    let _ := emit_data (graph, data);
     let rows := buffer data;
+    let _ := emit_data (graph, slice (data, 0, reply_end (rows, 0)));
     let slot := alloc 4096;
     let folder := literal ".work/.config/";
     let cached := slot_prefix (dir, slot);

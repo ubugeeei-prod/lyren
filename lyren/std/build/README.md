@@ -35,3 +35,54 @@ let {public} project :=
     package (s0_7, more (core, more (app, no_targets)))
   )
 ```
+
+## Workspaces
+
+A workspace root exports one root of type `request -> workspace` instead.
+The value lists everything that the root registers. No binding name or
+declaration type registers anything by itself.
+
+| Name | Type |
+| --- | --- |
+| `member` | `(bytes, bytes) -> member`, a package name and its directory |
+| `no_members`, `more_members` | Empty list, `(member, members) -> members` |
+| `native`, `b0`, `wasm1`, ... | Constructors of `backend`, named as manifest backends |
+| `profile` | `(bytes, backend) -> profile` |
+| `no_profiles`, `more_profiles` | Empty list, `(profile, profiles) -> profiles` |
+| `group`, `lint_workspace` | Actions without fields |
+| `lint_rule` | `bytes -> action`, a rule program below `.x/` |
+| `test_target` | `bytes -> action`, a test label or suite file |
+| `build_target` | `(bytes, profile) -> action`, a label and its profile |
+| `run_program` | `arguments -> action`, a program and its exact arguments |
+| `task` | `(bytes, action, tasks) -> task`: name, action, tasks first |
+| `no_tasks`, `more_tasks` | Empty list, `(task, tasks) -> tasks` |
+| `workspace` | `(members, profiles, tasks) -> workspace` |
+
+`lr tasks` lists exactly the tasks of the workspace, in its order. `lr
+run NAME` first runs the tasks that NAME waits for, from left to right
+and each at most once, then the action of NAME. Every task that another
+task waits for and every profile of a build must be listed with the same
+value, so a name in a row always stands for the value that the module
+built. Describing a task or a program runs nothing.
+
+```lr
+let {public} demo :=
+  | (_ : request) -> (
+    let dev := profile ("dev", native);
+    let lint := task ("lint", lint_workspace, no_tasks);
+    let build := task ("build", build_target ("//app:main", dev), no_tasks);
+    let steps := more_tasks (lint, more_tasks (build, no_tasks));
+    let check := task ("check", group, steps);
+    workspace (
+      more_members (member ("app", "app"), no_members),
+      more_profiles (dev, no_profiles),
+      more_tasks (check, steps)
+    )
+  )
+```
+
+Here `lr tasks` lists `check`, `lint` and `build`, and `lr run check`
+lints, then builds `//app:main` with `dev`. The backends are `native`,
+`darwin_arm64`, `linux_x64`, `b0`, `wasm1`, `wasip1` and `llvm_ir`. A
+workspace pins no tools yet, and its profiles take no linker or Wasm
+features.

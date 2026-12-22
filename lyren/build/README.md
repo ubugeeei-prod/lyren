@@ -60,8 +60,11 @@ A member's `.config.lr` can instead be an ordinary module of
 [env.std.build](../std/build/). Every member file that does not begin
 with `let env.workspace.schema.` goes to the
 [configuration evaluator](../compiler/build/#in-the-workspace-driver),
-and the planner reads its rows like the reader's. The root manifest
-still uses the reader.
+and the planner reads its rows like the reader's. A root can be an
+ordinary module too when its root function returns a
+[workspace](../std/build/#workspaces). It lists its members, profiles and
+tasks as values, so reading it shows every task that lr can run and the
+order of its steps.
 
 An ordinary module with no workspace above it is a standalone package:
 the one member, named `package` at `.`, of a root in its own directory.
@@ -161,6 +164,14 @@ that order. Supply the task name, LF and the root manifest. An empty
 name lists tasks. A first pass detects cycles (C10) in the selected
 dependencies. A second pass emits each task once, dependencies first,
 as tab-separated name, action and arguments. Empty arguments are significant.
+
+A typed root lists its tasks in its [workspace](../std/build/#workspaces)
+value instead. Only the listed tasks are commands, and each task names
+the tasks it waits for in order. The driver passes the task rows that the
+module published, starting with the LF that ends its graph rows, in place
+of the manifest. `lr tasks`, `--explain` and `--dry-run` print the same
+bytes as for a manifest that declares the same tasks in the same order.
+Such a root pins no tools yet.
 
 ## Run lr
 

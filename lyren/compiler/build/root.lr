@@ -36,12 +36,19 @@ let wrapper_named :=
     | true  -> spelled_as (b, t - 1073741824, text)
     | false -> false
 
-// A root maps env.std.build's request to its package.
-let root_type :=
-  | (b : bytes, id : u32) : bool ->
+// A root maps env.std.build's request to its package (1) or to its
+// workspace (2). Any other type is 0.
+let root_kind :=
+  | (b : bytes, id : u32) : u32 ->
     match wrapper_named (b, word (b, id + 8), "request") with
-      | true  -> wrapper_named (b, word (b, id + 12), "package")
-      | false -> false
+      | false -> 0
+      | true  -> (
+        let result := word (b, id + 12);
+        match true with
+          | _ when wrapper_named (b, result, "package")   -> 1
+          | _ when wrapper_named (b, result, "workspace") -> 2
+          | _ -> 0
+      )
 
 // The lexer validated the header. Only the public scope exports a root.
 let exported :=
@@ -54,12 +61,13 @@ let exported :=
       | _ -> false
   )
 
-// Only an exported function of the root type qualifies. Its name and every
-// other declaration are immaterial.
+// Only an exported function of a root type qualifies. Its name and every
+// other declaration are immaterial, and a package root competes with a
+// workspace root like with another package root.
 let build_root :=
-  | (b : bytes, p : u32) : bool -> match root_type (b, word (b, p)) with
-    | true  -> exported (b, word (b, p - 4))
-    | false -> false
+  | (b : bytes, p : u32) : bool -> match root_kind (b, word (b, p)) with
+    | 0 -> false
+    | _ -> exported (b, word (b, p - 4))
 
 // Count roots and keep the first one and the offset of the second.
 let candidate :=
@@ -148,13 +156,17 @@ let stream_free :=
   )
 
 // The entry reads the request, evaluates the root and publishes the
-// package. It reserves main and the local name pinned_root_request.
+// package or the workspace. It reserves main and the local name
+// pinned_root_request.
 let evaluation_entry :=
   | (b : bytes, root : u32) : u32 -> (
     let start := word (b, root);
     let _ := print_text "let main :=\n  | (_ : u32) -> (\n";
     let _ := print_text "    let pinned_root_request := pinned_request 0;\n";
-    let _ := print_text "    publish (pinned_root_request, ";
+    let _ := match root_kind (b, root) with
+      | 1 -> print_text "    publish ("
+      | _ -> print_text "    publish_workspace (";
+    let _ := print_text "pinned_root_request, ";
     let _ := flush (b, start, start + (word (b, root + 4)));
     print_text " pinned_root_request)\n  )\n"
   )
