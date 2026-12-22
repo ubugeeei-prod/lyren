@@ -85,7 +85,7 @@ These checks cover the interface and framing. The engine still validates
 instructions. Use the right handler for the page. The binary interface
 alone cannot distinguish the search protocol from the queue protocol.
 
-## Optional offline title search
+## Optional offline rule search
 
 Build the [search handler](../../std/web/search_target.md) as Wasm.
 Run the [template expander](../../compiler/macros/) on `reader/control.lr`
@@ -110,11 +110,14 @@ stdout as `search.html` only on success. The maximum module size is
 262,144 bytes. Keep the file local. It needs no network or storage.
 
 Tab to the search field and type `衛生`. Expect three results, R039,
-R245 and R263. Tab to a link and press Enter to reach its rule. Clear
-the field to hide all the result links. The section index and full
-text stay available even if Wasm cannot start. Use Find to search
-code and outcomes. The native tests exercise the event bytes and link
-destinations. Keyboard navigation and announcements need a browser check.
+R245 and R263. Tab to a link and press Enter to reach its rule. Type
+`所有` instead to list 12 rules. Three have it in the title. The others
+mention it in the statement, premise or example. The field also matches
+code and outcomes. Clear the field to hide all the result links.
+The section index and full text stay available even if Wasm cannot
+start. The native tests exercise the event bytes, the whole chapter
+and link destinations. Keyboard navigation and announcements need a
+browser check.
 
 ## Offline lab downloads
 

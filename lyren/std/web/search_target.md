@@ -1,9 +1,11 @@
-# Search the rule titles
+# Search the rules
 
 The [event handler](../../../docs/examples/rule_search.lr) filters links
 to the Japanese examples. Each label contains a rule ID, an ideographic
-space and the corresponding title. Empty queries hide all result links.
-The full text and the ordinary section index stay visible.
+space and the corresponding title. A row also matches when the text of
+its rule card does, which covers the statement, premise, example code
+and outcome. Empty queries hide all result links. The full text and the
+ordinary section index stay visible.
 
 The [matcher](../doc/find.lr) folds ASCII letters and compares all other
 UTF-8 bytes exactly. It performs no Unicode normalization. A query of
@@ -41,15 +43,19 @@ Discard output on any failure.
 
 ## One event per instance
 
-A fresh instance receives an input value, a row count and one label per
-row in DOM order. Each count or length is an unsigned two-byte integer,
-low byte first. Each string is a byte length followed by that many UTF-8
-bytes. Length 65535 denotes a null label. An empty string has length zero.
+A fresh instance receives an input value, a row count and two strings
+per row in DOM order, the link label and then the card text. Each count
+or length is an unsigned two-byte integer, low byte first. Each string
+is a byte length followed by that many UTF-8 bytes. Length 65535 denotes
+null text. An empty string has length zero.
 
-The query may contain up to 256 bytes. Supply at most 269 labels, each
-at most 1024 bytes. One-based handles refer to the input, the result count
-and then the rows, in that order. Row getters consume one label each.
-A handle is valid only for this invocation.
+The query may contain up to 256 bytes. Supply at most 269 rows. Each
+label and card text may contain up to 1024 bytes, so the largest event
+is 552,248 bytes. Its copies fit in the module's 1 MiB of data. One-based
+handles refer to the input, the result count, the rows and then the
+cards, in that order. Every row reads its card, even after a label hit.
+Text getters consume one string each. A handle is valid only for this
+invocation.
 
 Success produces one hidden flag per row (0 visible, 1 hidden) followed
 by the decimal ASCII match count without a line feed. The host buffers
