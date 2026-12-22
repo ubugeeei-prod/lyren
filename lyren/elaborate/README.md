@@ -390,7 +390,7 @@ to the checker only once the filter accepts it. Concatenate
 table, scope rules, limits and verdicts without any type, then these
 files and [recursion.lr](recursion.lr) for the filter. The checker's
 effect sets, moved states and default resolutions stay in its own files,
-so this unit does not carry them. Trimmed, it takes 80,459 bytes.
+so this unit does not carry them. Trimmed, it takes 80,678 bytes.
 
 1. [groups.lr](groups.lr) holds the filter's arena and reads what each
    declaration is: a sum, which declares its constructors as names of
@@ -466,7 +466,10 @@ that starts a failing loop or at the escaping use.
 - **Graphs.** Each call of a member records how the callee's first four
   inputs relate to the caller's: smaller, equal or unknown. The graphs
   are closed under composition, and every idempotent graph of a member
-  back to itself must shrink one input on its diagonal.
+  back to itself must shrink one input on its diagonal. A loop may still
+  shrink a later input of a wider member, which no graph shows, so a
+  group with such a member that fails is unsupported `recursion`, not
+  rejected.
 - **Escapes.** A member used other than in a full call, as an argument
   or by partial application, may be called from anywhere, so its group
   is not certified.
