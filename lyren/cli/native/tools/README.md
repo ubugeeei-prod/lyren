@@ -54,7 +54,8 @@ generator with empty input and save its 771-byte stdout as mode 0700.
 
 For `lr-tools`, use `tool_source` to combine the common prefix,
 `lyren/std/utf8.lr`, the generated checker binding, `argv.lr`, `policy.lr`,
-`query.lr`, `output.lr`, `command.lr`, `checker.lr` and `main.lr` in order.
+`query.lr`, `output.lr`, `command.lr`, `checker.lr`, `store.lr` and
+`main.lr` in order.
 
 The builder hard-links `check` as `lyren-check` and embeds the final
 executable's SHA-256 digest in `lr-tools`. For an S0 check the driver
@@ -84,7 +85,7 @@ the CLI diagnostic renderer for human or JSON output.
 | 26 | Read only LR_HOME or PATH from procfs. |
 | 27 | Read metadata without following links and get the effective uid. |
 | 28 | Compare a canonical path with the actual driver. |
-| 31 | Return byte-sorted entries, skipping names with a newline. |
+| 31 | List the usable releases of the tool store in byte order. |
 | 12 | Run a declared task with inherited streams. |
 | 24 | Supply binary stdin and collect stdout in anonymous files. |
 | 25 | Run a custom linker as for 24, then check its x86-64 ELF stdout. |
@@ -97,8 +98,12 @@ the CLI diagnostic renderer for human or JSON output.
 
 For operation 26 a leading equals byte distinguishes an empty value from
 an absent variable. Only ENOENT yields the missing kind for operation 27.
-The CLI applies identifier and release rules to the entries returned by
-operation 31. Operation 25 rereads stdout only after the linker exits
+Operation 31 walks the store in one process. It skips names with a
+newline and entries that break the tool name or version rules, then
+prints a tab-separated tool, version and executable for each release
+whose directory, `bin` directory and executable pass the operation 27
+checks. An inspection error stops the walk, and the driver prints none
+of its rows. Operation 25 rereads stdout only after the linker exits
 successfully. Operation 30 preserves the driver's exit code. Operation 36
 drains stdout up to 16 MiB and keeps the last 4096 bytes on failure.
 Operation 43 prints nothing for an accepted source and the checker's
