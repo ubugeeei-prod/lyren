@@ -1,21 +1,8 @@
 // lint: width=88
-// Check each chapter against its visible numbering. Mini spans several
-// families of historical anchor IDs, so the anchors cannot supply the order.
-// Each entry gives the filename stem, section count and pre.impl count.
-let lab := new (bytes, u32, u32)
-
-let lab_spec :=
-  | (65 : u32) -> lab ("json", 8, 10)
-  | (66 : u32) -> lab ("json_fast", 6, 6)
-  | (67 : u32) -> lab ("mini", 33, 50)
-  | (68 : u32) -> lab ("js_vm", 6, 6)
-  | (69 : u32) -> lab ("jit", 5, 7)
-  | (70 : u32) -> lab ("kernel", 5, 5)
-  | (71 : u32) -> lab ("fft", 7, 7)
-  | (_ : u32)  -> lab ("server", 6, 5)
-
+// Check each chapter against its visible numbering and the lab table.
+// A download keeps its chapter letter, the lab title and its source.
 let downloads := (
-  | download (bytes, fragment, downloads)
+  | download (u32, bytes, fragment, downloads)
   | end_downloads
 )
 
@@ -56,6 +43,30 @@ let heading_start :=
       | false -> expect_byte buf number (48 + (ordinal / 10));
     let end := expect_byte buf units (48 + (ordinal % 10));
     (start, end)
+  )
+
+// The running header of the first page names the lab. The page links to
+// that section of the draft, so check its anchor as well. Seeking the
+// start of the chapter has already matched the first lab's anchor.
+let lab_title :=
+  | (buf anchor : bytes) (i letter : u32) : bytes -> (
+    let attr := match i with
+      | 0 -> 0
+      | _ -> (
+        let value := consume buf (consume buf i "<section id=\"") anchor;
+        consume buf value "\""
+      );
+    let value := consume buf attr " data-ch=\"";
+    let header := consume buf (expect_byte buf value letter) "\"><header>";
+    let start := consume buf header "<a href=\"#top\">目次</a><span>";
+    let number := expect_byte buf (consume buf start "実習 ") letter;
+    let name := consume buf number "　";
+    let end := plain_end buf name;
+    let _ := consume buf end "</span>";
+    let _ := match end == name with
+      | true  -> write 256
+      | false -> 0;
+    copy_range buf start end
   )
 
 let save_button :=
@@ -121,7 +132,7 @@ let collect_blocks :=
 let collect_lab :=
   | (buf out : bytes) (tags : highlights) (i n letter ordinal block_count : u32)
     : (u32, u32) -> (
-    let lab (name, pages, expected) := lab_spec letter;
+    let lab (name, _, pages, expected) := lab_spec letter;
     let (body, offset) := collect_heading buf out name i n letter ordinal;
     let (next, count, added) := collect_blocks buf out tags body offset 0;
     let total := block_count + added;
@@ -137,10 +148,11 @@ let collect_labs :=
     : downloads -> match letter with
     | 73 -> end_downloads
     | _ -> (
-      let lab (name, _, _) := lab_spec letter;
+      let lab (_, anchor, _, _) := lab_spec letter;
+      let title := lab_title buf anchor i letter;
       let (next, end) := collect_lab buf out tags i n letter 1 0;
       let rest := collect_labs buf out tags next end (letter + 1);
-      download (name, fragment (n, end), rest)
+      download (letter, title, fragment (n, end), rest)
     )
 
 let read_labs :=

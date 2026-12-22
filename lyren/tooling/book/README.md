@@ -130,19 +130,28 @@ Some use features outside the bootstrap compiler.
 
 Start with the four document library files and
 [`buffer.lr`](../../std/doc/buffer.lr). Append `reader/input.lr`,
-`module.lr`, `labs/text.lr`, `labs/parse.lr` and `labs/render.lr` in order.
-Use the same source filter and native build as the static reader.
-Pass the full draft HTML on stdin. Save stdout as `labs.html` only
-on success. Open the result offline and expand ソースを読む to inspect
-a file before selecting 実装を保存.
+`module.lr`, `labs/text.lr`, `labs/table.lr`, `labs/parse.lr` and
+`labs/render.lr` in order. Use the same source filter and native build
+as the static reader. Pass the full draft HTML on stdin. Save stdout
+as `labs.html` only on success. Open the result offline, pick a lab
+from the list and expand ソースを読む to inspect a file before
+selecting 実装を保存.
+
+Each lab is a section headed by its title from the draft, such as
+実習 G　高速フーリエ変換と証明. The download stem is its anchor, as in
+`labs.html#fft`. 設計草案で読む opens the lab's first page in the
+adjacent draft.
 
 The importer expects the 76 consecutive sections starting at
 `partA1`. It retains up to 327,680 bytes after the first ID and up to
-65,536 bytes of decoded source. It checks the chapter letters, visible
-numbers, save buttons and implementation block counts before printing.
-Only headings and implementation text enter the files. It skips prose,
-samples and playgrounds and expects the current highlighting tags and
-three entities. Keep the full interactive draft and PDF alongside it.
+65,536 bytes of decoded source. [The lab table](labs/table.lr) gives
+each lab's stem, first anchor, section count and implementation block
+count. The importer checks those anchors, the chapter letters, visible
+numbers, the 実習 title in each first running header, save buttons and
+block counts before printing. A title is plain text. Only headings and
+implementation text enter the files. It skips prose, samples and
+playgrounds and expects the current highlighting tags and three
+entities. Keep the full interactive draft and PDF alongside it.
 
 ## Interactive queue lab
 
@@ -466,11 +475,12 @@ and compile and link natively.
 
 1. `pages/markup.lr` and `pages/section.lr`
 2. `references.lr` and `topics.lr` from `docs/book/chapters/`
-3. `pages/bibliography.lr`, `pages/topics.lr` and `pages/static.lr`
+3. `pages/bibliography.lr`, `pages/topics.lr`, `labs/table.lr` and
+   `pages/static.lr`
 4. One entry point, either `pages/standalone.lr` or `pages/companions.lr`
 
 Use `standalone.lr` when distributing only the reader, draft and PDF.
-Choose `companions.lr` when the five generated pages below are in the
+Choose `companions.lr` when the seven generated pages below are in the
 same directory. Both editions keep the reader itself free of scripts.
 
 | Reader link | Companion file | Destination |
@@ -480,6 +490,12 @@ same directory. Both editions keep the reader itself free of scripts.
 | 実習を開く in A.1 | `parser.html` | JSON parser |
 | 実習を開く in F.1 | `queue.html` | Queue trace |
 | 実習を開く in H.1 | `request.html` | Offline HTTP simulation |
+| 実装を保存 in A.1 to H.1 | `labs.html` | Source download for that lab |
+| 例を読む in C.2 | `mini.html` | The eight Mini examples |
+
+The 実装を保存 link appears on the first page of all eight labs, which
+is where the draft places its save button. It uses the stem from the lab
+table as the fragment.
 
 The renderer emits relative links. It cannot check files on disk.
 Build each companion as described above and keep the filenames intact.
