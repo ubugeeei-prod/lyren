@@ -115,6 +115,7 @@ a rejection.
 | [dispatch](cases/dispatch.lr) | inference_head | Runs: the checker accepts `describe (seconds 5)`, and the evaluator stops at the call rather than give the meters candidate's 1. |
 | [dependent_alias](cases/dependent_alias.lr) | inference_alias | Dependent: the same u32 and `word` clauses overlap, E40, as the next-dialect checker's coverage error says. |
 | [opaque_result](cases/opaque_result.lr) | inference_result | Dependent: an input of opaque type matches neither candidate, E43, although the bool result fits one: a result type does not choose. |
+| [scoped_set](cases/scoped_set.lr) | inference_export | The row's shape with `let {public}` scopes: unsupported visibility at the first scope, never a rejection, which keeps the row pending. |
 | [unknown_result](cases/unknown_result.lr) | inference_result | A signature that differs only in effects is an effect error, although the comparison stopped before it solved the unknown result. |
 | [mismatched_result](cases/mismatched_result.lr) | inference_result | A result of another type stays a type error. |
 | [most_candidates](cases/most_candidates.lr) | inference_head | A set holds 32 candidates, and the last one is selected. |
@@ -125,8 +126,9 @@ a rejection.
 Rows inference_range and inference_guard stay pending until the
 next-dialect checker reads u64 and guarded clauses. That checker selects
 by an expected function type nowhere yet, so the arrow row is decided by
-the dependent checker alone. The other four rows need modules, imports,
-edit sessions and previews.
+the dependent checker alone. Row inference_export needs binding scopes,
+which case scoped_set shows unsupported, and the other three rows need
+imports, edit sessions and previews.
 
 ## Controls
 
@@ -156,5 +158,5 @@ printf C | cat - image | ./checker
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite in 13.0 s,
-including eight compilations, 33 programs and one run. Building the
+including eight compilations, 34 programs and one run. Building the
 dependent checker's unit takes the largest share.
