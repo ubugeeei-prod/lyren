@@ -101,13 +101,14 @@ and the old client still checks against the new module, and `breaking`
 when that client reports E49. `freeze` turns an inferred zero into a
 written one. `regression` starts to return the input.
 
-Eleven rows pass: `inferred`, `explicit`, `retained`, `return_zero`,
-`implicit_runtime`, `implicit_zero`, `forward`, `runtime_call`,
-`implicit_operation`, `freeze` and `regression`. The other 9 are skipped
-by id and the replay requires exactly eleven checked rows.
+Ten rows pass: `inferred`, `explicit`, `retained`, `return_zero`,
+`implicit_zero`, `forward`, `runtime_call`, `implicit_operation`, `freeze`
+and `regression`. The other 10 are skipped by id and the replay requires
+exactly ten checked rows.
 
-- `branch`, `capture`, `invalid_proof` and `transport` need `match`,
-  closures or paths. They stop with E31.
+- `branch`, `capture`, `implicit_runtime`, `invalid_proof` and `transport`
+  need `match`, closures, named implicit arguments or paths. They stop
+  with E31.
 - `index`, `bound`, `strict_read` and `linear` need references, arrays,
   bounds, effects or linear types, and `literal_pattern` literal patterns.
 
@@ -125,12 +126,6 @@ Six more sources check numerals under D. An expected `nat` accepts
 literal at `u32` reports E30. A `nat` value, a call returning `nat` and a
 numeral defaulted to `u32` without an expected type each report E38 in
 the other type.
-
-Six sources check named implicit arguments under D. `f {n := e}` fills
-an implicit `n`, including with a `nat` beyond 32 bits. Braces for an
-explicit input or another name report E36, and a mistyped value E37. An
-erased implicit input does not consume a linear argument (E49), while
-a linear one consumes it exactly once.
 
 ## Rechecking closed evidence
 
