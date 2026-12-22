@@ -50,11 +50,18 @@ let tree_sum := 24
 
 let tree_assignment := 25
 
+let tree_select := 26
+
+let tree_prefix := 27
+
 // The role of an assignment comes from its group: a field of a product,
-// or an argument by name in braces, and an update in a sequence.
+// or an argument by name in braces, an update in a sequence and a rename
+// in a selection.
 let role_field := 1
 
 let role_update := 2
+
+let role_rename := 3
 
 let missing_header := 1
 
@@ -146,10 +153,13 @@ let atom_start :=
     | 123 -> true
     | _   -> false
 
+// An operand also starts with match or a prefix - or !.
 let operand_start :=
-  | (kind : u32) : bool -> match kind == token_match with
-    | true  -> true
-    | false -> atom_start kind
+  | (kind : u32) : bool -> match kind with
+    | 6  -> true
+    | 33 -> true
+    | 45 -> true
+    | _  -> atom_start kind
 
 let value_start :=
   | (kind : u32) : bool -> match kind == token_bar with
@@ -265,8 +275,8 @@ let parse_atom :=
     | 1   -> token_leaf b tree_name
     | 2   -> token_leaf b tree_number
     | 3   -> token_leaf b tree_string
-    | 40  -> parse_group b 41
-    | 123 -> parse_group b 125
+    | 40  -> parse_group b 41 false
+    | 123 -> parse_group b 125 false
     | _   -> (
       let _ := count_repair b (cursor_start b);
       token_leaf b tree_error
@@ -329,7 +339,7 @@ let parse_arguments :=
     | true  -> match step b (cursor_start b) with
       | false -> last
       | true  -> (
-        let argument := parse_usage b (parse_atom b);
+        let argument := parse_usage b (parse_selection b (parse_atom b));
         let _ := link_after b last argument;
         parse_arguments b argument
       )
@@ -338,7 +348,7 @@ let parse_arguments :=
 // in order, so f x y reads as (f x) y.
 let parse_application :=
   | (b : bytes) : u32 -> (
-    let head := parse_usage b (parse_atom b);
+    let head := parse_usage b (parse_selection b (parse_atom b));
     match atom_start (cursor_kind b) with
       | false -> head
       | true  -> (
@@ -348,12 +358,47 @@ let parse_application :=
       )
   )
 
+// A dot selects a field or a member and binds tighter than application,
+// so ieee.equal x y applies ieee.equal. A group after the dot selects
+// several names and may rename them, as in ops.(local := answer).
+let parse_selection :=
+  | (b : bytes) (atom : u32) : u32 -> match (cursor_kind b) == 46 with
+    | false -> atom
+    | true  -> match step b (cursor_start b) with
+      | false -> atom
+      | true  -> (
+        let _ := cursor_skip b;
+        let target := match cursor_kind b with
+          | 1  -> token_leaf b tree_name
+          | 2  -> token_leaf b tree_number
+          | 40 -> parse_group b 41 true
+          | _  -> parse_missing b missing_name;
+        let node := new_node b tree_select 46 (node_start b atom) (cursor_after b);
+        let _ := link_after b atom target;
+        parse_selection b (adopt b node atom)
+      )
+
+// A prefix - or ! applies to the operand after it, as in (-0.0). Each one
+// counts toward the nesting limit.
+let parse_prefix :=
+  | (b : bytes) : u32 -> match enter b (cursor_start b) with
+    | false -> 0
+    | true  -> (
+      let start := cursor_start b;
+      let kind := cursor_kind b;
+      let _ := cursor_skip b;
+      let operand := parse_operand b;
+      let node := new_node b tree_prefix kind start (cursor_after b);
+      leave b (adopt b node operand)
+    )
+
 let parse_operand :=
   | (b : bytes) : u32 -> (
     let kind := cursor_kind b;
     match true with
       | _ when kind == token_match -> parse_match b
       | _ when atom_start kind -> parse_application b
+      | _ when operand_start kind -> parse_prefix b
       | _ -> parse_missing b missing_operand
   )
 
@@ -425,179 +470,3 @@ let parse_expression :=
         | false -> parse_arrow b mode;
       leave b result
     )
-
-// An element of a group can carry a type: (x : u32). One that starts with
-// let is a local binding, or nothing if the let starts a declaration.
-let parse_element :=
-  | (b : bytes) : u32 -> match (cursor_kind b) == token_let with
-    | true  -> parse_binding b
-    | false -> parse_typed b
-
-// Only an element of a group can be a constructor list, which the
-// declaration grammar always parenthesizes.
-let parse_typed :=
-  | (b : bytes) : u32 -> (
-    let kind := cursor_kind b;
-    let value := match true with
-      | _ when kind == token_bar -> parse_bar_list b
-      | _ when value_start kind -> parse_expression b mode_arrows
-      | _ -> parse_missing b missing_operand;
-    let typed := match (cursor_kind b) == 58 with
-      | false -> value
-      | true  -> (
-        let _ := cursor_skip b;
-        let annotation := match value_start (cursor_kind b) with
-          | true  -> parse_expression b mode_arrows
-          | false -> parse_missing b missing_operand;
-        let start := node_start b value;
-        let node := new_node b tree_ascription 0 start (cursor_after b);
-        let _ := link_after b value annotation;
-        adopt b node value
-      );
-    parse_assignment b typed
-  )
-
-// An element followed by := assigns, and the group decides its role. A
-// second := is no separator, so the group keeps it as junk: an update
-// yields no assignable expression.
-let parse_assignment :=
-  | (b : bytes) (place : u32) : u32 -> match (cursor_kind b) == token_define with
-    | false -> place
-    | true  -> (
-      let _ := cursor_skip b;
-      let value := match value_start (cursor_kind b) with
-        | true  -> parse_expression b mode_arrows
-        | false -> parse_missing b missing_value;
-      let start := node_start b place;
-      let node := new_node b tree_assignment 0 start (cursor_after b);
-      let _ := link_after b place value;
-      adopt b node place
-    )
-
-// Give each assignment among a group's elements its role.
-let assign_roles :=
-  | (b : bytes) (element role : u32) : u32 -> match element with
-    | 0 -> 0
-    | _ -> (
-      let _ := match (node_kind b element) == tree_assignment with
-        | true  -> put (b, element + 1, role)
-        | false -> 0;
-      assign_roles b (next_sibling b element) role
-    )
-
-// After a separator a let may start a local binding. A closing delimiter
-// cannot start an element.
-let element_ends :=
-  | (kind : u32) : bool -> match kind == token_let with
-    | true  -> false
-    | false -> closer kind
-
-// Consume a separator and read the element after it. Zero means the list
-// ends after the separator, including at a let that starts the next
-// declaration.
-let element_after :=
-  | (b : bytes) : u32 -> (
-    let _ := cursor_skip b;
-    match element_ends (cursor_kind b) with
-      | true  -> 0
-      | false -> parse_element b
-  )
-
-// Return the last element and whether a separator trailed it. Junk stays
-// inside the group. Any closing delimiter or declaration ends the list.
-// The loop is a direct tail call, so a long product uses no native depth.
-let parse_elements :=
-  | (b : bytes) (separator last : u32) : (u32, bool) -> (
-    let kind := cursor_kind b;
-    let going := match closer kind with
-      | true  -> false
-      | false -> step b (cursor_start b);
-    let next := match true with
-      | _ when opposite going -> 0
-      | _ when kind == separator -> element_after b
-      | _ -> parse_junk b mode_arrows;
-    match true with
-      | _ when opposite going -> (last, false)
-      | _ when next == 0 -> (last, true)
-      | _ -> (
-        let _ := link_after b last next;
-        parse_elements b separator next
-      )
-  )
-
-// The first separator decides between a product and a sequence, and a
-// trailing one sets the detail byte. Return the first and last nodes of
-// the content.
-let parse_items :=
-  | (b : bytes) (close : u32) : (u32, u32) -> (
-    let start := cursor_start b;
-    let first := parse_element b;
-    match cursor_kind b with
-      | 44 -> parse_listed b start first 44 role_field
-      | 59 -> parse_listed b start first 59 role_update
-      | _  -> parse_single b first close
-  )
-
-// A lone assignment in braces supplies an argument by name. In
-// parentheses it is a field that lacks the comma a singleton product
-// needs, so (x := 1) and (x := (1, 2)) keep a missing comma.
-let parse_single :=
-  | (b : bytes) (first close : u32) : (u32, u32) -> (
-    let assigned := (node_kind b first) == tree_assignment;
-    let held := match assigned with
-      | false -> first
-      | true  -> (
-        let _ := assign_roles b first role_field;
-        match close == 125 with
-          | true  -> first
-          | false -> link_after b first (parse_missing b missing_comma)
-      );
-    let (last, _) := parse_elements b token_eof held;
-    (first, last)
-  )
-
-// Commas make a product of fields and values, semicolons a sequence of
-// updates and expressions. An update needs its semicolon, so one that
-// ends a sequence keeps a missing semicolon.
-let parse_listed :=
-  | (b : bytes) (start first separator role : u32) : (u32, u32) -> (
-    let (last, trailing) := parse_elements b separator first;
-    let _ := assign_roles b first role;
-    let open_update := match trailing with
-      | true  -> false
-      | false -> match role == role_update with
-        | true  -> (node_kind b last) == tree_assignment
-        | false -> false;
-    let _ := match open_update with
-      | true  -> link_after b last (parse_missing b missing_semicolon)
-      | false -> 0;
-    let kind := match separator with
-      | 44 -> tree_tuple
-      | _  -> tree_sequence;
-    let flag := match trailing with
-      | true  -> 1
-      | false -> 0;
-    let node := new_node b kind flag start (cursor_after b);
-    let list := adopt b node first;
-    (list, list)
-  )
-
-// Parentheses and braces open a fresh context in which a bar is infix.
-// A clause list inside the group sets its own stop again.
-let parse_group :=
-  | (b : bytes) (close : u32) : u32 -> (
-    let start := cursor_start b;
-    let opening := cursor_kind b;
-    let _ := cursor_skip b;
-    let (first, last) := match (cursor_kind b) == close with
-      | true  -> (0, 0)
-      | false -> parse_items b close;
-    let absent := match skip_kind b close with
-      | true  -> 0
-      | false -> parse_missing b missing_close;
-    let node := new_node b tree_group opening start (cursor_after b);
-    let _ := attach b last absent;
-    match first with
-      | 0 -> adopt b node absent
-      | _ -> adopt b node first
-  )

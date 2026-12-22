@@ -14,10 +14,12 @@ compile with C0. Append [main.lr](main.lr) for the filter.
 1. [arena.lr](arena.lr) holds the registers, the token and node tables
    and every limit.
 2. [lexer.lr](lexer.lr) splits the source into tokens.
-3. [expressions.lr](expressions.lr) reads operands, operators and groups.
-4. [clauses.lr](clauses.lr) reads clause lists, matches and declarations.
-5. [observe.lr](observe.lr) prints a tree as an S-expression.
-6. [layout.lr](layout.lr) formats the source of a complete tree.
+3. [expressions.lr](expressions.lr) reads operands, operators and
+   selections.
+4. [groups.lr](groups.lr) reads groups and their elements.
+5. [clauses.lr](clauses.lr) reads clause lists, matches and declarations.
+6. [observe.lr](observe.lr) prints a tree as an S-expression.
+7. [layout.lr](layout.lr) formats the source of a complete tree.
 
 The filter reads a request byte, then the source, on standard input.
 Request `T` prints `parsed` or `recovered`, then the tree. Request `F`
@@ -104,6 +106,12 @@ line. Whitespace and `//` line comments separate tokens.
     singleton product needs, an update that ends a sequence lacks its
     semicolon, and a second `:=` is junk, since an update yields no
     assignable expression.
+11. A dot selects a field or a member and binds tighter than application,
+    so `ieee.equal x y` applies `ieee.equal`. A group after the dot
+    selects several names, and an assignment there renames, as in
+    `let ops.(local := answer)`, a declaration that takes no `:=` of its
+    own. Digits after a dot belong to a number, so `0.0` is one literal.
+    A prefix `-` or `!` applies to the operand after it, as in `(-0.0)`.
 
 Infix operators bind, from the loosest: the path former `=`, `|>`, `||`,
 `&&`, the comparisons, `|`, `^`, `&`, `+` and `-`, then `*`, `/` and
@@ -162,7 +170,8 @@ spelling. Every other node is a parenthesized list.
 | Match | `(match subject (clauses ...))` |
 | Usage | `(@ x 1)` |
 | Path | `(= x y)` |
-| Field, update | `(field x 1)`, `(update x 2)` |
+| Field, update, rename | `(field x 1)`, `(update x 2)`, `(rename local answer)` |
+| Selection, prefix | `(. ieee equal)`, `(- 0.0)` |
 | Declaration, unit | `(let f value)`, `(unit ...)` |
 | Local binding | `(let (x) value)`, its patterns in a list |
 | Sum | `(sum (none) (some a))`, each constructor's atoms in a list |
@@ -242,8 +251,8 @@ reaches the token limit near 52 KB.
 
 ## Not yet
 
-Comparison chains, prefix operators, declared precedence graphs,
-multiline strings, Unicode names and token aliases such as `→` are
+Comparison chains, declared precedence graphs, multiline strings,
+exponents in numbers, Unicode names and token aliases such as `→` are
 missing. Non-ASCII bytes become error tokens. The layout does not wrap
 long lines.
 Neither `lr fmt`, the editor nor the checker reads these trees yet.

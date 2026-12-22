@@ -3,7 +3,7 @@
 These programs test the [syntax library](../../../lyren/syntax/) against
 the [clause boundary rules](../../../lyren/.x/spec/05-bars.md). The
 [document runner](../document/runner.lr) builds and runs them in the
-Linux bootstrap job. Each program starts with the six library sources in
+Linux bootstrap job. Each program starts with the seven library sources in
 their documented order, then [checks.lr](checks.lr).
 
 | Program | Additional sources | Standard input |
@@ -61,15 +61,20 @@ fixed point after one pass.
 The [elaboration corpus](../../elaboration/cases.jsonl) checks whole
 elaboration, which stays pending. [elaboration.lr](elaboration.lr)
 claims only what [binding, update and equality](../../../lyren/.x/spec/10-elaboration.md#binding-update-and-equality)
-asks the lossless tree to keep. It pins located trees for 16 of the 18
+asks the lossless tree to keep. It pins located trees for all 18
 `syntax_` rows: paths in values, signatures and results, a product of
-paths, a singleton field, updates, a simultaneous update and an argument
-by name. Three of them are syntax errors in that section and must stay
-recovered: `true = true = true`, `(x := 1)` and `(x := (1, 2))`. A row
-whose elaboration fails for another reason, such as an update without
-write permission, must parse completely. Every complete row also lays
-out at a fixed point. `syntax_float` and `syntax_rename` select with a
-dot, which the parser does not read yet.
+paths, a singleton field, updates, a simultaneous update, an argument by
+name, selections and a rename in a selection. Three of them are syntax
+errors in that section and must stay recovered: `true = true = true`,
+`(x := 1)` and `(x := (1, 2))`. A row whose elaboration fails for another
+reason, such as an update without write permission, must parse
+completely. Every complete row also lays out at a fixed point.
+
+Each of the other 48 next-dialect rows must parse completely and settle
+too, whatever its elaboration outcome. Only `greek` is skipped, since
+the parser reads ASCII names only. The runner checks the summary line,
+`elaboration: 18 syntax rows, 3 rejected as syntax, 48 more next rows
+settle`.
 
 ## Sources
 
@@ -116,12 +121,16 @@ exercise the recursion of both passes.
 
 ## Run on Apple silicon
 
-Build each program like any C0 unit. For the replay:
+Build each program like any C0 unit. The replay is over C0's 81,919
+source bytes, so trim it with
+[bind_input.lr](../../../lyren/build/native/bind_input.lr) first, as the
+runner's `trim` step does:
 
 ```text
-cat lyren/syntax/{arena,lexer,expressions,clauses,observe,layout}.lr \
-  tests/compiler/syntax/{checks,rewrite,format,bars}.lr > bars.lr
-c0 < bars.lr > bars.b0
+cat lyren/syntax/{arena,lexer,expressions,groups,clauses,observe,layout}.lr \
+  tests/compiler/syntax/{checks,rewrite,format,rows,bars}.lr > bars.lr
+trim < bars.lr > trimmed.lr
+c0 < trimmed.lr > bars.b0
 lower < bars.b0 > bars.o
 ld -arch arm64 -platform_version macos 13.0 13.0 \
   -syslibroot "$sdk" -lSystem -o bars bars.o
@@ -129,5 +138,6 @@ ld -arch arm64 -platform_version macos 13.0 13.0 \
 ```
 
 It prints `bars: 21 rows, 5 rewrites each, 16 layouts at a fixed point`.
-On Apple silicon the replay took 0.15 s. The limit modes took 0.02 s,
-0.07 s and 0.54 s, the last about half of the native instruction budget.
+On Apple silicon the replay took 0.15 s and the equality replay 0.23 s.
+The limit modes took 0.02 s, 0.07 s and 0.58 s, the last about half of
+the native instruction budget.
