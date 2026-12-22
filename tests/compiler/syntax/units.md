@@ -11,26 +11,26 @@ unit carries only what its program uses.
 | Program | Additional sources | Standard input |
 | --- | --- | --- |
 | Replay | [rewrite.lr](rewrite.lr), [breaks.lr](breaks.lr), [rename.lr](rename.lr), [rows.lr](rows.lr), [bars.lr](bars.lr), without the layout | [bars.jsonl](../../../lyren/.x/tests/bars.jsonl) |
-| Layouts | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [format.lr](format.lr), [rows.lr](rows.lr), [layouts.lr](layouts.lr) | [bars.jsonl](../../../lyren/.x/tests/bars.jsonl) |
-| Relaid | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [format.lr](format.lr), [rows.lr](rows.lr), [breaks.lr](breaks.lr), [relaid.lr](relaid.lr) | [bars.jsonl](../../../lyren/.x/tests/bars.jsonl) |
+| Layouts | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [kept.lr](kept.lr), [layouts.lr](layouts.lr), without the observation | [bars.jsonl](../../../lyren/.x/tests/bars.jsonl) |
+| Relaid | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [kept.lr](kept.lr), [breaks.lr](breaks.lr), [relaid.lr](relaid.lr), without the observation | [bars.jsonl](../../../lyren/.x/tests/bars.jsonl) |
 | Equality | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [rows.lr](rows.lr), [elaboration.lr](elaboration.lr), without the layout | [cases.jsonl](../../elaboration/cases.jsonl) |
 | Handlers | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [rows.lr](rows.lr), [breaks.lr](breaks.lr), [steady.lr](steady.lr), [handlers.lr](handlers.lr), without the layout | [handlers.jsonl](../../../lyren/.x/tests/placement/handlers.jsonl) |
-| Settled | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [format.lr](format.lr), [rows.lr](rows.lr), [settled.lr](settled.lr) | [cases.jsonl](../../elaboration/cases.jsonl), then [handlers.jsonl](../../../lyren/.x/tests/placement/handlers.jsonl) |
-| Scopes | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [format.lr](format.lr), [breaks.lr](breaks.lr), [steady.lr](steady.lr), [scopes.lr](scopes.lr) | None |
+| Settled | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [rows.lr](rows.lr), [settled.lr](settled.lr) | [cases.jsonl](../../elaboration/cases.jsonl), then [handlers.jsonl](../../../lyren/.x/tests/placement/handlers.jsonl) |
+| Scopes | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [breaks.lr](breaks.lr), [steady.lr](steady.lr), [scopes.lr](scopes.lr) | None |
 | Limits | [limits.lr](limits.lr) | One byte per run, `n`, `s` or `t` |
-| Drawn | [drawn.lr](drawn.lr), without the observation | None |
-| Sources | [trees.lr](trees.lr), [format.lr](format.lr), [sources.lr](sources.lr) | None |
-| Aligned | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [format.lr](format.lr), [aligned.lr](aligned.lr) | The [dependent fixtures](../../dependent/), each followed by NUL |
+| Drawn | [kept.lr](kept.lr), [drawn.lr](drawn.lr), without the observation | None |
+| Sources | [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [sources.lr](sources.lr) | None |
+| Aligned | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [aligned.lr](aligned.lr) | The [dependent fixtures](../../dependent/), each followed by NUL |
 | Tokens | [tokens.lr](tokens.lr), without the layout or the observation | None |
 | Contents | [text.lr](../../../lyren/syntax/text.lr), [contents.lr](contents.lr), without the layout or the observation | None |
 | Bits | [rewrite.lr](rewrite.lr), [rows.lr](rows.lr), [numerals.lr](../../../lyren/syntax/numerals.lr), [bits.lr](bits.lr), after the arena, the lexer and the output buffer alone | [bits.jsonl](../../../lyren/.x/tests/bits.jsonl) |
 | Agreement | [numerals.lr](../../../lyren/syntax/numerals.lr), [agree.lr](agree.lr), after the arena, the lexer and the output buffer alone | None |
 | Decimals | [numerals.lr](../../../lyren/syntax/numerals.lr), [decimals.lr](decimals.lr), after the arena, the lexer and the output buffer alone | None |
-| Lexical | [trees.lr](trees.lr), [format.lr](format.lr), [lexical.lr](lexical.lr) | None |
-| Brackets | [trees.lr](trees.lr), [format.lr](format.lr), [brackets.lr](brackets.lr) | None |
-| Holes | [trees.lr](trees.lr), [format.lr](format.lr), [holes.lr](holes.lr) | None |
+| Lexical | [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [lexical.lr](lexical.lr) | None |
+| Brackets | [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [brackets.lr](brackets.lr) | None |
+| Holes | [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [holes.lr](holes.lr) | None |
 | Edits | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [rows.lr](rows.lr), [edits.lr](edits.lr), without the layout | None |
-| Corpora | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [format.lr](format.lr), [rows.lr](rows.lr), [corpora.lr](corpora.lr) | One of five [elaboration corpora](../../elaboration/) per run |
+| Corpora | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [rows.lr](rows.lr), [corpora.lr](corpora.lr) | One of five [elaboration corpora](../../elaboration/) per run |
 
 ## Room
 
@@ -66,4 +66,15 @@ then added 1,650 bytes to every unit with the parser: at 82ce7a08 drawn
 takes 76,148, settled 80,093, holes 80,215, scopes 79,895, brackets
 81,144, layouts 81,439 and relaid 81,624, so layouts, relaid and
 brackets come next.
+
+The layouts and relaid programs then stopped printing trees. A layout
+keeps its tree when the non-blank bytes of the source come back in order
+and its parse gives the same nodes, apart from their spans, which
+[kept.lr](kept.lr) checks as the drawn sources always did. So their units
+leave out observe.lr and [trees.lr](trees.lr). The checks that print,
+format_tree and settles, moved from format.lr to [settle.lr](settle.lr),
+and format_copy to checks.lr. At 3be8d773 layouts takes 74,948 instead of
+81,410 and relaid 74,987 instead of 81,595. A copy of the layout that
+dropped every comment fails relaid's comment rewrite with `layout changed
+more than whitespace`. brackets, at 81,121, is now the tightest unit.
 Measure the trimmed unit of each program before the library grows.

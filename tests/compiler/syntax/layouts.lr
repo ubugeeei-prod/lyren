@@ -4,7 +4,8 @@
 // tree of its own source and stay at a fixed point. A recover row must
 // not be laid out. relaid.lr checks the line break, LF, CRLF and comment
 // rewrites. The replay, the layouts and the rewrites run as separate
-// processes, since one unit with all of them outgrows C0's input.
+// processes, since one unit with all of them outgrows C0's input, and the
+// layouts compare trees with kept.lr, so this unit prints none.
 //
 // The layouts follow the rules in lyren/syntax/README.md and were written
 // before the formatter ran: bars one level below their owner, arms one
@@ -36,26 +37,33 @@ let format_expected :=
       "(\n  match a with\n    | x -> f x;\n  g y\n)\n"
     | _ -> ""
 
-// A complete row must lay out as written, keep its tree and reach a fixed
-// point.
+// A complete row must lay out as written, keep its tree, as kept.lr
+// compares it, and reach a fixed point.
 let format_complete :=
-  | (id b out source plain : bytes) : u32 -> (
+  | (id b out saved source : bytes) : u32 -> (
     let text := format_of id b out source;
+    let nodes := kept_save b saved 0 (kept_nodes b);
     let _ := format_same id text (format_expected id);
-    let _ := format_tree id b out text plain;
+    let _ := kept_tree id b saved source text nodes;
     format_same id (format_of id b out text) text
   )
 
 // A recovered tree is never laid out. The caller keeps the source as it is.
 let format_row :=
-  | (id b out source : bytes) (complete : bool) (plain : bytes) : u32 ->
+  | (id b out saved source : bytes) (complete : bool) : u32 -> (
+    let root := syntax_parse_text b source;
+    let _ := check_require id (0 < root) "parse failed";
+    let status := match syntax_complete b with
+      | true  -> complete
+      | false -> opposite complete;
+    let _ := check_require id status "wrong parse status";
     match complete with
-      | true  -> format_complete id b out source plain
+      | true  -> format_complete id b out saved source
       | false -> (
-        let root := syntax_parse_text b source;
-        let formatted := syntax_format b out root;
-        check_require id (opposite formatted) "laid out a recovered tree"
+        let laid := syntax_format b out root;
+        check_require id (opposite laid) "laid out a recovered tree"
       )
+  )
 
 let layouts_status :=
   | (id status : bytes) : bool -> match true with
@@ -68,28 +76,27 @@ let layouts_status :=
 
 // Return 1 when the row was laid out.
 let layouts_row :=
-  | (rows b out : bytes) (start end : u32) : u32 -> (
+  | (rows b out saved : bytes) (start end : u32) : u32 -> (
     let id := row_field rows "\"id\"" start end;
     let source := row_field rows "\"source\"" start end;
     let complete := layouts_status id (row_field rows "\"status\"" start end);
-    let plain := parsed_tree id b out source complete observe_spelled;
-    let _ := format_row id b out source complete plain;
+    let _ := format_row id b out saved source complete;
     match complete with
       | true  -> 1
       | false -> 0
   )
 
 let layouts_rows :=
-  | (rows b out : bytes) (i count laid : u32) : (u32, u32) ->
+  | (rows b out saved : bytes) (i count laid : u32) : (u32, u32) ->
     match i < (size rows) with
       | false -> (count, laid)
       | true  -> (
         let end := row_line_end rows i;
         match end == i with
-          | true  -> layouts_rows rows b out (end + 1) count laid
+          | true  -> layouts_rows rows b out saved (end + 1) count laid
           | false -> (
-            let more := layouts_row rows b out i end;
-            layouts_rows rows b out (end + 1) (count + 1) (laid + more)
+            let more := layouts_row rows b out saved i end;
+            layouts_rows rows b out saved (end + 1) (count + 1) (laid + more)
           )
       )
 
@@ -99,7 +106,8 @@ let main :=
     let rows := rewrite_exact buffer (row_read buffer 0);
     let b := alloc syntax_arena_size;
     let out := alloc 4096;
-    let (count, laid) := layouts_rows rows b out 0 0 0;
+    let saved := alloc 8192;
+    let (count, laid) := layouts_rows rows b out saved 0 0 0;
     let _ := check_require "rows" (count == 21) "expected 21 rows";
     let _ := check_require "rows" (laid == 16) "expected 16 layouts";
     check_put "layouts: 21 bars rows, 16 at a fixed point\n"

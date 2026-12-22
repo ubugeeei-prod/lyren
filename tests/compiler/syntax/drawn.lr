@@ -184,36 +184,6 @@ let drawn_repairs :=
       drawn_repairs b (node + 20) last more
     )
 
-let drawn_nodes :=
-  | (b : bytes) : u32 -> (load_word b 20) - syntax_node_base
-
-// Keep the node table of the last parse.
-let drawn_save :=
-  | (b saved : bytes) (i last : u32) : u32 -> match i < last with
-    | false -> last
-    | true  -> (
-      let _ := put (saved, i, get (b, syntax_node_base + i));
-      drawn_save b saved (i + 1) last
-    )
-
-// The same nodes in the same order: kind, detail, height and links. Only
-// the spans may move with the layout.
-let drawn_kept :=
-  | (b saved : bytes) (i last : u32) : bool -> match i < last with
-    | false -> true
-    | true  -> (
-      let field := i % 20;
-      let span := match field < 3 with
-        | true  -> false
-        | false -> field < 12;
-      let same := match span with
-        | true  -> true
-        | false -> (get (saved, i)) == (get (b, syntax_node_base + i));
-      match same with
-        | true  -> drawn_kept b saved (i + 1) last
-        | false -> false
-    )
-
 let drawn_text :=
   | (b out : bytes) (i last : u32) : u32 -> match i < last with
     | false -> last
@@ -239,33 +209,6 @@ let drawn_fail :=
     check_fail "drawn" what
   )
 
-// The first byte at or after i of text, read from base, that is neither a
-// space nor a control byte such as a line break, or last when none is.
-let drawn_next_solid :=
-  | (text : bytes) (base i last : u32) : u32 -> match i < last with
-    | false -> last
-    | true  -> match (get (text, base + i)) < 33 with
-      | true  -> drawn_next_solid text base (i + 1) last
-      | false -> i
-
-// The layout changes only whitespace, so the bytes of the source that are
-// not blank, comments among them, come back in the same order.
-let drawn_solid :=
-  | (b laid : bytes) (i j length written : u32) : bool -> (
-    let from := drawn_next_solid b syntax_source_base i length;
-    let to := drawn_next_solid laid output_start j written;
-    match from == length with
-      | true  -> to == written
-      | false -> match to == written with
-        | true  -> false
-        | false -> (
-          let source_byte_at := get (b, syntax_source_base + from);
-          match source_byte_at == (get (laid, output_start + to)) with
-            | true  -> drawn_solid b laid (from + 1) (to + 1) length written
-            | false -> false
-        )
-  )
-
 // Parse length bytes of the arena's source, which must give a complete
 // tree, and return its root.
 let drawn_complete :=
@@ -280,23 +223,25 @@ let drawn_complete :=
   )
 
 // Lay out a complete tree, parse the layout in the same arena and lay it
-// out again.
+// out again, comparing the parses with kept.lr.
 let drawn_settles :=
   | (b saved laid again : bytes) (length root : u32) : u32 -> (
-    let nodes := drawn_nodes b;
+    let nodes := kept_nodes b;
     let _ := match nodes < (size saved) with
-      | true  -> drawn_save b saved 0 nodes
+      | true  -> kept_save b saved 0 nodes
       | false -> drawn_fail b length "too many nodes";
     let _ := match syntax_format b laid root with
       | true  -> 0
       | false -> drawn_fail b length "no layout";
-    let _ := match drawn_solid b laid 0 0 length (output_length laid) with
+    let written := output_length laid;
+    let base := syntax_source_base;
+    let _ := match kept_solid b laid base output_start 0 0 length written with
       | true  -> 0
       | false -> drawn_fail b length "layout changed more than whitespace";
-    let text := drawn_text b laid 0 (output_length laid);
+    let text := drawn_text b laid 0 written;
     let again_root := drawn_complete b text;
-    let kept := match nodes == (drawn_nodes b) with
-      | true  -> drawn_kept b saved 0 nodes
+    let kept := match nodes == (kept_nodes b) with
+      | true  -> kept_same b saved 0 nodes
       | false -> false;
     let _ := match kept with
       | true  -> 0
