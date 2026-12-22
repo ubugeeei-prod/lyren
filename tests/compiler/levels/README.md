@@ -74,6 +74,10 @@ beyond finding the program's file.
 | [implicit_clause_mono](cases/implicit_clause_mono.lr) | identity | Fixing `x` as a u32 does not hold for every `a`. |
 | [schema_signature](cases/schema_signature.lr) | identity | A signature's leading `{u : level}` forms a schema that a clause schema converts to. |
 | [schema_mismatch](cases/schema_mismatch.lr) | identity | An input one level higher makes a different schema. |
+| [path_level](cases/path_level.lr) | path | A path in `a : type u` does not also live in `type (u + 1)`. |
+| [path_types](cases/path_types.lr) | path | A path between `nat` and `u32` lives in `type 1`. |
+| [path_mixed](cases/path_mixed.lr) | path | A u32 cannot end a path from a nat. |
+| [path_sort](cases/path_sort.lr) | path | `id h` for `h : path n n` fixes u as 0, the sort of the carrier `nat`. |
 | [level_argument](cases/level_argument.lr) | storage | A level cannot fill a runtime input. |
 | [max_value](cases/max_value.lr) | storage | A maximum cannot be a runtime value. |
 | [late_schema](cases/late_schema.lr) | internal | A level binder after an ordinary input is rejected. |
@@ -82,6 +86,9 @@ beyond finding the program's file.
 | [fuel_unequal](cases/fuel_unequal.lr) | fuel | Within the guard, two and three nested function types are rejected. |
 | [fuel_arena_within](cases/fuel_arena_within.lr) | fuel | Thirteen applications of `wrap a = a -> a` fit the arena. |
 | [fuel_arena](cases/fuel_arena.lr) | fuel | Fourteen exhaust it, since the kernel reconstructs the type of `a` at both uses. The arena is another limit, so the check is blocked. |
+| [refl_distinct](cases/refl_distinct.lr) | explicit | `refl` does not inhabit a path between two distinct variables. |
+| [refl_computed](cases/refl_computed.lr) | explicit | Spec chapter 10's `id_path`: `id n` computes to `n`, so `refl` inhabits `path (id n) n`. |
+| [refl_alone](cases/refl_alone.lr) | explicit | Without an expected path type `refl` has no type. |
 
 ## Controls
 
@@ -111,6 +118,11 @@ Each of these changes to the checker made the replay fail.
 - Taking one level too many as the sort of a universe: the checker still
   accepts `id nat`, but the kernel's recheck of the filled inputs rejects
   `small` with E38, so `levels_identity has an unexpected result`.
+- Deriving a path type one level above its carrier in the kernel: the
+  kernel rejects `paths`, so `levels_path has an unexpected result`.
+- Giving `refl` the expected path type instead of `path x x` in the
+  checker: the kernel still rejects `distinct`, at its name, so the
+  listing differs at `refl_distinct`.
 
 ## Run on Apple silicon
 
@@ -126,5 +138,5 @@ printf T | cat - lyren/.x/tests/levels/levels_order.lr | ./cli
 ```
 
 On darwin-01 a replica of the suite whose `build` links Mach-O objects
-with the system linker took 3.5 s, including the compilation of the CLI
-filter and 28 programs.
+with the system linker took 7.4 s, including the compilation of the CLI
+filter and 69 programs.

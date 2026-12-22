@@ -132,7 +132,8 @@ a polymorphic identity at `p n`. Changing the index of the witness
 [breaks the result](../../../tests/dependent/reject/proof.lr). A separate
 [negative example](../../../tests/dependent/reject/result.lr) checks the
 outer signature even when the body satisfies its local annotation.
-These are ordinary terms. There is no tactic engine or path primitive.
+These are ordinary terms. Path types and `refl` are the only proof
+primitives, see [paths](#paths). There is no tactic engine.
 
 ## Grammar
 
@@ -218,6 +219,47 @@ let result : bool := use family 3 flag
 
 Replacing the body of `use` with `true` fails. Its declaration must hold
 for an arbitrary `p`, even though this call specializes `p` to `family`.
+
+## Paths
+
+`path x y` is the type of paths from `x` to `y`, the explicit form of the
+next dialect's [`x = y`](../../.x/spec/10-elaboration.md#binding-update-and-equality).
+Like `nat`, `path` and `refl` are prelude names after every lexical and
+global name, so a unit can define its own, as the solver's kernel
+adapter does with a Leibniz `path`. The prelude's `path` applied to `x`
+is the function `| (y : a) -> path x y` at the carrier `a` of `x`, so
+`path x` can stand alone where `a -> type u` is expected, and the right
+endpoint must inhabit the carrier (E37). Without an endpoint `path` has
+no type (E36). A path between elements of a carrier in `type u` lives in
+`type u` too, as [spec 11](../../.x/spec/11-levels.md#inference) states, so
+a path between `nat` and `u32` lives in `type 1`. Endpoints index a type,
+so they demand no runtime value, even for an `@ 0` input. A carrier
+whose sort the checker cannot read, such as an applied family `p n`,
+leaves the level open (E36), as it does for an implicit `{a : type u}`.
+An occurrence of `path` shows its type at the carrier, `(nat) -> (nat) ->
+type 0` for a nat endpoint.
+
+`refl` checks against a path type whose endpoints convert. It keeps the
+carrier and the left endpoint, and its type `path x x` must convert to
+the expected `path x y` (E38 or E37, as for any other term). Conversion
+alone decides it: spec chapter 10's `id_path` checks because `id n`
+computes to `n`, while `path x y` for two distinct variables rejects
+`refl`. Any other expected type, or none, gives `refl` no type (E38).
+
+```lr
+let id :=
+  | (n : nat) : nat -> n
+
+let id_path :=
+  | (n : nat) : path (id n) n -> refl
+```
+
+Paths compare field by field and a path type never converts to `refl`.
+No two proofs are identified by their type alone. The kernel derives
+`type u` for a path type from its carrier's universe and `path x x` for
+`refl`, and checks every endpoint against the carrier, so a checker that
+trusted the expected type of `refl` would still be caught. There is no
+transport, path induction, symmetry or `=` spelling yet.
 
 ## Implicit inputs
 
