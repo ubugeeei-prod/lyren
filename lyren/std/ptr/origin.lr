@@ -1,0 +1,392 @@
+// Addresses and access authority of lyren/.x/spec/23-provenance.md over
+// pool storage. An address is a plain u32: a numeric location that grants
+// nothing. A pointer pairs an address with its origin, the authority it
+// was derived from: one pool slot at one generation, a range of addresses
+// and a permission. Every derivation and access names an origin, so an
+// integer alone can never choose one.
+//
+// The full language keeps origins static and needs no word for them at
+// run time. S0 cannot check them statically, so this library carries each
+// origin beside its address and checks it before every access, as checked
+// execution keeps shadow state. A refused request returns before any
+// storage byte is read or written. The storage is a C0 region, whose
+// bounds the compiler checks again on every byte.
+
+// What an origin lets its pointers do. A shared origin only reads.
+let permission :=
+  (
+    | shared
+    | exclusive
+  )
+
+// Pool identity, slot, generation, the lowest address of the range, its
+// end and the permission. The end is the one-past marker: a pointer may
+// rest there, but no byte at or after it is accessible.
+let origin := new (u32, u32, u32, u32, u32, permission)
+
+let pointer := new (origin, u32)
+
+// Storage, one initialization flag per storage byte, the slot table, the
+// pool identity, the address of the first storage byte and the slot size.
+// Slot i spans the slot size from base + i * slot size.
+//
+// S0 has no fresh names, so the creator chooses the identity and keeps it
+// distinct from every other pool the program uses. S0 cannot seal origin
+// either. A forged origin passes only where it names a live reservation
+// of this pool and stays within its bytes.
+let pool := new (bytes, bytes, bytes, u32, u32, u32)
+
+// The first rule a request breaks.
+let refusal :=
+  (
+    | other_pool
+    | dead_origin
+    | outside_origin
+    | wrapping_range
+    | misaligned
+    | read_only
+    | uninitialized
+  )
+
+let access :=
+  (
+    | permitted
+    | denied refusal
+  )
+
+let reservation :=
+  (
+    | reserved pointer
+    | oversized
+    | exhausted
+  )
+
+let derivation :=
+  (
+    | derived pointer
+    | derive_refused refusal
+  )
+
+let load :=
+  (
+    | loaded u32
+    | load_refused refusal
+  )
+
+let store :=
+  (
+    | stored
+    | store_refused refusal
+  )
+
+let largest_word := 4294967295
+
+// The state word of a reserved slot. A fresh table holds zero, free.
+let slot_live := 1
+
+let differs :=
+  | (left right : u32) : bool -> match left == right with
+    | true  -> false
+    | false -> true
+
+let opposite :=
+  | (value : bool) : bool -> match value with
+    | true  -> false
+    | false -> true
+
+// Little-endian words in a byte region.
+let pool_word :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let low := (get (b, i)) + ((get (b, i + 1)) * 256);
+    let high := (get (b, i + 2)) + ((get (b, i + 3)) * 256);
+    low + (high * 65536)
+  )
+
+let pool_store_word :=
+  | (b : bytes) (i word : u32) : u32 -> (
+    let _ := put (b, i, word % 256);
+    let _ := put (b, i + 1, (word / 256) % 256);
+    let _ := put (b, i + 2, (word / 65536) % 256);
+    put (b, i + 3, word / 16777216)
+  )
+
+// The slot table starts with the number of storage bytes that loads and
+// stores have touched. Each slot then has a record of three words: its
+// generation, its state and the length of its reservation.
+let slot_record :=
+  | (slot : u32) : u32 -> 4 + (slot * 12)
+
+let slot_total :=
+  | (slots : bytes) : u32 -> ((size slots) - 4) / 12
+
+let count_touched :=
+  | (slots : bytes) (width : u32) : u32 ->
+    pool_store_word slots 0 ((pool_word slots 0) + width)
+
+// S0 has no trap primitive. A zero division traps without the write
+// effect that the usual write 256 would add to every caller.
+let pool_trap :=
+  | (_ : u32) : u32 -> 0 / 0
+
+// A pool of count slots of slot_size bytes, the first at base. Base and
+// slot size are multiples of eight, so every slot is aligned for any
+// scalar, and the one-past marker of the last slot fits in 32 bits. The
+// table holds 1 to 4,096 slots. Any other shape traps before any storage
+// exists.
+let create_pool :=
+  | (identity base count slot_size : u32) : pool -> (
+    let room := largest_word - base;
+    let shaped := match true with
+      | _ when opposite ((count - 1) < 4096) -> false
+      | _ when slot_size == 0                -> false
+      | _ when differs (slot_size % 8) 0     -> false
+      | _ when differs (base % 8) 0          -> false
+      | _                                    -> opposite ((room / slot_size) < count);
+    let total := match shaped with
+      | true  -> count * slot_size
+      | false -> pool_trap 0;
+    let slots := alloc (4 + (count * 12));
+    pool (alloc total, alloc total, slots, identity, base, slot_size)
+  )
+
+// The lowest free slot, or the slot total when every slot is in use.
+let free_slot :=
+  | (slots : bytes) (slot total : u32) : u32 -> match slot < total with
+    | false -> total
+    | true  -> match pool_word slots ((slot_record slot) + 4) with
+      | 0 -> slot
+      | _ -> free_slot slots (slot + 1) total
+
+// Request a slot for length bytes. The pointer owns the reservation
+// exclusively and its range covers exactly those bytes, which start
+// uninitialized.
+let reserve :=
+  | (heap : pool) (length : u32) : reservation -> (
+    let pool (_, _, slots, identity, base, slot_size) := heap;
+    let total := slot_total slots;
+    let slot := free_slot slots 0 total;
+    match true with
+      | _ when slot_size < length -> oversized
+      | _ when slot == total      -> exhausted
+      | _                         -> (
+        let record := slot_record slot;
+        let _ := pool_store_word slots (record + 4) slot_live;
+        let _ := pool_store_word slots (record + 8) length;
+        let start := base + (slot * slot_size);
+        let end_marker := start + length;
+        let generation := pool_word slots record;
+        let owner := origin (identity, slot, generation, start, end_marker, exclusive);
+        reserved (pointer (owner, start))
+      )
+  )
+
+// Extracting the address grants nothing.
+let address :=
+  | (pointer (_, location) : pointer) : u32 -> location
+
+// Derive a pointer at an address from the origin of p. Only the range is
+// checked: from its lowest address through the one-past marker the origin
+// carries over, and any other address is refused. Forming a pointer
+// proves no later access valid.
+let at :=
+  | (pointer (from, _) : pointer) (target : u32) : derivation -> (
+    let origin (_, _, _, low, high, _) := from;
+    match true with
+      | _ when target < low  -> derive_refused outside_origin
+      | _ when high < target -> derive_refused outside_origin
+      | _                    -> derived (pointer (from, target))
+  )
+
+// Whether count elements of width bytes fit in one 32-bit length.
+let product_fits :=
+  | (count width : u32) : bool -> match width with
+    | 0 -> true
+    | _ -> opposite ((largest_word / width) < count)
+
+// Move a pointer by count elements of width bytes. A typed offset scales
+// by the element size and must not wrap past the last address.
+let advance :=
+  | (p : pointer) (count width : u32) : derivation -> (
+    let location := address p;
+    let distance := count * width;
+    match true with
+      | _ when opposite (product_fits count width)  -> derive_refused wrapping_range
+      | _ when (largest_word - distance) < location -> derive_refused wrapping_range
+      | _                                           -> at p (location + distance)
+  )
+
+// Whether the origin still names the live reservation it was made from:
+// the same pool, its slot live at the same generation, and a range within
+// the reserved bytes. Only a forged origin fails the slot test or the last
+// two tests.
+let origin_check :=
+  | (heap : pool) (from : origin) : access -> (
+    let pool (_, _, slots, identity, base, slot_size) := heap;
+    let origin (owner, slot, generation, low, high, _) := from;
+    match true with
+      | _ when differs owner identity               -> denied other_pool
+      | _ when opposite (slot < (slot_total slots)) -> denied other_pool
+      | _                                           -> (
+        let record := slot_record slot;
+        let start := base + (slot * slot_size);
+        let reserved_end := start + (pool_word slots (record + 8));
+        let state := pool_word slots (record + 4);
+        match true with
+          | _ when differs state slot_live                     -> denied dead_origin
+          | _ when differs (pool_word slots record) generation -> denied dead_origin
+          | _ when low < start                                 -> denied outside_origin
+          | _ when reserved_end < high                         -> denied outside_origin
+          | _                                                  -> permitted
+      )
+  )
+
+let writes_shared :=
+  | (writing : bool) (right : permission) : bool -> match writing with
+    | false -> false
+    | true  -> match right with
+      | shared    -> true
+      | exclusive -> false
+
+// The rules that need no storage, in this order: the whole byte range
+// without wrapping, the range of the origin, alignment and permission.
+// The end is checked against the last address first, so a range that
+// wraps cannot pass as a short one.
+let placement_check :=
+  | (from : origin) (location length alignment : u32) (writing : bool) : access -> (
+    let origin (_, _, _, low, high, right) := from;
+    match true with
+      | _ when (largest_word - length) < location -> denied wrapping_range
+      | _ when location < low                     -> denied outside_origin
+      | _ when high < (location + length)         -> denied outside_origin
+      | _ when differs (location % alignment) 0   -> denied misaligned
+      | _ when writes_shared writing right        -> denied read_only
+      | _                                         -> permitted
+  )
+
+// A view aligns to the largest power of two that divides its element
+// width, up to eight bytes. That is the alignment of every scalar. It may
+// be stricter than a record of smaller scalars needs, never weaker.
+let natural_alignment :=
+  | (width : u32) : u32 -> match true with
+    | _ when width == 0       -> 1
+    | _ when (width % 8) == 0 -> 8
+    | _ when (width % 4) == 0 -> 4
+    | _ when (width % 2) == 0 -> 2
+    | _                       -> 1
+
+let narrowed :=
+  | (origin (owner, slot, generation, _, _, right) : origin) (low high : u32)
+    : origin -> origin (owner, slot, generation, low, high, right)
+
+// A typed view of count elements of width bytes at p: the pointer with an
+// origin narrowed to exactly those bytes. Forming it touches no storage,
+// but even an empty view needs a live origin, and its start is aligned
+// like a reference to the element.
+let view :=
+  | (heap : pool) (p : pointer) (count width : u32) : derivation -> (
+    let pointer (from, location) := p;
+    let length := count * width;
+    let alignment := natural_alignment width;
+    let placed := match product_fits count width with
+      | false -> denied wrapping_range
+      | true  -> placement_check from location length alignment false;
+    match origin_check heap from with
+      | denied reason -> derive_refused reason
+      | permitted     -> match placed with
+        | denied reason -> derive_refused reason
+        | permitted     -> (
+          let elements := narrowed from location (location + length);
+          derived (pointer (elements, location))
+        )
+  )
+
+let initialized_from :=
+  | (shadow : bytes) (offset width : u32) : bool -> match width with
+    | 0 -> true
+    | _ -> match get (shadow, offset) with
+      | 0 -> false
+      | _ -> initialized_from shadow (offset + 1) (width - 1)
+
+let gather_from :=
+  | (storage : bytes) (offset width word scale : u32) : u32 -> match width with
+    | 0 -> word
+    | _ -> (
+      let byte := (get (storage, offset)) * scale;
+      gather_from storage (offset + 1) (width - 1) (word + byte) (scale * 256)
+    )
+
+let scatter_from :=
+  | (storage shadow : bytes) (offset width word : u32) : u32 -> match width with
+    | 0 -> 0
+    | _ -> (
+      let _ := put (storage, offset, word % 256);
+      let _ := put (shadow, offset, 1);
+      scatter_from storage shadow (offset + 1) (width - 1) (word / 256)
+    )
+
+// Every byte must be initialized before it is read.
+let read_checked :=
+  | (heap : pool) (location width : u32) : load -> (
+    let pool (storage, shadow, slots, _, base, _) := heap;
+    let offset := location - base;
+    match initialized_from shadow offset width with
+      | false -> load_refused uninitialized
+      | true  -> (
+        let _ := count_touched slots width;
+        loaded (gather_from storage offset width 0 1)
+      )
+  )
+
+// Load width bytes, little endian, at an address that is a multiple of
+// alignment.
+let load_bytes :=
+  | (heap : pool) (p : pointer) (width alignment : u32) : load -> (
+    let pointer (from, location) := p;
+    let placed := placement_check from location width alignment false;
+    match origin_check heap from with
+      | denied reason -> load_refused reason
+      | permitted     -> match placed with
+        | denied reason -> load_refused reason
+        | permitted     -> read_checked heap location width
+  )
+
+let load_u8 :=
+  | (heap : pool) (p : pointer) : load -> load_bytes heap p 1 1
+
+let load_u32 :=
+  | (heap : pool) (p : pointer) : load -> load_bytes heap p 4 4
+
+// An explicit unaligned scalar operation relaxes alignment only.
+let load_unaligned_u32 :=
+  | (heap : pool) (p : pointer) : load -> load_bytes heap p 4 1
+
+let store_u32 :=
+  | (heap : pool) (p : pointer) (word : u32) : store -> (
+    let pointer (from, location) := p;
+    let pool (storage, shadow, slots, _, base, _) := heap;
+    let placed := placement_check from location 4 4 true;
+    match origin_check heap from with
+      | denied reason -> store_refused reason
+      | permitted     -> match placed with
+        | denied reason -> store_refused reason
+        | permitted     -> (
+          let _ := count_touched slots 4;
+          let _ := scatter_from storage shadow (location - base) 4 word;
+          stored
+        )
+  )
+
+// The unsafe boundary: load four bytes at the address of p without the
+// checks above. The caller must already know the access is valid. It still
+// takes a pointer, whose origin justifies the access, so an address alone
+// cannot reach it. C0 keeps it inside the pool's storage.
+let unchecked_load_u32 :=
+  | (heap : pool) (p : pointer) : u32 -> (
+    let pool (storage, _, slots, _, base, _) := heap;
+    let _ := count_touched slots 4;
+    gather_from storage ((address p) - base) 4 0 1
+  )
+
+// Storage bytes read or written so far. A refused request adds nothing.
+let touched :=
+  | (pool (_, _, slots, _, _, _) : pool) : u32 -> pool_word slots 0
