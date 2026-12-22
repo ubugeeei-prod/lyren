@@ -21,6 +21,11 @@ A rejected unit adds the error with the title and hint that `lr check`
 shows, the expected type and the type found. When the error lies before
 the cursor, the goal is labeled as the place where checking stopped.
 
+On the name of a declaration with a signature the goal is that
+signature. On each binder of its clause the goal is what remains of it,
+as before an introduction: on `x` in `identity` the view lists
+`t : type 0` above `⊢ (t) -> t`.
+
 ## How it works
 
 The extension holds the goal reporter as `goals.wasm`: the grammar scan,
