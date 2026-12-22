@@ -185,9 +185,10 @@ let lookup_capture :=
     )
 
 // Destroy a value: drop its resource once and then its payload, which for
-// a nominal value is its representation and for a record its fields in
-// order. A drop records the resource and the declaration whose call is
-// running.
+// a nominal value is its representation. An owner's custom destructor
+// would run at its resource, so a record then drops what is left, its
+// fields, in reverse declaration order. A drop records the value and the
+// declaration whose call is running.
 let drop_value :=
   | (v : bytes) (value at : u32) : u32 -> match value_kind v value with
     | 5  -> (
@@ -195,19 +196,32 @@ let drop_value :=
       let _ := match resource_state v resource with
         | 1 -> (
           let _ := set_resource v resource resource_dropped;
-          observe v event_drop resource (load_word v 40) at
+          observe v event_drop value (load_word v 40) at
         )
         | _ -> broken v broken_dropped at;
       drop_value v (value_second v value) at
     )
     | 7  -> drop_value v (value_first v value) at
     | 13 -> drop_value v (value_first v value) at
-    | 14 -> drop_value v (value_first v value) at
-    | 15 -> (
-      let _ := drop_value v (value_first v value) at;
-      drop_value v (value_second v value) at
-    )
+    | 14 -> drop_fields v (value_first v value) (value_second v value) at
     | _  -> 0
+
+// The field at position i of a record's chain, counting from zero.
+let field_at :=
+  | (v : bytes) (field i : u32) : u32 -> match i with
+    | 0 -> field
+    | _ -> field_at v (value_second v field) (i - 1)
+
+// Drop the first count fields of a chain from the last to the first. Each
+// step walks the chain again, so the native stack stays flat however many
+// fields a record has.
+let drop_fields :=
+  | (v : bytes) (first count at : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := drop_value v (value_first v (field_at v first (count - 1))) at;
+      drop_fields v first (count - 1) at
+    )
 
 // The decimal value of a number token. The checker gives every number
 // the type u32, so a longer literal wraps here.

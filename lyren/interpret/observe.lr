@@ -7,7 +7,8 @@
 // match with a guard, by the name that gives the arm's body its value.
 // drops names, for each resource destroyed, the declaration whose call
 // destroyed it, or end once main has returned. When asked, a run that
-// logged lists its entries after logs. value is main's result. A run whose
+// logged lists its entries after logs, and destroys names the type of each
+// value destroyed. value is main's result. A run whose
 // failure reached main's caller ends with that failure and the offset of
 // the fail that raised it instead, as in failed "stop"@217, and its
 // events are those that happened before, including the drops of each
@@ -128,17 +129,37 @@ let print_logs :=
         print_logs b v (i + 1) (written + 1)
       )
 
+// The declaration of each value destroyed, in the order of the drops,
+// after destroys: an owner before its fields, which follow from the last
+// one declared.
+let print_destroyed :=
+  | (b v : bytes) (i written : u32) : u32 -> match i == (event_count v) with
+    | true  -> 0
+    | false -> match (event_kind v i) == event_drop with
+      | false -> print_destroyed b v (i + 1) written
+      | true  -> (
+        let name := run_declaration_name v (value_first v (event_node v i));
+        let _ := match written with
+          | 0 -> print_text " destroys " 0
+          | _ -> write 44;
+        let _ := print_source b (node_start b name) (node_end b name);
+        print_destroyed b v (i + 1) (written + 1)
+      )
+
+// Request L adds the log entries after the drops, and request D what
+// each drop destroyed.
 let print_run :=
-  | (b v : bytes) (logs : bool) : u32 -> (
+  | (b v : bytes) (request : u32) : u32 -> (
     let _ := print_text "entries " 0;
     let _ := print_decimal (count_events v event_guard 0 0);
     let _ := print_text " body " 0;
     let _ := print_events b v event_arm 0 0;
     let _ := print_text " drops " 0;
     let _ := print_events b v event_drop 0 0;
-    let _ := match logs with
-      | true  -> print_logs b v 0 0
-      | false -> 0;
+    let _ := match request with
+      | 76 -> print_logs b v 0 0
+      | 68 -> print_destroyed b v 0 0
+      | _  -> 0;
     let _ := print_ending b v;
     write 10
   )
@@ -168,8 +189,8 @@ let outcome_word :=
 // invalid 2@318. The detail is the broken obligation, the missing feature
 // or the exceeded limit, counted as in arena.lr.
 let print_outcome :=
-  | (b v : bytes) (logs : bool) : u32 -> match outcome v with
-    | 0 -> print_run b v logs
+  | (b v : bytes) (request : u32) : u32 -> match outcome v with
+    | 0 -> print_run b v request
     | _ -> (
       let _ := print_text (outcome_word (outcome v)) 0;
       let _ := write 32;
