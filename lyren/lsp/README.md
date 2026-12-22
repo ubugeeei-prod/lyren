@@ -124,6 +124,14 @@ A missing node has zero width at the end of the token before it. For
 `| y` lacks its arrow and body, so N2 and N3 sit at line 0, character 21,
 and `g` keeps no error. A complete tree adds no error.
 
+A missing `)` or `}` also carries related information at the token that
+opened its group, which may lie lines before the end of the group. In
+`let f := (1 +` and `  (2` on the next line, both closes are missing
+at line 1, character 4. One points to the `(` at line 1, character 2,
+and the other to the `(` at line 0, character 9. Related information
+repeats the document URI, so the items of a URI over 4,096 bytes have
+none.
+
 | Code | Error |
 | --- | --- |
 | N1 to N13 | Missing clause header, arrow, body, operand, closing delimiter, `with`, arms, name, `:=`, value, quantity, comma or semicolon |
@@ -229,7 +237,10 @@ and the text to `lsp_parse`, then request I and its tree image to
 `lsp_syntax`. After a limit failure it sends request F, a count byte,
 the first 32 bytes at most of the failure and the text instead.
 `lsp_syntax` writes the diagnostic items, which the renderer copies
-before the lint warnings. Operation 16 asks for an outline: a request
+before the lint warnings. Bytes 2 and 3 enclose related information,
+which the renderer drops for a URI over 4,096 bytes, and byte 1 inside
+stands for the document URI, which it writes there as a JSON string.
+Operation 16 asks for an outline: a request
 byte, S for symbols, R for folding ranges, P for selection ranges or A
 for quick fixes, then the JSON-encoded request ID. For P the byte offset
 of each position follows the ID, each after a tab. For A the offsets of
