@@ -1,0 +1,144 @@
+// lint: width=88
+// Replay tests/dependent/goals/cases.jsonl through the goal reporter. A
+// row names a fixture file or carries its source, the cursor byte offset
+// and, last, the exact JSON object the reporter must write. The reporter
+// is the trimmed checker core behind the grammar scan, as in the CLI
+// filter, followed by goals.lr and goals_main.lr.
+let goals_tool :=
+  | (dir : bytes) : bytes -> (
+    let buffer := alloc 65536;
+    let core := dependent_core dir buffer;
+    let entry := append_bytes (dir, "goals-entry.lr");
+    let report := dependent_file "goals.lr";
+    let _ := join (buffer, entry, report, "", dependent_file "goals_main.lr");
+    let unit := append_bytes (dir, "goals-unit.lr");
+    let _ := join (buffer, unit, dependent_file "dialect.lr", core, entry);
+    compile (dir, unit, "goal-reporter")
+  )
+
+// A request is the cursor as a little-endian u32, then the source.
+let goals_request :=
+  | (cursor : u32) (source : bytes) : bytes -> (
+    let request := alloc 4;
+    let _ := put (request, 0, cursor % 256);
+    let _ := put (request, 1, (cursor / 256) % 256);
+    let _ := put (request, 2, (cursor / 65536) % 256);
+    let _ := put (request, 3, cursor / 16777216);
+    append_bytes (request, source)
+  )
+
+// Show the reply before failing, so a log names what changed.
+let goals_reply :=
+  | (dir tool id : bytes) (status : u32) (expected : bytes) : u32 -> (
+    let reply := read_text (append_bytes (dir, "stdout"));
+    let _ := expect (tool, append_bytes (dir, "stderr"), "");
+    match same_text (reply, expected) with
+      | true  -> require_row (id, status == 0)
+      | false -> (
+        let _ := show reply;
+        require_row (id, false)
+      )
+  )
+
+let decimal_at :=
+  | (b : bytes) (i n : u32) : u32 -> match ((get (b, i)) - 48) < 10 with
+    | true  -> decimal_at b (i + 1) ((n * 10) + ((get (b, i)) - 48))
+    | false -> n
+
+let goal_source :=
+  | (b : bytes) (start end : u32) : bytes ->
+    match key_end (b, start, end, "\"file\":\"") with
+      | 0 -> field (b, start, end, "\"source\":\"")
+      | _ -> read_text (field (b, start, end, "\"file\":\""))
+
+// The expected object runs from the goals key to the brace closing the row.
+let goal_row :=
+  | (dir tool b : bytes) (start end : u32) : u32 -> (
+    let id := field (b, start, end, "\"id\":\"");
+    let cursor := decimal_at b (key_end (b, start, end, "\"cursor\":")) 0;
+    let request := goals_request cursor (goal_source b start end);
+    let status := cli_status dir tool "" request;
+    let object := key_end (b, start, end, "\"goals\":");
+    let _ := require (0 < object, "missing goals");
+    let expected := append_bytes (slice_of (b, object, end - 1), "\n");
+    goals_reply dir tool id status expected
+  )
+
+let goal_rows :=
+  | (dir tool b : bytes) (i tally : u32) : u32 -> match i < (size b) with
+    | false -> tally
+    | true  -> (
+      let end := row_end (b, i);
+      let _ := goal_row dir tool b i end;
+      goal_rows dir tool b (end + 1) (tally + 1)
+    )
+
+let fill_spaces :=
+  | (b : bytes) (i : u32) : bytes -> match i == (size b) with
+    | true  -> b
+    | false -> (
+      let _ := put (b, i, 32);
+      fill_spaces b (i + 1)
+    )
+
+// A ranked type selects the dependent grammar. Spaces fill the source to
+// n bytes after a zero cursor.
+let padded_request :=
+  | (n : u32) : bytes -> (
+    let request := fill_spaces (alloc (n + 4)) 4;
+    let _ := copy_into (request, 4, "let a := type 0", 0);
+    request
+  )
+
+// The checker reads at most 65,535 bytes. One byte more is a capacity
+// error at that offset, before any scope exists.
+let goal_limits :=
+  | (dir tool : bytes) : u32 -> (
+    let fits := cli_status dir tool "" (padded_request 65535);
+    let checked_unit := "{\"status\":\"checked\",\"cursor\":0}\n";
+    let _ := goals_reply dir tool "limit" fits checked_unit;
+    let over := cli_status dir tool "" (padded_request 65536);
+    let rejected := "{\"status\":\"rejected\",\"cursor\":0,";
+    let error := "\"error\":{\"code\":39,\"offset\":65535}}\n";
+    goals_reply dir tool "over_limit" over (append_bytes (rejected, error))
+  )
+
+// A short request or a cursor past the source traps before any output.
+let goal_refusals :=
+  | (dir tool : bytes) : u32 -> (
+    let output := append_bytes (dir, "stdout");
+    let short := cli_status dir tool "" "\x01\x00\x00";
+    let _ := expect (tool, output, "");
+    let _ := require_row ("short_request", short == 1);
+    let past := cli_status dir tool "" (goals_request 4 "let");
+    let _ := expect (tool, output, "");
+    require_row ("past_source", past == 1)
+  )
+
+// Each part runs in a child of its own, since the arena keeps every
+// buffer and the limits need four of 64 KiB.
+let goals_part :=
+  | (dir : bytes) (part : u32) : u32 -> (
+    let pid := checked (host_fork 0, "goals fork");
+    match pid with
+      | 0 -> (
+        let tool := append_bytes (dir, "goal-reporter");
+        let _ := match part with
+          | 0 -> (
+            let built := goals_tool dir;
+            let rows := read_text "tests/dependent/goals/cases.jsonl";
+            require ((goal_rows dir built rows 0 0) == 16, "expected 16 goal rows")
+          )
+          | 1 -> goal_limits dir tool
+          | _ -> goal_refusals dir tool;
+        process_exit 0
+      )
+      | _ -> expect_exit (pid, 0, "goal rows")
+  )
+
+let verify_goals :=
+  | (dir : bytes) : u32 -> (
+    let _ := goals_part dir 0;
+    let _ := goals_part dir 1;
+    goals_part dir 2
+  )
