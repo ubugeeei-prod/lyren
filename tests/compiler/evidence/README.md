@@ -81,6 +81,37 @@ positional implicit argument, an implicit split, a level or global name
 after `@` and the literal 2. The [usage fixture](../../dependent/usage.lr)
 must check and print braces and each written usage in its interface.
 
+## Erasure rows
+
+Next, [erasure.lr](erasure.lr) sends each row of
+[erasure.jsonl](../../elaboration/erasure.jsonl) with request byte D,
+which selects the dependent grammar for these next-dialect modules. An
+accepted row must return D with status 0. Its `zero` list must name
+exactly the inputs of the outer telescope of `target` that print `@ 0`
+under T. Usages inside a domain belong to a nested function. Every
+rejected row must report the usage violation E49.
+
+Five rows pass: `explicit`, `forward`, `return_zero`, `implicit_zero` and
+`runtime_call`. The other 15 are skipped by id and the replay requires
+exactly five checked rows.
+
+- `inferred`, `retained`, `implicit_operation`, `freeze` and `regression`
+  need inferred erasure. Without it every unannotated input is retained:
+  `inferred` fails, while the empty lists of `retained` and
+  `implicit_operation` would pass vacuously. The last two rows also replay
+  an old client against a new interface.
+- `branch`, `capture`, `implicit_runtime`, `invalid_proof` and `transport`
+  need `match`, closures, named implicit arguments or paths. They stop
+  with E31.
+- `index`, `bound`, `strict_read` and `linear` need references, arrays,
+  bounds, effects or linear types, and `literal_pattern` literal patterns.
+
+Six adjacent sources check numerals under D. An expected `nat` accepts
+4,294,967,296 and an argument takes the type of its domain. The same
+literal at `u32` reports E30. A `nat` value, a call returning `nat` and a
+numeral defaulted to `u32` without an expected type each report E38 in
+the other type.
+
 ## Rechecking closed evidence
 
 [The kernel probe](kernel.lr) takes a single raw byte. Compile the core
