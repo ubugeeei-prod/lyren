@@ -35,7 +35,7 @@ resolutions that the checker's request `E` wrote for the same image
 follow the image. Each must name an application in the image and a
 nominal declaration of the unit, the table must end the input and hold at
 most 256 records, or nothing runs and the filter prints
-`unsupported tree`. Trimmed, the filter takes 59,458 bytes and 14,431
+`unsupported tree`. Trimmed, the filter takes 60,110 bytes and 14,601
 of C0's 21,999 tokens.
 
 ```text
@@ -217,19 +217,25 @@ outcome.
 
 | Limit | Bound |
 | --- | --- |
-| declarations | 1,024 |
+| declarations | 1,024 in 1,024 name buckets |
 | bindings | 512 |
 | events | 512 |
 | resources | 2,048 |
 | values | 4,096 records of 16 bytes |
-| steps | 200,000, plus one per declaration or capture a name lookup scans and one per source byte a capture check scans |
+| steps | 200,000, plus one per declaration of its name's bucket or capture a name lookup compares and one per source byte a capture check scans |
 | depth | 40 nested evaluations |
 | resolutions | 256 resolved `default` calls, read before the run |
 
-The arena takes 92,228 bytes beside the syntax arena. A value is never
+The arena takes 100,420 bytes beside the syntax arena. A value is never
 freed during a run, and a top-level value is evaluated again at each use.
 Each capture takes a value record, so making a clause value in a frame
 of n named bindings takes n records.
+
+A name lookup compares only the declarations whose names hash to the
+same bucket, as the checker's lookups do. Before that, each lookup took
+a step per declaration of the unit, so a main that called each of 500
+functions once stopped at the step limit. On darwin-01 a unit of 1,000
+such functions now runs to its value in 0.18 s of user time.
 
 ## Not yet
 
