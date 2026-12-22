@@ -28,12 +28,14 @@ and runs it natively. The printed events must spell the row's expect.
 | escape | realized with a child in a local arena | rejected region |
 | rehome | realized with a leaf moved out of a local arena | rejected region |
 | lifetime | realized as `build r` with a provider input | `r+1 r+2 r+N`, heap 0, success |
+| reserve | realized with `box.init` in an empty r | `r!N`, heap 0, fail oom |
 
 These rows are pending until the generator or a checker has the feature
 in the second column.
 
 | Rows | Missing |
 | --- | --- |
-| direct_array | Arrays and direct initialization of a 1 MiB buffer |
-| reserve, cancel | `box.init`, reservation and cancellation |
-| pin, loan | Pinned payloads and loans of an unfinished destination |
+| direct_array | Arrays, and memory for a 1 MiB buffer: B0 programs have one MiB in all |
+| cancel | Cancellation of a computation. Its cleanup path, fields right to left and no whole destructor, is the one rows parent and subtree observe after a failure |
+| pin | Pinned payloads and an observable payload address |
+| loan | A direct initializer that names its unfinished destination |

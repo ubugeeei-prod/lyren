@@ -1,0 +1,72 @@
+// Boxes. box e is an ordinary strict call: it evaluates e, then requests
+// one slot for the box and moves the value into it, like a constructor
+// with one field. box.init e is a direct initializer: it reserves the
+// box's slot before e runs and initializes it once with e's value. A
+// reservation that fails skips e, and a failure of e returns the
+// reserved slot, which never held a payload. Both are prelude words that
+// a declaration or a local of the same name hides.
+let box_type :=
+  | (inner : u32) : u32 -> type_box_base + inner
+
+let box_word :=
+  | (b : bytes) (node : u32) : bool -> spelled b node 3 (packed 98 111 120 0) 0
+
+let lower_box :=
+  | (g b : bytes) (argument at : u32) : (u32, u32) -> (
+    let (ty, operand) := lower g b argument;
+    let held := owned_count ty;
+    let boxed := match true with
+      | _ when ty == type_word -> true
+      | _ -> owned ty;
+    match true with
+      | _ when generation_failed g -> (0, 0)
+      | _ when opposite boxed -> not_lowered g at
+      | _ -> (
+        let _ := match held with
+          | 0 -> 0
+          | _ -> push_unwind g unwind_drop operand at;
+        let _ := note_request g at;
+        let (status, handle) := begin_step g at;
+        let _ := emit_text g "slot_place m ";
+        let _ := emit_decimal g (field_bits ty);
+        let _ := emit_text g " 0 ";
+        let _ := emit_operand g b operand;
+        let _ := emit_text g " 0";
+        let _ := end_step g status at;
+        let _ := pop_unwind g held;
+        let _ := set_region g handle (union_of (load_word g 84) (region_of g operand));
+        (box_type ty, handle)
+      )
+  )
+
+// The reservation pushes an entry that returns the slot, so a failure of
+// the initializer leaves no reserved slot behind. The initializer's value
+// must own storage, since the reservation already says the box holds a
+// handle.
+let lower_box_init :=
+  | (g b : bytes) (argument at : u32) : (u32, u32) -> match generation_failed g with
+    | true  -> (0, 0)
+    | false -> (
+      let selected := load_word g 84;
+      let _ := note_request g at;
+      let (status, handle) := begin_step g at;
+      let _ := emit_text g "slot_reserve m 3";
+      let _ := end_step g status at;
+      let _ := push_unwind g unwind_release handle at;
+      let (ty, operand) := lower g b argument;
+      match true with
+        | _ when generation_failed g -> (0, 0)
+        | _ when opposite (owned ty) -> not_lowered g at
+        | _ -> (
+          let _ := reserve_wildcard g at;
+          let _ := emit_line g 0;
+          let _ := emit_text g "let _ := slot_fill m ";
+          let _ := emit_variable g handle;
+          let _ := emit_byte g 32;
+          let _ := emit_operand g b operand;
+          let _ := emit_byte g 59;
+          let _ := pop_unwind g 1;
+          let _ := set_region g handle (union_of selected (region_of g operand));
+          (box_type ty, handle)
+        )
+    )

@@ -35,6 +35,7 @@ observation those words describe, and runs like an event row.
 | escape | reject region escape | under a local `let a := arena 1;`, a root in r with its first child in a | rejected region |
 | rehome | reject region escape | a leaf built in a local arena, then `alloc.in r x` | rejected region |
 | lifetime | retain dependency on caller region | `build r` with `build := \| (p : provider) -> (let _ := with alloc p; sample ())`; case lifetime_local passes a local arena instead | `r+1 r+2 r+N`, heap 0, success; with a local arena rejected region |
+| reserve | initializer not entered | `alloc.in r (box.init (alloc.in s (leaf 1)))` with r empty; case strict_reserve uses `box` instead | `r!N`, heap 0, fail oom; with `box` `s+1 r!N s-1` |
 
 The replay never chooses a program or an answer by id. It reads each
 row's expression and expect. A row the generator does not support is
@@ -85,6 +86,12 @@ realization is listed as pending. The listing must match
 | provider_escape | escape | A local provider itself cannot leave its scope. |
 | ambient_escape | lifetime | `sample ()` under `with alloc a` reaches the local arena through its caller's provider. |
 | lifetime_local | lifetime | `build a` with a local arena reaches it through the input. |
+| strict_reserve | reserve | `box` evaluates its value first, so s grants and cleans up the leaf. |
+| init_order | reserve | `box.init` reserves the box before its value: `r+N r+1`. |
+| strict_order | reserve | `box` requests the box after its value: `r+1 r+N`. |
+| init_failure | reserve | The value fails after the reservation, and the reserved slot returns without a cleanup event. |
+| boxed_word | reserve | A box of a word is labeled by the word: `r+3`. |
+| init_word | reserve | `box.init` of a word is unsupported, since the reservation promises a handle. |
 
 ## Controls
 
@@ -109,6 +116,9 @@ Each of these changes made the replay fail when it was tried.
   yields a program instead of its verdict, and running that program
   prints `a+1 r+2 r+N`, then the runtime stops it with `fault: a closed
   provider still holds a live slot`.
+- A failed `box.init` value does not return its reservation: case
+  init_failure prints `r+N r!1`, then the runtime stops it with `fault: a
+  reserved slot was never filled`.
 
 ## Run on Apple silicon
 
@@ -129,6 +139,6 @@ ld -arch arm64 -platform_version macos 13.0 13.0 \
 ./suite LOWER0 "$PWD/work"
 ```
 
-The replay builds the parse filter and the generator, then 37 programs,
-and took 29.4 s, most of it in the system linker and the first run of
+The replay builds the parse filter and the generator, then 43 programs,
+and took 31.6 s, most of it in the system linker and the first run of
 each new executable.

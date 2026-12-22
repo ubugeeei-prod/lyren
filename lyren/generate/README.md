@@ -34,6 +34,8 @@ between files.
    the entry, and provides `generate_unit`.
 8. [regions.lr](regions.lr) tracks which providers a value reaches and
    opens and closes local providers.
+9. [boxes.lr](boxes.lr) lowers `box e` and the direct initializer
+   `box.init e`.
 
 Append [main.lr](main.lr) for the filter, and drop indentation and
 whole-line comments with [bind_input.lr](../build/native/bind_input.lr)
@@ -126,7 +128,8 @@ of the parameter holds one word, so the parameter is instantiated at
 
 An expression is a `u32` literal, a local, a declared provider, `c e` or
 `c (e, e)` for a constructor, `f ()` or `f a b` with every argument,
-`u32 e`, `alloc.in p e` for any provider expression `p`, a parenthesized
+`u32 e`, `box e`, `box.init e`, `alloc.in p e` for any provider
+expression `p`, a parenthesized
 expression or a sequence of `let x := e;` and `let _ := e;` bindings and
 discarded expressions that ends with an expression. In a sequence,
 `let _ := with alloc r;` and `let _ := with attempt;` hand the rest of
@@ -187,6 +190,13 @@ value. Status 1 means it failed and already dropped what it held.
   reaches a local provider when the provider's scope ends is rejected for
   region, whatever outlives it, so a longer-lived parent never prolongs a
   child.
+- **Direct initialization.** `box e` is an ordinary strict call: it
+  evaluates `e`, then requests the box's slot, like a constructor with
+  one field. `box.init e` reserves the box's slot first and runs `e`
+  only when the reservation succeeds, then fills the slot once with its
+  value. A failure of `e` returns the reserved slot, which never held a
+  payload, so it prints no cleanup. The value of `box.init` must own a
+  slot, since the reservation already promises a handle.
 
 ## Runtime
 
@@ -209,7 +219,8 @@ grants, and `success` or `fail oom`.
 A local provider takes the next free number when it opens. When it
 closes, none of the slots it granted may still be live, and a later
 request on it is a fault, so an escape the generator missed would stop
-the program.
+the program. A reserved slot is filled once or returned, and one left
+reserved at the end is a fault too.
 
 ## Verdicts
 
@@ -245,7 +256,7 @@ generator clear of a silent native trap. The frame-word and group limits
 keep each generated function within C0's 62 frame words and nesting.
 
 The arena takes 65,664 bytes beside the syntax arena. The trimmed unit
-has 62,103 of C0's 81,919 input bytes and 15,132 of its 21,999 tokens.
+has 64,689 of C0's 81,919 input bytes and 15,756 of its 21,999 tokens.
 While it still parsed its input it had 81,179 bytes and 19,799 tokens.
 The runtime holds 4,096 slots in 66,112 bytes and walks trees
 recursively for drops and the final check.
@@ -255,6 +266,7 @@ recursively for drops and the final check.
 Other handlers, a named binding of a handler, results kept or returned,
 partial application and several clauses, constructors without a
 payload, other instantiations of a type parameter, matches, explicit
-region annotations, `box.init`, pinning, cancellation and direct arrays
-are missing. Recursive functions are unsupported. See the
+region annotations, a direct initializer that names its destination,
+pinning, cancellation and direct arrays are missing. Recursive
+functions are unsupported. See the
 [placement replay](../../tests/compiler/placement/README.md).
