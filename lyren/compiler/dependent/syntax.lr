@@ -53,7 +53,7 @@ let reject :=
 // Source starts at 64, with a zero sentinel. An editor probe holds 65600
 // through 65619 and records start at 65620. All positions are byte offsets.
 let source :=
-  | (b : bytes, i : u32) : u32 -> get (b, 64 + i)
+  | (b : bytes) (i : u32) : u32 -> get (b, 64 + i)
 
 // Inspect the same bounded prefix as the editor before imposing the
 // smaller parser limit. An invalid byte cannot hide a later marker.
@@ -61,7 +61,7 @@ let validate_source :=
   | (b : bytes, i : u32, n : u32) : u32 -> match true with
     | _ when i == n -> put (b, 64 + i, 0)
     | _ when i == 65535 -> reject b 39 i
-    | _ when ((source (b, i)) - 1) < 127 -> validate_source (b, i + 1, n)
+    | _ when ((source b i) - 1) < 127 -> validate_source (b, i + 1, n)
     | _ -> reject b 30 i
 
 let token :=
@@ -83,7 +83,7 @@ let enter :=
   )
 
 let leave :=
-  | (b : bytes, result : u32) : u32 -> (
+  | (b : bytes) (result : u32) : u32 -> (
     match failed b with
       | true  -> 0
       | false -> (
@@ -155,18 +155,18 @@ let third :=
     | _ -> load32 b (p + 16)
 
 let comment :=
-  | (b : bytes, i : u32) : u32 -> match source (b, i) with
+  | (b : bytes, i : u32) : u32 -> match source b i with
     | 0 -> i
     | 10 -> i + 1
     | _ -> comment (b, i + 1)
 
 let skip :=
-  | (b : bytes, i : u32) : u32 -> match source (b, i) with
+  | (b : bytes, i : u32) : u32 -> match source b i with
     | 9 -> skip (b, i + 1)
     | 10 -> skip (b, i + 1)
     | 13 -> skip (b, i + 1)
     | 32 -> skip (b, i + 1)
-    | 47 -> match source (b, i + 1) with
+    | 47 -> match source b (i + 1) with
       | 47 -> skip (b, comment (b, i + 2))
       | _ -> reject b 30 i
     | _ -> i
@@ -200,7 +200,7 @@ let keyword :=
 
 let identifier :=
   | (b : bytes, i : u32, h : u32) : u32 -> (
-    let v := letter (source (b, i));
+    let v := letter (source b i);
     match v with
       | 37 -> (
         let end := store32 b 12 i;
@@ -230,7 +230,7 @@ let split_nat :=
 // short. All subsequent groups have exactly nine decimal digits.
 let read_nat :=
   | (b : bytes, i : u32, end : u32, low : u32, high : u32) : u32 -> (
-    let value := (low * 10) + ((source (b, i)) - 48);
+    let value := (low * 10) + ((source b i) - 48);
     let left := end - (i + 1);
     match left with
       | 0 -> limb (b, value, high)
@@ -285,7 +285,7 @@ let fits_word :=
   )
 
 let read_decimal :=
-  | (b : bytes, start : u32, i : u32) : u32 -> match ((source (b, i)) - 48) < 10 with
+  | (b : bytes, start : u32, i : u32) : u32 -> match ((source b i) - 48) < 10 with
     | true -> read_decimal (b, start, i + 1)
     | false -> (
       let end := store32 b 12 i;
@@ -300,10 +300,10 @@ let scan :=
     | 40 -> c
     | 41 -> c
     | 43 -> c
-    | 58 -> match source (b, i + 1) with
+    | 58 -> match source b (i + 1) with
       | 61 -> (let end := store32 b 12 (i + 2); 22)
       | _ -> c
-    | 45 -> match source (b, i + 1) with
+    | 45 -> match source b (i + 1) with
       | 62 -> (let end := store32 b 12 (i + 2); 23)
       | _ -> reject b 30 i
     | 61 -> c
@@ -319,7 +319,7 @@ let advance :=
   | (b : bytes) : u32 -> (
     let start := store32 b 8 (skip (b, load32 b 12));
     let end := store32 b 12 (start + 1);
-    let kind := scan (b, start, source (b, start));
+    let kind := scan (b, start, source b start);
     match failed b with
       | true  -> 0
       | false -> (
@@ -329,7 +329,7 @@ let advance :=
   )
 
 let expect :=
-  | (b : bytes, kind : u32) : u32 -> match (token b) == kind with
+  | (b : bytes) (kind : u32) : u32 -> match (token b) == kind with
     | true -> advance b
     | false -> reject b 31 (here b)
 
@@ -338,14 +338,14 @@ let name :=
     let start := here b;
     let length := (load32 b 12) - start;
     let hash := load32 b 16;
-    let next := expect (b, 1);
+    let next := expect b 1;
     node (b, 1, start, length, 0, hash)
   )
 
 let same_bytes :=
   | (b : bytes, i : u32, j : u32, n : u32) : bool -> match n with
     | 0 -> true
-    | _ when (source (b, i)) == (source (b, j)) -> same_bytes (b, i + 1, j + 1, n - 1)
+    | _ when (source b i) == (source b j) -> same_bytes (b, i + 1, j + 1, n - 1)
     | _ -> false
 
 let same_name :=
@@ -387,7 +387,7 @@ let atom :=
       | 40 -> (
         let next := advance b;
         let value := expression (b, true);
-        let close := expect (b, 41);
+        let close := expect b 41;
         value
       )
       | _ when (kind - 4) < 5 -> (
@@ -395,7 +395,7 @@ let atom :=
         node (b, kind, start, 0, 0, 0)
       )
       | _ -> reject b 31 start;
-    leave (b, result)
+    leave b result
   )
 
 let starts_atom :=
@@ -409,9 +409,9 @@ let argument_atom :=
     | 123 -> (
       let open := advance b;
       let label := name b;
-      let assign := expect (b, 22);
+      let assign := expect b 22;
       let value := expression (b, true);
-      let close := expect (b, 125);
+      let close := expect b 125;
       node (b, 20, at_pos b label, label, value, 0)
     )
     | _ -> atom b
@@ -447,7 +447,7 @@ let expression :=
           | 43 -> (
             let next := advance b;
             let amount := load32 b 16;
-            let end := expect (b, 2);
+            let end := expect b 2;
             node (b, 9, at_pos b head, head, amount, 0)
           )
           | _ when arrow_allowed (b, arrows) -> (
@@ -456,7 +456,7 @@ let expression :=
           )
           | _ -> head
       );
-    leave (b, result)
+    leave b result
   )
 
 // A usage follows its own binder name: 0, 1, a usage name or the same
@@ -470,8 +470,8 @@ let quantity :=
       let depth := enter b;
       let open := advance b;
       let inner := quantity b;
-      let close := expect (b, 41);
-      leave (b, inner)
+      let close := expect b 41;
+      leave b inner
     )
     | _ -> reject b 31 (here b)
 
@@ -484,7 +484,7 @@ let opening :=
       125
     )
     | _ -> (
-      let open := expect (b, 40);
+      let open := expect b 40;
       41
     )
 
@@ -504,9 +504,9 @@ let group :=
     match token b with
       | 1 -> group b kind close chain arrows
       | _ -> (
-        let colon := expect (b, 58);
+        let colon := expect b 58;
         let domain := expression (b, true);
-        let end := expect (b, close);
+        let end := expect b close;
         let tail := more_groups (b, kind, arrows);
         bind_group b kind close chain domain tail
       )
@@ -547,26 +547,26 @@ let more_groups :=
       | 40  -> group b kind (opening b) 0 arrows
       | 123 -> group b kind (opening b) 0 arrows
       | _ when kind == 11 -> (
-        let arrow := expect (b, 23);
+        let arrow := expect b 23;
         expression (b, arrows)
       )
       | 58 -> (
         let colon := advance b;
         let result_type := expression (b, false);
-        let arrow := expect (b, 23);
+        let arrow := expect b 23;
         node (b, 13, at_pos b result_type, result_type, expression (b, true), 0)
       )
       | _ -> (
-        let arrow := expect (b, 23);
+        let arrow := expect b 23;
         expression (b, true)
       );
-    leave (b, tail)
+    leave b tail
   )
 
 let clause :=
   | (b : bytes) : u32 -> (
     let start := here b;
-    let bar := expect (b, 124);
+    let bar := expect b 124;
     restart (b, group b 12 (opening b) 0 true, start)
   )
 
