@@ -1,0 +1,118 @@
+// Format each representative source again after rewriting its spaces
+// outside literals and comments with respace.lr: into line breaks, CRLF,
+// tabs or comment lines, one rewrite per source in turn. Every variant
+// must lay out at a fixed point that the checker accepts, or be refused at
+// a limit, and a tab variant must format like its source. Link it before
+// runner.lr.
+let variant_mode :=
+  | (k : u32) : bytes -> match k % 4 with
+    | 0 -> "n"
+    | 1 -> "r"
+    | 2 -> "t"
+    | _ -> "c"
+
+// A variant has the tokens of a source that formats, so it can outgrow
+// only the source or the layout limit. Either refusal exits with 1 and
+// prints nothing on stdout.
+let variant_refused :=
+  | (path code : u32) : u32 -> (
+    let quiet := (length (stream 1)) == 0;
+    let errors := stream 2;
+    let limited := match true with
+      | _ when is (errors, "lr: Next-dialect source limit at byte 65535\n") -> quiet
+      | _ when is (errors, "lr: Next-dialect layout exceeds 65535 bytes\n") -> quiet
+      | _ -> false;
+    match code with
+      | 1 when limited -> literal "refused\n"
+      | _ -> (
+        let _ := log (append (path, lf 0));
+        let _ := log errors;
+        fail "lr fmt --next failed on a variant.\n"
+      )
+  )
+
+// The checker reads a path, a source and its layout, at most 80 KiB in
+// all. Return its verdict, or large when they would not fit.
+let variant_check :=
+  | (checker path source laid : u32) : u32 -> (
+    let zero := literal "\x00";
+    let fields := cat (path, zero, source);
+    let input := cat (fields, zero, append (laid, zero));
+    match (length input) < 81921 with
+      | true  -> run_filter (checker, input)
+      | false -> literal "large\n"
+  )
+
+// Tabs are layout whitespace like spaces, so a tab variant gets the
+// verdict of its source and, once laid out, exactly its layout.
+let variant_tabbed :=
+  | (lr checker path verdict once : u32) : u32 -> (
+    let laid := fmt_next (lr, path);
+    let original := variant_check checker path (file path) laid;
+    let same_layout := match is (verdict, "laid out\n") with
+      | true  -> same (once, laid)
+      | false -> true;
+    let agrees := match same (verdict, original) with
+      | true  -> same_layout
+      | false -> false;
+    match agrees with
+      | true  -> verdict
+      | false -> (
+        let _ := log (append (path, lf 0));
+        fail "A tab variant formatted differently from its source.\n"
+      )
+  )
+
+// The layout of a variant formats to itself, and the checker accepts it.
+let variant_laid :=
+  | (lr checker work path : u32) (mode : bytes) (variant once : u32) : u32 -> (
+    let _ := fmt_again lr work path once;
+    let verdict := variant_check checker path variant once;
+    match is (literal mode, "t") with
+      | true  -> variant_tabbed lr checker path verdict once
+      | false -> verdict
+  )
+
+let variant_file :=
+  | (lr checker respace work path k : u32) : u32 -> (
+    let mode := variant_mode k;
+    let variant := run_filter (respace, append (literal mode, file path));
+    let input := under (work, "fmt-variant.lr");
+    let _ := save (input, variant);
+    let code := fmt_run (lr, "\tfmt\t--next\t", input);
+    match code with
+      | 0 -> (
+        let once := stream 1;
+        let _ := stream 2;
+        variant_laid lr checker work path mode variant once
+      )
+      | _ -> variant_refused path code
+  )
+
+// respace.lr holds 24 KiB, so a larger source has no variant.
+let variant_scan :=
+  | (lr checker respace work names : u32) (list counts : bytes) (i k : u32) : u32 ->
+    match (i + 1) < (size list) with
+      | false -> 0
+      | true  -> (
+        let stop := corpus_stop list i;
+        let path := slice (names, i, stop);
+        let _ := match 24576 < (length (file path)) with
+          | true  -> 0
+          | false -> corpus_count (variant_file lr checker respace work path k) counts;
+        variant_scan lr checker respace work names list counts (stop + 1) (k + 1)
+      )
+
+let variants :=
+  | (lr checker respace work : u32) : u32 -> (
+    let names := corpus_list 0;
+    let counts := alloc 16;
+    let _ := variant_scan lr checker respace work names (buffer names) counts 0 0;
+    let laid := corpus_tally counts 0 " laid out, ";
+    let kept := corpus_tally counts 4 " kept, ";
+    let large := corpus_tally counts 8 " too large to check, ";
+    let refused := corpus_tally counts 12 " refused at a limit\n";
+    let _ := ensure (0 < (load_word (counts, 0)), "No variant was laid out.\n");
+    let tally := cat (laid, kept, append (large, refused));
+    out (append (literal "fmt: variants at a fixed point, ", tally))
+  )
