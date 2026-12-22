@@ -11,18 +11,28 @@ For a row with an expression it writes a unit: the chapter's
 [declarations](../../../lyren/.x/tests/placement/tree.lr), then
 `let r := arena N` with the row's `capacity_r`, `let s := arena 64`, an
 adjacent case's own `declarations` and the expression as `main`. Both
-providers have 64 slots unless the row says otherwise. The generator turns the unit into S0, C0 compiles it
-with the runtime and the program runs natively. Its output must spell
-the row's expect: each event on its own line, then `heap` with the heap
-grants and the outcome. A row that expects a verdict must be refused
-with exactly those words, without the offset.
+providers have 64 slots unless the row says otherwise. The generator
+turns the unit into S0, C0 compiles it with the runtime and the program
+runs natively. Its output must spell the row's expect: each event on its
+own line, then `heap` with the heap grants and the outcome. A row that
+expects a verdict must be refused with exactly those words, without the
+offset.
+
+A scenario row states its expectation in words. Its realization in
+[scenarios.jsonl](scenarios.jsonl) has the same id, an expression and the
+observation those words describe, and runs like an event row.
+
+| Row | Words | Realization | Observed |
+| --- | --- | --- | --- |
+| restore | only s supplies the final leaf | under `with alloc s`, an `attempt` around `alloc.in r (sample ())` with r empty, then `leaf 7` | `r!1 s+7`, heap 0, success |
 
 The replay never chooses a program or an answer by id. It reads each
 row's expression and expect. A row the generator does not support is
 listed with the missing feature. A rejection or a limit is never the
 outcome of a row that expects events, and a program that does not print
-the expected events fails the suite. A row without an expression is
-listed as pending. The listing must match [rows.txt](rows.txt).
+the expected events fails the suite. A scenario row without a
+realization is listed as pending. The listing must match
+[rows.txt](rows.txt).
 
 ## Adjacent cases
 
@@ -41,6 +51,12 @@ listed as pending. The listing must match [rows.txt](rows.txt).
 | unknown | direct | An undeclared provider is out of scope. |
 | payload | call | A word cannot fill a tree field. |
 | instance | direct | A tree in a field of the parameter is unsupported, not rejected. |
+| block_nested | block | `alloc.in s` inside the block form, then `r` again. |
+| block_failure | block | A failed block restores the heap before `leaf 9`. |
+| attempt_ok | restore | A discarded successful result drops its value. |
+| named_handler | block | Binding the handler's input by name is unsupported. |
+| other_handler | block | A handler other than `alloc` and `attempt` is unsupported. |
+| result_value | restore | A result cannot leave `main` yet. |
 
 ## Controls
 
@@ -51,6 +67,11 @@ Each of these changes made the replay fail when it was tried.
   requests leaf 2 from s.
 - A dropped node drops its fields left to right: case subtree prints
   `r-1` before `r-2`.
+- `attempt` keeps the enclosing floor of the unwind stack: its failure
+  arm restores the heap too, and row restore prints `heap+7`.
+- A discarded result is dropped after a failure instead of a success:
+  the runtime stops row restore with `fault: drop of a slot that is not
+  live`.
 
 ## Run on Apple silicon
 
@@ -71,6 +92,6 @@ ld -arch arm64 -platform_version macos 13.0 13.0 \
 ./suite LOWER0 "$PWD/work"
 ```
 
-The replay builds the generator, then 17 programs, and took 12.5 s,
+The replay builds the generator, then 22 programs, and took 17.8 s,
 most of it in the system linker and the first run of each new
 executable.

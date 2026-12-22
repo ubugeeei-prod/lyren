@@ -30,9 +30,12 @@ let generator_unit :=
     let lowering := append_bytes (dir, "placement-lowering.lr");
     let steps := generator_source "expressions.lr";
     let calls := generator_source "applications.lr";
-    let _ := join (buffer, lowering, steps, calls, generator_source "functions.lr");
+    let _ := join (buffer, lowering, steps, calls, generator_source "handlers.lr");
+    let unit := append_bytes (dir, "placement-unit.lr");
+    let functions := generator_source "functions.lr";
+    let _ := join (buffer, unit, functions, "", generator_source "main.lr");
     let generator := append_bytes (dir, "placement-generator.lr");
-    let _ := join (buffer, generator, tables, lowering, generator_source "main.lr");
+    let _ := join (buffer, generator, tables, lowering, unit);
 
     let full := append_bytes (dir, "placement-full.lr");
     let _ := join (buffer, full, parser, "", generator);
@@ -306,8 +309,32 @@ let program_row :=
       | true  -> verdict_row dir generator buffer rows i stop
       | false -> event_row dir generator buffer rows i stop
 
+// The line of scenarios whose id spells name, or an empty span.
+let realization :=
+  | (scenarios name : bytes) (i : u32) : (u32, u32) -> match i < (size scenarios) with
+    | false -> (i, i)
+    | true  -> (
+      let stop := line_stop scenarios i;
+      let (id, id_end) := text_field scenarios "\"id\":" i stop;
+      match same_span name scenarios id id_end with
+        | true  -> (i, stop)
+        | false -> realization scenarios name (stop + 1)
+    )
+
+// A scenario row states its expectation in words. Its realization in
+// scenarios.jsonl has the same id, a program and the observation those
+// words describe, and runs like an event row. A row without one is
+// pending.
+let scenario_row :=
+  | (dir generator buffer scenarios name : bytes) : bytes -> (
+    let (start, stop) := realization scenarios name 0;
+    match start == stop with
+      | true  -> " pending\n"
+      | false -> program_row dir generator buffer scenarios start stop
+  )
+
 let replay_rows :=
-  | (dir generator buffer listing : bytes) (rows : bytes) (i : u32) : bytes ->
+  | (dir generator buffer listing scenarios : bytes) (rows : bytes) (i : u32) : bytes ->
     match i < (size rows) with
       | false -> listing
       | true  -> (
@@ -315,13 +342,14 @@ let replay_rows :=
         let (id, id_end) := text_field rows "\"id\":" i stop;
         let name := span_bytes rows id id_end;
         let event := (key_end rows "\"expr\":" i stop) < stop;
-        let line := match true with
-          | _ when stop == i -> ""
-          | _ when event ->
-            append_bytes (name, program_row dir generator buffer rows i stop)
-          | _ -> append_bytes (name, " pending\n");
+        let outcome := match true with
+          | _ when event -> program_row dir generator buffer rows i stop
+          | _ -> scenario_row dir generator buffer scenarios name;
+        let line := match stop == i with
+          | true  -> ""
+          | false -> append_bytes (name, outcome);
         let next := append_bytes (listing, line);
-        replay_rows dir generator buffer next rows (stop + 1)
+        replay_rows dir generator buffer next scenarios rows (stop + 1)
       )
 
 let main :=
@@ -333,9 +361,10 @@ let main :=
     let unit := trimmed_generator dir (generator_unit dir buffer);
     let generator := compile (dir, unit, "placement-generate");
     let rows := read_text "lyren/.x/tests/placement.jsonl" 16384;
-    let listed := replay_rows dir generator buffer "" rows 0;
+    let scenarios := read_text "tests/compiler/placement/scenarios.jsonl" 16384;
+    let listed := replay_rows dir generator buffer "" scenarios rows 0;
     let cases := read_text "tests/compiler/placement/cases.jsonl" 16384;
-    let listing := replay_rows dir generator buffer listed cases 0;
+    let listing := replay_rows dir generator buffer listed scenarios cases 0;
     let path := append_bytes (dir, "placement-rows.out");
     let _ := save (path, listing);
     let _ := identical ("tests/compiler/placement/rows.txt", path);

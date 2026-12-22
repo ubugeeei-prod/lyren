@@ -19,13 +19,14 @@ and runs it natively. The printed events must spell the row's expect.
 | second | `r` has one slot | `r+1 r!2 r-1`, heap 0, fail oom |
 | parent | `r` has two slots | `r+1 r+2 r!N r-2 r-1`, heap 0, fail oom |
 | provider | `alloc.in r (u32 3)` without slots | no events, heap 0, success |
+| block | `let _ := with alloc r;` then `sample ()` | `r+1 r+2 r+N`, heap 0, success |
+| restore | [realized](../../../../tests/compiler/placement/scenarios.jsonl) with `attempt` under `with alloc s` | `r!1 s+7`, heap 0, success |
 
 These rows are pending until the generator or a checker has the feature
 in the second column.
 
 | Rows | Missing |
 | --- | --- |
-| block, restore | Generating a binding with a handler, `with alloc r` and a failure handler |
 | strict, provider_once | Functions with inputs and a provider computed by a call |
 | no_heap, no_alloc | Build restrictions on reachable work |
 | escape, rehome, lifetime | Region inference for handles and providers |
