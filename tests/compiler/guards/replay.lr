@@ -1,0 +1,147 @@
+// Suite 38 builds the next-dialect checker in lyren/elaborate with the
+// guard replay, trims the unit as the workspace builder does and replays
+// lyren/.x/tests/guards.jsonl and the adjacent cases against their
+// fixtures. The listing of checked and pending rows must match rows.txt.
+//
+// Each name below is a fixture file. A row of guards.jsonl without one is
+// listed as pending.
+let guard_rows :=
+  | (_ : u32) : bytes -> "skip commit fallback local log dead move unique"
+
+let guard_cases :=
+  | (_ : u32) : bytes -> (
+    let bodies := "body_effects body_move body_unique copy twice resubject ";
+    append_bytes (bodies, "numeric uncovered second declared untyped")
+  )
+
+let syntax_part :=
+  | (leaf : bytes) : bytes -> append_bytes ("lyren/syntax/", leaf)
+
+let checker_part :=
+  | (leaf : bytes) : bytes -> append_bytes ("lyren/elaborate/", leaf)
+
+// join reads each part whole into the 64 KiB buffer, so the parser and
+// the checker are joined separately before the final unit.
+let guard_unit :=
+  | (dir buffer : bytes) : bytes -> (
+    let reader := append_bytes (dir, "guards-reader.lr");
+    let lexer := syntax_part "lexer.lr";
+    let expressions := syntax_part "expressions.lr";
+    let _ := join (buffer, reader, syntax_part "arena.lr", lexer, expressions);
+    let parser := append_bytes (dir, "guards-parser.lr");
+    let groups := syntax_part "groups.lr";
+    let _ := join (buffer, parser, reader, groups, syntax_part "clauses.lr");
+
+    let types := append_bytes (dir, "guards-types.lr");
+    let arena := checker_part "arena.lr";
+    let scope := checker_part "scope.lr";
+    let _ := join (buffer, types, arena, checker_part "types.lr", scope);
+    let rules := append_bytes (dir, "guards-rules.lr");
+    let guards := checker_part "guards.lr";
+    let declarations := checker_part "declarations.lr";
+    let _ := join (buffer, rules, checker_part "expressions.lr", guards, declarations);
+    let checker := append_bytes (dir, "guards-checker.lr");
+    let _ := join (buffer, checker, types, rules, checker_part "report.lr");
+
+    let tests := append_bytes (dir, "guards-tests.lr");
+    let check := "tests/compiler/guards/check.lr";
+    let _ := join (buffer, tests, "tests/compiler/guards/rows.lr", "", check);
+    let full := append_bytes (dir, "guards-full.lr");
+    let _ := join (buffer, full, parser, checker, tests);
+    full
+  )
+
+// The unit exceeds C0's 81,919 input bytes, so drop indentation and
+// whole-line comments first. The compiled image is the same. Build the
+// filter in a child so its buffers stay out of this arena.
+let trimmed_unit :=
+  | (dir full : bytes) : bytes -> (
+    let unit := append_bytes (dir, "guards-check.lr");
+    let pid := checked (host_fork 0, "trim fork");
+    let _ := match pid with
+      | 0 -> (
+        let trim := compile (dir, "lyren/build/native/bind_input.lr", "guards-trim");
+        let _ := run (dir, trim, full, unit, false, 0);
+        process_exit 0
+      )
+      | _ -> expect_exit (pid, 0, "guards trim");
+    unit
+  )
+
+let word_stop :=
+  | (names : bytes) (i : u32) : u32 -> match i < (size names) with
+    | false -> i
+    | true  -> match get (names, i) with
+      | 32 -> i
+      | _  -> word_stop names (i + 1)
+
+let copy_word :=
+  | (names leaf : bytes) (start i : u32) : bytes -> match i < (size leaf) with
+    | false -> leaf
+    | true  -> (
+      let _ := put (leaf, i, get (names, start + i));
+      copy_word names leaf start (i + 1)
+    )
+
+let fixture_names :=
+  | (fd : u32) (buffer base names : bytes) (i : u32) : u32 ->
+    match i < (size names) with
+      | false -> 0
+      | true  -> (
+        let stop := word_stop names i;
+        let leaf := copy_word names (alloc (stop - i)) i 0;
+        let path := append_bytes (base, append_bytes (leaf, ".lr"));
+        let _ := source_part (fd, buffer, path);
+        fixture_names fd buffer base names (stop + 1)
+      )
+
+// The rows come first, then every fixture. Each fixture names its row in
+// its first line.
+let guard_input :=
+  | (dir buffer : bytes) : bytes -> (
+    let path := append_bytes (dir, "guards-input");
+    let fd := checked (open_file (path, 577, 384), path);
+    let _ := source_part (fd, buffer, "lyren/.x/tests/guards.jsonl");
+    let _ := source_part (fd, buffer, "tests/compiler/guards/cases.jsonl");
+    let rows := "lyren/.x/tests/guards/";
+    let _ := fixture_names fd buffer rows (guard_rows 0) 0;
+    let cases := "tests/compiler/guards/cases/";
+    let _ := fixture_names fd buffer cases (guard_cases 0) 0;
+    let _ := checked (host_close fd, path);
+    path
+  )
+
+// A failed replay prints its listing up to the failure before this suite
+// stops, so the log shows the row and the reason.
+let replay_or_report :=
+  | (dir exe input output : bytes) : u32 -> (
+    let error := append_bytes (dir, "stderr");
+    let pid := spawn (arg (exe, no_args), input, output, error, false);
+    let code := match wait_process pid with
+      | failed n -> 1
+      | signaled n -> 1
+      | exited n -> n;
+    match code with
+      | 0 -> 0
+      | _ -> (
+        let listing := alloc 8192;
+        let n := checked (read_file (output, listing), output);
+        let _ := write_part (2, listing, 0, n);
+        fail "guard replay failed"
+      )
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let _ := select_output 2;
+    let _ := require ((argc 0) == 3, "usage: guards LOWER0 DIR");
+    let dir := append_bytes (path_arg 2, "/");
+    let buffer := alloc 65536;
+    let unit := trimmed_unit dir (guard_unit dir buffer);
+    let replay := compile (dir, unit, "guards-check");
+    let input := guard_input dir buffer;
+    let rows := append_bytes (dir, "guards-rows.out");
+    let _ := replay_or_report dir replay input rows;
+    let _ := identical ("tests/compiler/guards/rows.txt", rows);
+    show "guard rows passed against the next-dialect checker\n"
+  )
