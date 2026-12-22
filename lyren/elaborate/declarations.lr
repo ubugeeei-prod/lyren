@@ -250,28 +250,43 @@ let check_signature :=
       )
   )
 
-// Check a declaration once. Its own computation starts with no effects,
-// no guard and a scope floor above every local of the caller.
+// A declaration's own computation starts with no effects, no guard and a
+// scope floor above every local of the declaration that uses it.
+let check_fresh :=
+  | (b e : bytes) (index : u32) : u32 -> (
+    let _ := set_declaration e index 1 0 0;
+    let floor := scope_floor e;
+    let saved_guard := guard_floor e;
+    let saved_effects := effects e;
+    let _ := store_word e 20 (binding_count e);
+    let _ := store_word e 24 outside_guard;
+    let _ := store_word e 28 0;
+    let (kind, found) := elaborate_declaration b e index;
+    let ty := check_signature b e index found;
+    let _ := store_word e 20 floor;
+    let _ := store_word e 24 saved_guard;
+    let _ := store_word e 28 saved_effects;
+    let _ := set_declaration e index 2 kind ty;
+    ty
+  )
+
+// Check a declaration once, on first use. A use of a later declaration
+// nests its check inside the user's, up to the nesting limit.
 let check_declaration :=
-  | (b e : bytes) (index : u32) : u32 -> match declaration_state e index with
-    | 2 -> declaration_type e index
-    | 1 -> unsupported e missing_recursion (node_start b (declaration_name e index))
-    | _ -> (
-      let _ := set_declaration e index 1 0 0;
-      let floor := scope_floor e;
-      let saved_guard := guard_floor e;
-      let saved_effects := effects e;
-      let _ := store_word e 20 (binding_count e);
-      let _ := store_word e 24 outside_guard;
-      let _ := store_word e 28 0;
-      let (kind, found) := elaborate_declaration b e index;
-      let ty := check_signature b e index found;
-      let _ := store_word e 20 floor;
-      let _ := store_word e 24 saved_guard;
-      let _ := store_word e 28 saved_effects;
-      let _ := set_declaration e index 2 kind ty;
-      ty
-    )
+  | (b e : bytes) (index : u32) : u32 -> (
+    let at := node_start b (declaration_name e index);
+    let nested := load_word e 48;
+    match declaration_state e index with
+      | 2 -> declaration_type e index
+      | 1 -> unsupported e missing_recursion at
+      | _ when nested == elaborate_nesting_limit -> exhausted e limit_nesting at
+      | _ -> (
+        let _ := store_word e 48 (nested + 1);
+        let ty := check_fresh b e index;
+        let _ := store_word e 48 nested;
+        ty
+      )
+  )
 
 // A nominal declaration used as a value is its representation constructor.
 let declaration_value_type :=
