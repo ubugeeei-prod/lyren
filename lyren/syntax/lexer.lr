@@ -90,8 +90,24 @@ let lex_trivia :=
       | 9  -> lex_trivia b (i + 1) n
       | 13 -> lex_trivia b (i + 1) n
       | 47 when (source_byte b (i + 1)) == 47 ->
-        lex_trivia b (lex_line_end b (i + 2) n) n
+        lex_trivia b (lex_comment_end b (i + 2) n) n
       | _ -> i
+  )
+
+// A line comment ends before its line break, at the end of input or before
+// a byte outside valid UTF-8, which then lexes as an error token of its own.
+let lex_comment_end :=
+  | (b : bytes) (i n : u32) : u32 -> (
+    let c := source_byte b i;
+    let end := match c < 128 with
+      | true  -> i + 1
+      | false -> lex_sequence_end b i;
+    match c with
+      | 10 -> i
+      | 13 -> i
+      | _ when i == n -> n
+      | _ when end == i -> i
+      | _ -> lex_comment_end b end n
   )
 
 let lex_digits_end :=
@@ -106,8 +122,7 @@ let lex_number_end :=
   | (b : bytes) (i : u32) : u32 -> (
     let whole := lex_digits_end b i;
     let point := match source_byte b whole with
-      | 46 when lex_digit (source_byte b (whole + 1)) ->
-        lex_digits_end b (whole + 1)
+      | 46 when lex_digit (source_byte b (whole + 1)) -> lex_digits_end b (whole + 1)
       | _ -> whole;
     match source_byte b point with
       | 101 -> lex_exponent_end b point
@@ -183,14 +198,6 @@ let lex_line_break :=
     | 13 -> true
     | _  -> false
 
-// The first line break at or after i, or the end of input.
-let lex_break :=
-  | (b : bytes) (i n : u32) : u32 -> match i == n with
-    | true  -> n
-    | false -> match lex_line_break (source_byte b i) with
-      | true  -> i
-      | false -> lex_break b (i + 1) n
-
 // Text ends at the next unescaped quote on its line, after any holes. A
 // line break, the end of input or a byte outside valid UTF-8, which no str
 // holds, before it leaves an error token, never a repaired string. A raw
@@ -200,7 +207,6 @@ let lex_text :=
     | true  -> (token_error, n)
     | false -> (
       let c := source_byte b i;
-      let next := source_byte b (i + 1);
       match true with
         | _ when c == 34 -> (token_string, i + 1)
         | _ when lex_line_break c -> (token_error, i)
@@ -212,7 +218,7 @@ let lex_text :=
         )
         | _ when raw -> lex_text b (i + 1) n raw
         | _ when c == 92 -> lex_text b (lex_escape_end b i n) n raw
-        | _ when lex_opens_hole c next -> (
+        | _ when lex_opens_hole c (source_byte b (i + 1)) -> (
           let (kind, end) := lex_interpolation b i n;
           match kind == token_error with
             | true  -> (token_error, end)
@@ -247,13 +253,11 @@ let lex_hole :=
     | true  -> (token_error, n)
     | false -> (
       let c := source_byte b i;
-      let comment := match c == 47 with
-        | true  -> (source_byte b (i + 1)) == 47
-        | false -> false;
       match c with
         | 125 when braces == 0 -> (token_string, i + 1)
         | 125 -> lex_hole b (i + 1) n (braces - 1)
         | 123 -> lex_hole b (i + 1) n (braces + 1)
+        | 47 when (source_byte b (i + 1)) == 47 -> (token_error, lex_comment_end b i n)
         | 34 -> (
           let (kind, end) := lex_quote b i n false;
           match kind == token_error with
@@ -266,7 +270,6 @@ let lex_hole :=
             | true  -> (token_error, end)
             | false -> lex_hole b end n braces
         )
-        | _ when comment -> (token_error, lex_break b i n)
         | _ when lex_line_break c -> (token_error, i)
         | _ when 127 < c -> (
           let end := lex_sequence_end b i;
@@ -650,10 +653,7 @@ let lex_bom_end :=
 // The table ends with one end token at the source length.
 let lex_tokens :=
   | (b : bytes) (i n : u32) : u32 -> (
-    let from := match i with
-      | 0 -> lex_bom_end b 0
-      | _ -> i;
-    let start := lex_trivia b from n;
+    let start := lex_trivia b (lex_bom_end b i) n;
     match start == n with
       | true  -> add_token b token_eof n n
       | false -> (
