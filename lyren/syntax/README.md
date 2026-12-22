@@ -72,7 +72,9 @@ atom        = name | number | string | group
 quantity    = "0" | "1" | name | "(" quantity ")"
 group       = "(" [elements] ")" | "[" [elements] "]" | "{" [elements] "}"
 elements    = element ("," element)* [","] | element (";" element)* [";"]
-element     = binding | sum | expression [":" expression] [":=" expression]
+element     = binding | sum | spread
+            | expression [":" expression] [":=" expression]
+spread      = ".." expression                -- a product component only
 binding     = "let" atom+ [":" expression] ":=" value      -- then ";"
 value       = scope | ["with"] expression    -- rule 13 picks the reading
 sum         = ("|" atom*)+                   -- the first header ends at | or )
@@ -228,6 +230,15 @@ any other scalar outside these sets is one error token.
     binds tighter than a prefix or infix operator: `-f x? + 1` reads as
     `(+ (- (? (app f x))) 1)`. Several may follow one another. The layout
     keeps each `?` against what it tries.
+16. Two leading dots on a component of a product
+    [spread a value](../.x/spec/02-language.md#labels-spread-and-assignment),
+    as in `(..base, y := 2)` from rule R169, `(..p, 0)` from R171 and the
+    braces of named arguments, `f {..defaults, size := 4}`. A spread takes
+    no type or `:=` and prints as `(spread base)`. Like a field, a lone
+    spread in parentheses lacks the comma of a singleton product. A
+    sequence, a selection and brackets make no product, so there the dots
+    stay junk with the operand after them, as in `(error .. a)`. The
+    layout keeps the dots against the operand.
 
 Infix operators bind, from the loosest: the path former `=`, `|>`, `||`,
 `&&`, the comparisons, `|`, `^`, `&`, the shifts `<<` and `>>`, `+` and
@@ -268,6 +279,7 @@ before it.
 | `xs[i` | the index keeps its brackets with `(missing close)` |
 | `(x @ : a)` | the usage keeps `(missing quantity)` |
 | `(x := 1)` | the field keeps `(missing comma)` |
+| `(..a; b)`, `[..xs]` | the dots stay an error with their operand, `(error .. a)` |
 | `(a; x := 2)` | the update keeps `(missing semicolon)` |
 | `(\| x \| y -> 1)` | a sum of `x` and `y` keeps `-> 1` as an error |
 | `(let x := 1)` | the binding keeps `(missing body)` |
@@ -306,6 +318,7 @@ spelling. Every other node is a parenthesized list.
 | Usage | `(@ x 1)` |
 | Path | `(= x y)` |
 | Field, update, rename | `(field x 1)`, `(update x 2)`, `(rename local answer)` |
+| Spread | `(spread base)` |
 | Selection, index, prefix | `(. ieee equal)`, `(index xs (brackets i))`, `(- 0.0)` |
 | Postfix `?` | `(? (app request (group)))` |
 | Comparison chain | `(chain a (< b) (<= c))`, one link per comparison |
@@ -423,8 +436,8 @@ bytes of U+1F600.
 
 ## Not yet
 
-Declared precedence graphs, spreads and ranges with `..` and exponents
-in numbers are missing. The tree keeps a string with holes, lines or the
+Declared precedence graphs, ranges with `..` and exponents in numbers
+are missing. The tree keeps a string with holes, lines or the
 raw prefix as one leaf. It does not parse the expressions in holes. No
 consumer reads literal contents yet: the next-dialect checker reports a
 raw literal and a hole unsupported, and the reference evaluator logs a
@@ -439,10 +452,11 @@ from these trees. The
 [next-dialect checker](../elaborate/) checks complete trees of
 declarations.
 The checker, the evaluator and the generator do not read a scope,
-brackets, an index, `?` or a chain yet, and the tree image's kind table
-stops before them. The editor reports a scope's missing body with the message for a
-clause body and an open bracket as an open parenthesis. Byte ranges such
-as `s[i..j]` need a `..` token. The `cleanup` row of
+brackets, an index, `?`, a chain or a spread yet, and the tree image's
+kind table stops before them. The editor reports a scope's missing body
+with the message for a clause body and an open bracket as an open
+parenthesis. The specification ranks no range operator yet, so a byte
+range such as `s[i..j]` keeps its dots as an error. The `cleanup` row of
 [usage.jsonl](../../tests/elaboration/usage.jsonl), written before the
 handler rules, spells `let _ := with defer (finish x);`, which rule 13
 reads as a scope around `finish x`. Its callback reading needs

@@ -318,15 +318,22 @@ chain of `<`, `<=` and `==` sits under `&&`, `(a < b) < c` stays one
 comparison of a group, and `a < b <` keeps a missing operand in its last
 link. Three read `**`: `a ** b ** c` from [R232](../../cases/R232.lr)
 nests to the right, `2 * x ** 2 + y * z` binds it tightest, and a spaced
-`a * * b` stays two multiplications with a missing operand.
+`a * * b` stays two multiplications with a missing operand. Eight read
+spreads from rule 16: `(..base, y := 2)` from [R169](../../cases/R169.lr),
+`(..p, 0)` from [R171](../../cases/R171.lr),
+`buf (..x, data := [1, 2, 3])` from [R178](../../cases/R178.lr) and
+named arguments `f {..defaults, size := 4}` complete, while a lone
+`(..a)` misses its comma, `(..a; b)` and `[..xs, 1]` keep the dots as an
+error, and `(.., a)` misses the spread operand.
 
-Six layouts follow: `visit [7,8] f` keeps the space before its
+Seven layouts follow: `visit [7,8] f` keeps the space before its
 argument, `ref xs[ 0 ]` keeps the index against `xs`, a sequence of a
 literal binding and an index breaks like any sequence,
 `request () ?` loses the space before its `?`, `frame_length` aligns
-the arrows of its two clauses, and the guard `0<x<10` spaces its chain.
+the arrows of its two clauses, the guard `0<x<10` spaces its chain, and
+`( .. base ,y:=2 )` keeps the dots against `base`.
 The runner checks the summary line,
-`brackets: 33 cases, 6 layouts at a fixed point`.
+`brackets: 41 cases, 7 layouts at a fixed point`.
 
 ## Corpora
 
@@ -370,6 +377,7 @@ exercise the recursion of both passes.
 | `n` | `x + x + ...` | 62 operators | Height |
 | `n` | Nested scopes `with h (...)` | 15 | Depth |
 | `n` | Nested brackets | 15 | Depth |
+| `n` | Nested spreads `(..(..x,),)` | 15 | Depth |
 | `n` | Indices `x[0][0]...` | 61 | Height |
 | `n` | Handlers `(let x := with ...; x)` | 20 | Height, and depth at 64 |
 | `s` | Source bytes | 65,535 | Source |

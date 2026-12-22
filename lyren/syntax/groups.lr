@@ -5,9 +5,48 @@
 // An element of a group can carry a type: (x : u32). One that starts with
 // let is a local binding, or nothing if the let starts a declaration.
 let parse_element :=
-  | (b : bytes) : u32 -> match (cursor_kind b) == token_let with
-    | true  -> parse_binding b
-    | false -> parse_typed b
+  | (b : bytes) : u32 -> (
+    let kind := cursor_kind b;
+    match true with
+      | _ when kind == token_let    -> parse_binding b
+      | _ when kind == token_spread -> parse_spread b
+      | _ -> parse_typed b
+  )
+
+// Two leading dots on a component spread a value into the product, as in
+// (..base, y := 2) from rule R169. The spread takes no type or :=.
+let parse_spread :=
+  | (b : bytes) : u32 -> (
+    let start := cursor_start b;
+    let _ := cursor_skip b;
+    let value := match value_start (cursor_kind b) with
+      | true  -> parse_expression b mode_arrows
+      | false -> parse_missing b missing_operand;
+    let node := new_node b tree_spread 0 start (cursor_after b);
+    adopt b node value
+  )
+
+// A spread belongs to a product, so in a sequence, a selection or brackets
+// it becomes junk in place, as parse_junk would have read it: an error
+// that spans the dots and keeps the operand, (error .. a).
+let refuse_spread :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let start := node_start b node;
+    let _ := count_repair b start;
+    let _ := put (b, node, tree_error);
+    let _ := put (b, node + 1, token_spread);
+    store_word b (node + 8) (start + 2)
+  )
+
+let refuse_spreads :=
+  | (b : bytes) (element : u32) : u32 -> match element with
+    | 0 -> 0
+    | _ -> (
+      let _ := match (node_kind b element) == tree_spread with
+        | true  -> refuse_spread b element
+        | false -> 0;
+      refuse_spreads b (next_sibling b element)
+    )
 
 // Only an element of a group can be a constructor list, which the
 // declaration grammar always parenthesizes.
@@ -105,6 +144,7 @@ let parse_elements :=
 // trailing one sets the detail byte. Return the first and last nodes of
 // the content.
 // In a selection a comma separates names, and an assignment renames.
+// Parentheses and braces outside a selection may make a product.
 let parse_items :=
   | (b : bytes) (close : u32) (selection : bool) : (u32, u32) -> (
     let start := cursor_start b;
@@ -112,23 +152,32 @@ let parse_items :=
     let named := match selection with
       | true  -> role_rename
       | false -> role_field;
+    let product := match selection with
+      | true  -> false
+      | false -> opposite (close == 93);
     match cursor_kind b with
-      | 44 -> parse_listed b start first 44 named
-      | 59 -> parse_listed b start first 59 role_update
-      | _  -> parse_single b first close named
+      | 44 -> parse_listed b start first 44 named product
+      | 59 -> parse_listed b start first 59 role_update false
+      | _  -> parse_single b first close named product
   )
 
 // A lone assignment in braces supplies an argument by name, and in a
 // selection it renames. Elsewhere in parentheses it is a field that lacks
 // the comma a singleton product needs, so (x := 1) and (x := (1, 2)) keep
-// a missing comma.
+// a missing comma, and so does a lone spread (..a).
 let parse_single :=
-  | (b : bytes) (first close role : u32) : (u32, u32) -> (
-    let assigned := (node_kind b first) == tree_assignment;
+  | (b : bytes) (first close role : u32) (product : bool) : (u32, u32) -> (
+    let _ := match product with
+      | true  -> 0
+      | false -> refuse_spreads b first;
+    let kind := node_kind b first;
+    let component := match kind == tree_assignment with
+      | true  -> true
+      | false -> kind == tree_spread;
     let complete := match close == 125 with
       | true  -> true
       | false -> role == role_rename;
-    let held := match assigned with
+    let held := match component with
       | false -> first
       | true  -> (
         let _ := assign_roles b first role;
@@ -140,13 +189,16 @@ let parse_single :=
     (first, last)
   )
 
-// Commas make a product of fields and values, semicolons a sequence of
-// updates and expressions. An update needs its semicolon, so one that
-// ends a sequence keeps a missing semicolon.
+// Commas make a product of fields, spreads and values, semicolons a
+// sequence of updates and expressions. An update needs its semicolon, so
+// one that ends a sequence keeps a missing semicolon.
 let parse_listed :=
-  | (b : bytes) (start first separator role : u32) : (u32, u32) -> (
+  | (b : bytes) (start first separator role : u32) (product : bool) : (u32, u32) -> (
     let (last, trailing) := parse_elements b separator first;
     let _ := assign_roles b first role;
+    let _ := match product with
+      | true  -> 0
+      | false -> refuse_spreads b first;
     let open_update := match trailing with
       | true  -> false
       | false -> match role == role_update with
