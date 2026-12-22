@@ -122,7 +122,22 @@ at its UTF-16 range, and the built-in linter adds its warnings as usual.
 A missing node has zero width at the end of the token before it. For
 `let f := | x -> x | y` and `let g := 0` on the next line, the clause
 `| y` lacks its arrow and body, so N2 and N3 sit at line 0, character 21,
-and `g` keeps no error. A complete tree adds no error.
+and `g` keeps no error.
+
+The [next-dialect checker](../elaborate/) then checks a complete tree
+without running it, and its first verdict adds one item. The item covers
+the outermost node that starts at the verdict's offset. So for
+`let f := | (x : u32) : u32 -> x` and `let n : bool := f 1` two lines
+below, N30 covers `: bool` at line 2, characters 6 to 12. An accepted
+unit adds nothing. A recovered tree keeps its syntax errors alone, since
+the checker never rejects one.
+
+| Code | Severity | Verdict |
+| --- | --- | --- |
+| N30 | Error | A rule rejects the unit, as in `Rejected by the type check` |
+| N31 | Hint | The checker does not support a form yet, as in `Not checked yet: unsupported binder` for `\| x -> x` |
+| N32 | Warning | A [checker limit](../elaborate/README.md#limits-and-cost) stopped it, as in `Not checked: the checker's nesting limit was reached` |
+| N33 | Warning | The checker gave no verdict, as after a trap |
 
 A missing `)` or `}` also carries related information at the token that
 opened its group, which may lie lines before the end of the group. In
@@ -205,12 +220,13 @@ They share UTF-16 coordinates, hover ranges and snapshot framing.
   and the rows of dependent hover. The [CLI filter][checker] links the same
   checker with the specializer and has its own request protocol.
 
-Next-dialect sources need two more filters. `lsp_parse` is the
+Next-dialect sources need three more filters. `lsp_parse` is the
 [parse filter](../elaborate/parse.lr) after the five parser sources of
 the [syntax library](../syntax/). `lsp_syntax` joins
-`../syntax/arena.lr`, `../elaborate/tree.lr`, [syntax.lr](syntax.lr) and
-[outline.lr](outline.lr), so it loads the tree image that `lsp_parse`
-writes and never parses.
+`../syntax/arena.lr`, `../elaborate/tree.lr`, [syntax.lr](syntax.lr),
+[verdicts.lr](verdicts.lr) and [outline.lr](outline.lr), so it loads the
+tree image that `lsp_parse` writes and never parses. `lsp_check` is the
+[checker filter](../elaborate/README.md) in the order of its README.
 
 [checker]: ../compiler/dependent/README.md#checker-source-order
 
@@ -233,9 +249,12 @@ suite. The host keeps lint and optional template diagnostics for suites
 and sends the result to the renderer as operation 6. Only the router
 needs to distinguish suites from dependent declarations.
 Operation 15 carries a next-dialect snapshot. The host sends request I
-and the text to `lsp_parse`, then request I and its tree image to
-`lsp_syntax`. After a limit failure it sends request F, a count byte,
-the first 32 bytes at most of the failure and the text instead.
+and the text to `lsp_parse`, then request C and its tree image to
+`lsp_check`. It sends `lsp_syntax` request V, a count byte, at most 32
+bytes of the checker's verdict line and the image. The count is 0 when
+the checker exits with a nonzero status. After a limit failure it sends
+request F, a count byte, the first 32 bytes at most of the failure and
+the text instead.
 `lsp_syntax` writes the diagnostic items, which the renderer copies
 before the lint warnings. Bytes 2 and 3 enclose related information,
 which the renderer drops for a URI over 4,096 bytes, and byte 1 inside
@@ -247,7 +266,7 @@ of each position follows the ID, each after a tab. For A the offsets of
 both ends of the range and the JSON-encoded URI follow, each after a tab.
 The host sends `lsp_syntax` that byte,
 the rest as a packet and the tree image if the parse succeeded, and its
-output is the whole reply. The three next-dialect filters lie beside
+output is the whole reply. The four next-dialect filters lie beside
 `lsp_server`, and only the child that runs one builds its path, so the
 long-lived host allocates no path per request.
 Operation 9 drops the snapshot.
