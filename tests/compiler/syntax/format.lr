@@ -1,33 +1,6 @@
-// Format each bars row. The layouts below follow the rules in
-// lyren/syntax/README.md and were written before the formatter ran: bars
-// one level below their owner, arms one level below the line that
-// introduces the match, and a broken group with one element per line.
-let format_expected :=
-  | (id : bytes) : bytes -> match true with
-    | _ when check_same id "plain" 0 -> "x | y\n"
-    | _ when check_same id "body" 0 -> "| x -> (x | y)\n"
-    | _ when check_same id "arms" 0 -> "match x with\n  | a -> 0\n  | b -> 1\n"
-    | _ when check_same id "tight" 0 -> "match x with\n  | a -> 0\n  | b -> 1\n"
-    | _ when check_same id "subject" 0 -> "match a | b with\n  | x -> x\n"
-    | _ when check_same id "guard" 0 -> "| x when f x | y -> z\n"
-    | _ when check_same id "pipe" 0 -> "| x -> x |> f\n| y -> y\n"
-    | _ when check_same id "logical" 0 -> "| x -> a || b\n| y -> y\n"
-    | _ when check_same id "nested" 0 -> check_join
-      "match a with\n  | x -> match b with\n"
-      "    | y -> 0\n    | z -> 1\n"
-    | _ when check_same id "resume" 0 -> check_join
-      "match a with\n  | x -> (\n    match b with\n"
-      "      | y -> 0\n  )\n  | z -> 1\n"
-    | _ when check_same id "callback" 0 ->
-      "| x -> (\n  | y -> (x | y)\n)\n| z -> f\n"
-    | _ when check_same id "precedence" 0 -> "| x -> f x + n\n| y -> 2\n"
-    | _ when check_same id "nullary" 0 -> "| -> (a | b)\n"
-    | _ when check_same id "string" 0 -> "| x -> \"|\"\n| y -> \"||\"\n"
-    | _ when check_same id "sum" 0 -> "| a -> (a | b)\n"
-    | _ when check_same id "sequence" 0 ->
-      "(\n  match a with\n    | x -> f x;\n  g y\n)\n"
-    | _ -> ""
-
+// Layout and tree helpers shared by the syntax tests. The bars layouts
+// written from the rules live in layouts.lr, the only program that needs
+// them, so the other units keep room under C0's input limit.
 let format_copy :=
   | (out : bytes) : bytes -> (
     let length := output_length out;
@@ -69,56 +42,6 @@ let format_tree :=
     let _ := syntax_observe b out observe_spelled root;
     check_require id (check_same (format_copy out) plain 0) "tree changed"
   )
-
-let format_crlf :=
-  | (text target : bytes) (i at : u32) : u32 -> match i < (size text) with
-    | false -> at
-    | true  -> (
-      let c := get (text, i);
-      let moved := match c == 10 with
-        | true  -> (
-          let _ := put (target, at, 13);
-          at + 1
-        )
-        | false -> at;
-      let _ := put (target, moved, c);
-      format_crlf text target (i + 1) (moved + 1)
-    )
-
-let crlf_text :=
-  | (text : bytes) : bytes -> (
-    let target := alloc ((size text) * 2);
-    rewrite_exact target (format_crlf text target 0 0)
-  )
-
-// A complete row must keep its tree and reach a fixed point. Line breaks
-// between tokens cannot change the layout, and CRLF input keeps CRLF.
-let format_complete :=
-  | (id b out source plain : bytes) : u32 -> (
-    let text := format_of id b out source;
-    let broken := broken_lines b source;
-    let _ := format_same id text (format_expected id);
-    let _ := format_tree id b out text plain;
-    let _ := format_same id (format_of id b out text) text;
-    let _ := format_same id (format_of id b out broken) text;
-    let _ := format_same id (format_of id b out (respaced source "\n")) text;
-    let crlf := format_of id b out (respaced source "\r\n");
-    let _ := format_same id crlf (crlf_text text);
-    let noted := format_of id b out (respaced source "\n// | x -> y\n");
-    let _ := format_tree id b out noted plain;
-    format_same id (format_of id b out noted) noted
-  )
-
-// A recovered tree is never laid out. The caller keeps the source as it is.
-let format_row :=
-  | (id b out source : bytes) (complete : bool) (plain : bytes) : u32 ->
-    match complete with
-      | true  -> format_complete id b out source plain
-      | false -> (
-        let root := syntax_parse_text b source;
-        let formatted := syntax_format b out root;
-        check_require id (opposite formatted) "laid out a recovered tree"
-      )
 
 let show_tree :=
   | (id actual want : bytes) : u32 -> (
