@@ -24,8 +24,17 @@ let bucket :=
     2 * (hash % count)
   )
 
-let chain_next :=
+// Links are one-based and zero ends a walk. A bucket holds its latest line.
+// Each line links to the previous and the next line in its bucket.
+let earlier :=
   | (doc : revision, line : u32) -> half (rows doc, (line_record line) + 8)
+
+let later :=
+  | (doc : revision, line : u32) -> half (rows doc, (line_record line) + 10)
+
+// The old line whose node a line reuses, or zero for a fresh line.
+let origin :=
+  | (doc : revision, line : u32) -> half (rows doc, (line_record line) + 12)
 
 // A line starts at p after an LF, or after a CR that is not part of a CRLF.
 let line_starts :=
@@ -93,63 +102,85 @@ let reload_window :=
     edit_window (old, doc, start, end, added, length)
   )
 
-// Equal lines share a bucket. Walk the new lines already in it back to
-// kept, since only replaced lines can have adopted an old ID.
-let claimed :=
-  | (doc : revision, link : u32, kept : u32, id : u32) : bool -> match true with
-    | _ when link < (kept + 1) -> false
-    | _ when (line_id (doc, link - 1)) == id -> true
-    | _ -> claimed (doc, chain_next (doc, link - 1), kept, id)
-
-// A replaced line may adopt an equal old line's ID once per revision.
-let adoptable :=
+// Compare a line of doc with text[start, stop). A hash narrows each search
+// and this full comparison protects against collisions. Visiting the line
+// costs one unit, and comparing its bytes one more per byte.
+let same_line :=
   | (
-    old : revision, doc : revision, line : u32, head : u32, kept : u32,
-    start : u32, end : u32
-  ) -> (
-    let at := byte_start (old, line);
-    let length := (byte_start (old, line + 1)) - at;
-    let equal := match length == (end - start) with
-      | true  -> equal_span (source doc, source old, start, end, at)
-      | false -> false;
-    match equal with
-      | true  -> match claimed (doc, head, kept, line_id (old, line)) with
-        | true  -> false
-        | false -> true
-      | false -> false
+    doc : revision, line : u32, text : bytes, start : u32, stop : u32
+  ) : (bool, u32) -> (
+    let at := byte_start (doc, line);
+    let length := (byte_start (doc, line + 1)) - at;
+    match length == (stop - start) with
+      | true  -> (equal_span (text, source doc, start, stop, at), length + 1)
+      | false -> (false, 1)
   )
 
-// Bucket links are one-based and list later lines first. Only old lines in
-// [kept, resume) were replaced. A hash narrows the search, then a full byte
-// comparison protects against collisions.
-let find_line :=
+// The latest replaced line before this one with the same bytes. Every new
+// line from kept up to the current one replaced old bytes.
+let previous_equal :=
   | (
-    old : revision, doc : revision, link : u32, head : u32,
-    kept : u32, resume : u32, start : u32, end : u32
-  ) : u32 -> match link < (kept + 1) with
-    | true  -> 0
+    doc : revision, link : u32, kept : u32, start : u32, stop : u32, cost : u32
+  ) : (u32, u32) -> match link < (kept + 1) with
+    | true  -> (0, cost)
     | false -> (
       let line := link - 1;
-      let next := chain_next (old, line);
-      let usable := match line < resume with
-        | true  -> adoptable (old, doc, line, head, kept, start, end)
-        | false -> false;
-      match usable with
-        | true  -> link
-        | false -> find_line (old, doc, next, head, kept, resume, start, end)
+      let (equal, units) := same_line (doc, line, source doc, start, stop);
+      let spent := cost + units;
+      match equal with
+        | true  -> (link, spent)
+        | false -> previous_equal (doc, earlier (doc, line), kept, start, stop, spent)
     )
 
-let lookup_line :=
+// Walk down a bucket to its earliest line at or after kept.
+let lowest :=
+  | (
+    old : revision, link : u32, kept : u32, found : u32, cost : u32
+  ) : (u32, u32) -> match link < (kept + 1) with
+    | true  -> (found, cost)
+    | false -> lowest (old, earlier (old, link - 1), kept, link, cost + 1)
+
+// Walk up a bucket from link to the first old line before resume with the
+// same bytes.
+let next_equal :=
+  | (
+    old : revision, text : bytes, link : u32, resume : u32,
+    start : u32, stop : u32, cost : u32
+  ) : (u32, u32) -> match link with
+    | 0 -> (0, cost)
+    | _ when resume < link -> (0, cost)
+    | _ -> (
+      let line := link - 1;
+      let (equal, units) := same_line (old, line, text, start, stop);
+      let spent := cost + units;
+      match equal with
+        | true  -> (link, spent)
+        | false -> next_equal (old, text, later (old, line), resume, start, stop, spent)
+    )
+
+// Old lines in [kept, resume) were replaced. The k-th replaced line with
+// some bytes adopts the k-th replaced old line with the same bytes, so equal
+// lines keep their order and no old line is adopted twice. The first line
+// of its kind walks its old bucket from the earliest replaced line. Each
+// later one continues after the old line that the previous equal line
+// adopted, and adopts none once that one found none.
+let adopt :=
   | (
     old : revision, doc : revision, kept : u32, resume : u32,
-    start : u32, end : u32, hash : u32
-  ) -> match kept == resume with
-    | true  -> 0
-    | false -> (
-      let link := half (heads old, bucket (old, hash));
-      let head := half (heads doc, bucket (doc, hash));
-      find_line (old, doc, link, head, kept, resume, start, end)
-    )
+    start : u32, stop : u32, hash : u32, cost : u32
+  ) : (u32, u32) -> (
+    let head := half (heads doc, bucket (doc, hash));
+    let (twin, spent) := previous_equal (doc, head, kept, start, stop, cost);
+    let prior := match twin with
+      | 0 -> 0
+      | _ -> origin (doc, twin - 1);
+    let top := half (heads old, bucket (old, hash));
+    let (link, steps) := match true with
+      | _ when twin == 0  -> lowest (old, top, kept, 0, spent)
+      | _ when prior == 0 -> (0, spent)
+      | _                 -> (later (old, prior - 1), spent);
+    next_equal (old, source doc, link, resume, start, stop, steps)
+  )
 
 let reuse_line :=
   | (old : revision, doc : revision, line : u32, start : u32) -> (
@@ -170,28 +201,38 @@ let fresh_line :=
     (id, length, count)
   )
 
+// Push the line onto its bucket and link the previous latest line forward
+// to it. Its origin is link, the one-based old line it reuses.
 let save_line :=
   | (
-    doc : revision, line : u32, hash : u32, id : u32, length : u32, count : u32
+    doc : revision, line : u32, hash : u32, link : u32, node : (u32, u32, u32)
   ) -> (
+    let (id, length, count) := node;
     let index := rows doc;
     let p := line_record line;
     let slot := bucket (doc, hash);
     let chain := heads doc;
+    let previous := half (chain, slot);
 
+    let _ := match previous with
+      | 0 -> 0
+      | _ -> set_half (index, (line_record (previous - 1)) + 10, line + 1);
     let _ := set_wide (index, p + 4, id);
-    let _ := set_half (index, p + 8, half (chain, slot));
-    let _ := set_half (index, p + 10, length);
-    let _ := set_half (index, p + 12, count);
+    let _ := set_half (index, p + 8, previous);
+    let _ := set_half (index, p + 10, 0);
+    let _ := set_half (index, p + 12, link);
+    let _ := set_half (index, p + 14, length);
+    let _ := set_half (index, p + 16, count);
     set_half (chain, slot, line + 1)
   )
 
 // Kept lines and lines from byte from on reuse their old line by position,
-// without a comparison. Each line from byte from on advances resume.
+// without a comparison. Each line from byte from on advances resume. The
+// header records the cost of adopting the lines in between.
 let index_lines :=
   | (
     old : revision, doc : revision, kept : u32, resume : u32, from : u32,
-    line : u32, start : u32, end : u32, units : u32
+    line : u32, start : u32, end : u32, units : u32, cost : u32
   ) : u32 -> (
     let index := rows doc;
     let p := line_record line;
@@ -200,28 +241,32 @@ let index_lines :=
     match true with
       | _ when start == end -> (
         let _ := set_half (index, 8, line);
+        let _ := set_wide (index, cost_field, cost);
         accepted
       )
       | _ when (line * 2) == (size (heads doc)) -> full_snapshot
       | _ -> (
         let (stop, next, hash) := scan_line (source doc, start, end, units, 0);
         let after_change := from < (start + 1);
-        let link := match true with
-          | _ when line < kept -> line + 1
-          | _ when after_change -> resume + 1
-          | _ -> lookup_line (old, doc, kept, resume, start, stop, hash);
+        let (link, spent) := match true with
+          | _ when line < kept -> (line + 1, cost)
+          | _ when after_change -> (resume + 1, cost)
+          | _ when kept == resume -> (0, cost)
+          | _ -> adopt (old, doc, kept, resume, start, stop, hash, cost);
         let node := match link with
           | 0 -> fresh_line (doc, start, stop)
           | _ -> reuse_line (old, doc, link - 1, start);
         let (id, _, _) := node;
-        let later := match after_change with
+        let next_resume := match after_change with
           | true  -> resume + 1
           | false -> resume;
         match id with
           | 0 -> exhausted_identity
           | _ -> (
-            let _ := save_line (doc, line, hash, node);
-            index_lines (old, doc, kept, later, from, line + 1, stop, end, next)
+            let _ := save_line (doc, line, hash, link, node);
+            index_lines (
+              old, doc, kept, next_resume, from, line + 1, stop, end, next, spent
+            )
           )
       )
   )
@@ -229,12 +274,13 @@ let index_lines :=
 let build_index :=
   | (
     old : revision, doc : revision, number : u32, last : u32, end : u32,
-    kept : u32, resume : u32, from : u32
+    window : (u32, u32, u32)
   ) -> (
+    let (kept, resume, from) := window;
     let _ := clear_bytes (heads doc, 0, size (heads doc));
     let _ := set_wide (rows doc, 0, number);
     let _ := set_wide (rows doc, 4, last);
-    index_lines (old, doc, kept, resume, from, 0, 0, end, 0)
+    index_lines (old, doc, kept, resume, from, 0, 0, end, 0, 0)
   )
 
 let fits_snapshot :=
@@ -271,9 +317,9 @@ let document :=
   | (doc : revision, text : bytes, number : u32) -> (
     let status := load_text (doc, text);
     let end := size text;
-    match status with
-      | 0 -> build_index (doc, doc, number, 0, end, 0, 0, end + 1)
-      | _ -> status
+    match status == accepted with
+      | true  -> build_index (doc, doc, number, 0, end, (0, 0, end + 1))
+      | false -> status
   )
 
 let reload :=
@@ -283,12 +329,12 @@ let reload :=
       | false -> (
         let status := load_text (doc, text);
         let end := size text;
-        match status with
-          | 0 -> (
+        match status == accepted with
+          | true  -> (
             let window := reload_window (old, doc, end);
             build_index (old, doc, number, last_id old, end, window)
           )
-          | _ -> status
+          | false -> status
       )
 
 // The destination is scratch until accepted. The caller keeps old live
