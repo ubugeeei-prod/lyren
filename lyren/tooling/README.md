@@ -48,22 +48,27 @@ number, an at sign, a one-based line and a one-based byte column.
 | L4 | Missing blank line between top-level declarations |
 | L5 | Source larger than 65535 bytes |
 | L6 | Code past byte column 88 (opt in per file) |
-| L7 | File exceeds 666 physical lines |
 
 The token scanner skips quoted text and line comments. A parenthesis introducing
 a let sequence begins a fresh expression context. Match alignment uses
 the indentation of the source. This is a style check independent of C0.
+A repository adds its own checks as [lint rules](../cli/lint.md).
 
-### File length
+### File length in this repository
 
-`lr lint FILE` always checks L7. Each LF ends one line, including in CRLF.
-Blank lines and comments count. A nonempty suffix without LF counts once.
-An empty file has zero lines. After 666 LF-terminated lines the next byte
-triggers a single `L7@667:1`. Split the file by responsibility and keep the
-whitespace that makes it readable.
+The built-in linter sets no line limit. This repository keeps every file
+at 666 physical lines or fewer with its own [rule](../../.x/lint/lines.lr),
+which the `lines` task in `lr run check` runs. Each LF ends one line,
+including in CRLF. Blank lines and comments count. A nonempty suffix
+without LF counts once. An empty file has zero lines. After 666
+LF-terminated lines the next byte gets a single L7 at line 667, column 1.
+Split the file by responsibility and keep the whitespace that makes it
+readable.
 
-The [native tooling suite](../../tests/compiler/tooling/layout.lr) checks
-every tracked file, including fixtures and the suite itself. The temporary
+The [native tooling suite](../../tests/compiler/tooling/layout.lr) runs
+the rule and the built-in linter at each boundary, with LF and CRLF line
+ends. It also counts every tracked file, including fixtures and the suite
+itself, with its own reader. The temporary
 `migration` table pins exact paths and counts in `git ls-files` order.
 Lower the count when a file shrinks. Remove its row when it reaches 666
 lines or leaves the tree, and renumber subsequent rows. Growth fails CI.

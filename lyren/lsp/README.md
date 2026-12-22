@@ -17,11 +17,11 @@ This input aid does not change which tokens the compiler accepts.
 
 Hover shows both signatures at an overload declaration and the selected
 signature at each use.
-The server lints each snapshot. It checks a file named `.config.lr` as
-a manifest. Ordinary source uses the
+The server lints each snapshot with the built-in linter. It checks a file
+named `.config.lr` as a manifest. Ordinary source uses the
 [same grammar selection as the CLI](../compiler/dependent/#selecting-a-grammar).
 Standalone S0 env.test files are linted only. The server never executes
-tasks, tests or user programs.
+tasks, tests, user programs or [repository lint rules](../cli/lint.md).
 Whole-document formatting returns edits without writing files.
 
 `textDocument/hover` runs the [type query](../../lyren/compiler/) on the latest

@@ -546,6 +546,40 @@ let broken_rules :=
     expect_text (run_tabs driver dir 1, "lint rule inside .x, without symlinks")
   )
 
+let line_feeds :=
+  | (b : bytes, i : u32) : bytes -> match i == (size b) with
+    | true  -> b
+    | false -> (
+      let _ := put (b, i, 10);
+
+      line_feeds (b, i + 1)
+    )
+
+// lr itself sets no line limit. A new project's 667-line source passes
+// its built-in lint task. The checkout's line rule, declared as another
+// lint task, reports the first excess line with its own title and hint.
+let line_rule :=
+  | (driver work : u32) -> (
+    let _ := must_run (append (driver, literal "\tnew\tdemo"), 0, work);
+    let dir := under (work, "demo");
+    let entry := under (dir, "app/main.lr");
+    let blank := literal (line_feeds (alloc 666, 0));
+    let _ := save (entry, append (file entry, blank));
+    let _ := checked_status (dir, lr_request driver dir "\trun\tlint", 0);
+    let _ := system_call ("/bin/mkdir\t-p\t", under (dir, ".x/lint"));
+    let rule := file (literal ".x/lint/lines.lr");
+    let _ := save (under (dir, ".x/lint/lines.lr"), rule);
+    let root := under (dir, ".config.lr");
+    let task := literal "\nlet lines : task = (\n  action = action.lint,\n";
+    let field := literal "  rule = \".x/lint/lines.lr\",\n)\n";
+    let _ := save (root, cat (file root, task, field));
+    let found := checked_status (dir, lr_request driver dir "\trun\tlines", 1);
+    let title := "app/main.lr:667:1  warning[L7] File exceeds 666 physical lines";
+    let _ := expect_text (found, title);
+    let _ := expect_text (found, "= help: Split the file by responsibility.");
+    checked_status (dir, lr_request driver dir "\tlint", 0)
+  )
+
 let main :=
   | (_ : u32) -> (
     let _ := initialize_driver 0;
@@ -566,5 +600,6 @@ let main :=
     let _ := lint_rule driver work;
     let _ := rule_cache driver work;
     let _ := broken_rules driver work;
+    let _ := line_rule driver work;
     out (literal "Build request checks passed.\n")
   )

@@ -165,20 +165,44 @@ let style_task :=
     append (driver, literal "\trun\tstyle")
   )
 
-// A thousand member declarations require more than 666 lines. The lint
-// traversal must report both the root and an error in the last member.
+// Install the checkout's line rule and a lint task that runs it.
+let lines_task :=
+  | (dir driver : u32) -> (
+    let rules := under (dir, ".x/lint");
+    let _ := system_call ("/bin/mkdir\t-p\t", rules);
+    let _ := save (under (rules, "lines.lr"), file (literal ".x/lint/lines.lr"));
+    let root := under (dir, ".config.lr");
+    let head := literal "\nlet lines : task = (\n  action = action.lint,\n";
+    let rule := literal "  rule = \".x/lint/lines.lr\",\n)\n";
+    let _ := save (root, cat (file root, head, rule));
+    append (driver, literal "\trun\tlines")
+  )
+
+// Run a lint task that must fail and return its diagnostics.
+let failed_lint :=
+  | (dir argv : u32) : bytes -> (
+    let status := capture_in (argv, 0, dir);
+    let _ := ensure (status == 1, "Expected lint findings.\n");
+    let _ := ensure (is (stream 1, ""), "Unexpected lint output.\n");
+    buffer (stream 2)
+  )
+
+// A thousand member declarations require more than 666 lines. The built-in
+// linter has no line limit, so the style task reports only the error in
+// the last member. The line rule from the checkout reports the root.
 let oversized_root :=
-  | (dir style : u32) -> (
+  | (dir driver : u32) -> (
     let last := under (dir, "j95/lib.lr");
     let _ := save (last, append (file last, literal "let second := 0\n"));
-    let status := capture_in (style, 0, dir);
-    let errors := buffer (stream 2);
-    let _ := ensure (status == 1, "Expected oversized manifest rejection.\n");
-    let _ := ensure (is (stream 1, ""), "Unexpected lint output.\n");
-    let root := contains_message (errors, 0, ".config.lr:667:1  warning[L7]", 0);
+    let errors := failed_lint dir (style_task dir driver);
     let leaf := contains_message (errors, 0, "j95/lib.lr:3:1  warning[L4]", 0);
-    let _ := ensure (root, "Missing root length diagnostic.\n");
     let _ := ensure (leaf, "Skipped the last workspace member.\n");
+    let _ := match contains_message (errors, 0, "warning[L7]", 0) with
+      | true  -> fail "The built-in linter limited the root.\n"
+      | false -> 0;
+    let lines := failed_lint dir (lines_task dir driver);
+    let root := contains_message (lines, 0, ".config.lr:667:1  warning[L7]", 0);
+    let _ := ensure (root, "Missing root length diagnostic.\n");
     let stamp := under (dir, ".work/lint.key");
     ensure ((optional stamp) == 0, "Failed lint published keys.\n")
   )
@@ -259,7 +283,7 @@ let full_graph :=
     let artifact := under (dir, ".work/dev/app/main.b0");
     let _ := unrelated_edit dir build test artifact;
     let _ := shared_edit dir build test artifact;
-    oversized_root dir (style_task dir driver)
+    oversized_root dir driver
   )
 
 // Run each graph in a forked child, so each tree has its own arena.
