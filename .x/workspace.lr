@@ -103,11 +103,13 @@ let manifest_unit :=
     append (reader, src_path entry)
   )
 
+// Spell the editor directory once. Each byte of a literal costs
+// instructions in every program that links this builder.
+let lsp_path :=
+  | (leaf : bytes) -> append (literal "lyren/lsp/", literal leaf)
+
 let reply_inputs :=
-  | (dialect : u32) -> (
-    let common := literal "lyren/lsp/common.lr\t";
-    cat (common, dialect, literal "lyren/lsp/response.lr\t")
-  )
+  | (dialect : u32) -> cat (lsp_path "common.lr\t", dialect, lsp_path "response.lr\t")
 
 // Only the editor renderer and the CLI filter display checked types.
 let display_inputs :=
@@ -115,7 +117,7 @@ let display_inputs :=
 
 let render_unit :=
   | (_ : u32) -> (
-    let render := append (display_inputs 0, literal "lyren/lsp/render.lr");
+    let render := append (display_inputs 0, lsp_path "render.lr");
     cat (reply_inputs 0, dependent_inputs 0, render)
   )
 
@@ -170,14 +172,14 @@ let filter_spec :=
   | 16 -> ("help", src_path "help.lr")
   | 17 -> (
     let renderer := append (src_path "messages.lr\t", src_path "diagnostics.lr");
-    ("diagnostics", append (literal "lyren/lsp/common.lr\t", renderer))
+    ("diagnostics", append (lsp_path "common.lr\t", renderer))
   )
   | 18 -> (
-    let reader := literal "lyren/lsp/json.lr\tlyren/lsp/docs.lr\t";
-    let replies := literal "lyren/lsp/tool_reply.lr\tlyren/lsp/hints.lr\t";
+    let reader := append (lsp_path "json.lr\t", lsp_path "docs.lr\t");
+    let replies := append (lsp_path "tool_reply.lr\t", lsp_path "hints.lr\t");
     let router := append (reader, replies);
     let prefix := reply_inputs (dependent_path "dialect.lr\t");
-    ("lsp_server", cat (prefix, router, literal "lyren/lsp/server.lr"))
+    ("lsp_server", cat (prefix, router, lsp_path "server.lr"))
   )
   | 19 -> ("lsp_render", render_unit 0)
   | 20 -> ("specialize", executable_unit 0)
@@ -237,7 +239,7 @@ let driver_sources :=
   | (trace : bool) -> driver_inputs (trace, "native/linux.lr\t")
 
 let lsp_native :=
-  | (leaf : bytes) -> append (literal "lyren/lsp/native/", literal leaf)
+  | (leaf : bytes) -> append (lsp_path "native/", literal leaf)
 
 let lsp_sources :=
   | (_ : u32) -> (
@@ -245,6 +247,41 @@ let lsp_sources :=
     let tools := append (lsp_native "filters.lr\t", lsp_native "render.lr\t");
     cat (input, tools, lsp_native "session.lr")
   )
+
+let next_syntax_path :=
+  | (leaf : bytes) -> append (literal "lyren/syntax/", literal leaf)
+
+// The editor's next-dialect filters stay out of the tool archive, like
+// lsp itself. The parse filter writes the tree images that lsp_syntax
+// reads. Both start with the syntax arena.
+let next_editor_count := 2
+
+let next_editor_spec :=
+  | (i : u32) -> (
+    let arena := next_syntax_path "arena.lr\t";
+    let elaborate := literal "lyren/elaborate/";
+    match i with
+      | 0 -> (
+        let lexed := append (arena, next_syntax_path "lexer.lr\t");
+        let operands := append (lexed, next_syntax_path "expressions.lr\t");
+        let grouping := append (operands, next_syntax_path "groups.lr\t");
+        let parser := append (grouping, next_syntax_path "clauses.lr\t");
+        ("lsp_parse", cat (parser, elaborate, literal "parse.lr"))
+      )
+      | _ -> (
+        let loader := cat (arena, elaborate, literal "tree.lr\t");
+        ("lsp_syntax", append (loader, lsp_path "syntax.lr"))
+      )
+  )
+
+let next_editor :=
+  | (dir : u32, i : u32) : u32 -> match i == next_editor_count with
+    | true  -> 0
+    | false -> (
+      let (name, sources) := next_editor_spec i;
+      let _ := assemble (dir, name, sources);
+      next_editor (dir, i + 1)
+    )
 
 let editor_module :=
   | (leaf : bytes) -> append (literal "lyren/editors/", literal leaf)
@@ -391,6 +428,7 @@ let build_tools :=
     let _ := install_texts dir;
     let _ = install_tool_host (work, dir);
     let _ = stage_process (work, dir, "lsp", lsp_sources 0);
+    let _ := next_editor (dir, 0);
     let _ := stage_process (work, dir, "editor", editor_sources 0);
     let driver = stage_process (work, dir, "lr", driver_sources trace);
     (dir, driver)

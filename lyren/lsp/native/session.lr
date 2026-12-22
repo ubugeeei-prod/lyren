@@ -32,6 +32,7 @@ let snapshot_operation :=
   | 7  -> true
   | 8  -> true
   | 14 -> true
+  | 15 -> true
   | _  -> false
 
 // Mutate the index only after the router has accepted the complete batch.
@@ -63,9 +64,20 @@ let reply_stage :=
     | 12 -> server
     | _  -> render
 
+// Run the host operation that the router asked for, then the stage that
+// renders its reply. The service fills much of a native frame, so this
+// stays apart from the replay.
+let perform :=
+  | (op data uri slot doc : u32) (host : service) : u32 -> (
+    let (mode, fd) := render_input (op, data, uri, slot, doc, host);
+    let service (server, render, label, _) := host;
+    let stage := reply_stage server render mode;
+    required (invoke (stage, label, fd))
+  )
+
 let resume :=
   | (host : service, b : bytes, n : u32, uri : u32) -> (
-    let service (server, render, label, _) := host;
+    let service (server, _, label, _) := host;
     let (slot, doc) := lookup uri;
     let (ok, action) := route (server, label, b, n, 1, doc);
     match ok with
@@ -77,11 +89,7 @@ let resume :=
           let data := consume (action, 1);
           match op with
             | 1 -> data
-            | _ -> (
-              let (mode, fd) := render_input (op, data, uri, slot, doc, host);
-              let stage := reply_stage server render mode;
-              required (invoke (stage, label, fd))
-            )
+            | _ -> perform op data uri slot doc host
         )
   )
 
@@ -96,11 +104,11 @@ let dispatch :=
           | 3 -> (process_exit 0, 0)
           | 4 -> (io_fail "exit before shutdown\n", 0)
           | 5 -> (state, resume (host, b, n, data))
-          // Preserve the negotiated hover format and inlay hints (6 to 8)
-          // across ordinary replies.
-          | _ when (op - 6) < 3 -> (op, data)
-          | 1 when 5 < state    -> (state, data)
-          | _ when op < 3       -> (op, data)
+          // Preserve the session flags that initialize set (16 to 23):
+          // the hover format, inlay hints and the dialect.
+          | _ when (op - 16) < 8 -> (op, data)
+          | 1 when 15 < state    -> (state, data)
+          | _ when op < 3        -> (op, data)
           | _ -> (io_fail "Invalid initial LSP operation.\n", 0)
       )
 

@@ -20,7 +20,8 @@ named `.config.lr` as a manifest. Ordinary source uses the
 [same grammar selection as the CLI](../compiler/dependent/#selecting-a-grammar).
 Standalone S0 env.test files are linted only. The server never executes
 tasks, tests, user programs or [repository lint rules](../lint/README.md).
-Whole-document formatting returns edits without writing files.
+Whole-document formatting returns edits without writing files. A client
+can also choose [next-dialect sources](#next-dialect-sources).
 
 `textDocument/hover` runs the [type query](../compiler/) on the latest
 accepted snapshot for the requested URI. Clients that list Markdown first
@@ -106,6 +107,36 @@ It uses the workspace's prebuilt tools and starts directly on standard input.
 To connect an editor, run `lr editor setup` as described in
 [Editor setup](../editors/).
 
+## Next-dialect sources
+
+A client that sets `dialect` to `"next"` in its `initializationOptions`
+edits [next-dialect](../syntax/) sources in that session. The server
+never infers the dialect from a source. Without the option it keeps the
+grammar selection above, and any other value leaves the session
+uninitialized with InvalidParams. A `.config.lr` file keeps the manifest
+reader.
+
+The [syntax library](../syntax/) parses each snapshot. Every missing
+node, unexpected token and invalid token of a recovered tree is an error
+at its UTF-16 range, and the built-in linter adds its warnings as usual.
+A missing node has zero width at the end of the token before it. For
+`let f := | x -> x | y` and `let g := 0` on the next line, the clause
+`| y` lacks its arrow and body, so N2 and N3 sit at line 0, character 21,
+and `g` keeps no error. A complete tree adds no error.
+
+| Code | Error |
+| --- | --- |
+| N1 to N13 | Missing clause header, arrow, body, operand, closing delimiter, `with`, arms, name, `:=`, value, quantity, comma or semicolon |
+| N14 | A token that cannot continue the expression, as the second `:=` in `let x := 1 := 2` |
+| N15 | An invalid token: an unsupported character, an unterminated string or a multiline string |
+| N20 | The parser stopped without a result |
+| N21 to N28 | A [parser limit](../syntax/README.md#limits-and-cost), numbered 20 plus its reason, at the offset where the parse failed |
+
+A limit publishes that error alone, since a failed parse has no tree. A
+snapshot shows at most 200 syntax errors. Hover, definition, references,
+highlights, inlay hints and formatting answer `null` for a next-dialect
+source, whose facts and layout the editor does not read yet.
+
 ## Bootstrap interface
 
 Within a frame the B0 router accepts at most 256 KiB of JSON, 20,000
@@ -129,6 +160,12 @@ They share UTF-16 coordinates, hover ranges and snapshot framing.
   and the rows of dependent hover. The [CLI filter][checker] links the same
   checker with the specializer and has its own request protocol.
 
+Next-dialect sources need two more filters. `lsp_parse` is the
+[parse filter](../elaborate/parse.lr) after the five parser sources of
+the [syntax library](../syntax/). `lsp_syntax` joins
+`../syntax/arena.lr`, `../elaborate/tree.lr` and [syntax.lr](syntax.lr),
+so it loads the tree image that `lsp_parse` writes and never parses.
+
 [checker]: ../compiler/dependent/README.md#checker-source-order
 
 A packet is a little-endian u32 byte count followed by that many bytes.
@@ -140,14 +177,21 @@ Phase 255 asks for a parse-error response.
 
 Empty replies require no action. Replies starting with 0, 1 or 2 set
 the lifecycle state and carry a response. Initialize may instead start
-its reply with 6 for Markdown hover, or 7 and 8 for plain and Markdown
-hover with inlay hints. The host keeps that state across replies that
-start with 1. Operations 3 and 4 exit after
+its reply with 16 plus the session flags: 1 for Markdown hover, 2 for
+inlay hints and 4 for next-dialect sources. The host keeps that state
+across replies that start with 1 and passes it back as the state byte.
+Operations 3 and 4 exit after
 or before shutdown. Operations 6–8 carry new snapshots and select the S0,
 config or dependent checker respectively. Operation 14 carries a standalone
 suite. The host keeps lint and optional template diagnostics for suites
 and sends the result to the renderer as operation 6. Only the router
 needs to distinguish suites from dependent declarations.
+Operation 15 carries a next-dialect snapshot. The host sends request I
+and the text to `lsp_parse`, then request I and its tree image to
+`lsp_syntax`. After a limit failure it sends request F, a count byte,
+the first 32 bytes at most of the failure and the text instead.
+`lsp_syntax` writes the diagnostic items, which the renderer copies
+before the lint warnings.
 Operation 9 drops the snapshot.
 Operation 10 requests formatting and carries a JSON-encoded request ID.
 Operations 12 and 13 ask about the name under the cursor in S0 and
@@ -161,11 +205,11 @@ URI. Inlay hints have no cursor. Their ID is followed by the first and
 last requested lines in decimal, each after a tab. The router scans the
 current snapshot for each request, so edits can change the grammar.
 
-For replies, the host sends operations 10–12 to the router and 6–9 to the
-checker image. The router distinguishes reply operations from lifecycle
+For replies, the host sends operations 10–12 to the router and 6–9 and 15
+to the checker image. The router distinguishes reply operations from lifecycle
 states 0–2 by the first byte. Each filter receives the operation byte, the
 cursor word for hover, then packets for URI or ID, snapshot and tool
-output. Operations 6–8 also carry a lint packet. Operation 11 reports
+output. Operations 6–8 and 15 also carry a lint packet. Operation 11 reports
 formatter failure.
 
 These replies are always operation 12. For S0 the host runs `lr types`

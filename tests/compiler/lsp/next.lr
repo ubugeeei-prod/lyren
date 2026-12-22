@@ -1,0 +1,306 @@
+// Next-dialect sessions over the wire. The client records the dialect in
+// initializationOptions, so the server never guesses it from a source.
+// Join the four-file process prefix, client.lr, documents.lr and this
+// file, and pass the absolute tool directory.
+let next_initialize :=
+  | (c : client, options : bytes) -> (
+    let head := literal "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"";
+    let params := literal ",\"params\":{\"initializationOptions\":";
+    let _ := submit (c, cat (head, params, append (literal options, literal "}}")));
+    receive c
+  )
+
+let next_client :=
+  | (path : bytes) -> (
+    let c := launch path;
+    let reply := next_initialize (c, "{\"dialect\":\"next\"}");
+    let _ := contains (reply, "\"positionEncoding\":\"utf-16\"");
+    c
+  )
+
+// One error item of a next-dialect source, within a line.
+let next_item :=
+  | (line : u32, start : u32, end : u32, code : bytes, message : bytes) -> (
+    let range := span (point (line, start), point (line, end));
+    let fields := literal ",\"source\":\"lr\",\"severity\":1,\"code\":\"N";
+    let head := cat (literal "{\"range\":", range, fields);
+    let tail := cat (literal code, literal "\",\"message\":\"", literal message);
+    cat (head, tail, literal "\"}")
+  )
+
+let next_arrow :=
+  | (line : u32, at : u32) ->
+    next_item (line, at, at, "2", "Expected -> after the clause header")
+
+let next_body :=
+  | (line : u32, at : u32) ->
+    next_item (line, at, at, "3", "Expected a clause body after ->")
+
+// A header without an arrow keeps a missing arrow and a missing body.
+let next_clause_end :=
+  | (line : u32, at : u32) ->
+    cat (next_arrow (line, at), literal ",", next_body (line, at))
+
+let next_published :=
+  | (uri : bytes, version : u32, items : u32) -> (
+    let rpc := literal "{\"jsonrpc\":\"2.0\",";
+    let head := append (rpc, literal "\"method\":\"textDocument/publishDiagnostics\"");
+    let named := cat (literal ",\"params\":{\"uri\":\"", literal uri, literal "\"");
+    let params := append (named, literal ",\"version\":");
+    let list := cat (number version, literal ",\"diagnostics\":[", items);
+    cat (head, params, append (list, literal "]}}"))
+  )
+
+let next_matches :=
+  | (b : bytes, key : bytes, i : u32, j : u32) : bool -> match j == (size key) with
+    | true  -> true
+    | false -> match (get (b, i + j)) == (get (key, j)) with
+      | true  -> next_matches (b, key, i, j + 1)
+      | false -> false
+
+let next_occurrences :=
+  | (b : bytes, key : bytes, i : u32, n : u32) : u32 ->
+    match (size b) < (i + (size key)) with
+      | true  -> n
+      | false -> match next_matches (b, key, i, 0) with
+        | true  -> next_occurrences (b, key, i + 1, n + 1)
+        | false -> next_occurrences (b, key, i + 1, n)
+
+// The bytes of a record. buffer adds a NUL for paths, which a search key
+// must not have.
+let next_bytes :=
+  | (h : u32) : bytes -> (
+    let b := alloc (length h);
+    let _ := read_all (data_fd 0, b, 0, size b);
+    b
+  )
+
+// The syntax items lead the list. Lint warnings may follow with severity
+// 2, so the count of errors pins the items down.
+let next_errors :=
+  | (reply : u32, items : u32, count : u32) -> (
+    let _ := contains (reply, next_bytes (append (literal "\"diagnostics\":[", items)));
+    let errors := next_occurrences (buffer reply, "\"severity\":1", 0, 0);
+    io_ensure (errors == count, "Wrong number of next-dialect errors.\n")
+  )
+
+let next_open :=
+  | (c : client, uri : bytes, text : bytes) -> (
+    let _ := open_document (c, uri, "1", literal text);
+    receive c
+  )
+
+// The recovery rows of lyren/.x/tests/bars.jsonl. Each missing node has
+// zero width at the end of the token before it, and the siblings after a
+// recovered clause keep no error.
+let bars_rows :=
+  | (path : bytes) -> (
+    let c := next_client path;
+    let partial := next_open (c, "partial", "| x -> x | y");
+    let _ := next_errors (partial, next_clause_end (0, 12), 2);
+    let header := next_item (0, 23, 23, "1", "Expected a clause header after |");
+    let sibling := cat (header, literal ",", next_clause_end (0, 23));
+    let trailing := next_open (c, "trailing", "match x with | a -> n |");
+    let _ := next_errors (trailing, sibling, 3);
+    let operand := next_open (c, "operand", "| x -> (x | ) | y -> 0");
+    let absent := next_item (0, 11, 11, "4", "Expected an operand");
+    let _ := next_errors (operand, absent, 1);
+    let empty := next_open (c, "empty", "| x -> | y -> 1");
+    let _ := next_errors (empty, next_body (0, 6), 1);
+    let later := next_open (c, "next", "let f := | x -> x | y\\nlet g := 0");
+    let _ := next_errors (later, next_clause_end (0, 21), 2);
+    let arms := next_open (c, "arms", "match x with | a -> 0 | b -> 1");
+    let _ := next_errors (arms, 0, 0);
+    let inner := "match a with | x -> (match b with | y -> 0) | z -> 1";
+    let _ := next_errors (next_open (c, "resume", inner), 0, 0);
+    finish (c, 0)
+  )
+
+// syntax_edit: deleting the closing brace recovers with a missing close,
+// and restoring it publishes the clean result again. Stale versions and a
+// batch with a bad range change nothing.
+let brace_edits :=
+  | (path : bytes) -> (
+    let c := next_client path;
+    let text := literal "let answer := id {a := u32} 42";
+    let _ := open_document (c, "x", "1", text);
+    let _ := exact (receive c, next_published ("x", 1, 0));
+    let _ := change (c, "x", 2, patch (point (0, 26), point (0, 27), ""));
+    let missing := next_item (0, 29, 29, "5", "Expected } to close the braces");
+    let _ := exact (receive c, next_published ("x", 2, missing));
+    let _ := change (c, "x", 2, replacement "let answer := 0");
+    let restore := patch (point (0, 26), point (0, 26), "}");
+    let outside := patch (point (3, 0), point (3, 1), "}");
+    let _ := change (c, "x", 3, batch (restore, outside));
+    let _ := change (c, "x", 3, restore);
+    let _ := exact (receive c, next_published ("x", 3, 0));
+    let _ := close_document (c, "x");
+    let _ := open_document (c, "y", "1", text);
+    let _ := exact (receive c, next_published ("y", 1, 0));
+    finish (c, 0)
+  )
+
+// Ranges count UTF-16 units: the snowman's error spans one unit and the
+// emoji's two. CRLF ends a line once. A string that meets a line break is
+// one error up to the break, and a run of three quotes is another.
+let utf16_ranges :=
+  | (path : bytes) -> (
+    let c := next_client path;
+    let first := "let \xce\xb1 := (\xf0\x9f\x98\x83 \xe2\x98\x83 x\\r\\n";
+    let second := "\\r\\nlet b := \\\"abc\\r\\n\\r\\nlet c := \\\"\\\"\\\"";
+    let _ := open_document (c, "x", "1", append (literal first, literal second));
+    let unsupported := "Unsupported character";
+    let emoji := next_item (0, 10, 12, "15", unsupported);
+    let snowman := next_item (0, 13, 14, "15", unsupported);
+    let close := next_item (0, 16, 16, "5", "Expected ) to close the group");
+    let open := next_item (2, 9, 13, "15", "Unterminated string");
+    let quotes := next_item (4, 9, 12, "15", "Multiline strings are not supported yet");
+    let line := cat (emoji, literal ",", cat (snowman, literal ",", close));
+    let strings := cat (open, literal ",", quotes);
+    let items := cat (line, literal ",", strings);
+    let _ := exact (receive c, next_published ("x", 1, items));
+    finish (c, 0)
+  )
+
+let next_repeat :=
+  | (part : bytes, n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (
+      let half := next_repeat (part, n / 2);
+      let pair := append (half, half);
+      match n % 2 with
+        | 0 -> pair
+        | _ -> append (pair, literal part)
+    )
+
+let next_text :=
+  | (text : u32) -> cat (literal "{\"text\":\"", text, literal "\"}")
+
+// A limit fails the whole parse at one offset and publishes that error
+// alone beside any lint warnings. The next valid version is clean again.
+let limit_case :=
+  | (c : client, version : u32, text : u32, item : u32) -> (
+    let _ := change (c, "x", version, next_text text);
+    let reply := receive c;
+    let stamp := cat (literal "\"version\":", number version, literal ",");
+    let _ := contains (reply, next_bytes stamp);
+    let _ := next_errors (reply, item, 1);
+    let _ := change (c, "x", version + 1, replacement "let ok := 0");
+    exact (receive c, next_published ("x", version + 1, 0))
+  )
+
+let limit_item :=
+  | (at : u32, code : bytes, message : bytes) -> next_item (0, at, at, code, message)
+
+// Each source lies one step past a limit in lyren/syntax/README.md. Over
+// 200 errors only the first 200 are published.
+let bounded_inputs :=
+  | (path : bytes) -> (
+    let c := next_client path;
+    let _ := open_document (c, "x", "1", literal "let ok := 0");
+    let _ := exact (receive c, next_published ("x", 1, 0));
+    let deep := cat (next_repeat ("(", 16), literal " x ", next_repeat (")", 16));
+    let nesting := limit_item (17, "24", "Nesting exceeds the parser's 32 levels");
+    let _ := limit_case (c, 2, deep, nesting);
+
+    let tall := append (literal "x", next_repeat (" + x", 63));
+    let height := limit_item (0, "27", "The syntax tree is deeper than 64 levels");
+    let _ := limit_case (c, 4, tall, height);
+
+    let wide := cat (literal "(x", next_repeat (", x", 8191), literal ")");
+    let tokens := "The next-dialect parser reads at most 16,384 tokens";
+    let _ := limit_case (c, 6, wide, limit_item (24575, "22", tokens));
+
+    let junk := append (literal "f", next_repeat (" $", 1025));
+    let repairs := limit_item (2050, "25", "More than 1,024 syntax errors");
+    let _ := limit_case (c, 8, junk, repairs);
+
+    let long := append (literal "//", next_repeat ("x", 65600));
+    let source := "The next-dialect parser reads at most 65,535 bytes";
+    let _ := limit_case (c, 10, long, limit_item (65535, "21", source));
+
+    let many := append (literal "f", next_repeat (" $", 300));
+    let _ := change (c, "x", 12, next_text many);
+    let shown := next_occurrences (buffer (receive c), "\"code\":\"N15\"", 0, 0);
+    let _ := io_ensure (shown == 200, "Expected the first 200 errors.\n");
+    finish (c, 0)
+  )
+
+let next_query :=
+  | (c : client, method : bytes, tail : u32) -> (
+    let head := document (method, "x", "\"id\":\"q\",");
+    let _ := submit (c, append (head, tail));
+    let reply := literal "{\"jsonrpc\":\"2.0\",\"id\":\"q\",\"result\":null}";
+    exact (receive c, reply)
+  )
+
+// Markdown hover and inlay hints combine with the dialect.
+let next_options :=
+  | (_ : u32) -> (
+    let head := literal "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"";
+    let formats := literal ",\"params\":{\"capabilities\":{\"textDocument\":";
+    let hover := literal "{\"hover\":{\"contentFormat\":[\"markdown\"]}}}";
+    let options := literal ",\"initializationOptions\":{\"inlayHints\":true,";
+    let dialect := literal "\"dialect\":\"next\"}}}";
+    cat (cat (head, formats, hover), options, dialect)
+  )
+
+// A next-dialect source has no facts or layout in the editor yet, so each
+// query and formatting answers null. A manifest keeps its own reader, and
+// a NUL byte from a JSON escape is one invalid token.
+let next_queries :=
+  | (path : bytes) -> (
+    let c := launch path;
+    let _ := submit (c, next_options 0);
+    let _ := contains (receive c, "\"inlayHintProvider\":true");
+    let nul := next_item (0, 9, 10, "15", "Unsupported character");
+    let _ := open_document (c, "x", "1", literal "let a := \\u0000");
+    let _ := exact (receive c, next_published ("x", 1, nul));
+    let formatted := literal "{\"jsonrpc\":\"2.0\",\"id\":\"format\",\"result\":null}";
+    let _ := exact (format_document (c, "x"), formatted);
+    let at := cat (literal "},\"position\":", point (0, 4), literal "}}");
+    let _ := next_query (c, "hover", at);
+    let _ := next_query (c, "definition", at);
+    let _ := next_query (c, "references", at);
+    let _ := next_query (c, "documentHighlight", at);
+    let first := span (point (0, 0), point (1, 0));
+    let lines := cat (literal "},\"range\":", first, literal "}}");
+    let _ := next_query (c, "inlayHint", lines);
+    let config := "file:///.config.lr";
+    let _ := open_document (c, config, "1", literal "invalid");
+    let _ := contains (receive c, "\"severity\":1,\"code\":\"C");
+    finish (c, 0)
+  )
+
+// Only the client names the dialect. An unknown one leaves the session
+// uninitialized, and without one the scan keeps its S0 selection even
+// for next-dialect text.
+let dialect_choice :=
+  | (path : bytes) -> (
+    let c := launch path;
+    let rejected := next_initialize (c, "{\"dialect\":\"edition\"}");
+    let _ := contains (rejected, "\"code\":-32602,\"message\":\"Unknown dialect\"");
+    let accepted := next_initialize (c, "{\"dialect\":\"next\"}");
+    let _ := contains (accepted, "\"positionEncoding\":\"utf-16\"");
+    let partial := next_open (c, "x", "| x -> x | y");
+    let _ := next_errors (partial, next_clause_end (0, 12), 2);
+    let _ := finish (c, 0);
+    let plain := launch path;
+    let _ := next_initialize (plain, "{\"dialect\":null}");
+    let _ := contains (next_open (plain, "x", "let f := | x -> x | y"), "\"code\":\"E");
+    finish (plain, 0)
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let _ := initialize_driver 0;
+    let _ := io_ensure ((argc 0) == 2, "Usage: lsp_next_tests /absolute/tool/dir\n");
+    let path := tool (arg 1, "lsp");
+    let _ := dialect_choice path;
+    let _ := bars_rows path;
+    let _ := brace_edits path;
+    let _ := utf16_ranges path;
+    let _ := bounded_inputs path;
+    let _ := next_queries path;
+    out (literal "Next-dialect LSP tests passed.\n")
+  )
