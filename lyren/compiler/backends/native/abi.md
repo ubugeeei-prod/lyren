@@ -92,6 +92,16 @@ and the length goes to the stack, where the record would go whole. Its
 pieces are those of one argument, the address from byte 0 and the length
 from the address's width on.
 
+`c_owned_param` is an owned span of u8: the span's two parameters followed
+by a context and the code pointer of a nonthrowing release function,
+`void (void *context, void *address, size_t length)`, which takes the
+original address and length. Its pieces are those of one argument, the
+four parts an address's width apart, and it counts as four parameters.
+The release function is a callback returning void whose own parameters,
+`c_release_params t`, are a span's two. An owning transfer happens only
+when the receiver succeeds, and then the receiver releases exactly once;
+after a failure the caller keeps the span and releases it.
+
 A parameter can be `c_callback_param (result, params, later)` as well, a
 callback whose own signature has `result` and `params`. It is lowered as
 two consecutive parameters too, its code pointer, then its context, a
@@ -107,7 +117,8 @@ lower for the call of the callback.
 `c_unlowered` names the position, 0 for the result or the C parameter,
 with the record refusal, and `c_too_many_params` refuses more than 127
 parameters, the C17 limit for one function, counting a span or a
-callback as two. The recursion over parameters is bounded by that limit.
+callback as two and an owned span as four. The recursion over parameters
+is bounded by that limit.
 
 ## Spans
 
@@ -211,6 +222,13 @@ bytes value never reach the caller's memory, and the bytes stay in the
 arena after the call. The address itself is trusted as the caller gives
 it.
 
+An owned span from C becomes ten words: its bytes are copied as a span's
+are, then its original address and length, its context and its release
+function follow, two words each, as the members of a record of those
+four would. The copy leaves their homes as they were. Lyren code releases
+the original by invoking the release function with the context, the
+address and the length, and the copy stays in the arena.
+
 A callback from C becomes four words in step 2, its code pointer and its
 context, each low then high, as the members of a record of two addresses
 would. Neither is checked there: a null code pointer is refused when Lyren
@@ -263,7 +281,8 @@ null. It calls r11 instead of `callee`.
 
 Unsupported signatures are the same as for exports, with more than 32
 argument words in place of result words. An import adapter does not pass
-a callback to C yet: Lyren code has no code pointer of its own to give.
+a callback or an owned span to C yet: Lyren code has no code pointer of
+its own to give, as a callback or as a release function.
 A record over 16 bytes takes the stack
 path member by member in both directions; its padding is neither read
 nor written. Floating values cross as their bits: a Lyren function holds
@@ -341,8 +360,10 @@ change that must not alter an adapter can compare the linked files with
 ## Limits
 
 Records are flat. Nested records, arrays, unions, bitfields and packing
-are not modeled. Owned spans, which add a context and a release function,
-are not lifted yet. A callback crosses from C into Lyren code, which
+are not modeled. An owned span crosses from C only, and nothing but the
+Lyren code that receives it decides that it releases the span once and
+only after it succeeds: no checker or adapter enforces that rule yet. A
+callback crosses from C into Lyren code, which
 holds it as four words and can invoke it, but nothing registers one with
 a lifetime, revokes it or waits for calls in flight, and a code pointer
 is not a member type of records. A span crosses as a bytes value of u8

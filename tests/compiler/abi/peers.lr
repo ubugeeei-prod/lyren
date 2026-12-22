@@ -8,18 +8,18 @@
 // - Mode i: the subject's provider behind its import adapter. The
 //   parameter is the provider's increment.
 // - Mode n: the subject's caller, expecting the parameter, then inner's
-//   provider: outer's, or none for each, whose callback is part of its
-//   caller.
+//   provider: outer's, or none for each and ingest, whose callback or
+//   release function is part of the caller.
 //
 // The subjects are those of adapter.lr, with variants: G, grow's caller
 // with a y that grow's result cannot hold, B, measure's provider with an
 // invalid Boolean, E and N, digest's callers with a null address and
-// length 0 or 1, and U and Z, each's callers with a null code pointer and
-// n 0 or 4. A caller exits 0 when the sentinels in rbx and rbp
-// survive and it sees what it expects, and 3 otherwise. Note's caller
-// sees no result, and its parameter is the argument it passes.
-// Keeping the peers here leaves the linker's unit room below C0's source
-// limit.
+// length 0 or 1, U and Z, each's callers with a null code pointer and n 0
+// or 4, and I, ingest's caller with a frame whose count is wrong. A caller
+// exits 0 when the sentinels in rbx and rbp survive and it sees what it
+// expects, and 3 otherwise. Note's caller sees no result, and its
+// parameter is the argument it passes. Keeping the peers here leaves the
+// linker's unit room below C0's source limit.
 
 let hex_nibble :=
   | (character : u32) : u32 -> match character < 58 with
@@ -260,6 +260,43 @@ let null_each_caller :=
     code
   )
 
+// The ingest caller, 201 bytes, with its release function at offset 190.
+// It puts a frame on its stack, 05 then "Lyren", with the count at offset
+// 6, and a context of a release count, an address and a length, all 0.
+// It passes the frame's address in rdi, 6 in esi, the context in rdx and
+// the release function in rcx, with the sentinels, and the adapter
+// follows at offset 201, a displacement of 121. It exits 3 unless the
+// sentinels survive and eax is the expected status, at offset 112. After
+// a failure it requires that nothing released the frame yet and releases
+// it itself. Then it exits 0 when exactly one release ran, with the
+// frame's address and length 6, and 3 otherwise. The release function
+// counts its calls in the context and records the address and length.
+let ingest_caller :=
+  | (expected : u32) : bytes -> (
+    let frame := "4883ec3048b8054c7972656e000048890424";
+    let context := "31c0488944241048894424184889442420";
+    let arguments := "4889e7be06000000488d542410488d0d87000000";
+    let sentinels := "48bb111111111111111148bd2222222222222222e879000000";
+    let saved := "48b911111111111111114839cb755348b922222222222222224839cd7544";
+    let status := "83f800753f85c07419837c2410007534";
+    let cleanup := "488d7c24104889e6ba06000000e82e000000";
+    let once := "837c241001751b4889e04839442418751148837c2420067509";
+    let exits := "31ffb83c0000000f05bf03000000b83c0000000f05";
+    let release := "ff074889770848895710c3";
+    let setup := glued (glued (frame, context), glued (arguments, sentinels));
+    let checks := glued (glued (saved, status), glued (cleanup, once));
+    let text := glued (setup, glued (checks, glued (exits, release)));
+    code_with (text, 112, expected)
+  )
+
+// The ingest caller with 06 as the frame's count, which ingest refuses.
+let refused_ingest_caller :=
+  | (expected : u32) : bytes -> (
+    let code := ingest_caller expected;
+    let _ := put (code, 6, 6);
+    code
+  )
+
 // The keep caller, 88 bytes, as outer's with 1000 in edi: it exits 0 when
 // the sentinels survive and eax equals 0x3ec with the expected low byte at
 // offset 61, and 3 otherwise.
@@ -360,7 +397,8 @@ let inner_provider :=
   | (_ : u32) : bytes ->
     decode_hex (alloc 19, "488d442408a80f75048d043fc3b8e8030000c3", 0)
 
-// inner's provider in mode n: outer's, or none for each and its variants.
+// inner's provider in mode n: outer's, or none for each, ingest and their
+// variants.
 let nested_provider :=
   | (subject : u32) : bytes -> match subject with
     | 111 -> inner_provider 0
@@ -501,6 +539,7 @@ let caller_of :=
   | (subject : u32, expected : u32) : bytes -> match subject with
     | 69  -> null_digest_caller (0, expected)
     | 71  -> wide_grow_caller expected
+    | 73  -> refused_ingest_caller expected
     | 78  -> null_digest_caller (1, expected)
     | 85  -> null_each_caller (0, expected)
     | 90  -> null_each_caller (4, expected)
@@ -509,6 +548,7 @@ let caller_of :=
     | 101 -> each_caller expected
     | 102 -> negate_caller expected
     | 103 -> grow_caller expected
+    | 105 -> ingest_caller expected
     | 107 -> keep_caller expected
     | 109 -> measure_caller expected
     | 110 -> note_caller expected
