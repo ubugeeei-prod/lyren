@@ -25,7 +25,7 @@ everything its body would consume, and none of it has moved on yet.
 | Row | Program | Checked |
 | --- | --- | --- |
 | destruction_reserve | [destruction_reserve.lr](destruction_reserve.lr): `reserve stream (size stream)`, a `mut` input and a count that `size` reads through a `ref` input | accepted, `size`'s loan ends before `reserve` starts, and `grow` destroys the stream, then `buffer`, then `file` |
-| destruction_overlap | [destruction_overlap.lr](destruction_overlap.lr): `append stream stream` for a `mut` and a `ref` input | rejected ownership at the second `stream`, whose shared loan lasts as long as the call |
+| destruction_overlap | [destruction_overlap.lr](destruction_overlap.lr): `append stream stream` for a `mut` and a `ref` input | rejected ownership at the second `stream`, whose shared loan lasts as long as the call, and run anyway, `append` never starts: invalid 6 |
 | destruction_partial | [destruction_partial.lr](destruction_partial.lr): `file_stream (file := file_handle 1, buffer := fail (reason 7),)` | accepted, `open` destroys the file it gave, no whole stream is destroyed, and the failure reaches main's caller |
 | destruction_cancel | [destruction_cancel.lr](destruction_cancel.lr): `future (close stream);`, a future that takes the stream and is dropped unawaited | accepted, the cancelled future destroys the stream, then `buffer`, then `file`, each once, and `start`'s frame destroys none of them again |
 

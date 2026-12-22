@@ -26,8 +26,11 @@ outer_reader rejected ownership@530; invalid 5@449
 
 A witness shows a violation only where the fragment can observe one. A
 loan used after its owner was consumed and dropped stops the run with
-invalid 5. Nothing writes through an exclusive loan yet, so a reader that
-overlaps one, as in destruction_overlap, runs to the end.
+invalid 5. A call whose `mut` input lends a resource that another of its
+inputs holds too, as in destruction_overlap, never starts: invalid 6 at
+the call. An exclusive loan that an argument's own call competes with,
+as in nested_writer, has not started when that call runs, so its
+witness runs to the end.
 
 The comparator reads those lines, the scenario rows, the adjacent
 [cases.jsonl](cases.jsonl) and the programs, and its output must match
@@ -60,7 +63,11 @@ exclusive loan whole. wide_readers lends the stream to eight nested
 calls of 21 arguments, which the checker walks without a native frame
 for each argument, and three_places lends three places to one call, all
 of whose loans end when it returns. So do those of mixed_arguments,
-whose later arguments lend nothing new. The next four show the order of
+whose later arguments lend nothing new. middle_writer and
+implicit_writer lend another stream, before or after the exclusive loan
+of the stream, to the call that also reads the stream. implicit_writer
+also has an implicit input, which takes no argument, so the run must
+tell which input holds which stream. The next four show the order of
 destruction that destruction_order starts from, with no custom
 destructor: an owner's own resource first, then its fields from the
 last one declared, a call's owners from the last one acquired, and an
@@ -91,9 +98,9 @@ its body, and one that only reads takes nothing.
 | Case | Next to | Shows |
 | --- | --- | --- |
 | [readers](cases/readers.lr) | overlap | Two `ref` inputs of one call share the stream. |
-| [writers](cases/writers.lr) | overlap | Two `mut` inputs of one call conflict at the second. |
-| [reader_first](cases/reader_first.lr) | overlap | A `mut` input after a `ref` one conflicts too. |
-| [parenthesized](cases/parenthesized.lr) | overlap | `(stream)` lends the same place as `stream`. |
+| [writers](cases/writers.lr) | overlap | Two `mut` inputs of one call conflict at the second. Run anyway, `swap` never starts: invalid 6. |
+| [reader_first](cases/reader_first.lr) | overlap | A `mut` input after a `ref` one conflicts too. Run anyway: invalid 6. |
+| [parenthesized](cases/parenthesized.lr) | overlap | `(stream)` lends the same place as `stream`. Run anyway: invalid 6. |
 | [moved_while_lent](cases/moved_while_lent.lr) | borrow | The stream cannot move into the call it is lent to. Run anyway, `keep` reads its view after closing the stream: invalid 5. |
 | [cell_while_lent](cases/cell_while_lent.lr) | borrow | Nor can a cell. Run anyway, `keep` reads its view after dropping the cell and the handle in it: invalid 5. |
 | [option_while_lent](cases/option_while_lent.lr) | borrow | Nor can an option. Run anyway, `keep` reads its view after dropping the option and the handle in it: invalid 5. |
@@ -104,12 +111,14 @@ its body, and one that only reads takes nothing.
 | [outer_reader](cases/outer_reader.lr) | reserve | A stream lent to `measure` cannot move inside its argument. Run anyway, `measure` reads a dropped stream: invalid 5. |
 | [reborrowed_reader](cases/reborrowed_reader.lr) | reserve | `grow` holds the stream exclusively, and `size stream` reborrows it for reading. |
 | [read_then_write](cases/read_then_write.lr) | reserve | After that reader returns, `append stream` takes the exclusive loan on. |
-| [reborrowed_overlap](cases/reborrowed_overlap.lr) | overlap | `append stream stream` lends the exclusive loan exclusively, then reads it: rejected at the second `stream`. |
+| [reborrowed_overlap](cases/reborrowed_overlap.lr) | overlap | `append stream stream` lends the exclusive loan exclusively, then reads it: rejected at the second `stream`. Run anyway: invalid 6. |
 | [strengthened](cases/strengthened.lr) | overlap | A shared loan given to a `mut` input is a type error. |
 | [whole_loan](cases/whole_loan.lr) | overlap | `inspect`'s input `ref (mut file_stream)` takes `grow`'s exclusive loan as it is. |
 | [wide_readers](cases/wide_readers.lr) | reserve | Eight nested checks of calls of 21 arguments end with a verdict. Before the walk was a tail call, the checker trapped without one. |
 | [three_places](cases/three_places.lr) | reserve | `swap a b c` lends three handles, and after it returns `close` may take each one. |
 | [mixed_arguments](cases/mixed_arguments.lr) | reserve | `look stream 1 count stream` lends the stream, then passes a numeral, a copied count and the stream lent already, and `close stream` may take it after the call. |
+| [middle_writer](cases/middle_writer.lr) | overlap | `merge other stream stream` lends another stream, then the stream exclusively and for reading: rejected at the last `stream`. Run anyway: invalid 6. |
+| [implicit_writer](cases/implicit_writer.lr) | middle_writer | `merge stream other stream` after an implicit `{e : effect}`, which takes no argument: rejected and invalid 6 the same way. |
 | [field_order](cases/field_order.lr) | order | `pair` with fields `a` then `b` destroys `pair`, then `b`, then `a`. |
 | [nested_fields](cases/nested_fields.lr) | order | A field that owns fields drops them the same way: `outer,third,inner,second,first`. |
 | [inputs_order](cases/inputs_order.lr) | order | `keep (first 1) (second 2)` destroys `second`, then `first`. |
@@ -200,8 +209,23 @@ loan to a `ref` input whole,
 as the checker did before it reborrowed one, rejects case
 reborrowed_reader as a type error, and letting a shared loan pass to a
 `mut` input accepts case strengthened: both stop with `verdict: differs
-from the status`. The others change `lend_argument`, `end_loans` and
-the snapshots.
+from the status`. Each change to the evaluator's check of a call that
+starts with an exclusive loan stops the replay too.
+
+- Never finding a conflict: case writers runs to `value 0`, `witness:
+  differs from the run`.
+- Comparing values that hold no resource: case copied_count stops with
+  invalid 6, `run: did not complete`.
+- Finding the `mut` input's own binding: row destruction_reserve stops
+  with invalid 6 the same way.
+- Testing `ref` inputs instead of `mut` ones: case readers stops the same
+  way.
+- Not stepping to the next binding after an input, or stepping past an
+  implicit one: case middle_writer or implicit_writer runs to `value 0`,
+  `witness: differs from the run`.
+
+The other changes below are to `lend_argument`, `end_loans` and the
+snapshots.
 
 - Leaving a snapshot's union row as an earlier match left it: case
   reused_snapshot is rejected at `consume b`, `verdict: differs from the
@@ -265,7 +289,7 @@ printf D | cat - image | ./evaluator
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite, five
-compilations, 48 programs and the 344 of the loan matrix included, in
-4.3 s of user time and 15.0 s of wall time while other builds shared
+compilations, 50 programs and the 344 of the loan matrix included, in
+4.4 s of user time and 12.8 s of wall time while other builds shared
 the machine. On Linux CI the 516 programs of #831 took the suite from
 3.7 to 8.9 seconds.
