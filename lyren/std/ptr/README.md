@@ -8,9 +8,12 @@ plain S0, so C0 compiles it into any program that prepends it.
   low bits, grants nothing.
 - A `pointer` is an address with its `origin`: the pool, one slot at one
   generation, a range of addresses ending in a one-past marker, and a
-  `shared` or `exclusive` permission. An address never becomes a
-  pointer by itself. C0 rejects one where a pointer is expected as a type
-  mismatch, E11, because the two types are nominally distinct.
+  permission. An address never becomes a pointer by itself. C0 rejects
+  one where a pointer is expected as a type mismatch, E11, because the
+  two types are nominally distinct.
+- A permission is `shared`, which reads, `exclusive`, which also writes,
+  or `owned`, which also releases. `reserve` returns the owner. A loan
+  never gains a step: a view of an owned origin is `exclusive`.
 - A `pool` hands out slots of one size from storage that is a C0 region.
   Its creator names its identity and the address of its first byte.
 
@@ -35,16 +38,23 @@ is a valid pointer, though no byte there is accessible.
 | Operation | Checks, in order | Result |
 | --- | --- | --- |
 | `reserve heap n` | a free slot of at least n bytes | `reserved` owner, `oversized`, `exhausted` |
+| `release heap p` | live origin, owned, the whole reservation, its first address | `released`, `release_refused` |
+| `reset heap` | none | how many live reservations it ended |
 | `address p` | none | the address |
 | `at p a` | a lies in the origin's range, the one-past marker included | `derived`, `derive_refused` |
 | `advance p count width` | count × width and the new address fit 32 bits, then `at` | same |
-| `view heap p count width` | live origin, the byte length fits, the range, alignment | a pointer narrowed to the view |
+| `view heap p count width` | live origin, the byte length fits, the range, alignment | a loan narrowed to the view |
 | `load_u8`, `load_u32`, `load_unaligned_u32` | live origin, range, alignment, initialization | `loaded`, `load_refused` |
-| `store_u32` | live origin, range, alignment, exclusive permission | `stored`, `store_refused` |
+| `store_u32` | live origin, range, alignment, a permission that writes | `stored`, `store_refused` |
 | `unchecked_load_u32 heap p` | none | the word |
 
 An origin is live while its pool has the same identity and its slot is
-reserved at the same generation. A range check covers the whole byte
+reserved at the same generation. Release and reset end a reservation:
+its bytes become uninitialized and its generation moves on, so every
+origin made from it is dead, even when the next reservation reuses the
+address. Deriving from a dead origin again revives nothing. A slot at
+the largest generation retires instead, so no generation repeats. A
+range check covers the whole byte
 range and refuses an end past the last 32-bit address as
 `wrapping_range` before it compares the end with the origin, so a range
 that wraps cannot pass as a short one. An explicit unaligned load
@@ -52,7 +62,7 @@ relaxes alignment only. A view, even an empty one, needs a live origin
 and an address aligned to the largest power of two dividing its element
 width, at most eight. A refusal names the first rule broken:
 `other_pool`, `dead_origin`, `outside_origin`, `wrapping_range`,
-`misaligned`, `read_only` or `uninitialized`.
+`misaligned`, `read_only`, `uninitialized` or `not_owner`.
 
 Every refusal returns before any storage byte is read or written.
 `touched heap` counts the storage bytes that loads and stores have
@@ -77,6 +87,6 @@ for the same reason.
 
 Addresses are 32 bits. A pool holds 1 to 4,096 slots, its base and slot
 size are multiples of eight and its last one-past marker fits 32 bits.
-Other shapes trap before any storage exists. This first part reserves
-slots but cannot release them yet. Device mappings, foreign loans and
-narrowed or shared loans come later.
+Other shapes trap before any storage exists. A full-range copy of the
+owner made with `at` is the owner, as a raw copy shares its origin.
+Device mappings, foreign loans and narrowed or shared loans come later.
