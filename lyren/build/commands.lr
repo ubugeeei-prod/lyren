@@ -1,8 +1,8 @@
 let action_step : (u32, u32, planning, u32, u32, u32, u32, bool, u32) -> u32 =
   | (dir, source, inputs, op, target, profile, argv, dry, plan) -> (
     let planning (_, graph, _, _) := inputs;
-    let build_op = is (op, "build");
-    let test_op = is (op, "test");
+    let build_op = matches op "build";
+    let test_op = matches op "test";
     match true with
       | _ when dry -> match true with
         | _ when build_op -> target_plan inputs target profile
@@ -14,9 +14,9 @@ let action_step : (u32, u32, planning, u32, u32, u32, u32, bool, u32) -> u32 =
       | _ when test_op -> match label target with
         | true -> test (dir, source, plan, target)
         | false -> suite (dir, graph, join (dir, target))
-      | _ when is (op, "group") -> 0
-      | _ when is (op, "lint") -> lint_workspace (dir, graph, true, target)
-      | _ when is (op, "exec") -> run_task (dir, argv)
+      | _ when matches op "group" -> 0
+      | _ when matches op "lint" -> lint_workspace (dir, graph, true, target)
+      | _ when matches op "exec" -> run_task (dir, argv)
       | _ -> fail "Unknown task action.\n"
   )
 
@@ -38,7 +38,7 @@ let steps : (bytes, u32, u32, u32, u32, planning, bool, bytes) -> u32 =
       let target = match q < end with
         | true -> column (b, q + 1)
         | false -> 0;
-      let mode = match is (op, "build") with
+      let mode = match matches op "build" with
         | true -> column (b, (stop (b, q + 1)) + 1)
         | false -> 0;
       let shown = match dry with
@@ -67,23 +67,6 @@ let tasks : (u32, u32, planning, u32, bool) -> u32 =
     match dry with
       | true -> out plan
       | false -> steps (b, plan, 0, dir, source, inputs, false, plans)
-  )
-
-let scaffold : (u32, u32) -> u32 =
-  | (id, new) -> (
-    let reply = run_image (tool "scaffold", append (id, lf 0));
-    let data = match reply < 2147483648 with
-      | true -> reply
-      | false -> (
-        let start := literal "Start the project name with a lowercase letter and ";
-        let rest := literal "use lowercase letters, digits, underscores or hyphens.";
-        fatal (0, 0, append (start, rest))
-      );
-    let dir = match new with
-      | 1 -> join (current_path 0, id)
-      | _ -> current_path 0;
-    let created = create_project (dir, data, new);
-    out (append (dir, lf 0))
   )
 
 // The tool helper validates the checker's reply. It is empty for an
@@ -120,8 +103,8 @@ let check_source :=
         let request := append (literal mode, source);
         let reply := invoke ("specialize", request, path, source);
         match true with
-          | _ when is (reply, "D") -> 0
-          | _ when is (reply, "S") -> check_unit (path, source)
+          | _ when matches reply "D" -> 0
+          | _ when matches reply "S" -> check_unit (path, source)
           | _ -> fail "Invalid checker response."
       )
   )
@@ -132,7 +115,7 @@ let source_types :=
     let request := append (literal "T", source);
     let reply := invoke ("specialize", request, path, source);
     match true with
-      | _ when is (reply, "S") -> out (analyze ("types", path, source))
+      | _ when matches reply "S" -> out (analyze ("types", path, source))
       | _ when (record_byte (reply, 0)) == 68 -> out (slice (reply, 1, length reply))
       | _ -> fail "Invalid type query response."
   )
@@ -165,14 +148,14 @@ let checked_source :=
   | (reply : u32, input : u32) : u32 -> (
     let prefix := "let main :=";
     match true with
-      | _ when is (reply, "S") -> input
+      | _ when matches reply "S" -> input
       | _ when (length reply) < (size prefix) -> fail "Short specialization response."
       | _ when equal_literal (prefix, 0) -> reply
       | _ -> fail "Invalid specialization response."
   )
 
-let workspace : (u32, u32, u32) -> u32 =
-  | (cmd, target, first) -> (
+let workspace :=
+  | (cmd target first : u32) : u32 -> (
     let (dir, source, data, entry) = find_root (current_path 0, false);
     // The root rows bound the root, pins and member slots. Every task in
     // the root source is longer than eight bytes, so the source length
@@ -183,13 +166,13 @@ let workspace : (u32, u32, u32) -> u32 =
     let graph := workspace_graph (dir, data, pending);
     let unchanged := (load_word (pending, 0)) == 0;
     let inputs := planning (dir, graph, pending, unchanged);
-    let leading = is (first, "--frozen");
+    let leading = matches first "--frozen";
     let offset = match leading with
       | true -> 4
       | false -> 3;
     let flag = option offset;
     let tail = match true with
-      | _ when is (flag, "--profile") -> offset + 2
+      | _ when matches flag "--profile" -> offset + 2
       | _ when flag == 0 -> offset
       | _ -> offset + 1;
     let trailing = is (option tail, "--frozen");
@@ -204,22 +187,22 @@ let workspace : (u32, u32, u32) -> u32 =
       | true -> verify_packages (dir, graph)
       | false -> 0;
     let result = match true with
-      | _ when is (cmd, "pkg") -> (
+      | _ when matches cmd "pkg" -> (
         let _ := ensure (flag == 0, "Expected only --frozen after pkg action.\n");
         packages (dir, graph, target, frozen)
       )
-      | _ when is (cmd, "tasks") -> (
+      | _ when matches cmd "tasks" -> (
         let request := append (lf 0, source);
         out (invoke ("tasks", request, config_path dir, source))
       )
-      | _ when is (cmd, "run") -> (
-        let dry = is (flag, "--dry-run");
+      | _ when matches cmd "run" -> (
+        let dry = matches flag "--dry-run";
         let valid = match flag with
           | 0 -> 0
           | _ -> ensure (dry, "Expected --dry-run.\n");
         tasks (dir, source, inputs, name target, dry)
       )
-      | _ when is (cmd, "build") -> (
+      | _ when matches cmd "build" -> (
         let mode = match flag with
           | 0 -> literal "dev"
           | _ -> profile_arg (flag, offset + 1);
@@ -227,18 +210,18 @@ let workspace : (u32, u32, u32) -> u32 =
           | 0 -> build_all inputs source mode (buffer graph) 0 0
           | _ -> build (dir, source, target_plan inputs target mode, target, mode)
       )
-      | _ when is (cmd, "test") -> (
+      | _ when matches cmd "test" -> (
         let _ := ensure (flag == 0, "Expected only --frozen after test target.\n");
         match label target with
           | true -> test (dir, source, test_plan inputs target, target)
           | false -> suite (dir, graph, target)
       )
-      | _ when is (cmd, "lint") -> lint_workspace (dir, graph, false, 0)
+      | _ when matches cmd "lint" -> lint_workspace (dir, graph, false, 0)
       | _ -> fail "Unknown command. Try lr --help.\n";
     let update = match true with
-      | _ when is (cmd, "run") -> flag == 0
-      | _ when is (cmd, "build") -> true
-      | _ -> is (cmd, "test");
+      | _ when matches cmd "run" -> flag == 0
+      | _ when matches cmd "build" -> true
+      | _ -> matches cmd "test";
     let saved = match update with
       | true -> publish (dir, pending, load_word (pending, 0))
       | false -> 0;

@@ -319,7 +319,12 @@ the failure cases with a decoy on PATH.
 
 ## Native binaries in new projects
 
-Use `lr new demo` to create a project or `lr init demo` in an existing
+Run `lr new` to choose a name and template. The default `app` includes
+cross-compilation profiles. Choose `minimal` for a native development
+profile, the same example and tests. Both support `lr run check`.
+
+For scripts use `lr new demo` or `lr new demo --template minimal`.
+Use `lr init demo` in an existing
 directory. Both commands create `app/main.lr` for `//app:main` and refuse
 to overwrite existing files. From the project directory, run
 
@@ -625,42 +630,4 @@ key and expanded image, then the payload. Only the driver has an 84-byte
 LRP4 prefix. The replay verifies the expanded bytes and cached handles,
 rejects malformed input and enforces a 350 KiB limit on the catalog.
 
-## Native workspace regression driver
-
-The Linux [fixture builder](../../.x/workspace.lr) uses the same compiler,
-binder and linker as the [report driver](../../.x/checks.md).
-It replaces [quiet.lr](native/quiet.lr) with [trace.lr](tests/trace.lr)
-to observe actual planner, interface and lint calls. Both builds use
-[workspace_host.lr](native/workspace_host.lr) for tool lookup and cache
-keys. Linux executes generated programs from anonymous files using procfs.
-On Darwin the [builder](../../.x/darwin_pack.lr) links Mach-O objects
-with the system linker.
-
-### What the fixture checks
-
-* [diagnostics.lr](tests/diagnostics.lr) checks source spans, escaped paths,
-  one JSON object per diagnostic, malformed input, usage and dependent checks.
-* [workspace.lr](tests/workspace.lr) checks binary stdin and stdout,
-  frozen builds and reuse.
-* [cache.lr](tests/cache.lr) checks ordered tool calls, damaged artifacts,
-  changed sources and exports, lint cache and library inspection.
-* [contracts.lr](tests/contracts.lr) checks entry ownership, private names,
-  version pins and package graph isolation.
-* [filter_io.lr](tests/filter_io.lr) checks copy boundaries, EOF, exit
-  status and partial output before a trap.
-
-The workspace fixture also runs [requests.lr](tests/requests.lr) as its
-own program. It rejects product edges into `.x`, including symlink
-aliases and members, dependency cycles and symlinked output directories
-before any product action. It checks that adding invalid development
-configurations leaves a warm build untouched, that a build requested
-from inside nested `.x` directories ignores them, that `lr test .x`
-reports them, and that a manifest edit which keeps the plan replans
-without rerunning the action. It observes
-exit status, diagnostics and files on disk rather than the trace, so it
-also runs against the Darwin package.
-
-The [check job](../../.github/workflows/check.yml) builds the fixture
-executable before running the packaged CLI. Each invocation gets a fresh
-directory. The trace records execution separately from reading a tool identity
-for a cache key, so a warm build can assert which work it skipped.
+See the [native workspace regression suite](tests/).
