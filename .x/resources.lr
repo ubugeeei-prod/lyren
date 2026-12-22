@@ -91,11 +91,11 @@ let example_sizes :=
     (dev + elf) + (wasm + ir)
   )
 
-// C0 reads at most 81919 bytes and emits at most 65536 instructions before
-// removing unreachable code. Fail a packaged tool with 2 KiB of source or
-// 1,024 instructions still left, so a unit is split before an ordinary
-// change stops the build with E1 or E6. Harness units are only reported
-// against the limit itself until they are split.
+// C0 reads at most 81919 bytes and 21,998 tokens and emits at most 65536
+// instructions before removing unreachable code. Fail a packaged tool with
+// 2 KiB of source, 512 tokens or 1,024 instructions still left, so a unit
+// is split before an ordinary change stops the build with E1, E5 or E6.
+// Harness units are only reported against the limit itself.
 let c0_ceiling := 79871
 
 let instruction_ceiling :=
@@ -103,19 +103,25 @@ let instruction_ceiling :=
     | true  -> 64511
     | false -> 65536
 
+let token_ceiling :=
+  | (kind : u32) : u32 -> match same (kind, literal "tool") with
+    | true  -> 21486
+    | false -> 21998
+
 let tab_at :=
   | (b : bytes, i : u32) : u32 -> match get (b, i) with
     | 9 -> i
     | 0 -> fail "Malformed C0 unit row.\n"
     | _ -> tab_at (b, i + 1)
 
-// Each row of the package's unit log is NAME, KIND, the bytes C0 reads and
-// its instruction count, separated by tabs.
+// Each row of the package's unit log is NAME, KIND, the bytes C0 reads, its
+// instruction count and its token count, separated by tabs.
 let c0_unit :=
   | (rows : u32, b : bytes, i : u32) : u32 -> (
     let kind_from := tab_at (b, i);
     let size_at := tab_at (b, kind_from + 1);
     let count_from := tab_at (b, size_at + 1);
+    let tokens_from := tab_at (b, count_from + 1);
     let kind := slice (rows, kind_from + 1, size_at);
     let named := cat (literal "C0 ", kind, literal " ");
     let title := cat (named, slice (rows, i, kind_from), literal ", ");
@@ -125,7 +131,10 @@ let c0_unit :=
     let by_source := guard_row (source_label, source_bytes, c0_ceiling);
     let count_label := append (title, literal "instructions");
     let room_left := instruction_ceiling kind;
-    by_source + (guard_row (count_label, emitted, room_left))
+    let by_count := guard_row (count_label, emitted, room_left);
+    let counted := number (b, tokens_from + 1, 0);
+    let token_label := append (title, literal "tokens");
+    (by_source + by_count) + (guard_row (token_label, counted, token_ceiling kind))
   )
 
 let c0_units :=
