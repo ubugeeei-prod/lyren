@@ -70,6 +70,8 @@ beyond finding the program's file.
 | [first_class](cases/first_class.lr) | identity | `id` declared as `forall (x : nat) -> nat` is instantiated at nat. |
 | [first_class_argument](cases/first_class_argument.lr) | identity | `id` passed where a u32 function is expected is instantiated at u32. |
 | [first_class_result](cases/first_class_result.lr) | identity | Instantiated at nat, `id` does not return the declared u32. |
+| [implicit_clause](cases/implicit_clause.lr) | identity | A clause binding only `x` takes the signature's implicit `a` under its name. |
+| [implicit_clause_mono](cases/implicit_clause_mono.lr) | identity | Fixing `x` as a u32 does not hold for every `a`. |
 | [level_argument](cases/level_argument.lr) | storage | A level cannot fill a runtime input. |
 | [max_value](cases/max_value.lr) | storage | A maximum cannot be a runtime value. |
 | [late_schema](cases/late_schema.lr) | internal | A level binder after an ordinary input is rejected. |

@@ -1,31 +1,3 @@
-// The word at 56 multiplies each use of a local: 0 in types and erased
-// arguments, 1, 2 for unrestricted, or the key of a usage parameter q.
-// Push a multiplier and return the one it replaces for the matching pop.
-let push_multiplier :=
-  | (b : bytes, m : u32) : u32 -> (
-    let outer := load32 b 56;
-    let _ := store32 b 56 m;
-    outer
-  )
-
-let pop_multiplier :=
-  | (b : bytes, outer : u32) : u32 -> store32 b 56 outer
-
-// Scale the multiplier by the usage of the input an argument fills. A
-// literal 0 or 1 multiplies directly. Products we cannot name are
-// unrestricted.
-let scaled :=
-  | (b : bytes, usage : u32) : u32 -> (
-    let m := load32 b 56;
-    match true with
-      | _ when m == 0                -> 0
-      | _ when usage == 0            -> 2
-      | _ when (get (b, usage)) == 2 -> m * (first b usage)
-      | _ when m == 1                -> usage
-      | _ when m == usage            -> m
-      | _                            -> 2
-  )
-
 // A local entry sums its runtime demand in the third field. Uses on one
 // path add up. A single use of q stays symbolic, and every other sum is
 // unrestricted.
@@ -111,12 +83,37 @@ let split_input :=
       | _ -> reject b 41 (at_pos b (second b arm))
   )
 
+// An implicit input of the expected type that the clause does not bind.
+let unbound_implicit :=
+  | (b : bytes) (arm expected : u32) : bool -> match implicit_input b expected with
+    | true  -> (braces b arm) == 0
+    | false -> false
+
+// A clause checked against an implicit input it does not bind takes that
+// input from the expected type, under the signature's name, as in
+// let id : forall {u : level} -> forall {a : type u} -> a -> a := | (x : a) -> x.
+let implicit_clause :=
+  | (b : bytes) (env term expected : u32) : u32 -> (
+    let old := first b expected;
+    let domain := second b expected;
+
+    let key := node b 1 0 0 (second b old) (third b old);
+    let flags := mark_braces b key 1;
+
+    let value := parameter b key domain;
+    let inner := node b 18 0 (third b old) (typed b value domain) env;
+    let body := check_clauses (b, inner, term, instance b expected value);
+    let lambda := node b 12 0 key domain (first b body);
+    typed b lambda (node b (get (b, expected)) 0 key domain (second b body))
+  )
+
 let check_clauses :=
   | (b : bytes, env : u32, term : u32, expected : u32) : u32 -> (
     let left := first b term;
 
     let right := second b term;
     match right with
+      | 0 when unbound_implicit b left expected -> implicit_clause b env term expected
       | 0 -> telescope (b, env, env, left, true, 0, 0, expected)
       | _ when (arity (b, left, 0)) == (arity (b, right, 0)) -> (
         let x := telescope (b, env, env, left, true, 0, 0, 0);
