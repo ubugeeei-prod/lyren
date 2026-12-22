@@ -10,9 +10,9 @@
 // - Mode i: the subject's first block jumps to its import adapter, which
 //   calls a provider. The parameter is the provider's increment.
 //
-// The subject is c for change, ly_change of the peer fixtures, or a for
-// add, their ly_add. A trap in an adapter or in Lyren code exits with
-// status 1.
+// The subject is c for change, ly_change of the peer fixtures, a for add,
+// their ly_add, or s for seven, whose seventh word goes on the stack. A
+// trap in an adapter or in Lyren code exits with status 1.
 
 let hex_nibble :=
   | (character : u32) : u32 -> match character < 58 with
@@ -93,6 +93,25 @@ let add_caller :=
     code_with (text, 67, expected)
   )
 
+// The seven-word caller, 125 bytes: 1 to 6 in edi, esi, edx, ecx, r8d and
+// r9d, then sub rsp, 8 and push 7, so that rsp is 16-byte aligned at the
+// call and the seventh argument sits just above the return address. The
+// adapter follows at offset 125, a displacement of 62. It exits 0 when rbx
+// and rbp survive and eax equals the expected sum, whose low byte is at
+// offset 98 of cmp eax, imm32, and 3 otherwise.
+let seven_caller :=
+  | (expected : u32) : bytes -> (
+    let registers := "bf01000000be02000000ba03000000b90400000041b80500000041b906000000";
+    let sentinels := "48bb111111111111111148bd2222222222222222";
+    let call := "4883ec086a07e83e0000004883c410";
+    let saved := "48b911111111111111114839cb751f48b922222222222222224839cd7510";
+    let checks := "3d8c0000007509";
+    let exits := "31ffb83c0000000f05bf03000000b83c0000000f05";
+    let calling := glued (glued (registers, sentinels), call);
+    let text := glued (calling, glued (saved, glued (checks, exits)));
+    code_with (text, 98, expected)
+  )
+
 // The ly_change provider, 25 bytes: the count from bits 32 to 63 of rdi
 // plus the increment at offset 9, wrapping, back in bits 32 to 63 of rax,
 // and the tag from dil with its low bit flipped in al. The padding bits of
@@ -105,6 +124,16 @@ let change_provider :=
 // offset 3], then ret.
 let add_provider :=
   | (increment : u32) : bytes -> code_with ("8d443700c3", 3, increment)
+
+// The seven-word provider, 39 bytes: a + 2b + 3c + 4d + 5e + 6f + 7g from
+// edi, esi, edx, ecx, r8d, r9d and the stack word above the return address,
+// built with lea, add and sub, plus the increment at offset 37.
+let seven_provider :=
+  | (increment : u32) : bytes -> (
+    let registers := "8d04778d045001d08d0488428d04804401c0428d0488428d0448";
+    let stacked := "8b4c24088d04c829c883c000c3";
+    code_with (glued (registers, stacked), 37, increment)
+  )
 
 let read_all :=
   | (buffer : bytes, n : u32) : u32 -> (
@@ -125,19 +154,26 @@ let emit_all :=
       emit_all (part, k + 1, n)
     )
 
+// n u32 parameters.
+let words_of :=
+  | (n : u32, tail : c_params) : c_params -> match n with
+    | 0 -> tail
+    | _ -> words_of (n - 1, c_param (c_scalar (c_unsigned 32), tail))
+
 // The C signature of a subject: change passes and returns the header, add
-// passes two u32 and returns one.
+// passes two u32 and seven passes seven, and both return one.
 let subject_signature :=
-  | (subject : u32) : (c_result, c_params) -> match subject with
-    | 99 -> (
-      let count_member := c_member ("count", c_unsigned 32, c_members_end);
-      let header := c_struct (c_member ("tag", c_unsigned 8, count_member));
-      (c_returning header, c_param (header, c_params_end))
-    )
-    | _  -> (
-      let word := c_scalar (c_unsigned 32);
-      (c_returning word, c_param (word, c_param (word, c_params_end)))
-    )
+  | (subject : u32) : (c_result, c_params) -> (
+    let word := c_returning (c_scalar (c_unsigned 32));
+    match subject with
+      | 99  -> (
+        let count_member := c_member ("count", c_unsigned 32, c_members_end);
+        let header := c_struct (c_member ("tag", c_unsigned 8, count_member));
+        (c_returning header, c_param (header, c_params_end))
+      )
+      | 115 -> (word, words_of (7, c_params_end))
+      | _   -> (word, words_of (2, c_params_end))
+  )
 
 let param_words :=
   | (params : c_params, n : u32) : u32 -> match params with
@@ -180,8 +216,9 @@ let link_export :=
   | (elf : bytes, subject : u32, expected : u32, index : u32) : u32 -> (
     let (result, params) := subject_signature subject;
     let caller := match subject with
-      | 99 -> change_caller expected
-      | _  -> add_caller expected;
+      | 99  -> change_caller expected
+      | 115 -> seven_caller expected
+      | _   -> add_caller expected;
     let caller_at := 4194304 + (size elf);
     let entry := 4194624 + (64 * index);
     let adapter := alloc 4096;
@@ -197,8 +234,9 @@ let link_import :=
   | (elf : bytes, subject : u32, increment : u32, index : u32) : u32 -> (
     let (result, params) := subject_signature subject;
     let provider := match subject with
-      | 99 -> change_provider increment
-      | _  -> add_provider increment;
+      | 99  -> change_provider increment
+      | 115 -> seven_provider increment
+      | _   -> add_provider increment;
     let provider_at := 4194304 + (size elf);
     let adapter_at := provider_at + (size provider);
     let adapter := alloc 4096;
