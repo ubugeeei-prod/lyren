@@ -30,6 +30,15 @@ above the width returns `invalid_shift` as data instead of trapping or
 reducing the count modulo 32, and the program goes on to print I.
 `lr test //std:spec` covers the boundary values of both directions.
 
+## In the reference evaluator
+
+The programs in [interpret](interpret/) are in the next dialect and run
+in the [reference evaluator](../../../interpret/), which
+[suite 47](../../../../tests/compiler/execution/) replays against these
+rows. [execution_shift](interpret/execution_shift.lr) gives a checked
+operation an input outside its contract, and the evaluator delivers the
+failure that the operation declares, after the events before it.
+
 ## Remaining rows
 
 * `execution_assume` needs an optimizer that consumes assumptions.

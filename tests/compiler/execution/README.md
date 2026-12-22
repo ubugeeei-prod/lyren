@@ -1,0 +1,122 @@
+# Execution scenario replay
+
+Suite 47 runs the [execution scenarios](../../../lyren/.x/tests/execution.jsonl)
+in the [reference evaluator](../../../lyren/interpret/), the interpreter
+that [checked execution](../../../lyren/.x/spec/30-execution.md#integrated-mode)
+describes, for the fragment of the
+[next-dialect checker](../../../lyren/elaborate/). [replay.lr](replay.lr)
+builds four programs: the parse filter, the checker's filter, the
+evaluator's filter and a comparator made of the parser, the guard
+replay's [rows.lr](../guards/rows.lr) and [check.lr](check.lr). Each unit
+goes through `bind_input.lr`, which drops indentation and whole-line
+comments.
+
+For every [scenario program](../../../lyren/.x/tests/execution/interpret/)
+and [adjacent program](cases/), the suite writes its tree image with
+request `I` of the parse filter, checks the image with request `C` and
+writes `<id> <verdict>`. After an `accepted` verdict, and only then, the
+evaluator runs the image with request `L`, and its observation follows on
+the same line:
+
+```text
+argument_failure accepted entries 0 body - drops explode,main failed "boom"@389
+```
+
+The comparator reads those lines, the scenario rows, the adjacent
+[cases.jsonl](cases.jsonl) and the programs. Its output must match
+[rows.txt](rows.txt). It never chooses a program or an answer by id: for
+each row it reads the expectation and the line of the program whose first
+line names that id. A row without a program is listed as pending, and a
+program without a row fails the replay.
+
+- A scenario row's `expect` names a category of chapter 30. The program
+  must be accepted, and its run must end in that category.
+
+  | Expectation | Run |
+  | --- | --- |
+  | `deliver declared failure` | ends with `failed`, an expected program failure |
+  | `invalid execution` | `invalid` |
+  | `unsupported model` | `unsupported` |
+  | `inconclusive` | `limit`, an exhausted bound |
+  | `completed trace only` | ends with `value` |
+
+  A row with a program but any other expectation fails the replay.
+- A case states its status and, once accepted, its `run`: `completed`,
+  `failed`, `invalid`, `unsupported` or `limit`. It may also name the
+  `entries`, `body`, `drops` and `logs` of the run, its `failure` without
+  the quotes of a text, and main's `value`. An empty field means the line
+  has none. Log texts in these programs hold no space.
+
+## Rows
+
+Only `execution_shift` has a program here. A checked operation in the
+next dialect, `checked_count : option u32 -> u32 / fail`, receives
+`none`, an input outside its contract, and the run delivers the failure
+it declares. The fragment has no shift operator: the
+[native program](../../../lyren/.x/tests/execution/shift.lr) checks the
+shift itself. The other sixteen rows are pending in this suite.
+
+| Rows | Missing from the fragment or the evaluator |
+| --- | --- |
+| release | a bounds-checked read |
+| assume, foreign, safe | an optimizer, a trust manifest and an unsafe boundary |
+| recycle, loan, copy, padding | storage, provenance and byte models |
+| drop, leak, poll | an unchecked operation or a linear discharge that the checker cannot rule out |
+| ffi | an external declaration without a model |
+| limit, seed, revision, trace | schedules and replay manifests |
+
+## Adjacent cases
+
+Each case changes one thing next to a row or another case.
+
+| Case | Next to | Shows |
+| --- | --- | --- |
+| [valid_input](cases/valid_input.lr) | execution_shift | An input inside the contract gives the value, and the failing arm never runs. |
+| [sequence_stop](cases/sequence_stop.lr) | execution_shift | The log before a failure stays, and the log after it never runs. |
+| [sequence_complete](cases/sequence_complete.lr) | sequence_stop | Without the failure both logs run in order. |
+| [argument_failure](cases/argument_failure.lr) | sequence_stop | The callee whose argument fails never starts. The failing frame drops its handle first, then main drops the argument it gave. |
+| [argument_order](cases/argument_order.lr) | argument_failure | Both arguments run, left to right, before the call. |
+| [arm_failure](cases/arm_failure.lr) | execution_shift | A committed arm fails, and the arm's owner drops the payload in its frame. |
+| [unselected_failure](cases/unselected_failure.lr) | arm_failure | Only the selected arm runs, so the arm that would fail never does. |
+| [typed_failure](cases/typed_failure.lr) | execution_shift | A nominal failure value is dropped once, after main. |
+| [record_failure](cases/record_failure.lr) | argument_failure | A failing initializer leaves the record unmade, and its frame drops the earlier field. |
+| [log_argument](cases/log_argument.lr) | sequence_stop | An operation whose argument fails never happens. |
+| [cell_write](cases/cell_write.lr) | argument_failure | A cell made for a write whose contents fail is dropped by its maker. |
+| [capture](cases/capture.lr) | execution_ffi | A clause value that uses an input of its surroundings stays unsupported, apart from any failure. |
+
+## Controls
+
+Each of these changes made the replay fail when the suite was added.
+
+- Letting a raise go on evaluating. The evaluator then traps on a
+  failure case.
+- Never dropping the failure after main. Case typed_failure then leaks
+  its value and ends `invalid 3`.
+- Keeping a record's initialized fields as views. Case record_failure
+  then leaks the first handle.
+- On the previous evaluator, every failure case reported
+  `unsupported 5` without its earlier logs.
+
+## Run on Apple silicon
+
+Build each unit like any C0 unit after trimming it, then run the filters
+on one program.
+
+```text
+cat lyren/syntax/{arena,lexer,expressions,groups,clauses}.lr > parser.lr
+cat lyren/syntax/arena.lr lyren/elaborate/{tree,words,print}.lr > loader.lr
+cat parser.lr lyren/elaborate/parse.lr | trim > parse.lr
+cat loader.lr lyren/elaborate/{arena,types,scope,ownership,effects}.lr \
+  lyren/elaborate/{expressions,guards,declarations,report,records,main}.lr \
+  | trim > checker.lr
+cat loader.lr lyren/interpret/{arena,values,evaluate,guards,records}.lr \
+  lyren/interpret/{run,observe,main}.lr | trim > evaluator.lr
+# c0, lower and ld each unit, then:
+printf I | cat - tests/compiler/execution/cases/sequence_stop.lr | ./parse > image
+printf C | cat - image | ./checker
+printf L | cat - image | ./evaluator
+```
+
+On darwin-01 a replica of the suite's harness, whose `build` links
+Mach-O objects with the system linker, ran the whole suite in 7.0 s,
+including five compilations and 13 programs.
