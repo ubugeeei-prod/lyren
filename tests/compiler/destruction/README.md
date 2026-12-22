@@ -28,9 +28,9 @@ A witness shows a violation only where the fragment can observe one. A
 loan used after its owner was consumed and dropped stops the run with
 invalid 5. A call whose `mut` input lends a resource that another of its
 inputs holds too, as in destruction_overlap, never starts: invalid 6 at
-the call. An exclusive loan that an argument's own call competes with,
-as in nested_writer, has not started when that call runs, so its
-witness runs to the end.
+the call. So does an argument's own call that takes a resource
+exclusively while the call around it holds a pending loan of it, as in
+nested_writer.
 
 The comparator reads those lines, the scenario rows, the adjacent
 [cases.jsonl](cases.jsonl) and the programs, and its output must match
@@ -67,11 +67,13 @@ whose later arguments lend nothing new. middle_writer and
 implicit_writer lend another stream, before or after the exclusive loan
 of the stream, to the call that also reads the stream. implicit_writer
 also has an implicit input, which takes no argument, so the run must
-tell which input holds which stream. The next four show the order of
-destruction that destruction_order starts from, with no custom
-destructor: an owner's own resource first, then its fields from the
-last one declared, a call's owners from the last one acquired, and an
-option's payload in its option's turn. parenthesized_readers
+tell which input holds which stream. lent_partial gives `measure stream`,
+a partial application that keeps its loan, to a call that never calls
+it, and the stream is still destroyed once, by its owner. The next four
+show the order of destruction that destruction_order starts from, with
+no custom destructor: an owner's own resource first, then its fields
+from the last one declared, a call's owners from the last one acquired,
+and an option's payload in its option's turn. parenthesized_readers
 runs two shared loans of one stream, one of them in parentheses. The
 next four consume a buffer on one path only. A frame drops the buffer
 only where an arm kept it, as destruction_conditional asks of a field.
@@ -104,7 +106,7 @@ its body, and one that only reads takes nothing.
 | [moved_while_lent](cases/moved_while_lent.lr) | borrow | The stream cannot move into the call it is lent to. Run anyway, `keep` reads its view after closing the stream: invalid 5. |
 | [cell_while_lent](cases/cell_while_lent.lr) | borrow | Nor can a cell. Run anyway, `keep` reads its view after dropping the cell and the handle in it: invalid 5. |
 | [option_while_lent](cases/option_while_lent.lr) | borrow | Nor can an option. Run anyway, `keep` reads its view after dropping the option and the handle in it: invalid 5. |
-| [nested_writer](cases/nested_writer.lr) | reserve | An argument's own call may not lend the reserved stream exclusively. |
+| [nested_writer](cases/nested_writer.lr) | reserve | An argument's own call may not lend the reserved stream exclusively. Run anyway, `refill` never starts: invalid 6. |
 | [nested_move](cases/nested_move.lr) | reserve | Nor may it take the stream. Run anyway, `reserve` writes to a dropped stream: invalid 5. |
 | [copied_count](cases/copied_count.lr) | reserve | Copying a reserved `u32` only reads it. |
 | [sequenced](cases/sequenced.lr) | reserve | After `size stream` returns, `close stream` may take the stream. |
@@ -119,6 +121,7 @@ its body, and one that only reads takes nothing.
 | [mixed_arguments](cases/mixed_arguments.lr) | reserve | `look stream 1 count stream` lends the stream, then passes a numeral, a copied count and the stream lent already, and `close stream` may take it after the call. |
 | [middle_writer](cases/middle_writer.lr) | overlap | `merge other stream stream` lends another stream, then the stream exclusively and for reading: rejected at the last `stream`. Run anyway: invalid 6. |
 | [implicit_writer](cases/implicit_writer.lr) | middle_writer | `merge stream other stream` after an implicit `{e : effect}`, which takes no argument: rejected and invalid 6 the same way. |
+| [lent_partial](cases/lent_partial.lr) | nested_writer | `ignore (measure stream)` drops a partial application that lends the stream, and `read` destroys the stream once. |
 | [field_order](cases/field_order.lr) | order | `pair` with fields `a` then `b` destroys `pair`, then `b`, then `a`. |
 | [nested_fields](cases/nested_fields.lr) | order | A field that owns fields drops them the same way: `outer,third,inner,second,first`. |
 | [inputs_order](cases/inputs_order.lr) | order | `keep (first 1) (second 2)` destroys `second`, then `first`. |
@@ -223,6 +226,13 @@ starts with an exclusive loan stops the replay too.
 - Not stepping to the next binding after an input, or stepping past an
   implicit one: case middle_writer or implicit_writer runs to `value 0`,
   `witness: differs from the run`.
+- Binding a lent place as a view at once, or not counting a loan pending
+  for a call around: case nested_writer runs to `value 8`, `witness:
+  differs from the run`.
+- Not turning the pending loans into views as the call starts: case
+  moved_while_lent, `witness: differs from the run`.
+- Nor as it becomes a partial application: case lent_partial destroys the
+  stream twice, `run: did not complete`.
 
 The other changes below are to `lend_argument`, `end_loans` and the
 snapshots.
@@ -289,7 +299,7 @@ printf D | cat - image | ./evaluator
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite, five
-compilations, 50 programs and the 344 of the loan matrix included, in
-4.4 s of user time and 12.8 s of wall time while other builds shared
+compilations, 51 programs and the 344 of the loan matrix included, in
+4.5 s of user time and 15.1 s of wall time while other builds shared
 the machine. On Linux CI the 516 programs of #831 took the suite from
 3.7 to 8.9 seconds.
