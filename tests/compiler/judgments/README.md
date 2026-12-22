@@ -83,6 +83,7 @@ changes once the evaluator can run it.
 | [plus_numerals](cases/plus_numerals.lr) | judgments_bad_add | `4294967295 + 1` is unsupported: full Lyren keeps the exact sum, so it never wraps as a `u32` here. |
 | [plus_numeral_first](cases/plus_numeral_first.lr) | judgments_bad_add | `1 + u8 2` is unsupported: the left operand gives the type, and a numeral has none yet. |
 | [difference](cases/difference.lr) | judgments_bad_add | `u8 2 - u8 1` is unsupported: no operator other than `+` is read yet. |
+| [holed](cases/holed.lr) | judgments_bad_add | The expression in a hole of a string is checked like any other: `"sum=${true + 2}"` is a type error at `true`. |
 | [plus_effects](cases/plus_effects.lr) | judgments_bad_add | The effects of an operand join the addition: a top-level `u8` that adds a logging call is an effect error at the call. |
 | [plus_numeral](cases/plus_numeral.lr) | judgments_wrap | `let wrapped : u8 := u8 255 + 1` checks, the numeral as an octet, and the run wraps to 0. |
 | [plus_range](cases/plus_range.lr) | judgments_wrap | `u8 255 + 256` is a type error at the numeral: no octet holds 256. |
@@ -158,18 +159,21 @@ the match itself, which ends at the depth limit. In case left the
 argument of the first call, `"left"` of `log "left"`, becomes its own
 next argument, which ends at the type error of the first argument too
 many, and the elements of the first sequence form a ring, which ends at
-a limit, here `limit types` once each `log` has made its type:
+a limit, here `limit types` once each `log` has made its type. In case
+holed the one hole of the string becomes its own next hole, which ends
+at the type error at `true` in it:
 
 ```text
 an arm linked back to its match ends with limit depth
 a ring of a call's arguments ends with a type error
 a ring of a sequence's elements ends with a limit
+a ring of a string's holes ends with a type error
 ```
 
-Before the walks of a call's arguments and of a sequence's elements
-ended at the first verdict, the checker kept walking either ring after
-its first verdict until the native fuel ran out, and the suite stopped
-with `judgments-check exit 1`. A ring of elements that make no types,
+Before the walks of a call's arguments, a sequence's elements and a
+string's holes ended at the first verdict, the checker kept walking each
+ring after its first verdict until the native fuel ran out, and the
+suite stopped with `judgments-check exit 1`. A ring of elements that make no types,
 as `(1; 2)`, still runs out of fuel before the step limit, since each
 step of that walk costs about 3 µs on darwin-01 and 400,000 steps take
 longer than the fuel lasts.
@@ -229,5 +233,5 @@ printf L | cat - image | ./evaluator
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite in about
 14 s of wall time and 3.8 s of user time, including four compilations,
-45 fixtures, the 432 programs of the numeral matrix and the three
+46 fixtures, the 432 programs of the numeral matrix and the four
 cyclic images.
