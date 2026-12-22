@@ -152,7 +152,8 @@ for name in span sink bounded zero arena differential space; do
 done
 ```
 
-For read, write, bad_count, stdio, read_once and flush, add `lyren/std/io.lr` and
+For read, write, bad_count, stdio, read_once and flush, add `lyren/std/io.lr`,
+`lyren/std/random.lr` (the CLI suite joins it there too, to keep both joinable) and
 `lyren/.x/tests/services/transfer_io.lr` to the end of `lib`, and for
 counter and sample add `lyren/std/random.lr`. Run stdio with
 `< lyren/.x/tests/services/stdio.in` instead of `/dev/null`, and

@@ -22,6 +22,15 @@ truncated or invalid sequence. It rejects overlong encodings, surrogates,
 standalone continuation bytes and values above U+10FFFF. This API does
 not normalize text or count grapheme clusters.
 
+The word libraries below are plain S0 that a program joins before its
+own code, so their top-level names share one namespace: C0 rejects a
+duplicate top-level name (E15) and a local or input named like any
+top-level one (E17). Any of them must join with any other, so a new
+name has to be checked against all of them, not only against the files
+its own tests join. The CLI suite builds the transfer programs with
+io.lr and random.lr joined, since a type of io.lr once shared its name
+with a local of random.lr.
+
 ## Integer division
 
 [division.lr](division.lr) implements the
@@ -245,7 +254,7 @@ caller makes the calls.
 | `read_offer region` | io.read: what its one call is offered, the whole region | `byte_range` |
 | `read_reported n offer`, `read_failed code` | account for that call | `read_up_to index`, or `read_error` with `overreported n` or `reader_failed code` |
 | `stdio_read region` | io.read from the process's standard input | the same |
-| `buffered_in region`, `buffer_bytes data w` | a writer that holds bytes in the region until a flush | `holding` with the writer, or `buffer_full` with it unchanged |
+| `buffered_in region`, `buffer_bytes data w` | a writer that holds bytes in the region until a flush | `buffer_holds` with the writer, or `buffer_full` with it unchanged |
 | `flush w`, `flushed state w` | io.flush: a write_all of the bytes held, then the writer after it | a transfer state, then the writer emptied or holding what did not move |
 
 A report above the offered count stops the transfer as
