@@ -3,7 +3,8 @@
 [origin.lr](origin.lr) separates numeric addresses from access authority
 as [23-provenance.md](../../.x/spec/23-provenance.md) requires. It is
 plain S0, so C0 compiles it into any program that prepends it, with
-[foreign.lr](foreign.lr) after it for foreign calls and callbacks.
+[foreign.lr](foreign.lr) after it for foreign calls and callbacks and
+[device.lr](device.lr) for device registers.
 
 - An address is a `u32`. Arithmetic on it, such as tagging and untagging
   low bits, grants nothing.
@@ -102,6 +103,33 @@ reads nothing, even through a current handle.
 | `callback_loan callbacks handle` | the registry, the slot, the generation | `derived`, `derive_refused` |
 | `unregister callbacks handle` | the same | `released`, `release_refused` |
 
+## Device registers
+
+Platform code maps a device from a `contract`, which declares each
+register's offset, width and direction. `map_device` accepts only a
+verified contract, whose registers are 1, 2 or 4 bytes wide, aligned to
+their width and disjoint, at an eight-byte aligned base whose mapping
+ends before the last 32-bit address. A `register_pointer` lives in the
+device's address space. It is a different type from a RAM `pointer`, so
+C0 rejects either where the other is expected, even when both hold the
+same number.
+
+| Operation | Checks, in order | Result |
+| --- | --- | --- |
+| `register_at device offset` | a live mapping, a register declared at offset | `register_derived`, `register_refused` |
+| `volatile_load_u8`, `volatile_load_u32` | the mapping, its generation, a declared register, its width, reads | `loaded`, `load_refused` |
+| `volatile_store_u32` | the same, writes | `stored`, `store_refused` |
+| `unmap device` | none | every register pointer dies |
+| `remap device` | unmapped, not retired | the device is mapped again |
+
+Volatile access grants no permission by itself. A refused access returns
+before the device sees it, and `device_accesses` counts the accesses it
+did see. `unmap` moves the mapping to its next generation, so a pointer
+derived before stays dead after `remap`, and a mapping at the largest
+generation retires. `device_answer` writes the register file directly,
+standing in for the hardware. Refusals add `other_device`,
+`no_register`, `register_width` and `register_direction`.
+
 ## Limits
 
 The full language keeps origins static and needs no word for them at run
@@ -124,4 +152,6 @@ Loans end with their reservation, not on their own, so nothing yet
 suspends the owner while an exclusive loan is active. Foreign code is
 an S0 function that receives and returns numbers, so no foreign contract
 is checked beyond the elements a caller asks for, and no foreign API
-returns fresh storage. Device mappings come later.
+returns fresh storage. A device is a register file in memory: no real
+hardware, ordering, caches or interrupts take part, and volatile
+accesses are not reordered because S0 does not reorder anything.
