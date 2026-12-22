@@ -190,7 +190,8 @@ let initialize :=
     let _ := emit ",\"result\":{\"capabilities\":{\"positionEncoding\":\"utf-16\"";
     let _ := emit ",\"textDocumentSync\":{\"openClose\":true,\"change\":2}";
     let _ := emit ",\"completionProvider\":{\"triggerCharacters\":[\"\\\\\"]}";
-    let _ := emit ",\"definitionProvider\":true";
+    let _ := emit ",\"definitionProvider\":true,\"referencesProvider\":true";
+    let _ := emit ",\"documentHighlightProvider\":true";
     emit ",\"documentFormattingProvider\":true,\"hoverProvider\":true}}}"
   )
 
@@ -278,12 +279,28 @@ let math_reply :=
       )
   )
 
-// Hover and definition read the same row of the name under the cursor.
-// A cursor fits in 17 bits. Bit 17 asks for Markdown and bit 18 for a
-// definition, whose reply also needs the URI after the ID and a tab.
+// The flag bits for one query: Markdown for a hover, the query kind
+// (hover 0, definition 1, references 2, highlights 3) and whether
+// references include the declaration.
+let query_flags :=
+  | (b : bytes, params : u32, asked : u32) : u32 -> (
+    let markdown := match asked with
+      | 0 when (get (b, 0)) == 6 -> 1
+      | _ -> 0;
+    let context := field (b, params, bytes "context");
+    let declaration := field (b, context, bytes "includeDeclaration");
+    let include := match kind (b, declaration) with
+      | 116 -> 8
+      | _   -> 0;
+    (markdown + (asked * 2)) + include
+  )
+
+// Every query reads the rows of the name under the cursor. A cursor fits
+// in 17 bits and the query flags follow it. A definition or references
+// reply also needs the document URI after the ID and a tab.
 let query :=
   | (
-    b : bytes, id : u32, params : u32, end : u32, uri : u32, definition : bool
+    b : bytes, id : u32, params : u32, end : u32, uri : u32, asked : u32
   ) : u32 -> (
     let cursor := position (b, 520000, end, field (b, params, bytes "position"));
     match cursor with
@@ -295,15 +312,10 @@ let query :=
           | true  -> 13
           | false -> 12;
         let _ := write op;
-        let markdown := match get (b, 0) with
-          | 6 -> 131072
-          | _ -> 0;
-        let flags := match definition with
-          | true  -> 262144
-          | false -> markdown;
-        let _ := write_word ((cursor - 520000) + flags);
+        let flags := query_flags (b, params, asked);
+        let _ := write_word ((cursor - 520000) + (flags * 131072));
         let _ := identifier (b, id);
-        match definition with
+        match (asked - 1) < 2 with
           | true  -> (
             let _ := write 9;
             quote (b, (start_at (b, uri)) + 1, length (b, uri))
@@ -311,6 +323,16 @@ let query :=
           | false -> 0
       )
   )
+
+// The four queries about the name under the cursor, numbered as their
+// kind, or 4 for any other method.
+let query_kind_of :=
+  | (b : bytes, method : u32) : u32 -> match true with
+    | _ when matches (b, method, bytes "textDocument/hover")      -> 0
+    | _ when matches (b, method, bytes "textDocument/definition") -> 1
+    | _ when matches (b, method, bytes "textDocument/references") -> 2
+    | _ when matches (b, method, bytes "textDocument/documentHighlight") -> 3
+    | _ -> 4
 
 let event : (bytes, u32, u32, u32, u32, u32) -> u32 =
   | (b, method, id, params, file, uri) -> (
@@ -322,14 +344,10 @@ let event : (bytes, u32, u32, u32, u32, u32) -> u32 =
         | 0 -> failure (b, 1, id, 32602, bytes "Document is not open")
         | _ when matches (b, method, bytes "textDocument/completion") ->
           math_reply (b, id, params, 519996 + n)
-        | _ when matches (b, method, bytes "textDocument/hover") ->
+        | _ when (query_kind_of (b, method)) < 4 ->
           match config_uri (b, uri) with
             | true  -> success (b, 1, id, bytes "null")
-            | false -> query (b, id, params, 519996 + n, uri, false)
-        | _ when matches (b, method, bytes "textDocument/definition") ->
-          match config_uri (b, uri) with
-            | true  -> success (b, 1, id, bytes "null")
-            | false -> query (b, id, params, 519996 + n, uri, true)
+            | false -> query (b, id, params, 519996 + n, uri, query_kind_of (b, method))
         | _ -> (let action = write 10; identifier (b, id))
       | _ when matches (b, method, bytes "textDocument/didClose") -> write 9
       | _ when matches (b, method, bytes "textDocument/didOpen") -> (
@@ -374,9 +392,7 @@ let request : (bytes, u32, u32, u32, u32, u32) -> u32 =
         document (b, phase, method, id, params)
       | _ when matches (b, method, bytes "textDocument/completion") ->
         document (b, phase, method, id, params)
-      | _ when matches (b, method, bytes "textDocument/hover") ->
-        document (b, phase, method, id, params)
-      | _ when matches (b, method, bytes "textDocument/definition") ->
+      | _ when (query_kind_of (b, method)) < 4 ->
         document (b, phase, method, id, params)
       | _ -> failure (b, state, id, 32601, bytes "Method not found")
   )

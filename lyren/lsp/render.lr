@@ -193,13 +193,48 @@ let filter_snapshot :=
       )
   )
 
-// After the fields of lr types come the offset of the declaration that p
-// declares or uses, empty for a local, and the clause a use selected or
-// zero. A name with two signatures then lists each one in a column.
+// The checker binds a local to the key of its binder, or to a level over
+// that key, and the key keeps the binder's parsed name in its third field
+// (check.lr, telescope). Return that name if it has the spelling of p.
+let local_binder :=
+  | (b : bytes, p : u32) : u32 -> (
+    let value := third (b, p);
+    let key := match get (b, value) with
+      | 15 -> first (b, value)
+      | _  -> value;
+    let binder := third (b, key);
+    let n := first (b, p);
+    let neutral := match get (b, key) with
+      | 1 -> (first (b, key)) == 0
+      | _ -> false;
+    let named := match neutral with
+      | true  -> (first (b, binder)) == n
+      | false -> false;
+    let spelled := match named with
+      | true  -> equal (b, 64 + (at_pos (b, binder)), b, 64 + (at_pos (b, p)), n)
+      | false -> false;
+    match spelled with
+      | true  -> binder
+      | false -> 0
+  )
+
+// The parsed name that introduces p: a declaration or binder, or the
+// binder of the local that p uses, with the clause a use selected.
+let introduction :=
+  | (b : bytes, p : u32) : (u32, u32) -> (
+    let (origin, selected) := origin_of (b, p);
+    match origin with
+      | 0 -> (local_binder (b, p), 0)
+      | _ -> (origin, selected)
+  )
+
+// After the fields of lr types come the offset of the name that
+// introduces p, a declaration or a binder, and the clause a use selected
+// or zero. A name with two signatures then lists each one in a column.
 let binding_row :=
   | (b : bytes, p : u32, start : u32, n : u32, ty : u32) : u32 -> (
     let pool := type_symbols 0;
-    let (declared, selected) := declaration_of (b, p);
+    let (declared, selected) := introduction (b, p);
     let _ := type_fields (b, pool, start, n, ty);
     let _ := write 9;
     let _ := match declared with
@@ -230,6 +265,51 @@ let hover_row :=
       | _ -> hover_row (b, cursor, p)
   )
 
+let reference_row :=
+  | (b : bytes, start : u32, n : u32) : u32 -> (
+    let _ := decimal start;
+    let _ := write 9;
+    let _ := send (b, 64 + start, n);
+    write 10
+  )
+
+// Facts come in source order. Keep each one with the given origin, except
+// `left_out`, as a row of its offset and name.
+let origin_rows :=
+  | (b : bytes, origin : u32, left_out : u32, last : u32) : u32 -> (
+    let (q, start, n, _) := next_fact (b, last);
+    match q with
+      | 0 -> 0
+      | _ -> (
+        let (introduced, _) := introduction (b, q);
+        let _ := match true with
+          | _ when q == left_out        -> 0
+          | _ when introduced == origin -> reference_row (b, start, n)
+          | _                           -> 0;
+        origin_rows (b, origin, left_out, q)
+      )
+  )
+
+// References and highlights list every occurrence introduced by the same
+// name as the one under the cursor. References may leave out that name.
+let reference_rows :=
+  | (b : bytes, cursor : u32, last : u32, include : bool) : u32 -> (
+    let (p, start, n, _) := next_fact (b, last);
+    match true with
+      | _ when p == 0 -> 0
+      | _ when cursor < start -> 0
+      | _ when cursor < (start + n) -> (
+        let (origin, _) := introduction (b, p);
+        let left_out := match include with
+          | true  -> 0
+          | false -> origin;
+        match origin with
+          | 0 -> 0
+          | _ -> origin_rows (b, origin, left_out, 0)
+      )
+      | _ -> reference_rows (b, cursor, p, include)
+  )
+
 let main :=
   | (_ : u32) -> (
     let op := byte 0;
@@ -238,13 +318,16 @@ let main :=
 
 let render :=
   | (b : bytes, op : u32) : u32 -> match op with
-    // A hover carries the cursor word and the snapshot, but no request ID.
+    // A query carries the cursor word and the snapshot, but no request ID.
     | 13 -> (
-      let (cursor, _) := hover_cursor 0;
+      let (cursor, flags) := hover_cursor 0;
       let count := packet (b, 270000, 131076);
       let _ := require (3 < count);
       let _ := check_snapshot (b, count - 4);
-      hover_row (b, cursor, 0)
+      match query_kind flags with
+        | 2 -> reference_rows (b, cursor, 0, 7 < flags)
+        | 3 -> reference_rows (b, cursor, 0, true)
+        | _ -> hover_row (b, cursor, 0)
     )
     | _ -> (
       let (uri, n) := response_input (b, op);
