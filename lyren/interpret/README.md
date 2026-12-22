@@ -35,7 +35,7 @@ resolutions that the checker's request `E` wrote for the same image
 follow the image. Each must name an application in the image and a
 nominal declaration of the unit, the table must end the input and hold at
 most 256 records, or nothing runs and the filter prints
-`unsupported tree`. Trimmed, the filter takes 70,226 bytes and 17,056
+`unsupported tree`. Trimmed, the filter takes 71,547 bytes and 17,376
 of C0's 21,999 tokens.
 
 ```text
@@ -121,6 +121,17 @@ the caller's scope, then runs the clause in a frame of its own. As
   runs, rather than guessed: running the first clause would give another
   candidate's value. The [inference replay](../../tests/compiler/inference/)
   pins this with case dispatch.
+
+## Addition
+
+An addition of two integers of one type runs its left operand, then its
+right one, and reduces the sum modulo two to the width, as
+[unsigned operations](../.x/spec/14-data.md) do: `u8 255 + 1` is 0 and
+`u32 4294967295 + 1` is 0. The checker types the addition by its left
+operand, while the evaluator keeps one kind for `u8` and `u32` values,
+so it adds only when the left operand shows the width: an application
+of the prelude's `u8` or `u32`, or another addition. `x + 1` for an
+input `x : u8` stays unsupported 1 rather than guess the width.
 
 ## Captures
 
