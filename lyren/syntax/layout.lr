@@ -139,22 +139,15 @@ let layout_graphemes :=
         | false -> layout_graphemes b (i + 1) end (count + 1)
     )
 
-// Trivia holds only whitespace and line comments, so a slash in the gap
-// before a token means a comment.
-let commented :=
-  | (b : bytes) (i end : u32) : bool -> match i < end with
+// Whether a source byte occurs from i to end. Trivia holds only whitespace
+// and line comments, so a slash (47) in the gap before a token means a
+// comment, and a token with a line feed (10) is a multiline string.
+let holds_byte :=
+  | (b : bytes) (i end byte : u32) : bool -> match i < end with
     | false -> false
-    | true  -> match source_byte b i with
-      | 47 -> true
-      | _  -> commented b (i + 1) end
-
-// A multiline string carries its own line breaks.
-let spans_lines :=
-  | (b : bytes) (i end : u32) : bool -> match i < end with
-    | false -> false
-    | true  -> match source_byte b i with
-      | 10 -> true
-      | _  -> spans_lines b (i + 1) end
+    | true  -> match (source_byte b i) == byte with
+      | true  -> true
+      | false -> holds_byte b (i + 1) end byte
 
 // The width of a header after its bar, up to the space before the arrow,
 // or zero when a token or comment in it starts a line or a token in it
@@ -164,8 +157,8 @@ let header_width :=
     let mode := token_layout b i;
     let spaced := layout_graphemes b (token_start b i) (token_end b i) width;
     match true with
-      | _ when commented b (token_end b (i - 1)) (token_start b i) -> 0
-      | _ when spans_lines b (token_start b i) (token_end b i) -> 0
+      | _ when holds_byte b (token_end b (i - 1)) (token_start b i) 47 -> 0
+      | _ when holds_byte b (token_start b i) (token_end b i) 10 -> 0
       | _ when arrow == i -> width
       | _ when starts_line mode -> 0
       | _ when mode == layout_glue -> header_width b (i + 1) arrow spaced
@@ -465,6 +458,32 @@ let layout_uses_crlf :=
         | _  -> layout_uses_crlf b (i + 1) n
       | _  -> layout_uses_crlf b (i + 1) n
 
+// Decide the separator, indentation and arrow padding of every token of a
+// complete tree. The rows can be adjusted before syntax_write uses them.
+let syntax_lay_out :=
+  | (b : bytes) (root : u32) : u32 -> (
+    let _ := layout_defaults b 0 token_eof;
+    let _ := set_layout b 0 layout_line 0;
+    let _ := set_layout b ((token_count b) - 1) layout_line 0;
+    layout_root b root
+  )
+
+// Write the decided layout into out. Return false for text that outgrows
+// the buffer.
+let syntax_write :=
+  | (b out : bytes) : bool -> (
+    let crlf := match layout_uses_crlf b 0 (source_length b) with
+      | true  -> 1
+      | false -> 0;
+    let _ := reset_output out;
+    let _ := emit_span out b 0 (lex_bom_end b 0);
+    let _ := store_word b layout_indent 0;
+    let _ := store_word b layout_blank_written 0;
+    let _ := store_word b layout_crlf crlf;
+    let _ := layout_tokens b out 0 0;
+    opposite (output_overflowed out)
+  )
+
 // Write the layout of the last parse into out. Only a complete tree is
 // laid out: return false for a recovered tree, which the caller keeps
 // unchanged, and for text that outgrows the buffer.
@@ -472,18 +491,6 @@ let syntax_format :=
   | (b out : bytes) (root : u32) : bool -> match syntax_complete b with
     | false -> false
     | true  -> (
-      let crlf := match layout_uses_crlf b 0 (source_length b) with
-        | true  -> 1
-        | false -> 0;
-      let _ := reset_output out;
-      let _ := emit_span out b 0 (lex_bom_end b 0);
-      let _ := store_word b layout_indent 0;
-      let _ := store_word b layout_blank_written 0;
-      let _ := store_word b layout_crlf crlf;
-      let _ := layout_defaults b 0 token_eof;
-      let _ := set_layout b 0 layout_line 0;
-      let _ := set_layout b ((token_count b) - 1) layout_line 0;
-      let _ := layout_root b root;
-      let _ := layout_tokens b out 0 0;
-      opposite (output_overflowed out)
+      let _ := syntax_lay_out b root;
+      syntax_write b out
     )
