@@ -33,7 +33,7 @@ or [Apple silicon](lyren/build/native_darwin.md#workspace-integration).
 Rerun `./x boot` to refresh the toolchain or set `LR` to an existing
 driver's absolute path.
 
-Run `./x` to list tasks, `./x check --dry-run` to preview the plan,
+Run `./x` to list tasks, `./x check --explain` to see the order and dependencies,
 or `./x check` to run it. Lyren reads the tasks and their dependencies
 from [`.config.lr`](.config.lr).
 

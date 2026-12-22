@@ -178,7 +178,15 @@ beside it. The driver links the platform process imports and CLI sources
 together. It cannot be built as an ordinary S0 binary target.
 
 At the repository root, `./x` lists tasks and `./x check` runs the check
-group. Use `./x check --dry-run` to inspect the plan. The [launcher](../../x.sh)
+group. The root `.config.lr` registers every `let NAME : task` as a command.
+Reading the file does not run those tasks. `lr run NAME` visits each task
+in `deps` from left to right before running the task's own action. It visits
+a shared dependency once. A group only waits for its dependencies.
+
+Use `./x check --explain` to see each step and its direct dependencies
+without running any actions. For example, `smoke` requires `build`.
+Even though `check` also lists `build`, it runs only once. For scripts,
+`./x check --dry-run` prints tab-separated rows. The [launcher](../../x.sh)
 delegates to `lr tasks` and `lr run`. The [Linux replay guide](../../.x/checks.md)
 also compares the compiler image with the seed.
 

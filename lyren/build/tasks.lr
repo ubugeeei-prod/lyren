@@ -1,10 +1,15 @@
-// The first line selects one task. An empty line lists names without running.
+// An empty line lists tasks. NAME requests records and ?NAME explains them.
+// The driver validates NAME before building either request.
 let request : (bytes, u32) -> u32 =
   | (b, i) -> (
     let x = read 0;
     let room = check (i < 119999, 1, 1);
     match x with
-      | 10 -> 0
+      | 10 -> 3
+      | 63 when i == 110000 -> (
+        let _ := request (b, i + 1);
+        4
+      )
       | _ when initial x -> (let saved = put (b, i, x); request (b, i + 1))
       | _ when (x - 48) < 10 -> (let saved = put (b, i, x); request (b, i + 1))
       | _ -> error (9, 1)
@@ -46,6 +51,89 @@ let emit_task : (bytes, u32) -> u32 =
     write 10
   )
 
+let say :=
+  | (s : bytes) -> copy (s, 0, size s)
+
+let explain_edges :=
+  | (b : bytes) (p : u32) : u32 -> match get (b, p) with
+    | 93 -> 0
+    | _ -> (
+      let _ := name_out (b, p);
+      let next := next_name (b, p);
+      match get (b, next) with
+        | 93 -> 0
+        | _ -> (
+          let item := expect (b, next, 44);
+          let _ := match get (b, item) with
+            | 93 -> 0
+            | _ -> say ", ";
+          explain_edges b item
+        )
+    )
+
+// Preserve argument boundaries. An exec task never passes through a shell.
+let explain_args :=
+  | (b : bytes) (p : u32) : u32 -> (
+    let end := (arg_end (b, p + 1)) + 1;
+    let _ := write 32;
+    let _ := copy (b, p, end);
+    let next := skip (b, end);
+    match get (b, next) with
+      | 93 -> 0
+      | _ -> (
+        let item := expect (b, next, 44);
+        match get (b, item) with
+          | 93 -> 0
+          | _ -> explain_args b item
+      )
+  )
+
+let explain_task :=
+  | (b : bytes) (row : u32) : u32 -> (
+    let _ := say "  ";
+    let _ := name_out (b, load (b, row + 2));
+    let _ := say "  ->  ";
+    let target := load (b, row + 6);
+    let rule := load (b, row + 12);
+    let _ := match task_action (b, load (b, row + 4)) with
+      | 1 -> say "finish group"
+      | 2 -> match rule with
+        | 0 -> say "lint workspace"
+        | _ -> (
+          let _ := say "lint workspace with ";
+          text_out (b, rule)
+        )
+      | 3 -> (
+        let _ := say "build ";
+        let _ := text_out (b, target);
+        let _ := say " using profile ";
+        name_out (b, load (b, row + 8))
+      )
+      | 4 -> (
+        let _ := say "test ";
+        text_out (b, target)
+      )
+      | _ -> (
+        let _ := say "exec";
+        let args := load (b, row + 10);
+        explain_args b (skip (b, args + 1))
+      );
+    let p := load (b, row + 16);
+    let _ := match p with
+      | 0 -> 0
+      | _ -> (
+        let first := skip (b, p + 1);
+        match get (b, first) with
+          | 93 -> 0
+          | _ -> (
+            let _ := say "  (after ";
+            let _ := explain_edges b first;
+            write 41
+          )
+      );
+    write 10
+  )
+
 let prerequisites : (bytes, u32, u32) -> u32 =
   | (b, p, pass) -> match get (b, p) with
     | 93 -> 0
@@ -59,7 +147,7 @@ let prerequisites : (bytes, u32, u32) -> u32 =
     )
 
 // The spare byte after the kind tracks visitation. Finish the cycle
-// check (2) before emitting anything, then mark each emitted task (3).
+// check (2) before emitting records (3) or explanations (4).
 let schedule : (bytes, u32, u32) -> u32 =
   | (b, row, pass) -> (
     let slot = row + 1;
@@ -76,6 +164,7 @@ let schedule : (bytes, u32, u32) -> u32 =
         let done = put (b, slot, pass);
         match pass with
           | 2 -> 0
+          | 4 -> explain_task b row
           | _ -> emit_task (b, row)
       )
   )
@@ -83,14 +172,25 @@ let schedule : (bytes, u32, u32) -> u32 =
 let main : u32 -> u32 =
   | _ -> (
     let b = config_buffer 0;
-    let name = request (b, 110000);
+    let pass := request (b, 110000);
+    let start := match pass with
+      | 4 -> 110001
+      | _ -> 110000;
     let end = read_config b;
-    match get (b, 110000) with
+    match get (b, start) with
+      | 0 when pass == 4 -> error (9, 1)
       | 0 -> list_tasks (b, 33018, end)
       | _ -> (
-        let row = locate (b, 110000);
+        let row = locate (b, start);
         let task = check ((get (b, row)) == 9, 8, 1);
         let valid = schedule (b, row, 2);
-        schedule (b, row, 3)
+        let _ := match pass with
+          | 4 -> (
+            let _ := say "Plan for ";
+            let _ := name_out (b, start);
+            say " (run each task once in order and stop on failure)\n"
+          )
+          | _ -> 0;
+        schedule (b, row, pass)
       )
   )

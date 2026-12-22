@@ -1,5 +1,6 @@
-let action_step : (u32, u32, planning, u32, u32, u32, u32, bool, u32) -> u32 =
-  | (dir, source, inputs, op, target, profile, argv, dry, plan) -> (
+let action_step :=
+  | (dir source : u32) (inputs : planning) (op target profile argv : u32)
+    (dry : bool) (plan : u32) : u32 -> (
     let planning (_, graph, _, _) := inputs;
     let build_op = matches op "build";
     let test_op = matches op "test";
@@ -23,8 +24,9 @@ let action_step : (u32, u32, planning, u32, u32, u32, u32, bool, u32) -> u32 =
 // The task list and graph are fixed for one invocation. Keep the plan
 // handle at each task row's byte offset (every row is at least four
 // bytes). Sources and artifacts are read only when the action runs.
-let steps : (bytes, u32, u32, u32, u32, planning, bool, bytes) -> u32 =
-  | (b, list, i, dir, source, inputs, dry, plans) -> match get (b, i) with
+let steps :=
+  | (b : bytes) (list i dir source : u32) (inputs : planning)
+    (dry : bool) (plans : bytes) : u32 -> match get (b, i) with
     | 0 -> 0
     | _ -> (
       let id = column (b, i);
@@ -45,11 +47,11 @@ let steps : (bytes, u32, u32, u32, u32, planning, bool, bytes) -> u32 =
         | true -> 0
         | false -> task_note id;
       let plan = load_word (plans, i);
-      let done = action_step (dir, source, inputs, op, target, mode, args, dry, plan);
+      let done = action_step dir source inputs op target mode args dry plan;
       let saved = match dry with
         | true -> store_word (plans, i, done)
         | false -> 0;
-      steps (b, list, end + 1, dir, source, inputs, dry, plans)
+      steps b list (end + 1) dir source inputs dry plans
     )
 
 let task_note : u32 -> u32 =
@@ -57,16 +59,20 @@ let task_note : u32 -> u32 =
     | true -> log (cat (literal "{\"task\":\"", id, literal "\"}\n"))
     | false -> log (cat (literal "     Run  ", id, lf 0))
 
-let tasks : (u32, u32, planning, u32, bool) -> u32 =
-  | (dir, source, inputs, id, dry) -> (
+let tasks :=
+  | (dir source : u32) (inputs : planning) (id flag : u32) : u32 -> (
     let request = cat (id, lf 0, source);
     let plan = invoke ("tasks", request, config_path dir, source);
     let b = buffer plan;
     let plans = alloc (size b);
-    let valid = steps (b, plan, 0, dir, source, inputs, true, plans);
-    match dry with
-      | true -> out plan
-      | false -> steps (b, plan, 0, dir, source, inputs, false, plans)
+    let valid = steps b plan 0 dir source inputs true plans;
+    match true with
+      | _ when matches flag "--explain" -> (
+        let query := append (literal "?", request);
+        out (invoke ("tasks", query, config_path dir, source))
+      )
+      | _ when matches flag "--dry-run" -> out plan
+      | _ -> steps b plan 0 dir source inputs false plans
   )
 
 // The tool helper validates the checker's reply. It is empty for an
@@ -196,11 +202,11 @@ let workspace :=
         out (invoke ("tasks", request, config_path dir, source))
       )
       | _ when matches cmd "run" -> (
-        let dry = matches flag "--dry-run";
-        let valid = match flag with
+        let _ := match flag with
           | 0 -> 0
-          | _ -> ensure (dry, "Expected --dry-run.\n");
-        tasks (dir, source, inputs, name target, dry)
+          | _ when matches flag "--explain" -> 0
+          | _ -> ensure (matches flag "--dry-run", "Expected --dry-run or --explain.");
+        tasks dir source inputs (name target) flag
       )
       | _ when matches cmd "build" -> (
         let mode = match flag with
