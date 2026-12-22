@@ -10,6 +10,7 @@ formatter ran.
 | Check | Input | Expected |
 | --- | --- | --- |
 | Sample | [sample.lr](sample.lr), its layout and a CRLF copy | [sample.out](sample.out), the same again, and CRLF |
+| Attachment | [attached.lr](attached.lr) and its layout | [attached.out](attached.out), the same again, and the same `lr docs` page for both |
 | Recovery | [recovered.lr](recovered.lr), four broken sources and an S0 fixture | Every byte unchanged, exit 0 |
 | Source limit | 65,536 and then 65,535 spaces | `lr: Next-dialect source limit at byte 65535`, then the spaces |
 | Depth limit | 20 nested groups | `lr: Next-dialect depth limit at byte 16` |

@@ -48,7 +48,9 @@ The `fmt_next` filter is the [syntax library](../syntax/) followed by
 [layout](../syntax/README.md#layout) of a complete tree, which changes
 only whitespace between tokens. Comments, literals and glyphs such as `→`
 keep their bytes, the text parses to the same tree, and a second pass
-prints it unchanged.
+prints it unchanged. A blank line after a comment stays, so
+[lr docs](../build/docs.md) finds the same documented declarations
+before and after formatting.
 
 A source that parses only with repairs comes back byte for byte, exit 0,
 so the formatter never rewrites text around a region it could not parse.
@@ -69,8 +71,8 @@ The limit is `source`, `token`, `node`, `depth`, `repair`, `step`,
 of 65,536 bytes stops at byte 65,535, and an `output` limit, a layout of
 more than 200,000 bytes, reports byte 0.
 
-On Apple silicon the filter took 0.17 s for the largest representative
-source, 15,566 bytes, and 0.50 s for five of them joined into 52,203
-bytes, whose 52,725-byte layout formats to itself. Its trimmed unit is
-57,249 bytes, 18,335 C0 instructions and 14,046 tokens. It would pack
-into 12,834 bytes, more than the tool archive had left.
+On Apple silicon the filter took 0.16 s for the largest representative
+source, 15,566 bytes, and 0.48 s for five of them joined into 52,203
+bytes, whose 52,727-byte layout formats to itself. Its trimmed unit is
+57,768 bytes, 18,425 C0 instructions and 14,151 tokens. It would pack
+into 12,907 bytes, more than the tool archive had left.
