@@ -62,12 +62,12 @@ let without_trailing_slash :=
     | _ when (get (b, n - 1)) == 47 -> without_trailing_slash (b, n - 1)
     | _ -> n
 
-let query_kind :=
-  | (path : u32) -> (
+let path_kind :=
+  | (path : u32) : u32 -> (
     let n := without_trailing_slash (buffer path, length path);
     let target := slice (path, 0, n);
     let probe := host_open (133120, 0, buffer target);
-    let kind := match true with
+    match true with
       | _ when missing (0 - probe) -> 0
       | _ when 2147483647 < probe  -> 3
       | _ -> (
@@ -77,9 +77,13 @@ let query_kind :=
         match status with
           | 0 -> classify row
           | _ -> invalid (target, "Cannot inspect tool metadata.")
-      );
+      )
+  )
+
+let query_kind :=
+  | (path : u32) -> (
     let b := alloc 1;
-    let _ := put (b, 0, kind);
+    let _ := put (b, 0, path_kind path);
     write_all (1, b, 0, 1)
   )
 
@@ -247,23 +251,24 @@ let sdk_dir :=
 // Consume whole NUL-delimited names. A newline in a name invalidates
 // the entire entry, including any valid-looking version on its last line.
 let inventory :=
-  | (b : bytes, start : u32, i : u32, clean : bool) : u32 ->
+  | (b : bytes, start : u32, i : u32, clean : bool, fd : u32) : u32 ->
     match i == (size b) with
       | true  -> 0
       | false -> match get (b, i) with
-        | 47 -> inventory (b, i + 1, i + 1, true)
-        | 10 -> inventory (b, start, i + 1, false)
+        | 47 -> inventory (b, i + 1, i + 1, true, fd)
+        | 10 -> inventory (b, start, i + 1, false, fd)
         | 0  -> (
           let _ := put (b, i, 10);
           let _ := match clean with
             | false -> 0
-            | true  -> write_all (1, b, start, (i + 1) - start);
-          inventory (b, i + 1, i + 1, true)
+            | true  -> write_all (fd, b, start, (i + 1) - start);
+          inventory (b, i + 1, i + 1, true, fd)
         )
-        | _ -> inventory (b, start, i + 1, clean)
+        | _ -> inventory (b, start, i + 1, clean, fd)
 
-let query_names :=
-  | (path : u32) -> (
+// Return one LF-terminated row per entry name.
+let entry_names :=
+  | (path : u32) : u32 -> (
     let cmd := separate (literal "/usr/bin/find\x00-s", path);
     let options := literal "-mindepth\x001\x00-maxdepth\x001\x00-print0";
     let (status, data) := inspect (separate (cmd, options), false);
@@ -272,5 +277,7 @@ let query_names :=
       | _ -> invalid (path, "Cannot list tool directory.");
     let b := alloc (length data);
     let _ := read_all (data_fd 0, b, 0, size b);
-    inventory (b, 0, 0, true)
+    let rows := io_result (host_memfd "names\x00");
+    let _ := inventory (b, 0, 0, true, rows);
+    read_fd rows
   )

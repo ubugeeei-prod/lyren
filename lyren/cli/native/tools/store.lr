@@ -1,0 +1,104 @@
+// lint: width=88
+// Operation 31 lists every usable release in the tool store, one row of
+// tool, version and executable per release. The platform listings are in
+// byte order, so the rows are too. Entries that are not named like a tool
+// or a version are skipped, and so is a release that is not usable.
+
+// A tool is named like a manifest binding: lowercase letters, digits and
+// underscores. The caller excludes a leading digit.
+let tool_byte :=
+  | (x : u32) : bool -> match true with
+    | _ when (x - 97) < 26 -> true
+    | _ when (x - 48) < 10 -> true
+    | _ -> x == 95
+
+let tool_name :=
+  | (b : bytes, i : u32, end : u32) : bool -> match true with
+    | _ when i == end               -> true
+    | _ when tool_byte (get (b, i)) -> tool_name (b, i + 1, end)
+    | _ -> false
+
+// A version is lowercase letters and digits with single dots, hyphens or
+// underscores between nonempty parts, as in a manifest pin. Each listed
+// name ends with LF.
+let release_name :=
+  | (b : bytes, i : u32, first : bool) : bool -> (
+    let x := get (b, i);
+    match true with
+      | _ when (x - 48) < 10 -> release_name (b, i + 1, false)
+      | _ when (x - 97) < 26 -> release_name (b, i + 1, false)
+      | _ when first         -> false
+      | _ when x == 10       -> true
+      | _ when x == 46       -> release_name (b, i + 1, true)
+      | _ when x == 45       -> release_name (b, i + 1, true)
+      | _ when x == 95       -> release_name (b, i + 1, true)
+      | _ -> false
+  )
+
+let store_entry :=
+  | (folder : u32, leaf : u32) : u32 -> cat (folder, literal "/", leaf)
+
+// A usable release has a bin directory holding a nonempty executable
+// named after its tool. Check the three kinds in that order, as operation
+// 27 classifies them: 1 is a directory and 2 an executable.
+let release_row :=
+  | (tool : u32, release : u32, folder : u32) : u32 -> (
+    let bin := store_entry (folder, literal "bin");
+    let program := store_entry (bin, tool);
+    let usable := match path_kind folder with
+      | 1 -> match path_kind bin with
+        | 1 -> (path_kind program) == 2
+        | _ -> false
+      | _ -> false;
+    match usable with
+      | false -> 0
+      | true  -> (
+        let fields := cat (tool, literal "\t", release);
+        out (cat (fields, literal "\t", append (program, lf 0)))
+      )
+  )
+
+let release_rows :=
+  | (b : bytes, names : u32, i : u32, folder : u32, tool : u32) : u32 ->
+    match get (b, i) with
+      | 0 -> 0
+      | _ -> (
+        let end := line_end (b, i);
+        let _ := match release_name (b, i, true) with
+          | false -> 0
+          | true  -> (
+            let release := slice (names, i, end);
+            release_row (tool, release, store_entry (folder, release))
+          );
+        release_rows (b, names, end + 1, folder, tool)
+      )
+
+// Only a directory named like a tool holds releases.
+let tool_rows :=
+  | (store : u32, tool : u32) : u32 -> (
+    let folder := store_entry (store, tool);
+    match path_kind folder with
+      | 1 -> (
+        let releases := entry_names folder;
+        release_rows (buffer releases, releases, 0, folder, tool)
+      )
+      | _ -> 0
+  )
+
+let store_rows :=
+  | (b : bytes, names : u32, i : u32, store : u32) : u32 -> match get (b, i) with
+    | 0 -> 0
+    | _ -> (
+      let end := line_end (b, i);
+      let _ := match true with
+        | _ when ((get (b, i)) - 48) < 10 -> 0
+        | _ when tool_name (b, i, end)    -> tool_rows (store, slice (names, i, end))
+        | _ -> 0;
+      store_rows (b, names, end + 1, store)
+    )
+
+let query_store :=
+  | (store : u32) : u32 -> (
+    let names := entry_names store;
+    store_rows (buffer names, names, 0, store)
+  )
