@@ -8,7 +8,7 @@ in their documented order, then [checks.lr](checks.lr).
 
 | Program | Additional sources | Standard input |
 | --- | --- | --- |
-| Replay | [rewrite.lr](rewrite.lr), [rows.lr](rows.lr), [bars.lr](bars.lr) | [bars.jsonl](../../../lyren/.x/tests/bars.jsonl) |
+| Replay | [rewrite.lr](rewrite.lr), [rename.lr](rename.lr), [rows.lr](rows.lr), [bars.lr](bars.lr), without the layout | [bars.jsonl](../../../lyren/.x/tests/bars.jsonl) |
 | Layouts | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [layouts.lr](layouts.lr) | [bars.jsonl](../../../lyren/.x/tests/bars.jsonl) |
 | Equality | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [elaboration.lr](elaboration.lr) | [cases.jsonl](../../elaboration/cases.jsonl) |
 | Handlers | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [handlers.lr](handlers.lr) | [handlers.jsonl](../../../lyren/.x/tests/placement/handlers.jsonl) |
@@ -65,14 +65,15 @@ prints `layouts: 21 bars rows, 16 at a fixed point`.
 
 The two halves ran in one program until the library grew: the replay,
 the layouts and the helpers they share reached 81,526 of C0's 81,919
-input bytes after trimming. Apart, the replay takes 80,781 and the
-layouts 79,957. [format.lr](format.lr) keeps only the helpers that the
-other programs share and needs nothing from [rewrite.lr](rewrite.lr), so
-the lexical and brackets programs, which rewrite no source, leave
-rewrite.lr out: lexical takes 71,226 and brackets 74,734. The tokens
-program needs no layout either and takes 64,053. The others take between
-77,476 and 80,941, so the next kilobyte of library has to move a program
-off part of the library or split it.
+input bytes after trimming. Each program now carries only what it uses.
+The replay compares trees, so it leaves out the layout and
+[format.lr](format.lr), and only it takes [rename.lr](rename.lr), the
+renaming that the other rewrites in [rewrite.lr](rewrite.lr) do not
+need: 69,766 bytes. format.lr needs nothing from rewrite.lr, so lexical
+and brackets, which rewrite no source, take 72,077 and 75,585, and the
+tokens program, without the layout, 65,424. The layouts, equality,
+handlers, sources and corpora programs take between 76,677 and 80,142.
+Measure the trimmed unit of each program before the library grows.
 
 ## Equality
 
@@ -330,8 +331,8 @@ source bytes, so trim it with
 runner's `trim` step does:
 
 ```text
-cat lyren/syntax/{arena,lexer,expressions,groups,clauses,observe,layout}.lr \
-  tests/compiler/syntax/{checks,rewrite,rows,bars}.lr > bars.lr
+cat lyren/syntax/{arena,lexer,expressions,groups,clauses,observe}.lr \
+  tests/compiler/syntax/{checks,rewrite,rename,rows,bars}.lr > bars.lr
 trim < bars.lr > trimmed.lr
 c0 < trimmed.lr > bars.b0
 lower < bars.b0 > bars.o
