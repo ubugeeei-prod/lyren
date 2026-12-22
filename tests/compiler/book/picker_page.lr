@@ -57,21 +57,28 @@ let filter_controls :=
     find_text html "invoke(root)\n</script>" filter
   )
 
+// The suite shares one 1 MiB arena with the 400 KB page it inspects.
+// Measure and copy each module through the chunk buffer instead of
+// holding it, as the draft already is.
 let write_handler :=
-  | (fd : u32) (path : bytes) -> (
-    let payload := whole_file path;
-    let header := append_bytes (digits (size payload), "\n");
+  | (fd : u32) (buf path : bytes) -> (
+    let measured := checked (open_file (path, 0, 0), path);
+    let n := measure (measured, buf, 0);
+    let _ := checked (host_close measured, path);
+    let header := append_bytes (digits n, "\n");
     let _ := write_part (fd, header, 0, size header);
-    write_part (fd, payload, 0, size payload)
+    let src := checked (open_file (path, 0, 0), path);
+    let _ := append_draft buf src fd;
+    checked (host_close src, path)
   )
 
 // Stream both modules and then the draft without joining copies.
 let handlers_input :=
   | (dir buf file : bytes) (complete : bool) -> (
     let dst := checked (open_file (file, 577, 384), file);
-    let _ := write_handler dst (append_bytes (dir, "picker.wasm"));
+    let _ := write_handler dst buf (append_bytes (dir, "picker.wasm"));
     let _ := match complete with
-      | true  -> write_handler dst (append_bytes (dir, "filter.wasm"))
+      | true  -> write_handler dst buf (append_bytes (dir, "filter.wasm"))
       | false -> write_part (dst, "8\n\x00asm\x01\x00\x00\x00", 0, 10);
     let draft := "docs/book/language-design.html";
     let src := checked (open_file (draft, 0, 0), draft);
