@@ -25,36 +25,132 @@ let bucket :=
     2 * (hash % count)
   )
 
-// Bucket links are one-based. Prepending makes the last equal raw line
-// win, including when an edit introduces another copy of a previous line.
+let chain_next :=
+  | (doc : revision, line : u32) -> half (rows doc, (line_record line) + 8)
+
+// A line starts at p after an LF, or after a CR that is not part of a CRLF.
+let line_starts :=
+  | (text : bytes, p : u32, end : u32) -> match true with
+    | _ when p == 0 -> true
+    | _ when (get (text, p - 1)) == 10 -> true
+    | _ when (get (text, p - 1)) == 13 -> match between_crlf (text, p, end) with
+      | true  -> false
+      | false -> true
+    | _ -> false
+
+// The new text replaced old bytes [start, end) with added bytes. Old lines
+// before kept end ahead of the change and old lines from resume begin after
+// it. Both keep their bytes and terminators, so they keep their place. The
+// line at resume reappears at byte from of the new text.
+let edit_window :=
+  | (
+    old : revision, doc : revision, start : u32, end : u32, added : u32,
+    length : u32
+  ) -> (
+    let count := line_count old;
+    let text := source doc;
+    let landing := start + added;
+    let before := containing_line (old, byte_field, start, 0, count);
+    let kept := match true with
+      | _ when (byte_start (old, before)) < start -> before
+      | _ when line_starts (text, start, length) -> before
+      | _ -> before - 1;
+    let last := containing_line (old, byte_field, end, 0, count);
+    let resume := match true with
+      | _ when (byte_start (old, last)) < end -> last + 1
+      | _ when last == count -> count
+      | _ when line_starts (text, landing, length) -> last
+      | _ -> last + 1;
+    let from := ((byte_start (old, resume)) - end) + landing;
+    (kept, resume, from)
+  )
+
+let common_prefix :=
+  | (a : bytes, b : bytes, i : u32, end : u32) : u32 -> match true with
+    | _ when i == end -> i
+    | _ when (get (a, i)) == (get (b, i)) -> common_prefix (a, b, i + 1, end)
+    | _ -> i
+
+// Walk back from both ends without entering the shared prefix. Return the
+// old offset where the unchanged suffix begins.
+let common_suffix :=
+  | (a : bytes, i : u32, b : bytes, j : u32, floor : u32) : u32 -> match true with
+    | _ when i == floor -> i
+    | _ when j == floor -> i
+    | _ when (get (a, i - 1)) == (get (b, j - 1)) ->
+      common_suffix (a, i - 1, b, j - 1, floor)
+    | _ -> i
+
+// Treat a reload as the smallest edit that explains the new text.
+let reload_window :=
+  | (old : revision, doc : revision, length : u32) -> (
+    let n := byte_count old;
+    let shared := match n < length with
+      | true  -> n
+      | false -> length;
+    let start := common_prefix (source old, source doc, 0, shared);
+    let end := common_suffix (source old, n, source doc, length, start);
+    let added := (length - (n - end)) - start;
+    edit_window (old, doc, start, end, added, length)
+  )
+
+// Equal lines share a bucket. Walk the new lines already in it back to
+// kept, since only replaced lines can have adopted an old ID.
+let claimed :=
+  | (doc : revision, link : u32, kept : u32, id : u32) : bool -> match true with
+    | _ when link < (kept + 1) -> false
+    | _ when (line_id (doc, link - 1)) == id -> true
+    | _ -> claimed (doc, chain_next (doc, link - 1), kept, id)
+
+// A replaced line may adopt an equal old line's ID once per revision.
+let adoptable :=
+  | (
+    old : revision, doc : revision, line : u32, head : u32, kept : u32,
+    start : u32, end : u32
+  ) -> (
+    let at := byte_start (old, line);
+    let length := (byte_start (old, line + 1)) - at;
+    let equal := match length == (end - start) with
+      | true  -> equal_span (source doc, source old, start, end, at)
+      | false -> false;
+    match equal with
+      | true  -> match claimed (doc, head, kept, line_id (old, line)) with
+        | true  -> false
+        | false -> true
+      | false -> false
+  )
+
+// Bucket links are one-based and list later lines first. Only old lines in
+// [kept, resume) were replaced. A hash narrows the search, then a full byte
+// comparison protects against collisions.
 let find_line :=
   | (
-    old : revision, link : u32, text : bytes, start : u32, end : u32
-  ) : u32 -> match link with
-    | 0 -> 0
-    | _ -> (
+    old : revision, doc : revision, link : u32, head : u32,
+    kept : u32, resume : u32, start : u32, end : u32
+  ) : u32 -> match link < (kept + 1) with
+    | true  -> 0
+    | false -> (
       let line := link - 1;
-      let at := byte_start (old, line);
-      let length := (byte_start (old, link)) - at;
-      let equal := match length == (end - start) with
-        | true  -> equal_span (text, source old, start, end, at)
+      let next := chain_next (old, line);
+      let usable := match line < resume with
+        | true  -> adoptable (old, doc, line, head, kept, start, end)
         | false -> false;
-      match equal with
+      match usable with
         | true  -> link
-        | false -> (
-          let next := half (rows old, (line_record line) + 8);
-          find_line (old, next, text, start, end)
-        )
+        | false -> find_line (old, doc, next, head, kept, resume, start, end)
     )
 
 let lookup_line :=
-  | (old : revision, doc : revision, start : u32, end : u32, hash : u32) ->
-    match line_count old with
-      | 0 -> 0
-      | _ -> (
-        let link := half (heads old, bucket (old, hash));
-        find_line (old, link, source doc, start, end)
-      )
+  | (
+    old : revision, doc : revision, kept : u32, resume : u32,
+    start : u32, end : u32, hash : u32
+  ) -> match kept == resume with
+    | true  -> 0
+    | false -> (
+      let link := half (heads old, bucket (old, hash));
+      let head := half (heads doc, bucket (doc, hash));
+      find_line (old, doc, link, head, kept, resume, start, end)
+    )
 
 let reuse_line :=
   | (old : revision, doc : revision, line : u32, start : u32) -> (
@@ -91,9 +187,11 @@ let save_line :=
     set_half (chain, slot, line + 1)
   )
 
+// Kept lines and lines from byte from on reuse their old line by position,
+// without a comparison. Each line from byte from on advances resume.
 let index_lines :=
   | (
-    old : revision, doc : revision, reuse : bool,
+    old : revision, doc : revision, kept : u32, resume : u32, from : u32,
     line : u32, start : u32, end : u32, units : u32
   ) : u32 -> (
     let index := rows doc;
@@ -108,31 +206,36 @@ let index_lines :=
       | _ when (line * 2) == (size (heads doc)) -> full_snapshot
       | _ -> (
         let (stop, next, hash) := scan_line (source doc, start, end, units, 0);
-        let link := match reuse with
-          | true  -> lookup_line (old, doc, start, stop, hash)
-          | false -> 0;
+        let after_change := from < (start + 1);
+        let link := match true with
+          | _ when line < kept -> line + 1
+          | _ when after_change -> resume + 1
+          | _ -> lookup_line (old, doc, kept, resume, start, stop, hash);
         let node := match link with
           | 0 -> fresh_line (doc, start, stop)
           | _ -> reuse_line (old, doc, link - 1, start);
         let (id, _, _) := node;
+        let later := match after_change with
+          | true  -> resume + 1
+          | false -> resume;
         match id with
           | 0 -> exhausted_identity
           | _ -> (
             let _ := save_line (doc, line, hash, node);
-            index_lines (old, doc, reuse, line + 1, stop, end, next)
+            index_lines (old, doc, kept, later, from, line + 1, stop, end, next)
           )
       )
   )
 
 let build_index :=
-  | (old : revision, doc : revision, reuse : bool, number : u32, end : u32) -> (
-    let last := match reuse with
-      | true  -> wide (rows old, 4)
-      | false -> 0;
+  | (
+    old : revision, doc : revision, number : u32, last : u32, end : u32,
+    kept : u32, resume : u32, from : u32
+  ) -> (
     let _ := clear_bytes (heads doc, 0, size (heads doc));
     let _ := set_wide (rows doc, 0, number);
     let _ := set_wide (rows doc, 4, last);
-    index_lines (old, doc, reuse, 0, 0, end, 0)
+    index_lines (old, doc, kept, resume, from, 0, 0, end, 0)
   )
 
 let fits_snapshot :=
@@ -152,7 +255,7 @@ let same_slot :=
   )
 
 let load_text :=
-  | (old : revision, doc : revision, reuse : bool, text : bytes, number : u32) -> (
+  | (doc : revision, text : bytes) -> (
     let end := size text;
     match fits_snapshot (doc, end) with
       | false -> full_snapshot
@@ -160,35 +263,52 @@ let load_text :=
         | false -> invalid_utf8
         | true  -> (
           let _ := copy_span (text, source doc, 0, end, 0);
-          build_index (old, doc, reuse, number, end)
+          accepted
         )
   )
 
+// A fresh lineage keeps no old lines, compares none and never resumes.
 let document :=
-  | (doc : revision, text : bytes, number : u32) ->
-    load_text (doc, doc, false, text, number)
+  | (doc : revision, text : bytes, number : u32) -> (
+    let status := load_text (doc, text);
+    let end := size text;
+    match status with
+      | 0 -> build_index (doc, doc, number, 0, end, 0, 0, end + 1)
+      | _ -> status
+  )
 
 let reload :=
   | (old : revision, doc : revision, text : bytes, number : u32) ->
     match same_slot (old, doc) with
       | true  -> aliased_snapshot
-      | false -> load_text (old, doc, true, text, number)
+      | false -> (
+        let status := load_text (doc, text);
+        let end := size text;
+        match status with
+          | 0 -> (
+            let window := reload_window (old, doc, end);
+            build_index (old, doc, number, last_id old, end, window)
+          )
+          | _ -> status
+      )
 
 // The destination is scratch until accepted. The caller keeps old live
 // throughout the edit and must supply a distinct slot for the result.
 let splice :=
   | (old : revision, doc : revision, start : u32, end : u32, replacement : bytes) -> (
     let n := byte_count old;
-    let length := (n - (end - start)) + (size replacement);
+    let added := size replacement;
+    let length := (n - (end - start)) + added;
     match true with
-      | _ when (utf8_valid_prefix replacement) < (size replacement) -> invalid_utf8
+      | _ when (utf8_valid_prefix replacement) < added -> invalid_utf8
       | _ when fits_snapshot (doc, length) -> (
         let text := source old;
         let out := source doc;
         let _ := copy_span (text, out, 0, start, 0);
-        let at := copy_span (replacement, out, 0, size replacement, start);
+        let at := copy_span (replacement, out, 0, added, start);
         let _ := copy_span (text, out, end, n, at);
-        build_index (old, doc, true, (version old) + 1, length)
+        let window := edit_window (old, doc, start, end, added, length);
+        build_index (old, doc, (version old) + 1, last_id old, length, window)
       )
       | _ -> full_snapshot
   )

@@ -117,6 +117,9 @@ let unit_count :=
 let line_id :=
   | (doc : revision, line : u32) -> wide (rows doc, (line_record line) + 4)
 
+let last_id :=
+  | (doc : revision) -> wide (rows doc, 4)
+
 // The binding and recovery sequences both begin at the line's byte
 // offset in their respective buffers. Neither includes a terminator.
 let facts :=
@@ -164,14 +167,24 @@ let between_crlf :=
     | _ when (get (text, i - 1)) == 13 -> (get (text, i)) == 10
     | _ -> false
 
+// Each row starts with its byte offset, followed by its UTF-16 offset.
+let byte_field := 0
+
+let unit_field := 2
+
+// Find the last row in [lo, hi] that starts at or before offset, counting
+// in the selected field. Row lo must qualify.
 let containing_line :=
-  | (doc : revision, offset : u32, lo : u32, hi : u32) : u32 -> match lo == hi with
+  | (
+    doc : revision, row_field : u32, offset : u32, lo : u32, hi : u32
+  ) : u32 -> match lo == hi with
     | true  -> lo
     | false -> (
       let mid := (lo + hi) / 2;
-      match offset < (unit_start (doc, mid + 1)) with
-        | true  -> containing_line (doc, offset, lo, mid)
-        | false -> containing_line (doc, offset, mid + 1, hi)
+      let next_start := half (rows doc, (line_record (mid + 1)) + row_field);
+      match offset < next_start with
+        | true  -> containing_line (doc, row_field, offset, lo, mid)
+        | false -> containing_line (doc, row_field, offset, mid + 1, hi)
     )
 
 let locate :=
@@ -200,7 +213,7 @@ let position :=
         let last := match line_break (get (text, end - 1)) with
           | true  -> count
           | false -> count - 1;
-        let line := containing_line (doc, offset, 0, last);
+        let line := containing_line (doc, unit_field, offset, 0, last);
         let col := offset - (unit_start (doc, line));
         let (status, at) := locate (text, byte_start (doc, line), end, col);
         (status, line, col, at)

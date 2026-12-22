@@ -116,25 +116,53 @@ let rejections :=
     suite_ok "invalid endpoints, versions and nine malformed UTF-8 sequences"
   )
 
+// An inserted copy must not take the ID of an equal line outside the edit.
 let line_identity :=
   | (a : revision, b : revision) -> (
     let _ := open_text (a, "x\nx\ny\n", 12);
+    let first_x := line_id (a, 0);
     let last_x := line_id (a, 1);
     let y := line_id (a, 2);
-    let _ := verify ("distinct cold nodes", (line_id (a, 0)) < last_x);
-    let _ := suite_eq ("duplicate", 0, edit (a, b, 12, 0, 0, "y\n"), 0);
-    let _ := suite_eq ("moved", 0, line_id (b, 0), y);
-    let _ := suite_eq ("last raw match", 1, line_id (b, 1), last_x);
-    let _ := suite_eq ("same raw match", 2, line_id (b, 2), last_x);
+    let _ := verify ("distinct cold nodes", first_x < last_x);
+    let _ := suite_eq ("insert copy", 0, edit (a, b, 12, 0, 0, "y\n"), 0);
+    let copy := line_id (b, 0);
+    let _ := verify ("fresh copy", y < copy);
+    let _ := suite_eq ("first kept", 1, line_id (b, 1), first_x);
+    let _ := suite_eq ("last kept", 2, line_id (b, 2), last_x);
     let _ := suite_eq ("shifted", 3, line_id (b, 3), y);
     let _ := suite_eq ("join CRLF", 0, edit (b, a, 13, 1, 1, "\r"), 0);
-    let _ := verify ("changed terminator", y < (line_id (a, 0)));
+    let _ := verify ("changed terminator", copy < (line_id (a, 0)));
+    let _ := suite_eq ("after join", 1, line_id (a, 1), first_x);
     let _ := check_point (a, 3, 1, 0, 3);
     let _ := check_point (a, 9, 4, 0, 9);
     let _ := suite_eq ("delete all", 0, edit (a, b, 14, 0, 9, ""), 0);
     let _ := suite_eq ("empty", 0, line_count b, 0);
     let _ := check_point (b, 0, 0, 0, 0);
-    suite_ok "duplicate last-match identity, changed terminators and empty EOF"
+    suite_ok "unaffected duplicates keep their IDs, changed terminators and empty EOF"
+  )
+
+let same_ids :=
+  | (a : revision, b : revision, line : u32) : bool -> match true with
+    | _ when line == (line_count a) -> (line_count a) == (line_count b)
+    | _ when (line_id (a, line)) == (line_id (b, line)) -> same_ids (a, b, line + 1)
+    | _ -> false
+
+// Replaced lines adopt equal replaced lines, last first and each only once.
+let replaced_lines :=
+  | (a : revision, b : revision) -> (
+    let _ := open_text (a, "k\nx\nx\nk\n", 20);
+    let _ := suite_eq ("no-op", 0, edit (a, b, 20, 4, 4, ""), 0);
+    let _ := verify ("no-op keeps IDs", same_ids (a, b, 0));
+    let _ := suite_eq ("same reload", 0, reload (b, a, "k\nx\nx\nk\n", 22), 0);
+    let _ := verify ("reload keeps IDs", same_ids (a, b, 0));
+    let _ := suite_eq ("three copies", 0, edit (a, b, 22, 2, 6, "x\nx\nx\n"), 0);
+    let _ := suite_eq ("kept", 0, line_id (b, 0), line_id (a, 0));
+    let _ := suite_eq ("last copy first", 1, line_id (b, 1), line_id (a, 2));
+    let _ := suite_eq ("then earlier", 2, line_id (b, 2), line_id (a, 1));
+    let _ := verify ("third is fresh", (line_id (a, 3)) < (line_id (b, 3)));
+    let _ := suite_eq ("suffix", 4, line_id (b, 4), line_id (a, 3));
+    let _ := check_facts (b, 3, "", "");
+    suite_ok "no-op edits and reloads keep IDs, copies adopt each ID once"
   )
 
 let reload_cases :=
@@ -211,6 +239,7 @@ let main :=
     let _ := editor_range (a, b);
     let _ := rejections (a, b);
     let _ := line_identity (a, b);
+    let _ := replaced_lines (a, b);
     let _ := reload_cases (a, b);
     let _ := normalized a;
     let _ := recovery_order a;

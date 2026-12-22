@@ -36,14 +36,20 @@ and traps. The matrix uses the five inputs and eight insertions in
 The second fixture rejects offsets 10 and 13. All 117 other boundaries
 receive eight insertions each. The harness checks token reconstruction
 against the original prefix, insertion and suffix using independently
-calculated byte offsets. A backward search checks line identities. A fresh
-parse checks text, version, line spans, tokens, bindings and ordered holes.
-Each result also gets a formatter fixed-point check and an inverse edit.
+calculated byte offsets. A fresh parse checks text, version, line spans,
+tokens, bindings and ordered holes. Each result also gets a formatter
+fixed-point check and an inverse edit.
 
-* [cases.lr](cases.lr) has nine groups covering the prototype assertions,
+Line identities are checked by scanning every old line, not the hash table.
+A line wholly before or after the change must keep the ID found at its old
+offset. Any other line must have a fresh ID or one from an old line with the
+same bytes. No two lines of the result may share an ID.
+
+* [cases.lr](cases.lr) has ten groups covering the prototype assertions,
   the [hover range](../lsp/facts.lr), stale and invalid edits, nine malformed
-  UTF-8 inputs on open and edit, version overflow, duplicate lines, alias
-  rejection, reloads, binding keys, recovery and conservative formatting.
+  UTF-8 inputs on open and edit, version overflow, duplicate lines, no-op
+  edits, adoption order, alias rejection, reloads, binding keys, recovery
+  and conservative formatting.
 * [lines.lr](lines.lr) uses the existing model reader to check 16 explicit
   [records](lines.jsonl). Changing a token boundary, formatted byte, hole
   label or record count should fail.
@@ -59,7 +65,8 @@ one past EOF with six replacements. Reversed ranges, split scalars, split
 CRLF pairs and offsets outside the text are attempted as well. An oracle
 walks each text from its first byte, without the line index, to predict
 the edit status and every line, character and byte offset. Each accepted
-edit must match those positions, the spliced bytes and a fresh parse.
+edit must match those positions, the spliced bytes, a fresh parse and the
+line identity rules above.
 
 | Fixture | UTF-16 units | Valid offsets | Accepted edits |
 | --- | ---: | ---: | ---: |
