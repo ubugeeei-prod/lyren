@@ -10,7 +10,8 @@ its named cases. It is also a dependency of the workspace check task.
 | utf8_valid_prefix | Returns the byte length of the longest well-formed UTF-8 prefix. Compare with the input length to check a whole buffer. |
 | checked_add, checked_sub, checked_mul | Return exact n on success or overflow when the unsigned 32-bit result is out of range. |
 | checked_shl, checked_shr | Return shifted n for a count below 32 or invalid_shift for any other count. Bits moved past either end are discarded. |
-| div, mod, quot, rem | Divide words of an `int w` or `uint w` format with floor or truncation. Return divided n, or zero_divisor for a zero divisor. See [integer division](#integer-division). |
+| check_divisor | Returns nonzero d, the evidence for a nonzero divisor word, or zero_divisor. |
+| div, mod, quot, rem | Divide a word of an `int w` or `uint w` format by checked evidence with floor or truncation. Never fail. See [integer division](#integer-division). |
 
 The UTF-8 scanner accepts embedded NUL. It stops at the leading byte of a
 truncated or invalid sequence. It rejects overlong encodings, surrogates,
@@ -29,9 +30,9 @@ above them. Bind a format once, since making it doubles a weight per bit.
 let main :=
   | (_ : u32) -> (
     let byte := int 8;
-    match div byte 249 3 with
-      | divided word -> write word
-      | zero_divisor -> write 90
+    match check_divisor 3 with
+      | nonzero divisor3 -> write (div byte 249 divisor3)
+      | zero_divisor     -> write 90
   )
 ```
 
@@ -40,8 +41,15 @@ Here 249 is the word of -7, so this writes 253, the word of -3.
 Signed and unsigned formats share one definition: the library divides
 magnitudes, then gives the results their signs. The minimum divided by
 -1 gives the minimum and remainder zero for both pairs, without a
-trapping division. A zero divisor returns `zero_divisor` from each of
-the four operations, where full Lyren infers `fail zero_divisor`.
+trapping division.
+
+`check_divisor` is the one zero test. It reads the word once and
+returns `zero_divisor`, where full Lyren infers `fail zero_divisor`, or
+`nonzero` with a `divisor`. The four operations take that evidence, so
+none tests the divisor again or can fail, and each divides by exactly
+the checked word. A later read of a changed place needs its own check.
+S0 cannot seal the `divisor` wrapper: a forged `divisor 0` reaches the
+machine division, which traps.
 
 `literal_word` elaborates a sign and a magnitude, returning `in_range`
 or `out_of_range` and never wrapping. `word_parts` gives the sign and
