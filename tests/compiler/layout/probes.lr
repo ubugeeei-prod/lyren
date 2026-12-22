@@ -1,0 +1,272 @@
+// Probe lyren/compiler/layout/layout.lr. With lyren/.x/tests/layout.jsonl on
+// stdin, print each row's id, a tab and checked or pending, then the count.
+// A checked row spells the engine's observation in the words of its row,
+// which must equal the row's expect exactly. A difference prints the
+// observation and traps. With empty stdin, compute the five digits of the
+// independent model niches.lr with the engine instead.
+let copy_into :=
+  | (part : bytes, b : bytes, start : u32, i : u32) : bytes ->
+    match i == (size part) with
+      | true  -> part
+      | false -> (
+        let _ := put (part, i, get (b, start + i));
+        copy_into (part, b, start, i + 1)
+      )
+
+let copy_out :=
+  | (b : bytes, start : u32, stop : u32) : bytes ->
+    copy_into (alloc (stop - start), b, start, 0)
+
+let place :=
+  | (whole : bytes, part : bytes, at : u32, i : u32) : bytes ->
+    match i == (size part) with
+      | true  -> whole
+      | false -> (
+        let _ := put (whole, at + i, get (part, i));
+        place (whole, part, at, i + 1)
+      )
+
+let joined :=
+  | (x : bytes, y : bytes) : bytes -> (
+    let whole := place (alloc ((size x) + (size y)), x, 0, 0);
+    place (whole, y, size x, 0)
+  )
+
+let decimal :=
+  | (n : u32) : bytes -> (
+    let last := alloc 1;
+    let _ := put (last, 0, 48 + (n % 10));
+    match n < 10 with
+      | true  -> last
+      | false -> joined (decimal (n / 10), last)
+  )
+
+let print :=
+  | (text : bytes, i : u32) : u32 -> match i == (size text) with
+    | true  -> 0
+    | false -> (
+      let _ := write (get (text, i));
+      print (text, i + 1)
+    )
+
+let same_at :=
+  | (b : bytes, i : u32, key : bytes, j : u32) : bool -> match j == (size key) with
+    | true  -> true
+    | false -> match (get (b, i + j)) == (get (key, j)) with
+      | true  -> same_at (b, i, key, j + 1)
+      | false -> false
+
+let same :=
+  | (x : bytes, y : bytes) : bool -> match (size x) == (size y) with
+    | true  -> same_at (x, 0, y, 0)
+    | false -> false
+
+let line_end :=
+  | (b : bytes, i : u32) : u32 -> match true with
+    | _ when i == (size b)      -> i
+    | _ when (get (b, i)) == 10 -> i
+    | _                         -> line_end (b, i + 1)
+
+// The rows quote no character inside a string.
+let quote_end :=
+  | (b : bytes, i : u32) : u32 -> match (get (b, i)) == 34 with
+    | true  -> i
+    | false -> quote_end (b, i + 1)
+
+// The string after key within the row [i, stop). A missing key traps.
+let string_field :=
+  | (b : bytes, i : u32, stop : u32, key : bytes) : bytes -> match true with
+    | _ when stop < (i + (size key)) -> (
+      let _ := write 256;
+      alloc 0
+    )
+    | _ when same_at (b, i, key, 0) -> (
+      let start := i + (size key);
+      copy_out (b, start, quote_end (b, start))
+    )
+    | _ -> string_field (b, i + 1, stop, key)
+
+let extent_of :=
+  | (r : representation) : u32 -> (
+    let layout (extent, _, _, _, _, _) := layout_of (sysv64, r);
+    extent
+  )
+
+let byte_words :=
+  | (n : u32) : bytes -> match n with
+    | 0 -> "zero bytes"
+    | 1 -> "one byte"
+    | 2 -> "two bytes"
+    | _ -> joined (decimal n, " bytes")
+
+let codec_words :=
+  | (payload : representation) : bytes -> (
+    let (codec, code) := option_codec (sysv64, payload);
+    match codec with
+      | 0 -> "sole none"
+      | 1 -> joined ("none is ", decimal code)
+      | _ -> "explicit tag"
+  )
+
+let spelled :=
+  | (core : bytes, somes : u32) : bytes -> match somes with
+    | 0 -> core
+    | 1 -> joined ("some ", core)
+    | _ -> joined ("some (", joined (spelled (core, somes - 1), ")"))
+
+// Decode one foreign byte. A rejected byte never becomes a typed value.
+let reading_words :=
+  | (r : representation, code : u32) : bytes -> (
+    let b := alloc 1;
+    let _ := put (b, 0, code);
+    let (kind, somes, value) := read_value (sysv64, r, b);
+    match kind with
+      | 0 -> "reject before typed construction"
+      | 1 -> spelled ("none", somes)
+      | 2 -> spelled (decimal value, somes)
+      | _ -> "no reader"
+  )
+
+let listed :=
+  | (first : bytes, second : bytes) : bytes ->
+    joined (first, joined (", ", second))
+
+let two_layers :=
+  | (code : u32) : bytes -> reading_words (option (option (fin 254)), code)
+
+// The probe that answers each supported row. The others are pending.
+let probe :=
+  | (id : bytes) : bytes -> match true with
+    | _ when same (id, "layout_never")   -> (
+      let empty := fin 0;
+      listed (codec_words empty, byte_words (extent_of (option empty)))
+    )
+    | _ when same (id, "layout_single")  -> (
+      let singleton := fin 1;
+      listed (byte_words (extent_of (option singleton)), codec_words singleton)
+    )
+    | _ when same (id, "layout_two")     -> two_layers 253
+    | _ when same (id, "layout_inner")   -> two_layers 254
+    | _ when same (id, "layout_outer")   -> two_layers 255
+    | _ when same (id, "layout_invalid") -> reading_words (option (fin 254), 255)
+    | _ when same (id, "layout_third")   -> (
+      let third := option (option (option (fin 254)));
+      byte_words (extent_of third)
+    )
+    | _ when same (id, "layout_last")    -> byte_words (extent_of (option (fin 255)))
+    | _ when same (id, "layout_full")    -> byte_words (extent_of (option (fin 256)))
+    | _                                  -> ""
+
+let replay_rows :=
+  | (rows : bytes, i : u32, checked : u32) : u32 -> match i < (size rows) with
+    | false -> checked
+    | true  -> (
+      let stop := line_end (rows, i);
+      let id := string_field (rows, i, stop, "\"id\":\"");
+      let wanted := string_field (rows, i, stop, "\"expect\":\"");
+      let seen := probe id;
+      let _ := print (id, 0);
+      let counted := match true with
+        | _ when (size seen) == 0 -> (
+          let _ := print ("\tpending\n", 0);
+          0
+        )
+        | _ when same (seen, wanted) -> (
+          let _ := print ("\tchecked\n", 0);
+          1
+        )
+        | _ -> (
+          let _ := print ("\tobserved ", 0);
+          let _ := print (seen, 0);
+          write 256
+        );
+      replay_rows (rows, stop + 1, checked + counted)
+    )
+
+let layers :=
+  | (n : u32, depth : u32) : representation -> match depth with
+    | 0 -> fin n
+    | _ -> option (layers (n, depth - 1))
+
+let size_digit :=
+  | (n : u32, depth : u32) : u32 -> (
+    let extent := extent_of (layers (n, depth));
+    write (48 + extent)
+  )
+
+let same_reading :=
+  | (x : (u32, u32, u32), y : (u32, u32, u32)) : bool -> (
+    let (xk, xs, xv) := x;
+    let (yk, ys, yv) := y;
+    match xk == yk with
+      | false -> false
+      | true  -> match xs == ys with
+        | false -> false
+        | true  -> xv == yv
+  )
+
+// The two-layer codes of niches.lr: a value below n, then some none at n and
+// none at n + 1. Every other byte is rejected.
+let expected_reading :=
+  | (n : u32, code : u32) : (u32, u32, u32) -> match true with
+    | _ when code < n        -> (2, 2, code)
+    | _ when code == n       -> (1, 1, 0)
+    | _ when code == (n + 1) -> (1, 0, 0)
+    | _                      -> (0, 0, 0)
+
+let codec_holds :=
+  | (b : bytes, r : representation, n : u32, code : u32) : bool ->
+    match code == 256 with
+      | true  -> true
+      | false -> (
+        let _ := put (b, 0, code);
+        let actual := read_value (sysv64, r, b);
+        match same_reading (actual, expected_reading (n, code)) with
+          | true  -> codec_holds (b, r, n, code + 1)
+          | false -> false
+      )
+
+let domains_hold :=
+  | (b : bytes, n : u32) : bool -> match n == 255 with
+    | true  -> true
+    | false -> match codec_holds (b, layers (n, 2), n, 0) with
+      | true  -> domains_hold (b, n + 1)
+      | false -> false
+
+let model_digits :=
+  | (_ : u32) : u32 -> (
+    let _ := size_digit (254, 2);
+    let _ := size_digit (254, 3);
+    let _ := size_digit (255, 1);
+    let _ := size_digit (256, 1);
+    match domains_hold (alloc 1, 2) with
+      | true  -> write 49
+      | false -> write 48
+  )
+
+let input_bytes :=
+  | (b : bytes, n : u32) : u32 -> (
+    let x := read 0;
+    match x with
+      | 4294967295 -> n
+      | _          -> (
+        let _ := put (b, n, x);
+        input_bytes (b, n + 1)
+      )
+  )
+
+// The digits sweep 64,768 codes, so they run in a process of their own with
+// a fresh fuel budget: empty stdin selects them.
+let main :=
+  | (_ : u32) -> (
+    let buffer := alloc 8192;
+    let n := input_bytes (buffer, 0);
+    match n with
+      | 0 -> model_digits 0
+      | _ -> (
+        let checked := replay_rows (copy_out (buffer, 0, n), 0, 0);
+        let _ := print ("checked ", 0);
+        let _ := print (decimal checked, 0);
+        write 10
+      )
+  )

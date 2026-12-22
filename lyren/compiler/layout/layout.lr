@@ -1,0 +1,234 @@
+// Native profile 1 layouts of closed representation types, following
+// lyren/.x/spec/24-layout.md. Sizes, alignments and offsets count bytes.
+// Codes are unsigned little-endian values, and both targets are little
+// endian.
+let target := (
+  | sysv64
+  | wasm32
+)
+
+// A reference is a thin nonnull reference and a pointer a raw nullable
+// one. Uninit is storage that need not hold a value yet. Atomic is a shared
+// cell whose contents can change independently. Option declares none
+// before some.
+let representation := (
+  | fin u32
+  | uint u32
+  | boolean
+  | float u32
+  | reference
+  | pointer
+  | uninit representation
+  | atomic representation
+  | option representation
+)
+
+// Size, alignment and niche. The niche is a scalar at a byte offset and of a
+// byte width. Its codes from start on are never live, spare of them. A
+// width of zero means that no code is spare.
+let layout := new (u32, u32, u32, u32, u32, u32)
+
+let plain :=
+  | (extent : u32, align : u32) : layout -> layout (extent, align, 0, 0, 0, 0)
+
+let without_niche :=
+  | (whole : layout) : layout -> (
+    let layout (extent, align, _, _, _, _) := whole;
+    plain (extent, align)
+  )
+
+let round_up :=
+  | (n : u32, align : u32) : u32 -> ((n + (align - 1)) / align) * align
+
+// Fin 0 is empty and fin 1 has one value, so neither needs a byte. Larger
+// domains take the fewest whole bytes covering n codes.
+let code_bytes :=
+  | (n : u32) : u32 -> match true with
+    | _ when n < 2        -> 0
+    | _ when n < 257      -> 1
+    | _ when n < 65537    -> 2
+    | _ when n < 16777217 -> 3
+    | _                   -> 4
+
+// Four bytes wrap to zero, so 256^4 - n is still the spare count.
+let code_space :=
+  | (k : u32) : u32 -> match k with
+    | 0 -> 1
+    | _ -> 256 * (code_space (k - 1))
+
+// Three bytes have no fixed scalar and align to one byte.
+let scalar_align :=
+  | (k : u32) : u32 -> match k with
+    | 0 -> 1
+    | 3 -> 1
+    | _ -> k
+
+let fin_layout :=
+  | (n : u32) : layout -> (
+    let k := code_bytes n;
+    match k with
+      | 0 -> plain (0, 1)
+      | _ -> layout (k, scalar_align k, 0, k, n, (code_space k) - n)
+  )
+
+// Fixed-width integers reserve no codes and NaNs are floating values, so
+// neither has a niche. Widths are 8, 16, 32 or 64 bits.
+let scalar :=
+  | (bits : u32) : layout -> (
+    let k := bits / 8;
+    plain (k, scalar_align k)
+  )
+
+let pointer_bytes :=
+  | (t : target) : u32 -> match t with
+    | sysv64 -> 8
+    | wasm32 -> 4
+
+// Zero is never a live reference on sysv64. Wasm linear memory admits
+// offset zero, so a reference there has no niche. Raw pointers admit zero
+// everywhere.
+let reference_layout :=
+  | (t : target) : layout -> match t with
+    | sysv64 -> layout (8, 8, 0, 8, 0, 1)
+    | wasm32 -> plain (4, 4)
+
+let inhabited :=
+  | (r : representation) : bool -> match r with
+    | fin n        -> 0 < n
+    | uint _       -> true
+    | boolean      -> true
+    | float _      -> true
+    | reference    -> true
+    | pointer      -> true
+    | uninit _     -> true
+    | atomic inner -> inhabited inner
+    | option _     -> true
+
+// The codec of option over a payload with this layout: 0 when the payload
+// is empty and none is the sole value, 1 when none takes the lowest spare
+// code of the payload, 2 for an explicit tag. The second field is the code
+// of none.
+let codec_of :=
+  | (inhabits : bool, inner : layout) : (u32, u32) -> match inhabits with
+    | false -> (0, 0)
+    | true  -> (
+      let layout (_, _, _, _, start, spare) := inner;
+      match spare with
+        | 0 -> (2, 0)
+        | _ -> (1, start)
+    )
+
+let option_codec :=
+  | (t : target, payload : representation) : (u32, u32) ->
+    codec_of (inhabited payload, layout_of (t, payload))
+
+// A tag of one byte puts none at 0 and some at 1. The payload follows at
+// its own alignment, and the other tag codes stay spare for an enclosing
+// sum.
+let tagged :=
+  | (payload : layout) : layout -> (
+    let layout (extent, align, _, _, _, _) := payload;
+    let offset := round_up (1, align);
+    layout (round_up (offset + extent, align), align, 0, 1, 2, 254)
+  )
+
+// Compute the payload layout once. Its spare codes decide the codec.
+let option_layout :=
+  | (t : target, payload : representation) : layout -> (
+    let inner := layout_of (t, payload);
+    let (codec, _) := codec_of (inhabited payload, inner);
+    match codec with
+      | 0 -> plain (0, 1)
+      | 1 -> (
+        let layout (extent, align, at, width, start, spare) := inner;
+        layout (extent, align, at, width, start + 1, spare - 1)
+      )
+      | _ -> tagged inner
+  )
+
+let layout_of :=
+  | (t : target, r : representation) : layout -> match r with
+    | fin n        -> fin_layout n
+    | uint bits    -> scalar bits
+    | boolean      -> layout (1, 1, 0, 1, 2, 254)
+    | float bits   -> scalar bits
+    | reference    -> reference_layout t
+    | pointer      -> plain (pointer_bytes t, pointer_bytes t)
+    | uninit inner -> without_niche (layout_of (t, inner))
+    | atomic inner -> without_niche (layout_of (t, inner))
+    | option inner -> option_layout (t, inner)
+
+let little_endian :=
+  | (b : bytes, at : u32, k : u32) : u32 -> match k with
+    | 0 -> 0
+    | _ -> (get (b, at)) + (256 * (little_endian (b, at + 1, k - 1)))
+
+// A niche code fits a word. Wider carriers hold it only when their upper
+// bytes are zero.
+let carrier_is :=
+  | (b : bytes, at : u32, width : u32, code : u32) : bool -> match width < 5 with
+    | true  -> (little_endian (b, at, width)) == code
+    | false -> match (little_endian (b, at + 4, width - 4)) == 0 with
+      | true  -> (little_endian (b, at, 4)) == code
+      | false -> false
+
+// Readings are (kind, somes, value): kind 0 rejects the bytes, 1 is none, 2
+// is the fin value and 3 means that this representation has no reader yet.
+// Somes counts the applications of some around that core.
+let wrapped :=
+  | (inner : (u32, u32, u32)) : (u32, u32, u32) -> (
+    let (kind, somes, value) := inner;
+    match kind with
+      | 1 -> (1, somes + 1, value)
+      | 2 -> (2, somes + 1, value)
+      | _ -> inner
+  )
+
+let read_fin :=
+  | (n : u32, b : bytes, at : u32) : (u32, u32, u32) -> (
+    let value := little_endian (b, at, code_bytes n);
+    match value < n with
+      | true  -> (2, 0, value)
+      | false -> (0, 0, 0)
+  )
+
+let read_option :=
+  | (t : target, payload : representation, b : bytes, at : u32)
+    : (u32, u32, u32) -> (
+    let inner := layout_of (t, payload);
+    let (codec, none) := codec_of (inhabited payload, inner);
+    let layout (_, align, niche, width, _, _) := inner;
+    let payload_at := at + (round_up (1, align));
+    match codec with
+      | 0 -> (1, 0, 0)
+      | 1 -> match carrier_is (b, at + niche, width, none) with
+        | true  -> (1, 0, 0)
+        | false -> wrapped (read_at (t, payload, b, at))
+      | _ -> match get (b, at) with
+        | 0 -> (1, 0, 0)
+        | 1 -> wrapped (read_at (t, payload, b, payload_at))
+        | _ -> (0, 0, 0)
+  )
+
+let read_at :=
+  | (t : target, r : representation, b : bytes, at : u32)
+    : (u32, u32, u32) -> match r with
+    | fin n        -> read_fin (n, b, at)
+    | uint _       -> (3, 0, 0)
+    | boolean      -> (3, 0, 0)
+    | float _      -> (3, 0, 0)
+    | reference    -> (3, 0, 0)
+    | pointer      -> (3, 0, 0)
+    | uninit _     -> (3, 0, 0)
+    | atomic _     -> (3, 0, 0)
+    | option inner -> read_option (t, inner, b, at)
+
+// Validate foreign bytes before any typed value exists. The buffer must
+// hold exactly one value.
+let read_value :=
+  | (t : target, r : representation, b : bytes) : (u32, u32, u32) -> (
+    let layout (extent, _, _, _, _, _) := layout_of (t, r);
+    match (size b) == extent with
+      | true  -> read_at (t, r, b, 0)
+      | false -> (0, 0, 0)
+  )

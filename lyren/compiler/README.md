@@ -110,6 +110,15 @@ microseconds.
 The differences are small relative to the cost of the pass. Keep folding
 opt-in. Shared-worker measurements set no performance thresholds.
 
+## Native layouts
+
+[layout/](layout/) computes native profile 1 sizes, alignments and niches
+of fin, option and scalar representations, and validates foreign bytes of
+fin and option values before they become typed values. It is a plain S0
+library without a front end yet.
+[Suite 36](../../tests/compiler/layout/) probes it on the layout
+scenarios and against the finite codec model.
+
 ## Longer-term compiler boundary
 
 The full compiler remains unimplemented. Its intended responsibilities include
