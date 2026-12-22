@@ -1,0 +1,76 @@
+// lint: width=88
+// Operation 48 checks an ordinary configuration module and compiles the
+// program that evaluates it. Stdin holds the module. The packaged prelude,
+// env.std.build and its comptime host, comes first in the unit, so the
+// configure front end and C0 check the module against exactly what it may
+// use. The front end selects the one exported root, refuses stream I/O that
+// the root reaches and prints the entry. C0 then compiles the unit and the
+// entry. Stdout holds that B0 program, which reads the pinned request when
+// the driver runs it. Nothing from the module runs here.
+
+// Run a packaged C0 filter on the unit. Like every workspace filter, it
+// leaves stderr empty.
+let filtered :=
+  | (leaf : bytes, unit : u32) : (u32, u32) -> (
+    let src := io_result (host_memfd "unit\x00");
+    let _ := emit_data (src, unit);
+    let _ := position_fd (src, 0);
+    let (status, data, detail) := captured (buffer (helper_sibling leaf), src);
+    let _ := io_result (host_close src);
+    match length detail with
+      | 0 -> (status, data)
+      | _ -> (failure (append (literal leaf, literal " wrote to stderr.")), 0)
+  )
+
+let decimal_value :=
+  | (b : bytes, i : u32, end : u32, value : u32) : u32 -> match i == end with
+    | true  -> value
+    | false -> decimal_value (b, i + 1, end, (value * 10) + ((get (b, i)) - 48))
+
+// Count the offset of a rejection from the start of the module. An offset
+// inside the prelude, such as a host function that the root reaches,
+// points at the start of the module.
+let relocated :=
+  | (reply : u32, prelude : u32) : u32 -> (
+    let b := buffer reply;
+    let at := digits_end (b, 1);
+    let offset := decimal_value (b, at + 1, digits_end (b, at + 1), 0);
+    let moved := match offset < prelude with
+      | true  -> 0
+      | false -> offset - prelude;
+    cat (slice (reply, 0, at + 1), digits moved, lf 0)
+  )
+
+// A rejection is exit 1 and one line: C or E, the code, @, the offset and
+// LF. Print it located in the module and exit 1 like the filter. Any other
+// failure means a broken package.
+let settled :=
+  | (status : u32, reply : u32, prelude : u32) : u32 -> (
+    let n := length reply;
+    let b := buffer reply;
+    let rejection := match n < 24 with
+      | false -> false
+      | true  -> match get (b, 0) with
+        | 67 -> diagnostic_body (b, n)
+        | 69 -> diagnostic_body (b, n)
+        | _  -> false;
+    match status with
+      | 0 -> 0
+      | 256 when rejection -> (
+        let _ := out (relocated (reply, prelude));
+        process_exit 1
+      )
+      | _ -> failure (literal "The configuration front end or C0 failed.")
+  )
+
+let compiled_module :=
+  | (_ : u32) : u32 -> (
+    let source := read_fd 0;
+    let prelude := file (helper_sibling "configure.lr");
+    let unit := append (prelude, source);
+    let (checked, entry) := filtered ("configure", unit);
+    let _ := settled (checked, entry, length prelude);
+    let (compiled, program) := filtered ("c0", cat (unit, lf 0, entry));
+    let _ := settled (compiled, program, length prelude);
+    out program
+  )

@@ -54,8 +54,8 @@ generator with empty input and save its 771-byte stdout as mode 0700.
 
 For `lr-tools`, use `tool_source` to combine the common prefix,
 `lyren/std/utf8.lr`, the generated checker binding, `argv.lr`, `policy.lr`,
-`query.lr`, `output.lr`, `command.lr`, `checker.lr`, `store.lr` and
-`main.lr` in order.
+`query.lr`, `output.lr`, `command.lr`, `checker.lr`, `store.lr`,
+`module.lr` and `main.lr` in order.
 
 The builder hard-links `check` as `lyren-check` and embeds the final
 executable's SHA-256 digest in `lr-tools`. For an S0 check the driver
@@ -95,6 +95,7 @@ the CLI diagnostic renderer for human or JSON output.
 | 44 | Run xcrun as for 24, then check its macOS SDK path. |
 | 45 | Run the Darwin linker between two Mach-O checks, then publish. |
 | 46 | Link a lowered Darwin program privately, run it and remove it. |
+| 48 | Check an ordinary `.config.lr` and compile its evaluation program. |
 
 For operation 26 a leading equals byte distinguishes an empty value from
 an absent variable. Only ENOENT yields the missing kind for operation 27.
@@ -121,6 +122,15 @@ with the response as stdout and without fd 3. The parent then removes the
 three known files and the directory and exits with the program's status.
 A link failure reaches the driver on fd 3. A failing program is a result
 the driver flags, as for a failing filter. Linux helpers refuse it.
+
+Operation 48 reads an ordinary configuration module on stdin and prefixes
+the packaged `configure.lr` prelude. It runs the sibling `configure` front
+end on that unit and then `c0` on the unit and the printed entry, and
+writes the B0 program to stdout. Both siblings get an empty environment
+and must leave stderr empty. A rejection exits 1 with one `C` or `E`
+line, whose offset the helper moves from the unit into the module. A
+location in the prelude becomes offset 0. Any other failure reaches the
+driver on fd 3. The helper runs nothing from the module.
 
 Only an explicitly requested, unbound bare task or adapter name searches
 PATH. Relative components resolve in the requested directory. A permission
