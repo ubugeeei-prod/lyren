@@ -122,15 +122,16 @@ let pinned_request :=
     request (name, evaluator, product)
   )
 
-// Every target has a row tag, a name and a path: the source of a compiled
-// target or the output of a generated one. Only compiled targets have
-// direct dependencies.
+// Every target has a tag, a name and a third field: the source of a
+// compiled target, the output of a generated one or the package of an
+// imported one. Only compiled targets have direct dependencies.
 let target_parts :=
   | (item : target) : (bytes, bytes, bytes, targets) -> match item with
     | library (name, path, deps)     -> ("library", name, path, deps)
     | binary (name, path, deps)      -> ("binary", name, path, deps)
     | suite (name, path, deps)       -> ("suite", name, path, deps)
     | generated (name, output, _, _) -> ("generate", name, output, no_targets)
+    | imported (owner, name)         -> ("import", name, owner, no_targets)
 
 let target_name :=
   | (item : target) : bytes -> (
@@ -138,12 +139,15 @@ let target_name :=
     name
   )
 
+let imported_kind :=
+  | (kind : bytes) : bool -> same_text (kind, "import", 0)
+
 let checked_target :=
   | (item : target) : u32 -> (
     let (_, name, path, _) := target_parts item;
     let _ := require_value (valid_name (name, 0));
     let _ := require_value (valid_path (path, 0));
-    checked_invocation item
+    checked_kind item
   )
 
 // A version is lowercase letters and digits, with single dots, hyphens or
@@ -195,11 +199,14 @@ let checked_arguments :=
       checked_arguments rest
     )
 
-let checked_invocation :=
+// A generated target also pins its tool. An imported target belongs to
+// another package, so a package cannot list it as its own.
+let checked_kind :=
   | (item : target) : u32 -> match item with
     | library (_, _, _) -> 0
     | binary (_, _, _)  -> 0
     | suite (_, _, _)   -> 0
+    | imported (_, _)   -> host_refuse 5
     | generated (_, _, pin, items) -> (
       let tool (program, version) := pin;
       let _ := require_value (valid_name (program, 0));
@@ -254,22 +261,31 @@ let listed_as :=
       | true  -> resolved item
       | false -> listed_as (rest, name)
 
-// A row names a dependency only by label, so the dependency must be the
-// same library value that the package lists under that name. Otherwise
-// the plan would silently describe a different graph. C8 follows the
-// dedicated reader: a missing dependency or one that is not a library.
+// A row names a dependency only by label, so a local dependency must be
+// the same library value that the package lists under that name.
+// Otherwise the plan would silently describe a different graph. C8
+// follows the dedicated reader: a missing dependency or one that is not a
+// library. The planner resolves an imported label across packages.
 let checked_dependency :=
   | (items : targets, dependency : target) : u32 -> (
-    let (kind, name, _, _) := target_parts dependency;
-    let library_kind := same_text (kind, "library", 0);
-    match listed_as (items, name) with
+    let (kind, name, owner, _) := target_parts dependency;
+    match imported_kind kind with
+      | true  -> (
+        let _ := require_value (valid_name (owner, 0));
+        require_value (valid_name (name, 0))
+      )
+      | false -> local_dependency (items, dependency, kind)
+  )
+
+let local_dependency :=
+  | (items : targets, dependency : target, kind : bytes) : u32 ->
+    match listed_as (items, target_name dependency) with
       | unresolved      -> host_refuse 8
-      | resolved listed -> match library_kind with
+      | resolved listed -> match same_text (kind, "library", 0) with
         | false -> host_refuse 8
         | true  -> match identical_target (listed, dependency) with
           | true  -> 0
           | false -> host_refuse 8
-  )
 
 let checked_dependencies :=
   | (items : targets, deps : targets) : u32 -> match deps with
@@ -290,6 +306,9 @@ let resolved_targets :=
 
 let edition_text :=
   | (version : edition) : bytes -> match version with
+    | s0_3 -> "s0_3"
+    | s0_4 -> "s0_4"
+    | s0_5 -> "s0_5"
     | s0_6 -> "s0_6"
     | s0_7 -> "s0_7"
 
@@ -318,11 +337,14 @@ let argument_fields :=
     )
 
 // A generate row continues with the tool, its version and each argument.
+// Publication never reaches an imported target here, because a package
+// cannot list one.
 let invocation_fields :=
   | (item : target) : u32 -> match item with
     | library (_, _, _) -> 0
     | binary (_, _, _)  -> 0
     | suite (_, _, _)   -> 0
+    | imported (_, _)   -> 0
     | generated (_, _, pin, items) -> (
       let tool (program, version) := pin;
       let _ := write 9;
@@ -332,16 +354,22 @@ let invocation_fields :=
       argument_fields items
     )
 
+// A local dependency carries this package's label. An imported one
+// carries the label of the package that owns it.
 let dependency_rows :=
   | (owner : bytes, label : bytes, items : targets) : u32 -> match items with
     | no_targets        -> 0
     | more (item, rest) -> (
+      let (kind, name, package_label, _) := target_parts item;
+      let target_label := match imported_kind kind with
+        | true  -> package_label
+        | false -> label;
       let _ := host_text ("depends\t", 0);
       let _ := host_text (owner, 0);
       let _ := host_text ("\t//", 0);
-      let _ := host_text (label, 0);
+      let _ := host_text (target_label, 0);
       let _ := write 58;
-      let _ := host_text (target_name item, 0);
+      let _ := host_text (name, 0);
       let _ := write 10;
       dependency_rows (owner, label, rest)
     )

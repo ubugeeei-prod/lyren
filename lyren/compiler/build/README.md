@@ -52,12 +52,20 @@ plans `//demo:app` from them. It is member 32 of the
 [native replay](../../../tests/compiler/suites.lr).
 
 A `depends` row names a library only by label. Before writing anything,
-the host therefore requires each dependency to be a library that the
-package lists, with the same name, source and dependencies. A different
-value under a listed name, an unlisted target or a binary dependency
-stops publication with C8, like the dedicated reader. Otherwise the
-planner would resolve the label to another graph than the one the
-module built.
+the host therefore requires each local dependency to be a library that
+the package lists, with the same name, source and dependencies. A
+different value under a listed name, an unlisted target or a binary
+dependency stops publication with C8, like the dedicated reader.
+Otherwise the planner would resolve the label to another graph than the
+one the module built. An `imported` dependency publishes the label of
+its own package, such as `//shared:facade`, and the planner resolves it
+across packages. A package that lists an imported target stops with C5.
+
+The [app module](../../../tests/compiler/build/modules/app.lr) describes
+the app member of the CLI's
+[package fixture](../../cli/tests/packages/). Its rows equal the dedicated
+reader's rows for the checked-in manifest, and the planner builds the same
+plan for `//app:run` from either source.
 
 ## Pinned tools
 
@@ -155,7 +163,7 @@ is rejected for every request.
   written for the one function it applies.
 - The front end reserves `main` and the entry's local name. Module names
   share C0's global namespace with the library and the host.
-- Exports, cross-package dependencies and workspace roots are not
-  published yet. The driver does not run this evaluation.
+- Manifest exports and workspace roots are not published yet. The
+  driver does not run this evaluation.
 - A generated target declares no inputs, and the planner rejects its row
   as an unknown record until the build graph has generator nodes.
