@@ -398,6 +398,7 @@ let plain_outline :=
     let _ := receive c;
     let _ := contains (next_outline (c, "documentSymbol", "1"), "-32601");
     let _ := contains (next_outline (c, "selectionRange", "2"), "-32601");
+    let _ := contains (next_outline (c, "codeAction", "3"), "-32601");
     finish (c, 0)
   )
 
@@ -463,6 +464,58 @@ let selection_queries :=
     finish (c, 0)
   )
 
+let fix_request :=
+  | (c : client, id : bytes, range : u32) -> (
+    let head := cat (literal "{\"jsonrpc\":\"2.0\",\"id\":", literal id, literal ",");
+    let method := literal "\"method\":\"textDocument/codeAction\",";
+    let target := literal "\"params\":{\"textDocument\":{\"uri\":\"x\"},\"range\":";
+    let context := literal ",\"context\":{\"diagnostics\":[]}}}";
+    let _ := submit (c, cat (head, method, cat (target, range, context)));
+    receive c
+  )
+
+let next_fix :=
+  | (title : bytes, line : u32, at : u32, text : bytes) -> (
+    let named := cat (literal "{\"title\":\"Insert ", literal title, literal "\",");
+    let kind := literal "\"kind\":\"quickfix\",\"isPreferred\":true,";
+    let edit := literal "\"edit\":{\"changes\":{\"x\":[{\"range\":";
+    let text_field := cat (literal ",\"newText\":\"", literal text, literal "\"}]}}}");
+    cat (cat (named, kind, edit), line_span (line, at, at), text_field)
+  )
+
+// Quick fixes insert each token the tree records as missing inside the
+// range when one spelling fits: the closer of a group, an arrow, :=, a
+// comma or a semicolon. A missing body needs its author. Applying a fix
+// removes its error in the next version.
+let quick_fixes :=
+  | (path : bytes) -> (
+    let c := next_client path;
+    let text := literal "let f := (a\\nlet g := | x -> x | y\\nlet h := {b := 1";
+    let _ := open_document (c, "x", "1", text);
+    let _ := receive c;
+    let close := next_fix (")", 0, 11, ")");
+    let arrow := next_fix ("->", 1, 21, " ->");
+    let brace := next_fix ("}", 2, 16, "}");
+    let all := cat (close, literal ",", cat (arrow, literal ",", brace));
+    let whole := span (point (0, 0), point (2, 16));
+    let every := cat (literal "[", all, literal "]");
+    let _ := exact (fix_request (c, "1", whole), outline_result ("1", every));
+    let second := span (point (1, 0), point (1, 21));
+    let one := cat (literal "[", arrow, literal "]");
+    let _ := exact (fix_request (c, "2", second), outline_result ("2", one));
+    let before := span (point (0, 0), point (0, 10));
+    let _ := exact (fix_request (c, "3", before), outline_result ("3", literal "[]"));
+    let reversed := span (point (1, 0), point (0, 0));
+    let _ := contains (fix_request (c, "4", reversed), "\"code\":-32602");
+    let past := span (point (0, 0), point (7, 0));
+    let _ := contains (fix_request (c, "5", past), "\"code\":-32602");
+
+    let _ := change (c, "x", 2, patch (point (0, 11), point (0, 11), ")"));
+    let fixed := receive c;
+    let _ := next_errors (fixed, next_clause_end (1, 21), 3);
+    finish (c, 0)
+  )
+
 // Formatting runs fmt_next, the filter of lr fmt --next. A complete tree
 // gets its layout as one edit of the whole text, a recovered source no
 // edit, and a parse limit fails with the line that names it. The next
@@ -505,6 +558,7 @@ let main :=
     let _ := bounded_inputs path;
     let _ := next_queries path;
     let _ := next_formatting path;
+    let _ := quick_fixes path;
     let _ := outline_queries path;
     let _ := selection_queries path;
     let _ := plain_outline path;

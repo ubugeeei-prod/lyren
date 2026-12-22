@@ -146,8 +146,8 @@ fails with the formatter's line, such as
 `Next-dialect depth limit at byte 16`.
 
 The same tree, even a recovered one, answers `textDocument/documentSymbol`,
-`textDocument/foldingRange` and `textDocument/selectionRange`, which
-only a next-dialect session offers. Each top-level declaration is a
+`textDocument/foldingRange`, `textDocument/selectionRange` and
+`textDocument/codeAction`, which only a next-dialect session offers. Each top-level declaration is a
 symbol over its whole span that selects its name, after a scope such as
 `{public}`. Its kind reads the syntax alone: clauses make a Function,
 `new` a Struct, a group of constructors an Enum, a selection such as
@@ -162,6 +162,15 @@ the declaration. A node that ends right at the position counts when no
 node holds it. A request names at most 64 positions, each inside the
 text and off a surrogate pair, or it fails with InvalidParams. A parse
 limit or a manifest gives `null`.
+
+`textDocument/codeAction` offers quick fixes in a next-dialect session.
+For each missing node inside the requested range whose token has one
+spelling, a fix inserts it at the node's position: `->` after a header,
+the `)` or `}` of a group, `:=` after a name, the comma of a one-field
+product and the semicolon after an update. A missing header, body,
+operand or value needs its author, and so does `with`, since the match
+subject before it may have taken a bar. A reply holds at most 64 fixes.
+Both ends of the range must lie in the text, the start first.
 
 ## Bootstrap interface
 
@@ -221,9 +230,11 @@ and the text to `lsp_parse`, then request I and its tree image to
 the first 32 bytes at most of the failure and the text instead.
 `lsp_syntax` writes the diagnostic items, which the renderer copies
 before the lint warnings. Operation 16 asks for an outline: a request
-byte, S for symbols, R for folding ranges or P for selection ranges,
-then the JSON-encoded request ID. For P the byte offset of each position
-follows the ID, each after a tab. The host sends `lsp_syntax` that byte,
+byte, S for symbols, R for folding ranges, P for selection ranges or A
+for quick fixes, then the JSON-encoded request ID. For P the byte offset
+of each position follows the ID, each after a tab. For A the offsets of
+both ends of the range and the JSON-encoded URI follow, each after a tab.
+The host sends `lsp_syntax` that byte,
 the rest as a packet and the tree image if the parse succeeded, and its
 output is the whole reply. The three next-dialect filters lie beside
 `lsp_server`, and only the child that runs one builds its path, so the
