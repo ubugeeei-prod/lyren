@@ -236,7 +236,8 @@ uncertain region is never rewritten.
 - One blank line separates top-level declarations. A comment that starts
   a line keeps doing so, a leading comment block stays with the
   declaration below it, and a token after a comment starts a new line.
-  Other blank lines go.
+  A blank line after a comment stays, so a `///` block never gains or
+  loses the declaration it documents. Other blank lines go.
 - A source with a CRLF keeps CRLF line breaks.
 
 For example, `(match a with | x -> f x; g y)` becomes
@@ -249,8 +250,8 @@ For example, `(match a with | x -> f x; g y)` becomes
 )
 ```
 
-The layout is a fixed point, and line breaks between tokens never change
-it.
+The layout is a fixed point. Line breaks between tokens never change it,
+apart from a blank line after a comment.
 
 ## Limits and cost
 

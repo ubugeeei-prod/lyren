@@ -312,15 +312,22 @@ let layout_target :=
     | true  -> token_indent b token
     | false -> (load_word b layout_indent) + 1
 
-// The first comment before a declaration takes its blank line, so a
-// leading comment block stays attached to the declaration below it.
+// A declaration takes one blank line before it, and the first comment
+// before it takes that line, so a leading comment block stays attached to
+// the declaration below it. A blank line after a comment stays too, so a
+// block of /// lines never gains or loses the declaration it documents.
+let layout_blank_before :=
+  | (b : bytes) (token : u32) (kept : bool) : bool -> match kept with
+    | true  -> true
+    | false -> match (token_layout b token) == layout_blank with
+      | true  -> (load_word b layout_blank_written) == 0
+      | false -> false
+
 let layout_comment_start :=
-  | (b out : bytes) (token : u32) (own : bool) : u32 -> match true with
+  | (b out : bytes) (token : u32) (own kept : bool) : u32 -> match true with
     | _ when (output_length out) == 0 -> 0
     | _ when own -> (
-      let blank := match (token_layout b token) == layout_blank with
-        | true  -> (load_word b layout_blank_written) == 0
-        | false -> false;
+      let blank := layout_blank_before b token kept;
       let _ := match blank with
         | true  -> store_word b layout_blank_written 1
         | false -> 0;
@@ -338,38 +345,55 @@ let layout_comment :=
       | false -> emit_span out b start stop
   )
 
+// What the trivia before a token leaves: no comment, a comment, or a
+// comment followed by a blank line in the source.
+let trivia_bare := 0
+
+let trivia_comment := 1
+
+let trivia_blank := 2
+
+let layout_trivia :=
+  | (wrote : bool) (breaks : u32) : u32 -> match wrote with
+    | false -> trivia_bare
+    | true  -> match 1 < breaks with
+      | true  -> trivia_blank
+      | false -> trivia_comment
+
 // Trivia holds only whitespace and line comments. A comment after a line
-// break keeps starting its own line. Return whether one was written, so
-// the next token starts a fresh line.
+// break keeps starting its own line. Count the line breaks since the last
+// comment or token, so a blank line after a comment stays, and return what
+// the trivia leaves. After a comment the next token starts a fresh line.
 let layout_comments :=
-  | (b out : bytes) (i end token : u32) (own wrote : bool) : bool ->
+  | (b out : bytes) (i end token breaks : u32) (wrote : bool) : u32 ->
     match i < end with
-      | false -> wrote
+      | false -> layout_trivia wrote breaks
       | true  -> match source_byte b i with
-        | 10 -> layout_comments b out (i + 1) end token true wrote
+        | 10 -> layout_comments b out (i + 1) end token (breaks + 1) wrote
         | 47 -> (
           let stop := lex_line_end b i end;
-          let _ := layout_comment_start b out token own;
+          let kept := (layout_trivia wrote breaks) == trivia_blank;
+          let _ := layout_comment_start b out token (0 < breaks) kept;
           let _ := layout_comment b out i stop;
-          layout_comments b out stop end token false true
+          layout_comments b out stop end token 0 true
         )
-        | _  -> layout_comments b out (i + 1) end token own wrote
+        | _  -> layout_comments b out (i + 1) end token breaks wrote
 
 let layout_separator :=
-  | (b out : bytes) (token : u32) (fresh : bool) : u32 -> (
+  | (b out : bytes) (token trivia : u32) : u32 -> (
     let mode := token_layout b token;
     let indent := token_indent b token;
+    let kept := trivia == trivia_blank;
     match true with
       | _ when starts_line mode -> (
-        let blank := match mode == layout_blank with
-          | true  -> (load_word b layout_blank_written) == 0
-          | false -> false;
+        let blank := layout_blank_before b token kept;
         let _ := store_word b layout_indent indent;
         layout_newline b out blank indent
       )
-      | _ when fresh -> layout_newline b out false (layout_target b token)
-      | _ when mode == layout_space -> layout_spaces out (1 + (token_pad b token))
-      | _ -> 0
+      | _ when trivia == trivia_bare -> match mode == layout_space with
+        | true  -> layout_spaces out (1 + (token_pad b token))
+        | false -> 0
+      | _ -> layout_newline b out kept (layout_target b token)
   )
 
 // Write the comments in the trivia before each token, its separator and
@@ -378,7 +402,7 @@ let layout_separator :=
 let layout_tokens :=
   | (b out : bytes) (i previous : u32) : u32 -> (
     let start := token_start b i;
-    let wrote := layout_comments b out previous start i false false;
+    let trivia := layout_comments b out previous start i 0 false;
     match (token_kind b i) == token_eof with
       | true  -> match output_length out with
         | 0 -> 0
@@ -386,7 +410,7 @@ let layout_tokens :=
       | false -> (
         let _ := match output_length out with
           | 0 -> 0
-          | _ -> layout_separator b out i wrote;
+          | _ -> layout_separator b out i trivia;
         let _ := store_word b layout_blank_written 0;
         let _ := emit_span out b start (token_end b i);
         layout_tokens b out (i + 1) (token_end b i)
