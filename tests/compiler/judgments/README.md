@@ -47,9 +47,9 @@ reading is listed as pending, and a program without a reading fails.
 A rejection must name the `type` rule. A recovered tree, a missing
 feature and an exhausted limit never pass as a rejection.
 
-Row `judgments_wrap` stays pending until the evaluator adds: the checker
-accepts `u8 255 + 1` as an octet, case `plus_numeral`, but the run is
-unsupported. Rows `judgments_path`, `judgments_cycle`,
+Row `judgments_wrap` is still pending, though the evaluator now adds:
+the checker accepts `u8 255 + 1` as an octet, and case `plus_numeral`
+runs to zero. Rows `judgments_path`, `judgments_cycle`,
 `judgments_ledger` and `judgments_dependency` concern conversion and the
 [kernel ledger](../../../lyren/.x/spec/12-kernel.md), which this
 checker does not keep.
@@ -77,13 +77,13 @@ changes once the evaluator can run it.
 | [negative](cases/negative.lr) | judgments_range | `-1` at `u8` is unsupported: the checker does not read a minus yet. |
 | [untyped_beyond](cases/untyped_beyond.lr) | judgments_range | Without an expected type 4294967296 is unsupported, where full Lyren keeps the exact integer: the run never starts, so nothing truncates it. |
 | [untyped_half](cases/untyped_half.lr) | judgments_range | Without an expected type 1.5 is unsupported, where full Lyren keeps the exact fraction: nothing rounds it. |
-| [plus](cases/plus.lr) | judgments_bad_add | `u8 1 + u8 2` checks as an octet. The evaluator does not add yet, so the run is unsupported. |
+| [plus](cases/plus.lr) | judgments_bad_add | `u8 1 + u8 2` checks as an octet, and the run gives 3. |
 | [plus_truth](cases/plus_truth.lr) | judgments_bad_add | `u8 1 + true` is a type error at `true`: a truth value cannot be added on either side. |
 | [plus_widths](cases/plus_widths.lr) | judgments_bad_add | `u8 1 + u32 2` is a type error at `u32`: both operands have one type. |
 | [plus_numerals](cases/plus_numerals.lr) | judgments_bad_add | `4294967295 + 1` is unsupported: full Lyren keeps the exact sum, so it never wraps as a `u32` here. |
 | [plus_numeral_first](cases/plus_numeral_first.lr) | judgments_bad_add | `1 + u8 2` is unsupported: the left operand gives the type, and a numeral has none yet. |
 | [difference](cases/difference.lr) | judgments_bad_add | `u8 2 - u8 1` is unsupported: no operator other than `+` is read yet. |
-| [plus_numeral](cases/plus_numeral.lr) | judgments_wrap | `let wrapped : u8 := u8 255 + 1` checks, the numeral as an octet. The run that would wrap to 0 is unsupported. |
+| [plus_numeral](cases/plus_numeral.lr) | judgments_wrap | `let wrapped : u8 := u8 255 + 1` checks, the numeral as an octet, and the run wraps to 0. |
 | [plus_range](cases/plus_range.lr) | judgments_wrap | `u8 255 + 256` is a type error at the numeral: no octet holds 256. |
 | [truth](cases/truth.lr) | judgments_guard | A truth value chooses between two octets. |
 | [chosen](cases/chosen.lr) | judgments_guard | Under `: u8` both branches check as octets, so bare `1` and `2` choose as `u8 1` and `u8 2` do: the run returns 1. |
@@ -176,9 +176,10 @@ Each of these changes made the comparator fail.
   `plus_truth replay FAIL verdict: differs from the status`.
 - Typing a numeral on the left as a `u32`, as a lone numeral is:
   `plus_numerals replay FAIL verdict: differs from the status`.
-- Dropping `"run": "unsupported"` from case plus: `plus replay FAIL run:
-  did not complete`. Adding it to case zero, whose run completes: `zero
-  replay FAIL run: differs from the case`.
+- Adding `"run": "unsupported"` to case zero, whose run completes: `zero
+  replay FAIL run: differs from the case`. Before the evaluator added,
+  case plus, then expecting an unsupported run, read
+  `plus replay FAIL run: did not complete` without it.
 
 Checking such a match without taking a level of depth stops the suite
 after the rows at the cyclic image: the checker traps, `judgments-check

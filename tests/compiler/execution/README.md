@@ -136,6 +136,10 @@ Each case changes one thing next to a row or another case.
 | [capture_two_owners](cases/capture_two_owners.lr) | capture_consume | Two owned captures would need their release order, so this stays `unsupported 5`. |
 | [capture_lend_consume](cases/capture_lend_consume.lr) | capture_consume | One consuming use among lending ones moves the handle into the clause. |
 | [future_once](cases/future_once.lr) | capture_future | A clause that owns a future of its surroundings awaits it once. |
+| [add_order](cases/add_order.lr) | argument_order | An addition runs its left operand first, and `u8` 200 + 60 wraps to 4. |
+| [add_wrap32](cases/add_wrap32.lr) | add_order | The largest `u32` plus one is 0. |
+| [add_chain](cases/add_chain.lr) | add_order | Addition associates left, and each octet sum wraps. |
+| [add_input](cases/add_input.lr) | add_order | The evaluator cannot see the width of `x + 1` for an input `x : u8`: `unsupported 1`. |
 
 ## Controls
 
@@ -254,4 +258,4 @@ printf L | cat - image | ./evaluator
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite in 9.7 s,
-including five compilations and 65 programs.
+including five compilations and 69 programs.
