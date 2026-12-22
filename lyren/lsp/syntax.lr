@@ -10,16 +10,20 @@
 //
 // The items wait in a buffer until the walk ends. A malformed image or
 // failure therefore yields one stop item and never a partial list. Its
-// first 32 bytes are registers:
+// first 812 bytes are registers:
 //
 //   0   next write position
 //   4   one once an item no longer fits
 //   8   items written
 //   12  source offset, line and UTF-16 column of the last position
 //   24  nodes visited
-let editor_output_start := 32
+//   32  for each depth up to the height limit, the last group the walk
+//       entered there, its line and the UTF-16 column of its opening token
+let editor_groups := 32
 
-let editor_output_size := 65536
+let editor_output_start := 812
+
+let editor_output_size := 98304
 
 let editor_item_limit := 200
 
@@ -98,8 +102,8 @@ let advance :=
 // Items come in source order, so the walk reads each source byte once.
 // An earlier offset starts over from the beginning, and no offset counts
 // past the end of the source.
-let put_position :=
-  | (out b : bytes) (offset : u32) : u32 -> (
+let locate :=
+  | (out b : bytes) (offset : u32) : (u32, u32) -> (
     let target := match (source_length b) < offset with
       | true  -> source_length b
       | false -> offset;
@@ -110,11 +114,22 @@ let put_position :=
     let _ := store_word out 12 reached;
     let _ := store_word out 16 line;
     let _ := store_word out 20 column;
+    (line, column)
+  )
+
+let put_point :=
+  | (out : bytes) (line column : u32) : u32 -> (
     let _ := put_text out "{\"line\":" 0;
     let _ := put_decimal out line;
     let _ := put_text out ",\"character\":" 0;
     let _ := put_decimal out column;
     put_byte out 125
+  )
+
+let put_position :=
+  | (out b : bytes) (offset : u32) : u32 -> (
+    let (line, column) := locate out b offset;
+    put_point out line column
   )
 
 // Write an item up to its message. The caller writes the message, which
@@ -196,11 +211,59 @@ let value_message :=
       | _ -> "Expected a value after :="
     | _  -> "Expected a value after :="
 
+// Preorder enters a group before anything inside it is reported, so the
+// position of its opening token keeps the walk's count moving forward.
+let enter_group :=
+  | (out b : bytes) (node depth : u32) : u32 -> (
+    let (line, column) := locate out b (node_start b node);
+    let slot := editor_groups + (depth * 12);
+    let _ := store_word out slot node;
+    let _ := store_word out (slot + 4) line;
+    store_word out (slot + 8) column
+  )
+
+let opening_message :=
+  | (b : bytes) (group : u32) : bytes -> match node_detail b group with
+    | 123 -> "The braces open here"
+    | _   -> "The group opens here"
+
+// A missing close points back to the opening token of its group, which
+// the walk entered one level up. Without that group, as at the root of
+// a malformed image, the item stays plain. The renderer writes the
+// document URI in place of byte 1.
+let report_unclosed :=
+  | (out b : bytes) (at parent depth : u32) (message : bytes) : u32 -> (
+    let _ := item_start out b 5 at at;
+    let _ := put_text out message 0;
+    let slot := editor_groups + ((depth - 1) * 12);
+    let entered := match depth with
+      | 0 -> false
+      | _ -> (load_word out slot) == parent;
+    match entered with
+      | false -> item_end out
+      | true  -> (
+        let line := load_word out (slot + 4);
+        let column := load_word out (slot + 8);
+        let _ := put_text out "\",\"relatedInformation\":[{\"location\":{\"uri\":" 0;
+        let _ := put_byte out 1;
+        let _ := put_text out ",\"range\":{\"start\":" 0;
+        let _ := put_point out line column;
+        let _ := put_text out ",\"end\":" 0;
+        let _ := put_point out line (column + 1);
+        let _ := put_text out "}},\"message\":\"" 0;
+        let _ := put_text out (opening_message b parent) 0;
+        let _ := put_text out "\"}]" 0;
+        put_byte out 125
+      )
+  )
+
 let report_missing :=
-  | (out b : bytes) (node parent : u32) : u32 -> (
+  | (out b : bytes) (node parent depth : u32) : u32 -> (
     let at := node_start b node;
     let message := missing_message b node parent;
-    item out b (node_detail b node) at at message
+    match node_detail b node with
+      | 5 -> report_unclosed out b at parent depth message
+      | _ -> item out b (node_detail b node) at at message
   )
 
 let quote_run :=
@@ -263,11 +326,12 @@ let report_error :=
   )
 
 let report :=
-  | (out b : bytes) (node parent : u32) : u32 -> match item_room out with
+  | (out b : bytes) (node parent depth : u32) : u32 -> match item_room out with
     | false -> 0
     | true  -> match node_kind b node with
       | 4 -> report_error out b node
-      | 5 -> report_missing out b node parent
+      | 5 -> report_missing out b node parent depth
+      | 8 -> enter_group out b node depth
       | _ -> 0
 
 // A record lies on the 20-byte grid between the first node and the end
@@ -292,7 +356,7 @@ let walk :=
     | _ when syntax_height_limit < depth      -> false
     | _ when syntax_node_limit < (visit out)  -> false
     | _ -> (
-      let _ := report out b node parent;
+      let _ := report out b node parent depth;
       walk_children out b (first_child b node) node (depth + 1)
     )
 
