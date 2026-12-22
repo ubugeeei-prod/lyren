@@ -83,6 +83,52 @@ saturated calls and locally held prefixes. The dependent checker
 validates type-level examples without generating executable code for
 them. Neither stage yet implements the full declaration model.
 
+## Usage annotations
+
+In the next dialect the optional usage follows the individual binder
+name and precedes its type. The same syntax applies to clause inputs
+and dependent function domains. Braces select implicit arguments.
+
+| Explicit | Implicit | Demand |
+| --- | --- | --- |
+| `(x : a)` | `{x : a}` | Infer |
+| `(x @ 0 : a)` | `{x @ 0 : a}` | Erase |
+| `(x @ 1 : a)` | `{x @ 1 : a}` | Consume exactly once |
+| `(x @ q : a)` | `{x @ q : a}` | Use the bound quantity q |
+
+```lr
+let apply :=
+  | {q : usage} (f : (v @ q : a) -> b) (x @ q : a) -> f x
+
+let forward :=
+  | (x @ 1 : a) -> x
+```
+
+The parser reads a name, then optionally `@` and a quantity atom.
+An atom is a quantity literal (0 or 1), a name, or a parenthesized
+quantity expression. Resolve names in the preceding scope and check
+against `usage`. No free value or quantity is silently introduced.
+Parentheses around a quantity do not authorize new arithmetic or
+runtime inspection. Usage belongs to the binder, never the carrier type.
+
+`(q x : a)` introduces two ordinary inputs. `(x @ q : a)` introduces one
+and refers to an earlier q. In a group, attach each annotation only to
+its preceding name. Thus `(x @ 1 y : a)` expands to `(x @ 1 : a) (y : a)`.
+No member is in scope in the group's annotations. A literal pattern
+such as `(1 : u32)` binds no name. Parsing these cases requires no type
+information. A missing quantity is a syntax error, even during recovery.
+
+Print one space on each side of `@`. Preserve explicit quantities in
+source, show inferred quantities in expanded queries, and keep binder
+identities intact when renaming a usage parameter. The preliminary
+prefix spelling `(0 x : a)` is superseded. Do not accept it as a second
+quantity spelling. Migrate only confirmed old quantity binders, including
+inside function types. Preserve literal patterns and grouped names.
+This decision does not change S0 or the explicit dependent checker.
+
+See [usage contracts](elaboration.md#usage-inference-and-polymorphism)
+and [binding cases](../tests/elaboration/README.md#usage-annotations).
+
 ## When the result depends on the pattern
 
 Assume the indexed list constructors from [the language chapter](language.md#products-sums-and-nominal-identity).

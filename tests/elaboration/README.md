@@ -189,3 +189,19 @@ specified semantic failure. Unsupported operations never count as rejection.
   copyable number. `ignore` discards it and `duplicate` returns it twice.
   Compare the event trace, not just the type. Inference, exit checking and
   execution are separate observations. All cases await a usage-aware adapter.
+
+## Usage annotations
+
+[binders.jsonl](binders.jsonl) covers the [next-dialect notation](../../spec/typed-clauses.md#usage-annotations).
+Each row is a fresh module. Check `expect.status` and the stated semantic
+observation. For positive rows, reparse after formatting and compare
+binder count, implicitness, explicit quantity attachment and resolved
+references. Compare the grouped and expanded rows up to renaming. The
+formatter must not copy the first quantity onto the second name. Rename
+q in the forwarding example and check both uses, including the nested
+domain. Keep inferred quantities out of formatted source.
+
+For negative rows distinguish parsing, resolution, kind and usage errors.
+A parser that rejects every at-sign has no coverage of the latter three.
+As with the migrated [erasure rows](erasure.jsonl), these examples await
+a next-dialect adapter. The spelling-independent usage cases remain valid.

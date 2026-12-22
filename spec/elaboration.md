@@ -502,21 +502,21 @@ supplies an argument, independently of relevance.
 | --- | --- | --- |
 | `(x : a)` | explicit | inferred |
 | `{x : a}` | implicit | inferred |
-| `(0 x : a)` | explicit | erased |
-| `{0 x : a}` | implicit | erased |
+| `(x @ 0 : a)` | explicit | erased |
+| `{x @ 0 : a}` | implicit | erased |
 
-In binder position recognize the quantity only before a binder name.
+A [usage annotation](typed-clauses.md#usage-annotations) follows its name.
 `(0 : u32)` remains a literal pattern. Keep the quantity when formatting,
 renaming or inserting implicit arguments. A zero is neither a default
 value nor a requirement that the argument be known at compile time.
 
 ```lr
 let at :=
-  | {0 n : nat} (xs : ref (array u8 n)) (i : nat) {0 h : i < n} : u8 ->
+  | {n @ 0 : nat} (xs : ref (array u8 n)) (i : nat) {h @ 0 : i < n} : u8 ->
     xs[i]
 
 let invalid :=
-  | (0 n : nat) : nat -> n
+  | (n @ 0 : nat) : nat -> n
 ```
 
 The first body needs the address and index. Check the bound before
@@ -578,8 +578,8 @@ Adopt a common usage model with inference at the surface. An omitted
 annotation asks for inference. It never grants copying or forgetting.
 Explicit and implicit binders use the same judgment. A binder can demand
 erasure, exactly one consumption, or a quantified usage shared with another
-binder. The spelling of new annotations is pending. The existing zero
-examples retain their meaning. No special syntax for every grade is required.
+binder. Write `(x @ 1 : a)` for exactly one and `(x @ q : a)` for a bound
+quantity. No special syntax for every grade is required.
 
 | Contract | Permitted consuming uses per reachable exit |
 | --- | --- |
