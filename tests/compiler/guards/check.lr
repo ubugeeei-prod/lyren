@@ -89,16 +89,80 @@ let compare_verdict :=
         guard_contains b (parse_fixture b input fixture last) at
       )
       | false -> true;
-    let same_detail := match detail == detail_end with
-      | true  -> noun == verb
-      | false -> same_spans input (verb + 1) noun detail detail_end;
+    let accepted := same_text input said verb "accepted";
+    let same_detail := match true with
+      | _ when accepted -> detail == detail_end
+      | _ when detail == detail_end -> noun == verb
+      | _ -> same_spans input (verb + 1) noun detail detail_end;
     match true with
       | _ when opposite (same_spans input said verb status status_end) ->
         fail_replay "verdict" "differs from the status"
       | _ when opposite same_detail -> fail_replay "verdict" "names another detail"
+      | _ when accepted -> compare_run input start stop verb said_end
       | _ when probe == probe_end -> noun
       | _ when located -> noun
       | _ -> fail_replay "verdict" "lies outside the guard"
+  )
+
+let find_text :=
+  | (input text : bytes) (i stop : u32) : u32 ->
+    match (i + (size text)) < (stop + 1) with
+      | false -> stop
+      | true  -> match spells input text i 0 with
+        | true  -> i
+        | false -> find_text input text (i + 1) stop
+
+// The word after a label in the evaluator's observation.
+let observed_field :=
+  | (input label : bytes) (i stop : u32) : (u32, u32) -> (
+    let found := find_text input label i stop;
+    match found == stop with
+      | true  -> (stop, stop)
+      | false -> (
+        let value := found + (size label);
+        (value, word_end input value stop)
+      )
+  )
+
+let digit_end :=
+  | (input : bytes) (i stop : u32) : u32 -> match i < stop with
+    | false -> stop
+    | true  -> match ((get (input, i)) - 48) < 10 with
+      | true  -> digit_end input (i + 1) stop
+      | false -> i
+
+// The number after "key" in a row, if it has one.
+let number_field :=
+  | (input key : bytes) (start stop : u32) : (bool, u32) -> (
+    let found := find_key input key start stop;
+    match found == stop with
+      | true  -> (false, 0)
+      | false -> (
+        let colon := skip_spaces input (found + (size key)) stop;
+        let digits := skip_spaces input (colon + 1) stop;
+        (true, offset_of input digits (digit_end input digits stop) 0)
+      )
+  )
+
+// An accepted row ran in the evaluator. Its guard entries and the body
+// of its selected arm must match the row, where the row names them.
+// Return the end of the line, which the listing shows whole.
+let compare_run :=
+  | (input : bytes) (start stop i said_end : u32) : u32 -> (
+    let (entries_at, entries_end) := observed_field input "entries " i said_end;
+    let (body_at, body_end) := observed_field input "body " i said_end;
+    let (counted, entries) := number_field input "\"entries\"" start stop;
+    let (body, body_stop) := text_field input "\"body\"" start stop;
+    let observed := offset_of input entries_at entries_end 0;
+    let wrong := match counted with
+      | true  -> opposite (entries == observed)
+      | false -> false;
+    match true with
+      | _ when entries_at == entries_end -> fail_replay "run" "did not complete"
+      | _ when wrong -> fail_replay "run" "entered another number of guards"
+      | _ when body == body_stop -> said_end
+      | _ when same_spans input body_at body_end body body_stop -> said_end
+      | _ -> fail_replay "run" "selected another body"
   )
 
 let check_row :=
