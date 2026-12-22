@@ -18,24 +18,62 @@ let next_source :=
       | true  -> false
       | false -> true
 
-// A next-dialect session reads document symbols (request S) and folding
-// ranges (request R) from the tree image. Other sessions have neither.
+// A next-dialect session reads document symbols (request S), folding
+// ranges (request R) and selection ranges (request P) from the tree
+// image. Other sessions have none of them.
 let outline_request :=
   | (b : bytes, method : u32) : u32 -> match next_session b with
     | false -> 0
     | true  -> match true with
       | _ when document_method (b, method, "documentSymbol") -> 83
       | _ when document_method (b, method, "foldingRange")   -> 82
+      | _ when document_method (b, method, "selectionRange") -> 80
       | _                                                    -> 0
 
+// Every position must lie in the text, off a surrogate pair, before any
+// of them reaches the host. A request names at most 64.
+let positions_valid :=
+  | (b : bytes, item : u32, last : u32, end : u32, count : u32) : bool ->
+    match true with
+      | _ when item == last -> true
+      | _ when count == 64  -> false
+      | _ -> match position (b, 520000, end, item) with
+        | 0          -> false
+        | 4294967295 -> false
+        | _          -> positions_valid (b, following (b, item), last, end, count + 1)
+
+// The byte offset of each position, after a tab.
+let position_offsets :=
+  | (b : bytes, item : u32, last : u32, end : u32) : u32 -> match item == last with
+    | true  -> 0
+    | false -> (
+      let _ := write 9;
+      let _ := decimal ((position (b, 520000, end, item)) - 520000);
+      position_offsets (b, following (b, item), last, end)
+    )
+
 // Operation 16 asks the host for an outline reply, which lsp_syntax writes
-// whole from the request byte and the encoded ID. A manifest has no tree.
+// whole from the request byte and the encoded ID. A selection request
+// adds the offsets of its positions. A manifest has no tree.
 let outline :=
-  | (b : bytes, uri : u32, id : u32, asked : u32) : u32 ->
-    match next_source (b, uri) with
-      | false -> success (b, 1, id, bytes "null")
-      | true  -> (
-        let _ := write 16;
-        let _ := write asked;
-        identifier (b, id)
-      )
+  | (b : bytes, uri : u32, id : u32, asked : u32, params : u32, end : u32) : u32 -> (
+    let positions := field (b, params, bytes "positions");
+    let last := following (b, positions);
+    let valid := match asked with
+      | 80 -> match kind (b, positions) with
+        | 91 -> positions_valid (b, positions + 12, last, end, 0)
+        | _  -> false
+      | _  -> true;
+    match valid with
+      | false -> invalid_position (b, id)
+      | true  -> match next_source (b, uri) with
+        | false -> success (b, 1, id, bytes "null")
+        | true  -> (
+          let _ := write 16;
+          let _ := write asked;
+          let _ := identifier (b, id);
+          match asked with
+            | 80 -> position_offsets (b, positions + 12, last, end)
+            | _  -> 0
+        )
+  )

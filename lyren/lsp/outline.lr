@@ -1,10 +1,14 @@
 // Outline queries over a next-dialect tree image: the symbols and the
-// folding ranges of the top-level declarations. Append this file after
-// syntax.lr. The host sends request S or R, the JSON-encoded request ID as
-// a little-endian length and its bytes, then the image when the parse
-// succeeded. The reply streams out whole: the envelope and the ID first,
-// then the result, which is null without a tree.
+// folding ranges of the top-level declarations, and the selection ranges
+// around positions. Append this file after syntax.lr. The host sends
+// request S, R or P, a packet with the JSON-encoded request ID and, for P,
+// the byte offset of each position after a tab, then the image when the
+// parse succeeded. The reply streams out whole: the envelope and the ID
+// first, then the result, which is null without a tree.
 let outline_limit := 4096
+
+// The router sends at most this many positions.
+let selection_limit := 64
 
 let say_text :=
   | (text : bytes) (i : u32) : u32 -> match i < (size text) with
@@ -22,18 +26,49 @@ let say_decimal :=
     write (48 + (n % 10))
   )
 
-// The ID passes straight through, so its length needs no storage. The
-// host always sends the whole ID, and a short one is a broken request.
-let copy_input :=
+// The ID passes straight through up to the first tab, so its length
+// needs no storage. JSON escapes every tab inside the ID. Return the bytes
+// of the packet left after the tab. The host always sends the whole
+// packet, and a short one is a broken request.
+let copy_id :=
   | (n : u32) : u32 -> match n with
     | 0 -> 0
     | _ -> (
       let c := read 0;
-      let _ := match c < 256 with
-        | true  -> write c
-        | false -> write 256;
-      copy_input (n - 1)
+      match true with
+        | _ when c == 9   -> n - 1
+        | _ when c < 256  -> (
+          let _ := write c;
+          copy_id (n - 1)
+        )
+        | _ -> write 256
     )
+
+// Read the decimal offsets after the ID, each ended by a tab or the end of
+// the packet. Return how many were stored.
+let read_offsets :=
+  | (offsets : bytes) (left count value : u32) (digits : bool) : u32 -> (
+    let c := match left with
+      | 0 -> 9
+      | _ -> read 0;
+    let ended := match c == 9 with
+      | true  -> digits
+      | false -> false;
+    let stored := match ended with
+      | true  -> match count < selection_limit with
+        | true  -> (
+          let _ := store_word offsets (count * 4) value;
+          count + 1
+        )
+        | false -> count
+      | false -> count;
+    match true with
+      | _ when left == 0         -> stored
+      | _ when c == 9            -> read_offsets offsets (left - 1) stored 0 false
+      | _ when (c - 48) < 10     ->
+        read_offsets offsets (left - 1) count ((value * 10) + (c - 48)) true
+      | _                        -> write 256
+  )
 
 // The cursor holds a source offset with its line and UTF-16 column. A
 // symbol needs the start of its declaration and of its name, then their
@@ -244,13 +279,8 @@ let say_folds :=
 
 // Symbols for request S and folding ranges for request R, at most 4,096
 // of either. A failed parse or a malformed image gives null.
-let outline_reply :=
-  | (b : bytes) (request : u32) : u32 -> (
-    let n := read_image_word 0;
-    let _ := say_text "{\"jsonrpc\":\"2.0\",\"id\":" 0;
-    let _ := copy_input n;
-    let _ := say_text ",\"result\":" 0;
-    let root := load_tree b;
+let outline_items :=
+  | (b : bytes) (root request : u32) : u32 -> (
     let first := match root with
       | 0 -> 0
       | _ -> first_declaration b root;
@@ -258,7 +288,7 @@ let outline_reply :=
       | 0 -> false
       | _ -> declarations_valid b first 0;
     let cursor := alloc 12;
-    let _ := match valid with
+    match valid with
       | false -> say_text "null" 0
       | true  -> (
         let _ := write 91;
@@ -266,6 +296,152 @@ let outline_reply :=
           | 83 -> say_symbols b cursor first 0
           | _  -> say_folds b cursor first 0;
         write 93
-      );
+      )
+  )
+
+// The child of a node that lies around an offset. One that holds the
+// offset wins over one that ends right at it, as when the cursor follows
+// a name. A missing node has no text to select. An error node keeps the
+// operand after it as a child outside its own span, so the walk stops
+// at its parent there.
+let around :=
+  | (b : bytes) (node offset fallback : u32) : u32 -> match node with
+    | 0 -> 0
+    | _ -> (
+      let start := node_start b node;
+      let end := node_end b node;
+      let after := next_sibling b node;
+      match true with
+        | _ when opposite (tree_record b node) -> fallback
+        | _ when offset < start                -> fallback
+        | _ when start == end                  -> around b after offset fallback
+        | _ when offset < end                  -> node
+        | _ when offset == end                 -> around b after offset node
+        | _                                    -> around b after offset fallback
+    )
+
+// The nodes from the root down to the innermost one around the offset.
+let selection_chain :=
+  | (b chain : bytes) (node offset depth : u32) : u32 -> (
+    let _ := store_word chain (depth * 4) node;
+    let inner := around b (first_child b node) offset 0;
+    match true with
+      | _ when inner == 0                         -> depth + 1
+      | _ when (depth + 1) == syntax_height_limit -> depth + 1
+      | _ -> selection_chain b chain inner offset (depth + 1)
+  )
+
+// Starts grow from the root inward and ends from the innermost node out,
+// so two passes keep the cursor moving forward. Each node keeps four
+// words: the line and column of its start, then of its end.
+let chain_starts :=
+  | (b cursor chain points : bytes) (i count : u32) : u32 -> match i == count with
+    | true  -> 0
+    | false -> (
+      let node := load_word chain (i * 4);
+      let (line, column) := position_of b cursor (node_start b node);
+      let _ := store_word points (i * 16) line;
+      let _ := store_word points ((i * 16) + 4) column;
+      chain_starts b cursor chain points (i + 1) count
+    )
+
+let chain_ends :=
+  | (b cursor chain points : bytes) (i : u32) : u32 -> match i with
+    | 0 -> 0
+    | _ -> (
+      let row := (i - 1) * 16;
+      let node := load_word chain ((i - 1) * 4);
+      let (line, column) := position_of b cursor (node_end b node);
+      let _ := store_word points (row + 8) line;
+      let _ := store_word points (row + 12) column;
+      chain_ends b cursor chain points (i - 1)
+    )
+
+let same_span :=
+  | (b : bytes) (outer inner : u32) : bool ->
+    match (node_start b outer) == (node_start b inner) with
+      | true  -> (node_end b outer) == (node_end b inner)
+      | false -> false
+
+let say_closing :=
+  | (n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (
+      let _ := write 125;
+      say_closing (n - 1)
+    )
+
+// The innermost range first, then each larger ancestor as its parent. An
+// ancestor over the same span adds no step. Return the objects opened.
+let say_selection :=
+  | (b chain points : bytes) (i count opened : u32) : u32 -> match i with
+    | 0 -> opened
+    | _ -> (
+      let node := load_word chain ((i - 1) * 4);
+      let repeated := match i == count with
+        | true  -> false
+        | false -> same_span b node (load_word chain (i * 4));
+      match repeated with
+        | true  -> say_selection b chain points (i - 1) count opened
+        | false -> (
+          let _ := match opened with
+            | 0 -> say_text "{\"range\":" 0
+            | _ -> say_text ",\"parent\":{\"range\":" 0;
+          let row := (i - 1) * 16;
+          let start_line := load_word points row;
+          let start_column := load_word points (row + 4);
+          let end_line := load_word points (row + 8);
+          let end_column := load_word points (row + 12);
+          let _ := say_range start_line start_column end_line end_column;
+          say_selection b chain points (i - 1) count (opened + 1)
+        )
+    )
+
+// Each position starts the cursor afresh, since positions come in any
+// order.
+let say_selections :=
+  | (b cursor chain points offsets : bytes) (root i count : u32) : u32 ->
+    match i == count with
+      | true  -> 0
+      | false -> (
+        let _ := match i with
+          | 0 -> 0
+          | _ -> write 44;
+        let depth := selection_chain b chain root (load_word offsets (i * 4)) 0;
+        let _ := store_word cursor 0 0;
+        let _ := store_word cursor 4 0;
+        let _ := store_word cursor 8 0;
+        let _ := chain_starts b cursor chain points 0 depth;
+        let _ := chain_ends b cursor chain points depth;
+        let _ := say_closing (say_selection b chain points depth depth 0);
+        say_selections b cursor chain points offsets root (i + 1) count
+      )
+
+// One selection range per position, from the innermost node around it
+// out to the whole source. A failed parse gives null.
+let selection_reply :=
+  | (b offsets : bytes) (root count : u32) : u32 -> match root with
+    | 0 -> say_text "null" 0
+    | _ -> (
+      let cursor := alloc 12;
+      let chain := alloc (syntax_height_limit * 4);
+      let points := alloc (syntax_height_limit * 16);
+      let _ := write 91;
+      let _ := say_selections b cursor chain points offsets root 0 count;
+      write 93
+    )
+
+let outline_reply :=
+  | (b : bytes) (request : u32) : u32 -> (
+    let n := read_image_word 0;
+    let _ := say_text "{\"jsonrpc\":\"2.0\",\"id\":" 0;
+    let left := copy_id n;
+    let offsets := alloc (selection_limit * 4);
+    let count := read_offsets offsets left 0 0 false;
+    let _ := say_text ",\"result\":" 0;
+    let root := load_tree b;
+    let _ := match request with
+      | 80 -> selection_reply b offsets root count
+      | _  -> outline_items b root request;
     write 125
   )

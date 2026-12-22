@@ -390,6 +390,69 @@ let plain_outline :=
     let _ := open_document (c, "x", "1", literal "let answer : u32 = 42");
     let _ := receive c;
     let _ := contains (next_outline (c, "documentSymbol", "1"), "-32601");
+    let _ := contains (next_outline (c, "selectionRange", "2"), "-32601");
+    finish (c, 0)
+  )
+
+let selection_request :=
+  | (c : client, id : bytes, positions : u32) -> (
+    let head := cat (literal "{\"jsonrpc\":\"2.0\",\"id\":", literal id, literal ",");
+    let method := literal "\"method\":\"textDocument/selectionRange\",";
+    let target := literal "\"params\":{\"textDocument\":{\"uri\":\"x\"},";
+    let list := cat (literal "\"positions\":[", positions, literal "]}}");
+    let _ := submit (c, cat (head, method, append (target, list)));
+    receive c
+  )
+
+// One selection range, then its parents out to the whole source.
+let selected :=
+  | (range : u32, parents : u32) : u32 -> (
+    let head := append (literal "{\"range\":", range);
+    match parents with
+      | 0 -> append (head, literal "}")
+      | _ -> cat (head, append (literal ",\"parent\":", parents), literal "}")
+  )
+
+let parent_of :=
+  | (range : u32, outer : u32) : u32 -> selected (range, outer)
+
+// selectionRange grows a selection from the innermost node around each
+// position through every larger span. A clause list and its only clause
+// share one step. A position past the text, inside a surrogate pair or
+// beyond 64 positions is invalid, and a parse limit gives null.
+let selection_queries :=
+  | (path : bytes) -> (
+    let c := next_client path;
+    let text := literal "let f := | x -> (x + 1)\\n// \xf0\x9f\x98\x83";
+    let _ := open_document (c, "x", "1", text);
+    let _ := receive c;
+    let whole := selected (span (point (0, 0), point (1, 5)), 0);
+    let declaration := parent_of (line_span (0, 0, 23), whole);
+    let clauses := parent_of (line_span (0, 9, 23), declaration);
+    let group := parent_of (line_span (0, 16, 23), clauses);
+    let sum := parent_of (line_span (0, 17, 22), group);
+    let inner := parent_of (line_span (0, 17, 18), sum);
+    let name := parent_of (line_span (0, 4, 5), declaration);
+    let both := cat (literal "[", inner, cat (literal ",", name, literal "]"));
+    let asked := cat (point (0, 17), literal ",", point (0, 4));
+    let _ := exact (selection_request (c, "1", asked), outline_result ("1", both));
+
+    let split := selection_request (c, "2", point (1, 4));
+    let _ := contains (split, "\"code\":-32602");
+    let past := selection_request (c, "3", point (2, 0));
+    let _ := contains (past, "\"code\":-32602");
+    let repeated := next_repeat ("{\"line\":0,\"character\":0},", 64);
+    let many := append (repeated, point (0, 0));
+    let _ := contains (selection_request (c, "4", many), "-32602");
+    let edge := cat (literal "[", whole, literal "]");
+    let at_end := selection_request (c, "5", point (1, 5));
+    let _ := exact (at_end, outline_result ("5", edge));
+    let _ := exact (selection_request (c, "6", 0), outline_result ("6", literal "[]"));
+
+    let _ := change (c, "x", 2, next_text (next_repeat ("(", 40)));
+    let _ := receive c;
+    let failed := selection_request (c, "7", point (0, 1));
+    let _ := exact (failed, outline_result ("7", literal "null"));
     finish (c, 0)
   )
 
@@ -405,6 +468,7 @@ let main :=
     let _ := bounded_inputs path;
     let _ := next_queries path;
     let _ := outline_queries path;
+    let _ := selection_queries path;
     let _ := plain_outline path;
     out (literal "Next-dialect LSP tests passed.\n")
   )

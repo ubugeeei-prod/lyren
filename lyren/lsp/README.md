@@ -137,15 +137,23 @@ snapshot shows at most 200 syntax errors. Hover, definition, references,
 highlights, inlay hints and formatting answer `null` for a next-dialect
 source, whose facts and layout the editor does not read yet.
 
-The same tree, even a recovered one, answers `textDocument/documentSymbol`
-and `textDocument/foldingRange`, which only a next-dialect session offers.
-Each top-level declaration is a symbol over its whole span that selects
-its name, after a scope such as `{public}`. Its kind reads the syntax
-alone: clauses make a Function, `new` a Struct, a group of constructors
-an Enum, a selection such as `let env.std.default.(default)` a Module,
-and any other value a Constant. A declaration over several lines folds
-after its first line. A reply lists at most 4,096 entries. A parse limit
-or a manifest gives `null`.
+The same tree, even a recovered one, answers `textDocument/documentSymbol`,
+`textDocument/foldingRange` and `textDocument/selectionRange`, which
+only a next-dialect session offers. Each top-level declaration is a
+symbol over its whole span that selects its name, after a scope such as
+`{public}`. Its kind reads the syntax alone: clauses make a Function,
+`new` a Struct, a group of constructors an Enum, a selection such as
+`let env.std.default.(default)` a Module, and any other value a
+Constant. A declaration over several lines folds after its first line.
+A reply lists at most 4,096 entries.
+
+A selection grows from the innermost node around a position through
+every larger span to the whole source, so in `let f := | x -> (x + 1)`
+the `x` inside the group grows to `x + 1`, `(x + 1)`, the clause and
+the declaration. A node that ends right at the position counts when no
+node holds it. A request names at most 64 positions, each inside the
+text and off a surrogate pair, or it fails with InvalidParams. A parse
+limit or a manifest gives `null`.
 
 ## Bootstrap interface
 
@@ -205,9 +213,11 @@ and the text to `lsp_parse`, then request I and its tree image to
 the first 32 bytes at most of the failure and the text instead.
 `lsp_syntax` writes the diagnostic items, which the renderer copies
 before the lint warnings. Operation 16 asks for an outline: a request
-byte, S for symbols or R for folding ranges, then the JSON-encoded
-request ID. The host sends `lsp_syntax` that byte, the ID as a packet and
-the tree image if the parse succeeded, and its output is the whole reply.
+byte, S for symbols, R for folding ranges or P for selection ranges,
+then the JSON-encoded request ID. For P the byte offset of each position
+follows the ID, each after a tab. The host sends `lsp_syntax` that byte,
+the rest as a packet and the tree image if the parse succeeded, and its
+output is the whole reply.
 Operation 9 drops the snapshot.
 Operation 10 requests formatting and carries a JSON-encoded request ID.
 Operations 12 and 13 ask about the name under the cursor in S0 and
