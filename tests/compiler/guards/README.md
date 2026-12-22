@@ -69,6 +69,13 @@ Each case changes one thing next to a scenario row.
 | [pure_closure](cases/pure_closure.lr) | hidden | A pure clause handed to `apply` keeps the guard pure and runs. |
 | [impure_argument](cases/impure_argument.lr) | poly | A logging predicate cannot stand where an input expects a pure one. |
 | [bound_variable](cases/bound_variable.lr) | open | An effect variable does not fit a declared `log` bound. |
+| [signature](cases/signature.lr) | commit | A probe with a written pure signature over a pure body runs. |
+| [hidden_signature](cases/hidden_signature.lr) | log | A written pure signature cannot hide the log of its body. |
+| [contravariant](cases/contravariant.lr) | hidden | A caller that needs a pure test cannot stand for a caller of a logging one. |
+| [body_failure](cases/body_failure.lr) | failure | A body may fail, and this run never reaches it. |
+| [total_recursion](cases/total_recursion.lr) | partial | A recursion cannot claim a total signature, since nothing certifies its termination. |
+| [unannotated_recursion](cases/unannotated_recursion.lr) | partial | A recursion without a written signature is unsupported, not rejected. |
+| [body_diverge](cases/body_diverge.lr) | partial | A body may call a recursion that might not end, and this one ends. |
 
 ## Controls
 
@@ -88,6 +95,15 @@ Each of these changes made the replay fail when it was added.
 - Letting a guard keep an effect variable. Row open is then accepted.
 - Never solving a callee's effect variable at a call. Row poly is then
   rejected for effect.
+- Comparing a signature with the inferred type as the expected side.
+  Case hidden_signature is then accepted.
+- Comparing arrow domains in the same direction as results. Case
+  contravariant is then accepted.
+- Accepting a total signature on a recursion. Case total_recursion is
+  then accepted.
+- Leaving every recursion unsupported. Row partial is then unsupported.
+- Removing `fail` from the prelude. Row failure is then rejected for
+  scope.
 
 ## Run on Apple silicon
 
@@ -110,6 +126,6 @@ printf C | cat - image | ./checker
 printf R | cat - image | ./evaluator
 ```
 
-The trimmed units have 39,555, 56,588, 36,860 and 52,673 of C0's
-81,919 input bytes. The whole suite took 5.9 s on Darwin, including
-four compilations, 27 parses, 27 checks and 14 runs.
+The trimmed units have 39,674, 59,426, 39,370 and 52,908 of C0's
+81,919 input bytes. The whole suite took 8.2 s on Darwin, including
+four compilations, 39 parses, 39 checks and 17 runs.
