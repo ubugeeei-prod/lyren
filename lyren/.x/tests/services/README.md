@@ -22,6 +22,7 @@ status 0, an empty stderr and exactly that output.
 | [read.lr](read.lr) | services_read | `premature end after 3` after reads of 2, 1 and 0 at offsets 0, 2 and 3 |
 | [write.lr](write.lr) | services_write | `write stalled after 2`, the writer holding `wx` |
 | [bad_count.lr](bad_count.lr) | services_bad_count | `count 6 rejected after 0` for a five-byte region |
+| [counter.lr](counter.lr) | services_counter | `ffffff ff00000000` for reads of 3 and 5 bytes from seed `ffffffff` |
 
 The first line of a row program names its row and repeats its scenario.
 Each program also runs adjacent cases: empty and reversed spans, a
@@ -54,6 +55,18 @@ prints `complete` for the services_read row; dropping the count check
 leaves four bad_count cases at `script ended`; offering offset zero to
 every read leaves `[cb...]` in the row's region.
 
+[counter.lr](counter.lr) joins the
+[deterministic generators](../../../std/random.lr) after io.lr and
+prints each read in hex. Besides the row it reads across several words
+of a zero seed, reads a word with distinct bytes and its successor, takes
+single bytes across a word boundary, makes an empty read that steps
+nothing, reads one stream twice, steps through the wrap from
+4294967294, and refuses seeds of 3, 5 and 0 bytes. Controls: a stream
+that drops the held bytes on each call prints `ffffff 0000000001` for
+the row, and one that writes the most significant byte first leaves the
+row unchanged but changes five adjacent cases, starting with
+`04030201 04030202`.
+
 ## Replay
 
 From the repository root on Apple silicon, set `LOWER` to the seed
@@ -76,7 +89,8 @@ done
 ```
 
 For read, write and bad_count, add `lyren/std/io.lr` and
-`lyren/.x/tests/services/transfer_io.lr` to the end of `lib`.
+`lyren/.x/tests/services/transfer_io.lr` to the end of `lib`, and for
+counter add `lyren/std/random.lr`.
 A C0 rejection appears as `E<code>@<offset>` at the start of the `.b0`
 file. The differential program takes about 0.22 s and the space program
 about 0.42 s of user time on an M-series Mac, within the native fuel.
@@ -84,7 +98,7 @@ about 0.42 s of user time on an M-series Mac, within the native fuel.
 ## Not covered
 
 The rows services_alloc, services_target, services_runtime,
-services_clock, services_counter and services_io have no program.
+services_clock and services_io have no program.
 services_alloc and the no_alloc and no_heap parts of services_bounded
 and services_arena are static capability checks. C0 performs none, and
 the [generator](../../../generate/README.md) checks them only for the
