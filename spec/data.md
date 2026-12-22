@@ -10,6 +10,8 @@ Solve constraints before defaulting. Unconstrained whole numbers default to arbi
 
 ## Arithmetic
 
+See the [division contract](../lyren/.x/spec/division.md) for stage boundaries, signed overflow and proof-directed failure handling.
+
 | Expression or condition | Required observation |
 | --- | --- |
 | `u8 255 + 1` | Zero. Unsigned operations reduce modulo two to the width. |

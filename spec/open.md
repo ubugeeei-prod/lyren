@@ -13,19 +13,16 @@ those issues. See the [acceptance corpus](../tests/elaboration/).
 
 The [proposal and acceptance cases](typed-clauses.md) cover dependent results, proof checking, static overloads and the existing nominal declaration conflict. [S0 revision 7](s0/#uniform-definitions-in-revision-7) implements a restricted, backwards-compatible subset.
 
-## [#64](https://github.com/ubugeeei-prod/lyren/issues/64) Define the S0 to full Lyren integer-division migration
+## [#64](https://github.com/ubugeeei-prod/lyren/issues/64) Integer division
 
-S0 uses unsigned / and % while the full language rejects / on resolved integers. C0 already uses the S0 spelling.
-
-Choose a versioned rewrite or an explicit long-lived dialect boundary. Specify quotient, remainder and zero-divisor behavior in each stage.
-
-Scope — spec/s0/README.md, tests/bootstrap/c0/decimal.lr, R127, R130
+[Stage semantics and migration](../lyren/.x/spec/division.md) are settled.
+Track implementation and differential replay against the [acceptance cases](../lyren/.x/tests/division.jsonl).
 
 ## [#65](https://github.com/ubugeeei-prod/lyren/issues/65) Disambiguate clause bars, bitwise OR and nested expression boundaries
 
-A bar can start a clause or denote bitwise OR. S0 knows arm counts. The general language has guards, open terms and imported operators.
-
-Specify token and precedence rules independent of types and layout, the role of grouping, and a recovery boundary for unfinished arms.
+[Clause boundaries](../lyren/.x/spec/bars.md) are settled. Track parser,
+formatter and recovery against the [syntax cases](../lyren/.x/tests/bars.jsonl).
+Boolean guard effects remain separate.
 
 Scope — Book pp. 25–28, 45, 294, R229–R240
 
