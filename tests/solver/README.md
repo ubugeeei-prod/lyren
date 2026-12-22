@@ -16,8 +16,10 @@ contract documents.
 Each invocation reads a phase byte, the scenarios, a NUL byte and the
 solver outputs of earlier phases on stdin.
 
-1. `A` writes two search frames per row. The second is empty unless the
-   row compares completion orders.
+1. `A` writes two search frames per row. For a row without operation the
+   second is an incremental session: it solves before the first fact
+   and after each fact in a scope. For a row comparing completion
+   orders it searches in reverse order. Otherwise it is empty.
 2. `B` writes one frame per row that replays the certificate found in
    its first phase A frame, unchanged unless the operation mutates it.
 3. `R` prints one line per row and a summary. Any FAIL exits nonzero.
@@ -46,7 +48,7 @@ client's own evaluation, never from the row id.
 
 | Operation | Sessions | Observation |
 | --- | --- | --- |
-| none or second client | solve, then replay in a fresh session | checked after replay |
+| none or second client | solve, incremental session, replay in a fresh session | the one-shot result, if the last incremental answer is identical |
 | pop all facts | solve in a scope, pop, solve again | the second result |
 | zero steps, fresh | solve with budget zero | open when no attempt ran |
 | zero steps, cached | solve, solve with zero, solve again | identical first and third, then the second |
