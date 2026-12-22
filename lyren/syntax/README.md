@@ -220,8 +220,10 @@ comments survive and the formatted source parses to the same tree. An
 uncertain region is never rewritten. In a unit, a declaration with a
 missing or error node keeps every byte, together with the whitespace and
 comments before it, and the complete declarations around it are laid
-out. Recovery never consumes the next `let`, so these boundaries hold. A
-recovered expression stays unchanged.
+out. When it is the last declaration, the text after it stays too, so a
+source that ends inside it gains no line break. Recovery never consumes
+the next `let`, so these boundaries hold. A recovered expression stays
+unchanged.
 
 - A level is two spaces. A clause list puts each bar on its own line one
   level below the line that introduces it: the declaration, the line of

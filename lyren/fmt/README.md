@@ -54,9 +54,11 @@ before and after formatting.
 
 The formatter never rewrites text it could not parse. A declaration with
 a missing or error node comes back byte for byte, with the whitespace and
-comments before it, while the complete declarations around it are laid
-out, exit 0. One unfinished arm therefore no longer keeps a whole file
-unformatted. A recovered expression comes back unchanged. An S0
+comments before it, and with the rest of the file when it is the last
+one, while the complete declarations around it are laid out, exit 0. One
+unfinished arm therefore no longer keeps a whole file unformatted, and a
+file whose only declaration is broken comes back unchanged, so an editor
+gets no edit for it. A recovered expression comes back unchanged. An S0
 declaration written with `=` does not parse as the next dialect and
 stays as written; S0 revision 7 code that also parses as the next
 dialect is laid out by its rules, since `--next` asks for them. A

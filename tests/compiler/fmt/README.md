@@ -11,7 +11,7 @@ formatter ran.
 | --- | --- | --- |
 | Sample | [sample.lr](sample.lr), its layout and a CRLF copy | [sample.out](sample.out), the same again, and CRLF |
 | Attachment | [attached.lr](attached.lr) and its layout | [attached.out](attached.out), the same again, and the same `lr docs` page for both |
-| Recovery | [recovered.lr](recovered.lr) and a unit with three kinds of broken declaration | [recovered.out](recovered.out) and a written layout: each broken declaration as written, the complete ones laid out, exit 0 |
+| Recovery | [recovered.lr](recovered.lr), a unit with three kinds of broken declaration, and two that end inside a broken last declaration | [recovered.out](recovered.out) and written layouts: each broken declaration as written, the complete ones laid out, no line break added after a broken last declaration, exit 0 |
 | Kept | Three broken expressions and an S0 fixture | Every byte unchanged |
 | Source limit | 65,536 and then 65,535 spaces | `lr: Next-dialect source limit at byte 65535`, then the spaces |
 | Depth limit | 20 nested groups | `lr: Next-dialect depth limit at byte 16` |
