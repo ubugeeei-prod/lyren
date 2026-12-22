@@ -212,7 +212,8 @@ also compares the compiler image with the seed.
 The nearest enclosing workspace owns the working directory. Inspect task
 plans before running unfamiliar projects. An explicit action.exec grants
 the program ordinary local process permissions. Failure stops the plan.
-The fmt command prints formatted text to standard output.
+The fmt command prints formatted text to standard output: S0 by default,
+the next dialect with [--next](../fmt/README.md).
 
 The driver launches native tools from its own directory. Rebuild the
 package after editing the tools. Keep the executables and their `.id`

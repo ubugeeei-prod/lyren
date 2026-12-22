@@ -1,0 +1,189 @@
+// Check one run of lr fmt --next without the layout pass. Standard input
+// holds a path, a source and the formatted text, each ended by NUL. A
+// complete source must keep its tree before name resolution and every
+// byte other than whitespace between tokens, so no token, comment or
+// literal may change. A recovered source must come back byte for byte.
+// Print "laid out" or "kept", or else the path and the failed check, then
+// trap. Build it after the syntax library and tests/compiler/syntax/rewrite.lr.
+//
+// The parse arena, the input and two trees share one 983,040-byte arena,
+// so runner.lr sends sources of at most 24 KiB.
+let check_input_room := 81920
+
+let check_tree_room := 49152
+
+let check_write :=
+  | (text : bytes) (i end : u32) : u32 -> match i < end with
+    | false -> 0
+    | true  -> (
+      let _ := write (get (text, i));
+      check_write text (i + 1) end
+    )
+
+let check_line :=
+  | (text : bytes) : u32 -> (
+    let _ := check_write text 0 (size text);
+    write 10
+  )
+
+// The path is the first field, so a failure can always name it.
+let check_fail :=
+  | (input : bytes) (path_end : u32) (what : bytes) : u32 -> (
+    let _ := check_write "fmt FAIL " 0 9;
+    let _ := check_write input 0 path_end;
+    let _ := write 32;
+    let _ := check_line what;
+    write 256
+  )
+
+let check_require :=
+  | (input : bytes) (path_end : u32) (ok : bool) (what : bytes) : u32 -> match ok with
+    | true  -> 0
+    | false -> check_fail input path_end what
+
+let check_read :=
+  | (input : bytes) (i : u32) : u32 -> (
+    let c := read 0;
+    match true with
+      | _ when c == 4294967295 -> i
+      | _ when i == (size input) -> check_fail input 0 "input exceeds 81920 bytes"
+      | _ -> (
+        let _ := put (input, i, c);
+        check_read input (i + 1)
+      )
+  )
+
+// The end of the field that starts at i, at its NUL.
+let check_field :=
+  | (input : bytes) (i total : u32) : u32 -> match i < total with
+    | false -> check_fail input 0 "missing NUL"
+    | true  -> match get (input, i) with
+      | 0 -> i
+      | _ -> check_field input (i + 1) total
+
+let check_load :=
+  | (b input : bytes) (i end at : u32) : u32 -> match i < end with
+    | false -> at
+    | true  -> (
+      let _ := put (b, syntax_source_base + at, get (input, i));
+      check_load b input (i + 1) end (at + 1)
+    )
+
+let check_parse :=
+  | (b input : bytes) (start end : u32) : u32 -> (
+    let length := check_load b input start end 0;
+    syntax_parse b length
+  )
+
+// Whitespace between tokens is layout. A comment keeps every byte but its
+// line break, which follows the line breaks of the whole source.
+let check_kept :=
+  | (c state : u32) : bool -> match state with
+    | 0 -> opposite (lex_space c)
+    | 3 -> match true with
+      | _ when c == 10 -> false
+      | _ when c == 13 -> false
+      | _ -> true
+    | _ -> true
+
+// The index of the next byte the layout must keep, or end, and the scan
+// state before it, as rewrite_state reads strings and comments.
+let check_next :=
+  | (text : bytes) (i end state : u32) : (u32, u32) -> match i < end with
+    | false -> (end, state)
+    | true  -> match check_kept (get (text, i)) state with
+      | true  -> (i, state)
+      | false -> check_next text (i + 1) end (rewrite_state text i state)
+
+// Compare the kept bytes of two regions of one buffer in order.
+let check_bytes :=
+  | (text : bytes) (i i_end i_state j j_end j_state : u32) : bool -> (
+    let (left, left_state) := check_next text i i_end i_state;
+    let (right, right_state) := check_next text j j_end j_state;
+    match true with
+      | _ when left == i_end -> right == j_end
+      | _ when right == j_end -> false
+      | _ when (get (text, left)) == (get (text, right)) -> (
+        let left_next := rewrite_state text left left_state;
+        let right_next := rewrite_state text right right_state;
+        check_bytes text (left + 1) i_end left_next (right + 1) j_end right_next
+      )
+      | _ -> false
+  )
+
+let check_same_region :=
+  | (text : bytes) (i i_end j : u32) : bool -> match i < i_end with
+    | false -> true
+    | true  -> match (get (text, i)) == (get (text, j)) with
+      | true  -> check_same_region text (i + 1) i_end (j + 1)
+      | false -> false
+
+let check_same_tree :=
+  | (left right : bytes) (i end : u32) : bool -> match i < end with
+    | false -> true
+    | true  -> match (get (left, i)) == (get (right, i)) with
+      | true  -> check_same_tree left right (i + 1) end
+      | false -> false
+
+// Observe the tree of the last parse. Overflow fails the check rather
+// than comparing a truncated tree.
+let check_observe :=
+  | (b out input : bytes) (root path_end : u32) : u32 -> (
+    let _ := syntax_observe b out observe_spelled root;
+    match output_overflowed out with
+      | true  -> check_fail input path_end "tree exceeds the buffer"
+      | false -> load_word out 0
+  )
+
+// A complete source: the formatted text parses completely to the same
+// tree and keeps every byte but layout whitespace.
+let check_laid_out :=
+  | (b input : bytes) (root path_end source_end output_end : u32) : u32 -> (
+    let first := alloc check_tree_room;
+    let second := alloc check_tree_room;
+    let first_end := check_observe b first input root path_end;
+    let again := check_parse b input (source_end + 1) output_end;
+    let complete := match syntax_failed b with
+      | true  -> false
+      | false -> syntax_complete b;
+    let _ := check_require input path_end complete "formatted text recovered";
+    let second_end := check_observe b second input again path_end;
+    let same_size := first_end == second_end;
+    let same_tree := match same_size with
+      | true  -> check_same_tree first second output_start first_end
+      | false -> false;
+    let _ := check_require input path_end same_tree "tree changed";
+    let text_start := source_end + 1;
+    let kept := check_bytes input (path_end + 1) source_end 0 text_start output_end 0;
+    let _ := check_require input path_end kept "a token, comment or literal changed";
+    check_line "laid out"
+  )
+
+// A recovered source is never laid out. It must come back as it was read.
+let check_unchanged :=
+  | (input : bytes) (path_end source_end output_end : u32) : u32 -> (
+    let source_size := source_end - (path_end + 1);
+    let output_size := output_end - (source_end + 1);
+    let equal := match source_size == output_size with
+      | true  -> check_same_region input (path_end + 1) source_end (source_end + 1)
+      | false -> false;
+    let _ := check_require input path_end equal "recovered source changed";
+    check_line "kept"
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let input := alloc check_input_room;
+    let total := check_read input 0;
+    let path_end := check_field input 0 total;
+    let source_end := check_field input (path_end + 1) total;
+    let output_end := check_field input (source_end + 1) total;
+    let _ := check_require input path_end ((output_end + 1) == total) "extra field";
+    let b := alloc syntax_arena_size;
+    let root := check_parse b input (path_end + 1) source_end;
+    match true with
+      | _ when syntax_failed b -> check_fail input path_end "source hit a limit"
+      | _ when syntax_complete b ->
+        check_laid_out b input root path_end source_end output_end
+      | _ -> check_unchanged input path_end source_end output_end
+  )
