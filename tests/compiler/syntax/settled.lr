@@ -1,0 +1,75 @@
+// Lay out every row of a corpus read on standard input, as the tree
+// programs read it: elaboration.lr reads tests/elaboration/cases.jsonl and
+// handlers.lr the handler targets. They pin each tree and whether it is
+// complete without the layout in their units. This program claims the
+// rest: a row that parses completely lays out at a fixed point with the
+// same tree, and a recovered one is never laid out. Where a row names a
+// dialect, only the next dialect counts. A row keeps its source under
+// "source", or under "expr" as the handler targets do.
+let settled_source :=
+  | (rows : bytes) (start end : u32) : bytes ->
+    match (row_find rows "\"source\"" start end) < end with
+      | true  -> row_field rows "\"source\"" start end
+      | false -> row_field rows "\"expr\"" start end
+
+let settled_next :=
+  | (rows : bytes) (start end : u32) : bool ->
+    match (row_find rows "\"dialect\"" start end) < end with
+      | true  -> check_same (row_field rows "\"dialect\"" start end) "next" 0
+      | false -> true
+
+// Return one for a row that settles or recovers, in that order.
+let settled_row :=
+  | (b out rows : bytes) (start end : u32) : (u32, u32) ->
+    match settled_next rows start end with
+      | false -> (0, 0)
+      | true  -> (
+        let id := row_field rows "\"id\"" start end;
+        let source := settled_source rows start end;
+        let root := syntax_parse_text b source;
+        let _ := check_require id (0 < root) "parse failed";
+        match syntax_complete b with
+          | true  -> (
+            let _ := settles id b out source;
+            (1, 0)
+          )
+          | false -> (
+            let laid := syntax_format b out root;
+            let _ := check_require id (opposite laid) "laid out a recovered row";
+            (0, 1)
+          )
+      )
+
+let settled_rows :=
+  | (b out rows : bytes) (i settled recovered : u32) : (u32, u32) ->
+    match i < (size rows) with
+      | false -> (settled, recovered)
+      | true  -> (
+        let end := row_line_end rows i;
+        let (more, broken) := match end == i with
+          | true  -> (0, 0)
+          | false -> settled_row b out rows i end;
+        settled_rows b out rows (end + 1) (settled + more) (recovered + broken)
+      )
+
+let settled_count :=
+  | (n : u32) : u32 -> (
+    let _ := match n < 10 with
+      | true  -> 0
+      | false -> settled_count (n / 10);
+    write (48 + (n % 10))
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let buffer := alloc 20480;
+    let rows := rewrite_exact buffer (row_read buffer 0);
+    let b := alloc syntax_arena_size;
+    let out := alloc 8192;
+    let (settled, recovered) := settled_rows b out rows 0 0 0;
+    let _ := check_put "settled: ";
+    let _ := settled_count settled;
+    let _ := check_put " rows at a fixed point, ";
+    let _ := settled_count recovered;
+    check_put " recovered and never laid out\n"
+  )
