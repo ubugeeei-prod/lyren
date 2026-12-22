@@ -3,8 +3,9 @@
 Run the [checked pass](../../../lyren/compiler/dependent/specialize.lr) as a
 native process. Each request is one letter, a depth digit and LF. Depths
 3, 5 and 8 select sizes 8, 32 and 256. Tree cases spell out both halves of
-a balanced tree, even when the halves are identical. At depth 8 the distinct
-tree needs 2,045 of the pass's 2,048 term visits.
+a balanced tree, even when the halves are identical. The pass counts uses
+without a visit budget. Checking a generic tree of size 512 already
+exceeds the checker's own limits, so depth 8 stays the largest size.
 
 | Case | Twin | Work for size n | Step calls | Joins | Locals | S0 byte ceiling |
 |---|---|---|---:|---:|---:|---:|

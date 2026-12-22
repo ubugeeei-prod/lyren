@@ -127,23 +127,19 @@ let residual :=
 
 // A curried prefix can feed several different calls. Count uses of calls
 // passed as arguments, and visit a prefix's arguments for every completion.
+// Marked arguments are never walked twice, so the walk needs no budget.
 let count_uses :=
-  | (b : bytes, term : u32, as_arg : bool, cost : u32)
-    : u32 -> match get (b, term) with
+  | (b : bytes, term : u32, as_arg : bool) : u32 -> match get (b, term) with
     | _ when failed b -> 0
-    | _ when cost == 2048 -> reject (b, 39, here b)
-    | 42 when 0 < (at_pos (b, term)) -> (
-      let shared := store32 (b, term + 4, 2);
-      cost + 1
-    )
+    | 42 when 0 < (at_pos (b, term)) -> store32 (b, term + 4, 2)
     | 42 -> (
       let mark := match as_arg with
         | false -> 0
         | true  -> store32 (b, term + 4, 1);
-      let left := count_uses (b, first (b, term), false, cost + 1);
-      count_uses (b, second (b, term), true, left)
+      let head := count_uses (b, first (b, term), false);
+      count_uses (b, second (b, term), true)
     )
-    | _ -> cost + 1
+    | _ -> 0
 
 // Children precede parents in the arena. A local numbered from two holds a
 // shared call or a single use nesting 12 calls, which C0 parses safely. The
@@ -269,7 +265,7 @@ let lower_root :=
      inputs : u32, result : u32) : u32 -> (
     let start := load32 (b, 20);
     let body := residual (b, alloc 2048, params, value);
-    let cost := count_uses (b, body, false, 0);
+    let uses := count_uses (b, body, false);
     let locals := name_calls b start (load32 (b, 20)) 0;
     match true with
       | _ when failed b -> 0
