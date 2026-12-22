@@ -66,13 +66,16 @@ and an empty byte view at the old one-past marker is refused as well.
 
 The four-byte loan in subobject.lr reads its own byte 3, refuses a read
 at its one-past marker and cannot form a view of all eight bytes, while
-the parent reads byte 5. After `end_loan` the loan and a view made from
-it before read nothing, and the parent still reads byte 3. In
-exclusive.lr the refused store changed nothing, so the shared loan still
-reads 0x44332211. After the owner stores 0xdeadbeef it reads that. A
-pointer derived from the shared loan and a view of it are refused stores
-as well. Once ended, the shared loan reads nothing, and the owner cannot
-end as a loan.
+the parent reads byte 5. While the loan is live it suspends the parent
+over its bytes: the parent reads nothing at byte 2 and cannot lend bytes
+0 to 3 a second time. After `end_loan` the loan and a view made from it
+before read nothing, and the parent reads byte 3 again. In exclusive.lr
+the refused store changed nothing, so the shared loan still reads
+0x44332211. While the loan is live it also freezes the owner's store,
+though the owner still reads. A pointer derived from the shared loan
+and a view of it are refused stores as well. Once ended, the shared
+loan reads nothing, the owner's store goes through, and the owner
+cannot end as a loan.
 
 The foreign function in ffi.lr is an S0 function that receives the loan's
 address and length as numbers. Answers 6 bytes in and at the next

@@ -59,6 +59,8 @@ let refusal :=
     | register_direction
     | not_loan
     | loans_exhausted
+    | suspended
+    | frozen
   )
 
 let access :=
@@ -414,17 +416,28 @@ let read_checked :=
       )
   )
 
+// Every rule an access of width bytes at location meets before its bytes,
+// in order: a live origin, its placement, then the other live loans of the
+// reservation, which loan.lr checks.
+let access_check :=
+  | (heap : pool) (from : origin) (location width alignment : u32) (writing : bool)
+    : access -> (
+    let placed := placement_check from location width alignment writing;
+    match origin_check heap from with
+      | denied reason -> denied reason
+      | permitted     -> match placed with
+        | denied reason -> denied reason
+        | permitted     -> loan_conflict heap from location (location + width) writing
+  )
+
 // Load width bytes, little endian, at an address that is a multiple of
 // alignment.
 let load_bytes :=
   | (heap : pool) (p : pointer) (width alignment : u32) : load -> (
     let pointer (from, location) := p;
-    let placed := placement_check from location width alignment false;
-    match origin_check heap from with
+    match access_check heap from location width alignment false with
       | denied reason -> load_refused reason
-      | permitted     -> match placed with
-        | denied reason -> load_refused reason
-        | permitted     -> read_checked heap location width
+      | permitted     -> read_checked heap location width
   )
 
 let load_u8 :=
@@ -441,16 +454,13 @@ let store_u32 :=
   | (heap : pool) (p : pointer) (word : u32) : store -> (
     let pointer (from, location) := p;
     let pool (storage, shadow, slots, _, _, base, _) := heap;
-    let placed := placement_check from location 4 4 true;
-    match origin_check heap from with
+    match access_check heap from location 4 4 true with
       | denied reason -> store_refused reason
-      | permitted     -> match placed with
-        | denied reason -> store_refused reason
-        | permitted     -> (
-          let _ := count_touched slots 4;
-          let _ := scatter_from storage shadow (location - base) 4 word;
-          stored
-        )
+      | permitted     -> (
+        let _ := count_touched slots 4;
+        let _ := scatter_from storage shadow (location - base) 4 word;
+        stored
+      )
   )
 
 // The unsafe boundary: load four bytes at the address of p without the

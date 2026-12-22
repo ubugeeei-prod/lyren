@@ -48,11 +48,11 @@ is a valid pointer, though no byte there is accessible.
 | `address p` | none | the address |
 | `at p a` | a lies in the origin's range, the one-past marker included | `derived`, `derive_refused` |
 | `advance p count width` | count × width and the new address fit 32 bits, then `at` | same |
-| `view heap p count width` | live origin, the byte length fits, the range, alignment, a free loan record | a loan narrowed to the view |
-| `share heap p` | live origin, a free loan record | a shared loan of the same range at the same address |
+| `view heap p count width` | live origin, the byte length fits, the range, alignment, the other live loans, a free loan record | a loan narrowed to the view |
+| `share heap p` | live origin, the other live loans, a free loan record | a shared loan of the same range at the same address |
 | `end_loan heap p` | live origin, a loan rather than the owner | `released`, `release_refused` |
-| `load_u8`, `load_u32`, `load_unaligned_u32` | live origin, range, alignment, initialization | `loaded`, `load_refused` |
-| `store_u32` | live origin, range, alignment, a permission that writes | `stored`, `store_refused` |
+| `load_u8`, `load_u32`, `load_unaligned_u32` | live origin, range, alignment, the other live loans, initialization | `loaded`, `load_refused` |
+| `store_u32` | live origin, range, alignment, a permission that writes, the other live loans | `stored`, `store_refused` |
 | `unchecked_load_u32 heap p` | none | the word |
 
 An origin is live while its pool has the same identity, its slot is
@@ -66,9 +66,14 @@ the largest generation retires instead, so no generation repeats.
 Views and shared loans form the tree of loans of the raw access model in
 [18-interfaces.md](../../.x/spec/18-interfaces.md). Each is a record of
 the pool's loan table, eight per slot, that names its parent loan, so a
-child has at most its parent's rights. `end_loan` ends a loan
-explicitly. Every pointer with that loan and every loan made from it is
-dead afterwards, while the parent keeps its rights. The owner is loan 0
+child has at most its parent's rights. While a loan is live, an access
+through any origin off its chain, ancestors and siblings alike, that
+shares a byte with it is refused: an exclusive loan suspends every such
+access as `suspended`, and a shared loan freezes every such write as
+`frozen`. Forming a loan counts as an access, exclusive like a write and
+shared like a read, so two exclusive loans never share a byte. `end_loan`
+ends a loan and every loan made from it, frees their records and lifts
+their conflicts, while the parent keeps its rights. The owner is loan 0
 and ends only by release. A full table refuses a new loan as
 `loans_exhausted`.
 
@@ -80,7 +85,8 @@ one, needs a live origin and an address aligned to the largest power of
 two dividing its element width, at most eight. A refusal names the first
 rule broken: `other_pool`, `dead_origin`, `outside_origin`,
 `wrapping_range`, `misaligned`, `read_only`, `uninitialized`,
-`not_owner`, `stale_registration`, `not_loan` or `loans_exhausted`.
+`suspended`, `frozen`, `not_owner`, `stale_registration`, `not_loan` or
+`loans_exhausted`.
 
 Every refusal returns before any storage byte is read or written.
 `touched heap` counts the storage bytes that loads and stores have
@@ -161,8 +167,8 @@ Addresses are 32 bits. A pool holds 1 to 4,096 slots, its base and slot
 size are multiples of eight and its last one-past marker fits 32 bits.
 Other shapes trap before any storage exists. A full-range copy of the
 owner made with `at` is the owner, as a raw copy shares its origin.
-A live loan does not yet suspend its owner or siblings, and a shared
-loan does not yet freeze their writes. Foreign code is
+Release and reset are not checked against live loans: they end them, so
+their pointers die rather than block the owner. Foreign code is
 an S0 function that receives and returns numbers, so no foreign contract
 is checked beyond the elements a caller asks for, and no foreign API
 returns fresh storage. A device is a register file in memory: no real
