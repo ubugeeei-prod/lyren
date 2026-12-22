@@ -219,13 +219,11 @@ let check_against :=
 let unwrapped :=
   | (b : bytes) (node : u32) : u32 -> (
     let inner := first_child b node;
-    let single := match inner with
-      | 0 -> false
-      | _ -> (next_sibling b inner) == 0;
     match true with
       | _ when opposite ((node_kind b node) == tree_group) -> node
       | _ when opposite ((node_detail b node) == 40) -> node
-      | _ when opposite single -> node
+      | _ when inner == 0 -> node
+      | _ when 0 < (next_sibling b inner) -> node
       | _ when (node_kind b inner) == tree_sequence -> node
       | _ -> unwrapped b inner
   )
@@ -260,19 +258,19 @@ let default_now :=
       )
   )
 
-let synth_declared :=
-  | (b e : bytes) (index how at : u32) : u32 -> (
-    let ty := declaration_value_type b e index at;
-    let _ := use_declared e ty how at;
-    ty
-  )
-
+// A declaration gives the type of its value, which the use treats in the
+// given mode. A name that no declaration has is the prelude's.
 let synth_global :=
   | (b e : bytes) (node how : u32) : u32 -> (
     let declared := find_declaration b e node;
+    let at := node_start b node;
     match declared with
       | 0 -> prelude_value b e node
-      | _ -> synth_declared b e (declared - 1) how (node_start b node)
+      | _ -> (
+        let ty := declaration_value_type b e (declared - 1) at;
+        let _ := use_declared e ty how at;
+        ty
+      )
   )
 
 // A local wins over a declaration, and a declaration over the prelude.
@@ -287,14 +285,15 @@ let synth_name :=
       )
   )
 
-// A loan parameter lends its argument. An argument that is already a loan
-// of the same kind passes as it is.
-let lent_type :=
-  | (e : bytes) (ty mode : u32) : u32 -> (
-    let r := resolve e ty;
-    match (type_kind e r) == mode with
-      | true  -> type_first e r
-      | false -> r
+// A loan input lends its argument in the given mode. An argument that is
+// already a loan of the input's kind passes as it is.
+let lend_input :=
+  | (b e : bytes) (loan argument how : u32) : bool -> (
+    let lent := resolve e (synth b e argument how);
+    let passed := match (type_kind e lent) == (type_kind e loan) with
+      | true  -> type_first e lent
+      | false -> lent;
+    unify e (type_first e loan) passed
   )
 
 // The domain decides how the argument is used: a shared loan, an
@@ -304,14 +303,8 @@ let pass_argument :=
     let d := resolve e domain;
     let kind := type_kind e d;
     match true with
-      | _ when kind == type_ref -> (
-        let lent := synth b e argument use_shared;
-        unify e (type_first e d) (lent_type e lent type_ref)
-      )
-      | _ when kind == type_mut -> (
-        let lent := synth b e argument use_exclusive;
-        unify e (type_first e d) (lent_type e lent type_mut)
-      )
+      | _ when kind == type_ref -> lend_input b e d argument use_shared
+      | _ when kind == type_mut -> lend_input b e d argument use_exclusive
       | _ -> check_against b e argument d use_consume
   )
 
