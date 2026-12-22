@@ -1,0 +1,232 @@
+// rule: map.insert keeps a resident key, returns the previous value and
+// returns both inputs when full; map.get and set.contains (43-operations.md)
+// No row covers maps or sets. A 28-byte region holds three entries.
+// Keys inserted out of order come back in key order, a fourth key
+// returns its inputs, and replacing the value of a resident key works in
+// the full map. Lookups find present keys and miss absent ones on both
+// sides. A differential then checks every key of a 60-entry map against
+// a table indexed by key, written without the library.
+
+let print_insertion :=
+  | (result : map_insertion) : u32 -> match result with
+    | map_inserted               -> print (bytes "inserted")
+    | map_replaced previous      -> (
+      let _ := print (bytes "replaced ");
+      print_decimal previous
+    )
+    | map_full (key, value)      -> (
+      let _ := print (bytes "full, returned ");
+      let _ := print_decimal key;
+      let _ := print (bytes ":");
+      print_decimal value
+    )
+
+let insert_line :=
+  | (key value : u32) (map_value : ordered_map) : u32 -> (
+    let _ := print (bytes "insert ");
+    let _ := print_decimal key;
+    let _ := print (bytes ":");
+    let _ := print_decimal value;
+    let _ := print (bytes ": ");
+    let _ := print_insertion (map_insert key value map_value);
+    write 10
+  )
+
+let get_line :=
+  | (key : u32) (map_value : ordered_map) : u32 -> (
+    let _ := print (bytes "get ");
+    let _ := print_decimal key;
+    let _ := print (bytes ": ");
+    let _ := match map_get key map_value with
+      | map_found value -> print_decimal value
+      | map_missing     -> print (bytes "missing");
+    write 10
+  )
+
+// The entries in region order, which must be key order.
+let print_entries_from :=
+  | (region : bytes) (index count : u32) : u32 -> match index < count with
+    | false -> 0
+    | true  -> (
+      let _ := match index with
+        | 0 -> 0
+        | _ -> write 44;
+      let _ := print_decimal (ordered_word region (1 + (index * 2)));
+      let _ := print (bytes ":");
+      let _ := print_decimal (ordered_word region (2 + (index * 2)));
+      print_entries_from region (index + 1) count
+    )
+
+let entries_line :=
+  | (map_value : ordered_map) : u32 -> (
+    let ordered_map region := map_value;
+    let _ := print (bytes "entries ");
+    let _ := print_entries_from region 0 (map_length map_value);
+    let _ := print (bytes " of ");
+    let _ := print_decimal (map_capacity map_value);
+    write 10
+  )
+
+let full_map :=
+  | (map_value : ordered_map) : u32 -> (
+    let _ := insert_line 30 300 map_value;
+    let _ := insert_line 10 100 map_value;
+    let _ := insert_line 20 200 map_value;
+    let _ := insert_line 40 400 map_value;
+    let _ := insert_line 20 222 map_value;
+    let _ := entries_line map_value;
+    let _ := get_line 10 map_value;
+    let _ := get_line 20 map_value;
+    let _ := get_line 30 map_value;
+    let _ := get_line 25 map_value;
+    let _ := get_line 0 map_value;
+    get_line 4294967295 map_value
+  )
+
+let extreme_keys :=
+  | (map_value : ordered_map) : u32 -> (
+    let _ := insert_line 4294967295 1 map_value;
+    let _ := insert_line 0 2 map_value;
+    let _ := get_line 0 map_value;
+    let _ := get_line 4294967295 map_value;
+    let _ := get_line 1 map_value;
+    entries_line map_value
+  )
+
+let small_map :=
+  | (region_size : u32) : u32 -> (
+    let _ := print (bytes "region of ");
+    let _ := print_decimal region_size;
+    let _ := print (bytes ":\n");
+    match map_in (alloc region_size) with
+      | map_ready map_value -> (
+        let _ := insert_line 5 50 map_value;
+        get_line 5 map_value
+      )
+      | map_too_small       -> print (bytes "too small\n")
+  )
+
+let print_set_insertion :=
+  | (key : u32) (set_value : ordered_set) : u32 -> (
+    let _ := print (bytes "add ");
+    let _ := print_decimal key;
+    let _ := print (bytes ": ");
+    let _ := match set_insert key set_value with
+      | set_added        -> print (bytes "added")
+      | set_present      -> print (bytes "present")
+      | set_full rejected -> (
+        let _ := print (bytes "full, returned ");
+        print_decimal rejected
+      );
+    write 10
+  )
+
+let contains_line :=
+  | (key : u32) (set_value : ordered_set) : u32 -> (
+    let _ := print (bytes "contains ");
+    let _ := print_decimal key;
+    match set_contains key set_value with
+      | true  -> print (bytes ": yes\n")
+      | false -> print (bytes ": no\n")
+  )
+
+let word_set_case :=
+  | (set_value : ordered_set) : u32 -> (
+    let _ := print_set_insertion 5 set_value;
+    let _ := print_set_insertion 1 set_value;
+    let _ := print_set_insertion 5 set_value;
+    let _ := print_set_insertion 3 set_value;
+    let _ := print_set_insertion 9 set_value;
+    let _ := contains_line 1 set_value;
+    let _ := contains_line 3 set_value;
+    let _ := contains_line 5 set_value;
+    let _ := contains_line 2 set_value;
+    contains_line 9 set_value
+  )
+
+// The table keeps one word per key in three bytes, big-endian, unlike
+// the library's layout.
+let table_word :=
+  | (table : bytes) (key : u32) : u32 -> (
+    let first := key * 3;
+    let high := (get (table, first)) * 65536;
+    let middle := (get (table, first + 1)) * 256;
+    high + (middle + (get (table, first + 2)))
+  )
+
+let store_table_word :=
+  | (table : bytes) (key word : u32) : u32 -> (
+    let first := key * 3;
+    let _ := put (table, first, word / 65536);
+    let _ := put (table, first + 1, (word / 256) % 256);
+    put (table, first + 2, word % 256)
+  )
+
+// Insert key (i * 37) mod 101 with value i + offset for i below count,
+// and record the last value of each key in the table of 101 keys, 0 for
+// none. 37 is invertible mod 101, so the keys of i below 101 differ.
+let fill_both :=
+  | (map_value : ordered_map) (table : bytes) (i count offset : u32) : u32 -> (
+    match i < count with
+      | false -> 0
+      | true  -> (
+        let key := (i * 37) % 101;
+        let _ := map_insert key (i + offset) map_value;
+        let _ := store_table_word table key (i + offset);
+        fill_both map_value table (i + 1) count offset
+      )
+  )
+
+// Count the keys below 110 whose lookup agrees with the table. Values
+// start at 1, so 0 means absent on both sides.
+let agreements :=
+  | (map_value : ordered_map) (table : bytes) (key total : u32) : u32 -> (
+    match key < 110 with
+      | false -> total
+      | true  -> (
+        let expected := match key < 101 with
+          | true  -> table_word table key
+          | false -> 0;
+        let observed := match map_get key map_value with
+          | map_found value -> value
+          | map_missing     -> 0;
+        let agreed := match expected == observed with
+          | true  -> 1
+          | false -> 0;
+        agreements map_value table (key + 1) (total + agreed)
+      )
+  )
+
+// A map of 60 entries filled in a scattered key order, then 30 of its
+// values replaced, and one more key refused.
+let differential :=
+  | (_ : u32) : u32 -> match map_in (alloc 484) with
+    | map_too_small       -> print (bytes "too small\n")
+    | map_ready map_value -> (
+      let table := alloc 303;
+      let _ := fill_both map_value table 0 60 1;
+      let _ := fill_both map_value table 20 50 500;
+      let _ := print (bytes "differential: ");
+      let _ := print_decimal (map_length map_value);
+      let _ := print (bytes " entries, ");
+      let _ := print_decimal (agreements map_value table 0 0);
+      let _ := print (bytes " of 110 keys agree, then ");
+      let _ := print_insertion (map_insert 99 7 map_value);
+      write 10
+    )
+
+let main :=
+  | (_ : u32) -> (
+    let _ := match map_in (alloc 28) with
+      | map_ready map_value -> full_map map_value
+      | map_too_small       -> print (bytes "too small\n");
+    let _ := match map_in (alloc 28) with
+      | map_ready map_value -> extreme_keys map_value
+      | map_too_small       -> print (bytes "too small\n");
+    let _ := small_map 4;
+    let _ := small_map 3;
+    let _ := match set_in (alloc 16) with
+      | set_ready set_value -> word_set_case set_value
+      | set_too_small       -> print (bytes "too small\n");
+    differential 0
+  )
