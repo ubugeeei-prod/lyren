@@ -112,7 +112,8 @@ must reject the whole input before writing anything.
   the generator. The output has no instruction buffer, program counter,
   return-address table or dispatch loop.
 * The runtime provides checked operations on 4,096 shared operand words and
-  1 MiB of zero-filled byte storage. Arithmetic wraps at 32 bits. Division,
+  1 MiB of zero-filled byte storage. They are always inlined, so a record
+  costs no call. Arithmetic wraps at 32 bits. Division,
   remainder and ordering are unsigned. A failed check or stream error exits
   with status 1. EOF yields 0xffffffff. A signal can terminate the process.
 * Only translate trusted bootstrap images. Structural checks do not prove
@@ -138,9 +139,11 @@ cat runtime.mlir > "$work/linux0.mlir"
 
 [linux_x64.mlir](linux_x64.mlir) supplies the entry point and three
 system calls. Only the backend is cross-linked. No target sysroot is
-required. The checked-in [linux0.static](linux0.static) was built on
-Apple silicon with MLIR and LLD 17.0.6 and Apple clang 21.0.0
-(clang-2100.3.34.2). It is a 32,104 byte x86-64 Linux ELF.
+required. For the checked-in [linux0.static](linux0.static), Apple clang
+21.0.0 (clang-2100.0.123.102) compiled both units on Apple silicon. The
+Debian 17.0.6 packages mlir-17-tools and lld-17 translated and linked
+them. It is a 70,696 byte x86-64 Linux ELF. Another clang build gives
+different bytes but the same output.
 The [digest manifest](native.sha256) pins both the executable and
 compiler input. The intermediate Linux backend image must also match
 [the fixture](../../../../tests/bootstrap/lower.b0).

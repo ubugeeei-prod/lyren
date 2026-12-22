@@ -196,8 +196,8 @@ image matches the fixture. Another clang does not reproduce the pinned
 bytes, so check that the rebuilt seed writes the same ELF as the pinned
 one for your input and that its Ir stays close. Generated functions are
 named `f` followed by the record of their first instruction. The
-runtime operations keep their names, such as `push`, `pop` and
-`require`.
+runtime operations are always inlined into them. To see the cost of an
+operation, rebuild without `alwaysinline` in runtime.mlir.
 
 ```bash
 valgrind --tool=callgrind --callgrind-out-file="$PROFILE_DIR/seed.cl" \

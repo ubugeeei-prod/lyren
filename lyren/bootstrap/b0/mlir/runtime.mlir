@@ -1,5 +1,7 @@
 // Shared by the two first-boot programs. The generated functions use the
 // native call stack and share a checked stack of flattened C0 values.
+// Generated code calls one operation per B0 record. Every operation is
+// always inlined, because at -Oz the calls cost the seed most of its time.
 llvm.func @exit(i32)
 llvm.func @read(i32, !llvm.ptr, i64) -> i64
 llvm.func @write(i32, !llvm.ptr, i64) -> i64
@@ -8,7 +10,7 @@ llvm.mlir.global internal @words(dense<0> : tensor<4096xi32>) : !llvm.array<4096
 llvm.mlir.global internal @depth(0 : i32) : i32
 llvm.mlir.global internal @memory(dense<0> : tensor<1048576xi8>) : !llvm.array<1048576 x i8>
 
-llvm.func internal @require(%ok: i1) {
+llvm.func internal @require(%ok: i1) attributes {passthrough = ["alwaysinline"]} {
   llvm.cond_br %ok, ^done, ^fail
 ^fail:
   %one = llvm.mlir.constant(1 : i32) : i32
@@ -18,7 +20,7 @@ llvm.func internal @require(%ok: i1) {
   llvm.return
 }
 
-llvm.func internal @push(%value: i32) {
+llvm.func internal @push(%value: i32) attributes {passthrough = ["alwaysinline"]} {
   %limit = llvm.mlir.constant(4096 : i32) : i32
   %one = llvm.mlir.constant(1 : i32) : i32
   %depth = llvm.mlir.addressof @depth : !llvm.ptr
@@ -33,7 +35,7 @@ llvm.func internal @push(%value: i32) {
   llvm.return
 }
 
-llvm.func internal @pop() -> i32 {
+llvm.func internal @pop() -> i32 attributes {passthrough = ["alwaysinline"]} {
   %one = llvm.mlir.constant(1 : i32) : i32
   %depth = llvm.mlir.addressof @depth : !llvm.ptr
   %n = llvm.load %depth : !llvm.ptr -> i32
@@ -47,19 +49,19 @@ llvm.func internal @pop() -> i32 {
   llvm.return %value : i32
 }
 
-llvm.func internal @drop() {
+llvm.func internal @drop() attributes {passthrough = ["alwaysinline"]} {
   %discard = llvm.call @pop() : () -> i32
   llvm.return
 }
 
-llvm.func internal @dup() {
+llvm.func internal @dup() attributes {passthrough = ["alwaysinline"]} {
   %x = llvm.call @pop() : () -> i32
   llvm.call @push(%x) : (i32) -> ()
   llvm.call @push(%x) : (i32) -> ()
   llvm.return
 }
 
-llvm.func internal @swap() {
+llvm.func internal @swap() attributes {passthrough = ["alwaysinline"]} {
   %b = llvm.call @pop() : () -> i32
   %a = llvm.call @pop() : () -> i32
   llvm.call @push(%b) : (i32) -> ()
@@ -67,7 +69,7 @@ llvm.func internal @swap() {
   llvm.return
 }
 
-llvm.func internal @nonzero() -> i32 {
+llvm.func internal @nonzero() -> i32 attributes {passthrough = ["alwaysinline"]} {
   %b = llvm.call @pop() : () -> i32
   %zero = llvm.mlir.constant(0 : i32) : i32
   %valid = llvm.icmp "ne" %b, %zero : i32
@@ -75,7 +77,7 @@ llvm.func internal @nonzero() -> i32 {
   llvm.return %b : i32
 }
 
-llvm.func internal @add() {
+llvm.func internal @add() attributes {passthrough = ["alwaysinline"]} {
   %b = llvm.call @pop() : () -> i32
   %a = llvm.call @pop() : () -> i32
   %x = llvm.add %a, %b : i32
@@ -83,7 +85,7 @@ llvm.func internal @add() {
   llvm.return
 }
 
-llvm.func internal @sub() {
+llvm.func internal @sub() attributes {passthrough = ["alwaysinline"]} {
   %b = llvm.call @pop() : () -> i32
   %a = llvm.call @pop() : () -> i32
   %x = llvm.sub %a, %b : i32
@@ -91,7 +93,7 @@ llvm.func internal @sub() {
   llvm.return
 }
 
-llvm.func internal @mul() {
+llvm.func internal @mul() attributes {passthrough = ["alwaysinline"]} {
   %b = llvm.call @pop() : () -> i32
   %a = llvm.call @pop() : () -> i32
   %x = llvm.mul %a, %b : i32
@@ -99,7 +101,7 @@ llvm.func internal @mul() {
   llvm.return
 }
 
-llvm.func internal @div() {
+llvm.func internal @div() attributes {passthrough = ["alwaysinline"]} {
   %b = llvm.call @nonzero() : () -> i32
   %a = llvm.call @pop() : () -> i32
   %x = llvm.udiv %a, %b : i32
@@ -107,7 +109,7 @@ llvm.func internal @div() {
   llvm.return
 }
 
-llvm.func internal @rem() {
+llvm.func internal @rem() attributes {passthrough = ["alwaysinline"]} {
   %b = llvm.call @nonzero() : () -> i32
   %a = llvm.call @pop() : () -> i32
   %x = llvm.urem %a, %b : i32
@@ -115,7 +117,7 @@ llvm.func internal @rem() {
   llvm.return
 }
 
-llvm.func internal @eq() {
+llvm.func internal @eq() attributes {passthrough = ["alwaysinline"]} {
   %b = llvm.call @pop() : () -> i32
   %a = llvm.call @pop() : () -> i32
   %same = llvm.icmp "eq" %a, %b : i32
@@ -124,7 +126,7 @@ llvm.func internal @eq() {
   llvm.return
 }
 
-llvm.func internal @lt() {
+llvm.func internal @lt() attributes {passthrough = ["alwaysinline"]} {
   %b = llvm.call @pop() : () -> i32
   %a = llvm.call @pop() : () -> i32
   %less = llvm.icmp "ult" %a, %b : i32
@@ -133,14 +135,14 @@ llvm.func internal @lt() {
   llvm.return
 }
 
-llvm.func internal @is_zero() -> i1 {
+llvm.func internal @is_zero() -> i1 attributes {passthrough = ["alwaysinline"]} {
   %x = llvm.call @pop() : () -> i32
   %zero = llvm.mlir.constant(0 : i32) : i32
   %test = llvm.icmp "eq" %x, %zero : i32
   llvm.return %test : i1
 }
 
-llvm.func internal @address() -> !llvm.ptr {
+llvm.func internal @address() -> !llvm.ptr attributes {passthrough = ["alwaysinline"]} {
   %i = llvm.call @pop() : () -> i32
   %limit = llvm.mlir.constant(1048576 : i32) : i32
   %valid = llvm.icmp "ult" %i, %limit : i32
@@ -150,7 +152,7 @@ llvm.func internal @address() -> !llvm.ptr {
   llvm.return %p : !llvm.ptr
 }
 
-llvm.func internal @byte() -> i8 {
+llvm.func internal @byte() -> i8 attributes {passthrough = ["alwaysinline"]} {
   %x = llvm.call @pop() : () -> i32
   %max = llvm.mlir.constant(255 : i32) : i32
   %valid = llvm.icmp "ule" %x, %max : i32
@@ -159,7 +161,7 @@ llvm.func internal @byte() -> i8 {
   llvm.return %b : i8
 }
 
-llvm.func internal @load_byte() {
+llvm.func internal @load_byte() attributes {passthrough = ["alwaysinline"]} {
   %p = llvm.call @address() : () -> !llvm.ptr
   %b = llvm.load %p : !llvm.ptr -> i8
   %x = llvm.zext %b : i8 to i32
@@ -167,14 +169,14 @@ llvm.func internal @load_byte() {
   llvm.return
 }
 
-llvm.func internal @store_byte() {
+llvm.func internal @store_byte() attributes {passthrough = ["alwaysinline"]} {
   %b = llvm.call @byte() : () -> i8
   %p = llvm.call @address() : () -> !llvm.ptr
   llvm.store %b, %p : i8, !llvm.ptr
   llvm.return
 }
 
-llvm.func internal @input() {
+llvm.func internal @input() attributes {passthrough = ["alwaysinline"]} {
   %stdin = llvm.mlir.constant(0 : i32) : i32
   %one = llvm.mlir.constant(1 : i64) : i64
   %p = llvm.alloca %one x i8 : (i64) -> !llvm.ptr
@@ -195,7 +197,7 @@ llvm.func internal @input() {
   llvm.return
 }
 
-llvm.func internal @output() {
+llvm.func internal @output() attributes {passthrough = ["alwaysinline"]} {
   %stdout = llvm.mlir.constant(1 : i32) : i32
   %one = llvm.mlir.constant(1 : i64) : i64
   %p = llvm.alloca %one x i8 : (i64) -> !llvm.ptr
