@@ -245,7 +245,15 @@ any byte above 127 into a string, fails `text_malformed`. Three more put
 a backslash before such a byte: an escaped U+00E9 stays a string, whose
 escape a later stage rejects, while an escaped `ff`, in text and in a
 multiline string, ends an error token. A lexer whose escape took one
-byte failed `escape_scalar`.
+byte failed `escape_scalar`. Eight more hold every bound of the
+well-formed sequences in the Unicode standard: `f4 90 80 80`, past
+U+10FFFF, the overlong `e0 9f bf` and `f0 8f bf bf` and a lead `f5` end
+an error token after the lead, and so does `f0 9f 98` cut by the quote,
+while U+0800 and U+10000, the smallest scalars of three and four bytes,
+stay in their string, and `f4 90 80 80` in a comment is an error token
+per byte. A lexer without the check past U+10FFFF passed all 99 earlier
+cases and the random draws but fails `past_max`, and one without the
+check of overlong four-byte forms fails `overlong_four`.
 
 Six read malformed UTF-8 in line comments, which the source profile
 diagnoses like any other byte outside UTF-8. In `// c<ff>d` the comment
@@ -297,7 +305,7 @@ observation and [checks.lr](checks.lr) alone. The runner checks its
 summary line:
 
 ```text
-tokens: 99 cases, 8000 holes and 15000 lines in one literal, 10000 unclosed, 1 edit, 2000 random
+tokens: 107 cases, 8000 holes and 15000 lines in one literal, 10000 unclosed, 1 edit, 2000 random
 ```
 
 [contents.lr](contents.lr) reads the contents of 28 literals and 6 byte
