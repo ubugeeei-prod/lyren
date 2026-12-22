@@ -40,7 +40,10 @@ receive eight insertions each. The harness checks token reconstruction
 against the original prefix, insertion and suffix using independently
 calculated byte offsets. A fresh parse checks text, version, line spans,
 tokens, bindings and ordered holes. Each result also gets a formatter
-fixed-point check and an inverse edit.
+fixed-point check and an inverse edit. The formatter reads only what the
+fresh-parse comparison covers, so a result it leaves unchanged is already
+a fixed point. Only the 681 changed results are parsed and formatted again,
+which keeps the matrix within the backend's fuel with some room to spare.
 
 Line identities are checked by scanning every old line, not the hash table.
 A line wholly before or after the change must keep the ID found at its old
