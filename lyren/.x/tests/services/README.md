@@ -4,7 +4,10 @@ These programs run the traversal rows of
 [services.jsonl](../services.jsonl) through the
 [traversal library](../../../std/traversal/). Each one is joined after
 `arithmetic.lr`, the library and [io.lr](io.lr), compiled with C0 and run
-natively. Its output must match the `.out` file of the same name.
+natively. Its output must match the `.out` file of the same name. The
+[CLI suite](../../../build/tests/executable.lr) builds every program
+below as a release product on each workspace replay and requires exit
+status 0, an empty stderr and exactly that output.
 
 | Program | Row | Observed |
 | --- | --- | --- |
