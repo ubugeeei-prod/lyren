@@ -104,3 +104,12 @@ bindings that merely pass a result along.
   legible and make changes to exact bytes easy to trace to their cause.
 - Read commands, help and diagnostics as a developer using them. Can you
   find the right command, locate a failure and tell what to do next?
+
+## Use new language features in the tools
+
+When a feature becomes executable in the workspace driver, look for a
+tool that implements the same idea by hand. Replace the workaround when
+the feature makes the rule clearer. Exercise that path with the current
+`lr`, compare observable output and check the cost on large inputs.
+Keep the bootstrap path reproducible and document any remaining stage
+restriction at the point where it matters.
