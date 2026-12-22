@@ -17,7 +17,8 @@ S0 programs may still receive whitespace edits.
 The [line document library](document/) maintains versioned snapshots,
 maps UTF-16 edit ranges and reuses parsed lines. Its conservative formatter
 handles plain bindings while preserving incomplete lines. The
-[native edit matrix](../../tests/compiler/document/) covers 936 edits.
+[native edit matrices](../../tests/compiler/document/) cover 936 insertions
+and 1,104 range replacements.
 
 ## Model fixtures
 

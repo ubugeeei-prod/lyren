@@ -47,6 +47,8 @@ Use the status names in [snapshot.lr](snapshot.lr) to distinguish failures.
   range, invalid endpoint, malformed replacement, capacity failure, aliased
   slot or counter overflow leaves the live revision intact. Discard the
   scratch result on failure. It may contain a partial index.
+  A replacement can pair a CR with an adjacent LF. Its inverse range would
+  then split that CRLF and is rejected, so undo by keeping the old slot.
 
 Use only slots created by `new_snapshot (byte_capacity, line_capacity)`.
 Treat their buffers as read-only while published. Never pass a destination
