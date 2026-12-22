@@ -170,16 +170,16 @@ let build :=
   | (dir seed compiler : bytes) (unit : u32) (name : bytes) ->
     lower_unit dir seed compiler (unit_source dir unit name) name
 
-// The adapter joins the whole checker core, beyond C0's 81,919 source
-// bytes. The workspace's input filter first drops indentation and
-// whole-line comments; every token and line break stays.
-let build_adapter :=
-  | (dir seed compiler : bytes) -> (
-    let trim := build dir seed compiler 4 "trim";
-    let joined := unit_source dir 3 "adapter-joined";
-    let source := append_bytes (dir, "adapter.lr");
-    let _ := run dir trim joined source false 0;
-    lower_unit dir seed compiler source "adapter"
+// The solver library with the wire checks and the adapter with the whole
+// checker core reach C0's 81,919 source bytes. The workspace's input
+// filter, built first as DIR/trim, drops indentation and whole-line
+// comments; every token and line break stays.
+let build_trimmed :=
+  | (dir seed compiler : bytes) (unit : u32) (name : bytes) -> (
+    let joined := unit_source dir unit (append_bytes (name, "-joined"));
+    let source := append_bytes (dir, append_bytes (name, ".lr"));
+    let _ := run dir (append_bytes (dir, "trim")) joined source false 0;
+    lower_unit dir seed compiler source name
   )
 
 // The acceptance rows, then the adjacent rows that only this suite owns.
@@ -276,16 +276,19 @@ let stage :=
     let compiler := append_bytes (dir, "c0");
     match step with
       | 0 -> run dir seed "lyren/bootstrap/c0/core/compiler.b0" compiler true 0
-      | 1 -> size (build dir seed compiler 0 "solver")
+      | 1 -> (
+        let _ := build dir seed compiler 4 "trim";
+        size (build_trimmed dir seed compiler 0 "solver")
+      )
       | 2 -> size (build dir seed compiler 1 "client")
       | 3 -> (
-        let wire := build dir seed compiler 2 "wire";
+        let wire := build_trimmed dir seed compiler 2 "wire";
         run dir wire "/dev/null" (append_bytes (dir, "wire-cases")) false 0
       )
       | 4 -> run_phase dir "A" "" "outputs"
       | 5 -> run_phase dir "B" (source_file (append_bytes (dir, "outputs"))) "second"
       | 6 -> check_report dir
-      | 7 -> size (build_adapter dir seed compiler)
+      | 7 -> size (build_trimmed dir seed compiler 3 "adapter")
       | _ -> check_kernel dir
   )
 

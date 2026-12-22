@@ -177,94 +177,162 @@ let checked_proof :=
       | _ -> (3, 5, cost)
   )
 
-// Candidate 0 uses no premise. Candidate j + 1 uses fact j. The goal row
-// is in row 44 and the candidate premise row in row 45.
+// The least multiplier w >= 1 for which row goal minus w times row premise
+// has no negative entry, or zero when none is exact.
 let linear_weight :=
-  | (arena : bytes) (k lo hi : u32) : u32 -> match k == (row_width 0) with
-    | true  -> match hi < lo with
-      | true  -> 0
-      | false -> lo
+  | (arena : bytes) (goal premise k lo hi : u32) : u32 ->
+    match k == (row_width 0) with
+      | true  -> match hi < lo with
+        | true  -> 0
+        | false -> lo
+      | false -> (
+        let g := row_entry arena goal k;
+        let e := row_entry arena premise k;
+        let deficit := negative g;
+        let next := k + 1;
+        match true with
+          | _ when e == 0 -> match deficit with
+            | true  -> 0
+            | false -> linear_weight arena goal premise next lo hi
+          | _ when negative e -> match deficit with
+            | true  -> (
+              let need := (((magnitude g) + (magnitude e)) - 1) / (magnitude e);
+              linear_weight arena goal premise next (larger lo need) hi
+            )
+            | false -> linear_weight arena goal premise next lo hi
+          | _ -> match deficit with
+            | true  -> 0
+            | false -> linear_weight arena goal premise next lo (smaller hi (g / e))
+      )
+
+let any_weight :=
+  | (arena : bytes) (goal premise : u32) : u32 ->
+    linear_weight arena goal premise 0 1 ((exact_limit 0) - 1)
+
+// Copy the row of fact j to row r. Zero when it does not compare naturals.
+let fact_row :=
+  | (arena : bytes) (j r : u32) : u32 -> (
+    let entry := fact_entry arena j (facts_start arena);
+    let natural := (compared_sort arena (entry + 2)) == 1;
+    let stop := match natural with
+      | true  -> proposition_row arena (entry + 2) 0
+      | false -> 0;
+    match stop with
+      | 0 -> 0
+      | _ -> (
+        let _ := copy_row arena r 0;
+        1
+      )
+  )
+
+// Pair p of n facts in the stable order (0, 1), (0, 2), ..., (1, 2), ...
+let pair_of :=
+  | (p j n : u32) : (u32, u32) -> (
+    let later := (n - j) - 1;
+    match p < later with
+      | true  -> (j, (j + 1) + p)
+      | false -> pair_of (p - later) (j + 1) n
+  )
+
+// Rows 46 and 47 hold the pair. The first multiplier runs from 1 to 8;
+// the second is the least that leaves no negative entry.
+let pair_weights :=
+  | (arena : bytes) (w : u32) : (u32, u32) -> match 8 < w with
+    | true  -> (0, 0)
     | false -> (
-      let g := row_entry arena 44 k;
-      let e := row_entry arena 45 k;
-      let deficit := negative g;
-      match true with
-        | _ when e == 0 -> match deficit with
-          | true  -> 0
-          | false -> linear_weight arena (k + 1) lo hi
-        | _ when negative e -> match deficit with
-          | true  -> (
-            let need := (((magnitude g) + (magnitude e)) - 1) / (magnitude e);
-            linear_weight arena (k + 1) (larger lo need) hi
-          )
-          | false -> linear_weight arena (k + 1) lo hi
-        | _ -> match deficit with
-          | true  -> 0
-          | false -> linear_weight arena (k + 1) lo (smaller hi (g / e))
+      let scaled := scale_row arena 48 46 (0 - w) 0;
+      let residual := match scaled with
+        | true  -> add_row arena 48 44 0
+        | false -> false;
+      let second := match residual with
+        | true  -> any_weight arena 48 47
+        | false -> 0;
+      match second with
+        | 0 -> pair_weights arena (w + 1)
+        | _ -> (w, second)
     )
 
+// Candidate 0 uses no premise and candidate j + 1 fact j. Every later
+// candidate pairs two facts. The goal row is in row 44. Return the
+// multipliers, zero for a failed attempt.
 let attempt_linear :=
-  | (arena : bytes) (c : u32) : u32 -> match c with
-    | 0 -> match nonnegative_row arena 44 0 with
-      | true  -> 1
-      | false -> 0
+  | (arena : bytes) (c singles : u32) : (u32, u32) -> match true with
+    | _ when c == 0 -> match nonnegative_row arena 44 0 with
+      | true  -> (1, 0)
+      | false -> (0, 0)
+    | _ when c < singles -> match fact_row arena (c - 1) 45 with
+      | 0 -> (0, 0)
+      | _ -> (any_weight arena 44 45, 0)
     | _ -> (
-      let entry := fact_entry arena (c - 1) (facts_start arena);
-      let natural := (compared_sort arena (entry + 2)) == 1;
-      let stop := match natural with
-        | true  -> proposition_row arena (entry + 2) 0
-        | false -> 0;
-      match stop with
-        | 0 -> 0
-        | _ -> (
-          let _ := copy_row arena 45 0;
-          linear_weight arena 0 1 ((exact_limit 0) - 1)
-        )
+      let (j, k) := pair_of (c - singles) 0 (singles - 1);
+      match (fact_row arena j 46) + (fact_row arena k 47) with
+        | 2 -> pair_weights arena 1
+        | _ -> (0, 0)
     )
 
 // Forward completion stops at the first success in stable order.
 let forward_success :=
-  | (arena : bytes) (c limit : u32) : (u32, u32) -> match c == limit with
-    | true  -> (limit, 0)
-    | false -> (
-      let weight := attempt_linear arena c;
-      match weight with
-        | 0 -> forward_success arena (c + 1) limit
-        | _ -> (c, weight)
-    )
+  | (arena : bytes) (c limit singles : u32) : (u32, u32, u32) ->
+    match c == limit with
+      | true  -> (limit, 0, 0)
+      | false -> (
+        let (first, second) := attempt_linear arena c singles;
+        match first with
+          | 0 -> forward_success arena (c + 1) limit singles
+          | _ -> (c, first, second)
+      )
 
 // Reverse completion sees every allowed attempt, last first, and keeps
 // the earliest success. Cost is still charged in stable order.
 let reverse_success :=
-  | (arena : bytes) (c best chosen : u32) : (u32, u32) -> match c with
-    | 0 -> (best, chosen)
-    | _ -> (
-      let weight := attempt_linear arena (c - 1);
-      match weight with
-        | 0 -> reverse_success arena (c - 1) best chosen
-        | _ -> reverse_success arena (c - 1) (c - 1) weight
-    )
+  | (arena : bytes) (c singles : u32) (best : (u32, u32, u32)) : (u32, u32, u32) ->
+    match c with
+      | 0 -> best
+      | _ -> (
+        let (first, second) := attempt_linear arena (c - 1) singles;
+        match first with
+          | 0 -> reverse_success arena (c - 1) singles best
+          | _ -> reverse_success arena (c - 1) singles (c - 1, first, second)
+      )
+
+// A combination node cites the first count nodes with their multipliers.
+let linear_node :=
+  | (arena : bytes) (at count first second : u32) : u32 -> (
+    let _ := set_word arena at 2;
+    let _ := set_word arena (at + 1) count;
+    let params := premise_indices arena (at + 2) 0 count;
+    let _ := set_word arena params count;
+    let _ := match count with
+      | 0 -> 0
+      | _ -> set_word arena (params + 1) first;
+    let _ := match count with
+      | 2 -> set_word arena (params + 2) second
+      | _ -> 0;
+    append_goal arena ((params + 1) + count)
+  )
 
 let emit_linear :=
-  | (arena : bytes) (chosen weight : u32) : (u32, u32, u32) -> match chosen with
-    | 0 -> (
-      let at := certificate_header arena 1;
-      let _ := set_word arena at 2;
-      let _ := set_word arena (at + 1) 0;
-      let _ := set_word arena (at + 2) 0;
-      checked_proof arena (append_goal arena (at + 3)) 1
-    )
-    | _ -> (
-      let entry := fact_entry arena (chosen - 1) (facts_start arena);
-      let first_node := certificate_header arena 2;
-      let at := assumption_node arena first_node entry;
-      let _ := set_word arena at 2;
-      let _ := set_word arena (at + 1) 1;
-      let _ := set_word arena (at + 2) 0;
-      let _ := set_word arena (at + 3) 1;
-      let _ := set_word arena (at + 4) weight;
-      checked_proof arena (append_goal arena (at + 5)) (chosen + 1)
-    )
+  | (arena : bytes) (chosen singles first second : u32) : (u32, u32, u32) -> (
+    let start := facts_start arena;
+    let cost := chosen + 1;
+    match true with
+      | _ when chosen == 0 -> (
+        let at := certificate_header arena 1;
+        checked_proof arena (linear_node arena at 0 0 0) cost
+      )
+      | _ when chosen < singles -> (
+        let at := certificate_header arena 2;
+        let cited := assumption_node arena at (fact_entry arena (chosen - 1) start);
+        checked_proof arena (linear_node arena cited 1 first 0) cost
+      )
+      | _ -> (
+        let (j, k) := pair_of (chosen - singles) 0 (singles - 1);
+        let at := certificate_header arena 3;
+        let cited := assumption_node arena at (fact_entry arena j start);
+        let both := assumption_node arena cited (fact_entry arena k start);
+        checked_proof arena (linear_node arena both 2 first second) cost
+      )
+  )
 
 let model_slots :=
   | (arena : bytes) (mask slot at : u32) : u32 -> match mask with
@@ -308,24 +376,26 @@ let natural_countermodel :=
         natural_assignments arena budget spent (key_mask arena) (bound + 2) 0
       )
 
+// Candidates are the empty premise, each fact, then each pair of facts.
 let solve_natural :=
   | (arena : bytes) (rules budget order : u32) : (u32, u32, u32) -> (
     let premises := match permitted rules 2 with
       | true  -> assumption_count arena
       | false -> 0;
+    let singles := premises + 1;
     let candidates := match permitted rules 4 with
-      | true  -> premises + 1
+      | true  -> singles + ((premises * (premises - 1)) / 2)
       | false -> 0;
     let limit := smaller budget candidates;
     match proposition_row arena (goal_start 0) 0 with
       | 0 -> (3, 2, 0)
       | _ -> (
         let _ := copy_row arena 44 0;
-        let (chosen, weight) := match order with
-          | 0 -> forward_success arena 0 limit
-          | _ -> reverse_success arena limit limit 0;
+        let (chosen, first, second) := match order with
+          | 0 -> forward_success arena 0 limit singles
+          | _ -> reverse_success arena limit singles (limit, 0, 0);
         match true with
-          | _ when chosen < limit -> emit_linear arena chosen weight
+          | _ when chosen < limit -> emit_linear arena chosen singles first second
           | _ when budget < candidates -> (3, 1, budget)
           | _ -> natural_countermodel arena (budget - candidates) candidates
       )
