@@ -12,10 +12,13 @@ helpers.
 A row runs when [lyren/.x/tests/levels](../../../lyren/.x/tests/levels/)
 holds a program named by its id, and every
 [adjacent case](cases.jsonl) needs its program in [cases/](cases/). The
-replay sends each program to the filter with request byte D and reads
+replay sends each program to the filter with request byte T and reads
 one verdict.
 
-- `accepted` needs exit status 0 and exactly `D` on stdout.
+- `accepted` needs exit status 0 and `D` followed by the checked
+  occurrences. For a scenario row the listing appends the type printed
+  for the program's last declaration, the interface a client sees, as in
+  `accepted: type 1`. An adjacent case keeps the status alone.
 - `rejected` needs exit status 1 and one diagnostic `E<code>@<offset>`.
   The listing keeps the code, names the source at the offset and appends
   the rest of the diagnostic, as in
@@ -29,8 +32,8 @@ one verdict.
 
 The first word of the verdict must spell the expected status. A row
 without a program is listed as `pending`. The whole listing must match
-[rows.txt](rows.txt), so it pins which rule fired, where and which levels
-it compared. The replay never chooses a program or an answer by id
+[rows.txt](rows.txt), so it pins which rule fired, where, which levels
+it compared and how an accepted interface prints. The replay never chooses a program or an answer by id
 beyond finding the program's file.
 
 ## Adjacent cases
@@ -41,7 +44,7 @@ beyond finding the program's file.
 | [successor_schema](cases/successor_schema.lr) | cycle | `type u` checks in `type (u + 1)`. |
 | [small_nat](cases/small_nat.lr) | larger | `nat` checks in `type 0`. |
 | [pi_same_level](cases/pi_same_level.lr) | pi | Quantifying over `type u` does not fit `type u`. |
-| [order_conversion](cases/order_conversion.lr) | order | Conversion identifies `max u v` with `max v u`. |
+| [order_formation](cases/order_formation.lr) | order | `b -> a` forms its maximum from `b` first and still has `type (max u v)`. |
 | [absorb_formation](cases/absorb_formation.lr) | absorb | Function type formation takes max (u + 1) (max u 1), which is u + 1. |
 | [absorb_lower](cases/absorb_lower.lr) | absorb | That maximum is never u. |
 | [zero_formation](cases/zero_formation.lr) | zero | `a -> type 0` for `a : type u` is formed in `max u 1`, not `u`. |
@@ -73,6 +76,9 @@ Each of these changes to the checker made the replay fail.
   `levels_fuel has an unexpected result`.
 - Shifting a maximum as if it were a single level:
   `levels_offset has an unexpected result`.
+- Keeping the written order of a maximum: the listing differs at
+  `levels_order`, whose interface prints `type (max v u)` for `t`, and at
+  `levels_zero`, which reports `type (max u 1)`.
 
 ## Run on Apple silicon
 
@@ -84,9 +90,9 @@ cat lyren/compiler/dependent/{dialect,syntax,terms,substitution}.lr \
   lyren/compiler/dependent/{kernel,check,facts,display}.lr \
   lyren/compiler/dependent/{specialize,executable}.lr | trim > cli.lr
 # c0, lower and ld the unit, then:
-printf D | cat - lyren/.x/tests/levels/levels_zero.lr | ./cli
+printf T | cat - lyren/.x/tests/levels/levels_order.lr | ./cli
 ```
 
 On darwin-01 a replica of the suite whose `build` links Mach-O objects
-with the system linker took 5.8 to 6.8 s, including the compilation of
-the CLI filter and 27 programs.
+with the system linker took 3.5 s, including the compilation of the CLI
+filter and 28 programs.

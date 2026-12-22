@@ -86,18 +86,45 @@ let level_failure :=
       | _ -> append_bytes (line, append_bytes (":", rest))
   )
 
-// Acceptance prints D alone and exits 0. A rejection or a limit exits 1
-// after one diagnostic. A trap, any other exit or output on stderr is no
-// verdict.
+// The offset in text just after the last key, or found if none follows i.
+let level_last_end :=
+  | (text key : bytes) (i found : u32) : u32 -> (
+    let next := key_end (text, i, size text, key);
+    match next with
+      | 0 -> found
+      | _ -> level_last_end text key next next
+  )
+
+// The type printed for the program's last declaration: the fact whose
+// offset is the name after the last let that starts a line. Each fact
+// line reads <offset>, a tab, the name, a tab and the type.
+let level_interface :=
+  | (reply program : bytes) : bytes -> (
+    let declared := (level_last_end (append_bytes ("\n", program)) "\nlet " 0 0) - 1;
+    let label := append_bytes ("\n", append_bytes (digits declared, "\t"));
+    let facts := append_bytes ("\n", slice_of (reply, 1, size reply));
+    let fact := key_end (facts, 0, size facts, label);
+    let _ := require (0 < fact, "no fact for the last declaration");
+    let printed := key_end (facts, fact, size facts, "\t");
+    slice_of (facts, printed, row_end (facts, printed))
+  )
+
+// Acceptance prints D, then the checked occurrences, and exits 0. A
+// scenario row keeps the type of its program's last declaration, the
+// interface a client sees. A rejection or a limit exits 1 after one
+// diagnostic. A trap, any other exit or output on stderr is no verdict.
 let level_verdict :=
-  | (dir cli program : bytes) : bytes -> (
-    let status := cli_status dir cli "D" program;
+  | (dir cli program : bytes) (scenario : bool) : bytes -> (
+    let status := cli_status dir cli "T" program;
     let _ := expect (cli, append_bytes (dir, "stderr"), "");
     let reply := read_text (append_bytes (dir, "stdout"));
     match status with
       | 0 -> (
-        let _ := require (same_text (reply, "D"), "accepted without D");
-        "accepted"
+        let _ := require (0 < (size reply), "accepted without D");
+        let _ := require (matches_at (reply, 0, "D", 0), "accepted without D");
+        match scenario with
+          | false -> "accepted"
+          | true  -> append_bytes ("accepted: ", level_interface reply program)
       )
       | 1 -> level_failure reply program
       | _ -> (
@@ -106,19 +133,20 @@ let level_verdict :=
       )
   )
 
-// The first word of a verdict is its status.
+// The first word of a verdict, before a space or a colon, is its status.
 let level_status :=
   | (verdict : bytes) (i : u32) : bytes -> match true with
     | _ when i == (size verdict)      -> verdict
     | _ when (get (verdict, i)) == 32 -> slice_of (verdict, 0, i)
+    | _ when (get (verdict, i)) == 58 -> slice_of (verdict, 0, i)
     | _                               -> level_status verdict (i + 1)
 
 let level_line :=
-  | (dir cli program id wanted : bytes) : bytes -> (
+  | (dir cli program id wanted : bytes) (scenario : bool) : bytes -> (
     let said := match size program with
       | 0 -> "pending"
       | _ -> (
-        let verdict := level_verdict dir cli program;
+        let verdict := level_verdict dir cli program scenario;
         let _ := require_row (id, same_text (level_status verdict 0, wanted));
         verdict
       );
@@ -128,7 +156,7 @@ let level_line :=
 // List the verdict of every row from i on. A scenario row without a
 // program stays pending, while every adjacent case needs its program.
 let level_lines :=
-  | (dir cli rows folder listing : bytes) (optional : bool) (i : u32) : bytes ->
+  | (dir cli rows folder listing : bytes) (scenario : bool) (i : u32) : bytes ->
     match i < (size rows) with
       | false -> listing
       | true  -> (
@@ -136,13 +164,13 @@ let level_lines :=
         let id := field (rows, i, stop, "\"id\": \"");
         let wanted := field (rows, i, stop, "\"status\": \"");
         let program := level_program (append_bytes (folder, append_bytes (id, ".lr")));
-        let present := match optional with
+        let present := match scenario with
           | true  -> true
           | false -> 0 < (size program);
         let _ := require_row (id, present);
-        let line := level_line dir cli program id wanted;
+        let line := level_line dir cli program id wanted scenario;
         let more := append_bytes (listing, line);
-        level_lines dir cli rows folder more optional (stop + 1)
+        level_lines dir cli rows folder more scenario (stop + 1)
       )
 
 let main :=
