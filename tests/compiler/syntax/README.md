@@ -139,7 +139,7 @@ line, `sources: 29 cases, 9 layouts, 11 files at a fixed point`.
 ## Tokens
 
 [tokens.lr](tokens.lr) lists the token table, each kind with its byte
-span, for 18 sources written from the
+span, for 31 sources written from the
 [source profile](../../../lyren/.x/spec/03-syntax.md). Malformed UTF-8
 gives one error token per byte: a lone `ff` between two names, as in
 `syntax_invalid` of [syntax.jsonl](../../../lyren/.x/tests/syntax.jsonl),
@@ -154,11 +154,29 @@ line comment in a hole, a line break in a hole and an embedded string
 that consumes the closing brace each make the literal one error token.
 Two literals with holes in one application stay two tokens.
 
+Thirteen read multiline strings and `""`. The bytes of R215, R217 and
+R218 from [the rule cases](../../cases/) are one string each, the last
+with the interior run of `syntax_quotes`. So are a longer run and a run
+followed by a letter inside, a short blank line, a closing run before
+`)`, tabs as indentation and CRLF line breaks. A nonblank line with less
+indentation than the closing line, `syntax_indent`, or with a tab where
+the closing line has spaces makes the literal one error token. An
+unclosed literal is one error token up to the end of input, including a
+declaration after it, and a run of three on one line is one error token.
+
 One literal with 8,000 holes in a row stays one token, so the lexer
-leaves each hole before the next. `let s := "${"a"}" // kept` must lay
-out to itself: a lexer that split the holes made the layout put spaces
-into the literal. The runner checks the summary line,
-`tokens: 18 cases, 8000 holes in one literal, 1 layout`.
+leaves each hole before the next, and so does one multiline string of
+15,000 lines. In 10,000 lines of `a """`, each of which opens a string
+that no line closes, the first run starts one error token that ends the
+input, so no line is read twice. `let s := "${"a"}" // kept` must lay out to itself: a lexer
+that split the holes made the layout put spaces into the literal. A
+multiline string keeps its indentation when the layout joins it to its
+line, and a clause header that holds one keeps the arrows of its list
+unaligned. The runner checks the summary line:
+
+```text
+tokens: 31 cases, 8000 holes and 15000 lines in one literal, 10000 unclosed, 3 layouts
+```
 
 ## Limits
 
