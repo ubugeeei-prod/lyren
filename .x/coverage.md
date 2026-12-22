@@ -74,10 +74,14 @@ The standalone single-file CLI has no report imports.
 `probes pack` builds the [workspace tools](workspace.lr) through a separate
 [native entry point](pack.lr). The resource, smoke and timing steps run this
 driver with tracing disabled. The size guard covers the driver executable.
-`probes pack` also lists, beside `workspace-tools`, the bytes C0 reads
-from each packaged filter and the `lr` and `lsp` processes once trimmed. The report fails any
-unit above 79,871 bytes, 2 KiB below C0's limit, so a unit is split
-before an ordinary change stops the build with E1.
+`probes pack` also lists, beside `workspace-tools`, what C0 sees in each
+packaged filter, the `lr` and `lsp` processes and the harness units the
+checks workflow binds, once trimmed. A row gives the source bytes and the
+instructions C0 emits before removing unreachable code, as counted by
+[c0_count.lr](c0_count.lr) built from the seven core sources. The report
+fails a unit above 79,871 bytes, 2 KiB below C0's limit, and a packaged
+tool above 64,511 instructions, 1,024 below. Harness units are reported
+against the 65,536-instruction limit itself until they are split.
 The report also shows the full staging directory size, with a breakdown in
 `native-tools-kib.txt`. The checks workflow runs the manifest, linker, native
 test and WASI suites with this same package.

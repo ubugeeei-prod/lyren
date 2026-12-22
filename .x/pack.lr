@@ -1,34 +1,80 @@
 // lint: width=88
-// Beside the tools directory, list the bytes C0 reads from each packaged
-// filter and process once trimmed, as every larger unit is. The resource
-// report guards the room left below the limit. Only this entry measures:
-// test harnesses that link the builder sit at C0's instruction limit.
+// Beside the tools directory, list what C0 sees in each packaged filter and
+// process, and in the harness units that CI binds, once trimmed as every
+// larger unit is. A row holds the name, its kind, the source bytes and the
+// instructions C0 emits before removing unreachable code. The resource
+// report guards both against C0's limits. Only this entry measures: test
+// harnesses that link the builder sit at C0's instruction limit.
+
+// .x/c0_count.lr prints the count that C0 checks against its limit.
+let instruction_counter :=
+  | (work : u32, dir : u32) : u32 -> (
+    let core := literal "lyren/bootstrap/c0/core/";
+    let front := cat (core, literal "lexer.lr\t", core);
+    let middle := cat (literal "image.lr\t", core, literal "signatures.lr\t");
+    let late := cat (core, literal "expressions.lr\t", core);
+    let tail := cat (literal "variants.lr\t", core, literal "emit.lr\t");
+    let last := cat (core, literal "clauses.lr\t", literal ".x/c0_count.lr");
+    let paths := cat (append (front, middle), append (late, tail), last);
+    let image := compile_sources (dir, paths);
+    let _ := install_image (work, "c0-count", image, under (dir, "filter"));
+    under (work, "c0-count")
+  )
+
 let unit_row :=
-  | (dir : u32, id : u32, source : u32) : u32 -> (
+  | (dir counter id kind source : u32) : u32 -> (
     let trimmed := run_filter (under (dir, "trim"), source);
-    cat (id, literal "\t", append (digits (length trimmed), lf 0))
+    let fields := cat (literal "\t", kind, literal "\t");
+    let measured := cat (id, fields, digits (length trimmed));
+    cat (measured, literal "\t", run_filter (counter, trimmed))
   )
 
 let filter_rows :=
-  | (dir : u32, i : u32) : u32 -> match i == filter_count with
+  | (dir : u32, counter : u32, i : u32) : u32 -> match i == filter_count with
     | true  -> 0
     | false -> (
       let (name, paths) := filter_spec i;
-      let row := unit_row (dir, literal name, system_call ("cat\t", paths));
-      append (row, filter_rows (dir, i + 1))
+      let source := system_call ("cat\t", paths);
+      let row := unit_row dir counter (literal name) (literal "tool") source;
+      append (row, filter_rows (dir, counter, i + 1))
     )
 
 let process_row :=
-  | (dir : u32, id : bytes, sources : u32) : u32 -> (
+  | (dir counter : u32) (id kind : bytes) (sources : u32) : u32 -> (
     let source := system_call ("cat\t", append (process_sources 0, sources));
-    unit_row (dir, literal id, source)
+    unit_row dir counter (literal id) (literal kind) source
+  )
+
+// Bind these units exactly as .github/workflows/check.yml does.
+let harness_rows :=
+  | (dir counter : u32) : u32 -> (
+    let host := literal ".x/native_host.lr\t";
+    let tests := literal "lyren/cli/tests/";
+    let first := cat (tests, literal "diagnostics.lr\t", tests);
+    let second := cat (literal "cache.lr\t", tests, literal "contracts.lr\t");
+    let third := cat (tests, literal "filter_io.lr\t", tests);
+    let suites := cat (first, second, append (third, literal "workspace.lr"));
+    let fixture_paths := cat (host, literal ".x/workspace.lr\t", suites);
+    let fixtures := process_row dir counter "fixtures" "harness" fixture_paths;
+    let reports := literal ".x/report.lr\t.x/corpus.lr\t.x/replay.lr\t";
+    let probes_tail := literal ".x/compare.lr\t.x/resources.lr\t.x/probes.lr";
+    let middle := append (literal ".x/standalone.lr\t", probes_tail);
+    let probes_paths := cat (host, reports, middle);
+    let probes := process_row dir counter "probes" "harness" probes_paths;
+    let wasi_tests := literal "linker.lr\t";
+    let wasi_check := cat (tests, literal "check.lr\t.x/wasi_tests.lr", 0);
+    let wasi_paths := cat (host, tests, append (wasi_tests, wasi_check));
+    let wasi := process_row dir counter "wasi" "harness" wasi_paths;
+    cat (fixtures, probes, wasi)
   )
 
 let unit_rows :=
-  | (dir : u32) : u32 -> (
-    let lsp := process_row (dir, "lsp", lsp_sources 0);
-    let lr := process_row (dir, "lr", driver_sources false);
-    cat (filter_rows (dir, 0), lsp, lr)
+  | (work dir : u32) : u32 -> (
+    let counter := instruction_counter (work, dir);
+    let lsp := process_row dir counter "lsp" "tool" (lsp_sources 0);
+    let lr := process_row dir counter "lr" "tool" (driver_sources false);
+    let tools := cat (filter_rows (dir, counter, 0), lsp, lr);
+    append (tools, harness_rows dir counter)
   )
 
 // Expose only the driver on PATH. Its filters stay in a private directory.
@@ -37,7 +83,7 @@ let main :=
     let _ := initialize_driver 0;
     let work := arg 1;
     let (dir, driver) := build_tools (work, false);
-    let _ := save (append (dir, literal ".c0-units.tsv"), unit_rows dir);
+    let _ := save (append (dir, literal ".c0-units.tsv"), unit_rows work dir);
     let link := cat (driver, literal "\t", under (work, "lr"));
     system_call ("ln\t-s\t", link)
   )
