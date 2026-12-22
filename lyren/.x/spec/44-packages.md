@@ -431,6 +431,38 @@ Treat private names, lockfiles and derived outputs as confidential too.
 Revocation prevents future authorized fetches. It cannot recall local
 copies. Require fresh authorization for reuse where policy demands it.
 
+### Verification providers
+
+Use [explicit host providers](32-toolchain.md#cryptographic-providers) for
+HTTPS and certificate validation, attestations, signature and index
+verification, authentication and publication. For example, GitHub CLI
+can verify GitHub attestations and Cosign can verify Sigstore bundles.
+Neither is a mandatory compiler dependency. Select an approved provider
+by host policy, including its identity, version and invocation contract.
+Never resolve an executable from a package, untrusted project directory
+or ambient search path. Pass structured arguments without a shell.
+
+Require successful verification against the exact artifact, origin,
+revision, authorized identity, issuer and required workflow under the
+pinned policy. Check each claim with the appropriate provider. A digest
+match alone is insufficient. Reject malformed or partial evidence,
+unavailable required providers, unsupported policy checks and unsuccessful
+exits. Preserve the previous lock and complete store generation on failure.
+Separate read, verification and signing authority. Do not pass signing
+credentials into the compiler, dependencies or ordinary build actions.
+
+After successful verification retain evidence and its decision in a
+host-protected store outside workspace control. Bind the decision to the
+verified immutable content, origin and version, provider identity, trust
+roots, policy revision, freshness limit and revocation state. Ordinary
+builds, tests, checking and formatting require no external verification
+tools when all required decisions remain valid. Validate the local binding
+and content before reuse. A writable workspace receipt is never authority.
+On a miss, mismatch, expiry or revocation stop. Only an explicit package
+operation can refresh evidence. Offline verification requires the necessary
+trusted roots, bundles and provider locally. Never silently fetch or accept
+unverified content.
+
 ## Physical sharing
 
 Within one authorized storage domain, intern verified file bytes by digest

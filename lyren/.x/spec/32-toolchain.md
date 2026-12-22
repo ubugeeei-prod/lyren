@@ -6,7 +6,53 @@
 
 ## Distribution and trust
 
-Default standalone native programs and the compiler distribution must be statically linked, dependency-free and runnable without a language runtime, external library, dynamic loader, libc (including static libc) or CRT startup objects. This begins with the MLIR **bootstrap**. Use a freestanding entry, direct kernel services, bounded storage, no allocator and no third-party crates. Inspect inputs at link time as well as program headers, unresolved symbols and dynamic dependencies. A static label alone cannot prove libc is absent. Explicit application FFI is opt-in. Host build tools and temporary test adapters have separate dependencies. Wasm imports are explicit.
+Default standalone native programs and the compiler core require no
+external runtime dependencies. Link statically with no language runtime,
+dynamic loader, libc (including static libc) or CRT startup objects. Keep
+the MLIR seed and self-hosting bootstrap freestanding with direct kernel
+services, bounded storage, no allocator and no third-party crates. Explicit
+application FFI is opt-in. Wasm imports are explicit. Host build tools
+and temporary test adapters have separate dependencies.
+
+### Cryptographic providers
+
+Delegate cryptographic algorithms and protocol verification to established
+implementations. Lyren owns the typed boundary, trust policy and decision
+to accept evidence. Do not write a replacement primitive or protocol,
+including as a fallback. See [acceptance cases](../tests/crypto.jsonl).
+
+| Consumer | Permitted dependency |
+| --- | --- |
+| Seed and bootstrap | No embedded third-party crypto. Verify pinned bootstrap inputs outside the seed. |
+| Post-bootstrap compiler and build driver | Only approved, statically linked SHA-256 code for content identities. |
+| Package operations | Explicit host providers for [distribution and verification](44-packages.md#verification-providers). |
+| Applications | Explicit [service providers](19-services.md#cryptographic-services) selected for the target. |
+
+The digest exception is a build-time source dependency whose code ships
+inside the consuming tool. Keep it out of unrelated target programs and
+the bootstrap chain. No general-purpose TLS stack, certificate store,
+credential helper or signing library comes with this exception. Any
+further primitive requires a separate reviewed change to this allowlist.
+No subprocess per hash in the target design. Existing host commands in
+[Linux](../../build/native/tools/query.lr) and [macOS](../../build/native/tools/darwin.lr)
+are transitional adapters.
+
+Before admitting a provider, pin upstream source, release, exact revision,
+independently verified source digest, license, transitive inputs, generated
+sources, build tools and flags. Record supported targets, maintenance and
+security update ownership in the distribution inventory. Review changes
+and rebuild affected binaries on updates. A digest cannot authenticate its
+own implementation. Require an independent trust path for the initial pin.
+
+Test the actual linked boundary against upstream known-answer vectors and
+an independent implementation. Include empty and binary inputs, chunked
+reads and supported target variants. Compare successive clean builds and
+report retained bytes. Inspect link maps and inputs for forbidden libraries,
+allocation and startup dependencies as well as undefined symbols, program
+headers and dynamic entries. Reject any forbidden dependency even in a
+static binary. No upstream library is selected by this contract.
+
+### Repository and bootstrap stages
 
 Keep one repository. Keep the seed, self-hosting C0 core and Linux handoff in [bootstrap](../../bootstrap/), the [S0 dialect](s0/) here, compiler passes and target backends in [compiler](../../compiler/), the standalone IR in [Coda](../../../coda/), document services in [document](../../document/), rules and Lyren models in this directory, fixtures in [tests](../../../tests/) and reproducible checks in [.x](../../../.x/). The [CLI](../../build/) and [language server](../../lsp/) are separate applications. Keep shared semantics out of individual CLI and editor adapters. Use Lyren for new tool implementations. Preserve observations while retiring temporary host programs, including scripts embedded in documentation.
 

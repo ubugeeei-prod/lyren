@@ -29,6 +29,7 @@ It carries no public stability promise.
 | [Deterministic inference and exported overloads](42-inference.md) | [inference](../tests/inference.jsonl) |
 | [Standard operation families](43-operations.md) | [operations](../tests/operations.jsonl) |
 | [Resolution and distribution](44-packages.md) | [packages](../tests/packages.jsonl) |
+| [Cryptographic providers](32-toolchain.md#cryptographic-providers) | [crypto](../tests/crypto.jsonl) |
 | [API compatibility](44-packages.md#api-compatibility-and-release-increments) | [compatibility](../tests/compatibility.jsonl) |
 | [Inspection, debugging and profiling](45-inspection.md) | [inspection](../tests/inspection.jsonl) |
 | [Coda execution](../../../coda/.x/spec/semantics.md) | [Coda cases](../../../coda/.x/tests/semantics.jsonl) |

@@ -86,3 +86,19 @@ Use explicit allocation providers in place of global allocator hooks.
 Expose ASCII operations as functions without an extension trait.
 Keep compiler fallback intrinsics internal. The failure protocol forbids
 foreign unwinding and exposes no unwind-safety marker traits.
+
+## Cryptographic services
+
+Expose application operations through explicitly supplied typed providers.
+Use the [toolchain trust boundary](32-toolchain.md#cryptographic-providers).
+Record capabilities, key ownership, target availability, allocation,
+effects, failure modes and synchronous or asynchronous completion in the
+interface. Keep keys opaque where required by the provider. Do not export
+key material through reflection, diagnostics or build caches. Reject an
+unsupported operation before execution when statically known. Otherwise
+return an explicit failure. Never silently switch algorithms or providers.
+
+Use a declared OS, hardware or platform entropy service for secure random
+requests. Propagate failures and short reads. Never substitute a seeded
+test generator, clock or comptime value. A freestanding target without an
+entropy service can still build programs that do not require one.
