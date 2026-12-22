@@ -1,0 +1,249 @@
+// lint: width=88
+// Replace every UTF-16 range of each fixture, including reversed ranges and
+// offsets past EOF. Each fixture pins its UTF-16 length and accepted edits.
+let range_fixture :=
+  | 0 -> ("a\r\nb\rc\n", 7, 168)
+  | 1 -> ("\xf0\x9f\x98\x80\r\n\xe5\xad\x97", 5, 60)
+  | 2 -> ("\r\r\n\n", 4, 60)
+  | _ -> ("let x=(\r\nlet x=(", 16, 816)
+
+// Each replacement can start or end a line, or join a neighboring CR or LF.
+let range_text :=
+  | 0 -> ""
+  | 1 -> "\n"
+  | 2 -> "\r"
+  | 3 -> "\r\n"
+  | 4 -> "\xf0\x9f\x98\x83"
+  | _ -> "x"
+
+let missed :=
+  | true  -> false
+  | false -> true
+
+let fail_range :=
+  | (sample : u32, start : u32, end : u32, choice : u32, stage : bytes) -> (
+    let _ := report "fixture ";
+    let _ := report sample;
+    let _ := report ", UTF-16 range ";
+    let _ := report start;
+    let _ := report "..";
+    let _ := report end;
+    let _ := report ", replacement ";
+    let _ := report choice;
+    let _ := report " failed at ";
+    let _ := report stage;
+    let _ := write 10;
+    write 256
+  )
+
+// The oracle below walks the text from its first byte. It never reads a
+// line index, so it predicts statuses and offsets independently.
+let crlf_gap :=
+  | (text : bytes, i : u32) -> match true with
+    | _ when i == 0 -> false
+    | _ when i == (size text) -> false
+    | _ when (get (text, i - 1)) == 13 -> (get (text, i)) == 10
+    | _ -> false
+
+// Byte and UTF-16 widths of a scalar, given its valid UTF-8 lead byte.
+let scalar_width :=
+  | (lead : u32) -> match true with
+    | _ when lead < 128 -> (1, 1)
+    | _ when lead < 224 -> (2, 1)
+    | _ when lead < 240 -> (3, 1)
+    | _                 -> (4, 2)
+
+// An LF or a lone CR ends a line. The CR of a CRLF does not.
+let ends_line :=
+  | (text : bytes, i : u32) -> match get (text, i) with
+    | 10 -> true
+    | 13 -> missed (crlf_gap (text, i + 1))
+    | _  -> false
+
+let walk :=
+  | (
+    text : bytes, i : u32, unit : u32, line : u32, col : u32, target : u32
+  ) : (u32, u32, u32, u32) -> match true with
+    | _ when unit == target -> match crlf_gap (text, i) with
+      | true  -> (split_crlf, 0, 0, 0)
+      | false -> (accepted, line, col, i)
+    | _ when i == (size text) -> (outside_text, 0, 0, 0)
+    | _ -> (
+      let (step, width) := scalar_width (get (text, i));
+      let next := unit + width;
+      match true with
+        | _ when target < next -> (split_scalar, 0, 0, 0)
+        | _ when ends_line (text, i) -> walk (text, i + 1, next, line + 1, 0, target)
+        | _ -> walk (text, i + step, next, line, col + width, target)
+    )
+
+// Return (status, line, character, byte) for one UTF-16 offset.
+let oracle :=
+  | (text : bytes, unit : u32) -> walk (text, 0, 0, 0, 0, unit)
+
+let count_units :=
+  | (text : bytes, i : u32, total : u32) : u32 -> match i == (size text) with
+    | true  -> total
+    | false -> (
+      let (step, width) := scalar_width (get (text, i));
+      count_units (text, i + step, total + width)
+    )
+
+let unit_length :=
+  | (text : bytes) -> count_units (text, 0, 0)
+
+// Check every offset through one past EOF, which must be outside the text.
+let check_positions :=
+  | (doc : revision, text : bytes, unit : u32, last : u32) : bool ->
+    match last < unit with
+      | true  -> true
+      | false -> (
+        let (want, line, col, at) := oracle (text, unit);
+        let (status, actual_line, character, byte) := position (doc, unit);
+        let place := both (actual_line == line, character == col);
+        let same := match want with
+          | 0 -> both (both (status == 0, place), byte == at)
+          | _ -> status == want;
+        match same with
+          | true  -> check_positions (doc, text, unit + 1, last)
+          | false -> false
+      )
+
+let spliced :=
+  | (text : bytes, left : u32, right : u32, added : bytes) -> (
+    let n := size text;
+    let out := alloc ((n - (right - left)) + (size added));
+    let at := copy_span (text, out, 0, left, 0);
+    let after := copy_span (added, out, 0, size added, at);
+    let _ := copy_span (text, out, right, n, after);
+    out
+  )
+
+let cut_span :=
+  | (text : bytes, left : u32, right : u32) -> (
+    let out := alloc (right - left);
+    let _ := copy_span (text, out, left, right, 0);
+    out
+  )
+
+// A replacement can pair a CR and an LF at either end. Undoing it would
+// then need an offset inside that new CRLF, which every edit rejects.
+let joins_crlf :=
+  | (text : bytes, left : u32, right : u32) -> match crlf_gap (text, left) with
+    | true  -> true
+    | false -> crlf_gap (text, right)
+
+// Put the removed bytes back over the inserted units. The edited text
+// decides whether that range is valid.
+let reverse :=
+  | (
+    base : revision, inc : revision, cold : revision,
+    edited : bytes, removed : bytes, left : u32, added : bytes, start : u32
+  ) -> (
+    let back := start + (unit_length added);
+    let status := edit (inc, cold, 1, start, back, removed);
+    let undone := match joins_crlf (edited, left, left + (size added)) with
+      | true  -> status == split_crlf
+      | false -> both (status == accepted, same_tree (base, cold));
+    match undone with
+      | true  -> ""
+      | false -> "inverse edit"
+  )
+
+// Return the first failing stage after an accepted edit, or an empty label.
+let accepted_range :=
+  | (
+    base : revision, inc : revision, cold : revision,
+    text : bytes, left : u32, right : u32, added : bytes, start : u32
+  ) -> (
+    let edited := spliced (text, left, right, added);
+    let last := (unit_length edited) + 1;
+    match true with
+      | _ when missed (equal_bytes (text_copy inc, edited)) -> "text"
+      | _ when missed ((version inc) == 1) -> "version"
+      | _ when missed (check_positions (inc, edited, 0, last)) -> "positions"
+      | _ when 0 < (document (cold, edited, 1)) -> "fresh open"
+      | _ when missed (same_tree (inc, cold)) -> "fresh parse"
+      | _ -> (
+        let removed := cut_span (text, left, right);
+        reverse (base, inc, cold, edited, removed, left, added, start)
+      )
+  )
+
+// The edit checks the order first, then the start, then the end.
+let expected_status :=
+  | (text : bytes, start : u32, end : u32) -> (
+    let (left, _, _, left_byte) := oracle (text, start);
+    let (right, _, _, right_byte) := oracle (text, end);
+    let status := match true with
+      | _ when end < start -> reversed_range
+      | _ when 0 < left -> left
+      | _ -> right;
+    (status, left_byte, right_byte)
+  )
+
+let attempt :=
+  | (
+    base : revision, inc : revision, cold : revision,
+    sample : u32, start : u32, end : u32, choice : u32
+  ) -> (
+    let (text, _, _) := range_fixture sample;
+    let added := range_text choice;
+    let (want, left, right) := expected_status (text, start, end);
+    let status := edit (base, inc, 0, start, end, added);
+    let stage := match true with
+      | _ when missed (status == want) -> "status"
+      | _ when 0 < status -> ""
+      | _ -> accepted_range (base, inc, cold, text, left, right, added, start);
+    let _ := match size stage with
+      | 0 -> 0
+      | _ -> fail_range (sample, start, end, choice, stage);
+    match status with
+      | 0 -> 1
+      | _ -> 0
+  )
+
+// Visit each start, end and replacement once. Offsets run through one past
+// EOF, so side is the UTF-16 length plus two.
+let ranges :=
+  | (
+    base : revision, inc : revision, cold : revision,
+    sample : u32, side : u32, k : u32, count : u32
+  ) : u32 -> match k == ((side * side) * 6) with
+    | true  -> count
+    | false -> (
+      let pair := k / 6;
+      let start := pair / side;
+      let end := pair % side;
+      let n := attempt (base, inc, cold, sample, start, end, k % 6);
+      ranges (base, inc, cold, sample, side, k + 1, count + n)
+    )
+
+let fixtures :=
+  | (sample : u32, total : u32) : u32 -> match sample with
+    | 4 -> suite_eq ("accepted ranges", 4, total, 1104)
+    | _ -> (
+      let (text, units, wanted) := range_fixture sample;
+      let base := new_snapshot (64, 8);
+      let inc := new_snapshot (64, 8);
+      let cold := new_snapshot (64, 8);
+      let _ := suite_eq ("open", sample, document (base, text, 0), accepted);
+      let _ := suite_eq ("UTF-16 length", sample, unit_count base, units);
+      let _ := match check_positions (base, text, 0, units + 1) with
+        | true  -> 0
+        | false -> fail_range (sample, 0, 0, 0, "original positions");
+      let count := ranges (base, inc, cold, sample, units + 2, 0, 0);
+      let _ := suite_eq ("accepted ranges", sample, count, wanted);
+      let _ := report "fixture ";
+      let _ := report sample;
+      let _ := report " ranges ";
+      let _ := report count;
+      let _ := write 10;
+      fixtures (sample + 1, total + count)
+    )
+
+let main :=
+  | (_ : u32) -> (
+    let _ := fixtures (0, 0);
+    suite_ok "1104 range replacements, positions, fresh parses and inverses"
+  )

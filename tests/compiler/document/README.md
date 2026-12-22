@@ -1,7 +1,7 @@
 # Native document replay
 
 The Linux bootstrap job runs [runner.lr](runner.lr) with the staged workspace
-tools. It reuses a single executable slot across five programs. Each run
+tools. It reuses a single executable slot across six programs. Each run
 gets a fresh arena. The [library guide](../../../lyren/tooling/document/)
 describes the snapshot API and Unicode limitations.
 
@@ -13,7 +13,8 @@ and model means [model.lr](../../../lyren/tooling/model.lr).
 
 | Program | Additional sources in order | Standard input |
 | --- | --- | --- |
-| Matrix | runtime, matrix.lr | Empty |
+| Matrix | runtime, compare.lr, matrix.lr | Empty |
+| Ranges | runtime, compare.lr, ranges.lr | Empty |
 | Direct cases | runtime, checks.lr, cases.lr | Empty |
 | Recorded lines | model, runtime, checks.lr, lines.lr | lines.jsonl |
 | Limits | runtime, checks.lr, limits.lr | One byte per run, `d`, `l` or `s` |
@@ -50,6 +51,28 @@ Each result also gets a formatter fixed-point check and an inverse edit.
   backend's instruction budget. Mode `d` exercises 65,535 pending closers,
   `l` exercises 4,096 lines and overflow recovery, and `s` alternates
   4,096 edits between two small slots and checks collisions and ID overflow.
+
+## Range replacements
+
+[ranges.lr](ranges.lr) tries every start and end offset from zero through
+one past EOF with six replacements. Reversed ranges, split scalars, split
+CRLF pairs and offsets outside the text are attempted as well. An oracle
+walks each text from its first byte, without the line index, to predict
+the edit status and every line, character and byte offset. Each accepted
+edit must match those positions, the spliced bytes and a fresh parse.
+
+| Fixture | UTF-16 units | Valid offsets | Accepted edits |
+| --- | ---: | ---: | ---: |
+| LF, CRLF and a lone CR | 7 | 7 | 168 |
+| Emoji, CRLF and Han | 5 | 4 | 60 |
+| CR before CRLF and LF | 4 | 4 | 60 |
+| Two broken bindings | 16 | 16 | 816 |
+| Total | 32 | 31 | 1,104 |
+
+Every accepted edit is then reversed. A replacement can pair a CR with an
+LF on either side, as when `\r` replaces `a\r\nb\rc` in the first fixture
+and leaves `\r\n`. The inverse would need an offset inside that new CRLF,
+so the harness expects `split_crlf` there instead.
 
 ## Formatter replay
 
