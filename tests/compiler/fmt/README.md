@@ -15,6 +15,7 @@ formatter ran.
 | Width | [wide.lr](wide.lr), its layout and a CRLF copy | [wide.out](wide.out), the same again, and CRLF |
 | Records | [records.lr](records.lr), its layout and a CRLF copy | [records.out](records.out), the same again, and CRLF |
 | Locals | [locals.lr](locals.lr), its layout and a CRLF copy | [locals.out](locals.out), the same again, and CRLF |
+| Columns | [columns.lr](columns.lr), its layout and a CRLF copy | [columns.out](columns.out), the same again, and CRLF |
 | Attachment | [attached.lr](attached.lr) and its layout | [attached.out](attached.out), the same again, and the same `lr docs` page for both |
 | Recovery | [recovered.lr](recovered.lr), four broken sources and an S0 fixture | Every byte unchanged, exit 0 |
 | Source limit | 65,536 and then 65,535 spaces | `lr: Next-dialect source limit at byte 65535`, then the spaces |
@@ -63,6 +64,13 @@ record. Only the two inside sequences, between groups and before the
 comment, stay, as one blank line each. A sequence inside the hole of a
 string before a blank line and a closing parenthesis keeps none: a
 filter that looked into the hole kept a blank line there.
+
+The columns fixture aligns a kana name of eight columns, a Hangul name
+of six and `id` by display width, moves the body of a clause whose
+string of 34 Han and kana takes 68 columns past the limit, and keeps a
+line of 80 ASCII characters. A layout that counted one column per
+grapheme padded `id` by four spaces too few and the Hangul name by one
+too few, and kept the long string on its line.
 
 ## Representative sources
 

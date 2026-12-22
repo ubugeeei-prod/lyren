@@ -40,12 +40,12 @@ let token_pad :=
 // or a semicolon, and none around the dot of a selection. Any other two
 // tokens on one line take one space.
 let default_layout :=
-  | (previous kind : u32) : u32 -> match true with
-    | _ when previous == 40  -> layout_glue
-    | _ when previous == 46  -> layout_glue
-    | _ when previous == 91  -> layout_glue
-    | _ when previous == 123 -> layout_glue
-    | _ -> match kind with
+  | (previous kind : u32) : u32 -> match previous with
+    | 40  -> layout_glue
+    | 46  -> layout_glue
+    | 91  -> layout_glue
+    | 123 -> layout_glue
+    | _   -> match kind with
       | 41  -> layout_glue
       | 44  -> layout_glue
       | 46  -> layout_glue
@@ -124,10 +124,10 @@ let clause_arrow :=
   | (b : bytes) (clause : u32) : u32 ->
     (first_token b (last_child b (first_child b clause))) - 1
 
-// A header's width counts graphemes, not bytes: a continuation byte adds
-// no column, and neither does a combining mark, so e and U+0301 take one
-// column like the precomposed U+00E9. Wide scripts still count one column
-// per grapheme.
+// A header's width counts the columns a terminal shows, not bytes: a
+// continuation byte adds none, and neither does a combining mark, so e and
+// U+0301 take one column like the precomposed U+00E9. A wide grapheme
+// takes two.
 let layout_graphemes :=
   | (b : bytes) (i end count : u32) : u32 -> match i < end with
     | false -> count
@@ -137,7 +137,28 @@ let layout_graphemes :=
         | false -> lex_mark b i;
       match joined with
         | true  -> layout_graphemes b (i + 1) end count
-        | false -> layout_graphemes b (i + 1) end (count + 1)
+        | false -> layout_graphemes b (i + 1) end (count + (layout_cells b i))
+    )
+
+// East Asian Width gives two columns to Hangul Jamo, CJK radicals through
+// Yi with kana and Han, Hangul syllables, compatibility ideographs,
+// vertical, small and fullwidth forms and the supplementary ideographic
+// planes. Each starts with a lead byte from 225. Emoji are not here yet.
+let layout_cells :=
+  | (b : bytes) (i : u32) : u32 -> match (source_byte b i) < 225 with
+    | true  -> 1
+    | false -> (
+      let x := lex_scalar b i (lex_sequence_end b i);
+      match true with
+        | _ when (x - 4352) < 96       -> 2
+        | _ when (x - 11904) < 30288   -> 2
+        | _ when (x - 44032) < 11172   -> 2
+        | _ when (x - 63744) < 512     -> 2
+        | _ when (x - 65040) < 96      -> 2
+        | _ when (x - 65281) < 96      -> 2
+        | _ when (x - 65504) < 7       -> 2
+        | _ when (x - 131072) < 131072 -> 2
+        | _ -> 1
     )
 
 // Whether a source byte occurs from i to end. Trivia holds only whitespace
@@ -328,11 +349,9 @@ let layout_newline :=
     layout_spaces out (indent * 2)
   )
 
+// A line or a blank line, the two modes from layout_line on.
 let starts_line :=
-  | (mode : u32) : bool -> match true with
-    | _ when mode == layout_line  -> true
-    | _ when mode == layout_blank -> true
-    | _ -> false
+  | (mode : u32) : bool -> (mode - layout_line) < 2
 
 // Where a comment or token that must start a line goes: the line of the
 // next token if it starts one, else one level past the current line.

@@ -355,8 +355,9 @@ string keeps its indentation when the layout joins it to its line, and a
 clause header that holds one keeps the arrows of its list unaligned.
 Three layouts align `| é -> 1` with `| bb -> 2`: with the precomposed
 U+00E9, with e and U+0301 from `syntax_grapheme`, and with か and the
-combining U+3099. Each pads its header by one space, since each is one
-grapheme. Two keep a leading byte order mark as the first bytes of the
+combining U+3099. Each is one grapheme. The two spellings of é take one
+column and pad their header by one space, while か takes two columns and
+its mark none, so its header needs no padding. Two keep a leading byte order mark as the first bytes of the
 layout, before `let x := 1` and before a comment that starts the source.
 Two keep the spelling of `1.25e-2` and `2.5E+10` while spacing the
 code around them. Last, for `syntax_grapheme`, e and U+0301 is one name
