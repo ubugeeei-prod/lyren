@@ -63,6 +63,8 @@ stops today.
 | [nested](cases/nested.lr) | tree | `tree (tree a)` does not keep the parameter. |
 | [alias_chain](cases/alias_chain.lr) | alias | 23 member aliases unfold one inside another. |
 | [deep_chain](cases/deep_chain.lr) | alias | A 24th ends with `limit depth` instead of a native trap. |
+| [summary_chain](cases/summary_chain.lr) | unknown | 15 types each check the next one's summary within their own. |
+| [deep_summaries](cases/deep_summaries.lr) | unknown | A 16th nested summary ends with `limit depth` instead of a native trap. |
 | [descent](cases/descent.lr) | subterm | `length` recurses on the tail its match binds: total. |
 | [mutual_descent](cases/mutual_descent.lr) | mutual_down | `even` passes `n`, `odd` its predecessor: every loop shrinks. |
 | [level](cases/level.lr) | mutual_down | Both pass `n` on, so the loop through both keeps its size. |
@@ -93,6 +95,8 @@ Each of these changes made the replay fail.
   rejected effect` and case known_caller `verdict: names another rule`.
 - Letting payloads of coinductive sums shrink: case stream_tail is
   accepted, `verdict: differs from the status`.
+- Checking a summary without a level of depth: case deep_summaries is
+  accepted, `verdict: differs from the status`.
 
 ## Run on Apple silicon
 
@@ -120,7 +124,7 @@ printf C | cat - image | ./checker
 printf R | cat - image | ./evaluator
 ```
 
-The trimmed group filter takes 75,332 of C0's 81,919 input bytes. On
+The trimmed group filter takes 75,510 of C0's 81,919 input bytes. On
 darwin-01 a replica of the suite's harness, whose `build` links Mach-O
-objects with the system linker, ran the whole suite in 7.8 s, including
-six compilations and 33 programs.
+objects with the system linker, ran the whole suite in 8.0 s, including
+six compilations and 35 programs.
