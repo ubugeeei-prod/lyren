@@ -30,14 +30,17 @@ let fragment_result :=
       | _  -> io_fail "Unknown template reply.\n"
   )
 
-// A filter that reads a request byte first, then the snapshot text.
-let analyze_request :=
-  | (path : bytes, label : bytes, request : u32, snapshot : u32) -> (
+// A next-dialect filter on the snapshot text, after its request byte if
+// it takes one.
+let next_on_text :=
+  | (server label : bytes) (tool request snapshot : u32) -> (
     let src := io_result (host_memfd label);
-    let _ := send_byte (src, request);
+    let _ := match request with
+      | 0 -> 0
+      | _ -> send_byte (src, request);
     let n := length snapshot;
     let _ := transfer (data_fd 0, snapshot + 8, src, 0, n - 4);
-    invoke (path, label, src)
+    invoke_next server label tool src
   )
 
 // Request I of the parse filter writes a tree image, or a limit failure
@@ -45,10 +48,8 @@ let analyze_request :=
 // travels with its first 32 bytes and the snapshot text, since no image
 // holds the source then.
 let next_items :=
-  | (label : bytes, snapshot : u32, tools : analyzers) -> (
-    let analyzers (_, _, _, _, _, _, _, _, next) := tools;
-    let next_dialect (parse, syntax) := next;
-    let (parsed, output) := analyze_request (parse, label, 73, snapshot);
+  | (server label : bytes) (snapshot : u32) -> (
+    let (parsed, output) := next_on_text server label next_parse_tool 73 snapshot;
     let src := io_result (host_memfd label);
     let _ := match parsed with
       | true  -> (
@@ -62,7 +63,7 @@ let next_items :=
         let _ := transfer (data_fd 0, output + 4, src, 0, n);
         transfer (data_fd 0, snapshot + 8, src, 0, (length snapshot) - 4)
       );
-    required (invoke (syntax, label, src))
+    required (invoke_next server label next_items_tool src)
   )
 
 // An outline query carries a request byte and the encoded request ID from
@@ -70,10 +71,8 @@ let next_items :=
 // succeeded, and writes the whole reply. Read the request byte before
 // consume reuses it for the ID's length.
 let outline_input :=
-  | (data : u32, snapshot : u32, label : bytes, tools : analyzers) -> (
-    let analyzers (_, _, _, _, _, _, _, _, next) := tools;
-    let next_dialect (parse, _) := next;
-    let (parsed, image) := analyze_request (parse, label, 73, snapshot);
+  | (server label : bytes) (data snapshot : u32) -> (
+    let (parsed, image) := next_on_text server label next_parse_tool 73 snapshot;
     let fd := io_result (host_memfd label);
     let _ := transfer (data_fd 0, data + 4, fd, 0, 1);
     let _ := packet (fd, consume (data, 1));
@@ -85,7 +84,7 @@ let outline_input :=
 
 let check_snapshot :=
   | (op : u32, label : bytes, snapshot : u32, tools : analyzers) -> (
-    let analyzers (check, config, _, _, _, prefix, fragment, _, _) := tools;
+    let analyzers (check, config, _, _, _, prefix, fragment, _) := tools;
     // Standalone suites (14) still get lint and optional template checks.
     // They have no enclosing program to check in the renderer.
     let (path, mode) := match op with
@@ -107,10 +106,10 @@ let check_snapshot :=
   )
 
 let diagnostics :=
-  | (op : u32, uri : u32, snapshot : u32, label : bytes, tools : analyzers) -> (
-    let analyzers (_, _, lint, _, _, _, _, _, _) := tools;
+  | (op uri snapshot : u32) (server label : bytes) (tools : analyzers) -> (
+    let analyzers (_, _, lint, _, _, _, _, _) := tools;
     let (mode, error) := match op with
-      | 15 -> (15, next_items (label, snapshot, tools))
+      | 15 -> (15, next_items server label snapshot)
       | _  -> check_snapshot (op, label, snapshot, tools);
     let warnings := required (analyze_source (lint, label, snapshot));
     let fd := io_result (host_memfd label);
@@ -132,10 +131,10 @@ let clear_diagnostics :=
     fd
   )
 
-let formatting :=
-  | (id : u32, snapshot : u32, label : bytes, tools : analyzers) -> (
-    let analyzers (_, _, _, fmt, _, prefix, _, _, _) := tools;
-    let (ok, text) := analyze_source (fmt, label, snapshot);
+// The formatter's text or its failure goes back to the router, which
+// replies with an edit, no edit or the failure.
+let format_reply :=
+  | (prefix label : bytes) (ok : bool) (text id snapshot : u32) -> (
     let (op, result) := match ok with
       | true  -> (10, text)
       | false -> (11, diagnostic (prefix, text));
@@ -145,6 +144,22 @@ let formatting :=
     let _ := packet (fd, snapshot);
     let _ := packet (fd, result);
     fd
+  )
+
+// Operation 17 formats a next-dialect source with fmt_next, as lr fmt
+// --next does. Its failure names the limit and the byte itself.
+let formatting :=
+  | (op id snapshot : u32) (server label : bytes) (tools : analyzers) -> (
+    let analyzers (_, _, _, fmt, _, prefix, _, _) := tools;
+    match op with
+      | 17 -> (
+        let (ok, text) := next_on_text server label next_layout_tool 0 snapshot;
+        format_reply (alloc 0) label ok text id snapshot
+      )
+      | _ -> (
+        let (ok, text) := analyze_source (fmt, label, snapshot);
+        format_reply prefix label ok text id snapshot
+      )
   )
 
 // The renderer checks a dependent snapshot and writes the row of lr types
@@ -176,7 +191,7 @@ let ordinary_hover :=
 // even when the declaration surrounding that token is dependent.
 let hover_source :=
   | (op data snapshot : u32) (label render : bytes) (tools : analyzers) -> (
-    let analyzers (_, _, _, _, types, _, _, signatures, _) := tools;
+    let analyzers (_, _, _, _, types, _, _, signatures) := tools;
     match size signatures with
       | 0 -> ordinary_hover op data snapshot label types render
       | _ -> (

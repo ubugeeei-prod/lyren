@@ -4,17 +4,18 @@
 framed replies directly to standard output. Diagnostics about the transport
 go to standard error. Start it by absolute path with no arguments for
 ordinary checks. Use a trusted, private workspace tool directory. A
-session needs only the fixed sibling executables below, and the two
+session needs only the fixed sibling executables below, and the three
 next-dialect filters only after a client chooses that dialect.
 
 ## Stage the tools
 
 The [native workspace builder](../../../.x/workspace.lr) stages the host
-and its nine filters. Each row goes through C0 and the native file filter
+and its ten filters. Each row goes through C0 and the native file filter
 lowerer. All paths in this table are relative to `lyren/`. Both editor
 filters start with `lsp/common.lr` and `lsp/response.lr`. For the router
-only, insert `compiler/dependent/dialect.lr` between those files. The two
-next-dialect filters stay out of the tool archive, as the host does.
+only, insert `compiler/dependent/dialect.lr` between those files. The
+next-dialect filters stay out of the tool archive, as the host does, and
+`fmt_next` is the [formatter of lr fmt --next](../../fmt/next.lr).
 
 | Executable | Concatenation order |
 | --- | --- |
@@ -22,6 +23,7 @@ next-dialect filters stay out of the tool archive, as the host does.
 | `lsp_render` | shared prefix, [checker sources][checker], `lsp/render.lr` |
 | `lsp_parse` | `syntax/arena.lr`, `syntax/lexer.lr`, `syntax/expressions.lr`, `syntax/groups.lr`, `syntax/clauses.lr`, `elaborate/parse.lr` |
 | `lsp_syntax` | `syntax/arena.lr`, `elaborate/tree.lr`, `lsp/syntax.lr`, `lsp/outline.lr` |
+| `fmt_next` | the seven [syntax sources](../../syntax/), `fmt/next.lr` |
 | `check` | [C0 sources](../../bootstrap/c0/core/), `compiler/check_entry.lr` |
 | `types` | [C0 sources](../../bootstrap/c0/core/), `compiler/types.lr` |
 | `config` | `build/manifest.lr`, `build/config.lr`, `build/config_entry.lr` |
