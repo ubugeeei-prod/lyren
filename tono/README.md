@@ -197,9 +197,10 @@ same frames. For each replay command it states the original goal under
 its variables and facts in the dependent checker's language, rebuilds
 the certificate as a term and runs the existing checker, whose recheck
 is the kernel. The goal picks one prelude, and only its definitions give
-the goal its meaning. Naturals are Church numerals and `le` is the least
-relation closed under reflexivity and successor; `le_refl`, `le_step`
-and `le_trans` are ordinary definitions the kernel checks with every
+the goal its meaning. Naturals are Church numerals, defined up to the
+largest declared constant, and `le` is the least relation closed under
+reflexivity and successor; `le_refl`, `le_step`, `le_down` and
+`le_trans` are ordinary definitions the kernel checks with every
 obligation. A path is Leibniz equality at a level-polymorphic carrier:
 elements sit at level 0 in an abstract `carrier : type 0`, and a proof
 sits at level 1 in the path between elements it inhabits. `path_refl`,
@@ -212,12 +213,19 @@ rejection, or `U` and a reason before the kernel runs: 1 malformed,
 5 weight or premise count, 6 sort outside the goal's theory, such as
 wrapping words, 7 numeral beyond the kernel depth, 8 capacity. A
 refusal while declaring holds for the rest of the frame. Rule 1 becomes
-a hypothesis. Rule 2 is rebuilt for a closed conclusion, or for one
-premise with weight one, the same upper bound and at most eight
-successor steps. Rules 4, 5 and 6 become `path_refl`, `path_sym` and
-`path_trans`. The kernel's depth guard of 40 limits numerals to 24. Each
-run checks one selected frame because the natural prelude and one proof
-use most of a process's B0 fuel. Propositions have no reconstruction:
+a hypothesis. Rule 2 is rebuilt for a closed conclusion by `le_step`
+from `le_refl`. With weight one on one premise `le p u`, the same upper
+bound and a goal bound g at most eight successors below p, it is
+`le_down` applied that many times. With weight one on each of two
+premises `le p m` and `le q u`, where q is at most eight successors
+above m, it is `le_trans p m u` over the first premise and the lowered
+second one, lowered again to the goal's bound. Other combinations, such
+as `bounds_sum`, are refused with reason 4. Rules 4, 5 and 6 become
+`path_refl`, `path_sym` and `path_trans`. The kernel's depth guard of
+40 limits numerals to 24. Each run checks one selected frame because the
+natural prelude and one proof use most of a process's B0 fuel; the
+heaviest frame, `closed`, takes 0.94 s of about 1.1 s on Apple silicon.
+Propositions have no reconstruction:
 their connectives become terms every printer refuses, so a replay that
 states one is refused with reason 6.
 
@@ -231,10 +239,12 @@ factor. The eight-bit enumeration stops at two variables.
 Propositions have countermodels of at most three worlds and no proofs.
 Paths have no function symbols, so congruence never applies. Rational,
 polynomial and inductive theories are not implemented. The kernel
-adapter cannot rebuild weights above one, two premises, large numerals,
-eight-bit cases or paths between proofs of proofs, so `double` and the
-pair rows are replayed but not kernel checked. The trimmed adapter unit
-is about 70 KB and 21,000 C0 tokens of the 21,999 allowed.
+adapter cannot rebuild weights above one, pairs that do not chain,
+large numerals, eight-bit cases or paths between proofs of proofs, so
+`double` and `bounds_sum` are replayed but not kernel checked. Church
+numerals have no induction, so a sum of bounds would need another
+encoding. The trimmed adapter unit is about 73 KB and 21,640 C0 tokens
+of the 21,999 allowed; further reconstructions need a unit of their own.
 
 The library with the wire checks is about 83 KB of source. Like the
 adapter it passes through the workspace's input filter, which leaves
