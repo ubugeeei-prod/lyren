@@ -95,6 +95,7 @@ the CLI diagnostic renderer for human or JSON output.
 | 43 | Verify the pinned checker, then validate its status and diagnostic. |
 | 45 | Link PROGRAM.o for the active SDK between two Mach-O checks, then publish. |
 | 46 | Link a lowered Darwin program privately, run it and remove it. |
+| 47 | Print the active SDK path that operation 45 links against. |
 | 48 | Check an ordinary `.config.lr` and compile its evaluation program. |
 | 49 | Create the files of `lr new` or `lr init` after resolving all names. |
 
@@ -115,7 +116,8 @@ refuses one that is not absolute or holds a control byte. Before linking,
 PROGRAM.o must be an arm64 Mach-O object. `/usr/bin/ld` runs with the
 inherited environment. Afterwards PROGRAM.link must be an arm64
 executable, and only then does `/bin/mv -f` replace PROGRAM. Linux
-helpers refuse it.
+helpers refuse it. Operation 47 prints the same checked SDK path without
+LF. The driver keys a Darwin product by it, so another SDK relinks.
 
 Operation 46 reads a little-endian object length, the object and the
 program's input on stdin. It writes the object into a new directory from

@@ -360,7 +360,10 @@ and macOS 13.0 against libSystem in the SDK that `xcrun` reports. This
 requires Apple's command line tools. The helper checks that `main.o`
 is an arm64 relocatable object and `main.link` an arm64 executable, then
 replaces `main`. A failed check leaves the previous `main` in place.
-It reruns the linker on each build so changes to the active SDK take effect.
+The product's key includes the active SDK path, which stands for the
+linker. A build with the same inputs and SDK reuses `main`, and selecting
+another SDK relinks it. An in-place update of the same SDK keeps its
+path, so remove `main` to relink after one.
 An incompatible Darwin host, missing SDK, compiler error or link failure
 stops the build without substituting bytecode.
 
