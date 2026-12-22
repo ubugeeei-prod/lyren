@@ -105,21 +105,24 @@ let find_root :=
         | false -> find_root (parent_dir dir, allow_missing)
     )
 
-// Keep the two constant path records for the whole walk. Each member
-// still resolves the complete paths and checks every component.
-let member_inputs := new (manifest_reader, u32, u32, u32)
+// Keep the constant path records for the whole walk. Each member path
+// is checked component by component. Opening the manifest and slot with
+// O_NOFOLLOW checks their final components, so neither is probed first.
+let member_inputs := new (manifest_reader, u32, u32, u32, u32)
 
 let package :=
   | (inputs : member_inputs) (expected path : u32) (pending window : bytes) -> (
-    let member_inputs (reader, dir, filename, folder) := inputs;
+    let member_inputs (reader, dir, leaf, folder, slots) := inputs;
     let member := workspace_path (dir, path, window);
-    let input := workspace_path (member, filename, window);
-    let slot := append (folder, expected);
-    let source := optional (path_bytes (input, window));
+    let input := append (member, leaf);
+    let source := checked_file (path_bytes (input, window));
     let _ := match source with
       | 0 -> fatal (0, 0, append (literal "Missing package manifest: ", input))
       | _ -> 0;
-    let cache := resolve_path (dir, slot, window);
+    // A binding name is an identifier, so its slot is a single component.
+    let cache := match slots with
+      | 0 -> 0
+      | _ -> append (slots, expected);
     let (records, entry) := manifest reader cache input source window;
     let b := buffer records;
     let first := (stop (b, 0)) + 1;
@@ -130,7 +133,10 @@ let package :=
     let _ := match same (id, expected) with
       | true  -> 0
       | false -> fail "Package name differs from its workspace binding.\n";
-    let _ := stage (pending, slot, entry);
+    // Publication resolves the relative slot again, so build it on a miss.
+    let _ := match entry with
+      | 0 -> 0
+      | _ -> stage (pending, append (folder, expected), entry);
     records
   )
 
@@ -157,8 +163,20 @@ let workspace_graph :=
   | (dir : u32, data : u32, pending : bytes) -> (
     let fd := io_result (host_memfd "graph\x00");
     let _ := emit_data (fd, data);
-    let filename := literal ".config.lr";
+    let leaf := literal "/.config.lr";
     let folder := literal ".work/.config/";
-    let inputs := member_inputs (config_reader 0, dir, filename, folder);
-    members inputs (buffer data) 0 fd pending (alloc 4096)
+    let window := alloc 4096;
+    let slots := slot_prefix (dir, window);
+    let inputs := member_inputs (config_reader 0, dir, leaf, folder, slots);
+    members inputs (buffer data) 0 fd pending window
+  )
+
+// Check the cache folder once per walk. If it is rejected, for example
+// as a symlink, every member lookup is a miss and nothing is published.
+let slot_prefix :=
+  | (dir : u32, window : bytes) : u32 -> (
+    let folder := resolve_path (dir, literal ".work/.config", window);
+    match folder with
+      | 0 -> 0
+      | _ -> append (folder, literal "/")
   )
