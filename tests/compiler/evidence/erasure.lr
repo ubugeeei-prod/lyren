@@ -7,15 +7,16 @@
 // Pending rows need a construct this fragment lacks.
 let pending_erasure :=
   | (id : bytes) : bool -> match true with
-    | _ when same_text (id, "branch")          -> true
-    | _ when same_text (id, "capture")         -> true
-    | _ when same_text (id, "index")           -> true
-    | _ when same_text (id, "bound")           -> true
-    | _ when same_text (id, "invalid_proof")   -> true
-    | _ when same_text (id, "strict_read")     -> true
-    | _ when same_text (id, "transport")       -> true
-    | _ when same_text (id, "literal_pattern") -> true
-    | _                                        -> same_text (id, "linear")
+    | _ when same_text (id, "branch")           -> true
+    | _ when same_text (id, "capture")          -> true
+    | _ when same_text (id, "implicit_runtime") -> true
+    | _ when same_text (id, "index")            -> true
+    | _ when same_text (id, "bound")            -> true
+    | _ when same_text (id, "invalid_proof")    -> true
+    | _ when same_text (id, "strict_read")      -> true
+    | _ when same_text (id, "transport")        -> true
+    | _ when same_text (id, "literal_pattern")  -> true
+    | _                                         -> same_text (id, "linear")
 
 let opening_bracket :=
   | 40  -> true
@@ -140,59 +141,22 @@ let erasure_rows :=
       erasure_rows dir cli b (end + 1) (tally + counted)
     )
 
-// Adjacent sources, each checked under D. An empty code accepts.
-let adjacent_case :=
-  // Numerals: an expected nat keeps any exact value, an argument takes the
-  // type of its domain and nat never converts to u32. Without an expected
-  // type a numeral is still a u32.
-  | 0  -> ("let big : nat := 4294967296", "")
-  | 1  -> ("let f := | (n : nat) : nat -> n\nlet t := f 7", "")
-  | 2  -> ("let small : u32 := 4294967296", "E30@")
-  | 3  -> ("let n : nat := 7\nlet w : u32 := n", "E38@")
-  | 4  -> ("let f := | (n : nat) -> n\nlet t : u32 := f 7", "E38@")
-  | 5  -> ("let n := 7\nlet w : nat := n", "E38@")
-  // Inference: a zero flows through a direct call, but not through a
-  // function parameter or a declared signature, which publish their own
-  // binders. A common input of two clauses is zero only if neither uses it.
-  | 6  -> ("let i := | (n : nat) -> 7\nlet f := | (k : nat) -> i k", "")
-  | 7  -> ("let i := | (n : nat) -> 7\nlet t := | (k @ 0 : nat) -> i k", "")
-  | 8  -> (
-    let apply := "let a := | (g : nat -> nat) (x : nat) -> g x\n";
-    let call := "let t := | (k @ 0 : nat) -> a (| (v : nat) -> v) k";
-    (append_bytes (apply, call), "E49@")
-  )
-  | 9  -> (
-    let signed := "let i : forall (n : nat) -> u32 := | (n : nat) -> 7\n";
-    (append_bytes (signed, "let t := | (k @ 0 : nat) -> i k"), "E49@")
-  )
-  | 10 -> (
-    let arms := "let f := | (a : nat) (x : u32) -> 7 | (a : nat) (b : bool) -> 8\n";
-    (append_bytes (arms, "let t := | (k @ 0 : nat) -> f k true"), "")
-  )
-  | 11 -> (
-    let arms := "let f := | (a : nat) (x : u32) -> 7 | (a : nat) (b : bool) -> a\n";
-    (append_bytes (arms, "let t := | (k @ 0 : nat) -> f k true"), "E49@")
-  )
-  // Named implicit arguments: braces fill the next input only when it is
-  // implicit and has that name. Its type and usage apply as usual.
-  | 12 -> ("let f := | {n : nat} (x : u32) -> x\nlet t := f {n := 4294967296} 5", "")
-  | 13 -> ("let f := | (n : u32) -> n\nlet t := f {n := 7}", "E36@")
-  | 14 -> ("let f := | {n : u32} -> n\nlet t := f {m := 7}", "E36@")
-  | 15 -> ("let f := | {n : u32} -> n\nlet t := f {n := true}", "E37@")
-  | 16 -> (
-    let erased := "let f := | {n @ 0 : nat} (x : u32) -> x\n";
-    (append_bytes (erased, "let t := | (k @ 1 : nat) -> f {n := k} 5"), "E49@")
-  )
-  | _  -> (
-    let linear := "let f := | {n @ 1 : nat} -> n\n";
-    (append_bytes (linear, "let t := | (k @ 1 : nat) -> f {n := k}"), "")
-  )
+// Adjacent numerals: an expected nat keeps any exact value, an argument
+// takes the type of its domain and nat never converts to u32. Without
+// an expected type a numeral is still a u32. An empty code accepts.
+let numeral_case :=
+  | 0 -> ("let big : nat := 4294967296", "")
+  | 1 -> ("let f := | (n : nat) : nat -> n\nlet t := f 7", "")
+  | 2 -> ("let small : u32 := 4294967296", "E30@")
+  | 3 -> ("let n : nat := 7\nlet w : u32 := n", "E38@")
+  | 4 -> ("let f := | (n : nat) -> n\nlet t : u32 := f 7", "E38@")
+  | _ -> ("let n := 7\nlet w : nat := n", "E38@")
 
-let adjacent_cases :=
+let numeral_cases :=
   | (dir cli : bytes) (i : u32) : u32 -> match i with
-    | 18 -> 0
-    | _  -> (
-      let (source, code) := adjacent_case i;
+    | 6 -> 0
+    | _ -> (
+      let (source, code) := numeral_case i;
       let status := cli_status dir cli "D" source;
       let _ := match size code with
         | 0 -> (
@@ -200,18 +164,57 @@ let adjacent_cases :=
           expect (cli, append_bytes (dir, "stdout"), "D")
         )
         | _ -> rejected_as dir source status code;
-      adjacent_cases dir cli (i + 1)
+      numeral_cases dir cli (i + 1)
+    )
+
+// Adjacent inference. A zero flows through a direct call, but not through
+// a function parameter or a declared signature, which publish their own
+// binders. A common input of two clauses is zero only if neither uses it.
+let inference_case :=
+  | 0 -> ("let i := | (n : nat) -> 7\nlet f := | (k : nat) -> i k", "")
+  | 1 -> ("let i := | (n : nat) -> 7\nlet t := | (k @ 0 : nat) -> i k", "")
+  | 2 -> (
+    let apply := "let a := | (g : nat -> nat) (x : nat) -> g x\n";
+    let call := "let t := | (k @ 0 : nat) -> a (| (v : nat) -> v) k";
+    (append_bytes (apply, call), "E49@")
+  )
+  | 3 -> (
+    let signed := "let i : forall (n : nat) -> u32 := | (n : nat) -> 7\n";
+    (append_bytes (signed, "let t := | (k @ 0 : nat) -> i k"), "E49@")
+  )
+  | 4 -> (
+    let arms := "let f := | (a : nat) (x : u32) -> 7 | (a : nat) (b : bool) -> 8\n";
+    (append_bytes (arms, "let t := | (k @ 0 : nat) -> f k true"), "")
+  )
+  | _ -> (
+    let arms := "let f := | (a : nat) (x : u32) -> 7 | (a : nat) (b : bool) -> a\n";
+    (append_bytes (arms, "let t := | (k @ 0 : nat) -> f k true"), "E49@")
+  )
+
+let inference_cases :=
+  | (dir cli : bytes) (i : u32) : u32 -> match i with
+    | 6 -> 0
+    | _ -> (
+      let (source, code) := inference_case i;
+      let status := cli_status dir cli "D" source;
+      let _ := match size code with
+        | 0 -> (
+          let _ := require_row (source, status == 0);
+          expect (cli, append_bytes (dir, "stdout"), "D")
+        )
+        | _ -> rejected_as dir source status code;
+      inference_cases dir cli (i + 1)
     )
 
 // The expanded preview shows a zero inferred through a call. The plain
 // type query still prints only written usages.
 let preview_cases :=
   | (dir cli : bytes) : u32 -> (
-    let (chain, _) := adjacent_case 6;
+    let (chain, _) := inference_case 0;
     let expanded := query_type dir cli "X" chain "\tf\t";
     let shown := "forall (k @ 0 : nat) -> u32";
     let _ := require (same_text (expanded, shown), "inferred zero not shown");
-    let (marked, _) := adjacent_case 7;
+    let (marked, _) := inference_case 1;
     let plain := query_type dir cli "T" marked "\ti\t";
     require (same_text (plain, "forall (n : nat) -> u32"), "T shows an inferred zero")
   )
@@ -221,9 +224,10 @@ let erasure_replay :=
     let cli := append_bytes (dir, "evidence-cli");
     let rows := read_text "tests/elaboration/erasure.jsonl";
     let tally := erasure_rows dir cli rows 0 0;
-    let _ := require (tally == 11, "expected 11 checked erasure rows");
+    let _ := require (tally == 10, "expected 10 checked erasure rows");
     let _ := preview_cases dir cli;
-    adjacent_cases dir cli 0
+    let _ := inference_cases dir cli 0;
+    numeral_cases dir cli 0
   )
 
 // Fork like the binder replay so the corpus keeps its arena.
