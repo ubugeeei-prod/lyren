@@ -1,7 +1,7 @@
 // One elaboration owns one arena beside the syntax arena. Registers come
 // first, then the declaration table and its name buckets, the binding,
-// snapshot, solution and type tables. Every table has a limit that ends
-// the check with a verdict, so a failed check publishes nothing.
+// snapshot, solution, type and resolution tables. Every table has a limit
+// that ends the check with a verdict, so a failed check publishes nothing.
 //
 //   0   verdict: 0 while checking, then rejected, unsupported or limit
 //   4   the violated rule, the missing feature or the exceeded limit
@@ -20,6 +20,7 @@
 //   56  effect variables made
 //   60  solutions in use
 //   64  first solution of the call being checked
+//   68  resolutions recorded
 let elaborate_declaration_limit := 1024
 
 let elaborate_binding_limit := 512
@@ -53,7 +54,11 @@ let elaborate_solution_base := 32896
 
 let elaborate_type_base := 33920
 
-let elaborate_arena_size := 99456
+let elaborate_resolution_limit := 256
+
+let elaborate_resolution_base := 99456
+
+let elaborate_arena_size := 102528
 
 // Verdicts. A rejection names the violated rule. Unsupported input and an
 // exhausted limit are never rejections, so a test cannot pass by reaching
@@ -92,6 +97,12 @@ let missing_effect_set := 8
 
 let missing_sync := 9
 
+// Only env.std.default can be imported, and only its default.
+let missing_import := 10
+
+// A default call whose target a generalized type would fix.
+let missing_generic := 11
+
 let limit_declarations := 1
 
 let limit_bindings := 2
@@ -107,6 +118,8 @@ let limit_snapshots := 6
 let limit_nesting := 7
 
 let limit_solutions := 8
+
+let limit_resolutions := 9
 
 // The guard floor outside any guard. No binding index lies below it.
 let outside_guard := 0
@@ -293,6 +306,29 @@ let push_binding :=
 
 let pop_bindings :=
   | (e : bytes) (count : u32) : u32 -> store_word e 16 count
+
+// Resolutions are 12-byte records, one per default call: the call node,
+// the type it constructs and the nominal declaration whose unit entry runs
+// there, plus one, or zero until the end of the declaration resolves it.
+let resolution_row :=
+  | (index : u32) : u32 -> elaborate_resolution_base + (index * 12)
+
+let resolution_count :=
+  | (e : bytes) : u32 -> load_word e 68
+
+let add_resolution :=
+  | (e : bytes) (node target at : u32) : u32 -> (
+    let index := resolution_count e;
+    match index < elaborate_resolution_limit with
+      | false -> exhausted e limit_resolutions at
+      | true  -> (
+        let row := resolution_row index;
+        let _ := store_word e row node;
+        let _ := store_word e (row + 4) target;
+        let _ := store_word e (row + 8) 0;
+        store_word e 68 (index + 1)
+      )
+  )
 
 let scope_floor :=
   | (e : bytes) : u32 -> load_word e 20

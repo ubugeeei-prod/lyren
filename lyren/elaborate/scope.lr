@@ -40,8 +40,77 @@ let find_declaration :=
   | (b e : bytes) (name : u32) : u32 ->
     find_in_bucket b e name (bucket_first e (name_bucket b name))
 
-// Collect the declarations of a unit in source order. A repeated name is
-// rejected at its second declaration.
+// A repeated name is rejected at its second declaration.
+let declare_name :=
+  | (b e : bytes) (name value : u32) : u32 -> (
+    let at := node_start b name;
+    let bucket := name_bucket b name;
+    match find_in_bucket b e name (bucket_first e bucket) with
+      | 0 -> add_declaration e name value bucket at
+      | _ -> reject_rule e rule_scope at
+  )
+
+let selects :=
+  | (b : bytes) (node : u32) : bool -> (node_kind b node) == tree_select
+
+// The path env.std.default, as the nested selections the parser builds.
+let default_path :=
+  | (b : bytes) (path : u32) : bool -> match selects b path with
+    | false -> false
+    | true  -> (
+      let parent := first_child b path;
+      let root := first_child b parent;
+      match true with
+        | _ when opposite (selects b parent) -> false
+        | _ when opposite ((word_code b root) == word_env) -> false
+        | _ when opposite ((word_code b (next_sibling b root)) == word_std) -> false
+        | _ -> (word_code b (next_sibling b parent)) == word_default
+    )
+
+let import_names :=
+  | (b e : bytes) (select name : u32) : u32 -> match name with
+    | 0 -> 0
+    | _ when (word_code b name) == word_default -> (
+      let _ := declare_name b e name select;
+      import_names b e select (next_sibling b name)
+    )
+    | _ -> unsupported e missing_import (node_start b name)
+
+// The one library module a unit can import from is env.std.default, as in
+// let env.std.default.(default). An import declares each selected name,
+// and the selection is its value. Renames and other paths are missing.
+let collect_import :=
+  | (b e : bytes) (select : u32) : u32 -> (
+    let path := first_child b select;
+    let group := next_sibling b path;
+    let parenthesized := match (node_kind b group) == tree_group with
+      | true  -> (node_detail b group) == 40
+      | false -> false;
+    let first := first_child b group;
+    let known := match parenthesized with
+      | true  -> default_path b path
+      | false -> false;
+    match true with
+      | _ when opposite known -> unsupported e missing_import (node_start b select)
+      | _ when first == 0 -> unsupported e missing_import (node_start b group)
+      | _ -> import_names b e select first
+  )
+
+// An import declares a name inside its own selection, as default in
+// env.std.default.(default), while a value such as f.await follows the
+// name it binds.
+let imported :=
+  | (b e : bytes) (index : u32) : bool -> (
+    let value := declaration_value e index;
+    let start := node_start b (declaration_name e index);
+    match selects b value with
+      | false -> false
+      | true  -> match (node_start b value) < start with
+        | true  -> start < (node_end b value)
+        | false -> false
+  )
+
+// Collect the declarations of a unit in source order.
 let collect_declarations :=
   | (b e : bytes) (node : u32) : u32 -> match node with
     | 0 -> 0
@@ -49,12 +118,9 @@ let collect_declarations :=
       | false -> 0
       | true  -> (
         let name := first_child b node;
-        let at := node_start b name;
-        let bucket := name_bucket b name;
-        let earlier := find_in_bucket b e name (bucket_first e bucket);
-        let _ := match earlier with
-          | 0 -> add_declaration e name (declaration_body b name) bucket at
-          | _ -> reject_rule e rule_scope at;
+        let _ := match selects b name with
+          | true  -> collect_import b e name
+          | false -> declare_name b e name (declaration_body b name);
         collect_declarations b e (next_sibling b node)
       )
 
