@@ -15,22 +15,23 @@ For the checker, concatenate `lyren/syntax/arena.lr`,
 [tree.lr](tree.lr), then these files in this order with one LF between
 files.
 
-1. [arena.lr](arena.lr) holds the registers, tables, limits, verdicts and
-   effect sets.
+1. [arena.lr](arena.lr) holds the registers, tables, limits and
+   verdicts.
 2. [words.lr](words.lr) reads the prelude words and compares names. The
    [reference evaluator](../interpret/) shares it.
 3. [types.lr](types.lr) builds, copies and unifies types.
 4. [scope.lr](scope.lr) finds declarations and locals.
 5. [ownership.lr](ownership.lr) decides how a use treats a place and
    keeps the moved states that match arms start from.
-6. [effects.lr](effects.lr) solves effect variables per call and unifies
-   effects.
+6. [effects.lr](effects.lr) holds effect sets, solves effect variables
+   per call and unifies effects.
 7. [expressions.lr](expressions.lr) checks names, applications, groups,
    sequences and clause values.
 8. [guards.lr](guards.lr) checks match arms, their patterns, coverage and
    guards.
 9. [declarations.lr](declarations.lr) reads type expressions, checks
-   clauses and declarations and provides `elaborate_unit`.
+   clauses and declarations, resolves `default` calls and provides
+   `elaborate_unit`.
 10. [print.lr](print.lr) writes text and decimals. The evaluator and the
     guard replay share it.
 11. [report.lr](report.lr) prints a verdict.
@@ -40,7 +41,7 @@ files.
 Append [main.lr](main.lr) for the filter. Drop indentation and
 whole-line comments with [bind_input.lr](../build/native/bind_input.lr)
 before compiling, as the workspace builder does. Trimmed, the filter
-takes 80,326 of C0's 81,919 input bytes and the parse filter 39,871.
+takes 80,328 of C0's 81,919 input bytes and the parse filter 39,871.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -268,7 +269,7 @@ to the checker only once the filter accepts it. Concatenate
 `scope.lr` and `report.lr`, which give it the checker's declaration
 table, scope rules, limits and verdicts without any type, then these
 files and [recursion.lr](recursion.lr) for the filter. Trimmed, it takes
-75,332 bytes.
+73,267 bytes.
 
 1. [groups.lr](groups.lr) holds the filter's arena and reads what each
    declaration is: a sum, which declares its constructors as names of
