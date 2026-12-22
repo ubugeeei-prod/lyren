@@ -53,9 +53,22 @@ let install_image :=
     save (append (path, literal ".id"), slice (row, 0, 64))
   )
 
+// Spell the input filter once. Oversized filters and processes share it.
+let trim_source :=
+  | (_ : u32) -> literal "lyren/cli/native/bind_input.lr"
+
+// C0 reads at most 81919 bytes. As on Darwin, drop indentation and
+// whole-line comments from a larger tool unit. The image is unchanged.
+let c0_source :=
+  | (dir : u32, source : u32) -> match 81919 < (length source) with
+    | false -> source
+    | true  -> run_filter (under (dir, "trim"), source)
+
 let compile_sources :=
-  | (dir : u32, paths : u32) ->
-    run_filter (under (dir, "c0"), system_call ("cat\t", paths))
+  | (dir : u32, paths : u32) -> (
+    let source := system_call ("cat\t", paths);
+    run_filter (under (dir, "c0"), c0_source (dir, source))
+  )
 
 let assemble : (u32, bytes, u32) -> u32 =
   | (dir, id, paths) -> (
@@ -225,8 +238,7 @@ let bind_unit :=
     let _ := match 81919 < (length source) with
       | false -> 0
       | true -> (
-        let filter := literal "lyren/cli/native/bind_input.lr";
-        let input := run_generator (work, dir, filter, unit);
+        let input := run_generator (work, dir, trim_source 0, unit);
         save (unit, input)
       );
     let table := must_run (under (work, "bind"), unit, 0);
@@ -309,6 +321,7 @@ let bootstrap_filters :=
     let _ := install_image (dir, "filter", image, filter);
     let compiler := file (literal "lyren/bootstrap/c0/core/compiler.b0");
     let _ := install_image (dir, "c0", compiler, filter);
+    let _ := assemble (dir, "trim", trim_source 0);
     // Generated user programs retain ordinary, unbuffered stream semantics.
     assemble (dir, "lower", append (backend, backend_path "lower_entry.lr"))
   )
