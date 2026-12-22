@@ -1,0 +1,127 @@
+// The functions of a B0 image that C0 emitted, as its sidecar names them,
+// and the checks a pass over the image needs before it trusts them.
+
+let function_capacity := 4096
+
+// A function entry takes eight words. The first three hold start, stop
+// and subject. A tool keeps its own facts in the other five.
+let function_word :=
+  | (functions : bytes) (k i : u32) : u32 -> table_word functions ((k * 32) + (i * 4))
+
+let set_function_word :=
+  | (functions : bytes) (k i value : u32) : u32 ->
+    set_table_word functions ((k * 32) + (i * 4)) value
+
+let opcode_at :=
+  | (image : bytes) (i : u32) : u32 -> get (image, 4 + (i * 5))
+
+let operand_at :=
+  | (image : bytes) (i : u32) : u32 -> table_word image (5 + (i * 5))
+
+// Opcodes up to 19, operands only on Const and the three branches, and
+// branch targets inside the image.
+let records_valid :=
+  | (image : bytes) (i n : u32) : bool -> match i == n with
+    | true  -> true
+    | false -> (
+      let op := opcode_at image i;
+      let operand := operand_at image i;
+      let valid := match true with
+        | _ when 19 < op       -> false
+        | _ when op == 1       -> true
+        | _ when (op - 12) < 3 -> operand < n
+        | _                    -> operand == 0;
+      match valid with
+        | true  -> records_valid image (i + 1) n
+        | false -> false
+    )
+
+let add_function :=
+  | (functions : bytes) (count start stop subject : u32) : u32 -> (
+    let _ := set_function_word functions count 0 start;
+    let _ := set_function_word functions count 1 stop;
+    let _ := set_function_word functions count 2 subject;
+    count + 1
+  )
+
+// One function per body row of subject k. A removed row has no records
+// and an inlined row lies inside the body of its caller.
+let collect_rows :=
+  | (sidecar functions : bytes) (k r stop count : u32) : u32 -> match r == stop with
+    | true  -> count
+    | false -> (
+      let kind := row_word sidecar r 0;
+      let start := row_word sidecar r 1;
+      let next := match true with
+        | _ when kind == removed_row        -> count
+        | _ when kind == inlined_row        -> count
+        | _ when count == function_capacity -> refuse "function limit"
+        | _ -> add_function functions count start (row_word sidecar r 2) k;
+      collect_rows sidecar functions k (r + 1) stop next
+    )
+
+// Subject k's functions start at word k of firsts, the last word holds
+// the count.
+let collect_functions :=
+  | (sidecar functions firsts : bytes) (k count : u32) : u32 -> (
+    let _ := set_table_word firsts (k * 4) count;
+    match k == (meta_word sidecar meta_subjects) with
+      | true  -> count
+      | false -> (
+        let first := subject_word sidecar k 3;
+        let next := collect_rows sidecar functions k first (rows_stop sidecar k) count;
+        collect_functions sidecar functions firsts (k + 1) next
+      )
+  )
+
+let returns_from :=
+  | (image : bytes) (i stop : u32) : bool -> match i == stop with
+    | true  -> false
+    | false -> match (opcode_at image i) == 15 with
+      | true  -> true
+      | false -> returns_from image (i + 1) stop
+
+let sole_return :=
+  | (image : bytes) (start stop : u32) : bool -> match start < stop with
+    | false -> false
+    | true  -> match (opcode_at image (stop - 1)) == 15 with
+      | true  -> match returns_from image start (stop - 1) with
+        | true  -> false
+        | false -> true
+      | false -> false
+
+// The functions tile the records after the runtime, each ending in its
+// sole Return, as C0 lays them out.
+let layout_fits :=
+  | (image functions : bytes) (k count expected n : u32) : bool ->
+    match k == count with
+      | true  -> expected == n
+      | false -> (
+        let start := function_word functions k 0;
+        let stop := function_word functions k 1;
+        let closed := match start == expected with
+          | true  -> sole_return image start stop
+          | false -> false;
+        match closed with
+          | true  -> layout_fits image functions (k + 1) count stop n
+          | false -> false
+      )
+
+// The function holding record t after the runtime, by bisection: start
+// of low is at most t, start of high is past it or high is the count.
+let function_at :=
+  | (functions : bytes) (low high t : u32) : u32 -> match (low + 1) < high with
+    | false -> low
+    | true  -> (
+      let middle := (low + high) / 2;
+      match t < (function_word functions middle 0) with
+        | true  -> function_at functions low middle t
+        | false -> function_at functions middle high t
+    )
+
+let inlined_rows :=
+  | (sidecar : bytes) (r : u32) : bool -> match r == (meta_word sidecar meta_rows) with
+    | true  -> false
+    | false -> match (row_word sidecar r 0) == inlined_row with
+      | true  -> true
+      | false -> inlined_rows sidecar (r + 1)

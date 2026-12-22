@@ -6,10 +6,11 @@ through the [inspection tools](../../../lyren/compiler/inspect/).
 probe with the suite's C0, which also compiles the fixtures. Each case
 runs a tool on a prepared input, checks the exit status, an empty stderr
 and the answer's shape, and adds the case's name, standard output and
-status to a listing. Five groups of cases each run in a process forked
+status to a listing. Six groups of cases each run in a process forked
 from the small starting arena: the checksum, the C0 builds
 ([replay.lr](replay.lr)), the inlining pass ([inline.lr](inline.lr)), C0
-inlined by the pass and the bounded trace ([trace.lr](trace.lr)).
+inlined by the pass, the bounded trace ([trace.lr](trace.lr)) and the
+size view ([size.lr](size.lr)).
 
 | Fixture | Program |
 | --- | --- |
@@ -20,6 +21,7 @@ inlined by the pass and the bounded trace ([trace.lr](trace.lr)).
 | [clamp.lr](clamp.lr) | A branching function called twice; prints `94` |
 | [trace_fill.lr](trace_fill.lr) | Fills bounded traces past, exactly to and without capacity |
 | [trace_grow.lr](trace_grow.lr) | Recorders that allocate or write when full |
+| [shared.lr](shared.lr) | `left` and `right` both call `step`; prints `A!` |
 
 The cases cover these observations.
 
@@ -50,13 +52,19 @@ The cases cover these observations.
   `lyren/compiler/cost.lr` lists `trace_record` with no effect and no
   allocation, while it lists the recorders of `trace_grow.lr` with
   `{alloc}` and `{write}`.
+- **Sharing.** With `left` and `right` as roots, `step` lists both roots
+  and the union counts it once. The suite computes the expected union and
+  shared bytes from the sidecar's own runtime and body rows. `left` alone
+  shares nothing. After the inlining pass only the runtime is shared.
 - **Identity.** The scale sidecar with the edited image and with the kept
   image, which is longer, is refused with `rejected identity`.
 - **Refusals.** A name that is not declared, a malformed query, six
   edits of the scale sidecar, a missing end line, a partial or missing
   image and one byte past the largest image each give one line and exit 1.
   The pass refuses an unknown request, a foreign image, its own output and
-  an invalid opcode whose sidecar identity was made to match.
+  an invalid opcode whose sidecar identity was made to match. The size
+  view refuses a padded, repeated or seventeenth root, a root that is no
+  declared name and a foreign image.
 - **Names.** A 255-byte function name goes through `origins` and back out
   of the lookup. `origins` refuses a 256-byte name, which no reader would
   take, before it writes a sidecar byte.

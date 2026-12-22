@@ -1,0 +1,330 @@
+// The size view: the records each root retains, with every range counted
+// once in the union however many roots retain it. Standard input holds
+// the roots line, the sidecar and the image. The roots line lists 1 to 16
+// declared names by their byte offsets, separated by single spaces.
+//
+// A root retains its own functions and, record by record, every function
+// they call or branch into. Retention follows this image, so an inlined
+// copy belongs to the function that holds it and a removed function
+// retains nothing. The runtime counts as one range. Its call of main
+// starts the program and retains nothing for a root.
+
+let root_capacity := 16
+
+// View words: 0 the root count, 1 the roots retaining the runtime, 2 the
+// runtime's end, 3 the function count, 4 the union bytes, 5 the shared
+// bytes, then per root its name offset from 6, its subject from 22 and
+// its unique bytes from 38.
+let view_word :=
+  | (view : bytes) (i : u32) : u32 -> table_word view (i * 4)
+
+let set_view_word :=
+  | (view : bytes) (i value : u32) : u32 -> set_table_word view (i * 4) value
+
+let add_view_word :=
+  | (view : bytes) (i value : u32) : u32 ->
+    set_view_word view i ((view_word view i) + value)
+
+let root_count :=
+  | (view : bytes) : u32 -> view_word view 0
+
+let root_offset :=
+  | (view : bytes) (r : u32) : u32 -> view_word view (6 + r)
+
+let root_subject :=
+  | (view : bytes) (r : u32) : u32 -> view_word view (22 + r)
+
+// Root r owns bit 2^r of a retention mask. S0 has no bitwise operators.
+let root_bit :=
+  | (r : u32) : u32 -> match r with
+    | 0 -> 1
+    | _ -> 2 * (root_bit (r - 1))
+
+let has_root :=
+  | (mask r : u32) : bool -> ((mask / (root_bit r)) % 2) == 1
+
+let with_root :=
+  | (mask r : u32) : u32 -> match has_root mask r with
+    | true  -> mask
+    | false -> mask + (root_bit r)
+
+let malformed_roots :=
+  | (at : u32) : u32 -> refuse_at "malformed roots@" at
+
+let padded_root :=
+  | (value count : u32) : bool -> match count with
+    | 0 -> false
+    | _ -> value == 0
+
+// One offset of 1 to 5 digits without a leading zero whose first byte is
+// at input offset at. Returns the offset, the byte that ended it and the
+// input offset after that byte.
+let read_root :=
+  | (at value count : u32) : (u32, u32, u32) -> (
+    let x := read 0;
+    let digit := x - 48;
+    let here := at + count;
+    match true with
+      | _ when 9 < digit               -> match count with
+        | 0 -> (malformed_roots here, x, here)
+        | _ -> (value, x, here + 1)
+      | _ when count == 5              -> (malformed_roots here, x, here)
+      | _ when padded_root value count -> (malformed_roots here, x, here)
+      | _ -> read_root at ((value * 10) + digit) (count + 1)
+  )
+
+let listed_before :=
+  | (view : bytes) (r n offset : u32) : bool -> match r == n with
+    | true  -> false
+    | false -> match (root_offset view r) == offset with
+      | true  -> true
+      | false -> listed_before view (r + 1) n offset
+
+// Distinct offsets up to LF. Returns the input offset after the line.
+let read_roots :=
+  | (view : bytes) (n at : u32) : u32 -> (
+    let (offset, ending, next) := read_root at 0 0;
+    let _ := match true with
+      | _ when n == root_capacity            -> malformed_roots at
+      | _ when listed_before view 0 n offset -> malformed_roots at
+      | _                                    -> set_view_word view (6 + n) offset;
+    let _ := set_view_word view 0 (n + 1);
+    match true with
+      | _ when ending == 10 -> next
+      | _ when ending == 32 -> read_roots view (n + 1) next
+      | _                   -> malformed_roots (next - 1)
+  )
+
+// Mark function k as retained by root r and put it on the work stack.
+let push_function :=
+  | (functions stack : bytes) (r k top : u32) : u32 -> (
+    let mask := function_word functions k 3;
+    match has_root mask r with
+      | true  -> top
+      | false -> (
+        let _ := set_function_word functions k 3 (with_root mask r);
+        let _ := set_table_word stack (top * 4) k;
+        top + 1
+      )
+  )
+
+// A target in the runtime marks the runtime and goes no further.
+let follow_target :=
+  | (functions view stack : bytes) (r target top : u32) : u32 ->
+    match target < (view_word view 2) with
+      | true  -> (
+        let _ := set_view_word view 1 (with_root (view_word view 1) r);
+        top
+      )
+      | false -> (
+        let k := function_at functions 0 (view_word view 3) target;
+        push_function functions stack r k top
+      )
+
+// The calls and branches in records i up to stop of one function.
+let follow_records :=
+  | (image functions view stack : bytes) (r i stop top : u32) : u32 ->
+    match i == stop with
+      | true  -> top
+      | false -> (
+        let target := operand_at image i;
+        let next := match ((opcode_at image i) - 12) < 3 with
+          | true  -> follow_target functions view stack r target top
+          | false -> top;
+        follow_records image functions view stack r (i + 1) stop next
+      )
+
+// Walk the stack until every function root r retains has been followed.
+let walk :=
+  | (image functions view stack : bytes) (r top : u32) : u32 -> match top with
+    | 0 -> 0
+    | _ -> (
+      let k := table_word stack ((top - 1) * 4);
+      let start := function_word functions k 0;
+      let stop := function_word functions k 1;
+      let next := follow_records image functions view stack r start stop (top - 1);
+      walk image functions view stack r next
+    )
+
+let seed :=
+  | (functions stack : bytes) (r f last top : u32) : u32 -> match f == last with
+    | true  -> top
+    | false -> (
+      let next := push_function functions stack r f top;
+      seed functions stack r (f + 1) last next
+    )
+
+// Each root retains the functions of its subject and what they reach. A
+// name that no subject owns is refused, never moved to a neighbour.
+let retain_roots :=
+  | (sidecar image functions firsts view stack : bytes) (r : u32) : u32 ->
+    match r == (root_count view) with
+      | true  -> 0
+      | false -> (
+        let offset := root_offset view r;
+        let k := subject_index sidecar offset;
+        let _ := match k < (meta_word sidecar meta_subjects) with
+          | true  -> set_view_word view (22 + r) k
+          | false -> refuse_at "unknown subject " offset;
+        let last := table_word firsts ((k + 1) * 4);
+        let top := seed functions stack r (table_word firsts (k * 4)) last 0;
+        let _ := walk image functions view stack r top;
+        retain_roots sidecar image functions firsts view stack (r + 1)
+      )
+
+let say_name :=
+  | (sidecar : bytes) (k : u32) : u32 -> (
+    let name_at := names_at + (subject_word sidecar k 1);
+    say_span sidecar name_at (name_at + (subject_word sidecar k 2))
+  )
+
+// The roots of a mask, each after a space, then LF.
+let say_retainers :=
+  | (sidecar view : bytes) (mask r : u32) : u32 -> match r == (root_count view) with
+    | true  -> write 10
+    | false -> (
+      let _ := match has_root mask r with
+        | true  -> (
+          let _ := write 32;
+          say_name sidecar (root_subject view r)
+        )
+        | false -> 0;
+      say_retainers sidecar view mask (r + 1)
+    )
+
+let roots_in :=
+  | (view : bytes) (mask r n : u32) : u32 -> match r == (root_count view) with
+    | true  -> n
+    | false -> match has_root mask r with
+      | true  -> roots_in view mask (r + 1) (n + 1)
+      | false -> roots_in view mask (r + 1) n
+
+let only_root :=
+  | (mask r : u32) : u32 -> match has_root mask r with
+    | true  -> r
+    | false -> only_root mask (r + 1)
+
+// Add a retained range to the union, and to the shared bytes or to the
+// unique bytes of its single root.
+let count_range :=
+  | (view : bytes) (mask records : u32) : u32 -> (
+    let bytes_used := records * 5;
+    let _ := add_view_word view 4 bytes_used;
+    match 1 < (roots_in view mask 0 0) with
+      | true  -> add_view_word view 5 bytes_used
+      | false -> add_view_word view (38 + (only_root mask 0)) bytes_used
+  )
+
+// START STOP BYTES, where a record takes five bytes.
+let say_extent :=
+  | (start stop : u32) : u32 -> (
+    let _ := say_number start;
+    let _ := write 32;
+    let _ := say_number stop;
+    let _ := write 32;
+    say_number ((stop - start) * 5)
+  )
+
+// range START STOP BYTES NAME: and the roots, for one retained function.
+let say_range :=
+  | (sidecar functions view : bytes) (k mask : u32) : u32 -> (
+    let start := function_word functions k 0;
+    let stop := function_word functions k 1;
+    let _ := count_range view mask (stop - start);
+    let _ := say "range ";
+    let _ := say_extent start stop;
+    let _ := write 32;
+    let _ := say_name sidecar (function_word functions k 2);
+    let _ := write 58;
+    say_retainers sidecar view mask 0
+  )
+
+let say_ranges :=
+  | (sidecar functions view : bytes) (k : u32) : u32 ->
+    match k == (view_word view 3) with
+      | true  -> 0
+      | false -> (
+        let mask := function_word functions k 3;
+        let _ := match mask with
+          | 0 -> 0
+          | _ -> say_range sidecar functions view k mask;
+        say_ranges sidecar functions view (k + 1)
+      )
+
+let say_unique :=
+  | (sidecar view : bytes) (r : u32) : u32 -> match r == (root_count view) with
+    | true  -> 0
+    | false -> (
+      let _ := say "unique ";
+      let _ := say_name sidecar (root_subject view r);
+      let _ := write 32;
+      let _ := say_number (view_word view (38 + r));
+      let _ := write 10;
+      say_unique sidecar view (r + 1)
+    )
+
+// The identity, the roots, the runtime if a root retains it, each
+// retained function in record order, then the totals.
+let say_view :=
+  | (sidecar functions view : bytes) : u32 -> (
+    let total := meta_word sidecar meta_image_bytes;
+    let runtime_roots := view_word view 1;
+    let _ := say "image ";
+    let _ := say_pair total (meta_word sidecar meta_checksum);
+    let _ := match runtime_roots with
+      | 0 -> 0
+      | _ -> (
+        let _ := count_range view runtime_roots (view_word view 2);
+        let _ := say "runtime ";
+        let _ := say_extent 0 (view_word view 2);
+        let _ := write 58;
+        say_retainers sidecar view runtime_roots 0
+      );
+    let _ := say_ranges sidecar functions view 0;
+    let _ := say "union ";
+    let _ := say_number (view_word view 4);
+    let _ := say "\nshared ";
+    let _ := say_number (view_word view 5);
+    let _ := write 10;
+    say_unique sidecar view 0
+  )
+
+// Check the image as the lookup does and its layout as the inlining pass
+// does, follow every root, then write the view. Nothing is written before
+// the last check.
+let size_view :=
+  | (sidecar image view : bytes) (n : u32) : u32 -> (
+    let records := (n - 4) / 5;
+    let runtime := meta_word sidecar meta_runtime;
+    let functions := alloc (function_capacity * 32);
+    let firsts := alloc ((subject_capacity + 1) * 4);
+    let _ := match image_framed image n with
+      | true  -> 0
+      | false -> refuse "malformed image";
+    let _ := match identity_matches sidecar image n with
+      | true  -> 0
+      | false -> refuse "rejected identity";
+    let _ := match records_valid image 0 records with
+      | true  -> 0
+      | false -> refuse "malformed image";
+    let count := collect_functions sidecar functions firsts 0 0;
+    let _ := match layout_fits image functions 0 count runtime records with
+      | true  -> 0
+      | false -> refuse "unexpected function layout";
+    let _ := set_view_word view 2 runtime;
+    let _ := set_view_word view 3 count;
+    let stack := alloc ((count + 1) * 4);
+    let _ := retain_roots sidecar image functions firsts view stack 0;
+    say_view sidecar functions view
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let view := alloc 216;
+    let cell := alloc 4;
+    let _ := set_table_word cell 0 (read_roots view 0 0);
+    let line := alloc line_capacity;
+    let sidecar := read_sidecar line cell 0;
+    let image := alloc image_capacity;
+    size_view sidecar image view (read_image image 0)
+  )

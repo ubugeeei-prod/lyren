@@ -1,19 +1,27 @@
-// The inliner joins identity.lr, sidecar.lr, inline.lr and inline_main.lr.
-let build_inline :=
-  | (dir : bytes) : bytes -> (
+// origins, the inliner, the checksum probe and the size view.
+let toolset := new (bytes, bytes, bytes, bytes)
+
+// The inliner and the size view share identity.lr, sidecar.lr and
+// functions.lr. The inliner adds inline.lr and inline_main.lr.
+let build_passes :=
+  | (dir : bytes) : (bytes, bytes) -> (
     let buffer := alloc 81920;
-    let head := scratch dir "inline-head.lr";
-    let unit := scratch dir "inline.lr";
+    let head := scratch dir "inspect-head.lr";
+    let inline_unit := scratch dir "inline.lr";
+    let size_unit := scratch dir "size.lr";
     let identity := tool_source "identity.lr";
+    let reader := tool_source "sidecar.lr";
+    let _ := join (buffer, head, identity, reader, tool_source "functions.lr");
     let pass := tool_source "inline.lr";
-    let _ := join (buffer, head, identity, tool_source "sidecar.lr", pass);
-    let _ := join (buffer, unit, head, alloc 0, tool_source "inline_main.lr");
-    compile (dir, unit, "inline")
+    let _ := join (buffer, inline_unit, head, pass, tool_source "inline_main.lr");
+    let _ := join (buffer, size_unit, head, alloc 0, tool_source "size.lr");
+    (compile (dir, inline_unit, "inline"), compile (dir, size_unit, "size"))
   )
 
 let run_group :=
-  | (place : bench) (origins inline adler : bytes) (group : u32) : u32 -> (
+  | (place : bench) (kit : toolset) (group : u32) : u32 -> (
     let bench (dir, _, fd) := place;
+    let toolset (origins, inline, adler, size_view) := kit;
     match group with
       | 0 -> adler_cases dir adler fd
       | 1 -> (
@@ -22,29 +30,29 @@ let run_group :=
       )
       | 2 -> inline_cases place origins inline adler
       | 3 -> self_inline place origins inline
-      | _ -> loss_case place
+      | 4 -> loss_case place
+      | _ -> size_cases place size_view origins inline
   )
 
 // One process per group, forked from this small arena and awaited before
 // the next, so no group keeps another group's allocations. Each appends
 // to the same listing in turn.
 let groups :=
-  | (place : bench) (origins inline adler : bytes) (group : u32) : u32 ->
-    match group with
-      | 5 -> 0
-      | _ -> (
-        let pid := checked (host_fork 0, "inspection fork");
-        match pid with
-          | 0 -> (
-            let _ := run_group place origins inline adler group;
-            process_exit 0
-          )
-          | _ -> (
-            let label := append_bytes ("inspection group ", digits group);
-            let _ := expect_exit (pid, 0, label);
-            groups place origins inline adler (group + 1)
-          )
-      )
+  | (place : bench) (kit : toolset) (group : u32) : u32 -> match group with
+    | 6 -> 0
+    | _ -> (
+      let pid := checked (host_fork 0, "inspection fork");
+      match pid with
+        | 0 -> (
+          let _ := run_group place kit group;
+          process_exit 0
+        )
+        | _ -> (
+          let label := append_bytes ("inspection group ", digits group);
+          let _ := expect_exit (pid, 0, label);
+          groups place kit (group + 1)
+        )
+    )
 
 // Run every case into one file, then list the acceptance rows in front of
 // it. The whole listing must match rows.txt.
@@ -54,10 +62,11 @@ let main :=
     let _ := require ((argc 0) == 3, "usage: inspection LOWER0 DIR");
     let dir := append_bytes (path_arg 2, "/");
     let (origins, lookup, adler) := build_tools dir;
-    let inline := build_inline dir;
+    let (inline, size_view) := build_passes dir;
     let cases_path := scratch dir "inspection-cases.out";
     let fd := checked (open_file (cases_path, 577, 384), cases_path);
-    let _ := groups (bench (dir, lookup, fd)) origins inline adler 0;
+    let kit := toolset (origins, inline, adler, size_view);
+    let _ := groups (bench (dir, lookup, fd)) kit 0;
     let _ := checked (host_close fd, cases_path);
     let cases := load cases_path 65536;
     let listing := scratch dir "inspection-rows.out";
