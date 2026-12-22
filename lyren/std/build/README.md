@@ -92,10 +92,18 @@ does, before any task or build runs. The backends are `native`,
 profile takes no linker or Wasm features yet.
 
 A member lists the tasks that it owns. `lr tasks` and `lr run` name them
-`MEMBER#TASK`, and a member's task waits only for tasks of the same
-member. `lr run -r NAME` selects `NAME` in every member that lists it, in
-member order, as one plan. Every step of that plan is planned before the
-first runs, so an invalid step stops the command before any effect.
+`MEMBER#TASK`. `lr run -r NAME` selects `NAME` in every member that lists
+it, in member order, as one plan. Every step of that plan is planned
+before the first runs, so an invalid step stops the command before any
+effect.
+
+A task waits for task values. When its own list has a task of that name,
+that one must be the same value. Otherwise exactly one list of the
+workspace, the root's or a member's, must hold the value, so the root's
+`ci` can wait for `lint`, the app's `check` and the shared library's
+`build`, and `lr run ci --explain` names them `lint`, `app#check` and
+`shared#build`. A value that no list holds, or that two members hold, is
+refused (C8).
 
 ```lr
 let {public} demo :=

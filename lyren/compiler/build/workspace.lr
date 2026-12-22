@@ -29,10 +29,9 @@ let member_named :=
 
 // The walk checks each path below the root. A name listed twice is C6,
 // like a duplicate binding in a manifest. A member's tasks are checked
-// like the root's, against the member's own list and the workspace's
-// profiles, so a task waits only for tasks of the same member.
+// like the root's, within the whole workspace value.
 let checked_members :=
-  | (items : members, choices : profiles) : u32 -> match items with
+  | (items : members, layout : workspace) : u32 -> match items with
     | no_members                -> 0
     | more_members (item, rest) -> (
       let member (name, path, owned) := item;
@@ -41,8 +40,8 @@ let checked_members :=
       let _ := match member_named (rest, name) with
         | true  -> host_refuse 6
         | false -> 0;
-      let _ := checked_tasks (owned, choices, owned);
-      checked_members (rest, choices)
+      let _ := checked_tasks (layout, owned, name, owned);
+      checked_members (rest, layout)
     )
 
 let profile_lookup := (
@@ -209,39 +208,89 @@ let same_tasks :=
         | true  -> same_tasks (rest, next)
         | false -> false
 
-// An after row names a task only by name, so a task that must finish
-// first is the same value that the workspace lists under that name (C8).
-let listed_task_value :=
-  | (items : tasks, item : task) : u32 -> (
+// The list that holds a task that another waits for, named by its scope:
+// the empty name for the root's own list or the name of a member.
+let scope_lookup := (
+  | unlisted_scope
+  | listed_scope bytes
+)
+
+// Whether the list holds this very value under its name.
+let holds :=
+  | (items : tasks, item : task) : bool -> (
     let task (name, _, _) := item;
     match task_named (items, name) with
-      | unlisted_task     -> host_refuse 8
-      | listed_task found -> match same_task (found, item) with
-        | true  -> 0
-        | false -> host_refuse 8
+      | unlisted_task     -> false
+      | listed_task found -> same_task (found, item)
   )
 
-let listed_tasks :=
-  | (items : tasks, after : tasks) : u32 -> match after with
-    | no_tasks                -> 0
-    | more_tasks (item, rest) -> (
-      let _ := listed_task_value (items, item);
-      listed_tasks (items, rest)
-    )
+// Count the members that hold the value and keep the last one's name.
+let member_holders :=
+  | (items : members, item : task, found : (u32, bytes)) : (u32, bytes) ->
+    match items with
+      | no_members                 -> found
+      | more_members (entry, rest) -> (
+        let member (name, _, owned) := entry;
+        let (count, _) := found;
+        let next := match holds (owned, item) with
+          | true  -> (count + 1, name)
+          | false -> found;
+        member_holders (rest, item, next)
+      )
+
+// Exactly one list of the workspace, the root's or a member's, must hold
+// the value. Two lists holding it make the after row ambiguous.
+let elsewhere :=
+  | (layout : workspace, item : task) : scope_lookup -> (
+    let workspace (member_list, _, _, root_list) := layout;
+    let in_root := match holds (root_list, item) with
+      | true  -> 1
+      | false -> 0;
+    let (count, scope) := member_holders (member_list, item, (in_root, ""));
+    match count with
+      | 1 -> listed_scope scope
+      | _ -> unlisted_scope
+  )
+
+// An after row names a task only by its scope and name. A task's own list
+// decides when it has that name, and then it must hold the same value.
+// Otherwise the value is looked up in the other lists, so the root can
+// wait for a member's task and a member for the root's or another's.
+let waited_scope :=
+  | (layout : workspace, own : tasks, scope : bytes, item : task) : scope_lookup -> (
+    let task (name, _, _) := item;
+    match task_named (own, name) with
+      | unlisted_task     -> elsewhere (layout, item)
+      | listed_task found -> match same_task (found, item) with
+        | true  -> listed_scope scope
+        | false -> unlisted_scope
+  )
+
+let waited_tasks :=
+  | (layout : workspace, own : tasks, scope : bytes, after : tasks) : u32 ->
+    match after with
+      | no_tasks                -> 0
+      | more_tasks (item, rest) -> (
+        let _ := match waited_scope (layout, own, scope, item) with
+          | unlisted_scope -> host_refuse 8
+          | listed_scope _ -> 0;
+        waited_tasks (layout, own, scope, rest)
+      )
 
 let checked_tasks :=
-  | (items : tasks, choices : profiles, remaining : tasks) : u32 ->
+  | (layout : workspace, own : tasks, scope : bytes, remaining : tasks) : u32 ->
     match remaining with
       | no_tasks                -> 0
       | more_tasks (item, rest) -> (
+        let workspace (_, _, choices, _) := layout;
         let task (name, step, after) := item;
         let _ := require_value (valid_name (name, 0));
         let _ := match task_named (rest, name) with
           | unlisted_task -> 0
           | listed_task _ -> host_refuse 6;
         let _ := checked_action (choices, step);
-        let _ := listed_tasks (items, after);
-        checked_tasks (items, choices, rest)
+        let _ := waited_tasks (layout, own, scope, after);
+        checked_tasks (layout, own, scope, rest)
       )
 
 let tool_named :=
@@ -317,44 +366,51 @@ let scoped_name :=
     host_text (name, 0)
   )
 
+// Each after row names the task it waits for in the scope that holds it.
+// The checks have already found exactly one.
 let after_rows :=
-  | (scope : bytes, name : bytes, after : tasks) : u32 -> match after with
-    | no_tasks                -> 0
-    | more_tasks (item, rest) -> (
-      let task (first, _, _) := item;
-      let _ := host_text ("after\t", 0);
-      let _ := scoped_name (scope, name);
-      let _ := write 9;
-      let _ := scoped_name (scope, first);
-      let _ := write 10;
-      after_rows (scope, name, rest)
-    )
+  | (layout : workspace, own : tasks, scope : bytes)
+    (name : bytes, after : tasks) : u32 -> match after with
+      | no_tasks                -> 0
+      | more_tasks (item, rest) -> (
+        let task (first, _, _) := item;
+        let place := match waited_scope (layout, own, scope, item) with
+          | listed_scope found -> found
+          | unlisted_scope     -> scope;
+        let _ := host_text ("after\t", 0);
+        let _ := scoped_name (scope, name);
+        let _ := write 9;
+        let _ := scoped_name (place, first);
+        let _ := write 10;
+        after_rows (layout, own, scope) (name, rest)
+      )
 
 let task_rows :=
-  | (scope : bytes, items : tasks) : u32 -> match items with
-    | no_tasks                -> 0
-    | more_tasks (item, rest) -> (
-      let task (name, step, after) := item;
-      let (kind, first, second, _, argv) := action_parts step;
-      let _ := host_text ("task\t", 0);
-      let _ := scoped_name (scope, name);
-      let _ := write 9;
-      let _ := host_text (kind, 0);
-      let _ := optional_field first;
-      let _ := optional_field second;
-      let _ := argument_fields argv;
-      let _ := write 10;
-      let _ := after_rows (scope, name, after);
-      task_rows (scope, rest)
-    )
+  | (layout : workspace, own : tasks, scope : bytes) (items : tasks) : u32 ->
+    match items with
+      | no_tasks                -> 0
+      | more_tasks (item, rest) -> (
+        let task (name, step, after) := item;
+        let (kind, first, second, _, argv) := action_parts step;
+        let _ := host_text ("task\t", 0);
+        let _ := scoped_name (scope, name);
+        let _ := write 9;
+        let _ := host_text (kind, 0);
+        let _ := optional_field first;
+        let _ := optional_field second;
+        let _ := argument_fields argv;
+        let _ := write 10;
+        let _ := after_rows (layout, own, scope) (name, after);
+        task_rows (layout, own, scope) rest
+      )
 
 let member_task_rows :=
-  | (items : members) : u32 -> match items with
+  | (layout : workspace, items : members) : u32 -> match items with
     | no_members                -> 0
     | more_members (item, rest) -> (
       let member (name, _, owned) := item;
-      let _ := task_rows (name, owned);
-      member_task_rows rest
+      let _ := task_rows (layout, owned, name) owned;
+      member_task_rows (layout, rest)
     )
 
 // Check every member, profile and task before the first byte, so a
@@ -363,16 +419,16 @@ let member_task_rows :=
 let publish_workspace :=
   | (_ : request, value : workspace) : u32 -> (
     let workspace (member_list, tool_list, profile_list, task_list) := value;
-    let _ := checked_members (member_list, profile_list);
+    let _ := checked_members (member_list, value);
     let _ := checked_tools tool_list;
     let _ := checked_profiles profile_list;
-    let _ := checked_tasks (task_list, profile_list, task_list);
+    let _ := checked_tasks (value, task_list, "", task_list);
     let _ := host_text ("workspace\n", 0);
     let _ := member_rows member_list;
     let _ := profile_rows profile_list;
     let _ := write 10;
     let _ := tool_rows tool_list;
     let _ := write 10;
-    let _ := task_rows ("", task_list);
-    member_task_rows member_list
+    let _ := task_rows (value, task_list, "") task_list;
+    member_task_rows (value, member_list)
   )
