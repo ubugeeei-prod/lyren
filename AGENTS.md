@@ -33,6 +33,7 @@ start with handoff. Each skill can also be selected by name.
 | [Verify Coda IR and emitted code](.agents/skills/lyren-coda/SKILL.md) | `$lyren-coda` |
 | [Check Tono and proof boundaries](.agents/skills/lyren-tono/SKILL.md) | `$lyren-tono` |
 | [Measure cost and validate optimizations](.agents/skills/lyren-performance/SKILL.md) | `$lyren-performance` |
+| [Profile native processes](.agents/skills/lyren-profiling/SKILL.md) | `$lyren-profiling` |
 | [Test ownership and memory effects](.agents/skills/lyren-resources/SKILL.md) | `$lyren-resources` |
 | [Implement a standard library operation](.agents/skills/lyren-stdlib/SKILL.md) | `$lyren-stdlib` |
 | [Keep instructions reproducible](.agents/skills/lyren-docs/SKILL.md) | `$lyren-docs` |

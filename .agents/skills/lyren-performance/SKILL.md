@@ -24,6 +24,8 @@ Expect `nodes=10000 unchanged=0 leaf=1 shared=10000`. This measures
 invalidation on a synthetic graph. For real discovery and scheduling use
 the [workspace probe](../../../.x/bench/workspace.md). For compiler costs inspect
 [contracts](../../../lyren/.x/spec/31-cost.md) and [inspection tests](../../../tests/compiler/inspection/).
+To profile one native process such as c0 or the seed, follow
+[profiling](../lyren-profiling/SKILL.md).
 
 Report cold, no-op, isolated edit and high fan-out edit separately. Compare
 repeated paired runs under equal conditions. Include sample counts, medians,
