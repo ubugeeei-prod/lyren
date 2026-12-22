@@ -520,14 +520,21 @@ let note_call :=
       | _ -> store_word g 40 head
   )
 
-// Whether a member's signature saturates into a coinductive sum.
+// Whether a member's signature saturates into a coinductive sum, or a
+// value's written type is one.
 let produces_coinductive :=
   | (b e g : bytes) (index : u32) : bool -> (
     let signature := declaration_signature b (declaration_name e index);
-    let arrow := match signature with
+    let typed := match signature with
       | 0 -> 0
-      | _ -> saturated_arrow b (first_child b signature) (inputs_of b e index);
-    let result := result_type b arrow;
+      | _ -> first_child b signature;
+    let arrow := match typed with
+      | 0 -> 0
+      | _ -> saturated_arrow b typed (inputs_of b e index);
+    let result := match true with
+      | _ when 0 < arrow -> result_type b arrow
+      | _ when (form_of g index) == form_value -> typed
+      | _ -> 0;
     let head := match (node_kind b result) == tree_apply with
       | true  -> first_child b result
       | false -> result;
@@ -599,13 +606,6 @@ let check_observations :=
     decide_group b e g root found group_productive rule_productivity
   )
 
-let function_group :=
-  | (g : bytes) (i stop : u32) : bool -> match i < stop with
-    | false -> false
-    | true  -> match (form_of g (group_member g i)) == form_function with
-      | true  -> true
-      | false -> function_group g (i + 1) stop
-
 // Whether a member names a declaration that may diverge.
 let names_diverging :=
   | (g : bytes) (position stop : u32) : bool -> match position < stop with
@@ -630,18 +630,20 @@ let mark_diverging :=
       mark_diverging g root (i + 1) stop
     )
 
-// Check a recursive group that holds a function and no type: its
-// productivity when a member returns a coinductive sum, which never
-// terminates, and its termination otherwise.
+// Check a recursive group of functions and values: its productivity when
+// a member returns a coinductive sum, which never terminates, and its
+// termination otherwise. Values alone that make a coinductive sum, as a
+// stream that names itself in its tail, are not read yet.
 let check_functions :=
   | (b e g : bytes) (root : u32) : u32 -> (
     let start := member_start g root;
     let members := start + (member_count g root);
+    let at := node_start b (declaration_name e root);
     let _ := match true with
       | _ when opposite ((group_status g root) == group_recursive) -> 0
-      | _ when opposite (function_group g start members) -> 0
-      | _ when corecursive b e g start members -> check_observations b e g root
-      | _ -> check_calls b e g root;
+      | _ when opposite (corecursive b e g start members) -> check_calls b e g root
+      | _ when function_group g start members -> check_observations b e g root
+      | _ -> unsupported e missing_recursion at;
     mark_diverging g root start members
   )
 
