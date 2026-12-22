@@ -1,0 +1,84 @@
+// rows crypto_short and crypto_entropy: a live entropy service that returns
+// fewer bytes than requested, and a target without a live service
+// A request for 8 bytes that the service answers with 5 and then 0 ends
+// incomplete after 5 and hands out no bytes, so nothing is padded. A
+// target without a service refuses the request; a seeded generator has
+// another type and cannot take its place. Adjacent cases: one read and
+// two reads that complete, a service failure, an overreported count, an
+// empty request that reads nothing, and a caller that stops early.
+
+let print_hex_digit :=
+  | (digit : u32) : u32 -> match digit < 10 with
+    | true  -> write (48 + digit)
+    | false -> write (87 + digit)
+
+let print_hex_from :=
+  | (region : bytes) (index : u32) : u32 -> match index < (size region) with
+    | false -> 0
+    | true  -> (
+      let byte := get (region, index);
+      let _ := print_hex_digit (byte / 16);
+      let _ := print_hex_digit (byte % 16);
+      print_hex_from region (index + 1)
+    )
+
+let print_entropy :=
+  | (result : entropy_result) : u32 -> match result with
+    | secure_bytes region        -> (
+      let _ := print (bytes "secure bytes ");
+      match size region with
+        | 0 -> print (bytes "(none)")
+        | _ -> print_hex_from region 0
+    )
+    | entropy_incomplete failure -> (
+      let _ := print (bytes "incomplete, ");
+      let _ := print_progress failure;
+      print (bytes ", no bytes")
+    )
+    | entropy_refused            -> print (bytes "refused")
+
+// Finish the request with the scripted service, printing each read.
+let drive_entropy :=
+  | (request : entropy_request) (calls : script) (side : provider) : entropy_request ->
+    match request with
+      | entropy_unavailable   -> entropy_unavailable
+      | entropy_reading state -> match state with
+        | transfer_complete         -> request
+        | transfer_stopped _        -> request
+        | transfer_pending transfer -> match calls with
+          | script_end          -> request
+          | fails (code, _)     -> (
+            let _ := print (bytes "call failed, ");
+            entropy_reading (provider_error code transfer)
+          )
+          | moves (count, rest) -> (
+            let after := call_with count (next_range transfer) side;
+            drive_entropy (entropy_reading (progressed count transfer)) rest after
+          )
+
+let entropy_case :=
+  | (label : bytes) (service : entropy_service) (capacity : u32) (calls : script) -> (
+    let region := alloc capacity;
+    let source := provider (true, bytes "\xa1\xb2\xc3\xd4\xe5\xf6\x07\x18\x29", 0);
+    let _ := print label;
+    let _ := print (bytes ": ");
+    let request := drive_entropy (entropy service region) calls source;
+    let _ := print_entropy (entropy_bytes request region);
+    write 10
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let short := moves (5, moves (0, script_end));
+    let _ := entropy_case (bytes "row crypto_short") live_entropy 8 short;
+    let whole := moves (8, script_end);
+    let _ := entropy_case (bytes "row crypto_entropy") no_entropy 8 whole;
+    let _ := entropy_case (bytes "one read") live_entropy 8 whole;
+    let split := moves (3, moves (5, script_end));
+    let _ := entropy_case (bytes "two reads") live_entropy 8 split;
+    let failing := moves (4, fails (9, script_end));
+    let _ := entropy_case (bytes "failure") live_entropy 8 failing;
+    let _ := entropy_case (bytes "overreport") live_entropy 8 (moves (9, script_end));
+    let _ := entropy_case (bytes "empty") live_entropy 0 whole;
+    entropy_case (bytes "stopped early") live_entropy 8 (moves (3, script_end))
+  )

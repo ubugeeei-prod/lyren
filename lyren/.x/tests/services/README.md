@@ -27,6 +27,7 @@ status 0, an empty stderr and exactly that output.
 | [stdio.lr](stdio.lr) | services_read and services_write over the process's streams | `premature end after 2` for a read of 5 at the end of [stdio.in](stdio.in) |
 | [read_once.lr](read_once.lr) | none: io.read | `up to 3` for a reader that reports 3 for a region of 5, `up to 4` and then `up to 0` from [read_once.in](read_once.in) |
 | [flush.lr](flush.lr) | none: io.flush | `hold e: full`, then `wrote 4 at 0, complete, held 0` for a writer over four bytes holding `abcd` |
+| [entropy.lr](entropy.lr) | crypto_short and crypto_entropy of [crypto.jsonl](../crypto.jsonl), run-time parts | `incomplete, premature end after 5, no bytes` for 5 of 8 bytes; `refused` without a service |
 | [sample.lr](sample.lr) | none: random.distribution.sample | `5,6,1,2,3,4` for a die `uniform (1, 7)` from seed 0, which rejects the words 0 to 3 |
 
 The first line of a row program names its row and repeats its scenario.
@@ -101,6 +102,20 @@ to standard output inside the line. Controls: restarting a stopped flush
 at byte 0, or offering every flush from byte 0, changes the stalled and
 failing lines.
 
+[entropy.lr](entropy.lr) joins [entropy.lr](../../../std/entropy.lr)
+after the transfer library and drives each request with a scripted
+service that holds the bytes a1 b2 c3 d4 e5 f6 07 18 29. For
+crypto_short, a service that gives 5 of 8 bytes and then 0 ends the
+request incomplete after 5 and hands out no bytes. For crypto_entropy, a
+target without a service refuses the request without a read. One read
+and two reads of 3 and 5 hand out a1b2c3d4e5f60718; a failure with code 9
+after 4 bytes and a count of 9 for 8 hand out nothing; an empty request
+is complete without a read; a caller that stops after 3 bytes gets an
+incomplete result. Controls: reading although no service is declared
+turns the crypto_entropy line into secure bytes, and handing out the
+region of a stopped read gives `secure bytes a1b2c3d4e5000000` for
+crypto_short, the predictable padding the row forbids.
+
 [counter.lr](counter.lr) joins the
 [deterministic generators](../../../std/random.lr) after io.lr and
 prints each read in hex. Besides the row it reads across several words
@@ -165,7 +180,11 @@ about 0.42 s of user time on an M-series Mac, within the native fuel.
 ## Not covered
 
 The rows services_alloc, services_target, services_runtime,
-services_clock and services_io have no program.
+services_clock and services_io have no program, nor does crypto_comptime;
+crypto_entropy's static part is the E11 that the
+[std README](../../../std/README.md#secure-entropy) describes, not a
+program, and S0 has no live host entropy service, so entropy.lr scripts
+one.
 services_alloc and the no_alloc and no_heap parts of services_bounded
 and services_arena are static capability checks. C0 performs none, and
 the [generator](../../../generate/README.md) checks them only for the

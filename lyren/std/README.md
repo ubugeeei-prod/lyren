@@ -299,6 +299,26 @@ offset in the region, as any transfer does. The
 [flush program](../.x/tests/services/README.md) checks scripted writers
 and standard output.
 
+## Secure entropy
+
+[entropy.lr](entropy.lr) implements random.entropy of
+[library profile 1](../.x/spec/19-services.md#cryptographic-services)
+on top of the exact transfers of io.lr, joined after it. A target
+declares `live_entropy`, an OS, hardware or platform service that the
+caller holds and reads, or `no_entropy`. `entropy service region` is the
+read_exact transfer of the whole region that the caller finishes with
+its service, or `entropy_unavailable` without a service. A seeded
+generator, a clock or a constant cannot stand in: the states and streams
+of random.lr have other types, and C0 rejects `entropy (source_of s)
+region` with E11. `entropy_bytes request region` then hands out
+`secure_bytes region` only when every byte came from the service; a
+short, failed or overreported read is `entropy_incomplete` with the
+transfer's progress error and hands out no bytes, so nothing the service
+did not write is used and nothing is padded. A request that is still
+pending counts as incomplete too. S0 has no host entropy import, so the
+service in the [entropy program](../.x/tests/services/README.md) is
+scripted.
+
 ## Deterministic generators
 
 [random.lr](random.lr) implements random.seed, random.step,
