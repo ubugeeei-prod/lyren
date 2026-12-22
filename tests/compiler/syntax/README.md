@@ -10,6 +10,7 @@ their documented order, then [checks.lr](checks.lr).
 | --- | --- | --- |
 | Replay | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [bars.lr](bars.lr) | [bars.jsonl](../../../lyren/.x/tests/bars.jsonl) |
 | Limits | [limits.lr](limits.lr) | One byte per run, `n`, `s` or `t` |
+| Sources | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [sources.lr](sources.lr) | The [dependent fixtures](../../dependent/), each followed by NUL |
 
 The runner also builds the [filter](../../../lyren/syntax/main.lr) from
 the library. Through it, it checks a tree, a layout, a recovered source
@@ -53,6 +54,20 @@ The layout must parse to the row's tree and format to itself. The line
 break and LF rewrites must give the same bytes, and the CRLF rewrite the
 same layout with CRLF. The comment rewrite must keep the tree and reach a
 fixed point after one pass.
+
+## Sources
+
+[sources.lr](sources.lr) pins 13 located trees for usage annotations and
+local bindings: a usage per name in a group, a usage name and a
+parenthesized one, a literal other than 0 or 1, a missing quantity, `@`
+after a number, one or two bindings, a product pattern and three broken
+bindings. `let f := (a;` followed by `let g := 0` must close the group
+before `let g` and keep `g` a declaration.
+
+It then reads the 11 top-level fixtures in
+[tests/dependent](../../dependent/). Each must parse completely, lay out
+to the same tree and format to itself. The runner checks the summary
+line, `sources: 13 binder and binding cases, 11 files at a fixed point`.
 
 ## Limits
 
