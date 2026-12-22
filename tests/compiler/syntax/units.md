@@ -29,6 +29,7 @@ unit carries only what its program uses.
 | Lexical | [trees.lr](trees.lr), [format.lr](format.lr), [lexical.lr](lexical.lr) | None |
 | Brackets | [trees.lr](trees.lr), [format.lr](format.lr), [brackets.lr](brackets.lr) | None |
 | Holes | [trees.lr](trees.lr), [format.lr](format.lr), [holes.lr](holes.lr) | None |
+| Edits | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [rows.lr](rows.lr), [edits.lr](edits.lr), without the layout | None |
 | Corpora | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [format.lr](format.lr), [rows.lr](rows.lr), [corpora.lr](corpora.lr) | One of five [elaboration corpora](../../elaboration/) per run |
 
 ## Room
