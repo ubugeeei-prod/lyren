@@ -1,9 +1,11 @@
 // Turn one reply into native tree items, Lean style: the hypotheses in
-// scope, outermost first, then the goal after a turnstile. Labels and
-// descriptions are plain text, so no reply can inject markup or commands.
+// scope, outermost first, then the goal after a turnstile. Labels,
+// descriptions and tooltips are plain text, so no reply can inject markup
+// or commands. An item with a source offset reveals it when selected,
+// through the extension's own command and only for that offset.
 let host_items :=
   | (_ : u32) -> (
-    let _ := emit "function branch(label, icon, children, description) {\n";
+    let _ := emit "function branch(label, icon, children, description, at) {\n";
     let _ := emit "  const state = children.length === 0\n";
     let _ := emit "    ? vscode.TreeItemCollapsibleState.None\n";
     let _ := emit "    : vscode.TreeItemCollapsibleState.Expanded\n";
@@ -12,10 +14,15 @@ let host_items :=
     let _ := emit "    ? new vscode.ThemeIcon(icon)\n";
     let _ := emit "    : icon\n";
     let _ := emit "  item.description = description\n";
+    let _ := emit "  item.tooltip = typeof label === 'string' ? label : label.label\n";
+    let _ := emit "  if (at !== undefined) {\n";
+    let _ := emit "    const title = 'Go to source'\n";
+    let _ := emit "    item.command = {command: REVEAL, title, arguments: [at]}\n";
+    let _ := emit "  }\n";
     let _ := emit "  return {item, children}\n";
     let _ := emit "}\n\n";
-    let _ := emit "function leaf(label, icon, description) {\n";
-    let _ := emit "  return branch(label, icon, [], description)\n";
+    let _ := emit "function leaf(label, icon, description, at) {\n";
+    let _ := emit "  return branch(label, icon, [], description, at)\n";
     let _ := emit "}\n\n";
     let _ := emit "// Only the names before the colon stand out.\n";
     let _ := emit "function named(names, type) {\n";
@@ -39,9 +46,24 @@ let host_scope :=
     let _ := emit "  const stopped = error !== undefined &&\n";
     let _ := emit "    error.offset < ticket.cursor\n";
     let _ := emit "  const title = stopped ? 'Goal where checking stopped' : 'Goal'\n";
-    let _ := emit "  const at = place(ticket.text, context.start)\n";
-    let _ := emit "  const where = `${context.kind} at ${at}`\n";
-    let _ := emit "  return branch(title, 'symbol-namespace', lines, where)\n";
+    let _ := emit "  const start = context.start\n";
+    let _ := emit "  const where = `${context.kind} at ${place(ticket.text, start)}`\n";
+    let _ := emit "  return branch(title, 'symbol-namespace', lines, where, start)\n";
+    emit "}\n\n"
+  )
+
+// The same goal as plain text, Lean style, for the clipboard.
+let host_goal_text :=
+  | (_ : u32) -> (
+    let _ := emit "function goalText(state) {\n";
+    let _ := emit "  const context = state.context\n";
+    let _ := emit "  if (context === undefined) return undefined\n";
+    let _ := emit "  const lines = context.hypotheses.map(group =>\n";
+    let _ := emit "    `${group.names.join(' ')} : ${group.type}`)\n";
+    let _ := emit "  if (context.goal !== undefined) {\n";
+    let _ := emit "    lines.push(`\\u22a2 ${context.goal}`)\n";
+    let _ := emit "  }\n";
+    let _ := emit "  return lines.join('\\n')\n";
     emit "}\n\n"
   )
 
@@ -61,7 +83,8 @@ let host_failure :=
     let _ := emit "  const red = new vscode.ThemeColor('errorForeground')\n";
     let _ := emit "  const icon = new vscode.ThemeIcon('error', red)\n";
     let _ := emit "  const where = `at ${place(ticket.text, error.offset)}`\n";
-    let _ := emit "  return branch(`E${error.code} ${title}`, icon, lines, where)\n";
+    let _ := emit "  const label = `E${error.code} ${title}`\n";
+    let _ := emit "  return branch(label, icon, lines, where, error.offset)\n";
     emit "}\n\n"
   )
 
@@ -79,7 +102,7 @@ let host_render :=
     let _ := emit "  if (name !== undefined) {\n";
     let _ := emit "    const label = named(name.text, name.type)\n";
     let _ := emit "    const where = `at ${place(ticket.text, name.start)}`\n";
-    let _ := emit "    nodes.push(leaf(label, 'symbol-field', where))\n";
+    let _ := emit "    nodes.push(leaf(label, 'symbol-field', where, name.start))\n";
     let _ := emit "  }\n";
     let _ := emit "  if (state.error !== undefined) {\n";
     let _ := emit "    nodes.push(failure(state.error, ticket))\n";

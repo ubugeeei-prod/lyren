@@ -26,6 +26,12 @@ signature. On each binder of its clause the goal is what remains of it,
 as before an introduction: on `x` in `identity` the view lists
 `t : type 0` above `⊢ (t) -> t`.
 
+Selecting the goal, the name or the error moves the cursor to the place
+it describes, which also brings the goal for that place. The view's
+**Copy Goal** button copies the hypotheses and the goal as plain text,
+one per line as the view lists them. Hovering an item shows its whole
+label when a long type does not fit.
+
 ## How it works
 
 The extension holds the goal reporter as `goals.wasm`: the grammar scan,
@@ -42,24 +48,29 @@ theme's colors.
 
 ## Outdated answers
 
-Each check carries a ticket with the document version, the cursor and the
-text that it saw. A newer check terminates the running worker. A reply
-reaches the view only for the latest ticket, and its positions come from
-the text that ticket saw, never from the edited document. Until a reply
-arrives, the view keeps the last answer, says `outdated` next to its
+Each check carries a ticket with the document, its version, the cursor
+and the text that it saw. A newer check terminates the running worker. A
+reply reaches the view only for the latest ticket, and its positions come
+from the text that ticket saw, never from the edited document. Until a
+reply arrives, the view keeps the last answer, says `outdated` next to its
 version and shows progress. A check that times out, traps or writes too
 much clears the view with a message instead of keeping an old answer.
+Selecting an item of an outdated answer moves nothing and says so in the
+status bar, since its offsets belong to an earlier text.
 
 ## Safety with untrusted source
 
 The companion checks source without running it, and it never executes
 workspace code or tools.
 
-- **Nothing to inject.** There is no webview. Tree labels and
-  descriptions are plain text, so no reply can add markup or commands.
+- **Nothing to inject.** There is no webview. Tree labels, descriptions
+  and tooltips are plain text, so no reply can add markup or commands.
+  An item's only command reveals an offset in the same text, and the
+  reveal command checks that offset and the editor's document and version
+  first, since any extension can run it.
 - **No process and no files.** The extension reads the active editor's
   text and its own two bundled files. It starts no process, opens no
-  network connection and writes nothing.
+  network connection and writes nothing but the clipboard, when asked.
 - **Nothing to configure.** It contributes no setting, so a workspace
   cannot point it at another program. It declares support for untrusted
   and virtual workspaces.
@@ -75,7 +86,8 @@ workspace code or tools.
 [`lr editor setup`](../editors/README.md) and its base extension
 `lyren.lyren` own the CLI, the `lyren` language, its grammar and
 configuration, and `lr lsp`. This companion, `lyren.lyren-goals`,
-contributes only the `lyrenGoals.view` view and declares no language. It
+contributes only the `lyrenGoals.view` view and its own **Copy Goal**
+command, `lyrenGoals.copy`, and declares no language. It
 follows the `lyren` language id that the base extension assigns and also
 recognizes `.lr` files by name. It declares no `extensionDependencies`,
 since it needs nothing from the base extension at run time and should
@@ -115,18 +127,23 @@ for f in lyren/lsp/common.lr "$goals"/{identity,manifest,worker,files_main}.lr
 do cat "$f"; echo; done > "$work/files.lr"
 "$work/c0" < "$work/files.lr" > "$work/files.b0"
 "$seed" < "$work/files.b0" > "$work/files"
-for f in lyren/lsp/common.lr "$goals"/{limits,host,tree,session,host_main}.lr
+for f in lyren/lsp/common.lr "$goals"/{limits,host,tree,host_main}.lr
 do cat "$f"; echo; done > "$work/host.lr"
 "$work/c0" < "$work/host.lr" > "$work/host.b0"
 "$seed" < "$work/host.b0" > "$work/host"
+for f in lyren/lsp/common.lr "$goals"/{session,session_main}.lr
+do cat "$f"; echo; done > "$work/session.lr"
+"$work/c0" < "$work/session.lr" > "$work/session.b0"
+"$seed" < "$work/session.b0" > "$work/session"
 for f in lyren/lsp/common.lr "$goals"/{identity,crc,zip,vsix,vsix_main}.lr
 do cat "$f"; echo; done > "$work/vsix.lr"
 "$work/c0" < "$work/vsix.lr" > "$work/vsix.b0"
 "$seed" < "$work/vsix.b0" > "$work/vsix"
-chmod 700 "$work/files" "$work/host" "$work/vsix"
+chmod 700 "$work/files" "$work/host" "$work/session" "$work/vsix"
 printf p | "$work/files" > "$ext/package.json"
 printf w | "$work/files" > "$ext/worker.js"
 "$work/host" < /dev/null > "$ext/extension.js"
+"$work/session" < /dev/null >> "$ext/extension.js"
 for f in package.json extension.js worker.js goals.wasm
 do wc -c < "$ext/$f" | tr -d ' '; cat "$ext/$f"; done > "$work/frames"
 "$work/vsix" < "$work/frames" > "$work/lyren-goals-0.1.0.vsix"
@@ -207,6 +224,12 @@ Expand **Lyren Goals** in the Explorer and check these, in order:
    `x` in the last line. The outer binder shows as `x✝ : u32`.
 5. Open an S0 program such as `lyren/compiler/examples/tree.lr`. The view
    says that S0 source has no dependent goals.
+6. Back in `tests/dependent/reject/proof.lr`, move the cursor to line 1,
+   then select the E38 item. The cursor moves to `witness` at 2:50.
+7. Choose **Copy Goal** in the view's title bar and paste. The text reads
+   `p : (u32) -> type 0`, `witness : (p 0)` and `⊢ (p 1)` on three lines.
+8. Edit the file, then select an item before the answer updates. Nothing
+   moves and the status bar says that the answer is outdated.
 
 ## Checks
 
@@ -227,5 +250,5 @@ above in an editor.
 - The view shows what the reporter knows: the checker's display of
   types, no span ends, and partial state after a rejection. See the
   [reporter's limits](../compiler/dependent/README.md#goals-at-a-cursor).
-- Selecting an item does not move the cursor yet, and the view has no
-  hover or copy action.
+- Hypotheses have no source location to reveal, and Copy Goal copies the
+  goal only, not the error or the name at the cursor.
