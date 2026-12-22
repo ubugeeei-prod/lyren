@@ -2,10 +2,11 @@
 
 Three programs of the [syntax tests](README.md) check
 [numerals.lr](../../../lyren/syntax/numerals.lr), which reads a numeral
-token's exact value into IEEE bits or a fixed decimal coefficient. None of
-them parses, so the [document runner](../document/runner.lr) builds them
-from the arena, the lexer, the output buffer and [checks.lr](checks.lr)
-alone.
+token's exact value into IEEE bits in an explicit rounding mode, and
+[decimal.lr](../../../lyren/syntax/decimal.lr), which reads it into a
+fixed decimal coefficient. None of them parses, so the
+[document runner](../document/runner.lr) builds them from the arena, the
+lexer, the output buffer and [checks.lr](checks.lr) alone.
 
 ## Bits
 
@@ -40,18 +41,33 @@ never called a normal result tiny, raised underflow for an exact
 subnormal or counted the three-quarter tie as tiny failed
 `rounds_normal`, `tiny_normal`, `numeric_tiny` and `tie_normal`.
 
+23 more name the other rounding modes. `1.1` and `-1.1` at binary32 move
+toward zero, positive and negative infinity on their own side, `2049` in
+binary16 ties to the even 2048 or away to 2050, and `1.5` stays exact.
+`1e39` and `-1e39` overflow to infinity where the mode rounds the
+magnitude up, away from zero among them, and to the largest finite value
+otherwise, while `65520` rounds toward zero to 65504 without overflow.
+Toward positive infinity `1e-45` reaches the smallest subnormal and
+2^-126 - 3·2^-152 reaches 2^-126 without underflow, but 2^-126 -
+2^-150, exact with an unbounded exponent, underflows; toward zero
+2^-126 - 2^-152 stays subnormal, and toward negative infinity the
+negative 2^-126 - 3·2^-152 reaches -2^-126. A sixth mode gives no bits.
+Copies that never rounded a direction up, sent every overflow to
+infinity, called a half step not tiny or ignored the sign failed
+`toward_positive`, `largest_toward_zero`, `up_half` and `negative_down`.
+
 Two oracles of the program's own then compute binary32 bits and flags
 with u32 arithmetic, apart from numerals.lr. 2^-k for k from 1 to 151,
 spelled `0.` and 5^k padded to k digits, is exact down to the smallest
 subnormal 2^-149, ties to the even zero at 2^-150 and rounds to zero at
 2^-151, both underflowing. 1,000 integers from the ZX81 generator are
 any u32, one in [2^24, 2^25), where every odd one is a tie, or one below
-2^24, which is exact; the oracle rounds each to 24 significant bits, ties
-to even, and calls it inexact when a bit below them is set. All 1,183
-conversions run in one set of `numeral_work` integers. A copy whose byte
-spans lost their two spare bytes failed `bits_half` with `1fff`. The
-runner checks
-`bits: 11 literal vectors and 21 cases, binary16 to binary128, 151 powers of one half, 1000 integers and their flags`.
+2^24, which is exact, each with a drawn sign and mode; the oracle rounds
+each to 24 significant bits in its mode and calls it inexact when a bit
+below them is set. All 1,206 conversions run in one set of `numeral_work`
+integers. A copy whose byte spans lost their two spare bytes failed
+`bits_half` with `1fff`. The runner checks
+`bits: 11 literal vectors, 21 cases and 23 in other modes, binary16 to binary128, 151 powers of one half, 1000 signed integers in drawn modes, all with their flags`.
 
 ## Agreement
 
@@ -78,11 +94,18 @@ to 999 and 9.99 is exact; -9.995 overflows and -9.99 gives -999.
 scale both ways. 38 nines and `0.1` at `decimal 38 38` fill the widest
 form, `1e38` overflows it, and `1e-380` rounds to 0. p 0, p 39, s above
 p, `1.2.3` and a bare `1e` give no coefficient, and `2.5` after them
-rounds to 2. Then a ZX81 generator draws 1,000 numerals of up to six
-digits with up to three after the point, a sign, p up to 6 and s up to
+rounds to 2. Ten more take the other modes: toward zero 9.995 is 999
+without overflow, toward positive infinity 9.991 overflows while -9.991
+gives -999, toward negative infinity -9.991 overflows, away from zero
+0.005, -0.005 and 2.5 give 1, -1 and 3, toward positive infinity -0.001
+gives 0 without a minus, 1.25 stays exact, and a sixth mode gives
+nothing. Then a ZX81 generator draws 1,000 numerals of up to six digits
+with up to three after the point, a sign, a mode, p up to 6 and s up to
 p, and an oracle of u32 arithmetic, apart from numerals.lr, rounds each
-to even and calls it overflowed at 10^p. Copies of numerals.lr that
+in its mode and calls it overflowed at 10^p. Copies of decimal.lr that
 truncated, admitted 10^p itself, wrote `-0` or sized the division by n
 alone, which read `1e-380` as 2, failed `numeric_decimal` twice,
-`unsigned_zero` and `tiny`. The runner checks
-`decimals: 25 cases, 1000 drawn, 421 past their precision`.
+`unsigned_zero` and `tiny`, and the drawn numerals alone catch copies of
+numerals.lr that never round a direction up or ignore the sign. The
+runner checks
+`decimals: 25 cases and 10 in other modes, 1000 drawn, 421 past their precision`.

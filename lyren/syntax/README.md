@@ -29,8 +29,9 @@ observe.lr, which takes about 7 KB of C0's input.
 
 [text.lr](text.lr) reads the [contents](#literal-contents) of a string
 literal and [numerals.lr](numerals.lr) the [IEEE bits](#numeral-bits) of
-a decimal numeral. Each needs only arena.lr, so a unit that holds a tree
-image but no parser can append it too.
+a decimal numeral, and [decimal.lr](decimal.lr), after numerals.lr, its
+coefficient in a fixed decimal form. Each needs only arena.lr, so a unit
+that holds a tree image but no parser can append it too.
 
 The filter reads a request byte, then the source, on standard input.
 Request `T` prints `parsed` or `recovered`, then the tree. Request `F`
@@ -492,13 +493,13 @@ bytes of U+1F600.
 
 ## Numeral bits
 
-`numeral_bits b out work start end width` in [numerals.lr](numerals.lr) reads
-the source from `start` to `end` as an exact signed decimal: an optional
-minus, digits with at most one point and an optional exponent after `e`
-or `E` with an optional sign. It writes the IEEE bits of binary16,
-binary32, binary64 or binary128, as `width` names, into `out` as
-lowercase hex after its eight-byte header, most significant digit first,
-and returns true with the
+`numeral_bits b out work start end width mode` in [numerals.lr](numerals.lr)
+reads the source from `start` to `end` as an exact signed decimal: an
+optional minus, digits with at most one point and an optional exponent
+after `e` or `E` with an optional sign. It writes the IEEE bits of
+binary16, binary32, binary64 or binary128, as `width` names, rounded once
+in `mode`, into `out` as lowercase hex after its eight-byte header, most
+significant digit first, and returns true with the
 [flags](../.x/spec/15-numeric.md#floating-semantics) of the conversion,
 the sum of `numeral_inexact`, `numeral_underflow` and `numeral_overflow`.
 A value that is not exactly representable is inexact, one that rounds to
@@ -519,6 +520,21 @@ rounds up to 2^-126, still underflows, and 2^-126 - 2^-152 does not. The
 - A value past the largest finite one, or a tie halfway to the next
   power, rounds to infinity: `65520` is `7c00` in binary16.
 
+The [numeric profile](../.x/spec/15-numeric.md#floating-semantics) has
+every rounding take its mode explicitly, and a literal takes
+`numeral_nearest_even`. The others are `numeral_nearest_away`,
+`numeral_toward_zero`, `numeral_toward_positive` and
+`numeral_toward_negative`. A direction moves the magnitude up only on its
+own side of zero, so `1.1` at binary32 is `3f8ccccd` toward positive
+infinity and `-1.1` is `bf8ccccc`. Past the largest finite value a mode
+that rounds the magnitude up, or either nearest mode, gives infinity and
+the others the largest finite value, both overflowing, so `1e39` toward
+zero is `7f7fffff`. Tininess after rounding follows the mode too: rounding
+toward positive infinity takes 2^-126 - 3·2^-152 to 2^-126 without
+underflow, as an unbounded exponent rounds it there as well, while
+2^-126 - 2^-150, exact with an unbounded exponent, still underflows.
+Another mode returns false.
+
 The arithmetic uses six unsigned integers of 160 bytes, which
 `numeral_work 0` allocates once and every call reuses, so converting
 numerals allocates nothing. Each step reads and writes only the low bytes
@@ -532,19 +548,20 @@ those integers, such as `1e-380` in binary128, a malformed numeral or
 another width returns false and leaves `out` empty. So the work per
 numeral is bounded and never a rounded guess.
 
-`numeral_decimal b out work start end p s` reads the same exact value
-into the fixed decimal form `decimal p s` of the
+`numeral_decimal b out work start end p s mode` in [decimal.lr](decimal.lr)
+reads the same exact
+value into the fixed decimal form `decimal p s` of the
 [numeric profile](../.x/spec/15-numeric.md#decimal-and-storage): the
-coefficient c nearest to the value times 10^s, ties to even, rounded
-once, written in decimal with a minus only before a nonzero negative c,
-since the form has no signed zero. It returns true, with
-`numeral_inexact` when rounding changed the value, or false with
-`numeral_overflow` when abs(c) reaches 10^p after rounding, writing
-nothing. So `numeric_decimal` of [numeric.jsonl](../.x/tests/numeric.jsonl),
-9.995 at `decimal 3 2`, overflows: it rounds to the even 1000, which three
-digits cannot hold, while 9.985 rounds to 998. p outside 1 to 38, s above
-p, a malformed numeral or one past the bounds above returns false with no
-flag.
+coefficient c, the value times 10^s rounded once in `mode`, written in
+decimal with a minus only before a nonzero negative c, since the form has
+no signed zero. It returns true, with `numeral_inexact` when rounding
+changed the value, or false with `numeral_overflow` when abs(c) reaches
+10^p after rounding, writing nothing. So `numeric_decimal` of
+[numeric.jsonl](../.x/tests/numeric.jsonl), 9.995 at `decimal 3 2` to
+nearest even, overflows: it rounds to the even 1000, which three digits
+cannot hold, while 9.985 rounds to 998 and 9.995 toward zero to 999. p
+outside 1 to 38, s above p, another mode, a malformed numeral or one past
+the bounds above returns false with no flag.
 
 ## Not yet
 
