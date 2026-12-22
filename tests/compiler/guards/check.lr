@@ -1,0 +1,111 @@
+// Check every guard row with a fixture through the next-dialect checker
+// in lyren/elaborate and compare the verdict with the row's expect field.
+// A rejection must name the expected rule. Unsupported input and an
+// exhausted limit never pass as a rejection. A row without a fixture is
+// listed as pending, and every fixture must belong to exactly one row.
+let expected_verdict :=
+  | (input : bytes) (start stop : u32) : u32 -> match true with
+    | _ when same_text input start stop "accepted" -> 0
+    | _ when same_text input start stop "rejected" -> verdict_rejected
+    | _ when same_text input start stop "unsupported" -> verdict_unsupported
+    | _ -> fail_replay "rows" "unknown status"
+
+// The detail word a row expects next to its status, if any.
+let expected_detail :=
+  | (input : bytes) (kind start stop : u32) : (u32, u32) -> match kind with
+    | 1 -> text_field input "\"rule\"" start stop
+    | 2 -> text_field input "\"feature\"" start stop
+    | _ -> (stop, stop)
+
+let observed_detail :=
+  | (e : bytes) : bytes -> match verdict e with
+    | 1 -> rule_word (verdict_detail e)
+    | 2 -> feature_word (verdict_detail e)
+    | _ -> ""
+
+let compare_verdict :=
+  | (input e : bytes) (start stop : u32) : u32 -> (
+    let (status, status_end) := text_field input "\"status\"" start stop;
+    let kind := expected_verdict input status status_end;
+    let (detail, detail_end) := expected_detail input kind start stop;
+    let same_kind := kind == (verdict e);
+    match true with
+      | _ when opposite same_kind -> fail_replay "verdict" "differs from the status"
+      | _ when same_text input detail detail_end (observed_detail e) -> 0
+      | _ -> fail_replay "verdict" "names another rule or feature"
+  )
+
+// Whether a guard slot of the tree contains the offset. The tree height
+// is bounded by the parser, and so is this walk.
+let guard_contains :=
+  | (b : bytes) (node at : u32) : bool -> match node with
+    | 0 -> false
+    | _ -> (
+      let inside := match (node_start b node) < (at + 1) with
+        | true  -> at < (node_end b node)
+        | false -> false;
+      match true with
+        | _ when inside -> match (node_kind b node) == tree_guard with
+          | true  -> true
+          | false -> guard_contains b (first_child b node) at
+        | _ -> guard_contains b (next_sibling b node) at
+    )
+
+// A scenario row describes its probe. Its rejection must come from the
+// guard itself, not from a later consequence such as a use after a move.
+let check_location :=
+  | (input b e : bytes) (root start stop : u32) : u32 -> (
+    let (probe, probe_end) := text_field input "\"probe\"" start stop;
+    let scenario := probe < probe_end;
+    match true with
+      | _ when opposite scenario -> 0
+      | _ when opposite ((verdict e) == verdict_rejected) -> 0
+      | _ when guard_contains b root (verdict_offset e) -> 0
+      | _ -> fail_replay "verdict" "lies outside the guard"
+  )
+
+let check_row :=
+  | (input b e : bytes) (start stop fixtures n : u32) : u32 -> (
+    let (id, id_stop) := text_field input "\"id\"" start stop;
+    let found := find_fixture input fixtures n id id_stop;
+    let _ := print_span input id id_stop;
+    match found == n with
+      | true  -> (
+        let _ := print_text " pending\n" 0;
+        0
+      )
+      | false -> (
+        let root := parse_fixture b input found (fixture_end input found n);
+        let _ := elaborate_unit b e root;
+        let _ := write 32;
+        let _ := print_outcome e;
+        let _ := write 10;
+        let _ := compare_verdict input e start stop;
+        let _ := check_location input b e root start stop;
+        1
+      )
+  )
+
+let check_rows :=
+  | (input b e : bytes) (i fixtures n matched : u32) : u32 -> match i < fixtures with
+    | false -> matched
+    | true  -> (
+      let stop := line_end input i fixtures;
+      let used := match stop == i with
+        | true  -> 0
+        | false -> check_row input b e i stop fixtures n;
+      check_rows input b e (stop + 1) fixtures n (matched + used)
+    )
+
+let main :=
+  | (_ : u32) -> (
+    let input := alloc replay_input_limit;
+    let n := read_input input 0;
+    let b := alloc syntax_arena_size;
+    let e := alloc elaborate_arena_size;
+    let fixtures := first_fixture input 0 n;
+    let matched := check_rows input b e 0 fixtures n 0;
+    match matched == (count_fixtures input fixtures n 0) with
+      | true  -> print_text "guards: every fixture checked against its row\n" 0
+      | false -> fail_replay "fixtures" "a fixture has no row or two rows"
+  )
