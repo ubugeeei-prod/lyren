@@ -139,7 +139,7 @@ line, `sources: 29 cases, 9 layouts, 11 files at a fixed point`.
 ## Tokens
 
 [tokens.lr](tokens.lr) lists the token table, each kind with its byte
-span, for 31 sources written from the
+span, for 40 sources written from the
 [source profile](../../../lyren/.x/spec/03-syntax.md). Malformed UTF-8
 gives one error token per byte: a lone `ff` between two names, as in
 `syntax_invalid` of [syntax.jsonl](../../../lyren/.x/tests/syntax.jsonl),
@@ -164,6 +164,14 @@ the closing line has spaces makes the literal one error token. An
 unclosed literal is one error token up to the end of input, including a
 declaration after it, and a run of three on one line is one error token.
 
+Nine read raw strings for `syntax_raw`. The bytes of R214, `raw "\n${x}"`,
+and of R219, `raw "\d+"`, are one string each, prefix included. In
+`raw "a\" x` the backslash escapes nothing, so the string ends at the
+second quote. Spaces and a tab may separate `raw` from its quote, and a
+multiline string can be raw. A raw string open at the end of input is an
+error token. `raw x`, `raws "x"` and `raw` before a quote on the next
+line keep `raw` or `raws` a name.
+
 One literal with 8,000 holes in a row stays one token, so the lexer
 leaves each hole before the next, and so does one multiline string of
 15,000 lines. In 10,000 lines of `a """`, each of which opens a string
@@ -186,7 +194,7 @@ the same arena gives the tokens of the clean parse again.
 The runner checks the summary line:
 
 ```text
-tokens: 31 cases, 8000 holes and 15000 lines in one literal, 10000 unclosed, 5 layouts, 1 edit
+tokens: 40 cases, 8000 holes and 15000 lines in one literal, 10000 unclosed, 5 layouts, 1 edit
 ```
 
 ## Limits

@@ -100,6 +100,13 @@ ran out of native fuel. A run of three or more on one line, as in
 `"""x"""`, stays one error token. A multiline string reads no holes yet.
 Its lines are text up to the closing line.
 
+The name `raw` followed by a quote, after optional spaces and tabs on the
+same line, makes that string raw, and one string token covers both, as
+in `raw "\d+"`. A raw string has no escapes and no holes, so in
+`raw "a\" x` the second quote ends it. A multiline string can be raw too.
+`raw` before anything else, or before a quote on the next line, stays a
+name. A raw string inside a hole is still read as an ordinary one.
+
 The layout keeps every byte of a string token, so the indentation inside
 a multiline string never moves. A header that holds one leaves its line,
 and its clause list keeps its arrows unaligned.
@@ -334,10 +341,11 @@ reaches the token limit near 52 KB.
 
 ## Not yet
 
-Comparison chains, declared precedence graphs, raw strings and exponents
-in numbers are missing. The tree keeps a string with holes or lines as
-one leaf. It does not parse the expressions in holes, and no consumer
-yet strips the framing and indentation of a multiline string. Names use
+Comparison chains, declared precedence graphs and exponents in numbers
+are missing. The tree keeps a string with holes, lines or the raw prefix
+as one leaf. It does not parse the expressions in holes, and no consumer
+yet strips the framing and indentation of a multiline string or reads a
+raw one: the next-dialect checker reports it unsupported. Names use
 the ranges above, not the full Unicode identifier properties, and are
 not normalized to NFC. The layout knows no grapheme rule beyond the
 combining marks, counts one column for a wide character and does not

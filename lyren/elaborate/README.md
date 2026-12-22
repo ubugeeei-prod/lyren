@@ -122,7 +122,8 @@ parenthesized expression, a sequence `(a; b)`, a clause value such as
   `\n`, `\r`, `\t`, `\0` and `\u{H}` with one to six hex digits that
   name a scalar, outside the surrogates. Any other escape, `\xHH`
   included, is a literal error at its backslash. `${` opens an
-  interpolation, which is unsupported. Byte literals are unsupported,
+  interpolation, which is unsupported, and so is a raw literal such as
+  `raw "\d+"`, which keeps its backslashes. Byte literals are unsupported,
   so naming `bytes` is never an unknown name. So is an integer scalar
   other than `u8` and `u32`, such as `i8` or `u128`, unless the unit
   declares that name.
