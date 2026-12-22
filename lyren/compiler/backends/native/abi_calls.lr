@@ -18,16 +18,19 @@ let c_result := (
 
 // The parameters in order. A Lyren bytes value crosses as a span of u8:
 // two consecutive parameters, the address of its first byte, then its
-// length, each an unsigned integer of the target's width. A callback, a
-// function with its own result and parameters, crosses as two consecutive
-// parameters too: its code pointer, then its context, a data address that
-// each invocation passes as its first parameter, before the callback's
-// own. A code pointer is a thin pointer of the target's width, kept
-// apart from data addresses.
+// length, each an unsigned integer of the target's width. An owned span
+// adds two more, a context and the code pointer of a nonthrowing release
+// function, void (void *context, void *address, size_t length), that takes
+// the original address and length. A callback, a function with its own
+// result and parameters, crosses as two consecutive parameters: its code
+// pointer, then its context, a data address that each invocation passes as
+// its first parameter, before the callback's own. A code pointer is a thin
+// pointer of the target's width, kept apart from data addresses.
 let c_params := (
   | c_params_end
   | c_param (c_value, c_params)
   | c_bytes_param c_params
+  | c_owned_param c_params
   | c_callback_param (c_result, c_params, c_params)
 )
 
@@ -93,8 +96,8 @@ let c_narrower :=
     | true  -> x
     | false -> y
 
-// C parameters, counting a span or a callback as two, up to the first count
-// above the limit.
+// C parameters, counting a span or a callback as two and an owned span as
+// four, up to the first count above the limit.
 let c_param_count :=
   | (params : c_params, n : u32) : u32 -> match params with
     | c_params_end                   -> n
@@ -104,6 +107,9 @@ let c_param_count :=
     | c_bytes_param later            -> match c_param_limit < (n + 2) with
       | true  -> n + 2
       | false -> c_param_count (later, n + 2)
+    | c_owned_param later            -> match c_param_limit < (n + 4) with
+      | true  -> n + 4
+      | false -> c_param_count (later, n + 4)
     | c_callback_param (_, _, later) -> match c_param_limit < (n + 2) with
       | true  -> n + 2
       | false -> c_param_count (later, n + 2)
@@ -135,10 +141,10 @@ let c_span_pair :=
     c_param (c_scalar c_address, c_param (c_scalar length, later))
   )
 
-// A callback's code pointer and context as the two parameters before
-// later. The code pointer is lowered as a data address of the same width
-// would be.
-let c_callback_pair :=
+// Two addresses as the two parameters before later: a callback's code
+// pointer and context, or an owned span's context and release function. A
+// code pointer is lowered as a data address of the same width would be.
+let c_address_pair :=
   | (later : c_params) : c_params ->
     c_param (c_scalar c_address, c_param (c_scalar c_address, later))
 
@@ -153,19 +159,30 @@ let c_pieces_then :=
         c_piece (from + shift, count, home, c_pieces_then (c_pieces_end, later, shift))
 
 // The first two arguments, lowered as consecutive parameters, joined into
-// the pieces of one: a span's address and length, or a callback's code
-// pointer and context. The second starts at the address's width.
-let c_paired :=
-  | (passing : c_passing, t : c_target) : c_passing -> match passing with
+// the pieces of one, those of the second shift bytes up.
+let c_joined :=
+  | (passing : c_passing, shift : u32) : c_passing -> match passing with
     | c_passing_refused fault -> c_passing_refused fault
     | c_passing_ok passed     -> match passed with
       | c_passed_end               -> passing
       | c_passed_as (first, later) -> match later with
         | c_passed_end                -> passing
-        | c_passed_as (second, after) -> (
-          let width := c_type_size (t, c_address);
-          c_passing_ok (c_passed_as (c_pieces_then (first, second, width), after))
-        )
+        | c_passed_as (second, after) ->
+          c_passing_ok (c_passed_as (c_pieces_then (first, second, shift), after))
+
+// A span's address and length, or a callback's code pointer and context,
+// joined into one argument whose second part starts at the address's width.
+let c_paired :=
+  | (passing : c_passing, t : c_target) : c_passing ->
+    c_joined (passing, c_type_size (t, c_address))
+
+// An owned span's address, length, context and release function joined
+// into one argument, each part an address's width after the one before.
+let c_owned_joined :=
+  | (passing : c_passing, t : c_target) : c_passing -> (
+    let width := c_type_size (t, c_address);
+    c_joined (c_joined (c_paired (passing, t), 2 * width), 3 * width)
+  )
 
 // The class of eightbyte e, merged over its members: INTEGER 1 and SSE 2,
 // ordered so that merging keeps the smaller, and 3 before any member.
@@ -250,8 +267,12 @@ let sysv_params :=
         let pair := c_span_pair (linux_sysv64, later);
         c_paired (sysv_params (pair, position, used), linux_sysv64)
       )
+      | c_owned_param later            -> (
+        let four := c_span_pair (linux_sysv64, c_address_pair later);
+        c_owned_joined (sysv_params (four, position, used), linux_sysv64)
+      )
       | c_callback_param (_, _, later) -> (
-        let pair := c_callback_pair later;
+        let pair := c_address_pair later;
         c_paired (sysv_params (pair, position, used), linux_sysv64)
       )
       | c_param (value, later)         -> (
@@ -340,8 +361,12 @@ let arm_params :=
         let pair := c_span_pair (board_aapcs32, later);
         c_paired (arm_params (pair, position, ncrn, nsaa), board_aapcs32)
       )
+      | c_owned_param later            -> (
+        let four := c_span_pair (board_aapcs32, c_address_pair later);
+        c_owned_joined (arm_params (four, position, ncrn, nsaa), board_aapcs32)
+      )
       | c_callback_param (_, _, later) -> (
-        let pair := c_callback_pair later;
+        let pair := c_address_pair later;
         c_paired (arm_params (pair, position, ncrn, nsaa), board_aapcs32)
       )
       | c_param (value, later)         -> (
@@ -411,12 +436,18 @@ let c_lower :=
 let c_invocation_params :=
   | (params : c_params) : c_params -> c_param (c_scalar c_address, params)
 
+// An owned span's release function is a callback that returns void. Its
+// own parameters, after the context, are the original address and length.
+let c_release_params :=
+  | (t : c_target) : c_params -> c_span_pair (t, c_params_end)
+
 // The parameters with an output pointer after the last one.
 let c_with_slot :=
   | (params : c_params) : c_params -> match params with
     | c_params_end           -> c_param (c_scalar c_address, c_params_end)
     | c_param (value, later) -> c_param (value, c_with_slot later)
     | c_bytes_param later    -> c_bytes_param (c_with_slot later)
+    | c_owned_param later    -> c_owned_param (c_with_slot later)
     | c_callback_param (result, own, later) ->
       c_callback_param (result, own, c_with_slot later)
 

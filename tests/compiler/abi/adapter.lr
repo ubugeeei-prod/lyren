@@ -12,8 +12,8 @@
 //   calls the provider.
 // - Mode n: both at once, for a subject that calls inner: the caller of the
 //   subject's export adapter, and inner's first block jumps to an adapter
-//   that calls the provider for outer, or for each the callback that the
-//   caller passed, whose code is part of the caller.
+//   that calls the provider for outer, or a function whose code is part of
+//   the caller: for each the callback, for ingest the release function.
 //
 // The subject is c for change, ly_change of the peer fixtures, a for add,
 // their ly_add, s for seven, whose seventh word goes on the stack, m for
@@ -23,9 +23,9 @@
 // whose u64 values are two words each, f for negate and p for swap, whose
 // floating values go in SSE registers, d for digest, which passes a span,
 // l for digest after five words, n for note, which returns void, r for
-// ready, which takes no parameters, b for bell, which does neither, or e
-// for each, which takes a callback. A trap in an adapter or in Lyren code
-// exits with status 1.
+// ready, which takes no parameters, b for bell, which does neither, e for
+// each, which takes a callback, or i for ingest, which takes an owned span.
+// A trap in an adapter or in Lyren code exits with status 1.
 
 // Copy part of src into dst from at on.
 let put_from :=
@@ -116,8 +116,9 @@ let measured :=
 // returns one, digest passes a u32 and a span and returns a u32, or as l
 // five u32 and a span split between r9 and the stack, note passes a u32
 // and returns void, ready passes nothing and returns a u32, bell passes
-// nothing and returns void, and each passes a callback from a u32 to a
-// u32, then a u32, and returns a u32.
+// nothing and returns void, each passes a callback from a u32 to a u32,
+// then a u32, and returns a u32, and ingest passes an owned span and
+// returns an i32 status.
 let subject_signature :=
   | (subject : u32) : (c_result, c_params) -> (
     let word := c_returning (c_scalar (c_unsigned 32));
@@ -142,6 +143,7 @@ let subject_signature :=
         let shape := rectangle 0;
         (c_returning shape, c_param (shape, words_of (1, c_params_end)))
       )
+      | 105 -> (c_returning (c_scalar (c_signed 32)), c_owned_param c_params_end)
       | 107 -> (word, words_of (1, c_params_end))
       | 108 -> (word, words_of (5, c_bytes_param c_params_end))
       | 109 -> (c_returning (measured 0), words_of (2, c_params_end))
@@ -161,13 +163,15 @@ let subject_signature :=
 
 // A variant of peers.lr shares its subject's C signature: B, measure with a
 // provider's invalid Boolean, G, grow with a y its result cannot hold, E
-// and N, digest's callers passing a null address with length 0 and 1, and
-// U and Z, each's callers passing a null code pointer with n 0 and 4.
+// and N, digest's callers passing a null address with length 0 and 1, U
+// and Z, each's callers passing a null code pointer with n 0 and 4, and I,
+// ingest's caller passing a frame with a wrong count.
 let base_subject :=
   | (subject : u32) : u32 -> match subject with
     | 66 -> 109
     | 69 -> 100
     | 71 -> 103
+    | 73 -> 105
     | 78 -> 100
     | 85 -> 101
     | 90 -> 101
@@ -232,15 +236,17 @@ let link_import :=
     linked (elf, provider, adapter, made)
   )
 
-// inner's adapter: for outer an import of the provider at provider_at, or
-// for each an invocation of the callback that the caller passed. Either
-// way inner's C signature takes a u32 and returns one.
+// inner's adapter: for outer an import of the provider at provider_at,
+// taking and returning a u32, for each an invocation of the callback that
+// the caller passed, of the same signature, and for ingest one of the
+// owned span's release function.
 let inner_adapter :=
   | (subject : u32, provider_at : u32, out : bytes) : x64_adapter -> (
     let word := c_returning (c_scalar (c_unsigned 32));
     let one := words_of (1, c_params_end);
     match subject with
       | 101 -> x64_invoke (word, one, out)
+      | 105 -> x64_invoke (c_void, c_release_params linux_sysv64, out)
       | _   -> x64_import (word, one, provider_at, out)
   )
 

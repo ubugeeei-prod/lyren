@@ -156,14 +156,27 @@ let x64_callback :=
     c_struct (c_member ("code", c_address, context))
   )
 
+// An owned span's pieces hold its address, length, context and release
+// function from bytes 0, 8, 16 and 24, as a record of those four would.
+// After the copy of its bytes, Lyren code gets each as two words, to call
+// the release function with the original address and length.
+let x64_owner :=
+  | (_ : u32) : c_value -> (
+    let release := c_member ("release", c_address, c_members_end);
+    let context := c_member ("context", c_address, release);
+    let length := c_member ("length", c_unsigned 64, context);
+    c_struct (c_member ("address", c_address, length))
+  )
+
 // The words of the parameters from n on: those of each member, two for a
-// span and four for a callback.
+// span, ten for an owned span and four for a callback.
 let x64_words :=
   | (params : c_params, n : u32) : u32 -> match params with
     | c_params_end                  -> n
     | c_param (value, rest)         ->
       x64_words (rest, x64_member_words (c_value_members value, n))
     | c_bytes_param rest            -> x64_words (rest, n + 2)
+    | c_owned_param rest            -> x64_words (rest, n + 10)
     | c_callback_param (_, _, rest) -> x64_words (rest, n + 4)
 
 // The words of a function's input and of its result, counting the one word
@@ -173,6 +186,7 @@ let x64_input_words :=
     | c_params_end       -> 1
     | c_param _          -> x64_words (params, 0)
     | c_bytes_param _    -> x64_words (params, 0)
+    | c_owned_param _    -> x64_words (params, 0)
     | c_callback_param _ -> x64_words (params, 0)
 
 let x64_result_words :=
@@ -326,7 +340,8 @@ let x64_lift_span :=
 
 // The words of the first parameter from its pieces, and the parameters
 // after it. A callback's code pointer and context pass through unchecked:
-// only an invocation needs the code pointer.
+// only an invocation needs the code pointer. So do an owned span's after
+// the copy of its bytes, which leaves their homes as they were.
 let x64_parameter :=
   | (out : bytes, at : u32, params : c_params, pieces : c_pieces)
     : (bool, u32, c_params) -> match params with
@@ -334,6 +349,13 @@ let x64_parameter :=
     | c_bytes_param rest            -> (
       let (fine, next) := x64_lift_span (out, at, pieces);
       (fine, next, rest)
+    )
+    | c_owned_param rest            -> (
+      let (lifted, spanned) := x64_lift_span (out, at, pieces);
+      let (fine, next) := x64_argument (out, spanned, x64_owner 0, pieces);
+      match lifted with
+        | true  -> (fine, next, rest)
+        | false -> (false, next, rest)
     )
     | c_param (value, rest)         -> (
       let (fine, next) := x64_argument (out, at, value, pieces);
@@ -364,6 +386,7 @@ let x64_inputs :=
     | c_params_end       -> (true, x64_push_word (out, x64_two (out, at, 49, 192)))
     | c_param _          -> x64_arguments (out, at, params, passed)
     | c_bytes_param _    -> x64_arguments (out, at, params, passed)
+    | c_owned_param _    -> x64_arguments (out, at, params, passed)
     | c_callback_param _ -> x64_arguments (out, at, params, passed)
 
 // Fuel, then a B0 call: the return address after these instructions, 7, 3,
