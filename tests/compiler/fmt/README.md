@@ -52,27 +52,39 @@ library itself, parse as the next dialect and lay out like it.
 ## Respaced variants
 
 [variants.lr](variants.lr) formats each of these sources once more after
-[respace.lr](respace.lr) rewrites every space outside literals and
-comments. The sources take the rewrites in turn: a line break, CRLF, a
-tab, or a line comment on a line of its own. The comments land between
-tokens inside groups, headers and clauses, where the sources themselves
-rarely have one. Sources over 24 KiB, which respace.lr does not hold,
-have no variant.
+[respace.lr](respace.lr) rewrites its spaces outside literals and
+comments. The sources take five rewrites in turn:
+
+| Rewrite | Each space becomes | The layout must also |
+| --- | --- | --- |
+| `n` | A line break | |
+| `r` | CRLF | |
+| `t` | A tab | Equal the source's |
+| `b` | A line break, if it is a single space between two tokens, neither of them a comment | Equal the source's |
+| `c` | A line comment on a line of its own | |
+
+The comments land between tokens inside groups, headers and clauses,
+where the sources themselves rarely have one. Sources over 24 KiB, which
+respace.lr does not hold, have no variant.
 
 Each variant must either lay out at a fixed point that check.lr accepts
 or be refused at the source or the layout limit. A variant keeps the
 tokens of a source that formats, so no other limit applies. The checker
 skips a variant whose path, text and layout would exceed its 80 KiB
-input. A tab is whitespace between tokens like a space, so a tab variant
-must also get the verdict of its source and, once laid out, exactly the
-source's layout.
+input. A tab is whitespace between tokens like a space, and by the
+layout rules a line break between two tokens never changes a layout, so
+a `t` or `b` variant must also get the verdict of its source and, once
+laid out, exactly the source's layout.
 
 When this was written the tally read `fmt: variants at a fixed point, 307
-laid out, 26 kept, 0 too large to check, 1 refused at a limit`. A layout
-that keeps a token on the line of the comment before it passes every
-other check here and fails on a comment variant with `formatted text
-recovered`. A lexer that does not take a tab for whitespace fails the tab
-rule.
+laid out, 26 kept, 0 too large to check, 1 refused at a limit`. Each of
+these faults passes every other check here and fails on a variant:
+
+- A layout that keeps a token on the line of the comment before it fails
+  on a `c` variant with `formatted text recovered`.
+- A lexer that does not take a tab for whitespace fails on a `t` variant.
+- A layout that keeps a line break between two tokens from the source
+  fails on a `b` variant.
 
 ## Run on Apple silicon
 
@@ -81,7 +93,7 @@ then build check.lr and respace.lr after the seven `lyren/syntax`
 sources and `tests/compiler/syntax/rewrite.lr` like any C0 unit. The
 runner's `main` assembles both with the Linux filter, so replace it with
 one that takes their paths as the third and fourth arguments. On Apple
-silicon both scans over 334 sources took 37 s, mostly in process
+silicon both scans over 334 sources took 38 s, mostly in process
 start-up. A source starts `lr` twice in the first scan and the checker
-once, and in the second a tab variant starts both one more time. Each
-`lr` starts its filter.
+once, and in the second a `t` or `b` variant starts both one more time.
+Each `lr` starts its filter.
