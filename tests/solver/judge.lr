@@ -1,0 +1,152 @@
+// lint: width=88
+// Observations: 1 checked, 2 open, 3 invalid, 4 identical, 5 unsupported,
+// 6 different, 7 unknown, 8 refuted model, 9 rejected session, 10 bad
+// fixture, 11 proof never replayed. Context word 7 keeps a cost or reason.
+let note :=
+  | (ctx : bytes) (detail observation : u32) : u32 -> (
+    let _ := store_word ctx 7 detail;
+    observation
+  )
+
+// The verdict of the first replay in an output, or 99 without one.
+let verdict_at :=
+  | (results : bytes) (base : u32) : u32 -> (
+    let at := find_record results base 12 0;
+    match at with
+      | 0 -> 99
+      | _ -> load_word results (at + 1)
+  )
+
+let replay_observation :=
+  | (ctx : bytes) (verdict : u32) : u32 -> match verdict with
+    | 0  -> 1
+    | 99 -> note ctx 0 9
+    | _  -> note ctx verdict 3
+
+// A proof counts only after its independent replay at base. A model
+// counts only if the client's own evaluation refutes the row. No
+// derivation is open; exhausted fuel is open only when the operation
+// removed the fuel.
+let classify :=
+  | (text ctx commands results : bytes) (row end at base : u32)
+    (zero_fuel with_facts : bool) : u32 -> (
+    let status := load_word results (at + 1);
+    let detail := load_word results (at + 2);
+    let _ := store_word ctx 7 (load_word results (at + 3));
+    match status with
+      | 1 -> match base with
+        | 0 -> 11
+        | _ -> replay_observation ctx (verdict_at results base)
+      | 2 -> (
+        let _ := emit_problem text ctx commands row end false;
+        let _ := clear_values ctx 0;
+        let _ := load_model ctx results (at + 5) (load_word results (at + 4));
+        match refutes text ctx commands row end with_facts with
+          | true  -> 2
+          | false -> 8
+      )
+      | _ -> match detail with
+        | 3 -> 2
+        | 1 -> match zero_fuel with
+          | true  -> 2
+          | false -> note ctx detail 7
+        | 2 -> note ctx detail 5
+        | _ -> note ctx detail 7
+  )
+
+let proved_at :=
+  | (results : bytes) (at : u32) : bool -> match at with
+    | 0 -> false
+    | _ -> (load_word results (at + 1)) == 1
+
+let unproved_at :=
+  | (results : bytes) (at : u32) : bool -> match proved_at results at with
+    | true  -> false
+    | false -> true
+
+let same_words_at :=
+  | (x : bytes) (p : u32) (y : bytes) (q count : u32) : bool -> match count with
+    | 0 -> true
+    | _ -> match (load_word x p) == (load_word y q) with
+      | true  -> same_words_at x (p + 1) y (q + 1) (count - 1)
+      | false -> false
+
+let same_solve :=
+  | (results : bytes) (x y : u32) : bool -> (
+    let length := record_size results x;
+    match length == (record_size results y) with
+      | true  -> same_words_at results x results y length
+      | false -> false
+  )
+
+let judge_rollback :=
+  | (text ctx commands results : bytes) (row end first : u32) : u32 -> (
+    let before := find_record results first 11 0;
+    let after := find_record results first 11 1;
+    match true with
+      | _ when unproved_at results before -> note ctx 0 7
+      | _ when after == 0 -> 9
+      | _ -> classify text ctx commands results row end after 0 false false
+  )
+
+let judge_warm :=
+  | (text ctx commands results : bytes) (row end first : u32) : u32 -> (
+    let cold := find_record results first 11 0;
+    let starved := find_record results first 11 1;
+    let again := find_record results first 11 2;
+    match true with
+      | _ when unproved_at results cold -> note ctx 0 7
+      | _ when again == 0 -> 9
+      | _ when same_solve results cold again ->
+        classify text ctx commands results row end starved 0 true true
+      | _ -> 6
+  )
+
+// Both completion orders must publish the same proof and logical cost.
+let judge_schedule :=
+  | (ctx results : bytes) (first second : u32) : u32 -> (
+    let forward := find_record results first 11 0;
+    let reverse := find_record results second 11 0;
+    match true with
+      | _ when unproved_at results forward -> note ctx 0 7
+      | _ when reverse == 0 -> 9
+      | _ when same_solve results forward reverse ->
+        note ctx (load_word results (forward + 3)) 4
+      | _ -> 6
+  )
+
+// With search disabled the solve must stay unknown. Only the explicit
+// derivation can then check.
+let judge_explicit :=
+  | (ctx results : bytes) (first third : u32) : u32 -> (
+    let searched := find_record results third 11 0;
+    match true with
+      | _ when unproved_at results (find_record results first 11 0) ->
+        note ctx 0 7
+      | _ when searched == 0 -> 9
+      | _ when differs (load_word results (searched + 1)) 3 -> 6
+      | _ -> replay_observation ctx (verdict_at results third)
+  )
+
+let judge_replay :=
+  | (ctx results : bytes) (first third : u32) : u32 ->
+    match proved_at results (find_record results first 11 0) with
+      | true  -> replay_observation ctx (verdict_at results third)
+      | false -> note ctx 0 7
+
+let judge :=
+  | (text ctx commands results : bytes) (row end code first second third : u32)
+    : u32 -> (
+    let at := find_record results first 11 0;
+    match true with
+      | _ when code == 1 -> judge_rollback text ctx commands results row end first
+      | _ when code == 2 -> match at with
+        | 0 -> 9
+        | _ -> classify text ctx commands results row end at 0 true true
+      | _ when code == 3 -> judge_warm text ctx commands results row end first
+      | _ when code == 4 -> judge_schedule ctx results first second
+      | _ when code == 6 -> judge_explicit ctx results first third
+      | _ when 6 < code -> judge_replay ctx results first third
+      | _ when at == 0 -> 9
+      | _ -> classify text ctx commands results row end at third false true
+  )

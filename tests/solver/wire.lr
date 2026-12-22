@@ -1,0 +1,97 @@
+// lint: width=88
+// Wire-level checks linked directly with the solver library. Each byte
+// of a session literal is one command word and each byte of an expected
+// literal is one output word. Every case must fail in a bounded way or
+// replay exactly as stated; a mismatch traps after naming the case.
+let wire_byte :=
+  | (x y : bytes) (i : u32) : u32 -> match i < (size x) with
+    | true  -> get (x, i)
+    | false -> get (y, i - (size x))
+
+let wire_fill :=
+  | (dest x y : bytes) (i : u32) : bytes -> match i == (size dest) with
+    | true  -> dest
+    | false -> (
+      let _ := put (dest, i, wire_byte x y i);
+      wire_fill dest x y (i + 1)
+    )
+
+let joined :=
+  | (x y : bytes) : bytes -> wire_fill (alloc ((size x) + (size y))) x y 0
+
+let session_words :=
+  | (words values : bytes) (i : u32) : bytes -> match i == (size values) with
+    | true  -> words
+    | false -> (
+      let _ := set_word words i (get (values, i));
+      session_words words values (i + 1)
+    )
+
+let same_output :=
+  | (output expected : bytes) (i : u32) : bool -> match i == (size expected) with
+    | true  -> true
+    | false -> match (word_at output i) == (get (expected, i)) with
+      | true  -> same_output output expected (i + 1)
+      | false -> false
+
+let wire_print :=
+  | (text : bytes) (i : u32) : u32 -> match i == (size text) with
+    | true  -> write 10
+    | false -> (
+      let _ := write (get (text, i));
+      wire_print text (i + 1)
+    )
+
+// The arena is reused; every session opens it afresh.
+let wire_case :=
+  | (arena : bytes) (name values expected : bytes) : u32 -> (
+    let input := session_words (alloc ((size values) * 4)) values 0;
+    let output := alloc 4096;
+    let written := run_session arena input output;
+    let _ := wire_print name 0;
+    match written == (size expected) with
+      | true  -> match same_output output expected 0 with
+        | true  -> 0
+        | false -> write 256
+      | false -> write 256
+  )
+
+// n < 100 entails 2 * n < 200 by weight two. Terms: n, 100, n < 100, 2,
+// 2 * n, 200, the goal. The certificate cites fact 1, then combines it.
+let doubling_problem :=
+  | (_ : u32) -> joined
+    "\x01\x01\x01\x02\x01\x03\x01\x64\x06\x00\x01\x03\x01\x02\x05\x01\x03\x00"
+    "\x03\x01\xc8\x06\x04\x05\x08\x01\x02\x0c\x06\x22\x01\x01\x01\x02"
+
+let doubling_premise :=
+  | (_ : u32) -> "\x01\x00\x01\x01\x07\x06\x01\x01\x00\x02\x01\x64\x02\x01\x00\x01"
+
+let doubling_goal :=
+  | (_ : u32) -> "\x0c\x06\x04\x01\x02\x01\x02\x01\x01\x00\x02\x01\xc8"
+
+let doubling :=
+  | (weight : bytes) -> joined
+    (joined (doubling_problem 0) (doubling_premise 0))
+    (joined weight (doubling_goal 0))
+
+let main :=
+  | (_ : u32) -> (
+    let arena := alloc 131072;
+    let _ := wire_case arena "natural plus wrapping is ill-typed"
+      "\x01\x01\x01\x02\x01\x02\x02\x04\x01\x00\x01" "\x04\x0d\x02\x03";
+    let _ := wire_case arena "an unknown opcode is malformed"
+      "\x01\x01\x01\x63" "\x04\x0d\x01\x01";
+    let _ := wire_case arena "weight two replays"
+      (doubling "\x02") "\x05\x0c\x00\x0e\x0a";
+    let _ := wire_case arena "weight one fails the rule check"
+      (doubling "\x01") "\x05\x0c\x05\x0e\x0a";
+    let _ := wire_case arena "a header without its nodes is malformed"
+      "\x01\x01\x01\x02\x01\x02\x01\x06\x00\x01\x0c\x02\x04\x01\x01\x01\x02"
+      "\x05\x0c\x01\x0e\x05";
+    let _ := wire_case arena "a pop without a push is rejected"
+      "\x01\x01\x01\x0a" "\x04\x0d\x07\x01";
+    let _ := wire_case arena "a repeated stable identity is rejected"
+      "\x01\x01\x01\x02\x01\x06\x00\x00\x08\x01\x01\x08\x01\x01" "\x04\x0d\x06\x04";
+    wire_case (alloc 64) "an arena below the minimum is rejected"
+      "\x01\x01\x01" "\x04\x0d\x04\x00"
+  )

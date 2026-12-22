@@ -1,0 +1,160 @@
+// lint: width=88
+// Read the members of one JSON object per line. Nested arrays, objects
+// and strings are skipped by structure, so a bracket inside a string
+// cannot end a value. Position zero means absent or malformed, which is
+// safe because every object starts with its opening brace.
+let spacing :=
+  | (c : u32) : bool -> match c with
+    | 9  -> true
+    | 13 -> true
+    | 32 -> true
+    | _  -> false
+
+let skip_spacing :=
+  | (text : bytes) (p end : u32) : u32 -> match true with
+    | _ when p == end -> p
+    | _ when spacing (get (text, p)) -> skip_spacing text (p + 1) end
+    | _ -> p
+
+// From just after an opening quote, return the position after the
+// closing quote, or zero when the string never closes.
+let string_end :=
+  | (text : bytes) (p end : u32) : u32 -> match true with
+    | _ when end < (p + 1) -> 0
+    | _ when (get (text, p)) == 34 -> p + 1
+    | _ when (get (text, p)) == 92 -> string_end text (p + 2) end
+    | _ -> string_end text (p + 1) end
+
+let scalar_end :=
+  | (text : bytes) (p end : u32) : u32 -> match true with
+    | _ when p == end -> p
+    | _ -> match get (text, p) with
+      | 44  -> p
+      | 93  -> p
+      | 125 -> p
+      | _   -> match spacing (get (text, p)) with
+        | true  -> p
+        | false -> scalar_end text (p + 1) end
+
+let value_end :=
+  | (text : bytes) (p end : u32) : u32 -> match true with
+    | _ when end < (p + 1) -> 0
+    | _ -> match get (text, p) with
+      | 34  -> string_end text (p + 1) end
+      | 91  -> sequence_end text (skip_spacing text (p + 1) end) end 93 false
+      | 123 -> sequence_end text (skip_spacing text (p + 1) end) end 125 true
+      | _   -> scalar_end text p end
+
+// Skip the items of an array or the members of an object up to and
+// including the closing bracket.
+let sequence_end :=
+  | (text : bytes) (p end close : u32) (keyed : bool) : u32 -> match true with
+    | _ when end < (p + 1) -> 0
+    | _ when (get (text, p)) == close -> p + 1
+    | _ -> (
+      let start := match keyed with
+        | true  -> member_value text p end
+        | false -> p;
+      let stop := match start with
+        | 0 -> 0
+        | _ -> value_end text start end;
+      let after := skip_spacing text stop end;
+      match true with
+        | _ when stop == 0 -> 0
+        | _ when end < (after + 1) -> 0
+        | _ when (get (text, after)) == 44 ->
+          sequence_end text (skip_spacing text (after + 1) end) end close keyed
+        | _ when (get (text, after)) == close -> after + 1
+        | _ -> 0
+    )
+
+// From the quote of a member name, return the start of its value.
+let member_value :=
+  | (text : bytes) (p end : u32) : u32 -> (
+    let name_stop := match true with
+      | _ when end < (p + 1) -> 0
+      | _ when (get (text, p)) == 34 -> string_end text (p + 1) end
+      | _ -> 0;
+    let colon := skip_spacing text name_stop end;
+    match true with
+      | _ when name_stop == 0 -> 0
+      | _ when end < (colon + 1) -> 0
+      | _ when (get (text, colon)) == 58 -> skip_spacing text (colon + 1) end
+      | _ -> 0
+  )
+
+let same_text :=
+  | (text : bytes) (p : u32) (key : bytes) (i : u32) : bool ->
+    match i == (size key) with
+      | true  -> true
+      | false -> match (get (text, p + i)) == (get (key, i)) with
+        | true  -> same_text text p key (i + 1)
+        | false -> false
+
+// The member name must match the key exactly, including its length.
+let named :=
+  | (text : bytes) (p end : u32) (key : bytes) : bool -> (
+    let stop := string_end text (p + 1) end;
+    match ((stop - p) - 2) == (size key) with
+      | true  -> same_text text (p + 1) key 0
+      | false -> false
+  )
+
+let find_member :=
+  | (text : bytes) (p end : u32) (key : bytes) : u32 -> (
+    let start := member_value text p end;
+    let stop := match start with
+      | 0 -> 0
+      | _ -> value_end text start end;
+    let after := skip_spacing text stop end;
+    match true with
+      | _ when stop == 0 -> 0
+      | _ when named text p end key -> start
+      | _ when end < (after + 1) -> 0
+      | _ when (get (text, after)) == 44 ->
+        find_member text (skip_spacing text (after + 1) end) end key
+      | _ -> 0
+  )
+
+// Locate a top-level member of the object starting at p.
+let member :=
+  | (text : bytes) (p end : u32) (key : bytes) : u32 -> match true with
+    | _ when end < (p + 1) -> 0
+    | _ when (get (text, p)) == 123 ->
+      find_member text (skip_spacing text (p + 1) end) end key
+    | _ -> 0
+
+// Return the i-th item of the array starting at p, or zero.
+let array_item :=
+  | (text : bytes) (p end i : u32) : u32 -> match true with
+    | _ when end < (p + 1) -> 0
+    | _ when (get (text, p)) == 91 ->
+      nth_item text (skip_spacing text (p + 1) end) end i
+    | _ -> 0
+
+let nth_item :=
+  | (text : bytes) (p end i : u32) : u32 -> match true with
+    | _ when end < (p + 1) -> 0
+    | _ when (get (text, p)) == 93 -> 0
+    | _ when i == 0 -> p
+    | _ -> (
+      let stop := value_end text p end;
+      let after := skip_spacing text stop end;
+      match true with
+        | _ when stop == 0 -> 0
+        | _ when end < (after + 1) -> 0
+        | _ when (get (text, after)) == 44 ->
+          nth_item text (skip_spacing text (after + 1) end) end (i - 1)
+        | _ -> 0
+    )
+
+// The contents of a string value without escapes, as (start, stop).
+let string_span :=
+  | (text : bytes) (p end : u32) : (u32, u32) -> (
+    let stop := match (get (text, p)) == 34 with
+      | true  -> string_end text (p + 1) end
+      | false -> 0;
+    match stop with
+      | 0 -> (0, 0)
+      | _ -> (p + 1, stop - 1)
+  )

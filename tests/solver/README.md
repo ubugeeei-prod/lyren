@@ -1,0 +1,73 @@
+# Second solver client
+
+This client runs the [solver scenarios](../elaboration/solver.jsonl)
+against the [standalone solver](../../solver/) as a separate process. It
+includes no solver, compiler, kernel or backend source. Its own formula
+language covers sums and products of names and numerals compared with
+`<` or `<=`, at sort `nat` or `u8_wrapping`. It talks to the solver only
+through the session wire format and evaluates formulas itself, so a
+countermodel is checked without trusting the solver.
+
+## Phases
+
+Each invocation reads a phase byte, the scenarios, a NUL byte and the
+solver outputs of earlier phases on stdin.
+
+1. `A` writes two search frames per row. The second is empty unless the
+   row compares completion orders.
+2. `B` writes one frame per row that replays the certificate found in
+   its first phase A frame, unchanged unless the operation mutates it.
+3. `R` prints one line per row and a summary. Any FAIL exits nonzero.
+
+From the repository root, with the client and solver built in `.work`:
+
+```sh
+(printf A; cat tests/elaboration/solver.jsonl) | .work/client > .work/a.frames
+.work/solver < .work/a.frames > .work/a.out
+(printf B; cat tests/elaboration/solver.jsonl; printf '\0'; cat .work/a.out) |
+  .work/client > .work/b.frames
+.work/solver < .work/b.frames > .work/b.out
+(printf R; cat tests/elaboration/solver.jsonl; printf '\0'; cat .work/a.out .work/b.out) |
+  .work/client
+```
+
+Build the client from `json`, `formula`, `problem`, `phases`, `judge`
+and `main` in that order, as described for the solver.
+
+## Observations
+
+A row with `base` reuses the problem of the named row. Its `operation`
+text selects one of the procedures below. Text the client does not know
+is unsupported. The answer always comes from the solver outputs and the
+client's own evaluation, never from the row id.
+
+| Operation | Sessions | Observation |
+| --- | --- | --- |
+| none or second client | solve, then replay in a fresh session | checked after replay |
+| pop all facts | solve in a scope, pop, solve again | the second result |
+| zero steps, fresh | solve with budget zero | open when no attempt ran |
+| zero steps, cached | solve, solve with zero, solve again | identical first and third, then the second |
+| reversed completion | solve in two orders | identical proof and cost |
+| explicit derivation | search disabled, replay the derivation | checked when search stays unknown |
+| other goal, popped premise | replay unchanged | invalid with its reason |
+| self reference, unknown rule | replay after editing one word | invalid with its reason |
+
+A proof is checked only after a separate session replays it. A model is
+open only if every fact in scope holds and the goal fails under the
+client's own arithmetic. No derivation within the bounded search is
+open. Exhausted fuel is open only when the operation removed the fuel.
+A fixture countermodel must refute its row before any other check.
+
+[report.txt](report.txt) is the exact report. The third column is the
+logical cost of the deciding result, or the replay reason for an
+invalid certificate. Rows at sorts `proposition` and `abstract` are
+unsupported until those theories exist.
+
+## Wire checks
+
+[wire.lr](wire.lr) links the solver library directly, without the process
+entry. Each case keeps its command words beside the exact output words:
+an ill-typed sum, an unknown opcode, a certificate with the right and the
+wrong multiplier, a header without nodes, a pop without a push, a repeated
+stable identity and an arena below the minimum. A mismatch traps after
+printing the name of the case.

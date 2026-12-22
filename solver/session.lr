@@ -1,0 +1,200 @@
+// lint: width=88
+// Session wire format version 1. Commands and results are sequences of
+// little-endian words, so a client in any language can drive a session
+// through caller-owned arena, input and output regions.
+//
+// | Opcode | Command       | Operands                              |
+// | ------ | ------------- | ------------------------------------- |
+// | 1      | signature     | id, version                           |
+// | 2      | variable      | sort                                  |
+// | 3      | constant      | sort, value                           |
+// | 4, 5   | add, multiply | sort, left term, right term           |
+// | 6, 7   | less, at most | left term, right term                 |
+// | 8      | assume        | stable identity, proposition term     |
+// | 9, 10  | push, pop     | none                                  |
+// | 11     | solve         | goal, rules, budget, completion order |
+// | 12     | replay        | goal, length, certificate words       |
+//
+// Terms are numbered from zero in declaration order. Output word 0 holds
+// the number of words written, including itself. Each solve appends 11,
+// status, detail, cost and any payload. Each replay appends 12 and its
+// verdict. A rejected command appends 13, its failure code and its index,
+// then stops. A complete stream ends with 14 and the command count.
+let command_arity :=
+  | (opcode : u32) : u32 -> match opcode with
+    | 1  -> 2
+    | 2  -> 1
+    | 3  -> 2
+    | 4  -> 3
+    | 5  -> 3
+    | 6  -> 2
+    | 7  -> 2
+    | 8  -> 2
+    | 9  -> 0
+    | 10 -> 0
+    | 11 -> 4
+    | 12 -> 2
+    | _  -> 99
+
+// Read word k of the command at a position, or zero past the input.
+let operand_word :=
+  | (input : bytes) (at k : u32) : u32 -> match (at + k) < ((size input) / 4) with
+    | true  -> word_at input (at + k)
+    | false -> 0
+
+let output_room :=
+  | (output : bytes) (out need : u32) : bool -> (out + need) < (((size output) / 4) + 1)
+
+// Write a record of one to three words. Zero reports a full output.
+let record :=
+  | (output : bytes) (out tag first_value second_value count : u32) : u32 ->
+    match output_room output out count with
+      | false -> 0
+      | true  -> (
+        let _ := set_word output out tag;
+        let _ := match 1 < count with
+          | true  -> set_word output (out + 1) first_value
+          | false -> 0;
+        let _ := match 2 < count with
+          | true  -> set_word output (out + 2) second_value
+          | false -> 0;
+        out + count
+      )
+
+let copy_input :=
+  | (arena input : bytes) (dest from n : u32) : u32 -> match n with
+    | 0 -> dest
+    | _ -> (
+      let _ := set_word arena dest (word_at input from);
+      copy_input arena input (dest + 1) (from + 1) (n - 1)
+    )
+
+let copy_output :=
+  | (output arena : bytes) (dest from n : u32) : u32 -> match n with
+    | 0 -> dest
+    | _ -> (
+      let _ := set_word output dest (word_at arena from);
+      copy_output output arena (dest + 1) (from + 1) (n - 1)
+    )
+
+let solve_record :=
+  | (output arena : bytes) (out status detail cost : u32) : u32 -> (
+    let payload := match status with
+      | 3 -> 0
+      | _ -> detail;
+    match output_room output out (4 + payload) with
+      | false -> 0
+      | true  -> (
+        let _ := set_word output out 11;
+        let _ := set_word output (out + 1) status;
+        let _ := set_word output (out + 2) detail;
+        let _ := set_word output (out + 3) cost;
+        copy_output output arena (out + 4) (certificate_base 0) payload
+      )
+  )
+
+let solve_command :=
+  | (arena input output : bytes) (at out : u32) : u32 -> (
+    let goal := operand_word input at 1;
+    match (sort_of_known arena goal) == 3 with
+      | false -> fail_arena arena 2
+      | true  -> (
+        let rules := operand_word input at 2;
+        let budget := operand_word input at 3;
+        let order := operand_word input at 4;
+        let (status, detail, cost) := solve arena goal rules budget order;
+        solve_record output arena out status detail cost
+      )
+  )
+
+let replay_input :=
+  | (arena input output : bytes) (at out goal length : u32) : u32 -> (
+    let base := certificate_base 0;
+    let goal_end := serialize arena goal (goal_start 0) (key_limit 0);
+    match goal_end with
+      | 0 -> fail_arena arena (failure_capacity 0)
+      | _ -> (
+        let _ := set_word arena ((work_base 0) + 1) (goal_end - (goal_start 0));
+        let stop := copy_input arena input base (at + 3) length;
+        let verdict := replay_certificate arena (goal_start 0) goal_end base stop;
+        record output out 12 verdict 0 2
+      )
+  )
+
+let replay_command :=
+  | (arena input output : bytes) (at out : u32) : u32 -> (
+    let goal := operand_word input at 1;
+    let length := operand_word input at 2;
+    match (sort_of_known arena goal) == 3 with
+      | false -> fail_arena arena 2
+      | true  -> match length < ((certificate_limit 0) + 1) with
+        | true  -> replay_input arena input output at out goal length
+        | false -> fail_arena arena 1
+  )
+
+// Apply one state command. Failures are recorded in the arena header.
+let state_command :=
+  | (arena input : bytes) (at opcode : u32) : u32 -> (
+    let x := operand_word input at 1;
+    let y := operand_word input at 2;
+    let z := operand_word input at 3;
+    match opcode with
+      | 1  -> declare_signature arena x y
+      | 2  -> declare_variable arena x
+      | 3  -> declare_constant arena x y
+      | 4  -> declare_operation arena 3 x y z
+      | 5  -> declare_operation arena 4 x y z
+      | 6  -> declare_relation arena 6 x y
+      | 7  -> declare_relation arena 7 x y
+      | 8  -> assume arena x y
+      | 9  -> push_scope arena
+      | 10 -> pop_scope arena
+      | _  -> fail_arena arena 1
+  )
+
+let run_command :=
+  | (arena input output : bytes) (at out index next opcode : u32) : u32 -> (
+    let written := match opcode with
+      | 11 -> solve_command arena input output at out
+      | 12 -> replay_command arena input output at out
+      | _  -> (
+        let _ := state_command arena input at opcode;
+        out
+      );
+    match arena_ok arena with
+      | false -> record output out 13 (arena_failure arena) index 3
+      | true  -> match written with
+        | 0 -> 0
+        | _ -> run_commands arena input output next written (index + 1)
+  )
+
+// A replay length that wraps the position is as malformed as a short stream.
+let run_commands :=
+  | (arena input output : bytes) (at out index : u32) : u32 -> (
+    let total := (size input) / 4;
+    let opcode := operand_word input at 0;
+    let arity := command_arity opcode;
+    let next := (at + 1) + arity;
+    let extended := match opcode with
+      | 12 -> next + (operand_word input at 2)
+      | _  -> next;
+    match true with
+      | _ when at == total -> record output out 14 index 0 2
+      | _ when arity == 99 -> record output out 13 1 index 3
+      | _ when total < next -> record output out 13 1 index 3
+      | _ when extended < next -> record output out 13 1 index 3
+      | _ when total < extended -> record output out 13 1 index 3
+      | _ -> run_command arena input output at out index extended opcode
+  )
+
+let finish_output :=
+  | (output : bytes) (out : u32) : u32 -> match out with
+    | 0 -> 0
+    | _ -> set_word output 0 out
+
+// Return the number of output words, or zero when the output region is
+// too small. An arena below the minimum size rejects the first command.
+let run_session :=
+  | (arena input output : bytes) : u32 -> match open_arena arena with
+    | 0 -> finish_output output (run_commands arena input output 0 1 0)
+    | _ -> finish_output output (record output 1 13 (failure_capacity 0) 0 3)

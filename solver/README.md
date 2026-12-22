@@ -1,0 +1,145 @@
+# Independent solver
+
+**Pre-alpha.** A standalone, proof-producing solver for the
+[solver contract](../spec/solver.md). It imports no Lyren syntax,
+compiler, kernel or backend and needs no external solver, process,
+network, libc or global allocator. Every word of state lives in regions
+the caller owns: an arena of at least 28,288 bytes, the command stream
+and the output region. Exhaustion is reported as a failure code. The
+library itself never allocates.
+
+| File | Responsibility |
+| --- | --- |
+| [words.lr](words.lr) | Little-endian words, exact signed arithmetic, arena layout |
+| [terms.lr](terms.lr) | Signature, typed term graph, facts, scopes, prefix forms |
+| [linear.lr](linear.lr) | Natural rows, evaluation and variable masks |
+| [replay.lr](replay.lr) | Independent certificate replay |
+| [search.lr](search.lr) | Stable search, budgets, countermodels and the cache |
+| [session.lr](session.lr) | Session wire format |
+| [main.lr](main.lr) | Batch process interface |
+
+Replay shares only the problem interpretation with search: typed forms,
+rows and evaluation. Search re-checks each proof with replay before it
+reports it, and a client should replay it again in its own session.
+
+## Build
+
+On Apple silicon, join the library and the process entry, then compile,
+lower and link as for any C0 unit. M names the directory holding the
+native compiler and lowerer.
+
+```sh
+cat solver/{words,terms,linear,replay,search,session,main}.lr > .work/solver.lr
+"$M/compiler" < .work/solver.lr > .work/solver.b0
+"$M/lower" < .work/solver.b0 > .work/solver.o
+/usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
+    -syslibroot "$(/usr/bin/xcrun --sdk macosx --show-sdk-path)" \
+    -lSystem -o .work/solver .work/solver.o
+```
+
+On Linux x86-64 the [native replay](../tests/compiler/solver/) builds the
+same unit with the seed and drives it through the
+[second client](../tests/solver/).
+
+## Batch process
+
+Standard input holds frames. Each frame is a word count followed by that
+many command words. Each frame runs as a fresh session and writes its
+output words, whose first word is their own count. A truncated frame or
+one above 16,384 words traps.
+
+## Session wire format
+
+All values are little-endian u32 words. Terms are numbered from zero in
+declaration order and may only refer to earlier terms, so every graph is
+acyclic.
+
+| Opcode | Command | Operands |
+| --- | --- | --- |
+| 1 | signature | id, version |
+| 2 | variable | sort |
+| 3 | constant | sort, value |
+| 4, 5 | add, multiply | sort, left term, right term |
+| 6, 7 | less, at most | left term, right term |
+| 8 | assume | stable identity, proposition term |
+| 9, 10 | push, pop | none |
+| 11 | solve | goal, rules, budget, completion order |
+| 12 | replay | goal, length, certificate words |
+
+Output word 0 holds the number of output words. A solve appends 11,
+status, detail, cost and a payload. Status 1 is a proof whose detail is
+the certificate length. Status 2 is a candidate countermodel: the number
+of slots, then slot and value pairs. Status 3 is unknown with reason
+1 budget, 2 unsupported, 3 no derivation within the bounded search,
+4 capacity or 5 a certificate that failed its own replay. A replay
+appends 12 and its verdict. A rejected command appends 13, a failure
+code and its index, then the session stops. A complete stream ends with
+14 and the command count.
+
+Command failures: 1 malformed, 2 ill-typed or unknown term, 4 capacity,
+5 unsupported or repeated signature, 6 duplicate stable identity in
+scope, 7 pop without push.
+
+## Signature 1 version 1
+
+Sort 1 holds exact naturals below 2^28. Sort 2 holds eight-bit words with
+wrapping addition and multiplication. Sort 3 holds propositions. A
+comparison takes two operands of one numeric sort. The theory follows
+the sort of the compared terms, so a natural bound never applies to
+wrapping addition.
+
+The rule mask has bit 2^r for rule r. Rule 1 cites an assumption, rule 2
+is a natural linear combination and rule 3 checks every eight-bit
+assignment. Mask 14 permits all three. Mask 0 disables search.
+
+## Search
+
+Each attempt costs one step, including a failed one, and attempts have a
+stable order. A budget of zero allows no attempt. For a natural goal,
+candidate 0 uses no premise and candidate j + 1 uses fact j. Each proves
+the goal row E from premise row P with the least multiplier w >= 1 such
+that E - wP has no negative entry. Natural variables are nonnegative, so
+P >= 0 implies E >= 0.
+
+The completion order only changes the order in which allowed attempts
+are evaluated. Order 1 evaluates them last first. Both report the
+earliest success in stable order and charge every attempt up to it.
+
+Without a proof, natural search assigns each variable from 0 up to the
+largest constant plus one, in stable order. That enumeration can only
+find a countermodel. Eight-bit search checks every assignment of at most
+two variables. Completing them without a countermodel yields a rule 3
+certificate. Neither verdict ever proves a negation.
+
+A proof is cached under its rules, goal form and every fact in scope with
+its stable identity. A hit replays the stored certificate and charges its
+stored cost. A smaller budget searches afresh and stops exactly where a
+cold search stops. Popping a scope truncates variables, terms, facts and
+cached results made since the push.
+
+## Certificates
+
+A certificate holds version 1, the signature id and version, the node
+count and the nodes. Each node lists its rule, premise count, premise
+indices, parameter count, parameters, conclusion length and conclusion.
+Conclusions are prefix forms with variable slots. Premises must refer to
+earlier nodes. The last node must conclude the goal.
+
+| Rule | Parameters | Replay check |
+| --- | --- | --- |
+| 1 assumption | stable identity | A fact in scope has that identity and the same form |
+| 2 natural linear | one multiplier per premise | Conclusion row minus weighted premise rows has no negative entry |
+| 3 eight-bit cases | none | Every assignment that satisfies the premises satisfies the conclusion |
+
+Replay verdicts: 0 valid, 1 malformed, 2 premise not earlier, 3 unknown
+rule, 4 foreign assumption, 5 failed rule check, 6 other goal and
+7 other signature. An invalid certificate never falls back to search.
+
+## Limits
+
+The arena holds 8 variable slots, 256 terms, 64 facts, 16 scopes and
+64 certificate nodes. The cache key with the goal and every fact in scope
+fits in 1,536 words. Combinations use at most one premise. Products need
+a constant factor. The eight-bit enumeration stops at two variables. Propositional,
+congruence, rational, polynomial and inductive theories are not
+implemented. The Lyren kernel does not yet reconstruct these proofs.
