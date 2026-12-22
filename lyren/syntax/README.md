@@ -17,14 +17,20 @@ compile with C0. Append [main.lr](main.lr) for the filter.
 3. [expressions.lr](expressions.lr) reads operands, operators and groups.
 4. [clauses.lr](clauses.lr) reads clause lists, matches and declarations.
 5. [observe.lr](observe.lr) prints a tree as an S-expression.
+6. [layout.lr](layout.lr) formats the source of a complete tree.
 
 The filter reads a request byte, then the source, on standard input.
-Request `T` prints `parsed` or `recovered`, then the tree.
+Request `T` prints `parsed` or `recovered`, then the tree. Request `F`
+prints the [layout](#layout), or a recovered source unchanged.
 
 ```text
 $ printf 'T| x -> x |> f | y -> y' | syntax
 parsed
 (clauses (clause (x) (|> x f)) (clause (y) y))
+$ printf 'Fmatch x with|a->0|b->1' | syntax
+match x with
+  | a -> 0
+  | b -> 1
 ```
 
 ## Grammar
@@ -120,6 +126,42 @@ A node record keeps its kind, a detail byte, its height and its byte
 span, so the tree, the token table and the source together reproduce
 every byte.
 
+## Layout
+
+The formatter writes every token and comment back byte for byte and
+changes only the whitespace between them, so grouping, literals and
+comments survive and the formatted source parses to the same tree. Only a
+complete tree is laid out. A recovered source stays unchanged, so an
+uncertain region is never rewritten.
+
+- A level is two spaces. A clause list puts each bar on its own line one
+  level below the line that introduces it: the declaration, the line of
+  a match or the line of a group element. A standalone clause list starts
+  at the margin.
+- A group that contains a clause list, a match or a sequence puts each
+  element on its own line one level in and closes on the line that opened
+  it. Any other group stays on its line.
+- One space separates tokens on a line, except after an opening delimiter
+  and before a closing one, a comma or a semicolon.
+- One blank line separates top-level declarations. A comment that starts
+  a line keeps doing so, a leading comment block stays with the
+  declaration below it, and a token after a comment starts a new line.
+  Other blank lines go.
+- A source with a CRLF keeps CRLF line breaks.
+
+For example, `(match a with | x -> f x; g y)` becomes
+
+```text
+(
+  match a with
+    | x -> f x;
+  g y
+)
+```
+
+The layout is a fixed point, and line breaks between tokens never change
+it.
+
 ## Limits and cost
 
 Every limit fails the whole parse with a reason and its source offset.
@@ -135,7 +177,7 @@ next source. The filter prints `L<reason>@<offset>` and traps.
 | 5 | 1,024 missing and error nodes |
 | 6 | 4 loop steps per token, plus 64 |
 | 7 | Tree height 64, so `x + x + ...` stops at 62 operators |
-| 8 | 200,000 bytes of filter output |
+| 8 | 200,000 bytes of filter output, a tree or a layout |
 
 The nesting limit bounds the native call depth of the descent: 15
 nested parentheses, 10 nested callbacks or 15 nested matches. The height
@@ -144,14 +186,16 @@ a step before it reads a token and advances by at least one token or
 ends, so the step budget only turns a defect into a failure.
 
 The arena takes 753,728 bytes. On Apple silicon a 49,801-byte unit of
-600 declarations, about 15,000 tokens, took 0.29 s to read and parse and
-0.41 s including the 69,614-byte observation. Dense code reaches the
-token limit near 52 KB.
+600 declarations, about 15,000 tokens, took 0.29 s to read and parse,
+0.41 s including the 69,614-byte observation and 0.48 s including its
+layout. Formatting that layout again gave the same bytes. Dense code
+reaches the token limit near 52 KB.
 
 ## Not yet
 
 Local `let` bindings, comparison chains, prefix operators, declared
 precedence graphs, multiline strings, Unicode names and token aliases
-such as `→` are missing. Non-ASCII bytes become error tokens. No
-formatter, editor request or checker reads these trees yet.
+such as `→` are missing. Non-ASCII bytes become error tokens. The layout
+does not align arrows or wrap long lines. Neither `lr fmt`, the editor
+nor the checker reads these trees yet.
 See [the syntax tests](../../tests/compiler/syntax/README.md).
