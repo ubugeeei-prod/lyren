@@ -20,8 +20,9 @@ formatter ran.
 | S0 | The five [S0 layout fixtures](../tooling/layout/) without `--next` | Their `.out` files |
 
 A limit or a refused argument exits with status 1, prints nothing on
-stdout and one line on stderr, and the next run succeeds. A recovered source keeps the complete
-declarations around the failed region as written too.
+stdout and one line on stderr, and the next run succeeds. A recovered
+source keeps the complete declarations around the failed region as
+written too.
 
 ## Representative sources
 
@@ -43,17 +44,44 @@ the layout pass:
 The checker keeps the parse arena, its input and both trees in one
 983,040-byte arena, so sources over 24 KiB only take the second pass.
 The runner prints the tally. When this was written it read
-`fmt: sources at a fixed point, 274 laid out, 26 kept, 0 over 24 KiB`.
+`fmt: sources at a fixed point, 283 laid out, 26 kept, 0 over 24 KiB`.
 The kept sources declare with `=`, as S0 and older drafts do, which the
 next dialect does not parse. S0 revision 7 sources, such as the syntax
 library itself, parse as the next dialect and lay out like it.
 
+## Respaced variants
+
+[variants.lr](variants.lr) formats each of these sources once more after
+[respace.lr](respace.lr) rewrites every space outside literals and
+comments. The sources take the rewrites in turn: a line break, CRLF, a
+tab, or a line comment on a line of its own. The comments land between
+tokens inside groups, headers and clauses, where the sources themselves
+rarely have one. Sources over 24 KiB, which respace.lr does not hold,
+have no variant.
+
+Each variant must either lay out at a fixed point that check.lr accepts
+or be refused at the source or the layout limit. A variant keeps the
+tokens of a source that formats, so no other limit applies. The checker
+skips a variant whose path, text and layout would exceed its 80 KiB
+input. A tab is whitespace between tokens like a space, so a tab variant
+must also get the verdict of its source and, once laid out, exactly the
+source's layout.
+
+When this was written the tally read `fmt: variants at a fixed point, 282
+laid out, 26 kept, 0 too large to check, 1 refused at a limit`. A layout
+that keeps a token on the line of the comment before it passes every
+other check here and fails on a comment variant with `formatted text
+recovered`. A lexer that does not take a tab for whitespace fails the tab
+rule.
+
 ## Run on Apple silicon
 
 Build a [package](../../../lyren/build/native_darwin.md#workspace-integration),
-then build check.lr after the seven `lyren/syntax` sources and
-`tests/compiler/syntax/rewrite.lr` like any C0 unit. The runner's `main`
-assembles the checker with the Linux filter, so replace it with one that
-takes the checker's path as a third argument. On Apple silicon the whole
-run over 300 sources took 16 s, mostly in process start-up: each source
-starts `lr` twice, each `lr` its filter, and the checker once.
+then build check.lr and respace.lr after the seven `lyren/syntax`
+sources and `tests/compiler/syntax/rewrite.lr` like any C0 unit. The
+runner's `main` assembles both with the Linux filter, so replace it with
+one that takes their paths as the third and fourth arguments. On Apple
+silicon both scans over 309 sources took 35 s, mostly in process
+start-up. A source starts `lr` twice in the first scan and the checker
+once, and in the second a tab variant starts both one more time. Each
+`lr` starts its filter.
