@@ -24,6 +24,26 @@ let tokens_case :=
     | 16 -> ("unclosed", "\"${\"a}\" x", "error 0 9, end 9 9")
     | 17 -> ("after", "f \"${x}\" \"${y}\" z",
       "name 0 1, string 2 8, string 9 15, name 16 17, end 17 17")
+    | _  -> tokens_block i
+
+// Multiline strings. The opening run and a line break open one, and a line
+// of indentation and exactly that run closes it.
+let tokens_block :=
+  | (i : u32) : (bytes, bytes, bytes) -> match i with
+    | 18 -> ("empty", "\"\"", "string 0 2, end 2 2")
+    | 19 -> ("lines", "\"\"\"\na\nb\n\"\"\"", "string 0 11, end 11 11")
+    | 20 -> ("relative", "\"\"\"\n  a\n    b\n  \"\"\"", "string 0 19, end 19 19")
+    | 21 -> ("quotes", "\"\"\"\"\na\"\"\"b\n\"\"\"\"", "string 0 15, end 15 15")
+    | 22 -> ("longer", "\"\"\"\n\"\"\"\"\n\"\"\"", "string 0 12, end 12 12")
+    | 23 -> ("suffix", "\"\"\"\n\"\"\"x\n\"\"\"", "string 0 12, end 12 12")
+    | 24 -> ("blank", "\"\"\"\n  a\n \n  \"\"\"", "string 0 15, end 15 15")
+    | 25 -> ("closing", "(\"\"\"\n\ta\n\t\"\"\")",
+      "( 0 1, string 1 12, ) 12 13, end 13 13")
+    | 26 -> ("crlf", "\"\"\"\r\na\r\n\"\"\"", "string 0 11, end 11 11")
+    | 27 -> ("indent", "\"\"\"\n  a\n b\n  \"\"\"", "error 0 16, end 16 16")
+    | 28 -> ("mixed", "\"\"\"\n\ta\n  \"\"\"", "error 0 12, end 12 12")
+    | 29 -> ("unended", "\"\"\"\nlet x := 1", "error 0 14, end 14 14")
+    | 30 -> ("inline", "\"\"\"x\"\"\"", "error 0 3, name 3 4, error 4 7, end 7 7")
     | _  -> ("", "", "")
 
 let tokens_word :=
@@ -92,36 +112,87 @@ let tokens_holes :=
   | (count : u32) : bytes -> (
     let text := alloc ((count * 4) + 2);
     let _ := put (text, 0, 34);
-    let _ := tokens_fill text 1 count;
+    let _ := tokens_repeat text "${x}" 1 count;
     let _ := put (text, (count * 4) + 1, 34);
     text
   )
 
-let tokens_fill :=
-  | (text : bytes) (at count : u32) : u32 -> match count with
+// One multiline string of count indented lines. The lexer reads the lines
+// once to find the closing run and once to check their indentation.
+let tokens_lines :=
+  | (count : u32) : bytes -> (
+    let text := alloc ((count * 4) + 9);
+    let at := copy_into text "\"\"\"\n" 0 0;
+    let lines := tokens_repeat text "  a\n" at count;
+    let _ := copy_into text "  \"\"\"" lines 0;
+    text
+  )
+
+let tokens_repeat :=
+  | (text piece : bytes) (at count : u32) : u32 -> match count with
     | 0 -> at
-    | _ -> tokens_fill text (copy_into text "${x}" at 0) (count - 1)
+    | _ -> tokens_repeat text piece (copy_into text piece at 0) (count - 1)
+
+// The text from start must be one token of the given kind.
+let tokens_single :=
+  | (id b text : bytes) (start kind : u32) : u32 -> (
+    let _ := syntax_parse_text b text;
+    let _ := check_require id (opposite (syntax_failed b)) "limit failure";
+    let last := (token_count b) - 2;
+    let _ := check_require id ((token_start b last) == start) "split literal";
+    let _ := check_require id ((token_kind b last) == kind) "wrong kind";
+    check_require id ((token_end b last) == (size text)) "short literal"
+  )
+
+// Every line opens a multiline string that no later line closes. The
+// first one is an error token up to the end, so no line is read twice.
+let tokens_unclosed :=
+  | (count : u32) : bytes -> (
+    let text := alloc (count * 6);
+    let _ := tokens_repeat text "a \"\"\"\n" 0 count;
+    text
+  )
 
 // A formatter that read the holes as separate tokens put spaces into the
-// literal. The layout must keep every byte of it.
+// literal. The layout must keep every byte of a literal, including the
+// indentation inside a multiline string, which re-indenting the code
+// around it would change.
 let tokens_layout :=
-  | (b out : bytes) : u32 -> (
-    let source := "let s := \"${\"a\"}\" // kept\n";
+  | (b out source want : bytes) : u32 -> (
     let _ := settles "layout" b out source;
     let text := format_of "layout" b out source;
-    format_same "layout" text source
+    format_same "layout" text want
   )
+
+let tokens_layouts :=
+  | (b out : bytes) : u32 -> (
+    let holes := "let s := \"${\"a\"}\" // kept\n";
+    let _ := tokens_layout b out holes holes;
+    let block := "let s := f (\n\"\"\"\n    a\n  \"\"\")";
+    let laid := "let s := f (\"\"\"\n    a\n  \"\"\")\n";
+    let _ := tokens_layout b out block laid;
+    tokens_layout b out (tokens_header 0) (tokens_unaligned 0)
+  )
+
+// A header with a multiline string leaves its line, so no arrow aligns.
+let tokens_header :=
+  | (_ : u32) : bytes -> "match s with | \"\"\"\n  a\n  \"\"\" -> 1 | bb -> 2"
+
+let tokens_unaligned :=
+  | (_ : u32) : bytes -> check_join
+    "match s with\n  | \"\"\"\n  a\n  \"\"\" -> 1\n"
+    "  | bb -> 2\n"
 
 let main :=
   | (_ : u32) -> (
     let b := alloc syntax_arena_size;
     let out := alloc 32768;
     let cases := tokens_cases b out 0;
-    let _ := check_require "tokens" (cases == 18) "expected 18 cases";
-    let many := tokens_holes 8000;
-    let listing := tokens_listing "holes" b out many;
-    let want := "string 0 32002, end 32002 32002";
-    let _ := check_require "holes" (check_same listing want 0) "8,000 holes";
-    let _ := tokens_layout b out;
-    check_put "tokens: 18 cases, 8000 holes in one literal, 1 layout\n"
+    let _ := check_require "tokens" (cases == 31) "expected 31 cases";
+    let _ := tokens_single "holes" b (tokens_holes 8000) 0 token_string;
+    let _ := tokens_single "lines" b (tokens_lines 15000) 0 token_string;
+    let _ := tokens_single "openers" b (tokens_unclosed 10000) 2 token_error;
+    let _ := tokens_layouts b out;
+    let counted := "tokens: 31 cases, 8000 holes and 15000 lines in one literal, ";
+    check_put (check_join counted "10000 unclosed, 3 layouts\n")
   )

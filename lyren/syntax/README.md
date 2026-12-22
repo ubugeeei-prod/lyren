@@ -87,6 +87,23 @@ line break or the end of input before the hole closes makes the whole
 literal one error token, as in `"${a"`. Each nested hole takes one level
 of the nesting limit. `\$` keeps `${` as text.
 
+A run of three or more quotes followed by a line break opens a multiline
+string. It ends on the first line that holds optional spaces and tabs,
+exactly as many quotes and then a space, a line break, the end of input
+or one of `) ] } , ;`. Shorter and longer runs inside are text, so
+`""""` can enclose `a"""b`. Every nonblank line in between must start
+with the closing line's indentation, byte for byte, or the whole literal
+is one error token. Without a closing line the rest of the input is one
+error token. Reading the lines after an unclosed run as code would let
+every later run scan to the end again, and 10,000 lines of `a """` then
+ran out of native fuel. A run of three or more on one line, as in
+`"""x"""`, stays one error token. A multiline string reads no holes yet.
+Its lines are text up to the closing line.
+
+The layout keeps every byte of a string token, so the indentation inside
+a multiline string never moves. A header that holds one leaves its line,
+and its clause list keeps its arrows unaligned.
+
 The [source profile](../.x/spec/03-syntax.md) reserves glyphs for
 canonical tokens: `→` reads as `->`, `≤` and `≥` as `<=` and `>=`, `∧`
 and `∨` as `&&` and `||`, and `¬` as `!`. `∀` and `∃` read as the names
@@ -315,12 +332,13 @@ reaches the token limit near 52 KB.
 
 ## Not yet
 
-Comparison chains, declared precedence graphs, multiline and raw strings
-and exponents in numbers are missing. The tree keeps a string with holes
-as one leaf and does not parse the expressions in them. Names use the
-ranges above, not the full Unicode identifier properties, and are not
-normalized to NFC. The
-layout counts one column per scalar and does not wrap long lines.
+Comparison chains, declared precedence graphs, raw strings and exponents
+in numbers are missing. The tree keeps a string with holes or lines as
+one leaf. It does not parse the expressions in holes, and no consumer
+yet strips the framing and indentation of a multiline string. Names use
+the ranges above, not the full Unicode identifier properties, and are
+not normalized to NFC. The layout counts one column per scalar and does
+not wrap long lines.
 [lr fmt --next](../fmt/README.md#next-dialect) prints the layout, and
 [the editor](../lsp/README.md#next-dialect-sources) reports syntax errors
 from these trees. The
