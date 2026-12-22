@@ -48,7 +48,7 @@ match a with
 ```
 
 The layout must parse to the tree of the row's source, which the replay
-pins, and format to itself. It prints
+pins, and format to itself, as [laid.lr](laid.lr) checks. It prints
 `layouts: 21 bars rows, 16 at a fixed point`.
 
 [relaid.lr](relaid.lr) rewrites each complete row in another process.
@@ -83,6 +83,10 @@ The program compares trees only, so its unit holds no layout.
 next-dialect row that parses completely must lay out at a fixed point
 with the same tree, and a recovered one must never be laid out:
 `settled: 64 rows at a fixed point, 3 recovered and never laid out`.
+It prints no tree: [laid.lr](laid.lr) compares the layout's parse with
+the source's as [kept.lr](kept.lr) does for the bars layouts, so a copy
+of the layout that glues a name to the token after it fails
+`migrated_identity` with `tree changed`.
 
 ## Handlers
 
@@ -531,8 +535,10 @@ expectation names the parse phase must recover and never lay out, as
 `binder_missing`, `binder_twice` and `binder_prefix` do. Every other row
 must parse completely and lay out at a fixed point with the same tree,
 whatever its elaboration outcome, including the brackets of `bound`,
-`once` and `many` and the `?` of `failed` and `cleanup`. The runner
-checks one line per corpus:
+`once` and `many` and the `?` of `failed` and `cleanup`. Like settled.lr
+it compares trees with [laid.lr](laid.lr) and prints none, and the same
+faulty layout fails `binder_ordinary`. The runner checks one line per
+corpus:
 
 ```text
 corpora: 16 next rows settle, 3 rejected at parse
