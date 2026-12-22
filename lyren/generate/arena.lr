@@ -19,6 +19,10 @@
 //   52  nesting depth
 //   56  provider count
 //   60  functions typed within one another
+//   64  the build restriction: none, no_heap or no_alloc
+//   68  providers the current function installed and has not restored
+//   72  the first slot request of the current function, as offset plus one
+//   76  its first request from the provider its caller selected, likewise
 let generate_declaration_limit := 256
 
 let generate_bucket_count := 256
@@ -42,17 +46,17 @@ let generate_nesting_limit := 4
 
 let generate_output_limit := 49152
 
-let generate_declaration_base := 64
+let generate_declaration_base := 128
 
-let generate_bucket_base := 6208
+let generate_bucket_base := 6272
 
-let generate_local_base := 7232
+let generate_local_base := 7296
 
-let generate_unwind_base := 9280
+let generate_unwind_base := 9344
 
-let generate_output_base := 11328
+let generate_output_base := 11392
 
-let generate_arena_size := 60480
+let generate_arena_size := 60544
 
 // Verdicts. A rejection names the violated rule. Unsupported input and an
 // exhausted limit are never rejections, so a test cannot pass by reaching
@@ -62,6 +66,8 @@ let generation_rejected := 1
 let generation_unsupported := 2
 
 let generation_limit := 3
+
+let violated_effect := 1
 
 let violated_ownership := 2
 
@@ -112,6 +118,42 @@ let exceeded_nesting := 10
 // A binding that hands the rest of its sequence to a handler keeps the
 // parser's code of with as its detail, as in lyren/syntax/lexer.lr.
 let binding_with := 7
+
+// Build restrictions on the work main reaches. no_heap allows requests
+// from an installed provider such as a preallocated arena. no_alloc
+// allows no slot request at all.
+let restriction_no_heap := 1
+
+let restriction_no_alloc := 2
+
+let note_first :=
+  | (g : bytes) (register at : u32) : u32 -> match load_word g register with
+    | 0 -> store_word g register (at + 1)
+    | _ -> 0
+
+// A slot request at offset at. Without a provider that the function
+// installed itself, the provider its caller selected serves it.
+let note_request :=
+  | (g : bytes) (at : u32) : u32 -> (
+    let _ := note_first g 72 at;
+    match load_word g 68 with
+      | 0 -> note_first g 76 at
+      | _ -> 0
+  )
+
+// A call reaches the requests of its callee, as recorded in the callee's
+// two field words.
+let note_call :=
+  | (g : bytes) (index at : u32) : u32 -> (
+    let _ := match declared_field g index 1 with
+      | 0 -> 0
+      | _ -> note_first g 72 at;
+    match declared_field g index 2 with
+      | 0 -> 0
+      | _ -> match load_word g 68 with
+        | 0 -> note_first g 76 at
+        | _ -> 0
+  )
 
 let generation_verdict :=
   | (g : bytes) : u32 -> load_word g 0

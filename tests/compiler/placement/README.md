@@ -14,11 +14,12 @@ For a row with an expression it writes a unit: the chapter's
 `let r := arena N` with the row's `capacity_r`, `let s := arena 64`, an
 adjacent case's own `declarations` and the expression as `main`. Both
 providers have 64 slots unless the row says otherwise. The parse filter
-writes the unit's tree image, the generator turns it into S0, C0
-compiles that with the runtime and the program runs natively. Its output must spell the row's expect: each event on its
-own line, then `heap` with the heap grants and the outcome. A row that
-expects a verdict must be refused with exactly those words, without the
-offset.
+writes the unit's tree image, the generator turns it into S0 under the
+row's `restriction`, `no_heap` or `no_alloc` if it names one, C0
+compiles that with the runtime and the program runs natively. Its
+output must spell the row's expect: each event on its own line, then
+`heap` with the heap grants and the outcome. A row that expects a
+verdict must be refused with exactly those words, without the offset.
 
 A scenario row states its expectation in words. Its realization in
 [scenarios.jsonl](scenarios.jsonl) has the same id, an expression and the
@@ -29,6 +30,8 @@ observation those words describe, and runs like an event row.
 | restore | only s supplies the final leaf | under `with alloc s`, an `attempt` around `alloc.in r (sample ())` with r empty, then `leaf 7` | `r!1 s+7`, heap 0, success |
 | strict | one s slot before entry to store | under `with alloc s`, `store r (leaf 42)` where `store` builds `node (t, leaf 0)` in its provider input | `s+42 r+0 r+N`, heap 0, success |
 | provider_once | one event before any child request | `alloc.in (pick ()) (sample ())` where `pick` records one failed request on an empty `probe`, then gives `r` | `probe!0 r+1 r+2 r+N`, heap 0, success |
+| no_heap | accept with capacity and failure tracked | `alloc.in r (sample ())` under `no_heap`; case no_heap_full runs it with two slots | `r+1 r+2 r+N`, heap 0, success; with two slots fail oom |
+| no_alloc | reject dynamic slot request | `alloc.in r (sample ())` under `no_alloc` | rejected effect |
 
 The replay never chooses a program or an answer by id. It reads each
 row's expression and expect. A row the generator does not support is
@@ -67,6 +70,12 @@ realization is listed as pending. The listing must match
 | provider_argument | strict | A word is no provider: rejected type. |
 | partial | strict | A missing argument is a partial application, unsupported. |
 | provider_field | provider_once | A constructor field of type `provider` is unsupported. |
+| no_heap_full | no_heap | Under `no_heap` the arena still fails and cleans up: `r+1 r+2 r!N r-2 r-1`. |
+| no_heap_block | no_heap | The block form installs a provider as `alloc.in` does. |
+| no_heap_ambient | no_heap | `sample ()` with no installed provider would use the heap: rejected effect. |
+| no_heap_unreached | no_heap | A function main never calls may request from the heap. |
+| no_alloc_word | no_alloc | `alloc.in r (u32 3)` requests nothing and is accepted. |
+| no_alloc_unreached | no_alloc | A function main never calls may request a slot. |
 
 ## Controls
 
@@ -85,6 +94,8 @@ Each of these changes made the replay fail when it was tried.
 - A call keeps its owned arguments on the caller's unwind stack until
   after the failure arm: the caller drops `leaf 42` after `store` already
   did, and the runtime stops case callee_failure with the same fault.
+- An installed provider is not counted: row no_heap is rejected for
+  effect.
 
 ## Run on Apple silicon
 
@@ -105,6 +116,6 @@ ld -arch arm64 -platform_version macos 13.0 13.0 \
 ./suite LOWER0 "$PWD/work"
 ```
 
-The replay builds the parse filter and the generator, then 27 programs,
-and took 20.5 s, most of it in the system linker and the first run of
+The replay builds the parse filter and the generator, then 33 programs,
+and took 22.8 s, most of it in the system linker and the first run of
 each new executable.
