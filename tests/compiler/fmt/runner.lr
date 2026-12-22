@@ -249,6 +249,19 @@ let corpus_list :=
     must_run (cat (append (git, specs), tools, append (cases, more)), 0, 0)
   )
 
+// A second lr fmt --next must print the first result unchanged.
+let fmt_again :=
+  | (lr work path once : u32) : u32 -> (
+    let copy := under (work, "fmt-once.lr");
+    let _ := save (copy, once);
+    match same (fmt_next (lr, copy), once) with
+      | true  -> 0
+      | false -> (
+        let _ := log (append (path, lf 0));
+        fail "A second lr fmt --next changed the layout.\n"
+      )
+  )
+
 // Every source goes through lr fmt --next twice, and the second pass must
 // print the first unchanged. The checker then judges the first pass
 // against its source without the layout pass. It holds a source, its
@@ -258,14 +271,7 @@ let corpus_file :=
   | (lr checker work path : u32) : u32 -> (
     let source := file path;
     let once := fmt_next (lr, path);
-    let copy := under (work, "fmt-once.lr");
-    let _ := save (copy, once);
-    let _ := match same (fmt_next (lr, copy), once) with
-      | true  -> 0
-      | false -> (
-        let _ := log (append (path, lf 0));
-        fail "A second lr fmt --next changed the layout.\n"
-      );
+    let _ := fmt_again lr work path once;
     match 24576 < (length source) with
       | true  -> literal "large\n"
       | false -> (
@@ -280,12 +286,15 @@ let corpus_stop :=
     | 0 -> i
     | _ -> corpus_stop list (i + 1)
 
+// Count the checker's verdict, large when the checker never read the
+// source, or refused when lr fmt --next stopped at a limit.
 let corpus_count :=
   | (verdict : u32) (counts : bytes) : u32 -> (
     let slot := match true with
       | _ when is (verdict, "laid out\n") -> 0
       | _ when is (verdict, "kept\n") -> 4
       | _ when is (verdict, "large\n") -> 8
+      | _ when is (verdict, "refused\n") -> 12
       | _ -> fail "The checker printed an unknown verdict.\n";
     store_word (counts, slot, (load_word (counts, slot)) + 1)
   )
@@ -309,7 +318,7 @@ let corpus_tally :=
 let corpus :=
   | (lr checker work : u32) : u32 -> (
     let names := corpus_list 0;
-    let counts := alloc 12;
+    let counts := alloc 16;
     let _ := corpus_scan lr checker work names (buffer names) counts 0;
     let laid := corpus_tally counts 0 " laid out, ";
     let kept := corpus_tally counts 4 " kept, ";
@@ -335,7 +344,12 @@ let main :=
     let checked := literal "fmt: sample, attachment, recovery, limits, dialects ";
     let _ := out (append (checked, literal "and S0 layouts\n"));
     let rewrite := literal "tests/compiler/syntax/rewrite.lr\t";
-    let checks := append (rewrite, literal "tests/compiler/fmt/check.lr");
-    let _ := assemble (tools, "fmt-check", append (next_syntax_inputs 0, checks));
-    corpus lr (under (tools, "fmt-check")) work
+    let rewriting := append (next_syntax_inputs 0, rewrite);
+    let checks := append (rewriting, literal "tests/compiler/fmt/check.lr");
+    let _ := assemble (tools, "fmt-check", checks);
+    let respace := append (rewriting, literal "tests/compiler/fmt/respace.lr");
+    let _ := assemble (tools, "fmt-respace", respace);
+    let checker := under (tools, "fmt-check");
+    let _ := corpus lr checker work;
+    variants lr checker (under (tools, "fmt-respace")) work
   )
