@@ -170,7 +170,7 @@ line, `sources: 29 cases, 9 layouts, 11 files at a fixed point`.
 ## Tokens
 
 [tokens.lr](tokens.lr) lists the token table, each kind with its byte
-span, for 61 sources written from the
+span, for 72 sources written from the
 [source profile](../../../lyren/.x/spec/03-syntax.md). Malformed UTF-8
 gives one error token per byte: a lone `ff` between two names, as in
 `syntax_invalid` of [syntax.jsonl](../../../lyren/.x/tests/syntax.jsonl),
@@ -226,6 +226,15 @@ Four more read `Ґа` from the Cyrillic supplement, `ết` from Latin
 Extended Additional and `Άλ` with an accented Greek capital as one name
 each, while the Greek tonos U+0384, a symbol, is an error token.
 
+Eleven read numbers after
+[the data chapter](../../../lyren/.x/spec/14-data.md). `1.25e-2` from
+R191, `1E5` and `2.5E+10` are one number each, exponent and sign
+included. A name byte right after a number joins it in one error token,
+so the suffix of `42u32` from R190 never reads as `u32` applied to 42.
+A mark without digits is a suffix, so `1e` is one error token and `1e-`
+an error token before `-`. `1p2`, `1_000` and `1é` are suffixed too, and `0x1f` is one error token, since hex has
+no reading here yet. In `1. x` the point without digits stays a dot.
+
 One literal with 8,000 holes in a row stays one token, so the lexer
 leaves each hole before the next, and so does one multiline string of
 15,000 lines. In 10,000 lines of `a """`, each of which opens a string
@@ -240,8 +249,9 @@ declaration keeps every token one byte earlier. Restoring the brace on
 the same arena gives the tokens of the clean parse again.
 
 Last, 2,000 sources of 1 to 63 bytes are drawn from bytes that open and
-close literals, holes, comments and UTF-8 sequences, with the raw prefix,
-U+202E, a combining acute, a byte order mark and `ff` among them. A fixed
+close literals, holes, comments, numbers and UTF-8 sequences, with the raw
+prefix, `e` and `-`, U+202E, a combining acute, a byte order mark and `ff`
+among them. A fixed
 ZX81 generator draws them, so every run lexes the same sources. The
 oracle is the shape of the table, not a second lexer: each token starts
 where the last one ended or after spaces, tabs, line breaks, line comments
@@ -258,7 +268,7 @@ observation and [checks.lr](checks.lr) alone. The runner checks its
 summary line:
 
 ```text
-tokens: 61 cases, 8000 holes and 15000 lines in one literal, 10000 unclosed, 1 edit, 2000 random
+tokens: 72 cases, 8000 holes and 15000 lines in one literal, 10000 unclosed, 1 edit, 2000 random
 ```
 
 [contents.lr](contents.lr) reads the contents of 20 literals and 5 byte
@@ -425,8 +435,10 @@ A copy whose layout puts a space before an index fails the last rule on
 missing nodes count no repair fails the second on
 `9<(..with(h)( "s") <=( |x->x))`. The loop allocates nothing, since the
 arena fills most of the native heap, and 1,000 rounds leave room in the
-native fuel: 1,500 finish. The runner checks
-`drawn: 1000 sources, 414 complete and laid out, 556 recovered, 30 at the depth limit`.
+native fuel: 1,500 finish. A digit joined to a name, as `0y` or `9xs`, is
+a numeric suffix and one error token, so the four sources that hold one
+recover instead of reading two arguments. The runner checks
+`drawn: 1000 sources, 410 complete and laid out, 560 recovered, 30 at the depth limit`.
 
 ## Run on Apple silicon
 
