@@ -43,17 +43,36 @@ let next_on_text :=
     invoke_next server label tool src
   )
 
+// Request C of the checker reads a tree image and prints one verdict
+// line. A checker that stops without exit status 0, as on a native trap,
+// gives no verdict, which lsp_syntax reports apart from any rejection.
+let next_verdict :=
+  | (server label : bytes) (image : u32) : u32 -> (
+    let src := io_result (host_memfd label);
+    let _ := send_byte (src, 67);
+    let _ := emit_data (src, image);
+    let (checked, verdict) := invoke_next server label next_check_tool src;
+    match checked with
+      | true  -> verdict
+      | false -> 0
+  )
+
 // Request I of the parse filter writes a tree image, or a limit failure
-// before a trap, and lsp_syntax writes the items for either. A failure
-// travels with its first 32 bytes and the snapshot text, since no image
-// holds the source then.
+// before a trap. Request V of lsp_syntax takes the checker's verdict on a
+// parsed image, at most 32 bytes after a count byte, then the image. A
+// failure travels with its first 32 bytes and the snapshot text, since no
+// image holds the source then.
 let next_items :=
   | (server label : bytes) (snapshot : u32) -> (
     let (parsed, output) := next_on_text server label next_parse_tool 73 snapshot;
     let src := io_result (host_memfd label);
     let _ := match parsed with
       | true  -> (
-        let _ := send_byte (src, 73);
+        let verdict := next_verdict server label output;
+        let n := chunk (length verdict, 32);
+        let _ := send_byte (src, 86);
+        let _ := send_byte (src, n);
+        let _ := transfer (data_fd 0, verdict + 4, src, 0, n);
         emit_data (src, output)
       )
       | false -> (
