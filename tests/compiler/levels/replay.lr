@@ -7,10 +7,11 @@
 // rows.txt. binders.lr supplies the row helpers.
 
 // The CLI filter of the acceptance rows: the grammar scan, the trimmed
-// checker core, the specializer and the CLI entry.
+// checker core, the specializer and the CLI entry. The arena never frees,
+// so the build and every row share one buffer and keep only the slices
+// they read.
 let level_cli :=
-  | (dir : bytes) : bytes -> (
-    let buffer := alloc 65536;
+  | (dir buffer : bytes) : bytes -> (
     let core := dependent_core dir buffer;
     let entry := append_bytes (dir, "levels-entry.lr");
     let pass := dependent_file "specialize.lr";
@@ -20,10 +21,10 @@ let level_cli :=
     compile (dir, unit, "levels-cli")
   )
 
-// ENOENT marks a row without a program. Every other read error fails.
-let level_program :=
-  | (path : bytes) : bytes -> (
-    let buffer := alloc 4096;
+// Read a program or a reply through the shared buffer. ENOENT marks a
+// row without a program. Every other read error fails.
+let level_file :=
+  | (path buffer : bytes) : bytes -> (
     let n := read_file (path, buffer);
     match n == (0 - 2) with
       | true  -> alloc 0
@@ -114,10 +115,10 @@ let level_interface :=
 // interface a client sees. A rejection or a limit exits 1 after one
 // diagnostic. A trap, any other exit or output on stderr is no verdict.
 let level_verdict :=
-  | (dir cli program : bytes) (scenario : bool) : bytes -> (
+  | (dir cli program buffer : bytes) (scenario : bool) : bytes -> (
     let status := cli_status dir cli "T" program;
     let _ := expect (cli, append_bytes (dir, "stderr"), "");
-    let reply := read_text (append_bytes (dir, "stdout"));
+    let reply := level_file (append_bytes (dir, "stdout")) buffer;
     match status with
       | 0 -> (
         let _ := require (0 < (size reply), "accepted without D");
@@ -142,11 +143,11 @@ let level_status :=
     | _                               -> level_status verdict (i + 1)
 
 let level_line :=
-  | (dir cli program id wanted : bytes) (scenario : bool) : bytes -> (
+  | (dir cli program id wanted buffer : bytes) (scenario : bool) : bytes -> (
     let said := match size program with
       | 0 -> "pending"
       | _ -> (
-        let verdict := level_verdict dir cli program scenario;
+        let verdict := level_verdict dir cli program buffer scenario;
         let _ := require_row (id, same_text (level_status verdict 0, wanted));
         verdict
       );
@@ -156,21 +157,22 @@ let level_line :=
 // List the verdict of every row from i on. A scenario row without a
 // program stays pending, while every adjacent case needs its program.
 let level_lines :=
-  | (dir cli rows folder listing : bytes) (scenario : bool) (i : u32) : bytes ->
+  | (dir cli rows folder listing buffer : bytes) (scenario : bool) (i : u32) : bytes ->
     match i < (size rows) with
       | false -> listing
       | true  -> (
         let stop := row_end (rows, i);
         let id := field (rows, i, stop, "\"id\": \"");
         let wanted := field (rows, i, stop, "\"status\": \"");
-        let program := level_program (append_bytes (folder, append_bytes (id, ".lr")));
+        let path := append_bytes (folder, append_bytes (id, ".lr"));
+        let program := level_file path buffer;
         let present := match scenario with
           | true  -> true
           | false -> 0 < (size program);
         let _ := require_row (id, present);
-        let line := level_line dir cli program id wanted scenario;
+        let line := level_line dir cli program id wanted buffer scenario;
         let more := append_bytes (listing, line);
-        level_lines dir cli rows folder more scenario (stop + 1)
+        level_lines dir cli rows folder more buffer scenario (stop + 1)
       )
 
 let main :=
@@ -178,13 +180,14 @@ let main :=
     let _ := select_output 2;
     let _ := require ((argc 0) == 3, "usage: levels LOWER0 DIR");
     let dir := append_bytes (path_arg 2, "/");
-    let cli := level_cli dir;
+    let buffer := alloc 65536;
+    let cli := level_cli dir buffer;
     let scenarios := read_text "lyren/.x/tests/levels.jsonl";
     let programs := "lyren/.x/tests/levels/";
-    let rows := level_lines dir cli scenarios programs "" true 0;
+    let rows := level_lines dir cli scenarios programs "" buffer true 0;
     let cases := read_text "tests/compiler/levels/cases.jsonl";
     let folder := "tests/compiler/levels/cases/";
-    let listing := level_lines dir cli cases folder rows false 0;
+    let listing := level_lines dir cli cases folder rows buffer false 0;
     let path := append_bytes (dir, "levels-listing");
     let _ := save (path, listing);
     match checked (compare_files ("tests/compiler/levels/rows.txt", path), path) with
