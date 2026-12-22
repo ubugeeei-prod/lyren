@@ -228,8 +228,8 @@ check operations_channel.
 
 ## Exact transfers
 
-[io.lr](io.lr) implements the progress rules of io.read_exact and
-io.writer.write_all of
+[io.lr](io.lr) implements the progress rules of io.read,
+io.read_exact and io.writer.write_all of
 [library profile 1](../.x/spec/19-services.md#required-operation-contracts)
 as plain S0 outside the manifest. S0 passes no functions, so the library
 cannot call a reader or writer. It keeps the protocol instead, and the
@@ -242,6 +242,9 @@ caller makes the calls.
 | `progressed n t` | account for a call that reported n bytes | `transfer_pending` with the rest, `transfer_complete`, or `transfer_stopped` |
 | `provider_error code t` | account for a call that failed | `transfer_stopped` with `provider_failed` |
 | `stdio_transfer state` | finish a transfer with the process's standard input for a read and standard output for a write | `transfer_complete` or `transfer_stopped` |
+| `read_offer region` | io.read: what its one call is offered, the whole region | `byte_range` |
+| `read_reported n offer`, `read_failed code` | account for that call | `read_up_to index`, or `read_error` with `overreported n` or `reader_failed code` |
+| `stdio_read region` | io.read from the process's standard input | the same |
 
 A report above the offered count stops the transfer as
 `count_rejected` with the prefix and the count, before any arithmetic
@@ -254,12 +257,21 @@ says only that none of those bytes count. The
 [transfer programs](../.x/tests/services/README.md) check
 services_read, services_write and services_bad_count.
 
-`stdio_transfer` is the one provider in std. Each call moves the whole
+`stdio_transfer` is the one transfer provider in std. Each call moves the whole
 offered range through S0's one-byte `read` and `write`, except that a
 read stops where the input ends, so `stdio_transfer (read_exact region)`
 ends as `premature_end` with the bytes the input had. S0 traps on a host
 failure, so this provider never reports a failure code, and a write
 never stalls.
+
+io.read makes one call instead of a transfer, and its result is the
+index where the bytes of that call end. A count above the offer is
+`overreported` and never added to an index. 0 for a nonempty region is
+the end of input; for an empty region it says nothing about the input.
+`stdio_read` fills the region until it is full or the input ends, so it
+returns the region's size until the last bytes. The
+[read_once program](../.x/tests/services/README.md) checks scripted
+readers and standard input.
 
 ## Deterministic generators
 

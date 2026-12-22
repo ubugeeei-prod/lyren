@@ -1,0 +1,74 @@
+// rule: io.read returns the index its one read ended at (19-services.md, required operation contracts)
+// No row covers a single read. A reader offered a region of 5 that reports
+// 3 leaves the index at 3. Adjacent cases: a full read, 0 at the end of
+// input, a count above the offer, which is rejected though the provider
+// wrote the region, a provider failure, an empty region, and the
+// process's standard input over read_once.in, the seven bytes abcdefg:
+// reads of 3 and 5 end at 3 and 4, and the next read finds the end.
+
+let print_read :=
+  | (outcome : read_result) : u32 -> match outcome with
+    | read_up_to index -> (
+      let _ := print (bytes "up to ");
+      print_decimal index
+    )
+    | read_error failure -> match failure with
+      | overreported count -> (
+        let _ := print (bytes "count ");
+        let _ := print_decimal count;
+        print (bytes " rejected")
+      )
+      | reader_failed code -> (
+        let _ := print (bytes "failed with ");
+        print_decimal code
+      )
+
+// One read of a region of capacity bytes from a reader over input.
+let once_case :=
+  | (label input : bytes) (capacity : u32) (call : script) : u32 -> (
+    let region := alloc capacity;
+    let offer := read_offer region;
+    let _ := print label;
+    let _ := print (bytes ": ");
+    let _ := match call with
+      | script_end        -> print (bytes "no call")
+      | fails (code, _)   -> (
+        let _ := print (bytes "call failed, ");
+        print_read (read_failed code)
+      )
+      | moves (count, _)  -> (
+        let _ := call_with count offer (provider (true, input, 0));
+        print_read (read_reported count offer)
+      );
+    let _ := print (bytes ", region [");
+    let _ := print_region_from region 0;
+    print (bytes "]\n")
+  )
+
+let stdin_case :=
+  | (capacity : u32) : u32 -> (
+    let region := alloc capacity;
+    let _ := print (bytes "stdin ");
+    let _ := print_decimal capacity;
+    let _ := print (bytes ": ");
+    let _ := print_read (stdio_read region);
+    let _ := print (bytes ", region [");
+    let _ := print_region_from region 0;
+    print (bytes "]\n")
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let input := bytes "abcde";
+    let _ := once_case (bytes "row") input 5 (moves (3, script_end));
+    let _ := once_case (bytes "full") input 5 (moves (5, script_end));
+    let _ := once_case (bytes "end") (bytes "") 4 (moves (0, script_end));
+    let _ := once_case (bytes "overreport") input 5 (moves (6, script_end));
+    let _ := once_case (bytes "failure") input 5 (fails (9, script_end));
+    let _ := once_case (bytes "empty") input 0 (moves (0, script_end));
+    let _ := once_case (bytes "empty overreport") input 0 (moves (1, script_end));
+    let _ := stdin_case 3;
+    let _ := stdin_case 5;
+    let _ := stdin_case 2;
+    stdin_case 0
+  )

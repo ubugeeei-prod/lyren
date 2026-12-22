@@ -24,6 +24,7 @@ status 0, an empty stderr and exactly that output.
 | [bad_count.lr](bad_count.lr) | services_bad_count | `count 6 rejected after 0` for a five-byte region |
 | [counter.lr](counter.lr) | services_counter | `ffffff ff00000000` for reads of 3 and 5 bytes from seed `ffffffff` |
 | [stdio.lr](stdio.lr) | services_read and services_write over the process's streams | `premature end after 2` for a read of 5 at the end of [stdio.in](stdio.in) |
+| [read_once.lr](read_once.lr) | none: io.read | `up to 3` for a reader that reports 3 for a region of 5, `up to 4` and then `up to 0` from [read_once.in](read_once.in) |
 | [sample.lr](sample.lr) | none: random.distribution.sample | `5,6,1,2,3,4` for a die `uniform (1, 7)` from seed 0, which rejects the words 0 to 3 |
 
 The first line of a row program names its row and repeats its scenario.
@@ -58,14 +59,25 @@ leaves four bad_count cases at `script ended`; offering offset zero to
 every read leaves `[cb...]` in the row's region.
 
 [stdio.lr](stdio.lr) uses `stdio_transfer`, the standard input and
-output provider of io.lr, and is the one program that reads: the CLI
-suite gives it [stdio.in](stdio.in), the seven bytes `abcdefg` without a
+output provider of io.lr, and reads its input: the CLI suite gives it [stdio.in](stdio.in), the seven bytes `abcdefg` without a
 newline. Reads of 3 and 2 bytes complete, a read of 5 ends as
 `premature end after 2` holding `fg`, an empty region reads nothing, a
 read after the end ends after 0 bytes, and a write_all of `xyz` to
 standard output completes with its bytes in the line. A provider that
 reports the offered count at the end of input turns both premature ends
 into `complete`.
+
+[read_once.lr](read_once.lr) makes the one call of io.read with the
+same scripted readers and then with standard input, which the CLI suite
+gives [read_once.in](read_once.in), the seven bytes `abcdefg`. A count
+of 3 for a region of 5 ends the read at index 3, a count of 5 fills it,
+and 0 for an empty input is the end. A count of 6 for 5 bytes is
+rejected even though the reader wrote all five, a failure code is the
+reader's, and an empty region reads up to 0 or rejects a count of 1.
+From standard input, reads of 3 and 5 end at 3 and 4, and the next read
+of 2 ends at 0 because the input has ended. Controls: trusting the count
+turns both rejections into `up to 6` and `up to 1`, and reporting the
+offered count from standard input gives `up to 5` and `up to 2`.
 
 [counter.lr](counter.lr) joins the
 [deterministic generators](../../../std/random.lr) after io.lr and
@@ -118,10 +130,11 @@ for name in span sink bounded zero arena differential space; do
 done
 ```
 
-For read, write, bad_count and stdio, add `lyren/std/io.lr` and
+For read, write, bad_count, stdio and read_once, add `lyren/std/io.lr` and
 `lyren/.x/tests/services/transfer_io.lr` to the end of `lib`, and for
 counter and sample add `lyren/std/random.lr`. Run stdio with
-`< lyren/.x/tests/services/stdio.in` instead of `/dev/null`.
+`< lyren/.x/tests/services/stdio.in` instead of `/dev/null`, and
+read_once with its own `read_once.in`.
 A C0 rejection appears as `E<code>@<offset>` at the start of the `.b0`
 file. The differential program takes about 0.22 s and the space program
 about 0.42 s of user time on an M-series Mac, within the native fuel.
@@ -138,8 +151,8 @@ programs show only that `fill_into` and `collect_in` stay in the
 caller's region.
 
 read.lr, write.lr and bad_count.lr check the progress protocol with the
-programs' own scripted providers. stdio.lr uses real standard input and
-output, which never return a short count except at the end of input,
+programs' own scripted providers. stdio.lr and read_once.lr use real
+standard input and output, which never return a short count except at the end of input,
 never overreport and never fail without a trap. S0 cannot hold the
 region exclusively during a call, and no provider's effects are
 tracked.

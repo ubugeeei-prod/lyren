@@ -5,6 +5,7 @@
 // of a caller's region that remain, the caller makes one read or write of
 // exactly those bytes and reports the count it returned, and the library
 // checks that count and either asks for the rest or says why it stopped.
+// io.read, one read of at most a region, follows the same protocol.
 
 let transfer_side := (
   | reading
@@ -126,6 +127,37 @@ let stdio_call :=
     stop - first
   )
 
+// io.read is a single call rather than a transfer: the reader is offered
+// the whole region once, and its count says where the bytes it read end.
+// io_error names a count above the offered bytes, which is not trusted,
+// or the reader's own failure code.
+let io_error := (
+  | overreported u32
+  | reader_failed u32
+)
+
+let read_result := (
+  | read_up_to u32
+  | read_error io_error
+)
+
+// io.read: what the one call must be offered.
+let read_offer :=
+  | (region : bytes) : byte_range -> byte_range (region, 0, size region)
+
+// Account for the count the call reported for offer. 0 for a nonempty
+// offer means the end of input; for an empty one it means nothing.
+let read_reported :=
+  | (count : u32) (offer : byte_range) : read_result -> (
+    let byte_range (_, first, offered) := offer;
+    match offered < count with
+      | true  -> read_error (overreported count)
+      | false -> read_up_to (first + count)
+  )
+
+let read_failed :=
+  | (code : u32) : read_result -> read_error (reader_failed code)
+
 // Finish a transfer with standard input for a read and standard output
 // for a write. A read that finds the input ended ends as premature_end.
 let stdio_transfer :=
@@ -137,3 +169,11 @@ let stdio_transfer :=
       let count := stdio_call side (next_range transfer);
       stdio_transfer (progressed count transfer)
     )
+
+// io.read with standard input as the reader. It reads until the region
+// is full or the input ends, since S0 reads one byte at a time.
+let stdio_read :=
+  | (region : bytes) : read_result -> (
+    let offer := read_offer region;
+    read_reported (stdio_call reading offer) offer
+  )
