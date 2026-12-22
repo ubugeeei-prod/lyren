@@ -30,13 +30,15 @@ L20@2:1 Tab character<TAB>Indent with spaces.
 
 Write `L`, a code of up to four digits, `@`, the line, `:`, the column,
 a space and a title, then optionally a TAB and a hint. Lines and columns
-are positive and count bytes from one. Codes L1 through L7 belong to the
+are positive and count bytes from one. Codes L1 through L6 belong to the
 built-in linter. A title holds 1 to 120 printable ASCII bytes and a hint
 1 to 200. The task fails when any input has a finding, as with the
 built-in linter.
 
 [tabs.lr](tests/rules/tabs.lr) reports every TAB byte. Try it on one
-file with `lr exec lyren/cli/tests/rules/tabs.lr < FILE`.
+file with `lr exec lyren/cli/tests/rules/tabs.lr < FILE`. This
+repository's own [line rule](../../.x/lint/lines.lr) reports L7, and its
+`lines` task is part of `lr run check`.
 
 ## Trust and limits
 

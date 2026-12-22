@@ -11,7 +11,7 @@ real compiler pipeline as WebAssembly and runs it in a worker.
 | locate | [locate.lr](locate.lr) | Place a rejection in the editor |
 | inspect | [inspect.lr](inspect.lr) | Summarize the image and module that Run built |
 | share | [share.lr](share.lr) | Encode and decode a shared address |
-| lint | [lint.lr](../lint.lr) itself | Lint: the source lint's L1 to L7 |
+| lint | [lint.lr](../lint.lr) itself | Lint: the source lint's L1 to L6 |
 
 Each module is a B0 image lowered by the wasm1 backend. Run passes the
 program to the compiler, the image to the backend and standard input to
@@ -165,9 +165,10 @@ editor as it was. Input is limited to 65,536 bytes.
 A rejection reports the C0 code, line and column, as `lr --ai check`
 would, followed by the title and hint that lr check shows for that code.
 Lint runs the [source lint](../README.md#source-lint) and lists every
-warning the same way, L1 to L6 and L7 past 666 lines. L6 needs the
-`// lint: width=88` first line. Diagnostic codes, below the limits, lists
-the 34 codes C0 can report and the seven lint codes. Go to the location
+warning the same way, L1 to L6. L6 needs the `// lint: width=88` first
+line. Like the editor, the page never runs a repository's own lint rules.
+Diagnostic codes, below the limits, lists the 34 codes C0 can report and
+the six lint codes. Go to the location
 selects the name or numeral at the place of a rejection or the first
 warning, or the character there. For E19 C0 reports the token after the
 unknown name, so the locator points at the name itself, like the lr
@@ -217,7 +218,7 @@ Linux in the native job.
   raw angle bracket. Every control and the stated limits precede the
   modules.
 * The code list has one row for each of the 34 C0 codes, from E1 to E57,
-  then L1 to L7, with the message table's titles and hints escaped as
+  then L1 to L6, with the message table's titles and hints escaped as
   text.
 * A page built around one small module decodes, block by block, to that
   module with an independent base64 encoder. The scripts use the stated

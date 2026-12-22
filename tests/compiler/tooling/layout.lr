@@ -190,22 +190,45 @@ let blank_lines :=
     )
 
 // Prefix each suffix with actual blank lines. Exercise both counters with
-// independent expectations, including a chunk ending exactly at EOF.
+// independent expectations, including a chunk ending exactly at EOF. The
+// repository rule reports L7 at most once. The built-in linter never
+// does, but still reports its own rules on the excess line.
 let line_case :=
-  | 0 -> (0,   "",          0,   "")
-  | 1 -> (664, "// note",   665, "")
-  | 2 -> (664, "// note\n", 665, "")
-  | 3 -> (665, "// note",   666, "")
-  | 4 -> (665, "// note\n", 666, "")
-  | 5 -> (666, "// note",   667, "L7@667:1\n")
-  | 6 -> (666, "// note\n", 667, "L7@667:1\n")
-  | 7 -> (666, "\n",        667, "L7@667:1\n")
-  | 8 -> (666, " ",         667, "L7@667:1\n")
-  | 9 -> (666, "",          666, "")
-  | _ -> (666, "((((x))))\n\n", 668, "L7@667:1\nL1@667:4\n")
+  | 0 -> (0,   "",          0,   false, "")
+  | 1 -> (664, "// note",   665, false, "")
+  | 2 -> (664, "// note\n", 665, false, "")
+  | 3 -> (665, "// note",   666, false, "")
+  | 4 -> (665, "// note\n", 666, false, "")
+  | 5 -> (666, "// note",   667, true,  "")
+  | 6 -> (666, "// note\n", 667, true,  "")
+  | 7 -> (666, "\n",        667, true,  "")
+  | 8 -> (666, " ",         667, true,  "")
+  | 9 -> (666, "",          666, false, "")
+  | _ -> (666, "((((x))))\n\n", 668, true, "L1@667:4\n")
 
+let excess_report :=
+  | true  -> (
+    let title := "L7@667:1 File exceeds 666 physical lines\t";
+
+    let hint := "Split the file by responsibility. Blank lines and comments count.\n";
+
+    append_bytes (title, hint)
+  )
+  | false -> ""
+
+// Run the repository rule and the built-in linter on the same file.
 let check_boundary :=
-  | (dir : bytes, lint : bytes, src : bytes, lines : u32, expected : bytes) -> (
+  | (
+    dir : bytes,
+    tools : (bytes, bytes),
+    src : bytes,
+    lines : u32,
+    expected : (bytes, bytes)
+  ) -> (
+    let (rule, lint) := tools;
+
+    let (excess, builtin) := expected;
+
     let path := append_bytes (dir, "lines.lr");
 
     let _ := save (path, src);
@@ -214,22 +237,26 @@ let check_boundary :=
 
     let _ := require (actual == lines, "physical line count");
 
-    observe_file (dir, lint, path, 0, expected)
+    let _ := observe_file (dir, rule, path, 0, excess);
+
+    observe_file (dir, lint, path, 0, builtin)
   )
 
 let line_boundaries :=
-  | (dir : bytes, lint : bytes, i : u32) : u32 -> match i with
+  | (dir : bytes, tools : (bytes, bytes), i : u32) : u32 -> match i with
     | 11 -> 0
     | _  -> (
-      let (n, suffix, lines, expected) := line_case i;
+      let (n, suffix, lines, excess, builtin) := line_case i;
 
       let src := append_bytes (blank_lines (alloc n, 0), suffix);
 
-      let _ := check_boundary (dir, lint, src, lines, expected);
+      let expected := (excess_report excess, builtin);
 
-      let _ := check_boundary (dir, lint, crlf src, lines, expected);
+      let _ := check_boundary (dir, tools, src, lines, expected);
 
-      line_boundaries (dir, lint, i + 1)
+      let _ := check_boundary (dir, tools, crlf src, lines, expected);
+
+      line_boundaries (dir, tools, i + 1)
     )
 
 let default_limit := 666
@@ -426,7 +453,8 @@ let linting : bytes -> u32 =
     let _ = observe_file (dir, lint, src, 0, "");
     let _ = lint_positions (dir, lint, 0);
     let _ = check_declaration_gap (dir, lint);
-    let _ := line_boundaries (dir, lint, 0);
+    let rule := compile (dir, ".x/lint/lines.lr", "lines");
+    let _ := line_boundaries (dir, (rule, lint), 0);
 
     // Keep width checks active on both sides of each source split.
     let _ = require_width src;
