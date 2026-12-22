@@ -37,7 +37,7 @@ label when a long type does not fit.
 The extension holds the goal reporter as `goals.wasm`: the grammar scan,
 the checker, `display.lr`, `goals.lr` and `goals_main.lr`, compiled by C0
 and lowered by the [wasm1 backend](../compiler/backends/wasm/). These
-are the bytes whose native build suite 35 replays. The view runs no `lr`
+are the bytes whose native build suite 37 replays. The view runs no `lr`
 process and needs no CLI setup.
 
 200 ms after an edit, a cursor move or a change of editor, the extension
@@ -233,7 +233,7 @@ Expand **Lyren Goals** in the Explorer and check these, in order:
 
 ## Checks
 
-[Suite 35](../../tests/compiler/evidence/README.md#the-vs-code-companion)
+[Suite 37](../../tests/compiler/evidence/README.md#the-vs-code-companion)
 builds `goals.wasm` and the three files from this checkout twice and
 requires identical bytes. It checks the budgets above, the module's
 imports, the limits and settings the safety section names, and the

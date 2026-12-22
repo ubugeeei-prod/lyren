@@ -133,12 +133,15 @@ the other type.
 
 ## Goals at a cursor
 
-Suite 35 also builds the [goal reporter](../../../lyren/compiler/dependent/README.md#goals-at-a-cursor)
-from the same trimmed core, then [goals.lr](goals.lr) sends every row
-of [cases.jsonl](../../dependent/goals/cases.jsonl). A row names a fixture
-or carries its source, gives the cursor byte offset and ends with the
-exact JSON object that the reporter must write. Each run must exit 0
-with empty stderr. All 21 rows must pass.
+Suite 37 builds the [goal reporter](../../../lyren/compiler/dependent/README.md#goals-at-a-cursor)
+from the same trimmed core as the acceptance rows, then [goals.lr](goals.lr)
+sends every row of [cases.jsonl](../../dependent/goals/cases.jsonl). A row
+names a fixture or carries its source, gives the cursor byte offset and
+ends with the exact JSON object that the reporter must write. Each run
+must exit 0 with empty stderr. All 21 rows must pass. With the acceptance
+rows these checks would leave little of the 81,919 bytes that C0 binds,
+so [reports.lr](reports.lr) runs them in a unit of their own, with the
+row helpers of [binders.lr](binders.lr).
 
 | Rows | What they pin |
 | --- | --- |

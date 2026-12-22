@@ -332,7 +332,7 @@ scope and expected type. Only the reporter sets the cursor and reads the
 slot. Elsewhere the cursor is zero, which no syntax node starts at, or
 bytes of a request already consumed, and nothing reads what the probe
 writes there.
-[Suite 35](../../../tests/compiler/evidence/README.md#goals-at-a-cursor)
+[Suite 37](../../../tests/compiler/evidence/README.md#goals-at-a-cursor)
 replays the cases.
 
 ## Diagnostics and tests
