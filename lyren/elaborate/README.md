@@ -153,7 +153,9 @@ whole subject. Any arm may have a guard.
   says. A numeral on the left, as in `1 + u8 2` or `4294967295 + 1`,
   whose type and exact value full Lyren solves from the whole addition,
   an operand of any other type and any operator other than `+` are
-  unsupported. The reference evaluator does not add yet.
+  unsupported. The [reference evaluator](../interpret/README.md#addition)
+  adds where its left operand shows the width, so `u8 255 + u8 1`
+  returns 0, as row judgments_wrap says.
 - **Text.** Both text types allow the escapes `\\`, `\"`, `\'`, `\$`,
   `\n`, `\r`, `\t`, `\0` and `\u{H}` with one to six hex digits that
   name a scalar, outside the surrogates. Any other escape, `\xHH`
