@@ -37,7 +37,7 @@ files.
 Append [main.lr](main.lr) for the filter. Drop indentation and
 whole-line comments with [bind_input.lr](../build/native/bind_input.lr)
 before compiling, as the workspace builder does. Trimmed, the filter
-takes 56,588 of C0's 81,919 input bytes and the parse filter 39,555.
+takes 59,426 of C0's 81,919 input bytes and the parse filter 39,674.
 Each filter reads a request byte first. Request `I` of the parse filter
 writes the image of its source, and request `C` of the checker prints
 `accepted` or the verdict and its source offset.
@@ -62,7 +62,9 @@ and 0.13 s to read and check.
 
 A unit is a sequence of declarations, and each name is visible in the
 whole unit. A declaration is checked on first use, so a clause can call a
-later declaration. Recursion is not supported yet.
+later declaration. A use of a declaration whose check is still running
+is recursive, and only a declaration with a written signature may be
+used that way.
 
 | Declaration | Meaning |
 | --- | --- |
@@ -77,7 +79,8 @@ A type is `bool`, `u32`, `u8`, `string`, `()`, a nominal type,
 the effects of the call that saturates it after its result:
 `a -> b / log`. The effect names are `log`, `state`, `async`, `fail`,
 `diverge` and `random`. The prelude supplies `true`, `false`, `some`,
-`none`, `log : string -> () / log` and the scalar constructors
+`none`, `log : string -> () / log`, `fail : a -> b / fail`, which raises
+its input and never returns, and the scalar constructors
 `u32 : u32 -> u32` and `u8 : u8 -> u8`, as in `u8 3`.
 
 An implicit input `{e : effect}` binds an effect variable, which a
@@ -96,11 +99,20 @@ have a guard.
   prelude. An unknown name and a second declaration of a name are
   rejected.
 - **Types.** Arguments, arm results and annotations unify. A clause
-  result annotation fixes the type. A guard must be Boolean. Two
-  function types agree only with equal effects, so a declaration whose
-  inferred effects differ from its signature is rejected as a type
-  mismatch. A numeral checked against `u8`, as an argument or a
-  constructor body, must fit a byte. Elsewhere it is a `u32`.
+  result annotation fixes the type. A guard must be Boolean. A numeral
+  checked against `u8`, as an argument or a constructor body, must fit a
+  byte. Elsewhere it is a `u32`.
+- **Signatures.** A written signature is the type every use sees. The
+  declaration's effects must fit within the written ones, so a pure
+  signature cannot hide a `log` of its body, and a mismatch only in
+  effects is an effect error. Function types compare their domains the
+  other way round: where a caller of a logging test is expected, a
+  function that needs a pure test does not fit.
+- **Recursion.** A recursive use sees the written signature. Nothing in
+  this fragment shrinks structurally, so termination is never certified
+  and the signature must admit `diverge` on the arrow its clause
+  saturates. A recursion without a signature is unsupported, since it
+  would need monomorphic inference of the group.
 - **Construction.** Constructor clauses after `with` take one input
   each, and each body checks against the representation. They replace
   the representation constructor, so a type with only a unit entry
@@ -183,9 +195,9 @@ hashed, the same unit ran out of native fuel after 1.2 s.
 
 ## Not yet
 
-Effect rows of several variables, recursion and `diverge`, cells,
-futures, failure, randomness, usage annotations, linear values,
-one-shot clause values, destructors,
+Effect rows of several variables, recursion without a signature,
+certified termination, cells, futures, failure handlers, randomness,
+usage annotations, linear values, one-shot clause values, destructors,
 products, sums, selections, local `let`, field defaults, the generic
 `default`, a constructor set used as a value and functions with several
 clauses are missing, although the parser reads several of them. A `u32`
