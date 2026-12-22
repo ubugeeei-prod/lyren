@@ -1,22 +1,24 @@
 // Hover in a next-dialect session, for request H of lsp_syntax: the
 // contents of the string literal under the cursor, as text.lr of the
-// syntax library reads them. Append this file after text.lr. The editor
-// has no other fact of a next-dialect source yet, so every other position,
-// and a literal without contents, answers null.
+// syntax library reads them, or the IEEE bits of the numeral there, as
+// numerals.lr reads them. Append this file after both. The editor has no
+// other fact of a next-dialect source yet, so every other position, and a
+// literal without contents or bits, answers null.
 let hover_limit := 4096
 
-// The string token that holds offset, from node down, and its parent, or
-// 0. A string with holes keeps them as children, so its token is the
-// answer inside a hole as well, and text.lr gives it no contents.
-let string_at :=
+// The number or string token that holds offset, from node down, and its
+// parent, or 0. A string with holes keeps them as children, so its token
+// is the answer inside a hole as well, and text.lr gives it no contents.
+let literal_at :=
   | (b : bytes) (node parent offset depth : u32) : (u32, u32) -> match true with
-    | _ when (node_kind b node) == 3      -> (node, parent)
-    | _ when syntax_height_limit < depth  -> (0, 0)
+    | _ when (node_kind b node) == 2     -> (node, parent)
+    | _ when (node_kind b node) == 3     -> (node, parent)
+    | _ when syntax_height_limit < depth -> (0, 0)
     | _ -> (
       let (child, _) := holding b (first_child b node) offset 0;
       match child with
         | 0 -> (0, 0)
-        | _ -> string_at b child node offset (depth + 1)
+        | _ -> literal_at b child node offset (depth + 1)
     )
 
 let source_spells :=
@@ -172,10 +174,11 @@ let literal_hover :=
     | _ when root == 0             -> say_text "null" 0
     | _ when opposite (count == 1) -> say_text "null" 0
     | _ -> (
-      let (node, parent) := string_at b root 0 (load_word offsets 0) 0;
-      match node with
-        | 0 -> say_text "null" 0
-        | _ -> literal_reply b node parent
+      let (node, parent) := literal_at b root 0 (load_word offsets 0) 0;
+      match true with
+        | _ when node == 0                -> say_text "null" 0
+        | _ when (node_kind b node) == 2  -> number_reply b node
+        | _                               -> literal_reply b node parent
     )
 
 let literal_reply :=
@@ -190,4 +193,80 @@ let literal_reply :=
     match found with
       | false -> say_text "null" 0
       | true  -> say_literal b out node octets
+  )
+
+// The bits of the numeral from start to end at one IEEE width, or false.
+let bits_found :=
+  | (b out : bytes) (work : (bytes, bytes, bytes, bytes, bytes, bytes))
+    (start end width : u32) : bool -> (
+    let (found, _) := numeral_bits b out work start end width;
+    found
+  )
+
+let say_flags :=
+  | (flags : u32) : u32 -> match flags with
+    | 0 -> say_text "exact" 0
+    | _ -> (
+      let _ := say_text "inexact" 0;
+      let _ := match (flags / 2) % 2 with
+        | 1 -> say_text ", underflow" 0
+        | _ -> 0;
+      match (flags / 4) % 2 with
+        | 1 -> say_text ", overflow" 0
+        | _ -> 0
+    )
+
+// One line for a width whose bits numerals.lr can compute: its name, the
+// bits in hex and the flags of the rounding.
+let say_width :=
+  | (b out : bytes) (work : (bytes, bytes, bytes, bytes, bytes, bytes))
+    (start end width : u32) : u32 -> (
+    let (found, flags) := numeral_bits b out work start end width;
+    match found with
+      | false -> 0
+      | true  -> (
+        let _ := say_text "\\nbinary" 0;
+        let _ := say_decimal width;
+        let _ := write 32;
+        let _ := say_bytes out 8 (load_word out 0);
+        let _ := write 32;
+        say_flags flags
+      )
+  )
+
+// A numeral rounds to nearest, ties to even, from its exact decimal value,
+// once for each width. The hover lists the widths that numerals.lr reads,
+// and none of them, as for a numeral with a suffix, answers null.
+let number_reply :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let work := numeral_work 0;
+    let out := alloc 48;
+    let start := node_start b node;
+    let end := node_end b node;
+    let any := match true with
+      | _ when bits_found b out work start end 16 -> true
+      | _ when bits_found b out work start end 32 -> true
+      | _ when bits_found b out work start end 64 -> true
+      | _ -> bits_found b out work start end 128;
+    match any with
+      | false -> say_text "null" 0
+      | true  -> say_bits b out work node start end
+  )
+
+let say_bits :=
+  | (b out : bytes) (work : (bytes, bytes, bytes, bytes, bytes, bytes))
+    (node start end : u32) : u32 -> (
+    let _ := say_text "{\"contents\":{\"kind\":\"plaintext\",\"value\":\"" 0;
+    let _ := say_bytes b (syntax_source_base + start) (syntax_source_base + end);
+    let _ := say_text " rounded to nearest, ties to even" 0;
+    let _ := say_width b out work start end 16;
+    let _ := say_width b out work start end 32;
+    let _ := say_width b out work start end 64;
+    let _ := say_width b out work start end 128;
+    let cursor := alloc 12;
+    let (line, column) := position_of b cursor start;
+    let (last, stop) := position_of b cursor end;
+    let _ := say_text "\"},\"range\":" 0;
+    let _ := say_range line column last stop;
+    write 125
   )
