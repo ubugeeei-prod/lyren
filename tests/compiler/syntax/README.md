@@ -14,7 +14,8 @@ in their documented order, then [checks.lr](checks.lr).
 | Handlers | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [handlers.lr](handlers.lr) | [handlers.jsonl](../../../lyren/.x/tests/placement/handlers.jsonl) |
 | Limits | [limits.lr](limits.lr) | One byte per run, `n`, `s` or `t` |
 | Sources | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [sources.lr](sources.lr) | The [dependent fixtures](../../dependent/), each followed by NUL |
-| Tokens | [format.lr](format.lr), [tokens.lr](tokens.lr) | None |
+| Tokens | [tokens.lr](tokens.lr), without the layout | None |
+| Lexical | [format.lr](format.lr), [lexical.lr](lexical.lr) | None |
 | Brackets | [format.lr](format.lr), [brackets.lr](brackets.lr) | None |
 | Corpora | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [corpora.lr](corpora.lr) | One of five [elaboration corpora](../../elaboration/) per run |
 
@@ -67,9 +68,10 @@ the layouts and the helpers they share reached 81,526 of C0's 81,919
 input bytes after trimming. Apart, the replay takes 79,652 and the
 layouts 78,828. [format.lr](format.lr) keeps only the helpers that the
 other programs share and needs nothing from [rewrite.lr](rewrite.lr), so
-the tokens and brackets programs, which rewrite no source, leave
-rewrite.lr out: tokens takes 77,965 and brackets 73,185. The others take
-between 76,347 and 79,812.
+the lexical and brackets programs, which rewrite no source, leave
+rewrite.lr out: lexical takes 70,097 and brackets 73,185. The tokens
+program needs no layout either and takes 62,924. The others take between
+76,347 and 79,812.
 
 ## Equality
 
@@ -199,18 +201,7 @@ One literal with 8,000 holes in a row stays one token, so the lexer
 leaves each hole before the next, and so does one multiline string of
 15,000 lines. In 10,000 lines of `a """`, each of which opens a string
 that no line closes, the first run starts one error token that ends the
-input, so no line is read twice. `let s := "${"a"}" // kept` must lay
-out to itself: a lexer that split the holes made the layout put spaces
-into the literal. A multiline string keeps its indentation when the
-layout joins it to its line, and a clause header that holds one keeps the
-arrows of its list
-unaligned. Two layouts align `| é -> 1` with `| bb -> 2`, once with the
-precomposed U+00E9 and once with e and U+0301 from `syntax_grapheme`:
-both pad the header of `é` by one space, since each `é` is one grapheme.
-Two keep a leading byte order mark as the first bytes of the layout,
-before `let x := 1` and before a comment that starts the source. The
-last pads the header of か and U+3099 like that of `é`, since the
-combining voicing mark joins the grapheme before it.
+input, so no line is read twice.
 
 The edit case follows `syntax_edit`. In `let s := "${f {x}}"` and
 `let g := 2` on the next line, deleting the brace that closes `{x}` leaves
@@ -219,11 +210,25 @@ literal becomes one error token up to the end of its line. The second
 declaration keeps every token one byte earlier. Restoring the brace on
 the same arena gives the tokens of the clean parse again.
 
-The runner checks the summary line:
+The program needs no layout, so it is built from the parser, the
+observation and [checks.lr](checks.lr) alone. The runner checks its
+summary line:
 
 ```text
-tokens: 49 cases, 8000 holes and 15000 lines in one literal, 10000 unclosed, 8 layouts, 1 edit
+tokens: 49 cases, 8000 holes and 15000 lines in one literal, 10000 unclosed, 1 edit
 ```
+
+[lexical.lr](lexical.lr) lays out those lexical forms in a process of its
+own. `let s := "${"a"}" // kept` must lay out to itself: a lexer that
+split the holes made the layout put spaces into the literal. A multiline
+string keeps its indentation when the layout joins it to its line, and a
+clause header that holds one keeps the arrows of its list unaligned.
+Three layouts align `| é -> 1` with `| bb -> 2`: with the precomposed
+U+00E9, with e and U+0301 from `syntax_grapheme`, and with か and the
+combining U+3099. Each pads its header by one space, since each is one
+grapheme. Two keep a leading byte order mark as the first bytes of the
+layout, before `let x := 1` and before a comment that starts the source.
+The runner checks `lexical: 8 layouts at a fixed point`.
 
 ## Brackets
 
