@@ -1,0 +1,74 @@
+// lint: width=88
+// Rebuild the compiler and the driver's planning tools with the pinned
+// first driver in two clean roots, then compare plans, interfaces, product
+// bytes and failure observations. Both builds still read configuration
+// with the dedicated reader, so agreement shows that the first driver's
+// self-build is reproducible. It never counts as self-hosting.
+
+// The compiler with its library interface, and the driver's configuration
+// and planning tools. The driver's own libraries have no exports and
+// compile only inside these binaries.
+let self_target :=
+  | 0 -> "//bootstrap:core"
+  | 1 -> "//bootstrap:compiler"
+  | 2 -> "//driver:config"
+  | 3 -> "//driver:pins"
+  | 4 -> "//driver:tasks"
+  | 5 -> "//driver:interfaces"
+  | _ -> "//driver:plan"
+
+let self_target_count := 7
+
+// Build every target in order. Return zero, or the label that failed.
+let self_build :=
+  | (tools dir : u32) (i : u32) : u32 -> match i == self_target_count with
+    | true  -> 0
+    | false -> (
+      let label := literal (self_target i);
+      let argv := cat (under (tools, "lr"), literal "\tbuild\t", label);
+      match accepted (observed_run dir argv) with
+        | true  -> self_build tools dir (i + 1)
+        | false -> label
+    )
+
+// One self-build: its task plan, the error code of a missing target and
+// the product listing, which the failed request must leave unchanged.
+let self_built := new (u32, u32, u32)
+
+let self_built_in :=
+  | (tools dir : u32) : self_built -> (
+    let failed_label := self_build tools dir 0;
+    let _ := match failed_label with
+      | 0 -> 0
+      | _ -> (
+        let _ := log (append (failed_label, lf 0));
+        fail "First-driver self-build failed.\n"
+      );
+    let plan := run_output (request tools dir "run\tcheck\t--dry-run");
+    let listing := products dir;
+    let missing := request tools dir "--ai\tbuild\t//driver:absent";
+    let _ := ensure (same (listing, products dir), "Failed build wrote a product.\n");
+    self_built (plan, rejection_code missing, listing)
+  )
+
+// The second root's name has a space, so no path may leak into a product.
+let first_driver :=
+  | (tools root : u32) : u32 -> (
+    let first := clean_root root "first-driver";
+    let second := clean_root root "first driver";
+    let self_built (plan, code, listing) := self_built_in tools first;
+    let self_built (again, other, relisted) := self_built_in tools second;
+    let image := file (under (first, ".work/dev/bootstrap/compiler.b0"));
+    let pinned := file (literal "lyren/bootstrap/c0/core/compiler.b0");
+    let kept := under (first, ".work");
+    let count := line_count (buffer listing, 0, 0);
+    let _ := ensure (same (image, pinned), "First driver changed the compiler.\n");
+    let _ := ensure (same (plan, again), "Self-build plans differ.\n");
+    let _ := ensure (0 < code, "Missing target had no error code.\n");
+    let _ := ensure (same (code, other), "Self-build failures differ.\n");
+    let _ := ensure (same (listing, relisted), "Self-build products differ.\n");
+    let identical := same_products second kept listing (buffer listing) 0;
+    let _ := ensure (identical, "Self-build bytes differ.\n");
+    let agreed := cat (digits count, literal " products, plan and failure ", code);
+    out (cat (literal "first_driver\tpass\t", agreed, literal " agree\n"))
+  )

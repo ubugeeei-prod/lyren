@@ -48,6 +48,13 @@ with the same tools. A failed control or scenario exits 1.
 * **Self-hosting.** The first driver lists the repository tasks in a
   clean root. A copy of its tools without the dedicated reader must do
   the same before two clean self-builds can count.
+* **First driver.** In two clean roots, one with a space in its path, the
+  first driver builds the compiler, its library interface and the
+  driver's configuration and planning tools. The task plans, the error
+  code for a missing target and every product byte must agree, and the
+  compiler must equal the checked-in image. Both builds read
+  configuration with the dedicated reader, so this checks
+  reproducibility and never counts as self-hosting.
 
 ## Provisional spellings
 
@@ -77,7 +84,8 @@ into `package`, then from the repository root run
 
 ```bash
 cat "$package/api.lr" .x/workspace.lr \
-  lyren/.x/tests/build/{observe,scenarios,twice,self_host,controls,main}.lr \
+  lyren/.x/tests/build/{observe,scenarios,twice,self_host}.lr \
+  lyren/.x/tests/build/{first_driver,controls,main}.lr \
   > "$package/scenarios.lr"
 "$package/bind" < "$package/scenarios.lr" > "$package/scenarios.lrp"
 "$package/link" < "$package/scenarios.lrp" > "$package/scenarios.o"
