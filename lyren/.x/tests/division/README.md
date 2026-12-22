@@ -9,11 +9,23 @@ as built and after the [fold pass](../../../compiler/opt/fold.lr). It
 checks the exit status, stdout and an empty stderr of all three on the
 host target: Linux x86-64 in CI and arm64 Mach-O on Apple silicon.
 
+Every library program is compiled after [io.lr](io.lr), which reads
+and prints decimals.
+
 | Rows | Program | stdin | stdout |
 | --- | --- | --- | --- |
 | all six `seed_*` | `write (expr)` for the row's `expr` | none | one byte, or exit 1 for `trap` |
 | all eight `pair_*` | [pairs.lr](pairs.lr) | the row's type, `x` and `y` | the row's `expect` verbatim |
 | exhaustive | [exhaustive.lr](exhaustive.lr) | `i1` to `i8`, `u1` to `u8` | `int 8: 65280 pairs and 256 zero divisors` |
+| `caught` | [pairs.lr](pairs.lr) | `u32 7 0`, adjacent `u32 7 3` | `zero_divisor`, `[2, 1, 2, 1]` |
+| `over` | [pairs.lr](pairs.lr) | `i8 -128 -1`, `i8 -128 2`, `i8 127 -1` | `[-128, 0, -128, 0]`, `[-64, 0, -64, 0]`, `[-127, 0, -127, 0]` |
+| `order` | [order.lr](order.lr) | `7 3`, `3 7`, `7 0` | `LR2`, `LR0`, `LRzero_divisor` |
+| `stale` | [stale.lr](stale.lr) | byte 0, byte 7 | `2 zero_divisor`, `2 1` |
+| | [stale_reject.lr](stale_reject.lr) | | `lr check` E11 |
+| `pure` | [pure.lr](pure.lr) | `9 2`, `9 0` | `4`, `0` |
+| | [pure_reject.lr](pure_reject.lr) | | `lr check` E11 |
+| `guard` | [guard.lr](guard.lr) | byte 3, byte 0 | `B`, `Z` |
+| | | | `lr types`: `quot` is `integer -> u32 -> divisor -> u32` |
 
 ## S0 rows
 
@@ -54,15 +66,38 @@ operation and the expected word, then traps. Width 8 takes about half
 of a native program's fuel, so each format gets its own run.
 
 The fold pass stops at calls, so it never reaches the library's
-arithmetic, and the folded images of both library programs are
+arithmetic, and the folded images of the library programs are
 identical to the originals. Their folded runs guard against a future
 pass that changes a result.
 
+## Evidence rows
+
+These rows are realized in S0 with the library's evidence, not with
+next-dialect effects. `check_divisor` returns `zero_divisor` as data
+where full Lyren infers `fail zero_divisor`, and a caller handles it
+with an ordinary match where full Lyren would use `attempt`.
+
+* `caught`: a zero u32 divisor read at run time comes back as
+  `zero_divisor` with status 0. S0's own `7 / 0` traps instead.
+* `over`: the divisor is checked at run time, whatever its sign. The
+  operations then divide without a zero test and still give the minimum
+  for -128 over -1.
+* `order`: each operand writes its side before it reads, so `LR` shows
+  one left-to-right evaluation of both before the check.
+* `stale`: the evidence keeps the 3 it checked after the cell changes,
+  so `7 quot` it stays 2. The fresh read must be checked again, and
+  dividing by it unchecked is a type error, E11.
+* `pure`: a function with a plain u32 result must handle the zero after
+  the check. Dividing by the unchecked word is E11.
+* `guard`: in the nonzero branch the divisor is evidence and `quot`
+  returns a plain u32, as `lr types` shows. The library adds no zero
+  test there. Native code still traps on a zero B0 division, which only
+  a forged `divisor 0` can reach.
+
 ## Remaining rows
 
-* `slash`, `percent`, `zero`, `transparent`, `unknown` and `pure` need a
+* `slash`, `percent`, `zero`, `transparent` and `unknown` need a
   next-dialect checker that resolves integer types and infers effects.
-* `caught`, `guard`, `stale`, `order` and `over` have no programs yet.
-  The library's check returns `zero_divisor` as data, so a caller
-  handles it with an ordinary match instead of an effect handler.
+  S0 accepts unsigned slash, cannot evaluate `3 - 3` while checking and
+  rejects an unchecked divisor instead of inferring the effect.
 * `fraction` and `ieee` need rational and binary64 arithmetic.
