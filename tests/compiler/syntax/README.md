@@ -19,10 +19,10 @@ in their documented order, then [checks.lr](checks.lr).
 | Drawn | [drawn.lr](drawn.lr), without the observation | None |
 | Sources | [trees.lr](trees.lr), [format.lr](format.lr), [sources.lr](sources.lr) | None |
 | Aligned | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [format.lr](format.lr), [aligned.lr](aligned.lr) | The [dependent fixtures](../../dependent/), each followed by NUL |
-| Tokens | [tokens.lr](tokens.lr), without the layout | None |
-| Contents | [text.lr](../../../lyren/syntax/text.lr), [contents.lr](contents.lr), without the layout | None |
-| Bits | [rewrite.lr](rewrite.lr), [rows.lr](rows.lr), [numerals.lr](../../../lyren/syntax/numerals.lr), [bits.lr](bits.lr), without the layout | [bits.jsonl](../../../lyren/.x/tests/bits.jsonl) |
-| Agreement | [numerals.lr](../../../lyren/syntax/numerals.lr), [agree.lr](agree.lr), without the layout | None |
+| Tokens | [tokens.lr](tokens.lr), without the layout or the observation | None |
+| Contents | [text.lr](../../../lyren/syntax/text.lr), [contents.lr](contents.lr), without the layout or the observation | None |
+| Bits | [rewrite.lr](rewrite.lr), [rows.lr](rows.lr), [numerals.lr](../../../lyren/syntax/numerals.lr), [bits.lr](bits.lr), without the layout or the observation | [bits.jsonl](../../../lyren/.x/tests/bits.jsonl) |
+| Agreement | [numerals.lr](../../../lyren/syntax/numerals.lr), [agree.lr](agree.lr), without the layout or the observation | None |
 | Lexical | [trees.lr](trees.lr), [format.lr](format.lr), [lexical.lr](lexical.lr) | None |
 | Brackets | [trees.lr](trees.lr), [format.lr](format.lr), [brackets.lr](brackets.lr) | None |
 | Corpora | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [format.lr](format.lr), [rows.lr](rows.lr), [corpora.lr](corpora.lr) | One of five [elaboration corpora](../../elaboration/) per run |
