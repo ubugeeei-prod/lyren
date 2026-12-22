@@ -33,9 +33,10 @@ release product and requires status 0, an empty stderr and exactly the
 | [enumerate.lr](enumerate.lr) | none: iter.enumerate, `iter[(nat,A),E]` | `(0,4) skip (1,16) skip (2,36) done, pulls: 6` |
 | [chars.lr](chars.lr) | none: text.chars | `6 bytes, 5 scalars` and `collected 104,233,108,108,111` for "héllo" |
 | [reverse.lr](reverse.lr) | none: iter.reverse, `double_ended[A,E]` | `collected 6,5,4,3,2` for the span [2, 7), `not double-ended` for take and chain |
+| [picks.lr](picks.lr) | none: iter.last, nth, position, all, max, min | `6, pulls: 6` for last and `4, pulls: 3` for nth 2 of the span [2, 7) |
 | [ends.lr](ends.lr) | none: DoubleEndedIterator next_back, nth_back, rfold, rfind | `f2 b6 f3 b5 f4 b- f-` for alternate pulls of the span [2, 7), `sunk 321` for rfold |
 
-find.lr, chain.lr, enumerate.lr, chars.lr, reverse.lr and ends.lr have no row of their own. find.lr checks its rule
+find.lr, chain.lr, enumerate.lr, chars.lr, reverse.lr, picks.lr and ends.lr have no row of their own. find.lr checks its rule
 with a counted stage outermost: a search over a long span stops at its
 match, a match before an overflowing item never pulls that item, a miss
 pulls to the end, and any answers true at the first pull and false
@@ -87,6 +88,24 @@ the reversed [1, 4) folds to 321, and a transform that overflows from
 item 2 on fails at item 3, the first one reversed. A take, a chain and a
 filter over a take are `not double-ended`. A reversal that ignores the
 items already pulled collects 6 down to 0 for the span.
+
+picks.lr joins reverse.lr after the library and counts every pull of
+each consumer with a counted stage outermost. Over [2, 7), last and max
+give 6 and min 2 after all six pulls, nth 2 gives 4 after three, the
+position of the first item of at least 5 is 3 after four, all below 10
+is true after six and all below 4 false after three. An empty span
+gives none, or true for all, after its one pull. Over the even words of
+[1, 10) last is 8 after ten pulls, nth 2 is 6 and the position of 8 is
+3, since a skip is not an item. Nothing of at least 9 has a position,
+and nth 5 of five items is none. A listing of 30, 10, 40, 20 has max 40
+and min 10, and a reversed span still has min 2. An overflow at item 2
+stops max, last and all after three pulls, while nth 1 returns
+2147483648 before reaching it. The max of the 200000 words of
+[0, 200000), without a counted stage, is 199999. Controls: nth counting
+skips gives none for the evens, all stopping at the first passing item
+answers true for both spans and the overflow, last keeping the first
+item gives 2, and a max that allocates 8 bytes a pull traps before its
+last line.
 
 ends.lr joins the text library of chars.lr and then
 [ends.lr](../../../std/traversal/ends.lr), and prints every pull with its

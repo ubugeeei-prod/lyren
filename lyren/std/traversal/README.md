@@ -40,6 +40,9 @@ skip, so each pull does a bounded amount of work.
 | `fold_left step initial t` | iter.fold with `minus_item` or `append_digit`, left to right | `sunk`, `sink_failed` |
 | `find_item test t` | iter.find: the first item that passes, pulling nothing after it | `first_match`, `no_match`, `search_failed` |
 | `any_item test t` | iter.any with the pulls of find_item | `answered`, `answer_failed` |
+| `all_items test t` | iter.all: whether every item passes, stopping at the first that fails | `answered`, `answer_failed` |
+| `last_item t`, `max_item t`, `min_item t` | iter.last, iter.max and iter.min, pulling every item | `some_item`, `no_item`, `item_failed` |
+| `nth_item n t`, `position_of test t` | iter.nth: the item after n others; iter.position: the index of the first item that passes; both stop there | the same |
 | `zip right left` | iter.zip in [zip.lr](zip.lr); `next_pair` pulls it | `pair_emitted` with both items, `pair_skipped`, `pair_done`, `pair_unmatched`, `pair_overflowed` |
 | `exact_remaining t` | the exact-length evidence of t in [exact.lr](exact.lr), without pulling | `exactly n`, `not_exact` |
 | `zip_exact right left` | iter.zip_exact: a zip whose sides certify the same count | `zipped_exactly (zip, n)`, `lengths_differ (left, right)`, `length_unknown` |
@@ -73,6 +76,12 @@ is four bytes, least significant first.
 
 `count_items` never trusts a known length: a span's count still runs
 every pull, stage effect and failure, as 43-operations.md requires.
+`last_item`, `max_item` and `min_item` pull every item for the same
+reason, though a span knows its last word, while `nth_item`,
+`position_of` and `all_items` stop at the item that decides them. A
+filter's skip is not an item for nth and position. These carry the word
+kept so far in their state and build a result only at the end, so a
+pull allocates nothing.
 `fold_left` applies its step in emission order from the initial value;
 both steps check their arithmetic and fail as `sink_overflow` at the
 item they could not take. `math_sum` folds a sink's checked addition or
