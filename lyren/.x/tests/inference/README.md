@@ -17,9 +17,11 @@ the verdict each row's words call for.
 | inference_result | [inference_result.lr](inference_result.lr) | Rejected as `ambiguous` at `1`: the numeral fits u8 and u32, and the bool annotation of the result does not choose. |
 | inference_partial | [inference_partial.lr](inference_partial.lr) | Dependent checker: E42 at `combine 1`, which stops before the second input that splits the set, listing both candidates. |
 | inference_arrow | [inference_arrow.lr](inference_arrow.lr) | Dependent checker: accepted, as `bool -> u32` supplies the second input's domain and selects the bool group. |
+| inference_export | [inference_export.lr](inference_export.lr) | Rejected for `scope` at the `meters` head by the group filter: the set is public and meters is not. |
 
-The last two programs need candidates of several inputs, which only the
-[dependent checker](../../../compiler/dependent/) reads. The replay runs
-them there and reports that pipeline apart. The other rows have no
-program yet: no checker here reads u64 in a set or a guarded clause, and
-none keeps modules, imports, edit sessions or previews.
+Rows inference_partial and inference_arrow need candidates of several
+inputs, which only the [dependent checker](../../../compiler/dependent/)
+reads. The replay runs them there and reports that pipeline apart. The
+other rows have no program yet: no checker here reads u64 in a set or a
+guarded clause, and none keeps several modules, edit sessions or
+previews.
