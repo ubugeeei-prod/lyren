@@ -60,12 +60,15 @@ checker does not keep.
 | [zero](cases/zero.lr) | judgments_max | The smallest octet checks and runs. |
 | [word](cases/word.lr) | judgments_max | 4294967295 checks as a `u32` and runs. |
 | [grouped](cases/grouped.lr) | judgments_max | `(255)` checks as an octet and runs: parentheses leave the numeral as it is. |
+| [untyped_word](cases/untyped_word.lr) | judgments_max | Without an expected type 4294967295 is still a `u32` and runs. |
 | [argument](cases/argument.lr) | judgments_range | An octet input rejects the argument 256 at the numeral. |
 | [beyond](cases/beyond.lr) | judgments_range | No `u32` holds 4294967296: rejected, never truncated. |
 | [grouped_range](cases/grouped_range.lr) | judgments_range | No octet holds `(256)` either. |
 | [grouped_choice](cases/grouped_choice.lr) | judgments_range | `(256)` is still a numeral, so it selects neither the `u8` nor the `u32` candidate: ambiguous. |
 | [half](cases/half.lr) | judgments_range | No integer type holds 1.5, and nothing rounds it. |
 | [negative](cases/negative.lr) | judgments_range | `-1` at `u8` is unsupported: the checker does not read a minus yet. |
+| [untyped_beyond](cases/untyped_beyond.lr) | judgments_range | Without an expected type 4294967296 is unsupported, where full Lyren keeps the exact integer: the run never starts, so nothing truncates it. |
+| [untyped_half](cases/untyped_half.lr) | judgments_range | Without an expected type 1.5 is unsupported, where full Lyren keeps the exact fraction: nothing rounds it. |
 | [plus](cases/plus.lr) | judgments_bad_add | `u8 1 + u8 2` is unsupported: no infix operator is read yet. |
 | [truth](cases/truth.lr) | judgments_guard | A truth value chooses between two octets. |
 | [left](cases/left.lr) | judgments_select | On `true` the run logs only `left`, so the selection follows the flag. |
