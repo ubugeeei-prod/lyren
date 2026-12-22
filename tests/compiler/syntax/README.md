@@ -9,7 +9,8 @@ in their documented order, then [checks.lr](checks.lr).
 | Program | Additional sources | Standard input |
 | --- | --- | --- |
 | Replay | [rewrite.lr](rewrite.lr), [breaks.lr](breaks.lr), [rename.lr](rename.lr), [rows.lr](rows.lr), [bars.lr](bars.lr), without the layout | [bars.jsonl](../../../lyren/.x/tests/bars.jsonl) |
-| Layouts | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [breaks.lr](breaks.lr), [layouts.lr](layouts.lr) | [bars.jsonl](../../../lyren/.x/tests/bars.jsonl) |
+| Layouts | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [layouts.lr](layouts.lr) | [bars.jsonl](../../../lyren/.x/tests/bars.jsonl) |
+| Relaid | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [breaks.lr](breaks.lr), [relaid.lr](relaid.lr) | [bars.jsonl](../../../lyren/.x/tests/bars.jsonl) |
 | Equality | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [elaboration.lr](elaboration.lr) | [cases.jsonl](../../elaboration/cases.jsonl) |
 | Handlers | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [breaks.lr](breaks.lr), [steady.lr](steady.lr), [handlers.lr](handlers.lr) | [handlers.jsonl](../../../lyren/.x/tests/placement/handlers.jsonl) |
 | Scopes | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [breaks.lr](breaks.lr), [steady.lr](steady.lr), [scopes.lr](scopes.lr) | None |
@@ -62,10 +63,15 @@ match a with
 ```
 
 The layout must parse to the tree of the row's source, which the replay
-pins, and format to itself. The line break and LF rewrites must give the
-same bytes, and the CRLF rewrite the same layout with CRLF. The comment
-rewrite must keep the tree and reach a fixed point after one pass. It
-prints `layouts: 21 bars rows, 16 at a fixed point`.
+pins, and format to itself. It prints
+`layouts: 21 bars rows, 16 at a fixed point`.
+
+[relaid.lr](relaid.lr) rewrites each complete row in another process.
+The line break and LF rewrites must give the same bytes, and the CRLF
+rewrite the same layout with CRLF. The comment rewrite must keep the tree
+and reach a fixed point after one pass. It prints
+`relaid: 16 bars layouts under four rewrites`. A copy whose layout
+ignores CRLF fails on the `plain` row.
 
 The two halves ran in one program until the library grew: the replay,
 the layouts and the helpers they share reached 81,526 of C0's 81,919
@@ -79,12 +85,13 @@ tokens program, without the layout, 65,424.
 
 The library kept growing, and by 8762ccca the handlers program took
 81,996 bytes and equality 81,907. The rewrites that move line breaks
-now live in [breaks.lr](breaks.lr), which only the replay, the layouts
-and the handler programs take, and the twelve handler neighbors run in a
+now live in [breaks.lr](breaks.lr), which only the replay, the layout
+rewrites and the handler programs take, and the twelve handler neighbors run in a
 process of their own. At that revision handlers takes 78,978, scopes
 75,715, equality 79,106, sources 78,822, corpora 75,730 and layouts
-79,581. Measure the trimmed unit of each program before the library
-grows.
+79,581. By a54764dd the layouts program had grown to 81,665 again, so
+its rewrites moved to relaid.lr: layouts takes 79,389 and relaid 79,574.
+Measure the trimmed unit of each program before the library grows.
 
 ## Equality
 
