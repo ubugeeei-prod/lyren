@@ -26,15 +26,16 @@ let word_map := (
 // taking stage holds the items it may still emit in the word of its
 // budget. A chained stage keeps in its state whether the input has ended
 // and where the other traversal starts. A scalar source reads the UTF-8
-// scalar whose leading byte is at the cursor, up to a byte end. The two
-// descending sources emit the word or listed word before the cursor and
-// end at their low bound; reverse.lr builds them.
+// scalar whose leading byte is at the cursor, up to a byte end. The
+// descending sources emit the word, listed word or scalar before the
+// cursor and end at their low bound; reverse.lr builds them.
 let pipeline := (
   | span_until u32
   | listed (bytes, u32)
   | scalars_until (bytes, u32)
   | span_down u32
   | listed_down (bytes, u32)
+  | scalars_down (bytes, u32)
   | filtered (word_test, pipeline)
   | mapped (word_map, pipeline)
   | counted (bytes, pipeline)
@@ -173,6 +174,16 @@ let scalar_from :=
       scalar_from region (index + 1) (left - 1) ((value * 64) + bits)
     )
 
+// The leading byte of the sequence that ends before index + 1: step back
+// over at most three continuation bytes 0x80..0xbf, never below low.
+let scalar_start :=
+  | (region : bytes) (low index left : u32) : u32 -> match true with
+    | _ when left == 0                          -> index
+    | _ when index == low                       -> index
+    | _ when 63 < ((get (region, index)) - 128) -> index
+    | _                                         ->
+      scalar_start region low (index - 1) (left - 1)
+
 // The scalar whose leading byte is at cursor. In checked text every
 // sequence ends by stop; one that would pass it ends the traversal
 // rather than reading on.
@@ -207,6 +218,13 @@ let pull_from :=
       | true  -> (
         let before := cursor - 1;
         step (emitted, read_word region before, traversal (stages, before))
+      )
+      | false -> step (done, 0, traversal (stages, cursor))
+    | scalars_down (region, low) -> match low < cursor with
+      | true  -> (
+        let lead_at := scalar_start region low (cursor - 1) 3;
+        let step (kind, code_point, _) := scalar_step stages region lead_at cursor;
+        step (kind, code_point, traversal (stages, lead_at))
       )
       | false -> step (done, 0, traversal (stages, cursor))
     | filtered (test, inner)  -> keep test stages (pull_from inner cursor)

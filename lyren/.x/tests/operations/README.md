@@ -59,8 +59,9 @@ source pull. An enumeration that counts skips numbers the squares 0, 2
 and 4.
 
 chars.lr joins [utf8.lr](../../../std/utf8.lr),
-[text.lr](../../../std/text.lr) and
-[chars.lr](../../../std/traversal/chars.lr) after the library. Each line
+[text.lr](../../../std/text.lr),
+[chars.lr](../../../std/traversal/chars.lr) and
+[reverse.lr](../../../std/traversal/reverse.lr) after the library. Each line
 checks a region with from_utf8 and collects the scalars of the view
 under a counted stage, so the pulls are one per scalar and one for the
 end. Besides "héllo" it reads a scalar of each width (97, 233, 8364,
@@ -69,7 +70,11 @@ and 127, 2047, 65535, 1114111), an empty text, a slice of the two bytes
 of é and a refused slice inside them, a filter, a take of two that stops
 after two source pulls, and an embedded NUL. A region with a truncated
 sequence is `not UTF-8 at 1` and yields no view. A source that decodes
-every byte as a scalar counts 6 for "héllo".
+every byte as a scalar counts 6 for "héllo". Reversed, "héllo" gives
+111, 108, 108, 233, 104; the scalars of each width and the last scalar
+of each width come back last first, also after two pulls, and a second
+reverse restores the order. A reversal that does not step back over
+continuation bytes collects nothing for the widths and loses é.
 
 reverse.lr joins [reverse.lr](../../../std/traversal/reverse.lr) after
 the library and collects each reversal. The span [2, 7) gives 6 down to
