@@ -532,6 +532,20 @@ those integers, such as `1e-380` in binary128, a malformed numeral or
 another width returns false and leaves `out` empty. So the work per
 numeral is bounded and never a rounded guess.
 
+`numeral_decimal b out work start end p s` reads the same exact value
+into the fixed decimal form `decimal p s` of the
+[numeric profile](../.x/spec/15-numeric.md#decimal-and-storage): the
+coefficient c nearest to the value times 10^s, ties to even, rounded
+once, written in decimal with a minus only before a nonzero negative c,
+since the form has no signed zero. It returns true, with
+`numeral_inexact` when rounding changed the value, or false with
+`numeral_overflow` when abs(c) reaches 10^p after rounding, writing
+nothing. So `numeric_decimal` of [numeric.jsonl](../.x/tests/numeric.jsonl),
+9.995 at `decimal 3 2`, overflows: it rounds to the even 1000, which three
+digits cannot hold, while 9.985 rounds to 998. p outside 1 to 38, s above
+p, a malformed numeral or one past the bounds above returns false with no
+flag.
+
 ## Not yet
 
 Declared precedence graphs, ranges with `..` and hex numbers such as
