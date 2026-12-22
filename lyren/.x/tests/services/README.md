@@ -25,6 +25,7 @@ status 0, an empty stderr and exactly that output.
 | [counter.lr](counter.lr) | services_counter | `ffffff ff00000000` for reads of 3 and 5 bytes from seed `ffffffff` |
 | [stdio.lr](stdio.lr) | services_read and services_write over the process's streams | `premature end after 2` for a read of 5 at the end of [stdio.in](stdio.in) |
 | [read_once.lr](read_once.lr) | none: io.read | `up to 3` for a reader that reports 3 for a region of 5, `up to 4` and then `up to 0` from [read_once.in](read_once.in) |
+| [flush.lr](flush.lr) | none: io.flush | `hold e: full`, then `wrote 4 at 0, complete, held 0` for a writer over four bytes holding `abcd` |
 | [sample.lr](sample.lr) | none: random.distribution.sample | `5,6,1,2,3,4` for a die `uniform (1, 7)` from seed 0, which rejects the words 0 to 3 |
 
 The first line of a row program names its row and repeats its scenario.
@@ -79,6 +80,21 @@ of 2 ends at 0 because the input has ended. Controls: trusting the count
 turns both rejections into `up to 6` and `up to 1`, and reporting the
 offered count from standard input gives `up to 5` and `up to 2`.
 
+[flush.lr](flush.lr) holds bytes in a writer over four bytes and
+flushes them through the same scripted writers, printing each call, the
+flush's outcome and what the writer still holds. `ab` and `cd` fit, `e`
+does not until a flush to a writer that takes four bytes empties it. A
+writer that takes 3 and then 0 stalls the flush after 3, and the next
+flush offers only byte 3; one that takes 2 and then fails with 7 leaves
+2 held, and the next flush offers bytes 2 and 3. An empty writer
+flushes without a call, and five bytes never fit in four. A count of 5
+for 4 bytes is rejected after 0, so the next flush offers all four again
+and this writer, which kept them, ends with `abcdabcd`: a rejected count
+says only that none of the call's bytes count. Last, `xy` and `z` flush
+to standard output inside the line. Controls: restarting a stopped flush
+at byte 0, or offering every flush from byte 0, changes the stalled and
+failing lines.
+
 [counter.lr](counter.lr) joins the
 [deterministic generators](../../../std/random.lr) after io.lr and
 prints each read in hex. Besides the row it reads across several words
@@ -130,7 +146,7 @@ for name in span sink bounded zero arena differential space; do
 done
 ```
 
-For read, write, bad_count, stdio and read_once, add `lyren/std/io.lr` and
+For read, write, bad_count, stdio, read_once and flush, add `lyren/std/io.lr` and
 `lyren/.x/tests/services/transfer_io.lr` to the end of `lib`, and for
 counter and sample add `lyren/std/random.lr`. Run stdio with
 `< lyren/.x/tests/services/stdio.in` instead of `/dev/null`, and

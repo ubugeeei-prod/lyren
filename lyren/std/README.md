@@ -245,6 +245,8 @@ caller makes the calls.
 | `read_offer region` | io.read: what its one call is offered, the whole region | `byte_range` |
 | `read_reported n offer`, `read_failed code` | account for that call | `read_up_to index`, or `read_error` with `overreported n` or `reader_failed code` |
 | `stdio_read region` | io.read from the process's standard input | the same |
+| `buffered_in region`, `buffer_bytes data w` | a writer that holds bytes in the region until a flush | `holding` with the writer, or `buffer_full` with it unchanged |
+| `flush w`, `flushed state w` | io.flush: a write_all of the bytes held, then the writer after it | a transfer state, then the writer emptied or holding what did not move |
 
 A report above the offered count stops the transfer as
 `count_rejected` with the prefix and the count, before any arithmetic
@@ -272,6 +274,21 @@ the end of input; for an empty region it says nothing about the input.
 returns the region's size until the last bytes. The
 [read_once program](../.x/tests/services/README.md) checks scripted
 readers and standard input.
+
+io.flush of
+[43-operations.md](../.x/spec/43-operations.md#storage-text-and-services)
+needs a writer that holds bytes, which `buffered_in` keeps in a caller's
+region: the bytes held run from the first one not yet written to their
+end. `buffer_bytes` copies all of its data after them or, when the room
+after them is too small, nothing, so the caller flushes first; data
+larger than the region never fits. `flush` is the write_all transfer of
+the bytes held, which the caller finishes with its writer, and holding
+nothing completes at once. `flushed` empties the writer once the flush
+completed and otherwise keeps the bytes from the first one that did not
+move, so the next flush offers only those. A stopped flush reports its
+offset in the region, as any transfer does. The
+[flush program](../.x/tests/services/README.md) checks scripted writers
+and standard output.
 
 ## Deterministic generators
 

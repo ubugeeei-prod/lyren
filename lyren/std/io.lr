@@ -5,7 +5,8 @@
 // of a caller's region that remain, the caller makes one read or write of
 // exactly those bytes and reports the count it returned, and the library
 // checks that count and either asks for the rest or says why it stopped.
-// io.read, one read of at most a region, follows the same protocol.
+// io.read, one read of at most a region, follows the same protocol, and
+// io.flush passes on what a buffered writer holds as one write_all.
 
 let transfer_side := (
   | reading
@@ -176,4 +177,71 @@ let stdio_read :=
   | (region : bytes) : read_result -> (
     let offer := read_offer region;
     read_reported (stdio_call reading offer) offer
+  )
+
+// A writer that holds bytes in a caller's region until io.flush of
+// lyren/.x/spec/43-operations.md passes them on: the region, the first
+// byte not yet written and the end of the bytes held. Holding copies
+// bytes into the region; only a flush writes.
+let buffered := new (bytes, u32, u32)
+
+let held := (
+  | holding buffered
+  | buffer_full buffered
+)
+
+// An empty writer over the whole region.
+let buffered_in :=
+  | (region : bytes) : buffered -> buffered (region, 0, 0)
+
+let copy_held :=
+  | (data region : bytes) (index at : u32) : u32 -> match index < (size data) with
+    | false -> at
+    | true  -> (
+      let _ := put (region, at, get (data, index));
+      copy_held data region (index + 1) (at + 1)
+    )
+
+// Hold all of data after the bytes held, or nothing when it does not fit
+// in the room after them, so that the caller flushes first. Data larger
+// than the region never fits.
+let buffer_bytes :=
+  | (data : bytes) (writer : buffered) : held -> (
+    let buffered (region, first, end) := writer;
+    match ((size region) - end) < (size data) with
+      | true  -> buffer_full writer
+      | false -> holding (buffered (region, first, copy_held data region 0 end))
+  )
+
+// io.flush: a write_all of the bytes held from the first unwritten one,
+// for the caller's writer to finish. Holding nothing completes at once.
+let flush :=
+  | (writer : buffered) : transfer_state -> (
+    let buffered (region, first, end) := writer;
+    match first < end with
+      | false -> transfer_complete
+      | true  -> transfer_pending (exact_transfer (writing, region, first, end))
+  )
+
+// Where a stopped transfer's moved prefix ends, as an offset in its region.
+let stopped_at :=
+  | (failure : progress_error) : u32 -> match failure with
+    | premature_end offset        -> offset
+    | write_stalled offset        -> offset
+    | count_rejected (offset, _)  -> offset
+    | provider_failed (offset, _) -> offset
+
+// The writer once its flush reached state: empty after it completed, and
+// otherwise holding the bytes from the first one that did not move, so a
+// later flush offers them again and never the bytes already written.
+let flushed :=
+  | (state : transfer_state) (writer : buffered) : buffered -> (
+    let buffered (region, _, end) := writer;
+    match state with
+      | transfer_complete         -> buffered (region, 0, 0)
+      | transfer_stopped failure  -> buffered (region, stopped_at failure, end)
+      | transfer_pending transfer -> (
+        let exact_transfer (_, _, offset, _) := transfer;
+        buffered (region, offset, end)
+      )
   )

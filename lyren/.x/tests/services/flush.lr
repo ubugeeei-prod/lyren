@@ -1,0 +1,178 @@
+// rule: io.flush passes on what a writer holds (43-operations.md, io.flush)
+// No row covers io.flush. A writer over four bytes holds "ab" and "cd",
+// has no room for "e", and a flush to a writer that accepts four bytes
+// completes and leaves it empty. Adjacent cases: a flush stalled after 3
+// that a second flush finishes from byte 3, an empty flush, data larger
+// than the region, a failing writer, an overreported count, which offers
+// every byte again, and a flush to the process's standard output.
+
+let print_held :=
+  | (writer : buffered) : u32 -> (
+    let buffered (_, first, end) := writer;
+    let _ := print (bytes "held ");
+    print_decimal (end - first)
+  )
+
+// Hold data, print the outcome and return the writer after it.
+let hold :=
+  | (data : bytes) (writer : buffered) : buffered -> (
+    let _ := print (bytes "hold ");
+    let _ := print data;
+    let _ := print (bytes ": ");
+    match buffer_bytes data writer with
+      | holding after   -> (
+        let _ := print_held after;
+        let _ := print (bytes ", ");
+        after
+      )
+      | buffer_full same -> (
+        let _ := print (bytes "full, ");
+        same
+      )
+  )
+
+let flush_run := new (transfer_state, provider)
+
+// Drive the flush with the scripted writer until it ends or the script
+// does, printing each call, and return where it ended.
+let drive_flush :=
+  | (state : transfer_state) (calls : script) (side : provider) : flush_run ->
+    match state with
+      | transfer_complete         -> flush_run (state, side)
+      | transfer_stopped _        -> flush_run (state, side)
+      | transfer_pending transfer -> match calls with
+        | script_end          -> flush_run (state, side)
+        | fails (code, _)     -> (
+          let _ := print (bytes "call failed, ");
+          flush_run (provider_error code transfer, side)
+        )
+        | moves (count, rest) -> (
+          let after := call_with count (next_range transfer) side;
+          drive_flush (progressed count transfer) rest after
+        )
+
+let print_state :=
+  | (state : transfer_state) : u32 -> match state with
+    | transfer_complete        -> print (bytes "complete")
+    | transfer_stopped failure -> print_progress failure
+    | transfer_pending _       -> print (bytes "script ended")
+
+// Flush writer with calls into the writer side and return what it holds
+// afterwards, with the scripted writer.
+let flush_with :=
+  | (calls : script) (side : provider) (writer : buffered) : flush_run -> (
+    let _ := print (bytes "flush: ");
+    let flush_run (state, after) := drive_flush (flush writer) calls side;
+    let _ := print_state state;
+    let _ := print (bytes ", ");
+    let _ := print_held (flushed state writer);
+    let _ := print (bytes ", ");
+    flush_run (state, after)
+  )
+
+let print_writer :=
+  | (side : provider) : u32 -> (
+    let provider (_, output, _) := side;
+    let _ := print (bytes "writer holds [");
+    let _ := print_region_from output 0;
+    print (bytes "]\n")
+  )
+
+let case_name :=
+  | (name : bytes) : u32 -> (
+    let _ := print name;
+    print (bytes ": ")
+  )
+
+// A scripted writer with room for capacity bytes.
+let new_writer :=
+  | (capacity : u32) : provider -> provider (false, alloc capacity, 0)
+
+// A script of one call that reports count.
+let only :=
+  | (count : u32) : script -> moves (count, script_end)
+
+let full_case :=
+  | (_ : u32) : u32 -> (
+    let _ := case_name (bytes "row");
+    let first := hold (bytes "ab") (buffered_in (alloc 4));
+    let second := hold (bytes "cd") first;
+    let third := hold (bytes "e") second;
+    let flush_run (state, side) := flush_with (only 4) (new_writer 8) third;
+    let _ := hold (bytes "e") (flushed state third);
+    print_writer side
+  )
+
+// A stalled flush keeps the bytes that did not move; the next flush
+// offers them from byte 3.
+let stalled_case :=
+  | (_ : u32) : u32 -> (
+    let _ := case_name (bytes "stalled");
+    let first := hold (bytes "abcd") (buffered_in (alloc 4));
+    let calls := moves (3, moves (0, script_end));
+    let flush_run (state, side) := flush_with calls (new_writer 8) first;
+    let rest := flushed state first;
+    let flush_run (_, finished) := flush_with (only 1) side rest;
+    print_writer finished
+  )
+
+let empty_case :=
+  | (_ : u32) : u32 -> (
+    let _ := case_name (bytes "empty");
+    let nothing := buffered_in (alloc 4);
+    let flush_run (_, side) := flush_with script_end (new_writer 4) nothing;
+    print_writer side
+  )
+
+let large_case :=
+  | (_ : u32) : u32 -> (
+    let _ := case_name (bytes "too large");
+    let _ := print_held (hold (bytes "abcde") (buffered_in (alloc 4)));
+    write 10
+  )
+
+let failing_case :=
+  | (_ : u32) : u32 -> (
+    let _ := case_name (bytes "failing");
+    let first := hold (bytes "abcd") (buffered_in (alloc 4));
+    let calls := moves (2, fails (7, script_end));
+    let flush_run (state, side) := flush_with calls (new_writer 8) first;
+    let flush_run (_, finished) := flush_with (only 2) side (flushed state first);
+    print_writer finished
+  )
+
+// A rejected count says that no byte of the call counts, so the next
+// flush offers all four again, though this writer kept them.
+let overreported_case :=
+  | (_ : u32) : u32 -> (
+    let _ := case_name (bytes "overreported");
+    let first := hold (bytes "abcd") (buffered_in (alloc 4));
+    let flush_run (state, side) := flush_with (only 5) (new_writer 8) first;
+    let flush_run (_, finished) := flush_with (only 4) side (flushed state first);
+    print_writer finished
+  )
+
+let stdout_case :=
+  | (_ : u32) : u32 -> (
+    let _ := case_name (bytes "stdout");
+    let first := hold (bytes "xy") (buffered_in (alloc 4));
+    let second := hold (bytes "z") first;
+    let _ := print (bytes "flush: ");
+    let state := stdio_transfer (flush second);
+    let _ := print (bytes ", ");
+    let _ := print_state state;
+    let _ := print (bytes ", ");
+    let _ := print_held (flushed state second);
+    write 10
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let _ := full_case 0;
+    let _ := stalled_case 0;
+    let _ := empty_case 0;
+    let _ := large_case 0;
+    let _ := failing_case 0;
+    let _ := overreported_case 0;
+    stdout_case 0
+  )
