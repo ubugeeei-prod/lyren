@@ -89,3 +89,51 @@ let provider_error :=
     let exact_transfer (_, _, offset, _) := transfer;
     transfer_stopped (provider_failed (offset, code))
   )
+
+// Copy input bytes into region[index, stop) until it is full or the
+// input ends, and return where the copy stopped.
+let stdin_into :=
+  | (region : bytes) (index stop : u32) : u32 -> match index < stop with
+    | false -> index
+    | true  -> (
+      let byte := read 0;
+      match byte < 256 with
+        | false -> index
+        | true  -> (
+          let _ := put (region, index, byte);
+          stdin_into region (index + 1) stop
+        )
+    )
+
+let stdout_from :=
+  | (region : bytes) (index stop : u32) : u32 -> match index < stop with
+    | false -> index
+    | true  -> (
+      let _ := write (get (region, index));
+      stdout_from region (index + 1) stop
+    )
+
+// One call of the process's standard input or output as the provider:
+// it moves the whole range, except that a read stops at the end of the
+// input. S0's `read` and `write` move one byte each and trap on a host
+// failure, so this provider never reports a failure code.
+let stdio_call :=
+  | (side : transfer_side) (range : byte_range) : u32 -> (
+    let byte_range (region, first, count) := range;
+    let stop := match side with
+      | reading -> stdin_into region first (first + count)
+      | writing -> stdout_from region first (first + count);
+    stop - first
+  )
+
+// Finish a transfer with standard input for a read and standard output
+// for a write. A read that finds the input ended ends as premature_end.
+let stdio_transfer :=
+  | (state : transfer_state) : transfer_state -> match state with
+    | transfer_complete         -> transfer_complete
+    | transfer_stopped failure  -> transfer_stopped failure
+    | transfer_pending transfer -> (
+      let exact_transfer (side, _, _, _) := transfer;
+      let count := stdio_call side (next_range transfer);
+      stdio_transfer (progressed count transfer)
+    )
