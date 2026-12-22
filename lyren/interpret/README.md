@@ -20,7 +20,8 @@ these files in this order with one LF between files.
 3. [evaluate.lr](evaluate.lr) evaluates names, calls, groups and
    sequences in frames of bindings.
 4. [guards.lr](guards.lr) runs matches and their guards.
-5. [records.lr](records.lr) constructs records field by field.
+5. [records.lr](records.lr) constructs nominal values, through their
+   constructor clauses or, for a record, field by field.
 6. [run.lr](run.lr) calls `main` and checks that nothing leaked.
 7. [observe.lr](observe.lr) reports a run in one line.
 
@@ -34,7 +35,7 @@ resolutions that the checker's request `E` wrote for the same image
 follow the image. Each must name an application in the image and a
 nominal declaration of the unit, the table must end the input and hold at
 most 256 records, or nothing runs and the filter prints
-`unsupported tree`. Trimmed, the filter takes 59,077 bytes and 14,353
+`unsupported tree`. Trimmed, the filter takes 59,081 bytes and 14,353
 of C0's 21,999 tokens.
 
 ```text
