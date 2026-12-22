@@ -28,10 +28,14 @@ reports it, and a client should replay it again in its own session.
 
 On Apple silicon, join the library and the process entry, then compile,
 lower and link as for any C0 unit. M names the directory holding the
-native compiler and lowerer.
+native compiler and lowerer. The joined source is near C0's 81,919-byte
+limit, so it first passes through `.work/trim`, built the same way from
+[bind_input.lr](../lyren/cli/native/bind_input.lr), which drops
+indentation and whole-line comments.
 
 ```sh
-cat tono/{words,terms,linear,replay,search,logic,paths,session,main}.lr > .work/solver.lr
+cat tono/{words,terms,linear,replay,search,logic,paths,session,main}.lr > .work/joined.lr
+.work/trim < .work/joined.lr > .work/solver.lr
 "$M/compiler" < .work/solver.lr > .work/solver.b0
 "$M/lower" < .work/solver.b0 > .work/solver.o
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
@@ -142,7 +146,12 @@ stable order. A budget of zero allows no attempt. For a natural goal,
 candidate 0 uses no premise and candidate j + 1 uses fact j. Each proves
 the goal row E from premise row P with the least multiplier w >= 1 such
 that E - wP has no negative entry. Natural variables are nonnegative, so
-P >= 0 implies E >= 0.
+P >= 0 implies E >= 0. After the single facts, each pair of facts j < k
+is one candidate, in the order (0, 1), (0, 2), ..., (1, 2). Its first
+multiplier runs from 1 to 8 and its second is the least that leaves
+E - w1 P1 - w2 P2 without a negative entry. With n facts a natural goal
+has n + 1 + n (n - 1) / 2 candidates, so from `i < j` and `j <= n` the
+proof of `i < n` costs four steps.
 
 The completion order only changes the order in which allowed attempts
 are evaluated. Order 1 evaluates them last first. Both report the
@@ -216,16 +225,19 @@ states one is refused with reason 6.
 
 The arena holds 8 variable slots, 256 terms, 64 facts, 16 scopes and
 64 certificate nodes. The cache key with the goal and every fact in scope
-fits in 1,536 words. Combinations use at most one premise. Products need
-a constant factor. The eight-bit enumeration stops at two variables.
+fits in 1,536 words. Combinations use at most two premises, and the
+first multiplier of a pair stays below 9. Products need a constant
+factor. The eight-bit enumeration stops at two variables.
 Propositions have countermodels of at most three worlds and no proofs.
 Paths have no function symbols, so congruence never applies. Rational,
 polynomial and inductive theories are not implemented. The kernel
-adapter cannot rebuild weights above one, large numerals, eight-bit
-cases or paths between proofs of proofs, so `double` is replayed but not
-kernel checked. The trimmed adapter unit is about 70 KB and 20,900 C0
-tokens of the 21,999 allowed.
+adapter cannot rebuild weights above one, two premises, large numerals,
+eight-bit cases or paths between proofs of proofs, so `double` and the
+pair rows are replayed but not kernel checked. The trimmed adapter unit
+is about 70 KB and 21,000 C0 tokens of the 21,999 allowed.
 
-The library with the wire checks is about 80 KB, close to C0's
-81,919-byte unit limit. A further theory needs its own unit behind the
-same wire format.
+The library with the wire checks is about 83 KB of source. Like the
+adapter it passes through the workspace's input filter, which leaves
+about 62 KB and 16,200 C0 tokens. A further theory still fits beside it,
+but the C0 token limit will call for a unit of its own behind the same
+wire format.
