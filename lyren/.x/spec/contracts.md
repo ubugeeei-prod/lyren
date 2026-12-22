@@ -2,9 +2,9 @@
 
 This map separates current behavior from design intent. A passing prototype
 test does not settle the design of the full language. Book pages below refer
-to [draft 0.15](book/language-design.pdf).
+to [draft 0.15](../book/language-design.pdf).
 
-See the [English specification](../lyren/.x/spec/README.md) and [decision queue](../lyren/.x/spec/39-open.md) for the full draft and unresolved contracts.
+See the [English specification](README.md) and [decision queue](39-open.md) for the full draft and unresolved contracts.
 
 ## Native distribution
 
@@ -14,32 +14,32 @@ objects, external libraries and a required language runtime. Static libc
 also violates this contract. A kernel ABI is still required on hosted
 targets. Explicit application FFI is a separate opt-in boundary.
 
-CI inspects the shipped [Linux x86-64 seed](../lyren/bootstrap/b0/) for
-dynamic dependencies and unresolved symbols. The [native handoff](../lyren/compiler/standalone/)
+CI inspects the shipped [Linux x86-64 seed](../../bootstrap/b0/) for
+dynamic dependencies and unresolved symbols. The [native handoff](../../compiler/standalone/)
 rebuilds the standalone compiler and checker as static ELF executables.
-The [workspace CLI](../lyren/cli/#run-lr) launches native filters and
+The [workspace CLI](../../cli/#run-lr) launches native filters and
 relies on system utilities for some filesystem and hashing operations.
-[Darwin binaries](../lyren/compiler/backends/native/darwin_arm64.md)
-link libSystem. [Wasm](../lyren/compiler/backends/wasm/) has its own
+[Darwin binaries](../../compiler/backends/native/darwin_arm64.md)
+link libSystem. [Wasm](../../compiler/backends/wasm/) has its own
 import contract. No stable compiler release exists.
 
 ## Where to look before changing semantics
 
 | Area | Source | Status and boundary |
 | --- | --- | --- |
-| Bootstrap | [Stages](../lyren/bootstrap/), [B0](../lyren/bootstrap/b0/), [S0](../lyren/.x/spec/s0/), [C0](../lyren/bootstrap/c0/core/) | B0 executes images. S0 revision 7 is the compiler-writing dialect. The [early probes](../tests/bootstrap/c0/) preserve hand translations. |
+| Bootstrap | [Stages](../../bootstrap/), [B0](../../bootstrap/b0/), [S0](s0/), [C0](../../bootstrap/c0/core/) | B0 executes images. S0 revision 7 is the compiler-writing dialect. The [early probes](../../../tests/bootstrap/c0/) preserve hand translations. |
 | Binding, application, grouping and formatting | pp. 7–13, 25–31, 285; R139–R188 | Shared syntax is a design goal. S0 has one argument per call, typed inputs, inferred or declared results and restricted patterns. |
 | Ownership, allocation, destruction and concurrency | pp. 50–94, 286–289; R001–R025, R061, R069–R095 | No required tracing collector. The S0 invocation arena cannot establish full-language borrow safety. |
-| Inference, effects and proofs | pp. 32–49, 95–101, 117–125; R026–R068; [core](../lyren/.x/spec/core.lr), [contracts](../lyren/.x/spec/contracts.lr) | Draft fragments. Proof checking, higher-dimensional composition and resource-preserving transport remain incomplete. |
+| Inference, effects and proofs | pp. 32–49, 95–101, 117–125; R026–R068; [core](core.lr), [contracts](contracts.lr) | Draft fragments. Proof checking, higher-dimensional composition and resource-preserving transport remain incomplete. |
 | Visibility, nominal identity and standard library | pp. 102–116, 130–199 | Book examples and design proposals. No complete executable module or standard library contract. |
 | Numbers, text, precedence and syntax extensions | pp. 290–294; R096–R138, R189–R269 | S0 accepts ASCII only. Its named types and reserved words are local to that dialect. |
-| Coda, editor, ABI, packages and builds | pp. 295–320; [architecture](design.md), [IR](../coda/), [models](../tests/) | Standalone Wasm emitter and restricted document prototype. Native ABI, editions and incremental builds are not implemented end to end. |
+| Coda, editor, ABI, packages and builds | pp. 295–320; [architecture](00-design.md), [IR](../../../coda/), [models](../../../tests/) | Standalone Wasm emitter and restricted document prototype. Native ABI, editions and incremental builds are not implemented end to end. |
 
 ## Differences to keep visible
 
 - S0 revision 7 accepts unsigned integer slash and traps on division by
-  zero. [decimal.lr](../tests/bootstrap/c0/decimal.lr) uses this operation.
-  Full-language [R127](../lyren/.x/spec/index.json) rejects slash on resolved
+  zero. [decimal.lr](../../../tests/bootstrap/c0/decimal.lr) uses this operation.
+  Full-language [R127](index.json) rejects slash on resolved
   integers. Treat S0 slash as an explicit dialect exception until a versioned
   migration to an integer quotient is specified. Do not infer general
   Lyren syntax from the S0 parser.
@@ -52,8 +52,8 @@ import contract. No stable compiler release exists.
 
 ## Coverage
 
-The [rule index](../lyren/.x/spec/index.json) links to a finite [test corpus](../tests/).
-The [audit](../.x/audit.lr) checks identities and data shape, not semantic
+The [rule index](index.json) links to a finite [test corpus](../../../tests/).
+The [audit](../../../.x/audit.lr) checks identities and data shape, not semantic
 equivalence between prose and tests. [Issue 22](https://github.com/ubugeeei-prod/lyren/issues/22)
 tracks independent positive and negative evidence. The book contains proposals
 that have no rule ID. No artifact claims to reconstruct every historical vote.

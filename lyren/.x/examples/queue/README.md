@@ -17,7 +17,7 @@
 ## Run the model
 
 Compile `model.lr` followed by this entry with the
-[native compiler](../../../lyren/bootstrap/c0/core/).
+[native compiler](../../../bootstrap/c0/core/).
 
 ~~~lr
 let main :=
@@ -34,15 +34,15 @@ idle count, final round number and a trace. Each row holds the numbers
 of received and sent bytes and whether both tasks were blocked. The
 final round has no row. Empty input stops on round one.
 
-The [native tests](../../../tests/compiler/queue/schedules.lr) derive
+The [native tests](../../../../tests/compiler/queue/schedules.lr) derive
 per-round counts from elapsed time and available space. They cover every
 length and delay with a repeating alphabet, plus separate boundary cases.
 
 ## Inspect the Japanese trace
 
-Combine [the bounded buffer](../../../lyren/std/doc/buffer.lr), `model.lr`,
-`input.lr`, `trace.lr` and the [print entry](../../../tests/compiler/queue/print.lr).
-Apply the [document source filter](../../../lyren/std/doc/) before C0.
+Combine [the bounded buffer](../../../std/doc/buffer.lr), `model.lr`,
+`input.lr`, `trace.lr` and the [print entry](../../../../tests/compiler/queue/print.lr).
+Apply the [document source filter](../../../std/doc/) before C0.
 Send up to 4096 bytes on stdin. The first line is the printable input.
 Separate it from the delay with LF. Use decimal digits with optional
 surrounding spaces or tabs. An empty second line means zero. Later
@@ -56,10 +56,10 @@ and headings.
 
 ## Run a single UI event
 
-Use [lab.webidl](../../../tests/compiler/web/idl/lab.webidl) with the
-[two passes](../../../lyren/std/web/idl.md#generate-from-the-live-names).
+Use [lab.webidl](../../../../tests/compiler/web/idl/lab.webidl) with the
+[two passes](../../../std/web/idl.md#generate-from-the-live-names).
 For each pass, combine these sources and apply the document filter,
-then the [template expander](../../../lyren/compiler/macros/).
+then the [template expander](../../../compiler/macros/).
 
 1. [status.lr](status.lr), then `lyren/std/utf8.lr` and the probe or final bindings
 2. `text.lr`, `frame.lr` and `lab_target.lr` from `lyren/std/web/`
@@ -70,7 +70,7 @@ The static page and the handler both call `queue_class!(ok)` with the
 validity of the simulation they display. Expansion keeps the Boolean
 test in the caller so changing the input can change the class.
 The replay checks the discovered bindings against
-[the explicit selection](../../../lyren/std/web/lab_bindings.lr).
+[the explicit selection](../../../std/web/lab_bindings.lr).
 Only the second pass supplies the program for C0. Fold the resulting
 B0 image before native or Wasm lowering.
 

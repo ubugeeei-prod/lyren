@@ -26,7 +26,7 @@ repeatability. Independent reconstruction and review remain open.
 The [planned stages](../.x/spec/32-toolchain.md) introduce modules, polymorphism
 and borrowing in C1, effects and dependent checking in C2, then paths and
 universes in C3. Each stage should build with its predecessor and meet the
-[distribution contract](../../docs/contracts.md). Compare binaries, public
+[distribution contract](../.x/spec/contracts.md). Compare binaries, public
 types and test results across successive generations under pinned inputs.
 
 [Related work on compiler bootstrapping](https://rustc-dev-guide.rust-lang.org/building/bootstrapping/intro.html)
@@ -43,7 +43,7 @@ that switches the last consumer.
 
 | Work | Current files | Required comparison |
 | --- | --- | --- |
-| #34 | docs/book/language-design.html | Offline navigation, anchors and searchable rule index without embedded scripts |
+| #34 | lyren/.x/book/language-design.html | Offline navigation, anchors and searchable rule index without embedded scripts |
 
 The [replay driver](../../.x/replay.lr) owns the two working directories,
 distinct environments, subprocess status and output checks (#28).

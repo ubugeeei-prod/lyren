@@ -14,7 +14,7 @@ cat lyren/lsp/common.lr lyren/lsp/json.lr lyren/std/utf8.lr \
 "$work/c0" < "$work/rules.lr" > "$work/rules.b0"
 lyren/bootstrap/b0/mlir/linux0.static < "$work/rules.b0" > "$work/rules"
 chmod 700 "$work/rules"
-cp docs/book/language-design.html "$work/"
+cp lyren/.x/book/language-design.html "$work/"
 "$work/rules" < lyren/.x/spec/index.json > "$work/rules.html"
 ```
 
@@ -59,7 +59,7 @@ example entry with these files in order.
 4. `reader/static.lr`
 
 Apply the filter, compile and link as above. Run the resulting program
-with `docs/book/language-design.html` on stdin and capture stdout as
+with `lyren/.x/book/language-design.html` on stdin and capture stdout as
 `reader.html`. Discard output on failure.
 
 The importer recognizes the current draft layout. It scans to the first
@@ -158,18 +158,18 @@ entities. Keep the full interactive draft and PDF alongside it.
 
 ## Interactive queue lab
 
-Build the [event handler](../../../docs/examples/queue/#run-a-single-ui-event)
+Build the [event handler](../../.x/examples/queue/#run-a-single-ui-event)
 as Wasm. The native packager uses the same queue model to print a
 complete initial trace. It leaves the controls disabled until the first
 Wasm invocation succeeds.
 
-Combine `lab/area.lr`, [status.lr](../../../docs/examples/queue/status.lr)
+Combine `lab/area.lr`, [status.lr](../../.x/examples/queue/status.lr)
 and `queue/control.lr` in order. Expand the three files as a single
 library. Concatenate these sources in order.
 
 1. The expanded queue controls
 2. The four document library files and `lyren/std/doc/buffer.lr`
-3. `model.lr`, `input.lr` and `trace.lr` from `docs/examples/queue/`
+3. `model.lr`, `input.lr` and `trace.lr` from `lyren/.x/examples/queue/`
 4. `module.lr`, `connection.lr`, `lab/connect.lr` and `lab/render.lr`
 5. `queue/render.lr`
 
@@ -193,16 +193,16 @@ On a trap the controls are disabled and the last result stays visible.
 
 ## Offline parser lab
 
-Build the [Lab A handler](../../../docs/examples/json/) as Wasm. Expand
+Build the [Lab A handler](../../.x/examples/json/) as Wasm. Expand
 `lab/area.lr` followed by `parser/control.lr` as a single library.
 Concatenate these sources in order.
 
 1. The expanded parser controls
 2. The four document library files
-3. `scalars.lr` and `collections.lr` from `docs/examples/json/`
+3. `scalars.lr` and `collections.lr` from `lyren/.x/examples/json/`
 4. `lyren/std/doc/buffer.lr`
 5. `diagnostic.lr`, `quoted.lr`, `display.lr` and `reply.lr` from
-   `docs/examples/json/`
+   `lyren/.x/examples/json/`
 6. `module.lr`, `connection.lr`, `lab/connect.lr` and `lab/render.lr`
 7. `parser/render.lr`
 
@@ -219,16 +219,16 @@ for several seconds.
 
 ## Offline request lab
 
-Build the [Lab H handler](../../../docs/examples/request/) as Wasm.
+Build the [Lab H handler](../../.x/examples/request/) as Wasm.
 The page simulates a request in the browser. It opens no connection.
 Expand `lab/area.lr` followed by `request/control.lr` as a single library.
 Concatenate these sources in order.
 
 1. The expanded request controls
 2. The four document library files
-3. `scalars.lr` and `collections.lr` from `docs/examples/json/`
-4. `lyren/std/doc/buffer.lr` and `docs/examples/json/diagnostic.lr`,
-   then `route.lr` and `reply.lr` from `docs/examples/request/`
+3. `scalars.lr` and `collections.lr` from `lyren/.x/examples/json/`
+4. `lyren/std/doc/buffer.lr` and `lyren/.x/examples/json/diagnostic.lr`,
+   then `route.lr` and `reply.lr` from `lyren/.x/examples/request/`
 5. `module.lr`, `connection.lr`, `lab/connect.lr` and `lab/render.lr`
 6. `request/render.lr`
 
@@ -251,9 +251,9 @@ describes the draft design. It includes experimental entries and
 unsafe operations. It does not describe installed packages.
 
 Concatenate `lyren/lsp/common.lr`, `lyren/lsp/json.lr`, `data.lr`,
-`docs/examples/imports/paths.lr`, `directory/input.lr`,
+`lyren/.x/examples/imports/paths.lr`, `directory/input.lr`,
 `directory/render.lr` and `directory/standalone.lr`. Apply the document source filter,
-compile and link natively. Pass `docs/book/language-design.html` on stdin
+compile and link natively. Pass `lyren/.x/book/language-design.html` on stdin
 and save stdout as `directory.html` only on success.
 
 Open the page offline, choose `std.io` or use Find for `read_exact`.
@@ -272,7 +272,7 @@ The JSON value may occupy up to 262,144 bytes.
 ### Expand selected imports
 
 Build the directory sources through `directory/input.lr`. Append
-`lyren/std/doc/buffer.lr`, `docs/examples/imports/names.lr`,
+`lyren/std/doc/buffer.lr`, `lyren/.x/examples/imports/names.lr`,
 `directory/selection.lr` and `directory/definitions.lr` in that order.
 Compile and link natively.
 
@@ -306,7 +306,7 @@ Keep stdout only on success.
 ### Group selected imports
 
 Use the same sources through `directory/selection.lr`. Append
-`docs/examples/imports/tree.lr`, `docs/examples/imports/layout.lr`
+`lyren/.x/examples/imports/tree.lr`, `lyren/.x/examples/imports/layout.lr`
 and `directory/grouped.lr`. Compile and supply the same input as above.
 The two map operations now share one statement.
 
@@ -331,7 +331,7 @@ unfinished statement.
 ### Update the picker
 
 Start with `lyren/std/doc/buffer.lr`. Append these files in order from
-`docs/examples/imports/`.
+`lyren/.x/examples/imports/`.
 
 1. `paths.lr` and `names.lr` define the key grammar and name allocation.
 2. `tree.lr` and `layout.lr` render the nested statement.
@@ -355,7 +355,7 @@ Use [web-link](../../cli/web/) with `--wasm` and these inputs in order.
 1. Prepend `lyren/std/utf8.lr` to the picker model above.
 2. Use `tests/compiler/web/idl/picker.webidl` for the declarations.
 3. Join `lyren/std/web/{text,frame,picker_target}.lr` and
-   `docs/examples/imports/event.lr` for the client.
+   `lyren/.x/examples/imports/event.lr` for the client.
 4. Generate the reviewed surface from the same declarations with
    [the selector](../../std/web/idl.md) and `picker_bindings.lr`.
 
@@ -380,7 +380,7 @@ It reuses the reviewed search surface, so link it like the
 [rule search](../../std/web/search_target.md) with `search.webidl`
 and `search_bindings.lr`. Use the same first step as the prefix.
 For the client, join `lyren/std/web/{text,frame,filter_target,count}.lr`
-and `docs/examples/imports/filter.lr`.
+and `lyren/.x/examples/imports/filter.lr`.
 
 Each event sends the query, the entry count and the text of every
 entry in DOM order. Counts and lengths are two-byte little-endian
@@ -489,7 +489,7 @@ Append these files in order, then apply the document source filter
 and compile and link natively.
 
 1. `pages/markup.lr` and `pages/section.lr`
-2. `references.lr` and `topics.lr` from `docs/book/chapters/`
+2. `references.lr` and `topics.lr` from `lyren/.x/book/chapters/`
 3. `pages/bibliography.lr`, `pages/topics.lr`, `labs/table.lr` and
    `pages/static.lr`
 4. One entry point, either `pages/standalone.lr` or `pages/companions.lr`

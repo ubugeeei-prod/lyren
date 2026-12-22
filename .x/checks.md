@@ -5,7 +5,7 @@ the [Darwin workspace guide](../lyren/cli/native_darwin.md#workspace-integration
 
 The [native replay](../tests/compiler/native/) starts with the fixed Linux lowerer.
 The Coda and document checks run in Lyren. Rust is optional for the
-[benchmark comparison](../.x/compare.lr).
+[benchmark comparison](compare.lr).
 
 Build the native workspace driver on Linux x86-64 in a trusted checkout
 with Bash, procfs and GNU coreutils. Keep the private `workspace-tools`

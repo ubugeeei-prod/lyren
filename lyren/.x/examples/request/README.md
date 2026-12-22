@@ -27,16 +27,16 @@ JSON に誤りがある場合、[応答](reply.lr) に表示する位置は
 成功すると `H` が出力されます。
 
 1. `lyren/std/utf8.lr`
-2. `docs/examples/json/scalars.lr` と `collections.lr`
+2. `lyren/.x/examples/json/scalars.lr` と `collections.lr`
 3. `tests/compiler/json/expect.lr`
 4. `lyren/std/doc/buffer.lr` と [エラーの表示](../json/diagnostic.lr)
-5. `docs/examples/request/route.lr` と `reply.lr`
-6. [検査用の入力と期待値](../../../tests/compiler/json/request.lr)
+5. `lyren/.x/examples/request/route.lr` と `reply.lr`
+6. [検査用の入力と期待値](../../../../tests/compiler/json/request.lr)
 
 ## 実行とリセット
 
-[Web IDL の手順](../../../lyren/std/web/idl.md#generate-from-the-live-names)
-に従い、[入力欄と結果欄](../../../tests/compiler/web/idl/lab.webidl)
+[Web IDL の手順](../../../std/web/idl.md#generate-from-the-live-names)
+に従い、[入力欄と結果欄](../../../../tests/compiler/web/idl/lab.webidl)
 から操作を選びます。共通の前置きには上の 1 と 2 を使います。
 クライアントは次の順に連結します。
 

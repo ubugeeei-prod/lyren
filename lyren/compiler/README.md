@@ -125,4 +125,4 @@ The full compiler remains unimplemented. Its intended responsibilities include
   original source locations for tooling.
 
 Coda must remain usable without any compiler, editor or Lyren standard
-library import. See the [architecture notes](../../docs/design.md).
+library import. See the [architecture notes](../.x/spec/00-design.md).

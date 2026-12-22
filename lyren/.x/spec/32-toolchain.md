@@ -2,7 +2,7 @@
 
 [31 · Resource contracts and cost queries](31-cost.md) · [Contents](README.md) · [33 · Self-hosted builds](33-build.md)
 
-[Specification](README.md) · Book pp. 295–320 · [Architecture](../../../docs/design.md) · [Stage contracts](../../../docs/contracts.md)
+[Specification](README.md) · Book pp. 295–320 · [Architecture](00-design.md) · [Stage contracts](contracts.md)
 
 ## Distribution and trust
 

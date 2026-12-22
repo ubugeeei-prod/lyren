@@ -1,7 +1,7 @@
 # Historical packed CLI latency on macOS
 
-These measurements predate the [native workspace package](../lyren/cli/#run-lr).
-They describe retired executables. Use the [workspace probe](../.x/bench/workspace.md)
+These measurements predate the [native workspace package](../../lyren/cli/#run-lr).
+They describe retired executables. Use the [workspace probe](workspace.md)
 for new measurements.
 
 On 2026-12-21, the C0 slot helpers accounted for 94.3% of the B0
@@ -79,7 +79,7 @@ and full-width words produced identical output on both CLIs.
 
 ## Native checker
 
-On 2026-12-21 the [opt-in package](../lyren/cli/README.md#package-lr-with-a-native-checker)
+On 2026-12-21 the [opt-in package](../../lyren/cli/README.md#package-lr-with-a-native-checker)
 roughly halved the time for `lr check compiler.lr` on macOS 26.6.2 arm64.
 Both drivers used the same 270,823-byte archive built from the change on
 top of `86bf2da`, rustc 1.98.1, edition 2021, `-O --cfg lr_packed -C strip=symbols`.
@@ -94,7 +94,7 @@ checker. The native compiler reproduced `compiler.b0` byte for byte.
 | `--ai check bad.lr` | 1 | 12 | 11 |
 | `--ai check late.lr` | 1 | 2,380 | 1,346 |
 
-Use copies of the [C0 sources](../lyren/bootstrap/c0/core/) in a private
+Use copies of the [C0 sources](../../lyren/bootstrap/c0/core/) in a private
 directory. `bad.lr` contains exactly `let main : u32 -> u32 = | _ -> false`
 without a newline. Append LF, `let late : u32 -> u32 = | _ -> false` and LF
 to the 44,800-byte compiler source for `late.lr`. The two E11 diagnostics
@@ -152,7 +152,7 @@ Every measured build reported Reused. Each check reused three artifacts
 and ran the tests. Task stdout and all three B0 files matched byte for
 byte. These figures cover warm hits in this workspace only.
 
-For an offline regression replay, use the [CLI test driver](../lyren/cli/README.md#explicit-linux-x86-64-linker)
+For an offline regression replay, use the [CLI test driver](../../lyren/cli/README.md#explicit-linux-x86-64-linker)
 with `--manifest-only` and a fresh scratch directory. It exercises a
 same-length source-path edit, missing and malformed manifests, changed
 bindings and pins, failed frozen verification, damaged or absent entries

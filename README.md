@@ -28,7 +28,7 @@ from the checked-in seed. If Nix reports an unknown Git object format
 for a SHA-256 checkout, use `nix develop path:./.x/nix` instead.
 Apple silicon also needs Xcode Command Line Tools.
 
-Without Nix, follow the prerequisites for [Linux x86-64](docs/checks.md)
+Without Nix, follow the prerequisites for [Linux x86-64](.x/checks.md)
 or [Apple silicon](lyren/cli/native_darwin.md#workspace-integration).
 Rerun `./x boot` to refresh the toolchain or set `LR` to an existing
 driver's absolute path.
@@ -38,17 +38,17 @@ or `./x check` to run it. Lyren reads the tasks and their dependencies
 from [`.config.lr`](.config.lr).
 
 See the [first project guide](lyren/cli/#native-binaries-in-new-projects)
-to build an executable or the [Linux replay guide](docs/checks.md) to
+to build an executable or the [Linux replay guide](.x/checks.md) to
 compare the compiler with the seed and run the [test corpus](tests/).
 [CI reports](https://github.com/ubugeeei-prod/lyren/actions/workflows/resources.yml)
 track [coverage](.x/coverage.md), resource use and [source languages](.x/languages.md).
 
 ## Read the design
 
-- [Design notes](docs/design.md) · [Specification](lyren/.x/spec/) · [Decisions](lyren/.x/spec/37-decisions.md) · [Open questions](lyren/.x/spec/39-open.md)
+- [Design notes](lyren/.x/spec/00-design.md) · [Specification](lyren/.x/spec/) · [Decisions](lyren/.x/spec/37-decisions.md) · [Open questions](lyren/.x/spec/39-open.md)
 - [Compiler](lyren/compiler/) · [Standard library](lyren/std/) · [Editor](lyren/lsp/) · [Coda](coda/) · [Tono](tono/)
-- [Performance goals](docs/performance.md) · [Benchmarks](.x/bench/) · [Contributing](CONTRIBUTING.md)
-- Japanese design book ([PDF](docs/book/language-design.pdf) · [HTML](docs/book/language-design.html), download and open locally)
+- [Performance goals](.x/bench/performance.md) · [Benchmarks](.x/bench/) · [Contributing](.github/CONTRIBUTING.md)
+- Japanese design book ([PDF](lyren/.x/book/language-design.pdf) · [HTML](lyren/.x/book/language-design.html), download and open locally)
 
 Lyren combines *lyre* with the end of *seven*. Its seven starting points
 were Rust, OCaml, Lean, Cubical Agda, Haskell, MoonBit and Go. Source files use `.lr`.

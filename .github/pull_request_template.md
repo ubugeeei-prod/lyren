@@ -3,4 +3,4 @@ Which design choice makes this change easier to follow?
 
 What did you verify, and what did you observe?
 
-[quality]: https://github.com/ubugeeei-prod/lyren/blob/main/CONTRIBUTING.md
+[quality]: https://github.com/ubugeeei-prod/lyren/blob/main/.github/CONTRIBUTING.md

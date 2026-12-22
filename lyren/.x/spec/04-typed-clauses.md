@@ -273,7 +273,7 @@ Keep unsupported cases visible in the conformance report.
 
 ## Edition boundary
 
-[Pre-alpha policy](../../../CONTRIBUTING.md#breaking-changes-during-pre-alpha)
+[Pre-alpha policy](../../../.github/CONTRIBUTING.md#breaking-changes-during-pre-alpha)
 allows direct replacement. Historical cases document changes in meaning.
 They impose no requirement to ship an old parser or a migration tool.
 
