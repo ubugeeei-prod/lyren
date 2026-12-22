@@ -129,7 +129,7 @@ scalar results in dependent terms.
 
 Hover over the identifier in a template declaration or call. For example,
 `status!(ready)` in [labels.lr](../../../tests/compiler/macros/labels.lr)
-shows `status : (bool) -> bytes (template at byte 22)`. The highlight
+shows `status : (bool) -> bytes (template at byte 4)`. The highlight
 ends before the bang. The host checks the current snapshot on every
 request. A rejected expansion has no hover until the error is fixed.
 

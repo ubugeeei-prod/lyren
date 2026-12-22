@@ -114,8 +114,8 @@ facts filter alone does not check the surrounding program. Each row has
 three tab-separated fields followed by LF. They give the original byte
 offset, the identifier without its bang and the template signature.
 
-In this example `status` is declared at byte 22 and called at byte 267.
-Both rows end in `(bool) -> bytes (template at byte 22)`. Only declarations
+In this example `status` is declared at byte 4 and called at byte 249.
+Both rows end in `(bool) -> bytes (template at byte 4)`. Only declarations
 and calls produce rows. Comments, strings and ordinary bindings do not.
 An accepted unit without templates produces no rows. The driver accepts
 up to 81,919 bytes of facts. Discard stdout on failure.
