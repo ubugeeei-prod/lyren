@@ -6,7 +6,8 @@
 // entries counts guard evaluations. body names the selected arm of each
 // match with a guard, by the name that gives the arm's body its value.
 // drops names, for each resource destroyed, the declaration whose call
-// destroyed it, or end once main has returned. value is main's result.
+// destroyed it, or end once main has returned. When asked, a run that
+// logged lists its entries after logs. value is main's result.
 let count_events :=
   | (v : bytes) (kind i count : u32) : u32 -> match i == (event_count v) with
     | true  -> count
@@ -69,30 +70,70 @@ let print_events :=
       )
 
 // A nominal value prints its declaration and its representation, as in
-// retry_count 3.
+// retry_count 3, and a record its fields by label, as in
+// (width 512, height 512).
 let print_result :=
   | (b v : bytes) (value : u32) : u32 -> match value_kind v value with
-    | 1 -> match value_first v value with
+    | 1  -> match value_first v value with
       | 1 -> print_text "true" 0
       | _ -> print_text "false" 0
-    | 2 -> print_decimal (value_first v value)
-    | 4 -> print_text "()" 0
-    | 5 -> (
+    | 2  -> print_decimal (value_first v value)
+    | 4  -> print_text "()" 0
+    | 5  -> (
       let name := run_declaration_name v (value_first v value);
       let _ := print_source b (node_start b name) (node_end b name);
       let _ := write 32;
       print_result b v (value_second v value)
     )
-    | _ -> print_text "other" 0
+    | 14 -> (
+      let _ := write 40;
+      let _ := print_fields b v (value_first v value);
+      write 41
+    )
+    | _  -> print_text "other" 0
+
+let print_fields :=
+  | (b v : bytes) (field : u32) : u32 -> match field with
+    | 0 -> 0
+    | _ -> (
+      let label := field_label b (value_third v field);
+      let _ := print_source b (node_start b label) (node_end b label);
+      let _ := write 32;
+      let _ := print_result b v (value_first v field);
+      let _ := match value_second v field with
+        | 0 -> 0
+        | _ -> print_text ", " 0;
+      print_fields b v (value_second v field)
+    )
+
+// The text of each log entry in order, without its quotes, after the
+// drops of a run that logged.
+let print_logs :=
+  | (b v : bytes) (i written : u32) : u32 -> match i == (event_count v) with
+    | true  -> 0
+    | false -> match (event_kind v i) == event_log with
+      | false -> print_logs b v (i + 1) written
+      | true  -> (
+        let text := event_node v i;
+        let _ := match written with
+          | 0 -> print_text " logs " 0
+          | _ -> write 44;
+        let start := (value_first v text) + 1;
+        let _ := print_source b start ((value_second v text) - 1);
+        print_logs b v (i + 1) (written + 1)
+      )
 
 let print_run :=
-  | (b v : bytes) : u32 -> (
+  | (b v : bytes) (logs : bool) : u32 -> (
     let _ := print_text "entries " 0;
     let _ := print_decimal (count_events v event_guard 0 0);
     let _ := print_text " body " 0;
     let _ := print_events b v event_arm 0 0;
     let _ := print_text " drops " 0;
     let _ := print_events b v event_drop 0 0;
+    let _ := match logs with
+      | true  -> print_logs b v 0 0
+      | false -> 0;
     let _ := print_text " value " 0;
     let _ := print_result b v (load_word v 48);
     write 10
@@ -108,8 +149,8 @@ let outcome_word :=
 // invalid 2@318. The detail is the broken obligation, the missing feature
 // or the exceeded limit, counted as in arena.lr.
 let print_outcome :=
-  | (b v : bytes) : u32 -> match outcome v with
-    | 0 -> print_run b v
+  | (b v : bytes) (logs : bool) : u32 -> match outcome v with
+    | 0 -> print_run b v logs
     | _ -> (
       let _ := print_text (outcome_word (outcome v)) 0;
       let _ := write 32;

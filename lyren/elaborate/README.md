@@ -250,9 +250,8 @@ records, positional and spread record arguments, field projection, sums,
 selections other than `.await` and `cell.set`, local `let`, other
 imports, visibility, abstract types with default evidence, a constructor
 set used as a value and functions with several clauses are missing,
-although the parser reads several of them. The evaluator does not run
-records yet. A `u32`
-numeral is not range checked. The checker never runs a program. The
+although the parser reads several of them. A `u32` numeral is not range
+checked. The checker never runs a program. The
 [reference evaluator](../interpret/) runs what it accepted, and the
 [guard replay](../../tests/compiler/guards/README.md) and the
 [construction replay](../../tests/compiler/defaults/README.md) use both.
