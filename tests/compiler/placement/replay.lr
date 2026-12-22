@@ -233,14 +233,40 @@ let row_program :=
     path
   )
 
+// The generator's request byte for the row's build restriction.
+let restriction_request :=
+  | (rows : bytes) (i stop : u32) : bytes -> (
+    let (chosen, chosen_end) := text_field rows "\"restriction\":" i stop;
+    match true with
+      | _ when chosen == chosen_end -> "G"
+      | _ when same_span "no_heap" rows chosen chosen_end -> "H"
+      | _ when same_span "no_alloc" rows chosen chosen_end -> "A"
+      | _ -> (
+        let _ := fail "placement rows: unknown restriction";
+        "G"
+      )
+  )
+
+// The request byte, then the image, with nothing between them.
+let request_input :=
+  | (dir buffer request image : bytes) : bytes -> (
+    let path := append_bytes (dir, "placement-generate-input");
+    let fd := checked (open_file (path, 577, 384), path);
+    let _ := write_part (fd, request, 0, 1);
+    let _ := source_part (fd, buffer, image);
+    let _ := checked (host_close fd, path);
+    path
+  )
+
 // Parse the program, then run the generator on its image. The generator
 // exits zero with a program or prints one verdict line and traps.
 let generated_by :=
-  | (dir generator buffer program output : bytes) : bool -> (
+  | (dir generator buffer request program output : bytes) : bool -> (
     let parser := append_bytes (dir, "placement-parse");
     let image := image_of dir parser buffer program;
+    let input := request_input dir buffer request image;
     let error := append_bytes (dir, "stderr");
-    let pid := spawn (arg (generator, no_args), image, output, error, false);
+    let pid := spawn (arg (generator, no_args), input, output, error, false);
     let code := match wait_process pid with
       | failed n -> 1
       | signaled n -> 1
@@ -299,7 +325,9 @@ let verdict_row :=
     let program := row_program dir buffer rows i stop;
     let output := append_bytes (dir, "placement-row.s0");
     let (wanted, wanted_end) := text_field rows "\"verdict\":" i stop;
-    let words := match refused (generated_by dir generator buffer program output) with
+    let request := restriction_request rows i stop;
+    let generated := generated_by dir generator buffer request program output;
+    let words := match refused generated with
       | true  -> verdict_words output
       | false -> "a program";
     match same_span words rows wanted wanted_end with
@@ -315,7 +343,8 @@ let event_row :=
   | (dir generator buffer : bytes) (rows : bytes) (i stop : u32) : bytes -> (
     let program := row_program dir buffer rows i stop;
     let generated := append_bytes (dir, "placement-row.s0");
-    match generated_by dir generator buffer program generated with
+    let request := restriction_request rows i stop;
+    match generated_by dir generator buffer request program generated with
       | false -> refused_row generated
       | true  -> (
         let unit := append_bytes (dir, "placement-row-unit.lr");

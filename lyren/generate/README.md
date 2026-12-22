@@ -35,15 +35,16 @@ between files.
 
 Append [main.lr](main.lr) for the filter, and drop indentation and
 whole-line comments with [bind_input.lr](../build/native/bind_input.lr)
-as the workspace builder does. The filter reads an image on standard
-input and prints the program, or one verdict line and traps, so no
-partial program escapes. A malformed image is an unsupported tree. Join
-[runtime.lr](runtime.lr) and the program with one LF and compile the
-result with C0.
+as the workspace builder does. The filter reads a request byte, then an
+image, on standard input and prints the program, or one verdict line and
+traps, so no partial program escapes. The request names the build
+restriction: `G` none, `H` `no_heap`, `A` `no_alloc`. A malformed image
+is an unsupported tree. Join [runtime.lr](runtime.lr) and the program
+with one LF and compile the result with C0.
 
 ```text
 $ printf I | cat - unit.lr | parse > unit.image
-$ generate < unit.image > program.lr
+$ printf G | cat - unit.image | generate > program.lr
 ```
 
 ## Example
@@ -165,6 +166,12 @@ value. Status 1 means it failed and already dropped what it held.
 - **Types.** A function is typed by lowering it without output, a callee
   on its first call, then lowered again with output. Both passes follow
   the same path.
+- **Restrictions.** `no_heap` and `no_alloc` are build conditions on the
+  work main reaches, not declaration attributes. Each function records
+  its first slot request and its first one that no provider it installed
+  serves, a call reaching its callee's at the call. Under `no_alloc` any
+  request main reaches is rejected for effect, under `no_heap` one the
+  heap would serve. An unreached function never counts.
 
 ## Runtime
 
@@ -192,7 +199,7 @@ never a rejection.
 
 | Verdict | Detail |
 | --- | --- |
-| `rejected` | `scope`, `type` or `ownership` |
+| `rejected` | `scope`, `type`, `ownership` or `effect` |
 | `unsupported` | `tree`, `declaration`, `recursion`, `input`, `field`, `expression`, `instance`, `entry`, `name` or `handler` |
 | `limit` | the number of the exceeded limit below |
 
@@ -217,7 +224,7 @@ generator clear of a silent native trap. The frame-word and group limits
 keep each generated function within C0's 62 frame words and nesting.
 
 The arena takes 60,480 bytes beside the syntax arena. The trimmed unit
-has 55,831 of C0's 81,919 input bytes and 13,652 of its 21,999 tokens.
+has 57,455 of C0's 81,919 input bytes and 14,050 of its 21,999 tokens.
 While it still parsed its input it had 81,179 bytes and 19,799 tokens.
 The runtime holds 4,096 slots in 66,112 bytes and walks trees
 recursively for drops and the final check.
@@ -226,8 +233,7 @@ recursively for drops and the final check.
 
 Other handlers, a named binding of a handler, results kept or returned,
 partial application and several clauses, constructors without a
-payload, other instantiations of a type parameter, matches, region and
-escape checks,
-`no_heap` and `no_alloc`, `box.init`, pinning, cancellation and direct
-arrays are missing. Recursive functions are unsupported. See the
-[placement replay](../../tests/compiler/placement/README.md).
+payload, other instantiations of a type parameter, matches, local
+providers, region and escape checks, `box.init`, pinning, cancellation
+and direct arrays are missing. Recursive functions are unsupported. See
+the [placement replay](../../tests/compiler/placement/README.md).
