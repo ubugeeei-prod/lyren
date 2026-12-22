@@ -8,9 +8,10 @@ let target := (
 )
 
 // A reference is a thin nonnull reference and a pointer a raw nullable
-// one. Uninit is storage that need not hold a value yet. Atomic is a shared
-// cell whose contents can change independently. Option declares none
-// before some.
+// one. A box owns one allocation through a thin nonnull pointer and is
+// released when dropped. Uninit is storage that need not hold a value yet.
+// Atomic is a shared cell whose contents can change independently. Option
+// declares none before some. A pair holds two fields in declaration order.
 let representation := (
   | fin u32
   | uint u32
@@ -18,9 +19,11 @@ let representation := (
   | float u32
   | reference
   | pointer
+  | box representation
   | uninit representation
   | atomic representation
   | option representation
+  | pair (representation, representation)
 )
 
 // Size, alignment and niche. The niche is a scalar at a byte offset and of a
@@ -94,15 +97,52 @@ let reference_layout :=
 
 let inhabited :=
   | (r : representation) : bool -> match r with
-    | fin n        -> 0 < n
-    | uint _       -> true
-    | boolean      -> true
-    | float _      -> true
-    | reference    -> true
-    | pointer      -> true
-    | uninit _     -> true
-    | atomic inner -> inhabited inner
-    | option _     -> true
+    | option _             -> true
+    | fin n                -> 0 < n
+    | uint _               -> true
+    | boolean              -> true
+    | float _              -> true
+    | reference            -> true
+    | pointer              -> true
+    | box _                -> true
+    | uninit _             -> true
+    | atomic inner         -> inhabited inner
+    | pair (first, second) -> match inhabited first with
+      | true  -> inhabited second
+      | false -> false
+
+let larger :=
+  | (x : u32, y : u32) : u32 -> match x < y with
+    | true  -> y
+    | false -> x
+
+// The second field starts at the first offset after the first one that
+// meets its alignment.
+let second_offset :=
+  | (t : target, first : representation, second : representation) : u32 -> (
+    let layout (head, _, _, _, _, _) := layout_of (t, first);
+    let layout (_, tail_align, _, _, _, _) := layout_of (t, second);
+    round_up (head, tail_align)
+  )
+
+// Fields keep declaration order, each at its own alignment. The pair lends
+// the niche of the field with the most spare codes, the first on a tie.
+let pair_layout :=
+  | (t : target, first : representation, second : representation) : layout -> (
+    let layout (_, head_align, head_at, head_width, head_start, head_spare) :=
+      layout_of (t, first);
+    let layout (tail, tail_align, tail_at, tail_width, tail_start, tail_spare) :=
+      layout_of (t, second);
+    let offset := second_offset (t, first, second);
+    let align := larger (head_align, tail_align);
+    let extent := round_up (offset + tail, align);
+    match head_spare < tail_spare with
+      | false -> layout (extent, align, head_at, head_width, head_start, head_spare)
+      | true  -> (
+        let at := offset + tail_at;
+        layout (extent, align, at, tail_width, tail_start, tail_spare)
+      )
+  )
 
 // The codec of option over a payload with this layout: 0 when the payload
 // is empty and none is the sole value, 1 when none takes the lowest spare
@@ -146,17 +186,21 @@ let option_layout :=
       | _ -> tagged inner
   )
 
+// Options and fin come first: nested options over fin are the hot path of
+// every reader.
 let layout_of :=
   | (t : target, r : representation) : layout -> match r with
-    | fin n        -> fin_layout n
-    | uint bits    -> scalar bits
-    | boolean      -> layout (1, 1, 0, 1, 2, 254)
-    | float bits   -> scalar bits
-    | reference    -> reference_layout t
-    | pointer      -> plain (pointer_bytes t, pointer_bytes t)
-    | uninit inner -> without_niche (layout_of (t, inner))
-    | atomic inner -> without_niche (layout_of (t, inner))
-    | option inner -> option_layout (t, inner)
+    | option inner         -> option_layout (t, inner)
+    | fin n                -> fin_layout n
+    | uint bits            -> scalar bits
+    | boolean              -> layout (1, 1, 0, 1, 2, 254)
+    | float bits           -> scalar bits
+    | reference            -> reference_layout t
+    | pointer              -> plain (pointer_bytes t, pointer_bytes t)
+    | box _                -> reference_layout t
+    | uninit inner         -> without_niche (layout_of (t, inner))
+    | atomic inner         -> without_niche (layout_of (t, inner))
+    | pair (first, second) -> pair_layout (t, first, second)
 
 // A declared witness claims that no live value of r holds code in the
 // scalar of width bytes at byte offset at, so that an enclosing sum could
@@ -213,98 +257,51 @@ let option_verdict :=
         | _ -> 3
   )
 
+// A witness inside one field is that field's witness. Bytes between and
+// after the fields are padding, and bytes across a field edge are no whole
+// scalar.
+let pair_verdict :=
+  | (t : target, first : representation, second : representation)
+    (at : u32, width : u32, code : u32) : u32 -> (
+    let layout (head, _, _, _, _, _) := layout_of (t, first);
+    let layout (tail, _, _, _, _, _) := layout_of (t, second);
+    let offset := second_offset (t, first, second);
+    let stop := at + width;
+    let in_head := stop < (head + 1);
+    let in_tail := match at < offset with
+      | true  -> false
+      | false -> stop < ((offset + tail) + 1);
+    let across := match overlaps (at, width, 0, head) with
+      | true  -> true
+      | false -> overlaps (at, width, offset, tail);
+    match true with
+      | _ when in_head -> witness_verdict (t, first, at, width, code)
+      | _ when in_tail -> witness_verdict (t, second, at - offset, width, code)
+      | _ when across  -> 5
+      | _              -> 3
+  )
+
+// A scalar representation is checked against its own layout.
 let witness_verdict :=
   | (t : target, r : representation, at : u32, width : u32, code : u32)
     : u32 -> (
-    let layout (extent, _, _, _, _, _) := layout_of (t, r);
+    let whole := layout_of (t, r);
+    let layout (extent, _, _, _, _, _) := whole;
     let outside := match extent < at with
       | true  -> true
       | false -> (extent - at) < width;
     match outside with
       | true  -> 5
       | false -> match r with
-        | fin n        -> scalar_verdict (fin_layout n, at, width, code)
-        | uint bits    -> scalar_verdict (scalar bits, at, width, code)
-        | boolean      -> scalar_verdict (layout_of (t, boolean), at, width, code)
-        | float bits   -> scalar_verdict (scalar bits, at, width, code)
-        | reference    -> scalar_verdict (reference_layout t, at, width, code)
-        | pointer      -> scalar_verdict (layout_of (t, pointer), at, width, code)
-        | uninit _     -> 4
-        | atomic _     -> 2
-        | option inner -> option_verdict (t, inner, at, width, code)
-  )
-
-let little_endian :=
-  | (b : bytes, at : u32, k : u32) : u32 -> match k with
-    | 0 -> 0
-    | _ -> (get (b, at)) + (256 * (little_endian (b, at + 1, k - 1)))
-
-// A niche code fits a word. Wider carriers hold it only when their upper
-// bytes are zero.
-let carrier_is :=
-  | (b : bytes, at : u32, width : u32, code : u32) : bool -> match width < 5 with
-    | true  -> (little_endian (b, at, width)) == code
-    | false -> match (little_endian (b, at + 4, width - 4)) == 0 with
-      | true  -> (little_endian (b, at, 4)) == code
-      | false -> false
-
-// Readings are (kind, somes, value): kind 0 rejects the bytes, 1 is none, 2
-// is the fin value and 3 means that this representation has no reader yet.
-// Somes counts the applications of some around that core.
-let wrapped :=
-  | (inner : (u32, u32, u32)) : (u32, u32, u32) -> (
-    let (kind, somes, value) := inner;
-    match kind with
-      | 1 -> (1, somes + 1, value)
-      | 2 -> (2, somes + 1, value)
-      | _ -> inner
-  )
-
-let read_fin :=
-  | (n : u32, b : bytes, at : u32) : (u32, u32, u32) -> (
-    let value := little_endian (b, at, code_bytes n);
-    match value < n with
-      | true  -> (2, 0, value)
-      | false -> (0, 0, 0)
-  )
-
-let read_option :=
-  | (t : target, payload : representation, b : bytes, at : u32)
-    : (u32, u32, u32) -> (
-    let inner := layout_of (t, payload);
-    let (codec, none) := codec_of (inhabited payload, inner);
-    let layout (_, align, niche, width, _, _) := inner;
-    let payload_at := at + (round_up (1, align));
-    match codec with
-      | 0 -> (1, 0, 0)
-      | 1 -> match carrier_is (b, at + niche, width, none) with
-        | true  -> (1, 0, 0)
-        | false -> wrapped (read_at (t, payload, b, at))
-      | _ -> match get (b, at) with
-        | 0 -> (1, 0, 0)
-        | 1 -> wrapped (read_at (t, payload, b, payload_at))
-        | _ -> (0, 0, 0)
-  )
-
-let read_at :=
-  | (t : target, r : representation, b : bytes, at : u32)
-    : (u32, u32, u32) -> match r with
-    | fin n        -> read_fin (n, b, at)
-    | uint _       -> (3, 0, 0)
-    | boolean      -> (3, 0, 0)
-    | float _      -> (3, 0, 0)
-    | reference    -> (3, 0, 0)
-    | pointer      -> (3, 0, 0)
-    | uninit _     -> (3, 0, 0)
-    | atomic _     -> (3, 0, 0)
-    | option inner -> read_option (t, inner, b, at)
-
-// Validate foreign bytes before any typed value exists. The buffer must
-// hold exactly one value.
-let read_value :=
-  | (t : target, r : representation, b : bytes) : (u32, u32, u32) -> (
-    let layout (extent, _, _, _, _, _) := layout_of (t, r);
-    match (size b) == extent with
-      | true  -> read_at (t, r, b, 0)
-      | false -> (0, 0, 0)
+        | fin _                -> scalar_verdict (whole, at, width, code)
+        | uint _               -> scalar_verdict (whole, at, width, code)
+        | boolean              -> scalar_verdict (whole, at, width, code)
+        | float _              -> scalar_verdict (whole, at, width, code)
+        | reference            -> scalar_verdict (whole, at, width, code)
+        | pointer              -> scalar_verdict (whole, at, width, code)
+        | box _                -> scalar_verdict (whole, at, width, code)
+        | uninit _             -> 4
+        | atomic _             -> 2
+        | option inner         -> option_verdict (t, inner, at, width, code)
+        | pair (first, second) -> pair_verdict (t, first, second) (at, width, code)
   )

@@ -211,19 +211,62 @@ let padding_tag :=
 let nan_none :=
   | (_ : u32) : bytes -> codec_verdict (float 32, 0, 4, 2143289344)
 
+// A fin field lends code 254 over a box: sixteen bytes on sysv64, padding
+// from byte 1 and the box word at byte 8.
+let fin_box :=
+  | (_ : u32) : representation -> pair (fin 254, box (uint 64))
+
+let fin_and_box :=
+  | (_ : u32) : representation -> option (fin_box 0)
+
+let bytes_with :=
+  | (n : u32, at : u32, value : u32) : bytes -> (
+    let b := alloc n;
+    let _ := put (b, at, value);
+    b
+  )
+
+let drop_words :=
+  | (r : representation, b : bytes, mask : bytes) : bytes -> (
+    let (status, boxes) := drop_value (sysv64, r, b, mask);
+    match status with
+      | 0 -> joined ("boxes released: ", decimal boxes)
+      | 1 -> "reject the bytes"
+      | _ -> "reads uninitialized storage"
+  )
+
+// Drop none whose only initialized byte is the carrier. Selecting the
+// alternative may read nothing else, and none releases nothing.
+let inactive_none :=
+  | (_ : u32) : bytes -> (
+    let r := fin_and_box 0;
+    let b := bytes_with (16, 0, 254);
+    let mask := bytes_with (16, 0, 1);
+    let (kind, _, _) := read_masked (sysv64, r, b, mask);
+    let (status, boxes) := drop_value (sysv64, r, b, mask);
+    match true with
+      | _ when kind == 4   -> "reads uninitialized storage"
+      | _ when status == 4 -> "reads uninitialized storage"
+      | _ when 0 < boxes   -> joined (decimal boxes, " payload drops")
+      | _ when kind == 1   -> "no payload reads or drops"
+      | _                  -> "not none"
+  )
+
 // Witnesses next to the rows, each at an offset, a width and a code.
 let witness_case :=
   | (i : u32) : (bytes, target, representation, (u32, u32, u32)) -> match i with
-    | 0 -> ("code 254 of fin 254", sysv64, fin 254, (0, 1, 254))
-    | 1 -> ("code 255 of option (fin 254)", sysv64, option (fin 254), (0, 1, 255))
-    | 2 -> ("code 254 of option (fin 254)", sysv64, option (fin 254), (0, 1, 254))
-    | 3 -> ("tag code 2 of option (uint 64)", sysv64, option (uint 64), (0, 1, 2))
-    | 4 -> ("payload of option (uint 64)", sysv64, option (uint 64), (8, 8, 0))
-    | 5 -> ("code 254 of uninit (fin 254)", sysv64, uninit (fin 254), (0, 1, 254))
-    | 6 -> ("zero of reference on sysv64", sysv64, reference, (0, 8, 0))
-    | 7 -> ("zero of reference on wasm32", wasm32, reference, (0, 4, 0))
-    | 8 -> ("low half of option reference", sysv64, option reference, (0, 4, 0))
-    | _ -> ("", sysv64, boolean, (0, 0, 0))
+    | 0  -> ("code 254 of fin 254", sysv64, fin 254, (0, 1, 254))
+    | 1  -> ("code 255 of option (fin 254)", sysv64, option (fin 254), (0, 1, 255))
+    | 2  -> ("code 254 of option (fin 254)", sysv64, option (fin 254), (0, 1, 254))
+    | 3  -> ("tag code 2 of option (uint 64)", sysv64, option (uint 64), (0, 1, 2))
+    | 4  -> ("payload of option (uint 64)", sysv64, option (uint 64), (8, 8, 0))
+    | 5  -> ("code 254 of uninit (fin 254)", sysv64, uninit (fin 254), (0, 1, 254))
+    | 6  -> ("zero of reference on sysv64", sysv64, reference, (0, 8, 0))
+    | 7  -> ("zero of reference on wasm32", wasm32, reference, (0, 4, 0))
+    | 8  -> ("low half of option reference", sysv64, option reference, (0, 4, 0))
+    | 9  -> ("byte 1 of the fin and box pair", sysv64, fin_box 0, (1, 1, 0))
+    | 10 -> ("box word of the fin and box pair", sysv64, fin_box 0, (8, 8, 0))
+    | _  -> ("", sysv64, boolean, (0, 0, 0))
 
 let witness_rows :=
   | (i : u32) : u32 -> (
@@ -272,19 +315,67 @@ let probe :=
     | _ when same (id, "layout_atomic")    -> atomic_tag 0
     | _ when same (id, "layout_padding")   -> padding_tag 0
     | _ when same (id, "layout_nan")       -> nan_none 0
+    | _ when same (id, "layout_inactive")  -> inactive_none 0
     | _                                    -> ""
+
+// Where a pair keeps its niche: the field with the most spare codes, the
+// first on a tie.
+let pair_words :=
+  | (r : representation) : bytes -> (
+    let layout (_, _, at, _, start, spare) := layout_of (sysv64, r);
+    let shape := shape_words (sysv64, r);
+    match spare with
+      | 0 -> listed (shape, "no niche")
+      | _ -> (
+        let place_words := joined ("niche at byte ", decimal at);
+        listed (shape, joined (place_words, joined (" from ", decimal start)))
+      )
+  )
+
+let first_initialized :=
+  | (mask : bytes, k : u32) : bytes -> match k with
+    | 0 -> mask
+    | _ -> (
+      let _ := put (mask, k - 1, 1);
+      first_initialized (mask, k - 1)
+    )
+
+// Drops of the fin and box pair in some: everything initialized, the box
+// word uninitialized, or a zero box word. Then none over a box carrier
+// with its payload byte uninitialized.
+let drop_case :=
+  | (i : u32) : bytes -> match i with
+    | 0 -> drop_words (fin_and_box 0, bytes_with (16, 8, 8), alloc 0)
+    | 1 -> (
+      let mask := first_initialized (alloc 16, 8);
+      drop_words (fin_and_box 0, bytes_with (16, 8, 8), mask)
+    )
+    | 2 -> drop_words (fin_and_box 0, bytes_with (16, 0, 7), alloc 0)
+    | _ -> (
+      let carrier := option (pair (box (uint 64), uint 8));
+      drop_words (carrier, alloc 16, first_initialized (alloc 16, 8))
+    )
 
 // Neighbors of the rows that keep their niche, or lose it for a reason the
 // rows do not show.
 let adjacent :=
   | (i : u32) : (bytes, bytes) -> match i with
-    | 0 -> ("option reference on wasm32", option_words (wasm32, reference))
-    | 1 -> ("option pointer on sysv64", option_words (sysv64, pointer))
-    | 2 -> ("option (fin 254)", option_words (sysv64, fin 254))
-    | 3 -> ("option (atomic (fin 254))", option_words (sysv64, atomic (fin 254)))
-    | 4 -> ("option boolean", option_words (sysv64, boolean))
-    | 5 -> ("option (uint 64) on wasm32", option_words (wasm32, uint 64))
-    | _ -> ("", "")
+    | 0  -> ("option reference on wasm32", option_words (wasm32, reference))
+    | 1  -> ("option pointer on sysv64", option_words (sysv64, pointer))
+    | 2  -> ("option (fin 254)", option_words (sysv64, fin 254))
+    | 3  -> ("option (atomic (fin 254))", option_words (sysv64, atomic (fin 254)))
+    | 4  -> ("option boolean", option_words (sysv64, boolean))
+    | 5  -> ("option (uint 64) on wasm32", option_words (wasm32, uint 64))
+    | 6  -> ("pair (fin 254, box (uint 64))", pair_words (fin_box 0))
+    | 7  -> ("pair (fin 2, fin 254)", pair_words (pair (fin 2, fin 254)))
+    | 8  -> ("pair (fin 254, fin 2)", pair_words (pair (fin 254, fin 2)))
+    | 9  -> ("pair (fin 254, fin 254)", pair_words (pair (fin 254, fin 254)))
+    | 10 -> ("pair (uint 8, uint 32)", pair_words (pair (uint 8, uint 32)))
+    | 11 -> ("drop some, all initialized", drop_case 0)
+    | 12 -> ("drop some, box word uninitialized", drop_case 1)
+    | 13 -> ("drop some, zero box word", drop_case 2)
+    | 14 -> ("drop none over a box carrier", drop_case 3)
+    | _  -> ("", "")
 
 let adjacent_rows :=
   | (i : u32) : u32 -> (
@@ -358,23 +449,24 @@ let expected_reading :=
     | _ when code == (n + 1) -> (1, 0, 0)
     | _                      -> (0, 0, 0)
 
+// The byte and the empty mask are allocated once for the whole sweep.
 let codec_holds :=
-  | (b : bytes, r : representation, n : u32, code : u32) : bool ->
+  | (b : bytes, all : bytes, r : representation, n : u32, code : u32) : bool ->
     match code == 256 with
       | true  -> true
       | false -> (
         let _ := put (b, 0, code);
-        let actual := read_value (sysv64, r, b);
+        let actual := read_masked (sysv64, r, b, all);
         match same_reading (actual, expected_reading (n, code)) with
-          | true  -> codec_holds (b, r, n, code + 1)
+          | true  -> codec_holds (b, all, r, n, code + 1)
           | false -> false
       )
 
 let domains_hold :=
-  | (b : bytes, n : u32) : bool -> match n == 255 with
+  | (b : bytes, all : bytes, n : u32) : bool -> match n == 255 with
     | true  -> true
-    | false -> match codec_holds (b, layers (n, 2), n, 0) with
-      | true  -> domains_hold (b, n + 1)
+    | false -> match codec_holds (b, all, layers (n, 2), n, 0) with
+      | true  -> domains_hold (b, all, n + 1)
       | false -> false
 
 let model_digits :=
@@ -383,7 +475,7 @@ let model_digits :=
     let _ := size_digit (254, 3);
     let _ := size_digit (255, 1);
     let _ := size_digit (256, 1);
-    match domains_hold (alloc 1, 2) with
+    match domains_hold (alloc 1, alloc 0, 2) with
       | true  -> write 49
       | false -> write 48
   )
