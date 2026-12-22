@@ -163,9 +163,23 @@ let render_coverage :=
     record ("coverage.md", append (run (program, input), compiler))
   )
 
-// The compiler adapter checks fragments with the lr that pack staged. It
-// measures coverage and does not fail the step, so a missing lr only
-// turns every case into a skip.
+// Run every case through one pipeline, record its log and return the
+// totals as a fenced line.
+let adapter_run :=
+  | (tmp : u32, argv : u32, leaf : bytes) : u32 -> (
+    let _ := capture (argv, 0);
+    let _ := log (stream 2);
+    let data := stream 1;
+    let _ := record (leaf, data);
+    let path := stage_file (tmp, leaf, data);
+    let totals := command (append (literal "tail\t-n1\t", path));
+    cat (literal "```\n", totals, literal "```\n")
+  )
+
+// The compiler adapter checks fragments with two pipelines, reported
+// separately: the lr that pack staged and the next-dialect filters that
+// the workflow builds in the same directory. The totals measure coverage
+// and never fail the step, so a missing tool only turns cases into skips.
 let compiler_cases :=
   | (tmp : u32, runner : u32) : u32 -> (
     let entry := from_tree (0, 0, "cat\ttests/corpus/compiler.lr");
@@ -175,17 +189,16 @@ let compiler_cases :=
     let table := stage_file (tmp, "compiler.lrp", bound);
     let linked := run (join (tmp, literal "link"), table);
     let adapter := stage_exe (tmp, "compiler", linked);
+    let head := cat (runner, literal "\t--adapter\t", adapter);
     let lr := join (tmp, literal "workspace-tools/lr");
-    let tail := cat (adapter, literal "\t", lr);
-    let argv := cat (runner, literal "\t--adapter\t", cat (tail, literal "\t", tmp));
-    let _ := capture (argv, 0);
-    let _ := log (stream 2);
-    let data := stream 1;
-    let _ := record ("compiler.log", data);
-    let path := stage_file (tmp, "compiler.log", data);
-    let totals := command (append (literal "tail\t-n1\t", path));
-    let lead := "\nThe compiler adapter runs `lr check --dependent`. Totals:\n\n```\n";
-    cat (literal lead, totals, literal "```\n\ncompiler.log lists the other cases.\n")
+    let old := cat (literal "\tdependent\t", lr, append (literal "\t", tmp));
+    let dependent := adapter_run (tmp, append (head, old), "compiler.log");
+    let next := append (literal "\tnext\t", tmp);
+    let checked := adapter_run (tmp, append (head, next), "next.log");
+    let lead := "\nCompiler adapter, `lr check --dependent`:\n\n";
+    let second := "\nCompiler adapter, next-dialect filters:\n\n";
+    let tail := "\nSee compiler.log and next.log.\n";
+    cat (cat (literal lead, dependent, literal second), checked, literal tail)
   )
 
 let corpus_c0 :=

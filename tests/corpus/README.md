@@ -67,14 +67,27 @@ error. The [protocol](../README.md) describes filtering and exit codes.
 
 ## Compiler adapter
 
-[compiler.lr](compiler.lr) answers check observations of expression and
-module fragments with `lr --ai check --dependent`. It writes the decoded
-source, the diagnostics and the output to its scratch directory. Every
-other observation and every scenario, whose setup is prose, returns
-unsupported. Exit 0 is acceptance. Exit 1 is a rejection unless the
-first diagnostic is E30 or E31, which are syntax errors, or E32, an
-unknown name. Those, a crash and a timeout count as unsupported, so a
-missing feature never passes a negative case.
+[compiler.lr](compiler.lr) answers check observations with one of two
+pipelines. Every other observation and every scenario, whose setup is
+prose, returns unsupported. Report the two pipelines separately.
+
+`compiler dependent LR DIR` checks expression and module fragments with
+`lr --ai check --dependent`. Exit 0 is acceptance. Exit 1 is a
+rejection unless the first diagnostic is E30 or E31, which are syntax
+errors, or E32, an unknown name. Those, a crash and a timeout count as
+unsupported, so a missing feature never passes a negative case. A
+rejection still does not show its reason. `0b102` and `42u32` pass
+because lr reads a second argument (E36), not because it checks the
+literal.
+
+`compiler next DIR` checks modules with `DIR/next-parse`,
+`DIR/next-groups` and `DIR/next-check`, built as in the
+[literal probe](#next-dialect-literal-probe) and the group filter of the
+[next checker](../../lyren/elaborate/README.md#recursive-groups). The
+parse filter writes the image, the group filter must accept it, and the
+checker gives the verdict. Only `accepted` and `rejected` count. A
+recovered tree, which includes every legacy `let x = e`, a missing
+feature and a limit are unsupported. Expressions are unsupported.
 
 ```
 n=lyren/compiler/backends/native
@@ -82,12 +95,9 @@ cat "$n"/{process,host_process}.lr lyren/build/native/host.lr \
   lyren/lsp/{common,json}.lr tests/corpus/compiler.lr |
   "$work/bind" | "$work/link" > "$work/compiler"
 chmod 700 "$work/compiler"
-"$work/runner" "$work" --adapter "$work/compiler" "$work/lr" "$work"
+"$work/runner" "$work" --adapter "$work/compiler" dependent "$work/lr" "$work"
+"$work/runner" "$work" --adapter "$work/compiler" next "$work"
 ```
-
-A rejection still does not show its reason. `0b102` and `42u32` pass
-because lr reads a second argument (E36), not because it checks the
-literal.
 
 ## Next-dialect literal probe
 

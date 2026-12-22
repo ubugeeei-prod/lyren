@@ -1,9 +1,17 @@
-// Compiler adapter for the conformance runner. Run it as `compiler LR DIR`
-// with the lr driver and a private scratch directory. It answers check
-// observations of expressions and modules with `lr --ai check --dependent`
-// and returns unsupported for every other observation and for scenarios,
-// whose setup is prose. A syntax error (E30, E31), an unknown name (E32),
-// a crash or an exhausted budget is unsupported too, never a rejection.
+// Compiler adapter for the conformance runner. It answers check
+// observations with one of two pipelines and returns unsupported for every
+// other observation and for scenarios, whose setup is prose.
+//
+// `compiler dependent LR DIR` checks expressions and modules with
+// `lr --ai check --dependent`. A syntax error (E30, E31), an unknown name
+// (E32), a crash or an exhausted budget is unsupported, never a rejection.
+//
+// `compiler next DIR` checks modules with the next-dialect filters
+// DIR/next-parse, DIR/next-groups and DIR/next-check: the parse filter
+// writes a tree image, the group filter checks its recursive groups and
+// the checker the rest. Only their verdict words count, so a recovered
+// tree, a missing feature or a limit is unsupported. Each DIR is a private
+// scratch directory.
 let base64_digit : u32 -> u32 =
   | x -> match true with
     | _ when (x - 65) < 26 -> x - 65
@@ -120,6 +128,88 @@ let checked : (bytes, bytes, bytes) -> bytes =
       | failed _ -> "unsupported"
   )
 
+let leading : (bytes, bytes) -> bool =
+  | (s, p) -> match (size s) < (size p) with
+    | true  -> false
+    | false -> equal (s, 0, p, 0, size p)
+
+let first_bytes : (bytes, bytes, u32, u32) -> bytes =
+  | (dst, src, i, n) -> match i == n with
+    | true  -> dst
+    | false -> (
+      let _ = put (dst, i, get (src, i));
+      first_bytes (dst, src, i + 1, n)
+    )
+
+// The standard output of a filter given a request byte and its input, or
+// nothing when the filter fails. Every filter reads into the one buffer
+// that main allocates, since the arena never frees.
+let filtered : (bytes, bytes, u32, bytes, bytes) -> bytes =
+  | (exe, dir, request, input, buf) -> (
+    let path = append_bytes (dir, "/next-input");
+    let output = append_bytes (dir, "/next-output");
+    let errors = append_bytes (dir, "/next-errors");
+    let staged = alloc ((size input) + 1);
+    let _ = put (staged, 0, request);
+    let _ = copy_into (staged, 1, input, 0);
+    let _ = require ((write_file (path, staged)) == (size staged));
+    let pid = spawn (arg (exe, no_args), path, output, errors, false);
+    match wait_process pid with
+      | exited code -> match code with
+        | 0 -> (
+          let n = read_file (output, buf);
+          match true with
+            | _ when host_error n -> alloc 0
+            | _ when n == (size buf) -> alloc 0
+            | _ -> first_bytes (alloc n, buf, 0, n)
+        )
+        | _ -> alloc 0
+      | signaled _ -> alloc 0
+      | failed _ -> alloc 0
+  )
+
+let verdict_word : bytes -> bytes =
+  | out -> match true with
+    | _ when leading (out, "accepted") -> "accepted"
+    | _ when leading (out, "rejected ") -> "rejected"
+    | _ -> "unsupported"
+
+// The group filter decides first. The checker sees only a unit it accepts.
+let next_checked : (bytes, (bytes, bytes, bytes), bytes, bytes) -> bytes =
+  | (dir, filters, source, buf) -> (
+    let (parser, groups, checker) = filters;
+    let image = filtered (parser, dir, 73, source, buf);
+    match size image with
+      | 0 -> "unsupported"
+      | _ -> (
+        let grouped = verdict_word (filtered (groups, dir, 71, image, buf));
+        match leading (grouped, "accepted") with
+          | false -> grouped
+          | true  -> verdict_word (filtered (checker, dir, 67, image, buf))
+      )
+  )
+
+let module_form : (bytes, u32) -> bool =
+  | (b, root) -> matches (b, field (b, root, "form"), "module")
+
+let next_answer : (bytes, u32) -> bytes =
+  | (b, root) -> match module_form (b, root) with
+    | false -> "unsupported"
+    | true  -> (
+      let dir = parameter 2;
+      let parser = append_bytes (dir, "/next-parse");
+      let groups = append_bytes (dir, "/next-groups");
+      let filters = (parser, groups, append_bytes (dir, "/next-check"));
+      next_checked (dir, filters, case_source (b, root), alloc 262144)
+    )
+
+let answer : (bytes, u32) -> bytes =
+  | (b, root) -> match checkable (b, root) with
+    | false -> "unsupported"
+    | true  -> match leading (parameter 1, "next") with
+      | true  -> next_answer (b, root)
+      | false -> checked (parameter 2, parameter 3, case_source (b, root))
+
 let parameter : u32 -> bytes =
   | i -> (
     let (n, value) = argument i;
@@ -132,9 +222,7 @@ let main : u32 -> u32 =
     let _ = select_output 1;
     let b = alloc 510000;
     let root = json (b, request_bytes (b, 1));
-    let status = match checkable (b, root) with
-      | false -> "unsupported"
-      | true  -> checked (parameter 1, parameter 2, case_source (b, root));
+    let status = answer (b, root);
     let _ = emit "{\"status\":\"";
     let _ = emit status;
     emit "\"}\n"
