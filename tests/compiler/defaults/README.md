@@ -79,6 +79,9 @@ lists the verdict.
 | [suppressed](cases/suppressed.lr) | override | An explicit field skips its logging initializer under `/ fail`. |
 | [initialized](cases/initialized.lr) | override | An omitted field runs it, so `/ fail` rejects the log. |
 | [rolled](cases/rolled.lr) | override | An omitted seed runs the random initializer, outside `/ log`. |
+| [record_required](cases/record_required.lr) | derive | A record with a required field has no default. |
+| [record_logged](cases/record_logged.lr) | derive | A default record's logging initializer runs at the call, outside `/ fail`. |
+| [record_target](cases/record_target.lr) | derive | A record whose fields all have initializers is a default target. |
 
 ## Controls
 
@@ -109,6 +112,8 @@ Each of these changes made the comparison fail.
 - The evaluator from before records: row depend stops at
   `unsupported 1@73`, `run: did not complete`. Row order run with
   request `R` lacks `logs c,a,b,d` and differs from rows.txt.
+- The checker whose default needs a unit entry: row derive is
+  `rejected type`, `verdict: differs from the status`.
 
 ## Run on Apple silicon
 
@@ -137,5 +142,5 @@ cat lyren/syntax/{arena,lexer,expressions,groups,clauses}.lr \
 ```
 
 Trim each unit with `bind_input.lr`, compile it with C0, lower it and
-link it. On darwin-01 the trimmed filter takes 77,222 bytes, the parse
-filter 39,871, the evaluator 50,331 and the comparator 50,404.
+link it. On darwin-01 the trimmed filter takes 77,799 bytes, the parse
+filter 39,871, the evaluator 50,353 and the comparator 50,404.
