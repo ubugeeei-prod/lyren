@@ -1,19 +1,22 @@
-// Suite 41 builds the next-dialect code generator in lyren/generate and
-// replays lyren/.x/tests/placement.jsonl and the adjacent cases. For an
-// event row it writes the chapter's declarations, the providers r and s
-// and the row's expression as main, generates S0, compiles it with C0
-// with the runtime and runs it. The events, heap requests and outcome the
-// program prints must spell the row's expect. The listing of checked and
-// pending rows must match rows.txt.
+// Suite 41 builds the parse filter and the next-dialect code generator in
+// lyren/generate and replays lyren/.x/tests/placement.jsonl and the
+// adjacent cases. For an event row it writes the chapter's declarations,
+// the providers r and s and the row's expression as main, parses it into
+// a tree image, generates S0, compiles it with C0 with the runtime and
+// runs it. The events, heap requests and outcome the program prints must
+// spell the row's expect. The listing of checked and pending rows must
+// match rows.txt.
 let syntax_source :=
   | (leaf : bytes) : bytes -> append_bytes ("lyren/syntax/", leaf)
 
 let generator_source :=
   | (leaf : bytes) : bytes -> append_bytes ("lyren/generate/", leaf)
 
-// join reads each part whole into the 64 KiB buffer, so the parser and
-// the generator are joined separately before the final unit.
-let generator_unit :=
+// The parse filter writes the tree image of a unit and the generator
+// loads it, so the generator's unit carries only the parser's arena.
+// join reads each part whole into the 64 KiB buffer, so the units are
+// joined in parts.
+let parse_unit :=
   | (dir buffer : bytes) : bytes -> (
     let reader := append_bytes (dir, "placement-reader.lr");
     let lexer := syntax_source "lexer.lr";
@@ -22,41 +25,59 @@ let generator_unit :=
     let parser := append_bytes (dir, "placement-parser.lr");
     let groups := syntax_source "groups.lr";
     let _ := join (buffer, parser, reader, groups, syntax_source "clauses.lr");
-
-    let tables := append_bytes (dir, "placement-tables.lr");
-    let emit := generator_source "emit.lr";
-    let names := generator_source "declarations.lr";
-    let _ := join (buffer, tables, generator_source "arena.lr", emit, names);
-    let lowering := append_bytes (dir, "placement-lowering.lr");
-    let steps := generator_source "expressions.lr";
-    let calls := generator_source "applications.lr";
-    let _ := join (buffer, lowering, steps, calls, generator_source "handlers.lr");
-    let unit := append_bytes (dir, "placement-unit.lr");
-    let functions := generator_source "functions.lr";
-    let _ := join (buffer, unit, functions, "", generator_source "main.lr");
-    let generator := append_bytes (dir, "placement-generator.lr");
-    let _ := join (buffer, generator, tables, lowering, unit);
-
-    let full := append_bytes (dir, "placement-full.lr");
-    let _ := join (buffer, full, parser, "", generator);
+    let full := append_bytes (dir, "placement-parse-full.lr");
+    let _ := join (buffer, full, parser, "", "lyren/elaborate/parse.lr");
     full
   )
 
-// The unit exceeds C0's 81,919 input bytes, so drop indentation and
-// whole-line comments first. Build the filter in a child so its buffers
-// stay out of this arena.
-let trimmed_generator :=
-  | (dir full : bytes) : bytes -> (
-    let unit := append_bytes (dir, "placement-generate.lr");
+let generator_unit :=
+  | (dir buffer : bytes) : bytes -> (
+    let tables := append_bytes (dir, "placement-tables.lr");
+    let tree := "lyren/elaborate/tree.lr";
+    let registers := generator_source "arena.lr";
+    let _ := join (buffer, tables, syntax_source "arena.lr", tree, registers);
+    let names := append_bytes (dir, "placement-names.lr");
+    let emit := generator_source "emit.lr";
+    let steps := generator_source "expressions.lr";
+    let _ := join (buffer, names, emit, generator_source "declarations.lr", steps);
+    let lowering := append_bytes (dir, "placement-lowering.lr");
+    let calls := generator_source "applications.lr";
+    let handlers := generator_source "handlers.lr";
+    let _ := join (buffer, lowering, calls, handlers, generator_source "functions.lr");
+    let filter := append_bytes (dir, "placement-filter.lr");
+    let _ := join (buffer, filter, lowering, "", generator_source "main.lr");
+    let full := append_bytes (dir, "placement-generate-full.lr");
+    let _ := join (buffer, full, tables, names, filter);
+    full
+  )
+
+// Drop indentation and whole-line comments from both units, as the
+// workspace builder does, which keeps them well within C0's input limit.
+// Build the filter in a child so its buffers stay out of this arena.
+let trimmed_units :=
+  | (dir parse generate : bytes) : (bytes, bytes) -> (
+    let parser := append_bytes (dir, "placement-parse.lr");
+    let generator := append_bytes (dir, "placement-generate.lr");
     let pid := checked (host_fork 0, "trim fork");
     let _ := match pid with
       | 0 -> (
         let trim := compile (dir, "lyren/build/native/bind_input.lr", "placement-trim");
-        let _ := run (dir, trim, full, unit, false, 0);
+        let _ := run (dir, trim, parse, parser, false, 0);
+        let _ := run (dir, trim, generate, generator, false, 0);
         process_exit 0
       )
       | _ -> expect_exit (pid, 0, "placement trim");
-    unit
+    (parser, generator)
+  )
+
+// Request I of the parse filter writes the image of the source after it.
+let image_of :=
+  | (dir parser buffer program : bytes) : bytes -> (
+    let input := append_bytes (dir, "placement-parse-input");
+    let image := append_bytes (dir, "placement-row.image");
+    let _ := join (buffer, input, append_bytes (dir, "placement-request"), "", program);
+    let _ := run (dir, parser, input, image, false, 0);
+    image
   )
 
 // A whole small file. One longer than the limit stops the suite.
@@ -212,12 +233,14 @@ let row_program :=
     path
   )
 
-// Run the generator. It exits zero with a program or prints one verdict
-// line and traps.
+// Parse the program, then run the generator on its image. The generator
+// exits zero with a program or prints one verdict line and traps.
 let generated_by :=
-  | (dir generator program output : bytes) : bool -> (
+  | (dir generator buffer program output : bytes) : bool -> (
+    let parser := append_bytes (dir, "placement-parse");
+    let image := image_of dir parser buffer program;
     let error := append_bytes (dir, "stderr");
-    let pid := spawn (arg (generator, no_args), program, output, error, false);
+    let pid := spawn (arg (generator, no_args), image, output, error, false);
     let code := match wait_process pid with
       | failed n -> 1
       | signaled n -> 1
@@ -276,7 +299,7 @@ let verdict_row :=
     let program := row_program dir buffer rows i stop;
     let output := append_bytes (dir, "placement-row.s0");
     let (wanted, wanted_end) := text_field rows "\"verdict\":" i stop;
-    let words := match refused (generated_by dir generator program output) with
+    let words := match refused (generated_by dir generator buffer program output) with
       | true  -> verdict_words output
       | false -> "a program";
     match same_span words rows wanted wanted_end with
@@ -292,7 +315,7 @@ let event_row :=
   | (dir generator buffer : bytes) (rows : bytes) (i stop : u32) : bytes -> (
     let program := row_program dir buffer rows i stop;
     let generated := append_bytes (dir, "placement-row.s0");
-    match generated_by dir generator program generated with
+    match generated_by dir generator buffer program generated with
       | false -> refused_row generated
       | true  -> (
         let unit := append_bytes (dir, "placement-row-unit.lr");
@@ -358,8 +381,12 @@ let main :=
     let _ := require ((argc 0) == 3, "usage: placement LOWER0 DIR");
     let dir := append_bytes (path_arg 2, "/");
     let buffer := alloc 65536;
-    let unit := trimmed_generator dir (generator_unit dir buffer);
-    let generator := compile (dir, unit, "placement-generate");
+    let parse := parse_unit dir buffer;
+    let generate := generator_unit dir buffer;
+    let (parse_source, generate_source) := trimmed_units dir parse generate;
+    let _ := compile (dir, parse_source, "placement-parse");
+    let generator := compile (dir, generate_source, "placement-generate");
+    let _ := save (append_bytes (dir, "placement-request"), "I");
     let rows := read_text "lyren/.x/tests/placement.jsonl" 16384;
     let scenarios := read_text "tests/compiler/placement/scenarios.jsonl" 16384;
     let listed := replay_rows dir generator buffer "" scenarios rows 0;

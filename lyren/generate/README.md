@@ -13,11 +13,12 @@ undoes what it holds on every failure. The
 yet, so the generator resolves this fragment itself and refuses
 everything else.
 
-The generator parses its input itself. The checker's tree image mirrors
-twenty node kinds, and code generation also reads local bindings,
-constructor lists and selections. Concatenate the five parser sources
-`arena.lr`, `lexer.lr`, `expressions.lr`, `groups.lr` and `clauses.lr`,
-then these files in this order with one LF between files.
+The generator does not parse. The checker's parse filter writes a tree
+image and the generator loads it, so its unit carries only the parser's
+arena. Build the parse filter as the [checker](../elaborate/) describes.
+For the generator, concatenate `lyren/syntax/arena.lr`,
+`lyren/elaborate/tree.lr`, then these files in this order with one LF
+between files.
 
 1. [arena.lr](arena.lr) holds the registers, tables, limits and verdicts.
 2. [emit.lr](emit.lr) writes the output and counts frame words.
@@ -32,13 +33,18 @@ then these files in this order with one LF between files.
 7. [functions.lr](functions.lr) types and emits functions, providers and
    the entry, and provides `generate_unit`.
 
-Append [main.lr](main.lr) for the filter. The unit exceeds C0's 81,919
-input bytes, so drop indentation and whole-line comments with
-[bind_input.lr](../build/native/bind_input.lr) first. The filter reads
-a unit on standard input and prints the program, or one verdict line
-and traps, so no partial program escapes. Join
+Append [main.lr](main.lr) for the filter, and drop indentation and
+whole-line comments with [bind_input.lr](../build/native/bind_input.lr)
+as the workspace builder does. The filter reads an image on standard
+input and prints the program, or one verdict line and traps, so no
+partial program escapes. A malformed image is an unsupported tree. Join
 [runtime.lr](runtime.lr) and the program with one LF and compile the
 result with C0.
+
+```text
+$ printf I | cat - unit.lr | parse > unit.image
+$ generate < unit.image > program.lr
+```
 
 ## Example
 
@@ -200,10 +206,10 @@ generator clear of a silent native trap. The frame-word and group limits
 keep each generated function within C0's 62 frame words and nesting.
 
 The arena takes 60,480 bytes beside the syntax arena. The trimmed unit
-has 81,179 of C0's 81,919 input bytes and 19,799 of its 21,999 tokens,
-so the next feature needs the parser out of this unit first. The
-runtime holds 4,096 slots in 66,112 bytes and walks trees recursively
-for drops and the final check.
+has 51,057 of C0's 81,919 input bytes and 12,507 of its 21,999 tokens.
+While it still parsed its input it had 81,179 bytes and 19,799 tokens.
+The runtime holds 4,096 slots in 66,112 bytes and walks trees
+recursively for drops and the final check.
 
 ## Not yet
 
