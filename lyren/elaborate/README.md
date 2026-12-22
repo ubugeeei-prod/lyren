@@ -21,8 +21,8 @@ files.
    [reference evaluator](../interpret/) shares it.
 3. [types.lr](types.lr) builds, copies and unifies types.
 4. [scope.lr](scope.lr) finds declarations and locals.
-5. [ownership.lr](ownership.lr) decides how a use treats a place and
-   keeps the moved states that match arms start from.
+5. [ownership.lr](ownership.lr) decides how a use treats a place, lends
+   places to calls and keeps the moved states that match arms start from.
 6. [effects.lr](effects.lr) solves effect variables per call and unifies
    effects.
 7. [expressions.lr](expressions.lr) checks names, applications, groups,
@@ -40,7 +40,7 @@ files.
 Append [main.lr](main.lr) for the filter. Drop indentation and
 whole-line comments with [bind_input.lr](../build/native/bind_input.lr)
 before compiling, as the workspace builder does. Trimmed, the filter
-takes 80,970 of C0's 81,919 input bytes and the parse filter 39,871.
+takes 81,735 of C0's 81,919 input bytes and the parse filter 45,414.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -208,6 +208,14 @@ parenthesized expression, a sequence `(a; b)`, a clause value such as
   match owns its subject. Arms are alternatives: each starts from the
   moved states before the match, and afterwards a place counts as moved
   if any arm moved it. A declared value can be lent but never moved out.
+- **Loans.** A local lent to a call, perhaps in parentheses, stays lent
+  until the call returns, after its later arguments. While it is lent it
+  may be lent shared again or copied: moving it and lending it
+  exclusively are rejected. An exclusive loan takes effect as its call
+  starts, so a shared loan to another argument of the same call
+  conflicts with it, as in `append stream stream` for a `mut` and a
+  `ref` input. A reader inside an argument's own call has ended by then,
+  so `reserve stream (size stream)` is accepted, and so is a copy.
 - **Guards.** Every guard is checked in every arm, whatever the subject.
   It starts with no effects and must end with none. Each place bound
   before the guard is external to it: the candidate payload, the clause
@@ -377,8 +385,13 @@ selections other than `.await` and `cell.set`, local `let`, other
 imports, visibility, abstract types with default evidence, a constructor
 set used as a value and functions with several clauses are missing,
 although the parser reads several of them. A `u32` numeral is not range
-checked. The checker never runs a program. The
+checked. A loan ends when its call returns even if the result keeps it,
+as a `ref` result, an option of a loan or a partial application can,
+and a clause value or a future that uses a place keeps no loan of it:
+both need regions. The checker never runs a program. The
 [reference evaluator](../interpret/) runs what it accepted, and the
 [guard replay](../../tests/compiler/guards/README.md), the
-[construction replay](../../tests/compiler/defaults/README.md) and the
-[judgment replay](../../tests/compiler/judgments/README.md) use both.
+[construction replay](../../tests/compiler/defaults/README.md), the
+[judgment replay](../../tests/compiler/judgments/README.md) and the
+[destruction replay](../../tests/compiler/destruction/README.md) use
+both.

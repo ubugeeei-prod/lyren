@@ -1,0 +1,187 @@
+// Compare what the next-dialect checker and the reference evaluator said
+// about each destruction fixture with the expect field of its row.
+// Standard input holds one line per fixture: `<id>`, the checker's verdict
+// and, once it accepted, the evaluator's observation. The rows of
+// lyren/.x/tests/destruction.jsonl and the adjacent cases follow, then the
+// fixtures. The verdict must spell the row's status, and an adjacent case
+// may also name the rule of a rejection, the missing feature of an
+// unsupported program or the exhausted limit. An accepted fixture must
+// complete its run. A row states its observation in words, which the
+// replay does not parse: the listing keeps each verdict without its offset
+// and names the line, the column and the name where it arose, as in
+// rejected ownership at 18:46 stream, so rows.txt pins which use of a
+// place each rejection found.
+
+// The first line that starts with a brace, or n.
+let first_row :=
+  | (input : bytes) (i n : u32) : u32 -> match i < n with
+    | false -> n
+    | true  -> match get (input, i) with
+      | 123 -> i
+      | _   -> first_row input ((line_end input i n) + 1) n
+
+// What the filters said after the id in its line, or an empty span at
+// stop.
+let verdict_of :=
+  | (input : bytes) (i stop id id_stop : u32) : (u32, u32) -> match i < stop with
+    | false -> (stop, stop)
+    | true  -> (
+      let finish := line_end input i stop;
+      let spelled := name_end input i finish;
+      match same_spans input i spelled id id_stop with
+        | true  -> (spelled + 1, finish)
+        | false -> verdict_of input (finish + 1) stop id id_stop
+    )
+
+// A verdict word ends at a space, at the offset sign or with its line.
+let word_end :=
+  | (input : bytes) (i stop : u32) : u32 -> match i < stop with
+    | false -> stop
+    | true  -> match get (input, i) with
+      | 32 -> i
+      | 64 -> i
+      | _  -> word_end input (i + 1) stop
+
+// The detail a case expects next to its status: a rule, a feature or a
+// limit, or an empty span.
+let expected_detail :=
+  | (input : bytes) (start stop : u32) : (u32, u32) -> (
+    let (rule, rule_end) := text_field input "\"rule\"" start stop;
+    let (feature, feature_end) := text_field input "\"feature\"" start stop;
+    match true with
+      | _ when rule < rule_end -> (rule, rule_end)
+      | _ when feature < feature_end -> (feature, feature_end)
+      | _ -> text_field input "\"limit\"" start stop
+  )
+
+let compare_verdict :=
+  | (input : bytes) (start stop said said_end : u32) : u32 -> (
+    let (status, status_end) := text_field input "\"status\"" start stop;
+    let (detail, detail_end) := expected_detail input start stop;
+    let verb := word_end input said said_end;
+    let noun := match verb < said_end with
+      | true  -> word_end input (verb + 1) said_end
+      | false -> verb;
+    let same_detail := match detail == detail_end with
+      | true  -> true
+      | false -> same_spans input (verb + 1) noun detail detail_end;
+    let accepted := same_text input said verb "accepted";
+    let ran := match verb < said_end with
+      | true  -> spells input " entries " verb 0
+      | false -> false;
+    match true with
+      | _ when opposite (same_spans input said verb status status_end) ->
+        fail_replay "verdict" "differs from the status"
+      | _ when opposite same_detail -> fail_replay "verdict" "names another detail"
+      | _ when opposite accepted -> 0
+      | _ when ran -> 0
+      | _ -> fail_replay "run" "did not complete"
+  )
+
+let name_byte :=
+  | (c : u32) : bool -> match true with
+    | _ when c == 95 -> true
+    | _ when (c - 97) < 26 -> true
+    | _ when (c - 65) < 26 -> true
+    | _ -> (c - 48) < 10
+
+let name_after :=
+  | (input : bytes) (i stop : u32) : u32 -> match i < stop with
+    | false -> stop
+    | true  -> match name_byte (get (input, i)) with
+      | true  -> name_after input (i + 1) stop
+      | false -> i
+
+let decimal_at :=
+  | (input : bytes) (i stop n : u32) : u32 -> match i < stop with
+    | false -> n
+    | true  -> (
+      let digit := (get (input, i)) - 48;
+      decimal_at input (i + 1) stop ((n * 10) + digit)
+    )
+
+let sign_at :=
+  | (input : bytes) (i stop : u32) : u32 -> match i < stop with
+    | false -> stop
+    | true  -> match (get (input, i)) == 64 with
+      | true  -> i
+      | false -> sign_at input (i + 1) stop
+
+// The line and the column of target, both from one, in a fixture read
+// from i, where the current line starts at start.
+let position :=
+  | (input : bytes) (i target line start : u32) : (u32, u32) -> match i < target with
+    | false -> (line, (target - start) + 1)
+    | true  -> match get (input, i) with
+      | 10 -> position input (i + 1) target (line + 1) (i + 1)
+      | _  -> position input (i + 1) target line start
+
+// A verdict without its offset, then where in the fixture it arose and
+// the name there. An accepted verdict keeps the evaluator's observation.
+let print_verdict :=
+  | (input : bytes) (said said_end fixture fixture_stop : u32) : u32 -> (
+    let sign := sign_at input said said_end;
+    let at := fixture + (decimal_at input (sign + 1) said_end 0);
+    let _ := print_span input said sign;
+    match sign == said_end with
+      | true  -> 0
+      | false -> (
+        let (line, column) := position input fixture at 1 fixture;
+        let named := name_after input at fixture_stop;
+        let _ := print_text " at " 0;
+        let _ := print_decimal line;
+        let _ := write 58;
+        let _ := print_decimal column;
+        match named == at with
+          | true  -> 0
+          | false -> (
+            let _ := write 32;
+            print_span input at named
+          )
+      )
+  )
+
+let check_row :=
+  | (input : bytes) (start stop rows fixtures n : u32) : u32 -> (
+    let (id, id_stop) := text_field input "\"id\"" start stop;
+    let found := find_fixture input fixtures n id id_stop;
+    let (said, said_end) := verdict_of input 0 rows id id_stop;
+    let _ := print_span input id id_stop;
+    let _ := write 32;
+    match true with
+      | _ when found == n -> (
+        let _ := print_text "pending\n" 0;
+        0
+      )
+      | _ when said == said_end -> fail_replay "verdict" "missing for a fixture"
+      | _ -> (
+        let _ := compare_verdict input start stop said said_end;
+        let fixture_stop := fixture_end input found n;
+        let _ := print_verdict input said said_end found fixture_stop;
+        let _ := write 10;
+        1
+      )
+  )
+
+let check_rows :=
+  | (input : bytes) (i rows fixtures n matched : u32) : u32 -> match i < fixtures with
+    | false -> matched
+    | true  -> (
+      let stop := line_end input i fixtures;
+      let used := match stop == i with
+        | true  -> 0
+        | false -> check_row input i stop rows fixtures n;
+      check_rows input (stop + 1) rows fixtures n (matched + used)
+    )
+
+let main :=
+  | (_ : u32) -> (
+    let input := alloc replay_input_limit;
+    let n := read_input input 0;
+    let rows := first_row input 0 n;
+    let fixtures := first_fixture input rows n;
+    let matched := check_rows input rows rows fixtures n 0;
+    match matched == (count_fixtures input fixtures n 0) with
+      | true  -> print_text "destruction: every fixture checked against its row\n" 0
+      | false -> fail_replay "fixtures" "a fixture has no row or two rows"
+  )
