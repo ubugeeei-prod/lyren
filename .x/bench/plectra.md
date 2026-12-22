@@ -47,23 +47,28 @@ Each row has `unit` equal to `ms [p50,p95]` and three numeric pairs named
 `coldCache`, `edit` and `unchanged`. Each pair must be nonnegative and in
 ascending order, allowing ties.
 
-## First measurement
+## Measurements
 
-The [resources run](https://github.com/ubugeeei-prod/lyren/actions/runs/50942060368)
-for [c6daa66](https://github.com/ubugeeei-prod/lyren/tree/c6daa66) on a
-4-vCPU Linux x86-64 runner gave these times, in ms as p50 and p95.
+Each row comes from the resources run for one main commit on a 4-vCPU
+Linux x86-64 runner. Times are in ms as p50 and p95.
 
-| Functions | Cold | Edit | Unchanged |
-| ---: | ---: | ---: | ---: |
-| 64 | 6.085, 6.197 | 5.460, 5.566 | 5.365, 5.459 |
-| 1,024 | 95.373, 98.459 | 84.930, 87.575 | 84.890, 90.735 |
+| Commit | Functions | Cold | Edit | Unchanged |
+| --- | ---: | ---: | ---: | ---: |
+| [c6daa66][c6] | 64 | 6.085, 6.197 | 5.460, 5.566 | 5.365, 5.459 |
+| [c6daa66][c6] | 1,024 | 95.373, 98.459 | 84.930, 87.575 | 84.890, 90.735 |
+| [6025ff8][60] | 64 | 5.816, 6.000 | 5.254, 5.617 | 0.547, 0.573 |
+| [6025ff8][60] | 1,024 | 90.607, 93.334 | 81.190, 86.278 | 8.736, 9.106 |
 
-At that revision an edit or unchanged build still took about 89% of a
-cold build. Validation, indexing, sorting and assembly scanned the whole
-module on every call. Only encoding was skipped for a hit. Since then a
+[c6]: https://github.com/ubugeeei-prod/lyren/actions/runs/50942060368
+[60]: https://github.com/ubugeeei-prod/lyren/actions/runs/50947449589
+
+At c6daa66 an edit or unchanged build still took about 89% of a cold
+build. Validation, indexing, sorting and assembly scanned the whole
+module on every call. Only encoding was skipped for a hit. At 6025ff8 a
 [settled session](../../plectra/native/session.md#integration-point-and-cost)
-answers an unchanged reset after comparing it with the stored model.
-Edits and cold builds still take the full path.
+answers an unchanged reset after one comparison with the stored model.
+That cut the unchanged p50 to about 10% of a cold build for both sizes.
+An edit still takes the full path at about 90% of a cold build.
 
 ## What the numbers cover
 
