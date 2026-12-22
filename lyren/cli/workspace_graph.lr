@@ -146,33 +146,64 @@ let pins_slot :=
 // a broken test configuration cannot stop a product request issued from
 // there. Start above the outermost .x component of the directory.
 let find_root :=
-  | (dir : u32, allow_missing : bool) : (u32, u32, u32, u32) ->
-    nearest_root (slice (dir, 0, product_end (buffer dir, 0)), allow_missing)
+  | (dir : u32, allow_missing : bool) : (u32, u32, u32, u32) -> (
+    let start := slice (dir, 0, product_end (buffer dir, 0));
 
+    nearest_root (start, 0, allow_missing)
+  )
+
+// Without a workspace above it, the nearest ordinary module is a
+// standalone package. Its root has no source or pins. It names the
+// package member "package" at ".", with the dev, release and b0 profiles
+// of a new project, so no directory name becomes package identity.
 let nearest_root :=
-  | (dir : u32, allow_missing : bool) : (u32, u32, u32, u32) -> match dir with
-    | 0 -> (
-      let hint := "No workspace found. Run lr init or change directory.\n";
-      let _ := ensure (allow_missing, hint);
-      (0, 0, 0, 0)
-    )
-    | _ -> (
-      let path := config_path dir;
-      let source := optional path;
-      // An ordinary module declares a package, never a workspace, so the
-      // walk passes it like a package manifest without evaluating it.
-      let (config, entry) := match source with
-        | 0 -> (0, 0)
-        | _ when first_boot_manifest (buffer source, length source) -> (
-          let slot := relative_path (dir, root_slot 0);
-          manifest (tool_reader "config") slot path source (alloc 0)
-        )
-        | _ -> (0, 0);
-      let b := buffer config;
-      match column_is (b, 0, "workspace") with
-        | true -> (dir, source, config, entry)
-        | false -> nearest_root (parent_dir dir, allow_missing)
-    )
+  | (dir : u32, candidate : u32, allow_missing : bool) : (u32, u32, u32, u32) ->
+    match dir with
+      | 0 when 0 < candidate -> (
+        let member := "member\tpackage\t.\nprofile\tdev\tnative\n";
+
+        let profiles := "profile\trelease\tnative\nprofile\tb0\tb0\n";
+
+        (candidate, 0, append (literal member, literal profiles), 0)
+      )
+      | 0 -> (
+        let hint := "No workspace found. Run lr init or change directory.\n";
+
+        let _ := ensure (allow_missing, hint);
+
+        (0, 0, 0, 0)
+      )
+      | _ -> (
+        let path := config_path dir;
+
+        let source := optional path;
+
+        let reader := match source with
+          | 0 -> false
+          | _ -> first_boot_manifest (buffer source, length source);
+
+        // An ordinary module declares a package, never a workspace, so the
+        // walk passes it like a package manifest without evaluating it.
+        let (config, entry) := match reader with
+          | true  -> (
+            let slot := relative_path (dir, root_slot 0);
+
+            manifest (tool_reader "config") slot path source (alloc 0)
+          )
+          | false -> (0, 0);
+
+        let ordinary := match reader with
+          | true  -> false
+          | false -> 0 < source;
+
+        let nearest := match candidate with
+          | 0 when ordinary -> dir
+          | _ -> candidate;
+
+        match column_is (buffer config, 0, "workspace") with
+          | true  -> (dir, source, config, entry)
+          | false -> nearest_root (parent_dir dir, nearest, allow_missing)
+      )
 
 // The reader, directory and cache folder records stay constant for the
 // walk. The slot prefix length is zero when the cache folder is rejected,
