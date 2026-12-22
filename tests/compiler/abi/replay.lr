@@ -80,8 +80,8 @@ let export_binder :=
     compile (dir, unit, "abi-export")
   )
 
-// The test linker: the modules with adapter.lr, which appends a SysV
-// caller and change's export adapter to an ELF.
+// The test linker: the modules with adapter.lr, which links an ELF with a
+// SysV peer through change's export or import adapter.
 let adapter_linker :=
   | (dir : bytes) : bytes -> (
     let unit := append_bytes (dir, "abi-adapter.lr");
@@ -104,41 +104,54 @@ let abi_copy :=
         abi_copy (src, start, dst, k + 1)
       )
 
-// Link the expected count, change's index word and the ELF into an
-// executable, then run it: status 0 when the caller sees what it expects,
-// 3 when it does not.
-let exported_run :=
-  | (dir : bytes, linker : bytes, bound : bytes, elf : bytes, expected : u32,
-     name : bytes, status : u32) : u32 -> (
+// Compile a program through the test binder and lower its image with the
+// backend under test. The binder's output starts with change's index word.
+let bound_elf :=
+  | (dir : bytes, binder : bytes, source : bytes, name : bytes) : (bytes, bytes) -> (
+    let bound_path := append_bytes (dir, append_bytes (name, ".bound"));
+    let _ := run (dir, binder, source, bound_path, false, 0);
+    let bound := alloc 65536;
+    let n := checked (read_file (bound_path, bound), bound_path);
+    let image := append_bytes (dir, append_bytes (name, ".b0"));
+    let _ := save (image, abi_copy (bound, 4, alloc (n - 4), 0));
+    let elf := append_bytes (dir, append_bytes (name, ".elf"));
+    let _ := build (dir, append_bytes (dir, "lower3"), image, elf);
+    (bound, elf)
+  )
+
+// Link a mode, its parameter, change's index word and the ELF into an
+// executable, then run it and observe its status and stdout.
+let linked_run :=
+  | (dir : bytes, linker : bytes, built : (bytes, bytes), mode : u32,
+     parameter : u32, name : bytes, status : u32, output : bytes) : u32 -> (
+    let (bound, elf) := built;
     let input := append_bytes (dir, "abi-adapter.in");
-    let wanted := alloc 1;
-    let _ := put (wanted, 0, expected);
+    let leading := alloc 2;
+    let _ := put (leading, 0, mode);
+    let _ := put (leading, 1, parameter);
     let fd := unit_file input;
-    let _ := write_part (fd, wanted, 0, 1);
+    let _ := write_part (fd, leading, 0, 2);
     let _ := write_part (fd, bound, 0, 4);
     let _ := source_part (fd, alloc 65536, elf);
     let _ := checked (host_close fd, input);
     let exe := append_bytes (dir, name);
     let _ := run (dir, linker, input, exe, true, 0);
-    observe (dir, exe, alloc 0, status, alloc 0)
+    observe (dir, exe, alloc 0, status, output)
   )
 
-// Compile change.lr through the test binder, lower its image with the
-// backend under test, and run the exported adapter under a SysV caller.
-let exported_change :=
+// change exported to a SysV caller that expects count 42, then 43, and
+// change imported by call.lr from a SysV provider that adds 2, then 3.
+let adapted_change :=
   | (dir : bytes) : u32 -> (
-    let bound_path := append_bytes (dir, "change.bound");
-    let change := "tests/compiler/abi/change.lr";
-    let _ := run (dir, export_binder dir, change, bound_path, false, 0);
-    let bound := alloc 65536;
-    let n := checked (read_file (bound_path, bound), bound_path);
-    let image := append_bytes (dir, "change.b0");
-    let _ := save (image, abi_copy (bound, 4, alloc (n - 4), 0));
-    let elf := append_bytes (dir, "change.elf");
-    let _ := build (dir, append_bytes (dir, "lower3"), image, elf);
+    let binder := export_binder dir;
     let linker := adapter_linker dir;
-    let _ := exported_run (dir, linker, bound, elf, 42, "change-exported", 0);
-    exported_run (dir, linker, bound, elf, 43, "change-mismatch", 3)
+    let source := "tests/compiler/abi/change.lr";
+    let exported := bound_elf (dir, binder, source, "change");
+    let _ := linked_run (dir, linker, exported, 101, 42, "change-exported", 0, alloc 0);
+    let _ := linked_run (dir, linker, exported, 101, 43, "change-mismatch", 3, alloc 0);
+    let imported := bound_elf (dir, binder, "tests/compiler/abi/call.lr", "call");
+    let _ := linked_run (dir, linker, imported, 105, 2, "call-imported", 0, "\x00\x2a");
+    linked_run (dir, linker, imported, 105, 3, "call-plus-three", 0, "\x00\x2b")
   )
 
 let listing :=
@@ -166,6 +179,6 @@ let main :=
     let _ := listing (dir, records, rows, "abi-rows.out", records_txt);
     let _ := listing (dir, spans, rows, "abi-spans.out", spans_txt);
     let _ := listing (dir, objects, objects_in, "abi-objects.out", objects_txt);
-    let _ := exported_change dir;
+    let _ := adapted_change dir;
     show "abi rows passed\n"
   )

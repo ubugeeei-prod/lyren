@@ -1,10 +1,15 @@
 // Test-only linker of suite 44 after abi.lr, abi_calls.lr and abi_x64.lr.
-// Stdin holds the count the caller expects as one byte, the B0 index of
-// change as a little-endian word, then the ELF that the ordinary Linux
-// lowerer built for tests/compiler/abi/change.lr. Stdout gets that ELF
-// with a SysV caller as its entry point and the export adapter of change
-// appended to the text segment. A trap in the adapter or in change exits
-// with status 1.
+// Stdin holds a mode byte, a parameter byte, the B0 index of change as a
+// little-endian word, then the ELF that the ordinary Linux lowerer built
+// around change. Stdout gets that ELF linked with a peer of ly_change
+// written from the System V AMD64 psABI rather than from c_lower:
+//
+// - Mode e: a caller becomes the entry point and calls change's export
+//   adapter. The parameter is the count the caller expects back.
+// - Mode i: change's first block jumps to its import adapter, which calls
+//   a provider of ly_change. The parameter is the provider's increment.
+//
+// A trap in an adapter or in Lyren code exits with status 1.
 
 let hex_nibble :=
   | (character : u32) : u32 -> match character < 58 with
@@ -19,44 +24,6 @@ let decode_hex :=
       let low := hex_nibble (get (text, (2 * k) + 1));
       let _ := put (out, k, (16 * high) + low);
       decode_hex (out, text, k + 1)
-    )
-
-// The entry point, 99 bytes, written from the System V AMD64 psABI rather
-// than from c_lower. It passes ly_change the header tag 1 count 40 in rdi,
-// with 0xffffff in the padding bits 8 to 31, and sentinels in rbx and rbp.
-// The adapter follows at offset 99, so the call's displacement is 64. The
-// caller exits 0 when rbx and rbp survive, al is 0 and bits 32 to 63 of
-// rax equal the expected count, at offset 75, and 3 otherwise.
-let caller_code :=
-  | (expected : u32) : bytes -> (
-    let load := "48bf01ffffff2800000048bb111111111111111148bd2222222222222222";
-    let call := "e840000000";
-    let saved := "48b911111111111111114839cb752548b922222222222222224839cd7516";
-    let checks := "3c00751248c1e82083f82a7509";
-    let exits := "31ffb83c0000000f05bf03000000b83c0000000f05";
-    let text := glued (glued (load, call), glued (saved, glued (checks, exits)));
-    let code := decode_hex (alloc 99, text, 0);
-    let _ := put (code, 75, expected);
-    code
-  )
-
-let read_all :=
-  | (buffer : bytes, n : u32) : u32 -> (
-    let x := read 0;
-    match x with
-      | 4294967295 -> n
-      | _          -> (
-        let _ := put (buffer, n, x);
-        read_all (buffer, n + 1)
-      )
-  )
-
-let emit_all :=
-  | (part : bytes, k : u32, n : u32) : u32 -> match k == n with
-    | true  -> 0
-    | false -> (
-      let _ := write (get (part, k));
-      emit_all (part, k + 1, n)
     )
 
 // Copy part of src into dst from at on.
@@ -84,6 +51,56 @@ let glued :=
     both
   )
 
+// The export caller, 99 bytes. It passes ly_change the header tag 1 count
+// 40 in rdi, with 0xffffff in the padding bits 8 to 31, and sentinels in
+// rbx and rbp. The adapter follows at offset 99, so the call's displacement
+// is 64. The caller exits 0 when rbx and rbp survive, al is 0 and bits 32
+// to 63 of rax equal the expected count, at offset 75, and 3 otherwise.
+let caller_code :=
+  | (expected : u32) : bytes -> (
+    let load := "48bf01ffffff2800000048bb111111111111111148bd2222222222222222";
+    let call := "e840000000";
+    let saved := "48b911111111111111114839cb752548b922222222222222224839cd7516";
+    let checks := "3c00751248c1e82083f82a7509";
+    let exits := "31ffb83c0000000f05bf03000000b83c0000000f05";
+    let text := glued (glued (load, call), glued (saved, glued (checks, exits)));
+    let code := decode_hex (alloc 99, text, 0);
+    let _ := put (code, 75, expected);
+    code
+  )
+
+// The import provider, 25 bytes, as the peer fixtures define ly_change:
+// the count from bits 32 to 63 of rdi plus the increment at offset 9,
+// wrapping, back in bits 32 to 63 of rax, and the tag from dil with its
+// low bit flipped in al. The padding bits of rdi are ignored.
+let provider_code :=
+  | (increment : u32) : bytes -> (
+    let count := "4889f948c1e92083c10248c1e120";
+    let tag := "400fb6c783f0014809c8c3";
+    let code := decode_hex (alloc 25, glued (count, tag), 0);
+    let _ := put (code, 9, increment);
+    code
+  )
+
+let read_all :=
+  | (buffer : bytes, n : u32) : u32 -> (
+    let x := read 0;
+    match x with
+      | 4294967295 -> n
+      | _          -> (
+        let _ := put (buffer, n, x);
+        read_all (buffer, n + 1)
+      )
+  )
+
+let emit_all :=
+  | (part : bytes, k : u32, n : u32) : u32 -> match k == n with
+    | true  -> 0
+    | false -> (
+      let _ := write (get (part, k));
+      emit_all (part, k + 1, n)
+    )
+
 // The header of tests/compiler/abi/change.lr's change, passed and returned
 // by value.
 let change_header :=
@@ -92,40 +109,72 @@ let change_header :=
     c_struct (c_member ("tag", c_unsigned 8, count_member))
   )
 
-// Point the entry at the caller after the old text, and grow the text
-// segment's file and memory sizes over the caller and the adapter. The
-// ordinary image maps its whole file from 0x400000.
-let patch_header :=
+// Grow the text segment's file and memory sizes over the appended code.
+// The ordinary image maps its whole file from 0x400000.
+let grow_text :=
   | (elf : bytes, total : u32) : u32 -> (
-    let _ := c_put_word (elf, 24, 4194304 + (size elf));
     let _ := c_put_word (elf, 96, total);
     c_put_word (elf, 104, total)
+  )
+
+// The image, then two appended pieces of code, or a trap when the adapter
+// does not exist.
+let linked :=
+  | (elf : bytes, first : bytes, adapter : bytes, made : x64_adapter) : u32 ->
+    match made with
+      | x64_code length -> (
+        let old_total := size elf;
+        let _ := grow_text (elf, (old_total + (size first)) + length);
+        let _ := emit_all (elf, 0, old_total);
+        let _ := emit_all (first, 0, size first);
+        emit_all (adapter, 0, length)
+      )
+      | x64_unlowered   -> write 256
+      | x64_unsupported -> write 256
+
+// The caller after the image becomes the entry, and the adapter follows it.
+let link_export :=
+  | (elf : bytes, expected : u32, index : u32) : u32 -> (
+    let shape := change_header 0;
+    let params := c_param (shape, c_params_end);
+    let caller_at := 4194304 + (size elf);
+    let entry := 4194624 + (64 * index);
+    let adapter := alloc 4096;
+    let made := x64_export (c_returning shape, params, entry, caller_at + 99, adapter);
+    let _ := c_put_word (elf, 24, caller_at);
+    linked (elf, caller_code expected, adapter, made)
+  )
+
+// The provider after the image, then the adapter, to which the first
+// block of change jumps: mov eax, the adapter's address, then jmp rax.
+let link_import :=
+  | (elf : bytes, increment : u32, index : u32) : u32 -> (
+    let shape := change_header 0;
+    let params := c_param (shape, c_params_end);
+    let provider_at := 4194304 + (size elf);
+    let adapter_at := provider_at + 25;
+    let adapter := alloc 4096;
+    let made := x64_import (c_returning shape, params, provider_at, adapter);
+    let block := 320 + (64 * index);
+    let _ := put (elf, block, 184);
+    let _ := c_put_word (elf, block + 1, adapter_at);
+    let _ := put (elf, block + 5, 255);
+    let _ := put (elf, block + 6, 224);
+    linked (elf, provider_code increment, adapter, made)
   )
 
 let main :=
   | (_ : u32) -> (
     let buffer := alloc 262144;
     let n := read_all (buffer, 0);
-    let expected := get (buffer, 0);
-    let index := c_word (buffer, 1);
-    let elf := copied (buffer, 5, n);
-    let old_total := size elf;
-    let whole_file := match (c_word (elf, 96)) == old_total with
-      | true  -> 0
-      | false -> write 256;
-    let caller := caller_code expected;
-    let base := (4194304 + old_total) + 99;
-    let entry := 4194624 + (64 * index);
-    let adapter := alloc 4096;
-    let shape := change_header 0;
-    let params := c_param (shape, c_params_end);
-    match x64_export (c_returning shape, params, entry, base, adapter) with
-      | x64_code length -> (
-        let _ := patch_header (elf, (old_total + 99) + length);
-        let _ := emit_all (elf, 0, old_total);
-        let _ := emit_all (caller, 0, 99);
-        emit_all (adapter, 0, length)
-      )
-      | x64_unlowered   -> write 256
-      | x64_unsupported -> write 256
+    let mode := get (buffer, 0);
+    let parameter := get (buffer, 1);
+    let index := c_word (buffer, 2);
+    let elf := copied (buffer, 6, n);
+    match (c_word (elf, 96)) == (size elf) with
+      | false -> write 256
+      | true  -> match mode with
+        | 101 -> link_export (elf, parameter, index)
+        | 105 -> link_import (elf, parameter, index)
+        | _   -> write 256
   )
