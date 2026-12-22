@@ -90,7 +90,11 @@ payload whose second value is 2, so the valid count is not written
 either, and a slot one byte too long. The adjacent calls add fallible
 signatures: the output pointer after one u32, none without a payload,
 the pointer on the stack after six u32 on x86-64, and 127 parameters
-plus the pointer refused.
+plus the pointer refused. Last, a span after five u32 shows its address
+and length as two parameters: in r9 and on the stack on x86-64, where a
+record of the two would go whole to the stack, and on the board's stack
+after the fifth word. A span after 125 u32 makes 127 parameters, and one
+after 126 is refused.
 
 The adjacent objects offer the seed to both targets, its header patched
 into a shared object and cut to 63 bytes, then ELF32 headers built byte
@@ -120,18 +124,20 @@ processor in both directions, as the fixtures ask, then `seven`, whose
 seventh argument travels on the stack, `measure`, whose 20-byte result
 travels through memory, `tally`, which takes that record on the stack,
 `outer`, an export that calls an import, `keep`, which allocates, `grow`,
-whose 12-byte record travels in two registers each way, and `add64`,
-whose u64 values are two words each in Lyren code. A test binder, the C0
-core sources followed by [export_entry.lr](export_entry.lr), compiles a
-program and writes the relocated B0 index of its subject, the first of
-`change`, `add`, `seven`, `measure`, `tally`, `outer`, `keep`, `grow` and
-`add64` that it defines, the widths of its input and result and the
+whose 12-byte record travels in two registers each way, `add64`, whose
+u64 values are two words each in Lyren code, `negate` and `swap`, whose
+floating values travel in SSE registers, and `digest`, which passes a
+span. A test binder, the C0 core sources followed by
+[export_entry.lr](export_entry.lr), compiles a program and writes the
+relocated B0 index of its subject, the first of `change`, `add`, `seven`,
+`measure`, `tally`, `outer`, `keep`, `grow`, `add64`, `negate`, `swap`
+and `digest` that it defines, the widths of its input and result and the
 index of `inner`, or 0, before the image. The
 backend under test, `lower3`, turns the image into an ordinary static
 ELF. [peers.lr](peers.lr) writes each peer from the psABI, not from
 `c_lower`, and [adapter.lr](adapter.lr), linked with the modules, checks
 the widths against the subject's C signature and links the ELF with the
-peers. Keeping the peers out of the linker leaves its unit about 11 KB
+peers. Keeping the peers out of the linker leaves its unit about 9 KB
 below C0's source limit.
 
 | Direction | Program | Peer | Runs |
@@ -159,6 +165,7 @@ below C0's source limit.
 | Import | [negate_call.lr](negate_call.lr) | A 20-byte provider, `xorpd xmm0` with the sign bit moved into xmm1, whose low byte is an increment. main writes the low byte of the result's low word and the top byte of its high word. | Increment 0 writes 00 bf, increment 1 writes 01 bf |
 | Export | [swap.lr](swap.lr) | A 111-byte caller that puts the floats 1 and 2 together in xmm0. `swap` returns them the other way round. It exits 0 when the sentinels survive and xmm0 holds 2 and 1 with the expected top byte, and 3 otherwise. | Expecting 3f exits 0, expecting 3e exits 3 |
 | Import | [swap_call.lr](swap_call.lr) | A 19-byte provider, `rol` of xmm0's eightbyte by 32 through rax, plus an increment. main writes the first float's low and top bytes and the second's top byte. | Increment 0 writes 00 40 3f, increment 1 writes 01 40 3f |
+| Import | [digest_call.lr](digest_call.lr) | A 24-byte provider of `digest (seed, data)`, a u32 in edi and a span of u8 in rsi and rdx, that adds the seed and each byte with `movzx`, plus an increment. main digests "Lyren" from 3, an allocation of 200 and 100 from 0, and an empty value from 7, and writes each result's two low bytes. | Increment 0 writes 0d 02 2c 01 07 00, increment 1 writes 0e 02 2d 01 08 00 |
 
 The second run of each pair shows that the comparison or the provider
 actually runs: a test that never compares, or a stub body returning 01 28
@@ -173,6 +180,9 @@ links a foreign entry, and `keep` shows what that means for
 `abi_archive`: no Lyren startup runs, since `main` writes nothing, and
 the adapter itself gives the arena its first cursor, so allocation works.
 `add64` passes u64 values, which an address would cross the same way.
+`digest` lends Lyren bytes to C code as a span: a literal and an
+allocation both arrive as native addresses, and an empty value arrives
+with length 0, so the provider reads no byte of it.
 
 Every step shares one 64 KiB scratch buffer. C0 never frees its
 983,040-byte arena, and running out of it also exits 1 without a

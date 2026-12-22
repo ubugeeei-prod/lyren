@@ -11,9 +11,13 @@ let c_value := (
   | c_struct c_members
 )
 
+// The parameters in order. A Lyren bytes value crosses as a span of u8:
+// two consecutive parameters, the address of its first byte, then its
+// length, each an unsigned integer of the target's width.
 let c_params := (
   | c_params_end
   | c_param (c_value, c_params)
+  | c_bytes_param c_params
 )
 
 let c_result := (
@@ -47,15 +51,16 @@ let c_returned := (
   | c_returns_through (c_home, c_pieces)
 )
 
-// The pieces of each argument in order.
+// The pieces of each argument in order. A span's pieces hold its address
+// from byte 0 and its length from the address's width on.
 let c_passed := (
   | c_passed_end
   | c_passed_as (c_pieces, c_passed)
 )
 
 // A lowered signature, too many parameters, or a type refused at a
-// position, 0 for the result and i for the ith parameter, with the reason
-// and the member at fault.
+// position, 0 for the result and i for the ith C parameter, with the
+// reason and the member at fault.
 let c_call := (
   | c_lowered (c_returned, c_passed)
   | c_too_many_params
@@ -82,12 +87,17 @@ let c_narrower :=
     | true  -> x
     | false -> y
 
+// C parameters, counting a span as two, up to the first count above the
+// limit.
 let c_param_count :=
   | (params : c_params, n : u32) : u32 -> match params with
-    | c_params_end       -> n
-    | c_param (_, later) -> match n == c_param_limit with
+    | c_params_end        -> n
+    | c_param (_, later)  -> match n == c_param_limit with
       | true  -> n + 1
       | false -> c_param_count (later, n + 1)
+    | c_bytes_param later -> match c_param_limit < (n + 2) with
+      | true  -> n + 2
+      | false -> c_param_count (later, n + 2)
 
 let c_floating :=
   | (ty : c_type) : bool -> match ty with
@@ -106,6 +116,39 @@ let c_finish :=
   | (returned : c_returned, passing : c_passing) : c_call -> match passing with
     | c_passing_ok passed     -> c_lowered (returned, passed)
     | c_passing_refused fault -> c_unlowered fault
+
+// A span's address and length as the two parameters before later.
+let c_span_pair :=
+  | (t : c_target, later : c_params) : c_params -> (
+    let length := match t with
+      | linux_sysv64  -> c_unsigned 64
+      | board_aapcs32 -> c_unsigned 32;
+    c_param (c_scalar c_address, c_param (c_scalar length, later))
+  )
+
+// The pieces of first, then those of second moved shift bytes up.
+let c_pieces_then :=
+  | (first : c_pieces, second : c_pieces, shift : u32) : c_pieces -> match first with
+    | c_piece (from, count, home, later) ->
+      c_piece (from, count, home, c_pieces_then (later, second, shift))
+    | c_pieces_end                       -> match second with
+      | c_pieces_end                       -> c_pieces_end
+      | c_piece (from, count, home, later) ->
+        c_piece (from + shift, count, home, c_pieces_then (c_pieces_end, later, shift))
+
+// The first two arguments, a span's address and length lowered as
+// consecutive parameters, joined into the span's pieces.
+let c_spanned :=
+  | (passing : c_passing, t : c_target) : c_passing -> match passing with
+    | c_passing_refused fault -> c_passing_refused fault
+    | c_passing_ok passed     -> match passed with
+      | c_passed_end                 -> passing
+      | c_passed_as (address, later) -> match later with
+        | c_passed_end                -> passing
+        | c_passed_as (length, after) -> (
+          let width := c_type_size (t, c_address);
+          c_passing_ok (c_passed_as (c_pieces_then (address, length, width), after))
+        )
 
 // The class of eightbyte e, merged over its members: INTEGER 1 and SSE 2,
 // ordered so that merging keeps the smaller, and 3 before any member.
@@ -186,6 +229,10 @@ let sysv_params :=
   | (params : c_params, position : u32, used : sysv_used) : c_passing ->
     match params with
       | c_params_end           -> c_passing_ok c_passed_end
+      | c_bytes_param later    -> (
+        let pair := c_span_pair (linux_sysv64, later);
+        c_spanned (sysv_params (pair, position, used), linux_sysv64)
+      )
       | c_param (value, later) -> (
         let fields := c_value_members value;
         match c_lay_out (linux_sysv64, fields) with
@@ -268,6 +315,10 @@ let arm_params :=
   | (params : c_params, position : u32, ncrn : u32, nsaa : u32) : c_passing ->
     match params with
       | c_params_end           -> c_passing_ok c_passed_end
+      | c_bytes_param later    -> (
+        let pair := c_span_pair (board_aapcs32, later);
+        c_spanned (arm_params (pair, position, ncrn, nsaa), board_aapcs32)
+      )
       | c_param (value, later) -> (
         let fields := c_value_members value;
         let next := position + 1;
@@ -333,6 +384,7 @@ let c_with_slot :=
   | (params : c_params) : c_params -> match params with
     | c_params_end           -> c_param (c_scalar c_address, c_params_end)
     | c_param (value, later) -> c_param (value, c_with_slot later)
+    | c_bytes_param later    -> c_bytes_param (c_with_slot later)
 
 // A fallible function returns a signed i32 status. When a payload exists,
 // its output pointer is the final parameter, so it counts toward the limit.

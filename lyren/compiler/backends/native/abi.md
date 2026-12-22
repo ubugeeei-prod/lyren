@@ -83,11 +83,20 @@ the stack argument area. Core registers use their encoding numbers.
 | `linux_sysv64` | Each eightbyte is INTEGER if it holds an integral member, otherwise SSE. INTEGER takes rdi, rsi, rdx, rcx, r8, r9 and SSE takes xmm0 to xmm7. A value over 16 bytes, or one whose eightbytes do not all fit, is copied whole to the next eightbyte of the stack, and later arguments can still use the remaining registers. | rax and rdx, xmm0 and xmm1. Over 16 bytes the caller passes the address in rdi and the callee returns it in rax. |
 | `board_aapcs32` | Words go to r0 to r3 when they all fit (C.4). Otherwise the first such argument is split between the remaining registers and the stack (C.5). Every later argument goes to the stack, a word at least. | r0 up to four bytes. A larger result lives at the address the caller passes in r0, and arguments start at r1 (A.4). |
 
+A parameter can also be `c_bytes_param`, a Lyren bytes value crossing as
+a span of u8. It is lowered as two consecutive parameters, the address of
+its first byte, then its length, an unsigned integer of the target's
+width, as profile 1 requires. So it differs from a record of those two:
+with one integer register left on `linux_sysv64`, the address takes it
+and the length goes to the stack, where the record would go whole. Its
+pieces are those of one argument, the address from byte 0 and the length
+from the address's width on.
+
 `c_lowered` holds the result and the pieces of each argument in order.
-`c_unlowered` names the position, 0 for the result, with the record
-refusal, and `c_too_many_params` refuses more than 127 parameters, the
-C17 limit for one function. The recursion over parameters is bounded by
-that limit.
+`c_unlowered` names the position, 0 for the result or the C parameter,
+with the record refusal, and `c_too_many_params` refuses more than 127
+parameters, the C17 limit for one function, counting a span as two. The
+recursion over parameters is bounded by that limit.
 
 ## Spans
 
@@ -169,8 +178,9 @@ as `(u32, u32)`.
 
 A failed check or a trap in the function exits with status 1, as any trap
 of the image does. The result is the code's length, `x64_unlowered` for
-a signature `c_lower` refuses, or `x64_unsupported` for no result or
-more than 32 result words.
+a signature `c_lower` refuses, or `x64_unsupported` for no result, more
+than 32 result words or a span, whose bytes would have to be copied into
+the B0 machine's data.
 
 `x64_import (result, params, callee, out)` in
 [abi_x64_import.lr](abi_x64_import.lr), which follows abi_x64.lr, emits
@@ -190,8 +200,12 @@ export adapter, leaves rsp 16-byte aligned.
    since no SysV argument uses it, and the two words of an eight-byte
    member, assembled with rax. A double goes to its register with `movq
    xmmN, r11`; the floats of one eightbyte are collected in rax and moved
-   with `movq xmmN, rax`. Put the result area's address, above the saved
-   pair, in rdi.
+   with `movq xmmN, rax`. A span's two words, a bytes value's offset and
+   length, become its address, 0x1000000 plus the offset since the B0
+   machine's data starts there, and its length, each zero above 32 bits.
+   Every bytes value of C0 code, a literal included, is a region of its
+   arena, which the data holds, so neither word is checked. Put the
+   result area's address, above the saved pair, in rdi.
 3. Pop the argument words, call `callee`, release the outgoing area, then
    restore r10 and r8. rbx and rbp survive, since SysV preserves them.
 4. Push each result member, zero above its width, or an eight-byte one as
@@ -278,7 +292,9 @@ change that must not alter an adapter can compare the linked files with
 
 Records are flat. Nested records, arrays, unions, bitfields and packing
 are not modeled. Owned spans, which add a context and a release function,
-are not lifted yet. Names are compared byte for byte, with no
+are not lifted yet. A span crosses only into C, borrowed for the call, as
+a bytes value of u8: no adapter lifts a foreign span into Lyren yet, and
+`c_lift_span` checks descriptors without moving bytes. Names are compared byte for byte, with no
 normalization. The checks do not consult the native representation
 chosen by [layout](../../layout/).
 
