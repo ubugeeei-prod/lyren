@@ -46,7 +46,10 @@ frame ends, in reverse order of acquisition, and a view never does.
 
 - An argument for a `ref` or `mut` input is lent: a place stays with its
   owner and the callee's binding is a view. Any other argument moves, and
-  the callee owns it.
+  the callee owns it. An implicit input such as `{e : effect}` takes no
+  argument, since effects are not values.
+- A clause value runs in a frame of its own, like a declared function,
+  and its drops count for the declaration that calls it.
 - A match evaluates its subject once and a hidden binding owns it. An
   arm's binder is a view of the payload, or of the whole subject for a
   lone name.
@@ -91,6 +94,7 @@ freed during a run, and a top-level value is evaluated again at each use.
 
 ## Not yet
 
-Partial application, closures, loans as values, products, sums beyond
-`option`, local `let`, effects other than `log`, destructors with effects
-and top-level values that hold resources are missing.
+Partial application, clause values that use a local of their
+surroundings, loans as values, products, sums beyond `option`, local
+`let`, effects other than `log`, destructors with effects, constructor
+clauses and top-level values that hold resources are missing.
