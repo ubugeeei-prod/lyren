@@ -173,6 +173,6 @@ zig build-obj call.zig -O ReleaseSmall -femit-bin=call.o
 ```
 
 Require no undefined symbols, interpreter or dynamic segment. Compare the
-executable sections with the [size contract](../../spec/freestanding.md).
+executable sections with the [size contract](../../spec/36-freestanding.md).
 Record host compiler versions. An unavailable tool is an unsupported
 matrix entry, never a successful test.

@@ -1,6 +1,6 @@
 # Elaboration acceptance tests
 
-The [next-dialect contract](../../lyren/.x/spec/elaboration.md) has two test layers.
+The [next-dialect contract](../../lyren/.x/spec/10-elaboration.md) has two test layers.
 
 ## Running now
 
@@ -25,7 +25,7 @@ The same source can be replayed directly, for example
 [cases.jsonl](cases.jsonl) is a separate corpus. Each row contains an
 independent UTF-8 module fragment. Use the recorded dialect and the
 corresponding standard prelude. `legacy-draft` denotes the earlier full
-language in [language.md](../../lyren/.x/spec/language.md), not S0. `next` denotes
+language in [language.md](../../lyren/.x/spec/02-language.md), not S0. `next` denotes
 the adopted contract. No entry point, cross-row scope or execution is needed.
 
 Compare `expect.status` after complete elaboration and evidence checking.
@@ -46,7 +46,7 @@ contracts. Keep them outside the existing R-series pass count.
 
 ## Runtime indices
 
-The [runtime index rules](../../lyren/.x/spec/elaboration.md#runtime-indices)
+The [runtime index rules](../../lyren/.x/spec/10-elaboration.md#runtime-indices)
 use an abstract reader. Check without supplying a host implementation.
 The checker must never invoke the reader, including during conversion.
 
@@ -68,7 +68,7 @@ count this execution check as covered by a type-check result alone.
 ## Borrowed views
 
 [views.jsonl](views.jsonl) has one public oracle per scenario under the
-[view contract](../../lyren/.x/spec/elaboration.md#borrowed-views). Each source is
+[view contract](../../lyren/.x/spec/10-elaboration.md#borrowed-views). Each source is
 the expression to check in a fresh scope. The harness supplies the listed
 context. Compare the accepted core adjustment or the failed obligation,
 independent of message wording. A missing checker feature, broken setup or
@@ -108,7 +108,7 @@ In `reordered` only the domain comparison remains the same. Never reorder
 runtime results. Require rejection for the recorded semantic reason,
 independent of diagnostics. Unknown syntax is unsupported.
 
-The public [contract](../../lyren/.x/spec/elaboration.md#higher-rank-parameters)
+The public [contract](../../lyren/.x/spec/10-elaboration.md#higher-rank-parameters)
 has one oracle. The two explicit CLI controls above run today. The rows
 here await the full-language adapter, including implicit insertion and
 inference from independently known whole-function uses.
@@ -116,7 +116,7 @@ inference from independently known whole-function uses.
 ## Binding, update and equality
 
 The `syntax_` rows in [cases.jsonl](cases.jsonl) target the
-[next dialect](../../lyren/.x/spec/elaboration.md#binding-update-and-equality).
+[next dialect](../../lyren/.x/spec/10-elaboration.md#binding-update-and-equality).
 Compare syntax roles before and after formatting. A grouped list of
 paths must retain two positional fields. A single labeled field keeps
 its trailing comma. Reject a missing outer comma even with a nested pair.
@@ -132,7 +132,7 @@ next dialect has no default double-equality operator.
 ## Decidable guards and relation laws
 
 The `relation_` cases in [cases.jsonl](cases.jsonl) use the
-[law schemas](../../lyren/.x/spec/elaboration.md#partial-and-full-equality)
+[law schemas](../../lyren/.x/spec/10-elaboration.md#partial-and-full-equality)
 as prelude assumptions. Expand each schema at its stated carrier before
 checking. No comparison dictionary for arbitrary types is in scope.
 The closed floating examples require strict, checked primitive reduction.
@@ -147,7 +147,7 @@ substitution without a path.
 
 ## Erasure
 
-[erasure.jsonl](erasure.jsonl) exercises the [zero-use rules](../../lyren/.x/spec/elaboration.md#inferred-erasure-and-explicit-zero).
+[erasure.jsonl](erasure.jsonl) exercises the [zero-use rules](../../lyren/.x/spec/10-elaboration.md#inferred-erasure-and-explicit-zero).
 Use fresh next-dialect modules. Inspect the checked `target` interface
 before specialization. Each `zero` list names exactly the erased declared
 inputs of that definition. Check both the expanded preview and serialized
@@ -169,7 +169,7 @@ proof or lowering support is pending, never a passing observation.
 
 ## Usage
 
-[usage.jsonl](usage.jsonl) tests [usage inference](../../lyren/.x/spec/elaboration.md#usage-inference-and-polymorphism)
+[usage.jsonl](usage.jsonl) tests [usage inference](../../lyren/.x/spec/10-elaboration.md#usage-inference-and-polymorphism)
 independently of annotation spelling. Each row is a fresh expression in
 a supplied environment. For linear, affine and zero contexts, bind x under that contract.
 The `infer` rows instead bind x or f in the source. Compare the inferred
@@ -192,7 +192,7 @@ specified semantic failure. Unsupported operations never count as rejection.
 
 ## Usage annotations
 
-[binders.jsonl](binders.jsonl) covers the [next-dialect notation](../../lyren/.x/spec/typed-clauses.md#usage-annotations).
+[binders.jsonl](binders.jsonl) covers the [next-dialect notation](../../lyren/.x/spec/04-typed-clauses.md#usage-annotations).
 Each row is a fresh module. Check `expect.status` and the stated semantic
 observation. For positive rows, reparse after formatting and compare
 binder count, implicitness, explicit quantity attachment and resolved
@@ -208,7 +208,7 @@ a next-dialect adapter. The spelling-independent usage cases remain valid.
 
 ## Independent solver
 
-[Solver scenarios](solver.jsonl) specify the [solver contract](../../lyren/.x/spec/solver.md).
+[Solver scenarios](solver.jsonl) specify the [solver contract](../../lyren/.x/spec/13-solver.md).
 These are pending semantic fixtures, independent of source and diagnostic
 syntax. Each row starts fresh. Names are arbitrary variables of the stated
 sort. Abstract variables have no extra laws. Use exact natural arithmetic

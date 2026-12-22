@@ -2,7 +2,7 @@
 
 This replay sends every scenario in [build.jsonl](../build.jsonl) to the
 packaged `lr` and reports one verdict per id. It follows the
-[test protocol](../../spec/build.md#test-protocol). Each scenario starts
+[test protocol](../../spec/33-build.md#test-protocol). Each scenario starts
 from a fresh copy of the [package example](package/) with no cache. The
 example is written in the C0 dialect of
 [env.std.build](../../../std/build/), which the
