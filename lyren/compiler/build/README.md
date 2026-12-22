@@ -98,18 +98,17 @@ publishes `start_arm64.lr` for the request `demo`, `x86_64`, `arm64` and
 ## Root selection
 
 The root is the one exported top-level function of type
-`request -> package`. Its name is immaterial. Export it with a plain
-`#pub` line, which C0 folds into the `let` below it. A private function
-of the root type is an ordinary helper, and `#pub super` or any other
-scope keeps the name inside the package. Helpers of other types, such as
+`request -> package`. Its name is immaterial. Export it with
+`let {public}`. A private function of the root type is an ordinary
+helper. A restricted scope such as `let {super}` keeps the name
+inside the package. Helpers of other types, such as
 `request -> target`, never compete. C0 has no top-level computed values
 yet, so a module exposes its build value as a function of the pinned
 request. The front end reads declared types from C0's symbol table after
-a full check, then reads the directive line above each candidate.
+a full check, then reads the scope on each candidate binding.
 
 ```lr
-#pub
-let project :=
+let {public} project :=
   | (_ : request) -> package (s0_7, no_targets)
 ```
 

@@ -66,8 +66,8 @@ A blank `///` line parts paragraphs. Leading blanks and CRs are dropped,
 tabs become spaces and other control bytes become U+FFFD. Hover shows at
 most 4,096 bytes of documentation, then an ellipsis. Markdown escapes
 every ASCII punctuation byte of the comment, so it shows literally and
-cannot form links, images, code or HTML. As in `lr docs`, a `#pub`
-directive between the comment and the `let` ends the block.
+cannot form links, images, code or HTML. Place the block directly
+above `let {public} name` just as for a private binding.
 
 `textDocument/definition` finds the same name as hover and returns its
 range in the same document. In the example above, a definition request

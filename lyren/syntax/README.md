@@ -45,7 +45,8 @@ select a parse.
 
 ```text
 unit        = declaration+
-declaration = "let" name [":" expression] ":=" expression | "let" selection
+declaration = "let" [scope] (name [":" expression] ":=" expression | selection)
+scope       = "{" name {"." name} "}"
 expression  = clauses | arrow
 clauses     = clause+
 clause      = "|" atom* [":" slot] ["when" slot] "->" body

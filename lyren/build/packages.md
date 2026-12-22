@@ -64,45 +64,43 @@ lr pkg verify
 
 ## Library exports and aliases
 
-Put `#pub` immediately above a top-level function. Keep the declaration
-aligned with private bindings. Put documentation above the directive.
+Put the scope after `let` on a top-level function. Put documentation
+above the binding. See the [visibility rules](../.x/spec/18-interfaces.md#binding-visibility).
 
 ```lyren
-#pub
-let double :=
+let {public} double :=
   | (x : u32) -> x + x
 
-#pub super
-let quadruple :=
+let {super} quadruple :=
   | (x : u32) -> double (double x)
 ```
 
 Source files in the same package directory form a module. For a function
 in `compiler/check/terms.lr` the following scopes apply.
 
-| Directive | Who can use the name |
+| Binding | Who can use the name |
 | --- | --- |
-| None | Files in `compiler/check/` itself |
-| `#pub super` | The `compiler/` module and its descendants |
-| `#pub super.super` or `#pub package` | The entire package |
-| `#pub env.package.compiler` | The named ancestor and its descendants |
-| `#pub` | The package and consumers with a direct dependency |
+| `let` or `let {self}` | Files in `compiler/check/` itself |
+| `let {super}` | The `compiler/` module and its descendants |
+| `let {super.super}` or `let {package}` | The entire package |
+| `let {env.package.compiler}` | The named ancestor and its descendants |
+| `let {public}` | The package and consumers with a direct dependency |
 
 Each `super` moves up one directory. Crossing the package root or naming
 a sibling as an ancestor is an error. A consumer in another package must
 depend directly on the exporting target or on a target that re-exports
-the name. The library header includes bare public functions in source order
+the name. The library header includes public functions in source order
 after explicit aliases, without duplicates. Scoped functions stay internal.
 
-A package with no directives in the build plan keeps the legacy sharing
-rules below. Once a directive is present, the linker enforces module scope
+A package with no explicit scopes in the build plan keeps the legacy sharing
+rules below. Once a scope is present, the linker enforces module scope
 throughout that package in the plan. An alias cannot widen visibility.
 Standalone C0 checks syntax only. Use a workspace build for access checks.
 
 ### Explicit aliases and re-exports
 
 The manifest can name aliases or forward names from direct dependencies.
-For a package without directives, it is the only source of public names.
+For a package without explicit scopes, it is the only source of public names.
 
 ```lyren
 let constant : library = (

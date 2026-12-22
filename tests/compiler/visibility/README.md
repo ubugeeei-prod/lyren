@@ -1,19 +1,16 @@
 # C0 visibility syntax
 
-Place one directive immediately above a top-level `let`. Indent either
-line with spaces or tabs. The directive ends with LF or CRLF and may
-have a trailing `//` comment. Put documentation above the directive.
-A blank line, another directive or even a comment between it and the
-declaration breaks the attachment.
+A top-level binding accepts one optional static scope after `let`.
+Put documentation above the binding. The former `#pub` directive is invalid.
 
 ```text
-directive = "#pub" [gap scope]
-scope     = "package" | "super" {".super"} | "env." name {"." name}
-gap       = one or more spaces or tabs
+binding_head = "let" [ "{" scope "}" ] name
+scope        = "self" | "public" | "package" | "super" {".super"}
+             | "env." name {"." name}
 ```
 
 Use ordinary C0 names for the package and each component after `env.`.
-Dots join adjacent components. The words `pub`, `package`, `super` and
+Dots join adjacent components. The words `public`, `self`, `package`, `super` and
 `env` remain usable as identifiers. Parentheses in comments or quoted
 bytes have no effect on the nesting check.
 
@@ -31,4 +28,4 @@ The two programs write `#A` and `B`. The replay checks each with the
 checker and compares staged and direct executables before running it.
 The 32 invalid inputs require exit 1 and exact diagnostics on all three
 paths. The cases spell out line endings to retain CR bytes across
-checkouts and to test byte offsets after a valid directive.
+checkouts and to test byte offsets after a scoped binding.

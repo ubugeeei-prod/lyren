@@ -25,11 +25,10 @@ can only be a dependency. A generated target holds its name, its output
 path, a pinned tool and literal arguments. It describes one invocation
 and runs nothing. The package lists its targets in the order of the
 planner rows. The module exports one root of type `request -> package`
-with `#pub`.
+with `let {public}`.
 
 ```lr
-#pub
-let project :=
+let {public} project :=
   | (_ : request) -> (
     let core := library ("core", "core.lr", no_targets);
     let app := binary ("app", "main.lr", more (core, no_targets));

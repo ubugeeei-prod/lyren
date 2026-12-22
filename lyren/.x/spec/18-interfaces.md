@@ -2,6 +2,58 @@
 
 [17 · Modules and library contracts](17-library.md) · [Contents](README.md) · [19 · Library profile 1](19-services.md)
 
+## Binding visibility
+
+Every module binding has one implicit, compile-time scope argument.
+Omission fixes it to `self`. No type inference, dictionary search, caller,
+build profile or use site can widen it. A scope belongs to the binding.
+It adds no parameter to the bound function, its type, closure or ABI.
+
+```lr
+let normalize := | input -> trim input
+let {super} scan := | input -> tokenize (normalize input)
+let {public} parse := | input -> build_tree (scan input)
+```
+
+| Binding head | Where the name is accessible |
+| --- | --- |
+| `let`, `let {self}` | Defining module only |
+| `let {super}` | Parent and its subtree |
+| `let {super.super}` | Grandparent and its subtree. Each further `.super` ascends once. |
+| `let {env.package.compiler}` | Named ancestor and its subtree |
+| `let {package}`, `let {env.package}` | Current package instance |
+| `let {public}` | Public interface, subject to dependency and path access |
+
+Resolve paths against the defining module before checking bodies.
+An absolute path must name the current module or an ancestor of it.
+A path denotes its entire subtree, whereas `self` is exact. Reject
+crossing the package root, siblings, foreign packages and unknown paths.
+Only the forms above are legal, with arbitrary ancestor components.
+Scope words are contextual. A local named `public` cannot change the
+meaning of `{public}`. Reject computed scopes, repeated arguments,
+scopes on local bindings and the former `#pub` directive.
+
+Apply the same rule to values, functions, types, proofs and modules.
+For a grouped selection such as `let {public} env.package.parser.(parse, stringify)`,
+distribute the scope to each introduced name. Check every selected name
+for access and duplicate bindings. Re-exporting a binding requires its
+original scope to contain the entire requested audience. An ordinary
+public function may call private helpers in its body. Its signature must
+be valid throughout its audience. Visibility grants no extra authority
+to unfold a definition, construct a sealed value or export an ABI symbol.
+
+Record resolved scopes and origins in interface dependencies. Recheck
+affected imports on scope changes. Selecting a name runs no initializer.
+Public visibility alone never roots code in a final executable. Trace
+reachable uses from entry points and explicit output obligations,
+including requested library exports.
+
+The [C0 workspace](../../build/packages.md#library-exports-and-aliases)
+enforces scoped function bindings and manifest re-exports. It retains
+legacy sharing in packages with no explicit scope. The general binding
+rules above describe the language target. See the [semantic cases](../tests/interfaces.jsonl)
+and [executable fixtures](../../../tests/compiler/visibility/README.md).
+
 ## Loading and coherence
 
 The pinned package target lists source roots and a single root module.
@@ -22,8 +74,8 @@ through default arguments. Initialize permitted dependencies once before
 clients, using normalized path order for independent ready modules.
 No hidden effectful top-level initialization.
 
-A module exports its selected product. Only its explicit api projection
-crosses a package boundary. Bind local names with := in grouped imports.
+The public bindings form the module’s exported product. No special
+field name is required. Bind local names with := in grouped imports.
 An alias and a re-export preserve the defining package instance, module
 path and declaration identity. The instance includes logical origin and
 locked version. Distinct simultaneous versions never unify automatically.

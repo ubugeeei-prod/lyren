@@ -1,16 +1,14 @@
 // C0 core. All mutable compiler state lives in the invocation arena.
 // Source [0,81920), registers 81920, bindings 82920, tokens 85920,
 // symbols 349920, output 550384. Offsets and B0 operands are little endian.
-#pub
-let word : (bytes, u32) -> u32 =
+let {public} word : (bytes, u32) -> u32 =
   | (b, p) -> (
     let lo = (get (b, p)) + ((get (b, p + 1)) * 256);
     let hi = (get (b, p + 2)) + ((get (b, p + 3)) * 256);
     lo + (hi * 65536)
   )
 
-#pub
-let save : (bytes, u32, u32) -> u32 =
+let {public} save : (bytes, u32, u32) -> u32 =
   | (b, p, n) -> (
     let a = put (b, p, n % 256);
     let c = put (b, p + 1, (n / 256) % 256);
@@ -20,8 +18,7 @@ let save : (bytes, u32, u32) -> u32 =
   )
 
 // Rejections produce a non-image diagnostic with a decimal byte offset.
-#pub
-let print_num : u32 -> u32 =
+let {public} print_num : u32 -> u32 =
   | n -> (
     let prefix = match n < 10 with
       | true -> 0
@@ -29,8 +26,7 @@ let print_num : u32 -> u32 =
     write (48 + (n % 10))
   )
 
-#pub
-let reject : (u32, u32) -> u32 =
+let {public} reject : (u32, u32) -> u32 =
   | (reason, pos) -> (
     let mark = write 69;
     let code = print_num reason;
@@ -55,8 +51,7 @@ let ingest : (bytes, u32) -> u32 =
           )
   )
 
-#pub
-let letter : u32 -> u32 =
+let {public} letter : u32 -> u32 =
   | x -> match (x - 97) < 26 with
     | true -> x - 96
     | false -> match (x - 48) < 10 with
@@ -116,8 +111,7 @@ let intern : (bytes, u32, u32, u32, u32) -> u32 =
       )
   )
 
-#pub
-let identifier : (bytes, u32, u32, u32) -> u32 =
+let {public} identifier : (bytes, u32, u32, u32) -> u32 =
   | (b, start, i, hash) -> (
     let v = letter (get (b, i));
     match v == 37 with
@@ -176,22 +170,6 @@ let skip : (bytes, u32) -> u32 =
     | 47 when (get (b, i + 1)) == 47 -> skip (b, comment (b, i + 2))
     | _ -> i
 
-// A directive owns one physical line. Only indentation may precede '#'.
-let pub_start :=
-  | (b : bytes, i : u32) : bool -> match i with
-    | 0 -> true
-    | _ -> match get (b, i - 1) with
-      | 10 -> true
-      | 32 -> pub_start (b, i - 1)
-      | 9  -> pub_start (b, i - 1)
-      | _  -> false
-
-let pub_indent :=
-  | (b : bytes, i : u32) : u32 -> match get (b, i) with
-    | 32 -> pub_indent (b, i + 1)
-    | 9  -> pub_indent (b, i + 1)
-    | _  -> i
-
 // Use the identifier hash without interning path names or registering main.
 let pub_name :=
   | (b : bytes, start : u32, i : u32, hash : u32) : u32 -> (
@@ -222,40 +200,27 @@ let pub_super :=
       | _  -> i + 5
     | _ -> reject (10, i)
 
+// Resolve scope words only inside a top-level binding header.
+// Leave the let token and every following source offset intact.
 let pub_scope :=
   | (b : bytes, i : u32) -> match word (b, i) with
-    // "pack" followed by "age"
+    | 1818391920 when ((word (b, i + 4)) % 65536) == 25449 -> i + 6 // public
+    | 1718379891 -> i + 4 // self
     | 1801675120 when ((word (b, i + 4)) % 16777216) == 6645601 -> i + 7
     | 1701868915 -> pub_super (b, i)
-    | 779513445  -> pub_path (b, i + 4) // "env."
-    | _          -> i
+    | 779513445  -> pub_path (b, i + 4)
+    | _          -> reject (10, i)
 
-let pub_end :=
-  | (b : bytes, i : u32) -> match get (b, i) with
-    | 10                             -> i + 1
-    | 13 when (get (b, i + 1)) == 10 -> i + 2
-    | 47 when (get (b, i + 1)) == 47 -> comment (b, i + 2)
-    | _                              -> reject (10, i)
-
-// Emit the ordinary let at its own offset. Leave its payload available
-// for the parameter cursor, including zero for a non-function declaration.
-let pub_let :=
-  | (b : bytes, i : u32, p : u32) -> (
-    // "#pub" in little-endian order
-    let scope := match word (b, i) with
-      | 1651863587 when pub_start (b, i) -> pub_indent (b, i + 4)
-      | _ -> reject (10, i);
-    let end := match scope == (i + 4) with
-      | true  -> scope
-      | false -> pub_indent (b, pub_scope (b, scope));
-    let start := pub_indent (b, pub_end (b, end));
-    match identifier (b, start, start, 1) with
-      | 128 -> (
-        let _ := save (b, p + 8, start);
-        128
-      )
-      | _ -> reject (10, start)
-  )
+let binding_scope :=
+  | (b : bytes, i : u32, depth : u32) -> match get (b, i) with
+    | 123 when depth == 0 -> (
+      let end := skip (b, pub_scope (b, skip (b, i + 1)));
+      match get (b, end) with
+        | 125 -> save (b, 81948, end + 1)
+        | _   -> reject (10, end)
+    )
+    | 123 -> reject (10, i)
+    | _   -> 0
 
 let hex_digit : (bytes, u32) -> u32 =
   | (b, i) -> (
@@ -303,7 +268,7 @@ let quoted : (bytes, u32, u32) -> u32 =
   )
 
 // Only parentheses introduce local bindings. Count tokens so parentheses
-// inside strings and comments cannot affect directive placement.
+// inside strings and comments cannot affect scope placement.
 let lex : (bytes, u32, u32, u32) -> u32 =
   | (b, from, p, depth) -> (
     let i = skip (b, from);
@@ -327,9 +292,7 @@ let lex : (bytes, u32, u32, u32) -> u32 =
         1
       )
       | _ when (letter x) < 37 -> identifier (b, i, i, 1)
-      | 35 -> match depth with
-        | 0 -> pub_let (b, i, p)
-        | _ -> reject (10, i)
+      | 35 -> reject (10, i)
       | _ -> (
         let duo = (x * 256) + (get (b, i + 1));
         let op = match duo with
@@ -343,6 +306,9 @@ let lex : (bytes, u32, u32, u32) -> u32 =
         let next = save (b, 81948, i + length);
         op
       );
+    let _ := match kind with
+      | 128 -> binding_scope (b, skip (b, i + 3), depth)
+      | _   -> 0;
     let done = save (b, p, kind);
     match kind with
       | 0  -> p

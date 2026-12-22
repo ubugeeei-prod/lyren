@@ -61,7 +61,7 @@ let common_prefix :=
       common_prefix (b, i + 1, j + 1, n - 1)
     | _ -> false
 
-// Visibility is zero for unmarked declarations, one for bare #pub,
+// Visibility is zero for unmarked declarations, one for {public},
 // or two plus the directory prefix length for a restricted declaration.
 // The caller has already established that both records share a package.
 let visible :=
@@ -83,25 +83,6 @@ let visible :=
         | _ when length < (scope - 2) -> false
         | _ -> common_prefix (b, from, to, scope - 2)
     )
-
-let horizontal_space :=
-  | 9  -> true
-  | 13 -> true
-  | 32 -> true
-  | _  -> false
-
-let horizontal :=
-  | (b : bytes, i : u32) : u32 -> match horizontal_space (get (b, i)) with
-    | true  -> horizontal (b, i + 1)
-    | false -> i
-
-let line_start :=
-  | (b : bytes, start : u32, i : u32) : bool -> match i == start with
-    | true  -> true
-    | false -> match get (b, i - 1) with
-      | 10 -> true
-      | _ when horizontal_space (get (b, i - 1)) -> line_start (b, start, i - 1)
-      | _ -> false
 
 let starts :=
   | (b : bytes, i : u32, text : bytes, j : u32) : bool -> match true with
@@ -153,53 +134,26 @@ let ancestor_scope :=
     )
     | _ -> (n + 2, i)
 
-let end_of_mark :=
-  | (b : bytes, i : u32) -> match get (b, i) with
-    | 10 -> true
-    | 47 -> (get (b, i + 1)) == 47
-    | _  -> false
-
 let visibility_scope :=
   | (b : bytes, p : u32, i : u32) -> (
     let path := load (b, p + 12);
-
     match true with
-      | _ when end_of_mark (b, i) -> (1, i)
+      | _ when starts (b, i, "public", 0) -> (1, i + 6)
+      | _ when starts (b, i, "self", 0) -> (0, i + 4)
       | _ when starts (b, i, "package", 0) -> (2, i + 7)
       | _ when starts (b, i, "env.package", 0) ->
         ancestor_scope (b, i + 11, path, 0)
       | _ -> relative_scope (b, i, path, load (b, p + 15))
   )
 
-let directive :=
-  | (b : bytes, p : u32, i : u32, depth : u32) -> (
-    let _ := require (depth == 0);
-
-    let _ := require (line_start (b, load (b, p + 9), i));
-
-    let _ := require (starts (b, i, "#pub", 0));
-
-    let start := horizontal (b, i + 4);
-
-    let _ := match start == (i + 4) with
-      | true  -> require (end_of_mark (b, start))
-      | false -> 0;
-
-    let (scope, end) := visibility_scope (b, p, start);
-
-    let last := horizontal (b, end);
-
-    let _ := require (end_of_mark (b, last));
-
-    let decl := horizontal (b, comment (b, last));
-
-    let next := finish (b, decl);
-
-    let _ := require (is_let (b, decl, next));
-
-    let _ := put (b, package_flag (b, p), 1);
-
-    (scope, next)
+// Return the visible name offset. Both passes skip the exact same scope
+// so an alias such as package cannot rewrite any part of the header.
+let scoped_name :=
+  | (b : bytes, p : u32, brace : u32) -> (
+    let (scope, end) := visibility_scope (b, p, skip (b, brace + 1));
+    let close := skip (b, end);
+    let _ := require ((get (b, close)) == 125);
+    (scope, skip (b, close + 1))
   )
 
 let hash : (bytes, u32, u32) -> u32 =
@@ -295,13 +249,7 @@ let index : (bytes, u32, u32, u32, u32) -> u32 =
       | 40 -> index (b, p, i + 1, nominal, depth + 1)
       | 41 -> index (b, p, i + 1, nominal, depth - 1)
       | 34 -> index (b, p, quoted (b, i + 1), nominal, depth)
-      | 35 -> (
-        let (scope, next) := directive (b, p, i, depth);
-
-        let _ := marked_binding (b, p, next, scope);
-
-        index (b, p, next, 0, depth)
-      )
+      | 35 -> require false
       | 124 -> (
         let arm = match nominal with
           | 0 -> 0
@@ -310,12 +258,19 @@ let index : (bytes, u32, u32, u32, u32) -> u32 =
       )
       | _ when initial x -> (
         let end = finish (b, i);
-        let next = match is_let (b, i, end) with
-          | true -> match depth with
-            | 0 -> binding (b, p, end)
-            | _ -> 0
-          | false -> nominal;
-        index (b, p, end, next, depth)
+        let header := skip (b, end);
+        match is_let (b, i, end) with
+          | false -> index (b, p, end, nominal, depth)
+          | true -> match get (b, header) with
+            | 123 -> (
+              let _ := require (depth == 0);
+              let (scope, name) := scoped_name (b, p, header);
+              let _ := put (b, package_flag (b, p), 1);
+              let _ := marked_binding (b, p, name, scope);
+              index (b, p, name, 0, depth)
+            )
+            | _ when depth == 0 -> index (b, p, end, binding (b, p, end), depth)
+            | _ -> index (b, p, end, 0, depth)
       )
       | _ -> index (b, p, i + 1, nominal, depth)
   )
@@ -499,7 +454,10 @@ let rewrite : (bytes, u32, u32, u32) -> u32 =
         | 0 -> 0
         | _ -> emit (b, previous, i)
       | 34 -> rewrite (b, p, quoted (b, i + 1), previous)
-      | 35 -> rewrite (b, p, comment (b, i + 1), previous)
+      | 123 -> (
+        let (_, name) := scoped_name (b, p, i);
+        rewrite (b, p, name, previous)
+      )
       | _ when initial x -> (
         let end = finish (b, i);
         let impl = resolve (b, p, i);
