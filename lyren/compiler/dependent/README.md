@@ -262,21 +262,9 @@ input from the expected type under the signature's name, so
 checks. The leading level binders of a signature form a schema, as those
 of a clause do, so the chapter's `id` can be declared as
 `forall {u : level} -> forall {a : type u} -> forall (x : a) -> a` with
-the clause `| (x : a) -> x`. Schemas convert binder by binder.
-
-[Eligible signature names](../../.x/spec/10-elaboration.md#which-names-can-be-omitted)
-abbreviate level binders. A one-letter name `a` to `z` in the level of a
-signature's `type` is a level parameter when no local or global binds
-it, so `forall {a : type u} -> forall (x : a) -> a` declares the same
-schema as `forall {u : level} -> forall {a : type u} -> forall (x : a) -> a`.
-Such names become leading implicit level binders in the order of their
-first occurrence. A binder anywhere in the signature reserves its name,
-even in a nested telescope where the name would be out of scope, so a
-forward reference stays unbound (E32). A longer name stays unbound too.
-A known binding of another kind is not reinterpreted (E34). Each walk of
-the signature keeps the checker's depth limit (E39). A free type name
-such as `a` in `a -> a`, bare `type` without a level, generalization and
-constraints between unknown levels are not supported.
+the clause `| (x : a) -> x`. Schemas convert binder by binder. Bare `type`
+without a level, generalization and constraints between unknown levels
+are not supported.
 
 A [named argument](../../.x/spec/10-elaboration.md#binding-update-and-equality)
 such as `keep {u := 2} 3` or `id {u := 1} {a := type 0} nat` fills the

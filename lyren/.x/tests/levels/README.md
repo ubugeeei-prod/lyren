@@ -31,7 +31,7 @@ These rows are pending until the feature in the second column exists.
 
 | Row | Missing |
 | --- | --- |
-| levels_fresh | Generalization of a signature without written levels. A one-letter level name such as `u` in `type u` already becomes a level parameter (adjacent case `eligible_level`), but a free type name such as `a` in `a -> a` does not. |
+| levels_fresh | Generalization of a signature without written levels. |
 | levels_reflect, levels_strict, levels_max | Bare `type`, level unknowns and their constraints. |
 | levels_pair, levels_storage | Dependent pairs. A level cannot fill a runtime input either, nor can a maximum be a value, see the adjacent cases `level_argument` and `max_value`. |
 | levels_path, levels_opaque, levels_explicit | Identity types, `refl` and opaque definitions. |

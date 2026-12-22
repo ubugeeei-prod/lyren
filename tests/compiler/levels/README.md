@@ -74,13 +74,6 @@ beyond finding the program's file.
 | [implicit_clause_mono](cases/implicit_clause_mono.lr) | identity | Fixing `x` as a u32 does not hold for every `a`. |
 | [schema_signature](cases/schema_signature.lr) | identity | A signature's leading `{u : level}` forms a schema that a clause schema converts to. |
 | [schema_mismatch](cases/schema_mismatch.lr) | identity | An input one level higher makes a different schema. |
-| [eligible_level](cases/eligible_level.lr) | fresh | An unbound `u` in `type u` is a level parameter, which `same nat` and `same (type 0)` fix as 1 and 2. |
-| [eligible_order](cases/eligible_order.lr) | fresh | `u` and `v` in `type (max u (v + 1))` become level binders in the order of their first occurrence. |
-| [eligible_swapped](cases/eligible_swapped.lr) | fresh | Stating them as `{v : level}` before `{u : level}` gives a different schema. |
-| [eligible_reserved](cases/eligible_reserved.lr) | fresh | A later binder `(u : nat)` reserves `u`, so `type u` stays unbound. |
-| [eligible_long](cases/eligible_long.lr) | fresh | Only one letter is eligible, so `type uv` stays unbound. |
-| [eligible_global](cases/eligible_global.lr) | fresh | A global `u := 1` resolves first and is not a level. |
-| [eligible_role](cases/eligible_role.lr) | fresh | `u` cannot be both the level in `type u` and the type of `x`. |
 | [level_argument](cases/level_argument.lr) | storage | A level cannot fill a runtime input. |
 | [max_value](cases/max_value.lr) | storage | A maximum cannot be a runtime value. |
 | [late_schema](cases/late_schema.lr) | internal | A level binder after an ordinary input is rejected. |
