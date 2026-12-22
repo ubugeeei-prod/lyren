@@ -417,4 +417,5 @@ no loan of it: both need regions. The checker never runs a program. The
 [construction replay](../../tests/compiler/defaults/README.md), the
 [judgment replay](../../tests/compiler/judgments/README.md) and the
 [destruction replay](../../tests/compiler/destruction/README.md) use
-both.
+both. The [inference replay](../../tests/compiler/inference/README.md)
+checks overload sets with the group filter and the checker alone.

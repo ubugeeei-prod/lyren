@@ -1,0 +1,21 @@
+# Inference scenario programs
+
+These next-dialect programs realize rows of
+[inference.jsonl](../inference.jsonl) for
+[deterministic inference and exported overloads](../../spec/42-inference.md).
+Each one names its row in its first line. The
+[inference replay](../../../../tests/compiler/inference/) checks them with
+the group filter and the [next-dialect checker](../../../elaborate/) and
+states, in [readings.jsonl](../../../../tests/compiler/inference/readings.jsonl),
+the verdict each row's words call for.
+
+| Row | Program | Verdict |
+| --- | --- | --- |
+| inference_head | [inference_head.lr](inference_head.lr) | Accepted. `meters` and `seconds` share u32 storage, and a meters input selects the candidate whose u32 result the caller's annotation accepts. |
+| inference_annotated | [inference_annotated.lr](inference_annotated.lr) | Rejected as a type at `256`: `u8 256` selects the u8 candidate, which no octet beyond 255 fits. |
+| inference_result | [inference_result.lr](inference_result.lr) | Rejected as `ambiguous` at `1`: the numeral fits u8 and u32, and the bool annotation of the result does not choose. |
+
+The other rows have no program yet. The checker reads no transparent
+alias of a scalar, no u64, no candidate of several inputs, no expected
+function type that selects, no guarded clause and no module, import,
+edit session or preview.
