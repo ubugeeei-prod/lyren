@@ -41,7 +41,10 @@ limit.
 
 ## Contracts
 
-`c_check_contract (members, laid, contract)` compares an
+[abi_records.lr](abi_records.lr) follows abi.lr and holds the contract
+and image checks below, which only programs that read records need; the
+adapters need the layout alone. `c_check_contract (members, laid,
+contract)` compares an
 [interface contract](../../../.x/spec/18-interfaces.md#interface-contracts)
 with the layout of the same members. A contract claims each member's
 offset by name, in any order, then the alignment and the size. It must
@@ -117,7 +120,7 @@ takes a final output pointer when a payload exists.
 `c_lower_status (target, payload, params)` in abi_calls.lr lowers that
 signature, so the pointer counts toward the parameter limit and takes
 the next home after the last parameter. [abi_status.lr](abi_status.lr)
-follows abi.lr and handles the slot in both directions:
+follows abi_records.lr and handles the slot in both directions:
 
 | Direction | Success | Failure |
 | --- | --- | --- |
@@ -232,7 +235,8 @@ from the repository root:
 
 ```
 n=lyren/compiler/backends/native t=tests/compiler/abi
-cat $n/abi.lr $n/abi_calls.lr $t/words.lr $t/calls.lr $t/probes.lr > "$work/abi.lr"
+cat $n/abi.lr $n/abi_records.lr $n/abi_calls.lr $t/words.lr $t/calls.lr \
+  $t/probes.lr > "$work/abi.lr"
 "$work/c0" < "$work/abi.lr" > "$work/abi.b0"
 "$tools/lower" < "$work/abi.b0" > "$work/abi.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
@@ -241,8 +245,8 @@ cat $n/abi.lr $n/abi_calls.lr $t/words.lr $t/calls.lr $t/probes.lr > "$work/abi.
 ```
 
 Build the span and status program the same way from `abi.lr`,
-`abi_spans.lr`, `abi_status.lr`, `words.lr`, `status.lr` and `spans.lr`,
-and compare its listing with `spans.txt`. Build the object program from
+`abi_records.lr`, `abi_spans.lr`, `abi_status.lr`, `words.lr`, `status.lr`
+and `spans.lr`, and compare its listing with `spans.txt`. Build the object program from
 `abi.lr`, `abi_objects.lr`, `words.lr` and `objects.lr`, and run it on
 `abi.jsonl`, one NUL byte and `lyren/bootstrap/b0/mlir/linux0.static`.
 Compare its listing with `objects.txt`.
