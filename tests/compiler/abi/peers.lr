@@ -1,0 +1,278 @@
+// Test-only peers of suite 44, written from the System V AMD64 psABI
+// rather than from c_lower. Stdin holds the mode, subject and parameter
+// bytes that adapter.lr also reads. Stdout gets each peer that the mode
+// links, as a little-endian length word and its machine code:
+//
+// - Mode e: the subject's caller, which becomes the entry point and calls
+//   its export adapter. The parameter is the value the caller expects.
+// - Mode i: the subject's provider behind its import adapter. The
+//   parameter is the provider's increment.
+// - Mode n: outer's caller, expecting the parameter, then inner's provider.
+//
+// The subjects are those of adapter.lr. A caller exits 0 when the
+// sentinels in rbx and rbp survive and it sees what it expects, and 3
+// otherwise. Keeping the peers here leaves the linker's unit room below
+// C0's source limit.
+
+let hex_nibble :=
+  | (character : u32) : u32 -> match character < 58 with
+    | true  -> character - 48
+    | false -> character - 87
+
+let decode_hex :=
+  | (out : bytes, text : bytes, k : u32) : bytes -> match k == (size out) with
+    | true  -> out
+    | false -> (
+      let high := hex_nibble (get (text, 2 * k));
+      let low := hex_nibble (get (text, (2 * k) + 1));
+      let _ := put (out, k, (16 * high) + low);
+      decode_hex (out, text, k + 1)
+    )
+
+// Copy part of src into dst from at on.
+let put_from :=
+  | (dst : bytes, at : u32, src : bytes, start : u32, k : u32, n : u32) : u32 ->
+    match k == n with
+      | true  -> 0
+      | false -> (
+        let _ := put (dst, at + k, get (src, start + k));
+        put_from (dst, at, src, start, k + 1, n)
+      )
+
+let glued :=
+  | (first : bytes, second : bytes) : bytes -> (
+    let both := alloc ((size first) + (size second));
+    let _ := put_from (both, 0, first, 0, 0, size first);
+    let _ := put_from (both, size first, second, 0, 0, size second);
+    both
+  )
+
+// Bytes from hexadecimal text with one byte replaced.
+let code_with :=
+  | (text : bytes, at : u32, value : u32) : bytes -> (
+    let code := decode_hex (alloc ((size text) / 2), text, 0);
+    let _ := put (code, at, value);
+    code
+  )
+
+// The ly_change caller, 99 bytes. It passes the header tag 1 count 40 in
+// rdi, with 0xffffff in the padding bits 8 to 31, and sentinels in rbx and
+// rbp. The adapter follows at offset 99, so the call's displacement is 64.
+// It exits 0 when rbx and rbp survive, al is 0 and bits 32 to 63 of rax
+// equal the expected count, at offset 75, and 3 otherwise.
+let change_caller :=
+  | (expected : u32) : bytes -> (
+    let load := "48bf01ffffff2800000048bb111111111111111148bd2222222222222222";
+    let call := "e840000000";
+    let saved := "48b911111111111111114839cb752548b922222222222222224839cd7516";
+    let checks := "3c00751248c1e82083f82a7509";
+    let exits := "31ffb83c0000000f05bf03000000b83c0000000f05";
+    let text := glued (glued (load, call), glued (saved, glued (checks, exits)));
+    code_with (text, 75, expected)
+  )
+
+// The ly_add caller, 91 bytes: 2^32 - 1 in edi and 2 in esi, sentinels
+// in rbx and rbp, and the adapter at offset 91, a displacement of 56. It
+// exits 0 when rbx and rbp survive and eax equals the expected sum, at
+// offset 67, and 3 otherwise.
+let add_caller :=
+  | (expected : u32) : bytes -> (
+    let load := "bfffffffffbe0200000048bb111111111111111148bd2222222222222222";
+    let call := "e838000000";
+    let saved := "48b911111111111111114839cb751d48b922222222222222224839cd750e";
+    let checks := "83f8017509";
+    let exits := "31ffb83c0000000f05bf03000000b83c0000000f05";
+    let text := glued (glued (load, call), glued (saved, glued (checks, exits)));
+    code_with (text, 67, expected)
+  )
+
+// The seven-word caller, 125 bytes: 1 to 6 in edi, esi, edx, ecx, r8d and
+// r9d, then sub rsp, 8 and push 7, so that rsp is 16-byte aligned at the
+// call and the seventh argument sits just above the return address. The
+// adapter follows at offset 125, a displacement of 62. It exits 0 when rbx
+// and rbp survive and eax equals the expected sum, whose low byte is at
+// offset 98 of cmp eax, imm32, and 3 otherwise.
+let seven_caller :=
+  | (expected : u32) : bytes -> (
+    let registers := "bf01000000be02000000ba03000000b90400000041b80500000041b906000000";
+    let sentinels := "48bb111111111111111148bd2222222222222222";
+    let call := "4883ec086a07e83e0000004883c410";
+    let saved := "48b911111111111111114839cb751f48b922222222222222224839cd7510";
+    let checks := "3d8c0000007509";
+    let exits := "31ffb83c0000000f05bf03000000b83c0000000f05";
+    let calling := glued (glued (registers, sentinels), call);
+    let text := glued (calling, glued (saved, glued (checks, exits)));
+    code_with (text, 98, expected)
+  )
+
+// The measure caller, 182 bytes. It fills 32 bytes at rsp with a5, passes
+// their address in rdi, 30 in esi and 7 in edx, and sentinels in rbx and
+// rbp. The adapter follows at offset 182, a displacement of 111. It exits 0
+// when rbx and rbp survive, rax returns the address, the record holds 37,
+// 23, the expected product at offset 123 of cmp, 4, the half 2 and false,
+// and the four bytes after the record are still a5; 3 otherwise.
+let measure_caller :=
+  | (expected : u32) : bytes -> (
+    let filled := "4883ec2048b8a5a5a5a5a5a5a5a54889042448894424084889442410";
+    let pointed := "48894424184889e7be1e000000ba07000000";
+    let sentinels := "48bb111111111111111148bd2222222222222222";
+    let call := "e86f000000";
+    let saved := "48b911111111111111114839cb755448b922222222222222224839cd7545";
+    let address := "4839e07540833c2425753a837c2404177533817c2408d20000007529";
+    let rest := "837c240c04752266837c241002751a807c2412007513817c2414a5a5a5a57509";
+    let exits := "31ffb83c0000000f05bf03000000b83c0000000f05";
+    let calling := glued (glued (filled, pointed), glued (sentinels, call));
+    let checks := glued (glued (saved, address), glued (rest, exits));
+    code_with (glued (calling, checks), 123, expected)
+  )
+
+// The tally caller, 130 bytes. It passes measure's record of 37, 23, 210,
+// 4, the half 2 and true in its stack area, with ff in the padding byte,
+// and the sentinels in rbx and rbp. The adapter follows at offset 130, a
+// displacement of 62. It exits 0 when rbx and rbp survive and eax equals
+// 0x2e9 with the expected low byte at offset 103, and 3 otherwise.
+let tally_caller :=
+  | (expected : u32) : bytes -> (
+    let record := "4883ec20c7042425000000c744240417000000c7442408d2000000";
+    let rest := "c744240c04000000c7442410020001ff";
+    let sentinels := "48bb111111111111111148bd2222222222222222";
+    let call := "e83e0000004883c420";
+    let saved := "48b911111111111111114839cb751f48b922222222222222224839cd7510";
+    let checks := "3de90200007509";
+    let exits := "31ffb83c0000000f05bf03000000b83c0000000f05";
+    let calling := glued (glued (record, rest), glued (sentinels, call));
+    let text := glued (calling, glued (saved, glued (checks, exits)));
+    code_with (text, 103, expected)
+  )
+
+// The outer caller, 88 bytes: 20 in edi and the sentinels in rbx and rbp,
+// with the adapter at offset 88, a displacement of 58. It exits 0 when the
+// sentinels survive and eax equals the expected value at offset 61, and 3
+// otherwise.
+let outer_caller :=
+  | (expected : u32) : bytes -> (
+    let load := "bf1400000048bb111111111111111148bd2222222222222222";
+    let call := "e83a000000";
+    let saved := "48b911111111111111114839cb751f48b922222222222222224839cd7510";
+    let checks := "3d290000007509";
+    let exits := "31ffb83c0000000f05bf03000000b83c0000000f05";
+    let text := glued (glued (load, call), glued (saved, glued (checks, exits)));
+    code_with (text, 61, expected)
+  )
+
+// The keep caller, 88 bytes, as outer's with 1000 in edi: it exits 0 when
+// the sentinels survive and eax equals 0x3ec with the expected low byte at
+// offset 61, and 3 otherwise.
+let keep_caller :=
+  | (expected : u32) : bytes -> (
+    let load := "bfe803000048bb111111111111111148bd2222222222222222";
+    let call := "e83a000000";
+    let saved := "48b911111111111111114839cb751f48b922222222222222224839cd7510";
+    let checks := "3dec0300007509";
+    let exits := "31ffb83c0000000f05bf03000000b83c0000000f05";
+    let text := glued (glued (load, call), glued (saved, glued (checks, exits)));
+    code_with (text, 61, expected)
+  )
+
+// The inner provider, 19 bytes: twice edi when rsp + 8 is a multiple of
+// 16 on entry, as the psABI requires at the call, and 1000 otherwise.
+let inner_provider :=
+  | (_ : u32) : bytes ->
+    decode_hex (alloc 19, "488d442408a80f75048d043fc3b8e8030000c3", 0)
+
+// The ly_change provider, 25 bytes: the count from bits 32 to 63 of rdi
+// plus the increment at offset 9, wrapping, back in bits 32 to 63 of rax,
+// and the tag from dil with its low bit flipped in al. The padding bits of
+// rdi are ignored.
+let change_provider :=
+  | (increment : u32) : bytes ->
+    code_with ("4889f948c1e92083c10248c1e120400fb6c783f0014809c8c3", 9, increment)
+
+// The ly_add provider, 5 bytes: lea eax, [rdi + rsi + the increment at
+// offset 3], then ret.
+let add_provider :=
+  | (increment : u32) : bytes -> code_with ("8d443700c3", 3, increment)
+
+// The seven-word provider, 39 bytes: a + 2b + 3c + 4d + 5e + 6f + 7g from
+// edi, esi, edx, ecx, r8d, r9d and the stack word above the return address,
+// built with lea, add and sub, plus the increment at offset 37.
+let seven_provider :=
+  | (increment : u32) : bytes -> (
+    let registers := "8d04778d045001d08d0488428d04804401c0428d0488428d0448";
+    let stacked := "8b4c24088d04c829c883c000c3";
+    code_with (glued (registers, stacked), 37, increment)
+  )
+
+// The measure provider, 48 bytes: from esi and edx it stores the sum plus
+// the increment at offset 5, the difference, the product and the quotient,
+// then the remainder as a half and below as a byte at rdi, and returns
+// rdi in rax.
+let measure_provider :=
+  | (increment : u32) : bytes -> (
+    let sum := "89d18d440e00890789f029c889470489f00fafc189470889f031d2f7f1";
+    let rest := "89470c6689571039ce0f92c08847124889f8c3";
+    code_with (glued (sum, rest), 5, increment)
+  )
+
+// The tally provider, 52 bytes: the members' weights 1 to 6 from the
+// record above its return address, the half with movzx word and the
+// Boolean with movzx byte, so padding is never read, plus the increment at
+// offset 50.
+let tally_provider :=
+  | (increment : u32) : bytes -> (
+    let words := "8b4424088b4c240c8d04488b4c24108d0c4901c88b4c24148d0488";
+    let narrow := "0fb74c24188d0c8901c80fb64c241a8d0c498d044883c000c3";
+    code_with (glued (words, narrow), 50, increment)
+  )
+
+let emit_all :=
+  | (part : bytes, k : u32, n : u32) : u32 -> match k == n with
+    | true  -> 0
+    | false -> (
+      let _ := write (get (part, k));
+      emit_all (part, k + 1, n)
+    )
+
+// A length word, then the code.
+let emitted :=
+  | (code : bytes) : u32 -> (
+    let n := size code;
+    let _ := write (n % 256);
+    let _ := write ((n / 256) % 256);
+    let _ := write ((n / 65536) % 256);
+    let _ := write (n / 16777216);
+    emit_all (code, 0, n)
+  )
+
+let caller_of :=
+  | (subject : u32, expected : u32) : bytes -> match subject with
+    | 99  -> change_caller expected
+    | 107 -> keep_caller expected
+    | 109 -> measure_caller expected
+    | 111 -> outer_caller expected
+    | 115 -> seven_caller expected
+    | 116 -> tally_caller expected
+    | _   -> add_caller expected
+
+let provider_of :=
+  | (subject : u32, increment : u32) : bytes -> match subject with
+    | 99  -> change_provider increment
+    | 109 -> measure_provider increment
+    | 115 -> seven_provider increment
+    | 116 -> tally_provider increment
+    | _   -> add_provider increment
+
+let main :=
+  | (_ : u32) -> (
+    let mode := read 0;
+    let subject := read 0;
+    let parameter := read 0;
+    match mode with
+      | 101 -> emitted (caller_of (subject, parameter))
+      | 105 -> emitted (provider_of (subject, parameter))
+      | 110 -> (
+        let _ := emitted (caller_of (111, parameter));
+        emitted (inner_provider 0)
+      )
+      | _   -> write 256
+  )

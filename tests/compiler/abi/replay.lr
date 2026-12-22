@@ -81,8 +81,8 @@ let export_binder :=
     compile (dir, unit, "abi-export")
   )
 
-// The test linker: the modules with adapter.lr, which links an ELF with a
-// SysV peer through change's export or import adapter.
+// The test linker: the modules with adapter.lr, which links an ELF with
+// SysV peers through a subject's export or import adapter.
 let adapter_linker :=
   | (dir : bytes, buffer : bytes) : bytes -> (
     let unit := append_bytes (dir, "abi-adapter.lr");
@@ -105,9 +105,9 @@ let abi_copy :=
         abi_copy (src, start, dst, k + 1)
       )
 
-// The suite's directory, the scratch buffer, the test binder and the test
-// linker.
-let abi_tools := new (bytes, bytes, bytes, bytes)
+// The suite's directory, the scratch buffer, the test binder, the peers
+// program and the test linker.
+let abi_tools := new (bytes, bytes, bytes, bytes, bytes)
 
 // Compile a program of tests/compiler/abi through the test binder and
 // lower its image with the backend under test. The binder's output starts
@@ -115,7 +115,7 @@ let abi_tools := new (bytes, bytes, bytes, bytes)
 // and inner's index, which outlive the buffer as their own copy.
 let bound_elf :=
   | (tools : abi_tools, name : bytes) : (bytes, bytes) -> (
-    let abi_tools (dir, buffer, binder, _) := tools;
+    let abi_tools (dir, buffer, binder, _, _) := tools;
     let source := append_bytes ("tests/compiler/abi/", append_bytes (name, ".lr"));
     let bound_path := append_bytes (dir, append_bytes (name, ".bound"));
     let _ := run (dir, binder, source, bound_path, false, 0);
@@ -130,23 +130,28 @@ let bound_elf :=
     (abi_copy (buffer, 0, alloc 16, 0), elf)
   )
 
-// Link a mode, a subject and a parameter with the binder's four words and
-// the ELF into an executable, then run it and observe its status and
-// stdout.
+// Write the peers for a mode, a subject and a parameter, then link those
+// three bytes, the binder's four words, the peers and the ELF into an
+// executable, run it and observe its status and stdout.
 let linked_run :=
   | (tools : abi_tools, built : (bytes, bytes), link : (u32, u32, u32),
      name : bytes, status : u32, output : bytes) : u32 -> (
-    let abi_tools (dir, buffer, _, linker) := tools;
+    let abi_tools (dir, buffer, _, peers, linker) := tools;
     let (words, elf) := built;
     let (mode, subject, parameter) := link;
-    let input := append_bytes (dir, "abi-adapter.in");
     let leading := alloc 3;
     let _ := put (leading, 0, mode);
     let _ := put (leading, 1, subject);
     let _ := put (leading, 2, parameter);
+    let asked := append_bytes (dir, "abi-peers.in");
+    let _ := save (asked, leading);
+    let written := append_bytes (dir, "abi-peers.out");
+    let _ := run (dir, peers, asked, written, false, 0);
+    let input := append_bytes (dir, "abi-adapter.in");
     let fd := unit_file input;
     let _ := write_part (fd, leading, 0, 3);
     let _ := write_part (fd, words, 0, 16);
+    let _ := source_part (fd, buffer, written);
     let _ := source_part (fd, buffer, elf);
     let _ := checked (host_close fd, input);
     let exe := append_bytes (dir, name);
@@ -174,7 +179,8 @@ let import_run :=
 let adapted_runs :=
   | (dir : bytes, buffer : bytes) : u32 -> (
     let binder := export_binder (dir, buffer);
-    let tools := abi_tools (dir, buffer, binder, adapter_linker (dir, buffer));
+    let peers := compile (dir, "tests/compiler/abi/peers.lr", "abi-peers");
+    let tools := abi_tools (dir, buffer, binder, peers, adapter_linker (dir, buffer));
     let changed := bound_elf (tools, "change");
     let _ := export_run (tools, changed, 99, 42, "change-exported", 0);
     let _ := export_run (tools, changed, 99, 43, "change-mismatch", 3);
