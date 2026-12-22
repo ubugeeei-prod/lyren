@@ -106,11 +106,18 @@ Each case changes one thing next to a row or another case.
 | [call_budget](cases/call_budget.lr) | call_values | 22,220 calls end with `limit 6` while native fuel is left, instead of stopping without a line. |
 | [capture_view](cases/capture_view.lr) | capture_resource | A clause that names a view of a handle keeps it, since nothing can consume a loan, and the owner's frame drops the handle once. |
 | [capture_dangling](cases/capture_dangling.lr) | capture_view | A returned clause keeps its view after the owner dropped the handle, and calling it reads the dropped handle: `invalid 5`. The checker accepts it. |
-| [view_subject](cases/view_subject.lr) | capture_view | A captured view as a match subject would make the loan a value: `unsupported 3`, as for the view itself. |
+| [view_subject](cases/view_subject.lr) | capture_view | A captured view as a match subject gives a loan, and the match drops nothing. |
 | [future_view](cases/future_view.lr) | future_capture | A future keeps a view too, and lends it only when awaited, after its maker's log. |
 | [cell_view](cases/cell_view.lr) | cell_write | A clause writes through its view of a cell, and the old handle drops in the call that runs the clause. |
 | [partial_view](cases/partial_view.lr) | partial_resource | A partial application keeps a lent argument as a view, so the later call drops nothing. |
 | [partial_dangling](cases/partial_dangling.lr) | partial_view | A returned partial application keeps its view after the owner dropped the handle: `invalid 5`. |
+| [loan_return](cases/loan_return.lr) | view_subject | A function returns its `ref` input, and the loan is an argument again. Only the owner drops the handle. |
+| [loan_subject](cases/loan_subject.lr) | loan_return | A returned loan as a match subject keeps its binder a view. |
+| [loan_temporary](cases/loan_temporary.lr) | loan_return | A loan of a temporary outlives the callee's frame, which dropped it: `invalid 5` at the next argument. The checker accepts it. |
+| [loan_stored](cases/loan_stored.lr) | loan_return | An option that would keep a loan stays `unsupported 3`. |
+| [loan_cell](cases/loan_cell.lr) | cell_view | `cell.set` writes through a returned loan of a cell. |
+| [capture_temporary](cases/capture_temporary.lr) | capture_view | A clause value keeps a view of a lent temporary, which the callee's frame drops. |
+| [partial_temporary](cases/partial_temporary.lr) | partial_view | A partial application that would keep a lent temporary stays `unsupported 5`. |
 
 ## Controls
 
@@ -159,9 +166,25 @@ Each of these changes made the replay fail when its cases were added.
   drops the handle in `keep` and again in `own`, and ends `invalid 2`.
 - Reading a captured resource without checking that it lives. Case
   capture_dangling then completes with `value 5`.
-- Letting a consuming use take a captured view. In case view_subject the
-  match then drops the handle as it ends, own's frame drops it again,
-  and the run ends `invalid 2`.
+- Letting a consuming use take a captured view's handle rather than a
+  loan of it. In case view_subject the match then drops the handle as it
+  ends, own's frame drops it again, and the run ends `invalid 2`.
+- Before loans were values, cases view_subject, loan_return,
+  loan_subject and loan_cell stopped as `unsupported 3`, and
+  loan_temporary completed with the handle dropped by `probe`: `same`
+  had moved it out of its `ref` input.
+- Stopping as before when a consuming use takes a view. Case
+  loan_return then ends `unsupported 3`.
+- Binding a loan argument without checking that what it lends lives.
+  Case loan_temporary then completes with the handle dropped by `same`.
+- Binding a lent temporary as an owner. Case loan_temporary then moves
+  the handle out of `same`'s input again, and capture_temporary ends
+  `unsupported 5`.
+- Committing an arm whose subject is a loan. In case loan_subject the
+  binder then owns the handle and drops it, own drops it again, and the
+  run ends `invalid 2`.
+- Not dropping a lent temporary when its call ends. Case
+  capture_temporary then leaks the handle: `invalid 3`.
 
 ## Run on Apple silicon
 
@@ -184,5 +207,5 @@ printf L | cat - image | ./evaluator
 ```
 
 On darwin-01 a replica of the suite's harness, whose `build` links
-Mach-O objects with the system linker, ran the whole suite in 10.1 s,
-including five compilations and 41 programs.
+Mach-O objects with the system linker, ran the whole suite in 12.3 s,
+including five compilations and 48 programs.

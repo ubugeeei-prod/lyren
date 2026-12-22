@@ -35,7 +35,7 @@ resolutions that the checker's request `E` wrote for the same image
 follow the image. Each must name an application in the image and a
 nominal declaration of the unit, the table must end the input and hold at
 most 256 records, or nothing runs and the filter prints
-`unsupported tree`. Trimmed, the filter takes 62,929 bytes and 15,255
+`unsupported tree`. Trimmed, the filter takes 64,343 bytes and 15,560
 of C0's 21,999 tokens.
 
 ```text
@@ -58,13 +58,21 @@ frame ends, in reverse order of acquisition, and a view never does.
 
 - An argument for a `ref` or `mut` input is lent: a place, in
   parentheses too, stays with its owner and the callee's binding is a
-  view. Any other argument moves, and the callee owns it. An implicit
-  input such as `{e : effect}` takes no argument, since effects are not
-  values.
+  view. Any other argument moves, and the callee owns it. A temporary
+  lent to such an input belongs to the callee's frame, which drops it as
+  the call ends, while the input only lends it. An implicit input such as
+  `{e : effect}` takes no argument, since effects are not values.
 - A view lends what its owner holds only while that lives. Using a view
   whose resource was dropped, as when a callee consumes the owner it was
   also lent or a clause value keeps the view longer than the owner, ends
   the run as invalid 5.
+- A consuming use of a view, as a result or a match subject, gives a
+  loan: a value that lends the view's value and drops nothing. An
+  argument or a subject binds a loan as a view, so a function can return
+  its `ref` input and the loan is lent on. Passing a loan whose resource
+  was dropped, as a loan of a temporary its callee dropped, is invalid 5.
+  No other value keeps a loan: a field, an option, a cell's contents, a
+  representation or `main`'s value that would is unsupported 3.
 - A clause value runs in a frame of its own, like a declared function,
   and its drops count for the declaration that calls it.
 - `future e` keeps `e` unevaluated. `.await` runs it in a frame of its
@@ -76,15 +84,16 @@ frame ends, in reverse order of acquisition, and a view never does.
   `cell.set` lends the cell, replaces the contents in place, so every
   loan sees the write, and drops the old contents in the running call. A
   cell made for the write alone is dropped after it.
-- A match evaluates its subject once and a hidden binding owns it. An
-  arm's binder is a view of the payload, or of the whole subject for a
-  lone name.
+- A match evaluates its subject once and a hidden binding owns it, or
+  views it when the subject is a loan. An arm's binder is a view of the
+  payload, or of the whole subject for a lone name.
 - A guard runs once and its entry is recorded. When it fails, the arm's
   views are discarded and nothing is destroyed. The next arm sees the
   original owner intact.
 - When the guard holds, or the arm has none, the view becomes the owner
-  and the hidden owner gives up what the view holds. Then the body runs.
-  Whatever no arm took is dropped when the match ends.
+  and the hidden owner gives up what the view holds, unless the subject
+  is a loan, whose binder stays a view. Then the body runs. Whatever no
+  arm took is dropped when the match ends.
 - After `main` returns, its value is dropped and every resource must have
   been dropped exactly once.
 
@@ -100,7 +109,9 @@ the caller's scope, then runs the clause in a frame of its own. As
   arguments, so `twice (first (note "once" 7))` logs `once` a single time.
   It shares the values it keeps, so supplying an owner of a resource or
   a future is unsupported, like such a capture. A place lent to a `ref`
-  or `mut` input stays a view, and every later call binds it as one.
+  or `mut` input stays a view, and every later call binds it as one. A
+  lent temporary that holds a resource is unsupported too, since its
+  owner would be the frame of a call that never starts.
 - Arguments left over apply to the call's value, as application
   associates left. `make (note "a" 5) (note "b" 9)` runs `make`'s body
   before it evaluates the second argument, and logs `a,made,b`.
@@ -140,10 +151,11 @@ shadowing input that spells it counts too. A resource or a future that
 the body never names does not stop it.
 
 A view, such as a `ref` or `mut` input, only lends what its owner holds,
-and nothing can consume a loan, so a capture keeps a view as it is. The
-body uses it as the view itself would be used: taking the loan as a
-value is unsupported 3, and a use after the owner dropped the resource,
-as when the clause value outlived that owner, is invalid 5.
+and nothing can consume a loan, so a capture keeps a view as it is, and
+so the input of a lent temporary, whose callee's frame still drops it.
+The body uses it as the view itself would be used: a consuming use
+gives a loan, and a use after the owner dropped the resource, as when
+the clause value outlived that owner, is invalid 5.
 
 ```text
 $ printf L | cat - capture_view.image | interpret
@@ -228,7 +240,7 @@ source offset, as in `invalid 2@318`.
 | Outcome | Detail |
 | --- | --- |
 | `invalid` | 1 a moved value was used, 2 a resource was dropped twice, 3 one leaked, 4 no arm matched, 5 a view was used after what it lends was dropped |
-| `unsupported` | 1 an expression, 2 a call, 3 a loan used as a value, 4 no `main` of unit, 5 a capture or a supplied argument that owns a resource or holds a future |
+| `unsupported` | 1 an expression, 2 a call, 3 a loan that another value would keep, 4 no `main` of unit, 5 a capture or a supplied argument that owns a resource or holds a future |
 | `limit` | 1 declarations, 2 bindings, 3 events, 4 resources, 5 values, 6 steps, 7 depth |
 
 An invalid outcome means the checker accepted a unit it should have
@@ -279,7 +291,8 @@ byte, which every evaluation does several times.
 ## Not yet
 
 Captures and partial applications that own a resource or hold a future,
-suspension itself, loans as values, products other than records, field
+suspension itself, loans kept inside other values, the exclusivity of a
+`mut` loan taken as a value, products other than records, field
 projection, sums beyond `option`, local `let`, effects other than `log`
 and `fail`, handlers of a failure, destructors with effects, constructor
 clauses and top-level values that hold resources are missing. The
