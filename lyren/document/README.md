@@ -91,9 +91,9 @@ negative, fractional and out-of-domain protocol numbers before conversion.
 
 ## Cost and limits
 
-A slot reserves `15 + 4 * byte_capacity + 16 * line_capacity` arena bytes.
+A slot reserves `19 + 4 * byte_capacity + 20 * line_capacity` arena bytes.
 Choose capacities at most 65,535 that fit together in the seed's 983,040-byte
-allocation area. For example, two 65,535-byte, 4,096-line slots use 655,382
+allocation area. For example, two 65,535-byte, 4,096-line slots use 688,158
 bytes. Opening, reloading and editing reuse this space. Allow additional
 arena space for inputs, string literals, copies and formatted output.
 The seed never frees allocations. Formatting measures before allocating
@@ -106,15 +106,34 @@ comparison and keeps its `line_id`. That holds for duplicates too, and for
 a no-op edit every ID survives. Each other line may adopt an equal old line
 from the replaced range, which is how a reload keeps a moved line's ID.
 A hash narrows that search, then a full byte comparison protects against
-collisions. The last equal line is adopted first and each old ID at most
-once, so no two lines of a revision share an ID. Only lines without a match
-are tokenized and parsed. A reuse copies marks, binding bytes and ordered
-holes. IDs are local to a linear revision history. Many equal or colliding
-lines inside one replaced range can make lookup quadratic.
+collisions. The k-th replaced line with some bytes adopts the k-th replaced
+old line with the same bytes. Equal lines therefore keep their order, and no
+two lines of a revision share an ID. A reload that changes only the first
+and last of the lines `a`, blank, `b`, blank and `c` keeps both blank lines'
+IDs in place. Only lines without a match are tokenized and parsed. A reuse
+copies marks, binding bytes and ordered holes. IDs are local to a linear
+revision history.
 
-Replacing one character in the middle of a 4,096-line, 40,960-byte document
-took about 88 ms per edit on Apple silicon, against 118 to 128 ms before
-lines outside the edit skipped the comparison. Opening it took about 240 ms.
+Each bucket links its lines in both directions, and each row records the
+old line it reuses. The first replaced line of its kind walks down its old
+bucket, past any lines after the replaced range, to the earliest replaced
+line, then up to the first equal one. Each later equal line continues after
+the old line that its predecessor adopted, so m equal replaced lines cost
+O(m) visits in total. `adoption_cost doc` reports the units that the
+build of a revision spent, one per visited line and one per compared byte.
+[Mode e of the limits test](../../tests/compiler/document/limits.lr) checks
+that replacing m empty lines with themselves costs exactly `5 * m - 2` units
+for m from 512 to 4,096. A line of another kind in the same bucket costs one
+visit for each search that passes it, so many distinct colliding lines in
+one replaced range can still make lookup quadratic.
+
+On Apple silicon with the native C0 build and the seed lowerer, opening
+4,096 distinct 10-byte lines `let aaa=0` through `let gbn=0` took about
+0.28 s, including process start. Replacing the value on line 2,048 took
+about 86 ms per edit, alternating between two 40,960-byte slots. Replacing
+all 4,095 lines of a document of empty lines with the same text took 0.19 s
+for the whole process. The previous rule exhausted the backend's fuel at
+256 such lines.
 
 UTF-8 validation and position conversion work across the scalar range.
 Identifier recognition covers ASCII and selected Latin, Greek, Cyrillic,

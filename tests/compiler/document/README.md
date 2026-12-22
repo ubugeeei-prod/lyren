@@ -18,7 +18,7 @@ and model means [model.lr](../../../lyren/test/model.lr).
 | Formatted ranges | runtime, compare.lr, formats.lr | Empty |
 | Direct cases | runtime, checks.lr, cases.lr | Empty |
 | Recorded lines | model, runtime, checks.lr, lines.lr | lines.jsonl |
-| Limits | runtime, checks.lr, limits.lr | One byte per run, `d`, `l` or `s` |
+| Limits | runtime, checks.lr, limits.lr | One byte per run, `d`, `e`, `l` or `s` |
 | Formatter | filter.lr | UTF-8 document |
 
 Each invocation must exit zero. A suite comparison failure prints a diagnostic
@@ -47,11 +47,13 @@ A line wholly before or after the change must keep the ID found at its old
 offset. Any other line must have a fresh ID or one from an old line with the
 same bytes. No two lines of the result may share an ID.
 
-* [cases.lr](cases.lr) has eleven groups covering the prototype assertions,
+* [cases.lr](cases.lr) has twelve groups covering the prototype assertions,
   the [hover range](../lsp/facts.lr), editor line addresses, stale and
   invalid edits, nine malformed UTF-8 inputs on open and edit, version
-  overflow, duplicate lines, no-op edits, adoption order, alias rejection,
-  reloads, binding keys, recovery and conservative formatting.
+  overflow, duplicate lines, no-op edits, alias rejection, reloads, binding
+  keys, recovery and conservative formatting. Adoption order has its own
+  group. Equal replaced lines must keep their IDs in order, including blank
+  lines around a reloaded block and two kinds that share a hash bucket.
 * [lines.lr](lines.lr) uses the existing model reader to check 16 explicit
   [records](lines.jsonl). Changing a token boundary, formatted byte, hole
   label or record count should fail.
@@ -59,6 +61,10 @@ same bytes. No two lines of the result may share an ID.
   backend's instruction budget. Mode `d` exercises 65,535 pending closers,
   `l` exercises 4,096 lines and overflow recovery, and `s` alternates
   4,096 edits between two small slots and checks collisions and ID overflow.
+  Mode `e` replaces 512, 1,024, 2,048 and 4,096 empty lines with the same
+  text. Every ID must stay on its line, and `adoption_cost` must equal the
+  hand-derived `5 * m - 2`. Before ordered adoption, 256 lines exhausted the
+  backend's fuel.
 
 ## Range replacements
 

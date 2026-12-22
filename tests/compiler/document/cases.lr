@@ -176,28 +176,49 @@ let line_identity :=
     suite_ok "unaffected duplicates keep their IDs, changed terminators and empty EOF"
   )
 
-let same_ids :=
-  | (a : revision, b : revision, line : u32) : bool -> match true with
-    | _ when line == (line_count a) -> (line_count a) == (line_count b)
-    | _ when (line_id (a, line)) == (line_id (b, line)) -> same_ids (a, b, line + 1)
-    | _ -> false
-
-// Replaced lines adopt equal replaced lines, last first and each only once.
+// Replaced lines adopt equal replaced lines in order, each only once.
 let replaced_lines :=
   | (a : revision, b : revision) -> (
     let _ := open_text (a, "k\nx\nx\nk\n", 20);
     let _ := suite_eq ("no-op", 0, edit (a, b, 20, 4, 4, ""), 0);
     let _ := verify ("no-op keeps IDs", same_ids (a, b, 0));
+    let _ := suite_eq ("no-op cost", 0, adoption_cost b, 0);
     let _ := suite_eq ("same reload", 0, reload (b, a, "k\nx\nx\nk\n", 22), 0);
     let _ := verify ("reload keeps IDs", same_ids (a, b, 0));
     let _ := suite_eq ("three copies", 0, edit (a, b, 22, 2, 6, "x\nx\nx\n"), 0);
     let _ := suite_eq ("kept", 0, line_id (b, 0), line_id (a, 0));
-    let _ := suite_eq ("last copy first", 1, line_id (b, 1), line_id (a, 2));
-    let _ := suite_eq ("then earlier", 2, line_id (b, 2), line_id (a, 1));
+    let _ := suite_eq ("first copy", 1, line_id (b, 1), line_id (a, 1));
+    let _ := suite_eq ("second copy", 2, line_id (b, 2), line_id (a, 2));
     let _ := verify ("third is fresh", (line_id (a, 3)) < (line_id (b, 3)));
     let _ := suite_eq ("suffix", 4, line_id (b, 4), line_id (a, 3));
     let _ := check_facts (b, 3, "", "");
     suite_ok "no-op edits and reloads keep IDs, copies adopt each ID once"
+  )
+
+// A reload that changes the first and last lines replaces every line. The
+// blank lines between them keep their IDs in order instead of trading them.
+// Interleaved kinds each keep their own order, and surplus old lines go.
+// The hash multiplier is 11 modulo 12, so in these 12-line slots "x\n" and
+// "l\n" share a bucket and each walk passes lines of the other kind.
+let adoption_order :=
+  | (a : revision, b : revision) -> (
+    let _ := open_text (a, "a\n\nb\n\nc\n", 30);
+    let _ := suite_eq ("reload", 0, reload (a, b, "A\n\nb\n\nC\n", 31), 0);
+    let _ := verify ("first changed", (last_id a) < (line_id (b, 0)));
+    let _ := suite_eq ("first blank", 1, line_id (b, 1), line_id (a, 1));
+    let _ := suite_eq ("moved", 2, line_id (b, 2), line_id (a, 2));
+    let _ := suite_eq ("second blank", 3, line_id (b, 3), line_id (a, 3));
+    let _ := verify ("last changed", (line_id (b, 0)) < (line_id (b, 4)));
+    let _ := open_text (a, "x\nl\nx\nl\n", 32);
+    let _ := suite_eq ("swap kinds", 0, edit (a, b, 32, 0, 8, "l\nx\nl\nx\n"), 0);
+    let _ := suite_eq ("first l", 0, line_id (b, 0), line_id (a, 1));
+    let _ := suite_eq ("first x", 1, line_id (b, 1), line_id (a, 0));
+    let _ := suite_eq ("second l", 2, line_id (b, 2), line_id (a, 3));
+    let _ := suite_eq ("second x", 3, line_id (b, 3), line_id (a, 2));
+    let _ := open_text (a, "x\nx\nx\n", 34);
+    let _ := suite_eq ("collapse", 0, edit (a, b, 34, 0, 6, "x\n"), 0);
+    let _ := suite_eq ("earliest copy", 0, line_id (b, 0), line_id (a, 0));
+    suite_ok "equal replaced lines keep their order, kinds apart, surplus dropped"
   )
 
 let reload_cases :=
@@ -276,6 +297,7 @@ let main :=
     let _ := rejections (a, b);
     let _ := line_identity (a, b);
     let _ := replaced_lines (a, b);
+    let _ := adoption_order (a, b);
     let _ := reload_cases (a, b);
     let _ := normalized a;
     let _ := recovery_order a;
