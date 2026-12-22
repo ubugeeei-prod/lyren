@@ -1,0 +1,137 @@
+// A fixed-capacity double-ended queue of words in a caller's region,
+// following deque.pop_front of lyren/.x/spec/43-operations.md. Nothing
+// allocates and nothing grows: a push onto a full deque returns its item
+// and changes nothing. A word is four bytes, least significant first.
+
+// The region holds the index of the front item, the item count and then
+// the ring of item slots. Changing the region changes the deque, as a
+// mut deque would.
+let word_deque := new bytes
+
+let deque_made := (
+  | deque_ready word_deque
+  | deque_too_small
+)
+
+let deque_push := (
+  | deque_pushed
+  | deque_full u32
+)
+
+let deque_pop := (
+  | deque_item u32
+  | deque_empty
+)
+
+let deque_word :=
+  | (region : bytes) (index : u32) : u32 -> (
+    let first := index * 4;
+    let low := (get (region, first)) + ((get (region, first + 1)) * 256);
+    let high := (get (region, first + 2)) + ((get (region, first + 3)) * 256);
+    low + (high * 65536)
+  )
+
+let store_deque_word :=
+  | (region : bytes) (index word : u32) : u32 -> (
+    let first := index * 4;
+    let _ := put (region, first, word % 256);
+    let _ := put (region, first + 1, (word / 256) % 256);
+    let _ := put (region, first + 2, (word / 65536) % 256);
+    put (region, first + 3, word / 16777216)
+  )
+
+// The whole words after the two header words. A region of 8 to 11 bytes
+// has none, so every push finds the deque full.
+let deque_capacity :=
+  | (deque : word_deque) : u32 -> (
+    let word_deque region := deque;
+    ((size region) / 4) - 2
+  )
+
+let deque_length :=
+  | (deque : word_deque) : u32 -> (
+    let word_deque region := deque;
+    deque_word region 1
+  )
+
+// An empty deque in region, or none below the two header words.
+let deque_in :=
+  | (region : bytes) : deque_made -> match (size region) < 8 with
+    | true  -> deque_too_small
+    | false -> (
+      let _ := store_deque_word region 0 0;
+      let _ := store_deque_word region 1 0;
+      deque_ready (word_deque region)
+    )
+
+// The ring slot of the item at position place from the front. Both
+// operands stay below the capacity, so the sum cannot wrap.
+let deque_slot :=
+  | (region : bytes) (place capacity : u32) : u32 -> (
+    let front := deque_word region 0;
+    ((front + place) % capacity) + 2
+  )
+
+// Add item after the last one, or return it when the deque is full.
+let push_back :=
+  | (item : u32) (deque : word_deque) : deque_push -> (
+    let word_deque region := deque;
+    let held := deque_word region 1;
+    let capacity := deque_capacity deque;
+    match held < capacity with
+      | false -> deque_full item
+      | true  -> (
+        let _ := store_deque_word region (deque_slot region held capacity) item;
+        let _ := store_deque_word region 1 (held + 1);
+        deque_pushed
+      )
+  )
+
+// Add item before the first one, or return it when the deque is full.
+let push_front :=
+  | (item : u32) (deque : word_deque) : deque_push -> (
+    let word_deque region := deque;
+    let held := deque_word region 1;
+    let capacity := deque_capacity deque;
+    match held < capacity with
+      | false -> deque_full item
+      | true  -> (
+        let front := ((deque_word region 0) + (capacity - 1)) % capacity;
+        let _ := store_deque_word region (front + 2) item;
+        let _ := store_deque_word region 0 front;
+        let _ := store_deque_word region 1 (held + 1);
+        deque_pushed
+      )
+  )
+
+// deque.pop_front: remove and return the first item.
+let pop_front :=
+  | (deque : word_deque) : deque_pop -> (
+    let word_deque region := deque;
+    let held := deque_word region 1;
+    match held with
+      | 0 -> deque_empty
+      | _ -> (
+        let capacity := deque_capacity deque;
+        let front := deque_word region 0;
+        let item := deque_word region (front + 2);
+        let _ := store_deque_word region 0 ((front + 1) % capacity);
+        let _ := store_deque_word region 1 (held - 1);
+        deque_item item
+      )
+  )
+
+// Remove and return the last item.
+let pop_back :=
+  | (deque : word_deque) : deque_pop -> (
+    let word_deque region := deque;
+    let held := deque_word region 1;
+    match held with
+      | 0 -> deque_empty
+      | _ -> (
+        let capacity := deque_capacity deque;
+        let item := deque_word region (deque_slot region (held - 1) capacity);
+        let _ := store_deque_word region 1 (held - 1);
+        deque_item item
+      )
+  )
