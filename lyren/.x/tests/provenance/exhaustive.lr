@@ -1,0 +1,411 @@
+// adjacent to the RAM rows: every request on small reservations against a byte model
+//
+// The library never checks its own answers here. Each case keeps a model
+// of one reservation: the values and initialization of its bytes, whether
+// it was released, and the range and permission of the pointer in use.
+// The model walks the requested bytes one by one, computes ends and byte
+// lengths in 64 bits from 16-bit limbs and reads values from its own
+// bytes. The library then answers the same request, and both must agree
+// on the verdict, the first rule broken and the value read.
+//
+// Cases: one-slot pools at 4096 and at 0xfffffff0, whose one-past marker
+// is the last eight-byte boundary of the address space; reservations of 0
+// through 8 bytes; no word, the first word or both words stored; live or
+// released; the owner, a shared loan of it and a byte view from offset 1.
+// Each case loads a byte, loads a u32 aligned and unaligned and stores a
+// u32 at every address of the pointer's range, forms views of 0, 1, 2, 3
+// and 1,073,741,823 elements of 1, 2, 4 and 8 bytes at its start, and
+// derives the addresses just below and just above that range.
+
+// Requests checked, kept as words: accesses at 0, views at 4 and
+// derivations at 8.
+let model_count :=
+  | (tally : bytes) (slot : u32) : u32 ->
+    pool_store_word tally slot ((pool_word tally slot) + 1)
+
+let refusal_code :=
+  | (reason : refusal) : u32 -> match reason with
+    | other_pool         -> 1
+    | dead_origin        -> 2
+    | outside_origin     -> 3
+    | wrapping_range     -> 4
+    | misaligned         -> 5
+    | read_only          -> 6
+    | uninitialized      -> 7
+    | not_owner          -> 8
+    | stale_registration -> 9
+    | other_device       -> 10
+    | no_register        -> 11
+    | register_width     -> 12
+    | register_direction -> 13
+
+// One case: the pool base, the reservation's start and length, the
+// pointer's range from low to the one-past high, whether the reservation
+// is live, whether the pointer is a shared loan, and the model's values
+// and initialization flags for the reservation's eight bytes.
+let model_case := new (u32, u32, u32, u32, u32, bool, bool, bytes, bytes)
+
+// A disagreement prints the case and both answers, then stops the program
+// with a zero division, so the suite fails. Request 1 to 3 are the loads,
+// 4 the store, 5 a view and 6 a derivation.
+let disagree :=
+  | (state : model_case) (request location expected observed : u32) : u32 -> (
+    let model_case (base, _, length, _, _, _, _, _, _) := state;
+    let _ := print (bytes "disagree at base ");
+    let _ := print_decimal base;
+    let _ := print (bytes " length ");
+    let _ := print_decimal length;
+    let _ := print (bytes " request ");
+    let _ := print_decimal request;
+    let _ := print (bytes " address ");
+    let _ := print_decimal location;
+    let _ := print (bytes ": model ");
+    let _ := print_decimal expected;
+    let _ := print (bytes ", library ");
+    let _ := print_decimal observed;
+    let _ := write 10;
+    0 / 0
+  )
+
+let compare :=
+  | (state : model_case) (request location expected observed : u32) : u32 ->
+    match expected == observed with
+      | true  -> 0
+      | false -> disagree state request location expected observed
+
+// x + y as (high, low) words.
+let wide_sum :=
+  | (x y : u32) : (u32, u32) -> (
+    let low := x + y;
+    match low < x with
+      | true  -> (1, low)
+      | false -> (0, low)
+  )
+
+// a * b as (high, low) words, from 16-bit limbs so that no partial
+// product overflows.
+let wide_product :=
+  | (a b : u32) : (u32, u32) -> (
+    let a0 := a % 65536;
+    let a1 := a / 65536;
+    let b0 := b % 65536;
+    let b1 := b / 65536;
+    let cross := ((a0 * b1) % 65536) + ((a1 * b0) % 65536);
+    let s1 := ((a0 * b0) / 65536) + cross;
+    let carried := ((a0 * b1) / 65536) + ((a1 * b0) / 65536);
+    let s2 := (carried + ((a1 * b1) % 65536)) + (s1 / 65536);
+    let s3 := ((a1 * b1) / 65536) + (s2 / 65536);
+    let high := (s2 % 65536) + ((s3 % 65536) * 65536);
+    (high, ((a0 * b0) % 65536) + ((s1 % 65536) * 65536))
+  )
+
+// Whether each of count bytes from location on lies in [low, high).
+let bytes_inside :=
+  | (low high location count : u32) : bool -> match count with
+    | 0 -> true
+    | _ -> (
+      let byte_inside := match location < low with
+        | true  -> false
+        | false -> location < high;
+      match byte_inside with
+        | false -> false
+        | true  -> bytes_inside low high (location + 1) (count - 1)
+    )
+
+// Whether the model holds each of count bytes from offset on.
+let bytes_set :=
+  | (init : bytes) (offset count : u32) : bool -> match count with
+    | 0 -> true
+    | _ -> match get (init, offset) with
+      | 0 -> false
+      | _ -> bytes_set init (offset + 1) (count - 1)
+
+let model_value :=
+  | (values : bytes) (offset count : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let rest := model_value values (offset + 1) (count - 1);
+      (get (values, offset)) + (256 * rest)
+    )
+
+let model_store :=
+  | (values init : bytes) (offset count word : u32) : u32 -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := put (values, offset, word % 256);
+      let _ := put (init, offset, 1);
+      model_store values init (offset + 1) (count - 1) (word / 256)
+    )
+
+// Once the bytes lie in the pointer's range: a write needs more than a
+// shared loan and a read needs every byte initialized.
+let model_use :=
+  | (state : model_case) (location width : u32) (writing : bool) : u32 -> (
+    let model_case (_, start, _, _, _, _, shared_loan, _, init) := state;
+    match writing with
+      | true  -> match shared_loan with
+        | true  -> 6
+        | false -> 0
+      | false -> match bytes_set init (location - start) width with
+        | true  -> 0
+        | false -> 7
+  )
+
+// The model's verdict for width bytes at location: 0 when allowed,
+// otherwise the code of the first rule broken.
+let model_access :=
+  | (state : model_case) (location width alignment : u32) (writing : bool) : u32 -> (
+    let model_case (_, _, _, low, high, live, _, _, _) := state;
+    let (end_high, _) := wide_sum location width;
+    let inside := bytes_inside low high location width;
+    let aligned := (location % alignment) == 0;
+    match true with
+      | _ when opposite live    -> 2
+      | _ when 0 < end_high     -> 4
+      | _ when opposite inside  -> 3
+      | _ when opposite aligned -> 5
+      | _                       -> model_use state location width writing
+  )
+
+// Request 1 loads a byte, 2 an aligned u32 and 3 an unaligned u32.
+let library_load :=
+  | (heap : pool) (q : pointer) (request : u32) : load -> match request with
+    | 1 -> load_u8 heap q
+    | 2 -> load_u32 heap q
+    | _ -> load_unaligned_u32 heap q
+
+let compare_load :=
+  | (heap : pool) (state : model_case) (tally : bytes) (q : pointer) (request : u32)
+    : u32 -> (
+    let model_case (_, start, _, _, _, _, _, values, _) := state;
+    let location := address q;
+    let width := match request with
+      | 1 -> 1
+      | _ -> 4;
+    let alignment := match request with
+      | 3 -> 1
+      | _ -> width;
+    let expected := model_access state location width alignment false;
+    let _ := match library_load heap q request with
+      | loaded word         -> (
+        let _ := compare state request location expected 0;
+        let model_word := model_value values (location - start) width;
+        compare state request location model_word word
+      )
+      | load_refused reason -> (
+        let observed := refusal_code reason;
+        compare state request location expected observed
+      );
+    model_count tally 0
+  )
+
+// Request 4 stores the address itself as a u32. An allowed store changes
+// the model's bytes as it changes the pool's.
+let compare_store :=
+  | (heap : pool) (state : model_case) (tally : bytes) (q : pointer) : u32 -> (
+    let model_case (_, start, _, _, _, _, _, values, init) := state;
+    let location := address q;
+    let expected := model_access state location 4 4 true;
+    let observed := match store_u32 heap q location with
+      | stored               -> 0
+      | store_refused reason -> refusal_code reason;
+    let _ := compare state 4 location expected observed;
+    let _ := match observed with
+      | 0 -> model_store values init (location - start) 4 location
+      | _ -> 0;
+    model_count tally 0
+  )
+
+// Request 6 derives a pointer at target. The model accepts the range from
+// low through the one-past high.
+let compare_derivation :=
+  | (state : model_case) (tally : bytes) (p : pointer) (target : u32) : u32 -> (
+    let model_case (_, _, _, low, high, _, _, _, _) := state;
+    let expected := match true with
+      | _ when target < low  -> 3
+      | _ when high < target -> 3
+      | _                    -> 0;
+    let observed := match at p target with
+      | derived _             -> 0
+      | derive_refused reason -> refusal_code reason;
+    let _ := compare state 6 target expected observed;
+    model_count tally 8
+  )
+
+// Every address of the pointer's range, one-past marker included.
+let access_walk :=
+  | (heap : pool) (state : model_case) (tally : bytes) (p : pointer) (location : u32)
+    : u32 -> (
+    let model_case (_, _, _, _, high, _, _, _, _) := state;
+    match high < location with
+      | true  -> 0
+      | false -> (
+        let _ := compare_derivation state tally p location;
+        let q := pointer_at p location;
+        let _ := compare_load heap state tally q 1;
+        let _ := compare_load heap state tally q 2;
+        let _ := compare_load heap state tally q 3;
+        let _ := compare_store heap state tally q;
+        access_walk heap state tally p (location + 1)
+      )
+  )
+
+// The largest power of two up to eight that divides width, found by
+// doubling from one. A width of zero aligns to one byte.
+let model_alignment :=
+  | (width power : u32) : u32 -> match true with
+    | _ when width == 0                     -> 1
+    | _ when power == 8                     -> 8
+    | _ when (width % (power * 2)) == 0     -> model_alignment width (power * 2)
+    | _                                     -> power
+
+// The model's verdict for a view of count elements of width bytes at
+// location: live, a byte length and an end below 2^32, inside the range
+// and aligned.
+let model_view :=
+  | (state : model_case) (location count width : u32) : u32 -> (
+    let model_case (_, _, _, low, high, live, _, _, _) := state;
+    let (length_high, length_low) := wide_product count width;
+    let (end_high, end_low) := wide_sum location length_low;
+    let alignment := model_alignment width 1;
+    match true with
+      | _ when opposite live                    -> 2
+      | _ when 0 < length_high                  -> 4
+      | _ when 0 < end_high                     -> 4
+      | _ when location < low                   -> 3
+      | _ when high < end_low                   -> 3
+      | _ when differs (location % alignment) 0 -> 5
+      | _                                       -> 0
+  )
+
+let view_count :=
+  | (i : u32) : u32 -> match i with
+    | 4 -> 1073741823
+    | _ -> i
+
+let view_width :=
+  | (j : u32) : u32 -> match j with
+    | 0 -> 1
+    | 1 -> 2
+    | 2 -> 4
+    | _ -> 8
+
+// Request 5: views at the pointer of every count and width above.
+let view_walk :=
+  | (heap : pool) (state : model_case) (tally : bytes) (p : pointer) (i : u32) : u32 ->
+    match i < 20 with
+      | false -> 0
+      | true  -> (
+        let count := view_count (i / 4);
+        let width := view_width (i % 4);
+        let location := address p;
+        let expected := model_view state location count width;
+        let observed := match view heap p count width with
+          | derived _             -> 0
+          | derive_refused reason -> refusal_code reason;
+        let _ := compare state 5 location expected observed;
+        let _ := model_count tally 4;
+        view_walk heap state tally p (i + 1)
+      )
+
+// Store the first word when words is 1 or more and the reservation holds
+// it, and the second when words is 2 and it holds both, in the pool and
+// in the model alike.
+let store_words :=
+  | (heap : pool) (owner : pointer) (values init : bytes) (words length : u32)
+    : u32 -> (
+    let start := address owner;
+    let _ := match true with
+      | _ when words == 0 -> 0
+      | _ when length < 4 -> 0
+      | _                 -> (
+        let _ := expect_stored (store_u32 heap owner 1144201745);
+        model_store values init 0 4 1144201745
+      );
+    match true with
+      | _ when words < 2  -> 0
+      | _ when length < 8 -> 0
+      | _                 -> (
+        let upper := pointer_at owner (start + 4);
+        let _ := expect_stored (store_u32 heap upper 2289526357);
+        model_store values init 4 4 2289526357
+      )
+  )
+
+// The pointer a case uses, its range and whether it is a shared loan:
+// kind 0 the owner, 1 a shared loan of it, 2 a byte view from offset 1.
+let case_pointer :=
+  | (heap : pool) (owner : pointer) (kind length : u32) : (pointer, u32, u32, bool) -> (
+    let start := address owner;
+    let end_marker := start + length;
+    match kind with
+      | 0 -> (owner, start, end_marker, false)
+      | 1 -> (expect_derived (share heap owner), start, end_marker, true)
+      | _ -> (
+        let inner := pointer_at owner (start + 1);
+        (expect_derived (view heap inner (length - 1) 1), start + 1, end_marker, false)
+      )
+  )
+
+let run_case :=
+  | (tally : bytes) (base length words freed kind : u32) : u32 -> (
+    let heap := create_pool 1 base 1 8;
+    let owner := expect_reserved (reserve heap length);
+    let values := alloc 8;
+    let init := alloc 8;
+    let _ := store_words heap owner values init words length;
+    let (p, low, high, shared_loan) := case_pointer heap owner kind length;
+    let live := freed == 0;
+    let _ := match live with
+      | true  -> 0
+      | false -> expect_released (release heap owner);
+    let start := address owner;
+    let state := model_case (
+      base, start, length, low, high, live, shared_loan, values, init
+    );
+    let _ := access_walk heap state tally p low;
+    let _ := view_walk heap state tally p 0;
+    let _ := compare_derivation state tally p (low - 1);
+    compare_derivation state tally p (high + 1)
+  )
+
+let expect_reserved :=
+  | (result : reservation) : pointer -> match result with
+    | reserved owner -> owner
+    | oversized      -> setup_failed 0
+    | exhausted      -> setup_failed 0
+
+// Case i: kind i % 3, freed (i / 3) % 2, words (i / 6) % 3, length
+// (i / 18) % 9 and the base by i / 162. A byte view from offset 1 needs at
+// least one byte.
+let all_cases :=
+  | (tally : bytes) (i : u32) : u32 -> match i < 324 with
+    | false -> 0
+    | true  -> (
+      let kind := i % 3;
+      let length := (i / 18) % 9;
+      let base := match i < 162 with
+        | true  -> 4096
+        | false -> 4294967280;
+      let skipped := match kind with
+        | 2 -> length == 0
+        | _ -> false;
+      let _ := match skipped with
+        | true  -> 0
+        | false -> run_case tally base length ((i / 6) % 3) ((i / 3) % 2) kind;
+      all_cases tally (i + 1)
+    )
+
+let main :=
+  | (_ : u32) -> (
+    let tally := alloc 12;
+    let _ := all_cases tally 0;
+    let _ := print (bytes "allowed and refused alike: ");
+    let _ := print_decimal (pool_word tally 0);
+    let _ := print (bytes " accesses, ");
+    let _ := print_decimal (pool_word tally 4);
+    let _ := print (bytes " views and ");
+    let _ := print_decimal (pool_word tally 8);
+    let _ := print (bytes " derivations agree with the byte model\n");
+    0
+  )

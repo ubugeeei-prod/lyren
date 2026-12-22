@@ -20,8 +20,9 @@ integer rejected E11 at program byte 556
 
 A program's first line must repeat its row's id and scenario. A row
 without a program is listed as pending. After the rows the suite runs the
-adjacent programs that need a unit of their own. The whole listing must
-match [rows.txt](rows.txt).
+adjacent programs that need a unit of their own, last the
+[byte model](../../../lyren/.x/tests/provenance/README.md#byte-model)
+cross-check. The whole listing must match [rows.txt](rows.txt).
 
 On Darwin, build the runner as CI does, with the binder and the Darwin
 process linker, and replace `build` in a private copy of
