@@ -262,6 +262,15 @@ per byte. A lexer without the check past U+10FFFF passed all 99 earlier
 cases and the random draws but fails `past_max`, and one without the
 check of overlong four-byte forms fails `overlong_four`.
 
+Six more hold edges. A closing run followed by a comma, a bracket or a
+semicolon still closes its multiline string, the last Greek letter
+U+03CE starts a name and the last combining mark U+036F continues one,
+and a backslash at the end of input leaves one error token that ends
+there. A lexer that took no comma after a run made the rest of the input
+one error token and failed `run_comma`, and one whose escape stepped
+over the end of input read past it and failed `escape_at_end` at the
+token limit.
+
 Six read malformed UTF-8 in line comments, which the source profile
 diagnoses like any other byte outside UTF-8. In `// c<ff>d` the comment
 ends before `ff`, which is one error token, and `d` lexes as code, as
@@ -312,7 +321,7 @@ observation and [checks.lr](checks.lr) alone. The runner checks its
 summary line:
 
 ```text
-tokens: 107 cases, 8000 holes and 15000 lines in one literal, 10000 unclosed, 1 edit, 2000 random
+tokens: 113 cases, 8000 holes and 15000 lines in one literal, 10000 unclosed, 1 edit, 2000 random
 ```
 
 [contents.lr](contents.lr) reads the contents of 28 literals and 6 byte
