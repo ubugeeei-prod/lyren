@@ -9,9 +9,10 @@ selects, each resource it destroys and where. It is the evaluator that
 checker's fragment. It trusts the checker's verdict, so run the checker
 first.
 
-Concatenate the five parser sources, then `words.lr` and `print.lr` from
-[lyren/elaborate](../elaborate/), then these files in this order with
-one LF between files.
+Like the checker, the evaluator loads the tree image that the parse
+filter wrote. Concatenate `lyren/syntax/arena.lr`, then `tree.lr`,
+`words.lr` and `print.lr` from [lyren/elaborate](../elaborate/), then
+these files in this order with one LF between files.
 
 1. [arena.lr](arena.lr) holds the registers, tables, limits, outcomes and
    events.
@@ -22,10 +23,14 @@ one LF between files.
 5. [run.lr](run.lr) calls `main` and checks that nothing leaked.
 6. [observe.lr](observe.lr) reports a run in one line.
 
-Append [main.lr](main.lr) for the filter. Request `R` runs the unit.
+Append [main.lr](main.lr) for the filter. Request `R` runs the unit in
+the image that follows it. Trimmed, the filter takes 35,974 bytes.
 
 ```text
-$ printf R | cat - lyren/.x/tests/guards/fallback.lr | interpret
+$ printf I | cat - lyren/.x/tests/guards/fallback.lr | parse > fallback.image
+$ printf C | cat - fallback.image | elaborate
+accepted
+$ printf R | cat - fallback.image | interpret
 entries 1 body recover drops recover value 2
 ```
 

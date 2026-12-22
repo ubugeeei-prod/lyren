@@ -7,9 +7,13 @@ types, options, shared and exclusive loans, effects and ownership. S0,
 C0 and the [dependent checker](../compiler/dependent/) keep their own
 rules.
 
-Concatenate the five parser sources `arena.lr`, `lexer.lr`,
-`expressions.lr`, `groups.lr` and `clauses.lr`, then these files in this
-order with one LF between files.
+The checker does not parse. The parse filter writes a tree image, and
+the checker loads it, so its unit carries only the parser's arena. Build
+the parse filter from the five parser sources `arena.lr`, `lexer.lr`,
+`expressions.lr`, `groups.lr` and `clauses.lr` and [parse.lr](parse.lr).
+For the checker, concatenate `lyren/syntax/arena.lr`,
+[tree.lr](tree.lr), then these files in this order with one LF between
+files.
 
 1. [arena.lr](arena.lr) holds the registers, tables, limits, verdicts and
    effect sets.
@@ -28,17 +32,29 @@ order with one LF between files.
    guard replay share it.
 9. [report.lr](report.lr) prints a verdict.
 
-Append [main.lr](main.lr) for the filter. The unit exceeds C0's 81,919
-input bytes, so drop indentation and whole-line comments with
-[bind_input.lr](../build/native/bind_input.lr) before compiling, as the
-workspace builder does. The filter reads a request byte, then the source.
-Request `C` prints `accepted` or the verdict and its source offset. The
-trimmed filter takes 80,559 of those bytes.
+Append [main.lr](main.lr) for the filter. Drop indentation and
+whole-line comments with [bind_input.lr](../build/native/bind_input.lr)
+before compiling, as the workspace builder does. Trimmed, the filter
+takes 50,277 of C0's 81,919 input bytes and the parse filter 39,555.
+Each filter reads a request byte first. Request `I` of the parse filter
+writes the image of its source, and request `C` of the checker prints
+`accepted` or the verdict and its source offset.
 
 ```text
-$ printf C | cat - lyren/.x/tests/guards/log.lr | elaborate
+$ printf I | cat - lyren/.x/tests/guards/log.lr | parse > log.image
+$ printf C | cat - log.image | elaborate
 rejected effect@407
 ```
+
+An image holds a header, the source and the node records, which load at
+the addresses they had in the parser's arena. [tree.lr](tree.lr) mirrors
+the parser's twenty node kinds, and the image carries the parser's own
+codes for them, so a renumbered kind fails the load instead of
+misreading a tree. A malformed image is an unsupported tree. A syntax
+limit makes the parse filter print only `L<reason>@<offset>` and trap.
+Both filters move the image one byte per call: the 54,776-byte unit
+below has a 391,355-byte image, which took 0.21 s of user time to write
+and 0.13 s to read and check.
 
 ## Fragment
 
@@ -145,9 +161,9 @@ ends with a verdict.
 
 The arena takes 98,368 bytes beside the syntax arena. On Apple silicon
 a 54,776-byte unit of 400 functions, each matching an option with a
-guarded arm, took 0.48 s to read, parse and check. Parsing alone took
-0.30 s. Before declaration names were hashed, the same unit ran out of
-native fuel after 1.2 s.
+guarded arm, took 0.48 s of user time to read, parse and check in one
+process. Parsing alone took 0.30 s. Before declaration names were
+hashed, the same unit ran out of native fuel after 1.2 s.
 
 ## Not yet
 
