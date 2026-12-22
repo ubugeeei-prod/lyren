@@ -317,10 +317,13 @@ let write_cell :=
   )
 
 // An input of type mut t holds what it lends alone once its call starts:
-// no other input of the call may hold the same resource, lent or owned.
-// A reader inside an argument's own call has ended by then. A call that
-// would start with both stops before its body: invalid 6. Give whether
-// the inputs from pattern on, bound from index, may start the call.
+// no other input of the call may hold the same resource, lent or owned,
+// and no call around it that has not started may hold it as a loan, as
+// reserve does in reserve stream (refill stream), since that loan lasts
+// as long as its own call. A reader inside an argument's own call has
+// ended by then. A call that would start with both stops before its
+// body: invalid 6. Give whether the inputs from pattern on, bound from
+// index, may start the call.
 let exclusive_alone :=
   | (b v : bytes) (pattern index base at : u32) : bool -> match true with
     | _ when pattern == 0 -> true
@@ -333,22 +336,38 @@ let exclusive_alone :=
     | _ -> exclusive_alone b v (next_sibling b pattern) (index + 1) base at
 
 // Whether the input bound at index is exclusive and another binding of
-// its call, from base on, holds the same resource.
+// the running frame holds the same resource: any binding of its call,
+// from base on, or below base a loan pending for a call around it.
 let conflicting :=
   | (b v : bytes) (pattern index base : u32) : bool -> (
     let value := run_binding_value v index;
     match true with
       | _ when opposite ((input_word b pattern) == word_mut) -> false
       | _ when opposite (bears_resource v value) -> false
-      | _ -> held_elsewhere v value base index
+      | _ -> held_elsewhere v value (load_word v 20) base index
   )
 
 let held_elsewhere :=
-  | (v : bytes) (value i skip : u32) : bool -> match true with
+  | (v : bytes) (value i base skip : u32) : bool -> match true with
     | _ when i == (run_binding_count v) -> false
-    | _ when i == skip -> held_elsewhere v value (i + 1) skip
-    | _ when (run_binding_value v i) == value -> true
-    | _ -> held_elsewhere v value (i + 1) skip
+    | _ when i == skip -> held_elsewhere v value (i + 1) base skip
+    | _ when opposite ((run_binding_value v i) == value) ->
+      held_elsewhere v value (i + 1) base skip
+    | _ when opposite (i < base) -> true
+    | _ when (run_binding_state v i) == held_pending -> true
+    | _ -> held_elsewhere v value (i + 1) base skip
+
+// A call that starts, or that becomes a partial application, holds the
+// loans pending for it from index on as views from then on.
+let settle_loans :=
+  | (v : bytes) (index : u32) : u32 -> match index == (run_binding_count v) with
+    | true  -> 0
+    | false -> (
+      let _ := match (run_binding_state v index) == held_pending with
+        | true  -> set_held v index held_view
+        | false -> 0;
+      settle_loans v (index + 1)
+    )
 
 // Destroy a value: drop its resource once and then its payload, which for
 // a nominal value is its representation. An owner's custom destructor

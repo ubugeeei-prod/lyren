@@ -72,8 +72,13 @@ frame ends, in reverse order of acquisition, and a view never does.
 - A `mut` input holds what it lends alone once its call starts. A call
   whose other input holds the same resource, lent or owned, as
   `append stream stream` for a `mut` and a `ref` input, never starts:
-  invalid 6 at the call. A reader inside an argument's own call has
-  ended by then, and a copied `u32` holds no resource.
+  invalid 6 at the call. Nor does one whose resource a call around it
+  has been lent and not started yet, as `refill` in
+  `reserve stream (refill stream)`, since that loan lasts as long as
+  `reserve`. A reader inside an argument's own call has ended by then,
+  and a copied `u32` holds no resource. Until its call starts, or becomes
+  a partial application, an argument lent from a place is pending, and
+  then a view.
 - A consuming use of a view, as a result or a match subject, gives a
   loan: a value that lends the view's value and drops nothing. An
   argument or a subject binds a loan as a view, so a function can return
