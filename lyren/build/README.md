@@ -117,63 +117,11 @@ manifest's decimal byte count, LF and contents. Each reply is that
 manifest's records followed by an empty line. A rejected manifest ends
 the output with the same diagnostic as the single reader.
 
-## Plan one target
+## Plan targets
 
-Compile [plan.lr](plan.lr) with C0. Its input begins with a label and LF,
-then the records from the root and each member manifest in declaration
-order. For example, the source plan for //compiler:native is
-
-```
-lyren/bootstrap/c0/core/lexer.lr
-lyren/bootstrap/c0/core/image.lr
-lyren/bootstrap/c0/core/signatures.lr
-lyren/bootstrap/c0/core/expressions.lr
-lyren/bootstrap/c0/core/variants.lr
-lyren/bootstrap/c0/core/emit.lr
-lyren/bootstrap/c0/core/clauses.lr
-lyren/compiler/backends/native/linux_x64.lr
-lyren/compiler/backends/native/compile_entry.lr
-```
-
-The planner resolves edges before walking the requested subgraph.
-Dependencies appear before their consumers in declaration order.
-A shared target appears once. A library can be planned independently.
-Only libraries can be imported. The walk looks for cycles before any edge
-kind is checked, so a cycle through a binary is reported as a cycle (E4).
-Every acyclic edge to a non-library, reachable or not, is then E5. The
-prototype accepts up to 65534 input bytes including the label. Names are
-case sensitive. Empty path segments, backslashes, absolute paths and dot
-segments are invalid.
-
-A `.x` directory is a [development scope](../.x/spec/33-build.md#development-scopes).
-No member or source path may contain a `.x` segment. `.X` is rejected too
-because it names the same directory on a case-insensitive host. The
-workspace driver applies the same rule to every path it resolves below
-the workspace root, including manifests, sources, caches and outputs.
-Symlinks remain invalid, so an alias cannot reach a development file
-either. Workspace discovery starts above the outermost `.x` component of
-the working directory, so a product command issued inside a development
-scope never reads a manifest there. A workspace inside a `.x` directory
-is therefore not found from within it.
-
-Only an explicit request reads a development configuration. `lr test .x`
-or `lr test SCOPE/.x` checks `.x/.config.lr` with the manifest reader and
-reports a broken one like any manifest, without planning or building
-anything. A valid configuration without targets passes. Running declared
-development targets against the product is not supported yet, so such a
-configuration fails with an explicit message rather than passing.
-
-| Diagnostic | Meaning |
-| --- | --- |
-| E1 | Malformed record, label, path or input length |
-| E2 | Missing member or target |
-| E3 | Duplicate member name or target within a package |
-| E4 | Cycle reachable from the requested target |
-| E5 | Non-library dependency or unsupported library build protocol or profile |
-| E6 | Unknown profile or output format |
-| E7 | Member or source path enters a development scope |
-
-Discard output on any trap. The planner has no filesystem access.
+The [planner](plan.md) resolves labels, edges and paths without file
+access. `lr plan` prints one row per target of the workspace or package,
+dependencies first, and builds nothing. Planner errors are E1 to E8.
 
 ## Build a binary
 

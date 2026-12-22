@@ -90,6 +90,7 @@ let tag : (bytes, u32) -> u32 =
     | _ when matches (b, p, bytes "suite", 0) -> 6
     | _ when matches (b, p, bytes "depends", 0) -> 7
     | _ when matches (b, p, bytes "export", 0) -> 8
+    | _ when matches (b, p, bytes "generate", 0) -> 9
     | _ -> check (false, 1)
 
 // A trie rooted at 0 holds members. Each member row roots its own targets.
@@ -184,6 +185,15 @@ let member_path : (bytes, u32, u32) -> u32 =
       | true -> 0
       | false -> path (b, p, p)
 
+// A generate row continues with a nonempty tool and version, then any
+// arguments, which may be empty. Return the offset of its LF.
+let pinned_end : (bytes, u32) -> u32 =
+  | (b, p) -> (
+    let tool = field (b, p);
+    let version = field (b, tool);
+    (line (b, version)) - 1
+  )
+
 let index_rows : (bytes, u32, u32) -> u32 =
   | (b, i, scope) -> match (get (b, i)) == 0 with
     | true -> i
@@ -196,6 +206,7 @@ let index_rows : (bytes, u32, u32) -> u32 =
       let after = stop (b, last);
       let delimiter = match t with
         | 8 -> stop (b, field (b, last))
+        | 9 -> pinned_end (b, last)
         | 3 -> match get (b, after) with
           | 9 -> stop (b, field (b, last))
           | _ -> after
@@ -207,9 +218,10 @@ let index_rows : (bytes, u32, u32) -> u32 =
       let known = match t < 4 with
         | true -> check (active == 0, 1)
         | false -> check (0 < active, 2);
-      let named = match t == 2 with
-        | true -> true
-        | false -> (t - 5) < 2;
+      let named = match t with
+        | 2 -> true
+        | 9 -> true
+        | _ -> (t - 5) < 2;
       let unique = match named with
         | true -> (
           let clean = member_path (b, t, last);
@@ -391,14 +403,50 @@ let request : (bytes, u32) -> u32 =
   )
 
 // Package verification must cover disconnected targets and cycles too.
-let visit_all : (bytes, u32, u32) -> u32 =
-  | (b, i, n) -> match get (b, i) with
+// Only a whole plan lists generators. A lock hashes sources, and a
+// generator's output does not exist until it runs.
+let visit_all : (bytes, u32, u32, bool) -> u32 =
+  | (b, i, n, generators) -> match get (b, i) with
     | 0 -> n
     | _ -> (
-      let count = match ((kind (b, i)) - 5) < 2 with
+      let t = kind (b, i);
+      let node = match (t - 5) < 2 with
+        | true -> true
+        | false -> match generators with
+          | true -> t == 9
+          | false -> false;
+      let count = match node with
         | true -> visit (b, i, n)
         | false -> n;
-      visit_all (b, line (b, i), count)
+      visit_all (b, line (b, i), count, generators)
+    )
+
+// Copy the rest of a row up to its LF, tabs included.
+let rest : (bytes, u32) -> u32 =
+  | (b, i) -> match get (b, i) with
+    | 10 -> 0
+    | _ -> (let x = write (get (b, i)); rest (b, i + 1))
+
+// One row per target, dependencies first: kind, label and the path in its
+// package, then a generator's tool, version and arguments. Nothing in a
+// row depends on where the workspace is.
+let plan_rows : (bytes, u32, u32) -> u32 =
+  | (b, i, n) -> match i == n with
+    | true -> 0
+    | false -> (
+      let node = load (b, 327680 + (i * 2));
+      let shown = output (b, node);
+      let label = write 9;
+      let root = write 47;
+      let slash = write 47;
+      let member = output (b, field (b, owner (b, node)));
+      let colon = write 58;
+      let id = output (b, field (b, node));
+      let tab = write 9;
+      let file = output (b, value (b, node));
+      let pinned = rest (b, stop (b, value (b, node)));
+      let lf = write 10;
+      plan_rows (b, i + 1, n)
     )
 
 let main : u32 -> u32 =
@@ -409,19 +457,28 @@ let main : u32 -> u32 =
     let end = index_rows (b, start, 0);
     let mode = request (b, start);
     let graph = link (b, start);
-    match matches (b, 1, bytes "@packages", 0) with
-      | true -> (
+    let whole = matches (b, 1, bytes "@plan", 0);
+    match true with
+      | _ when whole -> (
         let plain = check (mode == 0, 1);
-        let all = visit_all (b, start, 0);
+        let all = visit_all (b, start, 0, true);
+        let kinds = library_edges (b, start);
+        plan_rows (b, 0, all)
+      )
+      | _ when matches (b, 1, bytes "@packages", 0) -> (
+        let plain = check (mode == 0, 1);
+        let all = visit_all (b, start, 0, false);
         let kinds = library_edges (b, start);
         render (b, 0, all)
       )
-      | false -> (
+      | _ -> (
         let rich = (get (b, 1)) == 33;
         let start_at = match rich with
           | true -> 2
           | false -> 1;
         let root = resolve (b, start_at);
+        // Building a generator's output is not supported yet (E8).
+        let compiled = check ((kind (b, root)) < 9, 8);
         let count = visit (b, root, 0);
         let kinds = library_edges (b, start);
         let header = match mode == 0 with
