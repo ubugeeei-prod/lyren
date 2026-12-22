@@ -16,13 +16,18 @@ rows are about loans of the whole stream and do not depend on it. In
 destruction_partial the stream's own resource stands where its
 destructor would run: the evaluator destroys it first when it destroys a
 whole stream, so a run that never names `file_stream` after `destroys`
-never ran a whole-stream destructor.
+never ran a whole-stream destructor. In destruction_cancel the suspended
+owner is a future: making it moves the stream into it, nothing runs until
+an await, and dropping it unawaited cancels it. The fragment has no
+suspension inside a running body, so a cancelled future has always taken
+everything its body would consume, and none of it has moved on yet.
 
 | Row | Program | Checked |
 | --- | --- | --- |
 | destruction_reserve | [destruction_reserve.lr](destruction_reserve.lr): `reserve stream (size stream)`, a `mut` input and a count that `size` reads through a `ref` input | accepted, `size`'s loan ends before `reserve` starts, and `grow` destroys the stream, then `buffer`, then `file` |
 | destruction_overlap | [destruction_overlap.lr](destruction_overlap.lr): `append stream stream` for a `mut` and a `ref` input | rejected ownership at the second `stream`, whose shared loan lasts as long as the call |
 | destruction_partial | [destruction_partial.lr](destruction_partial.lr): `file_stream (file := file_handle 1, buffer := fail (reason 7),)` | accepted, `open` destroys the file it gave, no whole stream is destroyed, and the failure reaches main's caller |
+| destruction_cancel | [destruction_cancel.lr](destruction_cancel.lr): `future (close stream);`, a future that takes the stream and is dropped unawaited | accepted, the cancelled future destroys the stream, then `buffer`, then `file`, each once, and `start`'s frame destroys none of them again |
 
 These rows are pending until the feature in the second column exists.
 
@@ -32,6 +37,5 @@ These rows are pending until the feature in the second column exists.
 | destruction_private, destruction_outside, destruction_change, destruction_lto | Modules, visibility and published move grants. |
 | destruction_parent, destruction_child, destruction_dependent | Nested and dependent fields. |
 | destruction_read, destruction_restore, destruction_join, destruction_borrow, destruction_disjoint | Field projection and the per-field liveness it moves. |
-| destruction_cancel | Cancellation of a suspended owner, and futures that own a resource. |
 | destruction_linear | Linear values. |
 | destruction_indices, destruction_split | Arrays, indexed places and checked splits. |
