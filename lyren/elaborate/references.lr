@@ -442,48 +442,14 @@ let read_all_references :=
 //
 // self is the scope of a binding without one. Any other scope, as super
 // or package, names an audience beyond this unit and is not in this
-// fragment. Scope words are contextual, so a local named public changes
-// nothing. A scope or an interface this filter does not read is the
+// fragment. A scope or an interface this filter does not read is the
 // missing feature visibility.
 let missing_visibility := 12
 
-let scope_self := 1
-
-let scope_public := 2
-
-let scope_word :=
-  | (b : bytes) (scope : u32) : u32 -> (
-    let inner := first_child b scope;
-    match (node_kind b inner) == tree_name with
-      | false -> 0
-      | true  -> (
-        let (length, first, second) := words_of b inner;
-        match true with
-          | _ when first == (packed 115 101 108 102) -> match length with
-            | 4 -> scope_self
-            | _ -> 0
-          | _ when opposite (length == 6) -> 0
-          | _ when opposite (first == (packed 112 117 98 108)) -> 0
-          | _ when second == (packed 105 99 0 0) -> scope_public
-          | _ -> 0
-      )
-  )
-
-let scope_binding :=
-  | (b e g : bytes) (scope : u32) : u32 -> (
-    let name := next_sibling b scope;
-    let word := scope_word b scope;
-    let found := match (node_kind b name) == tree_name with
-      | true  -> find_declaration b e name
-      | false -> 0;
-    match true with
-      | _ when word == scope_self -> 0
-      | _ when found == 0 -> unsupported e missing_visibility (node_start b scope)
-      | _ when word == scope_public -> set_flag g (found - 1) flag_public true
-      | _ -> unsupported e missing_visibility (node_start b scope)
-  )
-
-// Flag each public binding of the unit. An import's scope is not read.
+// Flag each public binding of the unit. A scope word is read by its
+// spelling, since scope words are contextual, so a local named public
+// changes nothing. {public} before an import or any other pattern stops
+// as unsupported.
 let mark_scopes :=
   | (b e g : bytes) (node : u32) : u32 -> match node with
     | 0 -> 0
@@ -491,9 +457,27 @@ let mark_scopes :=
       | false -> 0
       | true  -> (
         let scope := first_child b node;
-        let _ := match braced b scope with
-          | true  -> scope_binding b e g scope
+        let word := first_child b scope;
+        let name := next_sibling b scope;
+        let at := node_start b scope;
+        let (_, first, rest) := words_of b word;
+        let found := match (node_kind b name) == tree_name with
+          | true  -> find_declaration b e name
           | false -> 0;
+        let public_scope := match first == (packed 112 117 98 108) with
+          | true  -> rest == (packed 105 99 0 0)
+          | false -> false;
+        let self_scope := match first == (packed 115 101 108 102) with
+          | true  -> rest == 0
+          | false -> false;
+        let _ := match true with
+          | _ when opposite (braced b scope) -> 0
+          | _ when opposite ((node_kind b word) == tree_name) ->
+            unsupported e missing_visibility at
+          | _ when self_scope -> 0
+          | _ when opposite public_scope -> unsupported e missing_visibility at
+          | _ when found == 0 -> unsupported e missing_visibility at
+          | _ -> set_flag g (found - 1) flag_public true;
         mark_scopes b e g (next_sibling b node)
       )
 
@@ -553,20 +537,20 @@ let interface_clauses :=
 
 // A public binding's interface is its written type, all of an alias, or
 // else the typed clauses of a function. A value's inferred type is not
-// read. A sum, a record or a nominal type may seal what it holds, so
-// pass_sealed leaves a private name in one unsupported.
+// read. A sum, a record or a nominal type, forms 2, 5 and 6, may seal what
+// it holds, so pass_sealed leaves a private name in one unsupported.
 let read_interface :=
   | (b e g : bytes) (index : u32) : u32 -> (
     let value := declaration_value e index;
     let signature := declaration_signature b (declaration_name e index);
     let form := form_of g index;
-    let sealed := match true with
-      | _ when form == form_alias -> false
-      | _ -> type_form form;
     let mark := binding_count e;
-    let _ := match sealed with
-      | true  -> store_word g 28 pass_sealed
-      | false -> store_word g 28 pass_interface;
+    let pass := match form with
+      | 2 -> pass_sealed
+      | 5 -> pass_sealed
+      | 6 -> pass_sealed
+      | _ -> pass_interface;
+    let _ := store_word g 28 pass;
     let _ := match signature with
       | 0 -> 0
       | _ -> walk b e g (first_child b signature);
