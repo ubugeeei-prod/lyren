@@ -80,17 +80,26 @@ publishes `start_arm64.lr` for the request `demo`, `x86_64`, `arm64` and
 
 ## Root selection
 
-The root is the one top-level function of type `request -> package`.
-Its name is immaterial. Helpers of other types, such as
-`request -> target`, never compete, whatever their names. C0 has no
-top-level computed values yet, so a module exposes its build value as a
-function of the pinned request. The front end reads declared types from
-C0's symbol table after a full check. It does not match source text.
+The root is the one exported top-level function of type
+`request -> package`. Its name is immaterial. Export it with a plain
+`#pub` line, which C0 folds into the `let` below it. A private function
+of the root type is an ordinary helper, and `#pub super` or any other
+scope keeps the name inside the package. Helpers of other types, such as
+`request -> target`, never compete. C0 has no top-level computed values
+yet, so a module exposes its build value as a function of the pinned
+request. The front end reads declared types from C0's symbol table after
+a full check, then reads the directive line above each candidate.
+
+```lr
+#pub
+let project :=
+  | (_ : request) -> package (s0_7, no_targets)
+```
 
 | Diagnostic | Meaning |
 | --- | --- |
-| C12 | No root. The offset is the end of the unit. |
-| C13 | More than one root. The offset names the second. |
+| C12 | No exported root. The offset is the end of the unit. |
+| C13 | More than one exported root. The offset names the second. |
 | C14 | The root reaches a stream read or write. The offset names the function. |
 
 ## Effects
@@ -136,8 +145,6 @@ is rejected for every request.
   available. The unit is joined in a fixed order instead.
 - A function cannot be passed as an argument in C0. A map over targets is
   written for the one function it applies.
-- Every top-level declaration of the root type counts, even without
-  `#pub`. Standalone C0 does not record export directives.
 - The front end reserves `main` and the entry's local name. Module names
   share C0's global namespace with the library and the host.
 - Exports, cross-package dependencies and workspace roots are not

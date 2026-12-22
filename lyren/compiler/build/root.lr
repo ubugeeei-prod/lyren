@@ -1,12 +1,12 @@
 // lint: width=88
-// Select the build root of a configuration unit by its checked type and
-// print the entry that evaluates it. The unit joins env.std.build, the
-// comptime host and one module in that order. Nothing in the unit runs.
+// Select the exported build root of a configuration unit by its checked
+// type and print the entry that evaluates it. The unit joins env.std.build,
+// the comptime host and one module in that order. Nothing in the unit runs.
 
 // Diagnostics use the configuration reader's C codes. C12 reports a module
-// without a root at the end of the unit. C13 points at the second root.
-// C14 points at a function that the root reaches and that reads or writes
-// a stream.
+// without an exported root at the end of the unit. C13 points at the second
+// root. C14 points at a function that the root reaches and that reads or
+// writes a stream.
 let refuse :=
   | (code : u32, offset : u32) : u32 -> (
     let _ := write 67;
@@ -37,23 +37,72 @@ let wrapper_named :=
     | true  -> spelled_as (b, t - 1073741824, text)
     | false -> false
 
-// Only a function from env.std.build's request to its package qualifies.
-// Its name and every other declaration are immaterial.
-let build_root :=
+// A root maps env.std.build's request to its package.
+let root_type :=
   | (b : bytes, id : u32) : bool ->
     match wrapper_named (b, word (b, id + 8), "request") with
       | true  -> wrapper_named (b, word (b, id + 12), "package")
       | false -> false
 
+// C0 folds a #pub line into the let token below it, which keeps the offset
+// of let. A plain #pub exports the name to consumers of the package. A
+// scoped directive such as #pub super keeps it inside the package.
+let exported :=
+  | (b : bytes, at : u32) : bool -> (
+    let line := indent_start (b, at);
+    match true with
+      | _ when line == 0                 -> false
+      | _ when (get (b, line - 1)) == 10 -> plain_pub (b, line_start (b, line - 1))
+      | _ -> false
+  )
+
+let indent_start :=
+  | (b : bytes, i : u32) : u32 -> match i with
+    | 0 -> 0
+    | _ -> match get (b, i - 1) with
+      | 32 -> indent_start (b, i - 1)
+      | 9  -> indent_start (b, i - 1)
+      | _  -> i
+
+let line_start :=
+  | (b : bytes, i : u32) : u32 -> match i with
+    | 0 -> 0
+    | _ -> match get (b, i - 1) with
+      | 10 -> i
+      | _  -> line_start (b, i - 1)
+
+// "#pub" in little-endian order, then only spaces before the line ends
+// or a comment starts.
+let plain_pub :=
+  | (b : bytes, start : u32) : bool -> (
+    let mark := pub_indent (b, start);
+    match word (b, mark) with
+      | 1651863587 -> directive_end (b, pub_indent (b, mark + 4))
+      | _          -> false
+  )
+
+let directive_end :=
+  | (b : bytes, i : u32) : bool -> match get (b, i) with
+    | 10 -> true
+    | 13 -> (get (b, i + 1)) == 10
+    | 47 -> (get (b, i + 1)) == 47
+    | _  -> false
+
+// Only an exported function of the root type qualifies. Its name and every
+// other declaration are immaterial.
+let build_root :=
+  | (b : bytes, p : u32) : bool -> match root_type (b, word (b, p)) with
+    | true  -> exported (b, word (b, p - 4))
+    | false -> false
+
 // Count roots and keep the first one and the offset of the second.
 let candidate :=
   | (b : bytes, p : u32, found : (u32, u32, u32)) : (u32, u32, u32) -> (
     let (count, first, second) := found;
-    let id := word (b, p);
-    match build_root (b, id) with
+    match build_root (b, p) with
       | false -> found
       | true  -> match count with
-        | 0 -> (1, id, 0)
+        | 0 -> (1, word (b, p), 0)
         | 1 -> (2, first, word (b, p + 8))
         | _ -> (count + 1, first, second)
   )
