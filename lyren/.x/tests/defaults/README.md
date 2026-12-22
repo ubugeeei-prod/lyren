@@ -27,6 +27,7 @@ representation, so `retry_count containing 3` reads `retry_count 3`.
 | order | [order.lr](order.lr): `traced (c := ..., a := ...)` with logging initializers for b and d | accepted, `logs c,a,b,d` |
 | override | [override.lr](override.lr): `seeded (seed := 7,)` under `/ log`, whose initializer logs and rolls | accepted, no log, value `seeded (seed 7)` |
 | depend | [depend.lr](depend.lr): `size (width := 512,)` with `height : u32 := width` | accepted, value `size (width 512, height 512)` |
+| derive | [derive.lr](derive.lr): `make` derives the default of a record whose initializer acquires a `handle`, and `main` never calls it | accepted, `drops -`: nothing acquired |
 | owned | [owned.lr](owned.lr): `keep (default ()) (default ())` | accepted, `drops keep,keep` |
 | apply_scalar | [apply_scalar.lr](apply_scalar.lr): `saved ()` | rejected type |
 | range | [range.lr](range.lr): `retry_count 256` | rejected type |
@@ -40,12 +41,16 @@ representation, so `retry_count containing 3` reads `retry_count 3`.
 
 Each nominal value `main` returns is dropped once after `main` ends, which
 the run reports as `drops end`. The checker resolves each `default ()` to
-the unit entry of the type its context fixes, and the evaluator runs that
-entry as `retry_count ()` does. In row owned each call acquires its own
-`retry_count`, and `keep` drops both when it returns. In this fragment
-the acquisition of a nominal resource stands for the allocation of the
-row, since no allocation effect exists yet. In row guard the random
-source is `roll : () -> u8 / random`, whose signature names the effect.
+the unit operation of the type its context fixes, a unit entry or a
+record's empty input, and the evaluator runs it as `retry_count ()` or
+`pooled ()` does. In row owned each call acquires its own `retry_count`,
+and `keep` drops both when it returns. Row derive resolves a default
+whose initializer acquires a `handle`, and since nothing calls it, the
+run acquires nothing; calling it instead reports `drops end,end`. In
+this fragment the acquisition of a nominal resource stands for the
+allocation of these rows, since no allocation effect exists yet. In row
+guard the random source is `roll : () -> u8 / random`, whose signature
+names the effect.
 
 These rows are pending until the checker or a runner has the feature in
 the second column.
@@ -53,7 +58,7 @@ the second column.
 | Rows | Missing |
 | --- | --- |
 | abstract, generic_missing | Abstract result types with default evidence supplied through the generic interface |
-| derive, effects | An allocation effect, so construction can allocate and derivation can be seen not to |
+| effects | An allocation effect, so a default can carry allocation beside failure |
 | shared, self, consume | Copyable nominal values, local `let`, and clause values that capture a handle as a unit entry |
 | sealed, private, foreign | Visibility of constructors and representations across modules |
 | failure | Failure handling in the evaluator, which stops at a raised failure, and cleanup of initialized fields |
