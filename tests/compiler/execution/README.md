@@ -147,6 +147,18 @@ Each case changes one thing next to a row or another case.
 | [add_signature](cases/add_signature.lr) | add_input | A declared value whose signature is `u8` adds as an octet. |
 | [partial_owned_twice](cases/partial_owned_twice.lr) | partial_resource | A second call of an owning partial application finds its handle moved: `invalid 1`. The checker accepts it. |
 | [partial_unapplied](cases/partial_unapplied.lr) | partial_resource | A never-applied owning partial application drops its handle when it is dropped. |
+| [set_order](cases/set_order.lr) | argument_order | An overload set's argument runs first, then its value, a seconds handle, selects the seconds candidate, which runs and gives 2. |
+| [set_failure](cases/set_failure.lr) | argument_failure | A failing argument of a set ends the call before any candidate is selected. |
+| [set_widths](cases/set_widths.lr) | set_order | A number that a u8 and a u32 candidate both take selects neither, so the call stays `unsupported 2`, where the checker chose by the type. |
+| [set_numeral](cases/set_numeral.lr) | set_widths | A numeral selects the one candidate whose input is a number. |
+| [set_alias](cases/set_alias.lr) | set_order | An alias of meters in a candidate's input takes a meters handle and no seconds handle. |
+| [set_option](cases/set_option.lr) | set_numeral | `none` selects the option candidate over the Boolean one. |
+| [set_function](cases/set_function.lr) | set_option | A function selects the candidate whose input is an arrow. |
+| [set_closure](cases/set_closure.lr) | set_order | A clause value of two candidates is a set too. |
+| [set_modes](cases/set_modes.lr) | set_order | Candidates that lend and take their argument unlike stay `unsupported 2`, before the argument runs. |
+| [set_constructor](cases/set_constructor.lr) | set_option | A constructor clause is selected as a candidate is, so `none` selects the clause that takes an option. |
+| [set_depth](cases/set_depth.lr) | depth_within | A chain of 28 sets selects the u32 candidate at every level and gives the leaf's value. |
+| [set_frames](cases/set_frames.lr) | depth_calls | A chain of 34 sets ends with `limit 7`: selecting at the deepest level stays within B0's native frames. |
 
 ## Controls
 
@@ -249,6 +261,21 @@ Each of these changes made the replay fail when its cases were added.
   then leaks the handle: `invalid 3`.
 - Binding an owned supplied argument without leaving it empty. Case
   partial_owned_twice then drops the handle twice: `invalid 2`.
+- Before overload sets ran, every set case stopped as `unsupported 2`,
+  set_failure before its argument failed, and so did set_constructor,
+  since no input took an option.
+- Running the first candidate of a set. Case set_order then logs
+  `meters` and gives 1, and the inference replay's dispatch gives
+  `value 1`.
+- Reading an alias in a candidate's input as a type the evaluator does
+  not read. Case set_alias then stops at its seconds call as
+  `unsupported 2`.
+- Telling a u8 input from a u32 one by the value's kind. Case set_widths
+  then guesses the u32 candidate and gives 2, where the checker chose
+  the u8 one.
+- Selecting the candidate in a function of its own on the call's path,
+  as a first draft did. Cases depth_within, depth_calls and lend_frames
+  then trap natively, and the evaluator's filter exits 1 with no line.
 
 ## Run on Apple silicon
 
@@ -271,5 +298,5 @@ printf L | cat - image | ./evaluator
 ```
 
 On darwin-01 a replica of the suite's harness, whose `build` links
-Mach-O objects with the system linker, ran the whole suite in 9.7 s,
-including five compilations and 76 programs.
+Mach-O objects with the system linker, ran the whole suite in 10.4 s,
+including five compilations and 88 programs.

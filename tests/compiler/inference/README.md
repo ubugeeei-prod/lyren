@@ -49,19 +49,20 @@ at the offset, as in `rejected type at 256`, and keeps a diagnostic's
 message after a colon, so rows.txt pins where each judgment fell and
 which candidates the dependent checker offered.
 
-The [reference evaluator](../../../lyren/interpret/) reads no selection
-of the checker's yet, so an accepted row shows its selection through
-types instead: in inference_head the two candidates have different
-results, and only the meters candidate's fits the caller's annotation.
-The cases that [replay.lr](replay.lr) lists as running go on to the
-evaluator with request `R` once the checker accepts them, and its
-observation follows the verdict. Case dispatch calls the seconds
-candidate, and the evaluator stops at the call as unsupported instead
-of running the first clause, so its expectation names that run. So does
-case chosen_call, which calls the candidate a written type chose:
+An accepted row shows the checker's selection through types: in
+inference_head the two candidates have different results, and only the
+meters candidate's fits the caller's annotation. The cases that
+[replay.lr](replay.lr) lists as running go on to the
+[reference evaluator](../../../lyren/interpret/) with request `R` once
+the checker accepts them, and its observation follows the verdict. The
+evaluator reads no selection of the checker's: the argument's value
+selects the one candidate whose input may take it, which is the
+checker's choice wherever only one may. Case dispatch runs the seconds
+candidate, where running the first clause would give the meters
+candidate's 1, and case chosen_call the candidate a written type chose:
 
 ```text
-dispatch accepted; accepted unsupported 2@144
+dispatch accepted; accepted entries 0 body - drops describe value 2
 ```
 
 An expectation's `run` key names the first word of the run, which must
@@ -123,8 +124,8 @@ a rejection.
 | [chosen_effects](cases/chosen_effects.lr) | inference_arrow | A pure `meters -> u32` chooses a meters candidate that logs: an effect error. |
 | [unmatched_domain](cases/unmatched_domain.lr) | inference_arrow | No candidate takes the bool of `bool -> u32`: unsupported, never another candidate. |
 | [unchosen_value](cases/unchosen_value.lr) | inference_arrow | A written u32 has no domain, so it chooses nothing: unsupported. |
-| [chosen_call](cases/chosen_call.lr) | inference_arrow | Runs: the checker accepts a call of the chosen candidate, and the evaluator, which reads no selection, stops at the set. |
-| [dispatch](cases/dispatch.lr) | inference_head | Runs: the checker accepts `describe (seconds 5)`, and the evaluator stops at the call rather than give the meters candidate's 1. |
+| [chosen_call](cases/chosen_call.lr) | inference_arrow | Runs: the checker accepts a call of the chosen candidate, and the meters handle selects it in the evaluator too, `value 1`. |
+| [dispatch](cases/dispatch.lr) | inference_head | Runs: the checker accepts `describe (seconds 5)`, and the evaluator runs the seconds candidate, `value 2`, rather than give the meters candidate's 1. |
 | [dependent_alias](cases/dependent_alias.lr) | inference_alias | Dependent: the same u32 and `word` clauses overlap, E40, as the next-dialect checker's coverage error says. |
 | [opaque_result](cases/opaque_result.lr) | inference_result | Dependent: an input of opaque type matches neither candidate, E43, although the bool result fits one: a result type does not choose. |
 | [unknown_result](cases/unknown_result.lr) | inference_result | A signature that differs only in effects is an effect error, although the comparison stopped before it solved the unknown result. |
@@ -163,7 +164,7 @@ a rejection.
 | [group_result](cases/group_result.lr) | inference_guard | Being one function, a group whose clauses return bool and a numeral is a type error. |
 | [group_effects](cases/group_effects.lr) | inference_guard | A fallback that logs after a pure guarded clause needs the group's effects joined, which this checker lacks: unsupported. |
 | [group_apart](cases/group_apart.lr) | inference_guard | A bool clause between the u8 clauses leaves them one group, completed by the last. |
-| [group_call](cases/group_call.lr) | inference_guard | Runs: the checker accepts `pick 5`, and the evaluator, which runs no function of several clauses yet, stops at the call. |
+| [group_call](cases/group_call.lr) | inference_guard | Runs: the checker accepts `pick 5`, and the evaluator, which runs no group of one head yet, stops at the call. |
 | [long_group](cases/long_group.lr) | inference_guard | The candidate limit counts clauses: one group of 32, 31 of them guarded, checks. |
 | [longer_group](cases/longer_group.lr) | inference_guard | A 33rd clause ends the check with `limit candidates`, although the clauses form one group. |
 | [hole_render](cases/hole_render.lr) | holes | Chapter 14 infers a hole's expression like any other, and 1 checks, but how a hole renders is not in this fragment: unsupported, never accepted. |
@@ -196,7 +197,9 @@ Each of these changes made the replay fail.
 - Reading every exit 1 of the dependent checker as acceptance: row
   inference_partial, `verdict: differs from the status`.
 - The evaluator before it stopped at a set: case dispatch ran to
-  `value 1`, `verdict: names another rule`.
+  `value 1`, `verdict: names another rule`. Running a set's first
+  candidate once more gives `value 1` too, and the listing differs from
+  rows.txt.
 - Letting a private name stand in a public interface: row
   inference_export is accepted, `verdict: differs from the status`.
 - The evaluator before it skipped a binding scope: case private_helper
