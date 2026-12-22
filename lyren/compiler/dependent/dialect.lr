@@ -1,16 +1,16 @@
 // Choose a grammar before parsing. Work on bounded slices, including
 // incomplete editor buffers. Neither quoted bytes nor comments are tokens.
 let dialect_skip :=
-  | (b : bytes, i : u32, end : u32, mode : u32) : u32 -> match true with
+  | (b : bytes) (i end mode : u32) : u32 -> match true with
     | _ when i == end -> end
     | _ -> (
       let c := get (b, i);
       match mode with
         | 47 when c == 10 -> i + 1
         | 34 when c == 34 -> i + 1
-        | 34 when c == 92 -> dialect_skip (b, i + 1, end, 92)
-        | 92 -> dialect_skip (b, i + 1, end, 34)
-        | _ -> dialect_skip (b, i + 1, end, mode)
+        | 34 when c == 92 -> dialect_skip b (i + 1) end 92
+        | 92 -> dialect_skip b (i + 1) end 34
+        | _ -> dialect_skip b (i + 1) end mode
     )
 
 let dialect_digit :=
@@ -52,22 +52,22 @@ let dialect_key :=
 
 // Keep the span and base-37 hash of each name for the forward call scan.
 let dialect_token :=
-  | (b : bytes, i : u32, end : u32) : (u32, u32, u32, u32) -> match i == end with
+  | (b : bytes) (i end : u32) : (u32, u32, u32, u32) -> match i == end with
     | true -> (0, end, end, 0)
     | false -> (
       let c := get (b, i);
       let next := i + 1;
       match c with
         | _ when c < 9 -> (255, next, i, 0)
-        | 9 -> dialect_token (b, next, end)
-        | 10 -> dialect_token (b, next, end)
-        | 13 -> dialect_token (b, next, end)
-        | 32 -> dialect_token (b, next, end)
+        | 9 -> dialect_token b next end
+        | 10 -> dialect_token b next end
+        | 13 -> dialect_token b next end
+        | 32 -> dialect_token b next end
         | 47 when follows b next end 47 -> (
-          let stop := dialect_skip (b, next, end, 47);
-          dialect_token (b, stop, end)
+          let stop := dialect_skip b next end 47;
+          dialect_token b stop end
         )
-        | 34 -> (34, dialect_skip (b, next, end, 34), i, 0)
+        | 34 -> (34, dialect_skip b next end 34, i, 0)
         | 58 when follows b next end 61 -> (7, next + 1, i, 0)
         | _ when (c - 48) < 10 -> (2, next, i, 0)
         | _ when c < 95 -> (c, next, i, 0)
@@ -105,7 +105,7 @@ let type_status :=
 
 let grouped_names :=
   | (b : bytes, i : u32, end : u32) : bool -> (
-    let (k, next, _, _) := dialect_token (b, i, end);
+    let (k, next, _, _) := dialect_token b i end;
     match k with
       | 58 -> true
       | 2  -> false
@@ -132,7 +132,7 @@ let clause_kind :=
     | 62 when prev == 45 -> state
     | _ when prev == 45 -> 2
     | 124 -> (
-      let (head_kind, next, _, _) := dialect_token (b, i, end);
+      let (head_kind, next, _, _) := dialect_token b i end;
       match head_kind with
         | 40 when grouped_names (b, next, end) -> match prev with
           | 7  -> state
@@ -151,7 +151,7 @@ let introduces_name :=
 // declarations or calls. A missing closing brace stays with the parser.
 let dialect_scope :=
   | (b : bytes) (i end : u32) : u32 -> (
-    let (k, next, _, _) := dialect_token (b, i, end);
+    let (k, next, _, _) := dialect_token b i end;
     match k with
       | 0   -> end
       | 125 -> next
@@ -162,7 +162,7 @@ let dialect_scope :=
 // Only braces outside a binding header select dependent checking.
 let dialect_scan :=
   | (b : bytes) (i end prev types levels pis previous_rows : u32) : u32 -> (
-    let (k, next, _, _) := dialect_token (b, i, end);
+    let (k, next, _, _) := dialect_token b i end;
     let rows := match previous_rows with
       | 2 -> 2
       | _ -> clause_kind b next end prev k previous_rows;
@@ -234,7 +234,7 @@ let first_spelling :=
 // that follows it. Exclude grouped binders such as (next x : u32).
 let applied_name :=
   | (b : bytes) (stop end : u32) -> (
-    let (operand, _, _, _) := dialect_token (b, stop, end);
+    let (operand, _, _, _) := dialect_token b stop end;
     match operand with
       | 1 -> match grouped_names (b, stop, end) with
         | true  -> false
@@ -263,7 +263,7 @@ let ordinary_call :=
 
 let ordinary_calls :=
   | (b slots : bytes) (i end prev : u32) : bool -> (
-    let (k, next, start, hash) := dialect_token (b, i, end);
+    let (k, next, start, hash) := dialect_token b i end;
     match k with
       | 0 -> false
       | 123 when prev == 6 -> ordinary_calls b slots (dialect_scope b next end) end prev
