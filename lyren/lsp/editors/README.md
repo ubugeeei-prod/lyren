@@ -82,9 +82,30 @@ extensions directory. It contributes the `lyren` language for `.lr` files,
 grammar for reserved words, numerals, strings and comments. These editors
 start a language server only from extension code, and this repository
 ships no JavaScript, so **the extension does not start `lr lsp`**. There
-are no diagnostics, hover, completion or formatting in these editors yet.
-Other Lyren extensions, such as a proof view, should depend on
-`lyren.lyren` instead of contributing the language again.
+is no hover, completion or formatting in these editors yet. Other Lyren
+extensions, such as a proof view, should depend on `lyren.lyren` instead
+of contributing the language again.
+
+The extension also contributes the problem matcher `$lyren`. It reads the
+first line of each `lr check` or `lr lint` diagnostic,
+`PATH:LINE:COLUMN  error[CODE] TITLE`, so a task you define puts the
+findings in the Problems view. For example, in `.vscode/tasks.json`:
+
+```json
+{
+  "version": "2.0.0",
+  "tasks": [{
+    "label": "lr check",
+    "type": "process",
+    "command": "lr",
+    "args": ["check", "${file}"],
+    "problemMatcher": "$lyren"
+  }]
+}
+```
+
+Setup never writes project files such as this one. A task runs `lr` from
+the editor's `PATH`.
 
 The editors load user extensions from the `extensions.json` registry in the
 extensions directory, so setup adds one entry for `lyren.lyren-0.1.0` to its
