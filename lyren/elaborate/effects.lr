@@ -1,3 +1,77 @@
+// An effect set is a mask with one bit per operation family. C0 has no
+// bitwise operators, so the set operations walk the eight bits.
+let effect_log := 1
+
+let effect_state := 2
+
+let effect_async := 4
+
+let effect_fail := 8
+
+let effect_diverge := 16
+
+let effect_random := 32
+
+let mask_union :=
+  | (first second bit : u32) : u32 -> match 128 < bit with
+    | true  -> 0
+    | false -> (
+      let rest := mask_union first second (bit * 2);
+      match mask_has first bit with
+        | true  -> rest + bit
+        | false -> match mask_has second bit with
+          | true  -> rest + bit
+          | false -> rest
+    )
+
+let mask_within :=
+  | (inner outer bit : u32) : bool -> match 128 < bit with
+    | true  -> true
+    | false -> match mask_has inner bit with
+      | true  -> match mask_has outer bit with
+        | true  -> mask_within inner outer (bit * 2)
+        | false -> false
+      | false -> mask_within inner outer (bit * 2)
+
+// The effects of the computation being checked accumulate here: a mask
+// and at most one effect variable. A second variable leaves the effects
+// unresolved, which no guard and no bound admits. A nested declaration or
+// guard saves them, starts empty and restores them.
+let unresolved_variable := 65535
+
+let effects :=
+  | (e : bytes) : u32 -> load_word e 28
+
+let effect_variable_of :=
+  | (e : bytes) : u32 -> load_word e 52
+
+let add_effects :=
+  | (e : bytes) (mask : u32) : u32 -> store_word e 28 (mask_union (effects e) mask 1)
+
+let add_effect_variable :=
+  | (e : bytes) (variable : u32) : u32 -> (
+    let present := effect_variable_of e;
+    match true with
+      | _ when variable == 0 -> 0
+      | _ when present == 0 -> store_word e 52 variable
+      | _ when present == variable -> 0
+      | _ -> store_word e 52 unresolved_variable
+  )
+
+// An effect word holds a mask in its low byte and an effect variable,
+// counted from one, above it. Zero is pure.
+let effect_bits :=
+  | (word : u32) : u32 -> word % 256
+
+let effect_variable :=
+  | (word : u32) : u32 -> word / 256
+
+let add_effect_word :=
+  | (e : bytes) (word : u32) : u32 -> (
+    let _ := add_effects e (effect_bits word);
+    add_effect_variable e (effect_variable word)
+  )
+
 // Effect variables. A binder {e : effect} makes a rigid variable for the
 // clause that binds it. A call never copies the callee's type: it keeps
 // its own solutions on a stack, so the callee's variables are solved from
