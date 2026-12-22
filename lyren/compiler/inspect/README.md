@@ -13,6 +13,7 @@ for the images C0 emits, one declared function at a time.
 | [lookup.lr](lookup.lr) | a query, a sidecar and an image | one subject's records, or one refusal |
 | [size.lr](size.lr) | roots, a sidecar and an image | the ranges each root retains, counted once |
 | [profile.lr](profile.lr) | a request, a sidecar and its image | the image with entry traces or its sidecar |
+| [report.lr](report.lr) | that sidecar, its image and a run's output | each subject's entries out of all |
 
 The image itself comes from C0 or the pass, and the sidecar never
 changes it. A stripped image runs as before. Its sidecar can be kept,
@@ -242,6 +243,35 @@ uninstrumented image refuses it with `rejected identity`. The pass
 refuses what the inlining pass refuses, and `trace limit` when the two
 records per function would pass 65,536 records.
 
+The report reads the instrumented sidecar, exactly the image bytes it
+names and then everything a run wrote. It checks the pair and that every
+function starts with its two entry records, so the trace bytes name
+these functions, then counts up to 16 MiB of output.
+
+```text
+image 1364 4140505855
+entries 3
+own 2
+unowned 0
+subject 137 double
+span 133 175
+entered 2 of 3
+subject 181 unused
+span 177 219
+removed
+subject 225 main
+span 221 327
+entered 1 of 3
+```
+
+Each count comes with its denominator. `unused` has no code to enter, so
+it is `removed` rather than entered zero times. `own` counts the
+program's bytes and `unowned` trace bytes that name no function. An image
+without entries is refused with `not instrumented`, more than 128
+functions with `trace ambiguous` and a longer run with `run limit`. The
+trace carries no identity of its own, so a run of another image with as
+many functions would count the same way.
+
 ## Bounded traces
 
 [trace.lr](trace.lr) records events into storage the caller provides,
@@ -300,6 +330,7 @@ lower it as an ordinary program.
 | `lookup` | `identity.lr`, `sidecar.lr`, `lookup.lr` |
 | `size` | `identity.lr`, `sidecar.lr`, `functions.lr`, `size.lr` |
 | `profile` | `identity.lr`, `sidecar.lr`, `functions.lr`, `emit.lr`, `profile.lr` |
+| `report` | `identity.lr`, `sidecar.lr`, `functions.lr`, `report.lr` |
 
 [Suite 42](../../../tests/compiler/inspection/) builds all of them and
 replays the [inspection scenarios](../../.x/tests/inspection.jsonl).

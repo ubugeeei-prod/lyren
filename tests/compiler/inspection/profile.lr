@@ -46,11 +46,10 @@ let say_counts :=
       say_counts fd counts (k + 1)
     )
 
-// Run an instrumented program. Its own bytes must be what the C0 build
-// prints. The listing keeps them and the trace's counts per byte.
-let traced_run :=
-  | (place : bench) (leaf expected : bytes) : bytes -> (
-    let bench (dir, _, fd) := place;
+// Build and run an instrumented program with empty input. Returns all it
+// wrote, trace bytes included.
+let traced_output :=
+  | (dir leaf : bytes) : bytes -> (
     let image := scratch dir (append_bytes (leaf, ".traced.b0"));
     let program := scratch dir "traced";
     let _ := build (dir, append_bytes (dir, "lower3"), image, program);
@@ -58,7 +57,15 @@ let traced_run :=
     let _ := save (input, alloc 0);
     let output := scratch dir "traced.out";
     let _ := run (dir, program, input, output, false, 0);
-    let raw := load output 1024;
+    load output 1024
+  )
+
+// Run an instrumented program. Its own bytes must be what the C0 build
+// prints. The listing keeps them and the trace's counts per byte.
+let traced_run :=
+  | (place : bench) (leaf expected : bytes) : bytes -> (
+    let bench (dir, _, fd) := place;
+    let raw := traced_output dir leaf;
     let own := alloc (size raw);
     let counts := alloc 128;
     let kept := span own 0 (split_trace raw own counts 0 0);
@@ -129,9 +136,40 @@ let profile_refusals :=
     profile_refused place profile "trace_inlined" after "unsupported sidecar"
   )
 
+let report_input :=
+  | (dir sidecar image written : bytes) : bytes -> (
+    let path := scratch dir "report.in";
+    let _ := save (path, append_bytes (sidecar, append_bytes (image, written)));
+    path
+  )
+
+// The profile of the instrumented scale run: three entries, double twice
+// and main once, unused removed rather than entered zero times, and the
+// program's own two bytes. The C0 build carries no entries, and a cut
+// image is malformed.
+let report_cases :=
+  | (place : bench) (origins profile report : bytes) : u32 -> (
+    let bench (dir, _, fd) := place;
+    let (image, sidecar) := compiled dir origins "scale.lr";
+    let (traced_image, traced_sidecar) := traced dir profile "scale.lr" image sidecar;
+    let written := traced_output dir "scale.lr";
+    let input := report_input dir traced_sidecar traced_image written;
+    let answer := observe_case dir report input "profile report" fd 0;
+    let _ := require (contains answer "\nentries 3\nown 2\n", "inspection: entries");
+    let _ := require (contains answer "\nentered 2 of 3\n", "inspection: double");
+    let _ := require (contains answer "\nentered 1 of 3\n", "inspection: main");
+    let _ := require ((count_text answer "\nremoved\n" 0 0) == 1, "inspection: unused");
+    let plain := report_input dir sidecar image written;
+    let _ := profile_refused place report "report_plain" plain "not instrumented";
+    let cut := span traced_image 0 ((size traced_image) / 2);
+    let short := report_input dir traced_sidecar cut (alloc 0);
+    profile_refused place report "report_short" short "malformed image"
+  )
+
 let profile_cases :=
-  | (place : bench) (origins inline profile : bytes) : u32 -> (
+  | (place : bench) (origins inline profile report : bytes) : u32 -> (
     let _ := identity_case place origins profile;
     let _ := traced_clamp place origins profile;
+    let _ := report_cases place origins profile report;
     profile_refusals place origins inline profile
   )

@@ -2,8 +2,8 @@
 
 Suite 42 runs the [inspection scenarios](../../../lyren/.x/tests/inspection.jsonl)
 through the [inspection tools](../../../lyren/compiler/inspect/).
-[main.lr](main.lr) builds `origins`, `inline`, `lookup` and a checksum
-probe with the suite's C0, which also compiles the fixtures. Each case
+[main.lr](main.lr) builds every tool of `lyren/compiler/inspect` and a
+checksum probe with the suite's C0, which also compiles the fixtures. Each case
 runs a tool on a prepared input, checks the exit status, an empty stderr
 and the answer's shape, and adds the case's name, standard output and
 status to a listing. Seven groups of cases each run in a process forked
@@ -63,7 +63,10 @@ The cases cover these observations.
   body there starts where it did and is two records longer.
 - **Entry traces.** The instrumented scale and clamp programs write their
   own bytes unchanged. Their trace bytes count `main` once and the callee
-  twice, and clamp's branches still land inside it.
+  twice, and clamp's branches still land inside it. The report of the
+  scale run gives `double` 2 and `main` 1 of 3 entries and `unused`
+  removed, not zero. It refuses the C0 build, which has no entries, and
+  a cut image.
 - **Refusals.** A position in the leading comment or on the blank line
   after `double`, a malformed query, seven edits of the scale sidecar, a
   missing end line, a partial or missing image and one byte past the
