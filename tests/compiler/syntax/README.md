@@ -175,10 +175,18 @@ line, and a clause header that holds one keeps the arrows of its list
 unaligned. Two layouts align `| é -> 1` with `| bb -> 2`, once with the
 precomposed U+00E9 and once with e and U+0301 from `syntax_grapheme`:
 both pad the header of `é` by one space, since each `é` is one grapheme.
+
+The edit case follows `syntax_edit`. In `let s := "${f {x}}"` and
+`let g := 2` on the next line, deleting the brace that closes `{x}` leaves
+the hole open, so the closing quote starts an embedded string and the
+literal becomes one error token up to the end of its line. The second
+declaration keeps every token one byte earlier. Restoring the brace on
+the same arena gives the tokens of the clean parse again.
+
 The runner checks the summary line:
 
 ```text
-tokens: 31 cases, 8000 holes and 15000 lines in one literal, 10000 unclosed, 5 layouts
+tokens: 31 cases, 8000 holes and 15000 lines in one literal, 10000 unclosed, 5 layouts, 1 edit
 ```
 
 ## Limits

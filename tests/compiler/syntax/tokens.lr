@@ -53,6 +53,8 @@ let tokens_word :=
     | 2  -> copy_out out "number"
     | 3  -> copy_out out "string"
     | 4  -> copy_out out "error"
+    | 5  -> copy_out out "let"
+    | 9  -> copy_out out ":="
     | 10 -> copy_out out "->"
     | _  -> emit out kind
 
@@ -92,16 +94,42 @@ let tokens_listing :=
     format_copy out
   )
 
+// syntax_edit: delete the brace that closes {x} inside a hole, then put it
+// back. The hole then takes the closing quote as the start of an embedded
+// string, so the literal is one error token up to the end of its line and
+// the declaration on the next line keeps its tokens, one byte earlier.
+// Restored on the same arena, the source gives the tokens of a clean parse.
+let tokens_edit :=
+  | (b out : bytes) : u32 -> (
+    let source := "let s := \"${f {x}}\"\nlet g := 2";
+    let head := "let 0 3, name 4 5, := 6 8, ";
+    let clean := tokens_listing "clean" b out source;
+    let _ := check_require "clean" (syntax_complete b) "recovered";
+    let whole := check_join head "string 9 19, let 20 23, name 24 25, ";
+    let tail := ":= 26 28, number 29 30, end 30 30";
+    let _ := tokens_same "clean" clean (check_join whole tail);
+    let broken := tokens_listing "broken" b out "let s := \"${f {x}\"\nlet g := 2";
+    let _ := check_require "broken" (opposite (syntax_complete b)) "complete";
+    let cut := check_join head "error 9 18, let 19 22, name 23 24, ";
+    let shifted := ":= 25 27, number 28 29, end 29 29";
+    let _ := tokens_same "broken" broken (check_join cut shifted);
+    let restored := tokens_listing "restored" b out source;
+    let _ := check_require "restored" (syntax_complete b) "recovered";
+    tokens_same "restored" restored clean
+  )
+
+let tokens_same :=
+  | (id seen want : bytes) : u32 -> match check_same seen want 0 with
+    | true  -> 0
+    | false -> show_tree id seen want
+
 let tokens_cases :=
   | (b out : bytes) (i : u32) : u32 -> (
     let (id, source, want) := tokens_case i;
     match size id with
       | 0 -> i
       | _ -> (
-        let seen := tokens_listing id b out source;
-        let _ := match check_same seen want 0 with
-          | true  -> 0
-          | false -> show_tree id seen want;
+        let _ := tokens_same id (tokens_listing id b out source) want;
         tokens_cases b out (i + 1)
       )
   )
@@ -197,6 +225,7 @@ let main :=
     let _ := tokens_single "lines" b (tokens_lines 15000) 0 token_string;
     let _ := tokens_single "openers" b (tokens_unclosed 10000) 2 token_error;
     let _ := tokens_layouts b out;
+    let _ := tokens_edit b out;
     let counted := "tokens: 31 cases, 8000 holes and 15000 lines in one literal, ";
-    check_put (check_join counted "10000 unclosed, 5 layouts\n")
+    check_put (check_join counted "10000 unclosed, 5 layouts, 1 edit\n")
   )
