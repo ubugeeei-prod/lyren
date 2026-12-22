@@ -69,7 +69,9 @@ only where an arm kept it, as destruction_conditional asks of a field.
 After two matches whose inner arm consumed it, the buffer is not
 definitely live, as destruction_join asks. released_snapshots runs forty
 matches in a row over 64 bindings, each of whose snapshots is released
-before the next one starts. The next three fail before and after the
+before the next one starts, and in reused_snapshot a later match reuses
+the bytes of an earlier one and starts from its own bindings' states.
+The next three fail before and after the
 stream is published, next to destruction_partial. The next two write a
 cell, as chapter 26 writes a field: the write destroys the old contents
 once, where it runs, and new contents that fail store and drop nothing.
@@ -112,6 +114,7 @@ its body, and one that only reads takes nothing.
 | [nested_join](cases/nested_join.lr) | join | An inner arm consumed the buffer, so consuming it after both matches is rejected. Run anyway down that arm: invalid 1. |
 | [nested_paths](cases/nested_paths.lr) | join | Every path through both matches consumes the buffer once. |
 | [released_snapshots](cases/released_snapshots.lr) | join | Forty matches in a row, each saving 128 bytes of moved states, fit the 4,096 bytes of snapshots one at a time. |
+| [reused_snapshot](cases/reused_snapshot.lr) | join | The second inner match reuses the snapshot bytes in which the first one's arm moved `a`, and `b`, bound at the same place, is still live after it. |
 | [failing_initializer](cases/failing_initializer.lr) | partial | The buffer's initializer fails: the record's frame destroys only the file. |
 | [published_failure](cases/published_failure.lr) | partial | A failure after construction destroys the whole stream, then its buffer and its file. |
 | [failing_third](cases/failing_third.lr) | partial | Two fields are made before the third fails: they are released from the last one made, `second,first`, and no `triple` is destroyed. |
@@ -187,8 +190,11 @@ as the checker did before it reborrowed one, rejects case
 reborrowed_reader as a type error, and letting a shared loan pass to a
 `mut` input accepts case strengthened: both stop with `verdict: differs
 from the status`. The others change `lend_argument`, `end_loans` and
-`close_snapshot`.
+the snapshots.
 
+- Leaving a snapshot's union row as an earlier match left it: case
+  reused_snapshot is rejected at `consume b`, `verdict: differs from the
+  status`.
 - Never releasing a match's snapshot: case released_snapshots ends with
   `limit snapshots` at its 33rd match, `verdict: differs from the
   status`.
@@ -244,7 +250,7 @@ printf D | cat - image | ./evaluator
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite, five
-compilations, 43 programs and the 344 of the loan matrix included, in
-4.3 s of user time and 14.2 s of wall time while other builds shared
+compilations, 44 programs and the 344 of the loan matrix included, in
+4.3 s of user time and 16.8 s of wall time while other builds shared
 the machine. On Linux CI the 516 programs of #831 took the suite from
 3.7 to 8.9 seconds.
