@@ -90,5 +90,5 @@ cat lyren/syntax/{arena,lexer,expressions,groups,clauses}.lr \
 ```
 
 Trim each unit with `bind_input.lr`, compile it with C0, lower it and
-link it. On darwin-01 the trimmed filter takes 56,576 bytes, the parse
-filter 39,669, the evaluator 39,224 and the comparator 49,633.
+link it. On darwin-01 the trimmed filter takes 59,426 bytes, the parse
+filter 39,669, the evaluator 39,370 and the comparator 49,633.
