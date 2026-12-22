@@ -15,15 +15,31 @@ let c0_image :=
     image
   )
 
+// Two buffers of one size for comparing files. The harness's identical
+// takes a new pair from the arena on every call, which the suite cannot
+// afford for every module.
+let spare_pair := new (bytes, bytes)
+
+let same_file :=
+  | (spare : spare_pair) (reference actual : bytes) -> (
+    let spare_pair (left, right) := spare;
+    let expected := checked (open_file (reference, 0, 0), reference);
+    let observed := checked (open_file (actual, 0, 0), actual);
+    let compared := compare_chunks (expected, observed, left, right);
+    let _ := checked (host_close observed, actual);
+    let _ := checked (host_close expected, reference);
+    require (compared == 0, actual)
+  )
+
 // Two emissions of the same image must agree byte for byte.
 let wasm_module :=
-  | (dir image name : bytes) -> (
+  | (dir image name : bytes) (spare : spare_pair) -> (
     let emitter := scratch_file dir "wasm/wasm1";
     let first := scratch_file dir (append_bytes (name, ".wasm"));
     let again := scratch_file dir (append_bytes (name, "-again.wasm"));
     let _ := run (dir, emitter, image, first, false, 0);
     let _ := run (dir, emitter, image, again, false, 0);
-    let _ := identical (first, again);
+    let _ := same_file spare first again;
     first
   )
 
@@ -144,20 +160,21 @@ let share_unit :=
 let page_modules := new (bytes, bytes, bytes, bytes, bytes, bytes, bytes)
 
 let playground_modules :=
-  | (dir buf : bytes) -> (
-    let compiled := wasm_module dir "lyren/bootstrap/c0/core/compiler.b0" "compiler";
+  | (dir buf : bytes) (spare : spare_pair) -> (
+    let c0 := "lyren/bootstrap/c0/core/compiler.b0";
+    let compiled := wasm_module dir c0 "compiler" spare;
     let checking := c0_image dir (checker_unit dir buf) "playground-checker";
-    let checker := wasm_module dir checking "checker";
+    let checker := wasm_module dir checking "checker" spare;
     let lowering := c0_image dir (backend_unit dir buf) "playground-backend";
-    let backend := wasm_module dir lowering "backend";
+    let backend := wasm_module dir lowering "backend" spare;
     let locating := c0_image dir (locator_unit dir buf) "playground-locate";
-    let locator := wasm_module dir locating "locate";
+    let locator := wasm_module dir locating "locate" spare;
     let summary := playground_file "inspect.lr";
     let inspecting := c0_image dir summary "playground-inspect";
-    let inspector := wasm_module dir inspecting "inspect";
+    let inspector := wasm_module dir inspecting "inspect" spare;
     let sharing := c0_image dir (share_unit dir buf) "playground-share";
-    let sharer := wasm_module dir sharing "share";
+    let sharer := wasm_module dir sharing "share" spare;
     let linting := c0_image dir "lyren/tooling/lint.lr" "playground-lint";
-    let linter := wasm_module dir linting "lint";
+    let linter := wasm_module dir linting "lint" spare;
     page_modules (compiled, checker, backend, locator, inspector, sharer, linter)
   )

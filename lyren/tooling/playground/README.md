@@ -229,11 +229,15 @@ Linux in the native job.
 * A page built around one small module decodes, block by block, to that
   module with an independent base64 encoder. The scripts use the stated
   limits.
-* An empty input, an oversized count, invalid UTF-8, a trailing byte, a
-  missing or short frame, source in a module slot, a WASI command, a
-  table row without a hint, an empty table, and scripts that are cut
-  short, start elsewhere or hold a non-ASCII byte each fail without
-  output.
+* With that small module in every slot, an empty input, an oversized
+  count, invalid UTF-8, a trailing byte, a missing or short frame, source
+  in a module slot, a WASI command, a table row without a hint, an empty
+  table, and scripts that are cut short, start elsewhere or hold a
+  non-ASCII byte each fail without output.
+
+The suite runs in 1 MiB of B0 memory and never frees any, so it compares
+modules with buffers it allocates once, and its refusals write small
+frames.
 
 No browser or Wasm engine runs in CI. The scripts and the engine's
 handling of the modules need a browser check: open the page from disk,
