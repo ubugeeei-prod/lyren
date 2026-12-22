@@ -87,19 +87,23 @@ bars in a group: two sums, a callback whose first header meets an arrow
 and `(| x | y -> 1)`, a sum that keeps `-> 1` as an error. Six cases read
 the reserved glyphs and names beyond ASCII: `→` and `∨` in sibling
 clauses, `∀` as `forall`, `¬`, `∧` and `≤` by precedence, a Greek
-signature, a malformed byte and a snowman, each one error token.
+signature, a malformed byte and a snowman, each one error token. Four
+read a postfix `with`: `each xs with` and two clauses, the constructors
+of `new u8 with | () -> 3 | (n : u8) -> n`, a match subject that `with`
+still ends, and `new u8 with` alone, which keeps `(missing arms@11)`.
 
-Seven layouts pin arrow alignment and sums: three typed clauses aligned
-like a table, guarded arms aligned with the guard, a single clause, a
-header broken by a comment and a header one byte past 88, which stay
-unaligned, the `option` declaration of the
+Eight layouts pin arrow alignment, sums and callbacks: three typed
+clauses aligned like a table, guarded arms aligned with the guard, a
+single clause, a header broken by a comment and a header one byte past
+88, which stay unaligned, the `option` declaration of the
 [language chapter](../../../lyren/.x/spec/02-language.md), one constructor
-per line, and headers aligned by scalars with `α` and `→` kept.
+per line, headers aligned by scalars with `α` and `→` kept, and the
+constructor clauses of a `new` declaration, one level below it.
 
 It then reads the 11 top-level fixtures in
 [tests/dependent](../../dependent/). Each must parse completely, lay out
 to the same tree and format to itself. The runner checks the summary
-line, `sources: 23 cases, 7 layouts, 11 files at a fixed point`.
+line, `sources: 27 cases, 8 layouts, 11 files at a fixed point`.
 
 ## Limits
 

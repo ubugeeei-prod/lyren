@@ -430,13 +430,53 @@ let parse_infix_rest :=
       | _ -> left
   )
 
+// The last of a head and the arguments linked after it.
+let last_argument :=
+  | (b : bytes) (node : u32) : u32 -> match next_sibling b node with
+    | 0 -> node
+    | _ -> last_argument b (next_sibling b node)
+
+// Outside a slot, with after an operand passes the clause list that
+// follows as its last argument: each xs with | x -> body reads as each xs
+// (| x -> body), and new u8 with | () -> 3 gives new its constructors.
+// The list owns every later bar of the expression, like the arms of a
+// match. In a slot, such as a match subject, with ends the slot instead.
+let parse_callback :=
+  | (b : bytes) (mode operand : u32) : u32 -> (
+    let callback := match true with
+      | _ when operand == 0      -> false
+      | _ when mode == mode_slot -> false
+      | _                        -> (cursor_kind b) == token_with;
+    match callback with
+      | false -> operand
+      | true  -> (
+        let _ := cursor_skip b;
+        let clauses := match (cursor_kind b) == token_bar with
+          | true  -> parse_clauses b
+          | false -> parse_missing b missing_arms;
+        let applied := (node_kind b operand) == tree_apply;
+        let head := match applied with
+          | true  -> first_child b operand
+          | false -> operand;
+        let _ := link_after b (last_argument b head) clauses;
+        let end := cursor_after b;
+        let node := match applied with
+          | true  -> (
+            let _ := store_word b (operand + 8) end;
+            operand
+          )
+          | false -> new_node b tree_apply 0 (node_start b operand) end;
+        adopt b node head
+      )
+  )
+
 // Each operand level counts toward the nesting limit, which bounds the
 // native call depth of the whole descent.
 let parse_infix :=
   | (b : bytes) (mode floor : u32) : u32 -> match enter b (cursor_start b) with
     | false -> 0
     | true  -> (
-      let left := parse_operand b;
+      let left := parse_callback b mode (parse_operand b);
       leave b (parse_infix_rest b mode floor left)
     )
 
