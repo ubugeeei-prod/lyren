@@ -151,6 +151,50 @@ let rejections :=
     suite_ok "invalid endpoints, versions and nine malformed UTF-8 sequences"
   )
 
+let rejects :=
+  | (title : bytes, status : u32, reason : u32) -> suite_eq (title, 0, status, reason)
+
+// 300 NUL bytes, valid or with a final 0xff. Either outgrows a 256-byte slot.
+let oversized :=
+  | (valid : bool) -> (
+    let text := alloc 300;
+    match valid with
+      | true  -> text
+      | false -> (
+        let _ := put (text, 299, 255);
+        text
+      )
+  )
+
+// When several checks fail, edit reports the first of the version, a
+// reversed range, an aliased slot, the start, the end, the replacement's
+// UTF-8 and the capacity. A reload checks the slot, the capacity and then
+// UTF-8. Offset 3 lies inside the CRLF. No rejection touches the live slot.
+let failure_order :=
+  | (a : revision, b : revision) -> (
+    let text := "ab\r\ncd";
+    let _ := open_text (a, text, 5);
+    let _ := rejects ("stale first", edit (a, b, 4, 3, 1, "x"), stale_version);
+    let _ := rejects ("then reversed", edit (a, a, 5, 2, 1, "x"), reversed_range);
+    let _ := rejects ("then aliased", edit (a, a, 5, 3, 3, "x"), aliased_snapshot);
+    let _ := rejects ("then start", edit (a, b, 5, 3, 99, "x"), split_crlf);
+    let _ := rejects ("then end", edit (a, b, 5, 0, 3, "\xff"), split_crlf);
+    let bad := oversized false;
+    let _ := rejects ("then UTF-8", edit (a, b, 5, 0, 0, bad), invalid_utf8);
+    let big := oversized true;
+    let _ := rejects ("then capacity", edit (a, b, 5, 0, 0, big), full_snapshot);
+    let _ := rejects ("reload aliased", reload (a, a, bad, 6), aliased_snapshot);
+    let _ := rejects ("reload capacity", reload (a, b, bad, 6), full_snapshot);
+    let _ := rejects ("reload UTF-8", reload (a, b, "\xff", 6), invalid_utf8);
+    let _ := expect_bytes ("live text", text_copy a, text);
+    let _ := suite_eq ("live version", 0, version a, 5);
+    let _ := check_point (a, 4, 1, 0, 4);
+    let _ := open_text (a, "", 4294967295);
+    let last := edit (a, b, 4294967295, 1, 0, "");
+    let _ := rejects ("exhausted before reversed", last, exhausted_version);
+    suite_ok "failures report in a fixed order and leave the live revision"
+  )
+
 // An inserted copy must not take the ID of an equal line outside the edit.
 let line_identity :=
   | (a : revision, b : revision) -> (
@@ -317,6 +361,7 @@ let main :=
     let _ := editor_range (a, b);
     let _ := editor_lines (a, b);
     let _ := rejections (a, b);
+    let _ := failure_order (a, b);
     let _ := line_identity (a, b);
     let _ := replaced_lines (a, b);
     let _ := adoption_order (a, b);

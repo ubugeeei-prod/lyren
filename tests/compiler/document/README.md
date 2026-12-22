@@ -57,11 +57,13 @@ fresh, every later one is fresh, and a fresh one leaves no replaced old line
 with its bytes unadopted. The last rule holds only within the library's
 adoption limit, which no fixture here reaches.
 
-* [cases.lr](cases.lr) has thirteen groups covering the prototype assertions,
+* [cases.lr](cases.lr) has fourteen groups covering the prototype assertions,
   the [hover range](../lsp/facts.lr), editor line addresses, stale and
   invalid edits, nine malformed UTF-8 inputs on open and edit, version
   overflow, duplicate lines, no-op edits, alias rejection, reloads, binding
-  keys, recovery and conservative formatting. Adoption order has its own
+  keys, recovery and conservative formatting. One group pairs failures so
+  that each adjacent pair in the documented order is decided, then checks
+  that the live revision kept its text, version and positions. Adoption order has its own
   group. Equal replaced lines must keep their IDs in order, including blank
   lines around a reloaded block and two kinds that share a hash bucket.
   Another group reloads texts that differ only in a CR or an LF of a line
@@ -114,7 +116,9 @@ bindings fixture skips that step to stay within the instruction budget.
 Every accepted edit is then reversed. A replacement can pair a CR with an
 LF on either side, as when `\r` replaces `a\r\nb\rc` in the first fixture
 and leaves `\r\n`. The inverse would need an offset inside that new CRLF,
-so the harness expects `split_crlf` there instead.
+so the harness expects `split_crlf` there instead. Each of these 17
+rejections must leave the edited revision at version 1 and the scratch
+slot holding the fresh parse it had, with the same tree.
 
 Mode `r` reloads instead. It replaces every byte range between two scalar
 boundaries with the same six texts. The boundaries include the gap inside
