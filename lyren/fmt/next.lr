@@ -1,9 +1,8 @@
 // lr fmt --next runs this filter after the lyren/syntax sources. It reads
 // next-dialect source on standard input and writes its layout. A recovered
 // source comes back byte for byte, so text that did not parse completely
-// is never rewritten. A limit writes one line that names it and its byte
-// offset, then traps, so no partial text escapes.
-let layout_output_size := 200000
+// is never rewritten. A limit writes one line that names it, then traps,
+// so no partial text escapes.
 
 // Store at most the source limit and read one byte past it. The rest of
 // an oversized input is never read or stored.
@@ -38,7 +37,8 @@ let write_decimal :=
     write (48 + (n % 10))
   )
 
-// The limits of lyren/syntax/README.md by failure reason.
+// The parser limits of lyren/syntax/README.md by failure reason. Reason 7
+// is the tree height. The parser fails with no other reason.
 let limit_name :=
   | 1 -> "source"
   | 2 -> "token"
@@ -46,9 +46,9 @@ let limit_name :=
   | 4 -> "depth"
   | 5 -> "repair"
   | 6 -> "step"
-  | 7 -> "height"
-  | _ -> "output"
+  | _ -> "height"
 
+// A parser limit names the source offset where the parse stopped.
 let report_limit :=
   | (reason at : u32) : u32 -> (
     let _ := write_text "Next-dialect ";
@@ -59,18 +59,30 @@ let report_limit :=
     write 256
   )
 
+// A layout may take no more bytes than a source, so every layout can be
+// read, formatted and checked again. One past that has no source offset
+// to name.
+let report_layout :=
+  | (_ : u32) : u32 -> (
+    let _ := write_text "Next-dialect layout exceeds ";
+    let _ := write_decimal syntax_source_limit;
+    let _ := write_text " bytes\n";
+    write 256
+  )
+
 // Only a complete tree is laid out. A recovered source comes back as read.
 let lay_out :=
   | (b out : bytes) (root length : u32) : u32 -> match syntax_format b out root with
     | true  -> write_bytes out output_start (load_word out 0)
     | false -> match syntax_complete b with
-      | true  -> report_limit failed_output 0
+      | true  -> report_layout 0
       | false -> write_bytes b syntax_source_base (syntax_source_base + length)
 
 let main :=
   | (_ : u32) -> (
     let b := alloc syntax_arena_size;
-    let out := alloc layout_output_size;
+    // The layout buffer keeps its write position and overflow flag first.
+    let out := alloc (output_start + syntax_source_limit);
     let length := read_source_bytes b 0;
     let root := syntax_parse b length;
     match syntax_failed b with

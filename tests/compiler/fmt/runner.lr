@@ -158,6 +158,53 @@ let fmt_limits :=
     fmt_expect (fmt_next (lr, laid), file laid)
   )
 
+// Copy part into text at an offset and return the offset after it.
+let fmt_put_text :=
+  | (text part : bytes) (at i : u32) : u32 -> match i < (size part) with
+    | false -> at + i
+    | true  -> (
+      let _ := put (text, at + i, get (part, i));
+      fmt_put_text text part at (i + 1)
+    )
+
+let fmt_sequence :=
+  | (text : bytes) (at element wide : u32) : u32 -> match element == 2099 with
+    | true  -> at
+    | false -> (
+      let name := match element < wide with
+        | true  -> "ab;"
+        | false -> "a;";
+      fmt_sequence text (fmt_put_text text name at 0) (element + 1) wide
+    )
+
+// Fourteen groups put each of the 2,099 elements of the sequence inside on
+// its own line, 28 spaces in: 31 bytes for a; and 32 for ab;. With the
+// opening and closing lines and the last a, the layout takes 65,519 bytes
+// plus one for each wide element.
+let fmt_nested :=
+  | (wide : u32) : u32 -> (
+    let text := alloc (4227 + wide);
+    let opened := fmt_put_text text "((((((((((((((" 0 0;
+    let listed := fmt_sequence text opened 0 wide;
+    let _ := fmt_put_text text "a))))))))))))))" listed 0;
+    literal text
+  )
+
+// A layout may take as many bytes as a source, 65,535, so it can always be
+// formatted again. One more byte fails with no output.
+let fmt_layout_limit :=
+  | (lr : u32, work : u32) : u32 -> (
+    let path := under (work, "fmt-layout.lr");
+    let _ := save (path, fmt_nested 16);
+    let largest := fmt_next (lr, path);
+    let _ := ensure ((length largest) == 65535, "Wrong largest layout.\n");
+    let _ := save (path, largest);
+    let _ := fmt_expect (fmt_next (lr, path), largest);
+    let _ := save (path, fmt_nested 17);
+    let over := append (literal "\tfmt\t--next\t", path);
+    fmt_refuse (lr, over, "lr: Next-dialect layout exceeds 65535 bytes\n")
+  )
+
 let fmt_usage :=
   | (lr : u32, args : u32) : u32 ->
     fmt_refuse (lr, args, "lr: Expected lr fmt [--next] FILE.\n")
@@ -282,6 +329,7 @@ let main :=
     let _ := fmt_attached lr;
     let _ := fmt_recovered (lr, work);
     let _ := fmt_limits (lr, work);
+    let _ := fmt_layout_limit (lr, work);
     let _ := fmt_dialects lr;
     let _ := fmt_legacy (lr, 0);
     let checked := literal "fmt: sample, attachment, recovery, limits, dialects ";
