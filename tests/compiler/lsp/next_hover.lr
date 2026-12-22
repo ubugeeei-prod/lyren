@@ -1,14 +1,18 @@
 // Hover in a next-dialect session. Join this file after next_checks.lr
 // and before next.lr.
 
-let hover_at :=
-  | (c : client, id : bytes, position : u32) -> (
+let hover_in :=
+  | (c : client, uri : bytes, id : bytes, position : u32) -> (
     let head := cat (literal "{\"jsonrpc\":\"2.0\",\"id\":", literal id, literal ",");
     let method := literal "\"method\":\"textDocument/hover\",";
-    let target := literal "\"params\":{\"textDocument\":{\"uri\":\"x\"},\"position\":";
+    let target := cat (literal "\"params\":{\"textDocument\":{\"uri\":\"", literal uri,
+      literal "\"},\"position\":");
     let _ := submit (c, cat (head, method, cat (target, position, literal "}}")));
     receive c
   )
+
+let hover_at :=
+  | (c : client, id : bytes, position : u32) -> hover_in (c, "x", id, position)
 
 // The reply of request id: plain text that is already JSON, over range.
 let hover_reply :=
@@ -84,6 +88,44 @@ let long_hover :=
     let _ := contains (reply, "\"value\":\"Contents: the first 4096 bytes\\n\\\"aaaa");
     let _ := contains (reply, "aaaa\\\"\xe2\x80\xa6\"},\"range\":");
     let _ := contains (reply, "\"end\":{\"line\":0,\"character\":5011}");
+    finish (c, 0)
+  )
+
+let refill :=
+  | (c : client, version : u32, last : u32, text : u32) : u32 ->
+    match version == last with
+      | true  -> 0
+      | false -> (
+        let _ := change (c, "y", version, next_text text);
+        let _ := receive c;
+        refill (c, version + 1, last, text)
+      )
+
+// A query reads the tree image that the diagnostics of its snapshot kept,
+// also after the host compacts its store. Each version of another source
+// of 60,000 bytes leaves its text and tree behind, so sixteen of them pass
+// the compaction threshold, and the hover of the first source then still
+// shows its literal over its whole range. Closing that source moves the
+// other one into its place with the tree of its own last version.
+let kept_tree :=
+  | (path : bytes) -> (
+    let c := next_client path;
+    let quote := literal "\\\"";
+    let letters := append (next_repeat ("a", 60000), quote);
+    let source := cat (literal "let s := ", quote, letters);
+    let _ := open_document (c, "x", "1", source);
+    let _ := receive c;
+    let _ := open_document (c, "y", "1", literal "let t := 0");
+    let _ := receive c;
+    let _ := refill (c, 2, 18, source);
+    let _ := change (c, "y", 18, replacement "let t := \\\"bb\\\"");
+    let _ := receive c;
+    let reply := hover_at (c, "1", point (0, 12));
+    let _ := contains (reply, "\"value\":\"Contents: the first 4096 bytes\\n\\\"aaaa");
+    let _ := contains (reply, "\"end\":{\"line\":0,\"character\":60011}");
+    let _ := close_document (c, "x");
+    let short := hover_in (c, "y", "2", point (0, 10));
+    let _ := contains (short, "\"value\":\"Contents: 2 bytes, 2 scalars\\n\\\"bb\\\"\"");
     finish (c, 0)
   )
 

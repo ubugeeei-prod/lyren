@@ -317,7 +317,9 @@ cursor, each after a tab. For A the offsets of both ends of the range
 and the JSON-encoded URI follow, each after a tab.
 The host sends `lsp_syntax` that byte,
 the rest as a packet and the tree image if the parse succeeded, and its
-output is the whole reply. The four next-dialect filters lie beside
+output is the whole reply. The image is the one that the snapshot's
+diagnostics kept, so a query parses only a snapshot without one, as
+[the native host](native/README.md#resource-and-failure-behavior) describes. The four next-dialect filters lie beside
 `lsp_server`, and only the child that runs one builds its path, so the
 long-lived host allocates no path per request.
 Operation 9 drops the snapshot.

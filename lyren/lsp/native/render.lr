@@ -61,13 +61,15 @@ let next_verdict :=
 // before a trap. Request V of lsp_syntax takes the checker's verdict on a
 // parsed image, at most 32 bytes after a count byte, then the image. A
 // failure travels with its first 32 bytes and the snapshot text, since no
-// image holds the source then.
+// image holds the source then. The slot keeps the image for the queries
+// of this snapshot.
 let next_items :=
-  | (server label : bytes) (snapshot : u32) -> (
+  | (server label : bytes) (slot snapshot : u32) -> (
     let (parsed, output) := next_on_text server label next_parse_tool 73 snapshot;
     let src := io_result (host_memfd label);
     let _ := match parsed with
       | true  -> (
+        let _ := keep_tree (slot, output);
         let verdict := next_verdict server label output;
         let n := chunk (length verdict, 32);
         let _ := send_byte (src, 86);
@@ -87,11 +89,15 @@ let next_items :=
 
 // An outline query carries a request byte and the encoded request ID from
 // the router. lsp_syntax reads both, then the tree image when the parse
-// succeeded, and writes the whole reply. Read the request byte before
-// consume reuses it for the ID's length.
+// succeeded, and writes the whole reply. The image that the diagnostics of
+// this snapshot kept is that parse's, so only a snapshot without one, as
+// after a limit, parses again. Read the request byte before consume reuses
+// it for the ID's length.
 let outline_input :=
-  | (server label : bytes) (data snapshot : u32) -> (
-    let (parsed, image) := next_on_text server label next_parse_tool 73 snapshot;
+  | (server label : bytes) (data snapshot tree : u32) -> (
+    let (parsed, image) := match tree with
+      | 0 -> next_on_text server label next_parse_tool 73 snapshot
+      | _ -> (true, tree);
     let fd := io_result (host_memfd label);
     let _ := transfer (data_fd 0, data + 4, fd, 0, 1);
     let _ := packet (fd, consume (data, 1));
@@ -125,11 +131,11 @@ let check_snapshot :=
   )
 
 let diagnostics :=
-  | (op uri snapshot : u32) (server label : bytes) (tools : analyzers) -> (
+  | (op uri slot snapshot : u32) (server label : bytes) (tools : analyzers) -> (
     let analyzers (_, _, lint, _, _, _, _, _) := tools;
     let (mode, error) := match op with
-      | 15 -> (15, next_items server label snapshot)
-      | 18 -> (18, next_items server label snapshot)
+      | 15 -> (15, next_items server label slot snapshot)
+      | 18 -> (18, next_items server label slot snapshot)
       | _  -> check_snapshot (op, label, snapshot, tools);
     let warnings := required (analyze_source (lint, label, snapshot));
     let fd := io_result (host_memfd label);
