@@ -13,7 +13,8 @@ check task.
 | checked_shl, checked_shr | Return shifted n for a count below 32 or invalid_shift for any other count. Bits moved past either end are discarded. |
 | check_divisor | Returns nonzero d, the evidence for a nonzero divisor word, or zero_divisor. |
 | div, mod, quot, rem | Divide a word of an `int w` or `uint w` format by checked evidence with floor or truncation. Never fail. See [integer division](#integer-division). |
-| read_container, admit | Locate the checked interface of a Container 1.0 artifact for a target, or report a miss or the framing fault. Admit it only with a matching digest. See [development containers](#development-containers). |
+| read_container, admit, fault_name | Locate the checked interface of a Container 1.0 artifact for a target, or report a miss or the named framing fault. Admit it only with a matching digest. See [development containers](#development-containers). |
+| target_descriptor | Spell the canonical target descriptor whose digest is a container's target identity, or none for noncanonical fields. |
 
 The UTF-8 scanner accepts embedded NUL. It stops at the leading byte of a
 truncated or invalid sequence. It rejects overlong encodings, surrogates,
@@ -94,11 +95,24 @@ than 1 and an unknown optional kind are skipped after their bounds are
 checked. The reader copies no bytes, and its loops are self tail calls,
 so the stack depth does not grow with the entry count.
 
+`target_descriptor triple abi endianness pointer_bits features` returns
+`canonical` with the bytes to hash: each name, the decimal width and the
+feature list, each followed by LF. Names are nonempty printable ASCII
+without space or comma. `features` holds the enabled names separated by
+single commas in strictly increasing byte order, or nothing. A zero
+width or any other field gives `not_canonical`, so a caller cannot hash
+two spellings of one target. `fault_name` gives each fault its
+constructor's name for reports.
+
 The [std suite](spec.lr) builds containers in memory: each fault, both
 sides of the count and section limits, an empty optional section, a
 higher minor with an unknown optional kind and 4,096 entries. Its digests
-are stand-in bytes, so it checks the comparison, not SHA-256. The 1 GiB
-limit is beyond C0's arena and has no case.
+are stand-in bytes, so it checks the comparison, not SHA-256. It also
+spells descriptors and refuses unsorted, repeated and empty features
+and names with a space, comma, LF or non-ASCII byte. The 1 GiB limit is
+beyond C0's arena and has no case. The
+[container replay](../.x/tests/containers/README.md) runs every row of
+containers.jsonl with real digests.
 
 ## Atomic orders
 
