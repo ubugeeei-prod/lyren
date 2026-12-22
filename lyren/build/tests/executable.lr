@@ -182,9 +182,9 @@ let release_product :=
 // Run the product once with the given stdin. A trap exits with 1 and no
 // diagnostic. A fault would report 255 through capture_in instead.
 let expect_run :=
-  | (root program : u32) (stdin : bytes) (code : u32) (expected : bytes) -> (
+  | (root program stdin : u32) (code : u32) (expected : bytes) -> (
     let input := under (root, "stdin");
-    let _ := save (input, literal stdin);
+    let _ := save (input, stdin);
     let status := capture_in (program, input, root);
     let _ := ensure ((length (stream 2)) == 0, "Scenario wrote stderr.\n");
     let output := stream 1;
@@ -203,9 +203,9 @@ let release_bounds :=
   | (root driver : u32) -> (
     let fixture := "lyren/.x/tests/execution/release.lr";
     let program := release_product root driver fixture;
-    let _ := expect_run root program "\x01" 0 "AB";
-    let _ := expect_run root program "\x02" 1 "A";
-    expect_run root program "" 1 "A"
+    let _ := expect_run root program (literal "\x01") 0 "AB";
+    let _ := expect_run root program (literal "\x02") 1 "A";
+    expect_run root program (literal "") 1 "A"
   )
 
 // computation_strict: binding the prefix prints A and B once. Each call
@@ -214,7 +214,28 @@ let strict_prefix :=
   | (root driver : u32) -> (
     let fixture := "lyren/.x/tests/computation/strict.lr";
     let program := release_product root driver fixture;
-    expect_run root program "" 0 "ABABCABD"
+    expect_run root program (literal "") 0 "ABABCABD"
+  )
+
+// Measure a cost row on C0's arena, which holds 983040 bytes when main
+// starts and releases nothing before exit. stdin sets the padding main
+// reserves before it prints P and runs the scenario. Leaving exactly the
+// peak must print PY. One byte less must trap inside the scenario.
+let arena_peak :=
+  | (root driver : u32) (fixture : bytes) (peak : u32) -> (
+    let program := release_product root driver fixture;
+    let room := 983040 - peak;
+    let _ := expect_run root program (digits room) 0 "PY";
+    expect_run root program (digits (room + 1)) 1 "P"
+  )
+
+// cost_retained, cost_move and cost_callback. A moved region must count
+// once, and eight one-byte requests must reserve eight bytes.
+let arena_peaks :=
+  | (root driver : u32) -> (
+    let _ := arena_peak root driver "lyren/.x/tests/cost/retained.lr" 80;
+    let _ := arena_peak root driver "lyren/.x/tests/cost/moved.lr" 80;
+    arena_peak root driver "lyren/.x/tests/cost/callback.lr" 8
   )
 
 let main :=
@@ -240,5 +261,6 @@ let main :=
     let _ := failed_builds root driver;
     let _ := release_bounds root driver;
     let _ := strict_prefix root driver;
+    let _ := arena_peaks root driver;
     out (literal "Checked executable builds passed.\n")
   )
