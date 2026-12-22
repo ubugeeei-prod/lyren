@@ -10,11 +10,45 @@ its named cases. It is also a dependency of the workspace check task.
 | utf8_valid_prefix | Returns the byte length of the longest well-formed UTF-8 prefix. Compare with the input length to check a whole buffer. |
 | checked_add, checked_sub, checked_mul | Return exact n on success or overflow when the unsigned 32-bit result is out of range. |
 | checked_shl, checked_shr | Return shifted n for a count below 32 or invalid_shift for any other count. Bits moved past either end are discarded. |
+| div, mod, quot, rem | Divide words of an `int w` or `uint w` format with floor or truncation. Return divided n, or zero_divisor for a zero divisor. See [integer division](#integer-division). |
 
 The UTF-8 scanner accepts embedded NUL. It stops at the leading byte of a
 truncated or invalid sequence. It rejects overlong encodings, surrogates,
 standalone continuation bytes and values above U+10FFFF. This API does
 not normalize text or count grapheme clusters.
+
+## Integer division
+
+[division.lr](division.lr) implements the
+[division contract](../.x/spec/16-division.md) for fixed-width integers
+held in a word. `int w` and `uint w` make a format for widths 1 through
+32. A value keeps its two's complement bits in the low `w` bits and zero
+above them. Bind a format once, since making it doubles a weight per bit.
+
+```lr
+let main :=
+  | (_ : u32) -> (
+    let byte := int 8;
+    match div byte 249 3 with
+      | divided word -> write word
+      | zero_divisor -> write 90
+  )
+```
+
+Here 249 is the word of -7, so this writes 253, the word of -3.
+`div` and `mod` round the quotient down, `quot` and `rem` truncate it.
+Signed and unsigned formats share one definition: the library divides
+magnitudes, then gives the results their signs. The minimum divided by
+-1 gives the minimum and remainder zero for both pairs, without a
+trapping division. A zero divisor returns `zero_divisor` from each of
+the four operations, where full Lyren infers `fail zero_divisor`.
+
+`literal_word` elaborates a sign and a magnitude, returning `in_range`
+or `out_of_range` and never wrapping. `word_parts` gives the sign and
+magnitude of a word. An operand with a bit above its width, or a width
+outside 1 through 32, traps. The
+[division programs](../.x/tests/division/README.md) check every pair of
+each format up to width 8 against an independent oracle.
 
 ## Atomic orders
 

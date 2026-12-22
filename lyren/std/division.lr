@@ -1,0 +1,169 @@
+// Integer division of lyren/.x/spec/16-division.md at a fixed width.
+// A value keeps its two's complement bits in the low bits of a word and
+// zero above them, as in storage. Signed and unsigned formats share one
+// definition of div, mod, quot and rem.
+//
+// Make a format with int or uint and bind it once, as in
+// let byte := uint 8. Its payload is the weight of the top bit,
+// 2 to the power width - 1, so no operation recomputes it.
+let integer :=
+  (
+    | signed_top u32
+    | unsigned_top u32
+  )
+
+// Full Lyren infers fail zero_divisor for a divisor not known to be
+// nonzero. S0 has no effects, so the failure returns as data.
+let division :=
+  (
+    | divided u32
+    | zero_divisor
+  )
+
+// A literal never wraps into range. -128 fits int 8 and 128 does not.
+let integer_literal :=
+  (
+    | in_range u32
+    | out_of_range
+  )
+
+// Double the weight once per bit below the top one.
+let division_double :=
+  | (width weight : u32) : u32 -> match width with
+    | 1 -> weight
+    | _ -> division_double (width - 1) (weight * 2)
+
+// A width outside 1 through 32 has no word representation. It traps
+// before any format exists.
+let division_top :=
+  | (width : u32) : u32 -> match (width - 1) < 32 with
+    | true  -> division_double width 1
+    | false -> write 256
+
+let int :=
+  | (width : u32) : integer -> signed_top (division_top width)
+
+let uint :=
+  | (width : u32) : integer -> unsigned_top (division_top width)
+
+// Whether the words carry a sign, and the weight of their top bit.
+let division_shape :=
+  | (format : integer) : (bool, u32) -> match format with
+    | signed_top top   -> (true, top)
+    | unsigned_top top -> (false, top)
+
+// Split a word into sign and magnitude. In a signed format the words
+// from the top bit up are negative, with magnitude 2 * top - word. The
+// minimum's magnitude is the top bit itself and fits even at width 32,
+// where 2 * top wraps to zero. A word with a bit above the width holds
+// no value of the format. It traps like an out-of-range byte.
+let division_operand :=
+  | (signed : bool) (top word : u32) : (bool, u32) -> match true with
+    | _ when ((top * 2) - 1) < word -> (false, write 256)
+    | _ when word < top             -> (false, word)
+    | _ when signed                 -> (true, (top * 2) - word)
+    | _                             -> (false, word)
+
+// The inverse of the split. Only the minimum divided by -1 has a
+// positive magnitude outside the range. Its magnitude is the top bit,
+// whose word is the minimum, as the width's wrapping requires.
+let division_word :=
+  | (top : u32) (negative : bool) (magnitude : u32) : u32 -> match negative with
+    | false -> magnitude
+    | true  -> match magnitude with
+      | 0 -> 0
+      | _ -> (top * 2) - magnitude
+
+let division_opposite :=
+  | (first second : bool) : bool -> match first with
+    | true  -> match second with
+      | true  -> false
+      | false -> true
+    | false -> second
+
+// Both pairs for a nonzero divisor, in the order (div, mod, quot, rem).
+// Truncation divides magnitudes, so the machine division never sees zero
+// or a signed operand. Floor differs only when the remainder is nonzero
+// and the signs are opposite. Then the quotient is one further from
+// zero and the remainder takes the divisor's sign: |y| - |r|.
+let division_pairs :=
+  | (format : integer) (x y : u32) : (u32, u32, u32, u32) -> (
+    let (signed, top) := division_shape format;
+    let (x_negative, x_magnitude) := division_operand signed top x;
+    let (y_negative, y_magnitude) := division_operand signed top y;
+    let opposite := division_opposite x_negative y_negative;
+    let quotient_magnitude := x_magnitude / y_magnitude;
+    let remainder_magnitude := x_magnitude % y_magnitude;
+    let quotient := division_word top opposite quotient_magnitude;
+    let remainder := division_word top x_negative remainder_magnitude;
+    match remainder_magnitude with
+      | 0 -> (quotient, remainder, quotient, remainder)
+      | _ when opposite -> (
+        let floored := division_word top true (quotient_magnitude + 1);
+        let complement := y_magnitude - remainder_magnitude;
+        let modulus := division_word top y_negative complement;
+        (floored, modulus, quotient, remainder)
+      )
+      | _ -> (quotient, remainder, quotient, remainder)
+  )
+
+// Round the quotient down. The remainder is zero or has the sign of y.
+let div :=
+  | (format : integer) (x y : u32) : division -> match y with
+    | 0 -> zero_divisor
+    | _ -> (
+      let (quotient, _, _, _) := division_pairs format x y;
+      divided quotient
+    )
+
+let mod :=
+  | (format : integer) (x y : u32) : division -> match y with
+    | 0 -> zero_divisor
+    | _ -> (
+      let (_, modulus, _, _) := division_pairs format x y;
+      divided modulus
+    )
+
+// Truncate the quotient toward zero. The remainder is zero or has the
+// sign of x.
+let quot :=
+  | (format : integer) (x y : u32) : division -> match y with
+    | 0 -> zero_divisor
+    | _ -> (
+      let (_, _, quotient, _) := division_pairs format x y;
+      divided quotient
+    )
+
+let rem :=
+  | (format : integer) (x y : u32) : division -> match y with
+    | 0 -> zero_divisor
+    | _ -> (
+      let (_, _, _, remainder) := division_pairs format x y;
+      divided remainder
+    )
+
+// The largest magnitude a literal of that sign can have.
+let division_limit :=
+  | (signed negative : bool) (top : u32) : u32 -> match signed with
+    | true  -> match negative with
+      | true  -> top
+      | false -> top - 1
+    | false -> match negative with
+      | true  -> 0
+      | false -> (top * 2) - 1
+
+// Elaborate a signed decimal at a format.
+let literal_word :=
+  | (format : integer) (negative : bool) (magnitude : u32) : integer_literal -> (
+    let (signed, top) := division_shape format;
+    match (division_limit signed negative top) < magnitude with
+      | true  -> out_of_range
+      | false -> in_range (division_word top negative magnitude)
+  )
+
+// The sign and magnitude of a word of the format, for printing.
+let word_parts :=
+  | (format : integer) (word : u32) : (bool, u32) -> (
+    let (signed, top) := division_shape format;
+    division_operand signed top word
+  )
