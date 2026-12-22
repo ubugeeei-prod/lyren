@@ -156,6 +156,17 @@ and suffix is a property of their ranges only. The
 [operations programs](../.x/tests/operations/README.md) check
 operations_push and operations_split.
 
+[deque.lr](deque.lr) keeps a double-ended queue of words in a caller's
+region the same way: the index of the front item, the count, then a ring
+of size / 4 - 2 slots. `deque_in region` returns `deque_ready`, or
+`deque_too_small` below eight bytes. `push_back x d` and `push_front x d`
+return `deque_pushed`, or `deque_full x` with the region unchanged.
+`pop_front d`, deque.pop_front, and `pop_back d` return `deque_item x` or
+`deque_empty`. Every operation does a constant amount of work, and a
+deque of capacity zero is always full and empty, without dividing by its
+capacity. The [deque program](../.x/tests/operations/README.md) checks
+the order of both ends across the end of the ring.
+
 ## Word channels
 
 [sync/channel.lr](sync/channel.lr) models sync.send for one sender and
