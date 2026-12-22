@@ -86,11 +86,29 @@ let client_leaf :=
   | (5 : u32) -> "tests/solver/main.lr"
   | (_ : u32) -> ""
 
-// Units: 0 the solver process, 1 the client, 2 the wire checks. The
-// process and the wire checks append one entry file to the library.
+// The kernel adapter joins the dependent checker core, whose recheck is
+// the kernel, with its own files. It includes no solver source.
+let adapter_leaf :=
+  | (0 : u32) -> "syntax.lr"
+  | (1 : u32) -> "terms.lr"
+  | (2 : u32) -> "substitution.lr"
+  | (3 : u32) -> "kernel.lr"
+  | (4 : u32) -> "check.lr"
+  | (5 : u32) -> "solver.lr"
+  | (6 : u32) -> "solver_proof.lr"
+  | (7 : u32) -> "solver_check.lr"
+  | (8 : u32) -> "solver_main.lr"
+  | (_ : u32) -> ""
+
+// Units: 0 the solver process, 1 the client, 2 the wire checks, 3 the
+// kernel adapter. The process and the wire checks append one entry file
+// to the library.
 let unit_leaf :=
   | (unit i : u32) : bytes -> match true with
     | _ when unit == 1 -> client_leaf i
+    | _ when unit == 3 -> match size (adapter_leaf i) with
+      | 0 -> ""
+      | _ -> append_bytes ("lyren/compiler/dependent/", adapter_leaf i)
     | _ when i < 6 -> library_leaf i
     | _ when 6 < i -> ""
     | _ when unit == 0 -> "solver/main.lr"
@@ -154,6 +172,49 @@ let check_report :=
       | _ -> fail "solver report differs from tests/solver/report.txt"
   )
 
+let selector :=
+  | (i : u32) -> (
+    let word := alloc 4;
+    let _ := put (word, 0, i);
+    word
+  )
+
+// One adapter process per frame keeps each kernel check within the fuel
+// of one process. A frame without a replay prints nothing.
+let kernel_lines :=
+  | (dir adapter frames : bytes) (i count : u32) (lines : bytes) : bytes ->
+    match i == count with
+      | true  -> lines
+      | false -> (
+        let input := append_bytes (dir, "kernel-input");
+        let output := append_bytes (dir, "kernel-output");
+        let _ := save input (append_bytes (selector i, frames));
+        let _ := run dir adapter input output false 0;
+        let more := append_bytes (lines, source_file output);
+        kernel_lines dir adapter frames (i + 1) count more
+      )
+
+let line_count :=
+  | (text : bytes) (i count : u32) : u32 -> match i == (size text) with
+    | true  -> count
+    | false -> match get (text, i) with
+      | 10 -> line_count text (i + 1) (count + 1)
+      | _  -> line_count text (i + 1) count
+
+// Phase B frames hold one replay per proved row. The adapter states the
+// original goal and lets the kernel check the reconstructed proof.
+let check_kernel :=
+  | (dir : bytes) -> (
+    let frames := source_file (append_bytes (dir, "frames"));
+    let rows := line_count (source_file "tests/elaboration/solver.jsonl") 0 0;
+    let adapter := append_bytes (dir, "adapter");
+    let path := append_bytes (dir, "kernel");
+    let _ := save path (kernel_lines dir adapter frames 0 rows "");
+    match checked path (compare_files ("tests/solver/kernel.txt", path)) with
+      | 0 -> 0
+      | _ -> fail "kernel report differs from tests/solver/kernel.txt"
+  )
+
 let stage :=
   | (seed dir : bytes) (step : u32) : u32 -> (
     let compiler := append_bytes (dir, "c0");
@@ -167,7 +228,9 @@ let stage :=
       )
       | 4 -> run_phase dir "A" "" "outputs"
       | 5 -> run_phase dir "B" (source_file (append_bytes (dir, "outputs"))) "second"
-      | _ -> check_report dir
+      | 6 -> check_report dir
+      | 7 -> size (build dir seed compiler 3 "adapter")
+      | _ -> check_kernel dir
   )
 
 let stage_name :=
@@ -177,12 +240,14 @@ let stage_name :=
   | (3 : u32) -> "wire checks"
   | (4 : u32) -> "phase A"
   | (5 : u32) -> "phase B"
-  | (_ : u32) -> "the scenario report"
+  | (6 : u32) -> "the scenario report"
+  | (7 : u32) -> "building the kernel adapter"
+  | (_ : u32) -> "the kernel report"
 
 // Each stage runs in its own process so its allocations end with it.
 let stages :=
   | (seed dir : bytes) (step : u32) : u32 -> match step with
-    | 7 -> 0
+    | 9 -> 0
     | _ -> (
       let pid := checked "fork" (host_fork 0);
       match pid with

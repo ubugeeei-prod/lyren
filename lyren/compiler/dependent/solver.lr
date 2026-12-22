@@ -1,0 +1,165 @@
+// lint: width=88
+// Rebuild solver certificates as terms for the existing checker, whose
+// recheck is the kernel. No rule adds an assumption. A shape without a
+// reconstruction is refused before the kernel and never reported checked.
+//
+// B0 leaves about 18 KB beside the checker arena, so the plan and the
+// input frames live in the unread tail of its source region. Plan word i
+// is arena word 6144 + i: 0 slots, 1 terms, 2 facts, 3 scopes, 4 text
+// cursor, 5 refusal, 7 end of the prelude. Slot sorts start at 8, terms
+// at 16, facts at 1040, scopes at 1168, forms at 1232, rows at 2256,
+// nodes at 2544 and the certificate copy at 2608.
+let bridge_word :=
+  | (b : bytes) (i : u32) : u32 -> load32 (b, (6144 + i) * 4)
+
+let bridge_set :=
+  | (b : bytes) (i n : u32) : u32 -> store32 (b, (6144 + i) * 4, n)
+
+// Refusals: 1 malformed, 2 premise not earlier, 3 unknown rule, 4 shape
+// without a reconstruction, 5 weight or premise count, 6 wrapping words,
+// 7 numeral beyond the kernel depth, 8 text capacity.
+let bridge_refuse :=
+  | (b : bytes) (reason : u32) : u32 -> match bridge_word b 5 with
+    | 0 -> bridge_set b 5 reason
+    | _ -> 0
+
+let bridge_refused :=
+  | (b : bytes) : bool -> 0 < (bridge_word b 5)
+
+// Source bytes start at 64 in the checker arena and end before the plan.
+let bridge_byte :=
+  | (b : bytes) (c : u32) : u32 -> (
+    let at := bridge_word b 4;
+    match at < 24000 with
+      | true  -> (
+        let _ := put (b, 64 + at, c);
+        bridge_set b 4 (at + 1)
+      )
+      | false -> bridge_refuse b 8
+  )
+
+let bridge_text :=
+  | (b text : bytes) (i : u32) : u32 -> match i == (size text) with
+    | true  -> 0
+    | false -> (
+      let _ := bridge_byte b (get (text, i));
+      bridge_text b text (i + 1)
+    )
+
+let bridge_number :=
+  | (b : bytes) (n : u32) : u32 -> (
+    let _ := match n < 10 with
+      | true  -> 0
+      | false -> bridge_number b (n / 10);
+    bridge_byte b (48 + (n % 10))
+  )
+
+let bridge_named :=
+  | (b text : bytes) (n : u32) : u32 -> (
+    let _ := bridge_text b text 0;
+    bridge_number b n
+  )
+
+// Naturals are Church numerals and order is the least relation closed
+// under reflexivity and successor. Only these definitions give the goal
+// its meaning; every lemma below is checked as an ordinary term.
+let prelude_line :=
+  | (0 : u32)  -> "let nat : type 1 := forall (a : type 0) (s : a -> a) (z : a) -> a\n"
+  | (1 : u32)  -> "let zero : nat := | (a : type 0) (s : a -> a) (z : a) : a -> z\n"
+  | (2 : u32)  -> "let suc : nat -> nat :=\n"
+  | (3 : u32)  -> " | (m : nat) (a : type 0) (s : a -> a) (z : a) : a -> s (m a s z)\n"
+  | (4 : u32)  -> "let add : nat -> nat -> nat := | (m k : nat)\n"
+  | (5 : u32)  -> " (a : type 0) (s : a -> a) (z : a) : a -> k a s (m a s z)\n"
+  | (6 : u32)  -> "let mul : nat -> nat -> nat := | (m k : nat)\n"
+  | (7 : u32)  -> " (a : type 0) (s : a -> a) (z : a) : a -> m a (k a s) z\n"
+  | (8 : u32)  -> "let le : nat -> nat -> type 1 := | (m k : nat) : type 1 ->\n"
+  | (9 : u32)  -> " forall (r : nat -> type 0) (base : r m)\n"
+  | (10 : u32) -> " (step : forall (j : nat) -> r j -> r (suc j)) -> r k\n"
+  | (11 : u32) -> "let lt : nat -> nat -> type 1 :=\n"
+  | (12 : u32) -> " | (m k : nat) : type 1 -> le (suc m) k\n"
+  | (13 : u32) -> "let le_refl : forall (m : nat) -> le m m :=\n"
+  | (14 : u32) -> " | (m : nat) (r : nat -> type 0) (base : r m)\n"
+  | (15 : u32) -> " (step : forall (j : nat) -> r j -> r (suc j)) -> base\n"
+  | (16 : u32) -> "let le_step : forall (m k : nat) -> le m k -> le m (suc k) :=\n"
+  | (17 : u32) -> " | (m k : nat) (p : le m k) (r : nat -> type 0) (base : r m)\n"
+  | (18 : u32) -> " (step : forall (j : nat) -> r j -> r (suc j)) ->\n"
+  | (19 : u32) -> " step k (p r base step)\n"
+  | (20 : u32) -> "let le_trans :\n"
+  | (21 : u32) -> " forall (x y z : nat) -> le x y -> le y z -> le x z :=\n"
+  | (22 : u32) -> " | (x y z : nat) (p : le x y) (q : le y z)\n"
+  | (23 : u32) -> " (r : nat -> type 0) (base : r x)\n"
+  | (24 : u32) -> " (step : forall (j : nat) -> r j -> r (suc j)) ->\n"
+  | (25 : u32) -> " q r (p r base step) step\n"
+  | (_ : u32)  -> ""
+
+let bridge_prelude :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let line := prelude_line i;
+    match size line with
+      | 0 -> 0
+      | _ -> (
+        let _ := bridge_text b line 0;
+        bridge_prelude b (i + 1)
+      )
+  )
+
+// Numeral n is defined from its predecessor so each definition stays
+// shallow. The kernel normalizes it to n nested successors.
+let bridge_numerals :=
+  | (b : bytes) (n last : u32) : u32 -> match last < n with
+    | true  -> 0
+    | false -> (
+      let _ := bridge_named b "let n" n;
+      let _ := bridge_text b " : nat := suc " 0;
+      let _ := match n with
+        | 1 -> bridge_text b "zero" 0
+        | _ -> bridge_named b "n" (n - 1);
+      let _ := bridge_byte b 10;
+      bridge_numerals b (n + 1) last
+    )
+
+// Print a natural prefix form from words of the given buffer. Return the
+// next position, or zero after a refusal.
+let bridge_form :=
+  | (b : bytes) (at limit : u32) : u32 -> (
+    let kind := bridge_word b at;
+    let wrapping := 0 < ((bridge_word b (at + 1)) - 1);
+    let operand := bridge_word b (at + 2);
+    match true with
+      | _ when limit < (at + 3) -> bridge_refuse b 1
+      | _ when kind == 6 -> bridge_pair b "(lt " (at + 1) limit
+      | _ when kind == 7 -> bridge_pair b "(le " (at + 1) limit
+      | _ when wrapping -> bridge_refuse b 6
+      | _ when kind == 1 -> match operand < (bridge_word b 0) with
+        | true  -> (
+          let _ := bridge_named b "v" operand;
+          at + 3
+        )
+        | false -> bridge_refuse b 1
+      | _ when kind == 2 -> bridge_constant b operand at
+      | _ when kind == 3 -> bridge_pair b "(add " (at + 2) limit
+      | _ when kind == 4 -> bridge_pair b "(mul " (at + 2) limit
+      | _ -> bridge_refuse b 1
+  )
+
+let bridge_constant :=
+  | (b : bytes) (n at : u32) : u32 -> match true with
+    | _ when 24 < n -> bridge_refuse b 7
+    | _ -> (
+      let _ := match n with
+        | 0 -> bridge_text b "zero" 0
+        | _ -> bridge_named b "n" n;
+      at + 3
+    )
+
+let bridge_pair :=
+  | (b head : bytes) (at limit : u32) : u32 -> (
+    let _ := bridge_text b head 0;
+    let middle := bridge_form b at limit;
+    let _ := bridge_byte b 32;
+    let next := match middle with
+      | 0 -> 0
+      | _ -> bridge_form b middle limit;
+    let _ := bridge_byte b 41;
+    next
+  )

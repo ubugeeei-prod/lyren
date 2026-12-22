@@ -1,0 +1,191 @@
+// lint: width=88
+// Reconstruct the certificate copied into the plan. The start of node i is
+// plan word 2544 + i and its conclusion form follows the parameters.
+// Premises are earlier nodes.
+let bridge_node :=
+  | (b : bytes) (i : u32) : u32 -> bridge_word b (2544 + i)
+
+let bridge_conclusion :=
+  | (b : bytes) (origin : u32) : u32 -> (
+    let params := (origin + 2) + (bridge_word b (origin + 1));
+    (params + 2) + (bridge_word b params)
+  )
+
+let bridge_earlier :=
+  | (b : bytes) (at count i : u32) : bool -> match count with
+    | 0 -> true
+    | _ -> match (bridge_word b at) < i with
+      | true  -> bridge_earlier b (at + 1) (count - 1) i
+      | false -> false
+
+// Record each node and check counts and premise order before printing.
+let bridge_nodes :=
+  | (b : bytes) (at end i count : u32) : u32 -> match i == count with
+    | true  -> match at == end with
+      | true  -> count
+      | false -> bridge_refuse b 1
+    | false -> (
+      let premises := bridge_word b (at + 1);
+      let params := (at + 2) + premises;
+      let extra := bridge_word b params;
+      let length_at := (params + 1) + extra;
+      let next := (length_at + 1) + (bridge_word b length_at);
+      match true with
+        | _ when 64 < premises -> bridge_refuse b 1
+        | _ when 64 < extra -> bridge_refuse b 1
+        | _ when end < next -> bridge_refuse b 1
+        | _ when bridge_earlier b (at + 2) premises i -> (
+          let _ := bridge_set b (2544 + i) at;
+          bridge_nodes b next end (i + 1) count
+        )
+        | _ -> bridge_refuse b 2
+    )
+
+// The lower bound of a comparison form: x itself for x <= y, suc x for
+// x < y. Rows put the strict successor into the constant.
+let bridge_lower :=
+  | (b : bytes) (form limit : u32) : u32 -> match bridge_word b form with
+    | 6 -> (
+      let _ := bridge_text b "(suc " 0;
+      let stop := bridge_form b (form + 1) limit;
+      let _ := bridge_byte b 41;
+      stop
+    )
+    | _ -> bridge_form b (form + 1) limit
+
+let bridge_lower_row :=
+  | (b : bytes) (form limit r : u32) : u32 -> (
+    let stop := bridge_form_row b (form + 1) r;
+    let constant := bridge_row r;
+    let _ := match bridge_word b form with
+      | 6 -> bridge_set b constant ((bridge_word b constant) + 1)
+      | _ -> 0;
+    stop
+  )
+
+// Repeat the lower bound under j successors.
+let bridge_raised :=
+  | (b : bytes) (form limit j : u32) : u32 -> match j with
+    | 0 -> bridge_lower b form limit
+    | _ -> (
+      let _ := bridge_text b "(suc " 0;
+      let stop := bridge_raised b form limit (j - 1);
+      let _ := bridge_byte b 41;
+      stop
+    )
+
+// A proof of le g (suc^j g), built from le_refl and j uses of le_step.
+let bridge_steps :=
+  | (b : bytes) (form limit j : u32) : u32 -> match j with
+    | 0 -> (
+      let _ := bridge_text b "(le_refl " 0;
+      let _ := bridge_lower b form limit;
+      bridge_byte b 41
+    )
+    | _ -> (
+      let _ := bridge_text b "(le_step " 0;
+      let _ := bridge_lower b form limit;
+      let _ := bridge_byte b 32;
+      let _ := bridge_raised b form limit (j - 1);
+      let _ := bridge_byte b 32;
+      let _ := bridge_steps b form limit (j - 1);
+      bridge_byte b 41
+    )
+
+// A combination without premises needs a closed conclusion.
+let bridge_closed :=
+  | (b : bytes) (form limit : u32) : u32 -> (
+    let _ := bridge_lower_row b form limit 0;
+    let _ := bridge_form_row b (bridge_skip b (form + 1) limit) 1;
+    let low := bridge_word b (bridge_row 0);
+    let high := bridge_word b (bridge_row 1);
+    let closed := match bridge_constant_row b 0 1 with
+      | true  -> bridge_constant_row b 1 1
+      | false -> false;
+    match true with
+      | _ when high < low -> bridge_refuse b 4
+      | _ when 8 < (high - low) -> bridge_refuse b 4
+      | _ when closed -> bridge_steps b form limit (high - low)
+      | _ -> bridge_refuse b 4
+  )
+
+let bridge_entry :=
+  | (b : bytes) (r k : u32) : u32 -> bridge_word b ((bridge_row r) + k)
+
+let bridge_gap :=
+  | (b : bytes) (k : u32) : bool -> match k with
+    | 9 -> true
+    | _ -> match (bridge_entry b 0 k) == (bridge_entry b 1 k) with
+      | true  -> bridge_gap b (k + 1)
+      | false -> false
+
+// From le p u and le g p by successor steps, le_trans gives le g u. Rows
+// 0 and 1 hold the premise and goal lower bounds. Their coefficients must
+// agree and their constants differ by the steps.
+let bridge_linear :=
+  | (b : bytes) (form limit premise : u32) : u32 -> (
+    let cited := bridge_conclusion b (bridge_node b premise);
+    let upper := bridge_skip b (form + 1) limit;
+    let other := bridge_skip b (cited + 1) limit;
+    let width := (bridge_skip b upper limit) - upper;
+    let same := match width == ((bridge_skip b other limit) - other) with
+      | true  -> bridge_same b upper other width
+      | false -> false;
+    let _ := bridge_lower_row b cited limit 0;
+    let _ := bridge_lower_row b form limit 1;
+    let steps := (bridge_entry b 0 0) - (bridge_entry b 1 0);
+    match true with
+      | _ when same -> match bridge_gap b 1 with
+        | true  -> match steps < 9 with
+          | true  -> bridge_transitive b form limit cited steps premise
+          | false -> bridge_refuse b 4
+        | false -> bridge_refuse b 4
+      | _ -> bridge_refuse b 4
+  )
+
+let bridge_same :=
+  | (b : bytes) (x y count : u32) : bool -> match count with
+    | 0 -> true
+    | _ -> match (bridge_word b x) == (bridge_word b y) with
+      | true  -> bridge_same b (x + 1) (y + 1) (count - 1)
+      | false -> false
+
+let bridge_transitive :=
+  | (b : bytes) (form limit cited steps premise : u32) : u32 -> (
+    let _ := bridge_text b "(le_trans " 0;
+    let _ := bridge_lower b form limit;
+    let _ := bridge_byte b 32;
+    let _ := bridge_lower b cited limit;
+    let _ := bridge_byte b 32;
+    let _ := bridge_form b (bridge_skip b (form + 1) limit) limit;
+    let _ := bridge_byte b 32;
+    let _ := bridge_steps b form limit steps;
+    let _ := bridge_byte b 32;
+    let _ := bridge_proof b premise limit;
+    bridge_byte b 41
+  )
+
+// Rule 1 cites a hypothesis by stable identity; rule 2 needs weight one
+// on at most one premise. Every other rule is refused.
+let bridge_proof :=
+  | (b : bytes) (i limit : u32) : u32 -> (
+    let origin := bridge_node b i;
+    let rule := bridge_word b origin;
+    let premises := bridge_word b (origin + 1);
+    let params := (origin + 2) + premises;
+    let extra := bridge_word b params;
+    let form := bridge_conclusion b origin;
+    match true with
+      | _ when bridge_refused b -> 0
+      | _ when rule == 1 -> match extra == 1 with
+        | true  -> bridge_named b "h" (bridge_word b (params + 1))
+        | false -> bridge_refuse b 1
+      | _ when rule == 2 -> match premises with
+        | 0 -> bridge_closed b form limit
+        | 1 -> match bridge_word b (params + 1) with
+          | 1 -> bridge_linear b form limit (bridge_word b (origin + 2))
+          | _ -> bridge_refuse b 5
+        | _ -> bridge_refuse b 5
+      | _ when rule == 3 -> bridge_refuse b 6
+      | _ -> bridge_refuse b 3
+  )
