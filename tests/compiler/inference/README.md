@@ -1,0 +1,107 @@
+# Inference scenario replay
+
+Suite 49 checks the [inference scenarios](../../../lyren/.x/tests/inference.jsonl)
+of [deterministic inference and exported overloads](../../../lyren/.x/spec/42-inference.md)
+as a user would. [replay.lr](replay.lr) builds the parse filter, the
+[group filter](../../../lyren/elaborate/README.md#recursive-groups), the
+next-dialect checker's filter and a comparator made of the parser, the
+shared row reading of [rows.lr](../guards/rows.lr) and
+[check.lr](check.lr). Each unit goes through `bind_input.lr`, which drops
+indentation and whole-line comments.
+
+For every [scenario program](../../../lyren/.x/tests/inference/) and
+[adjacent program](cases/), the suite writes its tree image with request
+`I` of the parse filter and runs the group filter on it with request
+`G`. As in the corpus, only a unit whose groups the filter accepts goes
+on to the checker, with request `C`. The line keeps both verdicts:
+
+```text
+inference_result accepted; rejected ambiguous@90
+```
+
+The comparator reads those lines, the scenario rows, the readings, the
+adjacent [cases.jsonl](cases.jsonl) and the programs, and its output must
+match [rows.txt](rows.txt). It never chooses a program or an answer by
+id. The listing keeps every verdict without its offset and names the
+source at the offset, as in `rejected type at 256`, so rows.txt pins
+where each judgment fell.
+
+The evaluator runs no overload set yet, so the suite runs no program.
+An accepted row shows its selection through types instead: in
+inference_head the two candidates have different results, and only the
+meters candidate's fits the caller's annotation.
+
+## Readings
+
+A scenario row states its expectation in words, such as
+`meters candidate` or `reject range`, and the comparator never parses
+them. [readings.jsonl](readings.jsonl) states the verdict those words
+call for in the checker's fragment, as in the
+[judgment replay](../judgments/README.md#readings). Each reading cites
+the row's `scenario` and `expect` word for word under `scenario` and
+`says`, and the replay fails when a row changes under its reading. A row
+without a reading is listed as pending, and a program without a reading
+fails.
+
+| Row | Reading |
+| --- | --- |
+| inference_head | Accepted: the meters input selects the meters candidate. |
+| inference_annotated | A type error: `u8 256` chooses u8, and the range check of that candidate rejects the numeral. |
+| inference_result | Rejected as `ambiguous`: chapter 42 forbids a bare result type to supply an input. |
+
+A recovered tree, a missing feature and an exhausted limit never pass as
+a rejection.
+
+## Adjacent cases
+
+| Case | Next to | Shows |
+| --- | --- | --- |
+| [seconds](cases/seconds.lr) | inference_head | A seconds input selects the other candidate. |
+| [annotated_result](cases/annotated_result.lr) | inference_head | A bool annotation on the meters call is a type error at the call, not another selection. |
+| [candidate_effects](cases/candidate_effects.lr) | inference_head | A pure signature admits the pure candidate although the other one logs. |
+| [logged_candidate](cases/logged_candidate.lr) | inference_head | Selecting the logging candidate adds its log, which a pure signature rejects. |
+| [same_head](cases/same_head.lr) | inference_alias | Two meters clauses: the second is unreachable, a coverage error. |
+| [nominal_alias](cases/nominal_alias.lr) | inference_alias | An alias of meters keeps its identity, so it splits nothing either. |
+| [numeral](cases/numeral.lr) | inference_range | A bare 256 between u8 and u32 is ambiguous, although only u32 holds it. |
+| [wide](cases/wide.lr) | inference_range | A u64 input is unsupported, which keeps the row pending. |
+| [in_range](cases/in_range.lr) | inference_annotated | `u8 255` fits the candidate it chooses. |
+| [single_numeric](cases/single_numeric.lr) | inference_result | A bare numeral selects the one numeric input. |
+| [unknown_argument](cases/unknown_argument.lr) | inference_result | An input whose type is unknown selects nothing. |
+| [bare](cases/bare.lr) | inference_partial | Naming a set without an input or an expected domain is ambiguous. |
+| [several_inputs](cases/several_inputs.lr) | inference_partial | Candidates that split at their second input are unsupported, which keeps the row pending. |
+| [unknown_result](cases/unknown_result.lr) | inference_result | A signature that differs only in effects is an effect error, although the comparison stopped before it solved the unknown result. |
+| [mismatched_result](cases/mismatched_result.lr) | inference_result | A result of another type stays a type error. |
+| [most_candidates](cases/most_candidates.lr) | inference_head | A set holds 32 candidates, and the last one is selected. |
+| [many_candidates](cases/many_candidates.lr) | inference_head | A 33rd candidate ends the check with `limit candidates`. |
+
+Rows inference_alias, inference_range, inference_partial,
+inference_arrow and inference_guard stay pending until the checker reads
+transparent aliases of scalars, u64, candidates of several inputs,
+selection by an expected function type and guarded clauses. The other
+four rows need modules, imports, edit sessions and previews.
+
+## Controls
+
+Each of these changes made the replay fail.
+
+- Accepting a clause whose input repeats an earlier head: case same_head
+  is accepted, `verdict: differs from the status`.
+- Letting the last numeric candidate take a numeral that two candidates
+  take: row inference_result is accepted, `verdict: differs from the
+  status`.
+
+## Run on Apple silicon
+
+Build each unit like any C0 unit after trimming it, as in the
+[recursion replay](../recursion/README.md#run-on-apple-silicon), then
+run the filters on one program.
+
+```text
+printf I | cat - lyren/.x/tests/inference/inference_result.lr | ./parse > image
+printf G | cat - image | ./groups
+printf C | cat - image | ./checker
+```
+
+On darwin-01 a replica of the suite's harness, whose `build` links
+Mach-O objects with the system linker, ran the whole suite in 9.3 s,
+including five compilations and 20 programs.
