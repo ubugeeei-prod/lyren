@@ -20,6 +20,11 @@ one verdict.
   The listing keeps the code, names the source at the offset and appends
   the rest of the diagnostic, as in
   `rejected E38 at nat: Expected type 1, found type 0.`
+- `blocked` needs exit status 1 and E39, the checker's code for a source,
+  arena or depth limit. A check stopped by a limit is incomplete, as
+  [the checking boundary](../../../lyren/.x/spec/11-levels.md#checking-boundary)
+  requires, so E39 never counts as a rejection. A limit found while
+  checking the last declaration reports the end of the program.
 - A trap, any other exit status or output on stderr fails the replay.
 
 The first word of the verdict must spell the expected status. A row
@@ -42,6 +47,8 @@ beyond finding the program's file.
 | [explicit_instances](cases/explicit_instances.lr) | identity | One module uses one schema at levels 1 and 2. |
 | [level_argument](cases/level_argument.lr) | storage | A level cannot fill a runtime input. |
 | [late_schema](cases/late_schema.lr) | internal | A level binder after an ordinary input is rejected. |
+| [fuel_within](cases/fuel_within.lr) | fuel | The same comparison at 32 nested function types is decided equal. |
+| [fuel_unequal](cases/fuel_unequal.lr) | fuel | Within the guard, two and three nested function types are rejected. |
 
 ## Controls
 
@@ -53,6 +60,11 @@ Each of these changes to the checker made the replay fail.
   cumulative: `levels_larger has an unexpected result`.
 - Forming a function type at its codomain level alone:
   `levels_pi has an unexpected result`.
+- Raising the shared depth guard from 40 to 250, which lets the 64
+  nested function types of `levels_fuel` compare equal:
+  `levels_fuel has an unexpected result`.
+- Reading E39 as a rejection in the replay:
+  `levels_fuel has an unexpected result`.
 
 ## Run on Apple silicon
 
@@ -68,5 +80,5 @@ printf D | cat - lyren/.x/tests/levels/levels_zero.lr | ./cli
 ```
 
 On darwin-01 a replica of the suite whose `build` links Mach-O objects
-with the system linker took 2.4 s, including the compilation of the CLI
-filter and 17 programs.
+with the system linker took 3.4 to 3.8 s, including the compilation of the CLI
+filter and 20 programs.
