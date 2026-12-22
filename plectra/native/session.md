@@ -134,7 +134,7 @@ path. A length change adds two passes over the bytes after the object,
 one through staging and one into the model, but no other function is
 read, indexed or encoded again.
 
-The 961,100-byte workspace fits the current C0 arena. Session input and
+The 862,800-byte workspace fits the current C0 arena. Session input and
 the complete edited source are each limited to **108,000 bytes**. The
 one-shot compiler still accepts up to 819,200 bytes. The scratch area for
 pending keys doubles as splice storage. Each key including its header
@@ -142,7 +142,15 @@ fits its Wire declaration, and code fits the corresponding instruction
 text. Together one batch needs at most 216,000 bytes. The FIFO has a
 234,984-byte ceiling in addition to the caller's entry limit.
 
-The arena never frees allocations. Budget roughly 21 KiB total for caller
+At most 3,000 names fit in 108,000 bytes, so a session interns them in
+4,096 symbol slots, a quarter of the one-shot table. The queue of live
+functions follows the table and ends the workspace. Names that differ
+only in a final digit have consecutive base-37 hashes, which would fill
+runs of adjacent slots. Fibonacci hashing spreads them before linear
+probing. A cold build of 1,024 functions stays within about 1% of its
+time with the larger table, while callers gain 96 KiB of arena.
+
+The arena never frees allocations. Budget roughly 117 KiB total for caller
 literals, other buffers and detached snapshots. Prefer the input window,
 save and emit for large modules or repeated builds. The native runtime can
 trap on exhausted fuel or allocation. Such a process must be discarded.
@@ -153,7 +161,7 @@ These limits are separate from recoverable Wire rejection.
 The Linux bootstrap job runs [plectra_sessions.lr](../../.x/plectra_sessions.lr)
 as its own native program. It compiles each check as an ordinary C0 unit
 and requires empty stdout and stderr. A failed assertion exits 1 after
-printing `P`, its case number, `@` and the observed value. Run the two
+printing `P`, its case number, `@` and the observed value. Run the three
 resource cases in separate invocations to give each a fresh fuel budget.
 
 ```
@@ -165,6 +173,7 @@ resource cases in separate invocations to give each a fresh fuel budget.
 "$D/moves" < /dev/null
 "$D/large" < /dev/null
 printf S | "$D/large"
+printf N | "$D/large"
 "$D/probe" < plectra/examples/poly.json > "$D/session.wasm"
 cmp plectra/examples/poly.wasm "$D/session.wasm"
 printf '{}' | "$D/probe"
@@ -199,7 +208,9 @@ edits that moved every later object, a rebuild, a cold start and a
 replacement must agree.
 
 The resource cases exercise 8,500 constants, the input boundary,
-byte-budget eviction and an allocation-free snapshot. The probe accepts
+byte-budget eviction and an allocation-free snapshot. With N, 2,400
+declared names resolve a forward call, and a module that needs a 3,001st
+name is refused without disturbing the next build. The probe accepts
 one module on stdin. Its warm pass calls `session_rebuild`, so it still
 restores every fragment. Success requires cold and warm bytes to agree
 with zero warm rebuilds. It emits the warm Wasm or a single `R` on
