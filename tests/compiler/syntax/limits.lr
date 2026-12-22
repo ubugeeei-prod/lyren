@@ -1,0 +1,118 @@
+// Boundary behavior of the parser in lyren/syntax. Each limit accepts its
+// last valid input and fails just past it with its own reason and no tree.
+// After every failure the same arena parses an ordinary source again, and
+// every accepted tree prints, so no deep input traps the native stack.
+let limits_repeat :=
+  | (text piece : bytes) (at count : u32) : u32 -> match count with
+    | 0 -> at
+    | _ -> limits_repeat text piece (copy_into text piece at 0) (count - 1)
+
+// count copies of open, then middle, then count copies of close.
+let limits_nest :=
+  | (open middle close : bytes) (count : u32) : bytes -> (
+    let outer := ((size open) + (size close)) * count;
+    let text := alloc (outer + (size middle));
+    let at := limits_repeat text open 0 count;
+    let after := copy_into text middle at 0;
+    let _ := limits_repeat text close after count;
+    text
+  )
+
+let limits_recovers :=
+  | (b out : bytes) (case : bytes) : u32 -> (
+    let root := syntax_parse_text b "x | y";
+    let _ := check_require case (0 < root) "no tree after a failure";
+    let _ := syntax_observe b out observe_spelled root;
+    check_require case (opposite (output_overflowed out)) "no observation"
+  )
+
+let limits_accepts :=
+  | (b out text case : bytes) : u32 -> (
+    let root := syntax_parse_text b text;
+    let _ := check_require case (0 < root) "rejected within the limit";
+    let _ := syntax_observe b out observe_spelled root;
+    check_require case (opposite (output_overflowed out)) "observation too long"
+  )
+
+let limits_rejects :=
+  | (b out text case : bytes) (reason : u32) : u32 -> (
+    let root := syntax_parse_text b text;
+    let _ := check_require case (root == 0) "accepted past the limit";
+    let _ := check_require case ((syntax_failure b) == reason) "wrong reason";
+    limits_recovers b out case
+  )
+
+// The last count that parses must be exactly the documented one.
+let limits_edge :=
+  | (b out open middle close case : bytes) (last reason : u32) : u32 -> (
+    let _ := limits_accepts b out (limits_nest open middle close last) case;
+    limits_rejects b out (limits_nest open middle close (last + 1)) case reason
+  )
+
+let limits_nesting :=
+  | (b out : bytes) : u32 -> (
+    let _ := limits_edge b out "(" "x" ")" "parentheses" 15 failed_depth;
+    let _ := limits_edge b out "(| x -> " "x" ")" "callbacks" 10 failed_depth;
+    let arms := "match x with | y -> ";
+    let _ := limits_edge b out arms "x" "" "matches" 15 failed_depth;
+    let chain := "x |> x || x && x == x | x ^ x & x + x * x";
+    let _ := limits_edge b out "(" chain ")" "operators" 10 failed_depth;
+    let _ := limits_edge b out "x -> " "x" "" "arrows" 30 failed_depth;
+    limits_edge b out "x + " "x" "" "chain" 62 failed_height
+  )
+
+let limits_spaces :=
+  | (b : bytes) (i end : u32) : u32 -> match i < end with
+    | false -> 0
+    | true  -> (
+      let _ := put (b, syntax_source_base + i, 32);
+      limits_spaces b (i + 1) end
+    )
+
+// Fill the source region directly, as the filter does with standard
+// input: 65,534 spaces and x, then a length one byte past the limit,
+// which fails before any byte is read.
+let limits_source :=
+  | (b out : bytes) : u32 -> (
+    let _ := limits_spaces b 0 65534;
+    let _ := put (b, syntax_source_base + 65534, 120);
+    let root := syntax_parse b 65535;
+    let _ := check_require "source" (0 < root) "rejected 65,535 bytes";
+    let past := syntax_parse b 65536;
+    let _ := check_require "source" (past == 0) "accepted 65,536 bytes";
+    let reason := syntax_failure b;
+    let _ := check_require "source" (reason == failed_source) "wrong reason";
+    limits_recovers b out "source"
+  )
+
+// (x, x, ..., x) with count commas has 2 * count + 4 tokens, counting the
+// end token.
+let limits_tuple :=
+  | (count : u32) : bytes -> check_join (limits_nest "" "(x" ", x" count) ")"
+
+let limits_tokens :=
+  | (b out : bytes) : u32 -> (
+    let _ := limits_accepts b out (limits_tuple 8190) "tokens";
+    limits_rejects b out (limits_tuple 8191) "tokens" failed_tokens
+  )
+
+// Each $ is an error token kept as one repair.
+let limits_repairs :=
+  | (b out : bytes) : u32 -> (
+    let kept := limits_nest "" "f" " $" 1024;
+    let root := syntax_parse_text b kept;
+    let _ := check_require "repairs" (0 < root) "rejected 1024 repairs";
+    let _ := check_require "repairs" (opposite (syntax_complete b)) "complete";
+    limits_rejects b out (limits_nest "" "f" " $" 1025) "repairs" failed_repairs
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let b := alloc syntax_arena_size;
+    let out := alloc 20000;
+    let _ := limits_nesting b out;
+    let _ := limits_source b out;
+    let _ := limits_tokens b out;
+    let _ := limits_repairs b out;
+    check_put "limits: depth, height, source, tokens and repairs\n"
+  )
