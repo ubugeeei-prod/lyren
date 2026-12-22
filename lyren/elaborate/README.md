@@ -33,7 +33,7 @@ input bytes, so drop indentation and whole-line comments with
 [bind_input.lr](../build/native/bind_input.lr) before compiling, as the
 workspace builder does. The filter reads a request byte, then the source.
 Request `C` prints `accepted` or the verdict and its source offset. The
-trimmed filter takes 75,363 of those bytes.
+trimmed filter takes 80,559 of those bytes.
 
 ```text
 $ printf C | cat - lyren/.x/tests/guards/log.lr | elaborate
@@ -49,15 +49,18 @@ later declaration. Recursion is not supported yet.
 | Declaration | Meaning |
 | --- | --- |
 | `let handle := new u32` | A nominal type. `handle 1` constructs one. |
+| `let retry_count := new u8 with \| () -> 3 \| (n : u8) -> n` | A nominal type built only by its constructor clauses. |
+| `let alias := retry_count` | The same nominal type and constructors. |
 | `let f := \| (x : t) : r -> body` | One clause with typed inputs. |
 | `let v : t := e` | A value. Top-level initialization has no effect. |
 
-A type is `bool`, `u32`, `string`, `()`, a nominal type, `option t`,
-`ref t`, `mut t` or a function `a -> b`. A function may name the effects
-of the call that saturates it after its result: `a -> b / log`. The
-effect names are `log`, `state`, `async`, `fail`, `diverge` and
-`random`. The prelude supplies `true`, `false`, `some`, `none` and
-`log : string -> () / log`.
+A type is `bool`, `u32`, `u8`, `string`, `()`, a nominal type,
+`option t`, `ref t`, `mut t` or a function `a -> b`. A function may name
+the effects of the call that saturates it after its result:
+`a -> b / log`. The effect names are `log`, `state`, `async`, `fail`,
+`diverge` and `random`. The prelude supplies `true`, `false`, `some`,
+`none`, `log : string -> () / log` and the scalar constructors
+`u32 : u32 -> u32` and `u8 : u8 -> u8`, as in `u8 3`.
 
 An expression is a name, a number, a string, an application, `()`, a
 parenthesized expression, a sequence `(a; b)` or a match. An arm's
@@ -73,7 +76,20 @@ whole subject. Any arm may have a guard.
   result annotation fixes the type. A guard must be Boolean. Two
   function types agree only with equal effects, so a declaration whose
   inferred effects differ from its signature is rejected as a type
-  mismatch.
+  mismatch. A numeral checked against `u8`, as an argument or a
+  constructor body, must fit a byte. Elsewhere it is a `u32`.
+- **Construction.** Constructor clauses after `with` take one input
+  each, and each body checks against the representation. They replace
+  the representation constructor, so a type with only a unit entry
+  rejects `only 5`. No two take an input of the same head, so a second
+  unit entry is a coverage error. Applying the type selects a clause by
+  its argument: a numeral takes the one numeric input and checks there,
+  so `retry_count 256` fails at `u8` without trying the unit clause, and
+  two numeric inputs leave a bare numeral rejected. Any other argument
+  takes the input of its own head. The call adds that clause's effects
+  and gives the nominal type. A nominal identity belongs to its
+  declaration: an alias keeps it, and a second `new` with the same
+  clauses is another type.
 - **Effects.** A call adds the effects of the arrow it saturates,
   wherever a callee performed them. A clause infers its effects unless
   its result names them, as in `: bool / log`, which bounds the body. A
@@ -137,8 +153,11 @@ native fuel after 1.2 s.
 
 Effect variables, closures, recursion and `diverge`, cells, futures,
 failure, randomness, usage annotations, linear values, destructors,
-products, sums, selections, local `let`, defaults and clauses with
-several arms are missing, although the parser reads several of them.
-The checker never runs a program. The [reference evaluator](../interpret/)
-runs what it accepted, and the
-[guard replay](../../tests/compiler/guards/README.md) uses both.
+products, sums, selections, local `let`, field defaults, the generic
+`default`, a constructor set used as a value and functions with several
+clauses are missing, although the parser reads several of them. A `u32`
+numeral is not range checked. The checker never runs a program. The
+[reference evaluator](../interpret/) runs what it accepted, and the
+[guard replay](../../tests/compiler/guards/README.md) uses both. The
+[construction replay](../../tests/compiler/defaults/README.md) checks
+only.
