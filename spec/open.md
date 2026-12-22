@@ -36,81 +36,67 @@ Scope — Book pp. 20–24, 32–39, 285, R116, R124, R141, R158–R171
 
 ## [#67](https://github.com/ubugeeei-prod/lyren/issues/67) Specify universe quantification, conversion and proof-search limits
 
-[Universe schemas and conversion](../lyren/.x/spec/levels.md) specify inference, canonical level expressions and blocked judgments. Finish logical connective resolution and exact solver scheduling and costs.
+[levels](../lyren/.x/spec/levels.md) · [kernel](../lyren/.x/spec/kernel.md). Check solver cost replay.
 
 Scope — Book pp. 34, 95–101, 117–119, R035–R036, R059–R064
 
 ## [#68](https://github.com/ubugeeei-prod/lyren/issues/68) Define the cubical kernel and transport of resource-bearing types
 
-[Checked transport](../lyren/.x/spec/transport.md) specifies resource obligations and higher boundary checks. Complete the face algebra, composition calculus and computation of ua.
+[transport](../lyren/.x/spec/transport.md) · [kernel](../lyren/.x/spec/kernel.md). Track mechanization and kernel replay.
 
 Scope — Book pp. 117–125, 289, R061–R064
 
 ## [#69](https://github.com/ubugeeei-prod/lyren/issues/69) Settle recursive representation, positivity and productivity
 
-[Placement](../lyren/.x/spec/placement.md) and [recursive groups](../lyren/.x/spec/recursion.md) specify default layout, strict positivity, structural descent and productive observations. Track explicit layout overrides and kernel implementation.
+[placement](../lyren/.x/spec/placement.md) · [recursion](../lyren/.x/spec/recursion.md) · [interfaces](../lyren/.x/spec/interfaces.md). Check recursive layout and productivity.
 
 Scope — Book pp. 18–19, 41, 56, 90, R043–R048
 
 ## [#70](https://github.com/ubugeeei-prod/lyren/issues/70) Formalize place conflicts, provenance and partial initialization
 
-[Pointer authority](../lyren/.x/spec/provenance.md) and [destruction](../lyren/.x/spec/destruction.md) specify access checks, loan conflicts, partial moves and exit cleanup. Finish public grant syntax, the raw alias model and optimizer validation.
+[provenance](../lyren/.x/spec/provenance.md) · [destruction](../lyren/.x/spec/destruction.md) · [interfaces](../lyren/.x/spec/interfaces.md). Validate optimizers against the loan model.
 
 Scope — Book pp. 50–54, 62–84, R007–R019, R069–R093
 
 ## [#71](https://github.com/ubugeeei-prod/lyren/issues/71) Choose numeric formats, width limits and conversion guarantees
 
-Exact mathematics and IEEE operations have distinct observations. Fixed-width addition wraps. Literal range checks precede folding.
-
-Settle zero and maximum widths, supported float and decimal formats, available rounding modes, NaN payload and subnormal policy, direct conversion from exact literals, and behavior when allocation is forbidden.
+[numeric](../lyren/.x/spec/numeric.md). Replay exact bit vectors.
 
 Scope — Book pp. 38, 45, 78–79, 290–291, R096–R141, R189–R193
 
 ## [#72](https://github.com/ubugeeei-prod/lyren/issues/72) Specify module loading, sealing and dictionary coherence
 
-Projection bindings select fields from explicit environments. Visibility limits and nominal identity must survive separate compilation.
-
-Settle file-to-module mapping, cycle rules, opaque unfolding across package boundaries, names of privileged constructors and dictionary authority across versions.
+[interfaces](../lyren/.x/spec/interfaces.md). Verify separate compilation.
 
 Scope — Book pp. 102–116, 168–172, R026–R030, R059–R060, R236, R253
 
 ## [#73](https://github.com/ubugeeei-prod/lyren/issues/73) Define cancellation, lock recovery and bounded failure reporting
 
-One-shot resumption, structured child cleanup and fresh retry attempts are the baseline. Multiple failures must retain causal structure.
-
-Specify simultaneous winners, deadlines during protected cleanup, interrupted updates, lock poisoning or recovery, history bounds and truncation. State conditions for any future continuation cloning.
+[concurrency](../lyren/.x/spec/concurrency.md). Replay scheduler traces.
 
 Scope — Book pp. 43–44, 68–69, 85–94, R020–R025, R049–R058
 
 ## [#74](https://github.com/ubugeeei-prod/lyren/issues/74) Version the standard library surface and capability profiles
 
-The trait crosswalk suggests destinations and method names. It does not establish exact signatures, platform support or stability.
-
-Publish the canonical std paths, effects, capability requirements and unsafe boundaries. Classify each crosswalk row as provided, derived, target-only, experimental or intentionally absent. Define random-source and explicit deterministic generator interfaces.
+[services](../lyren/.x/spec/services.md). Track per-operation typed signatures and implementations.
 
 Scope — Book pp. 104–109, 130–199, R026–R029
 
 ## [#75](https://github.com/ubugeeei-prod/lyren/issues/75) Specify external ABI, target layout and Wasm component boundaries
 
-Native standalone programs must stay libc-free. Explicit FFI and Wasm host capabilities require their own contracts.
-
-Define field layout notation, pointer spaces, bit validity, symbol naming, calling conventions, ownership of variable-size values, failure across boundaries, and supported Wasm Core versus Component/WASI profiles.
+[abi](../lyren/.x/spec/abi.md) · [freestanding](../lyren/.x/spec/freestanding.md). Track foreign peers, board tests and final images.
 
 Scope — Book pp. 79–84, 129, 297–298, R079–R089
 
 ## [#76](https://github.com/ubugeeei-prod/lyren/issues/76) Define artifact compatibility and cache eviction contracts
 
-Compiler generation, source edition, package version, target ABI and Plectra wire format are independent. The book sketches an indexed container.
-
-Specify required and optional sections, version negotiation, identity and invalidation keys, atomic publication, limits, leases and eviction order. Settle the edition support and migration policy before promising stability.
+[artifacts](../lyren/.x/spec/artifacts.md). Check malformed containers and cache equivalence.
 
 Scope — Book pp. 129, 298–304, tests/edits.jsonl, tests/compat.jsonl
 
 ## [#77](https://github.com/ubugeeei-prod/lyren/issues/77) Freeze lexical profiles and scoped syntax extension contracts
 
-The full language permits Unicode and prefers ASCII spellings. Names compare under normalization. Source bytes must survive recovery.
-
-Select Unicode versions, identifier classes, aliases, raw and multiline delimiter rules, grammar registration and limits on extension execution. Specify source maps, edits and version changes.
+[syntax](../lyren/.x/spec/syntax.md). Check lossless incremental editing.
 
 Scope — Book pp. 293–294, R189–R269
 

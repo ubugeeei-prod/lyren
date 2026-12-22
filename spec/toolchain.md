@@ -36,7 +36,7 @@ Use a versioned internal convention where all participants can rebuild. Flatten 
 
 Write ELF64 directly first. Relocatable ELF, Mach-O and PE/COFF are follow-on targets. Wasm Core uses numeric signatures and linear memory. Specify component and WASI contracts separately [#75](https://github.com/ubugeeei-prod/lyren/issues/75). Include only reachable code and data in ordinary executables. Keep proof terms, package indexes and compiler state out of them.
 
-The proposed development container has a read-only index with magic, version, target identity and count. Each entry stores kind, flags, offset, stored length, expanded length and content digest. Validate bounds and limits before decoding. Reject unknown mandatory sections and skip unknown optional ones. Load signatures on lookup, transparent bodies on reduction, evidence on rechecking, IR on optimization, code on linking and source maps on demand. Wire bytes and retention policy remain open [#76](https://github.com/ubugeeei-prod/lyren/issues/76).
+The proposed development container has a read-only index with magic, version, target identity and count. Each entry stores kind, flags, offset, stored length, expanded length and content digest. Validate bounds and limits before decoding. Reject unknown mandatory sections and skip unknown optional ones. Load signatures on lookup, transparent bodies on reduction, evidence on rechecking, IR on optimization, code on linking and source maps on demand. See the [artifacts profile](../lyren/.x/spec/artifacts.md).
 
 ## Incremental builds
 
@@ -50,7 +50,7 @@ ordinary Lyren configuration produces a checked graph before execution.
 
 ### Optimization budgets
 
-Development builds favor function-local compilation and reachability. Release builds use summary indexes and selected imports with time and growth budgets per package. Size builds prioritize reachability and savings. Full LTO explicitly requests all reachable bodies. Record summary reads separately from imported body dependencies. A normal direct call may require only a signature and relocation.
+Development builds favor function-local compilation and reachability. Release builds use summary indexes and selected imports with deterministic work and growth budgets per package. Size builds prioritize reachability and savings. Full LTO explicitly requests all reachable bodies. Record summary reads separately from imported body dependencies. A normal direct call may require only a signature and relocation.
 
 Share specializations only when representation, operations, cleanup, effects and identity observations agree. Preserve exports, address-taken functions and external registration roots. Identical bytes alone cannot justify merging observable addresses. Remove debug or unwind metadata only when the selected profile permits it.
 

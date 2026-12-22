@@ -51,7 +51,7 @@ Moving file out would leave the destructor unable to close it.
    Neither specialization nor LTO grants additional client rights.
 
 The contract is part of the module interface. No runtime permission table
-or new keyword is required. Concrete export spelling is pending.
+or new keyword is required. Use the [interface contract](interfaces.md) for public grants.
 
 ## Initialization and loans
 

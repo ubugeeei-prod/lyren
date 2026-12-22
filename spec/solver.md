@@ -3,7 +3,7 @@
 **Accepted design, pre-alpha.** The default elaborator may call the full
 in-house solver for omitted proof arguments. The first implementation can
 support a smaller set of theories. These are internal milestones.
-[Acceptance cases](../tests/elaboration/solver.jsonl) await an adapter.
+[Acceptance cases](../tests/elaboration/solver.jsonl) track the full contract. See [solver tests](../tests/solver/) for executable coverage.
 
 ## Component boundary
 

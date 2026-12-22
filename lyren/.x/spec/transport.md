@@ -56,8 +56,7 @@ circle eliminator must include the loop case with the correct base image
 at both ends. Matching only points is insufficient. Reject unknown or
 inconsistent boundary obligations. Do not assume uniqueness of paths.
 
-This is a conservative acceptance boundary. The full composition calculus
-and computation rules for additional higher inductive types remain open.
+This is a conservative acceptance boundary. See the [kernel profile](kernel.md) for composition and supported higher inductive types.
 [Cases](../tests/transport.jsonl) describe independent kernel and lowering
 judgments. Check the stated stage even when a later optimizer can erase
 the entire term. These cases await an adapter.
