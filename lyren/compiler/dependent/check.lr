@@ -20,11 +20,11 @@ let usage_of :=
 
 // Annotations are types. Names in them demand no runtime value.
 let annotation :=
-  | (b : bytes, env : u32, term : u32) : u32 -> (
-    let outer := push_multiplier (b, 0);
-    let entry := infer (b, env, term);
-    let _ := pop_multiplier (b, outer);
-    let rank := sort (b, entry, at_pos b term);
+  | (b : bytes) (env term : u32) : u32 -> (
+    let outer := push_multiplier b 0;
+    let entry := infer b env term;
+    let _ := pop_multiplier b outer;
+    let rank := sort b entry (at_pos b term);
     entry
   )
 
@@ -53,7 +53,7 @@ let split_input :=
     let implicit := (braces b (first b x)) + (braces b (first b y));
     match true with
       | _ when failed b -> 0
-      | _ when distinct_heads (b, left, right) -> match implicit with
+      | _ when distinct_heads b left right -> match implicit with
         | 0 -> n
         | _ -> reject b 41 (at_pos b (second b arm))
       | _ when same_input b 0 x renaming y left right -> (
@@ -89,26 +89,26 @@ let implicit_clause :=
 
     let value := parameter b key domain;
     let inner := node b 18 0 (third b old) (typed b value domain) env;
-    let body := check_clauses (b, inner, term, instance b expected value);
+    let body := check_clauses b inner term (instance b expected value);
     let lambda := node b 12 0 key domain (first b body);
     typed b lambda (node b (get (b, expected)) 0 key domain (second b body))
   )
 
 let check_clauses :=
-  | (b : bytes, env : u32, term : u32, expected : u32) : u32 -> (
+  | (b : bytes) (env term expected : u32) : u32 -> (
     let left := first b term;
 
     let right := second b term;
     match right with
       | 0 when unbound_implicit b left expected -> implicit_clause b env term expected
       | 0 -> telescope b env env left true 0 0 expected
-      | _ when (arity (b, left, 0)) == (arity (b, right, 0)) -> (
+      | _ when (arity b left 0) == (arity b right 0) -> (
         let x := telescope b env env left true 0 0 0;
 
         let y := telescope b env env right true 0 0 0;
 
         let n := split_input b (second b x) (second b y) 0 right 0;
-        alternatives (b, x, y, n)
+        alternatives b x y n
       )
       | _ -> reject b 44 (at_pos b right)
   )
@@ -116,25 +116,25 @@ let check_clauses :=
 // Preserve the full signature even when selection happens several
 // applications later.
 let mark_choice :=
-  | (b : bytes, term : u32, left : bool) : u32 -> match get (b, term) with
-    | 10 -> mark_choice (b, first b term, left)
-    | 1  -> remember_entry b term (candidate (b, third b term, left))
+  | (b : bytes) (term : u32) (left : bool) : u32 -> match get (b, term) with
+    | 10 -> mark_choice b (first b term) left
+    | 1  -> remember_entry b term (candidate b (third b term) left)
     | _  -> 0
 
 // The split guarantees one u32 and one bool arm. For a scalar input
 // the left signature alone determines which arm to select.
 let choose :=
-  | (b : bytes, term : u32, entry : u32, input : u32, pos : u32) : u32 -> (
+  | (b : bytes) (term entry input pos : u32) : u32 -> (
     let signatures := second b entry;
 
     let kind := get (b, input);
     match true with
       | _ when failed b -> 0
       | _ when scalar_type kind -> (
-        let left := domain_at (b, first b signatures, third b signatures);
+        let left := domain_at b (first b signatures) (third b signatures);
         let use_left := kind == (get (b, left));
-        let fact := mark_choice (b, term, use_left);
-        candidate (b, first b entry, use_left)
+        let fact := mark_choice b term use_left;
+        candidate b (first b entry) use_left
       )
       | _ -> (
         let options := store32 b 36 signatures;
@@ -171,17 +171,13 @@ let probe :=
 // Only a call head may carry both alternatives into the next application.
 // Every other use must select now, including a body that is never called.
 let contextual :=
-  | (b : bytes, env : u32, term : u32, expected : u32) : u32 -> (
+  | (b : bytes) (env term expected : u32) : u32 -> (
     let _ := probe b env term expected;
-    let entry := synthesize (b, env, term, expected);
+    let entry := synthesize b env term expected;
 
     let ty := second b entry;
     match get (b, ty) with
-      | 29 -> choose (
-        b, term, entry,
-        domain_at (b, expected, third b ty),
-        at_pos b term
-      )
+      | 29 -> choose b term entry (domain_at b expected (third b ty)) (at_pos b term)
       | _ when implicit_input b ty -> instantiated b env term entry expected
       | _  -> entry
   )
@@ -201,7 +197,7 @@ let instantiated :=
   )
 
 let infer :=
-  | (b : bytes, env : u32, term : u32) : u32 -> contextual (b, env, term, 0)
+  | (b : bytes) (env term : u32) : u32 -> contextual b env term 0
 
 // The value of the checked entry of term if its type converts to the
 // expected one, else a mismatch with that code.
@@ -220,8 +216,8 @@ let fits :=
   )
 
 let checked :=
-  | (b : bytes, env : u32, term : u32, expected : u32, code : u32) : u32 ->
-    fits b term (contextual (b, env, term, expected)) expected code
+  | (b : bytes) (env term expected code : u32) : u32 ->
+    fits b term (contextual b env term expected) expected code
 
 // Keep a transparent call's result even if the caller later discards it.
 // The substitution and result point to each other. Only the result
@@ -284,7 +280,7 @@ let implicit_inputs :=
 let multiplier :=
   | (b : bytes) (key : u32) : u32 -> match zero_inferred b key with
     | true  -> 0
-    | false -> scaled (b, second b key)
+    | false -> scaled b (second b key)
 
 // A positional argument fills the first explicit input. Infer it once at
 // that input's multiplier, since inference records each occurrence, then
@@ -296,9 +292,9 @@ let implicit_call :=
     match explicit with
       | 0 -> reject b 36 (at_pos b arg)
       | _ -> (
-        let outer := push_multiplier (b, multiplier b (first b explicit));
-        let entry := infer (b, env, arg);
-        let _ := pop_multiplier (b, outer);
+        let outer := push_multiplier b (multiplier b (first b explicit));
+        let entry := infer b env arg;
+        let _ := pop_multiplier b outer;
 
         let filled := implicit_inputs b env fn arg (second b entry);
         match filled with
@@ -311,7 +307,7 @@ let implicit_call :=
 // {x := v} fills the next input if it is implicit and named x. Its label
 // records the domain of that input as its fact.
 let argument :=
-  | (b : bytes, env : u32, fn : u32, arg : u32) : u32 -> (
+  | (b : bytes) (env fn arg : u32) : u32 -> (
     let ty := second b fn;
     let key := first b ty;
     let fills := match get (b, arg) with
@@ -329,9 +325,9 @@ let argument :=
     match get (b, ty) with
       | 17 when fills -> rank_of b env value
       | 11 when fills -> (
-        let outer := push_multiplier (b, multiplier b key);
-        let filled := checked (b, env, value, second b ty, 37);
-        let _ := pop_multiplier (b, outer);
+        let outer := push_multiplier b (multiplier b key);
+        let filled := checked b env value (second b ty) 37;
+        let _ := pop_multiplier b outer;
         filled
       )
       | _  -> reject b 36 (at_pos b arg)
@@ -349,11 +345,11 @@ let named_call :=
       | true  -> (level_of b (second b next)) == (first b ty)
       | false -> false;
     match skipping with
-      | false -> applied b env fn (argument (b, env, fn, arg))
+      | false -> applied b env fn (argument b env fn arg)
       | true  -> (
-        let outer := push_multiplier (b, multiplier b (first b next));
-        let entry := infer (b, env, second b arg);
-        let _ := pop_multiplier (b, outer);
+        let outer := push_multiplier b (multiplier b (first b next));
+        let entry := infer b env (second b arg);
+        let _ := pop_multiplier b outer;
 
         let rank := rank_in b (second b entry);
         let filled := match rank with
@@ -368,25 +364,25 @@ let named_call :=
   )
 
 let call :=
-  | (b : bytes, env : u32, head : u32, arg : u32) : u32 -> (
-    let fn := synthesize (b, env, head, 0);
+  | (b : bytes) (env head arg : u32) : u32 -> (
+    let fn := synthesize b env head 0;
 
     let ty := second b fn;
     match get (b, ty) with
       // Explicit u32 literals have the same normal form as bare numerals.
       | 3 when (get (b, head)) == 5 -> match get (b, arg) with
-        | 2 -> infer (b, env, arg)
+        | 2 -> infer b env arg
         | _ -> reject b 36 (at_pos b arg)
       | 29 -> match third b ty with
         // The argument selects the arm, so it cannot assume either usage.
         | 0 -> (
-          let outer := push_multiplier (b, scaled (b, 0));
+          let outer := push_multiplier b (scaled b 0);
 
-          let actual := infer (b, env, arg);
+          let actual := infer b env arg;
 
-          let _ := pop_multiplier (b, outer);
+          let _ := pop_multiplier b outer;
 
-          let selected := choose (b, head, fn, second b actual, at_pos b arg);
+          let selected := choose b head fn (second b actual) (at_pos b arg);
           applied b env selected (first b actual)
         )
         | _ -> (
@@ -394,16 +390,16 @@ let call :=
 
           let x := first b arms;
 
-          let value := argument (b, env, x, arg);
+          let value := argument b env x arg;
 
           let left := applied b env x value;
 
           let right := applied b env (second b arms) value;
-          alternatives (b, left, right, (third b ty) - 1)
+          alternatives b left right ((third b ty) - 1)
         )
       | _ when (get (b, arg)) == 20 -> named_call b env fn arg
       | _ when implicit_input b ty -> implicit_call b env fn arg
-      | _  -> applied b env fn (argument (b, env, fn, arg))
+      | _  -> applied b env fn (argument b env fn arg)
   )
 
 // A telescope shares its outer environment for duplicate detection.
@@ -446,7 +442,7 @@ let telescope :=
       | _ when schema -> match prefix with
         | false -> reject b 34 (at_pos b input)
         | true  -> typed b input 0
-      | _ -> annotation (b, env, input);
+      | _ -> annotation b env input;
 
     let domain := first b entry;
 
@@ -473,10 +469,10 @@ let telescope :=
       | _ when failed b -> 0
       | _ when (get (b, tail)) == kind ->
         telescope b outer inner tail schema input entry target
-      | _ -> contextual (b, inner, tail, target);
+      | _ -> contextual b inner tail target;
 
     let met := match kind with
-      | 12 when honoured (b, usage, third b local) -> 0
+      | 12 when honoured b usage (third b local) -> 0
       | 12 -> reject b 49 (at_pos b id)
       | _  -> 0;
 
@@ -494,9 +490,9 @@ let telescope :=
 
     let ty := match kind with
       | 11 -> (
-        let left := sort (b, entry, at_pos b input);
+        let left := sort b entry (at_pos b input);
 
-        let right := sort (b, body, at_pos b tail);
+        let right := sort b body (at_pos b tail);
         universe b (maximum b left right)
       )
       | _  -> (
@@ -517,7 +513,7 @@ let telescope :=
   )
 
 let synthesize :=
-  | (b : bytes, env : u32, term : u32, expected : u32) : u32 -> (
+  | (b : bytes) (env term expected : u32) : u32 -> (
     let depth := enter b;
 
     let pos := at_pos b term;
@@ -526,7 +522,7 @@ let synthesize :=
       | _ when failed b -> 0
       | 1  -> (
         let local := lookup b env 0 term;
-        let _ := demand (b, local);
+        let _ := demand b local;
         let entry := resolved b term local;
         match get (b, second b entry) with
           | 4 -> reject b 34 pos
@@ -547,17 +543,17 @@ let synthesize :=
       | 6  -> typed b term (universe b (level b 0 0))
       | 7  -> typed b term (node b 6 pos 0 0 0)
       | 8  -> typed b term (node b 6 pos 0 0 0)
-      | 10 -> call (b, env, first b term, second b term)
+      | 10 -> call b env (first b term) (second b term)
       | 11 -> (
-        let outer := push_multiplier (b, 0);
+        let outer := push_multiplier b 0;
         let pi := telescope b env env term false 0 0 0;
-        let _ := pop_multiplier (b, outer);
+        let _ := pop_multiplier b outer;
         pi
       )
-      | 27 -> check_clauses (b, env, term, expected)
+      | 27 -> check_clauses b env term expected
       | 13 -> (
-        let ty := first b (annotation (b, env, first b term));
-        typed b (checked (b, env, second b term, ty, 38)) ty
+        let ty := first b (annotation b env (first b term));
+        typed b (checked b env (second b term) ty 38) ty
       )
       | _  -> reject b 34 pos;
     leave b result
@@ -578,18 +574,18 @@ let signature_type :=
         let inner := node b 18 0 id (typed b (level b key 0) domain) env;
         node b 17 0 key domain (signature_type b inner (third b signature))
       )
-      | _ -> first b (annotation (b, env, signature))
+      | _ -> first b (annotation b env signature)
   )
 
 let definition :=
-  | (b : bytes, env : u32, signature : u32, term : u32) : u32 -> match signature with
-    | 0 when (get (b, term)) == 27 -> check_clauses (b, env, term, 0)
-    | 0 -> infer (b, env, term)
+  | (b : bytes) (env signature term : u32) : u32 -> match signature with
+    | 0 when (get (b, term)) == 27 -> check_clauses b env term 0
+    | 0 -> infer b env term
     | _ -> match get (b, signature) with
       | 4 -> typed b (rank_of b env term) signature
       | _ -> (
         let ty := signature_type b env signature;
-        typed b (checked (b, env, term, ty, 38)) ty
+        typed b (checked b env term ty 38) ty
       )
 
 let declarations :=
@@ -621,7 +617,7 @@ let declarations :=
 
       let term := initializer b;
 
-      let entry := definition (b, 0, signature, term);
+      let entry := definition b 0 signature term;
 
       let fact := remember b id (second b entry);
 
@@ -632,7 +628,7 @@ let declarations :=
     )
 
 let check_declarations :=
-  | (b : bytes, n : u32) : u32 -> (
+  | (b : bytes) (n : u32) : u32 -> (
     let valid := validate_source (b, 0, n);
 
     let cursor := store32 b 20 65620;
