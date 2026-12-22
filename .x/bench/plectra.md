@@ -58,9 +58,12 @@ for [c6daa66](https://github.com/ubugeeei-prod/lyren/tree/c6daa66) on a
 | 64 | 6.085, 6.197 | 5.460, 5.566 | 5.365, 5.459 |
 | 1,024 | 95.373, 98.459 | 84.930, 87.575 | 84.890, 90.735 |
 
-An edit or unchanged build still takes about 89% of a cold build.
-Validation, indexing, sorting and assembly scan the whole module on
-every call. Only encoding is skipped for a hit.
+At that revision an edit or unchanged build still took about 89% of a
+cold build. Validation, indexing, sorting and assembly scanned the whole
+module on every call. Only encoding was skipped for a hit. Since then a
+[settled session](../../plectra/native/session.md#integration-point-and-cost)
+answers an unchanged reset after comparing it with the stored model.
+Edits and cold builds still take the full path.
 
 ## What the numbers cover
 
@@ -73,7 +76,7 @@ module three times in the following order.
 | Build | Session operation | Expected rebuilt functions |
 | --- | --- | --- |
 | Edit | Start on round zero, then reset with reuse | All once, then one |
-| Unchanged | Reset with reuse | Zero |
+| Unchanged | Reset of the settled source, one comparison | Zero |
 | Cold | Start with a fresh cache | All |
 
 The warm cache retains the original functions and one new entry per edit
