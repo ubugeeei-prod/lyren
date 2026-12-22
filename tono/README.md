@@ -16,6 +16,7 @@ library itself never allocates.
 | [replay.lr](replay.lr) | Independent certificate replay |
 | [search.lr](search.lr) | Stable search, budgets, countermodels and the cache |
 | [logic.lr](logic.lr) | Constructive propositions and Kripke countermodels |
+| [paths.lr](paths.lr) | Elements, proofs of paths and path search |
 | [session.lr](session.lr) | Session wire format |
 | [main.lr](main.lr) | Batch process interface |
 
@@ -30,7 +31,7 @@ lower and link as for any C0 unit. M names the directory holding the
 native compiler and lowerer.
 
 ```sh
-cat tono/{words,terms,linear,replay,search,logic,session,main}.lr > .work/solver.lr
+cat tono/{words,terms,linear,replay,search,logic,paths,session,main}.lr > .work/solver.lr
 "$M/compiler" < .work/solver.lr > .work/solver.b0
 "$M/lower" < .work/solver.b0 > .work/solver.o
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
@@ -67,6 +68,7 @@ acyclic.
 | 11 | solve | goal, rules, budget, completion order |
 | 12 | replay | goal, length, certificate words |
 | 13 | connective | kind, left term, right term |
+| 14 | element | path term the proof inhabits |
 
 Output word 0 holds the number of output words. A solve appends 11,
 status, detail, cost and a payload. Status 1 is a proof whose detail is
@@ -75,10 +77,11 @@ of slots, then slot and value pairs. Status 4 is a Kripke countermodel:
 the frame, the number of slots, then slot and world-set pairs. Status 3
 is unknown with reason 1 budget, 2 unsupported, 3 no derivation within
 the bounded search, 4 capacity, 5 a certificate that failed its own
-replay or 6 no countermodel in a theory that proves nothing yet. A
-replay appends 12 and its verdict. A rejected command appends 13, a
-failure code and its index, then the session stops. A complete stream
-ends with 14 and the command count.
+replay, 6 no countermodel in a theory that proves nothing yet or
+7 a conversion goal, which only the host decides. A replay appends 12
+and its verdict. A rejected command appends 13, a failure code and its
+index, then the session stops. A complete stream ends with 14 and the
+command count.
 
 Command failures: 1 malformed, 2 ill-typed or unknown term, 4 capacity,
 5 unsupported or repeated signature, 6 duplicate stable identity in
@@ -100,6 +103,24 @@ Version 2 adds propositional atoms, which are variables of sort 3, and
 command 13 with kind 9 falsity, 10 not, 11 and, 12 or or 13 implies.
 Their operands are propositions; falsity ignores them and not reads only
 the left term.
+
+Version 3 adds abstract elements, which are variables of sort 4, and
+proofs of sort 5 declared by command 14 with the path they inhabit.
+Command 13 kind 14 states `path a b` and kind 15 the conversion
+judgement; both take two elements of one sort, and two proofs must
+inhabit structurally equal paths. Rules 4, 5 and 6 are reflexivity,
+symmetry and transitivity of paths.
+
+## Paths
+
+A path goal goes to [paths.lr](paths.lr). Search links element slots
+outward from the left side over the path facts in scope order, one step
+per examined fact, until the right side is reached or a full pass adds
+nothing. The certificate cites the facts and combines them with
+symmetry and transitivity. Nothing else holds: no rule identifies two
+proofs of the same path, so `path p q` for two proofs of `path x y`
+stays underivable, and no path becomes a conversion. A conversion goal
+is refused with reason 7 without any search.
 
 ## Constructive propositions
 
@@ -152,6 +173,9 @@ earlier nodes. The last node must conclude the goal.
 | 1 assumption | stable identity | A fact in scope has that identity and the same form |
 | 2 natural linear | one multiplier per premise | Conclusion row minus weighted premise rows has no negative entry |
 | 3 eight-bit cases | none | Every assignment that satisfies the premises satisfies the conclusion |
+| 4 path reflexivity | none | Both sides of the concluded path are the same element |
+| 5 path symmetry | none | The conclusion swaps the sides of its one premise |
+| 6 path transitivity | none | The right side of the first premise is the left of the second |
 
 Replay verdicts: 0 valid, 1 malformed, 2 premise not earlier, 3 unknown
 rule, 4 foreign assumption, 5 failed rule check, 6 other goal and
@@ -176,7 +200,9 @@ depth, 8 capacity. Rule 1 becomes a hypothesis. Rule 2 is rebuilt for a
 closed conclusion, or for one premise with weight one, the same upper
 bound and at most eight successor steps. The kernel's depth guard of 40
 limits numerals to 24. Each run checks one selected frame because the
-prelude and one proof use most of a process's B0 fuel.
+prelude and one proof use most of a process's B0 fuel. The adapter
+stops at the first command it does not know, so frames with
+propositions or paths print nothing and are never reported checked.
 
 ## Limits
 
@@ -185,7 +211,11 @@ The arena holds 8 variable slots, 256 terms, 64 facts, 16 scopes and
 fits in 1,536 words. Combinations use at most one premise. Products need
 a constant factor. The eight-bit enumeration stops at two variables.
 Propositions have countermodels of at most three worlds and no proofs.
-Path, congruence, rational, polynomial and inductive theories are not
-implemented. The kernel adapter cannot rebuild weights above one, large
-numerals or eight-bit cases, so `double` is replayed but not kernel
-checked.
+Paths have no function symbols, so congruence never applies. Rational,
+polynomial and inductive theories are not implemented. The kernel
+adapter cannot rebuild weights above one, large numerals or eight-bit
+cases, so `double` is replayed but not kernel checked.
+
+The library with the wire checks is about 80 KB, close to C0's
+81,919-byte unit limit. A further theory needs its own unit behind the
+same wire format.

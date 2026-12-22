@@ -1,0 +1,186 @@
+// lint: width=88
+// Rows of sort abstract: `path a b`, a typed proof `p : path a b`, and the
+// conversion judgement `a and b are definitionally equal`. Names in a path
+// are abstract elements unless a typed fact declared them as proofs.
+//
+// Declaration emits each element and, for a typed fact, the path it
+// inhabits followed by an element command for the proof. Emission returns
+// the proposition. Evaluation joins the components of the two sides of
+// every fact, so the client can decide connectivity on its own.
+let next_word :=
+  | (text : bytes) (p stop : u32) : (u32, u32, u32) -> (
+    let start := skip_spaces text p stop;
+    let (_, after) := token_kind text start stop;
+    (start, after, after)
+  )
+
+let word_is :=
+  | (text : bytes) (p stop : u32) (literal : bytes) : (bool, u32) -> (
+    let (start, after, _) := next_word text p stop;
+    (keyword text start after literal, after)
+  )
+
+let name_term :=
+  | (text ctx commands : bytes) (start after : u32) : u32 -> (
+    let i := find_name text ctx start (after - start) 0;
+    match i < (load_word ctx 3) with
+      | true  -> name_word ctx i 2
+      | false -> unsupported ctx
+  )
+
+// Components live in the value word of each name.
+let component :=
+  | (text ctx : bytes) (start after : u32) : u32 -> (
+    let i := find_name text ctx start (after - start) 0;
+    match i < (load_word ctx 3) with
+      | true  -> name_word ctx i 3
+      | false -> store_word ctx 6 1
+  )
+
+let relabel :=
+  | (ctx : bytes) (i from into : u32) : u32 -> match i == (load_word ctx 3) with
+    | true  -> 0
+    | false -> (
+      let at := (16 + (i * 4)) + 3;
+      let _ := match (load_word ctx at) == from with
+        | true  -> store_word ctx at into
+        | false -> 0;
+      relabel ctx (i + 1) from into
+    )
+
+let path_relation :=
+  | (text ctx commands : bytes) (kind : u32) (a a_end b b_end : u32) : u32 ->
+    match mode ctx with
+      | 0 -> (
+        let _ := name_value text ctx commands a a_end;
+        name_value text ctx commands b b_end
+      )
+      | 1 -> (
+        let x := name_term text ctx commands a a_end;
+        let y := name_term text ctx commands b b_end;
+        let _ := emit ctx commands 13;
+        emit_term ctx commands kind x y 0 2
+      )
+      | _ -> match kind with
+        | 14 -> relabel ctx 0 (component text ctx b b_end) (component text ctx a a_end)
+        | _  -> 0
+
+// `path a b` starting at p. Return the position after b and the value.
+let parse_path :=
+  | (text ctx commands : bytes) (p stop : u32) : (u32, u32) -> (
+    let (is_path, after) := word_is text p stop "path";
+    let (a, a_end, _) := next_word text after stop;
+    let (b, b_end, _) := next_word text a_end stop;
+    match is_path with
+      | true  -> (b_end, path_relation text ctx commands 14 a a_end b b_end)
+      | false -> (b_end, unsupported ctx)
+  )
+
+// A typed fact declares its proof in the declaration pass and states the
+// path it inhabits as the fact.
+let typed_fact :=
+  | (text ctx commands : bytes) (name name_end p stop : u32) : u32 -> (
+    let (next, value) := parse_path text ctx commands p stop;
+    let fresh := find_name text ctx name (name_end - name) 0;
+    let known := fresh < (load_word ctx 3);
+    match mode ctx with
+      | 0 -> match known with
+        | true  -> unsupported ctx
+        | false -> (
+          let _ := store_word ctx 4 1;
+          let (_, inhabited) := parse_path text ctx commands p stop;
+          let _ := store_word ctx 4 0;
+          declare_proof ctx commands name (name_end - name) inhabited
+        )
+      | _ -> value
+  )
+
+let declare_proof :=
+  | (ctx commands : bytes) (start length inhabited : u32) : u32 -> (
+    let i := load_word ctx 3;
+    let at := 16 + (i * 4);
+    match i < 8 with
+      | false -> unsupported ctx
+      | true  -> (
+        let t := emit_term ctx commands 14 inhabited 0 0 1;
+        let _ := store_word ctx at start;
+        let _ := store_word ctx (at + 1) length;
+        let _ := store_word ctx (at + 2) t;
+        let _ := store_word ctx (at + 3) i;
+        store_word ctx 3 (i + 1)
+      )
+  )
+
+// a and b are definitionally equal
+let conversion :=
+  | (text ctx commands : bytes) (a a_end p stop : u32) : u32 -> (
+    let (b, b_end, _) := next_word text p stop;
+    let (are, after_are) := word_is text b_end stop "are";
+    let (defined, after_defined) := word_is text after_are stop "definitionally";
+    let (equal, finish) := word_is text after_defined stop "equal";
+    let whole := match are with
+      | true  -> match defined with
+        | true  -> equal
+        | false -> false
+      | false -> false;
+    match true with
+      | _ when unequal_end text finish stop -> unsupported ctx
+      | _ when whole -> path_relation text ctx commands 15 a a_end b b_end
+      | _ -> unsupported ctx
+  )
+
+let unequal_end :=
+  | (text : bytes) (p stop : u32) : bool -> differs (skip_spaces text p stop) stop
+
+let parse_abstract :=
+  | (text ctx commands : bytes) (p stop : u32) : u32 -> (
+    let (name, name_end, _) := next_word text p stop;
+    let (_, colon_end) := token_kind text (skip_spaces text name_end stop) stop;
+    let (joined, after_and) := word_is text name_end stop "and";
+    let colon := match colon_end with
+      | 0 -> false
+      | _ -> (get (text, (colon_end - 1))) == 58;
+    match true with
+      | _ when keyword text name name_end "path" -> (
+        let (next, value) := parse_path text ctx commands p stop;
+        match unequal_end text next stop with
+          | true  -> unsupported ctx
+          | false -> value
+      )
+      | _ when colon -> typed_fact text ctx commands name name_end colon_end stop
+      | _ when joined -> conversion text ctx commands name name_end after_and stop
+      | _ -> unsupported ctx
+  )
+
+let own_components :=
+  | (ctx : bytes) (i : u32) : u32 -> match i == (load_word ctx 3) with
+    | true  -> 0
+    | false -> (
+      let _ := store_word ctx ((16 + (i * 4)) + 3) i;
+      own_components ctx (i + 1)
+    )
+
+let join_facts :=
+  | (text ctx commands : bytes) (facts end i count : u32) : u32 -> match i == count with
+    | true  -> 0
+    | false -> (
+      let _ := fact_formula text ctx commands facts end i;
+      join_facts text ctx commands facts end (i + 1) count
+    )
+
+// True when no chain of facts joins the two sides of a goal path. The
+// solver must then have found no derivation either.
+let apart :=
+  | (text ctx commands : bytes) (row end : u32) : bool -> (
+    let facts := member text row end "facts";
+    let count := fact_count text facts end 0;
+    let _ := emit_problem text ctx commands row end false;
+    let _ := own_components ctx 0;
+    let _ := store_word ctx 4 2;
+    let _ := join_facts text ctx commands facts end 0 count;
+    let (start, stop) := string_span text (member text row end "goal") end;
+    let (_, after) := word_is text start stop "path";
+    let (a, a_end, _) := next_word text after stop;
+    let (b, b_end, _) := next_word text a_end stop;
+    differs (component text ctx a a_end) (component text ctx b b_end)
+  )
