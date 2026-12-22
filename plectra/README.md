@@ -34,10 +34,8 @@ module is reached.
 
 [wire.lr](wire.lr) decodes the restricted JSON scalar forms. It accepts
 escaped ASCII names and exactly integral decimal or exponent forms. It
-rejects duplicate fields and never rounds fractions to integers. These
-checks take place before any JavaScript object conversion, which can
-silently merge keys or round numbers. The B0 arena imposes the input
-size cap in addition to the Wire v0 limits below.
+rejects duplicate fields and never rounds fractions to integers. The B0
+arena imposes the input size cap in addition to the Wire v0 limits below.
 
 [verify.lr](verify.lr) checks even unexported functions. Each symbol
 records one arity shared by all calls and its declaration. The number
@@ -46,19 +44,10 @@ a body precedes its argument count, the verifier records the minimum
 arity needed by its operands and checks it when the object closes.
 This supports arbitrary field order and mutually recursive declarations.
 
-## JavaScript reference
-
-The reference compiler, session and benchmark use Node.js 24 without
-third-party packages. Run these commands from plectra.
-
-```sh
-node test.mjs
-node cli.mjs examples/poly.json poly.wasm
-node -e 'const m=new WebAssembly.Module(require("fs").readFileSync("poly.wasm"));console.log(new WebAssembly.Instance(m).exports.main(4))'
-node bench.mjs
-```
-
-The example returns 18. A second front end in [examples/rpn.mjs](examples/rpn.mjs) lowers reverse Polish notation. The tests exercise both paths for x squared plus two on every integer from -32768 through 32767.
+The example's `main` returns 18 for input 4. The [RPN front
+end](native/rpn.lr) lowers reverse Polish notation. The [WASI
+checks](../.x/wasi_tests.lr) run both paths for x squared plus two on
+every integer from -32768 through 32767 in Wasmtime.
 
 ## Wire format v0
 
@@ -74,17 +63,22 @@ Only the fields shown above are allowed. Names must be unique and match `^[a-z][
 - `["const", n]` accepts signed 32-bit integers. Binary add, sub and mul take two value indices and compute modulo 2^32.
 - `["call", name, ...args]` checks the callee and arity. Calls may refer to later declarations or recurse. Termination is unchecked.
 
-## API and limits
-
-`verify(m)` returns a function table or throws. `compile(m, cache)` returns bytes, compiled, reused and omitted. Retain the optional Map across builds. Call target indices participate in cache keys because removing unreachable functions can change indices.
-
-`start(m, limit)` in [session.mjs](session.mjs) exposes current(), replace(f) and reset(m). The limit counts function fragments. A failed update preserves the published snapshot.
+## Incremental sessions
 
 [Native sessions](native/session.md) provide start, reset, replace and
-rebuild in Lyren. A rejected edit leaves the published module intact.
-The Linux bootstrap job checks rollback, renumbering, eviction, resource
-limits and exact poly.wasm with hand-encoded expectations.
+rebuild. The limit counts retained function fragments. A rejected edit
+leaves the published module, counters and cache intact. Call target
+indices participate in cache keys because removing unreachable functions
+can change indices. The Linux bootstrap job checks rollback,
+renumbering, eviction, resource limits and exact poly.wasm with
+hand-encoded expectations.
 
-[Sample measurements](measurement.jsonl) give median and 95th percentile times over 31 samples per cohort after four warmups. Validation and assembly still scan the module. Native targets, control-flow graphs, memory and LTO remain future work.
+The [session benchmark](../.x/bench/plectra.md) times a cold build, a
+one-function edit and an unchanged rebuild for 64 and 1,024 functions.
+Each main build reports the median and 95th percentile of 31 samples per
+cohort after four warmups. [Historical measurements](measurement.jsonl)
+came from the removed JavaScript reference on Node.js. Validation and
+assembly still scan the module. Native targets, control-flow graphs,
+memory and LTO remain future work.
 
 [WebAssembly specification](https://webassembly.github.io/spec/core/) · [MLIR](https://mlir.llvm.org/docs/LangRef/) · [Cranelift](https://cranelift.dev/)

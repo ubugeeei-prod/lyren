@@ -2,12 +2,16 @@
 // Build each session check from the shared library as an ordinary C0
 // unit. Reuse a single executable slot. Each run gets a fresh arena and
 // fuel budget, so the two resource cases need separate processes.
+let plectra_program :=
+  | (tools : u32, files : u32) -> (
+    let _ := assemble (tools, "plectra-session", files);
+    under (tools, "plectra-session")
+  )
+
 let session_program :=
   | (tools : u32, entry : bytes) -> (
     let test := append (literal "tests/compiler/plectra-native/", literal entry);
-    let files := append (plectra_session_inputs 0, test);
-    let _ := assemble (tools, "plectra-session", files);
-    under (tools, "plectra-session")
+    plectra_program (tools, append (plectra_session_inputs 0, test))
   )
 
 let require_silent :=
@@ -26,6 +30,19 @@ let golden_probe :=
     ensure (is (rejected, "R"), "Session probe accepted an invalid module.\n")
   )
 
+// Each input names 64 or 1,024 functions and one raw round byte. The
+// check primes the preceding round without a clock. It confirms one
+// edit, an unchanged rebuild, a cold start and a rejected update.
+let benchmark_workload :=
+  | (tools : u32) -> (
+    let entry := literal ".x/bench/plectra_check.lr";
+    let check := plectra_program (tools, append (plectra_bench_inputs 0, entry));
+    let small := run_filter (check, literal "S\x04");
+    let _ := require_silent (small, "Benchmark workload check failed.\n");
+    let large := run_filter (check, literal "L\x22");
+    require_silent (large, "Large benchmark workload check failed.\n")
+  )
+
 // A failed assertion exits 1 after printing P, its case number, @ and
 // the observed value. must_run logs that line with the command.
 let main :=
@@ -40,5 +57,6 @@ let main :=
     let snapshot := run_filter (limits, literal "S");
     let _ := require_silent (snapshot, "Snapshot check failed.\n");
     let _ := golden_probe tools;
+    let _ := benchmark_workload tools;
     out (literal "Native Plectra sessions passed.\n")
   )
