@@ -10,6 +10,7 @@ in their documented order, then [checks.lr](checks.lr).
 | --- | --- | --- |
 | Replay | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [bars.lr](bars.lr) | [bars.jsonl](../../../lyren/.x/tests/bars.jsonl) |
 | Equality | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [elaboration.lr](elaboration.lr) | [cases.jsonl](../../elaboration/cases.jsonl) |
+| Handlers | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [handlers.lr](handlers.lr) | [handlers.jsonl](../../../lyren/.x/tests/placement/handlers.jsonl) |
 | Limits | [limits.lr](limits.lr) | One byte per run, `n`, `s` or `t` |
 | Sources | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [sources.lr](sources.lr) | The [dependent fixtures](../../dependent/), each followed by NUL |
 | Tokens | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [tokens.lr](tokens.lr) | None |
@@ -75,6 +76,35 @@ Each of the other 49 next-dialect rows, `greek` with its `α` and `→`
 included, must parse completely and settle too, whatever its
 elaboration outcome. The runner checks the summary line, `elaboration:
 18 syntax rows, 3 rejected as syntax, 49 more next rows settle`.
+
+## Handlers
+
+[handlers.lr](handlers.lr) replays the
+[handler targets](../../../lyren/.x/tests/placement/handlers.jsonl) of
+[construction in place](../../../lyren/.x/spec/25-placement.md) against
+trees written from the
+[handler rules](../../../lyren/.x/spec/28-computation.md#handler-values).
+The only syntax error among them is `missing_body`, `with (alloc r)`,
+which must recover with `(missing body@14)`. The other nine rows must
+parse completely, including `not_handler` and `escape_handler`, which a
+checker rejects for their types. Each complete row must keep its tree
+when every space or token boundary becomes a line break and must lay out
+at a fixed point. For example, `existing` reads
+`(let x := with (alloc s) (leaf 42); with (alloc r) (x))` as a binding
+that names a scope, then a second scope:
+
+```text
+(group (seq (let (x) (scope (group (app alloc s)) (group (app leaf 42))))
+  (scope (group (app alloc r)) (group x))))
+```
+
+Twelve neighbors follow: the chapter's `let x := with f a;` and
+`let x := with escape;` callbacks, `with f (a);`, which the grouped
+argument turns into a scope, a selected handler, a scope as an operand,
+a match subject and a clause body, then six broken scopes. Those keep a
+missing handler or body, or an error for an atom after the body, and a
+postfix `f with h (x)` still expects clauses. The runner checks the
+summary line, `handlers: 10 rows, 1 recovered, 12 neighbors`.
 
 ## Sources
 
@@ -146,6 +176,8 @@ exercise the recursion of both passes.
 | `n` | Function type arrows | 30 | Depth |
 | `n` | Nested holes `"${"${x}"}"` | 32 | Depth |
 | `n` | `x + x + ...` | 62 operators | Height |
+| `n` | Nested scopes `with h (...)` | 15 | Depth |
+| `n` | Handlers `(let x := with ...; x)` | 20 | Height, and depth at 64 |
 | `s` | Source bytes | 65,535 | Source |
 | `s` | `f $ $ ...` | 1,024 error tokens | Repairs |
 | `t` | `(x, x, ...)` | 16,384 tokens | Tokens |
@@ -169,6 +201,7 @@ ld -arch arm64 -platform_version macos 13.0 13.0 \
 ```
 
 It prints `bars: 21 rows, 5 rewrites each, 16 layouts at a fixed point`.
-On Apple silicon the replay took 0.15 s and the equality replay 0.23 s.
+On Apple silicon the replay took 0.15 s, the equality replay 0.23 s and
+the handlers replay 0.07 s.
 The limit modes took 0.02 s, 0.07 s and 0.58 s, the last about half of
 the native instruction budget.

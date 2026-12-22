@@ -54,6 +54,8 @@ let tree_select := 26
 
 let tree_prefix := 27
 
+let tree_scope := 28
+
 // The role of an assignment comes from its group: a field of a product,
 // or an argument by name in braces, an update in a sequence and a rename
 // in a selection.
@@ -88,6 +90,8 @@ let missing_quantity := 11
 let missing_comma := 12
 
 let missing_semicolon := 13
+
+let missing_handler := 14
 
 // Expression modes are two flags. Bit 0 stops at a bare bar, as a clause
 // body does at its own depth. Bit 1 reads -> as a function type. A guard,
@@ -156,10 +160,12 @@ let atom_start :=
     | 123 -> true
     | _   -> false
 
-// An operand also starts with match or a prefix - or !.
+// An operand also starts with match, a handler scope's with or a prefix -
+// or !.
 let operand_start :=
   | (kind : u32) : bool -> match kind with
     | 6  -> true
+    | 7  -> true
     | 33 -> true
     | 45 -> true
     | _  -> atom_start kind
@@ -352,16 +358,18 @@ let parse_arguments :=
 // Application associates left. One node keeps the head and its arguments
 // in order, so f x y reads as (f x) y.
 let parse_application :=
-  | (b : bytes) : u32 -> (
-    let head := parse_usage b (parse_selection b (parse_atom b));
-    match atom_start (cursor_kind b) with
-      | false -> head
-      | true  -> (
-        let _ := parse_arguments b head;
-        let node := new_node b tree_apply 0 (node_start b head) (cursor_after b);
-        adopt b node head
-      )
-  )
+  | (b : bytes) : u32 ->
+    parse_applied b (parse_usage b (parse_selection b (parse_atom b)))
+
+// The arguments after a head that was already read.
+let parse_applied :=
+  | (b : bytes) (head : u32) : u32 -> match atom_start (cursor_kind b) with
+    | false -> head
+    | true  -> (
+      let _ := parse_arguments b head;
+      let node := new_node b tree_apply 0 (node_start b head) (cursor_after b);
+      adopt b node head
+    )
 
 // A dot selects a field or a member and binds tighter than application,
 // so ieee.equal x y applies ieee.equal. A group after the dot selects
@@ -397,11 +405,41 @@ let parse_prefix :=
       leave b (adopt b node operand)
     )
 
+// A handler is a name or a group, either of which may select a member:
+// local, (alloc r) or env.alloc. Any other token leaves it missing.
+let parse_handler :=
+  | (b : bytes) : u32 -> match cursor_kind b with
+    | 1  -> parse_selection b (token_leaf b tree_name)
+    | 40 -> parse_selection b (parse_group b 41 false)
+    | _  -> parse_missing b missing_handler
+
+// The parenthesized body that a scope protects ends the scope, so an atom
+// after it is never applied. Without a body the scope keeps a missing one.
+let parse_scope_body :=
+  | (b : bytes) (start handler : u32) : u32 -> (
+    let body := match (cursor_kind b) == 40 with
+      | true  -> parse_group b 41 false
+      | false -> parse_missing b missing_body;
+    let node := new_node b tree_scope 0 start (cursor_after b);
+    let _ := link_after b handler body;
+    adopt b node handler
+  )
+
+// In prefix position with takes a handler, then a parenthesized body, as
+// in with (alloc r) (leaf 42). Types never select the form.
+let parse_scope :=
+  | (b : bytes) : u32 -> (
+    let start := cursor_start b;
+    let _ := cursor_skip b;
+    parse_scope_body b start (parse_handler b)
+  )
+
 let parse_operand :=
   | (b : bytes) : u32 -> (
     let kind := cursor_kind b;
     match true with
       | _ when kind == token_match -> parse_match b
+      | _ when kind == token_with -> parse_scope b
       | _ when atom_start kind -> parse_application b
       | _ when operand_start kind -> parse_prefix b
       | _ -> parse_missing b missing_operand
@@ -482,8 +520,10 @@ let parse_infix :=
 
 // A function type associates right: a -> b -> c is a -> (b -> c).
 let parse_arrow :=
-  | (b : bytes) (mode : u32) : u32 -> (
-    let left := parse_infix b mode 0;
+  | (b : bytes) (mode : u32) : u32 -> parse_arrow_rest b mode (parse_infix b mode 0)
+
+let parse_arrow_rest :=
+  | (b : bytes) (mode left : u32) : u32 -> (
     let arrow := match reads_arrows mode with
       | true  -> (cursor_kind b) == token_arrow
       | false -> false;
@@ -514,4 +554,64 @@ let parse_expression :=
         | true  -> parse_clauses b
         | false -> parse_arrow b mode;
       leave b result
+    )
+
+// The rest of an expression whose first operand the caller already read.
+let parse_expression_from :=
+  | (b : bytes) (mode operand : u32) : u32 -> match enter b (node_start b operand) with
+    | false -> 0
+    | true  -> (
+      let left := parse_callback b mode operand;
+      let infix := leave b (parse_infix_rest b mode 0 left);
+      parse_arrow_rest b mode infix
+    )
+
+let handler_start :=
+  | (kind : u32) : bool -> match kind with
+    | 1  -> true
+    | 40 -> true
+    | _  -> false
+
+// The value of a local binding and the binding's detail. After := with,
+// the token after a handler selects the form. A parenthesized body makes a
+// scope whose result the binding names, as in
+// let x := with local (leaf 1); body. Otherwise the value passes the rest
+// of the sequence as its final callback, as in let x := with f a; body,
+// and the detail is with.
+let parse_bound :=
+  | (b : bytes) : (u32, u32) -> (
+    let start := cursor_start b;
+    let continued := skip_kind b token_with;
+    let handled := match continued with
+      | true  -> handler_start (cursor_kind b)
+      | false -> false;
+    match handled with
+      | true  -> parse_handled b start
+      | false -> (
+        let value := match value_start (cursor_kind b) with
+          | true  -> parse_expression b mode_arrows
+          | false -> parse_missing b missing_value;
+        let detail := match continued with
+          | true  -> token_with
+          | false -> 0;
+        (value, detail)
+      )
+  )
+
+// The handler is read once, so neither form scans ahead. A handler that is
+// not a scope is the head of the callback's application.
+let parse_handled :=
+  | (b : bytes) (start : u32) : (u32, u32) -> match enter b start with
+    | false -> (0, 0)
+    | true  -> (
+      let handler := parse_handler b;
+      let scoped := (cursor_kind b) == 40;
+      let first := match scoped with
+        | true  -> parse_scope_body b start handler
+        | false -> parse_applied b (parse_usage b handler);
+      let value := leave b (parse_expression_from b mode_arrows first);
+      let detail := match scoped with
+        | true  -> 0
+        | false -> token_with;
+      (value, detail)
     )
