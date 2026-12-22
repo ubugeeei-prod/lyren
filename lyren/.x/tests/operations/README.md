@@ -33,8 +33,9 @@ release product and requires status 0, an empty stderr and exactly the
 | [enumerate.lr](enumerate.lr) | none: iter.enumerate, `iter[(nat,A),E]` | `(0,4) skip (1,16) skip (2,36) done, pulls: 6` |
 | [chars.lr](chars.lr) | none: text.chars | `6 bytes, 5 scalars` and `collected 104,233,108,108,111` for "héllo" |
 | [reverse.lr](reverse.lr) | none: iter.reverse, `double_ended[A,E]` | `collected 6,5,4,3,2` for the span [2, 7), `not double-ended` for take and chain |
+| [ends.lr](ends.lr) | none: DoubleEndedIterator.next_back | `f2 b6 f3 b5 f4 b- f-` for alternate pulls of the span [2, 7) |
 
-find.lr, chain.lr, enumerate.lr, chars.lr and reverse.lr have no row of their own. find.lr checks its rule
+find.lr, chain.lr, enumerate.lr, chars.lr, reverse.lr and ends.lr have no row of their own. find.lr checks its rule
 with a counted stage outermost: a search over a long span stops at its
 match, a match before an overflowing item never pulls that item, a miss
 pulls to the end, and any answers true at the first pull and false
@@ -86,6 +87,26 @@ the reversed [1, 4) folds to 321, and a transform that overflows from
 item 2 on fails at item 3, the first one reversed. A take, a chain and a
 filter over a take are `not double-ended`. A reversal that ignores the
 items already pulled collects 6 down to 0 for the span.
+
+ends.lr joins the text library of chars.lr and then
+[ends.lr](../../../std/traversal/ends.lr), and prints every pull with its
+end: `f` or `b`, then the item, `~` for a skip, `!` and the word for an
+overflow, or `-` for done. Pulls from both ends of [2, 7) meet at 4 and
+then both ends are done, and back pulls alone give 6 down to 2. The even
+squares of [2, 9) take nine pulls of a counted stage under the filter,
+three of them skips at either end. A listing gives 30 and 20 from the
+back and 10 from the front; a reversed span starts its front at 6; a
+span pulled once starts its front at 3; [4, 4) and [7, 3) are done at
+once. The scalars of "héllo" come out o, l from the back, h, l, é
+alternately, and the reversed scalars start their front at o.
+"kayak", "héh" and a smile, x, smile compare equal from both ends, "hée"
+and "ab" do not, and the empty text does. take, chain and a filter over
+a take are refused. An overflow at either end reports its word and the
+ends still meet. 200000 alternating pulls over [0, 200000) emit every
+item once and end at 100000; they allocate nothing, since a pull that
+allocates 8 bytes traps on the way. Controls: a back pull that does not
+move the back changes 13 of the 21 lines, and a span whose back pull
+keeps its bound changes 6.
 
 deque.lr joins [deque.lr](../../../std/deque.lr) after the library and
 has no row either. In a ring of three slots, items pushed at the back

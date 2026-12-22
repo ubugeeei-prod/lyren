@@ -1,0 +1,140 @@
+// Pulls from both ends of a double-ended word traversal: next_back of
+// iter::DoubleEndedIterator in lyren/.x/spec/20-std-crosswalk.md, beside
+// the iter.reverse of 43-operations.md that reverse.lr implements. Join it
+// after traversal.lr.
+
+// The pipeline and its two ends. A front pull moves the first, a back pull
+// the second, and the items left lie between them, so the ends meet and
+// no item comes out twice. An ascending source holds [front, back); a
+// descending one emits from front - 1 down to back. A pull stores
+// nothing, like `next`.
+let ends := new (pipeline, u32, u32)
+
+let ends_made := (
+  | ends_ready ends
+  | ends_refused
+)
+
+// What a pull from either end produced, as a `step` does for `next`.
+let end_step := new (pulled, u32, ends)
+
+let source_bound := (
+  | bound_at u32
+  | no_back
+)
+
+// Where the source under stateless stages ends. take and chain keep state
+// that counts from the front, so a traversal with either has no back.
+let back_of :=
+  | (stages : pipeline) : source_bound -> match stages with
+    | span_until high         -> bound_at high
+    | listed (_, count)       -> bound_at count
+    | scalars_until (_, stop) -> bound_at stop
+    | span_down low           -> bound_at low
+    | listed_down (_, low)    -> bound_at low
+    | scalars_down (_, low)   -> bound_at low
+    | filtered (_, inner)     -> back_of inner
+    | mapped (_, inner)       -> back_of inner
+    | counted (_, inner)      -> back_of inner
+    | taking _                -> no_back
+    | chained _               -> no_back
+
+// Both ends of the items of source not yet pulled, or ends_refused for a
+// traversal with take or chain.
+let double_ended :=
+  | (source : traversal) : ends_made -> (
+    let traversal (stages, cursor) := source;
+    match back_of stages with
+      | bound_at back -> ends_ready (ends (stages, cursor, back))
+      | no_back       -> ends_refused
+  )
+
+// A pull that emitted item and moved its end to cursor, or that found
+// nothing left at cursor.
+let moved_to :=
+  | (stages : pipeline) (item cursor : u32) : step ->
+    step (emitted, item, traversal (stages, cursor))
+
+let ended :=
+  | (stages : pipeline) (cursor : u32) : step ->
+    step (done, 0, traversal (stages, cursor))
+
+// A front pull: the source ends at back instead of its own bound. The
+// step's cursor is the new front. double_ended refuses take and chain, so
+// ends built by hand around them only end.
+let pull_front :=
+  | (stages : pipeline) (front back : u32) : step -> match stages with
+    | span_until _              -> match front < back with
+      | true  -> moved_to stages front (front + 1)
+      | false -> ended stages front
+    | listed (region, _)        -> match front < back with
+      | true  -> moved_to stages (read_word region front) (front + 1)
+      | false -> ended stages front
+    | scalars_until (region, _) -> match front < back with
+      | true  -> scalar_step stages region front back
+      | false -> ended stages front
+    | span_down _               -> match back < front with
+      | true  -> moved_to stages (front - 1) (front - 1)
+      | false -> ended stages front
+    | listed_down (region, _)   -> match back < front with
+      | true  -> moved_to stages (read_word region (front - 1)) (front - 1)
+      | false -> ended stages front
+    | scalars_down (region, _)  -> match back < front with
+      | true  -> scalar_back stages region back front
+      | false -> ended stages front
+    | filtered (test, inner)    -> keep test stages (pull_front inner front back)
+    | mapped (change, inner)    ->
+      change_item change stages (pull_front inner front back)
+    | counted (tally, inner)    -> (
+      let _ := bump tally;
+      rewrap stages (pull_front inner front back)
+    )
+    | taking _                  -> ended stages front
+    | chained _                 -> ended stages front
+
+// A back pull, the mirror of pull_front. The step's cursor is the new back.
+let pull_back :=
+  | (stages : pipeline) (front back : u32) : step -> match stages with
+    | span_until _              -> match front < back with
+      | true  -> moved_to stages (back - 1) (back - 1)
+      | false -> ended stages back
+    | listed (region, _)        -> match front < back with
+      | true  -> moved_to stages (read_word region (back - 1)) (back - 1)
+      | false -> ended stages back
+    | scalars_until (region, _) -> match front < back with
+      | true  -> scalar_back stages region front back
+      | false -> ended stages back
+    | span_down _               -> match back < front with
+      | true  -> moved_to stages back (back + 1)
+      | false -> ended stages back
+    | listed_down (region, _)   -> match back < front with
+      | true  -> moved_to stages (read_word region back) (back + 1)
+      | false -> ended stages back
+    | scalars_down (region, _)  -> match back < front with
+      | true  -> scalar_step stages region back front
+      | false -> ended stages back
+    | filtered (test, inner)    -> keep test stages (pull_back inner front back)
+    | mapped (change, inner)    ->
+      change_item change stages (pull_back inner front back)
+    | counted (tally, inner)    -> (
+      let _ := bump tally;
+      rewrap stages (pull_back inner front back)
+    )
+    | taking _                  -> ended stages back
+    | chained _                 -> ended stages back
+
+// iter.next from the front.
+let next_front :=
+  | (source : ends) : end_step -> (
+    let ends (stages, front, back) := source;
+    let step (kind, word, traversal (_, moved)) := pull_front stages front back;
+    end_step (kind, word, ends (stages, moved, back))
+  )
+
+// next_back: the last item left, from the back.
+let next_back :=
+  | (source : ends) : end_step -> (
+    let ends (stages, front, back) := source;
+    let step (kind, word, traversal (_, moved)) := pull_back stages front back;
+    end_step (kind, word, ends (stages, front, moved))
+  )

@@ -45,6 +45,7 @@ skip, so each pull does a bounded amount of work.
 | `zip_exact right left` | iter.zip_exact: a zip whose sides certify the same count | `zipped_exactly (zip, n)`, `lengths_differ (left, right)`, `length_unknown` |
 | `enumerate t` | iter.enumerate in [enumerate.lr](enumerate.lr); `next_indexed` pulls it | `index_emitted` with the index and the item, `index_skipped`, `index_done`, `index_overflowed`, `index_exhausted` |
 | `reverse t` | iter.reverse in [reverse.lr](reverse.lr): the remaining items, last first | `reversed` with a traversal, or `not_double_ended` |
+| `double_ended t` | both ends of the remaining items in [ends.lr](ends.lr); `next_front` and `next_back` pull them | `ends_ready` with the `ends`, or `ends_refused`; a pull gives an `end_step` |
 | `collect t` | iter.collect into a region that doubles when full | `collected`, `collect_failed` |
 | `collect_in region t` | iter.collect_in the caller's region of size / 4 words | the same, `region_full` when it overflows |
 | `collect_as sink t` | iter.collect_as with `sum_sink` or `product_sink` | `sunk`, `sink_failed` |
@@ -134,6 +135,17 @@ double-ended; reversing it is refused rather than guessed. Building a
 reversal places one constructor per
 stage in the arena; pulls allocate nothing. [reverse.lr](reverse.lr)
 joins after traversal.lr.
+
+`double_ended t` holds the pipeline of `t` with both ends of what it
+has left: the cursor it reached and the bound of its source. A pull from
+either end moves only that end and stops when the ends meet, so pulls can
+alternate, as next_back of DoubleEndedIterator asks, and no item comes
+out twice. A reversed source keeps its order: its front pulls count down.
+Stages apply at both ends as they do for `next`, so a filter's rejection
+is a skip at the end that pulled it. take and chain are refused, as for
+`reverse`. A pull stores nothing. `ends` is not a traversal, so no
+stage or consumer takes it, and nothing yet turns the items left between
+the ends back into one. [ends.lr](ends.lr) joins after traversal.lr.
 
 The [operations programs](../../.x/tests/operations/README.md) check
 take, count, fold and zip against their rows, find and any against the
