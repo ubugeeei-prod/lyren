@@ -43,7 +43,8 @@ The [editor](../../lsp/README.md) router selects the grammar with
 the checker, `display.lr` and `render.lr`.
 The overload test joins `dialect.lr`, the checker and `overload_tests.lr`.
 It locates the selected function through the same checked occurrences
-used by hover.
+used by hover. The [goal reporter](#goals-at-a-cursor) joins `dialect.lr`,
+the checker, `display.lr`, `goals.lr` and `goals_main.lr`.
 
 The packaged [CLI entry](executable.lr) links `dialect.lr`, the checker
 sources above, `display.lr` and `specialize.lr`. It reads a single request
@@ -266,6 +267,66 @@ Application uses `apply` and `instance` as usual.
 Specialization can consume the resulting normal term without inspecting
 an overload set or generating a type test.
 
+## Goals at a cursor
+
+An editor can ask what the checker knows at a cursor: the binders in
+scope and the type it expects there. In the [proof example](../../../tests/dependent/proof.lr)
+a cursor on `witness` in `identity (p n) witness` has the hypotheses
+`p : (u32) -> type 0`, `n : u32` and `witness : (p n)`. Its goal is
+`(p n)`, the domain of `identity` instantiated at `p n`.
+
+Build the reporter like the CLI filter. Join `dialect.lr`, the checker
+sources, `display.lr`, `goals.lr` and `goals_main.lr` with one LF between
+files, drop indentation and whole-line comments with
+[bind_input.lr](../../cli/native/bind_input.lr) and compile with C0. Its
+input is the cursor as a little-endian u32 byte offset, then the source.
+It selects the grammar as `lr check` does, checks a dependent unit without
+running it and writes one line of JSON. The line is wrapped here.
+
+```json
+{"status":"checked","cursor":174,
+ "name":{"start":174,"text":"witness","type":"(p n)"},
+ "context":{"kind":"name","start":174,"name":"witness","type":"(p n)",
+  "hypotheses":[{"names":["p"],"type":"(u32) -> type 0"},
+   {"names":["n"],"type":"u32"},{"names":["witness"],"type":"(p n)"}],
+  "goal":"(p n)"}}
+```
+
+- `status` is `checked` once every declaration and the kernel's recheck
+  pass and `rejected` after an error. Source that the grammar scan gives
+  to S0 has no goals and reports `s0`. An `error` carries the code and
+  byte offset, and for a mismatch the expected type and the type found.
+- `name` is the checked name whose spelling contains the cursor or ends
+  at it, with the type the checker gave it, as in hover.
+- `context` comes from the checker itself. While it checks, `check.lr`
+  keeps the binder or term checked in context that starts last at or
+  before the cursor, the scope it was checked in and the type expected
+  there. In a declaration's header the declaration name stands in. `kind`
+  is `declaration`, `binder`, `name` or `term`, and `start` is the offset.
+- `hypotheses` lists that scope, outermost first. Binders checked against
+  one shared domain share a line, as in `a b : type u`. A written usage
+  stays with its name, as in `n @ 0`. An inner binder with the same
+  spelling marks the outer one with `✝`, since source can no longer name it.
+- `goal` is the expected type. A call head or an annotation that the
+  checker synthesizes has none.
+
+After a rejection the context is the state the checker reached before
+the error, which can lie before the cursor. It stays local to that
+revision and never justifies a proof. The source limit is the checker's
+65,535 bytes. A request shorter than four bytes or a cursor past the
+source traps before any output.
+
+The arena keeps where nodes start but not where they end. A cursor in
+whitespace or on a closing parenthesis therefore reports the nearest node
+to its left, and one on `let` the last node of the previous declaration.
+The 20 bytes from 65600 hold the probe: the cursor at 65604, then the node,
+scope and expected type. Only the reporter sets the cursor and reads the
+slot. Elsewhere the cursor is zero, which no syntax node starts at, or
+bytes of a request already consumed, and nothing reads what the probe
+writes there.
+[Suite 35](../../../tests/compiler/evidence/README.md#goals-at-a-cursor)
+replays the cases.
+
 ## Diagnostics and tests
 
 Rechecking begins only after source checks succeed. The kernel visits
@@ -326,8 +387,9 @@ a machine word. The [packaged checker tests](../../cli/tests/check.lr)
 also exercise ordinary checks, native packages and incremental LSP edits.
 
 The maximum source size is 65,535 bytes. The 964,096-byte arena holds
-up to 44,720 records after the header and source buffer, followed by
-1,024 buckets for global names. Hash collisions compare the full spelling.
+up to 44,719 records after the header, the source buffer and the 20-byte
+[goal probe](#goals-at-a-cursor), followed by 1,024 buckets for global
+names. Hash collisions compare the full spelling.
 Display uses ellipses for large terms, long names and long numerals.
 Conversion retains the full values. Parsing,
 checking and conversion share a depth guard of 40 nested operations.
