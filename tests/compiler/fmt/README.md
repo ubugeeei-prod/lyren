@@ -90,8 +90,9 @@ The runner also formats every tracked `.lr` file below `lyren/.x/tests`,
 default and recursion cases, the accepted and rejected typed clauses of
 [tests/compiler/clauses](../clauses/), as
 [04-typed-clauses.md](../../../lyren/.x/spec/04-typed-clauses.md) asks,
-and the R rule examples of [tests/cases](../../cases/), whichever dialect
-each one keeps. A second `lr fmt --next` over each result
+and the R rule examples and the C, F and N literals of
+[tests/cases](../../cases/), whichever dialect each one keeps. A second
+`lr fmt --next` over each result
 must print it unchanged. [check.lr](check.lr), built after the syntax
 library, then judges the first result without the layout pass:
 
