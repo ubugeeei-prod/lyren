@@ -139,7 +139,9 @@ Each case changes one thing next to a row or another case.
 | [add_order](cases/add_order.lr) | argument_order | An addition runs its left operand first, and `u8` 200 + 60 wraps to 4. |
 | [add_wrap32](cases/add_wrap32.lr) | add_order | The largest `u32` plus one is 0. |
 | [add_chain](cases/add_chain.lr) | add_order | Addition associates left, and each octet sum wraps. |
-| [add_input](cases/add_input.lr) | add_order | The evaluator cannot see the width of `x + 1` for an input `x : u8`: `unsupported 1`. |
+| [add_input](cases/add_input.lr) | add_order | `x + 1` for an input written `x : u8` wraps 255 + 1 to 0. |
+| [add_capture](cases/add_capture.lr) | add_input | A capture of that input adds as an octet too. |
+| [add_alias](cases/add_alias.lr) | add_input | Through the alias `meters` the evaluator cannot see the width: `unsupported 1`. |
 
 ## Controls
 
@@ -258,4 +260,4 @@ printf L | cat - image | ./evaluator
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite in 9.7 s,
-including five compilations and 69 programs.
+including five compilations and 71 programs.
