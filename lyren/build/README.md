@@ -171,7 +171,8 @@ the tasks it waits for in order. The driver passes the task rows that the
 module published, starting with the LF that ends its graph rows, in place
 of the manifest. `lr tasks`, `--explain` and `--dry-run` print the same
 bytes as for a manifest that declares the same tasks in the same order.
-Such a root pins no tools yet.
+Its tool pins select executables exactly as a manifest's `tool`
+declarations do.
 
 Each member of a typed root can list tasks of its own. `lr tasks` names
 them `MEMBER#TASK` after the root's tasks, and `lr run app#test` runs one
@@ -367,6 +368,9 @@ stops the build without substituting bytecode.
 
 Import `tool` explicitly in the workspace root. Each binding names a
 program and pins one exact version. Package editions remain independent.
+A [typed root](../std/build/#workspaces) lists the same pins as values,
+such as `more_tools (tool ("cc", "2.1-rc3"), no_tools)`, and they work as
+described below.
 
 ~~~lr
 let env.workspace.schema.(workspace, tool, task, action)

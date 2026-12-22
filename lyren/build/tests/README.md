@@ -44,7 +44,9 @@ build must reuse the typed root's rows, and every rejected root must
 stop before `.work` exists. With [typed/members.lr](typed/members.lr)
 the members own tasks: `app#check` waits for `app#build`, `lr run -r
 build` plans both members' builds in member order, and an invalid last
-step stops the plan before the first build.
+step stops the plan before the first build. A typed root's tool pins are
+shown, verified and bound like a manifest's, and a missing pin stops a
+build before `.work` exists.
 
 The workspace fixture also runs [requests.lr](requests.lr) as its
 own program. It rejects product edges into `.x`, including symlink

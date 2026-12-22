@@ -171,14 +171,19 @@ the front end as `configure` and the prelude, `lyren/std/build/build.lr`
 followed by `host.lr` and `workspace.lr`, as `configure.lr`.
 
 A workspace root publishes these rows. The planner reads the rows before
-the empty line like the reader's, and the task reader reads the rest in
-place of a manifest. A task row continues with exactly what `lr run
---dry-run` prints for the task.
+the first empty line like the reader's. The tool pins follow, in the
+pins reader's rows for a manifest, up to the next empty line, and the
+driver resolves them before any task or build. The task reader reads
+everything after the first empty line in place of a manifest and skips
+the pins. A task row continues with exactly what `lr run --dry-run`
+prints for the task.
 
 ```text
 workspace
 member	app	app
 profile	dev	native
+
+tool	lr	s0_7
 
 task	lint	lint
 task	build	build	//app:main	dev
@@ -230,9 +235,9 @@ them back without evaluating. Any edit evaluates and plans again.
   62 words. A root that binds many tasks stops with E16, so build long
   task lists in helper functions, as in the
   [typed fixture](../../build/tests/typed/root.lr).
-- Manifest exports are not published yet. A workspace root pins no
-  tools, and its profiles take no linker or Wasm features, so
-  `wasip2` and `wasip3` are not backends of a workspace yet.
+- Manifest exports are not published yet. A workspace root's profiles
+  take no linker or Wasm features, so `wasip2` and `wasip3` are not
+  backends of a workspace yet.
 - Discovery evaluates every ordinary module between the working
   directory and the root, and only the root's rows are cached. A command
   issued inside a member directory with an ordinary module evaluates that
