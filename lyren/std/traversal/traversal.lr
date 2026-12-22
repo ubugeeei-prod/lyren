@@ -26,11 +26,15 @@ let word_map := (
 // taking stage holds the items it may still emit in the word of its
 // budget. A chained stage keeps in its state whether the input has ended
 // and where the other traversal starts. A scalar source reads the UTF-8
-// scalar whose leading byte is at the cursor, up to a byte end.
+// scalar whose leading byte is at the cursor, up to a byte end. The two
+// descending sources emit the word or listed word before the cursor and
+// end at their low bound; reverse.lr builds them.
 let pipeline := (
   | span_until u32
   | listed (bytes, u32)
   | scalars_until (bytes, u32)
+  | span_down u32
+  | listed_down (bytes, u32)
   | filtered (word_test, pipeline)
   | mapped (word_map, pipeline)
   | counted (bytes, pipeline)
@@ -195,6 +199,15 @@ let pull_from :=
       | false -> step (done, 0, traversal (stages, cursor))
     | scalars_until (region, stop) -> match cursor < stop with
       | true  -> scalar_step stages region cursor stop
+      | false -> step (done, 0, traversal (stages, cursor))
+    | span_down low           -> match low < cursor with
+      | true  -> step (emitted, cursor - 1, traversal (stages, cursor - 1))
+      | false -> step (done, 0, traversal (stages, cursor))
+    | listed_down (region, low) -> match low < cursor with
+      | true  -> (
+        let before := cursor - 1;
+        step (emitted, read_word region before, traversal (stages, before))
+      )
       | false -> step (done, 0, traversal (stages, cursor))
     | filtered (test, inner)  -> keep test stages (pull_from inner cursor)
     | mapped (change, inner)  -> change_item change stages (pull_from inner cursor)

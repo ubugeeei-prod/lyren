@@ -28,8 +28,9 @@ release product and requires status 0, an empty stderr and exactly the
 | [chain.lr](chain.lr) | none: "Chain exhausts the pipeline input first" | `collected 0,1,10,11, input pulls: 3, other pulls: 3` |
 | [enumerate.lr](enumerate.lr) | none: iter.enumerate, `iter[(nat,A),E]` | `(0,4) skip (1,16) skip (2,36) done, pulls: 6` |
 | [chars.lr](chars.lr) | none: text.chars | `6 bytes, 5 scalars` and `collected 104,233,108,108,111` for "héllo" |
+| [reverse.lr](reverse.lr) | none: iter.reverse, `double_ended[A,E]` | `collected 6,5,4,3,2` for the span [2, 7), `not double-ended` for take and chain |
 
-find.lr, chain.lr, enumerate.lr and chars.lr have no row of their own. find.lr checks its rule
+find.lr, chain.lr, enumerate.lr, chars.lr and reverse.lr have no row of their own. find.lr checks its rule
 with a counted stage outermost: a search over a long span stops at its
 match, a match before an overflowing item never pulls that item, a miss
 pulls to the end, and any answers true at the first pull and false
@@ -65,6 +66,17 @@ of é and a refused slice inside them, a filter, a take of two that stops
 after two source pulls, and an embedded NUL. A region with a truncated
 sequence is `not UTF-8 at 1` and yields no view. A source that decodes
 every byte as a scalar counts 6 for "héllo".
+
+reverse.lr joins [reverse.lr](../../../std/traversal/reverse.lr) after
+the library and collects each reversal. The span [2, 7) gives 6 down to
+2; its even squares give 36, 16, 4 in the six pulls of a counted stage
+under the filter; a second reverse restores 2 to 6; a span pulled twice
+from 0 gives 4, 3, 2; a listing of three words gives 30, 20, 10 and,
+after two pulls, 30; an empty span gives nothing. Appending digits over
+the reversed [1, 4) folds to 321, and a transform that overflows from
+item 2 on fails at item 3, the first one reversed. A take, a chain and a
+filter over a take are `not double-ended`. A reversal that ignores the
+items already pulled collects 6 down to 0 for the span.
 
 deque.lr joins [deque.lr](../../../std/deque.lr) after the library and
 has no row either. In a ring of three slots, items pushed at the back
