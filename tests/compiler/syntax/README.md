@@ -294,7 +294,9 @@ parses completely. Four read comparison chains: `0 < mark 3 < mark 5`
 from [R229](../../cases/R229.lr) shares `mark 3` between two links, a
 chain of `<`, `<=` and `==` sits under `&&`, `(a < b) < c` stays one
 comparison of a group, and `a < b <` keeps a missing operand in its last
-link.
+link. Three read `**`: `a ** b ** c` from [R232](../../cases/R232.lr)
+nests to the right, `2 * x ** 2 + y * z` binds it tightest, and a spaced
+`a * * b` stays two multiplications with a missing operand.
 
 Six layouts follow: `visit [7,8] f` keeps the space before its
 argument, `ref xs[ 0 ]` keeps the index against `xs`, a sequence of a
@@ -302,7 +304,7 @@ literal binding and an index breaks like any sequence,
 `request () ?` loses the space before its `?`, `frame_length` aligns
 the arrows of its two clauses, and the guard `0<x<10` spaces its chain.
 The runner checks the summary line,
-`brackets: 30 cases, 6 layouts at a fixed point`.
+`brackets: 33 cases, 6 layouts at a fixed point`.
 
 ## Corpora
 
@@ -340,6 +342,7 @@ exercise the recursion of both passes.
 | `n` | Nested matches | 15 | Depth |
 | `n` | All nine operator levels in parentheses | 10 | Depth |
 | `n` | Function type arrows | 30 | Depth |
+| `n` | Powers `x ** x ** ...`, which nest to the right | 30 | Depth |
 | `n` | Nested holes `"${"${x}"}"` | 32 | Depth |
 | `n` | Nested holes in multiline strings | 32 | Depth |
 | `n` | `x + x + ...` | 62 operators | Height |
