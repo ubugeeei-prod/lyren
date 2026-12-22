@@ -1,0 +1,64 @@
+// lint: width=88
+// Generation two of a packaged tool comes from the first driver's own
+// self-build. Its image must match the image of the first driver's pinned
+// sources in .x/workspace.lr. Where the package lowers images with its own
+// filter, as on Linux, the lowered executable must match the installed
+// one too. The dedicated reader still plans both, so this is not
+// self-hosting.
+
+// Each packaged //driver: tool that the self-build rebuilds.
+let generation_tool :=
+  | 0 -> "config"
+  | 1 -> "pins"
+  | 2 -> "tasks"
+  | 3 -> "interfaces"
+  | _ -> "plan"
+
+let generation_tool_count := 5
+
+// The pinned sources of a packaged filter, as .x/workspace.lr lists them.
+let pinned_sources :=
+  | (name : bytes) (i : u32) : u32 -> match i == filter_count with
+    | true  -> fail "No pinned sources for a self-built tool.\n"
+    | false -> (
+      let (packaged, paths) := filter_spec i;
+      match same (literal packaged, literal name) with
+        | true  -> paths
+        | false -> pinned_sources name (i + 1)
+    )
+
+// Lower an image with the package's own filter and compare the result with
+// the installed executable. Return 1 when compared, or 0 on a host that
+// packages its tools another way.
+let lowered_again :=
+  | (tools : u32) (name : bytes) (image : u32) : u32 -> (
+    let lower := under (tools, "filter");
+    match exists lower with
+      | false -> 0
+      | true  -> (
+        let again := run_filter (lower, image);
+        let installed := file (under (tools, name));
+        let _ := ensure (same (again, installed), "Regenerated tool differs.\n");
+        1
+      )
+  )
+
+let regenerated :=
+  | (tools dir : u32) (i lowered : u32) : u32 -> match i == generation_tool_count with
+    | true  -> lowered
+    | false -> (
+      let name := generation_tool i;
+      let artifact := cat (literal ".work/dev/driver/", literal name, literal ".b0");
+      let built := file (join (dir, artifact));
+      let pinned := compile_sources (tools, pinned_sources name 0);
+      let _ := ensure (same (built, pinned), "Self-built tool image differs.\n");
+      regenerated tools dir (i + 1) (lowered + (lowered_again tools name built))
+    )
+
+// The compiler regenerates from its self-built image the same way. Return
+// the number of executables regenerated.
+let generations :=
+  | (tools dir : u32) : u32 -> (
+    let compiler := file (under (dir, ".work/dev/bootstrap/compiler.b0"));
+    regenerated tools dir 0 (lowered_again tools "c0" compiler)
+  )
