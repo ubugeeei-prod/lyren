@@ -179,9 +179,88 @@ let oracle_count :=
     | 0 -> total
     | _ -> oracle_count (width - 1) (total * 2)
 
+let wrong_literal :=
+  | (format : integer) (negative : bool) (magnitude : u32) : u32 -> (
+    let _ := print_format format;
+    let _ := print_text (bytes ": the literal ") 0;
+    let _ := match negative with
+      | true  -> write 45
+      | false -> 0;
+    let _ := print_decimal magnitude;
+    let _ := print_text (bytes " elaborates wrongly") 0;
+    write 256
+  )
+
+let sign_code :=
+  | true  -> 1
+  | false -> 0
+
+let same_parts :=
+  | (first_negative : bool) (first : u32) (second_negative : bool) (second : u32)
+    : bool -> match (sign_code first_negative) == (sign_code second_negative) with
+    | true  -> first == second
+    | false -> false
+
+let elaborates_to :=
+  | (format : integer) (negative : bool) (magnitude word : u32) : bool ->
+    match literal_word format negative magnitude with
+      | in_range again -> again == word
+      | out_of_range   -> false
+
+// word_parts must read a word as the oracle's two's complement does, and
+// literal_word must give that same word back for its sign and magnitude.
+let check_literal :=
+  | (format : integer) (signed : bool) (count word : u32) : u32 -> (
+    let value := oracle_decode signed count word;
+    let negative := value < bias;
+    let magnitude := match negative with
+      | true  -> bias - value
+      | false -> value - bias;
+    let (read_negative, read_magnitude) := word_parts format word;
+    match true with
+      | _ when same_parts read_negative read_magnitude negative magnitude -> (
+        match elaborates_to format negative magnitude word with
+          | true  -> 0
+          | false -> wrong_literal format negative magnitude
+      )
+      | _ -> wrong_literal format negative magnitude
+  )
+
+let check_literals :=
+  | (format : integer) (signed : bool) (count word : u32) : u32 ->
+    match word == count with
+    | true  -> 0
+    | false -> (
+      let _ := check_literal format signed count word;
+      check_literals format signed count (word + 1)
+    )
+
+let refused :=
+  | (format : integer) (negative : bool) (magnitude : u32) : u32 ->
+    match literal_word format negative magnitude with
+      | in_range _   -> wrong_literal format negative magnitude
+      | out_of_range -> 0
+
+// Every word, then the literals just outside the format: M and -(M + 1)
+// for int w with M = count / 2, and count and -1 for uint w.
+let check_range :=
+  | (format : integer) (signed : bool) (width count : u32) : u32 -> (
+    let _ := check_literals format signed count 0;
+    match signed with
+      | true  -> (
+        let half := oracle_count (width - 1) 1;
+        let _ := refused format false half;
+        refused format true (half + 1)
+      )
+      | false -> (
+        let _ := refused format false count;
+        refused format true 1
+      )
+  )
+
 // Read a type such as i8 or u8 from stdin and check that one format, so
 // each run stays well within the fuel of a native B0 program. Print the
-// number of nonzero pairs and of zero divisors that passed.
+// number of nonzero pairs, zero divisors and words that passed.
 let main :=
   | (_ : u32) -> (
     let signed := (read 0) == 105;
@@ -191,10 +270,13 @@ let main :=
       | false -> uint width;
     let count := oracle_count width 1;
     let _ := check_width format signed count 0;
+    let _ := check_range format signed width count;
     let _ := print_format format;
     let _ := print_text (bytes ": ") 0;
     let _ := print_decimal ((count * count) - count);
-    let _ := print_text (bytes " pairs and ") 0;
+    let _ := print_text (bytes " pairs, ") 0;
     let _ := print_decimal count;
-    print_text (bytes " zero divisors\n") 0
+    let _ := print_text (bytes " zero divisors and ") 0;
+    let _ := print_decimal count;
+    print_text (bytes " words\n") 0
   )
