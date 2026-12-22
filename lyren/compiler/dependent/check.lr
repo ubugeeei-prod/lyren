@@ -48,14 +48,6 @@ let demand :=
       | _                             -> store32 b (local + 16) 2
   )
 
-// A written usage limits the demand of the whole body: none for 0,
-// exactly one for 1 and one use at multiplier q for q.
-let honoured :=
-  | (b : bytes, usage : u32, uses : u32) : bool -> match true with
-    | _ when usage == 0            -> true
-    | _ when (get (b, usage)) == 2 -> uses == (first b usage)
-    | _                            -> uses == usage
-
 // Resolve a written usage in the scope before its binder, so neither the
 // binder nor a later one can supply it. A name must have type usage.
 // Levels are always erased.
@@ -85,12 +77,6 @@ let annotation :=
     let rank := sort (b, entry, at_pos b term);
     entry
   )
-
-// Count only declared inputs. An arrow in a result cannot supply a split.
-let arity :=
-  | (b : bytes, arm : u32, n : u32) : u32 -> match get (b, arm) with
-    | 12 -> arity (b, third b arm, n + 1)
-    | _  -> n
 
 // A call fills a common input of both arms before selecting one, so an
 // inferred zero stands only if neither arm uses that input.
@@ -161,19 +147,6 @@ let check_clauses :=
       )
       | _ -> reject b 44 (at_pos b right)
   )
-
-let domain_at :=
-  | (b : bytes, ty : u32, n : u32) : u32 -> match get (b, ty) with
-    | 11 -> match n with
-      | 0 -> second b ty
-      | _ -> domain_at (b, third b ty, n - 1)
-    | 17 when 0 < n -> domain_at (b, third b ty, n - 1)
-    | _ -> 0
-
-let candidate :=
-  | (b : bytes, arms : u32, left : bool) : u32 -> match left with
-    | true  -> first b arms
-    | false -> second b arms
 
 // Preserve the full signature even when selection happens several
 // applications later.
@@ -384,6 +357,36 @@ let argument :=
       | _  -> reject b 36 (at_pos b arg)
   )
 
+// A named argument {x := v} may skip an implicit level u when x is the
+// next input, also implicit, with the domain type u. Infer v once at that
+// input's multiplier, fill u with the level of v's type, then x with v.
+let named_call :=
+  | (b : bytes) (env fn arg : u32) : u32 -> (
+    let ty := second b fn;
+    let next := implicit_pair b ty;
+    let label := first b arg;
+    let skipping := match same_name (b, third b (first b next), label) with
+      | true  -> (level_of b (second b next)) == (first b ty)
+      | false -> false;
+    match skipping with
+      | false -> applied b env fn (argument (b, env, fn, arg))
+      | true  -> (
+        let outer := push_multiplier (b, multiplier b (first b next));
+        let entry := infer (b, env, second b arg);
+        let _ := pop_multiplier (b, outer);
+
+        let rank := rank_in b (second b entry);
+        let filled := match rank with
+          | 0 -> reject b 36 (at_pos b arg)
+          | _ -> applied b env fn rank;
+
+        let domain := second b (second b filled);
+
+        let fact := remember b label domain;
+        applied b env filled (fits b (second b arg) entry domain 37)
+      )
+  )
+
 let call :=
   | (b : bytes, env : u32, head : u32, arg : u32) : u32 -> (
     let fn := synthesize (b, env, head, 0);
@@ -418,7 +421,7 @@ let call :=
           let right := applied b env (second b arms) value;
           alternatives (b, left, right, (third b ty) - 1)
         )
-      | _ when (get (b, arg)) == 20 -> applied b env fn (argument (b, env, fn, arg))
+      | _ when (get (b, arg)) == 20 -> named_call b env fn arg
       | _ when implicit_input b ty -> implicit_call b env fn arg
       | _  -> applied b env fn (argument (b, env, fn, arg))
   )
