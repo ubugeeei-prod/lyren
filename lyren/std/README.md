@@ -198,6 +198,21 @@ resident key and releasing the input key are not observable here. The
 [map program](../.x/tests/operations/README.md) checks both containers
 and compares a 60-entry map with a table indexed by key.
 
+[hashed.lr](hashed.lr) keeps a `hashed_map` of word keys with an
+explicit hash, after ordered.lr, whose `map_lookup` and `map_insertion`
+it returns. `hashed_in hash region` takes a `word_hash`: `multiplicative
+m` sends a key to (key × m, wrapping) mod the slot count. Equal keys
+always hash alike, word equality is lawful, and nothing comes from
+entropy, so the hashed-collection requirements of 43-operations.md hold
+by construction. The region holds the count and (size / 4 - 1) / 3 slots
+of a used flag, a key and a value; it needs 16 bytes for one slot.
+`hashed_get` and `hashed_insert` probe linearly from the home slot and
+visit each slot at most once, so a full map refuses a new key with both
+inputs after one pass, while a resident key's value is still replaced.
+Nothing is removed, so a probe stops at the first unused slot. A
+multiplier of 0 puts every key in slot 0; lookups stay correct and cost
+up to one probe per entry.
+
 ## Word channels
 
 [sync/channel.lr](sync/channel.lr) models sync.send for one sender and
