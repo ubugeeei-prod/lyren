@@ -73,6 +73,10 @@ checker does not keep.
 | [untyped_half](cases/untyped_half.lr) | judgments_range | Without an expected type 1.5 is unsupported, where full Lyren keeps the exact fraction: nothing rounds it. |
 | [plus](cases/plus.lr) | judgments_bad_add | `u8 1 + u8 2` is unsupported: no infix operator is read yet. |
 | [truth](cases/truth.lr) | judgments_guard | A truth value chooses between two octets. |
+| [later_octet](cases/later_octet.lr) | judgments_sort | After a branch of `u8 1` the numeral 2 checks as an octet, so the branches share their sort and the run returns 2. |
+| [later_range](cases/later_range.lr) | judgments_sort | After a branch of `u8 1`, 256 fits no branch: rejected at the numeral. |
+| [later_effects](cases/later_effects.lr) | judgments_sort | A first branch of a pure function fixes that sort, so a branch that logs is a type error. Accepting it would let `main` log under a pure type. |
+| [later_joined](cases/later_joined.lr) | judgments_sort | A first branch that logs fixes a function that may log, and a pure one fits there: the run logs `noisy` once and returns 3. |
 | [left](cases/left.lr) | judgments_select | On `true` the run logs only `left`, so the selection follows the flag. |
 | [untaken](cases/untaken.lr) | judgments_select | On `false` a left branch that would raise a failure never runs: the run returns 2. |
 | [taken](cases/taken.lr) | judgments_select | On `true` the same branch runs and the run ends with `failed "left"` at `fail`. |
