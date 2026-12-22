@@ -174,6 +174,7 @@ a rejection.
 | [hole_nested](cases/hole_nested.lr) | holes | A string in a hole has holes of its own, checked in turn. |
 | [hole_escape](cases/hole_escape.lr) | holes | The escape `\q` before the hole is a literal error first. |
 | [hole_twice](cases/hole_twice.lr) | holes | A hole reads its places through shared loans, so `h` in two holes is no use after a move: unsupported, not an ownership error. |
+| [hole_deep](cases/hole_deep.lr) | holes | Holes nested 15 deep, as deep as the parser reads them, are checked to the innermost one, whose unknown name is a scope error. |
 
 The hole cases sit next to chapter 14's rule that a hole holds an
 expression with ordinary inference rather than next to a row of
@@ -238,6 +239,9 @@ Each of these changes made the replay fail.
   `verdict: differs from the status`.
 - Letting a hole consume its places: case hole_twice is rejected for
   `ownership`, `verdict: differs from the status`.
+- Stopping holes short of the parser's nesting, as a depth limit of 15
+  does: case hole_deep ends with `limit depth`, `verdict: differs from
+  the status`. Its unknown name is the 16th of the checker's 48 levels.
 
 ## Run on Apple silicon
 
@@ -252,6 +256,6 @@ printf C | cat - image | ./checker
 ```
 
 On darwin-01 a replica of the suite's harness, whose `build` links
-Mach-O objects with the system linker, ran the whole suite in 11 to 16 s
-of wall time, including eight compilations, 84 programs and four runs.
+Mach-O objects with the system linker, ran the whole suite in 14 to 20 s
+of wall time, including eight compilations, 85 programs and four runs.
 Building the dependent checker's unit takes the largest share.
