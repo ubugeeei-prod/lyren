@@ -1,10 +1,11 @@
 // The comptime host of a workspace root. It follows host.lr in the
 // prelude and reuses its request, name, path and row functions. A
 // workspace root publishes a bare workspace row, its members and its
-// profiles for the planner, an empty line and then its tasks: the root's
-// own, then each member's in member order, named MEMBER#TASK. Each task
-// row continues with exactly what lr run --dry-run prints for the task,
-// and one after row names each task that must finish before it.
+// profiles for the planner, an empty line, its tool pins, another empty
+// line and then its tasks: the root's own, then each member's in member
+// order, named MEMBER#TASK. Each task row continues with exactly what lr
+// run --dry-run prints for the task, and one after row names each task
+// that must finish before it.
 
 let backend_text :=
   | (choice : backend) : bytes -> match choice with
@@ -243,6 +244,41 @@ let checked_tasks :=
         checked_tasks (items, choices, rest)
       )
 
+let tool_named :=
+  | (items : tools, name : bytes) : bool -> match items with
+    | no_tools                -> false
+    | more_tools (item, rest) -> (
+      let tool (other, _) := item;
+      match same_text (other, name, 0) with
+        | true  -> true
+        | false -> tool_named (rest, name)
+    )
+
+// A pin names a tool once, with an exact version as in a manifest (C5,
+// C6). The driver resolves the pins before any task or build runs.
+let checked_tools :=
+  | (items : tools) : u32 -> match items with
+    | no_tools                -> 0
+    | more_tools (item, rest) -> (
+      let tool (name, version) := item;
+      let _ := require_value (valid_name (name, 0));
+      let _ := require_value (valid_version (version, 0, true));
+      let _ := match tool_named (rest, name) with
+        | true  -> host_refuse 6
+        | false -> 0;
+      checked_tools rest
+    )
+
+// The pin rows are the pins reader's rows for a manifest.
+let tool_rows :=
+  | (items : tools) : u32 -> match items with
+    | no_tools                -> 0
+    | more_tools (item, rest) -> (
+      let tool (name, version) := item;
+      let _ := row ("tool", name, version);
+      tool_rows rest
+    )
+
 let member_rows :=
   | (items : members) : u32 -> match items with
     | no_members                -> 0
@@ -326,13 +362,16 @@ let member_task_rows :=
 // module's way, because the module shares their namespace.
 let publish_workspace :=
   | (_ : request, value : workspace) : u32 -> (
-    let workspace (member_list, profile_list, task_list) := value;
+    let workspace (member_list, tool_list, profile_list, task_list) := value;
     let _ := checked_members (member_list, profile_list);
+    let _ := checked_tools tool_list;
     let _ := checked_profiles profile_list;
     let _ := checked_tasks (task_list, profile_list, task_list);
     let _ := host_text ("workspace\n", 0);
     let _ := member_rows member_list;
     let _ := profile_rows profile_list;
+    let _ := write 10;
+    let _ := tool_rows tool_list;
     let _ := write 10;
     let _ := task_rows ("", task_list);
     member_task_rows member_list

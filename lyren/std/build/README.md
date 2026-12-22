@@ -56,7 +56,8 @@ declaration type registers anything by itself.
 | `run_program` | `arguments -> action`, a program and its exact arguments |
 | `task` | `(bytes, action, tasks) -> task`: name, action, tasks first |
 | `no_tasks`, `more_tasks` | Empty list, `(task, tasks) -> tasks` |
-| `workspace` | `(members, profiles, tasks) -> workspace` |
+| `no_tools`, `more_tools` | Empty list, `(tool, tools) -> tools`, the pins |
+| `workspace` | `(members, tools, profiles, tasks) -> workspace` |
 
 `lr tasks` lists exactly the tasks of the workspace, in its order. `lr
 run NAME` first runs the tasks that NAME waits for, from left to right
@@ -75,6 +76,7 @@ let {public} demo :=
     let check := task ("check", group, steps);
     workspace (
       more_members (member ("app", "app", no_tasks), no_members),
+      more_tools (tool ("lr", "s0_7"), no_tools),
       more_profiles (dev, no_profiles),
       more_tasks (check, steps)
     )
@@ -82,10 +84,12 @@ let {public} demo :=
 ```
 
 Here `lr tasks` lists `check`, `lint` and `build`, and `lr run check`
-lints, then builds `//app:main` with `dev`. The backends are `native`,
+lints, then builds `//app:main` with `dev`. The workspace pins `lr` to
+`s0_7`, which `lr toolchain show` reports as bundled. A pin selects an
+executable below `LR_HOME` exactly as a manifest's `tool` declaration
+does, before any task or build runs. The backends are `native`,
 `darwin_arm64`, `linux_x64`, `b0`, `wasm1`, `wasip1` and `llvm_ir`. A
-workspace pins no tools yet, and its profiles take no linker or Wasm
-features.
+profile takes no linker or Wasm features yet.
 
 A member lists the tasks that it owns. `lr tasks` and `lr run` name them
 `MEMBER#TASK`, and a member's task waits only for tasks of the same
@@ -102,6 +106,7 @@ let {public} demo :=
     let app := member ("app", "app", more_tasks (build, more_tasks (test, no_tasks)));
     workspace (
       more_members (app, no_members),
+      no_tools,
       more_profiles (dev, no_profiles),
       no_tasks
     )
