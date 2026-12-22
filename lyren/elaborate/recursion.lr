@@ -1,0 +1,99 @@
+// The group filter. Read one request byte, then a tree image from the
+// parse filter, from standard input. G checks the unit's recursive groups
+// after name resolution and before any type, and prints one line: the
+// verdict with its detail and source offset, or accepted followed by each
+// recursive group of types, as in accepted inductive tree.
+let print_name :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let start := syntax_source_base + (node_start b node);
+    print_span_of b start (syntax_source_base + (node_end b node))
+  )
+
+let print_span_of :=
+  | (b : bytes) (i stop : u32) : u32 -> match i < stop with
+    | false -> 0
+    | true  -> (
+      let _ := write (get (b, i));
+      print_span_of b (i + 1) stop
+    )
+
+let print_members :=
+  | (b e g : bytes) (i stop : u32) : u32 -> match i < stop with
+    | false -> 0
+    | true  -> (
+      let _ := print_name b (declaration_name e (group_member g i));
+      let _ := match (i + 1) < stop with
+        | true  -> write 44
+        | false -> 0;
+      print_members b e g (i + 1) stop
+    )
+
+let group_word_of :=
+  | (status : u32) : bytes -> match status with
+    | 2 -> "inductive"
+    | _ -> "coinductive"
+
+// Each group of types in the order of its root, with its members in the
+// order of their visits.
+let print_groups :=
+  | (b e g : bytes) (root stop : u32) : u32 -> match root < stop with
+    | false -> 0
+    | true  -> (
+      let status := group_status g root;
+      let rooted := (component_of g root) == (root + 1);
+      let start := member_start g root;
+      let _ := match true with
+        | _ when opposite rooted -> 0
+        | _ when status < group_inductive -> 0
+        | _ -> (
+          let _ := write 32;
+          let _ := print_text (group_word_of status) 0;
+          let _ := write 32;
+          print_members b e g start (start + (member_count g root))
+        );
+      print_groups b e g (root + 1) stop
+    )
+
+// Check the recursive groups of a parsed unit without running it. A
+// recovered tree is unsupported, never rejected. Return the verdict, zero
+// when every group is accepted.
+let group_unit :=
+  | (b e g : bytes) (root : u32) : u32 -> (
+    let _ := elaborate_begin e;
+    let _ := group_reset g;
+    let _ := match true with
+      | _ when root == 0 -> unsupported e missing_complete_tree 0
+      | _ when opposite (syntax_complete b) -> unsupported e missing_complete_tree 0
+      | _ when (node_detail b root) == 0 -> unsupported e missing_expression 0
+      | _ -> (
+        let _ := collect_declarations b e (first_child b root);
+        let _ := match elaborate_failed e with
+          | true  -> 0
+          | false -> classify_declarations b e g;
+        let _ := match elaborate_failed e with
+          | true  -> 0
+          | false -> read_all_references b e g 0;
+        let _ := match elaborate_failed e with
+          | true  -> 0
+          | false -> find_components e g;
+        check_groups b e g 0 (declaration_count e)
+      );
+    verdict e
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let request := read 0;
+    let b := alloc syntax_arena_size;
+    let e := alloc elaborate_arena_size;
+    let g := alloc group_arena_size;
+    match request with
+      | 71 -> match group_unit b e g (load_tree b) with
+        | 0 -> (
+          let _ := print_text "accepted" 0;
+          let _ := print_groups b e g 0 (declaration_count e);
+          write 10
+        )
+        | _ -> print_verdict e
+      | _  -> write 256
+  )

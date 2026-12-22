@@ -39,7 +39,9 @@ files.
 Append [main.lr](main.lr) for the filter. Drop indentation and
 whole-line comments with [bind_input.lr](../build/native/bind_input.lr)
 before compiling, as the workspace builder does. Trimmed, the filter
-takes 77,799 of C0's 81,919 input bytes and the parse filter 39,871.
+takes 77,896 of C0's 81,919 input bytes and the parse filter 39,871.
+The [group filter](#recursive-groups) checks recursive groups before
+any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
 writes the image of its source, and request `C` of the checker prints
 `accepted` or the verdict and its source offset. Request `E` writes, for
@@ -211,9 +213,9 @@ or an exhausted limit is never a rejection.
 
 | Verdict | Detail |
 | --- | --- |
-| `rejected` | `effect`, `ownership`, `type`, `scope` or `coverage` |
+| `rejected` | `effect`, `ownership`, `type`, `scope`, `coverage` or `positivity` |
 | `unsupported` | `tree`, `binder`, `recursion`, `clauses`, `pattern`, `expression`, `type`, `effects`, `sync`, `import` or `generic` |
-| `limit` | `declarations`, `bindings`, `types`, `steps`, `depth`, `snapshots`, `nesting`, `solutions` or `resolutions` |
+| `limit` | `declarations`, `bindings`, `types`, `steps`, `depth`, `snapshots`, `nesting`, `solutions`, `resolutions` or `references` |
 
 ## Limits and cost
 
@@ -228,6 +230,7 @@ or an exhausted limit is never a rejection.
 | `nesting` | 8 declarations checked within one another |
 | `solutions` | 128 solved effect variables in the calls being checked |
 | `resolutions` | 256 `default` calls in a unit |
+| `references` | 8,192 references between declarations, in the group filter |
 
 A declaration is checked on its first use, so a use of a later
 declaration nests its check inside the user's. Each level takes about 13
@@ -241,6 +244,81 @@ a 54,776-byte unit of 400 functions, each matching an option with a
 guarded arm, took 0.48 s of user time to read, parse and check in one
 process. Parsing alone took 0.30 s. Before declaration names were
 hashed, the same unit ran out of native fuel after 1.2 s.
+
+## Recursive groups
+
+The group filter checks what
+[recursive groups and productivity](../.x/spec/08-recursion.md) asks
+of a unit after name resolution and before any type: it finds the
+recursive groups and checks that each group of types is strictly
+positive. A unit goes on to the checker only once the filter accepts
+it. Concatenate `lyren/syntax/arena.lr`, `tree.lr`, `words.lr`,
+`print.lr`, `arena.lr`, `types.lr`, `scope.lr`, `effects.lr` and
+`report.lr`, which give it the checker's declaration table, scope rules,
+limits and verdicts, then these files and [recursion.lr](recursion.lr)
+for the filter. Trimmed, it takes 71,169 bytes.
+
+1. [groups.lr](groups.lr) holds the filter's arena and reads what each
+   declaration is: a sum, which declares its constructors as names of
+   the unit, a record, a nominal type, a transparent alias of a type, a
+   function or another value.
+2. [references.lr](references.lr) records which declarations each one
+   names in its signature and value. Clause inputs, arm patterns, local
+   bindings and record fields shadow declarations, since a local wins
+   over a declaration, and a constructor stands for its sum.
+3. [components.lr](components.lr) finds the strongly connected
+   components of these references with Tarjan's search, which keeps its
+   own stack, since B0 code has only 255 native frames. A component is a
+   recursive group when a member names a member, itself included.
+4. [positivity.lr](positivity.lr) checks each group that holds a sum, a
+   record or a nominal type.
+
+Request `G` prints `accepted` followed by each group of types, as in
+`accepted inductive nat inductive tree`, or the verdict with its detail
+and source offset.
+
+```text
+$ printf I | cat - lyren/.x/tests/recursion/recursion_negative.lr | parse > negative.image
+$ printf G | cat - negative.image | groups
+rejected positivity@207
+```
+
+Each field of a sum's constructors, each stated field type of a record
+and a nominal type's representation may name the group only strictly
+positively.
+
+- **Direct and product.** A member, a member applied to arguments free
+  of the group as `tree a`, and a product of positive parts are
+  positive. A member applied to the group itself, as `tree (tree a)`,
+  is not.
+- **Functions.** The domain of a function type must be free of the
+  group, so `tree -> nat` and `(tree -> nat) -> nat` are rejected: two
+  negations repair nothing. The codomain is checked in turn.
+- **Aliases.** A transparent alias that names the group belongs to it,
+  and its body is checked where it occurs.
+- **Summaries.** A type applied to an argument that names the group
+  must keep that parameter strictly positive. The filter checks the
+  parameter at the type's own declaration: `list a` with `cons (a, list
+  a)` keeps it, while `test a` with `check (a -> bool)` and an alias
+  family `| a -> (a -> bool)` do not. The prelude's `option`, `future`
+  and `lazy` keep theirs. `ref`, `mut`, `cell` and any parameter of the
+  type being declared, such as `f` in `| (f : type -> type) -> ...`,
+  have no summary, so the group may not occur inside them: covariance
+  alone is not strict positivity.
+- **Coinduction.** A group that occurs under `lazy` is coinductive,
+  since its values may go on forever, and every other group of types is
+  inductive.
+
+A rejection carries the offset of the offending occurrence. A field
+typed only by its initializer could hide the group, so any occurrence in
+that initializer offends. Its limits are the checker's, and 8,192
+references between declarations, recorded once per declaration. Its own
+arena takes 71,744 bytes beside the syntax arena and the checker's. The
+search visits each declaration and follows each reference once. On
+Apple silicon, 200 functions naming 40 others each, 8,000 references,
+took 0.29 s of user time to read, parse and check, and 210 of them end
+with `limit references`. A chain of 24 member aliases unfolded one
+inside another ends with `limit depth`, while 23 are accepted.
 
 ## Not yet
 

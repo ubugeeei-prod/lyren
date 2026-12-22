@@ -1,0 +1,152 @@
+// Strongly connected components of the references, found by Tarjan's
+// search. B0 code has only 255 native frames, so the search keeps its own
+// stack of frames in the arena: each frame holds a declaration and the
+// position of its next reference. Every declaration is visited once and
+// every reference followed once.
+
+// Visit a declaration: give it the next visit order and push it on the
+// component stack and the search stack.
+let open_visit :=
+  | (g : bytes) (index : u32) : u32 -> (
+    let order := (load_word g 4) + 1;
+    let depth := load_word g 8;
+    let frames := load_word g 12;
+    let frame := group_frame_base + (frames * 8);
+    let _ := store_word g 4 order;
+    let _ := set_row_word g index 16 order;
+    let _ := set_row_word g index 20 order;
+    let _ := set_half_word g (group_stack_base + (depth * 2)) index;
+    let _ := store_word g 8 (depth + 1);
+    let _ := set_flag g index flag_stacked true;
+    let _ := store_word g frame index;
+    let _ := store_word g (frame + 4) (references_start g index);
+    store_word g 12 (frames + 1)
+  )
+
+let lower_to :=
+  | (g : bytes) (index value : u32) : u32 -> match value < (lowest_visit g index) with
+    | true  -> set_row_word g index 20 value
+    | false -> 0
+
+// The position of root on the component stack, searched from the top.
+let stack_position :=
+  | (g : bytes) (root i : u32) : u32 -> match true with
+    | _ when (half_word g (group_stack_base + (i * 2))) == root -> i
+    | _ when i == 0 -> 0
+    | _ -> stack_position g root (i - 1)
+
+// Give each member its component and list it after the members of the
+// components closed before.
+let copy_members :=
+  | (g : bytes) (root i stop at : u32) : u32 -> match i < stop with
+    | false -> at
+    | true  -> (
+      let member := half_word g (group_stack_base + (i * 2));
+      let _ := set_row_word g member 24 (root + 1);
+      let _ := set_flag g member flag_stacked false;
+      let _ := set_half_word g (group_member_base + (at * 2)) member;
+      copy_members g root (i + 1) stop (at + 1)
+    )
+
+// The members of a component lie above its root on the component stack,
+// in the order of their visits.
+let close_component :=
+  | (g : bytes) (root : u32) : u32 -> (
+    let depth := load_word g 8;
+    let bottom := stack_position g root (depth - 1);
+    let start := load_word g 20;
+    let listed := copy_members g root bottom depth start;
+    let _ := store_word g 8 bottom;
+    let _ := set_row_word g root 28 start;
+    let _ := set_row_word g root 32 (listed - start);
+    store_word g 20 listed
+  )
+
+// Pop a finished declaration's frame. A declaration that reaches no
+// earlier visit is the root of a component. Otherwise the declaration that
+// visited it reaches as far as it does.
+let finish :=
+  | (g : bytes) (index : u32) : u32 -> (
+    let frames := (load_word g 12) - 1;
+    let _ := store_word g 12 frames;
+    let _ := match (lowest_visit g index) == (visit_order g index) with
+      | true  -> close_component g index
+      | false -> 0;
+    match frames with
+      | 0 -> 0
+      | _ -> (
+        let parent := load_word g (group_frame_base + ((frames - 1) * 8));
+        lower_to g parent (lowest_visit g index)
+      )
+  )
+
+// Follow the frame's next reference: visit a new declaration, or lower
+// the frame's reach to a declaration still on the component stack.
+let follow :=
+  | (g : bytes) (frame index position : u32) : u32 -> (
+    let target := group_reference g position;
+    let _ := store_word g (frame + 4) (position + 1);
+    match true with
+      | _ when (visit_order g target) == 0 -> open_visit g target
+      | _ when has_flag g target flag_stacked -> lower_to g index (visit_order g target)
+      | _ -> 0
+  )
+
+let search :=
+  | (e g : bytes) : u32 -> (
+    let frames := load_word g 12;
+    match true with
+      | _ when frames == 0 -> 0
+      | _ when opposite (elaborate_step e 0) -> 0
+      | _ -> (
+        let frame := group_frame_base + ((frames - 1) * 8);
+        let index := load_word g frame;
+        let position := load_word g (frame + 4);
+        let _ := match position < (references_end g index) with
+          | true  -> follow g frame index position
+          | false -> finish g index;
+        search e g
+      )
+  )
+
+let search_from :=
+  | (e g : bytes) (index stop : u32) : u32 -> match true with
+    | _ when opposite (index < stop) -> 0
+    | _ when elaborate_failed e -> 0
+    | _ -> (
+      let _ := match (visit_order g index) == 0 with
+        | true  -> (
+          let _ := open_visit g index;
+          search e g
+        )
+        | false -> 0;
+      search_from e g (index + 1) stop
+    )
+
+// A component is recursive when a member refers to a member.
+let mark_references :=
+  | (g : bytes) (index position stop : u32) : u32 -> match position < stop with
+    | false -> 0
+    | true  -> (
+      let component := component_of g index;
+      let _ := match (component_of g (group_reference g position)) == component with
+        | true  -> set_group_status g (component - 1) group_recursive
+        | false -> 0;
+      mark_references g index (position + 1) stop
+    )
+
+let mark_recursive :=
+  | (g : bytes) (index stop : u32) : u32 -> match index < stop with
+    | false -> 0
+    | true  -> (
+      let first := references_start g index;
+      let _ := mark_references g index first (references_end g index);
+      mark_recursive g (index + 1) stop
+    )
+
+let find_components :=
+  | (e g : bytes) : u32 -> (
+    let declared := declaration_count e;
+    let _ := search_from e g 0 declared;
+    mark_recursive g 0 declared
+  )

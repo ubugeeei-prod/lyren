@@ -1,0 +1,386 @@
+// Strict positivity of inductive groups. Each field of a sum, record or
+// nominal type in a recursive group may mention the group only strictly
+// positively: directly, in a product, in the codomain of a function type
+// whose domain is free of the group, through a member alias unfolded where
+// it occurs, or as the argument of a type constructor whose parameter has
+// a checked summary. The walk returns the first offending occurrence, or
+// zero, so the same walk also computes those summaries.
+
+// A target is a group, as its root plus one, or a parameter of a type
+// being summarized, as its binding plus this offset.
+let parameter_target := 65536
+
+// Whether a name occurs as the target: a member of the group, or the
+// parameter's own binding.
+let occurs :=
+  | (b e g : bytes) (node target : u32) : bool ->
+    match (node_kind b node) == tree_name with
+      | false -> false
+      | true  -> (
+        let local := find_local b e node;
+        let found := match local with
+          | 0 -> find_declaration b e node
+          | _ -> 0;
+        match true with
+          | _ when parameter_target < (target + 1) ->
+            local == ((target - parameter_target) + 1)
+          | _ when found == 0 -> false
+          | _ -> in_group g (found - 1) (target - 1)
+      )
+
+// The first occurrence of the target in a type, or zero.
+let first_occurrence :=
+  | (b e g : bytes) (node target : u32) : u32 -> match node with
+    | 0 -> 0
+    | _ -> match descend e (node_start b node) with
+      | false -> 0
+      | true  -> match occurs b e g node target with
+        | true  -> ascend e node
+        | false -> ascend e (occurrence_among b e g (first_child b node) target)
+
+let occurrence_among :=
+  | (b e g : bytes) (node target : u32) : u32 -> match node with
+    | 0 -> 0
+    | _ -> (
+      let found := first_occurrence b e g node target;
+      match found with
+        | 0 -> occurrence_among b e g (next_sibling b node) target
+        | _ -> found
+    )
+
+// Each type in a list must be strictly positive.
+let positive_all :=
+  | (b e g : bytes) (node target : u32) : u32 -> match node with
+    | 0 -> 0
+    | _ -> (
+      let found := strictly_positive b e g node target;
+      match found with
+        | 0 -> positive_all b e g (next_sibling b node) target
+        | _ -> found
+    )
+
+let strictly_positive :=
+  | (b e g : bytes) (node target : u32) : u32 -> match node with
+    | 0 -> 0
+    | _ -> (
+      let at := node_start b node;
+      match elaborate_step e at with
+        | false -> 0
+        | true  -> match descend e at with
+          | false -> 0
+          | true  -> ascend e (positive_node b e g node target)
+    )
+
+// A product or a group is positive when each part is. A form that is no
+// type constructor this check knows is opaque, so any occurrence in it
+// offends.
+let positive_node :=
+  | (b e g : bytes) (node target : u32) : u32 -> match node_kind b node with
+    | 1  -> positive_name b e g node target
+    | 6  -> positive_infix b e g node target
+    | 7  -> positive_application b e g node target
+    | 8  -> positive_all b e g (first_child b node) target
+    | 9  -> positive_all b e g (first_child b node) target
+    | 24 -> positive_alternatives b e g (first_child b node) target
+    | _  -> first_occurrence b e g node target
+
+let positive_alternatives :=
+  | (b e g : bytes) (alternative target : u32) : u32 -> match alternative with
+    | 0 -> 0
+    | _ -> (
+      let header := first_child b alternative;
+      let found := positive_all b e g (next_sibling b (first_child b header)) target;
+      match found with
+        | 0 -> positive_alternatives b e g (next_sibling b alternative) target
+        | _ -> found
+    )
+
+// A function type needs a domain free of the target, so a negative
+// occurrence such as tree -> nat, and also a doubly negative one such as
+// (tree -> nat) -> nat, offends. Its codomain is positive in turn, and the
+// effects after a result, as in a -> b / log, are no types. Either side of
+// a binary sum is positive in turn.
+let positive_infix :=
+  | (b e g : bytes) (node target : u32) : u32 -> (
+    let left := first_child b node;
+    let right := next_sibling b left;
+    let operator := node_detail b node;
+    match true with
+      | _ when operator == 47 -> strictly_positive b e g left target
+      | _ when operator == 124 -> positive_all b e g left target
+      | _ when opposite (operator == 10) -> first_occurrence b e g node target
+      | _ -> (
+        let found := first_occurrence b e g left target;
+        match found with
+          | 0 -> strictly_positive b e g right target
+          | _ -> found
+      )
+  )
+
+// An occurrence of a member alias stands for its body, which must be
+// positive where the alias occurs. An alias that unfolds to itself is no
+// type.
+let positive_name :=
+  | (b e g : bytes) (node target : u32) : u32 -> (
+    let found := find_declaration b e node;
+    let member := occurs b e g node target;
+    let alias := match member with
+      | true  -> match found with
+        | 0 -> false
+        | _ -> (form_of g (found - 1)) == form_alias
+      | false -> false;
+    match alias with
+      | false -> 0
+      | true  -> unfold b e g node (found - 1) target
+  )
+
+let unfold :=
+  | (b e g : bytes) (node index target : u32) : u32 ->
+    match has_flag g index flag_unfolding with
+      | true  -> reject_rule e rule_type (node_start b node)
+      | false -> (
+        let _ := set_flag g index flag_unfolding true;
+        let found := positive_body b e g (declaration_value e index) target;
+        let _ := set_flag g index flag_unfolding false;
+        found
+      )
+
+// The body of an alias, with the parameters of a family in a scope of
+// their own.
+let positive_body :=
+  | (b e g : bytes) (value target : u32) : u32 -> (
+    let clause := only_clause b value;
+    let floor := scope_floor e;
+    let mark := binding_count e;
+    let _ := store_word e 20 mark;
+    let found := match clause with
+      | 0 -> strictly_positive b e g value target
+      | _ -> (
+        let _ := type_parameters b e (first_child b (first_child b clause));
+        strictly_positive b e g (clause_body b clause) target
+      );
+    let _ := pop_bindings e mark;
+    let _ := store_word e 20 floor;
+    found
+  )
+
+// An application of a member, as tree a, recurses on the group itself, so
+// its arguments must be free of the target. A member alias unfolds.
+let positive_recursion :=
+  | (b e g : bytes) (node target : u32) : u32 -> (
+    let head := first_child b node;
+    let found := occurrence_among b e g (next_sibling b head) target;
+    match found with
+      | 0 -> positive_name b e g head target
+      | _ -> found
+  )
+
+// The prelude's option, lazy and future hold their argument positively,
+// and so does a type of the unit whose parameter has a checked summary.
+// ref, mut and cell, and every head this check cannot see into, such as a
+// parameter of the type being checked, are opaque.
+let positive_application :=
+  | (b e g : bytes) (node target : u32) : u32 -> (
+    let head := first_child b node;
+    let arguments := next_sibling b head;
+    let declared := referent b e head;
+    let word := word_code b head;
+    let held := match true with
+      | _ when 0 < (find_local b e head) -> false
+      | _ when 0 < (find_declaration b e head) -> false
+      | _ when word == word_option -> true
+      | _ when word == word_future -> true
+      | _ -> (group_word b head) == word_lazy;
+    match true with
+      | _ when occurs b e g head target -> positive_recursion b e g node target
+      | _ when held -> delayed_positive b e g head arguments target
+      | _ when 0 < declared -> summarized b e g (declared - 1) arguments 0 target
+      | _ -> occurrence_among b e g arguments target
+  )
+
+// A group occurrence under lazy makes the group coinductive, since its
+// values may go on forever.
+let delayed_positive :=
+  | (b e g : bytes) (head arguments target : u32) : u32 -> (
+    let delayed := (group_word b head) == word_lazy;
+    let mentioned := 0 < (occurrence_among b e g arguments target);
+    let _ := match true with
+      | _ when opposite delayed -> 0
+      | _ when opposite mentioned -> 0
+      | _ when parameter_target < (target + 1) -> 0
+      | _ -> store_word g 24 1;
+    positive_all b e g arguments target
+  )
+
+// Each argument that mentions the target must sit at a parameter that its
+// type keeps strictly positive.
+let summarized :=
+  | (b e g : bytes) (index argument position target : u32) : u32 ->
+    match argument with
+      | 0 -> 0
+      | _ -> (
+        let found := first_occurrence b e g argument target;
+        let offending := match found with
+          | 0 -> 0
+          | _ -> match parameter_positive b e g index position with
+            | true  -> strictly_positive b e g argument target
+            | false -> found;
+        match offending with
+          | 0 -> summarized b e g index (next_sibling b argument) (position + 1) target
+          | _ -> offending
+      )
+
+// A summary is checked at the type's own declaration. Each of the first
+// four parameters takes a byte: 0 unknown, 1 being checked, 2 strictly
+// positive, 3 not. A recursive occurrence of the type inside its own
+// definition passes the parameter along unchanged, so a summary being
+// checked counts as positive there.
+let parameter_positive :=
+  | (b e g : bytes) (index position : u32) : bool -> match 3 < position with
+    | true  -> false
+    | false -> (
+      let at := (group_row index) + (36 + position);
+      let known := get (g, at);
+      match true with
+        | _ when known == 3 -> false
+        | _ when 0 < known -> true
+        | _ -> (
+          let _ := put (g, at, 1);
+          let positive := summarize b e g index position;
+          let _ := match positive with
+            | true  -> put (g, at, 2)
+            | false -> put (g, at, 3);
+          positive
+        )
+    )
+
+// Check one parameter of a sum or an alias family in a scope of its own.
+// Any other declaration has no summary.
+let summarize :=
+  | (b e g : bytes) (index position : u32) : bool -> (
+    let value := declaration_value e index;
+    let clause := only_clause b value;
+    let form := form_of g index;
+    let floor := scope_floor e;
+    let mark := binding_count e;
+    let _ := store_word e 20 mark;
+    let typed := match clause with
+      | 0 -> false
+      | _ -> type_parameters b e (first_child b (first_child b clause));
+    let parameter := mark + position;
+    let target := parameter_target + parameter;
+    let body := match clause with
+      | 0 -> 0
+      | _ -> clause_body b clause;
+    let found := match true with
+      | _ when opposite typed -> 1
+      | _ when opposite (parameter < (binding_count e)) -> 1
+      | _ when form == form_sum ->
+        positive_alternatives b e g (first_child b (sum_inside b body)) target
+      | _ when form == form_alias -> strictly_positive b e g body target
+      | _ -> 1;
+    let _ := pop_bindings e mark;
+    let _ := store_word e 20 floor;
+    found == 0
+  )
+
+// The payloads of a sum's constructors, with its parameters in scope. A
+// value parameter, as of an indexed family, is not part of this check.
+let positive_sum :=
+  | (b e g : bytes) (value target : u32) : u32 -> (
+    let clause := only_clause b value;
+    let typed := match clause with
+      | 0 -> true
+      | _ -> type_parameters b e (first_child b (first_child b clause));
+    let alternatives := first_child b (declared_sum b value);
+    match typed with
+      | false -> unsupported e missing_type_form (node_start b value)
+      | true  -> positive_alternatives b e g alternatives target
+  )
+
+// A stated field type is checked like a payload. A field typed only by its
+// initializer could hide the group, so any occurrence there offends.
+let positive_fields :=
+  | (b e g : bytes) (element target : u32) : u32 -> match element with
+    | 0 -> 0
+    | _ -> (
+      let assigned := (node_kind b element) == tree_assignment;
+      let place := match assigned with
+        | true  -> first_child b element
+        | false -> element;
+      let found := match (node_kind b place) == tree_ascription with
+        | true  -> strictly_positive b e g (next_sibling b (first_child b place)) target
+        | false -> first_occurrence b e g (next_sibling b place) target;
+      match found with
+        | 0 -> positive_fields b e g (next_sibling b element) target
+        | _ -> found
+    )
+
+// Check one member of a recursive group in a scope of its own: a sum's
+// constructors, a record's fields or a nominal type's representation.
+let check_member :=
+  | (b e g : bytes) (index root : u32) : u32 -> (
+    let value := declaration_value e index;
+    let target := root + 1;
+    let floor := scope_floor e;
+    let mark := binding_count e;
+    let _ := store_word e 20 mark;
+    let found := match form_of g index with
+      | 2 -> positive_sum b e g value target
+      | 5 -> positive_fields b e g (record_first b value) target
+      | 6 -> strictly_positive b e g (next_sibling b (first_child b value)) target
+      | _ -> 0;
+    let _ := pop_bindings e mark;
+    let _ := store_word e 20 floor;
+    match found with
+      | 0 -> 0
+      | _ -> reject_rule e rule_positivity (node_start b found)
+  )
+
+let data_form :=
+  | (form : u32) : bool -> match form with
+    | 2 -> true
+    | 5 -> true
+    | 6 -> true
+    | _ -> false
+
+// Check the members in the order of their visits. Return whether the
+// group holds a sum, a record or a nominal type.
+let check_members :=
+  | (b e g : bytes) (root i stop : u32) (data : bool) : bool -> match i < stop with
+    | false -> data
+    | true  -> (
+      let member := group_member g i;
+      let _ := check_member b e g member root;
+      let holds := match data with
+        | true  -> true
+        | false -> data_form (form_of g member);
+      check_members b e g root (i + 1) stop holds
+    )
+
+// A group that holds data is inductive, or coinductive when a member
+// occurs under lazy.
+let check_group :=
+  | (b e g : bytes) (root : u32) : u32 -> (
+    let start := member_start g root;
+    let _ := store_word g 24 0;
+    let data := check_members b e g root start (start + (member_count g root)) false;
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when opposite data -> 0
+      | _ when 0 < (load_word g 24) -> set_group_status g root group_coinductive
+      | _ -> set_group_status g root group_inductive
+  )
+
+let check_groups :=
+  | (b e g : bytes) (root stop : u32) : u32 -> match root < stop with
+    | false -> 0
+    | true  -> (
+      let rooted := (component_of g root) == (root + 1);
+      let _ := match true with
+        | _ when elaborate_failed e -> 0
+        | _ when opposite rooted -> 0
+        | _ when recursive_component g root -> check_group b e g root
+        | _ -> 0;
+      check_groups b e g (root + 1) stop
+    )
