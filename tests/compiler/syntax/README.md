@@ -456,7 +456,7 @@ runner's `trim` step does:
 
 ```text
 cat lyren/syntax/{arena,lexer,expressions,groups,clauses,observe}.lr \
-  tests/compiler/syntax/{checks,rewrite,rename,rows,bars}.lr > bars.lr
+  tests/compiler/syntax/{checks,rewrite,breaks,rename,rows,bars}.lr > bars.lr
 trim < bars.lr > trimmed.lr
 c0 < trimmed.lr > bars.b0
 lower < bars.b0 > bars.o
@@ -465,9 +465,13 @@ ld -arch arm64 -platform_version macos 13.0 13.0 \
 ./bars < lyren/.x/tests/bars.jsonl
 ```
 
-It prints `bars: 21 rows, 5 rewrites each`. C0 rejects a trimmed unit
-over its limit with `E1@81919`, so measure the trimmed size of each
-program before adding to the library or the shared helpers.
+It prints `bars: 21 rows, 5 rewrites each`. The other programs take the
+sources the table at the top lists, in that order. C0 rejects a trimmed
+unit over its limit with `E1@81919`, so measure the trimmed size of each
+program before adding to the library or the shared helpers. A native
+build of the line or width lint reads one file on standard input, as in
+`lint < tests/compiler/syntax/drawn.lr`. It ignores a path argument, so a
+silent run with a path but empty input proves nothing.
 On Apple silicon the replay took 0.15 s, the equality replay 0.23 s and
 the handlers replay 0.07 s.
 The limit modes took 0.02 s, 0.07 s and 0.58 s, the last about half of
