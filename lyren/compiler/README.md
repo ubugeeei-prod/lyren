@@ -120,9 +120,9 @@ The full compiler remains unimplemented. Its intended responsibilities include
 - Recheck generated evidence in a small kernel. Exclude unfinished terms
   from executable output.
 - Erase only information proved irrelevant at runtime. Compute layouts and
-  lower to [Plectra](../../plectra/) through one translation layer.
+  lower to [Coda](../../coda/) through one translation layer.
 - Publish interface summaries separately from private bodies. Preserve
   original source locations for tooling.
 
-Plectra must remain usable without any compiler, editor or Lyren standard
+Coda must remain usable without any compiler, editor or Lyren standard
 library import. See the [architecture notes](../../docs/design.md).

@@ -1,4 +1,4 @@
-# Native Plectra sessions
+# Native Coda sessions
 
 ## Build order
 
@@ -6,9 +6,9 @@ From the repository root, concatenate these files in order. Append one
 caller with its own `main`. Use a private build directory D.
 
 ```
-P=plectra/native
-Q=tests/compiler/plectra-native
-cat plectra/wire.lr "$P/session_wire.lr" \
+P=coda/native
+Q=tests/compiler/coda-native
+cat coda/wire.lr "$P/session_wire.lr" \
   "$P"/{index,order,instructions,module,session_verify}.lr \
   "$P"/{session_cache,session_module,session,session_edit}.lr > "$D/lib.lr"
 cat "$D/lib.lr" "$P/session_replace.lr" > "$D/checks.lr"
@@ -30,7 +30,7 @@ cat "$D/checks.lr" "$Q/session_probe.lr" > "$D/probe.lr"
 Suites that share helpers keep them in fixture files between checks.lr
 and their entry, so that each unit stays within the C0 source limit.
 
-[plectra.lr](../../.x/plectra.lr) holds the same lists. Append
+[coda.lr](../../.x/coda.lr) holds the same lists. Append
 `session_replace.lr` only to call `session_replace`. C0 reads at most
 81,919 source bytes, and the timed benchmark only fits without it.
 Keep the [standalone compiler](README.md) unchanged. Leave out
@@ -165,7 +165,7 @@ These limits are separate from recoverable Wire rejection.
 
 ## Native checks
 
-The Linux bootstrap job runs [plectra_sessions.lr](../../.x/plectra_sessions.lr)
+The Linux bootstrap job runs [coda_sessions.lr](../../.x/coda_sessions.lr)
 as its own native program. It compiles each check as an ordinary C0 unit
 and requires empty stdout and stderr. A failed assertion exits 1 after
 printing `P`, its case number, `@` and the observed value. Run the three
@@ -183,8 +183,8 @@ resource cases in separate invocations to give each a fresh fuel budget.
 "$D/large" < /dev/null
 printf S | "$D/large"
 printf N | "$D/large"
-"$D/probe" < plectra/examples/poly.json > "$D/session.wasm"
-cmp plectra/examples/poly.wasm "$D/session.wasm"
+"$D/probe" < coda/examples/poly.json > "$D/session.wasm"
+cmp coda/examples/poly.wasm "$D/session.wasm"
 printf '{}' | "$D/probe"
 ```
 
@@ -243,20 +243,20 @@ rejection. It does not execute Wasm.
 ## Differential cases
 
 The suite then treats the [standalone compiler](README.md) as an oracle.
-It feeds every input from the [94 Wire cases](../../tests/compiler/plectra/)
-and the 36 Wire inputs among the [native cases](../../tests/compiler/plectra-native/)
+It feeds every input from the [94 Wire cases](../../tests/compiler/coda/)
+and the 36 Wire inputs among the [native cases](../../tests/compiler/coda-native/)
 to both programs. Those cases cover verifier rules, number forms, escapes,
 renumbering, collisions and LEB boundaries. When the compiler accepts an
 input of at most 108,000 bytes, the probe must emit the same Wasm. Every
 other input must yield just `R`, including larger ones that the compiler
-accepts in its 819,200-byte buffer. [plectra.lr](../../.x/plectra.lr)
+accepts in its 819,200-byte buffer. [coda.lr](../../.x/coda.lr)
 lists the sources of both generators. They are ordinary C0 units. `G`
 and a two-digit ID select a case. The Wire generator also reads
 poly.json to EOF. Build the [standalone compiler](README.md) as
 `compile` and the Wire generator as `wire`.
 
 ```
-(printf G07; cat plectra/examples/poly.json) | "$D/wire" > "$D/case.json"
+(printf G07; cat coda/examples/poly.json) | "$D/wire" > "$D/case.json"
 "$D/compile" < "$D/case.json" > "$D/case.wasm"
 "$D/probe" < "$D/case.json" > "$D/session.out"
 cmp "$D/case.wasm" "$D/session.out"

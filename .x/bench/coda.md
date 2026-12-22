@@ -1,9 +1,9 @@
-# Plectra session benchmark
+# Coda session benchmark
 
 The [native report](native.lr) builds this benchmark after the process
 comparison on each main build. It records two JSON lines in
-`reports/plectra.jsonl` and appends them to `native.md`. The benchmark
-uses the [native session library](../../plectra/native/session.md) and
+`reports/coda.jsonl` and appends them to `native.md`. The benchmark
+uses the [native session library](../../coda/native/session.md) and
 takes no arguments or input.
 
 ## Build and run by hand
@@ -17,21 +17,21 @@ The linker uses `linux_x64.lr` followed by `linux_process.lr`.
 ```bash
 set -e
 n=lyren/compiler/backends/native
-p=plectra/native
-cat plectra/wire.lr "$p/session_wire.lr" \
+p=coda/native
+cat coda/wire.lr "$p/session_wire.lr" \
   "$p"/{index,order,instructions,module,session_verify}.lr \
   "$p"/{session_cache,session_module,session,session_edit}.lr \
-  .x/bench/{plectra_workload,plectra_report}.lr > "$work/common.lr"
+  .x/bench/{coda_workload,coda_report}.lr > "$work/common.lr"
 cat "$n"/{process,host_process,report_process}.lr \
-  "$work/common.lr" .x/bench/plectra.lr > "$work/plectra.lr"
-"$work/bind" < "$work/plectra.lr" > "$work/plectra.lrp"
-test "$(head -c 4 "$work/plectra.lrp")" = LRP4
-"$work/link" < "$work/plectra.lrp" > "$work/plectra"
-chmod 700 "$work/plectra"
-"$work/plectra" > "$work/plectra.jsonl"
+  "$work/common.lr" .x/bench/coda.lr > "$work/coda.lr"
+"$work/bind" < "$work/coda.lr" > "$work/coda.lrp"
+test "$(head -c 4 "$work/coda.lrp")" = LRP4
+"$work/link" < "$work/coda.lrp" > "$work/coda"
+chmod 700 "$work/coda"
+"$work/coda" > "$work/coda.jsonl"
 ```
 
-[plectra.lr](../plectra.lr) holds the same file order for the report.
+[coda.lr](../coda.lr) holds the same file order for the report.
 Use the three import files alone as the prefix. The general report
 driver also defines `same`, which conflicts with the Wire library.
 
@@ -77,7 +77,7 @@ Linux x86-64 runner. Times are in ms as p50 and p95.
 At c6daa66 an edit or unchanged build still took about 89% of a cold
 build. Validation, indexing, sorting and assembly scanned the whole
 module on every call. Only encoding was skipped for a hit. At 6025ff8 a
-[settled session](../../plectra/native/session.md#integration-point-and-cost)
+[settled session](../../coda/native/session.md#integration-point-and-cost)
 answers an unchanged reset after one comparison with the stored model.
 That cut the unchanged p50 to about 10% of a cold build for both sizes.
 An edit still took the full path at about 90% of a cold build.
@@ -115,7 +115,7 @@ module three times in the following order.
 | Cold | Start with a fresh cache | All |
 
 Every edit patches `f0`
-[in place](../../plectra/native/session.md#editing-one-function-in-place).
+[in place](../../coda/native/session.md#editing-one-function-in-place).
 The samples for 0 and 10 add or remove a character, so they also move
 the rest of the staged source and the model. Those two of the 31 edits
 set the p95.
@@ -130,7 +130,7 @@ validation, indexing, cache work and Wasm assembly. A cold start includes
 clearing prior entries. Input generation, snapshot comparisons, process
 setup and checkpoint transfers are outside the intervals. The report
 rounds to microseconds and selects sorted indices 15 and 29.
-[Historical measurements](../../plectra/measurement.jsonl) came from the
+[Historical measurements](../../coda/measurement.jsonl) came from the
 in-memory JavaScript compiler on Node.js and are not comparable.
 
 Each round runs in one forked child to stay within native instruction
@@ -144,11 +144,11 @@ stops the run before either report is printed.
 
 ## Untimed native checks
 
-The [session suite](../plectra_sessions.lr) in the bootstrap job builds
+The [session suite](../coda_sessions.lr) in the bootstrap job builds
 the check entry with the same common source and no process imports.
 
 ```bash
-cat "$work/common.lr" .x/bench/plectra_check.lr > "$work/check.lr"
+cat "$work/common.lr" .x/bench/coda_check.lr > "$work/check.lr"
 "$work/c0" < "$work/check.lr" > "$work/check.b0"
 "$seed" < "$work/check.b0" > "$work/check"
 chmod 700 "$work/check"

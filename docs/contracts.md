@@ -33,7 +33,7 @@ import contract. No stable compiler release exists.
 | Inference, effects and proofs | pp. 32–49, 95–101, 117–125; R026–R068; [core](../lyren/.x/spec/core.lr), [contracts](../lyren/.x/spec/contracts.lr) | Draft fragments. Proof checking, higher-dimensional composition and resource-preserving transport remain incomplete. |
 | Visibility, nominal identity and standard library | pp. 102–116, 130–199 | Book examples and design proposals. No complete executable module or standard library contract. |
 | Numbers, text, precedence and syntax extensions | pp. 290–294; R096–R138, R189–R269 | S0 accepts ASCII only. Its named types and reserved words are local to that dialect. |
-| Plectra, editor, ABI, packages and builds | pp. 295–320; [architecture](design.md), [IR](../plectra/), [models](../tests/) | Standalone Wasm emitter and restricted document prototype. Native ABI, editions and incremental builds are not implemented end to end. |
+| Coda, editor, ABI, packages and builds | pp. 295–320; [architecture](design.md), [IR](../coda/), [models](../tests/) | Standalone Wasm emitter and restricted document prototype. Native ABI, editions and incremental builds are not implemented end to end. |
 
 ## Differences to keep visible
 

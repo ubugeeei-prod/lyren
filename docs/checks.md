@@ -4,7 +4,7 @@ Run the commands below from the repository root. For Apple silicon, use
 the [Darwin workspace guide](../lyren/cli/native_darwin.md#workspace-integration).
 
 The [native replay](../tests/compiler/native/) starts with the fixed Linux lowerer.
-The Plectra and document checks run in Lyren. Rust is optional for the
+The Coda and document checks run in Lyren. Rust is optional for the
 [benchmark comparison](../.x/compare.lr).
 
 Build the native workspace driver on Linux x86-64 in a trusted checkout

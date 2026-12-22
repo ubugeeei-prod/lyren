@@ -1,10 +1,10 @@
-# Native Plectra checks
+# Native Coda checks
 
 The Linux bootstrap job builds both release targets with the workspace
 CLI, then checks the example and all 47 cases below. The expectations
 use literal diagnostics, hand-encoded sections and the checked-in
 polynomial. They share no instruction encoders with the compiler.
-The same job runs the [session checks](../../../plectra/native/session.md)
+The same job runs the [session checks](../../../coda/native/session.md)
 in session_bounds.lr, session_capacity.lr, session_limits.lr and
 session_probe.lr. The lifecycle checks in session.lr and
 session_reuse.lr follow the shared lifecycle_fixtures.lr. The edit
@@ -16,20 +16,20 @@ through the session probe and compares each result with the compiler.
 
 ## Test sources
 
-Start with the [compiler build](../../../plectra/native/) and its private
+Start with the [compiler build](../../../coda/native/) and its private
 directory D. Assemble these units from the repository root.
 
 ```
 N=lyren/compiler/backends/native
-V=tests/compiler/plectra
-Q=tests/compiler/plectra-native
+V=tests/compiler/coda
+Q=tests/compiler/coda-native
 cat "$N"/{process,host_process}.lr lyren/cli/native/host.lr \
   "$V"/{fixtures,limits,cases}.lr "$Q/cases.lr" > "$D/common.lr"
 cat "$D/common.lr" "$V/probe_io.lr" "$Q/probe.lr" > "$D/checker.lr"
 cat "$D/common.lr" tests/compiler/native/{run,elf}.lr \
   "$Q/replay.lr" > "$D/replay.lr"
 cat "$Q/polynomial.lr" > "$D/polynomial.lr"
-cat plectra/wire.lr "$Q/stress.lr" > "$D/stress.lr"
+cat coda/wire.lr "$Q/stress.lr" > "$D/stress.lr"
 ```
 
 Build checker, polynomial and stress as ordinary native units. Only
@@ -53,7 +53,7 @@ the Linux replay needs the process binder.
 For each two-digit ID, `Gnn` produces the input. Run rpn for 34 through
 44 and unit otherwise. Require empty stderr. Supply `Cnn`, the decimal
 exit code, LF and all stdout to the checker. For C00 alone, insert the
-72 bytes of `plectra/examples/poly.wasm` immediately after C00. Both
+72 bytes of `coda/examples/poly.wasm` immediately after C00. Both
 checker invocations must exit zero. A successful check is silent.
 
 ```
@@ -66,7 +66,7 @@ cat "$D/out" >> "$D/transcript"
 "$D/checker" < "$D/transcript"
 ```
 
-Also run the [94 Wire cases](../plectra/) with the compiler. On success,
+Also run the [94 Wire cases](../coda/) with the compiler. On success,
 validate the module separately and give that verifier probe an empty
 stdout field. On failure, pass the full diagnostic unchanged.
 

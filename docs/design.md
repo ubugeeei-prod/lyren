@@ -45,7 +45,7 @@ The [document library](../lyren/tooling/document/) splits text into lines and re
 
 Track which results each query actually reads, including unsuccessful lookups. Reevaluate when a dependency changes, stop propagation at unchanged results and commit new dependency edges only with a completed result. A proof body change can leave machine code intact when the proof is opaque and erased. A changed theorem, transparent computation, layout or inlining choice may still invalidate clients.
 
-The [build model](../tests/build_model.lr) compares incremental and fresh results under several cache limits. The [compatibility model](../tests/compat.lr) classifies API and ABI changes. Both simulate policy. They are independent of the [Plectra prototype](../plectra/README.md), which emits actual Wasm.
+The [build model](../tests/build_model.lr) compares incremental and fresh results under several cache limits. The [compatibility model](../tests/compat.lr) classifies API and ABI changes. Both simulate policy. They are independent of the [Coda prototype](../coda/README.md), which emits actual Wasm.
 
 ## Distribution and compatibility
 

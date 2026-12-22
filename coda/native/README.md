@@ -1,4 +1,4 @@
-# Standalone Plectra
+# Standalone Coda
 
 The compiler reads one Wire v0 JSON module on stdin and writes a Wasm v1
 binary to stdout. The optional RPN front end reads a postfix expression
@@ -23,24 +23,24 @@ Build the resulting units as standalone executables named unit and rpn.
 [darwin]: ../../lyren/compiler/backends/native/darwin_arm64.md
 
 ```
-P=plectra/native
+P=coda/native
 D=$(mktemp -d)
-cat plectra/wire.lr plectra/verify.lr \
+cat coda/wire.lr coda/verify.lr \
   "$P"/{index,order,instructions,module,main}.lr > "$D/unit.lr"
-cat plectra/wire.lr "$P/rpn.lr" > "$D/rpn.lr"
+cat coda/wire.lr "$P/rpn.lr" > "$D/rpn.lr"
 ```
 
 ## Check the output
 
 ```
-"$D/unit" < plectra/examples/poly.json > "$D/poly.wasm"
-cmp plectra/examples/poly.wasm "$D/poly.wasm"
+"$D/unit" < coda/examples/poly.json > "$D/poly.wasm"
+cmp coda/examples/poly.wasm "$D/poly.wasm"
 printf 'x x * 2 +' | "$D/rpn" > "$D/rpn.json"
 "$D/unit" < "$D/rpn.json" > "$D/rpn.wasm"
 ```
 
 The two modules export `main(i32) -> i32`. Both return 18 on input 4.
-See the [native tests](../../tests/compiler/plectra-native/) for execution,
+See the [native tests](../../tests/compiler/coda-native/) for execution,
 negative checks and the Linux replay.
 
 ## What fits in one invocation

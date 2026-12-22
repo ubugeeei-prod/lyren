@@ -1,9 +1,9 @@
-# Plectra Wire v0 replay
+# Coda Wire v0 replay
 
 Run from the repository root on Linux x86-64.
 
 ```text
-plectra-replay LOWER0 DIR
+coda-replay LOWER0 DIR
 ```
 
 * LOWER0 is a path to the native B0-to-ELF seed. Each invocation takes
@@ -12,12 +12,12 @@ plectra-replay LOWER0 DIR
   repository root. Children run without PATH lookup or a shell.
 * DIR is a fresh private directory on a writable, executable filesystem.
   Supply it separately from the build directory. The caller owns cleanup.
-* Success exits 0 and prints `plectra replay passed` followed by LF.
+* Success exits 0 and prints `coda replay passed` followed by LF.
   Failure exits 1. Diagnostics go to stderr. On a case failure inspect
   the zero-based case ID and DIR/input.json, DIR/stdout and DIR/stderr.
 
 The runner lowers lyren/bootstrap/c0/core/compiler.b0 to DIR/c0, joins
-wire.lr, verify.lr and verify_entry.lr from plectra in DIR/verify.lr,
+wire.lr, verify.lr and verify_entry.lr from coda in DIR/verify.lr,
 compiles DIR/verify.b0, then lowers it to DIR/verify. Each case sends the
 original JSON bytes to a fresh verifier process. All builds and cases
 require empty stderr. Acceptance requires exit 0 and empty stdout.
@@ -34,14 +34,14 @@ D holds build products. Check each command before using its output.
 C=lyren/bootstrap/c0/core
 N=lyren/compiler/backends/native
 H=lyren/cli/native
-T=tests/compiler/plectra
-D=.work/plectra
+T=tests/compiler/coda
+D=.work/coda
 mkdir -p "$D"
 cat "$C"/{lexer,image,signatures,expressions,variants,emit,clauses}.lr "$N/process_entry.lr" > "$D/bind.lr"
 cat "$N/linux_x64.lr" "$N/linux_process.lr" > "$D/link.lr"
 cat "$N/process.lr" "$N/host_process.lr" "$H/host.lr" \
     "$T/fixtures.lr" "$T/limits.lr" "$T/cases.lr" "$T/assertions.lr" > "$D/common.lr"
-cat "$D/common.lr" "$T/main.lr" > "$D/plectra.lr"
+cat "$D/common.lr" "$T/main.lr" > "$D/coda.lr"
 ```
 
 ## Linux build and run
@@ -49,7 +49,7 @@ cat "$D/common.lr" "$T/main.lr" > "$D/plectra.lr"
 Set LOWER0 and DIR as above. The ordinary compiler builds the binder
 and linker. The binder retains all fifteen imports in an LRP2 table.
 The linker resolves the process calls in the runner. Compiling
-plectra.lr directly with c0 would leave the import traps in place.
+coda.lr directly with c0 would leave the import traps in place.
 
 ```sh
 "$LOWER0" < "$C/compiler.b0" > "$D/c0"
@@ -59,10 +59,10 @@ chmod 700 "$D/c0"
 "$LOWER0" < "$D/bind.b0" > "$D/bind"
 "$LOWER0" < "$D/link.b0" > "$D/link"
 chmod 700 "$D/bind" "$D/link"
-"$D/bind" < "$D/plectra.lr" > "$D/plectra.lrp"
-"$D/link" < "$D/plectra.lrp" > "$D/plectra-replay"
-chmod 700 "$D/plectra-replay"
-"$D/plectra-replay" "$LOWER0" "$DIR"
+"$D/bind" < "$D/coda.lr" > "$D/coda.lrp"
+"$D/link" < "$D/coda.lrp" > "$D/coda-replay"
+chmod 700 "$D/coda-replay"
+"$D/coda-replay" "$LOWER0" "$DIR"
 ```
 
 ## Apple silicon
@@ -73,7 +73,7 @@ and the optional plain Linux lowerer.
 
 ```sh
 cat "$D/common.lr" "$T/probe_io.lr" "$T/probe.lr" > "$D/probe.lr"
-cat plectra/{wire,verify,verify_entry}.lr > "$D/verify.lr"
+cat coda/{wire,verify,verify_entry}.lr > "$D/verify.lr"
 cat "$N/linux_x64.lr" "$N/lower_entry.lr" > "$D/linux.lr"
 ```
 
@@ -93,12 +93,12 @@ The Mac binder and linker can cross-generate the Linux runner. The plain
 Linux lowerer can also produce a standalone verifier for inspection.
 
 ```sh
-"$D/bind" < "$D/plectra.lr" > "$D/plectra.lrp"
-"$D/link" < "$D/plectra.lrp" > "$D/plectra-replay"
-chmod 700 "$D/plectra-replay"
+"$D/bind" < "$D/coda.lr" > "$D/coda.lrp"
+"$D/link" < "$D/coda.lrp" > "$D/coda-replay"
+chmod 700 "$D/coda-replay"
 "$D/linux" < "$D/verify.b0" > "$D/verify.elf"
-file "$D/plectra-replay" "$D/verify.elf"
-/usr/bin/objdump -p "$D/plectra-replay" "$D/verify.elf"
+file "$D/coda-replay" "$D/verify.elf"
+/usr/bin/objdump -p "$D/coda-replay" "$D/verify.elf"
 ```
 
 Use the Mac probe and verifier for each ID 00 through 93. G plus two
@@ -111,10 +111,10 @@ must succeed. The checker is silent on success.
 
 ```sh
 i=46
-(printf 'G%02d' "$i"; cat plectra/examples/poly.json) | "$D/probe" > "$D/$i.json"
+(printf 'G%02d' "$i"; cat coda/examples/poly.json) | "$D/probe" > "$D/$i.json"
 "$D/verify" < "$D/$i.json" > "$D/$i.out" 2> "$D/$i.err"
 result=$?
-(printf 'C%02d' "$i"; cat plectra/examples/poly.json; printf '\000%s\n' "$result"
+(printf 'C%02d' "$i"; cat coda/examples/poly.json; printf '\000%s\n' "$result"
  cat "$D/$i.out"; printf '\000'; cat "$D/$i.err") | "$D/probe"
 ```
 
