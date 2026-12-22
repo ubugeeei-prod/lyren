@@ -17,6 +17,8 @@ pull requests. Explain the independent basis for changed expectations,
 especially when one agent produced both code and tests. Follow the
 [security policy](SECURITY.md) before sharing sensitive examples.
 
+See [Start here](START_HERE.md) for the current handoff and focused checks.
+
 ## Breaking changes during pre-alpha
 
 Choose the clearest sound design even when it breaks earlier drafts.

@@ -11,6 +11,9 @@ Syntax, semantics, file formats and APIs can change without notice.
 
 [Engineering principles](.github/ENGINEERING.md) · [Security and private reporting](.github/SECURITY.md)
 
+**[Start contributing](.github/START_HERE.md)** · Current work, first commands,
+known gaps and handoff criteria.
+
 ## Why Lyren?
 
 - **Build time and disk space.** Large Rust projects prompted us to measure

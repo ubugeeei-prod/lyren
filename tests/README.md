@@ -1,5 +1,39 @@
 # Conformance corpus
 
+## Which dialect to use
+
+[Current work and handoff](../.github/START_HERE.md) ·
+[Binding rules](../lyren/.x/spec/02-language.md#declarations-and-scope) ·
+[Literal rules](../lyren/.x/spec/03-syntax.md#literals)
+
+For new conformance work use the next dialect. Use `:=` for bindings
+and `=` for Path. The target specification takes precedence over older
+fixtures. Keep bootstrap S0 and dependent-fragment tests in their own
+recorded grammars. Do not make the next checker accept a legacy spelling
+to improve corpus coverage.
+
+| Inputs | Contract |
+| --- | --- |
+| T000–T255 | Every `let s : str := "\xHH"` is rejected, including ASCII and NUL. |
+| X000–X255 | Every `bytes "\xHH"` yields the exact octet, including 80 through ff. |
+| N | Typed integer bindings use `:=`. Keep their range expectations. |
+| U, I, C, F | Expression observations retain their existing spellings. |
+| R, P | Historical rule examples and pairs. Review individually before using as next-dialect acceptance evidence. |
+
+Use `"\0"` or `"\u{0}"` for text NUL. The first 128 T cases used to
+accept ASCII escapes. That split applies to decoding a single actual
+octet, covered by [std_tests](../lyren/std/spec.lr). No decoded octet
+exists for an illegal text escape. See the [paired controls](corpus/edges.lr).
+
+When migrating a historic case, preserve the intended observation and
+review binding, label, update and Path positions separately. Update the
+source, SHA-256 and any justified expectation in [cases.jsonl](cases.jsonl)
+together. Preserve arbitrary source bytes. Avoid global replacements.
+Run the manifest verifier and the affected adapter, then record which
+pipeline observed the result.
+
+## Running the corpus
+
 Build the [native runner and partial adapter](corpus/) on Linux x86-64.
 Run the following commands in the repository root with a private, executable
 temporary directory in `work`.
@@ -54,7 +88,7 @@ Abnormal exits, timeouts or invalid JSON produce ERROR. Runner exit codes are 0 
 | --- | --- |
 | R | One example per [draft rule](../lyren/.x/spec/index.json) |
 | P | 20 acceptance and rejection pairs |
-| U, X, T | All 256 byte values for addition, byte escapes and single-byte string validity |
+| U, X, T | All 256 byte values for addition, byte escapes and forbidden text escapes |
 | I, N | Signed division and integer representation boundaries |
 | F, C | Selected floating-point bit patterns and Unicode scalars |
 

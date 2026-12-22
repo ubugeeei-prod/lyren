@@ -1,0 +1,59 @@
+# Contributing to Lyren
+
+Start with one observable behavior. The [language specification](../lyren/.x/spec/)
+describes the target. The bootstrap, dependent checker and next-dialect
+checker support different fragments. A rule can have a passing reference
+test and still be missing from the compiler.
+
+## First session
+
+1. Read the [setup and trust notes](../README.md#run-workspace-tasks).
+   In a trusted checkout run `./x boot`, then `./x std_tests`. Use
+   `./x check` for the workspace group. It does not run every corpus adapter.
+2. Pick a row below. Check the [open issues](https://github.com/ubugeeei-prod/lyren/issues)
+   and recent changes before editing a shared file. Tell collaborators
+   which behavior and paths you are taking. Work on a separate row if
+   someone already owns the next step.
+3. Reproduce the gap before changing expectations. Keep a positive and a
+   negative control. Follow the [review guide](CONTRIBUTING.md) and
+   [evidence policy](ENGINEERING.md#keep-the-expected-result-independent).
+4. Update the affected row in the same change. Record the command, actual
+   observation, remaining gap and next unblocked step. Link the issue or
+   commit for active work. Keep personal assignments in the coordination
+   thread so this page stays useful after a handoff.
+
+## Current handoff
+
+| Order | Work and entry point | Evidence and next step |
+| --- | --- | --- |
+| Ready | [Literal contract and corpus](../tests/README.md#which-dialect-to-use) | T and N use `:=`. The partial adapter passes 1,077 boundary inputs. The [standard library suite](../lyren/std/spec.lr) checks all 256 individual octets separately. |
+| 1 | [Next-dialect checker](../lyren/elaborate/) | Start with the [four-input probe](../tests/corpus/README.md#next-dialect-literal-probe). Make ordinary `str` work and validate the escapes in both text types. |
+| 2 | [Compiler adapter](../tests/corpus/compiler.lr) | Route supported next-dialect inputs through the parser and checker. Keep unsupported forms explicit. Count T only after step 1 passes. X requires an actual hex observation. |
+| Parallel | [Draft rules and pairs](../tests/README.md#which-dialect-to-use) | Migrate one R rule or P pair at a time after checking its intent. Keep this work separate from the literal checker. |
+| Parallel | [Syntax and editor](../lyren/syntax/) | Check incomplete input and recovery against the [syntax tests](../tests/compiler/syntax/). Coordinate tree image changes with the checker and evaluator. |
+| Parallel | [Evaluation](../lyren/interpret/) and [generation](../lyren/generate/) | Start with an accepted source and compare observations. Preserve unsupported cases separately from execution failures. |
+
+For work outside this slice, follow the [profile-to-test map](../lyren/.x/spec/01-profile.md)
+to the relevant contract and examples. [CI coverage](../.x/coverage.md)
+describes how to read adapter results. See [Coda](../coda/) for IR and
+[Tono](../tono/) for solver work.
+
+## Literal checker acceptance
+
+At the [baseline revision](https://github.com/ubugeeei-prod/lyren/commit/c2b3838)
+both `str` probes failed at name resolution and both `string` probes
+passed. The lexer already recognizes quoted spans. Follow
+[lex_text](../lyren/syntax/lexer.lr) through the tree image into
+[prelude words](../lyren/elaborate/words.lr), [types](../lyren/elaborate/types.lr)
+and [expression checking](../lyren/elaborate/expressions.lr).
+
+- Accept the ordinary control for each type and reject its otherwise
+  identical forbidden escape. Preserve the distinction between borrowed
+  `str` and owned `string`. Check a valid scalar, NUL, a surrogate,
+  malformed source UTF-8 and byte literals as separate cases.
+- A missing type, an unsupported parser feature or a failed process must
+  never earn a passing rejection. Check the literal rule independently of
+  human-readable diagnostics. Do not infer outcomes from corpus IDs.
+- Keep the [partial adapter](../tests/corpus/literals.lr) independent of
+  compiler results. The compiler adapter currently invokes a different
+  checker. Report each pipeline's results separately.

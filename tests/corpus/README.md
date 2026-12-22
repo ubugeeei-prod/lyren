@@ -1,8 +1,8 @@
 # Native literal adapter
 
 The adapter reads one JSON request and emits one JSON object with LF.
-It inspects the decoded source only. It recognizes byte wrapping, two
-byte escapes, Unicode scalar escapes, integer bounds, signed division
+It inspects the decoded source only. It recognizes byte wrapping, byte
+escapes and forbidden text escapes, Unicode scalar escapes, integer bounds, signed division
 and decimal floating-point bit queries. Unknown syntax and inputs above
 4,096 bytes return unsupported. The document reader accepts up to
 262,144 bytes, and the native execution budget still applies.
@@ -88,3 +88,28 @@ chmod 700 "$work/compiler"
 A rejection still does not show its reason. `0b102` and `42u32` pass
 because lr reads a second argument (E36), not because it checks the
 literal.
+
+## Next-dialect literal probe
+
+Run this from the repository root in Bash after building `$work/c0` as
+[above](#native-conformance-runner). This directly exercises the
+[next checker](../../lyren/elaborate/). No corpus adapter is involved.
+
+```bash
+seed=lyren/bootstrap/b0/mlir/linux0.static
+"$work/c0" < lyren/build/native/bind_input.lr | "$seed" > "$work/trim"
+chmod 700 "$work/trim"
+cat lyren/syntax/{arena,lexer,expressions,groups,clauses}.lr lyren/elaborate/parse.lr |
+  "$work/trim" | "$work/c0" | "$seed" > "$work/parse"
+cat lyren/syntax/arena.lr lyren/elaborate/{tree,arena,words,types,scope,effects,expressions,guards,declarations,print,report,records,main}.lr |
+  "$work/trim" | "$work/c0" | "$seed" > "$work/elaborate"
+chmod 700 "$work/parse" "$work/elaborate"
+for src in 'let s : str := "a"' 'let s : str := "\x41"' 'let s : string := "a"' 'let s : string := "\x41"' ; do
+  printf 'I%s' "$src" | "$work/parse" > "$work/image"
+  printf C | cat - "$work/image" | "$work/elaborate"
+done
+```
+
+The target verdicts in order are accept, reject, accept, reject. Check
+the paired controls before interpreting a rejection as escape validation.
+See [current handoff](../../.github/START_HERE.md#literal-checker-acceptance).

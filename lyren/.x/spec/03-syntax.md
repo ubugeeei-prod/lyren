@@ -62,6 +62,12 @@ resume the enclosing literal after the matching brace. An unmatched
 delimiter creates an error node. Never synthesize a valid expansion from
 a recovered expression.
 
+In the next dialect `\xHH` is exclusive to byte literals. Reject it in
+ordinary `str`, `string` and character literals for every octet, even
+`\x00` and `\x41`. Use `\0` or `\u{0}` for a text NUL. A raw literal
+preserves the backslash. Check [runtime UTF-8](14-data.md) separately
+from [literal conformance](../../../tests/README.md#which-dialect-to-use).
+
 ## Scoped extension
 
 Parse imports and declarations with the base grammar. Only an explicit
