@@ -149,6 +149,16 @@ let tokens_malformed :=
     | 75 -> ("block_malformed", "\"\"\"\n\xff\n\"\"\"", "error 0 5, error 6 9, end 9 9")
     | 76 -> ("valid_scalars", "\"\xc3\xa9\xf4\x8f\xbf\xbf\"", "string 0 8, end 8 8")
     | 77 -> ("cut_scalar", "\"\xe2\x82\"", "error 0 2, error 2 3, error 3 4, end 4 4")
+    | _  -> tokens_escaped i
+
+// A backslash never takes a byte above 127: the scalar after it is checked
+// whole, so an escaped U+00E9 stays in its string, which a later stage
+// rejects as an escape, and an escaped ff ends an error token.
+let tokens_escaped :=
+  | (i : u32) : (bytes, bytes, bytes) -> match i with
+    | 78 -> ("escape_scalar", "\"\\\xc3\xa9\"", "string 0 5, end 5 5")
+    | 79 -> ("escape_malformed", "\"\\\xff\"", "error 0 3, error 3 4, end 4 4")
+    | 80 -> ("block_ff", "\"\"\"\n\\\xff\n\"\"\"", "error 0 6, error 7 10, end 10 10")
     | _  -> ("", "", "")
 
 let tokens_word :=
@@ -321,13 +331,13 @@ let main :=
     let out := alloc 32768;
     let _ := check_require "words" (tokens_words 0) "a keyword word differs";
     let cases := tokens_cases b out 0;
-    let _ := check_require "tokens" (cases == 78) "expected 78 cases";
+    let _ := check_require "tokens" (cases == 81) "expected 81 cases";
     let _ := tokens_single "holes" b (tokens_holes 8000) 0 token_string;
     let _ := tokens_single "lines" b (tokens_lines 15000) 0 token_string;
     let _ := tokens_single "openers" b (tokens_unclosed 10000) 2 token_error;
     let _ := tokens_edit b out;
     let _ := tokens_random b (tokens_alphabet 0) 2000 1;
-    let counted := "tokens: 78 cases, 8000 holes and 15000 lines in one literal, ";
+    let counted := "tokens: 81 cases, 8000 holes and 15000 lines in one literal, ";
     check_put (check_join counted "10000 unclosed, 1 edit, 2000 random\n")
   )
 
@@ -397,20 +407,69 @@ let tokens_last :=
       | false -> false
 
 // Each token starts where the trivia after the one before it ends and
-// spans at least one byte, until the end token.
+// spans at least one byte, until the end token, and every string token is
+// well-formed UTF-8.
 let tokens_ordered :=
   | (b : bytes) (i previous n : u32) : bool -> match i < (token_count b) with
     | false -> false
     | true  -> (
       let start := token_start b i;
       let end := token_end b i;
+      let kind := token_kind b i;
+      let formed := match kind == token_string with
+        | true  -> tokens_formed b start end
+        | false -> true;
       match true with
         | _ when start < previous -> false
         | _ when opposite (tokens_trivia b previous start) -> false
-        | _ when (token_kind b i) == token_eof -> tokens_last b i n
+        | _ when kind == token_eof -> tokens_last b i n
         | _ when end < (start + 1) -> false
+        | _ when opposite formed -> false
         | _ -> tokens_ordered b (i + 1) end n
     )
+
+// Whether the bytes from i to end are well-formed UTF-8, by the table of
+// well-formed sequences in the Unicode standard rather than the lexer's
+// arithmetic: a lead, the range its second byte allows and continuation
+// bytes 80 to bf after that.
+let tokens_formed :=
+  | (b : bytes) (i end : u32) : bool -> match i < end with
+    | false -> true
+    | true  -> (
+      let c := source_byte b i;
+      let (count, low, high) := tokens_lead c;
+      let second := source_byte b (i + 1);
+      match true with
+        | _ when count == 1 -> tokens_formed b (i + 1) end
+        | _ when count == 0 -> false
+        | _ when end < (i + count) -> false
+        | _ when second < low -> false
+        | _ when high < second -> false
+        | _ when opposite (tokens_continued b (i + 2) (i + count)) -> false
+        | _ -> tokens_formed b (i + count) end
+    )
+
+// The length of a sequence by its lead and the bounds of its second byte,
+// or zero for a byte that starts none.
+let tokens_lead :=
+  | (c : u32) : (u32, u32, u32) -> match true with
+    | _ when c < 128 -> (1, 0, 255)
+    | _ when c < 194 -> (0, 0, 0)
+    | _ when c < 224 -> (2, 128, 191)
+    | _ when c == 224 -> (3, 160, 191)
+    | _ when c == 237 -> (3, 128, 159)
+    | _ when c < 240 -> (3, 128, 191)
+    | _ when c == 240 -> (4, 144, 191)
+    | _ when c < 244 -> (4, 128, 191)
+    | _ when c == 244 -> (4, 128, 143)
+    | _ -> (0, 0, 0)
+
+let tokens_continued :=
+  | (b : bytes) (i end : u32) : bool -> match i < end with
+    | false -> true
+    | true  -> match ((source_byte b i) - 128) < 64 with
+      | true  -> tokens_continued b (i + 1) end
+      | false -> false
 
 // Lex count drawn sources of 1 to 63 bytes in the same arena, without
 // parsing them. None reaches a limit, and each must keep its token table
