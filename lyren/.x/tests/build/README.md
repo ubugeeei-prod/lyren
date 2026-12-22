@@ -60,11 +60,11 @@ with the same tools. A failed control or scenario exits 1.
   reproducibility and never counts as self-hosting.
 * **Second generation.** Each self-built tool image must equal the image
   of the first driver's pinned sources in `.x/workspace.lr`. That holds
-  for 18 of the 24 packaged filters. Where the package lowers images with
+  for 18 of the 23 packaged filters. Where the package lowers images with
   its own filter, as on Linux, those images and the self-built compiler
   must lower to the installed executables. The `build`, `diagnostics`,
-  `specialize`, `manifests` and `configure` filters have no workspace
-  target, and the plan rejects `//compiler:types` with E26.
+  `specialize` and `manifests` filters have no workspace target, and the
+  plan rejects `//compiler:types` with E26.
 
 ## Provisional spellings
 

@@ -329,119 +329,6 @@ let reuse :=
       | false -> 0
   )
 
-// The app member as an ordinary module of env.std.build. It describes the
-// same package as the checked-in manifest.
-let ordinary_app :=
-  | (_ : u32) : u32 -> file (literal "tests/compiler/build/modules/app.lr")
-
-let app_module :=
-  | (dir : u32, source : u32) -> save (under (dir, "app/.config.lr"), source)
-
-// The exact bytes of a record, without the NUL that buffer adds.
-let record_text :=
-  | (h : u32) : bytes -> (
-    let b := alloc (length h);
-    let _ := read_all (data_fd 0, b, 0, size b);
-    b
-  )
-
-// Replacing the manifest with the module changes no row, so the planner
-// returns the same plan and the build reuses the manifest's product. The
-// module is checked without running, the product still prints A, and a
-// warm build takes the module's rows and the plan from their caches.
-let ordinary_member :=
-  | (driver work : u32) -> (
-    let dir := fixture_copy (work, "ordinary member");
-    let first := build_app driver dir 0;
-    let _ := expect_text (first, "Built");
-    let action := action_record dir;
-    let _ := app_module (dir, ordinary_app 0);
-    let check := lr_request driver dir "\tcheck\tapp/.config.lr";
-    let silent := checked_status (dir, check, 0);
-    let _ := ensure ((length silent) == 0, "The module check was not silent.\n");
-    let _ := backdate dir;
-    let second := build_app driver dir 0;
-    let _ := expect_text (second, "Reused");
-    let _ := planned first second true;
-    let kept := same (action, action_record dir);
-    let _ := ensure (kept, "The module changed the action.\n");
-    let restaged := contains (rewritten dir, ".work/.config/app");
-    let _ := ensure (restaged, "Kept the manifest rows.\n");
-    let ran := capture_in (append (driver, literal "\ttest\t//app:run"), 0, dir);
-    let _ := ensure (ran == 0, "The module's product failed.\n");
-    let _ := ensure (is (stream 1, "A"), "The module's product did not print A.\n");
-    let _ := backdate dir;
-    let warm := build_app driver dir 0;
-    let _ := expect_text (warm, "Reused");
-    let _ := planned second warm false;
-    let quiet := (length (rewritten dir)) == 0;
-    let _ := ensure (quiet, "A warm module build rewrote .work.\n");
-    // Discovery passes the module on its way up to the workspace root.
-    expect_text (build_app driver (under (dir, "app")) 0, "Reused")
-  )
-
-// A rejected module stops before any action and never reaches the
-// first-boot reader. Return the --ai diagnostics.
-let module_rejection :=
-  | (driver work : u32) (copy_name : bytes) (source : u32) (code : bytes) : u32 -> (
-    let dir := fixture_copy (work, copy_name);
-    let _ := app_module (dir, source);
-    let request := lr_request driver dir "\t--ai\tbuild\t//app:run";
-    let err := checked_status (dir, request, 1);
-    let _ := expect_text (err, code);
-    let _ := untouched dir;
-    err
-  )
-
-// The diagnostic points at the first spelling of name in the module itself,
-// not at the joined unit.
-let located_at :=
-  | (err : u32, source : u32, name : bytes) -> (
-    let at := offset (buffer source, name, 0);
-    let expected := cat (literal "\"offset\":", digits at, literal ",");
-    expect_text (err, record_text expected)
-  )
-
-// No exported root (C12), a second root (C13), a helper that writes (C14)
-// and a path that publication refuses (C5).
-let module_rejections :=
-  | (driver work : u32) -> (
-    let app := ordinary_app 0;
-    let hidden := replace (app, "#pub\nlet project", "let project");
-    let _ := module_rejection driver work "no root" hidden "\"code\":\"C12\"";
-    let other := literal "let other_project :=\n  | (_ : request) -> ";
-    let empty_root := append (other, literal "package (s0_5, no_targets)\n");
-    let both := cat (app, literal "\n#pub\n", empty_root);
-    let two := module_rejection driver work "two roots" both "\"code\":\"C13\"";
-    let _ := located_at (two, both, "other_project");
-    let helper := "let loud_name :=\n  | (_ : u32) : bytes -> (\n";
-    let body := literal "    let _ := write 65;\n    \"run\"\n  )\n\n";
-    let named := cat (literal helper, body, app);
-    let loud := replace (named, "binary (\"run\",", "binary (loud_name 0,");
-    let reached := module_rejection driver work "stream write" loud "\"code\":\"C14\"";
-    let _ := located_at (reached, loud, "loud_name");
-    let spaced := replace (app, "\"main.lr\"", "\"main lib.lr\"");
-    module_rejection driver work "refused path" spaced "\"code\":\"C5\""
-  )
-
-// A root that never returns runs out of fuel and prints nothing. That is
-// no rejection, so the request fails without a coded error. Nothing is
-// published either.
-let module_trap :=
-  | (driver work : u32) -> (
-    let dir := fixture_copy (work, "endless module");
-    let spin := literal "let spin :=\n  | (n : u32) : bytes -> spin (n + 1)\n\n";
-    let endless := replace (ordinary_app 0, "\"main.lr\"", "spin 0");
-    let _ := app_module (dir, append (spin, endless));
-    let request := lr_request driver dir "\t--ai\tbuild\t//app:run";
-    let err := checked_status (dir, request, 1);
-    let _ := expect_text (err, "without a package");
-    let _ := match contains (err, "\"code\"") with
-      | true  -> fail "A trap carried an error code.\n"
-      | false -> 0;
-    untouched dir
-  )
-
 let main :=
   | (_ : u32) -> (
     let _ := initialize_driver 0;
@@ -456,8 +343,5 @@ let main :=
     let _ := cycles driver work;
     let _ := escape driver work;
     let _ := reuse driver work;
-    let _ := ordinary_member driver work;
-    let _ := module_rejections driver work;
-    let _ := module_trap driver work;
     out (literal "Build request checks passed.\n")
   )

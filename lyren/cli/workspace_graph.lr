@@ -2,46 +2,6 @@
 let config_path :=
   | (dir : u32) : u32 -> join (dir, literal ".config.lr")
 
-// A manifest for the first-boot reader begins by projecting
-// env.workspace.schema. Any other .config.lr is an ordinary module of
-// env.std.build for the configuration service. The choice reads only these
-// bytes, so a failed check never falls back to the other reader. The
-// source b holds n bytes.
-let first_boot_manifest :=
-  | (b : bytes, n : u32) : bool -> match n < 25 with
-    | true  -> false
-    | false -> equal_chunk (b, 0, "let env.workspace.schema.", 0, 25)
-
-// The pinned request names the package, the evaluating host and the
-// product target. Until requests carry a target, both are this host.
-let module_request :=
-  | (package_name : u32) : u32 -> (
-    let arch := request_arch 0;
-    cat (package_name, append (arch, arch), lf 0)
-  )
-
-// The tool helper checks an ordinary module and compiles it. Its root then
-// runs on the request and prints the package rows. A rejection is located
-// in the module, and nothing runs after one. A trap or exhausted fuel
-// prints nothing, which is no rejection, so it carries no code.
-let evaluated :=
-  | (path source request : u32) : u32 -> (
-    let program := located (module_program source) path source;
-    let rows := run_image (program, request);
-    match length (rows % 2147483648) with
-      | 0 -> io_fail "The configuration stopped without a package.\n"
-      | _ -> located rows path source
-  )
-
-// Evaluated rows also depend on the front end, C0, the prelude and the
-// host in the request. Fold them into the key of the module source.
-let module_prefix :=
-  | (prefix : (u32, u32)) : (u32, u32) -> (
-    let evaluator := cache_key (tool "configure", tool "c0", request_arch 0);
-    let prelude := file (sibling_path (literal "configure.lr"));
-    hash_field (prelude, hash_field (evaluator, prefix))
-  )
-
 // The root uses the config tool and every member the batch reader. Keep
 // each handle with its key prefix so a cache miss always runs the reader
 // that was stamped.
@@ -159,15 +119,12 @@ let nearest_root :=
     | _ -> (
       let path := config_path dir;
       let source := optional path;
-      // An ordinary module declares a package, never a workspace, so the
-      // walk passes it like a package manifest without evaluating it.
       let (config, entry) := match source with
         | 0 -> (0, 0)
-        | _ when first_boot_manifest (buffer source, length source) -> (
+        | _ -> (
           let slot := relative_path (dir, root_slot 0);
           manifest (tool_reader "config") slot path source (alloc 0)
-        )
-        | _ -> (0, 0);
+        );
       let b := buffer config;
       match column_is (b, 0, "workspace") with
         | true -> (dir, source, config, entry)
@@ -402,13 +359,9 @@ let package :=
       | true  -> (
         let sn := read_open (fd, source);
         let en := slot_entry b first cached slot entry;
-        let first_boot := first_boot_manifest (source, sn);
-        let key_prefix := match first_boot with
-          | true  -> prefix
-          | false -> module_prefix prefix;
         // A miss reads the manifest again as a record, even one too large
         // for its buffer, so the reader and its diagnostics see the whole file.
-        match entry_matches buffers key_prefix n sn en with
+        match entry_matches buffers prefix n sn en with
           | true  -> (
             let _ := flush_misses inputs queue b graph 0 pending;
             let _ := put (entry, en, 0);
@@ -418,28 +371,9 @@ let package :=
           | false -> (
             let input := append (member, literal leaf);
             let data := read_fd (io_result (host_open (133120, 0, file_name)));
-            match first_boot with
-              | true  -> queue_miss queue first input data
-              | false -> (
-                let _ := flush_misses inputs queue b graph 0 pending;
-                evaluated_member inputs b first graph pending input data key_prefix
-              )
+            queue_miss queue first input data
           )
       )
-  )
-
-// An ordinary member module evaluates after the queued misses, so the
-// rows keep member order. The request names the member. Its stamped rows
-// wait for publication like a reader's.
-let evaluated_member :=
-  | (inputs : member_inputs) (b : bytes) (first graph : u32) (pending : bytes)
-    (path data : u32) (key_prefix : (u32, u32)) : u32 -> (
-    let member_inputs (_, _, folder, _) := inputs;
-    let member_name := column (b, first);
-    let rows := evaluated path data (module_request member_name);
-    let staged := stamped key_prefix path data rows;
-    let _ := stage (pending, append (folder, member_name), staged);
-    emit_data (graph, rows)
   )
 
 // Append each package once, in declaration order.
