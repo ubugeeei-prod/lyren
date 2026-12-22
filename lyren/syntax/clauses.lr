@@ -140,6 +140,53 @@ let parse_signature :=
       adopt b node kind
     )
 
+// A local binding starts an element of a group: let, its patterns, an
+// optional type, := and the value. A semicolon follows, since the binding
+// scopes over the rest of the sequence. Before the end of input or another
+// let this let was never local: the cursor returns to it, the group ends
+// there and the let starts the next declaration. A let is read this way at
+// most once, so the work stays linear. Before any other token the binding
+// keeps a missing body.
+let parse_binding :=
+  | (b : bytes) : u32 -> (
+    let saved := cursor b;
+    let start := cursor_start b;
+    let _ := cursor_skip b;
+    let patterns := match atom_start (cursor_kind b) with
+      | true  -> (
+        let first := parse_atom b;
+        let _ := parse_patterns b first;
+        let list := new_node b tree_patterns 0 (node_start b first) (cursor_after b);
+        adopt b list first
+      )
+      | false -> parse_missing b missing_name;
+    let signature := parse_signature b;
+    let absent := match skip_kind b token_define with
+      | true  -> 0
+      | false -> parse_missing b missing_define;
+    let value := match value_start (cursor_kind b) with
+      | true  -> parse_expression b mode_arrows
+      | false -> parse_missing b missing_value;
+    let next := cursor_kind b;
+    let boundary := match next with
+      | 0 -> true
+      | 5 -> true
+      | _ -> false;
+    match boundary with
+      | true  -> (
+        let _ := store_word b 16 saved;
+        0
+      )
+      | false -> (
+        let last := attach b (attach b (attach b patterns signature) absent) value;
+        let _ := match next == 59 with
+          | true  -> 0
+          | false -> link_after b last (parse_missing b missing_body);
+        let node := new_node b tree_binding 0 start (cursor_after b);
+        adopt b node patterns
+      )
+  )
+
 // Keep junk until the boundary. Inside a unit the next let is one, so a
 // broken declaration never consumes the declaration after it.
 let parse_trailing :=

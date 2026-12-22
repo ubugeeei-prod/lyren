@@ -40,6 +40,10 @@ let tree_signature := 19
 
 let tree_root := 20
 
+let tree_usage := 21
+
+let tree_binding := 22
+
 let missing_header := 1
 
 let missing_arrow := 2
@@ -59,6 +63,8 @@ let missing_name := 8
 let missing_define := 9
 
 let missing_value := 10
+
+let missing_quantity := 11
 
 // Expression modes are two flags. Bit 0 stops at a bare bar, as a clause
 // body does at its own depth. Bit 1 reads -> as a function type. A guard,
@@ -243,13 +249,64 @@ let parse_atom :=
       token_leaf b tree_error
     )
 
+// Only 0 and 1 are quantity literals.
+let quantity_literal :=
+  | (b : bytes) : bool -> match (token_end b (cursor b)) - (cursor_start b) with
+    | 1 -> ((source_byte b (cursor_start b)) - 48) < 2
+    | _ -> false
+
+// A quantity is 0, 1, a name or a quantity in parentheses, which adds no
+// arithmetic. Any other literal stays an error and an absent quantity a
+// missing node, even during recovery.
+let parse_quantity :=
+  | (b : bytes) : u32 -> match cursor_kind b with
+    | 1  -> token_leaf b tree_name
+    | 2  -> match quantity_literal b with
+      | true  -> token_leaf b tree_number
+      | false -> (
+        let _ := count_repair b (cursor_start b);
+        token_leaf b tree_error
+      )
+    | 40 -> match enter b (cursor_start b) with
+      | false -> 0
+      | true  -> (
+        let start := cursor_start b;
+        let _ := cursor_skip b;
+        let inner := parse_quantity b;
+        let absent := match skip_kind b 41 with
+          | true  -> 0
+          | false -> parse_missing b missing_close;
+        let _ := attach b inner absent;
+        let node := new_node b tree_group 40 start (cursor_after b);
+        leave b (adopt b node inner)
+      )
+    | _  -> parse_missing b missing_quantity
+
+// A name can carry its usage, as in the binder (x @ 1 : a). After any
+// other atom @ stays an unexpected token.
+let parse_usage :=
+  | (b : bytes) (atom : u32) : u32 -> (
+    let usage := match (cursor_kind b) == 64 with
+      | true  -> (node_kind b atom) == tree_name
+      | false -> false;
+    match usage with
+      | false -> atom
+      | true  -> (
+        let _ := cursor_skip b;
+        let quantity := parse_quantity b;
+        let node := new_node b tree_usage 64 (node_start b atom) (cursor_after b);
+        let _ := link_after b atom quantity;
+        adopt b node atom
+      )
+  )
+
 let parse_arguments :=
   | (b : bytes) (last : u32) : u32 -> match atom_start (cursor_kind b) with
     | false -> last
     | true  -> match step b (cursor_start b) with
       | false -> last
       | true  -> (
-        let argument := parse_atom b;
+        let argument := parse_usage b (parse_atom b);
         let _ := link_after b last argument;
         parse_arguments b argument
       )
@@ -258,7 +315,7 @@ let parse_arguments :=
 // in order, so f x y reads as (f x) y.
 let parse_application :=
   | (b : bytes) : u32 -> (
-    let head := parse_atom b;
+    let head := parse_usage b (parse_atom b);
     match atom_start (cursor_kind b) with
       | false -> head
       | true  -> (
@@ -346,8 +403,14 @@ let parse_expression :=
       leave b result
     )
 
-// An element of a group can carry a type: (x : u32).
+// An element of a group can carry a type: (x : u32). One that starts with
+// let is a local binding, or nothing if the let starts a declaration.
 let parse_element :=
+  | (b : bytes) : u32 -> match (cursor_kind b) == token_let with
+    | true  -> parse_binding b
+    | false -> parse_typed b
+
+let parse_typed :=
   | (b : bytes) : u32 -> (
     let value := match value_start (cursor_kind b) with
       | true  -> parse_expression b mode_arrows
@@ -366,32 +429,44 @@ let parse_element :=
       )
   )
 
+// After a separator a let may start a local binding. A closing delimiter
+// cannot start an element.
+let element_ends :=
+  | (kind : u32) : bool -> match kind == token_let with
+    | true  -> false
+    | false -> closer kind
+
+// Consume a separator and read the element after it. Zero means the list
+// ends after the separator, including at a let that starts the next
+// declaration.
+let element_after :=
+  | (b : bytes) : u32 -> (
+    let _ := cursor_skip b;
+    match element_ends (cursor_kind b) with
+      | true  -> 0
+      | false -> parse_element b
+  )
+
 // Return the last element and whether a separator trailed it. Junk stays
 // inside the group. Any closing delimiter or declaration ends the list.
+// The loop is a direct tail call, so a long product uses no native depth.
 let parse_elements :=
   | (b : bytes) (separator last : u32) : (u32, bool) -> (
     let kind := cursor_kind b;
     let going := match closer kind with
       | true  -> false
       | false -> step b (cursor_start b);
-    match going with
-      | false -> (last, false)
-      | true  -> match kind == separator with
-        | true  -> (
-          let _ := cursor_skip b;
-          match closer (cursor_kind b) with
-            | true  -> (last, true)
-            | false -> (
-              let element := parse_element b;
-              let _ := link_after b last element;
-              parse_elements b separator element
-            )
-        )
-        | false -> (
-          let junk := parse_junk b mode_arrows;
-          let _ := link_after b last junk;
-          parse_elements b separator junk
-        )
+    let next := match true with
+      | _ when opposite going -> 0
+      | _ when kind == separator -> element_after b
+      | _ -> parse_junk b mode_arrows;
+    match true with
+      | _ when opposite going -> (last, false)
+      | _ when next == 0 -> (last, true)
+      | _ -> (
+        let _ := link_after b last next;
+        parse_elements b separator next
+      )
   )
 
 // The first separator decides between a product and a sequence, and a
