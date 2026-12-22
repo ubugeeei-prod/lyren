@@ -271,7 +271,7 @@ summary line:
 tokens: 72 cases, 8000 holes and 15000 lines in one literal, 10000 unclosed, 1 edit, 2000 random
 ```
 
-[contents.lr](contents.lr) reads the contents of 20 literals and 5 byte
+[contents.lr](contents.lr) reads the contents of 28 literals and 6 byte
 literals with [text.lr](../../../lyren/syntax/text.lr). Nine use the
 bytes of rule cases and the text or hex that
 [cases.jsonl](../../cases.jsonl) expects: R214 and R219 keep the
@@ -284,10 +284,18 @@ and a blank line in multiline strings, a raw multiline string, an empty
 one and an escape inside one, and `\xFF` in a byte literal. `\x41` in
 text, a surrogate, seven digits, a hole and `\xf` with one digit have no
 contents. A copy of text.lr that kept the closing indentation fails R215.
+Source bytes must be valid UTF-8: a stray `ff` in text, in a raw string
+and in a byte literal, an overlong NUL, a sequence cut short by the
+closing quote and an encoded surrogate in a multiline string have no
+contents, while U+10FFFF written out keeps its four bytes. Every literal
+without contents must leave the output empty, and `"ab\x41"` and
+`"ab"` before `ff` check that after text. The main text.lr, which copied
+source bytes unchecked, fails `malformed`, and a copy that kept the text
+before a failure fails `malformed` with `partial text`.
 For `syntax_text`, the precomposed U+00E9 and e with U+0301 read as their
 own bytes and the program requires the two contents to differ, since
 strings are never normalized. The runner checks
-`contents: 20 literals and 5 byte literals, 9 of them rule cases`.
+`contents: 28 literals and 6 byte literals, 9 of them rule cases`.
 
 [bits.lr](bits.lr) replays the 11
 [literal vectors](../../../lyren/.x/tests/bits.jsonl) through

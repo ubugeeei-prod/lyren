@@ -25,6 +25,23 @@ let contents_case :=
     | 17 -> ("block_escape", "\"\"\"\n  \\t\n  \"\"\"", 0, true, "\t")
     | 18 -> ("precomposed", "\"\xc3\xa9\"", 0, true, "\xc3\xa9")
     | 19 -> ("decomposed", "\"e\xcc\x81\"", 0, true, "e\xcc\x81")
+    | _  -> contents_source_case i
+
+// Source bytes in a literal must be valid UTF-8, which a str borrows: a
+// stray ff, an overlong NUL, a sequence cut short by the closing quote and
+// an encoded surrogate are malformed source, raw or not, and give no
+// contents. U+10FFFF written out keeps its four bytes. A literal that
+// fails after text leaves none of that text behind.
+let contents_source_case :=
+  | (i : u32) : (bytes, bytes, u32, bool, bytes) -> match i with
+    | 20 -> ("malformed", "\"a\xffb\"", 0, false, "")
+    | 21 -> ("overlong", "\"\xc0\x80\"", 0, false, "")
+    | 22 -> ("cut", "\"\xe2\x82\"", 0, false, "")
+    | 23 -> ("raw_malformed", "raw \"\xff\"", 0, false, "")
+    | 24 -> ("block_surrogate", "\"\"\"\n\xed\xa0\x80\n\"\"\"", 0, false, "")
+    | 25 -> ("four_bytes", "\"\xf4\x8f\xbf\xbf\"", 0, true, "\xf4\x8f\xbf\xbf")
+    | 26 -> ("late_escape", "\"ab\\x41\"", 0, false, "")
+    | 27 -> ("late_malformed", "\"ab\xff\"", 0, false, "")
     | _  -> ("", "", 0, false, "")
 
 // Byte literals: the string after the name bytes, which also admits \xHH
@@ -36,6 +53,7 @@ let contents_byte_case :=
     | 2 -> ("R208", "bytes \"\\x00\\x7f\\xff\"", 1, true, "\x00\x7f\xff")
     | 3 -> ("upper", "bytes \"\\xFFa\"", 1, true, "\xffa")
     | 4 -> ("short", "bytes \"\\xf\"", 1, false, "")
+    | 5 -> ("raw_octet", "bytes \"\xff\"", 1, false, "")
     | _ -> ("", "", 0, false, "")
 
 let contents_copy :=
@@ -98,7 +116,8 @@ let contents_cases :=
           | true  -> contents_check id b out source token byte want
           | false -> (
             let found := contents_read b out source token byte;
-            check_require id (opposite found) "read"
+            let _ := check_require id (opposite found) "read";
+            check_require id ((load_word out 0) == 8) "partial text"
           );
         contents_cases b out (i + 1) byte
       )
@@ -122,9 +141,9 @@ let main :=
     let b := alloc syntax_arena_size;
     let out := alloc 4096;
     let texts := contents_cases b out 0 0;
-    let _ := check_require "contents" (texts == 20) "expected 20 literals";
+    let _ := check_require "contents" (texts == 28) "expected 28 literals";
     let octets := contents_cases b out 0 1;
-    let _ := check_require "contents" (octets == 5) "expected 5 byte literals";
+    let _ := check_require "contents" (octets == 6) "expected 6 byte literals";
     let _ := check_require "text" (contents_distinct b out) "normalized";
-    check_put "contents: 20 literals and 5 byte literals, 9 of them rule cases\n"
+    check_put "contents: 28 literals and 6 byte literals, 9 of them rule cases\n"
   )

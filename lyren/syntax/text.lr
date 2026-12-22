@@ -120,6 +120,55 @@ let contents_escape :=
       | _ -> 0
   )
 
+// The end of the valid UTF-8 sequence at i, or i itself for a malformed
+// one, by the rules of lex_sequence_end in lyren/syntax/lexer.lr, which a
+// unit with only a tree image lacks. A lead lies in c2..f4, and four leads
+// restrict the second byte against overlong forms, surrogates and values
+// past U+10FFFF. An ASCII byte, the closing quote among them, is no
+// continuation, so no sequence runs past its literal.
+let contents_sequence_end :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let lead := source_byte b i;
+    let second := source_byte b (i + 1);
+    match lead with
+      | _ when 50 < (lead - 194) -> i
+      | _ when 63 < (second - 128) -> i
+      | _ when lead < 224 -> i + 2
+      | 224 when second < 160 -> i
+      | 237 when 159 < second -> i
+      | 240 when second < 144 -> i
+      | 244 when 143 < second -> i
+      | _ -> contents_tail b i lead
+  )
+
+let contents_tail :=
+  | (b : bytes) (i lead : u32) : u32 -> match true with
+    | _ when 63 < ((source_byte b (i + 2)) - 128) -> i
+    | _ when lead < 240 -> i + 3
+    | _ when 63 < ((source_byte b (i + 3)) - 128) -> i
+    | _ -> i + 4
+
+let contents_span :=
+  | (b out : bytes) (i end : u32) : u32 -> match i < end with
+    | false -> i
+    | true  -> (
+      let _ := contents_put out (source_byte b i);
+      contents_span b out (i + 1) end
+    )
+
+// A scalar of the source at i, which is malformed source unless it is
+// valid UTF-8: copy it and read on, or give the literal no contents.
+let contents_source :=
+  | (b out : bytes) (i stop mode : u32) : bool -> (
+    let end := contents_sequence_end b i;
+    match end == i with
+      | true  -> false
+      | false -> (
+        let _ := contents_span b out i end;
+        contents_text b out end stop mode
+      )
+  )
+
 // Decode the bytes from i to stop of one line of text.
 let contents_text :=
   | (b out : bytes) (i stop mode : u32) : bool -> match i < stop with
@@ -130,6 +179,7 @@ let contents_text :=
         | true  -> (source_byte b (i + 1)) == 123
         | false -> false;
       match true with
+        | _ when 127 < c -> contents_source b out i stop mode
         | _ when mode == contents_raw -> (
           let _ := contents_put out c;
           contents_text b out (i + 1) stop mode
@@ -232,15 +282,22 @@ let contents_block :=
     contents_lines b out first close close (run - close) mode
   )
 
-// Write the contents of the literal from its quote to end into out.
+// Write the contents of the literal from its quote to end into out. A
+// literal without contents leaves out empty, never a partial text.
 let contents_of :=
   | (b out : bytes) (quote end mode : u32) : bool -> (
     let _ := store_word out 0 8;
     let _ := store_word out 4 0;
     let width := (contents_run b quote) - quote;
-    match width < 3 with
+    let decoded := match width < 3 with
       | true  -> contents_text b out (quote + 1) (end - 1) mode
-      | false -> contents_block b out quote end width mode
+      | false -> contents_block b out quote end width mode;
+    match decoded with
+      | true  -> true
+      | false -> (
+        let _ := store_word out 0 8;
+        false
+      )
   )
 
 // Write the contents of the string token from start to end into out.
