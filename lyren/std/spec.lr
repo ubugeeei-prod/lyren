@@ -195,6 +195,53 @@ let admit_code :=
       | rejected _     -> 3
   )
 
+// Whether text holds part at offset at.
+let holds_part :=
+  | (text : bytes) (at : u32) (part : bytes) (i : u32)
+    : bool -> match i < (size part) with
+      | false -> true
+      | true  -> match (get (text, at + i)) == (get (part, i)) with
+        | true  -> holds_part text at part (i + 1)
+        | false -> false
+
+// 1 when text is the test target's three names followed by tail.
+let spelled :=
+  | (text : bytes) (tail : bytes) : u32 -> (
+    let names := bytes "x86_64-linux-none\nsysv64\nlittle\n";
+
+    let fits := (size text) == ((size names) + (size tail));
+    match fits with
+      | false -> 0
+      | true  -> match holds_part text 0 names 0 with
+        | false -> 0
+        | true  -> match holds_part text (size names) tail 0 with
+          | true  -> 1
+          | false -> 0
+  )
+
+// The descriptor of x86_64-linux-none, sysv64 and little endian with
+// pointer_bits and features: 1 when tail follows the names, 0 for other
+// bytes and 2 for none.
+let linux_spelling :=
+  | (pointer_bits : u32) (features tail : bytes) : u32 -> (
+    let triple := bytes "x86_64-linux-none";
+
+    let little := bytes "little";
+    match target_descriptor triple (bytes "sysv64") little pointer_bits features with
+      | not_canonical  -> 2
+      | canonical text -> spelled text tail
+  )
+
+// 2 when a 64-bit target with these names and no features has no
+// descriptor.
+let names_refused :=
+  | (triple abi endianness : bytes) : u32 -> (
+    let result := target_descriptor triple abi endianness 64 (bytes "");
+    match result with
+      | not_canonical -> 2
+      | canonical _   -> 0
+  )
+
 let changed :=
   | (region : bytes) (at value : u32) : bytes -> (
     let _ := put (region, at, value);
@@ -303,4 +350,26 @@ env.test (
     | expect (admit_code (minimal 0) (filled 32 9)) to_be 112001
     | expect (admit_code (minimal 0) (changed (filled 32 9) 31 8)) to_be 1
     | expect (admit_code (minimal 0) (filled 31 9)) to_be 1
+
+  | it "spells a target descriptor with one LF after each field"
+    | expect (linux_spelling 64 (bytes "") (bytes "64\n\n")) to_be 1
+    | expect (linux_spelling 7 (bytes "a,b") (bytes "7\na,b\n")) to_be 1
+    | expect (linux_spelling 4294967295 (bytes "f") (bytes "4294967295\nf\n")) to_be 1
+    | expect (linux_spelling 64 (bytes "a,ab,b") (bytes "64\na,ab,b\n")) to_be 1
+    | expect (linux_spelling 64 (bytes "!,~") (bytes "64\n!,~\n")) to_be 1
+
+  | it "has no descriptor for noncanonical fields"
+    | expect (linux_spelling 0 (bytes "") (bytes "")) to_be 2
+    | expect (linux_spelling 64 (bytes "b,a") (bytes "")) to_be 2
+    | expect (linux_spelling 64 (bytes "a,a") (bytes "")) to_be 2
+    | expect (linux_spelling 64 (bytes "ab,a") (bytes "")) to_be 2
+    | expect (linux_spelling 64 (bytes "a,") (bytes "")) to_be 2
+    | expect (linux_spelling 64 (bytes ",a") (bytes "")) to_be 2
+    | expect (linux_spelling 64 (bytes "a,,b") (bytes "")) to_be 2
+    | expect (linux_spelling 64 (bytes "a b") (bytes "")) to_be 2
+    | expect (names_refused (bytes "") (bytes "sysv64") (bytes "little")) to_be 2
+    | expect (names_refused (bytes "x86 64") (bytes "sysv64") (bytes "little")) to_be 2
+    | expect (names_refused (bytes "x86_64") (bytes "sys,v") (bytes "little")) to_be 2
+    | expect (names_refused (bytes "x86_64") (bytes "abi") (bytes "lit\ntle")) to_be 2
+    | expect (names_refused (bytes "x86_64") (bytes "abi") (bytes "\xc3\xa9")) to_be 2
 )

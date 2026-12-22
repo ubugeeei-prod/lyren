@@ -3,7 +3,8 @@
 // and the payload layout of a whole artifact held in one region. It never
 // hashes: the caller's digest provider computes the target identity and
 // the digest of the interface section, and admit compares that digest
-// with the index before any decoder may read the section.
+// with the index before any decoder may read the section. The provider
+// hashes the bytes of target_descriptor into the target identity.
 
 // Why an artifact cannot satisfy a query for its checked interface.
 let container_fault := (
@@ -258,6 +259,27 @@ let read_container :=
       | _                                             -> scan_index artifact
   )
 
+// A stable name for each fault, for reports and replays.
+let fault_name :=
+  | (fault : container_fault) : bytes -> match fault with
+    | oversized_file    -> bytes "oversized_file"
+    | short_header      -> bytes "short_header"
+    | wrong_magic       -> bytes "wrong_magic"
+    | other_major       -> bytes "other_major"
+    | section_count     -> bytes "section_count"
+    | reserved_word     -> bytes "reserved_word"
+    | short_index       -> bytes "short_index"
+    | reserved_flags    -> bytes "reserved_flags"
+    | kind_order        -> bytes "kind_order"
+    | unknown_required  -> bytes "unknown_required"
+    | compressed        -> bytes "compressed"
+    | oversized_section -> bytes "oversized_section"
+    | misplaced_payload -> bytes "misplaced_payload"
+    | short_payload     -> bytes "short_payload"
+    | bad_interface     -> bytes "bad_interface"
+    | trailing_bytes    -> bytes "trailing_bytes"
+    | missing_interface -> bytes "missing_interface"
+
 // Admit a framed section when digest, the provider's SHA-256 of its
 // stored bytes, equals the digest in the index.
 let admit :=
@@ -269,3 +291,151 @@ let admit :=
         | true  -> admitted (verified_section (artifact, offset, stored))
         | false -> digest_mismatch
   )
+
+// The canonical target descriptor, or none for invalid fields.
+let target_descriptor_result := (
+  | canonical bytes
+  | not_canonical
+)
+
+// Printable ASCII other than space and comma.
+let name_byte :=
+  | (code : u32) : bool -> match true with
+    | _ when code == 44 -> false
+    | _ when code < 33  -> false
+    | _                 -> code < 127
+
+let plain_from :=
+  | (name : bytes) (i : u32) : bool -> match i < (size name) with
+    | false -> true
+    | true  -> match name_byte (get (name, i)) with
+      | true  -> plain_from name (i + 1)
+      | false -> false
+
+// An empty name or one with a byte outside name_byte.
+let bad_name :=
+  | (name : bytes) : bool -> match size name with
+    | 0 -> true
+    | _ -> match plain_from name 0 with
+      | true  -> false
+      | false -> true
+
+// Whether the name at [left, left_end) of text sorts strictly before the
+// name at [right, right_end), comparing bytes.
+let name_before :=
+  | (text : bytes) (left left_end right right_end : u32) : bool ->
+    match left == left_end with
+      | true  -> right < right_end
+      | false -> match right == right_end with
+        | true  -> false
+        | false -> (
+          let left_byte := get (text, left);
+
+          let right_byte := get (text, right);
+          match left_byte == right_byte with
+            | true  -> name_before text (left + 1) left_end (right + 1) right_end
+            | false -> left_byte < right_byte
+        )
+
+// Whether the feature name at [start, i) is nonempty and sorts after the
+// previous one at [previous, previous_end).
+let next_feature :=
+  | (features : bytes) (previous previous_end start i : u32) : bool ->
+    match start < i with
+      | false -> false
+      | true  -> name_before features previous previous_end start i
+
+// Scan the feature list from i, where the current name starts at start.
+// The first name follows the empty span at 0, which sorts before any
+// nonempty name.
+let features_from :=
+  | (features : bytes) (previous previous_end start i : u32)
+    : bool -> match i == (size features) with
+      | true  -> next_feature features previous previous_end start i
+      | false -> (
+        let code := get (features, i);
+        match true with
+          | _ when code == 44     -> (
+            let ordered := next_feature features previous previous_end start i;
+            match ordered with
+              | true  -> features_from features start i (i + 1) (i + 1)
+              | false -> false
+          )
+          | _ when name_byte code ->
+            features_from features previous previous_end start (i + 1)
+          | _                     -> false
+      )
+
+// Feature names separated by single commas in strictly increasing byte
+// order, or no features at all.
+let bad_features :=
+  | (features : bytes) : bool -> match size features with
+    | 0 -> false
+    | _ -> match features_from features 0 0 0 0 with
+      | true  -> false
+      | false -> true
+
+let decimal_width :=
+  | (n : u32) : u32 -> match n < 10 with
+    | true  -> 1
+    | false -> 1 + (decimal_width (n / 10))
+
+// Write n in decimal into the bytes just before stop.
+let put_decimal :=
+  | (out : bytes) (stop n : u32) : u32 -> (
+    let _ := put (out, stop - 1, 48 + (n % 10));
+    match n < 10 with
+      | true  -> stop
+      | false -> put_decimal out (stop - 1) (n / 10)
+  )
+
+let copy_from :=
+  | (out : bytes) (at : u32) (source : bytes) (i : u32) : u32 ->
+    match i < (size source) with
+      | false -> at
+      | true  -> (
+        let _ := put (out, at + i, get (source, i));
+        copy_from out at source (i + 1)
+      )
+
+// Copy part and an LF to out at offset at. Return the offset after them.
+let put_field :=
+  | (out : bytes) (at : u32) (part : bytes) : u32 -> (
+    let _ := copy_from out at part 0;
+    let stop := at + (size part);
+    let _ := put (out, stop, 10);
+    stop + 1
+  )
+
+// The UTF-8 bytes a provider hashes into a target identity: the triple,
+// ABI profile, endianness, decimal pointer width and the comma-separated
+// sorted features, each followed by LF. An empty or noncanonical name, a
+// zero width and an unsorted, repeated or empty feature have none.
+let target_descriptor :=
+  | (triple abi endianness : bytes) (pointer_bits : u32) (features : bytes)
+    : target_descriptor_result -> match true with
+      | _ when pointer_bits == 0     -> not_canonical
+      | _ when bad_name triple       -> not_canonical
+      | _ when bad_name abi          -> not_canonical
+      | _ when bad_name endianness   -> not_canonical
+      | _ when bad_features features -> not_canonical
+      | _ -> (
+        // Every field already lies in C0's arena of less than 2^20 bytes,
+        // so the sizes below cannot wrap.
+        let names := ((size triple) + (size abi)) + (size endianness);
+
+        let digits := decimal_width pointer_bits;
+
+        let out := alloc ((names + digits) + ((size features) + 5));
+
+        let after_abi := put_field out (put_field out 0 triple) abi;
+
+        let width_end := (put_field out after_abi endianness) + digits;
+
+        let _ := put_decimal out width_end pointer_bits;
+
+        let _ := put (out, width_end, 10);
+
+        let _ := put_field out (width_end + 1) features;
+        canonical out
+      )
