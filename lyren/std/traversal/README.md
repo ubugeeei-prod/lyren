@@ -1,0 +1,65 @@
+# Traversals
+
+[traversal.lr](traversal.lr) and [sinks.lr](sinks.lr) implement the
+traversal part of the
+[required operation contracts](../../.x/spec/19-services.md#required-operation-contracts)
+for words. They are plain S0 that C0 compiles after
+[arithmetic.lr](../arithmetic.lr), whose checked operations they share.
+
+```lr
+let main :=
+  | (_ : u32) -> (
+    let evens := filter (multiple_of 2) (span 2 7);
+    match collect_as sum_sink (map squared evens) with
+      | sunk total    -> write total
+      | sink_failed _ -> write 63
+  )
+```
+
+This program writes byte 56, the sum of 4, 16 and 36.
+
+## Pulling
+
+A `traversal` is an immutable pipeline and the cursor of its source.
+`next` pulls once and returns a `step`: `done`, `skipped` with the
+successor, `emitted` with an item and the successor, or `overflowed` with
+the word whose transform left u32. A filter turns a rejected item into a
+skip, so each pull does a bounded amount of work.
+
+| Operation | Contract | Result |
+| --- | --- | --- |
+| `span low high` | iter.from of the words low up to but excluding high | empty when high does not exceed low |
+| `filter test t` | iter.filter, dropping items that fail test | lazy |
+| `map change t` | iter.map; a result past u32 stops the traversal | lazy |
+| `counting tally t` | adds one to the word in tally on every pull | lazy |
+| `collect t` | iter.collect into a region that doubles when full | `collected`, `collect_failed` |
+| `collect_in region t` | iter.collect_in the caller's region of size / 4 words | the same, `region_full` when it overflows |
+| `collect_as sink t` | iter.collect_as with `sum_sink` or `product_sink` | `sunk`, `sink_failed` |
+| `fill_into slots t` | iter.fill_into the caller's size / 4 word slots | `filled` with the residual, `drained`, `fill_failed` |
+
+Every stage is stateless, so the successor shares the pipeline and only
+the cursor moves. A pull returns a product and stores nothing; building a
+pipeline places its constructors in the arena once. A consumer stops at
+`done`, at a failure, or when it has what it needs, and never pulls
+again. `fill_into` checks its capacity before each pull, so zero slots
+pull nothing and full slots return the residual without polling it:
+`filled` does not know whether the residual is empty, and `drained` saw
+the end. A failure keeps the length of the initialized prefix. A word
+is four bytes, least significant first.
+
+## Limits
+
+S0 has no type parameters and passes no functions, so items are words
+and a filter or transform is a value of `word_test` or `word_map`: a
+closure becomes data, and the set of stages is fixed here. Neither is a
+dictionary: a user-defined sink or source needs a new constructor. A
+stateful stage such as take or enumerate needs state beside the cursor
+and is not provided.
+
+These are run-time behaviors. None of the static guarantees of the
+contract is checked: nothing stops a program from pulling the same state
+twice, C0 checks neither `no_alloc` nor `no_heap`, effects are not
+tracked, and slots start zeroed rather than uninitialized. A
+`collect` that exhausts C0's arena traps instead of failing with oom,
+and spans release nothing, so source release on early exit is not
+observable.
