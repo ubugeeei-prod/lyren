@@ -16,6 +16,7 @@ formatter ran.
 | Records | [records.lr](records.lr), its layout and a CRLF copy | [records.out](records.out), the same again, and CRLF |
 | Locals | [locals.lr](locals.lr), its layout and a CRLF copy | [locals.out](locals.out), the same again, and CRLF |
 | Columns | [columns.lr](columns.lr), its layout and a CRLF copy | [columns.out](columns.out), the same again, and CRLF |
+| Constructors | [constructors.lr](constructors.lr), its layout and a CRLF copy | [constructors.out](constructors.out), the same again, and CRLF |
 | Attachment | [attached.lr](attached.lr) and its layout | [attached.out](attached.out), the same again, and the same `lr docs` page for both |
 | Recovery | [recovered.lr](recovered.lr), four broken sources and an S0 fixture | Every byte unchanged, exit 0 |
 | Source limit | 65,536 and then 65,535 spaces | `lr: Next-dialect source limit at byte 65535`, then the spaces |
@@ -71,6 +72,15 @@ string of 34 Han and kana takes 68 columns past the limit, and keeps a
 line of 80 ASCII characters. A layout that counted one column per
 grapheme padded `id` by four spaces too few and the Hangul name by one
 too few, and kept the long string on its line.
+
+The constructors fixture holds sums whose constructors state their
+result, which the parser reads since dfc5ccd7: the indexed `ilist` with
+an implicit binder, the path constructor of the circle and `tm` with
+its comments. Each constructor starts its own line, a payload that
+passes the limit breaks one component per line with its result after
+the closing parenthesis, and a typed clause in a group stays a clause.
+A parser that took the result for a clause recovered the whole file,
+which then came back unchanged.
 
 ## Representative sources
 
