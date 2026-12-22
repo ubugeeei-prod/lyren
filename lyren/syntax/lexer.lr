@@ -198,39 +198,47 @@ let lex_line_break :=
     | 13 -> true
     | _  -> false
 
-// Text ends at the next unescaped quote on its line, after any holes. A
-// line break, the end of input or a byte outside valid UTF-8, which no str
-// holds, before it leaves an error token, never a repaired string. A raw
-// string has neither escapes nor holes.
+// Read string text from i, or say where it failed. Text ends at the next
+// unescaped quote on its line, after any holes. With line set, i is on a
+// line of a multiline string, which ends before its line feed or at the
+// end of input and holds quotes and carriage returns as text. A line break
+// or the end of input before an ordinary string's quote, or a byte outside
+// valid UTF-8, which no str holds, leaves an error token, never a repaired
+// string. A hole reads the same in both, so a string in it may carry a line
+// on. A raw string has neither escapes nor holes.
 let lex_text :=
-  | (b : bytes) (i n : u32) (raw : bool) : (u32, u32) -> match i == n with
-    | true  -> (token_error, n)
-    | false -> (
-      let c := source_byte b i;
-      match true with
-        | _ when c == 34 -> (token_string, i + 1)
-        | _ when lex_line_break c -> (token_error, i)
-        | _ when 127 < c -> (
-          let end := lex_sequence_end b i;
-          match end == i with
-            | true  -> (token_error, i + 1)
-            | false -> lex_text b end n raw
-        )
-        | _ when raw -> lex_text b (i + 1) n raw
-        | _ when c == 92 -> lex_text b (lex_escape_end b i n) n raw
-        | _ when lex_opens_hole c (source_byte b (i + 1)) -> (
-          let (kind, end) := lex_interpolation b i n;
-          match kind == token_error with
-            | true  -> (token_error, end)
-            | false -> lex_text b end n raw
-        )
-        | _ -> lex_text b (i + 1) n raw
-    )
+  | (b : bytes) (i n : u32) (raw line : bool) : (u32, u32) -> (
+    let c := source_byte b i;
+    match c with
+      | _ when i == n -> (lex_unquoted line, n)
+      | 10 -> (lex_unquoted line, i)
+      | 34 when line -> lex_text b (i + 1) n raw line
+      | 34 -> (token_string, i + 1)
+      | 13 when line -> lex_text b (i + 1) n raw line
+      | 13 -> (token_error, i)
+      | _ when 127 < c -> (
+        let end := lex_sequence_end b i;
+        match end == i with
+          | true  -> (token_error, i + 1)
+          | false -> lex_text b end n raw line
+      )
+      | _ when raw -> lex_text b (i + 1) n raw line
+      | 92 -> lex_text b (lex_escape_end b i n) n raw line
+      | 36 when (source_byte b (i + 1)) == 123 -> (
+        let (kind, end) := lex_interpolation b i n;
+        match kind == token_error with
+          | true  -> (token_error, end)
+          | false -> lex_text b end n raw line
+      )
+      | _ -> lex_text b (i + 1) n raw line
+  )
 
-let lex_opens_hole :=
-  | (c next : u32) : bool -> match c with
-    | 36 -> next == 123
-    | _  -> false
+// The token of string text that stops at a line feed or at the end of input:
+// a line of a multiline string is whole there, an ordinary string is not.
+let lex_unquoted :=
+  | (line : bool) : u32 -> match line with
+    | true  -> token_string
+    | false -> token_error
 
 // Read the hole at i. Each nested hole takes a level of the parser's
 // nesting limit, which bounds the recursion.
@@ -350,32 +358,6 @@ let lex_escape_end :=
       | _ -> i + 2
   )
 
-// Read one line of a multiline string, or say where it failed. A hole reads
-// as in an ordinary string, so a string in it may carry the line on.
-let lex_block_line :=
-  | (b : bytes) (i n : u32) (raw : bool) : (u32, u32) -> match i == n with
-    | true  -> (token_string, n)
-    | false -> (
-      let c := source_byte b i;
-      match true with
-        | _ when c == 10 -> (token_string, i)
-        | _ when 127 < c -> (
-          let end := lex_sequence_end b i;
-          match end == i with
-            | true  -> (token_error, i + 1)
-            | false -> lex_block_line b end n raw
-        )
-        | _ when raw -> lex_block_line b (i + 1) n raw
-        | _ when c == 92 -> lex_block_line b (lex_escape_end b i n) n raw
-        | _ when lex_opens_hole c (source_byte b (i + 1)) -> (
-          let (kind, end) := lex_interpolation b i n;
-          match kind == token_error with
-            | true  -> (token_error, end)
-            | false -> lex_block_line b end n raw
-        )
-        | _ -> lex_block_line b (i + 1) n raw
-    )
-
 // A multiline string ends on a line of spaces, tabs and exactly its opening
 // run. Too little indentation makes it one error token, and without a
 // closing line the rest of the input is one, so no line is read twice. A
@@ -395,7 +377,7 @@ let lex_block :=
         | true  -> (token_string, run)
         | false -> (token_error, run)
       | false -> (
-        let (kind, stop) := lex_block_line b line n raw;
+        let (kind, stop) := lex_text b line n raw true;
         match true with
           | _ when kind == token_error -> (token_error, stop)
           | _ when stop == n -> (token_error, n)
@@ -411,7 +393,7 @@ let lex_quote :=
     let opening := lex_quotes_end b i;
     let first := lex_next_line b opening;
     match true with
-      | _ when (opening - i) < 3 -> lex_text b (i + 1) n raw
+      | _ when (opening - i) < 3 -> lex_text b (i + 1) n raw false
       | _ when first == opening -> (token_error, opening)
       | _ -> lex_block b first first n (opening - i) raw
   )

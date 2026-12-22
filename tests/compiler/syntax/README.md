@@ -172,7 +172,7 @@ line comment in a hole, a line break in a hole and an embedded string
 that consumes the closing brace each make the literal one error token.
 Two literals with holes in one application stay two tokens.
 
-Thirteen read multiline strings and `""`. The bytes of R215, R217 and
+Fourteen read multiline strings and `""`. The bytes of R215, R217 and
 R218 from [the rule cases](../../cases/) are one string each, the last
 with the interior run of `syntax_quotes`. So are a longer run and a run
 followed by a letter inside, a short blank line, a closing run before
@@ -181,6 +181,9 @@ indentation than the closing line, `syntax_indent`, or with a tab where
 the closing line has spaces makes the literal one error token. An
 unclosed literal is one error token up to the end of input, including a
 declaration after it, and a run of three on one line is one error token.
+A quote inside a line is text, so in a line `x"""""` the run after the
+first quote closes nothing. A lexer that ended the line at that quote,
+as an ordinary string ends, read the run as a closing line and failed.
 
 Nine read raw strings for `syntax_raw`. The bytes of R214, `raw "\n${x}"`,
 and of R219, `raw "\d+"`, are one string each, prefix included. In
@@ -290,7 +293,7 @@ observation and [checks.lr](checks.lr) alone. The runner checks its
 summary line:
 
 ```text
-tokens: 90 cases, 8000 holes and 15000 lines in one literal, 10000 unclosed, 1 edit, 2000 random
+tokens: 91 cases, 8000 holes and 15000 lines in one literal, 10000 unclosed, 1 edit, 2000 random
 ```
 
 [contents.lr](contents.lr) reads the contents of 28 literals and 6 byte
