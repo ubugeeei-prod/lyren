@@ -1,0 +1,73 @@
+// Read one request byte, then the source, from standard input. T prints
+// the tree before name resolution: parsed or recovered on the first line,
+// then the observation. A limit failure prints only L<reason>@<offset>
+// and traps, so no partial tree escapes.
+let syntax_output_size := 200000
+
+// Stop reading one byte past the limit. The rest of an oversized input is
+// never read or stored.
+let read_source :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let c := read 0;
+    match true with
+      | _ when c == 4294967295 -> i
+      | _ when i == syntax_source_limit -> i + 1
+      | _ -> (
+        let _ := put (b, syntax_source_base + i, c);
+        read_source b (i + 1)
+      )
+  )
+
+let write_output :=
+  | (out : bytes) (i end : u32) : u32 -> match i < end with
+    | false -> 0
+    | true  -> (
+      let _ := write (get (out, i));
+      write_output out (i + 1) end
+    )
+
+let write_line :=
+  | (text : bytes) : u32 -> (
+    let _ := write_output text 0 (size text);
+    write 10
+  )
+
+let reject :=
+  | (reason at : u32) : u32 -> (
+    let out := alloc 32;
+    let _ := reset_output out;
+    let _ := emit out 76;
+    let _ := emit_decimal out reason;
+    let _ := emit out 64;
+    let _ := emit_decimal out at;
+    let _ := emit out 10;
+    let _ := write_output out output_start (load_word out 0);
+    write 256
+  )
+
+let tree_request :=
+  | (b out : bytes) (root : u32) : u32 -> (
+    let _ := syntax_observe b out observe_spelled root;
+    match output_overflowed out with
+      | true  -> reject failed_output 0
+      | false -> (
+        let _ := match syntax_complete b with
+          | true  -> write_line "parsed"
+          | false -> write_line "recovered";
+        let _ := write_output out output_start (load_word out 0);
+        write 10
+      )
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let request := read 0;
+    let b := alloc syntax_arena_size;
+    let out := alloc syntax_output_size;
+    let length := read_source b 0;
+    let root := syntax_parse b length;
+    match true with
+      | _ when syntax_failed b -> reject (syntax_failure b) (load_word b 4)
+      | _ when request == 84 -> tree_request b out root
+      | _ -> write 256
+  )

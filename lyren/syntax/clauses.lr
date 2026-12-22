@@ -1,0 +1,263 @@
+// A clause header ends at a result type, a guard or the arrow.
+let header_follows :=
+  | (kind : u32) : bool -> match kind with
+    | 8  -> true
+    | 10 -> true
+    | 58 -> true
+    | _  -> false
+
+let parse_patterns :=
+  | (b : bytes) (last : u32) : u32 -> match atom_start (cursor_kind b) with
+    | false -> last
+    | true  -> match step b (cursor_start b) with
+      | false -> last
+      | true  -> (
+        let pattern := parse_atom b;
+        let _ := link_after b last pattern;
+        parse_patterns b pattern
+      )
+
+// Patterns form a flat sequence of atoms. Only elaboration can tell a
+// constructor applied to a binder, as in | some x ->, from two inputs.
+// No atom and no clause punctuation leaves the header itself missing.
+let parse_header :=
+  | (b : bytes) : u32 -> (
+    let start := cursor_start b;
+    let kind := cursor_kind b;
+    match true with
+      | _ when atom_start kind -> (
+        let first := parse_atom b;
+        let _ := parse_patterns b first;
+        let node := new_node b tree_patterns 0 start (cursor_after b);
+        adopt b node first
+      )
+      | _ when header_follows kind -> new_node b tree_patterns 0 start start
+      | _ -> parse_missing b missing_header
+  )
+
+// A result type and a guard are separate slots before the arrow. A bar
+// there is infix, as in a match subject, and the arrow ends the slot.
+let parse_slot :=
+  | (b : bytes) (kind : u32) : u32 -> (
+    let start := cursor_start b;
+    let _ := cursor_skip b;
+    let value := parse_infix b mode_slot 0;
+    let node := new_node b kind 0 start (cursor_after b);
+    adopt b node value
+  )
+
+// A nested clause value at the start of a body must be grouped, so a bar
+// right after the arrow begins a sibling and leaves this body missing.
+let parse_body :=
+  | (b : bytes) : u32 -> match operand_start (cursor_kind b) with
+    | true  -> parse_expression b mode_body
+    | false -> parse_missing b missing_body
+
+// Read the header right after the bar. Never scan ahead for an arrow: a
+// header without one keeps a missing arrow and a missing body.
+let parse_clause :=
+  | (b : bytes) : u32 -> (
+    let start := cursor_start b;
+    let _ := cursor_skip b;
+    let header := parse_header b;
+    let result := match (cursor_kind b) == 58 with
+      | true  -> parse_slot b tree_result
+      | false -> 0;
+    let guard := match (cursor_kind b) == token_when with
+      | true  -> parse_slot b tree_guard
+      | false -> 0;
+    let slots := attach b (attach b header result) guard;
+    let _ := match skip_kind b token_arrow with
+      | true  -> attach b slots (parse_body b)
+      | false -> (
+        let arrow := parse_missing b missing_arrow;
+        let _ := link_after b slots arrow;
+        link_after b arrow (parse_missing b missing_body)
+      );
+    let node := new_node b tree_clause 0 start (cursor_after b);
+    adopt b node header
+  )
+
+// A clause list owns every following bar at its own depth until its
+// expression ends. A token that cannot end the list stays as junk between
+// siblings, so the next bar still starts a sibling.
+let parse_more_clauses :=
+  | (b : bytes) (last : u32) : u32 -> (
+    let kind := cursor_kind b;
+    let going := match list_end kind with
+      | true  -> false
+      | false -> step b (cursor_start b);
+    match going with
+      | false -> last
+      | true  -> (
+        let next := match kind == token_bar with
+          | true  -> parse_clause b
+          | false -> parse_junk b mode_body;
+        let _ := link_after b last next;
+        parse_more_clauses b next
+      )
+  )
+
+let parse_clauses :=
+  | (b : bytes) : u32 -> (
+    let start := cursor_start b;
+    let first := parse_clause b;
+    let _ := parse_more_clauses b first;
+    let node := new_node b tree_clauses 0 start (cursor_after b);
+    adopt b node first
+  )
+
+// The subject is a separate slot, so a bar there is infix and with ends
+// it. The arms form an ordinary clause list.
+let parse_match :=
+  | (b : bytes) : u32 -> (
+    let start := cursor_start b;
+    let _ := cursor_skip b;
+    let subject := match operand_start (cursor_kind b) with
+      | true  -> parse_infix b mode_slot 0
+      | false -> parse_missing b missing_operand;
+    let absent := match skip_kind b token_with with
+      | true  -> 0
+      | false -> parse_missing b missing_with;
+    let arms := match (cursor_kind b) == token_bar with
+      | true  -> parse_clauses b
+      | false -> parse_missing b missing_arms;
+    let _ := attach b (attach b subject absent) arms;
+    let node := new_node b tree_match 0 start (cursor_after b);
+    adopt b node subject
+  )
+
+let parse_signature :=
+  | (b : bytes) : u32 -> match (cursor_kind b) == 58 with
+    | false -> 0
+    | true  -> (
+      let start := cursor_start b;
+      let _ := cursor_skip b;
+      let kind := match value_start (cursor_kind b) with
+        | true  -> parse_expression b mode_arrows
+        | false -> parse_missing b missing_value;
+      let node := new_node b tree_signature 0 start (cursor_after b);
+      adopt b node kind
+    )
+
+// Keep junk until the boundary. Inside a unit the next let is one, so a
+// broken declaration never consumes the declaration after it.
+let parse_trailing :=
+  | (b : bytes) (unit : bool) (last : u32) : u32 -> (
+    let kind := cursor_kind b;
+    let boundary := match kind with
+      | 0 -> true
+      | 5 -> unit
+      | _ -> false;
+    let going := match boundary with
+      | true  -> false
+      | false -> step b (cursor_start b);
+    match going with
+      | false -> last
+      | true  -> (
+        let junk := parse_junk b mode_arrows;
+        let _ := link_after b last junk;
+        parse_trailing b unit junk
+      )
+  )
+
+let parse_declaration :=
+  | (b : bytes) : u32 -> (
+    let start := cursor_start b;
+    let _ := cursor_skip b;
+    let name := match (cursor_kind b) == token_name with
+      | true  -> token_leaf b tree_name
+      | false -> parse_missing b missing_name;
+    let signature := parse_signature b;
+    let absent := match skip_kind b token_define with
+      | true  -> 0
+      | false -> parse_missing b missing_define;
+    let value := match value_start (cursor_kind b) with
+      | true  -> parse_expression b mode_arrows
+      | false -> parse_missing b missing_value;
+    let before := attach b (attach b name signature) absent;
+    let _ := parse_trailing b true (attach b before value);
+    let node := new_node b tree_declaration 0 start (cursor_after b);
+    adopt b node name
+  )
+
+let parse_declarations :=
+  | (b : bytes) (last : u32) : u32 -> (
+    let kind := cursor_kind b;
+    let going := match kind == token_eof with
+      | true  -> false
+      | false -> step b (cursor_start b);
+    match going with
+      | false -> last
+      | true  -> (
+        let next := match kind == token_let with
+          | true  -> parse_declaration b
+          | false -> parse_junk b mode_arrows;
+        let _ := link_after b last next;
+        parse_declarations b next
+      )
+  )
+
+// A source that starts with let is a unit of declarations. Any other
+// source is one standalone expression, and what follows it is junk.
+let parse_root :=
+  | (b : bytes) : u32 -> (
+    let kind := cursor_kind b;
+    let unit := kind == token_let;
+    let first := match true with
+      | _ when unit -> parse_declaration b
+      | _ when value_start kind -> parse_expression b mode_arrows
+      | _ -> parse_missing b missing_value;
+    let _ := match unit with
+      | true  -> parse_declarations b first
+      | false -> parse_trailing b false first;
+    let detail := match unit with
+      | true  -> 1
+      | false -> 0;
+    let node := new_node b tree_root detail 0 (source_length b);
+    adopt b node first
+  )
+
+// Parse the source stored at syntax_source_base. Return the root, or zero
+// after a failure. A failure publishes no tree, so a caller never sees a
+// partial result.
+let syntax_parse :=
+  | (b : bytes) (length : u32) : u32 -> match syntax_source_limit < length with
+    | true  -> (
+      let _ := syntax_reset b 0;
+      syntax_fail b failed_source syntax_source_limit
+    )
+    | false -> (
+      let _ := syntax_reset b length;
+      let _ := lex_tokens b 0 length;
+      let root := match syntax_failed b with
+        | true  -> 0
+        | false -> parse_root b;
+      match syntax_failed b with
+        | true  -> 0
+        | false -> root
+    )
+
+let syntax_copy :=
+  | (b text : bytes) (i : u32) : u32 -> match i < (size text) with
+    | false -> i
+    | true  -> (
+      let _ := put (b, syntax_source_base + i, get (text, i));
+      syntax_copy b text (i + 1)
+    )
+
+// Parse a source held in memory. An oversized text fails before any of
+// its bytes reach the arena.
+let syntax_parse_text :=
+  | (b text : bytes) : u32 -> (
+    let length := size text;
+    let _ := match syntax_source_limit < length with
+      | true  -> 0
+      | false -> syntax_copy b text 0;
+    syntax_parse b length
+  )
+
+// A complete tree has no missing or error nodes. A recovered tree is
+// never an acceptance, however small the repair.
+let syntax_complete :=
+  | (b : bytes) : bool -> (repairs b) == 0
