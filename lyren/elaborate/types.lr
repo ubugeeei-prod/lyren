@@ -43,8 +43,9 @@ let prim :=
   | (kind : u32) : u32 -> elaborate_type_base + ((kind - 1) * 16)
 
 // A str borrows text and a string owns it. The str record follows the
-// five scalars, so the other kinds keep their numbers.
-let type_str := 17
+// five scalars, so the other kinds keep their numbers. Records and their
+// fields take kinds 16 and 17, see records.lr.
+let type_str := 18
 
 let str_type :=
   | (_ : u32) : u32 -> prim 6
@@ -165,11 +166,18 @@ let unify_contents :=
       | true  -> unify e (type_first e right) (type_first e left)
       | false -> false
 
+// The effects of two arrows or futures agree, unless the comparison sets
+// effects aside.
+let effects_agree :=
+  | (e : bytes) (left right : u32) : bool -> match load_word e 72 with
+    | 0 -> unify_effects e (type_effects e left) (type_effects e right)
+    | _ -> true
+
 // The left future is the expected one.
 let unify_futures :=
   | (e : bytes) (left right : u32) : bool ->
     match unify e (type_first e left) (type_first e right) with
-      | true  -> unify_effects e (type_effects e left) (type_effects e right)
+      | true  -> effects_agree e left right
       | false -> false
 
 // The left arrow is the expected one, as an input's type is at a call. The
@@ -182,7 +190,7 @@ let unify_arrows :=
       | true  -> unify e (type_second e left) (type_second e right)
       | false -> false;
     match results with
-      | true  -> unify_effects e (type_effects e left) (type_effects e right)
+      | true  -> effects_agree e left right
       | false -> false
   )
 
@@ -212,34 +220,15 @@ let unify :=
       result
     )
 
-// Whether two types agree apart from the effects of their arrows. A
-// signature that fails only there is an effect error, not a type error.
+// Whether two types agree apart from the effects of their arrows and
+// futures. A signature that fails only there is an effect error, not a
+// type error. The unifier compares them with effects set aside, so its
+// rules stay the only structural comparison. A failed signature rejects
+// the declaration, so the unknowns this comparison solves do not matter.
 let same_shape :=
-  | (e : bytes) (first second : u32) : bool -> match descend e 0 with
-    | false -> false
-    | true  -> (
-      let left := resolve e first;
-      let right := resolve e second;
-      let kind := type_kind e left;
-      let same_first := (type_first e left) == (type_first e right);
-      let result := match true with
-        | _ when left == 0 -> false
-        | _ when right == 0 -> false
-        | _ when opposite (kind == (type_kind e right)) -> false
-        | _ when kind == type_meta -> true
-        | _ when kind == type_nominal -> same_first
-        | _ when kind == type_effect_variable -> same_first
-        | _ when type_nominal < kind -> same_parts e left right (kind == type_arrow)
-        | _ -> true;
-      let _ := ascend e 0;
-      result
-    )
-
-// The first parts agree, and for an arrow the results too.
-let same_parts :=
-  | (e : bytes) (left right : u32) (arrow : bool) : bool ->
-    match same_shape e (type_first e left) (type_first e right) with
-      | false -> false
-      | true  -> match arrow with
-        | true  -> same_shape e (type_second e left) (type_second e right)
-        | false -> true
+  | (e : bytes) (first second : u32) : bool -> (
+    let _ := store_word e 72 1;
+    let agreed := unify e first second;
+    let _ := store_word e 72 0;
+    agreed
+  )
