@@ -22,8 +22,8 @@ these files in this order with one LF between files.
    sequences in frames of bindings.
 4. [guards.lr](guards.lr) runs matches and their guards.
 5. [records.lr](records.lr) constructs nominal values, through their
-   constructor clauses or, for a record, field by field, and drops
-   values.
+   constructor clauses or, for a record, field by field, writes cells
+   and drops values.
 6. [run.lr](run.lr) calls `main` and checks that nothing leaked.
 7. [observe.lr](observe.lr) reports a run in one line.
 
