@@ -4,14 +4,17 @@
 // scope, so a name they shadow never counts as a reference.
 //
 // The same walk reads the calls of a recursive function group when
-// register 28 holds one: a call of a member records its size-change graph
-// and any other use of a member is an escape. In this filter a binding's
+// register 28 says so: a call of a member records its size-change graph,
+// or its edge when the group's observations are read, and any other use
+// of a member is an escape. In this filter a binding's
 // type word holds its size: zero when its value has no known relation to
 // an input of the function being read, else that input's position plus
 // one, doubled, plus one when the value is strictly smaller.
 let pass_references := 0
 
 let pass_calls := 1
+
+let pass_observations := 2
 
 let size_of :=
   | (e : bytes) (index : u32) : u32 -> binding_type e index
@@ -180,6 +183,20 @@ let size_at :=
       | _ -> size_of e (found - 1)
   )
 
+// While the observations of a corecursive group are read, register 56
+// says where the walk is: 1 in the value a member returns, 2 inside a
+// lazy field of a constructor that it returns, which delays a call until
+// the next observation, and 0 anywhere else. A walk restores it after
+// each node, and a node that neither returns its part nor delays it
+// leaves its parts at 0.
+let place_of :=
+  | (g : bytes) : u32 -> load_word g 56
+
+let leave_return :=
+  | (g : bytes) : u32 -> match (place_of g) == 2 with
+    | true  -> 2
+    | false -> store_word g 56 0
+
 // Walk an expression, a type or a declaration's value and record its
 // references. Every walk takes a step and a level of depth first.
 let walk :=
@@ -187,20 +204,41 @@ let walk :=
     | 0 -> 0
     | _ -> (
       let at := node_start b node;
+      let place := place_of g;
       match elaborate_step e at with
         | false -> 0
         | true  -> match descend e at with
           | false -> 0
-          | true  -> ascend e (walk_node b e g node)
+          | true  -> (
+            let result := walk_node b e g node;
+            let _ := store_word g 56 place;
+            ascend e result
+          )
     )
 
+// A group and the last element of a sequence give their part's value, so
+// they keep the place. A match keeps it for its arms' bodies, and a call
+// decides for its arguments.
 let walk_node :=
   | (b e g : bytes) (node : u32) : u32 -> match node_kind b node with
     | 1  -> refer b e g node
     | 7  -> walk_apply b e g node
+    | 8  -> walk_children b e g (first_child b node)
     | 10 -> walk_sequence b e g (first_child b node) (binding_count e)
-    | 12 -> walk_clauses b e g node (first_child b node)
+    | 12 -> (
+      let _ := match node == (load_word g 36) with
+        | true  -> 0
+        | false -> leave_return g;
+      walk_clauses b e g node (first_child b node)
+    )
     | 17 -> walk_match b e g node
+    | _  -> (
+      let _ := leave_return g;
+      walk_other b e g node
+    )
+
+let walk_other :=
+  | (b e g : bytes) (node : u32) : u32 -> match node_kind b node with
     | 24 -> walk_alternatives b e g (first_child b node)
     | 25 -> walk_assignment b e g node
     | 26 -> walk b e g (first_child b node)
@@ -214,35 +252,53 @@ let walk_children :=
       walk_children b e g (next_sibling b node)
     )
 
-// A call of a member of the group whose calls are read records its graph,
-// and its arguments are walked as usual.
+// A call of a member of the group being read records its graph or its
+// edge. A constructor of a coinductive sum in the value that a member
+// returns delays its lazy fields. No other application returns a part.
 let walk_apply :=
   | (b e g : bytes) (node : u32) : u32 -> (
     let head := first_child b node;
+    let arguments := next_sibling b head;
     let callee := member_named b e g head;
-    match callee with
-      | 0 -> walk_children b e g head
+    let delaying := match (place_of g) == 1 with
+      | true  -> coinductive_constructor b e g head
+      | false -> 0;
+    match true with
+      | _ when 0 < delaying -> walk_delayed b e g delaying arguments
+      | _ when callee == 0 -> (
+        let _ := note_call b e g head;
+        let _ := leave_return g;
+        walk_children b e g head
+      )
       | _ -> (
-        let _ := record_call b e g node (callee - 1);
-        walk_children b e g (next_sibling b head)
+        let _ := record_use b e g node (callee - 1);
+        let _ := leave_return g;
+        walk_children b e g arguments
       )
   )
 
 // A local binding scopes over the rest of its sequence: its value and
 // type first, then its names, which keep the size of a value that names a
-// local.
+// local. Only the last element gives the sequence's value.
 let walk_sequence :=
   | (b e g : bytes) (element mark : u32) : u32 -> match element with
     | 0 -> pop_bindings e mark
     | _ -> (
       let patterns := first_child b element;
-      let _ := match (node_kind b element) == tree_binding with
+      let binding := (node_kind b element) == tree_binding;
+      let place := place_of g;
+      let _ := match true with
+        | _ when binding -> leave_return g
+        | _ when 0 < (next_sibling b element) -> leave_return g
+        | _ -> 0;
+      let _ := match binding with
         | true  -> (
           let value := last_child b patterns;
           let _ := walk_children b e g (next_sibling b patterns);
           bind_patterns b e (first_child b patterns) (size_at b e value)
         )
         | false -> walk b e g element;
+      let _ := store_word g 56 place;
       walk_sequence b e g (next_sibling b element) mark
     )
 
@@ -328,10 +384,14 @@ let walk_arms :=
       walk_arms b e g (next_sibling b arm) sized
     )
 
+// The subject is consumed, and the arms' bodies give the match's value.
 let walk_match :=
   | (b e g : bytes) (node : u32) : u32 -> (
     let subject := first_child b node;
+    let place := place_of g;
+    let _ := leave_return g;
     let _ := walk b e g subject;
+    let _ := store_word g 56 place;
     let arms := first_child b (next_sibling b subject);
     walk_arms b e g arms (size_at b e subject)
   )

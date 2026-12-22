@@ -42,9 +42,9 @@ program without a row fails the replay.
 
 The checker does not read sums yet, so a program whose groups pass stops
 there as unsupported. Rows `recursion_tree`, `recursion_field`,
-`recursion_subterm` and `recursion_mutual_down` stay pending until it
-reads them, and the adjacent cases record where each accepted group
-stops today.
+`recursion_subterm`, `recursion_mutual_down`, `recursion_guard` and
+`recursion_mutual_stream` stay pending until it reads them, and the
+adjacent cases record where each accepted group stops today.
 
 ## Adjacent cases
 
@@ -75,6 +75,12 @@ stops today.
 | [unannotated](cases/unannotated.lr) | runtime | Without a signature nothing asks for a total function. |
 | [logged_bound](cases/logged_bound.lr) | same | `/ log` without `diverge` still asks for one. |
 | [initial](cases/initial.lr) | runtime | A value in a group cannot retain `diverge`. |
+| [guarded](cases/guarded.lr) | guard | `cons (1, ones ())` delays the call in its lazy tail: productive. |
+| [mutual_guarded](cases/mutual_guarded.lr) | mutual_stream | `first` calls `second` at once, and `second` delays `first`: productive. |
+| [strict_field](cases/strict_field.lr) | guard | A strict field of a coinductive constructor delays nothing. |
+| [lazy_parameter](cases/lazy_parameter.lr) | helper | A visible helper's lazy parameter is no guard either. |
+| [diverging_stream](cases/diverging_stream.lr) | bad_stream | The same loop under `/ diverge` retains it. |
+| [endless_step](cases/endless_step.lr) | guard | An undelayed call of `spin`, which may diverge, fails the stream. |
 
 ## Controls
 
@@ -93,6 +99,12 @@ Each of these changes made the replay fail.
   rejected effect` and case known_caller `verdict: names another rule`.
 - Letting payloads of coinductive sums shrink: case stream_tail is
   accepted, `verdict: differs from the status`.
+- Recording no unguarded edge: row forced is accepted, `verdict: differs
+  from the status`.
+- Taking every constructor field as lazy: case strict_field is
+  accepted, `verdict: differs from the status`.
+- Ignoring undelayed calls of diverging functions: case endless_step is
+  accepted, `verdict: differs from the status`.
 
 ## Run on Apple silicon
 
@@ -104,7 +116,7 @@ cat lyren/syntax/{arena,lexer,expressions,groups,clauses}.lr > parser.lr
 cat lyren/syntax/arena.lr lyren/elaborate/{tree,words,print}.lr > loader.lr
 cat parser.lr lyren/elaborate/parse.lr | trim > parse.lr
 cat loader.lr lyren/elaborate/{arena,scope,report,groups,references}.lr \
-  lyren/elaborate/{components,positivity,termination,recursion}.lr \
+  lyren/elaborate/{components,positivity,termination,productivity,recursion}.lr \
   | trim > groups.lr
 cat loader.lr lyren/elaborate/{arena,types,scope,ownership,effects}.lr \
   lyren/elaborate/{expressions,guards,declarations,report,records,main}.lr \
@@ -120,7 +132,7 @@ printf C | cat - image | ./checker
 printf R | cat - image | ./evaluator
 ```
 
-The trimmed group filter takes 73,267 of C0's 81,919 input bytes. On
+The trimmed group filter takes 80,174 of C0's 81,919 input bytes. On
 darwin-01 a replica of the suite's harness, whose `build` links Mach-O
-objects with the system linker, ran the whole suite in 7.8 s, including
-six compilations and 33 programs.
+objects with the system linker, ran the whole suite in 8.2 s, including
+six compilations and 42 programs.
