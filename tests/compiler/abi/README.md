@@ -1,32 +1,47 @@
 # C boundary probes
 
 Suite 44 of the [native replay](../native/) runs [replay.lr](replay.lr).
-It joins the [C profile modules](../../../lyren/compiler/backends/native/abi.md)
-with [words.lr](words.lr), [calls.lr](calls.lr) and [probes.lr](probes.lr),
-compiles the unit with the suite's C0 and runs it once with
-[abi.jsonl](../../../lyren/.x/tests/abi.jsonl) on stdin. The run must exit
-0 with empty stderr, and its listing must match [rows.txt](rows.txt).
+It builds two programs from the [C profile modules](../../../lyren/compiler/backends/native/abi.md),
+each compiled by the suite's C0 and run once with
+[abi.jsonl](../../../lyren/.x/tests/abi.jsonl) on stdin. Each run must exit
+0 with empty stderr and its listing must match its file. Two units keep
+each below C0's source limit.
 
-The probes print each row's id followed by checked or pending. A checked
-row spells what the module observes in the words of its row and must
-equal the row's expect exactly. Otherwise the probes print the
-observation and trap. Each probe runs on both named native targets and
-prints one observation when they agree, or each target's when they do
-not. Then the probes print adjacent records, contracts and images and
-the number of checked rows.
+| Program | Sources after [words.lr](words.lr) | Listing |
+| --- | --- | --- |
+| Records and calls | abi.lr, abi_calls.lr, [calls.lr](calls.lr), [probes.lr](probes.lr) | [rows.txt](rows.txt) |
+| Spans | abi.lr, abi_spans.lr, [spans.lr](spans.lr) | [spans.txt](spans.txt) |
 
-| Row | Probe |
-| --- | --- |
-| `abi_record` | Offsets, size and alignment of header(u8,u32) |
-| `abi_layout` | The header contract with count claimed at offset 1 |
-| `abi_padding` | The header image 01ffffff28000000, padding bytes ff |
-| `abi_bad_bool` | Byte 2 lifted as a Boolean |
-| `abi_reg` | ly_change on x86_64-linux-none: each member's register bits at the call and the return, values from `change` in [calls.lr](calls.lr), and padding inside those registers |
-| `abi_sret` | ly_change on thumbv7m-none-eabi: where the result lives and where the argument's members sit |
+Each program prints every row's id followed by checked or pending. A row
+checked by one program is pending in the other. A checked row spells
+what the modules observe in the words of its row and must equal the
+row's expect exactly. Otherwise the probes print the observation and
+trap. A probe runs on both named native targets and prints one
+observation when they agree, or each target's when they do not. Then
+each program prints its adjacent cases and the number of rows it checked.
+
+| Row | Program | Probe |
+| --- | --- | --- |
+| `abi_record` | Records | Offsets, size and alignment of header(u8,u32) |
+| `abi_layout` | Records | The header contract with count claimed at offset 1 |
+| `abi_padding` | Records | The header image 01ffffff28000000, padding bytes ff |
+| `abi_bad_bool` | Records | Byte 2 lifted as a Boolean |
+| `abi_reg` | Records | ly_change on x86_64-linux-none: each member's register bits at the call and the return, values from `change` in [calls.lr](calls.lr), and padding inside those registers |
+| `abi_sret` | Records | ly_change on thumbv7m-none-eabi: where the result lives and where the argument's members sit |
+| `abi_pointer` | Spans | One u32 at the board's peripheral window 0x40000000 wanted as RAM |
+| `abi_length` | Spans | A null span of one u8 |
+| `abi_empty` | Spans | A null span of no u8 |
+| `abi_overflow` | Spans | 1073741824 u32 at the board's SRAM 0x20000000 |
 
 `change` is the provider of the [peer fixtures](../../../lyren/.x/tests/interop/README.md)
 written in S0. It flips the low bit of the tag and adds 2 to the count,
 so tag 1 count 40 returns tag 0 count 42.
+
+A span row passes only when the descriptor is refused for the row's own
+reason: a null address with elements, a byte length beyond 32 bits or a
+device region. A refusal for any other reason keeps its words and traps.
+On the board a null u8 span lies in read-only flash, so a lifting without
+the null rule would still reject it, as RAM of the wrong permission.
 
 The adjacent records show tail padding, flat placement of (u8,u8,u32)
 where nested pairs would take 12 bytes, the address width and members
@@ -49,6 +64,17 @@ after four words, results of four and five bytes, Booleans and
 addresses, and 127 and 128 parameters around the limit. The board
 refuses each 64-bit or floating value.
 
+The adjacent spans use the board of the freestanding scenarios, 64 KiB
+of read-only flash at 0, 16 KiB of SRAM at 0x20000000 and the
+peripheral window at 0x40000000, and one 4 GiB mapping at 0x7f0000000000
+on x86-64. They show a nonnull empty span, a null span of 2^32 - 1
+elements, the first and the last word of SRAM, a misaligned address, a
+byte length that fits with a last byte that does not, a span crossing
+the end of SRAM, the top word of the address space, device bytes as
+device and as RAM, flash as read-only and as RAM, a u64 element on the
+board, an address beyond 32 bits, a 4 GiB view on x86-64, 2^61 u64, a
+last byte past 2^64 and a misaligned u64.
+
 Expected values come from the row's expect and, for adjacent cases, from
 the rules in [35-abi.md](../../../lyren/.x/spec/35-abi.md#native), the
 [board contract](../../../lyren/.x/spec/36-freestanding.md#board-contract),
@@ -60,12 +86,12 @@ alignment and offset.
 `abi_reg` and `abi_sret` are checked at the lowering: the homes are the
 lowering's decisions and the values come from running `change`. No
 adapter moves values into those homes yet, so no foreign caller has
-exercised these conventions against Lyren code.
+exercised these conventions against Lyren code. Likewise no adapter
+reads memory through a lifted span yet.
 
 ## Pending rows
 
-- Spans and status results: `abi_pointer`, `abi_length`, `abi_empty`,
-  `abi_overflow` and `abi_status`
+- Status results: `abi_status`
 - Ownership, callbacks and failure: `abi_owner`, `abi_release`,
   `abi_callback`, `abi_throw`, `abi_panic` and `abi_quiesce`
 - Foreign peers and bindings: `abi_target`, `abi_zig`, `abi_cpp`,

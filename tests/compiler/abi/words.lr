@@ -1,5 +1,7 @@
-// Text helpers for the ABI probes: joining and printing bytes, decimal and
-// hexadecimal numbers, and the fields of one JSON line.
+// Text helpers for the ABI probes, after abi.lr: joining and printing
+// bytes, decimal and hexadecimal numbers, the fields of one JSON line and
+// the replay of the rows. Each probe program defines probe, the words of
+// its rows, and adjacent_rows, its adjacent lines.
 let put_all :=
   | (whole_text : bytes, part : bytes, start : u32, k : u32) : bytes ->
     match k == (size part) with
@@ -132,3 +134,79 @@ let string_field :=
       copy_out (src, start, quote_end (src, start))
     )
     | _                               -> string_field (src, k + 1, stop, key)
+
+let target_name :=
+  | (target_key : c_target) : bytes -> match target_key with
+    | linux_sysv64  -> "x86_64-linux-none"
+    | board_aapcs32 -> "thumbv7m-none-eabi"
+
+// One spelling when both targets agree, otherwise each target's.
+let both_words :=
+  | (linux_words : bytes, board_words : bytes) : bytes ->
+    match same_text (linux_words, board_words) with
+      | true  -> linux_words
+      | false -> (
+        let first := spaced (target_name linux_sysv64, linux_words);
+        listed (first, spaced (target_name board_aapcs32, board_words))
+      )
+
+let adjacent_line :=
+  | (label : bytes, seen : bytes) : u32 -> (
+    let _ := print ("adjacent\t", 0);
+    let _ := print (label, 0);
+    let _ := print ("\t", 0);
+    let _ := print (seen, 0);
+    write 10
+  )
+
+// Print each row's id with checked, pending or the observation that
+// differs from its expect, which traps. Each program defines probe.
+let replay_rows :=
+  | (rows : bytes, i : u32, checked : u32) : u32 -> match i < (size rows) with
+    | false -> checked
+    | true  -> (
+      let stop := line_end (rows, i);
+      let id := string_field (rows, i, stop, "\"id\":\"");
+      let wanted := string_field (rows, i, stop, "\"expect\":\"");
+      let seen := probe id;
+      let _ := print (id, 0);
+      let counted := match true with
+        | _ when (size seen) == 0         -> (
+          let _ := print ("\tpending\n", 0);
+          0
+        )
+        | _ when same_text (seen, wanted) -> (
+          let _ := print ("\tchecked\n", 0);
+          1
+        )
+        | _                               -> (
+          let _ := print ("\tobserved ", 0);
+          let _ := print (seen, 0);
+          write 256
+        );
+      replay_rows (rows, stop + 1, checked + counted)
+    )
+
+let input_bytes :=
+  | (buffer : bytes, n : u32) : u32 -> (
+    let x := read 0;
+    match x with
+      | 4294967295 -> n
+      | _          -> (
+        let _ := put (buffer, n, x);
+        input_bytes (buffer, n + 1)
+      )
+  )
+
+// Replay the rows on stdin, then the program's adjacent lines, then the
+// count of checked rows.
+let replay_listing :=
+  | (_ : u32) : u32 -> (
+    let buffer := alloc 16384;
+    let n := input_bytes (buffer, 0);
+    let checked := replay_rows (copy_out (buffer, 0, n), 0, 0);
+    let _ := adjacent_rows (0, 0);
+    let _ := print ("checked ", 0);
+    let _ := print (decimal checked, 0);
+    write 10
+  )
