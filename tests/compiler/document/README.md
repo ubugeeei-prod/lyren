@@ -84,7 +84,10 @@ adoption limit, which no fixture here reaches.
 ## Range replacements
 
 In mode `e`, [ranges.lr](ranges.lr) tries every start and end offset from
-zero through one past EOF with six replacements. Reversed ranges, split
+zero through one past EOF with six replacements. A slot has one hash bucket
+per line of capacity. The edited or reloaded slot holds 13 lines and the
+others 8, so lookups always cross bucket tables of different sizes. A
+lookup that used the wrong slot's bucket count passed when all slots had 8. Reversed ranges, split
 scalars, split CRLF pairs and offsets outside the text are attempted as
 well. An oracle walks each text from its first byte, without the line index,
 to predict the edit status and every line, character and byte offset. Each
