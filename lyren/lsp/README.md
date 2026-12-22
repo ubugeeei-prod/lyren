@@ -157,9 +157,22 @@ URI over 4,096 bytes have none.
 | N21 to N28 | A [parser limit](../syntax/README.md#limits-and-cost), numbered 20 plus its reason, at the offset where the parse failed |
 
 A limit publishes that error alone, since a failed parse has no tree. A
-snapshot shows at most 200 syntax errors. Hover, definition, references,
+snapshot shows at most 200 syntax errors. Definition, references,
 highlights and inlay hints answer `null` for a next-dialect source,
 whose facts the editor does not read yet.
+
+Hover over a string literal shows its contents as the
+[syntax library](../syntax/README.md#literal-contents) reads them, in
+plain text over the UTF-16 range of the token: the byte count, then the
+contents spelled as a literal. Escapes are decoded and shown again, and
+so are controls and the characters that the quick fixes below replace
+or delete, as `\u{H}`. So `"a\tb\u{202e}é"` shows `Contents: 8 bytes`
+and that literal, `raw "\n${x}"` shows 6 bytes spelled `"\\n${x}"`,
+and a multiline string shows its lines without the framing line breaks
+and closing indentation. A literal over 4,096 bytes shows its first
+4,096 and an ellipsis. Hover anywhere else, or over a literal with a
+hole or a rejected escape, answers `null`, since such a literal has no
+contents before it runs.
 
 Formatting a next-dialect source runs the same filter as
 `lr fmt --next`. A complete tree gets its [layout](../syntax/README.md#layout)
@@ -235,9 +248,9 @@ Next-dialect sources need three more filters. `lsp_parse` is the
 [parse filter](../elaborate/parse.lr) after the five parser sources of
 the [syntax library](../syntax/). `lsp_syntax` joins
 `../syntax/arena.lr`, `../elaborate/tree.lr`, [syntax.lr](syntax.lr),
-[verdicts.lr](verdicts.lr), [outline.lr](outline.lr) and
-[fixes.lr](fixes.lr), so it loads the
-tree image that `lsp_parse` writes and never parses. `lsp_check` is the
+[verdicts.lr](verdicts.lr), [outline.lr](outline.lr),
+[fixes.lr](fixes.lr), `../syntax/text.lr` and [literals.lr](literals.lr),
+so it loads the tree image that `lsp_parse` writes and never parses. `lsp_check` is the
 [checker filter](../elaborate/README.md) in the order of its README.
 
 [checker]: ../compiler/dependent/README.md#checker-source-order
@@ -275,10 +288,11 @@ stands for the document URI, which it writes there as a JSON string.
 Operation 18 runs like 15 for a session without flag 8, and the
 renderer then drops all related information.
 Operation 16 asks for an outline: a request
-byte, S for symbols, R for folding ranges, P for selection ranges or A
-for quick fixes, then the JSON-encoded request ID. For P the byte offset
-of each position follows the ID, each after a tab. For A the offsets of
-both ends of the range and the JSON-encoded URI follow, each after a tab.
+byte, S for symbols, R for folding ranges, P for selection ranges, A
+for quick fixes or H for hover, then the JSON-encoded request ID. For P
+the byte offset of each position follows the ID, and for H that of the
+cursor, each after a tab. For A the offsets of both ends of the range
+and the JSON-encoded URI follow, each after a tab.
 The host sends `lsp_syntax` that byte,
 the rest as a packet and the tree image if the parse succeeded, and its
 output is the whole reply. The four next-dialect filters lie beside

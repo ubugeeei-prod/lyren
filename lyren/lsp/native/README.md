@@ -25,7 +25,7 @@ of its README. That unit leaves no room for the process imports, so the
 | `lsp_server` | router prefix, `lsp/json.lr`, `lsp/docs.lr`, `lsp/tool_reply.lr`, `lsp/hints.lr`, `lsp/next.lr`, `lsp/server.lr` |
 | `lsp_render` | shared prefix, [checker sources][checker], `lsp/render.lr` |
 | `lsp_parse` | `syntax/arena.lr`, `syntax/lexer.lr`, `syntax/expressions.lr`, `syntax/groups.lr`, `syntax/clauses.lr`, `elaborate/parse.lr` |
-| `lsp_syntax` | `syntax/arena.lr`, `elaborate/tree.lr`, `lsp/syntax.lr`, `lsp/verdicts.lr`, `lsp/outline.lr`, `lsp/fixes.lr` |
+| `lsp_syntax` | `syntax/arena.lr`, `elaborate/tree.lr`, `lsp/syntax.lr`, `lsp/verdicts.lr`, `lsp/outline.lr`, `lsp/fixes.lr`, `syntax/text.lr`, `lsp/literals.lr` |
 | `lsp_check` | `syntax/arena.lr`, `elaborate/tree.lr`, then `arena`, `words`, `types`, `scope`, `ownership`, `effects`, `expressions`, `guards`, `declarations`, `print`, `report`, `records` and `main` from `elaborate/` |
 | `fmt_next` | the [syntax sources](../../syntax/) except `syntax/observe.lr`, `fmt/next.lr` |
 | `check` | [C0 sources](../../bootstrap/c0/core/), `compiler/check_entry.lr` |
@@ -71,15 +71,16 @@ tests/compiler/lsp/main.lr
 
 For `lsp_next_tests`, append `client.lr`, `documents.lr`, the session
 helpers in [next_client.lr](../../../tests/compiler/lsp/next_client.lr),
-the checker cases in [next_checks.lr](../../../tests/compiler/lsp/next_checks.lr)
+the checker cases in [next_checks.lr](../../../tests/compiler/lsp/next_checks.lr),
+the hover cases in [next_hover.lr](../../../tests/compiler/lsp/next_hover.lr)
 and [next.lr](../../../tests/compiler/lsp/next.lr) from the same directory
 to another copy of the prefix. It opens next-dialect sessions over the same
 pipes: the recovery rows of the bars scenarios, a deleted and restored
 brace, checker verdicts across edits, unclosed groups, UTF-16 ranges,
 unfinished strings, unsupported characters, each parser limit, the null
-queries, formatting, document symbols, folding ranges, selection ranges
-and quick fixes. It also feeds `lsp_syntax` verdict lines directly,
-malformed ones included.
+queries, literal hover, formatting, document symbols, folding ranges,
+selection ranges and quick fixes. It also feeds `lsp_syntax` verdict
+lines directly, malformed ones included.
 
 Check that each binding table starts with `LRP4`. Older binders can produce
 `LRP2` and leave the scratch and anonymous-file calls as traps. Build the

@@ -1,0 +1,87 @@
+// Hover in a next-dialect session. Join this file after next_checks.lr
+// and before next.lr.
+
+let hover_at :=
+  | (c : client, id : bytes, position : u32) -> (
+    let head := cat (literal "{\"jsonrpc\":\"2.0\",\"id\":", literal id, literal ",");
+    let method := literal "\"method\":\"textDocument/hover\",";
+    let target := literal "\"params\":{\"textDocument\":{\"uri\":\"x\"},\"position\":";
+    let _ := submit (c, cat (head, method, cat (target, position, literal "}}")));
+    receive c
+  )
+
+// The reply of request id: plain text that is already JSON, over range.
+let hover_reply :=
+  | (id : bytes, value : bytes, range : u32) -> (
+    let head := cat (literal "{\"jsonrpc\":\"2.0\",\"id\":", literal id, literal ",");
+    let kind := literal "\"result\":{\"contents\":{\"kind\":\"plaintext\",\"value\":\"";
+    let body := cat (head, kind, literal value);
+    cat (body, literal "\"},\"range\":", append (range, literal "}}"))
+  )
+
+let hover_null :=
+  | (id : bytes) -> (
+    let head := cat (literal "{\"jsonrpc\":\"2.0\",\"id\":", literal id, literal ",");
+    append (head, literal "\"result\":null}")
+  )
+
+let shows :=
+  | (c : client, id : bytes, at : u32, value : bytes, range : u32) ->
+    exact (hover_at (c, id, at), hover_reply (id, value, range))
+
+let shows_nothing :=
+  | (c : client, id : bytes, at : u32) -> exact (hover_at (c, id, at), hover_null id)
+
+// syntax_raw: a string literal shows its contents as text.lr of the
+// syntax library reads them, spelled as a literal and counted in bytes:
+// escapes decoded and shown again as escapes, U+202E as \u{202E}, a raw
+// string with its backslash and ${ kept, and a multiline string without
+// its framing line breaks and closing indentation. The range is the
+// token's, so its closing quote still shows it and the byte after it
+// does not. A name, a literal with a hole, the end of the text and a
+// position past it show nothing, and a malformed position fails.
+let literal_hovers :=
+  | (path : bytes) -> (
+    let c := next_client path;
+    let plain := "let s := \\\"a\\\\tb\\\\u{202e}\xc3\xa9\\\"\\n\\n";
+    let raw_line := "let r := raw \\\"\\\\n${x}\\\"\\n\\n";
+    let block := "let m := \\\"\\\"\\\"\\n  x\\n   y\\n  \\\"\\\"\\\"\\n\\n";
+    let hole := "let h := \\\"${s}\\\"";
+    let strings := append (literal plain, literal raw_line);
+    let text := cat (strings, literal block, literal hole);
+    let _ := open_document (c, "x", "1", text);
+    let _ := receive c;
+    let spelled := "Contents: 8 bytes\\n\\\"a\\\\tb\\\\u{202E}\xc3\xa9\\\"";
+    let token := span (point (0, 9), point (0, 24));
+    let _ := shows (c, "1", point (0, 11), spelled, token);
+    let _ := shows (c, "2", point (0, 23), spelled, token);
+    let _ := shows_nothing (c, "3", point (0, 24));
+    let _ := shows_nothing (c, "4", point (0, 4));
+    let kept := "Contents: 6 bytes\\n\\\"\\\\\\\\n${x}\\\"";
+    let _ := shows (c, "5", point (2, 15), kept, span (point (2, 9), point (2, 21)));
+    let lines := "Contents: 4 bytes\\n\\\"x\\\\n y\\\"";
+    let _ := shows (c, "6", point (5, 2), lines, span (point (4, 9), point (7, 5)));
+    let _ := shows_nothing (c, "7", point (9, 11));
+    let _ := shows_nothing (c, "8", point (9, 9));
+    let _ := shows_nothing (c, "9", point (9, 15));
+    let _ := shows_nothing (c, "10", point (12, 0));
+    let bad := literal "{\"line\":0,\"character\":\"x\"}";
+    let _ := contains (hover_at (c, "11", bad), "\"code\":-32602");
+    finish (c, 0)
+  )
+
+// A literal of 5,000 bytes shows its first 4,096 and an ellipsis.
+let long_hover :=
+  | (path : bytes) -> (
+    let c := next_client path;
+    let quote := literal "\\\"";
+    let letters := append (next_repeat ("a", 5000), quote);
+    let long := cat (literal "let s := ", quote, letters);
+    let _ := open_document (c, "x", "1", long);
+    let _ := receive c;
+    let reply := hover_at (c, "1", point (0, 12));
+    let _ := contains (reply, "\"value\":\"Contents: the first 4096 bytes\\n\\\"aaaa");
+    let _ := contains (reply, "aaaa\\\"\xe2\x80\xa6\"},\"range\":");
+    let _ := contains (reply, "\"end\":{\"line\":0,\"character\":5011}");
+    finish (c, 0)
+  )
