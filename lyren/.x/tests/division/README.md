@@ -17,6 +17,8 @@ and prints decimals.
 | all six `seed_*` | `write (expr)` for the row's `expr` | none | one byte, or exit 1 for `trap` |
 | all eight `pair_*` | [pairs.lr](pairs.lr) | the row's type, `x` and `y` | the row's `expect` verbatim |
 | exhaustive | [exhaustive.lr](exhaustive.lr) | `i1` to `i8`, `u1` to `u8` | `int 8: 65280 pairs and 256 zero divisors` |
+| boundaries | [boundaries.lr](boundaries.lr) | none | `int 9 to 32: 336 boundary pairs and 96 literals` and the `uint` line |
+| widths | [widths.lr](widths.lr) | `i1`, `u32`, `i0`, `u33` | `1`, `32`, then exit 1 with nothing written |
 | `caught` | [pairs.lr](pairs.lr) | `u32 7 0`, adjacent `u32 7 3` | `zero_divisor`, `[2, 1, 2, 1]` |
 | `over` | [pairs.lr](pairs.lr) | `i8 -128 -1`, `i8 -128 2`, `i8 127 -1` | `[-128, 0, -128, 0]`, `[-64, 0, -64, 0]`, `[-127, 0, -127, 0]` |
 | `order` | [order.lr](order.lr) | `7 3`, `3 7`, `7 0` | `LR2`, `LR0`, `LRzero_divisor` |
@@ -69,6 +71,21 @@ The fold pass stops at calls, so it never reaches the library's
 arithmetic, and the folded images of the library programs are
 identical to the originals. Their folded runs guard against a future
 pass that changes a result.
+
+## Wide formats
+
+Widths 9 through 32 are too wide to exhaust. For each of them
+[boundaries.lr](boundaries.lr) checks 14 signed and 7 unsigned pairs
+of boundary words against closed forms of the definitions over M, the
+weight of the top bit. The minimum -M over -1 must give -M and
+remainder 0 for both pairs, the maximum over the minimum must floor to
+-1 with mod -1 and truncate to 0 with rem M - 1, and the unsigned U
+over M must give 1 and M - 1. Width 32 is the one where 2M wraps to
+zero in a word. Every literal edge is checked too: -M and M - 1 fit,
+M and -(M + 1) do not, U fits and -1 and U + 1 do not.
+
+[widths.lr](widths.lr) makes `int w` or `uint w` from stdin. Widths 1
+and 32 work, while 0 and 33 trap before any operand is read.
 
 ## Evidence rows
 
