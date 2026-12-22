@@ -41,7 +41,7 @@ files.
 Append [main.lr](main.lr) for the filter. Drop indentation and
 whole-line comments with [bind_input.lr](../build/native/bind_input.lr)
 before compiling, as the workspace builder does. Trimmed, the filter
-takes 81,590 of C0's 81,919 input bytes and the parse filter 45,701.
+takes 81,704 of C0's 81,919 input bytes and the parse filter 45,701.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -123,15 +123,18 @@ parenthesized expression, a sequence `(a; b)`, a clause value such as
   interface.
 - **Types.** Arguments, arm results and annotations unify. A clause
   result annotation fixes the type before its body is checked, so the
-  body is checked against it. Each arm of a match is checked against the
-  result that the earlier arms fixed, so after an arm of `u8 1` the
-  numeral `2` is an octet, and after an arm of a pure function a
-  function that logs is a type error. A guard must be Boolean. A numeral
-  checked against `u8` or `u32`, as an argument, a constructor body, a
-  typed value or the body of `| () : u8 -> 255`, must spell an integer
-  within the type, so `u8 256`, `u32 4294967296` and `1.5` are type
-  errors. Its digits compare with the largest value one at a time, so a
-  numeral of any length is checked exactly and never truncated.
+  body is checked against it. A match checked against a type, as such a
+  body, an argument or a typed value is, checks each arm against it, so
+  under `: u8` the arms `1` and `2` are octets. Otherwise each arm is
+  checked against the result that the earlier arms fixed, so after an
+  arm of `u8 1` the numeral `2` is an octet, and after an arm of a pure
+  function a function that logs is a type error. A guard must be
+  Boolean. A numeral checked against `u8` or `u32`, as an argument, a
+  constructor body, a typed value or the body of `| () : u8 -> 255`,
+  must spell an integer within the type, so `u8 256`, `u32 4294967296`
+  and `1.5` are type errors. Its digits compare with the largest value
+  one at a time, so a numeral of any length is checked exactly and never
+  truncated.
   Elsewhere it is a `u32`, and a
   numeral that no `u32` holds, such as `4294967296` or `1.5`, is
   unsupported: full Lyren keeps its exact value until a type is chosen,
@@ -316,6 +319,15 @@ trapped before the `nesting` limit existed. Within the parser's own
 nesting limits, the deepest expression inside eight nested checks still
 ends with a verdict.
 
+A tree image is input like any other, and its links are not checked
+when it loads. A match checked against a type takes a level of depth
+without passing through synthesis, so an image whose first arm links
+back to its own match ends with `limit depth`. When every match was
+synthesized, each level took more native frames, and the same image
+trapped before the limit. A parenthesized expression whose child links
+back to it is unwrapped without a budget and still runs out of native
+fuel.
+
 The arena takes 102,528 bytes beside the syntax arena. On Apple silicon
 a 54,776-byte unit of 400 functions, each matching an option with a
 guarded arm, took 0.48 s of user time to read, parse and check in one
@@ -487,9 +499,8 @@ checked as numerals: the first is unsupported and the second is
 rejected like any fraction. A numeral without an expected type is a
 `u32` at once, where full Lyren solves its constraints before it
 defaults the literal. An expected type reaches neither the argument of
-`some`, the arms of a match nor the end of a sequence, so `some 3`
-checked against `option u8`, `match c with | true -> 1 | false -> 2`
-in the body of `: u8` and `(log "x"; 255)` there are still type
+`some` nor the end of a sequence, so `some 3` checked against
+`option u8` and `(log "x"; 255)` in the body of `: u8` are still type
 errors. Nor do arms join their types: after an arm of a pure function
 one that logs is rejected where full Lyren would give the match the
 type that may log. A loan ends when its call returns even if the result

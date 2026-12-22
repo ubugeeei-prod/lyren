@@ -19,8 +19,9 @@ let judgment_cases :=
     let octets := "zero word grouped untyped_word returned ";
     let ranges := "argument beyond grouped_range grouped_choice half returned_range ";
     let unsupported := "negative untyped_beyond untyped_half plus ";
-    let sorts := "truth later_octet later_range later_effects later_joined ";
-    let choices := append_bytes (sorts, "left untaken taken");
+    let chosen := "truth chosen chosen_value chosen_argument chosen_range ";
+    let sorts := "later_octet later_range later_effects later_joined ";
+    let choices := append_bytes (chosen, append_bytes (sorts, "left untaken taken"));
     append_bytes (append_bytes (octets, ranges), append_bytes (unsupported, choices))
   )
 
@@ -467,6 +468,77 @@ let numeral_matrix :=
     append_bytes (counted, append_bytes (fitting, "agree with the model\n"))
   )
 
+// A little-endian word of a tree image. As lyren/elaborate/tree.lr lays
+// it out, the source length is the word at 31, the end of the node
+// records the word at 43, and after the 47 header bytes and the source
+// come the node records, from address 262208 on.
+let image_word :=
+  | (image : bytes) (at : u32) : u32 -> (
+    let low := (get (image, at)) + ((get (image, at + 1)) * 256);
+    let high := (get (image, at + 2)) + ((get (image, at + 3)) * 256);
+    low + (high * 65536)
+  )
+
+let node_at :=
+  | (image : bytes) (address : u32) : u32 ->
+    ((47 + (image_word image 31)) + address) - 262208
+
+// A link of a node record: 12 is its first child, 16 its next sibling.
+let node_link :=
+  | (image : bytes) (node link : u32) : u32 ->
+    image_word image ((node_at image node) + link)
+
+// The first node of kind 17, a match, or zero.
+let first_match :=
+  | (image : bytes) (node : u32) : u32 -> match node < (image_word image 43) with
+    | false -> 0
+    | true  -> match get (image, node_at image node) with
+      | 17 -> node
+      | _  -> first_match image (node + 20)
+
+// A match's first child is its subject, whose sibling holds the arms. An
+// arm's patterns are followed by its body, so linking them to the match
+// makes the match its own first arm's body.
+let link_arm_back :=
+  | (image : bytes) : u32 -> (
+    let found := first_match image 262208;
+    let _ := require (0 < found, "case chosen has no match");
+    let arms := node_link image (node_link image found 12) 16;
+    let patterns := node_link image (node_link image arms 12) 12;
+    let at := (node_at image patterns) + 16;
+    let _ := put (image, at, found % 256);
+    let _ := put (image, at + 1, (found / 256) % 256);
+    let _ := put (image, at + 2, (found / 65536) % 256);
+    put (image, at + 3, found / 16777216)
+  )
+
+// A tree image is input like any other. In the image of case chosen, link
+// the first arm back to its match, so checking that arm checks the match
+// again without end. The checker must stop with limit depth and never
+// trap, since a match checked against a type takes a level of depth.
+let cyclic_arm :=
+  | (dir buffer : bytes) : bytes -> (
+    let path := append_bytes (dir, "cyclic-image");
+    let said := append_bytes (dir, "cyclic-said");
+    let parse := append_bytes (dir, "judgments-parse");
+    let check := append_bytes (dir, "judgments-check");
+    let chosen := "tests/compiler/judgments/cases/chosen.lr";
+    let _ := run (dir, parse, request_input dir buffer "I" chosen, path, false, 0);
+    let n := checked (read_file (path, alloc 8192), path);
+    let image := alloc n;
+    let _ := checked (read_file (path, image), path);
+    let _ := link_arm_back image;
+    let _ := save (path, image);
+    let _ := run (dir, check, request_input dir buffer "C" path, said, false, 0);
+    let line := alloc 64;
+    let k := checked (read_file (said, line), said);
+    let limited := match k < 12 with
+      | true  -> false
+      | false -> equal_prefix (line, "limit depth@", 12);
+    let _ := require (limited, "a cyclic arm must end with limit depth");
+    "an arm linked back to its match ends with limit depth\n"
+  )
+
 let main :=
   | (_ : u32) -> (
     let _ := select_output 2;
@@ -487,5 +559,6 @@ let main :=
     let compare := append_bytes (dir, "judgments-compare");
     let _ := compare_or_report dir compare input rows;
     let _ := identical ("tests/compiler/judgments/rows.txt", rows);
-    show "judgment rows passed against the checker and the evaluator\n"
+    let _ := show "judgment rows passed against the checker and the evaluator\n";
+    show (cyclic_arm dir buffer)
   )

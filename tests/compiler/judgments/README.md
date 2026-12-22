@@ -73,6 +73,10 @@ checker does not keep.
 | [untyped_half](cases/untyped_half.lr) | judgments_range | Without an expected type 1.5 is unsupported, where full Lyren keeps the exact fraction: nothing rounds it. |
 | [plus](cases/plus.lr) | judgments_bad_add | `u8 1 + u8 2` is unsupported: no infix operator is read yet. |
 | [truth](cases/truth.lr) | judgments_guard | A truth value chooses between two octets. |
+| [chosen](cases/chosen.lr) | judgments_guard | Under `: u8` both branches check as octets, so bare `1` and `2` choose as `u8 1` and `u8 2` do: the run returns 1. |
+| [chosen_value](cases/chosen_value.lr) | judgments_guard | The written type of `let chosen : u8 := match ...` reaches both branches the same way. |
+| [chosen_argument](cases/chosen_argument.lr) | judgments_guard | So does the octet input of `keep (match false with ...)`: the run returns 2. |
+| [chosen_range](cases/chosen_range.lr) | judgments_range | Under `: u8` a branch of 256 is rejected at the numeral, not at the match. |
 | [later_octet](cases/later_octet.lr) | judgments_sort | After a branch of `u8 1` the numeral 2 checks as an octet, so the branches share their sort and the run returns 2. |
 | [later_range](cases/later_range.lr) | judgments_sort | After a branch of `u8 1`, 256 fits no branch: rejected at the numeral. |
 | [later_effects](cases/later_effects.lr) | judgments_sort | A first branch of a pure function fixes that sort, so a branch that logs is a type error. Accepting it would let `main` log under a pure type. |
@@ -120,6 +124,17 @@ of the checker made the matrix stop the suite on its own:
 - Unifying a clause's result annotation after its body, as the checker
   did before: `| () : u8 -> 0` was rejected.
 
+## A cyclic tree image
+
+After the rows, the suite writes the image of case chosen, links its
+first arm back to the match, so that the arm's body is the match itself,
+and checks it. A tree image is input like any other, and the checker
+must end with `limit depth` instead of trapping:
+
+```text
+an arm linked back to its match ends with limit depth
+```
+
 ## Controls
 
 Each of these changes made the comparator fail.
@@ -129,6 +144,15 @@ Each of these changes made the comparator fail.
 - Citing `some truth` for `judgments_max`: `reading: cites another row`.
 - Dropping the reading of `judgments_select`, whose program stays:
   `fixture: has no reading`.
+- Synthesizing a match in checking position, as the checker did before,
+  so its arms start from a fresh unknown: `chosen replay FAIL verdict:
+  differs from the status`.
+- Leaving a top-level value's match out of the forms its written type
+  checks: `chosen_value replay FAIL verdict: differs from the status`.
+
+Checking such a match without taking a level of depth stops the suite
+after the rows at the cyclic image: the checker traps, `judgments-check
+exit 1`, as it did when every match was synthesized.
 
 ## Run on Apple silicon
 
@@ -152,5 +176,6 @@ printf L | cat - image | ./evaluator
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite in about
-10 s, including four compilations, 24 fixtures and the 324 programs of
-the numeral matrix, which take 2 to 3 s of it.
+10 s of wall time and 3.2 s of user time, including four compilations,
+32 fixtures, the 324 programs of the numeral matrix and the cyclic
+image.
