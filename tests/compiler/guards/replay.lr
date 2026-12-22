@@ -1,9 +1,10 @@
 // Suite 38 builds the next-dialect checker's filter from lyren/elaborate
-// and runs it on every guard fixture, as a user would. A separate
-// comparator then checks each verdict against lyren/.x/tests/guards.jsonl
-// or the adjacent cases, and its listing must match rows.txt. Keeping the
-// comparison out of the checker's unit leaves the checker room within
-// C0's input limits.
+// and the reference evaluator's filter from lyren/interpret, and runs them
+// on every guard fixture as a user would: the checker first, then the
+// evaluator only on what the checker accepted. A separate comparator then
+// checks each line against lyren/.x/tests/guards.jsonl or the adjacent
+// cases, and its listing must match rows.txt. Keeping the comparison out
+// of both tools' units leaves them room within C0's input limits.
 //
 // Each name below is a fixture file and the id of its row. A row of
 // guards.jsonl without a fixture is listed as pending.
@@ -12,9 +13,9 @@ let guard_rows :=
 
 let guard_cases :=
   | (_ : u32) : bytes -> (
-    let bodies := "body_effects body_move body_unique copy twice resubject ";
-    let rules := "numeric uncovered second declared untyped forward nesting";
-    append_bytes (bodies, rules)
+    let bodies := "body_effects body_move body_unique copy retry first keep ";
+    let rules := "twice resubject numeric uncovered second declared untyped ";
+    append_bytes (append_bytes (bodies, rules), "forward nesting")
   )
 
 let syntax_part :=
@@ -23,8 +24,12 @@ let syntax_part :=
 let checker_part :=
   | (leaf : bytes) : bytes -> append_bytes ("lyren/elaborate/", leaf)
 
-// join reads each part whole into the 64 KiB buffer, so the parser and
-// the checker are joined separately before each unit.
+let evaluator_part :=
+  | (leaf : bytes) : bytes -> append_bytes ("lyren/interpret/", leaf)
+
+// join reads each part whole into the 64 KiB buffer, so the parser, the
+// shared words and output, the checker and the evaluator are joined
+// separately before each unit.
 let parser_part :=
   | (dir buffer : bytes) : bytes -> (
     let reader := append_bytes (dir, "guards-reader.lr");
@@ -37,55 +42,79 @@ let parser_part :=
     parser
   )
 
-// The parser, the checker, its output and the filter, in this order.
+let shared_part :=
+  | (dir buffer : bytes) : bytes -> (
+    let shared := append_bytes (dir, "guards-shared.lr");
+    let words := checker_part "words.lr";
+    let _ := join (buffer, shared, words, "", checker_part "print.lr");
+    shared
+  )
+
+// The parser, the shared part, the checker, its verdicts and its filter.
 let checker_unit :=
-  | (dir buffer parser : bytes) : bytes -> (
+  | (dir buffer parser shared : bytes) : bytes -> (
     let types := append_bytes (dir, "guards-types.lr");
     let arena := checker_part "arena.lr";
-    let scope := checker_part "scope.lr";
-    let words := append_bytes (dir, "guards-words.lr");
-    let _ := join (buffer, words, arena, "", checker_part "words.lr");
-    let _ := join (buffer, types, words, checker_part "types.lr", scope);
+    let _ := join (buffer, types, arena, shared, checker_part "types.lr");
     let rules := append_bytes (dir, "guards-rules.lr");
+    let scope := checker_part "scope.lr";
     let expressions := checker_part "expressions.lr";
-    let guards := checker_part "guards.lr";
-    let _ := join (buffer, rules, expressions, guards, checker_part "declarations.lr");
-    let output := append_bytes (dir, "guards-output.lr");
-    let printing := checker_part "print.lr";
-    let report := checker_part "report.lr";
-    let _ := join (buffer, output, printing, report, checker_part "main.lr");
+    let _ := join (buffer, rules, scope, expressions, checker_part "guards.lr");
     let core := append_bytes (dir, "guards-core.lr");
-    let _ := join (buffer, core, types, rules, output);
+    let _ := join (buffer, core, types, rules, checker_part "declarations.lr");
+    let output := append_bytes (dir, "guards-output.lr");
+    let report := checker_part "report.lr";
+    let _ := join (buffer, output, report, "", checker_part "main.lr");
     let full := append_bytes (dir, "guards-checker-full.lr");
-    let _ := join (buffer, full, parser, "", core);
+    let _ := join (buffer, full, parser, core, output);
     full
   )
 
-// The parser, the shared output and the comparison, in this order.
+// The parser, the shared part, the evaluator, its report and its filter.
+let evaluator_unit :=
+  | (dir buffer parser shared : bytes) : bytes -> (
+    let values := append_bytes (dir, "guards-values.lr");
+    let arena := evaluator_part "arena.lr";
+    let _ := join (buffer, values, shared, arena, evaluator_part "values.lr");
+    let evaluator := append_bytes (dir, "guards-evaluator.lr");
+    let evaluate := evaluator_part "evaluate.lr";
+    let _ := join (buffer, evaluator, values, evaluate, evaluator_part "guards.lr");
+    let entry := append_bytes (dir, "guards-entry.lr");
+    let runs := evaluator_part "run.lr";
+    let observing := evaluator_part "observe.lr";
+    let _ := join (buffer, entry, runs, observing, evaluator_part "main.lr");
+    let full := append_bytes (dir, "guards-evaluator-full.lr");
+    let _ := join (buffer, full, parser, evaluator, entry);
+    full
+  )
+
+// The parser, the shared part and the comparison.
 let comparator_unit :=
-  | (dir buffer parser : bytes) : bytes -> (
+  | (dir buffer parser shared : bytes) : bytes -> (
     let tests := append_bytes (dir, "guards-compare-tests.lr");
-    let rows := "tests/compiler/guards/rows.lr";
     let check := "tests/compiler/guards/check.lr";
-    let _ := join (buffer, tests, checker_part "print.lr", rows, check);
+    let _ := join (buffer, tests, shared, "tests/compiler/guards/rows.lr", check);
     let full := append_bytes (dir, "guards-compare-full.lr");
     let _ := join (buffer, full, parser, "", tests);
     full
   )
 
-// Both units can exceed C0's 81,919 input bytes, so drop indentation and
-// whole-line comments first. The compiled image is the same. Build the
+let trimmed :=
+  | (dir : bytes) (trim full leaf : bytes) : u32 ->
+    run (dir, trim, full, append_bytes (dir, leaf), false, 0)
+
+// The units can exceed C0's 81,919 input bytes, so drop indentation and
+// whole-line comments first. The compiled images are the same. Build the
 // filter in a child so its buffers stay out of this arena.
 let trim_units :=
-  | (dir checker_full compare_full : bytes) : u32 -> (
+  | (dir checker_full evaluator_full compare_full : bytes) : u32 -> (
     let pid := checked (host_fork 0, "trim fork");
     match pid with
       | 0 -> (
         let trim := compile (dir, "lyren/build/native/bind_input.lr", "guards-trim");
-        let checker := append_bytes (dir, "guards-checker.lr");
-        let _ := run (dir, trim, checker_full, checker, false, 0);
-        let comparator := append_bytes (dir, "guards-compare.lr");
-        let _ := run (dir, trim, compare_full, comparator, false, 0);
+        let _ := trimmed dir trim checker_full "guards-checker.lr";
+        let _ := trimmed dir trim evaluator_full "guards-evaluator.lr";
+        let _ := trimmed dir trim compare_full "guards-compare.lr";
         process_exit 0
       )
       | _ -> expect_exit (pid, 0, "guards trim")
@@ -106,32 +135,58 @@ let copy_word :=
       copy_word names leaf start (i + 1)
     )
 
-// Run the checker's filter on one fixture with request C and append its
-// verdict to the open listing after the fixture's id.
-let check_fixture :=
-  | (dir buffer checker : bytes) (listing : u32) (id path : bytes) : u32 -> (
-    let request := append_bytes (dir, "guards-request");
-    let fd := checked (open_file (request, 577, 384), request);
-    let _ := write_part (fd, "C", 0, 1);
+// A filter's input: the request byte, then the fixture.
+let request_file :=
+  | (dir buffer request path : bytes) : bytes -> (
+    let file := append_bytes (dir, "guards-request");
+    let fd := checked (open_file (file, 577, 384), file);
+    let _ := write_part (fd, request, 0, 1);
     let _ := source_part (fd, buffer, path);
-    let _ := checked (host_close fd, request);
-    let said := append_bytes (dir, "guards-verdict");
-    let _ := run (dir, checker, request, said, false, 0);
+    let _ := checked (host_close fd, file);
+    file
+  )
+
+let starts_accepted :=
+  | (said : bytes) (n : u32) : bool -> match n < 8 with
+    | true  -> false
+    | false -> equal_prefix (said, "accepted", 8)
+
+// Check one fixture with the checker's filter and append `<id> <verdict>`
+// to the open listing. After an accepted verdict the evaluator's filter
+// runs the fixture, and its observation follows on the same line.
+let check_fixture :=
+  | (dir buffer : bytes) (listing : u32) (id path : bytes) : u32 -> (
+    let verdict := append_bytes (dir, "guards-verdict");
+    let checking := request_file dir buffer "C" path;
+    let _ := run (dir, append_bytes (dir, "guards-check"), checking, verdict, false, 0);
+    let said := alloc 256;
+    let n := checked (read_file (verdict, said), verdict);
+    let _ := require (0 < n, "empty verdict");
     let _ := write_part (listing, id, 0, size id);
     let _ := write_part (listing, " ", 0, 1);
-    source_part (listing, buffer, said)
+    let _ := write_part (listing, said, 0, n - 1);
+    match starts_accepted said n with
+      | false -> write_part (listing, "\n", 0, 1)
+      | true  -> (
+        let observed := append_bytes (dir, "guards-observed");
+        let running := request_file dir buffer "R" path;
+        let evaluator := append_bytes (dir, "guards-evaluate");
+        let _ := run (dir, evaluator, running, observed, false, 0);
+        let _ := write_part (listing, " ", 0, 1);
+        source_part (listing, buffer, observed)
+      )
   )
 
 let check_fixtures :=
-  | (dir buffer checker : bytes) (listing : u32) (base names : bytes) (i : u32) : u32 ->
+  | (dir buffer : bytes) (listing : u32) (base names : bytes) (i : u32) : u32 ->
     match i < (size names) with
       | false -> 0
       | true  -> (
         let stop := word_stop names i;
         let id := copy_word names (alloc (stop - i)) i 0;
         let path := append_bytes (base, append_bytes (id, ".lr"));
-        let _ := check_fixture dir buffer checker listing id path;
-        check_fixtures dir buffer checker listing base names (stop + 1)
+        let _ := check_fixture dir buffer listing id path;
+        check_fixtures dir buffer listing base names (stop + 1)
       )
 
 let fixture_names :=
@@ -146,16 +201,16 @@ let fixture_names :=
         fixture_names fd buffer base names (stop + 1)
       )
 
-// The checker's verdicts come first, then the rows, then every fixture.
-// Each fixture names its row in its first line.
+// The tools' lines come first, then the rows, then every fixture. Each
+// fixture names its row in its first line.
 let guard_input :=
-  | (dir buffer checker : bytes) : bytes -> (
+  | (dir buffer : bytes) : bytes -> (
     let path := append_bytes (dir, "guards-input");
     let fd := checked (open_file (path, 577, 384), path);
     let rows := "lyren/.x/tests/guards/";
     let cases := "tests/compiler/guards/cases/";
-    let _ := check_fixtures dir buffer checker fd rows (guard_rows 0) 0;
-    let _ := check_fixtures dir buffer checker fd cases (guard_cases 0) 0;
+    let _ := check_fixtures dir buffer fd rows (guard_rows 0) 0;
+    let _ := check_fixtures dir buffer fd cases (guard_cases 0) 0;
     let _ := source_part (fd, buffer, "lyren/.x/tests/guards.jsonl");
     let _ := source_part (fd, buffer, "tests/compiler/guards/cases.jsonl");
     let _ := fixture_names fd buffer rows (guard_rows 0) 0;
@@ -191,16 +246,19 @@ let main :=
     let dir := append_bytes (path_arg 2, "/");
     let buffer := alloc 65536;
     let parser := parser_part dir buffer;
-    let checker_full := checker_unit dir buffer parser;
-    let compare_full := comparator_unit dir buffer parser;
-    let _ := trim_units dir checker_full compare_full;
-    let checker_source := append_bytes (dir, "guards-checker.lr");
-    let checker := compile (dir, checker_source, "guards-check");
-    let compare_source := append_bytes (dir, "guards-compare.lr");
-    let comparator := compile (dir, compare_source, "guards-compare");
-    let input := guard_input dir buffer checker;
+    let shared := shared_part dir buffer;
+    let checker_full := checker_unit dir buffer parser shared;
+    let evaluator_full := evaluator_unit dir buffer parser shared;
+    let compare_full := comparator_unit dir buffer parser shared;
+    let _ := trim_units dir checker_full evaluator_full compare_full;
+    let _ := compile (dir, append_bytes (dir, "guards-checker.lr"), "guards-check");
+    let evaluate := append_bytes (dir, "guards-evaluator.lr");
+    let _ := compile (dir, evaluate, "guards-evaluate");
+    let compare := append_bytes (dir, "guards-compare.lr");
+    let comparator := compile (dir, compare, "guards-compare");
+    let input := guard_input dir buffer;
     let rows := append_bytes (dir, "guards-rows.out");
     let _ := replay_or_report dir comparator input rows;
     let _ := identical ("tests/compiler/guards/rows.txt", rows);
-    show "guard rows passed against the next-dialect checker\n"
+    show "guard rows passed against the next-dialect checker and evaluator\n"
   )

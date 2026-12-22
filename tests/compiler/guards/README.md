@@ -1,22 +1,31 @@
 # Guard scenario replay
 
-Suite 38 checks the [guard scenarios](../../../lyren/.x/tests/guards.jsonl)
-with the [next-dialect checker](../../../lyren/elaborate/), as a user would.
-[replay.lr](replay.lr) builds the checker's filter from the five parser
-sources and the checker, and a comparator from the parser,
-[rows.lr](rows.lr) and [check.lr](check.lr). Both units go through
-`bind_input.lr`, which drops indentation and whole-line comments.
+Suite 38 checks and runs the
+[guard scenarios](../../../lyren/.x/tests/guards.jsonl) as a user would,
+with the [next-dialect checker](../../../lyren/elaborate/) and the
+[reference evaluator](../../../lyren/interpret/). [replay.lr](replay.lr)
+builds three programs from the five parser sources: the checker's filter,
+the evaluator's filter and a comparator made of [rows.lr](rows.lr) and
+[check.lr](check.lr). Each unit goes through `bind_input.lr`, which drops
+indentation and whole-line comments.
 
-The suite runs the filter with request `C` on every
+The suite runs the checker's filter with request `C` on every
 [scenario program](../../../lyren/.x/tests/guards/) and
-[adjacent program](cases/) and writes `<id> <verdict>` for each. The
-comparator reads those lines, the scenario rows, the adjacent
+[adjacent program](cases/) and writes `<id> <verdict>` for each. After an
+`accepted` verdict, and only then, it runs the evaluator's filter with
+request `R` and appends its observation to the same line:
+
+```text
+fallback accepted entries 1 body recover drops recover value 2
+```
+
+The comparator reads those lines, the scenario rows, the adjacent
 [cases.jsonl](cases.jsonl) and the programs. Its output must match
-[rows.txt](rows.txt). The checker never shares a unit with the
-comparison, so neither can lean on the other's code.
+[rows.txt](rows.txt). Neither tool shares a unit with the comparison, so
+none of them can lean on another's code.
 
 The comparator never chooses a program or an answer by id. For each row
-it reads `expect` and the verdict of the program whose first line names
+it reads `expect` and the line of the program whose first line names
 that id. A row without a program is listed as pending, and a program
 without a row fails the replay.
 
@@ -29,6 +38,9 @@ without a row fails the replay.
   `when` slot. The comparator parses the program again to find the slots
   around the verdict's offset. A later consequence, such as a body using
   a payload the guard already moved, does not count.
+- An accepted program must run to completion, with every resource
+  dropped exactly once. Where a row names `entries` or `body`, the guard
+  entries and the body of the one selected arm must match.
 
 ## Adjacent cases
 
@@ -40,6 +52,9 @@ Each case changes one thing next to a scenario row.
 | [body_move](cases/body_move.lr) | move | A body may take the payload by value. |
 | [body_unique](cases/body_unique.lr) | unique | A body may lend the payload exclusively, then move it. |
 | [copy](cases/copy.lr) | capture | A guard may copy a copyable input and lend the payload. |
+| [retry](cases/retry.lr) | fallback | Two guards fail in order, and the next arm still owns the payload. |
+| [first](cases/first.lr) | commit | A guard that holds stops the arms, so a later guard is never entered. |
+| [keep](cases/keep.lr) | fallback | No arm takes the payload, so the match drops it once in `select`. |
 | [twice](cases/twice.lr) | commit | A body cannot move the payload twice. |
 | [resubject](cases/resubject.lr) | fallback | A match owns its subject, so a second match cannot. |
 | [numeric](cases/numeric.lr) | commit | A guard must be Boolean. |
@@ -59,23 +74,33 @@ Each of these changes made the replay fail when it was added.
 - Not raising the guard floor. Row move is then rejected outside the
   guard, at the body's second use.
 - Not checking the guard's effects. Row log is then accepted.
+- Not giving up the subject when an arm commits. Row commit then drops
+  the handle twice and does not complete.
+- Not recording guard entries. Row commit then reports no entry.
+- Making the candidate an owner and releasing it when its guard fails.
+  Row fallback then drops the handle once when the guard fails and again
+  in `recover`, and its run ends `invalid 2`.
 
 ## Run on Apple silicon
 
-Build each unit like any C0 unit after trimming it, then check one
-program with the filter.
+Build each unit like any C0 unit after trimming it, then check and run
+one program with the filters.
 
 ```text
 cat lyren/syntax/{arena,lexer,expressions,groups,clauses}.lr > parser.lr
-cat parser.lr lyren/elaborate/{arena,types,scope,expressions,guards}.lr \
-  lyren/elaborate/{declarations,print,report,main}.lr | trim > checker.lr
-cat parser.lr lyren/elaborate/print.lr \
-  tests/compiler/guards/{rows,check}.lr | trim > compare.lr
+cat lyren/elaborate/{words,print}.lr > shared.lr
+cat parser.lr lyren/elaborate/arena.lr shared.lr \
+  lyren/elaborate/{types,scope,expressions,guards,declarations}.lr \
+  lyren/elaborate/{report,main}.lr | trim > checker.lr
+cat parser.lr shared.lr lyren/interpret/{arena,values,evaluate}.lr \
+  lyren/interpret/{guards,run,observe,main}.lr | trim > evaluator.lr
+cat parser.lr shared.lr tests/compiler/guards/{rows,check}.lr \
+  | trim > compare.lr
 # c0, lower and ld each unit, then:
-printf C | cat - lyren/.x/tests/guards/log.lr | ./checker
+printf C | cat - lyren/.x/tests/guards/fallback.lr | ./checker
+printf R | cat - lyren/.x/tests/guards/fallback.lr | ./evaluator
 ```
 
-The filter prints `rejected effect@407`. Its trimmed unit has 74,168 of
-C0's 81,919 input bytes, and the comparator's 45,956. The whole suite
-took 3.8 s on Darwin, including both compilations and 21 runs of the
-filter.
+The trimmed units have 75,363, 66,074 and 52,573 of C0's 81,919 input
+bytes. The whole suite took 6.8 s on Darwin, including three
+compilations, 21 checks and 12 runs.
