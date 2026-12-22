@@ -1,4 +1,117 @@
 // lint: width=88
+// The one-shot compiler streams the module to stdout. Session builds
+// leave this file out and write the same sections into owned storage.
+let leb :=
+  | (n : u32) : u32 -> match n < 128 with
+    | true  -> write n
+    | false -> (
+      let _ := write (128 + (n % 128));
+      leb (n / 128)
+    )
+
+let parameter_types :=
+  | 0 -> 0
+  | n -> (
+    let _ := write 127;
+    parameter_types (n - 1)
+  )
+
+// Vector payload lengths below exclude the unsigned element count.
+let vector_header :=
+  | (id count length : u32) -> (
+    let _ = write id;
+    let _ = leb (length + (leb_width count));
+    leb count
+  )
+
+let emit_types :=
+  | (b : bytes) (args : u32) : u32 -> match args with
+    | 129 -> 0
+    | _   -> (
+      let _ = match get (b, signature_cell args) with
+        | 0 -> 0
+        | _ -> (
+          let _ = write 96;
+          let _ = leb args;
+          let _ = parameter_types args;
+          let _ = write 1;
+          write 127
+        );
+      emit_types b (args + 1)
+    )
+
+let emit_signatures :=
+  | (b : bytes) (i n : u32) : u32 -> match i == n with
+    | true  -> 0
+    | false -> (
+      let _ = leb (type_index b (live_slot b i));
+      emit_signatures b (i + 1) n
+    )
+
+let emit_export :=
+  | (b : bytes) (slot i : u32) -> (
+    let name = spelling b slot;
+    let end = seek b name 0;
+    let _ = leb (end - name);
+    let _ = emit_range b name end;
+    let _ = write 0;
+    leb i
+  )
+
+let emit_exports :=
+  | (b : bytes) (i n : u32) : u32 -> match i == n with
+    | true  -> 0
+    | false -> (
+      let slot = live_slot b i;
+      let _ = match get (b, slot + 7) with
+        | 1 -> emit_export b slot i
+        | _ -> 0;
+      emit_exports b (i + 1) n
+    )
+
+let emit_locals :=
+  | 0 -> write 0
+  | n -> (
+    let _ = write 1;
+    let _ = leb n;
+    write 127
+  )
+
+let emit_body :=
+  | (b : bytes) (slot : u32) -> (
+    let start = block_start b slot;
+    let length = value_at (b, (spelling b slot) - 6);
+    let _ = leb (body_length b slot);
+    let _ = emit_locals (value_at (b, start - 3));
+    let _ = emit_range b start (start + length);
+    let _ = write 32;
+    let _ = leb (value_at (b, start - 6));
+    write 11
+  )
+
+let emit_bodies :=
+  | (b : bytes) (i n : u32) : u32 -> match i == n with
+    | true  -> 0
+    | false -> (
+      let _ = emit_body b (live_slot b i);
+      emit_bodies b (i + 1) n
+    )
+
+let emit_module :=
+  | (b : bytes) (n public : u32) -> (
+    let (types, signatures) = number_types b 0 0 0;
+    let (refs, names, code) = prepare_sections b 0 n 0 0 0;
+    let _ = emit ("\x00asm\x01\x00\x00\x00", 0);
+    let _ = vector_header 1 types signatures;
+    let _ = emit_types b 0;
+    let _ = vector_header 3 n refs;
+    let _ = emit_signatures b 0 n;
+    let _ = vector_header 7 public names;
+    let _ = emit_exports b 0 n;
+    let _ = vector_header 10 n code;
+    emit_bodies b 0 n
+  )
+
 // Only function declarations introduce a second opening brace. The
 // verifier has proved that every interned name has one declaration.
 let compile_wire :=
