@@ -126,6 +126,77 @@ An omitted parameter creates a scoped unknown. It does not imply erasure.
    and its scope. Require explicit evidence or an annotation. An editor
    may show a partial result. No unresolved term enters a published build.
 
+## Higher-rank parameters
+
+The public target is predicative checking at arbitrary finite rank with
+limited inference from uses (D). Bidirectional checking with explicit or
+contextual domains (A) is an internal development step. There is no A-only
+public edition, setting or separate acceptance table. The existing explicit
+dependent fragment remains a way to exercise the underlying rules.
+
+### Check a known domain
+
+A function parameter can itself accept type parameters. Use its complete
+domain from a binder annotation or an enclosing expected function type.
+Open universal binders with fresh rigid names when checking a polymorphic
+argument. Instantiate omitted parameters freshly at each application.
+Never instantiate the function just once and then share that choice across
+all its calls. Passing the entire function to a polymorphic domain preserves
+its binders. Reject escaping rigid names. Respect universe levels even at
+higher rank. No self-typed universe or unrestricted impredicative inference
+is needed.
+
+```lr
+let poly := {a : type 0} -> a -> a
+
+let use : poly -> (u32, bool) :=
+  | f -> (f (u32 7), f true)
+
+let forward :=
+  | f -> (f true, use f)
+```
+
+In `use`, the outer signature supplies the domain of `f`. In `forward`,
+the direct argument to `use` supplies that same domain. The earlier call
+`f true` checks against its own instantiation. Reversing the two fields
+changes the order of the results but preserves the domain of `f`.
+
+### Infer from a whole-function use
+
+For an unannotated clause parameter without an expected domain:
+
+1. Collect direct uses of the parameter itself as an argument to an
+   already resolved, statically known function. Consider only an independently
+   determined polymorphic domain, after ordinary alias unfolding and checked
+   substitution of independent earlier arguments. It must be expressible
+   in the parameter's original scope. No unresolved unknown, later binder,
+   branch-local witness or choice depending on the parameter may enter it.
+2. Compare these demands by checked conversion, respecting binder modes,
+   effects and usage. They must agree up to conversion. Reject disagreement.
+   Never take the first use, rank candidates by search cost or invent a
+   common generalization. Do not search through wrappers, coercions,
+   overloaded heads, optional proof resolution or future callers.
+3. If there is one such domain, check the whole clause against it, including
+   earlier uses. Collection does not execute or reorder expressions. If
+   there is none, retain ordinary monomorphic parameter inference. Where
+   that fails, request the missing parameter type. Unannotated ordinary
+   functions such as `let id := | x -> x` still generalize at the binding.
+4. Recheck the explicit term with the same rules as the handwritten form.
+   Instantiating twice still requires two permitted calls. It cannot copy
+   a one-shot closure, repeat a captured effect for free or relax a loan.
+   Record the inferred domain in the interface and type preview.
+
+Thus `| f -> (f (u32 7), f true)` alone lacks a polymorphic domain.
+Both an identity-shaped interface and a constant-result interface could
+support those inputs. Supply a signature. Increasing proof fuel or adding
+a concrete caller cannot repair the definition. This restriction concerns
+inference only. Explicit domains may be dependent or nested more deeply.
+
+Before exposing the feature, compare [paired cases](../tests/elaboration/README.md#higher-rank-parameters)
+for inferred and written domains, including failure under conflicting
+demands in either traversal order. Unsupported cases cannot count as
+successful rejections.
+
 ## Borrowed views
 
 **One public contract.** The first public implementation of implicit views

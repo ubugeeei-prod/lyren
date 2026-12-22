@@ -13,6 +13,8 @@ The same source can be replayed directly, for example
 | Input | Expected result |
 | --- | --- |
 | [evidence](../dependent/evidence.lr) | Accept identity at two types, alias conversion under an abstract family and selection by input domain. |
+| [rank two](../dependent/rank_two.lr) | Use one universally quantified argument at u32 and bool in the same body. |
+| [monomorphic argument](../dependent/reject/monomorphic.lr) | Reject an argument restricted to u32 even if the consumer only uses that instance. |
 | [opaque index](../dependent/reject/opaque_index.lr) | Reject replacing an arbitrary index with seven. |
 | [alias split](../dependent/reject/alias_split.lr) | Reject treating a transparent alias as a disjoint overload head. |
 | [unknown domain](../dependent/reject/unknown_domain.lr) | Reject dispatch on a generic value, even with a single concrete caller. |
@@ -94,3 +96,19 @@ The internal built-in milestone can exercise the `builtin` rows alone.
 It has no separate expected answers. All rows are required for publication.
 For accepted insertions compare explicit and inferred lowering, including
 evaluation count, effects, allocation, metadata and retained payload.
+
+## Higher-rank parameters
+
+[rank.jsonl](rank.jsonl) follows the module protocol of cases.jsonl.
+Each row stands alone. Compare `expect.domain`, when present, with the
+first parameter type of `target` up to checked conversion. The expected
+name refers to an alias in the same row. Compare the inferred core of
+`from_use` with `written` up to binder renaming and omitted arguments.
+In `reordered` only the domain comparison remains the same. Never reorder
+runtime results. Require rejection for the recorded semantic reason,
+independent of diagnostics. Unknown syntax is unsupported.
+
+The public [contract](../../spec/elaboration.md#higher-rank-parameters)
+has one oracle. The two explicit CLI controls above run today. The rows
+here await the full-language adapter, including implicit insertion and
+inference from independently known whole-function uses.
