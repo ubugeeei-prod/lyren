@@ -126,9 +126,11 @@ relocated B0 index of its subject, the first of `change`, `add`, `seven`,
 `measure`, `tally`, `outer` and `keep` that it defines, the widths of its
 input and result and the index of `inner`, or 0, before the image. The
 backend under test, `lower3`, turns the image into an ordinary static
-ELF. Then [adapter.lr](adapter.lr), linked with the modules, checks the
-widths against the subject's C signature and links the ELF with a peer
-written from the psABI, not from `c_lower`.
+ELF. [peers.lr](peers.lr) writes each peer from the psABI, not from
+`c_lower`, and [adapter.lr](adapter.lr), linked with the modules, checks
+the widths against the subject's C signature and links the ELF with the
+peers. Keeping the peers out of the linker leaves its unit about 11 KB
+below C0's source limit.
 
 | Direction | Program | Peer | Runs |
 | --- | --- | --- | --- |
