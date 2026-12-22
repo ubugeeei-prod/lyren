@@ -63,7 +63,7 @@ quantity    = "0" | "1" | name | "(" quantity ")"
 group       = "(" [elements] ")" | "{" [elements] "}"
 elements    = element ("," element)* [","] | element (";" element)* [";"]
 element     = binding | sum | expression [":" expression] [":=" expression]
-binding     = "let" atom+ [":" expression] ":=" expression   -- then ";"
+binding     = "let" atom+ [":" expression] ":=" ["with"] expression -- then ";"
 sum         = ("|" atom*)+                   -- the first header ends at | or )
 ```
 
@@ -105,7 +105,12 @@ any other scalar outside these sets is one error token.
    around a quantity add no arithmetic.
 8. A `let` at the start of a group element is a local binding, and a
    semicolon ends it, as in `(let x := 1; x + 1)`. Elsewhere a `let`
-   starts the next declaration.
+   starts the next declaration. A `with` right after `:=` passes the
+   rest of the sequence as the final callback of the value, as in
+   `(let _ := with alloc r; sample ())`, which
+   [the language chapter](../.x/spec/02-language.md) reads as
+   `alloc r (| _ -> sample ())`. The binding keeps `with` as its detail
+   and its tree prints `(with (_) (app alloc r))`.
 9. Leading bars in a constructor list keep the declaration grammar, which
    parenthesizes a sum. When a group element starts with a bar, the token
    after its first header decides: an arrow, a guard or a result type
@@ -165,6 +170,7 @@ before it.
 | `(a; x := 2)` | the update keeps `(missing semicolon)` |
 | `(\| x \| y -> 1)` | a sum of `x` and `y` keeps `-> 1` as an error |
 | `(let x := 1)` | the binding keeps `(missing body)` |
+| `(let x := with; x)` | the binding keeps `(missing value)` after `with` |
 | `let f := (a;` then `let g := 0` | the group closes before `let g`, which stays a declaration |
 
 A local binding that reaches the end of input or another `let` without
@@ -198,7 +204,7 @@ spelling. Every other node is a parenthesized list.
 | Field, update, rename | `(field x 1)`, `(update x 2)`, `(rename local answer)` |
 | Selection, prefix | `(. ieee equal)`, `(- 0.0)` |
 | Declaration, unit | `(let f value)`, `(unit ...)` |
-| Local binding | `(let (x) value)`, its patterns in a list |
+| Local binding | `(let (x) value)`, its patterns in a list, or `(with (x) value)` |
 | Sum | `(sum (none) (some a))`, each constructor's atoms in a list |
 
 A node record keeps its kind, a detail byte, its height and its byte
