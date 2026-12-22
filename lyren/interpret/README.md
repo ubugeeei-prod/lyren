@@ -35,7 +35,7 @@ resolutions that the checker's request `E` wrote for the same image
 follow the image. Each must name an application in the image and a
 nominal declaration of the unit, the table must end the input and hold at
 most 256 records, or nothing runs and the filter prints
-`unsupported tree`. Trimmed, the filter takes 64,343 bytes and 15,560
+`unsupported tree`. Trimmed, the filter takes 67,774 bytes and 16,433
 of C0's 21,999 tokens.
 
 ```text
@@ -140,15 +140,29 @@ Here `make` returned `(| () -> n)` and main called it after `make`'s
 frame ended.
 
 A capture shares its value, so it may own no resource and hold no
-future, which `.await` consumes. Whether a body lends an owner's
-captured handle or consumes it, which would move it into the clause
-value where it is made, is a fact of the checker's types that the image
-does not carry. Making a clause value or a future whose source names an
-owner of a resource of its surroundings, or a place that holds a future,
-is therefore unsupported. Sharing a future would let a clause called
-twice await it twice. A name counts by its spelling, so a text or a
-shadowing input that spells it counts too. A resource or a future that
-the body never names does not stop it.
+future, which `.await` consumes. The checker moves into a clause value,
+where it is made, each owner that its body consumes, and lends the
+owners that it only lends. The image does not carry that decision, so
+the evaluator finds it again where it can. An owner whose every use
+inside is an argument of a `ref` or `mut` input of a declared function
+of one clause, or the cell that `cell.set` writes, is lent, and the
+capture keeps a view of it. That callee must be the one the body calls
+at run time: no local or capture of the maker and no input of the clause
+value may spell it, and the walk stops at any pattern inside the body,
+which could bind it, and at a fifth nested expression, parentheses
+aside, so that it stays within B0's native frames at the depth limit.
+Any other owner of a resource that the body names makes the clause
+value or the future unsupported 5, and so does any place that holds a
+future, by its spelling, even in a text or as a shadowing input.
+Sharing a future would let a clause called twice await it twice.
+
+```text
+$ printf L | cat - capture_lend.image | interpret
+entries 0 body - drops check value 5
+```
+
+Here the clause value lent `check`'s own handle to `probe`, and
+`check`'s frame dropped it after the call.
 
 A view, such as a `ref` or `mut` input, only lends what its owner holds,
 and nothing can consume a loan, so a capture keeps a view as it is, and
@@ -258,7 +272,7 @@ outcome.
 | events | 512 |
 | resources | 2,048 |
 | values | 4,096 records of 16 bytes |
-| steps | 40,000, within the native fuel of B0 code, counting one per declaration of its name's bucket or capture a name lookup compares and one per source byte a capture check scans |
+| steps | 40,000, within the native fuel of B0 code, counting one per declaration of its name's bucket or capture a name lookup compares, one per source byte a capture check scans and one per node the lending walk visits |
 | depth | 31 nested evaluations, constructions and applications of leftover arguments, within B0's 255 native frames |
 | resolutions | 256 resolved `default` calls, read before the run |
 
@@ -290,12 +304,13 @@ byte, which every evaluation does several times.
 
 ## Not yet
 
-Captures and partial applications that own a resource or hold a future,
-suspension itself, loans kept inside other values, the exclusivity of a
-`mut` loan taken as a value, products other than records, field
-projection, sums beyond `option`, local `let`, effects other than `log`
-and `fail`, handlers of a failure, destructors with effects, constructor
-clauses and top-level values that hold resources are missing. The
+Captures that consume an owner's resource or lend it beyond the walk,
+partial applications that own one, captures of a future, suspension
+itself, loans kept inside other values, the exclusivity of a `mut` loan
+taken as a value, products other than records, field projection, sums
+beyond `option`, local `let`, effects other than `log` and `fail`,
+handlers of a failure, destructors with effects, constructor clauses
+and top-level values that hold resources are missing. The
 [execution suite](../../tests/compiler/execution/) keeps a clause value
-that names an owner's handle of its surroundings, and a partial
+that consumes an owner's handle of its surroundings, and a partial
 application that keeps one, as unsupported runs.
