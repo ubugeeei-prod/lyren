@@ -1,0 +1,398 @@
+// Probes of lyren/compiler/backends/native/abi_calls.lr after words.lr:
+// where the arguments and the result of a C call live, spelled from the
+// lowered signature. probes.lr answers the rows with them.
+
+let x86_core_name :=
+  | (n : u32) : bytes -> match n with
+    | 0 -> "RAX"
+    | 1 -> "RCX"
+    | 2 -> "RDX"
+    | 6 -> "RSI"
+    | 7 -> "RDI"
+    | 8 -> "R8"
+    | 9 -> "R9"
+    | _ -> joined ("core ", decimal n)
+
+let home_name :=
+  | (target_key : c_target, home : c_home) : bytes -> match home with
+    | c_core n             -> match target_key with
+      | linux_sysv64  -> x86_core_name n
+      | board_aapcs32 -> joined ("r", decimal n)
+    | c_float_register n   -> joined ("XMM", decimal n)
+    | c_stack_at offset_at -> joined ("stack ", decimal offset_at)
+
+let homes :=
+  | (target_key : c_target, pieces : c_pieces) : bytes -> match pieces with
+    | c_pieces_end                -> alloc 0
+    | c_piece (_, _, home, later) -> (
+      let here := home_name (target_key, home);
+      match later with
+        | c_pieces_end -> here
+        | c_piece _    -> joined (here, joined ("+", homes (target_key, later)))
+    )
+
+let passed_homes :=
+  | (target_key : c_target, passed : c_passed) : bytes -> match passed with
+    | c_passed_end                -> "no arguments"
+    | c_passed_as (pieces, later) -> (
+      let here := homes (target_key, pieces);
+      match later with
+        | c_passed_end  -> here
+        | c_passed_as _ -> listed (here, passed_homes (target_key, later))
+    )
+
+let returned_homes :=
+  | (target_key : c_target, returned : c_returned) : bytes -> match returned with
+    | c_returns_nothing               -> "no result"
+    | c_returns_in pieces             -> joined ("result ", homes (target_key, pieces))
+    | c_returns_through (home, again) -> (
+      let through := joined ("result through ", home_name (target_key, home));
+      match again with
+        | c_pieces_end -> through
+        | c_piece _    -> (
+          let returned_again := joined ("returned in ", homes (target_key, again));
+          spaced (through, returned_again)
+        )
+    )
+
+let position_words :=
+  | (position : u32) : bytes -> match position with
+    | 0 -> "result"
+    | _ -> joined ("parameter ", decimal position)
+
+// Every argument's homes, then the result's, or why the call is refused.
+let call_words :=
+  | (target_key : c_target, result : c_result, params : c_params) : bytes ->
+    match c_lower (target_key, result, params) with
+      | c_lowered (returned, passed)       -> (
+        let arguments := passed_homes (target_key, passed);
+        joined (arguments, joined ("; ", returned_homes (target_key, returned)))
+      )
+      | c_too_many_params                  -> "refused, too many parameters"
+      | c_unlowered (position, reason, at) ->
+        spaced (position_words position, refusal_words (reason, at))
+
+let last_pieces :=
+  | (passed : c_passed) : c_pieces -> match passed with
+    | c_passed_end                -> c_pieces_end
+    | c_passed_as (pieces, later) -> match later with
+      | c_passed_end  -> pieces
+      | c_passed_as _ -> last_pieces later
+
+// The home of the last argument of a long call.
+let last_words :=
+  | (target_key : c_target, params : c_params) : bytes ->
+    match c_lower (target_key, c_void, params) with
+      | c_lowered (_, passed)              -> (
+        let last := homes (target_key, last_pieces passed);
+        joined ("last argument ", last)
+      )
+      | c_too_many_params                  -> "refused, too many parameters"
+      | c_unlowered (position, reason, at) ->
+        spaced (position_words position, refusal_words (reason, at))
+
+// The piece holding byte at of a value: its first byte, its length and its
+// home. Every member byte lies in some piece.
+let piece_at :=
+  | (pieces : c_pieces, at : u32) : (u32, u32, c_home) -> match pieces with
+    | c_pieces_end                       -> (0, 0, c_stack_at 0)
+    | c_piece (from, count, home, later) -> match true with
+      | _ when at < from           -> piece_at (later, at)
+      | _ when (at - from) < count -> (from, count, home)
+      | _                          -> piece_at (later, at)
+
+// The member bytes in [from, stop) of a value.
+let member_bytes :=
+  | (target_key : c_target, fields : c_members, laid : c_layout, from : u32,
+     stop : u32, i : u32, n : u32) : u32 -> match fields with
+    | c_members_end           -> n
+    | c_member (_, ty, later) -> (
+      let at := c_member_offset (laid, i);
+      let inside := match at < from with
+        | true  -> false
+        | false -> at < stop;
+      let counted := match inside with
+        | true  -> n + (c_type_size (target_key, ty))
+        | false -> n;
+      member_bytes (target_key, later, laid, from, stop, i + 1, counted)
+    )
+
+// Whether a register piece holds bytes of no member: padding the callee
+// ignores.
+let register_padding :=
+  | (target_key : c_target, fields : c_members, laid : c_layout, pieces : c_pieces)
+    : bool -> match pieces with
+    | c_pieces_end                       -> false
+    | c_piece (from, count, home, later) -> (
+      let held := member_bytes (target_key, fields, laid, from, from + count, 0, 0);
+      let in_register := match home with
+        | c_core _           -> true
+        | c_float_register _ -> true
+        | c_stack_at _       -> false;
+      match in_register with
+        | true  -> match held < count with
+          | true  -> true
+          | false -> register_padding (target_key, fields, laid, later)
+        | false -> register_padding (target_key, fields, laid, later)
+    )
+
+// first..last of length units starting at first.
+let range_words :=
+  | (first : u32, length : u32) : bytes -> (
+    let last := (first + length) - 1;
+    joined (decimal first, joined ("..", decimal last))
+  )
+
+// Each member's register, bit range and value, as in "RDI bits 0..7 = 1 and
+// 32..63 = 40": one phrase per register, members joined with and. The
+// values hold one word per member.
+let register_bits :=
+  | (target_key : c_target, fields : c_members, laid : c_layout, pieces : c_pieces,
+     values_text : bytes, i : u32, previous : bytes) : bytes -> match fields with
+    | c_members_end           -> alloc 0
+    | c_member (_, ty, later) -> (
+      let at := c_member_offset (laid, i);
+      let (from, _, home) := piece_at (pieces, at);
+      let width_bits := 8 * (c_type_size (target_key, ty));
+      let bits := range_words (8 * (at - from), width_bits);
+      let value_text := decimal (c_word (values_text, i * 4));
+      let valued := joined (bits, joined (" = ", value_text));
+      let register := home_name (target_key, home);
+      let opened := spaced (register, joined ("bits ", valued));
+      let phrase := match true with
+        | _ when same_text (register, previous) -> joined (" and ", valued)
+        | _ when i == 0                         -> opened
+        | _                                     -> joined (", ", opened);
+      let rest :=
+        register_bits (target_key, later, laid, pieces, values_text, i + 1, register);
+      joined (phrase, rest)
+    )
+
+// Where a member sits: a whole piece, the low byte or bits of a register,
+// or bytes of the stack.
+let place_words :=
+  | (target_key : c_target, piece : (u32, u32, c_home), at : u32, width : u32)
+    : bytes -> (
+    let (from, count, home) := piece;
+    let register := home_name (target_key, home);
+    let bits := range_words (8 * (at - from), 8 * width);
+    let some_bits := spaced (joined ("bits ", bits), joined ("of ", register));
+    match home with
+      | c_stack_at offset_at -> (
+        let first := offset_at + (at - from);
+        joined ("stack bytes ", range_words (first, width))
+      )
+      | c_core _             -> match true with
+        | _ when width == count -> register
+        | _ when at == from     -> match width with
+          | 1 -> joined ("low byte of ", register)
+          | _ -> some_bits
+        | _                     -> some_bits
+      | c_float_register _   -> register
+  )
+
+// Each member's place, as in "tag in low byte of r1 and count in r2".
+let member_places :=
+  | (target_key : c_target, fields : c_members, laid : c_layout, pieces : c_pieces,
+     i : u32) : bytes -> match fields with
+    | c_members_end               -> alloc 0
+    | c_member (label, ty, later) -> (
+      let at := c_member_offset (laid, i);
+      let width := c_type_size (target_key, ty);
+      let place := place_words (target_key, piece_at (pieces, at), at, width);
+      let here := spaced (label, joined ("in ", place));
+      match later with
+        | c_members_end -> here
+        | c_member _    -> (
+          let others := member_places (target_key, later, laid, pieces, i + 1);
+          spaced (here, joined ("and ", others))
+        )
+    )
+
+// The header laid out on a target. A refusal leaves no member to spell, so
+// the row's words differ and the probe traps.
+let header_layout :=
+  | (target_key : c_target) : c_layout -> match c_lay_out (target_key, header 0) with
+    | c_laid_out laid -> laid
+    | c_refused _     -> c_layout (0, 1, alloc 0)
+
+// ly_change of the peer fixtures: flip the low bit of the tag and add 2 to
+// the count, wrapping.
+let change :=
+  | (tag : u32, count_value : u32) : (u32, u32) ->
+    ((tag + 1) - (2 * (tag % 2)), count_value + 2)
+
+let header_values :=
+  | (fields_value : (u32, u32)) : bytes -> (
+    let (tag, count_value) := fields_value;
+    let text := alloc 8;
+    let _ := c_put_word (text, 0, tag);
+    let _ := c_put_word (text, 4, count_value);
+    text
+  )
+
+let change_call :=
+  | (target_key : c_target) : c_call -> (
+    let shape := c_struct (header 0);
+    c_lower (target_key, c_returning shape, c_param (shape, c_params_end))
+  )
+
+let first_pieces :=
+  | (passed : c_passed) : c_pieces -> match passed with
+    | c_passed_end            -> c_pieces_end
+    | c_passed_as (pieces, _) -> pieces
+
+// The registers of ly_change (tag 1, count 40) on linux_sysv64 at the call
+// and at the return, and whether they hold padding.
+let reg_phrases :=
+  | (returned : c_returned, argument_pieces : c_pieces) : bytes -> match returned with
+    | c_returns_in result_pieces -> (
+      let x86 := linux_sysv64;
+      let fields := header 0;
+      let laid := header_layout x86;
+      let input := (1, 40);
+      let output := change input;
+      let at_call :=
+        register_bits (x86, fields, laid, argument_pieces, header_values input, 0, "");
+      let at_return :=
+        register_bits (x86, fields, laid, result_pieces, header_values output, 0, "");
+      let padded := match register_padding (x86, fields, laid, argument_pieces) with
+        | true  -> true
+        | false -> register_padding (x86, fields, laid, result_pieces);
+      let phrases := listed (at_call, at_return);
+      match padded with
+        | true  -> listed (phrases, "ignore padding")
+        | false -> phrases
+    )
+    | c_returns_nothing          -> "no result"
+    | c_returns_through _        -> returned_homes (linux_sysv64, returned)
+
+let reg_words :=
+  | (_ : u32) : bytes -> match change_call linux_sysv64 with
+    | c_lowered (returned, passed) -> reg_phrases (returned, first_pieces passed)
+    | c_too_many_params            -> "refused, too many parameters"
+    | c_unlowered _                -> "refused"
+
+// Where the result of ly_change lives on board_aapcs32 and where the
+// members of its argument sit.
+let sret_phrases :=
+  | (returned : c_returned, argument_pieces : c_pieces) : bytes -> (
+    let laid := header_layout board_aapcs32;
+    let places := member_places (board_aapcs32, header 0, laid, argument_pieces, 0);
+    let input := joined ("input ", places);
+    match returned with
+      | c_returns_through (home, _) -> (
+        let holder := home_name (board_aapcs32, home);
+        listed (joined (holder, " holds result address"), input)
+      )
+      | c_returns_in _              -> (
+        let held := returned_homes (board_aapcs32, returned);
+        listed (held, input)
+      )
+      | c_returns_nothing           -> listed ("no result", input)
+  )
+
+let sret_words :=
+  | (_ : u32) : bytes -> match change_call board_aapcs32 with
+    | c_lowered (returned, passed) -> sret_phrases (returned, first_pieces passed)
+    | c_too_many_params            -> "refused, too many parameters"
+    | c_unlowered _                -> "refused"
+
+// n parameters of one scalar type, then tail.
+let scalars :=
+  | (ty : c_type, n : u32, tail : c_params) : c_params -> match n with
+    | 0 -> tail
+    | _ -> scalars (ty, n - 1, c_param (c_scalar ty, tail))
+
+let words_of :=
+  | (n : u32, tail : c_params) : c_params -> scalars (c_unsigned 32, n, tail)
+
+let record_param :=
+  | (fields : c_members, tail : c_params) : c_params -> c_param (c_struct fields, tail)
+
+let record_result :=
+  | (fields : c_members) : c_result -> c_returning (c_struct fields)
+
+let both_calls :=
+  | (result : c_result, params : c_params) : bytes -> (
+    let linux_words := call_words (linux_sysv64, result, params);
+    both_words (linux_words, call_words (board_aapcs32, result, params))
+  )
+
+let both_lasts :=
+  | (params : c_params) : bytes -> (
+    let linux_words := last_words (linux_sysv64, params);
+    both_words (linux_words, last_words (board_aapcs32, params))
+  )
+
+let quads :=
+  | (n : u32) : c_members -> match n with
+    | 2 -> pair_of (c_unsigned 64, c_unsigned 64)
+    | _ -> three_of (c_unsigned 64, c_unsigned 64, c_unsigned 64)
+
+// A record passed and returned by value.
+let record_both :=
+  | (label : bytes, fields : c_members) : (bytes, bytes) ->
+    (label, both_calls (record_result fields, record_param (fields, c_params_end)))
+
+// Calls next to abi_reg and abi_sret: register order, records of one, two
+// and three eightbytes, SSE classes, exhausted registers, an argument split
+// between registers and the stack, small and large results, and the
+// parameter limit.
+let adjacent_call :=
+  | (i : u32) : (bytes, bytes) -> match i with
+    | 0  -> (
+      let added := c_returning (c_scalar (c_unsigned 32));
+      ("ly_add (u32,u32) -> u32", both_calls (added, words_of (2, c_params_end)))
+    )
+    | 1  -> record_both ("header -> header", header 0)
+    | 2  -> record_both ("(u64,u64) -> (u64,u64)", quads 2)
+    | 3  -> record_both ("(u64,u64,u64) -> (u64,u64,u64)", quads 3)
+    | 4  -> record_both ("(f64,u64) -> (f64,u64)", pair_of (c_float 64, c_unsigned 64))
+    | 5  -> (
+      let single := c_returning (c_scalar (c_float 32));
+      let floats := record_param (pair_of (c_float 32, c_float 32), c_params_end);
+      ("(f32,f32) -> f32", both_calls (single, floats))
+    )
+    | 6  -> ("seven u32 -> void", both_calls (c_void, words_of (7, c_params_end)))
+    | 7  -> (
+      let after := record_param (quads 2, words_of (1, c_params_end));
+      ("five u32, (u64,u64), u32 -> void", both_calls (c_void, words_of (5, after)))
+    )
+    | 8  -> (
+      let doubles := scalars (c_float 64, 9, c_params_end);
+      ("nine f64 -> void", both_calls (c_void, doubles))
+    )
+    | 9  -> (
+      let wide := record_result (quads 3);
+      ("six u32 -> (u64,u64,u64)", both_calls (wide, words_of (6, c_params_end)))
+    )
+    | 10 -> (
+      let split := words_of (3, record_param (header 0, c_params_end));
+      ("three u32, header -> void", both_calls (c_void, split))
+    )
+    | 11 -> (
+      let tail := record_param (header 0, words_of (1, c_params_end));
+      ("three u32, header, u32 -> void", both_calls (c_void, words_of (3, tail)))
+    )
+    | 12 -> (
+      let stacked := words_of (4, record_param (header 0, c_params_end));
+      ("four u32, header -> void", both_calls (c_void, stacked))
+    )
+    | 13 -> (
+      let small := record_result (three_of (c_unsigned 8, c_unsigned 8, c_unsigned 16));
+      ("void -> (u8,u8,u16)", both_calls (small, c_params_end))
+    )
+    | 14 -> (
+      let five := record_result (uniform (5, c_members_end));
+      ("void -> five u8", both_calls (five, c_params_end))
+    )
+    | 15 -> (
+      let truth := c_returning (c_scalar c_boolean);
+      let pointed := c_param (c_scalar c_address, c_params_end);
+      let mixed := c_param (c_scalar c_boolean, pointed);
+      ("(bool,address) -> bool", both_calls (truth, mixed))
+    )
+    | 16 -> ("127 u32 -> void", both_lasts (words_of (127, c_params_end)))
+    | 17 -> ("128 u32 -> void", both_lasts (words_of (128, c_params_end)))
+    | _  -> ("", "")

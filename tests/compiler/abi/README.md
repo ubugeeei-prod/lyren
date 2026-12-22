@@ -1,9 +1,9 @@
 # C boundary probes
 
 Suite 44 of the [native replay](../native/) runs [replay.lr](replay.lr).
-It joins the [C profile module](../../../lyren/compiler/backends/native/abi.md)
-with [words.lr](words.lr) and [probes.lr](probes.lr), compiles the unit
-with the suite's C0 and runs it once with
+It joins the [C profile modules](../../../lyren/compiler/backends/native/abi.md)
+with [words.lr](words.lr), [calls.lr](calls.lr) and [probes.lr](probes.lr),
+compiles the unit with the suite's C0 and runs it once with
 [abi.jsonl](../../../lyren/.x/tests/abi.jsonl) on stdin. The run must exit
 0 with empty stderr, and its listing must match [rows.txt](rows.txt).
 
@@ -21,6 +21,12 @@ the number of checked rows.
 | `abi_layout` | The header contract with count claimed at offset 1 |
 | `abi_padding` | The header image 01ffffff28000000, padding bytes ff |
 | `abi_bad_bool` | Byte 2 lifted as a Boolean |
+| `abi_reg` | ly_change on x86_64-linux-none: each member's register bits at the call and the return, values from `change` in [calls.lr](calls.lr), and padding inside those registers |
+| `abi_sret` | ly_change on thumbv7m-none-eabi: where the result lives and where the argument's members sit |
+
+`change` is the provider of the [peer fixtures](../../../lyren/.x/tests/interop/README.md)
+written in S0. It flips the low bit of the tag and adds 2 to the count,
+so tag 1 count 40 returns tag 0 count 42.
 
 The adjacent records show tail padding, flat placement of (u8,u8,u32)
 where nested pairs would take 12 bytes, the address width and members
@@ -33,15 +39,31 @@ zero padding, reject one byte short and one byte long, read and reject
 a Boolean member, read a u64 above 2^32 and a negative i32, and lift
 bytes 0, 1 and 255.
 
+The adjacent calls list every argument's homes, then the result's, on
+both targets: ly_add, the header both ways, records of two and three
+eightbytes, SSE and mixed eightbytes, seven integer arguments, a record
+that no longer fits in registers followed by an integer that still
+does, nine doubles, a result in memory before six integers, a header
+split between r3 and the stack, the stack after that split, a header
+after four words, results of four and five bytes, Booleans and
+addresses, and 127 and 128 parameters around the limit. The board
+refuses each 64-bit or floating value.
+
 Expected values come from the row's expect and, for adjacent cases, from
-the rules in [35-abi.md](../../../lyren/.x/spec/35-abi.md#native) and the
-[board contract](../../../lyren/.x/spec/36-freestanding.md#board-contract).
-The C declarations in the [peer fixtures](../../../lyren/.x/tests/interop/README.md)
-assert the same header size, alignment and offset.
+the rules in [35-abi.md](../../../lyren/.x/spec/35-abi.md#native), the
+[board contract](../../../lyren/.x/spec/36-freestanding.md#board-contract),
+section 3.2.3 of the [System V AMD64 psABI](https://gitlab.com/x86-psABIs/x86-64-ABI)
+and stages A to C of [AAPCS32](https://github.com/ARM-software/abi-aa/blob/main/aapcs32/aapcs32.rst).
+The C declarations in the peer fixtures assert the same header size,
+alignment and offset.
+
+`abi_reg` and `abi_sret` are checked at the lowering: the homes are the
+lowering's decisions and the values come from running `change`. No
+adapter moves values into those homes yet, so no foreign caller has
+exercised these conventions against Lyren code.
 
 ## Pending rows
 
-- Lowered signatures: `abi_reg` and `abi_sret`
 - Spans and status results: `abi_pointer`, `abi_length`, `abi_empty`,
   `abi_overflow` and `abi_status`
 - Ownership, callbacks and failure: `abi_owner`, `abi_release`,

@@ -59,17 +59,38 @@ Only member bytes are read, so padding never matters. A Boolean member
 must hold 0 or 1, as checked by `c_lift_boolean`. The values are two
 words per member, low then high. Signed members keep their bits.
 
+## Calls
+
+[abi_calls.lr](abi_calls.lr) follows abi.lr. `c_lower (target, result,
+params)` decides where each argument and the result of a C call live. A
+parameter or result is a scalar or a record, and a scalar is laid out as
+a record of one member. Each value becomes pieces: bytes `[from, from +
+count)` in a core register, a floating register or at a byte offset of
+the stack argument area. Core registers use their encoding numbers.
+
+| Target | Arguments | Result |
+| --- | --- | --- |
+| `linux_sysv64` | Each eightbyte is INTEGER if it holds an integral member, otherwise SSE. INTEGER takes rdi, rsi, rdx, rcx, r8, r9 and SSE takes xmm0 to xmm7. A value over 16 bytes, or one whose eightbytes do not all fit, is copied whole to the next eightbyte of the stack, and later arguments can still use the remaining registers. | rax and rdx, xmm0 and xmm1. Over 16 bytes the caller passes the address in rdi and the callee returns it in rax. |
+| `board_aapcs32` | Words go to r0 to r3 when they all fit (C.4). Otherwise the first such argument is split between the remaining registers and the stack (C.5). Every later argument goes to the stack, a word at least. | r0 up to four bytes. A larger result lives at the address the caller passes in r0, and arguments start at r1 (A.4). |
+
+`c_lowered` holds the result and the pieces of each argument in order.
+`c_unlowered` names the position, 0 for the result, with the record
+refusal, and `c_too_many_params` refuses more than 127 parameters, the
+C17 limit for one function. The recursion over parameters is bounded by
+that limit.
+
 ## Checks
 
 [Suite 44](../../../../tests/compiler/abi/) replays the
-[ABI scenarios](../../../.x/tests/abi.jsonl) with this module. To run its
-probes on Apple silicon, build `c0` from `compiler.b0` with the Mac
+[ABI scenarios](../../../.x/tests/abi.jsonl) with these modules. To run
+its probes on Apple silicon, build `c0` from `compiler.b0` with the Mac
 lowerer as in [Darwin ARM64 object generation](darwin_arm64.md), then run
 from the repository root:
 
 ```
-cat lyren/compiler/backends/native/abi.lr tests/compiler/abi/words.lr \
-  tests/compiler/abi/probes.lr > "$work/abi.lr"
+cat lyren/compiler/backends/native/abi.lr \
+  lyren/compiler/backends/native/abi_calls.lr tests/compiler/abi/words.lr \
+  tests/compiler/abi/calls.lr tests/compiler/abi/probes.lr > "$work/abi.lr"
 "$work/c0" < "$work/abi.lr" > "$work/abi.b0"
 "$tools/lower" < "$work/abi.b0" > "$work/abi.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
@@ -81,6 +102,13 @@ cat lyren/compiler/backends/native/abi.lr tests/compiler/abi/words.lr \
 
 Records are flat. Nested records, arrays, spans, unions, bitfields and
 packing are not modeled. Names are compared byte for byte, with no
-normalization. No signature is lowered and no code passes these records
-yet, so argument and result registers remain open. The checks do not
-consult the native representation chosen by [layout](../../layout/).
+normalization. The checks do not consult the native representation
+chosen by [layout](../../layout/).
+
+The lowering decides homes but no code moves values into them yet: no
+export adapter or import call is emitted, so no foreign caller has run
+these conventions against Lyren code. Extension of small scalars, the
+bits above a piece and stack alignment beyond eight bytes are not
+modeled. Neither target here has varargs, 128-bit integers, long double
+or vector types, and the board has no 64-bit or floating values, so
+doubleword alignment (C.3, C.7) never applies.
