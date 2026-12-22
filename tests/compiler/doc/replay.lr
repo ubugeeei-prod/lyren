@@ -63,6 +63,83 @@ let check_buffer :=
     observe (dir, tool, "F", 1, "")
   )
 
+// Write text into a buffer at a byte offset and return the offset after it.
+let place_from :=
+  | (target : bytes, at : u32, text : bytes, i : u32) : u32 ->
+    match i == (size text) with
+      | true  -> at + i
+      | false -> (
+        let _ := put (target, at + i, get (text, i));
+        place_from (target, at, text, i + 1)
+      )
+
+let place :=
+  | (target : bytes, at : u32, text : bytes) : u32 -> place_from (target, at, text, 0)
+
+let place_lines :=
+  | (target : bytes, at : u32, line : bytes, count : u32) : u32 -> match count with
+    | 0 -> at
+    | _ -> place_lines (target, place (target, at, line), line, count - 1)
+
+let api_head :=
+  | (_ : u32) -> append_bytes (
+    "<!doctype html>\n<meta charset=utf-8>\n",
+    "<title>Lyren API</title>\n<main><h1>Lyren API</h1>\n"
+  )
+
+let api_page :=
+  | (sections : bytes) -> (
+    let head := api_head 0;
+    let page := alloc (((size head) + (size sections)) + 8);
+    let at := place (page, place (page, 0, head), sections);
+    let _ := place (page, at, "</main>\n");
+    page
+  )
+
+// One signature fills the input limit, so its lines are the largest work.
+let wide_source :=
+  | (extra : bytes) -> (
+    let head := "/// Fills the input.\nlet wide :\n";
+    let source := alloc (81919 + (size extra));
+    let types := place_lines (source, place (source, 0, head), "  u32 ->\n", 9098);
+    let _ := place (source, place (source, types, "  u32"), extra);
+    source
+  )
+
+let wide_page :=
+  | (_ : u32) -> (
+    let head := api_head 0;
+    let title := "<section><h2><code>wide</code></h2><pre><code>let wide :";
+    let tail := "\n  u32</code></pre><pre>Fills the input.</pre></section>\n";
+    let line := "\n  u32 -&gt;";
+    let frame := ((size head) + (size title)) + ((size tail) + 8);
+    let page := alloc (frame + ((size line) * 9098));
+    let at := place (page, place (page, 0, head), title);
+    let types := place_lines (page, at, line, 9098);
+    let _ := place (page, place (page, types, tail), "</main>\n");
+    page
+  )
+
+// Typed signatures from source alone, including CRLF, UTF-8 and the limit.
+let check_api :=
+  | (dir : bytes) -> (
+    let docs := compile (dir, "lyren/docs/docs.lr", "api-docs");
+    let page := append_bytes (dir, "api-page");
+    let _ := run (dir, docs, fixture "signatures.lr", page, false, 0);
+    let _ := identical (fixture "signatures.html", page);
+    let types := "  \xce\xb1 ->\r\n  \xce\xb1 =\r\n  | x -> x\r\n";
+    let crlf := append_bytes ("/// \xe6\x97\xa5\r\nlet f :\r\n", types);
+    let shown := "let f :\n  \xce\xb1 -&gt;\n  \xce\xb1</code></pre><pre>\xe6\x97\xa5";
+    let f := append_bytes ("<section><h2><code>f</code></h2><pre><code>", shown);
+    let f_page := api_page (append_bytes (f, "</pre></section>\n"));
+    let _ := observe (dir, docs, crlf, 0, f_page);
+    let nul := "NUL in documentation input.\n";
+    let _ := observe (dir, docs, "/// a\nlet f :\n  u32\x00", 1, nul);
+    let _ := observe (dir, docs, wide_source "", 0, wide_page 0);
+    let over := "Documentation input exceeds 81919 bytes.\n";
+    observe (dir, docs, wide_source "\n", 1, over)
+  )
+
 let main :=
   | (_ : u32) -> (
     let _ := select_output 2;
@@ -74,6 +151,7 @@ let main :=
     let filter := compile (dir, unit, "doc-filter");
     let _ := check_filter dir filter;
     let _ := check_buffer dir buf;
+    let _ := check_api dir;
     let checks := append_bytes (dir, "doc-check.lr");
     let types := "lyren/std/doc/document.lr";
     let _ := join (buf, checks, utf8, types, "lyren/std/doc/check.lr");
