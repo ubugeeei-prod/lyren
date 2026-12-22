@@ -1,0 +1,274 @@
+// One parse owns one arena. Registers come first, then the source with a
+// zero sentinel, the token table and the node table. Every limit below is
+// checked before the arena changes, so a failed parse publishes nothing.
+//
+//   0   failure reason, zero while the parse is healthy
+//   4   source offset of the failure
+//   8   source length in bytes
+//   12  token count, including the final end token
+//   16  index of the current token
+//   20  address of the next free node
+//   24  nesting depth
+//   28  loop steps taken by the parser
+//   32  missing and error nodes
+let syntax_source_limit := 65535
+
+let syntax_token_limit := 16384
+
+let syntax_node_limit := 24576
+
+let syntax_depth_limit := 32
+
+let syntax_height_limit := 64
+
+let syntax_repair_limit := 1024
+
+// The source fills 64 through 65,599 with its sentinel. 16,384 token rows
+// of 12 bytes follow, then 24,576 nodes of 20 bytes up to 753,728.
+let syntax_source_base := 64
+
+let syntax_token_base := 65600
+
+let syntax_node_base := 262208
+
+let syntax_arena_size := 753728
+
+// Failure reasons. Each one ends the parse without a tree.
+let failed_source := 1
+
+let failed_tokens := 2
+
+let failed_nodes := 3
+
+let failed_depth := 4
+
+let failed_repairs := 5
+
+let failed_steps := 6
+
+let failed_height := 7
+
+let failed_output := 8
+
+let load_word :=
+  | (b : bytes) (p : u32) : u32 -> (
+    let low := (get (b, p)) + ((get (b, p + 1)) * 256);
+    let high := (get (b, p + 2)) + ((get (b, p + 3)) * 256);
+    low + (high * 65536)
+  )
+
+let store_word :=
+  | (b : bytes) (p n : u32) : u32 -> (
+    let _ := put (b, p, n % 256);
+    let _ := put (b, p + 1, (n / 256) % 256);
+    let _ := put (b, p + 2, (n / 65536) % 256);
+    let _ := put (b, p + 3, n / 16777216);
+    n
+  )
+
+let syntax_failure :=
+  | (b : bytes) : u32 -> load_word b 0
+
+let syntax_failed :=
+  | (b : bytes) : bool -> 0 < (syntax_failure b)
+
+// Keep the first failure. Later code only unwinds.
+let syntax_fail :=
+  | (b : bytes) (reason at : u32) : u32 -> match syntax_failed b with
+    | true  -> 0
+    | false -> (
+      let _ := store_word b 4 at;
+      let _ := store_word b 0 reason;
+      0
+    )
+
+let source_length :=
+  | (b : bytes) : u32 -> load_word b 8
+
+let source_byte :=
+  | (b : bytes) (i : u32) : u32 -> get (b, syntax_source_base + i)
+
+// Clear the registers so one arena can serve several parses in turn.
+let syntax_reset :=
+  | (b : bytes) (length : u32) : u32 -> (
+    let _ := store_word b 0 0;
+    let _ := store_word b 4 0;
+    let _ := store_word b 8 length;
+    let _ := store_word b 12 0;
+    let _ := store_word b 16 0;
+    let _ := store_word b 20 syntax_node_base;
+    let _ := store_word b 24 0;
+    let _ := store_word b 28 0;
+    let _ := store_word b 32 0;
+    put (b, syntax_source_base + length, 0)
+  )
+
+// Tokens are 12-byte rows: the kind, then the half-open source span.
+let token_row :=
+  | (i : u32) : u32 -> syntax_token_base + (i * 12)
+
+let token_kind :=
+  | (b : bytes) (i : u32) : u32 -> get (b, token_row i)
+
+let token_start :=
+  | (b : bytes) (i : u32) : u32 -> load_word b ((token_row i) + 4)
+
+let token_end :=
+  | (b : bytes) (i : u32) : u32 -> load_word b ((token_row i) + 8)
+
+let token_count :=
+  | (b : bytes) : u32 -> load_word b 12
+
+let add_token :=
+  | (b : bytes) (kind start end : u32) : u32 -> (
+    let i := token_count b;
+    match i < syntax_token_limit with
+      | false -> syntax_fail b failed_tokens start
+      | true  -> (
+        let row := token_row i;
+        let _ := put (b, row, kind);
+        let _ := store_word b (row + 4) start;
+        let _ := store_word b (row + 8) end;
+        store_word b 12 (i + 1)
+      )
+  )
+
+// Nodes are 20-byte records: kind, detail and height bytes, the half-open
+// source span, the first child and the next sibling. Address zero means no
+// node.
+let node_kind :=
+  | (b : bytes) (node : u32) : u32 -> get (b, node)
+
+let node_detail :=
+  | (b : bytes) (node : u32) : u32 -> get (b, node + 1)
+
+let node_height :=
+  | (b : bytes) (node : u32) : u32 -> match node with
+    | 0 -> 0
+    | _ -> get (b, node + 2)
+
+let node_start :=
+  | (b : bytes) (node : u32) : u32 -> load_word b (node + 4)
+
+let node_end :=
+  | (b : bytes) (node : u32) : u32 -> load_word b (node + 8)
+
+let first_child :=
+  | (b : bytes) (node : u32) : u32 -> load_word b (node + 12)
+
+let next_sibling :=
+  | (b : bytes) (node : u32) : u32 -> load_word b (node + 16)
+
+let new_node :=
+  | (b : bytes) (kind detail start end : u32) : u32 -> (
+    let node := load_word b 20;
+    let last := syntax_node_base + (syntax_node_limit * 20);
+    match true with
+      | _ when syntax_failed b -> 0
+      | _ when last < (node + 20) -> syntax_fail b failed_nodes start
+      | _ -> (
+        let _ := store_word b 20 (node + 20);
+        let _ := put (b, node, kind);
+        let _ := put (b, node + 1, detail);
+        let _ := put (b, node + 2, 1);
+        let _ := put (b, node + 3, 0);
+        let _ := store_word b (node + 4) start;
+        let _ := store_word b (node + 8) end;
+        let _ := store_word b (node + 12) 0;
+        let _ := store_word b (node + 16) 0;
+        node
+      )
+  )
+
+// Children are linked in source order. The caller keeps the last child of
+// an open list, so each append costs one store.
+let link_after :=
+  | (b : bytes) (last node : u32) : u32 -> match last with
+    | 0 -> node
+    | _ -> (
+      let _ := store_word b (last + 16) node;
+      node
+    )
+
+let tallest :=
+  | (b : bytes) (node most : u32) : u32 -> match node with
+    | 0 -> most
+    | _ -> (
+      let height := node_height b node;
+      let higher := match most < height with
+        | true  -> height
+        | false -> most;
+      tallest b (next_sibling b node) higher
+    )
+
+// Every consumer of a tree recurses once per level, so the height is
+// bounded where the tree grows. A left-associated chain such as a + b + c
+// adds one level per operator even though the parser reads it in a loop.
+// Each node is adopted once, so the scan of its children costs O(nodes).
+let adopt :=
+  | (b : bytes) (parent child : u32) : u32 -> match parent with
+    | 0 -> 0
+    | _ -> (
+      let height := (tallest b child 0) + 1;
+      let _ := store_word b (parent + 12) child;
+      match syntax_height_limit < height with
+        | true  -> syntax_fail b failed_height (node_start b parent)
+        | false -> (
+          let _ := put (b, parent + 2, height);
+          parent
+        )
+    )
+
+let syntax_depth :=
+  | (b : bytes) : u32 -> load_word b 24
+
+// A failed parse stops descending at once.
+let enter :=
+  | (b : bytes) (at : u32) : bool -> (
+    let depth := syntax_depth b;
+    match true with
+      | _ when syntax_failed b -> false
+      | _ when depth < syntax_depth_limit -> (
+        let _ := store_word b 24 (depth + 1);
+        true
+      )
+      | _ -> (
+        let _ := syntax_fail b failed_depth at;
+        false
+      )
+  )
+
+let leave :=
+  | (b : bytes) (result : u32) : u32 -> (
+    let _ := store_word b 24 ((syntax_depth b) - 1);
+    result
+  )
+
+// Every parser loop takes a step before it inspects the next token. A
+// healthy parse needs fewer than four steps per token. The budget turns a
+// loop that stops advancing into a failure instead of a hang.
+let step :=
+  | (b : bytes) (at : u32) : bool -> (
+    let taken := (load_word b 28) + 1;
+    let budget := ((token_count b) * 4) + 64;
+    let _ := store_word b 28 taken;
+    match true with
+      | _ when syntax_failed b -> false
+      | _ when budget < taken -> (
+        let _ := syntax_fail b failed_steps at;
+        false
+      )
+      | _ -> true
+  )
+
+let repairs :=
+  | (b : bytes) : u32 -> load_word b 32
+
+let count_repair :=
+  | (b : bytes) (at : u32) : u32 -> (
+    let count := (repairs b) + 1;
+    let _ := store_word b 32 count;
+    match syntax_repair_limit < count with
+      | true  -> syntax_fail b failed_repairs at
+      | false -> count
+  )
