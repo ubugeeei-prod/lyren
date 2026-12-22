@@ -13,7 +13,9 @@ plain S0, so C0 compiles it into any program that prepends it.
   two types are nominally distinct.
 - A permission is `shared`, which reads, `exclusive`, which also writes,
   or `owned`, which also releases. `reserve` returns the owner. A loan
-  never gains a step: a view of an owned origin is `exclusive`.
+  never gains a step: a view of an owned origin is `exclusive`, and
+  everything made from a `share` loan stays `shared`. A byte view of part
+  of a reservation lends only those bytes, and no view widens it again.
 - A `pool` hands out slots of one size from storage that is a C0 region.
   Its creator names its identity and the address of its first byte.
 
@@ -44,6 +46,7 @@ is a valid pointer, though no byte there is accessible.
 | `at p a` | a lies in the origin's range, the one-past marker included | `derived`, `derive_refused` |
 | `advance p count width` | count × width and the new address fit 32 bits, then `at` | same |
 | `view heap p count width` | live origin, the byte length fits, the range, alignment | a loan narrowed to the view |
+| `share heap p` | live origin | a shared loan of the same range at the same address |
 | `load_u8`, `load_u32`, `load_unaligned_u32` | live origin, range, alignment, initialization | `loaded`, `load_refused` |
 | `store_u32` | live origin, range, alignment, a permission that writes | `stored`, `store_refused` |
 | `unchecked_load_u32 heap p` | none | the word |
@@ -89,4 +92,6 @@ Addresses are 32 bits. A pool holds 1 to 4,096 slots, its base and slot
 size are multiples of eight and its last one-past marker fits 32 bits.
 Other shapes trap before any storage exists. A full-range copy of the
 owner made with `at` is the owner, as a raw copy shares its origin.
-Device mappings, foreign loans and narrowed or shared loans come later.
+Loans end with their reservation, not on their own, so nothing yet
+suspends the owner while an exclusive loan is active. Device mappings
+and foreign loans come later.
