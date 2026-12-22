@@ -144,19 +144,31 @@ let either_exists :=
     | true  -> true
     | false -> path_exists secondary
 
-let editor_count := 4
+let editor_count := 8
 
 let editor_name :=
   | 0 -> "neovim"
   | 1 -> "vim"
   | 2 -> "helix"
-  | _ -> "emacs"
+  | 3 -> "emacs"
+  | 4 -> "vscode"
+  | 5 -> "vscodium"
+  | 6 -> "cursor"
+  | _ -> "windsurf"
 
 let editor_offer :=
   | 0 -> "lr lsp (0.11+), filetype, syntax, comments"
   | 1 -> "filetype, syntax, comments"
   | 2 -> "lr lsp, filetype, comments"
-  | _ -> "lr lsp (29+), major mode, syntax, comments"
+  | 3 -> "lr lsp (29+), major mode, syntax, comments"
+  | _ -> "language, syntax, brackets, comments; no lr lsp"
+
+// VS Code and its forks keep user extensions below one dot directory.
+let vscode_home :=
+  | 4 -> ".vscode/extensions"
+  | 5 -> ".vscode-oss/extensions"
+  | 6 -> ".cursor/extensions"
+  | _ -> ".windsurf/extensions"
 
 // Vim 9.1 reads $XDG_CONFIG_HOME/vim only when neither ~/.vimrc nor
 // ~/.vim/vimrc exists. Install where this Vim looks.
@@ -217,7 +229,8 @@ let editor_found :=
         | true  -> true
         | false -> path_exists (below (config, "vim/vimrc"))
       | 2 -> path_exists (below (config, "helix"))
-      | _ -> emacs_found (home, config)
+      | 3 -> emacs_found (home, config)
+      | _ -> path_exists (below (home, vscode_home editor))
   )
 
 // Both Vim editors load start packages from their own package directory.
@@ -234,7 +247,8 @@ let file_count :=
   | 0 -> 5
   | 1 -> 3
   | 2 -> 1
-  | _ -> 2
+  | 3 -> 2
+  | _ -> 4
 
 // Vim shares the first three files. Only Neovim starts lr lsp.
 let editor_file :=
@@ -245,8 +259,23 @@ let editor_file :=
     | 3 -> ("lsp/lyren.lua", neovim_server driver)
     | _ -> ("plugin/lyren.lua", neovim_start 0)
 
+// The extension files come before the registry entry, so an editor that
+// watches the registry finds a complete folder.
+let vscode_target :=
+  | (editor index : u32) (places : editor_places) : (u32, u32, u32) -> (
+    let editor_places (home, _, _) := places;
+    let extensions := below (home, vscode_home editor);
+    let folder := below (extensions, vscode_folder 0);
+    match index with
+      | 0 -> (below (folder, "package.json"), vscode_manifest 0, 0)
+      | 1 -> (below (folder, "language-configuration.json"), vscode_language 0, 0)
+      | 2 -> (below (folder, "syntaxes/lyren.tmLanguage.json"), vscode_grammar 0, 0)
+      | _ -> (below (extensions, "extensions.json"), vscode_entry folder, 3)
+  )
+
 // A target is a path, the text setup writes and a style: 0 for a file that
-// setup owns, or the block style for a block in a file the user owns.
+// setup owns, 1 or 2 for a block in a file the user owns and 3 for an
+// entry in an editor's extension registry.
 let editor_target :=
   | (editor index : u32) (places : editor_places) (driver : u32) : (u32, u32, u32) ->
     match editor with
@@ -260,6 +289,7 @@ let editor_target :=
           | 0 -> (mode, emacs_mode driver, 0)
           | _ -> (emacs_init places, emacs_block mode, 2)
       )
+      | _ when 3 < editor -> vscode_target editor index places
       | _ -> (
         let (leaf, wanted) := editor_file (index, driver);
         (below (package_dir (editor, places), leaf), wanted, 0)

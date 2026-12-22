@@ -19,6 +19,10 @@ select exactly those editors, even when they were not found.
 | `vim` | `~/.vim`, `~/.vimrc`, `$XDG_CONFIG_HOME/vim/vimrc` | `~/.vim/pack/lyren/start/lyren` |
 | `helix` | `$XDG_CONFIG_HOME/helix` | a block in `$XDG_CONFIG_HOME/helix/languages.toml` |
 | `emacs` | `~/.emacs.d`, `~/.emacs`, `~/.emacs.el`, `$XDG_CONFIG_HOME/emacs` | `lyren/lyren-mode.el` and a block in the init file |
+| `vscode` | `~/.vscode/extensions` | extension folder and an entry in `extensions.json` |
+| `vscodium` | `~/.vscode-oss/extensions` | the same below `~/.vscode-oss/extensions` |
+| `cursor` | `~/.cursor/extensions` | the same below `~/.cursor/extensions` |
+| `windsurf` | `~/.windsurf/extensions` | the same below `~/.windsurf/extensions` |
 
 `XDG_CONFIG_HOME` defaults to `~/.config` and `XDG_DATA_HOME` to
 `~/.local/share`. Setup follows each editor's own lookup order:
@@ -61,6 +65,26 @@ it for `.lr` files. With Emacs 29 or later it registers `lr lsp` with the
 built-in Eglot client and starts Eglot in every Lyren buffer. Earlier
 releases keep the mode without the server. The init block loads the mode
 file by absolute path.
+
+VS Code, VSCodium, Cursor and Windsurf share one declarative extension,
+`lyren.lyren` version 0.1.0, in `lyren.lyren-0.1.0` below the editor's
+extensions directory. It contributes the `lyren` language for `.lr` files,
+`//` comments, bracket matching and auto-closing pairs, and a TextMate
+grammar for reserved words, numerals, strings and comments. These editors
+start a language server only from extension code, and this repository
+ships no JavaScript, so **the extension does not start `lr lsp`**. There
+are no diagnostics, hover, completion or formatting in these editors yet.
+Other Lyren extensions, such as a proof view, should depend on
+`lyren.lyren` instead of contributing the language again.
+
+The editors load user extensions from the `extensions.json` registry in the
+extensions directory, so setup adds one entry for `lyren.lyren-0.1.0` to its
+array and keeps every other byte. Setup stops when the registry is missing,
+because the editor has not run yet, when it already lists another
+`lyren.lyren`, or when it is not a JSON array. To remove the extension, use
+the editor's own Extensions view, which deletes the folder and the entry.
+Close the editor before running setup, so it does not rewrite the registry
+at the same time.
 
 Setup supports no other editor yet. `lr editor` lists exactly the editors
 above.
@@ -126,8 +150,10 @@ LRP4 process prefix and these files:
 - [vim.lr](vim.lr) generates the Vim and Neovim files.
 - [targets.lr](targets.lr) reads the environment, finds editors, names each
   target and observes it without following links.
-- [blocks.lr](blocks.lr) places a block in a user's file.
-- [helix.lr](helix.lr) and [emacs.lr](emacs.lr) generate their text.
+- [blocks.lr](blocks.lr) places a block in a user's file and an entry in an
+  extension registry.
+- [helix.lr](helix.lr), [emacs.lr](emacs.lr) and [vscode.lr](vscode.lr)
+  generate their text.
 - [setup.lr](setup.lr) parses arguments, plans every target, reports
   conflicts and writes.
 
@@ -139,5 +165,7 @@ the files on disk. It covers detection, dry runs, creation, a second run,
 an edited generated file, a user's file, a symbolic link, XDG directories,
 missing and relative `HOME`, a broken manifest in the working directory,
 `--ai`, a Helix block appended to and replaced inside a user's file, an
-incomplete block, a user's own Lyren server, and Emacs with `~/.emacs` and
-with only `$XDG_CONFIG_HOME/emacs`.
+incomplete block, a user's own Lyren server, Emacs with `~/.emacs` and
+with only `$XDG_CONFIG_HOME/emacs`, and VS Code and Cursor registries with
+and without entries, a missing registry, another `lyren.lyren` and a
+registry that is not an array.

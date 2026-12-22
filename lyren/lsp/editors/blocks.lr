@@ -167,3 +167,64 @@ let block_action :=
     | absent_target          -> (1, block)
     | blocked_target         -> (4, 0)
     | present_target current -> block_merge (current, block, style)
+
+let blank_byte :=
+  | 9  -> true
+  | 10 -> true
+  | 13 -> true
+  | 32 -> true
+  | _  -> false
+
+let first_visible :=
+  | (b : bytes, i : u32, n : u32) : u32 -> match true with
+    | _ when i == n                  -> n
+    | _ when blank_byte (get (b, i)) -> first_visible (b, i + 1, n)
+    | _ -> i
+
+// Scan backward from i. Return n when every byte before i is blank.
+let last_visible :=
+  | (b : bytes, i : u32, n : u32) : u32 -> match true with
+    | _ when i == 0                      -> n
+    | _ when blank_byte (get (b, i - 1)) -> last_visible (b, i - 1, n)
+    | _ -> i - 1
+
+// Insert the entry before the closing bracket, after a comma unless the
+// array is empty. Every other byte stays in place.
+let registry_insert :=
+  | (current : u32, b : bytes) (open close entry : u32) : u32 -> (
+    let separator := match (first_visible (b, open + 1, close)) == close with
+      | true  -> 0
+      | false -> literal ",";
+    let head := slice (current, 0, close);
+    cat (head, append (separator, entry), slice (current, close, length current))
+  )
+
+// VS Code and its forks list installed extensions in extensions.json, one
+// JSON array written as a single value. Setup adds one entry and keeps the
+// rest. Actions: 8 marks a missing registry, 9 another lyren.lyren entry
+// and 10 a file that is not an array.
+let registry_merge :=
+  | (current : u32, b : bytes, n : u32, entry : u32) : (u32, u32) -> (
+    let open := first_visible (b, 0, n);
+    let close := last_visible (b, n, n);
+    let array := match close == n with
+      | true  -> false
+      | false -> match (get (b, open)) == 91 with
+        | true  -> (get (b, close)) == 93
+        | false -> false;
+    let ours := "\"relativeLocation\":\"lyren.lyren-0.1.0\"";
+    match array with
+      | false -> (10, 0)
+      | true  -> match true with
+        | _ when has_text (b, open, close, ours)            -> (0, current)
+        | _ when has_text (b, open, close, "\"lyren.lyren\"") -> (9, 0)
+        | _ -> (2, registry_insert (current, b) open close entry)
+  )
+
+let registry_action :=
+  | (state : target_state, entry : u32) : (u32, u32) -> match state with
+    | absent_target          -> (8, 0)
+    | blocked_target         -> (4, 0)
+    | present_target current -> match (length current) < 262145 with
+      | false -> (7, 0)
+      | true  -> registry_merge (current, buffer current, length current, entry)
