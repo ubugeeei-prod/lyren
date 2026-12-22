@@ -179,8 +179,10 @@ them `MEMBER#TASK` after the root's tasks, and `lr run app#test` runs one
 of them. `lr run -r test` selects `test` in every member that lists it,
 in member order, as one plan in which a shared step runs once. The plan
 of every step is checked before the first runs, so an unknown task or
-an invalid target fails the command before any action. Every task runs
-in the workspace root.
+an invalid target fails the command before any action. A task can wait
+for a task of another list, such as a root `ci` for `app#check`, when
+exactly one list holds that value. Every task runs in the workspace
+root.
 
 ## Run lr
 

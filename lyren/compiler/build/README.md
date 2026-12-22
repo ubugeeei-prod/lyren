@@ -196,13 +196,15 @@ task	app#test	test	//app:main
 The root's own tasks come first. Each member's tasks follow in member
 order, named `MEMBER#TASK`, here the `test` that the app member lists.
 Before writing anything, the host checks every name, path and argument
-(C5) and refuses a name listed twice in one list (C6). A task that
-another task waits for, and the profile of a build, must be listed under
-its name with the same value, or publication stops with C8. A member's
-task may only wait for tasks of the same member. Task values cannot form
-a cycle, because a task holds the tasks it waits for. The rows are cached
-in `.work/.config/root.key` and published only when the command
-succeeds, like a manifest's.
+(C5) and refuses a name listed twice in one list (C6). The profile of a
+build must be listed under its name with the same value. A task that
+another waits for must be the same value as the task of that name in the
+waiting task's own list, or, without one, held by exactly one other list
+of the workspace. Its after row then names it in that list's scope, such
+as `after ci app#check`. Anything else stops publication with C8. Task
+values cannot form a cycle, because a task holds the tasks it waits for.
+The rows are cached in `.work/.config/root.key` and published only when
+the command succeeds, like a manifest's.
 
 Operation 48 of the [tool helper](../../build/native/tools/) joins the
 prelude and the module, runs the front end and C0, and returns the
