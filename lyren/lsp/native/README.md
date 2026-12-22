@@ -65,9 +65,10 @@ tests/compiler/lsp/hints.lr
 tests/compiler/lsp/main.lr
 ```
 
-For `lsp_next_tests`, append `client.lr`, `documents.lr` and
-[next.lr](../../../tests/compiler/lsp/next.lr) from the same directory to
-another copy of the prefix. It opens next-dialect sessions over the same
+For `lsp_next_tests`, append `client.lr`, `documents.lr`, the session
+helpers in [next_client.lr](../../../tests/compiler/lsp/next_client.lr)
+and [next.lr](../../../tests/compiler/lsp/next.lr) from the same directory
+to another copy of the prefix. It opens next-dialect sessions over the same
 pipes: the recovery rows of the bars scenarios, a deleted and restored
 brace, UTF-16 ranges, each parser limit, the null queries, formatting,
 document symbols, folding ranges, selection ranges and quick fixes.
