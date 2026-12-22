@@ -45,10 +45,12 @@ scope never reads a manifest there. A workspace inside a `.x` directory
 is therefore not found from within it.
 
 Only an explicit request reads a development configuration. `lr test .x`
-or `lr test SCOPE/.x` checks `.x/.config.lr` with the manifest reader and
-reports a broken one like any manifest, without planning or building
-anything. A valid configuration without targets passes. Running declared
-development targets against the product is not supported yet, so such a
+or `lr test SCOPE/.x` checks `.x/.config.lr` and reports a broken one like
+any manifest, without planning or building anything. A first-boot
+manifest goes to the manifest reader. An ordinary module is checked and
+evaluated like a member, for a package named `development`. A valid
+configuration without targets passes. Running declared development
+targets against the product is not supported yet, so such a
 configuration fails with an explicit message rather than passing.
 
 ## Print the whole plan
