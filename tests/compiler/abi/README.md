@@ -166,6 +166,7 @@ below C0's source limit.
 | Export | [swap.lr](swap.lr) | A 111-byte caller that puts the floats 1 and 2 together in xmm0. `swap` returns them the other way round. It exits 0 when the sentinels survive and xmm0 holds 2 and 1 with the expected top byte, and 3 otherwise. | Expecting 3f exits 0, expecting 3e exits 3 |
 | Import | [swap_call.lr](swap_call.lr) | A 19-byte provider, `rol` of xmm0's eightbyte by 32 through rax, plus an increment. main writes the first float's low and top bytes and the second's top byte. | Increment 0 writes 00 40 3f, increment 1 writes 01 40 3f |
 | Import | [digest_call.lr](digest_call.lr) | A 24-byte provider of `digest (seed, data)`, a u32 in edi and a span of u8 in rsi and rdx, that adds the seed and each byte with `movzx`, plus an increment. main digests "Lyren" from 3, an allocation of 200 and 100 from 0, and an empty value from 7, and writes each result's two low bytes. | Increment 0 writes 0d 02 2c 01 07 00, increment 1 writes 0e 02 2d 01 08 00 |
+| Import | [digest_late.lr](digest_late.lr) | A 38-byte provider of `digest` after five u32, which take rdi to r8, so the span's address arrives in r9 and its length in the stack word above the return address. It adds the five words and each byte, plus an increment. main digests "Lyren" and an empty value after 1 to 5. | Increment 0 writes 19 02 0f 00, increment 1 writes 1a 02 10 00 |
 
 The second run of each pair shows that the comparison or the provider
 actually runs: a test that never compares, or a stub body returning 01 28
@@ -182,7 +183,10 @@ the adapter itself gives the arena its first cursor, so allocation works.
 `add64` passes u64 values, which an address would cross the same way.
 `digest` lends Lyren bytes to C code as a span: a literal and an
 allocation both arrive as native addresses, and an empty value arrives
-with length 0, so the provider reads no byte of it.
+with length 0, so the provider reads no byte of it. After five words the
+span's address and length split between r9 and the stack, the
+processor's side of the adjacent call that a record of the two would
+not match.
 
 Every step shares one 64 KiB scratch buffer. C0 never frees its
 983,040-byte arena, and running out of it also exits 1 without a
