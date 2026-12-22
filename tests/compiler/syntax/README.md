@@ -20,6 +20,7 @@ in their documented order, then [checks.lr](checks.lr).
 | Tokens | [tokens.lr](tokens.lr), without the layout | None |
 | Contents | [text.lr](../../../lyren/syntax/text.lr), [contents.lr](contents.lr), without the layout | None |
 | Bits | [rewrite.lr](rewrite.lr), [rows.lr](rows.lr), [numerals.lr](../../../lyren/syntax/numerals.lr), [bits.lr](bits.lr), without the layout | [bits.jsonl](../../../lyren/.x/tests/bits.jsonl) |
+| Agreement | [numerals.lr](../../../lyren/syntax/numerals.lr), [agree.lr](agree.lr), without the layout | None |
 | Lexical | [format.lr](format.lr), [lexical.lr](lexical.lr) | None |
 | Brackets | [format.lr](format.lr), [brackets.lr](brackets.lr) | None |
 | Corpora | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [corpora.lr](corpora.lr) | One of five [elaboration corpora](../../elaboration/) per run |
@@ -362,6 +363,16 @@ conversions run in one set of `numeral_work` integers. A copy whose byte
 spans lost their two spare bytes failed `bits_half` with `1fff`. The
 runner checks
 `bits: 11 literal vectors and 12 cases, binary16 to binary128, 151 powers of one half, 1000 integers`.
+
+[agree.lr](agree.lr) holds the lexer and numerals.lr to one numeral
+grammar, since each reads it on its own: the lexer ends a number token,
+numerals.lr reads its value. A ZX81 generator draws 2,000 sources of up
+to five bytes from `0`, `1`, `2`, a point, `e`, `E`, both signs, `x`, `p`,
+an underscore and a space, so every exponent stays within the bound of
+380. Each number token must have binary64 bits, and each error token that
+starts with a digit, such as `1e`, `0x1` or `1_0`, none. A lexer that kept
+a bare `e` in its number failed on `0e`. The runner checks
+`agree: 2000 drawn sources, 308 number tokens with bits, 217 suffixed numerals without`.
 
 [lexical.lr](lexical.lr) lays out those lexical forms in a process of its
 own. `let s := "${"a"}" // kept` must lay out to itself: a lexer that
