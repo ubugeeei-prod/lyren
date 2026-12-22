@@ -36,6 +36,8 @@ skip, so each pull does a bounded amount of work.
 | `counting tally t` | adds one to the word in tally on every pull | lazy |
 | `take n t` | iter.take: at most n items; a spent budget ends without polling t | lazy |
 | `chain other t` | iter.chain: every item of t, then every item of other | lazy |
+| `skip n t` | iter.skip: every item of t after the first n, each dropped item a skip | lazy |
+| `take_while test t`, `skip_while test t` | iter.take_while: items while they pass, ending at the first that fails; iter.skip_while: items from the first that fails on | lazy |
 | `count_items t` | iter.count, pulling every item | `tallied`, `count_failed` |
 | `fold_left step initial t` | iter.fold with `minus_item` or `append_digit`, left to right | `sunk`, `sink_failed` |
 | `find_item test t` | iter.find: the first item that passes, pulling nothing after it | `first_match`, `no_match`, `search_failed` |
@@ -58,15 +60,21 @@ skip, so each pull does a bounded amount of work.
 | `math_sum sink identity t` | math.sum: the sink's operation from the caller's identity, left to right | `sunk`, `sink_failed` |
 | `fill_into slots t` | iter.fill_into the caller's size / 4 word slots | `filled` with the residual, `drained`, `fill_failed` |
 
-Every stage but take and chain is stateless, so the successor shares the
-pipeline and only the cursor moves. A pull returns a product and stores
+Every stage but take, chain, skip, take_while and skip_while is
+stateless, so the successor shares the pipeline and only the cursor
+moves. A pull returns a product and stores
 nothing; building a pipeline places its constructors in the arena once.
 `take` also places a budget word there and spends one unit per emitted
 item, not per pull, so a filtered skip costs nothing. `chain` places two
 words: whether its input has ended and where `other` starts. The pull
 that sees the input end pulls `other` from that start, so the shared
-cursor moves over to `other` and nothing is emitted for the end. A
-consumer stops at
+cursor moves over to `other` and nothing is emitted for the end. `skip`
+places a budget word like take's and spends it on the items it drops,
+each of which comes out as a skip, so a pull still does a bounded amount
+of work. `take_while` and `skip_while` place one word that records the
+first failure of their test: take_while drops that item and ends without
+polling its input again, and skip_while emits it and every item after
+it, whether they pass or not. A consumer stops at
 `done`, at a failure, or when it has what it needs, and never pulls
 again. `fill_into` checks its capacity before each pull, so zero slots
 pull nothing and full slots return the residual without polling it:
@@ -109,7 +117,10 @@ emit; a filter loses it, and so does the scalar source, whose scalars
 are not counted in advance. take gives the smaller of its budget and an
 exact input, and a spent budget is exactly 0 whatever its input; chain
 adds its input's rest to all of other, or after the switch gives other's
-rest. `zip_exact right left` compares both counts first and returns
+rest. skip takes the items it must still drop from an exact input, down
+to 0; take_while and skip_while are not exact until their test has
+failed, then take_while is exactly 0 and skip_while its input's rest.
+`zip_exact right left` compares both counts first and returns
 `lengths_differ` or `length_unknown` without pulling either side, so a
 zip it returns never ends with `pair_unmatched` unless a transform
 overflows. [exact.lr](exact.lr) joins after traversal.lr and zip.lr.
@@ -141,8 +152,9 @@ its end to the cursor it had reached, and filters, transforms and
 counters wrap the turned source again, so `reverse` of a reversal gives
 the original order. The scalars of checked text count down too: a pull
 steps back over at most three continuation bytes to the leading byte
-before the cursor and decodes forward from it. take and chain keep
-state that counts from the front, so a traversal with either is not
+before the cursor and decodes forward from it. take, chain, skip,
+take_while and skip_while keep state that counts from the front, so a
+traversal with any of them is not
 double-ended; reversing it is refused rather than guessed. Building a
 reversal places one constructor per
 stage in the arena; pulls allocate nothing. [reverse.lr](reverse.lr)
@@ -154,7 +166,8 @@ either end moves only that end and stops when the ends meet, so pulls can
 alternate, as next_back of DoubleEndedIterator asks, and no item comes
 out twice. A reversed source keeps its order: its front pulls count down.
 Stages apply at both ends as they do for `next`, so a filter's rejection
-is a skip at the end that pulled it. take and chain are refused, as for
+is a skip at the end that pulled it. The stages that keep state are
+refused, as for
 `reverse`. A pull stores nothing. `rfind_item`, `nth_back` and `rfold`
 are the provided members of DoubleEndedIterator that pull from the back
 only: a search stops at its item and returns the ends left without it,

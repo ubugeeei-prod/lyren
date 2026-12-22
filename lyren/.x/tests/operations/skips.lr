@@ -1,0 +1,135 @@
+// rule: iter.skip, take_while and skip_while (20-std-crosswalk.md, Iterator)
+// No row covers these adapters. skip 2 of the span [2, 7) collects
+// 4, 5, 6 after 6 pulls of a counted stage under it, take_while below 5
+// of [2, 9) collects 2, 3, 4 and drops 5, the item that ended it, and
+// skip_while below 5 collects 5 to 8. Adjacent cases: skip 0, a skip past
+// the end, filters, a take_while that stops at once, a skip_while whose
+// later items pass again, a stage pulled after its end, exact lengths
+// before and after the decisive pull, refused reversals and ends, and an
+// overflow inside the dropped prefix.
+
+let counted_line :=
+  | (label : bytes) (tally : bytes) (source : traversal) : u32 -> (
+    let _ := print label;
+    let _ := print (bytes ": ");
+    let _ := print_gathered (collect source);
+    print_pulls tally
+  )
+
+let print_exactness :=
+  | (evidence : exactness) : u32 -> match evidence with
+    | exactly count -> (
+      let _ := print (bytes "exactly ");
+      print_decimal count
+    )
+    | not_exact     -> print (bytes "not exact")
+
+let exact_line :=
+  | (label : bytes) (source : traversal) : u32 -> (
+    let _ := print label;
+    let _ := print (bytes ": ");
+    let _ := print_exactness (exact_remaining source);
+    write 10
+  )
+
+let refused_line :=
+  | (label : bytes) (source : traversal) : u32 -> (
+    let _ := print label;
+    let _ := print (bytes ": ");
+    let _ := match reverse source with
+      | reversed _       -> print (bytes "reversed")
+      | not_double_ended -> print (bytes "not double-ended");
+    let _ := match double_ended source with
+      | ends_ready _ -> print (bytes ", ends")
+      | ends_refused -> print (bytes ", no ends");
+    write 10
+  )
+
+// Pull count times and return the state after them.
+let pulled_times :=
+  | (count : u32) (source : traversal) : traversal -> match count with
+    | 0 -> source
+    | _ -> (
+      let step (_, _, rest) := next source;
+      pulled_times (count - 1) rest
+    )
+
+let listing :=
+  | (_ : u32) : bytes -> (
+    let region := alloc 16;
+    let _ := write_word region 0 1;
+    let _ := write_word region 1 5;
+    let _ := write_word region 2 2;
+    let _ := write_word region 3 9;
+    region
+  )
+
+let adapter := (
+  | skip_first u32
+  | while_below u32
+  | after_below u32
+)
+
+let adapted :=
+  | (stage : adapter) (source : traversal) : traversal -> match stage with
+    | skip_first n  -> skip n source
+    | while_below n -> take_while (below n) source
+    | after_below n -> skip_while (below n) source
+
+// The adapter over a counted source, collected, then the source's pulls.
+let adapter_line :=
+  | (label : bytes) (stage : adapter) (source : traversal) : u32 -> (
+    let tally := new_tally 0;
+    counted_line label tally (adapted stage (counting tally source))
+  )
+
+let skips :=
+  | (_ : u32) : u32 -> (
+    let five := span 2 7;
+    let evens := filter (multiple_of 2) (span 1 10);
+    let overflowing := map (scaled 2147483648) (span 0 4);
+    let _ := adapter_line (bytes "skip 2") (skip_first 2) five;
+    let _ := adapter_line (bytes "skip 0") (skip_first 0) five;
+    let _ := adapter_line (bytes "skip 9") (skip_first 9) five;
+    let _ := adapter_line (bytes "skip 2 of evens") (skip_first 2) evens;
+    let _ := adapter_line (bytes "skip 1 of an overflow") (skip_first 1) overflowing;
+    let _ := exact_line (bytes "exact skip 2") (skip 2 five);
+    let _ := exact_line (bytes "exact skip 9") (skip 9 five);
+    exact_line (bytes "exact skip 2 after a pull") (pulled_times 1 (skip 2 five))
+  )
+
+// The first collection stops at the dropped item; the same traversal
+// collected again sees its stage ended and polls nothing.
+let takes :=
+  | (_ : u32) : u32 -> (
+    let tally := new_tally 0;
+    let small := take_while (below 5) (counting tally (span 2 9));
+    let _ := counted_line (bytes "take_while below 5") tally small;
+    let _ := counted_line (bytes "again") tally small;
+    let _ := adapter_line (bytes "take_while below 0") (while_below 0) (span 2 9);
+    let evens := filter (multiple_of 2) (span 1 10);
+    let _ := adapter_line (bytes "take_while below 7 of evens") (while_below 7) evens;
+    let _ := exact_line (bytes "exact take_while") (take_while (below 5) (span 2 9));
+    exact_line (bytes "exact take_while after its end") small
+  )
+
+let drops :=
+  | (_ : u32) : u32 -> (
+    let words_of := each_word (listing 0);
+    let _ := adapter_line (bytes "skip_while below 5") (after_below 5) (span 2 9);
+    let label := bytes "skip_while below 4 of 1,5,2,9";
+    let _ := adapter_line label (after_below 4) words_of;
+    let unpulled := skip_while (below 4) (span 2 7);
+    let _ := exact_line (bytes "exact skip_while") unpulled;
+    let _ := exact_line (bytes "exact skip_while after 4") (pulled_times 3 unpulled);
+    let _ := refused_line (bytes "skip") (skip 1 (span 0 3));
+    let _ := refused_line (bytes "take_while") (take_while (below 9) (span 0 3));
+    refused_line (bytes "skip_while") (skip_while (below 1) (span 0 3))
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let _ := skips 0;
+    let _ := takes 0;
+    drops 0
+  )
