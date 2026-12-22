@@ -269,8 +269,10 @@ uncertain region is never rewritten.
   at the margin.
 - Two or more sibling clauses align their arrows when every header, from
   the bar up to the arrow, stays on its line and the widest takes at
-  most 88 columns, one per scalar. A comment inside a header keeps the
-  list unaligned.
+  most 88 columns, one per grapheme. A combining mark from U+0300 to
+  U+036F joins the scalar before it, so `é` written as e and U+0301
+  takes one column, as the precomposed `é` does. A comment inside a
+  header keeps the list unaligned.
 - A group that contains a clause list, a match, a sequence or a sum puts
   each element on its own line one level in and closes on the line that
   opened it. Each constructor of a sum starts its own line, with the bars
@@ -337,8 +339,9 @@ in numbers are missing. The tree keeps a string with holes or lines as
 one leaf. It does not parse the expressions in holes, and no consumer
 yet strips the framing and indentation of a multiline string. Names use
 the ranges above, not the full Unicode identifier properties, and are
-not normalized to NFC. The layout counts one column per scalar and does
-not wrap long lines.
+not normalized to NFC. The layout knows no grapheme rule beyond the
+combining marks, counts one column for a wide character and does not
+wrap long lines.
 [lr fmt --next](../fmt/README.md#next-dialect) prints the layout, and
 [the editor](../lsp/README.md#next-dialect-sources) reports syntax errors
 from these trees. The

@@ -172,10 +172,13 @@ input, so no line is read twice. `let s := "${"a"}" // kept` must lay out to its
 that split the holes made the layout put spaces into the literal. A
 multiline string keeps its indentation when the layout joins it to its
 line, and a clause header that holds one keeps the arrows of its list
-unaligned. The runner checks the summary line:
+unaligned. Two layouts align `| é -> 1` with `| bb -> 2`, once with the
+precomposed U+00E9 and once with e and U+0301 from `syntax_grapheme`:
+both pad the header of `é` by one space, since each `é` is one grapheme.
+The runner checks the summary line:
 
 ```text
-tokens: 31 cases, 8000 holes and 15000 lines in one literal, 10000 unclosed, 3 layouts
+tokens: 31 cases, 8000 holes and 15000 lines in one literal, 10000 unclosed, 5 layouts
 ```
 
 ## Limits

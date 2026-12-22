@@ -120,14 +120,21 @@ let clause_arrow :=
   | (b : bytes) (clause : u32) : u32 ->
     (first_token b (last_child b (first_child b clause))) - 1
 
-// A header's width counts scalars, not bytes: a continuation byte adds
-// no column. Wide scripts still count one column per scalar.
-let layout_scalars :=
+// A header's width counts graphemes, not bytes: a continuation byte adds
+// no column, and neither does a combining mark, so e and U+0301 take one
+// column like the precomposed U+00E9. Wide scripts still count one column
+// per grapheme.
+let layout_graphemes :=
   | (b : bytes) (i end count : u32) : u32 -> match i < end with
     | false -> count
-    | true  -> match ((source_byte b i) - 128) < 64 with
-      | true  -> layout_scalars b (i + 1) end count
-      | false -> layout_scalars b (i + 1) end (count + 1)
+    | true  -> (
+      let joined := match ((source_byte b i) - 128) < 64 with
+        | true  -> true
+        | false -> lex_mark b i;
+      match joined with
+        | true  -> layout_graphemes b (i + 1) end count
+        | false -> layout_graphemes b (i + 1) end (count + 1)
+    )
 
 // Trivia holds only whitespace and line comments, so a slash in the gap
 // before a token means a comment.
@@ -152,7 +159,7 @@ let spans_lines :=
 let header_width :=
   | (b : bytes) (i arrow width : u32) : u32 -> (
     let mode := token_layout b i;
-    let spaced := layout_scalars b (token_start b i) (token_end b i) width;
+    let spaced := layout_graphemes b (token_start b i) (token_end b i) width;
     match true with
       | _ when commented b (token_end b (i - 1)) (token_start b i) -> 0
       | _ when spans_lines b (token_start b i) (token_end b i) -> 0
