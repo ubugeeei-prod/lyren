@@ -106,7 +106,7 @@ library itself, parse as the next dialect and lay out like it.
 [respace.lr](respace.lr) rewrites the spaces between its tokens, as the
 next-dialect lexer reads them, outside comments. Literals of every form,
 multiline strings and strings with holes included, keep their bytes. The
-sources take five rewrites in turn:
+sources take six rewrites in turn:
 
 | Rewrite | Each space between tokens becomes | The layout must also |
 | --- | --- | --- |
@@ -114,11 +114,15 @@ sources take five rewrites in turn:
 | `r` | CRLF | |
 | `t` | A tab | Equal the source's |
 | `b` | A line break, if the space is the whole gap between two tokens | Equal the source's |
+| `m` | Itself, while every name gains `_renamed` | |
 | `c` | A line comment on a line of its own | |
 
 The comments land between tokens inside groups, headers and clauses,
-where the sources themselves rarely have one. Sources over 24 KiB, which
-respace.lr does not hold, have no variant.
+where the sources themselves rarely have one. The renamed operands make
+more lines pass 88 columns, so the width pass breaks more of them, and
+[05-bars.md](../../../lyren/.x/spec/05-bars.md#editor-contract) asks
+that renaming operands keep their association. Sources over 24 KiB,
+which respace.lr does not hold, have no variant.
 
 Each variant must either lay out at a fixed point that check.lr accepts
 or be refused at the source or the layout limit. A variant keeps the
