@@ -46,6 +46,9 @@ skip, so each pull does a bounded amount of work.
 | `enumerate t` | iter.enumerate in [enumerate.lr](enumerate.lr); `next_indexed` pulls it | `index_emitted` with the index and the item, `index_skipped`, `index_done`, `index_overflowed`, `index_exhausted` |
 | `reverse t` | iter.reverse in [reverse.lr](reverse.lr): the remaining items, last first | `reversed` with a traversal, or `not_double_ended` |
 | `double_ended t` | both ends of the remaining items in [ends.lr](ends.lr); `next_front` and `next_back` pull them | `ends_ready` with the `ends`, or `ends_refused`; a pull gives an `end_step` |
+| `rfind_item test e`, `nth_back n e` | rfind and nth_back: from the back, the first item that passes, or the item after n others | `found_back` with the item and the ends left, `none_back`, `back_failed` |
+| `rfold step initial e` | rfold: the fold of the items from the back, the last one first | `sunk`, `sink_failed` |
+| `remaining e` | the items left between the ends as a traversal from the front | a traversal |
 | `collect t` | iter.collect into a region that doubles when full | `collected`, `collect_failed` |
 | `collect_in region t` | iter.collect_in the caller's region of size / 4 words | the same, `region_full` when it overflows |
 | `collect_as sink t` | iter.collect_as with `sum_sink` or `product_sink` | `sunk`, `sink_failed` |
@@ -143,9 +146,14 @@ alternate, as next_back of DoubleEndedIterator asks, and no item comes
 out twice. A reversed source keeps its order: its front pulls count down.
 Stages apply at both ends as they do for `next`, so a filter's rejection
 is a skip at the end that pulled it. take and chain are refused, as for
-`reverse`. A pull stores nothing. `ends` is not a traversal, so no
-stage or consumer takes it, and nothing yet turns the items left between
-the ends back into one. [ends.lr](ends.lr) joins after traversal.lr.
+`reverse`. A pull stores nothing. `rfind_item`, `nth_back` and `rfold`
+are the provided members of DoubleEndedIterator that pull from the back
+only: a search stops at its item and returns the ends left without it,
+so pulls can go on at either end, and a filter's skips are not items.
+`ends` is not a traversal, so the other stages and consumers take
+`remaining e`, which moves the source's bound to the back end and places
+one constructor per stage in the arena, as `reverse` does.
+[ends.lr](ends.lr) joins after traversal.lr and sinks.lr.
 
 The [operations programs](../../.x/tests/operations/README.md) check
 take, count, fold and zip against their rows, find and any against the

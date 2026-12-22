@@ -1,7 +1,8 @@
 // Pulls from both ends of a double-ended word traversal: next_back of
 // iter::DoubleEndedIterator in lyren/.x/spec/20-std-crosswalk.md, beside
-// the iter.reverse of 43-operations.md that reverse.lr implements. Join it
-// after traversal.lr.
+// the iter.reverse of 43-operations.md that reverse.lr implements, and
+// the provided members nth_back, rfold and rfind. Join it after
+// traversal.lr and sinks.lr.
 
 // The pipeline and its two ends. A front pull moves the first, a back pull
 // the second, and the items left lie between them, so the ends meet and
@@ -137,4 +138,78 @@ let next_back :=
     let ends (stages, front, back) := source;
     let step (kind, word, traversal (_, moved)) := pull_back stages front back;
     end_step (kind, word, ends (stages, front, moved))
+  )
+
+// The source of stages with its bound moved to back, under the same
+// stages. take and chain have no back and stay as they are.
+let bounded_at :=
+  | (stages : pipeline) (back : u32) : pipeline -> match stages with
+    | span_until _              -> span_until back
+    | listed (region, _)        -> listed (region, back)
+    | scalars_until (region, _) -> scalars_until (region, back)
+    | span_down _               -> span_down back
+    | listed_down (region, _)   -> listed_down (region, back)
+    | scalars_down (region, _)  -> scalars_down (region, back)
+    | filtered (test, inner)    -> filtered (test, bounded_at inner back)
+    | mapped (change, inner)    -> mapped (change, bounded_at inner back)
+    | counted (tally, inner)    -> counted (tally, bounded_at inner back)
+    | taking _                  -> stages
+    | chained _                 -> stages
+
+// The items left between the ends as a traversal from the front, for the
+// stages and consumers that take one. Building it places one constructor
+// per stage in the arena, as building the pipeline did.
+let remaining :=
+  | (source : ends) : traversal -> (
+    let ends (stages, front, back) := source;
+    traversal (bounded_at stages back, front)
+  )
+
+// What a pull from the back looked for: the item and the ends left after
+// it, the ends meeting first, or why the source stopped.
+let back_search := (
+  | found_back (u32, ends)
+  | none_back
+  | back_failed traversal_failure
+)
+
+// rfind: pull from the back until an item passes test. The ends left do
+// not hold it, so pulls can go on from either end.
+let rfind_item :=
+  | (test : word_test) (source : ends) : back_search -> (
+    let end_step (kind, word, rest) := next_back source;
+    match kind with
+      | done       -> none_back
+      | skipped    -> rfind_item test rest
+      | emitted    -> match passes test word with
+        | true  -> found_back (word, rest)
+        | false -> rfind_item test rest
+      | overflowed -> back_failed (item_overflow word)
+  )
+
+// nth_back: pass over n items from the back and return the next one. A
+// filter's skip is not an item.
+let nth_back :=
+  | (n : u32) (source : ends) : back_search -> (
+    let end_step (kind, word, rest) := next_back source;
+    match kind with
+      | done       -> none_back
+      | skipped    -> nth_back n rest
+      | emitted    -> match n with
+        | 0 -> found_back (word, rest)
+        | _ -> nth_back (n - 1) rest
+      | overflowed -> back_failed (item_overflow word)
+  )
+
+// rfold: apply the step to the items from the back, the last one first.
+let rfold :=
+  | (step_kind : word_fold) (total : u32) (source : ends) : folded -> (
+    let end_step (kind, word, rest) := next_back source;
+    match kind with
+      | done       -> sunk total
+      | skipped    -> rfold step_kind total rest
+      | emitted    -> match fold_step step_kind total word with
+        | exact updated -> rfold step_kind updated rest
+        | overflow      -> sink_failed (sink_overflow word)
+      | overflowed -> sink_failed (item_overflow word)
   )
