@@ -34,7 +34,8 @@ The cases cover these observations.
   `unavailable`.
 - **Ranges.** `double` and `main` keep their records. `unused` answers
   `removed` and no range, although C0's relocation entry for it points at
-  the first record of `main`. In the kept build `unused` has a range.
+  the first record of `main`. In the kept build `unused` has a range. A
+  breakpoint at `double`'s clause line gets the same answer as its name.
   When C0 drops the first clause group of `width` and keeps the second,
   the kept range still precedes the removed row, as the format requires.
 - **Inlining.** After the pass, `double` answers two inlined rows and
@@ -63,9 +64,10 @@ The cases cover these observations.
 - **Entry traces.** The instrumented scale and clamp programs write their
   own bytes unchanged. Their trace bytes count `main` once and the callee
   twice, and clamp's branches still land inside it.
-- **Refusals.** A name that is not declared, a malformed query, six
-  edits of the scale sidecar, a missing end line, a partial or missing
-  image and one byte past the largest image each give one line and exit 1.
+- **Refusals.** A position in the leading comment or on the blank line
+  after `double`, a malformed query, seven edits of the scale sidecar, a
+  missing end line, a partial or missing image and one byte past the
+  largest image each give one line and exit 1.
   The pass refuses an unknown request, a foreign image, its own output and
   an invalid opcode whose sidecar identity was made to match. The size
   view refuses a padded, repeated or seventeenth root, a root that is no

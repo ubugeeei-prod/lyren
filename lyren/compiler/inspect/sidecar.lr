@@ -22,16 +22,16 @@ let record_limit := 65536
 // The image header LB0 and 1 as one little-endian word.
 let image_magic := 19939916
 
-// A parsed sidecar lives in one table: eight meta words, then 4,096
-// subject entries and 8,192 row entries of four words each, then 65,536
-// name bytes.
-let subjects_at := 32
+// A parsed sidecar lives in one table: sixteen meta words, then 4,096
+// subject entries of eight words and 8,192 row entries of four words,
+// then 65,536 name bytes.
+let subjects_at := 64
 
-let rows_at := 65568
+let rows_at := 131136
 
-let names_at := 196640
+let names_at := 262208
 
-let sidecar_bytes := 262176
+let sidecar_bytes := 327744
 
 // Meta words.
 let meta_image_bytes := 0
@@ -50,10 +50,15 @@ let meta_next_start := 6
 
 let meta_removed := 7
 
+let meta_span_due := 8
+
+let meta_last_span := 9
+
 // A subject entry holds the name offset, the name's place and length
-// among the name bytes and its first row. A row entry holds its kind,
-// start, stop and, for an inlined copy, the caller's name offset. A
-// removed row stands for a function without a retained record.
+// among the name bytes, its first row and where its declaration starts
+// and stops in the source. A row entry holds its kind, start, stop and,
+// for an inlined copy, the caller's name offset. A removed row stands for
+// a function without a retained record.
 let removed_row := 0
 
 let body_row := 1
@@ -63,10 +68,11 @@ let inlined_row := 2
 let end_of_input := 4294967295
 
 // The row keywords, allocated once: every literal evaluation takes arena.
-let keywords := new (bytes, bytes, bytes, bytes, bytes)
+let keywords := new (bytes, bytes, bytes, bytes, bytes, bytes)
 
 let row_keywords :=
-  | (_ : u32) : keywords -> keywords ("subject", "body", "inlined", "removed", "end")
+  | (_ : u32) : keywords ->
+    keywords ("subject", "span", "body", "inlined", "removed", "end")
 
 let table_word :=
   | (table : bytes) (at : u32) : u32 -> (
@@ -91,11 +97,11 @@ let set_meta_word :=
 
 let subject_word :=
   | (sidecar : bytes) (k i : u32) : u32 ->
-    table_word sidecar (subjects_at + ((k * 16) + (i * 4)))
+    table_word sidecar (subjects_at + ((k * 32) + (i * 4)))
 
 let set_subject_word :=
   | (sidecar : bytes) (k i value : u32) : u32 ->
-    set_table_word sidecar (subjects_at + ((k * 16) + (i * 4))) value
+    set_table_word sidecar (subjects_at + ((k * 32) + (i * 4))) value
 
 let row_word :=
   | (sidecar : bytes) (r i : u32) : u32 ->
@@ -143,7 +149,7 @@ let say_pair :=
     write 10
   )
 
-// subject OFFSET NAME for subject k.
+// subject OFFSET NAME and span START STOP for subject k.
 let say_subject :=
   | (sidecar : bytes) (k : u32) : u32 -> (
     let name_at := names_at + (subject_word sidecar k 1);
@@ -151,7 +157,8 @@ let say_subject :=
     let _ := say_number (subject_word sidecar k 0);
     let _ := write 32;
     let _ := say_span sidecar name_at (name_at + (subject_word sidecar k 2));
-    write 10
+    let _ := say "\nspan ";
+    say_pair (subject_word sidecar k 4) (subject_word sidecar k 5)
   )
 
 // A subject's rows run up to the next subject's first row.
@@ -392,7 +399,30 @@ let open_subject :=
     let _ := set_meta_word sidecar meta_names (used + length);
     let _ := set_meta_word sidecar meta_next_start (meta_word sidecar meta_runtime);
     let _ := set_meta_word sidecar meta_removed 0;
+    let _ := set_meta_word sidecar meta_span_due 1;
     set_meta_word sidecar meta_subjects (n + 1)
+  )
+
+// span START STOP right after its subject: the declaration holds its own
+// name, and declarations follow each other without overlap.
+let read_span :=
+  | (line sidecar : bytes) (length where : u32) : u32 -> (
+    let (start, stop) := number_pair line 5 length where;
+    let k := (meta_word sidecar meta_subjects) - 1;
+    let offset := subject_word sidecar k 0;
+    let holds := match start < (offset + 1) with
+      | true  -> offset < stop
+      | false -> false;
+    let after := (meta_word sidecar meta_last_span) < (start + 1);
+    let _ := match holds with
+      | true  -> match after with
+        | true  -> 0
+        | false -> malformed_sidecar where
+      | false -> malformed_sidecar where;
+    let _ := set_subject_word sidecar k 4 start;
+    let _ := set_subject_word sidecar k 5 stop;
+    let _ := set_meta_word sidecar meta_last_span stop;
+    set_meta_word sidecar meta_span_due 0
   )
 
 // subject OFFSET NAME
@@ -494,6 +524,30 @@ let subject_index :=
   | (sidecar : bytes) (offset : u32) : u32 ->
     find_subject sidecar 0 (meta_word sidecar meta_subjects) offset
 
+// How many declarations start at or before position. Spans ascend.
+let starting_by :=
+  | (sidecar : bytes) (low high position : u32) : u32 -> match low < high with
+    | false -> low
+    | true  -> (
+      let middle := (low + high) / 2;
+      match (subject_word sidecar middle 4) < (position + 1) with
+        | true  -> starting_by sidecar (middle + 1) high position
+        | false -> starting_by sidecar low middle position
+    )
+
+// The subject whose declaration holds position, or the subject count
+// when position lies before, after or between declarations.
+let subject_at :=
+  | (sidecar : bytes) (position : u32) : u32 -> (
+    let n := meta_word sidecar meta_subjects;
+    let before := starting_by sidecar 0 n position;
+    match before with
+      | 0 -> n
+      | _ -> match position < (subject_word sidecar (before - 1) 5) with
+        | true  -> before - 1
+        | false -> n
+  )
+
 // Every inlined row names a caller that the sidecar declares.
 let callers_known :=
   | (sidecar : bytes) (r : u32) : bool ->
@@ -517,11 +571,15 @@ let close_sidecar :=
       | true  -> 0
       | false -> malformed_sidecar where
 
-// One subject or row line.
+// One subject, span or row line. A subject's span comes right after it.
 let read_entry :=
   | (line sidecar : bytes) (words : keywords) (length where : u32) : u32 -> (
-    let keywords (subject, body, inlined, removed, _) := words;
+    let keywords (subject, span, body, inlined, removed, _) := words;
+    let due := (meta_word sidecar meta_span_due) == 1;
     match true with
+      | _ when due -> match line_has line span length with
+        | true  -> read_span line sidecar length where
+        | false -> malformed_sidecar where
       | _ when line_has line subject length -> read_subject line sidecar length where
       | _ when line_has line body length    -> read_body line sidecar length where
       | _ when line_has line inlined length -> read_inlined line sidecar length where
@@ -532,7 +590,7 @@ let read_entry :=
 // Subject and row lines up to end.
 let read_entries :=
   | (line cell sidecar : bytes) (words : keywords) : u32 -> (
-    let keywords (_, _, _, _, end_key) := words;
+    let keywords (_, _, _, _, _, end_key) := words;
     let where := table_word cell 0;
     let length := next_line line cell 0;
     match line_is line end_key length with

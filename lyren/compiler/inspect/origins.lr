@@ -11,17 +11,18 @@
 // 262,144 + i when record i survives. A removed record maps to the next
 // survivor, so only that byte tells whether a function stayed.
 
-// Each function takes five words: name offset, first record, record
-// count, name length and the name's place in the name pool.
+// Each function takes seven words: name offset, first record, record
+// count, name length, the name's place in the name pool, and where its
+// declaration starts and stops in the source.
 let origin_limit := 512
 
 let origin_name_limit := 4096
 
 let origin_field :=
-  | (table : bytes) (k i : u32) : u32 -> word (table, (k * 20) + (i * 4))
+  | (table : bytes) (k i : u32) : u32 -> word (table, (k * 28) + (i * 4))
 
 let origin_store :=
-  | (table : bytes) (k i x : u32) : u32 -> save (table, (k * 20) + (i * 4), x)
+  | (table : bytes) (k i x : u32) : u32 -> save (table, (k * 28) + (i * 4), x)
 
 let origin_say :=
   | (text : bytes) : u32 -> flush (text, 0, size text)
@@ -109,19 +110,64 @@ let origin_declared :=
       | _ -> origin_entry b table names (word (b, id + 16)) row n
   )
 
+let origin_word_end :=
+  | (b : bytes) (i : u32) : u32 -> match (letter (get (b, i))) < 37 with
+    | true  -> origin_word_end b (i + 1)
+    | false -> i
+
+// Where the token at row ends in the source. C0 leaves the bytes of
+// names, keywords and numbers in place, so they are scanned again. It
+// decodes a string over its own bytes, so a string counts only its
+// opening quote. The operators 137 to 139 take two bytes.
+let origin_token_end :=
+  | (b : bytes) (row : u32) : u32 -> (
+    let at := word (b, row + 8);
+    let token := word (b, row);
+    match true with
+      | _ when token == 146                -> at + 1
+      | _ when (letter (get (b, at))) < 37 -> origin_word_end b at
+      | _ when (token - 137) < 3           -> at + 2
+      | _                                  -> at + 1
+  )
+
+let origin_span :=
+  | (table : bytes) (k stop i value : u32) : u32 -> match k == stop with
+    | true  -> 0
+    | false -> (
+      let _ := origin_store table k i value;
+      origin_span table (k + 1) stop i value
+    )
+
+// The functions from open up to n belong to the declaration that ends
+// with the token right before row p.
+let origin_close :=
+  | (b table : bytes) (p open n : u32) : u32 -> match open == n with
+    | true  -> n
+    | false -> (
+      let _ := origin_span table open n 6 (origin_token_end b (p - 12));
+      n
+    )
+
 // Token rows hold the token, a cache word and its source offset. A let
-// outside every parenthesis starts a declaration, as in C0's skip_body.
+// outside every parenthesis starts a declaration, as in C0's skip_body,
+// and ends the one before. The functions of the current declaration start
+// at open.
 let origin_walk :=
-  | (b table names : bytes) (p depth n : u32) : u32 -> (
+  | (b table names : bytes) (p depth n open : u32) : u32 -> (
     let token := word (b, p);
     match true with
-      | _ when token == 0   -> n
-      | _ when token == 40  -> origin_walk b table names (p + 12) (depth + 1) n
-      | _ when token == 41  -> origin_walk b table names (p + 12) (depth - 1) n
+      | _ when token == 0   -> origin_close b table p open n
+      | _ when token == 40  -> origin_walk b table names (p + 12) (depth + 1) n open
+      | _ when token == 41  -> origin_walk b table names (p + 12) (depth - 1) n open
       | _ when token == 128 -> match depth with
-        | 0 -> origin_walk b table names (p + 24) 0 (origin_declared b table names p n)
-        | _ -> origin_walk b table names (p + 12) depth n
-      | _ -> origin_walk b table names (p + 12) depth n
+        | 0 -> (
+          let _ := origin_close b table p open n;
+          let next := origin_declared b table names p n;
+          let _ := origin_span table n next 5 (word (b, p + 8));
+          origin_walk b table names (p + 24) 0 next n
+        )
+        | _ -> origin_walk b table names (p + 12) depth n open
+      | _ -> origin_walk b table names (p + 12) depth n open
   )
 
 let origin_opcode :=
@@ -178,16 +224,20 @@ let origin_pair :=
 
 // Row words, allocated once because every literal evaluation takes arena.
 let origin_words :=
-  | (_ : u32) : (bytes, bytes, bytes) -> ("subject ", "body ", "removed\n")
+  | (_ : u32) : (bytes, bytes, bytes, bytes) ->
+    ("subject ", "span ", "body ", "removed\n")
 
+// subject OFFSET NAME, then span START STOP of its declaration.
 let origin_subject :=
-  | (table names subject : bytes) (k : u32) : u32 -> (
+  | (table names subject span : bytes) (k : u32) : u32 -> (
     let at := origin_field table k 4;
     let _ := origin_say subject;
     let _ := print_num (origin_field table k 0);
     let _ := write 32;
     let _ := flush (names, at, at + (origin_field table k 3));
-    write 10
+    let _ := write 10;
+    let _ := origin_say span;
+    origin_pair (origin_field table k 5) (origin_field table k 6)
   )
 
 // Whether function k + 1 comes from the same declaration as function k.
@@ -237,13 +287,13 @@ let origin_removed :=
 // A subject's ranges precede its removed rows, even when C0 dropped an
 // earlier clause group and kept a later one.
 let origin_rows :=
-  | (b table names : bytes) (words : (bytes, bytes, bytes)) (n k : u32) : u32 ->
+  | (b table names : bytes) (words : (bytes, bytes, bytes, bytes)) (n k : u32) : u32 ->
     match k == n with
       | true  -> 0
       | false -> (
-        let (subject, body, removed) := words;
+        let (subject, span, body, removed) := words;
         let stop := origin_group_end table n k;
-        let _ := origin_subject table names subject k;
+        let _ := origin_subject table names subject span k;
         let _ := origin_bodies b table body k stop;
         let _ := origin_removed b table removed k stop;
         origin_rows b table names words n stop
@@ -254,9 +304,9 @@ let main :=
   | (_ : u32) -> (
     let b := alloc 962000;
     let count := analyze (b, true);
-    let table := alloc (origin_limit * 20);
+    let table := alloc (origin_limit * 28);
     let names := alloc origin_name_limit;
-    let n := origin_walk b table names 85920 0 0;
+    let n := origin_walk b table names 85920 0 0 0;
     let base := word (b, 81988);
     let _ := match n with
       | 0 -> origin_refuse "origins: no functions\n"
