@@ -82,18 +82,28 @@ of [tests/compiler/clauses](../clauses/), as
 [04-typed-clauses.md](../../../lyren/.x/spec/04-typed-clauses.md) asks.
 A second `lr fmt --next` over each result
 must print it unchanged. [check.lr](check.lr), built after the syntax
-library and [rewrite.lr](../syntax/rewrite.lr), then judges the first
-result without the layout pass:
+library, then judges the first result without the layout pass:
 
 - A complete source must parse completely after formatting, to the same
   tree before name resolution.
 - Every byte other than whitespace between tokens must survive in order,
-  so no token, glyph, comment or literal changes. A comment may only
-  change its line break between LF and CRLF.
+  so no token, glyph, comment or literal changes. The checker reads the
+  tokens and comments with the lexer, so a multiline string or a hole
+  keeps its indentation too. A comment may only change its line break
+  between LF and CRLF.
 - A recovered source must come back byte for byte.
 
-The checker keeps the parse arena, its input and both trees in one
-983,040-byte arena, so sources over 24 KiB only take the second pass.
+The checker keeps the parse arena, its input, both trees and the kept
+bytes of the source in one 983,040-byte arena, so sources over 24 KiB
+only take the second pass. It once read strings and comments with the
+scanner of [rewrite.lr](../syntax/rewrite.lr), which ends a string at
+its line break: the closing quotes of R215, a multiline string at the
+end of its file, then opened a string that took the layout's final line
+break as one of its bytes, and the indentation inside a multiline string
+went unchecked. Before the corpus the runner gives the checker two
+controls: R215's string with the final line break of its layout, which
+must be laid out, and a layout that adds a space inside a comment, which
+must fail.
 The runner prints the tally. When this was written it read
 `fmt: sources at a fixed point, 521 laid out, 26 kept, 0 over 24 KiB`.
 The kept sources declare with `=`, as S0 and older drafts do, which the
@@ -146,9 +156,8 @@ these faults passes every other check here and fails on a variant:
 ## Run on Apple silicon
 
 Build a [package](../../../lyren/build/native_darwin.md#workspace-integration),
-then build check.lr after the seven `lyren/syntax` sources and
-`tests/compiler/syntax/rewrite.lr`, and respace.lr after the seven
-sources alone, like any C0 unit. The runner's `main` assembles both with
+then build check.lr and respace.lr each after the `lyren/syntax`
+sources, like any C0 unit. The runner's `main` assembles both with
 the Linux filter, so replace it with one that takes their paths as the
 third and fourth arguments. On Apple silicon both scans over 547 sources
 took 64 s, mostly in process start-up. A source starts `lr` twice in the

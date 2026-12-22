@@ -357,6 +357,36 @@ let corpus_tally :=
   | (counts : bytes) (slot : u32) (label : bytes) : u32 ->
     append (digits (load_word (counts, slot)), literal label)
 
+// Run the checker on a path, a source and a layout, and require the line
+// it prints and whether it succeeds.
+let fmt_judged :=
+  | (checker work : u32) (source laid : bytes) (want : bytes) (ok : bool) : u32 -> (
+    let path := under (work, "fmt-judged.in");
+    let fields := cat (literal "control\x00", literal source, literal "\x00");
+    let _ := save (path, cat (fields, literal laid, literal "\x00"));
+    let code := capture_in (checker, path, 0);
+    let verdict := stream 1;
+    let _ := stream 2;
+    let exited := match ok with
+      | true  -> code == 0
+      | false -> 0 < code;
+    let _ := ensure (exited, "The checker exited unexpectedly.\n");
+    ensure (is (verdict, want), "The checker judged a control differently.\n")
+  )
+
+// The checker reads tokens and comments with the lexer. R215's multiline
+// string ends its file, and its layout adds the final line break, which
+// is no byte of the string. A layout that changes a byte of a comment
+// fails.
+let fmt_checker_controls :=
+  | (checker work : u32) : u32 -> (
+    let string := "\"\"\"\n    a\n      b\n    \"\"\"";
+    let ended := "\"\"\"\n    a\n      b\n    \"\"\"\n";
+    let _ := fmt_judged checker work string ended "laid out\n" true;
+    let changed := "fmt FAIL control a token, comment or literal changed\n";
+    fmt_judged checker work "let t := 1 // c d" "let t := 1 // c  d\n" changed false
+  )
+
 let corpus :=
   | (lr checker work : u32) : u32 -> (
     let names := corpus_list 0;
@@ -393,12 +423,12 @@ let main :=
     let rest := literal "recovery, limits, dialects, missing files and S0 layouts\n";
     let _ := out (append (checked, rest));
     let syntax := next_syntax_inputs 0;
-    let rewrite := literal "tests/compiler/syntax/rewrite.lr\t";
-    let checks := cat (syntax, rewrite, literal "tests/compiler/fmt/check.lr");
+    let checks := append (syntax, literal "tests/compiler/fmt/check.lr");
     let _ := assemble (tools, "fmt-check", checks);
     let respace := append (syntax, literal "tests/compiler/fmt/respace.lr");
     let _ := assemble (tools, "fmt-respace", respace);
     let checker := under (tools, "fmt-check");
+    let _ := fmt_checker_controls checker work;
     let _ := corpus lr checker work;
     variants lr checker (under (tools, "fmt-respace")) work
   )

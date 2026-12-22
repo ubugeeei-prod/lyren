@@ -4,10 +4,11 @@
 // byte other than whitespace between tokens, so no token, comment or
 // literal may change. A recovered source must come back byte for byte.
 // Print "laid out" or "kept", or else the path and the failed check, then
-// trap. Build it after the syntax library and tests/compiler/syntax/rewrite.lr.
+// trap. Build it after the syntax library.
 //
-// The parse arena, the input and two trees share one 983,040-byte arena,
-// so runner.lr sends sources of at most 24 KiB.
+// The parse arena, the input, two trees and the kept bytes of the source
+// share one 983,040-byte arena, so runner.lr sends sources of at most
+// 24 KiB.
 let check_input_room := 81920
 
 let check_tree_room := 49152
@@ -75,40 +76,65 @@ let check_parse :=
     syntax_parse b length
   )
 
-// Whitespace between tokens is layout. A comment keeps every byte but its
-// line break, which follows the line breaks of the whole source.
-let check_kept :=
-  | (c state : u32) : bool -> match state with
-    | 0 -> opposite (lex_space c)
-    | 3 -> match true with
-      | _ when c == 10 -> false
-      | _ when c == 13 -> false
-      | _ -> true
-    | _ -> true
+// The bytes a layout keeps are those of the last parse's tokens and
+// comments in order, as the lexer reads them, so a multiline string or a
+// hole keeps every byte too. Whitespace between tokens is layout, and a
+// comment keeps every byte but its line break, which follows the line
+// breaks of the whole source. Write each byte into kept from at, or
+// compare it there when not writing. A mismatch, or a byte past the end of
+// kept, gives the offset 4294967295 for good.
+let check_keep :=
+  | (kept : bytes) (writing : bool) (at c : u32) : u32 -> match true with
+    | _ when writing -> (
+      let _ := put (kept, at, c);
+      at + 1
+    )
+    | _ when opposite (at < (size kept)) -> 4294967295
+    | _ when (get (kept, at)) == c -> at + 1
+    | _ -> 4294967295
 
-// The index of the next byte the layout must keep, or end, and the scan
-// state before it, as rewrite_state reads strings and comments.
-let check_next :=
-  | (text : bytes) (i end state : u32) : (u32, u32) -> match i < end with
-    | false -> (end, state)
-    | true  -> match check_kept (get (text, i)) state with
-      | true  -> (i, state)
-      | false -> check_next text (i + 1) end (rewrite_state text i state)
+let check_span :=
+  | (b kept : bytes) (writing : bool) (i end at : u32) : u32 -> match i < end with
+    | false -> at
+    | true  -> (
+      let next := check_keep kept writing at (source_byte b i);
+      check_span b kept writing (i + 1) end next
+    )
 
-// Compare the kept bytes of two regions of one buffer in order.
-let check_bytes :=
-  | (text : bytes) (i i_end i_state j j_end j_state : u32) : bool -> (
-    let (left, left_state) := check_next text i i_end i_state;
-    let (right, right_state) := check_next text j j_end j_state;
-    match true with
-      | _ when left == i_end -> right == j_end
-      | _ when right == j_end -> false
-      | _ when (get (text, left)) == (get (text, right)) -> (
-        let left_next := rewrite_state text left left_state;
-        let right_next := rewrite_state text right right_state;
-        check_bytes text (left + 1) i_end left_next (right + 1) j_end right_next
+// A gap holds only whitespace and line comments, so a slash starts a
+// comment, which runs to its line break.
+let check_gap :=
+  | (b kept : bytes) (writing : bool) (i end at : u32) : u32 -> match i < end with
+    | false -> at
+    | true  -> match source_byte b i with
+      | 47 -> (
+        let stop := lex_line_end b i end;
+        let last := match (source_byte b (stop - 1)) == 13 with
+          | true  -> stop - 1
+          | false -> stop;
+        check_gap b kept writing stop end (check_span b kept writing i last at)
       )
-      | _ -> false
+      | _  -> check_gap b kept writing (i + 1) end at
+
+let check_tokens :=
+  | (b kept : bytes) (writing : bool) (i previous at : u32) : u32 -> (
+    let start := token_start b i;
+    let after := check_gap b kept writing previous start at;
+    match (token_kind b i) == token_eof with
+      | true  -> after
+      | false -> (
+        let end := token_end b i;
+        let next := check_span b kept writing start end after;
+        check_tokens b kept writing (i + 1) end next
+      )
+  )
+
+// A leading byte order mark is trivia to the lexer, and the layout writes
+// it first, so it is kept too.
+let check_kept :=
+  | (b kept : bytes) (writing : bool) : u32 -> (
+    let mark := lex_bom_end b 0;
+    check_tokens b kept writing 0 mark (check_span b kept writing 0 mark 0)
   )
 
 let check_same_region :=
@@ -141,7 +167,9 @@ let check_laid_out :=
   | (b input : bytes) (root path_end source_end output_end : u32) : u32 -> (
     let first := alloc check_tree_room;
     let second := alloc check_tree_room;
+    let kept := alloc (source_end - path_end);
     let first_end := check_observe b first input root path_end;
+    let length := check_kept b kept true;
     let again := check_parse b input (source_end + 1) output_end;
     let complete := match syntax_failed b with
       | true  -> false
@@ -153,9 +181,9 @@ let check_laid_out :=
       | true  -> check_same_tree first second output_start first_end
       | false -> false;
     let _ := check_require input path_end same_tree "tree changed";
-    let text_start := source_end + 1;
-    let kept := check_bytes input (path_end + 1) source_end 0 text_start output_end 0;
-    let _ := check_require input path_end kept "a token, comment or literal changed";
+    let same_bytes := (check_kept b kept false) == length;
+    let changed := "a token, comment or literal changed";
+    let _ := check_require input path_end same_bytes changed;
     check_line "laid out"
   )
 
