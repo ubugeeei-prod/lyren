@@ -1,0 +1,271 @@
+// Read the framing of a Container 1.0 development artifact, following
+// lyren/.x/spec/34-artifacts.md. The reader checks the header, the index
+// and the payload layout of a whole artifact held in one region. It never
+// hashes: the caller's digest provider computes the target identity and
+// the digest of the interface section, and admit compares that digest
+// with the index before any decoder may read the section.
+
+// Why an artifact cannot satisfy a query for its checked interface.
+let container_fault := (
+  | oversized_file
+  | short_header
+  | wrong_magic
+  | other_major
+  | section_count
+  | reserved_word
+  | short_index
+  | reserved_flags
+  | kind_order
+  | unknown_required
+  | compressed
+  | oversized_section
+  | misplaced_payload
+  | short_payload
+  | bad_interface
+  | trailing_bytes
+  | missing_interface
+)
+
+// The artifact, the offset and length of a payload, and the offset of
+// its digest in the index.
+let container_section := new (bytes, u32, u32, u32)
+
+// The interface section, located but not yet checked against its digest.
+// An artifact for another target is a miss, whatever its index holds.
+let container_read := (
+  | framed container_section
+  | target_miss
+  | rejected container_fault
+)
+
+// The artifact, offset and length of a payload whose stored bytes matched
+// the provider's digest.
+let verified_section := new (bytes, u32, u32)
+
+let admission := (
+  | admitted verified_section
+  | digest_mismatch
+)
+
+// The index entry of kind 1 met so far, by its byte offset.
+let interface_entry := (
+  | not_seen
+  | seen_at u32
+)
+
+// The cursor after an entry's payload, or why the entry is invalid.
+let entry_step := (
+  | entry_ok u32
+  | entry_fault container_fault
+)
+
+let container_header_size := 48
+
+let container_entry_size := 64
+
+let container_max_sections := 4096
+
+// 256 MiB per section and 1 GiB per artifact, so a payload offset plus
+// its length never wraps.
+let container_max_section := 268435456
+
+let container_max_bytes := 1073741824
+
+let le_u16 :=
+  | (artifact : bytes) (at : u32) : u32 -> (
+    let low := get (artifact, at);
+    low + ((get (artifact, at + 1)) * 256)
+  )
+
+let le_u32 :=
+  | (artifact : bytes) (at : u32) : u32 -> (
+    let low := le_u16 artifact at;
+    low + ((le_u16 artifact (at + 2)) * 65536)
+  )
+
+// A u64 field fits in u32 when its high word is zero.
+let wide :=
+  | (artifact : bytes) (at : u32) : bool -> match le_u32 artifact (at + 4) with
+    | 0 -> false
+    | _ -> true
+
+let words_differ :=
+  | (left right : u32) : bool -> match left == right with
+    | true  -> false
+    | false -> true
+
+let container_bytes_from :=
+  | (artifact : bytes) (at : u32) (expected : bytes) (i : u32)
+    : bool -> match i < (size expected) with
+      | false -> true
+      | true  -> match (get (artifact, at + i)) == (get (expected, i)) with
+        | true  -> container_bytes_from artifact at expected (i + 1)
+        | false -> false
+
+// Whether artifact holds expected at offset at. The caller has checked
+// that the range lies inside the artifact.
+let holds_bytes :=
+  | (artifact : bytes) (at : u32) (expected : bytes) : bool ->
+    container_bytes_from artifact at expected 0
+
+// The bytes LYRA read as a little-endian word, so the check allocates
+// no literal.
+let not_magic :=
+  | (artifact : bytes) : bool -> words_differ (le_u32 artifact 0) 1095915852
+
+// A target identity of any other length matches nothing.
+let other_target :=
+  | (artifact : bytes) (target : bytes) : bool -> match (size target) == 32 with
+    | false -> true
+    | true  -> match holds_bytes artifact 8 target with
+      | true  -> false
+      | false -> true
+
+let bad_section_count :=
+  | (sections : u32) : bool -> match sections with
+    | 0 -> true
+    | _ -> container_max_sections < sections
+
+// Kinds strictly increase from the first entry on.
+let out_of_order :=
+  | (entry previous kind : u32) : bool -> match entry with
+    | 0 -> false
+    | _ -> match previous < kind with
+      | true  -> false
+      | false -> true
+
+// Kinds 1 through 7 are the sections of format 1.0. A reader skips an
+// unknown kind unless its flags require it.
+let unknown_required_kind :=
+  | (kind flags : u32) : bool -> match kind with
+    | 0               -> flags == 1
+    | _ when kind < 8 -> false
+    | _               -> flags == 1
+
+// Format 1.0 has no compression, so both u64 lengths agree.
+let lengths_differ :=
+  | (artifact : bytes) (at : u32) : bool -> (
+    let stored := le_u32 artifact (at + 16);
+
+    let stored_high := le_u32 artifact (at + 20);
+    match words_differ stored (le_u32 artifact (at + 24)) with
+      | true  -> true
+      | false -> words_differ stored_high (le_u32 artifact (at + 28))
+  )
+
+let section_too_large :=
+  | (artifact : bytes) (at : u32) : bool -> match wide artifact (at + 16) with
+    | true  -> true
+    | false -> container_max_section < (le_u32 artifact (at + 16))
+
+// Payloads follow the index in entry order with no gap or overlap.
+let misplaced :=
+  | (artifact : bytes) (at cursor : u32) : bool -> match wide artifact (at + 8) with
+    | true  -> true
+    | false -> words_differ (le_u32 artifact (at + 8)) cursor
+
+// The checked interface is required and has contents.
+let bad_interface_entry :=
+  | (kind flags stored : u32) : bool -> match kind with
+    | 1 -> match flags with
+      | 0 -> true
+      | _ -> stored == 0
+    | _ -> false
+
+// Check the entry at byte offset at, whose payload must start at cursor.
+// Every earlier payload ends at or before cursor, and cursor does not
+// exceed the artifact, so the remaining length cannot wrap.
+let check_entry :=
+  | (artifact : bytes) (at entry previous cursor : u32) : entry_step -> (
+    let kind := le_u32 artifact at;
+
+    let flags := le_u32 artifact (at + 4);
+
+    let stored := le_u32 artifact (at + 16);
+
+    let remaining := (size artifact) - cursor;
+    match true with
+      | _ when 1 < flags                             -> entry_fault reserved_flags
+      | _ when out_of_order entry previous kind      -> entry_fault kind_order
+      | _ when unknown_required_kind kind flags      -> entry_fault unknown_required
+      | _ when lengths_differ artifact at            -> entry_fault compressed
+      | _ when section_too_large artifact at         -> entry_fault oversized_section
+      | _ when misplaced artifact at cursor          -> entry_fault misplaced_payload
+      | _ when remaining < stored                    -> entry_fault short_payload
+      | _ when bad_interface_entry kind flags stored -> entry_fault bad_interface
+      | _                                            -> entry_ok (cursor + stored)
+  )
+
+let note_interface :=
+  | (seen : interface_entry) (kind at : u32) : interface_entry -> match kind with
+    | 1 -> seen_at at
+    | _ -> seen
+
+let finish_index :=
+  | (artifact : bytes) (cursor : u32) (seen : interface_entry)
+    : container_read -> match words_differ cursor (size artifact) with
+      | true  -> rejected trailing_bytes
+      | false -> match seen with
+        | not_seen   -> rejected missing_interface
+        | seen_at at -> (
+          let offset := le_u32 artifact (at + 8);
+
+          let stored := le_u32 artifact (at + 16);
+          framed (container_section (artifact, offset, stored, at + 32))
+        )
+
+let scan_entries :=
+  | (artifact : bytes) (sections entry previous cursor : u32) (seen : interface_entry)
+    : container_read -> match entry < sections with
+      | false -> finish_index artifact cursor seen
+      | true  -> (
+        let at := container_header_size + (entry * container_entry_size);
+
+        let kind := le_u32 artifact at;
+
+        let noted := note_interface seen kind at;
+        match check_entry artifact at entry previous cursor with
+          | entry_ok next     ->
+            scan_entries artifact sections (entry + 1) kind next noted
+          | entry_fault fault -> rejected fault
+      )
+
+// From 1 through 4096 entries end the index below 2^19.
+let scan_index :=
+  | (artifact : bytes) : container_read -> (
+    let sections := le_u32 artifact 40;
+
+    let first := container_header_size + (sections * container_entry_size);
+    match (size artifact) < first with
+      | true  -> rejected short_index
+      | false -> scan_entries artifact sections 0 0 first not_seen
+  )
+
+// Check the header, then the target, then the index and payload layout.
+// target is the provider's 32-byte digest of the canonical target
+// descriptor.
+let read_container :=
+  | (artifact : bytes) (target : bytes) : container_read -> (
+    let total := size artifact;
+    match true with
+      | _ when container_max_bytes < total            -> rejected oversized_file
+      | _ when total < container_header_size          -> rejected short_header
+      | _ when not_magic artifact                     -> rejected wrong_magic
+      | _ when words_differ (le_u16 artifact 4) 1     -> rejected other_major
+      | _ when bad_section_count (le_u32 artifact 40) -> rejected section_count
+      | _ when words_differ (le_u32 artifact 44) 0    -> rejected reserved_word
+      | _ when other_target artifact target           -> target_miss
+      | _                                             -> scan_index artifact
+  )
+
+// Admit a framed section when digest, the provider's SHA-256 of its
+// stored bytes, equals the digest in the index.
+let admit :=
+  | (section : container_section) (digest : bytes) : admission -> (
+    let container_section (artifact, offset, stored, digest_at) := section;
+    match (size digest) == 32 with
+      | false -> digest_mismatch
+      | true  -> match holds_bytes artifact digest_at digest with
+        | true  -> admitted (verified_section (artifact, offset, stored))
+        | false -> digest_mismatch
+  )
