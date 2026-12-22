@@ -327,7 +327,7 @@ to the checker only once the filter accepts it. Concatenate
 `scope.lr` and `report.lr`, which give it the checker's declaration
 table, scope rules, limits and verdicts without any type, then these
 files and [recursion.lr](recursion.lr) for the filter. Trimmed, it takes
-80,196 bytes.
+79,853 bytes.
 
 1. [groups.lr](groups.lr) holds the filter's arena and reads what each
    declaration is: a sum, which declares its constructors as names of
