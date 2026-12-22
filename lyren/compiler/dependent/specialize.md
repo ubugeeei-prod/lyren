@@ -190,6 +190,20 @@ the same type family.
 The [native replay](../../../tests/compiler/evidence/replay.lr) joins each
 pair with one extra LF, so its limit case reports `E39@736`.
 
+On Darwin arm64, seven alternating launches per version gave these median
+times and peak RSS readings for the native function stage. Each launch
+read the concatenated unit and wrote S0 to a file. zsh measured wall time
+and RSS with `TIMEFMT='%*E %M'`. Output bytes matched in every pair.
+
+| Input | Wall ms | Peak RSS KiB | S0 bytes |
+| --- | ---: | ---: | ---: |
+| Repeated | 186 → 15 | 2064 → 1840 | 313 |
+| Distinct | 192 → 18 | 2064 → 1856 | 977 |
+| Dead | 109 → 14 | 1984 → 1840 | 46 |
+
+The large case previously exhausted the arena at byte 694. It now emits
+453 bytes. The fixed arena allocation remains 964,096 bytes.
+
 ### Placing locals after sharing
 
 [placement.lr](../../../tests/dependent/specialize/placement.lr) first
@@ -238,20 +252,6 @@ exchanged arguments change that value.
 
 In a minimal unit, C0 built from this checkout accepts 23 nested calls as
 a local's initializer and rejects 24 with `E20`. The pass stops at 12.
-
-On Darwin arm64, seven alternating launches per version gave these median
-times and peak RSS readings for the native function stage. Each launch
-read the concatenated unit and wrote S0 to a file. zsh measured wall time
-and RSS with `TIMEFMT='%*E %M'`. Output bytes matched in every pair.
-
-| Input | Wall ms | Peak RSS KiB | S0 bytes |
-| --- | ---: | ---: | ---: |
-| Repeated | 186 → 15 | 2064 → 1840 | 313 |
-| Distinct | 192 → 18 | 2064 → 1856 | 977 |
-| Dead | 109 → 14 | 1984 → 1840 | 46 |
-
-The large case previously exhausted the arena at byte 694. It now emits
-453 bytes. The fixed arena allocation remains 964,096 bytes.
 
 ## Limits and diagnostics
 
