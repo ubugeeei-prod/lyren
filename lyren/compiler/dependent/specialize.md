@@ -273,9 +273,10 @@ interface requires pure operations instead.
 ## Limits and diagnostics
 
 The stage inherits the checker's source, depth and arena limits. It uses
-2 KiB for one bucket table, allows at most 62 root parameters, 62 scalar
-inputs plus locals combined, and 2,048 visits when counting output terms.
-The entire program including any wrapper must fit C0's limits.
+2 KiB for one bucket table and allows at most 62 root parameters and 62
+scalar inputs plus locals combined. Counting uses has no budget of its
+own, because a call that already has a mark is never walked again. The
+entire program including any wrapper must fit C0's limits.
 
 The standalone entries report the first error as `E<code>@<byte offset>`
 and trap before emitting any S0. Existing
