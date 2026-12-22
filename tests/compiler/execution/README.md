@@ -23,11 +23,12 @@ argument_failure accepted entries 0 body - drops explode,main failed "boom"@389
 ```
 
 The comparator reads those lines, the scenario rows, the adjacent
-[cases.jsonl](cases.jsonl) and the programs. Its output must match
-[rows.txt](rows.txt). It never chooses a program or an answer by id: for
-each row it reads the expectation and the line of the program whose first
-line names that id. A row without a program is listed as pending, and a
-program without a row fails the replay.
+[cases.jsonl](cases.jsonl) and the first line of each program, which
+names its row, so its input stays within the 48 KiB it reads. Its output
+must match [rows.txt](rows.txt). It never chooses a program or an answer
+by id: for each row it reads the expectation and the line of the program
+whose first line names that id. A row without a program is listed as
+pending, and a program without a row fails the replay.
 
 - A scenario row's `expect` names a category of chapter 30. The program
   must be accepted, and its run must end in that category.
@@ -90,7 +91,7 @@ Each case changes one thing next to a row or another case.
 | [capture_nested](cases/capture_nested.lr) | capture_escape | A clause made inside a running clause captures what that one captured. |
 | [future_capture](cases/future_capture.lr) | capture_escape | A future runs its body with its capture only when awaited, after main's earlier log. |
 | [capture_unused](cases/capture_unused.lr) | capture | A handle the clause never names stays with its frame, which drops it. |
-| [capture_resource](cases/capture_resource.lr) | execution_ffi | A clause that consumes a handle of its surroundings stays unsupported, since the checker moves it into the clause where it is made, and the evaluator does not model that. |
+| [capture_resource](cases/capture_resource.lr) | capture_unused | A clause that consumes a handle of its surroundings owns it from where it is made, so the frame that drops the never-called clause, `ignore`'s, drops the handle. |
 | [capture_future](cases/capture_future.lr) | capture_resource | A clause that awaits a future of its surroundings stays unsupported too, since sharing it would let a second call await it again. |
 | [partial_once](cases/partial_once.lr) | argument_order | A partial application runs its supplied argument once, though it is called twice. |
 | [partial_clause](cases/partial_clause.lr) | partial_once | A clause value can be applied partially too. |
@@ -127,6 +128,13 @@ Each case changes one thing next to a row or another case.
 | [future_lend](cases/future_lend.lr) | future_view | A future that only lends an owner's handle is awaited while the handle lives. |
 | [lend_nested](cases/lend_nested.lr) | capture_lend | A use five expressions deep is beyond the walk: `unsupported 5`. |
 | [lend_frames](cases/lend_frames.lr) | depth_within | The walk at the depth limit fits in B0's native frames, and the call then ends with `limit 7`. |
+| [capture_consume](cases/capture_consume.lr) | capture_resource | A called clause moves its owned handle into `use`. |
+| [capture_twice](cases/capture_twice.lr) | capture_consume | A second call finds the owned handle moved out: `invalid 1`. The checker accepts it. |
+| [capture_owner_escape](cases/capture_owner_escape.lr) | capture_consume | A returned clause takes its maker's handle along, so the maker drops nothing. |
+| [future_own](cases/future_own.lr) | future_lend | A future owns the handle its body consumes, and awaiting it moves the handle on. |
+| [future_unawaited](cases/future_unawaited.lr) | future_own | An unstarted future still owns its handle and drops it when it is dropped. |
+| [capture_two_owners](cases/capture_two_owners.lr) | capture_consume | Two owned captures would need their release order, so this stays `unsupported 5`. |
+| [capture_lend_consume](cases/capture_lend_consume.lr) | capture_consume | One consuming use among lending ones moves the handle into the clause. |
 
 ## Controls
 
@@ -207,6 +215,18 @@ Each of these changes made the replay fail when its cases were added.
 - Walking with three native frames per expression, as a first draft
   did. Case lend_frames then traps natively at the depth limit, and the
   evaluator's filter exits 1 with no line.
+- Before owned captures, cases capture_resource, capture_consume,
+  capture_twice, capture_owner_escape, future_own, future_unawaited and
+  capture_lend_consume stopped as `unsupported 5`.
+- Moving the owner without an owned capture. Case capture_consume then
+  lends the handle to `use`, nobody drops it, and the run ends
+  `invalid 3`.
+- Not dropping what a clause value or a future owns. Cases
+  capture_resource and future_unawaited then leak: `invalid 3`.
+- Giving the owned handle out without leaving the capture empty. Case
+  capture_twice then drops it twice: `invalid 2`.
+- Letting two owners move into one clause value. Case capture_two_owners
+  then completes.
 
 ## Run on Apple silicon
 
@@ -229,5 +249,5 @@ printf L | cat - image | ./evaluator
 ```
 
 On darwin-01 a replica of the suite's harness, whose `build` links
-Mach-O objects with the system linker, ran the whole suite in 9.8 s,
-including five compilations and 57 programs.
+Mach-O objects with the system linker, ran the whole suite in 9.7 s,
+including five compilations and 64 programs.
