@@ -24,6 +24,13 @@ It carries no public stability promise.
 | [Foreign peers, capabilities, board startup and size](36-freestanding.md) | [freestanding](../tests/freestanding.jsonl) |
 | [Container framing, reuse, eviction and compatibility](34-artifacts.md) | [artifacts](../tests/artifacts.jsonl) |
 | [Unicode, source recovery and extensions](03-syntax.md) | [syntax](../tests/syntax.jsonl) |
+| [Reflection and generated terms](40-reflection.md) | [reflection](../tests/reflection.jsonl) |
+| [Formal judgments and evidence](41-semantics.md) | [judgments](../tests/judgments.jsonl) |
+| [Deterministic inference and exported overloads](42-inference.md) | [inference](../tests/inference.jsonl) |
+| [Standard operation families](43-operations.md) | [operations](../tests/operations.jsonl) |
+| [Resolution and distribution](44-packages.md) | [packages](../tests/packages.jsonl) |
+| [Inspection, debugging and profiling](45-inspection.md) | [inspection](../tests/inspection.jsonl) |
+| [Coda execution](../../../coda/.x/spec/semantics.md) | [Coda cases](../../../coda/.x/tests/semantics.jsonl) |
 
 ## Replay
 
@@ -56,7 +63,7 @@ cold and warm builds. A type soundness claim additionally requires the
 
 From the repository root run each S0 model with lr exec and check exit
 success and exact output. The [CLI suite](../../cli/tests/executable.lr)
-checks all three reference calculations on each workspace replay. The compiler
+checks all five reference calculations on each workspace replay. The compiler
 still needs independent layout probes, concurrency replay and code audits.
 
 * [orders.lr](../tests/orders.lr) emits
@@ -72,3 +79,12 @@ still needs independent layout probes, concurrency replay and code audits.
   access decisions cover reused addresses, initialized prefixes, permission
   and bounds. Three small peak calculations check retained storage.
   This finite model has no general arithmetic or interpreter guarantees.
+* [judgments.lr](../tests/judgments.lr) emits
+  `100000010000000000000000000000000010002`. The first three digits
+  cover literal boundaries and wrapping. Then all nine addition and
+  27 choice premise tuples in lexicographic order, using zero for
+  rejection, one for octet and two for truth.
+* [resolution.lr](../tests/resolution.lr) emits `0000012103440144`.
+  Enumerate direct then transitive domains (empty, v1, v2, both).
+  Zero means failure and digits one through four encode 11, 12, 21, 22.
+  This exercises the duplicate-first objective on two versions only.

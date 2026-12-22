@@ -242,8 +242,9 @@ Ordinary `lr check`, `lr types` and LSP snapshots recognize a second typed
 clause or an anonymous typed lambda. A single S0 clause and ordinary
 match arms keep their existing grammar. See the [fixture](../../../tests/dependent/overloads.lr)
 and run `lr test //editor:overloads` for positive and negative checks.
-Constructor matrices, nominal heads, guards, wider numeric types, export
-of overload sets and general executable lowering remain open. The
+See [inference and exported overloads](42-inference.md) for full-language
+rules. Constructor matrices, nominal heads, guards, wider numeric types,
+export and general lowering still need implementation coverage. The
 [standalone specializer](../../compiler/dependent/specialize.md) can
 already lower resolved overloads in scalar programs to S0.
 

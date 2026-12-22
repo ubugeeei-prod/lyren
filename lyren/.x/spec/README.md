@@ -75,6 +75,16 @@ For the bootstrap compiler, go directly to the [S0 revision 7 contract](s0/).
 - [38 · Rule concordance](38-rules.md)
 - [39 · Decision queue](39-open.md)
 
+### Cross-cutting decisions
+
+- [40 · Reflection and generated terms](40-reflection.md)
+- [41 · Formal judgments and evidence](41-semantics.md)
+- [42 · Deterministic inference and exported overloads](42-inference.md)
+- [43 · Standard operation families](43-operations.md)
+- [44 · Resolution and distribution](44-packages.md)
+- [45 · Inspection, debugging and profiling](45-inspection.md)
+- [Coda execution and validation](../../../coda/.x/spec/semantics.md)
+
 ## How to use a contract
 
 1. Identify the dialect and edition. Stage specifications govern stage behavior. Never infer full-language semantics from a seed shortcut.

@@ -80,7 +80,7 @@ Scope — Book pp. 43–44, 68–69, 85–94, R020–R025, R049–R058
 
 ## [#74](https://github.com/ubugeeei-prod/lyren/issues/74) Version the standard library surface and capability profiles
 
-[services](19-services.md). Track per-operation typed signatures and implementations.
+[services](19-services.md) · [operation families](43-operations.md). Track per-operation typed signatures and implementations.
 
 Scope — Book pp. 104–109, 130–199, R026–R029
 

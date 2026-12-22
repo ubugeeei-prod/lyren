@@ -85,3 +85,5 @@ module. Native targets, control-flow graphs, memory and LTO remain
 future work.
 
 [WebAssembly specification](https://webassembly.github.io/spec/core/) · [MLIR](https://mlir.llvm.org/docs/LangRef/) · [Cranelift](https://cranelift.dev/)
+
+See the [execution semantics and pass obligations](.x/spec/semantics.md).
