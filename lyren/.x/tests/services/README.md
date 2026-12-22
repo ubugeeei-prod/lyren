@@ -19,6 +19,7 @@ status 0, an empty stderr and exactly that output.
 | [arena.lr](arena.lr) | services_arena, run-time part only | `collected 4,16,36` in three caller words |
 | [differential.lr](differential.lr) | all of the above | 864 trials agree with a direct scan |
 | [space.lr](space.lr) | none | 92,683 pulls in C0's arena |
+| [long.lr](long.lr) | none: iter.collect, iter.collect_in | `collected 20000 words, first 0, last 19999` in constant call depth |
 | [read.lr](read.lr) | services_read | `premature end after 3` after reads of 2, 1 and 0 at offsets 0, 2 and 3 |
 | [write.lr](write.lr) | services_write | `write stalled after 2`, the writer holding `wx` |
 | [bad_count.lr](bad_count.lr) | services_bad_count | `count 6 rejected after 0` for a five-byte region |
@@ -43,7 +44,12 @@ collection of its residual pull exactly as often as one collection.
 Mutating the library to pull once more when its slots are full gives
 4,446 disagreements, and letting a span emit its end gives 7,158.
 [space.lr](space.lr) traps, without output, once each pull allocates
-twelve bytes.
+twelve bytes. [long.lr](long.lr) collects 400, 1000 and 20000 words
+into growing regions, the 20000 even words of [0, 40000), 90000 words
+into a fixed region of the caller, and fails with `region full after
+100` for 101 words in 100 slots. Before the collection looped in one
+function, the call through a second one per item trapped without output
+at 400 words.
 
 The transfer programs also join the
 [exact transfers](../../../std/io.lr) and
