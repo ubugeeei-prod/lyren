@@ -79,6 +79,30 @@ refusal, and `c_too_many_params` refuses more than 127 parameters, the
 C17 limit for one function. The recursion over parameters is bounded by
 that limit.
 
+## Spans
+
+[abi_spans.lr](abi_spans.lr) follows abi.lr. A span crosses as an
+address, then a length in elements, each an unsigned integer of the
+target's width, held as a high and a low word in `c_wide`.
+`c_lift_span (target, element, regions, permission, address, length)`
+checks the descriptor in this order and receives no memory, so every
+refusal comes before an access:
+
+1. Both words fit the target's width: 32 bits on the board.
+2. An empty descriptor, null or not, is `c_empty_view`. It reads no
+   byte. A null address with elements is refused.
+3. The element type lays out on the target, and the address is a
+   multiple of its alignment.
+4. The length times the element size fits the width without wrapping,
+   and so does the address of the last byte.
+5. One region holds every byte and its permission serves the span. A
+   read-only span accepts RAM. Device bytes serve device spans only.
+
+The result is `c_bytes_at` with the first byte and the byte count, or
+`c_span_refused` with the first failed check. The regions describe the
+flat data address space of native profile 1. A board supplies them from
+its descriptor.
+
 ## Checks
 
 [Suite 44](../../../../tests/compiler/abi/) replays the
@@ -88,20 +112,23 @@ lowerer as in [Darwin ARM64 object generation](darwin_arm64.md), then run
 from the repository root:
 
 ```
-cat lyren/compiler/backends/native/abi.lr \
-  lyren/compiler/backends/native/abi_calls.lr tests/compiler/abi/words.lr \
-  tests/compiler/abi/calls.lr tests/compiler/abi/probes.lr > "$work/abi.lr"
+n=lyren/compiler/backends/native t=tests/compiler/abi
+cat $n/abi.lr $n/abi_calls.lr $t/words.lr $t/calls.lr $t/probes.lr > "$work/abi.lr"
 "$work/c0" < "$work/abi.lr" > "$work/abi.b0"
 "$tools/lower" < "$work/abi.b0" > "$work/abi.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
   -syslibroot "$sdk" -lSystem -o "$work/abi" "$work/abi.o"
-"$work/abi" < lyren/.x/tests/abi.jsonl | cmp - tests/compiler/abi/rows.txt
+"$work/abi" < lyren/.x/tests/abi.jsonl | cmp - $t/rows.txt
 ```
+
+Build the span program the same way from `abi.lr`, `abi_spans.lr`,
+`words.lr` and `spans.lr`, and compare its listing with `spans.txt`.
 
 ## Limits
 
-Records are flat. Nested records, arrays, spans, unions, bitfields and
-packing are not modeled. Names are compared byte for byte, with no
+Records are flat. Nested records, arrays, unions, bitfields and packing
+are not modeled. Owned spans, which add a context and a release function,
+are not lifted yet. Names are compared byte for byte, with no
 normalization. The checks do not consult the native representation
 chosen by [layout](../../layout/).
 

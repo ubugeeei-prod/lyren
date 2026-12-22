@@ -1,0 +1,210 @@
+// Probe lyren/compiler/backends/native/abi_spans.lr after abi.lr and
+// words.lr. With lyren/.x/tests/abi.jsonl on stdin, list every row as
+// probes.lr does, checking the rows about foreign spans, then adjacent
+// descriptors on each target. probes.lr checks the other rows.
+
+let lone :=
+  | (ty : c_type) : c_members -> c_member ("", ty, c_members_end)
+
+let narrow :=
+  | (low : u32) : c_wide -> c_wide (0, low)
+
+// The board of lyren/.x/spec/36-freestanding.md as its scenarios size it:
+// 64 KiB of read-only flash at 0, 16 KiB of SRAM at 0x20000000 and the
+// 512 MiB peripheral window at 0x40000000.
+let board_regions :=
+  | (_ : u32) : c_regions -> (
+    let window := narrow 536870912;
+    let device := c_region (narrow 1073741824, window, c_device, c_regions_end);
+    let sram := c_region (window, narrow 16384, c_ram, device);
+    c_region (narrow 0, narrow 65536, c_read_only, sram)
+  )
+
+// One mapping of 4 GiB of RAM at 0x7f0000000000 in a Linux process.
+let linux_regions :=
+  | (_ : u32) : c_regions ->
+    c_region (c_wide (32512, 0), c_wide (1, 0), c_ram, c_regions_end)
+
+let regions_of :=
+  | (target_key : c_target) : c_regions -> match target_key with
+    | linux_sysv64  -> linux_regions 0
+    | board_aapcs32 -> board_regions 0
+
+// 0x and the board's eight digits, or sixteen on x86-64.
+let address_words :=
+  | (target_key : c_target, address : c_wide) : bytes -> (
+    let c_wide (high, low) := address;
+    let digits_text := hex_quad (high, low);
+    match target_key with
+      | linux_sysv64  -> digits_text
+      | board_aapcs32 -> joined ("0x", copy_out (digits_text, 10, 18))
+  )
+
+let count_words :=
+  | (count : c_wide) : bytes -> (
+    let c_wide (high, low) := count;
+    match high with
+      | 0 -> decimal low
+      | _ -> hex_quad (high, low)
+  )
+
+let fault_words :=
+  | (fault : c_span_fault) : bytes -> match fault with
+    | c_beyond_width     -> "reject, wider than the target"
+    | c_null_with_length -> "reject, null with elements"
+    | c_element_refused  -> "reject, element refused"
+    | c_misaligned       -> "reject, misaligned"
+    | c_scaled_overflow  -> "reject, byte length overflows"
+    | c_end_overflow     -> "reject, last byte overflows"
+    | c_outside_regions  -> "reject, outside every region"
+    | c_wrong_permission -> "reject, wrong permission"
+
+let view_words :=
+  | (target_key : c_target, view : c_view) : bytes -> match view with
+    | c_empty_view                  -> "canonical empty view"
+    | c_bytes_at (first, count)     -> (
+      let counted := joined ("view of ", count_words count);
+      spaced (counted, joined ("bytes at ", address_words (target_key, first)))
+    )
+    | c_span_refused fault          -> fault_words fault
+
+let lift :=
+  | (target_key : c_target, ty : c_type, wanted : c_permission, address : c_wide,
+     length : c_wide) : c_view -> (
+    let regions := regions_of target_key;
+    c_lift_span (target_key, lone ty, regions, wanted, address, length)
+  )
+
+// A refusal for the row's own reason is spelled as the row spells it. Any
+// other refusal keeps its reason, so a span rejected for the wrong cause
+// differs from the row.
+let row_words :=
+  | (target_key : c_target, view : c_view, cause : bytes, refused : bytes)
+    : bytes -> match view with
+    | c_span_refused fault -> (
+      let reason := fault_words fault;
+      match same_text (reason, cause) with
+        | true  -> refused
+        | false -> reason
+    )
+    | c_empty_view         -> view_words (target_key, view)
+    | c_bytes_at _         -> view_words (target_key, view)
+
+// The same descriptor of u8 elements as RAM on both targets.
+let both_rows :=
+  | (address : c_wide, length : c_wide, cause : bytes) : bytes -> (
+    let on_linux := lift (linux_sysv64, c_unsigned 8, c_ram, address, length);
+    let on_board := lift (board_aapcs32, c_unsigned 8, c_ram, address, length);
+    let linux_words := row_words (linux_sysv64, on_linux, cause, "reject");
+    both_words (linux_words, row_words (board_aapcs32, on_board, cause, "reject"))
+  )
+
+// The probe that answers each span row. The others are pending here. The
+// lifting receives no memory, so a refusal comes before any access.
+let probe :=
+  | (id : bytes) : bytes -> match true with
+    | _ when same_text (id, "abi_length")   -> (
+      let cause := "reject, null with elements";
+      both_rows (narrow 0, narrow 1, cause)
+    )
+    | _ when same_text (id, "abi_empty")    -> both_rows (narrow 0, narrow 0, "")
+    | _ when same_text (id, "abi_overflow") -> (
+      let sram := narrow 536870912;
+      let view := lift (board_aapcs32, c_unsigned 32, c_ram, sram, narrow 1073741824);
+      let cause := "reject, byte length overflows";
+      row_words (board_aapcs32, view, cause, "reject before access")
+    )
+    | _ when same_text (id, "abi_pointer")  -> (
+      let device := narrow 1073741824;
+      let view := lift (board_aapcs32, c_unsigned 32, c_ram, device, narrow 1);
+      row_words (board_aapcs32, view, "reject, wrong permission", "reject")
+    )
+    | _                                     -> ""
+
+let type_name :=
+  | (ty : c_type) : bytes -> match ty with
+    | c_unsigned bits -> joined ("u", decimal bits)
+    | c_signed bits   -> joined ("i", decimal bits)
+    | c_float bits    -> joined ("f", decimal bits)
+    | c_address       -> "address"
+    | c_boolean       -> "bool"
+
+let permission_name :=
+  | (wanted : c_permission) : bytes -> match wanted with
+    | c_ram       -> "RAM"
+    | c_read_only -> "read-only"
+    | c_device    -> "device"
+
+// A descriptor on a target, named by its words, and what lifting it gives.
+// A value beyond the board's width keeps all sixteen digits.
+let span_case :=
+  | (target_key : c_target, ty : c_type, wanted : c_permission, address : c_wide,
+     length : c_wide) : (bytes, bytes) -> (
+    let c_wide (high, low) := address;
+    let shown := match high with
+      | 0 -> address_words (target_key, address)
+      | _ -> hex_quad (high, low);
+    let elements := spaced (count_words length, type_name ty);
+    let as_wanted := joined (elements, joined (" as ", permission_name wanted));
+    let label := spaced (target_name target_key, listed (shown, as_wanted));
+    let view := lift (target_key, ty, wanted, address, length);
+    (label, view_words (target_key, view))
+  )
+
+let board_span :=
+  | (ty : c_type, wanted : c_permission, address : u32, length : u32)
+    : (bytes, bytes) -> (
+    let words_of_address := narrow address;
+    span_case (board_aapcs32, ty, wanted, words_of_address, narrow length)
+  )
+
+// Bytes from offset in the mapping at 0x7f0000000000.
+let mapped :=
+  | (offset : u32) : c_wide -> c_wide (32512, offset)
+
+// Descriptors next to the span rows: empty and null spans, each refusal
+// alone, the edges of SRAM, device and flash permissions, and 64-bit
+// lengths and ends.
+let adjacent_span :=
+  | (i : u32) : (bytes, bytes) -> match i with
+    | 0  -> board_span (c_unsigned 32, c_ram, 536870912, 0)
+    | 1  -> board_span (c_unsigned 8, c_ram, 0, 4294967295)
+    | 2  -> board_span (c_unsigned 32, c_ram, 536870912, 1)
+    | 3  -> board_span (c_unsigned 32, c_ram, 536870913, 1)
+    | 4  -> board_span (c_unsigned 32, c_ram, 536870912, 1073741824)
+    | 5  -> board_span (c_unsigned 32, c_ram, 536870912, 1073741823)
+    | 6  -> board_span (c_unsigned 32, c_ram, 536887292, 1)
+    | 7  -> board_span (c_unsigned 32, c_ram, 536887292, 2)
+    | 8  -> board_span (c_unsigned 32, c_ram, 4294967292, 1)
+    | 9  -> board_span (c_unsigned 32, c_ram, 1073741824, 1)
+    | 10 -> board_span (c_unsigned 32, c_device, 1073741824, 1)
+    | 11 -> board_span (c_unsigned 8, c_read_only, 256, 4)
+    | 12 -> board_span (c_unsigned 8, c_ram, 256, 4)
+    | 13 -> board_span (c_unsigned 64, c_ram, 536870912, 1)
+    | 14 -> span_case (board_aapcs32, c_unsigned 8, c_ram, c_wide (1, 0), narrow 1)
+    | 15 -> span_case (linux_sysv64, c_unsigned 32, c_ram, mapped 0, narrow 1073741824)
+    | 16 -> (
+      let two_to_61 := c_wide (536870912, 0);
+      span_case (linux_sysv64, c_unsigned 64, c_ram, mapped 0, two_to_61)
+    )
+    | 17 -> (
+      let top := c_wide (4294967295, 4294967288);
+      span_case (linux_sysv64, c_unsigned 64, c_ram, top, narrow 2)
+    )
+    | 18 -> span_case (linux_sysv64, c_unsigned 64, c_ram, mapped 4, narrow 1)
+    | 19 -> span_case (linux_sysv64, c_unsigned 8, c_ram, narrow 0, narrow 0)
+    | _  -> ("", "")
+
+let adjacent_rows :=
+  | (group : u32, i : u32) : u32 -> (
+    let (label, seen) := adjacent_span i;
+    match size label with
+      | 0 -> 0
+      | _ -> (
+        let _ := adjacent_line (label, seen);
+        adjacent_rows (group, i + 1)
+      )
+  )
+
+let main :=
+  | (_ : u32) -> replay_listing 0
