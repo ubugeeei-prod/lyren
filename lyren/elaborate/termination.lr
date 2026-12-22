@@ -409,23 +409,28 @@ let requests_total :=
       | _ -> opposite ((word_code b effect) == word_diverge)
   )
 
-// Whether a function's written result, its effects aside, is a sum of a
-// coinductive group or one applied, as stream or stream a.
-let returns_endless :=
-  | (b e g : bytes) (index : u32) : bool -> (
-    let result := written_result b e index;
-    let typed := match node_with b result tree_infix 47 with
-      | true  -> first_child b result
-      | false -> result;
+// Whether a type, its effects aside, is a sum of a coinductive group or
+// one applied, as stream or stream a.
+let endless_type :=
+  | (b e g : bytes) (written : u32) : bool -> (
+    let typed := match node_with b written tree_infix 47 with
+      | true  -> first_child b written
+      | false -> written;
     let head := match (node_kind b typed) == tree_apply with
       | true  -> first_child b typed
       | false -> typed;
     let found := referent b e head;
-    match true with
-      | _ when opposite ((form_of g index) == form_function) -> false
-      | _ when found == 0 -> false
+    match found with
+      | 0 -> false
       | _ -> coinductive_member g (found - 1)
   )
+
+// Whether a function's written result is such a sum.
+let returns_endless :=
+  | (b e g : bytes) (index : u32) : bool ->
+    match (form_of g index) == form_function with
+      | true  -> endless_type b e g (written_result b e index)
+      | false -> false
 
 // A group whose members are all functions that return such a sum is
 // corecursive: it must be productive instead of total.
@@ -513,14 +518,25 @@ let check_calls :=
       | _ -> set_group_status g root group_diverge
   )
 
-let function_group :=
-  | (g : bytes) (i stop : u32) : bool -> match i < stop with
+// Whether a group holds a value whose written type is a sum of a
+// coinductive group, as a stream that names itself in its lazy tail. Such
+// a value is productive in principle, yet this filter reads no values for
+// productivity, so it leaves the group undecided for the checker.
+let stream_value :=
+  | (b e g : bytes) (i stop : u32) : bool -> match i < stop with
     | false -> false
-    | true  -> match (form_of g (group_member g i)) == form_function with
-      | true  -> true
-      | false -> function_group g (i + 1) stop
+    | true  -> (
+      let member := group_member g i;
+      let signature := declaration_signature b (declaration_name e member);
+      match true with
+        | _ when (form_of g member) == form_function -> stream_value b e g (i + 1) stop
+        | _ when endless_type b e g (first_child b signature) -> true
+        | _ -> stream_value b e g (i + 1) stop
+    )
 
-// Check every recursive group that holds a function and no type.
+// Check every recursive group of functions and values, which holds no
+// type. A value runs before the program and cannot retain diverge, so
+// values alone that need each other are checked as well.
 let check_terminations :=
   | (b e g : bytes) (root stop : u32) : u32 -> match root < stop with
     | false -> 0
@@ -532,7 +548,7 @@ let check_terminations :=
         | _ when elaborate_failed e -> 0
         | _ when opposite rooted -> 0
         | _ when opposite ((group_status g root) == group_recursive) -> 0
-        | _ when function_group g start members -> check_calls b e g root
-        | _ -> 0;
+        | _ when stream_value b e g start members -> 0
+        | _ -> check_calls b e g root;
       check_terminations b e g (root + 1) stop
     )
