@@ -137,6 +137,13 @@ the working directory, so a product command issued inside a development
 scope never reads a manifest there. A workspace inside a `.x` directory
 is therefore not found from within it.
 
+Only an explicit request reads a development configuration. `lr test .x`
+or `lr test SCOPE/.x` checks `.x/.config.lr` with the manifest reader and
+reports a broken one like any manifest, without planning or building
+anything. A valid configuration without targets passes. Running declared
+development targets against the product is not supported yet, so such a
+configuration fails with an explicit message rather than passing.
+
 | Diagnostic | Meaning |
 | --- | --- |
 | E1 | Malformed record, label, path or input length |
@@ -623,8 +630,9 @@ own program. It rejects product edges into `.x`, including symlink
 aliases and members, dependency cycles and symlinked output directories
 before any product action. It checks that adding invalid development
 configurations leaves a warm build untouched, that a build requested
-from inside nested `.x` directories ignores them, and that a manifest edit
-which keeps the plan replans without rerunning the action. It observes
+from inside nested `.x` directories ignores them, that `lr test .x`
+reports them, and that a manifest edit which keeps the plan replans
+without rerunning the action. It observes
 exit status, diagnostics and files on disk rather than the trace, so it
 also runs against the Darwin package.
 
