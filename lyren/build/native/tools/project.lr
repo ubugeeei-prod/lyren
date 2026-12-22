@@ -146,3 +146,148 @@ let new_project :=
 
     create_project (dir, data, (get (b, 0)) - 48)
   )
+
+// Operation 50 lists, locks or verifies the package inputs of a workspace
+// for lr pkg and --frozen. Stdin holds 1 or 0 for --frozen, the action,
+// LF, the absolute workspace directory, NUL and the planner graph. A lock
+// is the graph, then one input row per file: the root configuration and
+// the source of every target in dependency order, each with its length
+// and a stamp from two polynomials over 32 KiB windows.
+let stamp_chunk :=
+  | (buf : bytes, i : u32, end : u32, a : u32, b : u32) : (u32, u32) ->
+    match i == end with
+      | true  -> (a, b)
+      | false -> (
+        let x := get (buf, i);
+
+        stamp_chunk (buf, i + 1, end, (a * 257) + x, (b * 65599) + x)
+      )
+
+let stamp_window :=
+  | (n : u32, a : u32, b : u32) : (u32, u32) -> match n with
+    | 0 -> (a, b)
+    | _ -> (
+      let buf := scratch 0;
+
+      let k := chunk (n, 32768);
+
+      let _ := read_all (data_fd 0, buf, 16, k);
+
+      let (x, y) := stamp_chunk (buf, 16, 16 + k, a, b);
+
+      stamp_window (n - k, x, y)
+    )
+
+let package_input :=
+  | (dir : u32, rel : u32, lock : u32) : u32 -> (
+    let src := file (join (dir, rel));
+
+    let n := length src;
+
+    let (a, b) := stamp_window (length src, 1, 1);
+
+    let stamp := cat (digits a, literal ".", digits b);
+
+    let row := cat (literal "input\t", rel, literal "\t");
+
+    let values := cat (digits n, literal "\t", stamp);
+
+    append (lock, cat (row, values, lf 0))
+  )
+
+let package_inputs :=
+  | (b : bytes, paths : u32, i : u32, dir : u32, lock : u32) : u32 ->
+    match get (b, i) with
+      | 0 -> lock
+      | _ -> (
+        let end := line_end (b, i);
+
+        let next := package_input (dir, slice (paths, i, end), lock);
+
+        package_inputs (b, paths, end + 1, dir, next)
+      )
+
+// The planner lists every source, or rejects the graph with its own
+// diagnostic, as it does for a build.
+let package_paths :=
+  | (graph : u32) : u32 -> (
+    let (status, listed) := filtered ("plan", append (literal "@packages\n", graph));
+
+    match status with
+      | 0 -> listed
+      | _ -> failure listed
+  )
+
+let package_lock :=
+  | (dir : u32, graph : u32) : u32 -> (
+    let paths := package_paths graph;
+
+    let records := append (literal "lyren-lock\t1\n", graph);
+
+    let base := package_input (dir, literal ".config.lr", records);
+
+    package_inputs (buffer paths, paths, 0, dir, base)
+  )
+
+let verified_lock :=
+  | (dir : u32, graph : u32) : u32 -> (
+    let saved := optional (join (dir, literal "lyren.lock"));
+
+    let _ := ensure (0 < saved, "Missing lyren.lock. Run lr pkg lock.\n");
+
+    let current := package_lock (dir, graph);
+
+    let message := "Stale lyren.lock. Review changes and run lr pkg lock.\n";
+
+    ensure (same (saved, current), message)
+  )
+
+let written_lock :=
+  | (dir : u32, graph : u32) : u32 -> (
+    let path := join (dir, literal "lyren.lock");
+
+    let _ := write_file (path, package_lock (dir, graph));
+
+    out (append (path, lf 0))
+  )
+
+let package_command :=
+  | (_ : u32) : u32 -> (
+    let frame := standard_input 0;
+
+    let b := buffer frame;
+
+    let n := length frame;
+
+    let closed := match n < 2 with
+      | true  -> false
+      | false -> (get (b, n - 1)) == 10;
+
+    let _ := ensure (closed, "Incomplete package request.");
+
+    let split := line_end (b, 1);
+
+    let action := slice (frame, 1, split);
+
+    let gap := project_end (b, split + 1);
+
+    let dir := slice (frame, split + 1, gap);
+
+    let graph := slice (frame, gap + 1, n);
+
+    let frozen := (get (b, 0)) == 49;
+
+    match true with
+      | _ when is (action, "list")   -> (
+        let _ := package_paths graph;
+
+        out graph
+      )
+      | _ when is (action, "verify") -> match frozen with
+        | true  -> 0
+        | false -> verified_lock (dir, graph)
+      | _ when is (action, "lock")   -> match frozen with
+        | true  -> 0
+        | false -> written_lock (dir, graph)
+      | _ -> fail "Expected lr pkg list, lock or verify.\n"
+  )

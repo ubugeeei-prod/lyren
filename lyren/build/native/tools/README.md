@@ -98,6 +98,7 @@ the CLI diagnostic renderer for human or JSON output.
 | 47 | Print the active SDK path that operation 45 links against. |
 | 48 | Check an ordinary `.config.lr` and compile its evaluation program. |
 | 49 | Create the files of `lr new` or `lr init` after resolving all names. |
+| 50 | List, lock or verify the package inputs for `lr pkg` and `--frozen`. |
 
 For operation 26 a leading equals byte distinguishes an empty value from
 an absent variable. Only ENOENT yields the missing kind for operation 27.
@@ -146,6 +147,15 @@ with `O_EXCL`. A failed write can leave earlier files of the same
 invocation. Every failure reaches the driver on fd 3, naming the path
 when there is one. An exit without a diagnostic is a helper failure,
 not a result.
+
+Operation 50 reads `1` or `0` for `--frozen`, the `lr pkg` action, LF,
+the absolute workspace directory, NUL and the graph on stdin. `list`
+runs the packaged planner on `@packages` and prints the graph. `lock`
+writes `lyren.lock` and prints its path. `verify` compares that file
+with a fresh lock. A frozen `lock` or `verify` does nothing, because the
+driver has already verified. Each input row hashes the file at its
+workspace path. A planner rejection, a missing or stale lock and an
+unknown action reach the driver on fd 3.
 
 Only an explicitly requested, unbound bare task or adapter name searches
 PATH. Relative components resolve in the requested directory. A permission
