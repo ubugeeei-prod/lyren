@@ -1,0 +1,68 @@
+# Syntax test units
+
+Each program of the [syntax tests](README.md) is one C0 unit. The
+[document runner](../document/runner.lr) concatenates the eight library
+sources of [lyren/syntax](../../../lyren/syntax/README.md) in their
+documented order, leaving out the layout or the observation where a row
+below says so, then [checks.lr](checks.lr), the sources listed here and
+the program itself. C0 reads at most 81,919 bytes after trimming, so a
+unit carries only what its program uses.
+
+| Program | Additional sources | Standard input |
+| --- | --- | --- |
+| Replay | [rewrite.lr](rewrite.lr), [breaks.lr](breaks.lr), [rename.lr](rename.lr), [rows.lr](rows.lr), [bars.lr](bars.lr), without the layout | [bars.jsonl](../../../lyren/.x/tests/bars.jsonl) |
+| Layouts | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [format.lr](format.lr), [rows.lr](rows.lr), [layouts.lr](layouts.lr) | [bars.jsonl](../../../lyren/.x/tests/bars.jsonl) |
+| Relaid | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [format.lr](format.lr), [rows.lr](rows.lr), [breaks.lr](breaks.lr), [relaid.lr](relaid.lr) | [bars.jsonl](../../../lyren/.x/tests/bars.jsonl) |
+| Equality | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [rows.lr](rows.lr), [elaboration.lr](elaboration.lr), without the layout | [cases.jsonl](../../elaboration/cases.jsonl) |
+| Handlers | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [rows.lr](rows.lr), [breaks.lr](breaks.lr), [steady.lr](steady.lr), [handlers.lr](handlers.lr), without the layout | [handlers.jsonl](../../../lyren/.x/tests/placement/handlers.jsonl) |
+| Settled | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [format.lr](format.lr), [rows.lr](rows.lr), [settled.lr](settled.lr) | [cases.jsonl](../../elaboration/cases.jsonl), then [handlers.jsonl](../../../lyren/.x/tests/placement/handlers.jsonl) |
+| Scopes | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [format.lr](format.lr), [breaks.lr](breaks.lr), [steady.lr](steady.lr), [scopes.lr](scopes.lr) | None |
+| Limits | [limits.lr](limits.lr) | One byte per run, `n`, `s` or `t` |
+| Drawn | [drawn.lr](drawn.lr), without the observation | None |
+| Sources | [trees.lr](trees.lr), [format.lr](format.lr), [sources.lr](sources.lr) | None |
+| Aligned | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [format.lr](format.lr), [aligned.lr](aligned.lr) | The [dependent fixtures](../../dependent/), each followed by NUL |
+| Tokens | [tokens.lr](tokens.lr), without the layout or the observation | None |
+| Contents | [text.lr](../../../lyren/syntax/text.lr), [contents.lr](contents.lr), without the layout or the observation | None |
+| Bits | [rewrite.lr](rewrite.lr), [rows.lr](rows.lr), [numerals.lr](../../../lyren/syntax/numerals.lr), [bits.lr](bits.lr), after the arena, the lexer and the output buffer alone | [bits.jsonl](../../../lyren/.x/tests/bits.jsonl) |
+| Agreement | [numerals.lr](../../../lyren/syntax/numerals.lr), [agree.lr](agree.lr), after the arena, the lexer and the output buffer alone | None |
+| Decimals | [numerals.lr](../../../lyren/syntax/numerals.lr), [decimals.lr](decimals.lr), after the arena, the lexer and the output buffer alone | None |
+| Lexical | [trees.lr](trees.lr), [format.lr](format.lr), [lexical.lr](lexical.lr) | None |
+| Brackets | [trees.lr](trees.lr), [format.lr](format.lr), [brackets.lr](brackets.lr) | None |
+| Holes | [trees.lr](trees.lr), [format.lr](format.lr), [holes.lr](holes.lr) | None |
+| Corpora | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [format.lr](format.lr), [rows.lr](rows.lr), [corpora.lr](corpora.lr) | One of five [elaboration corpora](../../elaboration/) per run |
+
+## Room
+
+The two halves ran in one program until the library grew: the replay,
+the layouts and the helpers they share reached 81,526 of C0's 81,919
+input bytes after trimming. Each program now carries only what it uses.
+The replay compares trees, so it leaves out the layout and
+[format.lr](format.lr), and only it takes [rename.lr](rename.lr), the
+renaming that the other rewrites in [rewrite.lr](rewrite.lr) do not
+need: 69,766 bytes. format.lr needs nothing from rewrite.lr, so lexical
+and brackets, which rewrite no source, take 72,077 and 75,585, and the
+tokens program, without the layout, 65,424.
+
+The library kept growing, and by 8762ccca the handlers program took
+81,996 bytes and equality 81,907. The rewrites that move line breaks
+now live in [breaks.lr](breaks.lr), which only the replay, the layout
+rewrites and the handler programs take, and the twelve handler neighbors run in a
+process of their own. At that revision handlers takes 78,978, scopes
+75,715, equality 79,106, sources 78,822, corpora 75,730 and layouts
+79,581. By a54764dd the layouts program had grown to 81,665 again, so
+its rewrites moved to relaid.lr: layouts takes 79,389 and relaid 79,574.
+
+By 6ec12647 the lexer had grown and drawn took 81,789, equality 81,568,
+handlers 81,440 and sources 81,284. The output buffer now lives in
+output.lr, so drawn, which prints no tree, leaves out observe.lr. The
+equality and handler rows compare trees without the layout, from
+[trees.lr](trees.lr), and [settled.lr](settled.lr) lays their rows out in
+a process of its own. sources.lr keeps its trees, and its layouts and
+whole sources moved to [aligned.lr](aligned.lr). Then drawn takes 74,651,
+equality 68,380, handlers 68,253, settled 78,427, sources 78,243, aligned
+77,635, scopes 78,229, layouts 79,773 and relaid 79,958. Reading holes
+then added 1,650 bytes to every unit with the parser: at 82ce7a08 drawn
+takes 76,148, settled 80,093, holes 80,215, scopes 79,895, brackets
+81,144, layouts 81,439 and relaid 81,624, so layouts, relaid and
+brackets come next.
+Measure the trimmed unit of each program before the library grows.
