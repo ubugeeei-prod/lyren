@@ -177,7 +177,7 @@ line, `sources: 29 cases, 9 layouts, 11 files at a fixed point`.
 ## Tokens
 
 [tokens.lr](tokens.lr) lists the token table, each kind with its byte
-span, for 72 sources written from the
+span, for 78 sources written from the
 [source profile](../../../lyren/.x/spec/03-syntax.md). Malformed UTF-8
 gives one error token per byte: a lone `ff` between two names, as in
 `syntax_invalid` of [syntax.jsonl](../../../lyren/.x/tests/syntax.jsonl),
@@ -239,8 +239,17 @@ R191, `1E5` and `2.5E+10` are one number each, exponent and sign
 included. A name byte right after a number joins it in one error token,
 so the suffix of `42u32` from R190 never reads as `u32` applied to 42.
 A mark without digits is a suffix, so `1e` is one error token and `1e-`
-an error token before `-`. `1p2`, `1_000` and `1é` are suffixed too, and `0x1f` is one error token, since hex has
-no reading here yet. In `1. x` the point without digits stays a dot.
+an error token before `-`. `1p2`, `1_000` and `1é` are suffixed too,
+and `0x1f` is one error token, since hex has no reading here yet. In
+`1. x` the point without digits stays a dot.
+
+Six read malformed UTF-8 in literals. A stray `ff` in text, in a raw
+string, in a hole and in a multiline string ends an error token right
+after it, so no string token holds a byte that no `str` may hold, and
+what follows lexes again, as after a line break. `e2 82` cut short by
+the closing quote leaves `82` an error token of its own. U+00E9 and
+U+10FFFF written out stay in their string. The main lexer, which took
+any byte above 127 into a string, fails `text_malformed`.
 
 One literal with 8,000 holes in a row stays one token, so the lexer
 leaves each hole before the next, and so does one multiline string of
@@ -275,7 +284,7 @@ observation and [checks.lr](checks.lr) alone. The runner checks its
 summary line:
 
 ```text
-tokens: 72 cases, 8000 holes and 15000 lines in one literal, 10000 unclosed, 1 edit, 2000 random
+tokens: 78 cases, 8000 holes and 15000 lines in one literal, 10000 unclosed, 1 edit, 2000 random
 ```
 
 [contents.lr](contents.lr) reads the contents of 28 literals and 6 byte
@@ -294,7 +303,9 @@ contents. A copy of text.lr that kept the closing indentation fails R215.
 Source bytes must be valid UTF-8: a stray `ff` in text, in a raw string
 and in a byte literal, an overlong NUL, a sequence cut short by the
 closing quote and an encoded surrogate in a multiline string have no
-contents, while U+10FFFF written out keeps its four bytes. Every literal
+contents, while U+10FFFF written out keeps its four bytes. The lexer
+ends such a literal early as an error token, so the program reads it as
+written to the end of the source and checks text.lr on its own. Every literal
 without contents must leave the output empty, and `"ab\x41"` and
 `"ab"` before `ff` check that after text. The main text.lr, which copied
 source bytes unchecked, fails `malformed`, and a copy that kept the text

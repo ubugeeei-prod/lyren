@@ -90,7 +90,10 @@ Latin-1, Latin Extended and Latin Extended Additional, Greek with its
 accented capitals, Cyrillic with its supplement, kana, Han, Hangul and
 Deseret ranges with the kana and Han marks that XID_Start admits, so `α`,
 `naïve`, `Ґа`, `ết`, `Άλ`, `ユーザー` and `人々` are names. A string ends
-at the next unescaped quote on its line outside its holes.
+at the next unescaped quote on its line outside its holes. A byte
+outside valid UTF-8 in a string, raw or multiline, or in a hole ends an
+error token right after it, since a `str` holds only valid UTF-8, and
+lexing resumes there.
 Whitespace and `//` line comments separate tokens. A byte order mark
 that starts the source is trivia too. Anywhere else U+FEFF is one error
 token.
@@ -492,9 +495,9 @@ numeral is bounded and never a rounded guess.
 
 Declared precedence graphs, ranges with `..` and hex numbers such as
 `0x1.8p+1` from R189 are missing, and no consumer asks for numeral bits
-yet. The lexer still takes malformed UTF-8 inside a string or a comment
-without an error token, so only the contents reject such a string; the
-largest syntax test unit has no room for the check yet. The tree
+yet. A line comment still takes malformed UTF-8 as trivia without an
+error token; the drawn unit, 75 bytes below C0's limit, has no room for
+that check yet. The tree
 keeps a string with holes, lines or the
 raw prefix as one leaf. It does not parse the expressions in holes. No
 consumer reads literal contents yet: the next-dialect checker reports a
