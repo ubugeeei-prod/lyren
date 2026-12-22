@@ -7,7 +7,8 @@
 //   2  h for an owned input    5  (close h), whose own call takes h
 //
 // h is a noncopyable handle, or a u32 that copies, where (take h) copies
-// it in its own call instead. The model follows 26-destruction.md and
+// it in its own call instead, or an exclusive loan of a handle, which only
+// the forms that lend it apply to. The model follows 26-destruction.md and
 // 21-resources.md on its own, without the checker's code. An argument of
 // the call lends h until the call returns. Its exclusive loan takes
 // effect as the call starts, so a shared loan to another argument
@@ -154,12 +155,12 @@ let loan_inputs :=
       )
 
 // The program's text and the offset of the h that argument number broken
-// passes, or zero when broken is zero.
+// passes, or zero when broken is zero. held is the type of h.
 let loan_program :=
-  | (copies : bool) (index count broken : u32) : (bytes, u32) -> (
+  | (copies : bool) (index count broken : u32) (held : bytes) : (bytes, u32) -> (
     let head := loan_inputs copies index count 0 (loan_prelude copies);
     let probe := " : u32 -> 0\n\nlet probe :=\n  | (h : ";
-    let called := append_bytes (place_type copies, ") : u32 -> call");
+    let called := append_bytes (held, ") : u32 -> call");
     let opening := append_bytes (head, append_bytes (probe, called));
     let text := loan_arguments copies index count 0 opening;
     let place := match broken with
@@ -201,11 +202,11 @@ let loan_expected :=
     | 0 -> "accepted\n"
     | _ -> append_bytes ("rejected ownership@", append_bytes (digits place, "\n"))
 
-// Check one program of count arguments.
+// Check one program of count arguments in which h has the type held.
 let check_loan :=
-  | (dir buffer : bytes) (copies : bool) (index count : u32) : u32 -> (
+  | (dir buffer : bytes) (copies : bool) (index count : u32) (held : bytes) : u32 -> (
     let broken := first_break copies index count 0 0;
-    let (text, place) := loan_program copies index count broken;
+    let (text, place) := loan_program copies index count broken held;
     check_text dir buffer text (loan_expected broken place)
   )
 
@@ -246,7 +247,7 @@ let check_loans :=
         let pid := checked (host_fork 0, "loan fork");
         let _ := match pid with
           | 0 -> (
-            let _ := check_loan dir buffer copies index count;
+            let _ := check_loan dir buffer copies index count (place_type copies);
             process_exit 0
           )
           | _ -> expect_exit (pid, 0, "loan program");
@@ -275,6 +276,49 @@ let place_matrix :=
     let named := append_bytes (place_type copies, ", ");
     let agreed := append_bytes (digits rejected, " of them rejected");
     append_bytes (counted, append_bytes (named, agreed))
+  )
+
+// Whether every argument from i on only lends h: forms 0, 1, 3 and 4.
+let lends_only :=
+  | (index count i : u32) : bool -> match i == count with
+    | true  -> true
+    | false -> match form_at index count i with
+      | 2 -> false
+      | 5 -> false
+      | _ -> lends_only index count (i + 1)
+
+// Programs in which h is itself an exclusive loan, (h : mut handle), and
+// every argument lends it. A ref input reborrows it for reading and a mut
+// input reborrows it exclusively, by the rules of an owner's loans, so
+// the model is the same. Return how many there were from index on and how
+// many of them the model rejects.
+let check_reborrows :=
+  | (dir buffer : bytes) (index count programs rejected : u32) : (u32, u32) ->
+    match true with
+      | _ when index == (power loan_forms count) -> (programs, rejected)
+      | _ when lends_only index count 0 -> (
+        let pid := checked (host_fork 0, "reborrow fork");
+        let _ := match pid with
+          | 0 -> (
+            let _ := check_loan dir buffer false index count "mut handle";
+            process_exit 0
+          )
+          | _ -> expect_exit (pid, 0, "reborrow program");
+        let broken := match first_break false index count 0 0 with
+          | 0 -> 0
+          | _ -> 1;
+        check_reborrows dir buffer (index + 1) count (programs + 1) (rejected + broken)
+      )
+      | _ -> check_reborrows dir buffer (index + 1) count programs rejected
+
+let reborrow_matrix :=
+  | (dir buffer : bytes) : bytes -> (
+    let (one, one_rejected) := check_reborrows dir buffer 0 1 0 0;
+    let (two, two_rejected) := check_reborrows dir buffer 0 2 0 0;
+    let rejected := one_rejected + two_rejected;
+    let counted := append_bytes (digits (one + two), " programs reborrowing a ");
+    let agreed := append_bytes (digits rejected, " of them rejected");
+    append_bytes (counted, append_bytes ("mut handle, ", agreed))
   )
 
 // Arguments that are matches on a Boolean flag, each arm 0, peek h or
@@ -439,11 +483,13 @@ let loan_matrix :=
   | (dir buffer : bytes) : bytes -> (
     let handles := place_matrix dir buffer false;
     let copies := place_matrix dir buffer true;
+    let reborrows := reborrow_matrix dir buffer;
     let (matched, rejected) := check_arms dir buffer 0 0 0;
     let counted := append_bytes (digits matched, " programs with a match, ");
     let arms := append_bytes (", and ", counted);
     let broken := append_bytes (digits rejected, " of them rejected");
     let both := append_bytes (handles, append_bytes (", ", copies));
-    let all := append_bytes (both, append_bytes (arms, broken));
+    let places := append_bytes (both, append_bytes (", ", reborrows));
+    let all := append_bytes (places, append_bytes (arms, broken));
     append_bytes (all, ", agree with the model\n")
   )
