@@ -157,7 +157,7 @@ line, `sources: 29 cases, 9 layouts, 11 files at a fixed point`.
 ## Tokens
 
 [tokens.lr](tokens.lr) lists the token table, each kind with its byte
-span, for 54 sources written from the
+span, for 57 sources written from the
 [source profile](../../../lyren/.x/spec/03-syntax.md). Malformed UTF-8
 gives one error token per byte: a lone `ff` between two names, as in
 `syntax_invalid` of [syntax.jsonl](../../../lyren/.x/tests/syntax.jsonl),
@@ -196,6 +196,9 @@ itself, so its closing line followed by `}` does not close the string
 around it. `\${` stays text. A hole open at the end of its line makes the
 literal one error token up to that line break, and the closing run after
 it is an error of its own. A raw multiline string reads `${` as text.
+Three more read names in holes: `raw` before a quote in a hole makes a
+raw string, whose backslash then escapes nothing and whose `${` is text,
+while `braw "x"` is a name and an ordinary string.
 
 One case puts U+034F, the combining grapheme joiner, between two
 letters. It is a default ignorable, which the profile keeps out of
@@ -239,7 +242,7 @@ observation and [checks.lr](checks.lr) alone. The runner checks its
 summary line:
 
 ```text
-tokens: 54 cases, 8000 holes and 15000 lines in one literal, 10000 unclosed, 1 edit, 2000 random
+tokens: 57 cases, 8000 holes and 15000 lines in one literal, 10000 unclosed, 1 edit, 2000 random
 ```
 
 [contents.lr](contents.lr) reads the contents of 19 literals with

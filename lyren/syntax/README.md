@@ -123,7 +123,8 @@ same line, makes that string raw, and one string token covers both, as
 in `raw "\d+"`. A raw string has no escapes and no holes, so in
 `raw "a\" x` the second quote ends it. A multiline string can be raw too.
 `raw` before anything else, or before a quote on the next line, stays a
-name. A raw string inside a hole is still read as an ordinary one.
+name. Inside a hole a name reads whole, so `raw` before a quote makes a
+raw string there too.
 
 The layout keeps every byte of a string token, so the indentation inside
 a multiline string never moves. A header that holds one leaves its line,
