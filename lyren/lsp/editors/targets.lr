@@ -1,0 +1,265 @@
+// lint: width=88
+// Where lr editor setup writes and what it finds there. Every target lies
+// below the user's home or XDG directories. Setup reads the environment
+// once and never reads or runs anything from the current project.
+
+let editor_fail :=
+  | (message : bytes) : u32 -> (
+    let _ := text_part (2, "lr: ");
+    let _ := text_line (2, message);
+    process_exit 1
+  )
+
+let editor_ensure :=
+  | (ok : bool, message : bytes) : u32 -> match ok with
+    | true  -> 0
+    | false -> editor_fail message
+
+let path_fail :=
+  | (path : u32, reason : bytes) : u32 -> (
+    let _ := text_part (2, "lr: ");
+    let _ := emit_data (2, path);
+    let _ := text_line (2, reason);
+    process_exit 1
+  )
+
+// Fixed system programs run with an empty environment. Their own error
+// messages reach the user on the inherited stderr.
+let system_status :=
+  | (args : u32) : u32 -> (
+    let request := buffer args;
+    let pid := io_result (host_fork 0);
+    match pid with
+      | 0 -> (
+        let _ := host_exec request;
+        process_exit 127
+      )
+      | _ -> io_result (host_wait pid)
+  )
+
+// printenv writes one inherited value and LF, or exits 1 when the
+// variable is unset. Handle 0 means unset.
+let inherited_value :=
+  | (name : bytes) : u32 -> (
+    let request := buffer (append (literal "/usr/bin/printenv\x00", literal name));
+    let dst := io_result (host_memfd "environment\x00");
+    let pid := io_result (host_fork 0);
+    match pid with
+      | 0 -> (
+        let _ := io_result (host_dup (dst, 1));
+        let _ := host_command request;
+        process_exit 127
+      )
+      | _ -> (
+        let status := io_result (host_wait pid);
+        let value := read_fd dst;
+        let n := length value;
+        match status with
+          | 0 when 0 < n    -> slice (value, 0, n - 1)
+          | 256 when n == 0 -> 0
+          | _ -> editor_fail "Cannot read the environment."
+      )
+  )
+
+// Generated files quote paths in Vim script, Lua and other formats. A path
+// without control bytes needs at most quote and backslash escapes.
+let plain_path :=
+  | (b : bytes, i : u32, n : u32) : bool -> match true with
+    | _ when i == n              -> true
+    | _ when (get (b, i)) < 32   -> false
+    | _ when (get (b, i)) == 127 -> false
+    | _ -> plain_path (b, i + 1, n)
+
+// Keep joined paths within the host's 4095-byte limit.
+let usable_directory :=
+  | (value : u32) : bool -> (
+    let n := length value;
+    match true with
+      | _ when n == 0   -> false
+      | _ when 2048 < n -> false
+      | _ -> (
+        let b := buffer value;
+        match get (b, 0) with
+          | 47 -> plain_path (b, 0, n)
+          | _  -> false
+      )
+  )
+
+let trimmed_end :=
+  | (b : bytes, n : u32) : u32 -> match true with
+    | _ when n < 2                  -> n
+    | _ when (get (b, n - 1)) == 47 -> trimmed_end (b, n - 1)
+    | _ -> n
+
+let without_slashes :=
+  | (value : u32) : u32 -> slice (value, 0, trimmed_end (buffer value, length value))
+
+let home_directory :=
+  | (_ : u32) : u32 -> (
+    let value := inherited_value "HOME";
+    let _ := editor_ensure (0 < value, "HOME is not set.");
+    let message := "HOME must be an absolute path without control bytes.";
+    let _ := editor_ensure (usable_directory value, message);
+    without_slashes value
+  )
+
+let below :=
+  | (dir : u32, leaf : bytes) : u32 -> cat (dir, literal "/", literal leaf)
+
+// The XDG base directory specification ignores unset, empty and relative
+// values. Setup ignores values with control bytes the same way.
+let xdg_directory :=
+  | (name : bytes, home : u32, fallback : bytes) : u32 -> (
+    let value := inherited_value name;
+    match usable_directory value with
+      | true  -> without_slashes value
+      | false -> below (home, fallback)
+  )
+
+let editor_places := new (u32, u32, u32)
+
+let located :=
+  | (_ : u32) : editor_places -> (
+    let home := home_directory 0;
+    let config := xdg_directory ("XDG_CONFIG_HOME", home, ".config");
+    let data := xdg_directory ("XDG_DATA_HOME", home, ".local/share");
+    editor_places (home, config, data)
+  )
+
+// test follows symbolic links, so a configuration kept elsewhere and
+// linked into place still counts. macOS has no /usr/bin/test.
+let path_exists :=
+  | (path : u32) : bool -> (
+    let status := system_status (append (literal "/bin/test\x00-e\x00", path));
+    let answered := match status with
+      | 0   -> true
+      | 256 -> true
+      | _   -> false;
+    let _ := editor_ensure (answered, "Cannot run /bin/test to find editors.");
+    status == 0
+  )
+
+let either_exists :=
+  | (primary : u32, secondary : u32) : bool -> match path_exists primary with
+    | true  -> true
+    | false -> path_exists secondary
+
+let editor_count := 2
+
+let editor_name :=
+  | 0 -> "neovim"
+  | _ -> "vim"
+
+let editor_offer :=
+  | 0 -> "lr lsp (0.11+), filetype, syntax, comments"
+  | _ -> "filetype, syntax, comments"
+
+// Vim 9.1 reads $XDG_CONFIG_HOME/vim only when neither ~/.vimrc nor
+// ~/.vim/vimrc exists. Install where this Vim looks.
+let vim_root :=
+  | (places : editor_places) : u32 -> (
+    let editor_places (home, config, _) := places;
+    let classic := below (home, ".vim");
+    let xdg := below (config, "vim");
+    match either_exists (below (home, ".vimrc"), below (classic, "vimrc")) with
+      | true  -> classic
+      | false -> match path_exists (below (xdg, "vimrc")) with
+        | true  -> xdg
+        | false -> classic
+  )
+
+// An editor's own directories show that someone uses it here.
+let editor_found :=
+  | (editor : u32, places : editor_places) : bool -> (
+    let editor_places (home, config, data) := places;
+    match editor with
+      | 0 -> either_exists (below (config, "nvim"), below (data, "nvim"))
+      | _ -> match either_exists (below (home, ".vim"), below (home, ".vimrc")) with
+        | true  -> true
+        | false -> path_exists (below (config, "vim/vimrc"))
+  )
+
+// Both editors load start packages from their own package directory.
+let package_dir :=
+  | (editor : u32, places : editor_places) : u32 -> (
+    let editor_places (_, _, data) := places;
+    let root := match editor with
+      | 0 -> below (data, "nvim/site")
+      | _ -> vim_root places;
+    below (root, "pack/lyren/start/lyren")
+  )
+
+let file_count :=
+  | 0 -> 5
+  | _ -> 3
+
+// Vim shares the first three files. Only Neovim starts lr lsp.
+let editor_file :=
+  | (index : u32, driver : u32) : (bytes, u32) -> match index with
+    | 0 -> ("ftdetect/lyren.vim", vim_detect 0)
+    | 1 -> ("ftplugin/lyren.vim", vim_plugin 0)
+    | 2 -> ("syntax/lyren.vim", vim_syntax 0)
+    | 3 -> ("lsp/lyren.lua", neovim_server driver)
+    | _ -> ("plugin/lyren.lua", neovim_start 0)
+
+let target_state := (
+  | absent_target
+  | present_target u32
+  | blocked_target
+)
+
+// Copy at most 1 MiB and one more read, so the caller can tell a larger
+// file. A read error, such as reading a directory, gives 4294967295.
+let copy_bounded :=
+  | (src : u32, dst : u32, b : bytes, total : u32) : u32 -> (
+    let n := host_read (src, 0, size b, b);
+    match true with
+      | _ when 2147483647 < n  -> 4294967295
+      | _ when n == 0          -> total
+      | _ when 1048576 < total -> total
+      | _ -> (
+        let _ := write_all (dst, b, 0, n);
+        copy_bounded (src, dst, b, total + n)
+      )
+  )
+
+// Read a target without following a final symbolic link. ENOENT means
+// absent. A link, a directory, a read error or more than 1 MiB blocks it.
+let observed :=
+  | (path : u32) : target_state -> (
+    let fd := host_open (133120, 0, buffer path);
+    match true with
+      | _ when fd == 4294967294 -> absent_target
+      | _ when 2147483647 < fd  -> blocked_target
+      | _ -> (
+        let dst := io_result (host_memfd "target\x00");
+        let total := copy_bounded (fd, dst, alloc 4096, 0);
+        let _ := host_close fd;
+        match total < 1048577 with
+          | true  -> present_target (read_fd dst)
+          | false -> (
+            let _ := host_close dst;
+            blocked_target
+          )
+      )
+  )
+
+// Compare the ownership line, including its LF.
+let same_owner :=
+  | (current : u32, wanted : u32) : bool -> (
+    let n := (line_end (buffer wanted, 0)) + 1;
+    match n < ((length current) + 1) with
+      | true  -> same (slice (current, 0, n), slice (wanted, 0, n))
+      | false -> false
+  )
+
+// Actions: 0 keeps, 1 creates and 2 updates a file. 3 marks someone
+// else's file and 4 a target that setup cannot read as a regular file.
+let target_action :=
+  | (state : target_state, wanted : u32) : u32 -> match state with
+    | absent_target -> 1
+    | blocked_target -> 4
+    | present_target current -> match true with
+      | _ when same (current, wanted)       -> 0
+      | _ when same_owner (current, wanted) -> 2
+      | _ -> 3
