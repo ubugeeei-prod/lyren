@@ -511,55 +511,90 @@ let node_link :=
   | (image : bytes) (node link : u32) : u32 ->
     image_word image ((node_at image node) + link)
 
-// The first node of kind 17, a match, or zero.
-let first_match :=
-  | (image : bytes) (node : u32) : u32 -> match node < (image_word image 43) with
+// The first node of the kind, or zero.
+let first_kind :=
+  | (image : bytes) (node kind : u32) : u32 -> match node < (image_word image 43) with
     | false -> 0
-    | true  -> match get (image, node_at image node) with
-      | 17 -> node
-      | _  -> first_match image (node + 20)
+    | true  -> match (get (image, node_at image node)) == kind with
+      | true  -> node
+      | false -> first_kind image (node + 20) kind
 
-// A match's first child is its subject, whose sibling holds the arms. An
-// arm's patterns are followed by its body, so linking them to the match
-// makes the match its own first arm's body.
-let link_arm_back :=
-  | (image : bytes) : u32 -> (
-    let found := first_match image 262208;
-    let _ := require (0 < found, "case chosen has no match");
-    let arms := node_link image (node_link image found 12) 16;
-    let patterns := node_link image (node_link image arms 12) 12;
-    let at := (node_at image patterns) + 16;
-    let _ := put (image, at, found % 256);
-    let _ := put (image, at + 1, (found / 256) % 256);
-    let _ := put (image, at + 2, (found / 65536) % 256);
-    put (image, at + 3, found / 16777216)
+// The last of the siblings from node on.
+let last_sibling :=
+  | (image : bytes) (node : u32) : u32 -> match node_link image node 16 with
+    | 0 -> node
+    | _ -> last_sibling image (node_link image node 16)
+
+// Point the link at offset link of a node record at target.
+let relink :=
+  | (image : bytes) (node link target : u32) : u32 -> (
+    let at := (node_at image node) + link;
+    let _ := put (image, at, target % 256);
+    let _ := put (image, at + 1, (target / 256) % 256);
+    let _ := put (image, at + 2, (target / 65536) % 256);
+    put (image, at + 3, target / 16777216)
   )
 
-// A tree image is input like any other. In the image of case chosen, link
-// the first arm back to its match, so checking that arm checks the match
-// again without end. The checker must stop with limit depth and never
-// trap, since a match checked against a type takes a level of depth.
-let cyclic_arm :=
-  | (dir buffer : bytes) : bytes -> (
+// Link the first node of the kind back into itself. A match, kind 17, has
+// its subject first and the arms after it, and an arm's patterns are
+// followed by its body, so linking them to the match makes the match its
+// own first arm's body. A call, kind 7, has its head first and its
+// arguments after it, and a sequence, kind 10, its elements, so linking
+// the last of them to the first makes a ring.
+let link_back :=
+  | (image : bytes) (kind : u32) : u32 -> (
+    let found := first_kind image 262208 kind;
+    let _ := require (0 < found, "the case has no node of the kind");
+    let first := node_link image found 12;
+    let rest := node_link image first 16;
+    match kind with
+      | 17 -> relink image (node_link image (node_link image rest 12) 12) 16 found
+      | 7  -> relink image (last_sibling image rest) 16 rest
+      | _  -> relink image (last_sibling image first) 16 first
+  )
+
+// Whether the checker's verdict on the image of the case, with the first
+// node of the kind linked back into itself, starts with the expected words.
+let linked_verdict :=
+  | (dir buffer case : bytes) (kind : u32) (expected : bytes) : bool -> (
     let path := append_bytes (dir, "cyclic-image");
     let said := append_bytes (dir, "cyclic-said");
     let parse := append_bytes (dir, "judgments-parse");
     let check := append_bytes (dir, "judgments-check");
-    let chosen := "tests/compiler/judgments/cases/chosen.lr";
-    let _ := run (dir, parse, request_input dir buffer "I" chosen, path, false, 0);
+    let source := append_bytes ("tests/compiler/judgments/cases/", case);
+    let _ := run (dir, parse, request_input dir buffer "I" source, path, false, 0);
     let n := checked (read_file (path, alloc 8192), path);
     let image := alloc n;
     let _ := checked (read_file (path, image), path);
-    let _ := link_arm_back image;
+    let _ := link_back image kind;
     let _ := save (path, image);
     let _ := run (dir, check, request_input dir buffer "C" path, said, false, 0);
     let line := alloc 64;
     let k := checked (read_file (said, line), said);
-    let limited := match k < 12 with
+    match k < (size expected) with
       | true  -> false
-      | false -> equal_prefix (line, "limit depth@", 12);
-    let _ := require (limited, "a cyclic arm must end with limit depth");
-    "an arm linked back to its match ends with limit depth\n"
+      | false -> equal_prefix (line, expected, size expected)
+  )
+
+// A tree image is input like any other, so the checker must end each
+// linked image with a verdict and never trap. A match checked against a
+// type takes a level of depth, so one that is its own arm's body ends at
+// the depth limit. The walks of a call's arguments and of a sequence's
+// elements end at the first verdict: a ring of arguments at the type error
+// of the first one too many, and a ring of elements at the limit that
+// checking them again and again reaches.
+let cyclic_images :=
+  | (dir buffer : bytes) : bytes -> (
+    let arm := linked_verdict dir buffer "chosen.lr" 17 "limit depth@";
+    let _ := require (arm, "a cyclic arm must end with limit depth");
+    let arguments := linked_verdict dir buffer "left.lr" 7 "rejected type@";
+    let _ := require (arguments, "a ring of arguments must end with a type error");
+    let elements := linked_verdict dir buffer "left.lr" 10 "limit ";
+    let _ := require (elements, "a ring of elements must end with a limit");
+    let arms := "an arm linked back to its match ends with limit depth\n";
+    let calls := "a ring of a call's arguments ends with a type error\n";
+    let ends := "a ring of a sequence's elements ends with a limit\n";
+    append_bytes (arms, append_bytes (calls, ends))
   )
 
 let main :=
@@ -583,5 +618,5 @@ let main :=
     let _ := compare_or_report dir compare input rows;
     let _ := identical ("tests/compiler/judgments/rows.txt", rows);
     let _ := show "judgment rows passed against the checker and the evaluator\n";
-    show (cyclic_arm dir buffer)
+    show (cyclic_images dir buffer)
   )
