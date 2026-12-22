@@ -12,6 +12,11 @@ and one failure path where applicable. Revise any part that forces the
 reader to guess why it works. In the pull request, explain a design
 choice that helps the reader and share what you verified.
 
+Apply the [engineering principles](ENGINEERING.md) to direct commits and
+pull requests. Explain the independent basis for changed expectations,
+especially when one agent produced both code and tests. Follow the
+[security policy](SECURITY.md) before sharing sensitive examples.
+
 ## Breaking changes during pre-alpha
 
 Choose the clearest sound design even when it breaks earlier drafts.

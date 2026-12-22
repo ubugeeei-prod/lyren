@@ -9,6 +9,8 @@ without a tracing garbage collector.
 [subset of S0](lyren/.x/spec/s0/). The full language and proof kernel are in development.
 Syntax, semantics, file formats and APIs can change without notice.
 
+[Engineering principles](.github/ENGINEERING.md) · [Security and private reporting](.github/SECURITY.md)
+
 ## Why Lyren?
 
 - **Build time and disk space.** Large Rust projects prompted us to measure
@@ -22,6 +24,9 @@ Syntax, semantics, file formats and APIs can change without notice.
   bounds and unchecked cases visible.
 
 ## Run workspace tasks
+
+Run setup and build commands only in a trusted checkout or isolated environment.
+The current [frozen mode](lyren/build/packages.md) does not sandbox tasks.
 
 Enter **`nix develop`**, then run **`./x boot`** once to build `lr`
 from the checked-in seed. If Nix reports an unknown Git object format
