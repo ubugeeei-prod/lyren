@@ -138,22 +138,82 @@ let lex_line_break :=
     | 13 -> true
     | _  -> false
 
-// Text ends at the next unescaped quote on its line. A line break or the
-// end of input before it leaves an error token, never a repaired string.
+// The first line break at or after i, or the end of input.
+let lex_break :=
+  | (b : bytes) (i n : u32) : u32 -> match i == n with
+    | true  -> n
+    | false -> match lex_line_break (source_byte b i) with
+      | true  -> i
+      | false -> lex_break b (i + 1) n
+
+// Text ends at the next unescaped quote on its line, after any holes. A
+// line break or the end of input before it leaves an error token, never a
+// repaired string.
 let lex_text :=
   | (b : bytes) (i n : u32) : (u32, u32) -> match i == n with
     | true  -> (token_error, n)
     | false -> (
       let c := source_byte b i;
-      let escaped := source_byte b (i + 1);
+      let next := source_byte b (i + 1);
       match true with
         | _ when c == 34 -> (token_string, i + 1)
         | _ when lex_line_break c -> (token_error, i)
         | _ when c == 92 -> match true with
           | _ when (i + 1) == n -> (token_error, n)
-          | _ when lex_line_break escaped -> (token_error, i + 1)
+          | _ when lex_line_break next -> (token_error, i + 1)
           | _ -> lex_text b (i + 2) n
+        | _ when lex_opens_hole c next -> (
+          let (kind, end) := lex_interpolation b i n;
+          match kind == token_error with
+            | true  -> (token_error, end)
+            | false -> lex_text b end n
+        )
         | _ -> lex_text b (i + 1) n
+    )
+
+let lex_opens_hole :=
+  | (c next : u32) : bool -> match c with
+    | 36 -> next == 123
+    | _  -> false
+
+// Read the hole that opens at i in expression mode. Each nested hole takes
+// one level of the parser's nesting limit, which bounds the recursion of
+// the lexer as it bounds the parser's. Every byte is read once, however
+// deep the hole.
+let lex_interpolation :=
+  | (b : bytes) (i n : u32) : (u32, u32) -> match enter b i with
+    | false -> (token_error, i)
+    | true  -> (
+      let (kind, end) := lex_hole b (i + 2) n 0;
+      let _ := leave b 0;
+      (kind, end)
+    )
+
+// A hole ends at the brace that matches its opening one, where the literal
+// around it reads on as a string. Braces inside nest, a quote opens an
+// embedded literal with holes of its own, and a line comment runs to the
+// end of the line, so neither a quote nor a brace in them closes anything.
+let lex_hole :=
+  | (b : bytes) (i n braces : u32) : (u32, u32) -> match i == n with
+    | true  -> (token_error, n)
+    | false -> (
+      let c := source_byte b i;
+      let comment := match c == 47 with
+        | true  -> (source_byte b (i + 1)) == 47
+        | false -> false;
+      match c with
+        | 125 when braces == 0 -> (token_string, i + 1)
+        | 125 -> lex_hole b (i + 1) n (braces - 1)
+        | 123 -> lex_hole b (i + 1) n (braces + 1)
+        | 34 -> (
+          let (kind, end) := lex_quote b i n;
+          match kind == token_error with
+            | true  -> (token_error, end)
+            | false -> lex_hole b end n braces
+        )
+        | _ when comment -> (token_error, lex_break b i n)
+        | _ when lex_line_break c -> (token_error, i)
+        | _ -> lex_hole b (i + 1) n braces
     )
 
 let lex_quotes_end :=

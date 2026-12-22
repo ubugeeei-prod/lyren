@@ -72,8 +72,16 @@ Tokenize `||` and `|>` before a bare bar. Keywords are `let`, `match`,
 continues with letters, digits, underscores and combining marks. Besides
 ASCII, letters are the Latin-1 and Latin Extended, Greek, Cyrillic, kana,
 Han, Hangul and Deseret ranges, so `α` and `naïve` are names. A string
-ends at the next unescaped quote on its line. Whitespace and `//` line
-comments separate tokens.
+ends at the next unescaped quote on its line outside its holes.
+Whitespace and `//` line comments separate tokens.
+
+A hole opens at `${` in a string and closes at its matching brace.
+Braces inside it nest, and a quote opens an embedded string with holes of
+its own, so `"a${"b${1}"}"` is one string token and its layout keeps
+every byte. A line comment in a hole runs past the end of the line, and a
+line break or the end of input before the hole closes makes the whole
+literal one error token, as in `"${a"`. Each nested hole takes one level
+of the nesting limit. `\$` keeps `${` as text.
 
 The [source profile](../.x/spec/03-syntax.md) reserves glyphs for
 canonical tokens: `→` reads as `->`, `≤` and `≥` as `<=` and `>=`, `∧`
@@ -264,7 +272,7 @@ next source. The filter prints `L<reason>@<offset>` and traps.
 | 1 | 65,535 source bytes. The filter stops reading one byte past it. |
 | 2 | 16,384 tokens, including the end token |
 | 3 | 24,576 nodes |
-| 4 | 32 nested expression and operand levels |
+| 4 | 32 nested expression and operand levels, or 32 nested holes |
 | 5 | 1,024 missing and error nodes |
 | 6 | 4 loop steps per token, plus 64 |
 | 7 | Tree height 64, so `x + x + ...` stops at 62 operators |
@@ -284,9 +292,11 @@ reaches the token limit near 52 KB.
 
 ## Not yet
 
-Comparison chains, declared precedence graphs, multiline strings and
-exponents in numbers are missing. Names use the ranges above, not the
-full Unicode identifier properties, and are not normalized to NFC. The
+Comparison chains, declared precedence graphs, multiline and raw strings
+and exponents in numbers are missing. The tree keeps a string with holes
+as one leaf and does not parse the expressions in them. Names use the
+ranges above, not the full Unicode identifier properties, and are not
+normalized to NFC. The
 layout counts one column per scalar and does not wrap long lines.
 [lr fmt --next](../fmt/README.md#next-dialect) prints the layout, and
 [the editor](../lsp/README.md#next-dialect-sources) reports syntax errors

@@ -1,0 +1,127 @@
+// The token table of lyren/syntax/lexer.lr for literals and malformed
+// input. Each case lists every token as its kind and half-open byte span,
+// written from the source profile in lyren/.x/spec/03-syntax.md before
+// the lexer ran. A string token covers its holes, so a quote or a brace
+// inside a hole never ends the literal around it.
+let tokens_case :=
+  | (i : u32) : (bytes, bytes, bytes) -> match i with
+    | 0  -> ("invalid", "a\xffb", "name 0 1, error 1 2, name 2 3, end 3 3")
+    | 1  -> ("cut", "a\xce", "name 0 1, error 1 2, end 2 2")
+    | 2  -> ("overlong", "\xc0\x80", "error 0 1, error 1 2, end 2 2")
+    | 3  -> ("surrogate", "\xed\xa0\x80", "error 0 1, error 1 2, error 2 3, end 3 3")
+    | 4  -> ("bidi", "a\xe2\x80\xaeb", "name 0 1, error 1 4, name 4 5, end 5 5")
+    | 5  -> ("combining", "e\xcc\x81", "name 0 3, end 3 3")
+    | 6  -> ("arrow", "x \xe2\x86\x92 y", "name 0 1, -> 2 5, name 6 7, end 7 7")
+    | 7  -> ("ascii_arrow", "x -> y", "name 0 1, -> 2 4, name 5 6, end 6 6")
+    | 8  -> ("hole", "\"x=${1 + 2}\"", "string 0 12, end 12 12")
+    | 9  -> ("nested", "\"a${\"b${1}\"}\"", "string 0 13, end 13 13")
+    | 10 -> ("braces", "\"${ {a} }\" x", "string 0 10, name 11 12, end 12 12")
+    | 11 -> ("escaped", "\"\\${\" x", "string 0 5, name 6 7, end 7 7")
+    | 12 -> ("brace", "\"}\" x", "string 0 3, name 4 5, end 5 5")
+    | 13 -> ("open", "\"${a\"", "error 0 5, end 5 5")
+    | 14 -> ("comment", "\"${a // }\"\nx", "error 0 10, name 11 12, end 12 12")
+    | 15 -> ("broken", "\"${a\n}\"", "error 0 4, } 5 6, error 6 7, end 7 7")
+    | 16 -> ("unclosed", "\"${\"a}\" x", "error 0 9, end 9 9")
+    | 17 -> ("after", "f \"${x}\" \"${y}\" z",
+      "name 0 1, string 2 8, string 9 15, name 16 17, end 17 17")
+    | _  -> ("", "", "")
+
+let tokens_word :=
+  | (out : bytes) (kind : u32) : u32 -> match kind with
+    | 0  -> copy_out out "end"
+    | 1  -> copy_out out "name"
+    | 2  -> copy_out out "number"
+    | 3  -> copy_out out "string"
+    | 4  -> copy_out out "error"
+    | 10 -> copy_out out "->"
+    | _  -> emit out kind
+
+let copy_out :=
+  | (out text : bytes) : u32 -> emit_text out text 0
+
+let emit_text :=
+  | (out text : bytes) (i : u32) : u32 -> match i < (size text) with
+    | false -> i
+    | true  -> (
+      let _ := emit out (get (text, i));
+      emit_text out text (i + 1)
+    )
+
+let tokens_rows :=
+  | (b out : bytes) (i count : u32) : u32 -> match i < count with
+    | false -> 0
+    | true  -> (
+      let _ := match i with
+        | 0 -> 0
+        | _ -> copy_out out ", ";
+      let _ := tokens_word out (token_kind b i);
+      let _ := emit out 32;
+      let _ := emit_decimal out (token_start b i);
+      let _ := emit out 32;
+      let _ := emit_decimal out (token_end b i);
+      tokens_rows b out (i + 1) count
+    )
+
+// Lex a source and return its listing. A limit failure has no table.
+let tokens_listing :=
+  | (id b out source : bytes) : bytes -> (
+    let _ := syntax_parse_text b source;
+    let _ := check_require id (opposite (syntax_failed b)) "limit failure";
+    let _ := reset_output out;
+    let _ := tokens_rows b out 0 (token_count b);
+    format_copy out
+  )
+
+let tokens_cases :=
+  | (b out : bytes) (i : u32) : u32 -> (
+    let (id, source, want) := tokens_case i;
+    match size id with
+      | 0 -> i
+      | _ -> (
+        let seen := tokens_listing id b out source;
+        let _ := match check_same seen want 0 with
+          | true  -> 0
+          | false -> show_tree id seen want;
+        tokens_cases b out (i + 1)
+      )
+  )
+
+// count holes in one literal, "${x}" after "${x}". The lexer leaves each
+// hole before the next, so the native stack stays flat however many follow.
+let tokens_holes :=
+  | (count : u32) : bytes -> (
+    let text := alloc ((count * 4) + 2);
+    let _ := put (text, 0, 34);
+    let _ := tokens_fill text 1 count;
+    let _ := put (text, (count * 4) + 1, 34);
+    text
+  )
+
+let tokens_fill :=
+  | (text : bytes) (at count : u32) : u32 -> match count with
+    | 0 -> at
+    | _ -> tokens_fill text (copy_into text "${x}" at 0) (count - 1)
+
+// A formatter that read the holes as separate tokens put spaces into the
+// literal. The layout must keep every byte of it.
+let tokens_layout :=
+  | (b out : bytes) : u32 -> (
+    let source := "let s := \"${\"a\"}\" // kept\n";
+    let _ := settles "layout" b out source;
+    let text := format_of "layout" b out source;
+    format_same "layout" text source
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let b := alloc syntax_arena_size;
+    let out := alloc 32768;
+    let cases := tokens_cases b out 0;
+    let _ := check_require "tokens" (cases == 18) "expected 18 cases";
+    let many := tokens_holes 8000;
+    let listing := tokens_listing "holes" b out many;
+    let want := "string 0 32002, end 32002 32002";
+    let _ := check_require "holes" (check_same listing want 0) "8,000 holes";
+    let _ := tokens_layout b out;
+    check_put "tokens: 18 cases, 8000 holes in one literal, 1 layout\n"
+  )
