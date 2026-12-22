@@ -101,11 +101,13 @@ let emit_statement :=
     emit_action g action operand
   )
 
-// A value nobody keeps. An owned one is dropped at once.
+// A value nobody keeps. An owned one is dropped at once, and one inside a
+// handler's result only when the handled computation succeeded.
 let discard :=
-  | (g : bytes) (ty operand at : u32) : u32 -> match owned ty with
-    | false -> 0
-    | true  -> emit_statement g unwind_drop operand at
+  | (g : bytes) (ty operand at : u32) : u32 -> match true with
+    | _ when owned ty -> emit_statement g unwind_drop operand at
+    | _ when is_result ty -> discard_result g (ty - type_result_base) operand at
+    | _ -> 0
 
 let lower :=
   | (g b : bytes) (node : u32) : (u32, u32) ->
@@ -247,9 +249,9 @@ let nested_binding :=
         (ty, operand)
       )
 
-// let x := e; binds one name or the wildcard. A typed binding and a local
-// function are not read yet, and neither is let x := with f; whose value
-// takes the rest of the sequence as a callback.
+// let x := e; binds one name or the wildcard, and let _ := with h; hands
+// the rest of the sequence to a handler. A typed binding and a local
+// function are not read yet.
 let lower_binding :=
   | (g b : bytes) (binding rest : u32) : (u32, u32) -> (
     let patterns := first_child b binding;
@@ -258,7 +260,7 @@ let lower_binding :=
     let at := node_start b binding;
     match true with
       | _ when (node_detail b binding) == token_with ->
-        failed_pair (lacking g lacking_handler at)
+        handled_rest g b pattern value rest at
       | _ when (node_kind b value) == tree_signature -> not_lowered g at
       | _ when 0 < (next_sibling b pattern) -> not_lowered g at
       | _ when opposite ((node_kind b pattern) == tree_name) ->
@@ -276,6 +278,7 @@ let bind_value :=
         let _ := discard g ty operand at;
         lower_sequence g b rest
       )
+      | _ when is_result ty -> failed_pair (lacking g lacking_handler at)
       | _ -> scope_local g b pattern ty operand rest
   )
 

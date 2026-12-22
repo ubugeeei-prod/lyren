@@ -4,8 +4,9 @@ This library translates a complete next-dialect unit from the
 [syntax library](../syntax/) to S0 source, which C0 compiles to B0 and
 the native backends to machine code. It covers the fragment that
 [construction in place](../.x/spec/25-placement.md) needs: recursive
-sums, constructors, nullary functions, local bindings, `u32` and
-`alloc.in` with preallocated providers. The generated program requests
+sums, constructors, nullary functions, local bindings, `u32`, `alloc.in`
+with preallocated providers and the handlers `alloc` and `attempt` of
+`let _ := with h;`. The generated program requests
 each payload slot from the selected provider, in evaluation order, and
 undoes what it holds on every failure. The
 [next-dialect checker](../elaborate/) does not read sums or providers
@@ -26,7 +27,9 @@ then these files in this order with one LF between files.
    sequences, and emits the steps that can fail.
 5. [applications.lr](applications.lr) lowers constructors, calls, `u32`
    and `alloc.in`.
-6. [functions.lr](functions.lr) types and emits functions, providers and
+6. [handlers.lr](handlers.lr) lowers bindings with a handler and
+   discards their results.
+7. [functions.lr](functions.lr) types and emits functions, providers and
    the entry, and provides `generate_unit`.
 
 Append [main.lr](main.lr) for the filter. The unit exceeds C0's 81,919
@@ -111,7 +114,9 @@ of the parameter holds one word, so the parameter is instantiated at
 An expression is a `u32` literal, a local, `c e` or `c (e, e)` for a
 constructor, `f ()`, `u32 e`, `alloc.in r e`, a parenthesized
 expression or a sequence of `let x := e;` and `let _ := e;` bindings and
-discarded expressions that ends with an expression.
+discarded expressions that ends with an expression. In a sequence,
+`let _ := with alloc r;` and `let _ := with attempt;` hand the rest of
+the sequence to a handler.
 
 ## Lowering
 
@@ -129,7 +134,14 @@ value. Status 1 means it failed and already dropped what it held.
 - **Providers.** `alloc.in r e` installs `r`, evaluates `e` right there
   and restores the previous provider on success and in every failure
   arm. Nothing delays `e` in a thunk, wraps its value or moves a value
-  that `e` merely names to `r`.
+  that `e` merely names to `r`. The block form `let _ := with alloc r;`
+  does the same for the rest of its sequence.
+- **Failure handlers.** `let _ := with attempt;` runs the rest of the
+  sequence in a group of its own. A failure arm inside it ends that group
+  instead of the function and undoes only what the rest acquired, so the
+  enclosing provider and locals survive. The status and the value form a
+  result, which can only be discarded so far: a discarded result drops
+  its owned value only when the handled computation succeeded.
 - **Ownership.** A use of an owned local moves it and clears its entry,
   and a second use is rejected. An owned local still held when its scope
   ends is dropped there. A discarded owned value is dropped at once.
@@ -188,15 +200,16 @@ generator clear of a silent native trap. The frame-word and group limits
 keep each generated function within C0's 62 frame words and nesting.
 
 The arena takes 60,480 bytes beside the syntax arena. The trimmed unit
-has 77,670 of C0's 81,919 input bytes and 18,984 of its 21,999 tokens.
-The runtime holds 4,096 slots in 66,112 bytes and walks trees
-recursively for drops and the final check.
+has 81,179 of C0's 81,919 input bytes and 19,799 of its 21,999 tokens,
+so the next feature needs the parser out of this unit first. The
+runtime holds 4,096 slots in 66,112 bytes and walks trees recursively
+for drops and the final check.
 
 ## Not yet
 
-Bindings with a handler such as `let _ := with alloc r;`, functions
-with inputs, constructors without a payload, other instantiations of a
-type parameter, matches, region and escape checks, `no_heap` and
-`no_alloc`, `box.init`, pinning, cancellation and direct arrays are
-missing. Recursive functions are unsupported. See the
+Other handlers, a named binding of a handler, results kept or returned,
+functions with inputs, constructors without a payload, other
+instantiations of a type parameter, matches, region and escape checks,
+`no_heap` and `no_alloc`, `box.init`, pinning, cancellation and direct
+arrays are missing. Recursive functions are unsupported. See the
 [placement replay](../../tests/compiler/placement/README.md).

@@ -1,0 +1,92 @@
+// Bindings with a handler. let _ := with h; rest hands the rest of the
+// sequence to h as its callback. alloc r installs r for the rest, as
+// alloc.in r does for its operand. attempt runs the rest as a computation
+// of its own and turns its failure into a result. Both handlers are
+// prelude words that a declaration or a local of the same name hides.
+let handled_rest :=
+  | (g b : bytes) (pattern value rest at : u32) : (u32, u32) -> (
+    let applied := (node_kind b value) == tree_apply;
+    let head := match applied with
+      | true  -> first_child b value
+      | false -> value;
+    let argument := match applied with
+      | true  -> next_sibling b head
+      | false -> 0;
+    let hidden := match 0 < (find_declared g b head) with
+      | true  -> true
+      | false -> 0 < (find_local g b head);
+    let single := match argument with
+      | 0 -> false
+      | _ -> (next_sibling b argument) == 0;
+    let alloc_word := spelled b head 5 (packed 97 108 108 111) 99;
+    let attempt_word := spelled b head 7 (packed 97 116 116 101) (packed 109 112 116 0);
+    match true with
+      | _ when opposite (wildcard_name b pattern) ->
+        failed_pair (lacking g lacking_handler at)
+      | _ when hidden -> failed_pair (lacking g lacking_handler at)
+      | _ when alloc_word -> match single with
+        | true  -> provide_rest g b (provider_number g b argument) rest at
+        | false -> failed_pair (lacking g lacking_handler at)
+      | _ when attempt_word -> match applied with
+        | true  -> failed_pair (lacking g lacking_handler at)
+        | false -> attempt_rest g b rest at
+      | _ -> failed_pair (lacking g lacking_handler at)
+  )
+
+// with alloc r installs r before the rest and restores the previous
+// provider on every exit, like alloc.in r.
+let provide_rest :=
+  | (g b : bytes) (number rest at : u32) : (u32, u32) ->
+    match generation_failed g with
+      | true  -> (0, 0)
+      | false -> (
+        let saved := install_provider g number at;
+        let (ty, operand) := lower_sequence g b rest;
+        let _ := restore_provider g saved at;
+        (ty, operand)
+      )
+
+// The rest runs in a group of its own, which a failure arm inside it ends
+// instead of the function. Its arms undo only what the rest acquired. The
+// status and the value land in two consecutive variables, and the result
+// names the first.
+let attempt_rest :=
+  | (g b : bytes) (rest at : u32) : (u32, u32) -> (
+    let (status, _) := begin_step g at;
+    let floor := unwind_floor g;
+    let groups := load_word g 40;
+    let _ := emit_byte g 40;
+    let _ := store_word g 32 (unwind_count g);
+    let _ := store_word g 40 (groups + 1);
+    let (ty, operand) := lower_sequence g b rest;
+    let _ := emit_line g 0;
+    let _ := emit_text g "(0, ";
+    let _ := emit_operand g b operand;
+    let _ := emit_byte g 41;
+    let _ := close_groups g (load_word g 40) (groups + 1);
+    let _ := store_word g 40 groups;
+    let _ := store_word g 32 floor;
+    let _ := emit_line g 0;
+    let _ := emit_text g ");";
+    match is_result ty with
+      | true  -> failed_pair (lacking g lacking_handler at)
+      | false -> (type_result_base + ty, status)
+  )
+
+// A discarded result drops its owned value only when the handled
+// computation succeeded. A failure already undid everything it held.
+let discard_result :=
+  | (g : bytes) (inner status at : u32) : u32 -> match owned inner with
+    | false -> 0
+    | true  -> (
+      let _ := reserve_wildcard g at;
+      let _ := emit_line g 0;
+      let _ := emit_text g "let _ := match ";
+      let _ := emit_variable g status;
+      let _ := emit_text g " with";
+      let _ := emit_line g 2;
+      let _ := emit_text g "| 0 -> slot_drop m ";
+      let _ := emit_variable g (status + 1);
+      let _ := emit_line g 2;
+      emit_text g "| _ -> 0;"
+    )
