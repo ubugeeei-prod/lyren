@@ -2,6 +2,11 @@
 
 [Specification](README.md) · Book pp. 102–116, 130–199 · [Rust trait crosswalk](std-crosswalk.md)
 
+## Default construction
+
+Import `env.std.default.(default)` for generic construction. See the
+[origin and effect rules](../lyren/.x/spec/defaults.md#generic-default).
+
 ## Discovery and scope
 
 Start completion at `env.`. A path describes where to find a binding. Availability depends on the selected target, effects, services and allocation budget. Completion should report these conditions.

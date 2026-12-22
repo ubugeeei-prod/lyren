@@ -30,7 +30,7 @@ Scope — Book pp. 25–28, 45, 294, R229–R240
 
 Pure let bindings can generalize, a mutable cell cannot acquire unrelated types, and coord () should use defaults. No capitalization rule or implicit spelling correction is intended.
 
-Complete constructor and defaulting rules for type application versus value construction, single-value defaults and repeated effectful defaults. Implement the adopted signature rules and compare expanded interfaces.
+[Construction and default derivation](../lyren/.x/spec/defaults.md) settle the semantic order. Track the proposed declaration spelling, implementation and [acceptance cases](../lyren/.x/tests/defaults.jsonl).
 
 Scope — Book pp. 20–24, 32–39, 285, R116, R124, R141, R158–R171
 

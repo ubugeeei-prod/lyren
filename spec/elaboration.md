@@ -256,6 +256,8 @@ An omitted parameter creates a scoped unknown. It does not imply erasure.
    constructor first, then evaluate each missing declared default once in
    dependency order. An explicit field suppresses its default. Do not
    guess a constructor from field shape or invent a zero value.
+   [Default dictionaries](../lyren/.x/spec/defaults.md) derive from
+   the checked unit entry. They cannot participate in its selection.
 6. Revisit blocked obligations after relevant inputs change. Prove side
    conditions for the selected term. Never use proof success to choose
    executable code. If progress stops, expose the smallest unsolved goal
