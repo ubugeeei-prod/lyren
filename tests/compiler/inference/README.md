@@ -113,6 +113,7 @@ a rejection.
 | [in_range](cases/in_range.lr) | inference_annotated | `u8 255` fits the candidate it chooses. |
 | [single_numeric](cases/single_numeric.lr) | inference_result | A bare numeral selects the one numeric input. |
 | [unknown_argument](cases/unknown_argument.lr) | inference_result | An input whose type is unknown selects nothing. |
+| [set_argument](cases/set_argument.lr) | inference_result | Neither does a set passed to a set: it has no head, and no input type is known to choose one of its candidates. Ambiguous, never a type error. |
 | [bare](cases/bare.lr) | inference_partial | Naming a set without an input or an expected domain is ambiguous. |
 | [several_inputs](cases/several_inputs.lr) | inference_partial | Candidates that split at their second input are unsupported here, so the dependent checker decides the row. |
 | [written_arrow](cases/written_arrow.lr) | inference_arrow | A written `meters -> u32` supplies the input that splits the set, so its domain chooses the meters candidate. |
