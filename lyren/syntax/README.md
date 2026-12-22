@@ -449,7 +449,7 @@ bytes of U+1F600.
 
 ## Numeral bits
 
-`numeral_bits b out start end width` in [numerals.lr](numerals.lr) reads
+`numeral_bits b out work start end width` in [numerals.lr](numerals.lr) reads
 the source from `start` to `end` as an exact signed decimal: an optional
 minus, digits with at most one point and an optional exponent after `e`
 or `E` with an optional sign. It writes the IEEE bits of binary16,
@@ -466,12 +466,18 @@ and returns true. The [literal vectors](../.x/tests/bits.jsonl) of the
 - A value past the largest finite one, or a tie halfway to the next
   power, rounds to infinity: `65520` is `7c00` in binary16.
 
-The arithmetic uses unsigned integers of 160 bytes. A numeral with more
-than 380 digits, an exponent that moves the point more than 380 places,
-a value whose quotient would not fit those integers, such as `1e-380` in
-binary128, a malformed numeral or another width returns false and
-leaves `out` empty. So the work per numeral is bounded and never a
-rounded guess.
+The arithmetic uses six unsigned integers of 160 bytes, which
+`numeral_work 0` allocates once and every call reuses, so converting
+numerals allocates nothing. Each step reads and writes only the low bytes
+that can hold its values: `0.1` at binary64 works in 9 bytes and takes
+about 0.66 ms on Apple silicon, and the 81-digit `bits_double_round`
+about 1 ms, where a version that swept all 160 bytes per step took over
+10 ms, and one that allocated its integers per numeral stopped before
+400 conversions. A numeral with more than 380 digits, an exponent that moves
+the point more than 380 places, a value whose quotient would not fit
+those integers, such as `1e-380` in binary128, a malformed numeral or
+another width returns false and leaves `out` empty. So the work per
+numeral is bounded and never a rounded guess.
 
 ## Not yet
 
