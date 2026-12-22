@@ -32,6 +32,33 @@ let warm_frame :=
     emit_frame ctx commands
   )
 
+let incremental_facts :=
+  | (text ctx commands : bytes) (facts end i count goal : u32) : u32 ->
+    match i == count with
+      | true  -> 0
+      | false -> (
+        let t := fact_formula text ctx commands facts end i;
+        let _ := emit ctx commands 8;
+        let _ := emit ctx commands (i + 1);
+        let _ := emit ctx commands t;
+        let _ := emit_solve ctx commands goal (all_rules 0) (generous_budget 0) 0;
+        incremental_facts text ctx commands facts end (i + 1) count goal
+      )
+
+// Solve before the first fact and again after each fact in a scope. The
+// last answer must equal the one-shot answer, so nothing from a partial
+// fact set, its cache entry or the search scratch may leak into it.
+let incremental_frame :=
+  | (text ctx commands : bytes) (row end : u32) : u32 -> (
+    let goal := emit_preamble text ctx commands row end;
+    let facts := member text row end "facts";
+    let count := fact_count text facts end 0;
+    let _ := emit ctx commands 9;
+    let _ := emit_solve ctx commands goal (all_rules 0) (generous_budget 0) 0;
+    let _ := incremental_facts text ctx commands facts end 0 count goal;
+    emit_frame ctx commands
+  )
+
 let first_phase :=
   | (text ctx commands : bytes) (row end code : u32) : u32 -> (
     let budget := generous_budget 0;
@@ -41,7 +68,9 @@ let first_phase :=
       | 3 -> warm_frame text ctx commands row end
       | _ -> solve_frame text ctx commands row end budget 0;
     match code with
+      | 0 -> incremental_frame text ctx commands row end
       | 4 -> solve_frame text ctx commands row end budget 1
+      | 5 -> incremental_frame text ctx commands row end
       | _ -> empty_frame 0
   )
 
