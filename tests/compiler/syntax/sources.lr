@@ -1,0 +1,135 @@
+// Usage annotations and local bindings, then whole next-dialect sources.
+// Each case pins the located tree written from the rules for binders and
+// bindings in lyren/syntax/README.md. Every complete tree must also lay out
+// at a fixed point that parses back to the same tree.
+let sources_case :=
+  | (i : u32) : (bytes, bytes, bool, bytes) -> match i with
+    | 0  -> ("usage", "| (n @ 0 : nat) -> 7", true,
+      "(clauses (clause ((group (: (@ n 0) nat))) 7))")
+    | 1  -> ("usages", "| (x @ 1 y : a) -> x", true,
+      "(clauses (clause ((group (: (app (@ x 1) y) a))) x))")
+    | 2  -> ("implicit", "| {q : usage} (x @ q : a) -> x", true,
+      "(clauses (clause ((braces (: q usage)) (group (: (@ x q) a))) x))")
+    | 3  -> ("parenthesized", "| (x @ (q) : a) -> x", true,
+      "(clauses (clause ((group (: (@ x (group q)) a))) x))")
+    | 4  -> ("literal", "| (x @ 2 : a) -> x", false,
+      "(clauses (clause ((group (: (@ x (error 2)) a))) x))")
+    | 5  -> ("quantity", "| (x @ : a) -> x", false,
+      "(clauses (clause ((group (: (@ x (missing quantity@6)) a))) x))")
+    | 6  -> ("number", "(0 @ 1 : a)", false, "(group 0 (error @ 1) (error : a))")
+    | 7  -> ("binding", "(let x := 1; x)", true, "(group (seq (let (x) 1) x))")
+    | 8  -> ("bindings", "(let x : u32 := 1; let y := x; y)", true,
+      "(group (seq (let (x) (: u32) 1) (let (y) x) y))")
+    | 9  -> ("product", "(let (a, b) := p; a)", true,
+      "(group (seq (let ((group (tuple a b))) p) a))")
+    | 10 -> ("body", "(let x := 1)", false, "(group (let (x) 1 (missing body@11)))")
+    | 11 -> ("declaration", "let f := (a;\nlet g := 0", false,
+      "(unit (let f (group (seq a ;) (missing close@12))) (let g 0))")
+    | 12 -> ("first", "let f := (\nlet g := 0", false,
+      "(unit (let f (group (missing close@10))) (let g 0))")
+    | _  -> ("", "", false, "")
+
+let sources_show :=
+  | (id actual want : bytes) : u32 -> (
+    let _ := check_put "syntax FAIL ";
+    let _ := check_put id;
+    let _ := check_put "\n  actual   ";
+    let _ := check_put actual;
+    let _ := check_put "\n  expected ";
+    let _ := check_put want;
+    let _ := write 10;
+    write 256
+  )
+
+// Parse a source, require its status and return its observation.
+let sources_tree :=
+  | (id b out source : bytes) (complete : bool) (mode : u32) : bytes -> (
+    let root := syntax_parse_text b source;
+    let _ := check_require id (0 < root) "parse failed";
+    let status := match syntax_complete b with
+      | true  -> complete
+      | false -> opposite complete;
+    let _ := check_require id status "wrong parse status";
+    let _ := syntax_observe b out mode root;
+    format_copy out
+  )
+
+// A complete source must lay out at a fixed point with the same tree.
+let sources_settle :=
+  | (id b out source : bytes) : u32 -> (
+    let plain := sources_tree id b out source true observe_spelled;
+    let text := format_of id b out source;
+    let _ := format_tree id b out text plain;
+    format_same id (format_of id b out text) text
+  )
+
+let sources_cases :=
+  | (b out : bytes) (i : u32) : u32 -> (
+    let (id, source, complete, want) := sources_case i;
+    match size id with
+      | 0 -> i
+      | _ -> (
+        let seen := sources_tree id b out source complete observe_located;
+        let _ := match check_same seen want 0 with
+          | true  -> 0
+          | false -> sources_show id seen want;
+        let _ := match complete with
+          | true  -> sources_settle id b out source
+          | false -> 0;
+        sources_cases b out (i + 1)
+      )
+  )
+
+let sources_segment :=
+  | (all : bytes) (i : u32) : u32 -> match i < (size all) with
+    | false -> i
+    | true  -> match get (all, i) with
+      | 0 -> i
+      | _ -> sources_segment all (i + 1)
+
+// Standard input holds whole sources separated by NUL bytes. Each must
+// parse completely and settle.
+let sources_files :=
+  | (b out all : bytes) (i count : u32) : u32 -> match i < (size all) with
+    | false -> count
+    | true  -> (
+      let end := sources_segment all i;
+      let text := alloc (end - i);
+      let _ := rewrite_span all text i end 0;
+      let _ := sources_settle "source" b out text;
+      sources_files b out all (end + 1) (count + 1)
+    )
+
+let sources_read :=
+  | (buffer : bytes) (i : u32) : u32 -> (
+    let c := read 0;
+    match true with
+      | _ when c == 4294967295 -> i
+      | _ when i == (size buffer) -> check_fail "sources" "input too long"
+      | _ -> (
+        let _ := put (buffer, i, c);
+        sources_read buffer (i + 1)
+      )
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let buffer := alloc 32768;
+    let all := rewrite_exact buffer (sources_read buffer 0);
+    let b := alloc syntax_arena_size;
+    let out := alloc 32768;
+    let cases := sources_cases b out 0;
+    let _ := check_require "sources" (cases == 13) "expected 13 cases";
+    let files := sources_files b out all 0 0;
+    let _ := check_put "sources: 13 binder and binding cases, ";
+    let _ := write_count files;
+    check_put " files at a fixed point\n"
+  )
+
+let write_count :=
+  | (n : u32) : u32 -> (
+    let _ := match n < 10 with
+      | true  -> 0
+      | false -> write_count (n / 10);
+    write (48 + (n % 10))
+  )
