@@ -169,6 +169,8 @@ Each case changes one thing next to a row or another case.
 | [group_depth](cases/group_depth.lr) | set_depth | A chain of 12 groups whose guard calls the next group holds at every level. |
 | [group_frames](cases/group_frames.lr) | set_frames | A chain of 34 such groups ends with `limit 7`, since a guard takes a level of its own. |
 | [group_implicit](cases/group_implicit.lr) | group_hit | A lone clause whose first input is `{e : effect}` is a group of its own and runs. |
+| [capture_set](cases/capture_set.lr) | capture_consume | A clause value hands its maker's handle to a set whose clauses all take their input, so it owns the handle, and the set's frame drops it. |
+| [capture_set_modes](cases/capture_set_modes.lr) | capture_set | A set whose clauses take and lend their input unlike leaves the use untold: `unsupported 5`. |
 
 ## Controls
 
@@ -300,6 +302,8 @@ Each of these changes made the replay fail when its cases were added.
   a first draft did. Case group_implicit then does not complete, nor
   does the guard replay's poly, whose apply starts with an implicit
   input.
+- Before the lending walk read sets, case capture_set stopped as
+  `unsupported 5`.
 
 ## Run on Apple silicon
 
@@ -322,5 +326,5 @@ printf L | cat - image | ./evaluator
 ```
 
 On darwin-01 a replica of the suite's harness, whose `build` links
-Mach-O objects with the system linker, ran the whole suite in 11.8 s,
-including five compilations and 98 programs.
+Mach-O objects with the system linker, ran the whole suite in 11.2 s,
+including five compilations and 100 programs.
