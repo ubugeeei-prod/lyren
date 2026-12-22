@@ -48,6 +48,14 @@ let tree_alternative := 23
 
 let tree_sum := 24
 
+let tree_assignment := 25
+
+// The role of an assignment comes from its group: a field of a product,
+// or an argument by name in braces, and an update in a sequence.
+let role_field := 1
+
+let role_update := 2
+
 let missing_header := 1
 
 let missing_arrow := 2
@@ -69,6 +77,10 @@ let missing_define := 9
 let missing_value := 10
 
 let missing_quantity := 11
+
+let missing_comma := 12
+
+let missing_semicolon := 13
 
 // Expression modes are two flags. Bit 0 stops at a bare bar, as a clause
 // body does at its own depth. Bit 1 reads -> as a function type. A guard,
@@ -190,40 +202,47 @@ let attach :=
     | _ -> link_after b last node
 
 // Binding power of a binary operator, zero for any other token. From the
-// loosest: |>, ||, &&, the comparisons, |, ^, &, + and -, then *, / and
-// %. Only the pipeline's place below arithmetic comes from the draft. The
-// rest follows Rust for the operators both languages share.
+// loosest: the path former =, |>, ||, &&, the comparisons, |, ^, &, + and
+// -, then *, / and %. The draft places = just above a function arrow and
+// the pipeline below arithmetic. The rest follows Rust for the operators
+// both languages share.
 let binding_power :=
   | (kind : u32) : u32 -> match kind with
-    | 12  -> 1
-    | 11  -> 2
-    | 17  -> 3
-    | 13  -> 4
-    | 14  -> 4
-    | 15  -> 4
-    | 16  -> 4
-    | 60  -> 4
-    | 62  -> 4
-    | 124 -> 5
-    | 94  -> 6
-    | 38  -> 7
-    | 43  -> 8
-    | 45  -> 8
-    | 42  -> 9
-    | 47  -> 9
-    | 37  -> 9
+    | 61  -> 1
+    | 12  -> 2
+    | 11  -> 3
+    | 17  -> 4
+    | 13  -> 5
+    | 14  -> 5
+    | 15  -> 5
+    | 16  -> 5
+    | 60  -> 5
+    | 62  -> 5
+    | 124 -> 6
+    | 94  -> 7
+    | 38  -> 8
+    | 43  -> 9
+    | 45  -> 9
+    | 42  -> 10
+    | 47  -> 10
+    | 37  -> 10
     | _   -> 0
 
-let comparison :=
-  | (kind : u32) : bool -> (binding_power kind) == 4
+// Paths and comparisons do not associate. A path is non-associative and
+// cannot join a comparison chain, and comparison chains share operands,
+// which this tree cannot express yet. The second operator is left for the
+// enclosing list to keep as junk.
+let unchained :=
+  | (kind : u32) : bool -> match binding_power kind with
+    | 1 -> true
+    | 5 -> true
+    | _ -> false
 
-// Comparison chains share operands, which this tree cannot express yet.
-// The second comparison is left for the enclosing list to keep as junk.
 let chained :=
-  | (b : bytes) (kind left : u32) : bool -> match comparison kind with
+  | (b : bytes) (kind left : u32) : bool -> match unchained kind with
     | false -> false
     | true  -> match (node_kind b left) == tree_infix with
-      | true  -> comparison (node_detail b left)
+      | true  -> (binding_power (node_detail b left)) == (binding_power kind)
       | false -> false
 
 // An unexpected token keeps the operand that follows it, so parsing can
@@ -423,7 +442,7 @@ let parse_typed :=
       | _ when kind == token_bar -> parse_bar_list b
       | _ when value_start kind -> parse_expression b mode_arrows
       | _ -> parse_missing b missing_operand;
-    match (cursor_kind b) == 58 with
+    let typed := match (cursor_kind b) == 58 with
       | false -> value
       | true  -> (
         let _ := cursor_skip b;
@@ -434,8 +453,37 @@ let parse_typed :=
         let node := new_node b tree_ascription 0 start (cursor_after b);
         let _ := link_after b value annotation;
         adopt b node value
-      )
+      );
+    parse_assignment b typed
   )
+
+// An element followed by := assigns, and the group decides its role. A
+// second := is no separator, so the group keeps it as junk: an update
+// yields no assignable expression.
+let parse_assignment :=
+  | (b : bytes) (place : u32) : u32 -> match (cursor_kind b) == token_define with
+    | false -> place
+    | true  -> (
+      let _ := cursor_skip b;
+      let value := match value_start (cursor_kind b) with
+        | true  -> parse_expression b mode_arrows
+        | false -> parse_missing b missing_value;
+      let start := node_start b place;
+      let node := new_node b tree_assignment 0 start (cursor_after b);
+      let _ := link_after b place value;
+      adopt b node place
+    )
+
+// Give each assignment among a group's elements its role.
+let assign_roles :=
+  | (b : bytes) (element role : u32) : u32 -> match element with
+    | 0 -> 0
+    | _ -> (
+      let _ := match (node_kind b element) == tree_assignment with
+        | true  -> put (b, element + 1, role)
+        | false -> 0;
+      assign_roles b (next_sibling b element) role
+    )
 
 // After a separator a let may start a local binding. A closing delimiter
 // cannot start an element.
@@ -481,31 +529,57 @@ let parse_elements :=
 // trailing one sets the detail byte. Return the first and last nodes of
 // the content.
 let parse_items :=
-  | (b : bytes) : (u32, u32) -> (
+  | (b : bytes) (close : u32) : (u32, u32) -> (
     let start := cursor_start b;
     let first := parse_element b;
-    let separator := cursor_kind b;
-    let listed := match separator with
-      | 44 -> true
-      | 59 -> true
-      | _  -> false;
-    match listed with
-      | false -> (
-        let (last, _) := parse_elements b token_eof first;
-        (first, last)
-      )
+    match cursor_kind b with
+      | 44 -> parse_listed b start first 44 role_field
+      | 59 -> parse_listed b start first 59 role_update
+      | _  -> parse_single b first close
+  )
+
+// A lone assignment in braces supplies an argument by name. In
+// parentheses it is a field that lacks the comma a singleton product
+// needs, so (x := 1) and (x := (1, 2)) keep a missing comma.
+let parse_single :=
+  | (b : bytes) (first close : u32) : (u32, u32) -> (
+    let assigned := (node_kind b first) == tree_assignment;
+    let held := match assigned with
+      | false -> first
       | true  -> (
-        let (_, trailing) := parse_elements b separator first;
-        let kind := match separator with
-          | 44 -> tree_tuple
-          | _  -> tree_sequence;
-        let flag := match trailing with
-          | true  -> 1
-          | false -> 0;
-        let node := new_node b kind flag start (cursor_after b);
-        let list := adopt b node first;
-        (list, list)
-      )
+        let _ := assign_roles b first role_field;
+        match close == 125 with
+          | true  -> first
+          | false -> link_after b first (parse_missing b missing_comma)
+      );
+    let (last, _) := parse_elements b token_eof held;
+    (first, last)
+  )
+
+// Commas make a product of fields and values, semicolons a sequence of
+// updates and expressions. An update needs its semicolon, so one that
+// ends a sequence keeps a missing semicolon.
+let parse_listed :=
+  | (b : bytes) (start first separator role : u32) : (u32, u32) -> (
+    let (last, trailing) := parse_elements b separator first;
+    let _ := assign_roles b first role;
+    let open_update := match trailing with
+      | true  -> false
+      | false -> match role == role_update with
+        | true  -> (node_kind b last) == tree_assignment
+        | false -> false;
+    let _ := match open_update with
+      | true  -> link_after b last (parse_missing b missing_semicolon)
+      | false -> 0;
+    let kind := match separator with
+      | 44 -> tree_tuple
+      | _  -> tree_sequence;
+    let flag := match trailing with
+      | true  -> 1
+      | false -> 0;
+    let node := new_node b kind flag start (cursor_after b);
+    let list := adopt b node first;
+    (list, list)
   )
 
 // Parentheses and braces open a fresh context in which a bar is infix.
@@ -517,7 +591,7 @@ let parse_group :=
     let _ := cursor_skip b;
     let (first, last) := match (cursor_kind b) == close with
       | true  -> (0, 0)
-      | false -> parse_items b;
+      | false -> parse_items b close;
     let absent := match skip_kind b close with
       | true  -> 0
       | false -> parse_missing b missing_close;
