@@ -54,10 +54,14 @@ The Neovim package adds `lsp/lyren.lua` and `plugin/lyren.lua`. Neovim 0.11
 and later start `lr lsp` for every Lyren buffer, with the nearest
 `.config.lr` or `.git` directory as root. The server publishes diagnostics,
 answers hover requests (`K`), completes math mnemonics such as `\forall`
-through the omnifunc that Neovim sets (`<C-x><C-o>`) and formats a whole
-document (`:lua vim.lsp.buf.format()`). It offers no rename or semantic
-highlighting yet. To keep the files but not start the server, call
-`vim.lsp.enable('lyren', false)` in your configuration.
+and formats a whole document (`:lua vim.lsp.buf.format()`). The plugin
+turns on Neovim's built-in LSP completion with `autotrigger` for the
+`lyren` client only, so the menu opens when you type a backslash, the
+server's only trigger character, and `<C-y>` accepts an item. The omnifunc
+(`<C-x><C-o>`) works too. Other languages keep their own completion. The
+server offers no rename or semantic highlighting yet. To keep the files
+but not start the server, call `vim.lsp.enable('lyren', false)` in your
+configuration.
 
 Vim has no built-in LSP client. Setup installs no client plugin, so Vim
 gets the filetype, comment settings and highlighting only.
