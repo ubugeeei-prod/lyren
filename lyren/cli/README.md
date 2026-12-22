@@ -353,11 +353,9 @@ profile when building a library.
 On Darwin arm64, C0 emits B0 in memory. The standalone
 `lyren/compiler/backends/native/darwin_arm64.lr` unit reads it and emits a
 relocatable arm64 Mach-O object defining `_main`. The CLI writes `main.o`,
-queries the active SDK with `/usr/bin/xcrun --sdk macosx --show-sdk-path`
-and runs `/usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0`
-with `-syslibroot SDK -lSystem -o main.link main.o`.
-This requires Apple's command line tools and links against libSystem.
-The [tool helper](native/tools/) runs the linker. It checks that `main.o`
+and the [tool helper](native/tools/) links it with `/usr/bin/ld` for arm64
+and macOS 13.0 against libSystem in the SDK that `xcrun` reports. This
+requires Apple's command line tools. The helper checks that `main.o`
 is an arm64 relocatable object and `main.link` an arm64 executable, then
 replaces `main`. A failed check leaves the previous `main` in place.
 It reruns the linker on each build so changes to the active SDK take effect.

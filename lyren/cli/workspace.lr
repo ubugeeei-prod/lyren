@@ -22,19 +22,7 @@ let profile_plan :=
     plan
   )
 
-let native_selector : u32 -> u32 =
-  | _ -> (
-    let platform = native_target 0;
-    match true with
-      | _ when is (platform, "macos-aarch64") -> literal "M"
-      | _ when is (platform, "linux-x86_64") -> literal "E"
-      | _ -> (
-        let hosts := literal "Native binaries require Darwin arm64 or Linux x86-64.";
-        let hint := literal " Select a backend.b0 profile for bytecode.";
-        fatal (0, 0, append (hosts, hint))
-      )
-  )
-
+// The host file selects E or M for N.
 let native_plan : u32 -> u32 =
   | plan -> append (native_selector 0, slice (plan, 1, length plan))
 
@@ -45,11 +33,7 @@ let target_plan :=
     let plan := profile_plan inputs target profile;
     match record_byte (plan, 0) with
       | 78 -> native_plan plan
-      | 77 -> (
-        let mac = is (native_target 0, "macos-aarch64");
-        let _ := ensure (mac, "backend.darwin_arm64 requires a Darwin arm64 host.");
-        plan
-      )
+      | 77 -> darwin_plan plan
       | _ -> plan
   )
 
@@ -160,35 +144,6 @@ let compile : (u32, u32, u32) -> u32 =
 // Only an x86-64 ELF executable with file-backed code comes back.
 let link_native : (u32, u32, u32, u32) -> u32 =
   | (dir, source, id, image) -> link_task (dir, filter_argv (source, id), image)
-
-// The tool helper checks that xcrun printed one absolute path without
-// control bytes and ends the reply with exactly one LF.
-let mac_sdk : u32 -> u32 =
-  | dir -> (
-    let query = literal "/usr/bin/xcrun\t--sdk\tmacosx\t--show-sdk-path";
-    let reply = sdk_task (dir, query);
-    slice (reply, 0, (length reply) - 1)
-  )
-
-// Only validated target names enter argv. The workspace path (which can
-// include whitespace) is passed separately as the working directory. The
-// tool helper checks the object and the linked executable as arm64
-// Mach-O files before it replaces the program at path.
-let link_darwin : (u32, u32) -> u32 =
-  | (path, object) -> (
-    let dir = parent_dir path;
-    let id = basename path;
-    let input = append (id, literal ".o");
-    let stored = save (join (dir, input), object);
-    let sdk = mac_sdk dir;
-    let linker := literal "/usr/bin/ld\t-arch\tarm64\t";
-    let platform := literal "-platform_version\tmacos\t13.0\t13.0\t-syslibroot\t";
-    let flags := append (linker, platform);
-    let args = cat (flags, sdk, literal "\t-lSystem\t-o\t");
-    let files = cat (id, literal ".link\t", input);
-    let linked = link_program (dir, append (args, files));
-    file path
-  )
 
 // Test sources are linked with the runtime text. Use those same bytes
 // for the cache key, even though the other tools have executable IDs.
@@ -316,16 +271,12 @@ let suite : (u32, u32, u32) -> u32 =
     match native_dev (buffer graph, graph, 0) with
       | false -> out (execute_image (analyze ("c0", expanded, unit), 0))
       | true -> (
-        let mode = record_byte (native_selector 0, 0);
-        let core = compile (mode, unit, expanded);
         let folder = join (dir, literal ".work/dev/.suites");
         let absolute = match (record_byte (path, 0)) == 47 with
           | true -> path
           | false -> cat (current_path 0, literal "/", path);
         let output = join (folder, cache_key (absolute, 0, 0));
-        let written = match mode with
-          | 77 -> link_darwin (output, core)
-          | _ -> publish_file (output, core, 448);
+        let _ := native_program (unit, expanded, output);
         run_native (dir, output)
       )
   )
