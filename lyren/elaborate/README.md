@@ -41,7 +41,7 @@ files.
 Append [main.lr](main.lr) for the filter. Drop indentation and
 whole-line comments with [bind_input.lr](../build/native/bind_input.lr)
 before compiling, as the workspace builder does. Trimmed, the filter
-takes 81,682 of C0's 81,919 input bytes and the parse filter 45,701.
+takes 81,826 of C0's 81,919 input bytes and the parse filter 45,701.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -317,7 +317,13 @@ declaration nests its check inside the user's. Each level takes about 13
 of the 255 native frames that B0 code has, and a chain of 26 such uses
 trapped before the `nesting` limit existed. Within the parser's own
 nesting limits, the deepest expression inside eight nested checks still
-ends with a verdict.
+ends with a verdict. A call walks its arguments in a tail call and ends
+their loans after the last one, so an argument takes no frame of its
+own. Before that, eight nested checks of calls of 21 arguments each
+trapped without a verdict, and so did one call of 236 arguments
+([wide_readers](../../tests/compiler/destruction/cases/wide_readers.lr)).
+Binding a clause's inputs still takes a frame for each input: a clause
+of 236 inputs ends with a verdict at the top level, and one of 244 traps.
 
 A tree image is input like any other, and its links are not checked
 when it loads. A match checked against a type takes a level of depth

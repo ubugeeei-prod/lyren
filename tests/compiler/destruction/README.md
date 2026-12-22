@@ -55,7 +55,9 @@ Each of the first ten programs lends one stream, or one count, to a
 single call. The next four pass an exclusive loan on: a `ref` input
 reborrows it for reading until its call returns, so the reader conflicts
 with an exclusive loan to the same call, and a shared loan never becomes
-exclusive. The next three show the order of destruction that
+exclusive. wide_readers lends the stream to eight nested calls of 21
+arguments, which the checker walks without a native frame for each
+argument. The next three show the order of destruction that
 destruction_order starts from, with no custom destructor: an owner's
 own resource first, then its fields from the last one declared, and a
 call's owners from the last one acquired. parenthesized_readers runs two
@@ -88,6 +90,7 @@ read `unsupported 1` and `unsupported 5`.
 | [read_then_write](cases/read_then_write.lr) | reserve | After that reader returns, `append stream` takes the exclusive loan on. |
 | [reborrowed_overlap](cases/reborrowed_overlap.lr) | overlap | `append stream stream` lends the exclusive loan exclusively, then reads it: rejected at the second `stream`. |
 | [strengthened](cases/strengthened.lr) | overlap | A shared loan given to a `mut` input is a type error. |
+| [wide_readers](cases/wide_readers.lr) | reserve | Eight nested checks of calls of 21 arguments end with a verdict. Before the walk was a tail call, the checker trapped without one. |
 | [field_order](cases/field_order.lr) | order | `pair` with fields `a` then `b` destroys `pair`, then `b`, then `a`. |
 | [nested_fields](cases/nested_fields.lr) | order | A field that owns fields drops them the same way: `outer,third,inner,second,first`. |
 | [inputs_order](cases/inputs_order.lr) | order | `keep (first 1) (second 2)` destroys `second`, then `first`. |
@@ -208,7 +211,7 @@ printf D | cat - image | ./evaluator
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite, five
-compilations, 33 programs and the 302 of the loan matrix included, in
-3.9 s of user time and 15.4 s of wall time while other builds shared
+compilations, 34 programs and the 302 of the loan matrix included, in
+3.9 s of user time and 14.0 s of wall time while other builds shared
 the machine. On Linux CI the 516 programs of #831 took the suite from
 3.7 to 8.9 seconds.
