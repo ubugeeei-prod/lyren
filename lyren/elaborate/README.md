@@ -13,26 +13,27 @@ order with one LF between files.
 
 1. [arena.lr](arena.lr) holds the registers, tables, limits, verdicts and
    effect sets.
-2. [types.lr](types.lr) reads prelude words and builds, copies and unifies
-   types.
-3. [scope.lr](scope.lr) finds declarations and locals and decides how a
+2. [words.lr](words.lr) reads the prelude words and compares names. The
+   [reference evaluator](../interpret/) shares it.
+3. [types.lr](types.lr) builds, copies and unifies types.
+4. [scope.lr](scope.lr) finds declarations and locals and decides how a
    use treats a place.
-4. [expressions.lr](expressions.lr) checks names, applications, groups
+5. [expressions.lr](expressions.lr) checks names, applications, groups
    and sequences.
-5. [guards.lr](guards.lr) checks match arms, their patterns, coverage and
+6. [guards.lr](guards.lr) checks match arms, their patterns, coverage and
    guards.
-6. [declarations.lr](declarations.lr) reads type expressions, checks
+7. [declarations.lr](declarations.lr) reads type expressions, checks
    clauses and declarations and provides `elaborate_unit`.
-7. [print.lr](print.lr) writes text and decimals, and the guard replay
-   shares it.
-8. [report.lr](report.lr) prints a verdict.
+8. [print.lr](print.lr) writes text and decimals. The evaluator and the
+   guard replay share it.
+9. [report.lr](report.lr) prints a verdict.
 
 Append [main.lr](main.lr) for the filter. The unit exceeds C0's 81,919
 input bytes, so drop indentation and whole-line comments with
 [bind_input.lr](../build/native/bind_input.lr) before compiling, as the
 workspace builder does. The filter reads a request byte, then the source.
 Request `C` prints `accepted` or the verdict and its source offset. The
-trimmed filter takes 74,168 of those bytes.
+trimmed filter takes 75,363 of those bytes.
 
 ```text
 $ printf C | cat - lyren/.x/tests/guards/log.lr | elaborate
@@ -138,6 +139,6 @@ Effect variables, closures, recursion and `diverge`, cells, futures,
 failure, randomness, usage annotations, linear values, destructors,
 products, sums, selections, local `let`, defaults and clauses with
 several arms are missing, although the parser reads several of them.
-Nothing here runs a program, so guard entries and selected bodies are
-not observed yet. See the
-[guard replay](../../tests/compiler/guards/README.md).
+The checker never runs a program. The [reference evaluator](../interpret/)
+runs what it accepted, and the
+[guard replay](../../tests/compiler/guards/README.md) uses both.

@@ -1,0 +1,140 @@
+// The spelling of names, shared by the checker and the reference
+// evaluator. A name node whose spelling is one of the prelude words below
+// has a built-in meaning unless the unit declares that name itself.
+let word_some := 1
+
+let word_none := 2
+
+let word_true := 3
+
+let word_false := 4
+
+let word_bool := 5
+
+let word_u32 := 6
+
+let word_string := 7
+
+let word_option := 8
+
+let word_ref := 9
+
+let word_mut := 10
+
+let word_new := 11
+
+let word_log := 12
+
+let word_state := 13
+
+let word_async := 14
+
+let word_fail := 15
+
+let word_diverge := 16
+
+let word_random := 17
+
+// Keep only the first length bytes of a little-endian word.
+let masked :=
+  | (word length : u32) : u32 -> match length with
+    | 0 -> 0
+    | 1 -> word % 256
+    | 2 -> word % 65536
+    | 3 -> word % 16777216
+    | _ -> word
+
+let words_of :=
+  | (b : bytes) (node : u32) : (u32, u32, u32) -> (
+    let start := syntax_source_base + (node_start b node);
+    let length := (node_end b node) - (node_start b node);
+    let first := masked (load_word b start) length;
+    let second := match length < 5 with
+      | true  -> 0
+      | false -> masked (load_word b (start + 4)) (length - 4);
+    (length, first, second)
+  )
+
+// Short words compare as packed little-endian codes, never as string
+// literals, which would allocate on every call.
+let short_word :=
+  | (length first : u32) : u32 -> match true with
+    | _ when first == (packed 115 111 109 101) -> word_some
+    | _ when first == (packed 110 111 110 101) -> word_none
+    | _ when first == (packed 116 114 117 101) -> word_true
+    | _ when first == (packed 98 111 111 108) -> word_bool
+    | _ when first == (packed 117 51 50 0) -> word_u32
+    | _ when first == (packed 114 101 102 0) -> word_ref
+    | _ when first == (packed 109 117 116 0) -> word_mut
+    | _ when first == (packed 110 101 119 0) -> word_new
+    | _ when first == (packed 108 111 103 0) -> word_log
+    | _ when first == (packed 102 97 105 108) -> word_fail
+    | _ -> 0
+
+// A word of five to seven bytes matches its first four bytes and the rest.
+let word_if :=
+  | (second rest code : u32) : u32 -> match second == rest with
+    | true  -> code
+    | false -> 0
+
+let long_word :=
+  | (length first second : u32) : u32 -> match true with
+    | _ when first == (packed 102 97 108 115) -> word_if second 101 word_false
+    | _ when first == (packed 115 116 97 116) -> word_if second 101 word_state
+    | _ when first == (packed 97 115 121 110) -> word_if second 99 word_async
+    | _ when first == (packed 115 116 114 105) ->
+      word_if second (packed 110 103 0 0) word_string
+    | _ when first == (packed 111 112 116 105) ->
+      word_if second (packed 111 110 0 0) word_option
+    | _ when first == (packed 114 97 110 100) ->
+      word_if second (packed 111 109 0 0) word_random
+    | _ when first == (packed 100 105 118 101) ->
+      word_if second (packed 114 103 101 0) word_diverge
+    | _ -> 0
+
+let word_code :=
+  | (b : bytes) (node : u32) : u32 -> match (node_kind b node) == tree_name with
+    | false -> 0
+    | true  -> (
+      let (length, first, second) := words_of b node;
+      match length with
+        | 3 -> short_word length first
+        | 4 -> short_word length first
+        | 5 -> long_word length first second
+        | 6 -> long_word length first second
+        | 7 -> long_word length first second
+        | _ -> 0
+    )
+
+let same_spelling :=
+  | (b : bytes) (left right length i : u32) : bool -> match i == length with
+    | true  -> true
+    | false -> match (source_byte b (left + i)) == (source_byte b (right + i)) with
+      | true  -> same_spelling b left right length (i + 1)
+      | false -> false
+
+let same_name :=
+  | (b : bytes) (first second : u32) : bool -> (
+    let length := (node_end b first) - (node_start b first);
+    match length == ((node_end b second) - (node_start b second)) with
+      | false -> false
+      | true  -> same_spelling b (node_start b first) (node_start b second) length 0
+  )
+
+// A lone underscore binds nothing.
+let wildcard :=
+  | (b : bytes) (node : u32) : bool -> (
+    let start := node_start b node;
+    match (node_end b node) - start with
+      | 1 -> (source_byte b start) == 95
+      | _ -> false
+  )
+
+// The entry point of a run is the declaration named main.
+let main_name :=
+  | (b : bytes) (node : u32) : bool -> (
+    let (length, first, _) := words_of b node;
+    match length == 4 with
+      | true  -> first == (packed 109 97 105 110)
+      | false -> false
+  )
