@@ -79,6 +79,8 @@ Each case changes one thing next to a scenario row.
 | [unawaited](cases/unawaited.lr) | suspend | Making a future does not run it, so a guard may make a logging one and drop it. |
 | [body_await](cases/body_await.lr) | suspend | A body may await, and the future gives its value. |
 | [latent_await](cases/latent_await.lr) | suspend | Awaiting runs the future's `log` too, which a body bound to `async` rejects. |
+| [body_cell](cases/body_cell.lr) | cell | A body may write through the cell. The write drops the old handle in `use`, and the new one goes when `use` drops the cell. |
+| [global_cell](cases/global_cell.lr) | cell | A top-level cell would need `sync`, so it is unsupported, not accepted. |
 
 ## Controls
 
@@ -112,6 +114,10 @@ Each of these changes made the replay fail when it was added.
   then accepted.
 - Adding a retained computation's effects where the future is made.
   Case unawaited is then rejected for effect.
+- Writing a cell without `state`. Row cell is then accepted.
+- Writing a cell without dropping its old contents. Case body_cell then
+  leaks the first handle and does not complete.
+- Accepting a top-level cell. Case global_cell is then accepted.
 
 ## Run on Apple silicon
 
@@ -134,6 +140,6 @@ printf C | cat - image | ./checker
 printf R | cat - image | ./evaluator
 ```
 
-The trimmed units have 39,876, 61,725, 40,560 and 53,121 of C0's
-81,919 input bytes. The whole suite took 6.8 s on Darwin, including
-four compilations, 43 parses, 43 checks and 19 runs.
+The trimmed units have 39,876, 63,375, 42,333 and 53,270 of C0's
+81,919 input bytes. The whole suite took 8.0 s on Darwin, including
+four compilations, 46 parses, 46 checks and 20 runs.
