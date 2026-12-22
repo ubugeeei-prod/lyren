@@ -3,7 +3,7 @@
 These programs test the [syntax library](../../../lyren/syntax/) against
 the [clause boundary rules](../../../lyren/.x/spec/05-bars.md). The
 [document runner](../document/runner.lr) builds and runs them in the
-Linux bootstrap job. Each program starts with the seven library sources
+Linux bootstrap job. Each program starts with the eight library sources
 in their documented order, then [checks.lr](checks.lr).
 
 | Program | Additional sources | Standard input |
@@ -15,7 +15,7 @@ in their documented order, then [checks.lr](checks.lr).
 | Handlers | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [breaks.lr](breaks.lr), [steady.lr](steady.lr), [handlers.lr](handlers.lr) | [handlers.jsonl](../../../lyren/.x/tests/placement/handlers.jsonl) |
 | Scopes | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [breaks.lr](breaks.lr), [steady.lr](steady.lr), [scopes.lr](scopes.lr) | None |
 | Limits | [limits.lr](limits.lr) | One byte per run, `n`, `s` or `t` |
-| Drawn | [drawn.lr](drawn.lr) | None |
+| Drawn | [drawn.lr](drawn.lr), without the observation | None |
 | Sources | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [sources.lr](sources.lr) | The [dependent fixtures](../../dependent/), each followed by NUL |
 | Tokens | [tokens.lr](tokens.lr), without the layout | None |
 | Contents | [text.lr](../../../lyren/syntax/text.lr), [contents.lr](contents.lr), without the layout | None |
@@ -518,7 +518,9 @@ native fuel: 1,500 finish. A digit joined to a name, as `0y` or `9xs`, is
 a numeric suffix and one error token, so the four sources that hold one
 recover instead of reading two arguments. The runner checks
 `drawn: 1000 sources, 418 complete and laid out, 552 recovered, 30 at the depth limit`.
-The unit takes 81,411 of C0's 81,919 bytes.
+The program prints no tree, so its unit leaves out observe.lr and takes
+the parser, the output buffer and the layout: 74,651 of C0's 81,919
+bytes at 6ec12647, where it took 81,789 with the observation.
 
 ## Run on Apple silicon
 
@@ -528,7 +530,7 @@ source bytes, so trim it with
 runner's `trim` step does:
 
 ```text
-cat lyren/syntax/{arena,lexer,expressions,groups,clauses,observe}.lr \
+cat lyren/syntax/{arena,lexer,expressions,groups,clauses,output,observe}.lr \
   tests/compiler/syntax/{checks,rewrite,breaks,rename,rows,bars}.lr > bars.lr
 trim < bars.lr > trimmed.lr
 c0 < trimmed.lr > bars.b0
