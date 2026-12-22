@@ -118,6 +118,38 @@ let lint_rows :=
       lint_rows (b, lf + 1, end, start, limit, line, count + 1, 0, fields, titles)
     )
 
+// The first byte below 4 from p, which JSON text never holds unescaped.
+let marker :=
+  | (b : bytes, p : u32, end : u32) : u32 -> match p < end with
+    | false -> end
+    | true  -> match (get (b, p)) < 4 with
+      | true  -> p
+      | false -> marker (b, p + 1, end)
+
+// lsp_syntax encloses related information in bytes 2 and 3 and marks the
+// document URI there with byte 1. A URI over 4,096 bytes hides the
+// related information, so 200 items never repeat a long URI.
+let with_uri :=
+  | (b : bytes, i : u32, end : u32, uri_size : u32, shown : bool) : u32 -> (
+    let at := marker (b, i, end);
+    let copied := match shown with
+      | true  -> send (b, i, at - i)
+      | false -> 0;
+    match at < end with
+      | false -> copied
+      | true  -> (
+        let mark := get (b, at);
+        let uri := match mark with
+          | 1 when shown -> quote (b, 1, uri_size)
+          | _ -> 0;
+        let next := match mark with
+          | 2 -> uri_size < 4097
+          | 3 -> true
+          | _ -> shown;
+        with_uri (b, at + 1, end, uri_size, next)
+      )
+  )
+
 let publish : (bytes, u32, u32, u32, u32) -> u32 =
   | (b, op, uri_size, n, m) -> (
     let head := emit
@@ -137,7 +169,10 @@ let publish : (bytes, u32, u32, u32, u32) -> u32 =
         let (src, initial) = match m with
           | 0 when op == 8 -> filter_snapshot (b, n)
           | 0 -> (270004, 1)
-          | _ when op == 15 -> (let copied = send (b, 410000, m); (270004, 0))
+          | _ when op == 15 -> (
+            let copied := with_uri (b, 410000, 410000 + m, uri_size, true);
+            (270004, 0)
+          )
           | _ -> (let err = checker (b, n, m); (270004, 0));
         let bytes_left = read_word 0;
         let cap = match bytes_left < 8192 with

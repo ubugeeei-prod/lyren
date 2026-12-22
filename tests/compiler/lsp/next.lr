@@ -38,7 +38,7 @@ let brace_edits :=
     let _ := open_document (c, "x", "1", text);
     let _ := exact (receive c, next_published ("x", 1, 0));
     let _ := change (c, "x", 2, patch (point (0, 26), point (0, 27), ""));
-    let missing := next_item (0, 29, 29, "5", "Expected } to close the braces");
+    let missing := next_unclosed ("x", 0, 29, 0, 17, true);
     let _ := exact (receive c, next_published ("x", 2, missing));
     let _ := change (c, "x", 2, replacement "let answer := 0");
     let restore := patch (point (0, 26), point (0, 26), "}");
@@ -49,6 +49,34 @@ let brace_edits :=
     let _ := close_document (c, "x");
     let _ := open_document (c, "y", "1", text);
     let _ := exact (receive c, next_published ("y", 1, 0));
+    finish (c, 0)
+  )
+
+// Each missing close points back to its own group, across a line break
+// and from inside the outer group, and names the document as
+// publishDiagnostics does, escapes included. An edit that closes both
+// publishes the clean result. Related information repeats the URI, so a
+// URI of 4,096 bytes keeps it and one byte more leaves the item plain.
+let unclosed_groups :=
+  | (path : bytes) -> (
+    let c := next_client path;
+    let uri := "a\\\"b";
+    let text := literal "let f := (1 +\\n  (2\\n\\nlet g := 0";
+    let _ := open_document (c, uri, "1", text);
+    let inner := next_unclosed (uri, 1, 4, 1, 2, false);
+    let outer := next_unclosed (uri, 1, 4, 0, 9, false);
+    let both := cat (inner, literal ",", outer);
+    let _ := exact (receive c, next_published (uri, 1, both));
+    let _ := change (c, uri, 2, patch (point (1, 4), point (1, 4), "))"));
+    let _ := exact (receive c, next_published (uri, 2, 0));
+    let edge := next_bytes (next_repeat ("u", 4096));
+    let _ := open_document (c, edge, "1", literal "let f := (1");
+    let kept := next_unclosed (edge, 0, 11, 0, 9, false);
+    let _ := exact (receive c, next_published (edge, 1, kept));
+    let past := next_bytes (next_repeat ("u", 4097));
+    let _ := open_document (c, past, "1", literal "let f := (1");
+    let plain := next_item (0, 11, 11, "5", "Expected ) to close the group");
+    let _ := exact (receive c, next_published (past, 1, plain));
     finish (c, 0)
   )
 
@@ -64,7 +92,7 @@ let utf16_ranges :=
     let _ := open_document (c, "x", "1", append (literal first, literal second));
     let emoji := next_item (0, 10, 12, "15", "Unsupported character U+1F603");
     let snowman := next_item (0, 13, 14, "15", "Unsupported character U+2603");
-    let close := next_item (0, 16, 16, "5", "Expected ) to close the group");
+    let close := next_unclosed ("x", 0, 16, 0, 9, false);
     let open := next_item (2, 9, 13, "15", "Unterminated string");
     let quotes := next_item (4, 9, 12, "15", next_run_message 0);
     let line := cat (emoji, literal ",", cat (snowman, literal ",", close));
@@ -74,7 +102,7 @@ let utf16_ranges :=
     // U+0308 continues the name in two bytes and one unit, so the missing
     // close after x sits at character 16 although it is byte 17.
     let marked := literal "let nai\xcc\x88ve := (x";
-    let unclosed := next_item (0, 16, 16, "5", "Expected ) to close the group");
+    let unclosed := next_unclosed ("y", 0, 16, 0, 14, false);
     let _ := open_document (c, "y", "1", marked);
     let _ := exact (receive c, next_published ("y", 1, unclosed));
     finish (c, 0)
@@ -180,6 +208,13 @@ let bounded_inputs :=
     let _ := change (c, "x", 12, next_text many);
     let shown := next_occurrences (buffer (receive c), "\"code\":\"N15\"", 0, 0);
     let _ := io_ensure (shown == 200, "Expected the first 200 errors.\n");
+
+    // Wide unclosed groups fill all 200 items with related information.
+    let line := cat (literal "let a := ", next_repeat (" ", 300), literal "(1\\n");
+    let _ := change (c, "x", 13, next_text (next_repeat (next_bytes line, 210)));
+    let related := "\"relatedInformation\"";
+    let opened := next_occurrences (buffer (receive c), related, 0, 0);
+    let _ := io_ensure (opened == 200, "Expected 200 unclosed groups.\n");
     finish (c, 0)
   )
 
@@ -505,6 +540,7 @@ let main :=
     let _ := dialect_choice path;
     let _ := bars_rows path;
     let _ := brace_edits path;
+    let _ := unclosed_groups path;
     let _ := utf16_ranges path;
     let _ := string_tokens path;
     let _ := invalid_characters path;
