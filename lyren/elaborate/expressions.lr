@@ -184,7 +184,7 @@ let text_escape :=
     | _ -> 0
 
 // Check a quoted body from i to its closing quote at end. An invalid
-// escape rejects the literal, and an interpolation is unsupported.
+// escape rejects the literal. The check stops at the first hole, ${.
 let text_body :=
   | (b e : bytes) (i end : u32) : bool -> match i < end with
     | false -> true
@@ -198,11 +198,24 @@ let text_body :=
           )
           | _ -> text_body b e next end
       )
-      | 36 when (source_byte b (i + 1)) == 123 -> (
-        let _ := unsupported e missing_expression i;
-        false
-      )
+      | 36 when (source_byte b (i + 1)) == 123 -> false
       | _ -> text_body b e (i + 1) end
+
+// A hole holds an expression with ordinary inference, as chapter 14 asks,
+// which reads its places through shared loans, so an error in any hole
+// rejects the literal. How a hole's value renders is not in this fragment,
+// so a literal with holes is unsupported at its first hole once they all
+// check.
+let text_holes :=
+  | (b e : bytes) (hole at : u32) : bool -> match hole with
+    | 0 -> (
+      let _ := unsupported e missing_expression at;
+      false
+    )
+    | _ -> (
+      let _ := synth b e (first_child b hole) use_shared;
+      text_holes b e (next_sibling b hole) at
+    )
 
 // Both text types share the escapes, so str and string reject the same
 // literals. A raw literal starts with its prefix raw and has no escapes to
@@ -210,12 +223,15 @@ let text_body :=
 let text_literal :=
   | (b e : bytes) (node : u32) : bool -> (
     let start := node_start b node;
+    let holes := first_child b node;
     match source_byte b start with
       | 114 -> (
         let _ := unsupported e missing_expression start;
         false
       )
-      | _ -> text_body b e (start + 1) ((node_end b node) - 1)
+      | _ -> match text_body b e (start + 1) ((node_end b node) - 1) with
+        | true  -> true
+        | false -> text_holes b e holes (node_start b holes)
   )
 
 // The form of the expression decides first, then the expected type. A

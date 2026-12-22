@@ -159,6 +159,17 @@ a rejection.
 | [guard_type](cases/guard_type.lr) | inference_guard | A guard is a Boolean, checked before coverage: `when x` for a u8 `x` is a type error. |
 | [guard_effect](cases/guard_effect.lr) | inference_guard | A guard is pure: one that calls a logging function is an effect error. |
 | [guarded_body](cases/guarded_body.lr) | inference_guard | The body after a guard checks against the clause's `u32` annotation, so `true` is a type error. |
+| [hole_render](cases/hole_render.lr) | holes | Chapter 14 infers a hole's expression like any other, and 1 checks, but how a hole renders is not in this fragment: unsupported, never accepted. |
+| [hole_scope](cases/hole_scope.lr) | holes | An unknown name in a hole is a scope error. |
+| [hole_later](cases/hole_later.lr) | holes | Every hole is checked, so the second one's unknown name rejects the literal. |
+| [hole_type](cases/hole_type.lr) | holes | `f true` in a hole is a type error at `true`. |
+| [hole_nested](cases/hole_nested.lr) | holes | A string in a hole has holes of its own, checked in turn. |
+| [hole_escape](cases/hole_escape.lr) | holes | The escape `\q` before the hole is a literal error first. |
+| [hole_twice](cases/hole_twice.lr) | holes | A hole reads its places through shared loans, so `h` in two holes is no use after a move: unsupported, not an ownership error. |
+
+The hole cases sit next to chapter 14's rule that a hole holds an
+expression with ordinary inference rather than next to a row of
+inference.jsonl, which has none for string holes.
 
 Row inference_range stays pending until the next-dialect checker reads
 u64. That checker chooses a candidate by an expected function type only
@@ -206,6 +217,13 @@ Each of these changes made the replay fail.
   status`.
 - Skipping the check of a clause guard: case guard_type is rejected for
   `coverage` instead of `type`, `verdict: names another rule`.
+- Comparing an argument that is itself a set with the candidates' heads:
+  case set_argument is rejected for `type`, `verdict: names another
+  rule`.
+- Skipping the expressions of holes: case hole_scope is unsupported,
+  `verdict: differs from the status`.
+- Letting a hole consume its places: case hole_twice is rejected for
+  `ownership`, `verdict: differs from the status`.
 
 ## Run on Apple silicon
 
@@ -221,5 +239,5 @@ printf C | cat - image | ./checker
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite in 11 to 16 s
-of wall time, including eight compilations, 69 programs and three runs.
+of wall time, including eight compilations, 77 programs and three runs.
 Building the dependent checker's unit takes the largest share.

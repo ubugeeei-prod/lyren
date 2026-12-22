@@ -45,7 +45,7 @@ files.
 Append [main.lr](main.lr) for the filter. Drop indentation and
 whole-line comments with [bind_input.lr](../build/native/bind_input.lr)
 before compiling, as the workspace builder does. Trimmed, the filter
-takes 80,671 of C0's 81,919 input bytes and the parse filter 52,293.
+takes 80,983 of C0's 81,919 input bytes and the parse filter 52,293.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -162,9 +162,13 @@ whole subject. Any arm may have a guard.
 - **Text.** Both text types allow the escapes `\\`, `\"`, `\'`, `\$`,
   `\n`, `\r`, `\t`, `\0` and `\u{H}` with one to six hex digits that
   name a scalar, outside the surrogates. Any other escape, `\xHH`
-  included, is a literal error at its backslash. `${` opens an
-  interpolation, which is unsupported, and so is a raw literal such as
-  `raw "\d+"`, which keeps its backslashes. Byte literals are unsupported,
+  included, is a literal error at its backslash. `${` opens a hole, whose
+  expression is checked like any other, reading its places through
+  shared loans, so `"x=${nope}"` is a scope error and `"${h}${h}"` no
+  use after a move. How a hole's value renders is not specified for this
+  fragment, so a literal with holes is unsupported once its holes check,
+  and so is a raw literal such as `raw "\d+"`, which keeps its
+  backslashes. Byte literals are unsupported,
   so naming `bytes` is never an unknown name. So is an integer scalar
   other than `u8` and `u32`, such as `i8` or `u128`, unless the unit
   declares that name, as a type and as a value: `u64 3` and
