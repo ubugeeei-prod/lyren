@@ -81,6 +81,15 @@ why:
 | 4 | Uninit storage, which need not hold a value |
 | 5 | The bytes are not one whole scalar of r |
 
+`c_verdict (target, r)` tells whether r may cross a C boundary without a
+binding, under the native C profile of
+[35-abi.md](../../.x/spec/35-abi.md#native). On sysv64, fixed-width
+integers, f32, f64, thin pointers and pairs of those cross directly, since
+a pair already lays its fields out as a C record. A fin, a boolean or an
+option needs a foreign codec, even where its size matches an integer. A
+box, uninit storage or an atomic cell needs a declared ownership or
+sharing protocol. Wasm32 has no C profile here.
+
 The [layout suite](../../../tests/compiler/layout/) probes the engine on
 the [acceptance scenarios](../../.x/tests/layout.jsonl) and on the
 [finite codec model](../../.x/tests/niches.lr).
@@ -97,7 +106,8 @@ no foreign bytes become such values. Drops count box releases.
 Destructors of other types, moved places and partial moves are not
 modeled. Integer and floating widths are trusted to be 8, 16, 32 or 64
 bits. Another width still aligns to at least one byte, so no layout
-divides by zero. Spare counts and codes are 32-bit: four-byte fin wraps 256^4 - n
-correctly, and an eight-byte carrier matches a code only when its upper
-bytes are zero. Layout identity for artifacts, the C boundary and the
+divides by zero. Spare counts and codes are 32-bit: four-byte fin wraps
+256^4 - n correctly, and an eight-byte carrier matches a code only when
+its upper bytes are zero. The C verdict names what a binding must supply
+but no foreign codec exists yet. Layout identity for artifacts and the
 proof-directed optimizations of the same chapter are not implemented.
