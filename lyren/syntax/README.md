@@ -216,8 +216,10 @@ any other scalar outside these sets is one error token.
     keeps each `?` against what it tries.
 
 Infix operators bind, from the loosest: the path former `=`, `|>`, `||`,
-`&&`, the comparisons, `|`, `^`, `&`, `+` and `-`, then `*`, `/` and
-`%`. The rest associate left, but neither paths nor comparisons chain:
+`&&`, the comparisons, `|`, `^`, `&`, the shifts `<<` and `>>`, `+` and
+`-`, then `*`, `/` and `%`. So `(widen xs[0] << 8) | widen xs[1]` from
+`frame_length` reads as written, and `a < < b` with a space stays a
+comparison whose right operand is missing. The rest associate left, but neither paths nor comparisons chain:
 `true = true = true` and `a < b < c` keep the second operator as an
 error. The draft places `=` just above a function arrow and the pipeline
 below arithmetic. The rest follows Rust and is not yet a declared

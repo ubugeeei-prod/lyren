@@ -237,13 +237,18 @@ index. Three more read rule 15: `(request ()?; finish x)` from
 and a lone `?` is an error. `u8 3` still applies `u8`, while the
 superseded `(0 x : nat)` of `binder_prefix` in
 [binders.jsonl](../../elaboration/binders.jsonl) keeps `(error 0 x)`,
-since a number takes no arguments.
+since a number takes no arguments. Shifts bind between `&` and `+`, a
+spaced `a < < b` keeps its second `<` as an error, and the whole
+`frame_length` declaration of the
+[design notes](../../../lyren/.x/spec/00-design.md), written with `:=`,
+parses completely.
 
-Four layouts follow: `visit [7,8] f` keeps the space before its
+Five layouts follow: `visit [7,8] f` keeps the space before its
 argument, `ref xs[ 0 ]` keeps the index against `xs`, a sequence of a
-literal binding and an index breaks like any sequence, and
-`request () ?` loses the space before its `?`. The runner checks the
-summary line, `brackets: 23 cases, 4 layouts at a fixed point`.
+literal binding and an index breaks like any sequence,
+`request () ?` loses the space before its `?`, and `frame_length` aligns
+the arrows of its two clauses. The runner checks the summary line,
+`brackets: 26 cases, 5 layouts at a fixed point`.
 
 ## Corpora
 
