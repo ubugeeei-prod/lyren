@@ -175,6 +175,8 @@ a rejection.
 | [hole_escape](cases/hole_escape.lr) | holes | The escape `\q` before the hole is a literal error first. |
 | [hole_twice](cases/hole_twice.lr) | holes | A hole reads its places through shared loans, so `h` in two holes is no use after a move: unsupported, not an ownership error. |
 | [hole_deep](cases/hole_deep.lr) | holes | Holes nested 15 deep, as deep as the parser reads them, are checked to the innermost one, whose unknown name is a scope error. |
+| [hole_ambiguous](cases/hole_ambiguous.lr) | holes | A hole expects no type, so `pick 1` between u8 and u32 candidates is ambiguous there as anywhere else. |
+| [hole_chosen](cases/hole_chosen.lr) | holes | `pick true` in a hole chooses the bool candidate, and the literal stops at its rendering: unsupported, as every literal with holes is. |
 
 The hole cases sit next to chapter 14's rule that a hole holds an
 expression with ordinary inference rather than next to a row of
@@ -194,7 +196,8 @@ Each of these changes made the replay fail.
   is accepted, `verdict: differs from the status`.
 - Letting the last numeric candidate take a numeral that two candidates
   take: row inference_result is accepted, `verdict: differs from the
-  status`.
+  status`. That checker also lets `pick 1` in case hole_ambiguous choose
+  the u32 candidate, so the case ends `unsupported expression`.
 - Reading every exit 1 of the dependent checker as acceptance: row
   inference_partial, `verdict: differs from the status`.
 - The evaluator before it stopped at a set: case dispatch ran to
@@ -257,5 +260,5 @@ printf C | cat - image | ./checker
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite in 14 to 20 s
-of wall time, including eight compilations, 85 programs and four runs.
+of wall time, including eight compilations, 87 programs and four runs.
 Building the dependent checker's unit takes the largest share.
