@@ -1,8 +1,9 @@
 // The view follows the active editor. Each check gets a ticket with the
-// document version, cursor and text it saw. One worker runs per check. A
-// newer check, the deadline or disposal stops it, and only the latest
+// document, version, cursor and text it saw. One worker runs per check.
+// A newer check, the deadline or disposal stops it, and only the latest
 // ticket may change the view. Until then the last answer stays visible
-// and the view says that it is outdated.
+// and the view says that it is outdated. The answer keeps its ticket, so
+// revealing an offset can tell whether the editor still shows that text.
 let host_load :=
   | (_ : u32) -> (
     let _ := emit "class Goals {\n";
@@ -15,7 +16,8 @@ let host_load :=
     let _ := emit "    this.timer = undefined\n";
     let _ := emit "    this.run = undefined\n";
     let _ := emit "    this.ticket = undefined\n";
-    let _ := emit "    this.shown = undefined\n";
+    let _ := emit "    this.answer = undefined\n";
+    let _ := emit "    this.text = undefined\n";
     let _ := emit "  }\n\n";
     let _ := emit "  async load() {\n";
     let _ := emit "    const uri = vscode.Uri.joinPath(this.extension, 'goals.wasm')\n";
@@ -40,15 +42,17 @@ let host_schedule :=
     let _ := emit "    clearTimeout(this.timer)\n";
     let _ := emit "    const ready = this.checker !== undefined && this.view.visible\n";
     let _ := emit "    if (!ready) return\n";
-    let _ := emit "    if (this.shown !== undefined) {\n";
-    let _ := emit "      this.view.description = `${this.shown} \\u00b7 outdated`\n";
+    let _ := emit "    if (this.answer !== undefined) {\n";
+    let _ := emit "      const version = this.answer.version\n";
+    let _ := emit "      this.view.description = `v${version} \\u00b7 outdated`\n";
     let _ := emit "    }\n";
     let _ := emit "    this.timer = setTimeout(() => this.start(), SETTLE_MS)\n";
     let _ := emit "  }\n\n";
     let _ := emit "  idle(message) {\n";
     let _ := emit "    this.stop()\n";
     let _ := emit "    this.ticket = undefined\n";
-    let _ := emit "    this.shown = undefined\n";
+    let _ := emit "    this.answer = undefined\n";
+    let _ := emit "    this.text = undefined\n";
     let _ := emit "    this.view.description = undefined\n";
     let _ := emit "    this.view.message = message\n";
     let _ := emit "    this.tree.show([])\n";
@@ -78,7 +82,8 @@ let host_start :=
     let _ := emit "    const request = new Uint8Array(4 + source.length)\n";
     let _ := emit "    new DataView(request.buffer).setUint32(0, cursor, true)\n";
     let _ := emit "    request.set(source, 4)\n";
-    let _ := emit "    const ticket = {version: document.version, cursor, text}\n";
+    let _ := emit "    const uri = document.uri.toString()\n";
+    let _ := emit "    const ticket = {uri, version: document.version, cursor, text}\n";
     let _ := emit "    try {\n";
     let _ := emit "      this.check(ticket, request)\n";
     let _ := emit "    } catch {\n";
@@ -134,17 +139,50 @@ let host_finish :=
     let _ := emit "    }\n";
     let _ := emit "    let status\n";
     let _ := emit "    let nodes\n";
+    let _ := emit "    let text\n";
     let _ := emit "    try {\n";
     let _ := emit "      const state = JSON.parse(decoder.decode(reply.bytes))\n";
     let _ := emit "      status = state.status\n";
     let _ := emit "      nodes = render(state, ticket)\n";
+    let _ := emit "      text = goalText(state)\n";
     let _ := emit "    } catch {\n";
     let _ := emit "      return this.idle('The reply of the checker is unreadable.')\n";
     let _ := emit "    }\n";
-    let _ := emit "    this.shown = `v${ticket.version}`\n";
-    let _ := emit "    this.view.description = `${this.shown} \\u00b7 ${status}`\n";
+    let _ := emit "    this.answer = ticket\n";
+    let _ := emit "    this.text = text\n";
+    let _ := emit "    const version = ticket.version\n";
+    let _ := emit "    this.view.description = `v${version} \\u00b7 ${status}`\n";
     let _ := emit "    this.view.message = undefined\n";
     let _ := emit "    this.tree.show(nodes)\n";
+    emit "  }\n\n"
+  )
+
+// Another extension can run these commands too, so check the offset and
+// that the active editor still shows the text the answer came from. The
+// checker reads ASCII only, so the offset counts UTF-16 units there.
+let host_reveal :=
+  | (_ : u32) -> (
+    let _ := emit "  reveal(at) {\n";
+    let _ := emit "    const editor = vscode.window.activeTextEditor\n";
+    let _ := emit "    const answer = this.answer\n";
+    let _ := emit "    if (!Number.isInteger(at) || at < 0) return\n";
+    let _ := emit "    if (editor === undefined || answer === undefined) return\n";
+    let _ := emit "    const document = editor.document\n";
+    let _ := emit "    const current = document.uri.toString() === answer.uri &&\n";
+    let _ := emit "      document.version === answer.version\n";
+    let _ := emit "    if (!current || answer.text.length < at) {\n";
+    let _ := emit "      const outdated = 'Lyren Goals: this answer is outdated.'\n";
+    let _ := emit "      vscode.window.setStatusBarMessage(outdated, 3000)\n";
+    let _ := emit "      return\n";
+    let _ := emit "    }\n";
+    let _ := emit "    const position = document.positionAt(at)\n";
+    let _ := emit "    editor.selection = new vscode.Selection(position, position)\n";
+    let _ := emit "    editor.revealRange(new vscode.Range(position, position))\n";
+    let _ := emit "  }\n\n";
+    let _ := emit "  copy() {\n";
+    let _ := emit "    if (this.text !== undefined) {\n";
+    let _ := emit "      vscode.env.clipboard.writeText(this.text)\n";
+    let _ := emit "    }\n";
     let _ := emit "  }\n";
     emit "}\n\n"
   )
@@ -155,8 +193,11 @@ let host_activation :=
     let _ := emit "  const goals = new Goals(context)\n";
     let _ := emit "  const schedule = () => goals.schedule()\n";
     let _ := emit "  const active = () => vscode.window.activeTextEditor\n";
+    let _ := emit "  const commands = vscode.commands\n";
     let _ := emit "  context.subscriptions.push(\n";
     let _ := emit "    goals,\n";
+    let _ := emit "    commands.registerCommand(REVEAL, at => goals.reveal(at)),\n";
+    let _ := emit "    commands.registerCommand(COPY, () => goals.copy()),\n";
     let _ := emit "    goals.view.onDidChangeVisibility(schedule),\n";
     let _ := emit "    vscode.window.onDidChangeActiveTextEditor(schedule),\n";
     let _ := emit "    vscode.window.onDidChangeTextEditorSelection(event => {\n";
