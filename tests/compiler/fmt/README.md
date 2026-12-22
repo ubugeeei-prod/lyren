@@ -22,6 +22,7 @@ formatter ran.
 | Layout limit | 2,099 elements of a sequence in 14 groups, 16 then 17 of them `ab;` | A 65,535-byte layout that formats to itself, then `lr: Next-dialect layout exceeds 65535 bytes` |
 | Dialect | [sample.lr](sample.lr) without `--next`, and `lr help fmt` | The sample unchanged, since the S0 formatter skips non-ASCII text, and the usage |
 | Arguments | `--next` after the file, no file, an extra argument | `lr: Expected lr fmt [--next] FILE.` |
+| Missing file | A path that does not exist, with and without `--next`, then an empty file | `lr: Missing source file PATH`, then nothing |
 | S0 | The five [S0 layout fixtures](../tooling/layout/) without `--next` | Their `.out` files |
 
 A limit or a refused argument exits with status 1, prints nothing on
