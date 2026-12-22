@@ -228,11 +228,13 @@ LRP4 process prefix and these files:
   conflicts and writes.
 - [remove.lr](remove.lr) plans and applies the removal.
 
-The [native workspace fixture](../build/tests/workspace.lr) runs
-[editor.lr](../build/tests/editor.lr) and
-[editor_remove.lr](../build/tests/editor_remove.lr) as one program
-against the packaged `lr` in private
-homes below its work directory. Each case starts `lr` through `env -i` with
+The [native workspace fixture](../build/tests/workspace.lr) runs two
+programs that share the helpers in [editor.lr](../build/tests/editor.lr):
+[editor_setup.lr](../build/tests/editor_setup.lr) with the setup cases, and
+[editor_bundles.lr](../build/tests/editor_bundles.lr) with
+[editor_remove.lr](../build/tests/editor_remove.lr) for the bundle and
+removal cases. Both run against the packaged `lr` in private homes below
+their work directory. Each case starts `lr` through `env -i` with
 an explicit `HOME`, compares the exit status and both streams, and reads
 the files on disk. It covers detection, dry runs, creation, a second run,
 an edited generated file, a user's file, a symbolic link, XDG directories,
