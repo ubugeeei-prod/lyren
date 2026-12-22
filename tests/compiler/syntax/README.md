@@ -17,6 +17,7 @@ in their documented order, then [checks.lr](checks.lr).
 | Sources | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [sources.lr](sources.lr) | The [dependent fixtures](../../dependent/), each followed by NUL |
 | Tokens | [tokens.lr](tokens.lr), without the layout | None |
 | Contents | [text.lr](../../../lyren/syntax/text.lr), [contents.lr](contents.lr), without the layout | None |
+| Bits | [rewrite.lr](rewrite.lr), [rows.lr](rows.lr), [numerals.lr](../../../lyren/syntax/numerals.lr), [bits.lr](bits.lr), without the layout | [bits.jsonl](../../../lyren/.x/tests/bits.jsonl) |
 | Lexical | [format.lr](format.lr), [lexical.lr](lexical.lr) | None |
 | Brackets | [format.lr](format.lr), [brackets.lr](brackets.lr) | None |
 | Corpora | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [corpora.lr](corpora.lr) | One of five [elaboration corpora](../../elaboration/) per run |
@@ -276,6 +277,22 @@ For `syntax_text`, the precomposed U+00E9 and e with U+0301 read as their
 own bytes and the program requires the two contents to differ, since
 strings are never normalized. The runner checks
 `contents: 20 literals and 5 byte literals, 9 of them rule cases`.
+
+[bits.lr](bits.lr) replays the 11
+[literal vectors](../../../lyren/.x/tests/bits.jsonl) through
+[numerals.lr](../../../lyren/syntax/numerals.lr). It reads each row's
+width, literal and expected hex, and uses the id only to name a failure.
+Then 12 more cases cover a binary16 tie that rounds to infinity, 1 in
+binary64, exponents up and down with both signs, a zero, and five
+numerals without bits: an
+exponent past the bound, `1.2.3`, a bare `1e`, width 24 and `1e-380` in
+binary128, past the precision. Each of those must leave the output
+empty, and binary128 `0.1` after them must still read
+`3ffb999999999999999999999999999a`. A copy of numerals.lr that rounded
+ties away from zero failed `bits_tie` with `3f800001`, and one that
+wrote two hex digits before refusing `1e-380` failed `precision`. The
+runner checks
+`bits: 11 literal vectors and 12 cases, binary16 to binary128`.
 
 [lexical.lr](lexical.lr) lays out those lexical forms in a process of its
 own. `let s := "${"a"}" // kept` must lay out to itself: a lexer that

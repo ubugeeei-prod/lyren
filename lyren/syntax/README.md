@@ -24,8 +24,9 @@ C0's 81,919 source bytes goes through
 7. [layout.lr](layout.lr) formats the source of a complete tree.
 
 [text.lr](text.lr) reads the [contents](#literal-contents) of a string
-literal. It needs only arena.lr, so a unit that holds a tree image but no
-parser can append it too.
+literal and [numerals.lr](numerals.lr) the [IEEE bits](#numeral-bits) of
+a decimal numeral. Each needs only arena.lr, so a unit that holds a tree
+image but no parser can append it too.
 
 The filter reads a request byte, then the source, on standard input.
 Request `T` prints `parsed` or `recovered`, then the tree. Request `F`
@@ -434,10 +435,38 @@ way and also takes `\xHH`, two hex digits, as one octet. A scalar escape
 there is UTF-8 too, so R203 reads `ff`, R208 `00 7f ff` and R207 the four
 bytes of U+1F600.
 
+## Numeral bits
+
+`numeral_bits b out start end width` in [numerals.lr](numerals.lr) reads
+the source from `start` to `end` as an exact signed decimal: an optional
+minus, digits with at most one point and an optional exponent after `e`
+or `E` with an optional sign. It writes the IEEE bits of binary16,
+binary32, binary64 or binary128, as `width` names, into `out` as
+lowercase hex after its eight-byte header, most significant digit first,
+and returns true. The [literal vectors](../.x/tests/bits.jsonl) of the
+[profile](../.x/spec/01-profile.md#replay) fix the rounding:
+
+- One rounding to nearest, ties to even, from the exact value, so
+  `bits_double_round` reads `3f800001` where rounding through binary64
+  first would tie down.
+- Subnormals keep their bits, a tie below the smallest one rounds to an
+  even zero with its sign, and `-0.0` keeps the sign.
+- A value past the largest finite one, or a tie halfway to the next
+  power, rounds to infinity: `65520` is `7c00` in binary16.
+
+The arithmetic uses unsigned integers of 160 bytes. A numeral with more
+than 380 digits, an exponent that moves the point more than 380 places,
+a value whose quotient would not fit those integers, such as `1e-380` in
+binary128, a malformed numeral or another width returns false and
+leaves `out` empty. So the work per numeral is bounded and never a
+rounded guess.
+
 ## Not yet
 
-Declared precedence graphs, ranges with `..` and exponents in numbers
-are missing. The tree keeps a string with holes, lines or the
+Declared precedence graphs, ranges with `..` and exponents in number
+tokens are missing. numerals.lr reads an exponent, but the lexer ends a
+number before `e`, and no consumer asks for numeral bits yet. The tree
+keeps a string with holes, lines or the
 raw prefix as one leaf. It does not parse the expressions in holes. No
 consumer reads literal contents yet: the next-dialect checker reports a
 raw literal and a hole unsupported, and the reference evaluator logs a
