@@ -91,6 +91,7 @@ Each case changes one thing next to a row or another case.
 | [future_capture](cases/future_capture.lr) | capture_escape | A future runs its body with its capture only when awaited, after main's earlier log. |
 | [capture_unused](cases/capture_unused.lr) | capture | A handle the clause never names stays with its frame, which drops it. |
 | [capture_resource](cases/capture_resource.lr) | execution_ffi | A clause that names a handle of its surroundings stays unsupported, since the evaluator cannot tell whether it lends or consumes it. |
+| [capture_future](cases/capture_future.lr) | capture_resource | A clause that awaits a future of its surroundings stays unsupported too, since sharing it would let a second call await it again. |
 | [partial_once](cases/partial_once.lr) | argument_order | A partial application runs its supplied argument once, though it is called twice. |
 | [partial_clause](cases/partial_clause.lr) | partial_once | A clause value can be applied partially too. |
 | [partial_chain](cases/partial_chain.lr) | partial_once | A partial application of a partial application keeps both arguments in order. |
@@ -133,6 +134,9 @@ Each of these changes made the replay fail when its cases were added.
   natively, and the evaluator's filter exits 1 with no line.
 - Not counting a construction as a level. Case depth_records then traps
   the same way.
+- Letting a capture share a future. Case capture_future then completes
+  with `value 1`, as it did on the evaluator of #779, although the
+  second call awaits the future again.
 
 ## Run on Apple silicon
 
@@ -156,4 +160,4 @@ printf L | cat - image | ./evaluator
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite in 9.1 s,
-including five compilations and 31 programs.
+including five compilations and 32 programs.

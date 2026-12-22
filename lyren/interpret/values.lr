@@ -92,6 +92,16 @@ let bears_resource :=
     | 13 -> true
     | _  -> false
 
+// Whether a value has one owner: it holds a resource, or it is a future,
+// which .await consumes, or an option of one. Uses in a run can share any
+// other value. A capture or a partial application shares what it keeps,
+// so it can keep none of these.
+let single_owner :=
+  | (v : bytes) (value : u32) : bool -> match value_kind v value with
+    | 7  -> single_owner v (value_first v value)
+    | 12 -> true
+    | _  -> bears_resource v value
+
 // Whether a value holds a resource that was dropped already, as a view
 // does once the owner it was lent from has been consumed and dropped.
 let dropped_resource :=
@@ -151,10 +161,10 @@ let spelled_in :=
     | _ -> spelled_in b name (i + 1) stop
 
 // Whether the expression at node names a place of the running frame that
-// still holds a resource. A name counts by its spelling anywhere in the
-// expression's source, even in a text or as a shadowing input, and each
-// scan takes a step per byte.
-let names_resource :=
+// still holds a value with one owner. A name counts by its spelling
+// anywhere in the expression's source, even in a text or as a shadowing
+// input, and each scan takes a step per byte.
+let names_owned :=
   | (b v : bytes) (node index : u32) : bool ->
     match index == (run_binding_count v) with
       | true  -> false
@@ -163,7 +173,7 @@ let names_resource :=
         let held := match true with
           | _ when name == 0 -> false
           | _ when (run_binding_state v index) == 3 -> false
-          | _ -> bears_resource v (run_binding_value v index);
+          | _ -> single_owner v (run_binding_value v index);
         let start := node_start b node;
         let stop := node_end b node;
         let named := match held with
@@ -174,14 +184,14 @@ let names_resource :=
           | false -> false;
         match named with
           | true  -> true
-          | false -> names_resource b v node (index + 1)
+          | false -> names_owned b v node (index + 1)
       )
 
 // Make a clause value or a future with its captures, unless its body
-// names a resource of its surroundings.
+// names a resource or a future of its surroundings.
 let made_with_captures :=
   | (b v : bytes) (kind node at : u32) : u32 ->
-    match names_resource b v node (load_word v 20) with
+    match names_owned b v node (load_word v 20) with
       | true  -> lacking v lacking_capture at
       | false -> (
         let captures := capture_frame v (load_word v 20) (load_word v 64) at;
