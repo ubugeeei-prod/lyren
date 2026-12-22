@@ -1,0 +1,212 @@
+// A matrix of loans that the destruction replay checks against the
+// next-dialect checker. Each program lends one noncopyable handle h to a
+// call of one to three arguments, and each argument takes one of six
+// forms:
+//
+//   0  h for a ref input       3  (peek h), whose own call reads h
+//   1  h for a mut input       4  (bump h), whose own call writes h
+//   2  h for an owned input    5  (close h), whose own call takes h
+//
+// The model follows 26-destruction.md and 21-resources.md on its own,
+// without the checker's code. An argument of the call lends h until the
+// call returns. Its exclusive loan takes effect as the call starts, so a
+// shared loan to another argument conflicts with it, while an argument's
+// own call has ended by then. The model names the first argument whose h
+// breaks a rule, and the checker must reject the program at that h, or
+// accept it when no argument does.
+let loan_forms := 6
+
+// What h holds before an argument: 0 nothing, 1 a shared loan of the
+// call, 2 its exclusive loan, 3 a move. Return the state after the
+// argument, or 4 when its h breaks a rule.
+let loan_step :=
+  | (state form : u32) : u32 -> match form with
+    | 0 -> match state with
+      | 0 -> 1
+      | 1 -> 1
+      | _ -> 4
+    | 1 -> match state with
+      | 0 -> 2
+      | _ -> 4
+    | 2 -> match state with
+      | 0 -> 3
+      | _ -> 4
+    | 3 -> match state with
+      | 3 -> 4
+      | _ -> state
+    | 4 -> match state with
+      | 0 -> 0
+      | _ -> 4
+    | _ -> match state with
+      | 0 -> 3
+      | _ -> 4
+
+let power :=
+  | (base exponent : u32) : u32 -> match exponent with
+    | 0 -> 1
+    | _ -> base * (power base (exponent - 1))
+
+// The form of argument i, the first one most significant in index.
+let form_at :=
+  | (index count i : u32) : u32 -> (
+    let later := (count - 1) - i;
+    (index / (power loan_forms later)) % loan_forms
+  )
+
+// The first argument, counting from one, whose h breaks a rule, or zero.
+let first_break :=
+  | (index count i state : u32) : u32 -> match i == count with
+    | true  -> 0
+    | false -> (
+      let next := loan_step state (form_at index count i);
+      match next with
+        | 4 -> i + 1
+        | _ -> first_break index count (i + 1) next
+    )
+
+let form_type :=
+  | (form : u32) : bytes -> match form with
+    | 0 -> "ref handle"
+    | 1 -> "mut handle"
+    | 2 -> "handle"
+    | _ -> "u32"
+
+let form_argument :=
+  | (form : u32) : bytes -> match form with
+    | 3 -> "(peek h)"
+    | 4 -> "(bump h)"
+    | 5 -> "(close h)"
+    | _ -> "h"
+
+// Where h starts inside an argument.
+let form_place :=
+  | (form : u32) : u32 -> match form with
+    | 3 -> 6
+    | 4 -> 6
+    | 5 -> 7
+    | _ -> 0
+
+let loan_prelude :=
+  | (_ : u32) : bytes -> (
+    let handle := "let handle := new u32\n\n";
+    let peek := "let peek :=\n  | (x : ref handle) : u32 -> 1\n\n";
+    let bump := "let bump :=\n  | (x : mut handle) : u32 -> 2\n\n";
+    let close := "let close :=\n  | (x : handle) : u32 -> 3\n\n";
+    let helpers := append_bytes (peek, append_bytes (bump, close));
+    append_bytes (handle, append_bytes (helpers, "let call :=\n  |"))
+  )
+
+// The inputs of call, as in (a : ref handle) (b : u32).
+let loan_inputs :=
+  | (index count i : u32) (text : bytes) : bytes -> match i == count with
+    | true  -> text
+    | false -> (
+      let name := match i with
+        | 0 -> " (a : "
+        | 1 -> " (b : "
+        | _ -> " (c : ";
+      let ty := form_type (form_at index count i);
+      let input := append_bytes (name, append_bytes (ty, ")"));
+      loan_inputs index count (i + 1) (append_bytes (text, input))
+    )
+
+// The program's text and the offset of the h that argument number broken
+// passes, or zero when broken is zero.
+let loan_program :=
+  | (index count broken : u32) : (bytes, u32) -> (
+    let head := loan_inputs index count 0 (loan_prelude 0);
+    let probe := " : u32 -> 0\n\nlet probe :=\n  | (h : handle) : u32 -> call";
+    let opening := append_bytes (head, probe);
+    let (text, place) := loan_arguments index count 0 broken opening 0;
+    let ending := "\n\nlet main :=\n  | () -> probe (handle 1)\n";
+    (append_bytes (text, ending), place)
+  )
+
+let loan_arguments :=
+  | (index count i broken : u32) (text : bytes) (place : u32) : (bytes, u32) ->
+    match i == count with
+      | true  -> (text, place)
+      | false -> (
+        let form := form_at index count i;
+        let start := (size text) + 1;
+        let found := match broken == (i + 1) with
+          | true  -> start + (form_place form)
+          | false -> place;
+        let passed := append_bytes (" ", form_argument form);
+        loan_arguments index count (i + 1) broken (append_bytes (text, passed)) found
+      )
+
+// What the checker must print for a program.
+let loan_expected :=
+  | (broken place : u32) : bytes -> match broken with
+    | 0 -> "accepted\n"
+    | _ -> append_bytes ("rejected ownership@", append_bytes (digits place, "\n"))
+
+// Check one program of count arguments. A disagreement stops the suite
+// with the program, the model's verdict and the checker's.
+let check_loan :=
+  | (dir buffer : bytes) (index count : u32) : u32 -> (
+    let broken := first_break index count 0 0;
+    let (text, place) := loan_program index count broken;
+    let path := append_bytes (dir, "loan-program.lr");
+    let image := append_bytes (dir, "loan-image");
+    let said := append_bytes (dir, "loan-said");
+    let parse := append_bytes (dir, "destruction-parse");
+    let check := append_bytes (dir, "destruction-check");
+    let _ := save (path, text);
+    let _ := run (dir, parse, request_input dir buffer "I" path, image, false, 0);
+    let _ := run (dir, check, request_input dir buffer "C" image, said, false, 0);
+    let expected := loan_expected broken place;
+    let line := alloc 64;
+    let n := checked (read_file (said, line), said);
+    let same := match n == (size expected) with
+      | true  -> equal_prefix (line, expected, n)
+      | false -> false;
+    match same with
+      | true  -> 0
+      | false -> (
+        let _ := show text;
+        let _ := show "model: ";
+        let _ := show expected;
+        fail "the checker said otherwise"
+      )
+  )
+
+// Check each program in a child, so its texts and buffers stay out of
+// this arena, which never frees.
+let check_loans :=
+  | (dir buffer : bytes) (index count : u32) : u32 ->
+    match index == (power loan_forms count) with
+      | true  -> index
+      | false -> (
+        let pid := checked (host_fork 0, "loan fork");
+        let _ := match pid with
+          | 0 -> (
+            let _ := check_loan dir buffer index count;
+            process_exit 0
+          )
+          | _ -> expect_exit (pid, 0, "loan program");
+        check_loans dir buffer (index + 1) count
+      )
+
+// How many programs of count arguments from index on the model rejects.
+let loan_breaks :=
+  | (index count rejected : u32) : u32 ->
+    match index == (power loan_forms count) with
+      | true  -> rejected
+      | false -> match first_break index count 0 0 with
+        | 0 -> loan_breaks (index + 1) count rejected
+        | _ -> loan_breaks (index + 1) count (rejected + 1)
+
+// Check every program of one to three arguments and report how many there
+// were and how many of them the model rejects.
+let loan_matrix :=
+  | (dir buffer : bytes) : bytes -> (
+    let one := check_loans dir buffer 0 1;
+    let two := check_loans dir buffer 0 2;
+    let programs := one + (two + (check_loans dir buffer 0 3));
+    let rejected := (loan_breaks 0 1 0) + ((loan_breaks 0 2 0) + (loan_breaks 0 3 0));
+    let counted := append_bytes (digits programs, " loan programs, ");
+    let agreed := " of them rejected, agree with the model\n";
+    append_bytes (counted, append_bytes (digits rejected, agreed))
+  )
