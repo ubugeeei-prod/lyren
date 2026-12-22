@@ -35,7 +35,7 @@ resolutions that the checker's request `E` wrote for the same image
 follow the image. Each must name an application in the image and a
 nominal declaration of the unit, the table must end the input and hold at
 most 256 records, or nothing runs and the filter prints
-`unsupported tree`. Trimmed, the filter takes 60,460 bytes and 14,685
+`unsupported tree`. Trimmed, the filter takes 60,629 bytes and 14,727
 of C0's 21,999 tokens.
 
 ```text
@@ -98,7 +98,7 @@ the caller's scope, then runs the clause in a frame of its own. As
   values supplied so far. A later call binds those first, then its own
   arguments, so `twice (first (note "once" 7))` logs `once` a single time.
   It shares the values it keeps, so supplying one that holds a resource
-  is unsupported, like such a capture.
+  or is a future is unsupported, like such a capture.
 - Arguments left over apply to the call's value, as application
   associates left. `make (note "a" 5) (note "b" 9)` runs `make`'s body
   before it evaluates the second argument, and logs `a,made,b`.
@@ -126,14 +126,15 @@ entries 0 body - drops - value 5
 Here `make` returned `(| () -> n)` and main called it after `make`'s
 frame ended.
 
-A capture shares its value, so it may hold no resource. Whether a body
-lends a captured handle or consumes it, which would move it into the
-clause value where it is made, is a fact of the checker's types that
-the image does not carry. Making a clause value or a future whose
-source names a place of its surroundings that holds a resource is
-therefore unsupported. A name counts by its spelling, so a text or a
-shadowing input that spells it counts too. A resource that the body
-never names does not stop it.
+A capture shares its value, so it may hold no resource and be no future,
+which `.await` consumes. Whether a body lends a captured handle or
+consumes it, which would move it into the clause value where it is made,
+is a fact of the checker's types that the image does not carry. Making a
+clause value or a future whose source names a place of its surroundings
+that holds a resource or a future is therefore unsupported. Sharing a
+future would let a clause called twice await it twice. A name counts by
+its spelling, so a text or a shadowing input that spells it counts too.
+A resource or a future that the body never names does not stop it.
 
 ## Construction
 
@@ -210,7 +211,7 @@ source offset, as in `invalid 2@318`.
 | Outcome | Detail |
 | --- | --- |
 | `invalid` | 1 a moved value was used, 2 a resource was dropped twice, 3 one leaked, 4 no arm matched, 5 a view was used after what it lends was dropped |
-| `unsupported` | 1 an expression, 2 a call, 3 a loan used as a value, 4 no `main` of unit, 5 a capture or a supplied argument that holds a resource |
+| `unsupported` | 1 an expression, 2 a call, 3 a loan used as a value, 4 no `main` of unit, 5 a capture or a supplied argument that holds a resource or a future |
 | `limit` | 1 declarations, 2 bindings, 3 events, 4 resources, 5 values, 6 steps, 7 depth |
 
 An invalid outcome means the checker accepted a unit it should have
@@ -245,7 +246,7 @@ such functions now runs to its value in 0.18 s of user time.
 
 ## Not yet
 
-Captures and partial applications that hold a resource, suspension
+Captures and partial applications that hold a resource or a future, suspension
 itself, loans as values, products other than records, field projection,
 sums beyond `option`, local `let`, effects other than `log` and `fail`,
 handlers of a failure, destructors with effects, constructor clauses and
