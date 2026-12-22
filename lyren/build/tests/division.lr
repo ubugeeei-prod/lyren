@@ -92,11 +92,13 @@ let build_variants :=
     (variants (product, plain, folded_program), rewritten)
   )
 
+// The library, the decimal helpers in io.lr, then one program.
 let division_source :=
   | (fixture : bytes) : u32 -> (
     let library := file (literal "lyren/std/division.lr");
     let tests := literal "lyren/.x/tests/division/";
-    cat (library, lf 0, file (append (tests, literal fixture)))
+    let helpers := cat (library, lf 0, file (append (tests, literal "io.lr")));
+    cat (helpers, lf 0, file (append (tests, literal fixture)))
   )
 
 // Run a program once and require its exit status, exact stdout and an
@@ -157,6 +159,85 @@ let exhaustive_widths :=
       let _ := exhaustive_format root programs "u" "uint " width;
       2 + (exhaustive_widths root programs (width + 1))
     )
+
+let expect_output :=
+  | (root : u32) (programs : variants) (input expected : bytes) ->
+    division_runs root programs (literal input) 0 (literal expected)
+
+let contains :=
+  | (b text : bytes) (i : u32) : bool -> match true with
+    | _ when (size b) < (i + (size text))           -> false
+    | _ when equal_chunk (b, i, text, 0, size text) -> true
+    | _                                             -> contains b text (i + 1)
+
+// Save a program after the library and io.lr as scenario.lr and run one
+// lr command on it. Returns the status, stdout and stderr.
+let scenario_command :=
+  | (root driver : u32) (command fixture : bytes) : (u32, u32, u32) -> (
+    let _ := save (under (root, "scenario.lr"), division_source fixture);
+    let argv := cat (driver, literal command, literal "\tscenario.lr");
+    let status := capture_in (argv, 0, root);
+    let output := stream 1;
+    (status, output, stream 2)
+  )
+
+// The rejected program differs from a built one only where it divides by
+// a word that is not evidence. C0 reports the type mismatch as E11.
+let rejected :=
+  | (root driver : u32) (fixture : bytes) -> (
+    let (status, output, err) := scenario_command root driver "\t--ai\tcheck" fixture;
+    let _ := ensure ((length output) == 0, "Division check wrote stdout.\n");
+    match contains (buffer err) "\"code\":\"E11\"" 0 with
+      | true  -> ensure (status == 1, "Expected a failed division check.\n")
+      | false -> (
+        let _ := log err;
+        fail "Expected E11 from the division check.\n"
+      )
+  )
+
+let typed :=
+  | (root driver : u32) (fixture row : bytes) -> (
+    let (status, rows, err) := scenario_command root driver "\ttypes" fixture;
+    let _ := ensure (status == 0, "Division types failed.\n");
+    let _ := ensure ((length err) == 0, "Division types wrote stderr.\n");
+    match contains (buffer rows) row 0 with
+      | true  -> 0
+      | false -> (
+        let _ := log rows;
+        fail "Missing division type row.\n"
+      )
+  )
+
+// Rows whose operands stay unknown until run time. caught and over reuse
+// the pairs program: an unknown u32 divisor of zero is caught as data, and
+// a checked i8 divisor of either sign keeps the minimum over -1. Returns
+// the number of rows covered.
+let evidence_rows :=
+  | (root driver : u32) (toolchain : lowering) (pairs : variants) : u32 -> (
+    let _ := expect_output root pairs "u32 7 0" "zero_divisor";
+    let _ := expect_output root pairs "u32 7 3" "[2, 1, 2, 1]";
+    let _ := expect_output root pairs "i8 -128 -1" "[-128, 0, -128, 0]";
+    let _ := expect_output root pairs "i8 -128 2" "[-64, 0, -64, 0]";
+    let _ := expect_output root pairs "i8 127 -1" "[-127, 0, -127, 0]";
+    let (order, _) := build_variants root driver toolchain (division_source "order.lr");
+    let _ := expect_output root order "7 3" "LR2";
+    let _ := expect_output root order "3 7" "LR0";
+    let _ := expect_output root order "7 0" "LRzero_divisor";
+    let (stale, _) := build_variants root driver toolchain (division_source "stale.lr");
+    let _ := expect_output root stale "\x00" "2 zero_divisor";
+    let _ := expect_output root stale "\x07" "2 1";
+    let _ := rejected root driver "stale_reject.lr";
+    let (pure, _) := build_variants root driver toolchain (division_source "pure.lr");
+    let _ := expect_output root pure "9 2" "4";
+    let _ := expect_output root pure "9 0" "0";
+    let _ := rejected root driver "pure_reject.lr";
+    let (guard, _) := build_variants root driver toolchain (division_source "guard.lr");
+    let _ := expect_output root guard "\x03" "B";
+    let _ := expect_output root guard "\x00" "Z";
+    let _ := typed root driver "guard.lr" "\tquot\tinteger -> u32 -> divisor -> u32\n";
+    let _ := typed root driver "guard.lr" "\tevidence\tdivisor\n";
+    6
+  )
 
 // The offset just after "key": in a row, or the row's end when absent.
 let value_start :=
@@ -291,13 +372,16 @@ let main :=
     let rows := file (literal "lyren/.x/tests/division.jsonl");
     let b := buffer rows;
     let pairs := pair_rows root programs rows b 0 0;
+    let scenarios := evidence_rows root driver toolchain programs;
     let (seeds, folds) := seed_rows root driver toolchain rows b 0 0 0;
     let _ := ensure (0 < pairs, "No division pair rows.\n");
     let _ := ensure (0 < seeds, "No division S0 rows.\n");
     let _ := ensure (0 < folds, "The fold pass rewrote no S0 row.\n");
     let summary := cat (literal "Division: ", digits formats, literal " formats, ");
-    let counts := cat (digits pairs, literal " pair rows and ", digits seeds);
-    let agreed := literal " S0 rows agree as built and folded. ";
+    let counts := cat (digits pairs, literal " pair rows, ", digits seeds);
+    let rows_and := literal " S0 rows and ";
+    let evidence := cat (rows_and, digits scenarios, literal " evidence rows");
+    let agreed := literal " agree as built and folded. ";
     let folded := cat (agreed, digits folds, literal " S0 images changed.\n");
-    out (cat (summary, counts, folded))
+    out (cat (summary, counts, append (evidence, folded)))
   )
