@@ -37,7 +37,7 @@ files.
 Append [main.lr](main.lr) for the filter. Drop indentation and
 whole-line comments with [bind_input.lr](../build/native/bind_input.lr)
 before compiling, as the workspace builder does. Trimmed, the filter
-takes 69,024 of C0's 81,919 input bytes and the parse filter 39,871.
+takes 70,463 of C0's 81,919 input bytes and the parse filter 39,871.
 Each filter reads a request byte first. Request `I` of the parse filter
 writes the image of its source, and request `C` of the checker prints
 `accepted` or the verdict and its source offset. Request `E` writes, for
@@ -146,16 +146,19 @@ parenthesized expression, a sequence `(a; b)`, a clause value such as
   declaration: an alias keeps it, and a second `new` with the same
   clauses is another type.
 - **Generic default.** `default ()` takes unit and constructs the type
-  its context fixes, which often becomes known only after the call, as
-  from a signature or the `option` around it. The end of the declaration
-  resolves each call. The target must be a nominal type with a unit
+  its context fixes. The target must be a nominal type with a unit
   entry, whose declaration is the origin of the derived dictionary, also
-  through an alias, and the call runs that entry. The availability of a
-  default never chooses the target: an unknown target in a value is
-  rejected as ambiguous, a type without a unit entry has no default and
-  a scalar has no implicit zero. An unknown target in a function would
-  need generalization, and an entry with effects would need them at the
-  call, so both are unsupported. `default` itself is no value.
+  through an alias, and the call runs that entry. Checked against a
+  known nominal type, as an argument is, the call resolves at once and
+  the entry's effects join the computation that makes it, so a guard
+  that calls `default ()` for a type whose unit entry is random is
+  impure. A target fixed only after the call, as by a signature or the
+  `option` around it, is resolved at the end of the declaration, where
+  an entry with effects is unsupported. The availability of a default
+  never chooses the target: an unknown target in a value is rejected as
+  ambiguous, a type without a unit entry has no default and a scalar has
+  no implicit zero. An unknown target in a function would need
+  generalization, so it is unsupported. `default` itself is no value.
 - **Effects.** A call adds the effects of the arrow it saturates,
   wherever a callee performed them. A clause infers its effects unless
   its result names them, as in `: bool / log`, which bounds the body. A
