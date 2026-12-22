@@ -174,6 +174,18 @@ grammar or command. Neither script may mention a webview, `innerHTML`,
 checker's E38 title and the ticket test that keeps an old reply out of
 the view. Appending one `innerHTML` assignment makes the check fail.
 
+Finally [vsix.lr](vsix.lr) packs those files as a VSIX twice with
+identical bytes. A CRC tool built from the packager's `crc.lr` and
+[crc_main.lr](crc_main.lr) must first print the published CRC-32 of
+`123456789`, the empty input, `a` and the quick brown fox. A ZIP reader
+of the test's own then walks back from the end record: six stored
+entries in order, the fixed time and date, matching local and central
+headers, contiguous data ending at the directory, each extension file
+byte for byte, the identity in both manifests and each entry's CRC as
+the tool computes it. A count over budget, a missing count, wasm version
+2, a short module and a trailing byte each exit 1 with no output.
+Changing one byte of the module inside the archive fails the read.
+
 These are static checks. No editor or JavaScript engine runs here, so the
 companion's README lists the steps to try it in an editor.
 
