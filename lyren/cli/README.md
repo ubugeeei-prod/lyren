@@ -583,7 +583,8 @@ The [archive replay](../../tests/compiler/archive/runner.lr) tests the
 The installed driver reads no archive. Its filters are already native.
 
 The [test catalog](../../tests/compiler/archive/catalog.lr) starts with
-`4c 52 41 06`. Tags 20 through 156 encode constants 0 through 136.
+`4c 52 41 07`. Tags 20 through 155 encode constants 0 through 135.
+Tag 156 encodes consecutive zero-operand instructions 17 and 3.
 Tag 157 encodes 256. Tags 158 and 159 use the next byte plus 16 as
 the forward distance for an unconditional or conditional jump.
 Tags 160 through 191 encode a constant followed by a
