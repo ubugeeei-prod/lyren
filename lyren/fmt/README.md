@@ -4,14 +4,21 @@
 next-dialect source. Both print to stdout and leave the file alone. The
 dialect never comes from the contents of the file: S0 stays the default,
 and only `--next` before the file selects the next dialect. A `--next`
-after the file, a missing file or another argument fails with
-`Expected lr fmt [--next] FILE.` rather than laying out S0.
+after the file, no file or another argument fails with
+`Expected lr fmt [--next] FILE.` rather than laying out S0. A FILE that
+does not exist fails before any filter runs, with status 1, nothing on
+stdout and its path on stderr. An empty file formats to nothing.
 
 ```text
 $ lr fmt --next sample.lr
 let combine :=
   | x y -> (x | y)
+$ lr fmt --next missing.lr
+lr: Missing source file missing.lr
 ```
+
+A directory or a file that cannot be read still fails with the driver's
+`Report driver I/O failed.`
 
 Each command runs a filter installed beside `lr`. The
 [workspace builder](../../.x/workspace.lr) lists `fmt` with the shared
