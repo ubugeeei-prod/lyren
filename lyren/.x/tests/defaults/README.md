@@ -24,6 +24,9 @@ representation, so `retry_count containing 3` reads `retry_count 3`.
 | generic | [generic.lr](generic.lr): `a : retry_count := default ()`, and `main` returns `default ()` at `retry_count` | accepted, the same run as direct |
 | scalar | [scalar.lr](scalar.lr): `main` returns `saved := u8 3` as a `u8` | accepted, value `3` |
 | alias | [alias.lr](alias.lr): `main` returns `alias ()` | accepted, value `retry_count 3` |
+| order | [order.lr](order.lr): `traced (c := ..., a := ...)` with logging initializers for b and d | accepted, `logs c,a,b,d` |
+| override | [override.lr](override.lr): `seeded (seed := 7,)` under `/ log`, whose initializer logs and rolls | accepted, no log, value `seeded (seed 7)` |
+| depend | [depend.lr](depend.lr): `size (width := 512,)` with `height : u32 := width` | accepted, value `size (width 512, height 512)` |
 | owned | [owned.lr](owned.lr): `keep (default ()) (default ())` | accepted, `drops keep,keep` |
 | apply_scalar | [apply_scalar.lr](apply_scalar.lr): `saved ()` | rejected type |
 | range | [range.lr](range.lr): `retry_count 256` | rejected type |
@@ -53,4 +56,4 @@ the second column.
 | derive, effects | An allocation effect, so construction can allocate and derivation can be seen not to |
 | shared, self, consume | Copyable nominal values, local `let`, and clause values that capture a handle as a unit entry |
 | sealed, private, foreign | Visibility of constructors and representations across modules |
-| order, override, depend, failure | Running records in the evaluator, with failure and its cleanup |
+| failure | Failure handling in the evaluator, which stops at a raised failure, and cleanup of initialized fields |
