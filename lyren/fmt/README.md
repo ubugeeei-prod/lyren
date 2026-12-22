@@ -135,10 +135,35 @@ tree, the tokens and the comments, never the whitespace of the source,
 so the result is still a fixed point and a line break between two
 tokens still never changes it.
 
+### Records
+
+Like the constructors of a sum, the fields of a record that a top-level
+declaration spells start a line each, whatever its width. A record here
+is a group of two or more labeled components, each a field with its
+type, as in `port : u32`, or a field with a value or a default, as in
+`retries : u32 := 3`, either the whole value or the one argument of
+`new`. [records.lr](../../tests/compiler/fmt/records.lr) holds
+`let settings := new (port : u32, retries : u32 := 3,)`, which
+`lr fmt --next` prints as
+
+```text
+let settings := new (
+  port : u32,
+  retries : u32 := 3,
+)
+```
+
+A singleton such as `(port := 80,)`, a positional product such as
+`new (bytes, u32)`, a product that mixes both, the argument of any
+function but `new` and a record inside an expression keep the line rules
+above. Representative sources write their records this way: with the
+rule, 486 of them already equal their layout instead of 449.
+
 On Apple silicon the packaged filter took 0.095 s for
 [lexer.lr](../syntax/lexer.lr), 22,657 bytes, and 0.23 s for it joined
 with expressions.lr and numerals.lr into 58,533 bytes, whose 59,726-byte
 layout formats to itself. Without the width pass these took 0.081 s and
 0.20 s, and the layout kept 9 lines over 88 columns instead of none.
-Its trimmed unit is 71,862 bytes of C0's 81,919, of which the width
-pass takes 7,204. The filter stays out of the tool archive.
+Its trimmed unit is 74,112 bytes of C0's 81,919, of which the width
+pass takes 7,204 and the record rule 2,250. The filter stays out of the
+tool archive.

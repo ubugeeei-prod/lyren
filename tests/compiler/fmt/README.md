@@ -4,14 +4,16 @@
 driver and filters of the package. The Linux bootstrap job stages it
 from the [workspace fixtures](../../../lyren/build/tests/workspace.lr).
 Each expected layout was written from the
-[layout rules](../../../lyren/syntax/README.md#layout) and the
-[width rules](../../../lyren/fmt/README.md#line-width) before the
+[layout rules](../../../lyren/syntax/README.md#layout), the
+[width rules](../../../lyren/fmt/README.md#line-width) and the
+[record rule](../../../lyren/fmt/README.md#records) before the
 formatter ran.
 
 | Check | Input | Expected |
 | --- | --- | --- |
 | Sample | [sample.lr](sample.lr), its layout and a CRLF copy | [sample.out](sample.out), the same again, and CRLF |
 | Width | [wide.lr](wide.lr), its layout and a CRLF copy | [wide.out](wide.out), the same again, and CRLF |
+| Records | [records.lr](records.lr), its layout and a CRLF copy | [records.out](records.out), the same again, and CRLF |
 | Attachment | [attached.lr](attached.lr) and its layout | [attached.out](attached.out), the same again, and the same `lr docs` page for both |
 | Recovery | [recovered.lr](recovered.lr), four broken sources and an S0 fixture | Every byte unchanged, exit 0 |
 | Source limit | 65,536 and then 65,535 spaces | `lr: Next-dialect source limit at byte 65535`, then the spaces |
@@ -40,6 +42,13 @@ graphemes and a code line that only a trailing comment pushes past 88
 stay, and so does a chain of additions with no group to break. On main
 before the width pass, six of these lines took 89 to 121 columns, and
 before header continuation three headers took 91 to 107.
+
+The record fixture breaks a record type after `new`, a record value with
+a signature, written over three lines, and one without a trailing
+comma, and a record field that still passes 88 columns breaks its own
+group. A record that the layout already breaks keeps its layout. A
+singleton, a positional product, a mixed one, a record as the argument
+of another function and one inside a clause body stay on their line.
 
 ## Representative sources
 
