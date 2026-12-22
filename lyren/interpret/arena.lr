@@ -18,6 +18,8 @@
 //   44  declaration count
 //   48  the value main gave
 //   52  resolutions read from the checker
+//   56  the failure that fail raised, while it unwinds to main's caller
+//   60  source offset of that fail
 let run_declaration_limit := 1024
 
 let run_binding_limit := 512
@@ -73,9 +75,6 @@ let lacking_loan := 3
 
 let lacking_entry := 4
 
-// A raised failure would unwind to a handler, which runs do not model yet.
-let lacking_failure := 5
-
 let exceeded_declarations := 1
 
 let exceeded_bindings := 2
@@ -113,11 +112,41 @@ let run_fail :=
       0
     )
 
+// A failure that fail raised, or zero. No handler runs in this fragment,
+// so it unwinds to main's caller: evaluation stops, and each frame it
+// leaves drops what its owners still hold. It is a declared failure, not
+// an outcome, so an invalid drop or a leak found while it unwinds still
+// ends the run as invalid.
+let raised :=
+  | (v : bytes) : u32 -> load_word v 56
+
+let raised_offset :=
+  | (v : bytes) : u32 -> load_word v 60
+
+// Evaluate nothing more once a failure is raised or the run has ended.
+let run_halted :=
+  | (v : bytes) : bool -> match run_failed v with
+    | true  -> true
+    | false -> 0 < (raised v)
+
+let raise :=
+  | (v : bytes) (failure at : u32) : u32 -> match run_halted v with
+    | true  -> 0
+    | false -> (
+      let _ := store_word v 60 at;
+      let _ := store_word v 56 failure;
+      0
+    )
+
 let broken :=
   | (v : bytes) (obligation at : u32) : u32 -> run_fail v outcome_invalid obligation at
 
+// A halted evaluation gives no value, and a missing feature found in its
+// place is no new observation.
 let lacking :=
-  | (v : bytes) (feature at : u32) : u32 -> run_fail v outcome_unsupported feature at
+  | (v : bytes) (feature at : u32) : u32 -> match run_halted v with
+    | true  -> 0
+    | false -> run_fail v outcome_unsupported feature at
 
 let exceeded :=
   | (v : bytes) (limit at : u32) : u32 -> run_fail v outcome_limit limit at
@@ -130,7 +159,7 @@ let run_enter :=
     let depth := load_word v 28;
     let _ := store_word v 24 taken;
     match true with
-      | _ when run_failed v -> false
+      | _ when run_halted v -> false
       | _ when run_step_limit < taken -> (
         let _ := exceeded v exceeded_steps at;
         false
