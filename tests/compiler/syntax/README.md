@@ -408,8 +408,10 @@ exercise the recursion of both passes.
 ZX81 generator alternates operands with operators, postfixes, openers,
 closers and separators, joins pieces with or without a space and makes
 one piece in sixteen noise, such as `let`, `:=`, `..` or a stray `)`.
-Every twentieth round nests 12 to 19 groups around `x` instead. Every
-parse must keep these:
+The prefixes include the clause heads `|x->` and `|->`, and the openers
+the handler scope `with(h)(`, so clauses and scopes nest inside
+expressions. Every twentieth round nests 12 to 19 groups around `x`
+instead. Every parse must keep these:
 
 - it ends without a step failure, and a failure is a nesting limit that
   leaves no tree, after which the same arena parses `x`;
@@ -420,11 +422,11 @@ parse must keep these:
 
 A copy whose layout puts a space before an index fails the last rule on
 `0 |> xs |> 0? -> 0 - _ - true - true == x _ [0]`, and a copy whose
-missing nodes count no repair fails the second on `(.. ( xs ))`. The
-loop allocates nothing, since the arena fills most of the native heap,
-and 1,000 rounds leave room in the native fuel: 1,500 finish, 2,000 do
-not. The runner checks
-`drawn: 1000 sources, 477 complete and laid out, 493 recovered, 30 at the depth limit`.
+missing nodes count no repair fails the second on
+`9<(..with(h)( "s") <=( |x->x))`. The loop allocates nothing, since the
+arena fills most of the native heap, and 1,000 rounds leave room in the
+native fuel: 1,500 finish. The runner checks
+`drawn: 1000 sources, 414 complete and laid out, 556 recovered, 30 at the depth limit`.
 
 ## Run on Apple silicon
 
