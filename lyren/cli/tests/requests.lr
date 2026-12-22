@@ -169,15 +169,48 @@ let build_record :=
 let set_mode :=
   | (mode : bytes, dir : u32, scope : bytes) -> system_call (mode, under (dir, scope))
 
+// Date every file under .work back to 2000 and leave a sentinel from 2001
+// in dir. A cache entry, plan or product written later is newer.
+let backdate :=
+  | (dir : u32) -> (
+    let files := literal "/usr/bin/find\t.work\t-type\tf\t-exec\t";
+    let old := literal "/usr/bin/touch\t-t\t200001010000\t{}\t+";
+    let _ := must_run (append (files, old), 0, dir);
+    must_run (literal "/usr/bin/touch\t-t\t200101010000\tsentinel", 0, dir)
+  )
+
+let rewritten :=
+  | (dir : u32) -> (
+    let newer := literal "/usr/bin/find\t.work\t-type\tf\t-newer\tsentinel";
+    must_run (newer, 0, dir)
+  )
+
+// The trace driver logs every planner run. The quiet package logs none,
+// so the files under .work are its only observation there.
+let planned :=
+  | (first second : u32) (expected : bool) -> (
+    let seen := contains (second, "#plan");
+    match contains (first, "#plan") with
+      | false -> 0
+      | true  -> match expected with
+        | true  -> ensure (seen, "The second build did not plan.\n")
+        | false -> match seen with
+          | true  -> fail "The second build ran the planner.\n"
+          | false -> 0
+  )
+
 // Add invalid development configurations between two builds and make
 // their directories unreadable, as a directory scan would find them. The
-// second build keeps the manifest cache, artifact and stamp, so it neither
-// read .x nor ran an action. Restore access before checking the result.
+// second build rewrites nothing under .work: it read no .x file, reused
+// the stored plan without running the planner and ran no action. Restore
+// access before checking the result.
 let development :=
   | (driver work : u32) -> (
     let dir := fixture_copy (work, "development");
-    let _ := expect_text (build_app driver dir 0, "Built");
+    let first := build_app driver dir 0;
+    let _ := expect_text (first, "Built");
     let before := build_record dir;
+    let _ := backdate dir;
     let _ := invalid_config (dir, ".x");
     let _ := invalid_config (dir, "app/.x");
     let _ := set_mode ("/bin/chmod\t0\t", dir, ".x");
@@ -185,7 +218,11 @@ let development :=
     let second := lr_build driver dir;
     let _ := set_mode ("/bin/chmod\t700\t", dir, ".x");
     let _ := set_mode ("/bin/chmod\t700\t", dir, "app/.x");
-    let _ := expect_text (checked_status (dir, second, 0), "Reused");
+    let reused := checked_status (dir, second, 0);
+    let _ := expect_text (reused, "Reused");
+    let _ := planned first reused false;
+    let changed := rewritten dir;
+    let _ := ensure ((length changed) == 0, "The second build replanned or wrote.\n");
     let kept := same (before, build_record dir);
     ensure (kept, "A development scope changed the product build.\n")
   )
@@ -227,24 +264,29 @@ let escape :=
     ensure (cache == 4294967294, "Published a manifest cache.\n")
   )
 
-// Reorder the fields of a tracked manifest. The reader runs again and
-// replaces the cache entry, but the rows, the plan and the action are
-// unchanged, so the artifact and its stamp stay byte-identical.
+// Reorder the fields of a tracked manifest. The reader runs again and the
+// request is planned again, so both cache entries are rewritten. The rows,
+// the plan and the action are unchanged, so nothing under .work/dev is.
 let reuse :=
   | (driver work : u32) -> (
     let dir := fixture_copy (work, "reuse");
-    let _ := expect_text (build_app driver dir 0, "Built");
+    let first := build_app driver dir 0;
+    let _ := expect_text (first, "Built");
     let action := action_record dir;
-    let slot := under (dir, ".work/.config/app");
-    let entry := file slot;
+    let _ := backdate dir;
     let manifest := under (dir, "app/.config.lr");
     let fields := "  source = \"main.lr\",\n  deps = [\"//shared:facade\"],\n";
     let swapped := "  deps = [\"//shared:facade\"],\n  source = \"main.lr\",\n";
     let _ := save (manifest, replace (file manifest, fields, swapped));
-    let _ := expect_text (build_app driver dir 0, "Reused");
+    let second := build_app driver dir 0;
+    let _ := expect_text (second, "Reused");
+    let _ := planned first second true;
     let _ := ensure (same (action, action_record dir), "Reran the action.\n");
-    match same (entry, file slot) with
-      | true  -> fail "The edited manifest was not read again.\n"
+    let changed := rewritten dir;
+    let _ := ensure (contains (changed, ".work/.config/app"), "Kept the manifest.\n");
+    let _ := ensure (contains (changed, ".work/.config/plan."), "Did not replan.\n");
+    match contains (changed, ".work/dev") with
+      | true  -> fail "Rewrote a product.\n"
       | false -> 0
   )
 
