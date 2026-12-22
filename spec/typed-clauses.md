@@ -1,6 +1,6 @@
 # Typed clauses and uniform definitions
 
-Design and remaining implementation work for [#223](https://github.com/ubugeeei-prod/lyren/issues/223).
+[Next-dialect decisions](elaboration.md) and remaining implementation work for [#223](https://github.com/ubugeeei-prod/lyren/issues/223).
 The [checked subset](#checked-subset) implements typed variable clauses.
 The remaining examples are acceptance criteria for a future dialect. The
 [current draft](language.md), S0 and C0 retain their existing meanings.
@@ -29,7 +29,8 @@ and the usage and effect checks in [elaboration](types.md).
 A colon inside a binder checks the input. A colon after the last
 binder checks the result of **every** branch. A result type that is
 itself an arrow needs grouping to separate it from the body arrow.
-Resolve identifiers lexically. Only declared binders introduce type names.
+Resolve identifiers lexically. The explicit checker requires declared
+binders. The next dialect also inserts [eligible signature binders](elaboration.md#which-names-can-be-omitted).
 
 Each clause opens a fresh scope. Check binders left to right. In `copy`,
 `n` is in scope in the type of `xs` and the inferred result `array u8 n`.
@@ -223,7 +224,7 @@ Keep unsupported cases visible in the conformance report.
 ## Edition boundary
 
 The earlier draft uses `let user_id := u64` for a fresh nominal identity.
-In this proposal that spelling would create a transparent alias. Introduce a fresh
+In the next dialect that spelling creates a transparent alias. Introduce a fresh
 identity explicitly with `let user_id := new u64`. In S0 the available
 integer type is u32. Opacity controls unfolding separately. A migration must use the old parsed
 declaration kind, preserve constructor defaults and public identity, and

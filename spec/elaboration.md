@@ -1,0 +1,191 @@
+# Elaboration and checked evidence
+
+**Accepted direction for the next dialect.** This contract resolves the
+definition and free-name choices in [#223](https://github.com/ubugeeei-prod/lyren/issues/223)
+and [#66](https://github.com/ubugeeei-prod/lyren/issues/66). The
+[implemented fragment](../lyren/compiler/dependent/) still requires explicit
+parameters. [Acceptance cases](../tests/elaboration/) distinguish that fragment
+from the target. No edition number or release date is implied.
+
+## Binding and identity
+
+```lr
+let answer := u32 42
+
+let id :=
+  | x -> x
+
+let word := u32
+
+let user_id := new u32
+
+let same : a -> a :=
+  | x -> x
+
+let id_path :=
+  | (n : nat) : path (id n) n -> refl
+```
+
+Use `let name := expression` uniformly, including locals, aliases, modules,
+proofs and functions. The optional signature checks the right side. Evaluate
+an ordinary binding once. Only an explicit nullary clause delays its body
+until each call. Keep `=` for assignment, named fields and named arguments.
+Grouped imports still expand to ordinary bindings.
+
+`new` in the nominal declaration form introduces a fresh identity at the
+declaration site. Its operand supplies the representation. It is contextual
+in this form and need not reserve an identifier throughout the language.
+Rechecking, importing and re-exporting preserve identity. Distinct declarations
+stay distinct even with identical bits. Parameters of one nominal family
+instantiate the same declaration. Do not allocate a fresh identity at each
+application. Aliasing a nominal type retains its identity. Representation
+access, constructor visibility and permission to unfold a body are separate
+decisions. No implicit representation cast or structural subtyping.
+
+Read old files with their recorded dialect. Migrate a legacy transparent
+binding to `:=` and a legacy nominal declaration to `:= new` using the
+resolved old declaration kind. S0 and the explicit dependent fragment keep
+their own existing syntax. Never globally replace tokens. Preserve identity,
+scope, defaults, selected overloads and effects. Stop on ambiguous syntax,
+contextual-name collisions or missing dialect information. Recheck both
+interfaces and compare old clients before accepting an edit.
+
+## Which names can be omitted?
+
+Resolve lexical names, explicit parameters and module names first. A known
+binding of the wrong kind is an error. Do not reinterpret it as a parameter.
+Reserve later binder names in a telescope so an accidental forward reference
+cannot turn into a new implicit.
+
+For a handwritten signature, including typed clause inputs and results,
+normalize identifiers to NFC. In this dialect the shorthand is exactly one
+scalar in `a` through `z` or `α` through `ω` (U+03B1–U+03C9). This is an
+abbreviation for inserting a binder. Case never determines the category of
+an existing name. A qualified name, label, constructor, expression variable
+or free value index cannot introduce such a binder. Use explicit binders
+for longer names and value indices.
+
+- An eligible unbound name in a type position introduces a type parameter.
+  In `type u` the eligible name is a level parameter. A constructor variable
+  such as `f` in `f a` needs a uniquely determined kind. Do not invent
+  a dependent family from example outputs.
+- Share occurrences within one signature. Reject incompatible roles.
+  Introduce dependencies before dependents and otherwise follow first
+  occurrence. Scope the synthesized binders over that declaration. Each
+  clause has fresh locals. Compare clause interfaces up to binder renaming.
+- `let same : a -> a := | x -> x` inserts a fresh level schema and an
+  implicit type parameter at that level. `{element : type u}` explicitly
+  names a longer parameter. `array a n` needs a bound `n : nat`. A free
+  `uesr_id` is an error even if `user_id` is visible.
+- A signature-free `let id := | x -> x` has no free source name to resolve.
+  Infer its polymorphic type from the body. In either form the identity
+  can be used at both `u32` and `bool` in one scope.
+
+The public interface records all binders, implicitness, inferred effects,
+regions and selected operation identities. Show synthesized parameters in
+expanded `^?` results. Record negative name lookups as dependencies. If a
+new import captures a shorthand name, recheck and report any interface
+change. A formatter must never create or remove a binder.
+
+## From source to an explicit term
+
+The checker synthesizes a type from a head and checks arguments against
+successive domains. Checking a clause against a function type introduces
+fresh rigid parameters and propagates the expected codomain to each arm.
+After each application substitute the checked argument without capture.
+An omitted parameter creates a scoped unknown. It does not imply erasure.
+
+1. Resolve names and group recursive definitions. Use declared interfaces
+   for polymorphic recursion. Keep recursive uses monomorphic while inferring
+   an unannotated group. Generalize only after checking the whole group.
+2. Propagate expected types inward and synthesize outward. Solve definitional
+   equations first. A solution must pass occurs, scope, level and usage
+   checks. A higher-order pattern unknown applied to distinct bound variables
+   may abstract over just those variables. Postpone blocked equations.
+   Never guess an arbitrary inverse of a type family.
+3. Use the [clause rules](typed-clauses.md#one-lexical-overload-set) for
+   static dispatch. Resolve an explicit dictionary before a unique local
+   implicit, then the defining origin. A blocked candidate is not a failed
+   candidate. Do not fall through until the higher tier is ruled out.
+   A tie needs an annotation. Record the chosen binding in the core term.
+4. Generalize independent parameters of pure, safely reusable bindings.
+   Do not quantify variables shared with the environment, mutable cells,
+   live loans or captured linear duties. Creating a closure does not run
+   its body. Keep latent effects on invocation. Never duplicate a capture
+   to instantiate a polymorphic binding. A pure fractional binding can
+   abstract over its numeric operation before a concrete type is required.
+5. Default remaining independent numeric literals only where concrete
+   representation is required. Preserve the exact value until conversion.
+   Do not default to select an overload. For `coord ()` resolve the
+   constructor first, then evaluate each missing declared default once in
+   dependency order. An explicit field suppresses its default. Do not
+   guess a constructor from field shape or invent a zero value.
+6. Revisit blocked obligations after relevant inputs change. Prove side
+   conditions for the selected term. Never use proof success to choose
+   executable code. If progress stops, expose the smallest unsolved goal
+   and its scope. Require explicit evidence or an annotation. An editor
+   may show a partial result. No unresolved term enters a published build.
+
+## Proof boundary
+
+The target is predicative, non-cumulative dependent type theory. Universe
+schemas have their own judgment. `type u : type (u + 1)`. Check function and
+pair formation at the required maximum level. Reject a cyclic level bound.
+No fixed top universe, implicit lift or internal type of all levels.
+
+Conversion compares terms in a common checked type. Normalize only the
+required parts of total, transparent definitions, with fresh neutral
+identities for open binders. Normalization by evaluation is the preferred
+implementation. Conversion must have the same answer independently of
+unfolding caches. Opaque bodies stay closed. A simplification theorem,
+Boolean test or successful tactic never adds a reduction rule. `refl`
+requires convertible endpoints. A supplied path justifies explicit
+transport. A Boolean guard refines a proposition only via checked reflection.
+With no unique Boolean or path interpretation require `eq` or `path`.
+
+Check positivity, coverage, termination and recursive groups before
+admitting computation to conversion. An unproved recursive program can
+carry `diverge`. Neither divergence, pending effects, foreign claims,
+`unsafe` nor a compiler evaluation result alone can inhabit an arbitrary
+proposition. State and prove the behavior of such programs against their
+explicit semantics. Do not execute them during conversion.
+
+Automation, including external solvers, supplies checkable evidence.
+Fix candidate order and account in deterministic steps. Exhaustion is
+inconclusive. It cannot establish falsity, select a fallback or accept a
+proof. Preserve explicit proof checking when automatic search is disabled.
+A failed kernel check invalidates the entire declaration, including an
+unused arm. Recheck generated declarations and typed macro expansions too.
+
+## Ownership and erasure
+
+Use separate judgments for typing, usage and region validity. In a type
+or erased argument, referring to an index does not consume its runtime
+owner. An erased input must not control a retained branch, representation
+or effect unless the necessary data can be reconstructed independently.
+Recheck retained uses after erasure. Keep executable dictionary methods
+and computationally relevant paths.
+
+Refine constructor indices only inside the selected branch. Require a
+checked contradiction for an omitted impossible case. A failed guard must
+not consume a value needed by later clauses. Check moves, active loans and
+linear obligations on every reachable exit, including cancellation and
+abandoned continuations. An ordinary type equivalence grants no permission
+to reinterpret storage, duplicate ownership, change destruction or extend
+a lifetime. Reject unsupported transports on resource-bearing types.
+
+## Acceptance and trust
+
+Before erasure, rederive types of explicit terms in lexical scope, including
+all implicit arguments, branch evidence and universe instantiations. Verify
+usage, effects and loans before lowering. Specialization preserves the
+resolved calls, order of effects and cleanup behavior. Check, build, type
+preview and hover must agree at the same revision and dialect.
+
+The current checker shares conversion and substitution with its rechecker.
+An independent kernel remains [#12](https://github.com/ubugeeei-prod/lyren/issues/12).
+The combined calculus still needs proofs of substitution, preservation,
+conversion soundness, erasure simulation and resource safety. The exact
+cubical composition rules and resource-preserving transport fragment remain
+[#68](https://github.com/ubugeeei-prod/lyren/issues/68). Reject unsupported
+cases until their rules and evidence are checkable.

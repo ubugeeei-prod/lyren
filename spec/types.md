@@ -4,13 +4,17 @@
 
 ## Inference contract
 
+See [the next dialect](elaboration.md) for the adopted free-name,
+constraint-solving and evidence rules. Examples here retain the earlier
+draft spelling. The explicit dependent checker implements a subset.
+
 Infer as much as the context uniquely determines. The output of elaboration must record inserted parameters, dictionary choices, coercion-free construction, usage, region relationships, effects, universe levels and remaining proof obligations. Distinguish an absent annotation from an explicit restrictive contract. Missing effects on a definition with a body are inferred. A declaration without a body cannot obtain effects from an imaginary implementation.
 
 1. Resolve ordinary lexical and module names first. Unresolved expression names are errors. Only signatures admit eligible free type and level variables. Freshen implicit variables at each application. Do not bind names by capitalization, silently correct spelling or create a global pool of undeclared variables.
 2. Synthesize from heads, arguments and patterns. Check against expected results and propagate constructor indices and expected fields inward. Unify constraints before defaulting numbers. Check solved terms again against the resulting type.
 3. Generalize independent variables of eligible pure bindings. `let id = | x -> x` admits unrelated instantiations. A pure fractional expression can specialize independently before its type is fixed. Never generalize a shared mutable cell to allow unrelated writes and reads.
 4. Keep type conversion, dictionary selection and proof search distinct. A larger proof budget cannot disambiguate two equally preferred implementations. If representation or dispatch needs a unique solution, report the smallest unresolved obligation. An unconstrained `none` cannot determine a concrete storage layout.
-5. Reject unresolved executable holes and unproved required contracts. Interactive partial results stay local to the document revision. The precise eligibility, defaulting phases and spelling diagnostics are open [#66](https://github.com/ubugeeei-prod/lyren/issues/66).
+5. Reject unresolved executable holes and unproved required contracts. Interactive partial results stay local to the document revision. The remaining constructor and defaulting cases are tracked in [#66](https://github.com/ubugeeei-prod/lyren/issues/66).
 
 ```text
 let id : {u : level} -> {a : type u} -> a -> a =

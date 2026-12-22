@@ -25,6 +25,11 @@ Use the same `| patterns -> body` clauses for anonymous functions, named functio
 
 ## Declarations and scope
 
+This table and the historical examples below use the earlier draft.
+For new language work, follow [the next dialect](elaboration.md#binding-and-identity).
+Its plain `:=` is transparent and `:= new` introduces nominal identity.
+Do not infer the edition from the right side.
+
 | Form | Meaning |
 | --- | --- |
 | `let x = e` | Bind the term. If it denotes a type this is a transparent definition. |

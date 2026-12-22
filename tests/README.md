@@ -17,6 +17,9 @@ selects 16 floating-point examples. The [report driver](../.x/coverage.md)
 also checks the [finite model](reference.lr), compatibility and build traces.
 A complete compiler adapter is still pending.
 
+See [elaboration cases](elaboration/) for the separate next-dialect suite
+and its executable dependent-checker controls.
+
 ## Bootstrap and compiler checks
 
 The [native replay](compiler/native/) verifies ELF structure, standalone

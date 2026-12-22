@@ -4,6 +4,11 @@
 
 Use the linked issue for current status. Each design question has a concrete acceptance example there. Closing a question requires incorporating the resolution into the relevant contract and its observations. A prototype choice does not silently decide a full-language question.
 
+The [next-dialect record](elaboration.md) settles definition syntax,
+nominal identity and eligible signature names for #223 and #66. It also
+specifies checking boundaries for #67 and #68. Track remaining work in
+those issues. See the [acceptance corpus](../tests/elaboration/).
+
 ## [#223](https://github.com/ubugeeei-prod/lyren/issues/223) Typed clauses and uniform definitions
 
 The [proposal and acceptance cases](typed-clauses.md) cover dependent results, proof checking, static overloads and the existing nominal declaration conflict. [S0 revision 7](s0/#uniform-definitions-in-revision-7) implements a restricted, backwards-compatible subset.
@@ -28,7 +33,7 @@ Scope — Book pp. 25–28, 45, 294, R229–R240
 
 Pure let bindings can generalize, a mutable cell cannot acquire unrelated types, and coord () should use defaults. No capitalization rule or implicit spelling correction is intended.
 
-Give deterministic rules for free signature names versus typos, generalization and defaulting order, type application versus value construction, single-value defaults and repeated effectful defaults.
+Complete constructor and defaulting rules for type application versus value construction, single-value defaults and repeated effectful defaults. Implement the adopted signature rules and compare expanded interfaces.
 
 Scope — Book pp. 20–24, 32–39, 285, R116, R124, R141, R158–R171
 
