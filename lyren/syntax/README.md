@@ -130,6 +130,18 @@ in `raw "\d+"`. A raw string has no escapes and no holes, so in
 name. Inside a hole a name reads whole, so `raw` before a quote makes a
 raw string there too.
 
+A number is decimal digits with an optional fraction after a point, which
+needs a digit so `0..10` keeps its dots, and an optional exponent after
+`e` or `E` with an optional sign, as in `1.25e-2` and `2.5E+10`. The
+[data chapter](../.x/spec/14-data.md) rejects token suffixes, so name
+bytes right after a number join it in one error token: `42u32` is one
+error, never `u32` applied to 42, and so are `1e` without exponent digits
+and `1_000`. Hex has no reading yet, so `0x1f` is one error token too,
+never 0 applied to a name. The checker still reads decimal digits only,
+so an exponent, like a fraction, leaves an untyped numeral unsupported
+and fails the range check against u8 or u32, even where the exact value,
+as of `1e5`, fits.
+
 The layout keeps every byte of a string token, so the indentation inside
 a multiline string never moves. A header that holds one leaves its line,
 and its clause list keeps its arrows unaligned.
@@ -463,9 +475,9 @@ rounded guess.
 
 ## Not yet
 
-Declared precedence graphs, ranges with `..` and exponents in number
-tokens are missing. numerals.lr reads an exponent, but the lexer ends a
-number before `e`, and no consumer asks for numeral bits yet. The tree
+Declared precedence graphs, ranges with `..` and hex numbers such as
+`0x1.8p+1` from R189 are missing, and no consumer asks for numeral bits
+yet. The tree
 keeps a string with holes, lines or the
 raw prefix as one leaf. It does not parse the expressions in holes. No
 consumer reads literal contents yet: the next-dialect checker reports a
