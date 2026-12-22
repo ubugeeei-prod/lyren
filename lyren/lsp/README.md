@@ -42,6 +42,8 @@ The server publishes up to 200 lint findings per snapshot.
 
 For the standalone Linux host, see the [native build and stdio tests](native/).
 It uses the workspace's prebuilt tools and starts directly on standard input.
+To connect an editor, run `lr editor setup` as described in
+[Editor setup](editors/).
 
 ## Bootstrap interface
 
