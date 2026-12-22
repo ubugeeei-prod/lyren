@@ -51,6 +51,14 @@ Use the status names in [snapshot.lr](snapshot.lr) to distinguish failures.
   scratch result on failure. It may contain a partial index.
   A replacement can pair a CR with an adjacent LF. Its inverse range would
   then split that CRLF and is rejected, so undo by keeping the old slot.
+* When several checks fail, `edit` reports the first in this order. The
+  version can be stale or exhausted, the range reversed or the slot
+  aliased. Then come the start offset, the end offset, the replacement's
+  UTF-8 and finally the byte capacity. `reload` and `document` check the
+  slot, then the byte capacity, then UTF-8. Until these checks pass, the
+  destination keeps its contents. The line capacity and the ID space are
+  checked while the index is built, so after those failures discard the
+  destination.
 
 Use only slots created by `new_snapshot (byte_capacity, line_capacity)`.
 Treat their buffers as read-only while published. Never pass a destination
