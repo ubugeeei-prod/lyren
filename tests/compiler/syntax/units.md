@@ -76,5 +76,7 @@ format_tree and settles, moved from format.lr to [settle.lr](settle.lr),
 and format_copy to checks.lr. At 3be8d773 layouts takes 74,948 instead of
 81,410 and relaid 74,987 instead of 81,595. A copy of the layout that
 dropped every comment fails relaid's comment rewrite with `layout changed
-more than whitespace`. brackets, at 81,121, is now the tightest unit.
+more than whitespace`. brackets, at 81,121, was then the tightest unit,
+so its seven written layouts moved to aligned.lr: at cba43614 brackets
+takes 79,881 and aligned 80,258.
 Measure the trimmed unit of each program before the library grows.

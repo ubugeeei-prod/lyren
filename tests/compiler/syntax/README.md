@@ -146,12 +146,13 @@ single clause, a header broken by a comment and a header one byte past
 [language chapter](../../../lyren/.x/spec/02-language.md), one constructor
 per line, headers aligned by scalars with `α` and `→` kept, and the
 constructor clauses of a `new` declaration, one level below it, and a
-block that a `with` binding scopes over.
+block that a `with` binding scopes over. Seven more lay out the
+[brackets](#brackets) forms.
 
 It then reads the 11 top-level fixtures in
 [tests/dependent](../../dependent/). Each must parse completely, lay out
 to the same tree and format to itself. The runner checks the summary
-line, `aligned: 9 layouts, 11 files at a fixed point`.
+line, `aligned: 16 layouts, 11 files at a fixed point`.
 
 ## Tokens
 
@@ -400,14 +401,16 @@ named arguments `f {..defaults, size := 4}` complete, while a lone
 `(..a)` misses its comma, `(..a; b)` and `[..xs, 1]` keep the dots as an
 error, and `(.., a)` misses the spread operand.
 
-Seven layouts follow: `visit [7,8] f` keeps the space before its
+Every complete case also lays out at a fixed point. The runner checks
+the summary line, `brackets: 41 cases at a fixed point`.
+
+[aligned.lr](aligned.lr) pins seven layouts of these forms in its own
+process: `visit [7,8] f` keeps the space before its
 argument, `ref xs[ 0 ]` keeps the index against `xs`, a sequence of a
 literal binding and an index breaks like any sequence,
 `request () ?` loses the space before its `?`, `frame_length` aligns
 the arrows of its two clauses, the guard `0<x<10` spaces its chain, and
 `( .. base ,y:=2 )` keeps the dots against `base`.
-The runner checks the summary line,
-`brackets: 41 cases, 7 layouts at a fixed point`.
 
 ## Holes
 
