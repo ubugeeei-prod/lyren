@@ -37,6 +37,12 @@ let token_at_least := 16
 
 let token_and := 17
 
+// The quantifier glyphs read as names whose canonical spelling is forall
+// and exist.
+let token_forall := 18
+
+let token_exist := 19
+
 let token_bar := 124
 
 let lex_space :=
@@ -75,17 +81,6 @@ let lex_trivia :=
       match true with
         | _ when lex_space c -> lex_trivia b (i + 1) n
         | _ when comment -> lex_trivia b (lex_line_end b (i + 2) n) n
-        | _ -> i
-    )
-
-let lex_word_end :=
-  | (b : bytes) (i n : u32) : u32 -> match i == n with
-    | true  -> n
-    | false -> (
-      let c := source_byte b i;
-      match true with
-        | _ when lex_letter c -> lex_word_end b (i + 1) n
-        | _ when lex_digit c -> lex_word_end b (i + 1) n
         | _ -> i
     )
 
@@ -238,16 +233,112 @@ let lex_punctuation :=
       | _ -> (token_error, i + 1)
   )
 
+// The end of the valid UTF-8 sequence at i, or i itself for a malformed
+// one. The standard check reads the arena, where the source's zero
+// sentinel ends any sequence cut short by the end of the source.
+let lex_sequence_end :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let at := syntax_source_base + i;
+    (utf8_non_ascii (b, at, get (b, at))) - syntax_source_base
+  )
+
+let lex_continue :=
+  | (b : bytes) (i end value : u32) : u32 -> match i < end with
+    | false -> value
+    | true  -> lex_continue b (i + 1) end ((value * 64) + ((source_byte b i) - 128))
+
+// The scalar value of a valid sequence from start to end.
+let lex_scalar :=
+  | (b : bytes) (start end : u32) : u32 -> (
+    let lead := source_byte b start;
+    let bits := match end - start with
+      | 2 -> lead - 192
+      | 3 -> lead - 224
+      | _ -> lead - 240;
+    lex_continue b (start + 1) end bits
+  )
+
+// Letters outside ASCII that can start a name: Latin-1 and Latin
+// Extended, Greek, Cyrillic, kana, Han, Hangul and Deseret. Full Unicode
+// identifier tables are not here yet.
+let lex_name_scalar :=
+  | (x : u32) : bool -> match true with
+    | _ when (x - 192) < 23 -> true
+    | _ when (x - 216) < 31 -> true
+    | _ when (x - 248) < 440 -> true
+    | _ when (x - 913) < 17 -> true
+    | _ when (x - 931) < 44 -> true
+    | _ when (x - 1024) < 130 -> true
+    | _ when (x - 12353) < 86 -> true
+    | _ when (x - 12449) < 90 -> true
+    | _ when (x - 13312) < 6592 -> true
+    | _ when (x - 19968) < 20992 -> true
+    | _ when (x - 44032) < 11172 -> true
+    | _ when (x - 66560) < 80 -> true
+    | _ -> (x - 131072) < 42720
+
+// The reserved glyphs of the source profile and their canonical tokens.
+let lex_alias :=
+  | (x : u32) : u32 -> match x with
+    | 172  -> 33
+    | 8594 -> token_arrow
+    | 8704 -> token_forall
+    | 8707 -> token_exist
+    | 8743 -> token_and
+    | 8744 -> token_or
+    | 8804 -> token_at_most
+    | 8805 -> token_at_least
+    | _    -> 0
+
+// A name continues with letters, digits, underscores, the scalars that
+// start names and combining marks.
+let lex_name_end :=
+  | (b : bytes) (i n : u32) : u32 -> match i == n with
+    | true  -> n
+    | false -> (
+      let c := source_byte b i;
+      match true with
+        | _ when lex_letter c -> lex_name_end b (i + 1) n
+        | _ when lex_digit c -> lex_name_end b (i + 1) n
+        | _ when c < 128 -> i
+        | _ -> (
+          let end := lex_sequence_end b i;
+          let x := lex_scalar b i end;
+          let part := match (x - 768) < 112 with
+            | true  -> true
+            | false -> lex_name_scalar x;
+          match true with
+            | _ when end == i -> i
+            | _ when part -> lex_name_end b end n
+            | _ -> i
+        )
+    )
+
+// One malformed byte is one error token. A valid scalar is a name, an
+// alias or else one error token.
+let lex_unicode :=
+  | (b : bytes) (i n : u32) : (u32, u32) -> (
+    let end := lex_sequence_end b i;
+    let x := lex_scalar b i end;
+    let alias := lex_alias x;
+    match true with
+      | _ when end == i -> (token_error, i + 1)
+      | _ when lex_name_scalar x -> (token_name, lex_name_end b end n)
+      | _ when 0 < alias -> (alias, end)
+      | _ -> (token_error, end)
+  )
+
 let lex_token :=
   | (b : bytes) (i n : u32) : (u32, u32) -> (
     let c := source_byte b i;
     match true with
       | _ when lex_letter c -> (
-        let end := lex_word_end b (i + 1) n;
+        let end := lex_name_end b (i + 1) n;
         (word_kind b i end, end)
       )
       | _ when lex_digit c -> (token_number, lex_number_end b i n)
       | _ when c == 34 -> lex_quote b i n
+      | _ when 127 < c -> lex_unicode b i n
       | _ -> lex_punctuation b i n
   )
 

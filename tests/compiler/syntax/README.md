@@ -3,8 +3,9 @@
 These programs test the [syntax library](../../../lyren/syntax/) against
 the [clause boundary rules](../../../lyren/.x/spec/05-bars.md). The
 [document runner](../document/runner.lr) builds and runs them in the
-Linux bootstrap job. Each program starts with the seven library sources in
-their documented order, then [checks.lr](checks.lr).
+Linux bootstrap job. Each program starts with the standard
+[UTF-8 checks](../../../lyren/std/utf8.lr) and the seven library sources
+in their documented order, then [checks.lr](checks.lr).
 
 | Program | Additional sources | Standard input |
 | --- | --- | --- |
@@ -70,11 +71,10 @@ errors in that section and must stay recovered: `true = true = true`,
 reason, such as an update without write permission, must parse
 completely. Every complete row also lays out at a fixed point.
 
-Each of the other 48 next-dialect rows must parse completely and settle
-too, whatever its elaboration outcome. Only `greek` is skipped, since
-the parser reads ASCII names only. The runner checks the summary line,
-`elaboration: 18 syntax rows, 3 rejected as syntax, 48 more next rows
-settle`.
+Each of the other 49 next-dialect rows, `greek` with its `α` and `→`
+included, must parse completely and settle too, whatever its
+elaboration outcome. The runner checks the summary line, `elaboration:
+18 syntax rows, 3 rejected as syntax, 49 more next rows settle`.
 
 ## Sources
 
@@ -85,20 +85,22 @@ after a number, one or two bindings, a product pattern and three broken
 bindings. `let f := (a;` followed by `let g := 0` must close the group
 before `let g` and keep `g` a declaration. Four more cases read leading
 bars in a group: two sums, a callback whose first header meets an arrow
-and `(| x | y -> 1)`, a sum that keeps `-> 1` as an error.
+and `(| x | y -> 1)`, a sum that keeps `-> 1` as an error. Six cases read
+the reserved glyphs and names beyond ASCII: `→` and `∨` in sibling
+clauses, `∀` as `forall`, `¬`, `∧` and `≤` by precedence, a Greek
+signature, a malformed byte and a snowman, each one error token.
 
-Six layouts pin arrow alignment and sums: three typed clauses aligned
+Seven layouts pin arrow alignment and sums: three typed clauses aligned
 like a table, guarded arms aligned with the guard, a single clause, a
 header broken by a comment and a header one byte past 88, which stay
-unaligned, and the `option` declaration of the
+unaligned, the `option` declaration of the
 [language chapter](../../../lyren/.x/spec/02-language.md), one constructor
-per line.
+per line, and headers aligned by scalars with `α` and `→` kept.
 
 It then reads the 11 top-level fixtures in
 [tests/dependent](../../dependent/). Each must parse completely, lay out
 to the same tree and format to itself. The runner checks the summary
-line, `sources: 17 binder, binding and sum cases, 6 layouts, 11 files at
-a fixed point`.
+line, `sources: 23 cases, 7 layouts, 11 files at a fixed point`.
 
 ## Limits
 
@@ -127,7 +129,8 @@ source bytes, so trim it with
 runner's `trim` step does:
 
 ```text
-cat lyren/syntax/{arena,lexer,expressions,groups,clauses,observe,layout}.lr \
+cat lyren/std/utf8.lr \
+  lyren/syntax/{arena,lexer,expressions,groups,clauses,observe,layout}.lr \
   tests/compiler/syntax/{checks,rewrite,format,rows,bars}.lr > bars.lr
 trim < bars.lr > trimmed.lr
 c0 < trimmed.lr > bars.b0
