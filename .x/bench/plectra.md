@@ -9,7 +9,7 @@ takes no arguments or input.
 ## Build and run by hand
 
 Use Bash from the repository root. Follow [Run the
-checks](../../README.md#run-the-checks) through the build of `bind` and
+checks](../../docs/checks.md) through the build of `bind` and
 `link` in a private directory named by `work`. The binder uses the current
 compiler sources through `clauses.lr` followed by `process_entry.lr`.
 The linker uses `linux_x64.lr` followed by `linux_process.lr`.
