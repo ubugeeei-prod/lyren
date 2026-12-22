@@ -41,7 +41,7 @@ files.
 Append [main.lr](main.lr) for the filter. Drop indentation and
 whole-line comments with [bind_input.lr](../build/native/bind_input.lr)
 before compiling, as the workspace builder does. Trimmed, the filter
-takes 80,983 of C0's 81,919 input bytes and the parse filter 45,701.
+takes 81,620 of C0's 81,919 input bytes and the parse filter 52,293.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -107,11 +107,12 @@ An implicit input `{e : effect}` binds an effect variable, which a
 function type in the same clause may name: `(f : a -> b / e)` and the
 result `: b / e`. The variable takes no argument.
 
-An expression is a name, a number, a string, an application, `()`, a
-parenthesized expression, a sequence `(a; b)`, a clause value such as
-`(| (h : ref handle) -> true)`, a future `future e`, its postfix await
-`f.await` or a match. An arm's pattern is `some x`, `none`, `true`,
-`false`, `_` or a name for the whole subject. Any arm may have a guard.
+An expression is a name, a number, a string, an application, an
+addition `a + b`, `()`, a parenthesized expression, a sequence
+`(a; b)`, a clause value such as `(| (h : ref handle) -> true)`, a
+future `future e`, its postfix await `f.await` or a match. An arm's
+pattern is `some x`, `none`, `true`, `false`, `_` or a name for the
+whole subject. Any arm may have a guard.
 
 ## Rules
 
@@ -141,6 +142,17 @@ parenthesized expression, a sequence `(a; b)`, a clause value such as
   and this fragment has no such type. A text literal checked against
   `str` borrows it. Elsewhere it is a `string`. Parentheses change
   neither literal, so `(255)` checks as an octet.
+- **Addition.** Both operands of `+` have one integer type, `u8` or
+  `u32`, which the addition has too, and it wraps at that width. The
+  left operand, checked first as it runs first, gives the type, so in
+  `u8 255 + 1` the numeral is an octet, while `u8 255 + 256` and
+  `u8 1 + u32 2` are type errors at the right operand. A truth value
+  cannot be added, so `true + 2` is a type error at `true`, as row
+  judgments_bad_add of [judgments.jsonl](../.x/tests/judgments.jsonl)
+  says. A numeral on the left, as in `1 + u8 2` or `4294967295 + 1`,
+  whose type and exact value full Lyren solves from the whole addition,
+  an operand of any other type and any operator other than `+` are
+  unsupported. The reference evaluator does not add yet.
 - **Text.** Both text types allow the escapes `\\`, `\"`, `\'`, `\$`,
   `\n`, `\r`, `\t`, `\0` and `\u{H}` with one to six hex digits that
   name a scalar, outside the surrogates. Any other escape, `\xHH`
