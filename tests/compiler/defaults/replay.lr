@@ -1,7 +1,8 @@
 // Suite 39 builds the next-dialect checker's filter from lyren/elaborate
-// and runs it on every construction fixture, as a user would. A separate
-// comparator then checks each verdict against lyren/.x/tests/defaults.jsonl
-// or the adjacent cases, and its listing must match rows.txt.
+// and runs it on the tree image that the parse filter writes for every
+// construction fixture, as a user would. A separate comparator then
+// checks each verdict against lyren/.x/tests/defaults.jsonl or the
+// adjacent cases, and its listing must match rows.txt.
 //
 // Each name below is a fixture file and the id of its row. A row of
 // defaults.jsonl without a fixture is listed as pending.
@@ -46,23 +47,40 @@ let shared_sources :=
     shared
   )
 
-// The parser, the shared part, the checker, its verdicts and its filter.
+// The parser's arena and the tree image loader stand in for the parser
+// in the checker's filter.
+let loader_sources :=
+  | (dir buffer shared : bytes) : bytes -> (
+    let loader := append_bytes (dir, "defaults-loader.lr");
+    let tree := checker_source "tree.lr";
+    let _ := join (buffer, loader, syntax_source "arena.lr", tree, shared);
+    loader
+  )
+
+// The loader, the checker, its verdicts and its filter.
 let filter_sources :=
-  | (dir buffer parser shared : bytes) : bytes -> (
+  | (dir buffer loader : bytes) : bytes -> (
     let types := append_bytes (dir, "defaults-types.lr");
     let arena := checker_source "arena.lr";
-    let _ := join (buffer, types, arena, shared, checker_source "types.lr");
+    let _ := join (buffer, types, loader, arena, checker_source "types.lr");
     let rules := append_bytes (dir, "defaults-rules.lr");
     let scope := checker_source "scope.lr";
     let expressions := checker_source "expressions.lr";
     let _ := join (buffer, rules, scope, expressions, checker_source "guards.lr");
-    let core := append_bytes (dir, "defaults-core.lr");
-    let _ := join (buffer, core, types, rules, checker_source "declarations.lr");
     let output := append_bytes (dir, "defaults-output.lr");
+    let declarations := checker_source "declarations.lr";
     let report := checker_source "report.lr";
-    let _ := join (buffer, output, report, "", checker_source "main.lr");
+    let _ := join (buffer, output, declarations, report, checker_source "main.lr");
     let full := append_bytes (dir, "defaults-filter-full.lr");
-    let _ := join (buffer, full, parser, core, output);
+    let _ := join (buffer, full, types, rules, output);
+    full
+  )
+
+// The parser and the parse filter, which writes the tree image.
+let parse_sources :=
+  | (dir buffer parser : bytes) : bytes -> (
+    let full := append_bytes (dir, "defaults-parse-full.lr");
+    let _ := join (buffer, full, parser, "", checker_source "parse.lr");
     full
   )
 
@@ -78,15 +96,18 @@ let comparator_sources :=
     full
   )
 
-// The filter exceeds C0's 81,919 input bytes, so drop indentation and
-// whole-line comments first. The compiled image is the same. Trim in a
-// child so its buffers stay out of this arena.
+// Drop indentation and whole-line comments first, as the workspace
+// builder does, so no unit reaches C0's 81,919 input bytes. The compiled
+// image is the same. Trim in a child so its buffers stay out of this
+// arena.
 let trim_sources :=
-  | (dir filter_full compare_full : bytes) : u32 -> (
+  | (dir parse_full filter_full compare_full : bytes) : u32 -> (
     let pid := checked (host_fork 0, "trim fork");
     match pid with
       | 0 -> (
         let trim := compile (dir, "lyren/build/native/bind_input.lr", "defaults-trim");
+        let parse := append_bytes (dir, "defaults-parse.lr");
+        let _ := run (dir, trim, parse_full, parse, false, 0);
         let filter := append_bytes (dir, "defaults-filter.lr");
         let _ := run (dir, trim, filter_full, filter, false, 0);
         let comparator := append_bytes (dir, "defaults-compare.lr");
@@ -111,17 +132,27 @@ let copy_name :=
       copy_name names leaf start (i + 1)
     )
 
-// Run the filter on one fixture with request C and append its verdict to
-// the open listing after the fixture's id.
+// A filter's input: the request byte, then the file at path.
+let request_input :=
+  | (dir buffer request path : bytes) : bytes -> (
+    let file := append_bytes (dir, "defaults-request");
+    let fd := checked (open_file (file, 577, 384), file);
+    let _ := write_part (fd, request, 0, 1);
+    let _ := source_part (fd, buffer, path);
+    let _ := checked (host_close fd, file);
+    file
+  )
+
+// Write the fixture's tree image with the parse filter, run the checker's
+// filter on it with request C and append its verdict to the open listing
+// after the fixture's id.
 let run_fixture :=
   | (dir buffer filter : bytes) (listing : u32) (id path : bytes) : u32 -> (
-    let request := append_bytes (dir, "defaults-request");
-    let fd := checked (open_file (request, 577, 384), request);
-    let _ := write_part (fd, "C", 0, 1);
-    let _ := source_part (fd, buffer, path);
-    let _ := checked (host_close fd, request);
+    let image := append_bytes (dir, "defaults-image");
+    let parse := append_bytes (dir, "defaults-parse");
+    let _ := run (dir, parse, request_input dir buffer "I" path, image, false, 0);
     let said := append_bytes (dir, "defaults-verdict");
-    let _ := run (dir, filter, request, said, false, 0);
+    let _ := run (dir, filter, request_input dir buffer "C" image, said, false, 0);
     let _ := write_part (listing, id, 0, size id);
     let _ := write_part (listing, " ", 0, 1);
     source_part (listing, buffer, said)
@@ -197,9 +228,11 @@ let main :=
     let buffer := alloc 65536;
     let parser := parser_sources dir buffer;
     let shared := shared_sources dir buffer;
-    let filter_full := filter_sources dir buffer parser shared;
+    let parse_full := parse_sources dir buffer parser;
+    let filter_full := filter_sources dir buffer (loader_sources dir buffer shared);
     let compare_full := comparator_sources dir buffer parser shared;
-    let _ := trim_sources dir filter_full compare_full;
+    let _ := trim_sources dir parse_full filter_full compare_full;
+    let _ := compile (dir, append_bytes (dir, "defaults-parse.lr"), "defaults-parse");
     let filter_source := append_bytes (dir, "defaults-filter.lr");
     let filter := compile (dir, filter_source, "defaults-check");
     let compare_source := append_bytes (dir, "defaults-compare.lr");
