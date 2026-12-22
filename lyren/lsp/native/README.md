@@ -21,7 +21,7 @@ next-dialect filters stay out of the tool archive, as the host does.
 | `lsp_server` | router prefix, `lsp/json.lr`, `lsp/docs.lr`, `lsp/tool_reply.lr`, `lsp/hints.lr`, `lsp/server.lr` |
 | `lsp_render` | shared prefix, [checker sources][checker], `lsp/render.lr` |
 | `lsp_parse` | `syntax/arena.lr`, `syntax/lexer.lr`, `syntax/expressions.lr`, `syntax/groups.lr`, `syntax/clauses.lr`, `elaborate/parse.lr` |
-| `lsp_syntax` | `syntax/arena.lr`, `elaborate/tree.lr`, `lsp/syntax.lr` |
+| `lsp_syntax` | `syntax/arena.lr`, `elaborate/tree.lr`, `lsp/syntax.lr`, `lsp/outline.lr` |
 | `check` | [C0 sources](../../bootstrap/c0/core/), `compiler/check_entry.lr` |
 | `types` | [C0 sources](../../bootstrap/c0/core/), `compiler/types.lr` |
 | `config` | `build/manifest.lr`, `build/config.lr`, `build/config_entry.lr` |
@@ -67,7 +67,8 @@ For `lsp_next_tests`, append `client.lr`, `documents.lr` and
 [next.lr](../../../tests/compiler/lsp/next.lr) from the same directory to
 another copy of the prefix. It opens next-dialect sessions over the same
 pipes: the recovery rows of the bars scenarios, a deleted and restored
-brace, UTF-16 ranges, each parser limit and the null queries.
+brace, UTF-16 ranges, each parser limit, the null queries, document
+symbols and folding ranges.
 
 Check that each binding table starts with `LRP4`. Older binders can produce
 `LRP2` and leave the scratch and anonymous-file calls as traps. Build the
