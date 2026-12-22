@@ -16,7 +16,7 @@ and prints decimals.
 | --- | --- | --- | --- |
 | all six `seed_*` | `write (expr)` for the row's `expr` | none | one byte, or exit 1 for `trap` |
 | all eight `pair_*` | [pairs.lr](pairs.lr) | the row's type, `x` and `y` | the row's `expect` verbatim |
-| exhaustive | [exhaustive.lr](exhaustive.lr) | `i1` to `i8`, `u1` to `u8` | `int 8: 65280 pairs and 256 zero divisors` |
+| exhaustive | [exhaustive.lr](exhaustive.lr) | `i1` to `i8`, `u1` to `u8` | `int 8: 65280 pairs, 256 zero divisors and 256 words` |
 | boundaries | [boundaries.lr](boundaries.lr) | none | `int 9 to 32: 336 boundary pairs and 96 literals` and the `uint` line |
 | widths | [widths.lr](widths.lr) | `i1`, `u32`, `i0`, `u33` | `1`, `32`, then exit 1 with nothing written |
 | `caught` | [pairs.lr](pairs.lr) | `u32 7 0`, adjacent `u32 7 3` | `zero_divisor`, `[2, 1, 2, 1]` |
@@ -66,6 +66,13 @@ each zero divisor is refused on its own and every other word yields
 evidence. The first disagreement prints the format, the operands, the
 operation and the expected word, then traps. Width 8 takes about half
 of a native program's fuel, so each format gets its own run.
+
+The same run reads every word with `word_parts` and requires the sign
+and magnitude that the oracle's two's complement gives it. Elaborating
+that literal with `literal_word` must give the word back. The literals
+just outside the format must be refused: M and -(M + 1) for `int w`,
+where M is half the number of words, and the word count and -1 for
+`uint w`.
 
 The fold pass stops at calls, so it never reaches the library's
 arithmetic, and the folded images of the library programs are
