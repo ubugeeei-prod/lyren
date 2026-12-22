@@ -9,21 +9,23 @@ in their documented order, then [checks.lr](checks.lr).
 | Program | Additional sources | Standard input |
 | --- | --- | --- |
 | Replay | [rewrite.lr](rewrite.lr), [breaks.lr](breaks.lr), [rename.lr](rename.lr), [rows.lr](rows.lr), [bars.lr](bars.lr), without the layout | [bars.jsonl](../../../lyren/.x/tests/bars.jsonl) |
-| Layouts | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [layouts.lr](layouts.lr) | [bars.jsonl](../../../lyren/.x/tests/bars.jsonl) |
-| Relaid | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [breaks.lr](breaks.lr), [relaid.lr](relaid.lr) | [bars.jsonl](../../../lyren/.x/tests/bars.jsonl) |
-| Equality | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [elaboration.lr](elaboration.lr) | [cases.jsonl](../../elaboration/cases.jsonl) |
-| Handlers | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [breaks.lr](breaks.lr), [steady.lr](steady.lr), [handlers.lr](handlers.lr) | [handlers.jsonl](../../../lyren/.x/tests/placement/handlers.jsonl) |
-| Scopes | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [breaks.lr](breaks.lr), [steady.lr](steady.lr), [scopes.lr](scopes.lr) | None |
+| Layouts | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [format.lr](format.lr), [rows.lr](rows.lr), [layouts.lr](layouts.lr) | [bars.jsonl](../../../lyren/.x/tests/bars.jsonl) |
+| Relaid | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [format.lr](format.lr), [rows.lr](rows.lr), [breaks.lr](breaks.lr), [relaid.lr](relaid.lr) | [bars.jsonl](../../../lyren/.x/tests/bars.jsonl) |
+| Equality | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [rows.lr](rows.lr), [elaboration.lr](elaboration.lr), without the layout | [cases.jsonl](../../elaboration/cases.jsonl) |
+| Handlers | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [rows.lr](rows.lr), [breaks.lr](breaks.lr), [steady.lr](steady.lr), [handlers.lr](handlers.lr), without the layout | [handlers.jsonl](../../../lyren/.x/tests/placement/handlers.jsonl) |
+| Settled | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [format.lr](format.lr), [rows.lr](rows.lr), [settled.lr](settled.lr) | [cases.jsonl](../../elaboration/cases.jsonl), then [handlers.jsonl](../../../lyren/.x/tests/placement/handlers.jsonl) |
+| Scopes | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [format.lr](format.lr), [breaks.lr](breaks.lr), [steady.lr](steady.lr), [scopes.lr](scopes.lr) | None |
 | Limits | [limits.lr](limits.lr) | One byte per run, `n`, `s` or `t` |
 | Drawn | [drawn.lr](drawn.lr), without the observation | None |
-| Sources | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [sources.lr](sources.lr) | The [dependent fixtures](../../dependent/), each followed by NUL |
+| Sources | [trees.lr](trees.lr), [format.lr](format.lr), [sources.lr](sources.lr) | None |
+| Aligned | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [format.lr](format.lr), [aligned.lr](aligned.lr) | The [dependent fixtures](../../dependent/), each followed by NUL |
 | Tokens | [tokens.lr](tokens.lr), without the layout | None |
 | Contents | [text.lr](../../../lyren/syntax/text.lr), [contents.lr](contents.lr), without the layout | None |
 | Bits | [rewrite.lr](rewrite.lr), [rows.lr](rows.lr), [numerals.lr](../../../lyren/syntax/numerals.lr), [bits.lr](bits.lr), without the layout | [bits.jsonl](../../../lyren/.x/tests/bits.jsonl) |
 | Agreement | [numerals.lr](../../../lyren/syntax/numerals.lr), [agree.lr](agree.lr), without the layout | None |
-| Lexical | [format.lr](format.lr), [lexical.lr](lexical.lr) | None |
-| Brackets | [format.lr](format.lr), [brackets.lr](brackets.lr) | None |
-| Corpora | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [corpora.lr](corpora.lr) | One of five [elaboration corpora](../../elaboration/) per run |
+| Lexical | [trees.lr](trees.lr), [format.lr](format.lr), [lexical.lr](lexical.lr) | None |
+| Brackets | [trees.lr](trees.lr), [format.lr](format.lr), [brackets.lr](brackets.lr) | None |
+| Corpora | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [format.lr](format.lr), [rows.lr](rows.lr), [corpora.lr](corpora.lr) | One of five [elaboration corpora](../../elaboration/) per run |
 
 The runner also builds the [filter](../../../lyren/syntax/main.lr) from
 the library. Through it, it checks a tree, a layout, a recovered source
@@ -92,6 +94,16 @@ process of their own. At that revision handlers takes 78,978, scopes
 75,715, equality 79,106, sources 78,822, corpora 75,730 and layouts
 79,581. By a54764dd the layouts program had grown to 81,665 again, so
 its rewrites moved to relaid.lr: layouts takes 79,389 and relaid 79,574.
+
+By 6ec12647 the lexer had grown and drawn took 81,789, equality 81,568,
+handlers 81,440 and sources 81,284. The output buffer now lives in
+output.lr, so drawn, which prints no tree, leaves out observe.lr. The
+equality and handler rows compare trees without the layout, from
+[trees.lr](trees.lr), and [settled.lr](settled.lr) lays their rows out in
+a process of its own. sources.lr keeps its trees, and its layouts and
+whole sources moved to [aligned.lr](aligned.lr). Then drawn takes 74,651,
+equality 68,380, handlers 68,253, settled 78,427, sources 78,243, aligned
+77,635, scopes 78,229, layouts 79,773 and relaid 79,958.
 Measure the trimmed unit of each program before the library grows.
 
 ## Equality
@@ -106,12 +118,18 @@ name, selections and a rename in a selection. Three of them are syntax
 errors in that section and must stay recovered: `true = true = true`,
 `(x := 1)` and `(x := (1, 2))`. A row whose elaboration fails for another
 reason, such as an update without write permission, must parse
-completely. Every complete row also lays out at a fixed point.
+completely.
 
 Each of the other 49 next-dialect rows, `greek` with its `α` and `→`
-included, must parse completely and settle too, whatever its
-elaboration outcome. The runner checks the summary line, `elaboration:
-18 syntax rows, 3 rejected as syntax, 49 more next rows settle`.
+included, must parse completely too, whatever its elaboration outcome.
+The runner checks the summary line, `elaboration: 18 syntax rows, 3
+rejected as syntax, 49 more next rows parse`.
+
+The program compares trees only, so its unit holds no layout.
+[settled.lr](settled.lr) reads the same corpus in another process. Every
+next-dialect row that parses completely must lay out at a fixed point
+with the same tree, and a recovered one must never be laid out:
+`settled: 64 rows at a fixed point, 3 recovered and never laid out`.
 
 ## Handlers
 
@@ -124,8 +142,10 @@ The only syntax error among them is `missing_body`, `with (alloc r)`,
 which must recover with `(missing body@14)`. The other nine rows must
 parse completely, including `not_handler` and `escape_handler`, which a
 checker rejects for their types. Each complete row must keep its tree
-when every space or token boundary becomes a line break and must lay out
-at a fixed point, which [steady.lr](steady.lr) checks. For example, `existing` reads
+when every space or token boundary becomes a line break, which
+[steady.lr](steady.lr) checks without the layout, and settled.lr lays the
+rows out: `settled: 9 rows at a fixed point, 1 recovered and never laid
+out`. A row there keeps its source under `expr`. For example, `existing` reads
 `(let x := with (alloc s) (leaf 42); with (alloc r) (x))` as a binding
 that names a scope, then a second scope:
 
@@ -137,7 +157,8 @@ that names a scope, then a second scope:
 The runner checks the summary line, `handlers: 10 rows, 1 recovered`.
 
 [scopes.lr](scopes.lr) reads twelve neighbors of the rows with the same
-check, in a process of its own: the chapter's `let x := with f a;` and
+check, and lays each complete one out at a fixed point, in a process of
+its own: the chapter's `let x := with f a;` and
 `let x := with escape;` callbacks, `with f (a);`, which the grouped
 argument turns into a scope, a selected handler, a scope as an operand,
 a match subject and a clause body, then six broken scopes. Those keep a
@@ -161,19 +182,23 @@ signature, a malformed byte and a snowman, each one error token. Four
 read a postfix `with`: `each xs with` and two clauses, the constructors
 of `new u8 with | () -> 3 | (n : u8) -> n`, a match subject that `with`
 still ends, and `new u8 with` alone, which keeps `(missing arms@11)`.
+Every complete case also lays out at a fixed point. The runner checks the
+summary line, `sources: 29 cases`.
 
-Eight layouts pin arrow alignment, sums and callbacks: three typed
+[aligned.lr](aligned.lr) runs in a process of its own. Nine layouts pin
+arrow alignment, sums and callbacks: three typed
 clauses aligned like a table, guarded arms aligned with the guard, a
 single clause, a header broken by a comment and a header one byte past
 88, which stay unaligned, the `option` declaration of the
 [language chapter](../../../lyren/.x/spec/02-language.md), one constructor
 per line, headers aligned by scalars with `α` and `→` kept, and the
-constructor clauses of a `new` declaration, one level below it.
+constructor clauses of a `new` declaration, one level below it, and a
+block that a `with` binding scopes over.
 
 It then reads the 11 top-level fixtures in
 [tests/dependent](../../dependent/). Each must parse completely, lay out
 to the same tree and format to itself. The runner checks the summary
-line, `sources: 29 cases, 9 layouts, 11 files at a fixed point`.
+line, `aligned: 9 layouts, 11 files at a fixed point`.
 
 ## Tokens
 
