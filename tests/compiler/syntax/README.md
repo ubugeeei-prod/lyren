@@ -268,8 +268,9 @@ The main lexer read `0x1f` as one error token and failed `hex`.
 Six read malformed UTF-8 in literals. A stray `ff` in text, in a raw
 string, in a hole and in a multiline string ends an error token right
 after it, so no string token holds a byte that no `str` may hold, and
-what follows lexes again, as after a line break. `e2 82` cut short by
-the closing quote leaves `82` an error token of its own. U+00E9 and
+the literal reads on to its end, which one more error token reaches, so
+`"a<ff>b"` is `error 0 3, error 3 5`. `e2 82` cut short by the closing
+quote leaves `82` an error token of its own. U+00E9 and
 U+10FFFF written out stay in their string. The main lexer, which took
 any byte above 127 into a string, fails `text_malformed`. Three more put
 a backslash before such a byte: an escaped U+00E9 stays a string, whose
@@ -296,15 +297,27 @@ token limit.
 
 Six read malformed UTF-8 in line comments, which the source profile
 diagnoses like any other byte outside UTF-8. In `// c<ff>d` the comment
-ends before `ff`, which is one error token, and `d` lexes as code, as
-after a malformed byte in a literal. `é` and U+1F600 stay in a comment.
+ends before `ff`, which is one error token, and `d` lexes as code.
+`é` and U+1F600 stay in a comment.
 `e2 82` cut short by the end and the overlong `c0 80` in a `///` comment
 are an error token per byte, and the CRLF after them is trivia again. A
 quote after the error opens a string, so the rest of the line never
 hides in the comment. In a hole the hole reads on after the comment, so
 the literal's error token ends right after the malformed byte, as after
-any other in a hole. The main lexer kept each of these bytes in its
-comment and fails `comment_malformed`.
+any other in a hole, and the rest of the literal is one more. The main
+lexer kept each of these bytes in its comment and fails
+`comment_malformed`.
+
+Four more split literals at such bytes, after the cases of line comments
+in holes. The rest of a multiline string after the byte stays in the
+literal, so its closing line closes it and `let g := 2` after it lexes
+as without the byte, also when the byte sits in a string in a hole. Two
+bytes in one string make three error tokens, and a byte that ends an
+open string leaves no empty token. The lexer before the split lexed the
+rest of each literal as code, whose closing run then swallowed the
+declaration. A lexer that kept the kind of the last piece fails
+`text_malformed`, and one that added an empty last piece fails
+`open_malformed`.
 
 One literal with 8,000 holes in a row stays one token, so the lexer
 leaves each hole before the next, and so does one multiline string of
@@ -349,7 +362,7 @@ the lexer little room to grow before the program trapped silently. Any
 other byte fails. The runner checks the summary line of each half:
 
 ```text
-tokens: 122 cases, 1 edit, 2000 random
+tokens: 126 cases, 1 edit, 2000 random
 tokens: 8000 holes and 15000 lines in one literal, 10000 unclosed
 ```
 
@@ -444,7 +457,7 @@ the arrows of its two clauses, the guard `0<x<10` spaces its chain, and
 
 ## Holes
 
-[holes.lr](holes.lr) pins 29 located trees written from rule 17 of the
+[holes.lr](holes.lr) pins 30 located trees written from rule 17 of the
 [syntax library](../../../lyren/syntax/README.md), in a process of its
 own. The rule cases come from [lyren/.x/tests](../../../lyren/.x/tests/): R220 renders
 `(+ 1 2)` in a hole, R212 a pipeline, R221 nests a literal with a hole of
@@ -467,8 +480,10 @@ at the line break in such a hole, after LF and after CRLF: the string is
 an error in the hole, `(app f (error "b))` before `(missing close@23)`.
 Two more hide the closing brace behind a line comment, after `x` and
 right after `${`, and recover the same way with the comment as trivia.
+The last puts `ff` in a string in such a hole: the literal is two error
+tokens that end at its closing line, and `(let g 2)` follows.
 The lexer before these rules made each literal an error token up to its
-open hole or string, or up to the comment's end, and its closing run
+open hole or string, the comment's end or the `ff`, and its closing run
 opened a string that swallowed `let g := 2`. None of them may be laid
 out. Every complete case lays out at a fixed point, and two layouts keep
 the bytes of a hole and keep a match in a hole from breaking the group
@@ -476,7 +491,7 @@ around it.
 
 Copies of the library that read strings as leaves, laid out a clause list in a hole
 or let a match in a hole break its group each failed one of these checks. The
-runner checks `holes: 29 cases, 2 layouts at a fixed point`. The step budget and
+runner checks `holes: 30 cases, 2 layouts at a fixed point`. The step budget and
 the token limit of holes run with the other [limits](#limits) in their own process.
 
 [edits.lr](edits.lr) follows `syntax_edit` at the tree level, without the

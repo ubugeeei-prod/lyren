@@ -216,13 +216,25 @@ let lex_line_break :=
 // error token at the top, while a multiline string reads on past an open hole.
 let hole_open := 24
 
+// The end of the scalar at i in a literal. A byte outside valid UTF-8 ends
+// an error token from register 36 right after it, and the literal reads on.
+let lex_scalar_end :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let end := lex_sequence_end b i;
+    match end == i with
+      | false -> end
+      | true  -> (
+        let _ := add_token b token_error (load_word b 36) (i + 1);
+        store_word b 36 (i + 1)
+      )
+  )
+
 // Read string text from i, or say where it failed. Text ends at the next
-// unescaped quote on its line, after any holes. With line set, i is on a
-// line of a multiline string, which ends before its line feed or at the
-// end of input and holds quotes and carriage returns as text. A line break
-// or the end of input leaves an ordinary string open, hole_open, and a byte
-// outside valid UTF-8 ends an error token. A hole reads the same in both,
-// so a string in it may carry a line on. Raw text has no escapes or holes.
+// unescaped quote on its line, after any holes, and a line break or the end
+// of input leaves it open. With line set, i is on a line of a multiline
+// string, which ends before its line feed or at the end of input and holds
+// quotes and carriage returns as text. A hole reads the same in both, so a
+// string in it may carry a line on. Raw text has no escapes or holes.
 let lex_text :=
   | (b : bytes) (i n : u32) (raw line : bool) : (u32, u32) -> (
     let c := source_byte b i;
@@ -233,12 +245,7 @@ let lex_text :=
       | 34 -> (token_string, i + 1)
       | 13 when line -> lex_text b (i + 1) n raw line
       | 13 -> (hole_open, i)
-      | _ when 127 < c -> (
-        let end := lex_sequence_end b i;
-        match end == i with
-          | true  -> (token_error, i + 1)
-          | false -> lex_text b end n raw line
-      )
+      | _ when 127 < c -> lex_text b (lex_scalar_end b i) n raw line
       | _ when raw -> lex_text b (i + 1) n raw line
       | 92 -> lex_text b (lex_escape_end b i n) n raw line
       | 36 when (source_byte b (i + 1)) == 123 -> (
@@ -296,12 +303,7 @@ let lex_hole :=
             | false -> lex_hole b end n braces
         )
         | _ when lex_line_break c -> (hole_open, i)
-        | _ when 127 < c -> (
-          let end := lex_sequence_end b i;
-          match end == i with
-            | true  -> (token_error, i + 1)
-            | false -> lex_hole b end n braces
-        )
+        | _ when 127 < c -> lex_hole b (lex_scalar_end b i) n braces
         | _ -> lex_hole b (i + 1) n braces
     )
 
@@ -378,7 +380,7 @@ let lex_escape_end :=
 // A multiline string ends on a line of spaces, tabs and exactly its opening
 // run. Too little indentation makes it one error token, and without a
 // closing line the rest of the input is one, so no line is read twice. A
-// failed hole or a malformed byte ends the error token where it failed.
+// failed hole ends the error token where it failed.
 let lex_block :=
   | (b : bytes) (first line n width : u32) (raw : bool) : (u32, u32) -> (
     let indent := lex_indent_end b line;
@@ -641,17 +643,22 @@ let lex_bom_end :=
 
 // The table ends with one end token at n, the source length or the end of a
 // hole, also when trivia runs on past the line break that left a hole open.
+// A literal that lex_scalar_end split ends in an error token from register 36.
 let lex_tokens :=
   | (b : bytes) (i n : u32) : u32 -> (
-    let start := lex_trivia b (lex_bom_end b i) n;
+    let start := store_word b 36 (lex_trivia b (lex_bom_end b i) n);
     match start < n with
       | false -> add_token b token_eof n n
       | true  -> (
         let (found, end) := lex_token b start n;
-        let kind := match found == hole_open with
-          | true  -> token_error
-          | false -> found;
-        let _ := add_token b kind start end;
+        let rest := load_word b 36;
+        let kind := match true with
+          | _ when start < rest -> token_error
+          | _ when found == hole_open -> token_error
+          | _ -> found;
+        let _ := match rest < end with
+          | true  -> add_token b kind rest end
+          | false -> 0;
         match syntax_failed b with
           | true  -> 0
           | false -> lex_tokens b end n

@@ -104,9 +104,13 @@ Deseret ranges with the kana and Han marks that XID_Start admits, so `α`,
 at the next unescaped quote on its line outside its holes. A byte
 outside valid UTF-8 in a string, raw or multiline, or in a hole ends an
 error token right after it, since a `str` holds only valid UTF-8, and
-lexing resumes there. A backslash never takes a byte above 127, so the
-scalar after it is checked whole: `"\é"` stays a string, whose escape
-text.lr rejects, and `"\<ff>"` ends an error token.
+the [source profile](../.x/spec/03-syntax.md) consumes one such byte per
+error token. The literal still reads on as if the byte were valid, and
+the rest of it, up to its quote or closing line, is one more error token,
+so `"a<ff>b" c` is `"a<ff>`, `b"` and the name `c`, and the closing line
+of a multiline string never opens another. A backslash never takes a
+byte above 127, so the scalar after it is checked whole: `"\é"` stays a
+string, whose escape text.lr rejects, and `"\<ff>"` ends an error token.
 Whitespace and `//` line comments separate tokens. A comment ends before
 a byte outside valid UTF-8, which is one error token, so malformed input
 in a comment never parses as a complete tree, and lexing resumes there
@@ -143,8 +147,8 @@ ordinary string in it that the line break leaves open, stays in the
 literal, which reads on to its closing line, and the parser gives the
 hole `(missing close)` and the open string an error, so a declaration
 after the literal keeps its tree, as in an editor while `${f "` is
-typed. Any other failed hole or a malformed byte makes the literal one
-error token up to where it failed.
+typed. Any other failed hole makes the literal one error token up to
+where it failed.
 `\$` keeps `${` as text, and a raw multiline string has no holes. The
 lines of an embedded string must carry the closing indentation of the
 outer one too.
@@ -374,6 +378,7 @@ before it.
 | `"a${)}b"`, `"${let}"` | the hole keeps a missing operand and the token as an error |
 | `"""`, `a ${x` or `a ${x // c}` and `"""` on three lines | the hole keeps `x` and `(missing close)` |
 | `"""`, `a ${f "b` and `"""` on three lines | the hole keeps `(app f (error "b))` and `(missing close)` |
+| `"""`, `a ${"b<ff>"} c` and `"""` on three lines, then `let g := 2` | the literal is two error tokens, split after `<ff>`, and `let g` stays a declaration |
 | `let f : a / x, := g` | the row keeps `(missing operand)` after its comma |
 
 A local binding that reaches the end of input or another `let` without
