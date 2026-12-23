@@ -457,8 +457,9 @@ For example, `(match a with | x -> f x; g y)` becomes
 ```
 
 The layout is a fixed point. Line breaks between tokens never change it,
-apart from comment spacing and a break before an index or named
-selection, which makes the brackets or projection an argument.
+apart from comment spacing, a break before an index or named selection,
+which makes the brackets or projection an argument, and a break between
+`raw` and a string, which makes the string an argument of `raw`.
 
 ## Limits and cost
 
