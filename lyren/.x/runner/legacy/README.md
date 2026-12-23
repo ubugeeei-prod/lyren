@@ -11,7 +11,7 @@ source bytes and the observation that
 | Family | Shards | Legacy IDs |
 | --- | --- | --- |
 | EFF.STAGE | [comptime](../../tests/effects/staging/comptime.lr), [quotation](../../tests/effects/staging/quotation.lr), [conversion](../../tests/effects/staging/conversion.lr), [initialization](../../tests/effects/staging/initialization.lr) | R037–R042, R157, P04a/b, P05a/b |
-| RUN.NUM | [addition](../../tests/evaluation/numbers/addition.lr), [division](../../tests/evaluation/numbers/division.lr), [widths](../../tests/evaluation/numbers/widths.lr), [exact](../../tests/evaluation/numbers/exact.lr), [floats](../../tests/evaluation/numbers/floats.lr), [approximation](../../tests/evaluation/numbers/approximation.lr), [constructions](../../tests/evaluation/numbers/constructions.lr) | R096–R121, R123, R125–R138, R155, P01–P03, U255, F64_1 |
+| RUN.NUM | [addition](../../tests/evaluation/numbers/addition.lr), [division](../../tests/evaluation/numbers/division.lr), [widths](../../tests/evaluation/numbers/widths.lr), [exact](../../tests/evaluation/numbers/exact.lr), [floats](../../tests/evaluation/numbers/floats.lr), [approximation](../../tests/evaluation/numbers/approximation.lr), [constructions](../../tests/evaluation/numbers/constructions.lr) | R096–R121, R123, R125–R141, R155, P01–P03, U255, F64_1 |
 | RUN.EVAL | [sharing](../../tests/evaluation/terms/sharing.lr), [order](../../tests/evaluation/terms/order.lr), [clauses](../../tests/evaluation/terms/clauses.lr), [application](../../tests/evaluation/terms/application.lr) | R142–R154, R156 |
 | TYP.PROD | [labels](../../tests/types/products/labels.lr), [defaults](../../tests/types/products/defaults.lr), [spreads](../../tests/types/products/spreads.lr), [assignment](../../tests/types/products/assignment.lr) | R158–R188, P06a/b |
 | SYN.LIT | [numerals](../../tests/syntax/literals/numerals.lr), [values](../../tests/syntax/literals/values.lr), [ranges](../../tests/syntax/literals/ranges.lr), [bytes](../../tests/syntax/literals/bytes.lr), [characters](../../tests/syntax/literals/characters.lr), [text](../../tests/syntax/literals/text.lr) | R124, R189–R203, P00, P09–P13, P15, P19, X255 |
@@ -241,7 +241,8 @@ calls in application.lr. Six observe traces, which the reader takes as
 products of texts and the runner gives back as the JSON arrays that the
 rows held. The literal adapter answers `unsupported` for all fourteen.
 R139, R140 and R141, the scale, range and generalization of numbers,
-stay for the numeric shards.
+went to the numeric shards, as [Scale and range](#scale-and-range)
+records.
 
 ## Text
 
@@ -326,3 +327,18 @@ R174's first field (E31) and at R185's first semicolon (E30). The next
 parser reads `(..a, ..b)` and `(p, q) := (q, p);`, but the next checker
 leaves a spread unsupported (`expression`) and stops at `mut` before any
 assignment, so neither concept has a next-dialect control yet.
+
+## Scale and range
+
+The rule index files R139, R140 and R141 under values and computation,
+but chapter 14 states them, so they joined RUN.NUM: R139's fixed scale
+beside the other output precision laws in approximation.lr, R140's range
+in widths.lr and R141's two instantiations of `1 / 3` beside the
+rational default in exact.lr. Each source had one ID. No chapter names
+R140's `parse_as`; chapter 14 states its range rule for literals, which
+the case applies to parsed text. The literal adapter answers
+`unsupported` for all three. With `D` the dependent checker stops at
+R141's slash (E30), and the next checker leaves `let third := 1 / 3`
+unsupported as well. R122, the dispatch of known dictionaries, is the
+last law of inference and conversion left in tests/cases; chapter 9
+states it.
