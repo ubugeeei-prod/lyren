@@ -158,7 +158,7 @@ a rejection.
 | [unmatched_domain](cases/unmatched_domain.lr) | inference_arrow | No candidate takes the bool of `bool -> u32`, so none is left: a type error, never another candidate. |
 | [unchosen_value](cases/unchosen_value.lr) | inference_arrow | The candidates are functions and a written u32 is none: a type error. |
 | [unmatched_argument](cases/unmatched_argument.lr) | inference_arrow | Passing the set to an input of type `bool -> u32` is a type error at the set too. |
-| [unknown_expected](cases/unknown_expected.lr) | inference_arrow | `some describe` meets an unknown, not the written `option (meters -> u32)`, and an unknown blocks the choice: unsupported. |
+| [unknown_expected](cases/unknown_expected.lr) | inference_arrow | The written `option (meters -> u32)` meets the result of `some` before its argument is checked, so `describe` is checked against `meters -> u32`, which chooses the meters candidate: accepted, as in full Lyren. |
 | [chosen_call](cases/chosen_call.lr) | inference_arrow | Runs: the checker accepts a call of the chosen candidate, and the meters handle selects it in the evaluator too, `value 1`. |
 | [dispatch](cases/dispatch.lr) | inference_head | Runs: the checker accepts `describe (seconds 5)`, and the evaluator runs the seconds candidate, `value 2`, rather than give the meters candidate's 1. |
 | [dependent_alias](cases/dependent_alias.lr) | inference_alias | Dependent: the same u32 and `word` clauses overlap, E40, as the next-dialect checker's coverage error says. |
@@ -287,9 +287,10 @@ Each of these changes made the replay fail.
   candidates: case several_inputs is rejected for `coverage`. Both
   `verdict: differs from the status`.
 - Leaving a set unsupported wherever a type chooses none of its
-  candidates: case unmatched_domain is unsupported, and rejecting it
-  even where an unknown blocks the choice: case unknown_expected is
-  rejected for `type`. Both `verdict: differs from the status`.
+  candidates: case unmatched_domain is unsupported, `verdict: differs
+  from the status`. Case unknown_expected once showed the other half,
+  an unknown that blocks the choice, until the written type reached the
+  argument of `some`.
 - Choosing a set's first candidate whatever the domain: case
   written_arrow is rejected for `type`, `verdict: differs from the
   status`.
