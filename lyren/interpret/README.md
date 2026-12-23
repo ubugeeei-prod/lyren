@@ -20,8 +20,8 @@ For either, concatenate `lyren/syntax/arena.lr`, then `tree.lr`,
 outcomes, events and value records that both filters read, with one LF
 between files. For the run filter, then join these files in this order.
 
-1. [values.lr](values.lr) makes values, resources and captures, and
-   adds integers.
+1. [values.lr](values.lr) makes values, resources, captures and texts
+   with the values of their holes, and adds integers.
 2. [evaluate.lr](evaluate.lr) evaluates names, calls, groups and
    sequences in frames of bindings.
 3. [guards.lr](guards.lr) runs matches and their guards, selects the
@@ -33,8 +33,11 @@ between files. For the run filter, then join these files in this order.
 5. [run.lr](run.lr) calls `main` and checks that nothing leaked.
 6. [main.lr](main.lr) is the run filter.
 
-For the observer, join [observe.lr](observe.lr), which reports a run in
-one line, and [report.lr](report.lr), the observer filter.
+For the observer, join [text.lr](../syntax/text.lr) and
+[fragments.lr](../syntax/fragments.lr) of lyren/syntax, which decode a
+literal as the lexer reads it, then [observe.lr](observe.lr), which
+reports a run in one line, and [report.lr](report.lr), the observer
+filter.
 
 Request `R` runs the unit in the image that follows it, and request `L`
 runs it the same way and also lists the text of each log entry, in
@@ -304,6 +307,62 @@ called `describe (seconds 3) + 1`, whose candidates both write
 `u8 / log`: the seconds candidate logged and gave 255, `describe`'s frame
 dropped the seconds handle, and the sum is 0.
 
+## Text
+
+A text literal runs to a value that keeps the literal and the value of
+each of its holes. The holes run once each, left to right, as
+[quotation and interpolation](../.x/spec/14-data.md#quotation-and-interpolation)
+orders them, and read their places through shared loans, so a hole never
+moves or drops what it names. The observer renders the text: it decodes
+each fragment between the holes with the lexer's
+[fragments.lr](../syntax/fragments.lr), as the checker reads the
+literal, so escapes decode, a multiline literal loses its framing line
+breaks and its closing indentation, and a raw literal keeps every byte.
+A number renders in decimal and a text through its own literal and holes.
+
+It prints a text value as a literal of its bytes spells it, in quotes. A
+quote, a backslash and a `$` take a backslash, a line break, a return, a
+tab and NUL take `\n`, `\r`, `\t` and `\0`, any other control takes
+`\u{H}` in hex, and every other byte, UTF-8 beyond ASCII included,
+stands for itself. So one line holds any text, and two texts print alike
+only when their bytes do: `"a\nb"` prints as written, while `"a\\nb"`
+and `raw "a\nb"` both print `"a\\nb"`. A log entry prints the same
+spelling without quotes.
+
+```lr
+let title :=
+  | (rule : str) (line : u32) -> """
+    rule ${rule}
+      at line ${line}
+    """
+
+let main :=
+  | () -> title "width" 88
+```
+
+```text
+$ printf R | cat - title.image | interpret | observe
+entries 0 body - drops - value "rule width\n  at line 88"
+```
+
+Each content line lost the four spaces of the closing line and kept the
+rest, so the second one starts with two. This is RUN.UNIT.018 of the
+[text cases](../.x/tests/evaluation/units/texts.lr).
+
+A text renders at most 65,536 bytes and holds texts in its holes at most
+16 deep, so a run that nests a text in itself cannot make the observer
+work without end. A text beyond either limit, a fragment that does not
+decode or a hole of another value prints `other`, never part of a text,
+since the observer renders each text once unseen before it prints it.
+Two holes of a 32,768-byte text print all 65,536 bytes, and one byte
+more prints `other`. A literal nests at most 15 texts, which the parser
+admits, but a hole may hold a text that a call made: RUN.UNIT.024 nests
+16 and renders, and RUN.UNIT.025 nests 17 and prints `other`. The
+checker accepts neither a content line short of the closing indentation
+nor a truth value in a hole. The evaluator shares a text like a number,
+so the new text that holes make takes no allocation and no drop that a
+run reports.
+
 ## Captures
 
 A clause value or a future captures, where it is made, each named
@@ -526,14 +585,15 @@ calls ran out of it and printed nothing. Before values were shared, the
 filter, and 0.65 s with the older seed lowerer. Asking whether the run
 has halted reads one byte, which every evaluation does several times.
 
-Trimmed as the replays build them, the run filter takes 73,837 of C0's
-81,919 bytes and 19,982 of its 21,999 tokens, and the observer 21,514
-bytes and 6,047 tokens. The single filter took 76,656 bytes and 20,801
-tokens. A byte that a filter writes takes a system call, and the run
-filter writes the tree again for the observer, so on darwin-01 the run
-of lookup_cost's 19,745-byte image, which took 0.16 s, takes 0.28 s and
-its report 0.03 s, and the whole execution replay takes 15.7 s instead
-of 13.5 s at best, on a host that other work shares.
+Trimmed as the replays build them, the run filter takes 74,342 of C0's
+81,919 bytes and 20,126 of its 21,999 tokens, and the observer, with
+the lexer's text decoder, 34,028 bytes and 9,824 tokens. The single
+filter took 76,656 bytes and 20,801 tokens before it was split. A byte
+that a filter writes takes a system call, and the run filter writes the
+tree again for the observer, so on darwin-01 the run of lookup_cost's
+19,745-byte image, which took 0.16 s, takes 0.28 s and its report
+0.03 s, and the whole execution replay takes 15.7 s instead of 13.5 s at
+best, on a host that other work shares.
 
 ## Not yet
 

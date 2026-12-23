@@ -66,7 +66,7 @@ own reader.
 | RUN.NUM | [Arithmetic](../spec/14-data.md#arithmetic), [integer division](../spec/16-division.md#arithmetic) | Legacy [addition](evaluation/numbers/addition.lr), [division](evaluation/numbers/division.lr), [widths](evaluation/numbers/widths.lr), [exact](evaluation/numbers/exact.lr), [floats](evaluation/numbers/floats.lr), [approximation](evaluation/numbers/approximation.lr), [constructions](evaluation/numbers/constructions.lr), [negative by negative](evaluation/numbers/negative_by_negative.lr), [negative by positive](evaluation/numbers/negative_by_positive.lr), [zero by nonzero](evaluation/numbers/zero_by_nonzero.lr), [positive by negative](evaluation/numbers/positive_by_negative.lr), [positive by positive](evaluation/numbers/positive_by_positive.lr), byte successors [00–1f](evaluation/numbers/byte_successors_00_1f.lr), [20–3f](evaluation/numbers/byte_successors_20_3f.lr), [40–5f](evaluation/numbers/byte_successors_40_5f.lr), [60–7f](evaluation/numbers/byte_successors_60_7f.lr), [80–9f](evaluation/numbers/byte_successors_80_9f.lr), [a0–bf](evaluation/numbers/byte_successors_a0_bf.lr), [c0–df](evaluation/numbers/byte_successors_c0_df.lr), [e0–fe](evaluation/numbers/byte_successors_e0_fe.lr) |
 | RUN.COST | [Resource contracts and cost queries](../spec/31-cost.md), [inductive computation](../spec/08-recursion.md#inductive-computation) | Legacy [recursion](evaluation/costs/recursion.lr), [budgets](evaluation/costs/budgets.lr) |
 | RUN.EVAL | [Declarations and scope](../spec/02-language.md#declarations-and-scope) | Legacy [sharing](evaluation/terms/sharing.lr), [order](evaluation/terms/order.lr), [clauses](evaluation/terms/clauses.lr), [application](evaluation/terms/application.lr) |
-| RUN.UNIT | [Integrated mode](../spec/30-execution.md#integrated-mode) | [Calls](evaluation/units/calls.lr), [greetings](evaluation/units/greetings.lr), [options](evaluation/units/options.lr), [failures](evaluation/units/failures.lr), [rules](evaluation/units/rules.lr), [functions](evaluation/units/functions.lr) |
+| RUN.UNIT | [Integrated mode](../spec/30-execution.md#integrated-mode) | [Calls](evaluation/units/calls.lr), [greetings](evaluation/units/greetings.lr), [options](evaluation/units/options.lr), [failures](evaluation/units/failures.lr), [rules](evaluation/units/rules.lr), [functions](evaluation/units/functions.lr), [texts](evaluation/units/texts.lr) |
 | EFF.STAGE | [Stages](../spec/09-types.md#stages) | Legacy [comptime](effects/staging/comptime.lr), [quotation](effects/staging/quotation.lr), [conversion](effects/staging/conversion.lr), [initialization](effects/staging/initialization.lr) |
 | EFF.TASK | [Sharing and asynchronous work](../spec/21-resources.md#sharing-and-asynchronous-work), [commitment](../spec/29-concurrency.md#commitment) | Legacy [tasks](effects/tasks/tasks.lr) |
 | EFF.HANDLE | [Effects and handlers](../spec/21-resources.md#effects-and-handlers) | Legacy [operations](effects/handlers/operations.lr), [resumption](effects/handlers/resumption.lr) |
@@ -292,9 +292,9 @@ the line shows the run, as in
 entries 0 body - drops - value 3, execute pass`, and the log entries of
 a run that logged, in order, after `logs`, as in `logs start,note value
 5` for RUN.UNIT.012. A unit without `main` shows `run unsupported 4`,
-the evaluator's missing entry. The line breaks of a value that spans
-lines, as a multiline text printed as written for RUN.UNIT.014, become
-spaces, so each run stays one line.
+the evaluator's missing entry. The observer spells a line break in a
+text as `\n`, and any line breaks in its output would become spaces, so
+each run stays one line.
 
 - A run says `pass` only after a check of the entire unit that passes
   by `next` and accepts. The run must complete, so its line starts with
@@ -305,11 +305,13 @@ spaces, so each run stays one line.
   run, an invalid, unsupported or exhausted one, another value or other
   entries never earn a pass. A log text with a comma or ` value ` in it
   cannot be told apart.
-- The evaluator prints a text value as the checker read its literal, not
-  decoded. A claim of a text value holds only where that spelling is the
-  value's own, as for RUN.UNIT.002. RUN.UNIT.006 decodes `\u{4c}` to L,
-  so its run stays `pending` while the line shows `"hello \u{4c}yren"`,
-  and RUN.UNIT.003 and 004 show `"hello ${name}"` for both inputs.
+- The evaluator prints a text value as a literal of its decoded bytes
+  spells them, with each hole rendered, so a claim of a text value spells
+  that value, whatever its literal's spelling. RUN.UNIT.006 decodes
+  `\u{4c}` to L and shows `"hello Lyren"`, RUN.UNIT.003 and 004 show each
+  input in the hole, and the raw literal of RUN.UNIT.023 keeps the
+  backslash that RUN.UNIT.021 decodes. A text nested more than 16 deep
+  prints `other`, so RUN.UNIT.025 stays `pending`.
 - No adapter observes events other than log entries, gives a unit's
   `default` resolutions to the evaluator or runs a `target`, so those
   runs stay `pending`.
@@ -535,8 +537,8 @@ cat lyren/syntax/arena.lr "$e"/{tree,arena,words,types,scope,ownership,effects}.
 cat lyren/syntax/arena.lr "$e"/{tree,words,print}.lr \
   lyren/interpret/{arena,values,evaluate,guards,records,run,main}.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/evaluate"
-cat lyren/syntax/arena.lr "$e"/{tree,words,print}.lr \
-  lyren/interpret/{arena,observe,report}.lr |
+cat lyren/syntax/arena.lr "$e"/{tree,words,print}.lr lyren/interpret/arena.lr \
+  lyren/syntax/{text,fragments}.lr lyren/interpret/{observe,report}.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/observe"
 g=lyren/generate
 cat lyren/syntax/arena.lr "$e/tree.lr" "$g"/{arena,emit,declarations,expressions}.lr \

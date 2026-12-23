@@ -133,7 +133,8 @@ cat loader.lr lyren/elaborate/{arena,types,scope,ownership,effects}.lr \
   | trim > checker.lr
 cat loader.lr lyren/interpret/{arena,values,evaluate}.lr \
   lyren/interpret/{guards,records,run,main}.lr | trim > evaluator.lr
-cat loader.lr lyren/interpret/{arena,observe,report}.lr | trim > observer.lr
+cat loader.lr lyren/interpret/arena.lr lyren/syntax/{text,fragments}.lr \
+  lyren/interpret/{observe,report}.lr | trim > observer.lr
 cat parser.lr lyren/elaborate/{words,print}.lr \
   tests/compiler/guards/{rows,check}.lr | trim > compare.lr
 # c0, lower and ld each unit, then:
