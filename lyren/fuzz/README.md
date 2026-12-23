@@ -20,9 +20,10 @@ fuzz fmt_next: seed 7 failed, saved .work/fuzz/fmt_next/7.lr
 A seed alone reproduces its source, so `--seed 7 --runs 1` reruns that
 case. Feed the saved file to the filter to debug it.
 
-A child process makes each batch of up to 200 runs, since one process
-keeps every run's buffers and ran out after about 3,800 parses. A batch
-that stops without a verdict fails the command, apart from a failed run.
+Each run is a child process, since one process keeps every run's
+buffers and ran out after about 3,800 parses. A run that stops without a
+verdict, on a signal for example, fails the command apart from a failed
+run.
 
 ## Sources
 

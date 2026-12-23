@@ -47,9 +47,6 @@ let fuzz_flag :=
     | _ when matches h "--seed" -> true
     | _ -> matches h "--runs"
 
-let fuzz_failed :=
-  | (result : u32) : bool -> 2147483647 < result
-
 // Exactly one line: nonempty, with its only LF at the end.
 let fuzz_line :=
   | (h : u32, i : u32) : bool -> (
@@ -81,7 +78,7 @@ let fuzz_limit :=
 // 0 passed, 1 stopped at a documented limit, 2 failed. The parse filter
 // writes a tree image or one L<reason>@<offset> line before it traps.
 let fuzz_parsed :=
-  | (result : u32) : u32 -> match fuzz_failed result with
+  | (result : u32) : u32 -> match 2147483647 < result with
     | false -> match fuzz_starts (result, "LTI3") with
       | true  -> 0
       | false -> 2
@@ -98,7 +95,7 @@ let fuzz_check :=
     match parsed with
       | 0 -> (
         let verdict := run_image (tool "lsp_check", append (literal "C", image));
-        match fuzz_failed verdict with
+        match 2147483647 < verdict with
           | true  -> 2
           | false -> match fuzz_line (verdict, 0) with
             | true  -> 0
@@ -111,10 +108,10 @@ let fuzz_check :=
 let fuzz_layout :=
   | (source : u32) : u32 -> (
     let laid := run_image (tool "fmt_next", source);
-    match fuzz_failed laid with
+    match 2147483647 < laid with
       | false -> (
         let again := run_image (tool "fmt_next", laid);
-        match fuzz_failed again with
+        match 2147483647 < again with
           | true  -> 2
           | false -> match same (laid, again) with
             | true  -> 0
@@ -136,63 +133,48 @@ let fuzz_source :=
 
 let fuzz_stop :=
   | (target seed source : u32) : u32 -> (
-    let folder := append (literal ".work/fuzz/", target);
-    let path := cat (folder, literal "/", append (digits seed, literal ".lr"));
+    let number := digits seed;
+    let leaf := cat (literal "/", number, literal ".lr");
+    let path := cat (literal ".work/fuzz/", target, leaf);
     let _ := save (path, source);
     let head := cat (literal "fuzz ", target, literal ": seed ");
-    let tail := append (literal " failed, saved ", path);
-    let _ := log (cat (head, digits seed, append (tail, literal "\n")));
+    let tail := cat (literal " failed, saved ", path, literal "\n");
+    let _ := log (cat (head, number, tail));
     process_exit 255
   )
 
-let fuzz_report :=
-  | (target first runs passed : u32) : u32 -> (
-    let head := cat (literal "fuzz ", target, literal ": ");
-    let count := append (digits runs, literal " runs from seed ");
-    let from := append (digits first, literal ", ");
-    let pass := append (digits passed, literal " passed, ");
-    let limited := append (digits (runs - passed), literal " stopped at a limit\n");
-    out (cat (head, count, cat (from, pass, limited)))
+// One run in a child, which exits with 2 when it passed and 3 when it
+// stopped at a limit. A failed run saves and names its source and exits
+// with 255.
+let fuzz_once :=
+  | (kind target seed : u32) : u32 -> (
+    let source := fuzz_source seed;
+    let verdict := fuzz_run (kind, source);
+    let _ := match verdict with
+      | 2 -> fuzz_stop target seed source
+      | _ -> 0;
+    process_exit (2 + verdict)
   )
 
-// Every pending run is a tail call, so a long run takes no stack.
-let fuzz_loop :=
-  | (kind target seed left passed : u32) : u32 ->
-    match left with
-      | 0 -> passed
-      | _ -> (
-        let source := fuzz_source seed;
-        match fuzz_run (kind, source) with
-          | 0 -> fuzz_loop kind target (seed + 1) (left - 1) (passed + 1)
-          | 1 -> fuzz_loop kind target (seed + 1) (left - 1) passed
-          | _ -> fuzz_stop target seed source
-      )
-
 // Each run leaves its buffers in the arena, and one process ran out after
-// about 3,800 parses with no word. So a child makes each batch of up to
-// 200 runs and exits with 2 plus those that passed, or 255 once it saved
-// and named a failure. Any other status, a signal included, means that
-// the batch stopped without a verdict.
-let fuzz_batches :=
-  | (kind target seed left passed : u32) : u32 ->
-    match left with
-      | 0 -> passed
-      | _ -> (
-        let batch := match left < 200 with
-          | true  -> left
-          | false -> 200;
-        let pid := host_fork 0;
-        let _ := match pid with
-          | 0 -> process_exit (2 + (fuzz_loop kind target seed batch 0))
-          | _ -> 0;
-        let status := host_wait pid;
-        let got := (status / 256) - 2;
-        match true with
-          | _ when status == 65280 -> process_exit 1
-          | _ when got < (batch + 1) ->
-            fuzz_batches kind target (seed + batch) (left - batch) (passed + got)
-          | _ -> fail "A fuzz batch stopped without a verdict."
-      )
+// about 3,800 parses with no word. So each run is a child, and the parent
+// keeps nothing of it but its status. Any other status, a signal
+// included, means that the run stopped without a verdict. Every pending
+// run is a tail call, so a long run takes no stack.
+let fuzz_loop :=
+  | (kind target seed left passed : u32) : u32 -> match left with
+    | 0 -> passed
+    | _ -> (
+      let pid := host_fork 0;
+      let _ := match pid with
+        | 0 -> fuzz_once kind target seed
+        | _ -> 0;
+      match host_wait pid with
+        | 512 -> fuzz_loop kind target (seed + 1) (left - 1) (passed + 1)
+        | 768 -> fuzz_loop kind target (seed + 1) (left - 1) passed
+        | 65280 -> process_exit 1
+        | _ -> fail "A fuzz run stopped without a verdict."
+    )
 
 let fuzz_command :=
   | (target : u32) : u32 -> (
@@ -204,6 +186,11 @@ let fuzz_command :=
     let _ := ensure ((option 7) == 0, fuzz_usage 0);
     let seed := fuzz_option ("--seed", 0);
     let runs := fuzz_option ("--runs", 100);
-    let passed := fuzz_batches kind target seed runs 0;
-    fuzz_report target seed runs passed
+    let passed := fuzz_loop kind target seed runs 0;
+    let head := cat (literal "fuzz ", target, literal ": ");
+    let count := append (digits runs, literal " runs from seed ");
+    let from := append (digits seed, literal ", ");
+    let pass := append (digits passed, literal " passed, ");
+    let limited := append (digits (runs - passed), literal " stopped at a limit\n");
+    out (cat (head, count, cat (from, pass, limited)))
   )
