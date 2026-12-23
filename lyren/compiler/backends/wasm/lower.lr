@@ -331,6 +331,8 @@ let arithmetic :=
     body t op code
   )
 
+// Read and Write, 18 and 19, use each target's own I/O, so each entry
+// file installs them.
 let instructions :=
   | (t : bytes) : u32 -> (
     let halt := body t 0 "\x00\x41\x01\x24\x03\x0b";
@@ -353,12 +355,8 @@ let instructions :=
     let call := body t 14 "\x00\x23\x00\x10\x04\x41\xff\x24\x00\x0b";
     let ret := body t 15 "\x00\x10\x05\x24\x00\x0b";
     let load := body t 16 "\x00\x10\x03\x10\x06\x2d\x00\x00\x10\x02\x0b";
-    let store := body t 17
-      "\x01\x01\x7f\x10\x03\x10\x07\x21\x00\x10\x03\x10\x06\x20\x00\x3a\x00\x00\x0b";
-    // Check capacity before the imported read can consume input.
-    let input := body t 18
-      "\x00\x23\x01\x41\x80\x80\x01\x4f\x04\x40\x00\x0b\x10\x00\x10\x02\x0b";
-    body t 19 "\x00\x10\x03\x10\x07\x10\x01\x0b"
+    body t 17
+      "\x01\x01\x7f\x10\x03\x10\x07\x21\x00\x10\x03\x10\x06\x20\x00\x3a\x00\x00\x0b"
   )
 
 let leb :=
@@ -450,9 +448,9 @@ let elements :=
     entries base end
   )
 
-// Each target has its own header and generator below, and its entry
-// file calls only those, so C0 leaves the other target's sections and
-// adapters out of the image. Both share the sections in between.
+// The sections both targets share. Each entry file holds its target's
+// types, imports, memory and exports, its Read and Write bodies and its
+// generator, so neither emitter carries the other target's code.
 let magic :=
   | (_ : u32) : u32 -> emit "\x00asm\x01\x00\x00\x00" 0
 
@@ -466,38 +464,6 @@ let table_section :=
 let global_section :=
   | (_ : u32) : u32 -> fixed 6
     "\x05\x7f\x01\x41\x00\x0b\x7f\x01\x41\x00\x0b\x7f\x01\x41\x00\x0b\x7f\x01\x41\x00\x0b\x7f\x01\x41\x00\x0b"
-
-let core_header :=
-  | (n : u32) : u32 -> (
-    let start := magic 0;
-    let types := fixed 1
-      "\x04\x60\x00\x01\x7f\x60\x01\x7f\x00\x60\x00\x00\x60\x01\x7f\x01\x7f";
-    let imports := fixed 2 "\x02\x03env\x04read\x00\x00\x03env\x05write\x00\x01";
-    let defined := functions n false;
-    let table := table_section n;
-    let memory := fixed 5 "\x01\x01\x11\x11";
-    let globals := global_section 0;
-    let export := fixed 7 "\x01\x03run\x00\x08";
-    elements n false
-  )
-
-// The command adapter allocates its stack through memory.grow.
-let wasi_header :=
-  | (n : u32) : u32 -> (
-    let start := magic 0;
-    let types := fixed 1 (
-      "\x05\x60\x00\x01\x7f\x60\x01\x7f\x00\x60\x00\x00\x60\x01\x7f\x01\x7f\x60\x04\x7f\x7f\x7f\x7f\x01\x7f"
-    );
-    let imports := fixed 2 (
-      "\x02\x16wasi_snapshot_preview1\x07fd_read\x00\x04\x16wasi_snapshot_preview1\x08fd_write\x00\x04"
-    );
-    let defined := functions n true;
-    let table := table_section n;
-    let memory := fixed 5 "\x01\x01\x11\x20";
-    let globals := global_section 0;
-    let export := fixed 7 "\x02\x06_start\x00\x08\x06memory\x02\x00";
-    elements n true
-  )
 
 // The marker of a Const, Jump, Zero or Call is the shortest signed LEB
 // of its operand. A direct call's is the shortest unsigned LEB of the
@@ -610,36 +576,4 @@ let code_section :=
     let code := section 10 length;
     let total := leb count;
     lower image table ops shared 0 count
-  )
-
-let generate_core :=
-  | (_ : u32) : u32 -> (
-    let (image, n, table) := prepared 0;
-    let prefix := core_header n;
-    code_section image table n (helper_count false)
-  )
-
-let generate_wasi :=
-  | (_ : u32) : u32 -> (
-    let (image, n, table) := prepared 0;
-    let adapters := wasi_io table;
-    let prefix := wasi_header n;
-    let code := code_section image table n (helper_count true);
-    fixed 11 "\x01\x00\x41\x80\x80\xc2\x00\x0b\x08\x0c\x80\x10\x00\x01\x00\x00\x00"
-  )
-
-// WASI adapters 9 and 10 use scratch beyond both stacks. The active
-// data segment installs a single iovec at 0x108000 pointing at 0x10800c.
-// Both calls receive a count pointer at 0x108008. Trap on nonzero errno,
-// impossible read lengths and short writes. A zero-length read means EOF.
-let wasi_io :=
-  | (t : bytes) : u32 -> (
-    let input := body t 18
-      "\x00\x23\x01\x41\x80\x80\x01\x4f\x04\x40\x00\x0b\x10\x09\x10\x02\x0b";
-    let output := body t 19 "\x00\x10\x03\x10\x07\x10\x0a\x0b";
-    let reader := body t 27 (
-      "\x01\x01\x7f\x41\x00\x41\x80\x80\xc2\x00\x41\x01\x41\x88\x80\xc2\x00\x10\x00\x04\x40\x00\x0b\x41\x00\x28\x02\x88\x80\x42\x22\x00\x41\x01\x4b\x04\x40\x00\x0b\x41\x00\x2d\x00\x8c\x80\x42\x41\x7f\x20\x00\x1b\x0b"
-    );
-    body t 28
-      "\x00\x41\x00\x20\x00\x3a\x00\x8c\x80\x42\x41\x01\x41\x80\x80\xc2\x00\x41\x01\x41\x88\x80\xc2\x00\x10\x01\x04\x40\x00\x0b\x41\x00\x28\x02\x88\x80\x42\x41\x01\x47\x04\x40\x00\x0b\x0b"
   )
