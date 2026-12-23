@@ -16,11 +16,11 @@ unit carries only what its program uses.
 | Equality | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [rows.lr](rows.lr), [elaboration.lr](elaboration.lr), without the layout | [cases.jsonl](../../elaboration/cases.jsonl) |
 | Handlers | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [rows.lr](rows.lr), [breaks.lr](breaks.lr), [steady.lr](steady.lr), [handlers.lr](handlers.lr), without the layout | [handlers.jsonl](../../../lyren/.x/tests/placement/handlers.jsonl) |
 | Settled | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [kept.lr](kept.lr), [laid.lr](laid.lr), [settled.lr](settled.lr), without the observation | [cases.jsonl](../../elaboration/cases.jsonl), then [handlers.jsonl](../../../lyren/.x/tests/placement/handlers.jsonl) |
-| Scopes | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [breaks.lr](breaks.lr), [steady.lr](steady.lr), [scopes.lr](scopes.lr) | None |
+| Scopes | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [rows.lr](rows.lr), [breaks.lr](breaks.lr), [steady.lr](steady.lr), [scopes.lr](scopes.lr), without the layout | None |
 | Limits | [limits.lr](limits.lr) | One byte per run, `n`, `s`, `t` or `h` |
 | Drawn | [kept.lr](kept.lr), [drawn.lr](drawn.lr), without the observation | None |
 | Sources | [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [sources.lr](sources.lr) | None |
-| Aligned | [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [aligned.lr](aligned.lr) | None |
+| Aligned | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [kept.lr](kept.lr), [laid.lr](laid.lr), [aligned.lr](aligned.lr), without the observation | None |
 | Fixtures | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [fixtures.lr](fixtures.lr) | The [dependent fixtures](../../dependent/), each followed by NUL |
 | Tokens | [tokens.lr](tokens.lr), without the layout or the observation | None |
 | Contents | [text.lr](../../../lyren/syntax/text.lr), [contents.lr](contents.lr), without the layout or the observation | None |
@@ -101,7 +101,10 @@ Rows of effects then added 978 bytes to the parser and 91 to the
 observation: on 74ef0c1e brackets takes 81,786, scopes 81,777,
 constructors 81,478, effects 81,033, sources 80,971, limits 80,857,
 holes 80,626 and aligned, with two layouts of rows, 80,327, so brackets
-and scopes come next.
+and scopes come next. scopes.lr then left the layout of its six complete
+cases to aligned.lr, which writes them out, and aligned.lr compares each
+layout's tree with [laid.lr](laid.lr) and leaves out observe.lr: on
+4dd6f890 scopes takes 70,157 and aligned 77,531 with 24 layouts.
 Measure the trimmed unit of each program before the library grows.
 
 ## Run on Apple silicon

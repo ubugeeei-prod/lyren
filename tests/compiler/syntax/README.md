@@ -115,8 +115,9 @@ that names a scope, then a second scope:
 The runner checks the summary line, `handlers: 10 rows, 1 recovered`.
 
 [scopes.lr](scopes.lr) reads twelve neighbors of the rows with the same
-check, and lays each complete one out at a fixed point, in a process of
-its own: the chapter's `let x := with f a;` and
+check, without the layout, in a process of its own, and
+[aligned.lr](aligned.lr) pins the layouts of the complete ones: the
+chapter's `let x := with f a;` and
 `let x := with escape;` callbacks, `with f (a);`, which the grouped
 argument turns into a scope, a selected handler, a scope as an operand,
 a match subject and a clause body, then six broken scopes. Those keep a
@@ -159,8 +160,12 @@ single clause, a header broken by a comment and a header one byte past
 per line, headers aligned by scalars with `α` and `→` kept, and the
 constructor clauses of a `new` declaration, one level below it, and a
 block that a `with` binding scopes over. Seven more lay out the
-[brackets](#brackets) forms, and two the [rows of effects](#effects).
-The runner checks the summary line, `aligned: 18 layouts at a fixed point`.
+[brackets](#brackets) forms, two the [rows of effects](#effects) and six
+the complete handler neighbors of scopes.lr. It prints no tree: each
+layout must also keep its source's tree, as [laid.lr](laid.lr) checks,
+and a copy of the layout that glues a name to the next token fails
+`table` with `tree changed`. The runner checks the summary line,
+`aligned: 24 layouts at a fixed point`.
 
 [fixtures.lr](fixtures.lr) reads the 11 top-level fixtures in
 [tests/dependent](../../dependent/) in a third process. Each must parse
