@@ -77,6 +77,8 @@ the checker.
 | [alias_mut](cases/alias_mut.lr) | alias | An alias of the prelude type `mut tree` unfolds, and `mut` has no summary. |
 | [summary_chain](cases/summary_chain.lr) | unknown | 15 types each check the next one's summary within their own. |
 | [deep_summaries](cases/deep_summaries.lr) | unknown | A 16th nested summary ends with `limit depth` instead of a native trap. |
+| [second_parameter](cases/second_parameter.lr) | unknown | `pair a b` takes `b` in a domain, so `pair u32 tree` offends in the second position. |
+| [first_parameter](cases/first_parameter.lr) | unknown | `pair tree u32` puts `tree` in the first position, which `pair` keeps positive. |
 | [record_negative](cases/record_negative.lr) | negative | A record's field `next : node -> u32` puts `node` in a domain. |
 | [record_option](cases/record_option.lr) | tree | A field `tail : option cell` is positive; the checker leaves the recursive record unsupported. |
 | [record_initializer](cases/record_initializer.lr) | unknown | A field typed by its initializer `(none : option (link -> u32))` is checked too. |
@@ -134,6 +136,7 @@ the checker.
 | [foreign_result](cases/foreign_result.lr) | tree | A constructor of `tree` states `nat`: `rejected type`. |
 | [member_result](cases/member_result.lr) | mutual | A constructor of `a` states `b`, another member. |
 | [flat_result](cases/flat_result.lr) | tree | A sum in no group is held to its own family as well. |
+| [shared_constructor](cases/shared_constructor.lr) | tree | Two sums cannot both declare `leaf`: a constructor is a declaration of the unit. |
 | [clause_descent](cases/clause_descent.lr) | subterm | The input pattern `(succ n)` decomposes the input: `drain n` is total. |
 | [clause_whole](cases/clause_whole.lr) | same | An input pattern `m` binds the whole input, so `drain m` keeps its size. |
 | [swapped_descent](cases/swapped_descent.lr) | mutual_down | `f n m` swaps the inputs and shrinks `m`: no call shrinks the input it fills, yet the loop composed with itself does. |
@@ -172,6 +175,11 @@ Each of these changes made the replay fail.
   is a stream (logged_stream), accepting an alias that unfolds into
   itself (endless_alias) and forgetting that `mut` names a type
   (alias_mut).
+- Checking every parameter of a summary at the first one's position:
+  case second_parameter becomes `accepted inductive tree`.
+- Declaring a constructor without the check for a name already
+  declared: case shared_constructor becomes `accepted inductive tree
+  inductive bush`.
 - Not unfolding a member alias: row alias is accepted, `verdict:
   differs from the status`.
 - Counting an equal input as shrinking: row same becomes `accepted total
@@ -270,5 +278,5 @@ printf R | cat - image | ./evaluator
 The trimmed group filter takes 81,854 of C0's 81,919 input bytes. On
 darwin-01 a replica of the suite's harness, whose `build` links Mach-O
 objects with the system linker, ran the whole suite in 12 to 15 s while
-other builds shared the machine, including six compilations and 106
+other builds shared the machine, including six compilations and 109
 programs.
