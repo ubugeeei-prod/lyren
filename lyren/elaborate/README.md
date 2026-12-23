@@ -422,7 +422,9 @@ not a type error.
   last, and the last before a trailing semicolon. A body whose effects
   hold an effect variable is unsupported too, since the variable may
   stand for failures that the result would tell apart. A place moved
-  inside the scope counts as moved after it.
+  inside the scope counts as moved after it, as
+  [EFF.FAIL](../.x/tests/effects/failure/discards.lr) and
+  [EFF.HANDLE](../.x/tests/effects/handlers/values.lr) show.
 - **Ownership.** A nominal value, an option of one, an exclusive loan
   and an unsolved type never copy. A consuming use moves the place, and
   any later use of it is rejected. A `ref` input lends its argument, a
@@ -433,6 +435,8 @@ not a type error.
   subject. Arms are alternatives: each starts from the moved states
   before the match, and afterwards a place counts as moved if any arm
   moved it. A declared value can be lent but never moved out.
+  [MEM.OWN](../.x/tests/ownership/owners/uses.lr) shows the moves and
+  the loans below.
 - **Borrow-checking boundary.** The call checks below cover a fragment of
   the [target algorithm](../.x/spec/26-destruction.md#borrow-checking).
   Call-local state cannot establish general region inference across loops,
@@ -465,6 +469,8 @@ not a type error.
   an attempt scope. Without regions the payload's value is not traced to
   its loans: a loan that the payload drops, as in `fail (same h; r)`,
   counts as well, while the loan of a loan input passes unchecked.
+  [EFF.FAIL](../.x/tests/effects/failure/ownership.lr) holds these
+  cases, the limits pending.
 - **Guards.** Every guard is checked in every arm and clause, whatever
   the subject. It starts with no effects and must end with none. Each
   place bound before the guard is external to it: the candidate payload,
