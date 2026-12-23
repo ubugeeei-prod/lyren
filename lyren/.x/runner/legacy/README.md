@@ -24,6 +24,7 @@ source bytes and the observation that
 | RUN.COST | [recursion](../../tests/evaluation/costs/recursion.lr), [budgets](../../tests/evaluation/costs/budgets.lr) | R043–R048 |
 | RUN.EVAL | [sharing](../../tests/evaluation/terms/sharing.lr), [order](../../tests/evaluation/terms/order.lr), [clauses](../../tests/evaluation/terms/clauses.lr), [application](../../tests/evaluation/terms/application.lr) | R065–R068, R142–R154, R156 |
 | TYP.PROD | [labels](../../tests/types/products/labels.lr), [defaults](../../tests/types/products/defaults.lr), [spreads](../../tests/types/products/spreads.lr), [assignment](../../tests/types/products/assignment.lr) | R158–R188, P06a/b |
+| SYN.GRAMMAR | [scope](../../tests/syntax/grammars/scope.lr), [expansion](../../tests/syntax/grammars/expansion.lr), [parsing](../../tests/syntax/grammars/parsing.lr) | R241–R256 |
 | SYN.LIT | [numerals](../../tests/syntax/literals/numerals.lr), [values](../../tests/syntax/literals/values.lr), [ranges](../../tests/syntax/literals/ranges.lr), [bytes](../../tests/syntax/literals/bytes.lr), [characters](../../tests/syntax/literals/characters.lr), [text](../../tests/syntax/literals/text.lr) | R124, R189–R203, P00, P09–P13, P15, P19, X255 |
 
 ## Reading a case
@@ -503,3 +504,20 @@ one ID, and every observation agrees with the current rules. The literal
 adapter answers `unsupported` for all eleven. This finishes the rule
 index's groups of concurrency and derivation and of proofs and
 patterns.
+
+## Grammars
+
+The rule index's syntax scope laws R241–R256 follow chapter 2's
+operators and extension scopes, so they form SYN.GRAMMAR: introduction,
+visibility, scope exit and re-export in scope.lr, hygiene, expansion
+types, origins, rename, free references and inspection in expansion.lr,
+and embedding, ambiguity, invalidation, formatting and agreement in
+parsing.lr. Chapter 2 states all but two nearly word for word, and
+chapter 32's editing and conformance supplies the rest: formatting
+requires idempotence (R252) and rename follows resolved identity (R251).
+R249 and R256 name the same bytes, `sql "select a"`, under different
+setups and observations, so they stay two cases with one digest; R250
+keeps its `${id}`, which a raw string preserves. The other sources had
+one ID each, and every observation agrees with the current rules. The
+literal adapter answers `unsupported` for all sixteen, which are
+scenarios whose setup is prose.
