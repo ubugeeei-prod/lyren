@@ -248,12 +248,22 @@ let unshift :=
       unshift (edits, at + 1, end)
     )
 
+// What comes before the next declaration: the start of the file, code,
+// or a block of comments on lines of their own from the byte it holds.
+// A declaration takes a blank line before it, ahead of such a block,
+// except at the start of the file.
+let lead := (
+  | file_start
+  | after_code
+  | comments_from u32
+)
+
 // State tracks the end of the last token, nesting depth, whether the
-// outer group is a sum, and the start of any leading comment block.
+// outer group is a sum, and what leads the next declaration.
 let mark :=
   | (
     b : bytes, edits : bytes, end : u32,
-    depth : u32, sum : bool, leading : u32
+    depth : u32, sum : bool, leading : lead
   ) : bool -> (
     let i := skip (b, end);
     let _ := follow (b, edits, end, i, depth);
@@ -270,12 +280,13 @@ let mark :=
     match x with
       | 0 -> outer
       | _ when prefix -> (
-        let first := match leading with
-          | _ when 0 < leading -> leading
-          | _ when end == 0 -> 0
-          | _ when newline_between (b, end, i) -> i
-          | _ -> 0;
-        mark (b, edits, line_end (b, i), depth, sum, first)
+        let block := match leading with
+          | file_start -> file_start
+          | comments_from block_start -> comments_from block_start
+          | after_code -> match newline_between (b, end, i) with
+            | true  -> comments_from i
+            | false -> after_code;
+        mark (b, edits, line_end (b, i), depth, sum, block)
       )
       | _ when separate -> (
         let _ := put (edits, 65540, 0);
@@ -287,18 +298,18 @@ let mark :=
         let after := name_end (b, name);
         let assign := skip (b, after);
         let kind := get (b, assign);
-        let at := match leading with
-          | 0 -> i
-          | _ -> leading;
-        let _ := unshift (edits, at, i);
         let _ := match leading with
-          | 4294967295 -> 0
-          | _ -> put (edits, at, gap_code blank_line);
+          | file_start -> 0
+          | after_code -> put (edits, i, gap_code blank_line)
+          | comments_from block_start -> (
+            let _ := unshift (edits, block_start, i);
+            put (edits, block_start, gap_code blank_line)
+          );
         match kind with
           | _ when after == name -> false
-          | 58 -> mark (b, edits, after, 0, false, 0)
-          | 61 -> mark (b, edits, after, 0, false, 0)
-          | 46 -> mark (b, edits, after, 0, false, 0)
+          | 58 -> mark (b, edits, after, 0, false, after_code)
+          | 61 -> mark (b, edits, after, 0, false, after_code)
+          | 46 -> mark (b, edits, after, 0, false, after_code)
           | _ -> false
       )
       | _ when pair == 14909 -> (
@@ -320,11 +331,11 @@ let mark :=
               | _ -> starts_sum (b, i + 2)
           )
           | false -> sum;
-        mark (b, edits, i + 2, depth, group, 0)
+        mark (b, edits, i + 2, depth, group, after_code)
       )
       | 40 -> (
         let _ := put (edits, 65541 + depth, 0);
-        mark (b, edits, i + 1, depth + 1, sum, 0)
+        mark (b, edits, i + 1, depth + 1, sum, after_code)
       )
       | 41 -> match outer with
         | true -> false
@@ -335,7 +346,7 @@ let mark :=
           let keep := match depth with
             | 1 -> false
             | _ -> sum;
-          mark (b, edits, i + 1, depth - 1, keep, 0)
+          mark (b, edits, i + 1, depth - 1, keep, after_code)
         )
       | _ -> (
         let _ := mark_arm (b, edits, i, depth);
@@ -356,7 +367,7 @@ let mark :=
           | _ -> i + 1;
         match next with
           | 0 -> false
-          | _ -> mark (b, edits, next, depth, sum, 0)
+          | _ -> mark (b, edits, next, depth, sum, after_code)
       )
   )
 
@@ -432,7 +443,7 @@ let ingest :=
     match x == 4294967295 with
       | true -> (
         let valid := match ok with
-          | true -> mark (b, edits, 0, 0, false, 4294967295)
+          | true -> mark (b, edits, 0, 0, false, file_start)
           | false -> false;
         match valid with
           | true -> render (b, edits, 0, crlf)
