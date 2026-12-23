@@ -80,7 +80,7 @@ It prints no tree: [laid.lr](laid.lr) compares the layout's parse with the
 source's as [kept.lr](kept.lr) does for the bars layouts, so a layout that
 glues a name to the token after it fails TYP.IDENT.003 with `tree
 changed`; one that writes `"a b"` for `"a  b"` fails with `a string changed`.
-kept.lr reads levels and arrow columns from the text alone, outside
+[levels.lr](levels.lr) reads levels and arrow columns from the text alone, outside
 holes, as layout rules give them: one closing a group a level deeper fails
 `shared_cell`, one with bars beside their `with` fails usage `branches`,
 and one that pads no arrow fails `relation_guard`. Those two rows are now
@@ -164,7 +164,7 @@ the complete handler neighbors of scopes.lr, `new u8 with` among the
 first nine, and three the [constructor results](#constructors). The
 book's console record, a product, stays on its line, its `read_text` joins its
 signature on the line of its `let`, and a callback in a hole keeps its bytes,
-which kept.lr's levels skip. It prints no tree: each layout must also keep its
+which levels.lr skips. It prints no tree: each layout must also keep its
 source's tree, as [laid.lr](laid.lr) checks, and a copy of the layout that
 glues a name to the next token fails `table` with `tree changed`. The runner
 checks `aligned: 39 layouts at a fixed point`.
@@ -594,7 +594,7 @@ twentieth round nests 12 to 19 groups around `x`. Each parse keeps:
 - a complete tree lays out to text that changes only whitespace, so the
   other bytes, comments among them, come back in order;
 - that text parses to the same nodes in the same order, apart from their
-  spans, lays out to itself and keeps kept.lr's levels.
+  spans, lays out to itself and keeps the levels that levels.lr reads.
 
 The noise holds `//c` and `///d`, each with its line break. A multiline
 string, `.0` and `raw` with its line break meet what the layout keeps
@@ -608,5 +608,6 @@ group a level deeper the last on `[ | x -> (`, and the layouts before
 native heap, and 1,000 rounds leave room in the native fuel: 1,500 finish.
 A digit joined to a name, as `0x` or `9xs`, is one error token. The runner checks
 `drawn: 1000 sources, 379 complete and laid out, 591 recovered, 30 at the depth limit`.
-It prints no tree, so its unit leaves out observe.lr and takes the
-parser, the output buffer and the layout: 77,883 of C0's 81,919 bytes.
+It prints no tree, so its unit leaves out observe.lr and takes the parser,
+the output buffer, the layout, kept.lr and levels.lr: 77,597 of C0's
+81,919 bytes and 21,763 tokens, below the 21,999 at which C0 reports E5.
