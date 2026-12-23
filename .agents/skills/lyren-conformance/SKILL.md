@@ -28,8 +28,9 @@ increase coverage authorizes this loop within the requested scope.
    Otherwise list partitions, mandatory interactions, exclusions and the
    residual space. Cover every pair and higher-order interactions named
    by the rule. Keep seeds and minimized counterexamples reproducible.
-4. Write data in Lyren under tests. Use the [reader](../../../tests/conformance/ir.lr)
-   and register each shard in the document runner. Preserve old IDs and
+4. Write data in Lyren in the [family directory](../../../tests/conformance/README.md#finding-work).
+   Use the [reader](../../../tests/conformance/ir.lr) and register each
+   shard in the document runner. Preserve old IDs and
    existing readers until equivalent coverage is demonstrated. Never
    hand-maintain a second JSONL oracle. Add adapters in Lyren. Check the
    exact stage, identity and result. Never execute rejected code.
