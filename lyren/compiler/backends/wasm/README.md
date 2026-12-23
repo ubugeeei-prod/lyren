@@ -91,7 +91,9 @@ Store would. A leave without its Return runs record by record.
 A Call whose target starts either helper pushes its return address and
 calls that helper's function directly, so the helper's first record
 needs no dispatch of its own. A Call of any other record stays an
-ordinary Call.
+ordinary Call. The emitter decides each record's function once, before
+it sizes the code: one pass finds where a helper or step starts, which
+only a Const can, and a second gives each Call its target's choice.
 
 Such a function sets global 3 to the number of its further records: 30,
 60, 5 or 6, or 31 or 61 after a direct call. The run loop charges them
