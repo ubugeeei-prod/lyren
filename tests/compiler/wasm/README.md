@@ -83,6 +83,7 @@ harness or host self-test entry belongs in this translation unit.
 | 119–122 | A leave entered by Jump, whose Return finds no address, a leave without its Return that must stay record by record, and a leave at depths 4,093 and 4,094 |
 | 123–124 | Constants on both sides of every signed LEB width, positive and negative, written as four bytes each, and a Jump, Call and Zero to targets 8,192, 63, 8,191 and 64 in an 8,195-record image |
 | 125–139 | Fuel runs in the engine: cases 0, 12, 21 and 27 with a budget on each side of every Write and the Halt |
+| 140 | Compile [calls.lr](calls.lr) with C0: a pair of result words, a bytes argument, three arguments, a self tail call, recursion and a sum result. It writes `ABC{DEF?` natively and as both modules in the engine, and both modules pass the static reader |
 
 [Cases](cases.lr) independently classify B0 before either emitter sees it.
 Malformed B0 must cause exit 1 with empty stdout and stderr on both
@@ -110,7 +111,7 @@ the two core binaries and planning. It does not package components.
 
 ## Execution in the reference engine
 
-Cases 18, 19, 21 and 76 to 124 run each program three ways: natively
+Cases 18, 19, 21, 76 to 124 and 140 run each program three ways: natively
 through `LOWER0`, and as the wasm1 module and the WASI command in the
 reference engine. All three must give the status and output that the
 case states from the B0 draft. Halt is status 0 and a trap status 1. The
