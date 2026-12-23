@@ -24,9 +24,17 @@ let source_bound := (
   | no_back
 )
 
+// A step_by has a back over an exact input whose items are its source's
+// steps, as Rust's StepBy over an ExactSizeIterator: back pulls can then
+// find the last item aligned with the stride.
+let stepwise_back :=
+  | (inner : pipeline) : source_bound -> match steps_left inner 0 with
+    | steps _      -> back_of inner
+    | not_stepwise -> no_back
+
 // Where the source under stateless stages ends. The stages that keep
 // state count from the front, so a traversal with any of them has no back,
-// and neither has a cycle, which never ends.
+// and neither has a cycle, which never ends; step_by is the exception.
 let back_of :=
   | (stages : pipeline) : source_bound -> match stages with
     | span_until high          -> bound_at high
@@ -47,7 +55,7 @@ let back_of :=
     | skipping_while _         -> no_back
     | mapping_while _          -> no_back
     | scanning _               -> no_back
-    | stepping _               -> no_back
+    | stepping (_, inner)      -> stepwise_back inner
     | flattening _             -> no_back
 
 let ends_from :=
@@ -57,7 +65,8 @@ let ends_from :=
 
 // Both ends of the items of the traversal not yet pulled, or ends_refused
 // for one with a stage that keeps state. A take or a skip over an exact
-// input is settled into its source first, as reverse does.
+// input is settled into its source first, as reverse does, and a step_by
+// over one keeps its state for its front pulls.
 let double_ended :=
   | (traversal (stages, cursor) : traversal) : ends_made ->
     match settled stages cursor with
@@ -75,9 +84,66 @@ let ended :=
   | (stages : pipeline) (cursor : u32) : step ->
     step (done, 0, traversal (stages, cursor))
 
+// Whether the source under stages counts up, as spans and listings do,
+// or down, as their reversals do.
+let rises :=
+  | (stages : pipeline) : bool -> match stages with
+    | span_until _             -> true
+    | listed _                 -> true
+    | scalars_until _          -> true
+    | span_down _              -> false
+    | listed_down _            -> false
+    | scalars_down _           -> false
+    | filtered (_, inner)      -> rises inner
+    | mapped (_, inner)        -> rises inner
+    | filter_mapped (_, inner) -> rises inner
+    | counted (_, inner)       -> rises inner
+    | cycling _                -> true
+    | taking _                 -> true
+    | chained _                -> true
+    | dropping _               -> true
+    | taking_while _           -> true
+    | skipping_while _         -> true
+    | mapping_while _          -> true
+    | scanning _               -> true
+    | stepping _               -> true
+    | flattening _             -> true
+
+// The source steps between the two ends.
+let items_between :=
+  | (up : bool) (front back : u32) : u32 -> match up with
+    | true  -> match front < back with
+      | true  -> back - front
+      | false -> 0
+    | false -> match back < front with
+      | true  -> front - back
+      | false -> 0
+
+// A back pull of a step_by. Counted from the front, its items are the
+// one after to_drop and every stride after it, so the last of them is
+// pulled at once and the items after it are passed over, as Rust's
+// StepBy pulls nth_back. The state, which front pulls spend, stays.
+let aligned_back :=
+  | (state : bytes) (stages inner : pipeline) (front back : u32) : step -> (
+    let up := rises inner;
+    let count := items_between up front back;
+    let stride := read_word state 0;
+    let to_drop := read_word state 1;
+    match to_drop < count with
+      | false -> ended stages back
+      | true  -> (
+        let after_first := (count - 1) - to_drop;
+        let last := to_drop + (stride * (after_first / stride));
+        let new_back := match up with
+          | true  -> front + (last + 1)
+          | false -> front - (last + 1);
+        rewrap stages (pull_back inner front new_back)
+      )
+  )
+
 // A front pull: the source ends at back instead of its own bound. The
 // step's cursor is the new front. double_ended refuses the stages that
-// keep state, so ends built by hand around them only end.
+// keep state but step_by, so ends built by hand around them only end.
 let pull_front :=
   | (stages : pipeline) (front back : u32) : step -> match stages with
     | span_until _              -> match front < back with
@@ -115,7 +181,8 @@ let pull_front :=
     | skipping_while _          -> ended stages front
     | mapping_while _           -> ended stages front
     | scanning _                -> ended stages front
-    | stepping _                -> ended stages front
+    | stepping (state, inner)   ->
+      stride_item state stages (pull_front inner front back)
     | flattening _              -> ended stages front
 
 // A back pull, the mirror of pull_front. The step's cursor is the new back.
@@ -156,7 +223,7 @@ let pull_back :=
     | skipping_while _          -> ended stages back
     | mapping_while _           -> ended stages back
     | scanning _                -> ended stages back
-    | stepping _                -> ended stages back
+    | stepping (state, inner)   -> aligned_back state stages inner front back
     | flattening _              -> ended stages back
 
 // iter.next from the front.
@@ -174,7 +241,8 @@ let next_back :=
   )
 
 // The source of stages with its bound moved to back, under the same
-// stages. The stages that keep state have no back and stay as they are.
+// stages. The stages that keep state have no back and stay as they are,
+// but a step_by, whose state counts from the front.
 let bounded_at :=
   | (stages : pipeline) (back : u32) : pipeline -> match stages with
     | span_until _              -> span_until back
@@ -196,7 +264,7 @@ let bounded_at :=
     | skipping_while _          -> stages
     | mapping_while _           -> stages
     | scanning _                -> stages
-    | stepping _                -> stages
+    | stepping (state, inner)   -> stepping (state, bounded_at inner back)
     | flattening _              -> stages
 
 // The items left between the ends as a traversal from the front, for the
