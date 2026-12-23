@@ -150,6 +150,9 @@ bindings that merely pass a result along.
   native tooling suite checks every tracked file. Split along
   responsibilities while a reader can still follow each part on its own.
   Keep the whitespace and examples that make the code readable.
+- Lead with the entry point or public operation, then show the steps it
+  calls, down to the concrete helpers. In S0, give forward calls explicit
+  signatures. Keep local bindings and initialization in dependency order.
 - Leave one blank line between top-level `let` declarations. Keep related
   local bindings together. Inside a function, use blank lines only to
   separate distinct groups of work.

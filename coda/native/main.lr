@@ -1,23 +1,41 @@
 // The one-shot compiler streams the module to stdout. Session builds
 // leave this file out and write the same sections into owned storage.
-let leb :=
-  | (n : u32) : u32 -> match n < 128 with
-    | true  -> write n
-    | false -> (
-      let _ := write (128 + (n % 128));
-      leb (n / 128)
-    )
+let main :=
+  | (_ : u32) -> compile_wire (alloc 982100)
 
-let parameter_types :=
-  | 0 -> 0
-  | n -> (
-    let _ := write 127;
-    parameter_types (n - 1)
+// Only function declarations introduce a second opening brace. The
+// verifier has proved that every interned name has one declaration.
+let compile_wire :=
+  | (b : bytes) : u32 -> (
+    let _ = verify_input b;
+    let first = after_token b 0 123;
+    let count = value_at (b, 820200);
+    let public = index_functions b first count 0;
+    let live = reachable b 0 public;
+    let longest = group_lengths b live 0;
+    let sorted = sort_names b longest 0;
+    let numbered = number_functions b sorted 0;
+    emit_module b numbered public
+  )
+
+let emit_module :=
+  | (b : bytes) (n public : u32) : u32 -> (
+    let (types, signatures) = number_types b 0 0 0;
+    let (refs, names, code) = prepare_sections b 0 n 0 0 0;
+    let _ = emit ("\x00asm\x01\x00\x00\x00", 0);
+    let _ = vector_header 1 types signatures;
+    let _ = emit_types b 0;
+    let _ = vector_header 3 n refs;
+    let _ = emit_signatures b 0 n;
+    let _ = vector_header 7 public names;
+    let _ = emit_exports b 0 n;
+    let _ = vector_header 10 n code;
+    emit_bodies b 0 n
   )
 
 // Vector payload lengths below exclude the unsigned element count.
 let vector_header :=
-  | (id count length : u32) -> (
+  | (id count length : u32) : u32 -> (
     let _ = write id;
     let _ = leb (length + (leb_width count));
     leb count
@@ -39,6 +57,14 @@ let emit_types :=
       emit_types b (args + 1)
     )
 
+let parameter_types :=
+  | (n : u32) : u32 -> match n with
+    | 0 -> 0
+    | _ -> (
+      let _ := write 127;
+      parameter_types (n - 1)
+    )
+
 let emit_signatures :=
   | (b : bytes) (i n : u32) : u32 -> match i == n with
     | true  -> 0
@@ -46,16 +72,6 @@ let emit_signatures :=
       let _ = leb (type_index b (live_slot b i));
       emit_signatures b (i + 1) n
     )
-
-let emit_export :=
-  | (b : bytes) (slot i : u32) -> (
-    let name = spelling b slot;
-    let end = seek b name 0;
-    let _ = leb (end - name);
-    let _ = emit_range b name end;
-    let _ = write 0;
-    leb i
-  )
 
 let emit_exports :=
   | (b : bytes) (i n : u32) : u32 -> match i == n with
@@ -68,24 +84,14 @@ let emit_exports :=
       emit_exports b (i + 1) n
     )
 
-let emit_locals :=
-  | 0 -> write 0
-  | n -> (
-    let _ = write 1;
-    let _ = leb n;
-    write 127
-  )
-
-let emit_body :=
-  | (b : bytes) (slot : u32) -> (
-    let start = block_start b slot;
-    let length = value_at (b, (spelling b slot) - 6);
-    let _ = leb (body_length b slot);
-    let _ = emit_locals (value_at (b, start - 3));
-    let _ = emit_range b start (start + length);
-    let _ = write 32;
-    let _ = leb (value_at (b, start - 6));
-    write 11
+let emit_export :=
+  | (b : bytes) (slot i : u32) : u32 -> (
+    let name = spelling b slot;
+    let end = seek b name 0;
+    let _ = leb (end - name);
+    let _ = emit_range b name end;
+    let _ = write 0;
+    leb i
   )
 
 let emit_bodies :=
@@ -96,35 +102,31 @@ let emit_bodies :=
       emit_bodies b (i + 1) n
     )
 
-let emit_module :=
-  | (b : bytes) (n public : u32) -> (
-    let (types, signatures) = number_types b 0 0 0;
-    let (refs, names, code) = prepare_sections b 0 n 0 0 0;
-    let _ = emit ("\x00asm\x01\x00\x00\x00", 0);
-    let _ = vector_header 1 types signatures;
-    let _ = emit_types b 0;
-    let _ = vector_header 3 n refs;
-    let _ = emit_signatures b 0 n;
-    let _ = vector_header 7 public names;
-    let _ = emit_exports b 0 n;
-    let _ = vector_header 10 n code;
-    emit_bodies b 0 n
+let emit_body :=
+  | (b : bytes) (slot : u32) : u32 -> (
+    let start = block_start b slot;
+    let length = value_at (b, (spelling b slot) - 6);
+    let _ = leb (body_length b slot);
+    let _ = emit_locals (value_at (b, start - 3));
+    let _ = emit_range b start (start + length);
+    let _ = write 32;
+    let _ = leb (value_at (b, start - 6));
+    write 11
   )
 
-// Only function declarations introduce a second opening brace. The
-// verifier has proved that every interned name has one declaration.
-let compile_wire :=
-  | (b : bytes) -> (
-    let _ = verify_input b;
-    let first = after_token b 0 123;
-    let count = value_at (b, 820200);
-    let public = index_functions b first count 0;
-    let live = reachable b 0 public;
-    let longest = group_lengths b live 0;
-    let sorted = sort_names b longest 0;
-    let numbered = number_functions b sorted 0;
-    emit_module b numbered public
-  )
+let emit_locals :=
+  | (n : u32) : u32 -> match n with
+    | 0 -> write 0
+    | _ -> (
+      let _ = write 1;
+      let _ = leb n;
+      write 127
+    )
 
-let main :=
-  | (_ : u32) -> compile_wire (alloc 982100)
+let leb :=
+  | (n : u32) : u32 -> match n < 128 with
+    | true  -> write n
+    | false -> (
+      let _ := write (128 + (n % 128));
+      leb (n / 128)
+    )
