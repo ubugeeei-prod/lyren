@@ -229,6 +229,41 @@ let x64_pack_string :=
     x64_place_word (out, based, address_home, address_from, 0, 8)
   )
 
+// A C string whose declaration lets a null address stand for no string:
+// the empty value goes as a null address, any other as x64_pack_string
+// places it. mov r11d, its size, test r11d, r11d and jnz past the empty
+// path, which places r11, still 0, and jmps past the other. Both jumps are
+// written once their targets are known; neither path is longer than 127
+// bytes.
+let x64_pack_none :=
+  | (out : bytes, at : u32, length : u32, pieces : c_pieces, k : u32, words : u32)
+    : (bool, u32) -> (
+    let displacement := 256 - (4 * (words - k));
+
+    let (address_from, address_home) := x64_piece (pieces, 0);
+
+    let sized := x64_byte (out, x64_three (out, at, 68, 139, 91), displacement + 4);
+
+    let tested := x64_three (out, sized, 69, 133, 219);
+
+    let branched := x64_two (out, tested, 117, 0);
+
+    let (empty, nulled) :=
+      x64_place_word (out, branched, address_home, address_from, 0, 8);
+
+    let jumped := x64_two (out, nulled, 235, 0);
+
+    let _ := put (out, tested + 1, jumped - branched);
+
+    let (fine, packed) := x64_pack_string (out, jumped, length, pieces, k, words);
+
+    let _ := put (out, nulled + 1, packed - jumped);
+
+    match empty with
+      | true  -> (fine, packed)
+      | false -> (false, packed)
+  )
+
 // Place every argument from word first on. A callback goes to C as Lyren
 // code holds it, the code pointer and the context that C code gave it,
 // neither checked nor changed. So does an owned span that C code gave:
@@ -236,8 +271,8 @@ let x64_pack_string :=
 // which stay behind, then the original address, length, context and
 // release function, which cross. Lyren code has no release function of its
 // own, so it has no owned span of its own to give. A C string goes to C as
-// the address of a bytes value that holds its terminator. None goes as a
-// null address yet: a declaration that allows one is refused.
+// the address of a bytes value that holds its terminator, or, where its
+// declaration allows it, the empty value as a null address.
 let x64_pack_all :=
   | (out : bytes, at : u32, params : c_params, passed : c_passed, first : u32,
      words : u32) : (bool, u32) -> match passed with
@@ -278,11 +313,9 @@ let x64_pack_all :=
           | false -> (false, packed)
       )
       | c_string_param (_, n, policy, rest) -> (
-        let (scanned, packed) := x64_pack_string (out, at, n, pieces, first, words);
-
-        let fine := match policy with
-          | c_never_null   -> scanned
-          | c_null_as_none -> false;
+        let (fine, packed) := match policy with
+          | c_never_null   -> x64_pack_string (out, at, n, pieces, first, words)
+          | c_null_as_none -> x64_pack_none (out, at, n, pieces, first, words);
 
         match fine with
           | true  -> x64_pack_all (out, packed, rest, later, first + 2, words)
