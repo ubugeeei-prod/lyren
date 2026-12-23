@@ -138,6 +138,7 @@ Each case changes one thing next to a row or another case.
 | [depth_records](cases/depth_records.lr) | record_failure | Records whose initializers construct the next one, 28 deep, end with `limit 7` too. |
 | [call_values](cases/call_values.lr) | lookup_cost | 5,555 calls fit in the 4,096 value records, since a callee and a discarded unit are shared. |
 | [call_budget](cases/call_budget.lr) | call_values | 22,220 calls end with `limit 6` while native fuel is left, instead of stopping without a line. |
+| [capture_budget](cases/capture_budget.lr) | call_budget | Placing ten owned captures by their first uses in a long body spends the steps: `limit 6` where the clause value starts, with no owner left half moved. |
 | [capture_view](cases/capture_view.lr) | capture_resource | A clause that names a view of a handle keeps it, since nothing can consume a loan, and the owner's frame drops the handle once. |
 | [capture_dangling](cases/capture_dangling.lr) | capture_view | A returned clause keeps its view after the owner dropped the handle, and calling it reads the dropped handle: `invalid 5`. The checker accepts it. |
 | [view_subject](cases/view_subject.lr) | capture_view | A captured view as a match subject gives a loan, and the match drops nothing. |
@@ -266,6 +267,9 @@ Each of these changes made the replay fail when its cases were added.
   values were shared.
 - Keeping 200,000 steps with shared values. Case call_budget then spends
   the native fuel, and the evaluator's filter exits 1 with no line.
+- Stopping the placement of owned captures without ending the run, as
+  #1160 did. Case capture_budget then leaves owners half moved, and
+  the run ends `invalid 3` at the end of the program instead of `limit 6`.
 - Treating a view like an owner when a clause value, a future or a
   partial application is made. Cases capture_view, future_view,
   cell_view and partial_view then end `unsupported 5`, as before views
@@ -416,6 +420,6 @@ printf L | cat - image | ./evaluator
 ```
 
 On darwin-01 a replica of the suite's harness, whose `build` links
-Mach-O objects with the system linker, ran the whole suite in 21.4 s
+Mach-O objects with the system linker, ran the whole suite in 34.1 s
 while the six other evaluator suites ran, including five compilations
-and 119 programs.
+and 120 programs.
