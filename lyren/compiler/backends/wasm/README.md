@@ -62,6 +62,24 @@ index and calls push return indices to a separate stack. There is no
 runtime B0 decoder. This design trades function count and indirect-call
 overhead for simple lowering of arbitrary control flow.
 
+C0 reads every local through a 31-record word load and writes it through
+a 61-record word store, both placed after the entry Jump and both
+running straight to their Return. A record that starts either exact
+sequence lowers to one function that does the whole helper: it pops its
+operands, makes the checks of the helper's records, stores or pushes the
+word, then returns to the saved address. It traps on an empty operand
+stack, a peak of three operands above it, a byte at or past 1 MiB, a
+stored offset above 255 or a Return without an address. The store
+reloads both frame bytes before each byte it writes, so a store that
+changes them moves its next byte, as the records do. The records after
+the first keep their own functions for any other entry.
+
+Such a function sets global 3 to the number of its further records, 30
+or 60. The run loop charges them in one step, and too little fuel traps
+as the first unpaid record would. Halt sets global 3 to 1. A local read
+costs three dispatches (Const, Call and the load) instead of 33. Stack
+slots above the top and memory after a trap are not part of the result.
+
 The initial 17-page memory holds 1 MiB of user bytes followed by
 two stacks of 4,096 words. WASI commands permit growth up to 32 pages for the component adapter. B0 access remains bounded to the first MiB. The budget is five billion B0 instructions.
 Host I/O wait time is outside the budget.
