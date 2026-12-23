@@ -248,6 +248,19 @@ value, so it takes the copy that a projection gives, and the record
 stays in place. In case owner_hole the field is a handle, which does not
 copy, and reading it in place would need a place inside the record.
 
+The last two cases end a clause body under `: u8 / log` with a sequence:
+
+```text
+a sequence ends in the type expected of it
+a numeral beyond that type is a type error there
+```
+
+In case sequence_end the last element, `255`, checks against the
+clause's result after `log "noted"`, so it is an octet. The checker once
+synthesized the last element as a `u32` and rejected the clause for
+`type` at its body. In case sequence_wide `256` is no octet, a type
+error at the numeral itself, byte 130.
+
 Before the walks of a call's arguments, a sequence's elements and a
 string's holes ended at the first verdict, the checker kept walking each
 ring after its first verdict until the native fuel ran out, and the
@@ -317,4 +330,5 @@ On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite in about
 15 s of wall time and 4.6 s of user time, including four compilations,
 46 fixtures, the 432 programs of the numeral matrix, the five cyclic
-images, the three text cases and the two field cases.
+images, the three text cases, the two field cases and the two sequence
+cases.
