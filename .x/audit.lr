@@ -1,6 +1,9 @@
 // Link after lsp/common.lr and lsp/json.lr. Input sections are JSONL laws,
 // case paths and JSONL cases. Separate sections with one empty line.
 // Emit a strict sha256sum list only for checked file names and digests.
+// Each ID moves through states: 1 for a law, 2 for a file in tests/cases
+// and 3 for its row, which a law reaches directly when a legacy case of
+// lyren/.x/tests holds its example. Every ID must end at 3.
 let next_line : (bytes, u32) -> u32 =
   | (b, n) -> (
     let x = read 0;
@@ -126,12 +129,14 @@ let laws : (bytes, bytes, u32) -> u32 =
 let case_suffix : (bytes, u32) -> u32 =
   | (b, p) -> require (equal (b, p, ".lr", 0, 3))
 
+// The files of tests/cases and their number. settled requires a row for
+// each of them.
 let files : (bytes, bytes, u32) -> u32 =
   | (ids, b, count) -> (
     let n = next_line (b, 0);
     match n with
-      | 0 -> require (count == 1386)
-      | 4294967295 -> require (count == 1386)
+      | 0 -> count
+      | 4294967295 -> count
       | _ -> (
         let _ = require (count < 1386);
         let _ = require ((n - 16) < 10);
@@ -200,8 +205,9 @@ let digest_chars : (bytes, u32, u32) -> u32 =
       digest_chars (b, p + 1, n - 1)
     )
 
-let checksum : (bytes, u32, u32) -> u32 =
-  | (b, obj, file) -> (
+// A file name follows its digest after the directory that holds it.
+let checksum : (bytes, u32, u32, bytes) -> u32 =
+  | (b, obj, file, directory) -> (
     let digest = text_field (b, obj, "sha256");
     let _ = require ((length (b, digest)) == 64);
     let start = (start_at (b, digest)) + 1;
@@ -211,9 +217,42 @@ let checksum : (bytes, u32, u32) -> u32 =
       | true  -> write 256
       | false -> 0;
     let _ = send (b, start, 64);
-    let _ = emit "  tests/";
+    let _ = emit directory;
     let _ = send (b, (start_at (b, file)) + 1, length (b, file));
     write 10
+  )
+
+// A manifest row names its own file, tests/cases/ID.lr.
+let manifest_file : (bytes, bytes, u32, (u32, u32, u32)) -> u32 =
+  | (ids, b, obj, named) -> (
+    let (p, n, file) = named;
+    let _ = transition (ids, b, p, n, 2, 3);
+    let start = (start_at (b, file)) + 1;
+    let _ = require ((length (b, file)) == (n + 9));
+    let _ = require (equal (b, start, "cases/", 0, 6));
+    let _ = require (equal (b, start + 6, b, p, n));
+    let _ = case_suffix (b, (start + 6) + n);
+    checksum (b, obj, file, "  tests/")
+  )
+
+// The row of a legacy case names the case and a file that ends in /ID.lr,
+// where the runner wrote the decoded source. A law example moves from its
+// law straight to its row, so no file may remain for it in tests/cases.
+let legacy_file_row : (bytes, bytes, u32, (u32, u32, u32)) -> u32 =
+  | (ids, b, obj, named) -> (
+    let (p, n, file) = named;
+    let _ = nonempty (b, obj, "case");
+    let before = match get (b, p) with
+      | 82 -> 1
+      | _  -> 0;
+    let _ = transition (ids, b, p, n, before, 3);
+    let _ = require ((n + 4) < (length (b, file)));
+    let start = (start_at (b, file)) + 1;
+    let leaf = (start + (length (b, file))) - (n + 4);
+    let _ = require ((get (b, leaf)) == 47);
+    let _ = require (equal (b, leaf + 1, b, p, n));
+    let _ = case_suffix (b, (leaf + 1) + n);
+    checksum (b, obj, file, "  ")
   )
 
 let audit_case : (bytes, bytes, u32) -> u32 =
@@ -222,15 +261,12 @@ let audit_case : (bytes, bytes, u32) -> u32 =
     let file = nonempty (b, obj, "file");
     let p = (start_at (b, id)) + 1;
     let n = length (b, id);
-    let _ = transition (ids, b, p, n, 2, 3);
-    let start = (start_at (b, file)) + 1;
-    let _ = require ((length (b, file)) == (n + 9));
-    let _ = require (equal (b, start, "cases/", 0, 6));
-    let _ = require (equal (b, start + 6, b, p, n));
-    let _ = case_suffix (b, (start + 6) + n);
+    let named = (p, n, file);
+    let _ = match field (b, obj, "case") with
+      | 0 -> manifest_file (ids, b, obj, named)
+      | _ -> legacy_file_row (ids, b, obj, named);
     let _ = form_check (b, obj);
     let accepted = expectation (b, obj);
-    let _ = checksum (b, obj, file);
     match get (b, p) with
       | 80 -> (
         let _ = require (n == 4);
@@ -243,13 +279,26 @@ let audit_case : (bytes, bytes, u32) -> u32 =
       | _ -> 0
   )
 
+// Every interned ID ended at its row: no law lacks a case and no file in
+// tests/cases lacks a row.
+let settled : (bytes, u32) -> u32 =
+  | (ids, slot) -> match slot == (size ids) with
+    | true -> 0
+    | false -> (
+      let _ = match get (ids, slot + 1) with
+        | 0 -> 0
+        | _ -> require ((get (ids, slot)) == 3);
+      settled (ids, slot + 12)
+    )
+
 let cases : (bytes, bytes, u32, u32) -> u32 =
   | (ids, b, count, pairs) -> (
     let n = next_line (b, 0);
     match n with
       | 4294967295 -> (
         let _ = require (count == 1386);
-        require (pairs == 40)
+        let _ = require (pairs == 40);
+        settled (ids, 0)
       )
       | _ -> (
         let _ = require (count < 1386);

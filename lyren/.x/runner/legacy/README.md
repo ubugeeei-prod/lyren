@@ -1,0 +1,141 @@
+# Legacy cases
+
+The [legacy corpus](../../../../tests/README.md) keeps 1,386 IDs: one
+example per law R001–R269, the 20 pairs P00–P19 and the boundary
+families U, X, T, I, N, C and F. Its cases move into the families of
+[lyren/.x/tests](../../tests/README.md) by language concept, one slice
+at a time. A moved case keeps every legacy ID that named its source, the
+source bytes and the observation that
+[tests/cases.jsonl](../../../../tests/cases.jsonl) gave it.
+
+| Family | Shards | Legacy IDs |
+| --- | --- | --- |
+| EFF.STAGE | [comptime](../../tests/effects/staging/comptime.lr), [initialization](../../tests/effects/staging/initialization.lr) | R040, R157, P04a/b, P05a/b |
+| RUN.NUM | [addition](../../tests/evaluation/numbers/addition.lr), [floats](../../tests/evaluation/numbers/floats.lr) | R096, R155, U255, F64_1 |
+| SYN.LIT | [numerals](../../tests/syntax/literals/numerals.lr), [bytes](../../tests/syntax/literals/bytes.lr) | R190, R203, P10a/b, X255 |
+
+## Reading a case
+
+[cases.lr](cases.lr) reads these fields of each product in this order.
+
+```lr
+let byte_wraps := (
+  id := "RUN.NUM.001",
+  legacy := (law := "R096", boundary := "U255"),
+  dialect := draft,
+  form := expr,
+  sha256 := "0bf28dad6f8a292292d53a89638b9f29263b35c6a36f8a32e9e4c357a49999e0",
+  source := raw """
+    (u8 255) + 1
+    """,
+  expect := (status := accepted, value := "0"),
+)
+```
+
+- `legacy` names the example of a law (`R` and three digits), the half
+  of a pair (`P`, two digits, `a` accepted or `b` rejected) and the
+  boundary input, such as `U255`, `I1037`, `C00d800` or `F64_1`, in this
+  order. A case has at least one and keeps every ID that named the same
+  bytes, form, context and observation.
+- `dialect := draft` records that the source keeps the grammar of the
+  [earlier draft](../../spec/02-language.md#declarations-and-scope),
+  where `let x = e` binds. It is no next-dialect input, and no checker
+  may accept that spelling to pass a case.
+- `form` is `expr`, `module` or `scenario`. Only a scenario has a
+  `context`, its setup in prose.
+- `sha256` is the digest of the source bytes, which the runner checks.
+- `expect` holds `status`, `accepted` or `rejected`, alone for a check.
+  Any other observation is accepted and names its value, such as `value`,
+  `hex` or `infer`, as the [process protocol](../../../../tests/README.md#process-protocol)
+  does.
+
+The reader refuses rather than guesses. A plain string holds printable
+ASCII without a backslash or a dollar sign. A raw string opens with
+three quotes and a line break, holds printable ASCII and spaces without
+three quotes in a row, and closes on a line of spaces and three quotes.
+Every content line starts with that indentation or is blank, and the
+last line break belongs to the delimiter, as `syntax_contents` in
+[text.lr](../../../syntax/text.lr) reads it. A shard has at most 65,535
+bytes. A refusal names the shard and line on standard error and stops
+the run before any audit or adapter. Sources with tabs, carriage
+returns, bytes above 127 or a value with escapes stay in
+[tests/cases](../../../../tests/cases/) until the reader decodes them.
+
+## Replay
+
+The [corpus runner](../../../../tests/corpus/README.md) reads the cases
+through [rows.lr](rows.lr). In a child process it writes the decoded
+source of each legacy ID to `DIR/ID.lr` and the row that the ID had in
+tests/cases.jsonl to `DIR/legacy`, adding `case` and naming that file.
+`DIR/rows` is tests/cases.jsonl followed by `DIR/legacy`. The runner's
+integrity check, policy probe, adapter runs and `--rows` read it, and
+`--rows` stops after the check. The [report driver](../../../../.x/corpus.lr)
+audits the same rows and reads their statuses for coverage, so every
+legacy ID keeps its result and its family in the report.
+
+The [audit](../../../../.x/audit.lr) moves each ID from its law, its file
+in tests/cases and its row to state 3. The row of a legacy case moves a
+law straight to 3 and any other ID from none, so a stale file, a second
+row or a missing law example fails. At the end every ID must be at 3,
+the rows must number 1,386 and the pairs 40. The digest list names each
+decoded source, so `sha256sum --check` reads the bytes that adapters
+receive.
+
+## Moving a slice
+
+1. Choose IDs that share a concept. Compare their bytes, form, context
+   and observation, and give IDs of one source one case.
+2. Write each case in the shard of its rule, with the next unused serial
+   of the family and the digest from tests/cases.jsonl. List a new shard
+   in `legacy_shard`.
+3. Delete the rows and files, and lower the tests/cases.jsonl ceiling
+   in [layout.lr](../../../../tests/compiler/tooling/layout.lr).
+4. Regenerate the manifest line anchors of
+   [38-rules.md](../../spec/38-rules.md) and point each moved law at its
+   case.
+5. Run the runner before and after with `--verify --boundaries` and the
+   full literal adapter. The sorted results must agree, and each
+   `DIR/ID.lr` must equal the deleted file byte for byte.
+
+On Darwin, build the runner with [the process linker](../../../build/native_darwin.md#process-boundary).
+macOS has no `/usr/bin/sha256sum` or `/usr/bin/timeout`, so a private
+copy that skips them checks everything but the digests, which the Linux
+jobs check.
+
+## The first slice
+
+Six pairs of IDs named identical bytes, form, context and observation.
+Their identities differ: a law example, a pair half or a boundary point.
+Their grammar does not: each module pair keeps the earlier draft, and
+each expression pair is a fragment in both families. The accepted halves
+P04a, P05a and P10a moved with their pairs.
+
+| Case | IDs | Observation |
+| --- | --- | --- |
+| EFF.STAGE.002 | R040, P05b | check rejected |
+| RUN.NUM.001 | R096, U255 | value 0 |
+| RUN.NUM.002 | R155, F64_1 | value 0x8000000000000000 |
+| EFF.STAGE.004 | R157, P04b | check rejected |
+| SYN.LIT.002 | R190, P10b | check rejected |
+| SYN.LIT.003 | R203, X255 | hex ff |
+
+At this revision the [literal adapter](../../../../tests/corpus/adapter.lr)
+reproduces the three expression cases and answers `unsupported` for the
+six module IDs. No stage checks a module case for its rule:
+
+- The [dependent checker](../../../compiler/dependent/), asked with `D`,
+  accepts P10a. It rejects R190 and P10b with E36 at `u32`, because it
+  reads `42u32` as a numeral applied to an argument, so the
+  [compiler adapter](../../../../tests/corpus/README.md#compiler-adapter)
+  counts a rejection that the suffix rule did not make. It stops at the
+  unknown name `comptime` (E32) in P05a and at `()` or `| ->` (E31) in
+  the other three sources.
+- The next-dialect group filter answers `unsupported tree@0` for every
+  `let x = e`. It accepts `let x := 42`, yet leaves `let x := 42u32`
+  unsupported too, so no stage rejects a token suffix yet.
+
+The staging fixtures call `random ()` with nothing in scope. Chapter 19
+draws entropy only through `random.entropy` from an explicit source, so
+P04a's acceptance needs such a source, and a rejection of P04b, R040 or
+R157 must come from the stage, not from an unknown name. That decision
+is open.

@@ -143,10 +143,12 @@ let verify :=
     out (cat (audit, models, literals))
   )
 
+// The cases are the rows that the runner wrote in dir.
 let coverage_input :=
-  | (data : u32) : u32 -> (
+  | (dir : u32, data : u32) : u32 -> (
     let rules := command "jq\t-r\t.[] | [.id,.group] | @tsv\tlyren/.x/spec/index.json";
-    let cases := command "jq\t-r\t[.id,.expect.status] | @tsv\ttests/cases.jsonl";
+    let query := literal "jq\t-r\t[.id,.expect.status] | @tsv\t";
+    let cases := command (append (query, join (dir, literal "rows")));
     let rows := cat (rules, lf 0, cases);
     cat (rows, lf 0, data)
   )
@@ -159,7 +161,7 @@ let render_coverage :=
     let ir := run (c0, literal ".x/coverage.lr");
     let path := stage_file (dir, "coverage.b0", ir);
     let program := stage_exe (dir, "coverage", run (seed, path));
-    let input := stage_file (dir, "coverage.in", coverage_input data);
+    let input := stage_file (dir, "coverage.in", coverage_input (dir, data));
     record ("coverage.md", append (run (program, input), compiler))
   )
 
@@ -236,15 +238,19 @@ let host_sources :=
     cat (base, host, from_tree (dir, 0, api))
   )
 
+// The entry reads the legacy cases of lyren/.x/tests after the manifest.
 let runner_source :=
   | (dir : u32) : u32 -> (
     let host_src := host_sources dir;
     let compare := "cat\t.x/audit.lr\ttests/corpus/compare.lr";
     let request := "cat\ttests/corpus/request.lr\ttests/corpus/verify.lr";
-    let entry := "cat\ttests/corpus/run.lr";
+    let legacy :=
+      "cat\tlyren/.x/runner/legacy/cases.lr\tlyren/.x/runner/legacy/rows.lr";
     let checks := from_tree (dir, 0, compare);
     let protocol := from_tree (dir, 0, request);
-    let body := cat (checks, protocol, from_tree (dir, 0, entry));
+    let readers := from_tree (dir, 0, legacy);
+    let entry := append (readers, from_tree (dir, 0, "cat\ttests/corpus/run.lr"));
+    let body := cat (checks, protocol, entry);
     append (host_src, with_json (dir, body))
   )
 
@@ -362,6 +368,7 @@ let corruptions :=
     reject_manifest (tmp, exe, laws, append (paths, short))
   )
 
+// The runner writes the rows: the manifest, then those of the legacy cases.
 let audit_corpus :=
   | (tmp : u32, dir : u32, env : u32) : u32 -> (
     let body := from_tree (dir, env, "cat\t.x/audit.lr\t.x/audit_entry.lr");
@@ -369,7 +376,9 @@ let audit_corpus :=
     let laws := from_tree (dir, env, "jq\t-c\t.[]\tlyren/.x/spec/index.json");
     let find := "find\ttests/cases\t-mindepth\t1\t-maxdepth\t1\t-print";
     let paths := cat (lf 0, from_tree (dir, env, find), lf 0);
-    let rows := from_tree (dir, env, "cat\ttests/cases.jsonl");
+    let runner := append (corpus_runner (tmp, dir), literal "\t--rows");
+    let _ := replay_command (tmp, dir, env, runner);
+    let rows := file (join (tmp, literal "rows"));
     let src := stage_file (tmp, "audit.in", cat (laws, paths, rows));
     let sums := stage_file (tmp, "cases.sha256", run (exe, src));
     let check := literal "sha256sum\t--check\t--strict\t--quiet\t";
@@ -377,5 +386,5 @@ let audit_corpus :=
     let _ := log (stream 2);
     let _ := ensure (status == 0, "Corpus digest mismatch.\n");
     let _ := corruptions (tmp, exe, laws, paths, rows);
-    literal "269 rules, 1386 files, 20 pairs and four corruptions verified.\n"
+    literal "269 rules, 1386 IDs, 20 pairs and four corruptions verified.\n"
   )
