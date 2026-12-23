@@ -10,6 +10,9 @@ let kind_value := 3
 // A name imported from the standard library, which has no type of its own.
 let kind_library := 4
 
+// A function whose clause introduced type parameters, see checked_function.
+let kind_generic := 5
+
 // {e : effect} binds a new rigid effect variable and takes no argument.
 let bind_effect :=
   | (b e : bytes) (binder sort : u32) : u32 -> (
@@ -22,8 +25,9 @@ let bind_effect :=
   )
 
 // An input is a typed binder (x : t) or unit. Return its type, or zero
-// for an implicit effect binder, which is braced. Any other pattern, as
-// an untyped binder, is unsupported.
+// for an implicit effect binder, which is braced. Any other pattern, as an
+// untyped binder, is unsupported, and so is a name that a type parameter
+// spells, as in (x : a) (a : u32), since chapter 10 reserves later names.
 let bind_parameter :=
   | (b e : bytes) (pattern : u32) : u32 -> (
     let at := node_start b pattern;
@@ -47,9 +51,11 @@ let bind_parameter :=
       | _ when inner == 0 -> prim type_unit
       | _ when named -> (
         let ty := type_of_tree b e (next_sibling b binder);
-        let _ := match wildcard b binder with
-          | true  -> 0
-          | false -> push_binding b e binder ty;
+        let _ := match true with
+          | _ when wildcard b binder -> 0
+          | _ when 0 < (find_parameter b e binder (load_word e 120)) ->
+            unsupported e missing_generic at
+          | _ -> push_binding b e binder ty;
         ty
       )
       | _ -> unsupported e missing_binder_type at
@@ -125,6 +131,7 @@ let enter_clause :=
 // guard between them comes first, as in a match arm. Nothing after a
 // constructor clause fixes the target of its default calls, so they
 // resolve at its end, where word 80 still tells which clause made them.
+// Neither the guard nor the body adds a type parameter.
 // Return the type and the guard, or zero without one.
 let check_clause :=
   | (b e : bytes) (clause expected : u32) : (u32, u32) -> (
@@ -148,6 +155,7 @@ let check_clause :=
     let _ := match first with
       | 0 -> unsupported e missing_pattern (node_start b clause)
       | _ -> 0;
+    let _ := store_word e 124 0;
     let body := check_guarded b e after result;
     let word := check_result b e bound body;
     let _ := match expected with
@@ -288,11 +296,23 @@ let elaborate_declaration :=
     match true with
       | _ when nominal_value b value -> (kind_nominal, nominal_type b e index value)
       | _ when 0 < aliased -> (kind_nominal, aliased)
-      | _ when (node_kind b value) == tree_clauses ->
-        (kind_function, check_function b e value)
+      | _ when (node_kind b value) == tree_clauses -> checked_function b e value written
       | _ when imported b e index -> (kind_library, 0)
       | _ when record_value b value -> (kind_nominal, record_type b e index value)
       | _ -> (kind_value, check_value b e value written)
+  )
+
+// A function's kind and type. A lone clause without a signature may
+// introduce type parameters, which each use instantiates.
+let checked_function :=
+  | (b e : bytes) (clauses written : u32) : (u32, u32) -> (
+    let _ := match (next_sibling b (first_child b clauses)) + written with
+      | 0 -> store_word e 124 1
+      | _ -> 0;
+    let ty := check_function b e clauses;
+    match load_word e 120 with
+      | 0 -> (kind_function, ty)
+      | _ -> (kind_generic, ty)
   )
 
 // The type a signature writes, or zero without one.
@@ -376,11 +396,13 @@ let check_fresh :=
     let saved_effects := own_effects e;
     let saved_base := load_word e 64;
     let saved_top := load_word e 60;
+    let saved_parameters := load_word e 120;
     let calls := resolution_count e;
     let clause := load_word e 80;
     let _ := store_word e 20 (binding_count e);
     let _ := store_word e 24 outside_guard;
     let _ := store_word e 64 saved_top;
+    let _ := clear_words e 120 128;
     let written := written_type b e index;
     let _ := set_declaration e index 1 0 written;
     let (kind, found) := elaborate_declaration b e index written;
@@ -391,6 +413,7 @@ let check_fresh :=
     let _ := restore_effects e saved_effects;
     let _ := store_word e 60 saved_top;
     let _ := store_word e 64 saved_base;
+    let _ := store_word e 120 saved_parameters;
     let _ := store_word e 80 clause;
     let _ := match declaration_state e index with
       | 3 -> store_word e 76 ((load_word e 76) - 1)
@@ -438,7 +461,8 @@ let check_declaration :=
 // constructor. Constructor clauses replace it, and a value that selects
 // among them is not part of this fragment, nor is default as a value. A
 // scalar is its own representation, so an alias of u32 used as a value
-// is the scalar constructor u32 -> u32. A declaration whose type still
+// is the scalar constructor u32 -> u32. Each use of a generic function,
+// kind 5, instantiates its type parameters. A declaration whose type still
 // holds an unknown, as let v := none or a function whose result is none,
 // is generalized in full Lyren, and each use instantiates it, which this
 // checker lacks: taking the first use's type for every use could reject
@@ -450,6 +474,7 @@ let declaration_value_type :=
     match declaration_kind e index with
       | 4 -> unsupported e missing_generic at
       | _ when holds_kind e ty type_meta -> unsupported e missing_generic at
+      | 5 -> instantiate e ty (load_word e 12) at
       | 1 -> match constructors_of e ty with
         | 0 -> new_type e type_arrow (type_second e ty) ty 0 0
         | 1 -> unsupported e missing_recursion at

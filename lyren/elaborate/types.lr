@@ -102,6 +102,11 @@ let type_integer := 41
 
 let integer_signed := 65536
 
+// A type parameter, which chapter 10 introduces for an unbound letter in
+// a signature: its name, the parameter introduced before it in the same
+// signature and the unknown that the latest use instantiated it with.
+let type_parameter := 42
+
 let float_type :=
   | (e : bytes) (t : u32) : bool -> ((type_kind e t) - type_f16) < 4
 
@@ -212,7 +217,8 @@ let resolve :=
 // Copying needs a capability. Scalars, shared loans and functions copy,
 // and an option, kind 7, when its payload does. A nominal type, 6, an
 // exclusive loan, 9, an unsolved type, 11, a future, 14, which has one
-// owner, and a cell, 15, whose copy would split its state, never copy.
+// owner, a cell, 15, whose copy would split its state, and a type
+// parameter, 42, which may stand for any of them, never copy.
 let copyable :=
   | (e : bytes) (t : u32) : bool -> (
     let r := resolve e t;
@@ -226,8 +232,18 @@ let copyable :=
       | 15 -> false
       | 29 -> false
       | 30 -> false
+      | 42 -> false
       | _  -> true
   )
+
+// A second use of a moved value is an ownership error, unless the value
+// has a type parameter's type. Chapter 10 then copies it under a copy
+// obligation, which this fragment does not infer: unsupported generic.
+let moved_again :=
+  | (e : bytes) (index at : u32) : u32 ->
+    match holds_kind e (binding_type e index) type_parameter with
+      | true  -> unsupported e missing_generic at
+      | false -> reject_rule e rule_ownership at
 
 // Whether a value of this type holds a type of the given kind, directly,
 // in an option, kind 7, or as a nominal representation, 6: a cell, which
@@ -256,11 +272,71 @@ let holds_kind :=
         | false -> false
   )
 
+// The parameter of this name in the chain from parameter, or zero.
+// Register 120 keeps the newest one in scope. Each has a letter of its
+// own, so the chain has 26 links at most.
+let find_parameter :=
+  | (b e : bytes) (name parameter : u32) : u32 -> match parameter with
+    | 0 -> 0
+    | _ when same_name b name (type_first e parameter) -> parameter
+    | _ -> find_parameter b e name (type_second e parameter)
+
+// Whether the first word of a type of this kind holds a type that a use
+// instantiates: options, loans, arrows, futures, cells, slices, boxes,
+// vecs, results and raw pointers. Nominal types, records and packed
+// layouts are closed.
+let holds_part :=
+  | (kind : u32) : bool -> match kind with
+    | 7  -> true
+    | 8  -> true
+    | 9  -> true
+    | 10 -> true
+    | 14 -> true
+    | 15 -> true
+    | 28 -> true
+    | 29 -> true
+    | 30 -> true
+    | 33 -> true
+    | 34 -> true
+    | 35 -> true
+    | _  -> false
+
+// A use of a generic function gives each of its type parameters, kind 42,
+// an unknown of its own, as chapter 10 asks, and copies the types around
+// them. An unknown, 11, still open there, as in a domain of cell.set that
+// it returns, stays shared, since copying each occurrence apart would
+// split it. A set copies unchanged and no effect variable stays in such a
+// type. The second word of an arrow is a type too, and that of a loan is
+// its region. A parameter's third word keeps the unknown of its latest
+// use, this one's when it lies above base, where the type table ended as
+// the use began. store_word gives the word it stores. Each copy takes a
+// record, so the type limit bounds the walk.
+let instantiate :=
+  | (e : bytes) (ty base at : u32) : u32 -> (
+    let t := resolve e ty;
+    let kind := type_kind e t;
+    let made := load_word e (t + 12);
+    match kind with
+      | 42 -> match made < base with
+        | false -> made
+        | true  -> store_word e (t + 12) (fresh_meta e at)
+      | _ when opposite (holds_part kind) -> t
+      | _ when opposite (descend e at) -> 0
+      | _ -> (
+        let first := instantiate e (type_first e t) base at;
+        let second := match kind with
+          | 10 -> instantiate e (type_second e t) base at
+          | _  -> type_second e t;
+        ascend e (new_type e kind first second made at)
+      )
+  )
+
 // Two types of the same kind agree when their parts agree. A nominal type,
 // kind 6, agrees only with its own declaration and an effect variable, 13,
 // only with itself. Arrows, 10, and futures, 14, also need their effects
 // to fit, and the contents of cells, 15, agree both ways. A fin agrees
-// with the same bound.
+// with the same bound. A type parameter, 42, agrees with no other, since
+// the body of its function cannot choose it.
 let unify_same :=
   | (e : bytes) (left right : u32) : bool -> (
     let kind := type_kind e left;
@@ -271,6 +347,7 @@ let unify_same :=
       | 13 -> same_first
       | 36 -> same_first
       | 41 -> same_first
+      | 42 -> false
       | _ when float_type e left -> true
       | 10 -> unify_arrows e left right
       | 14 -> unify_futures e left right
@@ -459,11 +536,15 @@ let join_group :=
 // order. After an unguarded clause of that head, as when an alias names
 // the same nominal type, it could never be selected, a coverage error. A
 // clause compares its head with every earlier one, so the candidate limit
-// keeps that work and each selection short.
+// keeps that work and each selection short. Clauses made where type
+// parameters are in scope, inside a generic function, would need each use
+// to instantiate every candidate: unsupported generic.
 let candidates :=
   | (b e : bytes) (clause expected list count : u32) : u32 -> match true with
     | _ when clause == 0 -> clause_coverage b e (open_guard e list) list
     | _ when elaborate_failed e -> 0
+    | _ when 0 < (load_word e 120) ->
+      unsupported e missing_generic (node_start b clause)
     | _ when count == elaborate_candidate_limit ->
       exhausted e limit_candidates (node_start b clause)
     | _ -> (

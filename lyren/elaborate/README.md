@@ -54,8 +54,8 @@ and keeps the table of the ones the checker resolves, which request `E`
 below writes. Trim the unit with
 [bind_input.lr](../build/native/bind_input.lr) before compiling, as the
 workspace builder does, and compile it with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-source).
-Trimmed, the filter takes 76,568 of its 122,879 input bytes and 20,485 of
-its 35,998 tokens, and the parse filter 58,822 bytes and 16,851 tokens.
+Trimmed, the filter takes 93,662 of its 122,879 input bytes and 24,944 of
+its 35,998 tokens, and the parse filter 59,193 bytes and 16,911 tokens.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -110,6 +110,7 @@ used that way.
 | `let alias := retry_count` | The same nominal type and constructors. |
 | `let word := u32` | A transparent alias: the scalar type itself, and `word 3` is `u32 3`. |
 | `let f := \| (x : t) : r -> body` | One clause with typed inputs. |
+| `let same := \| (x : a) : a -> x` | A generic function: its one clause introduces the type parameter `a`, which each use instantiates. |
 | `let describe := \| (m : meters) -> 1 \| (s : seconds) -> true` | An overload set: one candidate per head of the first input, selected by it. |
 | `let v : t := e` | A value. Top-level initialization has no effect. |
 | `let env.std.default.(default)` | Imports `default`, the only library name a unit can import yet. |
@@ -292,7 +293,9 @@ each case.
 ## Not yet
 
 Effect rows of several variables, recursion without a signature,
-the group filter's certificates in the checker, reading a cell, `sync`,
+type parameters of written signatures, of several clauses and of clause
+values, Greek letters as parameters, copy and drop obligations on a
+parameter, the group filter's certificates in the checker, reading a cell, `sync`,
 written future types, results and the scopes that keep them, handler
 values outside a scope, the regions of providers, the sequence form
 `let _ := with h;`, randomness, usage annotations,
