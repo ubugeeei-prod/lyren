@@ -105,6 +105,7 @@ the checker.
 | [two_input_diverge](cases/two_input_diverge.lr) | runtime | `u32 -> u32 -> u32 / diverge` admits diverge on the arrow two inputs saturate. |
 | [logged_bound](cases/logged_bound.lr) | same | `/ log` without `diverge` still asks for one. |
 | [initial](cases/initial.lr) | runtime | A value in a group cannot retain `diverge`. |
+| [diverge_first](cases/diverge_first.lr) | same | `g` admits `diverge` and comes first, `f` asks to be total: the loop rejects `f`'s signature. |
 | [ring](cases/ring.lr) | runtime | Eight functions passing `n` on retain `diverge`, which the checker accepts. |
 | [wide_ring](cases/wide_ring.lr) | runtime | Fourteen end with `limit calls` at the group's root `f0` before native fuel runs out. |
 | [value_cycle](cases/value_cycle.lr) | same | `let count : u32 := count`: values alone must terminate too. |
@@ -191,6 +192,9 @@ Each of these changes made the replay fail.
 - Checking the payloads of a family over a value as if its parameter
   were a type: case value_family becomes `accepted inductive nat
   inductive vec`, `verdict: names another rule`.
+- Asking only a group's first member whether it requests a total
+  signature: case diverge_first becomes `accepted diverge g,f`, and the
+  checker then rejects `f` for `effect`, `verdict: names another rule`.
 - Letting a summary pass a parameter under `lazy`, as the filter did:
   case lazy_summary becomes `accepted inductive tree total depth`,
   though a tree may go on forever, and lazy_list `accepted coinductive
@@ -293,5 +297,5 @@ printf R | cat - image | ./evaluator
 The trimmed group filter takes 81,906 of C0's 81,919 input bytes. On
 darwin-01 a replica of the suite's harness, whose `build` links Mach-O
 objects with the system linker, ran the whole suite in 12 to 15 s while
-other builds shared the machine, including six compilations and 114
+other builds shared the machine, including six compilations and 115
 programs.
