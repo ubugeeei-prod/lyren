@@ -64,7 +64,7 @@ skip, so each pull does a bounded amount of work.
 | `unzip pairs` | iter.unzip of a zip in [zip.lr](zip.lr): the left and the right items in two regions that grow | `unzipped_into (lefts, rights)`, `unzip_failed` |
 | `zip right left` | iter.zip in [zip.lr](zip.lr); `next_pair` pulls it | `pair_emitted` with both items, `pair_skipped`, `pair_done`, `pair_unmatched`, `pair_overflowed` |
 | `exact_remaining t` | the exact-length evidence of t in [exact.lr](exact.lr), without pulling | `exactly n`, `not_exact` |
-| `size_hint t` | iter.size_hint in [hint.lr](hint.lr): at least and at most how many items t has left, without pulling | `hint (lower, upper)` with `bounded n` or `unbounded` |
+| `size_hint t`, `zip_hint z`, `enumerate_hint e`, `peeked_hint p` | iter.size_hint in [hint.lr](hint.lr): at least and at most how many items a traversal, a zip, an enumeration or a peekable has left, without pulling | `hint (lower, upper)` with `bounded n` or `unbounded` |
 | `zip_exact right left` | iter.zip_exact: a zip whose sides certify the same count | `zipped_exactly (zip, n)`, `lengths_differ (left, right)`, `length_unknown` |
 | `peekable_of t` | iter.peekable in [peek.lr](peek.lr): `peek` looks at the next item and holds it, `next_peeked` takes it, `next_if test` takes it only when it passes | a `peek_step` with the kind, the word and the peekable after it; next_if gives `skipped` for an item it leaves held |
 | `enumerate t` | iter.enumerate in [enumerate.lr](enumerate.lr); `next_indexed` pulls it | `index_emitted` with the index and the item, `index_skipped`, `index_done`, `index_overflowed`, `index_exhausted` |
@@ -202,8 +202,14 @@ spent. A cycle of an empty input is 0..0; any other is unbounded, with
 4294967295 as its lower bound when its input has an item, as Rust gives
 usize::MAX. Wherever `exact_remaining` gives exactly n, the bounds are
 n..n, which makes skip_while after its failure tighter than Rust's.
-A zip, a peekable and an enumeration have no hint yet.
-[hint.lr](hint.lr) joins after traversal.lr.
+A zip has as many pairs as the side with fewer items, the left item it
+holds while the right side skips counted on the left, and an upper
+bound on either side bounds it, as Rust takes the smaller of both
+hints. An enumeration has its traversal's bounds, capped by the
+indices it has left, and a peekable one more for a held item and none
+after a held end. [hint.lr](hint.lr) joins after traversal.lr, zip.lr,
+peek.lr and enumerate.lr, as exact.lr joins after zip.lr for
+zip_exact.
 
 `peekable_of t` wraps `t` with room for one held step. `peek` pulls the
 next step that is not a skip and holds it, so a second peek pulls
