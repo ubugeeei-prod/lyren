@@ -11,7 +11,7 @@ source bytes and the observation that
 | Family | Shards | Legacy IDs |
 | --- | --- | --- |
 | EFF.STAGE | [comptime](../../tests/effects/staging/comptime.lr), [quotation](../../tests/effects/staging/quotation.lr), [conversion](../../tests/effects/staging/conversion.lr), [initialization](../../tests/effects/staging/initialization.lr) | R037–R042, R157, P04a/b, P05a/b |
-| RUN.NUM | [addition](../../tests/evaluation/numbers/addition.lr), [division](../../tests/evaluation/numbers/division.lr), [widths](../../tests/evaluation/numbers/widths.lr), [exact](../../tests/evaluation/numbers/exact.lr), [floats](../../tests/evaluation/numbers/floats.lr), [approximation](../../tests/evaluation/numbers/approximation.lr), [constructions](../../tests/evaluation/numbers/constructions.lr) | R032, R033, R096–R121, R123, R125–R141, R155, P01–P03, U255, F32_0–F32_7, F64_0–F64_7 |
+| RUN.NUM | [addition](../../tests/evaluation/numbers/addition.lr), [division](../../tests/evaluation/numbers/division.lr), [widths](../../tests/evaluation/numbers/widths.lr), [exact](../../tests/evaluation/numbers/exact.lr), [floats](../../tests/evaluation/numbers/floats.lr), [approximation](../../tests/evaluation/numbers/approximation.lr), [constructions](../../tests/evaluation/numbers/constructions.lr), [negative by negative](../../tests/evaluation/numbers/negative_by_negative.lr), [negative by positive](../../tests/evaluation/numbers/negative_by_positive.lr), [zero by nonzero](../../tests/evaluation/numbers/zero_by_nonzero.lr), [positive by negative](../../tests/evaluation/numbers/positive_by_negative.lr), [positive by positive](../../tests/evaluation/numbers/positive_by_positive.lr) | R032, R033, R096–R121, R123, R125–R141, R155, P01–P03, U255, F32_0–F32_7, F64_0–F64_7, I1037–I1252 |
 | EFF.TASK | [tasks](../../tests/effects/tasks/tasks.lr) | R021–R026 |
 | EFF.HANDLE | [operations](../../tests/effects/handlers/operations.lr), [resumption](../../tests/effects/handlers/resumption.lr) | R049–R057 |
 | TYP.CONV | [conversion](../../tests/types/conversion/conversion.lr) | R058–R060 |
@@ -98,6 +98,12 @@ integrity check, policy probe, adapter runs and `--rows` read it, and
 `--rows` stops after the check. The [report driver](../../../../.x/corpus.lr)
 audits the same rows and reads their statuses for coverage, so every
 legacy ID keeps its result and its family in the report.
+
+That child keeps every case it reads in one arena of 1 MiB. With the 615
+legacy rows of this revision it still finishes after allocating 250,000
+bytes first and stops at 275,000, against 450,000 and 500,000 with 399
+rows. A case costs about 1 KB, so the 766 cases of U, X and T need a
+reader that frees each shard's cases first.
 
 The [audit](../../../../.x/audit.lr) moves each ID from its law, its file
 in tests/cases and its row to state 3. The row of a legacy case moves a
@@ -618,41 +624,39 @@ the reader at their line. Each source had one ID, and the literal
 adapter answers `unsupported` for all five. Of the laws, only R204 stays
 in tests/cases, besides P08, P17 and the boundary families.
 
-## Scalars
+## Boundary families
 
-The first boundary family to move whole is C, the 17 scalar escapes of
-bytes literals, into scalars.lr: `\u{0}`, `\u{1}`, `\u{41}` and `\u{7f}`
-write one byte, `\u{80}` and `\u{7ff}` two, `\u{800}`, `\u{d7ff}`,
-`\u{e000}` and `\u{ffff}` three and `\u{10000}` and `\u{10ffff}` four,
-while the surrogates `\u{d800}`, `\u{dbff}`, `\u{dc00}` and `\u{dfff}`
-and `\u{110000}` name no scalar and are rejected. Chapter 3's literals
-state each of them. Each case has a boundary ID alone, and each source
-had one ID. These cases are not pending: the checks job's literal
-adapter reproduces all seventeen from the decoded sources, and a copy
-that expected c2 81 of `\u{80}` fails with `C000080 FAIL observation
-mismatch`.
+The boundary families C, F, N and I moved whole, each into the shards
+of its rule. Each case has a boundary ID alone, and each source had one
+ID. None is pending: the checks job's literal adapter reproduces every
+one from the decoded sources, and a copy with one wrong expectation
+fails, as `C000080 FAIL observation mismatch` shows for c2 81 of
+`\u{80}`, `N1258` for an accepted `let n : i8 := 128` and `I1053` for
+`div (-128) (3)` truncated to -42.
 
-## Float bits
-
-The boundary family F, the IEEE patterns that `bits` reads of selected
-f32 and f64 literals, joined RUN.NUM in floats.lr beside R155, whose
-source F64_1 already named: zero, 1.5, 0.1, 16777217, -3.125, 1e-40 and
-1e-5 at both widths, and negative zero at f32. Chapter 14's
-approximation and mathematical evidence states them: a literal rounds
-directly to its destination with ties to even, so 16777217 becomes
-16777216 at f32 and stays exact at f64, 1e-40 is a subnormal f32 and a
-normal f64, and negative zero keeps its sign bit. The floats header
-keeps its four lines, so the anchors into floats.lr hold. Each case has
-a boundary ID alone, each source had one ID, and the literal adapter
-reproduces all fifteen, so they are not pending either.
-
-## Integer ranges
-
-The family N, `let n : T := v` at the least and greatest values of each
-integer width from 8 to 128 bits, their inner neighbors and one past
-either end, joined SYN.LIT in signed.lr and unsigned.lr. Chapter 14's
-literal elaboration checks the sign-sensitive value against the
-destination's range. The sources bind with `:=`, so they are
-`dialect := next`. The literal adapter reproduces all sixty, and a copy
-that accepted `let n : i8 := 128` fails with `N1258 FAIL observation
-mismatch`.
+- C, the 17 scalar escapes of bytes literals, joined SYN.LIT in
+  scalars.lr. As chapter 3's literals state, a scalar up to `\u{7f}`
+  writes one byte, up to `\u{7ff}` two, up to `\u{ffff}` three and up to
+  `\u{10ffff}` four, while the surrogates `\u{d800}` to `\u{dfff}` and
+  `\u{110000}` name no scalar and are rejected. The cases sit at the ends
+  of these ranges.
+- F, the IEEE patterns that `bits` reads of zero, 1.5, 0.1, 16777217,
+  -3.125, 1e-40 and 1e-5 at f32 and f64 and of negative zero at f32,
+  joined RUN.NUM in floats.lr beside R155, whose source F64_1 already
+  named. Chapter 14 rounds a literal directly to its destination with
+  ties to even, so 16777217 becomes 16777216 at f32, 1e-40 is subnormal
+  there, and negative zero keeps its sign bit. The floats header keeps
+  its four lines, so the anchors into floats.lr hold.
+- N, `let n : T := v` at the least and greatest values of each integer
+  width from 8 to 128 bits, their inner neighbors and one past either
+  end, joined SYN.LIT in signed.lr and unsigned.lr. Chapter 14 checks
+  the sign-sensitive value against the destination's range. The sources
+  bind with `:=`, so they are `dialect := next`.
+- I, `div`, `mod`, `quot` and `rem` of the dividends -128, -17, -7, -1,
+  0, 1, 7, 17 and 127 by the divisors -7, -3, -1, 1, 3 and 7, joined
+  RUN.NUM in five shards named for the signs of the operands. Chapter 16
+  rounds the quotient of div down and truncates that of quot, so the two
+  pairs differ only where the signs differ and the division is inexact.
+  The comment above each operand pair derives its four values. The
+  operands are unconstrained whole numbers, so `div (-128) (-1)` is 128
+  at arbitrary precision, while R130 keeps -128 at i8.
