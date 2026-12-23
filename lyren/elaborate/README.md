@@ -105,8 +105,8 @@ result: `a -> b / log`. The effect names are `log`, `state`, `async`,
 `some`, `none`, `cell : a -> cell a`,
 `cell.set : ref (cell a) -> a -> () / state`,
 `log : string -> () / log`, `fail : a -> b / fail`, which raises its
-input and never returns, and the scalar constructors `u32 : u32 -> u32`
-and `u8 : u8 -> u8`, as in `u8 3`.
+input and never returns, and the scalar constructors `u8 : u8 -> u8`,
+`u32 : u32 -> u32` and `u64 : u64 -> u64`, as in `u8 3`.
 
 An implicit input `{e : effect}` binds an effect variable, which a
 function type in the same clause may name: `(f : a -> b / e)` and the
@@ -173,8 +173,7 @@ whole subject. Any arm may have a guard.
   backslashes. Byte literals are unsupported,
   so naming `bytes` is never an unknown name. So is an integer scalar
   other than `u8`, `u32` and `u64`, such as `i8` or `u128`, unless the
-  unit declares that name, as a type and as a value. `u64` is a type
-  but no value here, so `u64 3` is unsupported too.
+  unit declares that name, as a type and as a value, as in `u16 3`.
 - **Signatures.** A written signature is the type every use sees. The
   declaration's effects must fit within the written ones, so a pure
   signature cannot hide a `log` of its body, and a mismatch only in
