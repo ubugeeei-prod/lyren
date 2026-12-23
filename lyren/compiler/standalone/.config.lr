@@ -1,44 +1,52 @@
-let env.workspace.schema.(workspace, task, action)
+// The workspace that packages the standalone Linux x86-64 tools. Each task
+// runs one program in this directory, without a shell. package_tools
+// builds the compiler and the checker with the repository root's release
+// profile, then copies both into a fresh .work/bin.
 
-let standalone : workspace = (
-  extension = "lr",
-  repository = "ubugeeei-prod/lyren",
-)
+// Two arguments in front of the rest.
+let words :=
+  | (first : bytes, second : bytes, rest : arguments) : arguments ->
+    argument (first, argument (second, rest))
 
-let build_compiler : task = (
-  action = action.exec,
-  argv = [
-    "env", "-C", "../../..", "lr", "build", "//compiler:native", "--profile", "release"
-  ],
-)
+let exec_task :=
+  | (name : bytes, argv : arguments) : task -> task (name, run_program argv, no_tasks)
 
-let build_checker : task = (
-  action = action.exec,
-  argv = [
-    "env", "-C", "../../..", "lr", "build", "//compiler:check", "--profile", "release"
-  ],
-)
+let exec_after :=
+  | (name : bytes, argv : arguments, previous : task) : task ->
+    task (name, run_program argv, more_tasks (previous, no_tasks))
 
-let prepare : task = (
-  action = action.exec,
-  argv = ["mkdir", "-p", ".work"],
-  deps = [build_compiler, build_checker],
-)
+// In this task the repository root, three directories up, builds the
+// target of label with its release profile.
+let release_task :=
+  | (name : bytes, label : bytes) : task -> (
+    let release := words ("--profile", "release", no_arguments);
+    let built := words ("build", label, release);
+    exec_task (name, words ("env", "-C", words ("../../..", "lr", built)))
+  )
 
-let fresh : task = (
-  action = action.exec,
-  argv = ["mkdir", ".work/bin"],
-  deps = [prepare],
-)
+let installed :=
+  | (product : bytes, tool_path : bytes) : arguments ->
+    argument ("cp", words (product, tool_path, no_arguments))
 
-let compiler : task = (
-  action = action.exec,
-  argv = ["cp", "../../../.work/release/compiler/native", ".work/bin/lyrenc"],
-  deps = [fresh],
-)
+let standalone_tasks :=
+  | (_ : u32) : tasks -> (
+    let build_compiler := release_task ("build_compiler", "//compiler:native");
+    let build_checker := release_task ("build_checker", "//compiler:check");
+    let builds := more_tasks (build_compiler, more_tasks (build_checker, no_tasks));
+    let work := words ("mkdir", "-p", argument (".work", no_arguments));
+    let prepare := task ("prepare", run_program work, builds);
+    let bin := words ("mkdir", ".work/bin", no_arguments);
+    let fresh := exec_after ("fresh", bin, prepare);
+    let native_product := "../../../.work/release/compiler/native";
+    let lyrenc := installed (native_product, ".work/bin/lyrenc");
+    let compiler := exec_after ("compiler", lyrenc, fresh);
+    let check_product := "../../../.work/release/compiler/check";
+    let checker := installed (check_product, ".work/bin/lyren-check");
+    let package_tools := exec_after ("package_tools", checker, compiler);
+    let installs := more_tasks (compiler, more_tasks (package_tools, no_tasks));
+    let setup := more_tasks (prepare, more_tasks (fresh, installs));
+    more_tasks (build_compiler, more_tasks (build_checker, setup))
+  )
 
-let package_tools : task = (
-  action = action.exec,
-  argv = ["cp", "../../../.work/release/compiler/check", ".work/bin/lyren-check"],
-  deps = [compiler],
-)
+let {public} standalone :=
+  | (_ : request) -> workspace (no_members, no_tools, no_profiles, standalone_tasks 0)
