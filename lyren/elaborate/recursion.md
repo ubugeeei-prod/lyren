@@ -15,7 +15,7 @@ to the checker only once the filter accepts it. Concatenate
 table, scope rules, limits and verdicts without any type, then these
 files and [recursion.lr](recursion.lr) for the filter. The checker's
 effect sets, moved states and default resolutions stay in its own files,
-so this unit does not carry them. Trimmed, it takes 73,894 bytes.
+so this unit does not carry them. Trimmed, it takes 75,288 bytes.
 
 1. [groups.lr](groups.lr) holds the filter's arena and reads what each
    declaration is: a sum, which declares its constructors as names of
@@ -166,9 +166,16 @@ total, or any value, is rejected for `productivity`.
 - **The place returned.** A clause body is the place its function
   returns, and a value's initializer is its place. The place runs
   through a group, the end of a sequence and every arm of a match. A
-  constructor of a coinductive sum there delays each argument in a
-  field typed `lazy t` until the next observation, and such an argument
-  is in the place again, so `cons (1, cons (2, f ()))` delays both.
+  constructor of a coinductive sum there, or the name of a coinductive
+  record, which constructs it, delays each argument in a field typed
+  `lazy t`, labeled or not, until the next observation, and such an
+  argument is in the place again, so `cons (1, cons (2, f ()))` delays
+  both. A labeled argument, as `tail := ones ()`, fills the field of
+  its label, wherever defaults leave gaps before it, and its value is
+  the delayed place. A value whose written type is a sum, a record or
+  a nominal type of the unit is no alias, so
+  `let ones : stream := stream (head := 1, tail := ones)` constructs
+  the record.
 - **Guards.** A call of a member, or a name of a value member, that
   stands in a delayed place is guarded and records no graph, so `let
   ones : stream := cons (1, ones)` is productive. One that stands
@@ -192,9 +199,7 @@ total, or any value, is rejected for `productivity`.
   are still rejected for `productivity`: a constructor in a strict
   field, as `wrap (cons (1, ones ()))`, a strict field inside a lazy
   one, as `cons (1, wrap (ones ()))`, and a `let` inside a lazy field,
-  as `cons (1, (let r := ones (); r))`. A record whose lazy field holds
-  the call, as `stream (head := 1, tail := ones ())`, delays nothing
-  either, since only a sum's constructors delay.
+  as `cons (1, (let r := ones (); r))`.
 
 As for termination, only the group's own calls are decided. A call of a
 function that may diverge before the constructor, as `cons (spin 1,
