@@ -59,6 +59,51 @@ let lower_scope :=
     protect g b ty value (next_sibling b handler) false (node_start b node)
   )
 
+// A recovered tree. Chapter 28 gives every scope a parenthesized body, and
+// the parser leaves a scope without one with a missing body, so that tree
+// is rejected for syntax at its first such scope, whatever else was
+// repaired. Any other recovered tree is unsupported: a construct that the
+// parser does not read yet leaves repairs too.
+let recovered_unit :=
+  | (g b : bytes) : u32 -> (
+    let scope := bodiless_scope g b syntax_node_base 0;
+    match scope with
+      | 0 -> lacking g lacking_tree 0
+      | _ -> refuse g violated_syntax (node_start b scope)
+  )
+
+// Whether node is a scope whose body is no group. The parser gives every
+// scope a body: a group, or a missing node where the source has none.
+let bodiless :=
+  | (b : bytes) (node : u32) : bool -> (
+    let body := sibling_of b (child_of b node);
+    match true with
+      | _ when opposite ((node_kind b node) == tree_scope) -> false
+      | _ when body == 0 -> false
+      | _ -> opposite ((node_kind b body) == tree_group)
+  )
+
+let earlier_node :=
+  | (b : bytes) (node first : u32) : u32 -> match first with
+    | 0 -> node
+    | _ -> match (node_start b node) < (node_start b first) with
+      | true  -> node
+      | false -> first
+
+// The bodiless scope that starts first, or zero. Each node record is read
+// once, in the order the parser made them.
+let bodiless_scope :=
+  | (g b : bytes) (node first : u32) : u32 -> match node < (load_word b 20) with
+    | false -> first
+    | true  -> match generation_step g (node_start b node) with
+      | false -> first
+      | true  -> (
+        let found := match bodiless b node with
+          | true  -> earlier_node b node first
+          | false -> first;
+        bodiless_scope g b (node + 20) found
+      )
+
 // let _ := with h; rest protects the rest of the sequence with h. Naming
 // the handler's input, as in let x := with h;, is not read yet.
 let handled_rest :=

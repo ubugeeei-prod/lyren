@@ -240,11 +240,18 @@ reserved at the end is a fault too.
 
 The first verdict wins and the filter prints it with its source offset,
 as in `rejected type@312`. A missing feature or an exhausted limit is
-never a rejection.
+never a rejection, and neither is a recovered tree, since a construct
+that the parser does not read yet leaves repairs too. The one exception
+is a scope without its body: chapter 28 gives every scope a
+parenthesized body, and the parser keeps a missing body where the
+handler is not followed by one, as in `with (alloc r)`. Such a tree is
+rejected for `syntax` at the first such scope, whatever else the parser
+repaired, while `(let x := with (alloc r))`, a binding without the rest
+it scopes over, stays an unsupported tree.
 
 | Verdict | Detail |
 | --- | --- |
-| `rejected` | `scope`, `type`, `ownership`, `effect` or `region` |
+| `rejected` | `scope`, `type`, `ownership`, `effect`, `region` or `syntax` |
 | `unsupported` | `tree`, `declaration`, `recursion`, `input`, `field`, `expression`, `instance`, `entry`, `name` or `handler` |
 | `limit` | the number of the exceeded limit below |
 
@@ -270,7 +277,7 @@ generator clear of a silent native trap. The frame-word and group limits
 keep each generated function within C0's 62 frame words and nesting.
 
 The arena takes 65,664 bytes beside the syntax arena. The trimmed unit
-has 64,652 of C0's 81,919 input bytes and 15,806 of its 21,999 tokens.
+has 65,692 of C0's 81,919 input bytes and 16,058 of its 21,999 tokens.
 While it still parsed its input it had 81,179 bytes and 19,799 tokens.
 The runtime holds 4,096 slots in 66,112 bytes and walks trees
 recursively for drops and the final check.
