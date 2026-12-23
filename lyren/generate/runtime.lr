@@ -5,7 +5,7 @@
 // can check that each slot was initialized once, dropped at most once
 // and, after a success, owned exactly once by the result.
 //
-//   0   selected provider
+//   0   handle of the selected provider
 //   4   slots granted
 //   8   heap requests granted
 //   12  providers in use, so the number provider_open gives next
@@ -17,6 +17,8 @@
 // tag and the state, then two payload words. A handle is a slot number
 // counted from one, or the immediate tag of a constructor without a
 // payload, from 2^31 on, which holds no slot.
+// Generations start at 66112 with one word per provider number. A
+// provider's handle is its number plus 16 times its generation.
 let machine_provider_limit := 16
 
 let machine_slot_limit := 4096
@@ -25,7 +27,9 @@ let machine_provider_base := 64
 
 let machine_slot_base := 576
 
-let machine_size := 66112
+let machine_generation_base := 66112
+
+let machine_size := 66176
 
 let slot_live := 1
 
@@ -106,6 +110,7 @@ let provider_add :=
       | _ -> (
         let _ := set_word m record capacity;
         let _ := set_word m (record + 4) (size label);
+        let _ := put (m, record + 31, 0);
         let _ := match (word_at m 12) < (provider + 1) with
           | true  -> set_word m 12 (provider + 1)
           | false -> 0;
@@ -113,12 +118,29 @@ let provider_add :=
       )
   )
 
-// A local provider gets the next free number. Return it.
+let generation_record :=
+  | (provider : u32) : u32 -> machine_generation_base + (provider * 4)
+
+// The number of the provider that a handle names. A handle from an
+// earlier generation of that number outlived its provider.
+let provider_number :=
+  | (m : bytes) (handle : u32) : u32 -> (
+    let provider := handle % machine_provider_limit;
+    let generation := handle / machine_provider_limit;
+    match generation == (word_at m (generation_record provider)) with
+      | true  -> provider
+      | false -> machine_fault "a provider handle outlived its provider"
+  )
+
+// A local provider gets the next free number with that number's next
+// generation. Return its handle.
 let provider_open :=
   | (m : bytes) (label : bytes) (capacity : u32) : u32 -> (
     let provider := word_at m 12;
+    let generation := (word_at m (generation_record provider)) + 1;
+    let _ := set_word m (generation_record provider) generation;
     let _ := provider_add m provider label capacity;
-    provider
+    provider + (generation * machine_provider_limit)
   )
 
 // A slot is held while it is live or reserved.
@@ -145,15 +167,23 @@ let live_in :=
     )
 
 // A local provider closes when its scope ends. No slot it granted may
-// still be live then, and no later request may reach it.
+// still be live then, and no later request may reach it. Scopes nest, so
+// the newest provider closes first, and its number is free again for the
+// next one that opens.
 let provider_close :=
-  | (m : bytes) (provider : u32) : u32 -> match live_in m provider 0 with
-    | true  -> machine_fault "a closed provider still holds a live slot"
-    | false -> (
-      let record := provider_record provider;
-      let _ := set_word m record 0;
-      put (m, record + 31, 1)
-    )
+  | (m : bytes) (handle : u32) : u32 -> (
+    let provider := provider_number m handle;
+    match live_in m provider 0 with
+      | true  -> machine_fault "a closed provider still holds a live slot"
+      | false -> (
+        let record := provider_record provider;
+        let _ := set_word m record 0;
+        let _ := put (m, record + 31, 1);
+        match (provider + 1) == (word_at m 12) with
+          | true  -> set_word m 12 provider
+          | false -> 0
+      )
+  )
 
 let machine_new :=
   | (_ : u32) : bytes -> (
@@ -164,9 +194,10 @@ let machine_new :=
 
 // Select the provider for later requests and return the previous one.
 let provider_select :=
-  | (m : bytes) (provider : u32) : u32 -> (
+  | (m : bytes) (handle : u32) : u32 -> (
+    let _ := provider_number m handle;
     let previous := word_at m 0;
-    let _ := set_word m 0 provider;
+    let _ := set_word m 0 handle;
     previous
   )
 
@@ -247,7 +278,7 @@ let slot_release :=
 
 let grant_slot :=
   | (m : bytes) (layout tag first second state : u32) : (u32, u32) -> (
-    let provider := word_at m 0;
+    let provider := provider_number m (word_at m 0);
     let record := provider_record provider;
     let capacity := word_at m record;
     let granted := word_at m 4;

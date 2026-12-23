@@ -203,6 +203,7 @@ gap passes as one of these rejections.
 | match_option | match_value | A function returns `some 6`, whose word the arm reads: `r+6 r+7 r-6`. |
 | match_none | match_option | `none` is an immediate tag, so the held value takes no slot and drops silently: `r+0`. |
 | match_value_failure | arm_failure | A failed arm leaves the match to drop the held value with the rest: `r!9 r-N r-2 r-1`. |
+| arena_loop | local_use | A tail-recursive loop opens and closes one local arena per step, sixteen in all, and each reuses the closed one's number: `a+16 a-16` down to `a+1 a-1`. |
 
 ## Controls
 
@@ -258,6 +259,9 @@ Each of these changes made the replay fail when it was tried.
 - A match never drops a sum that no local holds: case match_value prints
   `heap+9`, then the runtime stops it with `fault: a live slot has no
   owner`.
+- A closed provider keeps its number: case arena_loop prints thirteen
+  steps, down to `a+4 a-4`, then the runtime stops it with `fault: too
+  many providers`.
 
 ## Run on Apple silicon
 
@@ -282,6 +286,6 @@ ld -arch arm64 -platform_version macos 13.0 13.0 \
 ./suite LOWER0 "$PWD/work"
 ```
 
-The replay builds the parse filter and the generator, then 90 programs
-for 141 rows, and took 39 to 70 s, most of it in the system linker and
+The replay builds the parse filter and the generator, then 91 programs
+for 142 rows, and took 39 to 70 s, most of it in the system linker and
 the first run of each new executable.
