@@ -18,7 +18,7 @@ let synth :=
 let synth_node :=
   | (b e : bytes) (node how : u32) : u32 -> match node_kind b node with
     | 1  -> synth_name b e node how
-    | 2  -> match fits_bound b (node_start b node) (node_end b node) 0 4294967295 with
+    | 2  -> match numeral_fits b node type_u32 with
       | true  -> prim type_u32
       | false -> unsupported e missing_expression (node_start b node)
     | 3  -> match text_literal b e node with
@@ -42,16 +42,24 @@ let synth_addition :=
   | (b e : bytes) (left : u32) : u32 -> (
     let right := next_sibling b left;
     let at := node_start b left;
-    let ty := match (node_kind b (unwrapped b left)) == tree_number with
+    let ty := match numeral_node b (unwrapped b left) with
       | true  -> 0
       | false -> resolve e (synth b e left use_consume);
     match true with
       | _ when elaborate_failed e -> 0
       | _ when ty == (prim type_bool) -> reject_rule e rule_type at
-      | _ when (integer_bound e ty) == 0 -> unsupported e missing_expression at
+      | _ when opposite (addable e ty) -> unsupported e missing_expression at
       | _ when check_against b e right ty use_consume -> ty
       | _ -> reject_rule e rule_type (node_start b right)
   )
+
+// Whether the evaluator adds two values of this type: u8, u32 and u64.
+let addable :=
+  | (e : bytes) (ty : u32) : bool -> match type_kind e ty with
+    | 5  -> true
+    | 2  -> true
+    | 19 -> true
+    | _  -> false
 
 // A clause value checks like a function. Its effects stay latent until a
 // call, and its body may use the places in scope.
@@ -104,9 +112,9 @@ let wrapping :=
 // The prelude's values: true, false, none, the constructors some and
 // cell, log : string -> () / log, fail : a -> b / fail, which raises its
 // input and never returns, and the constructor of each integer scalar,
-// u8, u32 and u64, which takes a numeral of that type, as in u8 3. An
-// integer scalar outside this fragment, as u16 in u16 3, is unsupported
-// as a value as it is as a type.
+// which takes a numeral of that type, as in u8 3 or i8 (-3). An integer
+// scalar of another width, as u24 in u24 3, is unsupported as a value as
+// it is as a type.
 let prelude_value :=
   | (b e : bytes) (node : u32) : u32 -> (
     let at := node_start b node;
@@ -119,32 +127,8 @@ let prelude_value :=
       | 22 -> wrapping e type_cell at
       | 12 -> new_type e type_arrow (prim type_string) (prim type_unit) effect_log 0
       | 15 -> new_type e type_arrow (fresh_meta e 0) (fresh_meta e 0) effect_fail 0
-      | _ when 0 < (integer_bound e scalar) -> new_type e type_arrow scalar scalar 0 0
+      | _ when integer_type e scalar -> new_type e type_arrow scalar scalar 0 0
       | _  -> unknown_name b e node at
-  )
-
-// The largest value of the integer types u8 and u32, or zero for a type
-// that is no integer. u64 is an integer type too, but its largest value
-// fits no word, so it gives u32's, the largest that this fragment holds.
-let integer_bound :=
-  | (e : bytes) (t : u32) : u32 -> match type_kind e t with
-    | 5  -> 255
-    | 2  -> 4294967295
-    | 19 -> 4294967295
-    | _  -> 0
-
-// Whether the decimal digits of [i, end) spell at most the bound. The
-// test before each digit keeps the value within the bound, so a numeral
-// of any length compares exactly. A dot fails the test, as 1.5 is no
-// integer.
-let fits_bound :=
-  | (b : bytes) (i end value bound : u32) : bool -> (
-    let digit := (source_byte b i) - 48;
-    match true with
-      | _ when i == end -> true
-      | _ when 9 < digit -> false
-      | _ when ((bound - digit) / 10) < value -> false
-      | _ -> fits_bound b (i + 1) end ((value * 10) + digit) bound
   )
 
 // A hex digit's value, or 16 for any other byte.
@@ -242,25 +226,26 @@ let text_literal :=
   )
 
 // The form of the expression decides first, then the expected type. A
-// numeral, kind 2, checked against u8 or u32 must spell an integer within
-// it, so u8 256 and u32 4294967296 are type errors. At u64 it synthesizes
-// as it would without a type, so u64 4294967296, which this fragment
-// cannot bound, is unsupported, never out of range. A text literal, kind
-// 3, checked against str borrows it. Parentheses change neither, so (255)
-// checks as 255. A match, kind 17, checks each arm against the expected
-// type and takes a level of depth, as synth would, so nested matches stop
-// at the depth limit. A default call checked against a known nominal type
-// resolves at once. Any other expression unifies with the expected type,
-// and a numeral then gives u32 and a text literal string.
+// numeral checked against an integer type must spell an integer within
+// it, with its sign, so u8 256, u8 (-1) and i8 128 are type errors and
+// i8 (-128) is none. A minus before anything but a number, kind 27, is
+// unsupported. A text literal, kind 3, checked against str borrows it.
+// Parentheses change neither, so (255) checks as 255. A match, kind 17,
+// checks each arm against the expected type and takes a level of depth,
+// as synth would, so nested matches stop at the depth limit. A default
+// call checked against a known nominal type resolves at once. Any other
+// expression unifies with the expected type, and a numeral then gives
+// u32 and a text literal string.
 let check_against :=
   | (b e : bytes) (node expected how : u32) : bool -> (
     let target := resolve e expected;
     let inner := unwrapped b node;
-    let bound := integer_bound e target;
     let kind := type_kind e target;
+    let bounded := match integer_type e target with
+      | true  -> numeral_node b inner
+      | false -> false;
     match node_kind b inner with
-      | 2 when kind == type_u64 -> 0 < (synth b e inner how)
-      | 2 when 0 < bound -> fits_bound b (node_start b inner) (node_end b inner) 0 bound
+      | _ when bounded -> numeral_fits b inner kind
       | 3 when kind == type_str -> text_literal b e inner
       | 17 when descend e (node_start b inner) ->
         0 < (ascend e (check_match b e inner expected))

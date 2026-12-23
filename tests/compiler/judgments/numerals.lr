@@ -1,0 +1,292 @@
+// The numeral programs of suite 45: a matrix of spellings that a model
+// judges, and the edges of every integer type. replay.lr supplies the
+// filters it built, their requests and the list helpers.
+//
+// The numeral matrix checks each spelling below at u8, at u32 and
+// without an expected type, in four forms: a value, the value in
+// parentheses, the body of a clause whose result annotation gives the
+// type and the right operand of an addition whose left operand gives
+// it. Its model compares digit strings and never computes a value: an
+// integer fits a type when its digits without leading zeros are fewer
+// than the largest value's, or as many and not greater at the first
+// difference. A dot makes a fraction, which no integer type holds and
+// nothing rounds. Without an expected type a numeral is a u32 when it
+// fits one. Full Lyren keeps the exact value of any other, which this
+// fragment cannot, so it is unsupported.
+let numeral_spellings :=
+  | (_ : u32) : bytes -> (
+    let octets := "0 00 9 10 99 100 249 250 254 255 0255 256 00256 260 300 999 ";
+    let words := "65535 65536 999999999 1000000000 4294967290 4294967294 ";
+    let edges := "4294967295 04294967295 4294967296 4294967299 4294967300 ";
+    let beyond := "4295967295 5294967295 9999999999 10000000000 18446744073709551616 ";
+    let fractions := "0.0 1.5 255.0 4294967295.0";
+    let integers := append_bytes (octets, append_bytes (words, edges));
+    append_bytes (integers, append_bytes (beyond, fractions))
+  )
+
+// The first digit from i on that is not a leading zero, keeping a lone
+// zero.
+let significant :=
+  | (spelling : bytes) (i : u32) : u32 -> match (i + 1) < (size spelling) with
+    | false -> i
+    | true  -> match get (spelling, i) with
+      | 48 -> significant spelling (i + 1)
+      | _  -> i
+
+// Whether the digits from i on, as many as the largest value's, are not
+// greater than its digits at their first difference.
+let not_greater :=
+  | (spelling largest : bytes) (i k : u32) : bool -> match k == (size largest) with
+    | true  -> true
+    | false -> (
+      let digit := get (spelling, i + k);
+      let limit := get (largest, k);
+      match digit == limit with
+        | true  -> not_greater spelling largest i (k + 1)
+        | false -> digit < limit
+    )
+
+let fraction :=
+  | (spelling : bytes) (i : u32) : bool -> match i == (size spelling) with
+    | true  -> false
+    | false -> match get (spelling, i) with
+      | 46 -> true
+      | _  -> fraction spelling (i + 1)
+
+// Whether a spelling names an integer that the written type, or u32
+// without one, holds.
+let numeral_fits :=
+  | (spelling written : bytes) : bool -> (
+    let largest := match size written with
+      | 2 -> "255"
+      | _ -> "4294967295";
+    let start := significant spelling 0;
+    let length := (size spelling) - start;
+    match true with
+      | _ when fraction spelling 0 -> false
+      | _ when length < (size largest) -> true
+      | _ when (size largest) < length -> false
+      | _ -> not_greater spelling largest start 0
+  )
+
+// A program of each form and where its numeral starts: form 0 is
+// let n : u8 := 255, form 1 puts the value in parentheses, form 2 is a
+// clause, let n := | () : u8 -> 255, and form 3 an addition,
+// let n := u8 0 + 255. Without a written type there is no annotation, as
+// in let n := 255, and the left operand is the numeral 0.
+let numeral_program :=
+  | (spelling written : bytes) (form : u32) : (bytes, u32) -> (
+    let typed := match size written with
+      | 0 -> ""
+      | _ -> append_bytes (" : ", written);
+    let zero := match size written with
+      | 0 -> "0 + "
+      | _ -> " 0 + ";
+    let head := match form with
+      | 2 -> append_bytes ("let n :=\n  | ()", append_bytes (typed, " -> "))
+      | 3 -> append_bytes ("let n := ", append_bytes (written, zero))
+      | _ -> append_bytes ("let n", append_bytes (typed, " := "));
+    let (opening, closing) := match form with
+      | 1 -> ("(", ")")
+      | _ -> ("", "");
+    let value := append_bytes (opening, append_bytes (spelling, closing));
+    let text := append_bytes (head, append_bytes (value, "\n"));
+    (text, (size head) + (size opening))
+  )
+
+// What the checker must print. A typed value rejects at the colon of its
+// type, and a clause and an addition at the numeral. Without a written
+// type the numeral is unsupported where it starts, and an addition at the
+// 0 on its left, whose type full Lyren solves from both numerals.
+let numeral_expected :=
+  | (written : bytes) (form start : u32) (fits : bool) : bytes -> (
+    let at := append_bytes (digits start, "\n");
+    let untyped := (size written) == 0;
+    match true with
+      | _ when form == 3 -> match true with
+        | _ when untyped -> "unsupported expression@9\n"
+        | _ when fits -> "accepted\n"
+        | _ -> append_bytes ("rejected type@", at)
+      | _ when fits -> "accepted\n"
+      | _ when untyped -> append_bytes ("unsupported expression@", at)
+      | _ when form == 2 -> append_bytes ("rejected type@", at)
+      | _ -> "rejected type@6\n"
+  )
+
+// Parse and check one program and compare the verdict with the model's.
+// A disagreement stops the suite with the program and both verdicts.
+let check_numeral :=
+  | (dir buffer spelling written : bytes) (form : u32) (fits : bool) : u32 -> (
+    let (text, start) := numeral_program spelling written form;
+    let expected := numeral_expected written form start fits;
+    let path := append_bytes (dir, "numeral.lr");
+    let image := append_bytes (dir, "numeral-image");
+    let said := append_bytes (dir, "numeral-said");
+    let parse := append_bytes (dir, "judgments-parse");
+    let check := append_bytes (dir, "judgments-check");
+    let _ := save (path, text);
+    let _ := run (dir, parse, request_input dir buffer "I" path, image, false, 0);
+    let _ := run (dir, check, request_input dir buffer "C" image, said, false, 0);
+    let line := alloc 64;
+    let n := checked (read_file (said, line), said);
+    let same := match n == (size expected) with
+      | true  -> equal_prefix (line, expected, n)
+      | false -> false;
+    match same with
+      | true  -> 0
+      | false -> (
+        let _ := show text;
+        let _ := show "model: ";
+        let _ := show expected;
+        fail "the checker said otherwise"
+      )
+  )
+
+// Check one program in a child, so its texts and buffers stay out of this
+// arena, which never frees.
+let check_program :=
+  | (dir buffer spelling written : bytes) (form : u32) (fits : bool) : u32 -> (
+    let pid := checked (host_fork 0, "numeral fork");
+    match pid with
+      | 0 -> (
+        let _ := check_numeral dir buffer spelling written form fits;
+        process_exit 0
+      )
+      | _ -> expect_exit (pid, 0, "numeral program")
+  )
+
+// Check every spelling from i on. Give how many programs ran.
+let check_spellings :=
+  | (dir buffer spellings written : bytes) (form i count : u32) : u32 ->
+    match i < (size spellings) with
+      | false -> count
+      | true  -> (
+        let stop := name_stop spellings i;
+        let spelling := copy_name spellings (alloc (stop - i)) i 0;
+        let fits := numeral_fits spelling written;
+        let _ := check_program dir buffer spelling written form fits;
+        check_spellings dir buffer spellings written form (stop + 1) (count + 1)
+      )
+
+// How many spellings from i on the model accepts at the written type.
+let model_accepts :=
+  | (spellings written : bytes) (i accepted : u32) : u32 ->
+    match i < (size spellings) with
+      | false -> accepted
+      | true  -> (
+        let stop := name_stop spellings i;
+        let spelling := copy_name spellings (alloc (stop - i)) i 0;
+        let fits := match numeral_fits spelling written with
+          | true  -> 1
+          | false -> 0;
+        model_accepts spellings written (stop + 1) (accepted + fits)
+      )
+
+// One written type, or none, in each form. Every form holds the same
+// numeral, so the model accepts it in all four or in none, except that
+// without a written type an addition of two numerals holds none.
+let check_written :=
+  | (dir buffer spellings written : bytes) : (u32, u32) -> (
+    let values := check_spellings dir buffer spellings written 0 0 0;
+    let grouped := check_spellings dir buffer spellings written 1 0 0;
+    let returned := check_spellings dir buffer spellings written 2 0 0;
+    let added := check_spellings dir buffer spellings written 3 0 0;
+    let accepted := model_accepts spellings written 0 0;
+    let additions := match size written with
+      | 0 -> 0
+      | _ -> accepted;
+    let programs := ((values + grouped) + returned) + added;
+    (programs, ((accepted + accepted) + accepted) + additions)
+  )
+
+let numeral_matrix :=
+  | (dir buffer : bytes) : bytes -> (
+    let spellings := numeral_spellings 0;
+    let (octet_programs, octets) := check_written dir buffer spellings "u8";
+    let (word_programs, words) := check_written dir buffer spellings "u32";
+    let (untyped_programs, untyped) := check_written dir buffer spellings "";
+    let programs := (octet_programs + word_programs) + untyped_programs;
+    let accepted := (octets + words) + untyped;
+    let counted := append_bytes (digits programs, " numerals, ");
+    let fitting := append_bytes (digits accepted, " of them accepted, ");
+    append_bytes (counted, append_bytes (fitting, "agree with the model\n"))
+  )
+
+// The integer types whose edges the suite checks.
+let edge_type :=
+  | (row : u32) : bytes -> match row with
+    | 0 -> "u8"
+    | 1 -> "u16"
+    | 2 -> "u32"
+    | 3 -> "u64"
+    | 4 -> "u128"
+    | 5 -> "i8"
+    | 6 -> "i16"
+    | 7 -> "i32"
+    | 8 -> "i64"
+    | _ -> "i128"
+
+// The edges of each type as chapter 14 reads a numeral, its sign included:
+// the largest value, one more, the least value, -0 for an unsigned type,
+// and one less. They are powers of two written out, so nothing here
+// repeats a comparison of the checker's.
+let edge_numerals :=
+  | (row : u32) : bytes -> match row with
+    | 0 -> "255 256 -0 -1"
+    | 1 -> "65535 65536 -0 -1"
+    | 2 -> "4294967295 4294967296 -0 -1"
+    | 3 -> "18446744073709551615 18446744073709551616 -0 -1"
+    | 4 -> (
+      let most := "340282366920938463463374607431768211455 ";
+      let beyond := "340282366920938463463374607431768211456 ";
+      append_bytes (most, append_bytes (beyond, "-0 -1"))
+    )
+    | 5 -> "127 128 -128 -129"
+    | 6 -> "32767 32768 -32768 -32769"
+    | 7 -> "2147483647 2147483648 -2147483648 -2147483649"
+    | 8 -> (
+      let above := "9223372036854775807 9223372036854775808 ";
+      append_bytes (above, "-9223372036854775808 -9223372036854775809")
+    )
+    | _ -> (
+      let most := "170141183460469231731687303715884105727 ";
+      let beyond := "170141183460469231731687303715884105728 ";
+      let least := "-170141183460469231731687303715884105728 ";
+      let below := "-170141183460469231731687303715884105729";
+      append_bytes (append_bytes (most, beyond), append_bytes (least, below))
+    )
+
+// Check a type's numerals from i on as a value and as a clause's body. The
+// type holds the first and the third, and each has one that it does not
+// hold after it.
+let check_edges :=
+  | (dir buffer edges written : bytes) (i : u32) (fits : bool) (count : u32) : u32 ->
+    match i < (size edges) with
+      | false -> count
+      | true  -> (
+        let stop := name_stop edges i;
+        let numeral := copy_name edges (alloc (stop - i)) i 0;
+        let next := match fits with
+          | true  -> false
+          | false -> true;
+        let _ := check_program dir buffer numeral written 0 fits;
+        let _ := check_program dir buffer numeral written 2 fits;
+        check_edges dir buffer edges written (stop + 1) next (count + 2)
+      )
+
+let edge_programs :=
+  | (dir buffer : bytes) (row count : u32) : u32 -> match row with
+    | 10 -> count
+    | _  -> (
+      let numerals := edge_numerals row;
+      let ran := check_edges dir buffer numerals (edge_type row) 0 true 0;
+      edge_programs dir buffer (row + 1) (count + ran)
+    )
+
+// Each of the ten types has four edges, each in two programs.
+let edge_matrix :=
+  | (dir buffer : bytes) : bytes -> (
+    let programs := edge_programs dir buffer 0 0;
+    let _ := require (programs == 80, "every edge must run");
+    append_bytes (digits programs, " programs at the integer types' edges agree\n")
+  )

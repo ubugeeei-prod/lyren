@@ -4,8 +4,9 @@
 // of constructors, candidate records that hold an arrow and the next
 // candidate. An overload set has no type of its own: a name of one has
 // its candidates, one per first input's head, and a call selects one.
-// The five scalar types, str and u64 sit at fixed addresses at the start
-// of the table, and each is its own representation.
+// The scalar types sit at fixed addresses at the start of the table, the
+// first five and then the later ones from str on, and each is its own
+// representation.
 let type_bool := 1
 
 let type_u32 := 2
@@ -50,15 +51,17 @@ let prim :=
 // fields take kinds 16 and 17, see records.lr.
 let type_str := 18
 
-let str_type :=
-  | (_ : u32) : u32 -> prim 6
-
-// u64 follows str. No word holds its largest value, so this fragment
-// checks numerals at u64 only up to u32's, see check_against.
 let type_u64 := 19
 
-let u64_type :=
-  | (_ : u32) : u32 -> prim 7
+// The other integer types follow in the order of their prelude words: i8,
+// i16, u16, i32, i64, i128 and u128.
+let type_i8 := 20
+
+let type_u128 := 26
+
+// The record of a scalar from str on.
+let later_scalar :=
+  | (kind : u32) : u32 -> prim (kind - 12)
 
 let type_kind :=
   | (e : bytes) (t : u32) : u32 -> get (e, t)
@@ -113,12 +116,19 @@ let install_prims :=
       install_prims e (kind + 1)
     )
 
+let install_later :=
+  | (e : bytes) (kind : u32) : u32 -> match type_u128 < kind with
+    | true  -> 0
+    | false -> (
+      let _ := new_type e kind 0 (later_scalar kind) 0 0;
+      install_later e (kind + 1)
+    )
+
 let elaborate_begin :=
   | (e : bytes) : u32 -> (
     let _ := elaborate_reset e;
     let _ := install_prims e type_bool;
-    let _ := new_type e type_str 0 (str_type 0) 0 0;
-    new_type e type_u64 0 (u64_type 0) 0 0
+    install_later e type_str
   )
 
 let fresh_meta :=
@@ -389,6 +399,155 @@ let candidates :=
       candidates b e (next_sibling b clause) expected next (count + 1)
     )
 
+let decimal_spelling :=
+  | (b : bytes) (i end : u32) : bool -> match i == end with
+    | true  -> true
+    | false -> match ((source_byte b i) - 48) < 10 with
+      | true  -> decimal_spelling b (i + 1) end
+      | false -> false
+
+// A name spelled as an integer scalar of another width, as u24, is not in
+// this fragment.
+let integer_scalar :=
+  | (b : bytes) (node : u32) : bool -> (
+    let start := node_start b node;
+    let end := node_end b node;
+    let signed := match source_byte b start with
+      | 105 -> true
+      | 117 -> true
+      | _   -> false;
+    match true with
+      | _ when opposite signed -> false
+      | _ when (end - start) < 2 -> false
+      | _ -> decimal_spelling b (start + 1) end
+  )
+
+// The scalar type a prelude word names, or zero.
+let scalar_named :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let code := word_code b node;
+    match code with
+      | 5  -> prim type_bool
+      | 6  -> prim type_u32
+      | 7  -> prim type_string
+      | 18 -> prim type_u8
+      | 27 -> later_scalar type_str
+      | 28 -> later_scalar type_u64
+      | _ when (code - word_i8) < 7 -> later_scalar (type_i8 + (code - word_i8))
+      | _  -> 0
+  )
+
+// The largest value of each integer type in decimal, one per row of 40
+// source bytes after the prelude words: the unsigned types, then the
+// signed ones. No row fills its 40 bytes, so a zero ends each.
+let limit_offset := 66048
+
+let install_limits :=
+  | (b : bytes) : u32 -> (
+    let _ := install_words b "255" limit_offset 0;
+    let _ := install_words b "65535" (limit_offset + 40) 0;
+    let _ := install_words b "4294967295" (limit_offset + 80) 0;
+    let _ := install_words b "18446744073709551615" (limit_offset + 120) 0;
+    let u128 := "340282366920938463463374607431768211455";
+    let _ := install_words b u128 (limit_offset + 160) 0;
+    let _ := install_words b "127" (limit_offset + 200) 0;
+    let _ := install_words b "32767" (limit_offset + 240) 0;
+    let _ := install_words b "2147483647" (limit_offset + 280) 0;
+    let _ := install_words b "9223372036854775807" (limit_offset + 320) 0;
+    let i128 := "170141183460469231731687303715884105727";
+    install_words b i128 (limit_offset + 360) 0
+  )
+
+// The row of an integer type's limit. The signed types start at row 5, and
+// row 10 stands for a type that is no integer.
+let limit_row :=
+  | (kind : u32) : u32 -> match kind with
+    | 5  -> 0
+    | 22 -> 1
+    | 2  -> 2
+    | 19 -> 3
+    | 26 -> 4
+    | 20 -> 5
+    | 21 -> 6
+    | 23 -> 7
+    | 24 -> 8
+    | 25 -> 9
+    | _  -> 10
+
+let integer_type :=
+  | (e : bytes) (t : u32) : bool -> (limit_row (type_kind e t)) < 10
+
+// A numeral is a number or a minus right before one. Full Lyren reads the
+// sign as part of the literal, so -128 is an i8 although 128 is not. A
+// minus a space apart is an operator, as the editor's hover reads it too.
+let numeral_node :=
+  | (b : bytes) (node : u32) : bool -> match node_kind b node with
+    | 2  -> true
+    | 27 when (node_detail b node) == 45 -> (
+      let number := first_child b node;
+      match (node_start b number) == ((node_start b node) + 1) with
+        | true  -> (node_kind b number) == tree_number
+        | false -> false
+    )
+    | _  -> false
+
+// The first digit from i on that is no leading zero, or end.
+let skip_zeros :=
+  | (b : bytes) (i end : u32) : u32 -> match i < end with
+    | false -> end
+    | true  -> match source_byte b i with
+      | 48 -> skip_zeros b (i + 1) end
+      | _  -> i
+
+// Whether the digits of [i, end) spell at most the limit at row, whose last
+// digit counts as one more for a negative numeral: a signed type reaches
+// one further below zero, and each signed limit ends in 7. The first digit
+// that differs decides, order 1 below or 2 above, unless the lengths do.
+let within_limit :=
+  | (b : bytes) (i end row more order : u32) : bool -> (
+    let limit := source_byte b row;
+    let last := (source_byte b (row + 1)) == 0;
+    let bound := match last with
+      | true  -> limit + more
+      | false -> limit;
+    let digit := source_byte b i;
+    let next := match true with
+      | _ when 0 < order     -> order
+      | _ when digit < bound -> 1
+      | _ when bound < digit -> 2
+      | _                    -> 0;
+    match true with
+      | _ when i == end -> match limit with
+        | 0 -> order < 2
+        | _ -> true
+      | _ when limit == 0 -> false
+      | _ -> within_limit b (i + 1) end (row + 1) more next
+  )
+
+// Whether the integer type of this kind holds a numeral. The digits are
+// compared as text, so a numeral of any length is exact and nothing wraps.
+// A fraction is no integer, and -0 is zero, which every type holds.
+let numeral_fits :=
+  | (b : bytes) (node kind : u32) : bool -> (
+    let negative := (node_kind b node) == tree_prefix;
+    let number := match negative with
+      | true  -> first_child b node
+      | false -> node;
+    let end := node_end b number;
+    let first := skip_zeros b (node_start b number) end;
+    let row := limit_row kind;
+    let limit := limit_offset + (row * 40);
+    let _ := match source_byte b limit_offset with
+      | 0 -> install_limits b
+      | _ -> 0;
+    match true with
+      | _ when opposite (decimal_spelling b first end) -> false
+      | _ when first == end -> true
+      | _ when opposite negative -> within_limit b first end limit 0 0
+      | _ when row < 5 -> false
+      | _ -> within_limit b first end limit 1 0
+  )
+
 // The candidates whose input is an integer type, which a numeral may
 // stand for: the last such one and how many there are.
 let numeric_candidates :=
@@ -397,26 +556,26 @@ let numeric_candidates :=
     | _ -> (
       let input := resolve e (type_first e (type_first e candidate));
       let next := type_second e candidate;
-      match 0 < (integer_bound e input) with
+      match integer_type e input with
         | true  -> numeric_candidates e next candidate (count + 1)
         | false -> numeric_candidates e next chosen count
     )
 
-// Apply the candidates of an overload set or the constructors of a nominal
-// type to an argument and give the selected one's result. A numeral, also
-// in parentheses, selects the one candidate whose input is a number and is
-// checked there, so a u8 input still bounds it. Any other argument is
-// synthesized once and selects the candidate whose input has its head. A
-// numeral that two candidates take is ambiguous, even when only one of
-// them could hold it, and an argument whose type is still unknown leaves
-// every candidate, so it is ambiguous too. So is an overload set passed
-// as the argument: it has no head of its own, and no input type is known
-// yet to choose one of its candidates. The annotation of a result never
-// chooses.
+// Apply the candidates of an overload set or the constructors of a
+// nominal type to an argument and give the selected one's result. A
+// numeral, also with a minus or in parentheses, selects the one
+// candidate whose input is a number and is checked there, so a u8 input
+// still bounds it. Any other argument is synthesized once and selects
+// the candidate whose input has its head. A numeral that two candidates
+// take is ambiguous, even when only one of them could hold it, and an
+// argument whose type is still unknown leaves every candidate, so it is
+// ambiguous too. So is an overload set passed as the argument: it has
+// no head of its own, and no input type is known yet to choose one of
+// its candidates. The annotation of a result never chooses.
 let apply_candidate :=
   | (b e : bytes) (list argument : u32) : u32 -> (
     let at := node_start b argument;
-    let numeral := (node_kind b (unwrapped b argument)) == tree_number;
+    let numeral := numeral_node b (unwrapped b argument);
     let found := match numeral with
       | true  -> 0
       | false -> resolve e (synth b e argument use_consume);

@@ -68,13 +68,20 @@ changes once the evaluator can run it.
 | [grouped](cases/grouped.lr) | judgments_max | `(255)` checks as an octet and runs: parentheses leave the numeral as it is. |
 | [untyped_word](cases/untyped_word.lr) | judgments_max | Without an expected type 4294967295 is still a `u32` and runs. |
 | [returned](cases/returned.lr) | judgments_max | `\| () : u8 -> 255` checks its body as an octet, since the result annotation types the body first, and runs to 255. |
+| [long_word](cases/long_word.lr) | judgments_max | 18446744073709551615, the largest `u64`, checks and runs whole. |
+| [longer_word](cases/longer_word.lr) | judgments_max | A `u128` holds 18446744073709551616, but the evaluator keeps 64 bits: the run is unsupported, never truncated to 0. |
+| [signed_argument](cases/signed_argument.lr) | judgments_max | An `i8` input takes `(-128)`. The run is unsupported, since the evaluator keeps no negative number yet. |
 | [argument](cases/argument.lr) | judgments_range | An octet input rejects the argument 256 at the numeral. |
 | [beyond](cases/beyond.lr) | judgments_range | No `u32` holds 4294967296: rejected, never truncated. |
 | [grouped_range](cases/grouped_range.lr) | judgments_range | No octet holds `(256)` either. |
 | [grouped_choice](cases/grouped_choice.lr) | judgments_range | `(256)` is still a numeral, so it selects neither the `u8` nor the `u32` candidate: ambiguous. |
 | [half](cases/half.lr) | judgments_range | No integer type holds 1.5, and nothing rounds it. |
 | [returned_range](cases/returned_range.lr) | judgments_range | No octet holds 256 as the body of `\| () : u8 -> 256`: rejected at the numeral. |
-| [negative](cases/negative.lr) | judgments_range | `-1` at `u8` is unsupported: the checker does not read a minus yet. |
+| [negative](cases/negative.lr) | judgments_range | No octet holds `-1`: a type error, never wrapped to 255. |
+| [signed_range](cases/signed_range.lr) | judgments_range | No `i8` holds 128, although it holds -128. |
+| [negative_untyped](cases/negative_untyped.lr) | judgments_range | Without an expected type `-1` is unsupported, where full Lyren keeps the exact integer. |
+| [minus_apart](cases/minus_apart.lr) | judgments_range | In `- 128` the minus stands a space apart, so it is an operator: unsupported, where `-128` is an `i8`. |
+| [negated](cases/negated.lr) | judgments_range | `-one` negates a value, which is an operation and no numeral: unsupported. |
 | [untyped_beyond](cases/untyped_beyond.lr) | judgments_range | Without an expected type 4294967296 is unsupported, where full Lyren keeps the exact integer: the run never starts, so nothing truncates it. |
 | [untyped_half](cases/untyped_half.lr) | judgments_range | Without an expected type 1.5 is unsupported, where full Lyren keeps the exact fraction: nothing rounds it. |
 | [plus](cases/plus.lr) | judgments_bad_add | `u8 1 + u8 2` checks as an octet, and the run gives 3. |
@@ -111,7 +118,7 @@ Before the rows, the suite checks 36 spellings of numerals at `u8`, at
 whose result annotation gives the type, as in `let n := | () : u8 ->
 0255`, and the right operand of an addition whose left operand gives
 it, as in `let n := u8 0 + 0255`. These are 432 programs. A model in
-[replay.lr](replay.lr), written from the literal rules of
+[numerals.lr](numerals.lr), written from the literal rules of
 [chapter 14](../../../lyren/.x/spec/14-data.md) and not from the
 checker, compares digit strings and never computes a value. An integer
 fits when its digits without leading zeros are fewer than those of the
@@ -132,13 +139,28 @@ the untyped addition, so 212 of the 432 programs:
 432 numerals, 212 of them accepted, agree with the model
 ```
 
+Then each of the ten integer types, `u8` to `u128` and `i8` to `i128`,
+checks four numerals, each as a value and as a clause's body: its
+largest value, one more, its least value, `-0` for an unsigned type, and
+one less. The first and the third are accepted and the others are type
+errors. The numerals are powers of two written out in numerals.lr, so
+they repeat no comparison of the checker's:
+
+```text
+80 programs at the integer types' edges agree
+```
+
 Each program runs in a child of the suite, as in the
 [destruction replay](../destruction/README.md). Each of these mutations
 of the checker made the matrix stop the suite on its own:
 
 - Comparing the value after multiplying it, `bound < ((value * 10) +
-  digit)` in `fits_bound`, which wraps: `let n : u32 := 4294967296` was
-  accepted.
+  digit)`, as an earlier checker that computed values could, which wraps:
+  `let n : u32 := 4294967296` was accepted.
+- Taking a numeral with more digits than the limit in `within_limit`, or
+  letting a later digit decide after the first that differs.
+- Giving a negative numeral the limit of a positive one, so `-128` is no
+  `i8`, or letting an unsigned type hold one: the edges stop the suite.
 - Typing every numeral without an expected type as `u32`:
   `let n := 4294967296` was accepted.
 - Testing only a bare numeral in `check_value`: `let n : u8 := (0)` was
@@ -182,6 +204,8 @@ longer than the fuel lasts.
 
 Each of these changes made the comparator fail.
 
+- Letting the evaluator's two words drop what passes them: `longer_word
+  replay FAIL run: differs from the case`.
 - Reading `judgments_range` as accepted: `verdict: differs from the
   status`.
 - Citing `some truth` for `judgments_max`: `reading: cites another row`.
