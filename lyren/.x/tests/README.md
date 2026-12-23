@@ -193,7 +193,9 @@ let output := (
   value, spelled as Lyren writes it, as `"3"` or `"\"hello Lyren\""`.
   Keep effects, drops and allocation traces separate when
   observable: a run that records events gives them in order as
-  `trace := ("g",)` instead of a value, as INF.USE.021 does. Preview
+  `trace := ("g",)` instead of a value, as INF.USE.021 does. After the
+  value, `native := pass` or `native := pending` claims the same value
+  of compiled code, as RUN.UNIT.001 does. Preview
   checks the original type, then the specified edits in order against
   clean sessions. Check surviving candidates after evidence disappears.
 - `at := (line, text)` counts lines from 1 in the decoded source and
@@ -212,7 +214,8 @@ syntax claim says `pass`. A check says `pass` only where the checker that
 it names observes it: [the next-dialect checker](#the-next-dialect-checker)
 or [the dependent checker](#the-dependent-checker). A run says `pass`
 only where [the reference evaluator](#the-reference-evaluator) observes
-it. Other checks, runs and editor observations stay `pending` until an
+it, and a native run only where [compiled code](#compiled-code) does.
+Other checks, runs and editor observations stay `pending` until an
 adapter observes them. Neither a pending nor a missing phase earns a pass.
 
 [cases.lr](../runner/cases.lr) is the only reader of case data,
@@ -245,9 +248,9 @@ Every check source also goes to the next-dialect checkers of
 [lyren/elaborate](../../elaborate/README.md). Request `S` with a number
 writes the source of that check case. The parse filter turns it into a
 tree image, and the group filter and the checker each print one line for
-it. A third line follows from [the reference evaluator](#the-reference-evaluator).
-Request `O` takes those three lines for every check case and pairs
-them, as in
+it. A third line follows from [the reference evaluator](#the-reference-evaluator)
+and a fourth from [compiled code](#compiled-code). Request `O` takes
+those four lines for every check case and pairs them, as in
 `INF.APP.014 observed groups accepted, check unsupported type at 2:10`,
 where a trailing source offset reads as a line and column. A filter that
 fails shows its exit status, never a verdict.
@@ -296,6 +299,24 @@ shows `run unsupported 4`, the evaluator's missing entry.
 - No adapter lists the events of a `trace`, gives a unit's `default`
   resolutions to the evaluator or runs a `target`, so those runs stay
   `pending`.
+
+## Compiled code
+
+The [generator](../../generate/README.md) writes an S0 program for the
+same image with request `V`, again only once the checker accepts the
+unit. C0 compiles it after the generator's runtime, the native lowerer
+links it, and it runs on no input. Its lines, joined by spaces, are the
+fourth line, as in `native heap 0 success value 3, native pass` for
+RUN.UNIT.001. A unit that the generator refuses shows its verdict, as
+`native unsupported name at 2:13` at the `str` of RUN.UNIT.002, and a
+program that fails shows its exit status.
+
+- A native run says `pass` under the same conditions as a run, and its
+  line must end in `success`, then ` value ` and the claimed value. A
+  refusal, a failed or a trapped program, `fail oom` or another value
+  never earns a pass.
+- The generator reports a word in decimal and unit as `()` and refuses
+  any other value, so a native run of text stays `pending`.
 
 ## The dependent checker
 
@@ -497,11 +518,15 @@ cat lyren/syntax/arena.lr "$e"/{tree,arena,words,types,scope,ownership,effects}.
 cat lyren/syntax/arena.lr "$e"/{tree,words,print}.lr \
   lyren/interpret/{arena,values,evaluate,guards,records,run,observe,main}.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/evaluate"
+g=lyren/generate
+cat lyren/syntax/arena.lr "$e/tree.lr" "$g"/{arena,emit,declarations,expressions}.lr \
+  "$g"/{applications,handlers,functions,regions,boxes,matches,main}.lr |
+  "$work/trim" | "$work/c0" | "$seed" > "$work/generate"
 d=lyren/compiler/dependent
 cat "$d"/{dialect,syntax,terms,substitution,kernel,check,facts,display}.lr \
   "$d"/{specialize,executable}.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/dependent"
-chmod 700 "$work"/{cases,replay,matrix,parse,groups,check,evaluate,dependent}
+chmod 700 "$work"/{cases,replay,matrix,parse,groups,check,evaluate,generate,dependent}
 "$work/matrix"
 printf U > "$work/lists"
 while read -r leaf <&3; do
@@ -519,8 +544,15 @@ while read -r leaf <&3; do
     cat "$work/checked" >> "$work/observed"
     if printf 'accepted\n' | cmp -s - "$work/checked"; then
       printf R | cat - "$work/image" | "$work/evaluate" >> "$work/observed"
+      if printf V | cat - "$work/image" | "$work/generate" > "$work/program"; then
+        cat "$g/runtime.lr" "$work/program" | "$work/c0" | "$seed" > "$work/native"
+        chmod 700 "$work/native"
+        "$work/native" | paste -s -d ' ' - >> "$work/observed"
+      else
+        head -n 1 "$work/program" >> "$work/observed"
+      fi
     else
-      printf 'unchecked\n' >> "$work/observed"
+      printf 'unchecked\nunchecked\n' >> "$work/observed"
     fi
   done
   printf '\n' | cat "$work/observed" - "$shard" | "$work/cases"
@@ -538,7 +570,7 @@ done 3< lyren/.x/runner/shards.txt
 
 Count unique obligations by phase, including pending ones. The last
 request prints them, as in
-`phases: syntax 76 pass, check 45 pass and 494 pending, ...`, and the
+`phases: syntax 76 pass, check 51 pass and 499 pending, ...`, and the
 document runner pins that line with the ID count, so a new case or a
 claim that moves from pending to pass updates both. Report failed,
 unsupported, missing and interrupted observations separately. Do not
