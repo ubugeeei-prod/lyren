@@ -2,10 +2,13 @@
 
 [32 · Implementation and compatibility](32-toolchain.md) · [Contents](README.md) · [34 · Development artifacts and incremental reuse](34-artifacts.md)
 
-**Accepted target, pre-alpha.** Today the [workspace driver](../../build/)
-reads a declaration subset with a [dedicated reader](../../build/config.lr).
-The examples below describe the target language. They are not bootstrap
-inputs. See [acceptance scenarios](../tests/build.jsonl).
+**Accepted target, pre-alpha.** The [workspace driver](../../build/)
+evaluates ordinary C0 package and workspace modules with a public root.
+The [driver package](../../build/.config.lr) uses this form. The
+[dedicated reader](../../build/config.lr) handles first-boot manifests.
+The examples below use the target language, including labeled dependency
+products beyond the current [build library](../../std/build/).
+See [acceptance scenarios](../tests/build.jsonl).
 
 ## One language
 
