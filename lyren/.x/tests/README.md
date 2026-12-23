@@ -41,6 +41,7 @@ own reader.
 | INF.KIND | [Higher kinds](../spec/42-inference.md#recovering-omitted-constructors) | [Explicit arguments](inference/constructors/explicit.lr), [recovery](inference/constructors/recovery.lr), [constraints](inference/constructors/constraints.lr) |
 | INF.INDEX | [Natural indices](../spec/42-inference.md#recovering-natural-indices) | [Affine](inference/indices/affine.lr), [squares](inference/indices/squares.lr), [systems](inference/indices/systems.lr), [symbolic](inference/indices/symbolic.lr), [retention](inference/indices/retention.lr) |
 | INF.RANK | [Higher-rank parameters](../spec/10-elaboration.md#higher-rank-parameters) | [Domains](inference/rank/domains.lr), [conflicts](inference/rank/conflicts.lr) |
+| MEM.PROJ | [Field projection functions](../spec/26-destruction.md#field-projection-functions) | [Receivers](ownership/projections/receivers.lr), [Places](ownership/projections/places.lr), [Defaults](ownership/projections/defaults.lr) |
 | MEM.FACT | [Evidence across mutation](../spec/26-destruction.md#evidence-across-mutation) | [Stores](ownership/evidence/stores.lr), [Places](ownership/evidence/places.lr), [Joins](ownership/evidence/joins.lr), [Guards](ownership/evidence/guards.lr) |
 | SYN.LIT | [Literal elaboration](../spec/14-data.md#literal-elaboration) | Legacy [numerals](syntax/literals/numerals.lr), [values](syntax/literals/values.lr), [ranges](syntax/literals/ranges.lr), [bytes](syntax/literals/bytes.lr) |
 | RUN.NUM | [Arithmetic](../spec/14-data.md#arithmetic) | Legacy [addition](evaluation/numbers/addition.lr), [division](evaluation/numbers/division.lr), [widths](evaluation/numbers/widths.lr), [exact](evaluation/numbers/exact.lr), [floats](evaluation/numbers/floats.lr), [approximation](evaluation/numbers/approximation.lr), [constructions](evaluation/numbers/constructions.lr) |
@@ -313,7 +314,8 @@ cat "$d"/{dialect,syntax,terms,substitution,kernel,check,facts,display}.lr \
 chmod 700 "$work"/{cases,replay,matrix,parse,groups,check,dependent}
 "$work/matrix"
 printf U > "$work/lists"
-families=(inference/{application,constructors,indices,patterns,rank} ownership/{evidence,resources}
+families=(inference/{application,constructors,indices,patterns,rank}
+  ownership/{evidence,resources,projections}
   syntax/inputs effects/{failure,batch} types/{usage,erasure})
 for family in "${families[@]}"; do
   for shard in lyren/.x/tests/"$family"/*.lr; do
@@ -344,7 +346,7 @@ done
 
 Count unique obligations by phase, including pending ones. The last
 request prints them, as in
-`phases: syntax 46 pass, check 25 pass and 244 pending, ...`, and the
+`phases: syntax 46 pass, check 25 pass and 276 pending, ...`, and the
 document runner pins that line with the ID count, so a new case or a
 claim that moves from pending to pass updates both. Report failed,
 unsupported, missing and interrupted observations separately. Do not

@@ -55,6 +55,79 @@ Moving file out would leave the destructor unable to close it.
 The contract is part of the module interface. No runtime permission table
 or new keyword is required. Use the [interface contract](18-interfaces.md) for public grants.
 
+## Field projection functions
+
+Check [a named path](02-language.md#projections-and-pipelines) and its
+fresh clause by the same place judgment. For example, given a noncopyable
+name and a copyable flag,
+
+```lr
+let person := (name : box u8, active : bool)
+
+let take : person -> box u8 :=
+  .name
+
+let view : ref person -> ref (box u8) :=
+  | p -> p.name
+
+let edit : mut person -> mut (box u8) :=
+  .name
+```
+
+1. Determine the input from the application or signature. Walk the path
+   once, retaining each field identity, substituted type, initialization
+   fact and source origin. Do not materialize intermediate products.
+   Intersect permissions at every step. Visibility, dependent siblings,
+   pinned storage and [destructor requirements](#the-checked-interface)
+   apply to the complete path. An unresolved input stays postponed until
+   the [inference boundary](42-inference.md).
+2. In a value context read a copyable field or move an owned field. A
+   shared or exclusive loan never permits moving a noncopyable field out.
+   When the result type is fixed, first try the stored value itself.
+   A stored reference keeps its own origin and bounds. Returning it
+   differs from borrowing the slot containing it.
+3. A required shared or exclusive reference to the field requests an
+   ordinary loan of its addressable place. Check access and outlives
+   constraints before accepting. An exclusive input may yield a shared
+   reborrow. The converse fails. A reference into a consumed parameter's
+   local storage cannot escape. Never introduce a temporary to extend
+   storage, duplicate an owner or search for a conversion to rescue a
+   rejected result.
+4. With no result demand after ordinary constraint solving, an owned
+   input yields the field value. Through a borrow read a copyable field
+   by value, otherwise yield a shared reborrow. Require a known copy
+   decision for this choice. For an abstract capability with both
+   outcomes possible require a result type, never decide per instantiation.
+   Exclusive output requires an exclusive demand. Check the chosen mode
+   once, without retrying a failed move as a loan or vice versa.
+5. Propagate a returned loan through the function signature. Maintain the
+   input loan until the last use of the result. An opaque call can claim
+   only the disjointness exposed by its checked interface. Inlining must
+   not make a previously conflicting pair of calls legal.
+
+Direct selection `p.name` can move just that field and leave `p.active`
+live. Calling `take p` transfers the whole noncopyable p. Inside take,
+move name to the result and clean up the remaining fields exactly once.
+The caller cannot use p again. This holds even for `p |> take`. Passing
+p to view borrows it instead. A successful return retains the loan,
+while a failure without a surviving reference releases it after cleanup.
+
+In `users |> from |> filter .active |> map .name`, the
+[iterator contracts](19-services.md) supply the callback domains.
+For owned people the predicate reads the flag under a shared loan.
+End that loan before dropping a rejected person or transferring an
+accepted one to map. A shared traversal yields borrowed people instead.
+The predicate can read through the shared references and map can return
+a shared view of each name within its source lifetime. A loan valid only
+for one step cannot be collected past that step. Never clone a name,
+extend a loan or change traversal mode to satisfy a sink. Fusion preserves
+pull order, early stop, remaining drops and all observable effects.
+The projection itself requires no heap storage or dynamic dispatch.
+
+See [equivalent clauses](../tests/ownership/projections/receivers.lr),
+[place and call boundaries](../tests/ownership/projections/places.lr),
+and [inferred results](../tests/ownership/projections/defaults.lr).
+
 ## Initialization and loans
 
 For each owned projection distinguish definitely live, definitely absent

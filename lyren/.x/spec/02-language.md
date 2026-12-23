@@ -128,7 +128,7 @@ Use no type information, import order or indentation to find it.
    [pipeline](17-library.md) to pass the last input.
 3. Elaborate a leading named field path as one clause with a fresh
    receiver and the corresponding chain of projections. Use the same
-   access, move, borrow, lifetime, dependency and usage rules as in that
+   [place and loan rules](26-destruction.md#field-projection-functions) as in that
    clause. Do not capture a value from the surrounding scope, allocate a
    closure environment or evaluate the receiver twice. Parentheses end
    the path. `(.profile).name` selects from the function itself.
