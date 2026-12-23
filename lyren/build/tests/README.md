@@ -49,7 +49,11 @@ step stops the plan before the first build. The root's `ci` waits for
 list or two members hold is refused. With
 [typed/components.lr](typed/components.lr) a `wasip2` profile builds a
 component through `adapt_wasip2` and `component_wit` tasks that run
-stand-in Lyren programs with `lr exec`. A typed root's tool pins are
+stand-in Lyren programs with `lr exec`. Its `scalar` profile forbids
+simd and threads, and its `validate_wasm` task runs `test`, which passes
+only on the features that a manifest's profile with the same fields
+publishes. An unknown, repeated or conflicting proposal stops the root
+before `.work` exists. A typed root's tool pins are
 shown, verified and bound like a manifest's, and a missing pin stops a
 build before `.work` exists.
 

@@ -400,7 +400,8 @@ let stand_in :=
 
 // A typed root's wasip2 profile builds a core module and passes it
 // through its adapt_wasip2 and component_wit tasks, as a manifest's does.
-// Without the adapter task the build stops with the manifest's hint.
+// When no task has the adapter's name, the build stops with the
+// manifest's hint.
 let typed_components :=
   | (driver work : u32) -> (
     let dir := typed_copy work "typed components" "components.lr";
@@ -418,9 +419,46 @@ let typed_components :=
     let built := file (under (dir, ".work/component/app/run.wasm"));
     let _ := ensure (is (built, "\x00asm\x0d\x00\x01\x00"), "Wrong component.\n");
     let root := under (dir, ".config.lr");
-    let wit := "more_tasks (adapt, more_tasks (wit, no_tasks))";
-    let _ := save (root, replaced (file root, wit, "more_tasks (wit, no_tasks)"));
+    let renamed := replaced (file root, "\"adapt_wasip2\"", "\"adapt_later\"");
+    let _ := save (root, renamed);
     refuses driver dir request "Declare adapt_wasip2 as an action.exec task"
+  )
+
+let components_edited :=
+  | (old : bytes, new : bytes) : u32 -> (
+    let source := file (literal "lyren/build/tests/typed/components.lr");
+    replaced (source, old, new)
+  )
+
+// The scalar profile forbids simd and threads. Its build ends with the
+// validator, which passes only on the features that a manifest's profile
+// with the same fields publishes, so a validator expecting others stops
+// the build. An unknown proposal (C4), one decided twice (C6) and a
+// conflict with a forbidden proposal (C5) stop the root before .work.
+let typed_features :=
+  | (driver work : u32) -> (
+    let dir := typed_copy work "typed features" "components.lr";
+    let request := "\tbuild\t//app:run\t--profile\tscalar";
+    let (status, _, err) := typed_session driver dir request;
+    let _ := match status with
+      | 0 -> 0
+      | _ -> (
+        let _ := log err;
+        fail "The scalar profile did not build with its features.\n"
+      );
+    let _ := present (dir, ".work/scalar/app/run.wasm");
+    let root := under (dir, ".config.lr");
+    let _ := save (root, replaced (file root, "-simd,-relaxed-simd,", "-simd,"));
+    let _ := refuses driver dir request "test failed";
+
+    let threads := "forbid (\"threads\", backend_defaults)";
+    let unknown := components_edited ("forbid (\"simd\",", "forbid (\"vectors\",");
+    let _ := rejected_root driver work "unknown proposal" unknown "\"code\":\"C4\"";
+    let twice := components_edited (threads, "forbid (\"simd\", backend_defaults)");
+    let _ := rejected_root driver work "repeated proposal" twice "\"code\":\"C6\"";
+    let relaxed := "permit (\"relaxed_simd\", backend_defaults)";
+    let conflict := components_edited (threads, relaxed);
+    rejected_root driver work "conflicting proposal" conflict "\"code\":\"C5\""
   )
 
 let main :=
@@ -440,5 +478,6 @@ let main :=
     let _ := refuses driver manifest "\t--ai\trun\t-r\tbuild" "\"code\":\"C8\"";
     let _ := typed_pins driver work;
     let _ := typed_components driver work;
+    let _ := typed_features driver work;
     out (literal "Typed workspace checks passed.\n")
   )

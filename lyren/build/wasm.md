@@ -80,6 +80,16 @@ Conflicting settings fail during configuration. Disabling SIMD disables
 relaxed SIMD. Disabling reference types disables typed function references
 and GC. Unknown keys, non-booleans and duplicate fields are errors.
 
+A [typed root](../std/build/#workspaces) states the decisions on the
+backend with `permit` and `forbid`, ending with `backend_defaults`, and
+publishes the same plan as a manifest with the same fields. In the root
+function, these lines state the first three fields of the example above.
+
+~~~lr
+let single_threaded := forbid ("relaxed_simd", forbid ("threads", backend_defaults));
+let vector_host := profile ("vector_host", wasip1 (permit ("simd", single_threaded)));
+~~~
+
 For a component with explicit restrictions, declare the following task.
 It is optional for MVP and Preview 1. The driver appends a single
 --features argument and sends the final binary to the validator on stdin.

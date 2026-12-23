@@ -47,6 +47,7 @@ declaration type registers anything by itself.
 | `member` | `(bytes, bytes, tasks) -> member`: name, directory, its tasks |
 | `no_members`, `more_members` | Empty list, `(member, members) -> members` |
 | `native`, `b0`, `wasm1`, ... | Constructors of `backend`, named as manifest backends |
+| `backend_defaults`, `permit`, `forbid` | Constructors of `wasm_features`: none decided, then `(bytes, wasm_features) -> wasm_features` |
 | `profile` | `(bytes, backend) -> profile` |
 | `no_profiles`, `more_profiles` | Empty list, `(profile, profiles) -> profiles` |
 | `group`, `lint_workspace` | Actions without fields |
@@ -92,7 +93,24 @@ does, before any task or build runs. The backends are `native`,
 and `llvm_ir`. A `wasip2` or `wasip3` profile adapts its module with the
 listed tasks `adapt_wasip2` or `adapt_wasip3` and `component_wit`, each a
 dependency-free `run_program`, as a manifest's tasks of those names do.
-A profile takes no linker or Wasm features yet.
+A profile takes no linker yet.
+
+Each WebAssembly backend carries the proposals that its profile permits
+or forbids, by the names of a manifest's
+[features](../../build/wasm.md#target-features). `backend_defaults` leaves
+every other proposal to the backend.
+
+```lr
+let scalar := forbid ("simd", forbid ("threads", backend_defaults));
+let wasi := profile ("wasip1", wasip1 scalar);
+```
+
+The profile row then lists the same features as a manifest profile with
+`simd = false` and `threads = false`: forbidding simd forbids
+relaxed_simd, and forbidding threads forbids the proposals that the
+validator switches with it. An unknown name (C4), a proposal named twice
+(C6) or a permitted proposal that needs a forbidden one (C5) stops the
+root before any row.
 
 A member lists the tasks that it owns. `lr tasks` and `lr run` name them
 `MEMBER#TASK`. `lr run -r NAME` selects `NAME` in every member that lists
