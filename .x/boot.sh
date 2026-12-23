@@ -41,8 +41,20 @@ case $(uname -s)-$(uname -m) in
             mlir=$MLIR_TRANSLATE
         elif [[ ${LYREN_NIX_BOOT:-} == 1 ]]; then
             echo 'Resolving MLIR 17 with Nix' >&2
-            package=$(nix --extra-experimental-features 'nix-command flakes' build \
-                --no-link --print-out-paths path:./.x/nix#mlir)
+            # Cache a store path, not a GC root. Re-resolve after collection
+            # or a change to the pinned toolchain.
+            key=$(cat .x/nix/flake.{nix,lock} .x/nix/shell.nix | sha256sum)
+            cache=.work/mlir-17-${key%% *}
+            package=
+            if [[ -f $cache ]]; then
+                IFS= read -r package < "$cache" || package=
+            fi
+            if [[ ! -x $package/bin/mlir-translate || -z $package ]]; then
+                package=$(nix --extra-experimental-features 'nix-command flakes' build \
+                    --no-link --print-out-paths path:./.x/nix#mlir)
+                printf '%s\n' "$package" > "$w/mlir-path"
+                mv -f "$w/mlir-path" "$cache"
+            fi
             mlir=$package/bin/mlir-translate
         else
             mlir=$(command -v mlir-translate || echo /opt/homebrew/opt/llvm@17/bin/mlir-translate)

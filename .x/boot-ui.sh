@@ -53,6 +53,7 @@ boot_console() {
         local next=$phase
         case $line in
             'Locating macOS SDK') next=1 ;;
+            'Resolving MLIR 17 with Nix') next=2 ;;
             'Compiling '*) next=2 ;;
             'Building workspace tools') next=4 ;;
             'Parallel build x4') parallel=1 ;;
@@ -95,6 +96,8 @@ boot_console() {
         fi
         detail=${line#* }
         case $line in
+            'Resolving MLIR 17 with Nix') label='MLIR 17 · Nix'; detail= ;;
+            'Compiling '*) label=Compiler ;;
             'Locating '*|'Building workspace tools') detail= ;;
             'Building workspace packer') detail=packer ;;
         esac
