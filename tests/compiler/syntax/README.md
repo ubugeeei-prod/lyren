@@ -71,14 +71,14 @@ errors in that section and must stay recovered: `true = true = true`,
 `(x := 1)` and `(x := (1, 2))`. A case whose elaboration fails for another
 reason, such as an update without write permission, parses completely.
 
-The [elaboration corpus](../../elaboration/cases.jsonl) keeps the other
-rows, whose elaboration stays pending. [settled.lr](settled.lr) lays out
-its 6 next-dialect rows, each of which must parse completely and lay out
-at a fixed point with the same tree:
-`settled: 6 rows at a fixed point, 0 recovered and never laid out`.
+The [identity cases](../../../lyren/.x/tests/types/identity/origins.lr)
+keep the other rows, whose elaboration stays pending. [corpora.lr](corpora.lr)
+lays out their 6 next-dialect sources, each of which must parse completely
+and lay out at a fixed point with the same tree:
+`corpora: 6 next rows settle, 0 rejected at parse`.
 It prints no tree: [laid.lr](laid.lr) compares the layout's parse with the
 source's as [kept.lr](kept.lr) does for the bars layouts, so a layout that
-glues a name to the token after it fails `migrated_identity` with `tree
+glues a name to the token after it fails TYP.IDENT.003 with `tree
 changed`; one that writes `"a b"` for `"a  b"` fails with `a string changed`.
 kept.lr reads levels and arrow columns from the text alone, outside
 holes, as layout rules give them: one closing a group a level deeper fails

@@ -97,13 +97,15 @@ let check_scope := new (bool, bytes)
 // check := (status, context, verdict) and the inferred type of target for
 // accept, or the finding for reject. An accept leaves the type out where
 // the rules leave it open, and may name the inputs of target that are
-// erased, written or inferred, as zero := ("n", "h") or zero := (). A
-// check that passes names, after its status, the checker that observes
-// it: next, the next-dialect checker of lyren/elaborate, or dependent.
-let check_claim := new (bytes, bytes, check_scope, bytes, bytes, bytes, finding)
+// erased, written or inferred, as zero := ("n", "h") or zero := (), and
+// the identity of a declaration. A check that passes names, after its
+// status, the checker that observes it: next, the next-dialect checker of
+// lyren/elaborate, or dependent.
+let check_claim :=
+  new (bytes, bytes, check_scope, bytes, bytes, bytes, bytes, finding)
 
 let check_context :=
-  | (check_claim (_, _, context, _, _, _, _) : check_claim) : check_scope -> context
+  | (check_claim (_, _, context, _, _, _, _, _) : check_claim) : check_scope -> context
 
 // A case without a context claims a check of its entire unit.
 let read_scope :=
@@ -148,9 +150,33 @@ let read_checker :=
     | true  -> one_of r (name_field r "checker") "next" "dependent"
     | false -> ""
 
+// identity := (name := "user_id", origin := fresh) claims that the unit's
+// declaration of that name has a new nominal origin, and origin := "u64"
+// that its origin is that of u64, compared by origin, not by spelling. It
+// reads as the name, a space and the origin, or empty text.
+let read_identity :=
+  | (r : case_reader) : bytes -> match peek_is r "identity" with
+    | false -> ""
+    | true  -> (
+      let _ := product_open r "identity";
+      let name := text_field r "name";
+      let _ := reader_require r (present name) "empty name";
+      let _ := field_start r "origin";
+      let origin := match peek_is r "fresh" with
+        | true  -> take_token r token_name
+        | false -> take_token r token_string;
+      let _ := reader_require r (present origin) "empty origin";
+      let _ := field_end r;
+      let _ := product_close r;
+      check_join (check_join name " ") origin
+    )
+
 let read_check :=
   | (r : case_reader) : check_claim -> match peek_is r "check" with
-    | false -> check_claim ("", "", check_scope (true, ""), "", "", "", no_finding 0)
+    | false -> (
+      let everything := check_scope (true, "");
+      check_claim ("", "", everything, "", "", "", "", no_finding 0)
+    )
     | true  -> (
       let _ := product_open r "check";
       let status := status_field r;
@@ -164,11 +190,16 @@ let read_check :=
       let erased := match accepted with
         | true  -> read_zero r
         | false -> "";
+      let identity := match accepted with
+        | true  -> read_identity r
+        | false -> "";
       let refused := match accepted with
         | true  -> no_finding 0
         | false -> read_finding r;
       let _ := product_close r;
-      check_claim (status, checker, context, verdict, inferred, erased, refused)
+      check_claim (
+        status, checker, context, verdict, inferred, erased, identity, refused
+      )
     )
 
 // execute := (status, value): the value that running target gives.
@@ -186,20 +217,23 @@ let read_execute :=
     )
 
 // editor := (status, at, preview, message): what an editor shows at a
-// location and the edit it proposes.
-let editor_claim := new (bytes, location, bytes, bytes)
+// location and the edit it proposes. No adapter compares the preview or
+// the message yet, so the reader requires both and keeps the location.
+let editor_claim := new (bytes, location)
 
 let read_editor :=
   | (r : case_reader) : editor_claim -> match peek_is r "editor" with
-    | false -> editor_claim ("", location (0, ""), "", "")
+    | false -> editor_claim ("", location (0, ""))
     | true  -> (
       let _ := product_open r "editor";
       let status := status_field r;
       let at := read_location r;
       let preview := text_field r "preview";
+      let _ := reader_require r (present preview) "missing preview";
       let message := text_field r "message";
+      let _ := reader_require r (present message) "missing message";
       let _ := product_close r;
-      editor_claim (status, at, preview, message)
+      editor_claim (status, at)
     )
 
 // Model observations are independent of target checking and execution.
@@ -215,10 +249,23 @@ let read_model :=
       value
     )
 
+// dialect := draft marks a source in the earlier full language of
+// 02-language, which no adapter here reads. Any other source is in the
+// next dialect. It reads as draft or empty text.
+let read_dialect :=
+  | (r : case_reader) : bytes -> match peek_is r "dialect" with
+    | false -> ""
+    | true  -> (
+      let dialect := name_field r "dialect";
+      let _ := reader_require r (check_same dialect "draft" 0) "unknown dialect";
+      dialect
+    )
+
 // A case: its ID, the ID of an older suite that it replaces or empty
-// text, its source, its claims and its model.
+// text, the dialect of its source, its source, its claims and its model.
 let fixture :=
   new (
+    bytes,
     bytes,
     bytes,
     bytes,
@@ -237,6 +284,7 @@ let read_case :=
     let _ := expect_text r "(";
     let id := text_field r "id";
     let legacy := optional_text r "legacy";
+    let dialect := read_dialect r;
     let source := text_field r "source";
     let parsed := read_syntax r;
     let checked := read_check r;
@@ -244,7 +292,7 @@ let read_case :=
     let edited := read_editor r;
     let model := read_model r;
     let _ := expect_text r ")";
-    fixture (id, legacy, source, parsed, checked, ran, edited, model)
+    fixture (id, legacy, dialect, source, parsed, checked, ran, edited, model)
   )
 
 // Read a source from standard input into the arena, as the parser expects
