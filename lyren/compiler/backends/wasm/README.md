@@ -97,13 +97,24 @@ ordinary Call. The emitter decides each record's function once, before
 it sizes the code: one pass finds where a helper or step starts, which
 only a Const can, and a second gives each Call its target's choice.
 
+C0 pushes the local's offset with a Const just before every such Call.
+That Const's function does the whole call: it passes its operand to
+shared function 9 for the load or 10 for the store, which makes the
+helper's checks and one more for the return address the Call would
+save, reads or writes the word without pushing the offset or the
+address, and moves the program counter past the Call. The load traps
+when the word's first or last byte lies at or past 1 MiB, after the
+same wrapping addition as the records. The Call keeps its direct call
+for any other entry, and a Const that starts a helper or step keeps
+that body. The WASI adapters follow as functions 11 and 12.
+
 Such a function sets global 3 to the number of its further records: 30,
-60, 5 or 6, or 31 or 61 after a direct call. The run loop charges them
-in one step, and too little fuel traps as the first unpaid record would.
-Halt sets global 3 to 1. A local read or write costs two dispatches
-(Const and the Call) instead of 33 or 63, and a frame with its Return
-costs two instead of 13. Stack slots above the top and memory after a
-trap are not part of the result.
+60, 5 or 6, 31 or 61 after a direct call, or 32 or 62 for a whole call.
+The run loop charges them in one step, and too little fuel traps as the
+first unpaid record would. Halt sets global 3 to 1. A local read or
+write costs one dispatch instead of 33 or 63, and a frame with its
+Return costs two instead of 13. Stack slots above the top and memory
+after a trap are not part of the result.
 
 The templates of the shared functions, both helpers, both frame steps
 and both direct calls are packed four bytes to a word in
