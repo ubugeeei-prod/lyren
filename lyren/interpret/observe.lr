@@ -50,29 +50,47 @@ let print_source :=
       print_source b (i + 1) stop
     )
 
+let print_node :=
+  | (b : bytes) (node : u32) : u32 ->
+    print_source b (node_start b node) (node_end b node)
+
 // A drop after main returned prints end, and a body without a name ?.
 let print_name :=
   | (b : bytes) (kind name : u32) : u32 -> match name with
     | 0 -> match kind with
       | 3 -> print_text "end" 0
       | _ -> print_text "?" 0
-    | _ -> print_source b (node_start b name) (node_end b name)
+    | _ -> print_node b name
 
-// The names of the events of a kind, joined by commas, or - for none.
+// An event as the request that lists it shows it: L a log entry by its
+// text without the quotes, D a drop by the declaration of the value it
+// destroyed, and any other request a body or a drop by its name.
+let print_shown :=
+  | (b v : bytes) (request i : u32) : u32 -> match request with
+    | 76 -> (
+      let text := event_node v i;
+      print_source b ((value_first v text) + 1) ((value_second v text) - 1)
+    )
+    | 68 -> print_node b (run_declaration_name v (value_first v (event_node v i)))
+    | _  -> print_name b (event_kind v i) (event_name b v i)
+
+// The events of a kind in order, joined by commas, after opening, or none
+// when there is no such event.
 let print_events :=
-  | (b v : bytes) (kind i written : u32) : u32 -> match i == (event_count v) with
-    | true  -> match written with
-      | 0 -> print_text "-" 0
-      | _ -> 0
-    | false -> match (event_kind v i) == kind with
-      | false -> print_events b v kind (i + 1) written
-      | true  -> (
-        let _ := match written with
-          | 0 -> 0
-          | _ -> write 44;
-        let _ := print_name b kind (event_name b v i);
-        print_events b v kind (i + 1) (written + 1)
-      )
+  | (b v : bytes) (kind request i written : u32) (opening none : bytes) : u32 ->
+    match i == (event_count v) with
+      | true  -> match written with
+        | 0 -> print_text none 0
+        | _ -> 0
+      | false -> match (event_kind v i) == kind with
+        | false -> print_events b v kind request (i + 1) written opening none
+        | true  -> (
+          let _ := match written with
+            | 0 -> print_text opening 0
+            | _ -> write 44;
+          let _ := print_shown b v request i;
+          print_events b v kind request (i + 1) (written + 1) opening none
+        )
 
 // A nominal value prints its declaration and its representation, as in
 // retry_count 3, and a record its fields by label, as in
@@ -86,8 +104,7 @@ let print_result :=
     | 3  -> print_source b (value_first v value) (value_second v value)
     | 4  -> print_text "()" 0
     | 5  -> (
-      let name := run_declaration_name v (value_first v value);
-      let _ := print_source b (node_start b name) (node_end b name);
+      let _ := print_node b (run_declaration_name v (value_first v value));
       let _ := write 32;
       print_result b v (value_second v value)
     )
@@ -102,8 +119,7 @@ let print_fields :=
   | (b v : bytes) (field : u32) : u32 -> match field with
     | 0 -> 0
     | _ -> (
-      let label := field_label b (value_third v field);
-      let _ := print_source b (node_start b label) (node_end b label);
+      let _ := print_node b (field_label b (value_third v field));
       let _ := write 32;
       let _ := print_result b v (value_first v field);
       let _ := match value_second v field with
@@ -112,53 +128,19 @@ let print_fields :=
       print_fields b v (value_second v field)
     )
 
-// The text of each log entry in order, without its quotes, after the
-// drops of a run that logged.
-let print_logs :=
-  | (b v : bytes) (i written : u32) : u32 -> match i == (event_count v) with
-    | true  -> 0
-    | false -> match (event_kind v i) == event_log with
-      | false -> print_logs b v (i + 1) written
-      | true  -> (
-        let text := event_node v i;
-        let _ := match written with
-          | 0 -> print_text " logs " 0
-          | _ -> write 44;
-        let start := (value_first v text) + 1;
-        let _ := print_source b start ((value_second v text) - 1);
-        print_logs b v (i + 1) (written + 1)
-      )
-
-// The declaration of each value destroyed, in the order of the drops,
-// after destroys: an owner before its fields, which follow from the last
-// one declared.
-let print_destroyed :=
-  | (b v : bytes) (i written : u32) : u32 -> match i == (event_count v) with
-    | true  -> 0
-    | false -> match (event_kind v i) == event_drop with
-      | false -> print_destroyed b v (i + 1) written
-      | true  -> (
-        let name := run_declaration_name v (value_first v (event_node v i));
-        let _ := match written with
-          | 0 -> print_text " destroys " 0
-          | _ -> write 44;
-        let _ := print_source b (node_start b name) (node_end b name);
-        print_destroyed b v (i + 1) (written + 1)
-      )
-
-// Request L adds the log entries after the drops, and request D what
-// each drop destroyed.
+// Request L adds the text of each log entry after the drops of a run
+// that logged, and request D the declaration of each value destroyed, in
+// the order of the drops: an owner before its fields, which follow from
+// the last one declared.
 let print_run :=
   | (b v : bytes) (request : u32) : u32 -> (
     let _ := print_text "entries " 0;
     let _ := print_decimal (count_events v event_guard 0 0);
-    let _ := print_text " body " 0;
-    let _ := print_events b v event_arm 0 0;
-    let _ := print_text " drops " 0;
-    let _ := print_events b v event_drop 0 0;
+    let _ := print_events b v event_arm 0 0 0 " body " " body -";
+    let _ := print_events b v event_drop 0 0 0 " drops " " drops -";
     let _ := match request with
-      | 76 -> print_logs b v 0 0
-      | 68 -> print_destroyed b v 0 0
+      | 76 -> print_events b v event_log request 0 0 " logs " ""
+      | 68 -> print_events b v event_drop request 0 0 " destroys " ""
       | _  -> 0;
     let _ := print_ending b v;
     write 10
