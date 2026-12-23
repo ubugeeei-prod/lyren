@@ -9,9 +9,10 @@
 // fingerprint differs from the export of its symbol there. The fingerprint
 // is the C signature without names, as 36-freestanding.md lists it: scalar
 // kinds, signedness and widths, records member by member, borrowed spans,
-// owned spans with their release function, and callbacks with their own
-// signature. Two signatures that lower to the same homes can still
-// disagree on who releases what.
+// owned spans with their release function, and callbacks with their
+// lifetime and their own signature. Two signatures that lower to the same
+// homes can still disagree on who releases what, or until when a callback
+// can be called.
 
 let c_direction := (
   | c_export
@@ -182,14 +183,16 @@ let c_same_result :=
       | c_returning other -> c_same_value (value, other)
 
 // Whether two parameter lists agree kind by kind: a value of the same type,
-// a borrowed span, an owned span or a callback of the same signature.
+// a borrowed span, an owned span or a callback of the same lifetime and
+// signature.
 let c_same_params :=
   | (a : c_params, b : c_params) : bool -> match a with
-    | c_params_end                          -> c_ends b
-    | c_param (value, later)                -> c_value_then (value, later, b)
-    | c_bytes_param later                   -> c_span_then (later, b)
-    | c_owned_param later                   -> c_owned_then (later, b)
-    | c_callback_param (result, own, later) -> c_callback_then (result, own, later, b)
+    | c_params_end                   -> c_ends b
+    | c_param (value, later)         -> c_value_then (value, later, b)
+    | c_bytes_param later            -> c_span_then (later, b)
+    | c_owned_param later            -> c_owned_then (later, b)
+    | c_callback_param (lifetime, result, own, later) ->
+      c_callback_then (lifetime, result, own, later, b)
 
 let c_ends :=
   | (b : c_params) : bool -> match b with
@@ -225,21 +228,33 @@ let c_owned_then :=
     | c_bytes_param _    -> false
     | c_callback_param _ -> false
 
+let c_lifetime_code :=
+  | (lifetime : c_callback_lifetime) : u32 -> match lifetime with
+    | c_borrowed_callback   -> 1
+    | c_registered_callback -> 2
+
+// A callback of the same lifetime, result and own parameters, then the
+// same rest.
 let c_callback_then :=
-  | (result : c_result, own : c_params, later : c_params, b : c_params) : bool ->
-    match b with
-      | c_callback_param (theirs, their_own, rest) -> (
-        let same_own := match c_same_result (result, theirs) with
-          | true  -> c_same_params (own, their_own)
-          | false -> false;
-        match same_own with
-          | true  -> c_same_params (later, rest)
-          | false -> false
-      )
-      | c_params_end    -> false
-      | c_param _       -> false
-      | c_bytes_param _ -> false
-      | c_owned_param _ -> false
+  | (lifetime : c_callback_lifetime, result : c_result, own : c_params,
+     later : c_params, b : c_params) : bool -> match b with
+    | c_callback_param (their_lifetime, theirs, their_own, rest) -> (
+      let mine := c_lifetime_code lifetime;
+      let same_lifetime := mine == (c_lifetime_code their_lifetime);
+      let same_result := match same_lifetime with
+        | true  -> c_same_result (result, theirs)
+        | false -> false;
+      let same_own := match same_result with
+        | true  -> c_same_params (own, their_own)
+        | false -> false;
+      match same_own with
+        | true  -> c_same_params (later, rest)
+        | false -> false
+    )
+    | c_params_end    -> false
+    | c_param _       -> false
+    | c_bytes_param _ -> false
+    | c_owned_param _ -> false
 
 // Whether two bindings cross with the same fingerprint.
 let c_same_signature :=

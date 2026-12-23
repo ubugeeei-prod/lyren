@@ -16,22 +16,31 @@ let c_result := (
   | c_returning c_value
 )
 
+// How long the receiver of a callback may keep it: only during the call
+// that passes it, or registered until the receiver's registry revokes it
+// and its calls in flight return, as abi_callbacks.lr keeps it. Both cross
+// alike; the lifetime says when the sender may free the context.
+let c_callback_lifetime := (
+  | c_borrowed_callback
+  | c_registered_callback
+)
+
 // The parameters in order. A Lyren bytes value crosses as a span of u8:
 // two consecutive parameters, the address of its first byte, then its
 // length, each an unsigned integer of the target's width. An owned span
 // adds two more, a context and the code pointer of a nonthrowing release
 // function, void (void *context, void *address, size_t length), that takes
 // the original address and length. A callback, a function with its own
-// result and parameters, crosses as two consecutive parameters: its code
-// pointer, then its context, a data address that each invocation passes as
-// its first parameter, before the callback's own. A code pointer is a thin
-// pointer of the target's width, kept apart from data addresses.
+// lifetime, result and parameters, crosses as two consecutive parameters:
+// its code pointer, then its context, a data address that each invocation
+// passes as its first parameter, before the callback's own. A code pointer
+// is a thin pointer of the target's width, kept apart from data addresses.
 let c_params := (
   | c_params_end
   | c_param (c_value, c_params)
   | c_bytes_param c_params
   | c_owned_param c_params
-  | c_callback_param (c_result, c_params, c_params)
+  | c_callback_param (c_callback_lifetime, c_result, c_params, c_params)
 )
 
 // A core register by its encoding number, a floating register, or a byte
@@ -100,17 +109,17 @@ let c_narrower :=
 // four, up to the first count above the limit.
 let c_param_count :=
   | (params : c_params, n : u32) : u32 -> match params with
-    | c_params_end                   -> n
-    | c_param (_, later)             -> match n == c_param_limit with
+    | c_params_end                      -> n
+    | c_param (_, later)                -> match n == c_param_limit with
       | true  -> n + 1
       | false -> c_param_count (later, n + 1)
-    | c_bytes_param later            -> match c_param_limit < (n + 2) with
+    | c_bytes_param later               -> match c_param_limit < (n + 2) with
       | true  -> n + 2
       | false -> c_param_count (later, n + 2)
-    | c_owned_param later            -> match c_param_limit < (n + 4) with
+    | c_owned_param later               -> match c_param_limit < (n + 4) with
       | true  -> n + 4
       | false -> c_param_count (later, n + 4)
-    | c_callback_param (_, _, later) -> match c_param_limit < (n + 2) with
+    | c_callback_param (_, _, _, later) -> match c_param_limit < (n + 2) with
       | true  -> n + 2
       | false -> c_param_count (later, n + 2)
 
@@ -262,20 +271,20 @@ let sysv_pieces :=
 let sysv_params :=
   | (params : c_params, position : u32, used : sysv_used) : c_passing ->
     match params with
-      | c_params_end                   -> c_passing_ok c_passed_end
-      | c_bytes_param later            -> (
+      | c_params_end                      -> c_passing_ok c_passed_end
+      | c_bytes_param later               -> (
         let pair := c_span_pair (linux_sysv64, later);
         c_paired (sysv_params (pair, position, used), linux_sysv64)
       )
-      | c_owned_param later            -> (
+      | c_owned_param later               -> (
         let four := c_span_pair (linux_sysv64, c_address_pair later);
         c_owned_joined (sysv_params (four, position, used), linux_sysv64)
       )
-      | c_callback_param (_, _, later) -> (
+      | c_callback_param (_, _, _, later) -> (
         let pair := c_address_pair later;
         c_paired (sysv_params (pair, position, used), linux_sysv64)
       )
-      | c_param (value, later)         -> (
+      | c_param (value, later)            -> (
         let fields := c_value_members value;
         match c_lay_out (linux_sysv64, fields) with
           | c_refused (reason, member) -> c_passing_refused (position, reason, member)
@@ -356,20 +365,20 @@ let arm_words :=
 let arm_params :=
   | (params : c_params, position : u32, ncrn : u32, nsaa : u32) : c_passing ->
     match params with
-      | c_params_end                   -> c_passing_ok c_passed_end
-      | c_bytes_param later            -> (
+      | c_params_end                      -> c_passing_ok c_passed_end
+      | c_bytes_param later               -> (
         let pair := c_span_pair (board_aapcs32, later);
         c_paired (arm_params (pair, position, ncrn, nsaa), board_aapcs32)
       )
-      | c_owned_param later            -> (
+      | c_owned_param later               -> (
         let four := c_span_pair (board_aapcs32, c_address_pair later);
         c_owned_joined (arm_params (four, position, ncrn, nsaa), board_aapcs32)
       )
-      | c_callback_param (_, _, later) -> (
+      | c_callback_param (_, _, _, later) -> (
         let pair := c_address_pair later;
         c_paired (arm_params (pair, position, ncrn, nsaa), board_aapcs32)
       )
-      | c_param (value, later)         -> (
+      | c_param (value, later)            -> (
         let fields := c_value_members value;
         let next := position + 1;
         match c_lay_out (board_aapcs32, fields) with
@@ -448,8 +457,8 @@ let c_with_slot :=
     | c_param (value, later) -> c_param (value, c_with_slot later)
     | c_bytes_param later    -> c_bytes_param (c_with_slot later)
     | c_owned_param later    -> c_owned_param (c_with_slot later)
-    | c_callback_param (result, own, later) ->
-      c_callback_param (result, own, c_with_slot later)
+    | c_callback_param (lifetime, result, own, later) ->
+      c_callback_param (lifetime, result, own, c_with_slot later)
 
 // A fallible function returns a signed i32 status. When a payload exists,
 // its output pointer is the final parameter, so it counts toward the limit.
