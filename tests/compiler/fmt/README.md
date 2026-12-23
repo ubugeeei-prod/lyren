@@ -122,8 +122,8 @@ The runner also formats every tracked `.lr` file below `lyren/.x/tests`,
 default and recursion cases, the accepted and rejected typed clauses of
 [tests/compiler/clauses](../clauses/), as
 [04-typed-clauses.md](../../../lyren/.x/spec/04-typed-clauses.md) asks,
-and the R rule examples and the C, F and N literals of
-[tests/cases](../../cases/), whichever dialect each one keeps. A second
+and every example of [tests/cases](../../cases/), whichever dialect each
+one keeps. A second
 `lr fmt --next` over each result
 must print it unchanged. [check.lr](check.lr), built after the syntax
 library, then judges the first result without the layout pass:
@@ -154,7 +154,7 @@ without the group of its input must pass, the same layout without a
 parenthesis of the comment too must fail, and `| (x y) -> x` laid out
 without its group must fail with `tree changed`.
 The runner prints the tally. When this was written it read
-`fmt: sources at a fixed point, 521 laid out, 26 kept, 0 over 24 KiB`.
+`fmt: sources at a fixed point, 2010 laid out, 180 kept, 0 over 24 KiB`.
 The kept sources declare with `=`, as S0 and older drafts do, which the
 next dialect does not parse. S0 revision 7 sources, such as the syntax
 library itself, parse as the next dialect and lay out like it.
@@ -192,8 +192,8 @@ layout rules a line break between two tokens never changes a layout, so
 a `t` or `b` variant must also get the verdict of its source and, once
 laid out, exactly the source's layout.
 
-When this was written the tally read `fmt: variants at a fixed point, 519
-laid out, 26 kept, 0 too large to check, 2 refused at a limit`. Each of
+When this was written the tally read `fmt: variants at a fixed point, 2008
+laid out, 180 kept, 0 too large to check, 2 refused at a limit`. Each of
 these faults passes every other check here and fails on a variant:
 
 - A layout that keeps a token on the line of the comment before it fails
@@ -209,7 +209,8 @@ then build check.lr and respace.lr each after the `lyren/syntax`
 sources, like any C0 unit. The runner's `main` assembles both with
 the Linux filter, so replace it with one that takes their paths as the
 third and fourth arguments. On Apple silicon both scans over 547 sources
-took 64 s, mostly in process start-up, and over 1,287 sources 1:56. A
+took 64 s, mostly in process start-up, over 1,287 sources 1:56 and over
+2,190 sources 2:46. A
 source starts `lr` twice in the first scan and the checker once, and in
 the second a `t` or `b` variant starts both one more time. Each `lr`
 starts its filter.
