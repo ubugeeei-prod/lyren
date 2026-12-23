@@ -172,17 +172,48 @@ let legacy_indent :=
     | 32 -> legacy_indent text (i + 1) n
     | _  -> i
 
+// The end of the UTF-8 sequence at i, or i itself for a malformed one, by
+// the rules of contents_sequence_end in lyren/syntax/text.lr: a lead in
+// c2..f4, whose second byte excludes overlong forms, surrogates and values
+// past U+10FFFF, then continuation bytes.
+let legacy_sequence_end :=
+  | (text : bytes) (i n : u32) : u32 -> (
+    let lead := legacy_byte text i n;
+    let second := legacy_byte text (i + 1) n;
+    match lead with
+      | _ when 50 < (lead - 194)   -> i
+      | _ when 63 < (second - 128) -> i
+      | _ when lead < 224          -> i + 2
+      | 224 when second < 160      -> i
+      | 237 when 159 < second      -> i
+      | 240 when second < 144      -> i
+      | 244 when 143 < second      -> i
+      | _                          -> legacy_sequence_tail text i n lead
+  )
+
+let legacy_sequence_tail :=
+  | (text : bytes) (i n lead : u32) : u32 -> match true with
+    | _ when 63 < ((legacy_byte text (i + 2) n) - 128) -> i
+    | _ when lead < 240                                -> i + 3
+    | _ when 63 < ((legacy_byte text (i + 3) n) - 128) -> i
+    | _                                                -> i + 4
+
 // The line break that ends the content line through i. A raw string here
-// holds printable ASCII and spaces, and no run of three quotes.
+// holds printable ASCII, spaces and well-formed UTF-8, and no run of
+// three quotes.
 let legacy_content_end :=
   | (r : legacy_reader) (i : u32) : u32 -> (
     let legacy_reader (path, text, n, cursor) := r;
     let c := legacy_byte text i n;
+    let scalar_end := legacy_sequence_end text i n;
     match true with
       | _ when c == 10                            -> i
       | _ when legacy_spelled text i n "\"\"\"" ->
         legacy_refuse r i "three quotes inside a raw string"
       | _ when (c - 32) < 95                      -> legacy_content_end r (i + 1)
+      | _ when 127 < c                            -> match scalar_end == i with
+        | true  -> legacy_refuse r i "malformed UTF-8 in a raw string"
+        | false -> legacy_content_end r scalar_end
       | _ -> legacy_refuse r i "a byte that this reader does not decode"
   )
 
