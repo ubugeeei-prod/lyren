@@ -168,7 +168,7 @@ its body, and one that only reads takes nothing.
 | [captured_move](cases/captured_move.lr) | closure_move | Made inside the argument of `reserve h`, such a clause value takes `h` while `reserve`'s loan is pending. Run anyway: invalid 6 where it is made. Before the capture asked for pending loans, the run completed with `value 8`. |
 | [cancelled_part](cases/cancelled_part.lr) | cancel | The cancelled future destroys the file it took at `;`, before the frame destroys the buffer acquired later: `file_handle,byte_buffer`. |
 | [cancelled_owners](cases/cancelled_owners.lr) | cancelled_part | A cancelled future that took the file and then the buffer, in the order its body first uses them, releases them in reverse: `byte_buffer,file_handle`. Before several owners could move in: `unsupported 5`. |
-| [abandoned_owners](cases/abandoned_owners.lr) | cancel | So does a clause value that never runs, where `discard`'s frame drops it. |
+| [abandoned_owners](cases/abandoned_owners.lr) | cancel | So does a clause value that never runs, by its body's first uses even against its maker's bindings: `shut buffer file` after `(file) (buffer)` builds the buffer first and releases `file_handle,byte_buffer` where `discard`'s frame drops it. Before owned captures followed first uses: `unsupported 5`. |
 | [awaited_owner](cases/awaited_owner.lr) | cancel | Awaited, the future's body consumes the stream, and `close` destroys it once. |
 | [cancelled_view](cases/cancelled_view.lr) | cancel | A future that only reads the stream takes no duty: cancelling it destroys nothing, and `start`'s frame destroys the stream once. |
 
@@ -306,6 +306,9 @@ cell_while_lent and option_while_lent run to completion here.
   destroyed twice, `run: did not complete`.
 - Nor as it becomes a partial application: case lent_partial destroys the
   stream twice, `run: did not complete`.
+- Building owned captures in the order of their bindings instead of
+  their first uses: case abandoned_owners destroys the buffer first,
+  `byte_buffer,file_handle`.
 
 The other changes below are to `lend_argument`, `end_loans` and the
 snapshots.

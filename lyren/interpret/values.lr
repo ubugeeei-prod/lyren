@@ -215,9 +215,10 @@ let dropped_resource :=
 // A clause value or a future captures each named binding that its maker's
 // frame sees, newest first, ahead of the captures that frame sees itself.
 // A capture shares the place's value, and a moved place gives none. An
-// owner that the body consumes moves into an owned capture. Any other
-// owner's resource stays with its place, since the body only lends it or
-// never names it, and a view's capture lends what the view lends.
+// owner that the body consumes moves into an owned capture instead, see
+// own_in_order. Any other owner's resource stays with its place, since
+// the body only lends it or never names it, and a view's capture lends
+// what the view lends.
 let capture_frame :=
   | (v : bytes) (index captures at : u32) : u32 ->
     match index == (run_binding_count v) with
@@ -228,17 +229,52 @@ let capture_frame :=
         let shared := match state with
           | 3 -> 0
           | _ -> run_binding_value v index;
-        let held := match state with
-          | 5 -> value_owned
-          | _ -> value_capture;
-        let _ := match state with
-          | 5 -> set_held v index held_moved
-          | _ -> 0;
-        let newer := match name with
-          | 0 -> captures
-          | _ -> new_value v held name shared captures at;
+        let newer := match true with
+          | _ when name == 0 -> captures
+          | _ when state == held_moving -> captures
+          | _ -> new_value v value_capture name shared captures at;
         capture_frame v (index + 1) newer at
       )
+
+// The binding, plus one, that moves into the value at node and that its
+// body uses first, from index on, or best, first used at used, when none
+// from index on is used before it. A use lies inside the body, so a search
+// starts with the body's end as used.
+let first_moving :=
+  | (b v : bytes) (node index best used : u32) : u32 ->
+    match index == (run_binding_count v) with
+      | true  -> best
+      | false -> (
+        let first := match (run_binding_state v index) == held_moving with
+          | true  -> first_use b v node (run_binding_name v index)
+          | false -> used;
+        match first < used with
+          | true  -> first_moving b v node (index + 1) (index + 1) first
+          | false -> first_moving b v node (index + 1) best used
+      )
+
+// Move each owner that moves into the value at node into an owned capture
+// ahead of captures, in the order of the body's first uses, the order in
+// which 28-computation builds them. The newest then holds the one used
+// last, and drop_owned, newest first, releases them in reverse. No newer
+// binding takes such an owner's name, see hidden_by_newer, so a lookup
+// that meets it first still finds the binding a use names. Each search
+// scans the body for every owner left, so a run out of steps stops here
+// and ends with its limit at the next evaluation.
+let own_in_order :=
+  | (b v : bytes) (node captures at : u32) : u32 -> (
+    let found := match run_step_limit < (load_word v 24) with
+      | true  -> 0
+      | false -> first_moving b v node (load_word v 20) 0 (node_end b node);
+    match found with
+      | 0 -> captures
+      | _ -> (
+        let name := run_binding_name v (found - 1);
+        let held := run_binding_value v (found - 1);
+        let _ := set_held v (found - 1) held_moved;
+        own_in_order b v node (new_value v value_owned name held captures at) at
+      )
+  )
 
 // A byte that can continue a name: an ASCII letter, digit or underscore,
 // or any byte of a multibyte character.
@@ -465,32 +501,15 @@ let first_use :=
     first_spelled b name start stop
   )
 
-// Whether the body at node first uses the name no later than the newest
-// binding below index, down to floor, that moves into it already.
-let used_out_of_order :=
-  | (b v : bytes) (node name floor index : u32) : bool -> match true with
-    | _ when index == floor -> false
-    | _ when (run_binding_state v (index - 1)) == held_moving -> (
-      let earlier := first_use b v node (run_binding_name v (index - 1));
-      opposite (earlier < (first_use b v node name))
-    )
-    | _ -> used_out_of_order b v node name floor (index - 1)
-
 // Whether an owner of a resource that the body names stops the value from
-// being made: when the walk cannot tell its use, or when the body first
-// uses it no later than an owner that moves into the value already.
-// 28-computation builds owned captures in the order of their first uses
-// and releases them in reverse, and drop_owned releases them newest
-// binding first, so their bindings must come in that order. An owner it
-// consumes moves into it where the value is made, unless a loan of it is
-// pending for a call that has not started: invalid 6 there, as for any
-// move.
+// being made, when the walk cannot tell its use. An owner it consumes
+// moves into it where the value is made, unless a loan of it is pending
+// for a call that has not started: invalid 6 there, as for any move.
 let owner_named :=
   | (b v : bytes) (node name index : u32) : bool -> match use_inside b v node name with
     | 0 -> true
     | 1 -> false
     | _ -> match true with
-      | _ when used_out_of_order b v node name (load_word v 20) index -> true
       | _ when lent_pending v index -> (
         let _ := broken v broken_conflict (node_start b node);
         true
@@ -546,7 +565,8 @@ let made_with_captures :=
       | true  -> lacking v lacking_capture at
       | false -> (
         let outer := load_word v 64;
-        let captures := capture_frame v (load_word v 20) outer at;
+        let shared := capture_frame v (load_word v 20) outer at;
+        let captures := own_in_order b v node shared at;
         new_value v kind node captures outer at
       )
 
@@ -586,41 +606,6 @@ let binder_of :=
     match true with
       | _ when 0 < found -> run_binding_name v (found - 1)
       | _ when 0 < captured -> value_first v captured
-      | _ -> 0
-  )
-
-// The width of an addition, from its left operand, whose type the checker
-// made the addition's: 8 for an application of the prelude's u8, 32 for
-// u32, the width of an addition on the left, of a name as name_width
-// finds it, of a call as result_width finds it, or of a local's or a
-// capture's call as written_width finds it, or 0 when the evaluator,
-// which keeps one kind for u8 and u32 values, cannot tell.
-let addition_width :=
-  | (b v : bytes) (left : u32) : u32 -> (
-    let place := inside_parentheses b left;
-    let head := first_child b place;
-    let call := (node_kind b place) == tree_apply;
-    let applied := match call with
-      | true  -> opposite (local_place b v head)
-      | false -> false;
-    let declared := match applied with
-      | true  -> lookup_declaration b v head
-      | false -> 0;
-    let word := match true with
-      | _ when opposite applied -> 0
-      | _ when 0 < declared -> 0
-      | _ -> word_code b head;
-    let added := match (node_kind b place) == tree_infix with
-      | true  -> (node_detail b place) == 43
-      | false -> false;
-    let named := (node_kind b place) == tree_name;
-    match true with
-      | _ when added -> addition_width b v head
-      | _ when named -> name_width b v place
-      | _ when 0 < declared -> result_width b v (declared - 1) (next_sibling b head)
-      | _ when word == word_u8 -> 8
-      | _ when word == word_u32 -> 32
-      | _ when call -> written_width b v (binder_of b v head) (next_sibling b head)
       | _ -> 0
   )
 

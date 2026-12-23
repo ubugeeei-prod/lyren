@@ -168,7 +168,7 @@ Each case changes one thing next to a row or another case.
 | [future_own](cases/future_own.lr) | future_lend | A future owns the handle its body consumes, and awaiting it moves the handle on. |
 | [future_unawaited](cases/future_unawaited.lr) | future_own | An unstarted future still owns its handle and drops it when it is dropped. |
 | [capture_two_owners](cases/capture_two_owners.lr) | capture_consume | Two owners move in, bound and first used in one order, and `both` takes them out of their captures. |
-| [capture_reversed_owners](cases/capture_reversed_owners.lr) | capture_two_owners | The body first uses the owner bound second, and releasing it first would break 28-computation's order: `unsupported 5`. |
+| [capture_reversed_owners](cases/capture_reversed_owners.lr) | capture_two_owners | The body first uses the owner bound second. Both move in, in the order of their first uses, and `discard`'s frame drops the clause value unrun. |
 | [capture_lend_consume](cases/capture_lend_consume.lr) | capture_consume | One consuming use among lending ones moves the handle into the clause. |
 | [future_once](cases/future_once.lr) | capture_future | A clause that owns a future of its surroundings awaits it once. |
 | [add_order](cases/add_order.lr) | argument_order | An addition runs its left operand first, and `u8` 200 + 60 wraps to 4. |
@@ -319,9 +319,10 @@ Each of these changes made the replay fail when its cases were added.
   capture_twice then drops it twice: `invalid 2`.
 - Before several owners could move into one clause value, case
   capture_two_owners stopped as `unsupported 5`.
-- Letting owners move in whatever the order of their first uses. Case
-  capture_reversed_owners then completes and destroys the buffer before
-  the file, though 28-computation releases the file, used last, first.
+- Before owned captures followed the body's first uses, case
+  capture_reversed_owners stopped as `unsupported 5`: releasing them
+  newest binding first would have destroyed the buffer before the file,
+  though 28-computation releases the file, used last, first.
 - Not taking `.await` of a captured future as a consuming use. Cases
   capture_future and future_once then stop as `unsupported 5`, as before
   futures could be owned captures.

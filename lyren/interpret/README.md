@@ -39,8 +39,8 @@ resolutions that the checker's request `E` wrote for the same image
 follow the image. Each must name an application in the image and a
 nominal declaration of the unit, the table must end the input and hold at
 most 256 records, or nothing runs and the filter prints
-`unsupported tree`. Trimmed, the filter takes 81,441 of C0's 81,919
-bytes and 19,691 of its 21,999 tokens.
+`unsupported tree`. Trimmed, the filter takes 81,877 of C0's 81,919
+bytes and 19,793 of its 21,999 tokens.
 
 ```text
 $ printf I | cat - lyren/.x/tests/guards/fallback.lr | parse > fallback.image
@@ -301,11 +301,9 @@ its namesake.
   The body's consuming use takes the handle out, once: a second call
   finds it moved, invalid 1. Several owners may move in, and
   28-computation builds them in the order of the body's first uses and
-  releases them in reverse. The evaluator releases them newest binding
-  first, so it makes the value only when the first uses follow the
-  bindings: `(| () -> shut file buffer)` after `(file : file_handle)
-  (buffer : byte_buffer)` drops the buffer, then the file, when it is
-  dropped unrun, and a body that uses `buffer` first is unsupported 5.
+  releases them in reverse, whatever the order of their bindings:
+  dropped unrun, `(| () -> shut file buffer)` destroys the buffer, then
+  the file, and `(| () -> shut buffer file)` the file, then the buffer.
   Like any move, it conflicts with a loan of the owner that is pending
   for a call around it, as in `reserve h (apply (| () -> close h))`:
   invalid 6 where the value is made.
@@ -471,9 +469,7 @@ byte, which every evaluation does several times.
 ## Not yet
 
 Captures of an owner's resource or future that the walk cannot place,
-owned captures whose first uses do not follow their bindings, as in
-`hold`'s `(| () -> close_both b f)` after `(f : file_handle) (b :
-byte_buffer)`, partial applications of a callee that owns
+partial applications of a callee that owns
 its captures, captures of a view of a future, suspension itself, loans
 kept inside other values, the exclusivity of a `mut` loan taken as a
 value, products other than records, field projection, sums beyond
@@ -487,6 +483,5 @@ accepts, and the loan that a future or a clause value keeps while a
 later call takes the same place exclusively:
 `match future (size h) with | pending -> (bump h; pending.await)` runs
 to its value, and the checker accepts it too. The
-[execution suite](../../tests/compiler/execution/) keeps a clause value
-that uses two owners in the reverse of their bindings, a set's call of
-such a numeral and an addition of one, as unsupported runs.
+[execution suite](../../tests/compiler/execution/) keeps a set's call
+of such a numeral and an addition of one as unsupported runs.
