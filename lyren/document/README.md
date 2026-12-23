@@ -22,19 +22,23 @@ of the last five files. A build joins every library after its dependencies.
 | `snapshot` | | `new_snapshot` and the 15 readers below |
 | `tokens` | snapshot | `token_end` |
 | `recovery` | tokens | `hole_label` |
-| `document` | recovery and `//std:utf8` | `document`, `reload`, `edit` |
+| `document` | snapshot, tokens, recovery and `//std:utf8` | `document`, `reload`, `edit` |
 | `format` | recovery | `format` |
 
 The readers of `snapshot` are `position`, `offset_at`, `byte_count`,
 `unit_count`, `line_count`, `text_copy`, `source`, `byte_start`, `marks`,
 `facts`, `bindings`, `holes`, `version`, `line_id` and `adoption_cost`.
 Each of these 22 functions is a `let {public}` binding. Every other binding
-is private to this directory. A consumer in another package must depend
-directly on the library of each function that it calls. The workspace
-linker [publishes only functions](../build/packages.md#library-exports-and-aliases),
+is private to this directory. A consumer in another package can call only
+the functions of a library that it depends on directly. `document` is an
+exported library that also forwards the 18 public functions of snapshot,
+tokens and recovery, so a consumer opens, edits and reads documents
+through `//document:document` alone and adds `//document:format` to
+format them.
+The workspace linker [publishes only functions](../build/packages.md#library-exports-and-aliases),
 so the status names, the token kinds and the `revision` type stay inside
 this directory as well. Naming one of them from another package fails
-with E26, as a private helper does.
+with E26, as a private helper does, and so does forwarding one.
 
 The [suite](spec.lr) checks the contracts below through these functions.
 Run `lr test //document:spec` in a workspace that lists this directory and
