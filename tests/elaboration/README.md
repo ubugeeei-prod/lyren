@@ -147,18 +147,16 @@ substitution without a path.
 
 ## Erasure
 
-[erasure.jsonl](erasure.jsonl) exercises the [zero-use rules](../../lyren/.x/spec/10-elaboration.md#inferred-erasure-and-explicit-zero).
-Use fresh next-dialect modules. Inspect the checked `target` interface
-before specialization. Each `zero` list names exactly the erased declared
-inputs of that definition. Check both the expanded preview and serialized
-interface. Verify retained arguments in the core, independently of later
-machine-code optimization. Rejections require the stated semantic cause.
-
-When `previous` is present, publish that source first. Compare its public
-`target` contract with the new source. Both modules must type check in
-isolation. Compare the erasure portion of the interface, then replay the
-old client against the new interface. A source-level success cannot
-satisfy a compatibility observation alone.
+The rows of the [zero-use rules](../../lyren/.x/spec/10-elaboration.md#inferred-erasure-and-explicit-zero)
+are now TYP.ERASE.001 to 022 in the
+[erasure shards](../../lyren/.x/tests/types/erasure/), with their former
+IDs as `legacy`. Each `zero` list names exactly the erased declared
+inputs of target, which the conformance runner compares with the expanded
+type that the dependent checker prints. Still pending there: the
+serialized interface, retained arguments in the core, independently of
+later machine-code optimization, and published interfaces that a client
+imports separately. The `freeze` and `regression` cases check the old
+client in one module with each version of target instead.
 
 For `strict_read` inject a reader recording its calls. Require one read
 before the result, including when no value reaches the erased parameter.

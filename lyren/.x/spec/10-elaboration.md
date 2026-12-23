@@ -583,7 +583,7 @@ recheck calls, obligations, observable argument evaluation and higher-order
 compatibility. Any change in a fixed external calling convention requires
 an ABI transition or a verified compatible wrapper. Invalidate dependent
 lowering when the interface changes. Preserve the same contract across
-optimization profiles. See the [acceptance cases](../../../tests/elaboration/README.md#erasure).
+optimization profiles. See the [erasure cases](../tests/types/erasure/).
 
 ### Usage inference and polymorphism
 
