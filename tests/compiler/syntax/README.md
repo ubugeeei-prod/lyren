@@ -114,16 +114,20 @@ that names a scope, then a second scope:
 
 The runner checks the summary line, `handlers: 10 rows, 1 recovered`.
 
-[scopes.lr](scopes.lr) reads twelve neighbors of the rows with the same
-check, without the layout, in a process of its own, and
+[scopes.lr](scopes.lr) reads eighteen neighbors of the rows with the
+same check, without the layout, in a process of its own, and
 [aligned.lr](aligned.lr) pins the layouts of the complete ones: the
 chapter's `let x := with f a;` and
 `let x := with escape;` callbacks, `with f (a);`, which the grouped
 argument turns into a scope, a selected handler, a scope as an operand,
 a match subject and a clause body, then six broken scopes. Those keep a
 missing handler or body, or an error for an atom after the body, and a
-postfix `f with h (x)` still expects clauses. The runner checks
-`scopes: 12 handler neighbors`.
+postfix `f with h (x)` still expects clauses. Six read a postfix `with`
+and the callback bindings: `each xs with` and two clauses, the
+constructors of `new u8 with | () -> 3 | (n : u8) -> n`, a match subject
+that `with` still ends, `(let _ := with alloc r; sample ())`, and
+`new u8 with` and `(let x := with; x)`, which keep a missing arms and a
+missing value. The runner checks `scopes: 18 handler neighbors`.
 
 ## Sources
 
@@ -137,11 +141,9 @@ bars in a group: two sums, a callback whose first header meets an arrow
 and `(| x | y -> 1)`, a sum that keeps `-> 1` as an error. Six cases read
 the reserved glyphs and names beyond ASCII: `→` and `∨` in sibling
 clauses, `∀` as `forall`, `¬`, `∧` and `≤` by precedence, a Greek
-signature, a malformed byte and a snowman, each one error token. Four
-read a postfix `with`: `each xs with` and two clauses, the constructors
-of `new u8 with | () -> 3 | (n : u8) -> n`, a match subject that `with`
-still ends, and `new u8 with` alone, which keeps `(missing arms@11)`.
-Two more read constructor results beside
+signature, a malformed byte and a snowman, each one error token.
+[scopes.lr](scopes.lr) reads the postfix `with` cases. Two more read
+constructor results beside
 [constructors.lr](#constructors), whose unit has little room left: the
 circle of [the higher inductive types](../../../lyren/.x/spec/09-types.md)
 and D53 with the path type `=` of
@@ -149,7 +151,7 @@ and D53 with the path type `=` of
 `( | base | loop : base = base )`, and a `cons` with an implicit
 `{n : nat}` before its payload. The parser before constructor results
 failed the circle. Every complete case also lays out at a fixed point.
-The runner checks the summary line, `sources: 31 cases`.
+The runner checks the summary line, `sources: 25 cases`.
 
 [aligned.lr](aligned.lr) runs in a process of its own. Nine layouts pin
 arrow alignment, sums and callbacks: three typed
@@ -160,14 +162,14 @@ single clause, a header broken by a comment and a header one byte past
 per line, headers aligned by scalars with `α` and `→` kept, and the
 constructor clauses of a `new` declaration, one level below it, and a
 block that a `with` binding scopes over. Seven more lay out the
-[brackets](#brackets) forms, nine the [rows of effects](#effects), six
-the complete handler neighbors of scopes.lr and three the
-[constructor results](#constructors). The book's console record, a
-product, stays on its line. It prints no tree: each layout must also
-keep its source's tree, as [laid.lr](laid.lr) checks, and a copy of the
-layout that glues a name to the next token fails `table` with
-`tree changed`. The runner checks the summary line,
-`aligned: 34 layouts at a fixed point`.
+[brackets](#brackets) forms, nine the [rows of effects](#effects), nine
+the complete handler neighbors of scopes.lr, `new u8 with` among the
+first nine, and three the [constructor results](#constructors). The
+book's console record, a product, stays on its line. It prints no tree:
+each layout must also keep its source's tree, as [laid.lr](laid.lr)
+checks, and a copy of the layout that glues a name to the next token
+fails `table` with `tree changed`. The runner checks the summary line,
+`aligned: 37 layouts at a fixed point`.
 
 [fixtures.lr](fixtures.lr) reads the 11 top-level fixtures in
 [tests/dependent](../../dependent/) in a third process. Each must parse
