@@ -47,8 +47,8 @@ Append [main.lr](main.lr) for the filter. It keeps the table of the
 `default` calls that the checker resolves, which request `E` below
 writes. Trim the unit with
 [bind_input.lr](../build/native/bind_input.lr) before compiling, as the
-workspace builder does. Trimmed, the filter takes 78,623 of C0's 81,919
-input bytes and 21,216 of its 21,999 tokens, and the parse filter 49,745
+workspace builder does. Trimmed, the filter takes 79,728 of C0's 81,919
+input bytes and 21,518 of its 21,999 tokens, and the parse filter 49,745
 bytes. Its tokens bind first: the [resource report](../../.x/coverage.md)
 fails a packaged tool above 21,486.
 The [group filter](#recursive-groups) checks recursive groups before
@@ -380,6 +380,20 @@ them. Any arm may have a guard.
   conflicts with it, as in `append stream stream` for a `mut` and a
   `ref` input. A reader inside an argument's own call has ended by then,
   so `reserve stream (size stream)` is accepted, and so is a copy.
+- **Failure payloads.** `fail x` raises `x` past every frame up to its
+  handler. Outside an attempt scope of the computation that raises it,
+  the computation's frame drops what it owns as the failure leaves, so
+  the payload may keep no loan of it, as
+  [typed failure composition](../.x/spec/21-resources.md#typed-failure-composition)
+  asks at its boundaries. A call of one argument whose result holds a
+  `ref` keeps the loan of that argument. So `fail (same h)`, for an owned
+  input `h` and `same : ref handle -> ref handle`, is an ownership error
+  at the payload, while `fail h` moves `h` into the failure, and
+  `(with attempt (fail (same h)); 2)` handles it inside the frame. A
+  payload of another form, the loan of a loan input or of a capture, a
+  result that holds a `mut`, and a raise after a guard, a clause value or
+  an attempt scope in the same body may outlive the handler or not,
+  which needs regions: those pass unchecked as before.
 - **Guards.** Every guard is checked in every arm and clause, whatever
   the subject. It starts with no effects and must end with none. Each
   place bound before the guard is external to it: the candidate payload,
@@ -547,7 +561,10 @@ one that logs is rejected where full Lyren would give the match the
 type that may log. A loan ends when its call returns even if the result
 keeps it, as a `ref` result, an option of a loan or a partial
 application can, and a clause value or a future that uses a place keeps
-no loan of it: both need regions. The checker never runs a program. The
+no loan of it: both need regions. Only a raise reads the loan that a
+call's result keeps, see failure payloads, so a clause that returns
+`same h` for an owned input `h` is still accepted. The checker never
+runs a program. The
 [reference evaluator](../interpret/) runs what it accepted, and the
 [guard replay](../../tests/compiler/guards/README.md), the
 [construction replay](../../tests/compiler/defaults/README.md), the

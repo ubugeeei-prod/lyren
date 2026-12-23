@@ -91,6 +91,52 @@ let end_loans :=
       end_loans e (load_word e (row + 3)) result
     )
 
+// The code of the prelude word fail, which words.lr spells. The evaluator
+// names the same code in lyren/interpret/arena.lr.
+let word_fail := 15
+
+// Apply a callee to its arguments. fail x raises x past every frame up to
+// its handler, and outside an attempt scope of the computation that
+// raises it, that computation's frame drops what it owns as the failure
+// leaves, so a payload that keeps a loan of one of its bindings would
+// escape the cleanup, which chapter 21 rejects for ownership at the
+// payload. A call of one argument whose result holds a loan keeps the
+// loan of that argument, as same : ref handle -> ref handle does, so
+// fail (same h) for an owned input h is such a payload. Any other
+// payload, the loan of a loan input or a capture, and a raise after a
+// guard, a clause value or an attempt scope in the same body may outlive
+// the handler or not, which needs regions, so they pass unchecked. The
+// head is compared with the prelude words last, only for an arrow that
+// fails applied to such a call.
+let apply_call :=
+  | (b e : bytes) (head callee payload : u32) : u32 -> (
+    let result := apply_arguments b e callee payload 0;
+    let call := unwrapped b payload;
+    match true with
+      | _ when opposite ((type_effects e callee) == effect_fail) -> result
+      | _ when 0 < (load_word e 76) -> result
+      | _ when opposite ((node_kind b call) == tree_apply) -> result
+      | _ when opposite (holds_kind e (type_first e callee) type_ref) -> result
+      | _ when opposite (prelude_head b e head word_fail) -> result
+      | _ when owned_argument b e (next_sibling b (first_child b call)) ->
+        reject_rule e rule_ownership (node_start b payload)
+      | _ -> result
+  )
+
+// Whether a call's argument is its only one and a place of the frame that
+// raises, which owns it unless it is a loan.
+let owned_argument :=
+  | (b e : bytes) (argument : u32) : bool -> (
+    let found := find_local b e (unwrapped b argument);
+    match true with
+      | _ when 0 < (next_sibling b argument) -> false
+      | _ when opposite ((load_word e 80) < found) -> false
+      | _ -> match type_kind e (resolve e (binding_type e (found - 1))) with
+        | 8 -> false
+        | 9 -> false
+        | _ -> true
+  )
+
 // A declared value is shared by every use. A noncopyable one can be
 // lent but never moved out.
 let use_declared :=

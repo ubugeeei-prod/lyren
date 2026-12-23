@@ -168,21 +168,27 @@ let body_effects :=
   | (e : bytes) : u32 -> (effects e) + ((effect_variable_of e) * 256)
 
 // A computation of its own, as a declaration, a clause value, a future, a
-// guard or a field initializer, starts with no effects. Return those of
-// the enclosing computation as one word, which restore_effects puts back
-// when it ends.
+// guard or a field initializer, starts with no effects and in no attempt
+// scope, and its frame owns the bindings made from here on, see
+// apply_call. Return the effects and the attempt scopes of the enclosing
+// computation as one word, which restore_effects puts back when it ends.
+// The first binding of the frame stays, so a binding at or above it is
+// the frame's own or one made after an inner computation ended.
 let own_effects :=
   | (e : bytes) : u32 -> (
-    let saved := body_effects e;
+    let saved := (body_effects e) + ((load_word e 76) * 16777216);
     let _ := store_word e 28 0;
     let _ := store_word e 52 0;
+    let _ := store_word e 76 0;
+    let _ := store_word e 80 (binding_count e);
     saved
   )
 
 let restore_effects :=
   | (e : bytes) (saved : u32) : u32 -> (
     let _ := store_word e 28 (effect_bits saved);
-    store_word e 52 (effect_variable saved)
+    let _ := store_word e 76 (saved / 16777216);
+    store_word e 52 ((effect_variable saved) % 65536)
   )
 
 // Handler scopes, chapter 28. A handler is an ordinary value: with h
@@ -210,16 +216,18 @@ let synth_scope :=
 // failure domain that this fragment does not track.
 let type_result := 27
 
-// What attempt protects is a computation of its own. attempt handles every
-// failure in it, so its effects join the enclosing ones without fail, and
-// a pure signature admits a call that may fail inside the scope. The scope
-// gives a result, which this fragment cannot hold yet, so only a scope
-// whose value a sequence discards is supported. An effect variable in the
-// body may stand for failures that the result would have to tell apart,
-// which is unsupported too.
+// What attempt protects has effects of its own, one attempt scope deeper
+// than the enclosing computation. attempt handles every failure in it, so
+// its effects join the enclosing ones without fail, and a pure signature
+// admits a call that may fail inside the scope. The scope gives a result,
+// which this fragment cannot hold yet, so only a scope whose value a
+// sequence discards is supported. An effect variable in the body may
+// stand for failures that the result would have to tell apart, which is
+// unsupported too.
 let attempt_within :=
   | (b e : bytes) (body how at : u32) : u32 -> (
     let saved := own_effects e;
+    let _ := store_word e 76 ((saved / 16777216) + 1);
     let ty := synth b e body use_consume;
     let latent := body_effects e;
     let _ := restore_effects e saved;
