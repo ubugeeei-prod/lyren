@@ -131,15 +131,11 @@ let conformance_run :=
           | _ -> exit_line code
       )
 
-// The program that the generator wrote, joined with its runtime, compiled
-// by C0, lowered by the tools' filter and run on no input: what it printed
-// on one line, or its exit status when it failed.
-let conformance_compiled :=
-  | (tools : u32, generated : u32) : u32 -> (
-    let source := under (tools, "case-program.lr");
-    let _ := save (source, generated);
-    let runtime := literal "lyren/generate/runtime.lr\t";
-    let image := compile_sources (tools, append (runtime, source));
+// The B0 image of a generated program, lowered by the tools' filter and
+// run on no input: what it printed on one line, or its exit status when
+// it failed.
+let conformance_executed :=
+  | (tools : u32, image : u32) : u32 -> (
     let native := under (tools, "case-native");
     let _ := save_mode (native, run_filter (under (tools, "filter"), image), 448);
     let code := capture_in (native, 0, 0);
@@ -148,6 +144,47 @@ let conformance_compiled :=
     match code with
       | 0 -> one_line (code, output)
       | _ -> exit_line code
+  )
+
+// The offset of the first @ in b from i, or of the end of its line.
+let at_sign :=
+  | (b : bytes, i : u32) : u32 -> match get (b, i) with
+    | 0  -> i
+    | 10 -> i
+    | 64 -> i
+    | _  -> at_sign (b, i + 1)
+
+// C0's verdict on a program, as in E17@15873. Its offset counts the bytes
+// of the runtime and the program, not of the unit, so the line spells it
+// out, as compile E17 at byte 15873, and the pairing never reads it as a
+// place in the unit's source.
+let compile_line :=
+  | (code : u32, verdict : u32) : u32 -> (
+    let text := buffer verdict;
+    let at := at_sign (text, 0);
+    let end := line_end (text, at);
+    match at == end with
+      | true  -> append (literal "compile ", one_line (code, verdict))
+      | false -> (
+        let failure := slice (verdict, 0, at);
+        let offset := slice (verdict, at + 1, end);
+        let head := cat (literal "compile ", failure, literal " at byte ");
+        cat (head, offset, lf 0)
+      )
+  )
+
+// The program that the generator wrote, joined with its runtime and
+// compiled by C0, then run. A program that C0 rejects shows the verdict,
+// so the generated code of one unit fails only a claim of its own and
+// never the runner.
+let conformance_compiled :=
+  | (tools : u32, generated : u32) : u32 -> (
+    let runtime := file (literal "lyren/generate/runtime.lr");
+    let source := c0_source (tools, append (runtime, generated));
+    let (built, image) := conformance_output (tools, under (tools, "c0"), source);
+    match built with
+      | 0 -> conformance_executed (tools, image)
+      | _ -> compile_line (built, image)
   )
 
 // The program that the generator writes with request V for an image and
