@@ -238,8 +238,10 @@ whole subject. Any arm may have a guard.
   splits the set: its domain chooses the candidate whose input has the
   same head, and the candidate's arrow, effects included, must then fit
   it, so `let chosen : meters -> u32 := describe` takes the meters
-  clause. A domain that no candidate takes or that is still unknown, and
-  an expected type that is no function, choose nothing: unsupported. A
+  clause. A known domain that no candidate takes, and a known type that
+  is no function, leave no candidate: a type error. A domain still
+  unknown, or an unknown in place of the function, as the argument of
+  `some` is, blocks the choice: unsupported. A
   clause may have a guard, checked as in a match arm before its body. A
   guard covers nothing, so chapter 42 checks the group of each head
   apart: a later clause of a head that only guarded clauses have reached
