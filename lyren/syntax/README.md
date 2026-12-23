@@ -272,8 +272,7 @@ any other scalar outside these sets is one error token.
     failure](../.x/spec/21-resources.md). It applies to a whole
     application or scope, so `request ()?` tries `request ()`, and it
     binds tighter than a prefix or infix operator: `-f x? + 1` reads as
-    `(+ (- (? (app f x))) 1)`. Several may follow one another. The layout
-    keeps each `?` against what it tries.
+    `(+ (- (? (app f x))) 1)`. Several may follow one another.
 16. Two leading dots on a component of a product
     [spread a value](../.x/spec/02-language.md#labels-spread-and-assignment),
     as in `(..base, y := 2)` from rule R169, `(..p, 0)` from R171 and the
@@ -322,8 +321,7 @@ operand is missing. Exponentiation associates right, so `a ** b ** c`,
 rule R232, reads `(** a (** b c))`. A prefix still applies to the
 operand right after it, so `-x ** 2` reads `(** (- x) 2)`; the
 specification does not yet rank `**` against a prefix. The rest
-associate left, except that
-a path is non-associative and comparisons
+associate left, except that a path is non-associative and comparisons
 [chain](../.x/spec/02-language.md#operators-and-extension-scopes):
 `true = true = true` keeps its second `=` as an error, while
 `0 < mark 3 < mark 5`, rule R229, reads `(chain 0 (< (app mark 3)) (<
@@ -434,8 +432,12 @@ uncertain region is never rewritten.
   opened it. Each constructor of a sum starts its own line, with the bars
   aligned. Any other group stays on its line.
 - One space separates tokens on a line, except after an opening delimiter
-  and before a closing one, a comma or a semicolon. An index keeps its
-  bracket against the operand.
+  and before a closing one, a comma or a semicolon, and around the dot of
+  a selection. An index and a `?` keep against what they apply to. A dot
+  or `?` keeps one space after a multiline string, whose closing quotes
+  need it. So does a dot after a number before a digit, or after `0x` a
+  hex digit, which the number would take as its point: `x.0 . 1` lays
+  out as `x.0 .1`, since `x.0.1` reads `x` and `0.1`.
 - One blank line separates top-level declarations. A comment that starts
   a line keeps doing so, a leading comment block stays with the
   declaration below it, and a token after a comment starts a new line.

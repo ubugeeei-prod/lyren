@@ -422,10 +422,15 @@ column and pad their header by one space, while か takes two columns and
 its mark none, so its header needs no padding. Two keep a leading byte order mark as the first bytes of the
 layout, before `let x := 1` and before a comment that starts the source.
 Two keep the spelling of `1.25e-2` and `2.5E+10` while spacing the
-code around them. Last, for `syntax_grapheme`, e and U+0301 is one name
-of 3 bytes, 2 scalars, which the program counts as the bytes that
-continue none, and 1 grapheme by the layout's count. The runner checks
-`lexical: 10 layouts at a fixed point, a grapheme of 2 scalars`.
+code around them. Seven place a dot or `?` after the token before it: a
+multiline string keeps one space before `?` and `.n`, which its closing
+quotes need, `x.0 . 1` lays out as `x.0 .1` and `0x1 . f` as `0x1 .f`,
+while `x.0.size`, `1.f` and `"a"?` close up. A layout that glued them all
+recovered both strings and read `x.0.1` as `x` and the number `0.1`.
+Last, for `syntax_grapheme`, e and U+0301 is one name of 3 bytes, 2
+scalars, which the program counts as the bytes that continue none, and 1
+grapheme by the layout's count. The runner checks
+`lexical: 17 layouts at a fixed point, a grapheme of 2 scalars`.
 
 ## Brackets
 
