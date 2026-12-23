@@ -150,24 +150,32 @@ let conformance_compiled :=
       | _ -> exit_line code
   )
 
-// What the program that the generator writes with request V for the image
-// of a unit that the checker accepted prints when it runs natively, as in
-// heap 0 success value 3, or the verdict of a generator that refuses the
-// unit, as in rejected scope@25. Nothing runs a unit that the checker
+// The program that the generator writes with request V for an image and
+// the table of its declarations, compiled and run, or its verdict.
+let conformance_generated :=
+  | (tools : u32, generate : u32, image : u32, table : u32) : u32 -> (
+    let input := append (literal "V", append (image, table));
+    let (code, generated) := conformance_output (tools, generate, input);
+    match code with
+      | 0 -> conformance_compiled (tools, generated)
+      | _ -> one_line (code, generated)
+  )
+
+// What the program that the generator writes for the image of a unit that
+// the checker accepted prints when it runs natively, as in heap 0 success
+// value 3, or the verdict of a collect filter or a generator that refuses
+// the unit, as in rejected scope@25. Nothing runs a unit that the checker
 // refused, whose line reads unchecked.
 let conformance_native :=
   | (tools : u32, generate : u32, image : u32, checked : u32) : u32 ->
     match is (checked, "accepted\n") with
       | false -> literal "unchecked\n"
       | true  -> (
-        let path := under (tools, "case-input");
-        let _ := save (path, append (literal "V", image));
-        let code := capture_in (generate, path, 0);
-        let _ := stream 2;
-        let generated := stream 1;
+        let collect := under (tools, "case-collect");
+        let (code, table) := conformance_output (tools, collect, image);
         match code with
-          | 0 -> conformance_compiled (tools, generated)
-          | _ -> one_line (code, generated)
+          | 0 -> conformance_generated (tools, generate, image, table)
+          | _ -> one_line (code, table)
       )
 
 // What the group filter, the checker, the evaluator and the native run
@@ -315,23 +323,35 @@ let generate_pair :=
   | (first : bytes, second : bytes) ->
     append (generate_path first, generate_path second)
 
-// The generator of lyren/generate after the tree loader, in the order of
-// its README.
+// The files of lyren/generate that its collect filter and its generator
+// both start with after the tree loader, in the order of its README.
+let generator_base :=
+  | (loader : u32) -> (
+    let tables := append (loader, generate_pair ("arena.lr\t", "declarations.lr\t"));
+    append (tables, generate_path "report.lr\t")
+  )
+
+// The collect filter, which writes the table of a unit's declarations
+// that the generator reads after the image.
+let collector_unit :=
+  | (loader : u32) -> append (generator_base loader, generate_path "collect.lr")
+
+// The generator.
 let generator_unit :=
   | (loader : u32) -> (
-    let tables := append (loader, generate_pair ("arena.lr\t", "emit.lr\t"));
-    let names := generate_pair ("declarations.lr\t", "expressions.lr\t");
-    let calls := generate_pair ("applications.lr\t", "handlers.lr\t");
-    let units := generate_pair ("functions.lr\t", "regions.lr\t");
-    let shapes := generate_pair ("boxes.lr\t", "matches.lr\t");
-    let lowered := append (units, shapes);
-    cat (cat (tables, names, calls), lowered, generate_path "main.lr")
+    let tables := append (generator_base loader, generate_path "emit.lr\t");
+    let names := generate_pair ("expressions.lr\t", "applications.lr\t");
+    let calls := generate_pair ("handlers.lr\t", "functions.lr\t");
+    let units := generate_pair ("regions.lr\t", "boxes.lr\t");
+    let shapes := generate_pair ("matches.lr\t", "main.lr");
+    cat (cat (tables, names, calls), units, shapes)
   )
 
 // The filters that a case's source goes through, each in a slot of its
 // own: the parse filter, the group filter, the checker, the evaluator, the
-// generator and the dependent checker. The evaluator's observer takes a
-// slot too, which conformance_run finds by its name.
+// generator and the dependent checker. The evaluator's observer and the
+// generator's collect filter take a slot too, which conformance_run and
+// conformance_native find by its name.
 let conformance_filters :=
   | (tools : u32, arena : u32) : (u32, u32, u32, u32, u32, u32) -> (
     let parse_unit := append (next_parser arena, elaborate_path "parse.lr");
@@ -341,6 +361,7 @@ let conformance_filters :=
     let _ := assemble (tools, "case-checker", next_checker loader);
     let _ := assemble (tools, "case-evaluator", evaluator_unit loader);
     let _ := assemble (tools, "case-observer", observer_unit loader);
+    let _ := assemble (tools, "case-collect", collector_unit loader);
     let _ := assemble (tools, "case-generator", generator_unit loader);
     let _ := assemble (tools, "case-dependent", executable_unit 0);
     let parse := under (tools, "case-parse");
