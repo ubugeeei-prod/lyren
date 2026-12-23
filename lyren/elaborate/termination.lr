@@ -179,23 +179,28 @@ let relate_arguments :=
 // A call that supplies fewer arguments than the callee's inputs makes a
 // function value, which escapes like any other use. A delayed call is
 // guarded and records no graph, and in a corecursive group a call outside
-// the place returned consumes what the callee yields. held is the
-// application whose head names the callee: the call node itself, or the
-// innermost application in parentheses at its head, as f m in (f m) n,
-// whose arguments come first.
+// the place returned consumes what the callee yields. name names the
+// callee, and call is the application that supplies the arguments, the
+// innermost level first, or zero for x |> f. last is the value that a
+// pipeline passes after them, or zero. The pipeline's right side follows
+// last and has no size, being the callee, so last is related alone.
 let record_call :=
-  | (b e g : bytes) (node held callee returned : u32) : u32 -> (
-    let head := first_child b held;
-    let given := supplied b node 0;
+  | (b e g : bytes) (node call name callee returned last : u32) : u32 -> (
+    let piped := match last with
+      | 0 -> 0
+      | _ -> 1;
+    let given := supplied b call piped;
     match true with
-      | _ when given < (inputs_of b e callee) -> refer b e g head
+      | _ when given < (inputs_of b e callee) -> refer b e g name
       | _ when returned == place_delayed -> 0
-      | _ when consumed g returned -> keep_failure g held
+      | _ when consumed g returned -> keep_failure g name
       | _ when (graph_count g) == group_graph_limit ->
         exhausted e limit_calls (node_start b node)
       | _ -> (
-        let graph := open_graph g (load_word g 48) callee held;
-        let _ := relate_levels b e g graph node given;
+        let graph := open_graph g (load_word g 48) callee name;
+        let stop := given - piped;
+        let _ := relate_levels b e g graph call stop;
+        let _ := relate_arguments b e g graph last stop;
         add_graph e g (node_start b node)
       )
   )
@@ -238,27 +243,25 @@ let held_call :=
 
 // n plus the arguments that a call and the applications it holds supply.
 let supplied :=
-  | (b : bytes) (node n : u32) : u32 -> (
-    let inner := inner_call b node;
-    let given := argument_count b (next_sibling b (first_child b node)) n;
-    match inner with
-      | 0 -> given
-      | _ -> supplied b inner given
-  )
+  | (b : bytes) (node n : u32) : u32 -> match node with
+    | 0 -> n
+    | _ -> (
+      let given := argument_count b (next_sibling b (first_child b node)) n;
+      supplied b (inner_call b node) given
+    )
 
 // Relate the arguments of a call and of each application it holds as one
 // list, whose innermost level comes first: a level's arguments stop where
 // those of the level around it start.
 let relate_levels :=
-  | (b e g : bytes) (graph node stop : u32) : u32 -> (
-    let arguments := next_sibling b (first_child b node);
-    let first := stop - (argument_count b arguments 0);
-    let inner := inner_call b node;
-    let _ := relate_arguments b e g graph arguments first;
-    match inner with
-      | 0 -> 0
-      | _ -> relate_levels b e g graph inner first
-  )
+  | (b e g : bytes) (graph node stop : u32) : u32 -> match node with
+    | 0 -> 0
+    | _ -> (
+      let arguments := next_sibling b (first_child b node);
+      let first := stop - (argument_count b arguments 0);
+      let _ := relate_arguments b e g graph arguments first;
+      relate_levels b e g graph (inner_call b node) first
+    )
 
 // Register 56 holds the place that the function whose calls are read
 // returns, once check_calls finds its group corecursive: one, then a node
