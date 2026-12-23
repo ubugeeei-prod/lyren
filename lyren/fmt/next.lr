@@ -55,15 +55,6 @@ let report_limit :=
     write 256
   )
 
-// A layout may take no more bytes than a source, syntax_source_limit, so
-// every layout can be read, formatted and checked again. One past that has
-// no source offset to name.
-let report_layout :=
-  | (_ : u32) : u32 -> (
-    let _ := write_text "Next-dialect layout exceeds 65535 bytes\n";
-    write 256
-  )
-
 // A group keeps its opening delimiter as its detail. Braces hold named
 // arguments instead of components.
 let fmt_parenthesized :=
@@ -127,9 +118,8 @@ let fmt_record_of :=
       let argument := next_sibling b name;
       match true with
         | _ when opposite (fmt_word b name fmt_word_new) -> 0
-        | _ when (next_sibling b argument) == 0 -> match fmt_record b argument with
-          | true  -> argument
-          | false -> 0
+        | _ when 0 < (next_sibling b argument)           -> 0
+        | _ when fmt_record b argument                   -> argument
         | _ -> 0
     )
     | _ -> 0
@@ -225,15 +215,6 @@ let fmt_bare_input :=
       | _ -> false
   )
 
-// Turn the parentheses of a group of one name into spaces, so every offset
-// stays, and count the group.
-let fmt_blank :=
-  | (b : bytes) (group count : u32) : u32 -> (
-    let _ := put (b, syntax_source_base + (node_start b group), 32);
-    let _ := put (b, syntax_source_base + ((node_end b group) - 1), 32);
-    count + 1
-  )
-
 // A pattern holds a group of one name as the input (x) of a clause, as a
 // component of a product ((x), y), as the pattern of an annotation
 // ((x) : u8) or as the value of a labeled component (left := (x)). Unwrap
@@ -246,7 +227,13 @@ let fmt_pattern :=
     let inner := first_child b node;
     match true with
       | _ when node == 0 -> count
-      | _ when fmt_bare_input b node -> fmt_blank b node count
+      // A group of one name becomes the name: its parentheses turn into
+      // spaces, so every offset stays, and the group counts.
+      | _ when fmt_bare_input b node -> (
+        let _ := put (b, syntax_source_base + (node_start b node), 32);
+        let _ := put (b, syntax_source_base + ((node_end b node) - 1), 32);
+        count + 1
+      )
       | _ when fmt_parenthesized b node -> match (node_kind b inner) == tree_group with
         | true  -> count
         | false -> fmt_pattern b inner count
@@ -261,19 +248,11 @@ let fmt_patterns :=
     | 0 -> count
     | _ -> fmt_patterns b (next_sibling b node) (fmt_pattern b node count)
 
-// The patterns of a local binding, if it binds one pattern. Several, as in
+// Visit every clause and local binding outside strings, whose holes lie
+// inside their one token, and unwrap the groups in their patterns. A local
+// binding unwraps its pattern only if it binds one. Several, as in
 // let (f) x := ..., keep their groups, since only the first names what the
 // binding defines.
-let fmt_bound :=
-  | (b : bytes) (patterns count : u32) : u32 -> (
-    let single := first_child b patterns;
-    match next_sibling b single with
-      | 0 -> fmt_pattern b single count
-      | _ -> count
-  )
-
-// Visit every clause and local binding outside strings, whose holes lie
-// inside their one token, and unwrap the groups in their patterns.
 let fmt_inputs :=
   | (b : bytes) (node count : u32) : u32 -> match node with
     | 0 -> count
@@ -282,12 +261,15 @@ let fmt_inputs :=
       let patterns := first_child b node;
       let inner := match true with
         | _ when kind == tree_string -> count
-        | _ when kind == tree_clause -> (
-          let unwrapped := fmt_patterns b (first_child b patterns) count;
-          fmt_inputs b patterns unwrapped
+        | _ when kind == tree_clause ->
+          fmt_inputs b patterns (fmt_patterns b (first_child b patterns) count)
+        | _ when kind == tree_binding -> (
+          let single := first_child b patterns;
+          let bound := match next_sibling b single with
+            | 0 -> fmt_pattern b single count
+            | _ -> count;
+          fmt_inputs b patterns bound
         )
-        | _ when kind == tree_binding ->
-          fmt_inputs b patterns (fmt_bound b patterns count)
         | _ -> fmt_inputs b patterns count;
       fmt_inputs b (next_sibling b node) inner
     )
@@ -367,7 +349,10 @@ let fmt_copy_layout :=
 
 // The layout keeps every string as read. Read it as source again and write
 // it with the multiline strings moved, unless either text outgrows the
-// buffer: the overflow flag of the first stays set.
+// buffer: the overflow flag of the first stays set. A layout may take no
+// more bytes than a source, syntax_source_limit, so every layout can be
+// read, formatted and checked again. One past that has no source offset to
+// name.
 let fmt_rewrite :=
   | (b out : bytes) : u32 -> (
     let length := output_length out;
@@ -377,7 +362,10 @@ let fmt_rewrite :=
     let _ := fmt_strings b out 0 0 0;
     match output_overflowed out with
       | false -> write_bytes out output_start (load_word out 0)
-      | true  -> report_layout 0
+      | true  -> (
+        let _ := write_text "Next-dialect layout exceeds 65535 bytes\n";
+        write 256
+      )
   )
 
 // Only a complete tree is laid out. A recovered source comes back as read.
