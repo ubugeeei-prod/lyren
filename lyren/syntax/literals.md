@@ -54,14 +54,21 @@ stop` in [fragments.lr](fragments.lr) appends the text of the fragment
 from `from` to `stop` of the string token from `start` to `end` to `out`.
 
 ```lr
-let title := """
-  ${id}: ${name}
-    law ${law}
-  """
+let title :=
+  | (id : str) (name : str) (law : str) -> """
+    ${id}: ${name}
+      law ${law}
+    """
+
+let main :=
+  | () -> title "R220" "Holes" "A hole renders its value."
 ```
 
 Here the four fragments read empty, `: `, LF with two spaces and `law `,
-and empty again.
+and empty again. The [reference evaluator](../interpret/) renders each
+hole between them, so this run gives
+`"R220: Holes\n  law A hole renders its value."`, and the checker rejects
+the unit if `title` takes `220` in place of its first text.
 
 - A fragment decodes by the rules of the contents above. In a multiline
   string, every line that starts in the fragment loses the closing
