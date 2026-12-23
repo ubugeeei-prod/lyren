@@ -598,9 +598,9 @@ corpora: 22 next rows settle, 0 rejected at parse
 ## Limits
 
 Each limit accepts its last valid input, then fails one step past it with
-its own reason and no tree. The same arena then parses `x | y` again.
-Every accepted tree is printed and laid out, so the deepest inputs also
-exercise the recursion of both passes.
+its own reason and no tree or text. The same arena then parses `x | y`
+again, and the same buffer lays it out. Every accepted tree is printed
+and laid out, so the deepest inputs exercise the recursion of both passes.
 
 | Mode | Case | Last accepted | Reason past it |
 | --- | --- | --- | --- |
@@ -621,16 +621,16 @@ exercise the recursion of both passes.
 | `s` | Source bytes | 65,535 | Source |
 | `s` | `f $ $ ...` | 1,024 error tokens | Repairs |
 | `s` | `( \| : t \| : t ... )` | 1,024 missing constructor names | Repairs |
+| `s` | Layout of `(x; ...; yz)` in a 1,032-byte buffer | 1,024 bytes of text | Layout |
 | `t` | `(x, x, ...)` | 16,384 tokens | Tokens |
 | `h` | `"${(x, x, ...)}"`, whose hole's tokens count while it is read | 8,188 commas | Tokens |
 
-In `h`, four holes of 30 additions between two names also take more
-steps than the 80 that the four tokens of the main table allow, so the
-parse completes only while the tokens of each hole stay in the step
-budget. A copy of arena.lr that left the hole tokens out of the budget
-rejects that source. Each mode runs in its own process, within the
-native instruction budget: with the holes in `s`, that process took
-0.73 s of the roughly 1.1 s that a native program may run.
+In `h`, four holes of 30 additions between two names also take more steps
+than the 80 that the four tokens of the main table allow, so the parse
+completes only while the tokens of each hole stay in the step budget. A
+copy of arena.lr that left the hole tokens out of the budget rejects that
+source. Each mode runs in its own process, within the roughly 1.1 s that
+a native program may run: on Apple silicon `h` takes 0.54 s.
 
 ## Drawn sources
 
