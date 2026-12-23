@@ -296,8 +296,10 @@ same way: `let pick := | {a : type u} (x : a) : a -> x` has the interface
 `forall {u : level} -> forall {a : type u} -> forall (x : a) -> a`, and
 its value takes `u` as a leading implicit level. The chain is paused
 while the clause's body checks, since a body is no signature, so
-`| (n : u32) -> type v` still reports E32 at `v`. A typed result, a pair
-of clauses and a clause inside an expression insert no levels yet, and
+`| (n : u32) -> type v` still reports E32 at `v`. The levels that the
+inputs inserted are locals of the result and the body, as in
+`| {a : type u} (x : a) : type u -> a`. A typed result, a pair of
+clauses and a clause inside an expression insert no levels yet, and
 neither does a free type name such as `a` in `a -> a`. Bare `type`
 without a level, generalization and constraints between unknown levels
 are not supported.
