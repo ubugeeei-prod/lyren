@@ -197,6 +197,8 @@ Each case changes one thing next to a row or another case.
 | [set_numeral](cases/set_numeral.lr) | set_widths | A numeral selects the one candidate whose input is a number. |
 | [set_alias](cases/set_alias.lr) | set_order | An alias of meters in a candidate's input takes a meters handle and no seconds handle. |
 | [set_option](cases/set_option.lr) | set_numeral | `none` selects the option candidate over the Boolean one. |
+| [set_constant](cases/set_constant.lr) | set_numeral | `let big : u32 := 256` carries the width its signature writes, so `widen big` runs the `u32` clause: `value 2`. Before: `unsupported 2`. |
+| [set_constant_octet](cases/set_constant_octet.lr) | set_constant | Typed `u8`, the same numeral constant runs the `u8` clause: `value 1`. |
 | [set_function](cases/set_function.lr) | set_option | A function selects the candidate whose input is an arrow. |
 | [set_closure](cases/set_closure.lr) | set_order | A clause value of two candidates is a set too. |
 | [set_modes](cases/set_modes.lr) | set_order | Candidates that lend and take their argument unlike stay `unsupported 2`, before the argument runs. |
@@ -439,5 +441,5 @@ printf L | cat - image | ./evaluator
 ```
 
 On darwin-01 a replica of the suite's harness, whose `build` links
-Mach-O objects with the system linker, ran the whole suite in 13.1 s,
-including five compilations and 126 programs.
+Mach-O objects with the system linker, ran the whole suite in 13.7 s,
+including five compilations and 128 programs.
