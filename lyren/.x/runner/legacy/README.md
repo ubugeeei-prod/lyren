@@ -13,7 +13,7 @@ source bytes and the observation that
 | EFF.STAGE | [comptime](../../tests/effects/staging/comptime.lr), [quotation](../../tests/effects/staging/quotation.lr), [conversion](../../tests/effects/staging/conversion.lr), [initialization](../../tests/effects/staging/initialization.lr) | R037–R042, R157, P04a/b, P05a/b |
 | RUN.NUM | [addition](../../tests/evaluation/numbers/addition.lr), [division](../../tests/evaluation/numbers/division.lr), [widths](../../tests/evaluation/numbers/widths.lr), [exact](../../tests/evaluation/numbers/exact.lr), [floats](../../tests/evaluation/numbers/floats.lr), [approximation](../../tests/evaluation/numbers/approximation.lr), [constructions](../../tests/evaluation/numbers/constructions.lr) | R096–R121, R123, R125–R138, R155, P01–P03, U255, F64_1 |
 | RUN.EVAL | [sharing](../../tests/evaluation/terms/sharing.lr), [order](../../tests/evaluation/terms/order.lr), [clauses](../../tests/evaluation/terms/clauses.lr), [application](../../tests/evaluation/terms/application.lr) | R142–R154, R156 |
-| TYP.PROD | [labels](../../tests/types/products/labels.lr), [defaults](../../tests/types/products/defaults.lr), [spreads](../../tests/types/products/spreads.lr) | R158–R171, P06a/b |
+| TYP.PROD | [labels](../../tests/types/products/labels.lr), [defaults](../../tests/types/products/defaults.lr), [spreads](../../tests/types/products/spreads.lr), [assignment](../../tests/types/products/assignment.lr) | R158–R188, P06a/b |
 | SYN.LIT | [numerals](../../tests/syntax/literals/numerals.lr), [values](../../tests/syntax/literals/values.lr), [ranges](../../tests/syntax/literals/ranges.lr), [bytes](../../tests/syntax/literals/bytes.lr), [characters](../../tests/syntax/literals/characters.lr), [text](../../tests/syntax/literals/text.lr) | R124, R189–R203, P00, P09–P13, P15, P19, X255 |
 
 ## Reading a case
@@ -306,3 +306,21 @@ the next dialect. There a product of one field needs its trailing comma:
 `(x := u32 42,)` is accepted and `(x := u32 42)` stays
 `unsupported tree@0`, while chapter 2 says only that a trailing comma
 can mark a singleton.
+
+## Updates
+
+The laws R172–R188 finish chapter 2's section: spread names, overrides,
+competing sources, ownership, privacy, forwarding and dependent lengths
+joined spreads.lr, and simultaneous assignment's snapshot, order,
+failure, shape, invariants, swaps, aliasing, capacity, storage and
+atomicity form assignment.lr. Each source had one ID, and the current
+rules agree with every observation, read with the next dialect's `:=`
+for the draft's `=`. Chapter 2 orders the right sides left to right and
+chapter 21 keeps capacity apart from initialized length, but no chapter
+promises R177's forwarding without a full temporary or R187's heapless
+swap, which come from the rule index alone. The literal adapter answers
+`unsupported` for all seventeen. With `D` the dependent checker stops at
+R174's first field (E31) and at R185's first semicolon (E30). The next
+parser reads `(..a, ..b)` and `(p, q) := (q, p);`, but the next checker
+leaves a spread unsupported (`expression`) and stops at `mut` before any
+assignment, so neither concept has a next-dialect control yet.
