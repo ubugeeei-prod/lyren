@@ -239,6 +239,46 @@ let result : bool := use family 3 flag
 Replacing the body of `use` with `true` fails. Its declaration must hold
 for an arbitrary `p`, even though this call specializes `p` to `family`.
 
+## Theorems with quantifiers
+
+A proposition is a type and its proof a term, so a theorem is a
+declaration whose signature quantifies with `forall` and whose clause
+binds one input per quantifier and premise. A law of a relation is a
+function from its carrier and relation to such a type, a schema over the
+levels of both. Applying the law gives the premise or result it states.
+
+```lr
+let symmetric :=
+  | (v u : level) (a : type v) (r : a -> a -> type u) : type (max v u) ->
+    forall (x y : a) -> r x y -> r y x
+
+let transitive :=
+  | (v u : level) (a : type v) (r : a -> a -> type u) : type (max v u) ->
+    forall (x y z : a) -> r x y -> r y z -> r x z
+
+let euclidean :
+  forall (v u : level) (a : type v) (r : a -> a -> type u) ->
+    symmetric v u a r -> transitive v u a r ->
+    forall (x y z : a) -> r x y -> r x z -> r y z :=
+  | (v u : level) (a : type v) (r : a -> a -> type u)
+    (sym : symmetric v u a r) (trans : transitive v u a r)
+    (x y z : a) (h : r x y) (k : r x z) : r y z ->
+    trans y x z (sym x y h) k
+```
+
+A use instantiates the quantifiers by application, as `trans y x z`
+does. A wrong proof fails where its term stops fitting: E37 at an
+argument outside its domain, such as a second `h` where `trans x y x`
+needs `r y x`, E38 at a body that proves another proposition, and E32 at
+a name that the statement does not bind, as in a proof of reflexivity
+from symmetry and transitivity alone. The [deduction cases](../../.x/tests/evidence/relations/deductions.lr)
+check these and apply the laws to implication on `type 0` and to Leibniz
+equality on `u32`, deducing `same 2 3` from `same 1 2` and `same 1 3`.
+The fragment has no `prop`, so a relation takes its values in `type u`.
+Without recursion there is no induction, and without pairs no witness
+for an existential. Each `forall` binder needs its type, and the glyphs
+`∀` and `→` stop the lexer with E30.
+
 ## Implicit inputs
 
 Braces mark an implicit input, a level or a type, as in the
