@@ -123,10 +123,12 @@ let pinned_request :=
 
 // Every target has a tag, a name and a third field: the source of a
 // compiled target, the output of a generated one or the package of an
-// imported one. Only compiled targets have direct dependencies.
+// imported one. Only compiled targets have direct dependencies. An
+// exported library publishes the row of a library.
 let target_parts :=
   | (item : target) : (bytes, bytes, bytes, targets) -> match item with
     | library (name, path, deps)     -> ("library", name, path, deps)
+    | exported (name, path, deps, _) -> ("library", name, path, deps)
     | binary (name, path, deps)      -> ("binary", name, path, deps)
     | suite (name, path, deps)       -> ("suite", name, path, deps)
     | generated (name, output, _, _) -> ("generate", name, output, no_targets)
@@ -198,14 +200,79 @@ let checked_arguments :=
       checked_arguments rest
     )
 
+// Whether an export remains, its public name, the function that it stands
+// for and the exports after it. export publishes a function under its own
+// name. The other export functions read the list only through this one.
+let next_export :=
+  | (names : exports) : (bool, bytes, bytes, exports) -> match names with
+    | no_exports                            -> (false, "", "", no_exports)
+    | export (spelling, later)              -> (true, spelling, spelling, later)
+    | export_as (spelling, function, later) -> (true, spelling, function, later)
+
+// The reader refuses these words as public names. Each is a keyword, a
+// type or a primitive that a consumer could no longer call by its name.
+let reserved_name :=
+  | (text : bytes) : bool -> match true with
+    | _ when same_text (text, "_", 0)     -> true
+    | _ when same_text (text, "let", 0)   -> true
+    | _ when same_text (text, "match", 0) -> true
+    | _ when same_text (text, "when", 0)  -> true
+    | _ when same_text (text, "with", 0)  -> true
+    | _ when same_text (text, "bool", 0)  -> true
+    | _ when same_text (text, "u32", 0)   -> true
+    | _ when same_text (text, "bytes", 0) -> true
+    | _ when same_text (text, "true", 0)  -> true
+    | _ when same_text (text, "false", 0) -> true
+    | _ when same_text (text, "get", 0)   -> true
+    | _ when same_text (text, "put", 0)   -> true
+    | _ when same_text (text, "read", 0)  -> true
+    | _ when same_text (text, "write", 0) -> true
+    | _ when same_text (text, "alloc", 0) -> true
+    | _ when same_text (text, "size", 0)  -> true
+    | _ -> false
+
+let listed_export :=
+  | (names : exports, spelling : bytes) : bool -> (
+    let (present, listed, _, later) := next_export names;
+    match present with
+      | false -> false
+      | true  -> match same_text (listed, spelling, 0) with
+        | true  -> true
+        | false -> listed_export (later, spelling)
+  )
+
+// As in the reader, an invalid or reserved public name, an invalid
+// function name or more than 8,192 exports stop with C5, and a public name
+// listed twice in one library with C6. The build checks that each function
+// exists and is visible to the library.
+let checked_exports :=
+  | (names : exports, count : u32) : u32 -> (
+    let (present, spelling, function, later) := next_export names;
+    match present with
+      | false -> 0
+      | true  -> (
+        let _ := require_value (count < 8192);
+        let _ := require_value (valid_name (spelling, 0));
+        let _ := match reserved_name spelling with
+          | true  -> host_refuse 5
+          | false -> 0;
+        let _ := require_value (valid_name (function, 0));
+        let _ := match listed_export (later, spelling) with
+          | true  -> host_refuse 6
+          | false -> 0;
+        checked_exports (later, count + 1)
+      )
+  )
+
 // A generated target also pins its tool. An imported target belongs to
 // another package, so a package cannot list it as its own.
 let checked_kind :=
   | (item : target) : u32 -> match item with
-    | library (_, _, _) -> 0
-    | binary (_, _, _)  -> 0
-    | suite (_, _, _)   -> 0
-    | imported (_, _)   -> host_refuse 5
+    | library (_, _, _)         -> 0
+    | exported (_, _, _, names) -> checked_exports (names, 0)
+    | binary (_, _, _)          -> 0
+    | suite (_, _, _)           -> 0
+    | imported (_, _)           -> host_refuse 5
     | generated (_, _, pin, items) -> (
       let tool (program, version) := pin;
       let _ := require_value (valid_name (program, 0));
@@ -221,12 +288,52 @@ let checked_targets :=
       checked_targets rest
     )
 
+// Only an exported library lists exports.
+let target_exports :=
+  | (item : target) : exports -> match item with
+    | library (_, _, _)         -> no_exports
+    | exported (_, _, _, names) -> names
+    | binary (_, _, _)          -> no_exports
+    | suite (_, _, _)           -> no_exports
+    | generated (_, _, _, _)    -> no_exports
+    | imported (_, _)           -> no_exports
+
+let same_export :=
+  | (spelling function compared_spelling compared_function : bytes) : bool ->
+    match same_text (spelling, compared_spelling, 0) with
+      | true  -> same_text (function, compared_function, 0)
+      | false -> false
+
+// Two lists are identical when they hold the same names in the same order.
+let identical_exports :=
+  | (names : exports, compared_names : exports) : bool -> (
+    let (present, spelling, function, later) := next_export names;
+    let (compared_present, compared_spelling, compared_function, compared_later) :=
+      next_export compared_names;
+    let same := same_export spelling function compared_spelling compared_function;
+    match present with
+      | false -> match compared_present with
+        | true  -> false
+        | false -> true
+      | true  -> match compared_present with
+        | false -> false
+        | true  -> match same with
+          | false -> false
+          | true  -> identical_exports (later, compared_later)
+  )
+
 // Values are immutable trees. Two targets are the same value when their
-// kind, name, path and dependencies agree. Generated targets also carry a
-// tool, but no dependency can resolve to one. A module shares the names of
-// these locals, so they avoid words such as other that a module may use for
-// a top-level binding.
+// kind, name, path, dependencies and exports agree. Generated targets also
+// carry a tool, but no dependency can resolve to one.
 let identical_target :=
+  | (item : target, compared : target) : bool ->
+    match identical_exports (target_exports item, target_exports compared) with
+      | false -> false
+      | true  -> identical_parts (item, compared)
+
+// A module shares the names of these locals, so they avoid words such as
+// other that a module may use for a top-level binding.
+let identical_parts :=
   | (item : target, compared : target) : bool -> (
     let (kind, name, path, deps) := target_parts item;
     let (compared_kind, compared_name, compared_path, compared_deps) :=
@@ -343,10 +450,11 @@ let argument_fields :=
 // cannot list one.
 let invocation_fields :=
   | (item : target) : u32 -> match item with
-    | library (_, _, _) -> 0
-    | binary (_, _, _)  -> 0
-    | suite (_, _, _)   -> 0
-    | imported (_, _)   -> 0
+    | library (_, _, _)     -> 0
+    | exported (_, _, _, _) -> 0
+    | binary (_, _, _)      -> 0
+    | suite (_, _, _)       -> 0
+    | imported (_, _)       -> 0
     | generated (_, _, pin, items) -> (
       let tool (program, version) := pin;
       let _ := write 9;
@@ -376,6 +484,22 @@ let dependency_rows :=
       dependency_rows (owner, label, rest)
     )
 
+// The reader writes a library's export rows between its own row and its
+// depends rows.
+let export_rows :=
+  | (owner : bytes, names : exports) : u32 -> (
+    let (present, spelling, function, later) := next_export names;
+    match present with
+      | false -> 0
+      | true  -> (
+        let _ := fields ("export", owner, spelling);
+        let _ := write 9;
+        let _ := host_text (function, 0);
+        let _ := write 10;
+        export_rows (owner, later)
+      )
+  )
+
 let target_rows :=
   | (label : bytes, items : targets) : u32 -> match items with
     | no_targets        -> 0
@@ -384,6 +508,7 @@ let target_rows :=
       let _ := fields (tag, name, path);
       let _ := invocation_fields item;
       let _ := write 10;
+      let _ := export_rows (name, target_exports item);
       let _ := dependency_rows (name, label, deps);
       target_rows (label, rest)
     )
