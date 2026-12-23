@@ -32,7 +32,7 @@ release product and requires status 0, an empty stderr and exactly the
 | [chain.lr](chain.lr) | none: "Chain exhausts the pipeline input first" | `collected 0,1,10,11, input pulls: 3, other pulls: 3` |
 | [enumerate.lr](enumerate.lr) | none: iter.enumerate, `iter[(nat,A),E]` | `(0,4) skip (1,16) skip (2,36) done, pulls: 6` |
 | [chars.lr](chars.lr) | none: text.chars | `6 bytes, 5 scalars` and `collected 104,233,108,108,111` for "héllo" |
-| [reverse.lr](reverse.lr) | none: iter.reverse, `double_ended[A,E]` | `collected 6,5,4,3,2` for the span [2, 7), `not double-ended` for take and chain |
+| [reverse.lr](reverse.lr) | none: iter.reverse, `double_ended[A,E]` | `collected 6,5,4,3,2` for the span [2, 7), `collected 1,0` for take 2 of [0, 5), `not double-ended` for a chain |
 | [peek.lr](peek.lr) | none: iter.peekable, peek, next_if | `1x2 2x3 3x1, pulls: 7` for the runs of 1, 1, 2, 2, 2, 3 |
 | [parts.lr](parts.lr) | none: iter.reduce, partition, unzip | `1234` for reduce of digits over [1, 5), `2,4,6,8 \| 1,3,5,7,9` for partition of [1, 10) |
 | [scans.lr](scans.lr) | none: iter.map_while, scan, step_by | `collected 1,12,123,1234` for scan of digits over [1, 5), `0,2,4,6` for step_by 2 of [0, 7) |
@@ -97,8 +97,14 @@ under the filter; a second reverse restores 2 to 6; a span pulled twice
 from 0 gives 4, 3, 2; a listing of three words gives 30, 20, 10 and,
 after two pulls, 30; an empty span gives nothing. Appending digits over
 the reversed [1, 4) folds to 321, and a transform that overflows from
-item 2 on fails at item 3, the first one reversed. A take, a chain and a
-filter over a take are `not double-ended`. A reversal that ignores the
+item 2 on fails at item 3, the first one reversed. A take or a skip of
+an exact input reverses as the stretch of its source it leaves: take 2
+of [0, 5) gives 1, 0, a filter over take 4 of [0, 9) gives 2, 1, 0, and
+take 2 of a counted span pulls it three times for 1, 0. After a front
+pull, take 3 of [0, 9) gives 2, 1 and skip 2 of [0, 6) gives 5 down to
+2; skip 3 of [0, 5) gives 4, 3 and take 2 of skip 1 gives 2, 1; take 3
+and skip 2 of the reversed [0, 5) give 2, 3, 4 and 0, 1, 2. A take of a
+filter and a chain are `not double-ended`. A reversal that ignores the
 items already pulled collects 6 down to 0 for the span.
 
 skips.lr joins zip.lr, exact.lr, reverse.lr and ends.lr after the
@@ -114,7 +120,8 @@ to 8, and over 1, 5, 2, 9 below 4 it keeps 2, which passes after the
 first failure. Exact lengths: skip 2 of five is 3, skip 9 is 0, and one
 pull that drops an item leaves 3; take_while is not exact until it ends
 and then exactly 0; skip_while is not exact until its test fails and
-then 2 for the rest of [2, 7). None of the three reverses or has ends.
+then 2 for the rest of [2, 7). A skip of a span reverses and has ends,
+while a skip of a filter, take_while and skip_while do neither.
 Controls: a skip that never spends its budget collects nothing, a
 take_while that emits the failing item collects 5 and 8 too, and a
 skip_while that never records the failure drops 2.
@@ -289,8 +296,10 @@ span pulled once starts its front at 3; [4, 4) and [7, 3) are done at
 once. The scalars of "héllo" come out o, l from the back, h, l, é
 alternately, and the reversed scalars start their front at o.
 "kayak", "héh" and a smile, x, smile compare equal from both ends, "hée"
-and "ab" do not, and the empty text does. take, chain and a filter over
-a take are refused. An overflow at either end reports its word and the
+and "ab" do not, and the empty text does. take 2 of [0, 5) has the ends
+of [0, 2), f0 b1 f- b-, skip 3 of [0, 6) those of [3, 6), and a filter
+over take 4 of [0, 9) skips 3 at the back; a take of a filter and a
+chain are refused. An overflow at either end reports its word and the
 ends still meet. From the back, rfind of an even word in [1, 10) finds
 8 and leaves [1, 8); no word reaches 20; an overflow fails the search.
 nth_back 2 of [2, 7) is 4 and leaves [2, 4), nth_back 2 of the even
@@ -316,13 +325,15 @@ pulls, and nothing reaches 9 after six, the last one done. After one
 front pull the items left are 3 to 6, so 4 is at index 1 after three
 pulls. Over 30, 10, 25 the last multiple of 10 is 10, at index 1 after
 two pulls; the last item below 4 of the reversed [0, 6) is 0, at index
-5 after one; an overflow at the back fails at 3 in the first pull; and
-[4, 4) has none after one. A filter and the endless cycle of [0, 3)
-are not exact, and a take and a chain have no ends, so none of them is
-searchable, and nothing is pulled to decide. The 200000 back pulls of
-[0, 200000) find 0 in constant depth. Controls: an index not shifted by
-one changes six lines, one not counted down four, a search from the
-front six, and a miss that answers the index two.
+5 after one; an overflow at the back fails at 3 in the first pull; the
+last item of at least 5 of take 4 of [2, 9) is 5, at index 3 after one,
+and the last below 4 of skip 2 of [0, 8) is 3, at index 1 after five;
+and [4, 4) has none after one. A filter, a take of a filter and the
+endless cycle of [0, 3) are not exact, and a chain has no ends, so none
+of them is searchable, and nothing is pulled to decide. The 200000
+back pulls of [0, 200000) find 0 in constant depth. Controls: an index
+not shifted by one changes eight lines, one not counted down five, a
+search from the front eight, and a miss that answers the index two.
 
 hint.lr joins the text library of chars.lr, then zip.lr, exact.lr and
 [hint.lr](../../../std/traversal/hint.lr). Each line prints the hint,
