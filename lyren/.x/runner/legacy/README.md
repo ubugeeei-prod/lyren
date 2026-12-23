@@ -107,7 +107,9 @@ sections below record what each stage answered when a slice moved.
    full literal adapter. The sorted results must agree, and each
    `DIR/ID.lr` must equal the deleted file byte for byte.
 
-On Darwin, build the runner with [the process linker](../../../build/native_darwin.md#process-boundary).
+On Darwin, trim the unit as the
+[runner recipe](../../../../tests/corpus/README.md#native-conformance-runner)
+does and build it with [the process linker](../../../build/native_darwin.md#process-boundary).
 macOS has no `/usr/bin/sha256sum` or `/usr/bin/timeout`, so a private
 copy that skips them checks everything but the digests, which the Linux
 jobs check.
