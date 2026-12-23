@@ -18,7 +18,7 @@ let synth :=
 let synth_node :=
   | (b e : bytes) (node how : u32) : u32 -> match node_kind b node with
     | 1  -> synth_name b e node how
-    | 2  -> match numeral_fits b node type_u32 with
+    | 2  -> match numeral_fits b e node (prim type_u32) with
       | true  -> prim type_u32
       | false -> unsupported e missing_expression (node_start b node)
     | 3  -> text_literal b e node (prim type_string)
@@ -111,12 +111,12 @@ let wrapping :=
 // cell, log : string -> () / log, fail : a -> b / fail, which raises its
 // input and never returns, and the constructor of each integer scalar,
 // which takes a numeral of that type, as in u8 3 or i8 (-3). An integer
-// scalar of another width, as u24 in u24 3, is unsupported as a value as
-// it is as a type.
+// scalar of another width, as u24 in u24 3, is a constructor as a value
+// and a type as a type.
 let prelude_value :=
   | (b e : bytes) (node : u32) : u32 -> (
     let at := node_start b node;
-    let scalar := scalar_named b node;
+    let scalar := scalar_named b e node;
     match word_code b node with
       | 3  -> prim type_bool
       | 4  -> prim type_bool
@@ -192,7 +192,8 @@ let exponent_value :=
 // when its bits fit the type's width, less the sign's. The least value of a
 // signed type takes the whole width and is a power of two.
 let hex_fits :=
-  | (b : bytes) (i end : u32) (negative : bool) (row : u32) : bool -> (
+  | (b : bytes) (i end : u32) (negative : bool) (spec : u32) : bool -> (
+    let width := spec % 65536;
     let (bits, zeros, places, mark) := hex_digits b i end 0 0 0 0;
     let sign := source_byte b (mark + 1);
     let signed := match sign with
@@ -205,12 +206,11 @@ let hex_fits :=
     let (up, down) := match sign == 45 with
       | true  -> (0, places + exponent)
       | false -> (exponent, places);
-    let width := integer_width row;
     let used := (bits + up) - down;
     match true with
       | _ when bits == 0 -> true
       | _ when (zeros + up) < down -> false
-      | _ when row < 5 -> match negative with
+      | _ when spec < 65536 -> match negative with
         | true  -> false
         | false -> used < (width + 1)
       | _ when used < width -> true
@@ -219,14 +219,6 @@ let hex_fits :=
         | false -> false
       | _ -> false
   )
-
-// The width of the integer type at a limit_row row: 8, 16, 32, 64 or 128,
-// the unsigned types first.
-let integer_width :=
-  | (row : u32) : u32 -> match row with
-    | 0 -> 8
-    | 5 -> 8
-    | _ -> 2 * (integer_width (row - 1))
 
 // \u{H} names a scalar with one to six digits, at most 10ffff and outside
 // the surrogates d800 to dfff. Return the offset after the brace, or zero.
@@ -357,7 +349,7 @@ let check_against :=
       | true  -> numeral_node b inner
       | false -> false;
     match node_kind b inner with
-      | _ when bounded -> numeral_fits b inner kind
+      | _ when bounded -> numeral_fits b e inner target
       | 3 when kind == type_str -> 0 < (text_literal b e inner target)
       | 17 when descend e (node_start b inner) ->
         0 < (ascend e (check_match b e inner expected))

@@ -113,7 +113,12 @@ result: `a -> b / log`. The effect names are `log`, `state`, `async`,
 input and never returns, a constructor for each integer type, such
 as `u8 : u8 -> u8` in `u8 3`, and the failure handler `attempt`. The
 integer types are `u8`, `u16`, `u32`, `u64`, `u128`, `i8`, `i16`, `i32`,
-`i64` and `i128`.
+`i64` and `i128`. A short name `u<width>` or `i<width>` for any width
+from 1 through 65535 is also a fixed integer type, and its constructor
+works as `u8` does, as in `u24 3` or `i7 (-64)`. A standard width is its
+prelude scalar; another width is a scalar of its own. The type-directed
+`uint width` and `int width` constructors and widths computed from terms
+are not in this fragment yet.
 
 An implicit input `{e : effect}` binds an effect variable, which a
 function type in the same clause may name: `(f : a -> b / e)` and the
@@ -163,19 +168,20 @@ not a type error.
   must spell an integer within the type, so `u8 256`, `u64
   18446744073709551616` and `1.5` are type errors. A minus right before
   a number belongs to the numeral, so `-128` is an `i8`, while `128` at
-  `i8` and `-1` at `u8` are type errors. Its digits compare with the
-  spelling of the type's limit one at a time, so a numeral of any length
-  is checked exactly and never truncated. A hex numeral, as `0xff` or
-  `0x1.8p+1`, which is 3, is an integer when no one bit falls below its
-  point, and fits when its bits fit the type's width. Elsewhere it is a `u32`, and a
+  `i8` and `-1` at `u8` are type errors. A decimal numeral is read
+  exactly into bits by halving its significant digits, up to the
+  380-digit compiler budget; a longer numeral is unsupported, never
+  truncated or wrapped. A hex numeral, as `0xff` or `0x1.8p+1`, which is
+  3, is an integer when no one bit falls below its point, and fits when
+  its bits fit the type's width. Elsewhere it is a `u32`, and a
   numeral that no `u32` holds, such as `4294967296`, `-1` or `1.5`, is
   unsupported: full Lyren keeps its exact value until a type is chosen,
   and this fragment has no such type. A minus before anything else, as
   `-n`, or a space apart, as `- 1`, is an operation and unsupported. A text literal checked against
   `str` borrows it. Elsewhere it is a `string`. Parentheses change
   neither literal, so `(255)` checks as an octet.
-- **Addition.** Both operands of `+` have one integer type, any of `u8`
-  to `u128` and `i8` to `i128`, which the addition has too, and it wraps
+- **Addition.** Both operands of `+` have one integer type, any fixed
+  width from 1 through 65535 and either sign, which the addition has too, and it wraps
   at that width, as [chapter 14](../.x/spec/14-data.md#arithmetic) asks
   of fixed-width addition. The
   left operand, checked first as it runs first, gives the type, so in
@@ -213,9 +219,11 @@ not a type error.
   error in a later part wins over it. A literal with holes makes new text
   each time it runs, so against `str`, which borrows text that exists, it
   is unsupported too. Byte literals are unsupported,
-  so naming `bytes` is never an unknown name. So is an integer scalar
-  of another width, such as `u24`, unless the unit declares that name, as
-  a type and as a value, as in `u24 3`.
+  so naming `bytes` is never an unknown name. An integer scalar name
+  such as `u24` names a fixed integer type from 1 through 65535 bits, and
+  `u24 3` constructs one. The type-directed `uint width` and `int width`
+  constructors and widths computed from terms are not in this fragment
+  yet.
 - **Signatures.** A written signature is the type every use sees. The
   declaration's effects must fit within the written ones, so a pure
   signature cannot hide a `log` of its body, and a mismatch only in

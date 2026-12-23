@@ -246,7 +246,9 @@ an unsigned one with zeros, as
 its minus. A minus right before a number belongs to the numeral, as the
 checker reads it, so `i8 (-128)` holds -128. The evaluator keeps 64
 bits, so a `u128` or an `i128`, as a constructor, an addition or a
-written type, is unsupported 1, never truncated. The
+written type, is unsupported 1, never truncated. It also reads only the
+prelude scalar words, so a fixed width from a short name such as `u24`
+or `i7` is unsupported 1 until the scalar split of #1659. The
 [RUN.NUM cases](../.x/tests/evaluation/numbers/fixed.lr) pin each width's
 wrap. The checker types the addition by
 its left operand, while the evaluator keeps one kind for every integer

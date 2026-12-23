@@ -90,6 +90,8 @@ let same_head :=
     let r := resolve e right;
     let kind := type_kind e l;
     match kind with
+      | 28 -> same_integer e l r
+      | _ when (type_kind e r) == 28 -> same_integer e l r
       | _ when opposite (kind == (type_kind e r)) -> false
       | 6  -> (type_first e l) == (type_first e r)
       | 11 -> false
@@ -200,6 +202,8 @@ let unify_same :=
     let kind := type_kind e left;
     let same_first := (type_first e left) == (type_first e right);
     match kind with
+      | 28 -> same_integer e left right
+      | _ when (type_kind e right) == 28 -> same_integer e left right
       | _ when opposite (kind == (type_kind e right)) -> false
       | 6  -> same_first
       | 13 -> same_first
@@ -407,8 +411,7 @@ let decimal_spelling :=
       | true  -> decimal_spelling b (i + 1) end
       | false -> false
 
-// A name spelled as an integer scalar of another width, as u24 or i7, is
-// not in this fragment.
+// A name spelled as an integer scalar of any width, as u24 or i7.
 let integer_scalar :=
   | (b : bytes) (node : u32) : bool -> (
     let start := node_start b node;
@@ -420,11 +423,38 @@ let integer_scalar :=
       | _   -> false
   )
 
-// The scalar type a prelude word names, or zero.
+// The width that the decimal digits from i to end spell, or zero when
+// they name no width from 1 through 65535. A width past 65535 is out of
+// range, never wrapped.
+let name_width :=
+  | (b : bytes) (i end value : u32) : u32 -> match true with
+    | _ when 65535 < value -> 0
+    | _ when i == end -> value
+    | _ -> (
+      let digit := (source_byte b i) - 48;
+      match digit < 10 with
+        | true  -> name_width b (i + 1) end ((value * 10) + digit)
+        | false -> 0
+    )
+
+// A fixed integer type of the given width and sign. Two types with the
+// same width and sign share a head, whether or not a prelude name fixes
+// the width.
+let fixed_type :=
+  | (e : bytes) (width : u32) (signed : bool) (at : u32) : u32 -> (
+    let ty := new_type e 28 (width + (match signed with
+      | true  -> 65536
+      | false -> 0)) 0 0 at;
+    match ty with
+      | 0 -> 0
+      | _ -> store_word e (ty + 8) ty
+  )
+
+// The scalar type a prelude word or an integer scalar name gives, or zero.
 let scalar_named :=
-  | (b : bytes) (node : u32) : u32 -> (
+  | (b e : bytes) (node : u32) : u32 -> (
     let code := word_code b node;
-    match code with
+    let scalar := match code with
       | 5  -> prim type_bool
       | 6  -> prim type_u32
       | 7  -> prim type_string
@@ -432,50 +462,42 @@ let scalar_named :=
       | 27 -> later_scalar type_str
       | 28 -> later_scalar type_u64
       | _ when (code - word_i8) < 7 -> later_scalar (type_i8 + (code - word_i8))
-      | _  -> 0
+      | _  -> 0;
+    match true with
+      | _ when 0 < scalar -> scalar
+      | _ when integer_scalar b node -> (
+          let start := node_start b node;
+          let width := name_width b (start + 1) (node_end b node) 0;
+          match width with
+            | 0 -> reject_rule e rule_type start
+            | _ -> fixed_type e width (source_byte b start == 105) start
+        )
+      | _ -> 0
   )
 
-// The largest value of each integer type in decimal, one per row of 40
-// source bytes after the prelude words: the unsigned types, then the
-// signed ones. No row fills its 40 bytes, so a zero ends each.
-let limit_offset := 66048
-
-let install_limit :=
-  | (b digits : bytes) (row : u32) : u32 ->
-    install_words b digits (limit_offset + (row * 40)) 0
-
-let install_limits :=
-  | (b : bytes) : u32 -> (
-    let _ := install_limit b "255" 0;
-    let _ := install_limit b "65535" 1;
-    let _ := install_limit b "4294967295" 2;
-    let _ := install_limit b "18446744073709551615" 3;
-    let _ := install_limit b "340282366920938463463374607431768211455" 4;
-    let _ := install_limit b "127" 5;
-    let _ := install_limit b "32767" 6;
-    let _ := install_limit b "2147483647" 7;
-    let _ := install_limit b "9223372036854775807" 8;
-    install_limit b "170141183460469231731687303715884105727" 9
-  )
-
-// The row of an integer type's limit. The signed types start at row 5, and
-// row 10 stands for a type that is no integer.
-let limit_row :=
-  | (kind : u32) : u32 -> match kind with
-    | 5  -> 0
-    | 22 -> 1
-    | 2  -> 2
-    | 19 -> 3
-    | 26 -> 4
-    | 20 -> 5
-    | 21 -> 6
-    | 23 -> 7
-    | 24 -> 8
-    | 25 -> 9
-    | _  -> 10
+// The width and sign of an integer type: the width in the low sixteen bits
+// and bit sixteen set when signed, or zero for any other type.
+let integer_bits :=
+  | (e : bytes) (t : u32) : u32 -> match type_kind e t with
+    | 5  -> 8
+    | 22 -> 16
+    | 2  -> 32
+    | 19 -> 64
+    | 26 -> 128
+    | 20 -> 65544
+    | 21 -> 65552
+    | 23 -> 65568
+    | 24 -> 65600
+    | 25 -> 65664
+    | 28 -> type_first e t
+    | _ -> 0
 
 let integer_type :=
-  | (e : bytes) (t : u32) : bool -> (limit_row (type_kind e t)) < 10
+  | (e : bytes) (t : u32) : bool -> 0 < (integer_bits e t)
+
+let same_integer :=
+  | (e : bytes) (left right : u32) : bool ->
+    (integer_bits e left) == (integer_bits e right)
 
 // A numeral is a number or a minus right before one. Full Lyren reads the
 // sign as part of the literal, so -128 is an i8 although 128 is not. A
@@ -499,37 +521,65 @@ let skip_zeros :=
       | 48 -> skip_zeros b (i + 1) end
       | _  -> i
 
-// Whether the digits of [i, end) spell at most the limit at row, whose last
-// digit counts as one more for a negative numeral: a signed type reaches
-// one further below zero, and each signed limit ends in 7. The first digit
-// that differs decides, order 1 below or 2 above, unless the lengths do.
-let within_limit :=
-  | (b : bytes) (i end row more order : u32) : bool -> (
-    let limit := source_byte b row;
-    let last := (source_byte b (row + 1)) == 0;
-    let bound := match last with
-      | true  -> limit + more
-      | false -> limit;
-    let digit := source_byte b i;
-    let next := match true with
-      | _ when 0 < order     -> order
-      | _ when digit < bound -> 1
-      | _ when bound < digit -> 2
-      | _                    -> 0;
-    match true with
-      | _ when i == end -> match limit with
-        | 0 -> order < 2
-        | _ -> true
-      | _ when limit == 0 -> false
-      | _ -> within_limit b (i + 1) end (row + 1) more next
+// The significant decimal digits of a numeral, copied into the token rows
+// the checker no longer reads, and their value's bits by halving them.
+let copy_digits :=
+  | (b : bytes) (i end d : u32) : u32 -> match i < end with
+    | false -> d
+    | true -> (
+      let _ := put (b, syntax_source_base + (67000 + d), source_byte b i);
+      copy_digits b (i + 1) end (d + 1)
+    )
+
+let half_digits :=
+  | (b : bytes) (i end carry : u32) : u32 -> match i == end with
+    | true -> carry
+    | false -> (
+      let value := ((source_byte b i) - 48) + (carry * 10);
+      let _ := put (b, syntax_source_base + i, 48 + (value / 2));
+      half_digits b (i + 1) end (value % 2)
+    )
+
+let binary_bits :=
+  | (b : bytes) (start end bits power : u32) : (u32, u32) -> (
+    let remainder := half_digits b start end 0;
+    let next := skip_zeros b start end;
+    match next == end with
+      | true -> (bits + 1, power)
+      | false -> binary_bits b next end (bits + 1) (power * (1 - remainder))
   )
 
-// Whether the integer type of this kind holds a numeral. The digits are
-// compared as text, so a numeral of any length is exact and nothing wraps.
-// A fraction is no integer, and -0 is zero, which every type holds. A hex
-// numeral has an x after its first digit, see hex_fits.
+// Whether the integer type holds the decimal numeral. A numeral past the
+// 380-digit compiler budget is inconclusive, never a wrapped value.
+let decimal_fits :=
+  | (b e : bytes) (first end : u32) (negative : bool) (ty : u32) : bool -> (
+    let spec := integer_bits e ty;
+    let width := spec % 65536;
+    match true with
+      | _ when 380 < (end - first) -> 0 < (unsupported e missing_expression first)
+      | _ -> (
+          let length := copy_digits b first end 0;
+          let (bits, power) := binary_bits b 67000 (67000 + length) 0 1;
+          match opposite (spec < 65536) with
+            | true -> match negative with
+              | false -> bits < width
+              | true -> match bits < width with
+                | true -> true
+                | false -> match bits == width with
+                  | true -> 0 < power
+                  | false -> false
+            | false -> match negative with
+              | true -> false
+              | false -> opposite (width < bits)
+        )
+  )
+
+// Whether the integer type holds a numeral. The digits are compared as
+// text, so a numeral of any length is exact and nothing wraps. A fraction
+// is no integer, and -0 is zero, which every type holds. A hex numeral
+// has an x after its first digit, see hex_fits.
 let numeral_fits :=
-  | (b : bytes) (node kind : u32) : bool -> (
+  | (b e : bytes) (node ty : u32) : bool -> (
     let negative := (node_kind b node) == tree_prefix;
     let number := match negative with
       | true  -> first_child b node
@@ -537,19 +587,12 @@ let numeral_fits :=
     let start := node_start b number;
     let end := node_end b number;
     let first := skip_zeros b start end;
-    let row := limit_row kind;
-    let limit := limit_offset + (row * 40);
-    let _ := match source_byte b limit_offset with
-      | 0 -> install_limits b
-      | _ -> 0;
     match true with
       | _ when (source_byte b (start + 1)) == 120 ->
-        hex_fits b (start + 2) end negative row
+        hex_fits b (start + 2) end negative (integer_bits e ty)
       | _ when opposite (decimal_spelling b first end) -> false
       | _ when first == end -> true
-      | _ when opposite negative -> within_limit b first end limit 0 0
-      | _ when row < 5 -> false
-      | _ -> within_limit b first end limit 1 0
+      | _ -> decimal_fits b e first end negative ty
   )
 
 // The candidates whose input is an integer type, which a numeral may
