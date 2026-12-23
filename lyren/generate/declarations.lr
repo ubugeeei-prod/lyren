@@ -151,122 +151,30 @@ let find_declared :=
   | (g b : bytes) (name : u32) : u32 ->
     find_chain g b name (bucket_head g (bucket_of b name))
 
-// Generated S0 names its functions after the source, so a name must also
-// be an S0 name: a lowercase letter or underscore, then lowercase
-// letters, digits or underscores.
-let s0_name_from :=
-  | (b : bytes) (i stop : u32) : bool -> match i < stop with
-    | false -> true
+// Read a decimal literal. The status is 0 when its value fits u32, 1 when
+// it is larger and 2 when it holds a fraction or another non-digit.
+let literal_fits := 0
+
+let literal_wide := 1
+
+let literal_value :=
+  | (b : bytes) (i stop value : u32) : (u32, u32) -> match i < stop with
+    | false -> (literal_fits, value)
     | true  -> (
-      let c := source_byte b i;
-      let letter := match c < 97 with
-        | true  -> false
-        | false -> c < 123;
-      let digit := match c < 48 with
-        | true  -> false
-        | false -> c < 58;
+      let digit := (source_byte b i) - 48;
+      let headroom := (4294967295 - digit) / 10;
       match true with
-        | _ when letter -> s0_name_from b (i + 1) stop
-        | _ when c == 95 -> s0_name_from b (i + 1) stop
-        | _ when digit -> s0_name_from b (i + 1) stop
-        | _ -> false
+        | _ when 9 < digit -> (2, 0)
+        | _ when headroom < value -> (literal_wide, 0)
+        | _ -> literal_value b (i + 1) stop ((value * 10) + digit)
     )
 
-let s0_name :=
-  | (b : bytes) (name : u32) : bool -> (
-    let first := source_byte b (node_start b name);
-    match first < 58 with
-      | true  -> false
-      | false -> s0_name_from b (node_start b name) (node_end b name)
-  )
-
-// Declare a name in the unit scope. A second declaration of a name,
-// constructors included, is rejected where it appears.
-let declare :=
-  | (g b : bytes) (name value : u32) : u32 -> (
-    let at := node_start b name;
-    let bucket := bucket_of b name;
-    match true with
-      | _ when opposite (s0_name b name) -> lacking g lacking_name at
-      | _ when 0 < (find_chain g b name (bucket_head g bucket)) ->
-        refuse g violated_scope at
-      | _ -> add_declared g name value bucket at
-  )
-
-// A declaration is its name, then its value. A signature is not read yet.
-let collect_declared :=
-  | (g b : bytes) (node : u32) : u32 -> match node with
-    | 0 -> 0
-    | _ -> match generation_step g (node_start b node) with
-      | false -> 0
-      | true  -> (
-        let name := first_child b node;
-        let value := next_sibling b name;
-        let at := node_start b node;
-        let _ := match true with
-          | _ when opposite ((node_kind b node) == tree_declaration) ->
-            lacking g lacking_declaration at
-          | _ when opposite ((node_kind b name) == tree_name) ->
-            lacking g lacking_declaration at
-          | _ when (node_kind b value) == tree_signature ->
-            lacking g lacking_declaration (node_start b value)
-          | _ -> declare g b name value;
-        collect_declared g b (next_sibling b node)
-      )
-
-// The list of constructors in a group, or zero.
-let constructors_in :=
-  | (b : bytes) (group : u32) : u32 -> (
-    let inner := first_child b group;
-    match true with
-      | _ when opposite ((node_kind b group) == tree_group) -> 0
-      | _ when inner == 0 -> 0
-      | _ when 0 < (next_sibling b inner) -> 0
-      | _ when (node_kind b inner) == tree_sum -> inner
-      | _ -> 0
-  )
-
-// A sum is a group of constructors, or one clause from its type parameter
-// to such a group. Return the list and the clause's patterns, if any.
-let sum_parts :=
-  | (b : bytes) (value : u32) : (u32, u32) -> (
-    let clause := child_of b value;
-    let patterns := child_of b clause;
-    let body := sibling_of b patterns;
-    let single := match (node_kind b value) == tree_clauses with
-      | true  -> (next_sibling b clause) == 0
-      | false -> false;
-    match true with
-      | _ when (node_kind b value) == tree_group -> (constructors_in b value, 0)
-      | _ when opposite single -> (0, 0)
-      | _ when (node_kind b body) == tree_group -> (constructors_in b body, patterns)
-      | _ -> (0, 0)
-  )
-
-// Mark every sum first, so a field can name a sum declared later.
-let mark_sums :=
-  | (g b : bytes) (index : u32) : u32 -> match index < (declared_count g) with
-    | false -> 0
-    | true  -> (
-      let (list, _) := sum_parts b (declared_value g index);
-      let _ := match list with
-        | 0 -> 0
-        | _ -> declare_meaning g index kind_sum 0;
-      mark_sums g b (index + 1)
-    )
-
-// One type parameter at most. Its name node is the sum's meaning.
-let sum_parameter :=
-  | (g b : bytes) (patterns : u32) : u32 -> (
-    let first := child_of b patterns;
-    let at := node_start b first;
-    match true with
-      | _ when patterns == 0 -> 0
-      | _ when first == 0 -> 0
-      | _ when 0 < (next_sibling b first) -> lacking g lacking_field at
-      | _ when (node_kind b first) == tree_name -> first
-      | _ -> lacking g lacking_field at
-  )
+// arena n, a preallocated counting provider with n slots of one payload
+// each, declared or opened as a local.
+let arena_value :=
+  | (b : bytes) (value : u32) : bool -> match (node_kind b value) == tree_apply with
+    | false -> false
+    | true  -> spelled b (first_child b value) 5 (packed 97 114 101 110) 97
 
 // The prelude's option, some and none, which a declaration of the same
 // name hides.
@@ -365,44 +273,6 @@ let value_type :=
       | _ -> lacking g feature at
   )
 
-// A field names the sum's parameter or a written type other than a
-// provider or an option. A field of the parameter holds one word, so the
-// parameter is instantiated at u32 only.
-let field_type :=
-  | (g b : bytes) (parameter node : u32) : u32 -> (
-    let is_parameter := match parameter with
-      | 0 -> false
-      | _ -> same_spelling b node parameter;
-    let ty := match is_parameter with
-      | true  -> type_parameter
-      | false -> value_type g b node lacking_field;
-    match true with
-      | _ when ty == type_provider -> lacking g lacking_field (node_start b node)
-      | _ when ty == type_option -> lacking g lacking_field (node_start b node)
-      | _ -> ty
-  )
-
-// A payload is one field type, or a parenthesized pair of them. Return
-// both field types, zero for an absent second field.
-let payload_fields :=
-  | (g b : bytes) (parameter payload : u32) : (u32, u32) -> (
-    let inner := child_of b payload;
-    let first := child_of b inner;
-    let second := sibling_of b first;
-    let pair := match (node_kind b payload) == tree_group with
-      | false -> false
-      | true  -> (node_kind b inner) == tree_tuple;
-    let at := node_start b payload;
-    match true with
-      | _ when opposite pair -> (field_type g b parameter payload, 0)
-      | _ when second == 0 -> failed_pair (lacking g lacking_field at)
-      | _ when (next_sibling b second) == 0 -> (
-        let left := field_type g b parameter first;
-        (left, field_type g b parameter second)
-      )
-      | _ -> failed_pair (lacking g lacking_field at)
-  )
-
 // The layout byte tells the runtime which fields exist and which of them
 // hold owned handles: bit 0 and 1 for the first field, 2 and 3 for the
 // second.
@@ -411,9 +281,6 @@ let field_bits :=
     | _ when ty == 0 -> 0
     | _ when owned ty -> 3
     | _ -> 1
-
-let layout_of :=
-  | (first second : u32) : u32 -> (field_bits first) + ((field_bits second) * 4)
 
 // A constructor's meaning packs its tag, its layout and its sum.
 let constructor_tag :=
@@ -432,48 +299,4 @@ let nullary :=
     match is_constructor with
       | false -> false
       | true  -> (declared_field g index 1) == 0
-  )
-
-// A constructor carries one field, a parenthesized pair of them or no
-// payload. One without a payload has no fields and layout zero, and its
-// value is an immediate tag.
-let declare_constructor :=
-  | (g b : bytes) (sum parameter tag alternative : u32) : u32 -> (
-    let name := child_of b (first_child b alternative);
-    let payload := sibling_of b name;
-    let at := node_start b alternative;
-    match true with
-      | _ when opposite ((node_kind b name) == tree_name) -> lacking g lacking_field at
-      | _ when 0 < (sibling_of b payload) -> lacking g lacking_field at
-      | _ -> (
-        let index := declare g b name alternative;
-        let (first, second) := match payload with
-          | 0 -> (0, 0)
-          | _ -> payload_fields g b parameter payload;
-        let meaning := (tag + ((layout_of first second) * 256)) + (sum * 65536);
-        match generation_failed g with
-          | true  -> 0
-          | false -> (
-            let _ := declare_meaning g index kind_constructor meaning;
-            declare_fields g index first second
-          )
-      )
-  )
-
-let declare_alternatives :=
-  | (g b : bytes) (sum parameter tag alternative : u32) : u32 -> match alternative with
-    | 0 -> 0
-    | _ -> match generation_step g (node_start b alternative) with
-      | false -> 0
-      | true  -> (
-        let _ := declare_constructor g b sum parameter tag alternative;
-        declare_alternatives g b sum parameter (tag + 1) (next_sibling b alternative)
-      )
-
-let declare_sum :=
-  | (g b : bytes) (index : u32) : u32 -> (
-    let (list, patterns) := sum_parts b (declared_value g index);
-    let parameter := sum_parameter g b patterns;
-    let _ := declare_meaning g index kind_sum parameter;
-    declare_alternatives g b index parameter 0 (first_child b list)
   )

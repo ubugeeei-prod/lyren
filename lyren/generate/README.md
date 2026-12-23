@@ -20,46 +20,52 @@ fragment itself and refuses everything else.
 lowers the same way.
 
 The generator does not parse. The checker's parse filter writes a tree
-image and the generator loads it, so its unit carries only the parser's
+image and the generator loads it, so its units carry only the parser's
 arena. Build the parse filter as the [checker](../elaborate/) describes.
-For the generator, concatenate `lyren/syntax/arena.lr`,
-`lyren/elaborate/tree.lr`, then these files in this order with one LF
-between files.
+Generation runs in two filters, since one unit would not fit C0: the
+collect filter reads the image and writes the table of the unit's
+declarations, and the generator reads the image and that table and
+writes the program. Each unit starts with `lyren/syntax/arena.lr`,
+`lyren/elaborate/tree.lr` and [arena.lr](arena.lr), which holds the
+registers, tables, limits and verdicts, then these files in this order,
+one LF between files.
 
-1. [arena.lr](arena.lr) holds the registers, tables, limits and verdicts.
-2. [emit.lr](emit.lr) writes the output and counts frame words.
-3. [declarations.lr](declarations.lr) collects names and reads sums,
-   constructors and their fields.
-4. [expressions.lr](expressions.lr) lowers names, literals, groups and
-   sequences, and emits the steps that can fail.
-5. [applications.lr](applications.lr) lowers constructors, calls, `u32`
-   and `alloc.in`, and installs and restores providers.
-6. [handlers.lr](handlers.lr) lowers handler values, scopes and
-   bindings with a handler, and discards their results.
-7. [functions.lr](functions.lr) types and emits functions, providers and
-   the entry, and provides `generate_unit`.
-8. [regions.lr](regions.lr) tracks which providers a value reaches and
-   opens and closes local providers.
-9. [boxes.lr](boxes.lr) lowers `box e` and the direct initializer
-   `box.init e`.
-10. [matches.lr](matches.lr) lowers matches on a word or on a sum, read
-    in place or consumed, one group per arm.
+| Collect filter | Generator |
+| --- | --- |
+| [declarations.lr](declarations.lr) | [emit.lr](emit.lr) writes the output and counts frame words. |
+| [report.lr](report.lr) | [declarations.lr](declarations.lr) finds names and reads written types, literals and the prelude's words. |
+| [collect.lr](collect.lr) collects names, reads sums, constructors, their fields and providers, writes the table and is the filter. | [expressions.lr](expressions.lr) lowers names, literals, groups and sequences, and emits the steps that can fail. |
+| | [applications.lr](applications.lr) lowers constructors, options, calls, `u32` and `alloc.in`, and installs and restores providers. |
+| | [handlers.lr](handlers.lr) lowers handler values, scopes and bindings with a handler, and discards their results. |
+| | [functions.lr](functions.lr) loads the table, types and emits functions and the entry, and provides `generate_unit`. |
+| | [regions.lr](regions.lr) tracks which providers a value reaches and opens and closes local providers. |
+| | [boxes.lr](boxes.lr) lowers `box e` and the direct initializer `box.init e`. |
+| | [matches.lr](matches.lr) lowers matches on a word, an option or a sum, read in place or consumed, one group per arm. |
+| | [report.lr](report.lr) writes the output and a verdict. |
+| | [main.lr](main.lr) is the filter. |
 
-Append [main.lr](main.lr) for the filter, and drop indentation,
-whole-line comments and spaces that separate no two tokens with
-[bind_input.lr](../build/native/bind_input.lr) as the workspace builder
-does. The filter reads a request byte, then an
-image, on standard input and prints the program, or one verdict line and
-traps, so no partial program escapes. The request names the build
-restriction: `G` none, `H` `no_heap`, `A` `no_alloc`. `V` has none, and
-its program also prints main's value after the outcome, see
-[Values](#values). A malformed image is an unsupported tree. Join
-[runtime.lr](runtime.lr) and the program with one LF and compile the
-result with C0.
+Drop indentation, whole-line comments and spaces that separate no two
+tokens from both units with [bind_input.lr](../build/native/bind_input.lr)
+as the workspace builder does. The collect filter reads an image on
+standard input and writes the table: the bytes `LTD1`, the numbers of
+declarations and of declared providers as words, the declaration
+records, then the name buckets, as they lie in the generator's arena. A
+recovered tree or one without declarations gives an empty table, so the
+generator reports it. The generator reads a request byte, the image and
+the table, and prints the program. Either filter prints one verdict line
+instead and traps, so no partial table or program escapes, and a verdict
+of the collect filter is the generator's: the first verdict wins, as in
+one filter. The request names the build restriction: `G` none, `H`
+`no_heap`, `A` `no_alloc`. `V` has none, and its program also prints
+main's value after the outcome, see [Values](#values). A malformed image
+or table is an unsupported tree, and a table's links are not checked,
+as an image's are not. Join [runtime.lr](runtime.lr) and the program
+with one LF and compile the result with C0.
 
 ```text
 $ printf I | cat - unit.lr | parse > unit.image
-$ printf G | cat - unit.image | generate > program.lr
+$ collect < unit.image > unit.table
+$ printf G | cat - unit.image unit.table | generate > program.lr
 ```
 
 ## Example
@@ -156,7 +162,8 @@ $ printf C | cat - add_call.image | elaborate
 accepted
 $ printf R | cat - add_call.image | interpret
 entries 0 body - drops - value 5
-$ printf V | cat - add_call.image | generate > add_call.s0
+$ collect < add_call.image > add_call.table
+$ printf V | cat - add_call.image add_call.table | generate > add_call.s0
 ```
 
 A unit input binds nothing and takes no parameter, so `lr_main` takes
@@ -504,10 +511,16 @@ Fifteen declared providers fit, and a sixteenth reaches limit 9 at its
 capacity. Four functions typed within one another fit, and a fifth
 reaches limit 10 at its name.
 
-The arena takes 65,664 bytes beside the syntax arena. The trimmed unit
-has 80,133 of C0's 81,919 input bytes and 21,659 of its 21,999 tokens.
-The parser's node builders, which took 1,626 bytes and 525 tokens of
-it, stay out of the syntax arena that it joins.
+The arena takes 65,664 bytes beside the syntax arena in each filter.
+The generator's trimmed unit has 73,591 of C0's 81,919 input bytes and
+19,893 of its 21,999 tokens, and the collect filter's 27,104 bytes and
+7,496 tokens. In one unit, before the collect filter took the
+declarations, generation had 80,133 bytes and 21,659 tokens, so the next
+feature had no room. The parser's node builders, which took 1,626 bytes
+and 525 tokens of each, stay out of the syntax arena that both join. The
+second filter reads the image again: on darwin-01 a unit of 240
+functions, a 77,824-byte image, takes 0.07 s to collect and 0.12 s to
+generate, as long as one filter took for both.
 While it still parsed its input, before the trim dropped spaces between
 tokens, it had 81,179 bytes and 19,799 tokens.
 The runtime holds 4,096 slots in 66,176 bytes and walks trees
