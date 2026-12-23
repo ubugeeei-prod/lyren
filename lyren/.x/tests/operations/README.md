@@ -43,15 +43,16 @@ release product and requires status 0, an empty stderr and exactly the
 | [compare.lr](compare.lr) | none: iter.cmp, eq, is_sorted | `less, pulls: 4 and 4` for [1, 4) against [1, 5) |
 | [picks.lr](picks.lr) | none: iter.last, nth, position, all, max, min, max_by_key, min_by_key | `6, pulls: 6` for last and `4, pulls: 3` for nth 2 of the span [2, 7), `6` for the item of 6, 4, 7, 3 nearest to 5 |
 | [ends.lr](ends.lr) | none: DoubleEndedIterator next_back, nth_back, rfold, rfind | `f2 b6 f3 b5 f4 b- f-` for alternate pulls of the span [2, 7), `sunk 321` for rfold |
+| [rposition.lr](rposition.lr) | none: iter.rposition | `4, pulls: 1` for the last item of at least 5 in the span [2, 7), where position gives `3, pulls: 4` |
 
 find.lr, chain.lr, enumerate.lr, chars.lr, reverse.lr, skips.lr,
 scans.lr, flat.lr, partial.lr, cycle.lr, peek.lr, parts.lr, compare.lr,
-picks.lr and ends.lr have no row of their own. find.lr checks its rule
-with a counted stage outermost: a search over a long span stops at its
-match, a match before an overflowing item never pulls that item, a miss
-pulls to the end, and any answers true at the first pull and false
-after draining a take of two. A find that keeps pulling after a match
-reports `not found, pulls: 101` for the first case.
+picks.lr, ends.lr and rposition.lr have no row of their own. find.lr
+checks its rule with a counted stage outermost: a search over a long
+span stops at its match, a match before an overflowing item never pulls
+that item, a miss pulls to the end, and any answers true at the first
+pull and false after draining a take of two. A find that keeps pulling
+after a match reports `not found, pulls: 101` for the first case.
 
 chain.lr counts each side separately under a take: a take of two never
 pulls the other traversal, a take of three pulls it once in the pull
@@ -304,6 +305,23 @@ move the back changes 25 of the 33 lines, a span whose back pull keeps
 its bound changes 18, and nth_back counting skips, rfind returning the
 ends before its item, and remaining keeping the source's bound each
 change one line.
+
+rposition.lr joins the files of skips.lr and then
+[rposition.lr](../../../std/traversal/rposition.lr), and counts every
+pull with a counted stage outermost. Over [2, 7) the last item of at
+least 5 is 6, at index 4 after one back pull, where position finds 5 at
+index 3 after four. The last item below 3 is 2, at index 0 after five
+pulls, and nothing reaches 9 after six, the last one done. After one
+front pull the items left are 3 to 6, so 4 is at index 1 after three
+pulls. Over 30, 10, 25 the last multiple of 10 is 10, at index 1 after
+two pulls; the last item below 4 of the reversed [0, 6) is 0, at index
+5 after one; an overflow at the back fails at 3 in the first pull; and
+[4, 4) has none after one. A filter and the endless cycle of [0, 3)
+are not exact, and a take and a chain have no ends, so none of them is
+searchable, and nothing is pulled to decide. The 200000 back pulls of
+[0, 200000) find 0 in constant depth. Controls: an index not shifted by
+one changes six lines, one not counted down four, a search from the
+front six, and a miss that answers the index two.
 
 deque.lr joins [deque.lr](../../../std/deque.lr) after the library and
 has no row either. In a ring of three slots, items pushed at the back

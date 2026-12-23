@@ -70,6 +70,7 @@ skip, so each pull does a bounded amount of work.
 | `double_ended t` | both ends of the remaining items in [ends.lr](ends.lr); `next_front` and `next_back` pull them | `ends_ready` with the `ends`, or `ends_refused`; a pull gives an `end_step` |
 | `rfind_item test e`, `nth_back n e` | rfind and nth_back: from the back, the first item that passes, or the item after n others | `found_back` with the item and the ends left, `none_back`, `back_failed` |
 | `rfold step initial e` | rfold: the fold of the items from the back, the last one first | `sunk`, `sink_failed` |
+| `rposition_of test t` | iter.rposition in [rposition.lr](rposition.lr): the index, counted from the front, of the last item that passes, searched from the back | `searched` with an `item_result`, or `not_searchable` without a pull |
 | `remaining e` | the items left between the ends as a traversal from the front | a traversal |
 | `collect t` | iter.collect into a region that doubles when full | `collected`, `collect_failed` |
 | `collect_in region t` | iter.collect_in the caller's region of size / 4 words | the same, `region_full` when it overflows |
@@ -241,6 +242,18 @@ so pulls can go on at either end, and a filter's skips are not items.
 one constructor per stage in the arena, as `reverse` does.
 [ends.lr](ends.lr) joins after traversal.lr and sinks.lr.
 
+`rposition_of test t` needs what Rust's rposition asks for, an exact
+length and a back end: `exact_remaining` counts the items left and
+`double_ended` gives their ends. Each back pull counts that number
+down, by one for an emission and not at all for a skip, as an exact
+length does. The search stops at the first item from the back that
+passes, with the index `position_of` would give that item, and never
+pulls the items before it. A filter is not exact, and a cycle and the
+stages that keep state have no ends, so for them the search answers
+`not_searchable` before any pull, though Rust gives take, skip and
+step_by back ends over an exact input. [rposition.lr](rposition.lr)
+joins after exact.lr and ends.lr.
+
 The [operations programs](../../.x/tests/operations/README.md) check
 take, count, fold and zip against their rows, find and any against the
 rule that both stop at the first success, chain against the rule
@@ -248,7 +261,8 @@ that it exhausts the pipeline input first, enumerate against its
 numbering, text_chars against scalars of every width, reverse against
 the order of what remains, flat_map against the order of each expansion,
 filter_map and find_map against map and map_while over the same
-transforms, and cycle against where each round starts.
+transforms, cycle against where each round starts, and rposition
+against position over the same span.
 
 ## Limits
 
@@ -268,7 +282,9 @@ traversal and neither composes with the other stages or consumers; only
 These are run-time behaviors. None of the static guarantees of the
 contract is checked: nothing stops a program from pulling the same state
 twice, C0 checks neither `no_alloc` nor `no_heap`, effects are not
-tracked, and slots start zeroed rather than uninitialized. A
+tracked, `reverse`, `double_ended` and `rposition_of` refuse a traversal
+without ends or an exact length when called rather than by its type,
+and slots start zeroed rather than uninitialized. A
 `collect` that exhausts C0's arena traps instead of failing with oom,
 and spans release nothing, so source release on early exit is not
 observable. S0 runs only self tail calls in constant depth, so every
