@@ -167,8 +167,8 @@ let leaves_line :=
 
 // Once a first clause leaves its let line for a line two spaces in, each
 // later line of the declaration moves two spaces in with it, until a line
-// starts a sibling clause: a bar at depth 0 while no match is open there.
-// A comment at depth 0 right before the next declaration stays with it.
+// starts a sibling clause: a bar at depth 0 while no match is open there,
+// or the next declaration, whose leading comments unshift puts back.
 let follow :=
   | (b : bytes, edits : bytes, end : u32, i : u32, depth : u32) : u32 -> (
     let x := get (b, i);
@@ -179,12 +179,6 @@ let follow :=
     let sibling := match x == 124 with
       | true  -> match outer with
         | true  -> (get (edits, match_state)) == 0
-        | false -> false
-      | false -> false;
-    let comment := ((x * 256) + (get (b, i + 1))) == 12079;
-    let heading := match comment with
-      | true  -> match outer with
-        | true  -> starts_let (b, next_code (b, i))
         | false -> false
       | false -> false;
     let declaration := match outer with
@@ -199,9 +193,19 @@ let follow :=
         | _ when x == 0 -> 0
         | _ when sibling -> put (edits, shift_state, 0)
         | _ when declaration -> put (edits, shift_state, 0)
-        | _ when heading -> 0
         | _ -> put (edits, shift_base + i, 1)
   )
+
+// The comment block that leads the next declaration, from at up to the
+// let at end, keeps its place. Each block is cleared once, when its
+// declaration starts, so the work stays linear in the source.
+let unshift :=
+  | (edits : bytes, at : u32, end : u32) : u32 -> match at < end with
+    | false -> 0
+    | true  -> (
+      let _ := put (edits, shift_base + at, 0);
+      unshift (edits, at + 1, end)
+    )
 
 // State tracks the end of the last token, nesting depth, whether the
 // outer group is a sum, and the start of any leading comment block.
@@ -245,6 +249,7 @@ let mark :=
         let at := match leading with
           | 0 -> i
           | _ -> leading;
+        let _ := unshift (edits, at, i);
         let _ := match leading with
           | 4294967295 -> 0
           | _ -> put (edits, at, 1);
