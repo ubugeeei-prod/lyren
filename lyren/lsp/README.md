@@ -16,7 +16,13 @@ inserts λ. The server offers 29 symbols without running the checker.
 This input aid does not change which tokens the compiler accepts.
 
 The server lints each snapshot with the built-in linter. It checks a file
-named `.config.lr` as a manifest. Ordinary source uses the
+named `.config.lr` as `lr check` does. A text that begins with
+`let env.workspace.schema.` is a first-boot manifest for the
+[dedicated reader](../build/README.md#first-boot-manifests). Any other one
+is an ordinary [configuration module](../compiler/build/), which the
+configuration front end checks after the packaged prelude without running
+it, so a rejection such as C12 for a module without a root sits in the
+module. Ordinary source uses the
 [same grammar selection as the CLI](../compiler/dependent/#selecting-a-grammar).
 Standalone S0 env.test files are linted only. The server never executes
 tasks, tests, user programs or [repository lint rules](../lint/README.md).
@@ -113,8 +119,8 @@ A client that sets `dialect` to `"next"` in its `initializationOptions`
 edits [next-dialect](../syntax/) sources in that session. The server
 never infers the dialect from a source. Without the option it keeps the
 grammar selection above, and any other value leaves the session
-uninitialized with InvalidParams. A `.config.lr` file keeps the manifest
-reader.
+uninitialized with InvalidParams. A `.config.lr` file keeps the
+configuration checks above.
 
 The [syntax library](../syntax/) parses each snapshot. Every missing
 node, unexpected token and invalid token of a recovered tree is an error
@@ -319,7 +325,11 @@ in diagnostics. The host keeps that state
 across replies that start with 1 and passes it back as the state byte.
 Operations 3 and 4 exit after
 or before shutdown. Operations 6–8 carry new snapshots and select the S0,
-config or dependent checker respectively. Operation 14 carries a standalone
+configuration or dependent checker respectively. For operation 7 the host
+reads the first bytes of the text: a first-boot manifest goes to `config`,
+and any other module follows `configure.lr` into `configure`, whose
+rejection offset the host then counts from the module, an offset in the
+prelude counting as 0. Operation 14 carries a standalone
 suite. The host keeps lint and optional template diagnostics for suites
 and sends the result to the renderer as operation 6. Only the router
 needs to distinguish suites from dependent declarations.

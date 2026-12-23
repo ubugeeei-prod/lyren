@@ -10,7 +10,7 @@ next-dialect filters only after a client chooses that dialect.
 ## Stage the tools
 
 The [native workspace builder](../../../.x/workspace.lr) stages the host
-and its twelve filters. Each row goes through C0 and the native file filter
+and its thirteen filters. Each row goes through C0 and the native file filter
 lowerer. All paths in this table are relative to `lyren/`. Both editor
 filters start with `lsp/common.lr` and `lsp/response.lr`. For the router
 only, insert `compiler/dependent/dialect.lr` between those files. The
@@ -32,10 +32,18 @@ of its README. That unit leaves no room for the process imports, so the
 | `check` | [C0 sources](../../bootstrap/c0/core/), `compiler/check_entry.lr` |
 | `types` | [C0 sources](../../bootstrap/c0/core/), `compiler/types.lr` |
 | `config` | `build/manifest.lr`, `build/config.lr`, `build/config_entry.lr` |
+| `configure` | [C0 sources](../../bootstrap/c0/core/), `compiler/build/root.lr` |
 | `lint` | `lint/lint.lr` |
 | `fmt` | `fmt/fmt.lr` |
 
 [checker]: ../../compiler/dependent/README.md#checker-source-order
+
+`config` reads a first-boot manifest. Any other `.config.lr` is an ordinary
+module, and the host sends `configure` the packaged `configure.lr`, which
+joins `std/build/build.lr`, `compiler/build/host.lr` and
+`compiler/build/workspace.lr`, followed by the snapshot, as the
+[configuration service](../../compiler/build/#in-the-workspace-driver) does
+for `lr check`. Nothing in the module runs.
 
 The host and [test client](../../../tests/compiler/lsp/) are independent
 process units. Both use `stage_process` to bind, link and install the
@@ -84,6 +92,13 @@ queries, formatting, document symbols, folding ranges, selection ranges
 and quick fixes. It also feeds `lsp_syntax` verdict lines directly,
 malformed ones included.
 
+For `lsp_config_tests`, append `client.lr`, `documents.lr` and
+[configs.lr](../../../tests/compiler/lsp/configs.lr) to another copy of the
+prefix. It opens a typed module, a broken module, a broken manifest, a
+module without a public root and one whose root reaches the prelude's
+writes, and compares each notification with what `lr check` reports.
+`lsp_tests` itself sits at C0's instruction limit.
+
 The hover cases are a program of their own, `lsp_hover_tests`, since both
 together passed C0's instruction limit. Append `client.lr`, `documents.lr`,
 `next_client.lr`, the cases in
@@ -119,7 +134,8 @@ prints `Native LSP tests passed.` and exits zero. The client leaves stdin
 open while awaiting each reply, checks framing and EOF, and checks the
 child exit status. It also sends synthetic hover facts directly to the
 two filters to test UTF-16 locations and malformed rows. Run
-`"$dir/lsp_next_tests" "$dir"` the same way, which prints
+`"$dir/lsp_config_tests" "$dir"` the same way, which prints
+`Configuration LSP tests passed.`, `"$dir/lsp_next_tests" "$dir"`, which prints
 `Next-dialect LSP tests passed.`, and `"$dir/lsp_hover_tests" "$dir"`,
 which prints `Next-dialect hover tests passed.` For a standalone smoke test, pipe the
 following bytes to the installed host.

@@ -127,12 +127,11 @@ let outline_input :=
 
 let check_snapshot :=
   | (op : u32, label : bytes, snapshot : u32, tools : analyzers) -> (
-    let analyzers (check, config, _, _, _, prefix, fragment, _) := tools;
+    let analyzers (check, _, _, _, _, prefix, fragment, _) := tools;
     // Standalone suites (14) still get lint and optional template checks.
     // They have no enclosing program to check in the renderer.
     let (path, mode) := match op with
       | 6  -> (check, 6)
-      | 7  -> (config, 7)
       | 14 -> (fragment, 6)
       | _  -> (fragment, 8);
     match size path with
@@ -143,15 +142,100 @@ let check_snapshot :=
           | false -> (mode, diagnostic (prefix, result))
           | true -> match op with
             | 6 -> (mode, 0)
-            | 7 -> (mode, 0)
             | _ -> (fragment_result mode result, 0)
       )
   )
 
+// Whether the text of a snapshot, after its length and version words,
+// begins with the projection that marks a first-boot manifest.
+let manifest_text :=
+  | (snapshot : u32) (projection : bytes) : bool ->
+    match ((length snapshot) - 4) < (size projection) with
+      | true  -> false
+      | false -> (
+        let _ := position_fd (data_fd 0, snapshot + 8);
+        equal_literal (projection, 0)
+      )
+
+// The front end reads the packaged prelude, env.std.build and its comptime
+// host, and then the module. Return that unit and the module's offset in it.
+let module_unit :=
+  | (label prelude : bytes) (snapshot : u32) : (u32, u32) -> (
+    let unit := io_result (host_memfd label);
+    let fd := io_result (host_open (0, 0, prelude));
+    let start := extent fd;
+    let _ := transfer (fd, 0, unit, 0, start);
+    let _ := io_result (host_close fd);
+    let _ := transfer (data_fd 0, snapshot + 8, unit, start, (length snapshot) - 4);
+    (unit, start)
+  )
+
+// The index of the first @ in b from i, or end without one.
+let at_sign :=
+  | (b : bytes) (i end : u32) : u32 -> match i == end with
+    | true  -> end
+    | false -> match get (b, i) with
+      | 64 -> i
+      | _  -> at_sign b (i + 1) end
+
+// Read the decimal digits from i on, up to end or the first other byte.
+let decimal_value :=
+  | (b : bytes) (i end value : u32) : u32 -> (
+    let digit := (get (b, i)) - 48;
+    match true with
+      | _ when i == end   -> value
+      | _ when digit < 10 -> decimal_value b (i + 1) end ((value * 10) + digit)
+      | _                 -> value
+  )
+
+// Count a rejection's offset from the module instead of the unit. An
+// offset in the prelude, such as a host function that the module's root
+// reaches, points at the start of the module, as in lr check.
+let relocated :=
+  | (h start : u32) : u32 -> (
+    let n := chunk (length h, 4096);
+    let b := scratch 0;
+    let _ := position_fd (data_fd 0, h + 4);
+    let _ := read_all (data_fd 0, b, 16, n);
+    let at := at_sign b 16 (16 + n);
+    match at == (16 + n) with
+      | true  -> h
+      | false -> (
+        let offset := decimal_value b (at + 1) (16 + n) 0;
+        let moved := match offset < start with
+          | true  -> 0
+          | false -> offset - start;
+        append (slice (h, 0, (at - 16) + 1), digits moved)
+      )
+  )
+
+// A manifest goes to the first-boot reader. Any other .config.lr is a
+// module: the configuration front end checks it after the prelude and runs
+// nothing, so the editor reports what lr check reports.
+let configuration_error :=
+  | (label prefix : bytes) (snapshot : u32) (config : configuration) : u32 ->
+    match config with
+      | configuration_tools (reader, front_end, prelude, projection) ->
+        match manifest_text snapshot projection with
+          | true  -> (
+            let (accepted, result) := analyze_source (reader, label, snapshot);
+            match accepted with
+              | true  -> 0
+              | false -> diagnostic (prefix, result)
+          )
+          | false -> (
+            let (unit, start) := module_unit label prelude snapshot;
+            let (checked, result) := invoke (front_end, label, unit);
+            match checked with
+              | true  -> 0
+              | false -> diagnostic (prefix, relocated result start)
+          )
+
 let diagnostics :=
   | (op uri slot snapshot : u32) (server label : bytes) (tools : analyzers) -> (
-    let analyzers (_, _, lint, _, _, _, _, _) := tools;
+    let analyzers (_, config, lint, _, _, prefix, _, _) := tools;
     let (mode, error) := match op with
+      | 7  -> (7, configuration_error label prefix snapshot config)
       | 15 -> (15, next_items server label slot snapshot)
       | 18 -> (18, next_items server label slot snapshot)
       | _  -> check_snapshot (op, label, snapshot, tools);
