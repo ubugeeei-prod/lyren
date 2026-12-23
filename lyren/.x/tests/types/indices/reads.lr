@@ -1,0 +1,186 @@
+// TYP.INDEX - 10, Runtime indices: a value that an effectful reader returns
+// may index a type through the name that binds it, never through another
+// read, a call or a live place. Each source is a fresh module that takes
+// an abstract reader. No host supplies it, and the checker never invokes
+// it, not even during conversion. Each claim covers its entire unit. The
+// legacy IDs are rows of tests/elaboration/cases.jsonl, which stated only
+// the verdict; each rule and place below follows the chapter.
+
+// The length that the read returns indexes the payload, which leaves the
+// scope with it in a dependent pair. Once this runs, a reader returning
+// three and a provider of three bytes must give one read, one call with
+// three and a pair of that length and those bytes. A check alone does not
+// cover that run.
+let packet := (
+  id := "TYP.INDEX.001",
+  legacy := "runtime_packet",
+  source := raw """
+    let packet :=
+      | (read : unit -> nat / io)
+        (take : (k : nat) -> array u8 k / io)
+        : (size : nat, array u8 size) / io -> (
+          let n := read ();
+          let data : array u8 n := take n;
+          (n, data)
+        )
+    """,
+  check := (
+    status := pending,
+    verdict := accept,
+  ),
+)
+
+// A second read introduces an independent variable, so it does not give
+// the length of the payload.
+let other_read := (
+  id := "TYP.INDEX.002",
+  legacy := "runtime_other_read",
+  source := raw """
+    let packet :=
+      | (read : unit -> nat / io)
+        (take : (k : nat) -> array u8 k / io)
+        : (size : nat, array u8 size) / io -> (
+          let n := read ();
+          let data : array u8 n := take n;
+          (read (), data)
+        )
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := index_mismatch,
+    at := (line := 7, text := "data"),
+    message := "data has length n. A second read gives this pair another size.",
+  ),
+)
+
+// Conversion cannot run the reader, so a call cannot stand for the index.
+let direct_effect := (
+  id := "TYP.INDEX.003",
+  legacy := "runtime_direct_effect",
+  source := raw """
+    let packet :=
+      | (read : unit -> nat / io)
+        (take : (k : nat) -> array u8 k / io)
+        : (size : nat, array u8 size) / io -> (
+          let n := read ();
+          let data : array u8 (read ()) := take n;
+          (n, data)
+        )
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := unstable_index,
+    at := (line := 6, text := "read ()"),
+    message := "A type cannot run read. Bind its result to a name first.",
+  ),
+)
+
+// Reusing the name of a result preserves its identity, and a plain nat
+// that no type depends on leaves the scope directly.
+let same := (
+  id := "TYP.INDEX.004",
+  legacy := "runtime_same",
+  source := raw """
+    let sample :=
+      | (read : unit -> nat / io) -> (
+        let n := read ();
+        let proof : path n n := refl;
+        n
+      )
+    """,
+  check := (
+    status := pending,
+    verdict := accept,
+  ),
+)
+
+// Two identical calls give independent results, which are not
+// definitionally equal.
+let different := (
+  id := "TYP.INDEX.005",
+  legacy := "runtime_different",
+  source := raw """
+    let sample :=
+      | (read : unit -> nat / io) -> (
+        let n := read ();
+        let m := read ();
+        let proof : path n m := refl;
+        n
+      )
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := endpoint_mismatch,
+    at := (line := 5, text := "refl"),
+    message := "n and m come from two reads, so refl cannot prove them equal.",
+  ),
+)
+
+// An immutable copy of a mutable place stays fixed across a later write.
+let snapshot := (
+  id := "TYP.INDEX.006",
+  legacy := "runtime_snapshot",
+  source := raw """
+    let sample :=
+      | (read : unit -> nat / io) -> (
+        let n := read ();
+        let slot := mut n;
+        let old : nat := slot;
+        slot := 0;
+        let proof : path old old := refl;
+        old
+      )
+    """,
+  check := (
+    status := pending,
+    verdict := accept,
+  ),
+)
+
+// A live mutable place is no stable observation, even before any write.
+let live_place := (
+  id := "TYP.INDEX.007",
+  legacy := "runtime_live_place",
+  source := raw """
+    let sample :=
+      | (read : unit -> nat / io) -> (
+        let n := read ();
+        let slot := mut n;
+        let proof : path slot slot := refl;
+        n
+      )
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := unstable_index,
+    at := (line := 5, text := "slot"),
+    message := "slot is a live mutable place. Copy it to an immutable name first.",
+  ),
+)
+
+// Pairing a loan of the frame's storage with a length does not extend the
+// loan's lifetime, whether or not the length could escape alone.
+let stack_escape := (
+  id := "TYP.INDEX.008",
+  legacy := "runtime_stack_escape",
+  source := raw """
+    let sample :=
+      | (read : unit -> nat / io) -> (
+        let n := read ();
+        let buf := stack.array u8 8;
+        let view : ref (array u8 8) := buf;
+        (n, view)
+      )
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 6, text := "view"),
+    message := "view borrows buf, which dies with this frame. The pair cannot keep it.",
+  ),
+)

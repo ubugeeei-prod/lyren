@@ -452,7 +452,7 @@ let packet :=
 
 The example specifies successful shape and sequencing. A concrete reader
 must also expose any short-read, allocation or other failure policy.
-See [the test pairs](../../../tests/elaboration/README.md#runtime-indices).
+See [the test pairs](../tests/types/indices/reads.lr).
 
 ## Proof boundary
 
