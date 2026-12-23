@@ -32,7 +32,7 @@ release product and requires status 0, an empty stderr and exactly the
 | [chain.lr](chain.lr) | none: "Chain exhausts the pipeline input first" | `collected 0,1,10,11, input pulls: 3, other pulls: 3` |
 | [enumerate.lr](enumerate.lr) | none: iter.enumerate, `iter[(nat,A),E]` | `(0,4) skip (1,16) skip (2,36) done, pulls: 6` |
 | [chars.lr](chars.lr) | none: text.chars | `6 bytes, 5 scalars` and `collected 104,233,108,108,111` for "héllo" |
-| [reverse.lr](reverse.lr) | none: iter.reverse, `double_ended[A,E]` | `collected 6,5,4,3,2` for the span [2, 7), `collected 1,0` for take 2 of [0, 5), `not double-ended` for a chain |
+| [reverse.lr](reverse.lr) | none: iter.reverse, `double_ended[A,E]` | `collected 6,5,4,3,2` for the span [2, 7), `collected 1,0` for take 2 of [0, 5), `collected 6,5,1,0` for [0, 2) chained to [5, 7), `not double-ended` for a take of a filter |
 | [peek.lr](peek.lr) | none: iter.peekable, peek, next_if | `1x2 2x3 3x1, pulls: 7` for the runs of 1, 1, 2, 2, 2, 3 |
 | [parts.lr](parts.lr) | none: iter.reduce, partition, unzip | `1234` for reduce of digits over [1, 5), `2,4,6,8 \| 1,3,5,7,9` for partition of [1, 10) |
 | [scans.lr](scans.lr) | none: iter.map_while, scan, step_by | `collected 1,12,123,1234` for scan of digits over [1, 5), `0,2,4,6` for step_by 2 of [0, 7) |
@@ -104,8 +104,16 @@ take 2 of a counted span pulls it three times for 1, 0. After a front
 pull, take 3 of [0, 9) gives 2, 1 and skip 2 of [0, 6) gives 5 down to
 2; skip 3 of [0, 5) gives 4, 3 and take 2 of skip 1 gives 2, 1; take 3
 and skip 2 of the reversed [0, 5) give 2, 3, 4 and 0, 1, 2. A take of a
-filter and a chain are `not double-ended`. A reversal that ignores the
-items already pulled collects 6 down to 0 for the span.
+filter is `not double-ended`. [0, 2) chained to [5, 7) reverses to 6,
+5, 1, 0, to 6, 5, 1 after a front pull and to 6 once it has switched;
+over an empty input it gives 6, 5, reversed twice 0, 1, 5, 6, with a
+take of [0, 9) as input 6, 5, 1, 0, with the evens of [0, 5) 6, 5, 4,
+2, 0, and under a filter below 6 5, 1, 0. A take of a chain has no
+exact length and is `not double-ended`. A reversal that ignores the
+items already pulled collects 6 down to 0 for the span. Controls: a
+reversed chain that puts the input first changes five lines, one that
+reverses all of other after the switch one, and one that does not
+settle its parts one.
 
 skips.lr joins zip.lr, exact.lr, reverse.lr and ends.lr after the
 library and collects each adapter with a counted stage under it, so the
