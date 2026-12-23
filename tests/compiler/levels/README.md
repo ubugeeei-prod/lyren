@@ -81,6 +81,8 @@ Each of these changes made the replay fail as shown.
 | No level parameter for an eligible name | TYP.LEVEL.073 rejected E32 at u instead of accepted |
 | No name reserved by a binder of the signature | TYP.LEVEL.077 rejected E38 at the clause instead of E32 at u |
 | Checking a binder's reserved name before its own domain | TYP.LEVEL.078 rejected E38 at the clause instead of E32 at u |
+| No level parameter for a clause's own inputs | TYP.LEVEL.082 rejected E32 at u instead of accepted |
+| Inserting levels while a clause's body checks | TYP.LEVEL.084 accepted with a level v instead of E32 at v |
 
 The paths of the reader's refusals start with lyren/.x/tests/types/levels/.
 
@@ -98,6 +100,6 @@ printf 'Tlet observed : type 1 := type 0' | ./cli
 ```
 
 On darwin-01 a replica of the suite whose `build` links Mach-O objects
-with the system linker took 1.0 s of user time and 3.6 s in all,
-including the compilation of the CLI filter and the checks of 72
+with the system linker took 1.0 s of user time and 3.1 s in all,
+including the compilation of the CLI filter and the checks of 76
 sources.
