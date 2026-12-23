@@ -55,10 +55,32 @@ let default_layout :=
       | 125 -> layout_glue
       | _   -> layout_space
 
+// A dot (46) or a ? (63) keeps one space after a token that would read
+// differently against it. The closing quotes of a multiline string (3) end
+// it only before a space, a line break or a closing delimiter, and a number
+// (2) would take a dot and a digit after it as its point, so x.0 . 1 must
+// not become x.0.1. After 0x a hex digit counts, as in 0x1 . f.
+let layout_apart :=
+  | (b : bytes) (i previous kind : u32) : bool -> match previous with
+    | 2 when kind == 46 -> (
+      let number := token_start b (i - 1);
+      let hex := (source_byte b (number + 1)) == 120;
+      let after := source_byte b (token_start b (i + 1));
+      lex_figure after hex
+    )
+    | 3 -> match kind with
+      | 46 -> spans_lines b (i - 1)
+      | 63 -> spans_lines b (i - 1)
+      | _  -> false
+    | _ -> false
+
 let layout_defaults :=
   | (b : bytes) (i previous : u32) : u32 -> (
     let kind := token_kind b i;
-    let _ := set_layout b i (default_layout previous kind) 0;
+    let mode := match layout_apart b i previous kind with
+      | true  -> layout_space
+      | false -> default_layout previous kind;
+    let _ := set_layout b i mode 0;
     let _ := put (b, (token_row i) + 3, 0);
     match kind == token_eof with
       | true  -> 0
@@ -171,6 +193,10 @@ let holds_byte :=
       | true  -> true
       | false -> holds_byte b (i + 1) end byte
 
+let spans_lines :=
+  | (b : bytes) (token : u32) : bool ->
+    holds_byte b (token_start b token) (token_end b token) 10
+
 // The width of a header after its bar, up to the space before the arrow,
 // or zero when a token or comment in it starts a line or a token in it
 // spans lines.
@@ -180,7 +206,7 @@ let header_width :=
     let spaced := layout_graphemes b (token_start b i) (token_end b i) width;
     match true with
       | _ when holds_byte b (token_end b (i - 1)) (token_start b i) 47 -> 0
-      | _ when holds_byte b (token_start b i) (token_end b i) 10 -> 0
+      | _ when spans_lines b i -> 0
       | _ when arrow == i -> width
       | _ when starts_line mode -> 0
       | _ when mode == layout_glue -> header_width b (i + 1) arrow spaced
