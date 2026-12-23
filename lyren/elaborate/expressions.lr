@@ -48,9 +48,14 @@ let synth_addition :=
       | _ when elaborate_failed e -> 0
       | _ when ty == (prim type_bool) -> reject_rule e rule_type at
       | _ when opposite (integer_type e ty) -> unsupported e missing_expression at
-      | _ when check_against b e right ty use_consume -> ty
-      | _ -> reject_rule e rule_type (node_start b right)
+      | _ -> checked_as b e right ty
   )
+
+// The type t when node checks against it, or a type error at node.
+let checked_as :=
+  | (b e : bytes) (node t : u32) : u32 -> match check_against b e node t use_consume with
+    | true  -> t
+    | false -> reject_rule e rule_type (node_start b node)
 
 // A clause value checks like a function. Its effects stay latent until a
 // call, and its body may use the places in scope.
@@ -71,10 +76,51 @@ let synth_group :=
     match true with
       | _ when (node_detail b node) == 123 -> unsupported e missing_expression at
       | _ when inner == 0 -> prim type_unit
-      | _ when (node_kind b inner) == tree_sequence ->
-        synth_sequence b e (first_child b inner) (node_detail b inner) 0
+      | _ when (node_kind b inner) == tree_sequence -> local_scope b e inner 0
       | _ when (next_sibling b inner) == 0 -> synth b e inner how
       | _ -> unsupported e missing_expression at
+  )
+
+// A sequence scopes its locals to its end. The value that outlives them
+// holds no loan of one: a truth value, an integer, a text or unit.
+let local_scope :=
+  | (b e : bytes) (node expected : u32) : u32 -> (
+    let mark := binding_count e;
+    let ty := synth_sequence b e (first_child b node) (node_detail b node) expected;
+    let kind := type_kind e (resolve e ty);
+    let bound := mark < (binding_count e);
+    let _ := pop_bindings e mark;
+    match true with
+      | _ when opposite bound -> ty
+      | _ when kind < type_nominal -> ty
+      | _ when (kind - type_str) < ((type_u128 + 1) - type_str) -> ty
+      | _ -> unsupported e missing_expression (node_start b node)
+  )
+
+// let x := e; binds x after e, which cannot see it, let x : t := e; checks
+// e against t first, and let _ := e; consumes it. Several names, mut e, the
+// prelude's word 10, and let _ := with h;, whose binding keeps the parser's
+// code of with, 7, are unsupported. A binding never ends a sequence.
+let bind_local :=
+  | (b e : bytes) (binding : u32) : u32 -> (
+    let patterns := first_child b binding;
+    let name := first_child b patterns;
+    let value := declaration_body b patterns;
+    let signature := declaration_signature b patterns;
+    let plain := match true with
+      | _ when (node_detail b binding) == 7 -> false
+      | _ when 0 < (next_sibling b name) -> false
+      | _ when opposite ((node_kind b name) == tree_name) -> false
+      | _ when (node_kind b value) == tree_apply ->
+        opposite ((word_code b (first_child b value)) == 10)
+      | _ -> true;
+    let ty := match true with
+      | _ when opposite plain -> unsupported e missing_expression (node_start b binding)
+      | _ when signature == 0 -> synth b e value use_consume
+      | _ -> checked_as b e value (type_of_tree b e (first_child b signature));
+    match wildcard b name with
+      | true  -> ty
+      | false -> push_binding b e name ty
   )
 
 // Each element runs in order and the last one gives the value, checked
@@ -87,10 +133,10 @@ let synth_sequence :=
   | (b e : bytes) (element trailing expected : u32) : u32 -> (
     let next := next_sibling b element;
     let ty := match true with
+      | _ when (node_kind b element) == tree_binding -> bind_local b e element
       | _ when 0 < (next + trailing) -> synth b e element use_discard
       | _ when expected == 0 -> synth b e element use_consume
-      | _ when check_against b e element expected use_consume -> expected
-      | _ -> reject_rule e rule_type (node_start b element);
+      | _ -> checked_as b e element expected;
     match next with
       | _ when elaborate_failed e -> 0
       | 0 -> match trailing with
@@ -270,11 +316,8 @@ let check_against :=
       | 3 when kind == type_str -> 0 < (text_literal b e inner target)
       | 17 when descend e (node_start b inner) ->
         0 < (ascend e (check_match b e inner expected))
-      | 10 when descend e (node_start b inner) -> (
-        let first := first_child b inner;
-        let last := synth_sequence b e first (node_detail b inner) expected;
-        unify e expected (ascend e last)
-      )
+      | 10 when descend e (node_start b inner) ->
+        unify e expected (ascend e (local_scope b e inner expected))
       | 7 when known_default b e inner kind -> default_now b e inner target
       | _ when kind == type_record -> check_record b e node target
       | 7 when descend e (node_start b inner) ->
