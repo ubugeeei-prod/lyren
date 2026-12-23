@@ -84,10 +84,13 @@ The program compares trees only, so its unit holds no layout.
 next-dialect row that parses completely must lay out at a fixed point
 with the same tree, and a recovered one must never be laid out:
 `settled: 56 rows at a fixed point, 3 recovered and never laid out`.
-It prints no tree: [laid.lr](laid.lr) compares the layout's parse with
-the source's as [kept.lr](kept.lr) does for the bars layouts, so a copy
-of the layout that glues a name to the token after it fails
-`migrated_identity` with `tree changed`.
+It prints no tree: [laid.lr](laid.lr) compares the layout's parse with the
+source's as [kept.lr](kept.lr) does for the bars layouts, so a layout that
+glues a name to the token after it fails `migrated_identity` with `tree
+changed`. kept.lr then reads levels from the text alone: a broken group's
+elements one level in and its close at its opening line's level, a match's
+bars one level past its line. A layout closing a level deeper fails
+`shared_cell`, and one with bars beside their match fails usage `branches`.
 
 ## Handlers
 
@@ -645,22 +648,19 @@ expressions; every twentieth round nests 12 to 19 groups around `x`. Each parse 
 - a complete tree lays out to text that changes only whitespace, so the
   other bytes, comments among them, come back in order;
 - that text parses to the same nodes in the same order, apart from their
-  spans, and lays out to itself;
-- read from that text alone, a group whose close starts a line puts each
-  element on its own line one level in and closes at its opening line's level.
+  spans, lays out to itself and keeps kept.lr's levels.
 
 The noise includes a line comment `//c` and a documentation comment
 `///d`, each with its line break. A multiline string, `.0` and `raw` with
 its line break meet what the layout keeps apart: a layout without those
-rules fails the fifth rule on `""".x`, `0 .0` or `raw` before `"""`, and
+rules fails the last rule on `""".x`, `0 .0` or `raw` before `"""`, and
 one that puts a space before an index on `9 [0] f`. A copy whose missing
 nodes count no repair fails the second on `9<(..with(h)( "s") <=( |x->x))`,
 one that drops every comment fails the fourth on `f ^ 9 <=0 -> //c`, and
-one that closes a group a level deeper, or puts its elements two levels in,
-fails the last on `[ |-> _ ] + !"""`. The loop allocates nothing, since the
-arena fills most of the native heap, and 1,000 rounds leave room in the
-native fuel: 1,500 finish. A digit joined to a name, as `0x` or `9xs`, is
-one error token, so such a source recovers. The runner checks
+one closing a group a level deeper fails the last on `[ |-> _ ] + !"""`.
+The loop allocates nothing, since the arena fills most of the native heap,
+and 1,000 rounds leave room in the native fuel: 1,500 finish. A digit
+joined to a name, as `0x` or `9xs`, is one error token. The runner checks
 `drawn: 1000 sources, 372 complete and laid out, 598 recovered, 30 at the depth limit`.
 It prints no tree, so its unit leaves out observe.lr and takes the
-parser, the output buffer and the layout: 75,556 of C0's 81,919 bytes.
+parser, the output buffer and the layout: 75,990 of C0's 81,919 bytes.

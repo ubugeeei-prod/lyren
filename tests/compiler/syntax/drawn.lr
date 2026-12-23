@@ -4,9 +4,8 @@
 // source parse. The repair count equals the missing and error nodes, so a
 // tree is complete exactly when it holds neither. A recovered tree is
 // never laid out. A complete tree lays out to text that changes only
-// whitespace, parses to the same tree and lays out to itself. Read from
-// that text alone, a group whose close starts a line puts each element on
-// its own line one level in and closes at the level of its opening line.
+// whitespace, parses to the same tree and lays out to itself, and read
+// from that text alone its groups sit at their levels, as kept.lr checks.
 //
 // The draw alternates operands with operators, postfixes and closing
 // delimiters, so many sources are complete. Prefixes include the clause
@@ -238,87 +237,6 @@ let drawn_complete :=
       | false -> drawn_fail b length "no complete tree"
   )
 
-// The levels of a layout, read from its text alone after it parsed again:
-// the offset where the line holding offset i starts, and its indentation.
-let drawn_line :=
-  | (b : bytes) (i : u32) : u32 -> match i with
-    | 0 -> 0
-    | _ -> match source_byte b (i - 1) with
-      | 10 -> i
-      | _  -> drawn_line b (i - 1)
-
-let drawn_spaces :=
-  | (b : bytes) (i count : u32) : u32 -> match source_byte b i with
-    | 32 -> drawn_spaces b (i + 1) (count + 1)
-    | _  -> count
-
-let drawn_indent :=
-  | (b : bytes) (i : u32) : u32 -> drawn_spaces b (drawn_line b i) 0
-
-let drawn_leads :=
-  | (b : bytes) (i : u32) : bool -> ((drawn_line b i) + (drawn_indent b i)) == i
-
-// The closing line of a multiline string starts inside the string, and its
-// indentation is the string's own bytes, which no level decides.
-let drawn_inside :=
-  | (b : bytes) (i : u32) : bool -> (
-    let line := drawn_line b i;
-    let next := token_at b line 0 (token_count b);
-    match next with
-      | 0 -> false
-      | _ -> line < (token_end b (next - 1))
-  )
-
-let drawn_elements :=
-  | (b : bytes) (element want : u32) : bool -> match element with
-    | 0 -> true
-    | _ -> (
-      let start := node_start b element;
-      let placed := match drawn_leads b start with
-        | true  -> (drawn_indent b start) == want
-        | false -> false;
-      match placed with
-        | true  -> drawn_elements b (next_sibling b element) want
-        | false -> false
-    )
-
-// A group whose close starts a line puts each element on a line of its own
-// one level past the line that opened it, and closes at that line's level.
-let drawn_group :=
-  | (b : bytes) (node : u32) : bool -> (
-    let open := node_start b node;
-    let close := (node_end b node) - 1;
-    let content := first_child b node;
-    let kind := match content with
-      | 0 -> 0
-      | _ -> node_kind b content;
-    let listed := match true with
-      | _ when kind == tree_tuple    -> first_child b content
-      | _ when kind == tree_sequence -> first_child b content
-      | _ -> content;
-    let level := drawn_indent b open;
-    match true with
-      | _ when opposite (drawn_leads b close)  -> true
-      | _ when drawn_inside b open             -> true
-      | _ when (drawn_indent b close) == level -> drawn_elements b listed (level + 2)
-      | _ -> false
-  )
-
-let drawn_levels :=
-  | (b : bytes) (node last length : u32) : u32 -> match node < last with
-    | false -> 0
-    | true  -> (
-      let kind := node_kind b node;
-      let kept := match true with
-        | _ when kind == tree_group    -> drawn_group b node
-        | _ when kind == tree_brackets -> drawn_group b node
-        | _ -> true;
-      let _ := match kept with
-        | true  -> 0
-        | false -> drawn_fail b length "a line left its level";
-      drawn_levels b (node + 20) last length
-    )
-
 // Lay out a complete tree, parse the layout in the same arena and lay it
 // out again, comparing the parses with kept.lr.
 let drawn_settles :=
@@ -352,7 +270,9 @@ let drawn_settles :=
     let _ := match fixed with
       | true  -> 0
       | false -> drawn_fail b text "layout moved";
-    drawn_levels b syntax_node_base (load_word b 20) text
+    match kept_levels b with
+      | true  -> 0
+      | false -> drawn_fail b text "a line left its level"
   )
 
 // A failure must be a nesting limit, and the arena must parse x after it.
