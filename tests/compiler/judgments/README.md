@@ -273,6 +273,9 @@ record built in a clause body. The result `option a` of `some` meets
 `option u8` before 88 is checked, so 88 is an octet, where the checker
 once typed it `u32` and rejected the construction. In case payload_wide
 `some 256` under `: option u8` is a type error at the numeral, byte 112.
+In case typed_values the written types of top-level values reach the
+end of `(1; 255)` and the argument of `some 3` the same way, which the
+checker once synthesized first and rejected.
 
 Before the walks of a call's arguments, a sequence's elements and a
 string's holes ended at the first verdict, the checker kept walking each
@@ -344,5 +347,5 @@ On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite in about
 15 s of wall time and 4.6 s of user time, including four compilations,
 46 fixtures, the 432 programs of the numeral matrix, the five cyclic
-images, the three text cases and the two field, sequence and payload
-cases.
+images, the three text cases, the two field and two sequence cases and
+the three payload cases.

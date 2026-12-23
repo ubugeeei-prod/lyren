@@ -47,8 +47,8 @@ Append [main.lr](main.lr) for the filter. It checks the `default` calls
 and keeps the table of the ones the checker resolves, which request `E`
 below writes. Trim the unit with
 [bind_input.lr](../build/native/bind_input.lr) before compiling, as the
-workspace builder does. Trimmed, the filter takes 79,262 of C0's 81,919
-input bytes and 21,381 of its 21,999 tokens, and the parse filter 49,745
+workspace builder does. Trimmed, the filter takes 79,292 of C0's 81,919
+input bytes and 21,393 of its 21,999 tokens, and the parse filter 49,745
 bytes. Its tokens bind first: the [resource report](../../.x/coverage.md)
 fails a packaged tool above 21,486.
 The [group filter](#recursive-groups) checks recursive groups before
@@ -542,12 +542,8 @@ missing, although the parser reads several of them. A decimal numeral with a poi
 or an exponent that spells an integer, such as `2.0` or `1e2`, is
 rejected like a fraction. A numeral without an expected type is a
 `u32` at once, where full Lyren solves its constraints before it
-defaults the literal. A typed top-level value is checked against its
-type only as a numeral, a text literal or a match, so `let n : u8 := (1;
-255)` and `let x : option u8 := some 3` are still type errors, while
-the same expressions as clause bodies or arguments check. Nor do arms
-join their types: after an arm of a pure function
-one that logs is rejected where full Lyren would give the match the
+defaults the literal. Nor do arms join their types: after an arm of a
+pure function one that logs is rejected where full Lyren would give the match the
 type that may log. A loan ends when its call returns even if the result
 keeps it, as a `ref` result, an option of a loan or a partial
 application can, and a clause value or a future that uses a place keeps
