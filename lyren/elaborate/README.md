@@ -47,8 +47,8 @@ Append [main.lr](main.lr) for the filter. It checks the `default` calls
 and keeps the table of the ones the checker resolves, which request `E`
 below writes. Trim the unit with
 [bind_input.lr](../build/native/bind_input.lr) before compiling, as the
-workspace builder does. Trimmed, the filter takes 78,748 of C0's 81,919
-input bytes and 21,252 of its 21,999 tokens, and the parse filter 49,745
+workspace builder does. Trimmed, the filter takes 80,793 of C0's 81,919
+input bytes and 21,792 of its 21,999 tokens, and the parse filter 49,745
 bytes. Its tokens bind first: the [resource report](../../.x/coverage.md)
 fails a packaged tool above 21,486.
 The [group filter](#recursive-groups) checks recursive groups before
@@ -96,6 +96,7 @@ used that way.
 | `let alias := retry_count` | The same nominal type and constructors. |
 | `let word := u32` | A transparent alias: the scalar type itself, and `word 3` is `u32 3`. |
 | `let f := \| (x : t) : r -> body` | One clause with typed inputs. |
+| `let same := \| (x : a) : a -> x` | A generic function: its one clause introduces the type parameter `a`, which each use instantiates. |
 | `let describe := \| (m : meters) -> 1 \| (s : seconds) -> true` | An overload set: one candidate per head of the first input, selected by it. |
 | `let v : t := e` | A value. Top-level initialization has no effect. |
 | `let env.std.default.(default)` | Imports `default`, the only library name a unit can import yet. |
@@ -136,7 +137,7 @@ arm may have a guard.
   prelude. An unknown name and a second declaration of a name are
   rejected, except that an unbound name of one letter from `a` to `z` in
   a type, as in `let same : a -> a := ...`, is an implicit type parameter
-  by chapter 10, which this fragment lacks: unsupported `generic`. A
+  by chapter 10, see **Type parameters** below. A
   longer or capital name, as `item` or `T`, and an expression name stay
   scope errors. Greek letters, which may also abbreviate a parameter,
   are not read as such yet. A binding scope, as in
@@ -222,7 +223,8 @@ arm may have a guard.
   unsupported, since it would need monomorphic inference of the group.
 - **Generalization.** Full Lyren generalizes a pure binding whose type
   keeps an unknown, as `let v := none`, and each use instantiates it.
-  This checker has no generalization, so a use of such a declaration
+  Apart from the type parameters of a function, below, this checker has
+  no generalization, so a use of such a declaration
   whose value, option, nominal representation or function result is
   still unknown is unsupported `generic`, never checked at the first
   use's type: `let f := | (x : u32) -> none` used at `option u32` and
@@ -230,6 +232,33 @@ arm may have a guard.
   and a result annotation leaves nothing unknown. The search follows a
   function's result through any number of inputs as a loop, so a
   function of 50 inputs ends with `generic`, not `limit depth`.
+- **Type parameters.** In the typed inputs and the result of a function
+  of one clause and no written signature, an unbound letter from `a` to
+  `z` introduces a type parameter where it first occurs, and the later
+  ones in the clause share it, as chapter 10 asks of
+  `let same := | (x : a) : a -> x`. The body cannot choose it: it agrees
+  only with itself, so `| (x : a) : u32 -> x` is a type error at `x`,
+  and a value of its type never copies, since it may stand for a nominal
+  value. Each use instantiates every parameter with an unknown of its
+  own, so `(same true; same 3)` checks `same` at `bool` and at `u32`, and
+  `map double (some 21)` checks both parameters of
+  `map : (a -> b) -> option a -> option b` at `u32`. A call checked
+  against a type meets it first, so `same 255` in the body of
+  `| () : u8 -> same 255` is an octet and `same 256` a type error there.
+  Using a moved value of a parameter's type again is unsupported
+  `generic`, since chapter 10 copies it under an obligation on the
+  parameter, as INF.USE.014 says, which this fragment does not infer. A
+  new letter anywhere else stays unsupported `generic`: in a written
+  signature, which full Lyren compares with the clause up to the names of
+  its parameters, in several clauses, a body, a clause value, a record
+  field or a nominal representation, after a type that names a later
+  declaration, and as the name of an input, as `a` in `(x : a) (a : u32)`,
+  since chapter 10 reserves later binder names. A letter that a local
+  binds names that value, which no type of this fragment reads:
+  unsupported `type`. A parameter named as a value is unsupported
+  `expression`, and clauses of several heads made inside a generic
+  function are unsupported `generic`, since a use would have to
+  instantiate every candidate.
 - **Futures.** `future e` retains `e` without running it, so making a
   future has no effect and the effects of `e` stay latent in its type.
   Its moves happen when it is made, since a future owns its captures. A
@@ -477,6 +506,10 @@ trapped without a verdict, and so did one call of 236 arguments
 ([wide_readers](../../tests/compiler/destruction/cases/wide_readers.lr)).
 Binding a clause's inputs still takes a frame for each input: a clause
 of 236 inputs ends with a verdict at the top level, and one of 244 traps.
+A use of a generic function copies the options, loans, arrows, futures
+and cells around its parameters, a type record and a level of depth for
+each, so naming a generic function of 40 inputs checks, and one of 50
+ends with `limit depth` there.
 
 A tree image is input like any other, and its links are not checked
 when it loads. A match checked against a type takes a level of depth
@@ -548,7 +581,9 @@ each case.
 ## Not yet
 
 Effect rows of several variables, recursion without a signature,
-the group filter's certificates in the checker, reading a cell, `sync`,
+type parameters of written signatures, of several clauses and of clause
+values, Greek letters as parameters, copy and drop obligations on a
+parameter, the group filter's certificates in the checker, reading a cell, `sync`,
 isolated local state,
 written future types, results and the scopes that keep them, handler
 values outside a scope, `alloc` and its providers, the sequence form
