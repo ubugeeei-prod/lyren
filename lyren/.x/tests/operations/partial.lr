@@ -1,0 +1,160 @@
+// rule: iter.filter_map (20-std-crosswalk.md, Iterator)
+// No row covers filter_map. A word_map stands for `u32 -> option u32`:
+// filter_map of a scale by 2^31 over [0, 4) keeps 0 and 2147483648 and
+// drops 2 and 3, whose products leave u32, after five pulls of a counted
+// stage under it, where map fails at 2 and map_while ends there. Adjacent
+// cases: squares at the edge of u32, a dropped item between two kept ones,
+// a filter below, an overflow below, an empty input, a take whose budget
+// the dropped items do not spend, a long count, exact lengths, a reversal
+// and pulls from both ends.
+
+let counted_line :=
+  | (label : bytes) (tally : bytes) (source : traversal) : u32 -> (
+    let _ := print label;
+    let _ := print (bytes ": ");
+    let _ := print_gathered (collect source);
+    print_pulls tally
+  )
+
+// The transforms that can leave u32, as the three stages that take them.
+let partial_stage := (
+  | with_map word_map
+  | with_map_while word_map
+  | with_filter_map word_map
+)
+
+let staged :=
+  | (stage : partial_stage) (source : traversal) : traversal -> match stage with
+    | with_map change        -> map change source
+    | with_map_while change  -> map_while change source
+    | with_filter_map change -> filter_map change source
+
+// The stage over a counted source, collected, then the source's pulls.
+let stage_line :=
+  | (label : bytes) (stage : partial_stage) (source : traversal) : u32 -> (
+    let tally := new_tally 0;
+    counted_line label tally (staged stage (counting tally source))
+  )
+
+let print_exactness :=
+  | (evidence : exactness) : u32 -> match evidence with
+    | exactly count -> (
+      let _ := print (bytes "exactly ");
+      print_decimal count
+    )
+    | not_exact     -> print (bytes "not exact")
+
+let exact_line :=
+  | (label : bytes) (source : traversal) : u32 -> (
+    let _ := print label;
+    let _ := print (bytes ": ");
+    let _ := print_exactness (exact_remaining source);
+    write 10
+  )
+
+let listing :=
+  | (first second third : u32) : traversal -> (
+    let region := alloc 12;
+    let _ := write_word region 0 first;
+    let _ := write_word region 1 second;
+    let _ := write_word region 2 third;
+    each_word region
+  )
+
+let transforms :=
+  | (_ : u32) : u32 -> (
+    let four := span 0 4;
+    let halves := scaled 2147483648;
+    let kept := with_filter_map halves;
+    let _ := stage_line (bytes "filter_map x2^31 of [0,4)") kept four;
+    let _ := stage_line (bytes "map x2^31 of [0,4)") (with_map halves) four;
+    let _ := stage_line (bytes "map_while x2^31 of [0,4)") (with_map_while halves) four;
+    let squares := with_filter_map squared;
+    let _ := stage_line (bytes "squares of [65534,65538)") squares (span 65534 65538);
+    let near_max := listing 4294967294 4294967295 7;
+    let plus_one := with_filter_map (increased_by 1);
+    let _ := stage_line (bytes "plus 1 of 4294967294,4294967295,7") plus_one near_max;
+    let evens := filter (multiple_of 2) (span 65530 65540);
+    let _ := stage_line (bytes "squares of the evens of [65530,65540)") squares evens;
+    let overflowing := map halves four;
+    let _ := stage_line (bytes "plus 1 over an overflow") plus_one overflowing;
+    stage_line (bytes "squares of [4,4)") squares (span 4 4)
+  )
+
+// A take counts items, so the dropped squares do not spend its budget.
+let consumers :=
+  | (_ : u32) : u32 -> (
+    let tally := new_tally 0;
+    let taken := take 2 (filter_map squared (counting tally (span 65535 65540)));
+    let _ := counted_line (bytes "take 2 of squares of [65535,65540)") tally taken;
+    let _ := match count_items (filter_map squared (span 0 100000)) with
+      | tallied count  -> (
+        let _ := print (bytes "squares that fit below 100000: ");
+        let _ := print_decimal count;
+        write 10
+      )
+      | count_failed _ -> print (bytes "count failed\n");
+    let four := span 0 4;
+    let _ := exact_line (bytes "exact filter_map of [0,4)") (filter_map squared four);
+    exact_line (bytes "exact map of [0,4)") (map squared four)
+  )
+
+let pull_end := (
+  | from_front
+  | from_back
+)
+
+// Pull once from one end and print it: f or b, then the item, ~ for a
+// skip, ! and the word for an overflow, or - for done. The result is the
+// ends after the pull.
+let pull_printed :=
+  | (side : pull_end) (pairs : ends) : ends -> (
+    let end_step (kind, word, after) := match side with
+      | from_front -> next_front pairs
+      | from_back  -> next_back pairs;
+    let _ := match side with
+      | from_front -> print (bytes " f")
+      | from_back  -> print (bytes " b");
+    let _ := match kind with
+      | emitted    -> print_decimal word
+      | skipped    -> write 126
+      | overflowed -> (
+        let _ := write 33;
+        print_decimal word
+      )
+      | done       -> write 45;
+    after
+  )
+
+// A front pull, three back pulls and a front pull after the ends meet.
+let ends_line :=
+  | (label : bytes) (pairs : ends) : u32 -> (
+    let _ := print label;
+    let _ := print (bytes ":");
+    let after_front := pull_printed from_front pairs;
+    let after_back := pull_printed from_back after_front;
+    let again := pull_printed from_back after_back;
+    let met := pull_printed from_back again;
+    let _ := pull_printed from_front met;
+    write 10
+  )
+
+// A filter_map keeps no state, so it reverses and has ends like map.
+let reversals :=
+  | (_ : u32) : u32 -> (
+    let tally := new_tally 0;
+    let halves := filter_map (scaled 2147483648) (counting tally (span 0 4));
+    let _ := match reverse halves with
+      | reversed backward -> counted_line (bytes "reversed x2^31") tally backward
+      | not_double_ended  -> print (bytes "reverse: not double-ended\n");
+    match double_ended (filter_map squared (span 65534 65538)) with
+      | ends_ready pairs -> ends_line (bytes "ends of squares of [65534,65538)") pairs
+      | ends_refused     -> print (bytes "ends refused\n")
+  )
+
+let main :=
+  | (_ : u32) -> (
+    let _ := transforms 0;
+    let _ := consumers 0;
+    reversals 0
+  )
