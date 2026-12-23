@@ -549,13 +549,15 @@ tree, run or not, before any output: 64 literals of 64 bytes fit, and a
 65th literal or a 4,097th byte reaches it at that literal.
 
 The arena takes 65,664 bytes beside the syntax arena in each filter.
-The generator's trimmed unit has 77,355 of C0's 81,919 input bytes
-and 20,923 of the 21,998 tokens it reads, and the collect filter's
-27,787 bytes and 7,683 tokens. In one unit, before the collect
+The generator's trimmed unit has 75,438 of C0's 81,919 input bytes
+and 20,358 of the 21,998 tokens it reads, and the collect filter's
+25,870 bytes and 7,118 tokens. In one unit, before the collect
 filter took the declarations, generation had 81,152 bytes and 21,964
 tokens, so the next feature had no room. The parser's node builders,
 which took 1,626 bytes and 525 tokens of each, stay out of the syntax
-arena that both join. The second filter reads the image again: on
+arena that both join, and so do the registers and the token table of a
+parse in progress, 1,917 bytes and 565 tokens, which live in
+lyren/syntax/tokens.lr. The second filter reads the image again: on
 darwin-01 a unit of 240 functions, a 77,824-byte image, took 0.07 s to
 collect and 0.15 s to generate, as long as one filter took for both.
 While it still parsed its input, before the trim dropped spaces between

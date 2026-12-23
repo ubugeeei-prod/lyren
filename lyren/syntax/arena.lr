@@ -14,44 +14,24 @@
 //   36  where the next token of the literal being lexed starts, which the
 //       layout takes over after the parse
 //   48  tokens lexed in holes, which the table drops after each hole
+//
+// This file holds what a reader of a finished tree image needs: the
+// layout, the source and the nodes. tokens.lr, which every lexer and
+// parser unit joins after it, holds the registers and the token table
+// that only a parse in progress uses.
 let syntax_source_limit := 65535
-
-let syntax_token_limit := 16384
 
 let syntax_node_limit := 24576
 
-let syntax_depth_limit := 32
-
 let syntax_height_limit := 64
-
-let syntax_repair_limit := 1024
 
 // The source fills 64 through 65,599 with its sentinel. 16,384 token rows
 // of 12 bytes follow, then 24,576 nodes of 20 bytes up to 753,728.
 let syntax_source_base := 64
 
-let syntax_token_base := 65600
-
 let syntax_node_base := 262208
 
 let syntax_arena_size := 753728
-
-// Failure reasons. Each one ends the parse without a tree.
-let failed_source := 1
-
-let failed_tokens := 2
-
-let failed_nodes := 3
-
-let failed_depth := 4
-
-let failed_repairs := 5
-
-let failed_steps := 6
-
-let failed_height := 7
-
-let failed_output := 8
 
 let load_word :=
   | (b : bytes) (p : u32) : u32 -> (
@@ -69,73 +49,11 @@ let store_word :=
     n
   )
 
-let syntax_failure :=
-  | (b : bytes) : u32 -> load_word b 0
-
-let syntax_failed :=
-  | (b : bytes) : bool -> 0 < (syntax_failure b)
-
-// Keep the first failure. Later code only unwinds.
-let syntax_fail :=
-  | (b : bytes) (reason at : u32) : u32 -> match syntax_failed b with
-    | true  -> 0
-    | false -> (
-      let _ := store_word b 4 at;
-      let _ := store_word b 0 reason;
-      0
-    )
-
 let source_length :=
   | (b : bytes) : u32 -> load_word b 8
 
 let source_byte :=
   | (b : bytes) (i : u32) : u32 -> get (b, syntax_source_base + i)
-
-// Clear the registers so one arena can serve several parses in turn.
-let syntax_reset :=
-  | (b : bytes) (length : u32) : u32 -> (
-    let _ := store_word b 0 0;
-    let _ := store_word b 4 0;
-    let _ := store_word b 8 length;
-    let _ := store_word b 12 0;
-    let _ := store_word b 16 0;
-    let _ := store_word b 20 syntax_node_base;
-    let _ := store_word b 24 0;
-    let _ := store_word b 28 0;
-    let _ := store_word b 32 0;
-    let _ := store_word b 48 0;
-    put (b, syntax_source_base + length, 0)
-  )
-
-// Tokens are 12-byte rows: the kind, then the half-open source span.
-let token_row :=
-  | (i : u32) : u32 -> syntax_token_base + (i * 12)
-
-let token_kind :=
-  | (b : bytes) (i : u32) : u32 -> get (b, token_row i)
-
-let token_start :=
-  | (b : bytes) (i : u32) : u32 -> load_word b ((token_row i) + 4)
-
-let token_end :=
-  | (b : bytes) (i : u32) : u32 -> load_word b ((token_row i) + 8)
-
-let token_count :=
-  | (b : bytes) : u32 -> load_word b 12
-
-let add_token :=
-  | (b : bytes) (kind start end : u32) : u32 -> (
-    let i := token_count b;
-    match i < syntax_token_limit with
-      | false -> syntax_fail b failed_tokens start
-      | true  -> (
-        let row := token_row i;
-        let _ := put (b, row, kind);
-        let _ := store_word b (row + 4) start;
-        let _ := store_word b (row + 8) end;
-        store_word b 12 (i + 1)
-      )
-  )
 
 // Nodes are 20-byte records: kind, detail and height bytes, the half-open
 // source span, the first child and the next sibling. Address zero means no
@@ -165,32 +83,7 @@ let next_sibling :=
 
 // Only the parser builds nodes, counts repairs and takes loop steps, so
 // new_node, link_after, adopt, count_repair and step live in groups.lr,
-// which every parser unit joins. Readers of a tree image, such as the
-// checker and the evaluator, carry this file without them.
-let syntax_depth :=
-  | (b : bytes) : u32 -> load_word b 24
-
-// A failed parse stops descending at once.
-let enter :=
-  | (b : bytes) (at : u32) : bool -> (
-    let depth := syntax_depth b;
-    match true with
-      | _ when syntax_failed b -> false
-      | _ when depth < syntax_depth_limit -> (
-        let _ := store_word b 24 (depth + 1);
-        true
-      )
-      | _ -> (
-        let _ := syntax_fail b failed_depth at;
-        false
-      )
-  )
-
-let leave :=
-  | (b : bytes) (result : u32) : u32 -> (
-    let _ := store_word b 24 ((syntax_depth b) - 1);
-    result
-  )
-
+// which every parser unit joins. A reader still asks how many repairs a
+// recovered tree holds.
 let repairs :=
   | (b : bytes) : u32 -> load_word b 32

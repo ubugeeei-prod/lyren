@@ -503,9 +503,9 @@ which leaves the hole open, so the literal is one error token while
 brace of `f {a := g {b := 1}}`, whose braces keep `(missing close@27)`,
 and the parenthesis of `"${f (x)}"`, which recovers inside the hole.
 Restored on the same arena, each source must give the node table of its
-clean parse byte for byte, spans included. A copy of arena.lr whose reset
-kept the repair count failed the restored parse, and one that kept the
-node cursor failed the parse. The runner checks
+clean parse byte for byte, spans included. A copy of tokens.lr whose
+reset kept the repair count failed the restored parse, and one that kept
+the node cursor failed the parse. The runner checks
 `edits: 3 inner closers deleted, recovered and restored`.
 
 ## Constructors
@@ -609,8 +609,8 @@ and laid out, so the deepest inputs exercise the recursion of both passes.
 In `h`, four holes of 30 additions between two names also take more steps
 than the 80 that the four tokens of the main table allow, so the parse
 completes only while the tokens of each hole stay in the step budget. A
-copy of arena.lr that left the hole tokens out of the budget rejects that
-source. Each mode runs in its own process, within the roughly 1.1 s that
+copy of groups.lr whose step left the hole tokens out of the budget
+rejects that source. Each mode runs in its own process, within the roughly 1.1 s that
 a native program may run: on Apple silicon `h` takes 0.54 s.
 
 ## Drawn sources

@@ -12,16 +12,19 @@ Join sources in this order with one LF between files. Append [main.lr](main.lr)
 for the filter. Pass units over 81,919 bytes through
 [bind_input.lr](../build/native/bind_input.lr) before compiling with C0.
 
-1. [arena.lr](arena.lr) holds registers, token and node tables and limits.
-2. [lexer.lr](lexer.lr) splits the source into tokens.
-3. [expressions.lr](expressions.lr) reads operands, operators and selections.
-4. [groups.lr](groups.lr) reads groups, projections and effect rows,
+1. [arena.lr](arena.lr) lays out the arena and reads its source and
+   node table, all that a reader of a finished tree image needs.
+2. [tokens.lr](tokens.lr) holds the failure and depth registers, the
+   token table and their limits, which only a parse in progress uses.
+3. [lexer.lr](lexer.lr) splits the source into tokens.
+4. [expressions.lr](expressions.lr) reads operands, operators and selections.
+5. [groups.lr](groups.lr) reads groups, projections and effect rows,
    and holds the node builders, the repair count and the loop budget,
    which only a parser needs.
-5. [clauses.lr](clauses.lr) reads clause lists, matches and declarations.
-6. [output.lr](output.lr) holds the output buffer that the next two write.
-7. [observe.lr](observe.lr) prints a tree as an S-expression.
-8. [layout.lr](layout.lr) formats the source of a complete tree.
+6. [clauses.lr](clauses.lr) reads clause lists, matches and declarations.
+7. [output.lr](output.lr) holds the output buffer that the next two write.
+8. [observe.lr](observe.lr) prints a tree as an S-expression.
+9. [layout.lr](layout.lr) formats the source of a complete tree.
 
 A unit that lays out sources but prints no tree can leave out
 observe.lr, which takes about 7 KB of C0's input.
