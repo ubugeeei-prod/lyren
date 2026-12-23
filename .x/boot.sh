@@ -1,6 +1,15 @@
 #!/usr/bin/env bash
 # Build only the binder, linker and workspace packer before handing off to Lyren.
 set -euo pipefail
+if [[ -t 2 && ${TERM:-dumb} != dumb && -z ${CI:-} && $(uname -sm) == "Darwin arm64" ]]; then
+    source .x/boot-ui.sh
+    set +e
+    bash .x/boot.sh 2>&1 | boot_console
+    result=("${PIPESTATUS[@]}")
+    if ((result[0])); then exit "${result[0]}"; fi
+    exit "${result[1]}"
+fi
+
 umask 077
 mkdir -p .work
 w=$(mktemp -d "$PWD/.work/boot.XXXXXXXX")
@@ -75,4 +84,8 @@ echo 'Checking lr tasks' >&2
 printf '%s\n' "$w/lr" > "$w/current"
 trap - EXIT
 mv -f "$w/current" .work/boot-path
-printf 'Built %s/lr\n' "$w"
+if [[ -t 1 ]]; then
+    echo 'Ready. Run ./x to list tasks.'
+else
+    printf 'Built %s/lr\n' "$w"
+fi
