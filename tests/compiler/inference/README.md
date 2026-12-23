@@ -165,6 +165,13 @@ a rejection.
 | [typed_result](cases/typed_result.lr) | inference_result | With `: option u32` written, f holds no unknown and both uses check. |
 | [cell_result](cases/cell_result.lr) | inference_result | A function whose result is a cell holds no cell itself, so a top-level value of its type needs no `sync`. |
 | [wide_result](cases/wide_result.lr) | inference_result | The unknown result behind fifty inputs, more than the depth limit, is found by a loop: unsupported `generic`, never `limit depth`. |
+| [type_parameter](cases/type_parameter.lr) | inference_result | The unbound `a` of `same : a -> a` is an implicit type parameter by chapter 10, which this checker lacks: unsupported `generic`, never a scope error. |
+| [parameter_apply](cases/parameter_apply.lr) | inference_result | So is the generic `apply` of conformance case INF.APP.017: the check stops at `a`, before the set. |
+| [last_letter](cases/last_letter.lr) | inference_result | `z`, the last letter, is a parameter too. |
+| [long_type_name](cases/long_type_name.lr) | inference_result | `item` is no shorthand: a scope error. |
+| [upper_letter](cases/upper_letter.lr) | inference_result | Nor is `T`, outside `a` to `z`: a scope error. |
+| [value_letter](cases/value_letter.lr) | inference_result | An unbound `a` as a value is a scope error: only a signature introduces a parameter. |
+| [declared_letter](cases/declared_letter.lr) | inference_result | A declared `a` resolves first and introduces no parameter: accepted. |
 | [most_candidates](cases/most_candidates.lr) | inference_head | A set holds 32 candidates, and the last one is selected. |
 | [many_candidates](cases/many_candidates.lr) | inference_head | A 33rd candidate ends the check with `limit candidates`. |
 | [full_application](cases/full_application.lr) | inference_partial | Dependent: with the second input supplied, `combine 1 true` selects the bool group. |
@@ -252,6 +259,10 @@ Each of these changes made the replay fail.
   status`.
 - No constructor for the integer scalars: row inference_annotated stops
   as unsupported at `u8`, `verdict: differs from the status`.
+- Reading an unbound one-letter type name as an unknown name: case
+  type_parameter is rejected for `scope`, and reading any name of one
+  byte as a parameter: case upper_letter is unsupported. Both `verdict:
+  differs from the status`.
 - The checker before it left a use of a generalizable binding
   unsupported: case generic_value is rejected for `ownership`, `verdict:
   differs from the status`.
