@@ -351,10 +351,12 @@ linker grows the data segment's memory size over them, and refuses an
 image whose data does not end there.
 
 Unsupported signatures are the same as for exports, with more than 32
-argument words in place of result words. An import adapter does not pass
-a callback or an owned span to C yet: Lyren code has no code pointer of
-its own to give, as a callback or as a release function.
-A record over 16 bytes takes the stack
+argument words in place of result words. An import adapter passes a
+callback to C as Lyren code holds it, the code pointer and the context
+that C code gave it, placed as the pieces of a record of two addresses
+and neither checked nor changed. It does not pass an owned span to C yet,
+and Lyren code has no code pointer of its own to give, as a callback or
+as a release function. A record over 16 bytes takes the stack
 path member by member in both directions; its padding is neither read
 nor written. Floating values cross as their bits: a Lyren function holds
 a double as two words and a float as one, since S0 has no floating type.
