@@ -44,7 +44,7 @@ files.
 
 Append [main.lr](main.lr) for the filter. Trim the unit with
 [bind_input.lr](../build/native/bind_input.lr) before compiling, as the
-workspace builder does. Trimmed, the filter takes 72,902 of C0's 81,919
+workspace builder does. Trimmed, the filter takes 75,305 of C0's 81,919
 input bytes and the parse filter 48,452.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
@@ -97,7 +97,7 @@ used that way.
 | `let {public} seconds := new u32` | A public binding. Its interface may name only public declarations, see [binding scopes](#binding-scopes). `{self}` is the scope of a binding without one. |
 | `let size := (width : u32 := 3, height : u32 := width,)` | A record: a nominal type over labeled fields, each with an optional initializer. |
 
-A type is `bool`, `u32`, `u8`, `u64`, `str`, `string`, `()`, a nominal type,
+A type is `bool`, an integer type, `str`, `string`, `()`, a nominal type,
 `option t`, `ref t`, `mut t`, `cell t` or a function `a -> b`. A
 function may name the effects of the call that saturates it after its
 result: `a -> b / log`. The effect names are `log`, `state`, `async`,
@@ -105,8 +105,9 @@ result: `a -> b / log`. The effect names are `log`, `state`, `async`,
 `some`, `none`, `cell : a -> cell a`,
 `cell.set : ref (cell a) -> a -> () / state`,
 `log : string -> () / log`, `fail : a -> b / fail`, which raises its
-input and never returns, and the scalar constructors `u8 : u8 -> u8`,
-`u32 : u32 -> u32` and `u64 : u64 -> u64`, as in `u8 3`.
+input and never returns, and a constructor for each integer type, such
+as `u8 : u8 -> u8` in `u8 3`. The integer types are `u8`, `u16`, `u32`,
+`u64`, `u128`, `i8`, `i16`, `i32`, `i64` and `i128`.
 
 An implicit input `{e : effect}` binds an effect variable, which a
 function type in the same clause may name: `(f : a -> b / e)` and the
@@ -140,21 +141,23 @@ whole subject. Any arm may have a guard.
   checked against the result that the earlier arms fixed, so after an
   arm of `u8 1` the numeral `2` is an octet, and after an arm of a pure
   function a function that logs is a type error. A guard must be
-  Boolean. A numeral checked against `u8` or `u32`, as an argument, a
+  Boolean. A numeral checked against an integer type, as an argument, a
   constructor body, a typed value or the body of `| () : u8 -> 255`,
-  must spell an integer within the type, so `u8 256`, `u32 4294967296`
-  and `1.5` are type errors. Its digits compare with the largest value
-  one at a time, so a numeral of any length is checked exactly and never
-  truncated. No word holds the largest `u64`, so a numeral checked
-  against `u64` must fit a `u32` here: `u64 4294967296` and `1.5` there
-  are unsupported, never out of range. Elsewhere it is a `u32`, and a
-  numeral that no `u32` holds, such as `4294967296` or `1.5`, is
+  must spell an integer within the type, so `u8 256`, `u64
+  18446744073709551616` and `1.5` are type errors. A minus right before
+  a number belongs to the numeral, so `-128` is an `i8`, while `128` at
+  `i8` and `-1` at `u8` are type errors. Its digits compare with the
+  spelling of the type's limit one at a time, so a numeral of any length
+  is checked exactly and never truncated. Elsewhere it is a `u32`, and a
+  numeral that no `u32` holds, such as `4294967296`, `-1` or `1.5`, is
   unsupported: full Lyren keeps its exact value until a type is chosen,
-  and this fragment has no such type. A text literal checked against
+  and this fragment has no such type. A minus before anything else, as
+  `-n`, or a space apart, as `- 1`, is an operation and unsupported. A text literal checked against
   `str` borrows it. Elsewhere it is a `string`. Parentheses change
   neither literal, so `(255)` checks as an octet.
 - **Addition.** Both operands of `+` have one integer type, `u8`, `u32`
-  or `u64`, which the addition has too, and it wraps at that width. The
+  or `u64`, which the addition has too, and it wraps at that width. An
+  addition at another integer type is unsupported. The
   left operand, checked first as it runs first, gives the type, so in
   `u8 255 + 1` the numeral is an octet, while `u8 255 + 256` and
   `u8 1 + u32 2` are type errors at the right operand. A truth value
@@ -177,8 +180,8 @@ whole subject. Any arm may have a guard.
   and so is a raw literal such as `raw "\d+"`, which keeps its
   backslashes. Byte literals are unsupported,
   so naming `bytes` is never an unknown name. So is an integer scalar
-  other than `u8`, `u32` and `u64`, such as `i8` or `u128`, unless the
-  unit declares that name, as a type and as a value, as in `u16 3`.
+  of another width, such as `u24`, unless the unit declares that name, as
+  a type and as a value, as in `u24 3`.
 - **Signatures.** A written signature is the type every use sees. The
   declaration's effects must fit within the written ones, so a pure
   signature cannot hide a `log` of its body, and a mismatch only in
@@ -463,11 +466,8 @@ with default evidence, a constructor set used as a value, candidates
 that split after their first input, literal clauses, joining effects
 inside a group's result and running an overload set or a function of
 several clauses, also a candidate that an expected type chose, are
-missing, although the parser reads several of them. A minus
-before a numeral, which full Lyren reads as part of the literal, and a
-fraction of zeros such as `2.0`, which spells an integer, are not
-checked as numerals: the first is unsupported and the second is
-rejected like any fraction. A numeral without an expected type is a
+missing, although the parser reads several of them. A fraction of zeros
+such as `2.0`, which spells an integer, is rejected like any fraction. A numeral without an expected type is a
 `u32` at once, where full Lyren solves its constraints before it
 defaults the literal. An expected type reaches neither the argument of
 `some` nor the end of a sequence, so `some 3` checked against
