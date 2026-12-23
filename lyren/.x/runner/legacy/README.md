@@ -17,16 +17,16 @@ source bytes and the observation that
 | TYP.CONV | [conversion](../../tests/types/conversion/conversion.lr) | R058–R060 |
 | MEM.OWN | [moves](../../tests/ownership/owners/moves.lr), [closures](../../tests/ownership/owners/closures.lr), [cleanup](../../tests/ownership/owners/cleanup.lr) | R001, R002, R004–R012 |
 | MEM.BORROW | [borrows](../../tests/ownership/borrows/borrows.lr) | R069–R075 |
-| TYP.PROOF | [proofs](../../tests/types/proofs/proofs.lr) | R034–R036, R061, R063, R064 |
+| TYP.PROOF | [proofs](../../tests/types/proofs/proofs.lr) | R034–R036, R061, R063, R064, P07a/b |
 | TYP.SPEC | [specialization](../../tests/types/specialization/specialization.lr), [dictionaries](../../tests/types/specialization/dictionaries.lr) | R003, R027–R031, R122 |
 | MEM.RAW | [pointers](../../tests/ownership/raw/pointers.lr), [representation](../../tests/ownership/raw/representation.lr) | R062, R076–R083 |
 | MEM.ALLOC | [regions](../../tests/ownership/allocation/regions.lr), [pins](../../tests/ownership/allocation/pins.lr), [futures](../../tests/ownership/allocation/futures.lr) | R013–R020 |
 | RUN.COST | [recursion](../../tests/evaluation/costs/recursion.lr), [budgets](../../tests/evaluation/costs/budgets.lr) | R043–R048 |
-| RUN.EVAL | [sharing](../../tests/evaluation/terms/sharing.lr), [order](../../tests/evaluation/terms/order.lr), [clauses](../../tests/evaluation/terms/clauses.lr), [application](../../tests/evaluation/terms/application.lr) | R065–R068, R142–R154, R156 |
+| RUN.EVAL | [sharing](../../tests/evaluation/terms/sharing.lr), [order](../../tests/evaluation/terms/order.lr), [clauses](../../tests/evaluation/terms/clauses.lr), [application](../../tests/evaluation/terms/application.lr) | R065–R068, R142–R154, R156, P14a/b |
 | TYP.PROD | [labels](../../tests/types/products/labels.lr), [defaults](../../tests/types/products/defaults.lr), [spreads](../../tests/types/products/spreads.lr), [assignment](../../tests/types/products/assignment.lr) | R158–R188, P06a/b |
 | SYN.GRAMMAR | [scope](../../tests/syntax/grammars/scope.lr), [expansion](../../tests/syntax/grammars/expansion.lr), [parsing](../../tests/syntax/grammars/parsing.lr), [runtime](../../tests/syntax/grammars/runtime.lr) | R241–R269 |
-| SYN.OP | [names](../../tests/syntax/operators/names.lr), [precedence](../../tests/syntax/operators/precedence.lr), [resolution](../../tests/syntax/operators/resolution.lr) | R226–R240 |
-| SYN.LIT | [numerals](../../tests/syntax/literals/numerals.lr), [values](../../tests/syntax/literals/values.lr), [ranges](../../tests/syntax/literals/ranges.lr), [bytes](../../tests/syntax/literals/bytes.lr), [characters](../../tests/syntax/literals/characters.lr), [text](../../tests/syntax/literals/text.lr) | R124, R189–R203, P00, P09–P13, P15, P19, X255 |
+| SYN.OP | [names](../../tests/syntax/operators/names.lr), [precedence](../../tests/syntax/operators/precedence.lr), [resolution](../../tests/syntax/operators/resolution.lr) | R226–R240, P18a/b |
+| SYN.LIT | [numerals](../../tests/syntax/literals/numerals.lr), [values](../../tests/syntax/literals/values.lr), [ranges](../../tests/syntax/literals/ranges.lr), [bytes](../../tests/syntax/literals/bytes.lr), [characters](../../tests/syntax/literals/characters.lr), [text](../../tests/syntax/literals/text.lr) | R124, R189–R203, P00, P09–P13, P15, P16, P19, X255 |
 
 ## Reading a case
 
@@ -549,3 +549,16 @@ hold well-formed UTF-8 too, and a malformed sequence in one stops the
 reader at its line (`precedence.lr:32: expected the end of a plain
 string`). The literal adapter answers `unsupported` for all fifteen.
 The syntax README's links to R229 and R232 follow the cases.
+
+## Pairs
+
+Four of the six pairs left joined the families of their rules: P07's
+refl over equal and unequal numerals in TYP.PROOF, P14's wildcard
+against a lone clause for 0 in RUN.EVAL beside R066's coverage, P16's
+bool against a numeral in SYN.LIT's ranges, and P18's left operand
+against a wildcard argument in SYN.OP beside R237. Each half had its
+own bytes, and both halves of each pair agree with the current rules.
+The literal adapter answers `unsupported` for all eight. P08, an array
+of two elements at lengths 2 and 3, and P17, nat at type 0 and type 1,
+stay in tests/cases: chapter 9 states them under levels and dependent
+terms, which the levels work owns.
