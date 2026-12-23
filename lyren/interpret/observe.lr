@@ -50,61 +50,202 @@ let print_name :=
       | _ -> print_text "?" 0
     | _ -> print_node b name
 
-// An event as the request that lists it shows it: L a log entry by its
-// text without the quotes, D a drop by the declaration of the value it
-// destroyed, and any other request a body or a drop by its name.
-let print_shown :=
-  | (b v : bytes) (request i : u32) : u32 -> match request with
-    | 76 -> (
-      let text := event_node v i;
-      print_source b ((value_first v text) + 1) ((value_second v text) - 1)
+// A fragment of a literal decodes into a buffer of its write position, its
+// full flag and syntax_source_limit bytes, since no fragment decodes to
+// more bytes than its source spells.
+let text_size := 65543
+
+// A text renders at most this many bytes, and holds texts in its holes at
+// most this deep, so a run that nests a text in itself many times over
+// cannot make the observer work without end.
+let text_limit := 65536
+
+let text_depth := 16
+
+// Render the text that a run gave, as the checker read its literal, from
+// depth texts in and sum bytes on: each fragment of its literal, as
+// lyren/syntax/fragments.lr decodes it into out, and between them the
+// value of each hole, a number in decimal and a text as it renders. Give
+// the bytes so far, or text_limit + 1 for a text that cannot render, as a
+// fragment that does not decode, a hole of another kind, a text nested
+// deeper than text_depth or more than text_limit bytes. When shown is set,
+// print the bytes as a literal spells them.
+let render_text :=
+  | (b v out : bytes) (text depth sum : u32) (shown : bool) : u32 -> (
+    let node := value_first v text;
+    let holes := value_second v text;
+    match depth == text_depth with
+      | true  -> text_limit + 1
+      | false -> render_parts b v out node (node_start b node) (first_child b node)
+        holes depth sum shown
+  )
+
+// The fragment from from to the next hole or the end of the literal, then
+// that hole's value and the rest.
+let render_parts :=
+  | (b v out : bytes) (node from hole link depth sum : u32) (shown : bool) : u32 -> (
+    let end := node_end b node;
+    let stop := match hole with
+      | 0 -> end
+      | _ -> node_start b hole;
+    let _ := store_word out 0 8;
+    let _ := store_word out 4 0;
+    let (reason, _) := syntax_fragment b out (node_start b node) end from stop;
+    let total := sum + ((load_word out 0) - 8);
+    let _ := match shown with
+      | true  -> print_decoded out 8 (load_word out 0)
+      | false -> 0;
+    match true with
+      | _ when 0 < reason -> text_limit + 1
+      | _ when text_limit < total -> text_limit + 1
+      | _ when hole == 0 -> total
+      | _ -> (
+        let rendered := render_hole b v out (value_first v link) depth total shown;
+        match text_limit < rendered with
+          | true  -> rendered
+          | false -> render_parts b v out node (node_end b hole) (next_sibling b hole)
+            (value_second v link) depth rendered shown
+      )
+  )
+
+// A number takes its decimal digits, counted as twenty, and a text renders
+// one level deeper.
+let render_hole :=
+  | (b v out : bytes) (value depth sum : u32) (shown : bool) : u32 ->
+    match value_kind v value with
+      | 2 -> (
+        let _ := match shown with
+          | true  -> print_wide (value_third v value) (value_first v value)
+          | false -> 0;
+        sum + 20
+      )
+      | 3 -> render_text b v out value (depth + 1) sum shown
+      | _ -> text_limit + 1
+
+let print_hex :=
+  | (n : u32) : u32 -> (
+    let _ := match n < 16 with
+      | true  -> 0
+      | false -> print_hex (n / 16);
+    let digit := n % 16;
+    match digit < 10 with
+      | true  -> write (48 + digit)
+      | false -> write (87 + digit)
+  )
+
+let print_escape :=
+  | (c : u32) : u32 -> (
+    let _ := write 92;
+    write c
+  )
+
+let print_scalar :=
+  | (c : u32) : u32 -> (
+    let _ := print_escape 117;
+    let _ := write 123;
+    let _ := print_hex c;
+    write 125
+  )
+
+// A byte of text as a literal spells it, so one line holds any text: a
+// quote, a backslash and a $, which could open a hole, take a backslash,
+// a control with a short escape takes it, any other control takes \u{H},
+// and every other byte, UTF-8 beyond ASCII included, stands for itself.
+let print_spelled :=
+  | (c : u32) : u32 -> match c with
+    | 34            -> print_escape 34
+    | 92            -> print_escape 92
+    | 36            -> print_escape 36
+    | 10            -> print_escape 110
+    | 13            -> print_escape 114
+    | 9             -> print_escape 116
+    | 0             -> print_escape 48
+    | 127           -> print_scalar c
+    | _ when c < 32 -> print_scalar c
+    | _             -> write c
+
+let print_decoded :=
+  | (out : bytes) (i stop : u32) : u32 -> match i < stop with
+    | false -> 0
+    | true  -> (
+      let _ := print_spelled (get (out, i));
+      print_decoded out (i + 1) stop
     )
+
+// A log entry prints its text bare, and a value of text in quotes. Each
+// first renders unseen, so a text that cannot render prints as other and
+// never in part.
+let text_renders :=
+  | (b v out : bytes) (text : u32) : bool ->
+    opposite (text_limit < (render_text b v out text 0 0 false))
+
+let print_entry :=
+  | (b v out : bytes) (text : u32) : u32 -> match text_renders b v out text with
+    | false -> print_text "other" 0
+    | true  -> render_text b v out text 0 0 true
+
+let print_quoted :=
+  | (b v out : bytes) (text : u32) : u32 -> match text_renders b v out text with
+    | false -> print_text "other" 0
+    | true  -> (
+      let _ := write 34;
+      let _ := render_text b v out text 0 0 true;
+      write 34
+    )
+
+// An event as the request that lists it shows it: L a log entry by its
+// text, D a drop by the declaration of the value it destroyed, and any
+// other request a body or a drop by its name.
+let print_shown :=
+  | (b v out : bytes) (request i : u32) : u32 -> match request with
+    | 76 -> print_entry b v out (event_node v i)
     | 68 -> print_node b (run_declaration_name v (value_first v (event_node v i)))
     | _  -> print_name b (event_kind v i) (event_name v i)
 
 // The events of a kind in order, joined by commas, after opening, or none
 // when there is no such event.
 let print_events :=
-  | (b v : bytes) (kind request i written : u32) (opening none : bytes) : u32 ->
+  | (b v out : bytes) (kind request i written : u32) (opening none : bytes) : u32 ->
     match i == (event_count v) with
       | true  -> match written with
         | 0 -> print_text none 0
         | _ -> 0
       | false -> match (event_kind v i) == kind with
-        | false -> print_events b v kind request (i + 1) written opening none
+        | false -> print_events b v out kind request (i + 1) written opening none
         | true  -> (
           let _ := match written with
             | 0 -> print_text opening 0
             | _ -> write 44;
-          let _ := print_shown b v request i;
-          print_events b v kind request (i + 1) (written + 1) opening none
+          let _ := print_shown b v out request i;
+          print_events b v out kind request (i + 1) (written + 1) opening none
         )
 
 // A nominal value prints its declaration and its representation, as in
 // retry_count 3, and a record its fields by label, as in
-// (width 512, height 512). Text prints its literal as written. An option
-// prints as its constructor applies: none, or some and its payload.
+// (width 512, height 512). Text prints as a literal of its decoded bytes
+// spells it, as in "a\tb". An option prints as its constructor applies:
+// none, or some and its payload.
 let print_result :=
-  | (b v : bytes) (value : u32) : u32 -> match value_kind v value with
+  | (b v out : bytes) (value : u32) : u32 -> match value_kind v value with
     | 1  -> match value_first v value with
       | 1 -> print_text "true" 0
       | _ -> print_text "false" 0
     | 2  -> print_wide (value_third v value) (value_first v value)
-    | 3  -> print_source b (value_first v value) (value_second v value)
+    | 3  -> print_quoted b v out value
     | 4  -> print_text "()" 0
     | 5  -> (
       let _ := print_node b (run_declaration_name v (value_first v value));
       let _ := write 32;
-      print_result b v (value_second v value)
+      print_result b v out (value_second v value)
     )
     | 6  -> print_text "none" 0
     | 7  -> (
       let _ := print_text "some " 0;
-      print_payload b v (value_first v value)
+      print_payload b v out (value_first v value)
     )
     | 14 -> (
       let _ := write 40;
-      let _ := print_fields b v (value_first v value);
+      let _ := print_fields b v out (value_first v value);
       write 41
     )
     | _  -> print_text "other" 0
@@ -112,16 +253,16 @@ let print_result :=
 // A payload that is itself some or a nominal value is an application, so
 // it takes parentheses, as in some (some 5).
 let print_payload :=
-  | (b v : bytes) (payload : u32) : u32 -> (
+  | (b v out : bytes) (payload : u32) : u32 -> (
     let kind := value_kind v payload;
     let applied := match true with
       | _ when kind == value_some -> true
       | _ -> kind == value_nominal;
     match applied with
-      | false -> print_result b v payload
+      | false -> print_result b v out payload
       | true  -> (
         let _ := write 40;
-        let _ := print_result b v payload;
+        let _ := print_result b v out payload;
         write 41
       )
   )
@@ -144,16 +285,16 @@ let print_wide :=
     )
 
 let print_fields :=
-  | (b v : bytes) (field : u32) : u32 -> match field with
+  | (b v out : bytes) (field : u32) : u32 -> match field with
     | 0 -> 0
     | _ -> (
       let _ := print_node b (value_third v field);
       let _ := write 32;
-      let _ := print_result b v (value_first v field);
+      let _ := print_result b v out (value_first v field);
       let _ := match value_second v field with
         | 0 -> 0
         | _ -> print_text ", " 0;
-      print_fields b v (value_second v field)
+      print_fields b v out (value_second v field)
     )
 
 // Request L adds the text of each log entry after the drops of a run
@@ -161,30 +302,30 @@ let print_fields :=
 // the order of the drops: an owner before its fields, which follow from
 // the last one declared.
 let print_run :=
-  | (b v : bytes) (request : u32) : u32 -> (
+  | (b v out : bytes) (request : u32) : u32 -> (
     let _ := print_text "entries " 0;
     let _ := print_decimal (count_events v event_guard 0 0);
-    let _ := print_events b v event_arm 0 0 0 " body " " body -";
-    let _ := print_events b v event_drop 0 0 0 " drops " " drops -";
+    let _ := print_events b v out event_arm 0 0 0 " body " " body -";
+    let _ := print_events b v out event_drop 0 0 0 " drops " " drops -";
     let _ := match request with
-      | 76 -> print_events b v event_log request 0 0 " logs " ""
-      | 68 -> print_events b v event_drop request 0 0 " destroys " ""
+      | 76 -> print_events b v out event_log request 0 0 " logs " ""
+      | 68 -> print_events b v out event_drop request 0 0 " destroys " ""
       | _  -> 0;
-    let _ := print_ending b v;
+    let _ := print_ending b v out;
     write 10
   )
 
 // main's value, or the failure that reached main's caller and the offset
 // of the fail that raised it.
 let print_ending :=
-  | (b v : bytes) : u32 -> match raised v with
+  | (b v out : bytes) : u32 -> match raised v with
     | 0 -> (
       let _ := print_text " value " 0;
-      print_result b v (load_word v 48)
+      print_result b v out (load_word v 48)
     )
     | _ -> (
       let _ := print_text " failed " 0;
-      let _ := print_result b v (raised v);
+      let _ := print_result b v out (raised v);
       let _ := write 64;
       print_decimal (raised_offset v)
     )
@@ -199,8 +340,8 @@ let outcome_word :=
 // invalid 2@318. The detail is the broken obligation, the missing feature
 // or the exceeded limit, counted as in arena.lr.
 let print_outcome :=
-  | (b v : bytes) (request : u32) : u32 -> match outcome v with
-    | 0 -> print_run b v request
+  | (b v out : bytes) (request : u32) : u32 -> match outcome v with
+    | 0 -> print_run b v out request
     | _ -> (
       let _ := print_text (outcome_word (outcome v)) 0;
       let _ := write 32;
