@@ -219,16 +219,16 @@ a rejection.
 | [fallback_run](cases/fallback_run.lr) | inference_guard | Runs: the group whose fallback logs, its guard false, runs the guard once, `entries 1`, and then the fallback, `value 2`. |
 | [long_group](cases/long_group.lr) | inference_guard | The candidate limit counts clauses: one group of 32, 31 of them guarded, checks. |
 | [longer_group](cases/longer_group.lr) | inference_guard | A 33rd clause ends the check with `limit candidates`, although the clauses form one group. |
-| [hole_render](cases/hole_render.lr) | holes | Chapter 14 infers a hole's expression like any other, and 1 checks, but how a hole renders is not in this fragment: unsupported, never accepted. |
+| [hole_render](cases/hole_render.lr) | holes | Chapter 14 infers a hole's expression like any other, and 1 is a `u32`, which renders in decimal as R220's sum does: accepted. |
 | [hole_scope](cases/hole_scope.lr) | holes | An unknown name in a hole is a scope error. |
 | [hole_later](cases/hole_later.lr) | holes | Every hole is checked, so the second one's unknown name rejects the literal. |
 | [hole_type](cases/hole_type.lr) | holes | `f true` in a hole is a type error at `true`. |
 | [hole_nested](cases/hole_nested.lr) | holes | A string in a hole has holes of its own, checked in turn. |
 | [hole_escape](cases/hole_escape.lr) | holes | The escape `\q` before the hole is a literal error first. |
-| [hole_twice](cases/hole_twice.lr) | holes | A hole reads its places through shared loans, so `h` in two holes is no use after a move: unsupported, not an ownership error. |
+| [hole_twice](cases/hole_twice.lr) | holes | A hole reads its places through shared loans, so `h` in two holes is no use after a move. A handle has no rendering in this fragment: unsupported, not an ownership error. |
 | [hole_deep](cases/hole_deep.lr) | holes | Holes nested 15 deep, as deep as the parser reads them, are checked to the innermost one, whose unknown name is a scope error. |
 | [hole_ambiguous](cases/hole_ambiguous.lr) | holes | A hole expects no type, so `pick 1` between u8 and u32 candidates is ambiguous there as anywhere else. |
-| [hole_chosen](cases/hole_chosen.lr) | holes | `pick true` in a hole chooses the bool candidate, and the literal stops at its rendering: unsupported, as every literal with holes is. |
+| [hole_chosen](cases/hole_chosen.lr) | holes | `pick true` in a hole chooses the bool candidate, whose `u32` result renders: accepted. |
 
 The hole cases sit next to chapter 14's rule that a hole holds an
 expression with ordinary inference rather than next to a row of

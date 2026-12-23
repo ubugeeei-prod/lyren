@@ -354,27 +354,45 @@ let link_back :=
       | _  -> relink image (last_sibling image first) 16 first
   )
 
-// Whether the checker's verdict on the image of the case, with the first
-// node of the kind linked back into itself, starts with the expected words.
-let linked_verdict :=
-  | (dir buffer case : bytes) (kind : u32) (expected : bytes) : bool -> (
-    let path := append_bytes (dir, "cyclic-image");
-    let said := append_bytes (dir, "cyclic-said");
+// Write the tree image of a case and return its path.
+let case_image :=
+  | (dir buffer case : bytes) : bytes -> (
+    let path := append_bytes (dir, "case-image");
     let parse := append_bytes (dir, "judgments-parse");
-    let check := append_bytes (dir, "judgments-check");
     let source := append_bytes ("tests/compiler/judgments/cases/", case);
     let _ := run (dir, parse, request_input dir buffer "I" source, path, false, 0);
-    let n := checked (read_file (path, alloc 8192), path);
-    let image := alloc n;
-    let _ := checked (read_file (path, image), path);
-    let _ := link_back image kind;
-    let _ := save (path, image);
+    path
+  )
+
+// Whether the checker's verdict on the image at path starts with the
+// expected words.
+let verdict_starts :=
+  | (dir buffer path expected : bytes) : bool -> (
+    let said := append_bytes (dir, "case-said");
+    let check := append_bytes (dir, "judgments-check");
     let _ := run (dir, check, request_input dir buffer "C" path, said, false, 0);
     let line := alloc 64;
     let k := checked (read_file (said, line), said);
     match k < (size expected) with
       | true  -> false
       | false -> equal_prefix (line, expected, size expected)
+  )
+
+let case_verdict :=
+  | (dir buffer case expected : bytes) : bool ->
+    verdict_starts dir buffer (case_image dir buffer case) expected
+
+// Whether the checker's verdict on the image of the case, with the first
+// node of the kind linked back into itself, starts with the expected words.
+let linked_verdict :=
+  | (dir buffer case : bytes) (kind : u32) (expected : bytes) : bool -> (
+    let path := case_image dir buffer case;
+    let n := checked (read_file (path, alloc 8192), path);
+    let image := alloc n;
+    let _ := checked (read_file (path, image), path);
+    let _ := link_back image kind;
+    let _ := save (path, image);
+    verdict_starts dir buffer path expected
   )
 
 // A tree image is input like any other, so the checker must end each
@@ -384,7 +402,9 @@ let linked_verdict :=
 // and a string's holes end at the first verdict: a ring of arguments at
 // the type error of the first one too many, a ring of elements at the
 // limit that checking them again and again reaches, and a ring of holes at
-// the type error in the first.
+// the type error in the first. Holes that all render reach no verdict, so
+// each hole must end past the parts before it, and their ring ends as an
+// unsupported tree where it meets its first hole again.
 let cyclic_images :=
   | (dir buffer : bytes) : bytes -> (
     let arm := linked_verdict dir buffer "chosen.lr" 17 "limit depth@";
@@ -395,11 +415,34 @@ let cyclic_images :=
     let _ := require (elements, "a ring of elements must end with a limit");
     let holes := linked_verdict dir buffer "holed.lr" 3 "rejected type@";
     let _ := require (holes, "a ring of holes must end with a type error");
+    let shown := linked_verdict dir buffer "rendered.lr" 3 "unsupported tree@";
+    let _ := require (shown, "a ring of rendered holes must end as a tree");
     let arms := "an arm linked back to its match ends with limit depth\n";
     let calls := "a ring of a call's arguments ends with a type error\n";
     let ends := "a ring of a sequence's elements ends with a limit\n";
     let texts := "a ring of a string's holes ends with a type error\n";
-    append_bytes (arms, append_bytes (calls, append_bytes (ends, texts)))
+    let rendered := "a ring of rendered holes ends as an unsupported tree\n";
+    let rings := append_bytes (ends, append_bytes (texts, rendered));
+    append_bytes (arms, append_bytes (calls, rings))
+  )
+
+// A string's text and holes are checked in source order, and how a hole
+// renders decides last. A truth value has no rendering in this fragment, a
+// str cannot hold the new text that holes make, and the text after a hole
+// still has its escapes checked.
+let text_verdicts :=
+  | (dir buffer : bytes) : bytes -> (
+    let unsupported := "unsupported expression@";
+    let flag := case_verdict dir buffer "flag_hole.lr" unsupported;
+    let _ := require (flag, "a truth value in a hole must stay unsupported");
+    let borrowed := case_verdict dir buffer "borrowed_hole.lr" unsupported;
+    let _ := require (borrowed, "a str with holes must stay unsupported");
+    let escape := case_verdict dir buffer "late_escape.lr" "rejected literal@";
+    let _ := require (escape, "an escape after a hole must be a literal error");
+    let flags := "a truth value in a hole is unsupported\n";
+    let views := "a str with holes is unsupported\n";
+    let escapes := "an escape after a hole is a literal error\n";
+    append_bytes (flags, append_bytes (views, escapes))
   )
 
 let main :=
@@ -424,5 +467,6 @@ let main :=
     let _ := compare_or_report dir compare input rows;
     let _ := identical ("tests/compiler/judgments/rows.txt", rows);
     let _ := show "judgment rows passed against the checker and the evaluator\n";
-    show (cyclic_images dir buffer)
+    let _ := show (cyclic_images dir buffer);
+    show (text_verdicts dir buffer)
   )

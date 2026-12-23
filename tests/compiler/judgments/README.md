@@ -198,14 +198,42 @@ next argument, which ends at the type error of the first argument too
 many, and the elements of the first sequence form a ring, which ends at
 a limit, here `limit types` once each `log` has made its type. In case
 holed the one hole of the string becomes its own next hole, which ends
-at the type error at `true` in it:
+at the type error at `true` in it. In case rendered the last of three
+holes that all render links back to the first, which reaches no verdict
+of its own: each hole must end past the parts before it, so the walk
+ends as an unsupported tree when it meets the first hole again.
 
 ```text
 an arm linked back to its match ends with limit depth
 a ring of a call's arguments ends with a type error
 a ring of a sequence's elements ends with a limit
 a ring of a string's holes ends with a type error
+a ring of rendered holes ends as an unsupported tree
 ```
+
+Before the order check, the checker walked every hole of a literal before
+it gave its verdict, so this ring ran until `limit types@0`, and a ring
+of the one hole of `"count=${count ()}"` ran out of native fuel with no
+verdict at all.
+
+## Text verdicts
+
+Then the suite checks three cases next to
+[quotation and interpolation](../../../lyren/.x/spec/14-data.md#quotation-and-interpolation)
+without linking anything:
+
+```text
+a truth value in a hole is unsupported
+a str with holes is unsupported
+an escape after a hole is a literal error
+```
+
+In case flag_hole, `"ready=${true}"` checks its hole, but how a truth
+value renders is not specified for this fragment. In case borrowed_hole
+the literal's one hole renders, yet a `str` borrows text that exists,
+and holes make new text each time the literal runs. In case late_escape
+`\q` follows a hole that renders, and the checker still rejects it at
+its backslash, where it once stopped at the first hole.
 
 Before the walks of a call's arguments, a sequence's elements and a
 string's holes ended at the first verdict, the checker kept walking each
@@ -274,6 +302,6 @@ printf L | cat - image | ./evaluator
 
 On darwin-01 a replica of the suite's harness, whose `build` links
 Mach-O objects with the system linker, ran the whole suite in about
-14 s of wall time and 3.8 s of user time, including four compilations,
-46 fixtures, the 432 programs of the numeral matrix and the four
-cyclic images.
+15 s of wall time and 4.6 s of user time, including four compilations,
+46 fixtures, the 432 programs of the numeral matrix, the five cyclic
+images and the three text cases.
