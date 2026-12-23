@@ -14,7 +14,9 @@ source bytes and the observation that
 | RUN.NUM | [addition](../../tests/evaluation/numbers/addition.lr), [division](../../tests/evaluation/numbers/division.lr), [widths](../../tests/evaluation/numbers/widths.lr), [exact](../../tests/evaluation/numbers/exact.lr), [floats](../../tests/evaluation/numbers/floats.lr), [approximation](../../tests/evaluation/numbers/approximation.lr), [constructions](../../tests/evaluation/numbers/constructions.lr) | R096–R121, R123, R125–R141, R155, P01–P03, U255, F64_1 |
 | EFF.HANDLE | [operations](../../tests/effects/handlers/operations.lr), [resumption](../../tests/effects/handlers/resumption.lr) | R049–R057 |
 | TYP.CONV | [conversion](../../tests/types/conversion/conversion.lr) | R058–R060 |
+| MEM.OWN | [moves](../../tests/ownership/owners/moves.lr), [closures](../../tests/ownership/owners/closures.lr), [cleanup](../../tests/ownership/owners/cleanup.lr) | R001, R002, R004–R012 |
 | MEM.BORROW | [borrows](../../tests/ownership/borrows/borrows.lr) | R069–R075 |
+| TYP.SPEC | [specialization](../../tests/types/specialization/specialization.lr) | R003, R122 |
 | MEM.RAW | [pointers](../../tests/ownership/raw/pointers.lr), [representation](../../tests/ownership/raw/representation.lr) | R076–R083 |
 | MEM.ALLOC | [regions](../../tests/ownership/allocation/regions.lr), [pins](../../tests/ownership/allocation/pins.lr), [futures](../../tests/ownership/allocation/futures.lr) | R013–R020 |
 | RUN.COST | [recursion](../../tests/evaluation/costs/recursion.lr), [budgets](../../tests/evaluation/costs/budgets.lr) | R043–R048 |
@@ -346,9 +348,8 @@ R140's `parse_as`; chapter 14 states its range rule for literals, which
 the case applies to parsed text. The literal adapter answers
 `unsupported` for all three. With `D` the dependent checker stops at
 R141's slash (E30), and the next checker leaves `let third := 1 / 3`
-unsupported as well. R122, the dispatch of known dictionaries, is the
-last law of inference and conversion left in tests/cases; chapter 9
-states it.
+unsupported as well. R122, the dispatch of known dictionaries, joined
+TYP.SPEC under [Ownership](#ownership), since chapter 9 states it.
 
 ## Costs
 
@@ -431,3 +432,20 @@ observation agrees with the current rules. All but R081 are scenarios
 whose setup is prose, so neither compiler pipeline reads them, and the
 literal adapter answers `unsupported` for all fifteen. R061–R068 stay
 in tests/cases for a slice on proofs and patterns.
+
+## Ownership
+
+The rule index's usage and ownership laws follow chapter 21's usage and
+lifetime, so eleven of them form MEM.OWN: duplication, drops, exclusive
+arms and guarded moves in moves.lr, captures and one-shot closures in
+closures.lr, and partial moves, fallible close, scoped cleanup and
+escaping references in cleanup.lr. R003 erases bounds evidence and
+R122 dispatches a known dictionary, which chapter 9 states together:
+"Specialize known dictionaries and remove unused evidence." They form
+TYP.SPEC. Each source had one ID, and every observation agrees with the
+current rules; R008's guard follows chapter 2, where only a successful
+guard commits moves. The literal adapter answers `unsupported` for all
+thirteen. R001 and R002 observe inferred requirements, which neither
+compiler pipeline reads, the rest are scenarios, and the next checker
+leaves a product result such as `(u32, u32)` unsupported, so no stage
+checks these rules yet.
