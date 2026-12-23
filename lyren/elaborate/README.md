@@ -404,7 +404,7 @@ to the checker only once the filter accepts it. Concatenate
 table, scope rules, limits and verdicts without any type, then these
 files and [recursion.lr](recursion.lr) for the filter. The checker's
 effect sets, moved states and default resolutions stay in its own files,
-so this unit does not carry them. Trimmed, it takes 81,260 bytes.
+so this unit does not carry them. Trimmed, it takes 81,833 bytes.
 
 1. [groups.lr](groups.lr) holds the filter's arena and reads what each
    declaration is: a sum, which declares its constructors as names of
@@ -502,7 +502,10 @@ that starts a failing loop or at the escaping use.
   of a coinductive sum is no smaller, since its value may go on forever.
   Arms, inputs and local bindings bind their names with one rule, in
   which a name with a written type, as `(cons : t)`, is bound even when
-  a constructor is spelled the same.
+  a constructor is spelled the same. A product built as a match
+  subject relates to no input as a whole, yet each part of a product
+  pattern takes the size of the subject's part in its position: in
+  `match (m, n) with | (succ p, q) -> f p q`, `p` is smaller than `m`.
 - **Graphs.** Each call of a member records how the callee's first four
   inputs relate to the caller's: smaller, equal or unknown. The graphs
   are closed under composition, and every idempotent graph of a member
@@ -515,11 +518,9 @@ that starts a failing loop or at the escaping use.
 - **Escapes.** A member used other than in a full call, as an argument
   or by partial application, may be called from anywhere, so its group
   is not certified.
-- **Gaps.** Two forms that terminate are still rejected for
-  `termination`. A match on a product of inputs, as in
-  `match (m, n) with | (succ p, q) -> f p q`, gives the parts no size,
-  since the product relates to no input. A call in parentheses, as
-  `(f m) n`, reads as a partial application of `f` that escapes.
+- **Gaps.** A call in parentheses, as `(f m) n`, reads as a partial
+  application of `f` that escapes, so a group that terminates is still
+  rejected for `termination`.
 - **Values.** A value in a group runs before the program and cannot
   retain `diverge`, so its group must be certified, values alone such as
   `let count : u32 := count` included.

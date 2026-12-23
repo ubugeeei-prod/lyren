@@ -348,28 +348,47 @@ let walk_clauses :=
 
 // An arm's constructor refers to its sum, and its payload patterns bind
 // values smaller than the subject. A lone name binds the whole subject.
+// The parts of a product pattern bind those of a product subject, as
+// (succ p, q) does in match (m, n) with, so p is smaller than m.
 let bind_arm :=
-  | (b e g : bytes) (first sized : u32) : u32 -> (
+  | (b e g : bytes) (first subject : u32) : u32 -> (
     let rest := next_sibling b first;
+    let sized := size_at b e subject;
+    let parts := product_parts b first;
+    let against := product_parts b subject;
     match true with
       | _ when constructs b e g first -> (
         let _ := refer b e g first;
         bind_payloads b e g rest (payload_size b e g first sized)
       )
-      | _ -> bind_payloads b e g first sized
+      | _ when parts == 0 -> bind_payloads b e g first sized
+      | _ when against == 0 -> bind_payloads b e g first sized
+      | _ -> bind_parts b e g parts against
   )
 
+// Each part of a product pattern has the size of the subject's part in
+// the same position. A part that the subject lacks has none. Each part
+// takes a step, as arena.lr asks of every loop.
+let bind_parts :=
+  | (b e g : bytes) (pattern part : u32) : u32 -> match true with
+    | _ when pattern == 0 -> 0
+    | _ when opposite (elaborate_step e (node_start b pattern)) -> 0
+    | _ -> (
+      let _ := bind_payload b e g pattern (size_at b e part);
+      bind_parts b e g (next_sibling b pattern) (next_sibling b part)
+    )
+
 let walk_arms :=
-  | (b e g : bytes) (arm sized returned : u32) : u32 -> match arm with
+  | (b e g : bytes) (arm subject returned : u32) : u32 -> match arm with
     | 0 -> 0
     | _ -> (
       let mark := binding_count e;
       let patterns := first_child b arm;
       let _ := carry_place g (last_child b patterns) returned;
-      let _ := bind_arm b e g (first_child b patterns) sized;
+      let _ := bind_arm b e g (first_child b patterns) subject;
       let _ := walk_children b e g (next_sibling b patterns);
       let _ := pop_bindings e mark;
-      walk_arms b e g (next_sibling b arm) sized returned
+      walk_arms b e g (next_sibling b arm) subject returned
     )
 
 let walk_match :=
@@ -377,7 +396,7 @@ let walk_match :=
     let subject := first_child b node;
     let _ := walk b e g subject;
     let arms := first_child b (next_sibling b subject);
-    walk_arms b e g arms (size_at b e subject) returned
+    walk_arms b e g arms subject returned
   )
 
 // A constructor's payload is a list of types after its name. A result it
