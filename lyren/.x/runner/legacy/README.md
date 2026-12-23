@@ -27,7 +27,7 @@ source bytes and the observation that
 | TYP.PROD | [labels](../../tests/types/products/labels.lr), [defaults](../../tests/types/products/defaults.lr), [spreads](../../tests/types/products/spreads.lr), [assignment](../../tests/types/products/assignment.lr) | R158–R188, P06a/b |
 | SYN.GRAMMAR | [scope](../../tests/syntax/grammars/scope.lr), [expansion](../../tests/syntax/grammars/expansion.lr), [parsing](../../tests/syntax/grammars/parsing.lr), [runtime](../../tests/syntax/grammars/runtime.lr) | R241–R269 |
 | SYN.OP | [names](../../tests/syntax/operators/names.lr), [precedence](../../tests/syntax/operators/precedence.lr), [resolution](../../tests/syntax/operators/resolution.lr) | R226–R240, P18a/b |
-| SYN.LIT | [numerals](../../tests/syntax/literals/numerals.lr), [values](../../tests/syntax/literals/values.lr), [ranges](../../tests/syntax/literals/ranges.lr), [bytes](../../tests/syntax/literals/bytes.lr), [characters](../../tests/syntax/literals/characters.lr), [text](../../tests/syntax/literals/text.lr), [escapes](../../tests/syntax/literals/escapes.lr), [interpolation](../../tests/syntax/literals/interpolation.lr) | R124, R189–R203, R205–R213, R216, R220–R225, P00, P09–P13, P15, P16, P19, X255 |
+| SYN.LIT | [numerals](../../tests/syntax/literals/numerals.lr), [values](../../tests/syntax/literals/values.lr), [ranges](../../tests/syntax/literals/ranges.lr), [bytes](../../tests/syntax/literals/bytes.lr), [characters](../../tests/syntax/literals/characters.lr), [text](../../tests/syntax/literals/text.lr), [escapes](../../tests/syntax/literals/escapes.lr), [interpolation](../../tests/syntax/literals/interpolation.lr), [quotes](../../tests/syntax/literals/quotes.lr) | R124, R189–R203, R205–R225, P00, P09–P13, P15, P16, P19, X255 |
 
 ## Reading a case
 
@@ -66,20 +66,23 @@ let byte_wraps := (
   `hex` or `infer`, as the [process protocol](../../../../tests/README.md#process-protocol)
   does. A trace is a product of texts in order, `("1", "2")`, `()` when
   empty and `("square(3)",)` for one text, whose comma keeps it from
-  reading as a text in parentheses.
+  reading as a text in parentheses. A value that a plain string cannot
+  hold, such as R215's `a`, a line break, two spaces and `b`, is a raw
+  string. The texts of a trace are plain.
 
 The reader refuses rather than guesses. A plain string holds printable
 ASCII and well-formed UTF-8 without a backslash or a dollar sign. A raw
-string opens with three quotes and a line break, holds printable ASCII,
-spaces and well-formed UTF-8 without three quotes in a row, and closes
-on a line of spaces and three quotes. Every content line starts with
-that indentation or is blank, and the last line break belongs to the
-delimiter, as `syntax_contents` in [text.lr](../../../syntax/text.lr)
-reads it. [ids.lr](ids.lr) checks the shape of every ID, keeps each case
-ID once and each case in its shard's family. A shard has at most 65,535
-bytes. A refusal names the shard and line on standard error and stops
-the run before any audit or adapter. Sources with tabs, carriage returns
-or malformed UTF-8 and values with escapes stay in
+string opens with a run of three or more quotes and a line break, holds
+printable ASCII, spaces and well-formed UTF-8 without a run of as many
+quotes, and closes on a line of spaces and the same run. So four quotes
+enclose `"""` and five enclose `""""`, as in R218's source. Every content
+line starts with that indentation or is blank, and the last line break
+belongs to the delimiter, as `syntax_contents` in
+[text.lr](../../../syntax/text.lr) reads it. [ids.lr](ids.lr) checks the
+shape of every ID, keeps each case ID once and each case in its shard's
+family. A shard has at most 65,535 bytes. A refusal names the shard and
+line on standard error and stops the run before any audit or adapter.
+Sources with tabs, carriage returns or malformed UTF-8 stay in
 [tests/cases](../../../../tests/cases/) until the reader decodes them.
 R204's source is a lone ff byte on purpose, which no raw string can
 hold, so it stays a file.
@@ -595,3 +598,22 @@ other sources had one ID each. The literal adapter answers
 `unsupported` for all twelve, which are scenarios or expressions without
 a literal value. This leaves six laws in tests/cases, besides P08, P17
 and the boundary families.
+
+## Quotes
+
+Five of those six joined SYN.LIT in quotes.lr: R214's `raw "\n${x}"`
+and R219's `raw "\d+"` keep their backslashes and markers, R217 keeps
+the line break between its lines, R215 loses the closing indentation and
+keeps the relative one, and R218's four quotes enclose a run of three.
+Chapter 14's quotation and interpolation states each of them, and the
+next lexer's `syntax_contents` decodes each source to its expected text,
+as [contents.lr](../../../../tests/compiler/syntax/contents.lr) checks
+too. The reader now takes a delimiter of three or more quotes and raw
+values, so the sources of R215, R217 and R218 keep their bytes inside
+four and five quotes, and the values with line breaks, quotes,
+backslashes and dollar signs read as raw strings. A run as long as the
+delimiter inside a raw string, fewer than three quotes after `raw`, a
+raw text in a trace and a raw string without its closing line each stop
+the reader at their line. Each source had one ID, and the literal
+adapter answers `unsupported` for all five. Of the laws, only R204 stays
+in tests/cases, besides P08, P17 and the boundary families.

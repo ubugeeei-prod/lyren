@@ -302,12 +302,12 @@ and [the target cases](../tests/defaults/products.jsonl).
 | [R211](../tests/syntax/literals/interpolation.lr#L10) | [Parameters](index.json#L1266) | 379 | [property](../tests/syntax/literals/interpolation.lr#L20) |
 | [R212](../tests/syntax/literals/interpolation.lr#L25) | [Pipelines](index.json#L1272) | 379 | [text](../tests/syntax/literals/interpolation.lr#L34) |
 | [R213](../tests/syntax/literals/interpolation.lr#L39) | [Streaming](index.json#L1278) | 379 | [resource](../tests/syntax/literals/interpolation.lr#L49) |
-| [R214](../../../tests/cases/R214.lr) | [Raw strings](index.json#L1284) | 379 | [text](../../../tests/cases.jsonl#L2) |
-| [R215](../../../tests/cases/R215.lr) | [Indentation](index.json#L1290) | 380 | [text](../../../tests/cases.jsonl#L3) |
+| [R214](../tests/syntax/literals/quotes.lr#L10) | [Raw strings](index.json#L1284) | 379 | [text](../tests/syntax/literals/quotes.lr#L19) |
+| [R215](../tests/syntax/literals/quotes.lr#L70) | [Indentation](index.json#L1290) | 380 | [text](../tests/syntax/literals/quotes.lr#L82) |
 | [R216](../tests/syntax/literals/escapes.lr#L35) | [Empty string](index.json#L1296) | 380 | [text](../tests/syntax/literals/escapes.lr#L44) |
-| [R217](../../../tests/cases/R217.lr) | [Newlines](index.json#L1302) | 380 | [text](../../../tests/cases.jsonl#L4) |
-| [R218](../../../tests/cases/R218.lr) | [Delimiters](index.json#L1308) | 380 | [text](../../../tests/cases.jsonl#L5) |
-| [R219](../../../tests/cases/R219.lr) | [Regex](index.json#L1314) | 381 | [text](../../../tests/cases.jsonl#L6) |
+| [R217](../tests/syntax/literals/quotes.lr#L47) | [Newlines](index.json#L1302) | 380 | [text](../tests/syntax/literals/quotes.lr#L59) |
+| [R218](../tests/syntax/literals/quotes.lr#L93) | [Delimiters](index.json#L1308) | 380 | [text](../tests/syntax/literals/quotes.lr#L104) |
+| [R219](../tests/syntax/literals/quotes.lr#L28) | [Regex](index.json#L1314) | 381 | [text](../tests/syntax/literals/quotes.lr#L37) |
 | [R220](../tests/syntax/literals/interpolation.lr#L53) | [Holes](index.json#L1320) | 381 | [text](../tests/syntax/literals/interpolation.lr#L62) |
 | [R221](../tests/syntax/literals/interpolation.lr#L66) | [Nesting](index.json#L1326) | 381 | [text](../tests/syntax/literals/interpolation.lr#L75) |
 | [R222](../tests/syntax/literals/escapes.lr#L48) | [Invalid escape](index.json#L1332) | 382 | [check](../tests/syntax/literals/escapes.lr#L57) |

@@ -194,7 +194,7 @@ that consumes the closing brace each make the literal one error token.
 Two literals with holes in one application stay two tokens.
 
 Fourteen read multiline strings and `""`. The bytes of R215, R217 and
-R218 from [the rule cases](../../cases/) are one string each, the last
+R218 from [their cases](../../../lyren/.x/tests/syntax/literals/quotes.lr) are one string each, the last
 with the interior run of `syntax_quotes`. So are a longer run and a run
 followed by a letter inside, a short blank line, a closing run before
 `)`, tabs as indentation and CRLF line breaks. A nonblank line with less
@@ -347,7 +347,7 @@ tokens: 120 cases, 8000 holes and 15000 lines in one literal, 10000 unclosed, 1 
 [contents.lr](contents.lr) reads the contents of 38 literals and 6 byte
 literals with [text.lr](../../../lyren/syntax/text.lr). Ten use the
 bytes of rule cases and the text or hex that
-[cases.jsonl](../../cases.jsonl) expects: R214 and R219 keep the
+[their SYN.LIT cases](../../../lyren/.x/tests/syntax/literals/) expect: R214 and R219 keep the
 backslashes of raw strings (`syntax_raw`), R215, R217 and R218 lose the
 framing and the closing indentation of multiline strings and keep the
 interior run of `syntax_quotes`, R216 is empty, and the `"\q"` of
@@ -490,7 +490,7 @@ the arrows of its two clauses, the guard `0<x<10` spaces its chain, and
 
 [holes.lr](holes.lr) pins 21 located trees written from rule 17 of the
 [syntax library](../../../lyren/syntax/README.md), in a process of its
-own. The rule cases come from [tests/cases](../../cases/): R220 renders
+own. The rule cases come from [lyren/.x/tests](../../../lyren/.x/tests/): R220 renders
 `(+ 1 2)` in a hole, R212 a pipeline, R221 nests a literal with a hole of
 its own, as `syntax_nested` of
 [syntax.jsonl](../../../lyren/.x/tests/syntax.jsonl) asks, R224 has two
