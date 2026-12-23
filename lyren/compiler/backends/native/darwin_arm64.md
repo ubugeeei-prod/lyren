@@ -1,7 +1,8 @@
 # Darwin ARM64 object generation
 
-Build `//compiler:darwin_arm64` from the [Mach-O writer](darwin_macho.lr)
-followed by the [instruction emitter](darwin_arm64.lr). The program reads
+Build `//compiler:darwin_arm64` from the [Mach-O writer](darwin_macho.lr),
+the [word reader leaf](darwin_word.lr) and the
+[instruction emitter](darwin_arm64.lr). The program reads
 one raw [B0 v1 image](../../../bootstrap/b0/) from stdin and writes a
 little-endian arm64 Mach-O relocatable object defining `_main`. Check the
 exit status before linking. Malformed input traps before the first output
@@ -20,7 +21,7 @@ Set `tools` to their absolute directory. Proceed only after each command succeed
 ```
 work=$(mktemp -d /private/tmp/lyren-arm64.XXXXXXXX)
 sdk=$(xcrun --sdk macosx --show-sdk-path)
-cat darwin_macho.lr darwin_arm64.lr > "$work/lower.lr"
+cat darwin_macho.lr darwin_word.lr darwin_arm64.lr > "$work/lower.lr"
 "$tools/compiler" < "$work/lower.lr" > "$work/lower.b0"
 "$tools/lower" < "$work/lower.b0" > "$work/lower.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
@@ -102,6 +103,29 @@ The store publishes the offset at byte 1 before computing the address.
 At addresses 0 and 1 it writes one byte at a time and reloads both base
 bytes between writes. Elsewhere it writes one unaligned little-endian
 word. Even the largest permitted load ends below 1 MiB.
+
+### Calls to the C0 word reader
+
+[darwin_word.lr](darwin_word.lr) holds the raw records of the C0 core's
+`word (b, p)` and of the index helper at record 136 that it calls four
+times. Before layout rewrites any opcode, the emitter finds the first
+Call whose target holds both. Every Call to that target then becomes BL
+to one shared leaf, emitted after the slot routines.
+
+The body spends 1222 fuel on every path that returns, and at most six
+extra operands and three return slots. The leaf requires all of them,
+three input words and a frame counter below 255. It also requires
+p + 3 to be below the size and the base plus p + 3 below 1 MiB at 64
+bits. The four bytes must lie outside addresses 0 and 1 and outside the
+new frame. It then writes slots 0, 4, 8, 12, 16 and 252 and byte 1 as
+the records would. It reads one unaligned word, charges 1222 and replaces
+the three inputs with the result. Any other state charges the Call record,
+pushes LR on the B0 return stack and branches to the original records.
+That path traps at the same point as the original call.
+
+If the C0 core changes `word` or the helper, nothing matches and calls
+keep their ordinary form. Regenerate the chunks from records 219 to 292
+and 136 to 145 of `compiler.b0`.
 
 ## Focused checks
 

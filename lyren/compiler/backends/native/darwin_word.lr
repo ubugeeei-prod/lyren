@@ -1,0 +1,143 @@
+// A call to the C0 core's word (b, p) reads four checked bytes through
+// the index helper at record 136. Its 74 records charge 1222 fuel on
+// every path that returns. A matching call branches to a leaf that does
+// the same work in one read, or else enters the original records.
+
+// The raw records of word, then of the index helper, from compiler.b0
+// records 219 and 136. Layout later rewrites opcodes, so match before it.
+let word_chunk :=
+  | 0  -> "\x01\x00\x00\x00\x00\x03\x00\x00\x00\x00\x10\x00\x00\x00\x00\x01"
+  | 1  -> "\x01\x00\x00\x00\x05\x00\x00\x00\x00\x11\x00\x00\x00\x00\x01\x08"
+  | 2  -> "\x00\x00\x00\x0e\x04\x00\x00\x00\x01\x04\x00\x00\x00\x0e\x04\x00"
+  | 3  -> "\x00\x00\x01\x00\x00\x00\x00\x0e\x04\x00\x00\x00\x01\x00\x00\x00"
+  | 4  -> "\x00\x0e\x41\x00\x00\x00\x01\x04\x00\x00\x00\x0e\x41\x00\x00\x00"
+  | 5  -> "\x01\x08\x00\x00\x00\x0e\x41\x00\x00\x00\x0e\x88\x00\x00\x00\x10"
+  | 6  -> "\x00\x00\x00\x00\x01\x00\x00\x00\x00\x0e\x41\x00\x00\x00\x01\x04"
+  | 7  -> "\x00\x00\x00\x0e\x41\x00\x00\x00\x01\x08\x00\x00\x00\x0e\x41\x00"
+  | 8  -> "\x00\x00\x01\x01\x00\x00\x00\x05\x00\x00\x00\x00\x0e\x88\x00\x00"
+  | 9  -> "\x00\x10\x00\x00\x00\x00\x01\x00\x01\x00\x00\x07\x00\x00\x00\x00"
+  | 10 -> "\x05\x00\x00\x00\x00\x01\x0c\x00\x00\x00\x0e\x04\x00\x00\x00\x01"
+  | 11 -> "\x00\x00\x00\x00\x0e\x41\x00\x00\x00\x01\x04\x00\x00\x00\x0e\x41"
+  | 12 -> "\x00\x00\x00\x01\x08\x00\x00\x00\x0e\x41\x00\x00\x00\x01\x02\x00"
+  | 13 -> "\x00\x00\x05\x00\x00\x00\x00\x0e\x88\x00\x00\x00\x10\x00\x00\x00"
+  | 14 -> "\x00\x01\x00\x00\x00\x00\x0e\x41\x00\x00\x00\x01\x04\x00\x00\x00"
+  | 15 -> "\x0e\x41\x00\x00\x00\x01\x08\x00\x00\x00\x0e\x41\x00\x00\x00\x01"
+  | 16 -> "\x03\x00\x00\x00\x05\x00\x00\x00\x00\x0e\x88\x00\x00\x00\x10\x00"
+  | 17 -> "\x00\x00\x00\x01\x00\x01\x00\x00\x07\x00\x00\x00\x00\x05\x00\x00"
+  | 18 -> "\x00\x00\x01\x10\x00\x00\x00\x0e\x04\x00\x00\x00\x01\x0c\x00\x00"
+  | 19 -> "\x00\x0e\x41\x00\x00\x00\x01\x10\x00\x00\x00\x0e\x41\x00\x00\x00"
+  | 20 -> "\x01\x00\x00\x01\x00\x07\x00\x00\x00\x00\x05\x00\x00\x00\x00\x01"
+  | 21 -> "\x00\x00\x00\x00\x03\x00\x00\x00\x00\x10\x00\x00\x00\x00\x01\x01"
+  | 22 -> "\x00\x00\x00\x06\x00\x00\x00\x00\x11\x00\x00\x00\x00\x0f\x00\x00"
+  | 23 -> "\x00\x00\x03\x00\x00\x00\x00\x01\xfc\x00\x00\x00\x0e\x04\x00\x00"
+  | 24 -> "\x00\x04\x00\x00\x00\x00\x0b\x00\x00\x00\x00\x0d\x01\x00\x00\x00"
+  | 25 -> "\x01\xfc\x00\x00\x00\x0e\x41\x00\x00\x00\x05\x00\x00\x00\x00\x0f"
+  | 26 -> "\x00\x00\x00\x00"
+  | _  -> ""
+
+// prepare_image copies the chunks once behind the templates, since each
+// evaluation of a literal allocates a copy in the arena.
+let word_pattern := 2080
+
+let word_records := 370
+
+let word_load :=
+  | (t : bytes, i : u32) : u32 -> (
+    let chunk := word_chunk i;
+    match size chunk with
+      | 0 -> i
+      | _ -> (
+        let _ := copy (t, word_pattern + (16 * i), chunk, 0);
+        word_load (t, i + 1)
+      )
+  )
+
+// The table ends with 1 plus the word's PC, or 0, the leaf address and
+// the leaf addresses of templates 26 and 27.
+let word_slot :=
+  | (t : bytes) : u32 -> (size t) - 12
+
+let word_same :=
+  | (image : bytes, t : bytes, start : u32, from : u32, n : u32) : bool ->
+    match n with
+      | 0 -> true
+      | _ -> match (get (image, start)) == (get (t, from)) with
+        | false -> false
+        | true  -> word_same (image, t, start + 1, from + 1, n - 1)
+
+let word_at :=
+  | (image : bytes, t : bytes, target : u32, n : u32) : bool -> (
+    let start := 4 + (5 * target);
+    let whole := match target < n with
+      | true  -> (target + 74) < (n + 1)
+      | false -> false;
+    let body := match whole with
+      | true  -> word_same (image, t, start, word_pattern, word_records)
+      | false -> false;
+    match body with
+      | true  -> match 145 < n with
+        | true  -> word_same (image, t, 684, word_pattern + word_records, 50)
+        | false -> false
+      | false -> false
+  )
+
+// Record the first Call whose target holds both routines.
+let word_find :=
+  | (image : bytes, t : bytes, pc : u32, n : u32) : u32 -> match pc == n with
+    | true  -> 0
+    | false -> (
+      let p := 4 + (5 * pc);
+      let target := load_word (image, p + 1);
+      let found := match get (image, p) with
+        | 14 -> word_at (image, t, target, n)
+        | _  -> false;
+      match found with
+        | true  -> save_word (t, word_slot t, target + 1)
+        | false -> word_find (image, t, pc + 1, n)
+    )
+
+let word_call :=
+  | (image : bytes, t : bytes, p : u32) : u32 ->
+    match (load_word (t, word_slot t)) == ((load_word (image, p + 1)) + 1) with
+      | true  -> 28
+      | false -> 14
+
+let word_leaf_size := 224
+
+// Emit the leaf after the slot leaves, then B to the original records.
+let word_leaf :=
+  | (t : bytes, offsets : bytes) : u32 -> match load_word (t, word_slot t) with
+    | 0 -> 0
+    | _ -> (
+      // Without 1222 fuel, three inputs, six free operands, three free
+      // returns and room for another frame, run the original call.
+      let _ := raw "\xc9\x98\x80\xd2\xdf\x02\x09\xeb\x23\x06\x00\x54";
+      let _ := raw "\x8a\x02\x17\xcb\x5f\x31\x00\xf1\xc3\x05\x00\x54\x0a\x03\x14\xcb";
+      let _ := raw "\x5f\x61\x00\xf1\x63\x05\x00\x54\x2a\x03\x15\xcb\x5f\x61\x00\xf1";
+      let _ := raw "\x03\x05\x00\x54";
+      let _ := raw "\x6b\x02\x40\x39\x7f\xfd\x03\x71\xa2\x04\x00\x54";
+      // Load base, size and p. Check p + 3 below size and 1 MiB at 64 bits.
+      let _ := raw "\x8c\xb6\x7e\x29\x8e\xc2\x5f\xb8\xcf\x0d\x00\x91\xff\x01\x0d\xeb";
+      let _ := raw "\x02\x04\x00\x54\x8f\x01\x0f\x8b\x09\x02\xa0\xd2\xff\x01\x09\xeb";
+      let _ := raw "\x82\x03\x00\x54";
+      // Read no byte below 2 or inside the new frame at (w11 + 1) << 8.
+      let _ := raw "\xea\x0d\x00\xd1\x5f\x09\x00\xf1\x23\x03\x00\x54\x69\x05\x00\x11";
+      let _ := raw "\x29\xdd\x78\xd3\xff\x01\x09\xeb\x83\x00\x00\x54\x2b\x01\x04\x91";
+      let _ := raw "\x5f\x01\x0b\xeb\x43\x02\x00\x54";
+      // Store the arguments, then the last checked index in slot 252.
+      let _ := raw "\x6b\x02\x09\x8b\x6e\x09\x00\xb9\x6d\x05\x00\xb9\x6c\x01\x00\xb9";
+      let _ := raw "\xc9\x0d\x00\x11\x69\xfd\x00\xb9";
+      // One unaligned read. Slots 12 and 16 hold its two halves.
+      let _ := raw "\x69\x6a\x6a\xb8\x2c\x3d\x00\x12\x2d\x7d\x10\x53\x6c\x0d\x00\xb9";
+      let _ := raw "\x6d\x11\x00\xb9";
+      // Publish offset 16 at byte 1, charge, replace the inputs, return.
+      let _ := raw "\x0c\x02\x80\x52\x6c\x06\x00\x39\xd6\x1a\x13\xd1\x94\x32\x00\xd1";
+      let _ := raw "\x89\x46\x00\xb8\xc0\x03\x5f\xd6";
+      // Otherwise charge the Call record and push LR as the template does.
+      let _ := raw "\xd6\x06\x00\xf1\xa2\x22\x59\xfa\x43\x00\x00\x54\x40\x03\x1f\xd6";
+      let _ := raw "\xbe\x86\x00\xf8";
+      let target := load_word (t, word_slot t);
+      let at := load_word (t, (word_slot t) - 4);
+      let body := load_word (offsets, (target - 1) * 4);
+      branch (335544320, at + word_leaf_size, body)
+    )

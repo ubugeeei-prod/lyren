@@ -63,10 +63,10 @@ darwin_tools() {
     "$w/seed" < "$c/compiler.b0" > "$w/c0.o"
     mach c0
     echo 'Compiling lower' >&2
-    cat "$n"/{darwin_macho,darwin_arm64}.lr > "$w/lower.lr"
+    cat "$n"/{darwin_macho,darwin_word,darwin_arm64}.lr > "$w/lower.lr"
     "$w/c0" < "$w/lower.lr" | "$w/seed" > "$w/lower.o"
     mach lower
-    cat "$n/darwin_macho.lr" > "$w/arm64.lr"
+    cat "$n"/{darwin_macho,darwin_word}.lr > "$w/arm64.lr"
     sed '/^let main :/,$d' "$n/darwin_arm64.lr" >> "$w/arm64.lr"
     cat "$n/darwin_host.lr" >> "$w/arm64.lr"
     # C0 reads at most 81,919 source bytes. Comment lines do not count.

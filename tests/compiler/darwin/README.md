@@ -169,6 +169,27 @@ Changing the fourth tag byte to `6` must also fail before any object
 output. So must an LRP4 table relabeled `LRP5`, whose B0 header is then
 read as indices.
 
+## Word reader leaf
+
+Compile [words.lr](words.lr) alone with the native compiler, lower it
+with `darwin_arm64` and link it as above. Each input is a depth and an
+offset. The depth adds one frame and one operand per level.
+
+| Input | Hex output | Exit | Probe |
+| --- | --- | --- | --- |
+| `0 0 ` | 58 01 02 00 00 | 0 | First word |
+| `0 4 ` | 58 05 00 00 08 | 0 | Last valid offset |
+| `0 5 ` | 58 | 1 | One byte past the end |
+| `0 4294967293 ` | 58 | 1 | p + 3 wraps to 0 at 32 bits |
+| `1 3 ` | 58 01 05 00 00 | 0 | Unaligned read one frame deeper |
+| `252 1 ` | 58 fe 00 00 05 | 0 | The call takes frame 255 |
+| `253 1 ` | 58 | 1 | No frame remains |
+
+Lowering the same B0 with the lowerer before the leaf gives the same
+results. That lowerer also matched this one with 4070 to 4096 operands
+or return slots already in use before main. It also matched with
+1, 1221 or 1650 to 1666 fuel units remaining at the call.
+
 ## Workspace commands
 
 Follow the [workspace build](../../../lyren/build/native_darwin.md#workspace-integration).

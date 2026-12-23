@@ -15,10 +15,11 @@ let append : (bytes, u32, bytes) -> u32 =
     let base := template_stride * op;
     let used = get (table, base);
     let end = used + (size code);
-    // The final slot can extend up to the two leaf addresses at the end
-    // of the table. Both Darwin entries allocate 26 * 80 bytes.
+    // The final slot can extend up to byte 2072, where the two leaf
+    // addresses once ended. Both Darwin entries allocate 26 * 80 bytes,
+    // then the word patterns and four words of leaf state.
     let limit := match op with
-      | 27 -> ((size table) - 8) - base
+      | 27 -> 2072 - base
       | _  -> template_stride;
     match end < limit with
       | false -> write 256
@@ -426,9 +427,10 @@ let slot_write :=
 let block_size :=
   | (t : bytes, op : u32) : u32 -> (
     let length := get (t, template_stride * op);
-    match op < 26 with
-      | true  -> length + (extra op)
-      | false -> (
+    match op with
+      | 28 -> 4
+      | _ when op < 26 -> length + (extra op)
+      | _ -> (
         let _ := match length with
           | 0 -> slot_leaf (t, op)
           | _ -> 0;
@@ -444,7 +446,11 @@ let place_leaves :=
     let store := start + (get (t, template_stride * 26));
     let _ := save_word (t, leaf_address (t, 26), start);
     let _ := save_word (t, leaf_address (t, 27), store);
-    store + (get (t, template_stride * 27))
+    let leaf := store + (get (t, template_stride * 27));
+    let _ := save_word (t, (word_slot t) - 4, leaf);
+    match load_word (t, word_slot t) with
+      | 0 -> leaf
+      | _ -> (leaf + word_leaf_size) + 4
   )
 
 // Record the selected template in place so emission walks the same spans.
@@ -457,6 +463,7 @@ let layout :=
       let selected := select (image, codes, offsets, pat, pc, p);
       let op := match selected with
         | 25 -> slot_call (image, store, p)
+        | 14 -> word_call (image, t, p)
         | _  -> selected;
       let _ := put (image, p, op);
       let _ := save_word (offsets, pc * 4, pos);
@@ -511,17 +518,22 @@ let lower : (bytes, bytes, bytes, u32, u32, u32) -> u32 =
     | true -> (
       let _ := word 3592356672;
       let _ := emit_template (t, 26);
-      emit_template (t, 27)
+      let _ := emit_template (t, 27);
+      word_leaf (t, offsets)
     )
     | false -> (
       let p = 4 + (pc * 5);
       let op = get (image, p);
-      let next := match op < 26 with
-        | true -> (
+      let next := match op with
+        | 28 -> (
+          let _ := branch (2483027968, pos, load_word (t, (word_slot t) - 4));
+          pos + 4
+        )
+        | _ when op < 26 -> (
           let end := pos + (emit_template (t, op));
           end + (suffix (image, offsets, op, p, end))
         )
-        | false -> (
+        | _ -> (
           let arg := load_word (image, p + 1);
           let target := load_word (t, leaf_address (t, op));
           let _ := word (1384120329 + (arg * 32));
@@ -534,8 +546,11 @@ let lower : (bytes, bytes, bytes, u32, u32, u32) -> u32 =
 let prepare_image : (bytes, bytes, bytes, bytes) -> u32 =
   | (image, t, offsets, codes) -> (
     let _ = prepare (t, 0);
+    let _ := word_load (t, 0);
     let ops = bytes "...DSA.MQR....C.LW..";
-    validate (image, offsets, codes, ops, 0, size codes)
+    let n = validate (image, offsets, codes, ops, 0, size codes);
+    let _ := word_find (image, t, 0, n);
+    n
   )
 
 let plan_image : (bytes, bytes, bytes, bytes, u32) -> u32 =
@@ -555,7 +570,7 @@ let main : u32 -> u32 =
   | _ -> (
     let image = alloc 327684;
     let n = count (image, ingest (image, 0));
-    let t = alloc (80 * 26);
+    let t = alloc ((80 * 26) + 436);
     let offsets = alloc (4 * n);
     let codes = alloc n;
     let _ = prepare_image (image, t, offsets, codes);
