@@ -24,9 +24,10 @@ Each shard groups the cases that share a rule.
 A case follows the [shared conventions](../../README.md#authoring) and
 adds these fields before its source.
 
-- `legacy` keeps the id that the case had before this family replaced
+- `legacy` keeps the id that a case had before this family replaced
   `lyren/.x/tests/levels.jsonl` and `tests/compiler/levels/cases.jsonl`,
   such as levels_zero for a row or zero_formation for an adjacent case.
+  A case added since has none.
 - A scenario states its acceptance row in `scenario` and the observation
   that the row expects in `observation`, as independent mathematical
   judgments. Every other case names the scenario that it stands next to
@@ -60,7 +61,7 @@ comment above it names what the dependent fragment still lacks.
 
 ## Adding a case
 
-Take the next unused serial, TYP.LEVEL.063 at this revision. Put the
+Take the next unused serial, TYP.LEVEL.068 at this revision. Put the
 case after the scenario that it stands next to, in the shard of its rule.
 Raise `level_count` in the [replay](../../../../../tests/compiler/levels/replay.lr),
 and list a new shard in `level_shard`.

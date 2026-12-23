@@ -50,9 +50,9 @@ TYP.LEVEL.002 levels_cycle
 
 Every serial from TYP.LEVEL.001 to `level_count` must name one case, and
 each legacy id only one. A case that names a neighbor must follow that
-scenario. The replay writes each id, legacy id and verdict to
-`levels-listing` in its directory. It never chooses a program or an
-answer by id.
+scenario. The replay writes each id, its legacy id if any, and its
+verdict to `levels-listing` in its directory. It never chooses a program
+or an answer by id.
 
 ## Controls
 
@@ -95,6 +95,6 @@ printf 'Tlet observed : type 1 := type 0' | ./cli
 ```
 
 On darwin-01 a replica of the suite whose `build` links Mach-O objects
-with the system linker took 1.3 s of user time and 3.4 s in all,
-including the compilation of the CLI filter and the checks of 53
+with the system linker took 1.3 s of user time and 3.2 s in all,
+including the compilation of the CLI filter and the checks of 58
 sources.
