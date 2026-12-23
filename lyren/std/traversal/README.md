@@ -238,12 +238,18 @@ filter_maps and counters wrap the turned source again, so `reverse` of a
 reversal gives the original order. The scalars of checked text count down too: a pull
 steps back over at most three continuation bytes to the leading byte
 before the cursor and decodes forward from it. The stages that keep
-state count from the front, so a
-traversal with any of them is not
-double-ended; reversing it is refused rather than guessed. Building a
-reversal places one constructor per
-stage in the arena; pulls allocate nothing. [reverse.lr](reverse.lr)
-joins after traversal.lr.
+state count from the front, so a traversal with any of them is not
+double-ended; reversing it is refused rather than guessed. A take or a
+skip over an exact input is the exception, as Rust's Take and Skip are
+double-ended over an ExactSizeIterator: under spans, listings,
+transforms and counters each item is one step of the source's cursor,
+so `settled` reads the budget the take has left and ends the source
+that many steps after the cursor, and moves the cursor past the items a
+skip must still drop. A take or a skip over a filter, a filter_map or
+scalars is not settled, since its stretch of the source is not known.
+Building a reversal places one constructor per stage in the arena, and
+settling a take or a skip as many again; pulls allocate nothing.
+[reverse.lr](reverse.lr) joins after traversal.lr.
 
 `double_ended t` holds the pipeline of `t` with both ends of what it
 has left: the cursor it reached and the bound of its source. A pull from
@@ -252,16 +258,17 @@ alternate, as next_back of DoubleEndedIterator asks, and no item comes
 out twice. A reversed source keeps its order: its front pulls count down.
 Stages apply at both ends as they do for `next`, so a filter's rejection
 or a filter_map's drop is a skip at the end that pulled it. The stages
-that keep state are
-refused, as for
-`reverse`. A pull stores nothing. `rfind_item`, `nth_back` and `rfold`
-are the provided members of DoubleEndedIterator that pull from the back
-only: a search stops at its item and returns the ends left without it,
-so pulls can go on at either end, and a filter's skips are not items.
+that keep state are refused, as for `reverse`, and a take or a skip
+over an exact input is settled into its source first, so its ends are
+those of the stretch it leaves. A pull stores nothing. `rfind_item`,
+`nth_back` and `rfold` are the provided members of DoubleEndedIterator
+that pull from the back only: a search stops at its item and returns
+the ends left without it, so pulls can go on at either end, and a
+filter's skips are not items.
 `ends` is not a traversal, so the other stages and consumers take
 `remaining e`, which moves the source's bound to the back end and places
 one constructor per stage in the arena, as `reverse` does.
-[ends.lr](ends.lr) joins after traversal.lr and sinks.lr.
+[ends.lr](ends.lr) joins after traversal.lr, sinks.lr and reverse.lr.
 
 `rposition_of test t` needs what Rust's rposition asks for, an exact
 length and a back end: `exact_remaining` counts the items left and
@@ -269,9 +276,10 @@ length and a back end: `exact_remaining` counts the items left and
 down, by one for an emission and not at all for a skip, as an exact
 length does. The search stops at the first item from the back that
 passes, with the index `position_of` would give that item, and never
-pulls the items before it. A filter is not exact, and a cycle and the
-stages that keep state have no ends, so for them the search answers
-`not_searchable` before any pull, though Rust gives take, skip and
+pulls the items before it. A take or a skip over an exact input is
+searched in the stretch it leaves. A filter is not exact, and a cycle
+and the other stages that keep state have no ends, so for them the
+search answers `not_searchable` before any pull, though Rust gives
 step_by back ends over an exact input. [rposition.lr](rposition.lr)
 joins after exact.lr and ends.lr.
 
