@@ -14,7 +14,7 @@ Keep multiline input and structured expectations together. Put executable
 adapters in [the runner directory](../runner/). The [specification](../spec/)
 defines the rule. Link to it from the family index below.
 
-This index covers applications and higher kinds. Older fixtures and JSONL manifests
+This index covers applications, higher kinds and natural indices. Older fixtures and JSONL manifests
 still feed other suites. Before retiring one, compare its source bytes,
 context, phase and expected observations. Preserve distinct obligations
 and historical IDs even when two examples share a program. Resolve
@@ -27,6 +27,7 @@ conflicting expectations against the rule before counting either as covered.
 | SYN.APP | [Application](../spec/02-language.md#positional-application) | [Tree product](../runner/matrix.lr) |
 | INF.APP | [Inference across an application](../spec/42-inference.md#inference-across-an-application) | [Shapes](inference/application/shapes.lr), [constraints](inference/application/constraints.lr), [boundaries](inference/application/boundaries.lr) |
 | INF.KIND | [Higher kinds](../spec/42-inference.md#recovering-omitted-constructors) | [Explicit arguments](inference/constructors/explicit.lr), [recovery](inference/constructors/recovery.lr), [constraints](inference/constructors/constraints.lr) |
+| INF.INDEX | [Natural indices](../spec/42-inference.md#recovering-natural-indices) | [Affine](inference/indices/affine.lr), [squares](inference/indices/squares.lr), [systems](inference/indices/systems.lr), [symbolic](inference/indices/symbolic.lr), [retention](inference/indices/retention.lr) |
 
 Start with the first pending observation you can independently check.
 For new families, search the [older corpus](../../../tests/README.md), the
@@ -112,7 +113,7 @@ cat "${common[@]}" "${helpers[@]}" lyren/.x/runner/matrix.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/matrix"
 chmod 700 "$work/replay" "$work/matrix"
 "$work/matrix"
-for shard in lyren/.x/tests/inference/{application,constructors}/*.lr; do
+for shard in lyren/.x/tests/inference/{application,constructors,indices}/*.lr; do
   "$work/replay" < "$shard" >> "$work/cases.log"
 done
 cat "$work/cases.log"

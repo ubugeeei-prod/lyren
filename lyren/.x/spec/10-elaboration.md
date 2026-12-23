@@ -408,6 +408,8 @@ contexts specify those inputs without reserving new source keywords.
 
 ## Runtime indices
 
+[Omitted natural arguments](42-inference.md#recovering-natural-indices) obey the same stability rules.
+
 An immutable value bound by ordinary sequencing may index a type even
 when obtaining it required effects. No special unpacking form is needed.
 For example, the caller supplies a length reader and an operation that

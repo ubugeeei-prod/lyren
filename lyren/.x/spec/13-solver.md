@@ -36,6 +36,10 @@ incremental calls on the same logical input must agree.
   evidence fails the declaration. Unknown leaves the obligation open.
   Explicit proofs remain checkable with search disabled.
 
+For [natural index recovery](42-inference.md#recovering-natural-indices),
+check witness and uniqueness certificates independently of optional
+proof-search budgets. A model is never a choice of an implicit argument.
+
 ## Automatic search
 
 For an omitted proof such as a bound on array access, first check local

@@ -171,6 +171,113 @@ partial applications at a second input type. [Constraint cases](../tests/inferen
 cover rejection, explicit repairs, reversed demands and fresh calls.
 The syntax runner cannot establish inferred types or Core equivalence.
 
+## Recovering natural indices
+
+An omitted natural argument must be determined by the checked application.
+Recover a witness for the original equations and justify its uniqueness.
+A satisfying assignment alone cannot choose a dimension. This applies to
+any eligible natural parameter, including erased parameters. No array,
+matrix, SIMD or library name receives special treatment.
+
+```lr
+let shape := {n @ 0 : nat} -> array u8 (2 * n) -> array u8 n
+
+let target :=
+  | (reshape : shape) (xs : array u8 12) -> reshape xs
+```
+
+The application supplies `n := 6`. Its result is `array u8 6`. With input
+length `2 * k + 2` the witness is `k + 1` for every natural k. The call
+performs no search, division or length test at runtime.
+
+### Constraint collection
+
+1. Start with independently known signatures and checked structural
+   equations from the [whole application](#inference-across-an-application).
+   Substitute written arguments first. Collect all demands on each fresh
+   unknown, including from later arguments and an independent result
+   expectation. Never use arithmetic to rank overloads, choose a dictionary
+   or change a checked generic body at a caller.
+2. Separate omitted indices from rigid parameters and stable
+   [runtime snapshots](10-elaboration.md#runtime-indices). Use only
+   checked facts in scope at the solution site. Do not execute a read,
+   identify two reads or generalize a branch assumption. An inconsistent
+   local context cannot supply a dimension by vacuous uniqueness.
+3. Normalize exact natural constants, successor, addition and products
+   with a known nonnegative integer coefficient. Keep variables in binder
+   order and combine coefficients with unbounded precision. Revisit
+   blocked equations after substitution. For example, `n * m = 12`
+   becomes linear when a later input establishes `m = 3`. Do not treat
+   machine arithmetic, saturating subtraction, rounding or a user
+   overload as natural arithmetic by spelling.
+4. Solve connected linear constraints together over nonnegative integers.
+   For each admitted rigid environment require existence of a solution
+   and agreement of any two solutions on every index being filled.
+   Check both properties against all original constraints. A supported
+   subsystem may determine a candidate if every remaining equation is
+   then independently discharged. Do not divide by a possibly zero
+   coefficient or turn rational solutions into natural witnesses.
+
+For `n + m = 0`, both values are zero. For `n + m = 16`, request just
+one dimension. Adding `2 * n + m = 21` gives `n = 5` and `m = 11` in
+either input order. Replacing 2 by 3 gives no integral solution.
+
+### Certified inverses
+
+Beyond linear arithmetic, admit only inverse rules in the defining
+profile. A rule identifies the resolved operation, its domain and fixed
+arguments, a terminating recovery procedure and checked evidence for
+the forward equation and uniqueness on that domain. A negative answer
+requires a checked exclusion. A partial rule may decline to decide.
+Validate dependencies independently of the rule under consideration.
+Pin the rule set with the producer. An import cannot extend it.
+
+The initial nonlinear rule handles a natural square, including two
+occurrences of the same unknown in multiplication. For a closed target
+L compute an exact integer root r with `r*r <= L < (r+1)*(r+1)`.
+Equality supplies the witness. Strict inequality on the left excludes
+every natural root by strict monotonicity. Zero is admissible.
+For a symbolic target convertible to the square of a known natural,
+use that term and square injectivity. Do not factor an unconstrained
+product of two different unknowns, guess the inverse of an opaque
+function or try arbitrary user lemmas. A disagreement between verified
+rules is a checking failure. Rule order cannot select program meaning.
+
+### Evidence and execution
+
+Use a fixed, versioned decision procedure for this inference fragment,
+separate from optional lemma search. [Tono](13-solver.md) may produce
+certificates. The elaborator reconstructs a scoped, total natural term
+and independently checks the evidence. Preserve explicit witnesses.
+Prefer a normalized affine expression when available, otherwise require
+a reproducible witness in the supported pure index language. Check all
+solutions for scope, relevance and dependency cycles before insertion.
+An interrupted decision is incomplete. Never fall back to a guess.
+
+Recheck the explicit application. When conversion does not suffice,
+reconstruct the exact natural equality and congruence for the affected
+family. Insert explicit Core transport only with a checked
+[identity of runtime representation](27-transport.md#admissible-execution).
+This rule neither reflects paths into conversion nor authorizes a cast
+between nominal types. If the transport changes executable behavior,
+require an explicit operation. Keep the same obligations for handwritten
+and inferred arguments. Erasure cannot remove a required length, live
+loan, drop or effect. A retained argument must be available as a constant
+or an existing runtime value. Require explicit computation for additional
+runtime arithmetic. Check storage bounds separately.
+
+Distinguish checked impossibility, proven ambiguity and a blocked
+unsupported equation. Request the smallest missing argument for the
+latter two at the boundary. A runtime guard may check an operation on
+already determined types. It cannot fill an unknown shape. Expose the
+witness and its dependencies in expanded previews. Reuse the checked
+term for specialization. Eliminating a bounds check or changing a
+layout still requires its own evidence.
+
+See [INF.INDEX](../tests/README.md#finding-work) and the existing
+[opaque family control](../tests/inference/application/constraints.lr)
+INF.APP.014. These cases specify the full language.
+
 ## Producer-owned public inference
 
 For each package instance and supported configuration, the defining
