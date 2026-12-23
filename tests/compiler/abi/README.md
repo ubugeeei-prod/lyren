@@ -8,7 +8,10 @@ each compiled by the suite's C0 and run once with
 program's stdin continues with one NUL byte and the checked-in seed
 [linux0.static](../../../lyren/bootstrap/b0/mlir/), an ELF64 x86-64
 executable. Each run must exit 0 with empty stderr and its listing must
-match its file. Separate units keep each below C0's source limit.
+match its file. Separate units keep each below C0's source limit, and the
+records and calls unit goes through `lyren/build/native/bind_input.lr`
+first, as the test linker's does, which drops indentation and whole-line
+comments and leaves the image the same.
 
 | Program | Sources after [words.lr](words.lr) | Listing |
 | --- | --- | --- |
