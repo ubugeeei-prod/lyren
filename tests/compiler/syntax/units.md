@@ -117,7 +117,13 @@ for scopes.lr, and aligned.lr writes their layouts: on 59518187 sources
 takes 80,275 instead of 80,971, scopes 70,855 and aligned 79,545. The
 book's read_text with a body then added a declaration across lines to
 effects and its layout to aligned: effects takes 71,378, aligned 80,007.
-Measure the trimmed unit of each program before the library grows.
+The trim then began to drop the spaces between tokens, so C0's limit of
+21,999 tokens, past which it reports E5, binds before its byte limit. On
+30e1d194 drawn took 21,750 tokens, though it never calls kept_tree, so
+kept_tree moved to laid.lr beside the comparison of string bytes: drawn
+takes 21,642 tokens, aligned 21,768 and relaid, now the tightest, 21,845.
+Measure the trimmed bytes and the tokens of each program before the
+library grows.
 
 ## Run on Apple silicon
 
