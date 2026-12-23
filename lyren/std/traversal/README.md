@@ -257,6 +257,11 @@ both parts are: reversed, it is a new chain, built by `chain`, of the
 reversal of `other` from where it starts and then that of the input
 from its cursor; once the chain has switched, only `other` is left to
 reverse. A chain still has no ends, since `ends` holds one source.
+step_by over an exact input reverses too, as Rust's StepBy does: its
+last item is the last one aligned with the stride, so the reversal is
+a step_by of the reversed input, with a state of its own, that first
+drops the items after it. Its ends are refused, since a back pull
+would have to find that alignment again after every front pull.
 Building a reversal places one constructor per stage in the arena,
 settling a take or a skip as many again, and a reversed chain its own
 state of two words; pulls allocate nothing.
@@ -291,8 +296,8 @@ pulls the items before it. A take or a skip over an exact input is
 searched in the stretch it leaves. A filter is not exact, and a cycle
 and the other stages that keep state have no ends, so for them the
 search answers `not_searchable` before any pull, though Rust gives
-step_by back ends over an exact input. [rposition.lr](rposition.lr)
-joins after exact.lr and ends.lr.
+step_by back ends over an exact input; here it only reverses.
+[rposition.lr](rposition.lr) joins after exact.lr and ends.lr.
 
 The [operations programs](../../.x/tests/operations/README.md) check
 take, count, fold and zip against their rows, find and any against the
