@@ -13,7 +13,7 @@ source bytes and the observation that
 | EFF.STAGE | [comptime](../../tests/effects/staging/comptime.lr), [quotation](../../tests/effects/staging/quotation.lr), [conversion](../../tests/effects/staging/conversion.lr), [initialization](../../tests/effects/staging/initialization.lr) | R037–R042, R157, P04a/b, P05a/b |
 | RUN.NUM | [addition](../../tests/evaluation/numbers/addition.lr), [division](../../tests/evaluation/numbers/division.lr), [widths](../../tests/evaluation/numbers/widths.lr), [exact](../../tests/evaluation/numbers/exact.lr), [floats](../../tests/evaluation/numbers/floats.lr), [approximation](../../tests/evaluation/numbers/approximation.lr), [constructions](../../tests/evaluation/numbers/constructions.lr) | R096–R121, R123, R125–R138, R155, P01–P03, U255, F64_1 |
 | RUN.EVAL | [sharing](../../tests/evaluation/terms/sharing.lr), [order](../../tests/evaluation/terms/order.lr), [clauses](../../tests/evaluation/terms/clauses.lr), [application](../../tests/evaluation/terms/application.lr) | R142–R154, R156 |
-| SYN.LIT | [numerals](../../tests/syntax/literals/numerals.lr), [values](../../tests/syntax/literals/values.lr), [ranges](../../tests/syntax/literals/ranges.lr), [bytes](../../tests/syntax/literals/bytes.lr) | R124, R189–R193, R203, P00, P10–P13, P19, X255 |
+| SYN.LIT | [numerals](../../tests/syntax/literals/numerals.lr), [values](../../tests/syntax/literals/values.lr), [ranges](../../tests/syntax/literals/ranges.lr), [bytes](../../tests/syntax/literals/bytes.lr), [characters](../../tests/syntax/literals/characters.lr), [text](../../tests/syntax/literals/text.lr) | R124, R189–R203, P00, P09–P13, P15, P19, X255 |
 
 ## Reading a case
 
@@ -54,17 +54,19 @@ let byte_wraps := (
 
 The reader refuses rather than guesses. A plain string holds printable
 ASCII without a backslash or a dollar sign. A raw string opens with
-three quotes and a line break, holds printable ASCII and spaces without
-three quotes in a row, and closes on a line of spaces and three quotes.
-Every content line starts with that indentation or is blank, and the
-last line break belongs to the delimiter, as `syntax_contents` in
-[text.lr](../../../syntax/text.lr) reads it. [ids.lr](ids.lr) checks the
-shape of every ID, keeps each case ID once and each case in its shard's
-family. A shard has at most 65,535 bytes. A refusal names the shard and
-line on standard error and stops the run before any audit or adapter.
-Sources with tabs, carriage returns, bytes above 127 or a value with
-escapes stay in [tests/cases](../../../../tests/cases/) until the reader
-decodes them.
+three quotes and a line break, holds printable ASCII, spaces and
+well-formed UTF-8 without three quotes in a row, and closes on a line
+of spaces and three quotes. Every content line starts with that
+indentation or is blank, and the last line break belongs to the
+delimiter, as `syntax_contents` in [text.lr](../../../syntax/text.lr)
+reads it. [ids.lr](ids.lr) checks the shape of every ID, keeps each case
+ID once and each case in its shard's family. A shard has at most 65,535
+bytes. A refusal names the shard and line on standard error and stops
+the run before any audit or adapter. Sources with tabs, carriage returns
+or malformed UTF-8 and values with escapes stay in
+[tests/cases](../../../../tests/cases/) until the reader decodes them.
+R204's source is a lone ff byte on purpose, which no raw string can
+hold, so it stays a file.
 
 ## Replay
 
@@ -236,3 +238,31 @@ products of texts and the runner gives back as the JSON arrays that the
 rows held. The literal adapter answers `unsupported` for all fourteen.
 R139, R140 and R141, the scale, range and generalization of numbers,
 stay for the numeric shards.
+
+## Text
+
+The laws R194–R202 complete the rule index's group of literals and
+characters, so they joined SYN.LIT with the pairs P09 and P15: the
+scalar of a char in characters.lr, the bytes of text beside R203 in
+bytes.lr, and decoding, views, indexing, graphemes, normalization and
+ASCII in text.lr. R201 and P09b both reject `'ab'` but differ by P09b's
+annotation, so they stay apart. R194, R200 and R202 hold UTF-8 beyond
+ASCII, which the reader decodes as the lexer does. No stage checks any
+of the thirteen for its rule:
+
+- The literal adapter answers `unsupported` for all thirteen.
+- With `D` the dependent checker stops at the opening quote of each char
+  and text literal (E30) and at R197's `| ->` (E31), which the compiler
+  adapter counts as unsupported.
+- In the next dialect `let s := "abc"` is accepted, but the lexer reads
+  no char literal, so `let x : char := 'a'` and `'ab'` stay
+  `unsupported tree@0`, and `let x : array u8 4 := "abcd"` stops the
+  checker at the array (`unsupported type@8`).
+
+Chapter 14 states every law here, but no rule lets a text literal
+elaborate at an array, so P15a's acceptance comes from the pair alone.
+`utf8.decode`, `str.view`, `own` and `ascii_str` are names of the
+earlier draft. [Chapter 43](../../spec/43-operations.md) decodes with
+`text.from_utf8` and iterates with `text.graphemes`. R200 observes only
+the nfc half of its law, and no case compares the two spellings without
+nfc or writes a code point past U+10FFFF as a char.
