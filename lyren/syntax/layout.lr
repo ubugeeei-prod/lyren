@@ -56,22 +56,23 @@ let default_layout :=
       | _   -> layout_space
 
 // A dot (46) or a ? (63) keeps one space after a token that would read
-// differently against it. The closing quotes of a multiline string (3) end
-// it only before a space, a line break or a closing delimiter, and a number
-// (2) would take a dot and a digit after it as its point, so x.0 . 1 must
-// not become x.0.1. After 0x a hex digit counts, as in 0x1 . f.
+// differently against it. The closing quotes of a multiline string end it
+// only before a space, a line break or a closing delimiter, and a number
+// would take a dot and a digit after it as its point, so x.0 . 1 must not
+// become x.0.1. After 0x a hex digit counts, as in 0x1 . f.
 let layout_apart :=
-  | (b : bytes) (i previous kind : u32) : bool -> match previous with
-    | 2 when kind == 46 -> (
-      let number := token_start b (i - 1);
-      let hex := (source_byte b (number + 1)) == 120;
-      let after := source_byte b (token_start b (i + 1));
-      lex_figure after hex
-    )
-    | 3 -> match kind with
+  | (b : bytes) (i previous kind : u32) : bool -> match true with
+    | _ when previous == token_string -> match kind with
       | 46 -> spans_lines b (i - 1)
       | 63 -> spans_lines b (i - 1)
       | _  -> false
+    | _ when previous == token_number -> match kind with
+      | 46 -> (
+        let number := token_start b (i - 1);
+        let hex := (source_byte b (number + 1)) == 120;
+        lex_figure (source_byte b (token_start b (i + 1))) hex
+      )
+      | _ -> false
     | _ -> false
 
 let layout_defaults :=
@@ -107,15 +108,18 @@ let first_token :=
 let layout_broken :=
   | (b : bytes) (node : u32) : bool -> match node with
     | 0 -> false
-    | _ -> match node_kind b node with
-      | 3  -> layout_broken b (next_sibling b node)
-      | 10 -> true
-      | 12 -> true
-      | 17 -> true
-      | 24 -> true
-      | _  -> match layout_broken b (first_child b node) with
-        | true  -> true
-        | false -> layout_broken b (next_sibling b node)
+    | _ -> (
+      let kind := node_kind b node;
+      match true with
+        | _ when kind == tree_string   -> layout_broken b (next_sibling b node)
+        | _ when kind == tree_clauses  -> true
+        | _ when kind == tree_match    -> true
+        | _ when kind == tree_sequence -> true
+        | _ when kind == tree_sum      -> true
+        | _ -> match layout_broken b (first_child b node) with
+          | true  -> true
+          | false -> layout_broken b (next_sibling b node)
+    )
 
 let layout_children :=
   | (b : bytes) (node line : u32) : u32 -> match node with
@@ -197,12 +201,13 @@ let spans_lines :=
   | (b : bytes) (token : u32) : bool ->
     holds_byte b (token_start b token) (token_end b token) 10
 
-// The name raw makes a string on its own line raw, so a string (3) that
+// The name raw makes a string on its own line raw, so a string that
 // follows a name raw as a token of its own was on a later line, and the
 // layout keeps a line break before it.
 let after_raw :=
-  | (b : bytes) (token : u32) : bool -> match token_kind b token with
-    | 3 when 0 < token -> (
+  | (b : bytes) (token : u32) : bool -> match true with
+    | _ when token == 0 -> false
+    | _ when (token_kind b token) == token_string -> (
       let start := token_start b (token - 1);
       let word := load_word b (syntax_source_base + start);
       match (token_end b (token - 1)) - start with
@@ -282,10 +287,11 @@ let layout_elements :=
   | (b : bytes) (element indent : u32) : u32 -> match element with
     | 0 -> 0
     | _ -> (
-      let _ := match node_kind b element with
-        | 12 -> layout_list b (first_child b element) indent
-        | 24 -> layout_clauses b (first_child b element) indent
-        | _  -> (
+      let kind := node_kind b element;
+      let _ := match true with
+        | _ when kind == tree_clauses -> layout_list b (first_child b element) indent
+        | _ when kind == tree_sum     -> layout_clauses b (first_child b element) indent
+        | _ -> (
           let _ := set_layout b (first_token b element) layout_line indent;
           layout_walk b element indent
         );
@@ -300,10 +306,11 @@ let layout_group :=
     match layout_broken b content with
       | false -> layout_children b content line
       | true  -> (
-        let listed := match node_kind b content with
-          | 9  -> first_child b content
-          | 10 -> first_child b content
-          | _  -> content;
+        let kind := node_kind b content;
+        let listed := match true with
+          | _ when kind == tree_tuple    -> first_child b content
+          | _ when kind == tree_sequence -> first_child b content
+          | _ -> content;
         let _ := layout_elements b listed (line + 1);
         let close := token_at b ((node_end b node) - 1) 0 (token_count b);
         set_layout b close layout_line line
@@ -314,15 +321,18 @@ let layout_group :=
 // declaration, the line of a match or the line of an element. A string
 // keeps every byte, the holes in it included.
 let layout_walk :=
-  | (b : bytes) (node line : u32) : u32 -> match node_kind b node with
-    | 3  -> 0
-    | 8  -> layout_group b node line
-    | 12 -> layout_list b (first_child b node) (line + 1)
-    | 27 -> layout_prefix b node line
-    | 29 -> layout_group b node line
-    | 30 -> layout_index b node line
-    | 34 -> layout_prefix b node line
-    | _  -> layout_children b (first_child b node) line
+  | (b : bytes) (node line : u32) : u32 -> (
+    let kind := node_kind b node;
+    match true with
+      | _ when kind == tree_string   -> 0
+      | _ when kind == tree_group    -> layout_group b node line
+      | _ when kind == tree_brackets -> layout_group b node line
+      | _ when kind == tree_clauses  -> layout_list b (first_child b node) (line + 1)
+      | _ when kind == tree_prefix   -> layout_prefix b node line
+      | _ when kind == tree_spread   -> layout_prefix b node line
+      | _ when kind == tree_index    -> layout_index b node line
+      | _ -> layout_children b (first_child b node) line
+  )
 
 // A prefix operator or a spread stays against its operand, as in -0.0 and
 // (..base, y := 2).
@@ -354,15 +364,17 @@ let layout_declarations :=
       layout_declarations b (next_sibling b declaration) false
     )
 
-// A standalone clause list starts at the margin.
+// The parser gives the root of a unit of declarations detail 1. A
+// standalone clause list starts at the margin.
 let layout_root :=
   | (b : bytes) (root : u32) : u32 -> (
     let first := first_child b root;
-    match node_detail b root with
-      | 1 -> layout_declarations b first true
-      | _ -> match node_kind b first with
-        | 12 -> layout_list b (first_child b first) 0
-        | _  -> layout_walk b first 0
+    let unit := (node_detail b root) == 1;
+    let listed := (node_kind b first) == tree_clauses;
+    match true with
+      | _ when unit   -> layout_declarations b first true
+      | _ when listed -> layout_list b (first_child b first) 0
+      | _ -> layout_walk b first 0
   )
 
 let layout_break :=
