@@ -319,21 +319,21 @@ and [the target cases](../tests/defaults/products.jsonl).
 
 | Source | Rule | Page | Observation |
 | --- | --- | --- | --- |
-| [R226](../../../tests/cases/R226.lr) | [Scripts](index.json#L1356) | 383 | [value](../../../tests/cases.jsonl#L35) |
-| [R227](../../../tests/cases/R227.lr) | [Arrows](index.json#L1362) | 383 | [check](../../../tests/cases.jsonl#L36) |
-| [R228](../../../tests/cases/R228.lr) | [Identifiers](index.json#L1368) | 383 | [value](../../../tests/cases.jsonl#L37) |
-| [R229](../../../tests/cases/R229.lr) | [Chains](index.json#L1374) | 383 | [trace](../../../tests/cases.jsonl#L38) |
-| [R230](../../../tests/cases/R230.lr) | [Precedence](index.json#L1380) | 384 | [parse](../../../tests/cases.jsonl#L39) |
-| [R231](../../../tests/cases/R231.lr) | [Mixfix](index.json#L1386) | 384 | [parse](../../../tests/cases.jsonl#L40) |
-| [R232](../../../tests/cases/R232.lr) | [Associativity](index.json#L1392) | 384 | [parse](../../../tests/cases.jsonl#L41) |
-| [R233](../../../tests/cases/R233.lr) | [Transitivity](index.json#L1398) | 384 | [parse](../../../tests/cases.jsonl#L42) |
-| [R234](../../../tests/cases/R234.lr) | [Cycles](index.json#L1404) | 385 | [check](../../../tests/cases.jsonl#L43) |
-| [R235](../../../tests/cases/R235.lr) | [Unordered operators](index.json#L1410) | 385 | [check](../../../tests/cases.jsonl#L44) |
-| [R236](../../../tests/cases/R236.lr) | [Imports](index.json#L1416) | 385 | [check](../../../tests/cases.jsonl#L45) |
-| [R237](../../../tests/cases/R237.lr) | [Partial application](index.json#L1422) | 386 | [value](../../../tests/cases.jsonl#L46) |
-| [R238](../../../tests/cases/R238.lr) | [Overloading](index.json#L1428) | 386 | [value](../../../tests/cases.jsonl#L47) |
-| [R239](../../../tests/cases/R239.lr) | [Recovery](index.json#L1434) | 386 | [parse](../../../tests/cases.jsonl#L48) |
-| [R240](../../../tests/cases/R240.lr) | [Formatting](index.json#L1440) | 386 | [property](../../../tests/cases.jsonl#L49) |
+| [R226](../tests/syntax/operators/names.lr#L9) | [Scripts](index.json#L1356) | 383 | [value](../tests/syntax/operators/names.lr#L18) |
+| [R227](../tests/syntax/operators/names.lr#L23) | [Arrows](index.json#L1362) | 383 | [check](../tests/syntax/operators/names.lr#L32) |
+| [R228](../tests/syntax/operators/names.lr#L37) | [Identifiers](index.json#L1368) | 383 | [value](../tests/syntax/operators/names.lr#L46) |
+| [R229](../tests/syntax/operators/precedence.lr#L12) | [Chains](index.json#L1374) | 383 | [trace](../tests/syntax/operators/precedence.lr#L22) |
+| [R230](../tests/syntax/operators/precedence.lr#L27) | [Precedence](index.json#L1380) | 384 | [parse](../tests/syntax/operators/precedence.lr#L37) |
+| [R231](../tests/syntax/operators/precedence.lr#L42) | [Mixfix](index.json#L1386) | 384 | [parse](../tests/syntax/operators/precedence.lr#L52) |
+| [R232](../tests/syntax/operators/precedence.lr#L56) | [Associativity](index.json#L1392) | 384 | [parse](../tests/syntax/operators/precedence.lr#L66) |
+| [R233](../tests/syntax/operators/precedence.lr#L71) | [Transitivity](index.json#L1398) | 384 | [parse](../tests/syntax/operators/precedence.lr#L81) |
+| [R234](../tests/syntax/operators/precedence.lr#L86) | [Cycles](index.json#L1404) | 385 | [check](../tests/syntax/operators/precedence.lr#L96) |
+| [R235](../tests/syntax/operators/precedence.lr#L101) | [Unordered operators](index.json#L1410) | 385 | [check](../tests/syntax/operators/precedence.lr#L111) |
+| [R236](../tests/syntax/operators/precedence.lr#L116) | [Imports](index.json#L1416) | 385 | [check](../tests/syntax/operators/precedence.lr#L126) |
+| [R237](../tests/syntax/operators/resolution.lr#L10) | [Partial application](index.json#L1422) | 386 | [value](../tests/syntax/operators/resolution.lr#L19) |
+| [R238](../tests/syntax/operators/resolution.lr#L24) | [Overloading](index.json#L1428) | 386 | [value](../tests/syntax/operators/resolution.lr#L33) |
+| [R239](../tests/syntax/operators/resolution.lr#L38) | [Recovery](index.json#L1434) | 386 | [parse](../tests/syntax/operators/resolution.lr#L48) |
+| [R240](../tests/syntax/operators/resolution.lr#L52) | [Formatting](index.json#L1440) | 386 | [property](../tests/syntax/operators/resolution.lr#L62) |
 
 ## Syntax scope
 
