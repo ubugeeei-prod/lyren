@@ -168,9 +168,52 @@ let limits_repairs :=
     limits_repaired b out (limits_unnamed 1024) (limits_unnamed 1025) "unnamed"
   )
 
+// (x; x; ...; last) with count names x before the last. Its layout puts each
+// element on a line of its own between the lines of the parentheses: two
+// bytes for each parenthesis line, five for each x and three more than the
+// last name, so 5 * count + 7 bytes and the name.
+let limits_laid :=
+  | (count : u32) (last : bytes) : bytes ->
+    check_join "(" (limits_nest "x;" (check_join last ")") "" count)
+
+// A layout fails as a whole once its text outgrows the output buffer, and
+// the same buffer then holds the next layout. A buffer of 1,032 bytes holds
+// 1,024 after its header: 203 elements and yz fill it, and xyz takes one
+// byte more. Each tree is complete, so only the text can fail.
+let limits_layout :=
+  | (b : bytes) : u32 -> (
+    let out := alloc 1032;
+
+    let fits := syntax_parse_text b (limits_laid 203 "yz");
+
+    let _ := check_require "layout" (syntax_complete b) "recovered";
+
+    let _ := check_require "layout" (syntax_format b out fits) "no layout";
+
+    let written := output_length out;
+
+    let _ := check_require "layout" (written == 1024) "laid out another size";
+
+    let past := syntax_parse_text b (limits_laid 203 "xyz");
+
+    let _ := check_require "layout" (syntax_complete b) "recovered";
+
+    let overflowed := opposite (syntax_format b out past);
+
+    let _ := check_require "layout" overflowed "laid out past the buffer";
+
+    let again := syntax_parse_text b "x | y";
+
+    let _ := check_require "layout" (syntax_format b out again) "no layout after";
+
+    let text := format_copy out;
+
+    check_require "layout" (check_same text "x | y\n" 0) "wrong layout after"
+  )
+
 // Each mode runs in its own process to stay well within the native
-// instruction budget: n for nesting and height, s for the source and
-// repairs, t for tokens and h for the steps and tokens of holes.
+// instruction budget: n for nesting and height, s for the source, repairs
+// and layout text, t for tokens and h for the steps and tokens of holes.
 let main :=
   | (_ : u32) -> (
     let mode := read 0;
@@ -184,7 +227,8 @@ let main :=
       | 115 -> (
         let _ := limits_source b out;
         let _ := limits_repairs b out;
-        check_put "limits: source and repairs, with layouts\n"
+        let _ := limits_layout b;
+        check_put "limits: source, repairs and layout text, with layouts\n"
       )
       | 116 -> (
         let _ := limits_tokens b out;
