@@ -15,7 +15,7 @@ Keep multiline input and structured expectations together. Put executable
 adapters in [the runner directory](../runner/). The [specification](../spec/)
 defines the rule. Link to it from the family index below.
 
-This index covers selected syntax, inference and resource rules. Older fixtures and JSONL manifests
+This index covers selected syntax, inference, effect and resource rules. Older fixtures and JSONL manifests
 still feed other suites. Before retiring one, compare its source bytes,
 context, phase and expected observations. Preserve distinct obligations
 and historical IDs even when two examples share a program. Resolve
@@ -25,6 +25,7 @@ conflicting expectations against the rule before counting either as covered.
 
 | Family | Owner | Inputs |
 | --- | --- | --- |
+| EFF.FAIL | [Typed failure composition](../spec/21-resources.md#typed-failure-composition) | [syntax](effects/failure/syntax.lr), [propagation](effects/failure/propagation.lr), [identity](effects/failure/identity.lr), [selection](effects/failure/selection.lr), [scopes](effects/failure/scopes.lr), [values](effects/failure/values.lr), [boundaries](effects/failure/boundaries.lr), [ownership](effects/failure/ownership.lr) |
 | SYN.APP | [Application](../spec/02-language.md#positional-application) | [Tree product](../runner/matrix.lr) |
 | SYN.INPUT | [One application rule](../spec/04-typed-clauses.md#one-application-rule) | [Clause inputs](syntax/inputs/arity.lr), [annotations](syntax/inputs/components.lr) |
 | INF.PAT | [Pattern annotations](../spec/04-typed-clauses.md#pattern-annotations) | [Components](inference/patterns/components.lr), [contexts and previews](inference/patterns/contexts.lr) |
@@ -48,7 +49,7 @@ against the current chapter, including any later overrides.
 ```bash
 git grep -n -E '^#{1,3} ' -- 'lyren/.x/spec/[0-9]*.md'
 git grep -n '^| D' -- lyren/.x/spec/37-decisions.md
-git grep -n 'pending' -- 'lyren/.x/tests/inference/*/*.lr' 'lyren/.x/tests/ownership/*/*.lr' 'tests/compiler/*/rows.txt'
+git grep -n 'pending' -- 'lyren/.x/tests/inference/*/*.lr' 'lyren/.x/tests/ownership/*/*.lr' 'lyren/.x/tests/effects/*/*.lr' 'tests/compiler/*/rows.txt'
 ```
 
 The chapter number is a reading order. D numbers identify historical
@@ -220,7 +221,7 @@ cat lyren/syntax/arena.lr "$e"/{tree,arena,words,types,scope,ownership,effects}.
 chmod 700 "$work"/{cases,replay,matrix,parse,groups,check}
 "$work/matrix"
 printf U > "$work/lists"
-families=(inference/{application,constructors,indices,patterns} ownership/{evidence,resources} syntax/inputs)
+families=(inference/{application,constructors,indices,patterns} ownership/{evidence,resources} syntax/inputs effects/failure)
 for family in "${families[@]}"; do
   for shard in lyren/.x/tests/"$family"/*.lr; do
     printf T | cat - "$shard" | "$work/cases" | tee -a "$work/lists"

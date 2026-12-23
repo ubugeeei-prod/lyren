@@ -79,6 +79,9 @@ pure bindings. Require an annotation at an escaping boundary if no unique
 representable principal contract exists. Never silently close an unknown
 callback row to pure. Separate row parameters erase after checking.
 
+See [typed failure composition](21-resources.md#typed-failure-composition)
+for non-resuming requests, selective removal and capture into data.
+
 ## Handler values
 
 A handler is an ordinary value. Constructing, binding or passing one does

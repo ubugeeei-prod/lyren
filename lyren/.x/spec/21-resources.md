@@ -13,20 +13,167 @@ A slash on a function result describes operations that invocation can request. `
 
 Sequence combines the effects of reachable computations. A match includes all reachable alternatives even though only one runs. Resolve unhandled operations at invocation, including operations in closures. The nearest handler handles a request or delegates to an outer implementation. Default resumption re-enters the same handler. The implementation can receive the remaining computation, decline to resume it where permitted, or consume it once. Do not duplicate a captured frame by default. Retry constructs another computation.
 
-```text
-let checked =
-  | path -> (
-    let _ = with attempt;
-    validate (parse (read path))
-  )
-```
-
-[Panic-free safe code](30-execution.md#panic-free-safe-code) forbids
-partial extraction and implicit aborts. A plain let binds the whole result. Postfix `?` takes the success payload or requests failure. Combine distinct failure types as distinguishable alternatives, deduplicating equal types. `attempt` turns the enclosed failure into result data without hiding unrelated effects. Scoped escape, failure, abandonment and cancellation all count as exits for ownership.
-
 Ordinary arguments are strict. A `lazy (a / e)` parameter delays evaluation and carries the latent effect. `force` consumes that computation. Share its result by binding it. Repeated execution uses an ordinary function. Only explicit memoization reuses a keyed result. An unused lazy argument must be safe to abandon. For Boolean conjunction, false can ignore the delayed right side. For disjunction, true can ignore it. The evaluation behavior follows from the parameter and clauses, without a special short-circuit evaluation mode imposed on all overloads.
 
 An update to region r has effect `state r`. Hide it at a function boundary only if the state cannot be observed or escape. A caller's borrowed storage is observable. A total local-state calculation may participate in conversion only through a justified pure interpretation. Neither hidden allocation costs nor possible divergence disappear with local state.
+
+### Typed failure composition
+
+```lr
+let combine :=
+  | (read : unit -> result u8 u16 / io)
+    (parse : u8 -> result u8 u32) -> (
+      let bytes := read ()?;
+      parse bytes?
+    )
+
+let check :=
+  | (x : result u8 u16) (y : result u8 u32) ->
+    with attempt (let _ := x?; y?)
+```
+
+Calling combine with both arguments returns a byte and can request
+`io, fail u16, fail u32`. Calling check returns
+`result u8 (u16 | u32)`. If both inputs are errors, the first request
+wins. The second argument has already been evaluated by the caller.
+
+A `result a e` is ordinary data with alternatives `ok` carrying a and
+`err` carrying e. A computation returning it may independently have
+effects. Binding, passing and returning the value leave it intact.
+`fail e` in a row is one instance of a non-resuming operation indexed by
+the payload type e. In a term, `fail value` requests that instance with
+the evaluated payload. Its absent success permits any required result
+type. It cannot inhabit a pure proof or install an unchecked assumption.
+
+**Propagation.** Check one postfix question mark as the following match
+with fresh binders and the standard resolved operations. Local names cannot redirect the expansion.
+
+```lr
+match input with
+  | ok value -> value
+  | err cause -> fail cause
+```
+
+1. Evaluate the operand once. Keep its effects and select exactly one
+   arm. Move the chosen payload according to its usage. On failure
+   abandon the protected continuation up to the nearest matching handler.
+   Skip subsequent work there and execute required cleanup. A failure
+   handler cannot resume that continuation. A retry starts fresh work.
+2. The operator applies to the preceding application. `read path?`
+   propagates the result of the call and `read (path?)` propagates the
+   argument first. `job.await?` propagates after awaiting. Each mark in
+   `x??` removes one result layer. A surrounding pipe sees the success.
+   Reject non-results including options. Choose the error explicitly
+   with a match. Never insert a conversion, handler or propagation mark.
+3. Keep the request unless impossible by the existing reachability
+   rules. The standard empty type `never` has no constructors. Propagating
+   `result a never` needs no failure instance. A private type with no
+   visible constructors is not thereby empty. Do not consult an opaque
+   producer's implementation to narrow its contract.
+4. Respect [panic-free execution](30-execution.md#panic-free-safe-code).
+   A closed boundary must allow or handle every remaining instance. A
+   statically refuted operation stays invalid under a handler.
+
+**Identity.** Compose requests by [row union](28-computation.md#effects).
+Use checked type conversion, including transparent aliases. Distinct
+nominal declarations remain distinct even with the same layout. A path,
+coercion, common spelling or shared diagnostic code never merges domains.
+An explicit `fail (a | b)` is one instance. It cannot discharge either
+`fail a` or `fail b`. Preserve duplicates and branch order inside a
+payload sum. Repeated requests of the same type contribute one possible
+effect and retain every actual occurrence, ownership transfer and cost.
+
+**Capture.** Use the ordinary [handler scope](28-computation.md#handler-values).
+The standard handler family supports these two applications. Resolve it
+by binding identity. The words attempt, ok, err and never introduce no
+keywords. A handler receives only requests executed while installed.
+
+| Protected expression with success type t | Result | Removed instances |
+| --- | --- | --- |
+| `with attempt (body)` | `result t e` | All statically determined failures, combined as e below |
+| `with (attempt a) (body)` | `result t a` | Exactly `fail a` |
+
+For a selector, a missing instance is legal. On normal completion return
+`ok` of the entire body value, including any returned result. On the
+first selected request return `err` of its payload, injected as necessary.
+An unmatched request leaves this scope for its enclosing handler. The
+sequence form `let _ := with attempt;` protects the remaining sequence
+only. Function creation and future construction retain their latent rows.
+An outer failure, cancellation, scoped escape or unrelated effect is never
+implicitly converted into an error value.
+
+**Making a sum.** Compute the least failure set of the protected body
+before weakening to an ambient allowance. Determine the mapping once at
+the handling site. A wider expected result cannot choose different tags.
+
+* Zero distinct domains give `never`. One gives the domain itself.
+* For two or more distinct domains, use their canonical row order and
+  construct an ordinary right-associated binary sum. For a, b, c in
+  that order, the injections are `inl x`, `inr (inl y)` and
+  `inr (inr z)`. Each domain is an indivisible leaf, even when itself
+  a sum. Never reassociate a leaf or remove a duplicate inside it.
+* Order domains by structural comparison of normalized interface keys.
+  Compare head identity first, then parameters left to right. Compare
+  natural indices numerically, so `u8`, `u16`, `u32` occur in that order.
+  Use fully qualified defining identities for named heads and fixed core
+  constructor names for structural heads. Compare names by NFC UTF-8
+  bytes, indices by binder position, sequences lexicographically with
+  the shorter equal prefix first. Preserve component order and labels.
+  Exclude local names, addresses, import aliases, hashes and discovery
+  order. Publish the ordered injection map with the checked instance.
+  A client uses that map across opacity boundaries.
+* Reapplying `?` to the captured result requests one failure with that
+  sum payload. To keep separate effects, propagate directly or capture
+  only one domain. To translate errors, match on the payload and construct
+  the desired value explicitly. A conversion that can fail contributes
+  its own effects outside the original handler.
+
+**Polymorphism.** Retain constraints while evidence is incomplete. A
+single abstract e or repeated occurrences of e give one domain. Do not
+unify independent variables to reduce the set. Require that equality,
+ordering and injection choices used for a materialized sum are stable
+under all admitted substitutions. A specialized impossible branch may
+be erased without renumbering or changing an already checked interface.
+Two arbitrary e and f may later
+coincide. Reject an unresolved capture at the checking boundary. Keep
+the row polymorphic until a concrete call, map into a chosen public sum
+explicitly, or use a selector with a provable residual row.
+
+An open tail may pass through all-failure capture only when it excludes
+all additional failures. For selective capture require a determined
+partition into the selected instance, if present, and a residual row
+excluding it. Preserve unrelated open effects and their exclusions.
+Never infer an exclusion from lack of uses in an unknown callback.
+Do not change the selected overload or close a tail to satisfy capture.
+
+**Boundaries and costs.** Check the failure edge at the request point.
+Transfer the cause exactly once, including through injections, handlers
+and returned results. Check every skipped owner. An outstanding linear
+duty cannot disappear through an ignored error or disabled diagnostics.
+Reject loans that would escape cleanup. Apply the existing [commit and
+cleanup rules](29-concurrency.md#commitment) before delivering an outcome.
+Capture does not reorder sibling failures, turn parent cancellation into
+a retryable error or allocate an unbounded diagnostic history.
+
+Check visibility of every exported domain and residual constraint.
+Translate private failures at the defining boundary. A sum's branch map
+is observable when returned as data. Changing it requires compatibility
+review even if the machine layout is unchanged. Export a named domain
+with explicit mapping when branch identity must survive internal changes.
+Record handler identity, domain keys, row exclusions and injection maps
+as dependencies of inference, previews and lowering.
+
+A known local request may branch directly to cleanup and its handler.
+Forward a payload into its destination when legal. Require no hidden
+heap, stack unwinding runtime, type reflection or dynamic handler lookup
+for a statically resolved local transfer. Apply [layout](24-layout.md)
+and [cost](31-cost.md) rules to observable results and dynamic dispatch.
+Elide a capture followed by propagation only after proving identical
+destination, payload, cleanup, effects and evaluation order. Multiple
+separate domains combined into one sum usually preclude that rewrite.
+
+[EFF.FAIL cases](../tests/README.md#finding-work) cover parsing, inferred
+rows, selective capture, returned values, ownership and public boundaries.
 
 ## Usage and lifetime
 
@@ -45,7 +192,7 @@ Check higher-order forwarding and callback invocation separately.
 | `no_drop.into_inner slot` | Consume the wrapper and recover its owner exactly once. Use an optional slot and replace with none for repeated attempts. |
 | Fallible or asynchronous close | Expose the result or perform it in an explicit resource scope. Ordinary destruction cannot silently ignore mandatory close results. |
 
-Register delayed cleanup with `let _ = with defer ...;`. Execute nested cleanups in reverse acquisition order on success, failure and early exit. A transaction closes before its connection. Register the whole await expression when cleanup must suspend. Do not destroy an uninitialized slot or destroy a moved payload twice. A partial move cannot remove fields required by a custom destructor. See [inferred requirements and public move permissions](26-destruction.md).
+Register delayed cleanup with `let _ := with defer ...;`. Execute nested cleanups in reverse acquisition order on success, failure and early exit. A transaction closes before its connection. Register the whole await expression when cleanup must suspend. Do not destroy an uninitialized slot or destroy a moved payload twice. A partial move cannot remove fields required by a custom destructor. See [inferred requirements and public move permissions](26-destruction.md).
 
 `ref a` borrows for sharing. `mut a` in a parameter requests exclusive access. `mut e` in a value creates a mutable place. Infer automatic borrowing at argument positions according to the required type. A short exclusive reborrow suspends conflicting access to the parent without consuming it. A reserved exclusive borrow can permit temporary reads that end before activation. This also applies beyond the first argument.
 
