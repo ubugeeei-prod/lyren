@@ -137,3 +137,88 @@ let always_transfer := (
     inferred := "result u8 u16 -> linear u32 -> (result u8 u16, linear u32)",
   ),
 )
+
+// A failure leaves leak's frame, which drops the owned input h, so a
+// payload may not keep a loan of h: same's result keeps the loan that its
+// one input took. Moving h into the payload, or handling the failure
+// inside the frame, leaves no such loan.
+let escaping_payload := (
+  id := "EFF.FAIL.073",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let leak :=
+      | (h : handle) : u32 -> fail (same h)
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 7, text := "(same h)"),
+    message := "The payload borrows h, which leak drops while the failure leaves.",
+  ),
+)
+
+let moved_payload := (
+  id := "EFF.FAIL.074",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let leak :=
+      | (h : handle) : u32 -> fail h
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+let handled_payload := (
+  id := "EFF.FAIL.075",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let caught :=
+      | (h : handle) : u32 -> (with attempt (fail (same h)); 2)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+)
+
+// A clause value's failure leaves leak as well: run calls it and passes
+// the failure on, so the payload's loan of h escapes the same cleanup.
+let escaping_capture := (
+  id := "EFF.FAIL.076",
+  source := raw """
+    let handle := new u32
+
+    let same :=
+      | (h : ref handle) : ref handle -> h
+
+    let run :=
+      | (f : () -> u32 / fail) : u32 / fail -> f ()
+
+    let leak :=
+      | (h : handle) : u32 -> run (| () : u32 -> fail (same h))
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := escaping_loan,
+    at := (line := 10, text := "(same h)"),
+    message := "The payload borrows h, which leak drops while the failure leaves.",
+  ),
+)
