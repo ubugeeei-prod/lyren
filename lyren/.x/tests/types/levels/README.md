@@ -62,7 +62,7 @@ comment above it names what the dependent fragment still lacks.
 
 ## Adding a case
 
-Take the next unused serial, TYP.LEVEL.087 at this revision. Put the
+Take the next unused serial, TYP.LEVEL.089 at this revision. Put the
 case after the scenario that it stands next to, in the shard of its rule.
 Raise `level_count` in the [replay](../../../../../tests/compiler/levels/replay.lr),
 and list a new shard in `level_shard`.
