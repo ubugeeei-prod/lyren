@@ -32,8 +32,9 @@ files.
 6. [effects.lr](effects.lr) holds effect sets, solves effect variables
    per call, unifies effects and checks handler scopes.
 7. [expressions.lr](expressions.lr) checks names, applications, groups,
-   sequences, text literals and clause values. A call checked against a
-   type meets it before its arguments.
+   sequences and their local bindings, text literals and clause values. A
+   call checked against a type meets it before its arguments. The file
+   is at the 666-line limit.
 8. [guards.lr](guards.lr) checks match arms, their patterns, coverage and
    guards.
 9. [declarations.lr](declarations.lr) reads type expressions, checks
@@ -193,6 +194,20 @@ not a type error.
   `-n`, or a space apart, as `- 1`, is an operation and unsupported. A text literal checked against
   `str` borrows it. Elsewhere it is a `string`. Parentheses change
   neither literal, so `(255)` checks as an octet.
+- **Local bindings.** In a sequence, `let x := e;` checks `e` and binds
+  `x` from the next element to the end of the sequence, as chapter 02
+  evaluates `e` once and shares it, and `let _ := e;` consumes the value.
+  `e` cannot see the new binding, so `let x := x;` names an unknown `x`
+  unless an outer one exists. `let n : u8 := 3;` checks the value against
+  the written type first, so `256` there is a type error at the numeral.
+  An unwritten type is the value's own, so `let n := 3;` binds a `u32`,
+  as a top-level value without a signature does. A later binding of the
+  same name shadows an earlier one. A local is dropped at the end of its
+  sequence, so the sequence's value must hold no loan of it: a sequence
+  that binds a local gives a truth value, an integer, a text or unit, and
+  any other value, such as a loan or a function, is unsupported. Several
+  names or a pattern, `let x := mut e;` and `let _ := with h;` are
+  unsupported too.
 - **Addition.** Both operands of `+` have one integer type, any of `u8`
   to `u128` and `i8` to `i128`, which the addition has too, and it wraps
   at that width, as [chapter 14](../.x/spec/14-data.md#arithmetic) asks
