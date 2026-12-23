@@ -1,12 +1,12 @@
 # Standard library
 
-This package exercises the same manifest and test runner as application
-packages. Its [.config.lr](.config.lr) lists the five libraries of the
-table below and the suite, and each function in the table is also a
-`{public}` binding of its library. Run `lr test //std:spec` at the
-workspace root or in a member. The suite links those libraries before
-evaluating its named cases. It is also a dependency of the workspace
-check task.
+This package exercises the same package module and test runner as
+application packages. Its [.config.lr](.config.lr) lists the five
+libraries of the table below and the suite, and each function in the
+table is a `{public}` binding of its library. Run `lr test //std:spec` at
+the workspace root or in a member. The suite links those libraries
+before evaluating its named cases. It is also a dependency of the
+workspace check task.
 
 | Function | Contract |
 | --- | --- |
