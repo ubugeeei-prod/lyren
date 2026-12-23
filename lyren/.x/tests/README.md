@@ -138,11 +138,12 @@ ID once, and request `R` writes what an adapter must observe. The
 [replay](../runner/replay.lr) reads those requests with the parser,
 compares trees and checks models. A recovered source's first missing node
 must lie just after the text of its finding, past spaces and tabs at
-most. Every check input must parse completely, with `target` declared
-once at its `context`. Each request runs once per shard in a fresh
-process. A shard holds at most 65,535 bytes and each
-decoded string 8,184. A longer one stops the reader, never a truncated
-copy. Never trim an input to evade a resource limit.
+most. An error token prints no offset, so a recovery without a missing
+node reports its location unchecked. Every check input must parse
+completely, with `target` declared once at its `context`. Each request
+runs once per shard in a fresh process. A shard holds at most 65,535
+bytes and each decoded string 8,184. A longer one stops the reader,
+never a truncated copy. Never trim an input to evade a resource limit.
 
 Every check source also goes to the next-dialect checkers of
 [lyren/elaborate](../../elaborate/README.md). Request `S` with a number
