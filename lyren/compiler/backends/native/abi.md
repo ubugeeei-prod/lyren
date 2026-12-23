@@ -214,6 +214,24 @@ context, address and length, so a cleanup that runs on every path may
 ask again and no second release reaches C. A span given back stays the
 caller's to release. Each request takes constant work.
 
+The receiver can also pass the span on to a C callee as an owned span
+with the same origin, which retains the release function and its context
+through the release. `c_pass_on` admits one pass of an offered or taken
+span at a time and gives `c_onward_with (address, length, context,
+release)`, the parts in the order of the C parameters. Until
+`c_pass_returned (owned, succeeded)` reports how the callee returned,
+every other request is refused with `c_passing_on`:
+
+| The callee | Then | Release, decision, pass |
+| --- | --- | --- |
+| Succeeded | `c_transferred`: the span moved on, and its release is the callee's | `c_moved_on`, a decision `c_decided` |
+| Failed | `c_kept_by_caller`: the span is offered or taken again, as before the pass | As before the pass |
+
+A receiver that passes an offered span on decides by its callee: after a
+success the transfer happened through it, and after a failure it can
+still take the span or give it back. A report with no pass in flight is
+refused with `c_nothing_passed`.
+
 ## Peer declarations
 
 [abi_bindings.lr](abi_bindings.lr) follows abi.lr and abi_calls.lr and
@@ -378,8 +396,11 @@ export adapter, leaves rsp 16-byte aligned.
    length, become its address, 0x1000000 plus the offset since the B0
    machine's data starts there, and its length, each zero above 32 bits.
    Every bytes value of C0 code, a literal included, is a region of its
-   arena, which the data holds, so neither word is checked. Put the
-   result area's address, above the saved pair, in rdi.
+   arena, which the data holds, so neither word is checked. An owned span
+   takes the ten words that an export adapter gave Lyren code: the copy's
+   two stay behind, and the original address, length, context and
+   release function are placed as the members of a record of those four.
+   Put the result area's address, above the saved pair, in rdi.
 3. Pop the argument words, store the operand and return stack tops in the
    machine state, call `callee`, release the outgoing area, then restore
    the state, r10 and r8. rbx and rbp survive, since SysV preserves them.
@@ -414,9 +435,10 @@ Unsupported signatures are the same as for exports, with more than 32
 argument words in place of result words. An import adapter passes a
 callback to C as Lyren code holds it, the code pointer and the context
 that C code gave it, placed as the pieces of a record of two addresses
-and neither checked nor changed. It does not pass an owned span to C yet,
-and Lyren code has no code pointer of its own to give, as a callback or
-as a release function. A record over 16 bytes takes the stack
+and neither checked nor changed, and an owned span the same way, as the
+parts that C code gave. Lyren code has no code pointer of its own to
+give, as a callback or as a release function, so it has no owned span of
+its own to pass. A record over 16 bytes takes the stack
 path member by member in both directions; its padding is neither read
 nor written. Floating values cross as their bits: a Lyren function holds
 a double as two words and a float as one, since S0 has no floating type.
@@ -496,18 +518,20 @@ od -A d -t x1 -j "$(( $(wc -c < "$work/grow.elf") + 129 ))" "$work/grow-exported
 
 The last command prints the export adapter after the 129-byte caller. A
 change that must not alter an adapter can compare the linked files with
-`cmp` before and after. `hook` uses the registry and `ingest` records its
-span, so give the binder `abi.lr`, then `abi_callbacks.lr` or
-`abi_transfers.lr`, then `$t/hook.lr` or `$t/ingest.lr`, joined in that
-order.
+`cmp` before and after. `hook` uses the registry and `ingest` and
+`forward` record their span, so give the binder `abi.lr`, then
+`abi_callbacks.lr` or `abi_transfers.lr`, then `$t/hook.lr`,
+`$t/ingest.lr` or `$t/forward.lr`, joined in that order.
 
 ## Limits
 
 Records are flat. Nested records, arrays, unions, bitfields and packing
-are not modeled. An owned span crosses from C only. Its record admits one
-release, and only after the receiver takes it, but Lyren code must ask
-it: nothing stops code from invoking the release function directly, and
-nothing ties taking the span to the status the receiver returns. A
+are not modeled. An owned span crosses from C, and back into C only as
+it came. Its record admits one release, and only after the receiver
+takes it, but Lyren code must ask it: nothing stops code from invoking
+the release function directly or passing the parts on without asking,
+and nothing ties taking the span, or a pass, to the status that the
+receiver or the callee returns. A
 callback crosses from C into Lyren code, which
 holds it as four words and can invoke it. The registry decides whether a
 call may begin, but Lyren code must ask it and report each return:
