@@ -420,9 +420,12 @@ projections from one, as `f.inner` in `f.inner.width`, stays where it is,
 lent for the read, and each field of the path is read in place. Any other
 receiver is a temporary, which the running frame drops once its field is
 read, so `(size (width := 7,)).width + 1` gives 8 and drops the record in
-`main`. The field itself must copy: a field that holds a resource, read by
-value, by a `ref` input or in a hole, needs a place inside the record, so
-such a run is unsupported 1, as `peek s.h` for `h : handle`. So
+`main`. A field of a place that an argument lends to a `ref` or `mut`
+input is lent in place, so `peek s.h` for `h : handle` gives `peek` a
+view of the handle that `s` keeps, and the frame that owns `s` drops the
+record and then the handle, as INF.PROJ.027 runs. Any other field read
+must copy: one that holds a resource, read by value or from a temporary,
+needs a place inside the record, so such a run is unsupported 1. So
 `| (f : frame) -> f.inner.width`, for a `frame` whose `inner` is a
 `size (width := 512,)`, gives 512 with request `D` as `drops
 width_of,width_of destroys frame,size value 512`: the frame that owns `f`
@@ -555,8 +558,8 @@ calls ran out of it and printed nothing. Before values were shared, the
 filter, and 0.65 s with the older seed lowerer. Asking whether the run
 has halted reads one byte, which every evaluation does several times.
 
-Trimmed as the replays build them, the run filter takes 78,261 of C0's
-81,919 bytes and 21,164 of its 21,999 tokens, and the observer, with
+Trimmed as the replays build them, the run filter takes 78,385 of C0's
+81,919 bytes and 21,197 of its 21,999 tokens, and the observer, with
 the lexer's text decoder, 34,030 bytes and 9,824 tokens. A written byte
 takes a system call, and the run filter writes the tree again for the
 observer, so lookup_cost's run took 0.28 s and its report 0.03 s on
@@ -568,7 +571,7 @@ Captures of an owner's resource or future that the walk cannot place,
 partial applications of a callee that owns its captures, captures of a
 view of a future, suspension itself, loans kept inside other values, the
 exclusivity of a `mut` loan taken as a value, products other than
-records, moving or lending a field that does not copy, the leading-dot
+records, moving a field that does not copy out of its record, the leading-dot
 projection function `.name`, sums beyond `option`, a `result` that a
 scope keeps, local `let`, effects other than `log` and `fail`, handlers
 other than `attempt`, destructors with effects, constructor clauses and
