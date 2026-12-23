@@ -3,7 +3,8 @@
 // Request S writes the source of a check case for the next-dialect
 // checkers, and request O pairs it with the lines they print. Request W
 // writes the source of a case that the dependent checker observes, and
-// request D pairs that case with the checker's reply.
+// request D pairs that case with the checker's reply. A check that passes
+// must hold of the checker that it names, and only of that one.
 
 // A number of a request, ended by LF.
 let case_number :=
@@ -154,19 +155,56 @@ let reply_head :=
       | 10 -> i
       | _  -> reply_head b (i + 1) n
 
+// Whether offset lies in the text that a valid location names.
+let inside_finding :=
+  | (source : bytes) (at : location) (offset : u32) : bool -> (
+    let location (line, text) := at;
+    let end := located_end source at;
+    both ((end - (size text)) < (offset + 1)) (offset < end)
+  )
+
+// What a check that names the next-dialect checker claims of the line from
+// s to e that the checker printed: accepted, or rejected with the word of
+// its rule at an offset within its finding, as in rejected scope@13.
+let next_required :=
+  | (id source : bytes) (check_claim (_, _, _, verdict, _, _, refused) : check_claim)
+    (b : bytes) (s e : u32) : bytes -> match check_same verdict "accept" 0 with
+    | true  -> (
+      let accepted := both ((e - s) == 8) (occurs_at b "accepted" s 0);
+      let _ := case_require id accepted "the next checker does not accept it";
+      ", check pass"
+    )
+    | false -> (
+      let finding (rule, at) := refused;
+      let head := check_join "rejected " (check_join (next_word rule) "@");
+      let start := s + (size head);
+      let shaped := both (occurs_at b head s 0) (offset_digits b start e);
+      let _ := case_require id shaped "the next checker does not reject it by its rule";
+      let offset := decimal_from b start e 0;
+      let inside := inside_finding source at offset;
+      let _ := case_require id inside "the next finding is elsewhere";
+      ", check pass"
+    )
+
 // Pair a check case with its two observation lines from s: the group
-// filter's and the checker's. Give where the next case's lines start.
+// filter's and the checker's. A check that names the next-dialect checker
+// must hold of the checker's line first. Give where the next case's lines
+// start.
 let observe_lines :=
-  | (id source b : bytes) (s n : u32) : u32 -> (
+  | (id source : bytes) (checked : check_claim) (b : bytes) (s n : u32) : u32 -> (
     let _ := case_require id (s < n) "no observation";
     let grouped := line_end b s n;
     let _ := case_require id ((grouped + 1) < n) "one observation";
     let checked_end := line_end b (grouped + 1) n;
+    let claim := match check_same (checker_of checked) "next" 0 with
+      | true  -> next_required id source checked b (grouped + 1) checked_end
+      | false -> "";
     let _ := check_put id;
     let _ := check_put " observed groups ";
     let _ := put_observation source b s grouped;
     let _ := check_put ", check ";
     let _ := put_observation source b (grouped + 1) checked_end;
+    let _ := check_put claim;
     let _ := write 10;
     checked_end + 1
   )
@@ -177,7 +215,7 @@ let observe_case :=
     (fixture (id, legacy, source, parsed, checked, ran, edited, model) : fixture)
     : u32 -> match claims_check checked with
     | false -> s
-    | true  -> observe_lines id source b s n
+    | true  -> observe_lines id source checked b s n
 
 let observe_all :=
   | (r : case_reader) (b : bytes) (s n : u32) : u32 -> match at_end r with
@@ -290,14 +328,6 @@ let zero_list :=
         zero_list ty ((binder_close ty start 0) + 5) listed
       )
 
-// Whether offset lies in the text that a valid location names.
-let inside_finding :=
-  | (source : bytes) (at : location) (offset : u32) : bool -> (
-    let location (line, text) := at;
-    let end := located_end source at;
-    both ((end - (size text)) < (offset + 1)) (offset < end)
-  )
-
 // Whether only spaces and tabs of the source lie from i up to offset.
 let blank_until :=
   | (source : bytes) (i offset : u32) : bool -> match i < offset with
@@ -314,7 +344,7 @@ let blank_until :=
 let syntax_error_note :=
   | (source : bytes) (syntax_claim (status, tree, recovered) : syntax_claim)
     (b : bytes) (n : u32) : bytes -> (
-    let finding (rule, at, message) := recovered;
+    let finding (rule, at) := recovered;
     let offset := decimal_from b 4 (reply_head b 0 n) 0;
     let after := blank_until source (located_end source at) offset;
     match either (inside_finding source at offset) after with
@@ -342,7 +372,7 @@ let put_reply :=
 // within its finding.
 let rejected_as :=
   | (id source : bytes) (refused : finding) (b : bytes) (n kind : u32) : u32 -> (
-    let finding (rule, at, message) := refused;
+    let finding (rule, at) := refused;
     let _ := case_require id (kind == 1) "the dependent checker does not reject it";
     let code := dependent_code rule;
     let head := reply_head b 0 n;
@@ -354,38 +384,52 @@ let rejected_as :=
     case_require id inside "the dependent finding is elsewhere"
   )
 
+// What an acceptance claims of the reply: the inferred type and the zero
+// list of target when the case gives them.
+let accepted_as :=
+  | (id : bytes) (check_claim (_, _, _, _, inferred, erased, _) : check_claim)
+    (b : bytes) (n kind : u32) : u32 -> (
+    let _ := case_require id (kind == 0) "the dependent checker does not accept it";
+    let printed := target_printed b n;
+    let shown := next_notation printed;
+    let typed := either (left_out inferred) (check_same shown inferred 0);
+    let _ := case_require id typed (check_join "target has type " shown);
+    let zeros := zero_list printed 0 "(";
+    let listed := either (left_out erased) (check_same zeros erased 0);
+    case_require id listed (check_join "target erases " zeros)
+  )
+
+// A check that names the dependent checker accepts, with the inferred type
+// and the zero list of target when the case gives them, or rejects with
+// the code of its rule within its finding. A pending check, or one that
+// names the next-dialect checker, claims nothing of the reply.
+let check_required :=
+  | (id source : bytes) (checked : check_claim) (b : bytes) (n kind : u32) : bytes -> (
+    let check_claim (status, checker, _, verdict, _, _, refused) := checked;
+    match true with
+      | _ when check_same status "pending" 0 -> ", check pending"
+      | _ when check_same checker "next" 0   -> ""
+      | _ when check_same verdict "accept" 0 -> (
+        let _ := accepted_as id checked b n kind;
+        ", check pass"
+      )
+      | _                                    -> (
+        let _ := rejected_as id source refused b n kind;
+        ", check pass"
+      )
+  )
+
 // Require what a passing claim states of the reply and name that claim. A
-// recovered source is a syntax error, E31. A check that passes accepts,
-// with the inferred type and the zero list of target when the case gives
-// them, or rejects with the code of its rule within its finding.
+// recovered source is a syntax error, E31.
 let required_of :=
-  | (id source : bytes) (parsed : syntax_claim)
-    (check_claim (status, context, verdict, inferred, erased, refused) : check_claim)
+  | (id source : bytes) (parsed : syntax_claim) (checked : check_claim)
     (b : bytes) (n kind : u32) : bytes -> match recovered_tree parsed with
     | true  -> (
       let parse_error := both (kind == 1) (occurs_at b "E31@" 0 0);
       let _ := case_require id parse_error "no syntax error from the dependent checker";
       syntax_error_note source parsed b n
     )
-    | false -> match check_same status "pass" 0 with
-      | false -> ", check pending"
-      | true  -> match check_same verdict "accept" 0 with
-        | false -> (
-          let _ := rejected_as id source refused b n kind;
-          ", check pass"
-        )
-        | true  -> (
-          let accepted := kind == 0;
-          let _ := case_require id accepted "the dependent checker does not accept it";
-          let printed := target_printed b n;
-          let shown := next_notation printed;
-          let typed := either (left_out inferred) (check_same shown inferred 0);
-          let _ := case_require id typed (check_join "target has type " shown);
-          let zeros := zero_list printed 0 "(";
-          let listed := either (left_out erased) (check_same zeros erased 0);
-          let _ := case_require id listed (check_join "target erases " zeros);
-          ", check pass"
-        )
+    | false -> check_required id source checked b n kind
 
 // Check the reply first, then show it with the claim that it satisfies.
 let pair_reply :=

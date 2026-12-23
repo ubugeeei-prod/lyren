@@ -157,7 +157,10 @@ let output := (
   `zero := ()` for none. A check of a unit adds neither. Reject adds the
   failed obligation as `rule`, where it fails as `at` and an
   illustrative `message`. A parser error, crash, timeout, unsupported
-  feature or unrelated error never satisfies a negative case.
+  feature or unrelated error never satisfies a negative case. A check
+  that says `pass` names the checker that observes it right after its
+  status, as `checker := next` or `checker := dependent`. A pending check
+  names none.
 - `execute := (status, value)` and `editor := (status, at, preview,
   message)` follow only an accepted check. Run compares the resulting
   value. Keep effects, drops and allocation traces separate when
@@ -176,10 +179,11 @@ leave out its comma.
 A case observes a tree, a check or a reference model. A complete tree may
 also come with the check of its unit, as in SYN.BIND, since the replay of
 the tree parses the unit completely. The parser has an adapter, so a
-syntax claim says `pass`. A check says `pass` only where
-[the dependent checker](#the-dependent-checker) observes it. Other
-checks, execution and editor observations stay `pending` until an
-adapter observes them. Neither a pending nor a missing phase earns a pass.
+syntax claim says `pass`. A check says `pass` only where the checker that
+it names observes it: [the next-dialect checker](#the-next-dialect-checker)
+or [the dependent checker](#the-dependent-checker). Other checks,
+execution and editor observations stay `pending` until an adapter
+observes them. Neither a pending nor a missing phase earns a pass.
 
 [cases.lr](../runner/cases.lr) is the only reader of case data, and
 [pairs.lr](../runner/pairs.lr) completes it with the requests that pair
@@ -204,6 +208,8 @@ A pairing request reads its shard twice in one arena of about 1 MB, and
 a shard of 19 cases already exhausted it with a 64 KiB reply buffer,
 without a message. Keep a shard to about a dozen cases.
 
+## The next-dialect checker
+
 Every check source also goes to the next-dialect checkers of
 [lyren/elaborate](../../elaborate/README.md). Request `S` with a number
 writes the source of that check case. The parse filter turns it into a
@@ -212,9 +218,25 @@ it. Request `O` takes those two lines for every check case and pairs
 them, as in
 `INF.APP.014 observed groups accepted, check unsupported type at 2:10`,
 where a trailing source offset reads as a line and column. A filter that
-fails shows its exit status, never a verdict. An observation is evidence,
-not a claim: the claims stay pending until the checker prints the type of
-`target` and the rule a rejection breaks.
+fails shows its exit status, never a verdict.
+
+- A check that names `checker := next` must hold of the checker's line
+  before the line is shown, and the line then ends in `, check pass`. An
+  accept must print `accepted`. The checker prints no type yet, so such
+  a check gives neither `inferred` nor `zero`.
+- A rejection must print the word of its rule at an offset within the
+  text of its `at`, as in `rejected scope@13`. The checker's
+  [report.lr](../../elaborate/report.lr) names the words. A name that
+  neither the unit nor the prelude gives a meaning is `scope`, so
+  `unbound_name` is scope, as INF.NAME.004 observes. The checker knows
+  no kind but type, and a value where a type belongs is `type` at that
+  name, so `kind_mismatch` is type, as INF.NAME.006 observes. A use that
+  leaves more than one candidate of an overload set is `ambiguous`, so
+  `ambiguous_input` is ambiguous, as TYP.TERM.007 observes. A rule
+  without a word stays `pending` there.
+- Any other line is evidence, not a claim. An unsupported feature, an
+  exhausted limit or a false rejection, such as `rejected scope` at the
+  Greek binder of INF.NAME.002, never earns a pass.
 
 ## The dependent checker
 
@@ -232,13 +254,14 @@ the exit status, the reply and an empty line, as in
   whether it lies at the finding, in its text or past it after spaces
   and tabs, or elsewhere. The filter checks modules, so a fragment such
   as INF.APP.003 fails at its first byte.
-- A check that says `pass` must accept, and its `inferred` type must be
-  the type of the first fact named `target`, without the `forall` that
-  the filter writes before each binder. Text equality is stricter than
-  conversion, so a renamed binder fails. Its `zero` list must name the
-  binders of that type's outer telescope that print `@ 0`, in order. A
-  quantity inside a domain belongs to a nested function.
-- A rejection that says `pass` must report the code of its rule at an
+- A check that names `checker := dependent` must accept, and its
+  `inferred` type must be the type of the first fact named `target`,
+  without the `forall` that the filter writes before each binder. Text
+  equality is stricter than conversion, so a renamed binder fails. Its
+  `zero` list must name the binders of that type's outer telescope that
+  print `@ 0`, in order. A quantity inside a domain belongs to a nested
+  function.
+- A rejection that names it must report the code of its rule at an
   offset within the text of its `at`. Its README gives the codes:
   `unbound_quantity` is E32, `quantity_kind` E48, and `erased_use` and
   `unused_linear` E49. A name that no scope resolves is E32 at that name,
@@ -247,7 +270,8 @@ the exit status, the reply and an empty line, as in
   not the declared one is E38, a type that does not convert, so
   `level_mismatch` is E38, as TYP.TERM.003 observes. A rule without a
   code stays `pending`.
-- A pending check shows the reply and claims nothing.
+- A pending check shows the reply and claims nothing, and so does a check
+  that names the next-dialect checker.
 
 The fragment has no shorthand type binders, products or literal
 patterns, and its numerals are `u32`. A case whose rules leave a type
@@ -405,7 +429,7 @@ done
 
 Count unique obligations by phase, including pending ones. The last
 request prints them, as in
-`phases: syntax 64 pass, check 28 pass and 355 pending, ...`, and the
+`phases: syntax 64 pass, check 33 pass and 350 pending, ...`, and the
 document runner pins that line with the ID count, so a new case or a
 claim that moves from pending to pass updates both. Report failed,
 unsupported, missing and interrupted observations separately. Do not
