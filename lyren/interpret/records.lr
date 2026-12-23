@@ -327,15 +327,53 @@ let exclusive_alone :=
     | _ -> exclusive_alone b v (next_sibling b pattern) (index + 1) base at
 
 // Whether the input bound at index is exclusive and another binding of
-// the running frame holds the same resource, see held_elsewhere.
+// the running frame holds the same resource, see held_elsewhere, or
+// another input of the call keeps a reader of it, see retained_beside.
 let conflicting :=
   | (b v : bytes) (pattern index base : u32) : bool -> (
     let value := run_binding_value v index;
     match true with
       | _ when opposite ((input_word b pattern) == word_mut) -> false
       | _ when opposite (bears_resource v value) -> false
-      | _ -> held_elsewhere v value (load_word v 20) base index
+      | _ when held_elsewhere v value (load_word v 20) base index -> true
+      | _ -> retained_beside b v value base index
   )
+
+// Whether an input of the call from i on, other than skip, is a clause
+// value or a future that keeps value through a capture, which the call
+// could then read while its exclusive input holds the same resource, as
+// in reserve h (| () -> peek h). An input lives as long as the call, so
+// such a reader is live as the call starts, whatever the body does.
+let retained_beside :=
+  | (b v : bytes) (value i skip : u32) : bool -> match true with
+    | _ when i == (run_binding_count v) -> false
+    | _ when i == skip -> retained_beside b v value (i + 1) skip
+    | _ when keeps_loan b v (run_binding_value v i) value -> true
+    | _ -> retained_beside b v value (i + 1) skip
+
+// Whether a clause value or a future keeps value through one of the
+// captures it took itself, from capture up to its maker's own, whose name
+// its body uses. It captures every named binding of its maker, so a
+// capture that the body never names keeps nothing.
+let keeps_loan :=
+  | (b v : bytes) (computation value : u32) : bool -> (
+    let node := value_first v computation;
+    let captures := value_second v computation;
+    let outer := value_third v computation;
+    match value_kind v computation with
+      | 11 -> named_keep b v node captures outer value
+      | 12 -> named_keep b v node captures outer value
+      | _  -> false
+  )
+
+let named_keep :=
+  | (b v : bytes) (node capture stop value : u32) : bool -> match true with
+    | _ when capture == stop -> false
+    | _ when capture == 0 -> false
+    | _ when opposite ((value_second v capture) == value) ->
+      named_keep b v node (value_third v capture) stop value
+    | _ when (first_use b v node (value_first v capture)) < (node_end b node) -> true
+    | _ -> named_keep b v node (value_third v capture) stop value
 
 // Whether a loan pending for a call that has not started holds what the
 // owner bound at index holds, so that the owner may not move it.
