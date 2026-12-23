@@ -245,18 +245,23 @@ generator refuses is listed with its verdict, as a case is.
 | option_twice | A second arm for `some`. | unsupported expression at `some` |
 | option_nested | `some (some 3)`. | unsupported instance at `some` |
 | option_word | A word is no option: `payload 3`. | rejected type at `3` |
-| prelude_log | The prelude's `log`, not read here yet. | unsupported name at `log` |
+| prelude_log | `(log "hi"; u32 5)`: a log entry is an event. | `log hi`, then `value 5` |
 | prelude_bool | The prelude's `bool`, not read here yet. | unsupported name at `bool` |
 | unknown_call | `missing 3`, a name nothing gives a meaning. | rejected scope at `missing` |
+| log_call | Logs keep their order across a call. | `log start`, `log note`, then `value 5` |
+| log_hole | A hole in a log's text. | unsupported expression |
+| log_escape | An escape in a log's text. | unsupported expression |
 
 The checker rejects unit_word, word_unit and option_word for type,
 option_cover for coverage and unknown_call for scope at the same
-offsets. It accepts prelude_log, whose run logs `hi` and gives
-`value 5`, prelude_bool, whose run gives `value true`, option_nested,
-whose run gives `value some (some 3)`, and word_entry, which the
-evaluator does not run either: its `main` takes no unit. It rejects
-option_twice for coverage at its `match`, since no arm takes `none`,
-where the generator stops earlier, at the repeated arm.
+offsets. It accepts prelude_log and log_call, whose runs log `hi` and
+`start,note` as the programs do, prelude_bool, whose run gives
+`value true`, option_nested, whose run gives `value some (some 3)`,
+log_hole and log_escape, whose runs list the literals' source text,
+`n=${u32 4}` and `a\tb`, and word_entry, which the evaluator does not
+run either: its `main` takes no unit. It rejects option_twice for
+coverage at its `match`, since no arm takes `none`, where the generator
+stops earlier, at the repeated arm.
 
 ## Controls
 
