@@ -12,6 +12,8 @@ source bytes and the observation that
 | --- | --- | --- |
 | EFF.STAGE | [comptime](../../tests/effects/staging/comptime.lr), [quotation](../../tests/effects/staging/quotation.lr), [conversion](../../tests/effects/staging/conversion.lr), [initialization](../../tests/effects/staging/initialization.lr) | R037–R042, R157, P04a/b, P05a/b |
 | RUN.NUM | [addition](../../tests/evaluation/numbers/addition.lr), [division](../../tests/evaluation/numbers/division.lr), [widths](../../tests/evaluation/numbers/widths.lr), [exact](../../tests/evaluation/numbers/exact.lr), [floats](../../tests/evaluation/numbers/floats.lr), [approximation](../../tests/evaluation/numbers/approximation.lr), [constructions](../../tests/evaluation/numbers/constructions.lr) | R096–R121, R123, R125–R141, R155, P01–P03, U255, F64_1 |
+| EFF.HANDLE | [operations](../../tests/effects/handlers/operations.lr), [resumption](../../tests/effects/handlers/resumption.lr) | R049–R057 |
+| TYP.CONV | [conversion](../../tests/types/conversion/conversion.lr) | R058–R060 |
 | MEM.ALLOC | [regions](../../tests/ownership/allocation/regions.lr), [pins](../../tests/ownership/allocation/pins.lr), [futures](../../tests/ownership/allocation/futures.lr) | R013–R020 |
 | RUN.COST | [recursion](../../tests/evaluation/costs/recursion.lr), [budgets](../../tests/evaluation/costs/budgets.lr) | R043–R048 |
 | RUN.EVAL | [sharing](../../tests/evaluation/terms/sharing.lr), [order](../../tests/evaluation/terms/order.lr), [clauses](../../tests/evaluation/terms/clauses.lr), [application](../../tests/evaluation/terms/application.lr) | R142–R154, R156 |
@@ -98,8 +100,9 @@ revision. Every other legacy case is pending, whatever the compiler
 adapter's report says, until an adapter checks it for its rule. An
 observation that a current rule contradicts stays as history and never
 counts as covered, whatever an adapter answers; [Labels](#labels) lists
-those found so far. The sections below record what each stage answered
-when a slice moved.
+those found so far, and [Effects](#effects) one that waits for a
+decision. The sections below record what each stage answered when a
+slice moved.
 
 ## Moving a slice
 
@@ -386,3 +389,28 @@ full-size temporaries are the law's alone. The literal adapter answers
 `unsupported` for all eight, the compiler adapter has no scenario
 setup, and the next checker rejects `box` as `scope`, so none is checked
 for its rule yet.
+
+## Effects
+
+The rule index's effects and public contracts R049–R060 split by
+concept. Operations, resolution, composition, bounds, partial signatures
+and local mutation (R049, R053–R057) and the three handler laws R050–R052
+follow chapter 21's effects and handlers, so they form EFF.HANDLE.
+R058–R060 state what definitional equality may use, a pure
+interpretation of local state, no unfolding of an opaque export and no
+simplifier rule, so they form TYP.CONV. Each source had one ID. The
+literal adapter answers `unsupported` for all twelve, and with `D` the
+dependent checker stops at R056's `| ->` (E31) and R057's effect slash
+(E30).
+
+R056 waits for a decision. Its law, "Infer omitted effects from a body
+even with explicit argument and result types", has the draft infer
+stdout for `let f : int -> unit = | n -> print n`. The next checker's
+[contract](../../../elaborate/README.md) gives "a function type in a
+signature" exactly the effects it names and lets only a clause infer
+them, and chapter 21 does not say which reading holds. On this
+revision, with `noisy` declared `| (x : u32) : u32 / log -> ...`, the
+next checker rejects `let quiet : u32 -> u32 := | (x : u32) -> noisy x`
+as `effect@66` and accepts `let quiet := | (x : u32) : u32 -> noisy x`.
+Until the specification settles it, the case keeps its observation and
+counts as neither covered nor failed.
