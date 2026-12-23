@@ -39,8 +39,8 @@ resolutions that the checker's request `E` wrote for the same image
 follow the image. Each must name an application in the image and a
 nominal declaration of the unit, the table must end the input and hold at
 most 256 records, or nothing runs and the filter prints
-`unsupported tree`. Trimmed, the filter takes 76,422 of C0's 81,919
-bytes and 20,729 of its 21,999 tokens.
+`unsupported tree`. Trimmed, the filter takes 76,645 of C0's 81,919
+bytes and 20,801 of its 21,999 tokens.
 
 ```text
 $ printf I | cat - lyren/.x/tests/guards/fallback.lr | parse > fallback.image
@@ -118,8 +118,11 @@ frame ends, in reverse order of acquisition, and a view never does.
   loan sees the write, and drops the old contents in the running call. A
   cell made for the write alone is dropped after it.
 - A match evaluates its subject once and a hidden binding owns it, or
-  views it when the subject is a loan. An arm's binder is a view of the
-  payload, or of the whole subject for a lone name.
+  views it when the subject is a loan. An arm's binder is a view of what
+  its pattern matches: the payload under `some`, also nested, so
+  `some (some n)` binds the payload's payload and `some none` matches
+  only an empty one, or the whole subject for a lone name. The pattern
+  under `some` matches in a loop, as the checker reads it.
 - A guard runs once and its entry is recorded. When it fails, the arm's
   views are discarded and nothing is destroyed. The next arm sees the
   original owner intact.
