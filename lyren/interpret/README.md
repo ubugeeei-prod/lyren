@@ -44,11 +44,11 @@ Request `R` runs the unit in the image that follows it, and request `L`
 runs it the same way and also lists the text of each log entry, in
 order, after `logs`. Request `D` runs it and names the declaration of
 each value destroyed, in order, after `destroys`, so a test can see
-which owner went first. When the unit calls `default`, the resolutions
-that the checker's request `E` wrote for the same image follow the
-image. Each must name an application in the image and a nominal
-declaration of the unit, the table must end the input and hold at most
-256 records, or nothing runs.
+which owner went first, then lists the log entries as `L` does. When the
+unit calls `default`, the resolutions that the checker's request `E`
+wrote for the same image follow the image. Each must name an application
+in the image and a nominal declaration of the unit, the table must end
+the input and hold at most 256 records, or nothing runs.
 
 The run filter writes the request, the tree it loaded and the trace:
 the arena's registers, declarations, events and value records, as

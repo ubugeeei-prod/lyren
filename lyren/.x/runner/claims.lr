@@ -234,10 +234,13 @@ let read_check :=
 // (status, trace := ("g",)): the events that the run records, in order.
 // The reader keeps the status and what the run must show: value and the
 // value after a space, as in value 2, or trace and its events joined by
-// commas, as the evaluator lists log entries, as in trace (g,h). After
-// them native := pass or pending claims the same value of the program
-// that lyren/generate writes for the unit, run natively. A case that runs
-// nothing has empty texts.
+// commas, as the evaluator lists log entries, as in trace (g,h). Then
+// drops and destroys may claim the values that the run dropped, which the
+// reader keeps after a line break in the same text, as in value 2 and
+// drops main on the next line: a case has no room for another word in
+// C0's frame. After them native := pass or pending claims the same value
+// of the program that lyren/generate writes for the unit, run natively.
+// A case that runs nothing has empty texts.
 let run_claim := new (bytes, bytes, bytes)
 
 let read_expected :=
@@ -254,6 +257,26 @@ let read_expected :=
       check_join "value " value
     )
 
+// The drops of a run as the evaluator lists them, or empty text. drops :=
+// ("close", "main") names the declaration whose frame dropped each value,
+// in the order of the drops, and drops := () claims that nothing dropped.
+// destroys := ("handle", "handle") names the declaration of each value
+// destroyed. The reader keeps them as the line shows them, as in drops
+// close,main destroys handle,handle.
+let read_drops :=
+  | (r : case_reader) (label : bytes) : bytes -> match peek_is r label with
+    | false -> ""
+    | true  -> (
+      let _ := product_open r label;
+      let listed := text_list r "(" ",";
+      let _ := field_end r;
+      let named := slice_text listed 1 ((size listed) - 1);
+      let shown := match size named with
+        | 0 -> "-"
+        | _ -> named;
+      check_join (check_join " " label) (check_join " " shown)
+    )
+
 // The status of the native run that a case claims, or empty text.
 let read_native :=
   | (r : case_reader) : bytes -> match peek_is r "native" with
@@ -266,7 +289,12 @@ let read_execute :=
     | true  -> (
       let _ := product_open r "execute";
       let status := status_field r;
-      let expected := read_expected r;
+      let shown := read_expected r;
+      let drop_owners := read_drops r "drops";
+      let drops := check_join drop_owners (read_drops r "destroys");
+      let expected := match size drops with
+        | 0 -> shown
+        | _ -> check_join (check_join shown "\n") drops;
       let native := read_native r;
       let _ := product_close r;
       run_claim (status, expected, native)

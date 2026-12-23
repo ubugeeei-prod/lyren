@@ -68,7 +68,7 @@ own reader.
 | RUN.NUM | [Arithmetic](../spec/14-data.md#arithmetic), [integer division](../spec/16-division.md#arithmetic) | Legacy [addition](evaluation/numbers/addition.lr), [division](evaluation/numbers/division.lr), [widths](evaluation/numbers/widths.lr), [exact](evaluation/numbers/exact.lr), [floats](evaluation/numbers/floats.lr), [approximation](evaluation/numbers/approximation.lr), [constructions](evaluation/numbers/constructions.lr), [negative by negative](evaluation/numbers/negative_by_negative.lr), [negative by positive](evaluation/numbers/negative_by_positive.lr), [zero by nonzero](evaluation/numbers/zero_by_nonzero.lr), [positive by negative](evaluation/numbers/positive_by_negative.lr), [positive by positive](evaluation/numbers/positive_by_positive.lr), byte successors [00–1f](evaluation/numbers/byte_successors_00_1f.lr), [20–3f](evaluation/numbers/byte_successors_20_3f.lr), [40–5f](evaluation/numbers/byte_successors_40_5f.lr), [60–7f](evaluation/numbers/byte_successors_60_7f.lr), [80–9f](evaluation/numbers/byte_successors_80_9f.lr), [a0–bf](evaluation/numbers/byte_successors_a0_bf.lr), [c0–df](evaluation/numbers/byte_successors_c0_df.lr), [e0–fe](evaluation/numbers/byte_successors_e0_fe.lr) |
 | RUN.COST | [Resource contracts and cost queries](../spec/31-cost.md), [inductive computation](../spec/08-recursion.md#inductive-computation) | Legacy [recursion](evaluation/costs/recursion.lr), [budgets](evaluation/costs/budgets.lr) |
 | RUN.EVAL | [Declarations and scope](../spec/02-language.md#declarations-and-scope) | Legacy [sharing](evaluation/terms/sharing.lr), [order](evaluation/terms/order.lr), [clauses](evaluation/terms/clauses.lr), [application](evaluation/terms/application.lr) |
-| RUN.UNIT | [Integrated mode](../spec/30-execution.md#integrated-mode) | [Calls](evaluation/units/calls.lr), [greetings](evaluation/units/greetings.lr), [options](evaluation/units/options.lr), [failures](evaluation/units/failures.lr), [rules](evaluation/units/rules.lr), [functions](evaluation/units/functions.lr), [texts](evaluation/units/texts.lr), [maps](evaluation/units/maps.lr), [records](evaluation/units/records.lr) |
+| RUN.UNIT | [Integrated mode](../spec/30-execution.md#integrated-mode) | [Calls](evaluation/units/calls.lr), [greetings](evaluation/units/greetings.lr), [options](evaluation/units/options.lr), [failures](evaluation/units/failures.lr), [rules](evaluation/units/rules.lr), [functions](evaluation/units/functions.lr), [texts](evaluation/units/texts.lr), [maps](evaluation/units/maps.lr), [records](evaluation/units/records.lr), [owners](evaluation/units/owners.lr) |
 | EFF.STAGE | [Stages](../spec/09-types.md#stages) | Legacy [comptime](effects/staging/comptime.lr), [quotation](effects/staging/quotation.lr), [conversion](effects/staging/conversion.lr), [initialization](effects/staging/initialization.lr) |
 | EFF.TASK | [Sharing and asynchronous work](../spec/21-resources.md#sharing-and-asynchronous-work), [commitment](../spec/29-concurrency.md#commitment) | Legacy [tasks](effects/tasks/tasks.lr) |
 | EFF.HANDLE | [Effects and handlers](../spec/21-resources.md#effects-and-handlers), [handler values](../spec/28-computation.md#handler-values) | [Values](effects/handlers/values.lr), legacy [operations](effects/handlers/operations.lr), [resumption](effects/handlers/resumption.lr) |
@@ -193,13 +193,13 @@ let output := (
 - `execute := (status, value)` and `editor := (status, at, preview,
   message)` follow only an accepted check. Run compares the resulting
   value, spelled as Lyren writes it, as `"3"` or `"\"hello Lyren\""`.
-  Keep effects, drops and allocation traces separate when
-  observable: a run that records events gives them in order as
-  `trace := ("g",)` instead of a value, as INF.USE.021 does. After the
-  value or the trace, `native := pass` or `native := pending` claims the
-  same of compiled code, as RUN.UNIT.001 and 012 do. Preview
-  checks the original type, then the specified edits in order against
-  clean sessions. Check surviving candidates after evidence disappears.
+  Keep effects, drops and allocation traces separate when observable: a
+  run that records events gives them in order as `trace := ("g",)`
+  instead of a value, as INF.USE.021 does, then its drops, see below, and
+  `native := pass` or `pending` claims the same of compiled code, as
+  RUN.UNIT.001 and 012 do. Preview checks the original type, then the
+  specified edits in order against clean sessions. Check surviving
+  candidates after evidence disappears.
 - `at := (line, text)` counts lines from 1 in the decoded source and
   names the first occurrence of `text` on that line.
 
@@ -295,27 +295,29 @@ fails shows its exit status, never a verdict.
 ## The reference evaluator
 
 The [reference evaluator](../../interpret/README.md) runs `main` of a
-unit with request `L` on the same image, but only once the checker prints
+unit with request `D` on the same image, but only once the checker prints
 `accepted`. Nothing runs a unit that the checker refused, and its third
 line reads `unchecked`, which the pairing requires. After an acceptance
 the line shows the run, as in
 `RUN.UNIT.001 observed groups accepted, check accepted, check pass, run
-entries 0 body - drops - value 3, execute pass`, and the log entries of
-a run that logged, in order, after `logs`, as in `logs start,note value
-5` for RUN.UNIT.012. A unit without `main` shows `run unsupported 4`,
-the evaluator's missing entry. The observer spells a line break in a
-text as `\n`, and any line breaks in its output would become spaces, so
-each run stays one line.
+entries 0 body - drops - value 3, execute pass`, what each drop
+destroyed after `destroys`, and the log entries of a run that logged, in
+order, after `logs`, as in `logs start,note value 5` for RUN.UNIT.012. A
+unit without `main` shows `run unsupported 4`, the evaluator's missing
+entry. The observer spells a line break in a text as `\n`, and any line
+breaks in its output would become spaces, so each run stays one line.
 
 - A run says `pass` only after a check of the entire unit that passes
   by `next` and accepts. The run must complete, so its line starts with
   `entries`. A `value` must end it after ` value `, and a `trace` must
   give exactly its events as the log entries, so `trace := ("start",
   "note")` holds of `logs start,note value 5` and `trace := ()` of a run
-  that logged nothing. The line then ends in `, execute pass`. A failed
-  run, an invalid, unsupported or exhausted one, another value or other
-  entries never earn a pass. A log text with a comma or ` value ` in it
-  cannot be told apart.
+  that logged nothing. `drops := ("close", "main")` names the frame that
+  dropped each value, in order, `drops := ()` none, and `destroys` the
+  declaration of each value destroyed, each list whole, as RUN.UNIT.036
+  to 038 claim, and the line ends in `, execute pass`. A failed, invalid,
+  unsupported or exhausted run, another value or other entries never
+  earn a pass. A log text with a comma or ` value ` in it is ambiguous.
 - The evaluator prints a text value as a literal of its decoded bytes
   spells them, with each hole rendered, so a claim of a text value spells
   that value, whatever its literal's spelling. RUN.UNIT.006 decodes
@@ -323,9 +325,8 @@ each run stays one line.
   input in the hole, and the raw literal of RUN.UNIT.023 keeps the
   backslash that RUN.UNIT.021 decodes. A text nested more than 16 deep
   prints `other`, so RUN.UNIT.025 stays `pending`.
-- No adapter observes events other than log entries, gives a unit's
-  `default` resolutions to the evaluator or runs a `target`, so those
-  runs stay `pending`.
+- No adapter observes events besides drops and logs, gives the evaluator
+  a unit's `default` resolutions or runs a `target`, so those stay `pending`.
 
 ## Compiled code
 
