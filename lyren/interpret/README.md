@@ -39,8 +39,8 @@ resolutions that the checker's request `E` wrote for the same image
 follow the image. Each must name an application in the image and a
 nominal declaration of the unit, the table must end the input and hold at
 most 256 records, or nothing runs and the filter prints
-`unsupported tree`. Trimmed, the filter takes 77,212 of C0's 81,919
-bytes and 21,016 of its 21,999 tokens.
+`unsupported tree`. Trimmed, the filter takes 77,606 of C0's 81,919
+bytes and 21,121 of its 21,999 tokens.
 
 ```text
 $ printf I | cat - lyren/.x/tests/guards/fallback.lr | parse > fallback.image
@@ -413,7 +413,11 @@ declared to the first, as
 [partial moves and destruction](../.x/spec/26-destruction.md#exit-paths)
 orders them, so a field that owns fields drops them the same way.
 `main` reports a record by label, as in
-`value size (width 512, height 512)`.
+`value size (width 512, height 512)`, and an option as its constructor
+applies, as in `value none` or `value some 5000000000`. A payload that is
+itself `some` or a nominal value takes parentheses, as in
+`value some (some 255)`. Any other value, such as a function or a cell,
+prints as `value other`.
 
 ## Failure
 
