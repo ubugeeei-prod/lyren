@@ -245,48 +245,55 @@ traversal.lr.
 `reverse t` returns `reversed` with the items of `t` not yet pulled,
 last first, or `not_double_ended`. A span or listing counts down from
 its end to the cursor it had reached, and filters, transforms,
-filter_maps and counters wrap the turned source again, so `reverse` of a
-reversal gives the original order. The scalars of checked text count down too: a pull
-steps back over at most three continuation bytes to the leading byte
-before the cursor and decodes forward from it. The stages that keep
-state count from the front, so a traversal with any of them is not
-double-ended; reversing it is refused rather than guessed. A take or a
-skip over an exact input is the exception, as Rust's Take and Skip are
-double-ended over an ExactSizeIterator: under spans, listings,
+filter_maps and counters wrap the turned source again, so `reverse` of
+a reversal gives the original order. The scalars of checked text count
+down too: a pull steps back over at most three continuation bytes to
+the leading byte before the cursor and decodes forward from it. The
+stages that keep state count from the front, so a traversal with any of
+them is not double-ended and reversing it is refused rather than
+guessed, with three exceptions that follow Rust.
+
+A take or a skip over an exact input is double-ended, as Rust's Take
+and Skip are over an ExactSizeIterator. Under spans, listings,
 transforms and counters each item is one step of the source's cursor,
 so `settled` reads the budget the take has left and ends the source
 that many steps after the cursor, and moves the cursor past the items a
 skip must still drop. A take or a skip over a filter, a filter_map or
 scalars is not settled, since its stretch of the source is not known.
-A chain is the other exception, as Rust's Chain is double-ended when
-both parts are: reversed, it is a new chain, built by `chain`, of the
-reversal of `other` from where it starts and then that of the input
-from its cursor; once the chain has switched, only `other` is left to
-reverse. A chain of double-ended parts has ends too: the front pulls
-the input to its end and then other from where it starts, as `next`
-does, and the back pulls other down to where it starts and then the
-input from its end, as Rust's Chain::next_back moves on to its first
-part. The chain's state keeps a third word, whether the back has left
-other, and `double_ended` gives each chain a copy of its state, so the
-traversal it came from pulls as before, while the ends of one
-`double_ended` share theirs. `remaining` gives the chain of what is
-left, or the one part both ends have reached. `settled` goes through a
-chain too: it settles the input from the cursor and other from where
-it starts into a chain with a state of its own, so a take or a skip in
-either part leaves the chain double-ended.
-step_by over an exact input reverses too, as Rust's StepBy does: its
-last item is the last one aligned with the stride, so the reversal is
-a step_by of the reversed input, with a state of its own, that first
-drops the items after it. It has ends too: a back pull counts the
-items between the ends from the front, as its front pulls have left
-the state, pulls the last aligned one at once and passes over those
-after it, as Rust's StepBy pulls nth_back. `settled` goes through a
-step_by, keeping its state, so a take or a skip under it is folded
-into the source for its reversal and its ends too.
+`settled` goes through a step_by, keeping its state, and through a
+chain, whose settled parts get a state of their own, so a take or a
+skip under either is folded in too. Only reverse and double_ended
+settle: Rust's Cycle restarts a clone whose Skip pulls the items it
+drops again, so `cycle` refuses a take or a skip instead.
+
+A chain of double-ended parts is double-ended, as Rust's Chain is.
+Reversed, it is a new chain, built by `chain`, of the reversal of
+`other` from where it starts and then that of the input from its
+cursor; once the chain has switched, only `other` is left to reverse.
+Its ends pull the input to its end and then other from where it starts
+at the front, as `next` does, and other down to where it starts and
+then the input from its end at the back, as Rust's Chain::next_back
+moves on to its first part. The chain's state keeps a third word,
+whether the back has left other, and `double_ended` gives each chain a
+copy of its state, so the traversal it came from pulls as before, while
+the ends of one `double_ended` share theirs. `remaining` gives the
+chain of what is left, or the one part both ends have reached.
+
+A step_by over an exact input is double-ended, as Rust's StepBy is.
+Its last item is the last one aligned with the stride, so its reversal
+is a step_by of the reversed input, with a state of its own, that first
+drops the items after it. A back pull counts the items between the
+ends from the front, as its front pulls have left the state, pulls the
+last aligned one at once and passes over those after it, as StepBy
+pulls nth_back.
+
 Building a reversal places one constructor per stage in the arena,
-settling a take or a skip as many again, and a reversed chain its own
-state of two words; pulls allocate nothing.
-[reverse.lr](reverse.lr) joins after traversal.lr.
+settling a take or a skip as many again, and a reversed chain or
+step_by its own state of two words; pulls allocate nothing. Collecting
+a reversal spends that state, as any pull of a stage that keeps state
+does, so a reversal reversed again after it was collected gives its
+items out of order. [reverse.lr](reverse.lr) joins after traversal.lr
+and stateful.lr.
 
 `double_ended t` holds the pipeline of `t` with both ends of what it
 has left: the cursor it reached and the bound of its source. A pull from
@@ -295,9 +302,10 @@ alternate, as next_back of DoubleEndedIterator asks, and no item comes
 out twice. A reversed source keeps its order: its front pulls count down.
 Stages apply at both ends as they do for `next`, so a filter's rejection
 or a filter_map's drop is a skip at the end that pulled it. The stages
-that keep state are refused, as for `reverse`, and a take or a skip
-over an exact input is settled into its source first, so its ends are
-those of the stretch it leaves. A pull stores nothing. `rfind_item`,
+that keep state are refused, as for `reverse`, but for the same three
+exceptions: a take or a skip is settled into its source first, so its
+ends are those of the stretch it leaves, and a chain and a step_by have
+the ends above. A pull stores nothing. `rfind_item`,
 `nth_back` and `rfold` are the provided members of DoubleEndedIterator
 that pull from the back only: a search stops at its item and returns
 the ends left without it, so pulls can go on at either end, and a
