@@ -661,6 +661,6 @@ since the arena fills most of the native heap, and 1,000 rounds leave
 room in the native fuel: 1,500 finish. A digit joined to a name, as `0x`
 or `9xs`, is a numeric suffix and one error token, so such a source
 recovers instead of reading two arguments. The runner checks
-`drawn: 1000 sources, 366 complete and laid out, 604 recovered, 30 at the depth limit`.
+`drawn: 1000 sources, 372 complete and laid out, 598 recovered, 30 at the depth limit`.
 It prints no tree, so its unit leaves out observe.lr and takes the
 parser, the output buffer and the layout: 71,475 of C0's 81,919 bytes.

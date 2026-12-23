@@ -192,6 +192,7 @@ let operand_start :=
     | 7  -> true
     | 33 -> true
     | 45 -> true
+    | 46 -> true
     | _  -> atom_start kind
 
 let value_start :=
@@ -417,12 +418,12 @@ let parse_usage :=
   )
 
 let parse_arguments :=
-  | (b : bytes) (last : u32) : u32 -> match atom_start (cursor_kind b) with
+  | (b : bytes) (last : u32) : u32 -> match argument_start b with
     | false -> last
     | true  -> match step b (cursor_start b) with
       | false -> last
       | true  -> (
-        let argument := parse_usage b (parse_postfix b (parse_atom b));
+        let argument := parse_usage b (parse_input_atom b);
         let _ := link_after b last argument;
         parse_arguments b argument
       )
@@ -431,13 +432,13 @@ let parse_arguments :=
 // in order, so f x y reads as (f x) y.
 let parse_application :=
   | (b : bytes) : u32 ->
-    parse_applied b (parse_usage b (parse_postfix b (parse_atom b)))
+    parse_applied b (parse_usage b (parse_input_atom b))
 
 // The arguments after a head that was already read. A number never takes
 // arguments: (0 x : a) is the superseded spelling of a usage, which now
 // follows its name, so the number keeps the atoms after it as an error.
 let parse_applied :=
-  | (b : bytes) (head : u32) : u32 -> match atom_start (cursor_kind b) with
+  | (b : bytes) (head : u32) : u32 -> match argument_start b with
     | false -> head
     | true  -> (
       let _ := parse_arguments b head;
@@ -454,11 +455,9 @@ let parse_applied :=
         )
     )
 
-// A dot selects a field or a member and binds tighter than application,
-// so ieee.equal x y applies ieee.equal. A group after the dot selects
-// several names and may rename them, as in ops.(local := answer).
+// An attached dot selects a member. A separate .name starts an argument.
 let parse_selection :=
-  | (b : bytes) (atom : u32) : u32 -> match (cursor_kind b) == 46 with
+  | (b : bytes) (atom : u32) : u32 -> match continues_selection b with
     | false -> atom
     | true  -> match step b (cursor_start b) with
       | false -> atom
@@ -528,7 +527,7 @@ let parse_tried :=
       | true  -> (
         let _ := cursor_skip b;
         let node := new_node b tree_try 63 (node_start b operand) (cursor_after b);
-        parse_tried b (adopt b node operand)
+        parse_tried b (parse_postfix b (adopt b node operand))
       )
 
 let parse_operand :=
@@ -537,7 +536,8 @@ let parse_operand :=
     match true with
       | _ when kind == token_match -> parse_match b
       | _ when kind == token_with -> parse_tried b (parse_scope b)
-      | _ when atom_start kind -> parse_tried b (parse_application b)
+      | _ when argument_start b -> parse_tried b (parse_application b)
+      | _ when kind == 46 -> parse_projection b
       | _ when operand_start kind -> parse_prefix b
       | _ -> parse_missing b missing_operand
   )

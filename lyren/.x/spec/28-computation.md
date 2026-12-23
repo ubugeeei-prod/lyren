@@ -166,3 +166,34 @@ finishing and must be driven to completion by the owning scope. Synchronous
 drop cannot abandon it. Unpolled destruction releases only captures.
 Inline a child, fuse polls or erase a suspension only when wake, effect,
 fairness, cancellation and destruction observations remain valid.
+
+### Awaitable values
+
+On a value, `x.await` drives exactly one asynchronous computation.
+Evaluate x once. A future already provides the required computation.
+For another type use the standard `awaitable` protocol's checked
+`into_future` operation once. Require a unique associated output type,
+latent row and concrete future representation. The conversion consumes
+its input and must produce an actual future directly. Never recursively
+search for conversions. An output that is itself a future still requires
+a second await.
+
+Use a parameter's declared evidence or the canonical implementation
+registered by the nominal owner under [dictionary coherence](18-interfaces.md).
+An ordinary import, a same-named function or a field cannot install an
+adapter. To select a different policy explicitly construct a future or
+a nominal wrapper. Module paths remain module paths. A value field
+spelled await can be bound through a labeled pattern. An attached value
+`.await` always denotes the operation.
+
+Include receiver evaluation, conversion, polling, suspension and cleanup
+in their respective effects and cost summaries. Check the converted
+future's captures, loans, usage, pinning and migration at the same points
+as a directly constructed future. No implicit allocation, task submission,
+boxing or additional scheduling boundary. A known adapter may inline
+only while preserving the checked observations.
+
+A product or collection of futures has no derived awaitable instance.
+Choose an explicit [scope policy](29-concurrency.md#scope-arbitration).
+Even a singleton product needs that choice. A result is data until
+propagated. In `x.await?.field`, only the success payload is projected.

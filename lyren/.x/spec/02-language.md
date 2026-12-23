@@ -95,6 +95,69 @@ Named instantiation of an [implicit binder](10-elaboration.md#binding-update-and
 such as `id {a := nat} 42` remains available. It cannot target an
 ordinary explicit parameter.
 
+### Projections and pipelines
+
+An attached dot follows the receiver. A leading dot can stand for a
+projection function. The boundary is lexical, as for [indexing](03-syntax.md).
+Use no type information, import order or indentation to find it.
+
+| Source | Meaning |
+| --- | --- |
+| `p.name` | Select the visible member name of p |
+| `p.f x` | Apply the selected value to x |
+| `map .name` | Apply map to `(\| p -> p.name)` |
+| `map .profile.name` | Apply map to `(\| p -> p.profile.name)` |
+| `xs |> map .name` | Evaluate xs once, then apply `map .name` to it |
+| `(join jobs).await` | Await the future returned by join |
+| `jobs |> join.await` | The stage is `join.await`. No implicit regrouping |
+| `response.await?.users` | Await once, propagate once, then select users on success |
+
+1. At an expression argument boundary a dot immediately followed by an
+   identifier begins a projection if separated from the previous operand
+   by whitespace or a comment. It also begins one at the start of an
+   expression. Keep the separator in formatted applications. An attached
+   dot continues the preceding expression. Existing spaced selections
+   with a gap after the dot, numeric projections and grouped imports keep
+   their grammar. Write `p.name` for selection and `p .name` for application.
+   Breaking a line before an attached dot would change the meaning.
+2. Resolve module paths by visibility and value projections by the
+   receiver's declared fields. Never search free functions or type
+   namespaces to fill a missing field. No implicit receiver is inserted
+   even when the field contains a function. An import cannot repair a
+   missing field. Apply any ordinary function with `f x` or use the
+   [pipeline](17-library.md) to pass the last input.
+3. Elaborate a leading named field path as one clause with a fresh
+   receiver and the corresponding chain of projections. Use the same
+   access, move, borrow, lifetime, dependency and usage rules as in that
+   clause. Do not capture a value from the surrounding scope, allocate a
+   closure environment or evaluate the receiver twice. Parentheses end
+   the path. `(.profile).name` selects from the function itself.
+4. Propagate the expected input from the whole [application](42-inference.md)
+   including the left input of a pipe. Defer field resolution until the
+   receiver is known. Do not enumerate types by field spelling, synthesize
+   structural subtyping or guess from the return type. Reject an unresolved
+   receiver at the inference boundary. Record the resolved field identities
+   for rename and preview. A field change invalidates its projection.
+5. After propagation, continue attached selection and indexing on the
+   success value. Neither runs on the failure edge. On values, `.await`
+   is the [postfix await operation](28-computation.md#awaitable-values).
+   It requires a receiver. A bare `.await` is not a projection function.
+   Use an explicit clause to suspend or propagate inside a callback.
+
+This changes the earlier interpretation of `map .name` as `map.name`.
+Invalidate old parse, formatting and semantic cache entries for the
+affected grammar. A migration preserving a previous selection must join
+the dot to its receiver before reparsing. Never discard an intervening
+comment. Request an explicit edit if the attachment cannot be preserved.
+
+The distinction from [Lean generalized field notation](https://lean-lang.org/doc/reference/latest/Terms/Function-Application/)
+is intentional. Choosing an argument position by type would introduce a
+second application rule alongside the last-input pipe and could silently
+change partial application as a signature evolves.
+
+See [input trees](../tests/syntax/inputs/projections.lr) and
+[receiver checks](../tests/inference/patterns/projections.lr).
+
 ## Grouping and evaluation
 
 - `()` is unit. `(x)` groups. `(x, y)` is a positional product. In labeled products the field assignment binds a component. A trailing comma can mark a singleton field.

@@ -8,18 +8,14 @@ operator. Broken input keeps zero-width missing nodes and its intact
 siblings. S0, C0 and the [dependent checker](../compiler/dependent/)
 keep their own parsers.
 
-Concatenate the sources in this order with one LF between files and
-compile with C0. Append [main.lr](main.lr) for the filter. A unit over
-C0's 81,919 source bytes goes through
-[bind_input.lr](../build/native/bind_input.lr) first.
+Join sources in this order with one LF between files. Append [main.lr](main.lr)
+for the filter. Pass units over 81,919 bytes through
+[bind_input.lr](../build/native/bind_input.lr) before compiling with C0.
 
-1. [arena.lr](arena.lr) holds the registers, the token and node tables
-   and every limit.
+1. [arena.lr](arena.lr) holds registers, token and node tables and limits.
 2. [lexer.lr](lexer.lr) splits the source into tokens.
-3. [expressions.lr](expressions.lr) reads operands, operators and
-   selections.
-4. [groups.lr](groups.lr) reads groups, their elements and rows of
-   effects.
+3. [expressions.lr](expressions.lr) reads operands, operators and selections.
+4. [groups.lr](groups.lr) reads groups, projections and effect rows.
 5. [clauses.lr](clauses.lr) reads clause lists, matches and declarations.
 6. [output.lr](output.lr) holds the output buffer that the next two write.
 7. [observe.lr](observe.lr) prints a tree as an S-expression.
@@ -72,11 +68,12 @@ infix       = callback (operator callback)*
 row         = infix ("," infix)+     -- after a slash, each tighter than it
 callback    = operand ["with" clauses]         -- with ends a slot instead
 operand     = "match" slot "with" clauses | ("-" | "!") operand
-            | (scope | binder+) "?"*
+            | (scope | binder+) ("?" suffix*)*
 scope       = "with" handler "(" [elements] ")"
 handler     = (name | group) ("." (name | number | group))*
 binder      = postfix ["@" quantity]          -- @ only after a plain name
-postfix     = atom ("." (name | number | group) | index)*
+postfix     = (atom | "." name) suffix*
+suffix      = "." (name | number | group) | index
 index       = "[" [elements] "]"              -- no space or comment before [
 atom        = name | number | string | group
 string      = text ("${" hole "}" text)*      -- one token, read by rule 17
@@ -236,6 +233,9 @@ any other scalar outside these sets is one error token.
     selects several names, and an assignment there renames, as in
     `let ops.(local := answer)`, a declaration that takes no `:=` of its
     own. Digits after a dot belong to a number, so `0.0` is one literal.
+    A separate [projection](../.x/spec/02-language.md#projections-and-pipelines)
+    starts an input. Thus `map .name` has tree `(app map (. name))`.
+    It uses a unary dot prefix, distinct from binary selection.
     A prefix `-` or `!` applies to the operand after it, as in `(-0.0)`.
 12. Outside a slot, `with` after an operand passes the clause list that
     follows as one more argument, like the
@@ -272,7 +272,7 @@ any other scalar outside these sets is one error token.
     failure](../.x/spec/21-resources.md). It applies to a whole
     application or scope, so `request ()?` tries `request ()`, and it
     binds tighter than a prefix or infix operator: `-f x? + 1` reads as
-    `(+ (- (? (app f x))) 1)`. Several may follow one another.
+    `(+ (- (? (app f x))) 1)`. Selections, indices and more marks may follow.
 16. Two leading dots on a component of a product
     [spread a value](../.x/spec/02-language.md#labels-spread-and-assignment),
     as in `(..base, y := 2)` from rule R169, `(..p, 0)` from R171 and the
@@ -457,8 +457,8 @@ For example, `(match a with | x -> f x; g y)` becomes
 ```
 
 The layout is a fixed point. Line breaks between tokens never change it,
-apart from a blank line after a comment and a break before the bracket
-of an index, which makes the brackets an argument.
+apart from comment spacing and a break before an index or named
+selection, which makes the brackets or projection an argument.
 
 ## Limits and cost
 
