@@ -44,10 +44,11 @@ release product and requires status 0, an empty stderr and exactly the
 | [picks.lr](picks.lr) | none: iter.last, nth, position, all, max, min, max_by_key, min_by_key | `6, pulls: 6` for last and `4, pulls: 3` for nth 2 of the span [2, 7), `6` for the item of 6, 4, 7, 3 nearest to 5 |
 | [ends.lr](ends.lr) | none: DoubleEndedIterator next_back, nth_back, rfold, rfind | `f2 b6 f3 b5 f4 b- f-` for alternate pulls of the span [2, 7), `sunk 321` for rfold |
 | [rposition.lr](rposition.lr) | none: iter.rposition | `4, pulls: 1` for the last item of at least 5 in the span [2, 7), where position gives `3, pulls: 4` |
+| [hint.lr](hint.lr) | none: iter.size_hint | `5..5, exactly 5, items 5` for the span [2, 7), `0..9, not exact, items 4` for the even words of [1, 10) |
 
 find.lr, chain.lr, enumerate.lr, chars.lr, reverse.lr, skips.lr,
 scans.lr, flat.lr, partial.lr, cycle.lr, peek.lr, parts.lr, compare.lr,
-picks.lr, ends.lr and rposition.lr have no row of their own. find.lr
+picks.lr, ends.lr, rposition.lr and hint.lr have no row of their own. find.lr
 checks its rule with a counted stage outermost: a search over a long
 span stops at its match, a match before an overflowing item never pulls
 that item, a miss pulls to the end, and any answers true at the first
@@ -322,6 +323,36 @@ searchable, and nothing is pulled to decide. The 200000 back pulls of
 [0, 200000) find 0 in constant depth. Controls: an index not shifted by
 one changes six lines, one not counted down four, a search from the
 front six, and a miss that answers the index two.
+
+hint.lr joins the text library of chars.lr, then zip.lr, exact.lr and
+[hint.lr](../../../std/traversal/hint.lr). Each line prints the hint,
+the exact count of exact.lr and the items that pulling the traversal to
+its end counts, which lie between the bounds. Spans, a listing and a
+reversed span have their count as both bounds, also after two pulls.
+The five scalars of "hello" with U+00E9 have 2..6 for six bytes, 2..5
+after a pull and 2..6 reversed, and an empty text 0..0, though scalars
+are never exact. A filter, filter_map, map_while and scan keep only
+the upper bound. take 3, 20 and 0 of [0, 10) give 3..3, 10..10 and
+0..0, and take 3 of a filter 0..3; skip 3 and 20 of [0, 10) give 7..7
+and 0..0, and skip 2 of a filter 0..7; skip and take compose either
+way to 2..2. A chain adds its parts, a filtered part only its upper
+bound, and after the switch it has the rest of the other alone.
+take_while and skip_while over [2, 9) have 0..7; take_while is 0..0
+once it has ended, and skip_while has its input's 3..3 once its test
+has failed. step_by 2 of [0, 7) has 4..4, of [0, 8) 3..3 after a pull,
+step_by 3 of a filter 0..4, and step 0 is refused. flat_map of
+repeated 2 has 6..6, 5..5 after a pull, up_to over [1, 4) 0..none, and
+up_to 2..2 when only its last expansion is left. The cycle of [0, 3)
+has 4294967295..none and its take of 7 has 7..7, the cycle of a filter
+0..none, and that of [4, 4) 0..0. A repetition of 4294967295 words for
+each item and a chain past u32 keep 4294967295 as the lower bound and
+have no upper one. Controls: a filter that keeps the lower bound
+changes 11 lines, scalars of one byte each three, a cycle with a lower
+bound of 0 two, and a take that leaves an unbounded input unbounded, a
+chain that restarts the other after the switch, a skip_while that
+keeps only the upper bound after its failure, a step_by that ignores
+the items it drops, a flat_map that forgets the words left and a lower
+bound that wraps one each.
 
 deque.lr joins [deque.lr](../../../std/deque.lr) after the library and
 has no row either. In a ring of three slots, items pushed at the back
