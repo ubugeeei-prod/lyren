@@ -1,49 +1,33 @@
-let env.workspace.schema.(package, edition, library, binary)
+// The validation library and the verifier binary, followed by rest.
+let verifier :=
+  | (validation : target) (rest : targets) : targets -> (
+    let verify := binary ("verify", "verify_entry.lr", more (validation, no_targets));
+    more (validation, more (verify, rest))
+  )
 
-let coda : package = (
-  edition = edition.s0_6,
-)
+// Each stage of the Wasm compiler in native/ reads the library before it.
+let stage :=
+  | (name path : bytes) (previous : target) : target ->
+    library (name, path, more (previous, no_targets))
 
-let wire : library = (
-  source = "wire.lr",
-)
+// The compiler's four stages and its binary, followed by rest.
+let wasm_compiler :=
+  | (validation : target) (rest : targets) : targets -> (
+    let index := stage "index" "native/index.lr" validation;
+    let order := stage "order" "native/order.lr" index;
+    let instructions := stage "instructions" "native/instructions.lr" order;
+    let module := stage "module" "native/module.lr" instructions;
+    let compile := binary ("compile", "native/main.lr", more (module, no_targets));
+    let encoding := more (instructions, more (module, more (compile, rest)));
+    more (index, more (order, encoding))
+  )
 
-let validation : library = (
-  source = "verify.lr",
-  deps = [wire],
-)
-
-let verify : binary = (
-  source = "verify_entry.lr",
-  deps = [validation],
-)
-
-let index : library = (
-  source = "native/index.lr",
-  deps = [validation],
-)
-
-let order : library = (
-  source = "native/order.lr",
-  deps = [index],
-)
-
-let instructions : library = (
-  source = "native/instructions.lr",
-  deps = [order],
-)
-
-let module : library = (
-  source = "native/module.lr",
-  deps = [instructions],
-)
-
-let compile : binary = (
-  source = "native/main.lr",
-  deps = [module],
-)
-
-let rpn : binary = (
-  source = "native/rpn.lr",
-  deps = [wire],
-)
+// The verifier and both compilers read Wire through wire.lr.
+let {public} project :=
+  | (_ : request) -> (
+    let wire := library ("wire", "wire.lr", no_targets);
+    let validation := library ("validation", "verify.lr", more (wire, no_targets));
+    let rpn := binary ("rpn", "native/rpn.lr", more (wire, no_targets));
+    let compilers := wasm_compiler validation (more (rpn, no_targets));
+    package (s0_6, more (wire, verifier validation compilers))
+  )
