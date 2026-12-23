@@ -18,6 +18,7 @@ let suite_num :=
     write (48 + (suite_value % 10))
   )
 
+// A program can also check its own steps with suite_ok and suite_eq.
 let suite_ok :=
   | (suite_title : bytes) : u32 -> (
     let _ := suite_put (bytes "ok ", 0);
@@ -43,3 +44,123 @@ let suite_eq :=
       let _ := write 10;
       write 256
     )
+
+// A generated suite is a table of steps. Each step opens a case, checks
+// one expectation or closes the case, and returns true until the table
+// ends, so every case runs even after a failure. The run is one buffer:
+// the passed and failed case counts as little-endian words at bytes 0
+// and 4, 1 at byte 8 once the open case has failed, and the open case's
+// title, its length at byte 9 and its bytes from byte 10.
+let suite_start :=
+  | (_ : u32) : bytes -> alloc 265
+
+// Read the count whose suite_left bytes start at suite_at.
+let suite_count :=
+  | (suite_run : bytes, suite_at : u32, suite_left : u32) : u32 ->
+    match suite_left with
+      | 0 -> 0
+      | _ -> (
+        let suite_high := suite_count (suite_run, suite_at + 1, suite_left - 1);
+        (get (suite_run, suite_at)) + (256 * suite_high)
+      )
+
+// Add one to the count at suite_at and carry into the next byte.
+let suite_add :=
+  | (suite_run : bytes, suite_at : u32) : u32 -> match get (suite_run, suite_at) with
+    | 255 -> (
+      let _ := put (suite_run, suite_at, 0);
+      suite_add (suite_run, suite_at + 1)
+    )
+    | _   -> put (suite_run, suite_at, (get (suite_run, suite_at)) + 1)
+
+// Copy the open case's title into the run.
+let suite_keep :=
+  | (suite_run : bytes, suite_title : bytes, suite_index : u32) : u32 ->
+    match suite_index == (size suite_title) with
+      | true  -> 0
+      | false -> (
+        let _ := put (suite_run, 10 + suite_index, get (suite_title, suite_index));
+        suite_keep (suite_run, suite_title, suite_index + 1)
+      )
+
+// Print the run's bytes from suite_at up to suite_end.
+let suite_span :=
+  | (suite_run : bytes, suite_at : u32, suite_end : u32) : u32 ->
+    match suite_at == suite_end with
+      | true  -> 0
+      | false -> (
+        let _ := write (get (suite_run, suite_at));
+        suite_span (suite_run, suite_at + 1, suite_end)
+      )
+
+// Print a label, the open case's title and LF.
+let suite_heading :=
+  | (suite_run : bytes, suite_label : bytes) : u32 -> (
+    let _ := suite_put (suite_label, 0);
+    let _ := suite_span (suite_run, 10, 10 + (get (suite_run, 9)));
+    write 10
+  )
+
+// Open a case. The translator admits titles of at most 255 bytes, so its
+// length fits byte 9.
+let suite_case :=
+  | (suite_run : bytes, suite_title : bytes) : bool -> (
+    let _ := put (suite_run, 8, 0);
+    let _ := put (suite_run, 9, size suite_title);
+    let _ := suite_keep (suite_run, suite_title, 0);
+    true
+  )
+
+// The first failure in a case prints its title. Each failure prints the
+// one-based line and column of its expect and both values.
+let suite_expect :=
+  | (suite_run : bytes, suite_line : u32, suite_column : u32,
+     suite_actual : u32, suite_expected : u32) : bool ->
+    match suite_actual == suite_expected with
+      | true  -> true
+      | false -> (
+        let _ := match get (suite_run, 8) with
+          | 0 -> suite_heading (suite_run, "FAIL ")
+          | _ -> 0;
+        let _ := put (suite_run, 8, 1);
+        let _ := suite_put ("  ", 0);
+        let _ := suite_num suite_line;
+        let _ := write 58;
+        let _ := suite_num suite_column;
+        let _ := suite_put ("  expected ", 0);
+        let _ := suite_num suite_expected;
+        let _ := suite_put (", actual ", 0);
+        let _ := suite_num suite_actual;
+        let _ := write 10;
+        true
+      )
+
+// A case passes when none of its expectations failed.
+let suite_close :=
+  | (suite_run : bytes) : bool -> match get (suite_run, 8) with
+    | 0 -> (
+      let _ := suite_heading (suite_run, "ok ");
+      let _ := suite_add (suite_run, 0);
+      true
+    )
+    | _ -> (
+      let _ := suite_add (suite_run, 4);
+      true
+    )
+
+// Print the totals after the last case. Trap only after the report is
+// complete, so a failed case still gives a nonzero exit status.
+let suite_total :=
+  | (suite_run : bytes) : u32 -> (
+    let suite_failed := suite_count (suite_run, 4, 4);
+    let _ := suite_num (suite_count (suite_run, 0, 4));
+    let _ := suite_put (" passed", 0);
+    match suite_failed with
+      | 0 -> write 10
+      | _ -> (
+        let _ := suite_put (", ", 0);
+        let _ := suite_num suite_failed;
+        let _ := suite_put (" failed\n", 0);
+        write 256
+      )
+  )
