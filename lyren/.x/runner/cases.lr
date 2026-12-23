@@ -139,11 +139,9 @@ let validate_follow :=
 // names the finding that its missing node stands for.
 let validate_tree :=
   | (id source : bytes) (syntax_claim (status, tree, recovered) : syntax_claim)
-    (check_claim (claimed, context, verdict, inferred, erased, refused) : check_claim)
     : u32 -> (
     let finding (rule, at, message) := recovered;
     let _ := case_require id (check_same status "pass" 0) "syntax claims pass";
-    let _ := case_require id (left_out claimed) "tree and check";
     let _ := case_require id (0 < (size tree)) "missing tree";
     match present rule with
       | false -> 0
@@ -173,13 +171,50 @@ let validate_check :=
       )
   )
 
-// A case observes either a tree, which the replay compares, or a check.
+let claims_check :=
+  | (check_claim (status, context, verdict, inferred, erased, refused) : check_claim)
+    : bool -> present status
+
+let recovered_tree :=
+  | (syntax_claim (status, tree, recovered) : syntax_claim) : bool -> (
+    let finding (rule, at, message) := recovered;
+    present rule
+  )
+
+let checks_target :=
+  | (check_claim (status, context, verdict, inferred, erased, refused) : check_claim)
+    : bool -> (
+    let check_scope (targeted, declared) := context;
+    targeted
+  )
+
+// A complete tree may come with a check of its entire unit, which the
+// replay's parse of that tree serves. Any other check needs a case of its
+// own, since a recovered source cannot be checked and target needs the
+// replay of its context.
+let validate_paired :=
+  | (id source : bytes) (parsed : syntax_claim) (checked : check_claim) : u32 ->
+    match claims_check checked with
+      | false -> 0
+      | true  -> (
+        let shared := match true with
+          | _ when recovered_tree parsed -> false
+          | _ when checks_target checked -> false
+          | _                            -> true;
+        let _ := case_require id shared "a tree comes only with a check of its unit";
+        validate_check id source checked
+      )
+
+// A case observes a tree, which the replay compares, a check, or both.
 let validate :=
   | (id source : bytes) (parsed : syntax_claim) (checked : check_claim)
     (ran : execute_claim) (edited : editor_claim) : u32 -> (
     let _ := validate_follow id source checked ran edited;
     match claims_tree parsed with
-      | true  -> validate_tree id source parsed checked
+      | true  -> (
+        let _ := validate_tree id source parsed;
+        validate_paired id source parsed checked
+      )
       | false -> validate_check id source checked
   )
 
