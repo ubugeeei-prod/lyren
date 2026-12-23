@@ -33,7 +33,7 @@ unit carries only what its program uses.
 | Holes | [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [holes.lr](holes.lr) | None |
 | Edits | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [rows.lr](rows.lr), [edits.lr](edits.lr), without the layout | None |
 | Constructors | [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [constructors.lr](constructors.lr) | None |
-| Effects | [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [effects.lr](effects.lr) | None |
+| Effects | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [rows.lr](rows.lr), [effects.lr](effects.lr), without the layout | None |
 | Corpora | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [kept.lr](kept.lr), [laid.lr](laid.lr), [corpora.lr](corpora.lr), without the observation | One of five [elaboration corpora](../../elaboration/) per run |
 
 ## Room
@@ -110,7 +110,9 @@ postfix `?`, the shifts, the chains and `**` then left brackets.lr for
 [operators.lr](operators.lr): brackets takes 80,798 and operators 78,602.
 The three written layouts of constructors.lr then moved to aligned.lr,
 as those of brackets did: on 815adc02 constructors takes 80,528 instead
-of 81,478 and aligned 78,248.
+of 81,478 and aligned 78,248. effects.lr then left the layouts of its
+nine complete cases to aligned.lr as well and runs without the layout:
+on 42d7f92c effects takes 70,595 instead of 81,033 and aligned 79,261.
 Measure the trimmed unit of each program before the library grows.
 
 ## Run on Apple silicon
