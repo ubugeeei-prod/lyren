@@ -81,7 +81,8 @@ In a function head with two variable binders, `| (x) (y) -> body` and
 `| x y -> body` bind the same inputs. Preserve explicit groups in the
 syntax tree. Never insert or remove a comma to satisfy an expected type.
 
-When generating a definition, omit inferable annotations. When a full
+When generating a definition, omit inferable annotations. Use
+[editor hints](32-toolchain.md#inferred-input-hints) to inspect them. When a full
 signature is needed, put it on the binding and check the same bare patterns
 against it. This keeps the input shape visible in both forms.
 
@@ -130,6 +131,69 @@ The [executable subset](s0/#currying-and-products) currently lowers
 saturated calls and locally held prefixes. The dependent checker
 validates type-level examples without generating executable code for
 them. Neither stage yet implements the full declaration model.
+
+### Pattern annotations
+
+An annotation checks a pattern against a type. It never adds an input,
+a field label, a conversion or a runtime test. Apply this rule recursively
+in function clauses, callbacks, match arms and binding patterns. A pattern
+must still be legal at its site. Use the enclosing grammar to identify a
+pattern before resolving names or consulting the expected type.
+
+```lr
+let project : (u8, u32) -> u8 :=
+  | (x, y) -> x
+
+let select :=
+  | (x : u8, y : u32) -> x
+
+let partial : (u8, u32) -> u8 :=
+  | (x : u8, y) -> x
+```
+
+All three receive one positional pair. In a pattern, a comma delimits the
+component being annotated. In `(x, y : u32)` only y is annotated. In
+`(x y : u32)` the shared binder rule introduces two inputs. Parenthesize
+an annotation on a complete input as in `| ((x, y) : (u8, u32)) -> x`.
+A colon outside the final input still introduces the clause result.
+Keep the trailing comma in a singleton product.
+
+In a **type**, `(x : u8, y : u32)` declares two labeled fields. In a
+**pattern** the same tokens annotate two positional binders. Only an
+explicit field assignment selects a label in a pattern.
+
+```lr
+let read_left : (left : u8, right : u32) -> u8 :=
+  | (left := (x : u8), right := y) -> x
+```
+
+Apply [product order and identity](02-language.md#labels-spread-and-assignment)
+even when binder names coincide with labels. Never infer labels from the
+expected type or silently turn successive arguments into one product.
+
+1. Propagate the expected domain into each input and the expected product
+   into its components. In the absence of an expected domain, constrain
+   the pattern's ordinary unknowns using its shape and annotations. Use
+   the existing [inference procedure](42-inference.md#decision-procedure).
+   An omitted annotation creates no additional implicit value parameter.
+2. Resolve each annotation in the preceding scope. Check component types
+   left to right, substituting prior matched values into dependent types.
+   A binder cannot occur in its own annotation. A later component cannot
+   supply an earlier name. Independent constraints may still refine
+   earlier unknowns within the same inference problem.
+3. Require a written domain to agree with the corresponding expected one
+   by conversion after solving. Reject a mismatch at that annotation.
+   Preserve coverage, guards, borrow projections, usage and commitment
+   of moves. An annotation cannot force a second evaluation or copy.
+4. For independent positional components with the same resolved domains,
+   checking the complete pair and checking its annotated components give
+   the same input shape and projections. This does not license a general
+   source rewrite. Keep dependencies, implicit binders, nominal identity
+   and scope intact. Never distribute a nominal type as its representation.
+
+See [syntax trees](../tests/syntax/inputs/components.lr),
+[component checks](../tests/inference/patterns/components.lr) and
+[contexts and previews](../tests/inference/patterns/contexts.lr).
 
 ## Usage annotations
 

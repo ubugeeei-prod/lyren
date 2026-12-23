@@ -26,7 +26,8 @@ conflicting expectations against the rule before counting either as covered.
 | Family | Owner | Inputs |
 | --- | --- | --- |
 | SYN.APP | [Application](../spec/02-language.md#positional-application) | [Tree product](../runner/matrix.lr) |
-| SYN.INPUT | [One application rule](../spec/04-typed-clauses.md#one-application-rule) | [Clause inputs](syntax/inputs/arity.lr) |
+| SYN.INPUT | [One application rule](../spec/04-typed-clauses.md#one-application-rule) | [Clause inputs](syntax/inputs/arity.lr), [annotations](syntax/inputs/components.lr) |
+| INF.PAT | [Pattern annotations](../spec/04-typed-clauses.md#pattern-annotations) | [Components](inference/patterns/components.lr), [contexts and previews](inference/patterns/contexts.lr) |
 | MEM.RES | [Resource boundaries](../spec/31-cost.md#resource-boundaries) | [No root](ownership/resources/none.lr), [Owner A](ownership/resources/own_a.lr), [Owner B](ownership/resources/own_b.lr), [Weak A](ownership/resources/weak_a.lr), [Frames](ownership/resources/frames.lr), [Reuse](ownership/resources/reuse.lr) |
 | INF.APP | [Inference across an application](../spec/42-inference.md#inference-across-an-application) | [Shapes](inference/application/shapes.lr), [constraints](inference/application/constraints.lr), [boundaries](inference/application/boundaries.lr) |
 | INF.KIND | [Higher kinds](../spec/42-inference.md#recovering-omitted-constructors) | [Explicit arguments](inference/constructors/explicit.lr), [recovery](inference/constructors/recovery.lr), [constraints](inference/constructors/constraints.lr) |
@@ -196,7 +197,7 @@ cat "${common[@]}" "${helpers[@]}" lyren/.x/runner/matrix.lr |
 chmod 700 "$work/cases" "$work/replay" "$work/matrix"
 "$work/matrix"
 printf U > "$work/lists"
-families=(inference/{application,constructors,indices} ownership/{evidence,resources} syntax/inputs)
+families=(inference/{application,constructors,indices,patterns} ownership/{evidence,resources} syntax/inputs)
 for family in "${families[@]}"; do
   for shard in lyren/.x/tests/"$family"/*.lr; do
     printf T | cat - "$shard" | "$work/cases" | tee -a "$work/lists"

@@ -117,3 +117,38 @@ Compare from the old client's viewpoint. A stack bound tightened from 128 to 64 
 Build, highlighting, completion, formatting, rename and `^?` share immutable revisions, lossless tokens and semantic queries. Keep bad bytes, comments and original spelling. Missing tokens have zero width. Convert byte and UTF-16 coordinates against the same revision. Check lexer and parser state on both sides of a reused region. Reject stale edits and compare incremental results against fresh parsing. Leave uncertain formatting regions intact. Require idempotence. Rename by resolved identity only. Show open goals and assumptions in partial answers. Recovery holes cannot justify proofs or published interfaces.
 
 For human and AI changes record the stage, rule, old observation, new observation and smallest reproducer. Add a nearby success, failure and boundary case. Keep an independent oracle. Compare semantic observations under the [test protocol](../../../tests/README.md). Separate rejection from traps, crashes, timeouts and unsupported inputs. Require deterministic replay from distinct paths and environments. [Edit scenarios](../../../tests/edits.jsonl) and [compatibility scenarios](../../../tests/compat.jsonl) constrain policy models. Passing those models alone cannot certify the compiler.
+
+### Inferred input hints
+
+Use the same revision, resolved binder identity and inferred domain as
+`^?` for each [pattern](04-typed-clauses.md#pattern-annotations). Project
+the signature onto the clause in application order. Descend into products
+by checked projection. Instantiate dependencies with the actual binders.
+
+```lr
+let length : (n : nat) -> array u8 n -> nat :=
+  | size xs -> size
+```
+
+The hint on xs reads `array u8 size`. The signature's local name n does
+not bind occurrences in the clause. For long heads the editor may show
+one binder per visual line, with types alongside names. Preserve product
+grouping and source order. Hide already written domains by default. Keep
+all hints out of source bytes, clipboard text, formatter input, syntax
+trees, interface identity and build dependencies. An unresolved domain
+may show its open goals. Never display a stale concrete answer.
+
+An explicit insert-type action edits only the requested pattern. Write
+`(x : u8)` for one ordinary binder, `(x : u8, y)` when annotating the
+first component of a pair, and `left := (x : u8)` inside a labeled
+pattern. Preserve comments, usage, implicitness and singleton commas.
+Do not add a group annotation to a sibling merely sharing the same type.
+
+Require a current, printable solution in scope. Reparse and recheck the
+proposed edit against the same dependencies. Offer it only if the input
+shape, resolved names, generalization, selected overloads, instantiated
+arguments, effects, ownership and checked meaning are preserved up to
+renaming and conversion. Never invent a name for an inaccessible type,
+capture a local, or commit a recovery placeholder. If validation is
+inconclusive, leave the hint read-only. On a concurrent edit discard the
+proposal and recompute. Formatting alone never inserts inferred types.
