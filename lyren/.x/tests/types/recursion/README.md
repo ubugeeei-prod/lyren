@@ -63,7 +63,7 @@ names what the checker still lacks.
 
 ## Adding a case
 
-Take the next unused serial, TYP.REC.160 at this revision. Put the case
+Take the next unused serial, TYP.REC.162 at this revision. Put the case
 after the scenario that it stands next to, in the shard of its rule, and
 raise `recursion_count` in the
 [replay](../../../../../tests/compiler/recursion/replay.lr). A new shard
