@@ -41,7 +41,8 @@ between files.
    opens and closes local providers.
 9. [boxes.lr](boxes.lr) lowers `box e` and the direct initializer
    `box.init e`.
-10. [matches.lr](matches.lr) lowers a match on a word, one group per arm.
+10. [matches.lr](matches.lr) lowers matches on a word or on a local of a
+    sum, one group per arm.
 
 Append [main.lr](main.lr) for the filter, and drop indentation and
 whole-line comments with [bind_input.lr](../build/native/bind_input.lr)
@@ -145,7 +146,11 @@ expressions that ends with an expression. In a sequence,
 `let a := arena 3;` opens a local provider for the rest. A match takes a
 `u32` subject and unguarded arms: `u32` numerals that no earlier arm
 names, then a final `_` or name, which binds the value for its arm, as
-in `match k with | 0 -> leaf 7 | n -> leaf n`.
+in `match k with | 0 -> leaf 7 | n -> leaf n`. A match on a local of a
+declared sum reads it through a shared loan, as in
+`match t with | leaf x -> leaf x | node (_, _) -> leaf 0`: each arm
+names a constructor of the sum with a pattern for each field, or is a
+final `_`, and only a word field binds a name.
 
 ## Lowering
 
@@ -230,6 +235,14 @@ value. Status 1 means it failed and already dropped what it held.
   match without a final `_` or name is rejected for coverage, and C0
   would refuse a repeated or an unreachable arm, so those are
   unsupported.
+- **Matches on a sum.** The subject must be a local that still holds
+  its value. The match reads it where it is: `slot_tag` selects the arm
+  by the constructor's tag, and an arm copies its word fields with
+  `slot_word` before its body. Nothing is moved, so the local keeps the
+  value and its scope drops it, as `r+5 s+5 r-5` shows for a leaf read
+  under `s`. Binding a handle field would be a loan into the value, so a
+  handle field stays `_`. Without a final `_` every constructor needs its
+  arm, and a constructor of another sum is a type error.
 
 ## Runtime
 
@@ -242,6 +255,8 @@ handle or its first word otherwise. Dropping a node reports it, then
 drops its fields right to left. A constructor without a payload stores
 nothing: its value is an immediate tag from `tag_immediate`, above every
 slot's handle, which no provider grants and whose drop prints nothing.
+A match reads a value's tag with `slot_tag` and its word fields with
+`slot_word`, and reading a slot that is not live is a fault.
 
 Slots are never reused, so the machine checks ownership as it runs. A
 request fills a fresh slot exactly once, and dropping a slot that is not
@@ -301,7 +316,7 @@ restores it, so eight nested scopes around a leaf fit one function and
 a ninth reaches limit 6 before any output.
 
 The arena takes 65,664 bytes beside the syntax arena. The trimmed unit
-has 71,653 of C0's 81,919 input bytes and 17,457 of its 21,999 tokens.
+has 77,386 of C0's 81,919 input bytes and 18,772 of its 21,999 tokens.
 While it still parsed its input it had 81,179 bytes and 19,799 tokens.
 The runtime holds 4,096 slots in 66,112 bytes and walks trees
 recursively for drops and the final check.
@@ -311,7 +326,8 @@ recursively for drops and the final check.
 Other handlers, naming a handler's input as in `let x := with h;`,
 inputs of handler type, results kept or returned, partial application
 and several clauses, other instantiations of a type parameter, matches
-on a sum, guarded arms, an arm that moves an owned value from outside
+on a value that no local holds, binding a handle field, guarded arms,
+an arm that moves an owned value from outside
 the match, explicit
 region annotations, a direct initializer that names its destination,
 pinning, cancellation and direct arrays are missing. Recursive

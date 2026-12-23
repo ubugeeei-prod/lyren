@@ -167,8 +167,14 @@ gap passes as one of these rejections.
 | arm_types | payload | Every arm gives the first arm's type: rejected type at the second. |
 | arm_coverage | payload | A match without a final `_` or name misses values: rejected coverage. |
 | arm_twice | payload | A repeated numeral arm, which C0 refuses, is unsupported. |
-| match_tree | instance | A match on a sum is not read yet. |
+| match_tree | instance | Binding a handle field, which would be a loan into the value, is not read yet. |
 | arm_moves | existing | An arm that moves an owned value from outside the match is not read yet. |
+| match_leaf | existing | A match reads a local tree where it is: its word field builds a leaf in `s`, and its scope still drops it, `r+5 s+5 r-5`. |
+| match_cons | nil_tag | The `cons` arm copies its word field: `r+N s+3 r-N`. |
+| match_nil | nil_tag | An immediate tag selects its arm too: `s+9`. |
+| variant_coverage | arm_coverage | Without a final `_` every constructor needs its arm. |
+| variant_foreign | arm_types | A constructor of another sum is a type error. |
+| moved_subject | twice | A local whose value moved away cannot be read. |
 
 ## Controls
 
@@ -188,6 +194,9 @@ Each of these changes made the replay fail when it was tried.
   arm_held prints `s-7` from the failed arm, and then the runtime stops
   it with `fault: drop of a slot that is not live` when the match drops
   `x` again.
+- A match on a sum moves its subject instead of reading it: case
+  match_leaf prints `r+5 s+5`, and the runtime stops it with `fault: a
+  live slot has no owner`.
 - A dropped node drops its fields left to right: case subtree prints
   `r-1` before `r-2`.
 - `attempt` keeps the enclosing floor of the unwind stack: its failure
@@ -231,6 +240,6 @@ ld -arch arm64 -platform_version macos 13.0 13.0 \
 ./suite LOWER0 "$PWD/work"
 ```
 
-The replay builds the parse filter and the generator, then 66 programs
-for 107 rows, and took 39 to 62 s, most of it in the system linker and
+The replay builds the parse filter and the generator, then 69 programs
+for 113 rows, and took 39 to 70 s, most of it in the system linker and
 the first run of each new executable.
