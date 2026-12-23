@@ -261,29 +261,48 @@ let helper : u32 -> u32 =
     | 8 -> writer_body 0
     | _ -> write 256
 
-// B0 constants and branch destinations use padded signed i32 LEBs.
-// Decode the bits independently, requiring sign extension in byte five.
-let continued : u32 -> u32 =
-  | x -> match (x - 128) < 128 with
-    | true -> x - 128
-    | false -> malformed_leb 0
+// B0 constants and branch destinations use the shortest signed i32 LEB.
+// Decode the bits independently. The last byte, the first below 128,
+// extends its bit 6 as the sign, and a fifth byte repeats the sign in
+// bits 4 to 6. A last byte of 0 after a byte with bit 6 clear, or of 127
+// after one with it set, only repeats the sign and is redundant.
+let redundant : (u32, u32) -> bool =
+  | (x, previous) -> match x with
+    | 0 -> previous < 64
+    | 127 -> 63 < previous
+    | _ -> false
+
+let signed_end : (u32, u32, u32, u32) -> (u32, u32) =
+  | (bits, scale, x, width) -> match true with
+    | _ when width == 5 -> match true with
+      | _ when x < 8 -> (bits, 5)
+      | _ when (x - 120) < 8 -> (bits, 5)
+      | _ -> (malformed_leb 0, 0)
+    | _ when x < 64 -> (bits, width)
+    | _ -> (bits - (scale * 128), width)
+
+// The bits so far, the next byte's scale, the previous byte's low bits
+// and the width read. A fifth byte's high bits wrap away.
+let signed_rest : (u32, u32, u32, u32) -> (u32, u32) =
+  | (value, scale, previous, width) -> (
+    let x = read 0;
+    let low = x % 128;
+    let next = value + (low * scale);
+    match true with
+      | _ when 255 < x -> (malformed_leb 0, 0)
+      | _ when 127 < x -> match width with
+        | 5 -> (malformed_leb 0, 0)
+        | _ -> signed_rest (next, scale * 128, low, width + 1)
+      | _ when width == 1 -> signed_end (next, scale, x, 1)
+      | _ when redundant (x, previous) -> (malformed_leb 0, 0)
+      | _ -> signed_end (next, scale, x, width)
+  )
 
 let immediate : u32 -> u32 =
   | wanted -> (
-    let a = continued (read 0);
-    let b = continued (read 0);
-    let c = continued (read 0);
-    let d = continued (read 0);
-    let last = read 0;
-    let sign = match true with
-      | _ when last < 8 -> last
-      | _ when (last - 120) < 8 -> last % 16
-      | _ -> malformed_leb 0;
-    let low = a + (b * 128);
-    let high = c + (d * 128);
-    let bits = (low + (high * 16384)) + (sign * 268435456);
+    let (bits, width) = signed_rest (0, 1, 0, 1);
     let value = verify (wanted, bits);
-    5
+    width
   )
 
 let with_value : (bytes, u32, bytes) -> u32 =
@@ -550,12 +569,14 @@ let leave_body :=
 
 // A Call into the word load or store pushes its return address, calls
 // the helper's function, two imports and the shared functions past its
-// record, and charges the helper's 31 or 61 records.
+// record, and charges the helper's 31 or 61 records. The index is the
+// shortest unsigned LEB.
 let helper_call_body :=
   | (target charge : u32) (wasi : bool) : u32 -> (
-    let callee := target + (2 + (helper_count wasi));
-    let call := with_value ("\x00\x23\x00\x10\x04\x10", callee, "\x41");
-    (call + (octet charge)) + (exact "\x24\x03\x0b")
+    let call := exact "\x00\x23\x00\x10\x04\x10";
+    let index := field (target + (2 + (helper_count wasi)));
+    let charged := (octet 65) + ((octet charge) + (exact "\x24\x03\x0b"));
+    (call + index) + charged
   )
 
 // Any other record has a direct call where a Call enters a slot helper,
