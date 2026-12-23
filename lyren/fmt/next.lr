@@ -106,16 +106,19 @@ let fmt_same_bytes :=
       | false -> false
       | true  -> fmt_same_bytes b at text (i + 1)
 
-// Whether a node is the name new.
-let fmt_new :=
-  | (b : bytes) (name : u32) : bool -> (
+// Whether a node is the name that text spells.
+let fmt_spelled :=
+  | (b : bytes) (name : u32) (text : bytes) : bool -> (
     let start := node_start b name;
+    let length := (node_end b name) - start;
     match true with
-      | _ when (node_kind b name) == 1 -> match ((node_end b name) - start) == 3 with
-        | true  -> fmt_same_bytes b start "new" 0
-        | false -> false
+      | _ when opposite ((node_kind b name) == tree_name) -> false
+      | _ when length == (size text) -> fmt_same_bytes b start text 0
       | _ -> false
   )
+
+let fmt_new :=
+  | (b : bytes) (name : u32) : bool -> fmt_spelled b name "new"
 
 // The record that a declaration's value spells, alone or as the one
 // argument of new, or 0.
@@ -205,6 +208,85 @@ let fmt_locals :=
       fmt_locals b (next_sibling b node)
     )
 
+// Whether the bytes from i to end hold no slash. Inside a group of one
+// name the gaps hold only whitespace and comments, so a slash starts one.
+let fmt_comment_free :=
+  | (b : bytes) (i end : u32) : bool -> match i < end with
+    | false -> true
+    | true  -> match source_byte b i with
+      | 47 -> false
+      | _  -> fmt_comment_free b (i + 1) end
+
+// A group keeps its opening delimiter as its detail.
+let fmt_parenthesized :=
+  | (b : bytes) (node : u32) : bool -> match (node_kind b node) == tree_group with
+    | true  -> (node_detail b node) == 40
+    | false -> false
+
+// A quantifier glyph is a name to the parser too, but never a binder.
+let fmt_identifier :=
+  | (b : bytes) (node : u32) : bool -> match (node_kind b node) == tree_name with
+    | true  -> (node_detail b node) == token_name
+    | false -> false
+
+// A group in parentheses that holds one identifier and no comment, as the
+// input (x) of a clause. The name raw keeps its group: the lexer reads raw
+// and a quote after it on its line as one raw string, so | (raw) "x" ->
+// would lose an input.
+let fmt_bare_input :=
+  | (b : bytes) (item : u32) : bool -> (
+    let name := first_child b item;
+    match true with
+      | _ when opposite (fmt_parenthesized b item) -> false
+      | _ when opposite (fmt_identifier b name) -> false
+      | _ when fmt_spelled b name "raw" -> false
+      | _ when (next_sibling b name) == 0 ->
+        fmt_comment_free b (node_start b item) (node_end b item)
+      | _ -> false
+  )
+
+// Turn the parentheses of each such input into spaces, so every offset
+// stays, and count the groups.
+let fmt_unwrap :=
+  | (b : bytes) (item count : u32) : u32 -> match item with
+    | 0 -> count
+    | _ -> match fmt_bare_input b item with
+      | false -> fmt_unwrap b (next_sibling b item) count
+      | true  -> (
+        let _ := put (b, syntax_source_base + (node_start b item), 32);
+        let _ := put (b, syntax_source_base + ((node_end b item) - 1), 32);
+        fmt_unwrap b (next_sibling b item) (count + 1)
+      )
+
+// Visit every clause outside strings, whose holes lie inside their one
+// token, and unwrap the inputs listed in its header.
+let fmt_inputs :=
+  | (b : bytes) (node count : u32) : u32 -> match node with
+    | 0 -> count
+    | _ -> (
+      let kind := node_kind b node;
+      let inner := match true with
+        | _ when kind == tree_string -> count
+        | _ when kind == tree_clause -> (
+          let header := first_child b node;
+          let unwrapped := fmt_unwrap b (first_child b header) count;
+          fmt_inputs b header unwrapped
+        )
+        | _ -> fmt_inputs b (first_child b node) count;
+      fmt_inputs b (next_sibling b node) inner
+    )
+
+// 04-typed-clauses.md spells an input by application, so | (x) (y) -> x
+// becomes | x y -> x. A header reads each input as one atom, so the name
+// parses where its group did, and the source parses again to the tree
+// without those groups. A source without one keeps its first parse.
+let fmt_canonical :=
+  | (b : bytes) (root length : u32) : u32 -> match syntax_complete b with
+    | false -> root
+    | true  -> match fmt_inputs b root 0 with
+      | 0 -> root
+      | _ -> syntax_parse b length
+
 // Only a complete tree is laid out. A recovered source comes back as read.
 let lay_out :=
   | (b out : bytes) (root length : u32) : u32 -> match syntax_complete b with
@@ -232,5 +314,5 @@ let main :=
     let root := syntax_parse b length;
     match syntax_failed b with
       | true  -> report_limit (syntax_failure b) (load_word b 4)
-      | false -> lay_out b out root length
+      | false -> lay_out b out (fmt_canonical b root length) length
   )
