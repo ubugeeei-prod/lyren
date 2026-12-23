@@ -4,8 +4,10 @@
 // is pulled. A filter over the exact span of 4 has no exact length, even
 // though it emits two items, while a transform keeps the 4. Adjacent
 // cases: equal lengths pair up and end together, take and chain keep
-// exact counts, pulls reduce what remains, and an inexact side leaves a
-// zip_exact without a known length.
+// exact counts, pulls reduce what remains, an inexact side leaves a
+// zip_exact without a known length, and the exact-length law holds at
+// every pull of every stage that can be exact: a skip keeps the count,
+// an emission takes one, and the end comes at 0.
 
 let print_exactness :=
   | (length : exactness) : u32 -> match length with
@@ -81,6 +83,103 @@ let after_pulls :=
       after_pulls (count - 1) rest
     )
 
+// A skip keeps an exact count, as 43-operations.md asks. A traversal may
+// become exact, but not lose its evidence again.
+let kept_law :=
+  | (before after : exactness) : bool -> match before with
+    | not_exact     -> true
+    | exactly count -> match after with
+      | exactly left -> left == count
+      | not_exact    -> false
+
+// An emission takes one from an exact count, so none comes at 0.
+let spent_law :=
+  | (before after : exactness) : bool -> match before with
+    | not_exact     -> true
+    | exactly count -> match after with
+      | not_exact    -> false
+      | exactly left -> match count with
+        | 0 -> false
+        | _ -> left == (count - 1)
+
+// The end comes at an exact count of 0.
+let ended_law :=
+  | (before : exactness) : bool -> match before with
+    | not_exact     -> true
+    | exactly count -> count == 0
+
+let law_verdict :=
+  | (holds : bool) (pulled_so_far : u32) : u32 -> (
+    let _ := match holds with
+      | true  -> print (bytes "holds, pulls: ")
+      | false -> print (bytes "broken, pulls: ");
+    print_decimal pulled_so_far
+  )
+
+// Check the law at every pull until the end, with before the evidence
+// the traversal had before the pull.
+let law_from :=
+  | (pulled_so_far : u32) (before : exactness) (source : traversal) : u32 -> (
+    let step (kind, _, rest) := next source;
+    let after := exact_remaining rest;
+    match kind with
+      | done       -> law_verdict (ended_law before) pulled_so_far
+      | skipped    -> match kept_law before after with
+        | true  -> law_from (pulled_so_far + 1) after rest
+        | false -> law_verdict false pulled_so_far
+      | emitted    -> match spent_law before after with
+        | true  -> law_from (pulled_so_far + 1) after rest
+        | false -> law_verdict false pulled_so_far
+      | overflowed -> (
+        let _ := print (bytes "stopped by an overflow, pulls: ");
+        print_decimal pulled_so_far
+      )
+  )
+
+let law_line :=
+  | (label : bytes) (source : traversal) : u32 -> (
+    let _ := print (bytes "law ");
+    let _ := print label;
+    let _ := print (bytes ": ");
+    let _ := law_from 1 (exact_remaining source) source;
+    write 10
+  )
+
+// The law over every stage that can be exact, including those exact only
+// after a decisive pull.
+let laws :=
+  | (_ : u32) : u32 -> (
+    let _ := law_line (bytes "[2,7)") (span 2 7);
+    let _ := law_line (bytes "squares of [0,4)") (map squared (span 0 4));
+    let _ := law_line (bytes "evens of [1,6)") (filter (multiple_of 2) (span 1 6));
+    let _ := law_line (bytes "take 3 of [0,10)") (take 3 (span 0 10));
+    let _ := law_line (bytes "take 20 of [0,10)") (take 20 (span 0 10));
+    let _ := law_line (bytes "skip 2 of [0,5)") (skip 2 (span 0 5));
+    let _ := law_line (bytes "chain of [0,3) and [5,7)") (chain (span 5 7) (span 0 3));
+    let _ := law_line (bytes "chain of an empty input") (chain (span 5 7) (span 3 3));
+    stateful_laws 0
+  )
+
+let stateful_laws :=
+  | (_ : u32) : u32 -> (
+    let _ := match step_by 3 (span 0 10) with
+      | striding thirds -> law_line (bytes "step_by 3 of [0,10)") thirds
+      | zero_stride     -> print (bytes "zero stride\n");
+    let twice := flat_map (repeated 2) (span 0 3);
+    let _ := law_line (bytes "flat_map repeated 2 of [0,3)") twice;
+    let _ := law_line (bytes "flat_map up_to of [3,4)") (flat_map up_to (span 3 4));
+    let leading := take_while (below 5) (span 2 9);
+    let _ := law_line (bytes "take_while below 5 of [2,9)") leading;
+    let trailing := skip_while (below 4) (span 2 7);
+    let _ := law_line (bytes "skip_while below 4 of [2,7)") trailing;
+    let large := scaled 2147483648;
+    let _ := law_line (bytes "map_while of [0,4)") (map_while large (span 0 4));
+    let _ := law_line (bytes "map of [0,4)") (map large (span 0 4));
+    match cycle (span 4 4) with
+      | cycling_over round -> law_line (bytes "cycle of [4,4)") round
+      | not_cyclable       -> print (bytes "cycle refused\n")
+  )
+
 let main :=
   | (_ : u32) -> (
     let _ := zip_line (bytes "row exact") (span 10 15) (span 0 4);
@@ -98,5 +197,7 @@ let main :=
     let joined := chain (span 5 8) (span 0 2);
     let _ := exact_line (bytes "chain after 3 pulls") (after_pulls 3 joined);
     let _ := zip_line (bytes "equal") (span 10 14) (span 0 4);
-    zip_line (bytes "filtered side") (filter (below 12) (span 10 14)) (span 0 4)
+    let fewer := filter (below 12) (span 10 14);
+    let _ := zip_line (bytes "filtered side") fewer (span 0 4);
+    laws 0
   )

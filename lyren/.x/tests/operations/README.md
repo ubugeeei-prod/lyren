@@ -476,6 +476,20 @@ gives `no known length` without a pull. Letting a filter keep the count
 claims `exactly 4` for the filter row and turns the filtered zip into
 `(0,10) (1,11) unmatched`.
 
+The `law` lines check the exact-length law of
+[43-operations.md](../../spec/43-operations.md#traversal) at every pull
+until the end: while the evidence is exact, a skip keeps the count, an
+emission takes one and the end comes at 0, and evidence once exact is
+never lost. It holds for spans, transforms, filters, takes, skips and
+chains, for step_by and flat_map with repeated, and for flat_map with
+up_to, take_while, skip_while, map_while and the empty cycle, which
+become exact at a decisive pull; a map that overflows stops the check
+at its third pull, since the law speaks of normal exhaustion. Controls:
+a skip that ignores its budget breaks at pull 1, a spent take that
+keeps its input's count at pull 3, a step_by count one short at pull
+10, and a chain that forgets other at pull 4 and, over an empty input,
+at pull 1.
+
 sum.lr has no row either. Besides the even squares from 0 and from 10
 it takes the product of 1 to 5 from 1 (120) and from 0 (0), an empty
 span from 7 (7, one pull), a sum from 4294967290 that fails at item 3,
