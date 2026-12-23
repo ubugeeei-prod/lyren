@@ -63,8 +63,9 @@ Do not make a checker accept legacy syntax solely to turn coverage green.
 2. Identify the supported dialect, owning rule, producer, readers and test
    entry point. Search for references before changing shared formats.
    Use Lyren for new tool implementations. Follow the existing component
-   layout, snake_case, one blank line between declarations, 88-column code
-   target and 666-line file limit. Keep exact-byte fixtures intact.
+   layout and snake_case. Separate top-level declarations with one blank
+   line. Keep related local bindings together. Aim for 88 columns and
+   limit files to 666 lines. Keep exact-byte fixtures intact.
 3. Reproduce the old result. Change the smallest coherent set of sources,
    tests and documents. Check failure behavior as well as success. Keep
    unsupported, rejected, timed out and failed results distinct.

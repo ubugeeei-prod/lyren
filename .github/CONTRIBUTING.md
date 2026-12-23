@@ -150,9 +150,11 @@ bindings that merely pass a result along.
   native tooling suite checks every tracked file. Split along
   responsibilities while a reader can still follow each part on its own.
   Keep the whitespace and examples that make the code readable.
-- Leave one blank line between top-level `let` declarations. Put clauses,
-  constructors and `match` arms on separate lines. Indent and align sibling
-  bars. Align arrows within short groups.
+- Leave one blank line between top-level `let` declarations. Keep related
+  local bindings together. Inside a function, use blank lines only to
+  separate distinct groups of work.
+- Put clauses, constructors and `match` arms on separate lines. Indent
+  and align sibling bars. Align arrows within short groups.
 - Keep parentheses and matches shallow.
   [Source lint](../lyren/lint/README.md#source-lint) warns at the fourth
   nested parenthesis in an expression (L1) and the fourth nested `match`
