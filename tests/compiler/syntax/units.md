@@ -23,6 +23,7 @@ unit carries only what its program uses.
 | Fixtures | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [fixtures.lr](fixtures.lr) | The [dependent fixtures](../../dependent/), each followed by NUL |
 | Tokens | [tokens.lr](tokens.lr), without the layout or the observation | None |
 | Contents | [text.lr](../../../lyren/syntax/text.lr), [contents.lr](contents.lr), without the layout or the observation | None |
+| Fragments | [text.lr](../../../lyren/syntax/text.lr), [lyren/syntax/fragments.lr](../../../lyren/syntax/fragments.lr), [fragments.lr](fragments.lr), without the layout or the observation | None |
 | Bits | [rewrite.lr](rewrite.lr), [rows.lr](rows.lr), [numerals.lr](../../../lyren/syntax/numerals.lr), [bits.lr](bits.lr), after the arena, the lexer and the output buffer alone | [bits.jsonl](../../../lyren/.x/tests/bits.jsonl) |
 | Agreement | [numerals.lr](../../../lyren/syntax/numerals.lr), [agree.lr](agree.lr), after the arena, the lexer and the output buffer alone | None |
 | Decimals | [numerals.lr](../../../lyren/syntax/numerals.lr), [decimal.lr](../../../lyren/syntax/decimal.lr), [decimals.lr](decimals.lr), after the arena, the lexer and the output buffer alone | None |

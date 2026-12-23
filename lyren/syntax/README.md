@@ -25,7 +25,8 @@ A unit that lays out sources but prints no tree can leave out
 observe.lr, which takes about 7 KB of C0's input.
 
 [text.lr](text.lr) reads the [contents](#literal-contents) of a string
-literal and [numerals.lr](numerals.lr) the [IEEE bits](#numeral-bits) of
+literal, [fragments.lr](fragments.lr), after text.lr, the text between its
+holes, and [numerals.lr](numerals.lr) the [IEEE bits](#numeral-bits) of
 a decimal numeral, and [decimal.lr](decimal.lr), after numerals.lr, its
 coefficient in a fixed decimal form. Each needs only arena.lr, so a unit
 that holds a tree image but no parser can append it too.
@@ -503,35 +504,9 @@ reaches the token limit near 52 KB.
 
 ## Literal contents
 
-`syntax_contents b out start end` in [text.lr](text.lr) writes the
-contents of the string token from `start` to `end` into `out`, after its
-eight-byte header, and returns whether the literal has contents there.
-
-- An ordinary string decodes `\\`, `\"`, `\'`, `\$`, `\n`, `\r`, `\t`,
-  `\0` and `\u{H}` with one to six digits naming a scalar outside the
-  surrogates, written as UTF-8.
-- A multiline string loses its opening line break, the line break before
-  its closing line and the closing line's indentation from each nonblank
-  line. A blank line becomes empty, and the other line endings, CRLF
-  included, stay. So R215 reads `a`, LF, two spaces and `b`.
-- A raw string keeps every byte between its quotes, so R214 reads
-  `\n${x}`.
-- A literal with a hole has no contents here, and neither has one with
-  another escape, `\xHH` among them, which only a byte literal may hold.
-- Every source byte must belong to valid UTF-8, raw strings and byte
-  literals included, since a `str` borrows valid UTF-8 and the
-  [data chapter](../.x/spec/14-data.md) validates the whole sequence
-  before a text view. A stray `ff`, an overlong form, an encoded
-  surrogate or a sequence cut short by the closing quote is malformed
-  source and gives no contents, while an escape writes any octet.
-
-A literal without contents leaves `out` empty, never the text before the
-failure.
-
-`syntax_byte_contents` reads the string after the name `bytes` the same
-way and also takes `\xHH`, two hex digits, as one octet. A scalar escape
-there is UTF-8 too, so R203 reads `ff`, R208 `00 7f ff` and R207 the four
-bytes of U+1F600.
+[literals.md](literals.md) describes how [text.lr](text.lr) decodes the
+contents of a string literal and how [fragments.lr](fragments.lr) decodes
+the text around its holes, with the reason and offset of a failure.
 
 ## Numeral bits
 
@@ -628,14 +603,15 @@ Declared precedence graphs and ranges with `..` are missing, and only
 the editor's hover asks for numeral bits. lexer.lr is two lines short of
 the 666-line limit, so the next lexical form, such as a character
 literal, needs a second lexer file, which every parser unit list then
-names. The tree
-keeps a string with lines or the raw prefix as one leaf, and a string
-with holes as one token with a child per hole. No consumer reads
-literal contents or hole trees yet: the next-dialect checker reports a
-raw literal and a hole unsupported, and the reference evaluator logs a
-string's source bytes. No consumer reads a constructor's result either:
-the next-dialect checker reports a sum declaration unsupported, and the
-recursion groups of lyren/elaborate read the payloads only. The checker
+names. The tree keeps a string with lines or the raw prefix as one leaf,
+and a string with holes as one token with a child per hole. Only the
+editor's hover reads literal contents, and no consumer reads fragments
+yet: the next-dialect checker checks the expression in each hole but
+reports a raw literal and a literal with holes unsupported, and the
+reference evaluator logs a string's source bytes. No consumer reads a
+constructor's result either: the next-dialect checker reports a sum
+declaration unsupported, and the recursion groups of lyren/elaborate
+read the payloads only. The checker
 reports a row of effects as `unsupported effects` at its first effect.
 A group element, such as a callback parameter, holds one effect after
 its slash, since its comma separates components, and the specification
