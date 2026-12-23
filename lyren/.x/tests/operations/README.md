@@ -109,11 +109,18 @@ filter is `not double-ended`. [0, 2) chained to [5, 7) reverses to 6,
 over an empty input it gives 6, 5, reversed twice 0, 1, 5, 6, with a
 take of [0, 9) as input 6, 5, 1, 0, with the evens of [0, 5) 6, 5, 4,
 2, 0, and under a filter below 6 5, 1, 0. A take of a chain has no
-exact length and is `not double-ended`. A reversal that ignores the
-items already pulled collects 6 down to 0 for the span. Controls: a
-reversed chain that puts the input first changes five lines, one that
-reverses all of other after the switch one, and one that does not
-settle its parts one.
+exact length and is `not double-ended`. step_by 3 of [0, 10) reverses
+to 9, 6, 3, 0 and step_by 4 to 8, 4, 0, the last item aligned with the
+stride first; after a front pull step_by 3 gives 9, 6, 3, over [4, 4)
+nothing, over take 5 of [0, 9) step 2 gives 4, 2, 0, over a reversal
+0, 2, 4, and reversed twice 0, 2, 4, 6; a step_by of a filter is `not
+double-ended`. A reversal that ignores the items already pulled
+collects 6 down to 0 for the span. Controls: a reversed chain that
+puts the input first changes five lines, one that reverses all of
+other after the switch one, and one that does not settle its parts
+one; a reversed step_by that drops nothing first, one that forgets the
+items its state still had to drop, and one that does not settle its
+input one each.
 
 skips.lr joins zip.lr, exact.lr, reverse.lr and ends.lr after the
 library and collects each adapter with a counted stage under it, so the
@@ -176,10 +183,12 @@ leaves u32; over the evens of [1, 7) it gives 2, 24, 246, and from
 step_by 5 of two items the first, and over the evens of [1, 13) step 2
 gives 2, 6, 10; step_by 0 is refused as `zero stride`. Exact lengths:
 map_while and scan only after their end (0); step_by 2 of seven items 4,
-step_by 3 of ten 4, and 3 after the first pull; a filter loses it. None
-of the three reverses or has ends. Controls: a scan that keeps no
-running result changes six lines, a map_while that fails instead of
-ending three, and a step_by that drops n items between emissions five.
+step_by 3 of ten 4, and 3 after the first pull; a filter loses it. A
+step_by of a span reverses, as reverse.lr checks, but has no ends; a
+step_by of a filter, map_while and scan do neither. Controls: a scan
+that keeps no running result changes six lines, a map_while that fails
+instead of ending three, and a step_by that drops n items between
+emissions five.
 
 flat.lr joins the same files as skips.lr and counts the input's pulls
 in the same way. up_to over the rows [1, 4), the book's

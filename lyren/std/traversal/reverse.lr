@@ -7,9 +7,10 @@
 // up and every stage is stateless: spans, listings and the scalars of
 // checked text under filters, transforms, filter_maps and counters. The
 // stages that keep state count from the front, so none of them reverses,
-// and a cycle has no last item to start from. Two exceptions follow
+// and a cycle has no last item to start from. Three exceptions follow
 // Rust: settled folds a take or a skip over an exact input into its
-// source, and a chain of double-ended parts reverses into a new chain.
+// source, a chain of double-ended parts reverses into a new chain, and
+// a step_by over an exact input into a new step_by.
 let reversal := (
   | reversed traversal
   | not_double_ended
@@ -187,6 +188,72 @@ let flip_chain :=
       )
       | _ -> flip_settled other cursor
 
+// How many items are left from cursor when each is one step of the
+// source: spans and listings under transforms and counters.
+let step_count := (
+  | steps u32
+  | not_stepwise
+)
+
+let steps_left :=
+  | (stages : pipeline) (cursor : u32) : step_count -> match stages with
+    | span_until high         -> steps ((moved_up cursor high 4294967295) - cursor)
+    | listed (_, count)       -> steps ((moved_up cursor count 4294967295) - cursor)
+    | scalars_until _         -> not_stepwise
+    | span_down low           -> steps (cursor - (moved_down cursor low 4294967295))
+    | listed_down (_, low)    -> steps (cursor - (moved_down cursor low 4294967295))
+    | scalars_down _          -> not_stepwise
+    | filtered _              -> not_stepwise
+    | mapped (_, inner)       -> steps_left inner cursor
+    | filter_mapped _         -> not_stepwise
+    | counted (_, inner)      -> steps_left inner cursor
+    | cycling _               -> not_stepwise
+    | taking _                -> not_stepwise
+    | chained _               -> not_stepwise
+    | dropping _              -> not_stepwise
+    | taking_while _          -> not_stepwise
+    | skipping_while _        -> not_stepwise
+    | mapping_while _         -> not_stepwise
+    | scanning _              -> not_stepwise
+    | stepping _              -> not_stepwise
+    | flattening _            -> not_stepwise
+
+// Of count items a step_by emits the one after to_drop and every stride
+// after it, so from the other end it first drops the items after the
+// last of them.
+let drop_before_last :=
+  | (stride to_drop count : u32) : u32 -> match to_drop < count with
+    | false -> count
+    | true  -> ((count - 1) - to_drop) % stride
+
+let reversed_stride :=
+  | (state : bytes) (count : u32) : bytes -> (
+    let stride := read_word state 0;
+    let fresh := state_words 2;
+    let _ := write_word fresh 0 stride;
+    let _ := write_word fresh 1 (drop_before_last stride (read_word state 1) count);
+    fresh
+  )
+
+let stride_flipped :=
+  | (state : bytes) (inner : pipeline) (cursor : u32) : flipped ->
+    match steps_left inner cursor with
+      | not_stepwise -> not_flippable
+      | steps count  -> match flip inner cursor with
+        | not_flippable              -> not_flippable
+        | flipped_to (turned, start) ->
+          flipped_to (stepping (reversed_stride state count, turned), start)
+
+// Rust's StepBy is double-ended over an exact input: reversed, it is a
+// step_by of the reversed input with a state of its own, which drops
+// the items after the last one aligned with the stride first.
+let flip_stepping :=
+  | (state : bytes) (inner : pipeline) (cursor : u32) : flipped ->
+    match settled inner cursor with
+      | unchanged                  -> stride_flipped state inner cursor
+      | stretched_to (plain, from) -> stride_flipped state plain from
+      | not_stretchable            -> not_flippable
+
 // The same items counted from the other end. The new cursor is the old
 // bound and the new bound the old cursor, so items already pulled stay
 // pulled.
@@ -212,7 +279,7 @@ let flip :=
     | skipping_while _           -> not_flippable
     | mapping_while _            -> not_flippable
     | scanning _                 -> not_flippable
-    | stepping _                 -> not_flippable
+    | stepping (state, inner)    -> flip_stepping state inner cursor
     | flattening _               -> not_flippable
 
 // iter.reverse: the items of the traversal not yet pulled, last first.
