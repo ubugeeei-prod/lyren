@@ -77,9 +77,10 @@ harness or host self-test entry belongs in this translation unit.
 | 84–87 | 4,096 return addresses and 4,097, then 4,096 operands and 4,097 |
 | 88–95 | C0's word load by Call, by Jump with no saved address and with no offset, at depths 4,093 and 4,094, at addresses 0xffffc and 0xffffd, and a near copy that must stay record by record |
 | 96–102 | The word store then the load, stores that overwrite the frame byte and byte 1, an offset of 256, a store with no value, and depths 4,093 and 4,094 |
-| 103–108 | C0's frame steps: two enters and a leave, an enter from frames 254 and 255, a leave from frames 1 and 0, and a near step with Const 2 that must stay record by record |
+| 103–108 | C0's frame steps: two enters and a called leave that returns, an enter from frames 254 and 255, a called leave from frames 1 and 0, and a near enter with Const 2 that must stay record by record |
 | 109–113 | A Jump into an enter, an enter at depths 4,093 and 4,094, and an enter that ends the image, whole and without its Store |
 | 114–118 | Calls of the word load and store after 4,095 and 4,096 return addresses, and a Call of the load's second record, which must stay an ordinary Call |
+| 119–122 | A leave entered by Jump, whose Return finds no address, a leave without its Return that must stay record by record, and a leave at depths 4,093 and 4,094 |
 
 [Cases](cases.lr) independently classify B0 before either emitter sees it.
 Malformed B0 must cause exit 1 with empty stdout and stderr on both
@@ -105,7 +106,7 @@ the two core binaries and planning. It does not package components.
 
 ## Execution in the reference engine
 
-Cases 18, 19, 21 and 76 to 118 run each program three ways: natively
+Cases 18, 19, 21 and 76 to 122 run each program three ways: natively
 through `LOWER0`, and as the wasm1 module and the WASI command in the
 reference engine. All three must give the status and output that the
 case states from the B0 draft. Halt is status 0 and a trap status 1. The
@@ -145,7 +146,7 @@ instructions per Wasm instruction, so its instruction budget keeps it
 below its own native budget. That budget ends a run long before a guest
 could spend its five billion units of B0 fuel, so fuel exhaustion is not
 observed here. The 65,536-record images exceed the budget and run only
-natively. The tree example takes 86,403 instructions as wasm1.
+natively. The tree example takes 86,193 instructions as wasm1.
 
 ## Native Apple silicon checks
 
