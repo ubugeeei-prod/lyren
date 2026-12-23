@@ -11,11 +11,11 @@ let suite_put :=
       )
 
 let suite_num :=
-  | (suite_value : u32) : u32 -> (
-    let _ := match suite_value < 10 with
+  | (suite_number : u32) : u32 -> (
+    let _ := match suite_number < 10 with
       | true  -> 0
-      | false -> suite_num (suite_value / 10);
-    write (48 + (suite_value % 10))
+      | false -> suite_num (suite_number / 10);
+    write (48 + (suite_number % 10))
   )
 
 // A program can also check its own steps with suite_ok and suite_eq.
@@ -189,12 +189,107 @@ let suite_case :=
 let suite_live :=
   | (suite_run : bytes) : bool -> (get (suite_run, 12)) < 2
 
+// Store suite_left bytes of suite_number from suite_at, low byte first.
+let suite_store :=
+  | (suite_out : bytes, suite_at : u32, suite_number : u32, suite_left : u32)
+    : bytes -> match suite_left with
+    | 0 -> suite_out
+    | _ -> (
+      let _ := put (suite_out, suite_at, suite_number % 256);
+      suite_store (suite_out, suite_at + 1, suite_number / 256, suite_left - 1)
+    )
+
+// An expectation compares values by their static type: byte 0 tags a
+// u32 with 0, a bool with 1 and bytes with 2, and the value follows. So
+// values of different types never compare equal.
+let suite_value :=
+  | (suite_number : u32) : bytes -> suite_store (alloc 5, 1, suite_number, 4)
+  | (suite_flag : bool) : bytes -> (
+    match suite_flag with
+      | true  -> "\x01\x01"
+      | false -> "\x01\x00"
+  )
+  | (suite_text : bytes) : bytes -> (
+    let suite_out := alloc (1 + (size suite_text));
+    let _ := put (suite_out, 0, 2);
+    let _ := suite_keep (suite_out, 1, suite_text, 0);
+    suite_out
+  )
+
+// Whether two tagged values of the same size agree from suite_index on.
+let suite_same :=
+  | (suite_left : bytes, suite_right : bytes, suite_index : u32) : bool ->
+    match suite_index == (size suite_left) with
+      | true  -> true
+      | false -> (
+        let suite_byte := get (suite_left, suite_index);
+        match suite_byte == (get (suite_right, suite_index)) with
+          | true  -> suite_same (suite_left, suite_right, suite_index + 1)
+          | false -> false
+      )
+
+// The letter after the backslash of an escape that S0 spells with one,
+// or 0 for any other byte.
+let suite_escape :=
+  | (suite_byte : u32) : u32 -> match suite_byte with
+    | 9  -> 116
+    | 10 -> 110
+    | 13 -> 114
+    | 34 -> 34
+    | 92 -> 92
+    | _  -> 0
+
+let suite_hex :=
+  | (suite_digit : u32) : u32 -> match suite_digit < 10 with
+    | true  -> write (48 + suite_digit)
+    | false -> write (87 + suite_digit)
+
+// Inside quotes a byte keeps its spelling, takes a one-letter escape or,
+// outside printable ASCII, a \x escape, as in an S0 literal.
+let suite_byte_spelling :=
+  | (suite_byte : u32) : u32 -> match true with
+    | _ when 0 < (suite_escape suite_byte) -> (
+      let _ := write 92;
+      write (suite_escape suite_byte)
+    )
+    | _ when (suite_byte - 32) < 95 -> write suite_byte
+    | _ -> (
+      let _ := suite_put ("\\x", 0);
+      let _ := suite_hex (suite_byte / 16);
+      suite_hex (suite_byte % 16)
+    )
+
+let suite_quoted :=
+  | (suite_text : bytes, suite_at : u32) : u32 ->
+    match suite_at == (size suite_text) with
+      | true  -> write 34
+      | false -> (
+        let _ := suite_byte_spelling (get (suite_text, suite_at));
+        suite_quoted (suite_text, suite_at + 1)
+      )
+
+// Spell a tagged value as decimal digits, true or false, or a quoted
+// S0 literal.
+let suite_spelled :=
+  | (suite_tagged : bytes) : u32 -> match get (suite_tagged, 0) with
+    | 0 -> suite_num (suite_count (suite_tagged, 1, 4))
+    | 1 -> match get (suite_tagged, 1) with
+      | 0 -> suite_put ("false", 0)
+      | _ -> suite_put ("true", 0)
+    | _ -> (
+      let _ := write 34;
+      suite_quoted (suite_tagged, 1)
+    )
+
 // The first failure in a case prints its title. Each failure prints
 // where its expect is in the suite's file and both values.
 let suite_expect :=
   | (suite_run : bytes, suite_line : u32, suite_column : u32,
-     suite_actual : u32, suite_expected : u32) : bool ->
-    match suite_actual == suite_expected with
+     suite_actual : bytes, suite_expected : bytes) : bool -> (
+    let suite_equal := match (size suite_actual) == (size suite_expected) with
+      | true  -> suite_same (suite_actual, suite_expected, 0)
+      | false -> false;
+    match suite_equal with
       | true  -> true
       | false -> (
         let _ := match get (suite_run, 12) with
@@ -204,12 +299,13 @@ let suite_expect :=
         let _ := suite_put ("  ", 0);
         let _ := suite_where (suite_run, suite_line, suite_column);
         let _ := suite_put ("  expected ", 0);
-        let _ := suite_num suite_expected;
+        let _ := suite_spelled suite_expected;
         let _ := suite_put (", actual ", 0);
-        let _ := suite_num suite_actual;
+        let _ := suite_spelled suite_actual;
         let _ := write 10;
         true
       )
+  )
 
 // A case passes when none of its expectations failed. A filtered case
 // prints nothing.
@@ -227,11 +323,11 @@ let suite_close :=
 
 // A count after a comma, unless it is zero.
 let suite_part :=
-  | (suite_value : u32, suite_label : bytes) : u32 -> match suite_value with
+  | (suite_amount : u32, suite_label : bytes) : u32 -> match suite_amount with
     | 0 -> 0
     | _ -> (
       let _ := suite_put (", ", 0);
-      let _ := suite_num suite_value;
+      let _ := suite_num suite_amount;
       suite_put (suite_label, 0)
     )
 

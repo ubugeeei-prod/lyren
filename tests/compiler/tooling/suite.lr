@@ -4,6 +4,8 @@ let mutation :=
   | 0 -> ("(double 0) to_be 0", "(double 0) to_be 1")
   | 1 -> ("(double 2) to_be 4", "write 65 to_be write 65")
   | 2 -> ("(double 2) to_be 4", "size (bytes \" to_be \") to_be 7")
+  // C0 rejects a bool where double takes a u32.
+  | 3 -> ("(double 2) to_be 4", "(double true) to_be 4")
   // A helper may take any name the runtime does not reserve with suite_.
   | 5 -> ("env.test (", "let line := 0\n\nenv.test (")
   // Both expectations of the first case fail. They share one heading.
@@ -11,6 +13,7 @@ let mutation :=
     "to_be 4\n    | expect (double 0) to_be 0",
     "to_be 5\n    | expect (double 0) to_be 1"
   )
+  // Values of two types never compare equal.
   | _ -> ("(double 2) to_be 4", "true to_be 4")
 
 // An edit the translator must reject, and the line its T1 names. Case 8
@@ -91,9 +94,15 @@ let failed_twice :=
     append_bytes (heading, append_bytes (second, "1 passed, 1 failed\n"))
   )
 
+let mixed_types :=
+  | (_ : u32) : bytes -> (
+    let heading := "FAIL should double\n  8:7  expected 4, actual true\n";
+    append_bytes (heading, "ok wraps\n1 passed, 1 failed\n")
+  )
+
 let suite_program :=
   | (dir : bytes, reader : bytes, src : bytes, i : u32) : u32 -> match i with
-    | 7 -> suite_error (dir, reader, src, 0)
+    | 8 -> suite_error (dir, reader, src, 0)
     | _ -> (
       let (from, to) := mutation i;
       let test := match i with
@@ -102,8 +111,8 @@ let suite_program :=
       let unit := suite_body (dir, reader, test);
       let _ := match i with
         | 3 -> (
-          // C0 diagnoses the bad call at the bar of the next table arm.
-          let args := "(true), (4))\n    ";
+          // C0 diagnoses the bad argument at the token after it.
+          let args := "(double true";
           let at := (locate_bytes (expanded unit, args, 0)) + (size args);
           let error := append_bytes ("E11@", append_bytes (digits at, "\n"));
           observe_file (dir, append_bytes (dir, "c3"), unit, 1, error)
@@ -114,10 +123,30 @@ let suite_program :=
             | 0 -> observe (dir, exe, "", 1, failed_once 0)
             | 1 -> observe (dir, exe, "", 0, append_bytes ("AA", passing 0))
             | 6 -> observe (dir, exe, "", 1, failed_twice 0)
+            | 7 -> observe (dir, exe, "", 1, mixed_types 0)
             | _ -> observe (dir, exe, "", 0, passing 0)
         );
       suite_program (dir, reader, src, i + 1)
     )
+
+// Text compares as bytes and prints as a quoted S0 literal, with one-letter
+// escapes where S0 has them and \x escapes outside printable ASCII. A truth
+// value prints as true or false.
+let spelled_values :=
+  | (dir : bytes, reader : bytes) : u32 -> (
+    let header := "env.test (\n  let env.test.(expect, to_be);\n\n";
+    let title := append_bytes (header, "  | it \"spells values\"\n");
+    let tab := append_bytes (title, "    | expect \"a\\tb\" to_be \"a\\tb\"\n");
+    let truth := append_bytes (tab, "    | expect (1 == 1) to_be true\n");
+    let text := "    | expect \"q\\\"\\\\\\xc3\\xa9\\n\" to_be \"x\"\n";
+    let false_truth := "    | expect (2 == 3) to_be true\n)\n";
+    let source := append_bytes (truth, append_bytes (text, false_truth));
+    let exe := compile (dir, suite_body (dir, reader, source), "test");
+    let first := "FAIL spells values\n  7:7  expected \"x\", ";
+    let spelled := append_bytes (first, "actual \"q\\\"\\\\\\xc3\\xa9\\n\"\n");
+    let report := append_bytes (spelled, "  8:7  expected true, actual false\n");
+    observe (dir, exe, "", 1, append_bytes (report, "0 passed, 1 failed\n"))
+  )
 
 // Fill b with copies of line.
 let repeated :=
@@ -214,5 +243,6 @@ let suite_contract :=
     let _ := long_titles (dir, reader, src);
     let _ := marked_suites (dir, reader, src, 0);
     let _ := filtered_cases (dir, reader, src);
+    let _ := spelled_values (dir, reader);
     late_mark (dir, reader, src)
   )

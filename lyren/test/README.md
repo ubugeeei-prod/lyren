@@ -63,8 +63,20 @@ test program on stdin, a binary included. The suite runtime reads all
 of stdin as the filter and stops before the first case when it exceeds
 255 bytes, the longest title.
 
-The bootstrap accepts u32 expressions separated by a space, to_be and a
-space. Evaluation is left to right and each expression runs once.
+An expectation is two expressions separated by a space, to_be and a
+space. Each is a u32, a bool or bytes, chosen by its static type through
+the overloads of suite_value. Bytes compare by content and print as a
+quoted S0 literal with `\n`, `\t`, `\r`, `\"`, `\\` and `\x` escapes,
+so a failure shows a string the way a suite would spell it:
+
+```
+FAIL compares text
+  text.lr:5:7  expected "a\tb", actual "a b"
+```
+
+Values of different types never compare equal, so `expect 7 to_be "7"`
+fails with `expected "7", actual 7`. Any other type is a C0 error in the
+expanded unit. Evaluation is left to right and each expression runs once.
 Names beginning with suite_ and main are reserved for generated code.
 The runtime uses no other names, not even for inputs and locals, so a
 helper may take any other name.
