@@ -116,6 +116,21 @@ frame ends, in reverse order of acquisition, and a view never does.
 - After `main` returns, its value is dropped and every resource must have
   been dropped exactly once.
 
+The checker rejects a move under a pending loan, and the evaluator, run
+anyway as suite 48 does, stops at the same place:
+
+```text
+$ printf I | cat - tests/compiler/destruction/cases/idle_reserve.lr | parse > idle_reserve.image
+$ printf C | cat - idle_reserve.image | elaborate
+rejected ownership@324
+$ printf D | cat - idle_reserve.image | interpret
+invalid 6@324
+```
+
+In `reserve h (close h)`, `close` takes `h` while `reserve`'s exclusive
+loan of it is pending, and `reserve` never reads `h` afterwards, so
+before moves asked for pending loans this run completed with `value 8`.
+
 ## Calls
 
 A call evaluates its callee, then its arguments once, left to right, in
@@ -191,6 +206,38 @@ are applied, past any effects, so `f (u8 255) + 1` is an octet addition
 for `(f : u8 -> u8 / log)` and a `u32` one for `(f : u8 -> u32)`. Any
 other left operand, as an arm's binder or a local written with an alias
 of a function type, stays unsupported 1 rather than guess the width.
+
+```lr
+let bump :=
+  | (f : u8 -> u8) : u8 -> f (u8 255) + 1
+
+let same :=
+  | (x : u8) : u8 -> x
+
+let main :=
+  | () -> bump same
+```
+
+```text
+$ printf I | cat - tests/compiler/execution/cases/add_local_call.lr | parse > add_local_call.image
+$ printf C | cat - add_local_call.image | elaborate
+accepted
+$ printf L | cat - add_local_call.image | interpret
+entries 0 body - drops - value 0
+```
+
+The arrow written for `f` gives the call its octet, so 255 plus 1 is 0.
+An overload set reads the same way when its candidates agree:
+
+```text
+$ printf L | cat - add_set_result.image | interpret
+entries 0 body - drops describe logs seconds value 0
+```
+
+Here [add_set_result](../../tests/compiler/execution/cases/add_set_result.lr)
+called `describe (seconds 3) + 1`, whose candidates both write
+`u8 / log`: the seconds candidate logged and gave 255, `describe`'s frame
+dropped the seconds handle, and the sum is 0.
 
 ## Captures
 
@@ -405,6 +452,11 @@ value, products other than records, field projection, sums beyond
 a failure, destructors with effects, constructor clauses and top-level
 values that hold resources are missing, and so is the checker's choice
 between heads that one value class does not tell apart, as `u8` and
-`u32` inputs. The [execution suite](../../tests/compiler/execution/)
-keeps a clause value that consumes two owners' handles, and such calls
-of a set and of a group, as unsupported runs.
+`u32` inputs. So are integer scalars other than `u8` and `u32`, such as
+the `u64 3` that the checker accepts, and the loan that a future or a
+clause value keeps while a later call takes the same place exclusively:
+`match future (size h) with | pending -> (bump h; pending.await)` runs
+to its value, and the checker accepts it too. The
+[execution suite](../../tests/compiler/execution/) keeps a clause value
+that consumes two owners' handles, and such calls of a set and of a
+group, as unsupported runs.
