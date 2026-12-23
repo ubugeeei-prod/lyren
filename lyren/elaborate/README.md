@@ -47,8 +47,8 @@ Append [main.lr](main.lr) for the filter. It checks the `default` calls
 and keeps the table of the ones the checker resolves, which request `E`
 below writes. Trim the unit with
 [bind_input.lr](../build/native/bind_input.lr) before compiling, as the
-workspace builder does. Trimmed, the filter takes 79,127 of C0's 81,919
-input bytes and 21,350 of its 21,999 tokens, and the parse filter 49,745
+workspace builder does. Trimmed, the filter takes 79,437 of C0's 81,919
+input bytes and 21,436 of its 21,999 tokens, and the parse filter 49,745
 bytes. Its tokens bind first: the [resource report](../../.x/coverage.md)
 fails a packaged tool above 21,486.
 The [group filter](#recursive-groups) checks recursive groups before
@@ -321,10 +321,17 @@ them. Any arm may have a guard.
   known nominal type, as an argument or the body of a clause with a
   result annotation is, the call resolves at once and the entry's effects
   join the computation that makes it, so a guard that calls `default ()`
-  for a type whose unit entry is random is impure. A target fixed only
-  after the call, as by a declaration's written signature or the
-  `option` around it, is resolved at the end of the declaration, where
-  an entry with effects is unsupported. The availability of a default
+  for a type whose unit entry is random is impure. While a declaration
+  whose check still runs has been used recursively, a call whose entry
+  may diverge is unsupported recursion: the entry may run that
+  declaration and so the call again, the circular derivation that
+  [chapter 07](../.x/spec/07-defaults.md#generic-default) rejects, as
+  when a function with a written signature takes the default of a type
+  whose entry calls it. An entry that runs a recursion whose check has
+  ended still resolves. A target fixed only after the call, as by a
+  declaration's written signature or the `option` around it, is resolved
+  at the end of the declaration, where an entry with effects is
+  unsupported. The availability of a default
   never chooses the target: an unknown target in a value is rejected as
   ambiguous, a type without a unit entry has no default and a scalar has
   no implicit zero. An unknown target in a function would need

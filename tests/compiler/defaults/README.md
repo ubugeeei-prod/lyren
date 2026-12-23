@@ -104,6 +104,8 @@ evaluator's run, as a scenario row shows it.
 | [concealed](pins/concealed.lr) | effects | A signature without `log` cannot hide the log of a constructor clause that the body runs, an effect error at the signature. |
 | [admitted](pins/admitted.lr) | effects | The same body under `/ log` is accepted, and the run logs `made` once. |
 | [widened](pins/widened.lr) | effects | A signature may name `log` over a pure body, and nothing logs. |
+| [self_looped](pins/self_looped.lr) | self | A function that comes before the type takes the default of an entry that calls it, a circular derivation: unsupported, never accepted. |
+| [diverged](pins/diverged.lr) | self | An entry that runs a recursion whose check has ended still gives a default, which runs. |
 
 ## Controls
 
@@ -139,6 +141,11 @@ Each of these changes made the comparison fail.
 - The checker whose selected constructor clause adds no effects to the
   call: every row and case still passes, while pin concealed is accepted
   and its run logs `made`, so the listing differs from pins.txt.
+- The checker without the recursion test of a default call: pin
+  self_looped is `accepted`, and its run stops at `limit 7@305`.
+- The one that leaves every default unsupported whose entry may diverge,
+  and the one that never lowers the count of recursive uses when a check
+  ends: pin diverged is `unsupported recursion@479`.
 
 ## Run on Apple silicon
 
