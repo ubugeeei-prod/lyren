@@ -125,16 +125,21 @@ let x64_unpack_area :=
     )
 
 // Push each result member from its home, or for a void result the word
-// that stands for it: mov dword [rbx], 0, then add ebx, 4.
+// that stands for it: mov dword [rbx], 0, then add ebx, 4. A C string
+// comes back in rax: its declared accessible bytes, terminator included,
+// are copied to the arena as a span of that length is, with the length in
+// r11 from mov r11, imm32, and pushed as a bytes value. A null address
+// traps, since a string's terminator is always accessible. The copy is
+// made before Lyren code runs again, so it never sees C's storage.
 let x64_unpack_result :=
   | (out : bytes, at : u32, result : c_result, returned : c_returned)
     : (bool, u32) -> match result with
-    | c_void            -> (
+    | c_void                    -> (
       let zero := x64_word (out, x64_two (out, at, 199, 3), 0);
 
       (true, x64_three (out, zero, 131, 195, 4))
     )
-    | c_returning value -> (
+    | c_returning value         -> (
       let fields := c_value_members value;
 
       match c_lay_out (linux_sysv64, fields) with
@@ -143,6 +148,11 @@ let x64_unpack_result :=
           | c_returns_in pieces -> x64_unpack (out, at, fields, laid, pieces, 0)
           | c_returns_through _ -> x64_unpack_area (out, at, fields, laid, 0)
           | c_returns_nothing   -> (false, at)
+    )
+    | c_returning_string (_, n) -> (
+      let counted := x64_word (out, x64_three (out, at, 73, 199, 195), n);
+
+      (true, x64_copy_span (out, counted))
     )
 
 // Make room for the result's words below the return stack and push them,
@@ -232,20 +242,26 @@ let x64_adjust_rsp :=
     | 0 -> at
     | _ -> x64_word (out, x64_three (out, at, 72, 129, modrm), area)
 
-// The area for a result through memory, in whole 16 bytes, or none.
+// The area for a result through memory, in whole 16 bytes, or none. Only a
+// record returns through memory.
 let x64_result_area :=
   | (result : c_result, returned : c_returned) : u32 -> match returned with
     | c_returns_in _      -> 0
     | c_returns_nothing   -> 0
     | c_returns_through _ -> match result with
-      | c_void            -> 0
-      | c_returning value -> match c_lay_out (linux_sysv64, c_value_members value) with
-        | c_refused _     -> 0
-        | c_laid_out laid -> (
-          let c_layout (extent, _, _) := laid;
+      | c_void               -> 0
+      | c_returning_string _ -> 0
+      | c_returning value    -> (
+        let fields := c_value_members value;
 
-          c_round_up (extent, 16)
-        )
+        match c_lay_out (linux_sysv64, fields) with
+          | c_refused _     -> 0
+          | c_laid_out laid -> (
+            let c_layout (extent, _, _) := laid;
+
+            c_round_up (extent, 16)
+          )
+      )
 
 // lea rdi, [rsp + displacement]: the result area's address, which SysV
 // passes in rdi, or nothing without one.

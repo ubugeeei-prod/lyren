@@ -11,9 +11,14 @@ let c_value := (
   | c_struct c_members
 )
 
+// A result: none, a value, or a C string, returned as the address of its
+// first byte, with the encoding and the number of bytes accessible from
+// that address, terminator included, that its declaration states. Lyren
+// code sees a copy of those accessible bytes.
 let c_result := (
   | c_void
   | c_returning c_value
+  | c_returning_string (c_encoding, u32)
 )
 
 // How long the receiver of a callback may keep it: only during the call
@@ -169,6 +174,10 @@ let c_address_pair :=
 // A C string's address as the parameter before later.
 let c_string_address :=
   | (later : c_params) : c_params -> c_param (c_scalar c_address, later)
+
+// A C string result, lowered as the address that the callee returns.
+let c_string_result :=
+  | (_ : u32) : c_result -> c_returning (c_scalar c_address)
 
 // The pieces of first, then those of second moved shift bytes up.
 let c_pieces_then :=
@@ -388,6 +397,7 @@ let sysv_lower :=
               )
           )
       )
+      | c_returning_string _ -> sysv_lower (c_string_result 0, params)
   )
 
 // Words of a value from word k in consecutive core registers from core,
@@ -497,6 +507,7 @@ let arm_lower :=
             )
         )
     )
+    | c_returning_string _ -> arm_lower (c_string_result 0, params)
 
 // Lower a C signature of at most c_param_limit parameters on a target.
 let c_lower :=
@@ -533,13 +544,19 @@ let c_with_slot :=
 
 // A fallible function returns a signed i32 status. When a payload exists,
 // its output pointer is the final parameter, so it counts toward the limit.
+// A C string is not a payload: the slot would hold only its address, and
+// the status protocol reads no string, so the result position refuses it
+// as outside the profile.
 let c_lower_status :=
   | (t : c_target, payload : c_result, params : c_params) : c_call -> (
     let status := c_returning (c_scalar (c_signed 32));
 
+    let slotted := (c_param_count (params, 0)) + 1;
+
     match payload with
-      | c_void        -> c_lower (t, status, params)
-      | c_returning _ -> match c_param_limit < ((c_param_count (params, 0)) + 1) with
+      | c_void               -> c_lower (t, status, params)
+      | c_returning _        -> match c_param_limit < slotted with
         | true  -> c_too_many_params
         | false -> c_lower (t, status, c_with_slot params)
+      | c_returning_string _ -> c_unlowered (0, c_outside_profile, 0)
   )

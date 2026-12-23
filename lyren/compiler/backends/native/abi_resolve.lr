@@ -196,14 +196,34 @@ let c_same_value :=
       | c_scalar _      -> false
       | c_struct others -> c_same_members (members, others)
 
+let c_encoding_code :=
+  | (encoding : c_encoding) : u32 -> match encoding with
+    | c_utf8      -> 1
+    | c_raw_bytes -> 2
+
+// C strings of the same encoding and the same accessible length. Each
+// crosses as one address, so only the declarations differ.
+let c_same_string :=
+  | (encoding : c_encoding, length : u32, others : c_encoding, their_length : u32)
+    : bool -> match (c_encoding_code encoding) == (c_encoding_code others) with
+    | true  -> length == their_length
+    | false -> false
+
 let c_same_result :=
   | (a : c_result, b : c_result) : bool -> match a with
-    | c_void            -> match b with
-      | c_void        -> true
+    | c_void                               -> match b with
+      | c_void               -> true
+      | c_returning _        -> false
+      | c_returning_string _ -> false
+    | c_returning value                    -> match b with
+      | c_void               -> false
+      | c_returning other    -> c_same_value (value, other)
+      | c_returning_string _ -> false
+    | c_returning_string (encoding, length) -> match b with
+      | c_returning_string (others, their_length) ->
+        c_same_string (encoding, length, others, their_length)
+      | c_void        -> false
       | c_returning _ -> false
-    | c_returning value -> match b with
-      | c_void            -> false
-      | c_returning other -> c_same_value (value, other)
 
 // Whether two parameter lists agree kind by kind: a value of the same type,
 // a borrowed span, an owned span, a callback of the same lifetime and
@@ -290,29 +310,14 @@ let c_callback_then :=
     | c_owned_param _  -> false
     | c_string_param _ -> false
 
-let c_encoding_code :=
-  | (encoding : c_encoding) : u32 -> match encoding with
-    | c_utf8      -> 1
-    | c_raw_bytes -> 2
-
-// A C string of the same encoding and the same accessible length, then the
-// same rest. Both cross as one address, so only the declarations differ.
+// A C string like c_same_string's, then the same rest.
 let c_string_then :=
   | (encoding : c_encoding, accessible : u32, later : c_params, b : c_params)
     : bool -> match b with
-    | c_string_param (their_encoding, their_accessible, rest) -> (
-      let mine := c_encoding_code encoding;
-
-      let same_encoding := mine == (c_encoding_code their_encoding);
-
-      let same_length := match same_encoding with
-        | true  -> accessible == their_accessible
-        | false -> false;
-
-      match same_length with
+    | c_string_param (others, their_accessible, rest) ->
+      match c_same_string (encoding, accessible, others, their_accessible) with
         | true  -> c_same_params (later, rest)
         | false -> false
-    )
     | c_params_end       -> false
     | c_param _          -> false
     | c_bytes_param _    -> false
