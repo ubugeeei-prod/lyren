@@ -373,6 +373,17 @@ let link_back :=
       | _  -> relink image (last_sibling image first) 16 first
   )
 
+// Link the last arm of the first match back to its first arm, so that the
+// arms form a ring.
+let ring_arms :=
+  | (image : bytes) : u32 -> (
+    let found := first_kind image 262208 17;
+    let _ := require (0 < found, "the case has no match");
+    let arms := node_link image (node_link image found 12) 16;
+    let first := node_link image arms 12;
+    relink image (last_sibling image first) 16 first
+  )
+
 // Write the tree image of a case and return its path.
 let case_image :=
   | (dir buffer case : bytes) : bytes -> (
@@ -414,20 +425,37 @@ let linked_verdict :=
     verdict_starts dir buffer path expected
   )
 
+// The same with the arms of the case's first match linked into a ring.
+let ringed_verdict :=
+  | (dir buffer case expected : bytes) : bool -> (
+    let path := case_image dir buffer case;
+    let n := checked (read_file (path, alloc 8192), path);
+    let image := alloc n;
+    let _ := checked (read_file (path, image), path);
+    let _ := ring_arms image;
+    let _ := save (path, image);
+    verdict_starts dir buffer path expected
+  )
+
 // A tree image is input like any other, so the checker must end each
 // linked image with a verdict and never trap. A match checked against a
 // type takes a level of depth, so one that is its own arm's body ends at
-// the depth limit. The walks of a call's arguments, a sequence's elements
-// and a string's holes end at the first verdict: a ring of arguments at
-// the type error of the first one too many, a ring of elements at the
-// limit that checking them again and again reaches, and a ring of holes at
-// the type error in the first. Holes that all render reach no verdict, so
-// each hole must end past the parts before it, and their ring ends as an
-// unsupported tree where it meets its first hole again.
+// the depth limit. Arms reach no verdict of their own, so each arm must
+// start past the one before it, and a ring of arms ends as an unsupported
+// tree at the first arm met again. The walks of a call's arguments, a
+// sequence's elements and a string's holes end at the first verdict: a
+// ring of arguments at the type error of the first one too many, a ring
+// of elements at the limit that checking them again and again reaches,
+// and a ring of holes at the type error in the first. Holes that all
+// render reach no verdict, so each hole must end past the parts before
+// it, and their ring ends as an unsupported tree where it meets its first
+// hole again.
 let cyclic_images :=
   | (dir buffer : bytes) : bytes -> (
     let arm := linked_verdict dir buffer "chosen.lr" 17 "limit depth@";
     let _ := require (arm, "a cyclic arm must end with limit depth");
+    let ring := ringed_verdict dir buffer "chosen.lr" "unsupported tree@";
+    let _ := require (ring, "a ring of arms must end as an unsupported tree");
     let arguments := linked_verdict dir buffer "left.lr" 7 "rejected type@";
     let _ := require (arguments, "a ring of arguments must end with a type error");
     let elements := linked_verdict dir buffer "left.lr" 10 "limit ";
@@ -437,12 +465,14 @@ let cyclic_images :=
     let shown := linked_verdict dir buffer "rendered.lr" 3 "unsupported tree@";
     let _ := require (shown, "a ring of rendered holes must end as a tree");
     let arms := "an arm linked back to its match ends with limit depth\n";
+    let looped := "a ring of a match's arms ends as an unsupported tree\n";
     let calls := "a ring of a call's arguments ends with a type error\n";
     let ends := "a ring of a sequence's elements ends with a limit\n";
     let texts := "a ring of a string's holes ends with a type error\n";
     let rendered := "a ring of rendered holes ends as an unsupported tree\n";
     let rings := append_bytes (ends, append_bytes (texts, rendered));
-    append_bytes (arms, append_bytes (calls, rings))
+    let matches := append_bytes (arms, looped);
+    append_bytes (matches, append_bytes (calls, rings))
   )
 
 // A string's text and holes are checked in source order, and how a hole
