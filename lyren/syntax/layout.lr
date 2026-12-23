@@ -197,6 +197,20 @@ let spans_lines :=
   | (b : bytes) (token : u32) : bool ->
     holds_byte b (token_start b token) (token_end b token) 10
 
+// The name raw makes a string on its own line raw, so a string (3) that
+// follows a name raw as a token of its own was on a later line, and the
+// layout keeps a line break before it.
+let after_raw :=
+  | (b : bytes) (token : u32) : bool -> match token_kind b token with
+    | 3 when 0 < token -> (
+      let start := token_start b (token - 1);
+      let word := load_word b (syntax_source_base + start);
+      match (token_end b (token - 1)) - start with
+        | 3 -> (word % 16777216) == word_raw
+        | _ -> false
+    )
+    | _ -> false
+
 // The width of a header after its bar, up to the space before the arrow,
 // or zero when a token or comment in it starts a line or a token in it
 // spans lines.
@@ -207,6 +221,7 @@ let header_width :=
     match true with
       | _ when holds_byte b (token_end b (i - 1)) (token_start b i) 47 -> 0
       | _ when spans_lines b i -> 0
+      | _ when after_raw b i -> 0
       | _ when arrow == i -> width
       | _ when starts_line mode -> 0
       | _ when mode == layout_glue -> header_width b (i + 1) arrow spaced
@@ -458,6 +473,9 @@ let layout_comments :=
         )
         | _  -> layout_comments b out (i + 1) end token breaks wrote
 
+// A token that starts a line goes to its own indentation. A string after
+// the name raw, like a token after a comment, continues one level past the
+// current line. Any other token takes its space or none.
 let layout_separator :=
   | (b out : bytes) (token trivia : u32) : u32 -> (
     let mode := token_layout b token;
@@ -469,6 +487,7 @@ let layout_separator :=
         let _ := store_word b layout_indent indent;
         layout_newline b out blank indent
       )
+      | _ when after_raw b token -> layout_newline b out kept (layout_target b token)
       | _ when trivia == trivia_bare -> match mode == layout_space with
         | true  -> layout_spaces out (1 + (token_pad b token))
         | false -> 0

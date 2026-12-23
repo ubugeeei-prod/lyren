@@ -427,10 +427,15 @@ multiline string keeps one space before `?` and `.n`, which its closing
 quotes need, `x.0 . 1` lays out as `x.0 .1` and `0x1 . f` as `0x1 .f`,
 while `x.0.size`, `1.f` and `"a"?` close up. A layout that glued them all
 recovered both strings and read `x.0.1` as `x` and the number `0.1`.
+Five read the name `raw` before a string: on the next line the string is
+an argument, `(app raw "x")`, and stays on a line of its own one level
+in, also inside a group and in a header, which then stays unaligned,
+while `raw "x"` on one line stays a raw string and `raw x` joins its
+line. A layout that joined the lines made both arguments raw strings.
 Last, for `syntax_grapheme`, e and U+0301 is one name of 3 bytes, 2
 scalars, which the program counts as the bytes that continue none, and 1
 grapheme by the layout's count. The runner checks
-`lexical: 17 layouts at a fixed point, a grapheme of 2 scalars`.
+`lexical: 22 layouts at a fixed point, a grapheme of 2 scalars`.
 
 ## Brackets
 
