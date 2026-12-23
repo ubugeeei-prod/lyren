@@ -31,8 +31,9 @@ files.
 6. [effects.lr](effects.lr) holds effect sets, solves effect variables
    per call, unifies effects and checks handler scopes.
 7. [expressions.lr](expressions.lr) checks names, applications, groups,
-   sequences, text literals and clause values. A call checked against a
-   type meets it before its arguments.
+   sequences and their local bindings, text literals and clause values. A
+   call checked against a type meets it before its arguments. The file
+   is at the 666-line limit.
 8. [guards.lr](guards.lr) checks match arms, their patterns, coverage and
    guards.
 9. [declarations.lr](declarations.lr) reads type expressions, checks
@@ -48,8 +49,8 @@ Append [main.lr](main.lr) for the filter. It checks the `default` calls
 and keeps the table of the ones the checker resolves, which request `E`
 below writes. Trim the unit with
 [bind_input.lr](../build/native/bind_input.lr) before compiling, as the
-workspace builder does. Trimmed, the filter takes 77,074 of C0's 81,919
-input bytes and 20,749 of its 21,999 tokens, and the parse filter 49,720
+workspace builder does. Trimmed, the filter takes 78,253 of C0's 81,919
+input bytes and 21,064 of its 21,999 tokens, and the parse filter 49,720
 bytes. Its tokens bind first: the [resource report](../../.x/coverage.md)
 fails a packaged tool above 21,486.
 The [group filter](#recursive-groups) checks recursive groups before
@@ -175,6 +176,20 @@ not a type error.
   `-n`, or a space apart, as `- 1`, is an operation and unsupported. A text literal checked against
   `str` borrows it. Elsewhere it is a `string`. Parentheses change
   neither literal, so `(255)` checks as an octet.
+- **Local bindings.** In a sequence, `let x := e;` checks `e` and binds
+  `x` from the next element to the end of the sequence, as chapter 02
+  evaluates `e` once and shares it, and `let _ := e;` consumes the value.
+  `e` cannot see the new binding, so `let x := x;` names an unknown `x`
+  unless an outer one exists. `let n : u8 := 3;` checks the value against
+  the written type first, so `256` there is a type error at the numeral.
+  An unwritten type is the value's own, so `let n := 3;` binds a `u32`,
+  as a top-level value without a signature does. A later binding of the
+  same name shadows an earlier one. A local is dropped at the end of its
+  sequence, so the sequence's value must hold no loan of it: a sequence
+  that binds a local gives a truth value, an integer, a text or unit, and
+  any other value, such as a loan or a function, is unsupported. Several
+  names or a pattern, `let x := mut e;` and `let _ := with h;` are
+  unsupported too.
 - **Addition.** Both operands of `+` have one integer type, `u8`, `u32`
   or `u64`, which the addition has too, and it wraps at that width. An
   addition at another integer type is unsupported. The
