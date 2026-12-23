@@ -440,6 +440,44 @@ let verbatim :=
     | 0 -> 0
     | _ -> (let _ := write (get (b, i)); verbatim (b, i + 1))
 
+let decimal :=
+  | (n : u32) : u32 -> (
+    let _ := match n < 10 with
+      | true  -> 0
+      | false -> decimal (n / 10);
+    write (48 + (n % 10))
+  )
+
+let feeds :=
+  | (b : bytes, i : u32, n : u32) : u32 -> match get (b, i) with
+    | 0  -> n
+    | 10 -> feeds (b, i + 1, n + 1)
+    | _  -> feeds (b, i + 1, n)
+
+// The LFs printed before root's source: one before each unit and those
+// inside every earlier unit. Rewriting a name never adds or removes one.
+let lines_before :=
+  | (b : bytes, p : u32, root : u32, n : u32) : u32 -> match p == root with
+    | true  -> n
+    | false -> (
+      let unit_lines := 1 + (feeds (b, load (b, p + 9), 0));
+      lines_before (b, load (b, p), root, n + unit_lines)
+    )
+
+// A suite reports the place of each expectation in its own source, the
+// root. After the units, mark that file with its package-relative path
+// and the output line on which it starts. The suite translator reads the
+// mark and removes it.
+let suite_mark :=
+  | (b : bytes, root : u32) : u32 -> (
+    let _ := emit ("\n\x01", 0, 2);
+    let path := load (b, root + 12);
+    let _ := emit (b, path, stop (b, path));
+    let _ := write 9;
+    let _ := decimal (2 + (lines_before (b, 12, root, 0)));
+    write 10
+  )
+
 // Print each unit after an LF, unchanged when no alias needs rewriting.
 let units :=
   | (b : bytes, p : u32, plain : bool) : u32 -> match p with
@@ -476,7 +514,10 @@ let main :=
         names (b, root, fields, 2)
       )
       | _ -> 0;
-    units (b, 12, (get (b, 399996)) == 0)
+    let _ := units (b, 12, (get (b, 399996)) == 0);
+    match mode with
+      | 84 -> suite_mark (b, root)
+      | _  -> 0
   )
 
 // Local aliases must name this target's own functions. Re-exports must

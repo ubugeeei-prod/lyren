@@ -144,11 +144,47 @@ let long_titles :=
     rejected_at (dir, reader, over, 7)
   )
 
+// A final line that starts with byte 1 names the suite's file and,
+// after a tab, the input line on which that file starts. The report
+// counts lines from there. Each case marks the suite whose line 9 fails.
+// Case 1 joins a library before it as the interface linker does, so the
+// suite starts on input line 4.
+let trailer_case :=
+  | 0 -> ("\n\x01tests/example-suite.lr", "tests/example-suite.lr:9:7")
+  | 1 -> ("\n\x01spec.lr\t4", "spec.lr:9:7")
+  // Quotes, a backslash and a control byte reach the report as they are.
+  | _ -> ("\n\x01a \"q\" \\ \x02.lr", "a \"q\" \\ \x02.lr:9:7")
+
+let marked_suites :=
+  | (dir : bytes, reader : bytes, src : bytes, i : u32) : u32 -> match i with
+    | 3 -> 0
+    | _ -> (
+      let (trailer, place) := trailer_case i;
+      let failing := replace_first (src, "(double 0) to_be 0", "(double 0) to_be 1");
+      let library := match i with
+        | 1 -> "\nlet library := | (x : u32) -> x\n\n"
+        | _ -> "";
+      let marked := append_bytes (append_bytes (library, failing), trailer);
+      let unit := suite_body (dir, reader, marked);
+      let heading := append_bytes ("FAIL should double\n  ", place);
+      let detail := append_bytes (heading, "  expected 1, actual 0\n");
+      let report := append_bytes (detail, "ok wraps\n1 passed, 1 failed\n");
+      let _ := observe (dir, compile (dir, unit, "test"), "", 1, report);
+      marked_suites (dir, reader, src, i + 1)
+    )
+
+// A file that would start after its first expectation is a T1 there.
+let late_mark :=
+  | (dir : bytes, reader : bytes, src : bytes) : u32 ->
+    rejected_at (dir, reader, append_bytes (src, "\n\x01late.lr\t9"), 8)
+
 let suite_contract :=
   | (dir : bytes) : u32 -> (
     let reader := compile (dir, "lyren/test/suite.lr", "reader");
     let src := fixture "tests/example-suite.lr";
     let _ := suite_program (dir, reader, src, 0);
     let _ := long_case (dir, reader, src);
-    long_titles (dir, reader, src)
+    let _ := long_titles (dir, reader, src);
+    let _ := marked_suites (dir, reader, src, 0);
+    late_mark (dir, reader, src)
   )

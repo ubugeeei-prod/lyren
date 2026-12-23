@@ -142,18 +142,25 @@ let failed_test :=
   )
 
 // A failed suite streams its whole report to stdout before lr exits 1.
-// Only the program path and its exit status reach stderr.
+// Only the native program's path and its exit status reach stderr.
 let failed_suite :=
-  | (dir : u32, args : bytes, report : bytes) : u32 -> (
+  | (dir : u32, args : bytes, report : u32, program : bytes) : u32 -> (
     let status := capture_in (lr args, 0, dir);
     let failed := ensure (status == 1, "Expected test failure.");
-    let printed := ensure (is (stream 1, report), "Wrong failed suite report.");
+    let printed := ensure (same (stream 1, report), "Wrong failed suite report.");
     let detail := stream 2;
-    let named := ensure (contains (buffer detail, 0, ".work/dev/.suites/"),
-      "File suite used the VM.");
+    let named := ensure (contains (buffer detail, 0, program),
+      "Wrong native suite program.");
     let exited := ensure (contains (buffer detail, 0, " failed (exit status: 1)"),
       "Missing suite exit status.");
     detail
+  )
+
+// The report of the suite below, which names the place of its expect.
+let bad_sum :=
+  | (path : u32) : u32 -> (
+    let heading := cat (literal "FAIL bad sum\n  ", path, literal ":5:7");
+    append (heading, literal "  expected 5, actual 4\n0 passed, 1 failed\n")
   )
 
 let cache_root :=
@@ -386,9 +393,11 @@ let suite_tests :=
       "env.test (\n  let env.test.(expect, to_be);\n\n  | it \"bad sum\"\n    | expect 4 to_be 5\n)\n"
     );
     let changed := save (path, wrong);
-    let report := "FAIL bad sum\n  5:7  expected 5, actual 4\n0 passed, 1 failed\n";
-    let assertion := failed_suite (dir, "test\ttests/example.lr", report);
-    let task := failed_suite (dir, "run\ttest", report);
+    let file_suite := ".work/dev/.suites/";
+    let named := bad_sum (literal "tests/example.lr");
+    let assertion := failed_suite (dir, "test\ttests/example.lr", named, file_suite);
+    // A task names the absolute path that it reads.
+    let task := failed_suite (dir, "run\ttest", bad_sum path, file_suite);
     let invalid := save (path, literal "env.test (\n");
     let malformed := failed_test (dir, "--ai\ttest\ttests/example.lr",
       "\"code\":\"T1\"");
@@ -400,10 +409,16 @@ let suite_tests :=
     let main_target := literal "let main : binary = (\n  source = \"main.lr\",\n)\n\n";
     let spec := literal "let spec : suite = (\n  source = \"spec.lr\",\n)\n";
     let declared := save (config, cat (package, main_target, spec));
-    let fixture := save (join (dir, literal "app/spec.lr"), saved);
+    let spec_path := join (dir, literal "app/spec.lr");
+    let fixture := save (spec_path, saved);
     let locked := command (dir, lr "pkg\tlock");
     let tested := command (dir, lr "test\t//app:spec\t--frozen");
     let same_suite := ensure (same (tested, direct), "Label and file suite disagree.");
+    // The interface linker marks the suite's own file, so a label suite
+    // names its package-relative path and counts lines from its start.
+    let broken := save (spec_path, wrong);
+    let label := failed_suite (dir, "test\t//app:spec", bad_sum (literal "spec.lr"),
+      ".work/dev/app/spec");
     native_artifact (dir, ".work/dev/app/spec")
   )
 

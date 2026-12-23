@@ -599,7 +599,8 @@ label suites use the same output paths as binaries. File suites such as
 `lr test tests/example.lr` and the generated test task compile under
 `.work/dev/.suites/`. Outside a workspace, lr lowers the file suite to a
 temporary native program. Either way the suite's [report](../test/)
-goes to stdout, and a failed case makes lr exit with status 1.
+goes to stdout and names each failed expectation by file, line and
+column. A failed case makes lr exit with status 1.
 
 ## Library exports and aliases
 

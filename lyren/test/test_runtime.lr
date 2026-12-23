@@ -49,10 +49,15 @@ let suite_eq :=
 // one expectation or closes the case, and returns true until the table
 // ends, so every case runs even after a failure. The run is one buffer:
 // the passed and failed case counts as little-endian words at bytes 0
-// and 4, 1 at byte 8 once the open case has failed, and the open case's
-// title, its length at byte 9 and its bytes from byte 10.
+// and 4, 1 at byte 8 once the open case has failed, the open case's
+// title, its length at byte 9 and its bytes from byte 10, and from byte
+// 265 the path of the suite's own file, up to the first zero byte.
 let suite_start :=
-  | (_ : u32) : bytes -> alloc 265
+  | (suite_path : bytes) : bytes -> (
+    let suite_run := alloc (266 + (size suite_path));
+    let _ := suite_keep (suite_run, 265, suite_path, 0);
+    suite_run
+  )
 
 // Read the count whose suite_left bytes start at suite_at.
 let suite_count :=
@@ -73,14 +78,14 @@ let suite_add :=
     )
     | _   -> put (suite_run, suite_at, (get (suite_run, suite_at)) + 1)
 
-// Copy the open case's title into the run.
+// Copy suite_text into the run from byte suite_at.
 let suite_keep :=
-  | (suite_run : bytes, suite_title : bytes, suite_index : u32) : u32 ->
-    match suite_index == (size suite_title) with
+  | (suite_run : bytes, suite_at : u32, suite_text : bytes, suite_index : u32) : u32 ->
+    match suite_index == (size suite_text) with
       | true  -> 0
       | false -> (
-        let _ := put (suite_run, 10 + suite_index, get (suite_title, suite_index));
-        suite_keep (suite_run, suite_title, suite_index + 1)
+        let _ := put (suite_run, suite_at + suite_index, get (suite_text, suite_index));
+        suite_keep (suite_run, suite_at, suite_text, suite_index + 1)
       )
 
 // Print the run's bytes from suite_at up to suite_end.
@@ -92,6 +97,30 @@ let suite_span :=
         let _ := write (get (suite_run, suite_at));
         suite_span (suite_run, suite_at + 1, suite_end)
       )
+
+// Print the run's bytes from suite_at up to the first zero byte.
+let suite_show :=
+  | (suite_run : bytes, suite_at : u32) : u32 -> match get (suite_run, suite_at) with
+    | 0 -> 0
+    | _ -> (
+      let _ := write (get (suite_run, suite_at));
+      suite_show (suite_run, suite_at + 1)
+    )
+
+// Print PATH:LINE:COLUMN, or only LINE:COLUMN when the translator was
+// not told the suite's file.
+let suite_where :=
+  | (suite_run : bytes, suite_line : u32, suite_column : u32) : u32 -> (
+    let _ := match get (suite_run, 265) with
+      | 0 -> 0
+      | _ -> (
+        let _ := suite_show (suite_run, 265);
+        write 58
+      );
+    let _ := suite_num suite_line;
+    let _ := write 58;
+    suite_num suite_column
+  )
 
 // Print a label, the open case's title and LF.
 let suite_heading :=
@@ -107,12 +136,12 @@ let suite_case :=
   | (suite_run : bytes, suite_title : bytes) : bool -> (
     let _ := put (suite_run, 8, 0);
     let _ := put (suite_run, 9, size suite_title);
-    let _ := suite_keep (suite_run, suite_title, 0);
+    let _ := suite_keep (suite_run, 10, suite_title, 0);
     true
   )
 
-// The first failure in a case prints its title. Each failure prints the
-// one-based line and column of its expect and both values.
+// The first failure in a case prints its title. Each failure prints
+// where its expect is in the suite's file and both values.
 let suite_expect :=
   | (suite_run : bytes, suite_line : u32, suite_column : u32,
      suite_actual : u32, suite_expected : u32) : bool ->
@@ -124,9 +153,7 @@ let suite_expect :=
           | _ -> 0;
         let _ := put (suite_run, 8, 1);
         let _ := suite_put ("  ", 0);
-        let _ := suite_num suite_line;
-        let _ := write 58;
-        let _ := suite_num suite_column;
+        let _ := suite_where (suite_run, suite_line, suite_column);
         let _ := suite_put ("  expected ", 0);
         let _ := suite_num suite_expected;
         let _ := suite_put (", actual ", 0);
