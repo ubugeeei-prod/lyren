@@ -200,33 +200,45 @@ let legacy_sequence_tail :=
     | _ when 63 < ((legacy_byte text (i + 3) n) - 128) -> i
     | _                                                -> i + 4
 
+// The end of the run of quotes from i.
+let legacy_quote_run :=
+  | (text : bytes) (i n : u32) : u32 -> match legacy_byte text i n with
+    | 34 -> legacy_quote_run text (i + 1) n
+    | _  -> i
+
 // The line break that ends the content line through i. A raw string here
-// holds printable ASCII, spaces and well-formed UTF-8, and no run of
-// three quotes.
+// holds printable ASCII, spaces and well-formed UTF-8, and no run of as
+// many quotes as the q of its delimiter. A shorter run is skipped whole,
+// so the work stays linear in the length of the shard.
 let legacy_content_end :=
-  | (r : legacy_reader) (i : u32) : u32 -> (
+  | (r : legacy_reader) (i q : u32) : u32 -> (
     let legacy_reader (path, text, n, cursor) := r;
     let c := legacy_byte text i n;
     let scalar_end := legacy_sequence_end text i n;
+    let quotes := (legacy_quote_run text i n) - i;
     match true with
-      | _ when c == 10                            -> i
-      | _ when legacy_spelled text i n "\"\"\"" ->
-        legacy_refuse r i "three quotes inside a raw string"
-      | _ when (c - 32) < 95                      -> legacy_content_end r (i + 1)
-      | _ when 127 < c                            -> match scalar_end == i with
-        | true  -> legacy_refuse r i "malformed UTF-8 in a raw string"
-        | false -> legacy_content_end r scalar_end
-      | _ -> legacy_refuse r i "a byte that this reader does not decode"
+      | _ when c == 10          -> i
+      | _ when q < (quotes + 1) ->
+        legacy_refuse r i "as many quotes as the delimiter inside a raw string"
+      | _ when c == 34          -> legacy_content_end r (i + quotes) q
+      | _ when (c - 32) < 95    -> legacy_content_end r (i + 1) q
+      | _ when i == n           ->
+        legacy_refuse r i "a raw string without its closing line"
+      | _ when c < 128          ->
+        legacy_refuse r i "a byte that this reader does not decode"
+      | _ when scalar_end == i  -> legacy_refuse r i "malformed UTF-8 in a raw string"
+      | _                       -> legacy_content_end r scalar_end q
   )
 
-// The start of the closing line, spaces and three quotes, at or after the
-// content line that starts at i.
+// The start of the closing line, spaces and the q quotes of the
+// delimiter, at or after the content line that starts at i.
 let legacy_closing :=
-  | (r : legacy_reader) (i : u32) : u32 -> (
+  | (r : legacy_reader) (i q : u32) : u32 -> (
     let legacy_reader (path, text, n, cursor) := r;
-    match legacy_spelled text (legacy_indent text i n) n "\"\"\"" with
+    let run := legacy_indent text i n;
+    match ((legacy_quote_run text run n) - run) == q with
       | true  -> i
-      | false -> legacy_closing r ((legacy_content_end r i) + 1)
+      | false -> legacy_closing r ((legacy_content_end r i q) + 1) q
   )
 
 // Copy the content lines from i up to the closing line into out from at,
@@ -234,12 +246,12 @@ let legacy_closing :=
 // reads as empty. Each line keeps its line break except the last, whose
 // break belongs to the delimiter. Return the end of the copy.
 let legacy_lines :=
-  | (r : legacy_reader) (out : bytes) (i close width at : u32) : u32 ->
+  | (r : legacy_reader) (out : bytes) (i close width q at : u32) : u32 ->
     match i < close with
       | false -> at
       | true  -> (
         let legacy_reader (path, text, n, cursor) := r;
-        let lf := legacy_content_end r i;
+        let lf := legacy_content_end r i q;
         let lead := (legacy_indent text i n) - i;
         let copied := match true with
           | _ when (i + lead) == lf -> at
@@ -252,29 +264,31 @@ let legacy_lines :=
             let _ := put (out, copied, 10);
             copied + 1
           );
-        legacy_lines r out (lf + 1) close width next
+        legacy_lines r out (lf + 1) close width q next
       )
 
-// raw, spaces, three quotes and a line break, the content lines, then a
-// closing line of spaces and three quotes. The bytes read as the lexer's
-// syntax_contents reads them for these sources.
+// raw, spaces, a run of q quotes, at least three, and a line break, the
+// content lines, then a closing line of spaces and the same q quotes.
+// Four quotes enclose a run of three, as chapter 14 allows. The bytes
+// read as the lexer's syntax_contents reads them for these sources.
 let legacy_raw :=
   | (r : legacy_reader) : bytes -> (
     let legacy_reader (path, text, n, cursor) := r;
     let _ := legacy_take r "raw";
     let quotes := legacy_indent text (legacy_at r) n;
-    let _ := match legacy_spelled text quotes n "\"\"\"" with
-      | true  -> legacy_move r (quotes + 3)
-      | false -> legacy_refuse r quotes "expected three quotes after raw";
+    let q := (legacy_quote_run text quotes n) - quotes;
+    let _ := match 2 < q with
+      | true  -> legacy_move r (quotes + q)
+      | false -> legacy_refuse r quotes "expected at least three quotes after raw";
     let opening := legacy_at r;
     let _ := match legacy_byte text opening n with
       | 10 -> 0
       | _  -> legacy_refuse r opening "expected a line break after the quotes";
-    let close := legacy_closing r (opening + 1);
+    let close := legacy_closing r (opening + 1) q;
     let width := (legacy_indent text close n) - close;
     let scratch := alloc (close - (opening + 1));
-    let end := legacy_lines r scratch (opening + 1) close width 0;
-    let _ := legacy_move r ((close + width) + 3);
+    let end := legacy_lines r scratch (opening + 1) close width q 0;
+    let _ := legacy_move r ((close + width) + q);
     legacy_slice scratch 0 end
   )
 
@@ -395,7 +409,9 @@ let legacy_trace :=
   )
 
 // A value of any observation but check, which a status alone states: a
-// text, or a trace of texts in parentheses.
+// text, plain or raw, or a trace of plain texts in parentheses. A raw
+// text holds what a plain one cannot, such as line breaks, quotes,
+// backslashes and dollar signs.
 let legacy_observed :=
   | (r : legacy_reader) (status : bytes) : legacy_expect -> (
     let observe := legacy_name r;
@@ -407,9 +423,10 @@ let legacy_observed :=
       | false -> 0;
     let _ := legacy_take r ":=";
     let listed := legacy_next r "(";
-    let value := match listed with
-      | true  -> legacy_trace r
-      | false -> legacy_string r;
+    let value := match true with
+      | _ when listed              -> legacy_trace r
+      | _ when legacy_next r "raw" -> legacy_raw r
+      | _                          -> legacy_string r;
     let _ := legacy_field_end r;
     let accepted := legacy_same status "accepted";
     let _ := legacy_require r accepted "a value without accepted";
