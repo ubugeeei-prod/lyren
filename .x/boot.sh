@@ -37,7 +37,16 @@ case $(uname -s)-$(uname -m) in
     Darwin-arm64)
         echo 'Locating macOS SDK' >&2
         sdk=$(/usr/bin/xcrun --sdk macosx --show-sdk-path)
-        mlir=${MLIR_TRANSLATE:-$(command -v mlir-translate || echo /opt/homebrew/opt/llvm@17/bin/mlir-translate)}
+        if [[ -n ${MLIR_TRANSLATE:-} ]]; then
+            mlir=$MLIR_TRANSLATE
+        elif [[ ${LYREN_NIX_BOOT:-} == 1 ]]; then
+            echo 'Resolving MLIR 17 with Nix' >&2
+            package=$(nix --extra-experimental-features 'nix-command flakes' build \
+                --no-link --print-out-paths path:./.x/nix#mlir)
+            mlir=$package/bin/mlir-translate
+        else
+            mlir=$(command -v mlir-translate || echo /opt/homebrew/opt/llvm@17/bin/mlir-translate)
+        fi
         translate "$m/seed.mlir" seed
         cat "$n"/{darwin_macho,darwin_arm64}.lr > "$w/lower.lr"
         for tool in c0 lower; do
