@@ -360,90 +360,10 @@ reports.
 
 ## Captures
 
-A clause value or a future captures, where it is made, each named
-binding of the frame that makes it, ahead of what that frame captured
-itself. Its body sees its own inputs and locals first, then its
-captures, then the unit's declarations, even once the frame that made it
-is gone. A call's arguments still run in the caller's scope, so a
-caller's local never leaks into the body.
-
-```text
-$ printf L | cat - capture_escape.image | interpret | observe
-entries 0 body - drops - value 5
-```
-
-Here `make` returned `(| () -> n)` and main called it after `make`'s
-frame ended.
-
-A capture shares its value, so it may own no resource and hold no
-future, which `.await` consumes. The checker moves into a clause value,
-where it is made, each owner that its body consumes, and lends the
-owners that it only lends. The image does not carry that decision, so
-the evaluator finds it again where it can. Each use of an owner inside
-must be an argument of a declared function, which a `ref` or `mut`
-input lends and any other input consumes, and whose clauses, when it has
-several, all lend or all take their input, an argument of
-`cell.set`, which lends the cell and consumes the contents, or the
-future of `.await`, which consumes it. That callee
-must be the one the body calls at run time: no local or capture of the
-maker and no input of the clause value may spell it, and the walk stops
-at any pattern inside the body, which could bind it, and at a fifth
-nested expression, parentheses aside, so that it stays within B0's
-native frames at the depth limit. A use of a name finds the newest
-binding of that name, so a binding that a newer one hides, as the arm's
-binder `h` in `match n with | h -> ...` hides an input `h`, is never
-named by the body and stays with its place, whatever the body does with
-its namesake. An input that every clause of the clause value binds
-hides a place the same way: beside a handle `f`, `(| (f : u32) -> count
-f)` counts its input, and the handle stays with its place. An input that
-spells the name otherwise, in one clause of several or in a type, leaves
-uses that the walk, which reads names by their spelling, cannot tell
-from uses of the place, so such a clause value is unsupported 5.
-
-- An owner that every use lends stays with its place, and the capture
-  keeps a view of it.
-- An owner that a use consumes moves into an owned capture where the
-  value is made: the clause value or the future then owns the handle,
-  moves like a resource, and drops it when it is dropped, even if it
-  never runs, as 28-computation asks of abandonment before invocation.
-  The body's consuming use takes the handle out, once: a second call
-  finds it moved, invalid 1. Several owners may move in, and
-  28-computation builds them in the order of the body's first uses and
-  releases them in reverse, whatever the order of their bindings:
-  dropped unrun, `(| () -> shut file buffer)` destroys the buffer, then
-  the file, and `(| () -> shut buffer file)` the file, then the buffer.
-  Like any move, it conflicts with a loan of the owner that is pending
-  for a call around it, as in `reserve h (apply (| () -> close h))`:
-  invalid 6 where the value is made.
-- An owner of a future is an owner like any other: a clause that awaits
-  a captured future owns it, so calling it twice ends invalid 1 rather
-  than awaiting the future twice.
-- Any other owner of a resource or a future that the body names makes
-  the clause value or the future unsupported 5, and so does a view of a
-  future, by its spelling, even in a text or as a shadowing input.
-
-```text
-$ printf L | cat - capture_lend.image | interpret | observe
-entries 0 body - drops check value 5
-```
-
-Here the clause value lent `check`'s own handle to `probe`, and
-`check`'s frame dropped it after the call.
-
-A view, such as a `ref` or `mut` input, only lends what its owner holds,
-and nothing can consume a loan, so a capture keeps a view as it is, and
-so the input of a lent temporary, whose callee's frame still drops it.
-The body uses it as the view itself would be used: a consuming use
-gives a loan, and a use after the owner dropped the resource, as when
-the clause value outlived that owner, is invalid 5.
-
-```text
-$ printf L | cat - capture_view.image | interpret | observe
-entries 0 body - drops own value 5
-```
-
-Here `peek`'s clause value lent its view of `own`'s handle to `probe`,
-and `own`'s frame dropped the handle after the call.
+A clause value or a future captures each named binding of the frame
+that makes it. Which owners its body takes along, which it lends from
+their places, and where that is unsupported are on
+[a page of their own](captures.md).
 
 ## Construction
 
