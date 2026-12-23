@@ -167,6 +167,8 @@ Each case changes one thing next to a row or another case.
 | [capture_unnamed_reader](cases/capture_unnamed_reader.lr) | capture_kept_reader | The clause value captures `h` but never names it, so it keeps no reader, and `reserve` runs: `value 5`. |
 | [future_kept_reader](cases/future_kept_reader.lr) | future_lend | `bump h` while the future that reads `h` is pending: `invalid 6` at the call. The checker accepts it. |
 | [future_awaited_reader](cases/future_awaited_reader.lr) | future_kept_reader | Awaited first, the future keeps no reader, and `bump h` runs: `value 1`. |
+| [future_moved_reader](cases/future_moved_reader.lr) | future_kept_reader | `close h` moves `h` while the future that reads it is pending: `invalid 6` at that `h`. |
+| [future_awaited_move](cases/future_awaited_move.lr) | future_moved_reader | Awaited first, the future lets `close h` take `h`: `value 1`. |
 | [lend_frames](cases/lend_frames.lr) | depth_within | The walk at the depth limit fits in B0's native frames, and the call then ends with `limit 7`. |
 | [capture_consume](cases/capture_consume.lr) | capture_resource | A called clause moves its owned handle into `use`. |
 | [capture_twice](cases/capture_twice.lr) | capture_consume | A second call finds the owned handle moved out: `invalid 1`. The checker accepts it. |
@@ -284,6 +286,9 @@ Each of these changes made the replay fail when its cases were added.
 - Counting a future that has run. Case future_awaited_reader then ends
   `invalid 6` at `bump`, since `.await` shares a future without owned
   captures and leaves its places as they are.
+- Asking only pending loans when a place moves. Case future_moved_reader
+  then runs on and ends `invalid 5` where the awaited future reads the
+  handle that `close` dropped.
 - Treating a view like an owner when a clause value, a future or a
   partial application is made. Cases capture_view, future_view,
   cell_view and partial_view then end `unsupported 5`, as before views
@@ -434,5 +439,5 @@ printf L | cat - image | ./evaluator
 ```
 
 On darwin-01 a replica of the suite's harness, whose `build` links
-Mach-O objects with the system linker, ran the whole suite in 11.8 s,
-including five compilations and 124 programs.
+Mach-O objects with the system linker, ran the whole suite in 13.1 s,
+including five compilations and 126 programs.

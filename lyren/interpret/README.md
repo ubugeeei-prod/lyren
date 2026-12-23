@@ -39,8 +39,8 @@ resolutions that the checker's request `E` wrote for the same image
 follow the image. Each must name an application in the image and a
 nominal declaration of the unit, the table must end the input and hold at
 most 256 records, or nothing runs and the filter prints
-`unsupported tree`. Trimmed, the filter takes 74,407 of C0's 81,919
-bytes and 20,234 of its 21,999 tokens.
+`unsupported tree`. Trimmed, the filter takes 74,523 of C0's 81,919
+bytes and 20,260 of its 21,999 tokens.
 
 ```text
 $ printf I | cat - lyren/.x/tests/guards/fallback.lr | parse > fallback.image
@@ -95,6 +95,10 @@ frame ends, in reverse order of acquisition, and a view never does.
   first event that breaks the rule, even when no call reads the stream
   later, so such a run no longer completes. A clause value or a future
   made there that consumes the place moves it too, where it is made.
+  Nor may it move while a future of the frame that has not run keeps a
+  reader of it, as `close h` in `match future (size h) with | pending
+  -> (close h; pending.await)`: invalid 6 at that `h`, where the run
+  used to go on until the awaited future read the dropped handle.
 - A consuming use of a view, as a result or a match subject, gives a
   loan: a value that lends the view's value and drops nothing. An
   argument or a subject binds a loan as a view, so a function can return
@@ -495,9 +499,8 @@ scalars other than `u8` and `u32`, such as the `u64 3` that the checker
 accepts, and the loan that a clause value bound in the caller's frame
 keeps while a later call takes the same place exclusively, which needs
 the liveness of that binding, since a clause value that no later use
-reaches keeps no live loan, and a move of the place while a future
-keeps a reader of it. The checker accepts the kept readers that the
-evaluator ends with invalid 6, a call's own input and a pending future
-of its caller. The
+reaches keeps no live loan. The checker accepts the kept readers that
+the evaluator ends with invalid 6, a call's own input and a pending
+future of its caller or of a moved place's frame. The
 [execution suite](../../tests/compiler/execution/) keeps a set's call
 of such a numeral and an addition of one as unsupported runs.
