@@ -519,8 +519,11 @@ cat lyren/syntax/arena.lr "$e"/{tree,arena,words,types,scope,ownership,effects}.
   "$e"/{expressions,guards,declarations,print,report,records,main}.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/check"
 cat lyren/syntax/arena.lr "$e"/{tree,words,print}.lr \
-  lyren/interpret/{arena,values,evaluate,guards,records,run,observe,main}.lr |
+  lyren/interpret/{arena,values,evaluate,guards,records,run,main}.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/evaluate"
+cat lyren/syntax/arena.lr "$e"/{tree,words,print}.lr \
+  lyren/interpret/{arena,observe,report}.lr |
+  "$work/trim" | "$work/c0" | "$seed" > "$work/observe"
 g=lyren/generate
 cat lyren/syntax/arena.lr "$e/tree.lr" "$g"/{arena,emit,declarations,expressions}.lr \
   "$g"/{applications,handlers,functions,regions,boxes,matches,main}.lr |
@@ -529,7 +532,8 @@ d=lyren/compiler/dependent
 cat "$d"/{dialect,syntax,terms,substitution,kernel,check,facts,display}.lr \
   "$d"/{specialize,executable}.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/dependent"
-chmod 700 "$work"/{cases,replay,matrix,parse,groups,check,evaluate,generate,dependent}
+chmod 700 "$work"/{cases,replay,matrix,parse,groups,check}
+chmod 700 "$work"/{evaluate,observe,generate,dependent}
 "$work/matrix"
 printf U > "$work/lists"
 while read -r leaf <&3; do
@@ -546,7 +550,8 @@ while read -r leaf <&3; do
     printf C | cat - "$work/image" | "$work/check" > "$work/checked"
     cat "$work/checked" >> "$work/observed"
     if printf 'accepted\n' | cmp -s - "$work/checked"; then
-      printf R | cat - "$work/image" | "$work/evaluate" >> "$work/observed"
+      printf R | cat - "$work/image" | "$work/evaluate" | "$work/observe" \
+        >> "$work/observed"
       if printf V | cat - "$work/image" | "$work/generate" > "$work/program"; then
         cat "$g/runtime.lr" "$work/program" | "$work/c0" | "$seed" > "$work/native"
         chmod 700 "$work/native"

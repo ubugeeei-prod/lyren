@@ -319,11 +319,12 @@ cat loader.lr lyren/elaborate/{arena,types,scope,ownership,effects}.lr \
   lyren/elaborate/{expressions,guards,declarations,report,records,main}.lr \
   | trim > checker.lr
 cat loader.lr lyren/interpret/{arena,values,evaluate,guards,records}.lr \
-  lyren/interpret/{run,observe,main}.lr | trim > evaluator.lr
+  lyren/interpret/{run,main}.lr | trim > evaluator.lr
+cat loader.lr lyren/interpret/{arena,observe,report}.lr | trim > observer.lr
 # c0, lower and ld each unit, then:
 printf I | cat - lyren/.x/tests/judgments/judgments_select.lr | ./parse > image
 printf C | cat - image | ./checker
-printf L | cat - image | ./evaluator
+printf L | cat - image | ./evaluator | ./observer
 ```
 
 On darwin-01 a replica of the suite's harness, whose `build` links

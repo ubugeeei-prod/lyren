@@ -2,9 +2,10 @@
 // in the reference evaluator of lyren/interpret, as a user would. The
 // parse filter writes each program's tree image, the next-dialect checker
 // reads it, and only a program the checker accepts goes on to the
-// evaluator, which runs it with request L. A separate comparator checks
-// each line against the row's expect field, or the adjacent case's, and
-// its listing must match rows.txt.
+// evaluator, whose run filter runs it with request L and whose observer
+// prints the run. A separate comparator checks each line against the
+// row's expect field, or the adjacent case's, and its listing must match
+// rows.txt.
 //
 // Each name below is a fixture file and the id of its row. A row without
 // a fixture is listed as pending.
@@ -164,7 +165,7 @@ let checker_files :=
     full
   )
 
-// The loader, the evaluator, its report and its filter.
+// The loader, the evaluator and its run filter.
 let evaluator_files :=
   | (dir buffer loader : bytes) : bytes -> (
     let values := append_bytes (dir, "execution-values.lr");
@@ -175,11 +176,22 @@ let evaluator_files :=
     let _ := join (buffer, evaluator, values, evaluate, evaluator_file "guards.lr");
     let entry := append_bytes (dir, "execution-entry.lr");
     let runs := evaluator_file "run.lr";
-    let observing := evaluator_file "observe.lr";
-    let _ := join (buffer, entry, runs, observing, evaluator_file "main.lr");
+    let _ := join (buffer, entry, runs, "", evaluator_file "main.lr");
     let full := append_bytes (dir, "execution-evaluator-full.lr");
     let records := evaluator_file "records.lr";
     let _ := join (buffer, full, evaluator, records, entry);
+    full
+  )
+
+// The loader, the evaluator's arena, its report and the observer filter,
+// which prints what the run filter wrote.
+let observer_files :=
+  | (dir buffer loader : bytes) : bytes -> (
+    let report := append_bytes (dir, "execution-report.lr");
+    let arena := evaluator_file "arena.lr";
+    let _ := join (buffer, report, loader, arena, evaluator_file "observe.lr");
+    let full := append_bytes (dir, "execution-observer-full.lr");
+    let _ := join (buffer, full, report, "", evaluator_file "report.lr");
     full
   )
 
@@ -215,7 +227,7 @@ let trimmed_tool :=
 
 // Build every tool in a child so its buffers stay out of this arena.
 let build_tools :=
-  | (dir parse checker evaluator comparator : bytes) : u32 -> (
+  | (dir parse checker evaluator observer comparator : bytes) : u32 -> (
     let pid := checked (host_fork 0, "tools fork");
     match pid with
       | 0 -> (
@@ -223,6 +235,7 @@ let build_tools :=
         let _ := trimmed_tool dir trim parse "execution-parse";
         let _ := trimmed_tool dir trim checker "execution-check";
         let _ := trimmed_tool dir trim evaluator "execution-evaluate";
+        let _ := trimmed_tool dir trim observer "execution-observe";
         let _ := trimmed_tool dir trim comparator "execution-compare";
         process_exit 0
       )
@@ -255,20 +268,41 @@ let request_input :=
     file
   )
 
-// Run a filter on the image with a request and append its line, without
-// the line break, to the listing. Return whether it accepted.
+// Append the line that a filter wrote to said, without the line break, to
+// the listing. Return whether it accepted. The line goes through the join
+// buffer, which the filter's input no longer needs, so no fixture takes
+// arena space for it.
+let listed :=
+  | (buffer : bytes) (listing : u32) (said : bytes) : bool -> (
+    let n := checked (read_file (said, buffer), said);
+    let _ := require (0 < n, "empty verdict");
+    let _ := write_part (listing, buffer, 0, n - 1);
+    match n < 8 with
+      | true  -> false
+      | false -> equal_prefix (buffer, "accepted", 8)
+  )
+
+// Run a filter on the image with a request and list its line.
 let stage :=
   | (dir buffer : bytes) (listing : u32) (tool request image : bytes) : bool -> (
     let said := append_bytes (dir, "execution-said");
     let exe := append_bytes (dir, tool);
     let _ := run (dir, exe, request_input dir buffer request image, said, false, 0);
-    let line := alloc 1024;
-    let n := checked (read_file (said, line), said);
-    let _ := require (0 < n, "empty verdict");
-    let _ := write_part (listing, line, 0, n - 1);
-    match n < 8 with
-      | true  -> false
-      | false -> equal_prefix (line, "accepted", 8)
+    listed buffer listing said
+  )
+
+// The run filter writes the trace of the run that the request asks for,
+// and the observer prints the line.
+let evaluated :=
+  | (dir buffer : bytes) (listing : u32) (request image : bytes) : bool -> (
+    let traced := append_bytes (dir, "execution-trace");
+    let said := append_bytes (dir, "execution-said");
+    let runner := append_bytes (dir, "execution-evaluate");
+    let observer := append_bytes (dir, "execution-observe");
+    let input := request_input dir buffer request image;
+    let _ := run (dir, runner, input, traced, false, 0);
+    let _ := run (dir, observer, traced, said, false, 0);
+    listed buffer listing said
   )
 
 // Write the fixture's tree image and check it with request C. Once the
@@ -285,7 +319,7 @@ let run_fixture :=
       | false -> false
       | true  -> (
         let _ := write_part (listing, " ", 0, 1);
-        stage dir buffer listing "execution-evaluate" "L" image
+        evaluated dir buffer listing "L" image
       );
     write_part (listing, "\n", 0, 1)
   )
@@ -374,8 +408,9 @@ let main :=
     let parse := parse_files dir buffer parser;
     let checker := checker_files dir buffer loader;
     let evaluator := evaluator_files dir buffer loader;
+    let observer := observer_files dir buffer loader;
     let comparator := comparator_files dir buffer parser shared;
-    let _ := build_tools dir parse checker evaluator comparator;
+    let _ := build_tools dir parse checker evaluator observer comparator;
     let input := comparator_input dir buffer;
     let rows := append_bytes (dir, "execution-rows.out");
     let compare := append_bytes (dir, "execution-compare");

@@ -47,6 +47,16 @@ let conformance_cases :=
   | (cases : u32, request : u32, shard : u32) ->
     run_filter (cases, append (request, file shard))
 
+// The exit status of a filter that ran on an input, and what it wrote.
+let conformance_output :=
+  | (tools : u32, filter : u32, input : u32) : (u32, u32) -> (
+    let path := under (tools, "case-input");
+    let _ := save (path, input);
+    let code := capture_in (filter, path, 0);
+    let _ := stream 2;
+    (code, stream 1)
+  )
+
 let exit_line :=
   | (code : u32) : u32 -> cat (literal "exit ", digits code, lf 0)
 
@@ -54,24 +64,27 @@ let exit_line :=
 // exit status when it fails, which is no verdict.
 let conformance_line :=
   | (tools : u32, filter : u32, input : u32) : u32 -> (
-    let path := under (tools, "case-input");
-    let _ := save (path, input);
-    let code := capture_in (filter, path, 0);
-    let _ := stream 2;
-    let line := stream 1;
+    let (code, line) := conformance_output (tools, filter, input);
     match code with
       | 0 -> line
       | _ -> exit_line code
   )
 
 // What the reference evaluator prints when it runs the image of a unit
-// that the checker accepted. Nothing runs a unit that the checker refused,
-// whose line reads unchecked.
+// that the checker accepted: its run filter writes the trace of the run,
+// and its observer prints that, unless the run filter fails. Nothing runs
+// a unit that the checker refused, whose line reads unchecked.
 let conformance_run :=
   | (tools : u32, evaluate : u32, image : u32, checked : u32) : u32 ->
     match is (checked, "accepted\n") with
-      | true  -> conformance_line (tools, evaluate, append (literal "R", image))
       | false -> literal "unchecked\n"
+      | true  -> (
+        let input := append (literal "R", image);
+        let (code, trace) := conformance_output (tools, evaluate, input);
+        match code with
+          | 0 -> conformance_line (tools, under (tools, "case-observer"), trace)
+          | _ -> exit_line code
+      )
 
 // The bytes of text up to n, each line break a space.
 let spaced :=
@@ -259,16 +272,24 @@ let interpret_pair :=
   | (first : bytes, second : bytes) ->
     append (interpret_path first, interpret_path second)
 
-// The reference evaluator of lyren/interpret after the tree loader, with
-// the checker's words and printer, in the order of its README.
+// The run filter of the reference evaluator of lyren/interpret after the
+// tree loader, with the checker's words and printer, in the order of its
+// README.
 let evaluator_unit :=
   | (loader : u32) -> (
     let named := append (loader, elaborate_pair ("words.lr\t", "print.lr\t"));
     let made := append (named, interpret_pair ("arena.lr\t", "values.lr\t"));
     let terms := interpret_pair ("evaluate.lr\t", "guards.lr\t");
     let runs := interpret_pair ("records.lr\t", "run.lr\t");
-    let entry := interpret_pair ("observe.lr\t", "main.lr");
-    cat (made, append (terms, runs), entry)
+    cat (made, append (terms, runs), interpret_path "main.lr")
+  )
+
+// Its observer filter, which prints what the run filter wrote.
+let observer_unit :=
+  | (loader : u32) -> (
+    let named := append (loader, elaborate_pair ("words.lr\t", "print.lr\t"));
+    let made := append (named, interpret_path "arena.lr\t");
+    append (made, interpret_pair ("observe.lr\t", "report.lr"))
   )
 
 let generate_path :=
@@ -293,7 +314,8 @@ let generator_unit :=
 
 // The filters that a case's source goes through, each in a slot of its
 // own: the parse filter, the group filter, the checker, the evaluator, the
-// generator and the dependent checker.
+// generator and the dependent checker. The evaluator's observer takes a
+// slot too, which conformance_run finds by its name.
 let conformance_filters :=
   | (tools : u32, arena : u32) : (u32, u32, u32, u32, u32, u32) -> (
     let parse_unit := append (next_parser arena, elaborate_path "parse.lr");
@@ -302,6 +324,7 @@ let conformance_filters :=
     let _ := assemble (tools, "case-groups", group_filter loader);
     let _ := assemble (tools, "case-checker", next_checker loader);
     let _ := assemble (tools, "case-evaluator", evaluator_unit loader);
+    let _ := assemble (tools, "case-observer", observer_unit loader);
     let _ := assemble (tools, "case-generator", generator_unit loader);
     let _ := assemble (tools, "case-dependent", executable_unit 0);
     let parse := under (tools, "case-parse");
