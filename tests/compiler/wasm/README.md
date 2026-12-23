@@ -8,7 +8,8 @@ writable directory on a filesystem that permits execution. Keep the
 standard descriptors open. Use a fresh directory for each run.
 
 The runner builds C0, both Wasm emitters, the reference engine, the
-probe with the static reader, the config checker and the planner once.
+probe with the static reader, the config checker, the configure front
+end and the planner once.
 It forks one worker at a time to isolate the arena and stdin. All child
 tools execute natively. Only the runner needs LRP2 imports. A successful
 run exits 0 and prints `native Wasm replay passed`. Wrong argument count
@@ -74,7 +75,7 @@ harness or host self-test entry belongs in this translation unit.
 | 44–47 | Exact policy rows for wasm1, wasip1, wasip2 and wasip3 |
 | 48–65 | Exact diagnostic codes and offsets for duplicate, invalid, conflicting and unsupported options |
 | 66–71 | Thread aliases, GC dependencies, all 24 feature names and state reset between profiles |
-| 72–75 | Real root, bootstrap and compiler records. Exact planner selectors W, 1, 2 and 3, flags and example path |
+| 72–75 | Real root, bootstrap and compiler records, read or evaluated as the driver does. Exact planner selectors W, 1, 2 and 3, flags and example path |
 | 76–83 | A returned value, a repeated call, recursion, a return past the image, an empty return, two results across two returns, division by zero and a Write of EOF |
 | 84–87 | 4,096 return addresses and 4,097, then 4,096 operands and 4,097 |
 | 88–95 | C0's word load by Const and Call, which lowers as one whole call, by Jump with no saved address and by a Call with no offset, at depths 4,093 and 4,094, at addresses 0xffffc and 0xffffd, and a near copy that must stay record by record |
@@ -261,9 +262,13 @@ and halt every way. For 18, 19, 21 and 140,
 use the Darwin lower and link commands on the fixture B0 and run with
 empty stdin. Run execution cases the same way with their input and check
 with `vID`. For 22–43 check exit 1 and both empty streams directly.
-For 72–75 append the output of `config` on `.config.lr`,
-`lyren/bootstrap/.config.lr` and `lyren/compiler/.config.lr` in that order
-to the request line, then substitute `plan` for `config` in the check.
+For 72–75 append the rows of `.config.lr`, `lyren/bootstrap/.config.lr`
+and `lyren/compiler/.config.lr` in that order to the request line, then
+substitute `plan` for `config` in the check. `config` reads a file that
+begins with `let env.workspace.schema.`. Evaluate any other file as a
+[package module](../../../lyren/compiler/build/#evaluate-a-module) for
+its member name, `x86_64` and `x86_64`, with `lyren/std/build/build.lr`
+and `lyren/compiler/build/host.lr` before it.
 
 For cross-generation use the Linux concatenation command for `replay.lr`
 and the Darwin builds of `bind` and `link` above. Verify the LRP2 prefix

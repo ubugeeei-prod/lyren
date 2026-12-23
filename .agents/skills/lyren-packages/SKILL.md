@@ -10,7 +10,8 @@ Start at the repository root. Follow [project instructions](../../../AGENTS.md).
 Identify whether the task targets the [current driver](../../../lyren/build/),
 [local lock](../../../lyren/build/packages.md) or full [package contract](../../../lyren/.x/spec/44-packages.md).
 Check the actual reader and supported typed-root cases before using
-proposed build-library examples. Keep bootstrap manifest spelling intact.
+proposed build-library examples. Keep the bootstrap package in the
+module dialect that the evaluator supports.
 
 1. Trace one request through the root .config.lr, member, target,
    plan, interface filter, build key and output. Keep host and target

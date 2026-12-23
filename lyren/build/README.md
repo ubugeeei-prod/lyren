@@ -37,8 +37,8 @@ and direct dependencies of both forms of configuration.
 
 ## First-boot manifests
 
-The [workspace root](../../.config.lr) and [bootstrap](../bootstrap/.config.lr)
-still use the dedicated reader. The following rules apply to that format.
+The [workspace root](../../.config.lr) still uses the dedicated reader.
+The following rules apply to that format.
 
 Use one binding per declaration, one field per line, a trailing comma,
 and one blank line between bindings. The binding supplies the name.
