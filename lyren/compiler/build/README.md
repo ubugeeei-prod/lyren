@@ -55,8 +55,8 @@ plans `//demo:app` from them. It is member 32 of the
 
 A `depends` row names a library only by label. Before writing anything,
 the host therefore requires each local dependency to be a library that
-the package lists, with the same name, source and dependencies. A
-different value under a listed name, an unlisted target or a binary
+the package lists, with the same name, source, dependencies and exports.
+A different value under a listed name, an unlisted target or a binary
 dependency stops publication with C8, like the dedicated reader.
 Otherwise the planner would resolve the label to another graph than the
 one the module built. An `imported` dependency publishes the label of
@@ -68,6 +68,32 @@ the app member of the CLI's
 [package fixture](../../build/tests/packages/). Its rows equal the dedicated
 reader's rows for the checked-in manifest, and the planner builds the same
 plan for `//app:run` from either source.
+
+## Exports
+
+A `facade` publishes its exports as the reader publishes a library's
+`exports` list: one row per name, after the library row and before its
+depends rows, with the public name and the function that it stands for.
+The [shared module](../../../tests/compiler/build/modules/shared.lr)
+describes the other member of that fixture. constant publishes answer as
+value, and facade forwards value as result.
+
+```text
+package	shared	s0_5
+library	constant	constant.lr
+export	constant	value	answer
+library	facade	facade.lr
+export	facade	result	value
+export	facade	identity	identity
+depends	facade	//shared:constant
+```
+
+These are the reader's rows for the checked-in manifest, so the lock,
+the plan of `//app:run` and the names that app may call stay the same.
+As in the reader, a reserved or invalid public name, an invalid function
+name or more than 8,192 exports stop publication with C5, and a public
+name listed twice in one facade with C6. The build checks that each
+function exists and that the facade can see it.
 
 ## Pinned tools
 
@@ -239,8 +265,7 @@ them back without evaluating. Any edit evaluates and plans again.
   62 words. A root that binds many tasks stops with E16, so build long
   task lists in helper functions, as in the
   [typed fixture](../../build/tests/typed/root.lr).
-- Manifest exports are not published yet. A workspace root's profiles
-  take no linker or Wasm features yet.
+- A workspace root's profiles take no linker or Wasm features yet.
 - Discovery evaluates every ordinary module between the working
   directory and the root, and only the root's rows are cached. A command
   issued inside a member directory with an ordinary module evaluates that

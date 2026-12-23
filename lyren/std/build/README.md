@@ -11,6 +11,9 @@ module computes. Each name is an ordinary type, constructor or function.
 | `arch` | `x86_64` or `arm64` |
 | `edition` | `s0_3` through `s0_7` |
 | `library`, `binary`, `suite` | `(bytes, bytes, targets) -> target` |
+| `facade` | `(bytes, bytes, targets, exports) -> target`, a library and its exports |
+| `no_exports`, `export` | The empty list and `(bytes, exports) -> exports` |
+| `alias` | `(bytes, bytes, exports) -> exports`, a public name and its function |
 | `tool` | `(bytes, bytes) -> tool`, a program and its exact version |
 | `no_arguments`, `argument` | The empty list and `(bytes, arguments) -> arguments` |
 | `generated` | `(bytes, bytes, tool, arguments) -> target` |
@@ -33,6 +36,28 @@ let {public} project :=
     let core := library ("core", "core.lr", no_targets);
     let app := binary ("app", "main.lr", more (core, no_targets));
     package (s0_7, more (core, more (app, no_targets)))
+  )
+```
+
+A facade is a library that also lists functions for consumers in other
+packages, as a manifest's `exports` field does. `export` publishes a
+function under its own name, and `alias` publishes the function named
+second under the name written first. The function can belong to a direct
+dependency of the facade, which is how it forwards that function. A
+`{public}` function of the library's own source needs no entry, and the
+build refuses a name that the facade cannot see. This is the
+[shared module](../../../tests/compiler/build/modules/shared.lr) of the
+configuration suite.
+
+```lr
+let {public} project :=
+  | (_ : request) -> (
+    let answer := alias ("value", "answer", no_exports);
+    let constant := facade ("constant", "constant.lr", no_targets, answer);
+    let forwarded := alias ("result", "value", export ("identity", no_exports));
+    let deps := more (constant, no_targets);
+    let front := facade ("facade", "facade.lr", deps, forwarded);
+    package (s0_5, more (constant, more (front, no_targets)))
   )
 ```
 
