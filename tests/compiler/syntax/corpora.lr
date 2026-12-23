@@ -1,10 +1,32 @@
-// Read every next-dialect row of the binder, erasure, rank, usage and view
-// corpora in tests/elaboration, joined on standard input. Their outcomes
-// belong to elaboration. This program claims only the syntax: a row whose
-// expectation names the parse phase must recover and never lay out, and
-// every other row must parse completely and lay out at a fixed point with
-// the same tree, whatever its elaboration outcome. laid.lr compares the
-// trees without printing them, so the unit leaves out observe.lr.
+// Read every next-dialect row of the erasure, rank, usage and view corpora
+// in tests/elaboration, or the requests that lyren/.x/runner/cases.lr
+// writes for a shard, on standard input. Their outcomes belong to
+// elaboration. This program claims only the syntax: a source that is
+// rejected at parse must recover and never lay out, and every other one
+// must parse completely and lay out at a fixed point with the same tree,
+// whatever its elaboration outcome. laid.lr compares the trees without
+// printing them, so the unit leaves out observe.lr.
+let corpora_source :=
+  | (b out saved id source : bytes) (rejected : bool) : (u32, u32) -> (
+    let root := syntax_parse_text b source;
+    let _ := check_require id (0 < root) "parse failed";
+    let status := match syntax_complete b with
+      | true  -> opposite rejected
+      | false -> rejected;
+    let _ := check_require id status "wrong parse status";
+    match rejected with
+      | false -> (
+        let _ := laid_settles id b out saved source;
+        (1, 0)
+      )
+      | true  -> (
+        let laid := syntax_format b out root;
+        let _ := check_require id (opposite laid) "laid out a recovered row";
+        (0, 1)
+      )
+  )
+
+// A row whose expectation names the parse phase is rejected at parse.
 let corpora_row :=
   | (b out saved rows : bytes) (start end : u32) : (u32, u32) -> (
     let next := check_same (row_field rows "\"dialect\"" start end) "next" 0;
@@ -17,22 +39,7 @@ let corpora_row :=
       | true  -> (
         let id := row_field rows "\"id\"" start end;
         let source := row_field rows "\"source\"" start end;
-        let root := syntax_parse_text b source;
-        let _ := check_require id (0 < root) "parse failed";
-        let status := match syntax_complete b with
-          | true  -> opposite rejected
-          | false -> rejected;
-        let _ := check_require id status "wrong parse status";
-        match rejected with
-          | false -> (
-            let _ := laid_settles id b out saved source;
-            (1, 0)
-          )
-          | true  -> (
-            let laid := syntax_format b out root;
-            let _ := check_require id (opposite laid) "laid out a recovered row";
-            (0, 1)
-          )
+        corpora_source b out saved id source rejected
       )
   )
 
@@ -49,6 +56,52 @@ let corpora_rows :=
         corpora_rows b out saved rows (end + 1) counted (rejected + failed)
       )
 
+// A request is a kind byte, then texts of two bytes of length, low first,
+// and their bytes: the ID, the source and the tree, context or model. Kind
+// r, a source rejected at parse, adds two bytes, the end of its finding.
+let corpora_number :=
+  | (rows : bytes) (i : u32) : u32 -> (
+    let _ := check_require "requests" ((i + 1) < (size rows)) "cut short";
+    (get (rows, i)) + (256 * (get (rows, i + 1)))
+  )
+
+let corpora_copy :=
+  | (text rows : bytes) (start j : u32) : u32 -> match j < (size text) with
+    | false -> j
+    | true  -> (
+      let _ := put (text, j, get (rows, start + j));
+      corpora_copy text rows start (j + 1)
+    )
+
+let corpora_text :=
+  | (rows : bytes) (i : u32) : bytes -> (
+    let length := corpora_number rows i;
+    let ends := (i + 2) + length;
+    let _ := check_require "requests" (ends < ((size rows) + 1)) "cut short";
+    let text := alloc length;
+    let _ := corpora_copy text rows (i + 2) 0;
+    text
+  )
+
+let corpora_requests :=
+  | (b out saved rows : bytes) (i settled rejected : u32) : (u32, u32) ->
+    match i < (size rows) with
+      | false -> (settled, rejected)
+      | true  -> (
+        let recovered := (get (rows, i)) == 114;
+        let id := corpora_text rows (i + 1);
+        let source_at := (i + 3) + (size id);
+        let source := corpora_text rows source_at;
+        let wanted_at := (source_at + 2) + (size source);
+        let after := (wanted_at + 2) + (corpora_number rows wanted_at);
+        let next := match recovered with
+          | true  -> after + 2
+          | false -> after;
+        let (more, failed) := corpora_source b out saved id source recovered;
+        let counted := settled + more;
+        corpora_requests b out saved rows next counted (rejected + failed)
+      )
+
 let corpora_count :=
   | (n : u32) : u32 -> (
     let _ := match n < 10 with
@@ -57,6 +110,7 @@ let corpora_count :=
     write (48 + (n % 10))
   )
 
+// Rows of a corpus begin with a brace, requests with their kind.
 let main :=
   | (_ : u32) -> (
     let buffer := alloc 20480;
@@ -64,7 +118,12 @@ let main :=
     let b := alloc syntax_arena_size;
     let out := alloc 8192;
     let saved := alloc 32768;
-    let (settled, rejected) := corpora_rows b out saved rows 0 0 0;
+    let jsonl := match size rows with
+      | 0 -> true
+      | _ -> (get (rows, 0)) == 123;
+    let (settled, rejected) := match jsonl with
+      | true  -> corpora_rows b out saved rows 0 0 0
+      | false -> corpora_requests b out saved rows 0 0 0;
     let _ := check_put "corpora: ";
     let _ := corpora_count settled;
     let _ := check_put " next rows settle, ";

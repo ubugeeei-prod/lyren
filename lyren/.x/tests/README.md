@@ -15,13 +15,15 @@ Keep multiline input and structured expectations together. Put executable
 adapters in [the runner directory](../runner/). The [specification](../spec/)
 defines the rule. Link to it from the family index below.
 
-This index covers selected syntax, inference, effect and resource rules. Older fixtures and JSONL manifests
-still feed other suites. Before retiring one, compare its source bytes,
-context, phase and expected observations. Preserve distinct obligations
-and historical IDs even when two examples share a program. Resolve
-conflicting expectations against the rule before counting either as covered.
-Cases from tests/cases keep their IDs and observations as
-[legacy cases](../runner/legacy/README.md), read by their own reader.
+This index covers selected syntax, inference, checking, effect and
+resource rules. Older fixtures and JSONL manifests still feed other
+suites. Before retiring one, compare its source bytes, context, phase and
+expected observations. Preserve distinct obligations even when two
+examples share a program, and keep each historical ID as the `legacy` of
+its case. Resolve conflicting expectations against the rule before
+counting either as covered. Cases from tests/cases keep their IDs and
+observations as [legacy cases](../runner/legacy/README.md), read by their
+own reader.
 
 ## Finding work
 
@@ -40,6 +42,7 @@ Cases from tests/cases keep their IDs and observations as
 | SYN.LIT | [Literal elaboration](../spec/14-data.md#literal-elaboration) | Legacy [numerals](syntax/literals/numerals.lr), [bytes](syntax/literals/bytes.lr) |
 | RUN.NUM | [Arithmetic](../spec/14-data.md#arithmetic) | Legacy [addition](evaluation/numbers/addition.lr), [floats](evaluation/numbers/floats.lr) |
 | EFF.STAGE | [Stages](../spec/09-types.md#stages) | Legacy [comptime](effects/staging/comptime.lr), [initialization](effects/staging/initialization.lr) |
+| TYP.USAGE | [Usage annotations](../spec/04-typed-clauses.md#usage-annotations) | [Annotations](types/usage/annotations.lr), [rejections](types/usage/rejections.lr) |
 
 Start with the first pending observation you can independently check.
 For new families, search the [older corpus](../../../tests/README.md), the
@@ -55,7 +58,8 @@ against the current chapter, including any later overrides.
 ```bash
 git grep -n -E '^#{1,3} ' -- 'lyren/.x/spec/[0-9]*.md'
 git grep -n '^| D' -- lyren/.x/spec/37-decisions.md
-git grep -n 'pending' -- 'lyren/.x/tests/inference/*/*.lr' 'lyren/.x/tests/ownership/*/*.lr' 'lyren/.x/tests/effects/*/*.lr' 'tests/compiler/*/rows.txt'
+git grep -n 'pending' -- 'lyren/.x/tests/inference/*/*.lr' 'lyren/.x/tests/ownership/*/*.lr' \
+  'lyren/.x/tests/effects/*/*.lr' 'lyren/.x/tests/types/*/*.lr' 'tests/compiler/*/rows.txt'
 ```
 
 The chapter number is a reading order. D numbers identify historical
@@ -85,7 +89,9 @@ longer delimiter around an embedded triple quote. Keep invalid UTF-8 as
 a byte fixture in the [binary-safe corpus](../../../tests/README.md).
 
 A case is an ID, a source and one product for each phase it observes,
-in this order. A phase without a product does not apply.
+in this order. A phase without a product does not apply. A case that
+replaces a row of an older suite names that row's ID as `legacy`, after
+its own.
 
 ```lr
 let output := (
@@ -113,13 +119,14 @@ let output := (
 
 - `syntax := (status, tree)` compares the entire spelled tree. A
   recovered source adds the `rule`, `at` and `message` of the missing
-  node it stands for. Recovery must preserve siblings.
+  node it stands for, before the tree. Recovery must preserve siblings.
 - `check := (status, context, verdict, ...)` gives the type `target` is
   declared with as `context`, empty when it has none. Accept adds the
-  exact `inferred` type of `target`, compared by conversion. Reject adds
-  the failed obligation as `rule`, where it fails as `at` and an
-  illustrative `message`. A parser error, crash, timeout, unsupported
-  feature or unrelated error never satisfies a negative case.
+  exact `inferred` type of `target`, compared by conversion, unless the
+  rules leave that type open. Reject adds the failed obligation as
+  `rule`, where it fails as `at` and an illustrative `message`. A parser
+  error, crash, timeout, unsupported feature or unrelated error never
+  satisfies a negative case.
 - `execute := (status, value)` and `editor := (status, at, preview,
   message)` follow only an accepted check. Run compares the resulting
   value. Keep effects, drops and allocation traces separate when
@@ -131,13 +138,19 @@ let output := (
 
 Shards are Lyren sources under the repository lint. Keep code, the lines
 of a source among them, within 88 columns. Put a longer string value on
-the line after its `:=`. The lint reads a multiline string as text.
+the line after its `:=`. The lint reads a multiline string as text. A
+tree comes last in its product, so one that ends past the width can
+leave out its comma.
 
-A case observes a tree, a check or a reference model. The parser has an adapter, so
-a syntax claim says `pass`. Compiler checking, execution and editor observations stay `pending` until an
-adapter observes it. Neither a pending nor a missing phase earns a pass.
+A case observes a tree, a check or a reference model. The parser has an
+adapter, so a syntax claim says `pass`. A check says `pass` only where
+[the dependent checker](#the-dependent-checker) observes it. Other
+checks, execution and editor observations stay `pending` until an
+adapter observes them. Neither a pending nor a missing phase earns a pass.
 
-[cases.lr](../runner/cases.lr) is the only reader of case data. It reads
+[cases.lr](../runner/cases.lr) is the only reader of case data, and
+[pairs.lr](../runner/pairs.lr) completes it with the requests that pair
+cases with observations. It reads
 each shard with the lexer alone and checks every case before any replay:
 the ID is DOMAIN.FAMILY.NNN in the family of the shard's first case, each
 `at` lies on its line, and each claim fits its phase. Request `T` lists
@@ -152,6 +165,9 @@ completely, with `target` declared once at its `context`. Each request
 runs once per shard in a fresh process. A shard holds at most 65,535
 bytes and each decoded string 8,184. A longer one stops the reader,
 never a truncated copy. Never trim an input to evade a resource limit.
+A pairing request reads its shard twice in one arena of about 1 MB, and
+a shard of 19 cases already exhausted it with a 64 KiB reply buffer,
+without a message. Keep a shard to about a dozen cases.
 
 Every check source also goes to the next-dialect checkers of
 [lyren/elaborate](../../elaborate/README.md). Request `S` with a number
@@ -164,6 +180,35 @@ where a trailing source offset reads as a line and column. A filter that
 fails shows its exit status, never a verdict. An observation is evidence,
 not a claim: the claims stay pending until the checker prints the type of
 `target` and the rule a rejection breaks.
+
+## The dependent checker
+
+Every check source and every recovered source also goes to the CLI
+filter of the [dependent checker](../../compiler/dependent/README.md).
+Request `W` with a number writes the source of that case. The filter's
+request X checks it in the dependent grammar and prints the expanded type
+of each name, inferred quantities included, or one rejection such as
+`E49@17`. Request `D` takes the number, the exit status, the reply and an
+empty line, as in
+`TYP.USAGE.015 dependent E32 at 1:22, check pass`.
+
+- A recovered source must be a syntax error there, E31. The line says
+  whether it lies at the finding, in its text or past it after spaces
+  and tabs, or elsewhere. The filter checks modules, so a fragment such
+  as INF.APP.003 fails at its first byte.
+- A check that says `pass` must accept, and its `inferred` type must be
+  the type of the first fact named `target`, without the `forall` that
+  the filter writes before each binder. Text equality is stricter than
+  conversion, so a renamed binder fails.
+- A rejection that says `pass` must report the code of its rule at an
+  offset within the text of its `at`. Its README gives the codes:
+  `unbound_quantity` is E32, `quantity_kind` E48, and `erased_use` and
+  `unused_linear` E49. A rule without a code stays `pending`.
+- A pending check shows the reply and claims nothing.
+
+The fragment has no shorthand type binders, products or literal
+patterns, and its numerals are `u32`. A case whose rules leave a type
+open, as for the numeral in TYP.USAGE.003, claims acceptance alone.
 
 ## Scope model
 
@@ -190,7 +235,6 @@ cases separately track typing, evaluation and ownership. The existing
 [timeline cases](concurrency.jsonl) cover events arriving in different
 batches, including late cancellation. Keep the batch shards split by
 cleanup outcome so observation replay fits the bootstrap arena.
-
 
 ## Resource models
 
@@ -220,7 +264,7 @@ additional adapters.
 
 ## Reproduce
 
-The [document runner](../../../tests/compiler/document/runner.lr) includes these
+The [document runner](../../../tests/compiler/document/shards.lr) includes these
 checks in the Linux bootstrap job. For focused runs on Linux x86-64
 use Bash from the repository root with an executable private directory.
 The trim step processes host code only.
@@ -237,7 +281,8 @@ lexer=(lyren/syntax/{arena,lexer}.lr)
 common=("${lexer[@]}" lyren/syntax/{expressions,groups,clauses,output,observe}.lr)
 helpers=(tests/compiler/syntax/{checks,trees}.lr)
 cat "${lexer[@]}" lyren/syntax/{output,text}.lr tests/compiler/syntax/checks.lr \
-  lyren/.x/runner/{ir,claims,cases}.lr | "$work/c0" | "$seed" > "$work/cases"
+  lyren/.x/runner/{ir,claims,cases,pairs}.lr |
+  "$work/trim" | "$work/c0" | "$seed" > "$work/cases"
 cat "${common[@]}" "${helpers[@]}" lyren/syntax/text.lr \
   lyren/.x/runner/{ir,resources,replay}.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/replay"
@@ -251,10 +296,15 @@ cat lyren/syntax/arena.lr "$e"/{tree,words,print,arena,scope,report,groups}.lr \
 cat lyren/syntax/arena.lr "$e"/{tree,arena,words,types,scope,ownership,effects}.lr \
   "$e"/{expressions,guards,declarations,print,report,records,main}.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/check"
-chmod 700 "$work"/{cases,replay,matrix,parse,groups,check}
+d=lyren/compiler/dependent
+cat "$d"/{dialect,syntax,terms,substitution,kernel,check,facts,display}.lr \
+  "$d"/{specialize,executable}.lr |
+  "$work/trim" | "$work/c0" | "$seed" > "$work/dependent"
+chmod 700 "$work"/{cases,replay,matrix,parse,groups,check,dependent}
 "$work/matrix"
 printf U > "$work/lists"
-families=(inference/{application,constructors,indices,patterns} ownership/{evidence,resources} syntax/inputs effects/{failure,batch})
+families=(inference/{application,constructors,indices,patterns} ownership/{evidence,resources}
+  syntax/inputs effects/{failure,batch} types/usage)
 for family in "${families[@]}"; do
   for shard in lyren/.x/tests/"$family"/*.lr; do
     printf T | cat - "$shard" | "$work/cases" | tee -a "$work/lists"
@@ -269,6 +319,14 @@ for family in "${families[@]}"; do
       printf C | cat - "$work/image" | "$work/check" >> "$work/observed"
     done
     printf '\n' | cat "$work/observed" - "$shard" | "$work/cases"
+    for ((k = 0; ; k++)); do
+      printf 'W%d\n' "$k" | cat - "$shard" | "$work/cases" > "$work/source"
+      test -s "$work/source" || break
+      status=0
+      printf X | cat - "$work/source" | "$work/dependent" > "$work/reply" || status=$?
+      { printf 'D%d\n%d\n' "$k" "$status"; cat "$work/reply"; printf '\n'; } |
+        cat - "$shard" | "$work/cases"
+    done
   done
 done
 "$work/cases" < "$work/lists"

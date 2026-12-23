@@ -1,7 +1,7 @@
-// Replay tests/elaboration/binders.jsonl through the CLI filter. Each row
-// is one fresh module. An accepted row checks silently. A rejected row
-// reports a code of its stated phase. A missing capability or a parser
-// that refuses every at-sign cannot satisfy a rejection.
+// Usage annotations through the CLI filter, next to the TYP.USAGE cases in
+// lyren/.x/tests/types/usage, which the conformance runner pairs with the
+// same filter: ten more rejections and the interface of the usage
+// fixture. The other evidence suites share the row helpers here.
 let matches_at :=
   | (b : bytes, i : u32, key : bytes, j : u32) : bool -> match j == (size key) with
     | true  -> true
@@ -114,64 +114,6 @@ let same_text :=
     | true  -> equal_prefix (x, y, size x)
     | false -> false
 
-// These rows need shorthand type binders, products or literal patterns.
-// The dependent checker does not elaborate them yet.
-let pending_binder :=
-  | (id : bytes) : bool -> match true with
-    | _ when same_text (id, "binder_explicit")    -> true
-    | _ when same_text (id, "binder_polymorphic") -> true
-    | _ when same_text (id, "binder_ordinary")    -> true
-    | _                                           -> same_text (id, "binder_patterns")
-
-let phase_code :=
-  | (phase : bytes) : bytes -> match true with
-    | _ when same_text (phase, "parse")   -> "E31@"
-    | _ when same_text (phase, "resolve") -> "E32@"
-    | _ when same_text (phase, "kind")    -> "E48@"
-    | _ when same_text (phase, "usage")   -> "E49@"
-    | _                                   -> (
-      let _ := fail "unknown phase";
-      ""
-    )
-
-let checked_row :=
-  | (dir cli b : bytes) (start end : u32) (id : bytes) : u32 -> (
-    let source := field (b, start, end, "\"source\":\"");
-    let status := cli_status dir cli "D" source;
-    let phase := key_end (b, start, end, "\"phase\":\"");
-    let _ := match phase with
-      | 0 -> (
-        let _ := require_row (id, status == 0);
-        expect (cli, append_bytes (dir, "stdout"), "D")
-      )
-      | _ -> (
-        let code := phase_code (field (b, start, end, "\"phase\":\""));
-        rejected_as dir id status code
-      );
-    1
-  )
-
-let binder_rows :=
-  | (dir cli b : bytes) (i tally : u32) : u32 -> match i < (size b) with
-    | false -> tally
-    | true  -> (
-      let end := row_end (b, i);
-      let id := field (b, i, end, "\"id\":\"");
-      let counted := match pending_binder id with
-        | true  -> 0
-        | false -> checked_row dir cli b i end id;
-      binder_rows dir cli b (end + 1) (tally + counted)
-    )
-
-let row_source :=
-  | (b : bytes, i : u32, id : bytes) : bytes -> (
-    let _ := require (i < (size b), "missing binder row");
-    let end := row_end (b, i);
-    match same_text (field (b, i, end, "\"id\":\""), id) with
-      | true  -> field (b, i, end, "\"source\":\"")
-      | false -> row_source (b, end + 1, id)
-  )
-
 // A type query (T, or X for the expanded preview) starts with its success
 // marker. Return the type printed for the first fact whose label follows
 // the given offset and name.
@@ -188,18 +130,7 @@ let query_type :=
 let fact_type :=
   | (dir cli source label : bytes) : bytes -> query_type dir cli "T" source label
 
-// Grouped and expanded binders have the same contract. The second name
-// of the group must not receive the first name's usage.
-let same_contract :=
-  | (dir cli rows : bytes) : u32 -> (
-    let grouped := row_source (rows, 0, "binder_grouped");
-    let expanded := row_source (rows, 0, "binder_expanded");
-    let left := fact_type dir cli grouped "4\ttarget\t";
-    let right := fact_type dir cli expanded "4\ttarget\t";
-    require (same_text (left, right), "grouped and expanded binders differ")
-  )
-
-// Adjacent to the rows: an argument inherits the usage of its input,
+// Adjacent to the cases: an argument inherits the usage of its input,
 // usage takes part in conversion and positional arguments skip nothing.
 let usage_rejection :=
   | 0 -> ("let u := | (n : nat) -> n\nlet t := | (k @ 0 : nat) -> u k", "E49@")
@@ -251,10 +182,6 @@ let usage_facts :=
 let binder_replay :=
   | (dir : bytes) : u32 -> (
     let cli := append_bytes (dir, "evidence-cli");
-    let rows := read_text "tests/elaboration/binders.jsonl";
-    let tally := binder_rows dir cli rows 0 0;
-    let _ := require (tally == 15, "expected 15 checked binder rows");
-    let _ := same_contract dir cli rows;
     let _ := usage_rejections dir cli 0;
     usage_facts dir cli
   )
