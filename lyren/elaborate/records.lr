@@ -8,15 +8,26 @@
 //
 // declares a nominal type whose representation is that record, and
 // size (width := 512,) constructs one. A record type holds its first
-// field and its field count. A field holds its element in the tree, its
-// type and the next field, and its second byte keeps the effects of its
-// initializer.
+// field. A field holds its element in the tree, its type and the next
+// field, and its second byte keeps the effects of its initializer.
 let type_record := 16
 
 let type_field := 17
 
 let field_element :=
   | (e : bytes) (field : u32) : u32 -> type_first e field
+
+// The first field of the record that a nominal type holds, or zero. The
+// type is resolved, and only a record declaration makes a record type.
+let fields_of :=
+  | (e : bytes) (ty : u32) : u32 -> (
+    let record := match (type_kind e ty) == type_nominal with
+      | true  -> type_second e ty
+      | false -> 0;
+    match (type_kind e record) == type_record with
+      | true  -> type_first e record
+      | false -> 0
+  )
 
 let field_type :=
   | (e : bytes) (field : u32) : u32 -> type_second e field
@@ -28,7 +39,8 @@ let initializer_effects :=
   | (e : bytes) (field : u32) : u32 -> get (e, field + 1)
 
 // A field is `name : type`, `name : type := value` or `name := value`.
-// Return its name node, or zero for any other element.
+// Return its name node, or zero for any other element. An element that is
+// neither an assignment nor an ascription is its own name and no field.
 let field_name :=
   | (b : bytes) (element : u32) : u32 -> (
     let place := match (node_kind b element) == tree_assignment with
@@ -37,14 +49,10 @@ let field_name :=
     let name := match (node_kind b place) == tree_ascription with
       | true  -> first_child b place
       | false -> place;
-    let labeled := match (node_kind b element) == tree_assignment with
-      | true  -> true
-      | false -> (node_kind b place) == tree_ascription;
-    match labeled with
-      | true  -> match (node_kind b name) == tree_name with
-        | true  -> name
-        | false -> 0
-      | false -> 0
+    match true with
+      | _ when name == element -> 0
+      | _ when (node_kind b name) == tree_name -> name
+      | _ -> 0
   )
 
 let field_initializer :=
@@ -138,11 +146,6 @@ let fields_kept :=
       | true  -> reject_rule e rule_ownership (node_start b (binding_name e i))
       | false -> fields_kept b e (i + 1)
 
-let count_fields :=
-  | (e : bytes) (field n : u32) : u32 -> match field with
-    | 0 -> n
-    | _ -> count_fields e (next_field e field) (n + 1)
-
 // A record declaration is a nominal type over its fields.
 let record_type :=
   | (b e : bytes) (index value : u32) : u32 -> (
@@ -151,7 +154,7 @@ let record_type :=
     let _ := fields_kept b e mark;
     let _ := pop_bindings e mark;
     let at := node_start b value;
-    let record := new_type e type_record first (count_fields e first 0) 0 at;
+    let record := new_type e type_record first 0 0 at;
     new_type e type_nominal index record 0 at
   )
 
@@ -195,12 +198,7 @@ let project_field :=
       | 8 -> resolve e (type_first e found)
       | 9 -> resolve e (type_first e found)
       | _ -> found;
-    let record := match (type_kind e held) == type_nominal with
-      | true  -> resolve e (type_second e held)
-      | false -> 0;
-    let field := match (type_kind e record) == type_record with
-      | true  -> field_named b e (type_first e record) member
-      | false -> 0;
+    let field := field_named b e (fields_of e held) member;
     match true with
       | _ when elaborate_failed e -> 0
       | _ when (type_kind e held) == type_meta -> unsupported e missing_expression at
@@ -222,10 +220,19 @@ let projected_place :=
     | _ -> node
 
 // Search only the remaining declaration suffix. Skipping a default is
-// legal. A repeated or reordered field can never match again.
+// legal. A repeated or reordered field can never match again. Return the
+// fields after the last one given. A record pattern, as in
+// (width := w, height := h), walks its fields the same way, as chapter 02
+// asks, from its start at, which is never zero. Each value is a name that
+// binds its field, or _, see bind_payload. A pattern that leaves a field
+// out is unsupported at its start: chapter 02 lets a construction leave
+// out a field with an initializer, but it does not say what a pattern
+// without the field means. A field with a pattern of its own, as some n,
+// is unsupported at that pattern, since coverage reads a record pattern
+// as a name.
 let check_explicit :=
-  | (b e : bytes) (remaining element : u32) : u32 -> match element with
-    | 0 -> 0
+  | (b e : bytes) (remaining element at : u32) : u32 -> match element with
+    | 0 -> remaining
     | _ -> (
       let label := first_child b element;
       let labeled := match (node_kind b element) == tree_assignment with
@@ -241,12 +248,30 @@ let check_explicit :=
         | _ when opposite labeled ->
           unsupported e missing_expression (node_start b element)
         | _ when field == 0 -> reject_rule e rule_type (node_start b label)
+        | _ when 0 < at -> match field == remaining with
+          | true  -> bind_payload b e value (field_type e field)
+          | false -> unsupported e missing_pattern at
         | _ when check_against b e value (field_type e field) use_consume -> 0
         | _ -> reject_rule e rule_type (node_start b value);
       match field with
         | 0 -> 0
-        | _ -> check_explicit b e (next_field e field) (next_sibling b element)
+        | _ -> check_explicit b e (next_field e field) (next_sibling b element) at
     )
+
+// A record pattern matches the record that the subject holds, as in
+// (width := w, height := h), see check_explicit, and is unsupported while
+// a field is left. A subject without fields, a scalar, a loan of a record
+// or one still unknown, leaves the whole pattern.
+let check_fields :=
+  | (b e : bytes) (pattern subject at : u32) : u32 -> (
+    let fields := fields_of e (resolve e subject);
+    let left := match fields with
+      | 0 -> at
+      | _ -> check_explicit b e fields (first_child b pattern) at;
+    match left with
+      | 0 -> 0
+      | _ -> unsupported e missing_pattern at
+  )
 
 // A field the call leaves out runs its initializer, whose effects join the
 // call. A required field has none, so leaving it out is a type error.
@@ -278,7 +303,7 @@ let check_record :=
       | _ when opposite parenthesized -> unsupported e missing_expression at
       | _ when inner == 0 -> 0
       | _ when first == 0 -> unsupported e missing_expression at
-      | _ -> check_explicit b e (type_first e record) first;
+      | _ -> check_explicit b e (type_first e record) first 0;
     let _ := fill_omitted b e (type_first e record) first at;
     opposite (elaborate_failed e)
   )

@@ -74,7 +74,7 @@ own reader.
 | TYP.PROOF | [Propositions and equality](../spec/09-types.md#propositions-and-equality), [checked transport](../spec/27-transport.md) | Legacy [proofs](types/proofs/proofs.lr) |
 | TYP.SPEC | [Higher kinds and dictionaries](../spec/09-types.md#higher-kinds-and-dictionaries) | Legacy [specialization](types/specialization/specialization.lr), [dictionaries](types/specialization/dictionaries.lr) |
 | TYP.PROD | [Labels, spread and assignment](../spec/02-language.md#labels-spread-and-assignment), [products](../spec/07-defaults.md#products) | Legacy [labels](types/products/labels.lr), [defaults](types/products/defaults.lr), [spreads](types/products/spreads.lr), [assignment](types/products/assignment.lr) |
-| TYP.MATCH | [Grouping and evaluation](../spec/02-language.md#grouping-and-evaluation) | [Options](types/matches/options.lr) |
+| TYP.MATCH | [Grouping and evaluation](../spec/02-language.md#grouping-and-evaluation), [labels](../spec/02-language.md#labels-spread-and-assignment) | [Options](types/matches/options.lr), [records](types/matches/records.lr) |
 | TYP.USAGE | [Usage annotations](../spec/04-typed-clauses.md#usage-annotations) | [Annotations](types/usage/annotations.lr), [rejections](types/usage/rejections.lr) |
 | TYP.ERASE | [Inferred erasure](../spec/10-elaboration.md#inferred-erasure-and-explicit-zero) | [Inputs](types/erasure/inputs.lr), [evidence](types/erasure/evidence.lr), [interfaces](types/erasure/interfaces.lr) |
 | TYP.INDEX | [Runtime indices](../spec/10-elaboration.md#runtime-indices) | [Reads](types/indices/reads.lr) |

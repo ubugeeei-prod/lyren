@@ -47,8 +47,8 @@ Append [main.lr](main.lr) for the filter. It checks the `default` calls
 and keeps the table of the ones the checker resolves, which request `E`
 below writes. Trim the unit with
 [bind_input.lr](../build/native/bind_input.lr) before compiling, as the
-workspace builder does. Trimmed, the filter takes 79,355 of C0's 81,919
-input bytes and 21,380 of its 21,999 tokens, and the parse filter 49,745
+workspace builder does. Trimmed, the filter takes 79,661 of C0's 81,919
+input bytes and 21,457 of its 21,999 tokens, and the parse filter 49,745
 bytes. Its tokens bind first: the [resource report](../../.x/coverage.md)
 fails a packaged tool above 21,486.
 The [group filter](#recursive-groups) checks recursive groups before
@@ -125,9 +125,10 @@ addition `a + b`, `()`, a parenthesized expression, a sequence
 future `future e`, its postfix await `f.await`, a field projection
 `p.name`, a match or a handler scope `with attempt (e)` whose value a
 sequence discards. An arm's pattern is a name for what it matches, `_`,
-`none`, `true`, `false` or `some p` with a pattern `p` for the payload,
-as in `some (some n)` or `some none`, and parentheses change none of
-them. Any arm may have a guard.
+`none`, `true`, `false`, `some p` with a pattern `p` for the payload,
+as in `some (some n)` or `some none`, or a record pattern such as
+`(width := w, height := _)`, and parentheses change none of them. Any
+arm may have a guard.
 
 ## Rules
 
@@ -298,6 +299,22 @@ them. Any arm may have a guard.
   label given twice, a value of another type and a required field left
   out are type errors. A field left out runs its initializer, whose
   effects join the call, and a given field suppresses it.
+- **Record patterns.** A record pattern follows the declaration order as
+  construction does, as
+  [chapter 02](../.x/spec/02-language.md#labels-spread-and-assignment)
+  asks of both: `(width := w, height := h)` gives every field of the
+  subject's record, each label with a name that binds that field, or
+  `_`. The match owns the subject, so the names own their fields, and a
+  later use of a subject that does not copy is an ownership error. An
+  unknown or repeated label and a positional element are type errors, as
+  in construction. A field left out, also by a label out of order, is
+  unsupported for now: chapter 02 rejects a missing required field but
+  does not say what a pattern without a field that has an initializer
+  means, and the checker does not tell the two apart yet. So is a field
+  with a pattern of its own, such as `limit := some n`, which coverage
+  would have to check field by field, and a subject that is no record, a
+  loan of one or still unknown, as
+  [TYP.MATCH](../.x/tests/types/matches/records.lr) shows.
 - **Projections.** `p.name` gives the field `name` of the record that `p`
   holds, also through a `ref` or `mut` loan of it, as
   [chapter 26](../.x/spec/26-destruction.md#field-projection-functions)
@@ -404,11 +421,12 @@ them. Any arm may have a guard.
   `some none` and `none` cover `option (option u8)`, while `some none`
   and `none` alone leave `some (some _)` uncovered, a coverage error at
   the match, as [TYP.MATCH](../.x/tests/types/matches/options.lr)
-  shows. `none` under `some` is the constructor, never a binder. The
-  check walks the payloads in a loop, one step a level, and scans the
-  arms at each level. An unguarded clause covers its whole input, which
-  every input type of this fragment inhabits, and a guarded clause
-  covers nothing.
+  shows. `none` under `some` is the constructor, never a binder. A
+  record pattern binds a name or `_` to each field, so it covers every
+  record, also under `some`. The check walks the payloads in a loop, one
+  step a level, and scans the arms at each level. An unguarded clause
+  covers its whole input, which every input type of this fragment
+  inhabits, and a guarded clause covers nothing.
 
 ## Verdicts
 
