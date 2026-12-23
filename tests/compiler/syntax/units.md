@@ -21,7 +21,7 @@ unit carries only what its program uses.
 | Sources | [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [sources.lr](sources.lr) | None |
 | Aligned | [format.lr](format.lr), [kept.lr](kept.lr), [reparsed.lr](reparsed.lr), [levels.lr](levels.lr), [laid.lr](laid.lr), [aligned.lr](aligned.lr), without the observation | None |
 | Fixtures | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [fixtures.lr](fixtures.lr) | The [dependent fixtures](../../dependent/), each followed by NUL |
-| Tokens | [tokens.lr](tokens.lr), without the layout or the observation | None |
+| Tokens | [tokens.lr](tokens.lr), without the layout or the observation | One byte per run, `c` or `s` |
 | Contents | [text.lr](../../../lyren/syntax/text.lr), [contents.lr](contents.lr), without the layout or the observation | None |
 | Fragments | [text.lr](../../../lyren/syntax/text.lr), [lyren/syntax/fragments.lr](../../../lyren/syntax/fragments.lr), [fragments.lr](fragments.lr), without the layout or the observation | None |
 | Bits | [rewrite.lr](rewrite.lr), [rows.lr](rows.lr), [numerals.lr](../../../lyren/syntax/numerals.lr), [bits.lr](bits.lr), after the arena, the lexer and the output buffer alone | [bits.jsonl](../../../lyren/.x/tests/bits.jsonl) |

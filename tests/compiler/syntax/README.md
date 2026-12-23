@@ -340,12 +340,17 @@ its messages only when a check fails, because every string literal
 allocates when it is evaluated and 775 rounds of three messages used up
 the native arena.
 
-The program needs no layout, so it is built from the parser, the
-observation and [checks.lr](checks.lr) alone. The runner checks its
-summary line:
+The program needs no layout or tree printer, so it is built from the
+parser, the output buffer and [checks.lr](checks.lr) alone. One byte on
+standard input selects a half: `c` runs the cases, the edit and the
+random draws in 0.35 s, and `s` the three long literals in 0.62 s. In one
+process they took 0.98 s of the native fuel of about 1.1 s, which left
+the lexer little room to grow before the program trapped silently. Any
+other byte fails. The runner checks the summary line of each half:
 
 ```text
-tokens: 122 cases, 8000 holes and 15000 lines in one literal, 10000 unclosed, 1 edit, 2000 random
+tokens: 122 cases, 1 edit, 2000 random
+tokens: 8000 holes and 15000 lines in one literal, 10000 unclosed
 ```
 
 [contents.lr](contents.lr) and [fragments.lr](fragments.lr) check the
