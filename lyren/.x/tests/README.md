@@ -271,12 +271,20 @@ fails shows its exit status, never a verdict.
   no kind but type, and a value where a type belongs is `type` at that
   name, so `kind_mismatch` is type, as INF.NAME.006 observes. A value of
   one type where another belongs is `type` at that value, so
-  `type_mismatch` is type, as RUN.UNIT.017 observes. A use that
-  leaves more than one candidate of an overload set is `ambiguous`, so
-  `ambiguous_input` is ambiguous, as TYP.TERM.007 observes. A match
-  whose arms leave a value of its subject uncovered is `coverage` at the
-  match, so `missing_case` is coverage, as RUN.UNIT.009 observes. A rule
-  without a word stays `pending` there.
+  `type_mismatch` is type, as RUN.UNIT.017 observes. A label that a
+  record does not declare, in a projection or a pattern, and a field of a
+  scalar are `type` at the label, so `missing_field` is type, as
+  INF.PROJ.017, 018 and TYP.MATCH.017 observe, and a record pattern by
+  position is `type` at it, so `pattern_labels` is type, as TYP.MATCH.018
+  observes. A use of a place that an earlier use moved is `ownership` at
+  that use, so `use_after_move` is ownership, as INF.PROJ.020 and
+  TYP.MATCH.019 observe, and so is a loan that overlaps an exclusive loan
+  of the same call, so `overlapping_loans` is ownership, as INF.PROJ.025
+  observes. A use that leaves more than one candidate of an overload set
+  is `ambiguous`, so `ambiguous_input` is ambiguous, as TYP.TERM.007
+  observes. A match whose arms leave a value of its subject uncovered is
+  `coverage` at the match, so `missing_case` is coverage, as RUN.UNIT.009
+  observes. A rule without a word stays `pending` there.
 - Any other line is evidence, not a claim. An unsupported feature, an
   exhausted limit or a false rejection, such as `rejected scope` at the
   Greek binder of INF.NAME.002, never earns a pass.
