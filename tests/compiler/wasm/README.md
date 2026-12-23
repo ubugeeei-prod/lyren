@@ -87,6 +87,8 @@ harness or host self-test entry belongs in this translation unit.
 | 125–139 | Fuel runs in the engine: the programs of cases 76, 88, 97 and 103 with a budget on each side of every Write and the Halt |
 | 140 | Compile [calls.lr](calls.lr) with C0: a pair of result words, a bytes argument, three arguments, a self tail call, recursion and a sum result. It writes `ABC{DEF?` natively and as both modules in the engine, and both modules pass the static reader |
 | 141 | A Jump past the Const that does a whole call into its Call, with another offset pushed: the Call stays an ordinary Call and reads that offset |
+| 142 | A Call of the word load after a Drop, not a Const, which calls the helper's function directly: A |
+| 143–145 | Fuel runs in the engine on case 142, on both sides of its Write and Halt after the direct call |
 
 [Cases](cases.lr) build the fixtures and independently classify B0 before
 either emitter sees it. [Executions](executions.lr) hold the execution
@@ -122,7 +124,7 @@ the two core binaries and planning. It does not package components.
 
 ## Execution in the reference engine
 
-Cases 18, 19, 21, 76 to 124, 140 and 141 run each program three ways: natively
+Cases 18, 19, 21, 76 to 124 and 140 to 142 run each program three ways: natively
 through `LOWER0`, and as the wasm1 module and the WASI command in the
 reference engine. All three must give the status and output that the
 case states from the B0 draft. Halt is status 0 and a trap status 1. The
@@ -165,18 +167,18 @@ could spend its five billion units of B0 fuel. The 65,536-record images
 exceed the budget and run only natively. The tree example takes 71,379
 instructions as wasm1.
 
-Cases 125 to 139 observe fuel exhaustion instead. Each lowers the
-program of case 76, 88, 97 or 103 (execution cases 0, 12, 21 and 27 in
-`fuel_case`) to both modules, replaces the run loop's
-`i64.const` of five billion, the only one in either module, with a few
-units in the same five LEB bytes, and runs it in the engine. Every B0
-record costs one unit, so a program traps at the first record that
-finds none left, after the output written before it. The budgets sit
-on both sides of each Write and the Halt, after a plain Call and
-Return, a whole call of each slot helper, two enters and a called
-leave. A body that charged one record too many or too few would move a
-byte of output. These runs are engine-only, because LOWER0's budget is
-fixed.
+Cases 125 to 139 and 143 to 145 observe fuel exhaustion instead. Each
+lowers the program of case 76, 88, 97, 103 or 142 (execution cases 0,
+12, 21, 27 and 50 in `fuel_case`) to both modules, replaces the run
+loop's `i64.const` of five billion, the only one of that value in
+either module, with a few units in the same five LEB bytes, and runs it
+in the engine. Every B0 record costs one unit, so a program traps at the
+first record that finds none left, after the output written before it.
+The budgets sit on both sides of each Write and the Halt, after a plain
+Call and Return, a whole call of each slot helper, a direct call of the
+load, two enters and a called leave. A body that paid one record too
+many or too few would move a byte of output. These runs are
+engine-only, because LOWER0's budget is fixed.
 
 ## Native Apple silicon checks
 
@@ -221,7 +223,7 @@ The probe takes a letter followed by a decimal number and LF.
 | `dID` | Raw B0 for 1–43 except 21, which gives a source path. Config input for 44–71. Planner request line for 72–75. |
 | `wLENGTH` or `iLENGTH` | After LF supply exactly LENGTH bytes of B0 followed by the complete Wasm or WASI module. Leading spaces from wc are accepted. |
 | `eID` | After LF supply the ASCII exit digit and immediately the full config or planner output. |
-| `xID` or `nID` | The program or the standard input of execution case 76–124 or 141. |
+| `xID` or `nID` | The program or the standard input of execution case 76–124, 141 or 142. |
 | `vID` | After LF supply the native exit digit and immediately the native output. |
 | `rID` | After LF supply the engine's complete output for either module. |
 

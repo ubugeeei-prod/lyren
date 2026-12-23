@@ -143,12 +143,13 @@ let pages :=
     | false -> "\x01\x01\x11\x11"
     | true  -> "\x01\x01\x11\x20"
 
+// Five mutable i32 cells, then the mutable i64 fuel.
 let globals :=
   | (_ : u32) : bytes -> (
     let cell := "\x7f\x01\x41\x00\x0b";
     let two := append_bytes (cell, cell);
     let five := append_bytes (cell, append_bytes (two, two));
-    append_bytes ("\x05", five)
+    append_bytes ("\x06", append_bytes (five, "\x7e\x01\x42\x00\x0b"))
   )
 
 let exports :=
@@ -202,22 +203,27 @@ let stack_body :=
       append_bytes (guard, append_bytes (rewind, load))
     )
 
-// An outer loop resumes dispatch after a slot helper body has charged
-// its further records. Global 3 is 1 after Halt and returns.
+// The fuel lives in global 5, and one loop dispatches until Halt sets
+// global 3. Fused bodies pay their further records themselves.
 let run_body :=
   | (_ : u32) : u32 -> (
-    let enter := exact "\x01\x01\x7e\x23\x04\x04\x40\x00\x0b\x41\x01\x24\x04";
-    let fuel := exact "\x42\x80\xe4\x97\xd0\x12\x21\x00\x03\x40\x03\x40";
-    let guard := exact "\x20\x00\x50\x04\x40\x00\x0b";
-    let tick := exact "\x20\x00\x42\x01\x7d\x21\x00";
+    let enter := exact "\x00\x23\x04\x04\x40\x00\x0b\x41\x01\x24\x04";
+    let fuel := exact "\x42\x80\xe4\x97\xd0\x12\x24\x05\x03\x40";
+    let guard := exact "\x23\x05\x50\x04\x40\x00\x0b";
+    let tick := exact "\x23\x05\x42\x01\x7d\x24\x05";
     let advance := exact "\x23\x00\x23\x00\x41\x01\x6a\x24\x00";
-    let dispatch := exact "\x11\x02\x00\x23\x03\x45\x0d\x00\x0b";
-    let halted := exact "\x23\x03\x41\x01\x46\x04\x40\x0f\x0b";
-    let short := exact "\x20\x00\x23\x03\xad\x54\x04\x40\x00\x0b";
-    let charge := exact "\x20\x00\x23\x03\xad\x7d\x21\x00\x41\x00\x24\x03";
-    let resume := exact "\x0c\x00\x0b\x0b";
-    let loop := (enter + fuel) + ((guard + tick) + (advance + dispatch));
-    loop + ((halted + short) + (charge + resume))
+    let dispatch := exact "\x11\x02\x00\x23\x03\x45\x0d\x00\x0b\x0b";
+    ((enter + fuel) + (guard + tick)) + (advance + dispatch)
+  )
+
+// A fused body ends by paying n further records out of global 5: it
+// traps when fewer are left, then subtracts them.
+let paid :=
+  | (n : u32) : u32 -> (
+    let short := (exact "\x23\x05\x42") + (octet n);
+    let trap := exact "\x54\x04\x40\x00\x0b\x23\x05\x42";
+    let taken := (octet n) + (exact "\x7d\x24\x05\x0b");
+    (short + trap) + taken
   )
 
 let fd_call :=
@@ -256,11 +262,11 @@ let writer_body :=
 let return_room :=
   | (_ : u32) : u32 -> exact "\x23\x02\x41\x80\x80\x01\x4f\x6a\x04\x40\x00\x0b"
 
-// Each then steps past the Call and charges it with the helper's records.
+// Each then steps past the Call and pays for it and the helper's records.
 let past_call :=
   | (charge : u32) : u32 -> (
     let step := exact "\x23\x00\x41\x01\x6a\x24\x00";
-    (step + (octet 65)) + ((octet charge) + (exact "\x24\x03\x0b"))
+    step + (paid charge)
   )
 
 // The read checks the word's first and last byte against 1 MiB, then
@@ -439,7 +445,7 @@ let helper_at :=
 
 // The load pops the offset, checks the peak of three more operands, adds
 // the frame address, checks its first and last byte, pushes the word,
-// returns and charges its 30 further records.
+// returns and pays its 30 further records.
 let load_helper_body :=
   | (_ : u32) : u32 -> (
     let checks := exact "\x01\x01\x7f\x10\x03\x23\x01\x41\x10\x6a\x41\x80\x80\x01\x4b";
@@ -447,8 +453,9 @@ let load_helper_body :=
     let frame := exact "\x41\x00\x2d\x00\x00\x41\x80\x02\x6c\x6a";
     let bounds := exact "\x10\x06\x22\x00\x41\x03\x6a\x10\x06\x1a";
     let load := exact "\x20\x00\x28\x00\x00\x10\x02";
-    let returned := exact "\x10\x05\x24\x00\x41\x1e\x24\x03\x0b";
-    ((checks + trap) + (frame + bounds)) + (load + returned)
+    let returned := exact "\x10\x05\x24\x00";
+    let fuel := paid 30;
+    ((checks + trap) + (frame + bounds)) + ((load + returned) + fuel)
   )
 
 // Byte i goes to the frame address plus byte 1 plus i. The value
@@ -470,7 +477,7 @@ let byte_body :=
 
 // The store pops the offset and the value, checks the peak, stores the
 // offset in byte 1 through the octet check, then the four bytes, returns
-// and charges its 60 further records.
+// and pays its 60 further records.
 let store_helper_body :=
   | (_ : u32) : u32 -> (
     let pops := exact "\x01\x02\x7f\x10\x03\x21\x00\x10\x03\x21\x01";
@@ -478,8 +485,9 @@ let store_helper_body :=
     let offset := exact "\x41\x01\x20\x00\x10\x07\x3a\x00\x00";
     let low := (byte_body 0) + (byte_body 1);
     let high := (byte_body 2) + (byte_body 3);
-    let returned := exact "\x10\x05\x24\x00\x41\x3c\x24\x03\x0b";
-    ((pops + peak) + (offset + low)) + (high + returned)
+    let returned := exact "\x10\x05\x24\x00";
+    let fuel := paid 60;
+    ((pops + peak) + (offset + low)) + ((high + returned) + fuel)
   )
 
 // A frame step checks the peak of three operands and adds or subtracts
@@ -491,32 +499,33 @@ let frame_change :=
     (peak + frame) + ((octet change) + (exact "\x10\x07\x3a\x00\x00"))
   )
 
-// The enter then skips and charges its five further records. Each piece
+// The enter then skips and pays its five further records. Each piece
 // reads on from the last, so the change comes first.
 let enter_body :=
   | (_ : u32) : u32 -> (
     let changed := frame_change 106;
-    changed + (exact "\x23\x00\x41\x05\x6a\x24\x00\x41\x05\x24\x03\x0b")
+    let skipped := exact "\x23\x00\x41\x05\x6a\x24\x00";
+    (changed + skipped) + (paid 5)
   )
 
-// The leave returns through the saved address and charges its six
-// further records.
+// The leave returns through the saved address and pays its six further
+// records.
 let leave_body :=
   | (_ : u32) : u32 -> (
     let changed := frame_change 107;
-    changed + (exact "\x10\x05\x24\x00\x41\x06\x24\x03\x0b")
+    let returned := exact "\x10\x05\x24\x00";
+    (changed + returned) + (paid 6)
   )
 
-// A Call into the word load or store pushes its return address, calls
+// A Call into the word load or store pushes its return address and calls
 // the helper's function, two imports and the shared functions past its
-// record, and charges the helper's 31 or 61 records. The index is the
-// shortest unsigned LEB.
+// record. The index is the shortest unsigned LEB. The helper pays its own
+// further records, so the Call pays one more, for the helper's first.
 let helper_call_body :=
-  | (target charge : u32) (wasi : bool) : u32 -> (
+  | (target : u32) (wasi : bool) : u32 -> (
     let call := exact "\x00\x23\x00\x10\x04\x10";
     let index := field (target + (2 + (helper_count wasi)));
-    let charged := (octet 65) + ((octet charge) + (exact "\x24\x03\x0b"));
-    (call + index) + charged
+    (call + index) + (paid 1)
   )
 
 // Only the word load, 1, and the word store, 2, are called directly.
@@ -571,10 +580,9 @@ let record_body :=
       | 1 -> entered_helper b (p + 5)
       | _ -> 0;
     match true with
-      | _ when entered == 1 -> helper_call_body n 31 wasi
-      | _ when entered == 2 -> helper_call_body n 61 wasi
-      | _ when next == 0    -> operation op n wasi halt
-      | _                   -> local_call_body n (8 + next)
+      | _ when 0 < entered -> helper_call_body n wasi
+      | _ when next == 0   -> operation op n wasi halt
+      | _                  -> local_call_body n (8 + next)
   )
 
 let helpers :=
