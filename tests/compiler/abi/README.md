@@ -243,10 +243,11 @@ relocated B0 index of its subject, the first of `change`, `add`, `seven`,
 `measure`, `tally`, `outer`, `keep`, `grow`, `add64`, `negate`, `swap`,
 `digest`, `note`, `ready`, `bell`, `each`, `ingest`, `hook`, `again`,
 `relay` and `forward` that it defines, the widths of its input and result
-and the index of
-`inner`, or 0, before the image. The backend under test, `lower3`, turns
-the image into an ordinary static ELF. [peers.lr](peers.lr) writes each
-peer from the psABI, not from `c_lower`, and [adapter.lr](adapter.lr),
+and the index of `inner`, or 0, before the image. The backend under test,
+`lower3`, turns
+the image into an ordinary static ELF. [peers.lr](peers.lr), joined after
+the callers of [callers.lr](callers.lr), writes each peer from the psABI,
+not from `c_lower`, and [adapter.lr](adapter.lr),
 linked with the modules, checks the widths against the subject's C
 signature and links the ELF with the peers. The peers stay out of the
 linker's unit, and `bind_input.lr` drops the unit's indentation and

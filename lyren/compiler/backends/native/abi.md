@@ -499,7 +499,7 @@ and the selection program from `abi.lr`, `abi_calls.lr`,
 The linked executables run only on Linux x86-64, but their bytes can be
 checked anywhere. Build three more programs the same way: the test binder
 from the seven C0 core sources followed by `$t/export_entry.lr`, the peers
-from `$t/peers.lr` alone, the test linker from `abi.lr`, `abi_calls.lr`,
+from `$t/callers.lr` and `$t/peers.lr`, the test linker from `abi.lr`, `abi_calls.lr`,
 `abi_x64.lr`, `abi_x64_import.lr` and `$t/adapter.lr`, trimmed by a build
 of `lyren/build/native/bind_input.lr` first since its comments take it
 past C0's input limit, and a Linux lowerer from `linux_x64.lr` and
