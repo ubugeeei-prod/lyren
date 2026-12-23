@@ -266,9 +266,11 @@ For 72–75 append the rows of `.config.lr`, `lyren/bootstrap/.config.lr`
 and `lyren/compiler/.config.lr` in that order to the request line, then
 substitute `plan` for `config` in the check. `config` reads a file that
 begins with `let env.workspace.schema.`. Evaluate any other file as a
-[package module](../../../lyren/compiler/build/#evaluate-a-module) for
-its member name, `x86_64` and `x86_64`, with `lyren/std/build/build.lr`
-and `lyren/compiler/build/host.lr` before it.
+[module](../../../lyren/compiler/build/#evaluate-a-module) for its member
+name, `x86_64` and `x86_64`, with `lyren/std/build/build.lr`,
+`lyren/compiler/build/host.lr` and `lyren/compiler/build/workspace.lr`
+before it. The root is evaluated for `package`, and only its rows before
+the first empty line belong to the graph.
 
 For cross-generation use the Linux concatenation command for `replay.lr`
 and the Darwin builds of `bind` and `link` above. Verify the LRP2 prefix

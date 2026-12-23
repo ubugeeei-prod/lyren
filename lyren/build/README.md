@@ -1,7 +1,9 @@
 # Workspace configuration
 
-The root [.config.lr](../../.config.lr) declares the workspace, members
-and named build profiles. Each package has a .config.lr beside its sources.
+The root [.config.lr](../../.config.lr) is an ordinary module of
+[env.std.build](../std/build/#workspaces). Its workspace value lists the
+members, the pinned driver, the named build profiles and the tasks. Each
+package has a .config.lr beside its sources.
 A package imports only its declared dependencies. The [bootstrap
 package](../bootstrap/.config.lr) defines `//bootstrap:core` and
 `//bootstrap:compiler`. The [compiler package](../compiler/#current-compiler)
@@ -37,8 +39,9 @@ and direct dependencies of both forms of configuration.
 
 ## First-boot manifests
 
-The [workspace root](../../.config.lr) still uses the dedicated reader.
-The following rules apply to that format.
+The [package fixture](tests/packages/) and the other first-boot
+manifests use the dedicated reader. The following rules apply to that
+format.
 
 Use one binding per declaration, one field per line, a trailing comma,
 and one blank line between bindings. The binding supplies the name.
@@ -89,8 +92,9 @@ first-boot package manifest still needs a workspace.
 
 ## Inspect a manifest
 
-From the repository root on Linux x86-64, run these commands
-in order. Substitute a first-boot manifest on the last line to check one package.
+From the repository root on Linux x86-64, run these commands in order.
+The last line reads the repository's last first-boot root manifest, kept
+as test data. Substitute another first-boot manifest to check one package.
 
 ```
 set -e
@@ -103,7 +107,7 @@ cat lyren/build/manifest.lr lyren/build/config.lr lyren/build/config_entry.lr \
 "$work/c0" < "$work/config.lr" > "$work/config.b0"
 "$seed" < "$work/config.b0" > "$work/config"
 chmod 700 "$work/config"
-"$work/config" < .config.lr
+"$work/config" < tests/compiler/workspace/data/root.txt
 ```
 
 The [schema](manifest.lr) and [reader](config.lr) validate all declarations
@@ -162,8 +166,9 @@ entire ELF files.
 
 ## Tasks
 
-Project task and action from env.workspace.schema in the root file.
-A task has one action and an optional deps list of task bindings.
+In a first-boot root manifest, project task and action from
+env.workspace.schema. A task has one action and an optional deps list
+of task bindings.
 Supported actions are action.group, action.lint, action.build (target
 and profile), action.test (target), and action.exec (argv).
 Only action.exec accepts an external argument vector. Its first item
@@ -212,14 +217,15 @@ beside it. The driver links the platform process imports and CLI sources
 together. It cannot be built as an ordinary S0 binary target.
 
 At the repository root, `./x` lists tasks and `./x check` runs the check
-group. The root `.config.lr` registers every `let NAME : task` as a command.
-Reading the file does not run those tasks. `lr run NAME` visits each task
-in `deps` from left to right before running the task's own action. It visits
-a shared dependency once. A group only waits for its dependencies.
+group. The root `.config.lr` lists every command in its workspace value.
+Evaluating the module does not run those tasks. `lr run NAME` visits each
+task that NAME waits for from left to right before running the task's own
+action. It visits a shared dependency once. A group only waits for its
+dependencies.
 
 Use `./x check --explain` to see each step and its direct dependencies
-without running any actions. For example, `smoke` requires `build`.
-Even though `check` also lists `build`, it runs only once. For scripts,
+without running any actions. For example, `smoke` waits for `stage`.
+Even though `check` also lists `stage`, it runs only once. For scripts,
 `./x check --dry-run` prints tab-separated rows. The [launcher](../../x.sh)
 delegates to `lr tasks` and `lr run`. The [Linux replay guide](../../.x/checks.md)
 also compares the compiler image with the seed.

@@ -46,12 +46,52 @@ let packages :=
         packages (dir, config, next, at + (size line), i + 1)
       )
 
-let workspace :=
+// The root is an ordinary module whose value is a workspace. The driver
+// evaluates it for the request package, HOST, HOST.
+let root_rows :=
   | (dir : bytes) : bytes -> (
+    let program := root_program (dir, fixture ".config.lr");
+    pinned_run (dir, program, "package\tx86_64\tx86_64\n", 0)
+  )
+
+// After its bare workspace row the root lists the reader's rows for the
+// first-boot manifest that it replaced: the same members and profiles in
+// the same order.
+let replaced_rows :=
+  | (dir : bytes, config : bytes, root : bytes, start : u32) : u32 -> (
+    let manifest := tool_result (dir, config, case_data "root");
+    let listed := field (alloc ((size root) - start), root, start, 0);
+    let after := (locate_bytes (manifest, "\n", 0)) + 1;
+    let _ := require (((size manifest) - after) == (size listed), "replaced rows");
+    require (has_at (manifest, listed, after, 0), "replaced rows")
+  )
+
+// The graph rows end at the first empty line. The task rows, which the
+// driver gives the task reader in place of a manifest, start there with
+// the tool pins.
+let graph_end :=
+  | (rows : bytes) : u32 -> (locate_bytes (rows, "\n\n", 0)) + 1
+
+// The typed root's task rows list, plan and explain check exactly like the
+// manifest that the root replaced.
+let replaced_tasks :=
+  | (dir : bytes, rows : bytes) : u32 -> (
+    let tasks := append_bytes (dir, "tasks");
+    let start := graph_end rows;
+    let listed := field (alloc ((size rows) - start), rows, start, 0);
+    let plan := append_bytes ("check\n", listed);
+    let _ := observe (dir, tasks, plan, 0, case_data "dependencies");
+    let _ := observe (dir, tasks, append_bytes ("?", plan), 0, case_data "explain");
+    observe (dir, tasks, append_bytes ("\n", listed), 0, root_task_names 0)
+  )
+
+let root_graph :=
+  | (dir : bytes, rows : bytes) : bytes -> (
     let config := append_bytes (dir, "config");
-    let root := tool_result (dir, config, fixture ".config.lr");
-    let head := "workspace\tlyren\tlr\tubugeeei-prod/lyren\n";
+    let root := field (alloc (graph_end rows), rows, 0, 0);
+    let head := "workspace\n";
     let _ := require (has_at (root, head, 0, 0), "root");
+    let _ := replaced_rows (dir, config, root, size head);
     let graph := packages (dir, config, root, size head, 0);
     let _ := locate_bytes (graph, "depends\tcompiler\t//bootstrap:core\n", 0);
 
@@ -60,6 +100,9 @@ let workspace :=
     let _ := locate_bytes (graph, profile_pair, 0);
     graph
   )
+
+let workspace :=
+  | (dir : bytes) : bytes -> root_graph (dir, root_rows dir)
 
 let compiler_order :=
   | (_ : u32) -> (
@@ -153,7 +196,9 @@ let dependency_order :=
 let profiles :=
   | (dir : bytes) : u32 -> (
     let plan := append_bytes (dir, "plan");
-    let graph := workspace dir;
+    let rows := root_rows dir;
+    let _ := replaced_tasks (dir, rows);
+    let graph := root_graph (dir, rows);
     let _ := dependency_order (dir, plan, graph, 0);
     let bad := append_bytes ("//formatter:fmt\tunknown\n", graph);
 
