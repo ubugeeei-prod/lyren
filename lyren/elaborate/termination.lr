@@ -245,17 +245,29 @@ let refer_value :=
       )
   )
 
-// The constructor that a name refers to, plus one, when its sum belongs to
-// a coinductive group, or zero.
+
+// The constructor or the record that a name refers to, plus one, when the
+// values it builds belong to a coinductive group, or zero. A record's
+// name is its constructor.
 let delaying_constructor :=
   | (b e g : bytes) (head : u32) : u32 -> (
     let found := referent b e head;
+    let built := match found with
+      | 0 -> 0
+      | _ -> built_by g (found - 1);
     match true with
-      | _ when found == 0 -> 0
-      | _ when opposite ((form_of g (found - 1)) == form_constructor) -> 0
-      | _ when coinductive_member g (declaring_sum g (found - 1)) -> found
+      | _ when built == 0 -> 0
+      | _ when coinductive_member g (built - 1) -> found
       | _ -> 0
   )
+
+// The type whose values a declaration builds, plus one: the sum that
+// declares a constructor, or a record itself. Zero for any other.
+let built_by :=
+  | (g : bytes) (index : u32) : u32 -> match form_of g index with
+    | 3 -> (declaring_sum g index) + 1
+    | 5 -> index + 1
+    | _ -> 0
 
 // A product's parts start at its first element, as (u32, lazy stream) and
 // (1, ones ()) have two. A group of one part is that part.
@@ -269,39 +281,75 @@ let first_part :=
       | _ -> inner
   )
 
-// Whether a field's type delays its value, as lazy stream does.
+// The fields that the alternative of a constructor or a record declares.
+let declared_fields :=
+  | (b e g : bytes) (index : u32) : u32 -> (
+    let value := declaration_value e index;
+    match (form_of g index) == form_record with
+      | true  -> record_first b value
+      | false -> (
+        let header := first_child b value;
+        first_part b (next_sibling b (first_child b header))
+      )
+  )
+
+// Whether a field delays its value: its type, after any label, applies
+// lazy, as lazy stream and tail : lazy stream do.
 let delays :=
-  | (b : bytes) (field : u32) : bool -> match (node_kind b field) == tree_apply with
-    | true  -> (group_word b (first_child b field)) == word_lazy
-    | false -> false
+  | (b : bytes) (field : u32) : bool -> (
+    let typed := part_type b field;
+    match (node_kind b typed) == tree_apply with
+      | true  -> (group_word b (first_child b typed)) == word_lazy
+      | false -> false
+  )
+
+// The field among fields whose label an argument names, as tail does in
+// tail := ones (), or zero. Each field takes a step, as arena.lr asks of
+// every loop.
+let field_labeled :=
+  | (b e : bytes) (field label : u32) : u32 -> match true with
+    | _ when field == 0 -> 0
+    | _ when opposite (elaborate_step e (node_start b field)) -> 0
+    | _ when same_name b (part_label b field) label -> field
+    | _ -> field_labeled b e (next_sibling b field) label
 
 // Each argument beside the field it fills, then any further arguments. A
-// lazy field holds its argument until the next observation, which makes
-// it a delayed place. Address zero is no node, whose kind and sibling are
-// zero, so the fields may run out first.
+// labeled argument, as tail := ones (), fills the field of its label, and
+// any other the field at its position. A lazy field holds the argument's
+// value until the next observation, which makes the value a delayed place.
+// Address zero is no node, whose kind and sibling are zero, so the fields
+// may run out first.
 let walk_filled :=
-  | (b e g : bytes) (field argument : u32) : u32 -> match argument with
+  | (b e g : bytes) (fields field argument : u32) : u32 -> match argument with
     | 0 -> 0
     | _ -> (
-      let _ := match delays b field with
-        | true  -> carry_place g argument place_delayed
+      let labeled := (node_kind b argument) == tree_assignment;
+      let filled := match labeled with
+        | true  -> field_labeled b e fields (first_child b argument)
+        | false -> field;
+      let value := match labeled with
+        | true  -> next_sibling b (first_child b argument)
+        | false -> argument;
+      let _ := match delays b filled with
+        | true  -> carry_place g value place_delayed
         | false -> 0;
       let _ := walk b e g argument;
-      walk_filled b e g (next_sibling b field) (next_sibling b argument)
+      walk_filled b e g fields (next_sibling b field) (next_sibling b argument)
     )
 
-// The arguments of a constructor of a coinductive sum in the place
-// returned, beside the fields that its alternative declares.
+// The arguments of a constructor or a record of a coinductive group in the
+// place returned, beside the fields that it declares.
 let walk_constructed :=
   | (b e g : bytes) (constructor head : u32) : u32 -> (
-    let label := first_child b (first_child b (declaration_value e constructor));
+    let fields := declared_fields b e g constructor;
     let first := next_sibling b head;
     let parts := first_part b first;
-    let _ := walk_filled b e g (first_part b (next_sibling b label)) parts;
+    let _ := walk_filled b e g fields fields parts;
     match parts == first with
       | true  -> 0
       | false -> walk_children b e g (next_sibling b first)
   )
+
 
 // Through one input between two calls: unknown unless both steps relate,
 // smaller when either step shrinks.
