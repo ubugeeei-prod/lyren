@@ -520,6 +520,18 @@ let retain :=
     new_type e type_future ty 0 latent at
   )
 
+// Which checked arithmetic operation atom.label names: 1 checked.add,
+// 2 overflowing.add and 3 saturating.add, or zero for any other selection
+// or one whose atom a local or declaration shadows.
+let ao :=
+  | (b e : bytes) (a l : u32) : u32 -> match (word_code b l) == 45 with
+    | false -> 0
+    | true -> match true with
+      | _ when prelude_head b e a 42 -> 1
+      | _ when prelude_head b e a 43 -> 2
+      | _ when prelude_head b e a 44 -> 3
+      | _ -> 0
+
 // A selection after a dot. The postfix await of a future, member word 21,
 // and the prelude's cell.set, word 23, are part of this fragment, and any
 // other member projects a field of a record, see records.lr.
@@ -531,6 +543,33 @@ let synth_select :=
       | 21 -> await_future b e atom at
       | 23 when prelude_head b e atom word_cell -> cell_write e at
       | _  -> project_field b e node how
+  )
+
+// Apply checked.add, overflowing.add or saturating.add to its operands.
+// The first operand gives the integer type, as an addition's left operand
+// does, and the second must have that type. A numeral first operand has no
+// written type here, so it stays unsupported, as an addition's does.
+let ar :=
+  | (b e : bytes) (n o : u32) : u32 -> (
+    let l := next_sibling b (first_child b n);
+    let r := next_sibling b l;
+    let p := node_start b l;
+    let t := resolve e (synth b e l use_consume);
+    let g := match true with
+      | _ when elaborate_failed e -> false
+      | _ when numeral_node b (unwrapped b l) -> false
+      | _ when opposite (integer_type e t) -> false
+      | _ -> match r with
+        | 0 -> false
+        | _ -> (next_sibling b r) == 0;
+    match g with
+      | false -> unsupported e missing_expression p
+      | true -> match opposite (check_against b e r t use_consume) with
+        | true -> reject_rule e rule_type (node_start b r)
+        | false -> match o with
+          | 1 -> new_type e type_option t 0 0 p
+          | 2 -> prim type_bool
+          | _ -> t
   )
 
 // cell.set : ref (cell a) -> a -> () / state replaces the contents and
@@ -592,7 +631,12 @@ let synth_apply :=
       | true  -> 0
       | false -> constructing_type b e head;
     let retained := prelude_head b e head word_future;
+    let op := match (node_kind b head) == tree_select with
+      | true  -> ao b e (first_child b head)
+        (next_sibling b (first_child b head))
+      | false -> 0;
     let result := match true with
+      | _ when 0 < op -> ar b e node op
       | _ when retained -> retain b e argument
       | _ when generic -> (
         let _ := store_word e 64 top;
