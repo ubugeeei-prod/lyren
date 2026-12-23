@@ -39,8 +39,8 @@ resolutions that the checker's request `E` wrote for the same image
 follow the image. Each must name an application in the image and a
 nominal declaration of the unit, the table must end the input and hold at
 most 256 records, or nothing runs and the filter prints
-`unsupported tree`. Trimmed, the filter takes 74,994 of C0's 81,919
-bytes and 20,380 of its 21,999 tokens.
+`unsupported tree`. Trimmed, the filter takes 76,150 of C0's 81,919
+bytes and 20,746 of its 21,999 tokens.
 
 ```text
 $ printf I | cat - lyren/.x/tests/guards/fallback.lr | parse > fallback.image
@@ -204,10 +204,13 @@ the caller's scope, then runs the clause in a frame of its own. As
 An addition of two integers of one type runs its left operand, then its
 right one, and reduces the sum modulo two to the width, as
 [unsigned operations](../.x/spec/14-data.md) do: `u8 255 + 1` is 0 and
-`u32 4294967295 + 1` is 0. The checker types the addition by its left
-operand, while the evaluator keeps one kind for `u8` and `u32` values,
-so it reads the width first from what the source writes for the left
-operand: an application of the prelude's `u8` or `u32`, another
+`u32 4294967295 + 1` is 0. A `u64` keeps its high word in the record's
+third word, so `u64 4000000000 + u64 1000000000` carries into it and is
+5000000000, printed from both words. The checker types the addition by
+its left operand, while the evaluator keeps one kind for `u8`, `u32`
+and `u64` values, so it reads the width first from what the source
+writes for the left operand: an application of the prelude's `u8`,
+`u32` or `u64`, another
 addition, or a local or capture
 whose binder is written `u8` or `u32`, as the input of `| (x : u8) ->
 x + 1`, or a transparent alias of either, such as `let meters := u32`,
@@ -497,8 +500,8 @@ a failure, destructors with effects, constructor clauses and top-level
 values that hold resources are missing, and so is the checker's choice
 between heads that one value class does not tell apart, as `u8` and
 `u32` inputs for a numeral that its context types. So are integer
-scalars other than `u8` and `u32`, such as the `u64 3` that the checker
-accepts, and the loan that a clause value bound in the caller's frame
+scalars other than `u8`, `u32` and `u64`, and the loan that a clause
+value bound in the caller's frame
 keeps while a later call takes the same place exclusively, which needs
 the liveness of that binding, since a clause value that no later use
 reaches keeps no live loan. The checker accepts the kept readers that

@@ -76,8 +76,8 @@ An expectation's `run` key names the first word of the run, which must
 match. Each running fixture gives each candidate a value of its own, so
 the value in rows.txt shows which one ran, as chapter 42 asks a fully
 resolved call to agree across check and direct execution. Case wide_run
-pins the evaluator's limit instead: it has no u64 values, so the run
-stops `unsupported` before choosing.
+does so for a u64 candidate: `big` carries the width that its signature
+writes, so the run gives the u64 candidate's 2.
 
 ## Readings
 
@@ -125,7 +125,7 @@ a rejection.
 | [wide_unmatched](cases/wide_unmatched.lr) | inference_range | A u64 argument selects neither a u8 nor a u32 candidate: a type error, never a widening. |
 | [wide_bound](cases/wide_bound.lr) | inference_range | `4294967295` is the largest numeral that this checker bounds at u64. |
 | [wide_numeral](cases/wide_numeral.lr) | inference_range | `4294967296` is a u64 in full Lyren that no word here holds: unsupported, never out of range. |
-| [wide_run](cases/wide_run.lr) | inference_range | Runs: the checker selects the u64 candidate, and the evaluator, which has no u64 values, stops `unsupported` at `widen`, never giving the u8 candidate's 1. |
+| [wide_run](cases/wide_run.lr) | inference_range | Runs: the checker selects the u64 candidate, and the evaluator runs it, value 2, never giving the u8 candidate's 1. |
 | [wide_constructor](cases/wide_constructor.lr) | inference_annotated | `u64 256` chooses the u64 candidate explicitly, as `u8 256` chooses the u8 one, and a u64 holds 256. |
 | [wide_argument](cases/wide_argument.lr) | inference_range | The call `u16 3` as an argument names a scalar outside this fragment: unsupported, never an unknown name. |
 | [wide_alias](cases/wide_alias.lr) | inference_alias | `let wide := u128`, an alias in full Lyren, is unsupported, never an unknown name. |
