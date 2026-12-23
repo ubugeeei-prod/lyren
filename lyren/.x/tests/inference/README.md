@@ -21,8 +21,9 @@ the verdict each row's words call for.
 | inference_arrow | [inference_arrow.lr](inference_arrow.lr) | Dependent checker: accepted, as `bool -> u32` supplies the second input's domain and selects the bool group. |
 | inference_export | [inference_export.lr](inference_export.lr) | Rejected for `scope` at the `meters` head by the group filter: the set is public and meters is not. |
 
-Rows inference_partial and inference_arrow need candidates of several
-inputs, which only the [dependent checker](../../../compiler/dependent/)
+Rows inference_partial and inference_arrow need candidates that split at
+their second input, which only the [dependent checker](../../../compiler/dependent/)
 reads. The replay runs them there and reports that pipeline apart. The
 other rows have no program yet: no checker here keeps several modules,
-edit sessions or previews.
+edit sessions or previews, and the inference_producer_ rows need packages
+built apart.
