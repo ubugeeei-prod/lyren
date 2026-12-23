@@ -18,6 +18,7 @@ formatter ran.
 | Columns | [columns.lr](columns.lr), its layout and a CRLF copy | [columns.out](columns.out), the same again, and CRLF |
 | Constructors | [constructors.lr](constructors.lr), its layout and a CRLF copy | [constructors.out](constructors.out), the same again, and CRLF |
 | Inputs | [inputs.lr](inputs.lr), its layout and a CRLF copy | [inputs.out](inputs.out), the same again, and CRLF |
+| Strings | [strings.lr](strings.lr), its layout and a CRLF copy | [strings.out](strings.out), the same again, and CRLF |
 | Attachment | [attached.lr](attached.lr) and its layout | [attached.out](attached.out), the same again, and the same `lr docs` page for both |
 | Recovery | [recovered.lr](recovered.lr), four broken sources and an S0 fixture | Every byte unchanged, exit 0 |
 | Source limit | 65,536 and then 65,535 spaces | `lr: Next-dialect source limit at byte 65535`, then the spaces |
@@ -100,6 +101,18 @@ groups. Without its eight groups `boundary` takes exactly 88 columns and
 stays on its line, while `past` takes 89 and moves its body, so the
 width pass measures the text it writes. The filter before this rule
 kept every group, and with them `boundary` passed the limit.
+
+The strings fixture holds multiline strings of
+[03-syntax.md](../../../lyren/.x/spec/03-syntax.md#literals), whose lines
+keep every byte wherever the line that opens them moves. A line that
+opens one with `(raw """` at exactly 88 columns stays, and one at 89
+moves its body to the next line; a line that closes one takes 88 and
+stays, or 89 and breaks its group. A record field moves to the margin
+while its string's lines keep their columns, a clause in the hole of a
+multiline string keeps the group of its input, and four quotes enclose
+three. The filter before this check measured a line from the last line
+feed of a multiline string, so the line that opened it went unmeasured
+and `opens` kept 89 columns.
 
 ## Representative sources
 

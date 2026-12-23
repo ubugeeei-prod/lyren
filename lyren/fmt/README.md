@@ -171,6 +171,10 @@ follows the name `raw`, which the layout keeps on a line of its own.
   past the line that opened it, and the closing delimiter starts a line
   at that line's level. Inner groups break in turn while their lines
   still pass the limit.
+- A multiline string keeps every byte, so its own lines never move. The
+  line that opens one ends at its first line break and the line that
+  closes one starts after its last, and each passes the limit on its own,
+  as in [strings.lr](../../tests/compiler/fmt/strings.lr).
 
 For example, [wide.lr](../../tests/compiler/fmt/wide.lr) holds
 
@@ -245,11 +249,13 @@ On Apple silicon the packaged filter took 0.095 s for
 with expressions.lr and numerals.lr into 58,533 bytes, whose 59,726-byte
 layout formats to itself. Without the width pass these took 0.081 s and
 0.20 s, and the layout kept 9 lines over 88 columns instead of none.
-Its trimmed unit is 73,107 bytes of C0's 81,919, since the trim drops
+Its trimmed unit is 74,573 bytes of C0's 81,919, since the trim drops
 the spaces that separate no two tokens. Measured as each landed, the
 width pass took 7,204 bytes, the record rule 2,250, the local groups
-1,049, the step budget 1,009, wide columns in the layout 350 and the
-clause inputs 1,829. Omitting 3,000 groups from 1,000 declarations in
+1,049, the step budget 1,009, wide columns in the layout 350, the
+clause inputs 1,829 and the lines that open a multiline string 1,130,
+which also took lexer.lr and expressions.lr, 43,304 bytes, from 0.185 s
+to 0.19 s. Omitting 3,000 groups from 1,000 declarations in
 28 KB took 0.30 s instead of 0.24 s, the second parse included, and a
 source without such a group costs no second parse. The filter stays out
 of the tool archive.

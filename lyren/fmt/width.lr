@@ -62,11 +62,45 @@ let fmt_column_after :=
       )
   )
 
+// The column where token i starts, on a line that reaches column.
+let fmt_before :=
+  | (b : bytes) (i column : u32) : u32 -> match (token_layout b i) == layout_space with
+    | true  -> (column + 1) + (token_pad b i)
+    | false -> column
+
 // The column after token i, which continues a line that reaches column.
 let fmt_advance :=
-  | (b : bytes) (i column : u32) : u32 -> match (token_layout b i) == layout_space with
-    | true  -> fmt_column_after b i ((column + 1) + (token_pad b i))
-    | false -> fmt_column_after b i column
+  | (b : bytes) (i column : u32) : u32 -> fmt_column_after b i (fmt_before b i column)
+
+// The offset of the first line feed from i to end, or end.
+let fmt_first_feed :=
+  | (b : bytes) (i end : u32) : u32 -> match i < end with
+    | false -> end
+    | true  -> match source_byte b i with
+      | 10 -> i
+      | _  -> fmt_first_feed b (i + 1) end
+
+// A multiline string ends the line that opens it at its first line feed,
+// a CR before it aside. Whether the string i, starting at column, takes
+// that line past the limit. A string without a line feed never does here.
+let fmt_opening_wide :=
+  | (b : bytes) (i column : u32) : bool -> (
+    let start := token_start b i;
+    let end := token_end b i;
+    let feed := fmt_first_feed b start end;
+    let stop := match (source_byte b (feed - 1)) == 13 with
+      | true  -> feed - 1
+      | false -> feed;
+    match feed == end with
+      | true  -> false
+      | false -> fmt_columns < (layout_graphemes b start stop column)
+  )
+
+// Only a string token holds a line feed, so no other token is scanned.
+let fmt_opens_wide :=
+  | (b : bytes) (i column : u32) : bool -> match (token_kind b i) == token_string with
+    | true  -> fmt_opening_wide b i column
+    | false -> false
 
 // A register beside those of the layout: the token where the last count of
 // a line stopped.
@@ -79,12 +113,19 @@ let fmt_stopped :=
   )
 
 // Add the tokens after a line's first until the next line starts, and stop
-// counting once the line is known to be too wide.
+// counting once the line is known to be too wide. After a multiline string
+// the count goes on along its last line, so the line that it opens is
+// measured at its first line feed.
 let fmt_line_rest :=
   | (b : bytes) (i column : u32) : u32 -> match true with
     | _ when fmt_columns < column -> fmt_stopped b i column
     | _ when fmt_starts b i -> fmt_stopped b i column
-    | _ -> fmt_line_rest b (i + 1) (fmt_advance b i column)
+    | _ -> (
+      let at := fmt_before b i column;
+      match fmt_opens_wide b i at with
+        | true  -> fmt_stopped b i (fmt_columns + 1)
+        | false -> fmt_line_rest b (i + 1) (fmt_column_after b i at)
+    )
 
 // The column after token end, adding the tokens from i to end to a line
 // that reaches column. A token that starts a line starts the count again.
