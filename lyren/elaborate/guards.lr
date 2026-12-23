@@ -2,17 +2,6 @@
 // the subject, as a pure total Boolean that may only inspect its external
 // places through shared loans. See lyren/.x/spec/06-guards.md.
 
-// Coverage of an unguarded arm. A guard alone never covers a case.
-let covers_some := 1
-
-let covers_none := 2
-
-let covers_true := 4
-
-let covers_false := 8
-
-let covers_all := 16
-
 // The candidate payload is bound before the guard, so the guard floor
 // makes it external to the guard. Only the body can move it.
 let bind_payload :=
@@ -38,47 +27,49 @@ let option_payload :=
       )
   )
 
-let constructor_pattern :=
-  | (b e : bytes) (first subject : u32) : u32 -> (
-    let at := node_start b first;
-    let argument := next_sibling b first;
-    let lone := argument == 0;
-    let single := match lone with
-      | true  -> false
-      | false -> (next_sibling b argument) == 0;
-    match word_code b first with
-      | 1 when single -> (
-        let _ := bind_payload b e argument (option_payload b e subject at);
-        covers_some
-      )
-      | 2 when lone -> (
-        let _ := option_payload b e subject at;
-        covers_none
-      )
-      | 3 when lone -> match unify e subject (prim type_bool) with
-        | true  -> covers_true
-        | false -> reject_rule e rule_type at
-      | 4 when lone -> match unify e subject (prim type_bool) with
-        | true  -> covers_false
-        | false -> reject_rule e rule_type at
-      | _ -> unsupported e missing_pattern at
+// A pattern is a name, which binds what it matches unless it is _, one of
+// the constructors none, true and false, or some with one pattern for the
+// payload, as in some (some n), and parentheses change none of them.
+// Return its head and the pattern of the payload, or zero. The patterns of
+// an arm, as some x, and a payload pattern some n read like applications.
+let pattern_parts :=
+  | (b : bytes) (node : u32) : (u32, u32) -> (
+    let inner := unwrapped b node;
+    let head := first_child b inner;
+    let argument := next_sibling b head;
+    match node_kind b inner with
+      | 14 when argument == 0 -> pattern_parts b head
+      | 14 -> (head, argument)
+      | 7  -> (head, argument)
+      | _  -> (inner, 0)
   )
 
-// Bind the patterns of one arm against the subject type and return what
-// they cover. A lone name binds the whole subject.
-let bind_pattern :=
-  | (b e : bytes) (patterns subject : u32) : u32 -> (
-    let first := first_child b patterns;
-    let named := (node_kind b first) == tree_name;
-    let lone := (next_sibling b first) == 0;
+// Check a pattern against the type of what it matches and bind its names.
+// A nested some checks its payload in a loop, one step a level, so a
+// payload pattern that links back to its own some ends with limit steps.
+let check_pattern :=
+  | (b e : bytes) (node subject : u32) : u32 -> (
+    let (head, argument) := pattern_parts b node;
+    let at := node_start b head;
+    let code := word_code b head;
+    let payload := match argument with
+      | 0 -> 0
+      | _ -> match next_sibling b argument with
+        | 0 -> argument
+        | _ -> 0;
     match true with
-      | _ when opposite named -> unsupported e missing_pattern (node_start b first)
-      | _ when 0 < (word_code b first) -> constructor_pattern b e first subject
-      | _ when opposite lone -> unsupported e missing_pattern (node_start b first)
-      | _ -> (
-        let _ := bind_payload b e first subject;
-        covers_all
-      )
+      | _ when code == 1 -> match true with
+        | _ when payload == 0 -> unsupported e missing_pattern at
+        | _ when elaborate_step e at ->
+          check_pattern b e payload (option_payload b e subject at)
+        | _ -> 0
+      | _ when 0 < argument -> unsupported e missing_pattern at
+      | _ when code == 0 -> bind_payload b e head subject
+      | _ when code == 2 -> option_payload b e subject at
+      | _ when code < 5 -> match unify e subject (prim type_bool) with
+        | true  -> 0
+        | false -> reject_rule e rule_type at
+      | _ -> unsupported e missing_pattern at
   )
 
 // The guard starts with no effects and sets the guard floor, so every
@@ -121,50 +112,91 @@ let check_guarded :=
 
 // Check each arm in turn. Its body checks against the result that earlier
 // arms fixed, so after an arm of u8 1 a numeral checks as an octet and a
-// text literal after an arm of str borrows. What its patterns cover joins
-// the union unless a guard leaves the arm covering nothing. After each
-// arm, add its moves to the union row and restore the states from before
-// the match for the next arm. An arm takes no function of its own, so a
-// match nested in an arm costs the native frames that the depth limit
-// allows for: an arm linked back to its own match ends with limit depth.
+// text literal after an arm of str borrows. After each arm, add its moves
+// to the union row and restore the states from before the match for the
+// next arm. An arm takes no function of its own, so a match nested in an
+// arm costs the native frames that the depth limit allows for: an arm
+// linked back to its own match ends with limit depth.
 let check_arms :=
-  | (b e : bytes) (clause subject result snapshot width covered : u32) : u32 ->
+  | (b e : bytes) (clause subject result snapshot width : u32) : u32 ->
     match clause with
-      | 0 -> covered
+      | 0 -> 0
       | _ -> (
         let from := scope_floor e;
         let patterns := first_child b clause;
         let slot := next_sibling b patterns;
         let mark := binding_count e;
-        let arm := bind_pattern b e patterns subject;
+        let _ := check_pattern b e patterns subject;
         let _ := match (node_kind b slot) == tree_result with
           | true  -> unsupported e missing_pattern (node_start b slot)
           | false -> 0;
-        let body := check_guarded b e slot result;
+        let _ := check_guarded b e slot result;
         let _ := pop_bindings e mark;
         let end := from + width;
         let _ := copy_states e (snapshot + width) from from end states_merge;
         let _ := copy_states e snapshot from from end states_restore;
-        let union := match body == slot with
-          | true  -> mask_union covered arm 1
-          | false -> covered;
-        check_arms b e (next_sibling b clause) subject result snapshot width union
+        check_arms b e (next_sibling b clause) subject result snapshot width
       )
 
-let check_coverage :=
-  | (b e : bytes) (subject covered at : u32) : u32 -> (
-    let s := resolve e subject;
-    let options := mask_union covers_some covers_none 1;
-    let booleans := mask_union covers_true covers_false 1;
-    let complete := match true with
-      | _ when mask_has covered covers_all -> true
-      | _ when (type_kind e s) == type_option -> mask_within options covered 1
-      | _ when (type_kind e s) == type_bool -> mask_within booleans covered 1
-      | _ -> false;
-    match complete with
-      | true  -> 0
-      | false -> reject_rule e rule_coverage at
+// Coverage, as chapter 02 asks of a match: a value of every shape that the
+// subject's type allows must match an unguarded arm, since a guard covers
+// nothing. Under some the shapes form one chain, so each part of the
+// subject is the payload depth somes in, and an arm's pattern has one
+// head there: the word code of its constructor, 0 once a name on the way
+// matches everything below it, or 5 when the pattern ends above it.
+let head_at :=
+  | (b : bytes) (node depth : u32) : u32 -> (
+    let (head, argument) := pattern_parts b node;
+    let code := word_code b head;
+    match true with
+      | _ when code == 0 -> 0
+      | _ when depth == 0 -> code
+      | _ when code == 1 -> head_at b argument (depth - 1)
+      | _ -> 5
   )
+
+// Whether an unguarded arm from clause on has a name or this code at depth.
+let arm_has :=
+  | (b : bytes) (clause depth code : u32) : bool -> match clause with
+    | 0 -> false
+    | _ -> (
+      let patterns := first_child b clause;
+      let found := head_at b patterns depth;
+      match true with
+        | _ when (node_kind b (next_sibling b patterns)) == tree_guard ->
+          arm_has b (next_sibling b clause) depth code
+        | _ when found == 0 -> true
+        | _ when found == code -> true
+        | _ -> arm_has b (next_sibling b clause) depth code
+    )
+
+// Whether the arms cover every value of type ty at depth: a name does, and
+// else a Boolean needs true and false and an option none and every payload
+// under some, one level deeper. Any other type needs a name, so the code it
+// asks for, 0, finds none again. The walk goes deeper in a loop, one step
+// a level, so even an option nested as deep as a type can be takes no
+// native frames.
+let covered :=
+  | (b e : bytes) (clause depth ty : u32) : bool -> (
+    let t := resolve e ty;
+    let kind := type_kind e t;
+    let first := match true with
+      | _ when kind == type_bool -> 3
+      | _ when kind == type_option -> 2
+      | _ -> 0;
+    match true with
+      | _ when opposite (elaborate_step e 0) -> false
+      | _ when arm_has b clause depth 0 -> true
+      | _ when opposite (arm_has b clause depth first) -> false
+      | _ when kind == type_bool -> arm_has b clause depth 4
+      | _ -> covered b e clause (depth + 1) (type_first e t)
+  )
+
+let check_coverage :=
+  | (b e : bytes) (clause subject at : u32) : u32 -> match true with
+    | _ when elaborate_failed e -> 0
+    | _ when covered b e clause 0 subject -> 0
+    | _ -> reject_rule e rule_coverage at
 
 // The subject is evaluated once and the match owns it. Each arm sees the
 // moved states from before the match and checks against the result: the
@@ -182,11 +214,11 @@ let check_match :=
       | 0 -> 0
       | _ -> (
         let first := first_child b arms;
-        let covered := check_arms b e first subject result snapshot width 0;
+        let _ := check_arms b e first subject result snapshot width;
         let union := snapshot + width;
         let _ := copy_states e union from from (from + width) states_restore;
         let _ := close_snapshot e snapshot;
-        let _ := check_coverage b e subject covered at;
+        let _ := check_coverage b e first subject at;
         result
       )
   )

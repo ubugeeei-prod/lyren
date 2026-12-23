@@ -1,0 +1,234 @@
+// TYP.MATCH - 02, Grouping and evaluation: arms are tried in source order,
+// and the unguarded ones must cover every value of the subject's type. A
+// pattern under some matches the payload, so some (some n) reaches the
+// payload's payload and none under some is the constructor, never a
+// binder. Each value below follows from the arms by hand.
+
+let nested_payload := (
+  id := "TYP.MATCH.001",
+  source := raw """
+    let depth :=
+      | (x : option (option u8)) : u8 -> match x with
+        | some (some n) -> n
+        | some none     -> 1
+        | none          -> 0
+
+    let main :=
+      | () -> depth (some (some (u8 7)))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "7"),
+)
+
+// some none comes first and must not match some (some 9).
+let constructor_inside := (
+  id := "TYP.MATCH.002",
+  source := raw """
+    let depth :=
+      | (x : option (option u8)) : u8 -> match x with
+        | some none     -> 1
+        | some (some n) -> n
+        | none          -> 0
+
+    let main :=
+      | () -> depth (some (some (u8 9)))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "9"),
+)
+
+let empty_payload := (
+  id := "TYP.MATCH.003",
+  source := raw """
+    let depth :=
+      | (x : option (option u8)) : u8 -> match x with
+        | some (some n) -> n
+        | some none     -> 1
+        | none          -> 0
+
+    let main :=
+      | () -> depth (some none)
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "1"),
+)
+
+let nested_booleans := (
+  id := "TYP.MATCH.004",
+  source := raw """
+    let flag :=
+      | (x : option (option bool)) : u8 -> match x with
+        | some (some true)  -> 3
+        | some (some false) -> 2
+        | some none         -> 1
+        | none              -> 0
+
+    let main :=
+      | () -> flag (some (some false))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "2"),
+)
+
+// The guard fails, so the run falls back to some y.
+let guarded_fallback := (
+  id := "TYP.MATCH.005",
+  source := raw """
+    let small :=
+      | (n : u8) : bool -> false
+
+    let depth :=
+      | (x : option (option u8)) : u8 -> match x with
+        | some (some n) when small n -> n
+        | some y                     -> 1
+        | none                       -> 0
+
+    let main :=
+      | () -> depth (some (some (u8 7)))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "1"),
+)
+
+// The arm takes the handle out of both options and keep consumes it.
+let owned_payload := (
+  id := "TYP.MATCH.006",
+  source := raw """
+    let handle := new u32
+
+    let keep :=
+      | (h : handle) : u32 -> 5
+
+    let open :=
+      | (x : option (option handle)) : u32 -> match x with
+        | some (some h) -> keep h
+        | some none     -> 1
+        | none          -> 0
+
+    let main :=
+      | () -> open (some (some (handle 3)))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "5"),
+)
+
+// some (some n) is left out. The checker of c560621e read the inner none
+// as a binder, accepted the match and ran some (some 7) into the first
+// arm.
+let inner_none_alone := (
+  id := "TYP.MATCH.007",
+  source := raw """
+    let depth :=
+      | (x : option (option u8)) : u8 -> match x with
+        | some none -> 1
+        | none      -> 0
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := missing_case,
+    at := (line := 2, text := "match"),
+    message := "some (some _) matches no arm.",
+  ),
+)
+
+let inner_some_alone := (
+  id := "TYP.MATCH.008",
+  source := raw """
+    let depth :=
+      | (x : option (option u8)) : u8 -> match x with
+        | some (some n) -> n
+        | none          -> 0
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := missing_case,
+    at := (line := 2, text := "match"),
+    message := "some none matches no arm.",
+  ),
+)
+
+// A guard covers nothing, so some (some n) when small n leaves the nested
+// payload uncovered.
+let guard_covers_nothing := (
+  id := "TYP.MATCH.009",
+  source := raw """
+    let small :=
+      | (n : u8) : bool -> true
+
+    let depth :=
+      | (x : option (option u8)) : u8 -> match x with
+        | some (some n) when small n -> n
+        | some none                  -> 1
+        | none                       -> 0
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := missing_case,
+    at := (line := 5, text := "match"),
+    message := "some (some _) matches no unguarded arm.",
+  ),
+)
+
+let missing_false := (
+  id := "TYP.MATCH.010",
+  source := raw """
+    let flag :=
+      | (x : option (option bool)) : u8 -> match x with
+        | some (some true) -> 3
+        | some none        -> 1
+        | none             -> 0
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := missing_case,
+    at := (line := 2, text := "match"),
+    message := "some (some false) matches no arm.",
+  ),
+)
+
+// The payload of option u8 is no option.
+let payload_type := (
+  id := "TYP.MATCH.011",
+  source := raw """
+    let depth :=
+      | (x : option u8) : u8 -> match x with
+        | some (some n) -> n
+        | some _        -> 1
+        | none          -> 0
+    """,
+  check := (
+    status := pending,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 3, text := "(some n)"),
+    message := "The payload of option u8 cannot match some.",
+  ),
+)
