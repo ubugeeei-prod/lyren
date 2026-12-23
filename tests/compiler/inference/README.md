@@ -125,7 +125,8 @@ a rejection.
 | [wide_bound](cases/wide_bound.lr) | inference_range | `4294967295` is the largest numeral that this checker bounds at u64. |
 | [wide_numeral](cases/wide_numeral.lr) | inference_range | `4294967296` is a u64 in full Lyren that no word here holds: unsupported, never out of range. |
 | [wide_run](cases/wide_run.lr) | inference_range | Runs: the checker selects the u64 candidate, and the evaluator, which has no u64 values, stops `unsupported` at `widen`, never giving the u8 candidate's 1. |
-| [wide_argument](cases/wide_argument.lr) | inference_range | u64 is a type here but no value, so the call `u64 3` as an argument is unsupported, never an unknown name. |
+| [wide_constructor](cases/wide_constructor.lr) | inference_annotated | `u64 256` chooses the u64 candidate explicitly, as `u8 256` chooses the u8 one, and a u64 holds 256. |
+| [wide_argument](cases/wide_argument.lr) | inference_range | The call `u16 3` as an argument names a scalar outside this fragment: unsupported, never an unknown name. |
 | [wide_alias](cases/wide_alias.lr) | inference_alias | `let wide := u128`, an alias in full Lyren, is unsupported, never an unknown name. |
 | [in_range](cases/in_range.lr) | inference_annotated | `u8 255` fits the candidate it chooses. |
 | [single_numeric](cases/single_numeric.lr) | inference_result | A bare numeral selects the one numeric input. |
@@ -249,6 +250,8 @@ Each of these changes made the replay fail.
 - The checker before it read an integer scalar it lacks as a value: case
   wide_argument is rejected for `scope`, `verdict: differs from the
   status`.
+- No constructor for the integer scalars: row inference_annotated stops
+  as unsupported at `u8`, `verdict: differs from the status`.
 - The checker before it left a use of a generalizable binding
   unsupported: case generic_value is rejected for `ownership`, `verdict:
   differs from the status`.
