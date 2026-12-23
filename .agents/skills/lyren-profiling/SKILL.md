@@ -109,7 +109,7 @@ cat "$s/arena.lr" "$e"/{tree,arena,words,types,scope,ownership,effects}.lr \
 "$work/trim" < "$in/check.lr" > "$in/check-trimmed.lr"
 "$work/c0" < "$in/check-trimmed.lr" > "$in/check.b0"
 "$seed" < "$in/check.b0" > "$work/check"
-cat "$s"/{arena,lexer,expressions,groups,clauses}.lr "$e/parse.lr" |
+cat "$s"/{arena,tokens,lexer,expressions,groups,clauses}.lr "$e/parse.lr" |
   "$work/trim" | "$work/c0" | "$seed" > "$work/parse"
 chmod 700 "$work/check" "$work/parse"
 (printf I; cat tests/compiler/defaults/cases/identity.lr) > "$in/parse-request"

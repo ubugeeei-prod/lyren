@@ -152,7 +152,7 @@ on one case. Its source is the content of `source := raw """`, without
 the four spaces of indentation that the shard adds to each line.
 
 ```text
-cat lyren/syntax/{arena,lexer,expressions,groups,clauses}.lr > parser.lr
+cat lyren/syntax/{arena,tokens,lexer,expressions,groups,clauses}.lr > parser.lr
 cat lyren/syntax/arena.lr lyren/elaborate/{tree,words,print}.lr > loader.lr
 cat parser.lr lyren/elaborate/parse.lr | trim > parse.lr
 cat loader.lr lyren/elaborate/{arena,scope,report,groups,references}.lr \
@@ -172,8 +172,8 @@ printf C | cat - image | ./checker
 printf R | cat - image | ./evaluator | ./observer
 ```
 
-The trimmed group filter takes 77,508 of C0's 81,919 input bytes and
-21,327 of its 21,999 tokens, so its tokens bind first. A change to any of
+The trimmed group filter takes 75,593 of C0's 81,919 input bytes and
+20,762 of its 21,999 tokens, so its tokens bind first. A change to any of
 its files, the shared ones included, must stay within them, or the suite
 stops at `recursion tools exit 1`.
 
