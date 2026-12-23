@@ -99,19 +99,16 @@ two explicit CLI controls above run today.
 
 ## Binding, update and equality
 
-The `syntax_` rows in [cases.jsonl](cases.jsonl) target the
-[next dialect](../../lyren/.x/spec/10-elaboration.md#binding-update-and-equality).
-Compare syntax roles before and after formatting. A grouped list of
-paths must retain two positional fields. A single labeled field keeps
-its trailing comma. Reject a missing outer comma even with a nested pair.
-An immutable update must reach permission checking. Do not accept a
-syntax failure as evidence that the permission check works.
-
-Check `syntax_neutral` without an equality dictionary. In `syntax_float`
-also observe false for the Boolean when execution is available. Compare
-`syntax_swap` against (2, 1) and `syntax_update` against 2 when run.
-Type checking alone cannot establish those runtime observations. The
-next dialect has no default double-equality operator.
+The `syntax_` rows are now SYN.BIND.001 to 018 in the
+[binding shards](../../lyren/.x/tests/syntax/bindings/), with their former
+IDs as `legacy`. The conformance runner compares each tree, which keeps
+the roles of the [next dialect](../../lyren/.x/spec/10-elaboration.md#binding-update-and-equality),
+and lays each source out again. Three are syntax errors. Each other case
+also claims the check of its unit, and each rejection a rule and place.
+All checks are pending. An immutable update must reach permission
+checking, never a syntax failure. The values that `syntax_float`,
+`syntax_update` and `syntax_swap` give when run, noted beside them, need
+execution, which type checking alone cannot establish.
 
 ## Decidable guards and relation laws
 
