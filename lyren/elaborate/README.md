@@ -498,13 +498,20 @@ that starts a failing loop or at the escaping use.
 - **Graphs.** Each call of a member records how the callee's first four
   inputs relate to the caller's: smaller, equal or unknown. The graphs
   are closed under composition, and every idempotent graph of a member
-  back to itself must shrink one input on its diagonal. A loop may still
-  shrink a later input of a wider member, which no graph shows, so a
-  group with such a member that fails is unsupported `recursion`, not
-  rejected.
+  back to itself must shrink one input on its diagonal. A call that
+  swaps two inputs, as `f n m` in `| (succ m) (n : nat) -> f n m`,
+  shrinks neither on its own, yet two such calls in a row shrink both.
+  A loop may still shrink a later input of a wider member, which no
+  graph shows, so a group with such a member that fails is unsupported
+  `recursion`, not rejected.
 - **Escapes.** A member used other than in a full call, as an argument
   or by partial application, may be called from anywhere, so its group
   is not certified.
+- **Gaps.** Two forms that terminate are still rejected for
+  `termination`. A match on a product of inputs, as in
+  `match (m, n) with | (succ p, q) -> f p q`, gives the parts no size,
+  since the product relates to no input. A call in parentheses, as
+  `(f m) n`, reads as a partial application of `f` that escapes.
 - **Values.** A value in a group runs before the program and cannot
   retain `diverge`, so its group must be certified, values alone such as
   `let count : u32 := count` included.
