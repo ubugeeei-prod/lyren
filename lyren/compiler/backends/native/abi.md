@@ -188,7 +188,8 @@ accessible ones is read. A binding names a C string with
 into the arena, and the Lyren function lifts that image. The import
 adapter passes the address of a bytes value only when a zero byte lies
 among its first bytes, as many as it holds or as the declaration makes
-accessible, whichever is fewer, so the callee never reads past either.
+accessible, whichever is fewer, so the callee never reads past either;
+where a null address stands for no string, the empty value goes as one.
 Lyren code makes such a value with `c_lower_cstring`. A C string result of
 an import is copied like an export's parameter, from the address in rax,
 before Lyren code runs again, and a null address traps unless the policy
