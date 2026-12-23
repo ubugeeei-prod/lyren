@@ -39,8 +39,8 @@ resolutions that the checker's request `E` wrote for the same image
 follow the image. Each must name an application in the image and a
 nominal declaration of the unit, the table must end the input and hold at
 most 256 records, or nothing runs and the filter prints
-`unsupported tree`. Trimmed, the filter takes 78,009 of C0's 81,919
-bytes and 21,250 of its 21,999 tokens.
+`unsupported tree`. Trimmed, the filter takes 76,422 of C0's 81,919
+bytes and 20,729 of its 21,999 tokens.
 
 ```text
 $ printf I | cat - lyren/.x/tests/guards/fallback.lr | parse > fallback.image

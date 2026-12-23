@@ -497,8 +497,9 @@ capacity. Four functions typed within one another fit, and a fifth
 reaches limit 10 at its name.
 
 The arena takes 65,664 bytes beside the syntax arena. The trimmed unit
-has 80,640 of C0's 81,919 input bytes and 21,863 of its 21,999 tokens,
-so a feature now needs room from elsewhere first.
+has 79,014 of C0's 81,919 input bytes and 21,338 of its 21,999 tokens.
+The parser's node builders, which took 1,626 bytes and 525 tokens of
+it, stay out of the syntax arena that it joins.
 While it still parsed its input, before the trim dropped spaces between
 tokens, it had 81,179 bytes and 19,799 tokens.
 The runtime holds 4,096 slots in 66,176 bytes and walks trees

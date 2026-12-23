@@ -45,8 +45,8 @@ files.
 
 Append [main.lr](main.lr) for the filter. Trim the unit with
 [bind_input.lr](../build/native/bind_input.lr) before compiling, as the
-workspace builder does. Trimmed, the filter takes 79,414 of C0's 81,919
-input bytes and 21,463 of its 21,999 tokens, and the parse filter 49,330
+workspace builder does. Trimmed, the filter takes 77,802 of C0's 81,919
+input bytes and 20,938 of its 21,999 tokens, and the parse filter 49,338
 bytes.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
