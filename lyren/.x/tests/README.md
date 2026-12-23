@@ -29,6 +29,8 @@ own reader.
 
 | Family | Owner | Inputs |
 | --- | --- | --- |
+| RUN.ITER | [Traversal models](#traversal-models) | [Loans](operations/traversal/loans.lr), [Polls](operations/traversal/polls.lr), [Tiles](operations/traversal/tiles.lr) |
+| INF.ITER | [Traversal operations](../spec/43-operations.md#one-traversal-protocol) | [Contracts](operations/traversal/contracts.lr), [Policies](operations/traversal/policies.lr) |
 | EFF.BATCH | [Scope arbitration](../spec/29-concurrency.md#scope-arbitration) | [Two-child matrix](effects/batch/) |
 | EFF.FAIL | [Typed failure composition](../spec/21-resources.md#typed-failure-composition) | [syntax](effects/failure/syntax.lr), [propagation](effects/failure/propagation.lr), [identity](effects/failure/identity.lr), [selection](effects/failure/selection.lr), [scopes](effects/failure/scopes.lr), [values](effects/failure/values.lr), [boundaries](effects/failure/boundaries.lr), [ownership](effects/failure/ownership.lr) |
 | SYN.PROJ | [Projection syntax](../spec/02-language.md#projections-and-pipelines) | [Trees](syntax/inputs/projections.lr) |
@@ -252,6 +254,31 @@ patterns, and its numerals are `u32`. A case whose rules leave a type
 open, as for the numeral in TYP.USAGE.003, claims acceptance alone, or
 only its zero list as TYP.ERASE.012 does.
 
+## Traversal models
+
+The [traversal contract](../spec/43-operations.md#one-traversal-protocol)
+owns the rules. The [finite evaluator](../runner/resources.lr) reads
+ordered products, independently of the compiler's iterator lowering.
+
+* `pull` starts ready with an exact remaining count. Each event names a
+  poll observation or a consumer action. An emission lends one item,
+  release ends its loan and cancel stops the consumer. The final event
+  may report a violation or terminal outcome. Otherwise the result is
+  the next cursor state. The fixture uses a stable, single-slot lender
+  with synchronous close and no independent tasks. Pending cancellation
+  requires acknowledgement before close. The evaluator permits up to
+  32 events. It does not exercise a real scheduler or a borrow checker.
+* `tiles` takes an extent, a cut and a lane width of up to four decimal
+  digits each. The result is two ordered `blocks+tail` pairs, one per
+  partition. A positive width is required even for an empty input.
+  These arithmetic checks cannot certify hardware support or actual loads.
+
+The [type cases](operations/traversal/contracts.lr) and
+[policy cases](operations/traversal/policies.lr) use target signatures
+with only the stated capabilities. Pending checker observations never
+earn model credit. Existing word traversal tests stay in
+[operation programs](operations/README.md).
+
 ## Scope model
 
 [EFF.BATCH](effects/batch/) checks [scope arbitration](../spec/29-concurrency.md#scope-arbitration).
@@ -348,7 +375,7 @@ printf U > "$work/lists"
 families=(inference/{application,constructors,indices,patterns,rank,names}
   ownership/{evidence,resources,projections}
   syntax/{inputs,bindings} effects/{failure,batch} types/{usage,erasure,indices,terms}
-  evidence/relations)
+  evidence/relations operations/traversal)
 for family in "${families[@]}"; do
   for shard in lyren/.x/tests/"$family"/*.lr; do
     printf T | cat - "$shard" | "$work/cases" | tee -a "$work/lists"
@@ -378,7 +405,7 @@ done
 
 Count unique obligations by phase, including pending ones. The last
 request prints them, as in
-`phases: syntax 64 pass, check 28 pass and 331 pending, ...`, and the
+`phases: syntax 64 pass, check 28 pass and 355 pending, ...`, and the
 document runner pins that line with the ID count, so a new case or a
 claim that moves from pending to pass updates both. Report failed,
 unsupported, missing and interrupted observations separately. Do not

@@ -30,14 +30,14 @@ let env.(std, package, deps)
 let std.(
   iter,
   iter.(from, filter, map, collect),
-  option.(optional_map = map, and_then),
-  io.(read_header = read_exact, writer.write_all),
+  option.(optional_map := map, and_then),
+  io.(read_header := read_exact, writer.write_all),
 )
 
-let sibling = env.parent.module.lexer
+let sibling := env.parent.module.lexer
 ```
 
-`let std.iter.map` is sugar for `let map = std.iter.map`. Evaluate a selected root once. Expand grouped leaves to ordinary bindings. The left side names the local binding and the right side selects the source field. Reject duplicate local names such as `let std.(iter.map, option.map)`. Selecting a module and some of its members together is valid. In value position `player.(position.(x, y), stats.(hp, mp))` produces a nested pair of pairs. Only binding position introduces names. Check moves and borrows for the whole selection.
+`let std.iter.map` is sugar for `let map := std.iter.map`. Evaluate a selected root once. Expand grouped leaves to ordinary bindings. The left side names the local binding and the right side selects the source field. Reject duplicate local names such as `let std.(iter.map, option.map)`. Selecting a module and some of its members together is valid. In value position `player.(position.(x, y), stats.(hp, mp))` produces a nested pair of pairs. Only binding position introduces names. Check moves and borrows for the whole selection.
 
 ## Encapsulation
 
@@ -47,20 +47,20 @@ An alias preserves the original identity and access requirements. Re-exporting a
 
 ## Iteration and user types
 
-Use one input protocol across containers and generated sequences. Resolve `from` through an explicit operations argument, a unique applicable local dictionary or the defining origin. Diagnose ambiguity. Keep alternative orderings explicit. Users need only supply the primitive operations and evidence required by the derived functions.
+Use [one traversal protocol](43-operations.md#one-traversal-protocol) across containers and generated sequences. Resolve `from` through an explicit operations argument, a unique applicable local dictionary or the defining origin. Diagnose ambiguity. Keep alternative orderings explicit. Users need only supply the primitive operations and evidence required by the derived functions.
 
 ```lr
 let span := (lo : nat, hi : nat)
 
-let advance_span : span -> step span nat =
-  | s when s.lo < s.hi -> emit (s.lo, span (lo = s.lo + 1, hi = s.hi))
+let advance_span : span -> step span nat :=
+  | s when s.lo < s.hi -> emit (s.lo, span (lo := s.lo + 1, hi := s.hi))
   | _ -> done
 
-let traversal = std.iter.derive advance_span
+let traversal := std.iter.derive advance_span
 
-let squares =
-  span (lo = 2, hi = 7)
-    |> from {ops = traversal}
+let squares :=
+  span (lo := 2, hi := 7)
+    |> from {ops := traversal}
     |> filter even
     |> map square
     |> collect

@@ -1,4 +1,4 @@
-// Finite reference observations for chapters 29 and 31. No target program runs.
+// Finite reference observations for chapters 29, 31 and 43. No target program runs.
 let resource_choice :=
   | (id value left right : bytes) : bool -> match check_same value left 0 with
     | true -> true
@@ -161,6 +161,74 @@ let batch_model :=
     check_join (batch_outcome final) (check_join left right)
   )
 
+// A finite pull trace. A pending poll retains the cursor. An emitted
+// step-local view additionally excludes new pulls until release.
+let pull_trace :=
+  | (id : bytes) (r : case_reader) (n depth : u32) (held waiting : bool) : bytes ->
+    match peek_is r ")" with
+      | true -> match true with
+        | _ when held -> "loan"
+        | _ when waiting -> "pending"
+        | _ -> "ready"
+      | false -> (
+        let _ := check_require id (depth < 32) "trace limit";
+        let op := take_token r token_name;
+        let _ := field_end r;
+        let more := depth + 1;
+        match true with
+          | _ when check_same op "cancel" 0 -> match true with
+            | _ when held -> "release close"
+            | _ when waiting -> "cancel join close"
+            | _ -> "close"
+          | _ when check_same op "release" 0 -> match held with
+            | true -> pull_trace id r n more false false
+            | false -> "no loan"
+          | _ when held -> "loan conflict"
+          | _ when check_same op "pending" 0 -> pull_trace id r n more false true
+          | _ when check_same op "skip" 0 -> pull_trace id r n more false false
+          | _ when check_same op "emit" 0 -> match n with
+            | 0 -> "excess"
+            | _ -> pull_trace id r (n - 1) more true false
+          | _ when check_same op "fail" 0 -> "fail close"
+          | _ when check_same op "done" 0 -> match n with
+            | 0 -> "done close"
+            | _ -> "short"
+          | _ -> (let _ := check_require id false "unknown pull"; "")
+      )
+
+let pull_model :=
+  | (id : bytes) (r : case_reader) : bytes -> (
+    let n := number_field r "remaining";
+    let _ := product_open r "events";
+    let result := pull_trace id r n 0 false false;
+    let _ := product_close r;
+    result
+  )
+
+// Two contiguous workers, each with complete vectors and a scalar tail.
+// Report block and tail counts separately so no lane straddles the cut.
+let tile_model :=
+  | (out : bytes) (r : case_reader) : bytes -> (
+    let n := number_field r "extent";
+    let cut := number_field r "cut";
+    let width := number_field r "width";
+    match true with
+      | _ when width == 0 -> "zero width"
+      | _ when n < cut -> "outside"
+      | _ -> (
+        let right := n - cut;
+        let _ := reset_output out;
+        let _ := emit_decimal out (cut / width);
+        let _ := emit out 43;
+        let _ := emit_decimal out (cut % width);
+        let _ := emit out 32;
+        let _ := emit_decimal out (right / width);
+        let _ := emit out 43;
+        let _ := emit_decimal out (right % width);
+        format_copy out
+      )
+  )
+
 let resource_model :=
   | (id b out expected : bytes) : u32 -> (
     let pos := alloc 4;
@@ -169,9 +237,11 @@ let resource_model :=
     let _ := expect_text r "let";
     let _ := product_open r "target";
     let kind := name_field r "model";
-    let actual := match check_same kind "batch" 0 with
-      | true -> batch_model id r
-      | false -> match resource_choice id kind "owners" "stack" with
+    let actual := match true with
+      | _ when check_same kind "pull" 0 -> pull_model id r
+      | _ when check_same kind "tiles" 0 -> tile_model out r
+      | _ when check_same kind "batch" 0 -> batch_model id r
+      | _ -> match resource_choice id kind "owners" "stack" with
         | true -> owner_model id r
         | false -> stack_model id out r;
     let _ := expect_text r ")";
