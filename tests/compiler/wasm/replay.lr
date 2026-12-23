@@ -245,9 +245,38 @@ let engine_outcome :=
     require (equal_prefix (result, expected, length), "engine output")
   )
 
-// Lower the program to one target and run the module in the engine.
+let fuel_here :=
+  | (buf needle : bytes) (i k : u32) : bool -> match k == (size needle) with
+    | true  -> true
+    | false -> match (get (buf, i + k)) == (get (needle, k)) with
+      | true  -> fuel_here buf needle i (k + 1)
+      | false -> false
+
+let fuel_search :=
+  | (buf needle : bytes) (i n : u32) : u32 -> match true with
+    | _ when n < (i + 6)              -> require (false, "fuel constant")
+    | _ when fuel_here buf needle i 0 -> i + 1
+    | _                               -> fuel_search buf needle (i + 1) n
+
+// The offset of the five LEB bytes of the run loop's five billion fuel
+// units in the first n. Its i64.const is the only one in either module.
+let fuel_at :=
+  | (buf : bytes) (n : u32) : u32 -> fuel_search buf "\x42\x80\xe4\x97\xd0\x12" 0 n
+
+// Five padded LEB bytes of a fuel budget below 2^28, so no size moves.
+let set_fuel :=
+  | (buf : bytes) (at fuel : u32) : u32 -> (
+    let _ := put (buf, at, 128 + (fuel % 128));
+    let _ := put (buf, at + 1, 128 + ((fuel / 128) % 128));
+    let _ := put (buf, at + 2, 128 + ((fuel / 16384) % 128));
+    let _ := put (buf, at + 3, 128 + ((fuel / 2097152) % 128));
+    put (buf, at + 4, fuel / 268435456)
+  )
+
+// Lower the program to one target and run the module in the engine. A
+// nonzero fuel replaces the run loop's five billion units.
 let engine_result :=
-  | (dir data input : bytes) (status : u32) (expected : bytes) (wasi : bool) : u32 -> (
+  | (dir data input expected : bytes) (status fuel : u32) (wasi : bool) : u32 -> (
     let tool := match wasi with
       | false -> "/wasm1"
       | true  -> "/wasi1";
@@ -257,6 +286,9 @@ let engine_result :=
     let _ := invoke (dir, append_bytes (dir, tool), data, module, false, 0);
     let buf := alloc 98304;
     let n := core_checked (read_file (module, buf));
+    let _ := match fuel with
+      | 0 -> 0
+      | _ -> set_fuel buf (fuel_at buf n) fuel;
     let _ := engine_request (request, buf, n, input);
     let _ := invoke (dir, append_bytes (dir, "/engine"), request, reply, false, 0);
     engine_outcome (load_file (reply, buf)) expected status
@@ -267,8 +299,8 @@ let engine_result :=
 let observe :=
   | (dir lower data input : bytes) (status : u32) (expected : bytes) : u32 -> (
     let native := native_result (dir, lower, data, input, status, expected);
-    let core := engine_result dir data input status expected false;
-    engine_result dir data input status expected true
+    let core := engine_result dir data input expected status 0 false;
+    engine_result dir data input expected status 0 true
   )
 
 let check_native : (bytes, bytes, bytes, u32) -> u32 =
@@ -341,13 +373,55 @@ let check_image : (bytes, bytes, u32) -> u32 =
     check_target (dir, data, b, id, true)
   )
 
-// Cases 76 to 124 are the execution cases.
+// Fuel runs: an execution case in the engine with a few fuel units in
+// place of five billion. Every record costs one, so the run traps at the
+// first record that finds none left, after the output written before
+// it. Each budget sits on one side of a Write or the Halt, so a charge
+// one too high or too low for a fused body moves the output.
+// (execution case, fuel, status, output)
+let fuel_case :=
+  | (k : u32) : (u32, u32, u32, bytes) -> match k with
+    // Call, Const, Return, then Write 4th and Halt 5th.
+    | 0  -> (0, 3, 1, "")
+    | 1  -> (0, 4, 1, "A")
+    | 2  -> (0, 5, 0, "A")
+    // Four records, the Call and the load's 31 by one direct call, then
+    // Write 37th and Halt 38th.
+    | 3  -> (12, 36, 1, "")
+    | 4  -> (12, 37, 1, "A")
+    | 5  -> (12, 38, 0, "A")
+    // Two Consts, the Call and the store's 61, then Writes 67th and 70th
+    // and Halt 71st.
+    | 6  -> (21, 66, 1, "")
+    | 7  -> (21, 67, 1, "\x02")
+    | 8  -> (21, 70, 1, "\x02\x01")
+    | 9  -> (21, 71, 0, "\x02\x01")
+    // Three records and two enters of six, Write 18th, a Call of the
+    // leave and Return, seven, then Write 29th and Halt 30th.
+    | 10 -> (27, 17, 1, "")
+    | 11 -> (27, 18, 1, "B")
+    | 12 -> (27, 28, 1, "B")
+    | 13 -> (27, 29, 1, "BA")
+    | _  -> (27, 30, 0, "BA")
+
+let check_fuel :=
+  | (dir : bytes) (k : u32) : u32 -> (
+    let (id, fuel, status, expected) := fuel_case k;
+    let (b0, input, _, _) := execution_case id;
+    let data := append_bytes (dir, "/data.b0");
+    let _ := save (data, b0);
+    let core := engine_result dir data input expected status fuel false;
+    engine_result dir data input expected status fuel true
+  )
+
+// Cases 76 to 124 are the execution cases and 125 to 139 the fuel runs.
 let run_case : (bytes, bytes, u32) -> u32 =
   | (dir, lower, id) -> match id with
     | 0 -> build (dir, lower)
     | _ when id < 44 -> check_image (dir, lower, id)
     | _ when id < 76 -> check_cli (dir, id)
-    | _ -> check_execution dir lower (id - 76)
+    | _ when id < 125 -> check_execution dir lower (id - 76)
+    | _ -> check_fuel dir (id - 125)
 
 let worker_ok : process_result -> bool =
   | result -> match result with
@@ -366,10 +440,10 @@ let check_worker : (process_result, u32) -> u32 =
 
 // Fork before allocating fixtures. Only the worker changes stdin, and
 // its arena is reclaimed on exit. Reap before reusing any scratch path.
-// The last case is 124.
+// The last case is 139.
 let suite : (bytes, bytes, u32) -> u32 =
   | (dir, lower, id) -> match id with
-    | 125 -> (
+    | 140 -> (
       let message = bytes "native Wasm replay passed\n";
       let sent = transfer (false, 1, message, 0);
       require (sent == (size message), bytes "stdout")
