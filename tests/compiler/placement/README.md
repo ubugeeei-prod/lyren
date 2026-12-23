@@ -153,6 +153,10 @@ gap passes as one of these rejections.
 | missing_handler | handlers/missing_body | `with 3 (leaf 1)` lacks its handler, so `(leaf 1)` is no body either. |
 | binding_body | handlers/missing_body | A binding without the rest it scopes over is a recovered tree, unsupported. |
 | handler_failure | handlers/call | A handler whose making fails skips the body: `probe!0`, fail oom, and `r` grants nothing. |
+| nil_tag | direct | A constructor without a payload is an immediate tag: `cons (1, nil)` takes one slot, `r+N`. |
+| nil_full | second | The tag needs no slot of the full arena, and dropping the inner `cons` prints nothing for its `nil`: `r+N r!N r-N`. |
+| nil_no_alloc | no_alloc | `nil` requests nothing, so `no_alloc` accepts it. |
+| nil_payload | payload | A constructor without a payload takes none: rejected type at the argument. |
 
 ## Controls
 
@@ -211,6 +215,6 @@ ld -arch arm64 -platform_version macos 13.0 13.0 \
 ./suite LOWER0 "$PWD/work"
 ```
 
-The replay builds the parse filter and the generator, then 57 programs
-for 91 rows, and took 39 to 55 s, most of it in the system linker and
+The replay builds the parse filter and the generator, then 60 programs
+for 95 rows, and took 39 to 56 s, most of it in the system linker and
 the first run of each new executable.

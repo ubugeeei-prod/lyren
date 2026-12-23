@@ -126,10 +126,11 @@ two slots it prints `r+1`, `r+2`, `r!N`, `r-2`, `r-1`, `heap 0` and
 An input's type is `u32`, `provider` or a declared sum, applied or not. A
 function takes at most 14 inputs.
 
-Every constructor has one field or a parenthesized pair of them. A field
-is the type parameter, `u32` or a declared sum, applied or not. A field
-of the parameter holds one word, so the parameter is instantiated at
-`u32` only.
+Every constructor has no payload, one field or a parenthesized pair of
+them, as in `( | nil | cons (a, list a) )`. A field is the type
+parameter, `u32` or a declared sum, applied or not. A field of the
+parameter holds one word, so the parameter is instantiated at `u32`
+only.
 
 An expression is a `u32` literal, a local, a declared provider, `c e` or
 `c (e, e)` for a constructor, `f ()` or `f a b` with every argument,
@@ -149,7 +150,10 @@ value. Status 1 means it failed and already dropped what it held.
 
 - **Order.** Evaluate a constructor's fields once, left to right, then
   request one slot from the selected provider and move the fields into
-  it. A field is a word or a handle, so nothing larger is staged.
+  it. A field is a word or a handle, so nothing larger is staged. A
+  constructor without a payload requests no slot: its value is an
+  immediate tag, as chapter 25 permits, so `cons (1, nil)` costs one
+  slot and `nil` alone none, even under `no_alloc`.
 - **Unwinding.** An owned field, an owned local and an installed
   provider each push an entry. A request or a call that fails opens a
   group whose first arm undoes the live entries newest first: it drops
@@ -220,7 +224,9 @@ provider without capacity fails and never falls back to the heap. Each
 grant, failed request and payload cleanup prints one event: the
 provider's name, `+`, `!` or `-`, then `N` for a payload that holds a
 handle or its first word otherwise. Dropping a node reports it, then
-drops its fields right to left.
+drops its fields right to left. A constructor without a payload stores
+nothing: its value is an immediate tag from `tag_immediate`, above every
+slot's handle, which no provider grants and whose drop prints nothing.
 
 Slots are never reused, so the machine checks ownership as it runs. A
 request fills a fresh slot exactly once, and dropping a slot that is not
@@ -277,7 +283,7 @@ generator clear of a silent native trap. The frame-word and group limits
 keep each generated function within C0's 62 frame words and nesting.
 
 The arena takes 65,664 bytes beside the syntax arena. The trimmed unit
-has 65,692 of C0's 81,919 input bytes and 16,058 of its 21,999 tokens.
+has 66,527 of C0's 81,919 input bytes and 16,257 of its 21,999 tokens.
 While it still parsed its input it had 81,179 bytes and 19,799 tokens.
 The runtime holds 4,096 slots in 66,112 bytes and walks trees
 recursively for drops and the final check.
@@ -286,8 +292,7 @@ recursively for drops and the final check.
 
 Other handlers, naming a handler's input as in `let x := with h;`,
 inputs of handler type, results kept or returned, partial application
-and several clauses, constructors without a
-payload, other instantiations of a type parameter, matches, explicit
+and several clauses, other instantiations of a type parameter, matches, explicit
 region annotations, a direct initializer that names its destination,
 pinning, cancellation and direct arrays are missing. Recursive
 functions are unsupported. See the
