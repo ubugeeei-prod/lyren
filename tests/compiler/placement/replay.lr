@@ -485,24 +485,41 @@ let scenario_row :=
       | false -> program_row dir generator buffer scenarios start stop
   )
 
-// Each row's id, after the prefix of its file, then its outcome.
+// A row's line of the listing: its id, after the prefix of its file, then
+// its outcome.
+let row_line :=
+  | (dir generator buffer scenarios prefix rows : bytes) (i stop : u32) : bytes -> (
+    let (id, id_end) := text_field rows "\"id\":" i stop;
+    let name := span_bytes rows id id_end;
+    let event := (key_end rows "\"expr\":" i stop) < stop;
+    let outcome := match true with
+      | _ when event -> program_row dir generator buffer rows i stop
+      | _ -> scenario_row dir generator buffer scenarios name;
+    append_bytes (append_bytes (prefix, name), outcome)
+  )
+
+// The whole suite runs in one B0 arena of 1 MiB, and each compile keeps
+// 8 KiB of it to inspect the executable. So each row runs in a child,
+// which writes its line to the listing that fd holds open and exits, and
+// its buffers leave with it.
 let replay_rows :=
-  | (dir generator buffer listing scenarios prefix rows : bytes) (i : u32) : bytes ->
+  | (dir generator buffer scenarios prefix rows : bytes) (fd i : u32) : u32 ->
     match i < (size rows) with
-      | false -> listing
+      | false -> 0
       | true  -> (
         let stop := line_stop rows i;
-        let (id, id_end) := text_field rows "\"id\":" i stop;
-        let name := span_bytes rows id id_end;
-        let event := (key_end rows "\"expr\":" i stop) < stop;
-        let outcome := match true with
-          | _ when event -> program_row dir generator buffer rows i stop
-          | _ -> scenario_row dir generator buffer scenarios name;
-        let line := match stop == i with
-          | true  -> ""
-          | false -> append_bytes (append_bytes (prefix, name), outcome);
-        let next := append_bytes (listing, line);
-        replay_rows dir generator buffer next scenarios prefix rows (stop + 1)
+        let pid := match stop == i with
+          | true  -> 0
+          | false -> checked (host_fork 0, "row fork");
+        let _ := match true with
+          | _ when stop == i -> 0
+          | _ when pid == 0 -> (
+            let line := row_line dir generator buffer scenarios prefix rows i stop;
+            let _ := write_part (fd, line, 0, size line);
+            process_exit 0
+          )
+          | _ -> expect_exit (pid, 0, "placement row");
+        replay_rows dir generator buffer scenarios prefix rows fd (stop + 1)
       )
 
 let main :=
@@ -518,14 +535,14 @@ let main :=
     let generator := compile (dir, generate_source, "placement-generate");
     let rows := read_text "lyren/.x/tests/placement.jsonl" 16384;
     let scenarios := read_text "tests/compiler/placement/scenarios.jsonl" 16384;
-    let listed := replay_rows dir generator buffer "" scenarios "" rows 0;
     let cases := read_text "tests/compiler/placement/cases.jsonl" 16384;
-    let adjacent := replay_rows dir generator buffer listed scenarios "" cases 0;
     let handlers := read_text "lyren/.x/tests/placement/handlers.jsonl" 4096;
-    let named := "handlers/";
-    let listing := replay_rows dir generator buffer adjacent scenarios named handlers 0;
     let path := append_bytes (dir, "placement-rows.out");
-    let _ := save (path, listing);
+    let fd := checked (open_file (path, 577, 384), path);
+    let _ := replay_rows dir generator buffer scenarios "" rows fd 0;
+    let _ := replay_rows dir generator buffer scenarios "" cases fd 0;
+    let _ := replay_rows dir generator buffer scenarios "handlers/" handlers fd 0;
+    let _ := checked (host_close fd, path);
     let _ := identical ("tests/compiler/placement/rows.txt", path);
     show "placement rows passed through generated native programs\n"
   )
