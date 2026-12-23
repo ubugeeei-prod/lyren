@@ -11,8 +11,8 @@ source bytes and the observation that
 | Family | Shards | Legacy IDs |
 | --- | --- | --- |
 | EFF.STAGE | [comptime](../../tests/effects/staging/comptime.lr), [quotation](../../tests/effects/staging/quotation.lr), [conversion](../../tests/effects/staging/conversion.lr), [initialization](../../tests/effects/staging/initialization.lr) | R037–R042, R157, P04a/b, P05a/b |
-| RUN.NUM | [addition](../../tests/evaluation/numbers/addition.lr), [division](../../tests/evaluation/numbers/division.lr), [widths](../../tests/evaluation/numbers/widths.lr), [exact](../../tests/evaluation/numbers/exact.lr), [floats](../../tests/evaluation/numbers/floats.lr), [approximation](../../tests/evaluation/numbers/approximation.lr), [constructions](../../tests/evaluation/numbers/constructions.lr) | R096–R109, R125–R138, R155, P01–P03, U255, F64_1 |
-| SYN.LIT | [numerals](../../tests/syntax/literals/numerals.lr), [values](../../tests/syntax/literals/values.lr), [ranges](../../tests/syntax/literals/ranges.lr), [bytes](../../tests/syntax/literals/bytes.lr) | R189–R193, R203, P00, P10–P13, P19, X255 |
+| RUN.NUM | [addition](../../tests/evaluation/numbers/addition.lr), [division](../../tests/evaluation/numbers/division.lr), [widths](../../tests/evaluation/numbers/widths.lr), [exact](../../tests/evaluation/numbers/exact.lr), [floats](../../tests/evaluation/numbers/floats.lr), [approximation](../../tests/evaluation/numbers/approximation.lr), [constructions](../../tests/evaluation/numbers/constructions.lr) | R096–R121, R123, R125–R138, R155, P01–P03, U255, F64_1 |
+| SYN.LIT | [numerals](../../tests/syntax/literals/numerals.lr), [values](../../tests/syntax/literals/values.lr), [ranges](../../tests/syntax/literals/ranges.lr), [bytes](../../tests/syntax/literals/bytes.lr) | R124, R189–R193, R203, P00, P10–P13, P19, X255 |
 
 ## Reading a case
 
@@ -203,3 +203,16 @@ constructions law by law. Moving a case kept its ID. The literal adapter
 answers `unsupported` for all thirteen. R097 stops the dependent checker
 at its fraction (E30), and spelled `let x : f32 := f32 1.5` the next
 checker rejects `f32` as `scope`, so no stage knows the float types yet.
+
+## Conversions
+
+The book's inference and conversion laws R110–R124 are numeric rules
+too, so all but R122 joined the RUN.NUM shards of their concept: ties,
+pi at binary32 and strict order in floats.lr, the rational default,
+immediate storage and exact scaling in exact.lr, comptime folding in
+widths.lr, rounding error, the sine lemma and explicit approximation in
+approximation.lr, and static shapes and units in constructions.lr.
+R124's literal at the nominal `yen` joined SYN.LIT's ranges. R122, the
+dispatch of known dictionaries, belongs to chapter 9 and stays in
+tests/cases for a slice of its own. The literal adapter answers
+`unsupported` for all fourteen.
