@@ -81,6 +81,7 @@ harness or host self-test entry belongs in this translation unit.
 | 109–113 | A Jump into an enter, an enter at depths 4,093 and 4,094, and an enter that ends the image, whole and without its Store |
 | 114–118 | Calls of the word load and store after 4,095 and 4,096 return addresses, and a Call of the load's second record, which must stay an ordinary Call |
 | 119–122 | A leave entered by Jump, whose Return finds no address, a leave without its Return that must stay record by record, and a leave at depths 4,093 and 4,094 |
+| 123–124 | Constants on both sides of every signed LEB width, positive and negative, written as four bytes each, and a Jump, Call and Zero to targets 8,192, 63, 8,191 and 64 in an 8,195-record image |
 
 [Cases](cases.lr) independently classify B0 before either emitter sees it.
 Malformed B0 must cause exit 1 with empty stdout and stderr on both
@@ -91,8 +92,10 @@ reach the seed.
 order and lengths, canonical unsigned LEBs, types, imports, function
 signatures, table, memory, globals, exports, every element index, every
 body length and instruction sequence, WASI iovec data and exact EOF. It
-decodes the emitter's padded five-byte signed immediates against the B0
-operands. The guard check belongs to the address helper itself. It
+decodes each signed immediate against the B0 operand and rejects any
+encoding with a redundant last byte, and each direct call's index as a
+canonical unsigned LEB. The guard check belongs to the address helper
+itself. It
 builds C0's word load and store from the pieces that the calling
 convention names, spells both frame steps, and expects the slot helper
 or frame step body exactly where one starts and a direct call of the
@@ -106,7 +109,7 @@ the two core binaries and planning. It does not package components.
 
 ## Execution in the reference engine
 
-Cases 18, 19, 21 and 76 to 122 run each program three ways: natively
+Cases 18, 19, 21 and 76 to 124 run each program three ways: natively
 through `LOWER0`, and as the wasm1 module and the WASI command in the
 reference engine. All three must give the status and output that the
 case states from the B0 draft. Halt is status 0 and a trap status 1. The

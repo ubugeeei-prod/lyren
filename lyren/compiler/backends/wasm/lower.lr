@@ -53,7 +53,7 @@ let valid : (bytes, u32) -> bool =
 // adapters, the bodies of the two slot helpers and the two frame steps,
 // the patterns that select them and the two direct calls into the slot
 // helpers. The first byte of each slot is its body size. A marker ff
-// expands to a padded five-byte signed LEB.
+// stands for the record's immediate.
 let slot : u32 -> u32 =
   | op -> op * 256
 
@@ -235,9 +235,8 @@ let frame_steps : bytes -> u32 =
 
 // A Call into a slot helper pushes its return address and calls the
 // helper's function directly, so the helper's first record needs no
-// dispatch. Its marker is that function's index: below 2^27 a padded
-// signed LEB is also a valid unsigned one. The Call then charges the
-// helper's records, 31 for the load and 61 for the store.
+// dispatch. Its marker is that function's index. The Call then charges
+// the helper's records, 31 for the load and 61 for the store.
 let helper_call : (bytes, u32, u32) -> u32 =
   | (t, op, charge) -> (
     let call = template (t, op, 16, 268444416, 1107234820, 184755231, 0, 0, 0, 0, 0);
@@ -343,12 +342,29 @@ let leb_width : u32 -> u32 =
     | _ when n < 16384 -> 2
     | _ -> 3
 
-let signed : (u32, u32) -> u32 =
-  | (n, left) -> match left with
-    | 1 -> match n < 8 with
-      | true -> write n
-      | false -> write (112 + n)
-    | _ -> (let lo = write (128 + (n % 128)); signed (n / 128, left - 1))
+// The bytes of the shortest signed LEB for n read as i32.
+let signed_width : u32 -> u32 =
+  | n -> match true with
+    | _ when n < 64 -> 1
+    | _ when n < 8192 -> 2
+    | _ when n < 1048576 -> 3
+    | _ when n < 134217728 -> 4
+    | _ when n < 2147483648 -> 5
+    | _ when 4294967231 < n -> 1
+    | _ when 4294959103 < n -> 2
+    | _ when 4293918719 < n -> 3
+    | _ when 4160749567 < n -> 4
+    | _ -> 5
+
+// Below five bytes the unsigned divisions leave the sign in bit 6 of the
+// last byte. A fifth byte repeats it in bits 4 to 6.
+let signed : (u32, u32, u32) -> u32 =
+  | (n, left, width) -> match left with
+    | 1 -> match true with
+      | _ when width < 5 -> write (n % 128)
+      | _ when n < 8 -> write n
+      | _ -> write (112 + n)
+    | _ -> (let lo = write (128 + (n % 128)); signed (n / 128, left - 1, width))
 
 let emit : (bytes, u32) -> u32 =
   | (b, i) -> match i == (size b) with
@@ -455,58 +471,86 @@ let wasi_header : u32 -> u32 =
     elements (n, true)
   )
 
-let stream : (bytes, u32, u32, u32) -> u32 =
-  | (table, i, count, arg) -> match count with
+// The marker of a Const, Jump, Zero or Call is the shortest signed LEB
+// of its operand. A direct call's is the shortest unsigned LEB of the
+// callee's function index. A template's size counts the marker as five.
+let marked : u32 -> bool =
+  | op -> match op with
+    | 1 -> true
+    | 12 -> true
+    | 13 -> true
+    | 14 -> true
+    | 37 -> true
+    | 38 -> true
+    | _ -> false
+
+let marker_width : (u32, u32) -> u32 =
+  | (op, value) -> match op with
+    | 37 -> leb_width value
+    | 38 -> leb_width value
+    | _ -> signed_width value
+
+let marker : (u32, u32) -> u32 =
+  | (op, value) -> match op with
+    | 37 -> leb value
+    | 38 -> leb value
+    | _ -> (let width = signed_width value; signed (value, width, width))
+
+let stream : (bytes, u32, u32, u32, u32) -> u32 =
+  | (table, i, count, op, value) -> match count with
     | 0 -> 0
     | _ -> (
       let byte = get (table, i);
       let remaining = match byte with
-        | 255 -> (let value = signed (arg, 5); count - 5)
-        | _ -> (let value = write byte; count - 1);
-      stream (table, i + 1, remaining, arg)
+        | 255 -> (let written = marker (op, value); count - 5)
+        | _ -> (let written = write byte; count - 1);
+      stream (table, i + 1, remaining, op, value)
     )
 
 let size_of : (bytes, u32) -> u32 =
   | (table, op) -> get (table, slot op)
 
-// Function i: a shared function, then one per record.
-let function_op : (bytes, bytes, u32, u32, u32) -> u32 =
+// The emitted size of a body, with its marker's own width.
+let body_size : (bytes, u32, u32) -> u32 =
+  | (table, op, value) -> match marked op with
+    | true -> ((size_of (table, op)) - 5) + (marker_width (op, value))
+    | false -> size_of (table, op)
+
+// Function i, a shared function and then one per record: its template
+// and its marker's value. A direct call's names the callee's function,
+// the record after both imports and the shared functions.
+let function_parts : (bytes, bytes, u32, u32, u32) -> (u32, u32) =
   | (image, table, shared, i, count) -> match i < shared with
-    | true -> 20 + i
-    | false -> lowered_op (image, table, i - shared, count - shared)
+    | true -> (20 + i, 0)
+    | false -> (
+      let index = i - shared;
+      let op = lowered_op (image, table, index, count - shared);
+      let operand = read_word (image, (record index) + 1);
+      let value = match op with
+        | 37 -> operand + (2 + shared)
+        | 38 -> operand + (2 + shared)
+        | _ -> operand;
+      (op, value)
+    )
 
 // A body of 128 bytes or more has a two-byte size.
 let code_size : (bytes, bytes, u32, u32, u32, u32) -> u32 =
   | (image, table, shared, i, count, total) -> match i == count with
     | true -> total
     | false -> (
-      let op = function_op (image, table, shared, i, count);
-      let length = size_of (table, op);
+      let (op, value) = function_parts (image, table, shared, i, count);
+      let length = body_size (table, op, value);
       let framed = (total + (leb_width length)) + length;
       code_size (image, table, shared, i + 1, count, framed)
     )
-
-// A direct call's marker names the callee's function: its record after
-// both imports and the shared functions. Other markers carry the
-// record's operand.
-let marker_value : (u32, u32, u32) -> u32 =
-  | (op, operand, shared) -> match op with
-    | 37 -> operand + (2 + shared)
-    | 38 -> operand + (2 + shared)
-    | _ -> operand
 
 let lower : (bytes, bytes, u32, u32, u32) -> u32 =
   | (image, table, shared, i, count) -> match i == count with
     | true -> 0
     | false -> (
-      let op = function_op (image, table, shared, i, count);
-      let operand = match i < shared with
-        | true -> 0
-        | false -> read_word (image, (record (i - shared)) + 1);
-      let length = size_of (table, op);
-      let start = leb length;
-      let arg = marker_value (op, operand, shared);
-      let code = stream (table, (slot op) + 1, length, arg);
+      let (op, value) = function_parts (image, table, shared, i, count);
+      let start = leb (body_size (table, op, value));
+      let code = stream (table, (slot op) + 1, size_of (table, op), op, value);
       lower (image, table, shared, i + 1, count)
     )
 

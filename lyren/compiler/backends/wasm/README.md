@@ -62,7 +62,10 @@ Each B0 instruction becomes a Wasm function in a private table. The run
 loop advances the program counter before dispatch. Jumps set the next
 index and calls push return indices to a separate stack. There is no
 runtime B0 decoder. This design trades function count and indirect-call
-overhead for simple lowering of arbitrary control flow.
+overhead for simple lowering of arbitrary control flow. A constant or
+branch target is the shortest signed LEB of the B0 operand, and a direct
+call's function index the shortest unsigned LEB, so each body's size
+follows its operand.
 
 C0 reads every local through a 31-record word load and writes it through
 a 61-record word store, both placed after the entry Jump and both
