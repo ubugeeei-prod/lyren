@@ -108,21 +108,45 @@ let first_token :=
 
 // A clause list, a match, a sequence or a sum needs line breaks, and so
 // does a group that contains one outside a string.
-let layout_broken :=
-  | (b : bytes) (node : u32) : bool -> match node with
-    | 0 -> false
+let layout_breaks :=
+  | (kind : u32) : bool -> match true with
+    | _ when kind == tree_clauses  -> true
+    | _ when kind == tree_match    -> true
+    | _ when kind == tree_sequence -> true
+    | _ when kind == tree_sum      -> true
+    | _ -> false
+
+// One pass from the root writes 1 into byte 3 of each node record, which
+// the parser leaves zero, when the node or one below it outside a string
+// breaks. A group then reads the answer for its whole subtree instead of
+// walking that subtree again at every level of nesting.
+let layout_mark :=
+  | (b : bytes) (node : u32) : u32 -> (
+    let kind := node_kind b node;
+    let below := match kind == tree_string with
+      | true  -> 0
+      | false -> layout_mark_all b (first_child b node) 0;
+    let marked := match layout_breaks kind with
+      | true  -> 1
+      | false -> below;
+    let _ := put (b, node + 3, marked);
+    marked
+  )
+
+// Mark a node and its later siblings, and return 1 when any of them breaks.
+let layout_mark_all :=
+  | (b : bytes) (node found : u32) : u32 -> match node with
+    | 0 -> found
     | _ -> (
-      let kind := node_kind b node;
-      match true with
-        | _ when kind == tree_string   -> layout_broken b (next_sibling b node)
-        | _ when kind == tree_clauses  -> true
-        | _ when kind == tree_match    -> true
-        | _ when kind == tree_sequence -> true
-        | _ when kind == tree_sum      -> true
-        | _ -> match layout_broken b (first_child b node) with
-          | true  -> true
-          | false -> layout_broken b (next_sibling b node)
+      let marked := layout_mark b node;
+      let any := match marked with
+        | 1 -> 1
+        | _ -> found;
+      layout_mark_all b (next_sibling b node) any
     )
+
+let layout_marked :=
+  | (b : bytes) (node : u32) : bool -> (get (b, node + 3)) == 1
 
 let layout_children :=
   | (b : bytes) (node line : u32) : u32 -> match node with
@@ -333,7 +357,7 @@ let layout_group :=
   | (b : bytes) (node line : u32) : u32 -> (
     let content := first_child b node;
     let close := token_at b ((node_end b node) - 1) 0 (token_count b);
-    let broken := match layout_broken b content with
+    let broken := match layout_marked b node with
       | true  -> true
       | false -> layout_commented b ((first_token b node) + 1) close;
     match broken with
@@ -583,6 +607,7 @@ let syntax_lay_out :=
     let _ := set_layout b 0 layout_line 0;
     let _ := set_layout b ((token_count b) - 1) layout_line 0;
     let _ := store_word b layout_comment_next 0;
+    let _ := layout_mark b root;
     layout_root b root
   )
 
