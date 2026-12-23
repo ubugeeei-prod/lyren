@@ -42,8 +42,28 @@ let fold_literals :
 A blank line, a line in column one or an indented clause starting with `|`
 ends a signature that has no definition, so a broken declaration never
 takes in the declarations after it. A declaration without a type, such as
-`let shape := ( ... )`, shows only its name. The page never shows a
-definition body.
+`let shape := ( ... )` or `let base := 33`, shows only its name.
+
+A definition by clauses without a declared type, where `:=` ends the line
+and the next line starts a clause, shows each clause head instead. A head
+runs from its `|` to the first `->` outside brackets, on as many lines as
+it takes, so typed clauses state their inputs and result.
+
+```lr
+/// The checked sum of two words.
+let checked_add :=
+  | (a : u32, b : u32) : checked_u32 -> (
+    let sum := a + b;
+    match sum < a with
+      | true  -> overflow
+      | false -> exact sum
+  )
+```
+
+This entry shows `let checked_add` and `  | (a : u32, b : u32) : checked_u32`.
+Only lines that start with `|` at the indentation of the first clause begin
+a head. Deeper lines, such as the arms of a `match`, belong to a body. The
+page never shows a definition body.
 
 The command reads one source file or standard input without compiling or
 running it. It accepts up to 81,919 bytes and rejects NUL. Use UTF-8 for
