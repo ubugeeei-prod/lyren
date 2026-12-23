@@ -6,19 +6,26 @@ let checker_hash :=
 let inspect :=
   | (request : u32, inherit : bool) -> (
     let dst := io_result (host_memfd "query\x00");
+
     let pid := io_result (host_fork 0);
+
     match pid with
       | 0 -> (
         let _ := io_result (host_dup (dst, 1));
+
         let _ := io_result (host_close 3);
+
         let args := buffer request;
+
         let _ := match inherit with
           | true  -> host_command args
           | false -> host_exec args;
+
         (process_exit 127, 0)
       )
       | _ -> (
         let status := io_result (host_wait pid);
+
         (status, read_fd dst)
       )
   )
@@ -26,8 +33,11 @@ let inspect :=
 let inherited :=
   | (key : bytes) -> (
     let name := slice (literal key, 0, (size key) - 1);
+
     let cmd := separate (literal "/usr/bin/printenv", name);
+
     let (status, data) := inspect (cmd, true);
+
     match status with
       | 256 -> 0
       | 0   -> slice (data, 0, (length data) - 1)
@@ -37,6 +47,7 @@ let inherited :=
 let number :=
   | (b : bytes, i : u32, radix : u32, value : u32) : (u32, u32) -> (
     let digit := (get (b, i)) - 48;
+
     match digit < radix with
       | true  -> number (b, i + 1, radix, (value * radix) + digit)
       | false -> (value, i + 1)
@@ -47,11 +58,17 @@ let number :=
 let classify :=
   | (row : u32) -> (
     let (status, user) := inspect (literal "/usr/bin/id\x00-u", false);
+
     let _ := io_ensure (status == 0, "Cannot identify current user.\n");
+
     let (uid, _) := number (buffer user, 0, 10, 0);
+
     let b := buffer row;
+
     let (owner, start) := number (b, 0, 10, 0);
+
     let (mode, end) := number (b, start, 8, 0);
+
     file_kind (owner, uid, mode, (get (b, end)) == 48)
   )
 
@@ -64,15 +81,21 @@ let without_trailing_slash :=
 let path_kind :=
   | (path : u32) : u32 -> (
     let n := without_trailing_slash (buffer path, length path);
+
     let target := slice (path, 0, n);
+
     let probe := host_open (133120, 0, buffer target);
+
     match true with
       | _ when missing (0 - probe) -> 0
       | _ when 2147483647 < probe  -> 3
       | _ -> (
         let _ := io_result (host_close probe);
+
         let cmd := literal "/usr/bin/stat\x00-f\x00%u %p %z\x00";
+
         let (status, row) := inspect (append (cmd, target), false);
+
         match status with
           | 0 -> classify row
           | _ -> invalid (target, "Cannot inspect tool metadata.")
@@ -82,14 +105,18 @@ let path_kind :=
 let query_kind :=
   | (path : u32) -> (
     let b := alloc 1;
+
     let _ := put (b, 0, path_kind path);
+
     write_all (1, b, 0, 1)
   )
 
 let query_realpath :=
   | (path : u32) -> (
     let cmd := separate (literal "/usr/bin/readlink\x00-fn", path);
+
     let (status, data) := inspect (cmd, false);
+
     match status with
       | 0 -> out data
       | _ -> invalid (path, "Cannot resolve tool path.")
@@ -100,20 +127,27 @@ let query_realpath :=
 let macho_path :=
   | (path : u32, kind : u32) : u32 -> (
     let fd := host_open (133120, 0, buffer path);
+
     let header := alloc 33;
+
     let n := match fd < 2147483648 with
       | false -> 0
       | true  -> (
         let count := host_read (fd, 0, 33, header);
+
         let _ := host_close fd;
+
         count
       );
+
     let arm64 := "\xcf\xfa\xed\xfe\x0c\x00\x00\x01";
+
     let valid := match n == 33 with
       | false -> false
       | true  -> match equal_chunk (header, 0, arm64, 0, 8) with
         | false -> false
         | true  -> (load_word (header, 12)) == kind;
+
     match valid with
       | true  -> 0
       | false -> invalid (path, "Expected an arm64 Mach-O file of the requested type.")
@@ -126,18 +160,29 @@ let macho_path :=
 let link_object :=
   | (program : u32) : u32 -> (
     let object := append (program, literal ".o");
+
     let staged := append (program, literal ".link");
+
     let _ := macho_path (object, 1);
+
     let ld := "/usr/bin/ld\x00-arch\x00arm64\x00-platform_version\x00macos\x00";
+
     let flags := cat (literal ld, literal "13.0\x0013.0\x00-syslibroot\x00", sdk_dir 0);
+
     let files := separate (staged, object);
+
     let args := cat (flags, literal "\x00-lSystem\x00-o\x00", files);
+
     let (linked, _) := inspect (args, true);
+
     let _ := match linked with
       | 0 -> macho_path (staged, 2)
       | _ -> invalid (staged, "The system linker failed.");
+
     let cmd := append (literal "/bin/mv\x00-f\x00", separate (staged, program));
+
     let (moved, _) := inspect (cmd, false);
+
     match moved with
       | 0 -> 0
       | _ -> invalid (program, "Cannot publish the linked program.")
@@ -152,27 +197,44 @@ let link_object :=
 let lowered_program :=
   | (_ : u32) -> (
     let header := alloc 4;
+
     let _ := read_all (0, header, 0, 4);
+
     let mktemp := literal "/usr/bin/mktemp\x00-d\x00/private/tmp/lr.XXXXXXXX";
+
     let (made, line) := inspect (mktemp, false);
+
     let _ := match made with
       | 0 -> 0
       | _ -> failure (literal "Cannot create a program directory.");
+
     let dir := slice (line, 0, (length line) - 1);
+
     let program := append (dir, literal "/program");
+
     let object := append (program, literal ".o");
+
     let fd := io_result (host_open (133697, 384, buffer object));
+
     let _ := copy_input (fd, load_word (header, 0), alloc 32768);
+
     let _ := io_result (host_close fd);
+
     let pid := io_result (host_fork 0);
+
     match pid with
       | 0 -> link_and_run program
       | _ -> (
         let status := io_result (host_wait pid);
+
         let staged := append (program, literal ".link");
+
         let files := separate (program, separate (object, staged));
+
         let _ := inspect (append (literal "/bin/rm\x00-f\x00", files), false);
+
         let _ := inspect (append (literal "/bin/rmdir\x00", dir), false);
+
         match status % 128 with
           | 0 -> process_exit (status / 256)
           | _ -> process_exit (128 + (status % 128))
@@ -185,8 +247,11 @@ let copy_input :=
     | 0 -> 0
     | _ -> (
       let k := chunk (n, size b);
+
       let _ := read_all (0, b, 0, k);
+
       let _ := write_all (fd, b, 0, k);
+
       copy_input (fd, n - k, b)
     )
 
@@ -195,8 +260,11 @@ let copy_input :=
 let link_and_run :=
   | (program : u32) : u32 -> (
     let _ := link_object program;
+
     let _ := io_result (host_close 3);
+
     let _ := host_exec (buffer program);
+
     process_exit 127
   )
 
@@ -205,21 +273,29 @@ let link_and_run :=
 let sdk_dir :=
   | (_ : u32) : u32 -> (
     let query := literal "/usr/bin/xcrun\x00--sdk\x00macosx\x00--show-sdk-path";
+
     let (status, reply) := inspect (query, true);
+
     let b := buffer reply;
+
     let end := sdk_end (b, 0);
+
     let count := match get (b, end) with
       | 10 -> end + 1
       | _  -> end;
+
     let absolute := match status with
       | 0 -> (get (b, 0)) == 47
       | _ -> false;
+
     let single := match absolute with
       | true  -> count == (length reply)
       | false -> false;
+
     let _ := match single with
       | true  -> 0
       | false -> failure (literal "Expected an absolute macOS SDK path from xcrun.");
+
     slice (reply, 0, end)
   )
 
@@ -234,9 +310,11 @@ let inventory :=
         | 10 -> inventory (b, start, i + 1, false, fd)
         | 0  -> (
           let _ := put (b, i, 10);
+
           let _ := match clean with
             | false -> 0
             | true  -> write_all (fd, b, start, (i + 1) - start);
+
           inventory (b, i + 1, i + 1, true, fd)
         )
         | _ -> inventory (b, start, i + 1, clean, fd)
@@ -245,14 +323,22 @@ let inventory :=
 let entry_names :=
   | (path : u32) : u32 -> (
     let cmd := separate (literal "/usr/bin/find\x00-s", path);
+
     let options := literal "-mindepth\x001\x00-maxdepth\x001\x00-print0";
+
     let (status, data) := inspect (separate (cmd, options), false);
+
     let _ := match status with
       | 0 -> 0
       | _ -> invalid (path, "Cannot list tool directory.");
+
     let b := alloc (length data);
+
     let _ := read_all (data_fd 0, b, 0, size b);
+
     let rows := io_result (host_memfd "names\x00");
+
     let _ := inventory (b, 0, 0, true, rows);
+
     read_fd rows
   )
