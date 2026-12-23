@@ -163,6 +163,8 @@ Each case changes one thing next to a row or another case.
 | [lend_cell](cases/lend_cell.lr) | cell_view | A clause writes an owner's cell through `cell.set`, which only lends it. |
 | [future_lend](cases/future_lend.lr) | future_view | A future that only lends an owner's handle is awaited while the handle lives. |
 | [lend_nested](cases/lend_nested.lr) | capture_lend | A use five expressions deep is beyond the walk: `unsupported 5`. |
+| [capture_kept_reader](cases/capture_kept_reader.lr) | capture_lend | A clause value that reads `h` goes to `reserve` beside `h` for a `mut` input, so the call never starts: `invalid 6`. The checker accepts it. |
+| [capture_unnamed_reader](cases/capture_unnamed_reader.lr) | capture_kept_reader | The clause value captures `h` but never names it, so it keeps no reader, and `reserve` runs: `value 5`. |
 | [lend_frames](cases/lend_frames.lr) | depth_within | The walk at the depth limit fits in B0's native frames, and the call then ends with `limit 7`. |
 | [capture_consume](cases/capture_consume.lr) | capture_resource | A called clause moves its owned handle into `use`. |
 | [capture_twice](cases/capture_twice.lr) | capture_consume | A second call finds the owned handle moved out: `invalid 1`. The checker accepts it. |
@@ -270,6 +272,11 @@ Each of these changes made the replay fail when its cases were added.
 - Stopping the placement of owned captures without ending the run, as
   #1160 did. Case capture_budget then leaves owners half moved, and
   the run ends `invalid 3` at the end of the program instead of `limit 6`.
+- Not looking into the other inputs of a call that starts with a `mut`
+  input. Case capture_kept_reader then runs to `value 0`, as before
+  kept readers counted.
+- Counting every capture of the resource, named in the body or not.
+  Case capture_unnamed_reader then ends `invalid 6` too.
 - Treating a view like an owner when a clause value, a future or a
   partial application is made. Cases capture_view, future_view,
   cell_view and partial_view then end `unsupported 5`, as before views
@@ -420,6 +427,5 @@ printf L | cat - image | ./evaluator
 ```
 
 On darwin-01 a replica of the suite's harness, whose `build` links
-Mach-O objects with the system linker, ran the whole suite in 34.1 s
-while the six other evaluator suites ran, including five compilations
-and 120 programs.
+Mach-O objects with the system linker, ran the whole suite in 15.2 s,
+including five compilations and 122 programs.
