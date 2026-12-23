@@ -17,10 +17,14 @@ let legacy_shard :=
   | (8 : u32)  : bytes -> "evaluation/numbers/exact.lr"
   | (9 : u32)  : bytes -> "evaluation/numbers/floats.lr"
   | (10 : u32) : bytes -> "evaluation/numbers/widths.lr"
-  | (11 : u32) : bytes -> "syntax/literals/bytes.lr"
-  | (12 : u32) : bytes -> "syntax/literals/numerals.lr"
-  | (13 : u32) : bytes -> "syntax/literals/ranges.lr"
-  | (14 : u32) : bytes -> "syntax/literals/values.lr"
+  | (11 : u32) : bytes -> "evaluation/terms/application.lr"
+  | (12 : u32) : bytes -> "evaluation/terms/clauses.lr"
+  | (13 : u32) : bytes -> "evaluation/terms/order.lr"
+  | (14 : u32) : bytes -> "evaluation/terms/sharing.lr"
+  | (15 : u32) : bytes -> "syntax/literals/bytes.lr"
+  | (16 : u32) : bytes -> "syntax/literals/numerals.lr"
+  | (17 : u32) : bytes -> "syntax/literals/ranges.lr"
+  | (18 : u32) : bytes -> "syntax/literals/values.lr"
   | (_ : u32)  : bytes -> ""
 
 // A JSON member that follows the one before it.
@@ -32,15 +36,40 @@ let legacy_member :=
     quote (value, 0, size value)
   )
 
+// The texts of a trace, each ended by a line break, as the elements of a
+// JSON array. The first text starts at offset 0.
+let legacy_trace_texts :=
+  | (items : bytes) (from i : u32) : u32 -> match i < (size items) with
+    | false -> 0
+    | true  -> match get (items, i) with
+      | 10 -> (
+        let _ := match from with
+          | 0 -> 0
+          | _ -> emit ", ";
+        let _ := quote (items, from, i - from);
+        legacy_trace_texts items (i + 1) (i + 1)
+      )
+      | _  -> legacy_trace_texts items from (i + 1)
+
+let legacy_trace_member :=
+  | (observe items : bytes) : u32 -> (
+    let _ := emit ", ";
+    let _ := quote (observe, 0, size observe);
+    let _ := emit ": [";
+    let _ := legacy_trace_texts items 0 0;
+    emit "]"
+  )
+
 // What the ID observes, as the expect object of tests/cases.jsonl.
 let legacy_expect_object :=
-  | (legacy_expect (status, observe, value) : legacy_expect) : u32 -> (
+  | (legacy_expect (status, observe, value, listed) : legacy_expect) : u32 -> (
     let _ := legacy_member "observe" observe;
     let _ := emit ", \"expect\": {\"status\": ";
     let _ := quote (status, 0, size status);
-    let _ := match legacy_same observe "check" with
-      | true  -> 0
-      | false -> legacy_member observe value;
+    let _ := match true with
+      | _ when legacy_same observe "check" -> 0
+      | _ when listed                      -> legacy_trace_member observe value
+      | _                                  -> legacy_member observe value;
     emit "}}\n"
   )
 
@@ -81,6 +110,10 @@ let legacy_case_rows :=
     legacy_alias_row dir point_id c
   )
 
+let legacy_case_name :=
+  | (legacy_case (id, ids, form, context, digest, source, expected) : legacy_case)
+    : bytes -> id
+
 // The cases of one shard, which share the family of its first case.
 let legacy_shard_rows :=
   | (dir : bytes) (r : legacy_reader) (taken : legacy_taken) (family : bytes)
@@ -88,9 +121,9 @@ let legacy_shard_rows :=
       | false -> cases_read
       | true  -> (
         let c := legacy_next_case r taken family;
-        let legacy_case (id, ids, form, context, digest, source, expected) := c;
         let _ := legacy_case_rows dir c;
-        legacy_shard_rows dir r taken (legacy_family id) (cases_read + 1)
+        let next_family := legacy_family (legacy_case_name c);
+        legacy_shard_rows dir r taken next_family (cases_read + 1)
       )
 
 // Read every shard into the same buffer and return the number of cases.

@@ -409,15 +409,43 @@ let legacy_aliases :=
   )
 
 // The status, then the observation that the legacy protocol names, check
-// for a status alone, and the value that it observes.
-let legacy_expect := new (bytes, bytes, bytes)
+// for a status alone, and the value that it observes: one text, or the
+// texts of a trace, each followed by a line break, when the last field is
+// true.
+let legacy_expect := new (bytes, bytes, bytes, bool)
 
 let legacy_status :=
   | (status : bytes) : bool -> match legacy_same status "accepted" with
     | true  -> true
     | false -> legacy_same status "rejected"
 
-// A value of any observation but check, which a status alone states.
+// The texts of a trace up to its closing parenthesis, in order. A lone
+// text takes a comma after it, since one text in parentheses is a text.
+let legacy_items :=
+  | (r : legacy_reader) (items : bytes) : bytes -> match legacy_next r ")" with
+    | true  -> items
+    | false -> (
+      let item := legacy_string r;
+      let lone := match size items with
+        | 0 -> legacy_next r ")"
+        | _ -> false;
+      let _ := match lone with
+        | true  -> legacy_refuse r (legacy_at r) "a lone text of a trace without a comma"
+        | false -> legacy_field_end r;
+      let taken := append_bytes (items, append_bytes (item, "\n"));
+      legacy_items r taken
+    )
+
+let legacy_trace :=
+  | (r : legacy_reader) : bytes -> (
+    let _ := legacy_take r "(";
+    let items := legacy_items r "";
+    let _ := legacy_take r ")";
+    items
+  )
+
+// A value of any observation but check, which a status alone states: a
+// text, or a trace of texts in parentheses.
 let legacy_observed :=
   | (r : legacy_reader) (status : bytes) : legacy_expect -> (
     let observe := legacy_name r;
@@ -428,11 +456,14 @@ let legacy_observed :=
       | true  -> legacy_refuse r (legacy_at r) "a value named check or status"
       | false -> 0;
     let _ := legacy_take r ":=";
-    let value := legacy_string r;
+    let listed := legacy_next r "(";
+    let value := match listed with
+      | true  -> legacy_trace r
+      | false -> legacy_string r;
     let _ := legacy_field_end r;
     let accepted := legacy_same status "accepted";
     let _ := legacy_require r accepted "a value without accepted";
-    legacy_expect (status, observe, value)
+    legacy_expect (status, observe, value, listed)
   )
 
 // expect := (status) for a check, or (status := accepted, KIND := value)
@@ -444,7 +475,7 @@ let legacy_expectation :=
     let status := legacy_name_field r "status";
     let _ := legacy_require r (legacy_status status) "expected accepted or rejected";
     let expected := match legacy_next r ")" with
-      | true  -> legacy_expect (status, "check", "")
+      | true  -> legacy_expect (status, "check", "", false)
       | false -> legacy_observed r status;
     let _ := legacy_take r ")";
     let _ := legacy_field_end r;
