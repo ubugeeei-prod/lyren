@@ -12,6 +12,7 @@ Each shard groups the cases that share a rule.
 | [formation.lr](formation.lr) | The universe of a dependent function, pair or path type. |
 | [maxima.lr](maxima.lr) | Maxima compare by their canonical form, also in the function types formed in them. |
 | [constraints.lr](constraints.lr) | Level unknowns and their constraints. |
+| [eligible.lr](eligible.lr) | An unbound one-letter name in a level of a signature is a level parameter. |
 | [instances.lr](instances.lr) | Each use of a schema instantiates it afresh. |
 | [implicit.lr](implicit.lr) | An implicit input takes its type and level from the next argument. |
 | [named.lr](named.lr) | A named argument fills an implicit input or a level. |
@@ -61,7 +62,7 @@ comment above it names what the dependent fragment still lacks.
 
 ## Adding a case
 
-Take the next unused serial, TYP.LEVEL.073 at this revision. Put the
+Take the next unused serial, TYP.LEVEL.083 at this revision. Put the
 case after the scenario that it stands next to, in the shard of its rule.
 Raise `level_count` in the [replay](../../../../../tests/compiler/levels/replay.lr),
 and list a new shard in `level_shard`.

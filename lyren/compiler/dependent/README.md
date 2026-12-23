@@ -265,9 +265,25 @@ input from the expected type under the signature's name, so
 checks. The leading level binders of a signature form a schema, as those
 of a clause do, so the chapter's `id` can be declared as
 `forall {u : level} -> forall {a : type u} -> forall (x : a) -> a` with
-the clause `| (x : a) -> x`. Schemas convert binder by binder. Bare `type`
-without a level, generalization and constraints between unknown levels
-are not supported.
+the clause `| (x : a) -> x`. Schemas convert binder by binder.
+
+[Eligible signature names](../../.x/spec/10-elaboration.md#which-names-can-be-omitted)
+abbreviate level binders. While a declaration's signature checks, a
+one-letter name `a` to `z` in a level that no local or global binds
+becomes a level parameter at its first occurrence, so
+`forall {a : type u} -> forall (x : a) -> a` declares the same schema as
+`forall {u : level} -> forall {a : type u} -> forall (x : a) -> a`. Such
+names become implicit level binders after the written leading ones, in
+the order of their first occurrence, and later occurrences share them.
+A binder of the signature reserves its name, so a level inserted for that
+name, even in the binder's own domain, was a forward reference (E32
+there). A longer name stays unbound, a known binding of another kind is
+not reinterpreted (E34) and an inserted level cannot also be a type
+(E34). The word at 65600 holds the chain of inserted levels, which ends
+at 1, and zero there means no signature. The inputs and result of a
+clause insert no binders yet, and neither does a free type name such as
+`a` in `a -> a`. Bare `type` without a level, generalization and
+constraints between unknown levels are not supported.
 
 A [named argument](../../.x/spec/10-elaboration.md#binding-update-and-equality)
 such as `keep {u := 2} 3` or `id {u := 1} {a := type 0} nat` fills the
@@ -390,6 +406,8 @@ running it and writes one line of JSON. The line is wrapped here.
   one shared domain share a line, as in `a b : type u`. A written usage
   stays with its name, as in `n @ 0`. An inner binder with the same
   spelling marks the outer one with `✝`, since source can no longer name it.
+  Inside a signature the list leaves out the levels inserted for its
+  [eligible names](#implicit-inputs), which only the checked type shows.
 - `goal` is the expected type. A call head or an annotation that the
   checker synthesizes has none. At a binder it is the function type that
   the clause must still have from that binder on, as before an
@@ -410,9 +428,8 @@ to its left. A declaration's header starts at its `let`: the reporter
 looks back from the name over spacing for the keyword, so a cursor on
 `let` belongs to the declaration that it starts. A comment between `let`
 and the name hides the keyword, and the header then starts at the name.
-The 20 bytes from 65600 hold the probe: the cursor at 65604, then the node,
-scope and expected type. Only the reporter sets the cursor and reads the
-slot. Elsewhere the cursor is zero, which no syntax node starts at, or
+The 16 bytes from 65604 hold the probe: the cursor, then the node, scope
+and expected type. Only the reporter sets the cursor and reads the slot. Elsewhere the cursor is zero, which no syntax node starts at, or
 bytes of a request already consumed, and nothing reads what the probe
 writes there.
 
@@ -545,7 +562,8 @@ The [level replay](../../../tests/compiler/levels/README.md) checks each
 can state: the scenarios of chapter 11 and the cases next to them.
 
 The maximum source size is 65,535 bytes. The 964,096-byte arena holds
-up to 44,719 records after the header, the source buffer and the 20-byte
+up to 44,719 records after the header, the source buffer, the word of a
+signature's inserted levels and the 16-byte
 [goal probe](#goals-at-a-cursor), followed by 1,024 buckets for global
 names. Hash collisions compare the full spelling.
 Display uses ellipses for large terms, long names and long numerals.
@@ -565,7 +583,8 @@ with each application: thirteen check in 0.22 s on darwin-01 and
 fourteen exhaust the arena (E39). The
 [level replay](../../../tests/compiler/levels/README.md) pins both.
 
-This fragment requires written universe levels. It fills implicit inputs
+This fragment requires written universe levels, apart from the one-letter
+level names that a signature leaves unbound. It fills implicit inputs
 from named arguments or from the next explicit argument's type, as
 described under [implicit inputs](#implicit-inputs). It omits bare `type` inference,
 usage inference beyond zero, eta conversion, local lets, patterns,

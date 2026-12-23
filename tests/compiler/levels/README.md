@@ -78,6 +78,9 @@ Each of these changes made the replay fail as shown.
 | A raw line indented by 2 under a closing indentation of 4 | `universes.lr:14: a raw line starts with the closing indentation` |
 | The comma after a legacy id left out | `universes.lr:9: expected ,` |
 | An inferred type for pending levels_reflect | `constraints.lr:19: expected )` |
+| No level parameter for an eligible name | TYP.LEVEL.073 rejected E32 at u instead of accepted |
+| No name reserved by a binder of the signature | TYP.LEVEL.077 rejected E38 at the clause instead of E32 at u |
+| Checking a binder's reserved name before its own domain | TYP.LEVEL.078 rejected E38 at the clause instead of E32 at u |
 
 The paths of the reader's refusals start with lyren/.x/tests/types/levels/.
 
@@ -95,6 +98,6 @@ printf 'Tlet observed : type 1 := type 0' | ./cli
 ```
 
 On darwin-01 a replica of the suite whose `build` links Mach-O objects
-with the system linker took 1.3 s of user time and 3.2 s in all,
-including the compilation of the CLI filter and the checks of 58
+with the system linker took 1.0 s of user time and 3.6 s in all,
+including the compilation of the CLI filter and the checks of 72
 sources.
