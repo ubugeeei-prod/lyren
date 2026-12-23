@@ -53,6 +53,7 @@ own reader.
 | TYP.USAGE | [Usage annotations](../spec/04-typed-clauses.md#usage-annotations) | [Annotations](types/usage/annotations.lr), [rejections](types/usage/rejections.lr) |
 | TYP.ERASE | [Inferred erasure](../spec/10-elaboration.md#inferred-erasure-and-explicit-zero) | [Inputs](types/erasure/inputs.lr), [evidence](types/erasure/evidence.lr), [interfaces](types/erasure/interfaces.lr) |
 | TYP.INDEX | [Runtime indices](../spec/10-elaboration.md#runtime-indices) | [Reads](types/indices/reads.lr) |
+| TYP.TERM | [From source to an explicit term](../spec/10-elaboration.md#from-source-to-an-explicit-term) | [Steps](types/terms/steps.lr) |
 | PRF.REL | [Decidable guards and relation laws](../spec/10-elaboration.md#decidable-guards-and-relation-laws) | [Laws](evidence/relations/laws.lr) |
 
 Start with the first pending observation you can independently check.
@@ -327,7 +328,7 @@ chmod 700 "$work"/{cases,replay,matrix,parse,groups,check,dependent}
 printf U > "$work/lists"
 families=(inference/{application,constructors,indices,patterns,rank,names}
   ownership/{evidence,resources,projections}
-  syntax/{inputs,bindings} effects/{failure,batch} types/{usage,erasure,indices}
+  syntax/{inputs,bindings} effects/{failure,batch} types/{usage,erasure,indices,terms}
   evidence/relations)
 for family in "${families[@]}"; do
   for shard in lyren/.x/tests/"$family"/*.lr; do
@@ -358,7 +359,7 @@ done
 
 Count unique obligations by phase, including pending ones. The last
 request prints them, as in
-`phases: syntax 64 pass, check 25 pass and 321 pending, ...`, and the
+`phases: syntax 64 pass, check 25 pass and 334 pending, ...`, and the
 document runner pins that line with the ID count, so a new case or a
 claim that moves from pending to pass updates both. Report failed,
 unsupported, missing and interrupted observations separately. Do not
