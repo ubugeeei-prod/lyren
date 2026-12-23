@@ -8,25 +8,37 @@ package](../bootstrap/.config.lr) defines `//bootstrap:core` and
 imports the core for its checker, library entry point and native compiler.
 The [driver package](.config.lr) owns `//driver:pack`.
 
-For example, a package can build a binary from a library and an entry point.
+## Package modules
 
-```lyren
-let env.workspace.schema.(package, edition, library, binary)
+Use an ordinary Lyren module for a new package. The driver supplies
+[env.std.build](../std/build/) and calls the one public function of type
+`request -> package`. The workspace member supplies the package name.
+For example, the [formatter](../fmt/.config.lr) has one executable.
 
-let math : package = (
-  edition = edition.s0_7,
-)
-
-let arithmetic : library = (
-  source = "arithmetic.lr",
-  exports = [double],
-)
-
-let example : binary = (
-  source = "main.lr",
-  deps = [arithmetic],
-)
+```lr
+let {public} project :=
+  | (_ : request) -> (
+    let app := binary ("fmt", "fmt.lr", no_targets);
+    package (s0_7, more (app, no_targets))
+  )
 ```
+
+For a larger example, [this package](.config.lr) builds the manifest
+readers against one decoder. The `linker` helper gives the interfaces
+binary a direct dependency on [its input reader](interfaces/input.lr).
+The reader uses `{super}` for functions used by the parent module.
+Its unmarked helpers stay private to the child module. A dependency
+orders the sources, and [binding scopes](packages.md#library-exports-and-aliases)
+control which names the consumer can use.
+
+Run `./x build //driver:interfaces` from the repository root to check the
+boundary. Run `"$(cat .work/boot-path)" pkg list` to inspect the targets
+and direct dependencies of both forms of configuration.
+
+## First-boot manifests
+
+The [workspace root](../../.config.lr) and [bootstrap](../bootstrap/.config.lr)
+still use the dedicated reader. The following rules apply to that format.
 
 Use one binding per declaration, one field per line, a trailing comma,
 and one blank line between bindings. The binding supplies the name.
@@ -78,7 +90,7 @@ first-boot package manifest still needs a workspace.
 ## Inspect a manifest
 
 From the repository root on Linux x86-64, run these commands
-in order. Substitute a member file on the last line to check one package.
+in order. Substitute a first-boot manifest on the last line to check one package.
 
 ```
 set -e
