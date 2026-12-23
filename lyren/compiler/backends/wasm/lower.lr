@@ -49,11 +49,12 @@ let valid :=
 
 // One internal function per instruction. Relative stack pointers index
 // the final memory page. Wasm memarg offsets keep both stacks private.
-// The table also stores seven shared functions, two optional WASI
+// The table also stores nine shared functions, two optional WASI
 // adapters, the bodies of the two slot helpers and the two frame steps,
-// the patterns that select them and the two direct calls into the slot
-// helpers. The first byte of each slot is its body size. A marker ff
-// stands for the record's immediate.
+// the patterns that select them, the two direct calls into the slot
+// helpers and the two Consts that do a whole call of one. The first byte
+// of each slot is its body size. A marker ff stands for the record's
+// immediate.
 let slot :=
   | (op : u32) : u32 -> op * 256
 
@@ -250,6 +251,44 @@ let helper_calls :=
     helper_call t 38 61
   )
 
+// C0 pushes a local's offset with a Const just before each Call of a
+// slot helper. Functions 9 and 10 take that offset as their argument
+// and do the Const, the Call and the helper at once: the helper's checks
+// and one more for the return address that the Call would save, the
+// read or write, then a step past the Call. The read traps when the
+// word's first or last byte lies at or past 1 MiB. They charge the Call
+// and the helper, 32 and 62 further records.
+let local_calls :=
+  | (t : bytes) : u32 -> (
+    let local_read := template t 27 92
+      595525889 1779450113 25198657 1090659147
+      1325498496 4195434 754991371 2151743488;
+    let read_bounds := eight t ((slot 27) + 33)
+      2124802 1090593386 12615808 1090592847
+      2151770627 1325449344 4195434 536945419;
+    let read_tail := eight t ((slot 27) + 65)
+      10241 2155872822 1090593600 19163652
+      21037091 1090528362 184755232 0;
+    let local_write := template t 28 154
+      276758785 587276547 1779712257 25198657
+      1090659147 1325498496 4195434 536953099;
+    let write_low := eight t ((slot 28) + 33)
+      973541376 4259840 1090519085 1097597568
+      11521 973152362 4259840 1090519085;
+    let write_high := eight t ((slot 28) + 65)
+      1097597568 11521 1778467178 2151743776
+      3829250 754991360 2151743488 21064706;
+    let write_last := eight t ((slot 28) + 97)
+      1778384941 543818305 2155888897 3829252
+      754991360 2151743488 21064706 1778384941;
+    let write_tail := eight t ((slot 28) + 129)
+      543818561 2155888897 980289664 2293760
+      610926913 608059648 2819 0;
+    // The Const's own function calls function 9 or 10 with its operand.
+    let read_call := body t 39 "\x00\x41\xff\x10\x09\x0b";
+    body t 40 "\x00\x41\xff\x10\x0a\x0b"
+  )
+
 let pattern_operand :=
   | (code : u32) : u32 -> match code with
     | 4 -> 256
@@ -301,6 +340,26 @@ let called_op :=
     | 30 -> 38
     | _  -> 14
 
+// A plain Const just before such a Call pushes the helper's offset, so
+// it does the whole call through function 9 or 10. A Const that starts
+// a helper or step keeps that body, and the Call keeps its direct call
+// for any other entry.
+let fused_op :=
+  | (called : u32) : u32 -> match called with
+    | 37 -> 39
+    | _  -> 40
+
+let lower_call :=
+  | (ops : bytes) (i target : u32) : u32 -> (
+    let called := called_op ops target;
+    let _ := put (ops, i, called);
+    match true with
+      | _ when called == 14            -> 0
+      | _ when i == 0                  -> 0
+      | _ when (get (ops, i - 1)) == 1 -> put (ops, i - 1, fused_op called)
+      | _                              -> 0
+  )
+
 // The second pass reads each Call's target from the first.
 let call_ops :=
   | (image ops : bytes) (i n : u32) : u32 -> match i == n with
@@ -308,13 +367,14 @@ let call_ops :=
     | false -> (
       let p := record i;
       let _ := match get (image, p) with
-        | 14 -> put (ops, i, called_op ops (read_word image (p + 1)))
+        | 14 -> lower_call ops i (read_word image (p + 1))
         | _  -> 0;
       call_ops image ops (i + 1) n
     )
 
-// A direct call where a Call enters a slot helper, a slot helper or
-// frame step body where one starts, otherwise the record's opcode.
+// A direct call where a Call enters a slot helper and a whole call from
+// the Const before it, a slot helper or frame step body where one
+// starts, otherwise the record's opcode.
 let lowered_ops :=
   | (image table : bytes) (n : u32) : bytes -> (
     let ops := alloc n;
@@ -410,17 +470,20 @@ let repeat :=
     | 0 -> 0
     | _ -> (let _ := write x; repeat (n - 1) x)
 
+// Functions 0 and 1 are the imports, 2 to 8 the runtime and 9 and 10 the
+// whole calls of the slot helpers. A WASI command adds its adapters as
+// 11 and 12. One function per record follows.
 let helper_count :=
   | (wasi : bool) : u32 -> match wasi with
-    | true  -> 9
-    | false -> 7
+    | true  -> 11
+    | false -> 9
 
 let functions :=
   | (n : u32) (wasi : bool) : u32 -> (
     let total := n + (helper_count wasi);
     let header := section 3 (total + (leb_width total));
     let count := leb total;
-    let helpers := emit "\x01\x00\x01\x00\x03\x03\x02" 0;
+    let helpers := emit "\x01\x00\x01\x00\x03\x03\x02\x01\x01" 0;
     let io := match wasi with
       | true  -> emit "\x00\x01" 0
       | false -> 0;
@@ -466,8 +529,9 @@ let global_section :=
     "\x05\x7f\x01\x41\x00\x0b\x7f\x01\x41\x00\x0b\x7f\x01\x41\x00\x0b\x7f\x01\x41\x00\x0b\x7f\x01\x41\x00\x0b"
 
 // The marker of a Const, Jump, Zero or Call is the shortest signed LEB
-// of its operand. A direct call's is the shortest unsigned LEB of the
-// callee's function index. A template's size counts the marker as five.
+// of its operand, also for a Const that does a whole call. A direct
+// call's is the shortest unsigned LEB of the callee's function index. A
+// template's size counts the marker as five.
 let marked :=
   | (op : u32) : bool -> match op with
     | 1  -> true
@@ -476,6 +540,8 @@ let marked :=
     | 14 -> true
     | 37 -> true
     | 38 -> true
+    | 39 -> true
+    | 40 -> true
     | _  -> false
 
 let marker_width :=
@@ -510,12 +576,19 @@ let body_size :=
     | true  -> ((size_of table op) - 5) + (marker_width op value)
     | false -> size_of table op
 
+// Shared function i is function 2 + i, with its template in slot 20 + i.
+// The WASI adapters after the whole calls keep theirs in 41 and 42.
+let shared_slot :=
+  | (i : u32) : u32 -> match i < 9 with
+    | true  -> 20 + i
+    | false -> 32 + i
+
 // Function i, a shared function and then one per record: its template
 // and its marker's value. A direct call's names the callee's function,
 // the record after both imports and the shared functions.
 let function_parts :=
   | (image ops : bytes) (shared i : u32) : (u32, u32) -> match i < shared with
-    | true  -> (20 + i, 0)
+    | true  -> (shared_slot i, 0)
     | false -> (
       let index := i - shared;
       let op := get (ops, index);
@@ -558,13 +631,14 @@ let prepared :=
     let checked := match valid image len with
       | false -> write 256
       | true  -> 0;
-    let table := alloc (slot 39);
+    let table := alloc (slot 43);
     let helpers := runtime table;
     let bodies := instructions table;
     let slot_helpers := helper_bodies table;
     let patterns := helper_patterns table;
     let steps := frame_steps table;
     let calls := helper_calls table;
+    let locals := local_calls table;
     (image, (len - 4) / 5, table)
   )
 
