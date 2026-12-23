@@ -609,9 +609,9 @@ literal, needs a second lexer file, which every parser unit list then
 names. The tree keeps a string with lines or the raw prefix as one leaf,
 and a string with holes as one token with a child per hole. Only the
 editor's hover reads literal contents, and no consumer reads fragments
-yet: the next-dialect checker checks the expression in each hole but
-reports a raw literal and a literal with holes unsupported, and the
-reference evaluator logs a string's source bytes. No consumer reads a
+yet: the next-dialect checker types the expression in each hole and
+checks the escapes between the holes itself, and the reference
+evaluator logs a string's source bytes. No consumer reads a
 constructor's result either: the next-dialect checker reports a sum
 declaration unsupported, and the recursion groups of lyren/elaborate
 read the payloads only. The checker

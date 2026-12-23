@@ -43,11 +43,14 @@ files.
     initializers, the construction of records by label and the
     projection of their fields.
 
-Append [main.lr](main.lr) for the filter. Trim the unit with
+Append [main.lr](main.lr) for the filter. It keeps the table of the
+`default` calls that the checker resolves, which request `E` below
+writes. Trim the unit with
 [bind_input.lr](../build/native/bind_input.lr) before compiling, as the
-workspace builder does. Trimmed, the filter takes 77,802 of C0's 81,919
-input bytes and 20,938 of its 21,999 tokens, and the parse filter 49,338
-bytes.
+workspace builder does. Trimmed, the filter takes 78,381 of C0's 81,919
+input bytes and 21,090 of its 21,999 tokens, and the parse filter 49,338
+bytes. Its tokens bind first: the [resource report](../../.x/coverage.md)
+fails a packaged tool above 21,486.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
 Each filter reads a request byte first. Request `I` of the parse filter
@@ -179,13 +182,22 @@ whole subject. Any arm may have a guard.
 - **Text.** Both text types allow the escapes `\\`, `\"`, `\'`, `\$`,
   `\n`, `\r`, `\t`, `\0` and `\u{H}` with one to six hex digits that
   name a scalar, outside the surrogates. Any other escape, `\xHH`
-  included, is a literal error at its backslash. `${` opens a hole, whose
-  expression is checked like any other, reading its places through
-  shared loans, so `"x=${nope}"` is a scope error and `"${h}${h}"` no
-  use after a move. How a hole's value renders is not specified for this
-  fragment, so a literal with holes is unsupported once its holes check,
-  and so is a raw literal such as `raw "\d+"`, which keeps its
-  backslashes. Byte literals are unsupported,
+  included, is a literal error at its backslash, before or after a hole.
+  A raw literal such as `raw "\d+${x}"` keeps every byte as written, so
+  it has no escapes and no holes. `${` opens a hole, whose expression is
+  checked like any other, reading its places through shared loans, so
+  `"x=${nope}"` is a scope error and `"${h}${h}"` no use after a move.
+  A hole's value renders as text, as
+  [quotation and interpolation](../.x/spec/14-data.md#quotation-and-interpolation)
+  asks: an integer in decimal, as R220 renders a sum, and text as it is,
+  as R221 renders a nested string. So a literal whose holes hold integers
+  or text, as `"n=${u8 255 + 1}"` or `"a${"b${1}"}"`, is a `string`,
+  multiline ones included. How any other type renders, such as a truth
+  value or a nominal handle, is not specified for this fragment, so its
+  hole is unsupported once every part of the literal checks, and an
+  error in a later part wins over it. A literal with holes makes new text
+  each time it runs, so against `str`, which borrows text that exists, it
+  is unsupported too. Byte literals are unsupported,
   so naming `bytes` is never an unknown name. So is an integer scalar
   of another width, such as `u24`, unless the unit declares that name, as
   a type and as a value, as in `u24 3`.
@@ -428,9 +440,12 @@ when it loads. A match checked against a type takes a level of depth
 without passing through synthesis, so an image whose first arm links
 back to its own match ends with `limit depth`. When every match was
 synthesized, each level took more native frames, and the same image
-trapped before the limit. A parenthesized expression whose child links
-back to it is unwrapped without a budget and still runs out of native
-fuel.
+trapped before the limit. Each hole of a string must end past the text
+and holes before it, so holes linked into a ring end as `unsupported
+tree` where the walk meets one again. A ring of holes that all checked
+used to run out of native fuel. A parenthesized expression whose child
+links back to it is unwrapped without a budget and still runs out of
+native fuel.
 
 The arena takes 102,528 bytes beside the syntax arena. On Apple silicon
 a 54,776-byte unit of 400 functions, each matching an option with a
