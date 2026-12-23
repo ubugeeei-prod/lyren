@@ -51,8 +51,9 @@ let valid : (bytes, u32) -> bool =
 // the final memory page. Wasm memarg offsets keep both stacks private.
 // The table also stores seven shared functions, two optional WASI
 // adapters, the bodies of the two slot helpers and the two frame steps,
-// and the patterns that select them. The first byte of each slot is its
-// body size. A marker ff expands to a signed LEB.
+// the patterns that select them and the two direct calls into the slot
+// helpers. The first byte of each slot is its body size. A marker ff
+// expands to a padded five-byte signed LEB.
 let slot : u32 -> u32 =
   | op -> op * 256
 
@@ -74,7 +75,8 @@ let body : (bytes, u32, bytes) -> u32 =
 // C0 spends about five instructions on each byte of a literal, and both
 // the tool archive and the playground's backend module grow with them,
 // so the templates of the shared functions and slot helpers are packed
-// four bytes to a little-endian word. They hold no ff marker.
+// four bytes to a little-endian word. Only the direct calls hold an ff
+// marker.
 // tests/compiler/wasm/module.lr spells out and checks every byte.
 let put_word : (bytes, u32, u32) -> u32 =
   | (table, at, w) -> (
@@ -233,6 +235,23 @@ let frame_steps : bytes -> u32 =
     template (t, 36, 6, 159389704, 34864, 0, 0, 0, 0, 0, 0)
   )
 
+// A Call into a slot helper pushes its return address and calls the
+// helper's function directly, so the helper's first record needs no
+// dispatch. Its marker is that function's index: below 2^27 a padded
+// signed LEB is also a valid unsigned one. The Call then charges the
+// helper's records, 31 for the load and 61 for the store.
+let helper_call : (bytes, u32, u32) -> u32 =
+  | (t, op, charge) -> (
+    let call = template (t, op, 16, 268444416, 1107234820, 184755231, 0, 0, 0, 0, 0);
+    put (t, (slot op) + 9, charge)
+  )
+
+let helper_calls : bytes -> u32 =
+  | t -> (
+    let load = helper_call (t, 37, 31);
+    helper_call (t, 38, 61)
+  )
+
 let pattern_operand : u32 -> u32 =
   | code -> match code with
     | 4 -> 256
@@ -254,15 +273,28 @@ let follows : (bytes, bytes, u32, u32, u32, u32) -> bool =
       | _ -> false
   )
 
-// The function that lowers record index: a slot helper or frame step
-// body where one starts, otherwise the record's opcode.
+// A Call whose target starts a slot helper calls the helper directly.
+let called_op : (bytes, bytes, u32, u32) -> u32 =
+  | (image, table, target, n) -> match true with
+    | _ when follows (image, table, target, n, 31, 0) -> 37
+    | _ when follows (image, table, target, n, 32, 0) -> 38
+    | _ -> 14
+
+// The function that lowers record index: a direct call where a Call
+// enters a slot helper, a slot helper or frame step body where one
+// starts, otherwise the record's opcode.
 let lowered_op : (bytes, bytes, u32, u32) -> u32 =
-  | (image, table, index, n) -> match true with
-    | _ when follows (image, table, index, n, 31, 0) -> 29
-    | _ when follows (image, table, index, n, 32, 0) -> 30
-    | _ when follows (image, table, index, n, 35, 0) -> 33
-    | _ when follows (image, table, index, n, 36, 0) -> 34
-    | _ -> get (image, record index)
+  | (image, table, index, n) -> (
+    let p = record index;
+    let op = get (image, p);
+    match true with
+      | _ when op == 14 -> called_op (image, table, read_word (image, p + 1), n)
+      | _ when follows (image, table, index, n, 31, 0) -> 29
+      | _ when follows (image, table, index, n, 32, 0) -> 30
+      | _ when follows (image, table, index, n, 35, 0) -> 33
+      | _ when follows (image, table, index, n, 36, 0) -> 34
+      | _ -> op
+  )
 
 // Save the right operand in local 0 and pop the left operand second.
 let arithmetic : (bytes, u32, u32) -> u32 =
@@ -456,16 +488,26 @@ let code_size : (bytes, bytes, u32, u32, u32, u32) -> u32 =
       code_size (image, table, shared, i + 1, count, framed)
     )
 
+// A direct call's marker names the callee's function: its record after
+// both imports and the shared functions. Other markers carry the
+// record's operand.
+let marker_value : (u32, u32, u32) -> u32 =
+  | (op, operand, shared) -> match op with
+    | 37 -> operand + (2 + shared)
+    | 38 -> operand + (2 + shared)
+    | _ -> operand
+
 let lower : (bytes, bytes, u32, u32, u32) -> u32 =
   | (image, table, shared, i, count) -> match i == count with
     | true -> 0
     | false -> (
       let op = function_op (image, table, shared, i, count);
-      let arg = match i < shared with
+      let operand = match i < shared with
         | true -> 0
         | false -> read_word (image, (record (i - shared)) + 1);
       let length = size_of (table, op);
       let start = leb length;
+      let arg = marker_value (op, operand, shared);
       let code = stream (table, (slot op) + 1, length, arg);
       lower (image, table, shared, i + 1, count)
     )
@@ -479,12 +521,13 @@ let prepared : u32 -> (bytes, u32, bytes) =
     let checked = match valid (image, len) with
       | false -> write 256
       | true -> 0;
-    let table = alloc (slot 37);
+    let table = alloc (slot 39);
     let helpers = runtime table;
     let bodies = instructions table;
     let slot_helpers = helper_bodies table;
     let patterns = helper_patterns table;
     let steps = frame_steps table;
+    let calls = helper_calls table;
     (image, (len - 4) / 5, table)
   )
 

@@ -534,6 +534,31 @@ let step_body :=
     (peak + frame) + (stored + skipped)
   )
 
+// A Call into the word load or store pushes its return address, calls
+// the helper's function, two imports and the shared functions past its
+// record, and charges the helper's 31 or 61 records.
+let helper_call_body :=
+  | (target charge : u32) (wasi : bool) : u32 -> (
+    let callee := target + (2 + (helper_count wasi));
+    let call := with_value ("\x00\x23\x00\x10\x04\x10", callee, "\x41");
+    (call + (octet charge)) + (exact "\x24\x03\x0b")
+  )
+
+// Any other record has a direct call where a Call enters a slot helper,
+// otherwise its own operation.
+let record_body :=
+  | (b : bytes) (p : u32) (wasi : bool) (halt : bytes) : u32 -> (
+    let op := get (b, p);
+    let n := operand (b, p);
+    let entered := match op with
+      | 14 -> helper_at b (4 + (5 * n))
+      | _  -> 0;
+    match entered with
+      | 1 -> helper_call_body n 31 wasi
+      | 2 -> helper_call_body n 61 wasi
+      | _ -> operation (op, n, wasi, halt)
+  )
+
 let helpers : (u32, u32, u32) -> u32 =
   | (i, count, used) -> match i == count with
     | true -> used
@@ -554,7 +579,7 @@ let bodies : (bytes, u32, bool, bytes, u32) -> u32 =
         | 2 -> store_helper_body 0
         | 3 -> step_body 106
         | 4 -> step_body 107
-        | _ -> operation (get (b, p), operand (b, p), wasi, halt);
+        | _ -> record_body b p wasi halt;
       let body = verify (bytes_read, length);
       bodies (b, p + 5, wasi, halt, (used + width) + body)
     )
