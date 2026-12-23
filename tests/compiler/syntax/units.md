@@ -11,15 +11,15 @@ unit carries only what its program uses.
 | Program | Additional sources | Standard input |
 | --- | --- | --- |
 | Replay | [rewrite.lr](rewrite.lr), [breaks.lr](breaks.lr), [rename.lr](rename.lr), [rows.lr](rows.lr), [bars.lr](bars.lr), without the layout | [bars.jsonl](../../../lyren/.x/tests/bars.jsonl) |
-| Layouts | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [kept.lr](kept.lr), [laid.lr](laid.lr), [layouts.lr](layouts.lr), without the observation | [bars.jsonl](../../../lyren/.x/tests/bars.jsonl) |
-| Relaid | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [kept.lr](kept.lr), [laid.lr](laid.lr), [breaks.lr](breaks.lr), [relaid.lr](relaid.lr), without the observation | [bars.jsonl](../../../lyren/.x/tests/bars.jsonl) |
+| Layouts | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [kept.lr](kept.lr), [reparsed.lr](reparsed.lr), [levels.lr](levels.lr), [laid.lr](laid.lr), [layouts.lr](layouts.lr), without the observation | [bars.jsonl](../../../lyren/.x/tests/bars.jsonl) |
+| Relaid | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [kept.lr](kept.lr), [reparsed.lr](reparsed.lr), [breaks.lr](breaks.lr), [relaid.lr](relaid.lr), without the observation | [bars.jsonl](../../../lyren/.x/tests/bars.jsonl) |
 | Handlers | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [rows.lr](rows.lr), [breaks.lr](breaks.lr), [steady.lr](steady.lr), [handlers.lr](handlers.lr), without the layout | [handlers.jsonl](../../../lyren/.x/tests/placement/handlers.jsonl) |
-| Settled | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [kept.lr](kept.lr), [laid.lr](laid.lr), [settled.lr](settled.lr), without the observation | [handlers.jsonl](../../../lyren/.x/tests/placement/handlers.jsonl) |
+| Settled | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [kept.lr](kept.lr), [reparsed.lr](reparsed.lr), [levels.lr](levels.lr), [laid.lr](laid.lr), [settled.lr](settled.lr), without the observation | [handlers.jsonl](../../../lyren/.x/tests/placement/handlers.jsonl) |
 | Scopes | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [rows.lr](rows.lr), [breaks.lr](breaks.lr), [steady.lr](steady.lr), [scopes.lr](scopes.lr), without the layout | None |
 | Limits | [limits.lr](limits.lr) | One byte per run, `n`, `s`, `t` or `h` |
-| Drawn | [kept.lr](kept.lr), [drawn.lr](drawn.lr), without the observation | None |
+| Drawn | [kept.lr](kept.lr), [levels.lr](levels.lr), [drawn.lr](drawn.lr), without the observation | None |
 | Sources | [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [sources.lr](sources.lr) | None |
-| Aligned | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [kept.lr](kept.lr), [laid.lr](laid.lr), [aligned.lr](aligned.lr), without the observation | None |
+| Aligned | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [kept.lr](kept.lr), [reparsed.lr](reparsed.lr), [levels.lr](levels.lr), [laid.lr](laid.lr), [aligned.lr](aligned.lr), without the observation | None |
 | Fixtures | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [fixtures.lr](fixtures.lr) | The [dependent fixtures](../../dependent/), each followed by NUL |
 | Tokens | [tokens.lr](tokens.lr), without the layout or the observation | None |
 | Contents | [text.lr](../../../lyren/syntax/text.lr), [contents.lr](contents.lr), without the layout or the observation | None |
@@ -34,7 +34,7 @@ unit carries only what its program uses.
 | Edits | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [rows.lr](rows.lr), [edits.lr](edits.lr), without the layout | None |
 | Constructors | [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [constructors.lr](constructors.lr) | None |
 | Effects | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [rows.lr](rows.lr), [effects.lr](effects.lr), without the layout | None |
-| Corpora | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [kept.lr](kept.lr), [laid.lr](laid.lr), [corpora.lr](corpora.lr), without the observation | The requests of the [usage](../../../lyren/.x/tests/types/usage/), [erasure](../../../lyren/.x/tests/types/erasure/), [rank](../../../lyren/.x/tests/inference/rank/), [runtime index](../../../lyren/.x/tests/types/indices/), [binding](../../../lyren/.x/tests/syntax/bindings/), [relation](../../../lyren/.x/tests/evidence/relations/), [name](../../../lyren/.x/tests/inference/names/), [term](../../../lyren/.x/tests/types/terms/), [identity](../../../lyren/.x/tests/types/identity/), [usage inference](../../../lyren/.x/tests/inference/usage/) or [view](../../../lyren/.x/tests/inference/views/) shards, per run |
+| Corpora | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [kept.lr](kept.lr), [reparsed.lr](reparsed.lr), [levels.lr](levels.lr), [laid.lr](laid.lr), [corpora.lr](corpora.lr), without the observation | The requests of the [usage](../../../lyren/.x/tests/types/usage/), [erasure](../../../lyren/.x/tests/types/erasure/), [rank](../../../lyren/.x/tests/inference/rank/), [runtime index](../../../lyren/.x/tests/types/indices/), [binding](../../../lyren/.x/tests/syntax/bindings/), [relation](../../../lyren/.x/tests/evidence/relations/), [name](../../../lyren/.x/tests/inference/names/), [term](../../../lyren/.x/tests/types/terms/), [identity](../../../lyren/.x/tests/types/identity/), [usage inference](../../../lyren/.x/tests/inference/usage/) or [view](../../../lyren/.x/tests/inference/views/) shards, per run |
 
 ## Room
 
@@ -123,6 +123,13 @@ The trim then began to drop the spaces between tokens, so C0's limit of
 30e1d194 drawn took 21,750 tokens, though it never calls kept_tree, so
 kept_tree moved to laid.lr beside the comparison of string bytes: drawn
 takes 21,642 tokens, aligned 21,768 and relaid, now the tightest, 21,845.
+The pipeline layouts of 9e0f7362 then left relaid at 21,966 tokens, though
+it compares rewrites and never reads levels or settles a layout. The level
+checks moved from kept.lr to [levels.lr](levels.lr), and kept_tree with
+the string comparison from laid.lr to [reparsed.lr](reparsed.lr), so
+laid.lr keeps only laid_settles. On 26f734fe relaid takes 20,771 tokens
+instead of 21,966 and drawn keeps its 21,763. Both compile to the images
+they had, and the settling programs keep their tokens.
 Measure the trimmed bytes and the tokens of each program before the
 library grows.
 
