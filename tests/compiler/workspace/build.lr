@@ -39,8 +39,11 @@ let include_plan :=
       include_plan (fd, b, plan, end + 1)
     )
 
+// The group's arena never frees and already holds what evaluating each
+// typed package module of the graph took, so the three plans copy their
+// sources through one buffer instead of 80 KiB each.
 let build_plan :=
-  | (dir : bytes, graph : bytes, target : u32, mode : bytes, tag : bytes) : bytes -> (
+  | (dir graph file_buffer : bytes) (target : u32) (mode tag : bytes) : bytes -> (
     let (name, paths) := plans target;
     let request := append_bytes (concat (name, "\t", mode), append_bytes ("\n", graph));
     let plan := tool_result (dir, append_bytes (dir, "plan"), request);
@@ -50,26 +53,27 @@ let build_plan :=
     let input := append_bytes (dir, "build.in");
     let fd := checked (open_file (input, 577, 384), input);
     let _ := write_part (fd, plan, 0, 1);
-    let _ := include_plan (fd, alloc 81920, plan, 2);
+    let _ := include_plan (fd, file_buffer, plan, 2);
     input
   )
 
 let build_profiles :=
   | (dir : bytes) : u32 -> (
     let graph := workspace dir;
+    let file_buffer := alloc 81920;
     let driver := append_bytes (dir, "builder");
     let b0 := append_bytes (dir, "build.b0");
-    let core := build_plan (dir, graph, 1, "dev", "B");
+    let core := build_plan dir graph file_buffer 1 "dev" "B";
     let _ := run (dir, driver, core, b0, false, 0);
     let _ := identical ("lyren/bootstrap/c0/core/compiler.b0", b0);
-    let fmt := build_plan (dir, graph, 2, "dev", "B");
+    let fmt := build_plan dir graph file_buffer 2 "dev" "B";
     let _ := run (dir, driver, fmt, b0, false, 0);
     let staged := append_bytes (dir, "fmt-dev");
     let _ := build (dir, append_bytes (dir, "lower3"), b0, staged);
     let src := "let f = match x with | a -> 0 | b -> 1";
     let out := "let f = match x with\n  | a -> 0\n  | b -> 1";
     let _ := observe (dir, staged, src, 0, out);
-    let native := build_plan (dir, graph, 2, "release", "E");
+    let native := build_plan dir graph file_buffer 2 "release" "E";
     let release := append_bytes (dir, "fmt-release");
     let _ := build (dir, driver, native, release);
     let _ := identical (staged, release);
