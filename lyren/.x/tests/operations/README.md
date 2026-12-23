@@ -340,9 +340,12 @@ f2, under a filter below 6 b~ b5 b2 f0, and a chain of a take of a
 filter is refused. Its ends leave 1, 2, 5 after f0 b6, 0, 1 after b6 b5
 b2 and 6 after f0 f1 f2 f5. rfind below 3 crosses into the input for 2
 and leaves f0 b1, nth_back 3 finds 1 and leaves f0, and rfold appends
-the digits of [1, 3) chained to [5, 7) as 6521. An overflow at either
-end reports its word and the ends still meet. From the back, rfind of
-an even word in [1, 10) finds
+the digits of [1, 3) chained to [5, 7) as 6521. A take or a skip in a
+part is settled into it: take 2 of [0, 9) chained to [5, 7) gives f0 b6
+f1 b5, and [0, 3) chained to skip 1 of [5, 8) gives 7, 6, 2, 1, 0 from
+the back; a settled that leaves chains unchanged refuses both. An
+overflow at either end reports its word and the ends still meet. From
+the back, rfind of an even word in [1, 10) finds
 8 and leaves [1, 8); no word reaches 20; an overflow fails the search.
 nth_back 2 of [2, 7) is 4 and leaves [2, 4), nth_back 2 of the even
 words of [1, 10) is also 4 because skips are not items, and nth_back 5

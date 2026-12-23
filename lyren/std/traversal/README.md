@@ -270,7 +270,10 @@ part. The chain's state keeps a third word, whether the back has left
 other, and `double_ended` gives each chain a copy of its state, so the
 traversal it came from pulls as before, while the ends of one
 `double_ended` share theirs. `remaining` gives the chain of what is
-left, or the one part both ends have reached.
+left, or the one part both ends have reached. `settled` goes through a
+chain too: it settles the input from the cursor and other from where
+it starts into a chain with a state of its own, so a take or a skip in
+either part leaves the chain double-ended.
 step_by over an exact input reverses too, as Rust's StepBy does: its
 last item is the last one aligned with the stride, so the reversal is
 a step_by of the reversed input, with a state of its own, that first
