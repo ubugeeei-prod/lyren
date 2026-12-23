@@ -9,7 +9,9 @@
 // declares a nominal type whose representation is that record, and
 // size (width := 512,) constructs one. A record type holds its first
 // field. A field holds its element in the tree, its type and the next
-// field, and its second byte keeps the effects of its initializer.
+// field, and its second byte keeps the effects of its initializer. The
+// unit operation that default calls run is a unit entry or a record's
+// initializers, so its rules are at the end of this file.
 let type_record := 16
 
 let type_field := 17
@@ -149,6 +151,7 @@ let fields_kept :=
 // A record declaration is a nominal type over its fields.
 let record_type :=
   | (b e : bytes) (index value : u32) : u32 -> (
+    let _ := store_word e 80 0;
     let mark := binding_count e;
     let first := record_fields b e (record_elements b value) mark;
     let _ := fields_kept b e mark;
@@ -319,3 +322,64 @@ let record_unit :=
         let joined := mask_union mask (initializer_effects e field) 1;
         record_unit b e (next_field e field) joined
       )
+
+// The unit operation of a nominal type: its unit entry, or for a record
+// the empty input when every field has an initializer. Return whether it
+// exists and the effects of running it. at is the call that needs it, and
+// target is resolved. Kind 6 is a nominal type.
+//
+// Chapter 07 rejects a circular derivation: what the unit entry of a type
+// uses cannot take the default that this entry derives. The type then has
+// no such default yet, a type error. Another clause of the type can take
+// it, but the entry may not have been checked, and a clause of another
+// type may not run, so there the call is unsupported.
+let unit_operation :=
+  | (b e : bytes) (target at : u32) : (bool, u32) -> (
+    let listed := constructors_of e target;
+    let field := fields_of e target;
+    match type_kind e target with
+      | 6 -> match listed with
+        | 0 -> match field with
+          | 0 -> (false, 0)
+          | _ -> record_unit b e field 0
+        | 1 when ((target * 256) + 1) == (load_word e 80) ->
+          (false, reject_rule e rule_type at)
+        | 1 -> (false, unsupported e missing_recursion at)
+        | _ -> (
+          let entry := constructor_for e listed (prim type_unit);
+          match entry with
+            | 0 -> (false, 0)
+            | _ -> (true, type_effects e (type_first e entry))
+        )
+      | _ -> (false, 0)
+  )
+
+// A default call constructs through the unit operation of the nominal type
+// its declaration fixed. That type's declaration is the origin of the
+// derived dictionary, also through an alias. A type without one has no
+// default, and a scalar has no implicit zero. An unknown type is ambiguous
+// in a value. Elsewhere generalizing the declaration could fix it, which
+// this checker lacks. An operation with effects would need them at the
+// call.
+let resolve_default :=
+  | (b e : bytes) (kind row : u32) : u32 -> (
+    let at := node_start b (load_word e row);
+    let target := resolve e (load_word e (row + 4));
+    let (found, word) := unit_operation b e target at;
+    match type_kind e target with
+      | _ when elaborate_failed e -> 0
+      | _ when 0 < (load_word e (row + 8)) -> 0
+      | 11 when kind == kind_value -> reject_rule e rule_type at
+      | 11 -> unsupported e missing_generic at
+      | _ when opposite found -> reject_rule e rule_type at
+      | _ when 0 < word -> unsupported e missing_effect_set at
+      | _ -> store_word e (row + 8) ((type_first e target) + 1)
+  )
+
+let resolve_defaults :=
+  | (b e : bytes) (kind i : u32) : u32 -> match i < (resolution_count e) with
+    | false -> 0
+    | true  -> (
+      let _ := resolve_default b e kind (resolution_row i);
+      resolve_defaults b e kind (i + 1)
+    )

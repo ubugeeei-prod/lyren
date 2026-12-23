@@ -38,6 +38,7 @@ representation, so `retry_count containing 3` reads `retry_count 3`.
 | cycle | [cycle.lr](cycle.lr): `a : u32 := b` before `b : u32 := a` | rejected scope |
 | duplicate | [duplicate.lr](duplicate.lr): two `()` entries | rejected coverage |
 | bypass | [bypass.lr](bypass.lr): `only 5` with only a unit entry | rejected type |
+| self | [self.lr](self.lr): the unit entry uses `again`, which returns `default ()` at an alias of the type | rejected type |
 | guard | [guard.lr](guard.lr): a guard calls `fair (default ())` for a type whose unit entry is random | rejected effect |
 
 Each nominal value `main` returns is dropped once after `main` ends, which
@@ -65,7 +66,7 @@ the second column.
 | --- | --- |
 | abstract, generic_missing | Abstract result types with default evidence supplied through the generic interface |
 | effects | An allocation effect, so a default can carry allocation beside failure |
-| shared, self, consume | Copyable nominal values, local `let`, and clause values that capture a handle as a unit entry |
+| shared, consume | Copyable nominal values, local `let`, and clause values that capture a handle as a unit entry |
 | sealed, private, foreign | Visibility of constructors and representations across modules |
 
 ## Ordered products
