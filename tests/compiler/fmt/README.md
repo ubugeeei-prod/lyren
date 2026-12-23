@@ -29,6 +29,7 @@ formatter ran.
 | Arguments | `--next` after the file, no file, an extra argument | `lr: Expected lr fmt [--next] FILE.` |
 | Missing file | A path that does not exist, with and without `--next`, then an empty file | `lr: Missing source file PATH`, then nothing |
 | S0 | The five [S0 layout fixtures](../tooling/layout/) without `--next` | Their `.out` files |
+| S0 bodies | [bodies.lr](bodies.lr), its layout and a CRLF copy, without `--next` | [bodies.out](bodies.out), the same again, and CRLF |
 
 A limit or a refused argument exits with status 1, prints nothing on
 stdout and one line on stderr, and the next run succeeds. A recovered
@@ -120,6 +121,17 @@ multiline string keeps the group of its input, and four quotes enclose
 three. The filter before this check measured a line from the last line
 feed of a multiline string, so the line that opened it went unmeasured
 and `opens` kept 89 columns.
+
+The S0 bodies fixture goes through `lr fmt` without `--next`. Each
+declaration starts its first clause on its `let` line, as the curry
+tests do, and continues on later lines: a sibling clause, a group body, a
+body on the next line, a match whose arms follow, a group body before a
+sibling clause, and a match with inline arms after a comment, then a
+comment before the next declaration. The later lines move two spaces in
+with the clause, the sibling clauses and that comment keep their places,
+and the inline arms land one level past their match. The S0 formatter
+before this left those lines where they were, so the arms of a match on
+the let line read like sibling clauses and a body closed at the margin.
 
 ## Representative sources
 
