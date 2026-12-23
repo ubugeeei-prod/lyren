@@ -35,7 +35,8 @@ files follow in this order, one LF between files.
 
 | Collect filter | Generator |
 | --- | --- |
-| [collect.lr](collect.lr) collects names, reads sums, constructors, their fields and providers, writes the table and is the filter. | [emit.lr](emit.lr) writes the output and counts frame words. |
+| [lyren/syntax/text.lr](../syntax/text.lr) decodes a literal's text. | [emit.lr](emit.lr) writes the output, a text as an S0 literal, and counts frame words. |
+| [collect.lr](collect.lr) collects names, reads sums, constructors, their fields and providers, decodes the literals, writes the table and is the filter. | |
 | | [expressions.lr](expressions.lr) lowers names, literals, groups and sequences, and emits the steps that can fail. |
 | | [applications.lr](applications.lr) lowers constructors, options, calls, `u32` and `alloc.in`, and installs and restores providers. |
 | | [handlers.lr](handlers.lr) lowers handler values, scopes and bindings with a handler, and discards their results. |
@@ -48,11 +49,12 @@ files follow in this order, one LF between files.
 Drop indentation, whole-line comments and spaces that separate no two
 tokens from both units with [bind_input.lr](../build/native/bind_input.lr)
 as the workspace builder does. The collect filter reads an image on
-standard input and writes the table: the bytes `LTD1`, the numbers of
+standard input and writes the table: the bytes `LTD2`, the numbers of
 declarations and of declared providers as words, the declaration
-records, then the name buckets, as they lie in the generator's arena. A
-recovered tree or one without declarations gives an empty table, so the
-generator reports it. The generator reads a request byte, the image and
+records, the name buckets, the numbers of texts and of their bytes as
+words, the text records and the text bytes, as they lie in the
+generator's arena. A recovered tree or one without declarations gives an
+empty table, so the generator reports it. The generator reads a request byte, the image and
 the table, and prints the program. Either filter prints one verdict line
 instead and traps, so no partial table or program escapes, and a verdict
 of the collect filter is the generator's: the first verdict wins, as in
@@ -233,8 +235,8 @@ parameter, `u32` or a declared sum, applied or not. A field of the
 parameter holds one word, so the parameter is instantiated at `u32`
 only.
 
-An expression is a `u32` literal, a text literal on one line without an
-escape or a hole, a `string`, `()`, a local, a declared provider,
+An expression is a `u32` literal, a text literal without a hole, ordinary,
+multiline or raw, a `string`, `()`, a local, a declared provider,
 `c e` or `c (e, e)` for a constructor, `none` and `some e` of a word
 `e`, `log t` of a string `t`, whose value is unit,
 `f ()` or `f a b` with every argument and no more,
@@ -335,7 +337,13 @@ value. Status 1 means it failed and already dropped what it held.
 - **Text.** A text value is a word that names its text in the machine,
   so it copies, and it takes no variable: a literal stands for
   `(text_of m N "hey")`, which copies the text the first time under the
-  literal's node `N` and finds it there after. `str` and `string` stay
+  literal's node `N` and finds it there after. The text is what the
+  collect filter decoded with [text.lr](../syntax/text.lr): escapes read,
+  a multiline literal's framing line breaks and closing indentation gone
+  and a raw literal's bytes kept. The S0 literal spells a quote, a
+  backslash and every byte outside printable ASCII as `\xHH`, which C0
+  reads as that byte, so `"a\tb"` stands for `(text_of m N "a\x09b")`. A
+  literal with a hole has no text yet and is unsupported. `str` and `string` stay
   two types, as the checker reads them. A literal is a `string`, and
   where a `str` is checked, a literal in any parentheses lends its text
   and is a `str`, as `greet "Lyren"` for a `str` input. A match or a
@@ -450,11 +458,16 @@ provider's name, `+`, `!` or `-`, then `N` for a payload that holds a
 handle or its first word otherwise. A log entry is an event too, `log`
 and its text, in order with the others, so `(log "start"; note 4)`
 prints `log start`, then the callee's `log note`. The evaluator's
-request `L` lists the same entries, as in `logs start,note`. A text
-lives in a table of 64 texts and 4,096 bytes, in which `text_of` copies
-a literal's text the first time it runs, so a literal that a loop runs
-again takes no more room. Limit 12 keeps every generated program within
-the table, so a full table, which would be a fault, stays out of reach.
+request `L` lists the same entries, as in `logs start,note`. A log entry
+and a reported value spell their text as the evaluator prints it, so
+one line holds any text: a quote, a backslash and a `$` take a
+backslash, a tab, a line break, a carriage return and NUL take `\t`,
+`\n`, `\r` and `\0`, any other control takes `\u{H}`, and every other
+byte, UTF-8 beyond ASCII included, stands for itself. A text lives in a
+table of 64 texts and 4,096 bytes, in which `text_of` copies a literal's
+text the first time it runs, so a literal that a loop runs again takes
+no more room. Limit 12 keeps every generated program within the table,
+so a full table, which would be a fault, stays out of reach.
 Dropping a node reports it, then drops its fields right to left. A
 constructor without a payload stores
 nothing: its value is an immediate tag from `tag_immediate`, above every
@@ -526,7 +539,7 @@ it.
 | 9 | 15 providers |
 | 10 | 4 functions typed within one another |
 | 11 | 16 local providers per function |
-| 12 | 64 text literals with 4,096 bytes between their quotes |
+| 12 | 64 decoded text literals with 4,096 bytes of text |
 
 B0 code has 255 native frames. A level of depth takes at most six and a
 nested typing about eight, so the depth and nesting limits keep the
@@ -544,15 +557,16 @@ one function and a fourteenth reaches limit 6 at the first one, whose
 close comes last. Limit 11 is a bound that limit 6 keeps out of reach.
 Fifteen declared providers fit, and a sixteenth reaches limit 9 at its
 capacity. Four functions typed within one another fit, and a fifth
-reaches limit 10 at its name. Limit 12 counts every text literal of the
-tree, run or not, before any output: 64 literals of 64 bytes fit, and a
-65th literal or a 4,097th byte reaches it at that literal.
+reaches limit 10 at its name. The collect filter counts every literal of
+the tree that decodes, run or not, before any program is written, so
+limit 12 is its verdict: 64 texts of 64 bytes fit, and a 65th text or a
+4,097th byte reaches it at that literal.
 
-The arena takes 65,664 bytes beside the syntax arena in each filter.
-The generator's trimmed unit has 77,355 of C0's 81,919 input bytes
-and 20,923 of the 21,998 tokens it reads, and the collect filter's
-27,787 bytes and 7,683 tokens. In one unit, before the collect
-filter took the declarations, generation had 81,152 bytes and 21,964
+The arena takes 70,528 bytes beside the syntax arena in each filter.
+The generator's trimmed unit has 77,941 of C0's 81,919 input bytes
+and 21,083 of the 21,998 tokens it reads, and the collect filter's
+35,362 bytes and 10,046 tokens with the text decoder. In one unit,
+before the collect filter took the declarations, generation had 81,152 bytes and 21,964
 tokens, so the next feature had no room. The parser's node builders,
 which took 1,626 bytes and 525 tokens of each, stay out of the syntax
 arena that both join. The second filter reads the image again: on
@@ -578,9 +592,8 @@ read either, options of anything but a word, as `some (some 3)`, which
 the checker accepts, guarded option arms, a report of a value other than
 a word, unit, text or an option of a word, the other prelude words that
 the checker reads, as `bool`, a `str` or `string` field, a match or a
-sequence checked against `str`, and text but a plain literal: escapes,
-holes, multiline and raw literals, which the checker and the evaluator
-render.
+sequence checked against `str`, and a literal with a hole, which the
+checker and the evaluator render.
 Functions that call each other and a function that calls itself
 without a written result type are unsupported, termination is not
 checked, and no generated program bounds its own call depth. See the

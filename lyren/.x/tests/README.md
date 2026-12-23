@@ -350,9 +350,10 @@ status.
   pass.
 - The generator reports a word in decimal, unit as `()`, an option of a
   word as its constructor applies and text between quotes, and refuses
-  any other value. It runs a text literal only on one line without an
-  escape or a hole, as in `native heap 0 success value "hello Lyren",
-  native pass` for RUN.UNIT.002, so a native run of any other text stays
+  any other value. It runs a text literal without a hole, decoded and
+  spelled as the evaluator decodes and spells it, as in
+  `native heap 0 success value "hello Lyren", native pass` for
+  RUN.UNIT.002, so only a native run of a text with a hole stays
   `pending`.
 
 ## The dependent checker
@@ -559,7 +560,8 @@ cat lyren/syntax/arena.lr "$e"/{tree,words,print}.lr lyren/interpret/arena.lr \
   lyren/syntax/{text,fragments}.lr lyren/interpret/{observe,report}.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/observe"
 g=lyren/generate
-cat lyren/syntax/arena.lr "$e/tree.lr" "$g"/{arena,declarations,report,collect}.lr |
+cat lyren/syntax/arena.lr "$e/tree.lr" "$g"/{arena,declarations,report}.lr \
+  lyren/syntax/text.lr "$g/collect.lr" |
   "$work/trim" | "$work/c0" | "$seed" > "$work/collect"
 cat lyren/syntax/arena.lr "$e/tree.lr" "$g"/{arena,declarations,report,emit}.lr \
   "$g"/{expressions,applications,handlers,functions,regions,boxes,matches,main}.lr |
