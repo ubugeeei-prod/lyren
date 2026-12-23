@@ -208,35 +208,54 @@ let elements : (u32, bool) -> u32 =
     entries (base, end)
   )
 
-let module_header : (u32, bool) -> u32 =
-  | (n, wasi) -> (
-    let magic = emit (bytes "\x00asm\x01\x00\x00\x00", 0);
-    let types = match wasi with
-      | true -> fixed (1, bytes
-        "\x05\x60\x00\x01\x7f\x60\x01\x7f\x00\x60\x00\x00\x60\x01\x7f\x01\x7f\x60\x04\x7f\x7f\x7f\x7f\x01\x7f"
-      )
-      | false -> fixed (1, bytes
-        "\x04\x60\x00\x01\x7f\x60\x01\x7f\x00\x60\x00\x00\x60\x01\x7f\x01\x7f");
-    let imports = match wasi with
-      | true -> fixed (2, bytes
-        "\x02\x16wasi_snapshot_preview1\x07fd_read\x00\x04\x16wasi_snapshot_preview1\x08fd_write\x00\x04"
-      )
-      | false -> fixed (2, bytes "\x02\x03env\x04read\x00\x00\x03env\x05write\x00\x01");
-    let defined = functions (n, wasi);
+// Each target has its own header and generator below, and its entry
+// file calls only those, so C0 leaves the other target's sections and
+// adapters out of the image. Both share the sections in between.
+let magic : u32 -> u32 =
+  | _ -> emit (bytes "\x00asm\x01\x00\x00\x00", 0)
+
+let table_section : u32 -> u32 =
+  | n -> (
     let table = section (4, 3 + (leb_width n));
     let reference = emit (bytes "\x01\x70\x00", 0);
-    let minimum = leb n;
-    // The command adapter allocates its stack through memory.grow.
-    let memory = match wasi with
-      | true -> fixed (5, bytes "\x01\x01\x11\x20")
-      | false -> fixed (5, bytes "\x01\x01\x11\x11");
-    let globals = fixed (6, bytes
-      "\x05\x7f\x01\x41\x00\x0b\x7f\x01\x41\x00\x0b\x7f\x01\x41\x00\x0b\x7f\x01\x41\x00\x0b\x7f\x01\x41\x00\x0b"
+    leb n
+  )
+
+let global_section : u32 -> u32 =
+  | _ -> fixed (6, bytes
+    "\x05\x7f\x01\x41\x00\x0b\x7f\x01\x41\x00\x0b\x7f\x01\x41\x00\x0b\x7f\x01\x41\x00\x0b\x7f\x01\x41\x00\x0b"
+  )
+
+let core_header : u32 -> u32 =
+  | n -> (
+    let start = magic 0;
+    let types = fixed (1, bytes
+      "\x04\x60\x00\x01\x7f\x60\x01\x7f\x00\x60\x00\x00\x60\x01\x7f\x01\x7f");
+    let imports = fixed (2, bytes "\x02\x03env\x04read\x00\x00\x03env\x05write\x00\x01");
+    let defined = functions (n, false);
+    let table = table_section n;
+    let memory = fixed (5, bytes "\x01\x01\x11\x11");
+    let globals = global_section 0;
+    let export = fixed (7, bytes "\x01\x03run\x00\x08");
+    elements (n, false)
+  )
+
+// The command adapter allocates its stack through memory.grow.
+let wasi_header : u32 -> u32 =
+  | n -> (
+    let start = magic 0;
+    let types = fixed (1, bytes
+      "\x05\x60\x00\x01\x7f\x60\x01\x7f\x00\x60\x00\x00\x60\x01\x7f\x01\x7f\x60\x04\x7f\x7f\x7f\x7f\x01\x7f"
     );
-    let export = match wasi with
-      | true -> fixed (7, bytes "\x02\x06_start\x00\x08\x06memory\x02\x00")
-      | false -> fixed (7, bytes "\x01\x03run\x00\x08");
-    elements (n, wasi)
+    let imports = fixed (2, bytes
+      "\x02\x16wasi_snapshot_preview1\x07fd_read\x00\x04\x16wasi_snapshot_preview1\x08fd_write\x00\x04"
+    );
+    let defined = functions (n, true);
+    let table = table_section n;
+    let memory = fixed (5, bytes "\x01\x01\x11\x20");
+    let globals = global_section 0;
+    let export = fixed (7, bytes "\x02\x06_start\x00\x08\x06memory\x02\x00");
+    elements (n, true)
   )
 
 let stream : (bytes, u32, u32, u32) -> u32 =
@@ -280,32 +299,44 @@ let lower : (bytes, bytes, u32, u32, u32) -> u32 =
       lower (image, table, shared, i + 1, count)
     )
 
-let generate : bool -> u32 =
-  | wasi -> (
+// The image, its record count and the template table. An invalid image
+// traps before the first output byte.
+let prepared : u32 -> (bytes, u32, bytes) =
+  | _ -> (
     let image = alloc 327684;
     let len = read_image (image, 0);
-    match valid (image, len) with
+    let checked = match valid (image, len) with
       | false -> write 256
-      | true -> (
-        let table = alloc (slot 29);
-        let shared = helper_count wasi;
-        let helpers = runtime table;
-        let bodies = instructions table;
-        let adapters = match wasi with
-          | true -> wasi_io table
-          | false -> 0;
-        let n = (len - 4) / 5;
-        let count = n + shared;
-        let length = code_size (image, table, shared, 0, count, leb_width count);
-        let prefix = module_header (n, wasi);
-        let code = section (10, length);
-        let total = leb count;
-        let emitted = lower (image, table, shared, 0, count);
-        match wasi with
-          | true -> fixed (11, bytes
-            "\x01\x00\x41\x80\x80\xc2\x00\x0b\x08\x0c\x80\x10\x00\x01\x00\x00\x00")
-          | false -> 0
-      )
+      | true -> 0;
+    let table = alloc (slot 29);
+    let helpers = runtime table;
+    let bodies = instructions table;
+    (image, (len - 4) / 5, table)
+  )
+
+let code_section : (bytes, bytes, u32, u32) -> u32 =
+  | (image, table, n, shared) -> (
+    let count = n + shared;
+    let length = code_size (image, table, shared, 0, count, leb_width count);
+    let code = section (10, length);
+    let total = leb count;
+    lower (image, table, shared, 0, count)
+  )
+
+let generate_core : u32 -> u32 =
+  | _ -> (
+    let (image, n, table) = prepared 0;
+    let prefix = core_header n;
+    code_section (image, table, n, helper_count false)
+  )
+
+let generate_wasi : u32 -> u32 =
+  | _ -> (
+    let (image, n, table) = prepared 0;
+    let adapters = wasi_io table;
+    let prefix = wasi_header n;
+    let code = code_section (image, table, n, helper_count true);
+    fixed (11, bytes "\x01\x00\x41\x80\x80\xc2\x00\x0b\x08\x0c\x80\x10\x00\x01\x00\x00\x00")
   )
 
 // WASI adapters 9 and 10 use scratch beyond both stacks. The active

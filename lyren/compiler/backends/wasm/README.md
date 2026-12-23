@@ -5,6 +5,8 @@ Compile [lower.lr](lower.lr) followed by LF and exactly one entry file
 standard input and writes a WebAssembly binary. Check the process status
 before using the output. The reader validates all records before emission,
 including unreachable instructions. The limit is 65,536 instructions.
+Each entry calls only its own target's generator and header, so C0
+leaves the other target's sections and adapters out of the emitter.
 
 On Linux x86-64, run these commands from `lyren/compiler/backends/wasm`. Check each command before continuing.
 
