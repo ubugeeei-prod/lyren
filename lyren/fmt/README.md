@@ -55,7 +55,8 @@ tree printer of observe.lr, followed by the width pass of
 [width.lr](width.lr) and by [next.lr](next.lr). It parses the source
 and writes the
 [layout](../syntax/README.md#layout) of a complete tree, which changes
-only whitespace between tokens. Comments, literals and glyphs such as `→`
+only whitespace between tokens, once the [clause inputs](#clause-inputs)
+are spelled by application. Comments, literals and glyphs such as `→`
 keep their bytes, the text parses to the same tree, and a second pass
 prints it unchanged. A blank line after a comment stays, so
 [lr docs](../build/docs.md) finds the same documented declarations
@@ -107,6 +108,40 @@ source, so every layout can be formatted, parsed and checked again. One
 that would take more fails with `Next-dialect layout exceeds 65535
 bytes`, even when its source is short: indentation can make a layout
 much longer than its source.
+
+### Clause inputs
+
+[04-typed-clauses.md](../.x/spec/04-typed-clauses.md#canonical-input-spelling)
+spells the inputs of a clause the way an application spells its
+arguments, so the formatter omits a group in parentheses that holds one
+name and nothing else, as an input of a clause: a declaration's clause,
+a match arm or a callback. In
+[inputs.lr](../../tests/compiler/fmt/inputs.lr)
+`let first : u8 -> u8 -> u8 := | (x) (y) -> x` becomes
+
+```text
+let first : u8 -> u8 -> u8 :=
+  | x y -> x
+```
+
+and `| some (x) -> x` in a match becomes `| some x -> x`. The header of
+a clause reads each input as one atom, so a name parses where its group
+did and the tree stays the same without those groups. Everything else
+keeps its group: a product such as `(x, y)` or `(x,)`, the unit `()`,
+an annotation such as `(x : u8)`, `(x y : u8)` or `(x @ 1)`, braces, a
+literal, a quantifier glyph, a group with a comment inside, a group in
+an expression such as `f (x)`, in a local binding's patterns, in a
+component of a product such as `((x), y)` and in the payload of a
+constructor. Names are never resolved, so `(none)` and `(_)` lose their
+groups like `(x)`. One name keeps its group, `(raw)`: the lexer
+reads `raw` and a quote after it on the same line as one raw string, so
+`| (raw) "x" -> 0` would turn two inputs into one.
+
+The filter turns the two parentheses into spaces, which keeps every
+offset, and parses the source again before it lays out the tree. The
+widths and the aligned arrows therefore count the layout's own text, and
+a second pass finds nothing left to omit. A source without such a group
+is parsed once.
 
 ### Line width
 
@@ -208,7 +243,11 @@ On Apple silicon the packaged filter took 0.095 s for
 with expressions.lr and numerals.lr into 58,533 bytes, whose 59,726-byte
 layout formats to itself. Without the width pass these took 0.081 s and
 0.20 s, and the layout kept 9 lines over 88 columns instead of none.
-Its trimmed unit is 78,012 bytes of C0's 81,919. Measured as each
-landed, the width pass took 7,204 of them, the record rule 2,250, the
-local groups 1,049, the step budget 1,009 and wide columns in the layout
-350. The filter stays out of the tool archive.
+Its trimmed unit is 73,107 bytes of C0's 81,919, since the trim drops
+the spaces that separate no two tokens. Measured as each landed, the
+width pass took 7,204 bytes, the record rule 2,250, the local groups
+1,049, the step budget 1,009, wide columns in the layout 350 and the
+clause inputs 1,829. Omitting 3,000 groups from 1,000 declarations in
+28 KB took 0.30 s instead of 0.24 s, the second parse included, and a
+source without such a group costs no second parse. The filter stays out
+of the tool archive.

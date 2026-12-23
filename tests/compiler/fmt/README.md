@@ -17,6 +17,7 @@ formatter ran.
 | Locals | [locals.lr](locals.lr), its layout and a CRLF copy | [locals.out](locals.out), the same again, and CRLF |
 | Columns | [columns.lr](columns.lr), its layout and a CRLF copy | [columns.out](columns.out), the same again, and CRLF |
 | Constructors | [constructors.lr](constructors.lr), its layout and a CRLF copy | [constructors.out](constructors.out), the same again, and CRLF |
+| Inputs | [inputs.lr](inputs.lr), its layout and a CRLF copy | [inputs.out](inputs.out), the same again, and CRLF |
 | Attachment | [attached.lr](attached.lr) and its layout | [attached.out](attached.out), the same again, and the same `lr docs` page for both |
 | Recovery | [recovered.lr](recovered.lr), four broken sources and an S0 fixture | Every byte unchanged, exit 0 |
 | Source limit | 65,536 and then 65,535 spaces | `lr: Next-dialect source limit at byte 65535`, then the spaces |
@@ -82,6 +83,21 @@ the closing parenthesis, and a typed clause in a group stays a clause.
 A parser that took the result for a clause recovered the whole file,
 which then came back unchanged.
 
+The inputs fixture holds the clause heads of
+[04-typed-clauses.md](../../../lyren/.x/spec/04-typed-clauses.md#canonical-input-spelling),
+`| (x) (y) -> x` and `| (x, y) -> x` among them. A group of one name
+gives way to the name in a declaration's clause, before a result type
+and a guard, after braces and an annotated input, in match arms and in a
+callback. Products, the singleton, the unit, annotations, usages,
+braces, a literal, a quantifier glyph, `(raw)` before a string, which
+would make one raw string of both, a group with a comment inside,
+`f (x)` in a body, a local binding's patterns, a component of a product,
+a clause in the hole of a string and a constructor's payload keep their
+groups. Without its eight groups `boundary` takes exactly 88 columns and
+stays on its line, while `past` takes 89 and moves its body, so the
+width pass measures the text it writes. The filter before this rule
+kept every group, and with them `boundary` passed the limit.
+
 ## Representative sources
 
 The runner also formats every tracked `.lr` file below `lyren/.x/tests`,
@@ -97,12 +113,14 @@ must print it unchanged. [check.lr](check.lr), built after the syntax
 library, then judges the first result without the layout pass:
 
 - A complete source must parse completely after formatting, to the same
-  tree before name resolution.
+  tree before name resolution, except that a group holding one atom may
+  give way to the atom, as a clause input does.
 - Every byte other than whitespace between tokens must survive in order,
   so no token, glyph, comment or literal changes. The checker reads the
   tokens and comments with the lexer, so a multiline string or a hole
   keeps its indentation too. A comment may only change its line break
-  between LF and CRLF.
+  between LF and CRLF. Only parentheses may go, two for each group that
+  gave way.
 - A recovered source must come back byte for byte.
 
 The checker keeps the parse arena, its input, both trees and the kept
@@ -115,7 +133,10 @@ break as one of its bytes, and the indentation inside a multiline string
 went unchecked. Before the corpus the runner gives the checker two
 controls: R215's string with the final line break of its layout, which
 must be laid out, and a layout that adds a space inside a comment, which
-must fail.
+must fail. Three more controls follow: `| (x) -> x // (c)` laid out
+without the group of its input must pass, the same layout without a
+parenthesis of the comment too must fail, and `| (x y) -> x` laid out
+without its group must fail with `tree changed`.
 The runner prints the tally. When this was written it read
 `fmt: sources at a fixed point, 521 laid out, 26 kept, 0 over 24 KiB`.
 The kept sources declare with `=`, as S0 and older drafts do, which the
