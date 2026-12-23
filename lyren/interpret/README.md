@@ -39,8 +39,8 @@ resolutions that the checker's request `E` wrote for the same image
 follow the image. Each must name an application in the image and a
 nominal declaration of the unit, the table must end the input and hold at
 most 256 records, or nothing runs and the filter prints
-`unsupported tree`. Trimmed, the filter takes 81,877 of C0's 81,919
-bytes and 19,793 of its 21,999 tokens.
+`unsupported tree`. Trimmed, the filter takes 81,833 of C0's 81,919
+bytes and 19,783 of its 21,999 tokens.
 
 ```text
 $ printf I | cat - lyren/.x/tests/guards/fallback.lr | parse > fallback.image
@@ -290,7 +290,11 @@ native frames at the depth limit. A use of a name finds the newest
 binding of that name, so a binding that a newer one hides, as the arm's
 binder `h` in `match n with | h -> ...` hides an input `h`, is never
 named by the body and stays with its place, whatever the body does with
-its namesake.
+its namesake. An input of the clause value hides a place the same way,
+but the walk reads names by their spelling and cannot tell a use of the
+input from one of the place, so a clause value whose input spells the
+name of an owner, as `(| (f : u32) -> count f)` beside a handle `f`
+does, is unsupported 5.
 
 - An owner that every use lends stays with its place, and the capture
   keeps a view of it.
