@@ -180,9 +180,9 @@ let packed :=
     low + (high * 65536)
   )
 
-// The words of let, with, when, the first four bytes of match and raw as
-// packed computes them, which cost a name nothing to classify, and which
-// tests/compiler/syntax/tokens.lr checks against packed.
+// The words of let, with, when, the first four bytes of match, raw and the
+// byte order mark as packed computes them, which cost a name nothing to
+// classify, and which tests/compiler/syntax/tokens.lr checks against packed.
 let word_let := 7628140
 
 let word_with := 1752459639
@@ -192,6 +192,8 @@ let word_when := 1852139639
 let word_matc := 1668571501
 
 let word_raw := 7823730
+
+let word_bom := 12565487
 
 // Compare words without string literals, which would allocate per token.
 let word_kind :=
@@ -381,12 +383,11 @@ let lex_block :=
   | (b : bytes) (first line n width : u32) (raw : bool) : (u32, u32) -> (
     let indent := lex_indent_end b line;
     let run := lex_quotes_end b indent;
-    let ends := match run == n with
-      | true  -> true
-      | false -> lex_after_run (source_byte b run);
     let closed := match (run - indent) == width with
-      | true  -> ends
-      | false -> false;
+      | false -> false
+      | true  -> match run == n with
+        | true  -> true
+        | false -> lex_after_run (source_byte b run);
     match closed with
       | true  -> match lex_dedented b first line indent n with
         | true  -> (token_string, run)
@@ -419,17 +420,14 @@ let lex_word :=
   | (b : bytes) (i end n : u32) : (u32, u32) -> (
     let length := end - i;
     let word := load_word b (syntax_source_base + i);
-    let raw := match length == 3 with
-      | true  -> (word % 16777216) == word_raw
-      | false -> false;
-    match raw with
-      | true  -> (
+    match length with
+      | 3 when (word % 16777216) == word_raw -> (
         let quote := lex_indent_end b end;
         match source_byte b quote with
           | 34 -> lex_quote b quote n true
           | _  -> (token_name, end)
       )
-      | false -> (word_kind b i length word, end)
+      | _ -> (word_kind b i length word, end)
   )
 
 // Compound punctuation wins over its first byte, so || and |> are never
@@ -611,7 +609,7 @@ let lex_name_end :=
 // One malformed byte is one error token. A valid scalar is a name, an
 // alias or else one error token.
 let lex_unicode :=
-  | (b : bytes) (i n : u32) : (u32, u32) -> (
+  | (b : bytes) (i : u32) : (u32, u32) -> (
     let end := lex_sequence_end b i;
     let x := lex_scalar b i end;
     let alias := lex_alias x;
@@ -629,7 +627,7 @@ let lex_token :=
       | _ when lex_letter c -> lex_word b i (lex_name_end b (i + 1)) n
       | _ when (c - 48) < 10 -> lex_number b i
       | _ when c == 34 -> lex_quote b i n false
-      | _ when 127 < c -> lex_unicode b i n
+      | _ when 127 < c -> lex_unicode b i
       | _ -> lex_punctuation b i n
   )
 
@@ -638,12 +636,7 @@ let lex_token :=
 // source shorter than the mark, the zero sentinel breaks the match.
 let lex_bom_end :=
   | (b : bytes) (i : u32) : u32 -> match i with
-    | 0 -> (
-      let first := (load_word b syntax_source_base) % 16777216;
-      match first == (packed 239 187 191 0) with
-        | true  -> 3
-        | false -> 0
-    )
+    | 0 when ((load_word b syntax_source_base) % 16777216) == word_bom -> 3
     | _ -> i
 
 // The table ends with one end token at n, the source length or the end of a
