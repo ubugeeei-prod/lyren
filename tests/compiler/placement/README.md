@@ -188,6 +188,11 @@ gap passes as one of these rejections.
 | recursion_dropped | recursion_regions | The same result dropped before the local arena closes: `a+0 a-0 heap+5`. |
 | recursion_unstated | recursion | A function that calls itself without a written result type is unsupported. |
 | recursion_mutual | recursion | Two functions that call each other are unsupported. |
+| tail_deep | recursion_word | A call from an arm of a function's body match is a tail call: 100,000 levels give `r+100000`. |
+| tail_failure | recursion_failure | A failed request 1,000 tail calls deep returns its failure through each: `r!1000`, fail oom. |
+| tail_held | recursion | An arm that still holds a local makes no tail call and drops it after the call: `heap+0 heap+1 heap+2 heap-2 heap-1 heap-0`. |
+| tail_input | unused_input | A function that holds an owned input checks the arm's call, then drops the input: `r+1 r-1 r+5`. |
+| tail_main | call | `main` itself may return the selected arm's call as it is: `heap+1 heap+2 heap+N`. |
 
 ## Controls
 
@@ -236,6 +241,9 @@ Each of these changes made the replay fail when it was tried.
 - Typing a callee in the middle of its caller does not restore the
   function being lowered: case recursion_nested is listed as
   `unsupported recursion at build`.
+- Every call and match binds its status and checks it, as before tail
+  calls: case tail_deep traps in B0's 255 native frames, and its program
+  exits with status 1 before it prints anything.
 
 ## Run on Apple silicon
 
@@ -260,6 +268,6 @@ ld -arch arm64 -platform_version macos 13.0 13.0 \
 ./suite LOWER0 "$PWD/work"
 ```
 
-The replay builds the parse filter and the generator, then 77 programs
-for 126 rows, and took 39 to 70 s, most of it in the system linker and
+The replay builds the parse filter and the generator, then 82 programs
+for 131 rows, and took 39 to 70 s, most of it in the system linker and
 the first run of each new executable.
