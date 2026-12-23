@@ -281,27 +281,33 @@ fails shows its exit status, never a verdict.
 ## The reference evaluator
 
 The [reference evaluator](../../interpret/README.md) runs `main` of a
-unit with request `R` on the same image, but only once the checker prints
+unit with request `L` on the same image, but only once the checker prints
 `accepted`. Nothing runs a unit that the checker refused, and its third
 line reads `unchecked`, which the pairing requires. After an acceptance
 the line shows the run, as in
 `RUN.UNIT.001 observed groups accepted, check accepted, check pass, run
-entries 0 body - drops - value 3, execute pass`. A unit without `main`
-shows `run unsupported 4`, the evaluator's missing entry.
+entries 0 body - drops - value 3, execute pass`, and the log entries of
+a run that logged, in order, after `logs`, as in `logs start,note value
+5` for RUN.UNIT.012. A unit without `main` shows `run unsupported 4`,
+the evaluator's missing entry.
 
 - A run says `pass` only after a check of the entire unit that passes
-  by `next` and accepts, and only for a `value`. The run must complete,
-  so its line starts with `entries`, and end in ` value ` and that value.
-  The line then ends in `, execute pass`. A failed run, an invalid,
-  unsupported or exhausted one, or another value never earns a pass.
+  by `next` and accepts. The run must complete, so its line starts with
+  `entries`. A `value` must end it after ` value `, and a `trace` must
+  give exactly its events as the log entries, so `trace := ("start",
+  "note")` holds of `logs start,note value 5` and `trace := ()` of a run
+  that logged nothing. The line then ends in `, execute pass`. A failed
+  run, an invalid, unsupported or exhausted one, another value or other
+  entries never earn a pass. A log text with a comma or ` value ` in it
+  cannot be told apart.
 - The evaluator prints a text value as the checker read its literal, not
   decoded. A claim of a text value holds only where that spelling is the
   value's own, as for RUN.UNIT.002. RUN.UNIT.006 decodes `\u{4c}` to L,
   so its run stays `pending` while the line shows `"hello \u{4c}yren"`,
   and RUN.UNIT.003 and 004 show `"hello ${name}"` for both inputs.
-- No adapter lists the events of a `trace`, gives a unit's `default`
-  resolutions to the evaluator or runs a `target`, so those runs stay
-  `pending`.
+- No adapter observes events other than log entries, gives a unit's
+  `default` resolutions to the evaluator or runs a `target`, so those
+  runs stay `pending`, and a native run claims a value only.
 
 ## Compiled code
 
@@ -546,7 +552,7 @@ while read -r leaf <&3; do
     printf C | cat - "$work/image" | "$work/check" > "$work/checked"
     cat "$work/checked" >> "$work/observed"
     if printf 'accepted\n' | cmp -s - "$work/checked"; then
-      printf R | cat - "$work/image" | "$work/evaluate" >> "$work/observed"
+      printf L | cat - "$work/image" | "$work/evaluate" >> "$work/observed"
       if printf V | cat - "$work/image" | "$work/generate" > "$work/program"; then
         cat "$g/runtime.lr" "$work/program" | "$work/c0" | "$seed" > "$work/native"
         chmod 700 "$work/native"
@@ -573,7 +579,7 @@ done 3< lyren/.x/runner/shards.txt
 
 Count unique obligations by phase, including pending ones. The last
 request prints them, as in
-`phases: syntax 76 pass, check 58 pass and 497 pending, ...`, and the
+`phases: syntax 76 pass, check 60 pass and 497 pending, ...`, and the
 document runner pins that line with the ID count, so a new case or a
 claim that moves from pending to pass updates both. Report failed,
 unsupported, missing and interrupted observations separately. Do not
