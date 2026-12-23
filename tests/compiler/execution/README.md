@@ -28,7 +28,7 @@ argument_failure accepted entries 0 body - drops explode,main failed "boom"@389
 
 The comparator reads those lines, the scenario rows, the adjacent
 [cases.jsonl](cases.jsonl) and the first line of each program, which
-names its row, so its input stays within the 48 KiB it reads. Its output
+names its row, so its input stays within the 64 KiB it reads. Its output
 must match [rows.txt](rows.txt). It never chooses a program or an answer
 by id: for each row it reads the expectation and the line of the program
 whose first line names that id. A row without a program is listed as
