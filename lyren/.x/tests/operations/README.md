@@ -329,9 +329,9 @@ of [0, 2), f0 b1 f- b-, skip 3 of [0, 6) those of [3, 6), and a filter
 over take 4 of [0, 9) skips 3 at the back; a take of a filter and a
 chain are refused. step_by 3 of [0, 10) gives f0 b9 b6, then drops 1
 and 2 at the front before f3, so the back is done at 6 while the front
-still drops 4 and 5; step_by 4 from the back alone gives 8, 4, 0, and
-step_by 2 of the reversed [0, 6) gives 1, 3, 5 from the back; a step_by
-of a filter is refused. An overflow at either end reports its word and
+still drops 4 and 5; step_by 4 from the back alone gives 8, 4, 0,
+step_by 2 of take 5 of [0, 9) b4 f0 b2, and step_by 2 of the reversed
+[0, 6) 1, 3, 5 from the back; a step_by of a filter is refused. An overflow at either end reports its word and
 the ends still meet. From the back, rfind of an even word in [1, 10) finds
 8 and leaves [1, 8); no word reaches 20; an overflow fails the search.
 nth_back 2 of [2, 7) is 4 and leaves [2, 4), nth_back 2 of the even
@@ -348,8 +348,8 @@ its bound changes 18, and nth_back counting skips, rfind returning the
 ends before its item, and remaining keeping the source's bound each
 change one line; a step_by whose back pulls ignore the stride changes
 three, and one whose back ignores the items still to drop, one that
-counts a reversed source the wrong way and one whose front pulls are
-not strided one each.
+counts a reversed source the wrong way, one whose front pulls are not
+strided and one that does not settle a take under it one each.
 
 rposition.lr joins the files of skips.lr and then
 [rposition.lr](../../../std/traversal/rposition.lr), and counts every
