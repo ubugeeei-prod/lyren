@@ -123,10 +123,15 @@ whole subject. Any arm may have a guard.
 
 - **Scope.** A local wins over a declaration and a declaration over the
   prelude. An unknown name and a second declaration of a name are
-  rejected. A binding scope, as in `let {public} parse := ...`, comes
-  before the name and changes no lookup, since every name is visible to
-  the whole unit. The group filter checks what it asks of the binding's
-  interface.
+  rejected, except that an unbound name of one letter from `a` to `z` in
+  a type, as in `let same : a -> a := ...`, is an implicit type parameter
+  by chapter 10, which this fragment lacks: unsupported `generic`. A
+  longer or capital name, as `item` or `T`, and an expression name stay
+  scope errors. Greek letters, which may also abbreviate a parameter,
+  are not read as such yet. A binding scope, as in
+  `let {public} parse := ...`, comes before the name and changes no
+  lookup, since every name is visible to the whole unit. The group filter
+  checks what it asks of the binding's interface.
 - **Types.** Arguments, arm results and annotations unify. A clause
   result annotation fixes the type before its body is checked, so the
   body is checked against it. A match checked against a type, as such a
