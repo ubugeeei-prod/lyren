@@ -6,6 +6,10 @@
   outputs = { nixpkgs, ... }: {
     devShells = nixpkgs.lib.genAttrs [ "aarch64-darwin" "x86_64-linux" ] (system: {
       default = import ./shell.nix { pkgs = nixpkgs.legacyPackages.${system}; };
+      full = import ./shell.nix {
+        pkgs = nixpkgs.legacyPackages.${system};
+        withMLIR = true;
+      };
     });
     packages.aarch64-darwin = with nixpkgs.legacyPackages.aarch64-darwin; {
       # A plain derivation keeps the Darwin SDK out of the shell's build inputs.
@@ -21,7 +25,6 @@
           echo "$tools" > "$out/nix-support/propagated-user-env-packages"
         '' ];
       };
-      mlir = llvmPackages_17.mlir;
     };
   };
 }

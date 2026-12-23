@@ -6,7 +6,7 @@ boot_console() {
         accent=$'\033[1;36m' dim=$'\033[2m' good=$'\033[1;32m'
         bad=$'\033[1;31m' reset=$'\033[0m'
     fi
-    local active=' ' completed=0 parallel=0 jobs=0 name= list= live=
+    local reused=0 active=' ' completed=0 parallel=0 jobs=0 name= list= live=
     local phase=0 started=0 label= detail= line= tick=0 width
     local labels=('' 'macOS SDK' 'Compiler' 'Native toolchain' 'Workspace' 'Verify')
     local meter=('' '◆────' '━◆───' '━━◆──' '━━━◆─' '━━━━◆')
@@ -53,7 +53,9 @@ boot_console() {
         local next=$phase
         case $line in
             'Locating macOS SDK') next=1 ;;
-            'Resolving MLIR 17 with Nix') next=2 ;;
+            'Reusing workspace tools') label='Up to date'; continue ;;
+            'Reusing native toolchain') next=3 ;;
+            'Reusing '*) reused=$((reused+1)); continue ;;
             'Compiling '*) next=2 ;;
             'Building workspace tools') next=4 ;;
             'Parallel build x4') parallel=1 ;;
@@ -91,12 +93,13 @@ boot_console() {
         fi
         if ((phase == 4)); then
             detail="$completed linked"
-            if ((parallel)); then detail="$jobs live · $detail"; fi
+            if ((reused)); then detail="$reused cached · $completed linked"
+            elif ((parallel)); then detail="$jobs live · $detail"; fi
             continue
         fi
         detail=${line#* }
         case $line in
-            'Resolving MLIR 17 with Nix') label='MLIR 17 · Nix'; detail= ;;
+            'Reusing native toolchain') detail=cached ;;
             'Compiling '*) label=Compiler ;;
             'Locating '*|'Building workspace tools') detail= ;;
             'Building workspace packer') detail=packer ;;

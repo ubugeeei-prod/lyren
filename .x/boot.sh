@@ -27,63 +27,73 @@ mach() {
         -syslibroot "$sdk" -lSystem -o "$w/$1" "$w/$1.o"
 }
 
-translate() {
-    printf 'Compiling %s\n' "$2" >&2
-    "$mlir" --mlir-to-llvmir "$1" -o "$w/$2.ll"
-    /usr/bin/clang -Wno-override-module -O1 "$w/$2.ll" -o "$w/$2"
+# Only reuse a complete, local installation built with these exact tools.
+previous=
+darwin_cache() {
+    local driver prior linker LC_ALL=C
+    linker=$(/usr/bin/xcrun --find ld)
+    {
+        printf '%s\n' "$sdk" "$linker"
+        /usr/bin/xcrun --sdk macosx --show-sdk-version
+        /usr/bin/shasum -a 256 "$linker" .x/{boot.sh,native_host.lr,workspace.lr,darwin_pack.lr} \
+            "$seed" "$c/compiler.b0" "$c"/*.lr "$n"/*.lr lyren/build/native/records.lr
+    } > "$w/toolchain"
+    find lyren -name .x -prune -o -name '*.lr' -exec /usr/bin/shasum -a 256 {} + |
+        LC_ALL=C sort > "$w/sources"
+    [[ ${LYREN_BOOT_REBUILD:-0} != 1 && -f .work/boot-path ]] || return 0
+    IFS= read -r driver < .work/boot-path || return 0
+    prior=${driver%/lr}
+    [[ $prior == "$PWD"/.work/boot.???????? && -x $driver ]] || return 0
+    cmp -s "$w/toolchain" "$prior/toolchain" || return 0
+    (cd "$prior" && /usr/bin/shasum -a 256 -c outputs >/dev/null 2>&1) || return 0
+    previous=$prior
+    if cmp -s "$w/sources" "$prior/sources"; then
+        echo 'Reusing workspace tools' >&2
+        "$driver" tasks >/dev/null
+        if [[ -t 1 ]]; then echo 'Ready. Run ./x to list tasks.'
+        else printf 'Built %s\n' "$driver"; fi
+        exit 0
+    fi
+}
+
+darwin_tools() {
+    echo 'Compiling c0' >&2
+    cp "$seed" "$w/seed.o"
+    mach seed
+    "$w/seed" < "$c/compiler.b0" > "$w/c0.o"
+    mach c0
+    echo 'Compiling lower' >&2
+    cat "$n"/{darwin_macho,darwin_arm64}.lr > "$w/lower.lr"
+    "$w/c0" < "$w/lower.lr" | "$w/seed" > "$w/lower.o"
+    mach lower
+    cat "$n/darwin_macho.lr" > "$w/arm64.lr"
+    sed '/^let main :/,$d' "$n/darwin_arm64.lr" >> "$w/arm64.lr"
+    cat "$n/darwin_host.lr" >> "$w/arm64.lr"
+    cat "$w/arm64.lr" "$n/darwin_process.lr" > "$w/link.lr"
+    for tool in bind link; do
+        printf 'Building %s\n' "$tool" >&2
+        "$w/c0" < "$w/$tool.lr" | "$w/lower" > "$w/$tool.o"
+        mach "$tool"
+    done
+    echo 'Building workspace packer' >&2
+    cat "$w/api.lr" .x/{workspace,darwin_pack}.lr |
+        "$w/bind" | "$w/link" > "$w/pack.o"
+    mach pack
 }
 
 case $(uname -s)-$(uname -m) in
     Darwin-arm64)
         echo 'Locating macOS SDK' >&2
         sdk=$(/usr/bin/xcrun --sdk macosx --show-sdk-path)
-        if [[ -n ${MLIR_TRANSLATE:-} ]]; then
-            mlir=$MLIR_TRANSLATE
-        elif [[ ${LYREN_NIX_BOOT:-} == 1 ]]; then
-            echo 'Resolving MLIR 17 with Nix' >&2
-            # Cache a store path, not a GC root. Re-resolve after collection
-            # or a change to the pinned toolchain.
-            key=$(cat .x/nix/flake.{nix,lock} .x/nix/shell.nix | sha256sum)
-            cache=.work/mlir-17-${key%% *}
-            package=
-            if [[ -f $cache ]]; then
-                IFS= read -r package < "$cache" || package=
-            fi
-            if [[ ! -x $package/bin/mlir-translate || -z $package ]]; then
-                package=$(nix --extra-experimental-features 'nix-command flakes' build \
-                    --no-link --print-out-paths path:./.x/nix#mlir)
-                printf '%s\n' "$package" > "$w/mlir-path"
-                mv -f "$w/mlir-path" "$cache"
-            fi
-            mlir=$package/bin/mlir-translate
+        seed=lyren/bootstrap/b0/native/darwin-arm64.o
+        (cd "${seed%/*}" && /usr/bin/shasum -a 256 -c darwin.sha256 >/dev/null)
+        darwin_cache
+        if [[ -n $previous ]]; then
+            echo 'Reusing native toolchain' >&2
+            cp "$previous"/{bind,link,pack,arm64.lr} "$w/"
         else
-            mlir=$(command -v mlir-translate || echo /opt/homebrew/opt/llvm@17/bin/mlir-translate)
+            darwin_tools
         fi
-        translate "$m/seed.mlir" seed
-        cat "$n"/{darwin_macho,darwin_arm64}.lr > "$w/lower.lr"
-        for tool in c0 lower; do
-            image="$c/compiler.b0"
-            if [[ $tool == lower ]]; then
-                image="$w/lower.b0"
-                "$w/c0" < "$w/lower.lr" > "$image"
-            fi
-            cat "$m/runtime.mlir" > "$w/unit.mlir"
-            "$w/seed" < "$image" >> "$w/unit.mlir"
-            translate "$w/unit.mlir" "$tool"
-        done
-        cat "$n/darwin_macho.lr" > "$w/arm64.lr"
-        sed '/^let main :/,$d' "$n/darwin_arm64.lr" >> "$w/arm64.lr"
-        cat "$n/darwin_host.lr" >> "$w/arm64.lr"
-        cat "$w/arm64.lr" "$n/darwin_process.lr" > "$w/link.lr"
-        for tool in bind link; do
-            printf 'Building %s\n' "$tool" >&2
-            "$w/c0" < "$w/$tool.lr" | "$w/lower" > "$w/$tool.o"
-            mach "$tool"
-        done
-        echo 'Building workspace packer' >&2
-        cat "$w/api.lr" .x/{workspace,darwin_pack}.lr |
-            "$w/bind" | "$w/link" > "$w/pack.o"
-        mach pack
         ;;
     Linux-x86_64)
         seed="$m/linux0.static"
@@ -99,9 +109,17 @@ case $(uname -s)-$(uname -m) in
 esac
 
 echo 'Building workspace tools' >&2
-"$w/pack" "$w"
+if [[ -n $previous ]]; then
+    "$w/pack" "$w" "$previous"
+else
+    "$w/pack" "$w"
+fi
 echo 'Checking lr tasks' >&2
 "$w/lr" tasks >/dev/null
+if [[ -f $w/toolchain ]]; then
+    (cd "$w" && /usr/bin/shasum -a 256 bind link pack arm64.lr lr \
+        units/* workspace-tools/* > outputs)
+fi
 printf '%s\n' "$w/lr" > "$w/current"
 trap - EXIT
 mv -f "$w/current" .work/boot-path

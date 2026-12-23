@@ -1,4 +1,4 @@
-{ pkgs ? import <nixpkgs> { } }:
+{ pkgs ? import <nixpkgs> { }, withMLIR ? false }:
 
 pkgs.mkShellNoCC {
   packages = with pkgs; [
@@ -12,8 +12,8 @@ pkgs.mkShellNoCC {
     hyperfine
     jq
   ] ++ lib.optionals stdenv.isLinux [ time ]
-    ++ lib.optionals stdenv.isDarwin [ llvmPackages_17.mlir ];
-  # The Darwin packer invokes Apple's clang and ld through xcrun.
+    ++ lib.optionals (withMLIR && stdenv.isDarwin) [ llvmPackages_17.mlir ];
+  # The Darwin packer uses the host SDK and linker.
   shellHook = pkgs.lib.optionalString pkgs.stdenv.isDarwin ''
     unset DEVELOPER_DIR SDKROOT
   '';

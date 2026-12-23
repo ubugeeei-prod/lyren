@@ -30,7 +30,7 @@ Comparisons yield 0 or 1. Load reads a byte at the popped address. Store pops a 
 ## Native first boot
 
 Use the [fixed Linux lowerer](mlir/#first-boot-with-the-fixed-linux-seed)
-or [bootstrap on Apple silicon](mlir/#apple-silicon). Both paths turn
+or [bootstrap on Apple silicon](native/). Both paths turn
 the [C0 image](../c0/core/compiler.b0) into a native compiler and check
 the regenerated images and native output. See the [standalone tools](../../compiler/standalone/)
 for packaging and the [driver](../../build/native.md) for real file input.

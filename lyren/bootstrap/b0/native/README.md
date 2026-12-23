@@ -1,0 +1,79 @@
+# Native first boot
+
+Run `./x boot` from a trusted checkout. Apple silicon links
+`darwin-arm64.o` against libSystem using the installed macOS SDK and
+linker. Linux x86-64 uses [linux0.static](../mlir/linux0.static).
+Neither path downloads or runs a compiler from a release, invokes
+MLIR or Clang, or requires an existing lr installation.
+
+Both seeds read a B0 image on stdin. The Linux seed writes an executable.
+The Mac seed writes a Mach-O object. Start with
+[compiler.b0](../../c0/core/compiler.b0), link on Mac, then use C0 to
+compile the current backend. The checked-in Mac object is a frozen
+bootstrap input. Changes to the current backend need not change the seed.
+
+## Verify the Mac object
+
+The seed is trusted code. The checksum detects accidental damage. A
+self-rebuild checks consistency but cannot establish provenance. Independent
+human review of the bootstrap trust base remains outstanding.
+
+For an independent build path, use the source at `70b2abd6` and follow
+the [MLIR 17 recipe](../mlir/#apple-silicon) through creation of
+`lower.o`. Compare it to this directory's `darwin-arm64.o` with `cmp`.
+To check the native path at the same source revision, run in Bash from
+the root with the seed object available in this directory.
+
+```bash
+set -eo pipefail
+seed=lyren/bootstrap/b0/native
+(cd "$seed" && /usr/bin/shasum -a 256 -c darwin.sha256)
+w=$(mktemp -d)
+sdk=$(/usr/bin/xcrun --sdk macosx --show-sdk-path)
+link_mach() {
+    /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
+        -syslibroot "$sdk" -lSystem -o "$1" "$2"
+}
+link_mach "$w/seed" "$seed/darwin-arm64.o"
+"$w/seed" < lyren/bootstrap/c0/core/compiler.b0 > "$w/c0.o"
+link_mach "$w/c0" "$w/c0.o"
+cat lyren/compiler/backends/native/{darwin_macho,darwin_arm64}.lr |
+    "$w/c0" | "$w/seed" > "$w/rebuilt.o"
+cmp "$seed/darwin-arm64.o" "$w/rebuilt.o"
+```
+
+## Reuse on Apple silicon
+
+Only the last successful installation in this checkout is eligible.
+The launcher compares the SDK, linker and bootstrap inputs and verifies
+the previous tool hashes. With unchanged sources it checks the installed
+driver and returns immediately. Otherwise the packer can reuse process
+executables whose complete input bytes still match. It regenerates
+plain filters and auxiliary files. A failed build leaves the previous
+marker in place. Use `LYREN_BOOT_REBUILD=1 ./x boot` for a clean build.
+Keep the checkout and its private .work directory under trusted control.
+
+## C0 recovery set
+
+[bootstrap-v1 checksums](bootstrap-v1.sha256) cover the two seed inputs,
+the B0 image and six native C0 compilers. These compilers read source,
+not B0. A C0 executable alone does not provide a workspace driver.
+
+| Host | ARM64 | x86-64 |
+| --- | --- | --- |
+| macOS | c0-macos-arm64 | c0-macos-x86_64 |
+| Linux | c0-linux-arm64 | c0-linux-x86_64 |
+| Windows | c0-windows-arm64.exe | c0-windows-x86_64.exe |
+
+For recovery, compare the downloaded files against the manifest from a
+trusted checkout. Restore execute permission on Unix. Use binary redirection
+on Windows. At the bootstrap revision, concatenate the sources in
+`lyren/bootstrap/c0/core/` in this order and compare the C0 output byte for
+byte with `compiler.b0` after checking the exit status.
+
+```bash
+cat lexer.lr image.lr signatures.lr expressions.lr variants.lr emit.lr \
+    clauses.lr b0_entry.lr > "$w/core.lr"
+"$w/c0" < "$w/core.lr" > "$w/rebuilt.b0"
+cmp compiler.b0 "$w/rebuilt.b0"
+```

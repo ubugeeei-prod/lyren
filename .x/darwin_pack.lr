@@ -47,12 +47,40 @@ let link_object :=
 let building :=
   | (name : bytes) -> log (cat (literal "Building ", literal name, lf 0))
 
+// Keep the actual bound input, including generated declarations and
+// imports. The launcher checks the previous toolchain and output hashes.
+let reuse_process :=
+  | (dir : u32, name : bytes, unit : u32) -> (
+    let path := under (under (arg 1, "units"), name);
+    let _ := save (path, unit);
+    match argc 0 with
+      | 3 -> (
+        let previous := arg 2;
+        let old := under (under (previous, "units"), name);
+        let compare := cat (literal "/usr/bin/cmp\t-s\t", old, literal "\t");
+        match capture_in (append (compare, path), 0, 0) with
+          | 0 -> (
+            let source := under (under (previous, "workspace-tools"), name);
+            let target := under (dir, name);
+            let _ := system_call ("/bin/cp\t", cat (source, literal "\t", target));
+            let _ := log (cat (literal "Reusing ", literal name, lf 0));
+            true
+          )
+          | _ -> false
+      )
+      | _ -> false
+  )
+
 let apple_process :=
   | (work : u32, dir : u32, name : bytes, sdk : u32, unit : u32) -> (
-    let _ := building name;
-    let table := run_filter (under (work, "bind"), unit);
-    let object := run_filter (under (work, "link"), table);
-    link_object (dir, name, sdk, object)
+    match reuse_process (dir, name, unit) with
+      | true  -> under (dir, name)
+      | false -> (
+        let _ := building name;
+        let table := run_filter (under (work, "bind"), unit);
+        let object := run_filter (under (work, "link"), table);
+        link_object (dir, name, sdk, object)
+      )
   )
 
 let bootstrap_pair :=
@@ -208,11 +236,15 @@ let build_partitions :=
 let main :=
   | (_ : u32) -> (
     let _ := initialize_driver 0;
-    let _ := ensure ((argc 0) == 2, "Expected one private directory.\n");
+    let _ := match argc 0 with
+      | 2 -> 0
+      | 3 -> absolute_directory (arg 2)
+      | _ -> fail "Expected a private directory and optional prior build.\n";
     let work := absolute_directory (arg 1);
     let dir := under (work, "workspace-tools");
     let sdk := apple_sdk 0;
     let _ := system_call ("/bin/mkdir\t-m\t700\t", dir);
+    let _ := system_call ("/bin/mkdir\t-m\t700\t", under (work, "units"));
     let _ := bootstrap_pair (work, dir, sdk);
     let _ := input_filter (work, dir, sdk);
     let _ := log (literal "Parallel build x4\n");
