@@ -1,0 +1,240 @@
+// The conformance suite of the document runner: every shard of lyren/.x/tests
+// through the reader of case data, the replay and the checkers that observe
+// its cases. runner.lr follows and runs it with the syntax tests.
+
+// The conformance shards, relative to lyren/.x/tests/, then an empty name.
+// conformance_batch names shards 33 to 48.
+let conformance_shard :=
+  | (0 : u32)  -> "inference/application/shapes.lr"
+  | (1 : u32)  -> "inference/application/constraints.lr"
+  | (2 : u32)  -> "inference/application/boundaries.lr"
+  | (3 : u32)  -> "inference/constructors/explicit.lr"
+  | (4 : u32)  -> "inference/constructors/recovery.lr"
+  | (5 : u32)  -> "inference/constructors/constraints.lr"
+  | (6 : u32)  -> "inference/indices/affine.lr"
+  | (7 : u32)  -> "inference/indices/squares.lr"
+  | (8 : u32)  -> "inference/indices/systems.lr"
+  | (9 : u32)  -> "inference/indices/symbolic.lr"
+  | (10 : u32) -> "inference/indices/retention.lr"
+  | (11 : u32) -> "ownership/evidence/stores.lr"
+  | (12 : u32) -> "ownership/evidence/places.lr"
+  | (13 : u32) -> "ownership/evidence/joins.lr"
+  | (14 : u32) -> "ownership/evidence/guards.lr"
+  | (15 : u32) -> "syntax/inputs/arity.lr"
+  | (16 : u32) -> "ownership/resources/none.lr"
+  | (17 : u32) -> "ownership/resources/own_a.lr"
+  | (18 : u32) -> "ownership/resources/own_b.lr"
+  | (19 : u32) -> "ownership/resources/weak_a.lr"
+  | (20 : u32) -> "ownership/resources/frames.lr"
+  | (21 : u32) -> "ownership/resources/reuse.lr"
+  | (22 : u32) -> "syntax/inputs/components.lr"
+  | (23 : u32) -> "inference/patterns/components.lr"
+  | (24 : u32) -> "inference/patterns/contexts.lr"
+  | (25 : u32) -> "effects/failure/syntax.lr"
+  | (26 : u32) -> "effects/failure/propagation.lr"
+  | (27 : u32) -> "effects/failure/identity.lr"
+  | (28 : u32) -> "effects/failure/selection.lr"
+  | (29 : u32) -> "effects/failure/scopes.lr"
+  | (30 : u32) -> "effects/failure/values.lr"
+  | (31 : u32) -> "effects/failure/boundaries.lr"
+  | (32 : u32) -> "effects/failure/ownership.lr"
+  | (49 : u32) -> "effects/batch/shapes.lr"
+  | (50 : u32) -> "effects/batch/composition.lr"
+  | (51 : u32) -> "types/usage/annotations.lr"
+  | (52 : u32) -> "types/usage/rejections.lr"
+  | (_ : u32)  -> ""
+
+// Shards 33 to 48 race, then join, under the quiet, deadline, cancel and
+// both arbiters, each normal, then with cleanup. Each literal byte costs
+// instructions, and spelled out these names passed C0's limit.
+let conformance_batch :=
+  | (k : u32) : u32 -> (
+    let scope := match k < 8 with
+      | true  -> literal "effects/batch/race_"
+      | false -> literal "effects/batch/join_";
+    let arbiter := match (k / 2) % 4 with
+      | 0 -> literal "quiet_"
+      | 1 -> literal "deadline_"
+      | 2 -> literal "cancel_"
+      | _ -> literal "both_";
+    let exit := match k % 2 with
+      | 0 -> literal "normal.lr"
+      | _ -> literal "cleanup.lr";
+    cat (scope, arbiter, exit)
+  )
+
+// The shard's path relative to lyren/.x/tests/, empty past the last.
+let conformance_path :=
+  | (shard : u32) : u32 -> match (shard - 33) < 16 with
+    | true  -> conformance_batch (shard - 33)
+    | false -> literal (conformance_shard shard)
+
+// The usage shards, which replace the binder corpus of tests/elaboration.
+let usage_shard := 51
+
+// Run cases.lr with a request on one shard, in a fresh process so the
+// arena holds a single shard.
+let conformance_cases :=
+  | (cases : u32, request : u32, shard : u32) -> (
+    let path := append (literal "lyren/.x/tests/", conformance_path shard);
+    run_filter (cases, append (request, file path))
+  )
+
+// The line that a filter of lyren/elaborate prints for an input, or its
+// exit status when it fails, which is no verdict.
+let conformance_line :=
+  | (tools : u32, filter : u32, input : u32) : u32 -> (
+    let path := under (tools, "case-input");
+    let _ := save (path, input);
+    let code := capture_in (filter, path, 0);
+    let _ := stream 2;
+    let line := stream 1;
+    match code with
+      | 0 -> line
+      | _ -> cat (literal "exit ", digits code, lf 0)
+  )
+
+// What the group filter and the checker print for each check case of a
+// shard from case, two lines a case, appended to seen. Request S gives the
+// source, which the parse filter turns into the image that both read.
+let conformance_checks :=
+  | (
+    tools : u32,
+    cases : u32,
+    parse : u32,
+    groups : u32,
+    check : u32,
+    shard : u32,
+    case : u32,
+    seen : u32
+  ) : u32 -> (
+    let number := cat (literal "S", digits case, lf 0);
+    let source := conformance_cases (cases, number, shard);
+    match length source with
+      | 0 -> seen
+      | _ -> (
+        let image := run_filter (parse, append (literal "I", source));
+        let grouped := conformance_line (tools, groups, append (literal "G", image));
+        let checked := conformance_line (tools, check, append (literal "C", image));
+        let lines := cat (seen, grouped, checked);
+        conformance_checks (tools, cases, parse, groups, check, shard, case + 1, lines)
+      )
+  )
+
+// Pair every case of a shard from case that the dependent checker observes
+// with its reply to request X, which checks in the dependent grammar, one
+// line each. Request W gives the source, and request D takes the exit
+// status and LF, then the reply and an empty line.
+let conformance_dependent :=
+  | (tools : u32, cases : u32, dependent : u32, shard : u32, case : u32) : u32 -> (
+    let number := cat (literal "W", digits case, lf 0);
+    let source := conformance_cases (cases, number, shard);
+    match length source with
+      | 0 -> 0
+      | _ -> (
+        let path := under (tools, "case-input");
+        let _ := save (path, append (literal "X", source));
+        let code := capture_in (dependent, path, 0);
+        let _ := stream 2;
+        let reply := cat (digits code, lf 0, stream 1);
+        let request := cat (cat (literal "D", digits case, lf 0), reply, lf 0);
+        let _ := out (conformance_cases (cases, request, shard));
+        conformance_dependent (tools, cases, dependent, shard, case + 1)
+      )
+  )
+
+// Check and list every shard from shard with request T, replay what
+// request R writes for it, pair its check cases with what the next-dialect
+// checkers observe and its cases with what the dependent checker does, and
+// append each list to lists.
+let conformance_shards :=
+  | (
+    tools : u32,
+    cases : u32,
+    checkers : (u32, u32, u32, u32),
+    replay : u32,
+    shard : u32,
+    lists : u32
+  ) : u32 -> match length (conformance_path shard) with
+    | 0 -> lists
+    | _ -> (
+      let (parse, groups, check, dependent) := checkers;
+      let listed := conformance_cases (cases, literal "T", shard);
+      let _ := out listed;
+      let _ := out (run_filter (replay, conformance_cases (cases, literal "R", shard)));
+      let seen :=
+        conformance_checks (tools, cases, parse, groups, check, shard, 0, literal "");
+      let observed := append (literal "O", seen);
+      let _ := out (conformance_cases (cases, append (observed, lf 0), shard));
+      let _ := conformance_dependent (tools, cases, dependent, shard, 0);
+      let more := append (lists, listed);
+      conformance_shards (tools, cases, checkers, replay, shard + 1, more)
+    )
+
+// A program of lyren/.x/runner/ in a slot of its own, so cases.lr and the
+// replay both stay built while every shard runs through them.
+let conformance_program :=
+  | (tools : u32, sources : u32, slot : bytes, leaf : bytes) -> (
+    let entry := append (literal "lyren/.x/runner/", literal leaf);
+    let _ := assemble (tools, slot, append (sources, entry));
+    under (tools, slot)
+  )
+
+// The group filter of lyren/elaborate after the tree loader, as the
+// recursion and inference replays join it.
+let group_filter :=
+  | (loader : u32) -> (
+    let named := append (loader, elaborate_pair ("words.lr\t", "print.lr\t"));
+    let scoped := append (named, elaborate_pair ("arena.lr\t", "scope.lr\t"));
+    let grouped := append (scoped, elaborate_pair ("report.lr\t", "groups.lr\t"));
+    let parts := elaborate_pair ("references.lr\t", "components.lr\t");
+    let checks := elaborate_pair ("positivity.lr\t", "termination.lr\t");
+    cat (grouped, append (parts, checks), elaborate_path "recursion.lr")
+  )
+
+// Case data stays in the next dialect, and cases.lr alone reads it, with
+// the lexer. It lists every case once each is checked, writes what the
+// replay must observe, pairs each check case with what the next-dialect
+// checkers observe of its source and the cases that the dependent checker
+// observes with its replies, and requires each ID once across the lists.
+// The replay takes the parser to compare trees and contexts. Give the
+// reader of case data, which the corpora also use.
+let conformance_suite :=
+  | (tools : u32) : u32 -> (
+    let arena := next_syntax_path "arena.lr\t";
+    let lexed := append (arena, next_syntax_path "lexer.lr\t");
+    let buffered := append (lexed, next_syntax_path "output.lr\t");
+    let decoded := append (buffered, next_syntax_path "text.lr\t");
+    let reader := literal "tests/compiler/syntax/checks.lr\tlyren/.x/runner/ir.lr\t";
+    let claims := literal "lyren/.x/runner/claims.lr\tlyren/.x/runner/cases.lr\t";
+    let checking := cat (decoded, reader, claims);
+    let cases := conformance_program (tools, checking, "case-check", "pairs.lr");
+    let parser := next_parser arena;
+    let parse_unit := append (parser, elaborate_path "parse.lr");
+    let _ := assemble (tools, "case-parse", parse_unit);
+    let loader := append (arena, elaborate_path "tree.lr\t");
+    let _ := assemble (tools, "case-groups", group_filter loader);
+    let _ := assemble (tools, "case-checker", next_checker loader);
+    let _ := assemble (tools, "case-dependent", executable_unit 0);
+    let parse := under (tools, "case-parse");
+    let groups := under (tools, "case-groups");
+    let check := under (tools, "case-checker");
+    let dependent := under (tools, "case-dependent");
+    let parsed := append (parser, next_syntax_path "output.lr\t");
+    let seen := append (parsed, next_syntax_path "observe.lr\t");
+    let helpers := "tests/compiler/syntax/checks.lr\ttests/compiler/syntax/trees.lr\t";
+    let observing := append (seen, literal helpers);
+    let product := program (tools, observing, "lyren/.x/runner/matrix.lr");
+    let _ := out (must_run (product, 0, 0));
+    let inputs := append (observing, next_syntax_path "text.lr\t");
+    let models := literal "lyren/.x/runner/ir.lr\tlyren/.x/runner/resources.lr\t";
+    let inputs_ready := append (inputs, models);
+    let replay := conformance_program (tools, inputs_ready, "case-replay", "replay.lr");
+    let checkers := (parse, groups, check, dependent);
+    let lists := conformance_shards (tools, cases, checkers, replay, 0, literal "U");
+    let unique := run_filter (cases, lists);
+    let _ := out unique;
+    let counted := "conformance: 553 unique IDs\n";
+    let _ := ensure (is (unique, counted), "Conformance case IDs changed.\n");
+    cases
+  )

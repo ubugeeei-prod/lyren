@@ -239,7 +239,7 @@ inside function types.
 This decision does not change S0 or the explicit dependent checker.
 
 See [usage contracts](10-elaboration.md#usage-inference-and-polymorphism)
-and [binding cases](../../../tests/elaboration/README.md#usage-annotations).
+and the [usage cases](../tests/types/usage/).
 
 ## When the result depends on the pattern
 

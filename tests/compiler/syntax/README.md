@@ -451,7 +451,7 @@ Brackets in clause headers are atoms. Four broken inputs keep a missing
 close inside an index, an unclosed literal and a literal closed by `)`,
 and `let xs[0] := 1` misses its `:=`, since a declaration name takes no
 index. `u8 3` still applies `u8`, while the superseded `(0 x : nat)` of
-`binder_prefix` in [binders.jsonl](../../elaboration/binders.jsonl) keeps
+[TYP.USAGE.013](../../../lyren/.x/tests/types/usage/rejections.lr) keeps
 `(error 0 x)`, since a number takes no arguments, and the whole
 `frame_length` declaration of the
 [design notes](../../../lyren/.x/spec/00-design.md), written with `:=`,
@@ -568,19 +568,20 @@ and one without rows in results fails `result`. The runner checks
 
 ## Corpora
 
-[corpora.lr](corpora.lr) reads every next-dialect row of the binder,
-erasure, rank, usage and view corpora in
-[tests/elaboration](../../elaboration/), one corpus per process so each
-run stays within a native program's memory. Their outcomes belong to
-elaboration, so the program claims only the syntax. A row whose
-expectation names the parse phase must recover and never lay out, as
-`binder_missing`, `binder_twice` and `binder_prefix` do. Every other row
-must parse completely and lay out at a fixed point with the same tree,
-whatever its elaboration outcome, including the brackets of `bound`,
-`once` and `many` and the `?` of `failed` and `cleanup`. Like settled.lr
-it compares trees with [laid.lr](laid.lr) and prints none, and the same
-faulty layout fails `binder_ordinary`. The runner checks one line per
-corpus:
+[corpora.lr](corpora.lr) reads every next-dialect row of the erasure,
+rank, usage and view corpora in [tests/elaboration](../../elaboration/),
+or the requests that the [reader of case data](../../../lyren/.x/runner/cases.lr)
+writes for the [usage shards](../../../lyren/.x/tests/types/usage/), one
+input per process so each run stays within a native program's memory.
+Their outcomes belong to elaboration, so the program claims only the
+syntax. A source rejected at parse must recover and never lay out, as
+TYP.USAGE.012 to 014 do. Every other one must parse completely and lay
+out at a fixed point with the same tree, whatever its elaboration
+outcome, including the brackets of `bound`, `once` and `many` and the
+`?` of `failed` and `cleanup`. Like settled.lr it compares trees with
+[laid.lr](laid.lr) and prints none, and the same faulty layout fails
+TYP.USAGE.007, the former `binder_ordinary`. The runner checks one line
+for the usage shards, then one per corpus:
 
 ```text
 corpora: 16 next rows settle, 3 rejected at parse

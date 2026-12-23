@@ -65,23 +65,19 @@ operations must be pure.
 
 The acceptance rows run as suite 35, apart from the corpus, which fills
 C0's instruction budget. [rows.lr](rows.lr) builds the same CLI filter
-with the bootstrap toolchain. Then [binders.lr](binders.lr) reads every row of
-[binders.jsonl](../../elaboration/binders.jsonl) and sends its exact source
-to the CLI filter with request byte D. An accepted row must return D with
-status 0. A rejected row must exit 1 with E31, E32, E48 or E49 for the
-parse, resolve, kind or usage phase. A parser that refuses every at-sign
-reports E30 and fails the parse rows. The grouped and expanded rows must
-print the same interface for `target` under T.
+with the bootstrap toolchain. The binder rows are the cases TYP.USAGE.001
+to 019 of the [usage shards](../../../lyren/.x/tests/types/usage/), which
+keep their former IDs as `legacy`. The
+[conformance runner](../../../lyren/.x/tests/README.md#the-dependent-checker)
+sends each one to the same filter, so they no longer run here.
 
-Four rows stay pending and are skipped by id. `binder_explicit` and
-`binder_polymorphic` need shorthand type binders such as `a`,
-`binder_ordinary` a product and `binder_patterns` literal patterns. The
-other 15 must pass. Ten adjacent sources check the code of each rejection:
-calls into erased and ordinary inputs, a linear input used twice or at
-`q`, an unused linear input in an overload arm, usage in conversion, a
-positional implicit argument, an implicit split, a level or global name
-after `@` and the literal 2. The [usage fixture](../../dependent/usage.lr)
-must check and print braces and each written usage in its interface.
+[binders.lr](binders.lr) keeps ten adjacent sources, which check the code
+of each rejection: calls into erased and ordinary inputs, a linear input
+used twice or at `q`, an unused linear input in an overload arm, usage in
+conversion, a positional implicit argument, an implicit split, a level or
+global name after `@` and the literal 2. The
+[usage fixture](../../dependent/usage.lr) must check and print braces and
+each written usage in its interface.
 
 ## Erasure rows
 

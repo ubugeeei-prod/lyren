@@ -192,19 +192,17 @@ specified semantic failure. Unsupported operations never count as rejection.
 
 ## Usage annotations
 
-[binders.jsonl](binders.jsonl) covers the [next-dialect notation](../../lyren/.x/spec/04-typed-clauses.md#usage-annotations).
-Each row is a fresh module. Check `expect.status` and the stated semantic
-observation. For positive rows, reparse after formatting and compare
-binder count, implicitness, explicit quantity attachment and resolved
-references. Compare the grouped and expanded rows up to renaming. The
-formatter must not copy the first quantity onto the second name. Rename
-q in the forwarding example and check both uses, including the nested
-domain. Keep inferred quantities out of formatted source.
-
-For negative rows distinguish parsing, resolution, kind and usage errors.
-A parser that rejects every at-sign has no coverage of the latter three.
-As with the migrated [erasure rows](erasure.jsonl), these examples await
-a next-dialect adapter. The spelling-independent usage cases remain valid.
+The binder rows of the [next-dialect notation](../../lyren/.x/spec/04-typed-clauses.md#usage-annotations)
+are now TYP.USAGE.001 to 019 in the
+[usage shards](../../lyren/.x/tests/types/usage/), with their former IDs
+as `legacy`. The conformance runner checks their trees and pairs each
+one with the dependent checker. Still pending there: reparse after
+formatting and compare binder count, implicitness, explicit quantity
+attachment and resolved references. The formatter must not copy the
+first quantity onto the second name. Rename q in the forwarding example
+and check both uses, including the nested domain. Keep inferred
+quantities out of formatted source. The spelling-independent
+[usage cases](#usage) remain valid.
 
 ## Independent solver
 
