@@ -1,140 +1,129 @@
-let env.workspace.schema.(package, edition, library, binary)
+// The tools and back ends built on C0's front end, which they import as
+// //bootstrap:core, and the dependent checker. Each library that another
+// package calls lists those functions as its exports.
 
-let compiler : package = (
-  edition = edition.s0_6,
-)
+let c0_front_end :=
+  | (_ : u32) : target -> imported ("bootstrap", "core")
 
-let types : binary = (
-  source = "types.lr",
-  deps = ["//bootstrap:core"],
-)
+// The C0 tools and the Linux back end, then rest.
+let c0_tools :=
+  | (rest : targets) : targets -> (
+    let front_end := more (c0_front_end 0, no_targets);
+    let elf := library ("elf", "backends/native/linux_x64.lr", no_targets);
+    let on_elf := more (elf, no_targets);
+    let types := binary ("types", "types.lr", front_end);
+    let cost := binary ("cost", "cost.lr", front_end);
+    let check := binary ("check", "check_entry.lr", front_end);
+    let direct := more (c0_front_end 0, on_elf);
+    let compiler := binary ("native", "backends/native/compile_entry.lr", direct);
+    let lower := binary ("lower", "backends/native/lower_entry.lr", on_elf);
+    let example := binary ("example", "examples/example.lr", no_targets);
+    let later := more (compiler, more (lower, more (example, rest)));
+    let checker := more (check, later);
+    more (types, more (cost, more (elf, checker)))
+  )
 
-let cost : binary = (
-  source = "cost.lr",
-  deps = ["//bootstrap:core"],
-)
+// The WebAssembly and LLVM back ends, the library entry, the folding pass
+// and the Darwin lowerer, in the order of the package rows, then rest.
+let back_ends :=
+  | (rest : targets) : targets -> (
+    let wasm := library ("wasm", "backends/wasm/lower.lr", no_targets);
+    let on_wasm := more (wasm, no_targets);
+    let core_module := binary ("wasm1", "backends/wasm/wasm1.lr", on_wasm);
+    let command := binary ("wasi", "backends/wasm/wasi1.lr", on_wasm);
+    let llvm := binary ("llvm", "backends/llvm/lower.lr", no_targets);
+    let on_front_end := more (c0_front_end 0, no_targets);
+    let library_entry := binary ("lib", "library_entry.lr", on_front_end);
+    let fold := binary ("fold", "opt/fold.lr", no_targets);
+    let macho := library ("macho", "backends/native/darwin_macho.lr", no_targets);
+    let on_macho := more (macho, no_targets);
+    let lowerer := binary ("darwin_arm64", "backends/native/darwin_arm64.lr", on_macho);
+    let darwin := more (fold, more (macho, more (lowerer, rest)));
+    let after_wasm := more (llvm, more (library_entry, darwin));
+    more (wasm, more (core_module, more (command, after_wasm)))
+  )
 
-let elf : library = (
-  source = "backends/native/linux_x64.lr",
-)
+// The parser helpers that the other checker libraries and the editor use.
+let syntax_library :=
+  | (_ : u32) : target -> (
+    let last := export ("third", export ("split_nat", export ("load32", no_exports)));
+    let positions := export ("at_pos", export ("first", export ("second", last)));
+    let names := export ("failed", positions);
+    exported ("syntax", "dependent/syntax.lr", no_targets, names)
+  )
 
-let check : binary = (
-  source = "check_entry.lr",
-  deps = ["//bootstrap:core"],
-)
+let terms_library :=
+  | (_ : u32) : target -> (
+    let names := export ("lookup", export ("bucket", no_exports));
+    let on_syntax := more (syntax_library 0, no_targets);
+    exported ("terms", "dependent/terms.lr", on_syntax, names)
+  )
 
-let native : binary = (
-  source = "backends/native/compile_entry.lr",
-  deps = ["//bootstrap:core", elf],
-)
+let substitution_library :=
+  | (_ : u32) : target -> (
+    let on_terms := more (terms_library 0, no_targets);
+    library ("substitution", "dependent/substitution.lr", on_terms)
+  )
 
-let lower : binary = (
-  source = "backends/native/lower_entry.lr",
-  deps = [elf],
-)
+let kernel_library :=
+  | (_ : u32) : target -> (
+    let on_substitution := more (substitution_library 0, no_targets);
+    library ("kernel", "dependent/kernel.lr", on_substitution)
+  )
 
-let example : binary = (
-  source = "examples/example.lr",
-)
+let checking_library :=
+  | (_ : u32) : target -> (
+    let names := export ("check_declarations", no_exports);
+    let on_kernel := more (kernel_library 0, no_targets);
+    exported ("checking", "dependent/check.lr", on_kernel, names)
+  )
 
-let wasm : library = (
-  source = "backends/wasm/lower.lr",
-)
+// The checker as the editor and the CLI call it, with the parser and term
+// helpers that they reach through it.
+let dependent_core_library :=
+  | (_ : u32) : target -> (
+    let tail := export ("load32", export ("print_slice", no_exports));
+    let later := export ("bucket", export ("ingest", export ("failed", tail)));
+    let middle := export ("third", export ("at_pos", export ("lookup", later)));
+    let early := export ("report_error", export ("first", export ("second", middle)));
+    let start := export ("next_fact", export ("origin_of", early));
+    let names := export ("check_declarations", start);
+    let checking := more (checking_library 0, no_targets);
+    let deps := more (syntax_library 0, more (terms_library 0, checking));
+    exported ("dependent_core", "dependent/facts.lr", deps, names)
+  )
 
-let wasm1 : binary = (
-  source = "backends/wasm/wasm1.lr",
-  deps = [wasm],
-)
+// How the editor and the CLI print checked types and diagnostics.
+let display_names :=
+  | (_ : u32) : exports -> (
+    let errors := export ("mismatch", export ("cli_error", no_exports));
+    let facts := export ("write_facts", export ("expanded_facts", errors));
+    let types := export ("type_symbols", export ("type_fields", facts));
+    export ("display_type", types)
+  )
 
-let wasi : binary = (
-  source = "backends/wasm/wasi1.lr",
-  deps = [wasm],
-)
+// The dependent checker: its libraries in dependency order, the checking
+// binary and the specializer, then rest.
+let dependent_checker :=
+  | (rest : targets) : targets -> (
+    let source := export ("dependent_source", no_exports);
+    let dialect := exported ("dialect", "dependent/dialect.lr", no_targets, source);
+    let on_core := more (dependent_core_library 0, no_targets);
+    let printing := display_names 0;
+    let display := exported ("display", "dependent/display.lr", on_core, printing);
+    let checker := binary ("dependent", "dependent/main.lr", on_core);
+    let run := export ("run_specializer", no_exports);
+    let specializer :=
+      exported ("specialization", "dependent/specialize.lr", on_core, run);
+    let on_specializer := more (specializer, no_targets);
+    let specialize :=
+      binary ("specialize", "dependent/specialize_main.lr", on_specializer);
+    let binaries := more (checker, more (specializer, more (specialize, rest)));
+    let core := more (dependent_core_library 0, more (display, binaries));
+    let kernel := more (kernel_library 0, more (checking_library 0, core));
+    let terms := more (terms_library 0, more (substitution_library 0, kernel));
+    more (dialect, more (syntax_library 0, terms))
+  )
 
-let llvm : binary = (
-  source = "backends/llvm/lower.lr",
-)
-
-let lib : binary = (
-  source = "library_entry.lr",
-  deps = ["//bootstrap:core"],
-)
-
-let fold : binary = (
-  source = "opt/fold.lr",
-)
-
-let macho : library = (
-  source = "backends/native/darwin_macho.lr",
-)
-
-let darwin_arm64 : binary = (
-  source = "backends/native/darwin_arm64.lr",
-  deps = [macho],
-)
-
-let dialect : library = (
-  source = "dependent/dialect.lr",
-  exports = [dependent_source],
-)
-
-let syntax : library = (
-  source = "dependent/syntax.lr",
-  exports = [failed, at_pos, first, second, third, split_nat, load32],
-)
-
-let terms : library = (
-  source = "dependent/terms.lr",
-  exports = [lookup, bucket],
-  deps = [syntax],
-)
-
-let substitution : library = (
-  source = "dependent/substitution.lr",
-  deps = [terms],
-)
-
-let kernel : library = (
-  source = "dependent/kernel.lr",
-  deps = [substitution],
-)
-
-let checking : library = (
-  source = "dependent/check.lr",
-  exports = [check_declarations],
-  deps = [kernel],
-)
-
-let dependent_core : library = (
-  source = "dependent/facts.lr",
-  exports = [
-    check_declarations, next_fact, origin_of, report_error, first, second,
-    third, at_pos, lookup, bucket, ingest, failed, load32, print_slice,
-  ],
-  deps = [syntax, terms, checking],
-)
-
-let display : library = (
-  source = "dependent/display.lr",
-  exports = [
-    display_type, type_symbols, type_fields, write_facts, expanded_facts,
-    mismatch, cli_error,
-  ],
-  deps = [dependent_core],
-)
-
-let dependent : binary = (
-  source = "dependent/main.lr",
-  deps = [dependent_core],
-)
-
-let specialization : library = (
-  source = "dependent/specialize.lr",
-  deps = [dependent_core],
-  exports = [run_specializer],
-)
-
-let specialize : binary = (
-  source = "dependent/specialize_main.lr",
-  deps = [specialization],
-)
+let {public} project :=
+  | (_ : request) -> package (s0_6, c0_tools (back_ends (dependent_checker no_targets)))
