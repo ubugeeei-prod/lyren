@@ -86,7 +86,9 @@ initializer that states its type, as `next := (none : option link)`,
 gives the field that type, which is checked like a stated field type.
 A field typed only by any other initializer could hide the group, as
 `next := | (l : link) -> 0` does, so any occurrence in that initializer
-offends.
+offends. A payload with labels is read as no type yet, so
+`| node (left : tree, right : tree)` is still rejected for positivity
+although each part is the group itself.
 
 Chapter 08 also requires a stated result to be the family that declares
 the constructor. While it reads each sum's references, in any group or
@@ -172,6 +174,14 @@ total, or any value, is rejected for `productivity`.
   that shrinks an input, since chapter 08 admits a group only when
   deleting its guarded edges leaves no cycle. An escaping member fails
   the group as before.
+- **Gaps.** Only a lazy field's argument, a group, the end of a
+  sequence and an arm are the place again, so three productive forms
+  are still rejected for `productivity`: a constructor in a strict
+  field, as `wrap (cons (1, ones ()))`, a strict field inside a lazy
+  one, as `cons (1, wrap (ones ()))`, and a `let` inside a lazy field,
+  as `cons (1, (let r := ones (); r))`. A record whose lazy field holds
+  the call, as `stream (head := 1, tail := ones ())`, delays nothing
+  either, since only a sum's constructors delay.
 
 As for termination, only the group's own calls are decided. A call of a
 function that may diverge before the constructor, as `cons (spin 1,
