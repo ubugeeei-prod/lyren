@@ -23,11 +23,10 @@ let mask_union :=
     | true  -> 0
     | false -> (
       let rest := mask_union first second (bit * 2);
-      match mask_has first bit with
-        | true  -> rest + bit
-        | false -> match mask_has second bit with
-          | true  -> rest + bit
-          | false -> rest
+      match true with
+        | _ when mask_has first bit -> rest + bit
+        | _ when mask_has second bit -> rest + bit
+        | _ -> rest
     )
 
 // A mask lies within another when their union adds nothing to it. Every
@@ -59,29 +58,21 @@ let effect_variable_of :=
   | (e : bytes) : u32 -> effect_variable (body_effects e)
 
 // The computation's effects take a word as merge_words joins two words, so
-// a second variable leaves them unresolved.
+// a second variable leaves them unresolved. A mask alone is a word without
+// a variable.
 let add_effect_word :=
   | (e : bytes) (word : u32) : u32 ->
     store_word e 28 (merge_words (body_effects e) word)
 
-// A mask alone is an effect word without a variable.
-let add_effects :=
-  | (e : bytes) (mask : u32) : u32 -> add_effect_word e mask
-
-// Whether a binding in scope binds the variable. Such a variable is rigid
-// here, so no call may solve it.
+// Whether a binding in scope binds the variable: its type is that effect
+// variable, kind 13. Such a variable is rigid here, so no call may solve
+// it.
 let bound_here :=
   | (e : bytes) (variable i : u32) : bool -> match i == (binding_count e) with
     | true  -> false
-    | false -> (
-      let ty := binding_type e i;
-      let binds := match (type_kind e ty) == type_effect_variable with
-        | true  -> (type_first e ty) == variable
-        | false -> false;
-      match binds with
-        | true  -> true
-        | false -> bound_here e variable (i + 1)
-    )
+    | false -> match type_kind e (binding_type e i) with
+      | 13 when (type_first e (binding_type e i)) == variable -> true
+      | _ -> bound_here e variable (i + 1)
 
 let solvable :=
   | (e : bytes) (variable : u32) : bool -> match variable with
@@ -180,8 +171,9 @@ let restore_effects :=
 // (body) evaluates h once in the enclosing computation and runs the body
 // under it. attempt, the prelude's handler of failure, is the one handler
 // of this fragment. Any other value of a known type is no handler, so with
-// (u32 3) (x) is a type error at u32. A handler that a declaration or a
-// local of the same name hides is that name's value.
+// (u32 3) (x) is a type error at u32, while an unknown, kind 11, may be
+// one. A handler that a declaration or a local of the same name hides is
+// that name's value.
 let synth_scope :=
   | (b e : bytes) (node how : u32) : u32 -> (
     let handler := first_child b node;
@@ -190,29 +182,36 @@ let synth_scope :=
     let found := match failure with
       | true  -> 0
       | false -> resolve e (synth b e handler use_consume);
-    match true with
+    match type_kind e found with
       | _ when elaborate_failed e -> 0
       | _ when failure -> attempt_within b e (next_sibling b handler) how at
-      | _ when (type_kind e found) == type_meta -> unsupported e missing_expression at
-      | _ -> reject_rule e rule_type (node_start b handler)
+      | 11 -> unsupported e missing_expression at
+      | _  -> reject_rule e rule_type (node_start b handler)
   )
 
 // The value of an attempt scope: a result of the body's type and of a
 // failure domain that this fragment does not track.
 let type_result := 27
 
-// What attempt protects is a computation of its own. attempt handles every
-// failure in it, so its effects join the enclosing ones without fail, and
-// a pure signature admits a call that may fail inside the scope. The scope
-// gives a result, which this fragment cannot hold yet, so only a scope
-// whose value a sequence discards is supported. An effect variable in the
-// body may stand for failures that the result would have to tell apart,
-// which is unsupported too.
+// Bit 128 of a computation's effect word marks what an attempt scope
+// protects, see apply_call. No effect has it, and a nested computation
+// starts without it.
+let attempt_body := 128
+
+// What attempt protects has effects of its own, which start with the mark
+// of an attempt body. attempt handles every failure in it, so its effects
+// join the enclosing ones without fail, and a pure signature admits a call
+// that may fail inside the scope. The scope gives a result, which this
+// fragment cannot hold yet, so only a scope whose value a sequence
+// discards is supported. An effect variable in the body may stand for
+// failures that the result would have to tell apart, which is unsupported
+// too.
 let attempt_within :=
   | (b e : bytes) (body how at : u32) : u32 -> (
-    let saved := own_effects e;
+    let saved := body_effects e;
+    let _ := restore_effects e attempt_body;
     let ty := synth b e body use_consume;
-    let latent := body_effects e;
+    let latent := (body_effects e) - attempt_body;
     let _ := restore_effects e saved;
     let handled := match mask_has (effect_bits latent) effect_fail with
       | true  -> latent - effect_fail
