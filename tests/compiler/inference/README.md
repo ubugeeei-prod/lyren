@@ -120,6 +120,7 @@ a rejection.
 | [alias_split](cases/alias_split.lr) | inference_alias | Aliases of bool and u32 split as the scalars do, and `word 3` selects the u32 candidate. |
 | [alias_range](cases/alias_range.lr) | inference_annotated | `byte 256` for an alias of u8 is the type error of `u8 256`. |
 | [numeral](cases/numeral.lr) | inference_range | A bare 256 between u8 and u32 is ambiguous, although only u32 holds it. |
+| [numeral_ambiguity](cases/numeral_ambiguity.lr) | inference_range | So is a bare 7, which both hold: genuinely ambiguous, where `u8 7` would choose. |
 | [wide_choice](cases/wide_choice.lr) | inference_range | A typed `big : u64` selects the u64 candidate, which holds 256. |
 | [wide_unmatched](cases/wide_unmatched.lr) | inference_range | A u64 argument selects neither a u8 nor a u32 candidate: a type error, never a widening. |
 | [wide_bound](cases/wide_bound.lr) | inference_range | `4294967295` is the largest numeral that this checker bounds at u64. |
@@ -130,6 +131,7 @@ a rejection.
 | [wide_alias](cases/wide_alias.lr) | inference_alias | `let wide := u128`, an alias in full Lyren, is unsupported, never an unknown name. |
 | [in_range](cases/in_range.lr) | inference_annotated | `u8 255` fits the candidate it chooses. |
 | [single_numeric](cases/single_numeric.lr) | inference_result | A bare numeral selects the one numeric input. |
+| [numeral_choice](cases/numeral_choice.lr) | inference_result | Runs: that input's u8 makes `pick 7` need no `u8 7`, and the evaluator runs the u8 candidate, `value 2`, where the bool one gives 1. |
 | [unknown_argument](cases/unknown_argument.lr) | inference_result | An input whose type is unknown selects nothing. |
 | [set_argument](cases/set_argument.lr) | inference_result | Neither does a set passed to a set: it has no head, and no input type is known to choose one of its candidates. Ambiguous, never a type error. |
 | [bare](cases/bare.lr) | inference_partial | Naming a set without an input or an expected domain is ambiguous. |
