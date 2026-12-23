@@ -85,7 +85,7 @@ harness or host self-test entry belongs in this translation unit.
 | 119–122 | A leave entered by Jump, whose Return finds no address, a leave without its Return that must stay record by record, and a leave at depths 4,093 and 4,094 |
 | 123–124 | Constants on both sides of every signed LEB width, positive and negative, written as four bytes each, and a Jump, Call and Zero to targets 8,192, 63, 8,191 and 64 in an 8,195-record image |
 | 125–139 | Fuel runs in the engine: the programs of cases 76, 88, 97 and 103 with a budget on each side of every Write and the Halt |
-| 140 | Compile [calls.lr](calls.lr) with C0: a pair of result words, a bytes argument, three arguments, a self tail call, recursion and a sum result. It writes `ABC{DEF?` natively and as both modules in the engine, and both modules pass the static reader |
+| 140 | Compile [calls.lr](calls.lr) with C0: a pair and three result words, a bytes argument, three arguments, a self tail call, recursion, a sum result, bool results of mutually recursive calls, calls as the arguments of a call, a bytes result and 50 nested frames. It writes `ABC{DEF?HIJYN@K(` natively and as both modules in the engine, and both modules pass the static reader |
 | 141 | A Jump past the Const that does a whole call into its Call, with another offset pushed: the Call stays an ordinary Call and reads that offset |
 
 [Cases](cases.lr) build the fixtures and independently classify B0 before
@@ -256,8 +256,8 @@ printf 'n78\n' | "$D/probe" > "$D/input"
 ```
 
 For case 21 compile the returned path with `MAC_C0`, and for case 140
-compile `tests/compiler/wasm/calls.lr`, which must write `ABC{DEF?` and
-halt every way. For 18, 19, 21 and 140,
+compile `tests/compiler/wasm/calls.lr`, which must write `ABC{DEF?HIJYN@K(`
+and halt every way. For 18, 19, 21 and 140,
 use the Darwin lower and link commands on the fixture B0 and run with
 empty stdin. Run execution cases the same way with their input and check
 with `vID`. For 22–43 check exit 1 and both empty streams directly.
