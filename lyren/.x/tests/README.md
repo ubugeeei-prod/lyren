@@ -160,8 +160,9 @@ cases with observations. It reads
 each shard with the lexer alone and checks every case before any replay:
 the ID is DOMAIN.FAMILY.NNN in the family of the shard's first case, each
 `at` lies on its line, and each claim fits its phase. Request `T` lists
-one shard, request `U` reads the lists of all shards and requires each
-ID once, and request `R` writes what an adapter must observe. The
+one shard, request `U` reads the lists of all shards, requires each ID
+once and counts the claims of each phase, pending ones included, and
+request `R` writes what an adapter must observe. The
 [replay](../runner/replay.lr) reads those requests with the parser,
 compares trees and checks models. A recovered source's first missing node
 must lie just after the text of its finding, past spaces and tabs at
@@ -341,7 +342,11 @@ done
 "$work/cases" < "$work/lists"
 ```
 
-Count unique obligations by phase, including pending ones. Report failed,
+Count unique obligations by phase, including pending ones. The last
+request prints them, as in
+`phases: syntax 46 pass, check 25 pass and 244 pending, ...`, and the
+document runner pins that line with the ID count, so a new case or a
+claim that moves from pending to pass updates both. Report failed,
 unsupported, missing and interrupted observations separately. Do not
 divide passing examples by examples selected for execution and call that
 language coverage. Keep the [historical report](../../../.x/coverage.md)
