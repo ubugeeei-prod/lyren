@@ -29,6 +29,7 @@ unit carries only what its program uses.
 | Decimals | [numerals.lr](../../../lyren/syntax/numerals.lr), [decimal.lr](../../../lyren/syntax/decimal.lr), [decimals.lr](decimals.lr), after the arena, the lexer and the output buffer alone | None |
 | Lexical | [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [lexical.lr](lexical.lr) | None |
 | Brackets | [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [brackets.lr](brackets.lr) | None |
+| Operators | [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [operators.lr](operators.lr) | None |
 | Holes | [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [holes.lr](holes.lr) | None |
 | Edits | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [rows.lr](rows.lr), [edits.lr](edits.lr), without the layout | None |
 | Constructors | [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [constructors.lr](constructors.lr) | None |
@@ -104,7 +105,9 @@ holes 80,626 and aligned, with two layouts of rows, 80,327, so brackets
 and scopes come next. scopes.lr then left the layout of its six complete
 cases to aligned.lr, which writes them out, and aligned.lr compares each
 layout's tree with [laid.lr](laid.lr) and leaves out observe.lr: on
-4dd6f890 scopes takes 70,157 and aligned 77,531 with 24 layouts.
+4dd6f890 scopes takes 70,157 and aligned 77,531 with 24 layouts. The
+postfix `?`, the shifts, the chains and `**` then left brackets.lr for
+[operators.lr](operators.lr): brackets takes 80,798 and operators 78,602.
 Measure the trimmed unit of each program before the library grows.
 
 ## Run on Apple silicon
