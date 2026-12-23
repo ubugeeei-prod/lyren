@@ -142,8 +142,7 @@ whole subject. Any arm may have a guard.
   one at a time, so a numeral of any length is checked exactly and never
   truncated. No word holds the largest `u64`, so a numeral checked
   against `u64` must fit a `u32` here: `u64 4294967296` and `1.5` there
-  are unsupported, never out of range.
-  Elsewhere it is a `u32`, and a
+  are unsupported, never out of range. Elsewhere it is a `u32`, and a
   numeral that no `u32` holds, such as `4294967296` or `1.5`, is
   unsupported: full Lyren keeps its exact value until a type is chosen,
   and this fragment has no such type. A text literal checked against
@@ -219,50 +218,46 @@ whole subject. Any arm may have a guard.
   the nominal type: `retry_count 256` fails at `u8` without trying the
   unit clause. A nominal identity belongs to its declaration: an alias
   keeps it, and a second `new` with the same clauses is another type.
-- **Overload sets.** A function of clauses with several input heads is a
+- **Overload sets.** Clauses whose first inputs have several heads are a
   set of candidates, one per head, each checked as a function of its own.
-  Chapter 42 splits a set at its leftmost input that tells the
-  candidates apart, and this fragment splits only at the first: while
-  each first input has a head of its own, the candidates may take any
-  number of inputs, and `combine true` is the bool candidate's function
-  of the rest. A clause of several inputs that repeats a first head would
-  split later: unsupported. A clause of one input whose input has the
-  head of an earlier unguarded clause could never be selected, so it is
-  a coverage error, also when an alias names the same nominal or scalar
-  type; guarded clauses form groups, below. An application selects by
-  its first argument. A numeral takes the one candidate whose input is a
-  number and checks there, so `widen (u8 256)` fails at the
-  numeral. Any other argument is synthesized once and takes the
-  candidate whose input has its head, and the call adds that candidate's
-  effects. A numeral that two candidates take is ambiguous, even 256 or
-  `(256)` between `u8` and `u32`, and so is an argument whose type is
-  still unknown or that is itself a set: neither range nor a result
-  annotation chooses. A set has no type of its own, so a value that
-  names one without applying it is ambiguous, unless a function type is
-  expected of it, as the written type of the value, a function input or
-  a function result annotation is. That type supplies the input that
-  splits the set: its domain chooses the candidate whose input has the
-  same head, and the candidate's arrow, effects included, must then fit
-  it, so `let chosen : meters -> u32 := describe` takes the meters
-  clause. A known domain that no candidate takes, and a known type that
-  is no function, leave no candidate: a type error. A domain still
-  unknown, or an unknown in place of the function, as the argument of
-  `some` is, blocks the choice: unsupported. A
-  clause may have a guard, checked as in a match arm before its body. A
-  guard covers nothing, so chapter 42 checks the group of each head
-  apart: a later clause of a head that only guarded clauses have reached
-  joins that group, in source order, as one function whose clauses'
-  arrows must agree, and an unguarded one completes it, as
+  Chapter 42 splits a set at its leftmost input that tells the candidates
+  apart. This fragment splits at the first, so a candidate may take more
+  inputs and `combine true` is the bool candidate's function of the rest;
+  a clause of several inputs that repeats a first head would split later:
+  unsupported. A clause of one input with the head of an earlier
+  unguarded clause could never be selected, a coverage error, also when
+  an alias names the same nominal or scalar type. An application selects
+  by its first argument. A numeral takes the one candidate whose input is
+  a number and checks there, so `widen (u8 256)` fails at the numeral.
+  Any other argument is synthesized once and takes the candidate whose
+  input has its head, and the call adds that candidate's effects. A
+  numeral that two candidates take is ambiguous, even 256 or `(256)`
+  between `u8` and `u32`, and so is an argument whose type is still
+  unknown or that is itself a set: neither range nor a result annotation
+  chooses. A set has no type of its own, so naming one without applying
+  it is ambiguous unless a function type is expected of it, as a written
+  type, a function input or a result annotation is. The domain of that
+  type chooses the candidate whose input has its head, and the
+  candidate's arrow, effects included, must then fit it, so
+  `let chosen : meters -> u32 := describe` takes the meters clause. A
+  known domain that no candidate takes, and a known type that is no
+  function, leave no candidate: a type error. An unknown domain, or an
+  unknown in place of the function, as the argument of `some` is, blocks
+  the choice: unsupported.
+- **Groups.** A clause may have a guard, checked as in a match arm before
+  its body. A guard covers nothing, so chapter 42 checks the group of
+  each head apart: a later clause of a head that only guarded clauses
+  have reached joins that group, in source order, as one function whose
+  clauses' arrows must agree, and an unguarded one completes it, as
   `| (x : u8) when small x -> 1 | (y : u8) -> 2` does. A group that no
   unguarded clause completes, a lone guarded clause included, is a
   coverage error at its last guard, and a clause after an unguarded one
-  of its head is unreachable. A call of a group may run any of its
-  clauses, so the group's effects join theirs: after a pure guarded
-  clause, a fallback that logs makes the group log, and its pure callers
-  are effect errors. Functions in the clauses' results must still agree
-  with their effects, and a difference there is unsupported. Clauses
-  that all share one head are one ordinary function, as chapter 04
-  prefers, not a set.
+  of its head is unreachable. A call may run any clause of the group, so
+  the group's effects join theirs: a fallback that logs after a pure
+  guarded clause makes the group log, and its pure callers are effect
+  errors. Functions in the clauses' results must still agree with their
+  effects, or the check is unsupported. Clauses that all share one head
+  are one ordinary function, as chapter 04 prefers, not a set.
 - **Records.** A field is `name : type`, `name : type := value` or
   `name := value`, whose initializer then fixes the type. Each
   initializer is checked once, in declaration order, with the earlier
@@ -640,13 +635,11 @@ linear values, one-shot clause values, destructors, products other than
 records, positional and spread record arguments, field projection, sums,
 selections other than `.await` and `cell.set`, local `let`, other
 imports, scopes beyond one module and on local bindings, abstract types
-with default evidence, a constructor
-set used as a value, candidates that split after their first input,
-literal clauses,
-joining effects inside a group's result and running an overload set or
-a function of several clauses, also a candidate that an expected type
-chose, are missing, although the
-parser reads several of them. A minus
+with default evidence, a constructor set used as a value, candidates
+that split after their first input, literal clauses, joining effects
+inside a group's result and running an overload set or a function of
+several clauses, also a candidate that an expected type chose, are
+missing, although the parser reads several of them. A minus
 before a numeral, which full Lyren reads as part of the literal, and a
 fraction of zeros such as `2.0`, which spells an integer, are not
 checked as numerals: the first is unsupported and the second is
