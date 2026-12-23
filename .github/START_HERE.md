@@ -48,6 +48,7 @@ The instructions live in the repository under `.agents/skills/`.
 | Parallel | [Draft rules and pairs](../tests/README.md#which-dialect-to-use) | Migrate one R rule or P pair at a time after checking its intent. Keep this work separate from the literal checker. |
 | Parallel | [Syntax and editor](../lyren/syntax/) | Check incomplete input and recovery against the [syntax tests](../tests/compiler/syntax/). Coordinate tree image changes with the checker and evaluator. |
 | Parallel | [Evaluation](../lyren/interpret/) and [generation](../lyren/generate/) | Start with an accepted source and compare observations. Preserve unsupported cases separately from execution failures. |
+| Parallel | [Fuzzing](../lyren/fuzz/) | `lr fuzz lsp_parse\|lsp_check\|fmt_next` runs a filter on drawn sources. CI replays 64 runs from seed 0 per target, a regression check rather than a search, and none has failed. Run more seeds outside CI, keep a failure's saved source as a regression, and add a filter as a target with its oracle. Saved sources are not yet minimized. |
 
 For work outside this slice, follow the [profile-to-test map](../lyren/.x/spec/01-profile.md)
 to the relevant contract and examples. [CI coverage](../.x/coverage.md)
