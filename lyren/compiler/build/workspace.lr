@@ -5,7 +5,8 @@
 // line and then its tasks: the root's own, then each member's in member
 // order, named MEMBER#TASK. Each task row continues with exactly what lr
 // run --dry-run prints for the task, and one after row names each task
-// that must finish before it.
+// that must finish before it. A profile row ends with the WebAssembly
+// features of its backend exactly as the reader writes a manifest's.
 
 let backend_text :=
   | (choice : backend) : bytes -> match choice with
@@ -13,11 +14,165 @@ let backend_text :=
     | darwin_arm64 -> "darwin_arm64"
     | linux_x64    -> "linux_x64"
     | b0           -> "b0"
-    | wasm1        -> "wasm1"
-    | wasip1       -> "wasip1"
-    | wasip2       -> "wasip2"
-    | wasip3       -> "wasip3"
+    | wasm1 _      -> "wasm1"
+    | wasip1 _     -> "wasip1"
+    | wasip2 _     -> "wasip2"
+    | wasip3 _     -> "wasip3"
     | llvm_ir      -> "llvm_ir"
+
+let backend_features :=
+  | (choice : backend) : wasm_features -> match choice with
+    | native        -> backend_defaults
+    | darwin_arm64  -> backend_defaults
+    | linux_x64     -> backend_defaults
+    | b0            -> backend_defaults
+    | wasm1 listed  -> listed
+    | wasip1 listed -> listed
+    | wasip2 listed -> listed
+    | wasip3 listed -> listed
+    | llvm_ir       -> backend_defaults
+
+// The proposals in the order of a profile row, by their manifest names.
+// The validator spells each with - for _. It switches shared memory and
+// atomics with threads, so those two are never written themselves.
+let wasm_proposal :=
+  | (1 : u32)  : bytes -> "simd"
+  | (2 : u32)  : bytes -> "relaxed_simd"
+  | (3 : u32)  : bytes -> "threads"
+  | (4 : u32)  : bytes -> "shared_memory"
+  | (5 : u32)  : bytes -> "atomics"
+  | (6 : u32)  : bytes -> "bulk_memory"
+  | (7 : u32)  : bytes -> "reference_types"
+  | (8 : u32)  : bytes -> "multi_value"
+  | (9 : u32)  : bytes -> "exceptions"
+  | (10 : u32) : bytes -> "gc"
+  | (11 : u32) : bytes -> "tail_call"
+  | (12 : u32) : bytes -> "function_references"
+  | (13 : u32) : bytes -> "multi_memory"
+  | (14 : u32) : bytes -> "memory64"
+  | (15 : u32) : bytes -> "sign_extension"
+  | (16 : u32) : bytes -> "saturating_float_to_int"
+  | (17 : u32) : bytes -> "extended_const"
+  | (18 : u32) : bytes -> "floats"
+  | (19 : u32) : bytes -> "legacy_exceptions"
+  | (20 : u32) : bytes -> "stack_switching"
+  | (21 : u32) : bytes -> "shared_everything_threads"
+  | (22 : u32) : bytes -> "acquire_release_atomics"
+  | (23 : u32) : bytes -> "memory_control"
+  | (24 : u32) : bytes -> "gc_types"
+  | (_ : u32)  : bytes -> ""
+
+// An unknown proposal is C4, like an unknown key in a manifest's features.
+let proposal_number :=
+  | (name : bytes, number : u32) : u32 -> match true with
+    | _ when number == 25                              -> host_refuse 4
+    | _ when same_text (wasm_proposal number, name, 0) -> number
+    | _ -> proposal_number (name, number + 1)
+
+// A profile's decision about proposal n lives in byte n of its state: 0
+// keeps the backend's default, 1 forbids the proposal and 2 permits it.
+// Each proposal is decided once (C6).
+let decide_proposal :=
+  | (state : bytes, name : bytes, decision : u32) : bytes -> (
+    let number := proposal_number (name, 1);
+    let _ := match get (state, number) with
+      | 0 -> put (state, number, decision)
+      | _ -> host_refuse 6;
+    state
+  )
+
+let decided_proposals :=
+  | (state : bytes, listed : wasm_features) : bytes -> match listed with
+    | backend_defaults    -> state
+    | permit (name, rest) -> decided_proposals (decide_proposal (state, name, 2), rest)
+    | forbid (name, rest) -> decided_proposals (decide_proposal (state, name, 1), rest)
+
+// Forbidding the required proposal forbids the dependent one as well.
+// Permitting the dependent one explicitly then conflicts (C5).
+let proposal_requires :=
+  | (state : bytes, dependent : bytes, required : bytes) : u32 -> (
+    let needed := proposal_number (required, 1);
+    let number := proposal_number (dependent, 1);
+    match get (state, needed) with
+      | 1 -> match get (state, number) with
+        | 2 -> host_refuse 5
+        | _ -> put (state, number, 1)
+      | _ -> 0
+  )
+
+// The validator switches shared memory and atomics with threads, so their
+// decision moves to threads. A different decision for threads is C5.
+let switched_with_threads :=
+  | (state : bytes, name : bytes) : u32 -> (
+    let number := proposal_number (name, 1);
+    let threads_number := proposal_number ("threads", 1);
+    let decision := get (state, number);
+    let threads_decision := get (state, threads_number);
+    let _ := put (state, number, 0);
+    match true with
+      | _ when decision == 0                 -> 0
+      | _ when threads_decision == 0         -> put (state, threads_number, decision)
+      | _ when threads_decision == decision -> 0
+      | _ -> host_refuse 5
+  )
+
+// The steps follow the reader's, in its order, so a typed profile and a
+// manifest's profile with the same decisions publish the same row.
+// Threads, shared memory and atomics need one another. gc needs typed
+// function references and gc_types, and typed function references need
+// reference types.
+let constrained_proposals :=
+  | (state : bytes) : bytes -> (
+    let _ := proposal_requires (state, "relaxed_simd", "simd");
+    let _ := proposal_requires (state, "threads", "shared_memory");
+    let _ := proposal_requires (state, "threads", "atomics");
+    let _ := proposal_requires (state, "shared_memory", "threads");
+    let _ := proposal_requires (state, "atomics", "threads");
+    let _ := proposal_requires (state, "shared_everything_threads", "threads");
+    let _ := proposal_requires (state, "acquire_release_atomics", "threads");
+    let _ := switched_with_threads (state, "shared_memory");
+    let _ := switched_with_threads (state, "atomics");
+    let _ := proposal_requires (state, "function_references", "reference_types");
+    let _ := proposal_requires (state, "gc", "function_references");
+    let _ := proposal_requires (state, "gc", "gc_types");
+    state
+  )
+
+let feature_state :=
+  | (choice : backend) : bytes ->
+    constrained_proposals (decided_proposals (alloc 25, backend_features choice))
+
+let same_feature_state :=
+  | (state : bytes, compared_state : bytes, number : u32) : bool -> match true with
+    | _ when number == 25 -> true
+    | _ when (get (state, number)) == (get (compared_state, number)) ->
+      same_feature_state (state, compared_state, number + 1)
+    | _ -> false
+
+let validator_spelling :=
+  | (text : bytes, i : u32) : u32 -> match i == (size text) with
+    | true  -> 0
+    | false -> (
+      let _ := match get (text, i) with
+        | 95 -> write 45
+        | _  -> write (get (text, i));
+      validator_spelling (text, i + 1)
+    )
+
+// Each decided proposal in number order, the first after a tab and the
+// rest after commas, with a leading minus when it is forbidden.
+let feature_fields :=
+  | (state : bytes, number : u32, separator : u32) : u32 -> match true with
+    | _ when number == 25               -> 0
+    | _ when (get (state, number)) == 0 -> feature_fields (state, number + 1, separator)
+    | _ -> (
+      let _ := write separator;
+      let _ := match get (state, number) with
+        | 1 -> write 45
+        | _ -> 0;
+      let _ := validator_spelling (wasm_proposal number, 0);
+      feature_fields (state, number + 1, 44)
+    )
 
 let member_named :=
   | (items : members, name : bytes) : bool -> match items with
@@ -61,43 +216,69 @@ let profile_named :=
         | false -> profile_named (rest, name)
     )
 
+// A profile's features are decided before the first row, so an unknown,
+// repeated or conflicting proposal leaves no rows (C4, C6, C5).
 let checked_profiles :=
   | (items : profiles) : u32 -> match items with
     | no_profiles                -> 0
     | more_profiles (item, rest) -> (
-      let profile (name, _) := item;
+      let profile (name, choice) := item;
       let _ := require_value (valid_name (name, 0));
       let _ := match profile_named (rest, name) with
         | unlisted_profile -> 0
         | listed_profile _ -> host_refuse 6;
+      let _ := feature_state choice;
       checked_profiles rest
     )
 
-// The locals avoid words such as other that a module may use for a
-// top-level binding, because the module shares their namespace.
+// Two profiles are the same when they publish the same row: the same
+// name, backend and decision about every proposal. The locals avoid words
+// such as other that a module may use for a top-level binding, because
+// the module shares their namespace.
 let same_profile :=
   | (item : profile, compared : profile) : bool -> (
     let profile (name, choice) := item;
     let profile (compared_name, compared_choice) := compared;
-    match same_text (name, compared_name, 0) with
-      | false -> false
-      | true  -> same_text (backend_text choice, backend_text compared_choice, 0)
+    let named := same_text (name, compared_name, 0);
+    let backends := same_text (backend_text choice, backend_text compared_choice, 0);
+    let state := feature_state choice;
+    let compared_state := feature_state compared_choice;
+    let states := same_feature_state (state, compared_state, 1);
+    host_both (host_both (named, backends), states)
   )
 
 // Every action has a kind, up to two text fields and an argument list, in
-// the order of its task row. A build also carries the backend of its
-// profile, which only the identity check reads.
+// the order of its task row.
 let action_parts :=
-  | (step : action) : (bytes, bytes, bytes, bytes, arguments) -> match step with
-    | group                        -> ("group", "", "", "", no_arguments)
-    | lint_workspace               -> ("lint", "", "", "", no_arguments)
-    | lint_rule path               -> ("lint", path, "", "", no_arguments)
+  | (step : action) : (bytes, bytes, bytes, arguments) -> match step with
+    | group                        -> ("group", "", "", no_arguments)
+    | lint_workspace               -> ("lint", "", "", no_arguments)
+    | lint_rule path               -> ("lint", path, "", no_arguments)
     | build_target (label, choice) -> (
-      let profile (name, kind) := choice;
-      ("build", label, name, backend_text kind, no_arguments)
+      let profile (name, _) := choice;
+      ("build", label, name, no_arguments)
     )
-    | test_target path             -> ("test", path, "", "", no_arguments)
-    | run_program argv             -> ("exec", "", "", "", argv)
+    | test_target path             -> ("test", path, "", no_arguments)
+    | run_program argv             -> ("exec", "", "", argv)
+
+// The profile value that a build names. No other action names one.
+let build_profile :=
+  | (step : action) : profile_lookup -> match step with
+    | group                    -> unlisted_profile
+    | lint_workspace           -> unlisted_profile
+    | lint_rule _              -> unlisted_profile
+    | build_target (_, choice) -> listed_profile choice
+    | test_target _            -> unlisted_profile
+    | run_program _            -> unlisted_profile
+
+// A build's row names only its profile, so two builds are the same only
+// with the same profile value.
+let same_build_profile :=
+  | (step : action, compared : action) : bool -> match build_profile step with
+    | unlisted_profile      -> true
+    | listed_profile choice -> match build_profile compared with
+      | unlisted_profile               -> false
+      | listed_profile compared_choice -> same_profile (choice, compared_choice)
 
 let same_arguments :=
   | (items : arguments, compared_items : arguments) : bool -> match items with
@@ -117,13 +298,13 @@ let host_both :=
 
 let same_action :=
   | (step : action, compared : action) : bool -> (
-    let (kind, first, second, third, argv) := action_parts step;
-    let (kind_b, first_b, second_b, third_b, argv_b) := action_parts compared;
+    let (kind, first, second, argv) := action_parts step;
+    let (kind_b, first_b, second_b, argv_b) := action_parts compared;
     let kinds := same_text (kind, kind_b, 0);
     let firsts := host_both (kinds, same_text (first, first_b, 0));
     let seconds := host_both (firsts, same_text (second, second_b, 0));
-    let thirds := host_both (seconds, same_text (third, third_b, 0));
-    host_both (thirds, same_arguments (argv, argv_b))
+    let arguments_agree := host_both (seconds, same_arguments (argv, argv_b));
+    host_both (arguments_agree, same_build_profile (step, compared))
   )
 
 // A build task names a profile value. The workspace must list the same
@@ -346,7 +527,9 @@ let profile_rows :=
     | no_profiles                -> 0
     | more_profiles (item, rest) -> (
       let profile (name, choice) := item;
-      let _ := row ("profile", name, backend_text choice);
+      let _ := fields ("profile", name, backend_text choice);
+      let _ := feature_fields (feature_state choice, 1, 9);
+      let _ := write 10;
       profile_rows rest
     )
 
@@ -395,7 +578,7 @@ let task_rows :=
       | no_tasks                -> 0
       | more_tasks (item, rest) -> (
         let task (name, step, after) := item;
-        let (kind, first, second, _, argv) := action_parts step;
+        let (kind, first, second, argv) := action_parts step;
         let _ := host_text ("task\t", 0);
         let _ := scoped_name (scope, name);
         let _ := write 9;

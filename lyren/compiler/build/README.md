@@ -195,6 +195,14 @@ task	app#test	test	//app:main
 
 The root's own tasks come first. Each member's tasks follow in member
 order, named `MEMBER#TASK`, here the `test` that the app member lists.
+The row of a WebAssembly profile that permits or forbids proposals ends
+with a tab and the features exactly as the reader writes them for a
+manifest's profile with the same fields, such as
+`-simd,-relaxed-simd,-threads,-shared-everything-threads,-acquire-release-atomics`
+after forbidding simd and threads. The host repeats the steps of the
+reader's [feature policy](../../build/manifest.lr) in the same order, so
+both forms plan and validate alike. Change the two together until the
+first-boot reader retires.
 Before writing anything, the host checks every name, path and argument
 (C5) and refuses a name listed twice in one list (C6). The profile of a
 build must be listed under its name with the same value. A task that
@@ -240,7 +248,7 @@ them back without evaluating. Any edit evaluates and plans again.
   task lists in helper functions, as in the
   [typed fixture](../../build/tests/typed/root.lr).
 - Manifest exports are not published yet. A workspace root's profiles
-  take no linker or Wasm features yet.
+  take no linker yet.
 - Discovery evaluates every ordinary module between the working
   directory and the root, and only the root's rows are cached. A command
   issued inside a member directory with an ordinary module evaluates that

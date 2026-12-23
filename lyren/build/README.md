@@ -318,8 +318,7 @@ The minimal template writes a [typed workspace](../std/build/#workspaces).
 Its root `.config.lr` and `app/.config.lr` are ordinary modules of
 env.std.build, and the root's value lists the tasks `check`, `lint`,
 `build` and `test`. `lr run check --explain` prints the same plan for
-both templates. The app template keeps manifests until a typed profile
-can state its Wasm features.
+both templates. The app template still writes manifests.
 
 For scripts use `lr new demo` or `lr new demo --template minimal`.
 Use `lr init demo` in an existing
