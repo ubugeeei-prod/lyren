@@ -62,28 +62,22 @@ ignores CRLF fails on the `plain` row.
 
 ## Equality
 
-The [elaboration corpus](../../elaboration/cases.jsonl) checks whole
-elaboration, which stays pending. [elaboration.lr](elaboration.lr)
-claims only what [binding, update and equality](../../../lyren/.x/spec/10-elaboration.md#binding-update-and-equality)
-asks the lossless tree to keep. It pins located trees for all 18
-`syntax_` rows: paths in values, signatures and results, a product of
-paths, a singleton field, updates, a simultaneous update, an argument by
-name, selections and a rename in a selection. Three of them are syntax
+The trees that [binding, update and equality](../../../lyren/.x/spec/10-elaboration.md#binding-update-and-equality)
+asks the lossless tree to keep are the
+[SYN.BIND cases](../../../lyren/.x/tests/syntax/bindings/), which the
+conformance runner compares: paths in values, signatures and results, a
+product of paths, a singleton field, updates, a simultaneous update, an
+argument by name and a rename in a selection. Three of them are syntax
 errors in that section and must stay recovered: `true = true = true`,
-`(x := 1)` and `(x := (1, 2))`. A row whose elaboration fails for another
-reason, such as an update without write permission, must parse
-completely.
+`(x := 1)` and `(x := (1, 2))`. A case whose elaboration fails for another
+reason, such as an update without write permission, parses completely.
 
-Each of the other 41 next-dialect rows, `greek` with its `α` and `→`
-included, must parse completely too, whatever its elaboration outcome.
-The runner checks the summary line, `elaboration: 18 syntax rows, 3
-rejected as syntax, 41 more next rows parse`.
-
-The program compares trees only, so its unit holds no layout.
-[settled.lr](settled.lr) reads the same corpus in another process. Every
-next-dialect row that parses completely must lay out at a fixed point
-with the same tree, and a recovered one must never be laid out:
-`settled: 56 rows at a fixed point, 3 recovered and never laid out`.
+The [elaboration corpus](../../elaboration/cases.jsonl) keeps the other
+rows, whose whole elaboration stays pending. [settled.lr](settled.lr)
+lays out each of its 41 next-dialect rows, `greek` with its `α` and `→`
+included. Every row must parse completely, whatever its elaboration
+outcome, and lay out at a fixed point with the same tree:
+`settled: 41 rows at a fixed point, 0 recovered and never laid out`.
 It prints no tree: [laid.lr](laid.lr) compares the layout's parse with
 the source's as [kept.lr](kept.lr) does for the bars layouts, so a copy
 of the layout that glues a name to the token after it fails
@@ -571,8 +565,9 @@ and one without rows in results fails `result`. The runner checks
 [corpora.lr](corpora.lr) reads every next-dialect row of the usage and
 view corpora in [tests/elaboration](../../elaboration/), or the
 [case reader](../../../lyren/.x/runner/cases.lr)'s requests for the [usage](../../../lyren/.x/tests/types/usage/),
-[erasure](../../../lyren/.x/tests/types/erasure/), [rank](../../../lyren/.x/tests/inference/rank/)
-and [runtime index](../../../lyren/.x/tests/types/indices/) shards, one input
+[erasure](../../../lyren/.x/tests/types/erasure/), [rank](../../../lyren/.x/tests/inference/rank/),
+[runtime index](../../../lyren/.x/tests/types/indices/) and
+[binding](../../../lyren/.x/tests/syntax/bindings/) shards, one input
 per process to stay within a native program's memory. Their outcomes belong
 to elaboration, so the program claims only the syntax. A source rejected
 at parse must recover and never lay out, as TYP.USAGE.012 to 014 do.
@@ -588,6 +583,7 @@ and the rank and runtime index shards share an input:
 corpora: 16 next rows settle, 3 rejected at parse
 corpora: 22 next rows settle, 0 rejected at parse
 corpora: 22 next rows settle, 0 rejected at parse
+corpora: 15 next rows settle, 3 rejected at parse
 corpora: 22 next rows settle, 0 rejected at parse
 corpora: 22 next rows settle, 0 rejected at parse
 ```
