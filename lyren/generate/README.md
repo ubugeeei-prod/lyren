@@ -81,15 +81,18 @@ let main :=
 
 `sample` becomes this function. Both leaves are built before the parent
 requests its slot, and a failed request drops the fields it held right to
-left.
+left. A comment names the constructor of each request, so the layout and
+tag codes that `slot_place` takes need no lookup.
 
 ```lr
 let lr_sample :=
   | (m : bytes) : (u32, u32) -> (
+    // leaf
     let (v1, v2) := slot_place m 1 0 1 0;
     match v1 with
       | 1 -> (1, 0)
       | _ -> (
+        // leaf
         let (v3, v4) := slot_place m 1 0 2 0;
         match v3 with
           | 1 -> (
@@ -97,6 +100,7 @@ let lr_sample :=
             (1, 0)
           )
           | _ -> (
+            // node
             let (v5, v6) := slot_place m 15 1 v2 v4;
             match v5 with
               | 1 -> (
@@ -364,7 +368,7 @@ restores it, so eight nested scopes around a leaf fit one function and
 a ninth reaches limit 6 before any output.
 
 The arena takes 65,664 bytes beside the syntax arena. The trimmed unit
-has 80,875 of C0's 81,919 input bytes and 19,620 of its 21,999 tokens.
+has 81,112 of C0's 81,919 input bytes and 19,684 of its 21,999 tokens.
 While it still parsed its input it had 81,179 bytes and 19,799 tokens.
 The runtime holds 4,096 slots in 66,112 bytes and walks trees
 recursively for drops and the final check.
