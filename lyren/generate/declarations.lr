@@ -280,6 +280,54 @@ let some_word :=
 let none_word :=
   | (b : bytes) (node : u32) : bool -> spelled b node 4 (packed 110 111 110 101) 0
 
+// The prelude words of lyren/elaborate/words.lr that this generator does
+// not read yet, each between two spaces, in three lists.
+let unread_words :=
+  | (0 : u32) -> " true false ref mut new log state async fail diverge random "
+  | (1 : u32) -> " effect future await cell set env std default bool string str "
+  | (_ : u32) -> " bytes nat array type u8 u16 u64 u128 i8 i16 i32 i64 i128 "
+
+// A name that no local, declaration or word of this generator gives a
+// meaning is out of scope, unless the prelude gives it one: then it is
+// unsupported, since a missing feature is never a rejection.
+let out_of_scope :=
+  | (g b : bytes) (node : u32) : u32 -> (
+    let at := node_start b node;
+    let unread := match true with
+      | _ when listed b (unread_words 0) node 0 -> true
+      | _ when listed b (unread_words 1) node 0 -> true
+      | _ -> listed b (unread_words 2) node 0;
+    match unread with
+      | true  -> lacking g lacking_name at
+      | false -> refuse g violated_scope at
+  )
+
+// Whether words spells the name between two spaces from offset i on.
+let listed :=
+  | (b words : bytes) (node i : u32) : bool -> (
+    let length := (node_end b node) - (node_start b node);
+    match ((i + length) + 1) < (size words) with
+      | false -> false
+      | true  -> match spelled_at b words node i 0 with
+        | true  -> true
+        | false -> listed b words node (i + 1)
+  )
+
+// Whether words holds a space at i, the name from i + 1 on and a space
+// after it, comparing its k-th byte and those after it.
+let spelled_at :=
+  | (b words : bytes) (node i k : u32) : bool -> (
+    let start := node_start b node;
+    let length := (node_end b node) - start;
+    match true with
+      | _ when k == length -> match (get (words, i)) == 32 with
+        | true  -> (get (words, (i + length) + 1)) == 32
+        | false -> false
+      | _ when (get (words, (i + k) + 1)) == (source_byte b (start + k)) ->
+        spelled_at b words node i (k + 1)
+      | _ -> false
+  )
+
 // The words that a value of the type passes to a call: none for unit, the
 // tag and the payload of an option, and one word otherwise.
 let words_of :=
@@ -311,7 +359,7 @@ let value_type :=
         | false -> lacking g feature at
       | _ when spelled b head 3 (packed 117 51 50 0) 0 -> type_word
       | _ when provider_word -> type_provider
-      | _ when opposite (option_word b head) -> refuse g violated_scope at
+      | _ when opposite (option_word b head) -> out_of_scope g b head
       | _ when opposite of_words -> lacking g feature at
       | _ when (value_type g b argument feature) == type_word -> type_option
       | _ -> lacking g feature at

@@ -456,6 +456,14 @@ rejected for `syntax` at the first such scope, whatever else the parser
 repaired, while `(let x := with (alloc r))`, a binding without the rest
 it scopes over, stays an unsupported tree.
 
+A name that no local, declaration or word of this generator gives a
+meaning is rejected for `scope`, as `missing 3` is, at the same offset
+where the checker rejects it. A word of the
+[prelude](../elaborate/words.lr) that this generator does not read yet,
+as `log`, `bool` or `true`, is unsupported `name` instead, never out of
+scope: the checker accepts `(log "hi"; u32 5)`, and the evaluator runs
+it.
+
 | Verdict | Detail |
 | --- | --- |
 | `rejected` | `scope`, `type`, `ownership`, `effect`, `region`, `syntax` or `coverage` |
@@ -497,7 +505,7 @@ capacity. Four functions typed within one another fit, and a fifth
 reaches limit 10 at its name.
 
 The arena takes 65,664 bytes beside the syntax arena. The trimmed unit
-has 79,014 of C0's 81,919 input bytes and 21,338 of its 21,999 tokens.
+has 80,133 of C0's 81,919 input bytes and 21,659 of its 21,999 tokens.
 The parser's node builders, which took 1,626 bytes and 525 tokens of
 it, stay out of the syntax arena that it joins.
 While it still parsed its input, before the trim dropped spaces between
@@ -517,9 +525,9 @@ explicit region annotations, a direct initializer that names its
 destination, pinning, cancellation and direct arrays are missing, and so
 are grouped inputs such as `(a b : u32)`, which the checker does not
 read either, options of anything but a word, as `some (some 3)`, which
-the checker accepts, guarded option arms and a report of a value other
-than a word, unit or an option of a word. Other prelude names, as `bool`
-and `log`, are rejected for scope, though the checker reads them.
+the checker accepts, guarded option arms, a report of a value other than
+a word, unit or an option of a word, and the other prelude words that
+the checker reads, as `bool`, `log` and text.
 Functions that call each other and a function that calls itself
 without a written result type are unsupported, termination is not
 checked, and no generated program bounds its own call depth. See the
