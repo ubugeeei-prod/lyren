@@ -62,7 +62,8 @@ let default_layout :=
 // differently against it. The closing quotes of a multiline string end it
 // only before a space, a line break or a closing delimiter, and a number
 // would take a dot and a digit after it as its point, so x.0 . 1 must not
-// become x.0.1. After 0x a hex digit counts, as in 0x1 . f.
+// become x.0.1. After 0x a hex digit counts, as in 0x1 . f. A name keeps
+// the space after such a dot too, since against it .f reads as a projection.
 let layout_apart :=
   | (b : bytes) (i previous kind : u32) : bool -> match true with
     | _ when previous == token_string -> match kind with
@@ -76,6 +77,9 @@ let layout_apart :=
         lex_figure (source_byte b (token_start b (i + 1))) hex
       )
       | _ -> false
+    | _ when previous == 46 -> match kind == token_name with
+      | true  -> (token_layout b (i - 1)) == layout_space
+      | false -> false
     | _ -> false
 
 let layout_defaults :=
@@ -83,13 +87,7 @@ let layout_defaults :=
     let kind := token_kind b i;
     let mode := match layout_apart b i previous kind with
       | true  -> layout_space
-      // If the dot must stand apart, keep a selection distinct from
-      // a projection argument. layout_prefix glues a true projection.
-      | false -> match previous == 46 with
-        | false -> default_layout previous kind
-        | true -> match kind == token_name with
-          | true -> token_layout b (i - 1)
-          | false -> layout_glue;
+      | false -> default_layout previous kind;
     let _ := set_layout b i mode 0;
     let _ := put (b, (token_row i) + 3, 0);
     match kind == token_eof with
@@ -112,47 +110,32 @@ let token_at :=
 let first_token :=
   | (b : bytes) (node : u32) : u32 -> token_at b (node_start b node) 0 (token_count b)
 
-// A clause list, a match, a sequence or a sum needs line breaks, and so
-// does a group that contains one outside a string.
-let layout_breaks :=
-  | (kind : u32) : bool -> match true with
-    | _ when kind == tree_clauses  -> true
-    | _ when kind == tree_match    -> true
-    | _ when kind == tree_sequence -> true
-    | _ when kind == tree_sum      -> true
-    | _ -> false
-
-// One pass from the root writes 1 into byte 3 of each node record, which
-// the parser leaves zero, when the node or one below it outside a string
-// breaks. A group then reads the answer for its whole subtree instead of
-// walking that subtree again at every level of nesting.
+// A clause list, a match, a sequence or a sum breaks, and so does a node
+// with one below it outside a string. One pass from the root writes 1 into
+// byte 3 of each such node record, which the parser leaves zero, so a group
+// reads the answer for its whole subtree instead of walking it again.
 let layout_mark :=
   | (b : bytes) (node : u32) : u32 -> (
     let kind := node_kind b node;
     let below := match kind == tree_string with
       | true  -> 0
       | false -> layout_mark_all b (first_child b node) 0;
-    let marked := match layout_breaks kind with
-      | true  -> 1
-      | false -> below;
+    let marked := match true with
+      | _ when kind == tree_clauses  -> 1
+      | _ when kind == tree_match    -> 1
+      | _ when kind == tree_sequence -> 1
+      | _ when kind == tree_sum      -> 1
+      | _ when 0 < below             -> 1
+      | _ -> 0;
     let _ := put (b, node + 3, marked);
     marked
   )
 
-// Mark a node and its later siblings, and return 1 when any of them breaks.
+// Mark a node and its later siblings, and add the number that break.
 let layout_mark_all :=
   | (b : bytes) (node found : u32) : u32 -> match node with
     | 0 -> found
-    | _ -> (
-      let marked := layout_mark b node;
-      let any := match marked with
-        | 1 -> 1
-        | _ -> found;
-      layout_mark_all b (next_sibling b node) any
-    )
-
-let layout_marked :=
-  | (b : bytes) (node : u32) : bool -> (get (b, node + 3)) == 1
+    | _ -> layout_mark_all b (next_sibling b node) (found + (layout_mark b node))
 
 let layout_children :=
   | (b : bytes) (node line : u32) : u32 -> match node with
@@ -185,8 +168,7 @@ let clause_arrow :=
 
 // A header's width counts the columns a terminal shows, not bytes: a
 // continuation byte adds none, and neither does a combining mark, so e and
-// U+0301 take one column like the precomposed U+00E9. A wide grapheme
-// takes two.
+// U+0301 take one column like the precomposed U+00E9; a wide one takes two.
 let layout_graphemes :=
   | (b : bytes) (i end count : u32) : u32 -> match i < end with
     | false -> count
@@ -301,12 +283,10 @@ let pad_arrows :=
 let layout_list :=
   | (b : bytes) (first indent : u32) : u32 -> (
     let _ := layout_clauses b first indent;
-    let siblings := match first with
-      | 0 -> false
-      | _ -> 0 < (next_sibling b first);
-    let most := match siblings with
-      | true  -> widest_header b first 0
-      | false -> 0;
+    let most := match true with
+      | _ when first == 0                  -> 0
+      | _ when (next_sibling b first) == 0 -> 0
+      | _ -> widest_header b first 0;
     match true with
       | _ when most == 0 -> 0
       | _ when 88 < most -> 0
@@ -340,9 +320,8 @@ let layout_comment_from :=
     | _ -> layout_comment_from b (i + 1)
 
 // Whether a token from first through last follows a comment. The walk
-// asks in source order, so the token that the last search found answers
-// every later question that starts at or before it, and each token is
-// searched once per layout, however deeply groups nest.
+// asks in source order, so the last search answers every later question
+// that starts at or before its token, and each token is searched once.
 let layout_commented :=
   | (b : bytes) (first last : u32) : bool -> (
     let found := load_word b layout_comment_next;
@@ -356,14 +335,14 @@ let layout_commented :=
     opposite (last < next)
   )
 
-// A group that needs line breaks puts its elements one level in and its
+// A group marked as breaking puts its elements one level in and its
 // closing delimiter back on the line that opened it. A comment inside the
-// group needs them too, since the token after a comment starts a line.
+// group breaks it too, since the token after a comment starts a line.
 let layout_group :=
   | (b : bytes) (node line : u32) : u32 -> (
     let content := first_child b node;
     let close := token_at b ((node_end b node) - 1) 0 (token_count b);
-    let broken := match layout_marked b node with
+    let broken := match (get (b, node + 3)) == 1 with
       | true  -> true
       | false -> layout_commented b ((first_token b node) + 1) close;
     match broken with
@@ -390,16 +369,16 @@ let layout_walk :=
       | _ when kind == tree_group    -> layout_group b node line
       | _ when kind == tree_brackets -> layout_group b node line
       | _ when kind == tree_clauses  -> layout_list b (first_child b node) (line + 1)
-      | _ when kind == tree_prefix   -> layout_prefix b node line
-      | _ when kind == tree_spread   -> layout_prefix b node line
-      | _ when kind == tree_index    -> layout_index b node line
+      | _ when kind == tree_prefix   -> layout_glued b node line
+      | _ when kind == tree_spread   -> layout_glued b node line
+      | _ when kind == tree_index    -> layout_glued b node line
       | _ -> layout_children b (first_child b node) line
   )
 
 // A prefix operator or a spread stays against its operand, as in -0.0 and
-// (..base, y := 2). The dot of a projection takes the space a name would,
-// unless it starts a line, as an element of a broken group does.
-let layout_prefix :=
+// (..base, y := 2), and so does an index bracket, which a space would make
+// an argument. A projection's dot takes a name's space unless it starts a line.
+let layout_glued :=
   | (b : bytes) (node line : u32) : u32 -> (
     let operand := first_child b node;
     let i := first_token b node;
@@ -409,17 +388,11 @@ let layout_prefix :=
       | _ when (token_kind b i) == 46 ->
         set_layout b i (default_layout (token_kind b (i - 1)) token_name) 0
       | _ -> 0;
-    let _ := set_layout b (first_token b operand) layout_glue 0;
+    let glued := match (node_kind b node) == tree_index with
+      | true  -> next_sibling b operand
+      | false -> operand;
+    let _ := set_layout b (first_token b glued) layout_glue 0;
     layout_children b operand line
-  )
-
-// An index keeps its bracket against the operand, since a space there
-// would make the brackets an argument.
-let layout_index :=
-  | (b : bytes) (node line : u32) : u32 -> (
-    let subscript := next_sibling b (first_child b node);
-    let _ := set_layout b (first_token b subscript) layout_glue 0;
-    layout_children b (first_child b node) line
   )
 
 // One blank line separates top-level declarations.
@@ -517,16 +490,6 @@ let layout_comment_start :=
     )
     | _ -> emit out 32
 
-// A CRLF source leaves a CR inside each comment. Write the comment
-// without it, since the line break supplies its own.
-let layout_comment :=
-  | (b out : bytes) (start stop : u32) : u32 -> (
-    let last := source_byte b (stop - 1);
-    match last == 13 with
-      | true  -> emit_span out b start (stop - 1)
-      | false -> emit_span out b start stop
-  )
-
 // What the trivia before a token leaves: no comment, a comment, or a
 // comment followed by a blank line in the source.
 let trivia_left := (
@@ -553,6 +516,7 @@ let trivia_kept :=
 // break keeps starting its own line. Count the line breaks since the last
 // comment or token, so a blank line after a comment stays, and return what
 // the trivia leaves. After a comment the next token starts a fresh line.
+// A comment drops the CR a CRLF source leaves in it: a break brings its own.
 let layout_comments :=
   | (b out : bytes) (i end token breaks : u32) (wrote : bool) : trivia_left ->
     match i < end with
@@ -561,9 +525,12 @@ let layout_comments :=
         | 10 -> layout_comments b out (i + 1) end token (breaks + 1) wrote
         | 47 -> (
           let stop := lex_line_end b i end;
+          let text := match (source_byte b (stop - 1)) == 13 with
+            | true  -> stop - 1
+            | false -> stop;
           let kept := trivia_kept (layout_trivia wrote breaks);
           let _ := layout_comment_start b out token (0 < breaks) kept;
-          let _ := layout_comment b out i stop;
+          let _ := emit_span out b i text;
           layout_comments b out stop end token 0 true
         )
         | _  -> layout_comments b out (i + 1) end token breaks wrote
