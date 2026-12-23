@@ -37,8 +37,9 @@ The existing five-billion-instruction budget applies.
 Run these commands in order from the repository root in a fresh shell.
 Follow the [native handoff](../compiler/standalone/#bootstrap-without-the-harness).
 All subsequent compiler and linker invocations run native code.
-The [binder input filter](native/bind_input.lr) removes indentation and
-whole-line comments from the private driver unit to stay within C0's
+The [binder input filter](native/bind_input.lr) removes indentation,
+whole-line comments and spaces that separate no two tokens from the
+private driver unit to stay within C0's
 81,919-byte limit. Save that unit for the second bind during replay.
 
 ```

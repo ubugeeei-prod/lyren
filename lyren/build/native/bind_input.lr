@@ -1,37 +1,113 @@
 // C0 reads at most 81919 bytes. A string cannot span lines, so only
-// look for comments before the first token. Retain every line break.
+// look for comments before the first token. Retain every line break, so
+// diagnostics keep their line numbers. Inside a line, keep a run of spaces
+// only where it separates two word bytes or two bytes that would otherwise
+// read as one token: ->, ==, := or the // that starts a comment.
 let line_state := (
   | leading
   | slash
   | comment
   | body
+  | quoted
+  | escaped
 )
 
-let keep :=
-  | (x : u32) -> (
+// Bytes that continue an identifier or a decimal, as C0's letter reads them.
+let word_byte :=
+  | (x : u32) : bool -> match true with
+    | _ when (x - 97) < 26 -> true
+    | _ when (x - 48) < 10 -> true
+    | _                    -> x == 95
+
+let joins :=
+  | (before : u32, after : u32) : bool -> match after with
+    | 62 -> before == 45
+    | 61 -> (
+      match before with
+        | 61 -> true
+        | 58 -> true
+        | _  -> false
+    )
+    | 47 -> before == 47
+    | _  -> (
+      match word_byte before with
+        | true  -> word_byte after
+        | false -> false
+    )
+
+let separated :=
+  | (gap : bool, before : u32, x : u32) : u32 -> match gap with
+    | false -> 0
+    | true  -> (
+      match joins (before, x) with
+        | true  -> write 32
+        | false -> 0
+    )
+
+// Write a byte of code after any space it needs. Spaces before a line
+// break are dropped.
+let code :=
+  | (gap : bool, before : u32, x : u32) : line_state -> match x with
+    | 10 -> (
+      let _ := write 10;
+      leading
+    )
+    | _ -> (
+      let _ := separated (gap, before, x);
+      let _ := write x;
+      match x with
+        | 34 -> quoted
+        | _  -> body
+    )
+
+let text :=
+  | (x : u32) : line_state -> (
     let _ := write x;
     match x with
+      | 92 -> escaped
+      | 34 -> body
       | 10 -> leading
-      | _  -> body
+      | _  -> quoted
   )
 
-let step :=
-  | (state : line_state, x : u32) -> match state with
-    | leading -> match x with
-      | 32 -> leading
-      | 9  -> leading
-      | 47 -> slash
-      | _  -> keep x
-    | slash -> match x with
-      | 47 -> comment
-      | _  -> (
-        let _ := write 47;
-        keep x
-      )
-    | comment -> match x with
-      | 10 -> keep x
-      | _  -> comment
-    | body -> keep x
+let blank :=
+  | (x : u32) : bool -> match x with
+    | 32 -> true
+    | 9  -> true
+    | _  -> false
+
+let begin_line :=
+  | (x : u32) : (line_state, u32) -> match x with
+    | 47 -> (slash, 0)
+    | _ when blank x -> (leading, 0)
+    | _ -> (code (false, 0, x), x)
+
+let after_slash :=
+  | (x : u32) : (line_state, u32, bool) -> match x with
+    | 47 -> (comment, 0, false)
+    | _  -> (
+      let _ := write 47;
+      match blank x with
+        | true  -> (body, 47, true)
+        | false -> (code (false, 47, x), x, false)
+    )
+
+let in_body :=
+  | (before : u32, gap : bool, x : u32) : (line_state, u32, bool) ->
+    match blank x with
+      | true  -> (body, before, true)
+      | false -> (code (gap, before, x), x, false)
+
+let in_comment :=
+  | (x : u32) : line_state -> match x with
+    | 10 -> code (false, 0, x)
+    | _  -> comment
+
+let escape_end :=
+  | (x : u32) : line_state -> (
+    let _ := write x;
+    quoted
+  )
 
 let finish :=
   | (state : line_state) -> match state with
@@ -39,16 +115,37 @@ let finish :=
     | slash   -> write 47
     | comment -> 0
     | body    -> 0
+    | quoted  -> 0
+    | escaped -> 0
 
+// The next state, the last byte written on this line and whether spaces
+// wait after one byte of input.
+let step :=
+  | (state : line_state, before : u32, gap : bool, x : u32)
+    : (line_state, u32, bool) -> match state with
+    | leading -> (
+      let (next, last) := begin_line x;
+      (next, last, false)
+    )
+    | slash   -> after_slash x
+    | comment -> (in_comment x, 0, false)
+    | body    -> in_body (before, gap, x)
+    | quoted  -> (text x, x, false)
+    | escaped -> (escape_end x, x, false)
+
+// Only self-recursion runs in constant native stack.
 let emit_source :=
-  | (state : line_state) : u32 -> (
+  | (state : line_state, before : u32, gap : bool) : u32 -> (
     let x := read 0;
     match x with
       | 4294967295           -> finish state
       // C0 also rejects NUL and non-ASCII bytes inside comments.
       | _ when 126 < (x - 1) -> write 256
-      | _                    -> emit_source (step (state, x))
+      | _                    -> (
+        let (next, last, waiting) := step (state, before, gap, x);
+        emit_source (next, last, waiting)
+      )
   )
 
 let main :=
-  | (_ : u32) -> emit_source leading
+  | (_ : u32) -> emit_source (leading, 0, false)

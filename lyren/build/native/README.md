@@ -48,8 +48,9 @@ chunks at a time. As with lr, runtime traps can also exit 1.
 ## Prepare the source units
 
 Start from the repository root. Run each command only after the previous
-one succeeds. The [input filter](bind_input.lr) removes indentation and
-whole-line comments from the driver before binding. Replay uses the same
+one succeeds. The [input filter](bind_input.lr) removes indentation,
+whole-line comments and spaces that separate no two tokens from the
+driver before binding. Replay uses the same
 filtered file to reproduce the executable.
 
 ```

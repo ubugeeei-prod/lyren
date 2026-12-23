@@ -374,8 +374,9 @@ restores it, so eight nested scopes around a leaf fit one function and
 a ninth reaches limit 6 before any output.
 
 The arena takes 65,664 bytes beside the syntax arena. The trimmed unit
-has 81,296 of C0's 81,919 input bytes and 19,747 of its 21,999 tokens.
-While it still parsed its input it had 81,179 bytes and 19,799 tokens.
+has 72,660 of C0's 81,919 input bytes and 19,747 of its 21,999 tokens.
+While it still parsed its input, before the trim dropped spaces between
+tokens, it had 81,179 bytes and 19,799 tokens.
 The runtime holds 4,096 slots in 66,112 bytes and walks trees
 recursively for drops and the final check.
 

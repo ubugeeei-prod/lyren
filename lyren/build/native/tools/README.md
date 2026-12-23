@@ -34,7 +34,8 @@ For the driver append these sources in order, relative to `lyren/build/`.
 
 The combined listing exceeds the C0 input limit. Before binding, run the
 concatenation through [bind_input.lr](../bind_input.lr). It drops leading
-spaces from the staged input. Diagnostics retain the same line numbers
+spaces, whole-line comments and spaces that separate no two tokens from
+the staged input. Diagnostics retain the same line numbers
 but byte offsets refer to that intermediate file.
 
 The driver stores its directory and kernel-reported executable path at
