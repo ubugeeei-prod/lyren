@@ -66,7 +66,7 @@ harness or host self-test entry belongs in this translation unit.
 | 16–17 | One Halt and 65,536 Halts, both enabled by default |
 | 18–19 | Signed 1 MiB guard and Load at 1,048,576 and 1,048,575. Native and both modules in the engine trap and halt respectively with empty output |
 | 20 | Jump, Zero and Call to PC 65,535 in a full table |
-| 21 | Compile tree.lr, run natively for byte 0x41 and compare two full emissions per target |
+| 21 | Compile tree.lr, run it natively and in the engine for byte 0x41 and compare two full emissions per target |
 | 22–33 | All original malformed inputs including dead instructions and 65,537 records |
 | 34–43 | Short and corrupt magic, partial records, high operands, bad final target and one excess byte |
 | 44–47 | Exact policy rows for wasm1, wasip1, wasip2 and wasip3 |
@@ -75,6 +75,8 @@ harness or host self-test entry belongs in this translation unit.
 | 72–75 | Real root, bootstrap and compiler records. Exact planner selectors W, 1, 2 and 3, flags and example path |
 | 76–83 | A returned value, a repeated call, recursion, a return past the image, an empty return, two results across two returns, division by zero and a Write of EOF |
 | 84–87 | 4,096 return addresses and 4,097, then 4,096 operands and 4,097 |
+| 88–95 | C0's word load by Call, by Jump with no saved address and with no offset, at depths 4,093 and 4,094, at addresses 0xffffc and 0xffffd, and a near copy that must stay record by record |
+| 96–102 | The word store then the load, stores that overwrite the frame byte and byte 1, an offset of 256, a store with no value, and depths 4,093 and 4,094 |
 
 [Cases](cases.lr) independently classify B0 before either emitter sees it.
 Malformed B0 must cause exit 1 with empty stdout and stderr on both
@@ -86,9 +88,11 @@ order and lengths, canonical unsigned LEBs, types, imports, function
 signatures, table, memory, globals, exports, every element index, every
 body length and instruction sequence, WASI iovec data and exact EOF. It
 decodes the emitter's padded five-byte signed immediates against the B0
-operands. The guard check belongs to the address helper itself. These
-assertions deliberately pin this emitter's encoding. A change to another
-valid encoding may require updating expectations.
+operands. The guard check belongs to the address helper itself. It
+builds C0's word load and store from the pieces that the calling
+convention names and expects the slot helper body exactly where one
+starts. These assertions deliberately pin this emitter's encoding. A
+change to another valid encoding may require updating expectations.
 
 [Profile tests](profiles.lr) cover all four selectors. Preview 2 and 3
 use the same Preview 1 core before external adaptation. This suite checks
@@ -96,13 +100,16 @@ the two core binaries and planning. It does not package components.
 
 ## Execution in the reference engine
 
-Cases 18, 19 and 76 to 87 run each program three ways: natively through
-`LOWER0`, and as the wasm1 module and the WASI command in the reference
-engine. All three must give the status and output that the case states
-from the B0 draft. Halt is status 0 and a trap status 1. The execution
-cases in [cases.lr](cases.lr) centre on Call and Return: values left on
-the operand stack, nested and recursive calls, returns past the image or
-with no saved address, and both 4,096-entry stacks.
+Cases 18, 19, 21 and 76 to 102 run each program three ways: natively
+through `LOWER0`, and as the wasm1 module and the WASI command in the
+reference engine. All three must give the status and output that the
+case states from the B0 draft. Halt is status 0 and a trap status 1. The
+execution cases in [cases.lr](cases.lr) centre on Call and Return: values
+left on the operand stack, nested and recursive calls, returns past the
+image or with no saved address, both 4,096-entry stacks, and C0's slot
+helpers at each boundary of their single-function lowering. Both modules
+of every execution case also pass the static reader, which knows where a
+slot helper starts.
 
 The engine is the C0 unit [engine_state.lr](engine_state.lr),
 [engine_run.lr](engine_run.lr), [engine_calls.lr](engine_calls.lr),
@@ -132,8 +139,8 @@ Write still shows the byte. The engine costs about 20,000 B0
 instructions per Wasm instruction, so its instruction budget keeps it
 below its own native budget. That budget ends a run long before a guest
 could spend its five billion units of B0 fuel, so fuel exhaustion is not
-observed here. The 65,536-record images and the tree example exceed the
-budget and run only natively.
+observed here. The 65,536-record images exceed the budget and run only
+natively. The tree example takes 93,893 instructions as wasm1.
 
 ## Native Apple silicon checks
 
