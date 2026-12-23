@@ -157,6 +157,8 @@ gap passes as one of these rejections.
 | nil_full | second | The tag needs no slot of the full arena, and dropping the inner `cons` prints nothing for its `nil`: `r+N r!N r-N`. |
 | nil_no_alloc | no_alloc | `nil` requests nothing, so `no_alloc` accepts it. |
 | nil_payload | payload | A constructor without a payload takes none: rejected type at the argument. |
+| eight_scopes | handlers/nested | Eight nested scopes around a leaf fit one generated function: `r+1`. |
+| nine_scopes | handlers/nested | A ninth reaches limit 6, the frame words of one function, and no program is printed. |
 
 ## Controls
 
@@ -215,6 +217,6 @@ ld -arch arm64 -platform_version macos 13.0 13.0 \
 ./suite LOWER0 "$PWD/work"
 ```
 
-The replay builds the parse filter and the generator, then 60 programs
-for 95 rows, and took 39 to 56 s, most of it in the system linker and
+The replay builds the parse filter and the generator, then 61 programs
+for 97 rows, and took 39 to 56 s, most of it in the system linker and
 the first run of each new executable.
