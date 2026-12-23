@@ -1,6 +1,6 @@
 # Conformance corpus
 
-Start new behavioral coverage with [structured Lyren cases](conformance/README.md).
+Start new behavioral coverage with [structured Lyren cases](../lyren/.x/tests/README.md).
 
 ## Which dialect to use
 

@@ -6,7 +6,7 @@ description: Expand specification coverage with structured Lyren cases, executab
 # Raise conformance coverage
 
 Use [project instructions](../../../AGENTS.md), the [handoff](../../../.github/START_HERE.md)
-and [case protocol](../../../tests/conformance/README.md). A request to
+and [case protocol](../../../lyren/.x/tests/README.md). A request to
 increase coverage authorizes this loop within the requested scope.
 
 1. Refresh main, inspect concurrent edits and run the inventory commands.
@@ -28,8 +28,8 @@ increase coverage authorizes this loop within the requested scope.
    Otherwise list partitions, mandatory interactions, exclusions and the
    residual space. Cover every pair and higher-order interactions named
    by the rule. Keep seeds and minimized counterexamples reproducible.
-4. Write data in Lyren in the [family directory](../../../tests/conformance/README.md#finding-work).
-   Use the [reader](../../../tests/conformance/ir.lr) and register each
+4. Write data in Lyren in the [family directory](../../../lyren/.x/tests/README.md#finding-work).
+   Use the [reader](../../../lyren/.x/runner/ir.lr) and register each
    shard in the document runner. Preserve old IDs and
    existing readers until equivalent coverage is demonstrated. Never
    hand-maintain a second JSONL oracle. Add adapters in Lyren. Check the
