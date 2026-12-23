@@ -21,8 +21,10 @@ inference_result accepted; rejected ambiguous@90
 
 ## Two pipelines
 
-Candidates of several inputs are outside the next-dialect checker. The
-programs that need them go to the CLI filter of the
+The next-dialect checker splits a set of candidates of several inputs
+only at their first input, when its heads tell them apart. Candidates
+that split later are outside it. The programs that need them go to the
+CLI filter of the
 [dependent checker](../../../lyren/compiler/dependent/) instead, built as
 the [level replay](../levels/README.md) builds it, with request `D`. It
 prints `D` when it accepts. Otherwise it prints one diagnostic and the
@@ -121,6 +123,12 @@ a rejection.
 | [set_argument](cases/set_argument.lr) | inference_result | Neither does a set passed to a set: it has no head, and no input type is known to choose one of its candidates. Ambiguous, never a type error. |
 | [bare](cases/bare.lr) | inference_partial | Naming a set without an input or an expected domain is ambiguous. |
 | [several_inputs](cases/several_inputs.lr) | inference_partial | Candidates that split at their second input are unsupported here, so the dependent checker decides the row. |
+| [first_split](cases/first_split.lr) | inference_partial | Candidates of two inputs whose first inputs, u8 and bool, differ split there: `combine true 5` selects the bool candidate. |
+| [first_split_partial](cases/first_split_partial.lr) | inference_partial | `combine true` alone selects it, so it is a `u32 -> u32`. |
+| [first_split_second](cases/first_split_second.lr) | inference_partial | The selected candidate's second input is a u32, so `false` there is a type error. |
+| [first_split_range](cases/first_split_range.lr) | inference_partial | A numeral at the first input selects the one numeric candidate, and 256 is out of the u8 range. |
+| [first_split_arrow](cases/first_split_arrow.lr) | inference_arrow | An expected `bool -> u32 -> u32` chooses the bool candidate before any application. |
+| [repeated_first](cases/repeated_first.lr) | inference_partial | A clause of two inputs that repeats a first head could only split later: unsupported, never a coverage error. |
 | [written_arrow](cases/written_arrow.lr) | inference_arrow | A written `meters -> u32` supplies the input that splits the set, so its domain chooses the meters candidate. |
 | [expected_domain](cases/expected_domain.lr) | inference_arrow | So does an input that expects `meters -> u32` when the set is passed to it. |
 | [chosen_by_result](cases/chosen_by_result.lr) | inference_arrow | And a result annotation `(seconds -> bool)`, which chooses the seconds candidate. |
@@ -233,6 +241,10 @@ Each of these changes made the replay fail.
   unsupported `sync`, `verdict: differs from the status`.
 - Never letting an expected function type choose: case written_arrow is
   unsupported, `verdict: differs from the status`.
+- Leaving every clause of several inputs unsupported: case first_split
+  is unsupported, and letting one that repeats a first head join the
+  candidates: case several_inputs is rejected for `coverage`. Both
+  `verdict: differs from the status`.
 - Leaving a set unsupported wherever a type chooses none of its
   candidates: case unmatched_domain is unsupported, and rejecting it
   even where an unknown blocks the choice: case unknown_expected is

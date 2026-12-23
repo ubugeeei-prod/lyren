@@ -221,12 +221,17 @@ whole subject. Any arm may have a guard.
   keeps it, and a second `new` with the same clauses is another type.
 - **Overload sets.** A function of clauses with several input heads is a
   set of candidates, one per head, each checked as a function of its own.
-  In this fragment each candidate takes one input. A clause whose input
-  has the head of an earlier unguarded clause could never be selected, so
-  it is a coverage error, also when an alias names the same nominal or
-  scalar type; guarded clauses form groups, below. An application
-  selects by its argument. A numeral takes the one candidate whose input
-  is a number and checks there, so `widen (u8 256)` fails at the
+  Chapter 42 splits a set at its leftmost input that tells the
+  candidates apart, and this fragment splits only at the first: while
+  each first input has a head of its own, the candidates may take any
+  number of inputs, and `combine true` is the bool candidate's function
+  of the rest. A clause of several inputs that repeats a first head would
+  split later: unsupported. A clause of one input whose input has the
+  head of an earlier unguarded clause could never be selected, so it is
+  a coverage error, also when an alias names the same nominal or scalar
+  type; guarded clauses form groups, below. An application selects by
+  its first argument. A numeral takes the one candidate whose input is a
+  number and checks there, so `widen (u8 256)` fails at the
   numeral. Any other argument is synthesized once and takes the
   candidate whose input has its head, and the call adds that candidate's
   effects. A numeral that two candidates take is ambiguous, even 256 or
@@ -636,7 +641,8 @@ records, positional and spread record arguments, field projection, sums,
 selections other than `.await` and `cell.set`, local `let`, other
 imports, scopes beyond one module and on local bindings, abstract types
 with default evidence, a constructor
-set used as a value, candidates of several inputs, literal clauses,
+set used as a value, candidates that split after their first input,
+literal clauses,
 joining effects inside a group's result and running an overload set or
 a function of several clauses, also a candidate that an expected type
 chose, are missing, although the
