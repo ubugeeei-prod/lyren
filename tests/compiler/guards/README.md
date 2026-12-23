@@ -125,7 +125,7 @@ Build each unit like any C0 unit after trimming it, then check and run
 one program with the filters.
 
 ```text
-cat lyren/syntax/{arena,lexer,expressions,groups,clauses}.lr > parser.lr
+cat lyren/syntax/{arena,tokens,lexer,expressions,groups,clauses}.lr > parser.lr
 cat lyren/syntax/arena.lr lyren/elaborate/{tree,words,print}.lr > loader.lr
 cat parser.lr lyren/syntax/integers.lr lyren/elaborate/parse.lr | trim > parse.lr
 cat loader.lr lyren/elaborate/{arena,types,scope,ownership,effects}.lr \

@@ -152,7 +152,7 @@ on one case. Its source is the content of `source := raw """`, without
 the four spaces of indentation that the shard adds to each line.
 
 ```text
-cat lyren/syntax/{arena,lexer,expressions,groups,clauses}.lr > parser.lr
+cat lyren/syntax/{arena,tokens,lexer,expressions,groups,clauses}.lr > parser.lr
 cat lyren/syntax/arena.lr lyren/elaborate/{tree,words,print}.lr > loader.lr
 cat parser.lr lyren/syntax/integers.lr lyren/elaborate/parse.lr | trim > parse.lr
 cat loader.lr lyren/elaborate/{arena,scope,report,groups,references}.lr \

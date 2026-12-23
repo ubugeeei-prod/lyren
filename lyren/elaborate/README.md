@@ -8,9 +8,10 @@ C0 and the [dependent checker](../compiler/dependent/) keep their own
 rules.
 
 The checker does not parse. The parse filter writes a tree image, and
-the checker loads it, so its unit carries only the parser's arena. Build
-the parse filter from the five parser sources `arena.lr`, `lexer.lr`,
-`expressions.lr`, `groups.lr` and `clauses.lr`, then
+the checker loads it, so its unit carries only the parser's arena, not
+its registers and token table. Build the parse filter from the six
+parser sources `arena.lr`, `tokens.lr`, `lexer.lr`, `expressions.lr`,
+`groups.lr` and `clauses.lr`, then
 [integers.lr](../syntax/integers.lr) and [parse.lr](parse.lr).
 For the checker, concatenate `lyren/syntax/arena.lr`,
 [tree.lr](tree.lr), then these files in this order with one LF between
