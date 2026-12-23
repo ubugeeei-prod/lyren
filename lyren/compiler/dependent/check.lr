@@ -105,16 +105,13 @@ let implicit_clause :=
 let check_clauses :=
   | (b : bytes) (env term expected : u32) : u32 -> (
     let left := first b term;
-
     let right := second b term;
     match right with
       | 0 when unbound_implicit b left expected -> implicit_clause b env term expected
       | 0 -> telescope b env env left true 0 0 expected
       | _ when (arity b left 0) == (arity b right 0) -> (
         let x := telescope b env env left true 0 0 0;
-
         let y := telescope b env env right true 0 0 0;
-
         let n := split_input b (second b x) (second b y) 0 right 0;
         alternatives b x y n
       )
@@ -394,6 +391,17 @@ let call :=
       | _  -> applied b env fn (argument b env fn arg)
   )
 
+// The typed inputs of a declaration's clause are a handwritten signature,
+// but its body is not, so no level is inserted while the body checks.
+let clause_body :=
+  | (b : bytes) (env tail target : u32) -> (
+    let chain := load32 b 65600;
+    let paused := store32 b 65600 0;
+    let body := contextual b env tail target;
+    let resumed := store32 b 65600 chain;
+    body
+  )
+
 // A telescope shares its outer environment for duplicate detection.
 // Adjacent grouped parameters reuse the original checked domain even if
 // one of the names shadows a top-level definition used in that domain.
@@ -452,6 +460,7 @@ let telescope :=
       | _ when failed b -> 0
       | _ when (get (b, tail)) == kind ->
         telescope b outer inner tail schema input entry target
+      | _ when kind == 12 -> clause_body b inner tail target
       | _ -> contextual b inner tail target;
     let met := match kind with
       | 12 when honoured b usage (third b local) -> 0
@@ -536,15 +545,17 @@ let synthesize :=
     leave b result
   )
 
-// Wrap ty in the level parameters inserted for a signature's eligible
-// names, so the first occurrence is outermost.
+// Wrap a term in the level parameters inserted for a signature's eligible
+// names, so the first occurrence is outermost: a type in schema binders
+// (17), a clause's value in level parameters (12).
 let level_schema :=
-  | (b : bytes) (chain ty : u32) : u32 -> match chain with
-    | 1 -> ty
+  | (b : bytes) (chain form term : u32) : u32 -> match chain with
+    | 1 -> term
     | _ -> (
       let entry := second b chain;
       let key := first b (first b entry);
-      level_schema b (third b chain) (node b 17 0 key (second b entry) ty)
+      let wrapped := node b form 0 key (second b entry) term;
+      level_schema b (third b chain) form wrapped
     )
 
 // A signature's leading level binders form a schema around the type of
@@ -565,13 +576,31 @@ let signature_type :=
       )
       | _ -> (
         let rest := first b (annotation b env signature);
-        level_schema b (load32 b 65600) rest
+        level_schema b (load32 b 65600) 17 rest
+      )
+  )
+
+// A declaration's only clause takes the levels inserted for its typed
+// inputs, as a signature does. A pair of clauses inserts none.
+let clause_definition :=
+  | (b : bytes) (env term : u32) -> (
+    let open := match second b term with
+      | 0 -> store32 b 65600 1
+      | _ -> 0;
+    let entry := check_clauses b env term 0;
+    let chain := load32 b 65600;
+    let closed := store32 b 65600 0;
+    match chain < 2 with
+      | true  -> entry
+      | false -> (
+        let value := level_schema b chain 12 (first b entry);
+        typed b value (level_schema b chain 17 (second b entry))
       )
   )
 
 let definition :=
   | (b : bytes) (env signature term : u32) -> match signature with
-    | 0 when (get (b, term)) == 27 -> check_clauses b env term 0
+    | 0 when (get (b, term)) == 27 -> clause_definition b env term
     | 0 -> infer b env term
     | _ -> match get (b, signature) with
       | 4 -> typed b (rank_of b env term) signature

@@ -288,10 +288,19 @@ name, even in the binder's own domain, was a forward reference (E32
 there). A longer name stays unbound, a known binding of another kind is
 not reinterpreted (E34) and an inserted level cannot also be a type
 (E34). The word at 65600 holds the chain of inserted levels, which ends
-at 1, and zero there means no signature. The inputs and result of a
-clause insert no binders yet, and neither does a free type name such as
-`a` in `a -> a`. Bare `type` without a level, generalization and
-constraints between unknown levels are not supported.
+at 1, and zero there means no signature.
+
+The typed inputs of a clause are a handwritten signature too, so a
+declaration given by one clause inserts the levels of its inputs in the
+same way: `let pick := | {a : type u} (x : a) : a -> x` has the interface
+`forall {u : level} -> forall {a : type u} -> forall (x : a) -> a`, and
+its value takes `u` as a leading implicit level. The chain is paused
+while the clause's body checks, since a body is no signature, so
+`| (n : u32) -> type v` still reports E32 at `v`. A typed result, a pair
+of clauses and a clause inside an expression insert no levels yet, and
+neither does a free type name such as `a` in `a -> a`. Bare `type`
+without a level, generalization and constraints between unknown levels
+are not supported.
 
 A [named argument](../../.x/spec/10-elaboration.md#binding-update-and-equality)
 such as `keep {u := 2} 3` or `id {u := 1} {a := type 0} nat` fills the
@@ -592,7 +601,8 @@ fourteen exhaust the arena (E39). The
 [level replay](../../../tests/compiler/levels/README.md) pins both.
 
 This fragment requires written universe levels, apart from the one-letter
-level names that a signature leaves unbound. It fills implicit inputs
+level names that a signature or a declaration's clause inputs leave
+unbound. It fills implicit inputs
 from named arguments or from the next explicit argument's type, as
 described under [implicit inputs](#implicit-inputs). It omits bare `type` inference,
 usage inference beyond zero, eta conversion, local lets, patterns,
