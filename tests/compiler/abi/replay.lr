@@ -1,11 +1,12 @@
-// Suite 44 compiles three probe programs of the C profile modules from this
+// Suite 44 compiles four probe programs of the C profile modules from this
 // checkout and replays lyren/.x/tests/abi.jsonl through each: records and
-// calls, spans and status results, then objects offered to a binding,
-// which also reads the checked-in seed ELF after the rows. Each listing of
-// checked and pending rows and adjacent observations must match its file.
-// Separate units keep each below C0's source limit. Then it runs the
-// subjects of adapter.lr on the processor through their x86-64 export and
-// import adapters, with the SysV peers that peers.lr writes.
+// calls, spans and status results, objects offered to a binding, which
+// also reads the checked-in seed ELF after the rows, then callbacks with a
+// registered lifetime. Each listing of checked and pending rows and
+// adjacent observations must match its file. Separate units keep each
+// below C0's source limit. Then it runs the subjects of adapter.lr on the
+// processor through their x86-64 export and import adapters, with the SysV
+// peers that peers.lr writes.
 //
 // One scratch buffer serves every copy. C0 never frees its 983,040-byte
 // arena, and exhausting it exits 1 without a message, so a 64 KiB buffer
@@ -59,6 +60,18 @@ let object_probes :=
     let _ := abi_part (fd, buffer, "tests/compiler/abi/objects.lr");
     let _ := checked (host_close fd, unit);
     compile (dir, unit, "abi-objects")
+  )
+
+let callback_probes :=
+  | (dir : bytes, buffer : bytes) : bytes -> (
+    let unit := append_bytes (dir, "abi-callbacks.lr");
+    let fd := unit_file unit;
+    let _ := abi_part (fd, buffer, "lyren/compiler/backends/native/abi.lr");
+    let _ := abi_part (fd, buffer, "lyren/compiler/backends/native/abi_callbacks.lr");
+    let _ := abi_part (fd, buffer, "tests/compiler/abi/words.lr");
+    let _ := abi_part (fd, buffer, "tests/compiler/abi/callbacks.lr");
+    let _ := checked (host_close fd, unit);
+    compile (dir, unit, "abi-callbacks")
   )
 
 // The rows, a NUL byte, then the seed ELF built for x86_64-linux-none.
@@ -117,14 +130,13 @@ let abi_copy :=
 // program and the test linker.
 let abi_tools := new (bytes, bytes, bytes, bytes, bytes)
 
-// Compile a program of tests/compiler/abi through the test binder and
-// lower its image with the backend under test. The binder's output starts
-// with four words, the subject's index, the widths of its input and result
-// and inner's index, which outlive the buffer as their own copy.
-let bound_elf :=
-  | (tools : abi_tools, name : bytes) : (bytes, bytes) -> (
+// Compile a program through the test binder and lower its image with the
+// backend under test. The binder's output starts with four words, the
+// subject's index, the widths of its input and result and inner's index,
+// which outlive the buffer as their own copy.
+let bound_source :=
+  | (tools : abi_tools, name : bytes, source : bytes) : (bytes, bytes) -> (
     let abi_tools (dir, buffer, binder, _, _) := tools;
-    let source := append_bytes ("tests/compiler/abi/", append_bytes (name, ".lr"));
     let bound_path := append_bytes (dir, append_bytes (name, ".bound"));
     let _ := run (dir, binder, source, bound_path, false, 0);
     let n := checked (read_file (bound_path, buffer), bound_path);
@@ -136,6 +148,26 @@ let bound_elf :=
     let elf := append_bytes (dir, append_bytes (name, ".elf"));
     let _ := build (dir, append_bytes (dir, "lower3"), image, elf);
     (abi_copy (buffer, 0, alloc 16, 0), elf)
+  )
+
+// A program of tests/compiler/abi on its own.
+let bound_elf :=
+  | (tools : abi_tools, name : bytes) : (bytes, bytes) -> (
+    let source := append_bytes ("tests/compiler/abi/", append_bytes (name, ".lr"));
+    bound_source (tools, name, source)
+  )
+
+// hook, joined after abi.lr and the callback registry that it uses.
+let registry_elf :=
+  | (tools : abi_tools) : (bytes, bytes) -> (
+    let abi_tools (dir, buffer, _, _, _) := tools;
+    let unit := append_bytes (dir, "abi-hook.lr");
+    let fd := unit_file unit;
+    let _ := abi_part (fd, buffer, "lyren/compiler/backends/native/abi.lr");
+    let _ := abi_part (fd, buffer, "lyren/compiler/backends/native/abi_callbacks.lr");
+    let _ := abi_part (fd, buffer, "tests/compiler/abi/hook.lr");
+    let _ := checked (host_close fd, unit);
+    bound_source (tools, "hook", unit)
   )
 
 // Write the peers for a mode, a subject and a parameter, then link those
@@ -214,7 +246,8 @@ let adapted_runs :=
     let _ := lifted_runs tools;
     let _ := placeholder_runs tools;
     let _ := callback_runs tools;
-    owned_runs tools
+    let _ := owned_runs tools;
+    registry_runs tools
   )
 
 // Seven words, the last on the stack: 1 to 7 weigh 140 in either
@@ -420,6 +453,17 @@ let owned_runs :=
     linked_run (tools, taken, (110, 73, 22), "ingest-refused", 0, alloc 0)
   )
 
+// A callback from C kept in the registry of abi_callbacks.lr: hook offers
+// it three events and revokes it after the first, so the registry rejects
+// the other two calls. One call is made, so a caller expecting 1 that sees
+// its callback run once passes, and one expecting 3 exits 3.
+let registry_runs :=
+  | (tools : abi_tools) : u32 -> (
+    let hooked := registry_elf tools;
+    let _ := linked_run (tools, hooked, (110, 104, 1), "hook-revoked", 0, alloc 0);
+    linked_run (tools, hooked, (110, 104, 3), "hook-mismatch", 3, alloc 0)
+  )
+
 let listing :=
   | (dir : bytes, program : bytes, input : bytes, output : bytes, expected : bytes)
     : u32 -> (
@@ -440,12 +484,15 @@ let main :=
     let spans := span_probes (dir, buffer);
     let objects := object_probes (dir, buffer);
     let objects_in := object_input (dir, buffer);
+    let callbacks := callback_probes (dir, buffer);
     let records_txt := append_bytes (expected, "rows.txt");
     let spans_txt := append_bytes (expected, "spans.txt");
     let objects_txt := append_bytes (expected, "objects.txt");
+    let callbacks_txt := append_bytes (expected, "callbacks.txt");
     let _ := listing (dir, records, rows, "abi-rows.out", records_txt);
     let _ := listing (dir, spans, rows, "abi-spans.out", spans_txt);
     let _ := listing (dir, objects, objects_in, "abi-objects.out", objects_txt);
+    let _ := listing (dir, callbacks, rows, "abi-callbacks.out", callbacks_txt);
     let _ := adapted_runs (dir, buffer);
     show "abi rows passed\n"
   )
