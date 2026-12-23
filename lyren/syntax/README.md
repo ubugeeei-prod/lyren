@@ -156,10 +156,10 @@ digit of either case, may have a fraction after a point that a hex digit
 follows, and may end in a binary exponent after `p` or `P` with an
 optional sign and decimal digits. `e` is a hex digit there, so `0x1e5` is
 one number. `0X1f`, `0x` and `0x1p` join their name bytes in one error
-token, never 0 applied to a name. The checker still reads decimal digits
-only, so an exponent, like a fraction or hex, leaves an untyped numeral
-unsupported and fails the range check against u8 or u32, even where the
-exact value, as of `1e5` or `0xff`, fits.
+token, never 0 applied to a name. The checker reads a whole hex number and
+decimal digits, but a decimal exponent, like a fraction, leaves an untyped
+numeral unsupported and fails the range check against an integer type,
+even where the exact value, as of `1e5` or `2.0`, fits.
 
 The layout keeps every byte of a string token, so the indentation inside
 a multiline string never moves. A header that holds one leaves its line,

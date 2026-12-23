@@ -69,6 +69,11 @@ changes once the evaluator can run it.
 | [untyped_word](cases/untyped_word.lr) | judgments_max | Without an expected type 4294967295 is still a `u32` and runs. |
 | [returned](cases/returned.lr) | judgments_max | `\| () : u8 -> 255` checks its body as an octet, since the result annotation types the body first, and runs to 255. |
 | [long_word](cases/long_word.lr) | judgments_max | 18446744073709551615, the largest `u64`, checks and runs whole. |
+| [hex](cases/hex.lr) | judgments_max | `0xfF` checks as an octet and runs to 255. |
+| [hex_long](cases/hex_long.lr) | judgments_max | `0xffffffffffffffff` is the largest `u64` and runs whole. |
+| [hex_untyped](cases/hex_untyped.lr) | judgments_max | Without an expected type `0x100` is a `u32` and runs to 256. |
+| [hex_exponent](cases/hex_exponent.lr) | judgments_max | `0x1.8p+1` is 3, so an octet holds it. The run is unsupported, since the evaluator reads no point or exponent. |
+| [hex_power](cases/hex_power.lr) | judgments_max | `0x1p7` is 128. The run is unsupported and never reads the `p` as a digit. |
 | [longer_word](cases/longer_word.lr) | judgments_max | A `u128` holds 18446744073709551616, but the evaluator keeps 64 bits: the run is unsupported, never truncated to 0. |
 | [signed_argument](cases/signed_argument.lr) | judgments_max | An `i8` input takes `(-128)`. The run is unsupported, since the evaluator keeps no negative number yet. |
 | [argument](cases/argument.lr) | judgments_range | An octet input rejects the argument 256 at the numeral. |
@@ -77,6 +82,8 @@ changes once the evaluator can run it.
 | [grouped_choice](cases/grouped_choice.lr) | judgments_range | `(256)` is still a numeral, so it selects neither the `u8` nor the `u32` candidate: ambiguous. |
 | [half](cases/half.lr) | judgments_range | No integer type holds 1.5, and nothing rounds it. |
 | [returned_range](cases/returned_range.lr) | judgments_range | No octet holds 256 as the body of `\| () : u8 -> 256`: rejected at the numeral. |
+| [hex_range](cases/hex_range.lr) | judgments_range | No octet holds `0x100`, 256. |
+| [hex_fraction](cases/hex_fraction.lr) | judgments_range | No integer type holds `0x1.8`, one and a half. |
 | [negative](cases/negative.lr) | judgments_range | No octet holds `-1`: a type error, never wrapped to 255. |
 | [signed_range](cases/signed_range.lr) | judgments_range | No `i8` holds 128, although it holds -128. |
 | [negative_untyped](cases/negative_untyped.lr) | judgments_range | Without an expected type `-1` is unsupported, where full Lyren keeps the exact integer. |
@@ -144,10 +151,14 @@ checks four numerals, each as a value and as a clause's body: its
 largest value, one more, its least value, `-0` for an unsigned type, and
 one less. The first and the third are accepted and the others are type
 errors. The numerals are powers of two written out in numerals.lr, so
-they repeat no comparison of the checker's:
+they repeat no comparison of the checker's. The same edges follow in hex,
+as `0xff`, `0x100`, `-0x0` and `-0x1` at `u8`. Then 22 hex forms at `u8`
+alternate between a value that it holds and one that it does not, with
+leading zeros, digits of either case, points and exponents, up to one
+that no word holds:
 
 ```text
-80 programs at the integer types' edges agree
+160 programs at the integer types' edges, 44 in hex forms, agree
 ```
 
 Each program runs in a child of the suite, as in the
@@ -161,6 +172,10 @@ of the checker made the matrix stop the suite on its own:
   letting a later digit decide after the first that differs.
 - Giving a negative numeral the limit of a positive one, so `-128` is no
   `i8`, or letting an unsigned type hold one: the edges stop the suite.
+- In `hex_fits`, dropping the test for a one bit below the point, letting
+  an exponent wrap, letting any value of full width be a signed type's
+  least one, or counting leading zeros as bits: the edges or the hex forms
+  stop the suite.
 - Typing every numeral without an expected type as `u32`:
   `let n := 4294967296` was accepted.
 - Testing only a bare numeral in `check_value`: `let n : u8 := (0)` was
@@ -204,6 +219,9 @@ longer than the fuel lasts.
 
 Each of these changes made the comparator fail.
 
+- An evaluator that reads hex digits in base ten: `hex replay FAIL run:
+  did not complete`. One that takes any letter for a digit: `hex_power
+  replay FAIL run: differs from the case`.
 - Letting the evaluator's two words drop what passes them: `longer_word
   replay FAIL run: differs from the case`.
 - Reading `judgments_range` as accepted: `verdict: differs from the

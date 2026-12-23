@@ -44,7 +44,7 @@ files.
 
 Append [main.lr](main.lr) for the filter. Trim the unit with
 [bind_input.lr](../build/native/bind_input.lr) before compiling, as the
-workspace builder does. Trimmed, the filter takes 75,305 of C0's 81,919
+workspace builder does. Trimmed, the filter takes 77,247 of C0's 81,919
 input bytes and the parse filter 48,452.
 The [group filter](#recursive-groups) checks recursive groups before
 any type, in a unit of its own.
@@ -148,7 +148,9 @@ whole subject. Any arm may have a guard.
   a number belongs to the numeral, so `-128` is an `i8`, while `128` at
   `i8` and `-1` at `u8` are type errors. Its digits compare with the
   spelling of the type's limit one at a time, so a numeral of any length
-  is checked exactly and never truncated. Elsewhere it is a `u32`, and a
+  is checked exactly and never truncated. A hex numeral, as `0xff` or
+  `0x1.8p+1`, which is 3, is an integer when no one bit falls below its
+  point, and fits when its bits fit the type's width. Elsewhere it is a `u32`, and a
   numeral that no `u32` holds, such as `4294967296`, `-1` or `1.5`, is
   unsupported: full Lyren keeps its exact value until a type is chosen,
   and this fragment has no such type. A minus before anything else, as
@@ -466,8 +468,9 @@ with default evidence, a constructor set used as a value, candidates
 that split after their first input, literal clauses, joining effects
 inside a group's result and running an overload set or a function of
 several clauses, also a candidate that an expected type chose, are
-missing, although the parser reads several of them. A fraction of zeros
-such as `2.0`, which spells an integer, is rejected like any fraction. A numeral without an expected type is a
+missing, although the parser reads several of them. A decimal numeral with a point
+or an exponent that spells an integer, such as `2.0` or `1e2`, is
+rejected like a fraction. A numeral without an expected type is a
 `u32` at once, where full Lyren solves its constraints before it
 defaults the literal. An expected type reaches neither the argument of
 `some` nor the end of a sequence, so `some 3` checked against
