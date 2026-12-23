@@ -10,7 +10,7 @@ source bytes and the observation that
 
 | Family | Shards | Legacy IDs |
 | --- | --- | --- |
-| EFF.STAGE | [comptime](../../tests/effects/staging/comptime.lr), [initialization](../../tests/effects/staging/initialization.lr) | R040, R157, P04a/b, P05a/b |
+| EFF.STAGE | [comptime](../../tests/effects/staging/comptime.lr), [quotation](../../tests/effects/staging/quotation.lr), [conversion](../../tests/effects/staging/conversion.lr), [initialization](../../tests/effects/staging/initialization.lr) | R037–R042, R157, P04a/b, P05a/b |
 | RUN.NUM | [addition](../../tests/evaluation/numbers/addition.lr), [floats](../../tests/evaluation/numbers/floats.lr) | R096, R155, U255, F64_1 |
 | SYN.LIT | [numerals](../../tests/syntax/literals/numerals.lr), [values](../../tests/syntax/literals/values.lr), [ranges](../../tests/syntax/literals/ranges.lr), [bytes](../../tests/syntax/literals/bytes.lr) | R189–R193, R203, P00, P10–P13, P19, X255 |
 
@@ -80,6 +80,13 @@ row or a missing law example fails. At the end every ID must be at 3,
 the rows must number 1,386 and the pairs 40. The digest list names each
 decoded source, so `sha256sum --check` reads the bytes that adapters
 receive.
+
+An expectation is no claim that anything observes it. The checks job
+requires the literal adapter to pass every boundary ID, and the full run
+shows what it reproduces besides: R096, R155, R203 and R207 at this
+revision. Every other legacy case is pending, whatever the compiler
+adapter's report says, until an adapter checks it for its rule. The
+sections below record what each stage answered when a slice moved.
 
 ## Moving a slice
 
@@ -160,3 +167,14 @@ adapter answers `unsupported` for all fourteen.
   R189, R191, R192 and R193 are observed by the next lexer's own tests in
   [tests/compiler/syntax](../../../../tests/compiler/syntax/numerals.md),
   apart from these cases.
+
+## Stages
+
+The laws R037–R042 follow the rows of chapter 9's stage table, so they
+joined EFF.STAGE: the quotation laws R037, R038 and R039 in
+quotation.lr, R041's embedded array beside R040 in comptime.lr and R042's
+reduced length in conversion.lr. Each source had one ID, and three keep
+the setup of a scenario in their context. The literal adapter answers
+`unsupported` for all five. With `D` the dependent checker stops at the
+list literal (E30) in R041 and R042, at the unknown name `expr` (E32) in
+R037 and at `quote` (E31) in R038 and R039, so all five are pending.
