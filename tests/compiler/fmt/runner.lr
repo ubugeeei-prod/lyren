@@ -420,6 +420,18 @@ let corpus :=
     out (cat (literal "fmt: sources at a fixed point, ", laid, append (kept, large)))
   )
 
+// A pass over the corpus forks lr for every source. Native fuel is a
+// register that a fork copies, and the arena keeps every buffer. After
+// 5479c730 grew the corpus, the one process exited without a word in the
+// variants, as a process does when either runs out. Each pass runs in a
+// child forked once the fixtures are done, and both start from what is
+// left then.
+let fmt_waited :=
+  | (pid : u32) : u32 -> (
+    let status := io_result (host_wait pid);
+    ensure (status == 0, "A pass over the formatter corpus failed.\n")
+  )
+
 let main :=
   | (_ : u32) -> (
     let _ := initialize_driver 0;
@@ -452,6 +464,19 @@ let main :=
     let _ := assemble (tools, "fmt-respace", respace);
     let checker := under (tools, "fmt-check");
     let _ := fmt_checker_controls checker work;
-    let _ := corpus lr checker work;
-    variants lr checker (under (tools, "fmt-respace")) work
+    let spacer := under (tools, "fmt-respace");
+    let first := io_result (host_fork 0);
+    let _ := match first with
+      | 0 -> (
+        let _ := corpus lr checker work;
+        process_exit 0
+      )
+      | _ -> fmt_waited first;
+    let second := io_result (host_fork 0);
+    match second with
+      | 0 -> (
+        let _ := variants lr checker spacer work;
+        process_exit 0
+      )
+      | _ -> fmt_waited second
   )
