@@ -30,8 +30,9 @@ between files. For the run filter, then join these files in this order.
 4. [records.lr](records.lr) constructs nominal values, through their
    constructor clauses or, for a record, field by field, reads fields,
    writes cells and drops values.
-5. [run.lr](run.lr) calls `main` and checks that nothing leaked.
-6. [main.lr](main.lr) is the run filter.
+5. [handlers.lr](handlers.lr) runs a handler scope, `with attempt (e)`.
+6. [run.lr](run.lr) calls `main` and checks that nothing leaked.
+7. [main.lr](main.lr) is the run filter.
 
 For the observer, join [text.lr](../syntax/text.lr) and
 [fragments.lr](../syntax/fragments.lr) of lyren/syntax, which decode a
@@ -340,13 +341,9 @@ let main :=
   | () -> title "width" 88
 ```
 
-```text
-$ printf R | cat - title.image | interpret | observe
-entries 0 body - drops - value "rule width\n  at line 88"
-```
-
-Each content line lost the four spaces of the closing line and kept the
-rest, so the second one starts with two. This is RUN.UNIT.018 of the
+The run gives `value "rule width\n  at line 88"`: each content line lost
+the four spaces of the closing line and kept the rest, so the second one
+starts with two. This is RUN.UNIT.018 of the
 [text cases](../.x/tests/evaluation/units/texts.lr).
 
 A text renders at most 65,536 bytes and holds texts in its holes at most
@@ -354,14 +351,12 @@ A text renders at most 65,536 bytes and holds texts in its holes at most
 work without end. A text beyond either limit, a fragment that does not
 decode or a hole of another value prints `other`, never part of a text,
 since the observer renders each text once unseen before it prints it.
-Two holes of a 32,768-byte text print all 65,536 bytes, and one byte
-more prints `other`. A literal nests at most 15 texts, which the parser
-admits, but a hole may hold a text that a call made: RUN.UNIT.024 nests
-16 and renders, and RUN.UNIT.025 nests 17 and prints `other`. The
-checker accepts neither a content line short of the closing indentation
-nor a truth value in a hole. The evaluator shares a text like a number,
-so the new text that holes make takes no allocation and no drop that a
-run reports.
+A hole may hold a text that a call made, so RUN.UNIT.024 nests 16 texts
+and renders, and RUN.UNIT.025 nests 17 and prints `other`. The checker
+accepts neither a content line short of the closing indentation nor a
+truth value in a hole. The evaluator shares a text like a number, so the
+new text that holes make takes no allocation and no drop that a run
+reports.
 
 ## Captures
 
@@ -507,42 +502,20 @@ receiver is a temporary, which the running frame drops once its field is
 read, so `(size (width := 7,)).width + 1` gives 8 and drops the record in
 `main`. The field itself must copy: a field that holds a resource, read by
 value, by a `ref` input or in a hole, needs a place inside the record, so
-such a run is unsupported 1, as `peek s.h` for `h : handle`.
-
-```lr
-let size := (
-  width : u32,
-  height : u32 := 3,
-)
-
-let frame := (
-  inner : size,
-  depth : u32 := 1,
-)
-
-let width_of : frame -> u32 :=
-  | (f : frame) -> f.inner.width
-
-let main :=
-  | () -> width_of (frame (inner := size (width := 512,),))
-```
-
-```text
-$ printf D | cat - field_path.image | interpret | observe
-entries 0 body - drops width_of,width_of destroys frame,size value 512
-```
-
-`width_of` read `f.inner.width` in place and gave 512, and its frame
-dropped `f`, the frame first and then its `size`, as an owner precedes
-its fields. A rule renders its fields through the holes of a text the
-same way: RUN.UNIT.014 gives `"title: Reading\nlimit: 3"`.
+such a run is unsupported 1, as `peek s.h` for `h : handle`. So
+`| (f : frame) -> f.inner.width`, for a `frame` whose `inner` is a
+`size (width := 512,)`, gives 512 with request `D` as `drops
+width_of,width_of destroys frame,size value 512`: the frame that owns `f`
+dropped it, the record first and then its field, and a rule renders its
+fields through the holes of a text, as RUN.UNIT.014 gives
+`"title: Reading\nlimit: 3"`.
 
 ## Failure
 
 `fail x` raises `x` as the declared failure of the call, as
 [effects and handlers](../.x/spec/21-resources.md#effects-and-handlers)
-describe. No handler runs in this fragment, so the failure unwinds to
-main's caller, and the run reports what
+describe. It unwinds to the nearest `with attempt (e)` around it, see
+below, or else to main's caller, and the run reports what
 [checked execution](../.x/spec/30-execution.md#integrated-mode) calls an
 expected program failure:
 
@@ -568,6 +541,41 @@ entries 0 body - drops - logs before failed "stop"@217
 
 A raise is not an outcome: an invalid drop or a leak found while the
 failure unwinds still ends the run as `invalid`.
+
+`with attempt (e)`, the prelude's handler of failure, protects `e` as
+[typed failure composition](../.x/spec/21-resources.md#typed-failure-composition)
+asks. A failure raised in `e` ends it at once, the frames it leaves drop
+what they own on the way, and the scope gives `err` of the failure's
+payload, while an `e` that completes gives `ok` of its value, and the
+run goes on after the scope. The checker accepts such a scope only where
+a sequence discards its result, so the scope gives the payload, which
+the discard drops in the running frame, as dropping `ok v` or `err x`
+drops `v` or `x`. A kept result or another handler is unsupported 1.
+
+```lr
+let handle := new u32
+
+let reason := new u32
+
+let risky :=
+  | (h : handle) : u32 -> fail (reason 7)
+
+let keep :=
+  | (h : handle) : u32 -> (with attempt (risky (handle 2); log "after"); 3)
+
+let main :=
+  | () -> keep (handle 1)
+```
+
+```text
+$ printf D | cat - keep.image | interpret | observe
+entries 0 body - drops risky,keep,keep destroys handle,reason,handle value 3
+```
+
+`risky`'s frame dropped its handle as the failure left it, the scope
+caught `reason 7`, which `keep` dropped there, `after` never logged, and
+`keep` dropped its own handle as it returned. RUN.UNIT.010 and 011 trace
+the failing and the completing scope.
 
 ## Outcomes
 
@@ -627,27 +635,24 @@ calls ran out of it and printed nothing. Before values were shared, the
 filter, and 0.65 s with the older seed lowerer. Asking whether the run
 has halted reads one byte, which every evaluation does several times.
 
-Trimmed as the replays build them, the run filter takes 76,302 of C0's
-81,919 bytes and 20,649 of its 21,999 tokens, and the observer, with
-the lexer's text decoder, 34,028 bytes and 9,824 tokens. The single
-filter took 76,656 bytes and 20,801 tokens before it was split. A byte
-that a filter writes takes a system call, and the run filter writes the
-tree again for the observer, so on darwin-01 the run of lookup_cost's
-19,745-byte image, which took 0.16 s, takes 0.28 s and its report
-0.03 s, and the whole execution replay takes 15.7 s instead of 13.5 s at
-best, on a host that other work shares.
+Trimmed as the replays build them, the run filter takes 77,277 of C0's
+81,919 bytes and 20,909 of its 21,999 tokens, and the observer, with
+the lexer's text decoder, 34,030 bytes and 9,824 tokens. A written byte
+takes a system call, and the run filter writes the tree again for the
+observer, so lookup_cost's run took 0.28 s and its report 0.03 s on
+darwin-01, where the one filter before the split took 0.16 s.
 
 ## Not yet
 
 Captures of an owner's resource or future that the walk cannot place,
-partial applications of a callee that owns
-its captures, captures of a view of a future, suspension itself, loans
-kept inside other values, the exclusivity of a `mut` loan taken as a
-value, products other than records, moving or lending a field that does
-not copy, the leading-dot projection function `.name`, sums beyond
-`option`, local `let`, effects other than `log` and `fail`, handlers of
-a failure, destructors with effects, constructor clauses and top-level
-values that hold resources are missing, and so is the checker's choice
+partial applications of a callee that owns its captures, captures of a
+view of a future, suspension itself, loans kept inside other values, the
+exclusivity of a `mut` loan taken as a value, products other than
+records, moving or lending a field that does not copy, the leading-dot
+projection function `.name`, sums beyond `option`, a `result` that a
+scope keeps, local `let`, effects other than `log` and `fail`, handlers
+other than `attempt`, destructors with effects, constructor clauses and
+top-level values that hold resources are missing, and so is the checker's choice
 between heads that one value class does not tell apart, as `u8` and
 `u32` inputs, for a numeral that no written type reached. So are integer
 arithmetic at types other than `u8`, `u32` and `u64`, negative numbers,
