@@ -35,6 +35,7 @@ own reader.
 | INF.PROJ | [Projection checking](../spec/02-language.md#projections-and-pipelines) | [Receivers](inference/patterns/projections.lr) |
 | SYN.APP | [Application](../spec/02-language.md#positional-application) | [Tree product](../runner/matrix.lr) |
 | SYN.INPUT | [One application rule](../spec/04-typed-clauses.md#one-application-rule) | [Clause inputs](syntax/inputs/arity.lr), [annotations](syntax/inputs/components.lr) |
+| SYN.BIND | [Binding, update and equality](../spec/10-elaboration.md#binding-update-and-equality) | [Paths](syntax/bindings/paths.lr), [fields](syntax/bindings/fields.lr), [updates](syntax/bindings/updates.lr) |
 | INF.PAT | [Pattern annotations](../spec/04-typed-clauses.md#pattern-annotations) | [Components](inference/patterns/components.lr), [contexts and previews](inference/patterns/contexts.lr) |
 | MEM.RES | [Resource boundaries](../spec/31-cost.md#resource-boundaries) | [No root](ownership/resources/none.lr), [Owner A](ownership/resources/own_a.lr), [Owner B](ownership/resources/own_b.lr), [Weak A](ownership/resources/weak_a.lr), [Frames](ownership/resources/frames.lr), [Reuse](ownership/resources/reuse.lr) |
 | INF.APP | [Inference across an application](../spec/42-inference.md#inference-across-an-application) | [Shapes](inference/application/shapes.lr), [constraints](inference/application/constraints.lr), [boundaries](inference/application/boundaries.lr) |
@@ -154,8 +155,10 @@ the line after its `:=`. The lint reads a multiline string as text. A
 tree comes last in its product, so one that ends past the width can
 leave out its comma.
 
-A case observes a tree, a check or a reference model. The parser has an
-adapter, so a syntax claim says `pass`. A check says `pass` only where
+A case observes a tree, a check or a reference model. A complete tree may
+also come with the check of its unit, as in SYN.BIND, since the replay of
+the tree parses the unit completely. The parser has an adapter, so a
+syntax claim says `pass`. A check says `pass` only where
 [the dependent checker](#the-dependent-checker) observes it. Other
 checks, execution and editor observations stay `pending` until an
 adapter observes them. Neither a pending nor a missing phase earns a pass.
@@ -322,7 +325,7 @@ chmod 700 "$work"/{cases,replay,matrix,parse,groups,check,dependent}
 printf U > "$work/lists"
 families=(inference/{application,constructors,indices,patterns,rank}
   ownership/{evidence,resources,projections}
-  syntax/inputs effects/{failure,batch} types/{usage,erasure,indices})
+  syntax/{inputs,bindings} effects/{failure,batch} types/{usage,erasure,indices})
 for family in "${families[@]}"; do
   for shard in lyren/.x/tests/"$family"/*.lr; do
     printf T | cat - "$shard" | "$work/cases" | tee -a "$work/lists"
@@ -352,7 +355,7 @@ done
 
 Count unique obligations by phase, including pending ones. The last
 request prints them, as in
-`phases: syntax 46 pass, check 25 pass and 284 pending, ...`, and the
+`phases: syntax 64 pass, check 25 pass and 299 pending, ...`, and the
 document runner pins that line with the ID count, so a new case or a
 claim that moves from pending to pass updates both. Report failed,
 unsupported, missing and interrupted observations separately. Do not
