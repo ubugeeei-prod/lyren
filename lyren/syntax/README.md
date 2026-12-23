@@ -412,8 +412,7 @@ every byte.
 The formatter writes every token and comment back byte for byte and
 changes only the whitespace between them, so grouping, literals and
 comments survive and the formatted source parses to the same tree. Only a
-complete tree is laid out. A recovered source stays unchanged, so an
-uncertain region is never rewritten.
+complete tree is laid out, so no uncertain region of a recovered source moves.
 
 - A level is two spaces. A clause list puts each bar on its own line one
   level below the line of the token before the first bar, the `:=` of a
@@ -436,15 +435,16 @@ uncertain region is never rewritten.
   a selection. An index and a `?` keep against what they apply to. A dot
   or `?` keeps one space after a multiline string, whose closing quotes
   need it, and a dot after a number before a digit, or after `0x` a hex
-  digit, which would join the number: `x.0 . 1` lays out as `x.0 .1`.
+  digit, which would join the number: `x.0 . 1` lays out as `x.0 .1`. A
+  name keeps its space after such a dot, since `.f` alone is a projection,
+  and a projection's dot spaces as a name does: `0x1 . f`, `map .name`.
 - One blank line separates top-level declarations. A comment that starts
   a line keeps doing so, a leading comment block stays with the
   declaration below it, and a token after a comment starts a new line.
   Before a closing delimiter on its own line a comment stays one level in
   with the elements. A blank line after a comment stays, so a `///` block
   never gains or loses the declaration it documents. Other blank lines go.
-- A source with a CRLF keeps CRLF line breaks, and a source that starts
-  with a byte order mark keeps it as the first bytes of the layout.
+- A CRLF source keeps CRLF line breaks, and a leading byte order mark stays.
 
 For example, `(match a with | x -> f x; g y)` becomes
 
