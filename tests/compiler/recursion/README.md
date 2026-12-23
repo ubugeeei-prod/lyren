@@ -127,6 +127,8 @@ the checker.
 | [swapped_same](cases/swapped_same.lr) | same | `f n m` without a smaller input gives back the same inputs after two calls. |
 | [two_level](cases/two_level.lr) | subterm | `skip rest`, where two matches bind `rest` inside the tail: total. |
 | [nested_input](cases/nested_input.lr) | subterm | The input pattern `(succ (succ n))` decomposes twice: `f n` is total. |
+| [product_subject](cases/product_subject.lr) | mutual_down | `match (m, n) with \| (succ p, q) -> f p q`: each part keeps its input's size, so `p` is smaller than `m`. |
+| [product_second](cases/product_second.lr) | same | `\| (x, succ r) -> f r (succ (succ r))` shrinks `n`, not `m`, and `f zero 5` never ends. |
 | [split_family](cases/split_family.lr) | tree | A family split into one clause per index is no function: unsupported `type`. |
 | [split_negative](cases/split_negative.lr) | negative | The same form with a field `bad n -> u32` is not accepted either. |
 | [split_later](cases/split_later.lr) | negative | Nor is it when only the second clause yields the sum, after `\| zero -> u32`. |
@@ -177,6 +179,11 @@ Each of these changes made the replay fail.
   the status`, while every other fixture passes.
 - Closing no graphs: case level fails first, and case swapped_same
   becomes `accepted inductive nat total f`.
+- Giving the parts of a product subject no size, as the filter did:
+  case product_subject is `rejected termination at f`, `verdict: differs
+  from the status`.
+- Giving every part of a product pattern the size of the subject's first
+  part: case product_second becomes `accepted inductive nat total f`.
 - Counting the name of a value in a delayed place as an edge: case
   cyclic_stream becomes `rejected productivity at ones`.
 - Recording a use that consumes a member's stream as an unguarded edge:
@@ -226,8 +233,8 @@ printf C | cat - image | ./checker
 printf R | cat - image | ./evaluator
 ```
 
-The trimmed group filter takes 81,260 of C0's 81,919 input bytes. On
+The trimmed group filter takes 81,833 of C0's 81,919 input bytes. On
 darwin-01 a replica of the suite's harness, whose `build` links Mach-O
 objects with the system linker, ran the whole suite in 12 to 15 s while
-other builds shared the machine, including six compilations and 89
+other builds shared the machine, including six compilations and 91
 programs.
