@@ -104,9 +104,11 @@ helper's checks and one more for the return address the Call would
 save, reads or writes the word without pushing the offset or the
 address, and moves the program counter past the Call. The load traps
 when the word's first or last byte lies at or past 1 MiB, after the
-same wrapping addition as the records. The Call keeps its direct call
-for any other entry, and a Const that starts a helper or step keeps
-that body. The WASI adapters follow as functions 11 and 12.
+same wrapping addition as the records. Only a direct entry reaches the
+Call then, so it stays an ordinary Call, whose target still runs the
+helper as one function, and a Call with no such Const keeps its direct
+call. A Const that starts a helper or step keeps that body. The WASI
+adapters follow as functions 11 and 12.
 
 Such a function sets global 3 to the number of its further records: 30,
 60, 5 or 6, 31 or 61 after a direct call, or 32 or 62 for a whole call.
