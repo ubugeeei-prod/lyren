@@ -1,7 +1,7 @@
 # C boundary probes
 
 Suite 44 of the [native replay](../native/) runs [replay.lr](replay.lr).
-It builds six programs from the [C profile modules](../../../lyren/compiler/backends/native/abi.md),
+It builds seven programs from the [C profile modules](../../../lyren/compiler/backends/native/abi.md),
 each compiled by the suite's C0 and run once with
 [abi.jsonl](../../../lyren/.x/tests/abi.jsonl) on stdin. The object
 program's stdin continues with one NUL byte and the checked-in seed
@@ -17,6 +17,7 @@ match its file. Separate units keep each below C0's source limit.
 | Callbacks | abi.lr, abi_callbacks.lr, [callbacks.lr](callbacks.lr) | [callbacks.txt](callbacks.txt) |
 | Transfers | abi.lr, abi_transfers.lr, [transfers.lr](transfers.lr) | [transfers.txt](transfers.txt) |
 | Peer declarations | abi.lr, abi_calls.lr, abi_bindings.lr, [bindings.lr](bindings.lr) | [bindings.txt](bindings.txt) |
+| Binding selection | abi.lr, abi_calls.lr, abi_resolve.lr, [resolutions.lr](resolutions.lr) | [resolutions.txt](resolutions.txt) |
 
 Each program prints every row's id followed by checked or pending. A row
 checked by one program is pending in the others. A checked row spells
@@ -48,6 +49,8 @@ each program prints its adjacent cases and the number of rows it checked.
 | `abi_panic` | Peer declarations | The same function in Rust, whose panic unwinds |
 | `abi_zig` | Peer declarations | A Zig function with C calls taking a slice |
 | `abi_cpp` | Peer declarations | A C++ function with C linkage taking a std::string by value |
+| `abi_excluded` | Binding selection | ly_change exported for Linux and a board specialization importing ly_board_read, resolved for Linux |
+| `abi_mismatch` | Binding selection | ly_take exported with an owned span and imported as a borrowed span and a callback, whose homes on Linux agree |
 
 `change` is the provider of the [peer fixtures](../../../lyren/.x/tests/interop/README.md)
 written in S0. It flips the low bit of the tag and adds 2 to the count,
@@ -153,6 +156,18 @@ before a slice, a slice after a u32 is parameter 2, a declaration with
 no result and no parameters binds, and 127 parameters bind where 128 are
 refused.
 
+The adjacent selections resolve the abi_excluded pair for the board,
+where the import is selected and the export excluded, and refuse a board
+import of a u64, which does not lower there, even when Linux is
+selected. They refuse a Linux binding with the board's convention, a
+symbol starting with a digit, an empty symbol and two exports of
+ly_change. The adjacent fingerprints accept ly_change exported and
+imported alike, an export for Linux beside an import of the same symbol
+on the board, an import without an export and owned spans on both sides,
+and refuse a u32 against a record of one u32 and a u32 against an i32.
+An import before its export is refused at its own position, and 256
+bindings are refused before any check.
+
 Expected values come from the row's expect and, for adjacent cases, from
 the rules in [35-abi.md](../../../lyren/.x/spec/35-abi.md#native), the
 [board contract](../../../lyren/.x/spec/36-freestanding.md#board-contract),
@@ -185,7 +200,12 @@ slice at parameter 1 and `abi_cpp` for the container there, which give
 reject. `abi_panic`'s expect, invalid, names what an unwinding panic
 would make of the program; the check refuses the declaration for that
 reason. A check that let exceptions escape binds the thrower and makes
-`abi_throw` trap.
+`abi_throw` trap. `abi_excluded` and `abi_mismatch` are checked at
+`c_resolve`: `abi_excluded` passes only when Linux selects the export
+alone and excludes one binding, and `abi_mismatch` only when both
+signatures put 8 bytes in rdi, rsi, rdx and rcx and the import is
+refused for its fingerprint. A fingerprint that took a borrowed span for
+an owned one resolves the pair and makes `abi_mismatch` trap.
 
 ## Calls across the SysV boundary on x86-64
 
@@ -316,6 +336,5 @@ message, so a new run copies only the binder's 16 bytes it keeps.
 
 ## Pending rows
 
-- Foreign peers and bindings: `abi_mismatch`, `abi_archive`, `abi_lto`
-  and `abi_excluded`
+- Linking and optimization: `abi_archive` and `abi_lto`
 - WebAssembly: `abi_wasm`, `abi_grow`, `abi_wit` and `abi_version`

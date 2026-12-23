@@ -231,6 +231,37 @@ A declaration that passes gives `c_peer_binds (result, params)`, the C
 signature that `c_lower` lowers. The walk over the parameters stops at
 the limit, so its depth stays bounded.
 
+## Binding selection
+
+[abi_resolve.lr](abi_resolve.lr) follows abi.lr and abi_calls.lr and
+resolves bindings as the binding section of
+[35-abi.md](../../../.x/spec/35-abi.md#binding-and-target-selection) asks.
+A `c_binding` holds a subject's name, a direction, a symbol, a target,
+a convention, a result and parameters. `c_resolve (target, bindings)`
+checks every binding in order, whichever target it serves, and reports
+the first at fault by its position from 1:
+
+| Check | Refusal |
+| --- | --- |
+| At most 255 bindings, before anything else | `c_too_many_bindings` |
+| sysv64 on x86_64-linux-none, aapcs32-base on thumbv7m-none-eabi | `c_not_its_convention` |
+| The signature lowers on the binding's own target | `c_not_lowered` |
+| The symbol is a nonempty ASCII C identifier | `c_not_an_identifier` |
+| No earlier binding has the same target, direction and symbol | `c_bound_twice` |
+| An import of the selected target has the fingerprint of its symbol's export there, if one exists | `c_fingerprints_differ` |
+
+Then `c_resolved (selected, excluded)` gives the bindings of the target
+in order and counts the others: a specialization for another target is
+neither instantiated nor imported, but it must still be well formed on
+its own. The fingerprint compares the result and the parameters without
+names: scalar kinds with their signedness and width, records member by
+member, a scalar apart from a record of one member, borrowed spans,
+owned spans with their release function, and callbacks with their own
+signature. An owned span and a borrowed span followed by a callback put
+the same bytes in rdi, rsi, rdx and rcx, yet their fingerprints differ,
+since only the first moves the span to its receiver. An import without an
+export of its symbol resolves to a foreign definition.
+
 ## Adapters on x86-64
 
 [abi_x64.lr](abi_x64.lr) follows abi.lr and abi_calls.lr.
@@ -429,9 +460,11 @@ Compare its listing with `objects.txt`. Build the callback program from
 `abi.lr`, `abi_callbacks.lr`, `words.lr` and `callbacks.lr`, and compare
 its listing with `callbacks.txt`, then the transfer program from
 `abi.lr`, `abi_transfers.lr`, `words.lr` and `transfers.lr` against
-`transfers.txt`, and the declaration program from `abi.lr`,
-`abi_calls.lr`, `abi_bindings.lr`, `words.lr` and `bindings.lr` against
-`bindings.txt`.
+`transfers.txt`, the declaration program from `abi.lr`, `abi_calls.lr`,
+`abi_bindings.lr`, `words.lr` and `bindings.lr` against `bindings.txt`,
+and the selection program from `abi.lr`, `abi_calls.lr`,
+`abi_resolve.lr`, `words.lr` and `resolutions.lr` against
+`resolutions.txt`.
 
 The linked executables run only on Linux x86-64, but their bytes can be
 checked anywhere. Build three more programs the same way: the test binder
@@ -484,7 +517,10 @@ normalization. The checks do not consult the native representation
 chosen by [layout](../../layout/). Peer declarations are given as data:
 nothing reads a C header, C++, Zig or Rust source yet, and whether a
 declaration states its peer truthfully, such as a function that claims to
-return only, is not checked.
+return only, is not checked. Bindings are given as data too: no manifest
+or sidecar format is read or written, the fingerprint leaves out a
+callback's lifetime and a failure policy, and nesting of callback
+signatures is bounded only by the data that the caller builds.
 
 Adapters exist only for x86-64 and only for the subset above. None
 exists for the board, and no adapter is part of any build yet: suite 44
