@@ -297,7 +297,9 @@ an export of its symbol resolves to a foreign definition.
 
 ## Adapters on x86-64
 
-[abi_x64.lr](abi_x64.lr) follows abi.lr and abi_calls.lr.
+[abi_x64.lr](abi_x64.lr) follows abi.lr and abi_calls.lr with the B0
+machine, the instruction helpers and the words of a signature, and
+[abi_x64_export.lr](abi_x64_export.lr) follows it.
 `x64_export (result, params, entry, base, out)` emits machine code that
 receives a SysV call as `c_lower` decided it and runs a function of a
 static image from the ordinary lowerer in [linux_x64.lr](linux_x64.lr),
@@ -381,7 +383,7 @@ a signature `c_lower` refuses, or `x64_unsupported` for more than 32
 result words.
 
 `x64_import (result, params, callee, out)` in
-[abi_x64_import.lr](abi_x64_import.lr), which follows abi_x64.lr, emits
+[abi_x64_import.lr](abi_x64_import.lr), which follows abi_x64_export.lr, emits
 the other direction: a B0 call of the function that stands for a foreign
 one, with its first block redirected to the adapter, calls the C function
 at `callee`. The B0 code, entered at the process entry or through an
@@ -519,7 +521,8 @@ The linked executables run only on Linux x86-64, but their bytes can be
 checked anywhere. Build three more programs the same way: the test binder
 from the seven C0 core sources followed by `$t/export_entry.lr`, the peers
 from `$t/callers.lr` and `$t/peers.lr`, the test linker from `abi.lr`,
-`abi_calls.lr`, `abi_x64.lr`, `abi_x64_import.lr` and `$t/adapter.lr`,
+`abi_calls.lr`, `abi_x64.lr`, `abi_x64_export.lr`, `abi_x64_import.lr`
+and `$t/adapter.lr`,
 trimmed by a build of `lyren/build/native/bind_input.lr` first since its
 comments take it past C0's input limit, and a Linux lowerer from
 `linux_x64.lr` and `lower_entry.lr`. Then, for a subject program, a mode,
