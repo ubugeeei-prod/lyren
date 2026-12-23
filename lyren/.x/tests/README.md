@@ -119,6 +119,10 @@ let output := (
 - `at := (line, text)` counts lines from 1 in the decoded source and
   names the first occurrence of `text` on that line.
 
+Shards are Lyren sources under the repository lint. Keep code, the lines
+of a source among them, within 88 columns. Put a longer string value on
+the line after its `:=`. The lint reads a multiline string as text.
+
 A case observes either a tree or a check. The parser has an adapter, so
 a syntax claim says `pass`. Every other phase stays `pending` until an
 adapter observes it. Neither a pending nor a missing phase earns a pass.
