@@ -16,6 +16,10 @@ let check_input_room := 81920
 
 let check_tree_room := 49152
 
+// The offset or count that the comparisons below give once they find a
+// mismatch. It stays that way for good.
+let check_mismatch := 4294967295
+
 let check_write :=
   | (text : bytes) (i end : u32) : u32 -> match i < end with
     | false -> 0
@@ -89,18 +93,17 @@ let check_paren :=
 // breaks of the whole source. Write each byte into kept from at, or
 // compare it there when not writing. A parenthesis of the source that the
 // layout lacks is passed over, since a group of one input may go. Any
-// other mismatch, or a byte past the end of kept, gives the offset
-// 4294967295 for good.
+// other mismatch, or a byte past the end of kept, gives check_mismatch.
 let check_keep :=
   | (kept : bytes) (writing : bool) (at c : u32) : u32 -> match true with
     | _ when writing -> (
       let _ := put (kept, at, c);
       at + 1
     )
-    | _ when opposite (at < (size kept)) -> 4294967295
+    | _ when opposite (at < (size kept)) -> check_mismatch
     | _ when (get (kept, at)) == c -> at + 1
     | _ when check_paren (get (kept, at)) -> check_keep kept writing (at + 1) c
-    | _ -> 4294967295
+    | _ -> check_mismatch
 
 let check_span :=
   | (b kept : bytes) (writing : bool) (i end at : u32) : u32 -> match i < end with
@@ -187,16 +190,16 @@ let check_group_atom :=
   )
 
 // Where the layout's tree spells at j the atom of the source's group that
-// closes at stop, the offset after it, else 4294967295.
+// closes at stop, the offset after it, else check_mismatch.
 let check_resume :=
   | (left right : bytes) (i stop j j_end : u32) : u32 -> (
     let atom := i + 7;
     let resume := j + (stop - atom);
     match true with
-      | _ when stop == 0 -> 4294967295
-      | _ when opposite (resume < j_end) -> 4294967295
+      | _ when stop == 0 -> check_mismatch
+      | _ when opposite (resume < j_end) -> check_mismatch
       | _ when check_same_span left right atom stop j -> resume
-      | _ -> 4294967295
+      | _ -> check_mismatch
   )
 
 // Count the parentheses from i to end.
@@ -210,22 +213,22 @@ let check_parens :=
 // Compare the source's tree from i with the layout's from j, both printed
 // as S-expressions. The source may hold (group n) where the layout holds
 // the atom n alone, as when a group of one input gives way to its name.
-// Count those groups, or give 4294967295 once the trees differ otherwise.
+// Count those groups, or give check_mismatch once the trees differ otherwise.
 let check_dropped :=
   | (left right : bytes) (i i_end j j_end dropped : u32) : u32 -> match i < i_end with
     | false -> match j == j_end with
       | true  -> dropped
-      | false -> 4294967295
+      | false -> check_mismatch
     | true  -> match true with
-      | _ when j == j_end -> 4294967295
+      | _ when j == j_end -> check_mismatch
       | _ when (get (left, i)) == (get (right, j)) ->
         check_dropped left right (i + 1) i_end (j + 1) j_end dropped
       | _ -> (
         let stop := check_group_atom left i i_end;
         let resume := check_resume left right i stop j j_end;
         let after := stop + 1;
-        match resume == 4294967295 with
-          | true  -> 4294967295
+        match resume == check_mismatch with
+          | true  -> check_mismatch
           | false -> check_dropped left right after i_end resume j_end (dropped + 1)
       )
 
@@ -257,7 +260,7 @@ let check_laid_out :=
     let second_end := check_observe b second input again path_end;
     let start := output_start;
     let dropped := check_dropped first second start first_end start second_end 0;
-    let same_tree := opposite (dropped == 4294967295);
+    let same_tree := opposite (dropped == check_mismatch);
     let _ := check_require input path_end same_tree "tree changed";
     let in_order := (check_kept b kept false) == length;
     let source_parens := check_parens kept 0 length 0;
