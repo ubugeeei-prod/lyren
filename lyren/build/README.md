@@ -589,11 +589,9 @@ packet begins with its byte count as a little-endian u32.
 
 ## Workspace suites
 
-Declare a suite with `suite` in a package module, as the
-[standard library](../std/.config.lr) does, or import suite from
-env.workspace.schema in a first-boot manifest. Give the suite a source
-file containing an env.test block and ordinary library dependencies.
-Run lr test //std:spec for a working example. The test
+Import suite from env.workspace.schema in a package manifest. Give the
+suite a source file containing an env.test block and ordinary library
+dependencies. Run lr test //std:spec for a working example. The test
 runtime, suite translator, resolved dependencies and source all contribute
 to the cache key. A binary cannot depend on a suite. With native dev,
 label suites use the same output paths as binaries. File suites such as
