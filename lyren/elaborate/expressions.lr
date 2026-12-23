@@ -222,6 +222,146 @@ let hex_fits :=
       | _ -> false
   )
 
+// A decimal numeral can move its point with an exponent. The limit table
+// ends at 66,448; the parser's unused token rows then hold forty
+// normalized digits at 66,448 and forty zeroes at 66,488. The checker
+// never reads those rows, so it can compare the normalized digits with the
+// same limit as a written integer. The buffer holds at most forty
+// significant digits; no integer type has more.
+let decimal_scratch := 66448
+
+// The point, exponent, whole digits and fraction digits of a decimal
+// spelling. The lexer has already checked the spelling's shape.
+let decimal_scan :=
+  | (b : bytes) (i end point exp whole frac : u32) : (u32, u32, u32, u32) -> (
+    match i == end with
+      | true -> (point, exp, whole, frac)
+      | false -> (
+        let c := source_byte b i;
+        match true with
+          | _ when c == 46 -> decimal_scan b (i + 1) end i exp whole frac
+          | _ when c == 101 -> (point, i, whole, frac)
+          | _ when c == 69 -> (point, i, whole, frac)
+          | _ when (c - 48) < 10 -> (
+              match point == 0 with
+                | true -> decimal_scan b (i + 1) end point exp (whole + 1) frac
+                | false -> decimal_scan b (i + 1) end point exp whole (frac + 1)
+            )
+          | _ -> (point, i, whole, frac)
+      )
+  )
+
+// Whether the digits in [i, end) are all zero.
+let decimal_zero :=
+  | (b : bytes) (i end : u32) : bool -> match i == end with
+    | true -> true
+    | false -> match source_byte b i with
+      | 48 -> decimal_zero b (i + 1) end
+      | _ -> false
+
+// Whether the last f digits of the whole and fraction digits are zero.
+let decimal_fraction_zero :=
+  | (b : bytes) (start dot whole frac after : u32) : bool -> (
+    let total := whole + frac;
+    match dot == 0 with
+      | true -> decimal_zero b (start + (total - after)) (start + total)
+      | false -> match frac < after with
+          | false -> decimal_zero b ((dot + 1) + (frac - after)) ((dot + 1) + frac)
+          | true -> (
+              let at := dot - (after - frac);
+              match (decimal_zero b at dot) with
+                | false -> false
+                | true -> decimal_zero b (dot + 1) ((dot + 1) + frac)
+            )
+  )
+
+// Copy digits from [i, end) into the scratch buffer, skipping leading
+// zeros. Forty significant digits are enough for every integer type.
+let decimal_take :=
+  | (b : bytes) (i end count : u32) : u32 -> (
+    match i == end with
+      | true -> count
+      | false -> (
+          let digit := source_byte b i;
+          match true with
+            | _ when count == 40 -> 40
+            | _ when count == 0 -> match digit == 48 with
+                | true -> decimal_take b (i + 1) end count
+                | false -> (
+                    let _ := put (b, (syntax_source_base + decimal_scratch) + count, digit);
+                    decimal_take b (i + 1) end (count + 1)
+                  )
+            | _ -> (
+                let _ := put (b, (syntax_source_base + decimal_scratch) + count, digit);
+                decimal_take b (i + 1) end (count + 1)
+              )
+        )
+  )
+
+// Compare the normalized integer digits with the type's limit.
+let decimal_check :=
+  | (b : bytes) (start point whole frac f fneg : u32) (negative : bool) (row : u32) : bool -> (
+    let total := whole + frac;
+    let digits := total - f;
+    let a_take := match digits < whole with
+      | true -> digits
+      | false -> whole;
+    let a_count := decimal_take b start (start + a_take) 0;
+    let b_take := digits - a_take;
+    let b_count := match point == 0 with
+      | true -> a_count
+      | false -> decimal_take b (point + 1) ((point + 1) + b_take) a_count;
+    let total_count := decimal_take b 66488 (66488 + fneg) b_count;
+    let limit := limit_offset + (row * 40);
+    match total_count < 40 with
+      | false -> false
+      | true -> match total_count == 0 with
+          | true -> true
+          | false -> match negative with
+              | true -> match row < 5 with
+                  | true -> false
+                  | false -> within_limit b decimal_scratch (decimal_scratch + total_count) limit 1 0
+              | false -> within_limit b decimal_scratch (decimal_scratch + total_count) limit 0 0
+  )
+
+// Whether a decimal numeral spells an integer that the type at row holds.
+let decimal_fits :=
+  | (b : bytes) (start end : u32) (negative : bool) (row : u32) : bool -> (
+    let (point, exp, whole, frac) := decimal_scan b start end 0 0 0 0;
+    let (evalue, eneg) := match exp with
+      | 0 -> (0, false)
+      | _ -> (
+          let sign := source_byte b (exp + 1);
+          let exp_negative := sign == 45;
+          let first := match sign with
+            | 43 -> exp + 2
+            | 45 -> exp + 2
+            | _ -> exp + 1;
+          (exponent_value b first end 0, exp_negative)
+        );
+    let total := whole + frac;
+    let (f, fneg) := match eneg with
+      | true -> (frac + evalue, 0)
+      | false -> match frac < evalue with
+          | true -> (0, evalue - frac)
+          | false -> (frac - evalue, 0);
+    let zero := match point == 0 with
+      | true -> decimal_zero b start (start + whole)
+      | false -> match decimal_zero b start point with
+          | true -> decimal_zero b (point + 1) ((point + 1) + frac)
+          | false -> false;
+    let _ := install_words b "0000000000000000000000000000000000000000" 66488 0;
+    match true with
+      | _ when 1000000 < evalue -> zero
+      | _ when zero -> true
+      | _ when 40 < fneg -> false
+      | _ when total < f -> false
+      | _ when 0 < f -> match decimal_fraction_zero b start point whole frac f with
+          | false -> false
+          | true -> decimal_check b start point whole frac f fneg negative row
+      | _ -> decimal_check b start point whole frac 0 fneg negative row
+  )
+
 // The width of the integer type at a limit_row row: 8, 16, 32, 64 or 128,
 // the unsigned types first.
 let integer_width :=

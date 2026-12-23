@@ -84,6 +84,15 @@ changes once the evaluator can run it.
 | [returned_range](cases/returned_range.lr) | judgments_range | No octet holds 256 as the body of `\| () : u8 -> 256`: rejected at the numeral. |
 | [hex_range](cases/hex_range.lr) | judgments_range | No octet holds `0x100`, 256. |
 | [hex_fraction](cases/hex_fraction.lr) | judgments_range | No integer type holds `0x1.8`, one and a half. |
+| [decimal_point](cases/decimal_point.lr) | judgments_max | `2.0` is 2, so an octet holds it. The run is unsupported, since the evaluator reads no decimal point. |
+| [decimal_exponent](cases/decimal_exponent.lr) | judgments_max | `1e2` is 100, so an octet holds it. The run is unsupported, since the evaluator reads no decimal exponent. |
+| [decimal_exponent_fraction](cases/decimal_exponent_fraction.lr) | judgments_max | `1.5e1` is 15, so an octet holds it. The run is unsupported, since the evaluator reads no decimal point or exponent. |
+| [decimal_exponent_range](cases/decimal_exponent_range.lr) | judgments_range | `3e2` is 300, which no octet holds. |
+| [decimal_exponent_small](cases/decimal_exponent_small.lr) | judgments_range | `1e-1` is one tenth, which no integer type holds. |
+| [decimal_negative](cases/decimal_negative.lr) | judgments_max | `-128.0` is the least `i8`. The run is unsupported, since the evaluator reads no decimal point. |
+| [decimal_negative_unsigned](cases/decimal_negative_unsigned.lr) | judgments_range | `-1.0` is negative, which no octet holds. |
+| [decimal_zero_exponent](cases/decimal_zero_exponent.lr) | judgments_max | Zero stays zero under a huge exponent. The run is unsupported, since the evaluator reads no decimal exponent. |
+| [decimal_exponent_huge](cases/decimal_exponent_huge.lr) | judgments_range | A nonzero value with a huge exponent is out of range. |
 | [negative](cases/negative.lr) | judgments_range | No octet holds `-1`: a type error, never wrapped to 255. |
 | [signed_range](cases/signed_range.lr) | judgments_range | No `i8` holds 128, although it holds -128. |
 | [negative_untyped](cases/negative_untyped.lr) | judgments_range | Without an expected type `-1` is unsupported, where full Lyren keeps the exact integer. |
@@ -124,26 +133,27 @@ Before the rows, the suite checks 36 spellings of numerals at `u8`, at
 `let n : u8 := 0255`, the value in parentheses, the body of a clause
 whose result annotation gives the type, as in `let n := | () : u8 ->
 0255`, and the right operand of an addition whose left operand gives
-it, as in `let n := u8 0 + 0255`. These are 432 programs. A model in
+it, as in `let n := u8 0 + 0255`. These are 444 programs. A model in
 [numerals.lr](numerals.lr), written from the literal rules of
 [chapter 14](../../../lyren/.x/spec/14-data.md) and not from the
 checker, compares digit strings and never computes a value. An integer
 fits when its digits without leading zeros are fewer than those of the
 type's largest value, or as many and not greater at the first
-difference. A dot makes a fraction, which no integer type holds and
-nothing rounds. Without a written type the largest value is the `u32`
-one, and a numeral beyond it is unsupported, since full Lyren keeps its
+difference. A point may spell a whole when every digit after it is
+zero; a nonzero fraction is not an integer. Without a written type the
+largest value is the `u32` one, and a numeral beyond it is unsupported,
+since full Lyren keeps its
 exact value. Without a written type the addition is `let n := 0 + 0255`,
 whose left operand is a numeral too, so it is unsupported at that `0`
 whatever the spelling. The checker must print `accepted`,
 `rejected type@6` at the colon of a value's type, `rejected type` at the
 numeral in a clause's body or an addition, or `unsupported expression`
-at the numeral's first digit. Counting by hand, the model accepts 11
-spellings at `u8` and 24 at `u32` and without a type, in every form but
-the untyped addition, so 212 of the 432 programs:
+at the numeral's first digit. Counting by hand, the model accepts 14
+spellings at `u8` and 28 at `u32` and without a type, in every form but
+the untyped addition, so 252 of the 444 programs:
 
 ```text
-432 numerals, 212 of them accepted, agree with the model
+444 numerals, 252 of them accepted, agree with the model
 ```
 
 Then each of the ten integer types, `u8` to `u128` and `i8` to `i128`,
@@ -176,6 +186,9 @@ of the checker made the matrix stop the suite on its own:
   an exponent wrap, letting any value of full width be a signed type's
   least one, or counting leading zeros as bits: the edges or the hex forms
   stop the suite.
+- In `decimal_fits`, treating a nonzero fractional digit as an integer,
+  dropping the zero check after a point, or ignoring the exponent sign:
+  the decimal matrix and judgment cases stop the suite.
 - Typing every numeral without an expected type as `u32`:
   `let n := 4294967296` was accepted.
 - Testing only a bare numeral in `check_value`: `let n : u8 := (0)` was
