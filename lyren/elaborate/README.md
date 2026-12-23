@@ -248,9 +248,13 @@ whole subject. Any arm may have a guard.
   `| (x : u8) when small x -> 1 | (y : u8) -> 2` does. A group that no
   unguarded clause completes, a lone guarded clause included, is a
   coverage error at its last guard, and a clause after an unguarded one
-  of its head is unreachable. A group whose clauses' effects the first
-  clause's do not cover is unsupported. Clauses that all share one head
-  are one ordinary function, as chapter 04 prefers, not a set.
+  of its head is unreachable. A call of a group may run any of its
+  clauses, so the group's effects join theirs: after a pure guarded
+  clause, a fallback that logs makes the group log, and its pure callers
+  are effect errors. Functions in the clauses' results must still agree
+  with their effects, and a difference there is unsupported. Clauses
+  that all share one head are one ordinary function, as chapter 04
+  prefers, not a set.
 - **Records.** A field is `name : type`, `name : type := value` or
   `name := value`, whose initializer then fixes the type. Each
   initializer is checked once, in declaration order, with the earlier
@@ -624,7 +628,7 @@ selections other than `.await` and `cell.set`, local `let`, other
 imports, scopes beyond one module and on local bindings, abstract types
 with default evidence, a constructor
 set used as a value, candidates of several inputs, literal clauses,
-joining the effects of a group's clauses and running an overload set or
+joining effects inside a group's result and running an overload set or
 a function of several clauses, also a candidate that an expected type
 chose, are missing, although the
 parser reads several of them. A minus

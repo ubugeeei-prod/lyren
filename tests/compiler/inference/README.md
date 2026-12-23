@@ -168,7 +168,12 @@ a rejection.
 | [guarded_body](cases/guarded_body.lr) | inference_guard | The body after a guard checks against the clause's `u32` annotation, so `true` is a type error. |
 | [group_function](cases/group_function.lr) | inference_guard | Clauses of one head are one ordinary function, so it is a value of its own and takes `pick 5`. |
 | [group_result](cases/group_result.lr) | inference_guard | Being one function, a group whose clauses return bool and a numeral is a type error. |
-| [group_effects](cases/group_effects.lr) | inference_guard | A fallback that logs after a pure guarded clause needs the group's effects joined, which this checker lacks: unsupported. |
+| [group_effects](cases/group_effects.lr) | inference_guard | A fallback that logs after a pure guarded clause joins its log into the group's effects, since a call may run either clause. |
+| [group_pure_call](cases/group_pure_call.lr) | inference_guard | So a pure caller of that group is an effect error at its signature. |
+| [group_logged_call](cases/group_logged_call.lr) | inference_guard | A caller whose signature admits log accepts it. |
+| [group_first_logs](cases/group_first_logs.lr) | inference_guard | The join keeps the log of a guarded first clause before a pure fallback: a pure caller is still an effect error. |
+| [group_pure_signature](cases/group_pure_signature.lr) | inference_guard | A pure written type on the group itself does not fit the joined log. |
+| [group_inner_effects](cases/group_inner_effects.lr) | inference_guard | Functions in the clauses' results whose effects differ are not joined here: unsupported, never accepted. |
 | [group_apart](cases/group_apart.lr) | inference_guard | A bool clause between the u8 clauses leaves them one group, completed by the last. |
 | [group_call](cases/group_call.lr) | inference_guard | Runs: the checker accepts `pick 5`, and the evaluator runs the group as one function: the guard runs once, `entries 1`, and holds, `value 1`. |
 | [long_group](cases/long_group.lr) | inference_guard | The candidate limit counts clauses: one group of 32, 31 of them guarded, checks. |
@@ -236,6 +241,13 @@ Each of these changes made the replay fail.
   status`.
 - Joining a group without comparing its arrows: case group_result is
   accepted, `verdict: differs from the status`.
+- Comparing a group's arrows without widening its effects: case
+  group_effects stays unsupported `effects`, `verdict: differs from the
+  status`. Widening to the last clause's effects alone drops the log of a
+  guarded first clause: case group_first_logs is accepted. Accepting
+  arrows whose shapes agree without comparing them again: case
+  group_inner_effects is accepted. Both `verdict: differs from the
+  status`.
 - Keeping clauses of one head a set: case group_function is rejected as
   `ambiguous` at `pick`, `verdict: differs from the status`.
 - Skipping the check of a clause guard: case guard_type is rejected for
