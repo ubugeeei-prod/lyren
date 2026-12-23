@@ -57,7 +57,7 @@ own reader.
 | EFF.TASK | [Sharing and asynchronous work](../spec/21-resources.md#sharing-and-asynchronous-work), [commitment](../spec/29-concurrency.md#commitment) | Legacy [tasks](effects/tasks/tasks.lr) |
 | EFF.HANDLE | [Effects and handlers](../spec/21-resources.md#effects-and-handlers) | Legacy [operations](effects/handlers/operations.lr), [resumption](effects/handlers/resumption.lr) |
 | TYP.CONV | [Propositions and equality](../spec/09-types.md#propositions-and-equality), [binding visibility](../spec/18-interfaces.md#binding-visibility), [effects and handlers](../spec/21-resources.md#effects-and-handlers) | Legacy [conversion](types/conversion/conversion.lr) |
-| TYP.SPEC | [Higher kinds and dictionaries](../spec/09-types.md#higher-kinds-and-dictionaries) | Legacy [specialization](types/specialization/specialization.lr) |
+| TYP.SPEC | [Higher kinds and dictionaries](../spec/09-types.md#higher-kinds-and-dictionaries) | Legacy [specialization](types/specialization/specialization.lr), [dictionaries](types/specialization/dictionaries.lr) |
 | TYP.PROD | [Labels, spread and assignment](../spec/02-language.md#labels-spread-and-assignment), [products](../spec/07-defaults.md#products) | Legacy [labels](types/products/labels.lr), [defaults](types/products/defaults.lr), [spreads](types/products/spreads.lr), [assignment](types/products/assignment.lr) |
 | TYP.USAGE | [Usage annotations](../spec/04-typed-clauses.md#usage-annotations) | [Annotations](types/usage/annotations.lr), [rejections](types/usage/rejections.lr) |
 | TYP.ERASE | [Inferred erasure](../spec/10-elaboration.md#inferred-erasure-and-explicit-zero) | [Inputs](types/erasure/inputs.lr), [evidence](types/erasure/evidence.lr), [interfaces](types/erasure/interfaces.lr) |
