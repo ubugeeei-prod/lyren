@@ -199,7 +199,7 @@ Each case changes one thing next to a row or another case.
 | [set_order](cases/set_order.lr) | argument_order | An overload set's argument runs first, then its value, a seconds handle, selects the seconds candidate, which runs and gives 2. |
 | [set_failure](cases/set_failure.lr) | argument_failure | A failing argument of a set ends the call before any candidate is selected. |
 | [set_widths](cases/set_widths.lr) | set_order | `u8 7` carries its width, so of a u8 and a u32 candidate only the u8 one takes it, as the checker chose by the type: 1. |
-| [set_relayed](cases/set_relayed.lr) | set_widths | A numeral that `relay`'s u8 input types carries no width, so both candidates may take it, and the call stays `unsupported 2`. |
+| [set_relayed](cases/set_relayed.lr) | set_widths | A numeral that `relay`'s input `x : u8` types takes that width there, so only the u8 candidate may take it: `value 1`. Before: `unsupported 2`. |
 | [set_numeral](cases/set_numeral.lr) | set_widths | A numeral selects the one candidate whose input is a number. |
 | [set_alias](cases/set_alias.lr) | set_order | An alias of meters in a candidate's input takes a meters handle and no seconds handle. |
 | [set_option](cases/set_option.lr) | set_numeral | `none` selects the option candidate over the Boolean one. |
@@ -237,6 +237,8 @@ Each case changes one thing next to a row or another case.
 | [add_sequence](cases/add_sequence.lr) | add_match | A sequence's last element `u8 255` carries its width: the addition logs `first`, then gives 0. |
 | [result_arm](cases/result_arm.lr) | add_result | A numeral that a clause whose result is written `u8` gives carries that width into an arm's binder: 200 + 100 is 44. Before: `unsupported 1`. |
 | [result_overload](cases/result_overload.lr) | result_arm | The clause that the `u64` argument selects writes `u64`, not the first clause's `u8`: `value 5000000000`. |
+| [input_relay](cases/input_relay.lr) | add_relayed | The clause writes no result type, but its input `x : u8` gives the numeral it passes back its width: 255 + 1 is 0. Before: `unsupported 1`. |
+| [input_wide](cases/input_wide.lr) | input_relay | An input written `u64` gives the numeral 4000000000 its width, so the sum carries: `value 5000000000`. Before: `unsupported 1`. |
 
 ## Controls
 
@@ -439,6 +441,9 @@ Each of these changes made the replay fail when its cases were added.
   that ran. Case result_overload then gives 0, an octet.
 - Making a new record for each such value instead of writing the width
   into it. Case call_values then ends with `limit 5`.
+- Before an input's written scalar gave its argument a width, cases
+  input_relay and input_wide stopped as `unsupported 1`, and set_relayed
+  as `unsupported 2`.
 
 ## Run on Apple silicon
 
@@ -461,5 +466,5 @@ printf L | cat - image | ./evaluator
 ```
 
 On darwin-01 a replica of the suite's harness, whose `build` links
-Mach-O objects with the system linker, ran the whole suite in 13.0 s,
-including five compilations and 137 programs.
+Mach-O objects with the system linker, ran the whole suite in 14.7 s,
+including five compilations and 139 programs.
