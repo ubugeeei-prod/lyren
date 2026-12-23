@@ -68,7 +68,11 @@ dispatch accepted; accepted entries 0 body - drops describe value 2
 ```
 
 An expectation's `run` key names the first word of the run, which must
-match.
+match. Each running fixture gives each candidate a value of its own, so
+the value in rows.txt shows which one ran, as chapter 42 asks a fully
+resolved call to agree across check and direct execution. Case wide_run
+pins the evaluator's limit instead: it has no u64 values, so the run
+stops `unsupported` before choosing.
 
 ## Readings
 
@@ -115,6 +119,7 @@ a rejection.
 | [wide_unmatched](cases/wide_unmatched.lr) | inference_range | A u64 argument selects neither a u8 nor a u32 candidate: a type error, never a widening. |
 | [wide_bound](cases/wide_bound.lr) | inference_range | `4294967295` is the largest numeral that this checker bounds at u64. |
 | [wide_numeral](cases/wide_numeral.lr) | inference_range | `4294967296` is a u64 in full Lyren that no word here holds: unsupported, never out of range. |
+| [wide_run](cases/wide_run.lr) | inference_range | Runs: the checker selects the u64 candidate, and the evaluator, which has no u64 values, stops `unsupported` at `widen`, never giving the u8 candidate's 1. |
 | [wide_argument](cases/wide_argument.lr) | inference_range | u64 is a type here but no value, so the call `u64 3` as an argument is unsupported, never an unknown name. |
 | [wide_alias](cases/wide_alias.lr) | inference_alias | `let wide := u128`, an alias in full Lyren, is unsupported, never an unknown name. |
 | [in_range](cases/in_range.lr) | inference_annotated | `u8 255` fits the candidate it chooses. |
@@ -129,6 +134,7 @@ a rejection.
 | [first_split_range](cases/first_split_range.lr) | inference_partial | A numeral at the first input selects the one numeric candidate, and 256 is out of the u8 range. |
 | [first_split_arrow](cases/first_split_arrow.lr) | inference_arrow | An expected `bool -> u32 -> u32` chooses the bool candidate before any application. |
 | [repeated_first](cases/repeated_first.lr) | inference_partial | A clause of two inputs that repeats a first head could only split later: unsupported, never a coverage error. |
+| [split_run](cases/split_run.lr) | inference_partial | Runs: `combine true 5` selects the bool candidate in the evaluator too, `value 5`, where the u8 candidate gives 1. |
 | [written_arrow](cases/written_arrow.lr) | inference_arrow | A written `meters -> u32` supplies the input that splits the set, so its domain chooses the meters candidate. |
 | [expected_domain](cases/expected_domain.lr) | inference_arrow | So does an input that expects `meters -> u32` when the set is passed to it. |
 | [chosen_by_result](cases/chosen_by_result.lr) | inference_arrow | And a result annotation `(seconds -> bool)`, which chooses the seconds candidate. |
@@ -186,6 +192,7 @@ a rejection.
 | [group_inner_effects](cases/group_inner_effects.lr) | inference_guard | Functions in the clauses' results whose effects differ are not joined here: unsupported, never accepted. |
 | [group_apart](cases/group_apart.lr) | inference_guard | A bool clause between the u8 clauses leaves them one group, completed by the last. |
 | [group_call](cases/group_call.lr) | inference_guard | Runs: the checker accepts `pick 5`, and the evaluator runs the group as one function: the guard runs once, `entries 1`, and holds, `value 1`. |
+| [fallback_run](cases/fallback_run.lr) | inference_guard | Runs: the group whose fallback logs, its guard false, runs the guard once, `entries 1`, and then the fallback, `value 2`. |
 | [long_group](cases/long_group.lr) | inference_guard | The candidate limit counts clauses: one group of 32, 31 of them guarded, checks. |
 | [longer_group](cases/longer_group.lr) | inference_guard | A 33rd clause ends the check with `limit candidates`, although the clauses form one group. |
 | [hole_render](cases/hole_render.lr) | holes | Chapter 14 infers a hole's expression like any other, and 1 checks, but how a hole renders is not in this fragment: unsupported, never accepted. |
