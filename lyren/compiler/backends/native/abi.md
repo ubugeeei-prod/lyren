@@ -235,10 +235,12 @@ these words with the others.
 | Empty parameter list | Pushes 0 and reads no register | Drops the word and passes nothing |
 | Void result | Requires the word and drops it; rax holds no result | Pushes 0, whatever rax holds |
 
-1. Save rbx and rbp, which SysV preserves and the B0 machine uses. Set
-   the operand and return stacks to their bases and r10 to the exit
-   status 1 stub, the values of `elf_registers`. Unless `main` or an
-   earlier call did, store the arena's first cursor, 65536, in frame
+1. Save rbx and rbp, which SysV preserves and the B0 machine uses. When
+   C code calls in from inside an import adapter's call, continue both
+   stacks from the tops in the machine state below, above the B0 frames
+   that wait for that call. Otherwise set them to their bases, the values
+   of `elf_registers`. Set r10 to the exit status 1 stub. Unless `main`
+   or an earlier call did, store the arena's first cursor, 65536, in frame
    zero's slot 2, as the C0 entry would: a foreign entry never runs it,
    and from cursor 0 the first allocation would overwrite frame zero.
 2. Copy each argument member into a word on the operand stack, zero above
@@ -254,8 +256,9 @@ these words with the others.
    hold an argument.
 3. Push the return address after the jump, as a B0 call does, and jump
    to `entry`.
-4. Require exactly the result's words on the operand stack and check each
-   against its member. Release the 8 bytes and merge each member into its
+4. Require exactly the result's words on the operand stack above where
+   step 1 started it, and check each against its member. Release the 8
+   bytes and merge each member into its
    bits of rax or rdx, an eight-byte one filling its register, or into
    r8, which collects a floating eightbyte and goes to its register with
    `movq xmmN, r8`, or pop the area's address into rax, which must return
@@ -301,10 +304,11 @@ export adapter, leaves rsp 16-byte aligned.
 
 1. Require the argument words on the operand stack. For a result through
    memory, reserve its area, rounded up to 16 bytes. Then save r8 and r10,
-   which the callee may change.
+   which the callee may change, and the machine state of any outer import
+   in 16 bytes.
 2. Clear rdi, rsi, rdx, rcx, r8 and r9. Reserve the outgoing stack area,
    rounded up to 16 bytes, so that rsp stays 16-byte aligned after the
-   two pushes. Then check each argument word against its member and
+   four pushes. Then check each argument word against its member and
    place it: merged into its register bits, moved into a floating
    register, or stored at its bytes of the area. r11 holds each word,
    since no SysV argument uses it, and the two words of an eight-byte
@@ -316,8 +320,9 @@ export adapter, leaves rsp 16-byte aligned.
    Every bytes value of C0 code, a literal included, is a region of its
    arena, which the data holds, so neither word is checked. Put the
    result area's address, above the saved pair, in rdi.
-3. Pop the argument words, call `callee`, release the outgoing area, then
-   restore r10 and r8. rbx and rbp survive, since SysV preserves them.
+3. Pop the argument words, store the operand and return stack tops in the
+   machine state, call `callee`, release the outgoing area, then restore
+   the state, r10 and r8. rbx and rbp survive, since SysV preserves them.
 4. Push each result member, zero above its width, or an eight-byte one as
    two words, from its bits of rax, rdx or a floating register, read with
    `movq r11, xmmN`, or from its bytes in the result area, which is then
@@ -331,6 +336,19 @@ callback's arguments. The adapter lowers `c_invocation_params params`,
 places the context and the arguments, then, before popping the words,
 assembles the code pointer from the first two in r11 and traps if it is
 null. It calls r11 instead of `callee`.
+
+During its C call an import adapter keeps the operand and return stack
+tops in the machine state, two words at `x64_machine_state`, 0x1108000,
+just past the B0 machine's data segment, and restores the previous pair
+afterwards. An export adapter entered while the state is set continues
+above the frames that wait for that call, and it checks its result
+against the same tops, which every inner import restores before it
+returns. So C code reached through an import, a callback included, can
+call back into Lyren code, as deep as the two stacks hold. B0 code never
+writes the state, since a call traps before the return stack reaches it.
+An image that links the adapters must map those 8 bytes: suite 44's test
+linker grows the data segment's memory size over them, and refuses an
+image whose data does not end there.
 
 Unsupported signatures are the same as for exports, with more than 32
 argument words in place of result words. An import adapter does not pass
@@ -427,9 +445,10 @@ nothing ties taking the span to the status the receiver returns. A
 callback crosses from C into Lyren code, which
 holds it as four words and can invoke it. The registry decides whether a
 call may begin, but Lyren code must ask it and report each return:
-nothing yet stops code from invoking a callback without asking, and only
-a reentrant export adapter would let a call be revoked while it runs on
-the processor. The registry serves one thread, since S0 has no threads,
+nothing yet stops code from invoking a callback without asking. A call
+revoked while it runs on the processor would need a second export in one
+image, which suite 44's linker does not build yet. The registry serves
+one thread, since S0 has no threads,
 and no request synchronizes. A code pointer is not a member type of
 records. A span crosses as a bytes value of u8
 only, borrowed for the call: into C as its own bytes, and from C as a
@@ -441,12 +460,13 @@ chosen by [layout](../../layout/).
 
 Adapters exist only for x86-64 and only for the subset above. None
 exists for the board, and no adapter is part of any build yet: suite 44
-links them into an image itself. An export adapter sets up the B0
-machine on each call, so the function must not rely on state left by
-`main`, and it is not reentrant. What exported calls allocate stays
-allocated until the process ends, since the arena is never freed. A
-foreign callee cannot call back into
-Lyren code through an export while an import is active. The address of a
+links them into an image itself. An export adapter entered with no import
+in progress sets up the B0 machine afresh, so the function must not rely
+on state left by `main`. Each export entry starts with fresh fuel, so
+nested calls bound the work of each entry, not their total. The machine
+state is one global, so the adapters serve a single thread. What
+exported calls allocate stays allocated until the process ends, since
+the arena is never freed. The address of a
 result through memory is trusted as the psABI gives it, not checked.
 Extension of small scalars, the bits above a piece and stack alignment
 beyond eight bytes are not modeled. Neither target here has varargs,

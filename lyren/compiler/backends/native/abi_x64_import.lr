@@ -363,6 +363,30 @@ let x64_point_rdi :=
       x64_word (out, lea, displacement)
     )
 
+// Keep the machine state of an outer call for after this one: sub rsp, 8,
+// then push qword [state], which keeps rsp 16-byte aligned.
+let x64_keep_state :=
+  | (out : bytes, at : u32) : u32 -> (
+    let padded := x64_byte (out, x64_three (out, at, 72, 131, 236), 8);
+    x64_absolute (out, padded, 255, 52, x64_machine_state)
+  )
+
+// Right before the C call, with the argument words popped: mov [state],
+// ebx, then mov [state + 4], ebp, the tops that an export adapter entered
+// from inside the call continues from.
+let x64_publish_state :=
+  | (out : bytes, at : u32) : u32 -> (
+    let operands := x64_absolute (out, at, 137, 28, x64_machine_state);
+    x64_absolute (out, operands, 137, 44, x64_machine_state + 4)
+  )
+
+// After the call: pop qword [state], then add rsp, 8.
+let x64_restore_state :=
+  | (out : bytes, at : u32) : u32 -> (
+    let restored := x64_absolute (out, at, 143, 4, x64_machine_state);
+    x64_byte (out, x64_three (out, restored, 72, 131, 196), 8)
+  )
+
 // Where an import adapter's call goes: a foreign function at a fixed
 // address, or the code pointer of a callback, whose two words come first
 // on the operand stack.
@@ -397,13 +421,14 @@ let x64_call_foreign :=
     | x64_through       -> x64_three (out, at, 65, 255, 211)
 
 // Require the argument words, reserve the area of a result through memory,
-// save r8 and r10, clear the argument registers, reserve the outgoing
-// stack area, place the words and the result area's address, take the
-// code pointer of a callback, pop the words, call the foreign function,
-// release the outgoing area, then restore r10 and r8. B0 code runs with
-// rsp 16-byte aligned, as the process entry and x64_body leave it. Each
-// area takes whole 16 bytes, so with the two pushes rsp stays aligned at
-// the call, and the result area lies above the saved pair.
+// save r8 and r10, keep the machine state, clear the argument registers,
+// reserve the outgoing stack area, place the words and the result area's
+// address, take the code pointer of a callback, pop the words, publish
+// the stack tops, call the foreign function, release the outgoing area,
+// then restore the state, r10 and r8. B0 code runs with rsp 16-byte
+// aligned, as the process entry and x64_body leave it. Each area takes
+// whole 16 bytes, so with the two pushes and the kept state rsp stays
+// aligned at the call, and the result area lies 32 bytes above the area.
 let x64_import_body :=
   | (result : c_result, params : c_params, passed : c_passed, returned : c_returned,
      callee : x64_callee, out : bytes) : x64_adapter -> (
@@ -416,17 +441,18 @@ let x64_import_body :=
     let present := x64_guard (out, compared, 115);
     let room := x64_adjust_rsp (out, present, 236, kept);
     let saved := x64_two (out, x64_two (out, room, 65, 80), 65, 82);
-    let cleared := x64_clear_arguments (out, saved);
+    let cleared := x64_clear_arguments (out, x64_keep_state (out, saved));
     let reserved := x64_adjust_rsp (out, cleared, 236, area);
     let (fine, packed) := x64_pack_all (out, reserved, params, passed, first, words);
-    let pointed := x64_point_rdi (out, packed, kept, area + 16);
+    let pointed := x64_point_rdi (out, packed, kept, area + 32);
     let targeted := x64_target (out, pointed, callee, words);
     let popped := match words < 32 with
       | true  -> x64_three (out, targeted, 131, 235, 4 * words)
       | false -> x64_word (out, x64_two (out, targeted, 129, 235), 4 * words);
-    let called := x64_call_foreign (out, popped, callee);
+    let called := x64_call_foreign (out, x64_publish_state (out, popped), callee);
     let released := x64_adjust_rsp (out, called, 196, area);
-    let restored := x64_two (out, x64_two (out, released, 65, 90), 65, 88);
+    let unkept := x64_restore_state (out, released);
+    let restored := x64_two (out, x64_two (out, unkept, 65, 90), 65, 88);
     match true with
       | _ when 32 < words -> x64_unsupported
       | _ when fine       -> x64_import_return (out, restored, result, returned, kept)

@@ -24,9 +24,9 @@
 // floating values go in SSE registers, d for digest, which passes a span,
 // l for digest after five words, n for note, which returns void, r for
 // ready, which takes no parameters, b for bell, which does neither, e for
-// each, which takes a callback, h for hook, which registers one, or i for
-// ingest, which takes an owned span. A trap in an adapter or in Lyren code
-// exits with status 1.
+// each, which takes a callback, h for hook, which registers one, j for
+// again, whose callback calls it again, or i for ingest, which takes an
+// owned span. A trap in an adapter or in Lyren code exits with status 1.
 
 // Copy part of src into dst from at on.
 let put_from :=
@@ -117,9 +117,9 @@ let measured :=
 // returns one, digest passes a u32 and a span and returns a u32, or as l
 // five u32 and a span split between r9 and the stack, note passes a u32
 // and returns void, ready passes nothing and returns a u32, bell passes
-// nothing and returns void, each and hook pass a callback from a u32 to a
-// u32, then a u32, and return a u32, and ingest passes an owned span and
-// returns an i32 status.
+// nothing and returns void, each, hook and again pass a callback from a
+// u32 to a u32, then a u32, and return a u32, and ingest passes an owned
+// span and returns an i32 status.
 let subject_signature :=
   | (subject : u32) : (c_result, c_params) -> (
     let word := c_returning (c_scalar (c_unsigned 32));
@@ -146,6 +146,7 @@ let subject_signature :=
       )
       | 104 -> subject_signature 101
       | 105 -> (c_returning (c_scalar (c_signed 32)), c_owned_param c_params_end)
+      | 106 -> subject_signature 101
       | 107 -> (word, words_of (1, c_params_end))
       | 108 -> (word, words_of (5, c_bytes_param c_params_end))
       | 109 -> (c_returning (measured 0), words_of (2, c_params_end))
@@ -187,6 +188,16 @@ let grow_text :=
     c_put_word (elf, 104, total)
   )
 
+// Whether the data segment, mapped from x64_data_base, ends where the
+// adapters' machine state begins: its memory size is at byte 160.
+let state_follows_data :=
+  | (elf : bytes) : bool -> (x64_data_base + (c_word (elf, 160))) == x64_machine_state
+
+// Grow the data segment's memory size over the machine state, which the
+// kernel then maps as zero bytes.
+let grow_data :=
+  | (elf : bytes) : u32 -> c_put_word (elf, 160, (c_word (elf, 160)) + x64_state_bytes)
+
 // The image, then two appended pieces of code, or a trap when the adapter
 // does not exist.
 let linked :=
@@ -194,6 +205,7 @@ let linked :=
     match made with
       | x64_code length -> (
         let old_total := size elf;
+        let _ := grow_data elf;
         let _ := grow_text (elf, (old_total + (size first)) + length);
         let _ := emit_all (elf, 0, old_total);
         let _ := emit_all (first, 0, size first);
@@ -239,9 +251,9 @@ let link_import :=
   )
 
 // inner's adapter: for outer an import of the provider at provider_at,
-// taking and returning a u32, for each and hook an invocation of the
-// callback that the caller passed, of the same signature, and for ingest
-// one of the owned span's release function.
+// taking and returning a u32, for each, hook and again an invocation of
+// the callback that the caller passed, of the same signature, and for
+// ingest one of the owned span's release function.
 let inner_adapter :=
   | (subject : u32, provider_at : u32, out : bytes) : x64_adapter -> (
     let word := c_returning (c_scalar (c_unsigned 32));
@@ -250,6 +262,7 @@ let inner_adapter :=
       | 101 -> x64_invoke (word, one, out)
       | 104 -> x64_invoke (word, one, out)
       | 105 -> x64_invoke (c_void, c_release_params linux_sysv64, out)
+      | 106 -> x64_invoke (word, one, out)
       | _   -> x64_import (word, one, provider_at, out)
   )
 
@@ -280,7 +293,8 @@ let link_nested :=
   )
 
 // The binder's widths must match the C signature's words, the ELF's text
-// must cover the whole file, and mode n needs inner and a second peer.
+// must cover the whole file, its data must end where the adapters' state
+// begins, and mode n needs inner and a second peer.
 let main :=
   | (_ : u32) -> (
     let buffer := alloc 262144;
@@ -296,9 +310,13 @@ let main :=
     let (result, params) := subject_signature subject;
     let elf := copied (buffer, rest, n);
     let inputs_match := (c_word (buffer, 7)) == (x64_input_words params);
+    let results_match := (c_word (buffer, 11)) == (x64_result_words result);
+    let whole := match (c_word (elf, 96)) == (size elf) with
+      | true  -> state_follows_data elf
+      | false -> false;
     let usable := match inputs_match with
-      | true  -> match (c_word (buffer, 11)) == (x64_result_words result) with
-        | true  -> (c_word (elf, 96)) == (size elf)
+      | true  -> match results_match with
+        | true  -> whole
         | false -> false
       | false -> false;
     match usable with

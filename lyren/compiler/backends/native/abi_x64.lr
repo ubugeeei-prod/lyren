@@ -30,6 +30,16 @@ let x64_arena_cursor := 16777224
 
 let x64_arena_end := 1048576
 
+// The adapters' machine state, two words just past the B0 machine's data
+// segment, which ends with the return stack: the operand and return stack
+// tops at the C call of the innermost import adapter in progress, or 0
+// when none is. B0 code never writes there, since a call traps before the
+// return stack reaches it. An image that links these adapters maps these
+// bytes, zero at load.
+let x64_machine_state := 17858560
+
+let x64_state_bytes := 8
+
 // The length of one adapter's code, a signature c_lower refuses, or one
 // this emitter does not support yet: more than 32 argument or result words.
 let x64_adapter := (
@@ -82,13 +92,19 @@ let x64_arena :=
     x64_word (out, stored, 65536)
   )
 
-// Save rbx and rbp, which the B0 machine uses and SysV preserves. Then
-// empty both stacks and set the trap, before any check can fail, and the
+// Save rbx and rbp, which the B0 machine uses and SysV preserves. C code
+// that calls back from inside an import adapter's call continues on both
+// stacks above the B0 frames waiting there: mov ebx, [state] and mov ebp,
+// [state + 4], then test ebx, ebx and jnz over the two moves that otherwise
+// empty both stacks. Then set the trap, before any check can fail, and the
 // arena.
 let x64_enter :=
   | (out : bytes, at : u32) : u32 -> (
     let saved := x64_two (out, at, 83, 85);
-    let operands := x64_word (out, x64_byte (out, saved, 187), x64_operand_base);
+    let resumed := x64_absolute (out, saved, 139, 28, x64_machine_state);
+    let returning := x64_absolute (out, resumed, 139, 44, x64_machine_state + 4);
+    let tested := x64_two (out, x64_two (out, returning, 133, 219), 117, 10);
+    let operands := x64_word (out, x64_byte (out, tested, 187), x64_operand_base);
     let returns := x64_word (out, x64_byte (out, operands, 189), x64_return_base);
     x64_arena (out, x64_word (out, x64_two (out, returns, 65, 186), x64_trap_stub))
   )
@@ -543,12 +559,18 @@ let x64_stores :=
       x64_stores (out, stored, later, laid, i + 1, x64_after (k, width), words)
     )
 
-// cmp ebx against the operand stack holding exactly words words, then trap
-// unless equal.
+// Trap unless the operand stack holds exactly words words above the top the
+// adapter started from: mov ecx, [state], test ecx, ecx, jnz over mov ecx,
+// the operand base, then add ecx, 4 words and cmp ebx, ecx. An import
+// adapter restores the state before it returns, so the state holds the
+// same top at the end as at the start.
 let x64_exactly :=
   | (out : bytes, at : u32, words : u32) : u32 -> (
-    let depth := x64_operand_base + (4 * words);
-    x64_guard (out, x64_word (out, x64_two (out, at, 129, 251), depth), 116)
+    let resumed := x64_absolute (out, at, 139, 12, x64_machine_state);
+    let tested := x64_two (out, x64_two (out, resumed, 133, 201), 117, 5);
+    let based := x64_word (out, x64_byte (out, tested, 185), x64_operand_base);
+    let depth := x64_word (out, x64_two (out, based, 129, 193), 4 * words);
+    x64_guard (out, x64_two (out, depth, 57, 203), 116)
   )
 
 // The result's words where c_lower put them. In registers, release the 8
