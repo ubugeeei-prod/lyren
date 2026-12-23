@@ -179,6 +179,8 @@ a rejection.
 | [self_scope](cases/self_scope.lr) | inference_export | `{self}` is the scope of a binding without one. |
 | [scope_word](cases/scope_word.lr) | inference_export | A declaration named `public` leaves `{public}` the public scope. |
 | [type_binder](cases/type_binder.lr) | inference_export | The binder `n` in a written type shadows the private `n`: unsupported, never a rejection for naming it. |
+| [two_owners](cases/two_owners.lr) | inference_import | Two declarations named `describe` each own a set: the group filter rejects the second for `scope`, never one set of both. |
+| [two_imports](cases/two_imports.lr) | inference_import | `describe` from two unrelated owners stops at the first import as unsupported `import`, since no module but env.std.default is in this fragment. |
 | [lone_guard](cases/lone_guard.lr) | inference_guard | A function of one guarded clause covers no input: a coverage error at the guard. |
 | [always_guard](cases/always_guard.lr) | inference_guard | So is `when true`: a guard that always holds still covers nothing. |
 | [guard_fallback](cases/guard_fallback.lr) | inference_guard | An unguarded u8 clause after the guarded one completes the u8 group, so the set is accepted. |
@@ -216,9 +218,13 @@ expression with ordinary inference rather than next to a row of
 inference.jsonl, which has none for string holes.
 
 The next-dialect checker chooses a candidate by an expected function
-type only in sets of one input each, so the arrow row, whose candidates
-split at their second input, is decided by the dependent checker alone.
-The three pending rows need imports, edit sessions and previews.
+type only where a set splits at its first input, so the arrow row, whose
+candidates split at their second input, is decided by the dependent
+checker alone. Rows inference_import, inference_cache and inference_hole
+need imports, edit sessions and previews: cases two_owners and
+two_imports show what this fragment does with two owners of one name
+instead. The inference_producer_ rows need separate packages, as the
+note at the top says.
 
 ## Controls
 
