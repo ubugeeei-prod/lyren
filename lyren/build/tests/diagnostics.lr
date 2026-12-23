@@ -8,15 +8,20 @@ let no_text :=
 let json_row :=
   | (b : bytes, i : u32) : u32 -> (
     let end := line_end (b, i);
+
     let _ := ensure ((get (b, i)) == 123, "Missing JSON object.\n");
+
     let _ := ensure ((get (b, end - 1)) == 125, "Unclosed JSON record.\n");
+
     let _ := ensure ((get (b, end)) == 10, "Missing JSON newline.\n");
+
     end + 1
   )
 
 let one_row :=
   | (h : u32, code : bytes) : u32 -> (
     let _ := expect_text (h, code);
+
     ensure ((json_row (buffer h, 0)) == (length h), "Multiple diagnostics.\n")
   )
 
@@ -25,6 +30,7 @@ let require_prefix :=
     | true  -> 0
     | false -> (
       let _ := log h;
+
       fail "Unexpected diagnostic prefix.\n"
     )
 
@@ -32,40 +38,67 @@ let require_prefix :=
 let unknown_name :=
   | (driver : u32, dir : u32) : u32 -> (
     let comment := literal "// \"quoted\"\r\n";
+
     let source := literal "let main : u32 -> u32 = | _ -> bad // comment\n";
+
     let line := append (comment, source);
+
     let _ := save (under (dir, "app.lr"), line);
+
     let human := assert_cli (driver, dir, "check\tapp.lr", 1, "");
+
     let _ := require_prefix (human, "app.lr:2:32  error[E19] Unknown identifier");
+
     let _ := expect_text (
       human,
       "bad // comment\n  |                                ^"
     );
+
     let _ := save (under (dir, "a\"\\\n.lr"), line);
+
     let json := assert_cli (driver, dir, "--ai\texec\ta\"\\\n.lr", 1, "");
+
     let fields := "\"path\":\"a\\\"\\\\\\n.lr\",\"line\":2,\"column\":32,\"offset\":44";
+
     let _ := one_row (json, fields);
+
     let _ := no_text (json, "snippet");
+
     no_text (json, "hint")
   )
 
 let lint_rows :=
   | (driver : u32, dir : u32) : u32 -> (
     let a := literal "let a : u32 -> u32 = | _ -> 0\r\n";
+
     let b := literal "let b : u32 -> u32 = | _ -> 1\r\n";
+
     let c := literal "let c : u32 -> u32 = | _ -> 2";
+
     let _ := save (under (dir, "app.lr"), cat (a, b, c));
+
     let err := assert_cli (driver, dir, "--ai\tlint\tapp.lr", 1, "");
+
     let buf := buffer err;
+
     let second := json_row (buf, 0);
+
     let end := json_row (buf, second);
+
     let _ := ensure (end == (length err), "Expected two lint diagnostics.\n");
+
     let first := slice (err, 0, second);
+
     let last := slice (err, second, end);
+
     let prefix := "{\"severity\":\"warning\",\"code\":\"L4\"";
+
     let _ := require_prefix (first, prefix);
+
     let _ := require_prefix (last, prefix);
+
     let _ := expect_text (first, "\"line\":2,\"column\":1");
+
     expect_text (last, "\"line\":3,\"column\":1")
   )
 
@@ -75,41 +108,62 @@ let malformed_inputs :=
       under (dir, ".config.lr"),
       literal "let env.workspace.schema.(nope)"
     );
+
     let config := assert_cli (driver, dir, "--ai\tcheck\t.config.lr", 1, "");
+
     let _ := one_row (config, "\"code\":\"C9\"");
+
     let _ := save (under (dir, "app.lr"), literal "\xff\"\\\t\x1b");
+
     let invalid := assert_cli (driver, dir, "--ai\tcheck\tapp.lr", 1, "");
+
     let _ := one_row (invalid, "code");
+
     let _ := no_text (invalid, "snippet");
+
     let _ := save (under (dir, "suite.lr"), literal "env.test (\n");
+
     let suite := assert_cli (driver, dir, "--ai\ttest\tsuite.lr", 1, "");
+
     one_row (suite, "\"code\":\"T1\"")
   )
 
 let cli_error :=
   | (driver : u32, dir : u32, args : bytes) : u32 -> (
     let err := assert_cli (driver, dir, args, 1, "");
+
     one_row (err, "\"code\":\"CLI\"")
   )
 
 let usage_cases :=
   | (driver : u32, dir : u32) : u32 -> (
     let cmd := cli_args (driver, "--ai\tcheck\t--help");
+
     let status := capture_in (cmd, 0, dir);
+
     let _ := ensure (status == 0, "Help failed.\n");
+
     let _ := ensure ((length (stream 2)) == 0, "Unexpected help stderr.\n");
+
     let _ := require_prefix (stream 1, "{\"usage\":\"lr check [--dependent] FILE\"");
+
     let _ := cli_error (driver, dir, "--ai\tcheck");
+
     let _ := cli_error (driver, dir, "--ai\tcheck\t--dependent");
+
     cli_error (driver, dir, "--ai\tcheck\t--dependent\ta.lr\tb.lr")
   )
 
 let dependent_ok :=
   | (driver : u32, dir : u32, path : bytes) : u32 -> (
     let source := file (under (literal "tests/dependent", path));
+
     let _ := save (under (dir, "family.lr"), source);
+
     let args := "check\t--dependent\tfamily.lr";
+
     let err := assert_cli (driver, dir, args, 0, "");
+
     ensure ((length err) == 0, "Unexpected dependent diagnostic.\n")
   )
 
@@ -139,26 +193,43 @@ let reject_dependent :=
     | 17 -> 0
     | _  -> (
       let _ := save (under (dir, "fail.lr"), literal (bad_dependent i));
+
       let human := assert_cli (driver, dir, "check\t--dependent\tfail.lr", 1, "");
+
       let _ := expect_text (human, "fail.lr:");
+
       let args := "--ai\tcheck\t--dependent\tfail.lr";
+
       let json := assert_cli (driver, dir, args, 1, "");
+
       let _ := one_row (json, "\"code\":\"E3");
+
       let _ := expect_text (json, "\"path\":\"fail.lr\"");
+
       reject_dependent (driver, dir, i + 1)
     )
 
 let diagnostics_suite :=
   | (driver : u32, work : u32) : u32 -> (
     let dir := under (work, "diagnostics");
+
     let _ := system_call ("mkdir\t", dir);
+
     let _ := unknown_name (driver, dir);
+
     let _ := lint_rows (driver, dir);
+
     let _ := usage_cases (driver, dir);
+
     let _ := dependent_ok (driver, dir, "identity.lr");
+
     let _ := dependent_ok (driver, dir, "family.lr");
+
     let _ := dependent_ok (driver, dir, "levels.lr");
+
     let _ := dependent_ok (driver, dir, "substitution.lr");
+
     let _ := reject_dependent (driver, dir, 0);
+
     malformed_inputs (driver, dir)
   )
