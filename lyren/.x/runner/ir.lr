@@ -1,109 +1,348 @@
-// The next parser validates the entire suite. Read ordered products without
-// executing any test data. The cursor advances over tokens, never lines.
+// Read the cases of a shard as ordered products without running any of
+// them. The cursor advances over tokens, never lines, and takes only the
+// tokens of a case product: a clause, an application, an operator or a
+// declaration of any other shape stops the reader, so no input can run.
+// Reading needs only the lexer's tokens, so a unit that parses no source
+// takes this file after lyren/syntax/arena.lr and lexer.lr alone.
 let case_reader := new (bytes, bytes, bytes)
+
+let either :=
+  | (a b : bool) : bool -> match a with
+    | true  -> true
+    | false -> b
+
+let both :=
+  | (a b : bool) : bool -> match a with
+    | true  -> b
+    | false -> false
+
+// A claim that a case leaves out reads as empty text.
+let present :=
+  | (status : bytes) : bool -> 0 < (size status)
+
+let left_out :=
+  | (status : bytes) : bool -> (size status) == 0
+
+let put_decimal :=
+  | (n : u32) : u32 -> (
+    let _ := match n < 10 with
+      | true  -> 0
+      | false -> put_decimal (n / 10);
+    write (48 + (n % 10))
+  )
+
+// A failed check names the case, or the byte offset of the token that
+// broke the schema, then traps, so the program exits nonzero.
+let case_fail :=
+  | (id what : bytes) : u32 -> (
+    let _ := check_put "case FAIL ";
+    let _ := check_put id;
+    let _ := write 32;
+    let _ := check_put what;
+    let _ := write 10;
+    write 256
+  )
+
+let case_require :=
+  | (id : bytes) (ok : bool) (what : bytes) : u32 -> match ok with
+    | true  -> 0
+    | false -> case_fail id what
+
+let reader_require :=
+  | (case_reader (b, pos, out) : case_reader) (ok : bool) (what : bytes) : u32 ->
+    match ok with
+      | true  -> 0
+      | false -> (
+        let _ := check_put "case FAIL at byte ";
+        let _ := put_decimal (token_start b (load_word pos 0));
+        let _ := write 32;
+        let _ := check_put what;
+        let _ := write 10;
+        write 256
+      )
 
 let case_span :=
   | (b text : bytes) (start i : u32) : u32 -> match i < (size text) with
     | false -> i
-    | true -> (
+    | true  -> (
       let _ := put (text, i, source_byte b (start + i));
       case_span b text start (i + 1)
     )
 
+let token_text :=
+  | (b : bytes) (i : u32) : bytes -> (
+    let start := token_start b i;
+    let text := alloc ((token_end b i) - start);
+    let _ := case_span b text start 0;
+    text
+  )
+
+let spelled_from :=
+  | (b text : bytes) (start j : u32) : bool -> match j < (size text) with
+    | false -> true
+    | true  -> match (source_byte b (start + j)) == (get (text, j)) with
+      | true  -> spelled_from b text start (j + 1)
+      | false -> false
+
+// Whether the source from start to end spells text, compared in place.
+let spells :=
+  | (b text : bytes) (start end : u32) : bool -> match (end - start) == (size text) with
+    | true  -> spelled_from b text start 0
+    | false -> false
+
+let peek_is :=
+  | (case_reader (b, pos, out) : case_reader) (text : bytes) : bool -> (
+    let i := load_word pos 0;
+    spells b text (token_start b i) (token_end b i)
+  )
+
+let advance :=
+  | (case_reader (b, pos, out) : case_reader) : u32 -> (
+    let i := load_word pos 0;
+    let _ := case_require "case" (0 < (token_kind b i)) "unexpected end";
+    store_word pos 0 (i + 1)
+  )
+
+// Take the next token, which must be of the kind given. A string token
+// yields its contents, so escapes and raw text read as the case wrote them.
+// Contents that outgrow the buffer stop the reader rather than shrink.
 let take_token :=
   | (case_reader (b, pos, out) : case_reader) (kind : u32) : bytes -> (
+    let r := case_reader (b, pos, out);
     let i := load_word pos 0;
-    let k := token_kind b i;
-    let _ := check_require "case" (0 < k) "unexpected end";
-    let _ := store_word pos 0 (i + 1);
-    let a := token_start b i;
-    let z := token_end b i;
+    let _ := reader_require r ((token_kind b i) == kind) "unexpected token";
+    let _ := advance r;
     match kind == token_string with
-      | true -> (
-        let _ := check_require "case" (k == kind) "expected literal";
-        let _ := check_require "case" (syntax_contents b out a z) "invalid text";
+      | false -> token_text b i
+      | true  -> (
+        let ok := syntax_contents b out (token_start b i) (token_end b i);
+        let whole := match output_overflowed out with
+          | true  -> false
+          | false -> ok;
+        let _ := reader_require r whole "invalid or oversized text";
         format_copy out
       )
-      | false -> (
-        let text := alloc (z - a);
-        let _ := case_span b text a 0;
-        text
-      )
   )
 
-let consume_token :=
-  | (r : case_reader) (name : bytes) : u32 -> (
-    let t := take_token r token_name;
-    check_require "case schema" (check_same t name 0) name
+let expect_text :=
+  | (r : case_reader) (text : bytes) : u32 -> (
+    let _ := reader_require r (peek_is r text) text;
+    advance r
   )
 
+// A field is a name, := and a value. A comma follows every field except
+// that the last one of a product may end at its closing parenthesis.
 let field_start :=
   | (r : case_reader) (key : bytes) : u32 -> (
-    let _ := consume_token r key;
-    consume_token r ":="
+    let _ := reader_require r (peek_is r key) key;
+    let _ := take_token r token_name;
+    expect_text r ":="
   )
 
-let field_value :=
-  | (r : case_reader) (key : bytes) (kind : u32) : bytes -> (
+let field_end :=
+  | (r : case_reader) : u32 -> match peek_is r "," with
+    | true  -> advance r
+    | false -> reader_require r (peek_is r ")") "expected , or )"
+
+let text_field :=
+  | (r : case_reader) (key : bytes) : bytes -> (
     let _ := field_start r key;
-    let v := take_token r kind;
-    let _ := consume_token r ",";
-    v
+    let value := take_token r token_string;
+    let _ := field_end r;
+    value
   )
 
-let product_start :=
+let name_field :=
+  | (r : case_reader) (key : bytes) : bytes -> (
+    let _ := field_start r key;
+    let value := take_token r token_name;
+    let _ := field_end r;
+    value
+  )
+
+let digits_value :=
+  | (r : case_reader) (digits : bytes) (i n : u32) : u32 ->
+    match i < (size digits) with
+      | false -> n
+      | true  -> (
+        let d := get (digits, i);
+        let _ := reader_require r (both (47 < d) (d < 58)) "expected decimal digits";
+        digits_value r digits (i + 1) ((10 * n) + (d - 48))
+      )
+
+// A small decimal, such as a line number. Four digits bound it.
+let number_field :=
   | (r : case_reader) (key : bytes) : u32 -> (
     let _ := field_start r key;
-    consume_token r "("
+    let digits := take_token r token_number;
+    let _ := reader_require r ((size digits) < 5) "number too long";
+    let _ := field_end r;
+    digits_value r digits 0 0
   )
 
-let product_end :=
+let one_of :=
+  | (r : case_reader) (value first second : bytes) : bytes -> (
+    let known := either (check_same value first 0) (check_same value second 0);
+    let _ := reader_require r known "unknown value";
+    value
+  )
+
+// A phase that a case claims is pass or pending. A missing product means
+// the phase does not apply.
+let status_field :=
+  | (r : case_reader) : bytes -> one_of r (name_field r "status") "pass" "pending"
+
+let product_open :=
+  | (r : case_reader) (key : bytes) : u32 -> (
+    let _ := field_start r key;
+    expect_text r "("
+  )
+
+let product_close :=
   | (r : case_reader) : u32 -> (
-    let _ := consume_token r ")";
-    consume_token r ","
+    let _ := expect_text r ")";
+    field_end r
   )
 
-let progress := new (bytes, bytes, bytes, bytes)
+// The source line, counted from 1, and the exact text at which a phase
+// reports its finding. Line 0 is no location.
+let location := new (u32, bytes)
 
-let read_progress :=
-  | (r : case_reader) : progress -> (
-    let _ := product_start r "status";
-    let syntax := field_value r "syntax" token_name;
-    let check := field_value r "check" token_name;
-    let execute := field_value r "execute" token_name;
-    let _ := field_start r "editor";
-    let editor := take_token r token_name;
-    let _ := product_end r;
-    progress (syntax, check, execute, editor)
+let read_location :=
+  | (r : case_reader) : location -> (
+    let _ := product_open r "at";
+    let line := number_field r "line";
+    let text := text_field r "text";
+    let _ := product_close r;
+    location (line, text)
   )
 
-let oracle := new (bytes, bytes, bytes, bytes, bytes, bytes)
+let finding := new (bytes, location, bytes)
 
-let read_oracle :=
-  | (r : case_reader) : oracle -> (
-    let _ := product_start r "expect";
-    let k := field_value r "kind" token_name;
-    let ty := field_value r "inferred" token_string;
-    let v := field_value r "result" token_string;
-    let reason := field_value r "reason" token_name;
-    let at := field_value r "at" token_string;
-    let msg := field_value r "message" token_string;
-    let _ := product_end r;
-    oracle (k, ty, v, reason, at, msg)
+let no_finding :=
+  | (_ : u32) : finding -> finding ("", location (0, ""), "")
+
+// A rule names the obligation that fails. The message is illustrative.
+let read_finding :=
+  | (r : case_reader) : finding -> (
+    let rule := name_field r "rule";
+    let at := read_location r;
+    let message := text_field r "message";
+    finding (rule, at, message)
   )
 
-let fixture := new (bytes, bytes, progress, oracle)
+// syntax := (status, tree) and, for a recovered source, its finding.
+let syntax_claim := new (bytes, bytes, finding)
+
+let claims_tree :=
+  | (syntax_claim (status, tree, recovered) : syntax_claim) : bool -> present status
+
+let read_syntax :=
+  | (r : case_reader) : syntax_claim -> match peek_is r "syntax" with
+    | false -> syntax_claim ("", "", no_finding 0)
+    | true  -> (
+      let _ := product_open r "syntax";
+      let status := status_field r;
+      let tree := text_field r "tree";
+      let recovered := match peek_is r "rule" with
+        | true  -> read_finding r
+        | false -> no_finding 0;
+      let _ := product_close r;
+      syntax_claim (status, tree, recovered)
+    )
+
+// check := (status, context, verdict) and the inferred type of target for
+// accept, or the finding for reject. The context is the type that target
+// is declared with, empty when it has none.
+let check_claim := new (bytes, bytes, bytes, bytes, finding)
+
+let check_context :=
+  | (check_claim (status, context, verdict, inferred, refused) : check_claim) : bytes ->
+    context
+
+let read_check :=
+  | (r : case_reader) : check_claim -> match peek_is r "check" with
+    | false -> check_claim ("", "", "", "", no_finding 0)
+    | true  -> (
+      let _ := product_open r "check";
+      let status := status_field r;
+      let context := text_field r "context";
+      let verdict := one_of r (name_field r "verdict") "accept" "reject";
+      let accepted := check_same verdict "accept" 0;
+      let inferred := match accepted with
+        | true  -> text_field r "inferred"
+        | false -> "";
+      let refused := match accepted with
+        | true  -> no_finding 0
+        | false -> read_finding r;
+      let _ := product_close r;
+      check_claim (status, context, verdict, inferred, refused)
+    )
+
+// execute := (status, value): the value that running target gives.
+let execute_claim := new (bytes, bytes)
+
+let read_execute :=
+  | (r : case_reader) : execute_claim -> match peek_is r "execute" with
+    | false -> execute_claim ("", "")
+    | true  -> (
+      let _ := product_open r "execute";
+      let status := status_field r;
+      let value := text_field r "value";
+      let _ := product_close r;
+      execute_claim (status, value)
+    )
+
+// editor := (status, at, preview, message): what an editor shows at a
+// location and the edit it proposes.
+let editor_claim := new (bytes, location, bytes, bytes)
+
+let read_editor :=
+  | (r : case_reader) : editor_claim -> match peek_is r "editor" with
+    | false -> editor_claim ("", location (0, ""), "", "")
+    | true  -> (
+      let _ := product_open r "editor";
+      let status := status_field r;
+      let at := read_location r;
+      let preview := text_field r "preview";
+      let message := text_field r "message";
+      let _ := product_close r;
+      editor_claim (status, at, preview, message)
+    )
+
+let fixture :=
+  new (bytes, bytes, syntax_claim, check_claim, execute_claim, editor_claim)
+
+let at_end :=
+  | (case_reader (b, pos, out) : case_reader) : bool ->
+    (token_kind b (load_word pos 0)) == token_eof
 
 let read_case :=
   | (r : case_reader) : fixture -> (
-    let _ := consume_token r "let";
-    let name := take_token r token_name;
-    let _ := consume_token r ":=";
-    let _ := consume_token r "(";
-    let id := field_value r "id" token_string;
-    let src := field_value r "source" token_string;
-    let status := read_progress r;
-    let expected := read_oracle r;
-    let _ := consume_token r ")";
-    fixture (id, src, status, expected)
+    let _ := expect_text r "let";
+    let _ := take_token r token_name;
+    let _ := expect_text r ":=";
+    let _ := expect_text r "(";
+    let id := text_field r "id";
+    let source := text_field r "source";
+    let parsed := read_syntax r;
+    let checked := read_check r;
+    let ran := read_execute r;
+    let edited := read_editor r;
+    let _ := expect_text r ")";
+    fixture (id, source, parsed, checked, ran, edited)
+  )
+
+// Read a source from standard input into the arena, as the parser expects
+// it at syntax_source_base. Return its length.
+let suite_input :=
+  | (b : bytes) (i : u32) : u32 -> (
+    let c := read 0;
+    match c with
+      | 4294967295 -> i
+      | _          -> (
+        let _ := case_require "suite" (i < syntax_source_limit) "too large";
+        let _ := put (b, syntax_source_base + i, c);
+        suite_input b (i + 1)
+      )
   )

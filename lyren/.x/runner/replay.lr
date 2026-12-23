@@ -1,111 +1,144 @@
-let either :=
-  | (a b : bool) : bool -> match a with
-    | true -> true
-    | false -> b
+// Replay what the parser observes in the cases of one shard. Request R of
+// cases.lr checks the shard and writes one request per case: a kind byte,
+// then the ID, the source and the tree or context that the parser must
+// give, each as two bytes of length, low first, and its bytes. Kind t
+// compares a complete tree and kind r a recovered one. Kind c requires the
+// source to parse completely and to declare target once, at the type that
+// its check names as the context. No case runs.
 
-let agrees :=
-  | (a b : bool) : bool -> match a with
-    | true -> b
-    | false -> opposite b
-
-let phase_status :=
-  | (id actual : bytes) (needed : bool) : u32 -> (
-    let want := match needed with
-      | true -> "pending"
-      | false -> "skip";
-    check_require id (check_same actual want 0) "unsupported phase claim"
-  )
-
-let validate :=
-  | (id : bytes) (progress (syn, ck, ex, ed) : progress)
-    (oracle (k, ty, v, reason, at, msg) : oracle) : u32 -> (
-    let _ := check_require id (check_same syn "pass" 0) "syntax required";
-    let broken := check_same k "recover" 0;
-    let tree_only := either broken (check_same k "tree" 0);
-    let run_it := check_same k "run" 0;
-    let edit := check_same k "preview" 0;
-    let refused := check_same k "reject" 0;
-    let accepts := check_same k "accept" 0;
-    let positive := either run_it (either edit accepts);
-    let known := either tree_only (either positive refused);
-    let _ := check_require id known "unknown observation";
-    let _ := phase_status id ck (either positive refused);
-    let _ := phase_status id ex run_it;
-    let _ := phase_status id ed edit;
-    let _ := check_require id (agrees (0 < (size ty)) positive) "inferred type";
-    let value := either tree_only (either run_it edit);
-    let _ := check_require id (agrees (0 < (size v)) value) "result";
-    match either refused broken with
-      | false -> check_require id (check_same reason "none" 0) "unexpected reason"
-      | true -> (
-        let _ := check_require id (0 < (size at)) "missing target";
-        let _ := check_require id (0 < (size msg)) "missing message";
-        check_require id (opposite (check_same reason "none" 0)) "missing reason"
-      )
-  )
-
-let replay_case :=
-  | (b out : bytes) (fixture (id, src, status, goal) : fixture) : u32 -> (
-    let _ := validate id status goal;
-    let oracle (k, ty, v, reason, at, msg) := goal;
-    let broken := check_same k "recover" 0;
-    let tree_only := either broken (check_same k "tree" 0);
-    let seen := parsed_tree id b out src (opposite broken) observe_spelled;
-    let _ := check_require id (opposite (output_overflowed out)) "tree overflow";
-    let _ := check_put id;
-    match tree_only with
-      | true -> match check_same seen v 0 with
-        | true -> check_put " pass tree\n"
-        | false -> show_tree id seen v
-      | false -> (
-        let _ := check_put " parsed pending ";
-        let _ := check_put k;
-        write 10
-      )
-  )
-
-let suite_input :=
-  | (b : bytes) (i : u32) : u32 -> (
+// A byte of the requests. They never end inside a request.
+let request_byte :=
+  | (_ : u32) : u32 -> (
     let c := read 0;
-    match c with
-      | 4294967295 -> i
-      | _ -> (
-        let _ := check_require "suite" (i < syntax_source_limit) "too large";
-        let _ := put (b, syntax_source_base + i, c);
-        suite_input b (i + 1)
+    let _ := check_require "requests" (c < 256) "cut short";
+    c
+  )
+
+let request_fill :=
+  | (text : bytes) (i : u32) : u32 -> match i < (size text) with
+    | false -> i
+    | true  -> (
+      let _ := put (text, i, request_byte 0);
+      request_fill text (i + 1)
+    )
+
+let request_text :=
+  | (_ : u32) : bytes -> (
+    let low := request_byte 0;
+    let high := request_byte 0;
+    let text := alloc (low + (256 * high));
+    let _ := request_fill text 0;
+    text
+  )
+
+let spelled_at :=
+  | (b text : bytes) (start i : u32) : bool -> match i < (size text) with
+    | false -> true
+    | true  -> match (source_byte b (start + i)) == (get (text, i)) with
+      | true  -> spelled_at b text start (i + 1)
+      | false -> false
+
+let names_target :=
+  | (b : bytes) (name : u32) : bool -> (
+    let start := node_start b name;
+    match ((node_end b name) - start) == 6 with
+      | true  -> spelled_at b "target" start 0
+      | false -> false
+  )
+
+// The declaration of target among the top-level nodes from node, or zero.
+let target_from :=
+  | (b : bytes) (node : u32) : u32 -> match node with
+    | 0 -> 0
+    | _ -> match (node_kind b node) == tree_declaration with
+      | false -> target_from b (next_sibling b node)
+      | true  -> match names_target b (first_child b node) with
+        | true  -> node
+        | false -> target_from b (next_sibling b node)
+
+// The type that target is declared with, as a spelled tree, or empty when
+// the declaration states none. A declaration holds its name, an optional
+// signature and its value.
+let declared_type :=
+  | (id b out : bytes) (root : u32) : bytes -> (
+    let declaration := target_from b (first_child b root);
+    let _ := check_require id (0 < declaration) "no target";
+    let later := target_from b (next_sibling b declaration);
+    let _ := check_require id (later == 0) "two targets";
+    let signature := next_sibling b (first_child b declaration);
+    match (node_kind b signature) == tree_signature with
+      | false -> ""
+      | true  -> (
+        let _ := syntax_observe b out observe_spelled (first_child b signature);
+        format_copy out
       )
   )
 
-let replay_all :=
-  | (case_reader (data, pos, scratch) : case_reader) (b out : bytes)
-    (n : u32) : u32 -> match token_kind data (load_word pos 0) with
-    | 0 -> check_require "suite" (n == 8) "expected eight cases"
-    | _ -> (
-      let r := case_reader (data, pos, scratch);
-      let _ := replay_case b out (read_case r);
-      replay_all r b out (n + 1)
-    )
+// A source that a check observes must parse completely.
+let parsed_root :=
+  | (id b source : bytes) : u32 -> (
+    let root := syntax_parse_text b source;
+    let _ := check_require id (0 < root) "parse failed";
+    let _ := check_require id (syntax_complete b) "recovered source";
+    root
+  )
 
-let save_tokens :=
-  | (b dst : bytes) (i n : u32) : u32 -> match i < n with
-    | false -> i
-    | true -> (
-      let _ := put (dst, i, get (b, i));
-      save_tokens b dst (i + 1) n
-    )
+// Compare the declared type of target with the context, parsed on its own.
+let replay_context :=
+  | (id b out source context : bytes) : bytes -> (
+    let declared := declared_type id b out (parsed_root id b source);
+    let wanted := match size context with
+      | 0 -> ""
+      | _ -> parsed_tree id b out context true observe_spelled;
+    let _ := check_require id (check_same declared wanted 0) "context differs";
+    match size declared with
+      | 0 -> " parsed, untyped target"
+      | _ -> check_join " parsed, target : " declared
+  )
+
+let replay_tree :=
+  | (id b out source tree : bytes) (complete : bool) : bytes -> (
+    let seen := parsed_tree id b out source complete observe_spelled;
+    let _ := check_require id (opposite (output_overflowed out)) "tree overflow";
+    let _ := match check_same seen tree 0 with
+      | true  -> 0
+      | false -> show_tree id seen tree;
+    match complete with
+      | true  -> " tree pass"
+      | false -> " tree pass, recovered"
+  )
+
+let request_kind :=
+  | (kind : u32) : bool -> match kind with
+    | 116 -> true
+    | 114 -> true
+    | 99  -> true
+    | _   -> false
+
+// Print what the replay observed once every check of the case holds.
+let replay_requests :=
+  | (b out : bytes) (count : u32) : u32 -> (
+    let kind := read 0;
+    match kind == 4294967295 with
+      | true  -> count
+      | false -> (
+        let _ := check_require "requests" (request_kind kind) "unknown kind";
+        let id := request_text 0;
+        let source := request_text 0;
+        let wanted := request_text 0;
+        let observed := match kind with
+          | 116 -> replay_tree id b out source wanted true
+          | 114 -> replay_tree id b out source wanted false
+          | _   -> replay_context id b out source wanted;
+        let _ := check_put id;
+        let _ := check_put observed;
+        let _ := write 10;
+        replay_requests b out (count + 1)
+      )
+  )
 
 let main :=
   | (_ : u32) -> (
-    let data := alloc syntax_arena_size;
-    let root := syntax_parse data (suite_input data 0);
-    let _ := check_require "suite" (0 < root) "invalid input";
-    let _ := check_require "suite" (syntax_complete data) "recovered suite";
-    let pos := alloc 4;
-    let _ := store_word pos 0 0;
-    // Save only source and tokens. Reuse the node arena for each input.
-    let length := token_row (token_count data);
-    let saved := alloc length;
-    let _ := save_tokens data saved 0 length;
-    let r := case_reader (saved, pos, alloc 8192);
-    replay_all r data (alloc 8192) 0
+    let count := replay_requests (alloc syntax_arena_size) (alloc 8192) 0;
+    check_require "requests" (0 < count) "no cases"
   )

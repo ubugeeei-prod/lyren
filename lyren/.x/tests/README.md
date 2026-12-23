@@ -3,9 +3,10 @@
 Start with the [task loop](../../../.agents/skills/lyren-conformance/SKILL.md).
 The [specification](../spec/README.md) owns the rules. A case
 owns its input and expected observations. Replay owns the measured result.
-The status product in a case records the required adapter coverage at
-this revision. A claimed pass must be reproduced. A skipped phase is
-inapplicable. A pending phase needs an adapter. Neither earns a pass.
+The status in each phase of a case records the required adapter coverage
+at this revision. A claimed pass must be reproduced. A phase that a case
+leaves out is inapplicable. A pending phase needs an adapter. Neither
+earns a pass.
 
 ## Where to add a case
 
@@ -67,29 +68,73 @@ shards never changes its ID.
 ## Authoring
 
 Use the next-dialect products in
-[shapes.lr](inference/application/shapes.lr). Each source is
+[constraints.lr](inference/application/constraints.lr). Each source is
 self-contained. The [reader](../runner/ir.lr) parses data without running its
 declarations. Raw multiline strings preserve embedded escapes. Use a
 longer delimiter around an embedded triple quote. Keep invalid UTF-8 as
 a byte fixture in the [binary-safe corpus](../../../tests/README.md).
 
-- A tree compares the entire observation. Recovery must preserve siblings.
-- Accept requires checking and comparing the inferred type of `target`
-  by conversion. Run also compares the resulting value. Keep effects,
-  drops and allocation traces separate when observable.
-- Reject requires successful parsing and the intended failed obligation.
-  Compare the reason and source target. Message text is illustrative.
-  A parser error, crash, timeout, unsupported feature or unrelated error
-  never satisfies a negative case.
-- Preview checks the original type, then the specified edits in order
-  against clean sessions. Check surviving candidates after evidence disappears.
+A case is an ID, a source and one product for each phase it observes,
+in this order. A phase without a product does not apply.
 
-The [replay](../runner/replay.lr) currently checks syntax, exact trees and the
-shape of expectations. Only the syntax phase may claim pass. Recovery
-checks the missing node, independent of diagnostic prose. The semantic
-observations remain pending. The bootstrap host uses one arena. Keep each
-existing shard at eight cases until its count guard is updated. Use a
-fresh process per shard. Never trim an input to evade a resource limit.
+```lr
+let output := (
+  id := "INF.APP.010",
+  source := raw """
+    let apply : (a -> b) -> a -> b :=
+      | f x -> f x
+
+    let pick :=
+      | (x : u8)  : bool -> true
+      | (x : u32) : u32  -> x
+
+    let target : bool := apply pick 7
+    """,
+  check := (
+    status := pending,
+    context := "bool",
+    verdict := reject,
+    rule := ambiguous_input,
+    at := (line := 8, text := "pick"),
+    message := "Specify the input of pick. Both u8 and u32 remain possible.",
+  ),
+)
+```
+
+- `syntax := (status, tree)` compares the entire spelled tree. A
+  recovered source adds the `rule`, `at` and `message` of the missing
+  node it stands for. Recovery must preserve siblings.
+- `check := (status, context, verdict, ...)` gives the type `target` is
+  declared with as `context`, empty when it has none. Accept adds the
+  exact `inferred` type of `target`, compared by conversion. Reject adds
+  the failed obligation as `rule`, where it fails as `at` and an
+  illustrative `message`. A parser error, crash, timeout, unsupported
+  feature or unrelated error never satisfies a negative case.
+- `execute := (status, value)` and `editor := (status, at, preview,
+  message)` follow only an accepted check. Run compares the resulting
+  value. Keep effects, drops and allocation traces separate when
+  observable. Preview checks the original type, then the specified edits
+  in order against clean sessions. Check surviving candidates after
+  evidence disappears.
+- `at := (line, text)` counts lines from 1 in the decoded source and
+  names the first occurrence of `text` on that line.
+
+A case observes either a tree or a check. The parser has an adapter, so
+a syntax claim says `pass`. Every other phase stays `pending` until an
+adapter observes it. Neither a pending nor a missing phase earns a pass.
+
+[cases.lr](../runner/cases.lr) is the only reader of case data. It reads
+each shard with the lexer alone and checks every case before any replay:
+the ID is DOMAIN.FAMILY.NNN in the family of the shard's first case, each
+`at` lies on its line, and each claim fits its phase. Request `T` lists
+one shard, request `U` reads the lists of all shards and requires each
+ID once, and request `R` writes what an adapter must observe. The
+[replay](../runner/replay.lr) reads those requests with the parser,
+compares every tree and requires every other source to parse completely,
+with `target` declared once at its `context`. Each request runs once per
+shard in a fresh process. A shard holds at most 65,535 bytes and each
+decoded string 8,184. A longer one stops the reader, never a truncated
+copy. Never trim an input to evade a resource limit.
 
 ## Reproduce
 
@@ -106,20 +151,25 @@ seed=lyren/bootstrap/b0/mlir/linux0.static
 chmod 700 "$work/c0"
 "$work/c0" < lyren/build/native/bind_input.lr | "$seed" > "$work/trim"
 chmod 700 "$work/trim"
-common=(lyren/syntax/{arena,lexer,expressions,groups,clauses,output,observe}.lr)
+lexer=(lyren/syntax/{arena,lexer}.lr)
+common=("${lexer[@]}" lyren/syntax/{expressions,groups,clauses,output,observe}.lr)
 helpers=(tests/compiler/syntax/{checks,trees}.lr)
-cat "${common[@]}" lyren/syntax/text.lr "${helpers[@]}" lyren/.x/runner/{ir,replay}.lr |
+cat "${lexer[@]}" lyren/syntax/{output,text}.lr tests/compiler/syntax/checks.lr \
+  lyren/.x/runner/{ir,cases}.lr | "$work/c0" | "$seed" > "$work/cases"
+cat "${common[@]}" "${helpers[@]}" lyren/.x/runner/replay.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/replay"
 cat "${common[@]}" "${helpers[@]}" lyren/.x/runner/matrix.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/matrix"
-chmod 700 "$work/replay" "$work/matrix"
+chmod 700 "$work/cases" "$work/replay" "$work/matrix"
 "$work/matrix"
-for shard in lyren/.x/tests/inference/{application,constructors,indices}/*.lr lyren/.x/tests/ownership/evidence/*.lr; do
-  "$work/replay" < "$shard" >> "$work/cases.log"
+printf U > "$work/lists"
+families=(inference/{application,constructors,indices} ownership/evidence)
+for shard in "${families[@]/#/lyren/.x/tests/}"/*.lr; do
+  printf T | cat - "$shard" | "$work/cases" | tee -a "$work/lists"
+  printf R | cat - "$shard" | "$work/cases" > "$work/requests"
+  "$work/replay" < "$work/requests"
 done
-cat "$work/cases.log"
-cut -d' ' -f1 "$work/cases.log" | sort | uniq -d > "$work/duplicate"
-test ! -s "$work/duplicate"
+"$work/cases" < "$work/lists"
 ```
 
 Count unique obligations by phase, including pending ones. Report failed,

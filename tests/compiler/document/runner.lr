@@ -300,47 +300,81 @@ let syntax_bars_suite :=
     out (must_run (relaid, bars_input, 0))
   )
 
-// Replay one shard of a family in a fresh process, so the arena of the
-// reader holds a single shard. Spell the root once: each literal byte
-// costs instructions in this program.
+// The conformance shards, relative to lyren/.x/tests/, then an empty name.
 let conformance_shard :=
-  | (suite : u32, family : bytes, shard : bytes) -> (
-    let root := literal "lyren/.x/tests/";
-    out (must_run (suite, cat (root, literal family, literal shard), 0))
+  | (0 : u32)  -> "inference/application/shapes.lr"
+  | (1 : u32)  -> "inference/application/constraints.lr"
+  | (2 : u32)  -> "inference/application/boundaries.lr"
+  | (3 : u32)  -> "inference/constructors/explicit.lr"
+  | (4 : u32)  -> "inference/constructors/recovery.lr"
+  | (5 : u32)  -> "inference/constructors/constraints.lr"
+  | (6 : u32)  -> "inference/indices/affine.lr"
+  | (7 : u32)  -> "inference/indices/squares.lr"
+  | (8 : u32)  -> "inference/indices/systems.lr"
+  | (9 : u32)  -> "inference/indices/symbolic.lr"
+  | (10 : u32) -> "inference/indices/retention.lr"
+  | (11 : u32) -> "ownership/evidence/stores.lr"
+  | (12 : u32) -> "ownership/evidence/places.lr"
+  | (13 : u32) -> "ownership/evidence/joins.lr"
+  | (14 : u32) -> "ownership/evidence/guards.lr"
+  | (_ : u32)  -> ""
+
+// Run cases.lr with a request on one shard, in a fresh process so the
+// arena holds a single shard.
+let conformance_cases :=
+  | (cases : u32, request : bytes, shard : u32) -> (
+    let path := append (literal "lyren/.x/tests/", literal (conformance_shard shard));
+    run_filter (cases, append (literal request, file path))
   )
 
-// Case data stays in the next dialect. Only the reader is a C0 program.
+// Check and list every shard from shard with request T, then replay what
+// request R writes for it, and append each list to lists.
+let conformance_shards :=
+  | (cases : u32, replay : u32, shard : u32, lists : u32) : u32 ->
+    match size (conformance_shard shard) with
+      | 0 -> lists
+      | _ -> (
+        let listed := conformance_cases (cases, "T", shard);
+        let _ := out listed;
+        let _ := out (run_filter (replay, conformance_cases (cases, "R", shard)));
+        conformance_shards (cases, replay, shard + 1, append (lists, listed))
+      )
+
+// A program of lyren/.x/runner/ in a slot of its own, so cases.lr and the
+// replay both stay built while every shard runs through them.
+let conformance_program :=
+  | (tools : u32, sources : u32, slot : bytes, leaf : bytes) -> (
+    let entry := append (literal "lyren/.x/runner/", literal leaf);
+    let _ := assemble (tools, slot, append (sources, entry));
+    under (tools, slot)
+  )
+
+// Case data stays in the next dialect, and cases.lr alone reads it, with
+// the lexer. It lists every case once each is checked, writes what the
+// replay must observe, and requires each ID once across the lists. The
+// replay takes the parser to compare trees and contexts.
 let conformance_suite :=
   | (tools : u32) -> (
-    let parser := next_parser (next_syntax_path "arena.lr\t");
-    let buffered := append (parser, next_syntax_path "output.lr\t");
-    let seen := append (buffered, next_syntax_path "observe.lr\t");
-    let content := append (seen, next_syntax_path "text.lr\t");
+    let arena := next_syntax_path "arena.lr\t";
+    let lexed := append (arena, next_syntax_path "lexer.lr\t");
+    let buffered := append (lexed, next_syntax_path "output.lr\t");
+    let decoded := append (buffered, next_syntax_path "text.lr\t");
+    let reader := literal "tests/compiler/syntax/checks.lr\tlyren/.x/runner/ir.lr\t";
+    let checking := append (decoded, reader);
+    let cases := conformance_program (tools, checking, "case-check", "cases.lr");
+    let parser := next_parser arena;
+    let parsed := append (parser, next_syntax_path "output.lr\t");
+    let seen := append (parsed, next_syntax_path "observe.lr\t");
     let helpers := "tests/compiler/syntax/checks.lr\ttests/compiler/syntax/trees.lr\t";
-    let product := program (tools, append (seen, literal helpers),
-      "lyren/.x/runner/matrix.lr");
+    let observing := append (seen, literal helpers);
+    let product := program (tools, observing, "lyren/.x/runner/matrix.lr");
     let _ := out (must_run (product, 0, 0));
-    let sources := cat (content, literal helpers, literal "lyren/.x/runner/ir.lr\t");
-    let suite := program (tools, sources, "lyren/.x/runner/replay.lr");
-    let inference := "inference/application/";
-    let _ := conformance_shard (suite, inference, "shapes.lr");
-    let _ := conformance_shard (suite, inference, "constraints.lr");
-    let _ := conformance_shard (suite, inference, "boundaries.lr");
-    let kinds := "inference/constructors/";
-    let _ := conformance_shard (suite, kinds, "explicit.lr");
-    let _ := conformance_shard (suite, kinds, "recovery.lr");
-    let _ := conformance_shard (suite, kinds, "constraints.lr");
-    let indices := "inference/indices/";
-    let _ := conformance_shard (suite, indices, "affine.lr");
-    let _ := conformance_shard (suite, indices, "squares.lr");
-    let _ := conformance_shard (suite, indices, "systems.lr");
-    let _ := conformance_shard (suite, indices, "symbolic.lr");
-    let _ := conformance_shard (suite, indices, "retention.lr");
-    let facts := "ownership/evidence/";
-    let _ := conformance_shard (suite, facts, "stores.lr");
-    let _ := conformance_shard (suite, facts, "places.lr");
-    let _ := conformance_shard (suite, facts, "joins.lr");
-    conformance_shard (suite, facts, "guards.lr")
+    let replay := conformance_program (tools, observing, "case-replay", "replay.lr");
+    let lists := conformance_shards (cases, replay, 0, literal "U");
+    let unique := run_filter (cases, lists);
+    let _ := out unique;
+    let counted := "conformance: 120 unique IDs\n";
+    ensure (is (unique, counted), "Conformance case IDs changed.\n")
   )
 
 // The parser, its output buffer and its observation without the layout,
