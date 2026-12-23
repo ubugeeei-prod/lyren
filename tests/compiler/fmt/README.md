@@ -50,7 +50,10 @@ keeps every byte, so an application whose only group lies in the hole of
 a string stays on its line too; a copy of the filter that visited the
 expressions in holes broke that line after the string. On main before
 the width pass, six of these lines took 89 to 121 columns, and before
-header continuation three headers took 91 to 107.
+header continuation three headers took 91 to 107. The last two end in
+the name `raw`, whose string the layout writes on the next line: at 79
+columns the line stays, and at 89 its group breaks. A width pass that
+counted the string on the line of `raw` broke the first one too.
 
 The record fixture breaks a record type after `new`, a record value with
 a signature, written over three lines, and one without a trailing

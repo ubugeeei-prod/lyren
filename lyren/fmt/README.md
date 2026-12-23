@@ -151,7 +151,9 @@ in and breaks each line that passes 88 columns where the tree offers a
 break. It counts columns as arrow alignment does, two for a wide
 character such as kana or Han, as in
 [columns.lr](../../tests/compiler/fmt/columns.lr). A trailing comment
-does not count, as in the [width rule](../../.x/lint/code_width.lr).
+does not count, as in the [width rule](../../.x/lint/code_width.lr). A
+line ends wherever the layout writes a break, also before a string that
+follows the name `raw`, which the layout keeps on a line of its own.
 
 - A clause list whose lines do not all fit gives up its arrow alignment.
 - A clause header that passes the limit fills its line pattern by
