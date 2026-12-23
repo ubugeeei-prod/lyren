@@ -427,10 +427,10 @@ uncertain region is never rewritten.
   Asian Width marks wide or fullwidth, such as kana, Han, Hangul or a
   fullwidth form, takes two, so `| ユーザー -> 1` lines up with
   `| id       -> 2`. A comment inside a header keeps the list unaligned.
-- A group that contains a clause list, a match, a sequence or a sum puts
-  each element on its own line one level in and closes on the line that
-  opened it. Each constructor of a sum starts its own line, with the bars
-  aligned. Any other group stays on its line.
+- A group that contains a clause list, a match, a sequence, a sum or a
+  comment puts each element on its own line one level in and closes on the
+  line that opened it. Each constructor of a sum starts its own line, with
+  the bars aligned. Any other group stays on its line.
 - One space separates tokens on a line, except after an opening delimiter
   and before a closing one, a comma or a semicolon, and around the dot of
   a selection. An index and a `?` keep against what they apply to. A dot

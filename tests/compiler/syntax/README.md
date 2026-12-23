@@ -428,14 +428,14 @@ closing quotes need, `x.0 . 1` lays out as `x.0 .1` and `0x1 . f` as
 `0x1 .f`, while `x.0.size`, `1.f` and `"a"?` close up. Five keep a string
 on the line after the name `raw`, an argument as in `(app raw "x")`, on a
 line of its own, also in a group and in a header, which stays unaligned,
-while `raw "x"` stays a raw string and `raw x` joins its line. Five place
-comments: before a closing delimiter on its own line, in a nested
-sequence, a sum and brackets, a comment stays one level in with the
-elements, before a sibling bar it takes the bar's line and at the end of
-input the margin. Last, for `syntax_grapheme`, e and U+0301 is one name
-of 3 bytes, 2 scalars, which the program counts as the bytes that
-continue none, and 1 grapheme by the layout's count. The runner checks
-`lexical: 27 layouts at a fixed point, a grapheme of 2 scalars`.
+while `raw "x"` stays a raw string and `raw x` joins its line. Before a
+line-starting close five comments stay one level in, in a sequence, a sum
+and brackets, and keep a bar's line or the margin at the end. Three break
+a group holding a comment, a call, a pair and the groups around a nested
+one, while `(y)` stays. Last, `syntax_grapheme`'s e and U+0301 is one
+name of 3 bytes, 2 scalars, the bytes that continue none, and 1 grapheme
+by the layout's count. The runner checks
+`lexical: 30 layouts at a fixed point, a grapheme of 2 scalars`.
 
 ## Brackets
 
