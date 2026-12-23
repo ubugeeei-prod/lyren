@@ -58,11 +58,13 @@ three quotes and a line break, holds printable ASCII and spaces without
 three quotes in a row, and closes on a line of spaces and three quotes.
 Every content line starts with that indentation or is blank, and the
 last line break belongs to the delimiter, as `syntax_contents` in
-[text.lr](../../../syntax/text.lr) reads it. A shard has at most 65,535
-bytes. A refusal names the shard and line on standard error and stops
-the run before any audit or adapter. Sources with tabs, carriage
-returns, bytes above 127 or a value with escapes stay in
-[tests/cases](../../../../tests/cases/) until the reader decodes them.
+[text.lr](../../../syntax/text.lr) reads it. [ids.lr](ids.lr) checks the
+shape of every ID, keeps each case ID once and each case in its shard's
+family. A shard has at most 65,535 bytes. A refusal names the shard and
+line on standard error and stops the run before any audit or adapter.
+Sources with tabs, carriage returns, bytes above 127 or a value with
+escapes stay in [tests/cases](../../../../tests/cases/) until the reader
+decodes them.
 
 ## Replay
 
