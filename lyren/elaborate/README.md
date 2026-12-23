@@ -398,7 +398,7 @@ to the checker only once the filter accepts it. Concatenate
 table, scope rules, limits and verdicts without any type, then these
 files and [recursion.lr](recursion.lr) for the filter. The checker's
 effect sets, moved states and default resolutions stay in its own files,
-so this unit does not carry them. Trimmed, it takes 81,625 bytes.
+so this unit does not carry them. Trimmed, it takes 81,804 bytes.
 
 1. [groups.lr](groups.lr) holds the filter's arena and reads what each
    declaration is: a sum, which declares its constructors as names of
@@ -473,8 +473,10 @@ the family's parameters, as `tree a` must in `| a -> ( ... )`, is not
 checked yet. A family split into one clause per index, as D04 allows in
 `| a 0 -> ( | nil ) | a (succ n) -> ( | cons (a, ilist a n) )`, is no
 function, yet the filter does not read its constructors or their
-positivity: a clause list whose first clause yields a sum is unsupported
-`type`, so neither a function's checks nor a false acceptance apply.
+positivity: a clause list any of whose clauses yields a sum is
+unsupported `type`, so neither a function's checks nor a false
+acceptance apply. That clause may follow one that yields another type,
+as `| 0 -> u32 | (succ n) -> ( | mk (bad n -> u32) )` does.
 
 A group of functions is total when the filter certifies it, and
 otherwise it retains `diverge`: such a definition may run, yet it never

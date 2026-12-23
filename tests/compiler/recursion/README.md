@@ -118,6 +118,8 @@ the checker.
 | [clause_whole](cases/clause_whole.lr) | same | An input pattern `m` binds the whole input, so `drain m` keeps its size. |
 | [split_family](cases/split_family.lr) | tree | A family split into one clause per index is no function: unsupported `type`. |
 | [split_negative](cases/split_negative.lr) | negative | The same form with a field `bad n -> u32` is not accepted either. |
+| [split_later](cases/split_later.lr) | negative | Nor is it when only the second clause yields the sum, after `\| zero -> u32`. |
+| [grouped_clause](cases/grouped_clause.lr) | subterm | A later clause `(drain n)` in parentheses is no sum: `drain` stays a total function. |
 
 ## Controls
 
@@ -173,6 +175,9 @@ Each of these changes made the replay fail.
 - Reading a family split on its indices as a function: case split_family
   becomes `accepted inductive nat diverge ilist; unsupported expression`,
   `verdict: names another rule`.
+- Looking for a sum in the first clause only: case split_later becomes
+  `accepted inductive nat total bad; unsupported expression`, `verdict:
+  names another rule`.
 
 ## Run on Apple silicon
 
@@ -200,8 +205,8 @@ printf C | cat - image | ./checker
 printf R | cat - image | ./evaluator
 ```
 
-The trimmed group filter takes 81,625 of C0's 81,919 input bytes. On
+The trimmed group filter takes 81,804 of C0's 81,919 input bytes. On
 darwin-01 a replica of the suite's harness, whose `build` links Mach-O
-objects with the system linker, ran the whole suite in 14.0 s while
-other builds shared the machine, including six compilations and 76
+objects with the system linker, ran the whole suite in 10.6 s while
+other builds shared the machine, including six compilations and 78
 programs.
