@@ -27,19 +27,22 @@ verdict arose.
 
 A scenario row states its expectation in words. Its realization in
 [scenarios.jsonl](scenarios.jsonl) has the same id, an expression and the
-observation those words describe, and runs like an event row.
+observation those words describe, and runs like an event row. The stage
+rows of placement.jsonl keep the stage spelling `alloc.in r e`. The
+realizations and the adjacent cases spell its target, `with (alloc r) (e)`,
+and the block form `let _ := with (alloc r);`.
 
 | Row | Words | Realization | Observed |
 | --- | --- | --- | --- |
-| restore | only s supplies the final leaf | under `with alloc s`, an `attempt` around `alloc.in r (sample ())` with r empty, then `leaf 7` | `r!1 s+7`, heap 0, success |
-| strict | one s slot before entry to store | under `with alloc s`, `store r (leaf 42)` where `store` builds `node (t, leaf 0)` in its provider input | `s+42 r+0 r+N`, heap 0, success |
-| provider_once | one event before any child request | `alloc.in (pick ()) (sample ())` where `pick` records one failed request on an empty `probe`, then gives `r` | `probe!0 r+1 r+2 r+N`, heap 0, success |
-| no_heap | accept with capacity and failure tracked | `alloc.in r (sample ())` under `no_heap`; case no_heap_full runs it with two slots | `r+1 r+2 r+N`, heap 0, success; with two slots fail oom |
-| no_alloc | reject dynamic slot request | `alloc.in r (sample ())` under `no_alloc` | rejected effect |
+| restore | only s supplies the final leaf | under `with (alloc s);`, an `attempt` around `with (alloc r) (sample ())` with r empty, then `leaf 7` | `r!1 s+7`, heap 0, success |
+| strict | one s slot before entry to store | under `with (alloc s);`, `store r (leaf 42)` where `store` builds `node (t, leaf 0)` in its provider input | `s+42 r+0 r+N`, heap 0, success |
+| provider_once | one event before any child request | `with (alloc (pick ())) (sample ())` where `pick` records one failed request on an empty `probe`, then gives `r` | `probe!0 r+1 r+2 r+N`, heap 0, success |
+| no_heap | accept with capacity and failure tracked | `with (alloc r) (sample ())` under `no_heap`; case no_heap_full runs it with two slots | `r+1 r+2 r+N`, heap 0, success; with two slots fail oom |
+| no_alloc | reject dynamic slot request | `with (alloc r) (sample ())` under `no_alloc` | rejected effect |
 | escape | reject region escape | under a local `let a := arena 1;`, a root in r with its first child in a | rejected region |
-| rehome | reject region escape | a leaf built in a local arena, then `alloc.in r x` | rejected region |
-| lifetime | retain dependency on caller region | `build r` with `build := \| (p : provider) -> (let _ := with alloc p; sample ())`; case lifetime_local passes a local arena instead | `r+1 r+2 r+N`, heap 0, success; with a local arena rejected region |
-| reserve | initializer not entered | `alloc.in r (box.init (alloc.in s (leaf 1)))` with r empty; case strict_reserve uses `box` instead | `r!N`, heap 0, fail oom; with `box` `s+1 r!N s-1` |
+| rehome | reject region escape | a leaf built in a local arena, then `with (alloc r) (x)` | rejected region |
+| lifetime | retain dependency on caller region | `build r` with `build := \| (p : provider) -> (let _ := with (alloc p); sample ())`; case lifetime_local passes a local arena instead | `r+1 r+2 r+N`, heap 0, success; with a local arena rejected region |
+| reserve | initializer not entered | `with (alloc r) (box.init (with (alloc s) (leaf 1)))` with r empty; case strict_reserve uses `box` instead | `r!N`, heap 0, fail oom; with `box` `s+1 r!N s-1` |
 
 The replay never chooses a program or an answer by id. It reads each
 row's expression and expect. A row the generator does not support is
@@ -97,15 +100,15 @@ gap passes as one of these rejections.
 | held | first | A failure drops a held local. |
 | discarded | held | A discarded local is dropped at once, and a failed call then undoes nothing more. |
 | subtree | parent | A built subtree is dropped whole, its fields right to left. |
-| heap | direct | Without `alloc.in` the heap serves the request and counts it. |
-| restored | nested | The heap serves again once `alloc.in` restored it. |
+| heap | direct | Without a scope the heap serves the request and counts it. |
+| restored | nested | The heap serves again once the scope restored it. |
 | widest | direct | The largest `u32` payload. |
 | range | widest | One past it is a type error. |
 | twice | children | A moved local cannot move again. |
 | unknown | direct | An undeclared provider is out of scope. |
 | payload | call | A word cannot fill a tree field. |
 | instance | direct | A tree in a field of the parameter is unsupported, not rejected. |
-| block_nested | block | `alloc.in s` inside the block form, then `r` again. |
+| block_nested | block | A scope of `s` inside the block form, then `r` again. |
 | block_failure | block | A failed block restores the heap before `leaf 9`. |
 | attempt_ok | restore | A discarded successful result drops its value. |
 | named_handler | block | Binding the handler's input by name is unsupported. |
@@ -118,16 +121,16 @@ gap passes as one of these rejections.
 | partial | strict | A missing argument is a partial application, unsupported. |
 | provider_field | provider_once | A constructor field of type `provider` is unsupported. |
 | no_heap_full | no_heap | Under `no_heap` the arena still fails and cleans up: `r+1 r+2 r!N r-2 r-1`. |
-| no_heap_block | no_heap | The block form installs a provider as `alloc.in` does. |
+| no_heap_block | no_heap | The block form installs a provider as a scope does. |
 | no_heap_ambient | no_heap | `sample ()` with no installed provider would use the heap: rejected effect. |
 | no_heap_unreached | no_heap | A function main never calls may request from the heap. |
-| no_alloc_word | no_alloc | `alloc.in r (u32 3)` requests nothing and is accepted. |
+| no_alloc_word | no_alloc | `with (alloc r) (u32 3)` requests nothing and is accepted. |
 | no_alloc_unreached | no_alloc | A function main never calls may request a slot. |
 | local_use | escape | A local arena's leaf is dropped inside its scope: `a+1 a-1 r+2`. |
 | local_tree | rehome | A tree built in a local arena is dropped before the arena closes. |
 | local_failure | escape | A full local arena fails, and its held leaf is dropped before it closes. |
 | provider_escape | escape | A local provider itself cannot leave its scope. |
-| ambient_escape | lifetime | `sample ()` under `with alloc a` reaches the local arena through its caller's provider. |
+| ambient_escape | lifetime | `sample ()` under `with (alloc a);` reaches the local arena through its caller's provider. |
 | lifetime_local | lifetime | `build a` with a local arena reaches it through the input. |
 | strict_reserve | reserve | `box` evaluates its value first, so s grants and cleans up the leaf. |
 | init_order | reserve | `box.init` reserves the box before its value: `r+N r+1`. |

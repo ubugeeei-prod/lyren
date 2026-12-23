@@ -1,9 +1,9 @@
 # Placement scenario programs
 
 [Handler targets](handlers.jsonl) use the same tree, arenas and event
-conventions as the stage rows. They are pending next-dialect cases.
-Matching IDs share the expected trace, including cleanup after a failed
-parent request. The reuse case assumes a reusable arena handler. The
+conventions as the stage rows, and the placement replay runs them after
+those. Matching IDs share the expected trace, including cleanup after a
+failed parent request. The reuse case assumes a reusable arena handler. The
 escape case returns a handler borrowing a block-local arena. Rejection
 rules describe semantic observations independently of diagnostic prose.
 
@@ -27,11 +27,11 @@ and runs it natively. The printed events must spell the row's expect.
 | parent | `r` has two slots | `r+1 r+2 r!N r-2 r-1`, heap 0, fail oom |
 | provider | `alloc.in r (u32 3)` without slots | no events, heap 0, success |
 | block | `let _ := with alloc r;` then `sample ()` | `r+1 r+2 r+N`, heap 0, success |
-| restore | [realized](../../../../tests/compiler/placement/scenarios.jsonl) with `attempt` under `with alloc s` | `r!1 s+7`, heap 0, success |
-| strict | realized as `store r (leaf 42)` under `with alloc s` | `s+42 r+0 r+N`, heap 0, success |
-| provider_once | realized as `alloc.in (pick ()) (sample ())` | `probe!0 r+1 r+2 r+N`, heap 0, success |
-| no_heap | realized as `alloc.in r (sample ())` under `no_heap` | `r+1 r+2 r+N`, heap 0, success |
-| no_alloc | realized as `alloc.in r (sample ())` under `no_alloc` | rejected effect |
+| restore | [realized](../../../../tests/compiler/placement/scenarios.jsonl) with `attempt` under `with (alloc s);` | `r!1 s+7`, heap 0, success |
+| strict | realized as `store r (leaf 42)` under `with (alloc s);` | `s+42 r+0 r+N`, heap 0, success |
+| provider_once | realized as `with (alloc (pick ())) (sample ())` | `probe!0 r+1 r+2 r+N`, heap 0, success |
+| no_heap | realized as `with (alloc r) (sample ())` under `no_heap` | `r+1 r+2 r+N`, heap 0, success |
+| no_alloc | realized as `with (alloc r) (sample ())` under `no_alloc` | rejected effect |
 | escape | realized with a child in a local arena | rejected region |
 | rehome | realized with a leaf moved out of a local arena | rejected region |
 | lifetime | realized as `build r` with a provider input | `r+1 r+2 r+N`, heap 0, success |
