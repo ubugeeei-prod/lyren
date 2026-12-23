@@ -215,6 +215,8 @@ gap passes as one of these rejections.
 | mirror_failure | recursion_failure | With four slots the second new leaf fails: the leaf arm drops its old leaf, the node arm the new one, `r!1 r-1 r-2`. |
 | take_left | match_value | An arm that takes one field drops the other, unnamed, at its end: `r-2`, and the result is the left leaf. |
 | consumed_subject | moved_subject | A local that a consuming match took is moved: rejected ownership at its next use. |
+| take_nested | mirror | A consuming match on a taken field takes that field's fields in turn: `r-2 r-1` from the inner arm, then `r-3` from the outer one. |
+| take_failure | mirror_failure | A request that fails after an arm took both fields drops them, newest first, and the freed node prints nothing: `r!9 r-2 r-1`. |
 
 ## Controls
 
@@ -302,6 +304,6 @@ ld -arch arm64 -platform_version macos 13.0 13.0 \
 ./suite LOWER0 "$PWD/work"
 ```
 
-The replay builds the parse filter and the generator, then 99 programs
-for 153 rows, and took 39 to 70 s, most of it in the system linker and
+The replay builds the parse filter and the generator, then 101 programs
+for 155 rows, and took 39 to 70 s, most of it in the system linker and
 the first run of each new executable.
