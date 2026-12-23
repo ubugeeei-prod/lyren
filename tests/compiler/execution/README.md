@@ -169,6 +169,8 @@ Each case changes one thing next to a row or another case.
 | [future_awaited_reader](cases/future_awaited_reader.lr) | future_kept_reader | Awaited first, the future keeps no reader, and `bump h` runs: `value 1`. |
 | [future_moved_reader](cases/future_moved_reader.lr) | future_kept_reader | `close h` moves `h` while the future that reads it is pending: `invalid 6` at that `h`. |
 | [future_awaited_move](cases/future_awaited_move.lr) | future_moved_reader | Awaited first, the future lets `close h` take `h`: `value 1`. |
+| [result_awaited](cases/result_awaited.lr) | future_awaited_reader | The future's call of `size`, whose result is written `u8`, gives an octet, and after the await `bump h` runs: `value 201`. Before: `unsupported 1`. |
+| [result_pending](cases/result_pending.lr) | future_kept_reader | The same sum in the other order calls `bump h` while the future reads `h`: `invalid 6` at the call. |
 | [lend_frames](cases/lend_frames.lr) | depth_within | The walk at the depth limit fits in B0's native frames, and the call then ends with `limit 7`. |
 | [capture_consume](cases/capture_consume.lr) | capture_resource | A called clause moves its owned handle into `use`. |
 | [capture_twice](cases/capture_twice.lr) | capture_consume | A second call finds the owned handle moved out: `invalid 1`. The checker accepts it. |
@@ -203,6 +205,7 @@ Each case changes one thing next to a row or another case.
 | [set_option](cases/set_option.lr) | set_numeral | `none` selects the option candidate over the Boolean one. |
 | [set_constant](cases/set_constant.lr) | set_numeral | `let big : u32 := 256` carries the width its signature writes, so `widen big` runs the `u32` clause: `value 2`. Before: `unsupported 2`. |
 | [set_constant_octet](cases/set_constant_octet.lr) | set_constant | Typed `u8`, the same numeral constant runs the `u8` clause: `value 1`. |
+| [set_result](cases/set_result.lr) | set_constant | The numeral of a clause whose result is written `u32` carries that width, so `widen (size ())` runs the `u32` clause: `value 2`. Before: `unsupported 2`. |
 | [set_function](cases/set_function.lr) | set_option | A function selects the candidate whose input is an arrow. |
 | [set_closure](cases/set_closure.lr) | set_order | A clause value of two candidates is a set too. |
 | [set_modes](cases/set_modes.lr) | set_order | Candidates that lend and take their argument unlike stay `unsupported 2`, before the argument runs. |
@@ -229,9 +232,11 @@ Each case changes one thing next to a row or another case.
 | [add_local_curried](cases/add_local_curried.lr) | add_local_call | For `f : u8 -> u8 -> u8` with both arguments supplied, the second arrow's result: 0. |
 | [add_local_effects](cases/add_local_effects.lr) | add_local_call | For `f : u8 -> u8 / log`, past the effect: the callback logs `called`, and the sum is 0. |
 | [add_local_untyped](cases/add_local_untyped.lr) | add_local_call | A match binder bound to a function has no type written after it, but its result `u8 200` and each sum carry the width: `(200 + 100) + 250` is 38 in octets. |
-| [add_relayed](cases/add_relayed.lr) | add_local_untyped | That binder's result for a bare numeral, which its context types, carries no width, so the addition stays `unsupported 1`. |
+| [add_relayed](cases/add_relayed.lr) | add_local_untyped | That binder's result for a bare numeral, which its context types, takes the width that the result type of the clause the call ran writes: 0. Before: `unsupported 1`. |
 | [add_match](cases/add_match.lr) | add_local_untyped | No width is written for a match, but the arm that runs gives `u8 255`, which carries it: 0. |
 | [add_sequence](cases/add_sequence.lr) | add_match | A sequence's last element `u8 255` carries its width: the addition logs `first`, then gives 0. |
+| [result_arm](cases/result_arm.lr) | add_result | A numeral that a clause whose result is written `u8` gives carries that width into an arm's binder: 200 + 100 is 44. Before: `unsupported 1`. |
+| [result_overload](cases/result_overload.lr) | result_arm | The clause that the `u64` argument selects writes `u64`, not the first clause's `u8`: `value 5000000000`. |
 
 ## Controls
 
@@ -426,6 +431,14 @@ Each of these changes made the replay fail when its cases were added.
   then stops as `unsupported 2`.
 - Making a sum that carries no width. Case add_local_untyped then stops
   as `unsupported 1` at its outer addition.
+- Before a call's value took the width of the result type that the clause
+  it ran writes, cases result_arm, result_overload, result_awaited and
+  add_relayed stopped as `unsupported 1`, and set_result as
+  `unsupported 2`.
+- Reading the result type of the callee's first clause, not of the one
+  that ran. Case result_overload then gives 0, an octet.
+- Making a new record for each such value instead of writing the width
+  into it. Case call_values then ends with `limit 5`.
 
 ## Run on Apple silicon
 
@@ -448,5 +461,5 @@ printf L | cat - image | ./evaluator
 ```
 
 On darwin-01 a replica of the suite's harness, whose `build` links
-Mach-O objects with the system linker, ran the whole suite in 15.6 s,
-including five compilations and 132 programs.
+Mach-O objects with the system linker, ran the whole suite in 13.0 s,
+including five compilations and 137 programs.

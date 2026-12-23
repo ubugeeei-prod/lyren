@@ -39,7 +39,7 @@ resolutions that the checker's request `E` wrote for the same image
 follow the image. Each must name an application in the image and a
 nominal declaration of the unit, the table must end the input and hold at
 most 256 records, or nothing runs and the filter prints
-`unsupported tree`. Trimmed, the filter takes 76,992 of C0's 81,919
+`unsupported tree`. Trimmed, the filter takes 77,002 of C0's 81,919
 bytes and 20,965 of its 21,999 tokens.
 
 ```text
@@ -178,7 +178,9 @@ the caller's scope, then runs the clause in a frame of its own. As
   made, or an addition, carries its width, see [Addition](#addition), and
   takes only an input of that scalar. So does a top-level number whose
   signature writes its scalar, as `let big : u32 := 256`, so `widen big`
-  runs the `u32` clause of `widen`. Where one head alone may take the
+  runs the `u32` clause of `widen`, and the value of a call whose clause
+  writes its result scalar, as `| () : u32 -> 256` for
+  `widen (size ())`. Where one head alone may take the
   value, it is the checker's choice. A value that two heads may take, as
   a numeral typed by its context, which a `u8` and a `u32` input both
   take, selects none, and the call is unsupported 2 rather than guessed.
@@ -235,11 +237,18 @@ at one type only, and an addition's sum carries the width it reduced by.
 So `describe (hours 3) + 1` is a `u32` addition when the hours candidate
 gives `u32 255`, `g (u8 255) + 1` is an octet one when `g` is an arm's
 binder, and so is a match or a sequence whose value is `u8 255`, as in
-`(log "first"; u8 255) + 1`. A numeral carries none, as the checker
-types it by its context, so an addition whose left value is a numeral
-that nothing written types, as `g 255` for that binder, stays
-unsupported 1 rather than guess the width. The left operand runs before
-that is known.
+`(log "first"; u8 255) + 1`. A call's value takes the width that the
+result type of the clause it ran writes, which the checker held the body
+to, so `g 255 + 1` is an octet addition when that clause is
+`| (x : u8) : u8 -> x`, and so is `x + u8 100` for the arm's binder of
+`match small () with | x -> ...` when small writes `u8`, or a future's
+awaited call of it. Of an overload set, the candidate that ran decides,
+not the first one. The width goes into the record, as `u8 n` writes it,
+so 5,555 such calls take no record more. A numeral carries none
+otherwise, as the checker types it by its context, so an addition whose
+left value is a numeral that nothing written types, as `g 255` when the
+clause writes no result type, stays unsupported 1 rather than guess the
+width. The left operand runs before that is known.
 
 ```lr
 let bump :=
@@ -500,7 +509,8 @@ value, products other than records, field projection, sums beyond
 a failure, destructors with effects, constructor clauses and top-level
 values that hold resources are missing, and so is the checker's choice
 between heads that one value class does not tell apart, as `u8` and
-`u32` inputs for a numeral that its context types. So are integer
+`u32` inputs for a numeral that an input types, since an input's
+written type gives its argument no width. So are integer
 scalars other than `u8`, `u32` and `u64`, and the loan that a clause
 value bound in the caller's frame
 keeps while a later call takes the same place exclusively, which needs
@@ -509,4 +519,4 @@ reaches keeps no live loan. The checker accepts the kept readers that
 the evaluator ends with invalid 6, a call's own input and a pending
 future of its caller or of a moved place's frame. The
 [execution suite](../../tests/compiler/execution/) keeps a set's call
-of such a numeral and an addition of one as unsupported runs.
+of such a numeral as an unsupported run, set_relayed.
