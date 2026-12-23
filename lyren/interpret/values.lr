@@ -572,23 +572,28 @@ let lookup_capture :=
         | false -> lookup_capture b v name (value_third v capture)
     )
 
-// The decimal value of a number token as its high and low words, and
-// whether they hold it: the checker also accepts i128 and u128 numerals
-// that no two words do. Each digit multiplies the low word by ten in
-// 16-bit halves, whose products fit a word, and carries what passes 2^32
-// into the high word.
-let decimal_value :=
-  | (b : bytes) (i stop high low : u32) : (bool, u32, u32) -> match i < stop with
+// The value of the digits of [i, stop) in base 10 or 16 as its high and
+// low words, and whether they hold it: the checker also accepts i128 and
+// u128 numerals that no two words do, and hex ones with a point or an
+// exponent, which are not read here. Each digit multiplies the low word by
+// the base in 16-bit halves, whose products fit a word, and carries what
+// passes 2^32 into the high word.
+let digits_value :=
+  | (b : bytes) (i stop base high low : u32) : (bool, u32, u32) -> match i < stop with
     | false -> (true, high, low)
     | true  -> (
-      let digit := (source_byte b i) - 48;
-      let top := (low / 65536) * 10;
-      let bottom := ((low_half low) * 10) + digit;
+      let byte := source_byte b i;
+      let digit := match byte < 58 with
+        | true  -> byte - 48
+        | false -> (byte % 32) + 9;
+      let top := (low / 65536) * base;
+      let bottom := ((low_half low) * base) + digit;
       let carry := (top + (bottom / 65536)) / 65536;
       let next := ((low_half top) * 65536) + bottom;
-      match ((4294967295 - carry) / 10) < high with
-        | true  -> (false, 0, 0)
-        | false -> decimal_value b (i + 1) stop ((high * 10) + carry) next
+      match true with
+        | _ when (base - 1) < digit -> (false, 0, 0)
+        | _ when ((4294967295 - carry) / base) < high -> (false, 0, 0)
+        | _ -> digits_value b (i + 1) stop base ((high * base) + carry) next
     )
 
 // The low 16 bits of a word.
@@ -600,7 +605,10 @@ let low_half :=
 let number_value :=
   | (b v : bytes) (node : u32) : u32 -> (
     let start := node_start b node;
-    let (held, high, low) := decimal_value b start (node_end b node) 0 0;
+    let (first, base) := match source_byte b (start + 1) with
+      | 120 -> (start + 2, 16)
+      | _   -> (start, 10);
+    let (held, high, low) := digits_value b first (node_end b node) base 0 0;
     match held with
       | true  -> new_value v value_u32 low 0 high start
       | false -> lacking v lacking_expression start

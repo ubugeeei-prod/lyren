@@ -39,8 +39,8 @@ resolutions that the checker's request `E` wrote for the same image
 follow the image. Each must name an application in the image and a
 nominal declaration of the unit, the table must end the input and hold at
 most 256 records, or nothing runs and the filter prints
-`unsupported tree`. Trimmed, the filter takes 77,805 of C0's 81,919
-bytes and 21,171 of its 21,999 tokens.
+`unsupported tree`. Trimmed, the filter takes 78,009 of C0's 81,919
+bytes and 21,250 of its 21,999 tokens.
 
 ```text
 $ printf I | cat - lyren/.x/tests/guards/fallback.lr | parse > fallback.image
@@ -520,11 +520,11 @@ values that hold resources are missing, and so is the checker's choice
 between heads that one value class does not tell apart, as `u8` and
 `u32` inputs, for a numeral that no written type reached. So are integer
 arithmetic at types other than `u8`, `u32` and `u64`, negative numbers,
-numbers beyond 64 bits, a choice between heads by any other integer type,
-and the loan that a clause
-value bound in the caller's frame
-keeps while a later call takes the same place exclusively, which needs
-the liveness of that binding, since a clause value that no later use
-reaches keeps no live loan. The checker accepts the kept readers that
-the evaluator ends with invalid 6, a call's own input and a pending
-future of its caller or of a moved place's frame.
+numbers beyond 64 bits, hex numerals with a point or an exponent, a
+choice between heads by any other integer type, and the loan that a
+clause value bound in the caller's frame keeps while a later call takes
+the same place exclusively, which needs the liveness of that binding,
+since a clause value that no later use reaches keeps no live loan. The
+checker accepts the kept readers that the evaluator ends with invalid 6,
+a call's own input and a pending future of its caller or of a moved
+place's frame.
