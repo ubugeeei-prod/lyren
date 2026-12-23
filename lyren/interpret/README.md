@@ -139,8 +139,13 @@ frame ends, in reverse order of acquisition, and a view never does.
   views it when the subject is a loan. An arm's binder is a view of what
   its pattern matches, the payload under `some`, also nested, or the
   whole subject for a lone name. A record pattern, as `(width := w)`,
-  binds views of copyable fields and `_` none, and the hidden owner keeps
-  the record. Binding a field that holds a resource is unsupported 1.
+  binds views of its fields and `_` none, and the hidden owner keeps the
+  record. Once the arm is taken, a binder of a field that holds a
+  resource takes it out of the record, as chapter 26 moves `h` alone out
+  of `s`: the arm drops it, or what it was given to does, and the hidden
+  owner drops the rest after the arm, so `(h := x, n := m) -> close x + m`
+  destroys the handle in `close` and then the record, as TYP.MATCH.025
+  runs. A guard that fails first moves nothing.
 - A guard runs once and its entry is recorded. When it fails, the arm's
   views are discarded and nothing is destroyed. The next arm sees the
   original owner intact.
@@ -558,8 +563,8 @@ calls ran out of it and printed nothing. Before values were shared, the
 filter, and 0.65 s with the older seed lowerer. Asking whether the run
 has halted reads one byte, which every evaluation does several times.
 
-Trimmed as the replays build them, the run filter takes 78,385 of C0's
-81,919 bytes and 21,197 of its 21,999 tokens, and the observer, with
+Trimmed as the replays build them, the run filter takes 79,222 of C0's
+81,919 bytes and 21,413 of its 21,999 tokens, and the observer, with
 the lexer's text decoder, 34,030 bytes and 9,824 tokens. A written byte
 takes a system call, and the run filter writes the tree again for the
 observer, so lookup_cost's run took 0.28 s and its report 0.03 s on
@@ -571,7 +576,7 @@ Captures of an owner's resource or future that the walk cannot place,
 partial applications of a callee that owns its captures, captures of a
 view of a future, suspension itself, loans kept inside other values, the
 exclusivity of a `mut` loan taken as a value, products other than
-records, moving a field that does not copy out of its record, the leading-dot
+records, moving a field that does not copy out by value, the leading-dot
 projection function `.name`, sums beyond `option`, a `result` that a
 scope keeps, local `let`, effects other than `log` and `fail`, handlers
 other than `attempt`, destructors with effects, constructor clauses and
