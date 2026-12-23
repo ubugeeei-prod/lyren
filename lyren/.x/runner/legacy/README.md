@@ -12,6 +12,7 @@ source bytes and the observation that
 | --- | --- | --- |
 | EFF.STAGE | [comptime](../../tests/effects/staging/comptime.lr), [quotation](../../tests/effects/staging/quotation.lr), [conversion](../../tests/effects/staging/conversion.lr), [initialization](../../tests/effects/staging/initialization.lr) | R037–R042, R157, P04a/b, P05a/b |
 | RUN.NUM | [addition](../../tests/evaluation/numbers/addition.lr), [division](../../tests/evaluation/numbers/division.lr), [widths](../../tests/evaluation/numbers/widths.lr), [exact](../../tests/evaluation/numbers/exact.lr), [floats](../../tests/evaluation/numbers/floats.lr), [approximation](../../tests/evaluation/numbers/approximation.lr), [constructions](../../tests/evaluation/numbers/constructions.lr) | R096–R121, R123, R125–R141, R155, P01–P03, U255, F64_1 |
+| RUN.COST | [recursion](../../tests/evaluation/costs/recursion.lr), [budgets](../../tests/evaluation/costs/budgets.lr) | R043–R048 |
 | RUN.EVAL | [sharing](../../tests/evaluation/terms/sharing.lr), [order](../../tests/evaluation/terms/order.lr), [clauses](../../tests/evaluation/terms/clauses.lr), [application](../../tests/evaluation/terms/application.lr) | R142–R154, R156 |
 | TYP.PROD | [labels](../../tests/types/products/labels.lr), [defaults](../../tests/types/products/defaults.lr), [spreads](../../tests/types/products/spreads.lr), [assignment](../../tests/types/products/assignment.lr) | R158–R188, P06a/b |
 | SYN.LIT | [numerals](../../tests/syntax/literals/numerals.lr), [values](../../tests/syntax/literals/values.lr), [ranges](../../tests/syntax/literals/ranges.lr), [bytes](../../tests/syntax/literals/bytes.lr), [characters](../../tests/syntax/literals/characters.lr), [text](../../tests/syntax/literals/text.lr) | R124, R189–R203, P00, P09–P13, P15, P19, X255 |
@@ -342,3 +343,28 @@ R141's slash (E30), and the next checker leaves `let third := 1 / 3`
 unsupported as well. R122, the dispatch of known dictionaries, is the
 last law of inference and conversion left in tests/cases; chapter 9
 states it.
+
+## Costs
+
+The rule index files R043–R048 under metaprogramming and staging, but
+they state costs and termination, so they form RUN.COST: divergence,
+mutual tail calls and tail construction in recursion.lr, and an unmet
+stack limit, peak against cumulative allocation and the query algebra
+in budgets.lr. Each source had one ID. Chapter 8 lets uncertified
+recursion carry `diverge`, and chapters 21 and 31 state the budgets
+exactly: sixteen cumulative bytes and eight peak bytes for two steps of
+eight, sequential sums, the largest branch, and rejection of a hard
+limit that cannot be justified. Two observations are the laws' alone:
+chapter 31 gives tail position no credit and asks the final image for
+evidence of stack reuse, so R044's constant stack is no promise of the
+current chapters, and chapter 25 forbids staging allocations only for a
+promised direct initializer, so R045's zero auxiliary allocations for a
+plain `map` is none either.
+
+The literal adapter answers `unsupported` for all six. The next group
+filter observes R043's rule on its next-dialect spelling: without a
+written signature, `let forever := | (x : u32) : u32 -> forever x` is
+`accepted diverge forever`, while `let forever : u32 -> u32 := | x ->
+forever x` asks to be total and is `rejected termination@37`. The next
+checker then leaves the accepted group `unsupported recursion@4`, and no
+stage measures a stack, allocation or query budget yet.
