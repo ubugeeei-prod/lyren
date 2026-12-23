@@ -19,11 +19,14 @@ formatter ran.
 | Constructors | [constructors.lr](constructors.lr), its layout and a CRLF copy | [constructors.out](constructors.out), the same again, and CRLF |
 | Inputs | [inputs.lr](inputs.lr), its layout and a CRLF copy | [inputs.out](inputs.out), the same again, and CRLF |
 | Strings | [strings.lr](strings.lr), its layout and a CRLF copy | [strings.out](strings.out), the same again, and CRLF |
+| Expressions | [expressions.lr](expressions.lr), its layout and a CRLF copy | [expressions.out](expressions.out), the same again, and CRLF |
+| Tabbed string | A multiline string whose closing line indents with a tab, then its layout | Spaces in place of the tab, the same again |
 | Attachment | [attached.lr](attached.lr) and its layout | [attached.out](attached.out), the same again, and the same `lr docs` page for both |
 | Recovery | [recovered.lr](recovered.lr), four broken sources and an S0 fixture | Every byte unchanged, exit 0 |
 | Source limit | 65,536 and then 65,535 spaces | `lr: Next-dialect source limit at byte 65535`, then the spaces |
 | Depth limit | 20 nested groups | `lr: Next-dialect depth limit at byte 16` |
 | Layout limit | 2,099 elements of a sequence in 14 groups, 16 then 17 of them `ab;` | A 65,535-byte layout that formats to itself, then `lr: Next-dialect layout exceeds 65535 bytes` |
+| Moved string limit | A top-level multiline string of 16,379 and then 16,380 lines at the margin | A 65,535-byte layout that formats to itself, then `lr: Next-dialect layout exceeds 65535 bytes` |
 | Crowded line | `let x := f` and 5,000 groups `(a)` on one line | A layout within the width pass's step budget that formats to itself |
 | Dialect | [sample.lr](sample.lr) without `--next`, and `lr help fmt` | The sample unchanged, since the S0 formatter skips non-ASCII text, and the usage |
 | Arguments | `--next` after the file, no file, an extra argument | `lr: Expected lr fmt [--next] FILE.` |
@@ -134,6 +137,22 @@ with a tab, which spaces replace on every line that has it, and a string
 of 16,379 lines at the margin, whose move takes its layout to exactly
 65,535 bytes: it formats to itself, and one more line fails with
 `lr: Next-dialect layout exceeds 65535 bytes`.
+
+The expressions fixture holds next-dialect forms whose tree a space
+changes, as [the syntax rules](../../../lyren/syntax/README.md) read
+them: `map .name p` applies `map` to a projection while `p.name x`
+applies a selection, `m [2]` passes a bracket argument while `m[0][1]`
+indexes, and `r?` tries the whole application before it. Spreads,
+comparison chains, shifts and powers, handler scopes, callback bindings,
+a postfix callback, `new` with its constructors and effect rows follow,
+then four that pass 88 columns: a spread record that breaks one
+component per line, an effect row whose signature group breaks, an
+index chain that moves its body, and a postfix callback whose arm stays
+under its `with`. The conformance corpus spells these forms only inside
+raw strings, which the formatter never lays out, so this fixture is the
+one that puts them through the layout, the checker and the respaced
+variants. A layout that joins `map .name` into `map.name`, or `m [2]`
+into `m[2]`, fails the checker with `tree changed`.
 
 The S0 bodies fixture goes through `lr fmt` without `--next`. Each
 declaration starts its first clause on its `let` line, as the curry
