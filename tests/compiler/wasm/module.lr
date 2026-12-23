@@ -436,7 +436,7 @@ let writer_record :=
     | _             -> (15, 0)
 
 // A function enters its frame with Const 0, Dup, Load, Const 1, Add and
-// Store on byte 0, and leaves it with Sub in place of Add.
+// Store on byte 0. It leaves with Sub in place of Add, then returns.
 let step_record :=
   | (change k : u32) : (u32, u32) -> match k with
     | 0 -> (1, 0)
@@ -444,7 +444,8 @@ let step_record :=
     | 2 -> (16, 0)
     | 3 -> (1, 1)
     | 4 -> (change, 0)
-    | _ -> (17, 0)
+    | 5 -> (17, 0)
+    | _ -> (15, 0)
 
 let helper_record :=
   | (which k : u32) : (u32, u32) -> match which with
@@ -467,14 +468,14 @@ let spells :=
       | _ -> false
   )
 
-// 1 where the word load starts, 2 where the word store starts, 3 and 4
-// where a frame step enters or leaves, else 0.
+// 1 where the word load starts, 2 where the word store starts, 3 where a
+// frame is entered, 4 where one is left and returned from, else 0.
 let helper_at :=
   | (b : bytes) (p : u32) : u32 -> match true with
     | _ when spells b p 1 0 31 -> 1
     | _ when spells b p 2 0 61 -> 2
     | _ when spells b p 3 0 6  -> 3
-    | _ when spells b p 4 0 6  -> 4
+    | _ when spells b p 4 0 7  -> 4
     | _                        -> 0
 
 // The load pops the offset, checks the peak of three more operands, adds
@@ -522,16 +523,29 @@ let store_helper_body :=
     ((pops + peak) + (offset + low)) + (high + returned)
   )
 
-// A frame step checks the peak of three operands, adds or subtracts one
-// at byte 0 through the octet check, then skips and charges its five
-// further records.
-let step_body :=
+// A frame step checks the peak of three operands and adds or subtracts
+// one at byte 0 through the octet check.
+let frame_change :=
   | (change : u32) : u32 -> (
     let peak := exact "\x00\x23\x01\x41\x0c\x6a\x41\x80\x80\x01\x4b\x04\x40\x00\x0b";
     let frame := exact "\x41\x00\x41\x00\x2d\x00\x00\x41\x01";
-    let stored := (octet change) + (exact "\x10\x07\x3a\x00\x00");
-    let skipped := exact "\x23\x00\x41\x05\x6a\x24\x00\x41\x05\x24\x03\x0b";
-    (peak + frame) + (stored + skipped)
+    (peak + frame) + ((octet change) + (exact "\x10\x07\x3a\x00\x00"))
+  )
+
+// The enter then skips and charges its five further records. Each piece
+// reads on from the last, so the change comes first.
+let enter_body :=
+  | (_ : u32) : u32 -> (
+    let changed := frame_change 106;
+    changed + (exact "\x23\x00\x41\x05\x6a\x24\x00\x41\x05\x24\x03\x0b")
+  )
+
+// The leave returns through the saved address and charges its six
+// further records.
+let leave_body :=
+  | (_ : u32) : u32 -> (
+    let changed := frame_change 107;
+    changed + (exact "\x10\x05\x24\x00\x41\x06\x24\x03\x0b")
   )
 
 // A Call into the word load or store pushes its return address, calls
@@ -577,8 +591,8 @@ let bodies : (bytes, u32, bool, bytes, u32) -> u32 =
       let bytes_read = match helper_at b p with
         | 1 -> load_helper_body 0
         | 2 -> store_helper_body 0
-        | 3 -> step_body 106
-        | 4 -> step_body 107
+        | 3 -> enter_body 0
+        | 4 -> leave_body 0
         | _ -> record_body b p wasi halt;
       let body = verify (bytes_read, length);
       bodies (b, p + 5, wasi, halt, (used + width) + body)
