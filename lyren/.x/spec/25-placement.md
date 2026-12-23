@@ -79,7 +79,7 @@ An arena can discharge the heap requirement but still consumes capacity.
 A full arena reports `fail oom`. Never retry using the heap. Under no_alloc
 reject a reachable dynamic slot request even in a fixed arena. Track node
 storage, call frames and destruction depth separately. Recursive destruction
-is not a constant-stack guarantee. A hard stack bound requires evidence.
+is not a constant-stack guarantee. A [hard stack bound](31-cost.md#stack-capacity) requires evidence.
 
 ## Destination passing
 

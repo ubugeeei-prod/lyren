@@ -63,6 +63,52 @@ domain is shorthand for consecutive binders, with the domain resolved
 before any of those names enter scope. Commas form a single product.
 The distinction survives formatting, partial application and type queries.
 
+### Canonical input spelling
+
+Use the application shape on both sides of a definition. Juxtaposition
+advances to the next input. A comma builds a product within one input.
+Parentheses group syntax and never create an input by themselves.
+Use the same rule in declarations, callbacks and pattern clauses.
+
+| Clause | Application | Explicit inputs |
+| --- | --- | --- |
+| `\| x y -> body` | `f x y` | Two, allowing partial application |
+| `\| (x, y) -> body` | `f (x, y)` | One product |
+| `\| x -> body` | `f x` | One value |
+| `\| (x,) -> body` | `f (x,)` | One singleton product |
+
+In a function head with two variable binders, `| (x) (y) -> body` and
+`| x y -> body` bind the same inputs. Preserve explicit groups in the
+syntax tree. Never insert or remove a comma to satisfy an expected type.
+
+When generating a definition, omit inferable annotations. When a full
+signature is needed, put it on the binding and check the same bare patterns
+against it. This keeps the input shape visible in both forms.
+
+```lr
+let first : u8 -> u8 -> u8 :=
+  | x y -> x
+
+let project : (u8, u8) -> u8 :=
+  | (x, y) -> x
+```
+
+For local annotations, group consecutive independent names sharing one
+explicit domain as `| (x y : u8) -> body`. Keep separate groups when a
+later annotation mentions an earlier binder. Do not move annotations
+between the signature and the head while formatting. That can alter
+inference, generalization and scope.
+
+The formatter omits redundant grouping around an individual variable
+pattern when reparsing preserves the same input sequence, pattern roles,
+attachments and scopes modulo those groups. Preserve groups with attached
+comments, recovery nodes or any ambiguity. Never flatten a product,
+coalesce typed groups by comparing type text, or use type information
+to choose the parse. Formatting twice must give the same bytes.
+
+Keep `| -> body` distinct from `| () -> body`. The latter matches one
+unit input. See the [input trees](../tests/syntax/inputs/arity.lr).
+
 Ordinary application consumes one binder and substitutes the argument
 in the remaining type. When the codomain ignores its input, this gives
 an ordinary arrow. Applying a type argument works the same way. A

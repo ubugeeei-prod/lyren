@@ -172,7 +172,7 @@ Keep all shadow state in the development tool.
   fields. Do not read padding to compare values.
 * Validate move, partial initialization, drop, pin, linear discharge,
   suspension, one-shot invocation and callback revocation at their events.
-  Separate invalid operations from leaks. Report reachable retained owners
+  Separate invalid operations from [retention](31-cost.md#retention-and-discharge). Report reachable retained owners
   and unreachable allocations separately. Leaking a required discharge
   violates its contract even if the allocation remains reachable.
 * Maintain byte-range conflict histories, happens-before clocks and

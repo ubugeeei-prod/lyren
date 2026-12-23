@@ -15,7 +15,7 @@ Keep multiline input and structured expectations together. Put executable
 adapters in [the runner directory](../runner/). The [specification](../spec/)
 defines the rule. Link to it from the family index below.
 
-This index covers inference and evidence across mutation. Older fixtures and JSONL manifests
+This index covers selected syntax, inference and resource rules. Older fixtures and JSONL manifests
 still feed other suites. Before retiring one, compare its source bytes,
 context, phase and expected observations. Preserve distinct obligations
 and historical IDs even when two examples share a program. Resolve
@@ -26,6 +26,8 @@ conflicting expectations against the rule before counting either as covered.
 | Family | Owner | Inputs |
 | --- | --- | --- |
 | SYN.APP | [Application](../spec/02-language.md#positional-application) | [Tree product](../runner/matrix.lr) |
+| SYN.INPUT | [One application rule](../spec/04-typed-clauses.md#one-application-rule) | [Clause inputs](syntax/inputs/arity.lr) |
+| MEM.RES | [Resource boundaries](../spec/31-cost.md#resource-boundaries) | [No root](ownership/resources/none.lr), [Owner A](ownership/resources/own_a.lr), [Owner B](ownership/resources/own_b.lr), [Weak A](ownership/resources/weak_a.lr), [Frames](ownership/resources/frames.lr), [Reuse](ownership/resources/reuse.lr) |
 | INF.APP | [Inference across an application](../spec/42-inference.md#inference-across-an-application) | [Shapes](inference/application/shapes.lr), [constraints](inference/application/constraints.lr), [boundaries](inference/application/boundaries.lr) |
 | INF.KIND | [Higher kinds](../spec/42-inference.md#recovering-omitted-constructors) | [Explicit arguments](inference/constructors/explicit.lr), [recovery](inference/constructors/recovery.lr), [constraints](inference/constructors/constraints.lr) |
 | INF.INDEX | [Natural indices](../spec/42-inference.md#recovering-natural-indices) | [Affine](inference/indices/affine.lr), [squares](inference/indices/squares.lr), [systems](inference/indices/systems.lr), [symbolic](inference/indices/symbolic.lr), [retention](inference/indices/retention.lr) |
@@ -123,8 +125,8 @@ Shards are Lyren sources under the repository lint. Keep code, the lines
 of a source among them, within 88 columns. Put a longer string value on
 the line after its `:=`. The lint reads a multiline string as text.
 
-A case observes either a tree or a check. The parser has an adapter, so
-a syntax claim says `pass`. Every other phase stays `pending` until an
+A case observes a tree, a check or a reference model. The parser has an adapter, so
+a syntax claim says `pass`. Compiler checking, execution and editor observations stay `pending` until an
 adapter observes it. Neither a pending nor a missing phase earns a pass.
 
 [cases.lr](../runner/cases.lr) is the only reader of case data. It reads
@@ -134,11 +136,37 @@ the ID is DOMAIN.FAMILY.NNN in the family of the shard's first case, each
 one shard, request `U` reads the lists of all shards and requires each
 ID once, and request `R` writes what an adapter must observe. The
 [replay](../runner/replay.lr) reads those requests with the parser,
-compares every tree and requires every other source to parse completely,
+compares trees, checks models and requires check inputs to parse completely,
 with `target` declared once at its `context`. Each request runs once per
 shard in a fresh process. A shard holds at most 65,535 bytes and each
 decoded string 8,184. A longer one stops the reader, never a truncated
 copy. Never trim an input to evade a resource limit.
+
+## Resource models
+
+For `model := (status, value)`, the [reference evaluator](../runner/resources.lr)
+reads a closed input product from the parsed tokens. It checks the result
+on every replay. No compiler check is claimed. The input is data for
+the [boundary rules](../spec/31-cost.md#resource-boundaries). A model pass
+does not demonstrate compiler acceptance, actual reclamation or a machine
+stack measurement.
+
+* `owners` enumerates all 32 combinations of two directed strong or weak
+  links, four external roots and a possible duty due on A at exit. Both
+  nodes are already constructed. Remove all other external owners and
+  finish synchronous drops. Observe A. A due destructor on a live payload
+  yields `overdue` first. Otherwise distinguish reachable `retained`,
+  unreachable `stranded`, dead payload with live `control`, and `released`.
+  A weak external root cannot rescue a stranded cycle.
+* `stack` reports the exact decimal peak with `+` for a fitting budget or
+  `-` for excess. Use the recurrence in chapter 31, with `interrupt`
+  additional bytes allowed at any point on this stack. Zero excludes
+  same-stack interference. The model admits depth 0 through 32 and one
+  to four decimal digits per input. These are test harness limits.
+
+The fixtures exclude concurrent resurrection, arbitrary graph sizes,
+backend frame validation and dynamic capacity protocols. Those require
+additional adapters.
 
 ## Reproduce
 
@@ -160,18 +188,21 @@ common=("${lexer[@]}" lyren/syntax/{expressions,groups,clauses,output,observe}.l
 helpers=(tests/compiler/syntax/{checks,trees}.lr)
 cat "${lexer[@]}" lyren/syntax/{output,text}.lr tests/compiler/syntax/checks.lr \
   lyren/.x/runner/{ir,cases}.lr | "$work/c0" | "$seed" > "$work/cases"
-cat "${common[@]}" "${helpers[@]}" lyren/.x/runner/replay.lr |
+cat "${common[@]}" "${helpers[@]}" lyren/syntax/text.lr \
+  lyren/.x/runner/{ir,resources,replay}.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/replay"
 cat "${common[@]}" "${helpers[@]}" lyren/.x/runner/matrix.lr |
   "$work/trim" | "$work/c0" | "$seed" > "$work/matrix"
 chmod 700 "$work/cases" "$work/replay" "$work/matrix"
 "$work/matrix"
 printf U > "$work/lists"
-families=(inference/{application,constructors,indices} ownership/evidence)
-for shard in "${families[@]/#/lyren/.x/tests/}"/*.lr; do
-  printf T | cat - "$shard" | "$work/cases" | tee -a "$work/lists"
-  printf R | cat - "$shard" | "$work/cases" > "$work/requests"
-  "$work/replay" < "$work/requests"
+families=(inference/{application,constructors,indices} ownership/{evidence,resources} syntax/inputs)
+for family in "${families[@]}"; do
+  for shard in lyren/.x/tests/"$family"/*.lr; do
+    printf T | cat - "$shard" | "$work/cases" | tee -a "$work/lists"
+    printf R | cat - "$shard" | "$work/cases" > "$work/requests"
+    "$work/replay" < "$work/requests"
+  done
 done
 "$work/cases" < "$work/lists"
 ```

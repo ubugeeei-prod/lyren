@@ -45,6 +45,125 @@ the traversal, captured state and result sink. A caller retaining 32 bytes
 while a child uses 48 needs 80. Releasing the 32 first lowers the peak to
 48. Never use an average for a hard limit.
 
+## Resource boundaries
+
+State a guarantee at an observable boundary. For example, after cancellation
+and its cleanup, which payloads may still be live, which storage may still
+be reserved, and how much stack can getting there consume? Use the same
+[interface contracts](18-interfaces.md#interface-contracts) for all exits.
+No new binder, effect or allocator is required.
+
+### Retention and discharge
+
+For each exit distinguish the identities of incoming resources, newly
+acquired resources and permitted transfers. Identify the receiving owner
+by a result, argument, provider or declared longer-lived service. Apply
+the following checks after the cleanup for that exit.
+
+1. Track a required action by its original identity through moves, captured
+   environments, tasks and partial initialization. One path may discharge
+   it once or transfer it once to a recipient whose contract accepts the
+   duty. An action due here cannot be forwarded. A raw address, a reachable
+   object or an extra reference count proves no discharge. Never cancel a
+   missing release against an unrelated allocation of equal size.
+2. Distinguish payload lifetime, control storage, and provider reservations.
+   State a zero-retention requirement as a zero bound on outstanding units
+   of the selected class in the selected scope after permitted transfers.
+   Count units even for zero-sized payloads. Count all associated physical
+   bytes in the enclosing budget, including transferred or stranded bytes.
+   A zero payload count need not imply a zero byte count.
+3. For diagnostics, start at live external owners, including delayed cleanup
+   and scheduler roots. Follow strong ownership edges to classify live
+   payloads. Report reachable retention and stranded payloads separately.
+   A weak handle can retain control storage but cannot reach a payload.
+   Report due actions independently of reachability. A reachable cache
+   exceeds a zero-retention contract unless explicitly allowed or drained.
+4. Without a reclamation requirement an ordinary counted cycle may remain
+   allocated. Keep charging it. Never assume that leaving lexical scope
+   destroys it. A cycle concealing a required action still fails the duty
+   check. With a hard bound, unknown retention cannot count as zero. At
+   a loop header account for retained resources from earlier iterations.
+   Bounding each iteration's new allocations does not bound their sum.
+
+Consider two counted nodes A and B. A owns B. With a strong edge B to A,
+removing the last external owner leaves both payloads live. With a weak
+edge B to A, releasing the last external owner of A destroys both payloads
+when no other roots remain. An external weak handle to A keeps its control
+storage. With an external owner of B instead, B and its weak handle survive.
+This distinction applies even if the allocator co-locates payload and
+control bytes in one reservation.
+
+### Proving reclamation
+
+At a boundary a sufficient certificate for a finite counted subgraph
+shows that external strong owners have gone, remaining strong edges
+strictly decrease a well-founded rank, and finalization terminates without
+reviving or exporting owners. Then some node has no incoming strong edge.
+Apply the [last-owner rule](26-destruction.md#storage-obligations) and
+repeat on the smaller graph. Include destructor captures, outstanding
+callbacks and pending tasks in the argument. For concurrent owners require
+a checked quiescence or equivalent synchronization argument.
+
+Check this condition at the promised exit. A temporary strong cycle is
+legal when a verified cut runs before loss of the last means to perform
+it, including on failure and cancellation. A cut scheduled inside the
+unreachable cycle's own finalizer is circular evidence. A different proof
+may use a region as the sole owner, with non-owning links forming an
+arbitrary graph. End loans, complete payload duties in a valid order and
+then reclaim the region. Region reset alone cannot discharge payloads.
+
+Use published summaries at opaque boundaries. Losing proof on one edge
+blocks the guarantee for that edge. A boundary guarantee says nothing
+about reaching the boundary without a separate progress argument.
+Erase checked rank and discharge witnesses. No implicit graph walk,
+collector, counter, weak conversion or deferred background work is allowed.
+
+### Stack capacity
+
+Summarize each call site in bytes relative to its entry stack pointer.
+Let L be the largest local excursion outside nested calls, K the live
+depth at a transfer, and S the callee peak relative to that transfer.
+The peak is the maximum of L and every K + S. Include each ABI charge once
+on its specified side of the transfer. Sequential children share a maximum
+only after their stacks return. Include exceptional continuations, partial
+drops, cancellation and recursive destruction even in otherwise iterative
+code. Compare the peak with usable capacity inclusively.
+
+For n recursive transfers with constant K, local peak L, leaf peak F and
+a subsequent cleanup call of peak C at the same retained depth, use
+
+    S(0)     = F
+    S(n + 1) = max(L, K + S(n), K + C)
+
+Thus three transfers keeping eight bytes each, L = 16, F = 12 and C = 64
+require 88 bytes. The cleanup occurs after the child returns. A limit of
+87 fails. If cleanup instead runs while the child is active, charge it at
+the actual nested point. Include permitted simultaneous interrupt frames
+on that stack. Check an independent interrupt stack against its own limit.
+
+For mutual recursion solve the inequalities across the whole recursive
+component. A finite uniform bound needs a bounded path, verified reuse,
+or another proof covering every feasible cycle. Tail position alone gives
+no credit. Require evidence in the final image that saves, cleanup, ABI
+adaptation and retained borrows permit the claimed reuse. A zero-growth
+cycle still charges its largest local peak. Constant stack says nothing
+about termination, work or heap use.
+
+A [capacity protocol](30-execution.md#panic-free-safe-code) must decide
+before growth, including before touching a new frame. Reserve enough
+capacity to report failure and complete already owed cleanup under the
+same interrupt assumptions. If remaining capacity equals the checked
+requirement, admit the request. Use subtraction after checking the reserve
+fits, or equivalent overflow-safe arithmetic. A failed request creates
+no callee frame or callee-owned obligation. Effects of already evaluated
+arguments stand. Clean them up according to the actual transfer point.
+Never use a second fallible growth request as the only failure path.
+Without a proved bound or sufficient protocol reject the call. A dynamic
+check cannot establish a promise to complete within a fixed budget.
+
+[Reference observations](../tests/README.md#resource-models) distinguish
+counted retention and discharge, peak composition and exact capacity.
+
 ## Validation and display
 
 Turn hard requirements into proof obligations at specialization. Validate

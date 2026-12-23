@@ -301,8 +301,8 @@ This is a static obligation unless a provider requires runtime tracking.
    weak handles can postpone control storage reclamation.
 4. Preserve explicit [manual destruction and linear duties](21-resources.md#usage-and-lifetime).
    Suppressing automatic destruction cannot justify reading dead bytes or
-   reclaiming storage beneath a safe reference. Do not assume eventual
-   reclamation of cycles. No tracing collector or implicit counting is
+   reclaiming storage beneath a safe reference. Require [evidence for guaranteed reclamation](31-cost.md#proving-reclamation)
+   of cycles. No tracing collector or implicit counting is
    required.
 
 The [scenario ledger](../tests/destruction.jsonl) distinguishes pending

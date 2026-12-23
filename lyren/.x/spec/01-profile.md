@@ -17,7 +17,7 @@ It carries no public stability promise.
 | [Niches and proof-directed optimization](24-layout.md) | [layout](../tests/layout.jsonl) |
 | [Closures, effects and futures](28-computation.md) | [computation](../tests/computation.jsonl) |
 | [Checked execution and interpreter](30-execution.md) | [execution](../tests/execution.jsonl) |
-| [Resource bounds and cost queries](31-cost.md) | [cost](../tests/cost.jsonl) |
+| [Resource bounds and cost queries](31-cost.md) | [cost](../tests/cost.jsonl), [resource models](../tests/README.md#resource-models) |
 | [Cancellation, locks and failure history](29-concurrency.md) | [concurrency](../tests/concurrency.jsonl) |
 | [Library dispositions, traversal, I/O and randomness](19-services.md) | [services](../tests/services.jsonl) |
 | [Native and WebAssembly interfaces](35-abi.md) | [abi](../tests/abi.jsonl) |

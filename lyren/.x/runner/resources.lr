@@ -1,0 +1,86 @@
+// Finite reference observations for chapter 31. No target program runs.
+let resource_choice :=
+  | (id value left right : bytes) : bool -> match check_same value left 0 with
+    | true -> true
+    | false -> (
+      let _ := check_require id (check_same value right 0) "invalid choice";
+      false
+    )
+
+// A and B each hold a strong or weak handle to the other. Remove owners
+// with no incoming strong support, then inspect A and its control block.
+let owner_model :=
+  | (id : bytes) (r : case_reader) : bytes -> (
+    let ab := resource_choice id (name_field r "ab") "strong" "weak";
+    let ba := resource_choice id (name_field r "ba") "strong" "weak";
+    let root := name_field r "root";
+    let due := resource_choice id (name_field r "due") "yes" "no";
+    let a := check_same root "own_a" 0;
+    let b := check_same root "own_b" 0;
+    let weak := check_same root "weak_a" 0;
+    let rooted := either a b;
+    let _ := check_require id (either rooted (either weak
+      (check_same root "none" 0))) "invalid root";
+    let initial_b := either b ab;
+    let live_a := match ba with
+      | true -> either a initial_b
+      | false -> a;
+    match live_a with
+      | true -> match due with
+        | true -> "overdue"
+        | false -> match rooted with
+          | true -> "retained"
+          | false -> "stranded"
+      | false -> match either weak b with
+        | true -> "control"
+        | false -> "released"
+  )
+
+// Four decimal digits per field and depth at most 32 keep the sum in u32.
+let resource_peak :=
+  | (n keep local cleanup leaf : u32) : u32 -> match n with
+    | 0 -> leaf
+    | _ -> (
+      let child := resource_peak (n - 1) keep local cleanup leaf;
+      let nested := match child < cleanup with
+        | true -> keep + cleanup
+        | false -> keep + child;
+      match nested < local with
+        | true -> local
+        | false -> nested
+    )
+
+let stack_model :=
+  | (id out : bytes) (r : case_reader) : bytes -> (
+    let n := number_field r "depth";
+    let _ := check_require id (n < 33) "model depth";
+    let keep := number_field r "keep";
+    let local := number_field r "local";
+    let cleanup := number_field r "cleanup";
+    let leaf := number_field r "leaf";
+    let irq := number_field r "interrupt";
+    let limit := number_field r "limit";
+    let peak := irq + (resource_peak n keep local cleanup leaf);
+    let _ := reset_output out;
+    let _ := emit_decimal out peak;
+    let _ := match limit < peak with
+      | true -> emit out 45
+      | false -> emit out 43;
+    format_copy out
+  )
+
+let resource_model :=
+  | (id b out expected : bytes) : u32 -> (
+    let pos := alloc 4;
+    let _ := store_word pos 0 0;
+    let r := case_reader (b, pos, out);
+    let _ := expect_text r "let";
+    let _ := product_open r "target";
+    let owners := resource_choice id (name_field r "model") "owners" "stack";
+    let actual := match owners with
+      | true -> owner_model id r
+      | false -> stack_model id out r;
+    let _ := expect_text r ")";
+    let _ := check_require id (at_end r) "trailing input";
+    check_require id (check_same actual expected 0) "wrong model result"
+  )
