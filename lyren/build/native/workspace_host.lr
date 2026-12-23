@@ -2,55 +2,61 @@
 // (name, identity, executable path) triples after the child binding list head.
 let image_table := 32788
 
-let record_byte : (u32, u32) -> u32 =
-  | (h, i) -> match i < (length h) with
+// Byte i of a stored record, or 256 past its end.
+let record_byte :=
+  | (h : u32, i : u32) : u32 -> match i < (length h) with
     | false -> 256
-    | true -> (
-      let fd = data_fd 0;
-      let b = scratch 0;
-      let _ = position_fd (fd, (h + 4) + i);
-      let _ = read_all (fd, b, 12, 1);
+    | true  -> (
+      let fd := data_fd 0;
+      let b := scratch 0;
+      let _ := position_fd (fd, (h + 4) + i);
+      let _ := read_all (fd, b, 12, 1);
       get (b, 12)
     )
 
-let parent_dir : u32 -> u32 =
-  | path -> match length path with
+// The directory of a path without its trailing slash, / for a file at
+// the root, and nothing for a bare name.
+let parent_dir :=
+  | (path : u32) : u32 -> match length path with
     | 0 -> 0
     | 1 -> 0
     | _ -> (
-      let i = leaf_start (buffer path, length path);
+      let i := leaf_start (buffer path, length path);
       match i with
         | 0 -> 0
         | 1 -> slice (path, 0, 1)
         | _ -> slice (path, 0, i - 1)
     )
 
-let sibling_path : u32 -> u32 =
-  | id -> cat (driver_directory 0, literal "/", id)
+let sibling_path :=
+  | (id : u32) : u32 -> cat (driver_directory 0, literal "/", id)
 
-let named_image : (u32, u32) -> u32 =
-  | (id, i) -> (
-    let b = scratch 0;
+// Each tool's identity is read from the .id file beside lr once, then
+// served from the triple cached at image_table.
+let named_image :=
+  | (id : u32, i : u32) : u32 -> (
+    let b := scratch 0;
     let prev := match (i + 11) < (size b) with
       | true  -> load_word (b, i)
       | false -> io_fail "Too many workspace tools.\n";
     match true with
       | _ when prev == 0 -> (
-        let path = sibling_path id;
-        let h = file (append (path, literal ".id"));
-        let _ = io_ensure ((length h) == 64, "Invalid tool identity.\n");
-        let _ = store_word (b, i, id);
-        let _ = store_word (b, i + 4, h);
-        let _ = store_word (b, i + 8, path);
+        let path := sibling_path id;
+        let h := file (append (path, literal ".id"));
+        let _ := io_ensure ((length h) == 64, "Invalid tool identity.\n");
+        let _ := store_word (b, i, id);
+        let _ := store_word (b, i + 4, h);
+        let _ := store_word (b, i + 8, path);
         h
       )
       | _ when same (prev, id) -> load_word (b, i + 4)
       | _ -> named_image (id, i + 12)
   )
 
-let image_path : (u32, u32) -> u32 =
-  | (h, i) -> (
-    let b = scratch 0;
+// The executable of a cached identity, or nothing for a generated image.
+let image_path :=
+  | (h : u32, i : u32) : u32 -> (
+    let b := scratch 0;
     match true with
       | _ when i == (size b) -> 0
       | _ when (load_word (b, i)) == 0 -> 0
@@ -60,36 +66,37 @@ let image_path : (u32, u32) -> u32 =
 
 // A filter receives exactly the supplied input. The child inherits no
 // environment and has no live store fd after exec. Stderr stays separate.
-let exec_filter : (bytes, u32, u32) -> u32 =
-  | (args, src, dst) -> (
-    let _ = io_result (host_dup (src, 0));
-    let _ = io_result (host_dup (dst, 1));
-    let _ = host_exec args;
+let exec_filter :=
+  | (args : bytes, src : u32, dst : u32) : u32 -> (
+    let _ := io_result (host_dup (src, 0));
+    let _ := io_result (host_dup (dst, 1));
+    let _ := host_exec args;
     process_exit 127
   )
 
-let input_fd : u32 -> u32 =
-  | h -> (
-    let fd = io_result (host_memfd "input\x00");
-    let _ = emit_data (fd, h);
-    let _ = position_fd (fd, 0);
+let input_fd :=
+  | (h : u32) : u32 -> (
+    let fd := io_result (host_memfd "input\x00");
+    let _ := emit_data (fd, h);
+    let _ := position_fd (fd, 0);
     fd
   )
 
 let filter_result :=
   | (args : bytes, h : u32) : u32 -> filter_fd (args, input_fd h)
 
-// Takes ownership of src. Only its duplicate on stdin survives exec.
+// Takes ownership of src. Only its duplicate on stdin survives exec. A
+// failed filter's output comes back with the top bit set.
 let filter_fd :=
   | (args : bytes, src : u32) : u32 -> (
-    let dst = io_result (host_memfd "output\x00");
-    let pid = io_result (host_fork 0);
+    let dst := io_result (host_memfd "output\x00");
+    let pid := io_result (host_fork 0);
     match pid with
       | 0 -> exec_filter (args, src, dst)
       | _ -> (
-        let _ = io_result (host_close src);
-        let status = io_result (host_wait pid);
-        let data = read_fd dst;
+        let _ := io_result (host_close src);
+        let status := io_result (host_wait pid);
+        let data := read_fd dst;
         match status with
           | 0 -> data
           | _ -> 2147483648 + data
@@ -107,25 +114,25 @@ let filter_output :=
       io_fail "Workspace filter failed.\n"
     )
 
-let run_image : (u32, u32) -> u32 =
-  | (image, input) -> (
-    let path = image_path (image, image_table);
+let run_image :=
+  | (image : u32, input : u32) : u32 -> (
+    let path := image_path (image, image_table);
     match path with
       | 0 -> run_generated (image, input)
       | _ -> (
-        let _ = trace_tool path;
+        let _ := trace_tool path;
         filter_result (buffer path, input)
       )
   )
 
-let ingest_pipe : (u32, u32) -> u32 =
-  | (fd, n) -> (
-    let b = scratch 0;
-    let k = io_result (host_read (0, 16, 32768, b));
+let ingest_pipe :=
+  | (fd : u32, n : u32) : u32 -> (
+    let b := scratch 0;
+    let k := io_result (host_read (0, 16, 32768, b));
     match k with
       | 0 -> read_fd fd
       | _ -> (
-        let _ = write_all (fd, b, 16, k);
+        let _ := write_all (fd, b, 16, k);
         ingest_pipe (fd, io_result (n + k))
       )
   )
@@ -140,45 +147,48 @@ let ensure_directory :=
 let ensure_parent :=
   | (path : u32) : u32 -> ensure_directory (parent_dir path)
 
-let publish_file : (u32, u32, u32) -> u32 =
-  | (path, h, mode) -> (
-    let _ = ensure_parent path;
+let publish_file :=
+  | (path : u32, h : u32, mode : u32) : u32 -> (
+    let _ := ensure_parent path;
     save_mode (path, h, mode)
   )
 
-let save : (u32, u32) -> u32 =
-  | (path, h) -> publish_file (path, h, 384)
+// An ordinary file is published with mode 0600.
+let save :=
+  | (path : u32, h : u32) : u32 -> publish_file (path, h, 384)
 
-let current_path : u32 -> u32 =
-  | _ -> (
-    let path = require_filter ("/bin/pwd\x00-P\x00", 0);
+// pwd ends its line with LF, which the path drops.
+let current_path :=
+  | (_ : u32) : u32 -> (
+    let path := require_filter ("/bin/pwd\x00-P\x00", 0);
     slice (path, 0, (length path) - 1)
   )
 
 // Use the existing package-lock polynomials over successive 32 KiB
 // windows. Cache records additionally include all three field lengths.
-let stamp_chunk : (bytes, u32, u32, u32, u32) -> (u32, u32) =
-  | (buf, i, end, a, b) -> match i == end with
-    | true -> (a, b)
-    | false -> (
-      let x = get (buf, i);
-      stamp_chunk (buf, i + 1, end, (a * 257) + x, (b * 65599) + x)
-    )
+let stamp_chunk :=
+  | (buf : bytes, i : u32, end : u32, a : u32, b : u32) : (u32, u32) ->
+    match i == end with
+      | true  -> (a, b)
+      | false -> (
+        let x := get (buf, i);
+        stamp_chunk (buf, i + 1, end, (a * 257) + x, (b * 65599) + x)
+      )
 
-let stamp_window : (u32, u32, u32) -> (u32, u32) =
-  | (n, a, b) -> match n with
+let stamp_window :=
+  | (n : u32, a : u32, b : u32) : (u32, u32) -> match n with
     | 0 -> (a, b)
     | _ -> (
-      let buf = scratch 0;
-      let k = chunk (n, 32768);
-      let _ = read_all (data_fd 0, buf, 16, k);
-      let (x, y) = stamp_chunk (buf, 16, 16 + k, a, b);
+      let buf := scratch 0;
+      let k := chunk (n, 32768);
+      let _ := read_all (data_fd 0, buf, 16, k);
+      let (x, y) := stamp_chunk (buf, 16, 16 + k, a, b);
       stamp_window (n - k, x, y)
     )
 
-let stamp_data : u32 -> u32 =
-  | src -> (
-    let (a, b) = stamp_window (length src, 1, 1);
+let stamp_data :=
+  | (src : u32) : u32 -> (
+    let (a, b) := stamp_window (length src, 1, 1);
     cat (digits a, literal ".", digits b)
   )
 
@@ -203,15 +213,16 @@ let hash_start :=
     stamp_chunk (key, 0, n, a, b)
   )
 
-let hex_word : (bytes, u32, u32, u32) -> u32 =
-  | (b, i, end, n) -> match i == end with
-    | true -> 0
+// Write n as lowercase hex into b[end, i), last digit first.
+let hex_word :=
+  | (b : bytes, i : u32, end : u32, n : u32) : u32 -> match i == end with
+    | true  -> 0
     | false -> (
-      let x = n % 16;
-      let digit = match x < 10 with
+      let x := n % 16;
+      let digit := match x < 10 with
         | true  -> x + 48
         | false -> x + 87;
-      let _ = put (b, i - 1, digit);
+      let _ := put (b, i - 1, digit);
       hex_word (b, i - 1, end, n / 16)
     )
 
