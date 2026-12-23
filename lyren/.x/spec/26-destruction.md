@@ -152,6 +152,110 @@ required.
    Check every exit. Early loan expiry cannot move observable destruction.
    Keep [raw access validity](18-interfaces.md#raw-access-model) separate.
 
+### Evidence across mutation
+
+A proof about an [immutable observation](10-elaboration.md#runtime-indices)
+keeps its meaning for the lifetime of its context. A separate judgment
+connects a place at a program point to the value a legal load would return.
+Track that connection only while justified. A mutable place cannot occur
+as a live index in a type.
+
+```lr
+let select :=
+  | (xs : ref (array u8 4)) (flag : bool) -> (
+    let i := mut (nat 2);
+    let _ := match flag with
+      | true -> (i := 0; ())
+      | false -> (i := 3; ());
+    let now : nat := i;
+    xs[now]
+  )
+```
+
+Both predecessors establish the required bound. Neither constant is the
+value of every incoming edge. The load needs no bounds guard. Replacing
+one constant by an unconstrained natural adds `fail bounds`. Reading a
+copy saved before the match still gives two.
+
+**Evidence at a point.** For a demanded predicate P, record that a load
+of place p satisfies P, together with the observations on which that
+derivation depends. This is a static judgment. It performs no load.
+For example, a bound on an index into a slice depends on the index and
+initialized extent. Writing an initialized element leaves that extent
+alone but can invalidate a predicate about the element. A static array
+extent follows from its type. A right to read still requires live,
+initialized storage and a compatible loan.
+
+1. Identify storage by allocation and incarnation. Track projected fields,
+   discriminants, ranges, metadata and any relevant invariant separately.
+   Use the loan analysis above for possible aliases. Preserve a dependency
+   across a write only with prior evidence of disjointness or a checked
+   preservation rule. Unknown overlap counts as overlap. Never justify a
+   split using the result of the very write being checked.
+2. Bind each successful load once to a fresh rigid observation. Instantiate
+   available predicates on that value. A known stored value can supply a
+   checked equation for an ordinary stable load. Use congruence or checked
+   transport to reuse evidence. Keep conversion unchanged. Two independent
+   effectful reads remain independent, even with identical syntax.
+3. Process effects in evaluation order, including address evaluation,
+   right sides and old-value drops. Remove affected connections at each
+   possible modification. A successful store establishes facts about the
+   evaluated new value. For simultaneous assignment use the saved right
+   sides. A failing right side establishes no destination store. Its own
+   effects reach the failure edge. Apply the same rule to cleanup.
+4. Moving a value carries its value predicates. Moving out ends the
+   source connection. Reinitialization, restoring bytes or reuse of an
+   address never restores an old loan or provenance. Reestablish a bound
+   from a saved value or a checked relation, for example an unchanged
+   index below an old length and a certified nondecreasing new length.
+   Independently check [dependent field invariants](#field-updates).
+5. Reservation, issuance and expiry of a reborrow alone change access.
+   They perform no store. A child write affects the parent projection
+   immediately. Ending the child never undoes that write. At a call use
+   published access and effect contracts including callbacks, interior
+   mutation and reachable raw aliases. Without a narrower guarantee
+   invalidate every dependency the call can modify, even on failure.
+   Apply postconditions only on the exits they cover. Inlining cannot
+   strengthen source acceptance.
+
+**Control flow.** Compute possible writers by union. Require a derivation
+on every reachable incoming edge for a predicate on a joined value.
+Substitute each edge's actual argument for the join parameter and check
+the same goal separately. Combine the witnesses by elimination of the
+branch in erased code. A local hypothesis may discharge its edge but
+cannot escape in the result. Exclude an edge only by checked impossibility.
+No selection by source order, optimization or profile is permitted.
+
+Use a finite set of goals from uses, contracts and declared invariants at
+the typed graph's program points. Propagate store equations and projections
+with shared value names at joins. Check loop candidates by induction with
+an independent entry proof and preservation on every back edge, including
+retry. Start with entry-supported candidates and remove unsupported ones
+to a fixed point. Include zero iterations where possible. Never unfold a
+loop to guess a bound. Recheck final witnesses with their surviving
+premises. A cycle without a base or a timed-out search supplies no proof.
+
+**Interference.** A shared handle to mutable contents supplies no stability
+by itself. Each atomic or volatile load has its own observation. End a
+guard's protected connections when exclusion ends, even on release and
+immediate reacquisition. At suspension account for child execution,
+external writers allowed by outstanding capabilities, and cleanup on
+cancellation. Preserve private fields with no possible interfering writer.
+Pinning controls location and sendability controls migration. Neither
+establishes content stability. A cancelled edge gets no ready postcondition.
+
+**Use.** Missing mandatory evidence is an error. For an ordinary
+[checked operation](30-execution.md), use its existing refutation and
+typed failure rules. Losing a connection alone proves no violation.
+Emit no version counters, locks, compensating rereads or equality tests.
+Eliminate a guard only for the exact evaluated operands covered by the
+witness. Keep operand effects and all independent access checks. Invalidate
+cached derivations when any contributing edge, alias, contract, cleanup
+or suspension dependency changes. Require agreement with a clean check.
+
+[Conformance cases](../tests/README.md#finding-work) use MEM.FACT for
+stores, projections, joins and the inferred bounds effect.
+
 ### Reservation and activation
 
 Follow [two-phase borrowing](https://rustc-dev-guide.rust-lang.org/borrow-check/two-phase-borrows.html)

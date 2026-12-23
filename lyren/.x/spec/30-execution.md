@@ -53,8 +53,8 @@ Apply this rule uniformly at every use, including generic bodies.
 1. Bind operands once in source order. Generate the condition on those
    values. Use checked [local evidence and deterministic search](13-solver.md#automatic-search),
    including valid branch refinements and loop invariants. A proof about
-   one read does not authorize a different read. Invalidate facts when
-   their dependencies can change. Preserve every operand effect.
+   one read does not authorize a different read. Track [place evidence](26-destruction.md#evidence-across-mutation)
+   through every effect. Preserve every operand effect.
 2. A checked proof discharges this obligation. Introduce neither a guard
    nor its failure effect. A checked refutation under consistent source
    facts rejects the operation even under a handler. Check intrinsically

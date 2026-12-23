@@ -130,6 +130,9 @@ interpretation can participate in definitional equality.
 
 ## Suspension
 
+Check [evidence across mutation](26-destruction.md#evidence-across-mutation)
+on pending, ready and cancellation edges.
+
 Represent a future as a one-owner state machine. Each state is the product
 of places live across its suspension, including pending child state, cleanup
 responsibilities and any live handler environment. The frame is their

@@ -434,7 +434,7 @@ let packet :=
    Two reads of the same source introduce independent variables.
 2. Only stable observations may occur in types. An immutable natural
    snapshot of a mutable length stays fixed across writes. A live mutable
-   place cannot serve as that snapshot. A later read needs fresh evidence
+   place cannot serve as that snapshot. A later read needs [fresh evidence](26-destruction.md#evidence-across-mutation)
    before it can reuse a dependent view. An immutable handle alone does
    not make the contents of its target immutable. Ordinary loan, validity
    and initialization checks still apply.
