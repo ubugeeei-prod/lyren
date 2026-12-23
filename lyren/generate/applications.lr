@@ -314,9 +314,13 @@ let emit_arguments :=
 
 // A call is a step. The callee owns its arguments from the call on and
 // drops what it holds before it reports a failure, so their entries leave
-// the stack before the failure arm undoes the caller's own.
+// the stack before the failure arm undoes the caller's own. A call that is
+// a match arm's body, when the arm holds nothing else, gives the callee's
+// status and value as the arm's, so a function that calls itself from an
+// arm of its body makes an S0 tail call.
 let call_function :=
   | (g b : bytes) (index argument at : u32) : (u32, u32) -> (
+    let asked := (load_word g 100) == argument;
     let patterns := first_child b (first_child b (declared_value g index));
     let first := first_child b patterns;
     let unit := match (node_kind b argument) == tree_group with
@@ -332,8 +336,11 @@ let call_function :=
       | true  -> (0, 0)
       | false -> (
         let _ := note_call g index at;
-        let (status, value) := begin_step g at;
         let top := unwind_count g;
+        let direct := match asked with
+          | true  -> (live_entries g (top - count) 0) == 0
+          | false -> false;
+        let (status, value) := open_step g direct at;
         let _ := emit_text g "lr_";
         let _ := emit_spelling g b (declared_name g index);
         let _ := emit_text g " m";
@@ -341,7 +348,7 @@ let call_function :=
         let summary := declared_field g index 3;
         let regions := call_regions g summary ((top - count) + 1) count 0;
         let _ := pop_unwind g count;
-        let _ := end_step g status at;
+        let _ := close_step g direct status at;
         let _ := set_region g value regions;
         (ty, value)
       )

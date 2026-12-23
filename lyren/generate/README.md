@@ -230,6 +230,17 @@ value. Status 1 means it failed and already dropped what it held.
   a descending argument, or lets a runtime definition carry `diverge`,
   while the generator accepts `build`, whose argument grows toward its
   arm `3`, with neither.
+- **Tail calls.** A call that is a match arm's whole body, when the arm
+  holds nothing else, gives the callee's status and value as the arm's,
+  unchecked. A match that is a function's body, when the function holds
+  nothing, gives the selected arm's status and value as the function's.
+  So a function whose body is a match and whose arm calls the function
+  makes an S0 tail call, which runs in constant depth as
+  [rule R044](../.x/spec/index.json#L264) asks of tail calls:
+  `| (n : u32) : u32 -> match n with | 100000 -> n | _ -> count (n + 1)`
+  returns. A call that an arm outlives, as when the arm still holds an
+  owned local or adds to the call's value, stays a step. R044's own
+  case, `even` and `odd` calling each other, waits on mutual recursion.
 - **Restrictions.** `no_heap` and `no_alloc` are build conditions on the
   work main reaches, not declaration attributes. Each function records
   its first slot request and its first one that no provider it installed
@@ -344,15 +355,15 @@ nested typing about eight, so the depth and nesting limits keep the
 generator clear of a silent native trap. The frame-word and group limits
 keep each generated function within C0's 62 frame words and nesting.
 A generated program runs in the same 255 frames, and nothing counts its
-calls yet: on Apple silicon a `u32` function that calls itself from `0`
-up to `252` under `main` returned, and one level more trapped silently
-with exit status 1.
+calls yet. A tail call takes none, but every other call takes one: on
+Apple silicon `count (n + 1) + 0` from `0` up to `252` under `main`
+returned, and one level more trapped silently with exit status 1.
 A scope holds its handler, the previous provider and a live entry that
 restores it, so eight nested scopes around a leaf fit one function and
 a ninth reaches limit 6 before any output.
 
 The arena takes 65,664 bytes beside the syntax arena. The trimmed unit
-has 80,102 of C0's 81,919 input bytes and 19,430 of its 21,999 tokens.
+has 80,924 of C0's 81,919 input bytes and 19,640 of its 21,999 tokens.
 While it still parsed its input it had 81,179 bytes and 19,799 tokens.
 The runtime holds 4,096 slots in 66,112 bytes and walks trees
 recursively for drops and the final check.

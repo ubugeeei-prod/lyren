@@ -242,17 +242,22 @@ let field_fits :=
     | _ -> ty == type_word
 
 // The status and the value of the selected arm land in two variables, and
-// the failure arm after the match undoes what the enclosing code holds.
-// S0 matches the scrutinee, a word or a tag, and the arms bind from the
+// the failure arm after the match undoes what the enclosing code holds. A
+// match that is a function's body, when the function holds nothing, gives
+// the selected arm's status and value as the function's own instead. S0
+// matches the scrutinee, a word or a tag, and the arms bind from the
 // subject's operand.
 let select_arm :=
   | (g b : bytes) (subject scrutinee operand first at : u32) : (u32, u32) -> (
-    let (status, value) := begin_step g at;
+    let direct := match (load_word g 100) == first with
+      | true  -> (live_entries g (unwind_count g) 0) == 0
+      | false -> false;
+    let (status, value) := open_step g direct at;
     let _ := emit_text g "match ";
     let _ := emit_operand g b scrutinee;
     let _ := emit_text g " with";
     let ty := lower_arms g b subject operand first value 0;
-    let _ := end_step g status at;
+    let _ := close_step g direct status at;
     (ty, value)
   )
 
@@ -276,9 +281,10 @@ let lower_arms :=
       )
 
 // One arm runs in a group whose floor is the unwind stack as the match
-// found it. Its pattern's names bind first. An arm may not move an owned
-// value from outside the match yet, since the other arms would still hold
-// it.
+// found it. Its pattern's names bind first. A call that is the arm's body
+// may give its status and value as the arm's, so register 100 names the
+// call's argument. An arm may not move an owned value from outside the
+// match yet, since the other arms would still hold it.
 let lower_arm :=
   | (g b : bytes) (subject operand clause value : u32) : u32 -> (
     let patterns := child_of b clause;
@@ -297,12 +303,9 @@ let lower_arm :=
     let _ := match subject == type_word with
       | true  -> bind_pattern g b pattern operand
       | false -> bind_fields g b pattern operand;
+    let _ := store_word g 100 (sibling_of b (child_of b body));
     let (ty, result) := lower g b body;
-    let _ := emit_line g 0;
-    let _ := emit_text g "(0, ";
-    let _ := emit_operand g b result;
-    let _ := emit_byte g 41;
-    let _ := close_groups g (load_word g 40) (groups + 1);
+    let _ := finish_group g b result (groups + 1);
     let _ := store_word g 40 groups;
     let _ := store_word g 32 floor;
     let _ := store_word g 20 mark;
