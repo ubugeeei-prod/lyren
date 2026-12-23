@@ -199,7 +199,7 @@ let separator :=
 
 // Every step of the suite is one arm of the generated table suite_step:
 // its index, then the runtime call that opens a case, checks one
-// expectation or closes the case.
+// expectation or closes the case. An expectation's arm adds a guard.
 let arm :=
   | (index : u32) : u32 -> (
     let _ := emit "    | ";
@@ -208,9 +208,9 @@ let arm :=
   )
 
 // | expect LEFT to_be RIGHT becomes a step that evaluates
-// suite_expect (suite_run, LINE, COLUMN, (LEFT), (RIGHT)). LINE counts
-// from base, the input line on which the suite's file starts, and COLUMN
-// is that of expect.
+// suite_expect (suite_run, LINE, COLUMN, (LEFT), (RIGHT)) while its case
+// is not filtered out. LINE counts from base, the input line on which the
+// suite's file starts, and COLUMN is that of expect.
 let assertion :=
   | (b : bytes, pos : u32, p : u32, end : u32, line : u32, index : u32, base : u32)
     : u32 -> (
@@ -222,8 +222,9 @@ let assertion :=
     let to_be := separator (b, left, end, line, 0, false);
     let right := skip (b, to_be + 7);
     let _ := require (right < end, line);
-    let _ := arm index;
-    let _ := emit "suite_expect (suite_run, ";
+    let _ := emit "    | ";
+    let _ := decimal index;
+    let _ := emit " when suite_live suite_run -> suite_expect (suite_run, ";
     let _ := decimal ((line + 1) - base);
     let _ := emit ", ";
     let _ := decimal ((start - pos) + 1);
@@ -253,12 +254,15 @@ let finish_case :=
     index + 1
   )
 
-// End the table, then the loop that runs it from index 0 until a step
-// returns false. The loop calls itself in tail position, so a suite of
+// The last arm passes over a filtered case's expectations and ends the
+// table after its steps. The loop runs the table from index 0 until a
+// step returns false. It calls itself in tail position, so a suite of
 // any length runs in constant call depth.
 let finish_suite :=
-  | (_ : u32) : u32 -> (
-    let _ := emit "    | _ -> false\n\nlet suite_steps :=\n";
+  | (steps : u32) : u32 -> (
+    let _ := emit "    | _ -> suite_index < ";
+    let _ := decimal steps;
+    let _ := emit "\n\nlet suite_steps :=\n";
     let _ := emit "  | (suite_run : bytes, suite_index : u32) : u32 ->\n";
     let _ := emit "    match suite_step (suite_run, suite_index) with\n";
     let _ := emit "      | true  -> suite_steps (suite_run, suite_index + 1)\n";
@@ -283,9 +287,9 @@ let body :=
     match true with
       | _ when blank -> body (b, next, following, name, seen, index, base)
       | _ when exact (b, p, end, ")") -> (
-        let _ := finish_case (line, seen, index);
+        let steps := finish_case (line, seen, index);
         let _ := trailing (b, next, following);
-        finish_suite 0
+        finish_suite steps
       )
       | _ when prefix (b, p, "| it \"", 0) -> (
         // Close the previous case, then require a nonempty title of at

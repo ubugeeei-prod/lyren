@@ -86,7 +86,7 @@ the CLI diagnostic renderer for human or JSON output.
 
 | Operation | Effect |
 | --- | --- |
-| 26 | Read only LR_HOME or PATH from procfs. |
+| 26 | Read only LR_HOME, PATH or LR_TEST_CASE from procfs. |
 | 27 | Read metadata without following links and get the effective uid. |
 | 28 | Compare a canonical path with the actual driver. |
 | 31 | List the usable releases of the tool store in byte order. |
@@ -119,8 +119,9 @@ toolchain show`. Modes 1 and 2 stop at the first missing or unusable
 pin, and mode 2 prints the ID, executable and `bin` directory that the
 driver binds, with empty fields for the bundled lr. Mode 3 prints the
 bundled lr and then operation 31's rows for `lr toolchain list`. Operation 36
-gives the suite an empty stdin and the driver's own stdout, so its report
-streams as it runs. A failure adds only the path and exit status on fd 3.
+gives the test program LR_TEST_CASE on stdin, an empty stdin without it,
+and the driver's own stdout, so its report streams as it runs. A failure
+adds only the path and exit status on fd 3.
 Operation 43 prints nothing for an accepted source and the checker's
 `E<code>@<offset>` line without its LF for a rejection. Operation 45
 takes the absolute PROGRAM path. It asks xcrun for the SDK path and

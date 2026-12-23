@@ -48,15 +48,35 @@ let suite_eq :=
 // A generated suite is a table of steps. Each step opens a case, checks
 // one expectation or closes the case, and returns true until the table
 // ends, so every case runs even after a failure. The run is one buffer:
-// the passed and failed case counts as little-endian words at bytes 0
-// and 4, 1 at byte 8 once the open case has failed, the open case's
-// title, its length at byte 9 and its bytes from byte 10, and from byte
-// 265 the path of the suite's own file, up to the first zero byte.
+//
+//   0, 4, 8   passed, failed and filtered cases as little-endian words
+//   12        the open case: 0 passing so far, 1 failed, 2 filtered out
+//   13, 14    the length and bytes of the open case's title
+//   269, 270  the length and bytes of the case filter from stdin
+//   525       the path of the suite's own file, up to a zero byte
 let suite_start :=
   | (suite_path : bytes) : bytes -> (
-    let suite_run := alloc (266 + (size suite_path));
-    let _ := suite_keep (suite_run, 265, suite_path, 0);
+    let suite_run := alloc (526 + (size suite_path));
+    let _ := suite_keep (suite_run, 525, suite_path, 0);
+    let _ := suite_filter (suite_run, 0);
     suite_run
+  )
+
+// The filter is all of stdin. A title has at most 255 bytes, so a longer
+// filter would select no case. The run stops before the first one.
+let suite_filter :=
+  | (suite_run : bytes, suite_index : u32) : u32 -> (
+    let suite_byte := read 0;
+    match true with
+      | _ when suite_byte == 4294967295 -> put (suite_run, 269, suite_index)
+      | _ when suite_index < 255 -> (
+        let _ := put (suite_run, 270 + suite_index, suite_byte);
+        suite_filter (suite_run, suite_index + 1)
+      )
+      | _ -> (
+        let _ := suite_put ("The case filter is longer than any title.\n", 0);
+        write 256
+      )
   )
 
 // Read the count whose suite_left bytes start at suite_at.
@@ -111,10 +131,10 @@ let suite_show :=
 // not told the suite's file.
 let suite_where :=
   | (suite_run : bytes, suite_line : u32, suite_column : u32) : u32 -> (
-    let _ := match get (suite_run, 265) with
+    let _ := match get (suite_run, 525) with
       | 0 -> 0
       | _ -> (
-        let _ := suite_show (suite_run, 265);
+        let _ := suite_show (suite_run, 525);
         write 58
       );
     let _ := suite_num suite_line;
@@ -126,19 +146,48 @@ let suite_where :=
 let suite_heading :=
   | (suite_run : bytes, suite_label : bytes) : u32 -> (
     let _ := suite_put (suite_label, 0);
-    let _ := suite_span (suite_run, 10, 10 + (get (suite_run, 9)));
+    let _ := suite_span (suite_run, 14, 14 + (get (suite_run, 13)));
     write 10
   )
 
+// Whether the filter occurs in the title at suite_at.
+let suite_matches :=
+  | (suite_run : bytes, suite_title : bytes, suite_at : u32, suite_index : u32)
+    : bool -> match suite_index == (get (suite_run, 269)) with
+    | true  -> true
+    | false -> (
+      let suite_wanted := get (suite_run, 270 + suite_index);
+      match (get (suite_title, suite_at + suite_index)) == suite_wanted with
+        | true  -> suite_matches (suite_run, suite_title, suite_at, suite_index + 1)
+        | false -> false
+    )
+
+// An empty filter selects every case, any other the titles containing it.
+let suite_selects :=
+  | (suite_run : bytes, suite_title : bytes, suite_at : u32) : bool ->
+    match (size suite_title) < (suite_at + (get (suite_run, 269))) with
+      | true  -> false
+      | false -> match suite_matches (suite_run, suite_title, suite_at, 0) with
+        | true  -> true
+        | false -> suite_selects (suite_run, suite_title, suite_at + 1)
+
 // Open a case. The translator admits titles of at most 255 bytes, so its
-// length fits byte 9.
+// length fits byte 13.
 let suite_case :=
   | (suite_run : bytes, suite_title : bytes) : bool -> (
-    let _ := put (suite_run, 8, 0);
-    let _ := put (suite_run, 9, size suite_title);
-    let _ := suite_keep (suite_run, 10, suite_title, 0);
+    let suite_state := match suite_selects (suite_run, suite_title, 0) with
+      | true  -> 0
+      | false -> 2;
+    let _ := put (suite_run, 12, suite_state);
+    let _ := put (suite_run, 13, size suite_title);
+    let _ := suite_keep (suite_run, 14, suite_title, 0);
     true
   )
+
+// The table checks an expectation only while its case is not filtered
+// out, so a filtered case evaluates none of its expressions.
+let suite_live :=
+  | (suite_run : bytes) : bool -> (get (suite_run, 12)) < 2
 
 // The first failure in a case prints its title. Each failure prints
 // where its expect is in the suite's file and both values.
@@ -148,10 +197,10 @@ let suite_expect :=
     match suite_actual == suite_expected with
       | true  -> true
       | false -> (
-        let _ := match get (suite_run, 8) with
+        let _ := match get (suite_run, 12) with
           | 0 -> suite_heading (suite_run, "FAIL ")
           | _ -> 0;
-        let _ := put (suite_run, 8, 1);
+        let _ := put (suite_run, 12, 1);
         let _ := suite_put ("  ", 0);
         let _ := suite_where (suite_run, suite_line, suite_column);
         let _ := suite_put ("  expected ", 0);
@@ -162,32 +211,44 @@ let suite_expect :=
         true
       )
 
-// A case passes when none of its expectations failed.
+// A case passes when none of its expectations failed. A filtered case
+// prints nothing.
 let suite_close :=
-  | (suite_run : bytes) : bool -> match get (suite_run, 8) with
-    | 0 -> (
-      let _ := suite_heading (suite_run, "ok ");
-      let _ := suite_add (suite_run, 0);
-      true
-    )
+  | (suite_run : bytes) : bool -> (
+    let _ := match get (suite_run, 12) with
+      | 0 -> (
+        let _ := suite_heading (suite_run, "ok ");
+        suite_add (suite_run, 0)
+      )
+      | 1 -> suite_add (suite_run, 4)
+      | _ -> suite_add (suite_run, 8);
+    true
+  )
+
+// A count after a comma, unless it is zero.
+let suite_part :=
+  | (suite_value : u32, suite_label : bytes) : u32 -> match suite_value with
+    | 0 -> 0
     | _ -> (
-      let _ := suite_add (suite_run, 4);
-      true
+      let _ := suite_put (", ", 0);
+      let _ := suite_num suite_value;
+      suite_put (suite_label, 0)
     )
 
 // Print the totals after the last case. Trap only after the report is
-// complete, so a failed case still gives a nonzero exit status.
+// complete, so a failed case gives a nonzero exit status, and so does a
+// filter that selected no case.
 let suite_total :=
   | (suite_run : bytes) : u32 -> (
+    let suite_passed := suite_count (suite_run, 0, 4);
     let suite_failed := suite_count (suite_run, 4, 4);
-    let _ := suite_num (suite_count (suite_run, 0, 4));
+    let _ := suite_num suite_passed;
     let _ := suite_put (" passed", 0);
-    match suite_failed with
-      | 0 -> write 10
-      | _ -> (
-        let _ := suite_put (", ", 0);
-        let _ := suite_num suite_failed;
-        let _ := suite_put (" failed\n", 0);
-        write 256
-      )
+    let _ := suite_part (suite_failed, " failed");
+    let _ := suite_part (suite_count (suite_run, 8, 4), " filtered out");
+    let _ := write 10;
+    match true with
+      | _ when 0 < suite_failed  -> write 256
+      | _ when suite_passed == 0 -> write 256
+      | _                        -> 0
   )

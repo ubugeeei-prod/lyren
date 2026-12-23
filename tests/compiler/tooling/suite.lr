@@ -64,6 +64,14 @@ let suite_body :=
     unit
   )
 
+// The expanded unit is longer than the 8 KiB that fixture reads.
+let expanded :=
+  | (path : bytes) : bytes -> (
+    let buffer := alloc 65536;
+    let n := checked (read_file (path, buffer), path);
+    field (alloc n, buffer, 0, 0)
+  )
+
 let passing :=
   | (_ : u32) : bytes -> "ok should double\nok wraps\n2 passed\n"
 
@@ -96,7 +104,7 @@ let suite_program :=
         | 3 -> (
           // C0 diagnoses the bad call at the bar of the next table arm.
           let args := "(true), (4))\n    ";
-          let at := (locate_bytes (fixture unit, args, 0)) + (size args);
+          let at := (locate_bytes (expanded unit, args, 0)) + (size args);
           let error := append_bytes ("E11@", append_bytes (digits at, "\n"));
           observe_file (dir, append_bytes (dir, "c3"), unit, 1, error)
         )
@@ -173,6 +181,25 @@ let marked_suites :=
       marked_suites (dir, reader, src, i + 1)
     )
 
+// Stdin selects the cases whose titles contain it. The first case prints
+// AA if its expectation runs, so a filter that skips it must leave no AA.
+// A filter that selects nothing fails, and one longer than any title
+// stops before the first case.
+let filtered_cases :=
+  | (dir : bytes, reader : bytes, src : bytes) : u32 -> (
+    let side := replace_first (src, "(double 2) to_be 4", "write 65 to_be write 65");
+    let exe := compile (dir, suite_body (dir, reader, side), "test");
+    let one := "1 passed, 1 filtered out\n";
+    let first := append_bytes ("AAok should double\n", one);
+    let _ := observe (dir, exe, "wraps", 0, append_bytes ("ok wraps\n", one));
+    let _ := observe (dir, exe, "double", 0, first);
+    let _ := observe (dir, exe, "missing", 1, "0 passed, 2 filtered out\n");
+    let longest := repeated (alloc 255, "t", 0);
+    let _ := observe (dir, exe, longest, 1, "0 passed, 2 filtered out\n");
+    let over := "The case filter is longer than any title.\n";
+    observe (dir, exe, append_bytes (longest, "t"), 1, over)
+  )
+
 // A file that would start after its first expectation is a T1 there.
 let late_mark :=
   | (dir : bytes, reader : bytes, src : bytes) : u32 ->
@@ -186,5 +213,6 @@ let suite_contract :=
     let _ := long_case (dir, reader, src);
     let _ := long_titles (dir, reader, src);
     let _ := marked_suites (dir, reader, src, 0);
+    let _ := filtered_cases (dir, reader, src);
     late_mark (dir, reader, src)
   )
