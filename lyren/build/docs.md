@@ -44,12 +44,14 @@ ends a signature that has no definition, so a broken declaration never
 takes in the declarations after it. A declaration without a type, such as
 `let shape := ( ... )` or `let base := 33`, shows only its name.
 
-A definition by clauses without a declared type, where `:=` ends the line
-and the next line starts a clause, shows each typed clause head instead. A
-head runs from its `|` to the first `->` outside brackets, on as many lines
-as it takes, so it states the inputs and the result. An untyped head such
-as `| n` is left out. So is a clause on the line of `:=`, which `lr fmt`
-moves to a line of its own.
+A definition by clauses without a declared type shows each typed clause
+head instead. The clauses start on the next line, after a `:=` that ends
+its line, or right after `:=`. A head runs from its `|` to the first `->`
+outside brackets, on as many lines as it takes, so it states the inputs
+and the result. An untyped head such as `| n` is left out. `lr fmt` moves
+a clause on the line of `:=` to a line of its own, two spaces in, and the
+page shows its head there already. Later lines of such a head keep their
+indentation as written.
 
 ```lr
 /// The checked sum of two words.
