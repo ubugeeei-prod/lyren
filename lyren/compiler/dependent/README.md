@@ -18,7 +18,7 @@ share the parser and checker with the standalone entry point.
 
 ## Checker source order
 
-The [compiler manifest](../.config.lr) assembles `//compiler:dependent_core`
+The [compiler package](../.config.lr) assembles `//compiler:dependent_core`
 in this order. Each file shares the same arena.
 
 1. [syntax.lr](syntax.lr) contains the lexer, parser, arena and natural numbers.

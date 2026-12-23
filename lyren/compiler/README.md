@@ -5,8 +5,10 @@
 The [C0 core](../bootstrap/c0/core/) implements a subset of
 [S0 revision 7](../.x/spec/s0/).
 Its library (`//bootstrap:core`) and self-build entry (`//bootstrap:compiler`)
-stay in [bootstrap](../bootstrap/). The [compiler manifest](.config.lr)
-defines the following tools. From the repository root, `lr build //compiler:lower`
+stay in [bootstrap](../bootstrap/). The [compiler package](.config.lr), a
+module of [env.std.build](../std/build/), defines the following tools and
+the libraries that the editor imports with their exports. From the
+repository root, `lr build //compiler:lower`
 builds the Linux emitter as a B0 program. To compile the example straight
 to ELF, use `lr build //compiler:example --profile release`.
 
