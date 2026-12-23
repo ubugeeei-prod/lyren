@@ -16,6 +16,18 @@ little-endian scalar at a byte offset and of a byte width, with the first
 spare code and the number of spare codes. The targets are sysv64 and
 wasm32, both little endian.
 
+`size_of (target, r)` and `align_of (target, r)` expose the extent and
+alignment directly. `offset_of (target, first, second, field)` gives the
+offset of a pair field, zero for the first field and one for the second;
+a source-level `mem.offset_of` field name is resolved to that index by
+the checker. These are the target-dependent queries behind the source
+`mem.size_of`, `mem.align_of` and `mem.offset_of` built-ins; the source
+built-ins still need checker integration.
+
+The empty-input probe also checks these queries on fixed-width integers,
+references, an option over `uint 64`, a pair and `fin 0` before it runs
+the niche sweep.
+
 | Representation | Bytes and niche |
 | --- | --- |
 | `fin n` | 0 for n < 2. Otherwise the fewest whole bytes covering n codes, aligned like the fixed scalar of that width or to one byte for three. Codes from n on are spare. |
