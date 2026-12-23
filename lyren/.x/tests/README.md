@@ -66,7 +66,7 @@ own reader.
 | RUN.NUM | [Arithmetic](../spec/14-data.md#arithmetic), [integer division](../spec/16-division.md#arithmetic) | Legacy [addition](evaluation/numbers/addition.lr), [division](evaluation/numbers/division.lr), [widths](evaluation/numbers/widths.lr), [exact](evaluation/numbers/exact.lr), [floats](evaluation/numbers/floats.lr), [approximation](evaluation/numbers/approximation.lr), [constructions](evaluation/numbers/constructions.lr), [negative by negative](evaluation/numbers/negative_by_negative.lr), [negative by positive](evaluation/numbers/negative_by_positive.lr), [zero by nonzero](evaluation/numbers/zero_by_nonzero.lr), [positive by negative](evaluation/numbers/positive_by_negative.lr), [positive by positive](evaluation/numbers/positive_by_positive.lr), byte successors [00–1f](evaluation/numbers/byte_successors_00_1f.lr), [20–3f](evaluation/numbers/byte_successors_20_3f.lr), [40–5f](evaluation/numbers/byte_successors_40_5f.lr), [60–7f](evaluation/numbers/byte_successors_60_7f.lr), [80–9f](evaluation/numbers/byte_successors_80_9f.lr), [a0–bf](evaluation/numbers/byte_successors_a0_bf.lr), [c0–df](evaluation/numbers/byte_successors_c0_df.lr), [e0–fe](evaluation/numbers/byte_successors_e0_fe.lr) |
 | RUN.COST | [Resource contracts and cost queries](../spec/31-cost.md), [inductive computation](../spec/08-recursion.md#inductive-computation) | Legacy [recursion](evaluation/costs/recursion.lr), [budgets](evaluation/costs/budgets.lr) |
 | RUN.EVAL | [Declarations and scope](../spec/02-language.md#declarations-and-scope) | Legacy [sharing](evaluation/terms/sharing.lr), [order](evaluation/terms/order.lr), [clauses](evaluation/terms/clauses.lr), [application](evaluation/terms/application.lr) |
-| RUN.UNIT | [Integrated mode](../spec/30-execution.md#integrated-mode) | [Calls](evaluation/units/calls.lr), [greetings](evaluation/units/greetings.lr), [options](evaluation/units/options.lr), [failures](evaluation/units/failures.lr), [rules](evaluation/units/rules.lr) |
+| RUN.UNIT | [Integrated mode](../spec/30-execution.md#integrated-mode) | [Calls](evaluation/units/calls.lr), [greetings](evaluation/units/greetings.lr), [options](evaluation/units/options.lr), [failures](evaluation/units/failures.lr), [rules](evaluation/units/rules.lr), [functions](evaluation/units/functions.lr) |
 | EFF.STAGE | [Stages](../spec/09-types.md#stages) | Legacy [comptime](effects/staging/comptime.lr), [quotation](effects/staging/quotation.lr), [conversion](effects/staging/conversion.lr), [initialization](effects/staging/initialization.lr) |
 | EFF.TASK | [Sharing and asynchronous work](../spec/21-resources.md#sharing-and-asynchronous-work), [commitment](../spec/29-concurrency.md#commitment) | Legacy [tasks](effects/tasks/tasks.lr) |
 | EFF.HANDLE | [Effects and handlers](../spec/21-resources.md#effects-and-handlers) | Legacy [operations](effects/handlers/operations.lr), [resumption](effects/handlers/resumption.lr) |
@@ -269,7 +269,9 @@ fails shows its exit status, never a verdict.
   neither the unit nor the prelude gives a meaning is `scope`, so
   `unbound_name` is scope, as INF.NAME.004 observes. The checker knows
   no kind but type, and a value where a type belongs is `type` at that
-  name, so `kind_mismatch` is type, as INF.NAME.006 observes. A use that
+  name, so `kind_mismatch` is type, as INF.NAME.006 observes. A value of
+  one type where another belongs is `type` at that value, so
+  `type_mismatch` is type, as RUN.UNIT.017 observes. A use that
   leaves more than one candidate of an overload set is `ambiguous`, so
   `ambiguous_input` is ambiguous, as TYP.TERM.007 observes. A match
   whose arms leave a value of its subject uncovered is `coverage` at the
@@ -590,7 +592,7 @@ done 3< lyren/.x/runner/shards.txt
 
 Count unique obligations by phase, including pending ones. The last
 request prints them, as in
-`phases: syntax 78 pass, check 73 pass and 493 pending, ...`, and the
+`phases: syntax 78 pass, check 76 pass and 493 pending, ...`, and the
 document runner pins that line with the ID count, so a new case or a
 claim that moves from pending to pass updates both. Report failed,
 unsupported, missing and interrupted observations separately. Do not
