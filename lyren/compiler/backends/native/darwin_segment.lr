@@ -1,0 +1,278 @@
+// A segment is a run of records with no I/O, branch, call or return.
+// Within it, any trap exits 1 before the next write, so one fuel charge
+// and one stack check at the start decide the same outcome as checks at
+// every record. Template 40 + op is op without either check. Other ops
+// that stay inside a segment keep their own checks against the exact x20.
+
+// The checked op behind a plain template, or 0 when op ends a segment.
+let plain_op :=
+  | (op : u32) : u32 -> match op with
+    | 0 -> 0
+    | _ when op < 12 -> 40 + op
+    | 16 -> 56
+    | 17 -> 57
+    | _ -> 0
+
+// Fused frame accesses and leaf calls charge and check themselves.
+let self_checked :=
+  | (op : u32) : bool -> match op with
+    | 28 -> true
+    | _ when op < 20 -> false
+    | 25 -> false
+    | _ -> op < 28
+
+// Inputs required, transient peak, then pushes and pops, in words.
+let effect :=
+  | (id : u32) -> match id with
+    | 41 -> (0, 1, 1, 0)
+    | 42 -> (1, 0, 0, 1)
+    | 43 -> (1, 1, 1, 0)
+    | 44 -> (2, 0, 0, 0)
+    | 56 -> (1, 0, 0, 0)
+    | 57 -> (2, 0, 0, 2)
+    | 23 -> (0, 0, 0, 1)
+    | 66 -> (0, 4, 1, 0)
+    | 67 -> (1, 4, 0, 1)
+    | 28 -> (0, 0, 0, 2)
+    | _ when id < 40 -> (0, 0, 0, 0)
+    | _ -> (2, 0, 0, 1)
+
+// Records charged by the header. A slot access also pays for its helper.
+let segment_charge :=
+  | (id : u32) : u32 -> match id with
+    | 66 -> reader_records + 2
+    | 67 -> writer_records + 2
+    | _ when id < 40 -> 0
+    | _ -> 1
+
+// Ldp with writeback pops two words. Push stores w9 with post-increment.
+let plain_arithmetic :=
+  | (t : bytes, id : u32) -> (
+    let op := id - 40;
+    let _ := append (t, id, "\x89\x2a\xff\x29");
+    let _ := match (op - 8) < 2 with
+      | true  -> append (t, id, "\x4a\x00\x00\x35\x40\x03\x1f\xd6")
+      | false -> 0;
+    let _ := match op with
+      | 5 -> append (t, id, "\x29\x01\x0a\x0b")
+      | 6 -> append (t, id, "\x29\x01\x0a\x4b")
+      | 7 -> append (t, id, "\x29\x7d\x0a\x1b")
+      | 8 -> append (t, id, "\x29\x09\xca\x1a")
+      | 9 -> append (t, id, "\x2b\x09\xca\x1a\x69\xa5\x0a\x1b")
+      | 10 -> append (t, id, "\x3f\x01\x0a\x6b\xe9\x17\x9f\x1a")
+      | _ -> append (t, id, "\x3f\x01\x0a\x6b\xe9\x27\x9f\x1a");
+    append (t, id, "\x89\x46\x00\xb8")
+  )
+
+// Const 41 is only its suffix. Load and Store keep their address and
+// value checks.
+let plain_template :=
+  | (t : bytes, id : u32) -> match id with
+    | 41 -> 0
+    | 42 -> append (t, id, "\x94\x12\x00\xd1")
+    | 43 -> append (t, id, "\x89\xc2\x5f\xb8\x89\x46\x00\xb8")
+    | 44 -> append (t, id, "\x89\x2a\xff\x29\x8a\x26\x81\x28")
+    | 56 -> (
+      let _ := append (t, id, "\x89\xc2\x5f\xb8");
+      let _ := address (t, id);
+      append (t, id, "\x69\x6a\x69\x38\x89\xc2\x1f\xb8")
+    )
+    | 57 -> (
+      let _ := append (t, id, "\x89\x2a\xff\x29");
+      let _ := append (t, id, "\x5f\x01\x04\x71\x43\x00\x00\x54\x40\x03\x1f\xd6");
+      let _ := address (t, id);
+      append (t, id, "\x6a\x6a\x29\x38")
+    )
+    | _ -> plain_arithmetic (t, id)
+
+let prepare_plain :=
+  | (t : bytes, id : u32) : u32 -> match id with
+    | 58 -> id
+    | 52 -> prepare_plain (t, 56)
+    | _ -> (
+      let _ := plain_template (t, id);
+      prepare_plain (t, id + 1)
+    )
+
+// Segment headers follow at most 32 import slots in offsets, one word
+// per PC. Both entries allocate 4 * (2n + 32) bytes.
+let heads_at :=
+  | (n : u32, pc : u32) : u32 -> 4 * ((n + 32) + pc)
+
+// 72 * 68 bytes of templates through 67, the segment state, then the
+// leaf state.
+let table_size := 4936
+
+let segment_limit := 2047
+
+let depth_bias := 4096
+
+// The open segment's 1 + PC, records, inputs, room, biased depth and
+// whether it needs a free return slot.
+let segment_state :=
+  | (t : bytes) : u32 -> (size t) - 40
+
+let open_segment :=
+  | (t : bytes, pc : u32) -> (
+    let s := segment_state t;
+    let _ := save_word (t, s, pc + 1);
+    let _ := save_word (t, s + 4, 0);
+    let _ := save_word (t, s + 8, 0);
+    let _ := save_word (t, s + 12, 0);
+    let _ := save_word (t, s + 20, 0);
+    save_word (t, s + 16, depth_bias)
+  )
+
+let close_segment :=
+  | (t : bytes) -> save_word (t, segment_state t, 0)
+
+let larger :=
+  | (a : u32, b : u32) : u32 -> match a < b with
+    | true  -> b
+    | false -> a
+
+// Add one op to the open segment. Return false if it would not fit.
+let extend :=
+  | (t : bytes, offsets : bytes, codes : bytes, id : u32, commit : bool) -> (
+    let s := segment_state t;
+    let (inputs, peak, up, down) := effect id;
+    let records := (load_word (t, s + 4)) + (segment_charge id);
+    // A slot access replaces a Call, which needs one free return slot.
+    let calls := match 65 < id with
+      | true  -> 1
+      | false -> load_word (t, s + 20);
+    let depth := load_word (t, s + 16);
+    let need := match depth < (inputs + depth_bias) with
+      | true  -> larger (load_word (t, s + 8), (inputs + depth_bias) - depth)
+      | false -> load_word (t, s + 8);
+    let free := match depth_bias < (depth + peak) with
+      | true  -> larger (load_word (t, s + 12), (depth + peak) - depth_bias)
+      | false -> load_word (t, s + 12);
+    let small := match need < 1024 with
+      | true  -> free < 1024
+      | false -> false;
+    let ok := match records < (segment_limit + 1) with
+      | true  -> small
+      | false -> false;
+    match ok with
+      | false -> false
+      | true  -> match commit with
+        | false -> true
+        | true  -> (
+          let _ := save_word (t, s + 4, records);
+          let _ := save_word (t, s + 8, need);
+          let _ := save_word (t, s + 12, free);
+          let _ := save_word (t, s + 16, (depth + up) - down);
+          let _ := save_word (t, s + 20, calls);
+          let sizes := (need * 2048) + (free * 2097152);
+          let head := (records + sizes) + (calls * 2147483648);
+          let at := heads_at (size codes, (load_word (t, s)) - 1);
+          let _ := save_word (offsets, at, head);
+          true
+        )
+  )
+
+// Place op at pc and return the extra header bytes, 36 or 0.
+let join_segment :=
+  | (t : bytes, offsets : bytes, codes : bytes, pc : u32, id : u32) : u32 -> (
+    let s := segment_state t;
+    let target := (load_word (offsets, pc * 4)) == 1;
+    let current := match target with
+      | true  -> false
+      | false -> 0 < (load_word (t, s));
+    let joined := match current with
+      | true  -> extend (t, offsets, codes, id, false)
+      | false -> false;
+    match true with
+      | _ when joined -> (
+        let _ := extend (t, offsets, codes, id, true);
+        0
+      )
+      // A self-checked op needs no header of its own.
+      | _ when id < 40 -> (
+        let _ := close_segment t;
+        0
+      )
+      | _ -> (
+        let _ := open_segment (t, pc);
+        let _ := extend (t, offsets, codes, id, true);
+        36
+      )
+  )
+
+// The template for op: its plain form when one exists.
+let segment_id :=
+  | (op : u32) : u32 -> match plain_op op with
+    | 0 -> match op with
+      | 26 -> 66
+      | 27 -> 67
+      | _  -> op
+    | _ -> plain_op op
+
+// Place id at pc. Return the header bytes, 36 or 0. Others close it.
+let segment_join :=
+  | (t : bytes, offsets : bytes, codes : bytes, pc : u32, id : u32) : u32 ->
+    match 39 < id with
+      | true  -> join_segment (t, offsets, codes, pc, id)
+      | false -> match self_checked id with
+        | true  -> join_segment (t, offsets, codes, pc, id)
+        | false -> (
+          let _ := close_segment t;
+          0
+        )
+
+// subs x22,x22,#records. Then x20 - inputs must reach x23, x20 + room
+// must stay within x24 and, for slot accesses, x21 + 8 within x25.
+// Each CCMP keeps HS only if every earlier check also passed.
+let segment_head :=
+  | (h : u32) : u32 -> match h with
+    | 0 -> 0
+    | _ -> (
+      let records := h % 2048;
+      let need := (h / 2048) % 1024;
+      let free := (h / 2097152) % 1024;
+      let _ := word (4043309782 + (records * 1024));
+      let _ := word (3506438795 + (need * 4096));
+      let _ := word 4200014176;
+      let _ := word (2432696972 + (free * 4096));
+      let _ := word 4199293696;
+      let _ := word 2432705197;
+      let _ := match h < 2147483648 with
+        | true  -> word 4200539104
+        | false -> word 4199359264;
+      let _ := word 1409286210;
+      let _ := word 3592356672;
+      36
+    )
+
+// Read slot k of the current frame without a call. The header already
+// charged the helper and checked its peak and the return slot.
+let inline_reader :=
+  | (image : bytes, p : u32) : u32 -> (
+    let slot := load_word (image, p + 1);
+    let _ := word (1384120329 + (slot * 32));
+    let _ := word 960496234;
+    let _ := word 185213225;
+    let _ := word 3093916265;
+    let _ := word 3087025801;
+    20
+  )
+
+// Publish k at byte 1, then store one word, or call the byte-wise tail
+// of the writer leaf at addresses 0 and 1.
+let inline_writer :=
+  | (image : bytes, t : bytes, p : u32, pos : u32) : u32 -> (
+    let alias := (load_word (t, leaf_address (t, 27))) + ((get (t, 1944)) - 40);
+    let slot := load_word (image, p + 1);
+    let _ := word (1384120329 + (slot * 32));
+    let _ := word 3093286538;
+    let _ := word 956302953;
+    let _ := word 960496235;
+    let _ := word 185278761;
+    let _ := word 1895827775;
+    let _ := word 1409286242;
+    let _ := branch (2483027968, pos + 28, alias);
+    let _ := word 335544322;
+    let _ := word 3089721962;
+    40
+  )

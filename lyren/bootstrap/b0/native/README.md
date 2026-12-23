@@ -37,7 +37,7 @@ link_mach() {
 link_mach "$w/seed" "$seed/darwin-arm64.o"
 "$w/seed" < lyren/bootstrap/c0/core/compiler.b0 > "$w/c0.o"
 link_mach "$w/c0" "$w/c0.o"
-cat lyren/compiler/backends/native/{darwin_macho,darwin_word,darwin_arm64}.lr |
+cat lyren/compiler/backends/native/{darwin_macho,darwin_word,darwin_segment,darwin_arm64}.lr |
     "$w/c0" | "$w/seed" > "$w/rebuilt.o"
 cmp "$seed/darwin-arm64.o" "$w/rebuilt.o"
 ```

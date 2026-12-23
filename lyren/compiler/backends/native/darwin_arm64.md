@@ -1,7 +1,8 @@
 # Darwin ARM64 object generation
 
 Build `//compiler:darwin_arm64` from the [Mach-O writer](darwin_macho.lr),
-the [word reader leaf](darwin_word.lr) and the
+the [word reader leaf](darwin_word.lr), the
+[segment planner](darwin_segment.lr) and the
 [instruction emitter](darwin_arm64.lr). The program reads
 one raw [B0 v1 image](../../../bootstrap/b0/) from stdin and writes a
 little-endian arm64 Mach-O relocatable object defining `_main`. Check the
@@ -21,7 +22,8 @@ Set `tools` to their absolute directory. Proceed only after each command succeed
 ```
 work=$(mktemp -d /private/tmp/lyren-arm64.XXXXXXXX)
 sdk=$(xcrun --sdk macosx --show-sdk-path)
-cat darwin_macho.lr darwin_word.lr darwin_arm64.lr > "$work/lower.lr"
+cat darwin_macho.lr darwin_word.lr darwin_segment.lr darwin_arm64.lr \
+  > "$work/lower.lr"
 "$tools/compiler" < "$work/lower.lr" > "$work/lower.b0"
 "$tools/lower" < "$work/lower.b0" > "$work/lower.o"
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
@@ -126,6 +128,29 @@ That path traps at the same point as the original call.
 If the C0 core changes `word` or the helper, nothing matches and calls
 keep their ordinary form. Regenerate the chunks from records 219 to 292
 and 136 to 145 of `compiler.b0`.
+
+### Straight-line segments
+
+[darwin_segment.lr](darwin_segment.lr) groups records that cannot write,
+read, branch, call or return. Every trap exits 1 without a diagnostic,
+so once nothing more can reach stdout, an earlier trap is
+indistinguishable from a later one. A segment therefore charges its fuel
+and checks its stack once, and its ordinary records use templates 40 + op
+without either check. Load and Store keep their address and value
+checks, and division keeps its zero check.
+
+A segment opens at its first plain record and ends at a Jump, Zero or
+Call target. Halt, Read, Write, Jump, Zero, Call and Return end it too
+and keep their own checks. The header
+charges at most 2047 records. It requires the deepest input below x20
+and the highest transient peak above it, each at most 1023 words.
+Fused frame templates and the word leaf stay inside a segment with their
+own checks against the exact x20.
+
+Slot helper calls inside a segment are expanded in place. The header
+charges each helper's records and its four-word peak, and checks one free
+return slot for the Call it replaces. The inline store calls the
+byte-wise tail of the store leaf only for addresses 0 and 1.
 
 ## Focused checks
 

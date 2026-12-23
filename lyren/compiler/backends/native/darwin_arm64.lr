@@ -15,9 +15,8 @@ let append : (bytes, u32, bytes) -> u32 =
     let base := template_stride * op;
     let used = get (table, base);
     let end = used + (size code);
-    // The final slot can extend up to byte 2072, where the two leaf
-    // addresses once ended. Both Darwin entries allocate 26 * 80 bytes,
-    // then the word patterns and four words of leaf state.
+    // The final slot can extend up to byte 2072, where the word patterns
+    // begin. Plain templates 40 and above follow them in table_size.
     let limit := match op with
       | 27 -> 2072 - base
       | _  -> template_stride;
@@ -214,6 +213,8 @@ let span :=
   | 25 -> 2
   | 26 -> 2
   | 27 -> 2
+  | 66 -> 2
+  | 67 -> 2
   | _  -> 1
 
 // SUBS x22,x22,#records. The largest charge (63) fits entirely in
@@ -326,12 +327,13 @@ let store_body :=
       | true  -> true
       | false -> (
         let op := get (body, i);
-        match (get (image, p)) == op with
+        match (get (image, p)) == (segment_id op) with
           | false -> false
           | true  -> store_body (image, p + (5 * (span op)), body, i + 1)
       )
 
-// Only backward calls have a complete layout to inspect. The load takes
+// Only backward calls have a complete layout to inspect, where Const is
+// already its plain template 41. The load takes
 // a 16-bit offset. The store must publish a byte at address 1.
 let slot_call :=
   | (image : bytes, body : bytes, p : u32) : u32 -> (
@@ -347,7 +349,7 @@ let slot_call :=
       )
       | _ when p < (start + (writer_records * 5)) -> 25
       | _ when 255 < (load_word (image, p + 1)) -> 25
-      | 1 when (load_word (image, start + 1)) == 1 ->
+      | 41 when (load_word (image, start + 1)) == 1 ->
         match store_body (image, start, body, 0) with
           | true  -> 27
           | false -> 25
@@ -429,6 +431,15 @@ let block_size :=
     let length := get (t, template_stride * op);
     match op with
       | 28 -> 4
+      | 41 -> 12
+      | 66 -> 20
+      | 67 -> (
+        let _ := match get (t, template_stride * 27) with
+          | 0 -> slot_leaf (t, 27)
+          | _ -> 0;
+        40
+      )
+      | _ when 39 < op -> length
       | _ when op < 26 -> length + (extra op)
       | _ -> (
         let _ := match length with
@@ -465,10 +476,12 @@ let layout :=
         | 25 -> slot_call (image, store, p)
         | 14 -> word_call (image, t, p)
         | _  -> selected;
-      let _ := put (image, p, op);
+      let id := segment_id op;
+      let head := segment_join (t, offsets, codes, pc, id);
+      let _ := put (image, p, id);
       let _ := save_word (offsets, pc * 4, pos);
-      let length := block_size (t, op);
-      layout (image, t, offsets, codes, pat, store, pc + (span op), pos + length)
+      let length := (block_size (t, id)) + head;
+      layout (image, t, offsets, codes, pat, store, pc + (span id), pos + length)
     )
 
 // The wrapping difference in bytes, divided by four and reduced to
@@ -482,13 +495,8 @@ let branch : (u32, u32, u32) -> u32 =
 let suffix : (bytes, bytes, u32, u32, u32) -> u32 =
   | (image, offsets, op, p, pos) -> match op with
     | 0 -> branch (335544320, pos, 116)
-    | 1 -> (
-      // movz w9,lo / movk w9,hi,lsl #16 / str w9,[x20],#4
-      let arg = load_word (image, p + 1);
-      let lo = word (1384120329 + ((arg % 65536) * 32));
-      let hi = word (1923088393 + ((arg / 65536) * 32));
-      (lo + hi) + (word 3087025801)
-    )
+    | 1 -> push_const (image, p)
+    | 41 -> push_const (image, p)
     | _ when (op - 12) < 3 -> (
       let target = load_word (image, p + 1);
       branch (335544320, pos, load_word (offsets, target * 4))
@@ -504,6 +512,15 @@ let suffix : (bytes, bytes, u32, u32, u32) -> u32 =
       (lo + push_arg) + jump
     )
     | _ -> 0
+
+// movz w9,lo / movk w9,hi,lsl #16 / str w9,[x20],#4
+let push_const :=
+  | (image : bytes, p : u32) : u32 -> (
+    let arg = load_word (image, p + 1);
+    let lo = word (1384120329 + ((arg % 65536) * 32));
+    let hi = word (1923088393 + ((arg / 65536) * 32));
+    (lo + hi) + (word 3087025801)
+  )
 
 let emit_template :=
   | (t : bytes, op : u32) : u32 -> (
@@ -524,21 +541,29 @@ let lower : (bytes, bytes, bytes, u32, u32, u32) -> u32 =
     | false -> (
       let p = 4 + (pc * 5);
       let op = get (image, p);
+      let h := load_word (offsets, heads_at (n, pc));
+      let at := pos + (segment_head h);
       let next := match op with
         | 28 -> (
-          let _ := branch (2483027968, pos, load_word (t, (word_slot t) - 4));
-          pos + 4
+          let _ := branch (2483027968, at, load_word (t, (word_slot t) - 4));
+          at + 4
+        )
+        | 66 -> at + (inline_reader (image, p))
+        | 67 -> at + (inline_writer (image, t, p, at))
+        | _ when 39 < op -> (
+          let end := at + (emit_template (t, op));
+          end + (suffix (image, offsets, op, p, end))
         )
         | _ when op < 26 -> (
-          let end := pos + (emit_template (t, op));
+          let end := at + (emit_template (t, op));
           end + (suffix (image, offsets, op, p, end))
         )
         | _ -> (
           let arg := load_word (image, p + 1);
           let target := load_word (t, leaf_address (t, op));
           let _ := word (1384120329 + (arg * 32));
-          let _ := branch (2483027968, pos + 4, target);
-          pos + 8
+          let _ := branch (2483027968, at + 4, target);
+          at + 8
         );
       lower (image, t, offsets, pc + (span op), n, next)
     )
@@ -546,6 +571,7 @@ let lower : (bytes, bytes, bytes, u32, u32, u32) -> u32 =
 let prepare_image : (bytes, bytes, bytes, bytes) -> u32 =
   | (image, t, offsets, codes) -> (
     let _ = prepare (t, 0);
+    let _ := prepare_plain (t, 41);
     let _ := word_load (t, 0);
     let ops = bytes "...DSA.MQR....C.LW..";
     let n = validate (image, offsets, codes, ops, 0, size codes);
@@ -570,8 +596,8 @@ let main : u32 -> u32 =
   | _ -> (
     let image = alloc 327684;
     let n = count (image, ingest (image, 0));
-    let t = alloc ((80 * 26) + 436);
-    let offsets = alloc (4 * n);
+    let t = alloc table_size;
+    let offsets = alloc (4 * ((2 * n) + 32));
     let codes = alloc n;
     let _ = prepare_image (image, t, offsets, codes);
     let length = plan_image (image, t, offsets, codes, 248);
