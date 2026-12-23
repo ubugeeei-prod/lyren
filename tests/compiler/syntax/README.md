@@ -649,18 +649,17 @@ instead. Every parse must keep these:
   spans, and lays out to itself.
 
 The noise includes a line comment `//c` and a documentation comment
-`///d`, each with its line break. A copy whose layout puts a space
-before an index fails the last rule on
-`0 |> xs |> 0? -> 0 - _ - true - true == x _ [0]`, a copy whose missing
-nodes count no repair fails the second on
-`9<(..with(h)( "s") <=( |x->x))`, and a copy whose layout drops every
-comment fails the fourth on `f ^ 9 <=0 -> ///d` and `y < x`, although
-its trees and fixed points hold. The loop allocates nothing, since the
-arena fills most of the native heap, and 1,000 rounds leave room in the
-native fuel: 1,500 finish. A digit joined to a name, as `0y` or `9xs`, is
-a numeric suffix and one error token, so the four sources that hold one
-recover instead of reading two arguments. The runner checks
-`drawn: 1000 sources, 418 complete and laid out, 552 recovered, 30 at the depth limit`.
-The program prints no tree, so its unit leaves out observe.lr and takes
-the parser, the output buffer and the layout: 74,651 of C0's 81,919
-bytes at 6ec12647, where it took 81,789 with the observation.
+`///d`, each with its line break. A multiline string, `.0` and `raw` with
+its line break meet what the layout keeps apart: a layout without those
+rules fails the last rule on `""".x`, `0 .0` or `raw` before `"""`, and
+one that puts a space before an index on `9 [0] f`. A copy whose missing
+nodes count no repair fails the second on `9<(..with(h)( "s") <=( |x->x))`,
+and one that drops every comment fails the fourth on `f ^ 9 <=0 -> //c`,
+although its trees and fixed points hold. The loop allocates nothing,
+since the arena fills most of the native heap, and 1,000 rounds leave
+room in the native fuel: 1,500 finish. A digit joined to a name, as `0x`
+or `9xs`, is a numeric suffix and one error token, so such a source
+recovers instead of reading two arguments. The runner checks
+`drawn: 1000 sources, 366 complete and laid out, 604 recovered, 30 at the depth limit`.
+It prints no tree, so its unit leaves out observe.lr and takes the
+parser, the output buffer and the layout: 71,475 of C0's 81,919 bytes.
