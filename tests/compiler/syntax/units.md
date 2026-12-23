@@ -113,6 +113,9 @@ as those of brackets did: on 815adc02 constructors takes 80,528 instead
 of 81,478 and aligned 78,248. effects.lr then left the layouts of its
 nine complete cases to aligned.lr as well and runs without the layout:
 on 42d7f92c effects takes 70,595 instead of 81,033 and aligned 79,261.
+The postfix with cases and the callback bindings then left sources.lr
+for scopes.lr, and aligned.lr writes their layouts: on 59518187 sources
+takes 80,275 instead of 80,971, scopes 70,855 and aligned 79,545.
 Measure the trimmed unit of each program before the library grows.
 
 ## Run on Apple silicon
