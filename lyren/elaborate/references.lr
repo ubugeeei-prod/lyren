@@ -142,7 +142,8 @@ let payload_size :=
 // the left side of an ascription and a usage's name. A constructor, as
 // cons in some (cons (h, t)) or succ in | (succ n) -> ..., binds nothing
 // and refers to its sum, and the payloads it binds are smaller than the
-// value it decomposes.
+// value it decomposes. A labeled part, as left := l, binds the pattern
+// after its label, since the label names a field.
 let bind_payload :=
   | (b e g : bytes) (pattern sized : u32) : u32 -> (
     let head := first_child b pattern;
@@ -159,6 +160,7 @@ let bind_payload :=
         | false -> bind_payloads b e g head sized
       | 11 -> bind_written b e g head sized
       | 21 -> bind_written b e g head sized
+      | 25 -> bind_payload b e g (next_sibling b head) sized
       | _  -> bind_payloads b e g head sized
   )
 
@@ -417,9 +419,45 @@ let walk_alternatives :=
         | _ when (load_word g 28) == pass_references ->
           reject_rule e rule_type (node_start b result)
         | _ -> 0;
-      let _ := walk_children b e g (next_sibling b (first_child b header));
+      let _ := walk_payload b e g (next_sibling b (first_child b header));
       let _ := walk_children b e g (next_sibling b head);
       walk_alternatives b e g (next_sibling b alternative)
+    )
+
+// The type of a part of a payload or of a record field: the type after
+// its label, as tree in left : tree, or the part itself when it has none.
+let part_type :=
+  | (b : bytes) (part : u32) : u32 -> (
+    let place := field_place b part;
+    match (node_kind b place) == tree_ascription with
+      | true  -> next_sibling b (first_child b place)
+      | false -> place
+  )
+
+// A payload's parts, as in node (left : tree, right : tree). A label
+// names a field, never a declaration, so the parts are read like the
+// fields of a record: each type, then its label, which the later parts
+// of the payload may name.
+let walk_payload :=
+  | (b e g : bytes) (payload : u32) : u32 -> (
+    let mark := binding_count e;
+    let parts := first_part b payload;
+    let _ := walk_parts b e g parts;
+    let _ := match parts == payload with
+      | true  -> 0
+      | false -> walk_parts b e g (next_sibling b payload);
+    pop_bindings e mark
+  )
+
+let walk_parts :=
+  | (b e g : bytes) (part : u32) : u32 -> match part with
+    | 0 -> 0
+    | _ -> (
+      let _ := walk b e g (part_type b part);
+      let _ := match (node_kind b part) == tree_ascription with
+        | true  -> bind_name b e (first_child b part) 0
+        | false -> 0;
+      walk_parts b e g (next_sibling b part)
     )
 
 // The label of a field or a named argument names no declaration, and a

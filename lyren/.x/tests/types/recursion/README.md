@@ -32,6 +32,7 @@ adds these fields before its source.
 - `legacy` keeps the id that a case had before this family replaced
   `lyren/.x/tests/recursion.jsonl` and `tests/compiler/recursion/cases.jsonl`,
   such as recursion_negative for a row or codomain for an adjacent case.
+  A case added since has none.
 - A scenario states its acceptance row in `scenario` and the observation
   that the row expects in `observation`, in words that the replay does not
   parse. Every other case names the scenario that it stands next to in
@@ -61,7 +62,7 @@ names what the checker still lacks.
 
 ## Adding a case
 
-Take the next unused serial, TYP.REC.125 at this revision. Put the case
+Take the next unused serial, TYP.REC.129 at this revision. Put the case
 after the scenario that it stands next to, in the shard of its rule, and
 raise `recursion_count` in the
 [replay](../../../../../tests/compiler/recursion/replay.lr). A new shard
