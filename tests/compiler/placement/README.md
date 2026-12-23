@@ -69,7 +69,7 @@ observe the same trace.
 | reuse | three scopes of one handler value | `r+1 r+2 r+N`, heap 0, success |
 | escape_handler | `alloc a` returned from the scope of a local arena `a` | rejected region at `a` |
 | not_handler | `with (u32 3) (leaf 42)` | rejected type at `u32` |
-| missing_body | `with (alloc r)` | pending: no reading |
+| missing_body | `with (alloc r)` | rejected syntax at `with` |
 
 A handler case states a rejection as a rule, such as
 `escaping local provider`, which describes the semantic observation
@@ -83,10 +83,10 @@ is pending.
 | --- | --- |
 | escaping local provider | `rejected region`: the handler `alloc a` reaches the local arena `a`, so it cannot leave `a`'s scope, even uninstalled. The listing names `a`. |
 | handler type | `rejected type`: `with` installs only a handler, and a word is none. The listing names the handler's value. |
+| missing body | `rejected syntax`: chapter 28 gives every scope a parenthesized body, and the parser keeps `(scope (group (app alloc r)) (missing body))`. The listing names the scope's `with`. |
 
-`missing body` has no reading yet. The parser keeps
-`(scope (group (app alloc r)) (missing body))`, so the tree is recovered,
-and the generator reports a recovered tree unsupported, never rejected.
+A recovered tree is otherwise unsupported, never rejected, so no parser
+gap passes as one of these rejections.
 
 ## Adjacent cases
 
@@ -146,6 +146,9 @@ and the generator reports a recovered tree unsupported, never rejected.
 | handler_input | handlers/not_handler | `alloc` takes a provider, not a handler. |
 | unknown_handler | handlers/not_handler | A handler name the generator does not know is unsupported. |
 | empty_body | handlers/missing_body | `with h ()` parses, and its unit body is unsupported. |
+| bracket_body | handlers/missing_body | A body in brackets is no body, whatever the parser repaired after it. |
+| missing_handler | handlers/missing_body | `with 3 (leaf 1)` lacks its handler, so `(leaf 1)` is no body either. |
+| binding_body | handlers/missing_body | A binding without the rest it scopes over is a recovered tree, unsupported. |
 
 ## Controls
 
@@ -159,6 +162,8 @@ Each of these changes made the replay fail when it was tried.
 - `alloc a` copies the provider's number into a variable that reaches
   no provider: row handlers/escape_handler yields a program instead of
   its verdict.
+- Every recovered tree is rejected for syntax: case binding_body prints
+  `rejected syntax` instead of `unsupported tree`.
 - A dropped node drops its fields left to right: case subtree prints
   `r-1` before `r-2`.
 - `attempt` keeps the enclosing floor of the unwind stack: its failure
@@ -203,5 +208,5 @@ ld -arch arm64 -platform_version macos 13.0 13.0 \
 ```
 
 The replay builds the parse filter and the generator, then 56 programs
-for 87 rows, and took 39 to 51 s, most of it in the system linker and
+for 90 rows, and took 39 to 55 s, most of it in the system linker and
 the first run of each new executable.
