@@ -403,11 +403,12 @@ a signature `c_lower` refuses, or `x64_unsupported` for more than 32
 result words.
 
 `x64_import (result, params, callee, out)` in
-[abi_x64_import.lr](abi_x64_import.lr), which follows abi_x64_export.lr, emits
-the other direction: a B0 call of the function that stands for a foreign
-one, with its first block redirected to the adapter, calls the C function
-at `callee`. The B0 code, entered at the process entry or through an
-export adapter, leaves rsp 16-byte aligned.
+[abi_x64_import.lr](abi_x64_import.lr), which follows
+[abi_x64_pack.lr](abi_x64_pack.lr), where its argument words are placed,
+emits the other direction: a B0 call of the function that stands for a
+foreign one, with its first block redirected to the adapter, calls the C
+function at `callee`. The B0 code, entered at the process entry or
+through an export adapter, leaves rsp 16-byte aligned.
 
 1. Require the argument words on the operand stack. For a result through
    memory, reserve its area, rounded up to 16 bytes. Then save r8 and r10,
@@ -542,10 +543,10 @@ The linked executables run only on Linux x86-64, but their bytes can be
 checked anywhere. Build three more programs the same way: the test binder
 from the seven C0 core sources followed by `$t/export_entry.lr`, the peers
 from `$t/callers.lr` and `$t/peers.lr`, the test linker from `abi.lr`,
-`abi_calls.lr`, `abi_x64.lr`, `abi_x64_export.lr`, `abi_x64_import.lr`
-and `$t/adapter.lr`,
-trimmed by a build of `lyren/build/native/bind_input.lr` first since its
-comments take it past C0's input limit, and a Linux lowerer from
+`abi_calls.lr`, `abi_x64.lr`, `abi_x64_export.lr`, `abi_x64_pack.lr`,
+`abi_x64_import.lr` and `$t/adapter.lr`, trimmed by a build of
+`lyren/build/native/bind_input.lr` first since its comments take it past
+C0's input limit, and a Linux lowerer from
 `linux_x64.lr` and `lower_entry.lr`. Then, for a subject program, a mode,
 a subject byte and a parameter byte as in `$t/replay.lr`, with the
 binder's six words first:
