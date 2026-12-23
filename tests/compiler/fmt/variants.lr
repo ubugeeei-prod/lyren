@@ -25,6 +25,65 @@ let fmt_scratch_at :=
     fmt_scratch (path, buffer path)
   )
 
+// Four children judge sources at once. Child n saves through the scratch
+// files of lane n % 4, and the parent counts the verdict of child n - 4
+// before it forks child n, so no two running children share a file. The
+// parent still counts every verdict, in the order it forked them.
+let fmt_lanes := new (fmt_scratch, fmt_scratch, fmt_scratch, fmt_scratch)
+
+let fmt_lane :=
+  | (lanes : fmt_lanes) (n : u32) : fmt_scratch -> (
+    let fmt_lanes (a, b, c, d) := lanes;
+    match n % 4 with
+      | 0 -> a
+      | 1 -> b
+      | 2 -> c
+      | _ -> d
+  )
+
+let fmt_free_lane :=
+  | (pids counts : bytes) (n : u32) : u32 -> match n < 4 with
+    | true  -> 0
+    | false -> corpus_count (load_word (pids, (n % 4) * 4)) counts
+
+// Count the children still running after child n - 1 was forked.
+let fmt_drain :=
+  | (pids counts : bytes) (n : u32) : u32 -> (
+    let _ := fmt_free_lane pids counts n;
+    let _ := fmt_free_lane pids counts (n + 1);
+    let _ := fmt_free_lane pids counts (n + 2);
+    fmt_free_lane pids counts (n + 3)
+  )
+
+// The scratch files that fmt_again saves a first layout to, one per lane.
+let fmt_once_lanes :=
+  | (work : u32) : fmt_lanes -> fmt_lanes (
+    fmt_scratch_at work "fmt-once-0.lr", fmt_scratch_at work "fmt-once-1.lr",
+    fmt_scratch_at work "fmt-once-2.lr", fmt_scratch_at work "fmt-once-3.lr")
+
+// A forked child shares the parent's record file and its offset, so two
+// children running at once would move each other's reads. Each child
+// takes a fresh copy of the records as its own before any other I/O. The
+// parent makes no records while it scans, so every handle keeps its
+// meaning in the copy.
+let fmt_fork :=
+  | (pids : bytes) (n : u32) : u32 -> (
+    let records := data_fd 0;
+    let fd := io_result (host_memfd "records\x00");
+    let _ := transfer (records, 0, fd, 0, extent records);
+    let pid := io_result (host_fork 0);
+    match pid with
+      | 0 -> (
+        let _ := store_word (scratch 0, 0, fd);
+        0
+      )
+      | _ -> (
+        let _ := io_result (host_close fd);
+        let _ := store_word (pids, (n % 4) * 4, pid);
+        pid
+      )
+  )
+
 let fmt_store :=
   | (place : fmt_scratch) (text : u32) : u32 -> (
     let fmt_scratch (_, at) := place;
@@ -141,26 +200,53 @@ let variant_child :=
       | false -> corpus_exit (variant_file lr checker respace path source k copy input)
   )
 
-let variant_scan :=
-  | (lr checker respace names : u32) (copy input : fmt_scratch) (list counts : bytes)
-    (i k : u32) : u32 -> match (i + 1) < (size list) with
-    | false -> 0
+// The names are NUL-terminated paths. buffer adds one byte after them.
+let corpus_scan :=
+  | (lr checker names : u32) (copies : fmt_lanes) (list counts pids : bytes)
+    (i n : u32) : u32 -> match (i + 1) < (size list) with
+    | false -> fmt_drain pids counts n
     | true  -> (
       let stop := corpus_stop list i;
-      let pid := io_result (host_fork 0);
-      let _ := match pid with
-        | 0 -> variant_child lr checker respace (slice (names, i, stop)) k copy input
-        | _ -> corpus_count pid counts;
-      variant_scan lr checker respace names copy input list counts (stop + 1) (k + 1)
+      let _ := fmt_free_lane pids counts n;
+      let _ := match fmt_fork pids n with
+        | 0 -> (
+          let path := slice (names, i, stop);
+          corpus_exit (corpus_file lr checker path (fmt_lane copies n))
+        )
+        | _ -> 0;
+      corpus_scan lr checker names copies list counts pids (stop + 1) (n + 1)
     )
+
+let variant_scan :=
+  | (lr checker respace names : u32) (copies inputs : fmt_lanes)
+    (list counts pids : bytes) (i k : u32) : u32 ->
+    match (i + 1) < (size list) with
+      | false -> fmt_drain pids counts k
+      | true  -> (
+        let stop := corpus_stop list i;
+        let _ := fmt_free_lane pids counts k;
+        let _ := match fmt_fork pids k with
+          | 0 -> (
+            let path := slice (names, i, stop);
+            let copy := fmt_lane copies k;
+            variant_child lr checker respace path k copy (fmt_lane inputs k)
+          )
+          | _ -> 0;
+        let next := stop + 1;
+        variant_scan lr checker respace names copies inputs list counts pids next (k + 1)
+      )
 
 let variants :=
   | (lr checker respace work : u32) : u32 -> (
     let names := corpus_list 0;
     let counts := alloc 16;
-    let copy := fmt_scratch_at work "fmt-once.lr";
-    let input := fmt_scratch_at work "fmt-variant.lr";
-    let _ := variant_scan lr checker respace names copy input (buffer names) counts 0 0;
+    let copies := fmt_once_lanes work;
+    let inputs := fmt_lanes (
+      fmt_scratch_at work "fmt-variant-0.lr", fmt_scratch_at work "fmt-variant-1.lr",
+      fmt_scratch_at work "fmt-variant-2.lr", fmt_scratch_at work "fmt-variant-3.lr");
+    let pids := alloc 16;
+    let list := buffer names;
+    let _ := variant_scan lr checker respace names copies inputs list counts pids 0 0;
     let laid := corpus_tally counts 0 " laid out, ";
     let kept := corpus_tally counts 4 " kept, ";
     let large := corpus_tally counts 8 " too large to check, ";

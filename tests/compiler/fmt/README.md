@@ -280,3 +280,12 @@ source, which judges it and exits with its verdict. When both scans kept
 every source in the runner itself, the corpus of 1,124 laid-out sources
 stopped the runner without a word in the second scan, and with one child
 per scan two variants scans in one process stopped the same way.
+
+Each scan keeps up to four of those children running at once. Child n
+saves its layouts through the scratch files of lane n mod 4, and the scan
+counts the verdict of child n − 4 before it forks child n, so no two
+running children share a file and the tally is the same as one child at
+a time. A forked child also shares the runner's record file and its
+offset, so each child first takes a fresh copy of the records as its own.
+On Apple silicon both scans over 1,308 sources took 62 s one child at a
+time and 23 to 27 s with four.
