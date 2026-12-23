@@ -1,7 +1,7 @@
 # C boundary probes
 
 Suite 44 of the [native replay](../native/) runs [replay.lr](replay.lr).
-It builds five programs from the [C profile modules](../../../lyren/compiler/backends/native/abi.md),
+It builds six programs from the [C profile modules](../../../lyren/compiler/backends/native/abi.md),
 each compiled by the suite's C0 and run once with
 [abi.jsonl](../../../lyren/.x/tests/abi.jsonl) on stdin. The object
 program's stdin continues with one NUL byte and the checked-in seed
@@ -16,6 +16,7 @@ match its file. Separate units keep each below C0's source limit.
 | Objects | abi.lr, abi_objects.lr, [objects.lr](objects.lr) | [objects.txt](objects.txt) |
 | Callbacks | abi.lr, abi_callbacks.lr, [callbacks.lr](callbacks.lr) | [callbacks.txt](callbacks.txt) |
 | Transfers | abi.lr, abi_transfers.lr, [transfers.lr](transfers.lr) | [transfers.txt](transfers.txt) |
+| Peer declarations | abi.lr, abi_calls.lr, abi_bindings.lr, [bindings.lr](bindings.lr) | [bindings.txt](bindings.txt) |
 
 Each program prints every row's id followed by checked or pending. A row
 checked by one program is pending in the others. A checked row spells
@@ -43,6 +44,10 @@ each program prints its adjacent cases and the number of rows it checked.
 | `abi_quiesce` | Callbacks | A call begins, the registration is revoked while it is in flight, a second call is asked for, then the first returns |
 | `abi_owner` | Transfers | The receiver fails and gives the span back, then asks to release it |
 | `abi_release` | Transfers | The receiver takes the span, releases it, then asks again |
+| `abi_throw` | Peer declarations | A C++ function with C linkage, taking and returning a u32, that lets an exception escape |
+| `abi_panic` | Peer declarations | The same function in Rust, whose panic unwinds |
+| `abi_zig` | Peer declarations | A Zig function with C calls taking a slice |
+| `abi_cpp` | Peer declarations | A C++ function with C linkage taking a std::string by value |
 
 `change` is the provider of the [peer fixtures](../../../lyren/.x/tests/interop/README.md)
 written in S0. It flips the low bit of the tag and adds 2 to the count,
@@ -138,6 +143,16 @@ second and third release, both refused as released. Two spans keep their
 own state, so releasing one leaves the other's release with its own
 words, and a span above 2^32 keeps every high word through its release.
 
+The adjacent declarations bind a C++ function whose wrapper catches its
+exception, a standard-layout header and a Rust function whose panic
+aborts, each lowered on x86_64-linux-none. They refuse C++ linkage,
+before an escaping exception too, a C++ class, a Rust Vec, reference,
+enum without repr and trait object as the result, a Zig error union as
+the result and a struct of Zig's default layout. An exception is refused
+before a slice, a slice after a u32 is parameter 2, a declaration with
+no result and no parameters binds, and 127 parameters bind where 128 are
+refused.
+
 Expected values come from the row's expect and, for adjacent cases, from
 the rules in [35-abi.md](../../../lyren/.x/spec/35-abi.md#native), the
 [board contract](../../../lyren/.x/spec/36-freestanding.md#board-contract),
@@ -163,7 +178,14 @@ receiver's release after its failure is refused because the span went
 back to its caller, and `abi_release` only for the transfer, one release
 with the span's own function, context, address and length, and a second
 request refused as released. A record that never marks the span
-released admits the second request and makes `abi_release` trap.
+released admits the second request and makes `abi_release` trap. The
+four declaration rows are checked at `c_check_peer`, each only for its
+own refusal: `abi_throw` for the escaping exception, `abi_zig` for the
+slice at parameter 1 and `abi_cpp` for the container there, which give
+reject. `abi_panic`'s expect, invalid, names what an unwinding panic
+would make of the program; the check refuses the declaration for that
+reason. A check that let exceptions escape binds the thrower and makes
+`abi_throw` trap.
 
 ## Calls across the SysV boundary on x86-64
 
@@ -294,7 +316,6 @@ message, so a new run copies only the binder's 16 bytes it keeps.
 
 ## Pending rows
 
-- Failure across the boundary: `abi_throw` and `abi_panic`
-- Foreign peers and bindings: `abi_zig`, `abi_cpp`, `abi_mismatch`,
-  `abi_archive`, `abi_lto` and `abi_excluded`
+- Foreign peers and bindings: `abi_mismatch`, `abi_archive`, `abi_lto`
+  and `abi_excluded`
 - WebAssembly: `abi_wasm`, `abi_grow`, `abi_wit` and `abi_version`

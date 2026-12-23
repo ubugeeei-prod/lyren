@@ -210,6 +210,27 @@ context, address and length, so a cleanup that runs on every path may
 ask again and no second release reaches C. A span given back stays the
 caller's to release. Each request takes constant work.
 
+## Peer declarations
+
+[abi_bindings.lr](abi_bindings.lr) follows abi.lr and abi_calls.lr and
+checks a declaration of a peer function against the peer table of
+[36-freestanding.md](../../../.x/spec/36-freestanding.md#one-foreign-contract)
+before anything binds it. A `c_peer_function` names its convention, how
+it can leave besides returning, its result and its parameters, each a C
+value or a `c_native_type` of the peer language. `c_check_peer` reports
+the first breach, in this order:
+
+| Check | Refusal | Remedy the table names |
+| --- | --- | --- |
+| The convention is C linkage, callconv(.C) or extern "C" | `c_not_c_calls` | Declare the function with C calls |
+| No C++ exception escapes and no Rust panic unwinds, per 35-abi.md | `c_escapes c_throws` or `c_escapes c_panics_unwind` | Catch in a wrapper that returns a status, or abort |
+| The result, then each parameter, has a C layout | `c_no_c_layout (position, type)`, 0 for the result | Classes, containers, Vec, trait objects, references and enums without a fixed representation behind handles; slices as spans and error unions as statuses; extern struct or repr(C) records |
+| At most 127 parameters | `c_too_many_peer_params` | Split the function |
+
+A declaration that passes gives `c_peer_binds (result, params)`, the C
+signature that `c_lower` lowers. The walk over the parameters stops at
+the limit, so its depth stays bounded.
+
 ## Adapters on x86-64
 
 [abi_x64.lr](abi_x64.lr) follows abi.lr and abi_calls.lr.
@@ -408,7 +429,9 @@ Compare its listing with `objects.txt`. Build the callback program from
 `abi.lr`, `abi_callbacks.lr`, `words.lr` and `callbacks.lr`, and compare
 its listing with `callbacks.txt`, then the transfer program from
 `abi.lr`, `abi_transfers.lr`, `words.lr` and `transfers.lr` against
-`transfers.txt`.
+`transfers.txt`, and the declaration program from `abi.lr`,
+`abi_calls.lr`, `abi_bindings.lr`, `words.lr` and `bindings.lr` against
+`bindings.txt`.
 
 The linked executables run only on Linux x86-64, but their bytes can be
 checked anywhere. Build three more programs the same way: the test binder
@@ -458,7 +481,10 @@ copy. The export
 adapter applies the checks of `c_lift_span` that need no regions, since
 a Linux process has no region list. Names are compared byte for byte, with no
 normalization. The checks do not consult the native representation
-chosen by [layout](../../layout/).
+chosen by [layout](../../layout/). Peer declarations are given as data:
+nothing reads a C header, C++, Zig or Rust source yet, and whether a
+declaration states its peer truthfully, such as a function that claims to
+return only, is not checked.
 
 Adapters exist only for x86-64 and only for the subset above. None
 exists for the board, and no adapter is part of any build yet: suite 44
