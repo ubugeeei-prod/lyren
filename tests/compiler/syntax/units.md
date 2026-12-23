@@ -32,6 +32,7 @@ unit carries only what its program uses.
 | Holes | [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [holes.lr](holes.lr) | None |
 | Edits | [rewrite.lr](rewrite.lr), [trees.lr](trees.lr), [rows.lr](rows.lr), [edits.lr](edits.lr), without the layout | None |
 | Constructors | [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [constructors.lr](constructors.lr) | None |
+| Effects | [trees.lr](trees.lr), [format.lr](format.lr), [settle.lr](settle.lr), [effects.lr](effects.lr) | None |
 | Corpora | [rewrite.lr](rewrite.lr), [format.lr](format.lr), [rows.lr](rows.lr), [kept.lr](kept.lr), [laid.lr](laid.lr), [corpora.lr](corpora.lr), without the observation | One of five [elaboration corpora](../../elaboration/) per run |
 
 ## Room
@@ -96,4 +97,39 @@ scopes 80,708 and corpora 80,677. Settled and corpora only check that a
 row settles or recovers, so they now compare trees with
 [laid.lr](laid.lr), as layouts.lr does, and leave out observe.lr: at
 db74fc7c settled takes 74,585, corpora 74,512 and layouts 75,910.
+Rows of effects then added 978 bytes to the parser and 91 to the
+observation: on 74ef0c1e brackets takes 81,786, scopes 81,777,
+constructors 81,478, effects 81,033, sources 80,971, limits 80,857,
+holes 80,626 and aligned, with two layouts of rows, 80,327, so brackets
+and scopes come next.
 Measure the trimmed unit of each program before the library grows.
+
+## Run on Apple silicon
+
+Build each program like any C0 unit. Every program is over C0's 81,919
+source bytes, so trim it with
+[bind_input.lr](../../../lyren/build/native/bind_input.lr) first, as the
+runner's `trim` step does:
+
+```text
+cat lyren/syntax/{arena,lexer,expressions,groups,clauses,output,observe}.lr \
+  tests/compiler/syntax/{checks,rewrite,breaks,rename,rows,bars}.lr > bars.lr
+trim < bars.lr > trimmed.lr
+c0 < trimmed.lr > bars.b0
+lower < bars.b0 > bars.o
+ld -arch arm64 -platform_version macos 13.0 13.0 \
+  -syslibroot "$sdk" -lSystem -o bars bars.o
+./bars < lyren/.x/tests/bars.jsonl
+```
+
+It prints `bars: 21 rows, 5 rewrites each`. The other programs take the
+sources the table at the top lists, in that order. C0 rejects a trimmed
+unit over its limit with `E1@81919`, so measure the trimmed size of each
+program before adding to the library or the shared helpers. A native
+build of the line or width lint reads one file on standard input, as in
+`lint < tests/compiler/syntax/drawn.lr`. It ignores a path argument, so a
+silent run with a path but empty input proves nothing.
+On Apple silicon the replay took 0.15 s, the equality replay 0.23 s and
+the handlers replay 0.07 s.
+The limit modes took 0.02 s, 0.07 s and 0.58 s, the last about half of
+the native instruction budget.
