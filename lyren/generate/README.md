@@ -225,7 +225,8 @@ only.
 An expression is a `u32` literal, `()`, a local, a declared provider,
 `c e` or `c (e, e)` for a constructor, `none` and `some e` of a word
 `e`, `log` of a text literal on one line without an escape or a hole,
-whose value is unit, `f ()` or `f a b` with every argument,
+whose value is unit, `f ()` or `f a b` with every argument and no more,
+as `f () 3` for a nullary `f` would apply a word,
 `u32 e`, `a + b`, `a - b` and `a * b` of two words, which wrap modulo
 2^32 as chapter 14 reduces unsigned operations, so `0 - 1` is
 4294967295, `box e`, `box.init e`, the handler `alloc p` for
@@ -509,7 +510,7 @@ capacity. Four functions typed within one another fit, and a fifth
 reaches limit 10 at its name.
 
 The arena takes 65,664 bytes beside the syntax arena. The trimmed unit
-has 81,102 of C0's 81,919 input bytes and 21,954 of the 21,998 tokens it
+has 81,152 of C0's 81,919 input bytes and 21,964 of the 21,998 tokens it
 reads, so the next feature needs room first.
 The parser's node builders, which took 1,626 bytes and 525 tokens of
 it, stay out of the syntax arena that it joins.
