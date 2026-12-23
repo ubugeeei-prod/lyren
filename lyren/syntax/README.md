@@ -416,9 +416,9 @@ complete tree is laid out. A recovered source stays unchanged, so an
 uncertain region is never rewritten.
 
 - A level is two spaces. A clause list puts each bar on its own line one
-  level below the line that introduces it: the declaration, the line of
-  a match or the line of a group element. A standalone clause list starts
-  at the margin.
+  level below the line of the token before the first bar, the `:=` of a
+  declaration or the `with` of a match or callback, or at the level of a
+  group element. A standalone clause list starts at the margin.
 - Two or more sibling clauses align their arrows when every header, from
   the bar up to the arrow, stays on its line and the widest takes at
   most 88 columns, one per grapheme. A combining mark from U+0300 to
