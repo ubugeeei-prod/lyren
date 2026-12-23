@@ -22,6 +22,7 @@ cases that share a rule.
 | [graphs.lr](graphs.lr) | Size-change graphs compose, and every idempotent loop shrinks its diagonal. |
 | [requests.lr](requests.lr) | Only a total request or a value forbids diverge, and an escape is never certified. |
 | [guards.lr](guards.lr) | A corecursive call waits under a lazy field until the next observation. |
+| [constructions.lr](constructions.lr) | A construction delays its lazy fields, labeled or not, in a sum, a record or a nominal type. |
 | [consumers.lr](consumers.lr) | A use outside the place returned consumes the stream. |
 
 ## Reading a case
@@ -62,7 +63,7 @@ names what the checker still lacks.
 
 ## Adding a case
 
-Take the next unused serial, TYP.REC.151 at this revision. Put the case
+Take the next unused serial, TYP.REC.154 at this revision. Put the case
 after the scenario that it stands next to, in the shard of its rule, and
 raise `recursion_count` in the
 [replay](../../../../../tests/compiler/recursion/replay.lr). A new shard

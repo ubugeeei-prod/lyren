@@ -15,7 +15,7 @@ to the checker only once the filter accepts it. Concatenate
 table, scope rules, limits and verdicts without any type, then these
 files and [recursion.lr](recursion.lr) for the filter. The checker's
 effect sets, moved states and default resolutions stay in its own files,
-so this unit does not carry them. Trimmed, it takes 76,785 bytes.
+so this unit does not carry them. Trimmed, it takes 76,900 bytes.
 
 1. [groups.lr](groups.lr) holds the filter's arena and reads what each
    declaration is: a sum, which declares its constructors as names of
@@ -171,10 +171,12 @@ total, or any value, is rejected for `productivity`.
   returns, and a value's initializer is its place. The place runs
   through a group, the end of a sequence and every arm of a match. A
   constructor of a coinductive sum there, or the name of a coinductive
-  record, which constructs it, delays each argument in a field typed
-  `lazy t`, labeled or not, until the next observation, and such an
-  argument is in the place again, so `cons (1, cons (2, f ()))` delays
-  both. A strict field's argument is built with its constructor, in the
+  record or plain nominal type, which constructs it, delays each argument
+  in a field typed `lazy t`, labeled or not, until the next observation:
+  a nominal type's fields are the parts of its representation, and one
+  with constructor clauses of its own has none here. Such an argument is
+  in the place again, so `cons (1, cons (2, f ()))` delays both. A
+  strict field's argument is built with its constructor, in the
   place that the constructor has: `wrap (cons (1, ones ()))` and
   `cons (1, wrap (ones ()))` delay the call, while in `wrap (ones ())` it
   is an unguarded edge. A labeled argument, as `tail := ones ()`, fills
