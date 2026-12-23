@@ -42,12 +42,13 @@ between files.
    opens and closes local providers.
 9. [boxes.lr](boxes.lr) lowers `box e` and the direct initializer
    `box.init e`.
-10. [matches.lr](matches.lr) lowers matches on a word or on a local of a
-    sum, one group per arm.
+10. [matches.lr](matches.lr) lowers matches on a word or on a sum, read
+    in place or consumed, one group per arm.
 
-Append [main.lr](main.lr) for the filter, and drop indentation and
-whole-line comments with [bind_input.lr](../build/native/bind_input.lr)
-as the workspace builder does. The filter reads a request byte, then an
+Append [main.lr](main.lr) for the filter, and drop indentation,
+whole-line comments and spaces that separate no two tokens with
+[bind_input.lr](../build/native/bind_input.lr) as the workspace builder
+does. The filter reads a request byte, then an
 image, on standard input and prints the program, or one verdict line and
 traps, so no partial program escapes. The request names the build
 restriction: `G` none, `H` `no_heap`, `A` `no_alloc`. A malformed image

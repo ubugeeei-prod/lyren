@@ -7,8 +7,8 @@ through the [next-dialect code generator](../../../lyren/generate/).
 [replay.lr](replay.lr) joins the parse filter from the five parser
 sources and `lyren/elaborate/parse.lr`, and the generator from the
 parser's arena, `lyren/elaborate/tree.lr` and `lyren/generate`, drops
-indentation and whole-line comments from both with `bind_input.lr` and
-compiles them.
+indentation, whole-line comments and spaces that separate no two tokens
+from both with `bind_input.lr` and compiles them.
 
 For a row with an expression it writes a unit: the chapter's
 [declarations](../../../lyren/.x/tests/placement/tree.lr), then
